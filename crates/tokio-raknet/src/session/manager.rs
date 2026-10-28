@@ -95,6 +95,12 @@ pub(crate) enum VanillaClose {
     OnNoAck,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum OrderedClose {
+    Draining,
+    Notifying,
+}
+
 /// Higher-level wrapper around `Session` that tracks connection state,
 /// last activity and enforces a few simple state rules.
 pub struct ManagedSession {
@@ -104,6 +110,9 @@ pub struct ManagedSession {
     last_activity: Instant,
     created_at: Instant,
     closing_since: Option<Instant>,
+    /// Explicit graceful close waits for committed data to be acknowledged
+    /// across all ordering channels before queuing its transport notification.
+    ordered_close: Option<OrderedClose>,
     config: SessionConfig,
     last_pong_received: Instant,
     last_ping_sent: Option<Instant>,
@@ -138,6 +147,7 @@ impl ManagedSession {
             config,
             created_at: now,
             closing_since: None,
+            ordered_close: None,
 
             last_pong_received: now,
             last_ping_sent: None,

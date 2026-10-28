@@ -257,20 +257,21 @@ pub struct ReceivedMessage {
     pub channel: u8,
 }
 
-/// Message sent from a connection handle to the transport muxer,
-/// representing an outbound logical RakNet packet.
+/// Ordered application commands from a connection handle to its transport muxer.
+/// Close shares the bounded data channel so it cannot overtake committed sends.
 #[derive(Debug)]
-pub struct OutboundMsg {
-    /// Remote peer this logical packet should be sent to.
-    pub peer: SocketAddr,
-    /// Encoded application packet, including its ID byte.
-    pub buffer: Bytes,
-    /// Desired reliability semantics for this send.
-    pub reliability: Reliability,
-    /// Ordering channel, typically 0 unless using multiple streams.
-    pub channel: u8,
-    /// Priority for the RakNet scheduler; lower index sends sooner.
-    pub priority: RakPriority,
+pub(crate) enum OutboundMsg {
+    Send {
+        peer: SocketAddr,
+        buffer: Bytes,
+        reliability: Reliability,
+        channel: u8,
+        priority: RakPriority,
+    },
+    Close {
+        peer: SocketAddr,
+        acknowledged: tokio::sync::oneshot::Sender<()>,
+    },
 }
 
 #[cfg(test)]

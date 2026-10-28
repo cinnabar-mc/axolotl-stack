@@ -12,7 +12,7 @@ use tokio_util::sync::PollSender;
 
 use super::transport::{Datagram, Framing, Transmit, Transport};
 use super::*;
-use crate::config::{BedrockListenerConfig, ClientConfig};
+use crate::config::{BedrockListenerConfig, ClientConfig, ConnectionOptions};
 use crate::error::{HandshakePhase, ProtocolError};
 use crate::stream::client::ClientHandshakeConfig;
 use crate::valentine::{McpePacketName, TextPacket};
@@ -78,6 +78,129 @@ impl Transport for Memory {
     fn latency(&self) -> Option<Duration> {
         Some(Duration::from_millis(3))
     }
+}
+
+#[derive(Debug, thiserror::Error, Clone, Copy, PartialEq, Eq)]
+enum CloseFault {
+    #[error("send readiness failed")]
+    Ready,
+    #[error("start send failed")]
+    Send,
+    #[error("flush failed")]
+    Flush,
+    #[error("close failed")]
+    Close,
+    #[error("memory pipe closed")]
+    Pipe,
+}
+
+/// Faults surround a real bounded pipe, so close tests can inspect both
+/// delivered datagrams/EOF and output still owned by the connection.
+struct ControlledClose {
+    inner: Memory,
+    write_fault: Option<CloseFault>,
+    close_fault: bool,
+    pending_ready: bool,
+    pending_close: bool,
+    calls: Vec<&'static str>,
+}
+
+fn controlled_close() -> (ControlledClose, Memory) {
+    let (inner, peer) = pipe(8);
+    (
+        ControlledClose {
+            inner,
+            write_fault: None,
+            close_fault: false,
+            pending_ready: false,
+            pending_close: false,
+            calls: Vec::new(),
+        },
+        peer,
+    )
+}
+
+impl Transport for ControlledClose {
+    type Error = CloseFault;
+    const FRAMING: Framing = Framing::RakNet;
+
+    fn poll_send_ready(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Result<(), CloseFault>> {
+        self.calls.push("ready");
+        if self.pending_ready {
+            return Poll::Pending;
+        }
+        if self.write_fault == Some(CloseFault::Ready) {
+            return Poll::Ready(Err(CloseFault::Ready));
+        }
+        Pin::new(&mut self.inner)
+            .poll_send_ready(cx)
+            .map_err(|_| CloseFault::Pipe)
+    }
+
+    fn start_send(mut self: Pin<&mut Self>, message: Transmit) -> Result<(), CloseFault> {
+        self.calls.push("send");
+        if self.write_fault == Some(CloseFault::Send) {
+            self.inner.tx.abort_send();
+            return Err(CloseFault::Send);
+        }
+        Pin::new(&mut self.inner)
+            .start_send(message)
+            .map_err(|_| CloseFault::Pipe)
+    }
+
+    fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Result<(), CloseFault>> {
+        self.calls.push("flush");
+        if self.write_fault == Some(CloseFault::Flush) {
+            return Poll::Ready(Err(CloseFault::Flush));
+        }
+        Pin::new(&mut self.inner)
+            .poll_flush(cx)
+            .map_err(|_| CloseFault::Pipe)
+    }
+
+    fn poll_close(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Result<(), CloseFault>> {
+        self.calls.push("close");
+        if self.pending_close {
+            return Poll::Pending;
+        }
+        match Pin::new(&mut self.inner).poll_close(cx) {
+            Poll::Ready(Ok(())) if self.close_fault => Poll::Ready(Err(CloseFault::Close)),
+            result => result.map_err(|_| CloseFault::Pipe),
+        }
+    }
+
+    fn poll_recv(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+    ) -> Poll<Option<Result<Datagram, CloseFault>>> {
+        Pin::new(&mut self.inner)
+            .poll_recv(cx)
+            .map(|message| message.map(|result| result.map_err(|_| CloseFault::Pipe)))
+    }
+
+    fn peer_addr(&self) -> SocketAddr {
+        self.inner.peer_addr()
+    }
+}
+
+fn assert_close_fault(error: JolyneError, expected: CloseFault) {
+    let JolyneError::Transport(error) = error else {
+        panic!("expected transport failure {expected}, got {error}");
+    };
+    assert_eq!(error.downcast_ref::<CloseFault>(), Some(&expected));
+}
+
+fn assert_text_transmit(message: Transmit) {
+    let mut peer = Connection::new(Framing::RakNet, ConnectionOptions::default());
+    peer.handle_datagram(Datagram::Contiguous(message.payload))
+        .unwrap();
+    assert!(
+        peer.next_packet()
+            .unwrap()
+            .unwrap()
+            .is(McpePacketName::TextPacket)
+    );
+    assert!(peer.next_packet().unwrap().is_none());
 }
 
 fn offline() -> Arc<BedrockListenerConfig> {
@@ -284,6 +407,182 @@ async fn close_and_drop_flush_buffered_packets() {
         .unwrap();
     drop(client);
     next_named(&mut server, McpePacketName::TextPacket).await;
+}
+
+/// Exercise the driver directly: a stream's Drop drain must not hide a
+/// skipped physical close, consume retained output, or retry a failed send.
+#[tokio::test]
+async fn close_attempts_physical_close_after_each_transport_drain_error() {
+    for fault in [CloseFault::Ready, CloseFault::Send, CloseFault::Flush] {
+        for close_fault in [false, true] {
+            let (mut transport, mut peer) = controlled_close();
+            transport.write_fault = Some(fault);
+            transport.close_fault = close_fault;
+            let mut conn = Connection::new(Framing::RakNet, ConnectionOptions::default());
+            for _ in 0..2 {
+                conn.queue_packet(&TextPacket::default().into(), driver::now())
+                    .unwrap();
+            }
+
+            let error = driver::close(&mut transport, &mut conn).await.unwrap_err();
+            let (calls, delivered, retained): (&[&str], usize, usize) = match fault {
+                CloseFault::Ready => (&["ready", "close"], 0, 2),
+                // start_send owns the failed first transmit; it must not be retried.
+                CloseFault::Send => (&["ready", "send", "close"], 0, 1),
+                CloseFault::Flush => {
+                    (&["ready", "send", "ready", "send", "flush", "close"], 2, 0)
+                }
+                _ => unreachable!(),
+            };
+            assert_eq!(transport.calls, calls, "fault: {fault:?}");
+            assert_close_fault(error, fault);
+            for _ in 0..delivered {
+                assert_text_transmit(peer.rx.try_recv().expect("committed output delivered"));
+            }
+            assert!(matches!(
+                peer.rx.try_recv(),
+                Err(mpsc::error::TryRecvError::Disconnected)
+            ));
+            for _ in 0..retained {
+                assert_text_transmit(conn.poll_transmit().expect("unaccepted output retained"));
+            }
+            assert!(!conn.has_transmits());
+        }
+    }
+}
+
+#[tokio::test]
+async fn close_attempts_physical_close_after_sealing_error() {
+    for close_fault in [false, true] {
+        let (mut transport, mut peer) = controlled_close();
+        transport.close_fault = close_fault;
+        let mut conn = Connection::new(
+            Framing::RakNet,
+            ConnectionOptions {
+                flush: FlushMode::Manual,
+                max_queued_bytes: 0,
+                ..Default::default()
+            },
+        );
+        conn.queue_packet(&TextPacket::default().into(), driver::now())
+            .unwrap();
+
+        let error = driver::close(&mut transport, &mut conn).await.unwrap_err();
+        assert_eq!(transport.calls, ["close"]);
+        assert!(matches!(
+            error,
+            JolyneError::Protocol(ProtocolError::WriteBufferFull { pending, max: 0 })
+                if pending > 0
+        ));
+        // Connection::seal drops a batch refused by the configured bound.
+        assert!(!conn.has_transmits());
+        assert!(matches!(
+            peer.rx.try_recv(),
+            Err(mpsc::error::TryRecvError::Disconnected)
+        ));
+    }
+}
+
+#[tokio::test]
+async fn close_delivers_pending_output_before_reporting_a_close_error() {
+    for close_fault in [false, true] {
+        let (mut transport, mut peer) = controlled_close();
+        transport.close_fault = close_fault;
+        let mut conn = Connection::new(
+            Framing::RakNet,
+            ConnectionOptions {
+                flush: FlushMode::Manual,
+                ..Default::default()
+            },
+        );
+        conn.queue_packet(&TextPacket::default().into(), driver::now())
+            .unwrap();
+        assert!(!conn.has_transmits(), "packet is still unsealed");
+
+        let result = driver::close(&mut transport, &mut conn).await;
+        if close_fault {
+            assert_close_fault(result.unwrap_err(), CloseFault::Close);
+        } else {
+            result.unwrap();
+        }
+        assert_eq!(transport.calls, ["ready", "send", "flush", "close"]);
+        assert_text_transmit(peer.rx.try_recv().expect("pending packet delivered"));
+        assert!(matches!(
+            peer.rx.try_recv(),
+            Err(mpsc::error::TryRecvError::Disconnected)
+        ));
+        assert!(!conn.has_transmits());
+    }
+}
+
+/// The existing single deadline still bounds drain and close together.
+/// A drain that never completes is cancelled before physical close.
+#[tokio::test(start_paused = true)]
+async fn close_timeout_retains_output_not_accepted_by_the_transport() {
+    let (mut transport, mut peer) = controlled_close();
+    transport.pending_ready = true;
+    let mut conn = Connection::new(Framing::RakNet, ConnectionOptions::default());
+    conn.queue_packet(&TextPacket::default().into(), driver::now())
+        .unwrap();
+
+    assert!(matches!(
+        driver::close(&mut transport, &mut conn).await,
+        Err(JolyneError::Protocol(ProtocolError::CloseTimeout))
+    ));
+    assert!(!transport.calls.is_empty());
+    assert!(transport.calls.iter().all(|call| *call == "ready"));
+    assert_text_transmit(conn.poll_transmit().expect("unaccepted output retained"));
+    assert!(!conn.has_transmits());
+    assert!(matches!(
+        peer.rx.try_recv(),
+        Err(mpsc::error::TryRecvError::Empty)
+    ));
+}
+
+#[tokio::test]
+async fn cancelling_close_retains_output_not_accepted_by_the_transport() {
+    let (mut transport, mut peer) = controlled_close();
+    transport.pending_ready = true;
+    let mut conn = Connection::new(Framing::RakNet, ConnectionOptions::default());
+    conn.queue_packet(&TextPacket::default().into(), driver::now())
+        .unwrap();
+
+    {
+        let mut close = std::pin::pin!(driver::close(&mut transport, &mut conn));
+        assert!(futures::poll!(close.as_mut()).is_pending());
+    }
+    assert_eq!(transport.calls, ["ready"]);
+    assert_text_transmit(conn.poll_transmit().expect("unaccepted output retained"));
+    assert!(!conn.has_transmits());
+    assert!(matches!(
+        peer.rx.try_recv(),
+        Err(mpsc::error::TryRecvError::Empty)
+    ));
+}
+
+#[tokio::test(start_paused = true)]
+async fn close_preserves_drain_error_when_physical_close_times_out() {
+    let (mut transport, mut peer) = controlled_close();
+    transport.write_fault = Some(CloseFault::Ready);
+    transport.pending_close = true;
+    let mut conn = Connection::new(Framing::RakNet, ConnectionOptions::default());
+    conn.queue_packet(&TextPacket::default().into(), driver::now())
+        .unwrap();
+
+    let error = driver::close(&mut transport, &mut conn).await.unwrap_err();
+    assert_eq!(transport.calls.first(), Some(&"ready"));
+    assert!(
+        transport.calls[1..].contains(&"close"),
+        "physical close must be polled before its deadline"
+    );
+    assert!(transport.calls[1..].iter().all(|call| *call == "close"));
+    assert_close_fault(error, CloseFault::Ready);
+    assert_text_transmit(conn.poll_transmit().expect("unaccepted output retained"));
+    assert!(!conn.has_transmits());
+    assert!(matches!(
+        peer.rx.try_recv(),
+        Err(mpsc::error::TryRecvError::Empty)
+    ));
 }
 
 #[tokio::test]

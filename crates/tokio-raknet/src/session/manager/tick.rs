@@ -12,15 +12,18 @@ use crate::protocol::{
 };
 use crate::session::policy::{VANILLA_HANDSHAKE_TIMEOUT, VANILLA_PING_INTERVAL, VANILLA_TIMEOUT};
 
-use super::{ConnectionState, ManagedSession, SessionError, VanillaClose};
+use super::{ConnectionState, ManagedSession, OrderedClose, SessionError, VanillaClose};
 
 impl ManagedSession {
-    /// Close the session. Optimized sends `DisconnectionNotification`
-    /// immediately and drains. Vanilla closes like Mojang RakNet (PARITY
-    /// KA-5): a bare ReliableOrdered notification at low priority, then the
-    /// connection closes once nothing is queued or unacknowledged or the
-    /// dead-connection timeout hits.
+    /// Close the session. Optimized sends its notification immediately and
+    /// drains; Vanilla queues a bare ReliableOrdered low-priority notification.
+    /// Explicit stream close uses `close_after_drain` as an all-channel barrier.
     pub fn close(&mut self, reason: DisconnectReason, now: Instant) -> Result<(), SessionError> {
+        // A consumed explicit barrier owns the lifecycle even if the app then
+        // drops its receiver while inbound data is still in flight.
+        if self.is_ordered_closing() {
+            return Ok(());
+        }
         if !self.inner.transmission_policy().is_vanilla() {
             return self.send_disconnect(reason);
         }
@@ -36,6 +39,30 @@ impl ManagedSession {
                 Ok(())
             }
         }
+    }
+
+    /// Explicit stream close is a barrier across all application ordering
+    /// channels. Keep the drop-specific Vanilla notification-first path above.
+    pub(crate) fn close_after_drain(
+        &mut self,
+        reason: DisconnectReason,
+        now: Instant,
+    ) -> Result<(), SessionError> {
+        match self.state {
+            ConnectionState::Closed => Err(SessionError::Closed),
+            ConnectionState::Closing => Ok(()),
+            _ => {
+                self.state = ConnectionState::Closing;
+                self.closing_since = Some(now);
+                self.last_disconnect_reason = Some(reason);
+                self.ordered_close = Some(OrderedClose::Draining);
+                Ok(())
+            }
+        }
+    }
+
+    pub(crate) fn is_ordered_closing(&self) -> bool {
+        self.state == ConnectionState::Closing && self.ordered_close.is_some()
     }
 
     /// Notify the peer and stop: the transport is ending because of a local
@@ -134,6 +161,16 @@ impl ManagedSession {
         }
         let out = self.inner.on_tick(now);
         self.credit_vanilla_acks();
+        if self.state == ConnectionState::Closing
+            && self.ordered_close == Some(OrderedClose::Draining)
+            && self.vanilla_close.is_none()
+            && self.inner.outgoing_heap.is_empty()
+            && self.inner.vanilla_messages_in_flight() == 0
+            && self.queue_vanilla_disconnect(RakPriority::Low).is_ok()
+        {
+            self.ordered_close = Some(OrderedClose::Notifying);
+            self.vanilla_close = Some(VanillaClose::Asap);
+        }
         match self.vanilla_close {
             Some(VanillaClose::Asap)
                 if self.inner.outgoing_heap.is_empty()
@@ -194,6 +231,27 @@ impl ManagedSession {
 
         // go-raknet `87a6b7e` conn.go:Conn.startTicking drains ACKs for up to five seconds;
         // an empty recovery queue permits closure after one second.
+        // ACK retirement must precede the drain check. An Immediate, unordered
+        // notification queued earlier could otherwise hide final app data.
+        if self.ordered_close == Some(OrderedClose::Draining) {
+            self.inner.process_incoming_acks_naks(now);
+        }
+        if self.state == ConnectionState::Closing
+            && self.ordered_close == Some(OrderedClose::Draining)
+            && self.inner.outgoing_heap.is_empty()
+            && self.inner.sent_datagrams.is_empty()
+        {
+            let reason = self
+                .last_disconnect_reason
+                .unwrap_or(DisconnectReason::Disconnected);
+            // Preserve the original close deadline, including a failed queue
+            // attempt; pending remains set so a later tick can retry.
+            let closing_since = self.closing_since;
+            if self.send_disconnect(reason).is_ok() {
+                self.ordered_close = Some(OrderedClose::Notifying);
+            }
+            self.closing_since = closing_since;
+        }
         if self.state == ConnectionState::Closing {
             let since = now.saturating_duration_since(*self.closing_since.get_or_insert(now));
             if since >= std::time::Duration::from_secs(5)
@@ -857,4 +915,72 @@ mod tests {
         assert_eq!(ms.rtt_micros(), before);
         assert!(ms.is_connected());
     }
+
+    #[test]
+    fn explicit_close_waits_for_reliable_drain_and_queues_one_notification() {
+        for policy in [TransmissionPolicy::Vanilla, TransmissionPolicy::Optimized] {
+            let start = Instant::now();
+            let mut session = connected_client(policy, start);
+            ack_all(&mut session, start);
+            session
+                .queue_app_buffer(
+                    Bytes::from_static(b"\xfefinal"),
+                    Reliability::ReliableOrdered,
+                    1,
+                    RakPriority::Low,
+                )
+                .unwrap();
+            session.close_after_drain(DisconnectReason::Disconnected, start).unwrap();
+            session.close_after_drain(DisconnectReason::Disconnected, start).unwrap();
+            session.close(DisconnectReason::Disconnected, start).unwrap();
+            let initial = tick_frames(&mut session, start + TICK);
+            assert!(initial.iter().any(|frame| frame.payload.as_ref() == b"\xfefinal"));
+            assert!(initial.iter().all(|frame| frame.payload.first() != Some(&0x15)));
+            assert_eq!(session.state(), ConnectionState::Closing);
+            assert!(session.queue_app_buffer(
+                Bytes::from_static(b"\xfetoo late"),
+                Reliability::ReliableOrdered,
+                0,
+                RakPriority::Normal,
+            ).is_err());
+
+            ack_all(&mut session, start + TICK);
+            let notification = tick_frames(&mut session, start + TICK * 2);
+            assert_eq!(
+                notification.iter().filter(|frame| frame.payload.first() == Some(&0x15)).count(),
+                1,
+                "{policy:?}"
+            );
+            let original_deadline = session.closing_since;
+            session.close_after_drain(DisconnectReason::Disconnected, start + TICK * 3).unwrap();
+            session.close(DisconnectReason::Disconnected, start + TICK * 3).unwrap();
+            assert_eq!(session.closing_since, original_deadline);
+            ack_all(&mut session, start + TICK * 3);
+            let remaining = tick_frames(&mut session, start + Duration::from_secs(1));
+            assert!(remaining.iter().all(|frame| frame.payload.first() != Some(&0x15)));
+            assert_eq!(session.state(), ConnectionState::Closed, "{policy:?}");
+        }
+    }
+
+    #[test]
+    fn optimized_ordered_close_keeps_existing_five_second_deadline() {
+        let start = Instant::now();
+        let mut session = connected_client(TransmissionPolicy::Optimized, start);
+        ack_all(&mut session, start);
+        session
+            .queue_app_buffer(
+                Bytes::from_static(b"\xfeunacknowledged"),
+                Reliability::ReliableOrdered,
+                0,
+                RakPriority::Normal,
+            )
+            .unwrap();
+        session.close_after_drain(DisconnectReason::Disconnected, start).unwrap();
+        tick_frames(&mut session, start);
+        tick_frames(&mut session, start + Duration::from_secs(4));
+        assert_eq!(session.state(), ConnectionState::Closing);
+        tick_frames(&mut session, start + Duration::from_secs(5));
+        assert_eq!(session.state(), ConnectionState::Closed);
+    }
 }
+

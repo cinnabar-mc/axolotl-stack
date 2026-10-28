@@ -1025,3 +1025,243 @@ async fn stream_rtt_is_published_after_acknowledgements() {
         assert!(server_rtt.is_some(), "{policy:?}: server stream RTT");
     }
 }
+
+async fn close_test_pair(
+    listener: &mut RaknetListener,
+    policy: TransmissionPolicy,
+) -> (RaknetStream, RaknetStream) {
+    let client = RaknetStream::connect_with_config(
+        listener.local_addr(),
+        RaknetStreamConfig {
+            transmission_policy: policy,
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    let accepted = listener.accept().await.expect("listener closed");
+    assert_eq!(accepted.peer_addr(), client.local_addr());
+    (accepted, client)
+}
+
+async fn expect_close_once(stream: &mut RaknetStream) {
+    let error = stream
+        .recv_message()
+        .await
+        .expect("missing close notification")
+        .expect_err("application data arrived after final payload");
+    assert!(
+        matches!(error, RaknetError::Disconnected(_) | RaknetError::ConnectionClosed),
+        "unexpected close error: {error:?}"
+    );
+    assert!(stream.recv_message().await.is_none(), "duplicate close event");
+}
+
+#[tokio::test]
+async fn accepted_quiet_close_is_per_peer_and_repeatable() {
+    timeout(Duration::from_secs(15), async {
+        for policy in [TransmissionPolicy::Vanilla, TransmissionPolicy::Optimized] {
+            let mut listener = RaknetListener::bind_with_config(
+                "127.0.0.1:0".parse().unwrap(),
+                RaknetListenerConfig {
+                    transmission_policy: policy,
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap();
+            let (mut first, mut first_client) = close_test_pair(&mut listener, policy).await;
+            let (mut second, mut second_client) = close_test_pair(&mut listener, policy).await;
+
+            // Keep both handles and the listener alive: no drop, inbound game
+            // packet, or listener-wide channel shutdown can trigger this close.
+            {
+                use futures::Future;
+                let waker = futures::task::noop_waker();
+                let mut cx = std::task::Context::from_waker(&waker);
+                let mut close = std::pin::pin!(first.close());
+                // Cancel after enqueue, before the mux can acknowledge it.
+                assert!(close.as_mut().poll(&mut cx).is_pending());
+                assert!(close.as_mut().poll(&mut cx).is_pending());
+            }
+            first.close().await.unwrap();
+            first.close().await.unwrap();
+            assert!(
+                first.send(Message::new(b"\xfeafter close".as_slice())).await.is_err()
+            );
+            expect_close_once(&mut first_client).await;
+
+            second_client
+                .send(Message::new(b"\xfeother client".as_slice()))
+                .await
+                .unwrap();
+            assert_eq!(
+                second.next().await.unwrap().unwrap(),
+                Bytes::from_static(b"\xfeother client")
+            );
+            second
+                .send(Message::new(b"\xfeother server".as_slice()))
+                .await
+                .unwrap();
+            assert_eq!(
+                second_client.next().await.unwrap().unwrap(),
+                Bytes::from_static(b"\xfeother server")
+            );
+            second.close().await.unwrap();
+            expect_close_once(&mut second_client).await;
+        }
+    })
+    .await
+    .expect("per-peer quiet close stalled");
+}
+
+#[tokio::test]
+async fn explicit_close_delivers_final_reliable_payloads_before_eof() {
+    timeout(Duration::from_secs(20), async {
+        for policy in [TransmissionPolicy::Vanilla, TransmissionPolicy::Optimized] {
+            for close_accepted in [true, false] {
+                let mut listener = RaknetListener::bind_with_config(
+                    "127.0.0.1:0".parse().unwrap(),
+                    RaknetListenerConfig {
+                        transmission_policy: policy,
+                        ..Default::default()
+                    },
+                )
+                .await
+                .unwrap();
+                let (accepted, client) = close_test_pair(&mut listener, policy).await;
+                let (mut sender, mut receiver) = if close_accepted {
+                    (accepted, client)
+                } else {
+                    (client, accepted)
+                };
+                // Inbound USERDATA races the queued final writes and close.
+                // The sink must retain its receiver until the mux consumes
+                // the barrier, then keep draining even when that owner drops.
+                for _ in 0..64 {
+                    receiver.feed(Message::new(b"\xfein flight".as_slice())).await.unwrap();
+                }
+                // A split reliable payload on another channel must also drain;
+                // channel 0 ordering of the final warning alone is not enough.
+                let payload = Bytes::from(vec![0xfe; 64 * 1024]);
+                sender
+                    .feed(Message::new(payload.clone()).channel(1).priority(RakPriority::Low))
+                    .await
+                    .unwrap();
+                sender
+                    .feed(Message::new(b"\xfeterminating warning".as_slice()))
+                    .await
+                    .unwrap();
+                sender.close().await.unwrap();
+                sender.close().await.unwrap();
+                drop(sender);
+                let mut saw_payload = false;
+                let mut saw_warning = false;
+                for _ in 0..2 {
+                    let message = receiver.next().await.unwrap().unwrap();
+                    if message == payload {
+                        assert!(!saw_payload, "duplicate reliable payload");
+                        saw_payload = true;
+                    } else {
+                        assert_eq!(message, Bytes::from_static(b"\xfeterminating warning"));
+                        assert!(!saw_warning, "duplicate final warning");
+                        saw_warning = true;
+                    }
+                }
+                assert!(saw_payload && saw_warning);
+                expect_close_once(&mut receiver).await;
+            }
+        }
+    })
+    .await
+    .expect("final reliable payload or close stalled");
+}
+
+#[tokio::test]
+async fn accepted_close_survives_backpressure_and_cancelled_close_future() {
+    use futures::{Future, Sink};
+    use std::pin::Pin;
+    use std::task::{Context, Poll};
+
+    timeout(Duration::from_secs(15), async {
+        let mut listener = RaknetListener::bind("127.0.0.1:0".parse().unwrap())
+            .await
+            .unwrap();
+        let (mut accepted, mut client) =
+            close_test_pair(&mut listener, TransmissionPolicy::Vanilla).await;
+        // The current-thread runtime cannot drain the real listener's bounded
+        // outbound channel while this non-yielding poll block fills it.
+        let committed = tokio::task::unconstrained(async {
+            let waker = futures::task::noop_waker();
+            let mut cx = Context::from_waker(&waker);
+            let mut committed = 0usize;
+            loop {
+                match Pin::new(&mut accepted).poll_ready(&mut cx) {
+                    Poll::Ready(Ok(())) => {
+                        Pin::new(&mut accepted)
+                            .start_send(Message::new(b"\xfequeued".as_slice()))
+                            .unwrap();
+                        committed += 1;
+                        assert!(committed <= 4096, "outbound queue is not bounded");
+                    }
+                    Poll::Pending => break,
+                    Poll::Ready(Err(error)) => panic!("send failed before close: {error:?}"),
+                }
+            }
+            assert!(committed > 0);
+            {
+                let mut close = std::pin::pin!(accepted.close());
+                assert!(close.as_mut().poll(&mut cx).is_pending());
+                assert!(close.as_mut().poll(&mut cx).is_pending());
+                // Cancel the future while its reservation is backpressured.
+            }
+            assert!(matches!(
+                Pin::new(&mut accepted).poll_ready(&mut cx),
+                Poll::Ready(Err(RaknetError::ConnectionClosed))
+            ));
+            committed
+        })
+        .await;
+        accepted.close().await.unwrap();
+        accepted.close().await.unwrap();
+        for _ in 0..committed {
+            assert_eq!(
+                client.next().await.unwrap().unwrap(),
+                Bytes::from_static(b"\xfequeued")
+            );
+        }
+        expect_close_once(&mut client).await;
+    })
+    .await
+    .expect("backpressured close stalled");
+}
+
+#[tokio::test]
+async fn accepted_close_reports_an_already_removed_peer() {
+    timeout(Duration::from_secs(15), async {
+        for policy in [TransmissionPolicy::Vanilla, TransmissionPolicy::Optimized] {
+            let mut listener = RaknetListener::bind_with_config(
+                "127.0.0.1:0".parse().unwrap(),
+                RaknetListenerConfig {
+                    transmission_policy: policy,
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap();
+            let (mut accepted, mut client) = close_test_pair(&mut listener, policy).await;
+            client.close().await.unwrap();
+            expect_close_once(&mut accepted).await;
+            // The listener/global sender is still live, but this peer has been
+            // removed. Dropping the command acknowledgement must report failure.
+            for _ in 0..2 {
+                assert!(matches!(
+                    accepted.close().await,
+                    Err(RaknetError::ConnectionClosed)
+                ));
+            }
+        }
+    })
+    .await
+    .expect("close acknowledgement for removed peer stalled");
+}

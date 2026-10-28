@@ -3,6 +3,7 @@ use std::time::{Duration, Instant};
 
 use bytes::{BufMut, Bytes, BytesMut};
 use futures::{Sink, SinkExt, Stream};
+use std::future::Future;
 use std::pin::Pin;
 use std::task::{Context, Poll};
 use tokio::net::UdpSocket;
@@ -126,12 +127,29 @@ impl RaknetStreamConfig {
 ///
 /// This struct represents a connection to a remote peer, whether initiated locally (client)
 /// or accepted from a listener (server). It provides methods to send and receive data.
+///
+/// [`Sink::poll_close`] orders a per-peer close behind committed writes and
+/// completes when the mux accepts that barrier, not when the peer acknowledges
+/// disconnection. Reliable data drains before the transport notification within
+/// the session's existing close deadline. Cancelling close preserves its intent;
+/// resume it before dropping the stream to retain the ordered-close guarantee.
 pub struct RaknetStream {
     local: SocketAddr,
     peer: SocketAddr,
     incoming: mpsc::Receiver<Result<ReceivedMessage, crate::RaknetError>>,
     outbound_tx: PollSender<OutboundMsg>,
+    close_state: StreamCloseState,
+    close_command: Option<oneshot::Sender<()>>,
+    close_ack: Option<oneshot::Receiver<()>>,
     rtt: super::RttCell,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum StreamCloseState {
+    Open,
+    Closing,
+    Closed,
+    Failed,
 }
 
 impl RaknetStream {
@@ -148,6 +166,9 @@ impl RaknetStream {
             peer,
             incoming,
             outbound_tx: PollSender::new(outbound_tx),
+            close_state: StreamCloseState::Open,
+            close_command: None,
+            close_ack: None,
             rtt,
         }
     }
@@ -306,19 +327,26 @@ impl Sink<Message> for RaknetStream {
     type Error = crate::RaknetError;
 
     fn poll_ready(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
-        Pin::new(&mut self.get_mut().outbound_tx)
+        let this = self.get_mut();
+        if this.close_state != StreamCloseState::Open {
+            return Poll::Ready(Err(crate::RaknetError::ConnectionClosed));
+        }
+        Pin::new(&mut this.outbound_tx)
             .poll_ready(cx)
             .map_err(|_| crate::RaknetError::ConnectionClosed)
     }
 
     fn start_send(self: Pin<&mut Self>, item: Message) -> Result<(), Self::Error> {
+        if self.close_state != StreamCloseState::Open {
+            return Err(crate::RaknetError::ConnectionClosed);
+        }
         let peer = self.peer;
         let bytes = item.buffer;
         if bytes.is_empty() {
             return Ok(());
         }
 
-        let msg = OutboundMsg {
+        let msg = OutboundMsg::Send {
             peer,
             buffer: bytes,
             reliability: item.reliability,
@@ -338,9 +366,56 @@ impl Sink<Message> for RaknetStream {
     }
 
     fn poll_close(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
-        Pin::new(&mut self.get_mut().outbound_tx)
-            .poll_close(cx)
-            .map_err(|_| crate::RaknetError::ConnectionClosed)
+        let this = self.get_mut();
+        if this.close_state == StreamCloseState::Closed {
+            return Poll::Ready(Ok(()));
+        }
+        if this.close_state == StreamCloseState::Failed {
+            return Poll::Ready(Err(crate::RaknetError::ConnectionClosed));
+        }
+        if this.close_state == StreamCloseState::Open {
+            let (acknowledged, ack) = oneshot::channel();
+            this.close_command = Some(acknowledged);
+            this.close_ack = Some(ack);
+            this.close_state = StreamCloseState::Closing;
+        }
+        // Persist intent and reservation across cancellation. Committed writes
+        // already precede this command in the same bounded channel.
+        if this.close_command.is_some() {
+            match this.outbound_tx.poll_reserve(cx) {
+                Poll::Pending => return Poll::Pending,
+                Poll::Ready(Err(_)) => {
+                    this.close_state = StreamCloseState::Failed;
+                    return Poll::Ready(Err(crate::RaknetError::ConnectionClosed));
+                }
+                Poll::Ready(Ok(())) => {}
+            }
+            let acknowledged = this.close_command.take().unwrap();
+            if this.outbound_tx.send_item(OutboundMsg::Close {
+                peer: this.peer,
+                acknowledged,
+            }).is_err() {
+                this.close_state = StreamCloseState::Failed;
+                return Poll::Ready(Err(crate::RaknetError::ConnectionClosed));
+            }
+            // Release only this stream's sender, never another peer's.
+            this.outbound_tx.close();
+        }
+        // Retain the incoming receiver until the mux has consumed the barrier.
+        // Dropping it earlier lets concurrent inbound data start the old
+        // receiver-dropped close before the final outbound writes are managed.
+        match Future::poll(Pin::new(this.close_ack.as_mut().unwrap()), cx) {
+            Poll::Pending => Poll::Pending,
+            Poll::Ready(result) => {
+                this.close_ack = None;
+                this.close_state = if result.is_ok() {
+                    StreamCloseState::Closed
+                } else {
+                    StreamCloseState::Failed
+                };
+                Poll::Ready(result.map_err(|_| crate::RaknetError::ConnectionClosed))
+            }
+        }
     }
 }
 
@@ -589,7 +664,9 @@ async fn run_client_muxer(socket: UdpSocket, mut context: ClientMuxerContext) {
 
                 match managed.handle_datagram(dgram, now) {
                     Ok(pkts) => {
-                        if !deliver_app_packets(pkts, &context.to_app).await {
+                        if !deliver_app_packets(pkts, &context.to_app).await
+                            && !(managed.is_ordered_closing() && context.to_app.is_closed())
+                        {
                             break;
                         }
                     }
@@ -621,11 +698,17 @@ async fn run_client_muxer(socket: UdpSocket, mut context: ClientMuxerContext) {
                 }
             }
 
-            ClientLoopEvent::Outbound(msg) => {
+            ClientLoopEvent::Outbound(OutboundMsg::Send {
+                buffer,
+                reliability,
+                channel,
+                priority,
+                ..
+            }) => {
                 let now = Instant::now();
-                let immediate = msg.priority == crate::protocol::state::RakPriority::Immediate;
+                let immediate = priority == crate::protocol::state::RakPriority::Immediate;
                 if let Err(error) =
-                    managed.queue_app_buffer(msg.buffer, msg.reliability, msg.channel, msg.priority)
+                    managed.queue_app_buffer(buffer, reliability, channel, priority)
                 {
                     tracing::debug!(?error, "failed to queue outbound packet");
                     let _ = context.to_app.try_send(Err(error.into()));
@@ -648,6 +731,19 @@ async fn run_client_muxer(socket: UdpSocket, mut context: ClientMuxerContext) {
                     }
                 }
                 notify_client_ready(&managed, &mut ready_signal);
+            }
+
+            ClientLoopEvent::Outbound(OutboundMsg::Close { acknowledged, .. }) => {
+                outbound_open = false;
+                context.outbound_rx.close();
+                if let Err(error) = managed.close_after_drain(
+                    crate::protocol::state::DisconnectReason::Disconnected,
+                    Instant::now(),
+                ) {
+                    let _ = context.to_app.try_send(Err(error.into()));
+                    break;
+                }
+                let _ = acknowledged.send(());
             }
 
             ClientLoopEvent::Ack => {
@@ -677,6 +773,7 @@ async fn run_client_muxer(socket: UdpSocket, mut context: ClientMuxerContext) {
                     return;
                 }
                 if !deliver_app_packets(managed.drain_pending_incoming(now), &context.to_app).await
+                    && !(managed.is_ordered_closing() && context.to_app.is_closed())
                 {
                     break;
                 }
@@ -1384,7 +1481,7 @@ mod tests {
             .outbound
             .as_ref()
             .unwrap()
-            .send(OutboundMsg {
+            .send(OutboundMsg::Send {
                 peer: harness.server.local_addr().unwrap(),
                 buffer: Bytes::from_static(b"\xfelast"),
                 reliability: crate::protocol::reliability::Reliability::ReliableOrdered,

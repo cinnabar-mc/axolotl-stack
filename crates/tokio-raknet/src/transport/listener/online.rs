@@ -114,29 +114,45 @@ pub(super) async fn handle_outgoing_msg(
     send_buf: &mut BytesMut,
 ) {
     let now = Instant::now();
-    // A late application write must not resurrect an expired session.
-    let Some(state) = sessions.get_mut(&msg.peer) else {
+    let peer = match &msg {
+        crate::transport::OutboundMsg::Send { peer, .. }
+        | crate::transport::OutboundMsg::Close { peer, .. } => *peer,
+    };
+    // A late application command must not resurrect an expired session.
+    let Some(state) = sessions.get_mut(&peer) else {
         return;
     };
     let vanilla = state.managed.transmission_policy().is_vanilla();
-    let immediate = msg.priority == crate::protocol::state::RakPriority::Immediate;
-
-    if let Err(error) =
-        state
-            .managed
-            .queue_app_buffer(msg.buffer, msg.reliability, msg.channel, msg.priority)
-    {
-        let _ = state.to_app.try_send(Err(error.into()));
-        return;
+    match msg {
+        crate::transport::OutboundMsg::Send {
+            buffer,
+            reliability,
+            channel,
+            priority,
+            ..
+        } => {
+            if let Err(error) = state
+                .managed
+                .queue_app_buffer(buffer, reliability, channel, priority)
+            {
+                let _ = state.to_app.try_send(Err(error.into()));
+                return;
+            }
+            tracing::trace!("outbound queued");
+            // Vanilla: non-IMMEDIATE data leaves on the next 10 ms update.
+            if vanilla && priority != crate::protocol::state::RakPriority::Immediate {
+                return;
+            }
+        }
+        crate::transport::OutboundMsg::Close { acknowledged, .. } => {
+            if let Err(error) = state.managed.close_after_drain(DisconnectReason::Disconnected, now) {
+                let _ = state.to_app.try_send(Err(error.into()));
+                return;
+            }
+            let _ = acknowledged.send(());
+        }
     }
-
-    tracing::trace!("outbound queued");
-    // Vanilla: only IMMEDIATE sends wake Mojang's update loop; other
-    // priorities leave on the next 10 ms listener tick.
-    if vanilla && !immediate {
-        return;
-    }
-    flush_managed(&mut state.managed, socket, msg.peer, now, vanilla, send_buf).await;
+    flush_managed(&mut state.managed, socket, peer, now, vanilla, send_buf).await;
     state.publish_rtt();
 }
 
