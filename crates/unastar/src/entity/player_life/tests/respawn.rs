@@ -152,6 +152,7 @@ fn the_respawn_action_restores_the_player_at_the_world_spawn() {
     });
     h.tick();
     let packets = h.drain();
+    assert_eq!(respawns(&packets).len(), 2, "the action is answered too");
     assert_respawned(&mut h, &packets);
 }
 
@@ -264,6 +265,17 @@ fn immediate_respawn_still_waits_for_the_client() {
     h.tick();
     let packets = h.drain();
     assert_respawned(&mut h, &packets);
+}
+
+/// A point stands the player in a block; the block is found again at every
+/// height.
+#[test]
+fn a_spawn_points_block_is_the_one_it_was_set_from() {
+    use crate::entity::player_life::respawn::{feet_block, standing_in};
+    for y in -64..320 {
+        let block = IVec3::new(-3, y, 7);
+        assert_eq!(feet_block(standing_in(block)), block);
+    }
 }
 
 /// Player records kept in memory.

@@ -37,7 +37,7 @@ use crate::entity::systems::BlockSource;
 use crate::entity::xp_orb::XpOrb;
 use crate::entity::{EntityRandom, PLAYER_EYE_HEIGHT};
 use crate::server::game::{GameServer, PlayerSpawnData, ServerConfig};
-use crate::storage::PlayerData;
+use crate::storage::{ChunkColumn, PlayerData, StorageError, StorageResult, WorldProvider};
 use crate::world::ChunkManager;
 use crate::world::chunk::blocks;
 use crate::world::ecs::ChunkData;
@@ -51,6 +51,44 @@ const VIEWER: u64 = 8;
 const GROUND: f64 = 16.0;
 /// Where the player under test stands.
 const HOME: DVec3 = DVec3::new(4.5, GROUND, 4.5);
+
+/// Storage that holds one column and keeps nothing it is given.
+pub(super) struct OneColumn {
+    pub pos: (i32, i32),
+    /// `None`: reading it fails.
+    pub column: Option<ChunkColumn>,
+}
+
+#[async_trait::async_trait]
+impl WorldProvider for OneColumn {
+    async fn load_column(
+        &self,
+        pos: crate::world::ChunkPos,
+        _: i32,
+    ) -> StorageResult<Option<ChunkColumn>> {
+        if (pos.x, pos.z) != self.pos {
+            return Ok(None);
+        }
+        match &self.column {
+            Some(column) => Ok(Some(column.clone())),
+            None => Err(StorageError::Database("unreadable".into())),
+        }
+    }
+    async fn save_column(
+        &self,
+        _: crate::world::ChunkPos,
+        _: i32,
+        _: &ChunkColumn,
+    ) -> StorageResult<()> {
+        Ok(())
+    }
+    async fn flush(&self) -> StorageResult<()> {
+        Ok(())
+    }
+    async fn close(&self) -> StorageResult<()> {
+        Ok(())
+    }
+}
 
 struct Joined {
     entity: Entity,

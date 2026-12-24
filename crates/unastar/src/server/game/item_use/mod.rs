@@ -425,7 +425,7 @@ pub enum TeleportCause {
 
 /// Move a player to `feet` and tell its client (teleport mode).
 pub fn teleport(world: &mut World, player: Entity, feet: glam::DVec3, cause: TeleportCause) {
-    // A teleport wakes a sleeper (BDS 1.26.51 sleeping captures).
+    // A teleport wakes a sleeper (`player_life::sleep`).
     crate::entity::player_life::sleep::wake(
         world,
         player,

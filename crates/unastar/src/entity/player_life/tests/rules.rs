@@ -296,15 +296,15 @@ fn death_rules_apply_from_the_next_death() {
     console(&mut h, "gamerule showdeathmessages false");
     console(&mut h, "gamerule doimmediaterespawn true");
     h.drain();
-    // The player dies; with `doimmediaterespawn` its client answers the
-    // screen at once, as BDS waits for it to (`respawn_screen.rs`).
+    // Also with `doimmediaterespawn` the player stays dead until its client
+    // answers (`respawn_screen.rs`); no client answers here.
     assert!(super::super::kill_player(h.world(), player));
     let packets = h.drain();
     assert!(h.drops().is_empty(), "keepinventory keeps the diamonds");
     assert!(translations(&packets).is_empty(), "no death message");
     assert_eq!(death_infos(&packets).len(), 1);
     crate::entity::player_life::respawn::respawn(h.world(), player);
-    assert!(!h.dead(), "respawned on the client's answer");
+    assert!(!h.dead());
     assert_eq!(
         h.world()
             .get::<Hunger>(player)

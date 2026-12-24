@@ -130,11 +130,22 @@ pub fn apply_movement(
         match input {
             MovementInput::AuthInput(pk) if sleepers.contains(entity) => {
                 // A sleeper stays in its bed (`player_life::sleep`): its
-                // inputs only turn it, and its viewers see it there.
+                // inputs only turn it, and its viewers see it there. The
+                // tick still follows them, for the packets about it, and a
+                // flight ends (the other states ended when it lay down).
                 if !auth_input_is_finite(&pk) {
                     continue;
                 }
-                if let Ok((position, mut rotation, ..)) = players.get_mut(entity) {
+                if let Ok((position, mut rotation, mut state, mut latest, ..)) =
+                    players.get_mut(entity)
+                {
+                    latest.tick = pk.client_tick.inputtick as i64;
+                    if pk
+                        .input_data
+                        .contains(&EnumsPlayerAuthInputPacketPayloadInputData::Stopflying)
+                    {
+                        state.flying = false;
+                    }
                     let (pitch, yaw) = (rotation.pitch, rotation.yaw);
                     rotation.pitch = pk.player_rotation.x;
                     rotation.yaw = pk.player_rotation.y;

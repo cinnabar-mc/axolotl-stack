@@ -5,14 +5,22 @@
 //! opens the respawn screen with `Respawn` searching-for-spawn at the
 //! position it died at (the layout BDS sends at join: the player's eye
 //! position and runtime ID 0). The client answers with `Respawn`
-//! client-ready-to-spawn, which the server answers with searching-for-spawn
-//! at its point's block (or `(0, 32767, 0)` for the world spawn) and
-//! ready-to-spawn at its respawn position (its [`PlayerSpawnPoint`], else
-//! the world spawn), and with `PlayerAction` respawn; the first of them
-//! respawns the player ([`respawn`]): full health, fresh hunger,
-//! full air, no fire or fall, back at the respawn position (`MovePlayer` in
-//! respawn mode), `ActorEvent` spawn-alive and its living box again
+//! client-ready-to-spawn and `PlayerAction` respawn, and the server with
+//! searching-for-spawn at the player's point's block (or `(0, 32767, 0)` for
+//! the world spawn) and ready-to-spawn at its respawn position (its
+//! [`PlayerSpawnPoint`], else the world spawn). It respawns the player
+//! ([`respawn`]) with it: full health, fresh hunger, full air, no fire or
+//! fall, back at the respawn position (`MovePlayer` in respawn mode),
+//! `ActorEvent` spawn-alive and its living box again
 //! (`actor_data::respawned`).
+//!
+//! The captured client sends both requests at once. Here the first one to
+//! arrive, whichever it is, is answered and the other finds the player alive
+//! ([`apply_respawn_requests`]).
+//!
+//! Whether a bed's point still holds and whether a point's block has room
+//! are read from the world, so a respawn waits until those columns are in
+//! memory ([`spawn_blocks`]).
 
 use bevy_ecs::prelude::*;
 use glam::DVec3;
@@ -29,6 +37,10 @@ use crate::entity::components::{
 };
 use crate::entity::mob::combat::HurtTimer;
 use crate::entity::mob::state::LastHurt;
+use crate::entity::systems::BlockSource;
+use crate::server::game::placement::placed_boxes;
+use crate::world::chunk::{MIN_Y, SUBCHUNK_COUNT};
+use crate::world::ecs::{ColumnRequest, request_column, world_to_chunk_coords};
 
 /// Where players respawn, in the players' `Position` convention (eye
 /// height above the feet).
@@ -62,6 +74,17 @@ pub fn standing_in(block: glam::IVec3) -> DVec3 {
     block.as_dvec3() + DVec3::new(0.5, crate::entity::PLAYER_EYE_HEIGHT, 0.5)
 }
 
+/// The block the feet of a player at `position` are in, the inverse of
+/// [`standing_in`]. Adding the eye height and taking it away again leaves
+/// feet at y 31 and 32 a rounding error below their block, hence the
+/// tolerance (a client reports positions no finer).
+pub fn feet_block(position: DVec3) -> glam::IVec3 {
+    const TOLERANCE: f64 = 1.0e-6;
+    (position - DVec3::Y * (crate::entity::PLAYER_EYE_HEIGHT - TOLERANCE))
+        .floor()
+        .as_ivec3()
+}
+
 /// `SetSpawnPosition` for `block` in the overworld: `bed` is the head of
 /// the bed that set a player's point (BDS 1.26.51 sleeping captures), all
 /// `i32::MIN` otherwise (`/spawnpoint`, `/setworldspawn`).
@@ -86,26 +109,26 @@ pub fn spawn_position_packet(
 
 /// Where `player` respawns: its own spawn point, else the world spawn. A
 /// point whose block or the one above has a collision box moves up to the
-/// first block with room for the player (BDS 1.26.51 `respawn.txt`: a
-/// point at y -60 with stone at -60 and -59 respawned the player at -58).
+/// first block with room for the player.
+///
+/// BDS 1.26.51 was measured once (`respawn.txt`): a `/spawnpoint` point at y
+/// -60 with full stone blocks at -60 and -59 respawned the player at -58.
+/// [INFERENCE] That any collision box blocks (a slab, a carpet), that liquids
+/// do not, and that a bed's point follows the same rule are not measured.
+///
+/// Blocks that are not in memory count as open; [`apply_respawn_requests`]
+/// loads them first.
 pub fn respawn_position(world: &World, player: Entity) -> DVec3 {
     let Some(point) = world.get::<PlayerSpawnPoint>(player) else {
         return world.resource::<WorldSpawn>().0;
     };
-    let Some(registry) = world.get_resource::<crate::server::game::types::BlockRegistryResource>()
-    else {
-        return point.position;
-    };
-    use crate::entity::systems::BlockSource;
     let open = |pos: glam::IVec3| {
-        world.block_at(pos).is_none_or(|state| {
-            crate::server::game::placement::placed_boxes(&registry.0, pos, state).is_empty()
-        })
+        world
+            .block_at(pos)
+            .is_none_or(|state| placed_boxes(world.registry(), pos, state).is_empty())
     };
-    let feet = (point.position - DVec3::Y * crate::entity::PLAYER_EYE_HEIGHT)
-        .floor()
-        .as_ivec3();
-    let top = crate::world::chunk::MIN_Y + crate::world::chunk::SUBCHUNK_COUNT as i32 * 16;
+    let feet = feet_block(point.position);
+    let top = MIN_Y + i32::from(SUBCHUNK_COUNT) * 16;
     let free = (feet.y..top)
         .map(|y| feet.with_y(y))
         .find(|&at| open(at) && open(at + glam::IVec3::Y))
@@ -113,18 +136,11 @@ pub fn respawn_position(world: &World, player: Entity) -> DVec3 {
     point.position + DVec3::Y * f64::from(free.y - feet.y)
 }
 
-/// A player's request to respawn.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RespawnRequest {
-    /// `Respawn` with the client-ready-to-spawn state.
-    ClientReady,
-    /// `PlayerAction` respawn.
-    Action,
-}
-
-/// Respawn requests routed from the network this tick.
+/// Players whose client asked to respawn, with `Respawn`
+/// client-ready-to-spawn or `PlayerAction` respawn: this tick's and those
+/// still waiting for their spawn's blocks ([`spawn_blocks`]).
 #[derive(Resource, Debug, Default)]
-pub struct RespawnQueue(pub Vec<(Entity, RespawnRequest)>);
+pub struct RespawnQueue(pub Vec<Entity>);
 
 /// A player position (eyes 1.62 above the feet) as BDS reports it: 1.62001
 /// above the feet ([`crate::entity::item_drop::PLAYER_REPORTED_EYE_HEIGHT`]).
@@ -138,8 +154,13 @@ fn wire(position: DVec3) -> Vec3 {
 }
 
 pub(super) fn respawn_packet(spawn: DVec3, state: EnumsPlayerRespawnState) -> McpePacket {
+    respawn_packet_at(wire(spawn), state)
+}
+
+/// `Respawn` in `state` with `position` as the wire carries it.
+fn respawn_packet_at(position: Vec3, state: EnumsPlayerRespawnState) -> McpePacket {
     McpePacket::from(RespawnPacket {
-        position: wire(spawn),
+        position,
         state,
         player_runtime_id: ActorRuntimeId {
             actor_runtime_id: 0,
@@ -170,52 +191,81 @@ pub fn open_respawn_screen(world: &World, player: Entity) {
     }
 }
 
-/// The client is ready to spawn: drop a spawn point whose bed is gone, then
-/// tell it where it comes back. Searching for a spawn names the player's
-/// own point's block (its coordinates as they are) or [`WORLD_SPAWN_SEARCH`],
-/// then ready-to-spawn the position itself.
-fn answer_ready_client(world: &mut World, player: Entity) {
-    super::sleep::check_spawn_bed(world, player);
+/// Tell a client that asked to respawn where its player comes back:
+/// searching-for-spawn names its own point's block (its coordinates as they
+/// are) or [`WORLD_SPAWN_SEARCH`], ready-to-spawn the position itself.
+fn answer_client(world: &World, player: Entity) {
+    let Some(session) = world.get::<PlayerSession>(player) else {
+        return;
+    };
     let search = world
         .get::<PlayerSpawnPoint>(player)
         .map_or(WORLD_SPAWN_SEARCH, |point| {
-            let block = (point.position - DVec3::Y * crate::entity::PLAYER_EYE_HEIGHT)
-                .floor()
-                .as_vec3();
+            let block = feet_block(point.position).as_vec3();
             Vec3 {
                 x: block.x,
                 y: block.y,
                 z: block.z,
             }
         });
-    let spawn = respawn_position(world, player);
-    if let Some(session) = world.get::<PlayerSession>(player) {
-        let _ = session.send(McpePacket::from(RespawnPacket {
-            position: search,
-            state: EnumsPlayerRespawnState::Searchingforspawn,
-            player_runtime_id: ActorRuntimeId {
-                actor_runtime_id: 0,
-            },
-        }));
-        let _ = session.send(respawn_packet(spawn, EnumsPlayerRespawnState::Readytospawn));
-    }
+    let _ = session.send(respawn_packet_at(
+        search,
+        EnumsPlayerRespawnState::Searchingforspawn,
+    ));
+    let _ = session.send(respawn_packet(
+        respawn_position(world, player),
+        EnumsPlayerRespawnState::Readytospawn,
+    ));
 }
 
-/// System (exclusive): handle this tick's respawn requests of dead
-/// players; requests from living players are ignored.
-pub fn apply_respawn_requests(
-    world: &mut World,
-    mut requests: Local<Vec<(Entity, RespawnRequest)>>,
-) {
+/// Whether the blocks `player`'s respawn point depends on are in memory: the
+/// bed of a bed's point ([`super::sleep::check_spawn_bed`]) and the column
+/// the player comes back in ([`respawn_position`]). Asks for those that are
+/// not.
+fn spawn_blocks(world: &mut World, player: Entity) -> ColumnRequest {
+    let Some(point) = world.get::<PlayerSpawnPoint>(player).copied() else {
+        return ColumnRequest::Loaded;
+    };
+    [Some(feet_block(point.position)), point.bed]
+        .into_iter()
+        .flatten()
+        .fold(ColumnRequest::Loaded, |worst, block| {
+            worst.max(request_column(
+                world,
+                world_to_chunk_coords(block.x, block.z),
+            ))
+        })
+}
+
+/// System (exclusive): respawn the dead players whose clients asked to, each
+/// answered once; requests from living players are ignored. A request whose
+/// respawn point depends on a column that is not in memory waits for it. When
+/// that column cannot be read, the player comes back at the world spawn and
+/// keeps its point for the next time.
+pub fn apply_respawn_requests(world: &mut World, mut requests: Local<Vec<Entity>>) {
     std::mem::swap(&mut *requests, &mut world.resource_mut::<RespawnQueue>().0);
-    for (player, request) in requests.drain(..) {
+    for player in requests.drain(..) {
         if world.get_entity(player).is_err() || world.get::<Dead>(player).is_none() {
             continue;
         }
-        if request == RespawnRequest::ClientReady {
-            answer_ready_client(world, player);
+        let blocks = spawn_blocks(world, player);
+        if blocks == ColumnRequest::Loading {
+            let mut waiting = world.resource_mut::<RespawnQueue>();
+            if !waiting.0.contains(&player) {
+                waiting.0.push(player);
+            }
+            continue;
         }
+        let unreadable = (blocks == ColumnRequest::Failed)
+            .then(|| world.entity_mut(player).take::<PlayerSpawnPoint>())
+            .flatten();
+        // Before the answer, which names the respawn position.
+        super::sleep::check_spawn_bed(world, player);
+        answer_client(world, player);
         respawn(world, player);
+        if let Some(point) = unreadable {
+            world.entity_mut(player).insert(point);
+        }
     }
 }
 

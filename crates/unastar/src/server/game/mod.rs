@@ -384,7 +384,7 @@ impl GameServer {
         world_template.voxel_shapes = Arc::new(join_data::voxel_shapes());
 
         // Difficulty from the config, Bedrock's default game rules and a
-        // fresh clock (there is no level-data store to restore them from).
+        // fresh clock, until `world::level_data` restores the saved ones.
         let difficulty = config.difficulty;
         let game_rules = crate::world::rules::GameRules::default();
         let world_time = crate::world::rules::WorldTime::default();
@@ -980,12 +980,14 @@ impl GameServer {
         counts
     }
 
-    /// Shutdown persistence, in this order: every player, every loaded chunk
-    /// with something to write, then the world provider and the player
+    /// Shutdown persistence, in this order: sleepers wake (a bed saved with
+    /// its sleeper in it would be taken for good), then every player, every
+    /// loaded chunk with something to write, then the world provider and the player
     /// provider are closed so queued writes (BlazeDB's background writer) reach
     /// disk before the process exits. Failed saves and a failed close are
     /// logged and counted; see [`StorageShutdown::is_clean`].
     pub async fn save_and_close_storage(&mut self) -> StorageShutdown {
+        crate::entity::player_life::sleep::wake_all(self.ecs.world_mut());
         let players = self.save_all_players().await;
         let chunks = self.save_all_chunks().await;
         // After the chunks, so every saved mob has its unique id for the
@@ -1368,8 +1370,7 @@ impl GameServer {
                 None
             }
         };
-        let remaining = self
-            .ecs
+        self.ecs
             .world()
             .resource::<roster::OnlineRoster>()
             .leave(session_id);
@@ -1380,7 +1381,7 @@ impl GameServer {
                 entity,
                 crate::entity::player_life::sleep::WakeCause::Gone,
             );
-            self.announce_leave(entity, remaining);
+            self.announce_leave(entity);
             // Every leave path (disconnect packet, network drop) ends here, so
             // plugins see exactly one `on-player-quit` per online player.
             if let Some(mut events) = self

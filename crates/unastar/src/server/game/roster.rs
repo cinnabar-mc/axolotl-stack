@@ -213,15 +213,15 @@ impl Drop for Reservation {
 
 /// The packets BDS 1.26.51 sends a joining player before `StartGame`, in its
 /// order (member join fixtures `00011`-`00013`): the sleeping-player count
-/// with everyone online (the joining player included), the player's own
-/// `PlayerList` entry and the world clock state.
+/// (`StartGameWorldState::sleeping_players`, the joining player included),
+/// the player's own `PlayerList` entry and the world clock state.
 pub fn before_start_game(
-    online: usize,
+    sleepers: SleepingPlayers,
     own: &RosterEntry,
     time: crate::world::rules::WorldTime,
 ) -> Vec<McpePacket> {
     vec![
-        McpePacket::from(sleeping_players(online as i32, 0)),
+        McpePacket::from(LevelEventGenericPacket::from(sleepers)),
         McpePacket::from(add_packet([own])),
         McpePacket::from(crate::world::clock::clock_state_packet(time)),
     ]
@@ -260,7 +260,7 @@ pub fn remove_packet(uuid: Uuid) -> PlayerListPacket {
     }
 }
 
-/// The counts a sleeping-players event carries ([`sleeping_players`]).
+/// The counts a sleeping-players event carries.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SleepingPlayers {
     /// `overworldPlayerCount`: the sleepers needed.
@@ -280,7 +280,7 @@ pub struct NotSleepingPlayers(&'static str);
 impl TryFrom<&LevelEventGenericPacket> for SleepingPlayers {
     type Error = NotSleepingPlayers;
 
-    /// Reads the int tags [`sleeping_players`] writes.
+    /// Reads the int tags the event is written with.
     fn try_from(event: &LevelEventGenericPacket) -> Result<Self, Self::Error> {
         use bytes::Buf;
         if event.event_id != LEVEL_EVENT_SLEEPING_PLAYERS {
@@ -320,13 +320,15 @@ impl TryFrom<&LevelEventGenericPacket> for SleepingPlayers {
     }
 }
 
-/// The sleeping-player event: how many players must sleep for the night to
-/// pass (every Overworld player while `playersSleepingPercentage` is 100;
-/// `player_life::sleep::sleepers_needed`) and how many sleep. `ableToSleep` is 1 in every BDS capture, day or night.
+/// The sleeping-player event with these counts.
+#[cfg(test)]
 pub fn sleeping_players(needed: i32, sleeping: i32) -> LevelEventGenericPacket {
     SleepingPlayers { needed, sleeping }.into()
 }
 
+/// The sleeping-player event: how many players must sleep for the night to
+/// pass (`player_life::sleep::sleepers_needed`) and how many sleep.
+/// `ableToSleep` is 1 in every BDS capture, day or night.
 impl From<SleepingPlayers> for LevelEventGenericPacket {
     fn from(SleepingPlayers { needed, sleeping }: SleepingPlayers) -> Self {
         let mut body = BytesMut::new();
