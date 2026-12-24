@@ -120,7 +120,7 @@ impl MeleeReach {
     /// `no_damage_range_multiplier`. `None` for the box reach.
     pub fn stomp_ranges(&self, width: f64, target_width: f64) -> Option<(f64, f64)> {
         match *self {
-            MeleeReach::Box { .. } => None,
+            MeleeReach::Box { .. } | MeleeReach::Never => None,
             MeleeReach::Stomp {
                 reach_multiplier,
                 no_damage_range_multiplier,
@@ -170,7 +170,7 @@ impl GoalContext<'_> {
         let Some(target) = self.melee_target() else {
             return false;
         };
-        self.path_toward(Self::target_ground(&target))
+        self.chase_path_toward(Self::target_ground(&target))
     }
 
     pub(super) fn melee_start(&mut self) {
@@ -244,7 +244,8 @@ impl GoalContext<'_> {
         let dx = target.pos.x - self.body.feet.x;
         let dz = target.pos.z - self.body.feet.z;
         let MeleeReach::Box { horizontal: reach } = goal.reach else {
-            // The stomp reach decides after the move (`tick_stomp_attacks`).
+            // The stomp reach decides after the move (`tick_stomp_attacks`);
+            // a goal that never hits only chases.
             self.move_toward_target(goal, &target, false, dx * dx + dz * dz);
             return;
         };
@@ -300,7 +301,7 @@ impl GoalContext<'_> {
         } else if distance_sq > goal.inner_boundary_sq {
             timer += goal.inner_boundary_ticks;
         }
-        if self.path_toward(Self::target_ground(target)) {
+        if self.chase_path_toward(Self::target_ground(target)) {
             self.follow_staged(goal.speed_multiplier);
         } else {
             timer += goal.path_fail_ticks;

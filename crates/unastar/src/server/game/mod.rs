@@ -9,15 +9,18 @@ mod block_drops;
 pub(crate) mod block_update;
 mod block_use;
 pub(crate) mod blocks;
+pub(crate) mod books;
 #[cfg(test)]
 pub(crate) mod capture_replay;
 mod chunks;
+pub(crate) mod client_packets;
 #[cfg(test)]
 mod command_order_tests;
 #[cfg(test)]
 mod command_tests;
-mod commands;
+pub(crate) mod commands;
 mod containers;
+mod copper;
 pub mod durability;
 pub mod effects;
 pub mod elytra;
@@ -36,17 +39,24 @@ mod loot;
 mod mining;
 mod movement;
 mod packet_domains;
+// The measured BDS packet order; the schedule does not use it until the
+// `ordered-packet-apply` change (decision 0045) wires it in.
+#[cfg_attr(not(test), allow(dead_code))]
+mod packet_order;
 pub(crate) mod packet_queues;
 mod packets;
 mod place_sounds;
-mod placement;
+pub(crate) mod placement;
 #[cfg(test)]
 mod placement_capture_tests;
 mod plugins;
 pub(crate) mod random_ticks;
 pub(crate) mod redstone;
+pub(crate) mod respawn_anchor;
 pub(crate) mod roster;
 pub(crate) mod signs;
+#[cfg(test)]
+mod test_support;
 pub mod types;
 
 use bevy_ecs::prelude::*;
@@ -128,6 +138,9 @@ pub struct StorageShutdown {
     /// Chunks with something to write that storage refused; their unsaved
     /// edits are lost when the process exits.
     pub chunks_failed: usize,
+    /// The level data (`level.dat` and the level records) saved, or there
+    /// was none to save.
+    pub level_saved: bool,
     /// Every attached provider closed (and so flushed) without error.
     pub closed: bool,
 }
@@ -135,7 +148,7 @@ pub struct StorageShutdown {
 impl StorageShutdown {
     /// Every save succeeded and every provider closed.
     pub fn is_clean(&self) -> bool {
-        self.players_failed == 0 && self.chunks_failed == 0 && self.closed
+        self.players_failed == 0 && self.chunks_failed == 0 && self.level_saved && self.closed
     }
 }
 
@@ -170,7 +183,8 @@ pub(crate) fn player_record(world: &World, entity: Entity) -> Option<(uuid::Uuid
     let position = if dead {
         crate::entity::player_life::respawn::respawn_position(world, entity)
     } else {
-        world.get::<Position>(entity)?.0
+        crate::entity::player_life::sleep::saved_eye(world, entity)
+            .unwrap_or(world.get::<Position>(entity)?.0)
     };
     let rotation = world.get::<Rotation>(entity)?;
     let mut health = world.get::<Health>(entity).cloned().unwrap_or_default();
@@ -202,7 +216,11 @@ pub(crate) fn player_record(world: &World, entity: Entity) -> Option<(uuid::Uuid
             experience_progress: experience.progress,
             spawn_point: world
                 .get::<crate::entity::player_life::respawn::PlayerSpawnPoint>(entity)
-                .map(|point| point.0.to_array()),
+                .map(|point| point.position.to_array()),
+            spawn_bed: world
+                .get::<crate::entity::player_life::respawn::PlayerSpawnPoint>(entity)
+                .and_then(|point| point.bed)
+                .map(|bed| bed.to_array()),
             tags: world
                 .get::<crate::entity::components::Tags>(entity)
                 .map(|tags| tags.0.clone())
@@ -210,6 +228,9 @@ pub(crate) fn player_record(world: &World, entity: Entity) -> Option<(uuid::Uuid
             unlocked_recipes: world
                 .get::<crate::command::exec::UnlockedRecipes>(entity)
                 .map(|recipes| recipes.0.clone()),
+            unique_id: world
+                .get::<crate::world::scoreboard::PlayerUniqueId>(entity)
+                .map(|id| id.0),
             air: world
                 .get::<crate::entity::player_life::breath::PlayerBreath>(entity)
                 .filter(|_| !dead)
@@ -371,7 +392,7 @@ impl GameServer {
         world_template.voxel_shapes = Arc::new(join_data::voxel_shapes());
 
         // Difficulty from the config, Bedrock's default game rules and a
-        // fresh clock (there is no level-data store to restore them from).
+        // fresh clock, until `world::level_data` restores the saved ones.
         let difficulty = config.difficulty;
         let game_rules = crate::world::rules::GameRules::default();
         let world_time = crate::world::rules::WorldTime::default();
@@ -403,6 +424,8 @@ impl GameServer {
         ecs.world_mut().insert_resource(game_rules);
         ecs.world_mut().insert_resource(world_time);
         ecs.world_mut().insert_resource(start_game_state);
+        ecs.world_mut()
+            .insert_resource(roster::OnlineRoster::default());
         ecs.world_mut()
             .init_resource::<crate::world::clock::ClockSync>();
         ecs.world_mut()
@@ -470,6 +493,7 @@ impl GameServer {
         .expect("vanilla player definition");
 
         ecs.world_mut().add_observer(on_block_changed);
+        crate::world::scoreboard::install(ecs.world_mut());
         ecs.world_mut()
             .init_resource::<containers::BlockContainers>();
         ecs.world_mut()
@@ -495,6 +519,16 @@ impl GameServer {
             elytra::tick_gliding
                 .in_set(PacketApplySet)
                 .after(movement::apply_movement),
+        );
+        // The sneak a shield needs counts this tick's input before any hit
+        // of the tick: players' attacks and `/damage` (`run_commands`, after
+        // them) here, mobs and projectiles in the later sets.
+        ecs.schedule_mut().add_systems(
+            item_use::shield::count_sneak_ticks
+                .in_set(PacketApplySet)
+                .after(movement::apply_movement)
+                .before(crate::entity::mob::interaction::actions::apply_mob_actions)
+                .before(commands::run_commands),
         );
         // Command requests that arrived ahead of their player's inputs run
         // before every input system, like BDS (`commands::CommandOrder`).
@@ -572,14 +606,25 @@ impl GameServer {
                 .after(movement::apply_movement),
         );
 
+        // Target-nearby sensors read where the targets stand before the
+        // mobs' AI and their group changes apply at once: BDS 1.26.51's
+        // creeper lit the tick after it took its target and put its fuse
+        // out on the tick its target left (`sweep.py creeper`).
         ecs.schedule_mut().add_systems(
             (
+                crate::entity::mob::life::sensors::tick_target_nearby_sensors,
                 crate::entity::definition::apply_pending_definitions,
                 crate::entity::mob::derive_mob_state,
                 tick_physics,
             )
                 .chain()
                 .in_set(PhysicsSet),
+        );
+        // Wall climbers show whether their move climbed.
+        ecs.schedule_mut().add_systems(
+            crate::entity::mob::ai::sync_wall_climbing
+                .in_set(PhysicsSet)
+                .after(tick_physics),
         );
         // Projectiles fly after the living bodies moved.
         ecs.schedule_mut().add_systems(
@@ -765,8 +810,10 @@ impl GameServer {
         ecs.schedule_mut().add_systems(
             (
                 effects::sync_visible_effects,
+                crate::world::scoreboard::sync_score_tags,
                 crate::entity::player_life::actor_data::sync_players,
                 attributes::sync_player_attributes,
+                books::sync_interact_text,
                 // After the attributes were sent: what a player's effect
                 // step changes reaches it the next tick, as BDS sends it.
                 crate::entity::effects::tick_player_effects,
@@ -797,16 +844,16 @@ impl GameServer {
                 .after(despawn_dead)
                 .before(tick_block_breaking),
         );
-        // Environment sensors, target-nearby sensors, timers, then anger.
-        // Their group changes apply at the next tick's definition barrier
-        // (`PhysicsSet`), which is when anger that spread this tick starts
-        // on its receivers.
+        // Environment sensors, timers, then anger. Their group changes
+        // apply at the next tick's definition barrier (`PhysicsSet`), which
+        // is when anger that spread this tick starts on its receivers.
         ecs.schedule_mut().add_systems(
             (
                 crate::entity::mob::life::sensors::tick_environment_sensors,
-                crate::entity::mob::life::sensors::tick_target_nearby_sensors,
                 crate::entity::mob::life::sensors::tick_timers,
+                crate::entity::mob::life::looked_at::tick_looked_at,
                 crate::entity::mob::life::anger::tick_anger,
+                crate::entity::mob::life::teleport::tick_random_teleports,
             )
                 .chain()
                 .in_set(EntityLogicSet)
@@ -829,6 +876,16 @@ impl GameServer {
             crate::entity::spawning::natural_spawning
                 .in_set(EntityLogicSet)
                 .after(crate::entity::mob::life::despawn::despawn_mobs_by_filters),
+        );
+        // Sleepers: leaving beds, beds gone, the night skip (exclusive: edits
+        // chunks), after the clock and this tick's block changes.
+        ecs.schedule_mut().add_systems(
+            crate::entity::player_life::sleep::tick_sleepers
+                .in_set(EntityLogicSet)
+                .after(crate::world::clock::tick_world_clock)
+                .after(plugins::process_plugin_actions)
+                .after(block_use::tick_scheduled_blocks)
+                .before(tick_block_breaking),
         );
         // The world clock advances before anything reads the time of day.
         ecs.schedule_mut().add_systems(
@@ -853,6 +910,16 @@ impl GameServer {
         ecs.schedule_mut()
             .add_systems(cleanup_despawned_entities.in_set(CleanupSet));
 
+        ecs.world_mut().insert_resource(
+            books::BookItems::resolve(&items).expect("vanilla book and quill and written book"),
+        );
+        ecs.world_mut().insert_resource(
+            inventory::actor_pick::ActorPickItems::resolve(
+                unastar_data::actor_picks::vanilla(),
+                &items,
+            )
+            .expect("measured actor pick items are registered"),
+        );
         ecs.world_mut()
             .insert_resource(types::ItemRegistryResource(items));
         ecs.world_mut()
@@ -861,9 +928,20 @@ impl GameServer {
             .insert_resource(crate::entity::player_life::authority::MotionTable::new(
                 &blocks,
             ));
+        ecs.world_mut().insert_resource(
+            liquids::LiquidStates::resolve(&blocks)
+                .expect("the vanilla registry has every block the liquids write"),
+        );
+        ecs.world_mut()
+            .insert_resource(redstone::CircuitTable(Arc::new(
+                redstone::kinds::Table::build(&blocks)
+                    .expect("the vanilla registry has every block a circuit writes"),
+            )));
         ecs.world_mut()
             .insert_resource(types::BlockRegistryResource(Arc::new(blocks)));
         crate::entity::spawning::install(ecs.world_mut());
+        crate::entity::player_life::sleep::install(ecs.world_mut())
+            .expect("vanilla beds and monster family");
 
         info!("Registries loaded");
         Self { ecs }
@@ -940,14 +1018,28 @@ impl GameServer {
         counts
     }
 
-    /// Shutdown persistence, in this order: every player, every loaded chunk
-    /// with something to write, then the world provider and the player
+    /// Shutdown persistence, in this order: sleepers wake (a bed saved with
+    /// its sleeper in it would be taken for good), then every player, every
+    /// loaded chunk with something to write, then the world provider and the player
     /// provider are closed so queued writes (BlazeDB's background writer) reach
     /// disk before the process exits. Failed saves and a failed close are
     /// logged and counted; see [`StorageShutdown::is_clean`].
     pub async fn save_and_close_storage(&mut self) -> StorageShutdown {
+        crate::entity::player_life::sleep::wake_all(self.ecs.world_mut());
         let players = self.save_all_players().await;
         let chunks = self.save_all_chunks().await;
+        // After the chunks, so every saved mob has its unique id for the
+        // scoreboard; before the world database closes.
+        let mut level_saved = true;
+        if let Some(save) = crate::world::level_data::capture(self.ecs.world_mut()) {
+            match save.write().await {
+                Ok(()) => info!("Level data saved"),
+                Err(error) => {
+                    error!(%error, "Failed to save the level data");
+                    level_saved = false;
+                }
+            }
+        }
         let mut closed = true;
         let world_provider = self
             .ecs
@@ -976,6 +1068,7 @@ impl GameServer {
             players_failed: players.failed,
             chunks_saved: chunks.saved,
             chunks_failed: chunks.failed,
+            level_saved,
             closed,
         }
     }
@@ -1107,13 +1200,15 @@ impl GameServer {
         let mut health = crate::entity::components::Health::default();
         let mut hunger = crate::entity::components::Hunger::default();
         let mut experience = crate::entity::components::Experience::default();
-        let (spawn_point, tags, unlocked_recipes) = saved_data
+        let (spawn_point, spawn_bed, tags, unlocked_recipes, unique_id) = saved_data
             .as_mut()
             .map(|saved| {
                 (
                     saved.spawn_point,
+                    saved.spawn_bed,
                     std::mem::take(&mut saved.tags),
                     saved.unlocked_recipes.take(),
+                    saved.unique_id,
                 )
             })
             .unwrap_or_default();
@@ -1225,6 +1320,7 @@ impl GameServer {
             // Join sends these values in its first UpdateAttributes.
             attributes::SentAttributes::sent(&health_sent, &hunger_sent, 0.0),
             crate::entity::components::Effects::default(),
+            books::InteractText::default(),
             effects::SentVisibleEffects::default(),
         ));
         if operator {
@@ -1236,9 +1332,10 @@ impl GameServer {
         // The `/spawnpoint`, `/tag` and `/recipe` state saved with the player.
         let mut player = self.ecs.world_mut().entity_mut(entity);
         if let Some(point) = spawn_point {
-            player.insert(crate::entity::player_life::respawn::PlayerSpawnPoint(
-                glam::DVec3::from_array(point),
-            ));
+            player.insert(crate::entity::player_life::respawn::PlayerSpawnPoint {
+                position: glam::DVec3::from_array(point),
+                bed: spawn_bed.map(glam::IVec3::from_array),
+            });
         }
         if !tags.is_empty() {
             player.insert(crate::entity::components::Tags(tags));
@@ -1246,6 +1343,12 @@ impl GameServer {
         if let Some(recipes) = unlocked_recipes {
             player.insert(crate::command::exec::UnlockedRecipes(recipes));
         }
+        // The id its scores are saved under: inserting it gives the player
+        // back the scores it had when it left.
+        player.insert(unique_id.map_or_else(
+            crate::world::scoreboard::PlayerUniqueId::fresh,
+            crate::world::scoreboard::PlayerUniqueId,
+        ));
 
         if let Some(mut session_map) = self.ecs.world_mut().get_resource_mut::<SessionEntityMap>() {
             session_map.insert(data.session_id, entity);
@@ -1253,22 +1356,21 @@ impl GameServer {
         // Plugins see the join (`on-player-join`) once the client has spawned:
         // `send_spawn_status` queues it when it clears `AwaitingSpawnStatus`.
 
-        let roster_entry = {
-            let world = self.ecs.world_mut();
-            let taken: Vec<u32> = world
-                .query::<&roster::RosterEntry>()
-                .iter(world)
-                .map(roster::RosterEntry::colour)
-                .collect();
-            roster::RosterEntry::new(
-                player_uuid,
-                runtime_id,
-                &player_name_for_roster,
-                player_xuid.as_deref(),
-                client_data.unwrap_or(&jolyne::auth::ClientData::default()),
-                roster::free_colour(taken),
-            )
-        };
+        // The colour reserved when the join reached StartGame (a player
+        // spawned without a connection task reserves its place here).
+        let (colour, _) = self
+            .ecs
+            .world()
+            .resource::<roster::OnlineRoster>()
+            .join(data.session_id);
+        let roster_entry = roster::RosterEntry::new(
+            player_uuid,
+            runtime_id,
+            &player_name_for_roster,
+            player_xuid.as_deref(),
+            client_data.unwrap_or(&jolyne::auth::ClientData::default()),
+            colour,
+        );
         self.ecs.world_mut().entity_mut(entity).insert(roster_entry);
 
         self.ecs.world_mut().write_message(PlayerSpawnedEvent {
@@ -1306,7 +1408,17 @@ impl GameServer {
                 None
             }
         };
+        self.ecs
+            .world()
+            .resource::<roster::OnlineRoster>()
+            .leave(session_id);
         if let Some(entity) = entity {
+            // A sleeper leaving frees its bed.
+            crate::entity::player_life::sleep::wake(
+                self.ecs.world_mut(),
+                entity,
+                crate::entity::player_life::sleep::WakeCause::Gone,
+            );
             self.announce_leave(entity);
             // Every leave path (disconnect packet, network drop) ends here, so
             // plugins see exactly one `on-player-quit` per online player.
@@ -1707,6 +1819,7 @@ mod tests {
                 players_failed: 1,
                 chunks_saved: 0,
                 chunks_failed: 1,
+                level_saved: true,
                 closed: true,
             }
         );
@@ -1797,6 +1910,7 @@ mod tests {
                 players_failed: 0,
                 chunks_saved: 1,
                 chunks_failed: 0,
+                level_saved: true,
                 closed: true,
             }
         );
@@ -2492,7 +2606,7 @@ mod saved_inventory_validation_tests {
         let world = server.ecs.world_mut();
         let recipes = vec!["minecraft:crafting_table".to_owned()];
         world.entity_mut(entity).insert((
-            PlayerSpawnPoint(glam::DVec3::new(3.5, 71.62, -2.5)),
+            PlayerSpawnPoint::at(glam::DVec3::new(3.5, 71.62, -2.5)),
             Tags(vec!["second".into(), "first".into()]),
             UnlockedRecipes(recipes.clone()),
         ));
@@ -2505,7 +2619,7 @@ mod saved_inventory_validation_tests {
         let world = server.ecs.world();
         assert_eq!(
             world.get::<PlayerSpawnPoint>(entity),
-            Some(&PlayerSpawnPoint(glam::DVec3::new(3.5, 71.62, -2.5)))
+            Some(&PlayerSpawnPoint::at(glam::DVec3::new(3.5, 71.62, -2.5)))
         );
         assert_eq!(
             world.get::<Tags>(entity).map(|t| t.0.clone()),

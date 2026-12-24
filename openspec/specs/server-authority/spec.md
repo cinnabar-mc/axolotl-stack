@@ -295,6 +295,19 @@ A `RequestChunkRadius` after join SHALL be granted `min(requested, server.max_ch
 
 Evidence: crates/unastar/src/server/game/chunks.rs (`handle_chunk_radius_request`, `granted_chunk_radius`, test `chunk_radius_requests_are_clamped`)
 
+### Requirement: Command lines cannot exhaust the stack
+Parsing a command line and running it SHALL NOT recurse per subcommand or per nested command: the parser MUST check a line of any length, nested `run` lines included, with a stack of its own, and `/execute` MUST run its chain and the `/execute` lines it runs on a stack of its own. A chain whose contexts would run through more than 640 subcommands, counting those of the `/execute` lines it runs, MUST answer one failure and nothing else. See decision 0058.
+
+#### Scenario: A chain past the limit
+- **WHEN** the console runs `execute` followed by 641 nested `execute run` and `testforblock 0 -64 0 bedrock`
+- **THEN** the only answer is the unastar failure for chains deeper than 640 subcommands, and the server keeps running
+
+#### Scenario: A long line that does not parse
+- **WHEN** the console runs `execute` with 2000 `positioned ~ ~ ~` subcommands ending in `bogus`
+- **THEN** the answer is `commands.generic.syntax` at `bogus`, as BDS 1.26.51 answers
+
+Evidence: crates/unastar/src/command/parser.rs (`check_tails`), crates/unastar/src/command/exec/execute.rs (`run`, `MAX_DEPTH`, tests `long_chains_answer_like_bds`, `the_limit_counts_every_subcommand`), crates/unastar/src/command/exec/testdata/bds-command-probe.json (`execute_depth`), [decision 0058](../../../docs/decisions/0058-refuse-execute-chains-deeper-than-bds-survives.md)
+
 ### Requirement: Survival client actions cannot break a block
 In survival only the server's completed progress SHALL break a block, and never air or an unbreakable block. A survival player's `CreativeDestroyBlock` MUST NOT break a block. `StopDestroyBlock` and `AbortDestroyBlock` MUST NOT break a block. A breaking action whose face is outside 0 to 5 MUST be ignored.
 
@@ -336,7 +349,16 @@ Chunk streaming SHALL keep the bytes the transport reports queued towards a play
 - **WHEN** the transport reports half the budget queued and an answer of more than the other half is due
 - **THEN** that answer waits; once the transport reports the queue drained, it goes out
 
-Evidence: crates/unastar/src/world/ecs/streaming.rs (`SendWindow::may_answer`, `SendWindow::may_send`, tests `answers_wait_while_the_transport_holds_the_byte_budget`, `no_new_columns_while_the_transport_is_full`), crates/unastar/src/server/game/chunks.rs (`handle_subchunk_request`), crates/unastar/tests/stream_respawn.rs (`respawn_and_teleport_into_a_stored_view_stay_under_the_session_queue_limit`), [docs/quirks/bds.md](../../../docs/quirks/bds.md) (World / chunk streaming)
+Evidence: crates/unastar/src/world/ecs/streaming.rs (`SendWindow::may_answer`, `SendWindow::may_send`, tests `answers_wait_while_the_transport_holds_the_byte_budget`, `no_new_columns_while_the_transport_is_full`), crates/unastar/tests/stream_respawn.rs (`respawn_and_teleport_into_a_stored_view_stay_under_the_session_queue_limit`), [docs/quirks/bds.md](../../../docs/quirks/bds.md) (World / chunk streaming)
+
+### Requirement: Sub-chunk requests are bounded per player
+A sub-chunk in the player's view SHALL wait at most once however often it is named, and sub-chunks outside the view or the world MUST NOT wait. A tick MUST answer at most 16,384 waiting or new sub-chunks per player, and at most 16,384 repeats and refusals, dropping the rest of those.
+
+#### Scenario: A flood of sub-chunk requests
+- **WHEN** one request names a sub-chunk 131,072 times, in the player's view or outside it
+- **THEN** the tick answers at most 16,384 of the copies, none of them waits, and the player's next request is still answered
+
+Evidence: crates/unastar/src/server/game/chunks.rs (`take_wanted`, `handle_subchunk_request`, tests `one_request_cannot_ask_for_more_than_a_tick_answers`, `a_flooding_client_is_answered_and_its_queue_stays_within_its_view`)
 
 ### Requirement: Chunk sends are clocked by acknowledgements
 Chunk streaming SHALL apply no per-tick count. Each player MUST have a send window of `LevelChunk`s not yet acknowledged by an answered `SubChunkRequest`: it starts at 128, grows by one per acknowledgement within 400 ms up to 256, halves (at most once per 400 ms, never below 8) when acknowledgements come later, and stops counting a column after 3 s. A single `SubChunk` packet MUST carry about 128 KiB of answers at most.

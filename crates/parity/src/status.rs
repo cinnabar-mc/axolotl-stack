@@ -64,6 +64,10 @@ pub struct Entry {
     /// What is still missing.
     #[serde(default)]
     pub gaps: String,
+    /// Values or rules of ours that stand in for a vanilla one nobody has
+    /// measured yet, one per item. A `verified` row has none.
+    #[serde(default)]
+    pub provisional: Vec<String>,
     #[serde(default)]
     pub notes: String,
 }
@@ -76,6 +80,7 @@ impl Entry {
             tests: Vec::new(),
             evidence: String::new(),
             gaps: String::new(),
+            provisional: Vec::new(),
             notes: String::new(),
         }
     }
@@ -95,7 +100,11 @@ pub fn load(path: &Path) -> anyhow::Result<StatusFile> {
     }
     let text =
         std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
-    toml::from_str(&text).with_context(|| format!("parsing {}", path.display()))
+    parse(&text).with_context(|| format!("parsing {}", path.display()))
+}
+
+pub fn parse(text: &str) -> anyhow::Result<StatusFile> {
+    Ok(toml::from_str(text)?)
 }
 
 /// Canonical text of a status file for `rows`; every row must have an entry.
@@ -137,14 +146,16 @@ fn render_line(row: &Row, entry: &Entry) -> String {
         fields.push(format!("owner = {}", quote(&entry.owner)));
     }
     if !entry.tests.is_empty() {
-        let tests: Vec<String> = entry.tests.iter().map(|t| quote(t)).collect();
-        fields.push(format!("tests = [{}]", tests.join(", ")));
+        fields.push(format!("tests = {}", quote_list(&entry.tests)));
     }
     if !entry.evidence.is_empty() {
         fields.push(format!("evidence = {}", quote(&entry.evidence)));
     }
     if !entry.gaps.is_empty() {
         fields.push(format!("gaps = {}", quote(&entry.gaps)));
+    }
+    if !entry.provisional.is_empty() {
+        fields.push(format!("provisional = {}", quote_list(&entry.provisional)));
     }
     if !entry.notes.is_empty() {
         fields.push(format!("notes = {}", quote(&entry.notes)));
@@ -158,6 +169,11 @@ fn render_line(row: &Row, entry: &Entry) -> String {
 
 fn quote(text: &str) -> String {
     toml::Value::String(text.to_owned()).to_string()
+}
+
+fn quote_list(items: &[String]) -> String {
+    let items: Vec<String> = items.iter().map(|item| quote(item)).collect();
+    format!("[{}]", items.join(", "))
 }
 
 fn wrap(text: &str, width: usize) -> Vec<String> {
@@ -214,6 +230,7 @@ mod tests {
             Entry {
                 status: Status::Partial,
                 gaps: "no \"flow\" yet".to_owned(),
+                provisional: vec!["the 4-block search radius is ours".to_owned()],
                 notes: "see docs".to_owned(),
                 ..Entry::missing()
             },
@@ -234,7 +251,7 @@ mod tests {
             r#""minecraft:oak_door/redstone" = { status = "done", owner = "blocks", tests = ["crates/a/tests/doors.rs::opens"], evidence = "none" }"#,
             "",
             "# liquids (1)",
-            r#""minecraft:water" = { status = "partial", gaps = 'no "flow" yet', notes = "see docs" }  # still and flowing"#,
+            r#""minecraft:water" = { status = "partial", gaps = 'no "flow" yet', provisional = ["the 4-block search radius is ours"], notes = "see docs" }  # still and flowing"#,
             "",
         ];
         assert_eq!(body, expected.join("\n"));

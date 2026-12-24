@@ -45,12 +45,13 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 use jolyne::stream::RakNetTransport;
+use jolyne::valentine::actor_data_i_ds::PLAYER_LAST_DEATH_POS;
 use jolyne::valentine::types::{
-    ActorRuntimeId, EnumsActorEvent, EnumsItemUseOnActorInventoryTransactionActionType,
-    EnumsPlayerActionType, EnumsPlayerAuthInputPacketPayloadInputData,
-    EnumsPlayerPositionModeComponentPositionMode, EnumsPlayerRespawnState,
-    InventoryTransactionPacketTransaction, ItemUseOnActorInventoryTransaction, PlayerInputTick,
-    TextPacketBody, Vec2, Vec3,
+    ActorRuntimeId, BlockPos, DataItemEntryPayload, EnumsActorEvent,
+    EnumsItemUseOnActorInventoryTransactionActionType, EnumsPlayerActionType,
+    EnumsPlayerAuthInputPacketPayloadInputData, EnumsPlayerPositionModeComponentPositionMode,
+    EnumsPlayerRespawnState, InventoryTransactionPacketTransaction,
+    ItemUseOnActorInventoryTransaction, PlayerInputTick, TextPacketBody, Vec2, Vec3,
 };
 use jolyne::valentine::{
     CommandOriginDatajson, CommandRequestPacket, ContainerClosePacket,
@@ -732,6 +733,9 @@ struct ZombieFight {
     death_info: Option<(String, Vec<String>)>,
     /// The translated death message in chat (key, parameters).
     death_chat: Option<(String, Vec<String>)>,
+    /// The block the bot died in, from its actor data (the block of its eye
+    /// position).
+    death_block: Option<BlockPos>,
     /// `Respawn` packets of the respawn screen (state, position).
     respawn_screen: Vec<(EnumsPlayerRespawnState, Vec3)>,
 }
@@ -742,7 +746,8 @@ impl ZombieFight {
         self.died.is_some()
             && self.death_info.is_some()
             && self.death_chat.is_some()
-            && self.respawn_screen.len() >= 2
+            && self.death_block.is_some()
+            && !self.respawn_screen.is_empty()
             && self
                 .health
                 .last()
@@ -862,6 +867,20 @@ async fn watch_zombie_fight(bot: &mut Bot) -> (ZombieFight, u64) {
                             .map(ToString::to_string)
                             .collect(),
                     ));
+                }
+            }
+            McpePacketData::SetActorDataPacket(data)
+                if data.target_runtime_id.actor_runtime_id == me =>
+            {
+                let block = data
+                    .actor_data
+                    .data
+                    .into_iter()
+                    .find(|row| row.id == PLAYER_LAST_DEATH_POS);
+                if let Some(DataItemEntryPayload::DataItemPosPayload(block)) =
+                    block.map(|row| row.payload)
+                {
+                    fight.death_block = Some(block.value);
                 }
             }
             McpePacketData::RespawnPacket(respawn) => {
@@ -1015,33 +1034,37 @@ fn check_zombie_fight(bot: &Bot, fight: &ZombieFight, zombie: u64) {
         Some(&message),
         "the chat death message names the zombie"
     );
-    let states: Vec<_> = fight
-        .respawn_screen
-        .iter()
-        .map(|(state, _)| *state)
-        .collect();
-    assert_eq!(
-        states,
-        [
-            EnumsPlayerRespawnState::Searchingforspawn,
-            EnumsPlayerRespawnState::Readytospawn
-        ],
-        "the respawn screen opens: Respawn state 0 then 1"
-    );
-    for (_, position) in &fight.respawn_screen {
-        assert!(
-            near(position, &bot.spawn),
-            "the respawn screen points at the world spawn {:?}: {position:?}",
-            bot.spawn
+    // The screen opens searching for a spawn where the bot died, standing on
+    // the platform (BDS 1.26.51, `player_life/tests/respawn_screen.rs`).
+    let [(state, position)] = &fight.respawn_screen[..] else {
+        panic!(
+            "one Respawn until the bot answers: {:?}",
+            fight.respawn_screen
         );
-    }
+    };
+    assert_eq!(*state, EnumsPlayerRespawnState::Searchingforspawn);
+    let block = fight
+        .death_block
+        .as_ref()
+        .expect("the bot's last death block");
+    assert_eq!(
+        (position.x.floor() as i32, position.z.floor() as i32),
+        (block.x, block.z),
+        "the respawn screen opens at the block the bot died in: {position:?}"
+    );
+    let standing = PLATFORM_TOP + unastar::entity::item_drop::PLAYER_REPORTED_EYE_HEIGHT as f32;
+    assert!(
+        (position.y - standing).abs() < 0.01,
+        "at the bot's eye height on the platform ({standing}): {position:?}"
+    );
 }
 
 /// Answers the respawn screen as the client's respawn button does
 /// (`Respawn` client-ready-to-spawn, then `PlayerAction` respawn, which the
 /// server ignores once the player lives) and checks the respawn: the
-/// server's ready-to-spawn acknowledgement, `MovePlayer` to the world spawn,
-/// `ActorEvent` spawn-alive and full health.
+/// server's searching-for-spawn at the world spawn's marker and
+/// ready-to-spawn at the world spawn, `MovePlayer` there, `ActorEvent`
+/// spawn-alive and full health.
 async fn answer_respawn_screen(bot: &mut Bot) {
     let me = bot.runtime_id;
     bot.log("-> Respawn ClientReadyToSpawn, PlayerAction Respawn".into());
@@ -1060,17 +1083,20 @@ async fn answer_respawn_screen(bot: &mut Bot) {
         ..Default::default()
     });
     let deadline = Instant::now() + DEATH_PACKETS_WITHIN;
-    let (mut acknowledged, mut moved, mut alive, mut health) = (None, None, false, None);
-    while acknowledged.is_none() || moved.is_none() || !alive || health.is_none() {
+    let mut answer = Vec::new();
+    let (mut moved, mut alive, mut health) = (None, false, None);
+    while answer.len() < 2 || moved.is_none() || !alive || health.is_none() {
         let Some(packet) = bot.next_until(deadline).await else {
             panic!(
-                "the respawn completes within {DEATH_PACKETS_WITHIN:?}: Respawn ack {acknowledged:?}, \
+                "the respawn completes within {DEATH_PACKETS_WITHIN:?}: Respawn {answer:?}, \
                  MovePlayer {moved:?}, spawn-alive {alive}, health {health:?}, connected {}",
                 bot.connected()
             );
         };
         match packet {
-            McpePacketData::RespawnPacket(respawn) => acknowledged = Some(respawn.state),
+            McpePacketData::RespawnPacket(respawn) => {
+                answer.push((respawn.state, respawn.position));
+            }
             McpePacketData::MovePlayerPacket(move_player)
                 if move_player.player_runtime_id.actor_runtime_id == me =>
             {
@@ -1097,10 +1123,26 @@ async fn answer_respawn_screen(bot: &mut Bot) {
             _ => {}
         }
     }
+    let [(searching, marker), (ready, spawn)] = &answer[..] else {
+        panic!("two Respawn packets answer the client: {answer:?}");
+    };
     assert_eq!(
-        acknowledged,
-        Some(EnumsPlayerRespawnState::Readytospawn),
-        "the server acknowledges the client's ready-to-spawn"
+        (*searching, *ready),
+        (
+            EnumsPlayerRespawnState::Searchingforspawn,
+            EnumsPlayerRespawnState::Readytospawn
+        )
+    );
+    let world_spawn_marker = Vec3 {
+        x: 0.0,
+        y: 32767.0,
+        z: 0.0,
+    };
+    assert!(near(marker, &world_spawn_marker), "searching at {marker:?}");
+    assert!(
+        near(spawn, &bot.spawn),
+        "ready to spawn at the world spawn {:?}: {spawn:?}",
+        bot.spawn
     );
     let (position, mode) = moved.expect("MovePlayer after the respawn");
     assert!(

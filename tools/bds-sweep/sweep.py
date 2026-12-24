@@ -24,6 +24,7 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import json
+import math
 import os
 import re
 import shutil
@@ -1020,6 +1021,314 @@ def creeper_items(args) -> list[dict]:
     return chosen
 
 
+def pick(kind: str, items: list[dict], choice: str) -> list[dict]:
+    """`slice` / `all` keep every item; otherwise a comma-separated list of
+    item-name prefixes (`approach,wall`) keeps the items whose name (after
+    `<mob>|`) starts with one of them."""
+    if choice in ('slice', 'all'):
+        return items
+    prefixes = tuple(choice.split(','))
+    chosen = [row for row in items if row['key'].split('|')[1].startswith(prefixes)]
+    if not chosen:
+        raise SystemExit(f'{kind} --items must be slice or name prefixes among {[row["key"] for row in items]}')
+    return chosen
+
+
+def spider_items(args) -> list[dict]:
+    """`spider`: the spider and the cave spider against the survival sweep
+    player, who lives through the hits on Health Boost X and Regeneration V
+    (no Resistance, so a cave spider's hit still poisons); every tick
+    sampled, run with `--client-capture` for the mob's `TARGET`, its
+    `WALLCLIMBING` flag and the player's `MobEffect`s. Items (`--items`
+    takes name prefixes): `approach` (a spider walks in from 6 blocks to the
+    player, ten times: targeting, leaps, hits), `wall` (the player on top of a 3 × 3 stone block 3 tall: the
+    spider climbs it), `climb` (a 5-tall stone wall 21 wide between them,
+    the spider hurt by the player on tick 5: it climbs over), `day` (noon:
+    the spider stays neutral until the player hurts it on tick 60, then
+    stays angry 10 ± 3 s), `dusk` (a frozen spider from time 11000, the
+    clock 100 later every 40 ticks: when the darkening sky turns it
+    hostile), `cave` (a cave spider walks in; run once per
+    `--difficulty` for the poison) and `leap` (a frozen spider 1.5 to 5.5
+    blocks away, hurt every 50 ticks and put back: when it leaps)."""
+    target = f'"{PLAYER}"'
+    protect = [f'gamemode survival {target}', f'effect {target} health_boost 100000 9 true',
+               f'effect {target} regeneration 100000 4 true']
+    heal = {'t': 0, 'commands': [f'effect {target} instant_health 1 9 true']}
+    restore = [f'effect {target} clear', f'gamemode creative {target}', 'time set 18000',
+               'kill @e[type=minecraft:spider]', 'kill @e[type=minecraft:cave_spider]']
+    pen = ['fill -1 -60 -1 -1 -58 1 barrier', 'fill 0 -60 -1 1 -58 -1 barrier', 'fill 0 -60 1 1 -58 1 barrier']
+    unpen = [line.replace(' barrier', ' air') for line in pen]
+    home = [0.5, -60, 0.5, -90]
+    hurt = f'damage @e[type=minecraft:spider] 1 entity_attack entity {target}'
+
+    def item(key, at, ticks, actions=(), setup=(), cleanup=(), frozen=False, player=home, mob='spider'):
+        return {'key': f'{mob}|{key}', 'mob': f'minecraft:{mob}', 'at': at, 'player': player, 'frozen': frozen,
+                'ticks': ticks, 'setup': list(setup) + protect, 'cleanup': restore + list(cleanup),
+                'actions': [heal] + list(actions)}
+
+    items = [item(f'approach-{n}', [6.5, -60, 0.5, 90], 200) for n in range(10)]
+    block = ['fill -1 -60 -1 1 -58 1 stone']
+    items += [item(f'wall-{n}', [7.5, -60, 0.5, 90], 200, setup=block, cleanup=['fill -1 -60 -1 1 -58 1 air'],
+                   player=[0.5, -57, 0.5, -90]) for n in range(3)]
+    wall = 'fill 3 -60 -10 3 -56 10 stone'
+    items += [item(f'climb-{n}', [7.5, -60, 0.5, 90], 300, actions=[{'t': 5, 'commands': [hurt]}],
+                   setup=pen + [wall], cleanup=unpen + [wall.replace(' stone', ' air')]) for n in range(2)]
+    items += [item(f'day-{n}', [4.5, -60, 0.5, 90], 500, actions=[{'t': 60, 'commands': [hurt]}],
+                   setup=['time set 6000']) for n in range(3)]
+    steps = [{'t': 40 * (n + 1), 'commands': ['time add 100']} for n in range(30)]
+    items += [item(f'dusk-{n}', [4.5, -60, 0.5, 90], 1240, actions=steps, setup=pen + ['time set 11000'],
+                   cleanup=unpen, frozen=True) for n in range(2)]
+    items += [item(f'cave-{n}', [6.5, -60, 0.5, 90], 200, mob='cave_spider')
+              for n in range(3)]
+    # A frozen spider kept angry by a hit every 50 ticks, put back where it
+    # started 3 ticks after each hit (the knockback has moved it) and healed:
+    # how often it leaps at the player from each distance, and how.
+    for d in (1.5, 2.5, 3.5, 4.5, 5.5):
+        back = f'tp @e[type=minecraft:spider] {0.5 + d} -60 0.5 90 0'
+        mend = 'effect @e[type=minecraft:spider] instant_health 1 4 true'
+        cycles = []
+        for k in range(20):
+            cycles += [{'t': 5 + 50 * k, 'commands': [hurt]}, {'t': 8 + 50 * k, 'commands': [back, mend]}]
+        items.append(item(f'leap-{d}', [0.5 + d, -60, 0.5, 90], 1000, actions=cycles, frozen=True))
+    return pick('spider', items, args.items)
+
+
+def enderman_items(args) -> list[dict]:
+    """`enderman`: a frozen enderman (Slowness 255; it still teleports) and
+    the sweep player, every tick sampled; run with `--client-capture` for
+    its `TARGET`, flags, carried block, sounds and every teleport. Items
+    (`--items` takes name prefixes): `gaze` (the protected survival player 8
+    blocks west turns on tick 10 to look at a height on the enderman,
+    from its feet to its top; at other distances up to 66 blocks, a few
+    degrees off, for 3 or 6 ticks only, with a carved pumpkin on, and in
+    creative), `hurt` (`/damage` on tick 20 with entity_attack, magic or
+    projectile, the player creative and far: where it teleports to),
+    `arrow` (a dispenser shoots an arrow at it), `water` (water at its feet on
+    tick 20), `rain`, `random` (1200 quiet ticks at midnight), `light` (600
+    ticks at noon) and `take` (a ring of one kind of block around it at its
+    feet: which blocks it takes, with mobGriefing off, and what a killed
+    enderman drops)."""
+    target = f'"{PLAYER}"'
+    protect = [f'gamemode survival {target}', f'effect {target} resistance 100000 4 true',
+               f'effect {target} regeneration 100000 4 true']
+    restore = [f'effect {target} clear', f'gamemode creative {target}', 'time set 18000', 'weather clear',
+               'gamerule mobgriefing true', f'replaceitem entity {target} slot.armor.head 0 air',
+               'kill @e[type=minecraft:enderman]', 'kill @e[type=minecraft:item]', 'kill @e[type=minecraft:arrow]']
+    far = [0.5, -60, -24.5, 0]
+    at = [4.5, -60, 0.5, 90]
+
+    def item(key, ticks, actions=(), setup=(), cleanup=(), player=far, spot=at, frozen=True):
+        return {'key': f'enderman|{key}', 'mob': 'minecraft:enderman', 'at': list(spot), 'player': list(player),
+                'frozen': frozen, 'ticks': ticks, 'setup': list(setup), 'cleanup': restore + list(cleanup),
+                'actions': list(actions)}
+
+    def look(distance: float, height: float, yaw_off: float = 0.0) -> str:
+        # The player's eyes are 1.62 above its feet; a negative pitch looks up.
+        pitch = -math.degrees(math.atan2(height - 1.62, distance))
+        return f'tp {target} 0.5 -60 0.5 {-90 + yaw_off:.3f} {pitch:.3f}'
+
+    def gaze(key, distance, height, yaw_off=0.0, away_at=None, setup=(), extra=()):
+        actions = [{'t': 10, 'commands': [look(distance, height, yaw_off)]}]
+        if away_at is not None:
+            actions.append({'t': away_at, 'commands': [f'tp {target} 0.5 -60 0.5 90 0']})
+        return item(f'gaze-{key}', 100, actions + list(extra), setup=list(setup) + protect,
+                    player=[0.5, -60, 0.5, 90], spot=[0.5 + distance, -60, 0.5, 90])
+
+    items = [gaze(f'h{h}-8', 8, h) for h in (0.5, 1.45, 2.0, 2.55, 2.9)]
+    items += [gaze(f'd{d}', d, 2.55) for d in (4, 16, 32, 63, 66)]
+    items += [gaze(f'yaw{y}-8', 8, 2.55, yaw_off=y) for y in (3, 6)]
+    items += [gaze(f'short{n}-8', 8, 2.55, away_at=10 + n) for n in (3, 6)]
+    items += [gaze('pumpkin-8', 8, 2.55, setup=[f'replaceitem entity {target} slot.armor.head 0 carved_pumpkin'])]
+    creative = gaze('creative-8', 8, 2.55)
+    creative['setup'] = []
+    items.append(creative)
+    for cause, count in (('entity_attack', 10), ('magic', 3), ('projectile', 3)):
+        items += [item(f'hurt-{cause}-{n}', 60, [{'t': 20, 'commands': [
+            f'damage @e[type=minecraft:enderman] 1 {cause}']}]) for n in range(count)]
+    # A dispenser two blocks west of the enderman, at its chest, facing east.
+    dispenser = ['setblock 2 -59 0 dispenser ["facing_direction"=5]',
+                 'replaceitem block 2 -59 0 slot.container 0 arrow 8']
+    fire = {'t': 20, 'commands': ['setblock 2 -58 0 redstone_block']}
+    off = {'t': 25, 'commands': ['setblock 2 -58 0 air']}
+    items += [item(f'arrow-{n}', 80, [fire, off], setup=dispenser,
+                   cleanup=['setblock 2 -58 0 air', 'setblock 2 -59 0 air']) for n in range(5)]
+    items += [item(f'water-{n}', 120, [{'t': 20, 'commands': ['setblock 4 -60 0 water']}],
+                   cleanup=['fill -12 -60 -12 20 -57 12 air']) for n in range(3)]
+    items += [item(f'rain-{n}', 400, setup=['weather rain']) for n in range(3)]
+    items += [item(f'random-{n}', 1200) for n in range(4)]
+    items += [item(f'light-{n}', 600, setup=['time set 6000']) for n in range(3)]
+    ring = [(x, z) for x in range(2, 7) for z in range(-2, 3) if (x, z) != (4, 0)]
+
+    def take(key, block, setup=(), actions=()):
+        place = [f'setblock {x} -60 {z} {block}' for x, z in ring]
+        clear = [f'setblock {x} -60 {z} air' for x, z in ring]
+        return item(f'take-{key}', 400, actions, setup=list(setup) + place, cleanup=clear)
+
+    items += [take(f'grass_block-{n}', 'grass_block') for n in range(3)]
+    items += [take(block, block) for block in ('dirt', 'sand', 'gravel', 'tnt', 'pumpkin', 'melon_block', 'clay',
+                                                'poppy', 'red_mushroom', 'stone', 'netherrack', 'oak_planks')]
+    items.append(take('nogrief', 'grass_block', setup=['gamerule mobgriefing false']))
+    items.append(take('kill', 'grass_block', actions=[{'t': 300, 'commands': ['kill @e[type=minecraft:enderman]']}]))
+    items += enderman_round_two(item, target, protect, look)
+    return pick('enderman', items, args.items)
+
+
+def enderman_round_two(item, target: str, protect: list[str], look) -> list[dict]:
+    """The second round of `enderman` items, each kept from teleporting
+    away before it is measured (put back on tick 5) or unable to:
+    `spawn` (30 on the superflat, 20 on a stone platform 16 above it, at
+    y -45: whether it teleports in its spawn tick, and where to),
+    `hurtflat` / `hurthigh` (hurt by `magic` every 20 ticks, put back and
+    healed 10 ticks later: how often a hurt teleports it and where to),
+    `idle` (on the platform, put back every 40 ticks, at midnight, noon and
+    noon under a roof: the random teleport rate), `look` (the gaze cone
+    off in yaw at 4 to 32 blocks, the eye height, 48 to 64 blocks, how
+    long a look must last, when the look starts, a pumpkin, creative, and
+    a stone or a glass wall between), `anger` (provoked, then the player
+    turns away, turns creative or hits it: how long it stays angry),
+    `step` (provoked and walking: over a block or a slab), `dodge` (a
+    dispenser's arrow), and `carry` (sealed in a 5 × 5 × 4 room inside
+    stone that fills its whole teleport cube: which blocks of a ring at its
+    feet it takes, from the floor or covered, and where it puts one back).
+    Round three: `hurtnear` (the hurt cycles with the player near, so no
+    enderman despawns past 32 blocks), `pool` (spawn-tick teleports next to
+    water), `dodgemore` and `dodgesealed` (arrows on the superflat and in
+    the sealed room) and `chase` (provoked, then the player stands 24
+    blocks away: teleports toward a far target)."""
+    home = [4.5, -60, 0.5, 90]
+    back = {'t': 5, 'commands': [f'tp @e[type=minecraft:enderman] {home[0]} {home[1]} {home[2]} 90 0']}
+    platform = 'fill -12 -45 -16 21 -45 17 stone'
+    high = [4.5, -44, 0.5, 90]
+    near = [4.5, -60, -8.5, 180]
+    unplatform = [platform.replace(' stone', ' air')]
+    items = [item(f'spawn-flat-{n}', 25) for n in range(30)]
+    items += [item(f'spawn-high-{n}', 25, setup=[platform], cleanup=unplatform, spot=high) for n in range(20)]
+    hurt = 'damage @e[type=minecraft:enderman] 1 magic'
+    mend = 'effect @e[type=minecraft:enderman] instant_health 1 4 true'
+
+    def cycles(spot, count):
+        put = f'tp @e[type=minecraft:enderman] {spot[0]} {spot[1]} {spot[2]} 90 0'
+        out = [{'t': 5, 'commands': [put]}]
+        for k in range(count):
+            out += [{'t': 20 + 20 * k, 'commands': [hurt]}, {'t': 30 + 20 * k, 'commands': [put, mend]}]
+        return out
+
+    items += [item(f'hurtflat-{n}', 1220, cycles(home, 60)) for n in range(3)]
+    items += [item(f'hurthigh-{n}', 1220, cycles(high, 60), setup=[platform], cleanup=unplatform, spot=high)
+              for n in range(2)]
+
+    def idle(spot, count):
+        put = f'tp @e[type=minecraft:enderman] {spot[0]} {spot[1]} {spot[2]} 90 0'
+        return [{'t': 5 + 40 * k, 'commands': [put]} for k in range(count)]
+
+    roof = 'fill -12 -38 -16 21 -38 17 stone'
+    items += [item(f'idle-night-{n}', 2000, idle(high, 50), setup=[platform], cleanup=unplatform, spot=high,
+                   player=near) for n in range(2)]
+    items += [item(f'idle-noon-{n}', 2000, idle(high, 50), setup=[platform, 'time set 6000'], cleanup=unplatform,
+                   spot=high, player=near) for n in range(2)]
+    items += [item('idle-roof', 2000, idle(high, 50), setup=[platform, roof, 'time set 6000'],
+                   cleanup=unplatform + [roof.replace(' stone', ' air')], spot=high, player=near)]
+
+    def gaze(key, distance, height, yaw_off=0.0, start=10, hold=None, setup=(), extra=(), ticks=60):
+        spot = [0.5 + distance, -60, 0.5, 90]
+        put = f'tp @e[type=minecraft:enderman] {spot[0]} -60 0.5 90 0'
+        actions = [{'t': 5, 'commands': [put]}, {'t': start, 'commands': [look(distance, height, yaw_off)]}]
+        if hold is not None:
+            actions.append({'t': start + hold, 'commands': [f'tp {target} 0.5 -60 0.5 90 0']})
+        return item(f'look-{key}', ticks, actions + list(extra), setup=list(setup) + protect,
+                    player=[0.5, -60, 0.5, 90], spot=spot)
+
+    eye = 2.465
+    for distance, offsets in ((4, (5.6, 6.0, 6.4, 6.8, 7.2)), (8, (4.0, 4.3, 4.6, 4.9, 5.2)),
+                              (16, (2.6, 2.9, 3.2, 3.5, 3.8)), (32, (1.7, 2.0, 2.3, 2.6, 2.9))):
+        items += [gaze(f'yaw{off}-{distance}', distance, eye, yaw_off=off) for off in offsets]
+    items += [gaze(f'h{h}-8', 8, h) for h in (1.78, 1.84, 1.90, 1.96, 3.02, 3.08, 3.14, 3.20)]
+    items += [gaze(f'd{d}', d, eye) for d in (48, 56, 60, 63, 64)]
+    items += [gaze(f'hold{k}-8', 8, eye, hold=k) for k in (2, 3, 4, 5, 6, 7, 8)]
+    items += [gaze(f'start{k}-8', 8, eye, start=10 + k) for k in (1, 2, 3, 4)]
+    items.append(gaze('pumpkin-8', 8, eye, setup=[f'replaceitem entity {target} slot.armor.head 0 carved_pumpkin']))
+    creative = gaze('creative-8', 8, eye)
+    creative['setup'] = []
+    items.append(creative)
+    for block in ('stone', 'glass'):
+        items.append(gaze(f'wall-{block}-8', 8, eye, setup=[f'fill 3 -60 -2 3 -57 2 {block}'],
+                          extra=[], ticks=60))
+        items[-1]['cleanup'] = items[-1]['cleanup'] + ['fill 3 -60 -2 3 -57 2 air']
+    away = {'t': 30, 'commands': [f'tp {target} 0.5 -60 0.5 90 0']}
+    items += [gaze(f'anger-away-{n}', 8, eye, extra=[away], ticks=800) for n in range(2)]
+    calm = {'t': 30, 'commands': [f'tp {target} 0.5 -60 0.5 90 0', f'gamemode creative {target}']}
+    items += [gaze(f'anger-creative-{n}', 8, eye, extra=[calm], ticks=800) for n in range(2)]
+    # Hit by the player, unprovoked (the player looks at the ground).
+    hit = [{'t': 5, 'commands': ['tp @e[type=minecraft:enderman] 2.5 -60 0.5 90 0',
+                                 f'tp {target} 0.5 -60 0.5 -90 89']},
+           {'t': 10, 'commands': [], 'order': 'attack'}]
+    items += [item(f'anger-hit-{n}', 400, hit, setup=protect, player=[0.5, -60, 0.5, -90], spot=[2.5, -60, 0.5, 90])
+              for n in range(3)]
+    # Provoked and free to walk: over a one-block wall or a slab between.
+    for key, block in (('block', 'stone'), ('slab', 'oak_slab')):
+        wall = f'fill 4 -60 -6 4 -60 6 {block}'
+        for n in range(2):
+            row = gaze(f'step-{key}-{n}', 8, eye, setup=[wall], ticks=200)
+            row['key'] = row['key'].replace('look-step', 'step')
+            row['frozen'] = False
+            row['cleanup'] = row['cleanup'] + [wall.replace(f' {block}', ' air')]
+            items.append(row)
+    dispenser = ['setblock 2 -59 0 dispenser ["facing_direction"=5]',
+                 'replaceitem block 2 -59 0 slot.container 0 arrow 8']
+    fire = {'t': 20, 'commands': ['setblock 2 -58 0 redstone_block']}
+    off = {'t': 25, 'commands': ['setblock 2 -58 0 air']}
+    items += [item(f'dodge-{n}', 80, [back, fire, off], setup=dispenser,
+                   cleanup=['setblock 2 -58 0 air', 'setblock 2 -59 0 air']) for n in range(6)]
+    # Sealed: stone fills the enderman's whole teleport cube but a 5 × 5
+    # room 4 tall (x 2..6, z -2..2) on a stone floor, so it cannot leave.
+    seal = ['fill -12 -60 -16 21 -43 17 stone', 'fill 2 -61 -2 6 -61 2 stone', 'fill 2 -60 -2 6 -57 2 air']
+    unseal = ['fill -12 -60 -16 21 -43 17 air', 'fill 2 -61 -2 6 -61 2 grass_block']
+    ring = [(x, z) for x in range(2, 7) for z in range(-2, 3) if (x, z) != (4, 0)]
+
+    def carry(key, block, ticks=400, layer=-60, extra=(), actions=()):
+        place = [f'setblock {x} {layer} {z} {block}' for x, z in ring] if block else []
+        return item(f'carry-{key}', ticks, list(actions), setup=seal + place + list(extra), cleanup=unseal)
+
+    for block in ('grass_block', 'dirt', 'sand', 'gravel', 'tnt', 'pumpkin', 'melon_block', 'clay', 'poppy',
+                  'red_mushroom', 'moss_block', 'mud', 'crimson_nylium', 'stone', 'oak_planks', 'netherrack'):
+        items.append(carry(block, block))
+    items += [carry(f'grass-{n}', 'grass_block') for n in range(6)]
+    # The floor under the room is grass: blocks below the feet.
+    items.append(carry('floor', None, extra=['fill 2 -61 -2 6 -61 2 grass_block']))
+    # Every ring block covered by stone.
+    items.append(carry('covered', 'grass_block', extra=[f'setblock {x} -59 {z} stone' for x, z in ring]))
+    items.append(carry('nogrief', 'grass_block', extra=['gamerule mobgriefing false']))
+    items.append(carry('kill', 'grass_block', actions=[{'t': 350, 'commands': ['kill @e[type=minecraft:enderman]']}]))
+    items += [carry(f'place-{n}', 'grass_block', ticks=3000) for n in range(2)]
+    # Round three. The hurt cycles again with the player near enough that
+    # no teleport takes the enderman past 32 blocks (where it may despawn).
+    items += [item(f'hurtnear-{n}', 1220, cycles(home, 60), player=near) for n in range(4)]
+    items += [item(f'hurtnearhigh-{n}', 1220, cycles(high, 60), setup=[platform], cleanup=unplatform, spot=high,
+                   player=near) for n in range(2)]
+    # Water one block deep on the floor west of x 5: whether a teleport
+    # lands in it (spawned at x 12.5, its cube reaches x -3.5).
+    pool = 'fill -12 -60 -16 4 -60 17 water'
+    items += [item(f'pool-{n}', 25, setup=[pool], cleanup=['fill -12 -60 -16 4 -60 17 air'],
+                   spot=[12.5, -60, 0.5, 90], player=[12.5, -60, -8.5, 180]) for n in range(30)]
+    # Provoked at 8 blocks, then the player (still survival) stands 24
+    # blocks west looking away: teleports toward a far target.
+    # More dodges on the superflat (about half of single attempts fail
+    # there), and in the sealed room, where every attempt fails: whether
+    # the arrow then hits.
+    items += [item(f'dodgemore-{n}', 80, [back, fire, off], setup=dispenser, player=near,
+                   cleanup=['setblock 2 -58 0 air', 'setblock 2 -59 0 air']) for n in range(12)]
+    inside = ['setblock 2 -59 0 dispenser ["facing_direction"=5]',
+              'replaceitem block 2 -59 0 slot.container 0 arrow 8']
+    items += [item(f'dodgesealed-{n}', 80, [fire, off], setup=seal + inside,
+                   cleanup=['setblock 2 -58 0 air'] + unseal) for n in range(4)]
+    far_away = {'t': 30, 'commands': [f'tp {target} -15.5 -60 0.5 90 0']}
+    for n in range(3):
+        row = gaze(f'chase-{n}', 8, eye, extra=[far_away], ticks=600)
+        row['key'] = row['key'].replace('look-chase', 'chase')
+        items.append(row)
+    return items
+
+
 SLIMES = ('slime', 'magma_cube')
 SLIME_SIZES = ('small', 'medium', 'large')
 
@@ -1645,15 +1954,16 @@ def build_job(args, out: Path) -> dict:
         # Zombies need a difficulty above peaceful and burn in daylight.
         job['setup_commands'] = SETUP + [f'difficulty {args.difficulty}', 'time set 18000']
         job['items'] = effect_items(args)
-    elif args.kind in ('ranged', 'mooshroom', 'melee-effects', 'silverfish', 'creeper', 'slime', 'drowned',
-                       'witch', 'bat', 'polar-bear', 'tadpole', 'ghast', 'vex', 'goat'):
+    elif args.kind in ('ranged', 'mooshroom', 'melee-effects', 'silverfish', 'creeper', 'spider', 'enderman',
+                       'slime', 'drowned', 'witch', 'bat', 'polar-bear', 'tadpole', 'ghast', 'vex', 'goat'):
         # The generic per-tick job of `effects`; hostile mobs need a
         # difficulty above peaceful and skeletons burn in daylight.
         job['kind'] = 'effects'
         job['setup_commands'] = SETUP + [f'difficulty {args.difficulty}', 'time set 18000']
         job['items'] = {'ranged': ranged_items, 'mooshroom': mooshroom_items,
                         'melee-effects': melee_effect_items, 'silverfish': silverfish_items,
-                        'creeper': creeper_items, 'slime': slime_items, 'drowned': drowned_items,
+                        'creeper': creeper_items, 'spider': spider_items,
+                        'enderman': enderman_items, 'slime': slime_items, 'drowned': drowned_items,
                         'witch': witch_items, 'bat': bat_items, 'polar-bear': polar_bear_items,
                         'tadpole': tadpole_items, 'ghast': ghast_items, 'vex': vex_items,
                         'goat': goat_items}[args.kind](args)
@@ -1689,8 +1999,8 @@ def main() -> int:
                                          'fuel', 'scenarios', 'placements', 'item-blocks', 'knockback',
                                          'knockback-reload', 'range', 'bonus', 'walk', 'effects', 'entity-loot',
                                          'ranged', 'mooshroom', 'melee-effects', 'pvp', 'silverfish', 'creeper',
-                                         'slime', 'slime-spawn', 'drowned', 'witch', 'bat', 'polar-bear', 'tadpole',
-                                         'ghast', 'vex', 'goat'])
+                                         'spider', 'enderman', 'slime', 'slime-spawn', 'drowned', 'witch', 'bat',
+                                         'polar-bear', 'tadpole', 'ghast', 'vex', 'goat'])
     parser.add_argument('--out', type=Path)
     parser.add_argument('--blocks', default='slice', help="'slice', 'all' or comma-separated identifiers")
     parser.add_argument('--states', default='first', choices=['first', 'all'])

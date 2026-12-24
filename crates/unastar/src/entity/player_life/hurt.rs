@@ -94,12 +94,29 @@ pub(super) fn apply_hit(
     )
 }
 
+/// [`hurt_player`] for a player hurt by its own act (the TNT it lit): a hit
+/// that is taken lifts it instead of knocking it back (BDS 1.26.51
+/// `data/measured/explosions/tnt_lit.json`: (0, 0.4, 0)).
+pub(crate) fn hurt_player_by_own_act(world: &mut World, player: Entity, hit: &Hit) -> f32 {
+    apply_player_hit(
+        world,
+        player,
+        hit,
+        PlayerHit {
+            lift_only: true,
+            ..PlayerHit::default()
+        },
+    )
+}
+
 /// What a hit carries beyond [`Hit`].
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct PlayerHit {
     /// A second push after the native one (a player's sprint or Knockback
     /// enchantment, `super::pvp`).
     pub extra_knockback: Option<KnockbackPower>,
+    /// The player's own act: the hit's knockback only lifts it.
+    pub lift_only: bool,
     /// A player's critical hit.
     pub critical: bool,
     /// A player's hit with a weapon whose enchantment adds damage.
@@ -114,22 +131,25 @@ pub struct PlayerHit {
     pub at_tick: Option<u64>,
 }
 
-/// [`hurt_player`] with the extras of `extras`.
-pub(super) fn apply_player_hit(
-    world: &mut World,
-    player: Entity,
-    hit: &Hit,
-    extras: PlayerHit,
-) -> f32 {
-    let fall_distance = extras.fall_distance;
+/// Whether `player` would block `hit` with its shield
+/// (`item_use::shield`), so that it deals nothing.
+pub fn shield_blocks(world: &World, player: Entity, hit: &Hit) -> bool {
+    incoming_damage(world, player, hit).is_some()
+        && crate::server::game::item_use::shield::stops(world, player, hit)
+}
+
+/// The damage of `hit` scaled for the difficulty, before the player's
+/// shield, armour and hurt window; `None` for a hit `player` ignores (dead,
+/// in a mode without damage, ruled out by a game rule, immune).
+fn incoming_damage(world: &World, player: Entity, hit: &Hit) -> Option<f32> {
     if hit.damage < 0.0
         || world.get::<Player>(player).is_none()
         || world.get::<Dead>(player).is_some()
     {
-        return 0.0;
+        return None;
     }
     if world.get::<Health>(player).is_none_or(Health::is_dead) {
-        return 0.0;
+        return None;
     }
     let mode = world.get::<GameMode>(player).copied().unwrap_or_default();
     if !mode.allows_damage()
@@ -138,10 +158,10 @@ pub(super) fn apply_player_hit(
             ActorDamageCause::Void | ActorDamageCause::Override
         )
     {
-        return 0.0;
+        return None;
     }
     if !allowed_by_rules(world.resource::<GameRules>(), hit.cause) {
-        return 0.0;
+        return None;
     }
     if crate::entity::mob::constants::FIRE_IMMUNE_CAUSES.contains(&hit.cause)
         && world
@@ -150,17 +170,32 @@ pub(super) fn apply_player_hit(
                 effects.has(crate::entity::components::EffectType::FIRE_RESISTANCE)
             })
     {
+        return None;
+    }
+    if hit.attacker.is_some() && !hit.by_player {
+        let scaled = scale_for_difficulty(*world.resource::<Difficulty>(), hit.damage);
+        (scaled > 0.0).then_some(scaled)
+    } else {
+        Some(hit.damage)
+    }
+}
+
+/// [`hurt_player`] with the extras of `extras`.
+pub(super) fn apply_player_hit(
+    world: &mut World,
+    player: Entity,
+    hit: &Hit,
+    extras: PlayerHit,
+) -> f32 {
+    let fall_distance = extras.fall_distance;
+    let Some(damage) = incoming_damage(world, player, hit) else {
+        return 0.0;
+    };
+    // A raised shield blocks a hit that would hurt whole
+    // (`item_use::shield`); its wear counts the hit before scaling.
+    if crate::server::game::item_use::shield::block(world, player, hit) {
         return 0.0;
     }
-    let damage = if hit.attacker.is_some() && !hit.by_player {
-        let scaled = scale_for_difficulty(*world.resource::<Difficulty>(), hit.damage);
-        if scaled <= 0.0 {
-            return 0.0;
-        }
-        scaled
-    } else {
-        hit.damage
-    };
 
     let ignores_timer = matches!(
         hit.cause,
@@ -200,9 +235,12 @@ pub(super) fn apply_player_hit(
         _ => damage,
     };
     let dealt = crate::entity::effects::absorbed(world, player, dealt);
+    // Damage wakes a sleeper before the hurt event (BDS 1.26.51:
+    // `sleeping-5.txt`).
+    super::sleep::wake(world, player, super::sleep::WakeCause::Woken);
     let until_tick = at + u64::from(HURT_TICKS);
 
-    let (applied, dead) = {
+    let (applied, mut dead) = {
         let mut entity = world.entity_mut(player);
         entity.insert((
             HurtTimer {
@@ -221,6 +259,10 @@ pub(super) fn apply_player_hit(
         health.damage(dealt);
         (before - health.current, health.is_dead())
     };
+    // A held totem of undying saves the player (`item_use::totem`).
+    if dead && crate::server::game::item_use::totem::revive(world, player, hit.cause) {
+        dead = false;
+    }
     // A hit inside the hurt window that exceeds it knocks back and shows
     // the hurt like a full one (BDS 1.26.51 PvP sweep: 4 then 7 two ticks
     // later pushes twice and sends two hurt events; a burst of rising hits
@@ -237,7 +279,9 @@ pub(super) fn apply_player_hit(
         );
     }
     if !dead {
-        if let Some(from) = hit.knockback_from {
+        if extras.lift_only {
+            lift_player(world, player);
+        } else if let Some(from) = hit.knockback_from {
             let pushes = [Some(hit.knockback_power), extras.extra_knockback];
             knock_back(world, player, from, pushes.iter().flatten().copied());
         }
@@ -368,7 +412,7 @@ const PROTECTION_PER_LEVEL: f32 = 0.04;
 
 /// Summed knockback resistance of the pieces `player` wears (netherite: 0.1
 /// each), as the one knockback resistance mobs have too.
-fn worn_knockback_resistance(world: &World, player: Entity) -> KnockbackResistance {
+pub(crate) fn worn_knockback_resistance(world: &World, player: Entity) -> KnockbackResistance {
     let base = world.get::<ArmourInventory>(player).map_or(0.0, |armour| {
         armour
             .slots()
@@ -490,6 +534,41 @@ fn knock_back(
         velocity = bounded_knockback(knockback_velocity(velocity, away.normalize(), power));
         count += 1;
     }
+    set_pushed_velocity(world, player, velocity, count);
+}
+
+/// Add `push` to `player`'s velocity, as an explosion pushes it after its
+/// hurt (`server::game::explosion`): one `SetActorMotion` with the new
+/// velocity.
+pub(crate) fn push_player(world: &mut World, player: Entity, push: DVec3) {
+    let velocity = bounded_knockback(
+        world
+            .get::<PlayerInput>(player)
+            .map_or(DVec3::ZERO, |input| input.velocity)
+            + push,
+    );
+    set_pushed_velocity(world, player, velocity, 1);
+}
+
+/// The hurt knockback of a player hurt by its own act: the lift only, no
+/// sideways push ([`hurt_player_by_own_act`]).
+fn lift_player(world: &mut World, player: Entity) {
+    let Some(power) = worn_knockback_resistance(world, player).resist(KnockbackPower::DEFAULT)
+    else {
+        return;
+    };
+    let velocity = bounded_knockback(knockback_velocity(
+        world
+            .get::<PlayerInput>(player)
+            .map_or(DVec3::ZERO, |input| input.velocity),
+        DVec2::ZERO,
+        power,
+    ));
+    set_pushed_velocity(world, player, velocity, 1);
+}
+
+/// Make `velocity` the player's velocity and send it `count` times.
+fn set_pushed_velocity(world: &mut World, player: Entity, velocity: DVec3, count: usize) {
     if let Some(mut input) = world.get_mut::<PlayerInput>(player) {
         input.velocity = velocity;
     }
