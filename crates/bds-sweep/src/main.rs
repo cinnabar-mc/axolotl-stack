@@ -62,7 +62,8 @@
 //! the selected hotbar slot as last sent by the server):
 //!
 //! * `attack-named NAME`: `attack` the actor whose `AddActor` carried the
-//!   name tag `NAME` (`/summon ... <nameTag>`);
+//!   name tag `NAME` (`/summon ... <nameTag>`); `interact-named NAME`
+//!   `interact`s with it the same way;
 //! * `jab`: `InventoryTransaction` item use with the action `UseAsAttack`
 //!   (an attack made by the item itself, no target); `jab-input` packs the
 //!   same transaction into the next `PlayerAuthInput`
@@ -80,6 +81,10 @@
 //! * `action NAME X Y Z FACE`: one raw block action with the next input
 //!   (`start`, `continue`, `crack`, `predict`, `abort`, `stop`,
 //!   `creative-destroy`); several on one tick share the input.
+//! * `subchunks CX CY CZ COPIES ENTRIES`: `COPIES` identical
+//!   `SubChunkRequest`s centred on sub-chunk (CX, CY, CZ), each naming
+//!   `ENTRIES` offsets: columns -8..7 in x, then in z, then the next sub-chunk
+//!   up (a flooding client).
 //!
 //! `--script FILE` drives the client without the plugin, against any
 //! server: one `TICK ORDER` line per step, run when the client's input tick
@@ -269,6 +274,8 @@ enum Order {
     Interact(u64),
     /// Attack the actor added with this name tag.
     AttackNamed(String),
+    /// Interact with the actor added with this name tag.
+    InteractNamed(String),
     /// Item use `UseAsAttack`: the held item attacks by itself.
     Jab,
     /// [`Order::Jab`] packed into the next `PlayerAuthInput`
@@ -281,10 +288,19 @@ enum Order {
     Animate,
     /// Only the `MissedSwing` input flag.
     MissedSwing,
+    /// `copies` identical `SubChunkRequest`s ([`subchunk_flood`]).
+    SubChunks {
+        center: [i32; 3],
+        copies: u32,
+        entries: u32,
+    },
     /// Item release `Release`.
     ReleaseItem,
     /// Item release `Use` (finish eating or drinking).
     Consume,
+    /// `PlayerAction` StopSleeping: leave the bed, as the client's wake-up
+    /// button does.
+    StopSleeping,
     /// Select a hotbar index.
     Select(u8),
     /// Input flags for every input from now on, replacing the held set
@@ -544,6 +560,26 @@ fn face_centre(face: u8) -> [i32; 3] {
     }
 }
 
+/// A `SubChunkRequest` centred on sub-chunk `center` naming `entries`
+/// offsets: columns -8..7 in x, then in z, then the next sub-chunk up.
+fn subchunk_flood(center: [i32; 3], entries: u32) -> jolyne::valentine::SubChunkRequestPacket {
+    use jolyne::valentine::types::{SubChunkPacketPayloadSubChunkPosOffset, SubChunkPos};
+    let offset = |i: u32| SubChunkPacketPayloadSubChunkPosOffset {
+        subchunk_offset_x: (i % 16) as i8 - 8,
+        subchunk_offset_y: ((i / 256) % 128) as i8,
+        subchunk_offset_z: ((i / 16) % 16) as i8 - 8,
+    };
+    jolyne::valentine::SubChunkRequestPacket {
+        dimension_type: Default::default(),
+        center_pos: SubChunkPos {
+            subchunk_position_x: center[0],
+            subchunk_position_y: center[1],
+            subchunk_position_z: center[2],
+        },
+        sub_chunk_position_offset_list: (0..entries).map(offset).collect(),
+    }
+}
+
 /// Parses a plugin order from a chat message (anywhere in the text).
 fn parse_order(text: &str) -> Option<Order> {
     let rest = &text[text.find("bds-sweep:")? + "bds-sweep:".len()..];
@@ -584,6 +620,7 @@ fn parse_order(text: &str) -> Option<Order> {
         "missed-swing" => return Some(Order::MissedSwing),
         "release-item" => return Some(Order::ReleaseItem),
         "resync" => return Some(Order::Resync),
+        "stop-sleeping" => return Some(Order::StopSleeping),
         "claim" => {
             let values = decimals(words, 3)?;
             return Some(Order::Claim([values[0], values[1], values[2]]));
@@ -597,6 +634,16 @@ fn parse_order(text: &str) -> Option<Order> {
             return (slot < 9).then_some(Order::ClaimSlot(Some(slot)));
         }
         "consume" => return Some(Order::Consume),
+        "subchunks" => {
+            let values = numbers(words, 5)?;
+            let copies = u32::try_from(values[3]).ok()?;
+            let entries = u32::try_from(values[4]).ok()?;
+            return Some(Order::SubChunks {
+                center: [values[0] as i32, values[1] as i32, values[2] as i32],
+                copies,
+                entries,
+            });
+        }
         keyword @ ("flags" | "held-flags") => {
             let flags = words
                 .next()
@@ -614,11 +661,18 @@ fn parse_order(text: &str) -> Option<Order> {
                 Order::HeldFlags(flags)
             });
         }
-        "attack-named" => {
+        keyword @ ("attack-named" | "interact-named") => {
             let name = words
                 .next()?
-                .trim_end_matches(|c: char| !(c.is_ascii_alphanumeric() || c == '_'));
-            return (!name.is_empty()).then(|| Order::AttackNamed(name.to_owned()));
+                .trim_end_matches(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+                .to_owned();
+            return (!name.is_empty()).then(|| {
+                if keyword == "attack-named" {
+                    Order::AttackNamed(name)
+                } else {
+                    Order::InteractNamed(name)
+                }
+            });
         }
         "use-on" => {
             let values = numbers(words, 4)?;
@@ -1388,6 +1442,16 @@ impl Player {
                     .with_context(|| format!("no actor named {name} has been added"))?;
                 return Ok(vec![self.attack(target)]);
             }
+            Order::InteractNamed(name) => {
+                let target = *self
+                    .named
+                    .get(&name)
+                    .with_context(|| format!("no actor named {name} has been added"))?;
+                return Ok(vec![self.use_on_actor(
+                    target,
+                    EnumsItemUseOnActorInventoryTransactionActionType::Interact,
+                )]);
+            }
             Order::Jab => {
                 return Ok(vec![self.use_item(
                     EnumsItemUseInventoryTransactionActionType::Useasattack,
@@ -1403,6 +1467,15 @@ impl Player {
                 return Ok(vec![self.animate_swing()]);
             }
             Order::Animate => return Ok(vec![self.animate_swing()]),
+            Order::SubChunks {
+                center,
+                copies,
+                entries,
+            } => {
+                self.world.expect_refusals();
+                let request = McpePacket::from(subchunk_flood(center, entries));
+                return Ok(vec![request; copies as usize]);
+            }
             Order::MissedSwing => self
                 .pressed
                 .push(EnumsPlayerAuthInputPacketPayloadInputData::Missedswing),
@@ -1410,6 +1483,9 @@ impl Player {
                 return Ok(vec![self.release_item(
                     EnumsItemReleaseInventoryTransactionActionType::Release,
                 )]);
+            }
+            Order::StopSleeping => {
+                return Ok(vec![self.action(EnumsPlayerActionType::Stopsleeping)]);
             }
             Order::Consume => {
                 return Ok(vec![self.release_item(
@@ -3679,6 +3755,7 @@ there"
                 Order::ReleaseItem,
             ),
             ("bds-sweep:consume", Order::Consume),
+            ("bds-sweep:stop-sleeping", Order::StopSleeping),
             ("bds-sweep:select 3", Order::Select(3)),
             (
                 "bds-sweep:use-on 1 -59 0 1",
@@ -3701,6 +3778,10 @@ there"
             (
                 r#"{ message: "bds-sweep:attack-named front" }"#,
                 Order::AttackNamed("front".into()),
+            ),
+            (
+                r#"{ message: "bds-sweep:interact-named sheep1" }"#,
+                Order::InteractNamed("sheep1".into()),
             ),
         ] {
             assert_eq!(parse_order(text), Some(order), "{text}");

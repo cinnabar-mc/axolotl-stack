@@ -231,6 +231,9 @@ fn hurt_mob_with(world: &mut World, target: Entity, hit: Hit, animate: bool) -> 
     let (applied, until_tick, full) = match timer {
         Some(timer) if now < timer.until_tick && !ignores_timer => {
             if hit.damage <= timer.last_damage {
+                // A hit the timer swallows still teleports (BDS 1.26.51
+                // endermen in rain, `teleport_on_hurt`).
+                crate::entity::mob::life::teleport::teleport_on_hurt(world, target);
                 return 0.0;
             }
             (hit.damage - timer.last_damage, timer.until_tick, false)
@@ -259,6 +262,10 @@ fn hurt_mob_with(world: &mut World, target: Entity, hit: Hit, animate: bool) -> 
         health.is_dead()
     };
     crate::entity::mob::ai::roost::wake_hurt(world, target);
+    // BDS sends the teleport before the hurt animation, in the same batch.
+    if !dead {
+        crate::entity::mob::life::teleport::teleport_on_hurt(world, target);
+    }
     if full && animate {
         // A killing hit shows only the death (`ActorEvent` death from
         // `begin_death`), still with its knockback (BDS 1.26.51 spear capture).
@@ -317,12 +324,11 @@ fn apply_knockback(world: &mut World, target: Entity, from: DVec3, power: Knockb
     }
     // A resistance of 1 or more stops the knockback altogether: the old
     // velocity is not even halved (the BDS 1.26.51 iron golem).
-    let power = match world.get::<crate::entity::mob::attributes::KnockbackResistance>(target) {
-        Some(resistance) => match resistance.resist(power) {
-            Some(power) => power,
-            None => return,
-        },
-        None => power,
+    let power = match crate::entity::mob::attributes::worn_knockback_resistance(world, target)
+        .resist(power)
+    {
+        Some(power) => power,
+        None => return,
     };
     if let Some(mut velocity) = world.get_mut::<Velocity>(target) {
         velocity.0 = knockback_velocity(velocity.0, away.normalize(), power);

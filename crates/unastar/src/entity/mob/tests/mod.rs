@@ -9,16 +9,20 @@
 //! projectile actors replayed against BDS captures ([`projectiles`]), the
 //! silverfish replayed against BDS sweeps ([`silverfish`]), the polar bear
 //! replayed against BDS sweeps ([`polar_bear`]), the slime and
-//! magma cube replayed against BDS sweeps ([`slime`]), and
+//! magma cube replayed against BDS sweeps ([`slime`]), the enderman's
+//! stare, teleports and carried blocks against BDS sweeps ([`enderman`]),
+//! and
 //! shared behaviour checked mob by mob for every spawnable mob that uses it
 //! ([`facets`]).
 
 mod anger;
 mod bat;
+mod bds_mob;
 mod chicken;
 mod creeper;
 mod doors;
 mod drowned;
+mod enderman;
 mod facets;
 mod hostile;
 mod interaction;
@@ -29,5 +33,6 @@ mod sensors;
 mod silverfish;
 mod slime;
 mod spawn;
+mod spider;
 mod vex;
 mod zombie;

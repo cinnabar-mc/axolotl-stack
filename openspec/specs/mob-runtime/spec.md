@@ -54,6 +54,54 @@ A sensor trigger authored without an event (vanilla's `{}` in the creeper's forc
 
 Evidence: crates/unastar/src/entity/mob/components/sensors.rs (`compile_target_nearby`), crates/unastar/src/entity/mob/tests/creeper.rs (test `the_forced_groups_switch_the_sensor_off`)
 
+### Requirement: A wall climber climbs its blocked moves
+A body with `navigation.climb` SHALL keep whether its last move was blocked horizontally and show it as the `WALLCLIMBING` actor flag. A blocked move made while that state was already set MUST leave the body rising at the climb speed, with no gravity or drag that tick. A climber chasing its target whose walk path search fails SHALL head straight for the target.
+
+#### Scenario: A spider walks into a 3-tall block
+- **WHEN** a spider walking west is first blocked by the block
+- **THEN** it shows `WALLCLIMBING` that tick, rises 0.2 a tick from the next blocked tick, and lands on the block
+
+Evidence: crates/unastar/src/entity/systems/physics.rs (`step_body_with_effects`), crates/unastar/src/entity/mob/ai/climb.rs, crates/unastar/src/entity/mob/tests/spider.rs (tests `a_spider_climbs_a_wall_as_on_bds`, `a_spider_chasing_the_player_climbs_onto_its_block`)
+
+### Requirement: Boxes within a rounding error of a block touch it
+Collision clipping SHALL treat a moving box that overlaps a block's box by less than 1e-7 on an axis as touching that face, so a box pressed against a wall is stopped at the face instead of moving through it.
+
+#### Scenario: A spider pressed against a wall
+- **WHEN** a spider's box rests a rounding error inside a wall and it walks into it again
+- **THEN** its horizontal move is blocked
+
+Evidence: crates/unastar/src/registry/collision.rs (`CLIP_EPSILON`), crates/unastar/src/entity/mob/tests/spider.rs (test `a_spider_climbs_a_wall_as_on_bds`)
+
+### Requirement: A teleport lands only where the mob fits
+A teleport attempt SHALL drop its target onto the first block below it that has a collision box
+and SHALL move the mob there only when its box then collides with no block and touches no liquid.
+A failed attempt MUST leave the mob where it was and send nothing.
+
+#### Scenario: A target inside the ground
+- **WHEN** an enderman on a superflat draws a target below the surface
+- **THEN** the attempt fails and the enderman stays
+
+#### Scenario: A target over water
+- **WHEN** the target drops onto water
+- **THEN** the attempt fails
+
+Evidence: crates/unastar/src/entity/mob/life/teleport.rs (`landing`), crates/unastar/src/entity/mob/tests/enderman.rs (tests `an_enderman_tries_one_teleport_in_its_spawn_tick_as_on_bds`, `an_enderman_never_lands_in_water_as_on_bds`)
+
+### Requirement: A dodged projectile flies on
+A projectile about to hit a mob with `teleports_on_projectile_hit` SHALL let the mob make
+teleport attempts first; when one lands, the projectile MUST NOT hit the mob and keeps flying.
+When none lands, the hit goes through.
+
+#### Scenario: An arrow at an enderman in the open
+- **WHEN** an arrow reaches an enderman that can teleport
+- **THEN** the enderman teleports, takes no damage, and the arrow flies on
+
+#### Scenario: An arrow at a sealed enderman
+- **WHEN** no teleport can land
+- **THEN** the arrow hits it
+
+Evidence: crates/unastar/src/entity/projectile/flight.rs, crates/unastar/src/entity/mob/life/teleport.rs (`dodge_projectile`), crates/unastar/src/entity/mob/tests/enderman.rs (test `arrows_make_the_enderman_teleport_as_on_bds`)
+
 ### Requirement: A hopping mob moves only through its hop control
 A mob with `minecraft:movement.jump` SHALL never follow a path: its goals only set the yaw it
 wants and whether it moves, and the hop control turns it, counts its hop delay down on the
@@ -113,3 +161,29 @@ flown on the next tick.
 - **THEN** it pushes at the player from the next tick on and hits on the tick of the move that makes their boxes touch
 
 Evidence: crates/unastar/src/entity/mob/ai/vex.rs, crates/unastar/src/entity/mob/tests/vex.rs (tests `a_wandering_vex_flies_its_course_like_bds`, `a_vex_charges_and_hits_a_survival_player`)
+
+### Requirement: A fuse burns in the actor's own ticks
+An actor's `minecraft:explode` fuse SHALL burn once in each of the actor's ticks and explode
+the actor on the burn after it reaches 0. An actor MUST NOT burn its fuse in the tick it
+spawned. `IGNITED` MUST be raised when the fuse lights and lowered when the component is
+removed.
+
+#### Scenario: A creeper lit by flint and steel
+- **WHEN** a player uses flint and steel on a creeper on tick t
+- **THEN** the creeper is `IGNITED` on tick t, sends `FUSE_TIME` 29 then, and explodes on tick t + 30
+
+#### Scenario: A TNT lit by flint and steel
+- **WHEN** a player lights a TNT block with flint and steel on tick t
+- **THEN** the primed TNT explodes on tick t + 81
+
+Evidence: crates/unastar/src/entity/mob/tests/creeper.rs (tests `flint_and_steel_lights_a_creeper_like_bds`, `an_approaching_creeper_walks_in_lights_and_explodes_like_bds`, `a_tnt_lit_with_flint_and_steel_burns_from_its_next_tick`), crates/unastar/src/server/game/explosion/tests.rs (test `powered_tnt_primes_and_explodes_81_ticks_later_like_bds`)
+
+### Requirement: The target-nearby sensor reads before the AI
+The target-nearby sensor SHALL read the target's position before the mobs' AI runs, and the
+group changes its events make MUST apply before that AI.
+
+#### Scenario: The target leaves
+- **WHEN** a lit creeper's target is teleported past `outside_range` before tick t
+- **THEN** the creeper's fuse is out on tick t
+
+Evidence: crates/unastar/src/entity/mob/tests/creeper.rs (tests `a_lit_creeper_puts_its_fuse_out_like_bds`)
