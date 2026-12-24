@@ -76,7 +76,7 @@ pub fn use_on_block(world: &mut World, player: Entity, clicked: IVec3, face: u8)
     }
     match id {
         "minecraft:shears" => carve(world, &ctx),
-        "minecraft:flint_and_steel" | "minecraft:fire_charge" => ignite(world, &ctx),
+        id if is_fire_starter(id) => ignite(world, &ctx),
         "minecraft:bone_meal" => fertilize(world, &ctx),
         "minecraft:bucket" => fill_bucket(world, &ctx),
         "minecraft:water_bucket" | "minecraft:lava_bucket" | "minecraft:powder_snow_bucket" => {
@@ -354,6 +354,24 @@ enum Lightable {
     Candle,
 }
 
+/// Whether the item `id` lights what it is used on.
+pub(crate) fn is_fire_starter(id: &str) -> bool {
+    matches!(id, "minecraft:flint_and_steel" | "minecraft:fire_charge")
+}
+
+/// Take a light's cost: flint and steel wears by one, which the client
+/// predicts and BDS 1.26.51 shows only in the inventory it resends after
+/// the click (`testdata/bds-flint-and-steel.jsonl`); a fire charge is used
+/// up.
+fn pay_for_light(world: &mut World, ctx: &Use, flint: bool) {
+    if flint {
+        crate::server::game::durability::wear_held_predicted(world, ctx.player, 1);
+        crate::server::game::inventory::resync_inventory(world, ctx.player);
+    } else {
+        use_one(world, ctx);
+    }
+}
+
 /// Flint and steel or a fire charge: light a campfire or candle, else set
 /// fire to the air next to the clicked face (soul fire on soul sand and
 /// soul soil). Flint and steel wears, a fire charge is used up.
@@ -367,11 +385,7 @@ fn ignite(world: &mut World, ctx: &Use) -> bool {
             crate::server::game::explosion::fire_charge_lit(world, ctx.clicked);
         }
         click_corrections(world, ctx);
-        if flint {
-            crate::server::game::durability::wear_held_predicted(world, ctx.player, 1);
-        } else {
-            use_one(world, ctx);
-        }
+        pay_for_light(world, ctx, flint);
         return true;
     }
     let lightable = match ctx.block_name() {
@@ -436,10 +450,11 @@ fn ignite(world: &mut World, ctx: &Use) -> bool {
     if !flint && lit_candle {
         crate::server::game::explosion::fire_charge_lit(world, ctx.target());
     }
-    let sound_name = if flint || lit_candle {
-        "ignite"
+    // No actor makes the `ignite` sound (every one captured: unique id -1).
+    let (sound_name, maker) = if flint || lit_candle {
+        ("ignite", None)
     } else {
-        "mob.ghast.fireball"
+        ("mob.ghast.fireball", Some(ctx.player))
     };
     // BDS plays it at the corner of a block lit where it stands and at the
     // centre of new fire (`tools/bds-sweep/scripts/containers-flint.txt`).
@@ -448,12 +463,8 @@ fn ignite(world: &mut World, ctx: &Use) -> bool {
     } else {
         centre(pos)
     };
-    sound(world, ctx.player, at, sound_name, -1);
-    if flint {
-        crate::server::game::durability::wear_held_predicted(world, ctx.player, 1);
-    } else {
-        use_one(world, ctx);
-    }
+    crate::entity::mob::net::sound::play_level_sound(world, maker, at, sound_name, -1);
+    pay_for_light(world, ctx, flint);
     true
 }
 

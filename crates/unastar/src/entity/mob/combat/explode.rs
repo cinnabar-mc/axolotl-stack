@@ -18,7 +18,7 @@ use crate::entity::mob::ai::set_flag;
 use crate::entity::mob::components::explode::{Explode, Fuse};
 use crate::entity::mob::state::Dead;
 use crate::server::game::explosion::{
-    Blast, BlastSource, Igniter, PRIMED_TNT, blast_centre, explode, in_water,
+    Blast, BlastSource, Igniter, PRIMED_TNT, blast_centre, damage_centre, explode, in_water,
 };
 
 /// System (exclusive, `EntityLogicSet`): burn the lit fuses down and
@@ -50,7 +50,7 @@ pub fn tick_fuses(
 }
 
 /// Explode `actor` with its `minecraft:explode` and remove it.
-fn explode_actor(world: &mut World, actor: Entity) {
+pub(crate) fn explode_actor(world: &mut World, actor: Entity) {
     let (Some(config), Some(feet), Some(body)) = (
         world
             .get::<Explode>(actor)
@@ -83,6 +83,7 @@ fn explode_actor(world: &mut World, actor: Entity) {
     let griefing = rules.mob_griefing;
     let blast = Blast {
         centre: blast_centre(feet, body.height),
+        damage_centre: damage_centre(feet, body.height),
         power: config.power,
         source: Some(source),
         breaks_blocks: config.breaks_blocks && (!config.destroy_affected_by_griefing || griefing),

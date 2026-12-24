@@ -1111,10 +1111,13 @@ moves, breaks or holds is measured (`unastar_data::pistons`). Block actors move 
 blocks; clients get the `PistonArm` and `MovingBlock` actors. Actors are not pushed yet.
 
 Explosions (`server/game/explosion.rs`) break blocks along 1352 rays, drop every block they
-break and hurt actors by distance and exposure, compared with BDS by distribution
-(`explosion/tests.rs`, `crates/unastar-data/data/measured/explosions/`). Power primes TNT in
-the circuit update; the primed TNT (`minecraft:explode`, `entity/mob/combat/explode.rs`)
-explodes 81 ticks later a sixteenth of its height above its feet.
+break (and what a broken container held) and hurt and push actors by distance and exposure,
+compared with BDS (`explosion/tests.rs`, `crates/unastar-data/data/measured/explosions/`): the
+blocks by distribution, each hurt and push exactly. The rays and lines of sight of one explosion
+read each cell around it once (`explosion/cells.rs`). Power primes TNT in the circuit update; the
+primed TNT (`minecraft:explode`, `entity/mob/combat/explode.rs`) explodes 81 ticks later a
+sixteenth of its height above its feet. With the `tntExplodes` game rule off, players, power and
+explosions leave TNT blocks standing.
 
 Liquids (`server/game/liquids/`) flow like BDS 1.26.51, tick by tick (`liquids/tests.rs`
 replays the cells of `crates/unastar-data/data/measured/liquids/`; decision

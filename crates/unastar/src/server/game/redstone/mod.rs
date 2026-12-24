@@ -90,6 +90,10 @@ pub(crate) trait Circuit: BlockSource {
     fn put_actor(&mut self, _pos: IVec3, _actor: tag::Compound) {}
     /// Play `sound` at `pos` for the players near it.
     fn sound(&mut self, _sound: &str, _pos: Vec3) {}
+    /// Whether power primes TNT (the `tntExplodes` game rule).
+    fn tnt_explodes(&self) -> bool {
+        true
+    }
     /// Spawn a primed TNT at `pos` (its block was just written as air).
     fn prime_tnt(&mut self, _pos: IVec3) {}
 }
@@ -861,7 +865,7 @@ impl Redstone {
                 // Power reaching TNT primes it in the update (BDS 1.26.51,
                 // `explosions/tnt_prime.json`).
                 Consumer::Tnt => {
-                    if powered && !was {
+                    if powered && !was && world.tnt_explodes() {
                         let air = pistons::default_state(registry, "minecraft:air");
                         self.write(world, table, pos, air);
                         world.prime_tnt(pos);

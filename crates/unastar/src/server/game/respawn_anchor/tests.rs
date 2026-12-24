@@ -30,6 +30,16 @@ struct AnchorRow {
     solid_before: Vec<([i32; 3], String)>,
     #[serde(default)]
     explosions: Vec<Explosion>,
+    #[serde(default)]
+    damage_events: Vec<DamageEvent>,
+    #[serde(default)]
+    player_motions: Vec<[f64; 3]>,
+}
+
+#[derive(Debug, Deserialize)]
+struct DamageEvent {
+    damage: f64,
+    cause: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -215,6 +225,85 @@ fn a_charged_anchor_explodes_like_bds() {
         }
     }
     assert!(fires > 0, "no fire");
+}
+
+/// A full anchor hurts the player who clicked it 4 blocks off as BDS's does,
+/// at peaceful too, and only pushes it: an explosion without a source has no
+/// hurt knockback. With `respawnBlocksExplode` off the anchor ignores the
+/// click (BDS with the rule off is not measured).
+#[test]
+fn a_full_anchor_hurts_its_player_at_peaceful_too_like_bds() {
+    use crate::entity::components::{Health, PlayerInput};
+    use crate::entity::mob::combat::HurtTimer;
+    use crate::server::game::capture_replay::{FEET, Replay};
+    use crate::world::rules::{Difficulty, GameRule, GameRules};
+    use jolyne::valentine::McpePacketData;
+
+    let mut h = Replay::new();
+    let player = h.player;
+    // BDS's player stood at (4.5, 0, 0.5) from the anchor.
+    let pos = (FEET - DVec3::new(4.5, 0.0, 0.5)).as_ivec3();
+    let mut compared = 0;
+    for row in rows().iter().filter(|row| row.name[0] == "charge") {
+        let Some(hurt) = row
+            .damage_events
+            .iter()
+            .find(|event| event.cause == "block_explosion")
+        else {
+            continue;
+        };
+        compared += 1;
+        let level = Difficulty::from_name(row.name[2].as_str().unwrap()).unwrap();
+        for explodes in [false, true] {
+            let world = h.world();
+            world.insert_resource(level);
+            world
+                .resource_mut::<GameRules>()
+                .set(GameRule::RespawnBlocksExplode, explodes);
+            world
+                .entity_mut(player)
+                .remove::<HurtTimer>()
+                .insert(Health {
+                    current: 200.0,
+                    max: 200.0,
+                });
+            // Standing still, as its inputs report it.
+            world.get_mut::<PlayerInput>(player).unwrap().velocity = DVec3::Y * -0.0784;
+            set_block(world, pos, anchor(4), false);
+            h.drain();
+            let used = super::used(h.world(), player, pos);
+            assert_eq!(used, explodes.then_some(false), "{:?}", row.name);
+            let stands = block_at(h.world(), (pos.x, pos.y, pos.z)) == Some(anchor(4));
+            assert_eq!(stands, !explodes, "{:?}", row.name);
+            let lost = 200.0 - h.world().get::<Health>(player).unwrap().current;
+            let motions: Vec<[f64; 3]> = h
+                .drain()
+                .into_iter()
+                .filter_map(|packet| match packet {
+                    McpePacketData::SetActorMotionPacket(packet) => {
+                        Some([packet.motion.x, packet.motion.y, packet.motion.z].map(f64::from))
+                    }
+                    _ => None,
+                })
+                .collect();
+            if !explodes {
+                assert_eq!((lost, motions.len()), (0.0, 0), "{:?}", row.name);
+                continue;
+            }
+            assert!(
+                (f64::from(lost) - hurt.damage).abs() < 0.01,
+                "{:?}: BDS {}, unastar {lost}",
+                row.name,
+                hurt.damage
+            );
+            assert_eq!(motions.len(), row.player_motions.len(), "{motions:?}");
+            for (ours, theirs) in motions.iter().zip(&row.player_motions) {
+                let off = (DVec3::from_array(*ours) - DVec3::from_array(*theirs)).abs();
+                assert!(off.max_element() < 0.001, "{ours:?}, BDS {theirs:?}");
+            }
+        }
+    }
+    assert_eq!(compared, 3);
 }
 
 /// An empty anchor ignores a click without glowstone (the click goes on).

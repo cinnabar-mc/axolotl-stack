@@ -11,14 +11,16 @@ use rand::rngs::StdRng;
 use serde::Deserialize;
 
 use super::super::{
-    Blast, ExplosionBlocks, GatheredDrops, blast_centre, blasted_blocks, damage, exposure, impact,
-    push,
+    Blast, ExplosionBlocks, GatheredDrops, Sight, blast_centre, blasted_blocks, damage,
+    damage_centre, exposure, impact, push,
 };
 use super::{BLAST_FEET, Cell, TNT_HEIGHT, TNT_POWER, frequencies, registry};
 use crate::entity::PLAYER_EYE_HEIGHT;
 use crate::entity::mob::combat::knockback_velocity;
 use crate::entity::mob::components::KnockbackPower;
 use crate::item::test_support::stack;
+
+mod live;
 
 #[derive(Debug, Deserialize)]
 struct Table<R> {
@@ -367,10 +369,13 @@ pub(super) fn target(
     }
 }
 
-/// Impact and damage unastar gives `target`.
-fn predicted(cell: &Cell, centre: DVec3, target: &super::super::Target) -> (f64, f64) {
-    let seen = exposure(cell, centre, &target.aabb);
-    let impact = impact(target.distance(centre), TNT_POWER, seen);
+/// Impact and damage unastar gives `target` from a TNT standing at `tnt`.
+pub(super) fn predicted(cell: &Cell, tnt: DVec3, target: &super::super::Target) -> (f64, f64) {
+    let centre = blast_centre(tnt, TNT_HEIGHT);
+    let mut sight = Sight::around(cell, centre, 2.0 * f64::from(TNT_POWER));
+    let seen = exposure(&mut sight, centre, &target.aabb);
+    let distance = target.distance(damage_centre(tnt, TNT_HEIGHT));
+    let impact = impact(distance, TNT_POWER, seen);
     (impact, f64::from(damage(impact, TNT_POWER)))
 }
 
@@ -380,14 +385,20 @@ fn hurt_knockback(feet: DVec3, from: DVec3) -> DVec3 {
     knockback_velocity(DVec3::ZERO, away, KnockbackPower::DEFAULT)
 }
 
+/// A husk's own armour points: BDS reports a mob's damage after its armour,
+/// and an unarmoured husk's is what 2 points let through. unastar does not
+/// reduce a mob's damage by armour yet (a gap of `world.explosions`), so the
+/// test does.
+const HUSK_ARMOUR: f32 = 2.0;
+
 /// Damage and the first motion of mobs and the player around a TNT: the
 /// damage is the formula's from a mob's distance less half its width and a
-/// player's plain distance (within a point: exposure is sampled), and
-/// the first tick's movement is the hurt knockback away from the TNT plus
-/// the push towards the eyes (within 0.03; a full knockback resistance
-/// stops both). Husks in netherite are left out (BDS reports their damage
-/// after armour, and armour's knockback resistance on mobs is not
-/// modelled), as are pigs raised on a block (exposure gap).
+/// player's plain distance (within 0.01, what rounding the TNT's position
+/// to a thousandth leaves), and the first tick's movement is the hurt
+/// knockback away from the TNT plus the push towards the eyes (within
+/// 0.002; a full knockback resistance stops both). Husks in netherite are
+/// left out (armour's knockback resistance on mobs is not modelled), as are
+/// pigs raised on a block (exposure gap).
 #[test]
 fn explosions_hurt_and_push_like_bds() {
     let bodies = bodies();
@@ -415,11 +426,18 @@ fn explosions_hurt_and_push_like_bds() {
                 }
                 let cell = hit_cell(feet);
                 let ours = target(&bodies, &kind, feet);
-                let (impact, dealt) = predicted(&cell, centre, &ours);
+                let (impact, mut dealt) = predicted(&cell, tnt, &ours);
+                if kind == "husk" {
+                    dealt = f64::from(unastar_data::armour::damage_after_armour(
+                        dealt as f32,
+                        HUSK_ARMOUR,
+                        0.0,
+                    ));
+                }
                 let event = row.damage_events.iter().find(|e| e.kind == kind);
                 if let Some(event) = event.filter(|_| !armoured) {
                     compared.0 += 1;
-                    if (event.damage - dealt).abs() > 1.0 {
+                    if (event.damage - dealt).abs() > 0.01 {
                         failures.push(format!(
                             "{family} {:?} {kind}: BDS {} unastar {dealt:.3}",
                             row.name, event.damage
@@ -448,7 +466,7 @@ fn explosions_hurt_and_push_like_bds() {
                 };
                 if let Some((ours, theirs)) = actual {
                     compared.1 += 1;
-                    if (ours - theirs).abs().max_element() > 0.03 {
+                    if (ours - theirs).abs().max_element() > 0.002 {
                         failures.push(format!(
                             "{family} {:?} {kind}: BDS moves {theirs}, unastar {ours}",
                             row.name
@@ -466,7 +484,8 @@ fn explosions_hurt_and_push_like_bds() {
 }
 
 /// A TNT exploding in water breaks nothing and hurts with 0 damage, while
-/// its push still moves the pig floating above it (BDS `tnt_water.json`).
+/// its push still moves the pig floating above it (BDS `tnt_water.json`;
+/// unastar's own explosion in water: [`live`]).
 #[test]
 fn tnt_in_water_breaks_nothing_and_deals_no_damage_like_bds() {
     let bodies = bodies();
@@ -485,11 +504,11 @@ fn tnt_in_water_breaks_nothing_and_deals_no_damage_like_bds() {
         let centre = blast_centre(tnt, TNT_HEIGHT);
         let theirs = pig.moved.unwrap().0;
         let pig = target(&bodies, "pig", feet);
-        let (impact, _) = predicted(&Cell::new(), centre, &pig);
+        let (impact, _) = predicted(&Cell::new(), tnt, &pig);
         let ours = hurt_knockback(feet, tnt) + push(centre, pig.eyes, impact, 0.0);
         // The pig floats: its first move also carries the water's lift.
         assert!(
-            (ours.x - theirs.x).abs() < 0.05 && (ours.z - theirs.z).abs() < 0.05,
+            (ours.x - theirs.x).abs() < 0.01 && (ours.z - theirs.z).abs() < 0.01,
             "{:?}: BDS {theirs}, unastar {ours}",
             row.name
         );
@@ -534,11 +553,12 @@ fn lit_tnt_names_its_igniter_like_bds() {
         .id();
     let tnt = world.spawn_empty().id();
     let blast = Blast {
-        centre: DVec3::new(0.5, 0.06, 0.5),
+        centre: blast_centre(BLAST_FEET, TNT_HEIGHT),
+        damage_centre: damage_centre(BLAST_FEET, TNT_HEIGHT),
         power: TNT_POWER,
         source: Some(super::super::BlastSource {
             entity: tnt,
-            feet: DVec3::new(0.5, 0.0, 0.5),
+            feet: BLAST_FEET,
             in_water: false,
             igniter: Some(player),
         }),
@@ -554,30 +574,6 @@ fn lit_tnt_names_its_igniter_like_bds() {
     assert_eq!(hit.attacker, Some(player));
     assert!(hit.by_player);
     assert_eq!(hit.knockback_from, Some(DVec3::new(2.5, 0.0, 0.5)));
-}
-
-/// At peaceful a TNT hurts no player (no damage event; only the push's
-/// motion), while a respawn anchor's explosion does (BDS `tnt_player.json`,
-/// `tnt_anchor.json`).
-#[test]
-fn peaceful_spares_players_only_from_sourced_explosions_like_bds() {
-    for row in table::<HitRow>("tnt_player") {
-        let peaceful = row.name[0][1] == "peaceful";
-        let hurt = row.damage_events.iter().any(|e| e.kind == "player");
-        assert_eq!(hurt, !peaceful, "{:?}", row.name);
-        assert_eq!(row.player_motions.len(), if peaceful { 1 } else { 2 });
-    }
-    let anchors: Vec<HitRow> = table("tnt_anchor");
-    let peaceful = anchors
-        .iter()
-        .find(|row| row.name[1] == 4 && row.name[2] == "peaceful")
-        .expect("the peaceful anchor");
-    assert!(
-        peaceful
-            .damage_events
-            .iter()
-            .any(|e| e.kind == "player" && e.cause == "block_explosion" && e.damage > 30.0)
-    );
 }
 
 /// A TNT primed by another's explosion explodes 11 to 40 ticks after it,

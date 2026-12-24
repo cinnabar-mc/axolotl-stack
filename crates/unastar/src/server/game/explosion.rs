@@ -19,13 +19,16 @@
 //!   the first gathered stack of its item with room, where room is 16 items
 //!   and 16 more for every ten stacks gathered (`tnt_drops.json`); each
 //!   stack pops after every block is cleared, at the block that started it.
+//!   A container's windows close and its contents fall after them, none of
+//!   them decayed (BDS's own container drops are not measured).
 //! - **Fire.** An explosion that causes fire sets one in three of the cells
 //!   its rays reached that are air afterwards on fire, where fire can stand
 //!   (`tnt_anchor.json`: fire shows only on a solid block).
-//! - **Actors.** A mob's distance is from the centre to its feet less half
-//!   its width, a player's the plain distance to its feet; within twice the
-//!   power the impact is `(1 - distance / (2 x power)) x exposure`, the
-//!   share of points on its box that see the centre, and it takes
+//! - **Actors.** A mob's distance is from the exploding actor's middle to
+//!   the mob's feet less half its width, a player's the plain distance to
+//!   its feet; within twice the power the impact is
+//!   `(1 - distance / (2 x power)) x exposure`, the share of points on its
+//!   box that see the blast centre, and it takes
 //!   `(impact^2 + impact) / 2 x 7 x 2 x power + 1` damage (none when the
 //!   source is in water) as a hurt with the usual hurt knockback away from
 //!   the actor that lit it, else the exploding actor. Then it is pushed by
@@ -42,10 +45,10 @@ use unastar_data::actor_components::body::ActorDamageCause;
 use unastar_data::actor_identifiers::ActorType;
 
 use super::block_drops::{pop_resource, popped_drops};
+use super::containers;
 use crate::entity::PLAYER_EYE_HEIGHT;
 use crate::entity::components::{GameMode, PhysicsBody, Player, Position, Velocity};
 use crate::entity::mob::MobKind;
-use crate::entity::mob::ai::sensing::can_see;
 use crate::entity::mob::attributes::KnockbackResistance;
 use crate::entity::mob::combat::{Hit, hurt_mob};
 use crate::entity::mob::components::KnockbackPower;
@@ -57,8 +60,10 @@ use crate::registry::BlockRegistry;
 use crate::registry::collision::Aabb;
 use crate::world::rules::{Difficulty, GameRules};
 
+mod cells;
 mod viewers;
 
+use cells::{CellCache, Sight};
 pub(crate) use viewers::fire_charge_lit;
 
 #[cfg(test)]
@@ -207,6 +212,9 @@ pub(crate) fn blasted_blocks(
     mut reached: Option<&mut Vec<IVec3>>,
 ) -> Vec<IVec3> {
     let start = centre.as_vec3();
+    // The length of the strongest ray in the open, with a step to spare.
+    let length = power * (RAY_BASE + RAY_SPREAD) / STEP_COST * STEP + STEP;
+    let mut costs = CellCache::around(centre, f64::from(length));
     let mut seen = std::collections::HashSet::new();
     let mut touched = std::collections::HashSet::new();
     let mut out = Vec::new();
@@ -215,7 +223,8 @@ pub(crate) fn blasted_blocks(
         let mut point = start;
         while strength > 0.0 {
             let cell = point.floor().as_ivec3();
-            if let Some((resistance, breaks)) = cell_cost(blocks, cell, ids.air) {
+            let cost = costs.get_or_read(cell, || cell_cost(blocks, cell, ids.air));
+            if let Some((resistance, breaks)) = cost {
                 strength -=
                     (resistance.min(max_resistance) + RESISTANCE_OFFSET) * RESISTANCE_FACTOR;
                 if breaks && strength > 0.0 && seen.insert(cell) {
@@ -236,7 +245,7 @@ pub(crate) fn blasted_blocks(
 }
 
 /// The share of sample points on `aabb` with a clear line to `centre`.
-pub(crate) fn exposure(blocks: &impl BlockSource, centre: DVec3, aabb: &Aabb) -> f64 {
+pub(crate) fn exposure(sight: &mut Sight<'_, impl BlockSource>, centre: DVec3, aabb: &Aabb) -> f64 {
     let size = aabb.max - aabb.min;
     let step = DVec3::ONE / (size * 2.0 + DVec3::ONE);
     if step.x < 0.0 || step.y < 0.0 || step.z < 0.0 {
@@ -257,7 +266,7 @@ pub(crate) fn exposure(blocks: &impl BlockSource, centre: DVec3, aabb: &Aabb) ->
                     aabb.min.y + size.y * y,
                     aabb.min.z + size.z * z + offset_z,
                 );
-                if can_see(blocks, point, centre) {
+                if sight.clear(point, centre) {
                     seen += 1;
                 }
                 total += 1;
@@ -291,11 +300,21 @@ pub(crate) fn damage(impact: f64, power: f32) -> f32 {
 }
 
 /// Where an actor `height` tall with its feet at `feet` explodes: a
-/// sixteenth of its height above its feet (BDS 1.26.51: the TNT blast
-/// sweep's destroyed counts and the hit sweep's damage both fit this point
-/// and not the feet or the middle of the actor).
+/// sixteenth of its height above its feet. The rays, the lines of sight and
+/// the push start here (BDS 1.26.51: the TNT blast sweep's destroyed counts,
+/// the explosion packets and every push of `tnt_player.json` fit this point
+/// and not the feet or the middle of the actor); the distances do not
+/// ([`damage_centre`]).
 pub(crate) fn blast_centre(feet: DVec3, height: f64) -> DVec3 {
     feet + DVec3::Y * (height / 16.0)
+}
+
+/// Where the distances to the targets of an exploding actor are measured
+/// from: its middle (BDS 1.26.51 `tnt_knock.json`, `tnt_player.json`: every
+/// damage in the open fits it within 0.01, while from the blast centre each
+/// comes out 0.1 to 0.6 too high).
+pub(crate) fn damage_centre(feet: DVec3, height: f64) -> DVec3 {
+    feet + DVec3::Y * (height / 2.0)
 }
 
 /// A mob's distance for its impact: from `centre` to its feet, less half
@@ -335,7 +354,12 @@ pub(crate) struct Igniter(pub Entity);
 /// One explosion in the live world.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Blast {
+    /// Where it explodes: the rays, the lines of sight and the push start
+    /// here ([`blast_centre`] of an exploding actor).
     pub centre: DVec3,
+    /// Where the distances to its targets are measured from
+    /// ([`damage_centre`] of an exploding actor, else the centre).
+    pub damage_centre: DVec3,
     pub power: f32,
     /// The actor that exploded: its explosion is an entity explosion;
     /// without one it is a block explosion.
@@ -366,6 +390,11 @@ impl Blast {
 
     fn in_water(&self) -> bool {
         self.source.is_some_and(|source| source.in_water)
+    }
+
+    /// How far it reaches actors.
+    fn reach(&self) -> f64 {
+        2.0 * f64::from(self.power)
     }
 }
 
@@ -417,9 +446,8 @@ impl Target {
     }
 }
 
-/// Players that take damage and living mobs whose feet are within `reach`
-/// (plus their size) of `centre`.
-fn targets(world: &mut World, centre: DVec3, reach: f64) -> Vec<Target> {
+/// Players that take damage and living mobs in reach of `blast`.
+fn targets(world: &mut World, blast: &Blast) -> Vec<Target> {
     let mut out = Vec::new();
     let mut players =
         world.query_filtered::<(Entity, &Position, Option<&GameMode>), With<Player>>();
@@ -435,7 +463,7 @@ fn targets(world: &mut World, centre: DVec3, reach: f64) -> Vec<Target> {
         out.push(Target::mob(entity, position.0, body));
     }
     out.retain(|target| {
-        target.feet.is_finite() && target.feet.distance(centre) <= reach + target.width
+        target.feet.is_finite() && target.distance(blast.damage_centre) <= blast.reach()
     });
     out
 }
@@ -470,11 +498,16 @@ pub(crate) fn explode(world: &mut World, blast: &Blast) {
         }
         None => Vec::new(),
     };
-    let blocks = if blast.breaks_blocks {
+    let mut blocks = if blast.breaks_blocks {
         blocks
     } else {
         Vec::new()
     };
+    if let Some(ids) = &ids
+        && !tnt_explodes(world)
+    {
+        blocks.retain(|&pos| world.block_at(pos).is_none_or(|state| !ids.is_tnt(state)));
+    }
     hurt_actors(world, blast);
     viewers::explosion(world, blast, &blocks);
     if let Some(ids) = ids {
@@ -519,37 +552,40 @@ fn hit_for(world: &World, blast: &Blast, distance: f64, seen: f64) -> (Hit, f64)
     (hit, impact * f64::from(blast.knockback_scaling))
 }
 
-/// Damage and push every actor within reach.
+/// Damage and push every actor within reach. How much of each the blast
+/// sees is worked out for all of them first, on the blocks as they stand
+/// when it goes off.
 fn hurt_actors(world: &mut World, blast: &Blast) {
-    let reach = 2.0 * f64::from(blast.power);
+    use crate::entity::player_life::hurt;
     // BDS 1.26.51 `tnt_player.json`: at peaceful a TNT hurts no player,
     // while a respawn anchor's explosion does (`tnt_anchor.json`).
     let spares_players = blast.source.is_some()
         && world
             .get_resource::<Difficulty>()
             .is_some_and(|difficulty| *difficulty == Difficulty::Peaceful);
-    for target in targets(world, blast.centre, reach) {
-        let distance = target.distance(blast.centre);
-        if distance > reach {
-            continue;
-        }
-        let seen = exposure(&*world, blast.centre, &target.aabb);
-        let (mut hit, impact) = hit_for(world, blast, distance, seen);
-        // The igniter hurt by its own TNT is only lifted, not pushed
-        // sideways (BDS 1.26.51 `tnt_lit.json`: its hurt knockback is
-        // (0, 0.4, 0)).
-        let own = hit.attacker == Some(target.entity);
-        if own {
-            hit.knockback_from = None;
-        }
+    let targets = targets(world, blast);
+    if targets.is_empty() {
+        return;
+    }
+    let exposures: Vec<f64> = {
+        let mut sight = Sight::around(&*world, blast.centre, blast.reach());
+        targets
+            .iter()
+            .map(|target| exposure(&mut sight, blast.centre, &target.aabb))
+            .collect()
+    };
+    for (target, seen) in targets.into_iter().zip(exposures) {
+        let distance = target.distance(blast.damage_centre);
+        let (hit, impact) = hit_for(world, blast, distance, seen);
         let resistance = if target.player {
             if !spares_players {
-                crate::entity::player_life::hurt::hurt_player(world, target.entity, &hit);
-                if own && world.get::<Dead>(target.entity).is_none() {
-                    crate::entity::player_life::hurt::lift_player(world, target.entity);
+                if hit.attacker == Some(target.entity) {
+                    hurt::hurt_player_by_own_act(world, target.entity, &hit);
+                } else {
+                    hurt::hurt_player(world, target.entity, &hit);
                 }
             }
-            crate::entity::player_life::hurt::worn_knockback_resistance(world, target.entity)
+            hurt::worn_knockback_resistance(world, target.entity)
         } else {
             hurt_mob(world, target.entity, hit);
             world
@@ -560,7 +596,7 @@ fn hurt_actors(world: &mut World, blast: &Blast) {
         let push = push(blast.centre, target.eyes, impact, resistance.value());
         if target.player {
             if world.get::<Dead>(target.entity).is_none() {
-                crate::entity::player_life::hurt::push_player(world, target.entity, push);
+                hurt::push_player(world, target.entity, push);
             }
         } else if let Some(mut velocity) = world.get_mut::<Velocity>(target.entity) {
             velocity.0 += push;
@@ -613,7 +649,8 @@ fn fire_can_stand(world: &World, pos: IVec3) -> bool {
 
 /// Break the blasted blocks: TNT is primed (with its short fuse), every
 /// other block becomes air and its drops are gathered; then the fire is
-/// set, the gathered stacks pop and the block updates of every change run.
+/// set, the gathered stacks and the contents of the broken containers pop
+/// and the block updates of every change run.
 fn break_blocks(
     world: &mut World,
     ids: &ExplosionBlocks,
@@ -623,13 +660,18 @@ fn break_blocks(
 ) {
     let mut changed = Vec::new();
     let mut drops = GatheredDrops::default();
+    let mut spilled = Vec::new();
     for &pos in blocks {
         let Some(state) = world.block_at(pos).filter(|state| *state != ids.air) else {
             continue;
         };
-        let tnt = ids.is_tnt(state);
+        // A container closes its windows, leaves its double chest and hands
+        // its contents over before its actor goes with the block.
+        if let Some(contents) = containers::breaking(world, pos) {
+            spilled.push((pos, contents));
+        }
         crate::server::game::blocks::write_block(world, pos, ids.air, false);
-        if tnt {
+        if ids.is_tnt(state) {
             prime_tnt(world, pos, Some(FROM_EXPLOSION));
         } else {
             for stack in popped_drops(world, state) {
@@ -664,6 +706,9 @@ fn break_blocks(
     for (pos, stack) in drops.into_stacks() {
         pop_resource(world, pos, stack);
     }
+    for (pos, contents) in spilled {
+        containers::drop_contents(world, pos, contents);
+    }
     for pos in changed {
         crate::server::game::block_update::world_changed(world, pos, false);
     }
@@ -691,19 +736,25 @@ const FROM_EXPLOSION: &str = "from_explosion";
 pub(crate) const PRIME_SPEED: f64 = 0.02;
 pub(crate) const PRIME_LIFT: f64 = 0.2;
 
+/// Whether TNT blocks can be primed, by a player, power or an explosion:
+/// the `tntExplodes` game rule. With it off each of them leaves the block
+/// standing (BDS with the rule off is not measured).
+pub(crate) fn tnt_explodes(world: &World) -> bool {
+    world
+        .get_resource::<GameRules>()
+        .is_none_or(|rules| rules.tnt_explodes)
+}
+
 /// Light the TNT block at `pos` for `igniter` (flint and steel or a fire
 /// charge): it becomes air and a primed TNT carrying the igniter takes its
 /// place (BDS 1.26.51 `tnt_lit.json`: the explosion's hurts name the
-/// player as attacker). `false` when `pos` holds no TNT or the
-/// `tntExplodes` game rule is off.
+/// player as attacker). `false` when `pos` holds no TNT or TNT cannot be
+/// primed ([`tnt_explodes`]).
 pub(crate) fn light_tnt(world: &mut World, pos: IVec3, igniter: Entity) -> bool {
     let Some(ids) = ExplosionBlocks::of(world) else {
         return false;
     };
-    let lit = world.block_at(pos).is_some_and(|state| ids.is_tnt(state))
-        && world
-            .get_resource::<GameRules>()
-            .is_none_or(|rules| rules.tnt_explodes);
+    let lit = world.block_at(pos).is_some_and(|state| ids.is_tnt(state)) && tnt_explodes(world);
     if !lit {
         return false;
     }
