@@ -11,6 +11,9 @@ pub mod containers;
 mod creative_tests;
 pub mod engine;
 mod pick;
+#[cfg(test)]
+mod replay;
+pub mod stations;
 
 use crate::registry::block::BlockNetworkIds;
 
@@ -51,6 +54,8 @@ pub(crate) mod capture {
 pub(crate) mod test_support {
     use std::sync::{Arc, LazyLock};
 
+    use super::engine::StationContext;
+    use super::stations::StationRules;
     use crate::crafting::{CraftingCatalog, execution::CraftingExecutor};
     use crate::item::test_support::VANILLA;
     use crate::registry::BlockRegistry;
@@ -62,10 +67,25 @@ pub(crate) mod test_support {
         (catalog, executor)
     });
 
+    /// Station rules of the vanilla registry.
+    pub static STATION_RULES: LazyLock<StationRules> =
+        LazyLock::new(|| StationRules::compile(&VANILLA).unwrap());
+
+    /// What station crafts of a player with `levels` and no offers depend on.
+    pub fn station_context(levels: i32) -> StationContext<'static> {
+        StationContext {
+            items: &VANILLA,
+            rules: &STATION_RULES,
+            levels,
+            offered: None,
+        }
+    }
+
     pub fn insert_executor(world: &mut bevy_ecs::world::World) {
         world.insert_resource(super::super::types::CraftingExecutorResource(
             CRAFTING.1.clone(),
         ));
+        world.insert_resource(StationRules::compile(&VANILLA).unwrap());
     }
 
     pub fn recipe_id(identifier: &str) -> u32 {
@@ -98,8 +118,8 @@ pub use engine::RequestIdAssignments;
 use super::packet_queues::{InventoryAction, InventoryEvents, InventoryPacketQueue};
 use crate::ecs::events::ServerEvent;
 use crate::entity::components::{
-    ArmourInventory, ContainerWindows, GameMode, HeldSlot, Inventory, MainInventory, OffhandSlot,
-    PlayerSession, PlayerUi, Position, ScreenKind,
+    ArmourInventory, ContainerWindows, Experience, GameMode, HeldSlot, Inventory, MainInventory,
+    OffhandSlot, PlayerSession, PlayerUi, Position, ScreenKind,
 };
 use crate::item::ItemStack;
 use crate::registry::ItemRegistry;
@@ -123,6 +143,8 @@ pub struct PlayerInventory {
     session: &'static PlayerSession,
     mode: &'static GameMode,
     position: &'static Position,
+    experience: Option<&'static Experience>,
+    enchanting: Option<&'static stations::enchanting::PlayerEnchanting>,
 }
 
 /// Once a fatal request has been diagnosed, ignore queued inventory input
@@ -134,6 +156,7 @@ struct FatalInventoryRequest;
 pub type InventorySystemState = SystemState<(
     Res<'static, super::types::ItemRegistryResource>,
     Res<'static, super::types::CraftingExecutorResource>,
+    Res<'static, stations::StationRules>,
     Res<'static, super::types::ServerWorldTemplate>,
     Res<'static, super::types::ServerConfigResource>,
     Query<'static, 'static, PlayerInventory>,
@@ -150,10 +173,7 @@ pub fn apply_inventory(world: &mut World, state: &mut InventorySystemState) {
         if world.get::<FatalInventoryRequest>(entity).is_some() {
             continue;
         }
-        let can_drop = world
-            .get::<crate::entity::components::Rotation>(entity)
-            .is_some()
-            && crate::entity::item_drop::drop_thrower_id(world, entity).is_some();
+        let can_drop = can_throw(world, entity);
         let position = world.get::<Position>(entity).map(|position| position.0);
         let picked = match &action {
             InventoryAction::BlockPick(pk) => {
@@ -177,26 +197,36 @@ pub fn apply_inventory(world: &mut World, state: &mut InventorySystemState) {
             }
             _ => None,
         };
+        let table = match &action {
+            InventoryAction::ItemStackRequest(_) => {
+                let station = world
+                    .get::<ContainerWindows>(entity)
+                    .and_then(ContainerWindows::station);
+                stations::enchanting::before_request(world, entity, station)
+            }
+            _ => None,
+        };
         let closing = matches!(action, InventoryAction::ContainerClose(_));
         let mut drops = Vec::new();
-        let mut fatal = false;
+        let mut handled = None;
         {
-            let (items, crafting, world_template, config, mut players, mut events) =
+            let (items, crafting, rules, world_template, config, mut players, mut events) =
                 state.get_mut(world);
             let block_ids = config.0.block_network_ids;
             match action {
                 InventoryAction::ItemStackRequest(pk) => {
                     if let Ok(mut player) = players.get_mut(entity) {
-                        (drops, fatal) = handle_item_stack_request(
+                        handled = Some(handle_item_stack_request(
                             &pk,
                             &items.0,
                             &crafting.0,
+                            &rules,
                             &world_template,
                             block_ids,
                             &mut player,
                             can_drop,
                             block_window.as_mut().map(|(_, _, slots)| slots),
-                        );
+                        ));
                     }
                 }
                 InventoryAction::ContainerClose(pk) => {
@@ -241,56 +271,130 @@ pub fn apply_inventory(world: &mut World, state: &mut InventorySystemState) {
                 }
             }
         }
+        let mut fatal = false;
+        if let Some(mut handled) = handled {
+            drops = std::mem::take(&mut handled.drops);
+            fatal = handled.fatal;
+            respond(world, entity, handled, table.as_ref());
+        }
         if let Some((screen, before, after)) = block_window {
             super::containers::commit_window(world, entity, screen, &before, after);
         }
         if closing && let Some(screen) = block_screen {
             super::containers::stop_viewing(world, entity, screen);
         }
-        for stack in drops {
-            let spawned = crate::entity::item_drop::spawn_item_drop(
-                world,
-                position.expect("validated player has a position"),
-                stack,
-                Some(entity),
-            );
-            assert!(
-                spawned.is_some(),
-                "exclusive drop commit preserves validated thrower components"
-            );
-        }
+        throw(world, entity, position, drops);
         if fatal {
             world.entity_mut(entity).insert(FatalInventoryRequest);
         }
     }
 }
 
-/// One response packet per incoming packet, in request order. The returned
-/// drops belong only to committed frames and are spawned by the exclusive
-/// caller before the next input packet can mutate the thrower.
+/// Whether `entity` has what [`spawn_item_drop`](crate::entity::spawn_item_drop)
+/// needs of a thrower.
+fn can_throw(world: &World, entity: Entity) -> bool {
+    world
+        .get::<crate::entity::components::Rotation>(entity)
+        .is_some()
+        && crate::entity::item_drop::drop_thrower_id(world, entity).is_some()
+}
+
+/// Throw stacks an inventory change took from `entity`, which [`can_throw`].
+fn throw(world: &mut World, entity: Entity, position: Option<glam::DVec3>, stacks: Vec<ItemStack>) {
+    for stack in stacks {
+        let spawned = crate::entity::item_drop::spawn_item_drop(
+            world,
+            position.expect("validated player has a position"),
+            stack,
+            Some(entity),
+        );
+        assert!(
+            spawned.is_some(),
+            "exclusive drop commit preserves validated thrower components"
+        );
+    }
+}
+
+/// What one ItemStackRequest packet did.
+#[derive(Default)]
+struct HandledRequests {
+    /// One response per request, in order.
+    responses: Vec<jolyne::valentine::ItemStackResponseInfo>,
+    /// Stacks thrown by committed frames; the exclusive caller spawns them
+    /// before the next input packet can mutate the thrower.
+    drops: Vec<ItemStack>,
+    /// Station work of committed frames, in order.
+    station_uses: Vec<stations::StationUse>,
+    /// A request ID was invalid: the connection is terminated.
+    fatal: bool,
+}
+
+/// Answer an ItemStackRequest packet: what its station work and the item left
+/// in an enchanting table send first, the response, then what follows it.
+fn respond(
+    world: &mut World,
+    entity: Entity,
+    handled: HandledRequests,
+    table: Option<&stations::enchanting::TableBefore>,
+) {
+    let after: Vec<_> = handled
+        .station_uses
+        .into_iter()
+        .map(|used| stations::window::before_response(world, entity, used))
+        .collect();
+    if let Some(table) = table {
+        stations::enchanting::after_request(world, entity, table);
+    }
+    if let Some(session) = world.get::<PlayerSession>(entity) {
+        if !handled.responses.is_empty() {
+            let _ = session.send(McpePacket::from(
+                jolyne::valentine::ItemStackResponsePacket {
+                    responses: handled.responses,
+                },
+            ));
+        }
+        if handled.fatal {
+            let _ = session.send(McpePacket::from(invalid_request_warning()));
+        }
+    }
+    for after in after {
+        stations::window::after_response(world, entity, after);
+    }
+}
+
+/// Process the requests of one packet in order. Equipment changes are sent at
+/// once, before the response.
 #[allow(clippy::too_many_arguments)]
 fn handle_item_stack_request(
     pk: &jolyne::valentine::ItemStackRequestPacket,
     items: &ItemRegistry,
     crafting: &crate::crafting::execution::CraftingExecutor,
+    rules: &stations::StationRules,
     world_template: &super::types::ServerWorldTemplate,
     block_ids: BlockNetworkIds,
     player: &mut PlayerInventoryItem<'_, '_>,
     can_drop: bool,
     mut block: Option<&mut Inventory>,
-) -> (Vec<ItemStack>, bool) {
+) -> HandledRequests {
     let creative_item = |net_id: u32| creative_stack(items, world_template, net_id, block_ids);
-    let ctx = engine::Context {
+    let creative = *player.mode == GameMode::Creative;
+    let mut ctx = engine::Context {
         screen: player.windows.screen(),
-        creative: *player.mode == GameMode::Creative,
+        creative,
         can_drop,
         now: Instant::now(),
         creative_item: &creative_item,
         crafting,
+        station: engine::StationContext {
+            items,
+            rules,
+            levels: player.experience.map_or(0, |experience| experience.level),
+            offered: player
+                .enchanting
+                .and_then(|enchanting| enchanting.offered()),
+        },
     };
-    let mut responses = Vec::with_capacity(pk.requests.len());
-    let mut drops = Vec::new();
-    let mut fatal = false;
+    let mut handled = HandledRequests::default();
     for request in &pk.requests {
         let mut stores = engine::Stores {
             main: &mut player.main.0,
@@ -301,7 +405,7 @@ fn handle_item_stack_request(
         };
         let outcome = engine::process(request, &mut stores, &mut player.request_ids, &ctx);
         if outcome.fatal_invalid_id {
-            fatal = true;
+            handled.fatal = true;
             break;
         }
         send_equipment_updates(
@@ -311,20 +415,21 @@ fn handle_item_stack_request(
             player.session,
             block_ids,
         );
-        drops.extend(outcome.drops);
-        responses.extend(outcome.response);
+        handled.drops.extend(outcome.drops);
+        handled.responses.extend(outcome.response);
+        if let Some(used) = outcome.station_use {
+            // Later requests of the packet pay from what is left, and an
+            // enchant ends the offers it was one of.
+            if !creative {
+                ctx.station.levels -= used.levels();
+            }
+            if matches!(used, stations::StationUse::Enchant { .. }) {
+                ctx.station.offered = None;
+            }
+            handled.station_uses.push(used);
+        }
     }
-    if !responses.is_empty() {
-        let _ = player.session.send(McpePacket::from(
-            jolyne::valentine::ItemStackResponsePacket { responses },
-        ));
-    }
-    if fatal {
-        let _ = player
-            .session
-            .send(McpePacket::from(invalid_request_warning()));
-    }
-    (drops, fatal)
+    handled
 }
 
 /// BDS 1.26.51, entity-player-drop-20261026-v4 seq 468/471: positive ID 1
@@ -465,10 +570,10 @@ impl WireContainerType {
 /// BDS answers a client close with the ID of the window it had open (the
 /// client names window 0 for its own inventory) and type `NONE`.
 ///
-/// Closing a screen never leaves items in the cursor or a crafting grid:
-/// they return to the inventory and what does not fit is thrown, as
-/// dragonfly's `MoveItemsToInventory` does. Returns those throws; without a
-/// valid thrower they stay in the UI container instead of being lost.
+/// Closing a screen never leaves items in the cursor, a crafting grid or a
+/// station: they return to the inventory and what does not fit is thrown, as
+/// dragonfly's `MoveItemsToInventory` does ([`empty_ui`]). Returns those
+/// throws.
 fn handle_container_close(
     entity: Entity,
     pk: &ContainerClosePacket,
@@ -483,28 +588,60 @@ fn handle_container_close(
         container_type: WireContainerType::None.byte(),
         server_initiated_close: false,
     }));
+    let (moved, drops) = empty_ui(&mut player.ui.0, &mut player.main.0, can_drop);
+    if moved {
+        send_inventory(&player.main.0, player.session, block_ids);
+        send_window(UI_WINDOW, &player.ui.0, player.session, block_ids);
+    }
+    drops
+}
+
+/// Move every stack in the UI container to the inventory. Returns whether
+/// there was one and the stacks to throw because they do not fit; without a
+/// valid thrower those stay in the UI container instead of being lost.
+fn empty_ui(ui: &mut Inventory, main: &mut Inventory, can_drop: bool) -> (bool, Vec<ItemStack>) {
     let mut drops = Vec::new();
     let mut moved = false;
-    for slot in 0..player.ui.0.size() {
-        let stack = player.ui.0.item(slot).expect("slot within UI").clone();
+    for slot in 0..ui.size() {
+        let stack = ui.item(slot).expect("slot within UI").clone();
         if stack.is_empty() {
             continue;
         }
         moved = true;
-        let (_, leftover) = player.main.0.add_item(stack);
+        let (_, leftover) = main.add_item(stack);
         let keep = if leftover.is_empty() || !can_drop {
             leftover
         } else {
             drops.push(leftover);
             ItemStack::empty()
         };
-        let _ = player.ui.0.set_item(slot, keep);
+        let _ = ui.set_item(slot, keep);
     }
+    (moved, drops)
+}
+
+/// Give `player` back what a window the server closed held, as a close by the
+/// client does.
+fn return_ui_items(world: &mut World, player: Entity) {
+    let position = world.get::<Position>(player).map(|position| position.0);
+    let can_drop = position.is_some() && can_throw(world, player);
+    let mut inventories = world.query::<(&mut PlayerUi, &mut MainInventory)>();
+    let Ok((mut ui, mut main)) = inventories.get_mut(world, player) else {
+        return;
+    };
+    let (moved, drops) = empty_ui(&mut ui.0, &mut main.0, can_drop);
     if moved {
-        send_inventory(&player.main.0, player.session, block_ids);
-        send_window(UI_WINDOW, &player.ui.0, player.session, block_ids);
+        let block_ids = super::types::block_network_ids(world);
+        if let (Some(session), Some(ui), Some(main)) = (
+            world.get::<PlayerSession>(player),
+            world.get::<PlayerUi>(player),
+            world.get::<MainInventory>(player),
+        ) {
+            send_inventory(&main.0, session, block_ids);
+            send_window(UI_WINDOW, &ui.0, session, block_ids);
+        }
     }
-    drops
+    throw(world, player, position, drops);
 }
 
 /// Crafting table `use`: BDS opens an unmanaged WORKBENCH screen at the

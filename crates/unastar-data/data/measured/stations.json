@@ -1,0 +1,88 @@
+{
+  "source": {
+    "captures": "BDS 1.26.51 (Endstone 0.11.12) against a scripted survival client, 2026-10-29 and 2026-10-30, committed under crates/unastar/src/server/game/inventory/stations/testdata/ (its README lists the runs). The replay tests there compare every value below that is not listed under `unmeasured`.",
+    "windows": "`type` is the ContainerOpen container type and `slots` the length of the window's first InventoryContent.",
+    "anvil.levels": "Levels a rename, each unit of material and combining a damaged item cost, on top of both inputs' prior-work penalty (their RepairCost).",
+    "anvil.wear": "The anvil's `blocks` are listed in the order the captured anvil wore through before it broke. `worn` of `uses` survival uses wore the anvil across the four anvil captures; the rate is that fraction.",
+    "anvil.max_name_length": "The `max_length` of the name box in the vanilla resource pack's anvil_screen.json, in characters.",
+    "repair.combine_bonus_percent": "Two wooden pickaxes (59 durability) at 30 and 40 damage made one at 9 in the crafting grid (bds-grid-repair.jsonl): both remaining durabilities plus 5 % of the maximum, rounded down.",
+    "repair.tiers": "Item tags whose items a spear of the same tier shares; the spear's `minecraft:repairable` component in the behaviour pack names the material. Captured for the iron pickaxe with iron ingots.",
+    "enchanting.name_words": "Words of the offer names in draw order, fitted to the captures: they reproduce the name of every captured offer."
+  },
+  "unmeasured": [
+    "anvil.too_expensive: BDS did work costing 35 levels and the vanilla language file has a 'Too Expensive!' text, but where it starts is not captured",
+    "anvil.max_name_length: what BDS answers a longer name with",
+    "anvil.wear: five wears in 33 uses is an estimate, not a measured rate",
+    "anvil.book_divisor: captured for Unbreaking (3 levels where a sword cost 5) and Sharpness only",
+    "repair.combine_bonus_percent at the anvil and the grindstone: their captured cases repair to full durability with or without it",
+    "repair.tiers for anything but the iron pickaxe",
+    "enchanting.material: only lapis lazuli was put in the slot"
+  ],
+  "stations": {
+    "anvil": {
+      "window": {"type": 5, "slots": 3},
+      "blocks": ["minecraft:anvil", "minecraft:chipped_anvil", "minecraft:damaged_anvil"]
+    },
+    "grindstone": {
+      "window": {"type": 26, "slots": 3},
+      "blocks": ["minecraft:grindstone"]
+    },
+    "smithing_table": {
+      "window": {"type": 33, "slots": 3},
+      "blocks": ["minecraft:smithing_table"]
+    },
+    "enchanting_table": {
+      "window": {"type": 3, "slots": 2},
+      "blocks": ["minecraft:enchanting_table"]
+    },
+    "stonecutter": {
+      "window": {"type": 29, "slots": 2},
+      "blocks": ["minecraft:stonecutter_block"]
+    },
+    "cartography_table": {
+      "window": {"type": 30, "slots": 3},
+      "blocks": ["minecraft:cartography_table"]
+    }
+  },
+  "anvil": {
+    "levels": {
+      "rename": 1,
+      "material": 1,
+      "combine": 2
+    },
+    "too_expensive": 40,
+    "max_name_length": 30,
+    "book_divisor": 2,
+    "wear": {
+      "worn": 5,
+      "uses": 33
+    }
+  },
+  "repair": {
+    "combine_bonus_percent": 5,
+    "tiers": [
+      "minecraft:wooden_tier",
+      "minecraft:stone_tier",
+      "minecraft:copper_tier",
+      "minecraft:iron_tier",
+      "minecraft:golden_tier",
+      "minecraft:diamond_tier",
+      "minecraft:netherite_tier"
+    ],
+    "no_known_material": ["minecraft:mace"]
+  },
+  "enchanting": {
+    "material": "minecraft:lapis_lazuli",
+    "bookshelf": "minecraft:bookshelf",
+    "max_bookshelves": 15,
+    "name_words": [
+      "the", "elder", "scrolls", "klaatu", "berata", "niktu", "xyzzy", "bless",
+      "curse", "light", "darkness", "fire", "air", "earth", "water", "hot",
+      "dry", "cold", "wet", "ignite", "snuff", "embiggen", "twist", "shorten",
+      "stretch", "fiddle", "destroy", "imbue", "galvanize", "enchant", "free", "limited",
+      "range", "of", "towards", "inside", "sphere", "cube", "self", "other",
+      "ball", "mental", "physical", "grow", "shrink", "demon", "elemental", "spirit",
+      "animal", "creature", "beast", "humanoid", "undead", "fresh", "stale"
+    ]
+  }
+}

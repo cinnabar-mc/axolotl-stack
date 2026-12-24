@@ -18,6 +18,7 @@ pub mod block_updates;
 pub mod blocks;
 pub mod commands;
 pub mod creative;
+pub mod enchantable;
 pub mod equipment;
 pub mod fuel;
 pub mod game_rules;
@@ -42,6 +43,7 @@ pub mod redstone;
 pub mod shapes;
 pub mod source;
 pub mod spawn_rules;
+pub mod stations;
 pub mod types;
 
 pub use pmmp::*;

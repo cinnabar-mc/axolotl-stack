@@ -1,0 +1,273 @@
+//! Station crafts in a request: the server works the result out from the
+//! station's slots and expects the request to take exactly its inputs.
+//!
+//! Statuses are BDS 1.26.51's where a capture shows them (`Invalidcraftresult`
+//! for inputs that make nothing, `Insufficientplayerleveltoenchant`); the
+//! others are ours.
+
+use super::super::containers::{
+    ANVIL_INPUT_SLOT, ANVIL_MATERIAL_SLOT, ENCHANTING_INPUT_SLOT, ENCHANTING_MATERIAL_SLOT,
+    GRINDSTONE_ADDITIONAL_SLOT, GRINDSTONE_INPUT_SLOT, SMITHING_INPUT_SLOT, SMITHING_MATERIAL_SLOT,
+    SMITHING_TEMPLATE_SLOT, station_inputs,
+};
+use super::super::stations::enchanting::Offered;
+use super::super::stations::{StationRules, StationUse, anvil, grindstone, smithing};
+use super::{
+    CREATED_OUTPUT_SLOT, CraftingGrid, EMPTY, ExpectedConsumption, GridCraftError, ItemStack,
+    Request, ScreenKind, Status, Store, ValidationError, fresh_net_id,
+};
+use crate::crafting::execution::SmithingPlan;
+use crate::entity::components::StationKind;
+use crate::item::enchanting::enchanted;
+use crate::registry::ItemRegistry;
+
+/// What station crafts depend on besides the slots.
+#[derive(Clone, Copy)]
+pub struct StationContext<'a> {
+    pub items: &'a ItemRegistry,
+    pub rules: &'a StationRules,
+    /// The player's experience levels.
+    pub levels: i32,
+    /// The enchanting offers the player was last shown.
+    pub offered: Option<&'a Offered>,
+}
+
+/// Inputs that make nothing, and anvil work the player cannot pay for.
+const MAKES_NOTHING: Status = Status::Invalidcraftresult;
+
+impl Request<'_, '_> {
+    pub(super) fn station(&self) -> Option<StationKind> {
+        match self.ctx.screen {
+            ScreenKind::Station(station) => Some(station.kind),
+            _ => None,
+        }
+    }
+
+    fn ui_stack(&self, slot: u8) -> &ItemStack {
+        self.staging
+            .get(self.stores, (Store::Ui, usize::from(slot)))
+    }
+
+    /// Create a station's `output` and expect the request to take `inputs`
+    /// (UI slot and amount).
+    fn make(&mut self, output: ItemStack, inputs: &[(u8, u8)], used: StationUse) {
+        let mut expected =
+            inputs
+                .iter()
+                .filter(|(_, amount)| *amount != 0)
+                .map(|&(ui_slot, remaining)| ExpectedConsumption {
+                    ui_slot,
+                    stack: self.ui_stack(ui_slot).clone(),
+                    remaining,
+                });
+        let consumption = std::array::from_fn(|_| expected.next());
+        self.consumption = consumption;
+        self.staging.set(
+            (Store::Ui, CREATED_OUTPUT_SLOT),
+            output.with_net_id(fresh_net_id()),
+        );
+        self.station_use = Some(used);
+    }
+
+    /// `CraftRecipe` on a station's screen; `None` when the screen is none that
+    /// takes it.
+    pub(super) fn craft_station_recipe(
+        &mut self,
+        net_id: u32,
+        num_crafts: u32,
+    ) -> Option<Result<(), Status>> {
+        match self.station()? {
+            StationKind::SmithingTable => Some(self.craft_smithing(net_id, num_crafts)),
+            StationKind::EnchantingTable => Some(self.craft_enchant(net_id, num_crafts)),
+            kind @ (StationKind::Stonecutter | StationKind::CartographyTable) => {
+                Some(self.craft_tagged(kind, net_id, num_crafts))
+            }
+            StationKind::Anvil | StationKind::Grindstone => {
+                Some(Err(Status::Invalidrequestcraftactiontype))
+            }
+        }
+    }
+
+    /// Anvil: work the material into the input and name it the request's
+    /// string `name`.
+    pub(super) fn craft_anvil(&mut self, name: i32) -> Result<(), Status> {
+        let station = self.ctx.station;
+        let name = usize::try_from(name)
+            .ok()
+            .and_then(|index| self.strings.get(index))
+            .map(|name| &**name);
+        let work = anvil::work(
+            self.ui_stack(ANVIL_INPUT_SLOT),
+            self.ui_stack(ANVIL_MATERIAL_SLOT),
+            name,
+            &station.rules.repairs,
+        )
+        .ok_or(MAKES_NOTHING)?;
+        let too_expensive = unastar_data::stations::anvil().too_expensive;
+        if !self.ctx.creative && (work.levels >= too_expensive || work.levels > station.levels) {
+            return Err(MAKES_NOTHING);
+        }
+        self.make(
+            work.output,
+            &[
+                (ANVIL_INPUT_SLOT, work.target_used),
+                (ANVIL_MATERIAL_SLOT, work.material_used),
+            ],
+            StationUse::Anvil {
+                levels: work.levels,
+            },
+        );
+        Ok(())
+    }
+
+    /// Grindstone. The action's recipe field names the stack network ID of the
+    /// first input (captured: every other value makes nothing).
+    pub(super) fn craft_grindstone(&mut self, named: i32) -> Result<(), Status> {
+        let station = self.ctx.station;
+        let input = self.ui_stack(GRINDSTONE_INPUT_SLOT);
+        let additional = self.ui_stack(GRINDSTONE_ADDITIONAL_SLOT);
+        let first = if input.is_empty() { additional } else { input };
+        if first.is_empty() || first.net_id != named {
+            return Err(MAKES_NOTHING);
+        }
+        let ground = grindstone::grind(input, additional, station.items, &station.rules.repairs)
+            .ok_or(MAKES_NOTHING)?;
+        let inputs = [
+            (GRINDSTONE_INPUT_SLOT, input.count),
+            (GRINDSTONE_ADDITIONAL_SLOT, additional.count),
+        ];
+        self.make(
+            ground.output,
+            &inputs,
+            StationUse::Grindstone {
+                value: ground.value,
+            },
+        );
+        Ok(())
+    }
+
+    /// Smithing table: advertised recipe `net_id`, one of each input.
+    fn craft_smithing(&mut self, net_id: u32, num_crafts: u32) -> Result<(), Status> {
+        if num_crafts != 1 {
+            return Err(Status::Invalidnumcrafts);
+        }
+        let trims = &self.ctx.station.rules.trims;
+        let base = self.ui_stack(SMITHING_INPUT_SLOT);
+        let material = self.ui_stack(SMITHING_MATERIAL_SLOT);
+        let template = self.ui_stack(SMITHING_TEMPLATE_SLOT);
+        let plan = self
+            .ctx
+            .crafting
+            .smithing(net_id, template, base, material)
+            .map_err(|error| GridCraftError::Validation(error).status())?;
+        let output = match plan {
+            SmithingPlan::Transform(result) => smithing::transformed(result, base),
+            SmithingPlan::Trim => trims
+                .trimmed(base, template, material)
+                .ok_or(MAKES_NOTHING)?,
+        };
+        self.make(
+            output,
+            &[
+                (SMITHING_INPUT_SLOT, 1),
+                (SMITHING_MATERIAL_SLOT, 1),
+                (SMITHING_TEMPLATE_SLOT, 1),
+            ],
+            StationUse::Smithing,
+        );
+        Ok(())
+    }
+
+    /// Enchanting table: offer `net_id` of those shown for the stack in the
+    /// table. The player needs the offer's levels and pays its position in
+    /// levels and in lapis.
+    fn craft_enchant(&mut self, net_id: u32, num_crafts: u32) -> Result<(), Status> {
+        let station = self.ctx.station;
+        let input = self.ui_stack(ENCHANTING_INPUT_SLOT);
+        let (position, offer) = station
+            .offered
+            .and_then(|offered| offered.find(net_id, input.net_id))
+            .ok_or(Status::Failedtofindrecipebynetid)?;
+        if num_crafts != 1 {
+            return Err(Status::Invalidnumcrafts);
+        }
+        if offer.enchantments.is_empty() {
+            return Err(Status::Failedtoenchant);
+        }
+        let price = position + 1;
+        let needed = offer.cost.max(i32::from(price));
+        if !self.ctx.creative && station.levels < needed {
+            return Err(Status::Insufficientplayerleveltoenchant);
+        }
+        if self.ui_stack(ENCHANTING_MATERIAL_SLOT).count < price {
+            return Err(Status::Missingmaterialitem);
+        }
+        let output = enchanted(
+            &input.clone().with_count(1),
+            &offer.enchantments,
+            station.items,
+        )
+        .ok_or(Status::Failedtoenchant)?;
+        self.make(
+            output,
+            &[
+                (ENCHANTING_INPUT_SLOT, 1),
+                (ENCHANTING_MATERIAL_SLOT, price),
+            ],
+            StationUse::Enchant {
+                levels: i32::from(price),
+            },
+        );
+        Ok(())
+    }
+
+    /// Stonecutter and cartography table: a recipe advertised for `kind`,
+    /// matched against its input slots.
+    fn craft_tagged(
+        &mut self,
+        kind: StationKind,
+        net_id: u32,
+        num_crafts: u32,
+    ) -> Result<(), Status> {
+        let executor = self.ctx.crafting;
+        match executor.station(net_id) {
+            Ok(Some(station)) if station == kind => {}
+            Ok(_) => return Err(Status::Mismatchedrecipeforinputgriditems),
+            Err(ValidationError::UnknownRecipe(_)) => {
+                return Err(Status::Failedtofindrecipebynetid);
+            }
+            // The cartography table's map recipes: BDS made nothing of them in
+            // the capture either.
+            Err(_) => return Err(MAKES_NOTHING),
+        }
+        let slots = station_inputs(kind);
+        let grid = CraftingGrid::Inventory(std::array::from_fn(|index| {
+            slots.get(index).map_or(&EMPTY, |slot| self.ui_stack(*slot))
+        }));
+        let plan = executor
+            .validate(net_id, grid, num_crafts)
+            .map_err(|error| GridCraftError::Validation(error).status())?;
+        let mut outputs = plan.outputs();
+        let output = outputs.next().ok_or(Status::Emptycraftresults)?;
+        if outputs.next().is_some() {
+            return Err(GridCraftError::MultipleOutputs.status());
+        }
+        let count = u8::try_from(output.count)
+            .ok()
+            .filter(|count| *count != 0)
+            .ok_or_else(|| GridCraftError::UnrepresentableOutput.status())?;
+        let output = output.template.clone().with_count(count);
+        let inputs: Vec<(u8, u8)> = slots.into_iter().zip(plan.consumption).collect();
+        self.make(output, &inputs, StationUse::Crafted);
+        Ok(())
+    }
+
+    /// A station's output is lost unless the request puts all of it somewhere.
+    pub(super) fn station_output_left(&self) -> bool {
+        self.station_use.is_some()
+            && !self
+                .staging
+                .get(self.stores, (Store::Ui, CREATED_OUTPUT_SLOT))
+                .is_empty()
+    }
+}

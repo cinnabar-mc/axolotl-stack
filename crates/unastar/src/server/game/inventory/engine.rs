@@ -17,10 +17,13 @@
 //!   slot reports amount 0 and no stack ID;
 //! - Drop validates and stages a world throw; stale sources answer 59.
 //!   Destroy outside creative or off an inventory/workbench screen answers 60.
+//!
+//! Crafts at an anvil, grindstone and the other stations are in [`stations`].
 
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
+use jolyne::valentine::bedrock::codec::BedrockString;
 use jolyne::valentine::{
     BedrockSafetyRedactableString, EnumsContainerEnumName as Name,
     EnumsItemStackNetResult as Status, FullContainerName, ItemStackRequestCerealSlotInfoData,
@@ -32,9 +35,16 @@ use jolyne::valentine::{
 };
 
 use super::containers::{CREATED_OUTPUT_SLOT, ContainerRule, ScreenKind, Store};
+use super::stations::StationUse;
 use crate::crafting::execution::{CraftingExecutor, CraftingGrid, ValidationError};
-use crate::entity::components::{ArmourInventory, Inventory};
+use crate::entity::components::{ArmourInventory, Inventory, StationKind};
+use crate::item::enchant::{custom_name, durability_damage};
 use crate::item::{ItemStack, fresh_net_id};
+use crate::server::game::durability::max_durability;
+
+mod stations;
+
+pub use stations::StationContext;
 
 /// The player's addressable storage.
 pub struct Stores<'a> {
@@ -164,6 +174,7 @@ pub struct Context<'a> {
     /// Stack for a creative item network ID (`CraftCreative`).
     pub creative_item: &'a dyn Fn(u32) -> Option<ItemStack>,
     pub crafting: &'a CraftingExecutor,
+    pub station: StationContext<'a>,
 }
 
 /// Slots of equipment containers a committed request changed; BDS follows
@@ -183,6 +194,21 @@ pub struct Outcome {
     /// Only successful frames expose drops to the world commit step.
     pub drops: Vec<ItemStack>,
     pub fatal_invalid_id: bool,
+    /// Station work of a successful frame.
+    pub station_use: Option<StationUse>,
+}
+
+impl Outcome {
+    /// A request that changed nothing.
+    fn refused(response: Option<ItemStackResponseInfo>) -> Self {
+        Self {
+            fatal_invalid_id: response.is_none(),
+            response,
+            equipment: EquipmentChanges::default(),
+            drops: Vec::new(),
+            station_use: None,
+        }
+    }
 }
 
 /// A slot a request addressed, as the client named it.
@@ -243,6 +269,9 @@ struct Request<'s, 'a> {
     crafted: bool,
     drops: Vec<ItemStack>,
     consumption: [Option<ExpectedConsumption>; 9],
+    /// The request's text fields (an anvil's new name).
+    strings: &'s [BedrockString],
+    station_use: Option<StationUse>,
 }
 
 /// Resolved slot address.
@@ -483,6 +512,9 @@ impl Request<'_, '_> {
     }
 
     fn craft_recipe(&mut self, net_id: u32, num_crafts: u32) -> Result<(), Status> {
+        if let Some(result) = self.craft_station_recipe(net_id, num_crafts) {
+            return result;
+        }
         let executor = self.ctx.crafting;
         let large = executor
             .requires_3x3(net_id)
@@ -569,7 +601,7 @@ impl Request<'_, '_> {
             return Err(Status::Consumedtoomuchfromslot);
         }
         let from = self.stack(&slot);
-        if !from.comparable(&expected.stack) || from.count < amount {
+        if !from.same_kind(&expected.stack) || from.count < amount {
             return Err(Status::Mismatchslotexpectedconsumeditem);
         }
         if from.net_id != expected.stack.net_id
@@ -597,6 +629,9 @@ impl Request<'_, '_> {
             .any(|expected| expected.remaining != 0)
         {
             return Err(Status::Expecteditemslotnotfullyconsumed);
+        }
+        if self.station_output_left() {
+            return Err(Status::Error);
         }
         Ok(())
     }
@@ -650,6 +685,18 @@ impl Request<'_, '_> {
             // Deprecated client predictions are neither recipes nor authority
             // for output identity/count. The server's compiled plan owns both.
             Action::CraftResultsActionData(_) => Ok(()),
+            Action::CraftRecipeOptionalActionData(craft)
+                if self.station() == Some(StationKind::Anvil) =>
+            {
+                self.crafted = true;
+                self.craft_anvil(craft.filtered_string_index)
+            }
+            Action::CraftRepairAndDisenchantActionData(craft)
+                if self.station() == Some(StationKind::Grindstone) =>
+            {
+                self.crafted = true;
+                self.craft_grindstone(craft.recipe_net_id)
+            }
             Action::CraftRecipeOptionalActionData(_)
             | Action::CraftRepairAndDisenchantActionData(_)
             | Action::CraftLoomActionData(_)
@@ -669,25 +716,17 @@ impl Request<'_, '_> {
             item_stack_net_id: (!stack.is_empty())
                 .then_some(TypedServerNetIdstructItemStackNetIdTagint32T0 { id: stack.net_id }),
             custom_name: BedrockSafetyRedactableString {
-                unredacted: custom_name(stack).into(),
+                unredacted: custom_name(stack).unwrap_or_default().into(),
                 redacted: None,
             },
-            durability_correction: i32::from(stack.damage),
+            // The wear of an item with durability (captured: 100 for a sword
+            // given with 100 damage), 0 for others whatever their aux value (a
+            // white banner, aux 15).
+            durability_correction: match stack.item() {
+                Some(item) if max_durability(item) > 0 => durability_damage(stack),
+                _ => 0,
+            },
         }
-    }
-}
-
-fn custom_name(stack: &ItemStack) -> String {
-    use zuri_nbt::NBTTag;
-    let Some(compound) = crate::item::enchant::item_tag(stack) else {
-        return String::new();
-    };
-    let Some(NBTTag::Compound(display)) = compound.0.get("display") else {
-        return String::new();
-    };
-    match display.0.get("Name") {
-        Some(NBTTag::String(name)) => name.0.clone(),
-        _ => String::new(),
     }
 }
 
@@ -699,14 +738,8 @@ pub fn process(
     ctx: &Context<'_>,
 ) -> Outcome {
     let id = request.client_request_id.id;
-    let mut equipment = EquipmentChanges::default();
     if id >= 0 || id % 2 == 0 {
-        return Outcome {
-            response: None,
-            equipment,
-            drops: Vec::new(),
-            fatal_invalid_id: true,
-        };
+        return Outcome::refused(None);
     }
     cache.expire(ctx.now);
     let response = |result, containers| ItemStackResponseInfo {
@@ -715,12 +748,7 @@ pub fn process(
         containers,
     };
     if request.actions.is_empty() {
-        return Outcome {
-            response: Some(response(Status::Error, None)),
-            equipment,
-            drops: Vec::new(),
-            fatal_invalid_id: false,
-        };
+        return Outcome::refused(Some(response(Status::Error, None)));
     }
 
     let mut req = Request {
@@ -733,24 +761,16 @@ pub fn process(
         crafted: false,
         consumption: std::array::from_fn(|_| None),
         drops: Vec::new(),
+        strings: &request.strings_to_filter,
+        station_use: None,
     };
     for action in &request.actions {
         if let Err(status) = req.action(action) {
-            return Outcome {
-                response: Some(response(status, None)),
-                equipment,
-                drops: Vec::new(),
-                fatal_invalid_id: false,
-            };
+            return Outcome::refused(Some(response(status, None)));
         }
     }
     if let Err(status) = req.finish() {
-        return Outcome {
-            response: Some(response(status, None)),
-            equipment,
-            drops: Vec::new(),
-            fatal_invalid_id: false,
-        };
+        return Outcome::refused(Some(response(status, None)));
     }
     // The created output only lives for the request that filled it.
     req.staging
@@ -776,7 +796,9 @@ pub fn process(
         .map(|(key, stack)| (*key, stack.net_id))
         .collect();
     let drops = std::mem::take(&mut req.drops);
+    let station_use = req.station_use;
     let staging = std::mem::take(&mut req.staging);
+    let mut equipment = EquipmentChanges::default();
     for ((store, index), stack) in staging.slots {
         match store {
             Store::Armor => equipment.armor.push(index),
@@ -792,127 +814,19 @@ pub fn process(
         equipment,
         drops,
         fatal_invalid_id: false,
+        station_use,
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use std::collections::HashMap;
-
     use jolyne::valentine::McpePacketData;
 
     use super::*;
     use crate::entity::components::PlayerUi;
-    use crate::item::test_support::VANILLA;
 
     use super::super::capture::{BDS_INVENTORY_MOVES as CAPTURE, decode};
-
-    /// Pairs BDS stack network IDs with ours: the replay must reuse an ID
-    /// exactly where BDS does and mint a fresh one exactly where BDS does.
-    #[derive(Default)]
-    struct IdMap {
-        ours: HashMap<i32, i32>,
-        theirs: HashMap<i32, i32>,
-    }
-
-    impl IdMap {
-        fn pair(&mut self, bds: i32, ours: i32, context: &str) {
-            match (self.ours.get(&bds), self.theirs.get(&ours)) {
-                (Some(&o), _) => assert_eq!(o, ours, "{context}: BDS reused {bds}"),
-                (None, Some(&b)) => {
-                    panic!("{context}: we reused {ours} where BDS minted {bds} (was {b})")
-                }
-                (None, None) => {
-                    self.ours.insert(bds, ours);
-                    self.theirs.insert(ours, bds);
-                }
-            }
-        }
-
-        fn to_ours(&self, bds: i32) -> i32 {
-            if bds <= 0 {
-                bds
-            } else {
-                // An ID BDS never assigned (the stale-ID step) stays unknown.
-                self.ours.get(&bds).copied().unwrap_or(i32::MAX)
-            }
-        }
-    }
-
-    fn stack_of(
-        wire: &jolyne::valentine::CerealizerNetworkItemStackDescriptorSerializedData,
-        ids: &mut IdMap,
-    ) -> ItemStack {
-        if wire.id == 0 {
-            return ItemStack::empty();
-        }
-        let item = VANILLA.item_type_by_network_id(i32::from(wire.id)).unwrap();
-        let bds = wire.net_id_variant.unwrap();
-        // A resent stack keeps the ID it already has.
-        let known = ids.ours.get(&bds).copied().unwrap_or(0);
-        let stack = ItemStack::new(item, wire.stacksize as u8)
-            .with_damage(wire.auxvalue as i16)
-            .with_runtime_id(wire.block_runtime_id as i32)
-            .with_nbt(wire.user_data_buffer.clone())
-            .with_net_id(known)
-            .into_slot();
-        ids.pair(bds, stack.net_id, "InventoryContent");
-        stack
-    }
-
-    fn set_window(
-        container: u32,
-        slots: &[jolyne::valentine::CerealizerNetworkItemStackDescriptorSerializedData],
-        stores: &mut Stores<'_>,
-        ids: &mut IdMap,
-    ) {
-        for (index, wire) in slots.iter().enumerate() {
-            set_slot(container, index, wire, stores, ids);
-        }
-    }
-
-    fn set_slot(
-        container: u32,
-        index: usize,
-        wire: &jolyne::valentine::CerealizerNetworkItemStackDescriptorSerializedData,
-        stores: &mut Stores<'_>,
-        ids: &mut IdMap,
-    ) {
-        let stack = stack_of(wire, ids);
-        match container {
-            0 => drop(stores.main.set_item(index, stack)),
-            119 => *stores.offhand = stack,
-            120 if index < 4 => drop(stores.armor.set_slot(index, stack)),
-            124 => drop(stores.ui.set_item(index, stack)),
-            _ => {}
-        }
-    }
-
-    fn translate(request: &mut ItemStackRequestPacketDataRequestData, ids: &IdMap) {
-        let fix = |info: &mut ItemStackRequestCerealSlotInfoData| {
-            info.net_id_variant = ids.to_ours(info.net_id_variant);
-        };
-        for action in &mut request.actions {
-            match action {
-                Action::TakeActionData(a) => {
-                    fix(&mut a.source);
-                    fix(&mut a.destination);
-                }
-                Action::PlaceActionData(a) => {
-                    fix(&mut a.source);
-                    fix(&mut a.destination);
-                }
-                Action::SwapActionData(a) => {
-                    fix(&mut a.source);
-                    fix(&mut a.destination);
-                }
-                Action::DropActionData(a) => fix(&mut a.source),
-                Action::DestroyActionData(a) => fix(&mut a.source),
-                Action::ConsumeActionData(a) => fix(&mut a.source),
-                _ => {}
-            }
-        }
-    }
+    use super::super::replay::{IdMap, assert_response, set_slot, set_window, translate};
 
     /// Replays every request of the capture through the engine and compares
     /// each response with BDS's: status, container order, slot order,
@@ -978,6 +892,7 @@ mod tests {
                         now: Instant::now(),
                         creative_item: &no_creative,
                         crafting: &super::super::test_support::CRAFTING.1,
+                        station: super::super::test_support::station_context(0),
                     };
                     let outcome = process(&request, &mut stores, &mut cache, &ctx);
                     pending = Some((request.client_request_id.id, outcome));
@@ -1006,28 +921,7 @@ mod tests {
                     let ours = outcome.response.expect("negative odd IDs are answered");
                     assert_eq!(bds.client_request_id.id, id);
                     let context = format!("seq {seq} request {id}");
-                    assert_eq!(ours.result, bds.result, "{context}");
-                    let (theirs, ours) = (
-                        bds.containers.clone().unwrap_or_default(),
-                        ours.containers.unwrap_or_default(),
-                    );
-                    assert_eq!(ours.len(), theirs.len(), "{context}: containers");
-                    for (o, t) in ours.iter().zip(&theirs) {
-                        assert_eq!(o.full_container_name, t.full_container_name, "{context}");
-                        assert_eq!(o.slots.len(), t.slots.len(), "{context}: slots");
-                        for (o, t) in o.slots.iter().zip(&t.slots) {
-                            assert_eq!(
-                                (o.requested_slot, o.slot, o.amount, o.durability_correction),
-                                (t.requested_slot, t.slot, t.amount, t.durability_correction),
-                                "{context}"
-                            );
-                            match (&o.item_stack_net_id, &t.item_stack_net_id) {
-                                (Some(o), Some(t)) => ids.pair(t.id, o.id, &context),
-                                (None, None) => {}
-                                other => panic!("{context}: stack IDs {other:?}"),
-                            }
-                        }
-                    }
+                    assert_response(bds, ours, &mut ids, &context);
                     replayed += 1;
                 }
                 _ => {}
@@ -1099,6 +993,7 @@ mod regressions {
                     now: self.now,
                     creative_item: &|_| None,
                     crafting: &super::super::test_support::CRAFTING.1,
+                    station: super::super::test_support::station_context(0),
                 },
             )
         }
@@ -1463,7 +1358,9 @@ mod regressions {
         let response = outcome.response.unwrap().containers.unwrap();
         assert_eq!(response[0].slots[0].custom_name.unredacted, "Named stone");
         assert_eq!(response[0].slots[1].custom_name.unredacted, "Named stone");
-        assert_eq!(response[0].slots[1].durability_correction, 3);
+        // The aux value of an item without durability is no wear (a white
+        // banner in `stations/testdata/bds-stations.jsonl`).
+        assert_eq!(response[0].slots[1].durability_correction, 0);
         h.main
             .set_item(2, source.with_count(63).with_net_id(0))
             .unwrap();

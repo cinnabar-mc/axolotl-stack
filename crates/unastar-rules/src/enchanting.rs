@@ -1,15 +1,20 @@
-//! Random enchanting as BDS 1.26.51 performs it for loot and mob gear
-//! (`enchant_random_gear`): the enchantment table, the selection of
-//! enchantments for an item and an enchanting level, and the rule that adds
-//! one enchantment to an item's existing set.
+//! Random enchanting as BDS 1.26.51 performs it for loot, mob gear
+//! (`enchant_random_gear`) and the enchanting table: the enchantment table,
+//! the selection of enchantments for an item and an enchanting level, and the
+//! rule that adds one enchantment to an item's existing set.
 //!
 //! The caller classifies items ([`ItemEnchanting`]: which enchantment slots
 //! the item belongs to and its enchantability); this module has no item
 //! registry. Enchantments are the generated [`Enchantment`]; the table rows
 //! (weights, slots, costs, groups, lists) are generated from
 //! `unastar-data/data/measured/enchantments.json`.
+//!
+//! Every draw is one 32-bit output: a bounded integer is the output modulo the
+//! bound, a float the output scaled by 2^-32. With the game's generator seeded
+//! by a player's enchanting seed that gives every captured enchanting-table
+//! offer exactly (decision 0075).
 
-use rand::Rng;
+use rand::RngCore;
 
 use crate::ids::Enchantment;
 
@@ -81,6 +86,9 @@ pub(crate) struct Definition {
     /// Item enchantments are kept in three lists; compatibility is only
     /// checked against the list the new enchantment goes to.
     pub(crate) list: u8,
+    pub(crate) curse: bool,
+    /// Anvil levels per enchantment level added from another item.
+    pub(crate) anvil_levels: i32,
 }
 
 /// Spread of the enchanting level: `level × (1 + uniform(-0.15, 0.15))`.
@@ -90,8 +98,15 @@ const LEVEL_SPREAD_OFFSET: f32 = -0.15;
 /// `cost`.
 const EXTRA_ENCHANT_ROLL: i32 = 50;
 
+impl Enchantment {
+    /// Which of an item's three enchantment lists holds it.
+    pub const fn list(self) -> usize {
+        self.definition().list as usize
+    }
+}
+
 impl Definition {
-    fn min_cost(&self, level: i32) -> i32 {
+    pub(crate) fn min_cost(&self, level: i32) -> i32 {
         self.cost_base + self.cost_per_level * (level - 1)
     }
 
@@ -143,7 +158,7 @@ pub fn add_enchantment(
 }
 
 /// Choose enchantments for an item at enchanting `level`, as BDS does for
-/// random gear and loot (no enchanting-table bonus): the level is spread by
+/// random gear, loot and each enchanting-table offer: the level is spread by
 /// the item's enchantability, every applicable enchantment gets the highest
 /// level whose minimum cost it reaches, then one weighted pick plus further
 /// picks while a uniform roll in `0..50` is at most `cost` (cost decays to
@@ -153,15 +168,15 @@ pub fn select_enchantments(
     item: ItemEnchanting,
     level: i32,
     allow_treasure: bool,
-    rng: &mut impl Rng,
+    rng: &mut (impl RngCore + ?Sized),
 ) -> Vec<EnchantmentInstance> {
     let mut chosen = Vec::new();
     if item.slots == 0 || item.value <= 0 {
         return chosen;
     }
     let quarter = item.value / 4 + 1;
-    let spread = rng.gen_range(0..quarter) + rng.gen_range(0..quarter);
-    let factor = rng.r#gen::<f32>() * LEVEL_SPREAD + LEVEL_SPREAD_OFFSET + 1.0;
+    let spread = next_int(rng, quarter) + next_int(rng, quarter);
+    let factor = next_float(rng) * LEVEL_SPREAD + LEVEL_SPREAD_OFFSET + 1.0;
     let mut cost = (((spread + 1 + level) as f32) * factor + 0.5) as i32;
     cost = cost.max(1);
 
@@ -189,7 +204,7 @@ pub fn select_enchantments(
     let first = pick_weighted(&mut candidates, &mut total, rng);
     add_enchantment(&mut chosen, item.slots, first);
     let mut picked = 1;
-    while rng.gen_range(0..EXTRA_ENCHANT_ROLL) <= cost && picked < count {
+    while next_int(rng, EXTRA_ENCHANT_ROLL) <= cost && picked < count {
         let next = pick_weighted(&mut candidates, &mut total, rng);
         add_enchantment(&mut chosen, item.slots, next);
         cost = cost * 4 / 5 + 1;
@@ -199,13 +214,27 @@ pub fn select_enchantments(
     chosen
 }
 
+/// A uniform integer in `[0, bound)` from one 32-bit output; 0 without a
+/// positive bound.
+fn next_int(rng: &mut (impl RngCore + ?Sized), bound: i32) -> i32 {
+    match u32::try_from(bound) {
+        Ok(bound) if bound > 0 => (rng.next_u32() % bound) as i32,
+        _ => 0,
+    }
+}
+
+/// A uniform float in `[0, 1)` from one 32-bit output.
+fn next_float(rng: &mut (impl RngCore + ?Sized)) -> f32 {
+    (f64::from(rng.next_u32()) / 4_294_967_296.0) as f32
+}
+
 /// Draw one candidate by weight and remove it from the pool.
 fn pick_weighted(
     candidates: &mut Vec<(EnchantmentInstance, u32)>,
     total: &mut u32,
-    rng: &mut impl Rng,
+    rng: &mut (impl RngCore + ?Sized),
 ) -> EnchantmentInstance {
-    let mut roll = i64::from(rng.gen_range(0..*total));
+    let mut roll = i64::from(rng.next_u32() % *total);
     let index = candidates
         .iter()
         .position(|(_, weight)| {

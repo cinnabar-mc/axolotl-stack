@@ -90,7 +90,7 @@ use crate::server::broadcast::{
     EntityGrid, broadcast_block_updates, cleanup_despawned_entities, sync_actor_viewers,
     sync_spatial_chunks, tick_block_breaking,
 };
-use crate::storage::PlayerData;
+use crate::storage::{PlayerData, StoredItemStack};
 use crate::world::ChunkManager;
 use crate::world::ecs::{
     AwaitingSpawnStatus, BlockBroadcastEvent, ChunkLoadConfig, ChunkLoader, ChunkPosition,
@@ -104,6 +104,8 @@ pub use types::{
     ItemEntityIdCounter, PlayerPersistenceData, PlayerSpawnData, ServerConfigResource,
     SessionEntityMap,
 };
+
+use inventory::stations::enchanting::PlayerEnchanting;
 
 /// The ECS-based game server.
 ///
@@ -238,6 +240,13 @@ pub(crate) fn player_record(world: &World, entity: Entity) -> Option<(uuid::Uuid
                 .get::<PlayerUi>(entity)
                 .map(|ui| ui.cursor().into())
                 .unwrap_or_default(),
+            ui: world
+                .get::<PlayerUi>(entity)
+                .map(saved_ui)
+                .unwrap_or_default(),
+            enchanting_seed: world
+                .get::<PlayerEnchanting>(entity)
+                .map(|enchanting| enchanting.seed),
             held_slot: world
                 .get::<HeldSlot>(entity)
                 .map(|slot| slot.0)
@@ -248,6 +257,25 @@ pub(crate) fn player_record(world: &World, entity: Entity) -> Option<(uuid::Uuid
                 .unwrap_or_default(),
         },
     ))
+}
+
+/// The stacks a player has in a crafting grid or station, by UI slot; empty
+/// when there are none. The cursor is saved on its own.
+fn saved_ui(ui: &PlayerUi) -> Vec<StoredItemStack> {
+    let slots = ui.0.slots().iter().enumerate();
+    let besides_cursor = |(slot, stack): (usize, &crate::item::ItemStack)| {
+        if slot == crate::entity::components::CURSOR_SLOT {
+            StoredItemStack::default()
+        } else {
+            stack.into()
+        }
+    };
+    let saved: Vec<StoredItemStack> = slots.map(besides_cursor).collect();
+    if saved.iter().all(|stack| stack.count == 0) {
+        Vec::new()
+    } else {
+        saved
+    }
 }
 
 /// Resolve every saved slot before assigning identities or publishing player state.
@@ -288,7 +316,7 @@ fn restore_items(
         }
     }
 
-    let main = MainInventory(Inventory::from_slots(main));
+    let mut main = MainInventory(Inventory::from_slots(main));
     let mut armour = ArmourInventory::default();
     // BDS admin commands can seed arbitrary head contents. Chest/legs/feet
     // were checked above; the trusted restore path does not discard head items.
@@ -301,6 +329,19 @@ fn restore_items(
     let offhand = OffhandSlot(offhand.into_slot());
     let mut ui = PlayerUi::default();
     ui.set_cursor(cursor);
+    // No window is open now: what a crafting grid or station held goes back to
+    // the inventory. A stack that does not fit waits in its UI slot, and every
+    // close tries again.
+    for (slot, item) in std::mem::take(&mut saved.ui).into_iter().enumerate() {
+        let item = item.restore(items)?;
+        if slot == crate::entity::components::CURSOR_SLOT || item.is_empty() {
+            continue;
+        }
+        let (_, leftover) = main.0.add_item(item);
+        ui.0.set_item(slot, leftover).map_err(|_| {
+            crate::storage::StorageError::Deserialization(format!("invalid saved UI slot {slot}"))
+        })?;
+    }
     Ok((
         main,
         armour,
@@ -685,6 +726,12 @@ impl GameServer {
                 .after(falling::process_gravity_checks)
                 .before(tick_block_breaking),
         );
+        // Station windows whose block is gone (exclusive: moves their items).
+        ecs.schedule_mut().add_systems(
+            inventory::stations::close_lost_stations
+                .in_set(EntityLogicSet)
+                .after(containers::tick_block_containers),
+        );
         // Jukeboxes: ticks playing and the actor data changed last tick.
         ecs.schedule_mut()
             .add_systems(jukebox::tick_jukeboxes.in_set(EntityLogicSet));
@@ -868,6 +915,10 @@ impl GameServer {
 
         ecs.world_mut().insert_resource(
             books::BookItems::resolve(&items).expect("vanilla book and quill and written book"),
+        );
+        ecs.world_mut().insert_resource(
+            inventory::stations::StationRules::compile(&items)
+                .expect("vanilla repair rules and armour trims name registered items"),
         );
         ecs.world_mut().insert_resource(
             inventory::actor_pick::ActorPickItems::resolve(
@@ -1082,6 +1133,13 @@ impl GameServer {
         }
     }
 
+    /// Gives a spawned player the enchanting seed its `StartGame` carried.
+    pub fn set_enchanting_seed(&mut self, player: Entity, seed: u32) {
+        if let Ok(mut player) = self.ecs.world_mut().get_entity_mut(player) {
+            player.insert(PlayerEnchanting::with_seed(seed));
+        }
+    }
+
     pub fn spawn_player(&mut self, data: PlayerSpawnData) -> crate::storage::StorageResult<Entity> {
         self.spawn_player_with_login(data, None)
     }
@@ -1143,6 +1201,10 @@ impl GameServer {
         let mut health = crate::entity::components::Health::default();
         let mut hunger = crate::entity::components::Hunger::default();
         let mut experience = crate::entity::components::Experience::default();
+        let enchanting_seed = saved_data
+            .as_ref()
+            .and_then(|saved| saved.enchanting_seed)
+            .unwrap_or_else(|| crate::item::enchanting::new_seed(&mut rand::thread_rng()));
         let (spawn_point, tags, unlocked_recipes, unique_id) = saved_data
             .as_mut()
             .map(|saved| {
@@ -1264,6 +1326,7 @@ impl GameServer {
             crate::entity::components::Effects::default(),
             books::InteractText::default(),
             effects::SentVisibleEffects::default(),
+            PlayerEnchanting::with_seed(enchanting_seed),
         ));
         if operator {
             self.ecs

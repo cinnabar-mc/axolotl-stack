@@ -4,6 +4,7 @@
   "cross_checks": "crates/unastar-rules/build.rs fails the build unless the capture agrees with Mojang's bedrock-protocol-docs `Enchant__Type.json` (1.26.40 beta: same order and count) and the vanilla pack's `metadata/vanilladata_modules/mojang-enchantments.json` (the same `minecraft:` names, plus its aliases), every key below is a captured name and every `lang_key` is in the vanilla `en_US.lang`.",
   "rules": "Random-enchanting rules of BDS 1.26.51 loot and mob gear, moved unchanged from the table in crates/unastar-rules/src/enchanting.rs (commit 9d64c3af; its README row 'Random enchanting' records them as confirmed against the reference): selection weight (BDS frequency 30/10/3/1 weighs 10/5/2/1), primary and secondary enchantment slot bits, minimum cost of level l = min_cost[0] + min_cost[1] * (l - 1), max_level, treasure (never offered without treasure allowed), discoverable (false: never offered by random enchanting), exclusive_group (non-zero groups exclude each other), excludes (one more excluded enchantment) and list (an item keeps three enchantment lists; compatibility is checked only within one).",
   "lang_key": "Resource-pack name keys `/enchant` sends (`%<key>`), moved from crates/unastar/src/command/exec/enchant.rs; transcribed from the BDS 1.26.51 command capture.",
+  "anvil_levels": "Levels an anvil charges per enchantment level it adds from another item, by selection weight. Captured on BDS 1.26.51 (crates/unastar/src/server/game/inventory/stations/testdata/): Sharpness, weight 10, costs 1 a level, Unbreaking and Knockback, weight 5, cost 2, and Looting, Fire Aspect and Mending, weight 2, cost 4. The 8 of weight 1 continues the doubling and is not captured.",
   "slot_bits": {
    "armor_head": "0x1",
    "armor_torso": "0x2",
@@ -25,6 +26,7 @@
    "every slot (enchanted books)": "0xffffffff"
   }
  },
+ "anvil_levels": {"10": 1, "5": 2, "2": 4, "1": 8},
  "enchantments": {
   "protection": {"lang_key": "enchantment.protect.all", "max_level": 4, "weight": 10, "primary_slots": "0x0000000f", "secondary_slots": "0x00000000", "min_cost": [1, 11], "exclusive_group": 3, "excludes": null, "list": 0, "treasure": false, "discoverable": true},
   "fire_protection": {"lang_key": "enchantment.protect.fire", "max_level": 4, "weight": 5, "primary_slots": "0x0000000f", "secondary_slots": "0x00000000", "min_cost": [10, 8], "exclusive_group": 3, "excludes": null, "list": 0, "treasure": false, "discoverable": true},

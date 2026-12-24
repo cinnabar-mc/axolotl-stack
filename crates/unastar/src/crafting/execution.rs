@@ -3,6 +3,7 @@
 //! Compile after the item registry and CraftingCatalog freeze. Matching uses
 //! only numeric item identities and bounded stack storage; this module never
 //! mutates containers, allocates stack network IDs, or implements multi recipes.
+//! Smithing recipes match the smithing table's three slots instead of a grid.
 //! The request engine owns consumption, output placement and transaction order.
 
 use std::collections::{HashMap, HashSet};
@@ -13,6 +14,8 @@ use jolyne::valentine::{
 };
 use unastar_rules::molang::eval::{self, MolangContext, Value};
 use unastar_rules::molang::{self, BuiltinQuery, Expr, QueryContext, QueryId, QueryRegistry};
+
+use unastar_data::stations::StationKind;
 
 use super::CraftingCatalog;
 use crate::item::ItemStack;
@@ -190,6 +193,29 @@ struct Recipe {
     ingredients: [Ingredient; MAX_CELLS],
     layout: Layout,
     outputs: Box<[ItemStack]>,
+    /// The station whose tag the recipe is advertised with; `None` for the
+    /// crafting table and the furnaces.
+    station: Option<StationKind>,
+}
+
+/// A smithing-table recipe: one template, one base and one addition.
+#[derive(Debug)]
+struct Smithing {
+    template: Ingredient,
+    base: Ingredient,
+    addition: Ingredient,
+    /// What a transform makes; `None` for a trim.
+    result: Option<ItemStack>,
+}
+
+/// What a matching smithing recipe makes.
+#[derive(Debug, Clone, Copy)]
+pub enum SmithingPlan<'a> {
+    /// This item, with the base's user data.
+    Transform(&'a ItemStack),
+    /// The base with a trim of the template's pattern and the addition's
+    /// material.
+    Trim,
 }
 
 impl Recipe {
@@ -264,7 +290,15 @@ impl Recipe {
 #[derive(Debug)]
 pub struct CraftingExecutor {
     recipes: HashMap<u32, Recipe>,
+    smithing: HashMap<u32, Smithing>,
     non_grid: HashSet<u32>,
+}
+
+/// The advertised parts of a grid recipe.
+struct WireGrid<'a> {
+    ingredients: &'a [WireIngredient],
+    outputs: &'a [WireResult],
+    tag: &'a str,
 }
 
 impl CraftingExecutor {
@@ -272,6 +306,7 @@ impl CraftingExecutor {
         let packet = catalog.packet();
         let mut executor = Self {
             recipes: HashMap::new(),
+            smithing: HashMap::new(),
             non_grid: HashSet::new(),
         };
         for recipe in &packet.shaped_recipes {
@@ -293,8 +328,11 @@ impl CraftingExecutor {
                 catalog,
                 items,
                 id,
-                &recipe.ingredients,
-                &recipe.results,
+                WireGrid {
+                    ingredients: &recipe.ingredients,
+                    outputs: &recipe.results,
+                    tag: &recipe.tag,
+                },
                 Layout::Shaped {
                     width,
                     height,
@@ -318,25 +356,39 @@ impl CraftingExecutor {
                 catalog,
                 items,
                 id,
-                &recipe.ingredients,
-                &recipe.results,
+                WireGrid {
+                    ingredients: &recipe.ingredients,
+                    outputs: &recipe.results,
+                    tag: &recipe.tag,
+                },
                 Layout::Shapeless {
                     len: recipe.ingredients.len(),
                 },
             )?;
         }
-        for id in packet
-            .multi_recipes
-            .iter()
-            .map(|r| r.net_id.raw_id)
-            .chain(
-                packet
-                    .smithing_transform_recipes
-                    .iter()
-                    .map(|r| r.net_id.raw_id),
-            )
-            .chain(packet.smithing_trim_recipes.iter().map(|r| r.net_id.raw_id))
-        {
+        for recipe in &packet.smithing_transform_recipes {
+            let id = recipe.net_id.raw_id;
+            executor.check_id(catalog, id)?;
+            let compiled = Smithing {
+                template: compile_ingredient(id, &recipe.template_ingredient, items)?,
+                base: compile_ingredient(id, &recipe.base_ingredient, items)?,
+                addition: compile_ingredient(id, &recipe.addition_ingredient, items)?,
+                result: Some(compile_output(id, &recipe.result, items)?),
+            };
+            executor.smithing.insert(id, compiled);
+        }
+        for recipe in &packet.smithing_trim_recipes {
+            let id = recipe.net_id.raw_id;
+            executor.check_id(catalog, id)?;
+            let compiled = Smithing {
+                template: compile_ingredient(id, &recipe.template_ingredient, items)?,
+                base: compile_ingredient(id, &recipe.base_ingredient, items)?,
+                addition: compile_ingredient(id, &recipe.addition_ingredient, items)?,
+                result: None,
+            };
+            executor.smithing.insert(id, compiled);
+        }
+        for id in packet.multi_recipes.iter().map(|r| r.net_id.raw_id) {
             executor.check_id(catalog, id)?;
             executor.non_grid.insert(id);
         }
@@ -350,7 +402,10 @@ impl CraftingExecutor {
                 "advertised network ID has no catalog origin",
             ));
         }
-        if self.recipes.contains_key(&id) || self.non_grid.contains(&id) {
+        if self.recipes.contains_key(&id)
+            || self.smithing.contains_key(&id)
+            || self.non_grid.contains(&id)
+        {
             return Err(compile_error(id, "duplicate advertised network ID"));
         }
         Ok(())
@@ -361,16 +416,16 @@ impl CraftingExecutor {
         catalog: &CraftingCatalog,
         items: &ItemRegistry,
         id: u32,
-        ingredients: &[WireIngredient],
-        outputs: &[WireResult],
+        wire: WireGrid<'_>,
         layout: Layout,
     ) -> Result<(), CompileError> {
         self.check_id(catalog, id)?;
         let mut compiled = std::array::from_fn(|_| Ingredient::Empty);
-        for (target, ingredient) in compiled.iter_mut().zip(ingredients) {
+        for (target, ingredient) in compiled.iter_mut().zip(wire.ingredients) {
             *target = compile_ingredient(id, ingredient, items)?;
         }
-        let outputs = outputs
+        let outputs = wire
+            .outputs
             .iter()
             .map(|output| compile_output(id, output, items))
             .collect::<Result<Box<[_]>, _>>()?;
@@ -380,6 +435,7 @@ impl CraftingExecutor {
                 ingredients: compiled,
                 layout,
                 outputs,
+                station: wire.tag.parse().ok(),
             },
         );
         Ok(())
@@ -387,11 +443,54 @@ impl CraftingExecutor {
 
     fn recipe(&self, net_id: u32) -> Result<&Recipe, ValidationError> {
         self.recipes.get(&net_id).ok_or_else(|| {
-            if self.non_grid.contains(&net_id) {
+            if self.non_grid.contains(&net_id) || self.smithing.contains_key(&net_id) {
                 ValidationError::UnsupportedRecipe(net_id)
             } else {
                 ValidationError::UnknownRecipe(net_id)
             }
+        })
+    }
+
+    /// The station grid recipe `net_id` is advertised for.
+    pub fn station(&self, net_id: u32) -> Result<Option<StationKind>, ValidationError> {
+        self.recipe(net_id).map(|recipe| recipe.station)
+    }
+
+    /// The first network ID above every advertised recipe; enchanting offers
+    /// are numbered from here.
+    pub fn next_free_net_id(&self) -> u32 {
+        self.recipes
+            .keys()
+            .chain(self.smithing.keys())
+            .chain(&self.non_grid)
+            .max()
+            .map_or(1, |last| last + 1)
+    }
+
+    /// Match the smithing table's slots against smithing recipe `net_id`.
+    pub fn smithing(
+        &self,
+        net_id: u32,
+        template: &ItemStack,
+        base: &ItemStack,
+        addition: &ItemStack,
+    ) -> Result<SmithingPlan<'_>, ValidationError> {
+        let Some(recipe) = self.smithing.get(&net_id) else {
+            // A recipe of another station does not match these slots.
+            return Err(match self.recipe(net_id) {
+                Err(error @ ValidationError::UnknownRecipe(_)) => error,
+                _ => ValidationError::GridMismatch,
+            });
+        };
+        if !recipe.template.matches(template)
+            || !recipe.base.matches(base)
+            || !recipe.addition.matches(addition)
+        {
+            return Err(ValidationError::GridMismatch);
+        }
+        Ok(match &recipe.result {
+            Some(result) => SmithingPlan::Transform(result),
+            None => SmithingPlan::Trim,
         })
     }
 
