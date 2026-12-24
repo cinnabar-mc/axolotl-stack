@@ -28,12 +28,13 @@
 //!   the mob's feet less half its width, a player's the plain distance to
 //!   its feet; within twice the power the impact is
 //!   `(1 - distance / (2 x power)) x exposure`, the share of points on its
-//!   box that see the blast centre, and it takes
+//!   box ([`EXPOSURE_LIFT`] higher than evenly spaced) that see the blast
+//!   centre, and it takes
 //!   `(impact^2 + impact) / 2 x 7 x 2 x power + 1` damage (none when the
 //!   source is in water) as a hurt with the usual hurt knockback away from
 //!   the actor that lit it, else the exploding actor. Then it is pushed by
-//!   `impact x (1 - knockback resistance)` from the centre towards its eyes
-//!   (a mob's: [`PUSH_HEIGHT_RATIO`] of its height)
+//!   `impact x (1 - knockback resistance)`, worn armour's included, from the
+//!   centre towards its eyes (a mob's: [`PUSH_HEIGHT_RATIO`] of its height)
 //!   (`tnt_knock.json`, `tnt_player.json`). A player is not hurt by an
 //!   explosion with a source actor at peaceful, but still pushed.
 
@@ -49,7 +50,7 @@ use super::containers;
 use crate::entity::PLAYER_EYE_HEIGHT;
 use crate::entity::components::{GameMode, PhysicsBody, Player, Position, Velocity};
 use crate::entity::mob::MobKind;
-use crate::entity::mob::attributes::KnockbackResistance;
+use crate::entity::mob::attributes::worn_knockback_resistance;
 use crate::entity::mob::combat::{Hit, hurt_mob};
 use crate::entity::mob::components::KnockbackPower;
 use crate::entity::mob::constants::{PLAYER_BOX_HEIGHT, PLAYER_BOX_WIDTH};
@@ -94,6 +95,13 @@ const GATHER_STEP: usize = 10;
 /// direction; a player is pushed towards its eyes, 1.62 of 1.8). Not the
 /// mobs' eye height of their sounds, 0.85.
 pub(crate) const PUSH_HEIGHT_RATIO: f64 = 0.9;
+/// How far above its even spacing up a target's box each exposure point
+/// lies, whatever the box's height (BDS 1.26.51 `tnt_raised.json`,
+/// `tnt_edge.json`: the exposures of 100 pigs on the floor, blocks, slabs and
+/// ledges, 6 of them babies, all follow from a lift of 0.100 to 0.102, and
+/// the iron golems of `tnt_hits.json` from 0.10 to 0.13; without it a point
+/// at the feet sees nothing over the block the target stands on).
+const EXPOSURE_LIFT: f64 = 0.1;
 /// One reached cell in this many catches fire (`tnt_anchor.json`: 254 of
 /// 709 cells on a solid block).
 const FIRE_CHANCE: u32 = 3;
@@ -263,7 +271,7 @@ pub(crate) fn exposure(sight: &mut Sight<'_, impl BlockSource>, centre: DVec3, a
             while z <= 1.0 {
                 let point = DVec3::new(
                     aabb.min.x + size.x * x + offset_x,
-                    aabb.min.y + size.y * y,
+                    aabb.min.y + size.y * y + EXPOSURE_LIFT,
                     aabb.min.z + size.z * z + offset_z,
                 );
                 if sight.clear(point, centre) {
@@ -588,10 +596,7 @@ fn hurt_actors(world: &mut World, blast: &Blast) {
             hurt::worn_knockback_resistance(world, target.entity)
         } else {
             hurt_mob(world, target.entity, hit);
-            world
-                .get::<KnockbackResistance>(target.entity)
-                .copied()
-                .unwrap_or(KnockbackResistance::NONE)
+            worn_knockback_resistance(world, target.entity)
         };
         let push = push(blast.centre, target.eyes, impact, resistance.value());
         if target.player {

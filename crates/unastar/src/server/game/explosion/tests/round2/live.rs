@@ -1,21 +1,25 @@
 //! Explosions in a running server, from the primed TNT on: what a player
 //! takes and is sent, at every difficulty, from its own TNT and in water,
-//! against the BDS tables; and the game rules on and off.
+//! against the BDS tables; how a husk in netherite moves; and the game rules
+//! on and off.
 //!
 //! The player stands at the replay's spot, so a table's positions are
 //! shifted by where its player stood.
 
 use bevy_ecs::prelude::*;
-use glam::{DVec3, IVec3};
+use glam::{DVec2, DVec3, IVec3};
 use jolyne::valentine::McpePacketData;
 use unastar_data::actor_components::body::ActorDamageCause;
 
 use super::super::id;
 use super::{HitRow, Point, table};
-use crate::entity::components::{GameMode, Health, ItemEntityStack, PlayerInput, Position};
+use crate::entity::components::{
+    GameMode, Health, ItemEntityStack, PlayerInput, Position, Velocity,
+};
 use crate::entity::mob::MobKind;
 use crate::entity::mob::combat::HurtTimer;
 use crate::entity::mob::combat::explode::explode_actor;
+use crate::entity::mob::constants::KNOCKBACK_HORIZONTAL;
 use crate::entity::mob::state::LastHurt;
 use crate::entity::systems::BlockSource;
 use crate::server::game::capture_replay::{FEET, Replay, SESSION};
@@ -299,4 +303,87 @@ fn drops_decay_only_while_the_rule_is_on() {
             assert_eq!(dropped as usize, broken);
         }
     }
+}
+
+/// A husk in 0, 2 or 4 pieces of netherite moves off a TNT as BDS's did
+/// (`tnt_knock.json`): each piece takes 0.1 off the hurt knockback and off
+/// the push, over the spawn bonus the husk rolled, which is what is left of
+/// the resistance BDS's knockback shows.
+#[test]
+fn worn_netherite_resists_an_explosion_like_bds() {
+    use crate::entity::mob::attributes::KnockbackResistance;
+    use crate::entity::mob::constants::ZOMBIE_KNOCKBACK_RESISTANCE_BONUS;
+    use crate::entity::mob::gear::{GearSlot, MobEquipment};
+    use crate::entity::mob::{SpawnCause, spawn_mob};
+    use crate::item::test_support::stack;
+
+    const NETHERITE: [&str; 4] = [
+        "minecraft:netherite_helmet",
+        "minecraft:netherite_chestplate",
+        "minecraft:netherite_leggings",
+        "minecraft:netherite_boots",
+    ];
+    let mut h = server(Difficulty::Easy);
+    let player = h.player;
+    *h.world().get_mut::<GameMode>(player).unwrap() = GameMode::Creative;
+    // The husk stands at (3.5, 0, 0.5) in BDS's cell.
+    let shift = FEET - DVec3::new(0.5, 0.0, 0.5);
+    let mut worn = Vec::new();
+    for row in table::<HitRow>("tnt_knock") {
+        if row.name[0][0] != "husk" {
+            continue;
+        }
+        let pieces = row.name[0][2].as_u64().unwrap() as usize;
+        let Point(tnt) = row.tnt.unwrap();
+        let theirs = row.targets.iter().find(|t| t.kind == "husk").unwrap();
+        let Point(knock) = row
+            .knockbacks
+            .iter()
+            .find(|k| k.kind == "husk")
+            .unwrap()
+            .knockback;
+        let resisted = 1.0 - DVec2::new(knock.x, knock.z).length() / KNOCKBACK_HORIZONTAL;
+        let bonus = resisted - 0.1 * pieces as f64;
+        assert!(
+            (-0.001..ZOMBIE_KNOCKBACK_RESISTANCE_BONUS + 0.001).contains(&bonus),
+            "{:?}: a bonus of {bonus:.4}",
+            row.name
+        );
+
+        let world = h.world();
+        let feet = theirs.feet.0 + shift;
+        // Without its spawn event, which may make it a baby.
+        let husk =
+            spawn_mob(world, "minecraft:husk", feet, 0.0, SpawnCause::Event).expect("a husk");
+        let mut equipment = MobEquipment::default();
+        for (slot, item) in GearSlot::ARMOUR.into_iter().zip(NETHERITE).take(pieces) {
+            equipment.set(slot, stack(item, 1), false);
+        }
+        world.entity_mut(husk).insert((
+            equipment,
+            KnockbackResistance {
+                spawn_bonus: Some(bonus as f32),
+                ..KnockbackResistance::NONE
+            },
+            Health {
+                current: HEALTH,
+                max: HEALTH,
+            },
+            Velocity(RESTING),
+        ));
+        set_off(&mut h, tnt + shift, None);
+        let world = h.world();
+        let ours = world.get::<Velocity>(husk).unwrap().0;
+        let Point(moved) = theirs.moved.unwrap();
+        assert!(
+            (ours - moved).abs().max_element() < 0.002,
+            "{:?}: BDS moves {moved}, unastar {ours}",
+            row.name
+        );
+        assert!(world.get::<Health>(husk).unwrap().current < HEALTH, "hurt");
+        world.despawn(husk);
+        worn.push(pieces);
+    }
+    worn.sort_unstable();
+    assert_eq!(worn, [0, 0, 2, 2, 4, 4]);
 }

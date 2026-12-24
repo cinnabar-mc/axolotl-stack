@@ -19,6 +19,7 @@ use crate::entity::PLAYER_EYE_HEIGHT;
 use crate::entity::mob::combat::knockback_velocity;
 use crate::entity::mob::components::KnockbackPower;
 use crate::item::test_support::stack;
+use crate::registry::block::StateValue;
 
 mod live;
 
@@ -102,6 +103,16 @@ struct HitRow {
     damage_events: Vec<DamageEvent>,
     #[serde(default)]
     player_motions: Vec<Point>,
+    #[serde(default)]
+    knockbacks: Vec<Knockback>,
+}
+
+/// A knockback BDS reported: the velocity change.
+#[derive(Debug, Deserialize)]
+struct Knockback {
+    #[serde(rename = "type")]
+    kind: String,
+    knockback: Point,
 }
 
 /// A blast cube cell (`tnt_logged`, `tnt_drops`, `tnt_decay`).
@@ -397,8 +408,7 @@ const HUSK_ARMOUR: f32 = 2.0;
 /// to a thousandth leaves), and the first tick's movement is the hurt
 /// knockback away from the TNT plus the push towards the eyes (within
 /// 0.002; a full knockback resistance stops both). Husks in netherite are
-/// left out (armour's knockback resistance on mobs is not modelled), as are
-/// pigs raised on a block (exposure gap).
+/// left out here: [`live::worn_netherite_resists_an_explosion_like_bds`].
 #[test]
 fn explosions_hurt_and_push_like_bds() {
     let bodies = bodies();
@@ -419,11 +429,6 @@ fn explosions_hurt_and_push_like_bds() {
                 targets.push(("player".into(), DVec3::new(d + 0.5, 0.0, 0.5), None));
             }
             for (kind, feet, moved) in targets {
-                if feet.y >= 1.0 {
-                    // On a block the exposure is off (BDS sees more of a pig
-                    // raised on stone: a known gap of the exposure sampling).
-                    continue;
-                }
                 let cell = hit_cell(feet);
                 let ours = target(&bodies, &kind, feet);
                 let (impact, mut dealt) = predicted(&cell, tnt, &ours);
@@ -753,4 +758,90 @@ fn flint_and_steel_and_fire_charges_light_tnt() {
             assert!(!held.is_empty());
         }
     }
+}
+
+/// The pigs of `tnt_raised.json` and `tnt_edge.json` that BDS summoned as
+/// babies (family, cell name): each took exactly the damage of a pig half as
+/// wide and high, and none that of a grown one.
+const BABY_PIGS: [(&str, &str); 6] = [
+    ("tnt_raised", r#"["floor",2,1,1]"#),
+    ("tnt_raised", r#"["floor",4,0,1]"#),
+    ("tnt_raised", r#"["floor",5,0,1]"#),
+    ("tnt_raised", r#"["stone",2,1,0]"#),
+    ("tnt_edge", r#"["x",0.35,0]"#),
+    ("tnt_edge", r#"["x",0.7,0]"#),
+];
+
+/// The cell of a `tnt_raised` or `tnt_edge` row whose pig stands at `feet`:
+/// the redstone block and what the pig stands on.
+fn raised_cell(family: &str, name: &serde_json::Value, feet: DVec3) -> Cell {
+    let mut cell = Cell::new();
+    cell.set(IVec3::new(0, 0, -1), "redstone_block");
+    if family == "tnt_raised" {
+        let support = IVec3::new(feet.x.floor() as i32, 0, feet.z.floor() as i32);
+        match name[0].as_str().unwrap() {
+            "floor" => {}
+            "stone" => cell.set(support, "stone"),
+            half => {
+                let slab = registry()
+                    .get_by_name("minecraft:smooth_stone_slab")
+                    .unwrap();
+                let half = if half == "top_slab" { "top" } else { "bottom" };
+                let state = slab
+                    .with_state_value(
+                        slab.default_state_id,
+                        "minecraft:vertical_half",
+                        StateValue::Str(half),
+                    )
+                    .unwrap();
+                cell.set_state(support, state);
+            }
+        }
+    } else {
+        // The platform the pig overhangs, one deep or three.
+        let depth = if name[0] == "x" { 1 } else { 3 };
+        for x in 3..7 {
+            for z in 0..depth {
+                cell.set(IVec3::new(x, 0, z), "stone");
+            }
+        }
+    }
+    cell
+}
+
+/// A pig on the floor, on a stone, on a bottom or top slab 2 to 5 blocks
+/// away, or overhanging a ledge along x or z, takes BDS's damage (within
+/// 0.01, all 100 cells of `tnt_raised.json` and `tnt_edge.json`): as many of
+/// its exposure points see the blast as BDS's.
+#[test]
+fn targets_on_blocks_see_the_blast_like_bds() {
+    let mut bodies = bodies();
+    let pig = bodies["pig"];
+    bodies.insert(
+        "baby pig",
+        crate::entity::components::PhysicsBody::living(pig.width / 2.0, pig.height / 2.0),
+    );
+    let (mut compared, mut babies, mut failures) = (0, 0, Vec::new());
+    for family in ["tnt_raised", "tnt_edge"] {
+        for row in table::<HitRow>(family) {
+            let Point(tnt) = row.tnt.expect("the TNT");
+            let feet = row.targets.first().expect("the pig").feet.0;
+            let name = &row.name[0];
+            let cell = raised_cell(family, name, feet);
+            let baby = BABY_PIGS.contains(&(family, name.to_string().as_str()));
+            let kind = if baby { "baby pig" } else { "pig" };
+            let (_, dealt) = predicted(&cell, tnt, &target(&bodies, kind, feet));
+            let event = row.damage_events.iter().find(|e| e.kind == "pig").unwrap();
+            compared += 1;
+            babies += usize::from(baby);
+            if (event.damage - dealt).abs() > 0.01 {
+                failures.push(format!(
+                    "{family} {name}: BDS {}, unastar {dealt:.3}",
+                    event.damage
+                ));
+            }
+        }
+    }
+    assert_eq!((compared, babies), (100, BABY_PIGS.len()));
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
 }

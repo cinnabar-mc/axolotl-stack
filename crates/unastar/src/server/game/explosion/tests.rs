@@ -44,6 +44,10 @@ impl Cell {
         self.0.insert(pos, id(name));
     }
 
+    fn set_state(&mut self, pos: IVec3, state: u32) {
+        self.0.insert(pos, state);
+    }
+
     fn waterlog(&mut self, pos: IVec3) {
         self.1.insert(pos, id("water"));
     }
@@ -390,19 +394,16 @@ fn hit_cell(name: &Value) -> Cell {
 }
 
 /// Mobs held still around a TNT lose what the explosion's damage formula
-/// gives from their measured spot (BDS shows health as a whole number, so
-/// the loss is compared within one point; two hits are further off):
-/// iron golems up to 6 blocks away,
-/// in the open, on the diagonal, raised and behind walls; pigs either die
-/// or, fully behind a wall, take the 1 the formula always deals.
+/// gives from their measured spot. BDS shows health rounded up to a whole
+/// number, so a survivor's loss is the damage rounded down, in all 54 hits:
+/// iron golems up to 6 blocks away, in the open, on the diagonal, raised and
+/// behind walls; pigs either die or, fully behind a wall, take the 1 the
+/// formula always deals.
 #[test]
 fn explosions_hurt_mobs_like_bds() {
-    // Exposure sampling is not exact behind a low wall: a golem is 1.01
-    // points off, a pig raised on a block 2.04.
-    const NEAR: f64 = 2.1;
-    const MOST_NEAR: usize = 2;
+    // What rounding the measured positions can move the damage by.
+    const ROUNDING: f64 = 0.01;
     let mut failures = Vec::new();
-    let mut near = Vec::new();
     let mut compared = 0;
     let bodies = round2::bodies();
     for hit in hits() {
@@ -412,15 +413,12 @@ fn explosions_hurt_mobs_like_bds() {
         let (before, after) = hit.health;
         let lost = before - after;
         compared += 1;
-        let off = if after <= 0.0 {
-            (before - dealt).max(0.0)
+        let agrees = if after <= 0.0 {
+            dealt > before - 1.0
         } else {
-            (dealt - lost).abs()
+            (-ROUNDING..1.0 + ROUNDING).contains(&(dealt - lost))
         };
-        if off >= 1.0 {
-            near.push(format!("{}: off by {off:.2}", hit.name));
-        }
-        if off >= NEAR {
+        if !agrees {
             failures.push(format!(
                 "{}: BDS lost {lost} ({before} -> {after}), unastar deals {dealt:.2} (impact {impact:.3})",
                 hit.name
@@ -428,16 +426,6 @@ fn explosions_hurt_mobs_like_bds() {
         }
     }
     assert!(compared >= 50, "only {compared} hits compared");
-    assert!(
-        near.len() <= MOST_NEAR,
-        "{} of {compared} hits are a point or more off:
-{}",
-        near.len(),
-        near.join(
-            "
-"
-        )
-    );
     assert!(
         failures.is_empty(),
         "{} of {compared} differ:\n{}",
