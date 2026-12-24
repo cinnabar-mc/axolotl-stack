@@ -62,6 +62,10 @@ impl Circuit for Live<'_> {
         }
     }
 
+    fn tnt_explodes(&self) -> bool {
+        crate::server::game::explosion::tnt_explodes(self.0)
+    }
+
     fn prime_tnt(&mut self, pos: IVec3) {
         crate::server::game::explosion::prime_tnt(self.0, pos, None);
     }

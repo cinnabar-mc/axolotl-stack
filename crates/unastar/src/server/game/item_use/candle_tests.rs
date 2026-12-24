@@ -3,11 +3,17 @@
 //! `candles_lit` family of `tools/bds-sweep/candles.py`): a creative player
 //! clicks the top of every candle colour and candle cake, one to four
 //! candles, with flint and steel or a fire charge, a candle already lit and
-//! a waterlogged one.
-//! The block afterwards, the sounds and the level events are compared.
+//! a waterlogged one. The click goes through the server's packet entry
+//! point, so what the block itself does with a click (a cake is eaten)
+//! runs before the item. The block afterwards, the sounds and the level
+//! events are compared.
 
 use glam::IVec3;
-use jolyne::valentine::McpePacketData;
+use jolyne::valentine::types::{
+    BlockPos, EnumsHandSlot, EnumsItemUseInventoryTransactionActionType,
+    InventoryTransactionPacketTransaction, ItemUseInventoryTransaction, Vec3,
+};
+use jolyne::valentine::{InventoryTransactionPacket, McpePacket, McpePacketData};
 use serde::Deserialize;
 
 use crate::entity::components::GameMode;
@@ -51,6 +57,32 @@ fn state(block: &str, states: &serde_json::Map<String, serde_json::Value>) -> u3
         })
 }
 
+/// The client's click on the top of [`CLICKED`] with hotbar slot 0.
+fn click() -> InventoryTransactionPacket {
+    InventoryTransactionPacket {
+        transaction: InventoryTransactionPacketTransaction::ItemUseInventoryTransaction(Box::new(
+            ItemUseInventoryTransaction {
+                action_type: EnumsItemUseInventoryTransactionActionType::Place,
+                position: BlockPos {
+                    x: CLICKED.x,
+                    y: CLICKED.y,
+                    z: CLICKED.z,
+                },
+                face: 1,
+                slot: 0,
+                hand: EnumsHandSlot::Mainhand,
+                click_position: Vec3 {
+                    x: 0.5,
+                    y: 0.5,
+                    z: 0.5,
+                },
+                ..Default::default()
+            },
+        )),
+        ..Default::default()
+    }
+}
+
 #[test]
 fn candles_light_like_bds() {
     let path = format!(
@@ -85,7 +117,7 @@ fn candles_light_like_bds() {
         crate::server::game::blocks::store_layer(h.world(), CLICKED, water.unwrap());
         h.tick();
         h.drain();
-        super::on_block::use_on_block(h.world(), player, CLICKED, 1);
+        h.route(McpePacket::from(click()));
         h.tick();
         let mut sounds = Vec::new();
         let mut events = Vec::new();

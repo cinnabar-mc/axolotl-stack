@@ -11,6 +11,32 @@ use crate::registry::collision::Aabb;
 /// are tested against it; an unloaded block blocks sight.
 pub fn can_see(blocks: &impl BlockSource, from: DVec3, to: DVec3) -> bool {
     let delta = to - from;
+    let mut boxes = Vec::new();
+    segment_clear(from, to, |cell| {
+        boxes.clear();
+        !cell_boxes(blocks, cell, &mut boxes) || boxes.iter().any(|b| segment_hits(from, delta, b))
+    })
+}
+
+/// Append the collision boxes that reach into `cell` (a fence below it
+/// too); `false` when the cell is not loaded.
+pub(crate) fn cell_boxes(blocks: &impl BlockSource, cell: IVec3, out: &mut Vec<Aabb>) -> bool {
+    if blocks.block_at(cell).is_none() {
+        return false;
+    }
+    let min = cell.as_dvec3();
+    collect_block_boxes(blocks, Aabb::new(min, min + DVec3::ONE), out);
+    true
+}
+
+/// Whether `blocked` holds for none of the cells the segment `from`–`to`
+/// passes, asked in order from `from`.
+pub(crate) fn segment_clear(
+    from: DVec3,
+    to: DVec3,
+    mut blocked: impl FnMut(IVec3) -> bool,
+) -> bool {
+    let delta = to - from;
     let length = delta.length();
     if !length.is_finite() {
         return false;
@@ -43,15 +69,8 @@ pub fn can_see(blocks: &impl BlockSource, from: DVec3, to: DVec3) -> bool {
         (1.0 / delta.y).abs(),
         (1.0 / delta.z).abs(),
     );
-    let mut boxes = Vec::new();
     loop {
-        if blocks.block_at(cell).is_none() {
-            return false;
-        }
-        let min = cell.as_dvec3();
-        boxes.clear();
-        collect_block_boxes(blocks, Aabb::new(min, min + DVec3::ONE), &mut boxes);
-        if boxes.iter().any(|b| segment_hits(from, delta, b)) {
+        if blocked(cell) {
             return false;
         }
         if cell == end {
@@ -80,7 +99,7 @@ pub fn can_see(blocks: &impl BlockSource, from: DVec3, to: DVec3) -> bool {
 }
 
 /// Whether `from + t·delta`, `t ∈ [0, 1]`, enters `aabb` (slab test).
-fn segment_hits(from: DVec3, delta: DVec3, aabb: &Aabb) -> bool {
+pub(crate) fn segment_hits(from: DVec3, delta: DVec3, aabb: &Aabb) -> bool {
     let mut enter = 0.0f64;
     let mut exit = 1.0f64;
     for axis in 0..3 {

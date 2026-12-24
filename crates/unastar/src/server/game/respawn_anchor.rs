@@ -105,9 +105,10 @@ pub(crate) fn used(world: &mut World, player: Entity, pos: IVec3) -> Option<bool
 
 /// The explosion of the anchor at `pos`.
 pub(crate) fn anchor_blast(pos: IVec3) -> Blast {
+    let centre = pos.as_dvec3() + DVec3::splat(0.5);
     Blast {
-        centre: pos.as_dvec3() + DVec3::splat(0.5),
-        damage_centre: pos.as_dvec3() + DVec3::splat(0.5),
+        centre,
+        damage_centre: centre,
         power: EXPLOSION_POWER,
         source: None,
         breaks_blocks: true,

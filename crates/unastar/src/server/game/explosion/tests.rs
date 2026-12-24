@@ -8,11 +8,12 @@ use std::collections::HashMap;
 mod round2;
 
 use glam::{DVec3, IVec3};
-use rand::SeedableRng;
 use rand::rngs::StdRng;
+use rand::{Rng, SeedableRng};
 use serde_json::Value;
 
-use super::{ExplosionBlocks, blast_centre, blasted_blocks, damage, exposure, impact};
+use super::{ExplosionBlocks, Sight, blast_centre, blasted_blocks};
+use crate::entity::mob::ai::sensing::can_see;
 use crate::entity::systems::{BlockSource, LayeredBlocks};
 use crate::registry::BlockRegistry;
 
@@ -41,6 +42,10 @@ impl Cell {
 
     fn set(&mut self, pos: IVec3, name: &str) {
         self.0.insert(pos, id(name));
+    }
+
+    fn set_state(&mut self, pos: IVec3, state: u32) {
+        self.0.insert(pos, state);
     }
 
     fn waterlog(&mut self, pos: IVec3) {
@@ -130,6 +135,85 @@ fn mean_and_sd(counts: &[f64]) -> (f64, f64) {
     let mean = counts.iter().sum::<f64>() / n;
     let var = counts.iter().map(|c| (c - mean).powi(2)).sum::<f64>() / (n - 1.0);
     (mean, var.sqrt())
+}
+
+/// A cell that counts what is read of it.
+struct Reads<'a>(&'a Cell, std::cell::Cell<usize>);
+
+impl BlockSource for Reads<'_> {
+    fn block_at(&self, pos: IVec3) -> Option<u32> {
+        self.1.set(self.1.get() + 1);
+        self.0.block_at(pos)
+    }
+
+    fn registry(&self) -> &BlockRegistry {
+        registry()
+    }
+}
+
+impl LayeredBlocks for Reads<'_> {
+    fn second_layer_at(&self, pos: IVec3) -> Option<u32> {
+        self.0.second_layer_at(pos)
+    }
+}
+
+/// An explosion reads a cell once however many rays and lines of sight
+/// cross it: its 1352 rays read the 900 or so cells they pass (they take
+/// some 21,000 steps), and the hundredth target at a spot reads nothing.
+#[test]
+fn an_explosion_reads_each_cell_once() {
+    let cell = Cell::new();
+    let reads = Reads(&cell, std::cell::Cell::new(0));
+    let ids = ExplosionBlocks::resolve(registry()).unwrap();
+    let centre = blast_centre(BLAST_FEET, TNT_HEIGHT);
+    let mut rng = StdRng::seed_from_u64(3);
+    blasted_blocks(&reads, &ids, centre, TNT_POWER, f32::MAX, &mut rng, None);
+    assert!((500..1500).contains(&reads.1.get()), "{}", reads.1.get());
+
+    reads.1.set(0);
+    let pig = round2::target(&round2::bodies(), "pig", BLAST_FEET + DVec3::X * 4.0);
+    let mut sight = Sight::around(&reads, centre, 2.0 * f64::from(TNT_POWER));
+    let seen = super::exposure(&mut sight, centre, &pig.aabb);
+    let first = reads.1.get();
+    assert!(first > 0);
+    for _ in 1..100 {
+        assert_eq!(super::exposure(&mut sight, centre, &pig.aabb), seen);
+    }
+    assert_eq!(reads.1.get(), first);
+}
+
+/// An explosion's lines of sight answer as the uncached check does, over
+/// full, half, thin and more than block-high boxes, within the cells it
+/// keeps and past them.
+#[test]
+fn cached_lines_of_sight_agree_with_the_uncached_check() {
+    let mut rng = StdRng::seed_from_u64(0x516);
+    let mut cell = Cell::new();
+    for n in 0..200 {
+        let pos = IVec3::new(
+            rng.gen_range(-10..=10),
+            rng.gen_range(0..=6),
+            rng.gen_range(-10..=10),
+        );
+        cell.set(pos, ["stone", "oak_slab", "oak_fence", "glass_pane"][n % 4]);
+    }
+    // Keeps the cells up to 4 blocks away; the lines go to 12.
+    let mut sight = Sight::around(&cell, DVec3::ZERO, 2.0);
+    let mut clear = 0;
+    for _ in 0..2000 {
+        let mut point = || {
+            DVec3::new(
+                rng.gen_range(-12.0..12.0),
+                rng.gen_range(0.0..8.0),
+                rng.gen_range(-12.0..12.0),
+            )
+        };
+        let (from, to) = (point(), point());
+        let seen = sight.clear(from, to);
+        assert_eq!(seen, can_see(&cell, from, to), "{from} to {to}");
+        clear += usize::from(seen);
+    }
+    assert!((200..1800).contains(&clear), "{clear} of 2000 clear");
 }
 
 /// Every material's blasts: the number of blocks destroyed has BDS's mean
@@ -310,20 +394,16 @@ fn hit_cell(name: &Value) -> Cell {
 }
 
 /// Mobs held still around a TNT lose what the explosion's damage formula
-/// gives from their measured spot (BDS shows health as a whole number, so
-/// the loss is compared within one point; at most four hits within 2.5):
-/// iron golems up to 6 blocks away,
-/// in the open, on the diagonal, raised and behind walls; pigs either die
-/// or, fully behind a wall, take the 1 the formula always deals.
+/// gives from their measured spot. BDS shows health rounded up to a whole
+/// number, so a survivor's loss is the damage rounded down, in all 54 hits:
+/// iron golems up to 6 blocks away, in the open, on the diagonal, raised and
+/// behind walls; pigs either die or, fully behind a wall, take the 1 the
+/// formula always deals.
 #[test]
 fn explosions_hurt_mobs_like_bds() {
-    // Exposure sampling and the distance to a mob's box are not exact: a
-    // few hits (golems a block or two away, a pig half behind a wall on a
-    // raised block) come out up to 2.5 points off.
-    const NEAR: f64 = 2.5;
-    const MOST_NEAR: usize = 4;
+    // What rounding the measured positions can move the damage by.
+    const ROUNDING: f64 = 0.01;
     let mut failures = Vec::new();
-    let mut near = Vec::new();
     let mut compared = 0;
     let bodies = round2::bodies();
     for hit in hits() {
@@ -333,15 +413,12 @@ fn explosions_hurt_mobs_like_bds() {
         let (before, after) = hit.health;
         let lost = before - after;
         compared += 1;
-        let off = if after <= 0.0 {
-            (before - dealt).max(0.0)
+        let agrees = if after <= 0.0 {
+            dealt > before - 1.0
         } else {
-            (dealt - lost).abs()
+            (-ROUNDING..1.0 + ROUNDING).contains(&(dealt - lost))
         };
-        if off >= 1.0 {
-            near.push(format!("{}: off by {off:.2}", hit.name));
-        }
-        if off >= NEAR {
+        if !agrees {
             failures.push(format!(
                 "{}: BDS lost {lost} ({before} -> {after}), unastar deals {dealt:.2} (impact {impact:.3})",
                 hit.name
@@ -349,16 +426,6 @@ fn explosions_hurt_mobs_like_bds() {
         }
     }
     assert!(compared >= 50, "only {compared} hits compared");
-    assert!(
-        near.len() <= MOST_NEAR,
-        "{} of {compared} hits are a point or more off:
-{}",
-        near.len(),
-        near.join(
-            "
-"
-        )
-    );
     assert!(
         failures.is_empty(),
         "{} of {compared} differ:\n{}",

@@ -13,7 +13,8 @@
 //! client: the native `AddActor` attribute list has no row for them.
 //!
 //! Every knockback push reads [`KnockbackResistance::resist`]
-//! (`mob::combat::hit`; a player's worn armour gives one too,
+//! (`mob::combat::hit`; worn armour adds to a mob's,
+//! [`worn_knockback_resistance`], and gives a player one,
 //! `player_life::hurt`): push and lift scaled by `1 − resistance` (the lift
 //! before its cap) while the old velocity is still halved, and no knockback
 //! at all once the resistance reaches 1 (BDS 1.26.51 knockback captures:

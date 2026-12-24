@@ -564,9 +564,6 @@ fn skipped(key: &str) -> Skip {
         // The banner stack BDS gives carries item user data unastar's stack
         // lacks, so the click does not name the held stack.
         _ if key.starts_with("banner_") => Skip { case: true, ..none },
-        // Lighting with flint and steel answers without the block corrections
-        // (item use on blocks, lane ITEMS).
-        _ if key.starts_with("flint_and_steel_on_") => Skip { case: true, ..none },
         // Cave vines get a random age, so the corrections differ too; the
         // ages are compared by distribution
         // (`placed_cave_vines_get_the_measured_ages`).

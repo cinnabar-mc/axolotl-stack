@@ -94,12 +94,29 @@ pub(super) fn apply_hit(
     )
 }
 
+/// [`hurt_player`] for a player hurt by its own act (the TNT it lit): a hit
+/// that is taken lifts it instead of knocking it back (BDS 1.26.51
+/// `data/measured/explosions/tnt_lit.json`: (0, 0.4, 0)).
+pub(crate) fn hurt_player_by_own_act(world: &mut World, player: Entity, hit: &Hit) -> f32 {
+    apply_player_hit(
+        world,
+        player,
+        hit,
+        PlayerHit {
+            lift_only: true,
+            ..PlayerHit::default()
+        },
+    )
+}
+
 /// What a hit carries beyond [`Hit`].
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct PlayerHit {
     /// A second push after the native one (a player's sprint or Knockback
     /// enchantment, `super::pvp`).
     pub extra_knockback: Option<KnockbackPower>,
+    /// The player's own act: the hit's knockback only lifts it.
+    pub lift_only: bool,
     /// A player's critical hit.
     pub critical: bool,
     /// A player's hit with a weapon whose enchantment adds damage.
@@ -237,7 +254,9 @@ pub(super) fn apply_player_hit(
         );
     }
     if !dead {
-        if let Some(from) = hit.knockback_from {
+        if extras.lift_only {
+            lift_player(world, player);
+        } else if let Some(from) = hit.knockback_from {
             let pushes = [Some(hit.knockback_power), extras.extra_knockback];
             knock_back(world, player, from, pushes.iter().flatten().copied());
         }
@@ -506,10 +525,9 @@ pub(crate) fn push_player(world: &mut World, player: Entity, push: DVec3) {
     set_pushed_velocity(world, player, velocity, 1);
 }
 
-/// The hurt knockback of a player hurt by its own act (the TNT it lit): the
-/// lift only, no sideways push (BDS 1.26.51
-/// `data/measured/explosions/tnt_lit.json`: (0, 0.4, 0)).
-pub(crate) fn lift_player(world: &mut World, player: Entity) {
+/// The hurt knockback of a player hurt by its own act: the lift only, no
+/// sideways push ([`hurt_player_by_own_act`]).
+fn lift_player(world: &mut World, player: Entity) {
     let Some(power) = worn_knockback_resistance(world, player).resist(KnockbackPower::DEFAULT)
     else {
         return;
