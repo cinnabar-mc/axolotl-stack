@@ -12,9 +12,9 @@ Each domain's first line is its headline: the rows its family table, gap list an
 
 | Domain | Rows | Missing | Partial | Done | Verified | N/A | Done+verified |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| [Entities](#entities): actor rows (summon and replication) | 137 | 95 | 2 | 3 | 33 | 4 | 27.1% |
-| Entities: behaviour sub-rows (components, spawn rules) | 4082 | 867 | 2559 | 473 | 137 | 46 | 15.1% |
-| [Blocks](#blocks) | 1477 | 0 | 408 | 511 | 391 | 167 | 68.9% |
+| [Entities](#entities): actor rows (summon and replication) | 137 | 98 | 2 | 3 | 30 | 4 | 24.8% |
+| Entities: behaviour sub-rows (components, spawn rules) | 4082 | 905 | 2579 | 439 | 113 | 46 | 13.7% |
+| [Blocks](#blocks) | 1477 | 0 | 374 | 511 | 425 | 167 | 71.5% |
 | [Items](#items): behaviour sub-rows (food, durability, placement, ...) | 2347 | 99 | 832 | 619 | 620 | 177 | 57.1% |
 | Items: registered (exists in the registry, no behaviour) | 2076 | 0 | 0 | 2076 | 0 | 0 | 100.0% |
 | [Commands](#commands) | 82 | 1 | 38 | 2 | 40 | 1 | 51.9% |
@@ -30,7 +30,7 @@ Open rows are missing or partial headline rows (the first summary line of each d
 
 Add a `[[claim]]` to [claims.toml](claims.toml) in your first pull request for the area: `area`, `owner` (your `@github-handle`), `since` (the date), `domain`, and the `families`, `ids` or id `prefixes` you are taking, and `change` (the OpenSpec change doing the work, if any); remove it when you stop or when the change is archived. `parity check` rejects unknown families or ids and claims that overlap, so talk to the owner of a claimed area before working inside it. The rest of the workflow is in [CONTRIBUTING.md](../../CONTRIBUTING.md).
 
-**Entities**: 58 open rows free, 39 claimed.
+**Entities**: 58 open rows free, 42 claimed.
 
 | Free family | Open | Missing | Partial |
 |---|---:|---:|---:|
@@ -43,25 +43,26 @@ Add a `[[claim]]` to [claims.toml](claims.toml) in your first pull request for t
 
 | Claimed area | Claimed by | Since | Open |
 |---|---|---|---:|
-| Mobs: hostile, tameable and aquatic (with dolphins, turtles, axolotls and bats) | lane ENT | 2026-10-29 | 39 |
+| Mobs: hostile, tameable and aquatic (with dolphins, turtles, axolotls and bats) | lane ENT | 2026-10-29 | 42 |
 
-**Blocks**: 240 open rows free, 168 claimed.
+**Blocks**: 205 open rows free, 169 claimed.
 
 | Free family | Open | Missing | Partial |
 |---|---:|---:|---:|
-| functional (part claimed) | 57 | 0 | 57 |
+| functional (part claimed) | 56 | 0 | 56 |
 | surface_dynamic (part claimed) | 47 | 0 | 47 |
-| candles | 34 | 0 | 34 |
 | building_blocks | 27 | 0 | 27 |
 | coral | 20 | 0 | 20 |
 | plants | 17 | 0 | 17 |
 | ores | 14 | 0 | 14 |
 | saplings | 10 | 0 | 10 |
-| 4 more families | 14 | 0 | 14 |
+| technical | 8 | 0 | 8 |
+| 3 more families | 6 | 0 | 6 |
 
 | Claimed area | Claimed by | Since | Open |
 |---|---|---|---:|
 | Block behaviour families, gravity, fire, redstone and random ticks | lane BLOCKS | 2026-10-29 | 153 |
+| Respawn anchors and candles | lane BLOCKS | 2026-11-17 | 1 |
 | Liquids: water and lava flow, mixing, the liquid layer | lane LIQUIDS | 2026-11-11 | 5 |
 | Workstation blocks | lane ITEMS | 2026-10-29 | 10 |
 
@@ -93,12 +94,12 @@ Nothing in this domain is claimed.
 | Bedrock world generation | lane BED | 2026-10-29 | 491 |
 | Java world generation | lane JAVA | 2026-10-29 | 26 |
 
-**Gameplay systems**: 50 open rows free, 18 claimed.
+**Gameplay systems**: 49 open rows free, 19 claimed.
 
 | Free family | Open | Missing | Partial |
 |---|---:|---:|---:|
 | player (part claimed) | 15 | 5 | 10 |
-| world (part claimed) | 12 | 4 | 8 |
+| world (part claimed) | 11 | 4 | 7 |
 | mobs | 10 | 8 | 2 |
 | interface | 6 | 3 | 3 |
 | crafting (part claimed) | 4 | 2 | 2 |
@@ -106,7 +107,7 @@ Nothing in this domain is claimed.
 
 | Claimed area | Claimed by | Since | Open |
 |---|---|---|---:|
-| Gravity, fire, redstone, block updates and random ticks | lane BLOCKS | 2026-10-29 | 6 |
+| Gravity, fire, redstone, explosions, block updates and random ticks | lane BLOCKS | 2026-10-29 | 7 |
 | Liquids: water and lava flow, mixing, the liquid layer | lane LIQUIDS | 2026-11-11 | 1 |
 | Workstations: crafting, smelting, anvil, grindstone, smithing, brewing, enchanting | lane ITEMS | 2026-10-29 | 8 |
 | Survival block breaking | lane ITEMS | 2026-11-10 | 1 |
@@ -122,7 +123,7 @@ One row per vanilla actor (`minecraft:cow`): it can be spawned/summoned and is r
 | aquatic | 8 | 8 | 0 | 0 | 0 | 0 | 0.0% |
 | boss | 2 | 2 | 0 | 0 | 0 | 0 | 0.0% |
 | built_in | 9 | 4 | 0 | 0 | 2 | 3 | 33.3% |
-| hostile | 38 | 18 | 0 | 0 | 20 | 0 | 52.6% |
+| hostile | 38 | 21 | 0 | 0 | 17 | 0 | 44.7% |
 | object | 18 | 15 | 1 | 0 | 1 | 1 | 5.9% |
 | passive | 39 | 32 | 0 | 0 | 7 | 0 | 17.9% |
 | player | 1 | 0 | 0 | 1 | 0 | 0 | 100.0% |
@@ -135,34 +136,34 @@ Sub-rows by facet, most incomplete first (30 of 371):
 |---|---:|---:|---:|---:|---:|---:|---:|
 | pushable_by_block | 117 | 2 | 115 | 0 | 0 | 0 | 0.0% |
 | conditional_bandwidth_optimization | 116 | 98 | 12 | 0 | 5 | 1 | 4.3% |
-| type_family | 124 | 1 | 95 | 27 | 0 | 1 | 22.0% |
+| type_family | 124 | 1 | 98 | 24 | 0 | 1 | 19.5% |
+| physics | 125 | 0 | 96 | 19 | 9 | 1 | 22.6% |
+| collision_box | 124 | 0 | 94 | 20 | 9 | 1 | 23.6% |
 | nameable | 93 | 0 | 93 | 0 | 0 | 0 | 0.0% |
-| physics | 125 | 0 | 93 | 22 | 9 | 1 | 25.0% |
-| collision_box | 124 | 0 | 91 | 20 | 12 | 1 | 26.0% |
-| pushable_by_entity | 109 | 0 | 90 | 19 | 0 | 0 | 17.4% |
+| pushable_by_entity | 109 | 0 | 92 | 17 | 0 | 0 | 15.6% |
 | breathable | 84 | 1 | 83 | 0 | 0 | 0 | 0.0% |
-| is_hidden_when_invisible | 92 | 1 | 75 | 0 | 16 | 0 | 17.4% |
-| health | 94 | 1 | 74 | 12 | 6 | 1 | 19.4% |
-| movement | 92 | 0 | 69 | 11 | 12 | 0 | 25.0% |
-| hurt_on_condition | 87 | 0 | 68 | 17 | 1 | 1 | 20.9% |
-| experience_reward | 80 | 0 | 62 | 18 | 0 | 0 | 22.5% |
+| is_hidden_when_invisible | 92 | 1 | 78 | 0 | 13 | 0 | 14.1% |
+| health | 94 | 1 | 76 | 12 | 4 | 1 | 17.2% |
+| movement | 92 | 0 | 72 | 11 | 9 | 0 | 21.7% |
+| hurt_on_condition | 87 | 0 | 71 | 15 | 0 | 1 | 17.4% |
+| experience_reward | 80 | 0 | 65 | 15 | 0 | 0 | 18.8% |
+| loot | 78 | 0 | 63 | 14 | 0 | 1 | 18.2% |
 | jump.static | 79 | 0 | 62 | 15 | 2 | 0 | 21.5% |
-| loot | 78 | 0 | 60 | 17 | 0 | 1 | 22.1% |
 | can_climb | 57 | 0 | 57 | 0 | 0 | 0 | 0.0% |
+| despawn | 76 | 0 | 57 | 19 | 0 | 0 | 25.0% |
 | spawn_rules | 59 | 5 | 50 | 4 | 0 | 0 | 6.8% |
 | behavior.look_at_player | 69 | 0 | 54 | 15 | 0 | 0 | 21.7% |
-| despawn | 76 | 0 | 54 | 22 | 0 | 0 | 28.9% |
 | behavior.random_stroll | 64 | 0 | 52 | 12 | 0 | 0 | 18.8% |
+| movement.basic | 65 | 0 | 50 | 15 | 0 | 0 | 23.1% |
 | navigation.walk | 66 | 0 | 49 | 17 | 0 | 0 | 25.8% |
-| movement.basic | 65 | 0 | 48 | 17 | 0 | 0 | 26.2% |
 | behavior.float | 49 | 0 | 43 | 6 | 0 | 0 | 12.2% |
 | leashable | 43 | 38 | 5 | 0 | 0 | 0 | 0.0% |
 | leashable_to | 42 | 37 | 5 | 0 | 0 | 0 | 0.0% |
 | behavior.random_look_around | 55 | 0 | 40 | 15 | 0 | 0 | 27.3% |
+| attack | 48 | 0 | 37 | 11 | 0 | 0 | 22.9% |
 | damage_sensor | 39 | 0 | 37 | 1 | 1 | 0 | 5.1% |
-| rideable | 36 | 26 | 10 | 0 | 0 | 0 | 0.0% |
-| scale | 47 | 0 | 36 | 6 | 5 | 0 | 23.4% |
-| attack | 48 | 0 | 35 | 12 | 1 | 0 | 27.1% |
+| behavior.hurt_by_target | 42 | 0 | 36 | 6 | 0 | 0 | 14.3% |
+| rideable | 36 | 28 | 8 | 0 | 0 | 0 | 0.0% |
 
 ### Entities gaps
 
@@ -182,7 +183,7 @@ Top-level rows only; sub-row gaps are in the status file and rolled up by facet 
 
 **hostile**
 
-- missing: `minecraft:blaze`, `minecraft:breeze`, `minecraft:creaking`, `minecraft:creeper`, `minecraft:elder_guardian`, `minecraft:evocation_illager`, `minecraft:ghast`, `minecraft:guardian`, `minecraft:phantom`, `minecraft:piglin`, `minecraft:piglin_brute`, `minecraft:pillager` and 6 more
+- missing: `minecraft:blaze`, `minecraft:breeze`, `minecraft:cave_spider`, `minecraft:creaking`, `minecraft:creeper`, `minecraft:elder_guardian`, `minecraft:enderman`, `minecraft:evocation_illager`, `minecraft:ghast`, `minecraft:guardian`, `minecraft:phantom`, `minecraft:piglin` and 9 more
 
 **object**
 
@@ -214,7 +215,7 @@ One row per vanilla block: it can exist in the world, be placed and broken with 
 | beds | 2 | 0 | 2 | 0 | 0 | 0 | 0.0% |
 | building_blocks | 230 | 0 | 27 | 200 | 3 | 0 | 88.3% |
 | buttons | 15 | 0 | 0 | 0 | 15 | 0 | 100.0% |
-| candles | 34 | 0 | 34 | 0 | 0 | 0 | 0.0% |
+| candles | 34 | 0 | 0 | 0 | 34 | 0 | 100.0% |
 | carpets | 18 | 0 | 1 | 0 | 17 | 0 | 94.4% |
 | copper_oxidising | 51 | 0 | 33 | 18 | 0 | 0 | 35.3% |
 | coral | 40 | 0 | 20 | 5 | 15 | 0 | 50.0% |
@@ -267,10 +268,6 @@ One row per vanilla block: it can exist in the world, be placed and broken with 
 - `minecraft:carved_pumpkin`, `minecraft:lit_pumpkin`: placing it does not build snow or iron golems
 - `minecraft:deprecated_purpur_block_1`, `minecraft:deprecated_purpur_block_2`: legacy block; drops and load upgrade not checked against BDS
 - 9 more partial rows with other gaps (see [blocks.toml](blocks.toml))
-
-**candles**
-
-- `minecraft:black_candle`, `minecraft:black_candle_cake`, `minecraft:blue_candle`, `minecraft:blue_candle_cake`, `minecraft:brown_candle`, `minecraft:brown_candle_cake`, `minecraft:candle`, `minecraft:candle_cake`, `minecraft:cyan_candle`, `minecraft:cyan_candle_cake`, `minecraft:gray_candle`, `minecraft:gray_candle_cake` and 22 more: lighting with flint and steel answers without the click corrections BDS sends
 
 **carpets**
 
@@ -777,7 +774,7 @@ Cross-cutting gameplay systems with no data source to enumerate them from; this 
 - `world.chunk_ticking`: chunks load around players in a view disk (nearest first with look-ahead; storage reads, generation and network encoding off the tick; spawning loaded columns, restoring their actors and unloading take at most 4 ms of a tick each; sending paced by acknowledgements and the transport's queue; timings in tools/perf/README.md) and entities tick in loaded chunks; the disk is centred on the player's chunk, BDS appears to centre it on the block position (153 columns at radius 6 against our 149); no ticking areas and no random block ticks
 - `world.day_cycle`: clock, daylight cycle and moon phase work; no sleeping skip and time is not persisted
 - `world.difficulty`: mob damage scaling, peaceful monsters, regional difficulty and hard-only door breaking; no hunger effects (starvation floors, peaceful regeneration) and effects of unimplemented mobs
-- `world.explosions`: the blast pattern, block resistance, drops (every block by hand), damage with exposure and the TNT fuse follow BDS; knockback is not measured (applied along the line from the centre with the impact); fire from explosions, underwater explosions, the max_resistance of other sources, creepers and other exploding mobs (their components are not implemented) and beds and respawn anchors are missing; block changes are sent at once, not with the next tick
+- `world.explosions`: the blast pattern, block resistance, waterlogged blocks, drops (by hand, gathered into stacks, one in the power for non-TNT explosions), damage with exposure (mobs less half their width, players the plain distance), the hurt knockback and the push towards the eyes, water, peaceful, the igniter as attacker, fire and the TNT fuse follow BDS (water and drop decay measured with TNT only; other exploding actors share them unmeasured); missing: creepers, beds and other exploding actors (their components are not implemented), the max_resistance of other sources and knockback_scaling (no vanilla source measured), a source inside a solid block; the exposure of a target standing on a block is lower than BDS's (a raised pig takes 4 to 9 less); armour's knockback resistance on mobs; block changes are sent at once, not with the next tick
 - 9 more partial rows with other gaps (see [systems.toml](systems.toml))
 - missing: `world.dimensions`, `world.fire`, `world.structure_blocks`, `world.structures_hardcoded`, `world.world_border`
 
