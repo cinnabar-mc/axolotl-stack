@@ -13,7 +13,7 @@ using it are in [AGENTS.md](../AGENTS.md).
 | [`solutions/`](solutions/) | What did we learn the hard way? | after non-trivial work | `capture-solution` skill |
 | [`research/`](research/) | Long-form background (algorithms, data surveys) | rarely; dated files | by hand / `bedrock-research` skill |
 | [`audits/`](audits/) | Point-in-time reviews and their remediation | dated files, historical once superseded | by hand |
-| [`guides/`](guides/) | How to do something: [plugins](guides/plugins.md), [measurement and verification tools](guides/tools.md) | when the workflow changes | by hand |
+| [`guides/`](guides/) | How to do something: [plugins](guides/plugins.md), [measurement and verification tools](guides/tools.md), [working with several agents](guides/agent-workflow.md) | when the workflow changes | by hand |
 
 ## Specs by crate
 
@@ -49,6 +49,9 @@ propose ──► apply ──► review ──► archive ──► compound
   └────────────────────────── next change starts from more knowledge ◄──────────┘
 ```
 
+Apply and review are where agents work in parallel: [guides/agent-workflow.md](guides/agent-workflow.md)
+says how lanes, reviews and merges work.
+
 The compound step is what makes this grow: each finished change leaves behind the decision,
 lesson or quirk it produced, and the next proposal reads it first.
 
@@ -78,4 +81,6 @@ fails CI, so finished work can't leave a stale claim behind.
 - After upgrading OpenSpec, run `openspec update` to regenerate the `openspec-*` skills and
   `/opsx:*` commands, then `tools/agents/sync-skills.sh`.
 - CI checks: `openspec validate --all --strict`, `parity check`, skill mirror in sync, relative
-  Markdown links resolve.
+  Markdown links resolve. Run `bun test tools/agents` when you change the scripts there.
+- `tools/agents/gate.ts` says whether a reviewed PR may merge; `tools/agents/red-green.sh` proves that a
+  regression test fails without its fix.

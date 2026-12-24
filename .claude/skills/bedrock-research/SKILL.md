@@ -30,6 +30,21 @@ rg -n '<id>' docs/parity/*.toml
 For the Java-style generator, the reference is Java Edition 1.21.11: its public worldgen data
 (`crates/unastar_noise/worldgen_data`), reference worlds and open-source ports such as cubiomes.
 
+## Get the whole rule
+
+The usual failure is a fix that implements the one branch in the bug report and breaks the others. Return:
+
+- every clause and branch, including the ones nobody asked about;
+- where in the tick it happens, and what happens before and after;
+- constants with units, rounding and numeric type (`f32` and `f64` differ);
+- packets: which, in what order, to whom, on which tick. Bodies, order and timing are three comparisons;
+- edge cases: creative, spectator, dead, riding, sneaking, unloaded chunk, dimension limits, full inventory;
+- a table of input, expected state and expected packets, which becomes the test.
+
+Never answer from memory, and never carry a Java Edition rule over to Bedrock. A brief, issue or code
+comment that says "vanilla does X" is a claim to check: report "it said / BDS does". A failed search is not
+evidence of absence.
+
 ## Provenance rule
 
 Black-box only. Never use, quote or write down Bedrock server/client internal class, function or
@@ -38,6 +53,7 @@ symbol names, addresses or offsets, and don't recommend disassembly. Describe be
 ## Output
 
 Say what the behaviour is, which tier of source established it (with paths/links), what is still
-uncertain, and how to measure it if needed. Then route what you found:
+uncertain, and how to measure it if needed. A value the code needs now but nobody can measure yet goes in
+the parity row's `provisional`. Then route what you found:
 odd-but-copied behaviour → `log-quirk`; a lesson → `capture-solution`; long background →
 `docs/research/<YYYY-MM-DD>-<topic>.md`.

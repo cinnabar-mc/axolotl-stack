@@ -1,0 +1,211 @@
+//! `parity diff <rev>`: which rows a branch moved.
+//!
+//! Compares the working tree's status files with those at the merge base of
+//! `rev` and `HEAD`, so only this branch's own movement shows. The output is
+//! Markdown for a pull request body: what moved, then what got weaker (a lower
+//! status, fewer tests, evidence gone), which is how a bad merge loses work.
+
+use std::collections::BTreeMap;
+use std::fmt::Write as _;
+use std::path::Path;
+use std::process::Command;
+
+use anyhow::{Context as _, bail};
+
+use crate::catalog::Domain;
+use crate::status::{self, Entry, Status, StatusFile};
+
+/// Ids listed per movement before the rest are summarised.
+const LIST_IDS_UP_TO: usize = 12;
+
+pub fn run(root: &Path, rev: &str) -> anyhow::Result<()> {
+    let base = git(root, &["merge-base", rev, "HEAD"])?
+        .with_context(|| format!("no merge base of `{rev}` and HEAD; is it fetched?"))?;
+    let base = base.trim();
+    let mut domains = Vec::new();
+    for domain in Domain::ALL {
+        let spec = format!("{base}:docs/parity/{}.toml", domain.name());
+        let before = match git(root, &["show", &spec])? {
+            Some(text) => status::parse(&text).with_context(|| format!("parsing {spec}"))?,
+            None => StatusFile::new(),
+        };
+        domains.push((domain, before, status::load(&status::path(root, domain))?));
+    }
+    print!("{}", render(&base[..base.len().min(9)], &domains));
+    Ok(())
+}
+
+/// Standard output of a git command, or `None` when git reports failure.
+fn git(root: &Path, args: &[&str]) -> anyhow::Result<Option<String>> {
+    let output = Command::new("git")
+        .arg("-C")
+        .arg(root)
+        .args(args)
+        .output()
+        .context("cannot run git")?;
+    if !output.status.success() {
+        return Ok(None);
+    }
+    match String::from_utf8(output.stdout) {
+        Ok(text) => Ok(Some(text)),
+        Err(_) => bail!("`git {}` printed something that is not UTF-8", args[0]),
+    }
+}
+
+fn render(base: &str, domains: &[(Domain, StatusFile, StatusFile)]) -> String {
+    let mut moved = String::new();
+    let mut weaker = String::new();
+    for (domain, before, after) in domains {
+        // (from, to) -> ids; `None` is a row that did not exist on that side.
+        let mut moves: BTreeMap<(Option<Status>, Option<Status>), Vec<&str>> = BTreeMap::new();
+        let mut edited = 0;
+        for (id, new) in after {
+            match before.get(id) {
+                Some(old) if old == new => {}
+                Some(old) if old.status == new.status => edited += 1,
+                old => moves
+                    .entry((old.map(|e| e.status), Some(new.status)))
+                    .or_default()
+                    .push(id),
+            }
+        }
+        for (id, old) in before {
+            match after.get(id) {
+                None => moves.entry((Some(old.status), None)).or_default().push(id),
+                Some(new) => {
+                    if let Some(loss) = loss(old, new) {
+                        let _ = writeln!(weaker, "- {domain} `{id}`: {loss}");
+                    }
+                }
+            }
+        }
+        if moves.is_empty() && edited == 0 {
+            continue;
+        }
+        let _ = writeln!(moved, "**{}**\n", domain.title());
+        for ((from, to), ids) in moves {
+            let name = |status: Option<Status>| status.map_or("(no row)", Status::as_str);
+            let shown: Vec<String> = ids
+                .iter()
+                .take(LIST_IDS_UP_TO)
+                .map(|id| format!("`{id}`"))
+                .collect();
+            let _ = write!(
+                moved,
+                "- {} → {} ({}): {}",
+                name(from),
+                name(to),
+                ids.len(),
+                shown.join(", ")
+            );
+            if ids.len() > LIST_IDS_UP_TO {
+                let _ = write!(moved, " and {} more", ids.len() - LIST_IDS_UP_TO);
+            }
+            moved.push('\n');
+        }
+        if edited > 0 {
+            let _ = writeln!(moved, "- same status, entry edited: {edited}");
+        }
+        moved.push('\n');
+    }
+    if moved.is_empty() {
+        return format!("No parity rows changed since `{base}`.\n");
+    }
+    let mut out = format!("### Parity rows changed since `{base}`\n\n{moved}");
+    if !weaker.is_empty() {
+        let _ = writeln!(
+            out,
+            "### Weaker than before\n\nRestore each one, or say why it is right.\n\n{weaker}"
+        );
+    }
+    out
+}
+
+/// What `new` lost against `old`, if anything.
+fn loss(old: &Entry, new: &Entry) -> Option<String> {
+    let evidence = |entry: &Entry| !entry.evidence.is_empty() && entry.evidence != "none";
+    let mut losses = Vec::new();
+    if rank(new.status) < rank(old.status) {
+        losses.push(format!("{} → {}", old.status.as_str(), new.status.as_str()));
+    }
+    if new.tests.len() < old.tests.len() {
+        losses.push(format!("tests {} → {}", old.tests.len(), new.tests.len()));
+    }
+    if evidence(old) && !evidence(new) {
+        losses.push("evidence removed".to_owned());
+    }
+    (!losses.is_empty()).then(|| losses.join(", "))
+}
+
+/// How much a status claims. Leaving `not_applicable` is never a loss; a row
+/// with work behind it becoming `not_applicable` is one.
+fn rank(status: Status) -> u8 {
+    match status {
+        Status::NotApplicable | Status::Missing => 0,
+        Status::Partial => 1,
+        Status::Done => 2,
+        Status::Verified => 3,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn entry(status: Status, tests: usize, evidence: &str) -> Entry {
+        Entry {
+            status,
+            tests: (0..tests).map(|n| format!("tests/a.rs::t{n}")).collect(),
+            evidence: evidence.to_owned(),
+            ..Entry::missing()
+        }
+    }
+
+    fn file(rows: &[(&str, Entry)]) -> StatusFile {
+        rows.iter()
+            .map(|(id, entry)| ((*id).to_owned(), entry.clone()))
+            .collect()
+    }
+
+    #[test]
+    fn movements_are_grouped_and_losses_are_listed_one_by_one() {
+        let before = file(&[
+            ("a", entry(Status::Missing, 0, "")),
+            ("b", entry(Status::Missing, 0, "")),
+            ("lower", entry(Status::Verified, 2, "x.json")),
+            ("fewer", entry(Status::Done, 2, "none")),
+            ("gone", entry(Status::Partial, 0, "")),
+            ("same", entry(Status::Done, 1, "none")),
+        ]);
+        let after = file(&[
+            ("a", entry(Status::Done, 1, "none")),
+            ("b", entry(Status::Done, 1, "none")),
+            ("lower", entry(Status::Done, 2, "none")),
+            ("fewer", entry(Status::Done, 1, "none")),
+            ("new", entry(Status::Missing, 0, "")),
+            ("same", entry(Status::Done, 1, "none")),
+        ]);
+        assert_eq!(
+            render("abc", &[(Domain::Blocks, before, after)]),
+            "### Parity rows changed since `abc`\n\n\
+             **Blocks**\n\n\
+             - (no row) → missing (1): `new`\n\
+             - missing → done (2): `a`, `b`\n\
+             - partial → (no row) (1): `gone`\n\
+             - verified → done (1): `lower`\n\
+             - same status, entry edited: 1\n\n\
+             ### Weaker than before\n\nRestore each one, or say why it is right.\n\n\
+             - blocks `fewer`: tests 2 → 1\n\
+             - blocks `lower`: verified → done, evidence removed\n\n"
+        );
+    }
+
+    #[test]
+    fn no_change_says_so() {
+        let rows = file(&[("a", entry(Status::Done, 1, "none"))]);
+        assert_eq!(
+            render("abc", &[(Domain::Blocks, rows.clone(), rows)]),
+            "No parity rows changed since `abc`.\n"
+        );
+    }
+}

@@ -57,6 +57,7 @@ Every row has exactly one entry. Fields, in this order (empty ones omitted):
 | `tests` | `path` or `path::test_fn`, relative to the repository root; `test_fn` must be a `#[test]` (or `#[tokio::test]`) function |
 | `evidence` | committed native evidence (BDS/Java capture or fixture path), or `none` |
 | `gaps` | short text: what is still missing |
+| `provisional` | list: each value or rule of ours that stands in for a vanilla one nobody has measured |
 | `notes` | anything else, e.g. work that exists on an unmerged branch |
 
 | Status | Requires | Means |
@@ -64,13 +65,17 @@ Every row has exactly one entry. Fields, in this order (empty ones omitted):
 | `missing` | nothing | nothing implemented |
 | `partial` | `gaps` | some behaviour exists; `gaps` says what does not |
 | `done` | `owner`, `tests` | implemented and a test in the workspace exercises it |
-| `verified` | `owner`, `tests`, `evidence` (a path git tracks) | done, and the test compares against that native evidence |
+| `verified` | `owner`, `tests`, `evidence` (a path git tracks), no `provisional` | done, and the test compares against that native evidence |
 | `not_applicable` | `notes` | vanilla has it but a server never implements it (client-only, editor or Education Edition content); excluded from percentages |
 
 Statuses describe the code on the branch the file is on. Work that only exists on an
 unmerged branch goes in `notes` until it is merged.
 
-Text in `gaps`, `notes` and `evidence` describes behaviour, never engine internals (no
+`gaps` and `provisional` differ: a gap is behaviour we lack, a provisional value is behaviour we have but
+made up, such as a rate limit chosen before anyone measured vanilla's. `PARITY.md` lists provisional values
+per domain, as the list of what to measure next. Only `partial` and `done` rows can have them.
+
+Text in `gaps`, `provisional`, `notes` and `evidence` describes behaviour, never engine internals (no
 BDS or client class/function names, addresses or offsets). Black-box provenance such as
 "matches the BDS 1.26.51 capture" is fine. `parity check` rejects a few obvious patterns.
 
@@ -110,8 +115,13 @@ with its owner and narrow their claim to ids.
 ```sh
 cargo run -p parity -- generate   # refresh rows, add `missing` entries, rewrite status files and PARITY.md
 cargo run -p parity -- check      # validate; what CI runs
+cargo run -p parity -- diff       # Markdown: rows this branch moved since it left origin/main
 UNASTAR_BDS_DIR=/path/to/bds/server cargo run -p parity -- generate   # also refresh the Bedrock worldgen snapshot
 ```
+
+`parity diff [<rev>]` compares the working tree with the point where the branch left `<rev>` (default
+`origin/main`). Its "Weaker than before" list names rows that lost status, tests or evidence: put the output
+in the pull request, and read it after every merge, because that is how a bad conflict resolution shows.
 
 `parity check` fails when:
 
@@ -120,7 +130,8 @@ UNASTAR_BDS_DIR=/path/to/bds/server cargo run -p parity -- generate   # also ref
 - a `done`/`verified` row lists no test, or a test file that does not exist, or a `path::name`
   whose file has no `#[test]` / `#[tokio::test]` function `name` (a mention in a comment or a
   helper `fn` does not count);
-- a required field is missing (see the table above), or `verified` evidence is not a path git
+- a required field is missing (see the table above), a `missing`, `verified` or `not_applicable` row has
+  `provisional` values, or `verified` evidence is not a path git
   tracks (an untracked or gitignored file fails; files inside a submodule count);
 - a claim names an unknown domain, family or row id, a prefix that matches no row, has no
   owner, no selector or a `since` that is not a date, or two claims cover the same row;

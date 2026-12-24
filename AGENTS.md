@@ -86,10 +86,22 @@ invariants). Vanilla behaviour belongs in parity and quirks; specs link to it, n
 1. **Explore / propose**: `/opsx:propose` (Codex: `$openspec-propose`). Search `docs/solutions/`,
    `docs/decisions/` and the affected specs first. Small fixes (typo, one-line bug) skip OpenSpec.
 2. **Apply**: `/opsx:apply`. Work task by task; run the validation above.
-3. **Review**: `review-change` skill on the diff before opening a PR.
+3. **Review**: `review-change` skill on the diff before opening a PR, then `deliver-pr` to land it.
 4. **Archive and compound**: `/opsx:archive` merges the delta into `openspec/specs/`; then run
    `capture-solution` for anything surprising, `record-decision` for any choice between
    alternatives, `log-quirk` for copied BDS oddities. Skipping this step is how docs rot.
+
+### Working with other agents
+
+Full rules: [docs/guides/agent-workflow.md](docs/guides/agent-workflow.md). Skills: `coordinate-lanes`,
+`deliver-pr`, `triage-bug`, `audit-performance`, `improvement-sweep`.
+
+- Every PR gets an independent review of its exact head, and `main` gets only what a green CI gate
+  built (`bun tools/agents/gate.ts pr <n> <reviewed-sha>`). A PR's parity rows are its spec.
+- Agents in a parallel fleet do not run `cargo` on a shared machine; CI builds. Say what was not compiled.
+- Merge the base in; never rebase or force-push a branch under review. Regenerate `PARITY.md` on
+  conflict, then check `cargo run -p parity -- diff` for lost rows.
+- No vanilla claim without evidence. Unmeasured values of ours go in the row's `provisional`.
 
 Research questions about vanilla behaviour: use the `bedrock-research` skill (source order and
 provenance rules).

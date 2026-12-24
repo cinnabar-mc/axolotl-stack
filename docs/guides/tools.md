@@ -20,6 +20,9 @@ full instructions. Several need a local BDS or Java server and are run by hand, 
 |---|---|---|
 | [`tools/wire-conformance`](../../tools/wire-conformance/README.md) | Generated protocol puts the same bytes on the wire as gophertunnel (the oracle pinned by protocolgen); checked-in Valentine output regenerates without drift and compiles | CI: `.github/workflows/wire-conformance.yml` on protocol changes |
 | `cargo run -p parity -- check` ([`crates/parity`](../parity/README.md)) | The vanilla-parity catalog: every row has a status, `done` rows name existing tests, claims are valid | CI: `test` job |
+| `cargo run -p parity -- diff` | Which parity rows a branch moved, and which got weaker | by hand, before a PR and after a merge |
+| [`tools/agents/gate.ts`](../../tools/agents/gate.ts) | Whether CI built exactly what merging a reviewed PR would land | by hand, before and after a merge |
+| [`tools/agents/red-green.sh`](../../tools/agents/red-green.sh) | That a regression test fails without its fix | by hand, one at a time |
 | `openspec validate --all --strict` | Specs and changes are well-formed | CI: `knowledge` job |
 | `cargo mutants` (`mutants.toml`) | Mutation testing of the diff for tokio-raknet, valentine, jolyne | CI: `mutation-test` job on PRs (advisory) |
 | Worldgen parity and output-hash tests (`crates/unastar/tests/worldgen_parity.rs`, `worldgen_output_hash.rs`) | Generated chunks against BDS and Java fixtures; parity metrics only ratchet up | CI: `cargo test -p unastar` |

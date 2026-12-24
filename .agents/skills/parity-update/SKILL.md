@@ -18,6 +18,8 @@ The catalog is the record of how far unastar is with every vanilla thing. Full f
    - `partial` needs `gaps`: what still doesn't work, in behaviour terms.
    - `done` needs `owner` and `tests` (`path` or `path::test_fn`) — a real test that exercises it.
    - `verified` also needs `evidence`: a committed BDS/Java capture or fixture the test compares against.
+   - A value or rule of ours where vanilla's is unmeasured goes in `provisional`, one item each, such as
+     `"the 64-per-tick limit is ours"`. Such a row can be `done`, never `verified`.
    - Work only on an unmerged branch goes in `notes`, not in `status`.
 3. **Text rules.** `gaps`, `notes`, `evidence` describe behaviour. No BDS/client internal class,
    function or symbol names, addresses or offsets.
@@ -36,7 +38,11 @@ The catalog is the record of how far unastar is with every vanilla thing. Full f
    cargo run -p parity -- check
    ```
 
-   Fix every failure; don't loosen a status to make the check pass.
+   Fix every failure; don't loosen a status to make the check pass. In a no-build fleet, run the prebuilt
+   binary the coordinator names (`<main-checkout>/target/debug/parity --root . generate`).
 7. Commit the TOML and regenerated `PARITY.md` together with the code change.
+8. Run `cargo run -p parity -- diff` and put its output in the PR. After merging another branch in, run it
+   again: "Weaker than before" is what the merge lost. On a `PARITY.md` conflict take either side and
+   regenerate; resolve the `.toml` files row by row.
 
 If you copied odd BDS behaviour to get the row to `done`, also run the `log-quirk` skill.
