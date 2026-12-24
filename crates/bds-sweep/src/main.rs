@@ -62,7 +62,8 @@
 //! the selected hotbar slot as last sent by the server):
 //!
 //! * `attack-named NAME`: `attack` the actor whose `AddActor` carried the
-//!   name tag `NAME` (`/summon ... <nameTag>`);
+//!   name tag `NAME` (`/summon ... <nameTag>`); `interact-named NAME`
+//!   `interact`s with it the same way;
 //! * `jab`: `InventoryTransaction` item use with the action `UseAsAttack`
 //!   (an attack made by the item itself, no target); `jab-input` packs the
 //!   same transaction into the next `PlayerAuthInput`
@@ -273,6 +274,8 @@ enum Order {
     Interact(u64),
     /// Attack the actor added with this name tag.
     AttackNamed(String),
+    /// Interact with the actor added with this name tag.
+    InteractNamed(String),
     /// Item use `UseAsAttack`: the held item attacks by itself.
     Jab,
     /// [`Order::Jab`] packed into the next `PlayerAuthInput`
@@ -295,6 +298,9 @@ enum Order {
     ReleaseItem,
     /// Item release `Use` (finish eating or drinking).
     Consume,
+    /// `PlayerAction` StopSleeping: leave the bed, as the client's wake-up
+    /// button does.
+    StopSleeping,
     /// Select a hotbar index.
     Select(u8),
     /// Input flags for every input from now on, replacing the held set
@@ -614,6 +620,7 @@ fn parse_order(text: &str) -> Option<Order> {
         "missed-swing" => return Some(Order::MissedSwing),
         "release-item" => return Some(Order::ReleaseItem),
         "resync" => return Some(Order::Resync),
+        "stop-sleeping" => return Some(Order::StopSleeping),
         "claim" => {
             let values = decimals(words, 3)?;
             return Some(Order::Claim([values[0], values[1], values[2]]));
@@ -654,11 +661,18 @@ fn parse_order(text: &str) -> Option<Order> {
                 Order::HeldFlags(flags)
             });
         }
-        "attack-named" => {
+        keyword @ ("attack-named" | "interact-named") => {
             let name = words
                 .next()?
-                .trim_end_matches(|c: char| !(c.is_ascii_alphanumeric() || c == '_'));
-            return (!name.is_empty()).then(|| Order::AttackNamed(name.to_owned()));
+                .trim_end_matches(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+                .to_owned();
+            return (!name.is_empty()).then(|| {
+                if keyword == "attack-named" {
+                    Order::AttackNamed(name)
+                } else {
+                    Order::InteractNamed(name)
+                }
+            });
         }
         "use-on" => {
             let values = numbers(words, 4)?;
@@ -1428,6 +1442,16 @@ impl Player {
                     .with_context(|| format!("no actor named {name} has been added"))?;
                 return Ok(vec![self.attack(target)]);
             }
+            Order::InteractNamed(name) => {
+                let target = *self
+                    .named
+                    .get(&name)
+                    .with_context(|| format!("no actor named {name} has been added"))?;
+                return Ok(vec![self.use_on_actor(
+                    target,
+                    EnumsItemUseOnActorInventoryTransactionActionType::Interact,
+                )]);
+            }
             Order::Jab => {
                 return Ok(vec![self.use_item(
                     EnumsItemUseInventoryTransactionActionType::Useasattack,
@@ -1459,6 +1483,9 @@ impl Player {
                 return Ok(vec![self.release_item(
                     EnumsItemReleaseInventoryTransactionActionType::Release,
                 )]);
+            }
+            Order::StopSleeping => {
+                return Ok(vec![self.action(EnumsPlayerActionType::Stopsleeping)]);
             }
             Order::Consume => {
                 return Ok(vec![self.release_item(
@@ -3728,6 +3755,7 @@ there"
                 Order::ReleaseItem,
             ),
             ("bds-sweep:consume", Order::Consume),
+            ("bds-sweep:stop-sleeping", Order::StopSleeping),
             ("bds-sweep:select 3", Order::Select(3)),
             (
                 "bds-sweep:use-on 1 -59 0 1",
@@ -3750,6 +3778,10 @@ there"
             (
                 r#"{ message: "bds-sweep:attack-named front" }"#,
                 Order::AttackNamed("front".into()),
+            ),
+            (
+                r#"{ message: "bds-sweep:interact-named sheep1" }"#,
+                Order::InteractNamed("sheep1".into()),
             ),
         ] {
             assert_eq!(parse_order(text), Some(order), "{text}");
