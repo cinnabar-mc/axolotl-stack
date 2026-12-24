@@ -81,7 +81,7 @@ use super::Dead;
 use super::actor_data::{self, Keys, PlayerActorData};
 use super::authority::PlayerMotion;
 use super::motion::PlayerMoves;
-use super::respawn::{PlayerSpawnPoint, spawn_position_packet, standing_in};
+use super::respawn::{PlayerSpawnPoint, feet_block, spawn_position_packet, standing_in};
 use crate::ecs::events::ServerEvent;
 use crate::ecs::resources::TickCounter;
 use crate::entity::PLAYER_EYE_HEIGHT;
@@ -258,10 +258,6 @@ fn send(world: &World, player: Entity, packet: impl Into<McpePacket>) {
     }
 }
 
-fn feet_of(world: &World, player: Entity) -> Option<DVec3> {
-    Some(world.get::<Position>(player)?.0 - DVec3::Y * PLAYER_EYE_HEIGHT)
-}
-
 /// Whether a player with its feet at `feet` reaches `bed` (see [`REACH`]).
 fn in_reach(feet: DVec3, bed: Bed) -> bool {
     [bed.head, bed.foot()].into_iter().any(|half| {
@@ -401,12 +397,12 @@ pub fn used(world: &mut World, player: Entity, pos: IVec3) -> Option<bool> {
         set_occupied(world, bed.head, bed.head_state, false);
         bed = bed_at(world, bed_block, pos)?;
     }
-    let feet = feet_of(world, player)?;
-    if !in_reach(feet, bed) {
+    let position = world.get::<Position>(player)?.0;
+    if !in_reach(position - DVec3::Y * PLAYER_EYE_HEIGHT, bed) {
         send(world, player, bed_message("tooFar"));
         return Some(false);
     }
-    set_spawn(world, player, feet.floor().as_ivec3(), bed.head);
+    set_spawn(world, player, feet_block(position), bed.head);
     if clock::weather_sky_darken(world) < DAYTIME_DARKEN_LIMIT {
         send(world, player, bed_message("noSleep"));
         return Some(false);

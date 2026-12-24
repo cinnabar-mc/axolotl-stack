@@ -290,8 +290,8 @@ impl Bedroom {
 
     fn click(&mut self, pos: IVec3) {
         let player = self.replay.player;
-        let feet = feet_of(self.world(), player).unwrap();
-        let wire = feet + DVec3::Y * PLAYER_REPORTED_EYE_HEIGHT;
+        let eye = self.world().get::<Position>(player).unwrap().0;
+        let wire = eye + DVec3::Y * (PLAYER_REPORTED_EYE_HEIGHT - PLAYER_EYE_HEIGHT);
         let network = crate::server::game::types::block_network_ids(self.world());
         let block = network.to_wire(self.world().block_at(pos).unwrap());
         self.route(InventoryTransactionPacket {

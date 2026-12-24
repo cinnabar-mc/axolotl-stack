@@ -243,6 +243,17 @@ fn immediate_respawn_skips_the_death_screen() {
     assert_respawned(&mut h, &packets);
 }
 
+/// A point stands the player in a block; the block is found again at every
+/// height.
+#[test]
+fn a_spawn_points_block_is_the_one_it_was_set_from() {
+    use crate::entity::player_life::respawn::{feet_block, standing_in};
+    for y in -64..320 {
+        let block = IVec3::new(-3, y, 7);
+        assert_eq!(feet_block(standing_in(block)), block);
+    }
+}
+
 /// Player records kept in memory.
 #[derive(Default)]
 struct MemoryPlayers(Mutex<HashMap<uuid::Uuid, PlayerData>>);

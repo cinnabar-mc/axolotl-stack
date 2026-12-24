@@ -63,6 +63,17 @@ pub fn standing_in(block: glam::IVec3) -> DVec3 {
     block.as_dvec3() + DVec3::new(0.5, crate::entity::PLAYER_EYE_HEIGHT, 0.5)
 }
 
+/// The block the feet of a player at `position` are in, the inverse of
+/// [`standing_in`]. Adding the eye height and taking it away again leaves
+/// feet at y 31 and 32 a rounding error below their block, hence the
+/// tolerance (a client reports positions no finer).
+pub fn feet_block(position: DVec3) -> glam::IVec3 {
+    const TOLERANCE: f64 = 1.0e-6;
+    (position - DVec3::Y * (crate::entity::PLAYER_EYE_HEIGHT - TOLERANCE))
+        .floor()
+        .as_ivec3()
+}
+
 /// `SetSpawnPosition` for `block` in the overworld: `bed` is the head of
 /// the bed that set a player's point (BDS 1.26.51 sleeping captures), all
 /// `i32::MIN` otherwise (`/spawnpoint`, `/setworldspawn`).
