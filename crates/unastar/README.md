@@ -1145,7 +1145,8 @@ still until a block beside it changes or a bucket places it (`liquids::place_sou
 `liquids::take_source`); water then ticks every 5 game ticks, lava every 30 (10 in the
 nether). Flow, falling, the drop search, sources between two sources, obsidian, cobblestone,
 stone and basalt follow the measured rules; per block, a liquid breaks it, fills its liquid
-layer or stays out (`unastar_data::liquids`). A block that holds water keeps the water it is set
+layer or stays out (`unastar_data::liquids`). Concrete powder with water above or beside it
+hardens (measured for a source beside it, lava does nothing). A block that holds water keeps the water it is set
 into, and air set over it leaves the water as a source. Ticks crossing into another chunk land
 early by BDS's random chunk order; changes are sent once per tick, batched per subchunk. Not
 modelled: BDS's order for ticks due in the same game tick, lava fire spread, nether water
