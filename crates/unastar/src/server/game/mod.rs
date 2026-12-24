@@ -887,6 +887,7 @@ impl GameServer {
         ecs.world_mut()
             .insert_resource(types::BlockRegistryResource(Arc::new(blocks)));
         crate::entity::spawning::install(ecs.world_mut());
+        crate::crafting::unlocks::register(&mut ecs);
 
         info!("Registries loaded");
         Self { ecs }

@@ -75,7 +75,7 @@ pub struct CompileError {
     pub reason: String,
 }
 
-fn compile_error(net_id: u32, reason: impl Into<String>) -> CompileError {
+pub(super) fn compile_error(net_id: u32, reason: impl Into<String>) -> CompileError {
     CompileError {
         net_id,
         reason: reason.into(),
@@ -149,8 +149,9 @@ impl CraftPlan<'_> {
     }
 }
 
+/// What an advertised ingredient descriptor accepts, by numeric item.
 #[derive(Debug)]
-enum Ingredient {
+pub(super) enum Ingredient {
     Empty,
     Items {
         network_ids: Box<[i32]>,
@@ -445,7 +446,7 @@ impl CraftingExecutor {
     }
 }
 
-fn compile_ingredient(
+pub(super) fn compile_ingredient(
     id: u32,
     wire: &WireIngredient,
     items: &ItemRegistry,

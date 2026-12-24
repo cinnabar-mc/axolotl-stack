@@ -164,6 +164,9 @@ pub struct Context<'a> {
     /// Stack for a creative item network ID (`CraftCreative`).
     pub creative_item: &'a dyn Fn(u32) -> Option<ItemStack>,
     pub crafting: &'a CraftingExecutor,
+    /// Recipe network ids of this packet the player may not craft yet
+    /// (`crate::crafting::unlocks::locked_crafts`).
+    pub locked_recipes: &'a [u32],
 }
 
 /// Slots of equipment containers a committed request changed; BDS follows
@@ -483,6 +486,10 @@ impl Request<'_, '_> {
     }
 
     fn craft_recipe(&mut self, net_id: u32, num_crafts: u32) -> Result<(), Status> {
+        if self.ctx.locked_recipes.contains(&net_id) {
+            // [INFERENCE] BDS's status for a locked recipe is not measured.
+            return Err(Status::Actionrequestnotallowed);
+        }
         let executor = self.ctx.crafting;
         let large = executor
             .requires_3x3(net_id)
@@ -978,6 +985,7 @@ mod tests {
                         now: Instant::now(),
                         creative_item: &no_creative,
                         crafting: &super::super::test_support::CRAFTING.1,
+                        locked_recipes: &[],
                     };
                     let outcome = process(&request, &mut stores, &mut cache, &ctx);
                     pending = Some((request.client_request_id.id, outcome));
@@ -1099,6 +1107,7 @@ mod regressions {
                     now: self.now,
                     creative_item: &|_| None,
                     crafting: &super::super::test_support::CRAFTING.1,
+                    locked_recipes: &[],
                 },
             )
         }

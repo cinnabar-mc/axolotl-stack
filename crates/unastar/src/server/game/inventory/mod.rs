@@ -164,6 +164,12 @@ pub fn apply_inventory(world: &mut World, state: &mut InventorySystemState) {
             }
             _ => None,
         };
+        let locked_recipes = match &action {
+            InventoryAction::ItemStackRequest(pk) => {
+                crate::crafting::unlocks::locked_crafts(world, entity, pk)
+            }
+            _ => Vec::new(),
+        };
         // A block window's slots are copied out for the request and committed
         // back afterwards; a close releases the block's viewer.
         let block_screen = match world.get::<ContainerWindows>(entity).map(|w| w.screen()) {
@@ -191,6 +197,7 @@ pub fn apply_inventory(world: &mut World, state: &mut InventorySystemState) {
                             &pk,
                             &items.0,
                             &crafting.0,
+                            &locked_recipes,
                             &world_template,
                             block_ids,
                             &mut player,
@@ -273,6 +280,7 @@ fn handle_item_stack_request(
     pk: &jolyne::valentine::ItemStackRequestPacket,
     items: &ItemRegistry,
     crafting: &crate::crafting::execution::CraftingExecutor,
+    locked_recipes: &[u32],
     world_template: &super::types::ServerWorldTemplate,
     block_ids: BlockNetworkIds,
     player: &mut PlayerInventoryItem<'_, '_>,
@@ -287,6 +295,7 @@ fn handle_item_stack_request(
         now: Instant::now(),
         creative_item: &creative_item,
         crafting,
+        locked_recipes,
     };
     let mut responses = Vec::with_capacity(pk.requests.len());
     let mut drops = Vec::new();
@@ -1938,7 +1947,8 @@ mod grid_transaction_tests {
         )
     }
 
-    fn run(late_failure: bool) -> (World, Entity, tokio::sync::mpsc::Receiver<McpePacket>) {
+    /// A player with the craft (oak log to planks) queued.
+    fn queued(late_failure: bool) -> (World, Entity, tokio::sync::mpsc::Receiver<McpePacket>) {
         use EnumsContainerEnumName as Name;
         use ItemStackRequestPacketDataRequestDataActionsItem as Action;
         let mut world = World::new();
@@ -2032,10 +2042,62 @@ mod grid_transaction_tests {
             player,
             super::InventoryAction::ItemStackRequest(ItemStackRequestPacket { requests }),
         )]));
+        (world, player, rx)
+    }
+
+    fn apply(world: &mut World) {
         let mut schedule = Schedule::default();
         schedule.add_systems(apply_inventory);
-        schedule.run(&mut world);
+        schedule.run(world);
+    }
+
+    fn run(late_failure: bool) -> (World, Entity, tokio::sync::mpsc::Receiver<McpePacket>) {
+        let (mut world, player, rx) = queued(late_failure);
+        apply(&mut world);
         (world, player, rx)
+    }
+
+    /// The `doLimitedCrafting` rule refuses the craft until the recipe is
+    /// unlocked; without the rule nobody asks (the tests above).
+    #[test]
+    fn limited_crafting_refuses_a_locked_recipe_without_touching_the_grid() {
+        use crate::command::exec::{UnlockedRecipes, unlockable_recipes};
+        use crate::crafting::unlocks::RecipeUnlocks;
+        use crate::world::rules::{GameRule, GameRules};
+
+        let mut unlocked = UnlockedRecipes::default();
+        unlocked.0.push("minecraft:oak_planks".to_owned());
+        for (book, expected, logs, planks) in [
+            (None, EnumsItemStackNetResult::Actionrequestnotallowed, 2, 0),
+            (Some(unlocked), EnumsItemStackNetResult::Success, 1, 4),
+        ] {
+            let (mut world, player, mut rx) = queued(false);
+            let mut rules = GameRules::default();
+            rules.set(GameRule::DoLimitedCrafting, true);
+            world.insert_resource(rules);
+            world.insert_resource(
+                RecipeUnlocks::new(
+                    &test_support::CRAFTING.0,
+                    &VANILLA,
+                    unlockable_recipes(unastar_data::commands::vanilla()),
+                )
+                .unwrap(),
+            );
+            if let Some(book) = book {
+                world.entity_mut(player).insert(book);
+            }
+            apply(&mut world);
+            let McpePacketData::ItemStackResponsePacket(packet) = rx.try_recv().unwrap().data
+            else {
+                panic!("one grouped response")
+            };
+            assert_eq!(packet.responses[0].result, expected);
+            let ui = &world.get::<PlayerUi>(player).unwrap().0;
+            assert_eq!(ui.item(28).unwrap().count, logs);
+            // The second request of the packet moved the planks to slot 2.
+            let main = &world.get::<MainInventory>(player).unwrap().0;
+            assert_eq!(main.item(2).unwrap().count, planks);
+        }
     }
 
     #[test]

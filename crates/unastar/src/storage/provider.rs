@@ -129,8 +129,10 @@ pub struct PlayerData {
     /// `/tag` tags, in the order they were added.
     #[serde(default)]
     pub tags: Vec<String>,
-    /// Unlocked recipe ids (`/recipe`). Missing on records saved before
-    /// recipes were stored: the initial recipes.
+    /// Unlocked recipe ids in unlock order, as BDS's player record lists
+    /// them (`recipe_unlocking.unlocked_recipes`; its `used_contexts` is not
+    /// kept). Missing on records saved before recipes were stored: the
+    /// initial recipes.
     #[serde(default)]
     pub unlocked_recipes: Option<Vec<String>>,
     /// The id the player's scores are saved under (BDS's player

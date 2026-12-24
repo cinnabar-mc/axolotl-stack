@@ -1,6 +1,7 @@
 //! Frozen recipe catalog: one source of network ids for advertisement/execution.
 
 pub mod execution;
+pub mod unlocks;
 
 use std::collections::HashMap;
 use std::sync::Arc;

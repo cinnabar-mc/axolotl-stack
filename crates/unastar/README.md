@@ -592,6 +592,15 @@ typed measured facts supply native recipes absent from pack JSON. Every station
 tag gets its own recipe net id and UUID; native variant groups share UUIDs as BDS
 does. The catalog is compiled once, not rebuilt from JSON for each player.
 
+`crafting::unlocks` derives from it what each item unlocks (`RecipeUnlocks`, an
+index by item). At the end of a tick `unlock_recipes` visits the players whose
+main inventory changed, looks up the stacks that appeared or grew, and sends one
+`UnlockedRecipes` with what is new; the book is saved in
+`PlayerData::unlocked_recipes`. The `recipesUnlock` game rule turns it off.
+With `doLimitedCrafting` on, a craft request for a recipe the player has not
+unlocked is refused before the grid is read. The rules and their BDS evidence
+are in the module's documentation.
+
 The full 1.26.51 capture acceptance test exercises a real `GameServer` player
 spawn and encodes/decodes the actual outbound advertisement. It compares every
 field after unordered-row matching, arbitrary recipe-id/UUID value normalization,
@@ -949,7 +958,7 @@ copied on purpose are in `docs/quirks/bds.md`. Known differences from BDS:
 | Command | Difference | Why |
 |---|---|---|
 | `/give`, `/clear`, `/setblock`, `/fill`, `/clone` | Legacy names with old block states map only for the colour families (and `/give`'s data values also for log, log2 and planks); other legacy names fail with "not implemented" | No full legacy item/block upgrade table yet |
-| `/give`, `/recipe` | Items reaching an inventory unlock no recipes (BDS follows a give with `UnlockedRecipes`); unlocked recipes are not saved; `PlayerHotbar` sent with `shouldselectslot=true` | No recipe-unlock system; shared inventory resync |
+| `/give` | `PlayerHotbar` sent with `shouldselectslot=true` | Shared inventory resync |
 | `/gamemode` | `default` puts the player in the configured mode instead of keeping it on `default` | No `default` player mode |
 | `/weather`, `/toggledownfall` | State, client events and the fading levels `/weather query` reports; no natural cycle, durations do not count down, no gameplay effect | Weather is not simulated |
 | `/setworldspawn` | New players stand in the world spawn block; BDS's `spawnRadius` spread is not applied | Not measured |

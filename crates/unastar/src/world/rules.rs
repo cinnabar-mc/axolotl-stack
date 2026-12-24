@@ -74,6 +74,8 @@ impl Difficulty {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GameRule {
     DoDaylightCycle,
+    RecipesUnlock,
+    DoLimitedCrafting,
     DoMobLoot,
     DoMobSpawning,
     DrowningDamage,
@@ -90,8 +92,10 @@ pub enum GameRule {
 
 impl GameRule {
     /// Every rule, in the order BDS lists them in `GameRulesChanged`.
-    pub const ALL: [Self; 13] = [
+    pub const ALL: [Self; 15] = [
         Self::DoDaylightCycle,
+        Self::RecipesUnlock,
+        Self::DoLimitedCrafting,
         Self::DoMobLoot,
         Self::DoMobSpawning,
         Self::DrowningDamage,
@@ -110,6 +114,8 @@ impl GameRule {
     pub const fn name(self) -> &'static str {
         match self {
             Self::DoDaylightCycle => "doDayLightCycle",
+            Self::RecipesUnlock => "recipesUnlock",
+            Self::DoLimitedCrafting => "doLimitedCrafting",
             Self::DoMobLoot => "doMobLoot",
             Self::DoMobSpawning => "doMobSpawning",
             Self::DrowningDamage => "drowningDamage",
@@ -146,6 +152,10 @@ pub struct GameRules {
     pub do_mob_spawning: bool,
     pub mob_griefing: bool,
     pub do_daylight_cycle: bool,
+    /// Items reaching an inventory unlock recipes (`crafting::unlocks`).
+    pub recipes_unlock: bool,
+    /// Only unlocked recipes can be crafted (`crafting::unlocks`).
+    pub do_limited_crafting: bool,
     pub do_mob_loot: bool,
     pub fall_damage: bool,
     pub fire_damage: bool,
@@ -167,6 +177,8 @@ impl Default for GameRules {
             do_mob_spawning: true,
             mob_griefing: true,
             do_daylight_cycle: true,
+            recipes_unlock: true,
+            do_limited_crafting: false,
             do_mob_loot: true,
             fall_damage: true,
             fire_damage: true,
@@ -191,6 +203,8 @@ impl GameRules {
     fn slot(&mut self, rule: GameRule) -> &mut bool {
         match rule {
             GameRule::DoDaylightCycle => &mut self.do_daylight_cycle,
+            GameRule::RecipesUnlock => &mut self.recipes_unlock,
+            GameRule::DoLimitedCrafting => &mut self.do_limited_crafting,
             GameRule::DoMobLoot => &mut self.do_mob_loot,
             GameRule::DoMobSpawning => &mut self.do_mob_spawning,
             GameRule::DrowningDamage => &mut self.drowning_damage,
@@ -209,6 +223,8 @@ impl GameRules {
     pub const fn get(&self, rule: GameRule) -> bool {
         match rule {
             GameRule::DoDaylightCycle => self.do_daylight_cycle,
+            GameRule::RecipesUnlock => self.recipes_unlock,
+            GameRule::DoLimitedCrafting => self.do_limited_crafting,
             GameRule::DoMobLoot => self.do_mob_loot,
             GameRule::DoMobSpawning => self.do_mob_spawning,
             GameRule::DrowningDamage => self.drowning_damage,
