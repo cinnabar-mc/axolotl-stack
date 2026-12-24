@@ -758,6 +758,18 @@ push of 0.05 × speed a tick at the point and half its velocity on arrival
 (`mob::ai::vex`, decision 0070). `behavior.charge_attack` hits after the move
 (`tick_charge_hits`), and `damage_over_time` hurts with no cause.
 
+The enderman (`sweep.py enderman --client-capture`, three rounds, distilled
+by `tools/bds-sweep/mob_fixture.py` into
+`src/entity/mob/ai/testdata/bds-1.26.51-enderman.json`;
+`docs/research/enderman-bds-1.26.51.md`) is replayed by
+`src/entity/mob/tests/enderman.rs`: its summon, the stare cone, aim point,
+timing and exemptions (`minecraft:looked_at`), teleports by distribution
+over seeded runs (the spawn-tick attempt, landings, the random rate in light,
+dark and shade, two attempts per hurt, arrow dodges, far targets, water and
+rain) and on the wire, which blocks it takes and how often, the carried block
+as its main-hand item (decision 0066) and putting it down, and its
+1.0625-block step.
+
 ### Measured item and falling-block motion
 
 Grounded item drag applies default block friction (0.6) even when the
@@ -1279,6 +1291,26 @@ of `docs/quirks/bds.md`.
 | Feedback: `SetLastHurtBy`, crit and magic-crit `Animate`, the attack sound a tick later to all but the attacker | done | sweep |
 | Order: attacks after their player's input of the tick, and different players' attacks in one tick | not done | needs packets applied in BDS's order (decision 0045); ignored tests |
 | Shields, thrown tridents, mace smash, totems | not done | not measured |
+
+### Sleeping
+
+`entity/player_life/sleep.rs` is beds: the click checks, lying down, waking, where a sleeper
+stands up, the night skip and a bed's respawn point. Evidence: five scripted `bds-sweep-client`
+captures of BDS 1.26.51 (`tools/bds-sweep/scripts/sleeping*.txt`, distilled by
+`tools/bds-sweep/sleeping_fixture.py` into `entity/player_life/testdata/bds-1.26.51-sleeping.json`),
+replayed by `entity/player_life/sleep/tests.rs`; the copied oddities are the "Player / sleeping"
+rows of `docs/quirks/bds.md`.
+
+| Behaviour | Status | Evidence |
+|---|---|---|
+| Click answers: occupied, too far, the respawn point, day (with rain and lightning darkening the sky), monsters | done | 55 clicks |
+| Lying down and waking: event, actor data, the stand-up search; waking when asked, at day and on damage | done | 17 stand-ups, 2 wakes by a command, actor data of the first sleep and wake |
+| Waking by a teleport, a broken bed or leaving (the bed freed, the player saved standing); a stopping server wakes everyone before it saves, and a click frees a bed a crash left occupied | done | not measured on BDS |
+| Lying down ends a sprint, sneak, swim or glide; the inputs from the bed still move the player's input tick on | done | not measured on BDS |
+| Night skip: as many sleepers as needed with 100 ticks each, `playersSleepingPercentage`, the clock to the next sunrise, the weather kept | done | 7 nights with one and two players; not measured: the weather with `doWeatherCycle` on, how the sleepers needed round (up here), and adventure and spectator players (not counted here) |
+| Respawn at a bed's point; `tile.bed.notValid` once the bed is gone, looked up after its column is loaded | done | death after a bed click |
+| Respawn screen (`entity/player_life/respawn.rs`): searching at the death position, then one answer to the client's request (searching at the point's block or `(0, 32767, 0)`, ready-to-spawn) with the respawn, also with `doImmediateRespawn` | done | six deaths (`scripts/respawn.txt`, `testdata/bds-1.26.51-respawn.json`, `player_life/tests/respawn_screen.rs`); BDS's second search for a dead bed's point and its spread around the world spawn are not copied |
+| A blocked respawn point moves the player up to the first free block, looked up after its column is loaded | done | one death, with two full stone blocks in a `/spawnpoint` point; slabs, liquids and bed points not measured |
 
 
 ## Plugin Isolation

@@ -367,6 +367,16 @@ fn spawn_unattached(
         if let Some(kind) = archetype.native.variant {
             metadata.set_int(jolyne::valentine::actor_data_i_ds::VARIANT, kind);
         }
+        if archetype.native.carried_block_data {
+            let air = *crate::world::chunk::blocks::AIR;
+            let hash = crate::registry::BlockRegistry::vanilla()
+                .network_hash(air)
+                .expect("air has a network hash");
+            metadata.set_int(
+                jolyne::valentine::actor_data_i_ds::DEPRECATED_CARRY_BLOCK_RUNTIME_ID,
+                hash as i32,
+            );
+        }
         if archetype.native.slime.is_some() {
             // The slime classes' summons carry it at 0 (nothing yet).
             metadata.set_byte(jolyne::valentine::actor_data_i_ds::CLIENT_EVENT, 0);
@@ -413,6 +423,7 @@ fn spawn_unattached(
             // Replaced by `derive_mob_state` once the composition applies.
             PhysicsBody::living(0.0, 0.0),
             FallDistance::default(),
+            crate::entity::components::WallClimbing::default(),
             ai::MobBrain::default(),
         ));
         if let Some(resistance) = knockback_resistance {

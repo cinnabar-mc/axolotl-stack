@@ -244,9 +244,7 @@ impl GameServer {
             return;
         };
         let online = roster::online(world);
-        // Everyone online, joins still before their spawn included.
-        let count =
-            roster::sleeping_players(world.resource::<roster::OnlineRoster>().len() as i32, 0);
+        let count = crate::entity::player_life::sleep::sleeping_players_event(world, None);
         let abilities = player_abilities(world, entity);
         for (other, _) in &online {
             if *other == entity {
@@ -264,15 +262,15 @@ impl GameServer {
     }
 
     /// Tells every other online player that `entity` is leaving: the new
-    /// sleeping-player count (`remaining` online) and the removal of its
-    /// player-list entry.
-    pub(super) fn announce_leave(&self, entity: Entity, remaining: usize) {
+    /// sleeping-player count and the removal of its player-list entry. Its
+    /// place in the [`roster::OnlineRoster`] was given back before.
+    pub(super) fn announce_leave(&self, entity: Entity) {
         let world = self.ecs.world();
         let Some(entry) = world.get::<roster::RosterEntry>(entity) else {
             return;
         };
         let online = roster::online(world);
-        let count = roster::sleeping_players(remaining as i32, 0);
+        let count = crate::entity::player_life::sleep::sleeping_players_event(world, Some(entity));
         let remove = roster::remove_packet(entry.uuid());
         for (other, _) in &online {
             if *other == entity {

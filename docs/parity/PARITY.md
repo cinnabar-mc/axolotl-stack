@@ -12,15 +12,15 @@ Each domain's first line is its headline: the rows its family table, gap list an
 
 | Domain | Rows | Missing | Partial | Done | Verified | N/A | Done+verified |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| [Entities](#entities): actor rows (summon and replication) | 137 | 98 | 2 | 3 | 30 | 4 | 24.8% |
-| Entities: behaviour sub-rows (components, spawn rules) | 4082 | 905 | 2579 | 439 | 113 | 46 | 13.7% |
+| [Entities](#entities): actor rows (summon and replication) | 137 | 95 | 2 | 3 | 33 | 4 | 27.1% |
+| Entities: behaviour sub-rows (components, spawn rules) | 4082 | 867 | 2559 | 475 | 135 | 46 | 15.1% |
 | [Blocks](#blocks) | 1477 | 0 | 408 | 511 | 391 | 167 | 68.9% |
 | [Items](#items): behaviour sub-rows (food, durability, placement, ...) | 2347 | 99 | 832 | 619 | 620 | 177 | 57.1% |
 | Items: registered (exists in the registry, no behaviour) | 2076 | 0 | 0 | 2076 | 0 | 0 | 100.0% |
 | [Commands](#commands) | 82 | 1 | 36 | 3 | 41 | 1 | 54.3% |
 | [Protocol](#protocol) | 231 | 90 | 39 | 43 | 43 | 16 | 40.0% |
 | [World generation](#world-generation) | 1275 | 87 | 430 | 642 | 9 | 107 | 55.7% |
-| [Gameplay systems](#gameplay-systems) | 72 | 29 | 39 | 4 | 0 | 0 | 5.6% |
+| [Gameplay systems](#gameplay-systems) | 72 | 23 | 45 | 4 | 0 | 0 | 5.6% |
 
 ## Where to help
 
@@ -30,7 +30,7 @@ Open rows are missing or partial headline rows (the first summary line of each d
 
 Add a `[[claim]]` to [claims.toml](claims.toml) in your first pull request for the area: `area`, `owner` (your `@github-handle`), `since` (the date), `domain`, and the `families`, `ids` or id `prefixes` you are taking, and `change` (the OpenSpec change doing the work, if any); remove it when you stop or when the change is archived. `parity check` rejects unknown families or ids and claims that overlap, so talk to the owner of a claimed area before working inside it. The rest of the workflow is in [CONTRIBUTING.md](../../CONTRIBUTING.md).
 
-**Entities**: 58 open rows free, 42 claimed.
+**Entities**: 58 open rows free, 39 claimed.
 
 | Free family | Open | Missing | Partial |
 |---|---:|---:|---:|
@@ -43,7 +43,7 @@ Add a `[[claim]]` to [claims.toml](claims.toml) in your first pull request for t
 
 | Claimed area | Claimed by | Since | Open |
 |---|---|---|---:|
-| Mobs: hostile, tameable and aquatic (with dolphins, turtles, axolotls and bats) | lane ENT | 2026-10-29 | 42 |
+| Mobs: hostile, tameable and aquatic (with dolphins, turtles, axolotls and bats) | lane ENT | 2026-10-29 | 39 |
 
 **Blocks**: 240 open rows free, 168 claimed.
 
@@ -93,14 +93,14 @@ Nothing in this domain is claimed.
 | Bedrock world generation | lane BED | 2026-10-29 | 491 |
 | Java world generation | lane JAVA | 2026-10-29 | 26 |
 
-**Gameplay systems**: 50 open rows free, 18 claimed.
+**Gameplay systems**: 47 open rows free, 21 claimed.
 
 | Free family | Open | Missing | Partial |
 |---|---:|---:|---:|
-| player (part claimed) | 15 | 5 | 10 |
-| world (part claimed) | 12 | 4 | 8 |
+| player (part claimed) | 13 | 3 | 10 |
+| world (part claimed) | 11 | 3 | 8 |
 | mobs | 10 | 8 | 2 |
-| interface | 6 | 3 | 3 |
+| interface | 6 | 0 | 6 |
 | crafting (part claimed) | 4 | 2 | 2 |
 | platform | 3 | 0 | 3 |
 
@@ -109,6 +109,7 @@ Nothing in this domain is claimed.
 | Gravity, fire, redstone, block updates and random ticks | lane BLOCKS | 2026-10-29 | 6 |
 | Liquids: water and lava flow, mixing, the liquid layer | lane LIQUIDS | 2026-11-11 | 1 |
 | Workstations: crafting, smelting, anvil, grindstone, smithing, brewing, enchanting | lane ITEMS | 2026-10-29 | 8 |
+| Sleeping in beds, the night skip and respawning | lane SYSTEMS | 2026-11-17 | 3 |
 | Survival block breaking | lane ITEMS | 2026-11-10 | 1 |
 | Generation speed | lane PERF | 2026-10-29 | 1 |
 | Chunk streaming | lane LOAD | 2026-10-29 | 1 |
@@ -122,7 +123,7 @@ One row per vanilla actor (`minecraft:cow`): it can be spawned/summoned and is r
 | aquatic | 8 | 8 | 0 | 0 | 0 | 0 | 0.0% |
 | boss | 2 | 2 | 0 | 0 | 0 | 0 | 0.0% |
 | built_in | 9 | 4 | 0 | 0 | 2 | 3 | 33.3% |
-| hostile | 38 | 21 | 0 | 0 | 17 | 0 | 44.7% |
+| hostile | 38 | 18 | 0 | 0 | 20 | 0 | 52.6% |
 | object | 18 | 15 | 1 | 0 | 1 | 1 | 5.9% |
 | passive | 39 | 32 | 0 | 0 | 7 | 0 | 17.9% |
 | player | 1 | 0 | 0 | 1 | 0 | 0 | 100.0% |
@@ -135,34 +136,34 @@ Sub-rows by facet, most incomplete first (30 of 371):
 |---|---:|---:|---:|---:|---:|---:|---:|
 | pushable_by_block | 117 | 2 | 115 | 0 | 0 | 0 | 0.0% |
 | conditional_bandwidth_optimization | 116 | 98 | 12 | 0 | 5 | 1 | 4.3% |
-| type_family | 124 | 1 | 98 | 24 | 0 | 1 | 19.5% |
-| physics | 125 | 0 | 96 | 19 | 9 | 1 | 22.6% |
-| collision_box | 124 | 0 | 94 | 20 | 9 | 1 | 23.6% |
+| type_family | 124 | 1 | 95 | 27 | 0 | 1 | 22.0% |
 | nameable | 93 | 0 | 93 | 0 | 0 | 0 | 0.0% |
-| pushable_by_entity | 109 | 0 | 92 | 17 | 0 | 0 | 15.6% |
+| physics | 125 | 0 | 93 | 22 | 9 | 1 | 25.0% |
+| collision_box | 124 | 0 | 91 | 20 | 12 | 1 | 26.0% |
+| pushable_by_entity | 109 | 0 | 90 | 19 | 0 | 0 | 17.4% |
 | breathable | 84 | 1 | 83 | 0 | 0 | 0 | 0.0% |
-| is_hidden_when_invisible | 92 | 1 | 78 | 0 | 13 | 0 | 14.1% |
-| health | 94 | 1 | 76 | 12 | 4 | 1 | 17.2% |
-| movement | 92 | 0 | 72 | 11 | 9 | 0 | 21.7% |
-| hurt_on_condition | 87 | 0 | 71 | 15 | 0 | 1 | 17.4% |
-| experience_reward | 80 | 0 | 65 | 15 | 0 | 0 | 18.8% |
-| loot | 78 | 0 | 63 | 14 | 0 | 1 | 18.2% |
+| is_hidden_when_invisible | 92 | 1 | 75 | 0 | 16 | 0 | 17.4% |
+| health | 94 | 1 | 74 | 12 | 6 | 1 | 19.4% |
+| movement | 92 | 0 | 69 | 11 | 12 | 0 | 25.0% |
+| hurt_on_condition | 87 | 0 | 68 | 18 | 0 | 1 | 20.9% |
+| experience_reward | 80 | 0 | 62 | 18 | 0 | 0 | 22.5% |
 | jump.static | 79 | 0 | 62 | 15 | 2 | 0 | 21.5% |
+| loot | 78 | 0 | 60 | 17 | 0 | 1 | 22.1% |
 | can_climb | 57 | 0 | 57 | 0 | 0 | 0 | 0.0% |
-| despawn | 76 | 0 | 57 | 19 | 0 | 0 | 25.0% |
 | spawn_rules | 59 | 5 | 50 | 4 | 0 | 0 | 6.8% |
 | behavior.look_at_player | 69 | 0 | 54 | 15 | 0 | 0 | 21.7% |
+| despawn | 76 | 0 | 54 | 22 | 0 | 0 | 28.9% |
 | behavior.random_stroll | 64 | 0 | 52 | 12 | 0 | 0 | 18.8% |
-| movement.basic | 65 | 0 | 50 | 15 | 0 | 0 | 23.1% |
 | navigation.walk | 66 | 0 | 49 | 17 | 0 | 0 | 25.8% |
+| movement.basic | 65 | 0 | 48 | 17 | 0 | 0 | 26.2% |
 | behavior.float | 49 | 0 | 43 | 6 | 0 | 0 | 12.2% |
 | leashable | 43 | 38 | 5 | 0 | 0 | 0 | 0.0% |
 | leashable_to | 42 | 37 | 5 | 0 | 0 | 0 | 0.0% |
 | behavior.random_look_around | 55 | 0 | 40 | 15 | 0 | 0 | 27.3% |
-| attack | 48 | 0 | 37 | 11 | 0 | 0 | 22.9% |
 | damage_sensor | 39 | 0 | 37 | 1 | 1 | 0 | 5.1% |
-| behavior.hurt_by_target | 42 | 0 | 36 | 6 | 0 | 0 | 14.3% |
-| rideable | 36 | 28 | 8 | 0 | 0 | 0 | 0.0% |
+| rideable | 36 | 26 | 10 | 0 | 0 | 0 | 0.0% |
+| scale | 47 | 0 | 36 | 6 | 5 | 0 | 23.4% |
+| attack | 48 | 0 | 35 | 12 | 1 | 0 | 27.1% |
 
 ### Entities gaps
 
@@ -182,7 +183,7 @@ Top-level rows only; sub-row gaps are in the status file and rolled up by facet 
 
 **hostile**
 
-- missing: `minecraft:blaze`, `minecraft:breeze`, `minecraft:cave_spider`, `minecraft:creaking`, `minecraft:creeper`, `minecraft:elder_guardian`, `minecraft:enderman`, `minecraft:evocation_illager`, `minecraft:ghast`, `minecraft:guardian`, `minecraft:phantom`, `minecraft:piglin` and 9 more
+- missing: `minecraft:blaze`, `minecraft:breeze`, `minecraft:creaking`, `minecraft:creeper`, `minecraft:elder_guardian`, `minecraft:evocation_illager`, `minecraft:ghast`, `minecraft:guardian`, `minecraft:phantom`, `minecraft:piglin`, `minecraft:piglin_brute`, `minecraft:pillager` and 6 more
 
 **object**
 
@@ -201,6 +202,18 @@ Top-level rows only; sub-row gaps are in the status file and rolled up by facet 
 **village**
 
 - missing: `minecraft:iron_golem`, `minecraft:villager`, `minecraft:villager_v2`, `minecraft:wandering_trader`
+
+### Entities provisional values
+
+Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it and clears the way to `verified`.
+
+- a block overhead keeps the rain off a mob: `minecraft:enderman/hurt_on_condition`
+- an enderman tries 64 places to dodge a projectile (BDS: at least about 5): `minecraft:enderman/teleport`
+- every projectile is dodged like an arrow: `minecraft:enderman/teleport`
+- it does not rain where it snows or in a biome without rain: `minecraft:enderman/hurt_on_condition`
+- rain ends for mobs with /weather clear when our rain level says so: `minecraft:enderman/hurt_on_condition`
+- sky light alone decides whether daylight makes an enderman teleport: `minecraft:enderman/teleport`
+- the jitter of a teleport toward a far target, and its fallback to a random attempt: `minecraft:enderman/teleport`
 
 ## Blocks
 
@@ -738,12 +751,12 @@ Cross-cutting gameplay systems with no data source to enumerate them from; this 
 | Family | Rows | Missing | Partial | Done | Verified | N/A | Done+verified |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | crafting | 12 | 8 | 4 | 0 | 0 | 0 | 0.0% |
-| interface | 6 | 3 | 3 | 0 | 0 | 0 | 0.0% |
+| interface | 6 | 0 | 6 | 0 | 0 | 0 | 0.0% |
 | mobs | 10 | 8 | 2 | 0 | 0 | 0 | 0.0% |
 | performance | 2 | 0 | 2 | 0 | 0 | 0 | 0.0% |
 | platform | 6 | 0 | 3 | 3 | 0 | 0 | 50.0% |
-| player | 17 | 5 | 11 | 1 | 0 | 0 | 5.9% |
-| world | 19 | 5 | 14 | 0 | 0 | 0 | 0.0% |
+| player | 17 | 3 | 13 | 1 | 0 | 0 | 5.9% |
+| world | 19 | 4 | 15 | 0 | 0 | 0 | 0.0% |
 
 ### Gameplay systems gaps
 
@@ -757,10 +770,12 @@ Cross-cutting gameplay systems with no data source to enumerate them from; this 
 
 **interface**
 
-- `interface.chat`: plain chat is relayed (cancellable by plugins) and /tell, /me, /say and /list answer like BDS; no /tellraw, and plain chat formatting is not checked against BDS
+- `interface.camera`: the join's camera presets and the /camera, /camerashake and /aimassist answers and instructions match the BDS captures; no camera splines, and aim assist is never applied (the client's camera type is not known)
+- `interface.chat`: plain chat is relayed (cancellable by plugins) and /tell, /me, /say, /tellraw and /list answer like BDS; plain chat formatting is not checked against BDS
 - `interface.player_list`: the player list, classic and persona skins and emotes match BDS; in-game skin changes (PlayerSkinPacket) and the locator bar are not implemented
+- `interface.scoreboard`: objectives, scores and the sidebar, list and belowname displays answer and reach players as BDS sends them, saved with the world (the scoreboard command row); the scores of actors that die are not measured; Bedrock has no teams
 - `interface.sounds_particles`: block break/place, cracking, container, door-break and some mob sounds and particles; no PlaySound/SpawnParticleEffect, client sounds are not relayed, most actions are silent
-- missing: `interface.camera`, `interface.scoreboard`, `interface.titles_hud`
+- 1 more partial rows with other gaps (see [systems.toml](systems.toml))
 
 **mobs**
 
@@ -777,25 +792,25 @@ Cross-cutting gameplay systems with no data source to enumerate them from; this 
 
 - `platform.addons`: actor and item registries accept addon definitions in code; no custom behaviour packs are loaded from disk and custom blocks/recipes are not supported
 - `platform.resource_packs`: jolyne negotiates and serves packs, but unastar always offers an empty pack list (no packs configured or loaded from disk)
-- `platform.server_config`: own config file with operators, max players, difficulty and world settings; no allowlist or permissions files, no server.properties keys like level-seed/tick-distance parity
+- `platform.server_config`: own config file with operators, max players, difficulty and world settings, and allowlist.json and permissions.json in BDS's format; permissions.json's visitor level acts as member; no server.properties keys like level-seed/tick-distance parity
 
 **player**
 
 - `player.abilities_permissions`: abilities follow the game mode; configured operators get operator commands, member/operator command levels answer like BDS and /op, /deop change them until restart (not saved); no visitor or custom permission levels, RequestAbility/RequestPermissions or UpdateAdventureSettings
 - `player.block_breaking`: breaking runs no neighbour updates (attached blocks and door halves stay); in creative, a PredictDestroyBlock without a StartDestroyBlock in its input is refused like one on air, which BDS was not seen doing; of the block action types BDS cannot read in an input only CreativeDestroyBlock was measured; this server sends the block changes of a tick after the next inputs' corrections, BDS before them
 - `player.block_placing`: logs, stairs, slabs, facing blocks, doors, hoppers and torches place with orientation, and hoes, shovels, axes, shears, flint and steel, fire charges, bone meal and buckets act on blocks; no crops/seeds, beds, signs, buttons, fence/wall/pane connections or support checks
+- `player.books`: writing, signing and the interact text of a held book answer as in the BDS 1.26.51 book capture; no books on lecterns and no copying of a written book
 - `player.combat`: melee against mobs and mob attacks on players with hurt timer, armour and knockback; bows, crossbows and snowballs; hits wear the weapon. Player-versus-player melee matches the BDS PvP sweep (710 trials, three lockstep clients) when the hits are applied in BDS's order: reach 6.7 / 12 between positions, the claimed position within 6, the held item, the pvp rule, immune modes and dead attackers, weapon damage with Sharpness, Strength and Weakness, critical hits (no Blindness or Slow Falling), armour, Protection and Resistance before the hurt window, the excess hit's push and hurt event, the window counted from packet arrival, the sprint and Knockback second push, knockback resistance, the hit particles, last-hurt-by and sound. unastar applies every input of a tick before every attack, with the attacker's state from before its first input, and attacks in arrival order: an attack sent after its own input, different players' attacks in one tick, and the victim moving between two hits of a tick follow BDS only once packets are applied in BDS's order (decision 0045; ignored tests). The victim's velocity is the one its client reported. No shields, thrown tridents, mace smash, strict entity-interaction facing check, totems or crits on climbables, in water or riding (unmeasured)
-- `player.damage_sources`: falls are measured on the server's own copy of the player, so a client claiming the ground through a fall or descending slowly takes BDS's damage (BDS authority capture); falls (3 to 12.5 blocks, into water, onto hay, slime, a bed, into powder snow, a glide that slowed down and Feather Falling boots), a fire block and the burning after it (a 1-point burn 20, 40, ... ticks before the fire runs out) match the BDS movement capture; lava, void, mob attacks and drowning (air supply, BREATHING flag, a 2-damage hit every 20 ticks without air, the refill, Respiration, bubble columns and the air saved across a rejoin) match the BDS breath and player-data captures; a killing hit sends only the death event and other hits knock back before the hurt event; a hit inside the hurt window that exceeds it knocks back, shows the hurt and restarts the window (BDS PvP sweep); the damage game rules gate their causes from every source; no suffocation, freezing, cactus, starvation, magic, lightning or explosion damage, and no protection enchantment but Feather Falling; in a fire block BDS's hurts alternate between fire (6) and fire_tick (7) with its input timing where unastar's are fire; how long lava sets a player alight (15 s) and the descent under which a glide restarts the fall (0.5 a tick) are unmeasured; block identities resolved by name string for fall damage
-- 6 more partial rows with other gaps (see [systems.toml](systems.toml))
-- missing: `player.achievements`, `player.books`, `player.fishing`, `player.maps`, `player.sleeping`
+- 8 more partial rows with other gaps (see [systems.toml](systems.toml))
+- missing: `player.achievements`, `player.fishing`, `player.maps`
 
 **world**
 
 - `world.block_updates`: neighbour updates, survival checks and shapes follow BDS; scheduled block ticks exist only for buttons, coral blocks, redstone and gravity (no general scheduled-tick queue)
 - `world.chunk_ticking`: chunks load around players in a view disk (nearest first with look-ahead; storage reads, generation and network encoding off the tick; spawning loaded columns, restoring their actors and unloading take at most 4 ms of a tick each; sending paced by acknowledgements and the transport's queue; timings in tools/perf/README.md) and entities tick in loaded chunks; the disk is centred on the player's chunk, BDS appears to centre it on the block position (153 columns at radius 6 against our 149); no ticking areas and no random block ticks
-- `world.day_cycle`: clock, daylight cycle and moon phase work; no sleeping skip and time is not persisted
+- `world.day_cycle`: the darkening at night and what the moon phase changes are tested against hand-written values only, not against BDS
 - `world.difficulty`: mob damage scaling, peaceful monsters, regional difficulty and hard-only door breaking; no hunger effects (starvation floors, peaceful regeneration) and effects of unimplemented mobs
 - `world.explosions`: the blast pattern, block resistance, drops (every block by hand), damage with exposure and the TNT fuse follow BDS; knockback is not measured (applied along the line from the centre with the impact); fire from explosions, underwater explosions, the max_resistance of other sources, creepers and other exploding mobs (their components are not implemented) and beds and respawn anchors are missing; block changes are sent at once, not with the next tick
-- 9 more partial rows with other gaps (see [systems.toml](systems.toml))
-- missing: `world.dimensions`, `world.fire`, `world.structure_blocks`, `world.structures_hardcoded`, `world.world_border`
+- 10 more partial rows with other gaps (see [systems.toml](systems.toml))
+- missing: `world.dimensions`, `world.fire`, `world.structures_hardcoded`, `world.world_border`
 
