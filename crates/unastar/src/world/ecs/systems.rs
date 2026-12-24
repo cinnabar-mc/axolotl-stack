@@ -31,7 +31,7 @@ use crate::world::ecs::streaming::{
 };
 use crate::world::ecs::{
     ChunkData, ChunkLoader, ChunkManager, ChunkPendingUnload, ChunkPosition, ChunkState,
-    ChunkStateFlags, ChunkTickingState, ChunkViewers, PendingActorRestore,
+    ChunkStateFlags, ChunkTickingState, ChunkViewers, PendingActorRestore, SaveInFlight,
 };
 use jolyne::valentine::types::BlockPos;
 use jolyne::valentine::{
