@@ -368,7 +368,7 @@ fn replace_player(
             if let Some(mut main) = ctx.world.get_mut::<MainInventory>(player) {
                 let _ = main.0.set_item(i, stack);
             }
-            crate::server::game::send_inventory_contents(ctx.world, player);
+            crate::server::game::resend_inventory_contents(ctx.world, player);
         }
         PlayerSlot::Armour(i) => {
             // Measured: head takes any item; chest, legs and feet refuse

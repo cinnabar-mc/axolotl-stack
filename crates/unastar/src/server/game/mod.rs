@@ -68,7 +68,7 @@ pub use inventory::RequestIdAssignments;
 pub(crate) use inventory::{send_armour_slot, send_offhand};
 pub(crate) use items::{PICKUP_REACH, item_descriptor, player_box};
 pub(crate) use items::{send_slot, world_stack};
-pub(crate) use join::send_inventory_contents;
+pub(crate) use join::{resend_inventory_contents, send_inventory_contents};
 use jolyne::WorldTemplate;
 use jolyne::valentine::EnumsGameType;
 use jolyne::valentine::types::{BlockPos, Vec3};

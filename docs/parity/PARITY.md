@@ -17,8 +17,8 @@ Each domain's first line is its headline: the rows its family table, gap list an
 | [Blocks](#blocks) | 1477 | 0 | 325 | 560 | 425 | 167 | 75.2% |
 | [Items](#items): behaviour sub-rows (food, durability, placement, ...) | 2347 | 97 | 810 | 619 | 644 | 177 | 58.2% |
 | Items: registered (exists in the registry, no behaviour) | 2076 | 0 | 0 | 2076 | 0 | 0 | 100.0% |
-| [Commands](#commands) | 82 | 1 | 36 | 3 | 41 | 1 | 54.3% |
-| [Protocol](#protocol) | 231 | 90 | 39 | 43 | 43 | 16 | 40.0% |
+| [Commands](#commands) | 82 | 1 | 37 | 3 | 40 | 1 | 53.1% |
+| [Protocol](#protocol) | 231 | 90 | 39 | 44 | 42 | 16 | 40.0% |
 | [World generation](#world-generation) | 1275 | 87 | 430 | 642 | 9 | 107 | 55.7% |
 | [Gameplay systems](#gameplay-systems) | 72 | 23 | 45 | 4 | 0 | 0 | 5.6% |
 
@@ -72,11 +72,11 @@ Add a `[[claim]]` to [claims.toml](claims.toml) in your first pull request for t
 |---|---|---|---:|
 | Item use | lane ITEMS | 2026-10-29 | 907 |
 
-**Commands**: 0 open rows free, 37 claimed.
+**Commands**: 0 open rows free, 38 claimed.
 
 | Claimed area | Claimed by | Since | Open |
 |---|---|---|---:|
-| Commands | lane COMMANDS | 2026-10-29 | 37 |
+| Commands | lane COMMANDS | 2026-10-29 | 38 |
 
 **Protocol**: 129 open rows free, 0 claimed.
 
@@ -520,7 +520,7 @@ One row per command BDS 1.26.51 advertises in `AvailableCommands`: syntax, permi
 |---|---:|---:|---:|---:|---:|---:|---:|
 | admin | 7 | 0 | 4 | 1 | 2 | 0 | 42.9% |
 | any | 4 | 0 | 0 | 0 | 4 | 0 | 100.0% |
-| gamedirectors | 60 | 1 | 29 | 1 | 29 | 0 | 50.0% |
+| gamedirectors | 60 | 1 | 30 | 1 | 28 | 0 | 48.3% |
 | host | 1 | 0 | 1 | 0 | 0 | 0 | 0.0% |
 | owner | 10 | 0 | 2 | 1 | 6 | 1 | 77.8% |
 
@@ -540,7 +540,7 @@ One row per command BDS 1.26.51 advertises in `AvailableCommands`: syntax, permi
 - `clone`: block entity data (container contents, sign text) is not cloned; legacy block names with old block states are refused; changes are sent as one UpdateBlock per block instead of UpdateSubChunkBlocks
 - `dialogue`: no actor has the NPC component and no dialogue scenes are loaded, so open and change always answer noNpcComponent (or noTargetMatch and npcNotFound without a target)
 - `effect`: invisibility given with particles is left out of a player's visible-effects actor data, where BDS packs it like any other effect (28; crates/unastar/src/entity/effects/testdata/bds-1.26.51-effects.json, item player|invisibility)
-- 24 more partial rows with other gaps (see [commands.toml](commands.toml))
+- 25 more partial rows with other gaps (see [commands.toml](commands.toml))
 - missing: `ride`
 
 **host**
@@ -559,6 +559,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a command that gives a player the mode it already plays sends no UpdatePlayerGameType; measured only for survival right after default in a survival world: `gamemode`
 - a mob's chest, leg, foot and offhand pieces sound at the middle of its body or at its feet, as a player's do: `replaceitem`
 - leather, chain, copper, gold and netherite armour make the vanilla equip sound named after the material (diamond, iron, elytra and shield are measured): `replaceitem`
+- which causes worn armour reduces, apart from entity_attack, and which ones Protection does, apart from melee: `damage`
 
 ## Protocol
 
@@ -567,7 +568,7 @@ One row per 1.26.51 packet: inbound packets are handled, outbound packets are se
 | Family | Rows | Missing | Partial | Done | Verified | N/A | Done+verified |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | bidirectional | 80 | 38 | 16 | 14 | 6 | 6 | 27.0% |
-| clientbound | 146 | 52 | 23 | 29 | 32 | 10 | 44.9% |
+| clientbound | 146 | 52 | 23 | 30 | 31 | 10 | 44.9% |
 | serverbound | 5 | 0 | 0 | 0 | 5 | 0 | 100.0% |
 
 ### Protocol gaps
