@@ -3,7 +3,7 @@ title: BDS does not apply packets in arrival order; attacks wait for the attacke
 area: server
 tags: [packets, ordering, pvp, combat, PlayerAuthInput, InventoryTransaction, commands, scheduling]
 date: 2026-11-11
-origin: docs(order) PvP race captures (decision 0045, proposed)
+origin: docs(order) PvP race captures (decision 0045)
 status: current
 ---
 
@@ -35,8 +35,15 @@ inside a tick and their batching were under control.
 - When something looks like a per-session random order, test every pair under several join
   orders before concluding: two early readings (a two-attacker knockback, a noisy session)
   pointed the wrong way, and only the pair races (decided by who dies) were clean.
-- A burst of queued inputs (lag) is consumed in one update, so every attack in it
-  resolves in the same server tick and the hurt window (10 server ticks) blocks the rest.
+- A burst of queued inputs (lag) is consumed in one update, so every attack in it arrives
+  and resolves in the same server tick and the hurt window blocks the rest. These captures
+  can't tell whether the window counts from arrival or from resolution; the PvP captures
+  can, and it is arrival
+  ([a-pvp-hit-is-applied-with-the-attackers-next-input.md](a-pvp-hit-is-applied-with-the-attackers-next-input.md)).
+- With few trials per variant, don't take the most frequent whole event list as BDS's answer:
+  lists differ in details (in which of two ticks a sound arrived), so with four trials they
+  were often all different and the first one was a minority race. Reduce each trial to what
+  the test compares, then count, and judge a pair race over all the pair's variants.
 - Measuring order needs observables that are stamped, not read back: BDS stamps
   `SetActorMotion`, `UpdateAttributes`, `SetActorData` and corrections with the target's
   last applied input tick. Reading state back through commands misleads:
@@ -50,7 +57,7 @@ inside a tick and their batching were under control.
   `pvp_race_summary.py`, `pvp_race_fixture.py`; probe `crates/bds-sweep/src/bin/order_probe.rs`
 - Fixtures: `crates/unastar/src/server/game/testdata/pvp-race-*.jsonl`
 - Model and tests: `crates/unastar/src/server/game/packet_order.rs` (+ `_tests.rs`, `_bench.rs`)
-- Design: `openspec/changes/ordered-packet-apply/`, decision 0045 (proposed)
+- Design: `openspec/changes/ordered-packet-apply/`, decision 0045 (accepted)
 - Supersedes the "still not exact" analysis in
   [per-domain-queues-lose-a-players-packet-order.md](per-domain-queues-lose-a-players-packet-order.md)
   once 0045 is built.

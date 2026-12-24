@@ -28,7 +28,9 @@ committed after dispatch). No earlier decision covers order across players.
 ## What Changes
 
 - A per-player packet-order queue (`server/game/packet_order.rs`, prototyped here, not wired):
-  each packet is applied on arrival, queued as a movement input, or held for the next input.
+  each measured packet kind is applied on arrival, queued as a movement input, or held for the
+  next input with the tick it arrived in. At most 64 actions wait per player, and a player's
+  death or leaving drops them. Unmeasured kinds keep today's timing.
 - One exclusive system replaces the domain systems' packet draining. It runs the network pass
   over the tick's routed packets in arrival order per session, then the player pass over every
   player in a fixed order, and calls each domain's handler as a function over `&mut World` at
@@ -36,9 +38,14 @@ committed after dispatch). No earlier decision covers order across players.
 - Held attacks resolve before their input's flags and movement, through the PvP lane's
   single-hit function (decision 0046), so a hit sees the state BDS uses.
 - `CommandOrder` and `run_early_commands` go: a command applies in the network pass, which is
-  before every input of its tick, as on BDS.
-- The order across players in a pass and the per-tick inbound budget follow the measurement
-  (design.md).
+  before every input of its tick. BDS captures show it for a command sent before the input; the
+  other order is captured before the switch (tasks.md, 2.2).
+- The order across players in a pass follows the measurement (design.md), and the tick loop
+  visits sessions in that order instead of rotating the first one. The per-tick inbound budget
+  stays.
+- The work is split into PRs that change no behaviour (handlers, then one dispatcher in today's
+  order), one that switches to the passes and one that closes the change
+  ([tasks.md](tasks.md)).
 - Outbound timing (a hit's sound one tick after its hurt, actor data two ticks after) is
   recorded, not changed here; see Out of scope.
 
@@ -76,6 +83,6 @@ this change adds tests to them instead of claiming them.
 - Outbound batching and the one- and two-tick lag of a hit's consequences (sound, actor data).
   These are measured and recorded here (design.md, quirks) but belong to a separate change on
   the send side.
-- Item release, use on a block, block actions inside `PlayerAuthInput`, and other packet
-  kinds not measured here. They keep their current timing until measured, as listed in
-  design.md.
+- Applying a packet kind before it is measured. Item release, use on a block, block actions
+  inside `PlayerAuthInput`, `MobEquipment` and the others listed in design.md keep their current
+  timing until a capture places them.

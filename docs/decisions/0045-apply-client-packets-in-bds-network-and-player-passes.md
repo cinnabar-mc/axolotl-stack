@@ -54,14 +54,14 @@ and numbers:
 
 Accepted by the owner on 2026-11-11.
 
-Proposed: option 1, two ordered passes in one exclusive system, because it is the only option
+Chosen option: 1, two ordered passes in one exclusive system, because it is the only option
 that reproduces the measured order. It is deterministic by construction: one system, one
 thread, a fixed order. Today's packet systems are already exclusive except movement, chunk
 requests and chat parsing, so little parallelism is lost (benchmark in the design).
 
 ### Consequences
 
-- Good, because every race case replays to BDS's result: attacks resolve with their player's
+- Good, because every race case follows from it: attacks resolve with their player's
   next input and see that player's state from before it; commands sent after an attack are in
   place for it; a dead player's held attack is dropped; a lag burst resolves within one tick.
 - Good, because the order no longer depends on system scheduling, so adding a domain system
@@ -78,8 +78,11 @@ requests and chat parsing, so little parallelism is lost (benchmark in the desig
 through the model and checks five predictions against BDS: when each attack resolves, sprint
 state, crit timing in both orders, facing under strict interactions, and the order across
 players in the pair races. When the change is
-built, the end-to-end replays of every `pvp-race-*` fixture through `GameServer::route_packet`
-(ignored until then) must pass, together with `command_order_tests.rs`.
+built, the end-to-end replays of the `pvp-race-*` fixtures through `GameServer::route_packet`
+(`packet_order_replay.rs`, ignored until then) must pass, together with the BDS replay in
+`command_order_tests.rs`. That file's other test asserts that a command sent after an input of the
+same tick waits for it. The network pass applies the command first, so this order is captured
+before the switch and the test follows the capture.
 
 ## Pros and Cons of the Options
 
@@ -117,6 +120,11 @@ built, the end-to-end replays of every `pvp-race-*` fixture through `GameServer:
 - Supersedes [0036](0036-run-a-command-before-its-players-later-inputs.md) when built:
   `CommandOrder` and `run_early_commands` are removed, because commands apply in the network
   pass.
-- The PvP lane (decision 0046) provides the single-hit function the player pass calls.
+- The PvP lane (decision 0046) provides the single-hit function the player pass calls. It takes
+  the tick the attack arrived in, because the victim's hurt window counts from it, so held actions
+  keep that tick.
+- 0046 says to call that function "right after the input's rotation". The captures with strict
+  entity interactions contradict it: a held attack uses the facing from before its input (10/10 in
+  both orders, `pvp-race-model-strict.jsonl`). It resolves before any part of the input.
 - Outbound timing (a hit's sound one tick after its hurt, actor data two ticks after) is
   measured in the design and left to a separate send-side change.

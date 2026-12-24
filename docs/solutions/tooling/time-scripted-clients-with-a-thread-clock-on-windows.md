@@ -3,7 +3,7 @@ title: A tokio 50 ms interval ticks every ~62 ms on Windows; scripted clients un
 area: tooling
 tags: [bds-sweep, order_probe, timing, windows, tokio, PlayerAuthInput]
 date: 2026-11-11
-origin: docs(order) PvP race captures (decision 0045, proposed)
+origin: docs(order) PvP race captures (decision 0045)
 status: current
 ---
 

@@ -50,13 +50,26 @@ flush:         one batch per connection
 | strict off: same facing variants | every hit lands; no facing check | `model` |
 | B's input before or after A's attack in the tick | same result; knockback stamped with B's input of that tick, applied in B's next move (first correction stamped B+2) | `pvp-race-victim-input` |
 | five attacks in one tick, separate or one batch, or over five ticks | one hurt, one knockback | `pvp-race-burst` |
-| A silent 12 ticks, then 12 inputs at once with an attack after the 1st and the 11th | one hit (20/20): the backlog is consumed in one update, so both attacks resolve in one server tick | `pvp-race-lag` |
-| second hit sent 9 / 10 / 11 ticks after the first | 0/10, 6/9, 9/9 land: a 10-server-tick window between resolutions | `pvp-race-window` |
+| A silent 12 ticks, then 12 inputs at once with an attack after the 1st and the 11th | one hit (20/20): the backlog is consumed in one update, so both attacks arrive and resolve in one server tick | `pvp-race-lag` |
+| second hit sent 9 / 10 / 11 ticks after the first | it lands in 0, 7 and 8 of 9 unstalled trials: a hurt window of 10 server ticks (from what: see below) | `pvp-race-window` |
 | B teleported by a command, then A's attack in the same tick | knockback from A to B's new position: the command ran first | `pvp-race-pending` |
 | B claims a position half a block off | knockback from BDS's own position for B | `pending` |
 | A's transaction claims a position in reach while A is 7.75 blocks away | miss (10/10): reach uses BDS's position, not the claim | `pvp-race-reach-order` `spoofed-from` |
 | A 6.75 blocks away: input claiming a 0.1 step toward B, then attack / attack, then that input | hit / miss (10/10 each): reach is checked from A's position before the input after the attack | `reach-order` `claim-then-hit`, `hit-then-claim` |
 | B 6.68 blocks away: B's input claiming a 0.1 step back, then A's attack / A's attack, then B's step | miss / **miss** (10/10 each): B's step of the same tick is applied before A's attack resolves with A's next input | `reach-order` `victim-claims-leave-*` |
+
+**What the hurt window counts from.** In `pvp-race-window` both attacks wait equally long for
+their input, so the gap between their arrivals and the gap between their resolutions are the
+same, and the capture can't tell which one counts. The PvP captures can: the window counts from
+the tick an attack's packet **arrived** in (decision 0046, quirk "Survival: hurt cooldown"), which
+is the `arrived` argument of `player_life::pvp::resolve_held_attack`. So a held action must keep
+its arrival tick.
+
+**Rotation belongs to the input.** Decision 0046 says the ordered path calls the hit "right after
+the input's rotation, as BDS does". The two strict rows above contradict that: with the rotation
+applied first, the attack followed by an input turning away would miss and the one followed by an
+input facing B would hit, and BDS does the opposite, 10/10 each. A held attack resolves before
+any part of its input.
 
 Combat numbers in these rows are recorded for the PvP lane (decision 0046), not decided here:
 knockback 0.4/0.4 and sprint 0.6/0.32, crit damage 1.5, reach edge 6.7 to 6.8 blocks feet to
@@ -113,24 +126,29 @@ variant, `pvp_race_summary.py` "output bursts"):
 Other lanes saw the same pattern. Entities lane (PR #89): BDS sends a player-caused
 consequence one tick after its direct reply. Items lane (PR #91): a tick's block changes go
 out before the next inputs are read, and unastar's `set_block` sends each change to viewers
-twice. unastar sends everything in the tick that caused it. Changing that is a send-side
-change, out of scope here.
+twice. unastar plays a player's hit sound with the next tick's packets, as BDS does
+(`player_life::pvp::play_hit_sounds`, decision 0046). The rest of a hit's output, the attacker's
+actor data included, goes out in the tick that resolves it. Changing that is a send-side change,
+out of scope here.
 
 ### Not measured or unclear
 
 - Sneak at hit time: BDS never reported the scripted attacker as sneaking, so no conclusion.
-- Item release, use on a block, block actions inside `PlayerAuthInput`, `MobEquipment` and
-  item stack requests relative to a held attack. Not measured: they keep their current timing,
-  and each needs a capture before it moves.
+- Item release, use on a block, interacting with an actor, block actions inside
+  `PlayerAuthInput`, `MobEquipment`, item stack requests, closing a container and respawn
+  relative to a held attack. `timing` returns `Unmeasured` for these packets: they keep their
+  current timing, and each needs a capture before it moves (decision 7).
+- A command sent *after* an input of the same tick. The two passes say it applies before that
+  input, but in every capture whose result depends on it the command came first.
 - An attack while the attacker's own teleport is unacknowledged (the scripted client
-  acknowledges at once), and the cap on queued inputs.
+  acknowledges at once), and what BDS does with many held actions or queued inputs.
 - Reach with movement from the move vector alone: one walking input from standstill did not
   cross the edge in either order, because the scripted player claims a stationary position.
   The claimed-step rows above settle reach by order.
 
 ## Decisions
 
-### 1. Two ordered passes in one exclusive system (decision 0045, proposed)
+### 1. Two ordered passes in one exclusive system (decision 0045, accepted)
 
 Options and reasons are in
 [docs/decisions/0045](../../../docs/decisions/0045-apply-client-packets-in-bds-network-and-player-passes.md).
@@ -172,6 +190,36 @@ Handlers push events to the `EventBuffer` as they run, so the buffer is in apply
 plugin-host contract (dispatch in buffer order, block intents committed after dispatch) does
 not change. A held attack's plugin event is raised when it resolves, not when it arrives.
 
+### 6. Held actions keep their arrival tick, are capped, and end with their player
+
+- **Arrival tick.** Each held action is stored with the server tick its packet arrived in
+  (`Held::arrived`), and the player pass hands it to `resolve_held_attack`.
+- **Limit.** A client that sends attacks and no inputs would add up to 64 actions a tick (the
+  inbound budget) for as long as it likes, and its next input would resolve all of them in one
+  tick. At most 64 actions wait per player (`MAX_HELD_ACTIONS`, one tick's budget, the limit
+  waiting block actions already have). What BDS does is not measured, so the limit is ours.
+- **Overflow.** The newest action is dropped and logged at debug. Dropping the oldest instead
+  would let a silent client replace the attack that BDS resolves first. Closing the connection
+  would punish a client for a stall in its inputs, and the inbound queue already closes one that
+  floods.
+- **Death.** The player's held actions are dropped, those already queued with an input included
+  (`PlayerQueue::drop_held`), and the rest of the input being applied resolves none. Otherwise an
+  attack sent just before dying would land after the respawn.
+- **Leaving.** The queue is a component of the player's entity, so it goes with the player, after
+  the leaver's last tick. A player who joins again starts with an empty one.
+
+Queued inputs need no limit of their own: the player pass empties them every tick, and at most
+64 packets arrive in one.
+
+### 7. Unmeasured packets keep today's place
+
+`timing` lists the measured kinds one by one, and everything else is `Unmeasured`, never "on
+arrival" by default. The alternative, applying an unlisted kind as it arrives, would change
+behaviour without evidence. It matters most for `MobEquipment`: the hit is refused when the
+transaction names another slot than the held one, so a hotbar switch placed wrongly around a held
+attack turns a hit into a miss. That is why the switch to the passes waits for the captures of
+these kinds.
+
 ## Cost
 
 PvP correctness decides the design. The benchmark only checks that the cost stays small.
@@ -206,48 +254,75 @@ warm-up, other BDS slots running on the same machine):
 
 ## Migration plan
 
-The model is prototyped and tested here (`packet_order.rs`); nothing is wired. Wiring touches
-the files these lanes are changing now: player movement (PlayerAuthInput), items
-(InventoryTransaction), blocks, entities and protocol. So it is scheduled after they merge, in
-this order:
+The model is prototyped and tested here (`packet_order.rs`); nothing is wired. The work is split
+into the PRs below; [tasks.md](tasks.md) lists each one's files and steps.
 
-1. **Routing records, it does not queue.** `packets.rs` `route_packet` appends
-   `(session, entity, packet)` to one `ClientPacketLog` resource, in arrival order. The
-   per-domain queue pushes go away.
-2. **Handlers.** Turn each domain system's per-packet body into a handler. These are the files
-   and systems:
-   - `server/game/movement.rs` `apply_movement` (→ `apply_auth_input`, `apply_player_action`)
-   - `server/game/blocks.rs` `apply_block_actions` (→ `apply_block_actions_of_input`, `apply_block_click`)
-   - `server/game/inventory/mod.rs` `apply_inventory` (→ one handler per `InventoryAction`)
-   - `server/game/item_use/mod.rs` `apply_item_use` and `entity/projectile/launch.rs` `apply_throws`
-   - `entity/mob/interaction/actions.rs` `apply_mob_actions`, and the PvP lane's player hit
-     (decision 0046)
-   - `server/game/commands.rs` `apply_chat_and_commands`, `run_early_commands`, `run_commands`
-     (console lines and `/schedule` stay in `run_commands`)
-   - `entity/player_life/respawn.rs` `apply_respawn_requests`
-   - `server/game/chunks.rs` `apply_chunk_requests` (may stay a system; no ordering effect)
-3. **The passes.** `apply_client_packets` (exclusive, `PacketApplySet`) runs the network pass
-   over the log with a `PlayerQueue` per player, then the player pass in the player order of
-   decision 4.
-4. **Schedule.** `server/game/mod.rs` registers the one system in place of the domain systems
-   and drops the `before`/`after` edges between them. `packet_queues.rs` and
-   `packet_domains.rs` shrink to the action enums. `consolidate_domain_events` goes, because
-   handlers push to the `EventBuffer` directly.
-5. **Inbound.** `network/inbound.rs` keeps its per-session budget. It visits sessions in the
-   player order of decision 4 instead of rotating the first session each tick. `server/runtime.rs`
-   needs no change.
-6. **Remove 0036's mechanism.** Delete `CommandOrder`, `run_early_commands` and
-   `applied_before_commands`. Keep `command_order_tests.rs`, which must still pass, because
-   commands now apply in the network pass.
-7. **Tests.** Replay every `pvp-race-*` fixture through `GameServer::route_packet`. Until step 3
-   lands, these are ignored tests that point at this change.
-8. **Specs and docs.** Archive into `server-authority`. Decision 0045 is accepted by the owner,
-   and 0036 is marked superseded.
+| PR | What | Needs |
+|---|---|---|
+| 2 | Capture the unmeasured kinds against a held attack | BDS |
+| 3a | Movement handler for one input, settling and gliding included | |
+| 3b | Block, inventory, item-use and throw handlers | |
+| 3c | Mob-action, chat and command, respawn and routing-time handlers | |
+| 4 | One client packet log and one exclusive dispatcher that reproduces today's order; benchmark rerun | 3a, 3b, 3c |
+| 5 | Switch to the network pass and the player pass | 2, 4 |
+| 6 | Replace the session rotation, archive the spec, mark 0036 superseded | 5 |
+
+3a, 3b and 3c touch different files and can run in parallel. Only PR 5 changes behaviour (PR 6
+changes the order packets are logged in, which by then decides nothing).
+
+### Everything that applies a client packet today
+
+| Today (`crates/unastar/src/`) | Becomes | PR |
+|---|---|---|
+| `server/game/movement.rs` `apply_movement` | `apply_auth_input` and `apply_player_action`, for one packet. It also records `InputStart`, the attacker's state 0046 uses until the passes exist | 3a |
+| `entity/player_life/motion.rs` `settle_moves` | settles one player's moves so far. It ends and starts the sprint, so it must have run for an input before the next input's held attack reads the sprint | 3a |
+| `server/game/elytra.rs` `tick_gliding` | the check for a usable elytra, for one player after an input; the wear counts ticks and stays once a tick | 3a |
+| `server/game/blocks.rs` `apply_block_actions` | `apply_block_actions_of_input`, `apply_block_click` | 3b |
+| `server/game/inventory/mod.rs` `apply_inventory` | one handler per `InventoryAction` | 3b |
+| `server/game/item_use/mod.rs` `apply_item_use`, `entity/projectile/launch.rs` `apply_throws` | one handler per `UseRequest`, then the throws it queued | 3b |
+| `entity/mob/interaction/actions.rs` `apply_mob_actions` | one handler per transaction, attacks on players included (0046); `play_hit_sounds` stays once a tick, before the tick's first packet | 3c |
+| `server/game/commands.rs` `apply_chat_and_commands`, `run_early_commands`, `run_commands` | one handler for a chat line, one for a request; console lines and `/schedule` stay a system | 3c |
+| `entity/player_life/respawn.rs` `apply_respawn_requests` | one handler per request | 3c |
+| `server/game/packets.rs`, applied **while routing**, before the tick: swings (`server/broadcast.rs`), emotes, emote lists, blob status and closed screens (`server/game/client_packets.rs`), books (`server/game/books.rs`), signs (`server/game/signs.rs`) | handlers the dispatcher calls; routing only logs | 3c, 4 |
+| `server/game/packets.rs` malformed-input gate (`MalformedInput`, `refuse_malformed_input`), also while routing | the dispatcher refuses the input when it reaches it and skips every later packet of that player; packets sent before it still apply | 3c, 4 |
+| `server/game/chunks.rs` `apply_chunk_requests` | stays a system after the dispatcher; no ordering effect | 4 |
+| `entity/player_life/actor_data.rs` `announce_players` | stays a system before the dispatcher: a joining player must see the others as they were before this tick's inputs | 4 |
+| `server/game/packet_queues.rs` `consolidate_domain_events` | stays in PR 4 and goes in PR 5, when handlers push to the `EventBuffer` directly. Without it plugins see events in another order | 4, 5 |
+
+### Notes per PR
+
+- **3a to 3c.** Each system keeps draining its queue and calls the new handler, so nothing
+  changes. `settle_moves` still runs once after the tick's inputs until PR 5.
+- **4.** `route_packet` appends `(session, entity, packet)` to one `ClientPacketLog`, and the
+  dispatcher calls the handlers in today's order: routing-time handlers, early commands,
+  movement and so on. Today's schedule leaves some pairs unordered (`apply_inventory` against
+  `apply_movement` and `apply_block_actions`). The dispatcher picks one order for them and its
+  docs say which.
+- **5.** The dispatcher runs the network pass over the log with a `PlayerQueue` per player, then
+  the player pass in the order of decision 4. `Swing::now` before the input replaces
+  `InputStart`. `CommandOrder`, `run_early_commands` and `applied_before_commands` go, because
+  commands apply in the network pass.
+- **6.** `network/inbound.rs` visits sessions latest joiner first instead of rotating. Until then
+  the rotation only decides the order sessions are logged in, which the passes don't read.
+
+### Tests that decide
+
+- The replays in `packet_order_replay.rs` and the two ignored tests in
+  `entity/player_life/tests/pvp.rs` are un-ignored in PR 5.
+- `command_order_tests.rs` stays green through PR 4. In PR 5 its BDS replay
+  (`a_block_command_is_in_place_for_the_input_sent_after_it_like_bds`) stays green, but
+  `a_command_sent_after_an_input_waits_for_it` cannot: it asserts arrival order, that a command
+  sent after an input of the same tick waits for it, and in the network pass the command applies
+  first. It has no BDS evidence (its command is moved behind the input by the test). PR 2
+  captures that order, and PR 5 makes the test follow the capture. If BDS does make the command
+  wait, the network pass in decision 0045 is wrong for commands and changes first.
 
 ## Risks
 
 - A handler that was written as a system may rely on `Commands` being applied at the end of
   its system. A handler must call `world.flush()` where it spawns or despawns.
+- Tests of several domains push into the queues directly (books, containers, chicken, food,
+  ranged, pick). They move to `route_packet` or to the handlers when the queues go in PR 4.
 - The order across players rests on the second-joiner result and the pair sessions. If later
   sessions disagree, decision 4 changes. The model keeps the order in one place
   (`PlayerOrder`).
