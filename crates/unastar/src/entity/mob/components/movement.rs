@@ -1,6 +1,7 @@
-//! Movement and navigation components: `minecraft:navigation.walk` and
-//! `minecraft:navigation.generic`, `minecraft:movement.basic` and
-//! `minecraft:movement.generic`, and `minecraft:jump.static`.
+//! Movement and navigation components: `minecraft:navigation.walk`,
+//! `minecraft:navigation.climb` and `minecraft:navigation.generic`,
+//! `minecraft:movement.basic` and `minecraft:movement.generic`,
+//! `minecraft:jump.static` and `minecraft:variable_max_auto_step`.
 
 use bevy_ecs::prelude::*;
 use unastar_data::actor_components::body;
@@ -31,10 +32,32 @@ pub struct WalkNavigationConfig {
     pub can_open_doors: bool,
     /// Closed iron doors are passable for a door-opening or door-breaking mob.
     pub can_open_iron_doors: bool,
+    /// `minecraft:navigation.climb`: the mob climbs the walls it walks into
+    /// (`mob::ai::climb`).
+    pub climbs_walls: bool,
     /// The mob swims toward its waypoints while in water.
     pub can_swim: bool,
     /// A swimming body may rise out of the water up to its lowest row.
     pub can_breach: bool,
+}
+
+impl From<&body::NavigationWalk> for WalkNavigationConfig {
+    fn from(b: &body::NavigationWalk) -> Self {
+        Self {
+            avoid_water: b.avoid_water,
+            avoid_damage_blocks: b.avoid_damage_blocks,
+            can_path_over_water: b.can_path_over_water,
+            can_sink: b.can_sink,
+            can_walk: b.can_walk,
+            can_jump: b.can_jump,
+            can_pass_doors: b.can_pass_doors,
+            can_open_doors: b.can_open_doors,
+            can_open_iron_doors: b.can_open_iron_doors,
+            climbs_walls: false,
+            can_swim: b.can_swim,
+            can_breach: b.can_breach,
+        }
+    }
 }
 
 /// `minecraft:movement.basic` or `minecraft:movement.generic`: the move
@@ -50,22 +73,12 @@ pub struct JumpConfig {
     pub jump_power: f32,
 }
 
-impl From<&body::NavigationWalk> for WalkNavigationConfig {
-    fn from(b: &body::NavigationWalk) -> Self {
-        Self {
-            avoid_water: b.avoid_water,
-            avoid_damage_blocks: b.avoid_damage_blocks,
-            can_path_over_water: b.can_path_over_water,
-            can_sink: b.can_sink,
-            can_walk: b.can_walk,
-            can_jump: b.can_jump,
-            can_pass_doors: b.can_pass_doors,
-            can_open_doors: b.can_open_doors,
-            can_open_iron_doors: b.can_open_iron_doors,
-            can_swim: b.can_swim,
-            can_breach: b.can_breach,
-        }
-    }
+/// `minecraft:variable_max_auto_step`: how high the mob steps up without
+/// jumping (the physics body's step height, `mob::derive`).
+#[derive(Component, Debug, Clone, Copy, PartialEq)]
+pub struct AutoStepConfig {
+    /// Blocks, on any block that lets it jump.
+    pub base: f32,
 }
 
 /// Register the movement and navigation component kinds.
@@ -75,8 +88,17 @@ pub fn register_component_kinds(
     insert_infallible(builder, |b: body::NavigationWalk| {
         WalkNavigationConfig::from(&b)
     })?;
+    insert_infallible(builder, |b: body::NavigationClimb| WalkNavigationConfig {
+        climbs_walls: true,
+        ..WalkNavigationConfig::from(&b.0)
+    })?;
     insert_infallible(builder, |b: body::NavigationGeneric| {
         WalkNavigationConfig::from(&b.0)
+    })?;
+    // `controlled_value` needs a rider and `jump_prevented_value` a block
+    // that prevents jumping (honey); neither exists on the server.
+    insert_infallible(builder, |b: body::VariableMaxAutoStep| AutoStepConfig {
+        base: b.base_value,
     })?;
     insert_infallible(builder, |b: body::MovementBasic| BasicMovementConfig {
         max_turn: b.max_turn,

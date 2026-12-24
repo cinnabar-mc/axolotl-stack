@@ -209,6 +209,43 @@ fn a_sword_hit_hurts_flashes_and_knocks_the_cow_back() {
             if motion.target_runtime_id.actor_runtime_id == runtime_id as u64)));
 }
 
+/// A husk's worn netherite takes 0.1 a piece off a player's knockback, as
+/// off an explosion's (BDS 1.26.51 `data/measured/explosions/tnt_knock.json`;
+/// `server::game::explosion` replays those husks).
+#[test]
+fn worn_netherite_resists_a_players_hit() {
+    use crate::entity::mob::attributes::KnockbackResistance;
+    use crate::entity::mob::gear::{GearSlot, MobEquipment};
+    let mut h = harness(6);
+    for pieces in [0, 2, 4] {
+        let world = h.world();
+        let at = DVec3::new(8.5, 64.0, 8.5);
+        let husk = spawn_mob(world, "minecraft:husk", at, 0.0, SpawnCause::Event).unwrap();
+        let mut equipment = MobEquipment::default();
+        for (slot, item) in GearSlot::ARMOUR.into_iter().take(pieces).zip([
+            "minecraft:netherite_helmet",
+            "minecraft:netherite_chestplate",
+            "minecraft:netherite_leggings",
+            "minecraft:netherite_boots",
+        ]) {
+            equipment.set(slot, crate::item::test_support::stack(item, 1), false);
+        }
+        // No spawn bonus of its own, and at rest.
+        world
+            .entity_mut(husk)
+            .insert((equipment, KnockbackResistance::NONE, Velocity::default()));
+        h.attack(husk);
+        let velocity = h.world().get::<Velocity>(husk).unwrap().0;
+        let share = 1.0 - 0.1 * pieces as f64;
+        let expected = DVec3::new(0.4 * share, (0.48 * share).min(0.4), 0.0);
+        assert!(
+            (velocity - expected).abs().max_element() < 1e-6,
+            "{pieces} pieces: {velocity}, expected {expected}"
+        );
+        h.world().despawn(husk);
+    }
+}
+
 #[test]
 fn hits_inside_the_hurt_timer_only_deal_the_excess() {
     let mut h = harness(2);

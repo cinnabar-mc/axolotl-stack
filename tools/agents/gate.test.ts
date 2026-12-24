@@ -10,6 +10,8 @@ const ready: PrState = {
   reviewed: head,
   baseTip: base,
   checks: [{ name: "test", result: "success" }, { name: "mutation-test", result: "skipped" }],
+  files: ["crates/unastar/src/lib.rs", ".github/pull_request_template.md"],
+  ciReviewed: false,
   built: { base, head, merge },
 };
 
@@ -30,6 +32,14 @@ test.each([
   ["a closed PR", { state: "CLOSED" }, "CLOSED"],
 ])("%s blocks the merge", (_, change, reason) => {
   expect(reasons({ ...ready, ...change } as PrState).join("\n")).toContain(reason);
+});
+
+test("a PR that changes its own checks needs someone to have read them", () => {
+  for (const file of [".github/workflows/test.yml", ".github/actions/rust-setup/action.yml"]) {
+    const pr = { ...ready, files: [file] };
+    expect(reasons(pr).join("\n")).toContain("changes its own checks");
+    expect(reasons({ ...pr, ciReviewed: true })).toEqual([]);
+  }
 });
 
 const checkout = (merged: string, into = base) => [

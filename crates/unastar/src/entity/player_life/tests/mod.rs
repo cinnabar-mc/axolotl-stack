@@ -13,6 +13,7 @@ mod input_tick;
 mod movement;
 mod pvp;
 mod respawn;
+mod respawn_screen;
 mod rules;
 
 use bevy_ecs::prelude::*;
@@ -35,11 +36,13 @@ use crate::entity::mob::{SpawnCause, spawn_mob};
 use crate::entity::systems::BlockSource;
 use crate::entity::xp_orb::XpOrb;
 use crate::entity::{EntityRandom, PLAYER_EYE_HEIGHT};
+use crate::server::game::test_support::tick_until_loaded;
 use crate::server::game::{GameServer, PlayerSpawnData, ServerConfig};
-use crate::storage::PlayerData;
+use crate::storage::{ChunkColumn, PlayerData, StorageError, StorageResult, WorldProvider};
 use crate::world::ChunkManager;
 use crate::world::chunk::blocks;
 use crate::world::ecs::ChunkData;
+use crate::world::ecs::loader::ChunkLoader;
 use crate::world::rules::{Difficulty, GameRules};
 
 /// Session and runtime ID of the player under test.
@@ -50,6 +53,44 @@ const VIEWER: u64 = 8;
 const GROUND: f64 = 16.0;
 /// Where the player under test stands.
 const HOME: DVec3 = DVec3::new(4.5, GROUND, 4.5);
+
+/// Storage that holds one column and keeps nothing it is given.
+pub(super) struct OneColumn {
+    pub pos: (i32, i32),
+    /// `None`: reading it fails.
+    pub column: Option<ChunkColumn>,
+}
+
+#[async_trait::async_trait]
+impl WorldProvider for OneColumn {
+    async fn load_column(
+        &self,
+        pos: crate::world::ChunkPos,
+        _: i32,
+    ) -> StorageResult<Option<ChunkColumn>> {
+        if (pos.x, pos.z) != self.pos {
+            return Ok(None);
+        }
+        match &self.column {
+            Some(column) => Ok(Some(column.clone())),
+            None => Err(StorageError::Database("unreadable".into())),
+        }
+    }
+    async fn save_column(
+        &self,
+        _: crate::world::ChunkPos,
+        _: i32,
+        _: &ChunkColumn,
+    ) -> StorageResult<()> {
+        Ok(())
+    }
+    async fn flush(&self) -> StorageResult<()> {
+        Ok(())
+    }
+    async fn close(&self) -> StorageResult<()> {
+        Ok(())
+    }
+}
 
 struct Joined {
     entity: Entity,
@@ -153,6 +194,18 @@ fn harness_sized(difficulty: Difficulty, platform: u32, chunks: i32) -> Harness 
         }
         h.server.tick();
     }
+    // On a busy machine the background workers can be slower than those
+    // ticks: wait for every column the player sees.
+    let under = HOME.floor().as_ivec3() - IVec3::Y;
+    let columns: Vec<IVec3> = {
+        let view = h.world().get::<ChunkLoader>(entity).unwrap();
+        (-chunks..=chunks)
+            .flat_map(|x| (-chunks..=chunks).map(move |z| (x, z)))
+            .filter(|&(x, z)| view.in_view(((under.x >> 4) + x, (under.z >> 4) + z)))
+            .map(|(x, z)| under + IVec3::new(16 * x, 0, 16 * z))
+            .collect()
+    };
+    tick_until_loaded(&mut h.server, &columns, GameServer::tick);
     h.drain();
     h
 }
