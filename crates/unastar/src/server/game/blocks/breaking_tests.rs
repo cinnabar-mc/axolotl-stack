@@ -37,9 +37,9 @@ use jolyne::valentine::{
 use tokio::sync::mpsc::Receiver;
 
 use crate::entity::components::{EffectType, GameMode, HeldSlot, MainInventory};
-use crate::entity::systems::BlockSource;
 use crate::registry::BlockRegistry;
 use crate::server::config::BlockBreaking;
+use crate::server::game::test_support::tick_until_loaded;
 use crate::server::game::{GameServer, PlayerSpawnData, ServerConfig};
 
 const BDS: &str = include_str!("testdata/bds-breaking.jsonl");
@@ -274,15 +274,8 @@ impl Harness {
             rx,
             observer_rx: None,
         };
-        for _ in 0..40 {
-            if [(-1, -1), (-1, 1), (1, -1), (1, 1)]
-                .iter()
-                .all(|&(x, z)| h.world().block_at(IVec3::new(x, -61, z)).is_some())
-            {
-                break;
-            }
-            h.tick();
-        }
+        let around = [(-1, -1), (-1, 1), (1, -1), (1, 1)].map(|(x, z)| IVec3::new(x, -61, z));
+        tick_until_loaded(&mut h.server, &around, GameServer::tick);
         *h.world().get_mut::<GameMode>(player).unwrap() = GameMode::Survival;
         for x in -4..=4 {
             for z in -4..=4 {
