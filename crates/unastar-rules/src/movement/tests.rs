@@ -1,4 +1,4 @@
-use super::authority::{Authority, Verdict};
+use super::authority::{self, Authority, Verdict};
 use super::*;
 
 /// A flat floor whose top is at `top`, of one block kind, and water from
@@ -630,4 +630,122 @@ fn standing_up_slightly_into_a_ceiling_pushes_out_and_stops() {
     body.sneaking = false;
     step(&mut body, &walk(0.0), &Ceiling);
     assert!(body.crouched);
+}
+
+/// Upward bubble columns in `x`, from y 0 to 40, open above.
+struct Elevator {
+    columns: std::ops::Range<i32>,
+}
+
+impl Terrain for Elevator {
+    fn collisions(&self, _: &Aabb, _: &mut Vec<Aabb>) {}
+    fn loaded(&self, _: &Aabb) -> bool {
+        true
+    }
+    fn block(&self, [x, y, z]: [i32; 3]) -> Block {
+        if self.columns.contains(&x) && z == 0 && (0..40).contains(&y) {
+            Block {
+                kind: BlockKind::BubbleColumn { down: false },
+                liquid: Some(LiquidState {
+                    kind: LiquidKind::Water,
+                    depth: 0,
+                }),
+                ..Block::AIR
+            }
+        } else {
+            Block::AIR
+        }
+    }
+}
+
+/// The first input of a ride up a 40-block column the server would correct,
+/// if the column's push had no 0.7 limit: no BDS run is fast enough to show
+/// it. `trusting` is whether an unconfirmed height is taken.
+fn unlimited_ride_corrected(trusting: bool) -> Option<u32> {
+    let terrain = Elevator { columns: 0..1 };
+    let mut copy = Body::at([0.5, 1.0, 0.5]);
+    let mut authority = Authority::default();
+    let (mut y, mut rise) = (1.0f32, 0.0f32);
+    for input in 1..=60 {
+        y += rise;
+        rise = rise * WATER_DRAG - WATER_SINK;
+        let blocks = (0..40).filter(|&b| y < b as f32 + 1.0 && y + 1.8 > b as f32);
+        rise += BUBBLE_UP * blocks.count() as f32;
+        if y > 36.0 {
+            break;
+        }
+        let claim = [0.5, y, 0.5];
+        for (velocity, pull) in copy.velocity.iter_mut().zip(authority.take_pull()) {
+            *velocity += pull;
+        }
+        let start = copy;
+        let changes = step(&mut copy, &Controls::default(), &terrain);
+        if trusting
+            && let Some(why) = changes.unconfirmed
+            && let Some(velocity) =
+                authority::unconfirmed(why, &start, &copy, claim, rise, &terrain)
+        {
+            copy.feet = claim;
+            copy.velocity = velocity;
+            authority.synced();
+        } else if authority.judge(&mut copy, claim, false, |_| true) == Verdict::Correct {
+            return Some(input);
+        }
+    }
+    None
+}
+
+#[test]
+fn a_ride_faster_than_bds_was_measured_is_not_corrected() {
+    assert_eq!(unlimited_ride_corrected(true), None);
+    assert!(unlimited_ride_corrected(false).is_some());
+}
+
+/// BDS runs cover one column at a time: a body across two is not judged.
+#[test]
+fn bubble_columns_side_by_side_are_unconfirmed() {
+    for (columns, unconfirmed) in [(0..1, None), (0..2, Some(Unconfirmed::BubbleColumn))] {
+        let mut body = Body::at([1.0, 10.0, 0.5]);
+        let terrain = Elevator { columns };
+        let changes = step(&mut body, &Controls::default(), &terrain);
+        assert_eq!(changes.unconfirmed, unconfirmed);
+    }
+}
+
+/// An unconfirmed height moves the copy up or down only: not farther
+/// sideways than the simulation, nor higher than its rule may.
+#[test]
+fn an_unconfirmed_height_is_bounded() {
+    let terrain = Elevator { columns: 0..1 };
+    let start = Body::at([0.5, 10.0, 0.5]);
+    let mut copy = start;
+    copy.velocity = [0.0, 0.7, 0.0];
+    let take = |why, claim, rise| authority::unconfirmed(why, &start, &copy, claim, rise, &terrain);
+    let column = Unconfirmed::BubbleColumn;
+    assert_eq!(take(column, [0.5, 11.0, 0.5], 0.9), Some([0.0, 0.9, 0.0]));
+    assert_eq!(take(column, [0.5, 11.0, 0.5], 9.0), Some([0.0, 1.8, 0.0]));
+    assert_eq!(take(column, [0.5, 12.0, 0.5], 0.9), None, "too high");
+    assert_eq!(take(column, [1.0, 11.0, 0.5], 0.9), None, "aside");
+    let swim = Unconfirmed::Swim;
+    assert_eq!(take(swim, [0.5, 10.4, 0.5], 0.9), Some([0.0, 0.5, 0.0]));
+    assert_eq!(take(swim, [0.5, 11.0, 0.5], 0.4), None, "too high");
+}
+
+/// No BDS run has a swimmer holding the jump key, so its height is not
+/// judged; without the key a swimmer deep under water is.
+#[test]
+fn a_swimmer_holding_the_jump_key_is_unconfirmed() {
+    let mut terrain = Flat::stone(0.0);
+    terrain.water = Some(0.0);
+    for (jump, unconfirmed) in [(false, None), (true, Some(Unconfirmed::Swim))] {
+        let mut body = Body::at([0.5, 20.0, 0.5]);
+        let controls = Controls {
+            sprint: true,
+            jump,
+            ..walk(1.0)
+        };
+        let changes = step(&mut body, &controls, &terrain);
+        assert!(body.swimming);
+        assert_eq!(changes.unconfirmed, unconfirmed);
+    }
 }

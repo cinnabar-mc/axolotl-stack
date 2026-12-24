@@ -26,8 +26,11 @@
 //! server grants flight (up to [`MAX_TRUSTED_MOVE`], beyond it
 //! the input is rejected whole), while the blocks, gear, crawl spaces and
 //! riptide spins a client can seek out only cover about one tick of vanilla
-//! movement (beyond it the copy judges the input). A client that is only
-//! slower than the copy's own simulation of an input (an item in use, a
+//! movement (beyond it the copy judges the input). Where the simulation
+//! moves the body by a rule no BDS run confirms (a bubble column faster than
+//! the measured ones, a swimmer at the surface or holding the jump key),
+//! only the client's height is taken. A client that is only slower than the
+//! copy's own simulation of an input (an item in use, a
 //! sprint its food level forbids: slowdowns the simulation does not model)
 //! is taken too, except while a knockback must play out. A teleport is
 //! enforced whatever the trust. A client must never be corrected where BDS
@@ -280,6 +283,9 @@ pub enum Trust {
     Riptide,
     /// A block the simulation does not reproduce is near.
     Block,
+    /// The input's height rests on a rule no BDS run confirms
+    /// (`Changes::unconfirmed`): only the height is taken.
+    Height,
     /// A movement enchantment where it acts: depth strider near water,
     /// swift sneak sneaking, soul speed near soul sand or soil.
     Gear,
@@ -312,9 +318,11 @@ impl Trust {
         match self {
             Trust::Riptide => Reach::Near(RIPTIDE_REACH),
             Trust::Block | Trust::Gear | Trust::Crawl => Reach::Near(NEAR_REACH),
-            // Slowed, Spawn and Unsimulated are bounded where they are
-            // decided.
-            Trust::Flight | Trust::Slowed | Trust::Spawn | Trust::Unsimulated => Reach::Far,
+            // Height, Slowed, Spawn and Unsimulated are bounded where they
+            // are decided.
+            Trust::Flight | Trust::Height | Trust::Slowed | Trust::Spawn | Trust::Unsimulated => {
+                Reach::Far
+            }
         }
     }
 }
@@ -623,15 +631,6 @@ impl PlayerMotion {
         judged.ok()
     }
 
-    /// The blocks this input's move can reach: the copy's box stretched by
-    /// its velocity and grown by a block.
-    fn search_box(&self) -> Aabb {
-        self.body
-            .aabb()
-            .expand(self.body.velocity)
-            .inflate([1.0, 1.0, 1.0])
-    }
-
     /// Why `input` is trusted, if it is: the player's `situation`, the
     /// blocks around the copy, a riptide spin or a crawl space.
     fn trust(
@@ -640,7 +639,7 @@ impl PlayerMotion {
         terrain: &WorldTerrain<'_, impl LayeredBlocks>,
         situation: &Situation,
     ) -> Option<Trust> {
-        let search = self.search_box();
+        let search = self.body.reach();
         let gear = situation.gear;
         let sneaking = input.input_data.contains(&Flag::Sneaking) || self.body.sneaking;
         if situation.flight {
@@ -676,7 +675,7 @@ impl PlayerMotion {
         let has = |flag| input.input_data.contains(&flag);
         self.spin = if !situation.gear.riptide || has(Flag::Stopspinattack) {
             0
-        } else if has(Flag::Startspinattack) && terrain.water_near(&self.search_box()) {
+        } else if has(Flag::Startspinattack) && terrain.water_near(&self.body.reach()) {
             RIPTIDE_INPUTS
         } else {
             self.spin.saturating_sub(1)
@@ -788,8 +787,23 @@ impl PlayerMotion {
         {
             self.body.gliding = true;
         }
-        let start = self.body.feet;
+        let before = self.body;
+        let start = before.feet;
         let changes = sim::step(&mut self.body, &controls, terrain);
+        let rise = input.pos_delta.y;
+        if let Some(why) = changes.unconfirmed
+            && let Some(velocity) =
+                authority::unconfirmed(why, &before, &self.body, claim, rise, terrain)
+        {
+            // The state from before the input, as for the other trusts: the
+            // client's flags say what became of its swim.
+            let surfaced = self.body.surfaced;
+            self.body = before;
+            let outcome = self.trusted(input, claim, Trust::Height, situation.glide);
+            self.body.velocity = velocity;
+            self.body.surfaced = surfaced;
+            return outcome;
+        }
         let moved = self.body.feet[0] != start[0] || self.body.feet[2] != start[2];
         let height = self.body.pose().height();
         let free = |feet| !authority::inside_blocks(terrain, feet, height);

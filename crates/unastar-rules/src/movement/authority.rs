@@ -32,7 +32,7 @@
 //! Positions here are the feet; every pose puts the reported position the
 //! same height above them, so the distances are those of the wire.
 
-use super::{Aabb, Body, Terrain};
+use super::{Aabb, Body, Terrain, Unconfirmed};
 
 /// Each axis this close to the copy lets the copy take the client's
 /// position.
@@ -247,6 +247,45 @@ fn length_sq(d: [f32; 3]) -> f32 {
 
 fn length(d: [f32; 3]) -> f32 {
     length_sq(d).sqrt()
+}
+
+/// The farthest down one input the simulation cannot confirm may move the
+/// copy, and the fastest it may leave it falling: about a fall's terminal
+/// speed. Not a BDS measurement: the bound of what the server takes unjudged.
+const UNCONFIRMED_FALL: f32 = 4.0;
+
+/// The velocity the copy takes, with the position `claim`, after an input
+/// whose height rests on a rule no BDS run confirms, `why`
+/// ([`super::Changes::unconfirmed`]); `None` when the input must be judged
+/// after all. `start` is the body before the input, `copy` after it, and
+/// `rise` the vertical velocity the client reports.
+///
+/// Only the height is the client's: horizontally the simulation is
+/// confirmed, so the claim may go no farther than the copy did ([`ACCEPT`]
+/// more), and the copy keeps its own velocity. The move may go down
+/// [`UNCONFIRMED_FALL`] and up [`Unconfirmed::highest_rise`], and must pass
+/// through no block.
+pub fn unconfirmed(
+    why: Unconfirmed,
+    start: &Body,
+    copy: &Body,
+    claim: [f32; 3],
+    rise: f32,
+    terrain: &impl Terrain,
+) -> Option<[f32; 3]> {
+    let moved = sub(claim, start.feet);
+    let simulated = sub(copy.feet, start.feet);
+    let farther = moved[0].hypot(moved[2]) - simulated[0].hypot(simulated[2]);
+    let path = Aabb::from_feet(start.feet, super::WIDTH, start.pose().height())
+        .expand(moved)
+        .inflate([-1.0e-5; 3]);
+    let heights = -UNCONFIRMED_FALL..=why.highest_rise();
+    let taken =
+        farther <= ACCEPT && heights.contains(&moved[1]) && !super::collides(terrain, &path);
+    taken.then(|| {
+        let rise = rise.clamp(*heights.start(), *heights.end());
+        [copy.velocity[0], rise, copy.velocity[2]]
+    })
 }
 
 /// Whether a client standing at `feet` in a box `height` tall would be

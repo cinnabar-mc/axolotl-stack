@@ -12,8 +12,11 @@
 //! is updated.
 
 use bds_sweep::scenario::{
-    Corpus, DenseVelocities, DenseVelocity, HarnessCheck, HarnessRuns, TickState, Traces, simulate,
+    Corpus, DenseVelocities, DenseVelocity, HarnessCheck, HarnessRuns, Scenario, ScenarioTrace,
+    TickState, Traces, simulate,
 };
+use unastar_rules::movement::authority::{self, Authority, Verdict};
+use unastar_rules::movement::{NETWORK_OFFSET, Unconfirmed, rest, step};
 
 /// Scenarios unastar does not simulate like BDS yet: the first tick that
 /// differs, and why.
@@ -122,21 +125,6 @@ const KNOWN_GAPS: &[(&str, u32, &str)] = &[
         "bedfit_18_9",
         18,
         "a bed's bounce is not BDS's (measured from 20 heights; no f32 formula found)",
-    ),
-    (
-        "current_diamond_jump",
-        11,
-        "jumping out of spreading water: the push as the box leaves the water is not BDS's",
-    ),
-    (
-        "current_diamond_one",
-        30,
-        "1 ULP on the velocity once the box spans four flowing blocks",
-    ),
-    (
-        "current_diamond_walk",
-        36,
-        "1 ULP on the velocity once the box spans several flowing blocks",
     ),
     (
         "powder_snow_walk_into",
@@ -353,6 +341,129 @@ fn unastar_moves_like_bds_in_every_scenario() {
                 "{}: matches BDS now; remove its known gap (tick {tick})",
                 scenario.name
             )),
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// A client that moves exactly as BDS's trace of `scenario`, judged against
+/// the server's copy as the server judges its inputs: the first input the
+/// server would correct, with how far apart the two are. `teleported` starts
+/// the copy as a teleport leaves it, taking no position until a correction.
+fn first_correction(
+    scenario: &Scenario,
+    trace: &ScenarioTrace,
+    teleported: bool,
+) -> Option<(u32, f32)> {
+    let world = scenario.world().unwrap();
+    let mut copy = scenario.start_body();
+    let mut authority = Authority::default();
+    if teleported {
+        authority.teleported();
+        assert_eq!(
+            authority.judge_rest(copy.feet, scenario.start.feet),
+            Verdict::InSync
+        );
+    }
+    rest(&mut copy, &world);
+    for (input, theirs) in scenario.tick_inputs().iter().zip(&trace.ticks) {
+        if let Some(velocity) = scenario.velocity_after(theirs.tick - 1) {
+            copy.velocity = velocity;
+        }
+        let [x, y, z] = theirs.position.0;
+        let claim = [x, y - NETWORK_OFFSET, z];
+        for (velocity, pull) in copy.velocity.iter_mut().zip(authority.take_pull()) {
+            *velocity += pull;
+        }
+        if input.glide && !copy.on_ground && !copy.gliding && !copy.in_water {
+            copy.gliding = true;
+        }
+        let start = copy;
+        let changes = step(&mut copy, &input.controls, &world);
+        let apart = [0, 1, 2].map(|axis| claim[axis] - copy.feet[axis]);
+        // The velocity the client reports: BDS's where a correction shows
+        // it, else the copy's with the two moves' difference.
+        let velocity = theirs.velocity.map_or_else(
+            || [0, 1, 2].map(|axis| copy.velocity[axis] + apart[axis]),
+            |velocity| velocity.0,
+        );
+        let taken = if !start.surroundings_confirmed(&world) {
+            Some(velocity)
+        } else {
+            changes.unconfirmed.and_then(|why| {
+                authority::unconfirmed(why, &start, &copy, claim, velocity[1], &world)
+            })
+        };
+        if let Some(velocity) = taken {
+            copy.feet = claim;
+            copy.velocity = velocity;
+            authority.synced();
+            continue;
+        }
+        let moved = copy.feet[0] != start.feet[0] || copy.feet[2] != start.feet[2];
+        let height = copy.pose().height();
+        let verdict = authority.judge(&mut copy, claim, moved, |feet| {
+            !authority::inside_blocks(&world, feet, height)
+        });
+        if matches!(verdict, Verdict::Correct | Verdict::Rejected) {
+            let apart = apart.iter().map(|d| d * d).sum::<f32>().sqrt();
+            return Some((theirs.tick, apart));
+        }
+    }
+    None
+}
+
+/// The simulation leaves a height unconfirmed (so not judged) only in the
+/// scenarios of a swimmer reaching the surface: not in the bubble columns BDS
+/// ran, nor in any other movement a trace shows.
+#[test]
+fn only_surfacing_swims_are_unconfirmed() {
+    let corpus = Corpus::parse(include_str!("../../../tools/movement-diff/corpus.json")).unwrap();
+    for scenario in &corpus.scenarios {
+        let world = scenario.world().unwrap();
+        let mut body = scenario.start_body();
+        rest(&mut body, &world);
+        let mut unconfirmed = None;
+        for (tick, input) in (1u32..).zip(scenario.tick_inputs()) {
+            if let Some(velocity) = scenario.velocity_after(tick - 1) {
+                body.velocity = velocity;
+            }
+            if input.glide && !body.on_ground && !body.gliding && !body.in_water {
+                body.gliding = true;
+            }
+            let changes = step(&mut body, &input.controls, &world);
+            unconfirmed = unconfirmed.or(changes.unconfirmed);
+        }
+        // `surface_swim_d3_p20_l20` ends before it gets there.
+        let surfacing = (scenario.name.starts_with("surface_swim_")
+            && scenario.name != "surface_swim_d3_p20_l20")
+            || scenario.name == "water_sprint_swim";
+        assert_eq!(
+            unconfirmed,
+            surfacing.then_some(Unconfirmed::Swim),
+            "{}",
+            scenario.name
+        );
+    }
+}
+
+/// The server never corrects a player who moves as BDS moved it, in any
+/// scenario, the known gaps included: what the simulation does not get right
+/// must be trusted or stay within what the authority takes.
+#[test]
+fn a_player_moving_as_bds_did_is_never_corrected() {
+    let corpus = Corpus::parse(include_str!("../../../tools/movement-diff/corpus.json")).unwrap();
+    let bds = bds_traces();
+    let mut failures = Vec::new();
+    for scenario in &corpus.scenarios {
+        for teleported in [false, true] {
+            let trace = &bds.scenarios[&scenario.name];
+            if let Some((tick, apart)) = first_correction(scenario, trace, teleported) {
+                failures.push(format!(
+                    "{} (teleported: {teleported}): corrected at tick {tick}, {apart} blocks apart",
+                    scenario.name
+                ));
+            }
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));

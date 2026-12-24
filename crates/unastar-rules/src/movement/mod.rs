@@ -92,7 +92,9 @@ const SPRINT_WALL_ANGLE: f32 = std::f32::consts::FRAC_PI_4;
 const SPRINT_TAP: u8 = 7;
 /// A current's push a tick ([`push_by_current`]).
 const CURRENT: f32 = 0.014;
-/// Bubble columns' pushes and their limits ([`bubble_columns`]).
+/// Bubble columns' pushes and their limits ([`bubble_columns`]). BDS 1.26.51
+/// was measured at the -0.3 alone: 0.7, 1.8 and -0.9 are Java's, never
+/// reached in the 8 blocks of the measured columns.
 const BUBBLE_UP: f32 = 0.06;
 const BUBBLE_UP_MAX: f32 = 0.7;
 const BUBBLE_UP_TOP: f32 = 0.1;
@@ -100,6 +102,16 @@ const BUBBLE_UP_TOP_MAX: f32 = 1.8;
 const BUBBLE_DOWN: f32 = 0.03;
 const BUBBLE_DOWN_MAX: f32 = 0.3;
 const BUBBLE_DOWN_TOP_MAX: f32 = 0.9;
+/// The fastest a body moved up (or down) in the BDS runs when a column's
+/// block, or its top block, pushed it. Past these no run shows the push or
+/// its limit, so the input is not judged ([`Changes::unconfirmed`]).
+const BUBBLE_UP_SEEN: f32 = 0.637_574_85;
+const BUBBLE_UP_TOP_SEEN: f32 = 0.673_758_4;
+const BUBBLE_DOWN_SEEN: f32 = 0.3;
+const BUBBLE_DOWN_TOP_SEEN: f32 = 0.275_015_98;
+/// How far over a swimmer's feet its head is: it steers up only while the
+/// block there holds water.
+const SWIM_HEAD: f32 = 0.9;
 /// A body standing up into blocks less deep than this on x or z is pushed
 /// out of them ([`room_to_stand`]).
 const STAND_PUSH: f32 = 0.01;
@@ -520,6 +532,10 @@ pub struct Body {
     pub vertical_collision: bool,
     /// The last move hit a wall that ends a sprint ([`wall_stops_sprint`]).
     pub sprint_blocked: bool,
+    /// The body swam up to the surface and may still swim or sprint there:
+    /// when BDS ends that swim, its steering and the water's drag is not
+    /// fitted ([`surfaced`]).
+    pub surfaced: bool,
     /// The box the last move left, with the feet and pose it was left at.
     /// Moves translate the box and the feet are its centre, so a box rebuilt
     /// from the rounded feet differs by an ULP; BDS keeps the box.
@@ -552,6 +568,7 @@ impl Body {
             horizontal_collision: false,
             vertical_collision: false,
             sprint_blocked: false,
+            surfaced: false,
             swept: None,
         }
     }
@@ -599,6 +616,21 @@ impl Body {
             Some((aabb, feet, pose)) if feet == self.feet && pose == self.pose() => aabb,
             _ => Aabb::from_feet(self.feet, WIDTH, self.pose().height()),
         }
+    }
+
+    /// The space the next move can reach: the box stretched by the velocity
+    /// and grown by a block.
+    pub fn reach(&self) -> Aabb {
+        self.aabb().expand(self.velocity).inflate([1.0; 3])
+    }
+
+    /// Whether BDS runs confirmed every block that can act on the next move
+    /// ([`Block::confirmed`]): those in [`Body::reach`] and the layer under
+    /// it. The server judges only such moves.
+    pub fn surroundings_confirmed(&self, terrain: &impl Terrain) -> bool {
+        let (mut min, max) = self.reach().block_range();
+        min[1] -= 1;
+        !blocks_in(terrain, (min, max), |block| !block.confirmed())
     }
 
     /// The box the body would have standing up where it is, less the
@@ -657,6 +689,33 @@ pub struct Changes {
     pub jumped: bool,
     /// The chunks around the body are not loaded: it stayed put.
     pub frozen: bool,
+    /// The body's height or vertical velocity after this input rests on a
+    /// rule no BDS run confirms: nobody may be corrected to it
+    /// ([`authority::unconfirmed`]).
+    pub unconfirmed: Option<Unconfirmed>,
+}
+
+/// A rule for the height of a body that no BDS run confirms.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Unconfirmed {
+    /// A bubble column's push outside the speeds and shapes measured
+    /// ([`bubble_columns`]).
+    BubbleColumn,
+    /// A swimmer at the surface ([`surfaced`]), or one holding the jump key:
+    /// every swimmer BDS ran swam without it.
+    Swim,
+}
+
+impl Unconfirmed {
+    /// The most the server lets such a body rise in an input unjudged: in a
+    /// column its highest limit, 1.8; a swimmer 0.5, over the 0.4 of one
+    /// looking straight up with the jump key held. Not BDS measurements.
+    pub fn highest_rise(self) -> f32 {
+        match self {
+            Unconfirmed::BubbleColumn => BUBBLE_UP_TOP_MAX,
+            Unconfirmed::Swim => 0.5,
+        }
+    }
 }
 
 /// Apply this tick's controls to the body's movement state (sprint, sneak,
@@ -855,12 +914,17 @@ pub fn step(body: &mut Body, controls: &Controls, terrain: &impl Terrain) -> Cha
     let liquid_box = body.water_box();
     body.in_water = water(terrain, &liquid_box);
     body.in_lava = !body.in_water && any_block(terrain, &liquid_box, Block::lava);
+    body.surfaced = surfaced(body, terrain);
     if body.gliding && (body.on_ground || body.in_water) {
         body.gliding = false;
         changes.stopped_gliding = true;
     }
     let y = body.feet[1];
-    push_by_current(body, terrain);
+    // Only a body in water is pushed (BDS 1.26.51, `current_diamond_jump`
+    // tick 13: a jump that took the box out of the water is not).
+    if body.in_water {
+        push_by_current(body, terrain);
+    }
     if body.in_water {
         let swim = Swim {
             steering: body.swimming && !changes.stopped_swimming,
@@ -884,7 +948,14 @@ pub fn step(body: &mut Body, controls: &Controls, terrain: &impl Terrain) -> Cha
             body.velocity[axis] = 0.0;
         }
     }
-    bubble_columns(body, terrain);
+    let columns_confirmed = bubble_columns(body, terrain);
+    changes.unconfirmed = if !columns_confirmed {
+        Some(Unconfirmed::BubbleColumn)
+    } else if body.surfaced || (body.swimming && controls.jump) {
+        Some(Unconfirmed::Swim)
+    } else {
+        None
+    };
     if !controls.jump {
         body.jump_delay = 0;
     } else if body.jump_delay > 0 {
@@ -904,23 +975,52 @@ pub fn rest(body: &mut Body, terrain: &impl Terrain) {
     bubble_columns(body, terrain);
 }
 
+/// Whether a swimmer is at the surface, where no candidate for BDS's rules
+/// fits the `surface_swim_*` runs: from the first input its head is out of
+/// the water, until it sprints no more, stands with its eyes out of the
+/// water, leaves the water behind or dives until there is water a block over
+/// its eyes. Not only until its eyes are under: BDS does not swim again at
+/// once (`surface_swim_d2_p70_l20`, falling back in, sinks through ticks 48
+/// and 49 with its eyes under).
+fn surfaced(body: &Body, terrain: &impl Terrain) -> bool {
+    let water_over = |height| block_over_feet(body, terrain, height).water();
+    let up = body.surfaced || (body.swimming && !water_over(SWIM_HEAD));
+    up && body.sprinting
+        && (!body.on_ground || water_over(EYE_HEIGHT))
+        && !water_over(EYE_HEIGHT + 1.0)
+        && water(terrain, &body.reach())
+}
+
 /// The height of a liquid's surface in its block: a source's and a falling
 /// liquid's 8/9, a flowing one's `(8 - depth) / 9`.
-fn liquid_height(liquid: LiquidState) -> f32 {
+fn liquid_height(liquid: LiquidState) -> f64 {
     let amount = if liquid.depth >= 8 {
         8
     } else {
         8 - liquid.depth
     };
-    f32::from(amount) / 9.0
+    f64::from(amount) / 9.0
 }
 
 /// The direction water flows in at `pos`: towards the lower neighbours,
-/// each weighted by how much lower it is (a neighbour without water that
-/// does not stop a body counts by the water under it), normalised.
+/// each weighted by how much lower it is, normalised. Worked out in `f64`
+/// and rounded once normalised (BDS 1.26.51, `current_diamond_one`,
+/// `current_diamond_walk` and `current_diamond_jump` match only this way; in
+/// `f32` their velocities are an ULP off).
+///
+/// A neighbour without water that does not stop a body counts by the water
+/// under it. No BDS run shows that for a player: every neighbour in the
+/// `current_*` scenarios holds water or is glass.
+///
+/// `unastar`'s item physics has the same rule (`liquid_flow`), with two
+/// differences that keep them apart: it asks the block data whether a dry
+/// neighbour blocks a flow, where this asks for its collision boxes
+/// ([`Terrain`] has no such fact, and no run tells the two apart for a
+/// player), and it has the downward pull of falling liquids, near which a
+/// player is not judged ([`Block::confirmed`]).
 fn water_flow(terrain: &impl Terrain, pos: [i32; 3], own: LiquidState) -> [f32; 2] {
     let height = liquid_height(own);
-    let (mut x, mut z) = (0.0f32, 0.0f32);
+    let (mut x, mut z) = (0.0f64, 0.0f64);
     for (dx, dz) in [(0, -1), (1, 0), (0, 1), (-1, 0)] {
         let side = [pos[0] + dx, pos[1], pos[2] + dz];
         let neighbour = terrain.block(side);
@@ -943,22 +1043,25 @@ fn water_flow(terrain: &impl Terrain, pos: [i32; 3], own: LiquidState) -> [f32; 
                 }
             }
         };
-        x += dx as f32 * step;
-        z += dz as f32 * step;
+        x += f64::from(dx) * step;
+        z += f64::from(dz) * step;
     }
     let length = (x * x + z * z).sqrt();
     if length < 1.0e-4 {
         [0.0, 0.0]
     } else {
-        [x / length, z / length]
+        [(x / length) as f32, (z / length) as f32]
     }
 }
 
 /// A current pushes the velocity 0.014 along the sum of the flows of the
-/// water blocks the box is in, before the move (BDS 1.26.51,
-/// `current_stand`, `current_walk_up`, `current_source_edge`: 0.014 a tick
-/// along a channel, on its source too; `current_diamond_four`: 0.014
-/// diagonally across four blocks whose flows differ).
+/// water blocks the box is in, before the move, however low their water:
+/// a box above the surface of a block it reaches into is still pushed by it
+/// (BDS 1.26.51, `current_stand`, `current_walk_up`, `current_source_edge`:
+/// 0.014 a tick along a channel, on its source too; `current_diamond_four`:
+/// 0.014 diagonally across four blocks whose flows differ;
+/// `current_diamond_jump` tick 11: a jumper over the water's surface). The
+/// order the blocks are summed in shows in none of these.
 fn push_by_current(body: &mut Body, terrain: &impl Terrain) {
     let bb = body.aabb().inflate([-0.001; 3]);
     let (min, max) = bb.block_range();
@@ -972,13 +1075,9 @@ fn push_by_current(body: &mut Body, terrain: &impl Terrain) {
                 if liquid.kind != LiquidKind::Water {
                     continue;
                 }
-                let above = terrain.block([x, y + 1, z]).water();
-                let top = y as f32 + if above { 1.0 } else { liquid_height(liquid) };
-                if top >= bb.min[1] {
-                    let [fx, fz] = water_flow(terrain, [x, y, z], liquid);
-                    flow[0] += fx;
-                    flow[1] += fz;
-                }
+                let [fx, fz] = water_flow(terrain, [x, y, z], liquid);
+                flow[0] += fx;
+                flow[1] += fz;
             }
         }
     }
@@ -998,7 +1097,14 @@ fn push_by_current(body: &mut Body, terrain: &impl Terrain) {
 /// blocks of an upward column gains 0.18 a tick after the water's drag and
 /// sink, 0.22 with the top one; a sinking one falls 0.3 a tick, and lies on
 /// the bottom at -0.065, the water's -0.005 and two blocks' 0.03).
-fn bubble_columns(body: &mut Body, terrain: &impl Terrain) {
+///
+/// Whether the BDS runs show every push: a body in one column of blocks,
+/// with a column or air above each, no faster than they moved
+/// ([`BUBBLE_UP_SEEN`] and the other three). A taller column, a fall into
+/// one, or columns side by side go beyond them.
+fn bubble_columns(body: &mut Body, terrain: &impl Terrain) -> bool {
+    let mut confirmed = true;
+    let mut column = None;
     // Blocks the box overlaps, not those it only touches
     // (`bubble_up_from_104_2`: a box ending on a block's bottom is not
     // pushed by it).
@@ -1009,8 +1115,17 @@ fn bubble_columns(body: &mut Body, terrain: &impl Terrain) {
                 let BlockKind::BubbleColumn { down } = terrain.block([x, y, z]).kind else {
                     continue;
                 };
-                let top = terrain.block([x, y + 1, z]).kind == BlockKind::Air;
+                let above = terrain.block([x, y + 1, z]).kind;
+                let top = above == BlockKind::Air;
                 let v = &mut body.velocity[1];
+                confirmed &= *column.get_or_insert([x, z]) == [x, z]
+                    && (top || matches!(above, BlockKind::BubbleColumn { .. }))
+                    && match (down, top) {
+                        (false, false) => *v <= BUBBLE_UP_SEEN,
+                        (false, true) => *v <= BUBBLE_UP_TOP_SEEN,
+                        (true, false) => *v >= -BUBBLE_DOWN_SEEN,
+                        (true, true) => *v >= -BUBBLE_DOWN_TOP_SEEN,
+                    };
                 *v = match (down, top) {
                     (false, false) => (*v + BUBBLE_UP).min(BUBBLE_UP_MAX),
                     (false, true) => (*v + BUBBLE_UP_TOP).min(BUBBLE_UP_TOP_MAX),
@@ -1020,6 +1135,7 @@ fn bubble_columns(body: &mut Body, terrain: &impl Terrain) {
             }
         }
     }
+    confirmed
 }
 
 /// After the move: end a stopping swim.
@@ -1098,14 +1214,17 @@ fn on_honey(body: &Body, terrain: &impl Terrain) -> bool {
 /// Whether the block at the eyes ([`EYE_HEIGHT`] above the feet) holds
 /// water: the whole block counts, whatever the water's level.
 fn eyes_in_water(body: &Body, terrain: &impl Terrain) -> bool {
+    block_over_feet(body, terrain, EYE_HEIGHT).water()
+}
+
+/// The block `height` over the feet.
+fn block_over_feet(body: &Body, terrain: &impl Terrain, height: f32) -> Block {
     let [x, y, z] = body.feet;
-    terrain
-        .block([
-            x.floor() as i32,
-            (y + EYE_HEIGHT).floor() as i32,
-            z.floor() as i32,
-        ])
-        .water()
+    terrain.block([
+        x.floor() as i32,
+        (y + height).floor() as i32,
+        z.floor() as i32,
+    ])
 }
 
 /// Whether the block the feet are in is climbable (a ladder or vines).
@@ -1373,16 +1492,7 @@ fn water_tick(body: &mut Body, controls: &Controls, terrain: &impl Terrain, swim
         // the first swimming tick's bits).
         let look_y = look_vector(controls)[1];
         let rate = if look_y < -0.2 { 0.085 } else { 0.06 };
-        let head = [
-            body.feet[0].floor() as i32,
-            (body.feet[1] + 0.9).floor() as i32,
-            body.feet[2].floor() as i32,
-        ];
-        let under = Aabb {
-            min: head.map(|v| v as f32),
-            max: head.map(|v| v as f32 + 1.0),
-        };
-        if look_y <= 0.0 || controls.jump || water(terrain, &under.inflate([-0.01; 3])) {
+        if look_y <= 0.0 || controls.jump || block_over_feet(body, terrain, SWIM_HEAD).water() {
             body.velocity[1] += (look_y - body.velocity[1]) * rate;
         }
     }

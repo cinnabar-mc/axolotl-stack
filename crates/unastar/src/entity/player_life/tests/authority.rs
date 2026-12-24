@@ -933,6 +933,60 @@ fn situations_the_simulation_does_not_cover_are_trusted() {
     }
 }
 
+/// A bubble column pushes a rider at 0.9 a tick faster than any BDS run
+/// shows, so the copy takes the height it reports, and nothing else: a claim
+/// a block to the side is judged.
+#[test]
+fn a_bubble_column_ride_past_the_measured_speed_is_taken_by_its_height() {
+    use crate::server::game::types::BlockRegistryResource;
+    let ride = |aside: f64| {
+        let mut h = harness(Difficulty::Easy);
+        let start = h.feet();
+        h.put(start);
+        let column = h
+            .world()
+            .resource::<BlockRegistryResource>()
+            .0
+            .default_state_id_by_name("minecraft:bubble_column")
+            .unwrap();
+        for y in 0..12 {
+            h.set_block(start.floor().as_ivec3() + IVec3::Y * y, column);
+        }
+        let player = h.player;
+        h.world()
+            .get_mut::<PlayerMotion>(player)
+            .unwrap()
+            .body
+            .velocity[1] = 0.9;
+        let claim = start + DVec3::new(aside, 1.0, 0.0);
+        let position = reported(claim);
+        h.route(PlayerAuthInputPacket {
+            position: Vec3 {
+                x: position.x as f32,
+                y: position.y as f32,
+                z: position.z as f32,
+            },
+            pos_delta: Vec3 {
+                x: 0.0,
+                y: 1.1,
+                z: 0.0,
+            },
+            ..Default::default()
+        });
+        h.tick();
+        let sent = corrections(h.drain()).len();
+        let rise = h.world().get::<PlayerMotion>(player).unwrap().body.velocity[1];
+        (judgement(&mut h), sent, copy_feet(&mut h) - claim, rise)
+    };
+    let (judged, sent, apart, rise) = ride(0.0);
+    assert_eq!(judged, Judgement::Trusted(Trust::Height));
+    assert_eq!((sent, rise), (0, 1.1));
+    assert!(apart.length() < 1.0e-4, "{apart} from the claim");
+    let (judged, sent, ..) = ride(1.0);
+    assert_eq!(judged, Judgement::Judged(Verdict::Correct));
+    assert_eq!(sent, 1);
+}
+
 /// The copy reads both block layers: the water of a waterlogged block (in
 /// the second layer) is water to it, as to the sweep client; flowing water
 /// and flowing lava are not supported (a current pushes), sources of water

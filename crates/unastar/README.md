@@ -124,18 +124,27 @@ A client can seek these out, so they cover about one tick of movement (1.5
 blocks horizontally, 4 vertically) and never pass through a block the
 simulation reproduces; beyond that the copy judges the input:
 - inputs near blocks with movement rules the simulation does not reproduce
-  yet: flowing water and lava, bubble columns, beds and powder snow
-  (`MotionTable`, both block layers; `Block::confirmed`). Ladders, vines and
-  the climbing plants, scaffolding, sweet berry bushes, honey, soul sand,
-  slime, cobwebs, ice and lava sources are judged: the movement differential
-  (`tools/movement-diff`) matches BDS on them bit for bit;
+  yet: falling water, flowing lava, beds and powder snow (`MotionTable`, both
+  block layers; `Block::confirmed`). Water sources and flowing water, bubble
+  columns, ladders, vines and the climbing plants, scaffolding, sweet berry
+  bushes, honey, soul sand, slime, cobwebs, ice and lava sources are judged:
+  the movement differential (`tools/movement-diff`) matches BDS on them;
 - depth strider near water, swift sneak while sneaking, soul speed near soul
   sand or soil;
 - a riptide trident's spin started in water, for at most 20 inputs (up to 4
   blocks per axis);
 - a crawl space at the copy's feet.
 
-Two more cases are covered:
+Three more cases are covered:
+- Where the simulation moves the copy by a rule no BDS run confirms
+  (`Changes::unconfirmed`), the client's height and vertical speed are taken
+  (up to 4 blocks down an input, 1.8 up in a column, 0.5 up swimming) and its
+  horizontal move is still bounded by the simulation's. That is a swimmer
+  holding the jump key; a swimmer at the surface, from the input its head
+  leaves the water until it sprints no more, stands or dives; and a body in a
+  bubble column faster than the BDS runs show (0.638 a tick
+  up, 0.674 in the top block, 0.3 down, 0.275 in the top block), in two
+  columns side by side, or in one with neither a column nor air above it.
 - A client only slower than the copy's simulation of its keys is taken (no
   farther horizontally, level vertically). This covers an item in use and a
   sprint key held at 6 food or less. It does not apply while a knockback plays
