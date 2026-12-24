@@ -338,23 +338,11 @@ mod tests {
         h.world().get::<MainInventory>(player).unwrap().0.slots()[index].clone()
     }
 
-    /// Makes `player` a viewer of the harness chunk so level sounds reach it.
-    fn view_chunk(h: &mut Harness, player: Entity) {
-        let world = h.world();
-        let chunk = world
-            .resource::<crate::world::ecs::ChunkManager>()
-            .get_by_coords(0, 0)
-            .unwrap();
-        let mut viewers = crate::world::ecs::ChunkViewers::default();
-        viewers.insert(player);
-        world.entity_mut(chunk).insert(viewers);
-    }
-
     #[test]
     fn giving_wheat_matches_bds() {
         let mut h = Harness::new();
         let op = h.player("BDSExtractor", true);
-        view_chunk(&mut h, op);
+        h.view_chunk(op);
         assert_eq!(
             h.run(op, "/give @s wheat 64"),
             CommandOutput::success(

@@ -46,14 +46,16 @@ fn the_measured_names_match_the_bds_pick_capture_byte_for_byte() {
     assert_eq!(ours, slot_zero);
 }
 
-struct Pick {
+/// A server with one player for pick tests (block picks too,
+/// `super::super::pick`).
+pub(in crate::server::game::inventory) struct Pick {
     server: GameServer,
     player: Entity,
     rx: mpsc::Receiver<McpePacket>,
 }
 
 impl Pick {
-    fn new(mode: GameMode) -> Self {
+    pub(in crate::server::game::inventory) fn new(mode: GameMode) -> Self {
         let mut server = GameServer::with_config(ServerConfig {
             world: crate::world::WorldConfig::void_spawn_platform(1),
             ..ServerConfig::default()
@@ -78,16 +80,83 @@ impl Pick {
 
     /// Picks `actor_id` and returns the pick packets the player got.
     fn pick(&mut self, actor_id: i64, with_data: bool) -> Vec<McpePacketData> {
+        self.request(InventoryAction::ActorPick(ActorPickRequestPacket {
+            actor_id,
+            max_slots: 9,
+            with_data,
+        }))
+    }
+
+    /// Picks the block at `at` and returns the pick packets the player got.
+    pub(in crate::server::game::inventory) fn block(
+        &mut self,
+        at: glam::IVec3,
+        with_data: bool,
+    ) -> Vec<McpePacketData> {
+        self.request(InventoryAction::BlockPick(
+            jolyne::valentine::BlockPickRequestPacket {
+                position: jolyne::valentine::BlockPos {
+                    x: at.x,
+                    y: at.y,
+                    z: at.z,
+                },
+                with_data,
+                max_slots: 9,
+            },
+        ))
+    }
+
+    /// Puts `block` two blocks beside the player, on stone, without block
+    /// updates, and returns its position.
+    pub(in crate::server::game::inventory) fn place(&mut self, block: &str) -> glam::IVec3 {
+        use crate::server::game::blocks::{block_at, write_block};
+        let at = glam::IVec3::new(2, 16, 0);
+        // The platform's chunks are generated on worker threads.
+        for _ in 0..400 {
+            if block_at(self.server.ecs.world(), (at.x, at.y, at.z)).is_some() {
+                break;
+            }
+            self.server.tick();
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        let registry = crate::registry::BlockRegistry::vanilla();
+        let world = self.server.ecs.world_mut();
+        for (at, block) in [(at - glam::IVec3::Y, "minecraft:stone"), (at, block)] {
+            let state = registry.default_state_id_by_name(block).unwrap();
+            write_block(world, at, state, false);
+            assert_eq!(block_at(world, (at.x, at.y, at.z)), Some(state), "{block}");
+        }
+        at
+    }
+
+    /// Replaces the player's main inventory: `(slot, stack)`.
+    pub(in crate::server::game::inventory) fn set_inventory(
+        &mut self,
+        slots: &[(usize, ItemStack)],
+    ) {
+        let world = self.server.ecs.world_mut();
+        let mut inventory = world
+            .get_mut::<crate::entity::components::MainInventory>(self.player)
+            .unwrap();
+        for index in 0..inventory.0.size() {
+            inventory.0.set_item(index, ItemStack::empty()).unwrap();
+        }
+        for (slot, stack) in slots {
+            inventory
+                .0
+                .set_item(*slot, stack.clone().into_slot())
+                .unwrap();
+        }
+    }
+
+    /// Queues `action` and returns the pick packets the next tick sends.
+    fn request(&mut self, action: InventoryAction) -> Vec<McpePacketData> {
         while self.rx.try_recv().is_ok() {}
         let world = self.server.ecs.world_mut();
-        world.resource_mut::<InventoryPacketQueue>().0.push((
-            self.player,
-            InventoryAction::ActorPick(ActorPickRequestPacket {
-                actor_id,
-                max_slots: 9,
-                with_data,
-            }),
-        ));
+        world
+            .resource_mut::<InventoryPacketQueue>()
+            .0
+            .push((self.player, action));
         self.server.tick();
         std::iter::from_fn(|| self.rx.try_recv().ok())
             .map(|packet| packet.data)
@@ -216,16 +285,7 @@ fn a_survival_pick_selects_the_egg_the_player_has_like_bds() {
             .0;
         ItemStack::new(items.item_type("minecraft:cow_spawn_egg").unwrap(), 1)
     };
-    let put = |pick: &mut Pick, slot: usize| {
-        let world = pick.server.ecs.world_mut();
-        let mut inventory = world
-            .get_mut::<crate::entity::components::MainInventory>(pick.player)
-            .unwrap();
-        for index in 0..inventory.0.size() {
-            inventory.0.set_item(index, ItemStack::empty()).unwrap();
-        }
-        inventory.0.set_item(slot, egg.clone().into_slot()).unwrap();
-    };
+    let put = |pick: &mut Pick, slot: usize| pick.set_inventory(&[(slot, egg.clone())]);
     let check = |sent: &[McpePacketData], gui: &str, hotbar: &str, slot: usize| {
         let [
             McpePacketData::GuiDataPickItemPacket(name),

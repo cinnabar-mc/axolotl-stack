@@ -17,7 +17,13 @@
 //!   `docs/quirks/bds.md`); `slot.armor.body` and the ender chest answer
 //!   success too;
 //! - a block that holds no container answers
-//!   `commands.replaceitem.noContainer ["Pos(x,y,z)"]`.
+//!   `commands.replaceitem.noContainer ["Pos(x,y,z)"]`;
+//! - a player gets its whole inventory after a hotbar, inventory or main hand
+//!   slot, only the slot after an armour piece, only the offhand window after
+//!   the offhand, and nothing after a refused item, the ender chest or
+//!   `slot.armor.body`;
+//! - an item put on makes its equip sound one tick later
+//!   ([`play_equip_sound`]), but not when the slot held the same stack.
 //!
 //! [INFERENCE] Mobs take any item in their armour and hand slots and refuse
 //! the player-only slots; the other player-only slots (`slot.saddle`,
@@ -29,9 +35,13 @@ use crate::command::prelude::*;
 use crate::entity::components::{
     ArmourInventory, EnderChestInventory, HeldSlot, MainInventory, OffhandSlot, Player,
 };
+use crate::entity::geometry::{eye_position, feet_position};
 use crate::entity::mob::MobKind;
 use crate::entity::mob::gear::{GearSlot, MobEquipment};
+use crate::entity::mob::life::anger::head;
+use crate::entity::mob::net::sound::{body_centre, queue_synced_sound};
 use crate::item::ItemStack;
+use glam::DVec3;
 
 arg_enum! {
     /// Captured `EntityEquipmentSlot`.
@@ -351,23 +361,36 @@ fn replace_player(
         return Ok(false);
     }
     let stack = item.stack.clone();
+    // BDS keeps a stack that is replaced by its equal (its network ID stays).
+    let changed = current.as_ref() != Some(&stack);
     match slot {
         PlayerSlot::Main(i) => {
             if let Some(mut main) = ctx.world.get_mut::<MainInventory>(player) {
                 let _ = main.0.set_item(i, stack);
             }
+            crate::server::game::send_inventory_contents(ctx.world, player);
         }
         PlayerSlot::Armour(i) => {
             // Measured: head takes any item; chest, legs and feet refuse
             // anything but matching armour and still answer success.
-            let accepted = i == 0 || crate::item::equipment::accepts_armour(&stack, i);
-            if accepted && let Some(mut armour) = ctx.world.get_mut::<ArmourInventory>(player) {
+            if i != 0 && !crate::item::equipment::accepts_armour(&stack, i) {
+                return Ok(true);
+            }
+            if changed && let Some(mut armour) = ctx.world.get_mut::<ArmourInventory>(player) {
                 let _ = armour.inventory_mut().set_item(i, stack);
+            }
+            crate::server::game::send_armour_slot(ctx.world, player, i);
+            if changed {
+                play_equip_sound(ctx.world, player, GearSlot::ARMOUR[i], &item.stack);
             }
         }
         PlayerSlot::Offhand => {
-            if let Some(mut offhand) = ctx.world.get_mut::<OffhandSlot>(player) {
+            if changed && let Some(mut offhand) = ctx.world.get_mut::<OffhandSlot>(player) {
                 offhand.0 = stack;
+            }
+            crate::server::game::send_offhand(ctx.world, player);
+            if changed {
+                play_equip_sound(ctx.world, player, GearSlot::Offhand, &item.stack);
             }
         }
         PlayerSlot::EnderChest(i) => {
@@ -377,8 +400,34 @@ fn replace_player(
         }
         PlayerSlot::None => {}
     }
-    crate::server::game::send_inventory_contents(ctx.world, player);
     Ok(true)
+}
+
+/// Where BDS plays the sound of an item put on in `slot`. Measured for a
+/// player: 0.1 below the eyes for the head, the feet for the feet and 0.9
+/// above the feet for the others; for a mob's head, at its eye height.
+/// [INFERENCE] A mob's other slots sound where a player's do: its feet, or
+/// the middle of its body.
+fn equip_sound_at(world: &World, actor: Entity, slot: GearSlot) -> Option<DVec3> {
+    let player = world.get::<Player>(actor).is_some();
+    match slot {
+        GearSlot::Head if player => eye_position(world, actor).map(|eye| eye - DVec3::Y * 0.1),
+        GearSlot::Head => head(world, actor),
+        GearSlot::Feet => feet_position(world, actor),
+        _ if player => feet_position(world, actor).map(|feet| feet + DVec3::Y * 0.9),
+        _ => body_centre(world, actor),
+    }
+}
+
+/// The equip sound of `stack` put on in `slot` of `actor`, on the next tick
+/// as BDS sends it; an item without one is silent.
+fn play_equip_sound(world: &mut World, actor: Entity, slot: GearSlot, stack: &ItemStack) {
+    let Some(sound) = stack.item().and_then(|item| item.equipment.equip_sound) else {
+        return;
+    };
+    if let Some(at) = equip_sound_at(world, actor, slot) {
+        queue_synced_sound(world, Some(actor), at, sound, -1);
+    }
 }
 
 /// Returns `false` for a slot mobs do not have or `keep` over an item.
@@ -405,7 +454,11 @@ fn replace_mob(
     if mode == ReplaceMode::Keep && !equipment.get(gear).is_empty() {
         return false;
     }
+    let changed = equipment.get(gear) != &item.stack;
     equipment.set(gear, item.stack.clone(), false);
+    if changed && gear != GearSlot::Mainhand {
+        play_equip_sound(world, mob, gear, &item.stack);
+    }
     true
 }
 
@@ -413,10 +466,88 @@ fn replace_mob(
 /// (`crates/bds-extractor/captures/1.26.51/operator-commands`).
 #[cfg(test)]
 mod bds_capture {
-    use crate::command::exec::evidence::Replay;
+    use super::*;
+    use crate::command::exec::evidence::{Replay, segment};
+    use crate::entity::mob::net::sound::flush_synced_sounds;
+    use jolyne::valentine::{
+        CerealizerNetworkItemStackDescriptorSerializedData as WireItem, McpePacketData,
+    };
 
     #[test]
     fn replaceitem_matches_the_bds_capture() {
         Replay::new().assert_segment("replaceitem", &[]);
+    }
+
+    /// The inventory and sound packets among `packets`, in order, without
+    /// what each server numbers itself: stack network IDs and actor IDs.
+    fn comparable(packets: &[McpePacketData]) -> Vec<McpePacketData> {
+        let unnumbered = |item: &mut WireItem| {
+            item.net_id_variant = item.net_id_variant.map(|_| 0);
+        };
+        packets
+            .iter()
+            .cloned()
+            .filter_map(|mut packet| {
+                match &mut packet {
+                    McpePacketData::InventoryContentPacket(content) => {
+                        content.slots.iter_mut().for_each(unnumbered);
+                    }
+                    McpePacketData::InventorySlotPacket(slot) => unnumbered(&mut slot.item),
+                    McpePacketData::LevelSoundEventPacket(sound) => sound.actor_unique_id = 0,
+                    McpePacketData::PlayerHotbarPacket(_) => {}
+                    _ => return None,
+                }
+                Some(packet)
+            })
+            .collect()
+    }
+
+    /// Every `/replaceitem` line sends the player BDS's inventory packets and
+    /// equip sounds, and nothing where BDS sent nothing.
+    #[test]
+    fn replaceitem_sends_the_slots_and_sounds_bds_sends() {
+        const COW: &str = "/replaceitem entity @e[type=cow,r=16] slot.armor.head 0 diamond_helmet";
+        let mut replay = Replay::new();
+        let player = replay.player;
+        replay.h.view_chunk(player);
+        let (mut inventories, mut sounds) = (0, 0);
+        for captured in segment("replaceitem") {
+            let line = match captured.command.as_str() {
+                // BDS's cow was an adult; one in twenty of ours is a calf.
+                "/summon cow 4 200 4" => "/summon cow 4 200 4 0 0 minecraft:spawn_adult",
+                line => line,
+            };
+            let (output, _) = replay.step(line);
+            assert_eq!(
+                output.is_success(),
+                captured.output().is_some_and(|output| output.is_success()),
+                "{line}"
+            );
+            // The step moved the clock on: a sound due next tick is sent.
+            flush_synced_sounds(replay.h.world());
+            let ours = comparable(&replay.h.sent(player));
+            if !captured.command.starts_with("/replaceitem") {
+                continue;
+            }
+            let mut theirs = comparable(&captured.packets);
+            for packet in &mut theirs {
+                match packet {
+                    McpePacketData::LevelSoundEventPacket(sound) => {
+                        sounds += 1;
+                        // BDS's cow sounds at its snout, 0.765 ahead of the
+                        // body's middle; unastar's above its feet.
+                        if captured.command == COW {
+                            assert_eq!(sound.position.z, 5.265);
+                            sound.position.z = 4.5;
+                        }
+                    }
+                    _ => inventories += 1,
+                }
+            }
+            assert_eq!(ours, theirs, "{}", captured.command);
+        }
+        // Five whole inventories of five packets, five armour slots and the
+        // offhand; four pieces of armour, the shield and the cow's helmet.
+        assert_eq!((inventories, sounds), (31, 6));
     }
 }

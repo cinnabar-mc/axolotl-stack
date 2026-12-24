@@ -57,6 +57,7 @@ pub(crate) use blocks::{commit_block_event, reject_block_event};
 pub use commands::ConsoleCommands;
 pub use containers::{command_container_slots, command_set_container_slot};
 pub use inventory::RequestIdAssignments;
+pub(crate) use inventory::{send_armour_slot, send_offhand};
 pub(crate) use items::{PICKUP_REACH, item_descriptor, player_box};
 pub(crate) use items::{send_slot, world_stack};
 pub(crate) use join::send_inventory_contents;

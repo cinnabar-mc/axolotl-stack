@@ -156,9 +156,10 @@ pub fn apply_inventory(world: &mut World, state: &mut InventorySystemState) {
             && crate::entity::item_drop::drop_thrower_id(world, entity).is_some();
         let position = world.get::<Position>(entity).map(|position| position.0);
         let picked = match &action {
-            InventoryAction::BlockPick(pk) => {
-                pick::picked_item(world, entity, pk).map(|item| (item, None))
-            }
+            InventoryAction::BlockPick(pk) => pick::picked_item(world, entity, pk).map(|item| {
+                let name = pick::item_name(&item);
+                (item, name)
+            }),
             InventoryAction::ActorPick(pk) => {
                 actor_pick::picked_item(world, entity, pk).map(|(item, name)| (item, Some(name)))
             }
@@ -401,6 +402,29 @@ fn send_equipment_updates(
             },
         ));
     }
+}
+
+/// Send `player`'s off hand to its client (the offhand window's
+/// `InventoryContent`, as after an equipment change).
+pub(crate) fn send_offhand(world: &World, player: Entity) {
+    let (Some(armour), Some(offhand), Some(session)) = (
+        world.get::<ArmourInventory>(player),
+        world.get::<OffhandSlot>(player),
+        world.get::<PlayerSession>(player),
+    ) else {
+        return;
+    };
+    let changes = engine::EquipmentChanges {
+        armor: Vec::new(),
+        offhand: true,
+    };
+    send_equipment_updates(
+        &changes,
+        armour,
+        &offhand.0,
+        session,
+        super::types::block_network_ids(world),
+    );
 }
 
 /// Fixed window IDs of the player's own containers.
