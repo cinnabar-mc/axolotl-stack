@@ -17,6 +17,11 @@
 //!   target, as if a target goal chose it: `TARGET`, `on_target_acquired`
 //!   and `mob.warning`; with it the mob plays `stare` at its eye, one tick
 //!   later, with `mob.warning`. A break in the look starts the count again.
+//!
+//! Not measured: more than one player (the sweeps had one client). Only the
+//! nearest player is tested here, so one that stands closer and looks away
+//! keeps a farther one's stare from provoking the mob. Whether BDS picks the
+//! nearest player or the nearest one that looks is unknown.
 
 use bevy_ecs::prelude::*;
 use glam::DVec3;

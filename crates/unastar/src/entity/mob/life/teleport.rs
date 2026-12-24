@@ -21,7 +21,9 @@
 //!   40 blocks from its target landed within 4 blocks of that aim).
 //! - Every hurt the mob takes makes two independent attempts in the same
 //!   tick (BDS 1.26.51 superflat: of 240 hurts, 64 teleported the enderman
-//!   no time, 120 once, 54 twice, as two coin flips would).
+//!   no time, 120 once, 54 twice, as two coin flips would). A hit the hurt
+//!   timer swallows makes them too: endermen in rain were hurt every 10
+//!   ticks but teleported 38 times in 44 ticks (measured in rain only).
 //! - A projectile about to hit a mob with `teleports_on_projectile_hit`
 //!   makes it try to teleport, again and again up to a bound; when one
 //!   lands the projectile misses and flies on, otherwise it hits (BDS
@@ -156,7 +158,8 @@ fn in_light(world: &World, mob: Entity) -> bool {
 }
 
 /// A hurt mob with `minecraft:teleport` makes [`HURT_TELEPORT_ATTEMPTS`]
-/// attempts, each from where the last one left it.
+/// attempts, each from where the last one left it. Called for every hit that
+/// does not kill it, one its hurt timer swallows included.
 pub(crate) fn teleport_on_hurt(world: &mut World, mob: Entity) {
     if let Some(config) = world.get::<TeleportConfig>(mob).cloned() {
         for _ in 0..HURT_TELEPORT_ATTEMPTS {

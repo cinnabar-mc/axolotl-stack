@@ -546,6 +546,7 @@ fn an_enderman_steps_up_a_block_as_on_bds() {
         33,
         EffectPhysics::default(),
         None,
+        false,
     );
     assert!(
         (feet.y - after[1]).abs() < 1e-9,
@@ -617,8 +618,8 @@ fn first_take(a: &mut super::facets::Arena, mob: Entity, ticks: u32) -> Option<(
 }
 
 /// BDS's sealed endermen took a listed block from the ring at their feet
-/// (grass, sand, gravel, TNT, melon, clay, moss, mud, crimson nylium; dirt
-/// and a pumpkin not within 400 ticks), never stone, planks or netherrack
+/// (grass, sand, gravel, TNT, a pumpkin on tick 0, melon, clay, moss, mud,
+/// crimson nylium; dirt not within 400 ticks), never stone, planks or netherrack
 /// (not listed), a poppy or a red mushroom (no collision box: never the
 /// first box on the line of sight), a block under their feet, a covered
 /// ring, or anything with mobGriefing off. Ours takes from the same rooms,
@@ -817,6 +818,98 @@ fn water_hurts_the_enderman_and_it_teleports_as_on_bds() {
         moved += usize::from(a.feet(mob).distance(home) > 1.0);
     }
     assert!(moved >= 5, "{moved} of 10 teleported");
+}
+
+/// Rain hurts the enderman as water does, and every tick of it makes the
+/// hurt's two teleport attempts, the ticks its hurt timer swallows the hit
+/// included. BDS ran `/weather rain` 10 ticks before `rain-0`'s spawn and
+/// hurt it on tick 9; in `rain-1` and `rain-2` the rain before had not faded,
+/// nor in `random-0`, 20 ticks after `/weather clear`.
+#[test]
+fn rain_hurts_the_enderman_and_it_teleports_as_on_bds() {
+    use crate::entity::components::Health;
+    use crate::entity::mob::state::LastHurt;
+    use crate::world::weather::{Weather, WeatherState, set_weather};
+    use unastar_data::actor_components::body::ActorDamageCause;
+    let fixture = fixture();
+    let (mut bds, mut bds_ticks) = (0, 0);
+    for (key, hurts) in [
+        ("rain-0", vec![9]),
+        ("rain-1", vec![0]),
+        ("rain-2", vec![0, 9, 19]),
+        ("random-0", vec![0, 9]),
+    ] {
+        let item = fixture.item(&format!("normal/{key}"));
+        assert!(item.damage.iter().all(|d| d.cause == "drowning"), "{key}");
+        let ticks: Vec<u32> = item.damage.iter().map(|d| d.t).collect();
+        assert_eq!(ticks, hurts, "{key}");
+        // The ticks after the first hurt, while BDS showed the enderman.
+        let (first, end) = (ticks[0], item.observed_ticks());
+        bds += bds_teleports(item)
+            .iter()
+            .filter(|&&t| first < t && t < end)
+            .count();
+        bds_ticks += end - first - 1;
+    }
+
+    let rain = Weather {
+        state: WeatherState::Rain,
+        duration: None,
+    };
+    let mut a = super::facets::floor(70, Difficulty::Normal, GameMode::Creative);
+    let home = DVec3::new(8.5, 64.0, 8.5);
+    set_weather(a.world(), rain);
+    a.ticks(10);
+    let mob = a.adult(ENDERMAN, home);
+    freeze(&mut a, mob);
+    let mut hurts: Vec<u32> = Vec::new();
+    let mut last_hurt = None;
+    let mut ours = 0;
+    let ticks = 200;
+    for t in 0..ticks {
+        let world = a.world();
+        world.get_mut::<Position>(mob).unwrap().0 = home;
+        let mut health = world.get_mut::<Health>(mob).unwrap();
+        health.current = health.max;
+        let _ = a.packets();
+        a.ticks(1);
+        if let Some(hurt) = a.world().get::<LastHurt>(mob).copied()
+            && last_hurt != Some(hurt.tick)
+        {
+            assert_eq!(hurt.cause, ActorDamageCause::Drowning);
+            last_hurt = Some(hurt.tick);
+            hurts.push(t);
+        }
+        if hurts.first().is_some_and(|&first| first < t) {
+            let ends = a
+                .packets()
+                .iter()
+                .filter(|p| matches!(p, McpePacketData::LevelEventPacket(e) if e.event_id == TELEPORT_EVENT))
+                .count();
+            ours += ends / 2;
+        }
+    }
+    let expected: Vec<u32> = (9..ticks).step_by(10).collect();
+    assert_eq!(hurts, expected, "hurt on tick 9, then every 10 ticks");
+    assert!(
+        same_poisson_rate((ours, ticks - 10), (bds, bds_ticks), 3.0),
+        "ours {ours} in {} ticks, BDS {bds} in {bds_ticks}",
+        ticks - 10
+    );
+
+    // Under a roof over the whole arena no rain reaches it (our rule: BDS
+    // was measured in the open only).
+    let stone = super::facets::block("minecraft:stone");
+    let roof = move |pos: IVec3| (pos.y == 79).then_some(stone);
+    let mut a = super::facets::arena(71, Difficulty::Normal, GameMode::Creative, roof);
+    set_weather(a.world(), rain);
+    let mob = a.adult(ENDERMAN, home);
+    freeze(&mut a, mob);
+    a.ticks(60);
+    assert!(
+        a.world().get::<LastHurt>(mob).is_none(),
+        "hurt under a roof"
+    );
 }
 
 /// A teleport on the wire, as BDS sent its spawn-tick teleports on the

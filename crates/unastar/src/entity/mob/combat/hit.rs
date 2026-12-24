@@ -231,6 +231,9 @@ fn hurt_mob_with(world: &mut World, target: Entity, hit: Hit, animate: bool) -> 
     let (applied, until_tick, full) = match timer {
         Some(timer) if now < timer.until_tick && !ignores_timer => {
             if hit.damage <= timer.last_damage {
+                // A hit the timer swallows still teleports (BDS 1.26.51
+                // endermen in rain, `teleport_on_hurt`).
+                crate::entity::mob::life::teleport::teleport_on_hurt(world, target);
                 return 0.0;
             }
             (hit.damage - timer.last_damage, timer.until_tick, false)

@@ -765,10 +765,10 @@ by `tools/bds-sweep/mob_fixture.py` into
 `src/entity/mob/tests/enderman.rs`: its summon, the stare cone, aim point,
 timing and exemptions (`minecraft:looked_at`), teleports by distribution
 over seeded runs (the spawn-tick attempt, landings, the random rate in light,
-dark and shade, two attempts per hurt, arrow dodges, far targets, water) and
-on the wire, which blocks it takes and how often, the carried block as its
-main-hand item (decision 0066) and putting it down, and its 1.0625-block
-step.
+dark and shade, two attempts per hurt, arrow dodges, far targets, water and
+rain) and on the wire, which blocks it takes and how often, the carried block
+as its main-hand item (decision 0066) and putting it down, and its
+1.0625-block step.
 
 ### Measured item and falling-block motion
 

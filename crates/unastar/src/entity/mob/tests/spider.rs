@@ -106,6 +106,7 @@ fn a_spider_climbs_a_wall_as_on_bds() {
             u64::from(t),
             EffectPhysics::default(),
             Some(&mut climbing),
+            false,
         )
         .0;
         let bds = item.feet(t + 1);
@@ -217,7 +218,7 @@ fn cave_spider_hits_poison_by_difficulty_as_on_bds() {
 
 /// A spider spawned at `time` near the survival player: whether it turned
 /// hostile (it has the hostile group's target goal) after a few ticks.
-fn hostile_at(time: u64) -> bool {
+fn hostile_at(time: i64) -> bool {
     use crate::entity::mob::components::NearestAttackableTargetGoal;
     let mut a = super::facets::floor(7, Difficulty::Normal, GameMode::Survival);
     crate::world::clock::set_time(a.world(), time);

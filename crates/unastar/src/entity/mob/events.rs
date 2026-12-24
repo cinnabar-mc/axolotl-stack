@@ -74,17 +74,21 @@ impl MobFacts<'_> {
         }
     }
 
-    /// The biome at the actor's feet.
-    fn biome(&self, entity: Entity) -> Option<&'static unastar_data::biomes::BiomeData> {
-        let position = self.world.get::<Position>(entity)?.0.floor().as_ivec3();
-        let (cx, cz) = world_to_chunk_coords(position.x, position.z);
-        let chunk = self.world.get::<ChunkData>(
+    /// The loaded chunk holding `block`.
+    fn chunk(&self, block: IVec3) -> Option<&ChunkData> {
+        let (cx, cz) = world_to_chunk_coords(block.x, block.z);
+        self.world.get::<ChunkData>(
             self.world
                 .resource::<ChunkManager>()
                 .get_by_coords(cx, cz)?,
-        )?;
+        )
+    }
+
+    /// The biome at the actor's feet.
+    fn biome(&self, entity: Entity) -> Option<&'static unastar_data::biomes::BiomeData> {
+        let position = self.world.get::<Position>(entity)?.0.floor().as_ivec3();
         let (lx, ly, lz) = world_to_local_coords(position.x, position.y, position.z);
-        let biome = chunk.inner.biome_at(lx, ly, lz)?;
+        let biome = self.chunk(position)?.inner.biome_at(lx, ly, lz)?;
         unastar_data::biomes::vanilla()
             .iter()
             .find(|row| row.id == biome)
@@ -122,16 +126,41 @@ impl MobFacts<'_> {
     }
 
     /// `in_contact_with_water`: water overlaps the actor's box (the liquid
-    /// rule of the living physics step). Weather is not implemented, so
-    /// rain never counts.
+    /// rule of the living physics step), or rain falls on it (BDS 1.26.51
+    /// hurts an enderman in both).
     fn touches_water(&self, entity: Entity) -> Option<bool> {
         let feet = self.feet(entity)?;
         let body = self.world.get::<PhysicsBody>(entity)?;
         let aabb = crate::registry::collision::Aabb::from_feet(feet, body.width, body.height);
         Some(
             crate::entity::systems::physics::living_liquid(self.world, aabb)
-                == Some(crate::registry::block::LiquidKind::Water),
+                == Some(crate::registry::block::LiquidKind::Water)
+                || self.rained_on(entity).unwrap_or(false),
         )
+    }
+
+    /// Whether rain falls on the actor. Measured in the open on BDS 1.26.51's
+    /// superflat (plains) only. Provisional: any block over its head keeps
+    /// the rain off, and a biome where it snows or never rains has none.
+    fn rained_on(&self, entity: Entity) -> Option<bool> {
+        let now = self
+            .world
+            .get_resource::<crate::ecs::TickCounter>()?
+            .current;
+        let levels = self
+            .world
+            .get_resource::<crate::world::weather::WeatherLevels>()?;
+        if !levels.rain_falls(now)
+            || self.snow_covered(entity)?
+            || self.biome(entity)?.climate?.downfall <= 0.0
+        {
+            return Some(false);
+        }
+        let height = self.world.get::<PhysicsBody>(entity)?.height;
+        let head = (self.feet(entity)? + DVec3::Y * height).floor().as_ivec3();
+        let (lx, _, lz) = world_to_local_coords(head.x, head.y, head.z);
+        let top = self.chunk(head)?.inner.height_map().at(lx, lz);
+        Some(i32::from(top) <= head.y)
     }
 
     /// Where the actor breathes: a player's eye, a mob's head at
@@ -300,14 +329,12 @@ impl FilterContext for MobFacts<'_> {
             }
             BuiltinTest::InLava => Fact::Bool(self.in_liquid(entity, true)?),
             BuiltinTest::IsBrightness => Fact::Number(f64::from(self.brightness(entity)?)),
-            BuiltinTest::IsDaytime => Fact::Bool(crate::world::clock::is_daytime(self.world)),
             BuiltinTest::IsSnowCovered => Fact::Bool(self.snow_covered(entity)?),
             BuiltinTest::InWater => Fact::Bool(self.in_liquid(entity, false)?),
             BuiltinTest::IsUnderwater => Fact::Bool(self.under_water(entity)?),
             BuiltinTest::InContactWithWater => Fact::Bool(self.touches_water(entity)?),
             // Riding is not implemented: no actor ever has a vehicle.
             BuiltinTest::IsVehicleFamily => Fact::Matches(false),
-            BuiltinTest::IsRiding => Fact::Bool(false),
             BuiltinTest::IsBaby => Fact::Bool(
                 self.world
                     .get::<ActorFlags>(entity)

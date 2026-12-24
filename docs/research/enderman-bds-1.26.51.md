@@ -33,6 +33,9 @@ changes: a block the enderman takes is shown as its main-hand item instead (belo
   the rotation the server set (about 2 ticks) plus `min_looked_at_duration` (0.25 s, 5 ticks).
 - **Exemptions.** No target with a carved pumpkin on the player's head, in creative, or behind a
   wall of stone or of glass (a collision line of sight).
+- **More than one player** is not measured: the sweeps had one client. The server looks only at
+  the nearest player in range, so one that stands closer and looks away keeps a farther one's
+  stare from provoking the enderman.
 - **Anger.** `ANGRY` and the target clear together 499 ticks after `ANGRY` was set (`angry`, 25
   s). A player who turns creative loses the target at once, but `ANGRY` runs on to the same tick.
   A player's hit makes it angry without `stare`, after its hurt teleports.
@@ -57,6 +60,12 @@ changes: a block the enderman takes is shown as its main-hand item instead (belo
 - **Hurts.** A hurt makes two independent attempts in its tick. Of 240 hurts on the superflat, 64
   moved the enderman not at all, 120 once and 54 twice. Water at its feet hurts it by `drowning`
   (`in_contact_with_water`) and it teleports.
+- **Rain.** Rain hurts it by `drowning` too. `/weather rain` ran 10 ticks before `rain-0`'s spawn,
+  and the first hurt came on tick 9, 19 ticks after the command: rain has to fade in first. While
+  it rained the hurts came 9 or 10 ticks apart, but the enderman teleported 38 times in the 44
+  ticks after the first hurt of each item, about the two attempts per hit on every tick. So a hit
+  the hurt timer swallows teleports it as well. `random-0`, 20 ticks after `/weather clear`, was
+  still rained on. All of it stood in the open on the superflat.
 - **Arrows.** An arrow about to hit makes it teleport in that tick (the dispensing tick or the
   next), and the arrow flies on. That was 13 of 13 on the superflat, so it tries several times.
   In the sealed room, where no teleport can land, every arrow hit (`projectile` damage). The
@@ -77,13 +86,13 @@ changes: a block the enderman takes is shown as its main-hand item instead (belo
 Sealed in a 5 × 5 × 4 room inside stone that fills its teleport cube, the frozen enderman takes
 from a ring of one block at its feet:
 
-- **Taken** within 400 ticks: grass (8 of 8), sand, gravel, TNT, melon, clay, moss, mud and
-  crimson nylium. Dirt and a pumpkin were not taken in 400 ticks. Stone, planks and netherrack
+- **Taken** within 400 ticks: grass (8 of 8), sand, gravel, TNT, a pumpkin (on tick 0), melon,
+  clay, moss, mud and crimson nylium. Dirt was not taken in 400 ticks. Stone, planks and netherrack
   (not listed) never; nor a poppy or a red mushroom, which are listed but have no collision box,
   so a line of sight that must first hit the block's own box never reaches them.
 - **Never** from a block under its feet (`y_range` starts at the feet), a ring covered with stone
   (line of sight), or with mobGriefing off.
-- **Where.** 14 of 15 takes were from the 8 cells next to the feet block: the line from the eye
+- **Where.** 15 of 16 takes were from the 8 cells next to the feet block: the line from the eye
   to a cell 2 away clips the nearer ring block. The overall rate fits the goal's 0.05 chance
   times a uniform pick in the ranges.
 - **Putting down.** In about 6200 ticks of carrying over three items it put a block down once,
@@ -102,7 +111,10 @@ ground (`step-block`, both items at the same tick), and onto an oak slab the sam
 
 - The look-at point: 2.55 is fitted, not derived (the definition sets no `look_at_locations`).
 - The dodge's number of tries, the target aim's jitter and its fallback: provisional, as above.
-- Rain: there is no weather on the server, so rain never hurts or teleports it.
+- Rain: under cover, in a biome where it snows or never rains, and how long it lasts after
+  `/weather clear` are not measured. The server's rule there is provisional
+  (`mob::events::MobFacts::rained_on`, `world::weather`).
+- Two or more players near the enderman, one looking and one not (above).
 - `jump_prevented_value` and `controlled_value`: nothing prevents jumping (honey) and nothing
   rides the enderman on the server.
 - Endermites: its `nearest_attackable_target` for the endermite family is not measured.
