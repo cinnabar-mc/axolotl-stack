@@ -4,6 +4,7 @@
 
 use super::GameServer;
 use super::roster;
+use crate::command::exec::PermissionLevel;
 use crate::entity::components::{
     ArmourInventory, Experience, GameMode, Health, HeldSlot, Hunger, MainInventory, OffhandSlot,
     PlayerSession, PlayerUi, RuntimeEntityId,
@@ -14,9 +15,8 @@ use crate::world::clock;
 use crate::world::rules::{Difficulty, GameRules, WorldTime};
 use bevy_ecs::prelude::{Entity, World};
 use jolyne::valentine::types::{
-    ActorRuntimeId, CerealizerNetworkItemStackDescriptorSerializedData,
-    EnumsCommandPermissionLevel, EnumsGameType, EnumsPlayerPermissionLevel, PropertySyncData,
-    SerializedAbilitiesData, SerializedAbilitiesDataSerializedLayer,
+    ActorRuntimeId, CerealizerNetworkItemStackDescriptorSerializedData, EnumsGameType,
+    PropertySyncData, SerializedAbilitiesData, SerializedAbilitiesDataSerializedLayer,
     SynchedActorDataCopyableDataList,
 };
 use jolyne::valentine::types::{BlockPos, DimensionType, EnumsSpawnPositionType};
@@ -82,16 +82,8 @@ pub(crate) fn abilities_packet(
     UpdateAbilitiesPacket {
         data: SerializedAbilitiesData {
             target_player_raw_id: target,
-            player_permissions: if operator {
-                EnumsPlayerPermissionLevel::Operator
-            } else {
-                EnumsPlayerPermissionLevel::Member
-            },
-            command_permissions: if operator {
-                EnumsCommandPermissionLevel::Gamedirectors
-            } else {
-                EnumsCommandPermissionLevel::Any
-            },
+            player_permissions: PermissionLevel::from_operator(operator).into(),
+            command_permissions: PermissionLevel::from_operator(operator).into(),
             layers,
         },
     }
@@ -252,9 +244,7 @@ impl GameServer {
             return;
         };
         let online = roster::online(world);
-        // Everyone online, joins still before their spawn included.
-        let count =
-            roster::sleeping_players(world.resource::<roster::OnlineRoster>().len() as i32, 0);
+        let count = crate::entity::player_life::sleep::sleeping_players_event(world, None);
         let abilities = player_abilities(world, entity);
         for (other, _) in &online {
             if *other == entity {
@@ -272,15 +262,15 @@ impl GameServer {
     }
 
     /// Tells every other online player that `entity` is leaving: the new
-    /// sleeping-player count (`remaining` online) and the removal of its
-    /// player-list entry.
-    pub(super) fn announce_leave(&self, entity: Entity, remaining: usize) {
+    /// sleeping-player count and the removal of its player-list entry. Its
+    /// place in the [`roster::OnlineRoster`] was given back before.
+    pub(super) fn announce_leave(&self, entity: Entity) {
         let world = self.ecs.world();
         let Some(entry) = world.get::<roster::RosterEntry>(entity) else {
             return;
         };
         let online = roster::online(world);
-        let count = roster::sleeping_players(remaining as i32, 0);
+        let count = crate::entity::player_life::sleep::sleeping_players_event(world, Some(entity));
         let remove = roster::remove_packet(entry.uuid());
         for (other, _) in &online {
             if *other == entity {

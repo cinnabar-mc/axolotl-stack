@@ -47,6 +47,6 @@ pub use loader::ChunkLoader;
 pub use manager::{ChunkManager, ChunkManagerWorldExt, restore_held_columns};
 pub use streaming::{ChunkNetCache, ColumnLoads, EncodedColumn, SendWindow, StreamStats};
 pub use systems::{
-    AwaitingSpawnStatus, ChunkLoadConfig, LastPublisherState, on_block_changed,
-    register_chunk_systems, world_to_chunk_coords, world_to_local_coords,
+    AwaitingSpawnStatus, ChunkLoadConfig, ColumnRequest, LastPublisherState, on_block_changed,
+    register_chunk_systems, request_column, world_to_chunk_coords, world_to_local_coords,
 };
