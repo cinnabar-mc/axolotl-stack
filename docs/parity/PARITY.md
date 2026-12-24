@@ -12,8 +12,8 @@ Each domain's first line is its headline: the rows its family table, gap list an
 
 | Domain | Rows | Missing | Partial | Done | Verified | N/A | Done+verified |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| [Entities](#entities): actor rows (summon and replication) | 137 | 98 | 2 | 3 | 30 | 4 | 24.8% |
-| Entities: behaviour sub-rows (components, spawn rules) | 4082 | 905 | 2579 | 439 | 113 | 46 | 13.7% |
+| [Entities](#entities): actor rows (summon and replication) | 137 | 94 | 2 | 3 | 34 | 4 | 27.8% |
+| Entities: behaviour sub-rows (components, spawn rules) | 4082 | 865 | 2536 | 486 | 149 | 46 | 15.7% |
 | [Blocks](#blocks) | 1477 | 0 | 374 | 511 | 425 | 167 | 71.5% |
 | [Items](#items): behaviour sub-rows (food, durability, placement, ...) | 2347 | 99 | 832 | 619 | 620 | 177 | 57.1% |
 | Items: registered (exists in the registry, no behaviour) | 2076 | 0 | 0 | 2076 | 0 | 0 | 100.0% |
@@ -30,7 +30,7 @@ Open rows are missing or partial headline rows (the first summary line of each d
 
 Add a `[[claim]]` to [claims.toml](claims.toml) in your first pull request for the area: `area`, `owner` (your `@github-handle`), `since` (the date), `domain`, and the `families`, `ids` or id `prefixes` you are taking, and `change` (the OpenSpec change doing the work, if any); remove it when you stop or when the change is archived. `parity check` rejects unknown families or ids and claims that overlap, so talk to the owner of a claimed area before working inside it. The rest of the workflow is in [CONTRIBUTING.md](../../CONTRIBUTING.md).
 
-**Entities**: 58 open rows free, 42 claimed.
+**Entities**: 58 open rows free, 38 claimed.
 
 | Free family | Open | Missing | Partial |
 |---|---:|---:|---:|
@@ -43,7 +43,7 @@ Add a `[[claim]]` to [claims.toml](claims.toml) in your first pull request for t
 
 | Claimed area | Claimed by | Since | Open |
 |---|---|---|---:|
-| Mobs: hostile, tameable and aquatic (with dolphins, turtles, axolotls and bats) | lane ENT | 2026-10-29 | 42 |
+| Mobs: hostile, tameable and aquatic (with dolphins, turtles, axolotls and bats) | lane ENT | 2026-10-29 | 38 |
 
 **Blocks**: 205 open rows free, 169 claimed.
 
@@ -123,7 +123,7 @@ One row per vanilla actor (`minecraft:cow`): it can be spawned/summoned and is r
 | aquatic | 8 | 8 | 0 | 0 | 0 | 0 | 0.0% |
 | boss | 2 | 2 | 0 | 0 | 0 | 0 | 0.0% |
 | built_in | 9 | 4 | 0 | 0 | 2 | 3 | 33.3% |
-| hostile | 38 | 21 | 0 | 0 | 17 | 0 | 44.7% |
+| hostile | 38 | 17 | 0 | 0 | 21 | 0 | 55.3% |
 | object | 18 | 15 | 1 | 0 | 1 | 1 | 5.9% |
 | passive | 39 | 32 | 0 | 0 | 7 | 0 | 17.9% |
 | player | 1 | 0 | 0 | 1 | 0 | 0 | 100.0% |
@@ -136,34 +136,34 @@ Sub-rows by facet, most incomplete first (30 of 371):
 |---|---:|---:|---:|---:|---:|---:|---:|
 | pushable_by_block | 117 | 2 | 115 | 0 | 0 | 0 | 0.0% |
 | conditional_bandwidth_optimization | 116 | 98 | 12 | 0 | 5 | 1 | 4.3% |
-| type_family | 124 | 1 | 98 | 24 | 0 | 1 | 19.5% |
-| physics | 125 | 0 | 96 | 19 | 9 | 1 | 22.6% |
-| collision_box | 124 | 0 | 94 | 20 | 9 | 1 | 23.6% |
+| type_family | 124 | 1 | 94 | 28 | 0 | 1 | 22.8% |
 | nameable | 93 | 0 | 93 | 0 | 0 | 0 | 0.0% |
-| pushable_by_entity | 109 | 0 | 92 | 17 | 0 | 0 | 15.6% |
+| physics | 125 | 0 | 92 | 23 | 9 | 1 | 25.8% |
+| collision_box | 124 | 0 | 90 | 20 | 13 | 1 | 26.8% |
+| pushable_by_entity | 109 | 0 | 89 | 20 | 0 | 0 | 18.3% |
 | breathable | 84 | 1 | 83 | 0 | 0 | 0 | 0.0% |
-| is_hidden_when_invisible | 92 | 1 | 78 | 0 | 13 | 0 | 14.1% |
-| health | 94 | 1 | 76 | 12 | 4 | 1 | 17.2% |
-| movement | 92 | 0 | 72 | 11 | 9 | 0 | 21.7% |
-| hurt_on_condition | 87 | 0 | 71 | 15 | 0 | 1 | 17.4% |
-| experience_reward | 80 | 0 | 65 | 15 | 0 | 0 | 18.8% |
-| loot | 78 | 0 | 63 | 14 | 0 | 1 | 18.2% |
-| jump.static | 79 | 0 | 62 | 15 | 2 | 0 | 21.5% |
+| is_hidden_when_invisible | 92 | 1 | 74 | 0 | 17 | 0 | 18.5% |
+| health | 94 | 1 | 73 | 12 | 7 | 1 | 20.4% |
+| movement | 92 | 0 | 68 | 11 | 13 | 0 | 26.1% |
+| hurt_on_condition | 87 | 0 | 67 | 18 | 1 | 1 | 22.1% |
+| experience_reward | 80 | 0 | 61 | 19 | 0 | 0 | 23.8% |
+| jump.static | 79 | 0 | 61 | 16 | 2 | 0 | 22.8% |
+| loot | 78 | 0 | 59 | 18 | 0 | 1 | 23.4% |
 | can_climb | 57 | 0 | 57 | 0 | 0 | 0 | 0.0% |
-| despawn | 76 | 0 | 57 | 19 | 0 | 0 | 25.0% |
 | spawn_rules | 59 | 5 | 50 | 4 | 0 | 0 | 6.8% |
-| behavior.look_at_player | 69 | 0 | 54 | 15 | 0 | 0 | 21.7% |
-| behavior.random_stroll | 64 | 0 | 52 | 12 | 0 | 0 | 18.8% |
-| movement.basic | 65 | 0 | 50 | 15 | 0 | 0 | 23.1% |
-| navigation.walk | 66 | 0 | 49 | 17 | 0 | 0 | 25.8% |
-| behavior.float | 49 | 0 | 43 | 6 | 0 | 0 | 12.2% |
+| behavior.look_at_player | 69 | 0 | 53 | 16 | 0 | 0 | 23.2% |
+| despawn | 76 | 0 | 53 | 23 | 0 | 0 | 30.3% |
+| behavior.random_stroll | 64 | 0 | 51 | 13 | 0 | 0 | 20.3% |
+| navigation.walk | 66 | 0 | 48 | 17 | 1 | 0 | 27.3% |
+| movement.basic | 65 | 0 | 47 | 17 | 1 | 0 | 27.7% |
 | leashable | 43 | 38 | 5 | 0 | 0 | 0 | 0.0% |
+| behavior.float | 49 | 0 | 42 | 7 | 0 | 0 | 14.3% |
 | leashable_to | 42 | 37 | 5 | 0 | 0 | 0 | 0.0% |
-| behavior.random_look_around | 55 | 0 | 40 | 15 | 0 | 0 | 27.3% |
-| attack | 48 | 0 | 37 | 11 | 0 | 0 | 22.9% |
+| behavior.random_look_around | 55 | 0 | 39 | 16 | 0 | 0 | 29.1% |
 | damage_sensor | 39 | 0 | 37 | 1 | 1 | 0 | 5.1% |
-| behavior.hurt_by_target | 42 | 0 | 36 | 6 | 0 | 0 | 14.3% |
-| rideable | 36 | 28 | 8 | 0 | 0 | 0 | 0.0% |
+| rideable | 36 | 26 | 10 | 0 | 0 | 0 | 0.0% |
+| scale | 47 | 0 | 36 | 6 | 5 | 0 | 23.4% |
+| attack | 48 | 0 | 35 | 12 | 1 | 0 | 27.1% |
 
 ### Entities gaps
 
@@ -183,7 +183,7 @@ Top-level rows only; sub-row gaps are in the status file and rolled up by facet 
 
 **hostile**
 
-- missing: `minecraft:blaze`, `minecraft:breeze`, `minecraft:cave_spider`, `minecraft:creaking`, `minecraft:creeper`, `minecraft:elder_guardian`, `minecraft:enderman`, `minecraft:evocation_illager`, `minecraft:ghast`, `minecraft:guardian`, `minecraft:phantom`, `minecraft:piglin` and 9 more
+- missing: `minecraft:blaze`, `minecraft:breeze`, `minecraft:creaking`, `minecraft:elder_guardian`, `minecraft:evocation_illager`, `minecraft:ghast`, `minecraft:guardian`, `minecraft:phantom`, `minecraft:piglin`, `minecraft:piglin_brute`, `minecraft:pillager`, `minecraft:ravager` and 5 more
 
 **object**
 
@@ -730,7 +730,7 @@ Cross-cutting gameplay systems with no data source to enumerate them from; this 
 
 - `crafting.crafting_grid`: shaped and shapeless 2x2/3x3 recipes work; recipe-book auto-craft, ingredient remainders (buckets, bottles) and special/multi recipes (repair, dyeing, fireworks) are rejected
 - `crafting.enchantments`: efficiency, aqua affinity, silk touch, fortune, looting, unbreaking, infinity and feather falling (fall damage, as in the BDS movement capture) act; sharpness (melee on mobs and players), knockback and protection (melee on players) act as in the BDS PvP sweep; smite, bane of arthropods, fire aspect, mending, power, punch, flame and the other armour, trident and crossbow enchantments have no effect, and protection against other causes is unmeasured
-- `crafting.loot_tables`: block, mob and generated-chest tables roll; missing functions enchant_randomly, enchant_with_levels, enchant_book_for_trading, exploration_map, random_aux_value, set_armor_trim, set_banner_details, set_damage, set_ominous_bottle_amplifier, set_potion, set_stew_effect, specific_enchants and conditions biome_has_tag, bool_property, damaged_by_entity, entity_killed, entity_properties, has_mark_variant, has_variant, killed_by_entity fail the roll; no fishing loot
+- `crafting.loot_tables`: block, mob and generated-chest tables roll; missing functions enchant_randomly, enchant_with_levels, enchant_book_for_trading, exploration_map, random_aux_value, set_armor_trim, set_banner_details, set_damage, set_ominous_bottle_amplifier, set_potion, set_stew_effect, specific_enchants and conditions biome_has_tag, bool_property, damaged_by_entity, entity_killed, entity_properties, has_mark_variant, has_variant fail the roll; no fishing loot
 - `crafting.smelting`: furnace, blast furnace and smoker smelt with fuel, XP and hoppers; campfire and soul campfire cooking missing
 - missing: `crafting.anvil`, `crafting.brewing`, `crafting.enchanting`, `crafting.grindstone`, `crafting.recipe_book`, `crafting.smithing`, `crafting.stonecutter_loom_cartography`, `crafting.trading`
 
@@ -774,7 +774,7 @@ Cross-cutting gameplay systems with no data source to enumerate them from; this 
 - `world.chunk_ticking`: chunks load around players in a view disk (nearest first with look-ahead; storage reads, generation and network encoding off the tick; spawning loaded columns, restoring their actors and unloading take at most 4 ms of a tick each; sending paced by acknowledgements and the transport's queue; timings in tools/perf/README.md) and entities tick in loaded chunks; the disk is centred on the player's chunk, BDS appears to centre it on the block position (153 columns at radius 6 against our 149); no ticking areas and no random block ticks
 - `world.day_cycle`: clock, daylight cycle and moon phase work; no sleeping skip and time is not persisted
 - `world.difficulty`: mob damage scaling, peaceful monsters, regional difficulty and hard-only door breaking; no hunger effects (starvation floors, peaceful regeneration) and effects of unimplemented mobs
-- `world.explosions`: the blast pattern, block resistance, waterlogged blocks, drops (by hand, gathered into stacks, one in the power for non-TNT explosions), damage with exposure (mobs less half their width, players the plain distance), the hurt knockback and the push towards the eyes, water, peaceful, the igniter as attacker, fire and the TNT fuse follow BDS (water and drop decay measured with TNT only; other exploding actors share them unmeasured); missing: creepers, beds and other exploding actors (their components are not implemented), the max_resistance of other sources and knockback_scaling (no vanilla source measured), a source inside a solid block; the exposure of a target standing on a block is lower than BDS's (a raised pig takes 4 to 9 less); armour's knockback resistance on mobs; block changes are sent at once, not with the next tick
+- `world.explosions`: the blast pattern, block resistance, waterlogged blocks, drops (by hand, gathered into stacks, one in the power for non-TNT explosions), damage with exposure (mobs less half their width, players the plain distance), the hurt knockback and the push towards the eyes, water, peaceful, the igniter as attacker, fire and the TNT fuse follow BDS (water and drop decay measured with TNT only; other exploding actors share them unmeasured); missing: beds and exploding actors other than TNT and creepers (their components are not implemented), the exploding actor as the attacker of an explosion nobody lit (BDS names it, tnt_player.json), the max_resistance of other sources and knockback_scaling (no vanilla source measured), a source inside a solid block; the exposure of a target standing on a block is lower than BDS's (a raised pig takes 4 to 9 less); armour's knockback resistance on mobs; block changes are sent at once, not with the next tick
 - 9 more partial rows with other gaps (see [systems.toml](systems.toml))
 - missing: `world.dimensions`, `world.fire`, `world.structure_blocks`, `world.structures_hardcoded`, `world.world_border`
 
