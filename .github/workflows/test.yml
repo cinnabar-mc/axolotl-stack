@@ -4,14 +4,27 @@ on:
   push:
     branches: [main]
   pull_request:
-    branches: [main]
+    # Any base: stacked pull requests and staging branches need the same checks.
+  merge_group:
+
+# A new push to a pull request replaces its running checks. Pushes to main all run.
+concurrency:
+  group: test-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
 
 env:
   CARGO_TERM_COLOR: always
   RUST_BACKTRACE: 1
 
+# The Rust checks run as separate jobs so that a pull request waits for the slowest one, not for
+# their sum. Every `run` uses bash: PowerShell goes on after a failed command and reports only
+# the last one's result.
+defaults:
+  run:
+    shell: bash
+
 jobs:
-  test:
+  lint:
     runs-on: ubuntu-latest
 
     steps:
@@ -19,17 +32,9 @@ jobs:
         with:
           submodules: recursive
 
-      - name: Install system dependencies
-        run: sudo apt-get update && sudo apt-get install -y zlib1g-dev libsnappy-dev
-
-      - name: Install Rust
-        uses: dtolnay/rust-toolchain@master
+      - uses: ./.github/actions/rust-setup
         with:
-          toolchain: nightly-2026-03-05
-          components: clippy, rustfmt
-
-      - name: Cache cargo
-        uses: Swatinem/rust-cache@v2
+          cache-key: lint
 
       - name: Check formatting
         run: cargo fmt --all -- --check
@@ -64,7 +69,24 @@ jobs:
           cargo clippy -p jolyne --lib --no-default-features --features server,nethernet -- -D warnings
           cargo clippy -p jolyne --all-targets --all-features -- -D warnings
 
-      - name: Test core crates
+  test-crates:
+    # Every crate except the server.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - uses: ./.github/actions/rust-setup
+        with:
+          cache-key: test-crates
+
+      - name: Transports, protocol and sessions
         run: |
           cargo test -p tokio-raknet
           cargo test -p valentine
@@ -72,17 +94,45 @@ jobs:
           cargo test -p tokio-nethernet
           cargo test -p tokio-nethernet --all-features
           cargo test -p axolotl-xbl
+          cargo test -p axelerator
+
+      - name: Data, rules and tools
+        if: runner.os == 'Linux'
+        run: |
           cargo test -p parity
           cargo test -p unastar-rules -p unastar-packs -p unastar-data
           # The movement differential: unastar against the committed BDS
           # traces, the known answers and the other BDS runs.
           cargo test -p bds-sweep
-          cargo test -p axelerator
-          cargo check -p unastar --all-targets
-          cargo test -p unastar --lib --tests
           # Build-time worldgen toolchains; their BDS-install tests skip
           # without UNASTAR_BDS_DIR.
           cargo test -p unastar_noise -p unastar_bedrock_codegen
+
+  test-unastar:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      # World generation dominates these tests and is many times slower unoptimised. Overflow
+      # checks and debug assertions stay on: they follow the profile, not the opt-level.
+      CARGO_PROFILE_TEST_OPT_LEVEL: 1
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - uses: ./.github/actions/rust-setup
+        with:
+          cache-key: test-unastar
+
+      - name: Check
+        run: cargo check -p unastar --all-targets
+
+      - name: Test
+        run: cargo test -p unastar --lib --tests
 
   movement-harness:
     # The movement differential's own tooling (tools/movement-diff/README.md,
@@ -134,6 +184,9 @@ jobs:
       - name: OpenSpec specs and changes
         run: bunx @fission-ai/openspec@1.16.0 validate --all --strict --no-interactive
 
+      - name: Agent script tests
+        run: bun test tools/agents
+
       - name: Agent skills mirrored to .claude/skills
         run: bash tools/agents/sync-skills.sh --check
 
@@ -152,40 +205,6 @@ jobs:
             exit 1
           fi
 
-  test-windows:
-    runs-on: windows-latest
-
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          submodules: recursive
-
-      - name: Install vcpkg dependencies
-        shell: pwsh
-        run: |
-          vcpkg install zlib:x64-windows-static-md snappy:x64-windows-static-md
-          "VCPKG_ROOT=$env:VCPKG_INSTALLATION_ROOT" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-
-      - name: Install Rust
-        uses: dtolnay/rust-toolchain@master
-        with:
-          toolchain: nightly-2026-03-05
-
-      - name: Cache cargo
-        uses: Swatinem/rust-cache@v2
-
-      - name: Test core crates
-        run: |
-          cargo test -p tokio-raknet
-          cargo test -p valentine
-          cargo test -p jolyne --all-features
-          cargo test -p tokio-nethernet
-          cargo test -p tokio-nethernet --all-features
-          cargo test -p axolotl-xbl
-          cargo test -p axelerator
-          cargo check -p unastar --all-targets
-          cargo test -p unastar --lib --tests
-
   mutation-test:
     runs-on: ubuntu-latest
     if: github.event_name == 'pull_request'
@@ -196,16 +215,9 @@ jobs:
           fetch-depth: 0
           submodules: recursive
 
-      - name: Install system dependencies
-        run: sudo apt-get update && sudo apt-get install -y zlib1g-dev libsnappy-dev
-
-      - name: Install Rust
-        uses: dtolnay/rust-toolchain@master
+      - uses: ./.github/actions/rust-setup
         with:
-          toolchain: nightly-2026-03-05
-
-      - name: Cache cargo
-        uses: Swatinem/rust-cache@v2
+          cache-key: mutation-test
 
       - name: Install cargo-mutants
         run: cargo install cargo-mutants
