@@ -5,8 +5,10 @@
 //!
 //! - A door (not iron) opens and closes whichever half is clicked and
 //!   whatever the player holds; only the lower half's `open_bit` changes (the
-//!   upper half's is not used). Sound `door.open` / `door.close` at the
-//!   clicked half's centre with the lower half's state before the click.
+//!   upper half's is not used: both halves collide by the lower one's,
+//!   [`crate::registry::collision::collision_state`]). Sound `door.open` /
+//!   `door.close` at the clicked half's centre with the lower half's state
+//!   before the click.
 //! - A trapdoor (not iron) toggles `open_bit`: `trapdoor.open` / `.close`.
 //! - A fence gate opens and closes; opened from the side it faces away from
 //!   it turns to face the way the player looks: `fence_gate.open` / `.close`.

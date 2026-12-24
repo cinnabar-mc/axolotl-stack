@@ -7,9 +7,10 @@
 //! `[min_path_time, max_path_time)` plus the boundary increases for far
 //! targets, `path_fail_time_increase` more when no path is found. Without
 //! `track_target` it only re-paths while it sees the target. A hit needs
-//! the target in reach, the cooldown run out and the target inside the
-//! `melee_fov` cone; the hit itself is dealt after the mob's tick
-//! (`mob::combat::melee`). The cooldown starts full when the goal is
+//! the target in reach, the cooldown run out, the target inside the
+//! `melee_fov` cone and, without `track_target`, in sight
+//! (`GoalContext::may_hit_unseen`); the hit itself is dealt after the mob's
+//! tick (`mob::combat::melee`). The cooldown starts full when the goal is
 //! built, as the native goal is constructed with it.
 //!
 //! The stomp reach decides after the move instead (`tick_stomp_attacks`,
@@ -260,10 +261,23 @@ impl GoalContext<'_> {
         );
         let in_reach = previous < 2 && attack_box.intersects(&target.aabb);
         self.move_toward_target(goal, &target, in_reach, dx * dx + dz * dz);
-        if in_reach && self.within_fov(goal, &target) {
+        if in_reach
+            && self.within_fov(goal, &target)
+            && (Self::may_hit_unseen(goal) || self.sees(&target))
+        {
             self.states.melee.attack_ticks = Some(goal.cooldown_ticks);
             self.effects.attack = Some(target.entity);
         }
+    }
+
+    /// Whether the goal hits a target it cannot see. BDS 1.26.51's zombie,
+    /// whose goal does not set `track_target`, stood against a closed door
+    /// for 16.8 s with the player behind it in reach and never hit, and hit
+    /// through the open door (`bds-1.26.51-melee-door.json`). Goals that
+    /// track an unseen target (skeletons, spiders, the stomp) are not
+    /// measured and keep hitting.
+    fn may_hit_unseen(goal: &MeleeAttackGoal) -> bool {
+        goal.track_target
     }
 
     /// Look at the target and count down the path timer. Unless the target

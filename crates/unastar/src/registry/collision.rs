@@ -21,6 +21,13 @@
 //! transitions are resolved once when the registry loads; queries only read
 //! the immutable numeric cache. The rules were measured on BDS 1.26.51 and
 //! are listed on [`connected_state`].
+//!
+//! # Doors
+//!
+//! A door is stored in two halves that each hold only part of its state;
+//! [`collision_state`] puts them together. Physics, sight and path searches
+//! read that state; block updates write only what [`connected_state`]
+//! returns, so the stored halves stay as BDS stores them.
 
 use glam::{DVec3, IVec3};
 use unastar_data::shapes::{self, ShapeBox, ShapeRef};
@@ -166,8 +173,8 @@ fn collision_shape(runtime_id: u32) -> &'static [ShapeBox] {
 
 /// Append the block-local collision boxes of state `runtime_id`.
 ///
-/// Fences, walls, panes and bars collide as their stored connection state;
-/// pass the result of [`connected_state`] to account for neighbours.
+/// Fences, walls, panes, bars and door halves collide as their stored state;
+/// pass the result of [`collision_state`] to account for neighbours.
 pub fn block_collision_boxes(runtime_id: u32, out: &mut Vec<Aabb>) {
     out.extend(block_collision_aabbs(runtime_id));
 }
@@ -358,6 +365,49 @@ struct ConnectionState {
     /// As the block above a wall: it is itself a wall-like block with a post.
     post_above: bool,
     transition: usize,
+    /// Index into [`ConnectionCache::doors`] of a door half.
+    door: Option<u32>,
+}
+
+/// A door half's own bits and its open/hinge variants.
+#[derive(Debug, Clone, Copy)]
+struct DoorHalf {
+    /// First state of the door's block: only halves of one block pair up.
+    block: u32,
+    upper: bool,
+    open: bool,
+    hinge: bool,
+    /// This half with `[open_bit][door_hinge_bit]` set, all else kept.
+    variants: [[u32; 2]; 2],
+}
+
+impl DoorHalf {
+    /// The half `state` of `entry`; `None` if `entry` is not a door.
+    fn new(entry: &BlockEntry, state: u32) -> Option<Self> {
+        let bit = |property| match entry.state_value(state, property) {
+            Some(StateValue::Byte(bit)) => Some(bit != 0),
+            _ => None,
+        };
+        let (upper, open, hinge) = (
+            bit("upper_block_bit")?,
+            bit("open_bit")?,
+            bit("door_hinge_bit")?,
+        );
+        let variant = |open, hinge| {
+            let state = entry.with_state_value(state, "open_bit", StateValue::Byte(open))?;
+            entry.with_state_value(state, "door_hinge_bit", StateValue::Byte(hinge))
+        };
+        Some(Self {
+            block: entry.min_state_id,
+            upper,
+            open,
+            hinge,
+            variants: [
+                [variant(0, 0)?, variant(0, 1)?],
+                [variant(1, 0)?, variant(1, 1)?],
+            ],
+        })
+    }
 }
 
 const POST_BIT: u8 = 1 << 4;
@@ -378,6 +428,7 @@ struct ConnectionTransitions {
 pub(super) struct ConnectionCache {
     states: Vec<Option<ConnectionState>>,
     transitions: Vec<ConnectionTransitions>,
+    doors: Vec<DoorHalf>,
 }
 
 impl ConnectionCache {
@@ -390,6 +441,7 @@ impl ConnectionCache {
         let mut cache = Self {
             states: vec![None; len],
             transitions: Vec::new(),
+            doors: Vec::new(),
         };
         let faces = unastar_data::block_updates::connection_faces();
         for entry in registry.iter() {
@@ -435,6 +487,10 @@ impl ConnectionCache {
                 } else {
                     usize::MAX
                 };
+                let door = DoorHalf::new(entry, state).map(|half| {
+                    cache.doors.push(half);
+                    cache.doors.len() as u32 - 1
+                });
                 let collision = collision_shape(state);
                 let outline = outline_shape(state);
                 cache.states[state as usize] = Some(ConnectionState {
@@ -462,6 +518,7 @@ impl ConnectionCache {
                     post_above: wall_like
                         && entry.state_value(state, "wall_post_bit") == Some(StateValue::Byte(1)),
                     transition,
+                    door,
                 });
             }
         }
@@ -474,6 +531,10 @@ impl ConnectionCache {
 
     fn transitions(&self, state: u32) -> &ConnectionTransitions {
         &self.transitions[self.states[state as usize].as_ref().unwrap().transition]
+    }
+
+    fn door(&self, state: u32) -> Option<&DoorHalf> {
+        Some(&self.doors[self.state(state)?.door? as usize])
     }
 
     fn connects(&self, kind: Connectable, side: Side, neighbour: Option<u32>) -> bool {
@@ -595,6 +656,48 @@ pub fn connected_state(
         resolved = cache.transitions(resolved).post[usize::from(post)];
     }
     resolved
+}
+
+/// The state `state` at `pos` collides as: a door half as the whole door,
+/// anything else as [`connected_state`]. For reading collision only, never to
+/// be stored.
+///
+/// BDS 1.26.51 keeps a door's open state in the lower half's `open_bit` and
+/// its hinge in the upper half's `door_hinge_bit`: a click or a redstone
+/// signal changes only the lower half (a door closed by hand can keep an
+/// upper half marked open), and a placed door has its hinge on the upper half
+/// alone (`bds-placements-uses.json`, `bds-placements-door_hinges.json`,
+/// `measured/redstone/redstone_consumers.json`). The shape of an open panel
+/// depends on both bits and is the same for either half, so each half takes
+/// the missing bit from the other. A half without its other half keeps its
+/// own bits.
+pub fn collision_state(
+    registry: &BlockRegistry,
+    pos: IVec3,
+    state: u32,
+    block_at: impl Fn(IVec3) -> Option<u32>,
+) -> u32 {
+    let cache = &registry.connections;
+    let Some(half) = cache.door(state) else {
+        return connected_state(registry, pos, state, block_at);
+    };
+    let other = if half.upper {
+        pos - IVec3::Y
+    } else {
+        pos + IVec3::Y
+    };
+    let Some(other) = block_at(other)
+        .and_then(|state| cache.door(state))
+        .filter(|other| other.block == half.block && other.upper != half.upper)
+    else {
+        return state;
+    };
+    let (lower, upper) = if half.upper {
+        (other, half)
+    } else {
+        (half, other)
+    };
+    half.variants[usize::from(lower.open)][usize::from(upper.hinge)]
 }
 
 /// Whether a wall with `connected` sides and `tall` arms (both in
@@ -878,6 +981,90 @@ mod tests {
         );
     }
 
+    /// Every door block, facing, hinge and open state, stored as BDS stores
+    /// it: the open bit on the lower half, the hinge on the upper half and
+    /// each half's other bit stale either way. Both halves collide as the
+    /// one panel the table has for that facing, hinge and open state.
+    #[test]
+    fn door_halves_collide_as_the_whole_door() {
+        let doors: Vec<_> = registry()
+            .iter()
+            .filter(|entry| has_property(entry, "door_hinge_bit"))
+            .collect();
+        assert_eq!(doors.len(), 22);
+        for entry in doors {
+            let name = entry.string_id.as_str();
+            for facing in ["north", "south", "east", "west"] {
+                let half = |upper: u8, open: u8, hinge: u8| {
+                    state(
+                        name,
+                        &[
+                            ("minecraft:cardinal_direction", StateValue::Str(facing)),
+                            ("upper_block_bit", StateValue::Byte(upper)),
+                            ("open_bit", StateValue::Byte(open)),
+                            ("door_hinge_bit", StateValue::Byte(hinge)),
+                        ],
+                    )
+                };
+                let panel = |open, hinge| boxes_of(half(0, open, hinge));
+                for (open, hinge, stale) in
+                    (0..8u8).map(|bits| (bits & 1, (bits >> 1) & 1, bits >> 2))
+                {
+                    let world = World::new(&[
+                        (IVec3::ZERO, half(0, open, stale)),
+                        (IVec3::Y, half(1, stale, hinge)),
+                    ]);
+                    for pos in [IVec3::ZERO, IVec3::Y] {
+                        assert_eq!(
+                            boxes_of(world.collision(pos)),
+                            panel(open, hinge),
+                            "{name} {facing} open {open} hinge {hinge} stale {stale} at {pos}"
+                        );
+                        // What block updates store is left alone.
+                        assert_eq!(world.resolve(pos), world.0[&pos]);
+                    }
+                }
+                assert_ne!(
+                    panel(0, 0),
+                    panel(1, 0),
+                    "{name} {facing}: opening moves it"
+                );
+                assert_ne!(
+                    panel(1, 0),
+                    panel(1, 1),
+                    "{name} {facing}: so does the hinge"
+                );
+            }
+        }
+    }
+
+    /// A door half pairs only with the other half of the same door block.
+    #[test]
+    fn a_door_half_without_its_other_half_keeps_its_own_bits() {
+        let half = |name, upper: u8, open: u8| {
+            state(
+                name,
+                &[
+                    ("upper_block_bit", StateValue::Byte(upper)),
+                    ("open_bit", StateValue::Byte(open)),
+                ],
+            )
+        };
+        let upper = half("minecraft:wooden_door", 1, 0);
+        for below in [
+            plain("minecraft:air"),
+            half("minecraft:iron_door", 0, 1),
+            half("minecraft:wooden_door", 1, 1),
+        ] {
+            let world = World::new(&[(IVec3::ZERO, below), (IVec3::Y, upper)]);
+            assert_eq!(world.collision(IVec3::Y), upper);
+        }
+        assert_eq!(
+            collision_state(registry(), IVec3::Y, upper, |_| None),
+            upper
+        );
+    }
+
     #[test]
     fn fence_gates_block_when_closed_only() {
         let gate = |open| {
@@ -901,13 +1088,21 @@ mod tests {
             Self(blocks.iter().copied().collect())
         }
 
+        fn at(&self, pos: IVec3) -> Option<u32> {
+            Some(
+                self.0
+                    .get(&pos)
+                    .copied()
+                    .unwrap_or_else(|| plain("minecraft:air")),
+            )
+        }
+
         fn resolve(&self, pos: IVec3) -> u32 {
-            let air = registry()
-                .default_state_id_by_name("minecraft:air")
-                .unwrap();
-            connected_state(registry(), pos, self.0[&pos], |p| {
-                Some(self.0.get(&p).copied().unwrap_or(air))
-            })
+            connected_state(registry(), pos, self.0[&pos], |p| self.at(p))
+        }
+
+        fn collision(&self, pos: IVec3) -> u32 {
+            collision_state(registry(), pos, self.0[&pos], |p| self.at(p))
         }
     }
 

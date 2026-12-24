@@ -358,7 +358,7 @@ fn stand(h: &mut Harness, feet: DVec3, flags: Vec<Flag>) -> usize {
 }
 
 /// The feet of the server's copy of the player.
-fn copy_feet(h: &mut Harness) -> DVec3 {
+pub(super) fn copy_feet(h: &mut Harness) -> DVec3 {
     let player = h.player;
     let [x, y, z] = h.world().get::<PlayerMotion>(player).unwrap().body.feet;
     DVec3::new(f64::from(x), f64::from(y), f64::from(z))
