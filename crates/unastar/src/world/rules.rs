@@ -22,6 +22,9 @@ use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use unastar_data::game_rules::{GameRuleDefault, GameRuleValue};
 
+use crate::entity::player_life::sleep::Tally;
+use crate::server::game::roster::SleepingPlayers;
+
 /// Level difficulty, as Bedrock numbers it on the wire.
 #[derive(
     Resource, Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default, Serialize, Deserialize,
@@ -382,6 +385,8 @@ struct StartGameSnapshot {
     level_tick: u64,
     /// The world spawn a command set or the level data holds.
     world_spawn: Option<glam::IVec3>,
+    /// Who sleeps and who does not count for the night skip.
+    sleepers: Tally,
 }
 
 impl StartGameWorldState {
@@ -397,6 +402,20 @@ impl StartGameWorldState {
     /// The world clock as last published.
     pub fn time(&self) -> WorldTime {
         self.0.lock().time
+    }
+
+    /// Publish who sleeps (`player_life::sleep`, every tick).
+    pub fn set_sleepers(&self, sleepers: Tally) {
+        self.0.lock().sleepers = sleepers;
+    }
+
+    /// The sleeping-players counts a player joining as one of `online` is
+    /// sent before StartGame.
+    pub fn sleeping_players(&self, online: usize) -> SleepingPlayers {
+        let snapshot = self.0.lock();
+        snapshot
+            .sleepers
+            .counts(online, snapshot.rules.players_sleeping_percentage)
     }
 
     pub fn set_level_tick(&self, tick: u64) {

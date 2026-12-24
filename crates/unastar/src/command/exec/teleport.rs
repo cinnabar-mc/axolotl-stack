@@ -348,7 +348,7 @@ pub(super) fn move_entity_as(
         }
         return;
     }
-    // A teleport wakes a sleeper (BDS 1.26.51 sleeping captures).
+    // A teleport wakes a sleeper (`player_life::sleep`).
     crate::entity::player_life::sleep::wake(
         world,
         entity,

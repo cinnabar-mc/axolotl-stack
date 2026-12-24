@@ -6,7 +6,10 @@
 //! **A click on a bed** (either half, any held item, [`used`]) runs these
 //! checks in order; each refusal is a grey `tile.bed.*` message to the
 //! clicking player ([`bed_message`]):
-//! 1. the bed is taken (its head's `occupied_bit`): `occupied`;
+//! 1. the bed is taken (its head's `occupied_bit`): `occupied`. A bed marked
+//!    so with nobody in it (its sleeper was lost with a server that did not
+//!    shut down) is freed by the click and answers like any other; what BDS
+//!    says to such a bed is not measured;
 //! 2. the player's feet are 3 blocks or more from the bottom centre of both
 //!    halves on some axis ([`in_reach`]): `tooFar`;
 //! 3. the bed becomes the player's respawn point, whatever follows: the
@@ -30,7 +33,9 @@
 //! above its floor ([`SLEEP_EYE_HEIGHT`], a correction to its client and
 //! `MovePlayer` relays to the others); then the head's `occupied_bit` (the
 //! bed's actor data resent) and, at the end of the tick, the 0.2 × 0.2 box.
-//! A sleeper's inputs do not move it (`server::game::movement`).
+//! A sleeper's inputs do not move it (`server::game::movement`): it lies
+//! down no longer sprinting, sneaking, swimming or gliding, and only its
+//! input tick and rotation follow its client.
 //!
 //! **Waking** ([`wake`]): `Animate` wake-up to the sleeper alone, the
 //! sleeping-players event unless the night is over, the actor data back
@@ -40,22 +45,24 @@
 //! bed's head is gone, when it is day again (`/time set`), when it takes
 //! damage (before the hurt event), when it is teleported (the teleport
 //! places it), and when it dies or leaves (the event is sent for every death
-//! and leave: they no longer count). A sleeper is saved standing up. The server
-//! puts a waking player 0.1 above its spot's floor and its movement
+//! and leave: they no longer count). A teleport's and a leave's wake are not
+//! compared with BDS. A sleeper is saved standing up, and a server that
+//! stops wakes everyone first ([`wake_all`]), so no bed is saved taken. The
+//! server puts a waking player 0.1 above its spot's floor and its movement
 //! authority corrects the client from there, as BDS's does.
 //!
 //! **The night skip** ([`tick_sleepers`]): when as many players sleep as
-//! `playersSleepingPercentage` asks for (of the living players outside
-//! spectator, rounded up, at least one; [`sleepers_needed`]) have each
-//! slept [`SLEEP_TICKS`] ticks, every sleeper wakes and, with
-//! `doDaylightCycle` on, the clock jumps to the next sunrise (a multiple of
-//! 24000), broadcast at once. Rain and thunder go on (measured with
-//! `doWeatherCycle` off).
+//! `playersSleepingPercentage` asks for (of the living players that can use
+//! a bed, at least one; [`counts`], [`sleepers_needed`]) have each slept
+//! [`SLEEP_TICKS`] ticks, every sleeper wakes and, with `doDaylightCycle`
+//! on, the clock jumps to the next sunrise (a multiple of 24000), broadcast
+//! at once. Rain and thunder go on (measured with `doWeatherCycle` off).
 //!
 //! **Respawning** at a bed's point: the player comes back in the middle of
 //! the point's block; when the bed's head is gone the point is dropped, the
 //! player gets `tile.bed.notValid` and respawns at the world spawn
-//! ([`check_spawn_bed`]).
+//! ([`check_spawn_bed`], once the bed's column is in memory:
+//! `respawn::apply_respawn_requests`).
 //!
 //! Not modelled here: phantoms' rest timer (`mobs.patrols_and_phantoms`)
 //! and the respawn screen's packets for a bed point (`player.death_respawn`:
@@ -73,11 +80,14 @@ use jolyne::valentine::{AnimatePacket, CorrectPlayerMovePredictionPacket, McpePa
 use super::Dead;
 use super::actor_data::{self, Keys, PlayerActorData};
 use super::authority::PlayerMotion;
+use super::motion::PlayerMoves;
 use super::respawn::{PlayerSpawnPoint, spawn_position_packet, standing_in};
+use crate::ecs::events::ServerEvent;
 use crate::ecs::resources::TickCounter;
 use crate::entity::PLAYER_EYE_HEIGHT;
 use crate::entity::components::{
-    GameMode, PhysicsBody, Player, PlayerSession, Position, RuntimeEntityId, input_tick_of,
+    GameMode, PhysicsBody, Player, PlayerSession, PlayerState, Position, RuntimeEntityId,
+    input_tick_of,
 };
 use crate::entity::definition::families::{ActorFamilies, FamilyId};
 use crate::entity::item_drop::PLAYER_REPORTED_EYE_HEIGHT;
@@ -85,11 +95,12 @@ use crate::entity::mob::{MobKind, MobRegistry};
 use crate::entity::systems::BlockSource;
 use crate::registry::block::StateValue;
 use crate::registry::collision::Aabb;
+use crate::server::game::MovementEvents;
 use crate::server::game::placement::{Horizontal, placed_boxes};
-use crate::server::game::roster;
+use crate::server::game::roster::{OnlineRoster, SleepingPlayers};
 use crate::server::game::types::BlockRegistryResource;
 use crate::world::clock::{self, DAYTIME_DARKEN_LIMIT};
-use crate::world::rules::{GameRules, WorldTime};
+use crate::world::rules::{GameRules, StartGameWorldState, WorldTime};
 
 #[cfg(test)]
 mod tests;
@@ -141,6 +152,9 @@ pub struct SleepIds {
 /// Resolve [`SleepIds`] from the block registry and the mob registry's
 /// families. Vanilla data has both; a missing one is an error naming it.
 pub fn install(world: &mut World) -> Result<(), &'static str> {
+    // Read through `&World` before anyone has slept or died.
+    world.register_component::<Sleeping>();
+    world.register_component::<Dead>();
     let bed = world
         .get_resource::<BlockRegistryResource>()
         .and_then(|registry| {
@@ -278,9 +292,20 @@ fn monster_near(world: &mut World, head: IVec3) -> bool {
     })
 }
 
-/// The players that count for the night skip, and whether each sleeps:
-/// alive and not spectating, `leaving` left out (a player on its way out).
-fn counted_players(world: &World, leaving: Option<Entity>) -> Vec<(Entity, bool)> {
+/// Whether a player counts for the night skip: it is alive, and sleeps or
+/// has a game mode whose clicks reach a bed (survival, creative).
+///
+/// [INFERENCE] BDS 1.26.51 was measured with survival and creative players
+/// only. Here an adventure player's clicks on blocks are refused
+/// (`server::game::blocks`) and a spectator has none, so counting either
+/// would keep the night from ever passing at 100 percent.
+fn counts(mode: Option<&GameMode>, dead: bool, sleeping: bool) -> bool {
+    !dead && (sleeping || mode.is_none_or(GameMode::can_break_blocks))
+}
+
+/// Every player in the world but `leaving` (a player on its way out),
+/// whether it [`counts`] and whether it sleeps.
+fn players(world: &World, leaving: Option<Entity>) -> Vec<(Entity, bool, bool)> {
     let Some(mut players) = world
         .try_query_filtered::<(Entity, Option<&GameMode>, Has<Dead>, Has<Sleeping>), With<Player>>(
         )
@@ -289,62 +314,62 @@ fn counted_players(world: &World, leaving: Option<Entity>) -> Vec<(Entity, bool)
     };
     players
         .iter(world)
-        .filter(|(entity, mode, dead, _)| {
-            Some(*entity) != leaving && !dead && *mode != Some(&GameMode::Spectator)
-        })
-        .map(|(entity, _, _, sleeping)| (entity, sleeping))
+        .filter(|(entity, ..)| Some(*entity) != leaving)
+        .map(|(entity, mode, dead, sleeping)| (entity, counts(mode, dead, sleeping), sleeping))
         .collect()
 }
 
 /// How many of `players` must sleep for the night to pass with
-/// `playersSleepingPercentage` at `percentage`: rounded up, at least one.
+/// `playersSleepingPercentage` at `percentage`: at least one, and
+/// [INFERENCE] rounded up (BDS was measured with one and two players only,
+/// where every percentage used gives a whole number).
 pub fn sleepers_needed(players: usize, percentage: i32) -> usize {
     let percentage = usize::try_from(percentage.max(0)).unwrap_or(0);
     (players * percentage).div_ceil(100).max(1)
 }
 
-/// The sleeping-players event as it stands, `leaving` left out: the
-/// sleepers needed and the sleepers there are.
+/// The players in the world as the sleeping-players event numbers them. The
+/// event also counts players whose join has not spawned them yet, so the
+/// number online comes from the [`OnlineRoster`]. The connection tasks read
+/// the last tick's from [`StartGameWorldState`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Tally {
+    /// Players that do not count for the night skip ([`counts`]).
+    uncounted: usize,
+    /// Players asleep.
+    sleeping: usize,
+}
+
+impl Tally {
+    fn of(world: &World, leaving: Option<Entity>) -> Self {
+        players(world, leaving)
+            .into_iter()
+            .fold(Self::default(), |tally, (_, counts, sleeping)| Self {
+                uncounted: tally.uncounted + usize::from(!counts),
+                sleeping: tally.sleeping + usize::from(sleeping),
+            })
+    }
+
+    /// The event's counts with `online` players and
+    /// `playersSleepingPercentage` at `percentage`.
+    pub fn counts(self, online: usize, percentage: i32) -> SleepingPlayers {
+        let needed = sleepers_needed(online.saturating_sub(self.uncounted), percentage);
+        SleepingPlayers {
+            needed: i32::try_from(needed).unwrap_or(i32::MAX),
+            sleeping: i32::try_from(self.sleeping).unwrap_or(i32::MAX),
+        }
+    }
+}
+
+/// The sleeping-players event as it stands, `leaving` left out (its place
+/// in the roster given back): the sleepers needed and the sleepers there are.
 pub fn sleeping_players_event(
     world: &World,
     leaving: Option<Entity>,
 ) -> jolyne::valentine::LevelEventGenericPacket {
-    let counted = counted_players(world, leaving);
-    let percentage = world
-        .get_resource::<GameRules>()
-        .map_or(100, |rules| rules.players_sleeping_percentage);
-    let needed = sleepers_needed(counted.len(), percentage);
-    let sleeping = counted.iter().filter(|(_, sleeping)| *sleeping).count();
-    roster::sleeping_players(
-        i32::try_from(needed).unwrap_or(i32::MAX),
-        i32::try_from(sleeping).unwrap_or(i32::MAX),
-    )
-}
-
-/// The sleeping-players event a leave sends the others: `remaining` players
-/// online after `leaving` is gone (the roster's count), the sleepers among
-/// them.
-pub fn leave_event(
-    world: &World,
-    leaving: Option<Entity>,
-    remaining: usize,
-) -> jolyne::valentine::LevelEventGenericPacket {
-    let percentage = world
-        .get_resource::<GameRules>()
-        .map_or(100, |rules| rules.players_sleeping_percentage);
-    let needed = if remaining == 0 {
-        0
-    } else {
-        sleepers_needed(remaining, percentage)
-    };
-    let sleeping = counted_players(world, leaving)
-        .iter()
-        .filter(|(_, sleeping)| *sleeping)
-        .count();
-    roster::sleeping_players(
-        i32::try_from(needed).unwrap_or(i32::MAX),
-        i32::try_from(sleeping).unwrap_or(i32::MAX),
-    )
+    let online = world.resource::<OnlineRoster>().len();
+    let percentage = world.resource::<GameRules>().players_sleeping_percentage;
+    Tally::of(world, leaving).counts(online, percentage).into()
 }
 
 /// The sleeping-players event to every player.
@@ -360,13 +385,21 @@ pub fn send_sleeping_players(world: &mut World) {
 /// (the click needs no block corrections).
 pub fn used(world: &mut World, player: Entity, pos: IVec3) -> Option<bool> {
     let bed_block = bed_block(world)?;
-    let bed = bed_at(world, bed_block, pos)?;
+    let mut bed = bed_at(world, bed_block, pos)?;
     if world.get::<Sleeping>(player).is_some() || world.get::<Dead>(player).is_some() {
         return Some(false);
     }
     if bed.occupied {
-        send(world, player, bed_message("occupied"));
-        return Some(false);
+        let mut sleepers = world.query::<&Sleeping>();
+        if sleepers
+            .iter(world)
+            .any(|sleeping| sleeping.head == bed.head)
+        {
+            send(world, player, bed_message("occupied"));
+            return Some(false);
+        }
+        set_occupied(world, bed.head, bed.head_state, false);
+        bed = bed_at(world, bed_block, pos)?;
     }
     let feet = feet_of(world, player)?;
     if !in_reach(feet, bed) {
@@ -438,11 +471,47 @@ fn lie_down(world: &mut World, player: Entity, bed: Bed) {
         if let Some(mut motion) = sleeper.get_mut::<PlayerMotion>() {
             motion.placed(eye);
         }
+        // Its inputs change nothing until it wakes, so what it was doing
+        // ends here: a stop sent from the bed would be lost.
+        if let Some(mut moves) = sleeper.get_mut::<PlayerMoves>() {
+            *moves = PlayerMoves::default();
+        }
     }
+    stop_moving(world, player);
     send_sleeping_players(world);
     actor_data::send_changes(world, player, Keys::AllButBox);
     send(world, player, sleeping_correction(world, player, eye));
     set_occupied(world, bed.head, bed.head_state, true);
+}
+
+/// `player` no longer sprints, sneaks, swims or glides; plugins hear of the
+/// sprint and the sneak that ended.
+fn stop_moving(world: &mut World, player: Entity) {
+    let Some(before) = world.get_mut::<PlayerState>(player).map(|mut state| {
+        let before = *state;
+        *state = PlayerState {
+            flying: before.flying,
+            ..PlayerState::default()
+        };
+        before
+    }) else {
+        return;
+    };
+    let Some(mut events) = world.get_resource_mut::<MovementEvents>() else {
+        return;
+    };
+    if before.sprinting {
+        events.0.push(ServerEvent::PlayerToggleSprint {
+            entity: player,
+            is_sprinting: false,
+        });
+    }
+    if before.sneaking {
+        events.0.push(ServerEvent::PlayerToggleSneak {
+            entity: player,
+            is_sneaking: false,
+        });
+    }
 }
 
 /// The correction putting a sleeper's client in its bed: at `eye`, at rest
@@ -612,6 +681,16 @@ pub fn wake(world: &mut World, player: Entity, cause: WakeCause) {
     }
 }
 
+/// Wake every sleeper, standing up beside its bed: the server stops, and a
+/// bed saved with its sleeper would stay taken.
+pub fn wake_all(world: &mut World) {
+    let mut sleepers = world.query_filtered::<Entity, With<Sleeping>>();
+    let sleepers: Vec<Entity> = sleepers.iter(world).collect();
+    for player in sleepers {
+        wake(world, player, WakeCause::Woken);
+    }
+}
+
 /// The eye position `player`, asleep in the bed with its head at `head`,
 /// stands up at: 0.1 above the floor of its stand-up spot, the head's block
 /// when the bed is gone.
@@ -640,8 +719,19 @@ pub fn saved_eye(world: &World, player: Entity) -> Option<DVec3> {
 /// System (exclusive, after the clock and this tick's block changes):
 /// players leaving their bed, sleepers whose bed is gone, the day come
 /// (BDS 1.26.51: `/time set 1000` woke a sleeper in that tick), and the
-/// night skip.
+/// night skip; then the counts the next joins announce.
 pub fn tick_sleepers(world: &mut World) {
+    wake_sleepers(world);
+    pass_the_night(world);
+    let sleepers = Tally::of(world, None);
+    world
+        .resource::<StartGameWorldState>()
+        .set_sleepers(sleepers);
+}
+
+/// Wake the sleepers whose wake is queued, whose bed is gone or whose night
+/// is over by the clock.
+fn wake_sleepers(world: &mut World) {
     let queued = std::mem::take(&mut world.get_resource_or_init::<WakeQueue>().0);
     for (player, cause) in queued {
         wake(world, player, cause);
@@ -657,11 +747,16 @@ pub fn tick_sleepers(world: &mut World) {
             wake(world, player, WakeCause::Woken);
         }
     }
-    let counted = counted_players(world, None);
-    let asleep: Vec<Entity> = counted
+}
+
+/// The night skip.
+fn pass_the_night(world: &mut World) {
+    let players = players(world, None);
+    let counted = players.iter().filter(|(_, counts, _)| *counts).count();
+    let asleep: Vec<Entity> = players
         .iter()
-        .filter(|(_, sleeping)| *sleeping)
-        .map(|(entity, _)| *entity)
+        .filter(|(_, _, sleeping)| *sleeping)
+        .map(|(entity, ..)| *entity)
         .collect();
     if asleep.is_empty() {
         return;
@@ -680,7 +775,7 @@ pub fn tick_sleepers(world: &mut World) {
                 .is_some_and(|sleeping| now.saturating_sub(sleeping.since) >= SLEEP_TICKS)
         })
         .count();
-    if rested < sleepers_needed(counted.len(), percentage) {
+    if rested < sleepers_needed(counted, percentage) {
         return;
     }
     for player in asleep {
@@ -701,7 +796,9 @@ pub fn player_died(world: &mut World, player: Entity) {
 }
 
 /// Before `player` respawns: drop a respawn point whose bed is gone and
-/// tell the player (`tile.bed.notValid`, without the grey prefix).
+/// tell the player (`tile.bed.notValid`, without the grey prefix). The bed's
+/// column has to be in memory (`respawn::apply_respawn_requests` waits for
+/// it): a bed that cannot be looked at counts as there.
 pub fn check_spawn_bed(world: &mut World, player: Entity) {
     let Some(head) = world
         .get::<PlayerSpawnPoint>(player)

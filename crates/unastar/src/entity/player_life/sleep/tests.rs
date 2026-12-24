@@ -3,6 +3,9 @@
 //! it and answered by our server, then the stand-up spots, the nights and
 //! the actor data.
 
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
 use jolyne::valentine::types::{
@@ -13,16 +16,24 @@ use jolyne::valentine::types::{
 };
 use jolyne::valentine::{
     InventoryTransactionPacket, McpePacket, McpePacketData, PlayerActionPacket,
+    PlayerAuthInputPacket,
 };
 use serde::Deserialize;
 use tokio::sync::mpsc::Receiver;
 
+use super::super::respawn::WorldSpawn;
 use super::*;
+use crate::command::{CommandSource, execute};
+use crate::ecs::events::{ActionQueue, PluginAction};
 use crate::entity::components::GameMode;
 use crate::entity::mob::{SpawnCause, spawn_mob};
 use crate::registry::BlockRegistry;
-use crate::server::game::PlayerSpawnData;
-use crate::server::game::capture_replay::Replay;
+use crate::server::game::capture_replay::{Replay, SESSION};
+use crate::server::game::{GameServer, PlayerSpawnData, ServerConfig, roster};
+use crate::storage::{
+    ChunkColumn, LevelDBWorldProvider, StorageError, StorageResult, WorldProvider,
+};
+use crate::world::ecs::{ChunkManager, ChunkManagerWorldExt, world_to_chunk_coords};
 use crate::world::rules::{Difficulty, WorldTime};
 use crate::world::weather::WeatherLevels;
 use unastar_data::game_rules::GameRuleValue;
@@ -145,6 +156,33 @@ fn fixture() -> Fixture {
     serde_json::from_str(FIXTURE).expect("the sleeping fixture parses")
 }
 
+impl Fixture {
+    /// The click of `script`'s line `line`.
+    fn click(&self, script: &str, line: u32) -> &Click {
+        self.clicks
+            .iter()
+            .find(|click| click.script == script && click.line == line)
+            .unwrap_or_else(|| panic!("no click on line {line} of {script}"))
+    }
+}
+
+/// The foot's and the head's states of a bed lying along `direction`.
+fn bed_states(direction: i32, occupied: bool) -> (u32, u32) {
+    let registry = BlockRegistry::vanilla();
+    let bed = registry.default_state_id_by_name("minecraft:bed").unwrap();
+    let entry = registry.get_by_runtime_id(bed).unwrap();
+    let with = |state: u32, name: &str, value: StateValue| {
+        entry.with_state_value(state, name, value).unwrap()
+    };
+    let base = with(bed, DIRECTION, StateValue::Int(direction));
+    let head = with(
+        with(base, HEAD_PIECE, StateValue::Byte(1)),
+        OCCUPIED,
+        StateValue::Byte(u8::from(occupied)),
+    );
+    (with(base, HEAD_PIECE, StateValue::Byte(0)), head)
+}
+
 fn ivec(at: [i32; 3]) -> IVec3 {
     IVec3::from_array(at)
 }
@@ -185,21 +223,28 @@ impl Bedroom {
         self.replay.world()
     }
 
+    /// `click`'s scene with the player asleep from it, its packets drained.
+    fn asleep(fixture: &Fixture, click: &Click) -> Self {
+        let mut room = Self::new(fixture);
+        room.set_up(click);
+        room.click(ivec(click.clicked));
+        room.replay.tick();
+        assert!(room.sleeping(), "{} line {}", click.script, click.line);
+        room.replay.drain();
+        room
+    }
+
+    /// Whether bed A is marked taken.
+    fn bed_taken(&mut self) -> bool {
+        let block = bed_block(self.world()).unwrap();
+        bed_at(self.world(), block, ivec(fixture_head()))
+            .expect("bed A")
+            .occupied
+    }
+
     /// A bed with its head at `head` lying along `direction`.
     fn place_bed(&mut self, head: IVec3, direction: i32, occupied: bool) {
-        let registry = BlockRegistry::vanilla();
-        let bed = registry.default_state_id_by_name("minecraft:bed").unwrap();
-        let entry = registry.get_by_runtime_id(bed).unwrap();
-        let with = |state: u32, name: &str, value: StateValue| {
-            entry.with_state_value(state, name, value).unwrap()
-        };
-        let base = with(bed, DIRECTION, StateValue::Int(direction));
-        let foot_state = with(base, HEAD_PIECE, StateValue::Byte(0));
-        let head_state = with(
-            with(base, HEAD_PIECE, StateValue::Byte(1)),
-            OCCUPIED,
-            StateValue::Byte(u8::from(occupied)),
-        );
+        let (foot_state, head_state) = bed_states(direction, occupied);
         let foot = head - Horizontal::from_legacy(direction).step();
         for (pos, state) in [(foot, foot_state), (head, head_state)] {
             crate::server::game::blocks::write_block(self.world(), pos, state, false);
@@ -282,14 +327,41 @@ impl Bedroom {
 
     fn leave_bed(&mut self) {
         self.route(PlayerActionPacket {
-            player_runtime_id: jolyne::valentine::types::ActorRuntimeId {
-                actor_runtime_id: crate::server::game::capture_replay::SESSION,
+            player_runtime_id: ActorRuntimeId {
+                actor_runtime_id: SESSION,
             },
             action: EnumsPlayerActionType::Stopsleeping,
             face: -1,
             ..Default::default()
         });
         self.replay.tick();
+    }
+
+    /// The player dies and its client asks to respawn; ticks until it is
+    /// back and returns what it was sent since it asked.
+    fn die_and_respawn(&mut self) -> Vec<McpePacketData> {
+        let player = self.replay.player;
+        crate::entity::player_life::kill_player(self.world(), player);
+        self.replay.tick();
+        self.replay.drain();
+        self.route(PlayerActionPacket {
+            player_runtime_id: ActorRuntimeId {
+                actor_runtime_id: SESSION,
+            },
+            action: EnumsPlayerActionType::Respawn,
+            face: -1,
+            ..Default::default()
+        });
+        // The bed's column loads on background workers.
+        let deadline = Instant::now() + Duration::from_secs(30);
+        let mut packets = Vec::new();
+        while self.world().get::<Dead>(player).is_some() {
+            assert!(Instant::now() < deadline, "the player never respawned");
+            self.replay.tick();
+            packets.extend(self.replay.drain());
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        packets
     }
 
     fn sleeping(&mut self) -> bool {
@@ -330,7 +402,15 @@ impl Bedroom {
         }
         if click.bed.head != fixture_head() {
             let bed = click.bed;
-            self.place_bed(ivec(bed.head), bed.direction, click.occupied_by_other);
+            self.place_bed(ivec(bed.head), bed.direction, false);
+            if click.occupied_by_other {
+                let guest = self.guest.as_ref().map(|(guest, _)| *guest).unwrap();
+                super::used(self.world(), guest, ivec(bed.head));
+                assert!(
+                    self.world().get::<Sleeping>(guest).is_some(),
+                    "the guest lies in the bed"
+                );
+            }
         }
         if let Some(zombie) = click.zombie {
             spawn_mob(
@@ -900,4 +980,294 @@ fn a_bed_respawn_point_brings_the_player_back_in_its_block() {
     super::super::respawn::respawn(room.world(), player);
     let eye = room.world().get::<Position>(player).unwrap().0;
     assert_eq!(eye, DVec3::new(-0.5, -60.0 + PLAYER_EYE_HEIGHT, 0.5));
+}
+
+/// A temporary directory for a world database.
+struct TempDir(std::path::PathBuf);
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+#[test]
+fn a_server_stopped_with_a_sleeper_saves_its_bed_free() {
+    let dir =
+        TempDir(std::env::temp_dir().join(format!("unastar-sleeping-{}", uuid::Uuid::new_v4())));
+    let store = || Arc::new(LevelDBWorldProvider::open(dir.0.as_path()).expect("open leveldb"));
+    let fixture = fixture();
+    let mut room = Bedroom::asleep(&fixture, fixture.click("sleeping", 212));
+    assert!(room.bed_taken());
+    room.world()
+        .resource_mut::<ChunkManager>()
+        .set_provider(store());
+    let saved = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap()
+        .block_on(room.replay.server.save_and_close_storage());
+    assert!(saved.is_clean() && saved.chunks_saved > 0, "{saved:?}");
+    let player = room.replay.player;
+    let (_, record) = crate::server::game::player_record(room.world(), player).unwrap();
+    assert_eq!(
+        record.position,
+        [2.5, -60.0 + WAKE_RISE + PLAYER_EYE_HEIGHT, 1.5],
+        "saved standing beside the bed"
+    );
+    drop(room);
+
+    // A new server over the same storage.
+    let mut server = GameServer::with_config(ServerConfig {
+        world: crate::world::WorldConfig::void_spawn_platform(1),
+        ..ServerConfig::default()
+    });
+    let world = server.ecs.world_mut();
+    world.resource_mut::<ChunkManager>().set_provider(store());
+    world.get_or_create_chunk(0, 0).unwrap();
+    let block = bed_block(world).unwrap();
+    let bed = bed_at(world, block, ivec(fixture_head())).expect("the bed was saved");
+    assert!(!bed.occupied, "nobody lies in it after the restart");
+}
+
+/// A server that crashed left its sleeper's bed taken.
+#[test]
+fn a_bed_left_taken_with_nobody_in_it_can_be_slept_in() {
+    let fixture = fixture();
+    // The script's first click on the bed.
+    let click = fixture.click("sleeping-5", 42);
+    let mut room = Bedroom::new(&fixture);
+    room.set_up(click);
+    room.place_bed(ivec(click.bed.head), click.bed.direction, true);
+    room.replay.drain();
+    room.click(ivec(click.clicked));
+    room.replay.tick();
+    let slept = room.sleeping();
+    assert_eq!(answer(&room.replay.drain(), slept), click.answer);
+    assert!(room.bed_taken(), "taken by the new sleeper");
+    room.leave_bed();
+    assert!(!room.bed_taken());
+}
+
+/// Storage that holds one column and keeps nothing it is given.
+struct OneColumn {
+    pos: (i32, i32),
+    /// `None`: reading it fails.
+    column: Option<ChunkColumn>,
+}
+
+#[async_trait::async_trait]
+impl WorldProvider for OneColumn {
+    async fn load_column(
+        &self,
+        pos: crate::world::ChunkPos,
+        _: i32,
+    ) -> StorageResult<Option<ChunkColumn>> {
+        if (pos.x, pos.z) != self.pos {
+            return Ok(None);
+        }
+        match &self.column {
+            Some(column) => Ok(Some(column.clone())),
+            None => Err(StorageError::Database("unreadable".into())),
+        }
+    }
+    async fn save_column(
+        &self,
+        _: crate::world::ChunkPos,
+        _: i32,
+        _: &ChunkColumn,
+    ) -> StorageResult<()> {
+        Ok(())
+    }
+    async fn flush(&self) -> StorageResult<()> {
+        Ok(())
+    }
+    async fn close(&self) -> StorageResult<()> {
+        Ok(())
+    }
+}
+
+/// A respawn looks at the bed also when its column was unloaded: the player
+/// died far from it.
+#[test]
+fn a_respawn_loads_the_beds_column_before_it_decides() {
+    let fixture = fixture();
+    let head = IVec3::new(1000, -60, 1000);
+    let point = PlayerSpawnPoint {
+        position: standing_in(head - IVec3::new(3, 0, 0)),
+        bed: Some(head),
+    };
+    let pos = world_to_chunk_coords(head.x, head.z);
+    let with_bed = {
+        let mut chunk = crate::world::Chunk::new(pos.0, pos.1);
+        let (foot, top) = bed_states(3, false);
+        chunk.set_block(7, -60, 8, foot);
+        chunk.set_block(8, -60, 8, top);
+        ChunkColumn::new(chunk)
+    };
+    // Without storage the column is generated: the bed is gone.
+    for (case, storage, stays) in [
+        ("no bed there", None, false),
+        ("the bed there", Some(Some(with_bed)), true),
+        ("unreadable", Some(None), true),
+    ] {
+        let at_the_bed = matches!(storage, Some(Some(_)));
+        let mut room = Bedroom::new(&fixture);
+        if let Some(column) = storage {
+            room.world()
+                .resource_mut::<ChunkManager>()
+                .set_provider(Arc::new(OneColumn { pos, column }));
+        }
+        let player = room.replay.player;
+        room.world().entity_mut(player).insert(point);
+        let packets = room.die_and_respawn();
+        let world = room.world();
+        assert_eq!(
+            world.get::<PlayerSpawnPoint>(player),
+            stays.then_some(&point),
+            "{case}"
+        );
+        let spawn = if at_the_bed {
+            point.position
+        } else {
+            world.resource::<WorldSpawn>().0
+        };
+        assert_eq!(world.get::<Position>(player).unwrap().0, spawn, "{case}");
+        let told = answer(&packets, false).messages;
+        assert_eq!(told.contains(&"notValid".to_owned()), !stays, "{case}");
+    }
+}
+
+/// The counts a join is told, before StartGame and to the others, follow
+/// `playersSleepingPercentage` and the sleepers.
+#[test]
+fn joins_are_told_the_sleepers_needed_and_asleep() {
+    let fixture = fixture();
+    let mut room = Bedroom::asleep(&fixture, fixture.click("sleeping", 212));
+    room.world()
+        .resource_mut::<GameRules>()
+        .players_sleeping_percentage = 50;
+    // The connection task reads what the last tick published.
+    room.replay.tick();
+    let before = room
+        .world()
+        .resource::<StartGameWorldState>()
+        .sleeping_players(2);
+    assert_eq!([before.needed, before.sleeping], [1, 1]);
+    room.replay.drain();
+    room.join_guest();
+    let packets = room.replay.drain();
+    assert_eq!(answer(&packets, false).event, Some([1, 1]));
+}
+
+/// The game modes whose clicks never reach a bed here do not count; what BDS
+/// counts is not measured.
+#[test]
+fn players_who_cannot_use_a_bed_do_not_hold_up_the_night() {
+    let fixture = fixture();
+    // Two players at 100 percent: with a survival guest both must sleep.
+    let click = fixture.click("sleeping-2", 192);
+    for mode in [GameMode::Adventure, GameMode::Spectator] {
+        let mut room = Bedroom::new(&fixture);
+        room.set_up(click);
+        let guest = room.guest.as_ref().map(|(guest, _)| *guest).unwrap();
+        *room.world().get_mut::<GameMode>(guest).unwrap() = mode;
+        room.click(ivec(click.clicked));
+        room.replay.tick();
+        assert!(room.sleeping());
+        let packets = room.replay.drain();
+        assert_eq!(answer(&packets, true).event, Some([1, 1]), "{mode:?}");
+        for _ in 0..=SLEEP_TICKS {
+            room.replay.tick();
+        }
+        assert!(!room.sleeping(), "{mode:?}");
+        let clock = room.world().resource::<WorldTime>().ticks;
+        assert!((24_000..24_010).contains(&clock), "{mode:?}: {clock}");
+    }
+}
+
+/// What a sleeper's client ends in bed is over already, and the packets
+/// about it follow its input timeline (`tests/input_tick.rs`).
+#[test]
+fn a_sleeper_stops_moving_and_keeps_its_input_tick() {
+    let fixture = fixture();
+    let click = fixture.click("sleeping", 212);
+    let mut room = Bedroom::new(&fixture);
+    room.set_up(click);
+    let player = room.replay.player;
+    *room.world().get_mut::<PlayerState>(player).unwrap() = PlayerState {
+        sneaking: true,
+        sprinting: true,
+        swimming: true,
+        gliding: true,
+        flying: false,
+    };
+    room.click(ivec(click.clicked));
+    room.replay.tick();
+    assert!(room.sleeping());
+    assert_eq!(
+        room.world().get::<PlayerState>(player),
+        Some(&PlayerState::default())
+    );
+    room.route(PlayerAuthInputPacket {
+        client_tick: PlayerInputTick { inputtick: 500 },
+        ..Default::default()
+    });
+    room.replay.tick();
+    room.replay.drain();
+    room.leave_bed();
+    let ticks: Vec<u64> = room
+        .replay
+        .drain()
+        .iter()
+        .filter_map(|packet| match packet {
+            McpePacketData::SetActorDataPacket(data)
+                if data.target_runtime_id.actor_runtime_id == SESSION =>
+            {
+                Some(data.tick.inputtick)
+            }
+            _ => None,
+        })
+        .collect();
+    assert!(!ticks.is_empty());
+    assert!(ticks.iter().all(|&tick| tick == 500), "{ticks:?}");
+}
+
+/// Our own teleport wakes; the captures' `/tp` wakes are not in the fixture.
+#[test]
+fn a_teleport_wakes_a_sleeper_and_places_it() {
+    use crate::server::game::item_use::{TeleportCause, teleport};
+    type Teleport = fn(&mut World, Entity, DVec3);
+    let command: Teleport = |world, player, feet| {
+        let source = CommandSource::player(world, player).unwrap();
+        let line = format!("tp @s {} {} {}", feet.x, feet.y, feet.z);
+        let output = execute(world, source, &line);
+        assert!(output.success_count > 0, "{output:?}");
+    };
+    let item: Teleport =
+        |world, player, feet| teleport(world, player, feet, TeleportCause::ChorusFruit);
+    let plugin: Teleport = |world, player, feet| {
+        let eye = feet + DVec3::Y * PLAYER_EYE_HEIGHT;
+        world
+            .resource_mut::<ActionQueue>()
+            .push(PluginAction::Teleport {
+                entity: player,
+                position: (eye.x, eye.y, eye.z),
+            });
+    };
+    let fixture = fixture();
+    let feet = DVec3::new(4.5, -60.0, 3.5);
+    for (name, go) in [("/tp", command), ("chorus fruit", item), ("plugin", plugin)] {
+        let mut room = Bedroom::asleep(&fixture, fixture.click("sleeping", 212));
+        let player = room.replay.player;
+        go(room.world(), player, feet);
+        room.replay.tick();
+        let packets = room.replay.drain();
+        assert!(!room.sleeping(), "{name}");
+        assert!(!room.bed_taken(), "{name}: the bed is free again");
+        assert_eq!(answer(&packets, false).event, Some([1, 0]), "{name}");
+        let eye = room.world().get::<Position>(player).unwrap().0;
+        let target = feet + DVec3::Y * PLAYER_EYE_HEIGHT;
+        assert!(eye.distance(target) < 1.0e-6, "{name}: {eye}");
+    }
 }

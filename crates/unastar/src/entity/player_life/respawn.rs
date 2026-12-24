@@ -10,6 +10,9 @@
 //! full air, no fire or fall, back at the respawn position (`MovePlayer` in
 //! respawn mode), `ActorEvent` spawn-alive and its living box again
 //! (`actor_data::respawned`).
+//!
+//! Whether a bed's point still holds is read from the world, so a respawn
+//! waits until the bed's column is in memory ([`apply_respawn_requests`]).
 
 use bevy_ecs::prelude::*;
 use glam::DVec3;
@@ -26,6 +29,7 @@ use crate::entity::components::{
 };
 use crate::entity::mob::combat::HurtTimer;
 use crate::entity::mob::state::LastHurt;
+use crate::world::ecs::{ColumnRequest, request_column, world_to_chunk_coords};
 
 /// Where players respawn, in the players' `Position` convention (eye
 /// height above the feet).
@@ -135,8 +139,38 @@ pub fn open_respawn_screen(world: &World, player: Entity) {
     }
 }
 
+/// Whether the blocks `player`'s respawn point depends on are in memory (the
+/// bed of a bed's point, [`super::sleep::check_spawn_bed`]); asks for their
+/// column when it is not.
+fn spawn_blocks(world: &mut World, player: Entity) -> ColumnRequest {
+    let Some(bed) = world
+        .get::<PlayerSpawnPoint>(player)
+        .and_then(|point| point.bed)
+    else {
+        return ColumnRequest::Loaded;
+    };
+    request_column(world, world_to_chunk_coords(bed.x, bed.z))
+}
+
+/// Respawn a dead `player` without waiting for its client
+/// (`doImmediateRespawn`): at once when the blocks its respawn point depends
+/// on are in memory, else through [`apply_respawn_requests`].
+pub fn respawn_immediately(world: &mut World, player: Entity) {
+    if spawn_blocks(world, player) == ColumnRequest::Loaded {
+        respawn(world, player);
+    } else {
+        world
+            .resource_mut::<RespawnQueue>()
+            .0
+            .push((player, RespawnRequest::Action));
+    }
+}
+
 /// System (exclusive): handle this tick's respawn requests of dead
-/// players; requests from living players are ignored.
+/// players; requests from living players are ignored. A request whose
+/// respawn point depends on a column that is not in memory waits for it. When
+/// that column cannot be read, the player comes back at the world spawn and
+/// keeps its point for the next time.
 pub fn apply_respawn_requests(
     world: &mut World,
     mut requests: Local<Vec<(Entity, RespawnRequest)>>,
@@ -146,6 +180,19 @@ pub fn apply_respawn_requests(
         if world.get_entity(player).is_err() || world.get::<Dead>(player).is_none() {
             continue;
         }
+        let blocks = spawn_blocks(world, player);
+        if blocks == ColumnRequest::Loading {
+            let mut waiting = world.resource_mut::<RespawnQueue>();
+            if !waiting.0.contains(&(player, request)) {
+                waiting.0.push((player, request));
+            }
+            continue;
+        }
+        let unreadable = (blocks == ColumnRequest::Failed)
+            .then(|| world.entity_mut(player).take::<PlayerSpawnPoint>())
+            .flatten();
+        // Before the answer, which names the respawn position.
+        super::sleep::check_spawn_bed(world, player);
         if request == RespawnRequest::ClientReady {
             let spawn = respawn_position(world, player);
             if let Some(session) = world.get::<PlayerSession>(player) {
@@ -153,6 +200,9 @@ pub fn apply_respawn_requests(
             }
         }
         respawn(world, player);
+        if let Some(point) = unreadable {
+            world.entity_mut(player).insert(point);
+        }
     }
 }
 
