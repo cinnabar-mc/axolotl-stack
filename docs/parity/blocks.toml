@@ -42,7 +42,7 @@
 "minecraft:wall_banner" = { status = "partial", owner = "blocks", gaps = "no banner block actor (colour, patterns); its support check (the measured wall-banner holders) is not replayed against the support sweep; placement not compared with a BDS capture" }
 
 # beds (2)
-"minecraft:bed" = { status = "partial", owner = "blocks", tests = ["crates/unastar/src/server/game/placement_capture_tests.rs::survival_clicks_answer_like_bds"], gaps = "no sleeping, spawn point or explosion outside the Overworld" }
+"minecraft:bed" = { status = "partial", owner = "blocks", tests = ["crates/unastar/src/server/game/placement_capture_tests.rs::survival_clicks_answer_like_bds"], gaps = "sleeping and the spawn point are player.sleeping and player.death_respawn (partial); no explosion outside the Overworld" }
 "minecraft:straw_bed" = { status = "partial", owner = "blocks", tests = ["crates/unastar/src/server/game/placement_capture_tests.rs::survival_clicks_answer_like_bds"], gaps = "no sleeping, spawn point or explosion outside the Overworld" }
 
 # building_blocks (230)
