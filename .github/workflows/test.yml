@@ -95,12 +95,14 @@ jobs:
           cargo test -p tokio-nethernet --all-features
           cargo test -p axolotl-xbl
           cargo test -p axelerator
+          # Its sine table must equal the Windows runtime's: a test that only runs on Windows.
+          cargo test -p unastar-rules
 
       - name: Data, rules and tools
         if: runner.os == 'Linux'
         run: |
           cargo test -p parity
-          cargo test -p unastar-rules -p unastar-packs -p unastar-data
+          cargo test -p unastar-packs -p unastar-data
           # The movement differential: unastar against the committed BDS
           # traces, the known answers and the other BDS runs.
           cargo test -p bds-sweep
@@ -224,7 +226,9 @@ jobs:
 
       - name: Run mutation tests on diff
         run: |
-          cargo mutants --in-diff origin/main \
+          # --in-diff takes a file, not a revision.
+          git diff "origin/$GITHUB_BASE_REF...HEAD" > "$RUNNER_TEMP/pr.diff"
+          cargo mutants --in-diff "$RUNNER_TEMP/pr.diff" \
             -p tokio-raknet \
             -p valentine \
             -p jolyne \
