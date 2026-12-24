@@ -6,6 +6,7 @@ pub mod packet_limits;
 pub mod violation;
 
 use jolyne::stream::{Play, Server as ServerRole};
+use jolyne::valentine::types::EnumsConnectionDisconnectFailReason;
 use jolyne::valentine::{EnumsPacketViolationSeverity, McpePacket, McpePacketArgs, McpePacketData};
 use jolyne::{BedrockStream, JolyneError};
 use tokio::sync::{broadcast, mpsc};
@@ -13,13 +14,23 @@ use tracing::{info, trace, warn};
 
 // Re-export types
 pub use events::{NetworkEvent, SessionId};
+use inbound::{Admitted, Inbound, InboundGate, SessionBudget};
 pub use inbound::{InboundPacket, InboundQueues};
 
-/// Reason and message of the `Disconnect` sent to a client that filled its inbound
-/// queue, so the player and the operator can see why it was closed.
-const FLOOD_DISCONNECT_REASON: jolyne::valentine::types::EnumsConnectionDisconnectFailReason =
-    jolyne::valentine::types::EnumsConnectionDisconnectFailReason::Kicked;
-const FLOOD_DISCONNECT_MESSAGE: &str = "Too many packets.";
+/// Reason and message of a `Disconnect`, so the player and the operator can see why the
+/// connection was closed.
+type Refusal = (EnumsConnectionDisconnectFailReason, &'static str);
+
+/// Sent to a client that floods packets ([`Inbound::Flooding`]).
+const FLOOD_REFUSAL: Refusal = (
+    EnumsConnectionDisconnectFailReason::Kicked,
+    "Too many packets.",
+);
+/// Sent to a client whose packet could never be admitted ([`Inbound::TooLarge`]).
+const TOO_LARGE_REFUSAL: Refusal = (
+    EnumsConnectionDisconnectFailReason::Badpacket,
+    "Packet too large.",
+);
 
 fn terminates_connection(packet: &McpePacket) -> bool {
     match &packet.data {
@@ -40,20 +51,25 @@ fn terminates_connection(packet: &McpePacket) -> bool {
 /// Uses manual flushing for efficient batching:
 /// - `send_packet()` queues packets without sending
 /// - `flush()` sends all queued packets as a single batch on tick
+///
+/// Reads one packet at a time and only while `budget` and the inbound queue have room for
+/// it ([`inbound`]); outbound packets keep flowing while a packet waits.
 pub async fn run_network_loop<T: jolyne::stream::Transport>(
     stream: BedrockStream<Play, ServerRole, T>,
     session_id: SessionId,
     event_tx: mpsc::Sender<NetworkEvent>,
-    inbound_tx: mpsc::Sender<InboundPacket>,
+    inbound_tx: mpsc::Sender<Admitted<InboundPacket>>,
+    budget: SessionBudget,
     mut outbound_rx: mpsc::Receiver<McpePacket>,
     mut tick_rx: broadcast::Receiver<()>,
 ) {
     let mut stream = stream;
+    let mut gate = InboundGate::new(inbound_tx, budget, stream.metrics().packets_in);
     // An inbound failure the client should be told about (e.g. a streamed
     // spawn's `Timeout(Spawn)` or runtime ID mismatch).
     let mut failure = None;
-    // Set when this session filled its own inbound queue.
-    let mut flooded = false;
+    // Set when the client sent what no honest client sends.
+    let mut refusal = None;
     'network: loop {
         tokio::select! {
             biased;
@@ -91,8 +107,29 @@ pub async fn run_network_loop<T: jolyne::stream::Transport>(
             }
 
             // Priority 2: Inbound packets from client
-            result = stream.recv_packet_raw() => {
-                match result.and_then(|raw| packet_limits::admit(raw, |raw| stream.decode_borrowed(raw))) {
+            received = gate.receive(&mut stream) => {
+                let received = match received {
+                    Ok(Inbound::Packet(raw, room)) => {
+                        packet_limits::admit(raw, |raw| stream.decode_borrowed(raw))
+                            .map(|admitted| admitted.map(|packet| (packet, room)))
+                    }
+                    Ok(Inbound::Flooding) => {
+                        warn!(session_id, "Too many inbound packets; closing noisy connection");
+                        refusal = Some(FLOOD_REFUSAL);
+                        break;
+                    }
+                    Ok(Inbound::TooLarge(bytes)) => {
+                        warn!(session_id, bytes, "Refused a client packet too large to decode");
+                        refusal = Some(TOO_LARGE_REFUSAL);
+                        break;
+                    }
+                    Ok(Inbound::Closed) => {
+                        tracing::error!(session_id, "Main thread dropped inbound queue");
+                        break;
+                    }
+                    Err(e) => Err(e),
+                };
+                match received {
                     // BDS refuses the packet and closes the connection.
                     Ok(Err(violation)) => {
                         warn!(
@@ -105,25 +142,7 @@ pub async fn run_network_loop<T: jolyne::stream::Transport>(
                         }
                         break;
                     }
-                    Ok(Ok(packet)) => {
-                        // This session's own queue: a full one means this client has
-                        // outrun the per-tick budget for several ticks.
-                        if let Err(e) = inbound_tx.try_send((McpePacketArgs, Box::new(packet))) {
-                            match e {
-                                mpsc::error::TrySendError::Full(_) => {
-                                    tracing::warn!(
-                                        session_id,
-                                        "Inbound packet queue full; closing noisy connection"
-                                    );
-                                    flooded = true;
-                                }
-                                mpsc::error::TrySendError::Closed(_) => {
-                                    tracing::error!(session_id, "Main thread dropped inbound queue");
-                                }
-                            }
-                            break;
-                        }
-                    }
+                    Ok(Ok((packet, room))) => room.queue((McpePacketArgs, Box::new(packet))),
                     Err(JolyneError::Disconnected(disconnect)) => {
                         info!(
                             session_id,
@@ -177,13 +196,11 @@ pub async fn run_network_loop<T: jolyne::stream::Transport>(
     // Close drains the terminal packet and earlier buffered output, never
     // packets queued after it. Every failure path also reaches this epilogue,
     // with the failure's reasoned `Disconnect` when it has one.
-    let reason = if flooded {
-        Some((FLOOD_DISCONNECT_REASON, FLOOD_DISCONNECT_MESSAGE))
-    } else {
+    let reason = refusal.or_else(|| {
         failure
             .as_ref()
             .and_then(|e| Some((e.disconnect_reason()?, e.disconnect_message())))
-    };
+    });
     let closed = match reason {
         Some((reason, message)) => stream.disconnect(reason, message).await,
         None => stream.close().await,
@@ -193,9 +210,12 @@ pub async fn run_network_loop<T: jolyne::stream::Transport>(
     }
     // Close the inbound queue before reporting `Disconnected`, so what the tick
     // loop drops on `Disconnected` is all this session will ever send.
-    drop(inbound_tx);
+    drop(gate);
     let _ = event_tx
         .send(NetworkEvent::Disconnected { session_id })
         .await;
     info!(session_id, "Network task ended");
 }
+
+#[cfg(test)]
+mod tests;

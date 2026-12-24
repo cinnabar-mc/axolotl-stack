@@ -1,23 +1,51 @@
-//! Per-session inbound packet queues between network tasks and the tick loop.
+//! Per-session inbound packet queues between network tasks and the tick loop, and the
+//! memory a client can make the server hold on that path.
 //!
 //! Each joined session gets its own bounded queue of decoded packets. The tick loop
 //! applies at most [`MAX_PACKETS_PER_SESSION_PER_TICK`] packets per session per tick and
-//! leaves the rest queued, in order, for the next tick. A network task whose own queue is
-//! full closes its own connection: only a client that keeps sending faster than the budget
-//! for [`INBOUND_PACKETS_PER_SESSION`] / 64 ticks reaches that point, and no other
-//! session's packets count against it. The session that goes first rotates each tick,
-//! so no session always wins races decided within a tick.
+//! leaves the rest queued, in order, for the next tick. The session that goes first
+//! rotates each tick, so no session always wins races decided within a tick.
+//!
+//! # Memory
+//!
+//! A packet count bounds no memory: one decompressed batch is megabytes, a decoded view
+//! keeps the batch it came from alive, and a list of small entries grows when decoded. So
+//! a network task takes room for a packet from its session's budget *before* it decodes
+//! it ([`InboundGate::receive`]), and the packet keeps that room until the game tick that
+//! applied it is over ([`InboundQueues::release_routed`]). One charge covers the decoding,
+//! the queue and the tick's own queues. The charge is [`packet_cost`], the most memory a
+//! packet of that size can decode to, not a measurement.
+//!
+//! A session without room stops reading. Its client's data then waits in RakNet, which
+//! has byte limits of its own ([`raknet_config`]), and nobody is disconnected for a slow
+//! server. A client is disconnected when it sends what no honest client does: packets far
+//! faster than real time allows ([`Inbound::Flooding`]) or one that could never fit
+//! ([`Inbound::TooLarge`]).
+//!
+//! All limits are ours, not measured from BDS, and they are all in this module. What one
+//! connection can hold, and all of them together, is worked out in
+//! `docs/decisions/0078-bound-inbound-memory-by-decoded-size.md`.
 
 use std::collections::BTreeMap;
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::Arc;
+use std::time::Instant;
 
-use jolyne::valentine::{BorrowedMcpePacket, McpePacketArgs};
-use tokio::sync::mpsc;
+use jolyne::config::ConnectionOptions;
+use jolyne::proto::batch::BatchLimits;
+use jolyne::raw::RawPacket;
+use jolyne::stream::{Play, Server as ServerRole, Transport};
+use jolyne::valentine::{BorrowedMcpePacket, McpePacketArgs, McpePacketName};
+use jolyne::{BedrockStream, JolyneError};
+use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc};
+use tokio_raknet::transport::RaknetListenerConfig;
 
 use super::SessionId;
 
-/// Packets one session may have waiting for the tick loop before its network task
-/// closes the connection (eight ticks of budget). Across the server at most
-/// `max_players × 512` packets wait: a packet count, not a byte size.
+/// Packets one session may have waiting for the tick loop (eight ticks of budget); its
+/// network task stops reading while they do. It is also how many packets a client may
+/// send ahead of the per-tick budget before it counts as flooding.
 pub const INBOUND_PACKETS_PER_SESSION: usize = 512;
 
 /// Packets from one session applied to game state in a single tick. Packets over the
@@ -27,22 +55,344 @@ pub const MAX_PACKETS_PER_SESSION_PER_TICK: usize = 64;
 // A queue must outlast a few ticks of legitimate burst before it counts as flooding.
 const _: () = assert!(INBOUND_PACKETS_PER_SESSION >= 4 * MAX_PACKETS_PER_SESSION_PER_TICK);
 
+const MIB: usize = 1024 * 1024;
+
+/// Received bytes one session may hold in RakNet: fragments, messages waiting for an
+/// earlier one, and messages its network task has not read. The largest message RakNet
+/// reassembles is about 732 KiB.
+pub const RAKNET_SESSION_BYTES: usize = 2 * MIB;
+/// The same for all sessions together.
+pub const RAKNET_TOTAL_BYTES: usize = 128 * MIB;
+
+/// Largest decompressed batch before the login is answered. The login holds the skin
+/// image in base64 twice, so this fits a 512x512 skin with its geometry.
+pub const LOGIN_BATCH_BYTES: usize = 3 * MIB;
+/// Largest decompressed batch after it. A client batches what it sends in a tick; the
+/// largest honest packet is a skin change (1 MiB of pixels at 512x512), and asking for
+/// every sub-chunk at render distance 32 takes about 400 KiB.
+pub const BATCH_BYTES: usize = 2 * MIB;
+/// Packets and bytes of early packets kept during the join.
+pub const DEFERRED_PACKETS: usize = 1024;
+pub const DEFERRED_BYTES: usize = MIB;
+
+/// Decoded bytes each session may hold whatever other sessions do. A full queue of
+/// movement inputs (about 110 bytes, so a cost of 7.3 KB each) fits in it.
+pub const SESSION_RESERVE_BYTES: usize = 4 * MIB;
+/// Decoded bytes one session may hold beyond its reserve: one packet as large as a batch
+/// may be, so a session can always make progress with whatever its batches hold.
+pub const SESSION_BURST_BYTES: usize = PACKET_BYTES + BATCH_BYTES * DECODED_BYTES_PER_BYTE;
+/// Decoded bytes all sessions together may hold beyond their reserves.
+pub const SHARED_BURST_BYTES: usize = 256 * MIB;
+
+/// The most memory a packet takes when decoded, per byte on the wire.
+///
+/// Decoding only allocates for collections, and reserves exactly `count` entries after
+/// checking that the packet has the bytes for them. In protocol 2193 no entry takes more
+/// than 32 bytes of memory per byte it needs on the wire (an empty string: 1 byte, 32 in
+/// memory), as a borrowed view or as the owned packet, except in [`SUB_CHUNK_BYTES_PER_BYTE`].
+/// Each allocation adds up to 31 bytes of allocator overhead and needs at least two bytes on
+/// the wire, and the packet's own bytes stay alive for its strings: 32 + 15.5, rounded up.
+/// `tests/inbound_packet_cost.rs` measures it; check it again when the protocol changes.
+const DECODED_BYTES_PER_BYTE: usize = 48;
+/// The exception: a `SubChunk` entry is 856 bytes in memory and 10 on the wire. Only servers
+/// send that packet.
+const SUB_CHUNK_BYTES_PER_BYTE: usize = 96;
+/// What a packet takes whatever its size: the packet itself (`StartGame`, the largest, has
+/// 1184 bytes) and its boxes.
+const PACKET_BYTES: usize = 2048;
+
+const _: () = {
+    assert!(SESSION_BURST_BYTES <= SHARED_BURST_BYTES);
+    // Semaphores count permits, one per byte, and hand them out by `u32`.
+    assert!(SESSION_BURST_BYTES < u32::MAX as usize);
+    assert!(SHARED_BURST_BYTES <= Semaphore::MAX_PERMITS);
+    assert!(LOGIN_BATCH_BYTES < SESSION_BURST_BYTES);
+};
+
+/// The most memory `packet` can take while it is decoded, queued and applied.
+pub fn packet_cost(packet: &RawPacket) -> usize {
+    let per_byte = if packet.is(McpePacketName::SubChunkPacket) {
+        SUB_CHUNK_BYTES_PER_BYTE
+    } else {
+        DECODED_BYTES_PER_BYTE
+    };
+    PACKET_BYTES + packet.inner_frame().len() * per_byte
+}
+
+/// jolyne's options for an accepted connection.
+pub fn connection_options() -> ConnectionOptions {
+    ConnectionOptions {
+        limits: BatchLimits {
+            max_decompressed: BATCH_BYTES,
+            ..BatchLimits::default()
+        },
+        max_login_decompressed: LOGIN_BATCH_BYTES,
+        max_deferred_packets: DEFERRED_PACKETS,
+        max_deferred_bytes: DEFERRED_BYTES,
+        ..ConnectionOptions::default()
+    }
+}
+
+/// The RakNet listener's options.
+pub fn raknet_config() -> RaknetListenerConfig {
+    RaknetListenerConfig {
+        max_inbound_bytes: RAKNET_SESSION_BYTES,
+        max_total_inbound_bytes: RAKNET_TOTAL_BYTES,
+        ..RaknetListenerConfig::default()
+    }
+}
+
 /// One decoded client packet waiting to be routed.
 pub type InboundPacket = (McpePacketArgs, Box<BorrowedMcpePacket>);
 
+/// A queued packet and the room it takes.
+#[derive(Debug)]
+pub struct Admitted<T> {
+    packet: T,
+    charge: Charge,
+}
+
+/// The tick loop's end of one session's inbound queue.
+pub type InboundReceiver<T = InboundPacket> = mpsc::Receiver<Admitted<T>>;
+
 /// A new session's inbound queue. The network task keeps the sender; the receiver goes
 /// to the tick loop with the session's `Joined` event.
-pub fn session_inbound<T>() -> (mpsc::Sender<T>, mpsc::Receiver<T>) {
+pub fn session_inbound<T>() -> (mpsc::Sender<Admitted<T>>, InboundReceiver<T>) {
     mpsc::channel(INBOUND_PACKETS_PER_SESSION)
+}
+
+/// Decoded bytes all sessions may hold. One per server.
+#[derive(Debug, Clone)]
+pub struct InboundBudget {
+    shared: Arc<Semaphore>,
+}
+
+impl Default for InboundBudget {
+    fn default() -> Self {
+        Self {
+            shared: Arc::new(Semaphore::new(SHARED_BURST_BYTES)),
+        }
+    }
+}
+
+impl InboundBudget {
+    /// The budget of a new session.
+    pub fn session(&self) -> SessionBudget {
+        SessionBudget {
+            reserve: Arc::new(Semaphore::new(SESSION_RESERVE_BYTES)),
+            burst: Arc::new(Semaphore::new(SESSION_BURST_BYTES)),
+            shared: self.shared.clone(),
+        }
+    }
+}
+
+/// Decoded bytes one session may hold: its own reserve, then a capped part of what all
+/// sessions share. The reserve is what keeps other players' packets flowing while some
+/// clients hold everything that is shared.
+#[derive(Debug, Clone)]
+pub struct SessionBudget {
+    reserve: Arc<Semaphore>,
+    burst: Arc<Semaphore>,
+    shared: Arc<Semaphore>,
+}
+
+impl SessionBudget {
+    /// Waits for room for `bytes`, which must not be over [`SESSION_BURST_BYTES`].
+    async fn charge(self, bytes: usize) -> Charge {
+        let Self {
+            reserve,
+            burst,
+            shared,
+        } = self;
+        let beyond_reserve = async {
+            Charge {
+                _own: take(burst, bytes).await,
+                _shared: Some(take(shared, bytes).await),
+            }
+        };
+        tokio::select! {
+            biased;
+            reserved = take(reserve, bytes), if bytes <= SESSION_RESERVE_BYTES => Charge {
+                _own: reserved,
+                _shared: None,
+            },
+            charge = beyond_reserve => charge,
+        }
+    }
+
+    /// Bytes this session holds now.
+    #[cfg(test)]
+    pub(super) fn held(&self) -> usize {
+        (SESSION_RESERVE_BYTES - self.reserve.available_permits())
+            + (SESSION_BURST_BYTES - self.burst.available_permits())
+    }
+}
+
+async fn take(semaphore: Arc<Semaphore>, bytes: usize) -> OwnedSemaphorePermit {
+    let permits = u32::try_from(bytes).unwrap_or(u32::MAX);
+    semaphore
+        .acquire_many_owned(permits)
+        .await
+        .expect("the budget's semaphores are never closed")
+}
+
+/// Room taken from a session's budget, given back when dropped.
+#[derive(Debug)]
+struct Charge {
+    _own: OwnedSemaphorePermit,
+    _shared: Option<OwnedSemaphorePermit>,
+}
+
+/// Room for one packet: a place in its session's queue and its charge.
+#[derive(Debug)]
+pub struct Admission<T = InboundPacket> {
+    place: mpsc::OwnedPermit<Admitted<T>>,
+    charge: Charge,
+}
+
+impl<T> Admission<T> {
+    /// Queues the packet the room was taken for.
+    pub fn queue(self, packet: T) {
+        self.place.send(Admitted {
+            packet,
+            charge: self.charge,
+        });
+    }
+}
+
+/// Waits until `queue` has a place and `budget` has room for a packet of `bytes`. `None`
+/// once the tick loop has dropped the queue.
+pub(crate) async fn admit<T>(
+    queue: mpsc::Sender<Admitted<T>>,
+    budget: SessionBudget,
+    bytes: usize,
+) -> Option<Admission<T>> {
+    let place = queue.reserve_owned().await.ok()?;
+    let charge = budget.charge(bytes).await;
+    Some(Admission { place, charge })
+}
+
+/// How far a client's packets are ahead of the per-tick budget, by the clock and not by
+/// the ticks that ran: a server that falls behind does not make its clients flooders.
+#[derive(Debug)]
+struct FloodGauge {
+    /// The connection's packet count at `at`.
+    packets_in: u64,
+    ahead: f64,
+    at: Instant,
+}
+
+impl FloodGauge {
+    /// The budget in packets per second, at 20 ticks a second.
+    const PER_SECOND: f64 = (MAX_PACKETS_PER_SESSION_PER_TICK * 20) as f64;
+
+    fn new(packets_in: u64, now: Instant) -> Self {
+        Self {
+            packets_in,
+            ahead: 0.0,
+            at: now,
+        }
+    }
+
+    /// Notes that the connection has received `packets_in` packets by `now`. Returns
+    /// whether the client is flooding.
+    fn received(&mut self, packets_in: u64, now: Instant) -> bool {
+        let elapsed = now.saturating_duration_since(self.at).as_secs_f64();
+        let arrived = packets_in.saturating_sub(self.packets_in);
+        self.ahead = (self.ahead - elapsed * Self::PER_SECOND).max(0.0) + arrived as f64;
+        self.packets_in = packets_in;
+        self.at = now;
+        self.ahead > INBOUND_PACKETS_PER_SESSION as f64
+    }
+}
+
+/// What [`InboundGate::receive`] got from the client.
+#[derive(Debug)]
+pub enum Inbound {
+    /// The next packet, and the room to decode and queue it.
+    Packet(RawPacket, Admission),
+    /// The client sends packets far faster than a tick applies them.
+    Flooding,
+    /// A packet, of this size, that could never be admitted.
+    TooLarge(usize),
+    /// The tick loop has dropped the session's queue.
+    Closed,
+}
+
+type Waiting = Pin<Box<dyn Future<Output = Option<(RawPacket, Admission)>> + Send>>;
+
+/// The network task's end of its session's inbound queue: reads a packet only when the
+/// one before it has found room.
+pub struct InboundGate {
+    queue: mpsc::Sender<Admitted<InboundPacket>>,
+    budget: SessionBudget,
+    flood: FloodGauge,
+    /// A packet waiting for room. Kept here so that dropping `receive` loses neither the
+    /// packet nor its place in line for the shared budget.
+    waiting: Option<Waiting>,
+}
+
+impl InboundGate {
+    /// A gate for a connection that has received `packets_in` packets so far.
+    pub fn new(
+        queue: mpsc::Sender<Admitted<InboundPacket>>,
+        budget: SessionBudget,
+        packets_in: u64,
+    ) -> Self {
+        Self {
+            queue,
+            budget,
+            flood: FloodGauge::new(packets_in, Instant::now()),
+            waiting: None,
+        }
+    }
+
+    /// The client's next packet once there is room for it. Nothing is read from `stream`
+    /// while a packet waits. Cancel-safe.
+    pub async fn receive<T: Transport>(
+        &mut self,
+        stream: &mut BedrockStream<Play, ServerRole, T>,
+    ) -> Result<Inbound, JolyneError> {
+        let waiting = match &mut self.waiting {
+            Some(waiting) => waiting,
+            None => {
+                let packet = stream.recv_packet_raw().await?;
+                if self
+                    .flood
+                    .received(stream.metrics().packets_in, Instant::now())
+                {
+                    return Ok(Inbound::Flooding);
+                }
+                let cost = packet_cost(&packet);
+                if cost > SESSION_BURST_BYTES {
+                    return Ok(Inbound::TooLarge(packet.payload_len()));
+                }
+                let room = admit(self.queue.clone(), self.budget.clone(), cost);
+                self.waiting.insert(Box::pin(async move {
+                    let room = room.await?;
+                    // Its own copy: a slice would keep the whole batch alive.
+                    Some((packet.into_compact(), room))
+                }))
+            }
+        };
+        let admitted = waiting.as_mut().await;
+        self.waiting = None;
+        Ok(match admitted {
+            Some((packet, room)) => Inbound::Packet(packet, room),
+            None => Inbound::Closed,
+        })
+    }
 }
 
 /// The tick loop's side of every session's inbound queue.
 #[derive(Debug)]
 pub struct InboundQueues<T = InboundPacket> {
     /// Ordered by session id; each tick visits them in this order, starting at `start`.
-    sessions: BTreeMap<SessionId, mpsc::Receiver<T>>,
+    sessions: BTreeMap<SessionId, InboundReceiver<T>>,
     /// The session id this tick starts from (the next registered id at or after it).
     start: SessionId,
+    /// The room of the packets routed this tick.
+    routed: Vec<Charge>,
 }
 
 impl<T> Default for InboundQueues<T> {
@@ -50,20 +400,22 @@ impl<T> Default for InboundQueues<T> {
         Self {
             sessions: BTreeMap::new(),
             start: 0,
+            routed: Vec::new(),
         }
     }
 }
 
 impl<T> InboundQueues<T> {
     /// Start draining a session's queue.
-    pub fn register(&mut self, session_id: SessionId, receiver: mpsc::Receiver<T>) {
+    pub fn register(&mut self, session_id: SessionId, receiver: InboundReceiver<T>) {
         self.sessions.insert(session_id, receiver);
     }
 
     /// One tick: hand each session's oldest packets, at most
     /// [`MAX_PACKETS_PER_SESSION_PER_TICK`] per session, to `route` in arrival order.
     /// Sessions are visited in id order from a starting session that moves on by one
-    /// each tick. Returns how many packets were routed.
+    /// each tick. Returns how many packets were routed. They keep their room until
+    /// [`Self::release_routed`].
     pub fn drain_tick(&mut self, mut route: impl FnMut(SessionId, T)) -> usize {
         // This tick's first session: the first id at or after `start`, wrapping round.
         let Some(first) = self
@@ -76,14 +428,20 @@ impl<T> InboundQueues<T> {
             return 0;
         };
         self.start = first.wrapping_add(1);
-        let mut routed = 0;
+        let before = self.routed.len();
         for (&session_id, receiver) in self.sessions.range_mut(first..) {
-            routed += drain_session(session_id, receiver, &mut route);
+            drain_session(session_id, receiver, &mut self.routed, &mut route);
         }
         for (&session_id, receiver) in self.sessions.range_mut(..first) {
-            routed += drain_session(session_id, receiver, &mut route);
+            drain_session(session_id, receiver, &mut self.routed, &mut route);
         }
-        routed
+        self.routed.len() - before
+    }
+
+    /// The game tick has applied the routed packets and dropped them: gives their room
+    /// back to their sessions.
+    pub fn release_routed(&mut self) {
+        self.routed.clear();
     }
 
     /// The session's network task has ended: forget its queue and drop what it still
@@ -120,19 +478,20 @@ impl<T> InboundQueues<T> {
     }
 }
 
-/// Route one session's oldest packets, at most [`MAX_PACKETS_PER_SESSION_PER_TICK`].
+/// Route one session's oldest packets, at most [`MAX_PACKETS_PER_SESSION_PER_TICK`], and
+/// keep their room in `routed`.
 fn drain_session<T>(
     session_id: SessionId,
-    receiver: &mut mpsc::Receiver<T>,
+    receiver: &mut InboundReceiver<T>,
+    routed: &mut Vec<Charge>,
     route: &mut impl FnMut(SessionId, T),
-) -> usize {
-    let mut routed = 0;
+) {
     for _ in 0..MAX_PACKETS_PER_SESSION_PER_TICK {
-        let Ok(packet) = receiver.try_recv() else {
+        let Ok(Admitted { packet, charge }) = receiver.try_recv() else {
             break;
         };
+        routed.push(charge);
         route(session_id, packet);
-        routed += 1;
     }
     if !receiver.is_empty() {
         tracing::trace!(
@@ -141,122 +500,7 @@ fn drain_session<T>(
             "deferring inbound packets over the per-tick session budget"
         );
     }
-    routed
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use tokio::sync::mpsc::error::TrySendError;
-
-    fn routed(queues: &mut InboundQueues<u32>) -> Vec<(SessionId, u32)> {
-        let mut out = Vec::new();
-        queues.drain_tick(|session, packet| out.push((session, packet)));
-        out
-    }
-
-    #[test]
-    fn a_burst_over_the_tick_budget_is_deferred_in_order_not_dropped() {
-        let (tx, rx) = session_inbound();
-        let mut queues = InboundQueues::default();
-        queues.register(7, rx);
-        for packet in 0..70 {
-            tx.try_send(packet).unwrap();
-        }
-
-        let first = routed(&mut queues);
-        assert_eq!(first.len(), MAX_PACKETS_PER_SESSION_PER_TICK);
-        assert_eq!(first, (0..64).map(|p| (7, p)).collect::<Vec<_>>());
-        assert_eq!(
-            routed(&mut queues),
-            (64..70).map(|p| (7, p)).collect::<Vec<_>>()
-        );
-        assert_eq!(routed(&mut queues), []);
-    }
-
-    #[test]
-    fn each_session_gets_its_own_budget() {
-        let mut queues = InboundQueues::default();
-        let (busy, rx) = session_inbound();
-        queues.register(1, rx);
-        let (quiet, rx) = session_inbound();
-        queues.register(2, rx);
-        for packet in 0..200 {
-            busy.try_send(packet).unwrap();
-        }
-        for packet in 0..3 {
-            quiet.try_send(packet).unwrap();
-        }
-
-        let tick = routed(&mut queues);
-        assert_eq!(tick.iter().filter(|(s, _)| *s == 1).count(), 64);
-        assert_eq!(tick.iter().filter(|(s, _)| *s == 2).count(), 3);
-    }
-
-    /// No session always goes first: within a tick, the earliest packets win races
-    /// (a shared chest slot, a contested block), so the starting session rotates.
-    #[test]
-    fn the_first_session_of_a_tick_rotates() {
-        let mut queues = InboundQueues::default();
-        let senders: Vec<_> = [4, 9, 12]
-            .into_iter()
-            .map(|session| {
-                let (tx, rx) = session_inbound();
-                queues.register(session, rx);
-                tx
-            })
-            .collect();
-
-        let firsts: Vec<_> = (0..4)
-            .map(|_| {
-                for tx in &senders {
-                    tx.try_send(0).unwrap();
-                }
-                let tick = routed(&mut queues);
-                assert_eq!(tick.len(), 3, "one packet per session per tick");
-                tick.iter().map(|(session, _)| *session).collect::<Vec<_>>()
-            })
-            .collect();
-        assert_eq!(
-            firsts,
-            [
-                vec![4, 9, 12],
-                vec![9, 12, 4],
-                vec![12, 4, 9],
-                vec![4, 9, 12]
-            ]
-        );
-    }
-
-    /// The queue that fills is the flooder's own, so only its network task sees `Full`
-    /// (and closes its connection); other sessions keep sending.
-    #[test]
-    fn a_full_queue_belongs_to_the_flooding_session_only() {
-        let (flooder, _flooder_rx) = session_inbound::<u32>();
-        let (other, _other_rx) = session_inbound::<u32>();
-        for packet in 0..INBOUND_PACKETS_PER_SESSION as u32 {
-            flooder.try_send(packet).unwrap();
-        }
-        assert!(matches!(flooder.try_send(0), Err(TrySendError::Full(_))));
-        for packet in 0..INBOUND_PACKETS_PER_SESSION as u32 {
-            other.try_send(packet).unwrap();
-        }
-    }
-
-    #[test]
-    fn closing_a_session_drops_its_remaining_packets_then_forgets_it() {
-        let (tx, rx) = session_inbound();
-        let mut queues = InboundQueues::default();
-        queues.register(3, rx);
-        for packet in 0..100 {
-            tx.try_send(packet).unwrap();
-        }
-        drop(tx);
-        assert_eq!(routed(&mut queues).len(), 64);
-
-        assert_eq!(queues.close(3), 36);
-        assert!(queues.is_empty());
-        assert_eq!(routed(&mut queues), []);
-        assert_eq!(queues.close(3), 0);
-    }
-}
+mod tests;

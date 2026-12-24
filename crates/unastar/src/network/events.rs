@@ -4,7 +4,7 @@ use glam::DVec3;
 use jolyne::valentine::McpePacket;
 use tokio::sync::mpsc;
 
-use super::inbound::InboundPacket;
+use super::inbound::InboundReceiver;
 
 /// Unique session identifier.
 pub type SessionId = u64;
@@ -34,7 +34,7 @@ pub enum NetworkEvent {
         /// Uses bounded capacity to prevent memory explosion on slow connections.
         outbound_tx: mpsc::Sender<McpePacket>,
         /// This session's inbound packet queue.
-        inbound_rx: mpsc::Receiver<InboundPacket>,
+        inbound_rx: InboundReceiver,
         /// Bytes the transport has queued towards this player, when it
         /// tracks them; chunk streaming stays under the transport's limit.
         send_queue: Option<jolyne::stream::transport::SendQueueProbe>,

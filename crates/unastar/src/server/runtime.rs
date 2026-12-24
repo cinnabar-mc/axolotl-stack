@@ -15,7 +15,7 @@ use tokio_raknet::RaknetListener;
 use tracing::{error, info, trace, warn};
 
 use crate::config::{PlayerDataStore, UnastarConfig};
-use crate::network::inbound::session_inbound;
+use crate::network::inbound::{self, InboundBudget, session_inbound};
 use crate::network::{InboundPacket, InboundQueues, NetworkEvent, run_network_loop};
 use crate::plugin::PluginManager;
 use crate::server::connect::{accept_join_sequence, spawn_to_dvec3};
@@ -197,6 +197,7 @@ impl UnastarServer {
                 self.config.server.motd.clone(),
                 "Unastar",
             ))),
+            connection: inbound::connection_options(),
             ..Default::default()
         };
 
@@ -204,6 +205,7 @@ impl UnastarServer {
         let listener = BedrockListener::raknet()
             .addr(&self.config.server.bind_address)
             .config(listener_config)
+            .raknet_config(inbound::raknet_config())
             .bind()
             .await?;
 
@@ -312,6 +314,7 @@ impl UnastarServer {
                 event_tx,
                 tick_tx: tick_tx.clone(),
                 connection_gate,
+                inbound_budget: InboundBudget::default(),
             },
         );
 
@@ -573,6 +576,7 @@ async fn network_tick(
         inbound.close(session_id);
     }
     game_tick(server);
+    inbound.release_routed();
     for session_id in disconnected {
         if save_on_disconnect && server.save_player(session_id).await {
             info!(session_id, "Player data saved on disconnect");
@@ -657,6 +661,7 @@ struct AcceptLoopState {
     event_tx: mpsc::Sender<NetworkEvent>,
     tick_tx: broadcast::Sender<()>,
     connection_gate: Arc<Semaphore>,
+    inbound_budget: InboundBudget,
 }
 
 /// Spawn the accept loop as a background task.
@@ -674,6 +679,7 @@ fn spawn_accept_loop(mut listener: BedrockListener<RaknetListener>, state: Accep
             event_tx,
             tick_tx,
             connection_gate,
+            inbound_budget,
         } = state;
 
         loop {
@@ -703,6 +709,7 @@ fn spawn_accept_loop(mut listener: BedrockListener<RaknetListener>, state: Accep
                     let player_provider = player_provider.clone();
                     let event_tx = event_tx.clone();
                     let tick_rx = tick_tx.subscribe();
+                    let budget = inbound_budget.session();
                     let session_id = next_session_id;
                     next_session_id += 1;
 
@@ -786,6 +793,7 @@ fn spawn_accept_loop(mut listener: BedrockListener<RaknetListener>, state: Accep
                                     session_id,
                                     event_tx,
                                     inbound_tx,
+                                    budget,
                                     outbound_rx,
                                     tick_rx,
                                 )
@@ -933,7 +941,7 @@ mod tests {
 #[cfg(test)]
 mod network_tick_tests {
     use super::*;
-    use crate::network::inbound::session_inbound;
+    use crate::network::inbound::{Admitted, SessionBudget, admit, session_inbound};
     use crate::storage::{PlayerData, PlayerProvider, StorageResult};
     use bytes::BytesMut;
     use jolyne::valentine::types::Vec3;
@@ -992,7 +1000,8 @@ mod network_tick_tests {
         events: mpsc::Sender<NetworkEvent>,
         event_rx: mpsc::Receiver<NetworkEvent>,
         inbound: InboundQueues,
-        packets: mpsc::Sender<InboundPacket>,
+        packets: mpsc::Sender<Admitted<InboundPacket>>,
+        budget: SessionBudget,
         /// Keeps the session's outbound queue open.
         _outbound: mpsc::Receiver<McpePacket>,
     }
@@ -1040,11 +1049,20 @@ mod network_tick_tests {
             event_rx,
             inbound: InboundQueues::default(),
             packets,
+            budget: InboundBudget::default().session(),
             _outbound: outbound,
         }
     }
 
     impl Harness {
+        /// The network task queues a packet.
+        async fn send(&self, packet: InboundPacket) {
+            admit(self.packets.clone(), self.budget.clone(), 1)
+                .await
+                .expect("the tick loop holds the queue")
+                .queue(packet);
+        }
+
         async fn tick(&mut self) -> usize {
             network_tick(
                 &mut self.server,
@@ -1115,7 +1133,7 @@ mod network_tick_tests {
             let mut h = harness();
             // 100 one-degree turns, all queued before the tick that sees the leave.
             for step in 1..=100 {
-                h.packets.try_send(turn_to(step as f32)).unwrap();
+                h.send(turn_to(step as f32)).await;
             }
             h.leave();
             let taken = h.tick().await;
@@ -1141,10 +1159,9 @@ mod network_tick_tests {
     fn a_client_disconnect_packet_still_saves_the_player() {
         on_big_stack(|| async {
             let mut h = harness();
-            h.packets.try_send(turn_to(3.0)).unwrap();
-            h.packets
-                .try_send(inbound(jolyne::valentine::DisconnectPacket::default()))
-                .unwrap();
+            h.send(turn_to(3.0)).await;
+            h.send(inbound(jolyne::valentine::DisconnectPacket::default()))
+                .await;
             h.leave();
             h.tick().await;
 
