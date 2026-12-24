@@ -39,7 +39,7 @@ defaults.
 All defaults, including both samples, enable Xbox Live authentication with
 `server.online_mode = true`. Offline mode requires an explicit `false`.
 Unknown keys in the root, server, world (including bounds and generator variants),
-players, spawn-rule, and spawn-location tables are rejected rather than silently
+gameplay, autosave, players, spawn-rule, and spawn-location tables are rejected rather than silently
 ignored. Enumerated values parse strictly: `server.default_gamemode` must be one of
 `survival`, `creative`, `adventure` or `spectator` (lower case), like `difficulty`
 and `block_network_ids`, so a typo is a load error instead of silent survival.
@@ -1346,21 +1346,37 @@ it has 24 sections in every dimension, where BDS uses the dimension's bottom and
 height. The column's other records differ from BDS's too: version 41 where BDS
 writes 42, and none of the per-chunk records BDS adds (`0x3f`, `0x40`, `0x41`) or
 deletes (`0x77`) on save. BDS loads unastar's columns either way.
-Loaded columns start clean, while generated or edited columns are saved on
-unload and shutdown. A chunk whose save before unload fails stays loaded, with
+Loaded columns start clean, while generated or edited columns are saved by the
+autosave, on unload and at shutdown. A chunk whose save before unload fails stays loaded, with
 its edits and mobs. Its unload is retried with a per-chunk exponential backoff
 (the grace period doubled per failure in a row, up to 64 times), and one
 rate-limited summary, `N chunks held in memory awaiting save`, is logged when
 the first chunk is held and then every 30 seconds while any stay held. It's a
 warning, or an error from 64 held chunks.
-Shutdown (Ctrl+C or `/stop`) saves every player, then every chunk with something
+
+While the server runs, an autosave pass (`src/server/autosave.rs`) starts every
+`autosave.interval_seconds` (60 by default, 0 turns it off; both settings are
+unastar's own, not BDS's). It writes every player, every loaded chunk with
+something to write, then the level data. A tick copies at most
+`autosave.saves_per_tick` chunks and players (4), and the writes run in the
+background, so slow storage delays the save and not the game. A crash or a kill
+loses what changed since the last pass. A write that fails stays in memory and
+is retried on the next pass; each cause is logged once until a pass succeeds.
+`/save hold` first writes what changed, `/save query` lists the files once that
+is done, and nothing is autosaved until `/save resume`. Chunks that unload and
+players who leave during a hold are still written.
+
+Shutdown (`/stop`, Ctrl+C, SIGTERM on Unix; Ctrl+Break, closing the console and
+system shutdown on Windows) saves every player, then every chunk with something
 to write, then closes the world and player databases so queued writes reach
-disk. If any player or chunk save fails, or a database doesn't close cleanly,
-the process exits with an error naming how many saves failed.
+disk. Windows ends the process a few seconds after the console closes or the
+system shuts down, so stop a large world with `/stop`. If any player or chunk
+save fails, or a database doesn't close cleanly, the process exits with an error
+naming how many saves failed.
 
 Player state is loaded through the configured player provider before StartGame
 and restored before initial inventory, abilities, and attributes are sent.
-Disconnect and shutdown use the same snapshot: position/rotation, dimension,
+The autosave, disconnect and shutdown use the same snapshot: position/rotation, dimension,
 gamemode, main inventory, armour, offhand, cursor, held slot, health, hunger,
 experience and air supply (BDS keeps it across a rejoin; the join packet still
 says full air and the first update after it carries the saved value). Older
@@ -1381,7 +1397,7 @@ game rules, world spawn, weather, difficulty, and every BDS setting unastar
 does not use, written back as read) and the world database's `scoreboard`,
 `mobevents`, `WorldClocks`, `tickingarea_<uuid>` and `structuretemplate_<name>`
 records (BlazeDB keeps the records in a checked side file). It loads before
-players join and saves at shutdown after the chunks. Like BDS with
+players join and saves after the chunks, in every autosave pass and at shutdown. Like BDS with
 `server.properties`, the configured difficulty applies at every start. Players
 keep their scores through leaving and restarts (their record's `unique_id`),
 and saved mobs through unloading. An unreadable `level.dat`, `scoreboard`,

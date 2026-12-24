@@ -1,6 +1,7 @@
 //! The world's level data in the ECS: what `level.dat` and the world
 //! database's level records hold (`crate::storage::level`, BDS 1.26.51's
-//! layout), applied when the server starts and captured when it stops.
+//! layout), applied when the server starts and captured by every autosave
+//! pass (`crate::server::autosave`) and when it stops.
 //!
 //! | Saved | ECS state | When the world loads |
 //! |---|---|---|
@@ -81,7 +82,8 @@ pub struct LevelStorage {
     dat: LevelDat,
     clocks: StoredClocks,
     /// Ticking area and structure records unastar loaded or wrote; one whose
-    /// area or structure is gone is deleted at the next save.
+    /// area or structure is gone is deleted at the next save (and again, if
+    /// that save fails: [`restore_deletes`]).
     owned: BTreeSet<Vec<u8>>,
 }
 
@@ -400,6 +402,9 @@ pub struct LevelSave {
     dat: LevelDat,
     level_name: String,
     puts: Vec<RawRecord>,
+    /// The `disk` structures by record key, encoded only when the save is
+    /// written: a large one takes longer than a tick has.
+    structures: Vec<(Vec<u8>, StructureTemplate)>,
     deletes: Vec<Vec<u8>>,
 }
 
@@ -510,12 +515,13 @@ pub fn capture(world: &mut World) -> Option<LevelSave> {
         owned.insert(key.clone());
         puts.push((key, stored.encode()));
     }
-    let blocks = BlockRegistry::vanilla();
-    for (name, template) in structures.templates.iter().filter(|(_, t)| t.disk) {
-        let key = StoredStructure::key(name);
-        owned.insert(key.clone());
-        puts.push((key, template.to_stored(blocks).encode()));
-    }
+    let structures: Vec<_> = structures
+        .templates
+        .into_iter()
+        .filter(|(_, template)| template.disk)
+        .map(|(name, template)| (StoredStructure::key(&name), template))
+        .collect();
+    owned.extend(structures.iter().map(|(key, _)| key.clone()));
     let deletes = storage.owned.difference(&owned).cloned().collect();
     storage.owned = owned;
     Some(LevelSave {
@@ -524,21 +530,43 @@ pub fn capture(world: &mut World) -> Option<LevelSave> {
         dat,
         level_name,
         puts,
+        structures,
         deletes,
     })
 }
 
+/// Takes back the deletions of a [`LevelSave`] that could not be written, so
+/// the next [`capture`] deletes those records again.
+pub fn restore_deletes(world: &mut World, deletes: Vec<Vec<u8>>) {
+    if let Some(mut storage) = world.get_resource_mut::<LevelStorage>() {
+        storage.owned.extend(deletes);
+    }
+}
+
 impl LevelSave {
+    /// The records this save deletes (see [`restore_deletes`]).
+    pub fn deletes(&self) -> &[Vec<u8>] {
+        &self.deletes
+    }
+
     /// Writes level.dat (the previous one becomes `level.dat_old`) and the
     /// level records.
     pub async fn write(self) -> Result<(), LevelDataError> {
         let (files, dat, name) = (self.files, self.dat, self.level_name);
-        tokio::task::spawn_blocking(move || files.write(&dat, &name))
-            .await
-            .map_err(|e| LevelDataError::Invalid(format!("join error: {e}")))??;
-        self.records
-            .save_level_records(self.puts, self.deletes)
-            .await?;
+        let (mut puts, structures) = (self.puts, self.structures);
+        let puts = tokio::task::spawn_blocking(move || {
+            files.write(&dat, &name)?;
+            let blocks = BlockRegistry::vanilla();
+            puts.extend(
+                structures
+                    .into_iter()
+                    .map(|(key, template)| (key, template.to_stored(blocks).encode())),
+            );
+            Ok::<_, std::io::Error>(puts)
+        })
+        .await
+        .map_err(|e| LevelDataError::Invalid(format!("join error: {e}")))??;
+        self.records.save_level_records(puts, self.deletes).await?;
         Ok(())
     }
 }

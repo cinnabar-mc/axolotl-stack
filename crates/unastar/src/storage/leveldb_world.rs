@@ -303,6 +303,12 @@ impl WorldProvider for LevelDBWorldProvider {
         .map_err(|e| StorageError::Database(format!("Join error: {e}")))?
     }
 
+    /// Nothing to do: a finished write is in LevelDB's log, which the next
+    /// open replays. ([`Self::flush`] compacts the whole database.)
+    async fn checkpoint(&self) -> StorageResult<()> {
+        Ok(())
+    }
+
     async fn close(&self) -> StorageResult<()> {
         self.flush().await
     }

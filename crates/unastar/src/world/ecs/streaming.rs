@@ -1100,7 +1100,7 @@ async fn ready(
 
 /// Runs a background job on the server's runtime, or on a shared private
 /// runtime when the world lives outside any runtime (tools and tests).
-fn spawn_job(
+pub(crate) fn spawn_job(
     runtime: Option<&tokio::runtime::Handle>,
     job: impl Future<Output = ()> + Send + 'static,
 ) {

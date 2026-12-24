@@ -328,8 +328,8 @@ impl BlazeDBProvider {
             data.extend_from_slice(&entry.size.to_le_bytes());
         }
 
-        std::fs::write(&index_path, &data).map_err(StorageError::Io)?;
-        Ok(())
+        // Never half an index: chunks missing from it would be generated anew.
+        crate::storage::level::replace_file(&index_path, &data).map_err(StorageError::Io)
     }
 
     /// Repair indexes written by the initial BlazeDB format bug.

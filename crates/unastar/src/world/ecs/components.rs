@@ -225,6 +225,15 @@ impl ChunkPendingUnload {
     }
 }
 
+/// A copy of this chunk is being written to storage while the chunk stays in
+/// the world (`server::autosave`). Until that write ends the chunk neither
+/// unloads nor is written again, so two writes of one chunk never race and a
+/// failed one still finds the chunk to mark unsaved. Transient, so
+/// sparse-set storage.
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
+#[component(storage = "SparseSet")]
+pub struct SaveInFlight;
+
 /// Component tracking player sessions viewing this chunk.
 ///
 /// A viewer is any player whose view radius includes this chunk.

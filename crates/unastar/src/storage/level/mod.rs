@@ -175,7 +175,7 @@ fn encode_side_file(records: &[RawRecord]) -> Vec<u8> {
 
 /// Replaces `path` with `bytes` through a temporary file in the same
 /// directory, so a crash leaves the old file or the new one.
-fn replace_file(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+pub(crate) fn replace_file(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     let temporary = path.with_extension("tmp");
     std::fs::write(&temporary, bytes)?;
     std::fs::rename(&temporary, path)

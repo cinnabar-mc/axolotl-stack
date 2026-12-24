@@ -258,6 +258,28 @@ async fn removed_areas_and_structures_are_deleted_and_memory_saves_are_not_kept(
     assert!(names.contains(&"structuretemplate_mystructure:keep".to_owned()));
 }
 
+/// The autosave goes on after a failed save, so the records that save was to
+/// delete must not come back at the next start.
+#[tokio::test]
+async fn records_a_failed_save_was_to_delete_are_deleted_by_the_next() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut h, provider) = harness_in(dir.path()).await;
+    console(&mut h, "tickingarea add 0 0 0 15 0 15 a");
+    save(&mut h).await;
+    console(&mut h, "tickingarea remove a");
+    let failed = super::capture(h.world()).expect("level storage");
+    assert_eq!(failed.deletes().len(), 1);
+    super::restore_deletes(h.world(), failed.deletes().to_vec());
+    drop(failed);
+    save(&mut h).await;
+    let records = provider.load_level_records().await.unwrap();
+    assert!(
+        !records
+            .iter()
+            .any(|(key, _)| key.starts_with(b"tickingarea_"))
+    );
+}
+
 #[tokio::test]
 async fn unreadable_level_data_stops_the_start_and_stays_on_disk() {
     let dir = tempfile::tempdir().unwrap();

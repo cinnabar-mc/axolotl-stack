@@ -788,7 +788,9 @@ const MAX_SAVES_IN_FLIGHT: usize = 64;
 /// [`HeldChunkReport`]).
 pub fn process_chunk_unloads(world: &mut World) {
     let started = Instant::now();
-    let mut pending = world.query::<(Entity, &mut ChunkPendingUnload)>();
+    // A chunk an autosave is writing waits for that write (see `SaveInFlight`).
+    let mut pending =
+        world.query_filtered::<(Entity, &mut ChunkPendingUnload), Without<SaveInFlight>>();
     let expired: Vec<Entity> = pending
         .iter_mut(world)
         .filter_map(|(entity, mut grace)| grace.tick().then_some(entity))

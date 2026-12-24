@@ -77,6 +77,13 @@ pub trait WorldProvider: Send + Sync + 'static {
     /// Flush any pending writes to disk.
     async fn flush(&self) -> StorageResult<()>;
 
+    /// Make every finished [`Self::save_column`] survive the process being
+    /// killed: called after each autosave pass, so it must be cheap for a
+    /// provider whose writes already do.
+    async fn checkpoint(&self) -> StorageResult<()> {
+        self.flush().await
+    }
+
     /// Close the provider, flushing all data.
     async fn close(&self) -> StorageResult<()>;
 }
