@@ -13,9 +13,9 @@ Each domain's first line is its headline: the rows its family table, gap list an
 | Domain | Rows | Missing | Partial | Done | Verified | N/A | Done+verified |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | [Entities](#entities): actor rows (summon and replication) | 137 | 98 | 2 | 3 | 30 | 4 | 24.8% |
-| Entities: behaviour sub-rows (components, spawn rules) | 4082 | 905 | 2579 | 439 | 113 | 46 | 13.7% |
+| Entities: behaviour sub-rows (components, spawn rules) | 4082 | 890 | 2397 | 613 | 136 | 46 | 18.6% |
 | [Blocks](#blocks) | 1477 | 0 | 408 | 511 | 391 | 167 | 68.9% |
-| [Items](#items): behaviour sub-rows (food, durability, placement, ...) | 2347 | 99 | 832 | 619 | 620 | 177 | 57.1% |
+| [Items](#items): behaviour sub-rows (food, durability, placement, ...) | 2347 | 99 | 814 | 637 | 620 | 177 | 57.9% |
 | Items: registered (exists in the registry, no behaviour) | 2076 | 0 | 0 | 2076 | 0 | 0 | 100.0% |
 | [Commands](#commands) | 82 | 1 | 38 | 2 | 40 | 1 | 51.9% |
 | [Protocol](#protocol) | 231 | 112 | 33 | 40 | 31 | 15 | 32.9% |
@@ -65,11 +65,11 @@ Add a `[[claim]]` to [claims.toml](claims.toml) in your first pull request for t
 | Liquids: water and lava flow, mixing, the liquid layer | lane LIQUIDS | 2026-11-11 | 5 |
 | Workstation blocks | lane ITEMS | 2026-10-29 | 10 |
 
-**Items**: 0 open rows free, 931 claimed.
+**Items**: 0 open rows free, 913 claimed.
 
 | Claimed area | Claimed by | Since | Open |
 |---|---|---|---:|
-| Item use | lane ITEMS | 2026-10-29 | 931 |
+| Item use | lane ITEMS | 2026-10-29 | 913 |
 
 **Commands**: 0 open rows free, 39 claimed.
 
@@ -133,36 +133,36 @@ Sub-rows by facet, most incomplete first (30 of 371):
 
 | Facet | Rows | Missing | Partial | Done | Verified | N/A | Done+verified |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| pushable_by_block | 117 | 2 | 115 | 0 | 0 | 0 | 0.0% |
-| conditional_bandwidth_optimization | 116 | 98 | 12 | 0 | 5 | 1 | 4.3% |
-| type_family | 124 | 1 | 98 | 24 | 0 | 1 | 19.5% |
-| physics | 125 | 0 | 96 | 19 | 9 | 1 | 22.6% |
-| collision_box | 124 | 0 | 94 | 20 | 9 | 1 | 23.6% |
+| pushable_by_block | 117 | 2 | 93 | 21 | 1 | 0 | 18.8% |
 | nameable | 93 | 0 | 93 | 0 | 0 | 0 | 0.0% |
-| pushable_by_entity | 109 | 0 | 92 | 17 | 0 | 0 | 15.6% |
+| physics | 125 | 0 | 93 | 22 | 9 | 1 | 25.0% |
+| type_family | 124 | 1 | 91 | 31 | 0 | 1 | 25.2% |
+| collision_box | 124 | 0 | 91 | 21 | 11 | 1 | 26.0% |
+| pushable_by_entity | 109 | 0 | 88 | 21 | 0 | 0 | 19.3% |
 | breathable | 84 | 1 | 83 | 0 | 0 | 0 | 0.0% |
-| is_hidden_when_invisible | 92 | 1 | 78 | 0 | 13 | 0 | 14.1% |
-| health | 94 | 1 | 76 | 12 | 4 | 1 | 17.2% |
-| movement | 92 | 0 | 72 | 11 | 9 | 0 | 21.7% |
-| hurt_on_condition | 87 | 0 | 71 | 15 | 0 | 1 | 17.4% |
-| experience_reward | 80 | 0 | 65 | 15 | 0 | 0 | 18.8% |
-| loot | 78 | 0 | 63 | 14 | 0 | 1 | 18.2% |
-| jump.static | 79 | 0 | 62 | 15 | 2 | 0 | 21.5% |
+| conditional_bandwidth_optimization | 116 | 83 | 0 | 26 | 6 | 1 | 27.8% |
+| health | 94 | 1 | 72 | 12 | 8 | 1 | 21.5% |
+| is_hidden_when_invisible | 92 | 1 | 68 | 0 | 23 | 0 | 25.0% |
+| movement | 92 | 0 | 69 | 11 | 12 | 0 | 25.0% |
+| hurt_on_condition | 87 | 0 | 67 | 19 | 0 | 1 | 22.1% |
+| jump.static | 79 | 0 | 60 | 17 | 2 | 0 | 24.1% |
+| loot | 78 | 0 | 59 | 18 | 0 | 1 | 23.4% |
 | can_climb | 57 | 0 | 57 | 0 | 0 | 0 | 0.0% |
-| despawn | 76 | 0 | 57 | 19 | 0 | 0 | 25.0% |
+| experience_reward | 80 | 0 | 57 | 23 | 0 | 0 | 28.8% |
 | spawn_rules | 59 | 5 | 50 | 4 | 0 | 0 | 6.8% |
-| behavior.look_at_player | 69 | 0 | 54 | 15 | 0 | 0 | 21.7% |
-| behavior.random_stroll | 64 | 0 | 52 | 12 | 0 | 0 | 18.8% |
-| movement.basic | 65 | 0 | 50 | 15 | 0 | 0 | 23.1% |
-| navigation.walk | 66 | 0 | 49 | 17 | 0 | 0 | 25.8% |
-| behavior.float | 49 | 0 | 43 | 6 | 0 | 0 | 12.2% |
+| despawn | 76 | 0 | 53 | 23 | 0 | 0 | 30.3% |
+| behavior.look_at_player | 69 | 0 | 52 | 17 | 0 | 0 | 24.6% |
+| movement.basic | 65 | 0 | 49 | 16 | 0 | 0 | 24.6% |
+| navigation.walk | 66 | 0 | 48 | 18 | 0 | 0 | 27.3% |
+| behavior.random_stroll | 64 | 0 | 46 | 18 | 0 | 0 | 28.1% |
 | leashable | 43 | 38 | 5 | 0 | 0 | 0 | 0.0% |
 | leashable_to | 42 | 37 | 5 | 0 | 0 | 0 | 0.0% |
-| behavior.random_look_around | 55 | 0 | 40 | 15 | 0 | 0 | 27.3% |
-| attack | 48 | 0 | 37 | 11 | 0 | 0 | 22.9% |
-| damage_sensor | 39 | 0 | 37 | 1 | 1 | 0 | 5.1% |
-| behavior.hurt_by_target | 42 | 0 | 36 | 6 | 0 | 0 | 14.3% |
+| behavior.float | 49 | 0 | 41 | 8 | 0 | 0 | 16.3% |
+| behavior.random_look_around | 55 | 0 | 38 | 17 | 0 | 0 | 30.9% |
 | rideable | 36 | 28 | 8 | 0 | 0 | 0 | 0.0% |
+| damage_sensor | 39 | 0 | 35 | 3 | 1 | 0 | 10.3% |
+| scale | 47 | 0 | 34 | 8 | 5 | 0 | 27.7% |
+| attack | 48 | 0 | 33 | 15 | 0 | 0 | 31.2% |
 
 ### Entities gaps
 
@@ -186,7 +186,7 @@ Top-level rows only; sub-row gaps are in the status file and rolled up by facet 
 
 **object**
 
-- `minecraft:tnt`: spawned by power and explosions; its block motion is the shared physics, not compared with BDS; pistons do not push it
+- `minecraft:tnt`: spawned by power and explosions; its block motion is the shared physics, not compared with BDS
 - missing: `minecraft:area_effect_cloud`, `minecraft:armor_stand`, `minecraft:boat`, `minecraft:chest_boat`, `minecraft:chest_minecart`, `minecraft:command_block_minecart`, `minecraft:cushion`, `minecraft:eye_of_ender_signal`, `minecraft:fireworks_rocket`, `minecraft:hopper_minecart`, `minecraft:lightning_bolt`, `minecraft:minecart` and 3 more
 
 **passive**
@@ -201,6 +201,12 @@ Top-level rows only; sub-row gaps are in the status file and rolled up by facet 
 **village**
 
 - missing: `minecraft:iron_golem`, `minecraft:villager`, `minecraft:villager_v2`, `minecraft:wandering_trader`
+
+### Entities provisional values
+
+Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it and clears the way to `verified`.
+
+- the ambient.in.water name is chosen by the is_underwater rule (the breathing point below the water's surface); when BDS chooses it is not measured: `minecraft:drowned/ambient_sound_interval`
 
 ## Blocks
 
@@ -423,7 +429,7 @@ The family table and gaps below count sub-rows; top-level rows are counted in th
 | other_tools | 1 | 0 | 0 | 0 | 1 | 0 | 100.0% |
 | potions_drinks | 3 | 0 | 0 | 0 | 2 | 1 | 100.0% |
 | ranged_weapons | 8 | 0 | 2 | 2 | 4 | 0 | 75.0% |
-| spawn_eggs | 91 | 0 | 85 | 1 | 4 | 1 | 5.6% |
+| spawn_eggs | 91 | 0 | 67 | 19 | 4 | 1 | 25.6% |
 | throwables | 16 | 6 | 2 | 0 | 8 | 0 | 50.0% |
 | tools | 280 | 31 | 54 | 1 | 190 | 4 | 69.2% |
 
@@ -432,7 +438,7 @@ Sub-rows by facet, most incomplete first (25 of 25):
 | Facet | Rows | Missing | Partial | Done | Verified | N/A | Done+verified |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | block_placer | 1504 | 28 | 692 | 615 | 0 | 169 | 46.1% |
-| spawn_egg | 91 | 0 | 85 | 1 | 4 | 1 | 5.6% |
+| spawn_egg | 91 | 0 | 67 | 19 | 4 | 1 | 25.6% |
 | durability | 83 | 3 | 30 | 2 | 46 | 2 | 59.3% |
 | entity_placer | 33 | 31 | 0 | 0 | 0 | 2 | 0.0% |
 | bundle | 17 | 17 | 0 | 0 | 0 | 0 | 0.0% |
@@ -504,9 +510,9 @@ Sub-rows by facet, most incomplete first (25 of 25):
 - `minecraft:allay_spawn_egg/spawn_egg`: the egg path is generic, but minecraft:allay does not spawn on main (its definition does not compile to an archetype)
 - `minecraft:armadillo_spawn_egg/spawn_egg`: the egg path is generic, but minecraft:armadillo does not spawn on main (its definition does not compile to an archetype)
 - `minecraft:axolotl_spawn_egg/spawn_egg`: the egg path is generic, but minecraft:axolotl does not spawn on main (its definition does not compile to an archetype)
-- `minecraft:bat_spawn_egg/spawn_egg`: the egg path is generic, but minecraft:bat does not spawn on main (its definition does not compile to an archetype)
 - `minecraft:bee_spawn_egg/spawn_egg`: the egg path is generic, but minecraft:bee does not spawn on main (its definition does not compile to an archetype)
-- 80 more partial rows with other gaps (see [items.toml](items.toml))
+- `minecraft:blaze_spawn_egg/spawn_egg`: the egg path is generic, but minecraft:blaze does not spawn on main (its definition does not compile to an archetype)
+- 62 more partial rows with other gaps (see [items.toml](items.toml))
 
 **throwables**
 

@@ -198,6 +198,16 @@ impl MolangContext for RewardMolang<'_> {
                     })
                     .unwrap_or(0) as f32,
             ),
+            // The `is_underwater` rule: the breathing point is below the
+            // water's surface.
+            BuiltinQuery::HeadIsInWater => {
+                let facts = crate::entity::mob::events::MobFacts {
+                    world: self.world,
+                    entity: self.mob,
+                    other: None,
+                };
+                molang_bool(facts.under_water(self.mob).unwrap_or(false))
+            }
             BuiltinQuery::EquipmentCount => MolangValue::Num(
                 crate::entity::mob::gear::equipment_count(self.world, self.mob) as f32,
             ),

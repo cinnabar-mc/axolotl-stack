@@ -17,6 +17,16 @@ use crate::registry::block::{BlockEntry, StateValue};
 use crate::world::regional_difficulty::clamped_regional_difficulty;
 use crate::world::rules::{Difficulty, WorldTime};
 
+/// The item BDS reports for a legacy name that is not a registered item
+/// (`minecraft:fish`, which the polar bear's table drops, is
+/// `minecraft:cod`), from the identities measured for its recipes.
+fn measured_alias(items: &ItemRegistry, name: &str) -> Option<&'static str> {
+    if items.get_by_name(name).is_some() {
+        return None;
+    }
+    unastar_data::item_identity::input_alias(name, None).map(|identity| identity.name)
+}
+
 #[derive(Debug, Clone, Copy, Default)]
 pub struct LootContext<'a> {
     pub tool: Option<&'a ItemStack>,
@@ -147,6 +157,7 @@ impl unastar_rules::loot::LootContext for LootContext<'_> {
             .iter()
             .find(|(legacy, _)| legacy.eq_ignore_ascii_case(name))
             .map(|(_, modern)| *modern)
+            .or_else(|| measured_alias(self.items?, name))
     }
 
     fn data_alias(&self, name: &str, data: i16) -> Option<&str> {

@@ -11,7 +11,7 @@
 //! replayed against BDS sweeps ([`polar_bear`]), the slime and
 //! magma cube replayed against BDS sweeps ([`slime`]), and
 //! shared behaviour checked mob by mob for every spawnable mob that uses it
-//! ([`facets`]).
+//! ([`facets`], [`spawnable_facets`]).
 
 mod anger;
 mod bat;
@@ -29,5 +29,6 @@ mod sensors;
 mod silverfish;
 mod slime;
 mod spawn;
+mod spawnable_facets;
 mod vex;
 mod zombie;

@@ -177,7 +177,7 @@ impl MobFacts<'_> {
     }
 
     /// `is_underwater`: [`under_water_at`] the breathing point.
-    fn under_water(&self, entity: Entity) -> Option<bool> {
+    pub(crate) fn under_water(&self, entity: Entity) -> Option<bool> {
         under_water_at(self.world, self.breathing_point(entity)?)
     }
 
