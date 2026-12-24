@@ -357,7 +357,7 @@ fn replace_player(
             .and_then(|e| e.0.item(*i).cloned()),
         PlayerSlot::None => None,
     };
-    if mode == ReplaceMode::Keep && current.is_some_and(|c| !c.is_empty()) {
+    if mode == ReplaceMode::Keep && current.as_ref().is_some_and(|c| !c.is_empty()) {
         return Ok(false);
     }
     let stack = item.stack.clone();
@@ -466,7 +466,6 @@ fn replace_mob(
 /// (`crates/bds-extractor/captures/1.26.51/operator-commands`).
 #[cfg(test)]
 mod bds_capture {
-    use super::*;
     use crate::command::exec::evidence::{Replay, segment};
     use crate::entity::mob::net::sound::flush_synced_sounds;
     use jolyne::valentine::{
