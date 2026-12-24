@@ -25,6 +25,11 @@ here, and one wrong point (the centre) changes every result.
   fits the destroyed counts of all four materials and the damage, and the particles `LevelEvent`
   of the capture is sent at exactly that point. Fit such a point by sweeping candidates in a
   throwaway test, then pin the result with the capture.
+- One point need not serve everything. Whole-number health hid that the damage was steadily
+  0.1 to 0.6 too high: the exact damage events of round 2 show that distances are measured from
+  the actor's middle, not from the point the rays start at. A tolerance as wide as the
+  measurement's rounding (here one health point) also hides a bias: look at the sign of the
+  differences, not only at their size.
 - Hold mobs still with `effect ... slowness 30 255` and record their position and health every
   tick with the timeline's actor box; read the TNT's position at the tick before it vanishes.
   Iron golems (100 health, no knockback) give damage; pigs die within 6 blocks, so knockback

@@ -207,6 +207,12 @@ pub const MOB_HEAD_DISGUISES: [(&str, &str); 5] = [
 /// (measured: BDS 1.26.51 polar bears stood ten ticks before every hit).
 pub const STOMP_WARNING_TICKS: i32 = 10;
 
+/// The swell goal's tick on which the mob hisses (`fuse`), counting its
+/// start tick (the tick the fuse lights) as 1; the sound goes out with the
+/// next tick's sounds. BDS 1.26.51's creepers sent it two ticks after they
+/// lit (`sweep.py creeper`).
+pub const SWELL_HISS_TICK: u32 = 2;
+
 /// `behavior.melee_box_attack` `can_spread_on_fire`: a burning attacker with
 /// an empty main hand sets the target alight with probability
 /// `U(0, 1) < this[difficulty]` (peaceful, easy, normal, hard) for

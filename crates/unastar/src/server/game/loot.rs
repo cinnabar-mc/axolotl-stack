@@ -17,16 +17,6 @@ use crate::registry::block::{BlockEntry, StateValue};
 use crate::world::regional_difficulty::clamped_regional_difficulty;
 use crate::world::rules::{Difficulty, WorldTime};
 
-/// The item BDS reports for a legacy name that is not a registered item
-/// (`minecraft:fish`, which the polar bear's table drops, is
-/// `minecraft:cod`), from the identities measured for its recipes.
-fn measured_alias(items: &ItemRegistry, name: &str) -> Option<&'static str> {
-    if items.get_by_name(name).is_some() {
-        return None;
-    }
-    unastar_data::item_identity::input_alias(name, None).map(|identity| identity.name)
-}
-
 #[derive(Debug, Clone, Copy, Default)]
 pub struct LootContext<'a> {
     pub tool: Option<&'a ItemStack>,
@@ -46,6 +36,9 @@ pub struct LootContext<'a> {
     pub mark_variant: Option<i32>,
     /// The actor the THIS actor rides (`passenger_of_entity`).
     pub vehicle: Option<ActorType>,
+    /// The actor that killed the THIS actor, a projectile's shooter for a
+    /// projectile kill (`killed_by_entity`).
+    pub killer: Option<ActorType>,
     /// Level facts for difficulty conditions and gear enchanting; tables
     /// that need them fail to evaluate without.
     pub level: Option<LootLevel>,
@@ -119,6 +112,11 @@ impl unastar_rules::loot::LootContext for LootContext<'_> {
             .is_some_and(|vehicle| vehicle.name() == entity_type)
     }
 
+    fn killed_by(&self, entity_type: &str) -> bool {
+        self.killer
+            .is_some_and(|killer| killer.name() == entity_type)
+    }
+
     fn difficulty(&self) -> Option<LootDifficulty> {
         self.level.map(|level| match level.difficulty {
             Difficulty::Peaceful => LootDifficulty::Peaceful,
@@ -152,12 +150,21 @@ impl unastar_rules::loot::LootContext for LootContext<'_> {
         self.color_index
     }
 
+    /// A listed legacy name, else the item whose `descriptionId` names it
+    /// (the music discs: `minecraft:record_stal` is `item.record_stal`,
+    /// `minecraft:music_disc_stal`).
     fn item_alias(&self, name: &str) -> Option<&str> {
         LEGACY_ITEM_NAMES
             .iter()
             .find(|(legacy, _)| legacy.eq_ignore_ascii_case(name))
             .map(|(_, modern)| *modern)
-            .or_else(|| measured_alias(self.items?, name))
+            .or_else(|| {
+                let items = self.items?;
+                if items.get_by_name(name).is_some() {
+                    return None;
+                }
+                items.by_legacy_name(name).map(|entry| entry.identifier())
+            })
     }
 
     fn data_alias(&self, name: &str, data: i16) -> Option<&str> {
