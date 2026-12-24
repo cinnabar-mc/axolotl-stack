@@ -101,7 +101,7 @@ Full rules: [docs/guides/agent-workflow.md](docs/guides/agent-workflow.md). Skil
 - Agents in a parallel fleet do not run `cargo` on a shared machine, except in turn through the
   coordinator's lock. Say what was not compiled or run.
 - Merge the base in; never rebase or force-push a branch under review. Regenerate `PARITY.md` on
-  conflict, then check `cargo run -p parity -- diff` for lost rows.
+  conflict, then check `cargo run -p parity -- diff HEAD^1` and `-- diff HEAD^2` for lost rows.
 - No vanilla claim without evidence. Unmeasured values of ours go in the row's `provisional`.
 
 Research questions about vanilla behaviour: use the `bedrock-research` skill (source order and

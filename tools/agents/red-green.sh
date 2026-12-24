@@ -6,6 +6,8 @@
 #
 # <test> is the full name `cargo test` prints, such as `chunks::tests::far_columns_are_refused`; only
 # that test counts, not others whose names contain it.
+# A test behind a feature needs it named: CARGO_ARGS="--features discovery" tools/agents/red-green.sh ...
+#
 # Works in its own checkout, .cache/red-green, and never touches yours. It compiles, so run one at a
 # time. When the test sits in the same file as the fix, the old file has no test to run: this says so,
 # and you undo only the fix by hand. Workflow: docs/guides/agent-workflow.md.
@@ -37,7 +39,7 @@ done < <(git config -f .gitmodules --get-regexp '\.path$' 2>/dev/null || true)
 # Runs the test and prints what happened to it: ok, FAILED, aborted (it started and took the process
 # down, as a stack overflow does) or missing. One thread, so that an abort is this test's.
 outcome() {
-  cargo test -p "$crate" --locked -- --exact "$name" --test-threads=1 >"$log" 2>&1 || true
+  cargo test -p "$crate" --locked ${CARGO_ARGS:-} -- --exact "$name" --test-threads=1 >"$log" 2>&1 || true
   tail -n 25 "$log" >&2
   awk -v want="$name" '
     $1 == "test" && $2 == want { started = 1; if ($NF == "ok" || $NF == "FAILED") result = $NF }
@@ -55,7 +57,7 @@ for file in "$@"; do
   if git cat-file -e "$base:$file" 2>/dev/null; then git checkout --quiet "$base" -- "$file"
   else git rm --quiet --force -- "$file"; fi
 done
-if cargo test -p "$crate" --locked --no-run >"$log" 2>&1; then :; else
+if cargo test -p "$crate" --locked ${CARGO_ARGS:-} --no-run >"$log" 2>&1; then :; else
   tail -n 30 "$log" >&2
   fail "red: does not compile without the fix, which proves nothing; undo only the fix by hand"
 fi
