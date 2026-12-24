@@ -19,7 +19,7 @@ What `unastar` re-checks on the server instead of trusting the client: how clien
 Evidence: crates/unastar/src/server/game/packets.rs (`route_packet`, `route_owned_packet`), crates/unastar/src/server/game/packet_queues.rs
 
 ### Requirement: Inbound packets are bounded per session and per tick
-Each joined session SHALL have its own inbound queue of 512 packets. The tick loop MUST route at most 64 packets per session per tick, in arrival order, and MUST defer the rest to later ticks, never drop them. The session routed first MUST rotate each tick. A network task whose own queue is full MUST send `Disconnect` (`Kicked`, "Too many packets.") and close only its own connection.
+Each joined session SHALL have its own inbound queue of 512 packets. The tick loop MUST route at most 64 packets per session per tick, in arrival order, and MUST defer the rest to later ticks, never drop them. The session routed first MUST rotate each tick. A session whose queue is full MUST stop reading until a tick makes room. A client that has sent over 512 packets more than 64 per 50 ms of real time MUST be sent `Disconnect` (`Kicked`, "Too many packets.").
 
 #### Scenario: Burst over the per-tick budget
 - **WHEN** one session delivers 70 packets before a tick
@@ -27,17 +27,21 @@ Each joined session SHALL have its own inbound queue of 512 packets. The tick lo
 
 #### Scenario: Each session has its own budget and queue
 - **WHEN** one session's queue is full and another session sends a packet
-- **THEN** only the full session's network task closes its connection, and the other session's packet is routed
+- **THEN** only the full session waits, and the other session's packet is routed
 
 #### Scenario: Rotating first session
 - **WHEN** two sessions both have queued packets on consecutive ticks
 - **THEN** the session routed first alternates between them
 
 #### Scenario: Flooding client
-- **WHEN** a client sends more packets than its queue holds before the tick loop drains it
-- **THEN** the server logs `Inbound packet queue full; closing noisy connection` and the client receives a `Disconnect` with reason `Kicked` and message "Too many packets."
+- **WHEN** a client sends 700 packets at once
+- **THEN** the server logs `Too many inbound packets; closing noisy connection` and the client receives a `Disconnect` with reason `Kicked` and message "Too many packets."
 
-Evidence: crates/unastar/src/network/inbound.rs (`INBOUND_PACKETS_PER_SESSION`, `MAX_PACKETS_PER_SESSION_PER_TICK`, `InboundQueues::drain_tick`, tests `a_burst_over_the_tick_budget_is_deferred_in_order_not_dropped`, `each_session_gets_its_own_budget`, `the_first_session_of_a_tick_rotates`, `a_full_queue_belongs_to_the_flooding_session_only`), crates/unastar/src/network/mod.rs (`run_network_loop`, `FLOOD_DISCONNECT_MESSAGE`), crates/unastar/tests/flood_loopback.rs (`a_flooding_client_is_disconnected_with_a_reason`)
+#### Scenario: Slow server
+- **WHEN** the tick loop stands still for a minute while a client sends 3 packets every 50 ms
+- **THEN** the client is not a flooder: its session stops reading once 512 packets wait, and they are routed in order when the ticks come back
+
+Evidence: crates/unastar/src/network/inbound.rs (`INBOUND_PACKETS_PER_SESSION`, `MAX_PACKETS_PER_SESSION_PER_TICK`, `InboundQueues::drain_tick`, `InboundGate::receive`, `FloodGauge`), crates/unastar/src/network/inbound/tests.rs (`a_burst_over_the_tick_budget_is_deferred_in_order_not_dropped`, `each_session_gets_its_own_budget`, `the_first_session_of_a_tick_rotates`, `a_full_queue_holds_back_its_own_session_only`, `a_slow_tick_holds_an_honest_client_back_without_a_flood`, `a_flood_is_judged_by_the_clock`), crates/unastar/src/network/tests.rs (`a_flood_of_packets_is_refused_with_a_reason`), crates/unastar/tests/flood_loopback.rs (`a_flooding_client_is_disconnected_with_a_reason`)
 
 ### Requirement: A leaving session is saved after its last routed packets
 When a session's network task ends, the tick SHALL route that session's packets within the tick's budget, drop whatever it still has queued (logging the count at debug), run the game tick, and only then save (when `players.save_on_disconnect`) and despawn the player. A client `Disconnect` packet MUST NOT despawn the player itself; the leave path above saves and despawns it.
@@ -427,3 +431,28 @@ The velocity a `PlayerAuthInput` reports (`pos_delta`) MUST be finite, or the in
 - **THEN** its velocity is at most 3.92 blocks a tick on every axis
 
 Evidence: crates/unastar/src/server/game/movement.rs (`auth_input_is_finite`, test `non_finite_positions_and_rotations_are_rejected`), crates/unastar/src/entity/player_life/hurt.rs (`bounded_knockback`, test `a_crafted_velocity_cannot_launch_a_knocked_back_player`)
+
+### Requirement: Inbound memory is bounded in bytes
+Before decoding a client packet the server SHALL charge its session the most memory the packet can decode to, and MUST hold that charge until the game tick that applied the packet has ended or the session is gone. A session MUST NOT hold over 4 MiB of its own reserve plus 96 MiB (and 2 KiB) of a pool of 256 MiB shared by all sessions. A session without room MUST stop reading, keep sending, and stay connected. A packet that could never fit MUST end the session.
+
+#### Scenario: Flood of large packets
+- **WHEN** six clients send the largest packets as fast as they are read, for 40 ticks
+- **THEN** none holds more than its limit, and the packets another player sends for a tick are all routed in that tick
+
+#### Scenario: Stalled tick
+- **WHEN** a client sends eight 600 KB packets while no tick runs
+- **THEN** three are decoded, the session stays connected and still sends to its client, and all eight are routed in order once ticks run
+
+#### Scenario: A session ends
+- **WHEN** a session with queued packets ends
+- **THEN** its share of the pool is free again after that tick
+
+#### Scenario: Large honest packets
+- **WHEN** a client sends a skin change with a 512x512 image and 300 KiB of other skin data, or one request for every sub-chunk at render distance 32
+- **THEN** the packet fits in a batch and in the session's budget
+
+#### Scenario: A packet that never fits
+- **WHEN** a client sends a packet whose charge is over 96 MiB and 2 KiB
+- **THEN** it is not decoded, and the client receives a `Disconnect` with reason `Badpacket` and message "Packet too large."
+
+Evidence: crates/unastar/src/network/inbound.rs (`packet_cost`, `SessionBudget`, `InboundGate`, `InboundQueues::release_routed`, `connection_options`, `raknet_config`), crates/unastar/src/network/inbound/tests.rs (`floods_stay_within_the_budget_and_other_sessions_are_routed_each_tick`, `a_session_that_ends_gives_back_its_room`, `honest_large_packets_fit`), crates/unastar/src/network/tests.rs (`a_stalled_tick_stops_reads_and_keeps_the_connection`, `packets_that_can_never_fit_are_refused_with_a_reason`), crates/unastar/tests/inbound_packet_cost.rs (`the_charge_covers_the_memory_of_every_kind_of_packet`), [decision 0078](../../../docs/decisions/0078-bound-inbound-memory-by-decoded-size.md)

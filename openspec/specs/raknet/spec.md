@@ -210,7 +210,7 @@ Messages larger than one datagram SHALL be split and reassembled transparently, 
 Evidence: crates/tokio-raknet/src/session/split_assembler.rs (`hostile_split_count_rejected_before_allocating`, `rejects_too_many_parts`, `rejects_when_buffer_full`, `invalid_index_does_not_consume_split_id`, `split_id_cannot_mix_ordering_channels`, `out_of_order_parts_ignore_duplicates_and_rejected_fragments`), crates/tokio-raknet/src/session/tick.rs (`split_timeout_releases_buffered_ordered_packet`), crates/tokio-raknet/src/session/manager.rs (`split_delivery_and_ack_do_not_wait_for_maintenance`), crates/tokio-raknet/src/session/vanilla.rs (`split_fragments_are_mtu_minus_60_and_reliable`), crates/tokio-raknet/src/protocol/encapsulated_packet.rs (`rejects_invalid_split_metadata`)
 
 ### Requirement: Bounded send and receive queues
-A listener session SHALL disconnect with `DisconnectReason::QueueTooLong` when its queued reliable data exceeds `max_queued_reliable_bytes` (default 1 MiB, 4 MiB in `high_performance()`); `Optimized` MUST count unsent bytes and `Vanilla` MUST count reliable bytes until ACKed. `Vanilla` MUST keep at most 512 reliable messages in flight. A client stream MUST buffer up to 4096 unread received messages.
+A listener session SHALL disconnect with `DisconnectReason::QueueTooLong` when its queued reliable data exceeds `max_queued_reliable_bytes` (default 1 MiB, 4 MiB in `high_performance()`); `Optimized` MUST count unsent bytes and `Vanilla` MUST count reliable bytes until ACKed. `Vanilla` MUST keep at most 512 reliable messages in flight. A client stream MUST buffer up to 4096 unread received messages, an accepted one up to 1024.
 
 #### Scenario: Client receive queue capacity
 - **WHEN** the server sends 4096 messages that the client application does not read
@@ -281,3 +281,20 @@ An `Optimized` session closed with `close` or `disconnect_now` SHALL send one Re
 - **THEN** it is still draining 1.5 s later instead of closing on the first tick
 
 Evidence: crates/tokio-raknet/src/session/manager/tick.rs (`close`, `disconnect_now`, `enforce_queue_limit`, tests `optimized_close_drains_unacknowledged_sends_for_at_most_five_seconds`, `optimized_close_with_nothing_unacknowledged_closes_after_one_second`, `optimized_close_measures_the_drain_from_the_callers_now`, `optimized_disconnect_now_measures_the_drain_from_the_callers_now`), crates/tokio-raknet/src/session/manager/control.rs (`send_disconnect`)
+
+### Requirement: Received bytes are bounded
+A listener session SHALL NOT hold more than `max_inbound_bytes` (default 2 MiB) of received data: fragments of incomplete messages, ordered messages waiting for an earlier one, and messages its stream has not read. Over it the listener MUST notify the peer (`QueueTooLong`) and drop the session at once, without draining it. While all sessions together hold more than `max_total_inbound_bytes` (default 128 MiB), each maintenance tick MUST drop every session holding more than an even share of it.
+
+#### Scenario: Unread messages
+- **WHEN** a stream with `max_inbound_bytes` of 256 KiB is not read and its client sends two messages of 200 KiB
+- **THEN** the client is disconnected
+
+#### Scenario: Many small messages
+- **WHEN** 300 messages of 200 bytes wait unread on the same listener
+- **THEN** the connection stays open, all 300 are readable in order, and they no longer count once read
+
+#### Scenario: Messages waiting for an earlier one
+- **WHEN** ordered messages arrive ahead of a missing index
+- **THEN** their bytes count until the missing one arrives or is skipped
+
+Evidence: crates/tokio-raknet/src/transport/listener.rs (`RaknetListenerConfig`, `invalid_listener_config_is_rejected`), crates/tokio-raknet/src/transport/listener/online.rs (`refuse_excess_inbound`, `inbound_allowance`), crates/tokio-raknet/src/session/ordering_channels.rs (`buffered_bytes_follow_what_waits_for_an_earlier_index`), crates/tokio-raknet/src/session/split_assembler.rs (`buffered_bytes_count_incomplete_messages_only`), crates/jolyne/tests/raknet_listener.rs (`unread_messages_are_bounded_by_bytes`)

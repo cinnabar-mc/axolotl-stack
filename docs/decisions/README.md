@@ -77,5 +77,6 @@ documents and still appear in code comments and research docs; the table maps th
 | [0069](0069-flyers-push-straight-at-their-point.md) | Float-navigating flyers push straight at their point, with no path and no gravity | 2026-11-12 | proposed | |
 | [0070](0070-the-vex-flies-one-held-course.md) | The vex flies one held course, steered before its goals | 2026-11-13 | proposed | |
 | [0072](0072-land-agent-work-through-review-and-a-ci-gate.md) | Land agent work through independent review and a CI gate | 2026-12-24 | accepted | |
+| [0078](0078-bound-inbound-memory-by-decoded-size.md) | Charge inbound packets by the most memory they can decode to, before decoding them | 2026-12-24 | proposed | |
 
 Proposed records await the owner's approval; their work is an open OpenSpec change anyone can pick up.
