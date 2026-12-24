@@ -71,6 +71,9 @@ pub struct PhysicsBody {
     /// through air (not water or lava) and its vertical velocity is negative
     /// after gravity and drag, that velocity is multiplied by `1 - drag`.
     pub wing_flap_drag: Option<f64>,
+    /// A living body that climbs the walls it walks into
+    /// (`minecraft:navigation.climb`; see [`WallClimbing`]).
+    pub wall_climber: bool,
     /// `minecraft:water_movement`'s `drag_factor`: the horizontal drag of a
     /// living body in water, in place of the native 0.8 (BDS 1.26.51: a
     /// polar bear knocked across water keeps 0.98 of its horizontal motion
@@ -101,6 +104,7 @@ impl PhysicsBody {
         ground_friction: GroundFriction::Block,
         step_height: 0.0,
         wing_flap_drag: None,
+        wall_climber: false,
         water_drag: None,
         collides: true,
     };
@@ -120,6 +124,7 @@ impl PhysicsBody {
         ground_friction: GroundFriction::None,
         step_height: 0.0,
         wing_flap_drag: None,
+        wall_climber: false,
         water_drag: None,
         collides: true,
     };
@@ -143,6 +148,7 @@ impl PhysicsBody {
             ground_friction: GroundFriction::Block,
             step_height: MOB_STEP_HEIGHT,
             wing_flap_drag: None,
+            wall_climber: false,
             water_drag: None,
             collides: true,
         }
@@ -162,6 +168,7 @@ impl PhysicsBody {
             ground_friction: GroundFriction::None,
             step_height: 0.0,
             wing_flap_drag: None,
+            wall_climber: false,
             water_drag: None,
             collides: true,
         }
@@ -176,6 +183,14 @@ pub struct FallingBlock {
     /// Runtime ID of the falling block state.
     pub state: u32,
 }
+
+/// Whether a wall-climbing body ([`PhysicsBody::wall_climber`]) climbs: its
+/// last move was blocked horizontally. The physics step writes it after each
+/// move; a climbing body whose next move is blocked horizontally again leaves
+/// that move rising at `CLIMB_SPEED` instead of falling. Mobs show it as the
+/// `WALLCLIMBING` actor flag (BDS 1.26.51 spider captures).
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct WallClimbing(pub bool);
 
 /// How far a living body has fallen, maintained by the physics step.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Default)]

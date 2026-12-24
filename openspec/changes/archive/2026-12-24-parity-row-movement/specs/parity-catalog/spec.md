@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: Row movement report
-`parity diff [<rev>]` SHALL compare the working tree's status files with those at the merge base of `<rev>` (default `origin/main`) and `HEAD`, and print Markdown: per domain, the rows grouped by old and new status and the number edited without a status change; then every row that lost status, tests or evidence. It MUST NOT write files, and MUST fail when there is no merge base.
+`parity diff [<rev>]` SHALL compare the working tree's status files with those at the merge base of `<rev>` (default `origin/main`) and `HEAD`, and print Markdown: per domain, the rows grouped by old and new status and the number edited without a status change; then every row that was removed or lost status, a test or evidence. It MUST NOT write files, and MUST fail when git does or there is no merge base.
 
 #### Scenario: A merge lowers a row
 - **WHEN** a row was `verified` at the merge base and is `done` without evidence in the working tree
@@ -11,7 +11,7 @@
 - **WHEN** `<rev>` has moved rows since this branch left it and the branch has moved none
 - **THEN** the report says no parity rows changed
 
-Evidence: crates/parity/src/diff.rs (`run`, `render`, `loss`, `movements_are_grouped_and_losses_are_listed_one_by_one`, `no_change_says_so`)
+Evidence: crates/parity/src/diff.rs (`run`, `render`, `loss`, `movements_are_grouped_and_losses_are_listed_one_by_one`, `a_git_failure_is_an_error_not_an_empty_file`, `no_change_says_so`)
 
 ## MODIFIED Requirements
 

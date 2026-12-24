@@ -38,6 +38,10 @@ mod loot;
 mod mining;
 mod movement;
 mod packet_domains;
+// The measured BDS packet order; the schedule does not use it until the
+// `ordered-packet-apply` change (decision 0045) wires it in.
+#[cfg_attr(not(test), allow(dead_code))]
+mod packet_order;
 pub(crate) mod packet_queues;
 mod packets;
 mod place_sounds;
@@ -49,6 +53,8 @@ pub(crate) mod random_ticks;
 pub(crate) mod redstone;
 pub(crate) mod roster;
 pub(crate) mod signs;
+#[cfg(test)]
+mod test_support;
 pub mod types;
 
 use bevy_ecs::prelude::*;
@@ -592,6 +598,12 @@ impl GameServer {
                 .chain()
                 .in_set(PhysicsSet),
         );
+        // Wall climbers show whether their move climbed.
+        ecs.schedule_mut().add_systems(
+            crate::entity::mob::ai::sync_wall_climbing
+                .in_set(PhysicsSet)
+                .after(tick_physics),
+        );
         // Projectiles fly after the living bodies moved.
         ecs.schedule_mut().add_systems(
             crate::entity::projectile::tick_projectiles
@@ -819,7 +831,9 @@ impl GameServer {
                 crate::entity::mob::life::sensors::tick_environment_sensors,
                 crate::entity::mob::life::sensors::tick_target_nearby_sensors,
                 crate::entity::mob::life::sensors::tick_timers,
+                crate::entity::mob::life::looked_at::tick_looked_at,
                 crate::entity::mob::life::anger::tick_anger,
+                crate::entity::mob::life::teleport::tick_random_teleports,
             )
                 .chain()
                 .in_set(EntityLogicSet)
@@ -884,6 +898,15 @@ impl GameServer {
             .insert_resource(crate::entity::player_life::authority::MotionTable::new(
                 &blocks,
             ));
+        ecs.world_mut().insert_resource(
+            liquids::LiquidStates::resolve(&blocks)
+                .expect("the vanilla registry has every block the liquids write"),
+        );
+        ecs.world_mut()
+            .insert_resource(redstone::CircuitTable(Arc::new(
+                redstone::kinds::Table::build(&blocks)
+                    .expect("the vanilla registry has every block a circuit writes"),
+            )));
         ecs.world_mut()
             .insert_resource(types::BlockRegistryResource(Arc::new(blocks)));
         crate::entity::spawning::install(ecs.world_mut());
