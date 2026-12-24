@@ -35,7 +35,9 @@ parity rows ─► lane + claim ─► measure BDS ─► build ─► independe
 2. **An independent review of the exact head**, by someone who did not write it and has not read the
    author's reasoning. One-line fixes too. A later commit needs a new look at the delta.
 3. **A green gate on what lands.** `bun tools/agents/gate.ts pr <n> <reviewed-sha>` passes only when
-   CI built that head merged into today's base. "Reviewed" and "compiled" are different claims.
+   CI built that head merged into today's base. "Reviewed" and "compiled" are different claims. A PR
+   that edits `.github/workflows` or `.github/actions` runs its own checks: read that change first, then
+   pass `--ci-reviewed`.
 4. **A bug fix shows its test failing without the fix**: `tools/agents/red-green.sh`.
 5. **Merge the base in; never rebase or force-push a branch under review.** We land with merge
    commits, so a PR's history stays bisectable.
@@ -44,10 +46,14 @@ parity rows ─► lane + claim ─► measure BDS ─► build ─► independe
 
 ## Parallel work
 
-- **Fleet builders do not compile.** Five `cargo` builds at once stall a workstation, and worktrees
-  can share one build directory. They run `rustfmt --check` on touched files and `git diff --check`,
-  say "Not compiled" in the PR, and CI is the first build. One agent working alone still runs the
-  checks in [AGENTS.md](../../AGENTS.md).
+- **Fleet builders do not run tests, and compile only in turn.** Five `cargo` builds at once stall a
+  workstation, and worktrees can share one build directory. Builders run `rustfmt --check` on touched
+  files and `git diff --check`; if the coordinator provides a lock that lets one `cargo` command run at a
+  time, they may also run `cargo clippy --all-targets` through it once the change is complete. They say in
+  the PR what was not compiled or run. The coordinator tests the merged lanes. One agent working alone
+  still runs the checks in [AGENTS.md](../../AGENTS.md).
+- **CI runs are shared.** The organisation's repositories draw on one small pool of runners. In a wave, PRs
+  target the staging branch, where CI does not run, and CI is spent on the staging branch's own PR.
 - **The parity tool is the exception.** The coordinator builds it once. Builders run that binary on
   their own checkout: `<main-checkout>/target/debug/parity --root . generate`. Rebuild it when
   `crates/parity`, `crates/unastar-data` or the worldgen toolchains change.
@@ -71,7 +77,8 @@ Choose one per program of work and say which.
 | `main` gets | one PR at a time | the staging branch, by one PR with a green gate on its exact tip |
 
 Nothing reaches `main` without a green gate on the tree that lands. After every merge of `main` or of
-another lane, run `parity -- diff`: "Weaker than before" lists the rows a bad merge lost.
+another lane, run `parity -- diff HEAD^1` and `parity -- diff HEAD^2`: "Weaker than before" lists the rows
+the merge lost from either side.
 
 ## Models
 

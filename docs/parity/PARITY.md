@@ -596,6 +596,14 @@ One row per 1.26.51 packet: inbound packets are handled, outbound packets are se
 - 11 more partial rows with other gaps (see [protocol.toml](protocol.toml))
 - missing: `AddBehaviorTreePacket`, `AddPaintingPacket`, `AddVolumeEntityPacket`, `AnimateEntityPacket`, `AwardAchievementPacket`, `CameraAimAssistActorPriorityPacket`, `CameraAimAssistPacket`, `CameraInstructionPacket`, `CameraPacket`, `CameraShakePacket`, `ChangeDimensionPacket`, `ChangeMobPropertyPacket` and 61 more
 
+### Protocol provisional values
+
+Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it and clears the way to `verified`.
+
+- a player gets at most 16384 answers a tick to copies and to sub-chunks outside its view or the world; the rest is dropped, and of each further request that tick only the first 1024 entries are read: `SubChunkRequestPacket`
+- an answer is split at 1024 entries or 128 KiB: `SubChunkRequestPacket`
+- at most 16384 first answers a tick; the rest waits: `SubChunkRequestPacket`
+
 ## World generation
 
 One row per worldgen element (biome, feature, structure, carver, surface rule) per edition: `java/` rows target Java 1.21.11, `bedrock/` rows Bedrock 1.26.51. Status file: [worldgen.toml](worldgen.toml).

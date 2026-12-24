@@ -21,6 +21,10 @@ sweep harness (T2). Everything here needs a BDS runtime: the shared one
 | `commit_fixtures.py` | Copies the committed subset of a capture into `crates/bds-extractor/captures/1.26.51/` (see the crate README); `--commands CAPTURE` commits a command session's `feedback.json` |
 | `scripts/command-order.txt` | A `bds-sweep-client --script` script: block commands sent right before (or one input before) the input that starts breaking the block, on plain BDS (flat world, survival, operator) |
 | `command_order_fixture.py` | Cuts a capture of `scripts/command-order.txt` into `crates/unastar/src/server/game/testdata/bds-command-order.jsonl` (commands, inputs and crack starts of four scenarios) |
+| `pvp_race.py` | Packet-order and PvP race captures: `script CASE` writes a script for `order_probe` (cases in `pvp_race_scripts.py`), `run SCRIPT [--join-order BAC] [--property KEY=VALUE]` plays it on plain BDS (new flat survival world, everyone operator) and keeps `events.jsonl` in `<runtime>/captures/1.26.51/pvp-race-<UTC>/` |
+| `pvp_race_scripts.py` | The race matrix: held attacks (`queue`, `model`), mutual hits, victim input, sprint and sneak, crits, reach, bursts, lag, hurt window, kills, pairs of players at one health (`pairs`, `both-low`), teleports |
+| `pvp_race_summary.py` | Groups an `events.jsonl` by trial: hurt, health, knockback, crits, corrections, actor flags, sounds, with input-tick stamps made relative; prints each variant's outcome distribution and the output-burst timing; marks trials that span a BDS stall |
+| `pvp_race_fixture.py` | Cuts captures into `crates/unastar/src/server/game/testdata/pvp-race-*.jsonl` (header with outcome distributions, then one trial per variant) |
 | `level_data.py` | Where BDS saves level data: `measure` gives every value of a new flat world a non-default setting from the console and an operator player (`bds-extractor --uuid`), stops, reloads and queries it (and a second player lists the scores while the first is offline); `clocks` checks which clock BDS loads; `import WORLD` opens a world unastar wrote and asks the same queries; `daylock` measures `/daylock`; `dump WORLD` prints `level.dat` and the level records; `fixture` writes `crates/unastar/tests/fixtures/bds_1_26_51_level_data.json`. Reads world copies with `leveldb_read.py`; snapshots stay in OUT |
 | `command_probe.py` | Console and operator-player answers for commands `command-script.txt` does not cover (`reloadconfig`, `reloadpacketlimitconfig`, `wsserver`, `script`, `place`, `locate`, `ride`, `packstack`, `/give` refusals, malformed `/tellraw` JSON, syntax-error tokens) on a new flat world; `depth` runs long `/execute` chains on the console, starting BDS again after each one it exits on (a player's CommandRequest over 550 bytes is refused with a packet violation); `fixture` writes `crates/unastar/src/command/exec/testdata/bds-command-probe.json` (local paths redacted) |
 | `le_nbt.py` | Little-endian NBT reader and writer (types and compound order kept) for `level.dat` and level records, independent of unastar |
@@ -60,6 +64,9 @@ sweep harness (T2). Everything here needs a BDS runtime: the shared one
 | `scripts/throwables.txt` | Snowballs, eggs, ender pearls (and their cooldown), experience bottles, wind charges, splash and lingering potions thrown ahead and straight down, survival and creative |
 | `scripts/throwables-2.txt`, `scripts/throwables-2-observer.txt` | Poison splashed at the thrower's feet with a second player (`--observer`) 1 to 4.5 blocks away, water splashed beside fire, then every potion data value 0-46 |
 | `scripts/buckets-eggs.txt` | Water, lava and powder snow buckets placed and taken (a one-block pit keeps liquids still), water into a slab, milk, the fish buckets, creative; cow, pig, chicken and zombie spawn eggs (peaceful), a side face, creative, the air and a monster spawner |
+| `scripts/absorption-stacking.txt` | Two absorption sources on a survival player: a golden apple then an enchanted golden apple, the reverse, a golden apple twice, `/effect absorption` then a golden apple (read the `absorption` attribute; fixture `crates/unastar/src/entity/effects/testdata/bds-1.26.51-absorption-stacking.json`) |
+| `scripts/liquid-layer-writes.txt` | Commands writing blocks that keep water into one-block water holes (`/setblock` a fence, `/fill` a slab) and stone or air over them: which block layers BDS sends |
+| `scripts/subchunk-flood.txt` | A flooding client (`bds-sweep-client` order `subchunks CX CY CZ COPIES ENTRIES`): 20 copies of a 256-column request around the player, 200 copies of 1024 sub-chunks 1000 columns away, one request of 5000; what BDS answers and whether it disconnects |
 | `scripts/give.txt`, `give_script.py`, `give_table.py` | `/give` of every registry item to an empty inventory; `give_table.py` keeps the slot BDS resent for each (`crates/unastar/src/command/exec/testdata/bds-give.json`) |
 | `combat_fixture.py` | Cuts replay fixtures out of a `script.py` capture: the client's inputs and actions with BDS's hurt, health, cooldown, sound and flag packets inside scenario windows (`crates/unastar/src/entity/mob/combat/hit/testdata/bds-spears.jsonl`), or the requests of one command and their outputs (`--commands enchant`, `crates/unastar/src/item/testdata/bds-enchant-spears.jsonl`) |
 | `ranged_fixture.py` | `ranged` sweeps (every item set, run with `--client-capture`) to `crates/unastar/src/entity/mob/combat/testdata/bds-1.26.51-ranged.json`: per item the difficulty, the mob, the player and the setup blocks, the target / facing / shaking flag changes, every arrow (sample, AddActor position, velocity, rotation, owner, aux, the batch's sounds, the player's feet, when it stuck and was taken), damage events, the player's `MobEffect`s, and the mob's positions when it moved |
@@ -278,6 +285,13 @@ Tooling for such runs:
   watches BDS's copy; it also checks that every correction in the runs has the
   fields BDS always sends. `unastar`'s authority tests replay it
   (`crates/unastar/src/entity/player_life/tests/authority.rs`).
+
+`order_probe` (`crates/bds-sweep/src/bin/order_probe.rs`) is a second scripted client:
+three players (`RaceA`, `RaceB`, `RaceC`) in one process, so a script line decides which
+player sends what, in which order within a 50 ms tick, and which packets share a game
+batch. It ticks from a thread clock (a tokio interval ticks every ~62 ms on Windows; see
+`docs/solutions/tooling/time-scripted-clients-with-a-thread-clock-on-windows.md`). Script
+actions and the output format are in its module docs.
 
 Drop references come only from server `InventoryContent`/`InventorySlot`
 updates; missing/empty/idless slots and invalid counts fail rather than invent

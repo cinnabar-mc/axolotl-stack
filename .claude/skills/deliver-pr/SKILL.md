@@ -40,7 +40,7 @@ delta. After three rounds, simplify the design or ask.
 
 ## 5. Prove
 
-For a bug fix or a risky change: `tools/agents/red-green.sh <commit> <base> <crate> <test> <files>`.
+For a bug fix or a risky change: `tools/agents/red-green.sh <commit> <base> <crate> <full::test::name> <files>`.
 If the old failure cannot be shown (a race, another platform), write down why.
 
 ## 6. Merge
@@ -48,7 +48,7 @@ If the old failure cannot be shown (a race, another platform), write down why.
 - [ ] Verdict CLEAN on this exact head; no hold in the PR or its comments.
 - [ ] `parity -- diff`: nothing under "Weaker than before" without a reason.
 - [ ] `bun tools/agents/gate.ts pr <n> <sha>` prints `GATE PASS`. If the base moved, merge it in and
-      let CI run again. (Into a staging branch: a clean merge is enough; note "not compiled".)
+      let CI run again. If the PR changes workflows, read them, then add `--ci-reviewed`. (Into a staging branch: a clean merge is enough; note "not compiled".)
 - [ ] You are allowed to merge this.
 
 ```sh
@@ -64,4 +64,4 @@ Delete the branch and worktree only after `LANDED`. Then compound: `capture-solu
 Merge the base in, one PR at a time. Resolve by meaning and say what each side wanted. Look for what
 git merged silently: a renamed function with a new caller, a new enum variant, a changed fixture.
 Regenerate `PARITY.md`; never merge it by hand. Prove nothing was lost with
-`git show --remerge-diff <merge>` and `parity -- diff`. A reviewer reads only the merge commit.
+`git show --remerge-diff <merge>`, `parity -- diff HEAD^1` and `parity -- diff HEAD^2`. A reviewer reads only the merge commit.
