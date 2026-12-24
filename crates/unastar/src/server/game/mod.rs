@@ -598,6 +598,12 @@ impl GameServer {
                 .chain()
                 .in_set(PhysicsSet),
         );
+        // Wall climbers show whether their move climbed.
+        ecs.schedule_mut().add_systems(
+            crate::entity::mob::ai::sync_wall_climbing
+                .in_set(PhysicsSet)
+                .after(tick_physics),
+        );
         // Projectiles fly after the living bodies moved.
         ecs.schedule_mut().add_systems(
             crate::entity::projectile::tick_projectiles
@@ -825,7 +831,9 @@ impl GameServer {
                 crate::entity::mob::life::sensors::tick_environment_sensors,
                 crate::entity::mob::life::sensors::tick_target_nearby_sensors,
                 crate::entity::mob::life::sensors::tick_timers,
+                crate::entity::mob::life::looked_at::tick_looked_at,
                 crate::entity::mob::life::anger::tick_anger,
+                crate::entity::mob::life::teleport::tick_random_teleports,
             )
                 .chain()
                 .in_set(EntityLogicSet)
