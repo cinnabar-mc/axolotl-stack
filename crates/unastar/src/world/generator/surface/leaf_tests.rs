@@ -313,6 +313,8 @@ impl Context {
 
     /// The tested block after the real surface system ran.
     fn place(&self, default_block: u32) -> u32 {
+        // Builds with rule coverage count every hit against a chunk.
+        let _coverage_chunk = unastar_noise::coverage::chunk_scope(0, 0);
         let system = SurfaceSystem::new(SEED, self.dimension);
         let mut chunk = DenseBlocks::filled_with_bounds(
             BlockStateSpace::Java.air(),
@@ -447,14 +449,6 @@ impl LeafTest {
         self.places(&context, &self.rules.leaves[self.leaf].name);
         let (next, block) = self.rules.outcome(&context, Some(self.leaf));
         assert_ne!(block, self.block(), "{next} hides the leaf in {context:?}");
-        self
-    }
-
-    /// The leaf places its block, but `twin` would place the same one if the leaf were gone.
-    fn takes_before_twin(self, context: Context, twin: &str) -> Self {
-        self.places(&context, &self.rules.leaves[self.leaf].name);
-        let next = self.rules.outcome(&context, Some(self.leaf));
-        assert_eq!(next, (twin, self.block()), "{context:?}");
         self
     }
 
@@ -655,15 +649,16 @@ fn overworld_17_stone() {
 fn overworld_18_gravel() {
     let base = Context {
         biome: "minecraft:badlands",
+        // High enough that leaf 100, which places gravel too, is not next.
+        y: 70,
         surface: HOLE,
         above: Above::Water(7),
         ..OVERWORLD
     };
-    LeafTest::find("18-gravel", base.dimension)
-        .takes_before_twin(base, "100-gravel")
-        .misses(Context { preliminary: 1, ..base }, "101-deepslate")
+    LeafTest::new("18-gravel", base)
+        .misses(Context { preliminary: 1, ..base }, "default")
         .misses(Context { biome: "minecraft:warm_ocean", ..base }, "98-sand")
-        .misses(Context { over: 1, ..base }, "101-deepslate")
+        .misses(Context { over: 1, ..base }, "19-orange_terracotta")
         .yields(Context { under: 0, ..base }, "17-stone")
         .yields(Context { above: Above::Water(6), ..base }, "16-white_terracotta")
         .every_condition_missed();
@@ -843,7 +838,7 @@ fn overworld_54_stone() {
         .misses(Context { preliminary: 1, ..base }, "101-deepslate")
         // Down to the surface depth of 2, leaf 90 places stone too.
         .misses(Context { over: 3, ..base }, "101-deepslate")
-        .misses_unseen(Context { above: Above::Water(1), ..base }, "90-stone")
+        .misses(Context { surface: 0.0, above: Above::Water(1), ..base }, "89-dirt")
         .misses(Context { biome: "minecraft:plains", ..base }, "61-grass_block")
         .misses(Context { under: 1, ..base }, "55-gravel")
         .yields(Context { surface: -0.12, ..base }, "52-grass_block")
