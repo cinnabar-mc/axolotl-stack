@@ -297,6 +297,12 @@ impl Session {
         Ok(())
     }
 
+    /// Received bytes not yet deliverable: fragments of incomplete messages
+    /// and messages waiting for an earlier ordering index.
+    pub(crate) fn buffered_inbound_bytes(&self) -> usize {
+        self.split_assembler.buffered_bytes() + self.ordering.buffered_bytes()
+    }
+
     pub fn drain_pending_incoming(&mut self) -> Vec<IncomingPacket> {
         self.pending_incoming.drain(..).collect()
     }

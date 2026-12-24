@@ -50,6 +50,18 @@ impl SplitAssembler {
         }
     }
 
+    /// Bytes held by incomplete messages: the fragments received and the
+    /// table of their parts.
+    pub fn buffered_bytes(&self) -> usize {
+        self.entries
+            .values()
+            .map(|entry| {
+                entry.payload_bytes
+                    + entry.parts.len() * std::mem::size_of::<Option<bytes::Bytes>>()
+            })
+            .sum()
+    }
+
     pub fn add(
         &mut self,
         pkt: EncapsulatedPacket,
@@ -255,6 +267,17 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(reused.payload.as_ref(), b"reused");
+    }
+
+    #[test]
+    fn buffered_bytes_count_incomplete_messages_only() {
+        let now = Instant::now();
+        let mut assembler = SplitAssembler::new(Duration::from_secs(30), 512, 16);
+        assembler.add(make_split_encap(2, 0), now).unwrap();
+        let table = 2 * std::mem::size_of::<Option<Bytes>>();
+        assert_eq!(assembler.buffered_bytes(), 4 + table);
+        assembler.add(make_split_encap(2, 1), now).unwrap();
+        assert_eq!(assembler.buffered_bytes(), 0);
     }
 
     #[test]

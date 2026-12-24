@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::collections::btree_map::Entry;
 
 use super::receive_window::RECEIVE_WINDOW_SIZE;
 use crate::protocol::encapsulated_packet::EncapsulatedPacket;
@@ -10,6 +11,13 @@ pub struct OrderingChannels {
     order_read: Vec<Sequence24>,
     order_write: Vec<Sequence24>,
     buffered: Vec<BTreeMap<Sequence24, EncapsulatedPacket>>,
+    /// What `buffered` holds, see [`held_bytes`].
+    buffered_bytes: usize,
+}
+
+/// Memory one buffered packet holds: its payload and its entry.
+fn held_bytes(packet: &EncapsulatedPacket) -> usize {
+    packet.payload.len() + std::mem::size_of::<EncapsulatedPacket>()
 }
 
 impl OrderingChannels {
@@ -18,6 +26,21 @@ impl OrderingChannels {
             order_read: vec![Sequence24::new(0); max_channels],
             order_write: vec![Sequence24::new(0); max_channels],
             buffered: (0..max_channels).map(|_| BTreeMap::new()).collect(),
+            buffered_bytes: 0,
+        }
+    }
+
+    /// Bytes held by packets waiting for an earlier ordering index.
+    pub fn buffered_bytes(&self) -> usize {
+        self.buffered_bytes
+    }
+
+    /// Moves the packets `channel` can now deliver in order to `ready`.
+    fn release_ready(&mut self, channel: usize, ready: &mut Vec<EncapsulatedPacket>) {
+        while let Some(pkt) = self.buffered[channel].remove(&self.order_read[channel]) {
+            self.order_read[channel] = self.order_read[channel].next();
+            self.buffered_bytes -= held_bytes(&pkt);
+            ready.push(pkt);
         }
     }
 
@@ -56,10 +79,7 @@ impl OrderingChannels {
         self.order_read[ch] = self.order_read[ch].next();
 
         let mut ready = Vec::new();
-        while let Some(pkt) = self.buffered[ch].remove(&self.order_read[ch]) {
-            self.order_read[ch] = self.order_read[ch].next();
-            ready.push(pkt);
-        }
+        self.release_ready(ch, &mut ready);
 
         tracing::trace!(
             channel = ch,
@@ -99,7 +119,10 @@ impl OrderingChannels {
 
         if self.order_read[ch] < idx {
             // go-raknet packet_queue.go:packetQueue.put keeps one value per index.
-            self.buffered[ch].entry(idx).or_insert(enc);
+            if let Entry::Vacant(entry) = self.buffered[ch].entry(idx) {
+                self.buffered_bytes += held_bytes(&enc);
+                entry.insert(enc);
+            }
             return Some(Vec::new());
         } else if self.order_read[ch] > idx {
             return Some(Vec::new());
@@ -107,11 +130,7 @@ impl OrderingChannels {
 
         self.order_read[ch] = self.order_read[ch].next();
         let mut ready = vec![enc];
-
-        while let Some(pkt) = self.buffered[ch].remove(&self.order_read[ch]) {
-            self.order_read[ch] = self.order_read[ch].next();
-            ready.push(pkt);
-        }
+        self.release_ready(ch, &mut ready);
         Some(ready)
     }
 }
@@ -162,6 +181,22 @@ mod tests {
             ]
         );
         assert!(channels.buffered[0].is_empty());
+    }
+
+    #[test]
+    fn buffered_bytes_follow_what_waits_for_an_earlier_index() {
+        let mut channels = OrderingChannels::new(2);
+        channels.handle_ordered(make_ordered_packet(0, 1, &[0; 1000]));
+        channels.handle_ordered(make_ordered_packet(0, 1, &[0; 9000]));
+        channels.handle_ordered(make_ordered_packet(1, 2, &[0; 500]));
+        let entry = std::mem::size_of::<EncapsulatedPacket>();
+        assert_eq!(channels.buffered_bytes(), 1500 + 2 * entry);
+
+        channels.handle_ordered(make_ordered_packet(0, 0, b"zero"));
+        assert_eq!(channels.buffered_bytes(), 500 + entry);
+        channels.skip_index(1, Sequence24::new(0));
+        channels.skip_index(1, Sequence24::new(1));
+        assert_eq!(channels.buffered_bytes(), 0);
     }
 
     #[test]

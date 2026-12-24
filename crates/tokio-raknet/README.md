@@ -418,6 +418,7 @@ Limits are checked before allocating or scanning peer-controlled windows.
 | Receive / ordered window | 2048 indices; duplicates do not allocate entries | Ordered window 2048, overflow closes; datagrams more than 50000 ahead dropped (`conn.go:747-751`, `datagram_window.go:3-45`) |
 | ACK/NACK payload | go's rule: a range record while `total + end - start ≤ 8192` (so at most 8193 represented sequences), a single while `total + 1 ≤ 8192`; wrapped ranges and unknown tags rejected; bounded range queues. A NAK resends each awaiting datagram at most once | Same rule (`acknowledge.go:93-127`); a NAK makes each awaiting datagram due (`conn.go:931-957`) |
 | Outgoing reliable data | `max_queued_reliable_bytes` (listener) closes with `QueueTooLong`: Optimized counts unsent bytes, Vanilla counts reliable bytes until ACKed | 16 MiB send queue, `Write` blocks at the limit; 512 reliable datagrams awaiting ACK (`conn.go:61-75,385-426,995-1005`) |
+| Received data (listener) | `max_inbound_bytes` (2 MiB) per session for fragments, out-of-order messages and up to 1024 unread messages, `max_total_inbound_bytes` (128 MiB) for all sessions; over it the session is dropped with `QueueTooLong` | 16 MiB of fragments retained (`conn.go:44-59,799-867`) |
 | Split reassembly | 512 fragments per ID, 16 live IDs; fragments fit the supported UDP payload | 8192 fragments per ID, 256 live IDs, 16384 fragments / 16 MiB retained, 10 s idle expiry (`conn.go:44-59,799-867`) |
 | Handshake cookies | Address-bound, rotated every 2 seconds, current/previous accepted | Same (`handler.go:43-61`, `listener.go:366-384`) |
 | Half-open session | Absolute 10-second completion deadline; retries do not extend it | Same (`handler.go:159-181`) |
@@ -487,6 +488,8 @@ Safety adaptations to the reference:
 Defaults are chosen to be safe for general-purpose use to prevent Denial of Service (DoS) via memory exhaustion:
 - `max_pending_connections`: **256** (was 1024)
 - `max_queued_reliable_bytes`: **1MB** per session (was 4MB)
+- `max_inbound_bytes`: **2MB** of received data per session, and `max_total_inbound_bytes`:
+  **128MB** for all sessions. A session that stops reading keeps its data here.
 
 For high-performance servers (e.g., dedicated game servers) with ample RAM, use `RaknetListenerConfig::high_performance()` or tune these values manually.
 
