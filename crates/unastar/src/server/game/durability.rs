@@ -251,7 +251,7 @@ pub fn wear_armour(world: &mut World, player: Entity, damage: f32, cause: ActorD
 }
 
 /// The item break sound at the player.
-fn item_broke(world: &mut World, player: Entity) {
+pub(super) fn item_broke(world: &mut World, player: Entity) {
     if let Some(at) = world.get::<Position>(player).map(|p| p.0) {
         crate::entity::mob::net::sound::play_level_sound(world, Some(player), at, "break", -1);
     }

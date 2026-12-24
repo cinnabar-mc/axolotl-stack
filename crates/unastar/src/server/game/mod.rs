@@ -519,6 +519,16 @@ impl GameServer {
                 .in_set(PacketApplySet)
                 .after(movement::apply_movement),
         );
+        // The sneak a shield needs counts this tick's input before any hit
+        // of the tick: players' attacks and `/damage` (`run_commands`, after
+        // them) here, mobs and projectiles in the later sets.
+        ecs.schedule_mut().add_systems(
+            item_use::shield::count_sneak_ticks
+                .in_set(PacketApplySet)
+                .after(movement::apply_movement)
+                .before(crate::entity::mob::interaction::actions::apply_mob_actions)
+                .before(commands::run_commands),
+        );
         // Command requests that arrived ahead of their player's inputs run
         // before every input system, like BDS (`commands::CommandOrder`).
         ecs.schedule_mut().add_systems(

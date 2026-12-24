@@ -114,22 +114,25 @@ pub struct PlayerHit {
     pub at_tick: Option<u64>,
 }
 
-/// [`hurt_player`] with the extras of `extras`.
-pub(super) fn apply_player_hit(
-    world: &mut World,
-    player: Entity,
-    hit: &Hit,
-    extras: PlayerHit,
-) -> f32 {
-    let fall_distance = extras.fall_distance;
+/// Whether `player` would block `hit` with its shield
+/// (`item_use::shield`), so that it deals nothing.
+pub fn shield_blocks(world: &World, player: Entity, hit: &Hit) -> bool {
+    incoming_damage(world, player, hit).is_some()
+        && crate::server::game::item_use::shield::stops(world, player, hit)
+}
+
+/// The damage of `hit` scaled for the difficulty, before the player's
+/// shield, armour and hurt window; `None` for a hit `player` ignores (dead,
+/// in a mode without damage, ruled out by a game rule, immune).
+fn incoming_damage(world: &World, player: Entity, hit: &Hit) -> Option<f32> {
     if hit.damage < 0.0
         || world.get::<Player>(player).is_none()
         || world.get::<Dead>(player).is_some()
     {
-        return 0.0;
+        return None;
     }
     if world.get::<Health>(player).is_none_or(Health::is_dead) {
-        return 0.0;
+        return None;
     }
     let mode = world.get::<GameMode>(player).copied().unwrap_or_default();
     if !mode.allows_damage()
@@ -138,10 +141,10 @@ pub(super) fn apply_player_hit(
             ActorDamageCause::Void | ActorDamageCause::Override
         )
     {
-        return 0.0;
+        return None;
     }
     if !allowed_by_rules(world.resource::<GameRules>(), hit.cause) {
-        return 0.0;
+        return None;
     }
     if crate::entity::mob::constants::FIRE_IMMUNE_CAUSES.contains(&hit.cause)
         && world
@@ -150,17 +153,32 @@ pub(super) fn apply_player_hit(
                 effects.has(crate::entity::components::EffectType::FIRE_RESISTANCE)
             })
     {
+        return None;
+    }
+    if hit.attacker.is_some() && !hit.by_player {
+        let scaled = scale_for_difficulty(*world.resource::<Difficulty>(), hit.damage);
+        (scaled > 0.0).then_some(scaled)
+    } else {
+        Some(hit.damage)
+    }
+}
+
+/// [`hurt_player`] with the extras of `extras`.
+pub(super) fn apply_player_hit(
+    world: &mut World,
+    player: Entity,
+    hit: &Hit,
+    extras: PlayerHit,
+) -> f32 {
+    let fall_distance = extras.fall_distance;
+    let Some(damage) = incoming_damage(world, player, hit) else {
+        return 0.0;
+    };
+    // A raised shield blocks a hit that would hurt whole
+    // (`item_use::shield`); its wear counts the hit before scaling.
+    if crate::server::game::item_use::shield::block(world, player, hit) {
         return 0.0;
     }
-    let damage = if hit.attacker.is_some() && !hit.by_player {
-        let scaled = scale_for_difficulty(*world.resource::<Difficulty>(), hit.damage);
-        if scaled <= 0.0 {
-            return 0.0;
-        }
-        scaled
-    } else {
-        hit.damage
-    };
 
     let ignores_timer = matches!(
         hit.cause,
@@ -205,7 +223,7 @@ pub(super) fn apply_player_hit(
     super::sleep::wake(world, player, super::sleep::WakeCause::Woken);
     let until_tick = at + u64::from(HURT_TICKS);
 
-    let (applied, dead) = {
+    let (applied, mut dead) = {
         let mut entity = world.entity_mut(player);
         entity.insert((
             HurtTimer {
@@ -224,6 +242,10 @@ pub(super) fn apply_player_hit(
         health.damage(dealt);
         (before - health.current, health.is_dead())
     };
+    // A held totem of undying saves the player (`item_use::totem`).
+    if dead && crate::server::game::item_use::totem::revive(world, player, hit.cause) {
+        dead = false;
+    }
     // A hit inside the hurt window that exceeds it knocks back and shows
     // the hurt like a full one (BDS 1.26.51 PvP sweep: 4 then 7 two ticks
     // later pushes twice and sends two hurt events; a burst of rising hits

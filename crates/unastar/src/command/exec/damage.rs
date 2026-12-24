@@ -8,7 +8,9 @@
 //! Measured on BDS 1.26.51: the answer is `commands.damage.success` with the
 //! names of the entities hit (success count: how many), zero damage
 //! included; a creative or spectator player is not hit, whatever the cause
-//! (`void` too), and answers `commands.damage.failed`; a negative amount is
+//! (`void` too), and answers `commands.damage.failed`, and so does a player
+//! that blocks the hit with its shield (shield capture,
+//! `item_use/shield_totem_tests.rs`); a negative amount is
 //! `commands.generic.num.tooSmall [amount, 0]`. The default cause is
 //! `none`.
 
@@ -18,7 +20,7 @@ use crate::entity::mob::MobKind;
 use crate::entity::mob::combat::{Hit, hurt_mob};
 use crate::entity::mob::components::KnockbackPower;
 use crate::entity::mob::state::Dead;
-use crate::entity::player_life::hurt::hurt_player;
+use crate::entity::player_life::hurt::{hurt_player, shield_blocks};
 use unastar_data::actor_components::body::ActorDamageCause;
 
 overloads! {
@@ -79,7 +81,12 @@ pub fn run(ctx: &mut CommandContext<'_>, args: DamageArgs) -> CommandResult {
             knockback_power: KnockbackPower::DEFAULT,
         };
         if ctx.world.get::<Player>(target).is_some() {
+            let blocked = shield_blocks(ctx.world, target, &hit);
             hurt_player(ctx.world, target, &hit);
+            if blocked {
+                spared.push(target);
+                continue;
+            }
         } else {
             hurt_mob(ctx.world, target, hit);
         }
