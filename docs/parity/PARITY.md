@@ -564,6 +564,21 @@ One row per command BDS 1.26.51 advertises in `AvailableCommands`: syntax, permi
 - `changesetting`: the settings are only stored: BDS sends nothing when they change and their effect on the running world is not measured
 - `save`: hold does not pause the world's writes, and query lists unastar's own world files (worlds/default)
 
+### Commands provisional values
+
+Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it and clears the way to `verified`.
+
+- a box covers at most 100 chunks (the capture accepted 63): `tickingarea`
+- a circle covers the chunks at most its radius from its centre chunk (dx² + dz² <= r²): `tickingarea`
+- a circle covers the chunks at most its radius from its centre chunk, and a negative radius answers commands.generic.num.tooSmall [radius, 0]: `schedule`
+- a negative circle radius answers commands.generic.num.tooSmall [radius, 0]: `tickingarea`
+- a saved area beyond the command's limits is kept and listed but loads nothing: `tickingarea`
+- a ticking area that does not exist yet is waited for: `schedule`
+- every area loads as soon as it exists or the world starts, with the loading budget players leave; when and in which order BDS loads areas is not measured: `tickingarea`
+- natural spawning and despawning treat an area as any ticking chunk: mobs spawn there only within spawning distance of a player and despawn by their distance to the players online: `tickingarea`
+- on_area_loaded runs the function once, in the first tick that finds every chunk of the area in the world with its stored mobs, and does not load the area itself: `schedule`
+- preload changes only the answers and the saved record, not when an area loads: `tickingarea`
+
 ## Protocol
 
 One row per 1.26.51 packet: inbound packets are handled, outbound packets are sent when vanilla would send them. Status file: [protocol.toml](protocol.toml).

@@ -11,7 +11,8 @@ bitflags! {
     /// Using bitflags instead of marker components avoids archetype thrashing.
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
     pub struct ChunkFlags: u8 {
-        /// Chunk is within simulation distance of at least one player.
+        /// Chunk is within simulation distance of at least one player, or in
+        /// a ticking area.
         /// Receives random ticks and entity updates.
         const TICKING = 1 << 0;
 

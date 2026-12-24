@@ -23,14 +23,23 @@
 //! Areas are saved with the world, one `tickingarea_<uuid>` record each
 //! (`crate::world::level_data`); after a restart BDS lists them in the order
 //! of those keys, and so does unastar. Areas of other dimensions (from a world
-//! BDS saved) are kept, counted and listed with `all-dimensions`. Areas do
-//! not yet keep chunks loaded or ticking.
+//! BDS saved) are kept, counted and listed with `all-dimensions`.
+//!
+//! The chunks of the world's areas load without a player, stay loaded and
+//! tick like chunks near a player ([`TickingAreas::kept_chunks`];
+//! `crate::world::ecs::systems::update_ticking_areas`). Not measured, so our
+//! own choices: a circle covers the chunks whose distance from its centre
+//! chunk is at most the radius, a negative radius is refused, every area
+//! loads as soon as it exists (or the server starts) whether or not it is
+//! marked for preloading, and a saved area beyond the limits is kept and
+//! listed but loads nothing.
 
 use crate::command::prelude::*;
 use crate::storage::level::records::StoredTickingArea;
 use bevy_ecs::prelude::Resource;
+use std::ops::RangeInclusive;
 
-/// At most this many areas per dimension.
+/// At most this many areas over all dimensions.
 const MAX_AREAS: usize = 10;
 /// A circle's largest radius, in chunks.
 const MAX_RADIUS: i32 = 4;
@@ -38,12 +47,79 @@ const MAX_RADIUS: i32 = 4;
 /// `chunkfailure` limit; 63 chunks were accepted).
 const MAX_CHUNKS: i64 = 100;
 
+/// The first and last chunk of the box between two blocks.
+pub(super) fn chunk_bounds(from: IVec3, to: IVec3) -> ((i32, i32), (i32, i32)) {
+    (
+        (from.x.min(to.x) >> 4, from.z.min(to.z) >> 4),
+        (from.x.max(to.x) >> 4, from.z.max(to.z) >> 4),
+    )
+}
+
+/// The chunks an area covers.
 #[derive(Debug, Clone, PartialEq, Eq)]
-enum Shape {
+pub(super) enum Shape {
     /// Chunk coordinates, inclusive.
     Box { min: (i32, i32), max: (i32, i32) },
-    /// The centre chunk and a radius in chunks.
+    /// The centre chunk and a radius in chunks, not negative.
     Circle { center: (i32, i32), radius: i32 },
+}
+
+impl Shape {
+    /// The circle around `center`'s chunk. BDS's answer to a negative radius
+    /// is not measured; it is refused as other numbers below their minimum.
+    pub(super) fn circle(center: IVec3, radius: i32) -> Result<Self, CommandOutput> {
+        if radius < 0 {
+            return failure!("commands.generic.num.tooSmall", radius, 0);
+        }
+        Ok(Self::Circle {
+            center: (center.x >> 4, center.z >> 4),
+            radius,
+        })
+    }
+
+    /// The chunk x coordinates the shape spans.
+    fn columns(&self) -> RangeInclusive<i32> {
+        match *self {
+            Self::Box { min, max } => min.0..=max.0,
+            Self::Circle { center, radius } => {
+                center.0.saturating_sub(radius)..=center.0.saturating_add(radius)
+            }
+        }
+    }
+
+    /// The chunk z coordinates the shape covers at `x`, one of its columns.
+    fn rows(&self, x: i32) -> RangeInclusive<i32> {
+        match *self {
+            Self::Box { min, max } => min.1..=max.1,
+            Self::Circle { center, radius } => {
+                let (dx, r) = (i64::from(x) - i64::from(center.0), i64::from(radius));
+                // dx² + dz² <= r², so at most `radius`.
+                let reach = (r * r - dx * dx).max(0).isqrt() as i32;
+                center.1.saturating_sub(reach)..=center.1.saturating_add(reach)
+            }
+        }
+    }
+
+    fn contains(&self, (x, z): (i32, i32)) -> bool {
+        self.columns().contains(&x) && self.rows(x).contains(&z)
+    }
+
+    /// Every chunk of the shape.
+    pub(super) fn chunks(&self) -> impl Iterator<Item = (i32, i32)> + '_ {
+        self.columns()
+            .flat_map(move |x| self.rows(x).map(move |z| (x, z)))
+    }
+
+    /// Whether `add` accepts an area of this size.
+    fn within_limits(&self) -> bool {
+        match *self {
+            Self::Box { min, max } => {
+                let side = |min: i32, max: i32| i64::from(max) - i64::from(min) + 1;
+                side(min.0, max.0) * side(min.1, max.1) <= MAX_CHUNKS
+            }
+            Self::Circle { radius, .. } => radius <= MAX_RADIUS,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -64,16 +140,7 @@ fn circle_center(chunk: (i32, i32)) -> (i32, i32, i32) {
 
 impl TickingArea {
     fn contains(&self, block: IVec3) -> bool {
-        let chunk = (block.x >> 4, block.z >> 4);
-        match self.shape {
-            Shape::Box { min, max } => {
-                (min.0..=max.0).contains(&chunk.0) && (min.1..=max.1).contains(&chunk.1)
-            }
-            Shape::Circle { center, radius } => {
-                let (dx, dz) = (chunk.0 - center.0, chunk.1 - center.1);
-                dx * dx + dz * dz <= radius * radius
-            }
-        }
+        self.shape.contains((block.x >> 4, block.z >> 4))
     }
 
     /// The area as its `tickingarea_<uuid>` record stores it: the block
@@ -160,6 +227,12 @@ pub struct TickingAreas {
 impl TickingAreas {
     /// Areas loaded from their records, in key order.
     pub fn from_stored(areas: Vec<TickingArea>) -> Self {
+        for area in areas.iter().filter(|a| !a.shape.within_limits()) {
+            tracing::warn!(
+                area = %area.name,
+                "Saved ticking area is larger than /tickingarea allows; keeping it without loading its chunks"
+            );
+        }
         Self {
             areas,
             next_unnamed: 0,
@@ -169,6 +242,25 @@ impl TickingAreas {
     /// Every area, all dimensions.
     pub fn areas(&self) -> &[TickingArea] {
         &self.areas
+    }
+
+    /// The chunks the areas of `dimension` keep loaded and ticking. However
+    /// many areas a world's records hold, and however large, these are at
+    /// most the ten areas of 100 chunks the command allows.
+    pub fn kept_chunks(&self, dimension: i32) -> impl Iterator<Item = (i32, i32)> + '_ {
+        self.areas
+            .iter()
+            .filter(move |a| a.dimension == dimension && a.shape.within_limits())
+            .take(MAX_AREAS)
+            .flat_map(|a| a.shape.chunks())
+    }
+
+    /// The chunks of the area called `name` in the dimension commands run in.
+    pub(super) fn named(&self, name: &str) -> Option<&Shape> {
+        self.areas
+            .iter()
+            .find(|a| here(a) && a.name == name)
+            .map(|a| &a.shape)
     }
 
     fn in_use(&self) -> CommandMessageParams {
@@ -235,10 +327,9 @@ pub fn run(ctx: &mut CommandContext<'_>, args: TickingAreaArgs) -> CommandResult
             ..
         } => {
             let (from, to) = (ctx.block_position(Some(from)), ctx.block_position(Some(to)));
-            let min = ((from.x.min(to.x)) >> 4, (from.z.min(to.z)) >> 4);
-            let max = ((from.x.max(to.x)) >> 4, (from.z.max(to.z)) >> 4);
-            let chunks = i64::from(max.0 - min.0 + 1) * i64::from(max.1 - min.1 + 1);
-            if chunks > MAX_CHUNKS {
+            let (min, max) = chunk_bounds(from, to);
+            let shape = Shape::Box { min, max };
+            if !shape.within_limits() {
                 return failure!("commands.tickingarea-add.chunkfailure", MAX_CHUNKS);
             }
             let preload = preload.unwrap_or(false);
@@ -251,14 +342,7 @@ pub fn run(ctx: &mut CommandContext<'_>, args: TickingAreaArgs) -> CommandResult
                 format!("{}, 0, {}", min.0 * 16, min.1 * 16),
                 format!("{}, 0, {}", max.0 * 16 + 15, max.1 * 16 + 15),
             ];
-            add(
-                &mut areas,
-                name,
-                Shape::Box { min, max },
-                preload,
-                key,
-                params,
-            )?
+            add(&mut areas, name, shape, preload, key, params)?
         }
         TickingAreaArgs::AddCircle {
             center,
@@ -271,23 +355,16 @@ pub fn run(ctx: &mut CommandContext<'_>, args: TickingAreaArgs) -> CommandResult
                 return failure!("commands.tickingarea-add.radiusfailure", MAX_RADIUS);
             }
             let block = ctx.block_position(Some(center));
-            let center = (block.x >> 4, block.z >> 4);
+            let shape = Shape::circle(block, radius)?;
             let preload = preload.unwrap_or(false);
             let key = if preload {
                 "commands.tickingarea-add-circle.preload.success"
             } else {
                 "commands.tickingarea-add-circle.success"
             };
-            let (x, y, z) = circle_center(center);
+            let (x, y, z) = circle_center((block.x >> 4, block.z >> 4));
             let params = vec![format!("{x}, {y}, {z}"), radius.to_string()];
-            add(
-                &mut areas,
-                name,
-                Shape::Circle { center, radius },
-                preload,
-                key,
-                params,
-            )?
+            add(&mut areas, name, shape, preload, key, params)?
         }
         TickingAreaArgs::RemoveAt { position, .. } => {
             let block = ctx.block_position(Some(position));
@@ -507,3 +584,7 @@ mod bds_capture {
         Replay::new().assert_segment("tickingarea", &[]);
     }
 }
+
+/// Areas on a running server: loading, ticking, limits, restarts.
+#[cfg(test)]
+mod tests;

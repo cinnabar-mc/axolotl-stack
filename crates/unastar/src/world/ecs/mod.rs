@@ -14,6 +14,8 @@
 //!   to players within their send windows (see `streaming`)
 //! - `send_spawn_status` - Sends a joining player's `PlayStatus(PlayerSpawn)` after its first
 //!   view and chunks (jolyne's streamed spawn, BDS order), never waiting for generation
+//! - `update_ticking_areas` - Keeps the chunks of the world's ticking areas loaded and
+//!   ticking without a player
 //! - `schedule_chunk_unloads` - Marks chunks with no viewers for unload
 //! - `process_chunk_unloads` - Saves chunks with their mobs, then despawns both
 //!

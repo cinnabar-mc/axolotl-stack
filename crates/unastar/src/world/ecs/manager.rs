@@ -1,7 +1,7 @@
 //! Chunk manager resource for O(1) chunk entity lookup.
 
 use bevy_ecs::prelude::*;
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
 use super::components::{
@@ -154,6 +154,9 @@ pub struct ChunkManager {
     /// Runtime that runs background loads (none outside a multi-thread
     /// runtime: tools and tests use a private one).
     runtime: Option<tokio::runtime::Handle>,
+    /// Chunks the world's ticking areas keep loaded and ticking without a
+    /// player.
+    area_chunks: BTreeSet<(i32, i32)>,
 }
 
 /// The current runtime, if background loads can run on it while the tick
@@ -187,6 +190,7 @@ impl ChunkManager {
             pending_viewers: HashMap::new(),
             generation_worker,
             runtime: background_runtime(),
+            area_chunks: BTreeSet::new(),
         }
     }
 
@@ -217,6 +221,17 @@ impl ChunkManager {
     /// Get the dimension ID from world config.
     pub fn dimension(&self) -> i32 {
         self.world_config.dimension
+    }
+
+    /// The chunks the world's ticking areas keep loaded and ticking.
+    pub fn area_chunks(&self) -> &BTreeSet<(i32, i32)> {
+        &self.area_chunks
+    }
+
+    /// Replaces the chunks the ticking areas keep. Chunks no longer among
+    /// them unload like any chunk nobody views.
+    pub(super) fn set_area_chunks(&mut self, chunks: BTreeSet<(i32, i32)>) {
+        self.area_chunks = chunks;
     }
 
     /// Insert a chunk entity mapping.

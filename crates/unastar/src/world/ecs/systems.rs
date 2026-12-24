@@ -4,6 +4,7 @@
 //! - Processing chunk load queues (center-outward)
 //! - Updating chunk viewers when players move
 //! - Managing chunk unload with grace periods
+//! - Keeping the chunks of ticking areas loaded and ticking without a player
 //! - Sending chunk data to players
 //! - Broadcasting block updates to viewers
 //!
@@ -20,6 +21,7 @@ use std::time::{Duration, Instant};
 use bevy_ecs::prelude::*;
 use tracing::{debug, error, trace, warn};
 
+use crate::command::exec::TickingAreas;
 use crate::entity::components::{ChunkRadius, Player, PlayerSession, Position};
 use crate::entity::mob::persistence::{restore_actors_of_chunk, snapshot_chunks};
 use crate::registry::block::BlockNetworkIds;
@@ -292,6 +294,19 @@ pub fn update_chunk_loaders(
     }
 }
 
+/// System: takes over the chunks of the world's ticking areas whenever the
+/// areas change (`/tickingarea`, or the level data of a world that loaded).
+/// [`stream_chunks`] loads them, the unload systems leave them alone and
+/// [`update_chunk_ticking`] ticks them, all without a player.
+pub fn update_ticking_areas(areas: Option<Res<TickingAreas>>, mut manager: ResMut<ChunkManager>) {
+    if let Some(areas) = areas
+        && areas.is_changed()
+    {
+        let chunks = areas.kept_chunks(manager.dimension()).collect();
+        manager.set_area_chunks(chunks);
+    }
+}
+
 // =============================================================================
 // Streaming (see `streaming.rs` for the stages)
 // =============================================================================
@@ -408,9 +423,9 @@ fn send_column(
 /// [`PENDING_GENERATIONS_PER_WORKER`] per pool worker in flight. What the
 /// views leave of those budgets loads the columns each moving player reaches
 /// next ([`ChunkLoader::prefetch`]), so they are in memory when they enter
-/// the view. Nothing is read, generated or encoded on the tick: an edited
-/// chunk is copied and encoded in the background, and sent once that
-/// finished.
+/// the view, and what the players leave loads the ticking areas' chunks.
+/// Nothing is read, generated or encoded on the tick: an edited chunk is
+/// copied and encoded in the background, and sent once that finished.
 #[allow(clippy::type_complexity, clippy::too_many_arguments)]
 pub fn stream_chunks(
     mut commands: Commands,
@@ -531,17 +546,35 @@ pub fn stream_chunks(
         manager.pending_viewers.entry(pos).or_default().push(player);
     }
     let left = start_loads(&manager, &mut loads, &stats, ids, &wishes, budget);
-    start_loads(&manager, &mut loads, &stats, ids, &prefetches, left);
+    let left = start_loads(&manager, &mut loads, &stats, ids, &prefetches, left);
+    let areas = area_wish(&manager, &loads, &left);
+    start_loads(&manager, &mut loads, &stats, ids, &[areas], left);
 
-    // Now and then, forget storage misses and failed loads no player wants.
+    // Now and then, forget storage misses and failed loads no player and no
+    // ticking area wants.
     *ticks += 1;
     if (*ticks).is_multiple_of(200) {
         let wanted: HashSet<(i32, i32)> = players
             .iter()
             .flat_map(|(_, _, loader, _)| loader.queue().iter().copied().chain(loader.prefetch()))
             .collect();
-        loads.forget_unwanted(|pos| wanted.contains(&pos));
+        loads.forget_unwanted(|pos| wanted.contains(&pos) || manager.area_chunks().contains(&pos));
     }
+}
+
+/// The chunks of the ticking areas that are not in memory, as far as the
+/// `budget` the players left goes.
+fn area_wish(manager: &ChunkManager, loads: &ColumnLoads, budget: &LoadBudget) -> Wish {
+    let mut wish = Wish::default();
+    for &pos in manager.area_chunks() {
+        if wish.is_full(budget) {
+            break;
+        }
+        if !manager.contains_coords(pos.0, pos.1) {
+            wish.want(pos, loads.state(pos), budget);
+        }
+    }
+    wish
 }
 
 /// The encoding of a chunk entity's current contents, or `None` while it is
@@ -688,19 +721,20 @@ pub fn handle_radius_changes(
     }
 }
 
-/// System: Schedule chunks for unload when they have no viewers.
-/// Adds ChunkPendingUnload with grace period.
+/// System: Schedule chunks for unload when they have no viewers and are in no
+/// ticking area. Adds ChunkPendingUnload with grace period.
 #[allow(clippy::type_complexity)]
 pub fn schedule_chunk_unloads(
     mut commands: Commands,
     config: Res<ChunkLoadConfig>,
+    manager: Res<ChunkManager>,
     chunks: Query<
         (Entity, &ChunkPosition, &ChunkViewers),
         (With<ChunkState>, Without<ChunkPendingUnload>),
     >,
 ) {
     for (entity, pos, viewers) in chunks.iter() {
-        if viewers.is_empty() {
+        if viewers.is_empty() && !manager.area_chunks().contains(&pos.as_tuple()) {
             commands
                 .entity(entity)
                 .insert(ChunkPendingUnload::new(config.unload_grace_ticks));
@@ -714,19 +748,20 @@ pub fn schedule_chunk_unloads(
     }
 }
 
-/// System: Cancel chunk unload if viewers return.
+/// System: Cancel chunk unload if viewers return or a ticking area covers it.
 pub fn cancel_chunk_unloads(
     mut commands: Commands,
+    manager: Res<ChunkManager>,
     chunks: Query<(Entity, &ChunkPosition, &ChunkViewers), With<ChunkPendingUnload>>,
 ) {
     for (entity, pos, viewers) in chunks.iter() {
-        if !viewers.is_empty() {
+        if !viewers.is_empty() || manager.area_chunks().contains(&pos.as_tuple()) {
             commands.entity(entity).remove::<ChunkPendingUnload>();
 
             trace!(
                 chunk = ?(pos.x, pos.z),
                 viewers = viewers.len(),
-                "Chunk unload cancelled - viewers returned"
+                "Chunk unload cancelled - viewers returned or a ticking area covers it"
             );
         }
     }
@@ -910,21 +945,23 @@ pub fn flush_pending_viewers(
     chunk_manager.pending_viewers = still_pending;
 }
 
-/// System: Update ChunkStateFlags::TICKING based on simulation distance.
+/// System: Update ChunkStateFlags::TICKING: chunks within the simulation
+/// distance of a player and chunks of ticking areas tick.
 ///
 /// OPTIMIZED (Phase 2): Uses bitflags mutation instead of component insert/remove,
 /// avoiding all archetype thrashing. Reuses a persistent HashSet via ChunkTickingState
 /// to eliminate per-tick allocations (~57KB/tick with many players).
 pub fn update_chunk_ticking(
     config: Res<ChunkLoadConfig>,
+    manager: Res<ChunkManager>,
     mut ticking_state: ResMut<ChunkTickingState>,
     players: Query<&Position, With<Player>>,
     mut chunks: Query<(&ChunkPosition, &mut ChunkStateFlags)>,
 ) {
     let sim_dist = config.simulation_distance;
 
-    // Fast path: no players = clear all ticking flags
-    if players.is_empty() {
+    // Fast path: no players and no ticking areas = clear all ticking flags
+    if players.is_empty() && manager.area_chunks().is_empty() {
         for (_, mut state) in chunks.iter_mut() {
             if state.is_ticking() {
                 state.set_ticking(false);
@@ -947,6 +984,7 @@ pub fn update_chunk_ticking(
             }
         }
     }
+    ticking_state.should_tick.extend(manager.area_chunks());
 
     // Update chunk flags - no archetype changes!
     // Simply mutate the bitflag instead of inserting/removing components
@@ -958,7 +996,7 @@ pub fn update_chunk_ticking(
             if !is_in_range {
                 trace!(
                     chunk = ?(pos.x, pos.z),
-                    "Chunk stopped ticking (outside sim distance)"
+                    "Chunk stopped ticking (no player near, no ticking area)"
                 );
             }
         }
@@ -1051,6 +1089,7 @@ pub fn register_chunk_systems(schedule: &mut bevy_ecs::schedule::Schedule) {
     schedule.add_systems(
         (
             // NOTE: initialize_chunk_loaders removed - components now in PlayerBundle
+            update_ticking_areas,
             update_chunk_loaders,
             send_chunk_publisher_updates, // the view precedes every chunk below
             flush_pending_viewers,
@@ -1106,6 +1145,23 @@ mod tests {
         wish.want((0, 0), None, &pool_only);
         assert_eq!(wish.generations, [(0, 0)]);
         assert!(wish.reads.is_empty());
+    }
+
+    #[test]
+    fn ticking_areas_load_with_what_the_players_leave_of_the_budget() {
+        let mut manager = ChunkManager::new(crate::world::WorldConfig::void_spawn_platform(1));
+        manager.set_area_chunks([(0, 0), (1, 0), (2, 0), (3, 0)].into());
+        manager.insert(ChunkPosition::new(0, 0), Entity::PLACEHOLDER);
+        let loads = ColumnLoads::default();
+        let budget = |reads| LoadBudget {
+            reads,
+            generations: 0,
+            loads_first: true,
+        };
+        let none = area_wish(&manager, &loads, &budget(0));
+        assert!(none.reads.is_empty(), "the players took every read");
+        let two = area_wish(&manager, &loads, &budget(2));
+        assert_eq!(two.reads, [(1, 0), (2, 0)], "(0, 0) is in memory");
     }
 
     #[test]
