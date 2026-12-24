@@ -1,8 +1,10 @@
 // The merge gate, checked from outside: did CI build exactly what a merge would land?
 //
-//   bun tools/agents/gate.ts pr <number> <reviewed-sha>
+//   bun tools/agents/gate.ts pr <number> <reviewed-sha> [--ci-reviewed]
 //       Before merging. Passes when the PR's head is the reviewed commit, every check on it
-//       succeeded, and CI built that head merged into today's base branch.
+//       succeeded, and CI built that head merged into today's base branch. A PR that changes
+//       workflows runs its own version of the checks, so its result proves nothing until someone
+//       has read that change: say so with --ci-reviewed.
 //   bun tools/agents/gate.ts landed <number> <tree>
 //       After merging. Passes when the PR is merged and its merge commit has the gated tree.
 //
@@ -30,6 +32,9 @@ export interface PrState {
   /** Tip of the base branch now. */
   baseTip: string;
   checks: Check[];
+  /** Files the PR changes. */
+  files: string[];
+  ciReviewed: boolean;
   built: Built | null;
 }
 
@@ -53,6 +58,10 @@ export function reasons(pr: PrState): string[] {
   if (pr.state !== "OPEN") out.push(`the PR is ${pr.state}`);
   if (pr.isDraft) out.push("the PR is a draft");
   if (pr.head !== pr.reviewed) out.push(`head moved: reviewed ${pr.reviewed}, now ${pr.head}`);
+  const ci = pr.files.filter((path) => /^\.github\/(workflows|actions)\//.test(path));
+  if (ci.length > 0 && !pr.ciReviewed) {
+    out.push(`the PR changes its own checks (${ci.join(", ")}): read them, then pass --ci-reviewed`);
+  }
   if (pr.checks.length === 0) out.push("no checks ran on this head");
   for (const check of pr.checks) {
     if (!["success", "skipped", "neutral"].includes(check.result)) out.push(`check ${check.name}: ${check.result}`);
@@ -78,14 +87,18 @@ function run(cmd: string[]): string {
 
 const json = (cmd: string[]) => JSON.parse(run(cmd));
 
-function checkPr(number: string, reviewed: string): number {
+function checkPr(number: string, reviewed: string, ciReviewed: boolean): number {
   const repo = json(["gh", "repo", "view", "--json", "nameWithOwner"]).nameWithOwner;
-  const pr = json(["gh", "pr", "view", number, "--json", "state,isDraft,headRefOid,baseRefName,files"]);
+  const pr = json(["gh", "pr", "view", number, "--json", "state,isDraft,headRefOid,baseRefName"]);
   const baseTip = json(["gh", "api", `repos/${repo}/git/ref/heads/${pr.baseRefName}`]).object.sha;
   const runs = run([
     "gh", "api", "--paginate", `repos/${repo}/commits/${pr.headRefOid}/check-runs?filter=latest&per_page=100`,
     "--jq", ".check_runs[] | {name, result: (.conclusion // \"pending\")}",
   ]).split("\n").filter(Boolean).map((line) => JSON.parse(line));
+
+  // `gh pr view --json files` stops at 100 files; this does not.
+  const files = run(["gh", "api", "--paginate", `repos/${repo}/pulls/${number}/files?per_page=100`, "--jq", ".[] | .filename, (.previous_filename // empty)"])
+    .split("\n").filter(Boolean);
 
   // Every job of a run builds the same merge commit, so one log is enough. A head can have several
   // runs (reopened, retargeted): take the newest.
@@ -99,11 +112,8 @@ function checkPr(number: string, reviewed: string): number {
   }
 
   const why = reasons({
-    state: pr.state, isDraft: pr.isDraft, head: pr.headRefOid, reviewed, baseTip, checks: runs, built,
+    state: pr.state, isDraft: pr.isDraft, head: pr.headRefOid, reviewed, baseTip, checks: runs, files, ciReviewed, built,
   });
-  // A PR runs its own copy of the workflow, so a change there can fake the result.
-  const workflows = pr.files.map((file: { path: string }) => file.path).filter((path: string) => path.startsWith(".github/"));
-  if (workflows.length > 0) console.log(`READ FIRST: this PR changes its own CI: ${workflows.join(", ")}`);
   for (const reason of why) console.error(`NOT YET: ${reason}`);
   if (why.length > 0 || !built) return 1;
   const tree = json(["gh", "api", `repos/${repo}/git/commits/${built.merge}`]).tree.sha;
@@ -132,12 +142,13 @@ function checkLanded(number: string, tree: string): number {
 if (import.meta.main) {
   const [mode, number, value, ...rest] = process.argv.slice(2);
   const full = new RegExp(`^${SHA}$`);
-  if (!["pr", "landed"].includes(mode) || !/^\d+$/.test(number ?? "") || !full.test(value ?? "") || rest.length > 0) {
-    console.error("usage: gate.ts pr <number> <reviewed-sha> | gate.ts landed <number> <tree>   (full 40-character ids)");
+  const ciReviewed = mode === "pr" && rest.length === 1 && rest[0] === "--ci-reviewed";
+  if (!["pr", "landed"].includes(mode) || !/^\d+$/.test(number ?? "") || !full.test(value ?? "") || (rest.length > 0 && !ciReviewed)) {
+    console.error("usage: gate.ts pr <number> <reviewed-sha> [--ci-reviewed] | gate.ts landed <number> <tree>   (full 40-character ids)");
     process.exit(2);
   }
   try {
-    process.exit(mode === "pr" ? checkPr(number, value) : checkLanded(number, value));
+    process.exit(mode === "pr" ? checkPr(number, value, ciReviewed) : checkLanded(number, value));
   } catch (error) {
     console.error(`GATE ERROR: ${error instanceof Error ? error.message : error}`);
     process.exit(1);

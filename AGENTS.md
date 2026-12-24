@@ -98,7 +98,8 @@ Full rules: [docs/guides/agent-workflow.md](docs/guides/agent-workflow.md). Skil
 
 - Every PR gets an independent review of its exact head, and `main` gets only what a green CI gate
   built (`bun tools/agents/gate.ts pr <n> <reviewed-sha>`). A PR's parity rows are its spec.
-- Agents in a parallel fleet do not run `cargo` on a shared machine; CI builds. Say what was not compiled.
+- Agents in a parallel fleet do not run `cargo` on a shared machine, except in turn through the
+  coordinator's lock. Say what was not compiled or run.
 - Merge the base in; never rebase or force-push a branch under review. Regenerate `PARITY.md` on
   conflict, then check `cargo run -p parity -- diff` for lost rows.
 - No vanilla claim without evidence. Unmeasured values of ours go in the row's `provisional`.
