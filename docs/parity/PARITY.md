@@ -19,7 +19,7 @@ Each domain's first line is its headline: the rows its family table, gap list an
 | Items: registered (exists in the registry, no behaviour) | 2076 | 0 | 0 | 2076 | 0 | 0 | 100.0% |
 | [Commands](#commands) | 82 | 1 | 38 | 2 | 40 | 1 | 51.9% |
 | [Protocol](#protocol) | 231 | 112 | 33 | 40 | 31 | 15 | 32.9% |
-| [World generation](#world-generation) | 1275 | 87 | 430 | 642 | 9 | 107 | 55.7% |
+| [World generation](#world-generation) | 1275 | 87 | 406 | 666 | 9 | 107 | 57.8% |
 | [Gameplay systems](#gameplay-systems) | 72 | 29 | 39 | 4 | 0 | 0 | 5.6% |
 
 ## Where to help
@@ -86,12 +86,12 @@ Add a `[[claim]]` to [claims.toml](claims.toml) in your first pull request for t
 
 Nothing in this domain is claimed.
 
-**World generation**: 0 open rows free, 517 claimed.
+**World generation**: 0 open rows free, 493 claimed.
 
 | Claimed area | Claimed by | Since | Open |
 |---|---|---|---:|
 | Bedrock world generation | lane BED | 2026-10-29 | 491 |
-| Java world generation | lane JAVA | 2026-10-29 | 26 |
+| Java world generation | lane JAVA | 2026-10-29 | 2 |
 
 **Gameplay systems**: 50 open rows free, 18 claimed.
 
@@ -626,12 +626,12 @@ One row per worldgen element (biome, feature, structure, carver, surface rule) p
 | java/nether/carver | 1 | 0 | 0 | 0 | 1 | 0 | 100.0% |
 | java/nether/feature | 40 | 0 | 0 | 39 | 1 | 0 | 100.0% |
 | java/nether/structure | 4 | 0 | 0 | 4 | 0 | 0 | 100.0% |
-| java/nether/surface_rule | 22 | 0 | 2 | 20 | 0 | 0 | 90.9% |
+| java/nether/surface_rule | 22 | 0 | 0 | 22 | 0 | 0 | 100.0% |
 | java/overworld/biome | 54 | 0 | 0 | 48 | 6 | 0 | 100.0% |
 | java/overworld/carver | 3 | 0 | 0 | 3 | 0 | 0 | 100.0% |
 | java/overworld/feature | 173 | 0 | 2 | 170 | 1 | 0 | 98.8% |
 | java/overworld/structure | 29 | 0 | 0 | 29 | 0 | 0 | 100.0% |
-| java/overworld/surface_rule | 102 | 0 | 22 | 80 | 0 | 0 | 78.4% |
+| java/overworld/surface_rule | 102 | 0 | 0 | 102 | 0 | 0 | 100.0% |
 | java/pool/feature | 10 | 0 | 0 | 10 | 0 | 0 | 100.0% |
 
 ### World generation gaps
@@ -700,18 +700,9 @@ One row per worldgen element (biome, feature, structure, carver, surface rule) p
 
 - `bedrock/structure_set/abandoned_camp`, `bedrock/structure_set/trail_ruins`: Spread placement is only unit-tested synthetically; start positions unmeasured against BDS.
 
-**java/nether/surface_rule**
-
-- `java/nether/surface_rule/13-warped_wart_block`, `java/nether/surface_rule/15-nether_wart_block`: No committed test or native capture reaches this leaf's conditions.
-
 **java/overworld/feature**
 
 - `java/overworld/feature/fossil_lower`, `java/overworld/feature/fossil_upper`: No test exercises the fossil feature type.
-
-**java/overworld/surface_rule**
-
-- `java/overworld/surface_rule/16-white_terracotta`, `java/overworld/surface_rule/17-stone`, `java/overworld/surface_rule/18-gravel`, `java/overworld/surface_rule/23-ice`, `java/overworld/surface_rule/24-water`, `java/overworld/surface_rule/3-coarse_dirt`, `java/overworld/surface_rule/38-stone`, `java/overworld/surface_rule/49-stone`, `java/overworld/surface_rule/5-dirt`, `java/overworld/surface_rule/53-dirt`, `java/overworld/surface_rule/8-orange_terracotta`, `java/overworld/surface_rule/86-stone` and 1 more: No committed test or native capture reaches this leaf's conditions.
-- `java/overworld/surface_rule/13-red_sandstone`, `java/overworld/surface_rule/2-coarse_dirt`, `java/overworld/surface_rule/22-air`, `java/overworld/surface_rule/36-calcite`, `java/overworld/surface_rule/54-stone`, `java/overworld/surface_rule/63-water`, `java/overworld/surface_rule/74-calcite`, `java/overworld/surface_rule/76-stone`, `java/overworld/surface_rule/90-stone`: No committed test or committed native capture reaches this leaf's conditions.
 
 ## Gameplay systems
 
