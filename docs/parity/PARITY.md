@@ -14,7 +14,7 @@ Each domain's first line is its headline: the rows its family table, gap list an
 |---|---:|---:|---:|---:|---:|---:|---:|
 | [Entities](#entities): actor rows (summon and replication) | 137 | 94 | 2 | 3 | 34 | 4 | 27.8% |
 | Entities: behaviour sub-rows (components, spawn rules) | 4082 | 865 | 2536 | 489 | 146 | 46 | 15.7% |
-| [Blocks](#blocks) | 1477 | 0 | 325 | 560 | 425 | 167 | 75.2% |
+| [Blocks](#blocks) | 1477 | 0 | 315 | 560 | 435 | 167 | 76.0% |
 | [Items](#items): behaviour sub-rows (food, durability, placement, ...) | 2347 | 97 | 810 | 619 | 644 | 177 | 58.2% |
 | Items: registered (exists in the registry, no behaviour) | 2076 | 0 | 0 | 2076 | 0 | 0 | 100.0% |
 | [Commands](#commands) | 82 | 1 | 38 | 2 | 40 | 1 | 51.9% |
@@ -45,7 +45,7 @@ Add a `[[claim]]` to [claims.toml](claims.toml) in your first pull request for t
 |---|---|---|---:|
 | Mobs: hostile, tameable and aquatic (with dolphins, turtles, axolotls and bats) | lane ENT | 2026-10-29 | 38 |
 
-**Blocks**: 205 open rows free, 120 claimed.
+**Blocks**: 195 open rows free, 120 claimed.
 
 | Free family | Open | Missing | Partial |
 |---|---:|---:|---:|
@@ -54,9 +54,9 @@ Add a `[[claim]]` to [claims.toml](claims.toml) in your first pull request for t
 | building_blocks | 27 | 0 | 27 |
 | coral | 20 | 0 | 20 |
 | plants | 17 | 0 | 17 |
-| ores | 14 | 0 | 14 |
 | saplings | 10 | 0 | 10 |
 | technical | 8 | 0 | 8 |
+| ores | 4 | 0 | 4 |
 | 3 more families | 6 | 0 | 6 |
 
 | Claimed area | Claimed by | Since | Open |
@@ -243,7 +243,7 @@ One row per vanilla block: it can exist in the world, be placed and broken with 
 | leaves | 14 | 0 | 3 | 8 | 3 | 0 | 78.6% |
 | liquids | 5 | 0 | 5 | 0 | 0 | 0 | 0.0% |
 | logs_stems | 51 | 0 | 0 | 49 | 2 | 0 | 100.0% |
-| ores | 19 | 0 | 14 | 5 | 0 | 0 | 26.3% |
+| ores | 19 | 0 | 4 | 5 | 10 | 0 | 78.9% |
 | panes_bars | 26 | 0 | 0 | 4 | 22 | 0 | 100.0% |
 | plants | 54 | 0 | 17 | 19 | 18 | 0 | 68.5% |
 | pressure_plates | 17 | 0 | 17 | 0 | 0 | 0 | 0.0% |
@@ -276,7 +276,7 @@ One row per vanilla block: it can exist in the world, be placed and broken with 
 **building_blocks**
 
 - `minecraft:exposed_lightning_rod`, `minecraft:oxidized_lightning_rod`, `minecraft:waxed_exposed_lightning_rod`, `minecraft:waxed_lightning_rod`, `minecraft:waxed_oxidized_lightning_rod`, `minecraft:waxed_weathered_lightning_rod`, `minecraft:weathered_lightning_rod`: no lightning attraction or redstone output
-- `minecraft:infested_chiseled_stone_bricks`, `minecraft:infested_cobblestone`, `minecraft:infested_cracked_stone_bricks`, `minecraft:infested_deepslate`, `minecraft:infested_mossy_stone_bricks`, `minecraft:infested_stone`, `minecraft:infested_stone_bricks`: breaking does not release a silverfish: measured in crates/unastar-data/data/measured/infested/infested_break.json (a survival player breaking it without silk touch, with doTileDrops on and off peaceful lets out one silverfish at the block's corner 0.2 along -x in the tick it breaks); waits for the silverfish release of the entities lane (PR #109)
+- `minecraft:infested_chiseled_stone_bricks`, `minecraft:infested_cobblestone`, `minecraft:infested_cracked_stone_bricks`, `minecraft:infested_deepslate`, `minecraft:infested_mossy_stone_bricks`, `minecraft:infested_stone`, `minecraft:infested_stone_bricks`: with Silk Touch it drops itself; BDS drops the plain block (measured in crates/unastar-data/data/measured/block_drops/infested_*.json)
 - `minecraft:carved_pumpkin`, `minecraft:lit_pumpkin`: placing it does not build snow or iron golems
 - `minecraft:deprecated_purpur_block_1`, `minecraft:deprecated_purpur_block_2`: legacy block; drops and load upgrade not checked against BDS
 - `minecraft:creaking_heart`: no activation or creaking spawning; drops itself instead of resin clumps
@@ -339,9 +339,8 @@ One row per vanilla block: it can exist in the world, be placed and broken with 
 
 **ores**
 
-- `minecraft:coal_ore`, `minecraft:deepslate_coal_ore`, `minecraft:deepslate_diamond_ore`, `minecraft:deepslate_emerald_ore`, `minecraft:deepslate_lapis_ore`, `minecraft:diamond_ore`, `minecraft:emerald_ore`, `minecraft:lapis_ore`, `minecraft:nether_gold_ore`, `minecraft:quartz_ore`: no experience orbs on break
-- `minecraft:deepslate_redstone_ore`, `minecraft:redstone_ore`: no experience orbs on break; does not light up when touched or stepped on
-- `minecraft:lit_deepslate_redstone_ore`, `minecraft:lit_redstone_ore`: no experience orbs on break; does not go dark again
+- `minecraft:deepslate_redstone_ore`, `minecraft:redstone_ore`: does not light up when touched or stepped on
+- `minecraft:lit_deepslate_redstone_ore`, `minecraft:lit_redstone_ore`: does not go dark again
 
 **plants**
 
@@ -392,6 +391,12 @@ One row per vanilla block: it can exist in the world, be placed and broken with 
 - `minecraft:border_block`: does not stop players or mobs crossing it; connection states not written to the world
 - `minecraft:jigsaw`: no jigsaw menu or block actor
 - `minecraft:unknown`: unrecognised saved blocks are not kept as this block
+
+### Blocks provisional values
+
+Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it and clears the way to `verified`.
+
+- no silverfish comes out when a creative player, an explosion or a command's destroy mode breaks an infested block: `minecraft:infested_chiseled_stone_bricks`, `minecraft:infested_cobblestone`, `minecraft:infested_cracked_stone_bricks`, `minecraft:infested_deepslate`, `minecraft:infested_mossy_stone_bricks`, `minecraft:infested_stone`, `minecraft:infested_stone_bricks`
 
 ## Items
 

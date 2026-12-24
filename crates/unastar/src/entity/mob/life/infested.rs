@@ -1,7 +1,8 @@
 //! Infested blocks changing under silverfish: a silverfish merging into a
-//! host block and a silverfish waking the ones hidden around it (the goals
-//! are `mob::ai::silverfish`). Measured on BDS 1.26.51 (`sweep.py
-//! silverfish`):
+//! host block, a silverfish waking the ones hidden around it (the goals
+//! are `mob::ai::silverfish`) and a player breaking one. Measured on BDS
+//! 1.26.51 (`sweep.py silverfish`, `sweep.py scenarios --family
+//! infested_break`):
 //!
 //! - A merge sends the mob's `SilverfishMergeAnim` actor event, turns the
 //!   block into its infested form (`UpdateBlock`, no particles) and removes
@@ -11,10 +12,15 @@
 //!   becomes air and lets out a silverfish (the measured released actor) at
 //!   the block's corner moved [`SILVERFISH_RELEASE_OFFSET_X`] along x. With
 //!   mobGriefing off it turns back into its host block.
+//! - A survival player's break lets one out at the same place in the tick the
+//!   block goes, but not with Silk Touch, with doTileDrops off or on peaceful
+//!   ([`broken_by_player`]).
 
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
 use jolyne::valentine::types::EnumsActorEvent;
+use unastar_data::game_rules::GameRuleValue;
+use unastar_rules::ids::Enchantment;
 
 use crate::entity::mob::ai::silverfish::SilverfishWork;
 use crate::entity::mob::components::{InfestedBlocks, MergeWithStoneGoal, WakeUpFriendsGoal};
@@ -25,9 +31,10 @@ use crate::entity::mob::interaction::interact::broadcast_actor_event;
 use crate::entity::mob::net::sound::level_event;
 use crate::entity::mob::{SpawnCause, spawn_mob};
 use crate::entity::systems::BlockSource;
+use crate::item::ItemStack;
 use crate::server::game::blocks::set_block;
 use crate::world::chunk::blocks;
-use crate::world::rules::GameRules;
+use crate::world::rules::{Difficulty, GameRules};
 
 /// Do what a silverfish goal asked for this tick.
 pub fn finish(world: &mut World, mob: Entity, work: SilverfishWork) {
@@ -85,8 +92,36 @@ fn wake(world: &mut World, mob: Entity, woken: &[IVec3]) {
     }
 }
 
-/// Let the silverfish out of the infested block that broke at `pos` (also
-/// the hook for a player breaking an infested block).
+/// A survival player broke the block `broken` at `pos` with `tool`: an
+/// infested block lets its silverfish out. BDS 1.26.51 lets none out of a
+/// break with Silk Touch, with doTileDrops off or on peaceful
+/// (`unastar-data/data/measured/infested/infested_break.json`).
+pub fn broken_by_player(world: &mut World, pos: IVec3, broken: u32, tool: Option<&ItemStack>) {
+    let table = match InfestedBlocks::vanilla() {
+        Ok(table) => table,
+        Err(error) => {
+            tracing::warn!(%error, "no infested block table, so no silverfish comes out");
+            return;
+        }
+    };
+    let silk_touch = tool.is_some_and(|tool| tool.enchantment_level(Enchantment::SilkTouch) > 0);
+    let peaceful = world.get_resource::<Difficulty>() == Some(&Difficulty::Peaceful);
+    if table.is_infested(broken) && !silk_touch && !peaceful && tile_drops(world) {
+        release(world, &table, pos);
+    }
+}
+
+/// The doTileDrops game rule.
+fn tile_drops(world: &World) -> bool {
+    world.get_resource::<GameRules>().is_none_or(|rules| {
+        !matches!(
+            rules.value("doTileDrops"),
+            Some((_, GameRuleValue::Bool(false)))
+        )
+    })
+}
+
+/// Let the silverfish out of the infested block that broke at `pos`.
 pub fn release(world: &mut World, table: &InfestedBlocks, pos: IVec3) {
     let feet = pos.as_dvec3() + DVec3::X * SILVERFISH_RELEASE_OFFSET_X;
     if let Err(error) = spawn_mob(world, table.released(), feet, 0.0, SpawnCause::Spawned) {

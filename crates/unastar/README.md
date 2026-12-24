@@ -695,6 +695,10 @@ they become (the measured table `unastar-data/data/measured/infested_blocks.json
 decision 0059), which faces and how soon by distribution over seeded runs,
 and the wake-up scan's order, range, cadence and stopping coin, the released
 silverfish's position and mobGriefing turning woken blocks back into stone.
+A survival player who breaks an infested block lets a silverfish out too, but
+not with Silk Touch, with doTileDrops off or on peaceful
+(`server/game/blocks/infested_tests.rs` replays
+`unastar-data/data/measured/infested/infested_break.json`).
 The creeper (`sweep.py creeper`, distilled by
 `tools/bds-sweep/creeper_fixture.py` into
 `src/entity/mob/ai/testdata/bds-1.26.51-creeper.json`) is replayed by
