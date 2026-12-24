@@ -54,6 +54,7 @@ pub enum InventoryAction {
     Interact(jolyne::valentine::InteractPacket),
     Transaction(jolyne::valentine::InventoryTransactionPacket),
     BlockPick(jolyne::valentine::BlockPickRequestPacket),
+    ActorPick(jolyne::valentine::ActorPickRequestPacket),
 }
 
 /// Domain event buffer for the inventory system.
@@ -84,7 +85,11 @@ pub struct ChunkPacketQueue(pub Vec<(Entity, ChunkAction)>);
 
 /// Chunk action types.
 pub enum ChunkAction {
+    /// A request as the client sent it.
     SubchunkRequest(jolyne::valentine::SubChunkRequestPacket),
+    /// What earlier requests still wait for: each sub-chunk once, all in the
+    /// player's view when it was asked for.
+    WaitingSubchunks(jolyne::valentine::SubChunkRequestPacket),
     RadiusRequest(jolyne::valentine::RequestChunkRadiusPacket),
 }
 

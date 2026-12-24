@@ -77,10 +77,13 @@ ahead-of-time compiled, not interpreted.
 ## Player Drop direction
 
 `math::player_throw_direction(yaw, pitch)` returns a scalar `[f32; 3]` without
-ECS or vector-library dependencies. A build-time 65,536-entry sine table
-inverts the rounded f32 lookup scale; using `index * TAU / 65536` or a Java
-f64-sampled table changes captured negative-angle impulses. Runtime evaluation
-does not allocate or evaluate transcendental functions.
+ECS or vector-library dependencies. It reads Bedrock's 65,536-entry sine table
+(`math::table_sin`), whose entry `i` is the sine of `i / 10430.378`: using
+`index * TAU / 65536` or a Java f64-sampled table changes captured
+negative-angle impulses. An entry is worked out when it is read: libm's `f64`
+sine rounded to `f32`, moved one ULP where the Windows C runtime BDS uses
+differs. Those angles are in `data/sine-exceptions.bin` (up to 256 radians;
+[decision 0071](../../docs/decisions/)). Nothing allocates.
 
 The consumer's native fixture retains 49 action/timing cases plus 16 additional
 angle controls. Its regression and an executable ECS constructor smoke cover

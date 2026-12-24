@@ -20,10 +20,11 @@ use crate::entity::components::{GameMode, Player, PlayerSession, RuntimeEntityId
 use crate::server::game::join::abilities_packet;
 use bevy_ecs::prelude::Resource;
 
-/// One `permissions.json` entry, in BDS's field order.
+/// One `permissions.json` entry, in BDS's field order. A level other than
+/// `visitor`, `member` or `operator` fails the file's load.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct PermissionEntry {
-    pub permission: String,
+    pub permission: PermissionLevel,
     pub xuid: String,
 }
 
@@ -66,19 +67,19 @@ impl OperatorList {
     }
 
     /// The level `permissions.json` stores for an XUID.
-    fn stored(&self, xuid: Option<&str>) -> Option<&str> {
+    fn stored(&self, xuid: Option<&str>) -> Option<PermissionLevel> {
         let xuid = xuid?;
         self.permissions
             .iter()
             .find(|entry| entry.xuid == xuid)
-            .map(|entry| entry.permission.as_str())
+            .map(|entry| entry.permission)
     }
 
     /// Stores a level for an XUID (replacing an earlier one).
-    fn store(&mut self, xuid: &str, level: &str) {
+    fn store(&mut self, xuid: &str, level: PermissionLevel) {
         self.permissions.retain(|entry| entry.xuid != xuid);
         self.permissions.push(PermissionEntry {
-            permission: level.to_owned(),
+            permission: level,
             xuid: xuid.to_owned(),
         });
     }
@@ -87,7 +88,7 @@ impl OperatorList {
     /// `permissions.json` lists it, else whether an entry names it.
     pub fn grants(&self, name: &str, xuid: Option<&str>) -> bool {
         match self.stored(xuid) {
-            Some(level) => level == "operator",
+            Some(level) => level == PermissionLevel::Operator,
             None => self.entries.iter().any(|entry| matches(entry, name, xuid)),
         }
     }
@@ -145,8 +146,11 @@ fn change(ctx: &mut CommandContext<'_>, target: &Target, grant: bool) -> Command
             continue;
         }
         set_level(ctx, player, grant);
-        // Measured: the target is told before the answer.
+        // Measured: the target is told before the answer. [INFERENCE] The
+        // lang's line to the target, sent as BDS sends its other target
+        // messages; BDS sends it before the abilities.
         ctx.notify(player, &format!("{key_prefix}.message"), vec![]);
+        resend_abilities(ctx, player, grant);
         output.add_success(format!("{key_prefix}.success"), vec![name]);
     }
     if output.is_success() {
@@ -156,8 +160,8 @@ fn change(ctx: &mut CommandContext<'_>, target: &Target, grant: bool) -> Command
     }
 }
 
-/// Makes `player` an operator or a member: the component, the persisted or
-/// session level, and its abilities resent to everyone.
+/// Makes `player` an operator or a member: the component and the persisted
+/// or session level. The caller resends its abilities.
 fn set_level(ctx: &mut CommandContext<'_>, player: Entity, operator: bool) {
     let name = ctx.name(player);
     let xuid = ctx
@@ -169,7 +173,7 @@ fn set_level(ctx: &mut CommandContext<'_>, player: Entity, operator: bool) {
     let mut list = ctx.world.get_resource_or_insert_with(OperatorList::default);
     match &xuid {
         Some(xuid) => {
-            list.store(xuid, if operator { "operator" } else { "member" });
+            list.store(xuid, PermissionLevel::from_operator(operator));
             list.save_permissions(&files);
         }
         None => {
@@ -188,7 +192,6 @@ fn set_level(ctx: &mut CommandContext<'_>, player: Entity, operator: bool) {
     } else {
         ctx.world.entity_mut(player).remove::<Operator>();
     }
-    resend_abilities(ctx, player, operator);
 }
 
 arg_enum! {
@@ -201,11 +204,85 @@ arg_enum! {
 }
 
 arg_enum! {
-    /// Captured `PermissionLevel`.
+    /// A player's permission level: the captured `PermissionLevel` of
+    /// `/permission set`, and the level `permissions.json` stores.
     pub enum PermissionLevel in "PermissionLevel" {
         Visitor = "visitor",
         Member = "member",
         Operator = "operator",
+    }
+}
+
+impl PermissionLevel {
+    /// The level `/op` (`true`) or `/deop` (`false`) leaves a player at.
+    pub fn from_operator(operator: bool) -> Self {
+        if operator {
+            Self::Operator
+        } else {
+            Self::Member
+        }
+    }
+}
+
+impl std::fmt::Display for PermissionLevel {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.spelling())
+    }
+}
+
+/// A spelling that is not a permission level.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("unknown permission level `{0}`")]
+pub struct UnknownPermissionLevel(String);
+
+impl std::str::FromStr for PermissionLevel {
+    type Err = UnknownPermissionLevel;
+
+    fn from_str(text: &str) -> Result<Self, Self::Err> {
+        <Self as ArgEnum>::from_value(text).ok_or_else(|| UnknownPermissionLevel(text.to_owned()))
+    }
+}
+
+impl serde::Serialize for PermissionLevel {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.spelling())
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for PermissionLevel {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let text = <std::borrow::Cow<'de, str>>::deserialize(deserializer)?;
+        text.parse().map_err(serde::de::Error::custom)
+    }
+}
+
+/// The command level a player at this level runs: operators run
+/// `gamedirectors` commands, everyone else `any`.
+impl From<PermissionLevel> for unastar_data::commands::CommandPermission {
+    fn from(level: PermissionLevel) -> Self {
+        match level {
+            PermissionLevel::Operator => Self::GameDirectors,
+            PermissionLevel::Visitor | PermissionLevel::Member => Self::Any,
+        }
+    }
+}
+
+impl From<PermissionLevel> for jolyne::valentine::types::EnumsCommandPermissionLevel {
+    fn from(level: PermissionLevel) -> Self {
+        match level {
+            PermissionLevel::Operator => Self::Gamedirectors,
+            PermissionLevel::Visitor | PermissionLevel::Member => Self::Any,
+        }
+    }
+}
+
+impl From<PermissionLevel> for jolyne::valentine::types::EnumsPlayerPermissionLevel {
+    fn from(level: PermissionLevel) -> Self {
+        match level {
+            PermissionLevel::Visitor => Self::Visitor,
+            PermissionLevel::Member => Self::Member,
+            PermissionLevel::Operator => Self::Operator,
+        }
     }
 }
 
@@ -269,7 +346,7 @@ pub fn run_permission(ctx: &mut CommandContext<'_>, args: PermissionArgs) -> Com
                     .world
                     .resource::<OperatorList>()
                     .stored(xuid.as_deref())
-                    .map(|level| level == "operator");
+                    .map(|level| level == PermissionLevel::Operator);
                 let operator =
                     stored.unwrap_or_else(|| ctx.world.get::<Operator>(player).is_some());
                 if operator {
@@ -289,8 +366,10 @@ pub fn run_permission(ctx: &mut CommandContext<'_>, args: PermissionArgs) -> Com
             };
             let players = ctx.players(Some(&target))?;
             if let Some(level) = level {
+                let operator = level == PermissionLevel::Operator;
                 for player in players {
-                    set_level(ctx, player, level == PermissionLevel::Operator);
+                    set_level(ctx, player, operator);
+                    resend_abilities(ctx, player, operator);
                 }
             }
             // Measured: without an XUID only the not-persisted line prints;
@@ -300,8 +379,9 @@ pub fn run_permission(ctx: &mut CommandContext<'_>, args: PermissionArgs) -> Com
     }
 }
 
-/// The player's abilities with its new permission, to every player (as a
-/// game mode change resends them).
+/// The player's abilities with its new permission, to every player
+/// (2026-11-11 `protocol_probe.py abilities`: the target and everyone else
+/// get the same `UpdateAbilities`).
 fn resend_abilities(ctx: &mut CommandContext<'_>, player: Entity, operator: bool) {
     let runtime_id = ctx
         .world
@@ -336,6 +416,25 @@ mod tests {
                 _ => None,
             })
             .collect()
+    }
+
+    /// A `permissions.json` level is one of the three; anything else fails
+    /// the file's load (which keeps the permissions as they were).
+    #[test]
+    fn permission_levels_read_and_write_their_spelling() {
+        let entry: PermissionEntry =
+            serde_json::from_str(r#"{"permission":"member","xuid":"1"}"#).unwrap();
+        assert_eq!(entry.permission, PermissionLevel::Member);
+        assert_eq!(
+            serde_json::to_string(&entry).unwrap(),
+            r#"{"permission":"member","xuid":"1"}"#
+        );
+        assert!(
+            serde_json::from_str::<PermissionEntry>(r#"{"permission":"admin","xuid":"1"}"#)
+                .is_err()
+        );
+        assert_eq!("operator".parse(), Ok(PermissionLevel::Operator));
+        assert_eq!(PermissionLevel::Visitor.to_string(), "visitor");
     }
 
     #[test]
@@ -466,7 +565,7 @@ mod tests {
         assert_eq!(
             stored,
             [PermissionEntry {
-                permission: "operator".into(),
+                permission: PermissionLevel::Operator,
                 xuid: "2535400000000001".into()
             }]
         );

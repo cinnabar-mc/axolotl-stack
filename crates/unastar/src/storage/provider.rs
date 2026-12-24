@@ -126,6 +126,10 @@ pub struct PlayerData {
     /// convention (eyes above the feet). Missing: the world spawn.
     #[serde(default)]
     pub spawn_point: Option<[f64; 3]>,
+    /// The head of the bed that set `spawn_point`, if a bed did. Missing
+    /// on points set by `/spawnpoint` and on records saved before beds.
+    #[serde(default)]
+    pub spawn_bed: Option<[i32; 3]>,
     /// `/tag` tags, in the order they were added.
     #[serde(default)]
     pub tags: Vec<String>,
@@ -133,6 +137,10 @@ pub struct PlayerData {
     /// recipes were stored: the initial recipes.
     #[serde(default)]
     pub unlocked_recipes: Option<Vec<String>>,
+    /// The id the player's scores are saved under (BDS's player
+    /// `UniqueID`). Missing on records saved before scores were: a new one.
+    #[serde(default)]
+    pub unique_id: Option<i64>,
     /// Air supply in ticks (below zero while drowning, down to
     /// [`LOWEST_AIR`]). BDS 1.26.51 keeps it across a rejoin; records saved
     /// before it have full air.
@@ -162,8 +170,10 @@ impl Default for PlayerData {
             exhaustion: 0.0,
             experience_progress: 0.0,
             spawn_point: None,
+            spawn_bed: None,
             tags: Vec::new(),
             unlocked_recipes: None,
+            unique_id: None,
             air: default_air(),
         }
     }
@@ -259,6 +269,7 @@ impl PlayerData {
             || self
                 .spawn_point
                 .is_some_and(|point| !point.iter().all(|n| n.is_finite()))
+            || matches!(self.unique_id, Some(0 | -1))
             || !(LOWEST_AIR..=default_air()).contains(&self.air)
         {
             return Err(StorageError::Deserialization("invalid player state".into()));

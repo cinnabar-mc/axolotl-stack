@@ -5,9 +5,10 @@
 //! instead of scanning the StartGame template; the systems in
 //! `world::clock` advance the clock and replicate changes to players.
 //!
-//! None of this is persisted: the server has no level-data store (only
-//! chunk columns and player records are saved), so the clock, difficulty
-//! and game rules start from the configuration on every launch.
+//! They are saved with the world's level data (`crate::world::level_data`):
+//! the clock and game rules are restored when the world loads; the
+//! difficulty comes from the configuration at every start, as BDS takes it
+//! from `server.properties`.
 
 use std::sync::Arc;
 
@@ -20,6 +21,9 @@ use jolyne::valentine::types::{
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use unastar_data::game_rules::{GameRuleDefault, GameRuleValue};
+
+use crate::entity::player_life::sleep::Tally;
+use crate::server::game::roster::SleepingPlayers;
 
 /// Level difficulty, as Bedrock numbers it on the wire.
 #[derive(
@@ -85,11 +89,15 @@ pub enum GameRule {
     ShowDeathMessages,
     FreezeDamage,
     Pvp,
+    TntExplodes,
+    TntExplosionDropDecay,
+    RespawnBlocksExplode,
 }
 
 impl GameRule {
-    /// Every rule, in the order BDS lists them in `GameRulesChanged`.
-    pub const ALL: [Self; 13] = [
+    /// Every typed rule (`GameRulesChanged` order comes from the captured
+    /// defaults, `unastar_data::game_rules`).
+    pub const ALL: [Self; 16] = [
         Self::DoDaylightCycle,
         Self::DoMobLoot,
         Self::DoMobSpawning,
@@ -103,6 +111,9 @@ impl GameRule {
         Self::ShowDeathMessages,
         Self::FreezeDamage,
         Self::Pvp,
+        Self::TntExplodes,
+        Self::TntExplosionDropDecay,
+        Self::RespawnBlocksExplode,
     ];
 
     /// The rule's name as BDS sends it (`GameRulesChanged` at join).
@@ -121,6 +132,9 @@ impl GameRule {
             Self::ShowDeathMessages => "showDeathMessages",
             Self::FreezeDamage => "freezeDamage",
             Self::Pvp => "pvp",
+            Self::TntExplodes => "tntExplodes",
+            Self::TntExplosionDropDecay => "tntExplosionDropDecay",
+            Self::RespawnBlocksExplode => "respawnBlocksExplode",
         }
     }
 
@@ -131,6 +145,10 @@ impl GameRule {
             .find(|rule| rule.name().eq_ignore_ascii_case(name))
     }
 }
+
+/// The name of the integer rule [`GameRules::players_sleeping_percentage`]
+/// holds, as BDS sends it.
+pub const PLAYERS_SLEEPING_PERCENTAGE: &str = "playersSleepingPercentage";
 
 /// BDS's game rules with BDS's defaults (`unastar_data::game_rules`, the
 /// captured join `GameRulesChanged`). The rules gameplay reads are typed
@@ -152,6 +170,15 @@ pub struct GameRules {
     pub freeze_damage: bool,
     /// Players can hurt each other with melee hits (`player_life::pvp`).
     pub pvp: bool,
+    /// `playersSleepingPercentage`: the share of players that must sleep
+    /// for the night to pass (`player_life::sleep`).
+    pub players_sleeping_percentage: i32,
+    /// TNT can be lit (`server::game::explosion`).
+    pub tnt_explodes: bool,
+    /// TNT explosions drop each block with a chance of one in the power.
+    pub tnt_explosion_drop_decay: bool,
+    /// Respawn anchors outside the nether explode when used.
+    pub respawn_blocks_explode: bool,
     /// Captured rules without a typed field that were changed from BDS's default.
     other: Vec<(&'static str, GameRuleValue)>,
 }
@@ -172,14 +199,20 @@ impl Default for GameRules {
             drowning_damage: true,
             freeze_damage: true,
             pvp: true,
+            players_sleeping_percentage: 100,
+            tnt_explodes: true,
+            tnt_explosion_drop_decay: false,
+            respawn_blocks_explode: true,
             other: Vec::new(),
         };
         // The captured defaults are the source of truth for typed rules too.
         for rule in unastar_data::game_rules::vanilla() {
-            if let (Some(typed), GameRuleValue::Bool(value)) =
-                (GameRule::from_name(&rule.name), rule.value)
-            {
-                rules.set(typed, value);
+            match (GameRule::from_name(&rule.name), rule.value) {
+                (Some(typed), GameRuleValue::Bool(value)) => rules.set(typed, value),
+                (None, GameRuleValue::Int(value)) if rule.name == PLAYERS_SLEEPING_PERCENTAGE => {
+                    rules.players_sleeping_percentage = value;
+                }
+                _ => {}
             }
         }
         rules
@@ -202,6 +235,9 @@ impl GameRules {
             GameRule::ShowDeathMessages => &mut self.show_death_messages,
             GameRule::FreezeDamage => &mut self.freeze_damage,
             GameRule::Pvp => &mut self.pvp,
+            GameRule::TntExplodes => &mut self.tnt_explodes,
+            GameRule::TntExplosionDropDecay => &mut self.tnt_explosion_drop_decay,
+            GameRule::RespawnBlocksExplode => &mut self.respawn_blocks_explode,
         }
     }
 
@@ -220,11 +256,23 @@ impl GameRules {
             GameRule::ShowDeathMessages => self.show_death_messages,
             GameRule::FreezeDamage => self.freeze_damage,
             GameRule::Pvp => self.pvp,
+            GameRule::TntExplodes => self.tnt_explodes,
+            GameRule::TntExplosionDropDecay => self.tnt_explosion_drop_decay,
+            GameRule::RespawnBlocksExplode => self.respawn_blocks_explode,
         }
     }
 
     pub fn set(&mut self, rule: GameRule, value: bool) {
         *self.slot(rule) = value;
+    }
+
+    /// `sendCommandFeedback`: whether players are told what their commands
+    /// did.
+    pub fn sends_command_feedback(&self) -> bool {
+        !matches!(
+            self.value("sendCommandFeedback"),
+            Some((_, GameRuleValue::Bool(false)))
+        )
     }
 
     /// One gameplay rule as `GameRulesChanged` carries it.
@@ -238,6 +286,9 @@ impl GameRules {
         unastar_data::game_rules::vanilla().iter().map(move |rule| {
             let value = match GameRule::from_name(&rule.name) {
                 Some(typed) => GameRuleValue::Bool(self.get(typed)),
+                None if rule.name == PLAYERS_SLEEPING_PERCENTAGE => {
+                    GameRuleValue::Int(self.players_sleeping_percentage)
+                }
                 None => self
                     .other
                     .iter()
@@ -267,6 +318,9 @@ impl GameRules {
         }
         match (GameRule::from_name(&rule.name), value) {
             (Some(typed), GameRuleValue::Bool(value)) => self.set(typed, value),
+            (None, GameRuleValue::Int(value)) if rule.name == PLAYERS_SLEEPING_PERCENTAGE => {
+                self.players_sleeping_percentage = value;
+            }
             _ => match self.other.iter_mut().find(|(n, _)| *n == rule.name) {
                 Some((_, slot)) => *slot = value,
                 None => self.other.push((rule.name.as_str(), value)),
@@ -352,6 +406,12 @@ struct StartGameSnapshot {
     time: WorldTime,
     difficulty: Difficulty,
     rules: GameRules,
+    /// Ticks the level has run, over every start (`currentTick`).
+    level_tick: u64,
+    /// The world spawn a command set or the level data holds.
+    world_spawn: Option<glam::IVec3>,
+    /// Who sleeps and who does not count for the night skip.
+    sleepers: Tally,
 }
 
 impl StartGameWorldState {
@@ -364,13 +424,57 @@ impl StartGameWorldState {
         }
     }
 
-    /// Write the clock, difficulty and game rules into a player's StartGame.
+    /// The world clock as last published.
+    pub fn time(&self) -> WorldTime {
+        self.0.lock().time
+    }
+
+    /// Publish who sleeps (`player_life::sleep`, every tick).
+    pub fn set_sleepers(&self, sleepers: Tally) {
+        self.0.lock().sleepers = sleepers;
+    }
+
+    /// The sleeping-players counts a player joining as one of `online` is
+    /// sent before StartGame.
+    pub fn sleeping_players(&self, online: usize) -> SleepingPlayers {
+        let snapshot = self.0.lock();
+        snapshot
+            .sleepers
+            .counts(online, snapshot.rules.players_sleeping_percentage)
+    }
+
+    pub fn set_level_tick(&self, tick: u64) {
+        self.0.lock().level_tick = tick;
+    }
+
+    pub fn set_world_spawn(&self, spawn: Option<glam::IVec3>) {
+        self.0.lock().world_spawn = spawn;
+    }
+
+    /// The world spawn a command set or the level data holds.
+    pub fn world_spawn(&self) -> Option<glam::IVec3> {
+        self.0.lock().world_spawn
+    }
+
+    /// Write the level time, clock, difficulty, game rules and world spawn
+    /// into a player's StartGame. Measured (BDS 1.26.51 rejoin after a
+    /// restart, `tools/bds-sweep/level_data.py`): `level_current_time` is
+    /// the ticks the level has run (`/time query gametime`, 751 while the
+    /// clock read 4321), `day_cycle_stop_time` the clock (4321; 32 in the
+    /// member join capture, where both read 32) and
+    /// `default_spawn_block_position` the world spawn.
     pub fn apply(&self, start: &mut StartGamePacket) {
         let snapshot = self.0.lock();
-        // [INFERENCE] a negative clock keeps its two's-complement bits in
-        // StartGame's unsigned field (not captured).
-        start.level_current_time = snapshot.time.ticks as u64;
+        start.level_current_time = snapshot.level_tick;
+        start.settings.day_cycle_stop_time = snapshot.time.wire();
         start.settings.game_difficulty = snapshot.difficulty.legacy();
         start.settings.rule_data = snapshot.rules.packet_data();
+        if let Some(spawn) = snapshot.world_spawn {
+            start.settings.default_spawn_block_position = jolyne::valentine::types::BlockPos {
+                x: spawn.x,
+                y: spawn.y,
+                z: spawn.z,
+            };
+        }
     }
 }

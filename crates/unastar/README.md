@@ -124,18 +124,28 @@ A client can seek these out, so they cover about one tick of movement (1.5
 blocks horizontally, 4 vertically) and never pass through a block the
 simulation reproduces; beyond that the copy judges the input:
 - inputs near blocks with movement rules the simulation does not reproduce
-  yet: flowing water and lava, bubble columns, beds and powder snow
-  (`MotionTable`, both block layers; `Block::confirmed`). Ladders, vines and
-  the climbing plants, scaffolding, sweet berry bushes, honey, soul sand,
-  slime, cobwebs, ice and lava sources are judged: the movement differential
-  (`tools/movement-diff`) matches BDS on them bit for bit;
+  yet: falling water, flowing lava and powder snow (`MotionTable`, both
+  block layers; `Block::confirmed`). Water sources and flowing water, bubble
+  columns, ladders, vines and the climbing plants, scaffolding, sweet berry
+  bushes, honey, soul sand, slime, beds, cobwebs, ice and lava sources are judged:
+  the movement differential (`tools/movement-diff`) matches BDS on them;
 - depth strider near water, swift sneak while sneaking, soul speed near soul
   sand or soil;
 - a riptide trident's spin started in water, for at most 20 inputs (up to 4
   blocks per axis);
 - a crawl space at the copy's feet.
 
-Two more cases are covered:
+Three more cases are covered:
+- Where the simulation moves the copy by a rule no BDS run confirms
+  (`Changes::unconfirmed`), the client's height and vertical speed are taken
+  (up to 4 blocks down an input, 1.8 up in a column, 0.5 up swimming) and its
+  horizontal move is still bounded by the simulation's. That is a swimmer
+  holding the jump key; one at the surface that rises at a speed between those
+  BDS runs show holding there (0.096 a tick) and stopping (0.109), looks
+  elsewhere than 20 to 75 degrees up, or goes under again; and a body in a
+  bubble column faster than the BDS runs show (0.638 a tick up, 0.674 in the
+  top block, 0.3 down, 0.275 in the top block), in two columns side by side,
+  or in one with neither a column nor air above it.
 - A client only slower than the copy's simulation of its keys is taken (no
   farther horizontally, level vertically). This covers an item in use and a
   sprint key held at 6 food or less. It does not apply while a knockback plays
@@ -176,7 +186,11 @@ generated in parallel (one lock per chunk; see `world::generator::pipeline`).
 Load timings, method and history are in
 [`tools/perf/README.md`](../../tools/perf/README.md).
 
-After `StartGame` the player gets the rest of the BDS 1.26.51 join in BDS order
+The `StartGame` batch opens with the sleeping-player count, the player's own
+`PlayerList` entry and the clock state, as BDS 1.26.51 sends them: the
+connection task reserves the player's place and colour in the shared
+`OnlineRoster` first (decision 0044). After `StartGame` the player gets the rest
+of the BDS 1.26.51 join in BDS order
 (`server/game/join.rs`): the fixed packets byte-identical to the member join
 capture, then `SetHealth` right before `PlayStatus(PlayerSpawn)`. The game mode
 travels in `StartGame` only. Each player's `PlayerList` entry (skin, platform,
@@ -199,6 +213,15 @@ charged as BDS charges it (`entity/player_life/motion.rs`); falls (landing
 blocks, powder snow, a slowed glide, Feather Falling) and burning follow the
 BDS movement capture. The evidence and tests are in `entity/player_life/testdata/`
 and `entity/player_life/tests/`.
+
+Skins are forwarded the way BDS forwards them (`server/game/roster/skin.rs`:
+geometry rewritten, persona pieces and tints mapped, empty PlayFab id), and
+abilities follow BDS for every game mode and permission: each listed
+player's `UpdateAbilities` after the full list, the newcomer's to online
+players, none on a game mode change. Emotes and emote lists are relayed to
+nearby players and the client packets BDS ignores are ignored
+(`server/game/client_packets.rs`); evidence in
+`crates/bds-extractor/captures/1.26.51/protocol/`.
 
 ## World Generation
 
@@ -682,13 +705,16 @@ they become (the measured table `unastar-data/data/measured/infested_blocks.json
 decision 0059), which faces and how soon by distribution over seeded runs,
 and the wake-up scan's order, range, cadence and stopping coin, the released
 silverfish's position and mobGriefing turning woken blocks back into stone.
-The creeper's fuse (`sweep.py creeper`, distilled by
+The creeper (`sweep.py creeper`, distilled by
 `tools/bds-sweep/creeper_fixture.py` into
-`src/entity/mob/ai/testdata/bds-1.26.51-creeper.json`) is measured; its
-`target_nearby_sensor` decision is replayed on the BDS positions by
-`src/entity/mob/tests/creeper.rs` (ranges between the collision boxes). The
-creeper spawns once `minecraft:explode` (blocks round 4) and
-`behavior.melee_attack` exist.
+`src/entity/mob/ai/testdata/bds-1.26.51-creeper.json`) is replayed by
+`src/entity/mob/tests/creeper.rs`: its walk in (`behavior.melee_attack`, which
+chases and never hits), the sensor lighting and putting out its fuse (ranges
+between the collision boxes; the sensor reads before the AI), the stop on the
+tick it lights, the hiss two ticks later, flint and steel, and the explosion
+30 ticks after the light at its feet (power 3, charged 6, no blocks without
+mobGriefing). A fuse burns in each of the actor's ticks and a new actor has
+none in the tick it spawned, so primed TNT keeps its 81 ticks.
 
 The slime and the magma cube (`sweep.py slime --client-capture`: calm hops of
 each size, attacks on a survival player, splits and floats, and
@@ -744,6 +770,18 @@ one held course, steered before its goals: no gravity, no block collision, a
 push of 0.05 × speed a tick at the point and half its velocity on arrival
 (`mob::ai::vex`, decision 0070). `behavior.charge_attack` hits after the move
 (`tick_charge_hits`), and `damage_over_time` hurts with no cause.
+
+The enderman (`sweep.py enderman --client-capture`, three rounds, distilled
+by `tools/bds-sweep/mob_fixture.py` into
+`src/entity/mob/ai/testdata/bds-1.26.51-enderman.json`;
+`docs/research/enderman-bds-1.26.51.md`) is replayed by
+`src/entity/mob/tests/enderman.rs`: its summon, the stare cone, aim point,
+timing and exemptions (`minecraft:looked_at`), teleports by distribution
+over seeded runs (the spawn-tick attempt, landings, the random rate in light,
+dark and shade, two attempts per hurt, arrow dodges, far targets, water and
+rain) and on the wire, which blocks it takes and how often, the carried block
+as its main-hand item (decision 0066) and putting it down, and its
+1.0625-block step.
 
 ### Measured item and falling-block motion
 
@@ -926,11 +964,10 @@ Commands follow BDS 1.26.51 (`src/command/`):
   (`src/server/game/command_order_tests.rs`). A request that arrives after an
   input runs after all of the tick's inputs.
 
-Every command BDS advertises is implemented except `/locate`, `/packstack`,
-`/place`, `/reloadconfig`, `/reloadpacketlimitconfig`, `/ride`, `/script` and
-`/wsserver` (and the Editor's `/editor-allowlist`); these stay advertised
-exactly as BDS sends them and answer a literal "/<name> is not implemented in
-unastar yet" failure. Each command's status is in
+Every command BDS advertises is implemented except `/packstack` and `/ride`
+(and the Editor's `/editor-allowlist`); these stay advertised exactly as BDS
+sends them and answer a literal "/<name> is not implemented in unastar yet"
+failure. As on BDS, a line is parsed before its permission is checked. Each command's status is in
 [`docs/parity/commands.toml`](../../docs/parity/commands.toml); odd BDS answers
 copied on purpose are in `docs/quirks/bds.md`. Known differences from BDS:
 
@@ -938,9 +975,9 @@ copied on purpose are in `docs/quirks/bds.md`. Known differences from BDS:
 |---|---|---|
 | `/give`, `/clear`, `/setblock`, `/fill`, `/clone` | Legacy names with old block states map only for the colour families (and `/give`'s data values also for log, log2 and planks); other legacy names fail with "not implemented" | No full legacy item/block upgrade table yet |
 | `/give`, `/recipe` | Items reaching an inventory unlock no recipes (BDS follows a give with `UnlockedRecipes`); unlocked recipes are not saved; `PlayerHotbar` sent with `shouldselectslot=true` | No recipe-unlock system; shared inventory resync |
-| `/gamemode` | Also resends `UpdateAbilities`; `default` puts the player in the configured mode instead of keeping it on `default` | Unastar's join abilities depend on the game mode; no `default` player mode |
+| `/gamemode` | `default` puts the player in the configured mode instead of keeping it on `default` | No `default` player mode |
 | `/weather`, `/toggledownfall` | State, client events and the fading levels `/weather query` reports; no natural cycle, durations do not count down, no gameplay effect | Weather is not simulated |
-| `/setworldspawn`, `/scoreboard`, `/tickingarea`, `/structure`, `/mobevent` | The world spawn, objectives and scores, ticking areas, structures and mob event switches are not saved with the world (players' spawn points, tags and recipes, and mobs' tags, are) | No level-data store yet |
+| `/setworldspawn` | New players stand in the world spawn block; BDS's `spawnRadius` spread is not applied | Not measured |
 | `/scoreboard` | `belowname` sends no score actor data | Not built |
 | `/tickingarea` | Areas do not keep their chunks loaded or ticking | Chunk loading follows players only |
 | `/fill`, `/clone`, `/structure` | One `UpdateBlock` per block instead of `UpdateSubChunkBlocks`; `/clone` copies no block-entity data; `/structure` neither turns block states with the box nor saves block entities or entities | Block update path |
@@ -949,8 +986,9 @@ copied on purpose are in `docs/quirks/bds.md`. Known differences from BDS:
 | `/replaceitem` | No armour equip sound; armour and offhand changes resend the whole inventory | No equip-sound table |
 | `/mobevent`, `/scriptevent` | Switches and events are kept or acknowledged but nothing acts on them | No mob events or behaviour-pack scripts |
 | `/aimassist` | `set` always answers that the camera type is unsupported | The client's camera type is not tracked |
+| `/place`, `/locate` | `/place` answers only an unknown structure name; `/locate` finds no structure in flat and void worlds; placing, structure search in generated terrain and biome search answer "not implemented" | No command-driven placement; BDS's search order is not measured |
+| `/script`, `/wsserver`, `/reloadconfig`, `/reloadpacketlimitconfig` | Answer as BDS without script packs; `script diagnostics stopcapture` answers "not implemented"; no websocket connection is made | No script runtime or websocket client |
 | `/dialogue`, `/gametest` | Answer as BDS does for a world without NPC dialogue or GameTests | No NPC dialogue; no behaviour-pack scripts |
-| `/loot` | An unquoted table path with a `/` is read whole; BDS answers a syntax error at the `/` | Shared string lexing |
 | `/tellraw`, `/titleraw` | A malformed JSON message's syntax error names another token | Unastar parses JSON in one piece |
 | `/help` | Lists the operator listing for the console too | Owner-only usage lines were not captured |
 | Item names in feedback | Flattened block items without their own language key use the title-cased identifier ("Red Wool") | Block names are measured as translation keys only |
@@ -1098,10 +1136,13 @@ moves, breaks or holds is measured (`unastar_data::pistons`). Block actors move 
 blocks; clients get the `PistonArm` and `MovingBlock` actors. Actors are not pushed yet.
 
 Explosions (`server/game/explosion.rs`) break blocks along 1352 rays, drop every block they
-break and hurt actors by distance and exposure, compared with BDS by distribution
-(`explosion/tests.rs`, `crates/unastar-data/data/measured/explosions/`). Power primes TNT in
-the circuit update; the primed TNT (`minecraft:explode`, `entity/mob/combat/explode.rs`)
-explodes 81 ticks later a sixteenth of its height above its feet.
+break (and what a broken container held) and hurt and push actors by distance and exposure,
+compared with BDS (`explosion/tests.rs`, `crates/unastar-data/data/measured/explosions/`): the
+blocks by distribution, each hurt and push exactly. The rays and lines of sight of one explosion
+read each cell around it once (`explosion/cells.rs`). Power primes TNT in the circuit update; the
+primed TNT (`minecraft:explode`, `entity/mob/combat/explode.rs`) explodes 81 ticks later a
+sixteenth of its height above its feet. With the `tntExplodes` game rule off, players, power and
+explosions leave TNT blocks standing.
 
 Liquids (`server/game/liquids/`) flow like BDS 1.26.51, tick by tick (`liquids/tests.rs`
 replays the cells of `crates/unastar-data/data/measured/liquids/`; decision
@@ -1223,7 +1264,8 @@ scenarios); "public reference" rows are not measured yet and are listed in
 | `/enchant` on spears | done | BDS command capture (`item/spear_enchant_tests.rs`) |
 | Armour wear when hurt (`max(1, floor(damage/4))` per piece with armour points; the elytra never) | done | BDS armour-wear sweep (`entity/player_life/tests/hurt.rs`) |
 | Grid repair (multi recipe `...0001`) | not done | BDS advertises it; result rule unmeasured |
-| Hoe, shovel, axe (strip, wax off, scrape), shears on pumpkins, fire charges | done | public reference; sound names unmeasured |
+| Hoe, shovel, axe (strip, wax off, scrape), honeycomb on copper, shears on pumpkins: blocks, sounds, level events, drops, arm swing, wear, corrections and resent inventory | done | BDS tool-use capture (`server/game/item_use/tool_use_tests.rs`); copper doors (both halves change) and trapdoors while sneaking not measured, copper chests and golem statues left alone |
+| Fire charges on blocks | done | public reference; not measured |
 | Flint and steel: the click corrections, update, `ignite` position, relit campfire actor data and wear (no slot update) | done | BDS capture (`server/game/item_use/flint_tests.rs`) |
 | Placed containers announced with actor data: chests, ender chests and barrels, not furnaces or hoppers | done | BDS capture (`server/game/containers/tests.rs`) |
 | Bone meal on crops, stems, berry bushes and grass | done | public reference; saplings (tree features) and flowers not done |
@@ -1265,7 +1307,28 @@ of `docs/quirks/bds.md`.
 | Knockback: half the victim's velocity kept, netherite resistance, the sprint and Knockback second push | done | sweep; the victim's velocity is the one its client reported (no server-side player simulation yet) |
 | Feedback: `SetLastHurtBy`, crit and magic-crit `Animate`, the attack sound a tick later to all but the attacker | done | sweep |
 | Order: attacks after their player's input of the tick, and different players' attacks in one tick | not done | needs packets applied in BDS's order (decision 0045); ignored tests |
-| Shields, thrown tridents, mace smash, totems | not done | not measured |
+| Shields and totems of undying | partial | BDS shield and totem captures of `/damage` hits (`server/game/item_use/shield_totem_tests.rs`); a player's blocked hit is not measured; open points in the `minecraft:shield` and `minecraft:totem_of_undying` rows of `docs/parity/items.toml` |
+| Thrown tridents, mace smash | not done | not measured |
+
+### Sleeping
+
+`entity/player_life/sleep.rs` is beds: the click checks, lying down, waking, where a sleeper
+stands up, the night skip and a bed's respawn point. Evidence: five scripted `bds-sweep-client`
+captures of BDS 1.26.51 (`tools/bds-sweep/scripts/sleeping*.txt`, distilled by
+`tools/bds-sweep/sleeping_fixture.py` into `entity/player_life/testdata/bds-1.26.51-sleeping.json`),
+replayed by `entity/player_life/sleep/tests.rs`; the copied oddities are the "Player / sleeping"
+rows of `docs/quirks/bds.md`.
+
+| Behaviour | Status | Evidence |
+|---|---|---|
+| Click answers: occupied, too far, the respawn point, day (with rain and lightning darkening the sky), monsters | done | 55 clicks |
+| Lying down and waking: event, actor data, the stand-up search; waking when asked, at day and on damage | done | 17 stand-ups, 2 wakes by a command, actor data of the first sleep and wake |
+| Waking by a teleport, a broken bed or leaving (the bed freed, the player saved standing); a stopping server wakes everyone before it saves, and a click frees a bed a crash left occupied | done | not measured on BDS |
+| Lying down ends a sprint, sneak, swim or glide; the inputs from the bed still move the player's input tick on | done | not measured on BDS |
+| Night skip: as many sleepers as needed with 100 ticks each, `playersSleepingPercentage`, the clock to the next sunrise, the weather kept | done | 7 nights with one and two players; not measured: the weather with `doWeatherCycle` on, how the sleepers needed round (up here), and adventure and spectator players (not counted here) |
+| Respawn at a bed's point; `tile.bed.notValid` once the bed is gone, looked up after its column is loaded | done | death after a bed click |
+| Respawn screen (`entity/player_life/respawn.rs`): searching at the death position, then one answer to the client's request (searching at the point's block or `(0, 32767, 0)`, ready-to-spawn) with the respawn, also with `doImmediateRespawn` | done | six deaths (`scripts/respawn.txt`, `testdata/bds-1.26.51-respawn.json`, `player_life/tests/respawn_screen.rs`); BDS's second search for a dead bed's point and its spread around the world spawn are not copied |
+| A blocked respawn point moves the player up to the first free block, looked up after its column is loaded | done | one death, with two full stone blocks in a `/spawnpoint` point; slabs, liquids and bed points not measured |
 
 
 ## Plugin Isolation
@@ -1361,6 +1424,24 @@ state; the same happens when its items don't resolve. When `players.save_previou
 enabled, saves also update the per-player TOML position used by spawn rules.
 Spawn rules retain their ordering and only use saved positions in the current
 dimension.
+
+Level data is kept as BDS 1.26.51 keeps it (`src/storage/level/`,
+`src/world/level_data.rs`): `worlds/default/level.dat` (clock, tick count,
+game rules, world spawn, weather, difficulty, and every BDS setting unastar
+does not use, written back as read) and the world database's `scoreboard`,
+`mobevents`, `WorldClocks`, `tickingarea_<uuid>` and `structuretemplate_<name>`
+records (BlazeDB keeps the records in a checked side file). It loads before
+players join and saves at shutdown after the chunks. Like BDS with
+`server.properties`, the configured difficulty applies at every start. Players
+keep their scores through leaving and restarts (their record's `unique_id`),
+and saved mobs through unloading. An unreadable `level.dat`, `scoreboard`,
+`mobevents` or `WorldClocks` stops the start and is left as it is; an
+unreadable ticking area or structure record is skipped and kept. A world BDS
+saved opens with its settings, and BDS opens one unastar saved
+(`src/world/level_data/tests.rs` against
+`tests/fixtures/bds_1_26_51_level_data.json`, from
+`tools/bds-sweep/level_data.py`).
+
 
 Mobs are saved as Bedrock actor records with their chunk (`src/entity/mob/persistence`); the zombie
 classes' random spawn bonuses (a knockback resistance, and for about a third of them a raised follow

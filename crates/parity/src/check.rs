@@ -100,11 +100,30 @@ pub(crate) fn validate_entry(root: &Path, entry: &Entry, files: &mut TestFiles) 
             problems.push(problem);
         }
     }
+    if !entry.provisional.is_empty()
+        && matches!(
+            entry.status,
+            Status::Missing | Status::Verified | Status::NotApplicable
+        )
+    {
+        problems.push(format!(
+            "`{}` cannot have `provisional` values: they mark behaviour that exists but whose \
+             vanilla value is not measured",
+            entry.status.as_str()
+        ));
+    }
+    if entry.provisional.iter().any(|item| item.trim().is_empty()) {
+        problems.push("`provisional` has a blank item".to_owned());
+    }
+    let provisional = entry.provisional.iter().map(|item| ("provisional", item));
     for (field, text) in [
         ("gaps", &entry.gaps),
         ("notes", &entry.notes),
         ("evidence", &entry.evidence),
-    ] {
+    ]
+    .into_iter()
+    .chain(provisional)
+    {
         if let Some(pattern) = forbidden_provenance(text) {
             problems.push(format!(
                 "`{field}` contains `{pattern}`; describe behaviour, not engine internals"
@@ -408,6 +427,43 @@ mod tests {
         );
         let missing = files.resolve(&root, "tests/b.rs::plain_test").unwrap_err();
         assert!(missing.contains("does not exist"), "{missing}");
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn provisional_values_fit_only_partial_and_done_rows() {
+        let root = scratch("provisional");
+        write(&root, "tests/a.rs", TESTS);
+        let problems = |status: Status, item: &str| {
+            let entry = Entry {
+                owner: "blocks".to_owned(),
+                tests: vec!["tests/a.rs::plain_test".to_owned()],
+                gaps: "one".to_owned(),
+                notes: "why".to_owned(),
+                provisional: vec![item.to_owned()],
+                ..entry(status)
+            };
+            validate_entry(&root, &entry, &mut TestFiles::default())
+        };
+        let ours = "the 4-block search radius is ours";
+        assert_eq!(problems(Status::Partial, ours), [""; 0]);
+        assert_eq!(problems(Status::Done, ours), [""; 0]);
+        for status in [Status::Missing, Status::Verified, Status::NotApplicable] {
+            assert!(
+                problems(status, ours)
+                    .iter()
+                    .any(|p| p.contains("cannot have `provisional` values")),
+                "{status:?}"
+            );
+        }
+        assert_eq!(
+            problems(Status::Done, " "),
+            ["`provisional` has a blank item"]
+        );
+        assert_eq!(
+            problems(Status::Done, "from FUN_1"),
+            ["`provisional` contains `fun_`; describe behaviour, not engine internals"]
+        );
         let _ = std::fs::remove_dir_all(root);
     }
 

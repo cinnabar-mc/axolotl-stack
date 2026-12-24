@@ -25,6 +25,7 @@ use serde_json::Value;
 use tokio::sync::mpsc::Receiver;
 
 use super::inventory::capture::decode;
+use super::test_support::tick_until_loaded;
 use crate::entity::PLAYER_EYE_HEIGHT;
 use crate::entity::components::{GameMode, HeldSlot, MainInventory, Rotation};
 use crate::entity::systems::BlockSource;
@@ -273,7 +274,10 @@ fn spawn(
 /// candle a candle cake drops (`candle_onto_candle_cake`,
 /// `candle_cake_empty_hand`, `lit_candle_cake_with_candle`) landed within
 /// the clicking player's reach as its pickup delay ran out for 5 of 59
-/// seeds tried, so a different case failed now and then.
+/// seeds tried, so a different case failed now and then. Seeding before the
+/// arena's columns loaded, with mobs spawning, did the same: the spawn cycle
+/// draws once per loaded chunk and tick, and how many of those pass depends
+/// on the machine.
 const ARENA_SEED: u64 = 1;
 
 impl Arena {
@@ -310,12 +314,23 @@ impl Arena {
             difficulty,
             ..ServerConfig::default()
         });
-        // Item drops pop with a random offset and velocity: a fixed seed
-        // keeps a case from depending on where a drop lands.
-        server
-            .ecs
-            .world_mut()
-            .insert_resource(crate::entity::EntityRandom::seeded(ARENA_SEED));
+        // The sweep world's rules (`SETUP` of `tools/bds-sweep/sweep.py`):
+        // grass under a case's blocks would otherwise turn to dirt, and
+        // spawn attempts would use up random numbers every tick.
+        {
+            let mut rules = server
+                .ecs
+                .world_mut()
+                .resource_mut::<crate::world::rules::GameRules>();
+            rules.do_mob_spawning = false;
+            rules.do_daylight_cycle = false;
+            rules
+                .set_value(
+                    "randomtickspeed",
+                    unastar_data::game_rules::GameRuleValue::Int(0),
+                )
+                .expect("randomtickspeed is a game rule");
+        }
         let (entity, rx) = spawn(&mut server, SESSION, "BDSSweep", feet);
         let watcher = case.get("watcher_packets").map(|_| {
             let spot = origin.as_dvec3() + dvec(&case["watcher"]);
@@ -329,26 +344,15 @@ impl Arena {
             watcher: None,
             watcher_rx: None,
         };
-        for _ in 0..40 {
-            if arena.world().block_at(origin).is_some() {
-                break;
-            }
-            arena.tick();
-        }
-        assert!(
-            arena.world().block_at(origin).is_some(),
-            "arena chunk loads"
-        );
-        // The sweep world ran with random ticks off (`tools/bds-sweep/sweep.py`):
-        // grass under a case's blocks would otherwise turn to dirt.
+        tick_until_loaded(&mut arena.server, &[origin], |server| {
+            server.tick();
+            arena.plugins.tick(server.ecs.world_mut());
+        });
+        // Item drops pop with a random offset and velocity: a fixed seed
+        // keeps a case from depending on where a drop lands.
         arena
             .world()
-            .resource_mut::<crate::world::rules::GameRules>()
-            .set_value(
-                "randomtickspeed",
-                unastar_data::game_rules::GameRuleValue::Int(0),
-            )
-            .expect("randomtickspeed is a game rule");
+            .insert_resource(crate::entity::EntityRandom::seeded(ARENA_SEED));
         // The superflat world BDS ran in, over the swept box.
         let registry = BlockRegistry::vanilla();
         let layer = |y: i32| {
@@ -392,6 +396,11 @@ impl Arena {
         arena.tick();
         arena.drain();
         arena.drain_watcher();
+        // The case starts from the same draws however many ticks the chunks
+        // took to load.
+        arena
+            .world()
+            .insert_resource(crate::entity::EntityRandom::seeded(ARENA_SEED));
         arena
     }
 
@@ -550,9 +559,6 @@ fn skipped(key: &str) -> Skip {
         // The banner stack BDS gives carries item user data unastar's stack
         // lacks, so the click does not name the held stack.
         _ if key.starts_with("banner_") => Skip { case: true, ..none },
-        // Lighting with flint and steel answers without the block corrections
-        // (item use on blocks, lane ITEMS).
-        _ if key.starts_with("flint_and_steel_on_") => Skip { case: true, ..none },
         // Cave vines get a random age, so the corrections differ too; the
         // ages are compared by distribution
         // (`placed_cave_vines_get_the_measured_ages`).

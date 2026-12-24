@@ -13,7 +13,9 @@ Format: MADR 4 (https://adr.github.io/madr/), template at `docs/decisions/templa
 1. Check existing records: `rg -n -i '<topic>' docs/decisions/`. If this changes an earlier
    decision, the new record says `supersedes: NNNN` and you set the old one's
    `status: superseded by NNNN` (the only edit ever made to an accepted record).
-2. Next number: the highest `docs/decisions/NNNN-*.md` + 1, zero-padded to 4 digits.
+2. Next number: the highest `docs/decisions/NNNN-*.md` + 1, zero-padded to 4 digits, unless a
+   coordinator reserved numbers for you. Open branches take numbers too: check them first with
+   `git ls-remote --heads origin` and `git ls-tree --name-only <branch> docs/decisions/`.
    File: `docs/decisions/NNNN-short-title-with-dashes.md`.
 3. Fill the template. Required: front matter (`status`, `date`, `decision-makers`), title as the
    decision itself ("Copy BDS behaviour exactly, quirks included"), **Context and Problem**,
