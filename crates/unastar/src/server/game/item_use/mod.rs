@@ -551,3 +551,5 @@ mod food_tests;
 mod tests;
 #[cfg(test)]
 mod throw_tests;
+#[cfg(test)]
+mod tool_use_tests;

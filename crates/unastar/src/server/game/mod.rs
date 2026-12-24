@@ -20,6 +20,7 @@ mod command_order_tests;
 mod command_tests;
 pub(crate) mod commands;
 mod containers;
+mod copper;
 pub mod durability;
 pub mod effects;
 pub mod elytra;
