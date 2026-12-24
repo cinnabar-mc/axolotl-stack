@@ -26,10 +26,12 @@ use jolyne::valentine::{InventoryContentPacket, McpePacket, McpePacketData};
 use unastar_data::blocks::StateValue;
 
 use crate::entity::components::{GameMode, MainInventory};
-use crate::item::enchant::durability_damage;
+use crate::item::enchant::{durability_damage, with_durability_damage};
 use crate::registry::BlockRegistry;
 use crate::server::game::capture_replay::{Record, Replay, records};
+use crate::server::game::durability::max_durability;
 use crate::world::block_entity::BlockEntity;
+use crate::world::rules::GameRules;
 
 const BDS: &str = include_str!("testdata/bds-tool-use.jsonl");
 const CASES: &str = include_str!("testdata/bds-tool-use-cases.json");
@@ -224,6 +226,8 @@ fn tools_used_on_blocks_answer_like_bds() {
     let cases: Vec<Case> = serde_json::from_str(CASES).unwrap();
     assert!(cases.len() > 60, "{}", cases.len());
     let mut h = Replay::new();
+    // As the script sets it.
+    h.world().resource_mut::<GameRules>().do_mob_spawning = false;
     let mut failures = Vec::new();
     for case in &cases {
         h.clear();
@@ -239,7 +243,14 @@ fn tools_used_on_blocks_answer_like_bds() {
             "creative" => GameMode::Creative,
             _ => GameMode::Survival,
         };
-        h.put(0, crate::item::test_support::stack(&case.item, case.count));
+        // The script's `/replaceitem` gives a tool with `Damage` 0, which the
+        // client names in its click: a refused click naming another stack
+        // would get the inventory back.
+        let mut stack = crate::item::test_support::stack(&case.item, case.count);
+        if max_durability(stack.item().unwrap()) > 0 {
+            stack = with_durability_damage(&stack, 0);
+        }
+        h.put(0, stack);
         h.select(0);
         for block in std::iter::once(&case.block).chain(&case.above) {
             crate::server::game::blocks::set_block(
