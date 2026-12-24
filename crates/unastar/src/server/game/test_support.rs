@@ -20,7 +20,7 @@ const LOAD_DEADLINE: Duration = Duration::from_secs(30);
 ///
 /// # Panics
 /// When a column has not loaded after 30 seconds.
-pub(super) fn tick_until_loaded(
+pub(crate) fn tick_until_loaded(
     server: &mut GameServer,
     blocks: &[IVec3],
     mut tick: impl FnMut(&mut GameServer),
