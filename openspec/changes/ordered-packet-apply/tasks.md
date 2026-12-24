@@ -68,7 +68,7 @@ Files: `server/game/packet_apply.rs`, `server/game/packet_order.rs`, `server/gam
 - [ ] 5.4 Remove `CommandOrder`, `run_early_commands`, `applied_before_commands` and `consolidate_domain_events`
 - [ ] 5.5 Un-ignore the replays in `packet_order_replay.rs` and the two ignored tests in `entity/player_life/tests/pvp.rs`. `an_attack_after_the_input_that_ends_the_sprint_is_a_plain_hit` sends no input after its attack, so the attack would stay held: give the test one more input and tick
 - [ ] 5.6 `command_order_tests.rs`: the BDS replay stays green; `a_command_sent_after_an_input_waits_for_it` follows the capture from 2.2 (the network pass applies the command first, the opposite of what it asserts today)
-- [ ] 5.7 Send players' health in `PlayerOrder` too: BDS sent the later joiner's first in 39 of 40 mutual trials, while `sync_player_attributes` follows the ECS query order. The four mutual and two kill replays compare that order. File: `entity/player_life/` where `sync_player_attributes` lives
+- [ ] 5.7 Send players' health in `PlayerOrder` too: BDS sent the later joiner's first in 39 of 40 mutual trials, while `sync_player_attributes` follows the ECS query order. The four mutual and two kill replays compare that order. File: `server/game/attributes.rs`
 - [ ] 5.8 Quirk rows from "Planned" to "Copied"; `docs/parity/systems.toml` (`player.combat`, `player.movement` tests, with their owners), then `cargo run -p parity -- generate` and `-- check`
 
 ## 6. Replace the session rotation and close the change (needs 5)
