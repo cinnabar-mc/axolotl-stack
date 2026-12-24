@@ -3,7 +3,9 @@
 //! Weather is not simulated: there is no natural weather cycle (the
 //! `doWeatherCycle` rule changes nothing), a set duration is recorded but
 //! never counts down, and rain does not darken the sky, put out fires or
-//! fill cauldrons. Clients render it from the `LevelEvent`s BDS sends.
+//! fill cauldrons. It does count as water for the mobs it falls on (the
+//! `in_contact_with_water` filter, `mob::events`). Clients render it from the
+//! `LevelEvent`s BDS sends.
 
 use bevy_ecs::prelude::*;
 use jolyne::valentine::LevelEventPacket;
@@ -68,6 +70,24 @@ impl Weather {
     }
 }
 
+/// Sets the weather and starts its levels fading towards it.
+pub fn set_weather(world: &mut World, weather: Weather) {
+    let now = world
+        .get_resource::<crate::ecs::TickCounter>()
+        .map_or(0, |tick| tick.current);
+    world.insert_resource(weather);
+    world
+        .get_resource_or_insert_with(WeatherLevels::default)
+        .retarget(now, weather.state);
+}
+
+/// The rain level from which rain falls on actors. BDS 1.26.51 first hurt an
+/// enderman 19 ticks after `/weather rain` (`sweep.py enderman --items rain`),
+/// so the bound lies between the levels 18 and 19 ticks after it.
+/// Provisional while rain fades out: BDS still hurt 29 ticks after
+/// `/weather clear`, and when it stops is not measured.
+const RAIN_FALLS_LEVEL: f32 = 0.185;
+
 /// How far rain and lightning have faded in or out.
 ///
 /// Measured on BDS 1.26.51: `/weather query` reports these levels, not the
@@ -106,6 +126,11 @@ impl WeatherLevels {
         )
     }
 
+    /// Whether rain falls at `tick` (see [`RAIN_FALLS_LEVEL`]).
+    pub fn rain_falls(&self, tick: u64) -> bool {
+        self.at(tick).0 >= RAIN_FALLS_LEVEL
+    }
+
     /// Starts fading towards `state` at `tick`.
     pub fn retarget(&mut self, tick: u64, state: WeatherState) {
         let (rain, lightning) = self.at(tick);
@@ -124,6 +149,19 @@ impl WeatherLevels {
                 0.0
             },
         };
+    }
+
+    /// Levels held at `rain` and `lightning` from `tick` on (tests that
+    /// recreate a capture's weather mid-fade).
+    #[cfg(test)]
+    pub(crate) fn holding(tick: u64, rain: f32, lightning: f32) -> Self {
+        Self {
+            rain,
+            lightning,
+            since_tick: tick,
+            rain_target: rain,
+            lightning_target: lightning,
+        }
     }
 
     /// Levels a saved world had (`rainLevel`, `lightningLevel`), moving from

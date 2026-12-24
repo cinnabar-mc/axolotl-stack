@@ -120,8 +120,10 @@ UNASTAR_BDS_DIR=/path/to/bds/server cargo run -p parity -- generate   # also ref
 ```
 
 `parity diff [<rev>]` compares the working tree with the point where the branch left `<rev>` (default
-`origin/main`). Its "Weaker than before" list names rows that lost status, tests or evidence: put the output
-in the pull request, and read it after every merge, because that is how a bad conflict resolution shows.
+`origin/main`). Its "Weaker than before" list names rows that were removed or lost status, a test or
+evidence. Put the output in the pull request. After a merge run it against both parents, `diff HEAD^1` and
+`diff HEAD^2`: a bad conflict resolution shows there, and `origin/main` alone would miss rows your own branch
+had raised.
 
 `parity check` fails when:
 

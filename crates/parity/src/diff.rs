@@ -2,8 +2,10 @@
 //!
 //! Compares the working tree's status files with those at the merge base of
 //! `rev` and `HEAD`, so only this branch's own movement shows. The output is
-//! Markdown for a pull request body: what moved, then what got weaker (a lower
-//! status, fewer tests, evidence gone), which is how a bad merge loses work.
+//! Markdown for a pull request body: what moved, then what got weaker (a row
+//! removed, a lower status, a test or evidence gone), which is how a bad merge
+//! loses work. After a merge, compare with each parent: `HEAD^1` shows what
+//! this branch lost, `HEAD^2` what the other side did.
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -19,15 +21,18 @@ use crate::status::{self, Entry, Status, StatusFile};
 const LIST_IDS_UP_TO: usize = 12;
 
 pub fn run(root: &Path, rev: &str) -> anyhow::Result<()> {
-    let base = git(root, &["merge-base", rev, "HEAD"])?
+    let base = git(root, &["merge-base", rev, "HEAD"])
         .with_context(|| format!("no merge base of `{rev}` and HEAD; is it fetched?"))?;
     let base = base.trim();
     let mut domains = Vec::new();
     for domain in Domain::ALL {
-        let spec = format!("{base}:docs/parity/{}.toml", domain.name());
-        let before = match git(root, &["show", &spec])? {
-            Some(text) => status::parse(&text).with_context(|| format!("parsing {spec}"))?,
-            None => StatusFile::new(),
+        let path = format!("docs/parity/{}.toml", domain.name());
+        let before = if git(root, &["ls-tree", "--name-only", base, "--", &path])?.is_empty() {
+            StatusFile::new()
+        } else {
+            let spec = format!("{base}:{path}");
+            status::parse(&git(root, &["show", &spec])?)
+                .with_context(|| format!("parsing {spec}"))?
         };
         domains.push((domain, before, status::load(&status::path(root, domain))?));
     }
@@ -35,8 +40,8 @@ pub fn run(root: &Path, rev: &str) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Standard output of a git command, or `None` when git reports failure.
-fn git(root: &Path, args: &[&str]) -> anyhow::Result<Option<String>> {
+/// Standard output of a git command.
+fn git(root: &Path, args: &[&str]) -> anyhow::Result<String> {
     let output = Command::new("git")
         .arg("-C")
         .arg(root)
@@ -44,12 +49,14 @@ fn git(root: &Path, args: &[&str]) -> anyhow::Result<Option<String>> {
         .output()
         .context("cannot run git")?;
     if !output.status.success() {
-        return Ok(None);
+        bail!(
+            "`git {}` failed: {}",
+            args.join(" "),
+            String::from_utf8_lossy(&output.stderr).trim()
+        );
     }
-    match String::from_utf8(output.stdout) {
-        Ok(text) => Ok(Some(text)),
-        Err(_) => bail!("`git {}` printed something that is not UTF-8", args[0]),
-    }
+    String::from_utf8(output.stdout)
+        .with_context(|| format!("`git {}` printed something that is not UTF-8", args[0]))
 }
 
 fn render(base: &str, domains: &[(Domain, StatusFile, StatusFile)]) -> String {
@@ -71,7 +78,16 @@ fn render(base: &str, domains: &[(Domain, StatusFile, StatusFile)]) -> String {
         }
         for (id, old) in before {
             match after.get(id) {
-                None => moves.entry((Some(old.status), None)).or_default().push(id),
+                None => {
+                    moves.entry((Some(old.status), None)).or_default().push(id);
+                    if old.status != Status::Missing {
+                        let _ = writeln!(
+                            weaker,
+                            "- {domain} `{id}`: {} row removed",
+                            old.status.as_str()
+                        );
+                    }
+                }
                 Some(new) => {
                     if let Some(loss) = loss(old, new) {
                         let _ = writeln!(weaker, "- {domain} `{id}`: {loss}");
@@ -128,8 +144,14 @@ fn loss(old: &Entry, new: &Entry) -> Option<String> {
     if rank(new.status) < rank(old.status) {
         losses.push(format!("{} → {}", old.status.as_str(), new.status.as_str()));
     }
-    if new.tests.len() < old.tests.len() {
-        losses.push(format!("tests {} → {}", old.tests.len(), new.tests.len()));
+    let gone: Vec<String> = old
+        .tests
+        .iter()
+        .filter(|test| !new.tests.contains(test))
+        .map(|test| format!("`{}`", test.rsplit("::").next().unwrap_or(test)))
+        .collect();
+    if !gone.is_empty() {
+        losses.push(format!("no longer cites {}", gone.join(", ")));
     }
     if evidence(old) && !evidence(new) {
         losses.push("evidence removed".to_owned());
@@ -176,6 +198,7 @@ mod tests {
             ("fewer", entry(Status::Done, 2, "none")),
             ("gone", entry(Status::Partial, 0, "")),
             ("same", entry(Status::Done, 1, "none")),
+            ("swapped", entry(Status::Done, 1, "none")),
         ]);
         let after = file(&[
             ("a", entry(Status::Done, 1, "none")),
@@ -184,6 +207,13 @@ mod tests {
             ("fewer", entry(Status::Done, 1, "none")),
             ("new", entry(Status::Missing, 0, "")),
             ("same", entry(Status::Done, 1, "none")),
+            (
+                "swapped",
+                Entry {
+                    tests: vec!["tests/a.rs::other".to_owned()],
+                    ..entry(Status::Done, 0, "none")
+                },
+            ),
         ]);
         assert_eq!(
             render("abc", &[(Domain::Blocks, before, after)]),
@@ -193,11 +223,23 @@ mod tests {
              - missing → done (2): `a`, `b`\n\
              - partial → (no row) (1): `gone`\n\
              - verified → done (1): `lower`\n\
-             - same status, entry edited: 1\n\n\
+             - same status, entry edited: 2\n\n\
              ### Weaker than before\n\nRestore each one, or say why it is right.\n\n\
-             - blocks `fewer`: tests 2 → 1\n\
-             - blocks `lower`: verified → done, evidence removed\n\n"
+             - blocks `fewer`: no longer cites `t1`\n\
+             - blocks `gone`: partial row removed\n\
+             - blocks `lower`: verified → done, evidence removed\n\
+             - blocks `swapped`: no longer cites `t0`\n\n"
         );
+    }
+
+    #[test]
+    fn a_git_failure_is_an_error_not_an_empty_file() {
+        let dir = std::env::temp_dir().join(format!("parity-diff-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let error = run(&dir, "no-such-revision").unwrap_err();
+        assert!(format!("{error:#}").contains("no merge base"), "{error:#}");
+        assert!(git(&dir, &["show", "HEAD:docs/parity/blocks.toml"]).is_err());
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

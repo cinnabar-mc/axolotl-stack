@@ -42,7 +42,7 @@ The catalog is the record of how far unastar is with every vanilla thing. Full f
    binary the coordinator names (`<main-checkout>/target/debug/parity --root . generate`).
 7. Commit the TOML and regenerated `PARITY.md` together with the code change.
 8. Run `cargo run -p parity -- diff` and put its output in the PR. After merging another branch in, run it
-   again: "Weaker than before" is what the merge lost. On a `PARITY.md` conflict take either side and
+   with `HEAD^1` and with `HEAD^2`: "Weaker than before" is what the merge lost from each side. On a `PARITY.md` conflict take either side and
    regenerate; resolve the `.toml` files row by row.
 
 If you copied odd BDS behaviour to get the row to `done`, also run the `log-quirk` skill.

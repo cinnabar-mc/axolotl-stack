@@ -20,12 +20,15 @@ import bds_runtime  # noqa: E402
 import breaking_fixture  # noqa: E402
 import combat_fixture  # noqa: E402
 import experience_table  # noqa: E402
+import items6_table  # noqa: E402
 import food_table  # noqa: E402
 import capture  # noqa: E402
 import commit_fixtures  # noqa: E402
 import commit_protocol_fixtures  # noqa: E402
 import effects_fixture  # noqa: E402
 import knockback_fixture  # noqa: E402
+import mob_fixture  # noqa: E402
+import sleeping_fixture  # noqa: E402
 import leveldb_read  # noqa: E402
 import native  # noqa: E402
 import pick_table  # noqa: E402
@@ -41,6 +44,7 @@ import scenarios  # noqa: E402
 import spawn_bonus_fixture  # noqa: E402
 import subchunk_fixture  # noqa: E402
 import subchunk_roundtrip  # noqa: E402
+import tool_use_fixture  # noqa: E402
 import summarize  # noqa: E402
 import sweep  # noqa: E402
 import unbreaking_table  # noqa: E402
@@ -452,6 +456,79 @@ class UnbreakingTable(unittest.TestCase):
     def test_broken_reads_an_empty_slot(self):
         self.assertTrue(unbreaking_table.broken('item: CerealizerNetworkItemStackDescriptorSerializedData { id: 0, '))
         self.assertFalse(unbreaking_table.broken('item: CerealizerNetworkItemStackDescriptorSerializedData { id: 7, '))
+
+
+class Items6Table(unittest.TestCase):
+    def test_food_counts_eats_and_effects_but_not_instant_heals(self):
+        dump = [
+            'TextPacket message: "[BDSSweep] items6 food chicken"',
+            'CompletedUsingItemPacket { used_item_id: 1 }',
+            'MobEffectPacket { event_id: Add, effect_id: 17, effect_amplifier: 0, effect_duration_ticks: 600 }',
+            'CompletedUsingItemPacket { used_item_id: 1 }',
+            'MobEffectPacket { event_id: Add, effect_id: 6, effect_amplifier: 10, effect_duration_ticks: 1 }',
+            'TextPacket message: "[BDSSweep] items6 shield front_1"',
+            'CompletedUsingItemPacket { used_item_id: 1 }',
+        ]
+        self.assertEqual(items6_table.food(dump), {'chicken': {'eats': 2, 'effects': {'17': 1}}})
+
+    def test_cases_run_from_opener_to_opener_and_stop_before_the_deaths(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            script = Path(tmp) / 'items-6-totem.txt'
+            script.write_text('\n'.join([
+                '10 /clear @s', '14 /say items6 totem offhand', '15 /damage @s 40 entity_attack',
+                '50 /clear @s', '54 /say items6 totem mainhand', '55 /damage @s 40 entity_attack',
+                '90 /clear @s', '94 /say items6 totem void', '95 /damage @s 40 void',
+            ]), encoding='utf-8')
+            cases = items6_table.cases(script, 'totem')
+        self.assertEqual(cases, [{'name': 'offhand', 'inputs': [10, 50]},
+                                 {'name': 'mainhand', 'inputs': [50, 90]}])
+
+
+class ToolUseFixture(unittest.TestCase):
+    SCRIPT = [
+        '10 /fill 1 -60 -1 3 -56 1 air', '12 /clear @s', '13 /gamemode creative @s',
+        '15 /replaceitem entity @s slot.hotbar 0 iron_axe', '18 use',
+        '23 /setblock 2 -60 0 oak_log ["pillar_axis"="x"]', '25 /setblock 2 -59 0 stone',
+        '27 /say tooluse case axe_log', '30 use-on 2 -60 0 4',
+        '42 /fill 1 -60 -1 3 -56 1 air', '45 /replaceitem entity @s slot.hotbar 0 honeycomb 4',
+        '50 /setblock 2 -60 0 rooted_dirt', '52 /say tooluse case refused', '55 use-on 2 -60 0 1',
+        '60 /say tooluse wear axe 3', '62 /setblock 2 -60 0 oak_log', '64 use-on 2 -60 0 1',
+        '66 /setblock 2 -60 0 oak_log', '68 use-on 2 -60 0 1', '70 /setblock 2 -60 0 oak_log', '72 use-on 2 -60 0 1',
+        '80 /say tooluse drops husk 0', '82 attack-named h0', '90 attack-named h1',
+    ]
+
+    def script(self, tmp):
+        path = Path(tmp) / 'tool-use.txt'
+        path.write_text('\n'.join(self.SCRIPT), encoding='utf-8')
+        return path
+
+    def test_cases_keep_the_setup_and_skip_refused_blocks(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cases = tool_use_fixture.cases(self.script(tmp))
+        self.assertEqual(cases, [{
+            'mode': 'creative', 'above': {'pos': [2, -59, 0], 'name': 'minecraft:stone', 'states': {}},
+            'item': 'minecraft:iron_axe', 'count': 1,
+            'block': {'pos': [2, -60, 0], 'name': 'minecraft:oak_log', 'states': {'pillar_axis': 'x'}},
+            'name': 'axe_log', 'inputs': [27, 42], 'face': 4,
+        }])
+
+    def test_table_counts_each_use_and_the_dropped_items(self):
+        def content(damage):
+            return ('s2c InventoryContentPacket InventoryContentPacket { container_id: 0, slots: [{ id: 301, '
+                    rf'user_data_buffer: b"\x03\x06\0Damage\x0{damage}\0\0\0" }}] }}')
+        dump = [
+            'TextPacket message: "[BDSSweep] tooluse wear axe 3"',
+            content(0), content(1), content(1),
+            'TextPacket message: "[BDSSweep] tooluse drops husk 0"',
+            'AddItemActorPacket { item: CerealizerNetworkItemStackDescriptorSerializedData { id: 857, '
+            r'user_data_buffer: b"\x03\x06\0Damage\x07\0\0\0" } }',
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            table = tool_use_fixture.table(self.script(tmp), dump)
+        # Three uses: two resends seen (worn 1 and 0); the one with no
+        # resend counts as unworn.
+        self.assertEqual(table['wear'], {'axe': {'3': {'uses': 3, 'worn': [2, 1, 0]}}})
+        self.assertEqual(table['drops'], {'husks': 2, 'items': [[857, 7]]})
 
 
 class PairCaptureTest(unittest.TestCase):
@@ -1282,6 +1359,44 @@ class PvpFixture(unittest.TestCase):
         self.assertEqual(inputs.by_tick[2][1], ['Sprinting'])
 
 
+class MobFixture(unittest.TestCase):
+    def test_teleports_carried_blocks_and_player_turns_are_kept(self):
+        def add(rid):
+            return {'name': 'AddActorPacket', 'packet': {
+                'target_runtime_id': {'actor_runtime_id': rid}, 'target_actor_id': {'actor_unique_id': -rid},
+                'actor_type': 'minecraft:enderman', 'actor_data': {'data': []}}}
+
+        rows = [
+            (0, add(2)),
+            (3, {'name': 'MoveActorDeltaPacket', 'packet': {'move_data': {
+                'actor_runtime_id': {'actor_runtime_id': 2}, 'force_move': True, 'ticks': 0,
+                'is_on_ground': True}}}),
+            (3, {'name': 'MoveActorDeltaPacket', 'packet': {'move_data': {
+                'actor_runtime_id': {'actor_runtime_id': 2}, 'force_move': False, 'ticks': 2,
+                'is_on_ground': True}}}),
+            (3, {'name': 'LevelEventGenericPacket', 'packet': {'event_id': 2023, '__ctd__': {'Count': 128}}}),
+            (3, {'name': 'LevelEventGenericPacket', 'packet': {'event_id': 9801, '__ctd__': {}}}),
+            (5, {'name': 'MobEquipmentPacket', 'packet': {
+                'target_runtime_id': {'actor_runtime_id': 2}, 'container_id': 0, 'slot': 0,
+                'item': {'id': 2, 'stacksize': 1, 'block_runtime_id': 77}}}),
+        ]
+        result = {'key': 'enderman|look-x', 'mob': 'minecraft:enderman', 'runtime_id': 2,
+                  'player_runtime_id': 1, 'first_tick': 0, 'damage': [],
+                  'spec': {'at': [1, 2, 3, 90], 'player': [0, 0, 0, 0], 'frozen': True, 'ticks': 9,
+                           'actions': [{'t': 10, 'commands': ['tp "BDSSweep" 0.5 -60 0.5 -86.000 -9.500',
+                                                              'tp @e[type=minecraft:enderman] 1 2 3 90 0']}]},
+                  'samples': [{'t': 0, 'player': {'pos': [0, 0, 0]}, 'mob': {'pos': [1, 2, 3], 'ground': True}}]}
+        item = mob_fixture.distil_events(result, rows, 'normal')
+        self.assertEqual(item['player_turns'], [{'t': 10, 'feet': [0.5, -60.0, 0.5], 'yaw': -86.0,
+                                                 'pitch': -9.5}])
+        events = [e for e in item['events'] if e['event'] != 'add']
+        self.assertEqual(events, [
+            {'t': 3, 'event': 'forced_move', 'ticks': 0, 'on_ground': True},
+            {'t': 3, 'event': 'level_event_generic', 'id': 2023, 'data': {'Count': 128}},
+            {'t': 5, 'event': 'equipment', 'container': 0, 'slot': 0, 'item': 2, 'count': 1, 'block': 77},
+        ])
+
+
 if __name__ == '__main__':
     unittest.main()
 
@@ -1447,3 +1562,24 @@ class RoundThree(unittest.TestCase):
         self.assertEqual(derived['cuts'], ['minecraft:stone'])
         # Ever lit: the dust on top popped later.
         self.assertEqual(derived['rows'], [['minecraft:acacia_trapdoor', {'open_bit': False}, True, False]])
+
+
+class SleepingFixtureTests(unittest.TestCase):
+    def test_sleeping_event_counts_decode_from_the_dumped_compound(self):
+        body = ('LevelEventGenericPacket { event_id: 9801, __ctd__: NbtCompoundBody(b"\x03\x0bableToSleep'
+                '\x02\x03\x14overworldPlayerCount\x04\x03\x13sleepingPlayerCount\x02\0") })')
+        self.assertEqual(sleeping_fixture.sleeping_event(body), [2, 1])
+
+    def test_actor_rows_keep_keys_types_and_values(self):
+        body = ('data: [DataItemEntry { id: 26, payload: DataItemBytePayload(DataItemBytePayload { type_: Byte, '
+                'value: 2 }) }, DataItemEntry { id: 28, payload: DataItemPosPayload(DataItemPosPayload { type_: Pos, '
+                'value: BlockPos { x: 2, y: -60, z: 0 } }) }, DataItemEntry { id: 133, payload: '
+                'DataItemVec3Payload(DataItemVec3Payload { type_: Vec3, value: Vec3 { x: 0.5, y: -58.37999, '
+                'z: 0.5 } }) }]')
+        self.assertEqual(sleeping_fixture.actor_rows(body), [
+            [26, 'byte', 2], [28, 'pos', [2, -60, 0]], [133, 'vec3', [0.5, -58.37999, 0.5]]])
+
+    def test_every_kept_click_names_a_use_on_line_of_its_script(self):
+        for name, scenarios in sleeping_fixture.SCENARIOS.items():
+            lines = sleeping_fixture.script_clicks(Path(__file__).resolve().parent / 'scripts' / f'{name}.txt')
+            self.assertTrue(set(scenarios) <= set(lines), name)

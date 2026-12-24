@@ -656,6 +656,54 @@ fn start_loads(
     budget
 }
 
+/// Where a column asked for with [`request_column`] is; the greater of two
+/// is what waiting for both comes to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum ColumnRequest {
+    /// In memory.
+    Loaded,
+    /// Being read or generated: ask again next tick.
+    Loading,
+    /// It cannot be read (logged by [`ColumnLoads::drain`]).
+    Failed,
+}
+
+/// Asks for the column at `pos` outside every player's view, for code that
+/// must read its blocks. The load runs in the background like the views' own;
+/// the column then stays in memory for the unload grace period
+/// ([`ChunkLoadConfig::unload_grace_ticks`]). A world without chunks has
+/// nothing to wait for.
+pub fn request_column(world: &mut World, pos: (i32, i32)) -> ColumnRequest {
+    if world
+        .get_resource::<ChunkManager>()
+        .is_none_or(|manager| manager.contains_coords(pos.0, pos.1))
+    {
+        return ColumnRequest::Loaded;
+    }
+    let ids = world.resource::<ChunkLoadConfig>().block_network_ids;
+    let stats = world.resource::<StreamStats>().clone();
+    world.resource_scope(|world, mut loads: Mut<ColumnLoads>| {
+        let manager = world.resource::<ChunkManager>();
+        match loads.state(pos) {
+            None => loads.start_read(pos, manager, ids, &stats),
+            Some(LoadState::Missing) => {
+                if !loads.start_generation(pos, manager, ids, &stats) {
+                    return ColumnRequest::Failed;
+                }
+            }
+            Some(LoadState::Failed) => return ColumnRequest::Failed,
+            Some(
+                LoadState::Reading
+                | LoadState::Generating
+                | LoadState::Ready
+                | LoadState::Saving
+                | LoadState::Held,
+            ) => {}
+        }
+        ColumnRequest::Loading
+    })
+}
+
 /// System: Handle ChunkRadius changes.
 /// When a player's chunk radius changes, update their loader; the publisher
 /// update follows from the loader's new radius.
