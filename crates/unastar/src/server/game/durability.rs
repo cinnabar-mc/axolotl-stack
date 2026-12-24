@@ -251,10 +251,26 @@ pub fn wear_armour(world: &mut World, player: Entity, damage: f32, cause: ActorD
 }
 
 /// The item break sound at the player.
-fn item_broke(world: &mut World, player: Entity) {
+pub(super) fn item_broke(world: &mut World, player: Entity) {
     if let Some(at) = world.get::<Position>(player).map(|p| p.0) {
         crate::entity::mob::net::sound::play_level_sound(world, Some(player), at, "break", -1);
     }
+}
+
+/// Whether `ours` of `n` and `theirs` of `m` can be the same share: their
+/// difference within four standard errors of the pooled share (sampled wear
+/// against a BDS sweep).
+#[cfg(test)]
+pub(crate) fn same_share(ours: u32, n: u32, theirs: u32, m: u32) -> bool {
+    let (ours, n, theirs, m) = (
+        f64::from(ours),
+        f64::from(n),
+        f64::from(theirs),
+        f64::from(m),
+    );
+    let pooled = (ours + theirs) / (n + m);
+    let error = (pooled * (1.0 - pooled) * (1.0 / n + 1.0 / m)).sqrt();
+    (ours / n - theirs / m).abs() <= 4.0 * error.max(1e-9)
 }
 
 #[cfg(test)]
@@ -414,20 +430,6 @@ mod tests {
 
     fn bds() -> BdsUnbreaking {
         serde_json::from_str(include_str!("durability/testdata/bds-unbreaking.json")).unwrap()
-    }
-
-    /// Whether `ours` of `n` and `theirs` of `m` can be the same share: their
-    /// difference within four standard errors of the pooled share.
-    fn same_share(ours: u32, n: u32, theirs: u32, m: u32) -> bool {
-        let (ours, n, theirs, m) = (
-            f64::from(ours),
-            f64::from(n),
-            f64::from(theirs),
-            f64::from(m),
-        );
-        let pooled = (ours + theirs) / (n + m);
-        let error = (pooled * (1.0 - pooled) * (1.0 / n + 1.0 / m)).sqrt();
-        (ours / n - theirs / m).abs() <= 4.0 * error.max(1e-9)
     }
 
     /// Unbreaking against the BDS sweeps, at levels 0-III, rolled from a

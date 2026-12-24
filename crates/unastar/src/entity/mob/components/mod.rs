@@ -17,6 +17,7 @@ pub mod angry;
 pub mod bandwidth;
 pub mod body;
 pub mod breeding;
+pub mod carry;
 pub mod color;
 pub mod common;
 pub mod damage_sensor;
@@ -30,6 +31,8 @@ pub mod hostile;
 pub mod hurt_on_condition;
 pub mod interact;
 pub mod knockback;
+pub mod leap;
+pub mod looked_at;
 pub mod loot;
 pub mod movement;
 pub mod ranged;
@@ -40,6 +43,7 @@ pub mod slime;
 pub mod spawn_entity;
 pub mod stats;
 pub mod target_triggers;
+pub mod teleport;
 pub mod transformation;
 pub mod variant;
 pub mod vex;
@@ -52,6 +56,7 @@ pub use ambient::AmbientSoundConfig;
 pub use bandwidth::{BandwidthOptimization, BandwidthValues};
 pub use body::{BreathableConfig, NameableConfig, Pushable};
 pub use breeding::{AgeableConfig, BreedableConfig, FeedEntry, OffspringConfig};
+pub use carry::{CarryBlocks, OffsetRange, PlaceBlockGoal, TakeBlockGoal};
 pub use color::{ActorColor, DyeableConfig};
 pub use common::{ItemMatcher, SelfEvent, insert, insert_infallible};
 pub use damage_sensor::{DamageSensorConfig, DealsDamageRule, SensorTrigger};
@@ -74,8 +79,10 @@ pub use interact::{
     InteractConfig, InteractParticle, Interaction, SpawnEggInteraction, SpawnItems,
 };
 pub use knockback::{KnockbackPower, KnockbackRules};
+pub use leap::LeapAtTargetGoal;
+pub use looked_at::LookedAtConfig;
 pub use loot::{ExperienceRewardConfig, LootConfig};
-pub use movement::{BasicMovementConfig, JumpConfig, WalkNavigationConfig};
+pub use movement::{AutoStepConfig, BasicMovementConfig, JumpConfig, WalkNavigationConfig};
 pub use ranged::{AvoidEntry, AvoidMobTypeGoal, RangedAttackGoal, ShooterConfig};
 pub use sensors::{EnvironmentSensorConfig, TargetNearbySensorConfig, TargetZone, Timer};
 pub use silverfish::{InfestedBlocks, MergeWithStoneGoal, WakeUpFriendsGoal};
@@ -85,6 +92,7 @@ pub use slime::{
 };
 pub use spawn_entity::{SpawnEntityConfig, SpawnEntityTimers, SpawnRule, SpawnTimer, Spawned};
 pub use target_triggers::{OnFriendlyAnger, OnTargetAcquired, OnTargetEscape, TargetTrigger};
+pub use teleport::TeleportConfig;
 pub use transformation::{TransformationConfig, TransformationDue};
 pub use vex::{ChargeAttackGoal, DamageOverTime};
 
@@ -168,11 +176,23 @@ pub const ACCEPTED_WITHOUT_BEHAVIOUR: &[(ActorComponent, &str)] = &[
     ),
     (
         ActorComponent::FreezingImmune,
-        "keeps powder snow from freezing the mob, and powder snow has no \n         freezing behaviour on the server: no actor freezes",
+        "keeps powder snow from freezing the mob, and powder snow has no \
+         freezing behaviour on the server: no actor freezes",
     ),
     (
         ActorComponent::FreezingVulnerable,
-        "makes freezing hurt the mob more, and powder snow has no freezing \n         behaviour on the server: no actor freezes",
+        "makes freezing hurt the mob more, and powder snow has no freezing \
+         behaviour on the server: no actor freezes",
+    ),
+    (
+        ActorComponent::Addrider,
+        "riding is not implemented: a spider jockey (one spider in a hundred, \
+         at night or underground) spawns without its skeleton rider",
+    ),
+    (
+        ActorComponent::BlockMovementSlowdownImmunity,
+        "no block slows a mob down on the server (cobwebs and sweet berry \
+         bushes have no movement effect), so there is nothing to be immune to",
     ),
     (
         ActorComponent::GameEventMovementTracking,
@@ -218,6 +238,8 @@ pub fn register_component_kinds(
     inert::<bodies::CanStandOnPowderSnow>(builder)?;
     inert::<bodies::FreezingImmune>(builder)?;
     inert::<bodies::FreezingVulnerable>(builder)?;
+    inert::<bodies::Addrider>(builder)?;
+    inert::<bodies::BlockMovementSlowdownImmunity>(builder)?;
     ranged::register_component_kinds(builder)?;
     hostile::register_component_kinds(builder)?;
     sensors::register_component_kinds(builder)?;
@@ -230,9 +252,13 @@ pub fn register_component_kinds(
     spawn_entity::register_component_kinds(builder, items)?;
     equipment::register_component_kinds(builder, items)?;
     knockback::register_component_kinds(builder)?;
+    leap::register_component_kinds(builder)?;
     variant::register_component_kinds(builder)?;
     target_triggers::register_component_kinds(builder)?;
     stats::register_component_kinds(builder)?;
+    teleport::register_component_kinds(builder)?;
+    looked_at::register_component_kinds(builder)?;
+    carry::register_component_kinds(builder)?;
     vex::register_component_kinds(builder)?;
     angry::register_component_kinds(builder)
 }

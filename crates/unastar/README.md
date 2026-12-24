@@ -704,13 +704,16 @@ they become (the measured table `unastar-data/data/measured/infested_blocks.json
 decision 0059), which faces and how soon by distribution over seeded runs,
 and the wake-up scan's order, range, cadence and stopping coin, the released
 silverfish's position and mobGriefing turning woken blocks back into stone.
-The creeper's fuse (`sweep.py creeper`, distilled by
+The creeper (`sweep.py creeper`, distilled by
 `tools/bds-sweep/creeper_fixture.py` into
-`src/entity/mob/ai/testdata/bds-1.26.51-creeper.json`) is measured; its
-`target_nearby_sensor` decision is replayed on the BDS positions by
-`src/entity/mob/tests/creeper.rs` (ranges between the collision boxes). The
-creeper spawns once `minecraft:explode` (blocks round 4) and
-`behavior.melee_attack` exist.
+`src/entity/mob/ai/testdata/bds-1.26.51-creeper.json`) is replayed by
+`src/entity/mob/tests/creeper.rs`: its walk in (`behavior.melee_attack`, which
+chases and never hits), the sensor lighting and putting out its fuse (ranges
+between the collision boxes; the sensor reads before the AI), the stop on the
+tick it lights, the hiss two ticks later, flint and steel, and the explosion
+30 ticks after the light at its feet (power 3, charged 6, no blocks without
+mobGriefing). A fuse burns in each of the actor's ticks and a new actor has
+none in the tick it spawned, so primed TNT keeps its 81 ticks.
 
 The slime and the magma cube (`sweep.py slime --client-capture`: calm hops of
 each size, attacks on a survival player, splits and floats, and
@@ -766,6 +769,18 @@ one held course, steered before its goals: no gravity, no block collision, a
 push of 0.05 × speed a tick at the point and half its velocity on arrival
 (`mob::ai::vex`, decision 0070). `behavior.charge_attack` hits after the move
 (`tick_charge_hits`), and `damage_over_time` hurts with no cause.
+
+The enderman (`sweep.py enderman --client-capture`, three rounds, distilled
+by `tools/bds-sweep/mob_fixture.py` into
+`src/entity/mob/ai/testdata/bds-1.26.51-enderman.json`;
+`docs/research/enderman-bds-1.26.51.md`) is replayed by
+`src/entity/mob/tests/enderman.rs`: its summon, the stare cone, aim point,
+timing and exemptions (`minecraft:looked_at`), teleports by distribution
+over seeded runs (the spawn-tick attempt, landings, the random rate in light,
+dark and shade, two attempts per hurt, arrow dodges, far targets, water and
+rain) and on the wire, which blocks it takes and how often, the carried block
+as its main-hand item (decision 0066) and putting it down, and its
+1.0625-block step.
 
 ### Measured item and falling-block motion
 
@@ -1120,10 +1135,13 @@ moves, breaks or holds is measured (`unastar_data::pistons`). Block actors move 
 blocks; clients get the `PistonArm` and `MovingBlock` actors. Actors are not pushed yet.
 
 Explosions (`server/game/explosion.rs`) break blocks along 1352 rays, drop every block they
-break and hurt actors by distance and exposure, compared with BDS by distribution
-(`explosion/tests.rs`, `crates/unastar-data/data/measured/explosions/`). Power primes TNT in
-the circuit update; the primed TNT (`minecraft:explode`, `entity/mob/combat/explode.rs`)
-explodes 81 ticks later a sixteenth of its height above its feet.
+break (and what a broken container held) and hurt and push actors by distance and exposure,
+compared with BDS (`explosion/tests.rs`, `crates/unastar-data/data/measured/explosions/`): the
+blocks by distribution, each hurt and push exactly. The rays and lines of sight of one explosion
+read each cell around it once (`explosion/cells.rs`). Power primes TNT in the circuit update; the
+primed TNT (`minecraft:explode`, `entity/mob/combat/explode.rs`) explodes 81 ticks later a
+sixteenth of its height above its feet. With the `tntExplodes` game rule off, players, power and
+explosions leave TNT blocks standing.
 
 Liquids (`server/game/liquids/`) flow like BDS 1.26.51, tick by tick (`liquids/tests.rs`
 replays the cells of `crates/unastar-data/data/measured/liquids/`; decision
@@ -1245,7 +1263,8 @@ scenarios); "public reference" rows are not measured yet and are listed in
 | `/enchant` on spears | done | BDS command capture (`item/spear_enchant_tests.rs`) |
 | Armour wear when hurt (`max(1, floor(damage/4))` per piece with armour points; the elytra never) | done | BDS armour-wear sweep (`entity/player_life/tests/hurt.rs`) |
 | Grid repair (multi recipe `...0001`) | not done | BDS advertises it; result rule unmeasured |
-| Hoe, shovel, axe (strip, wax off, scrape), shears on pumpkins, fire charges | done | public reference; sound names unmeasured |
+| Hoe, shovel, axe (strip, wax off, scrape), honeycomb on copper, shears on pumpkins: blocks, sounds, level events, drops, arm swing, wear, corrections and resent inventory | done | BDS tool-use capture (`server/game/item_use/tool_use_tests.rs`); copper doors (both halves change) and trapdoors while sneaking not measured, copper chests and golem statues left alone |
+| Fire charges on blocks | done | public reference; not measured |
 | Flint and steel: the click corrections, update, `ignite` position, relit campfire actor data and wear (no slot update) | done | BDS capture (`server/game/item_use/flint_tests.rs`) |
 | Placed containers announced with actor data: chests, ender chests and barrels, not furnaces or hoppers | done | BDS capture (`server/game/containers/tests.rs`) |
 | Bone meal on crops, stems, berry bushes and grass | done | public reference; saplings (tree features) and flowers not done |
@@ -1287,7 +1306,28 @@ of `docs/quirks/bds.md`.
 | Knockback: half the victim's velocity kept, netherite resistance, the sprint and Knockback second push | done | sweep; the victim's velocity is the one its client reported (no server-side player simulation yet) |
 | Feedback: `SetLastHurtBy`, crit and magic-crit `Animate`, the attack sound a tick later to all but the attacker | done | sweep |
 | Order: attacks after their player's input of the tick, and different players' attacks in one tick | not done | needs packets applied in BDS's order (decision 0045); ignored tests |
-| Shields, thrown tridents, mace smash, totems | not done | not measured |
+| Shields and totems of undying | partial | BDS shield and totem captures of `/damage` hits (`server/game/item_use/shield_totem_tests.rs`); a player's blocked hit is not measured; open points in the `minecraft:shield` and `minecraft:totem_of_undying` rows of `docs/parity/items.toml` |
+| Thrown tridents, mace smash | not done | not measured |
+
+### Sleeping
+
+`entity/player_life/sleep.rs` is beds: the click checks, lying down, waking, where a sleeper
+stands up, the night skip and a bed's respawn point. Evidence: five scripted `bds-sweep-client`
+captures of BDS 1.26.51 (`tools/bds-sweep/scripts/sleeping*.txt`, distilled by
+`tools/bds-sweep/sleeping_fixture.py` into `entity/player_life/testdata/bds-1.26.51-sleeping.json`),
+replayed by `entity/player_life/sleep/tests.rs`; the copied oddities are the "Player / sleeping"
+rows of `docs/quirks/bds.md`.
+
+| Behaviour | Status | Evidence |
+|---|---|---|
+| Click answers: occupied, too far, the respawn point, day (with rain and lightning darkening the sky), monsters | done | 55 clicks |
+| Lying down and waking: event, actor data, the stand-up search; waking when asked, at day and on damage | done | 17 stand-ups, 2 wakes by a command, actor data of the first sleep and wake |
+| Waking by a teleport, a broken bed or leaving (the bed freed, the player saved standing); a stopping server wakes everyone before it saves, and a click frees a bed a crash left occupied | done | not measured on BDS |
+| Lying down ends a sprint, sneak, swim or glide; the inputs from the bed still move the player's input tick on | done | not measured on BDS |
+| Night skip: as many sleepers as needed with 100 ticks each, `playersSleepingPercentage`, the clock to the next sunrise, the weather kept | done | 7 nights with one and two players; not measured: the weather with `doWeatherCycle` on, how the sleepers needed round (up here), and adventure and spectator players (not counted here) |
+| Respawn at a bed's point; `tile.bed.notValid` once the bed is gone, looked up after its column is loaded | done | death after a bed click |
+| Respawn screen (`entity/player_life/respawn.rs`): searching at the death position, then one answer to the client's request (searching at the point's block or `(0, 32767, 0)`, ready-to-spawn) with the respawn, also with `doImmediateRespawn` | done | six deaths (`scripts/respawn.txt`, `testdata/bds-1.26.51-respawn.json`, `player_life/tests/respawn_screen.rs`); BDS's second search for a dead bed's point and its spread around the world spawn are not copied |
+| A blocked respawn point moves the player up to the first free block, looked up after its column is loaded | done | one death, with two full stone blocks in a `/spawnpoint` point; slabs, liquids and bed points not measured |
 
 
 ## Plugin Isolation

@@ -814,6 +814,103 @@ fn breaking_a_furnace_drops_whole_stacks() {
     });
 }
 
+/// An explosion of `power` in the middle of the block at `pos`.
+fn explode_at(world: &mut World, pos: IVec3, power: f32) {
+    use crate::server::game::explosion::{Blast, explode};
+    let blast = Blast {
+        power,
+        ..crate::server::game::respawn_anchor::anchor_blast(pos)
+    };
+    explode(world, &blast);
+}
+
+/// How many of `item` lie around.
+fn lying(world: &mut World, item: &str) -> u32 {
+    world
+        .query::<&ItemEntityStack>()
+        .iter(world)
+        .filter(|stack| stack.0.item_id() == item)
+        .map(|stack| u32::from(stack.0.count))
+        .sum()
+}
+
+#[test]
+fn an_explosion_closes_containers_and_drops_all_they_hold() {
+    with_world(GameMode::Creative, |h| {
+        let chest = IVec3::new(3, 64, 5);
+        let holders = [
+            (chest, "minecraft:chest", "minecraft:diamond"),
+            (
+                IVec3::new(7, 64, 5),
+                "minecraft:furnace",
+                "minecraft:iron_ingot",
+            ),
+            (
+                IVec3::new(5, 64, 3),
+                "minecraft:barrel",
+                "minecraft:emerald",
+            ),
+        ];
+        for (pos, name, item) in holders {
+            if name == "minecraft:barrel" {
+                h.place(pos, name, &[]);
+            } else {
+                h.place(pos, name, &[north()]);
+            }
+            container_mut(h.world(), pos)
+                .unwrap()
+                .items
+                .set_item(1, stack(item, 40).into_slot())
+                .unwrap();
+        }
+        h.open(chest);
+        explode_at(h.world(), IVec3::new(5, 64, 5), 5.0);
+        let player = h.player;
+        assert_eq!(
+            h.world().get::<ContainerWindows>(player).unwrap().screen(),
+            ScreenKind::None
+        );
+        for (pos, name, item) in holders {
+            assert_ne!(h.block_name(pos), name, "broken");
+            assert_eq!(lying(h.world(), item), 40, "{name}");
+        }
+    });
+}
+
+#[test]
+fn an_explosion_breaking_half_a_double_chest_unpairs_the_other() {
+    with_world(GameMode::Creative, |h| {
+        let far = IVec3::new(2, 64, 2);
+        let near = IVec3::new(3, 64, 2);
+        for pos in [far, near] {
+            h.place(pos, "minecraft:chest", &[north()]);
+        }
+        assert!(h.saved(far).pair.is_some());
+        for (pos, item) in [(far, "minecraft:diamond"), (near, "minecraft:emerald")] {
+            container_mut(h.world(), pos)
+                .unwrap()
+                .items
+                .set_item(3, stack(item, 5).into_slot())
+                .unwrap();
+        }
+        h.open(far);
+        // Strong enough for the near half, too weak to reach through it.
+        explode_at(h.world(), IVec3::new(4, 64, 2), 2.0);
+        assert_ne!(h.block_name(near), "minecraft:chest");
+        assert_eq!(h.block_name(far), "minecraft:chest");
+        let player = h.player;
+        assert_eq!(
+            h.world().get::<ContainerWindows>(player).unwrap().screen(),
+            ScreenKind::None
+        );
+        assert!(h.saved(far).pair.is_none());
+        assert_eq!(lying(h.world(), "minecraft:emerald"), 5);
+        assert_eq!(lying(h.world(), "minecraft:diamond"), 0);
+        let kept = h.saved(far);
+        assert_eq!(kept.items.item(3).unwrap().count, 5);
+    });
+}
+
 #[test]
 fn closing_the_window_ignores_ui_items_only_when_none_and_keeps_cursor_rule() {
     with_world(GameMode::Survival, |h| {

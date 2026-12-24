@@ -6,10 +6,59 @@ use glam::{DVec3, IVec3};
 use crate::entity::systems::physics::{BlockSource, collect_block_boxes};
 use crate::registry::collision::Aabb;
 
-/// Whether the segment `from`–`to` passes no block collision box. Blocks
-/// are visited along the segment (voxel traversal) and each block's boxes
-/// are tested against it; an unloaded block blocks sight.
+/// What a segment meets first along its way.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Sight {
+    /// No block collision box.
+    Clear,
+    /// A collision box of the block at this position.
+    Block(IVec3),
+    /// An unloaded block, which blocks sight.
+    Unloaded,
+}
+
+/// Whether the segment `from`–`to` passes no block collision box.
 pub fn can_see(blocks: &impl BlockSource, from: DVec3, to: DVec3) -> bool {
+    first_hit(blocks, from, to) == Sight::Clear
+}
+
+/// The first block whose collision boxes the segment `from`–`to` meets:
+/// blocks are visited along the segment (voxel traversal) and each block's
+/// boxes are tested against it.
+pub fn first_hit(blocks: &impl BlockSource, from: DVec3, to: DVec3) -> Sight {
+    let delta = to - from;
+    let mut boxes = Vec::new();
+    let mut hit = Sight::Unloaded;
+    let clear = segment_clear(from, to, |cell| {
+        boxes.clear();
+        if !cell_boxes(blocks, cell, &mut boxes) {
+            hit = Sight::Unloaded;
+            return true;
+        }
+        hit = Sight::Block(cell);
+        boxes.iter().any(|b| segment_hits(from, delta, b))
+    });
+    if clear { Sight::Clear } else { hit }
+}
+
+/// Append the collision boxes that reach into `cell` (a fence below it
+/// too); `false` when the cell is not loaded.
+pub(crate) fn cell_boxes(blocks: &impl BlockSource, cell: IVec3, out: &mut Vec<Aabb>) -> bool {
+    if blocks.block_at(cell).is_none() {
+        return false;
+    }
+    let min = cell.as_dvec3();
+    collect_block_boxes(blocks, Aabb::new(min, min + DVec3::ONE), out);
+    true
+}
+
+/// Whether `blocked` holds for none of the cells the segment `from`–`to`
+/// passes, asked in order from `from`.
+pub(crate) fn segment_clear(
+    from: DVec3,
+    to: DVec3,
+    mut blocked: impl FnMut(IVec3) -> bool,
+) -> bool {
     let delta = to - from;
     let length = delta.length();
     if !length.is_finite() {
@@ -43,15 +92,8 @@ pub fn can_see(blocks: &impl BlockSource, from: DVec3, to: DVec3) -> bool {
         (1.0 / delta.y).abs(),
         (1.0 / delta.z).abs(),
     );
-    let mut boxes = Vec::new();
     loop {
-        if blocks.block_at(cell).is_none() {
-            return false;
-        }
-        let min = cell.as_dvec3();
-        boxes.clear();
-        collect_block_boxes(blocks, Aabb::new(min, min + DVec3::ONE), &mut boxes);
-        if boxes.iter().any(|b| segment_hits(from, delta, b)) {
+        if blocked(cell) {
             return false;
         }
         if cell == end {
@@ -80,7 +122,7 @@ pub fn can_see(blocks: &impl BlockSource, from: DVec3, to: DVec3) -> bool {
 }
 
 /// Whether `from + t·delta`, `t ∈ [0, 1]`, enters `aabb` (slab test).
-fn segment_hits(from: DVec3, delta: DVec3, aabb: &Aabb) -> bool {
+pub(crate) fn segment_hits(from: DVec3, delta: DVec3, aabb: &Aabb) -> bool {
     let mut enter = 0.0f64;
     let mut exit = 1.0f64;
     for axis in 0..3 {
