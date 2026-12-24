@@ -26,6 +26,7 @@ use glam::IVec3;
 use jolyne::valentine::{LevelSoundEventPacket, McpePacket, Vec3};
 
 use super::block_actors;
+use super::item_use::on_block::is_fire_starter;
 use super::placement::Horizontal;
 use super::types::BlockRegistryResource;
 use crate::entity::components::Rotation;
@@ -267,6 +268,9 @@ fn button_ticks(entry: &BlockEntry) -> u64 {
 /// click (the click goes on to place what is held); `Some(false)` when it
 /// did (no block corrections follow).
 pub(crate) fn used(world: &mut World, player: Entity, pos: IVec3) -> Option<bool> {
+    if let Some(used) = super::respawn_anchor::used(world, player, pos) {
+        return Some(used);
+    }
     let (entry, state) = entry_at(world, pos)?;
     let id = entry.string_id.as_str();
     if entry.state_value(state, "door_hinge_bit").is_some() {
@@ -392,10 +396,19 @@ pub(crate) fn used(world: &mut World, player: Entity, pos: IVec3) -> Option<bool
         return Some(false);
     }
     // A cake loses a slice to any click but a candle onto a whole cake
-    // (which the placement turns into a candle cake), if the player may eat.
+    // (which the placement turns into a candle cake) and a fire starter on a
+    // candle cake, if the player may eat.
     if entry.block_id() == BlockId::CAKE || id.ends_with("candle_cake") {
         let whole = entry.state_value(state, "bite_counter") == Some(StateValue::Int(0));
-        if whole && held_id(world, player).is_some_and(|held| held.ends_with("candle")) {
+        let held = held_id(world, player);
+        if whole && held.as_deref().is_some_and(|held| held.ends_with("candle")) {
+            return None;
+        }
+        // Flint and steel and fire charges light a candle cake instead (BDS
+        // 1.26.51 `flint_and_steel_on_candle_cake`,
+        // `data/measured/candles/candles_lit.json`); on a plain cake they
+        // are not measured.
+        if entry.block_id() != BlockId::CAKE && held.as_deref().is_some_and(is_fire_starter) {
             return None;
         }
         if can_eat_cake(world, player) {

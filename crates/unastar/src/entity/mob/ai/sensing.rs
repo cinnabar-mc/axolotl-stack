@@ -27,9 +27,42 @@ pub fn can_see(blocks: &impl BlockSource, from: DVec3, to: DVec3) -> bool {
 /// boxes are tested against it.
 pub fn first_hit(blocks: &impl BlockSource, from: DVec3, to: DVec3) -> Sight {
     let delta = to - from;
+    let mut boxes = Vec::new();
+    let mut hit = Sight::Unloaded;
+    let clear = segment_clear(from, to, |cell| {
+        boxes.clear();
+        if !cell_boxes(blocks, cell, &mut boxes) {
+            hit = Sight::Unloaded;
+            return true;
+        }
+        hit = Sight::Block(cell);
+        boxes.iter().any(|b| segment_hits(from, delta, b))
+    });
+    if clear { Sight::Clear } else { hit }
+}
+
+/// Append the collision boxes that reach into `cell` (a fence below it
+/// too); `false` when the cell is not loaded.
+pub(crate) fn cell_boxes(blocks: &impl BlockSource, cell: IVec3, out: &mut Vec<Aabb>) -> bool {
+    if blocks.block_at(cell).is_none() {
+        return false;
+    }
+    let min = cell.as_dvec3();
+    collect_block_boxes(blocks, Aabb::new(min, min + DVec3::ONE), out);
+    true
+}
+
+/// Whether `blocked` holds for none of the cells the segment `from`–`to`
+/// passes, asked in order from `from`.
+pub(crate) fn segment_clear(
+    from: DVec3,
+    to: DVec3,
+    mut blocked: impl FnMut(IVec3) -> bool,
+) -> bool {
+    let delta = to - from;
     let length = delta.length();
     if !length.is_finite() {
-        return Sight::Unloaded;
+        return false;
     }
     let mut cell = from.floor().as_ivec3();
     let end = to.floor().as_ivec3();
@@ -59,35 +92,28 @@ pub fn first_hit(blocks: &impl BlockSource, from: DVec3, to: DVec3) -> Sight {
         (1.0 / delta.y).abs(),
         (1.0 / delta.z).abs(),
     );
-    let mut boxes = Vec::new();
     loop {
-        if blocks.block_at(cell).is_none() {
-            return Sight::Unloaded;
-        }
-        let min = cell.as_dvec3();
-        boxes.clear();
-        collect_block_boxes(blocks, Aabb::new(min, min + DVec3::ONE), &mut boxes);
-        if boxes.iter().any(|b| segment_hits(from, delta, b)) {
-            return Sight::Block(cell);
+        if blocked(cell) {
+            return false;
         }
         if cell == end {
-            return Sight::Clear;
+            return true;
         }
         if next.x <= next.y && next.x <= next.z {
             if next.x > 1.0 {
-                return Sight::Clear;
+                return true;
             }
             cell.x += step.x;
             next.x += width.x;
         } else if next.y <= next.z {
             if next.y > 1.0 {
-                return Sight::Clear;
+                return true;
             }
             cell.y += step.y;
             next.y += width.y;
         } else {
             if next.z > 1.0 {
-                return Sight::Clear;
+                return true;
             }
             cell.z += step.z;
             next.z += width.z;
@@ -96,7 +122,7 @@ pub fn first_hit(blocks: &impl BlockSource, from: DVec3, to: DVec3) -> Sight {
 }
 
 /// Whether `from + t·delta`, `t ∈ [0, 1]`, enters `aabb` (slab test).
-fn segment_hits(from: DVec3, delta: DVec3, aabb: &Aabb) -> bool {
+pub(crate) fn segment_hits(from: DVec3, delta: DVec3, aabb: &Aabb) -> bool {
     let mut enter = 0.0f64;
     let mut exit = 1.0f64;
     for axis in 0..3 {
