@@ -110,15 +110,9 @@ impl Pick {
     /// updates, and returns its position.
     pub(in crate::server::game::inventory) fn place(&mut self, block: &str) -> glam::IVec3 {
         use crate::server::game::blocks::{block_at, write_block};
+        use crate::server::game::test_support::tick_until_loaded;
         let at = glam::IVec3::new(2, 16, 0);
-        // The platform's chunks are generated on worker threads.
-        for _ in 0..400 {
-            if block_at(self.server.ecs.world(), (at.x, at.y, at.z)).is_some() {
-                break;
-            }
-            self.server.tick();
-            std::thread::sleep(std::time::Duration::from_millis(1));
-        }
+        tick_until_loaded(&mut self.server, &[at], |server| server.tick());
         let registry = crate::registry::BlockRegistry::vanilla();
         let world = self.server.ecs.world_mut();
         for (at, block) in [(at - glam::IVec3::Y, "minecraft:stone"), (at, block)] {
