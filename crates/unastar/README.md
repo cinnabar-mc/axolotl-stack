@@ -695,13 +695,16 @@ they become (the measured table `unastar-data/data/measured/infested_blocks.json
 decision 0059), which faces and how soon by distribution over seeded runs,
 and the wake-up scan's order, range, cadence and stopping coin, the released
 silverfish's position and mobGriefing turning woken blocks back into stone.
-The creeper's fuse (`sweep.py creeper`, distilled by
+The creeper (`sweep.py creeper`, distilled by
 `tools/bds-sweep/creeper_fixture.py` into
-`src/entity/mob/ai/testdata/bds-1.26.51-creeper.json`) is measured; its
-`target_nearby_sensor` decision is replayed on the BDS positions by
-`src/entity/mob/tests/creeper.rs` (ranges between the collision boxes). The
-creeper spawns once `minecraft:explode` (blocks round 4) and
-`behavior.melee_attack` exist.
+`src/entity/mob/ai/testdata/bds-1.26.51-creeper.json`) is replayed by
+`src/entity/mob/tests/creeper.rs`: its walk in (`behavior.melee_attack`, which
+chases and never hits), the sensor lighting and putting out its fuse (ranges
+between the collision boxes; the sensor reads before the AI), the stop on the
+tick it lights, the hiss two ticks later, flint and steel, and the explosion
+30 ticks after the light at its feet (power 3, charged 6, no blocks without
+mobGriefing). A fuse burns in each of the actor's ticks and a new actor has
+none in the tick it spawned, so primed TNT keeps its 81 ticks.
 
 The slime and the magma cube (`sweep.py slime --client-capture`: calm hops of
 each size, attacks on a survival player, splits and floats, and
@@ -1123,10 +1126,13 @@ moves, breaks or holds is measured (`unastar_data::pistons`). Block actors move 
 blocks; clients get the `PistonArm` and `MovingBlock` actors. Actors are not pushed yet.
 
 Explosions (`server/game/explosion.rs`) break blocks along 1352 rays, drop every block they
-break and hurt actors by distance and exposure, compared with BDS by distribution
-(`explosion/tests.rs`, `crates/unastar-data/data/measured/explosions/`). Power primes TNT in
-the circuit update; the primed TNT (`minecraft:explode`, `entity/mob/combat/explode.rs`)
-explodes 81 ticks later a sixteenth of its height above its feet.
+break (and what a broken container held) and hurt and push actors by distance and exposure,
+compared with BDS (`explosion/tests.rs`, `crates/unastar-data/data/measured/explosions/`): the
+blocks by distribution, each hurt and push exactly. The rays and lines of sight of one explosion
+read each cell around it once (`explosion/cells.rs`). Power primes TNT in the circuit update; the
+primed TNT (`minecraft:explode`, `entity/mob/combat/explode.rs`) explodes 81 ticks later a
+sixteenth of its height above its feet. With the `tntExplodes` game rule off, players, power and
+explosions leave TNT blocks standing.
 
 Liquids (`server/game/liquids/`) flow like BDS 1.26.51, tick by tick (`liquids/tests.rs`
 replays the cells of `crates/unastar-data/data/measured/liquids/`; decision
