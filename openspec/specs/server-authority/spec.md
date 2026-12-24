@@ -334,7 +334,7 @@ In the `bds` breaking mode, a player's `PlayerAuthInput`s that arrive in the sam
 Evidence: crates/unastar/src/server/game/blocks.rs (`apply_block_actions`, `MAX_WAITING_BLOCK_ACTIONS`), crates/unastar/src/server/game/blocks/breaking_tests.rs (`survival_breaking_answers_every_input_like_bds`: the burst scenario), [docs/quirks/bds.md](../../../docs/quirks/bds.md) (Blocks / mining: inputs are not held to server time)
 
 ### Requirement: Terrain stays within the transport's queue
-Chunk streaming SHALL keep the bytes the transport reports queued towards a player, plus sub-chunk answers queued within the last 45 ms, within 512 KiB, half of the RakNet session's 1 MiB reliable-queue limit. A sub-chunk request MUST be answered column by column while its answers fit (one answer always goes out when nothing is queued); the rest MUST wait for a later tick in request order. No new column MUST be sent while the budget is full. A sub-chunk in the player's view MUST wait at most once however often it is named, and sub-chunks outside the view or the world MUST NOT wait. A tick MUST answer at most 16,384 waiting or new sub-chunks per player, and at most 16,384 repeats and refusals, dropping the rest of those.
+Chunk streaming SHALL keep the bytes the transport reports queued towards a player, plus sub-chunk answers queued within the last 45 ms, within 512 KiB, half of the RakNet session's 1 MiB reliable-queue limit. A sub-chunk request MUST be answered column by column while its answers fit (one answer always goes out when nothing is queued); the rest MUST wait for a later tick in request order. No new column MUST be sent while the budget is full.
 
 #### Scenario: Respawn into a stored view
 - **WHEN** a player respawns or teleports 3000 blocks into a stored radius-12 view
@@ -344,11 +344,16 @@ Chunk streaming SHALL keep the bytes the transport reports queued towards a play
 - **WHEN** the transport reports half the budget queued and an answer of more than the other half is due
 - **THEN** that answer waits; once the transport reports the queue drained, it goes out
 
+Evidence: crates/unastar/src/world/ecs/streaming.rs (`SendWindow::may_answer`, `SendWindow::may_send`, tests `answers_wait_while_the_transport_holds_the_byte_budget`, `no_new_columns_while_the_transport_is_full`), crates/unastar/tests/stream_respawn.rs (`respawn_and_teleport_into_a_stored_view_stay_under_the_session_queue_limit`), [docs/quirks/bds.md](../../../docs/quirks/bds.md) (World / chunk streaming)
+
+### Requirement: Sub-chunk requests are bounded per player
+A sub-chunk in the player's view SHALL wait at most once however often it is named, and sub-chunks outside the view or the world MUST NOT wait. A tick MUST answer at most 16,384 waiting or new sub-chunks per player, and at most 16,384 repeats and refusals, dropping the rest of those.
+
 #### Scenario: A flood of sub-chunk requests
 - **WHEN** one request names a sub-chunk 131,072 times, in the player's view or outside it
 - **THEN** the tick answers at most 16,384 of the copies, none of them waits, and the player's next request is still answered
 
-Evidence: crates/unastar/src/world/ecs/streaming.rs (`SendWindow::may_answer`, `SendWindow::may_send`, tests `answers_wait_while_the_transport_holds_the_byte_budget`, `no_new_columns_while_the_transport_is_full`), crates/unastar/src/server/game/chunks.rs (`take_wanted`, `handle_subchunk_request`, tests `one_request_cannot_ask_for_more_than_a_tick_answers`, `a_flooding_client_is_answered_and_its_queue_stays_within_its_view`), crates/unastar/tests/stream_respawn.rs (`respawn_and_teleport_into_a_stored_view_stay_under_the_session_queue_limit`), [docs/quirks/bds.md](../../../docs/quirks/bds.md) (World / chunk streaming)
+Evidence: crates/unastar/src/server/game/chunks.rs (`take_wanted`, `handle_subchunk_request`, tests `one_request_cannot_ask_for_more_than_a_tick_answers`, `a_flooding_client_is_answered_and_its_queue_stays_within_its_view`)
 
 ### Requirement: Chunk sends are clocked by acknowledgements
 Chunk streaming SHALL apply no per-tick count. Each player MUST have a send window of `LevelChunk`s not yet acknowledged by an answered `SubChunkRequest`: it starts at 128, grows by one per acknowledgement within 400 ms up to 256, halves (at most once per 400 ms, never below 8) when acknowledgements come later, and stops counting a column after 3 s. A single `SubChunk` packet MUST carry about 128 KiB of answers at most.

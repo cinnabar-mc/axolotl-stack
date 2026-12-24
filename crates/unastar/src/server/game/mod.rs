@@ -20,6 +20,7 @@ mod command_order_tests;
 mod command_tests;
 pub(crate) mod commands;
 mod containers;
+mod copper;
 pub mod durability;
 pub mod effects;
 pub mod elytra;
@@ -51,10 +52,11 @@ mod placement_capture_tests;
 mod plugins;
 pub(crate) mod random_ticks;
 pub(crate) mod redstone;
+pub(crate) mod respawn_anchor;
 pub(crate) mod roster;
 pub(crate) mod signs;
 #[cfg(test)]
-mod test_support;
+pub(crate) mod test_support;
 pub mod types;
 
 use bevy_ecs::prelude::*;
@@ -518,6 +520,16 @@ impl GameServer {
                 .in_set(PacketApplySet)
                 .after(movement::apply_movement),
         );
+        // The sneak a shield needs counts this tick's input before any hit
+        // of the tick: players' attacks and `/damage` (`run_commands`, after
+        // them) here, mobs and projectiles in the later sets.
+        ecs.schedule_mut().add_systems(
+            item_use::shield::count_sneak_ticks
+                .in_set(PacketApplySet)
+                .after(movement::apply_movement)
+                .before(crate::entity::mob::interaction::actions::apply_mob_actions)
+                .before(commands::run_commands),
+        );
         // Command requests that arrived ahead of their player's inputs run
         // before every input system, like BDS (`commands::CommandOrder`).
         ecs.schedule_mut().add_systems(
@@ -594,8 +606,13 @@ impl GameServer {
                 .after(movement::apply_movement),
         );
 
+        // Target-nearby sensors read where the targets stand before the
+        // mobs' AI and their group changes apply at once: BDS 1.26.51's
+        // creeper lit the tick after it took its target and put its fuse
+        // out on the tick its target left (`sweep.py creeper`).
         ecs.schedule_mut().add_systems(
             (
+                crate::entity::mob::life::sensors::tick_target_nearby_sensors,
                 crate::entity::definition::apply_pending_definitions,
                 crate::entity::mob::derive_mob_state,
                 tick_physics,
@@ -827,14 +844,12 @@ impl GameServer {
                 .after(despawn_dead)
                 .before(tick_block_breaking),
         );
-        // Environment sensors, target-nearby sensors, timers, then anger.
-        // Their group changes apply at the next tick's definition barrier
-        // (`PhysicsSet`), which is when anger that spread this tick starts
-        // on its receivers.
+        // Environment sensors, timers, then anger. Their group changes
+        // apply at the next tick's definition barrier (`PhysicsSet`), which
+        // is when anger that spread this tick starts on its receivers.
         ecs.schedule_mut().add_systems(
             (
                 crate::entity::mob::life::sensors::tick_environment_sensors,
-                crate::entity::mob::life::sensors::tick_target_nearby_sensors,
                 crate::entity::mob::life::sensors::tick_timers,
                 crate::entity::mob::life::looked_at::tick_looked_at,
                 crate::entity::mob::life::anger::tick_anger,

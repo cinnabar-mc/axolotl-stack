@@ -20,6 +20,7 @@ import bds_runtime  # noqa: E402
 import breaking_fixture  # noqa: E402
 import combat_fixture  # noqa: E402
 import experience_table  # noqa: E402
+import items6_table  # noqa: E402
 import food_table  # noqa: E402
 import capture  # noqa: E402
 import commit_fixtures  # noqa: E402
@@ -43,6 +44,7 @@ import scenarios  # noqa: E402
 import spawn_bonus_fixture  # noqa: E402
 import subchunk_fixture  # noqa: E402
 import subchunk_roundtrip  # noqa: E402
+import tool_use_fixture  # noqa: E402
 import summarize  # noqa: E402
 import sweep  # noqa: E402
 import unbreaking_table  # noqa: E402
@@ -454,6 +456,79 @@ class UnbreakingTable(unittest.TestCase):
     def test_broken_reads_an_empty_slot(self):
         self.assertTrue(unbreaking_table.broken('item: CerealizerNetworkItemStackDescriptorSerializedData { id: 0, '))
         self.assertFalse(unbreaking_table.broken('item: CerealizerNetworkItemStackDescriptorSerializedData { id: 7, '))
+
+
+class Items6Table(unittest.TestCase):
+    def test_food_counts_eats_and_effects_but_not_instant_heals(self):
+        dump = [
+            'TextPacket message: "[BDSSweep] items6 food chicken"',
+            'CompletedUsingItemPacket { used_item_id: 1 }',
+            'MobEffectPacket { event_id: Add, effect_id: 17, effect_amplifier: 0, effect_duration_ticks: 600 }',
+            'CompletedUsingItemPacket { used_item_id: 1 }',
+            'MobEffectPacket { event_id: Add, effect_id: 6, effect_amplifier: 10, effect_duration_ticks: 1 }',
+            'TextPacket message: "[BDSSweep] items6 shield front_1"',
+            'CompletedUsingItemPacket { used_item_id: 1 }',
+        ]
+        self.assertEqual(items6_table.food(dump), {'chicken': {'eats': 2, 'effects': {'17': 1}}})
+
+    def test_cases_run_from_opener_to_opener_and_stop_before_the_deaths(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            script = Path(tmp) / 'items-6-totem.txt'
+            script.write_text('\n'.join([
+                '10 /clear @s', '14 /say items6 totem offhand', '15 /damage @s 40 entity_attack',
+                '50 /clear @s', '54 /say items6 totem mainhand', '55 /damage @s 40 entity_attack',
+                '90 /clear @s', '94 /say items6 totem void', '95 /damage @s 40 void',
+            ]), encoding='utf-8')
+            cases = items6_table.cases(script, 'totem')
+        self.assertEqual(cases, [{'name': 'offhand', 'inputs': [10, 50]},
+                                 {'name': 'mainhand', 'inputs': [50, 90]}])
+
+
+class ToolUseFixture(unittest.TestCase):
+    SCRIPT = [
+        '10 /fill 1 -60 -1 3 -56 1 air', '12 /clear @s', '13 /gamemode creative @s',
+        '15 /replaceitem entity @s slot.hotbar 0 iron_axe', '18 use',
+        '23 /setblock 2 -60 0 oak_log ["pillar_axis"="x"]', '25 /setblock 2 -59 0 stone',
+        '27 /say tooluse case axe_log', '30 use-on 2 -60 0 4',
+        '42 /fill 1 -60 -1 3 -56 1 air', '45 /replaceitem entity @s slot.hotbar 0 honeycomb 4',
+        '50 /setblock 2 -60 0 rooted_dirt', '52 /say tooluse case refused', '55 use-on 2 -60 0 1',
+        '60 /say tooluse wear axe 3', '62 /setblock 2 -60 0 oak_log', '64 use-on 2 -60 0 1',
+        '66 /setblock 2 -60 0 oak_log', '68 use-on 2 -60 0 1', '70 /setblock 2 -60 0 oak_log', '72 use-on 2 -60 0 1',
+        '80 /say tooluse drops husk 0', '82 attack-named h0', '90 attack-named h1',
+    ]
+
+    def script(self, tmp):
+        path = Path(tmp) / 'tool-use.txt'
+        path.write_text('\n'.join(self.SCRIPT), encoding='utf-8')
+        return path
+
+    def test_cases_keep_the_setup_and_skip_refused_blocks(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cases = tool_use_fixture.cases(self.script(tmp))
+        self.assertEqual(cases, [{
+            'mode': 'creative', 'above': {'pos': [2, -59, 0], 'name': 'minecraft:stone', 'states': {}},
+            'item': 'minecraft:iron_axe', 'count': 1,
+            'block': {'pos': [2, -60, 0], 'name': 'minecraft:oak_log', 'states': {'pillar_axis': 'x'}},
+            'name': 'axe_log', 'inputs': [27, 42], 'face': 4,
+        }])
+
+    def test_table_counts_each_use_and_the_dropped_items(self):
+        def content(damage):
+            return ('s2c InventoryContentPacket InventoryContentPacket { container_id: 0, slots: [{ id: 301, '
+                    rf'user_data_buffer: b"\x03\x06\0Damage\x0{damage}\0\0\0" }}] }}')
+        dump = [
+            'TextPacket message: "[BDSSweep] tooluse wear axe 3"',
+            content(0), content(1), content(1),
+            'TextPacket message: "[BDSSweep] tooluse drops husk 0"',
+            'AddItemActorPacket { item: CerealizerNetworkItemStackDescriptorSerializedData { id: 857, '
+            r'user_data_buffer: b"\x03\x06\0Damage\x07\0\0\0" } }',
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            table = tool_use_fixture.table(self.script(tmp), dump)
+        # Three uses: two resends seen (worn 1 and 0); the one with no
+        # resend counts as unworn.
+        self.assertEqual(table['wear'], {'axe': {'3': {'uses': 3, 'worn': [2, 1, 0]}}})
+        self.assertEqual(table['drops'], {'husks': 2, 'items': [[857, 7]]})
 
 
 class PairCaptureTest(unittest.TestCase):
@@ -1432,6 +1507,21 @@ class RoundThree(unittest.TestCase):
         self.assertEqual(scenarios.layout(','.join(random_ticks.FAMILIES)), 'fields')
         with self.assertRaises(SystemExit):
             scenarios.layout('redstone_dust,random_crops')
+
+    def test_tnt_round2_families_use_the_blast_layout_and_players_run_alone(self):
+        import tnt
+        sys.path.insert(0, str(Path(__file__).parent / 'endstone-sweep' / 'src'))
+        from endstone_bds_sweep import jobs
+        self.assertEqual(scenarios.layout(','.join(tnt.ROUND2)), 'blast')
+        for family in tnt.ROUND2:
+            items = scenarios.FAMILIES[family]()
+            keys = [item['key'] for item in items]
+            self.assertEqual(len(keys), len(set(keys)), family)
+            signatures = [jobs.step_signature(item) for item in items]
+            for item, signature in zip(items, signatures):
+                if item.get('solo'):
+                    # The scripted player stands in one cell at a time.
+                    self.assertEqual(signatures.count(signature), 1, item['key'])
 
     def test_coral_families_share_the_spaced_layout(self):
         import coral

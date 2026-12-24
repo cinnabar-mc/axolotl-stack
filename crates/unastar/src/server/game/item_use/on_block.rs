@@ -1,15 +1,20 @@
-//! Using the held item on a block: hoes, shovels, axes, shears, flint and
-//! steel, fire charges, bone meal and buckets.
+//! Using the held item on a block: hoes, shovels, axes, honeycomb, shears,
+//! flint and steel, fire charges, bone meal and buckets.
 //!
 //! The behaviour pack has no data for what these items do to blocks, so the
-//! rules are written here. Block
-//! identities come from the block registry (stripped logs are the
-//! registered `stripped_*` blocks, copper ageing follows the registered
-//! `exposed_`/`weathered_`/`oxidized_`/`waxed_` names) so no conversion
-//! table is retyped. Which blocks a hoe tills and a shovel flattens, the
-//! bone meal growth amounts and the sound names follow public references
-//! and are recorded in `docs/quirks/bds.md` until a BDS capture of block clicks
-//! confirms them.
+//! rules are written here. Block identities come from the block registry
+//! (stripped logs are the registered `stripped_*` blocks, copper ageing and
+//! wax follow the registered `exposed_`/`weathered_`/`oxidized_`/`waxed_`
+//! names, [`crate::server::game::copper`]) so no conversion table is retyped.
+//!
+//! What hoes, shovels, axes, honeycomb and shears do (blocks, sounds, level
+//! events, drops, the arm swing), their wear (1 per use, with Unbreaking's
+//! tool chance) and what BDS sends the player match a BDS 1.26.51 capture
+//! (`tools/bds-sweep/scripts/tool-use.txt`, `item_use/tool_use_tests.rs`):
+//! a survival use that did something is answered like a placement, with
+//! the click corrections and the player's inventory (which shows the wear
+//! or count); a creative one with the inventory alone. Bone meal growth
+//! amounts follow public references, recorded in `docs/quirks/bds.md`.
 
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
@@ -18,17 +23,21 @@ use rand::Rng;
 use super::{give_or_drop, held, set_slot};
 use crate::entity::EntityRandom;
 use crate::entity::components::GameMode;
+use crate::entity::mob::constants::{
+    LEVEL_EVENT_COPPER_SCRAPE, LEVEL_EVENT_WAX_OFF, LEVEL_EVENT_WAX_ON,
+};
 use crate::item::ItemStack;
 use crate::registry::BlockRegistry;
 use crate::registry::block::BlockId;
 use crate::registry::block::{BlockEntry, LiquidKind, StateValue};
-use crate::server::game::blocks::{block_at, set_block};
-use crate::server::game::durability::wear_held;
+use crate::server::game::block_update::world_changed;
+use crate::server::game::blocks::{block_at, set_block, write_block};
+use crate::server::game::copper::{self, Scrape};
+use crate::server::game::durability::wear_held_predicted;
 use crate::server::game::types::BlockRegistryResource;
 
-/// Faces of a block click, in protocol order.
+/// The bottom face of a block click (protocol order).
 const DOWN: u8 = 0;
-const UP: u8 = 1;
 
 /// Use the held item on the clicked block. Returns whether the item did
 /// something (then nothing is placed).
@@ -77,7 +86,8 @@ pub fn use_on_block(world: &mut World, player: Entity, clicked: IVec3, face: u8)
     }
     match id {
         "minecraft:shears" => carve(world, &ctx),
-        "minecraft:flint_and_steel" | "minecraft:fire_charge" => ignite(world, &ctx),
+        "minecraft:honeycomb" => wax(world, &ctx),
+        id if is_fire_starter(id) => ignite(world, &ctx),
         "minecraft:bone_meal" => fertilize(world, &ctx),
         "minecraft:bucket" => fill_bucket(world, &ctx),
         "minecraft:water_bucket" | "minecraft:lava_bucket" | "minecraft:powder_snow_bucket" => {
@@ -161,32 +171,36 @@ fn sound(world: &World, player: Entity, at: DVec3, name: &str, data: i32) {
     crate::entity::mob::net::sound::play_level_sound(world, Some(player), at, name, data);
 }
 
+/// The arm swing BDS sends the player who tilled or stripped a block
+/// (tool-use capture: hoes and axes on logs only, not shovels, shears,
+/// honeycomb or axes on copper).
+fn swing(world: &World, ctx: &Use) {
+    crate::entity::mob::interaction::interact::swing_arm(world, ctx.player, "useitem");
+}
+
+/// How BDS answers a use that changed the clicked block: a survival one as
+/// it answers a placement, with the click corrections and the player's
+/// inventory, which carries the item's new wear or count (the client
+/// predicts both, so no slot update is sent); a creative one with the
+/// inventory alone.
+fn answer(world: &World, ctx: &Use) {
+    if world.get::<GameMode>(ctx.player) != Some(&GameMode::Creative) {
+        crate::server::game::blocks::click_corrections(world, ctx.player, ctx.clicked, ctx.face);
+    }
+    crate::server::game::inventory::resync_inventory(world, ctx.player);
+}
+
+/// One point of wear on the held tool, then [`answer`].
+fn wear_and_answer(world: &mut World, ctx: &Use) {
+    wear_held_predicted(world, ctx.player, 1);
+    answer(world, ctx);
+}
+
 /// Use up one of the held item outside creative.
 fn use_one(world: &mut World, ctx: &Use) {
     if world.get::<GameMode>(ctx.player) != Some(&GameMode::Creative) {
         set_slot(world, ctx.player, ctx.slot, ctx.stack.grow(-1));
     }
-}
-
-/// The state of block `to` that keeps every property `from_state` (of
-/// `from`) shares with it, such as a log's `pillar_axis` or a copper
-/// stair's facing.
-fn carry_states(
-    registry: &BlockRegistry,
-    from: &BlockEntry,
-    from_state: u32,
-    to: &str,
-) -> Option<u32> {
-    let target = registry.get_by_name(to)?;
-    let mut state = target.default_state_id;
-    for property in from.data.properties {
-        if let Some(value) = from.state_value(from_state, property.name)
-            && let Some(next) = target.with_state_value(state, property.name, value)
-        {
-            state = next;
-        }
-    }
-    Some(state)
 }
 
 /// Hoe: grass, dirt and dirt paths become farmland, coarse dirt and rooted
@@ -208,10 +222,11 @@ fn till(world: &mut World, ctx: &Use) -> bool {
         return false;
     };
     convert(world, ctx, state);
+    swing(world, ctx);
     if let Some(drop) = drop.and_then(|name| crate::server::game::world_stack(world, name, 1)) {
         crate::server::game::block_drops::pop_resource(world, ctx.clicked + IVec3::Y, drop);
     }
-    wear_held(world, ctx.player, 1);
+    wear_and_answer(world, ctx);
     true
 }
 
@@ -230,16 +245,26 @@ fn flatten(world: &mut World, ctx: &Use) -> bool {
         else {
             return false;
         };
+        // BDS sends the campfire's actor data after its block and plays the
+        // sound at the block's corner (tool-use capture).
         set_block(world, ctx.clicked, out, false);
+        announce_campfire(world, ctx.clicked);
         sound(
             world,
             ctx.player,
-            centre(ctx.clicked),
+            ctx.clicked.as_dvec3(),
             "extinguish.fire",
             -1,
         );
-        wear_held(world, ctx.player, 1);
+        wear_and_answer(world, ctx);
         return true;
+    }
+    if ctx
+        .registry
+        .get_by_name("minecraft:snow_layer")
+        .is_some_and(|snow| snow.id == ctx.block.id)
+    {
+        return dig_snow(world, ctx);
     }
     if ctx.face == DOWN
         || !ctx.is_air(world, ctx.clicked + IVec3::Y)
@@ -259,93 +284,154 @@ fn flatten(world: &mut World, ctx: &Use) -> bool {
         return false;
     };
     convert(world, ctx, state);
-    wear_held(world, ctx.player, 1);
+    wear_and_answer(world, ctx);
     true
 }
 
-/// The copper block one oxidation stage younger than `name`.
-fn younger_copper(name: &str) -> Option<String> {
-    let base = name.strip_prefix("minecraft:")?;
-    let (stage, rest) = base.split_once('_')?;
-    let younger = match stage {
-        "exposed" if rest == "copper" => "copper_block".to_owned(),
-        "exposed" => rest.to_owned(),
-        "weathered" => format!("exposed_{rest}"),
-        "oxidized" => format!("weathered_{rest}"),
-        _ => return None,
+/// Shovel on a snow layer: the layer goes, dropping what it drops when
+/// broken with the shovel, with the item-use-on sound of the layer (BDS
+/// tool-use capture: a one-layer cover dropped one snowball).
+fn dig_snow(world: &mut World, ctx: &Use) -> bool {
+    let Some(air) = ctx.default_state("minecraft:air") else {
+        return false;
     };
-    Some(format!("minecraft:{younger}"))
+    let drops = crate::server::game::block_drops::block_drops(world, ctx.state, Some(ctx.stack));
+    set_block(world, ctx.clicked, air, false);
+    for drop in drops {
+        crate::server::game::block_drops::pop_resource(world, ctx.clicked, drop);
+    }
+    let wire = crate::server::game::types::block_network_ids(world).to_wire(ctx.state);
+    sound(
+        world,
+        ctx.player,
+        centre(ctx.clicked),
+        "item.use.on",
+        wire as i32,
+    );
+    wear_and_answer(world, ctx);
+    true
+}
+
+/// Replace the clicked copper block with the block `into` (keeping the
+/// states they share) and play `event`. A door's other half changes with the
+/// clicked one, as when it ages; BDS was not measured on doors, which open
+/// unless the player sneaks.
+fn change_copper(world: &mut World, ctx: &Use, into: u32, event: i32) -> bool {
+    let Some(state) = ctx
+        .registry
+        .get(into)
+        .map(|target| target.state_like(ctx.block, ctx.state))
+    else {
+        return false;
+    };
+    let other = copper::other_half(world, ctx.clicked, state);
+    write_block(world, ctx.clicked, state, false);
+    if let Some((at, state)) = other {
+        write_block(world, at, state, false);
+        world_changed(world, at, true);
+    }
+    world_changed(world, ctx.clicked, true);
+    crate::entity::mob::net::sound::level_event(world, centre(ctx.clicked), event, 0);
+    true
+}
+
+/// Honeycomb: wax a copper block that is not waxed yet, using one.
+fn wax(world: &mut World, ctx: &Use) -> bool {
+    let Some(waxed) = copper::wax(ctx.block.id) else {
+        return false;
+    };
+    if !change_copper(world, ctx, waxed, LEVEL_EVENT_WAX_ON) {
+        return false;
+    }
+    // No slot update: the inventory of the answer shows the new count.
+    crate::server::game::block_actors::consume_held(world, ctx.player);
+    answer(world, ctx);
+    true
 }
 
 /// Axe: strip a log or wood, remove wax, or scrape one oxidation stage.
 fn strip_or_scrape(world: &mut World, ctx: &Use) -> bool {
     let name = ctx.block_name().to_owned();
-    let stripped = name
-        .strip_prefix("minecraft:")
-        .map(|base| format!("minecraft:stripped_{base}"))
-        .filter(|stripped| ctx.registry.get_by_name(stripped).is_some());
+    let stripped = name.strip_prefix("minecraft:").and_then(|base| {
+        ctx.registry
+            .get_by_name(&format!("minecraft:stripped_{base}"))
+    });
     if let Some(stripped) = stripped {
-        let Some(state) = carry_states(ctx.registry, ctx.block, ctx.state, &stripped) else {
-            return false;
-        };
-        convert(world, ctx, state);
-        wear_held(world, ctx.player, 1);
+        convert(world, ctx, stripped.state_like(ctx.block, ctx.state));
+        swing(world, ctx);
+        wear_and_answer(world, ctx);
         return true;
     }
-    let (into, sound_name) = if let Some(unwaxed) = name
-        .strip_prefix("minecraft:waxed_")
-        .map(|rest| format!("minecraft:{rest}"))
-        .filter(|n| ctx.registry.get_by_name(n).is_some())
-    {
-        (unwaxed, "wax.off")
-    } else if let Some(younger) =
-        younger_copper(&name).filter(|n| ctx.registry.get_by_name(n).is_some())
-    {
-        (younger, "scrape")
-    } else {
+    let Some(scrape) = copper::scrape(ctx.block.id) else {
         return false;
     };
-    let Some(state) = carry_states(ctx.registry, ctx.block, ctx.state, &into) else {
-        return false;
+    let event = match scrape {
+        Scrape::WaxOff(_) => LEVEL_EVENT_WAX_OFF,
+        Scrape::Deoxidize(_) => LEVEL_EVENT_COPPER_SCRAPE,
     };
-    set_block(world, ctx.clicked, state, false);
-    sound(world, ctx.player, centre(ctx.clicked), sound_name, -1);
-    wear_held(world, ctx.player, 1);
+    if !change_copper(world, ctx, scrape.into_block(), event) {
+        return false;
+    }
+    wear_and_answer(world, ctx);
     true
 }
 
-/// Shears on a pumpkin carve it facing the clicked side and drop four
-/// pumpkin seeds there.
+/// Shears on a pumpkin carve it facing the clicked side, or as the carved
+/// pumpkin's default state (facing south) from the top or bottom, and drop
+/// one pumpkin seed there (BDS tool-use capture, the player looking east).
 fn carve(world: &mut World, ctx: &Use) -> bool {
-    if ctx.block_name() != "minecraft:pumpkin" || ctx.face <= UP {
+    if ctx.block_name() != "minecraft:pumpkin" {
         return false;
     }
-    let direction = match ctx.face {
-        2 => "north",
-        3 => "south",
-        4 => "west",
-        _ => "east",
+    let Some(pumpkin) = ctx.registry.get_by_name("minecraft:carved_pumpkin") else {
+        return false;
     };
-    let Some(carved) = ctx
-        .registry
-        .get_by_name("minecraft:carved_pumpkin")
-        .and_then(|b| {
-            b.with_state_value(
-                b.default_state_id,
-                "minecraft:cardinal_direction",
-                StateValue::Str(direction),
-            )
-        })
-    else {
+    let direction = match ctx.face {
+        2 => Some("north"),
+        3 => Some("south"),
+        4 => Some("west"),
+        5 => Some("east"),
+        _ => None,
+    };
+    let Some(carved) = direction.map_or(Some(pumpkin.default_state_id), |direction| {
+        pumpkin.with_state_value(
+            pumpkin.default_state_id,
+            "minecraft:cardinal_direction",
+            StateValue::Str(direction),
+        )
+    }) else {
         return false;
     };
     set_block(world, ctx.clicked, carved, false);
-    if let Some(seeds) = crate::server::game::world_stack(world, "minecraft:pumpkin_seeds", 4) {
+    if let Some(seeds) = crate::server::game::world_stack(world, "minecraft:pumpkin_seeds", 1) {
         crate::server::game::block_drops::pop_resource(world, ctx.target(), seeds);
     }
     sound(world, ctx.player, centre(ctx.clicked), "pumpkin.carve", -1);
-    wear_held(world, ctx.player, 1);
+    wear_and_answer(world, ctx);
     true
+}
+
+/// What flint and steel or a fire charge lights where it stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Lightable {
+    Campfire,
+    Candle,
+}
+
+/// Whether the item `id` lights what it is used on.
+pub(crate) fn is_fire_starter(id: &str) -> bool {
+    matches!(id, "minecraft:flint_and_steel" | "minecraft:fire_charge")
+}
+
+/// Take a light's cost: flint and steel wears by one, which the client
+/// predicts and BDS 1.26.51 shows only in the inventory [`answer`] resends
+/// (`testdata/bds-flint-and-steel.jsonl`); a fire charge is used up.
+fn pay_for_light(world: &mut World, ctx: &Use, flint: bool) {
+    if flint {
+        wear_held_predicted(world, ctx.player, 1);
+    } else {
+        use_one(world, ctx);
+    }
 }
 
 /// Flint and steel or a fire charge: light a campfire or candle, else set
@@ -353,17 +439,44 @@ fn carve(world: &mut World, ctx: &Use) -> bool {
 /// soul soil). Flint and steel wears, a fire charge is used up.
 fn ignite(world: &mut World, ctx: &Use) -> bool {
     let flint = ctx.stack.item_id() == "minecraft:flint_and_steel";
-    let lit = match ctx.block_name() {
-        "minecraft:campfire" | "minecraft:soul_campfire" => {
+    // TNT is lit where it stands, the primed TNT carrying the player
+    // (BDS 1.26.51 `data/measured/explosions/tnt_lit.json`: the fuse sound,
+    // a fire charge's event, the inventory, the click's block updates).
+    if crate::server::game::explosion::light_tnt(world, ctx.clicked, ctx.player) {
+        if !flint {
+            crate::server::game::explosion::fire_charge_lit(world, ctx.clicked);
+        }
+        pay_for_light(world, ctx, flint);
+        answer(world, ctx);
+        return true;
+    }
+    let lightable = match ctx.block_name() {
+        "minecraft:campfire" | "minecraft:soul_campfire" => Some(Lightable::Campfire),
+        name if name.ends_with("candle") || name.ends_with("candle_cake") => {
+            Some(Lightable::Candle)
+        }
+        _ => None,
+    };
+    let lit = match lightable {
+        Some(Lightable::Campfire) => {
             ctx.block
                 .with_state_value(ctx.state, "extinguished", StateValue::Byte(0))
         }
-        name if name.ends_with("candle") || name.ends_with("candle_cake") => ctx
-            .block
-            .with_state_value(ctx.state, "lit", StateValue::Byte(1)),
-        _ => None,
+        Some(Lightable::Candle) => {
+            ctx.block
+                .with_state_value(ctx.state, "lit", StateValue::Byte(1))
+        }
+        None => None,
     }
     .filter(|lit| *lit != ctx.state);
+    // A lit candle and a waterlogged one take nothing: no fire above it, no
+    // sound (BDS 1.26.51 `data/measured/candles/candles_lit.json`).
+    let waterlogged = crate::server::game::blocks::layer_at(world, ctx.clicked)
+        .and_then(|layer| ctx.registry.liquid_state(layer))
+        .is_some_and(|liquid| liquid.kind == LiquidKind::Water);
+    if lightable == Some(Lightable::Candle) && (lit.is_none() || waterlogged) {
+        return false;
+    }
     let (pos, state) = match lit {
         Some(lit) => (ctx.clicked, lit),
         None => {
@@ -386,18 +499,23 @@ fn ignite(world: &mut World, ctx: &Use) -> bool {
         }
     };
     crate::server::game::blocks::set_block_batched(world, pos, state);
-    click_corrections(world, ctx);
-    if matches!(
-        ctx.block_name(),
-        "minecraft:campfire" | "minecraft:soul_campfire"
-    ) && pos == ctx.clicked
-    {
+    if lightable == Some(Lightable::Campfire) && pos == ctx.clicked {
         announce_campfire(world, pos);
     }
-    let sound_name = if flint {
-        "ignite"
+    // A fire charge lighting a candle sends the same event as on TNT, at
+    // the corner of the block on the clicked face, then the same `ignite`
+    // as flint and steel (BDS 1.26.51
+    // `data/measured/candles/candles_lit.json`); setting fire it plays the
+    // ghast's fireball sound.
+    let lit_candle = pos == ctx.clicked && lightable == Some(Lightable::Candle);
+    if !flint && lit_candle {
+        crate::server::game::explosion::fire_charge_lit(world, ctx.target());
+    }
+    // No actor makes the `ignite` sound (every one captured: unique id -1).
+    let (sound_name, maker) = if flint || lit_candle {
+        ("ignite", None)
     } else {
-        "mob.ghast.fireball"
+        ("mob.ghast.fireball", Some(ctx.player))
     };
     // BDS plays it at the corner of a block lit where it stands and at the
     // centre of new fire (`tools/bds-sweep/scripts/containers-flint.txt`).
@@ -406,18 +524,16 @@ fn ignite(world: &mut World, ctx: &Use) -> bool {
     } else {
         centre(pos)
     };
-    sound(world, ctx.player, at, sound_name, -1);
-    if flint {
-        crate::server::game::durability::wear_held_predicted(world, ctx.player, 1);
-    } else {
-        use_one(world, ctx);
-    }
+    crate::entity::mob::net::sound::play_level_sound(world, maker, at, sound_name, -1);
+    pay_for_light(world, ctx, flint);
+    answer(world, ctx);
     true
 }
 
-/// A relit campfire's actor data, as BDS sends it to the block's viewers
-/// (`{BlockEntityVersion, ItemTime1-4, id, x, y, z}`, all 0 but the id and
-/// position; `tools/bds-sweep/scripts/containers-flint.txt`).
+/// The actor data of a campfire lit or put out, as BDS sends it to the
+/// block's viewers (`{BlockEntityVersion, ItemTime1-4, id, x, y, z}`, all 0
+/// but the id and position; `tools/bds-sweep/scripts/containers-flint.txt`,
+/// `tool-use.txt`).
 fn announce_campfire(world: &World, pos: IVec3) {
     use std::collections::HashMap;
     use zuri_nbt::{NBTTag, tag};
@@ -460,26 +576,6 @@ fn announce_campfire(world: &World, pos: IVec3) {
         if let Some(session) = world.get::<crate::entity::components::PlayerSession>(viewer) {
             let _ = session.send(packet.clone());
         }
-    }
-}
-
-/// What BDS 1.26.51 sends the clicking player after flint and steel lit a
-/// candle or campfire or set fire on netherrack or stone
-/// (`tools/bds-sweep/scripts/containers-flint.txt`): the clicked block, the
-/// block on the clicked face, the block under the clicked one, the block on
-/// the face again, the block above it and the clicked block again, as they
-/// now are (the same updates as after a placement).
-fn click_corrections(world: &World, ctx: &Use) {
-    let (clicked, target) = (ctx.clicked, ctx.target());
-    for pos in [
-        clicked,
-        target,
-        clicked - IVec3::Y,
-        target,
-        target + IVec3::Y,
-        clicked,
-    ] {
-        crate::server::game::blocks::correct_block(world, ctx.player, (pos.x, pos.y, pos.z));
     }
 }
 
@@ -694,6 +790,9 @@ mod tests {
     use crate::world::ChunkManager;
     use crate::world::ecs::{ChunkData, ChunkPosition};
 
+    /// The top face of a block click.
+    const UP: u8 = 1;
+
     /// A chunk with `block` at (1, 64, 1) and air above, and a survival
     /// player holding `item`.
     fn world_with(block: &str, item: &str, count: u8) -> (World, Entity, Entity) {
@@ -819,6 +918,67 @@ mod tests {
         assert_eq!(durability_damage(&held_stack(&world, player)), 0);
     }
 
+    /// Waxing or scraping either half of a copper door changes both: neither
+    /// pops, each keeps its own states and one honeycomb is spent.
+    #[test]
+    fn copper_doors_change_both_halves() {
+        let registry = BlockRegistry::vanilla();
+        let halves = |name: &str| {
+            let door = registry.get_by_name(name).expect(name);
+            let open = door
+                .with_state_value(door.default_state_id, "open_bit", StateValue::Byte(1))
+                .unwrap();
+            [0, 1].map(|upper| {
+                door.with_state_value(open, "upper_block_bit", StateValue::Byte(upper))
+                    .unwrap()
+            })
+        };
+        for (from, item, to) in [
+            (
+                "minecraft:copper_door",
+                "minecraft:honeycomb",
+                "minecraft:waxed_copper_door",
+            ),
+            (
+                "minecraft:weathered_copper_door",
+                "minecraft:honeycomb",
+                "minecraft:waxed_weathered_copper_door",
+            ),
+            (
+                "minecraft:waxed_exposed_copper_door",
+                "minecraft:iron_axe",
+                "minecraft:exposed_copper_door",
+            ),
+            (
+                "minecraft:oxidized_copper_door",
+                "minecraft:iron_axe",
+                "minecraft:weathered_copper_door",
+            ),
+        ] {
+            for clicked in [64, 65] {
+                let honeycomb = item == "minecraft:honeycomb";
+                let (mut world, player, chunk) =
+                    world_with("minecraft:air", item, if honeycomb { 2 } else { 1 });
+                let mut data = world.get_mut::<ChunkData>(chunk).unwrap();
+                data.inner.set_block(1, 63, 1, state("minecraft:stone"));
+                for (y, half) in [64, 65].into_iter().zip(halves(from)) {
+                    data.inner.set_block(1, y, 1, half);
+                }
+                assert!(
+                    use_on_block(&mut world, player, IVec3::new(1, clicked, 1), 2),
+                    "{from} at {clicked}"
+                );
+                let data = world.get::<ChunkData>(chunk).unwrap();
+                let now = [64, 65].map(|y| data.inner.get_block(1, y, 1));
+                assert_eq!(now, halves(to), "{from} at {clicked}");
+                let held = held_stack(&world, player);
+                let (count, damage) = if honeycomb { (1, 0) } else { (1, 1) };
+                assert_eq!(held.count, count, "{from} at {clicked}");
+                assert_eq!(durability_damage(&held), damage, "{from} at {clicked}");
+            }
+        }
+    }
+
     #[test]
     fn flint_and_steel_sets_fire_next_to_the_face() {
         let (mut world, player, chunk) =
@@ -900,47 +1060,14 @@ mod tests {
     }
 
     #[test]
-    fn copper_scrapes_one_stage_younger() {
-        assert_eq!(
-            younger_copper("minecraft:exposed_copper").as_deref(),
-            Some("minecraft:copper_block")
-        );
-        assert_eq!(
-            younger_copper("minecraft:oxidized_cut_copper_stairs").as_deref(),
-            Some("minecraft:weathered_cut_copper_stairs")
-        );
-        assert_eq!(
-            younger_copper("minecraft:exposed_cut_copper").as_deref(),
-            Some("minecraft:cut_copper")
-        );
-        assert_eq!(younger_copper("minecraft:copper_block"), None);
-    }
-
-    #[test]
-    fn every_copper_stage_and_waxed_block_resolves_in_the_registry() {
-        let registry = BlockRegistry::vanilla();
-        let mut checked = 0;
-        for entry in registry.iter() {
-            if let Some(younger) = younger_copper(&entry.string_id) {
-                assert!(
-                    registry.get_by_name(&younger).is_some(),
-                    "{} -> {younger}",
-                    entry.string_id
-                );
-                checked += 1;
-            }
-        }
-        assert!(checked > 20, "{checked}");
-    }
-
-    #[test]
     fn stripping_keeps_the_log_axis() {
         let registry = BlockRegistry::vanilla();
         let log = registry.get_by_name("minecraft:oak_log").unwrap();
         let sideways = log
             .with_state_value(log.default_state_id, "pillar_axis", StateValue::Str("x"))
             .unwrap();
-        let stripped = carry_states(registry, log, sideways, "minecraft:stripped_oak_log").unwrap();
+        let target = registry.get_by_name("minecraft:stripped_oak_log").unwrap();
+        let stripped = target.state_like(log, sideways);
         let entry = registry.get_by_runtime_id(stripped).unwrap();
         assert_eq!(entry.string_id, "minecraft:stripped_oak_log");
         assert_eq!(

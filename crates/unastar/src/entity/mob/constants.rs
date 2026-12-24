@@ -207,6 +207,12 @@ pub const MOB_HEAD_DISGUISES: [(&str, &str); 5] = [
 /// (measured: BDS 1.26.51 polar bears stood ten ticks before every hit).
 pub const STOMP_WARNING_TICKS: i32 = 10;
 
+/// The swell goal's tick on which the mob hisses (`fuse`), counting its
+/// start tick (the tick the fuse lights) as 1; the sound goes out with the
+/// next tick's sounds. BDS 1.26.51's creepers sent it two ticks after they
+/// lit (`sweep.py creeper`).
+pub const SWELL_HISS_TICK: u32 = 2;
+
 /// `behavior.melee_box_attack` `can_spread_on_fire`: a burning attacker with
 /// an empty main hand sets the target alight with probability
 /// `U(0, 1) < this[difficulty]` (peaceful, easy, normal, hard) for
@@ -567,6 +573,17 @@ pub(crate) const EAT_BLOCK_DEFAULT_CONTROLS: crate::entity::goal_selector::GoalC
     crate::entity::goal_selector::GoalControls::MOVE
         .union(crate::entity::goal_selector::GoalControls::LOOK)
         .union(crate::entity::goal_selector::GoalControls::JUMP);
+
+// --- Wax and copper (axes and honeycomb on blocks) --------------------------------
+
+/// Level events of a copper block or sign waxed with honeycomb, and of a
+/// copper block unwaxed and scraped one oxidation stage by an axe, at the
+/// block centre with data 0 and no sound event (BDS 1.26.51 tool-use
+/// capture, `tools/bds-sweep/scripts/tool-use.txt`; signs: the `signs` group
+/// of `tools/bds-sweep/placements.py`).
+pub const LEVEL_EVENT_WAX_ON: i32 = 2030;
+pub const LEVEL_EVENT_WAX_OFF: i32 = 2031;
+pub const LEVEL_EVENT_COPPER_SCRAPE: i32 = 2032;
 
 // --- Doors (`minecraft:annotation.break_door`, door path nodes) ------------------
 
