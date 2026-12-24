@@ -34,6 +34,7 @@ use zuri_nbt::{NBTTag, tag};
 use super::block_actors::{self, byte, int, long, string};
 use super::types::BlockRegistryResource;
 use crate::entity::components::{Position, RuntimeEntityId};
+use crate::entity::mob::constants::LEVEL_EVENT_WAX_ON;
 use crate::registry::block::{BlockEntry, StateValue};
 use crate::world::block_entity::BlockEntity;
 
@@ -41,10 +42,9 @@ use crate::world::block_entity::BlockEntity;
 const DEFAULT_COLOR: i32 = 0xff00_0000_u32 as i32;
 /// `LockedForEditingBy` of a sign nobody is editing.
 const UNLOCKED: i64 = -1;
-/// Level events BDS sends when a sign is dyed, glows or dims, and waxed.
+/// Level events BDS sends when a sign is dyed and when it glows or dims.
 const LEVEL_EVENT_SIGN_DYE: i32 = 1065;
 const LEVEL_EVENT_SIGN_INK: i32 = 1066;
-const LEVEL_EVENT_WAX_ON: i32 = 2030;
 
 /// The sign each player has open in its editor (placed or used).
 #[derive(Resource, Debug, Default)]

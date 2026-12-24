@@ -14,9 +14,9 @@ use jolyne::valentine::{BorrowedMcpePacket, McpePacket, McpePacketArgs, McpePack
 use tokio::sync::mpsc::Receiver;
 
 use crate::entity::components::{GameMode, HeldSlot, MainInventory, Rotation};
-use crate::entity::systems::BlockSource;
 use crate::item::ItemStack;
 use crate::registry::BlockRegistry;
+use crate::server::game::test_support::tick_until_loaded;
 use crate::server::game::{GameServer, PlayerSpawnData, ServerConfig};
 
 /// The runtime id BDS gave the scripted player.
@@ -89,10 +89,6 @@ impl Replay {
             difficulty,
             ..ServerConfig::default()
         });
-        server
-            .ecs
-            .world_mut()
-            .insert_resource(crate::entity::EntityRandom::seeded(13));
         let (outbound_tx, rx) = tokio::sync::mpsc::channel(1 << 16);
         let player = server
             .spawn_player(PlayerSpawnData {
@@ -108,15 +104,11 @@ impl Replay {
             })
             .expect("valid player spawn");
         let mut replay = Self { server, player, rx };
-        for _ in 0..40 {
-            if [(-1, -1), (-1, 1), (1, -1), (1, 1)]
-                .iter()
-                .all(|&(x, z)| replay.world().block_at(IVec3::new(x, -61, z)).is_some())
-            {
-                break;
-            }
-            replay.server.tick();
-        }
+        let around = [(-1, -1), (-1, 1), (1, -1), (1, 1)].map(|(x, z)| IVec3::new(x, -61, z));
+        tick_until_loaded(&mut replay.server, &around, GameServer::tick);
+        replay
+            .world()
+            .insert_resource(crate::entity::EntityRandom::seeded(13));
         *replay.world().get_mut::<GameMode>(player).unwrap() = GameMode::Survival;
         // Facing east, level, as the scripts teleport the player.
         *replay.world().get_mut::<Rotation>(player).unwrap() = Rotation {

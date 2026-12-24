@@ -59,8 +59,6 @@ pub struct EncodedColumn {
     biomes: Bytes,
     /// Indexed from the lowest sub-chunk up.
     subchunks: Vec<EncodedSubChunk>,
-    /// Estimated compressed size of all of the column's sub-chunk answers.
-    wire_bytes: usize,
 }
 
 #[derive(Debug)]
@@ -68,6 +66,8 @@ struct EncodedSubChunk {
     /// `None` for an all-air section without block entities.
     payload: Option<Bytes>,
     height_map: SubChunkPacketPayloadHeightmapData,
+    /// Its share of the column's estimated wire bytes.
+    wire_bytes: usize,
 }
 
 impl EncodedColumn {
@@ -79,7 +79,7 @@ impl EncodedColumn {
     /// Encode `chunk` as the contents of `revision` (a copy of the chunk at
     /// that revision, encoded away from the original).
     pub(crate) fn encode_as(chunk: &Chunk, ids: BlockNetworkIds, revision: ChunkRevision) -> Self {
-        let subchunks: Vec<EncodedSubChunk> = (0..i32::from(SUBCHUNK_COUNT))
+        let mut subchunks: Vec<EncodedSubChunk> = (0..i32::from(SUBCHUNK_COUNT))
             .map(|index| {
                 let sub_y = LOWEST_SUBCHUNK + index;
                 let empty =
@@ -89,18 +89,18 @@ impl EncodedColumn {
                 EncodedSubChunk {
                     payload,
                     height_map: height_map_data(chunk.get_subchunk_heightmap(sub_y)),
+                    wire_bytes: ENTRY_OVERHEAD,
                 }
             })
             .collect();
         let highest_subchunk = chunk.highest_subchunk();
         let requested = usize::from(highest_subchunk).min(subchunks.len());
-        let wire_bytes = wire_estimate(&subchunks[..requested]);
+        estimate_wire_bytes(&mut subchunks[..requested]);
         Self {
             revision,
             highest_subchunk,
             biomes: Bytes::from(chunk.encode_biomes()),
             subchunks,
-            wire_bytes,
         }
     }
 
@@ -109,10 +109,13 @@ impl EncodedColumn {
         self.revision == chunk.revision()
     }
 
-    /// Estimated bytes on the wire (compressed) of the sub-chunk answers the
-    /// client requests for this column.
-    pub fn wire_bytes(&self) -> usize {
-        self.wire_bytes
+    /// Estimated bytes on the wire (compressed) of the answer for sub-chunk
+    /// `sub_y`: its share of the column's answers compressed together.
+    pub fn subchunk_wire_bytes(&self, sub_y: i32) -> usize {
+        usize::try_from(sub_y - LOWEST_SUBCHUNK)
+            .ok()
+            .and_then(|index| self.subchunks.get(index))
+            .map_or(ENTRY_OVERHEAD, |sub| sub.wire_bytes)
     }
 
     /// Sub-chunks the client requests, counted from the bottom; 0 means it
@@ -186,17 +189,21 @@ fn height_map_data(
 
 /// Answer bytes per sub-chunk entry besides its payload (offset, result,
 /// height map types) before compression.
-const ENTRY_OVERHEAD: usize = 8;
+pub(crate) const ENTRY_OVERHEAD: usize = 8;
 
-/// Compressed size of the answers to a column's requested sub-chunks: their
-/// payloads and height maps deflated together at the fastest level, which
-/// compresses no better than the session's level and batching do.
-fn wire_estimate(subchunks: &[EncodedSubChunk]) -> usize {
+/// Estimates the compressed size of the answers to a column's requested
+/// sub-chunks: their payloads and height maps deflated together at the
+/// fastest level, which compresses no better than the session's level and
+/// batching do. Each sub-chunk gets a share by its size before compression.
+fn estimate_wire_bytes(subchunks: &mut [EncodedSubChunk]) {
     use std::io::Write as _;
     let mut encoder = flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::fast());
-    for sub in subchunks {
+    let mut sizes = Vec::with_capacity(subchunks.len());
+    for sub in &*subchunks {
+        let mut size = 0;
         if let Some(payload) = &sub.payload {
             encoder.write_all(payload).expect("in-memory write");
+            size += payload.len();
         }
         for rows in [
             &sub.height_map.subchunk_height_map,
@@ -208,11 +215,16 @@ fn wire_estimate(subchunks: &[EncodedSubChunk]) -> usize {
             for row in rows {
                 let bytes: Vec<u8> = row.iter().map(|&h| h as u8).collect();
                 encoder.write_all(&bytes).expect("in-memory write");
+                size += bytes.len();
             }
         }
+        sizes.push(size);
     }
     let compressed = encoder.finish().expect("in-memory deflate").len();
-    compressed + subchunks.len() * ENTRY_OVERHEAD
+    let total = sizes.iter().sum::<usize>().max(1);
+    for (sub, size) in subchunks.iter_mut().zip(sizes) {
+        sub.wire_bytes = ENTRY_OVERHEAD + (compressed * size).div_ceil(total);
+    }
 }
 
 /// The chunk's network encoding, kept with the chunk entity.
@@ -400,9 +412,14 @@ impl SendWindow {
         }
     }
 
-    /// Sub-chunk answers of `bytes` were queued for the player.
+    /// Sub-chunk answers of `bytes` were queued for the player. Answers of
+    /// one instant are kept as one sum, so charging each entry of a large
+    /// request stays cheap.
     pub fn answered(&mut self, bytes: usize, now: Instant) {
-        self.answered.push_back((now, bytes));
+        match self.answered.back_mut() {
+            Some((at, sum)) if *at == now => *sum += bytes,
+            _ => self.answered.push_back((now, bytes)),
+        }
     }
 
     /// `pos`'s sub-chunks were answered. Returns the acknowledgement delay
@@ -1410,6 +1427,25 @@ mod tests {
                 .subchunk_entry(LOWEST_SUBCHUNK - 1, Default::default())
                 .is_none()
         );
+    }
+
+    /// The byte budget is charged per sub-chunk: one with blocks costs its
+    /// share of the column's compressed bytes, an all-air one its entry.
+    #[test]
+    fn each_subchunk_costs_its_share_of_the_column() {
+        let chunk = sample_chunk();
+        let encoded = EncodedColumn::encode(&chunk, BlockNetworkIds::Hashed);
+        for sub_y in LOWEST_SUBCHUNK..LOWEST_SUBCHUNK + i32::from(SUBCHUNK_COUNT) {
+            let bytes = encoded.subchunk_wire_bytes(sub_y);
+            if chunk.is_subchunk_empty(sub_y) {
+                assert!(bytes >= ENTRY_OVERHEAD, "{sub_y}: {bytes}");
+            } else {
+                assert!(bytes > ENTRY_OVERHEAD, "{sub_y}: {bytes}");
+            }
+        }
+        for outside in [i32::MIN / 2, LOWEST_SUBCHUNK - 1, 1000] {
+            assert_eq!(encoded.subchunk_wire_bytes(outside), ENTRY_OVERHEAD);
+        }
     }
 
     #[test]

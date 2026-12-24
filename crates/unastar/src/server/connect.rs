@@ -203,7 +203,7 @@ pub async fn accept_join_sequence(
         reservation.colour(),
     );
     join_params.before_start_game = crate::server::game::roster::before_start_game(
-        reservation.online(),
+        world.state.sleeping_players(reservation.online()),
         &own,
         world.state.time(),
     );

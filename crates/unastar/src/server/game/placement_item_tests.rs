@@ -1149,10 +1149,11 @@ struct Arena(Replay);
 impl Arena {
     fn new() -> Self {
         let mut arena = Self(Replay::with_difficulty(Difficulty::Peaceful));
-        arena
-            .0
-            .world()
-            .resource_mut::<GameRules>()
+        // The sweep world's rules (`SETUP` of `tools/bds-sweep/sweep.py`).
+        let mut rules = arena.0.world().resource_mut::<GameRules>();
+        rules.do_mob_spawning = false;
+        rules.do_daylight_cycle = false;
+        rules
             .set_value("randomtickspeed", GameRuleValue::Int(0))
             .expect("randomtickspeed is a game rule");
         arena.clear();

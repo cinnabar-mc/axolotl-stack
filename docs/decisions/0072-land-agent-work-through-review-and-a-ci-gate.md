@@ -29,7 +29,7 @@ tests, evidence and claims, and GitHub already builds each PR's merge result for
 - Every PR gets an independent review of its exact head, with its parity rows as the spec.
 - `main` receives only a tree that CI built. `tools/agents/gate.ts` reads from the CI run which merge it
   built and compares that with what a merge would land.
-- Fleet builders do not compile locally. BDS measurement is a separate lane, one session at a time.
+- Fleet builders do not run tests locally and compile only in turn, through a lock. BDS measurement is a separate lane, one session at a time.
 - Rows gain `provisional`, and `parity diff` shows what a branch moved or lost.
 - We keep merge commits, and black-box evidence only (0016).
 
@@ -39,7 +39,8 @@ The procedure is [docs/guides/agent-workflow.md](../guides/agent-workflow.md).
 
 - Good, because a reviewer has a checkable spec for each PR, and a merge that drops parity rows shows.
 - Good, because the workstation is free for BDS sessions.
-- Bad, because compile errors surface only in CI, so small mistakes cost a round trip.
+- Bad, because test failures surface only when the coordinator or CI runs the merged lanes, so small mistakes
+  cost a round trip.
 - Bad, because `main` moving invalidates a gate. A wave of PRs therefore lands through a staging branch.
 
 ### Confirmation
