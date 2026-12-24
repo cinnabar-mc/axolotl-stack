@@ -166,7 +166,8 @@ fn the_respawn_screen_answers_like_bds() {
 /// however many ticks the client asks.
 #[test]
 fn either_request_is_answered_once() {
-    let requests: [(&str, &[fn() -> McpePacket]); 6] = [
+    type Requests<'a> = &'a [fn() -> McpePacket];
+    let requests: [(&str, Requests<'_>); 6] = [
         ("ready", &[client_ready]),
         ("action", &[respawn_action]),
         ("ready, action", &[client_ready, respawn_action]),
