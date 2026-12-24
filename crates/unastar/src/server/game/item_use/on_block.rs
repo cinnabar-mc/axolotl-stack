@@ -5,16 +5,16 @@
 //! rules are written here. Block identities come from the block registry
 //! (stripped logs are the registered `stripped_*` blocks, copper ageing and
 //! wax follow the registered `exposed_`/`weathered_`/`oxidized_`/`waxed_`
-//! names, [`super::copper`]) so no conversion table is retyped.
+//! names, [`crate::server::game::copper`]) so no conversion table is retyped.
 //!
 //! What hoes, shovels, axes, honeycomb and shears do (blocks, sounds, level
-//! events, drops), their wear (1 per use, with Unbreaking's tool chance)
-//! and what BDS sends the player match a BDS 1.26.51 capture
+//! events, drops, the arm swing), their wear (1 per use, with Unbreaking's
+//! tool chance) and what BDS sends the player match a BDS 1.26.51 capture
 //! (`tools/bds-sweep/scripts/tool-use.txt`, `item_use/tool_use_tests.rs`):
 //! a survival use that did something is answered like a placement, with
 //! the click corrections and the player's inventory (which shows the wear
-//! or count); a creative one with neither. Bone meal growth amounts follow
-//! public references, recorded in `docs/quirks/bds.md`.
+//! or count); a creative one with the inventory alone. Bone meal growth
+//! amounts follow public references, recorded in `docs/quirks/bds.md`.
 
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
@@ -24,12 +24,14 @@ use super::{give_or_drop, held, set_slot};
 use crate::entity::EntityRandom;
 use crate::entity::components::GameMode;
 use crate::entity::mob::constants::{
-    LEVEL_EVENT_COPPER_SCRAPE, LEVEL_EVENT_COPPER_WAX_OFF, LEVEL_EVENT_COPPER_WAX_ON,
+    LEVEL_EVENT_COPPER_SCRAPE, LEVEL_EVENT_WAX_OFF, LEVEL_EVENT_WAX_ON,
 };
 use crate::item::ItemStack;
 use crate::registry::BlockRegistry;
 use crate::registry::block::{BlockEntry, LiquidKind, StateValue};
-use crate::server::game::blocks::{block_at, set_block};
+use crate::server::game::block_update::world_changed;
+use crate::server::game::blocks::{block_at, set_block, write_block};
+use crate::server::game::copper::{self, Scrape};
 use crate::server::game::durability::wear_held_predicted;
 use crate::server::game::types::BlockRegistryResource;
 
@@ -168,15 +170,22 @@ fn sound(world: &World, player: Entity, at: DVec3, name: &str, data: i32) {
     crate::entity::mob::net::sound::play_level_sound(world, Some(player), at, name, data);
 }
 
-/// How BDS answers a survival use that changed the clicked block, as it
-/// answers a placement: the click corrections and the player's inventory,
-/// which carries the item's new wear or count (the client predicts both, so
-/// no slot update is sent). Creative uses get neither.
+/// The arm swing BDS sends the player who tilled or stripped a block
+/// (tool-use capture: hoes and axes on logs only, not shovels, shears,
+/// honeycomb or axes on copper).
+fn swing(world: &World, ctx: &Use) {
+    crate::entity::mob::interaction::interact::swing_arm(world, ctx.player, "useitem");
+}
+
+/// How BDS answers a use that changed the clicked block: a survival one as
+/// it answers a placement, with the click corrections and the player's
+/// inventory, which carries the item's new wear or count (the client
+/// predicts both, so no slot update is sent); a creative one with the
+/// inventory alone.
 fn answer(world: &World, ctx: &Use) {
-    if world.get::<GameMode>(ctx.player) == Some(&GameMode::Creative) {
-        return;
+    if world.get::<GameMode>(ctx.player) != Some(&GameMode::Creative) {
+        crate::server::game::blocks::click_corrections(world, ctx.player, ctx.clicked, ctx.face);
     }
-    crate::server::game::blocks::click_corrections(world, ctx.player, ctx.clicked, ctx.face);
     crate::server::game::inventory::resync_inventory(world, ctx.player);
 }
 
@@ -191,21 +200,6 @@ fn use_one(world: &mut World, ctx: &Use) {
     if world.get::<GameMode>(ctx.player) != Some(&GameMode::Creative) {
         set_slot(world, ctx.player, ctx.slot, ctx.stack.grow(-1));
     }
-}
-
-/// The state of block `to` that keeps every property `from_state` (of
-/// `from`) shares with it, such as a log's `pillar_axis` or a copper
-/// stair's facing.
-fn carry_states(from: &BlockEntry, from_state: u32, target: &BlockEntry) -> Option<u32> {
-    let mut state = target.default_state_id;
-    for property in from.data.properties {
-        if let Some(value) = from.state_value(from_state, property.name)
-            && let Some(next) = target.with_state_value(state, property.name, value)
-        {
-            state = next;
-        }
-    }
-    Some(state)
 }
 
 /// Hoe: grass, dirt and dirt paths become farmland, coarse dirt and rooted
@@ -227,6 +221,7 @@ fn till(world: &mut World, ctx: &Use) -> bool {
         return false;
     };
     convert(world, ctx, state);
+    swing(world, ctx);
     if let Some(drop) = drop.and_then(|name| crate::server::game::world_stack(world, name, 1)) {
         crate::server::game::block_drops::pop_resource(world, ctx.clicked + IVec3::Y, drop);
     }
@@ -249,14 +244,10 @@ fn flatten(world: &mut World, ctx: &Use) -> bool {
         else {
             return false;
         };
-        // BDS sends the lit campfire once more before putting it out, and
-        // plays the sound at the block's corner (tool-use capture).
-        crate::server::game::blocks::correct_block(
-            world,
-            ctx.player,
-            (ctx.clicked.x, ctx.clicked.y, ctx.clicked.z),
-        );
+        // BDS sends the campfire's actor data after its block and plays the
+        // sound at the block's corner (tool-use capture).
         set_block(world, ctx.clicked, out, false);
+        announce_campfire(world, ctx.clicked);
         sound(
             world,
             ctx.player,
@@ -321,29 +312,38 @@ fn dig_snow(world: &mut World, ctx: &Use) -> bool {
 }
 
 /// Replace the clicked copper block with the block `into` (keeping the
-/// states they share) and play `event`.
+/// states they share) and play `event`. A door's other half changes with the
+/// clicked one, as when it ages; BDS was not measured on doors, which open
+/// unless the player sneaks.
 fn change_copper(world: &mut World, ctx: &Use, into: u32, event: i32) -> bool {
     let Some(state) = ctx
         .registry
         .get(into)
-        .and_then(|target| carry_states(ctx.block, ctx.state, target))
+        .map(|target| target.state_like(ctx.block, ctx.state))
     else {
         return false;
     };
-    set_block(world, ctx.clicked, state, false);
+    let other = copper::other_half(world, ctx.clicked, state);
+    write_block(world, ctx.clicked, state, false);
+    if let Some((at, state)) = other {
+        write_block(world, at, state, false);
+        world_changed(world, at, true);
+    }
+    world_changed(world, ctx.clicked, true);
     crate::entity::mob::net::sound::level_event(world, centre(ctx.clicked), event, 0);
     true
 }
 
 /// Honeycomb: wax a copper block that is not waxed yet, using one.
 fn wax(world: &mut World, ctx: &Use) -> bool {
-    let Some(waxed) = super::copper::wax(ctx.block.id) else {
+    let Some(waxed) = copper::wax(ctx.block.id) else {
         return false;
     };
-    if !change_copper(world, ctx, waxed, LEVEL_EVENT_COPPER_WAX_ON) {
+    if !change_copper(world, ctx, waxed, LEVEL_EVENT_WAX_ON) {
         return false;
     }
-    use_one(world, ctx);
+    // No slot update: the inventory of the answer shows the new count.
+    crate::server::game::block_actors::consume_held(world, ctx.player);
     answer(world, ctx);
     true
 }
@@ -356,19 +356,17 @@ fn strip_or_scrape(world: &mut World, ctx: &Use) -> bool {
             .get_by_name(&format!("minecraft:stripped_{base}"))
     });
     if let Some(stripped) = stripped {
-        let Some(state) = carry_states(ctx.block, ctx.state, stripped) else {
-            return false;
-        };
-        convert(world, ctx, state);
+        convert(world, ctx, stripped.state_like(ctx.block, ctx.state));
+        swing(world, ctx);
         wear_and_answer(world, ctx);
         return true;
     }
-    let Some(scrape) = super::copper::scrape(ctx.block.id) else {
+    let Some(scrape) = copper::scrape(ctx.block.id) else {
         return false;
     };
     let event = match scrape {
-        super::copper::Scrape::WaxOff(_) => LEVEL_EVENT_COPPER_WAX_OFF,
-        super::copper::Scrape::Deoxidize(_) => LEVEL_EVENT_COPPER_SCRAPE,
+        Scrape::WaxOff(_) => LEVEL_EVENT_WAX_OFF,
+        Scrape::Deoxidize(_) => LEVEL_EVENT_COPPER_SCRAPE,
     };
     if !change_copper(world, ctx, scrape.into_block(), event) {
         return false;
@@ -479,9 +477,10 @@ fn ignite(world: &mut World, ctx: &Use) -> bool {
     true
 }
 
-/// A relit campfire's actor data, as BDS sends it to the block's viewers
-/// (`{BlockEntityVersion, ItemTime1-4, id, x, y, z}`, all 0 but the id and
-/// position; `tools/bds-sweep/scripts/containers-flint.txt`).
+/// The actor data of a campfire lit or put out, as BDS sends it to the
+/// block's viewers (`{BlockEntityVersion, ItemTime1-4, id, x, y, z}`, all 0
+/// but the id and position; `tools/bds-sweep/scripts/containers-flint.txt`,
+/// `tool-use.txt`).
 fn announce_campfire(world: &World, pos: IVec3) {
     use std::collections::HashMap;
     use zuri_nbt::{NBTTag, tag};
@@ -866,6 +865,67 @@ mod tests {
         assert_eq!(durability_damage(&held_stack(&world, player)), 0);
     }
 
+    /// Waxing or scraping either half of a copper door changes both: neither
+    /// pops, each keeps its own states and one honeycomb is spent.
+    #[test]
+    fn copper_doors_change_both_halves() {
+        let registry = BlockRegistry::vanilla();
+        let halves = |name: &str| {
+            let door = registry.get_by_name(name).expect(name);
+            let open = door
+                .with_state_value(door.default_state_id, "open_bit", StateValue::Byte(1))
+                .unwrap();
+            [0, 1].map(|upper| {
+                door.with_state_value(open, "upper_block_bit", StateValue::Byte(upper))
+                    .unwrap()
+            })
+        };
+        for (from, item, to) in [
+            (
+                "minecraft:copper_door",
+                "minecraft:honeycomb",
+                "minecraft:waxed_copper_door",
+            ),
+            (
+                "minecraft:weathered_copper_door",
+                "minecraft:honeycomb",
+                "minecraft:waxed_weathered_copper_door",
+            ),
+            (
+                "minecraft:waxed_exposed_copper_door",
+                "minecraft:iron_axe",
+                "minecraft:exposed_copper_door",
+            ),
+            (
+                "minecraft:oxidized_copper_door",
+                "minecraft:iron_axe",
+                "minecraft:weathered_copper_door",
+            ),
+        ] {
+            for clicked in [64, 65] {
+                let honeycomb = item == "minecraft:honeycomb";
+                let (mut world, player, chunk) =
+                    world_with("minecraft:air", item, if honeycomb { 2 } else { 1 });
+                let mut data = world.get_mut::<ChunkData>(chunk).unwrap();
+                data.inner.set_block(1, 63, 1, state("minecraft:stone"));
+                for (y, half) in [64, 65].into_iter().zip(halves(from)) {
+                    data.inner.set_block(1, y, 1, half);
+                }
+                assert!(
+                    use_on_block(&mut world, player, IVec3::new(1, clicked, 1), 2),
+                    "{from} at {clicked}"
+                );
+                let data = world.get::<ChunkData>(chunk).unwrap();
+                let now = [64, 65].map(|y| data.inner.get_block(1, y, 1));
+                assert_eq!(now, halves(to), "{from} at {clicked}");
+                let held = held_stack(&world, player);
+                let (count, damage) = if honeycomb { (1, 0) } else { (1, 1) };
+                assert_eq!(held.count, count, "{from} at {clicked}");
+                assert_eq!(durability_damage(&held), damage, "{from} at {clicked}");
+            }
+        }
+    }
+
     #[test]
     fn flint_and_steel_sets_fire_next_to_the_face() {
         let (mut world, player, chunk) =
@@ -954,7 +1014,7 @@ mod tests {
             .with_state_value(log.default_state_id, "pillar_axis", StateValue::Str("x"))
             .unwrap();
         let target = registry.get_by_name("minecraft:stripped_oak_log").unwrap();
-        let stripped = carry_states(log, sideways, target).unwrap();
+        let stripped = target.state_like(log, sideways);
         let entry = registry.get_by_runtime_id(stripped).unwrap();
         assert_eq!(entry.string_id, "minecraft:stripped_oak_log");
         assert_eq!(

@@ -77,59 +77,6 @@ const CROPS: &[&str] = &[
     "minecraft:beetroot",
 ];
 
-const STAGES: [&str; 4] = ["", "exposed_", "weathered_", "oxidized_"];
-
-/// The copper stage of `id` (`minecraft:<stage><base>`, `copper_block` for
-/// the unaged full block) and its base name.
-fn copper_stage(id: &str) -> Option<(usize, String)> {
-    let rest = id.strip_prefix("minecraft:")?;
-    if rest.starts_with("waxed_") {
-        return None;
-    }
-    let (age, base) = STAGES
-        .iter()
-        .enumerate()
-        .skip(1)
-        .find_map(|(age, prefix)| rest.strip_prefix(prefix).map(|base| (age, base)))
-        .unwrap_or((0, rest));
-    let base = if base == "copper_block" || (age > 0 && base == "copper") {
-        "copper".to_string()
-    } else {
-        base.to_string()
-    };
-    let copper = base == "copper" || base.contains("copper") || base == "lightning_rod";
-    if !copper || base.contains("ore") || base.starts_with("raw_") || base == "copper_torch" {
-        return None;
-    }
-    Some((age, base))
-}
-
-fn copper_name(age: usize, base: &str) -> String {
-    if base == "copper" {
-        if age == 0 {
-            "minecraft:copper_block".to_string()
-        } else {
-            format!("minecraft:{}copper", STAGES[age])
-        }
-    } else {
-        format!("minecraft:{}{base}", STAGES[age])
-    }
-}
-
-/// The same state under another block (copper stages keep their shape).
-fn renamed(registry: &BlockRegistry, entry: &BlockEntry, state: u32, name: &str) -> Option<u32> {
-    let target = registry.get_by_name(name)?;
-    let mut out = target.default_state_id;
-    for property in entry.data.properties {
-        if let Some(value) = entry.state_value(state, property.name) {
-            out = target
-                .with_state_value(out, property.name, value)
-                .unwrap_or(out);
-        }
-    }
-    Some(out)
-}
-
 impl Rules {
     fn build(registry: &BlockRegistry) -> Self {
         let mut rules = Vec::new();
@@ -153,15 +100,14 @@ impl Rules {
                         {
                             Rule::Leaves
                         }
-                        _ => match copper_stage(id) {
-                            Some((3, _)) => Rule::Oxidised,
-                            Some((age, base)) => {
-                                renamed(registry, entry, state, &copper_name(age + 1, &base))
-                                    .map_or(Rule::None, |next| Rule::Copper {
-                                        age: age as u8,
-                                        next,
-                                    })
-                            }
+                        _ => match super::copper::age(entry.id) {
+                            Some(super::copper::OXIDISED) => Rule::Oxidised,
+                            Some(age) => super::copper::older(entry.id)
+                                .and_then(|older| registry.get(older))
+                                .map_or(Rule::None, |older| Rule::Copper {
+                                    age,
+                                    next: older.state_like(entry, state),
+                                }),
                             None => Rule::None,
                         },
                     }
@@ -499,19 +445,8 @@ fn copper<T: UpdateTarget>(world: &mut T, pos: IVec3, age: u8, next: u32, rng: &
     let share = (older + 1) as f32 / (older + same + 1) as f32;
     let modifier = if age == 0 { 0.75 } else { 1.0 };
     if rng.r#gen::<f32>() < share * share * modifier {
-        // A door's two halves age together (both change before either
-        // updates its neighbours, or each would see the other half gone).
-        let other = byte(world, next, "upper_block_bit").and_then(|upper| {
-            let other = if upper {
-                pos - IVec3::Y
-            } else {
-                pos + IVec3::Y
-            };
-            match rules(world.registry())?.get(world.block_at(other)?) {
-                Rule::Copper { next, .. } => Some((other, next)),
-                _ => None,
-            }
-        });
+        // A door's two halves age together.
+        let other = super::copper::other_half(world, pos, next);
         world.write(pos, next);
         if let Some((other, other_next)) = other {
             world.write(other, other_next);

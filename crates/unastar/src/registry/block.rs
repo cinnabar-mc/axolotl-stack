@@ -79,6 +79,21 @@ impl BlockEntry {
     ) -> Option<u32> {
         self.data.with_state_value(runtime_id, property, value)
     }
+
+    /// This block's default state with every property value that `state` of
+    /// `from` has and this block shares: a stripped log along the same axis, a
+    /// copper stair turned the same way at another oxidation stage.
+    pub fn state_like(&self, from: &BlockEntry, state: u32) -> u32 {
+        let mut out = self.default_state_id;
+        for property in from.data.properties {
+            if let Some(value) = from.state_value(state, property.name) {
+                out = self
+                    .with_state_value(out, property.name, value)
+                    .unwrap_or(out);
+            }
+        }
+        out
+    }
 }
 
 impl RegistryEntry for BlockEntry {
