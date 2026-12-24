@@ -92,15 +92,16 @@ mod tests {
     use unastar_rules::enchanting::slot;
 
     #[test]
-    fn rows_are_registered_items_without_the_component() {
-        for identifier in TABLE
-            .items
-            .keys()
-            .chain([&TABLE.books.plain.item, &TABLE.books.enchanted.item])
-        {
-            let row = crate::items::get(identifier)
-                .unwrap_or_else(|| panic!("{identifier} is not a vanilla item"));
-            assert!(!row.component_based, "{identifier} carries components");
+    fn rows_are_registered_items_whose_packs_say_nothing() {
+        let packs = crate::item_components::decode_vanilla().unwrap();
+        let books = [&TABLE.books.plain.item, &TABLE.books.enchanted.item];
+        for identifier in TABLE.items.keys().chain(books) {
+            assert!(crate::items::get(identifier).is_some(), "{identifier}");
+            let component = packs
+                .iter()
+                .find(|item| item.identifier == *identifier)
+                .and_then(|item| item.components.enchantable.as_ref());
+            assert_eq!(component, None, "{identifier} would never use its row");
         }
     }
 
