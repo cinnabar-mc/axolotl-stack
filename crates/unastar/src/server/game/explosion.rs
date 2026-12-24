@@ -98,8 +98,9 @@ pub(crate) const PUSH_HEIGHT_RATIO: f64 = 0.9;
 /// How far above its even spacing up a target's box each exposure point
 /// lies, whatever the box's height (BDS 1.26.51 `tnt_raised.json`,
 /// `tnt_edge.json`: the exposures of 100 pigs on the floor, blocks, slabs and
-/// ledges, 6 of them babies, all follow from a lift of 0.100 to 0.102; without
-/// it a point at the feet sees nothing over the block the target stands on).
+/// ledges, 6 of them babies, all follow from a lift of 0.100 to 0.102, and
+/// the iron golems of `tnt_hits.json` from 0.10 to 0.13; without it a point
+/// at the feet sees nothing over the block the target stands on).
 const EXPOSURE_LIFT: f64 = 0.1;
 /// One reached cell in this many catches fire (`tnt_anchor.json`: 254 of
 /// 709 cells on a solid block).
