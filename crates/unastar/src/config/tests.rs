@@ -114,21 +114,23 @@ fn unknown_config_keys_are_rejected_instead_of_silently_ignored() {
 #[test]
 fn autosave_settings_load_and_need_a_budget() {
     let file = ConfigFile::new();
-    let load = |autosave: &str| {
+    let write = |autosave: &str| {
         std::fs::write(&file.0, format!("{VOID_WORLD}[autosave]\n{autosave}")).unwrap();
-        UnastarConfig::load_or_create(&file.0)
     };
-    assert_eq!(load("").unwrap().autosave, AutosaveConfig::default());
-    assert_eq!(
-        load("interval_seconds = 0\nsaves_per_tick = 9")
-            .unwrap()
-            .autosave,
-        AutosaveConfig {
-            interval_seconds: 0,
-            saves_per_tick: 9,
-        }
-    );
-    match load("saves_per_tick = 0") {
+    let custom = AutosaveConfig {
+        interval_seconds: 0,
+        saves_per_tick: 9,
+    };
+    for (autosave, expected) in [
+        ("", AutosaveConfig::default()),
+        ("interval_seconds = 0\nsaves_per_tick = 9", custom),
+    ] {
+        write(autosave);
+        let config = UnastarConfig::load_or_create(&file.0).unwrap();
+        assert_eq!(config.autosave, expected);
+    }
+    write("saves_per_tick = 0");
+    match UnastarConfig::load_or_create(&file.0) {
         Err(ConfigError::Validation(message)) => {
             assert!(message.contains("autosave.saves_per_tick"), "{message}");
         }
