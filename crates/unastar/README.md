@@ -1279,7 +1279,8 @@ of `docs/quirks/bds.md`.
 | Knockback: half the victim's velocity kept, netherite resistance, the sprint and Knockback second push | done | sweep; the victim's velocity is the one its client reported (no server-side player simulation yet) |
 | Feedback: `SetLastHurtBy`, crit and magic-crit `Animate`, the attack sound a tick later to all but the attacker | done | sweep |
 | Order: attacks after their player's input of the tick, and different players' attacks in one tick | not done | needs packets applied in BDS's order (decision 0045); ignored tests |
-| Shields, thrown tridents, mace smash, totems | not done | not measured |
+| Shields and totems of undying | partial | BDS shield and totem captures of `/damage` hits (`server/game/item_use/shield_totem_tests.rs`); a player's blocked hit is not measured; open points in the `minecraft:shield` and `minecraft:totem_of_undying` rows of `docs/parity/items.toml` |
+| Thrown tridents, mace smash | not done | not measured |
 
 
 ## Plugin Isolation

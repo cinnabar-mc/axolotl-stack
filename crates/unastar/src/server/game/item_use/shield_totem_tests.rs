@@ -12,27 +12,37 @@
 //! - the player's actor events (hurt, totem);
 //! - item cooldowns;
 //! - the player's effects added and removed (effect, amplifier, duration);
-//! - the off hand after the case (item and damage);
+//! - `/damage` refused (`commands.damage.failed` and whom it spared);
+//! - the two blocked-by-shield flags of the player, set and cleared again;
+//! - the off hand after the case (item and damage), and a shield in the
+//!   selected slot;
 //! - the player's health after the case (BDS's last health update, carried
 //!   from case to case; ours from the world: BDS also resends a full health
 //!   that the script's heal leaves unchanged, which this server does not).
 //!
 //! Shield cases: a pig in front of (or behind) a sneaking player with a
 //! shield hit by `/damage … entity` the pig for 1-12, standing, a main-hand
-//! shield, projectile and fire damage, and hits 1-8 inputs after the sneak
-//! started. The vindicator cases (its AI picks the hit ticks) are not
-//! replayed; the axe disabling they measured is checked by
-//! `an_axe_disables_a_blocking_shield`. Totem cases: off hand, main hand,
+//! shield, projectile and fire damage, and hits after the sneak's first to
+//! sixth and eighth input. The vindicator cases (its AI picks the hit ticks)
+//! are neither replayed nor committed; `an_axe_disables_a_blocking_shield`
+//! checks the values written down from them. Totem cases: off hand, main hand,
 //! both, a hit it survives anyway, a pop with effects held.
+//!
+//! Not compared: `TRANSITION_BLOCKING`, which BDS clears two inputs into a
+//! sneak with a shield and shows for one input after it.
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use jolyne::valentine::types::EnumsActorEvent;
-use jolyne::valentine::{McpePacket, McpePacketData};
+use jolyne::valentine::types::{
+    CerealizerNetworkItemStackDescriptorSerializedData as WireItem, DataItemEntryPayload,
+    EnumsActorEvent,
+};
+use jolyne::valentine::{McpePacket, McpePacketData, actor_data_i_ds as ids, actor_flags};
 use serde::Deserialize;
 
+use crate::entity::mob::constants::SHIELD_ITEM;
 use crate::server::game::capture_replay::{BDS_PLAYER, Record, Replay, SESSION, records};
-use crate::world::rules::Difficulty;
+use crate::world::rules::{Difficulty, GameRules};
 
 #[derive(Deserialize)]
 struct Case {
@@ -50,6 +60,12 @@ enum Event {
     /// remaining ticks depend on when the script's `/effect @s clear` ran,
     /// so they are not compared).
     Effect(bool, i32, i32, Option<i32>),
+    /// A refused command's message and parameters.
+    Refused(String, Vec<String>),
+    /// `BLOCKED_USING_SHIELD` and `BLOCKED_USING_DAMAGED_SHIELD`.
+    Blocked(bool, bool),
+    /// Damage of a shield in the first hotbar slot.
+    MainShield(i32),
     /// Item id and damage of the off hand.
     Offhand(i32, i32),
     /// Health in tenths.
@@ -63,6 +79,9 @@ impl Event {
             Event::Actor(..) => "actor events",
             Event::Cooldown(..) => "cooldowns",
             Event::Effect(..) => "effects",
+            Event::Refused(..) => "refused commands",
+            Event::Blocked(..) => "blocked flags",
+            Event::MainShield(..) => "main hand shield",
             Event::Offhand(..) => "off hand",
             Event::Health(..) => "health",
         }
@@ -83,8 +102,54 @@ fn damage(user_data: &[u8]) -> i32 {
         .map_or(0, i32::from_le_bytes)
 }
 
+/// The shield's network id.
+fn shield_id() -> i16 {
+    let shield = crate::item::test_support::stack(SHIELD_ITEM, 1);
+    shield.item().unwrap().network_id() as i16
+}
+
+fn main_shield(item: &WireItem) -> Option<Event> {
+    (item.id == shield_id()).then(|| Event::MainShield(damage(&item.user_data_buffer)))
+}
+
 fn event(packet: &McpePacketData, player: u64) -> Option<Event> {
     match packet {
+        McpePacketData::CommandOutputPacket(answer) => answer
+            .output
+            .output_messages
+            .iter()
+            .find(|message| message.message_id == "commands.damage.failed")
+            .map(|message| {
+                Event::Refused(
+                    message.message_id.to_string(),
+                    message.parameters.iter().map(ToString::to_string).collect(),
+                )
+            }),
+        McpePacketData::SetActorDataPacket(data)
+            if data.target_runtime_id.actor_runtime_id == player =>
+        {
+            data.actor_data
+                .data
+                .iter()
+                .find(|row| row.id == ids::RESERVED_092)
+                .and_then(|row| match &row.payload {
+                    DataItemEntryPayload::DataItemInt64Payload(word) => Some(word.value),
+                    _ => None,
+                })
+                .map(|word| {
+                    let on = |flag: u32| word & (1i64 << (flag - 64)) != 0;
+                    Event::Blocked(
+                        on(actor_flags::BLOCKED_USING_SHIELD),
+                        on(actor_flags::BLOCKED_USING_DAMAGED_SHIELD),
+                    )
+                })
+        }
+        McpePacketData::InventoryContentPacket(content) if content.container_id == 0 => {
+            main_shield(content.slots.first()?)
+        }
+        McpePacketData::InventorySlotPacket(slot) if slot.container_id == 0 && slot.slot == 0 => {
+            main_shield(&slot.item)
+        }
         McpePacketData::LevelSoundEventPacket(sound)
             if ["item.shield.block", "break"].contains(&sound.sound_event.as_ref()) =>
         {
@@ -140,16 +205,27 @@ fn event(packet: &McpePacketData, player: u64) -> Option<Event> {
     }
 }
 
-/// Events by kind; the off hand only as it ended, without health updates.
+/// Events by kind; the hands only as they ended, the blocked flags as they
+/// changed from both clear, without health updates.
 fn by_kind(events: impl Iterator<Item = Event>) -> BTreeMap<&'static str, Vec<Event>> {
     let mut out: BTreeMap<&'static str, Vec<Event>> = BTreeMap::new();
     for event in events.filter(|event| !matches!(event, Event::Health(_))) {
         out.entry(event.kind()).or_default().push(event);
     }
-    if let Some(events) = out.get_mut("off hand") {
-        let last = events.pop();
-        events.clear();
-        events.extend(last);
+    for kind in ["off hand", "main hand shield"] {
+        if let Some(events) = out.get_mut(kind) {
+            let last = events.pop();
+            events.clear();
+            events.extend(last);
+        }
+    }
+    if let Some(mut flags) = out.remove("blocked flags") {
+        flags.insert(0, Event::Blocked(false, false));
+        flags.dedup();
+        flags.remove(0);
+        if !flags.is_empty() {
+            out.insert("blocked flags", flags);
+        }
     }
     out
 }
@@ -160,6 +236,8 @@ fn replay(fixture: &str, cases: &str, difficulty: Difficulty) -> Vec<String> {
     let records = records(fixture);
     let cases: Vec<Case> = serde_json::from_str(cases).unwrap();
     let mut h = Replay::with_difficulty(difficulty);
+    // As the scripts set it.
+    h.world().resource_mut::<GameRules>().do_mob_spawning = false;
     let mut failures = Vec::new();
     let mut next = 0;
     let client: Vec<&Record> = records.iter().filter(|r| r.from_client).collect();

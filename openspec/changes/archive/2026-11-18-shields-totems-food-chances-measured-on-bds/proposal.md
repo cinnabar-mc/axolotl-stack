@@ -34,13 +34,14 @@ None new or modified: vanilla behaviour, tracked in `docs/parity/` (`skip_specs:
 ### Parity rows
 
 - items: `minecraft:{chicken,rotten_flesh,poisonous_potato}/food` partial -> verified;
-  `minecraft:shield/shield` and `minecraft:shield/durability` missing -> verified;
-  `minecraft:totem_of_undying` notes.
+  `minecraft:shield/shield` and `minecraft:shield/durability` missing -> partial (the axe disable,
+  breaking and Unbreaking have no committed capture); `minecraft:totem_of_undying` notes and gaps.
 
 Covered by lane ITEMS's existing "Item use" claim in `docs/parity/claims.toml`.
 
 ### Out of scope
 
 Ender pearls, wind charges and thrown tridents (their projectile actors cannot spawn yet; the
-entities lane owns them), pushing the attacker back from a blocked hit, main-hand shield wear,
-`player.death_respawn` (entities lane) beyond the totem hook.
+entities lane owns them), pushing the attacker back from a blocked hit, attack effects after a
+block, the `TRANSITION_BLOCKING` timing with a shield, `player.death_respawn` (entities lane)
+beyond the totem hook.

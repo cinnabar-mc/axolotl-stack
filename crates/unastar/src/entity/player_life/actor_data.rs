@@ -17,8 +17,10 @@
 //!   swimming, gliding or crawling (a block's collision box is in the
 //!   standing box but not in the crawling one) and 0.2 × 0.2 dead;
 //! - 92, the second flag word: `HIDDEN_WHEN_INVISIBLE` and
-//!   `PUSH_TOWARDS_CLOSEST_SPACE`, `CRAWLING`, `BLOCKING` while sneaking and
-//!   `TRANSITION_BLOCKING` from the first sneak on;
+//!   `PUSH_TOWARDS_CLOSEST_SPACE`, `CRAWLING`, `BLOCKING` while sneaking,
+//!   `TRANSITION_BLOCKING` from the first sneak on, and `BLOCKED_USING_SHIELD`
+//!   with `BLOCKED_USING_DAMAGED_SHIELD` for one update when a shield blocks
+//!   a hit ([`blocked_with_shield`]);
 //! - 127, 128 and 129: the block and dimension of the last death and whether
 //!   the player ever died.
 //!
@@ -571,6 +573,32 @@ pub fn send_changes(world: &mut World, player: Entity, keys: Keys) {
             data.resync = false;
         }
     }
+}
+
+/// `player` just blocked a hit with its shield: the second flag word with
+/// both blocked-by-shield flags at once, new shield or worn; the next update
+/// of the same tick clears them (BDS 1.26.51 shield capture,
+/// `item_use/testdata/bds-shield.jsonl`).
+///
+/// With a shield held BDS also clears `TRANSITION_BLOCKING` two inputs after
+/// the sneak starts and shows it for one more input after the sneak ends;
+/// here it stays set as without a shield.
+pub fn blocked_with_shield(world: &mut World, player: Entity) {
+    if world.get::<AwaitingSpawnStatus>(player).is_some() {
+        return;
+    }
+    let Some(mut data) = world
+        .get_mut::<PlayerActorData>(player)
+        .filter(|data| data.ticked)
+    else {
+        return;
+    };
+    // What the clients now have; the values computed for the next update
+    // never hold these flags, so it sends the word without them.
+    data.sent.flags2 |=
+        flag2(actor_flags::BLOCKED_USING_SHIELD) | flag2(actor_flags::BLOCKED_USING_DAMAGED_SHIELD);
+    let flags2 = data.sent.flags2;
+    send_rows(world, player, vec![long(ids::RESERVED_092, flags2)]);
 }
 
 /// A movement toggle of `player` was refused: its next update (the one sent

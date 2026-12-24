@@ -2,21 +2,28 @@
 //! `item_use/testdata/bds-shield.jsonl`, replayed by `shield_totem_tests.rs`).
 //!
 //! A player blocks while it sneaks holding a shield in the off hand or the
-//! selected hotbar slot, from the sixth input of the sneak on (a hit 6 inputs
-//! after the sneak started was blocked in one run and not in another, 8 in
-//! both; 5 never), unless the shield is cooling down. It blocks an
-//! `entity_attack` or `projectile` hit from an attacker in front of it (on
-//! the side it faces: where the hit comes from, else the attacker); hits
-//! from behind and other causes (fire) are not
-//! blocked. A blocked hit deals nothing (no hurt event) and plays
-//! `item.shield.block` at the player's eyes. An off-hand shield wears by 1
-//! plus the hit's whole points before difficulty scaling (1 → 2, 4 → 5, 12 →
-//! 13; a vindicator's iron-axe hit of 13 → 14), Unbreaking applying; BDS
-//! sent no wear for a blocking main-hand shield.
+//! selected hotbar slot, unless the shield is cooling down. A hit right after
+//! the sixth input of the sneak landed and one after the eighth was blocked;
+//! the seventh was not captured and blocks here ([`RAISE_INPUTS`]). The shield
+//! blocks an `entity_attack` or `projectile` hit from an attacker in front of
+//! the player (on the side it faces: where the hit comes from, else the
+//! attacker); hits from behind land, and so does fire. The other causes were
+//! not measured and land here. A blocked hit deals nothing (no hurt event),
+//! shows the two blocked-by-shield flags for one update
+//! ([`actor_data::blocked_with_shield`]) and plays `item.shield.block` at the
+//! player's eyes. The shield wears by 1 plus the hit's whole points before
+//! difficulty scaling: in the off hand 1 → 2, 4 → 5, 12 → 13, in the selected
+//! slot 4 → 5.
+//!
+//! Not measured: Unbreaking on a shield and a shield breaking, which follow
+//! the other items ([`durability`]), and whether an attack's own effect or
+//! an arrow's potion reaches a player that blocked it (it does here).
 //!
 //! A blocked hit from an attacker holding an axe also disables the shield:
 //! `PlayerStartItemCooldown` `minecraft:shield` for 100 ticks and the
-//! `break` sound 0.745 above the player's feet; the hits after it land.
+//! `break` sound 0.745 above the player's feet; the hits after it land. These
+//! values and the 14 wear of a vindicator's 13 come from the vindicator part
+//! of the script, whose packets are not committed.
 
 use bevy_ecs::prelude::*;
 use glam::DVec3;
@@ -26,24 +33,30 @@ use crate::entity::components::{
     HeldSlot, MainInventory, OffhandSlot, PlayerState, Position, Rotation,
 };
 use crate::entity::mob::combat::Hit;
+use crate::entity::mob::constants::SHIELD_ITEM;
+use crate::entity::player_life::actor_data;
 use crate::item::ItemStack;
 use crate::item::cooldown::{self, Cooldown};
+use crate::server::game::durability;
 
-const SHIELD: &str = "minecraft:shield";
 /// The shield's cooldown category.
 const SHIELD_CATEGORY: &str = "minecraft:shield";
-/// Ticks an axe disables a shield for.
+/// Ticks an axe disables a shield for (not in the committed capture).
 pub const DISABLED_TICKS: u32 = 100;
-/// Inputs a sneak must last before the shield blocks.
-pub const RAISE_INPUTS: u32 = 6;
-/// Height of the disabling `break` sound above the feet.
+/// The input of a sneak the shield blocks from. BDS let a hit after the sixth
+/// land and blocked one after the eighth; the seventh was not captured.
+pub const RAISE_INPUTS: u32 = 7;
+/// Height of the disabling `break` sound above the feet (not in the
+/// committed capture).
 const BREAK_SOUND_HEIGHT: f64 = 0.745;
 
-/// Consecutive server ticks the player has been sneaking (one per input).
+/// Consecutive server ticks the player has been sneaking (one per input),
+/// this tick's input included.
 #[derive(Component, Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct SneakTicks(pub u32);
 
-/// System: count each player's sneaking ticks after its input applied.
+/// System: count each player's sneaking ticks after its input applied and
+/// before anything in the tick can hit it.
 pub fn count_sneak_ticks(
     mut commands: Commands,
     mut players: Query<(Entity, &PlayerState, Option<&mut SneakTicks>)>,
@@ -68,7 +81,7 @@ enum ShieldHand {
 }
 
 fn is_shield(stack: &ItemStack) -> bool {
-    !stack.is_empty() && stack.item_id() == SHIELD
+    !stack.is_empty() && stack.item_id() == SHIELD_ITEM
 }
 
 fn shield_hand(world: &World, player: Entity) -> Option<ShieldHand> {
@@ -111,36 +124,46 @@ fn in_front(world: &World, player: Entity, from: DVec3) -> bool {
     facing.dot(towards) > 0.0
 }
 
-/// The wear a blocked hit of `damage` (before difficulty scaling) costs an
-/// off-hand shield.
+/// The wear a blocked hit of `damage` (before difficulty scaling) costs the
+/// shield.
 pub fn block_wear(damage: f32) -> i32 {
     1 + damage.max(0.0).floor() as i32
+}
+
+/// Whether `player`'s shield stops `hit`.
+pub fn stops(world: &World, player: Entity, hit: &Hit) -> bool {
+    matches!(
+        hit.cause,
+        ActorDamageCause::EntityAttack | ActorDamageCause::Projectile
+    ) && blocking(world, player)
+        // Where the hit comes from: a projectile's impact, the attacker.
+        && hit
+            .knockback_from
+            .or_else(|| world.get::<Position>(hit.attacker?).map(|p| p.0))
+            .is_some_and(|from| in_front(world, player, from))
 }
 
 /// Block `hit` with `player`'s shield if it can: the shield wears, the
 /// block sound plays, an attacker's axe disables the shield. Returns
 /// whether the hit was blocked (then it deals nothing).
 pub fn block(world: &mut World, player: Entity, hit: &Hit) -> bool {
-    if !matches!(
-        hit.cause,
-        ActorDamageCause::EntityAttack | ActorDamageCause::Projectile
-    ) || !blocking(world, player)
-    {
+    if !stops(world, player, hit) {
         return false;
     }
-    // Where the hit comes from: a projectile's impact, the attacker.
-    let Some(from) = hit
-        .knockback_from
-        .or_else(|| world.get::<Position>(hit.attacker?).map(|p| p.0))
-    else {
+    let (Some(eyes), Some(hand)) = (
+        world.get::<Position>(player).map(|p| p.0),
+        shield_hand(world, player),
+    ) else {
         return false;
     };
-    if !in_front(world, player, from) {
-        return false;
+    let points = block_wear(hit.damage);
+    match hand {
+        ShieldHand::Offhand => wear_offhand(world, player, points),
+        ShieldHand::Main => {
+            durability::wear_held(world, player, points);
+        }
     }
-    let Some(eyes) = world.get::<Position>(player).map(|p| p.0) else {
-        return false;
-    };
+    actor_data::blocked_with_shield(world, player);
     crate::entity::mob::net::sound::play_level_sound(
         world,
         Some(player),
@@ -148,9 +171,6 @@ pub fn block(world: &mut World, player: Entity, hit: &Hit) -> bool {
         "item.shield.block",
         -1,
     );
-    if shield_hand(world, player) == Some(ShieldHand::Offhand) {
-        wear_offhand(world, player, block_wear(hit.damage));
-    }
     if hit.cause == ActorDamageCause::EntityAttack
         && hit
             .attacker
@@ -188,7 +208,7 @@ fn wear_offhand(world: &mut World, player: Entity, points: i32) {
     let Some(shield) = world.get::<OffhandSlot>(player).map(|o| o.0.clone()) else {
         return;
     };
-    let Some(worn) = crate::server::game::durability::wear(
+    let Some(worn) = durability::wear(
         &shield,
         points,
         &mut world
@@ -197,10 +217,14 @@ fn wear_offhand(world: &mut World, player: Entity, points: i32) {
     ) else {
         return;
     };
+    let broke = worn.is_empty();
     if let Some(mut offhand) = world.get_mut::<OffhandSlot>(player) {
         offhand.0 = worn;
     }
     crate::server::game::inventory::send_offhand(world, player);
+    if broke {
+        durability::item_broke(world, player);
+    }
 }
 
 #[cfg(test)]
@@ -208,8 +232,10 @@ mod tests {
     use super::*;
     use crate::entity::mob::components::KnockbackPower;
     use crate::entity::mob::gear::{GearSlot, MobEquipment};
+    use crate::item::enchant::{durability_damage, with_durability_damage};
     use crate::item::test_support::stack;
     use crate::server::game::capture_replay::{FEET, Replay};
+    use jolyne::valentine::McpePacketData;
 
     fn axe_hit(attacker: Entity) -> Hit {
         Hit {
@@ -222,14 +248,14 @@ mod tests {
         }
     }
 
-    /// The vindicator capture (`scripts/items-6-shield.txt`): its iron-axe
-    /// hit on a blocking shield was blocked, wore it by 14 and disabled it
-    /// for 100 ticks; its next hits landed.
+    /// The vindicator part of `scripts/items-6-shield.txt`, whose packets are
+    /// not committed: its iron-axe hit on a blocking shield was blocked, wore
+    /// it by 14 and disabled it for 100 ticks; its next hits landed.
     #[test]
     fn an_axe_disables_a_blocking_shield() {
         let mut h = Replay::new();
         let player = h.player;
-        h.world().get_mut::<OffhandSlot>(player).unwrap().0 = stack(SHIELD, 1);
+        h.world().get_mut::<OffhandSlot>(player).unwrap().0 = stack(SHIELD_ITEM, 1);
         h.world()
             .entity_mut(player)
             .insert(SneakTicks(RAISE_INPUTS));
@@ -242,7 +268,7 @@ mod tests {
             .id();
         assert!(block(h.world(), player, &axe_hit(front)));
         let offhand = h.world().get::<OffhandSlot>(player).unwrap().0.clone();
-        assert_eq!(crate::item::enchant::durability_damage(&offhand), 14);
+        assert_eq!(durability_damage(&offhand), 14);
         assert!(cooldown::cooling(h.world(), player, SHIELD_CATEGORY));
         assert!(!blocking(h.world(), player));
         assert!(!block(h.world(), player, &axe_hit(front)));
@@ -252,7 +278,7 @@ mod tests {
     fn hits_from_behind_are_not_blocked() {
         let mut h = Replay::new();
         let player = h.player;
-        h.world().get_mut::<OffhandSlot>(player).unwrap().0 = stack(SHIELD, 1);
+        h.world().get_mut::<OffhandSlot>(player).unwrap().0 = stack(SHIELD_ITEM, 1);
         h.world()
             .entity_mut(player)
             .insert(SneakTicks(RAISE_INPUTS));
@@ -269,6 +295,44 @@ mod tests {
             .spawn(Position(FEET + DVec3::new(2.0, 0.0, 0.0)))
             .id();
         assert!(!block(h.world(), player, &axe_hit(front)));
+    }
+
+    /// A shield worn past its durability by a blocked hit is gone from its
+    /// hand with the item break sound, like any other item.
+    #[test]
+    fn a_breaking_shield_makes_the_break_sound() {
+        let shield = stack(SHIELD_ITEM, 1);
+        let spent =
+            with_durability_damage(&shield, durability::max_durability(shield.item().unwrap()));
+        for offhand in [true, false] {
+            let mut h = Replay::new();
+            let player = h.player;
+            if offhand {
+                h.world().get_mut::<OffhandSlot>(player).unwrap().0 = spent.clone();
+            } else {
+                h.put(0, spent.clone());
+                h.select(0);
+            }
+            h.world()
+                .entity_mut(player)
+                .insert(SneakTicks(RAISE_INPUTS));
+            let front = h
+                .world()
+                .spawn(Position(FEET + DVec3::new(2.0, 0.0, 0.0)))
+                .id();
+            h.drain();
+            assert!(block(h.world(), player, &axe_hit(front)));
+            assert_eq!(shield_hand(h.world(), player), None, "offhand: {offhand}");
+            let breaks = h
+                .drain()
+                .iter()
+                .filter(|packet| {
+                    matches!(packet, McpePacketData::LevelSoundEventPacket(sound)
+                        if sound.sound_event == "break")
+                })
+                .count();
+            assert_eq!(breaks, 1, "offhand: {offhand}");
+        }
     }
 
     #[test]

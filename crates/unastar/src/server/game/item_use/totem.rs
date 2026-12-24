@@ -6,9 +6,11 @@
 //! health instead: the totem is used up, every effect is removed, then
 //! Regeneration II (900 ticks), Absorption II (100) and Fire Resistance
 //! (800) are given, and `ActorEvent` `TalismanActivate` goes to the player
-//! and its viewers before the hit's hurt event. Void damage and `/kill`
-//! (override damage) kill through a totem; a totem elsewhere in the
-//! inventory does nothing.
+//! and its viewers before the hit's hurt event.
+//!
+//! Not in the committed capture, which stops before the cases the player
+//! dies in: here void damage and `/kill` (override damage) kill through a
+//! totem, and a totem in another hotbar slot does nothing.
 
 use bevy_ecs::prelude::*;
 use jolyne::valentine::{ActorEventPacket, ActorRuntimeId, EnumsActorEvent, McpePacket};
@@ -37,7 +39,8 @@ pub enum TotemHand {
     Main(usize),
 }
 
-/// Whether a totem can save a player from a hit of `cause`.
+/// Whether a totem can save a player from a hit of `cause` (void and
+/// override damage: not in the committed capture).
 pub fn saves_from(cause: ActorDamageCause) -> bool {
     !matches!(cause, ActorDamageCause::Void | ActorDamageCause::Override)
 }
@@ -103,4 +106,53 @@ pub fn revive(world: &mut World, player: Entity, cause: ActorDamageCause) -> boo
         }
     }
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::entity::mob::combat::Hit;
+    use crate::entity::mob::components::KnockbackPower;
+    use crate::item::test_support::stack;
+    use crate::server::game::capture_replay::Replay;
+
+    /// The health left after a hit of `cause` that would kill a player with
+    /// a totem in the off hand or in hotbar slot `slot` (slot 0 is
+    /// selected).
+    fn health_after(cause: ActorDamageCause, slot: Option<usize>) -> f32 {
+        let mut h = Replay::new();
+        let player = h.player;
+        h.select(0);
+        match slot {
+            Some(slot) => h.put(slot, stack(TOTEM, 1)),
+            None => h.world().get_mut::<OffhandSlot>(player).unwrap().0 = stack(TOTEM, 1),
+        }
+        let hit = Hit {
+            damage: 40.0,
+            cause,
+            attacker: None,
+            by_player: false,
+            knockback_from: None,
+            knockback_power: KnockbackPower::DEFAULT,
+        };
+        crate::entity::player_life::hurt_player(h.world(), player, &hit);
+        h.world().get::<Health>(player).unwrap().current
+    }
+
+    /// Our behaviour, not compared with BDS: the committed capture has none
+    /// of these deaths.
+    #[test]
+    fn void_and_override_damage_kill_through_a_totem() {
+        assert_eq!(health_after(ActorDamageCause::EntityAttack, None), 1.0);
+        for cause in [ActorDamageCause::Void, ActorDamageCause::Override] {
+            assert!(health_after(cause, None) <= 0.0, "{cause:?}");
+        }
+    }
+
+    /// Our behaviour, not compared with BDS, as above.
+    #[test]
+    fn a_totem_outside_the_selected_slot_does_nothing() {
+        assert_eq!(health_after(ActorDamageCause::EntityAttack, Some(0)), 1.0);
+        assert!(health_after(ActorDamageCause::EntityAttack, Some(3)) <= 0.0);
+    }
 }
