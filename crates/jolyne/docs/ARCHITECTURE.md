@@ -133,7 +133,8 @@ phase with `ProtocolError::DeferredOverflow`.
 - **Inbound.** `handle_datagram` checks the RakNet `0xFE` marker (or none for
   `Framing::Unprefixed`), decrypts in place when the buffer is unique,
   decompresses under `BatchLimits` (16 MiB decompressed, 1,600 packets per
-  batch), applies the unknown-packet policy and custom packet registry, and
+  batch; a server takes at most `max_login_decompressed`, 3 MiB, until it has
+  answered `LoginSuccess`), applies the unknown-packet policy and custom packet registry, and
   queues `RawPacket`s (header parsed, body still the wire bytes) for
   `next_packet`. A checksum failure permanently invalidates the cipher.
 - `proto::handshake` derives the session key (`SHA256(salt || ECDH(P-384))`,

@@ -41,6 +41,14 @@ impl FlushMode {
 pub struct ConnectionOptions {
     /// Inbound decompression and packet-count bounds.
     pub limits: BatchLimits,
+    /// Decompressed batch size a server connection accepts until it has
+    /// answered the login with `LoginSuccess`, when smaller than
+    /// `limits.max_decompressed`: a peer that has not proven who it is must
+    /// not make the server hold much. The login itself is the largest batch
+    /// of that stage. Its skin image is base64 twice (16/9 of its bytes), so
+    /// the 3 MiB default holds a 512x512 skin with its geometry. Clients
+    /// ignore it.
+    pub max_login_decompressed: usize,
     /// Policy for packet IDs valentine does not know.
     pub unknown_packets: UnknownPacketPolicy,
     /// Extra packet IDs treated as known.
@@ -77,6 +85,7 @@ impl Default for ConnectionOptions {
     fn default() -> Self {
         Self {
             limits: BatchLimits::default(),
+            max_login_decompressed: 3 * 1024 * 1024,
             unknown_packets: UnknownPacketPolicy::Reject,
             custom_packets: PacketRegistry::default(),
             flush: FlushMode::Immediate,
@@ -94,6 +103,7 @@ impl std::fmt::Debug for ConnectionOptions {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("ConnectionOptions")
             .field("limits", &self.limits)
+            .field("max_login_decompressed", &self.max_login_decompressed)
             .field("unknown_packets", &self.unknown_packets)
             .field("flush", &self.flush)
             .field(

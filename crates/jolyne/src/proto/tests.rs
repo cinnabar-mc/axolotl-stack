@@ -1036,6 +1036,64 @@ async fn deferring_more_than_the_configured_bound_fails_the_join() {
     }
 }
 
+/// A server takes only small batches until it has answered `LoginSuccess`,
+/// and the configured ones afterwards.
+#[tokio::test]
+async fn batches_are_held_to_the_login_limit_until_login_success() {
+    const LIMIT: usize = 64 * 1024;
+    let packet = RawPacket::new(
+        PacketHeader::new(McpePacketName::TextPacket as u16),
+        &vec![0; 2 * LIMIT],
+    )
+    .unwrap();
+    let send_large = |from: &mut Connection, to: &mut Connection| {
+        from.queue_raw(&packet, Instant::now())?;
+        from.flush()?;
+        while let Some(transmit) = from.poll_transmit() {
+            to.handle_datagram(Datagram::Contiguous(transmit.payload))?;
+        }
+        Ok::<_, JolyneError>(())
+    };
+    let harness = || {
+        let mut harness = Harness::new(BedrockListenerConfig {
+            online_mode: false,
+            ..Default::default()
+        });
+        Arc::get_mut(&mut harness.config)
+            .expect("the harness was just built")
+            .connection
+            .max_login_decompressed = LIMIT;
+        harness
+    };
+    let refused = |result: Result<(), JolyneError>| {
+        assert!(
+            matches!(
+                result,
+                Err(JolyneError::Protocol(
+                    ProtocolError::BatchTooLarge { .. } | ProtocolError::DecompressionFailed(_)
+                ))
+            ),
+            "{result:?}"
+        );
+    };
+
+    // Waiting for Login.
+    let (mut server, mut client) = harness().start();
+    pump(&mut client, &mut server);
+    let mut server = next(server);
+    pump(&mut server, &mut client);
+    let mut client = next(client);
+    refused(send_large(client.connection(), server.connection()));
+
+    // Verified, but the client has not proven its key yet.
+    let (mut server, mut client) = harness().through_authentication().await.unwrap();
+    refused(send_large(client.connection(), server.connection()));
+
+    // Logged in.
+    let (mut server, mut client) = harness().through_login().await.unwrap();
+    send_large(client.connection(), server.connection()).unwrap();
+}
+
 #[tokio::test]
 async fn huge_configured_timeouts_mean_far_deadlines_not_overflow() {
     // `Duration::MAX` as "never" used to overflow `Instant + Duration`.

@@ -76,8 +76,12 @@ owner!(ServerHandshake);
 
 impl ServerHandshake {
     /// Starts the handshake; the login deadline is `config.login_timeout` after `now`.
-    pub fn new(conn: Connection, config: Arc<BedrockListenerConfig>, now: Instant) -> Self {
+    ///
+    /// Until `LoginSuccess` the connection holds inbound batches to
+    /// `ConnectionOptions::max_login_decompressed`.
+    pub fn new(mut conn: Connection, config: Arc<BedrockListenerConfig>, now: Instant) -> Self {
         let deadline = deadline_after(now, config.login_timeout);
+        conn.set_login_pending(true);
         Self {
             conn,
             shared: Shared { config, deadline },
@@ -396,8 +400,10 @@ impl Authenticated {
     }
 }
 
+/// Answers `LoginSuccess` and lifts the login stage's inbound batch limit.
 fn login_success(conn: &mut Connection, now: Instant) -> Result<(), JolyneError> {
     conn.queue_packet(&status_packet(PlayStatusPacketStatus::Loginsuccess), now)?;
+    conn.set_login_pending(false);
     conn.flush()
 }
 
