@@ -178,14 +178,10 @@ fn packets_never_take_more_memory_than_they_are_charged() {
         }
         .into(),
     );
-    // The fixed part: small packets, and `StartGame`, the largest packet struct.
+    // The fixed part.
     measure(
         "a tiny packet",
         jolyne::valentine::AnimatePacket::default().into(),
-    );
-    measure(
-        "start game",
-        jolyne::valentine::StartGamePacket::default().into(),
     );
 }
 

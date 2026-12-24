@@ -36,10 +36,13 @@ use jolyne::config::ConnectionOptions;
 use jolyne::proto::batch::BatchLimits;
 use jolyne::raw::RawPacket;
 use jolyne::stream::{Play, Server as ServerRole, Transport};
-use jolyne::valentine::{BorrowedMcpePacket, McpePacketArgs, McpePacketName};
+use jolyne::valentine::types::SubChunkPacketPayloadSubChunkPacketData;
+use jolyne::valentine::{BorrowedMcpePacket, McpePacketArgs, McpePacketName, StartGamePacket};
 use jolyne::{BedrockStream, JolyneError};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc};
 use tokio_raknet::transport::RaknetListenerConfig;
+use valentine::bedrock::borrowed::BorrowedStr;
+use valentine::bedrock::codec::BedrockString;
 
 use super::SessionId;
 
@@ -107,6 +110,14 @@ const _: () = {
     assert!(SESSION_BURST_BYTES < u32::MAX as usize);
     assert!(SHARED_BURST_BYTES <= Semaphore::MAX_PERMITS);
     assert!(LOGIN_BATCH_BYTES < SESSION_BURST_BYTES);
+    // The sizes the charge is worked out from. A protocol update that breaks one of these
+    // needs the whole list of collection entries checked again.
+    assert!(size_of::<BorrowedStr>() <= 32 && size_of::<BedrockString>() <= 32);
+    assert!(size_of::<SubChunkPacketPayloadSubChunkPacketData>() <= 860);
+    assert!(
+        size_of::<StartGamePacket>() + size_of::<BorrowedMcpePacket>() + size_of::<RawPacket>()
+            <= PACKET_BYTES
+    );
 };
 
 /// The most memory `packet` can take while it is decoded, queued and applied.
