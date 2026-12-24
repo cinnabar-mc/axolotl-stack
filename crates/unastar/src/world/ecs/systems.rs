@@ -656,8 +656,9 @@ fn start_loads(
     budget
 }
 
-/// Where a column asked for with [`request_column`] is.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// Where a column asked for with [`request_column`] is; the greater of two
+/// is what waiting for both comes to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum ColumnRequest {
     /// In memory.
     Loaded,

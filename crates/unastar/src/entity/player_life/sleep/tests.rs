@@ -22,6 +22,7 @@ use serde::Deserialize;
 use tokio::sync::mpsc::Receiver;
 
 use super::super::respawn::WorldSpawn;
+use super::super::tests::OneColumn;
 use super::*;
 use crate::command::{CommandSource, execute};
 use crate::ecs::events::{ActionQueue, PluginAction};
@@ -30,9 +31,7 @@ use crate::entity::mob::{SpawnCause, spawn_mob};
 use crate::registry::BlockRegistry;
 use crate::server::game::capture_replay::{Replay, SESSION};
 use crate::server::game::{GameServer, PlayerSpawnData, ServerConfig, roster};
-use crate::storage::{
-    ChunkColumn, LevelDBWorldProvider, StorageError, StorageResult, WorldProvider,
-};
+use crate::storage::{ChunkColumn, LevelDBWorldProvider};
 use crate::world::ecs::{ChunkManager, ChunkManagerWorldExt, world_to_chunk_coords};
 use crate::world::rules::{Difficulty, WorldTime};
 use crate::world::weather::WeatherLevels;
@@ -1047,44 +1046,6 @@ fn a_bed_left_taken_with_nobody_in_it_can_be_slept_in() {
     assert!(room.bed_taken(), "taken by the new sleeper");
     room.leave_bed();
     assert!(!room.bed_taken());
-}
-
-/// Storage that holds one column and keeps nothing it is given.
-struct OneColumn {
-    pos: (i32, i32),
-    /// `None`: reading it fails.
-    column: Option<ChunkColumn>,
-}
-
-#[async_trait::async_trait]
-impl WorldProvider for OneColumn {
-    async fn load_column(
-        &self,
-        pos: crate::world::ChunkPos,
-        _: i32,
-    ) -> StorageResult<Option<ChunkColumn>> {
-        if (pos.x, pos.z) != self.pos {
-            return Ok(None);
-        }
-        match &self.column {
-            Some(column) => Ok(Some(column.clone())),
-            None => Err(StorageError::Database("unreadable".into())),
-        }
-    }
-    async fn save_column(
-        &self,
-        _: crate::world::ChunkPos,
-        _: i32,
-        _: &ChunkColumn,
-    ) -> StorageResult<()> {
-        Ok(())
-    }
-    async fn flush(&self) -> StorageResult<()> {
-        Ok(())
-    }
-    async fn close(&self) -> StorageResult<()> {
-        Ok(())
-    }
 }
 
 /// A respawn looks at the bed also when its column was unloaded: the player

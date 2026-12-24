@@ -1308,7 +1308,9 @@ rows of `docs/quirks/bds.md`.
 | Waking by a teleport, a broken bed or leaving (the bed freed, the player saved standing); a stopping server wakes everyone before it saves, and a click frees a bed a crash left occupied | done | not measured on BDS |
 | Lying down ends a sprint, sneak, swim or glide; the inputs from the bed still move the player's input tick on | done | not measured on BDS |
 | Night skip: as many sleepers as needed with 100 ticks each, `playersSleepingPercentage`, the clock to the next sunrise, the weather kept | done | 7 nights with one and two players; not measured: the weather with `doWeatherCycle` on, how the sleepers needed round (up here), and adventure and spectator players (not counted here) |
-| Respawn at a bed's point; `tile.bed.notValid` once the bed is gone, looked up after its column is loaded | done | death after a bed click; the respawn screen's packets differ |
+| Respawn at a bed's point; `tile.bed.notValid` once the bed is gone, looked up after its column is loaded | done | death after a bed click |
+| Respawn screen (`entity/player_life/respawn.rs`): searching at the death position, then one answer to the client's request (searching at the point's block or `(0, 32767, 0)`, ready-to-spawn) with the respawn, also with `doImmediateRespawn` | done | six deaths (`scripts/respawn.txt`, `testdata/bds-1.26.51-respawn.json`, `player_life/tests/respawn_screen.rs`); BDS's second search for a dead bed's point and its spread around the world spawn are not copied |
+| A blocked respawn point moves the player up to the first free block, looked up after its column is loaded | done | one death, with two full stone blocks in a `/spawnpoint` point; slabs, liquids and bed points not measured |
 
 
 ## Plugin Isolation

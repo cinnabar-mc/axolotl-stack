@@ -21,8 +21,8 @@
 //!   critical hits and the extra knockback of a sprint or Knockback.
 //! - [`death`] runs when health reaches zero: the death event, the death
 //!   message, the drops and the respawn screen.
-//! - [`respawn`] answers the client's respawn and puts the player back at
-//!   the world spawn.
+//! - [`respawn`] answers the client's request to respawn, once, and puts
+//!   the player back at its spawn point or the world spawn.
 //! - [`attributes`] replicates the player's attributes to its client.
 //!
 //! A dead player carries [`Dead`] (the marker dead mobs carry) until it

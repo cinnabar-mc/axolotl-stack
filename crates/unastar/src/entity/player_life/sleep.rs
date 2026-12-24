@@ -64,10 +64,11 @@
 //! ([`check_spawn_bed`], once the bed's column is in memory:
 //! `respawn::apply_respawn_requests`).
 //!
-//! Not modelled here: phantoms' rest timer (`mobs.patrols_and_phantoms`)
-//! and the respawn screen's packets for a bed point (`player.death_respawn`:
-//! BDS sends a searching-for-spawn state with the point's block, and one at
-//! height 32767 when the bed is gone).
+//! The respawn screen's packets are [`super::respawn`]'s, for a bed's point
+//! as for any other. When the bed is gone BDS first searches at the dead
+//! point's block once more, which is not copied.
+//!
+//! Not modelled here: phantoms' rest timer (`mobs.patrols_and_phantoms`).
 
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
