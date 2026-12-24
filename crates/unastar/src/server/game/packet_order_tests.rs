@@ -390,7 +390,7 @@ fn held_actions_wait_for_the_next_input_and_keep_their_arrival_tick() {
         action: "attack",
         arrived: 1,
     };
-    assert_eq!(queue.held(), [attack.clone()]);
+    assert_eq!(queue.held(), std::slice::from_ref(&attack));
     assert_eq!(queue.arrive(Timing::Input, "input 1", 6), Arrived::Queued);
     assert_eq!(queue.arrive(Timing::Input, "input 2", 6), Arrived::Queued);
     assert_eq!(
