@@ -300,7 +300,7 @@ One row per vanilla block: it can exist in the world, be placed and broken with 
 **crops_growing**
 
 - `minecraft:amethyst_cluster`, `minecraft:large_amethyst_bud`, `minecraft:medium_amethyst_bud`, `minecraft:small_amethyst_bud`: no growth from budding amethyst
-- `minecraft:beetroot`, `minecraft:carrots`, `minecraft:potatoes`, `minecraft:wheat`: bone meal follows public references, not a BDS measurement
+- `minecraft:beetroot`, `minecraft:carrots`, `minecraft:potatoes`, `minecraft:wheat`: bone meal follows public references, not a BDS measurement; sky light does not spread sideways, so under a solid roof with open sides it needs a torch, where BDS lights it from the sides
 - `minecraft:bamboo`, `minecraft:nether_wart`, `minecraft:weeping_vines`: no growth
 - `minecraft:cave_vines_body_with_berries`, `minecraft:cave_vines_head_with_berries`: glow berries cannot be picked; no growth
 - `minecraft:chorus_flower`, `minecraft:twisting_vines`: no growth; no support check (stays when the block holding it is removed)
@@ -751,7 +751,7 @@ Cross-cutting gameplay systems with no data source to enumerate them from; this 
 
 **mobs**
 
-- `mobs.natural_spawning`: caps, herds, brightness and despawning work for implemented mobs; rules with delay_filter, mob_event_filter, player_in_village_filter, spawn_event, is_experimental or non-tag biome filters never spawn; no weather (adjust_for_weather); block identities resolved by name string
+- `mobs.natural_spawning`: caps, herds, brightness and despawning work for implemented mobs; rules with delay_filter, mob_event_filter, player_in_village_filter, spawn_event, is_experimental or non-tag biome filters never spawn; no weather (adjust_for_weather); block identities resolved by name string; sky light does not spread sideways, so covered ground with open sides is dark by day and monsters spawn there
 - `mobs.pathfinding`: ground navigation with diagonals, doors, jumps and drops; no swimming, flying, hovering or climbing navigation; block identities resolved by name string
 - missing: `mobs.end_fight`, `mobs.game_events`, `mobs.leads`, `mobs.patrols_and_phantoms`, `mobs.raids`, `mobs.riding`, `mobs.villages`, `mobs.wither_summoning`
 

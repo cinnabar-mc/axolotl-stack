@@ -51,7 +51,9 @@ cell. The light is one resource behind a lock, a nibble per cell, allocated wher
 - Good, because the cost is bounded and counted (`LightField::cells_visited`): a torch in open air
   visits 2,626 cells when placed and 3,304 when removed.
 - Bad, because the read after a change pays for it: a spawn check in a tick can carry the flood of
-  an explosion before it. The bound is 27 sub-chunks and a few visits per cell.
+  an explosion before it. A read first follows every logged write in
+  the nine columns around it, at any height, so the bound is what those writes can reach, not 27 sub-chunks: one
+  20 x 384 x 1 fill of glowstone cost 405,120 visits in a reviewer's port.
 - Bad, because a read takes a lock and looks at up to nine columns even when nothing changed.
 - Bad, because light from an unloaded chunk goes out until it loads again. Ticking chunks have
   loaded neighbours, so gameplay should not see it. What BDS does there is not measured.
