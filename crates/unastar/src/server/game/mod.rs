@@ -56,7 +56,7 @@ pub(crate) mod respawn_anchor;
 pub(crate) mod roster;
 pub(crate) mod signs;
 #[cfg(test)]
-mod test_support;
+pub(crate) mod test_support;
 pub mod types;
 
 use bevy_ecs::prelude::*;
