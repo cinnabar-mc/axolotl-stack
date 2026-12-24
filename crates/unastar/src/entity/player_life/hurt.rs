@@ -94,12 +94,29 @@ pub(super) fn apply_hit(
     )
 }
 
+/// [`hurt_player`] for a player hurt by its own act (the TNT it lit): a hit
+/// that is taken lifts it instead of knocking it back (BDS 1.26.51
+/// `data/measured/explosions/tnt_lit.json`: (0, 0.4, 0)).
+pub(crate) fn hurt_player_by_own_act(world: &mut World, player: Entity, hit: &Hit) -> f32 {
+    apply_player_hit(
+        world,
+        player,
+        hit,
+        PlayerHit {
+            lift_only: true,
+            ..PlayerHit::default()
+        },
+    )
+}
+
 /// What a hit carries beyond [`Hit`].
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct PlayerHit {
     /// A second push after the native one (a player's sprint or Knockback
     /// enchantment, `super::pvp`).
     pub extra_knockback: Option<KnockbackPower>,
+    /// The player's own act: the hit's knockback only lifts it.
+    pub lift_only: bool,
     /// A player's critical hit.
     pub critical: bool,
     /// A player's hit with a weapon whose enchantment adds damage.
@@ -262,7 +279,9 @@ pub(super) fn apply_player_hit(
         );
     }
     if !dead {
-        if let Some(from) = hit.knockback_from {
+        if extras.lift_only {
+            lift_player(world, player);
+        } else if let Some(from) = hit.knockback_from {
             let pushes = [Some(hit.knockback_power), extras.extra_knockback];
             knock_back(world, player, from, pushes.iter().flatten().copied());
         }
@@ -393,7 +412,7 @@ const PROTECTION_PER_LEVEL: f32 = 0.04;
 
 /// Summed knockback resistance of the pieces `player` wears (netherite: 0.1
 /// each), as the one knockback resistance mobs have too.
-fn worn_knockback_resistance(world: &World, player: Entity) -> KnockbackResistance {
+pub(crate) fn worn_knockback_resistance(world: &World, player: Entity) -> KnockbackResistance {
     let base = world.get::<ArmourInventory>(player).map_or(0.0, |armour| {
         armour
             .slots()
@@ -515,6 +534,41 @@ fn knock_back(
         velocity = bounded_knockback(knockback_velocity(velocity, away.normalize(), power));
         count += 1;
     }
+    set_pushed_velocity(world, player, velocity, count);
+}
+
+/// Add `push` to `player`'s velocity, as an explosion pushes it after its
+/// hurt (`server::game::explosion`): one `SetActorMotion` with the new
+/// velocity.
+pub(crate) fn push_player(world: &mut World, player: Entity, push: DVec3) {
+    let velocity = bounded_knockback(
+        world
+            .get::<PlayerInput>(player)
+            .map_or(DVec3::ZERO, |input| input.velocity)
+            + push,
+    );
+    set_pushed_velocity(world, player, velocity, 1);
+}
+
+/// The hurt knockback of a player hurt by its own act: the lift only, no
+/// sideways push ([`hurt_player_by_own_act`]).
+fn lift_player(world: &mut World, player: Entity) {
+    let Some(power) = worn_knockback_resistance(world, player).resist(KnockbackPower::DEFAULT)
+    else {
+        return;
+    };
+    let velocity = bounded_knockback(knockback_velocity(
+        world
+            .get::<PlayerInput>(player)
+            .map_or(DVec3::ZERO, |input| input.velocity),
+        DVec2::ZERO,
+        power,
+    ));
+    set_pushed_velocity(world, player, velocity, 1);
+}
+
+/// Make `velocity` the player's velocity and send it `count` times.
+fn set_pushed_velocity(world: &mut World, player: Entity, velocity: DVec3, count: usize) {
     if let Some(mut input) = world.get_mut::<PlayerInput>(player) {
         input.velocity = velocity;
     }

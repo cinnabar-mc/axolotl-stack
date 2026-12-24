@@ -87,7 +87,7 @@ pub fn use_on_block(world: &mut World, player: Entity, clicked: IVec3, face: u8)
     match id {
         "minecraft:shears" => carve(world, &ctx),
         "minecraft:honeycomb" => wax(world, &ctx),
-        "minecraft:flint_and_steel" | "minecraft:fire_charge" => ignite(world, &ctx),
+        id if is_fire_starter(id) => ignite(world, &ctx),
         "minecraft:bone_meal" => fertilize(world, &ctx),
         "minecraft:bucket" => fill_bucket(world, &ctx),
         "minecraft:water_bucket" | "minecraft:lava_bucket" | "minecraft:powder_snow_bucket" => {
@@ -411,22 +411,72 @@ fn carve(world: &mut World, ctx: &Use) -> bool {
     true
 }
 
+/// What flint and steel or a fire charge lights where it stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Lightable {
+    Campfire,
+    Candle,
+}
+
+/// Whether the item `id` lights what it is used on.
+pub(crate) fn is_fire_starter(id: &str) -> bool {
+    matches!(id, "minecraft:flint_and_steel" | "minecraft:fire_charge")
+}
+
+/// Take a light's cost: flint and steel wears by one, which the client
+/// predicts and BDS 1.26.51 shows only in the inventory [`answer`] resends
+/// (`testdata/bds-flint-and-steel.jsonl`); a fire charge is used up.
+fn pay_for_light(world: &mut World, ctx: &Use, flint: bool) {
+    if flint {
+        wear_held_predicted(world, ctx.player, 1);
+    } else {
+        use_one(world, ctx);
+    }
+}
+
 /// Flint and steel or a fire charge: light a campfire or candle, else set
 /// fire to the air next to the clicked face (soul fire on soul sand and
 /// soul soil). Flint and steel wears, a fire charge is used up.
 fn ignite(world: &mut World, ctx: &Use) -> bool {
     let flint = ctx.stack.item_id() == "minecraft:flint_and_steel";
-    let lit = match ctx.block_name() {
-        "minecraft:campfire" | "minecraft:soul_campfire" => {
+    // TNT is lit where it stands, the primed TNT carrying the player
+    // (BDS 1.26.51 `data/measured/explosions/tnt_lit.json`: the fuse sound,
+    // a fire charge's event, the inventory, the click's block updates).
+    if crate::server::game::explosion::light_tnt(world, ctx.clicked, ctx.player) {
+        if !flint {
+            crate::server::game::explosion::fire_charge_lit(world, ctx.clicked);
+        }
+        pay_for_light(world, ctx, flint);
+        answer(world, ctx);
+        return true;
+    }
+    let lightable = match ctx.block_name() {
+        "minecraft:campfire" | "minecraft:soul_campfire" => Some(Lightable::Campfire),
+        name if name.ends_with("candle") || name.ends_with("candle_cake") => {
+            Some(Lightable::Candle)
+        }
+        _ => None,
+    };
+    let lit = match lightable {
+        Some(Lightable::Campfire) => {
             ctx.block
                 .with_state_value(ctx.state, "extinguished", StateValue::Byte(0))
         }
-        name if name.ends_with("candle") || name.ends_with("candle_cake") => ctx
-            .block
-            .with_state_value(ctx.state, "lit", StateValue::Byte(1)),
-        _ => None,
+        Some(Lightable::Candle) => {
+            ctx.block
+                .with_state_value(ctx.state, "lit", StateValue::Byte(1))
+        }
+        None => None,
     }
     .filter(|lit| *lit != ctx.state);
+    // A lit candle and a waterlogged one take nothing: no fire above it, no
+    // sound (BDS 1.26.51 `data/measured/candles/candles_lit.json`).
+    let waterlogged = crate::server::game::blocks::layer_at(world, ctx.clicked)
+        .and_then(|layer| ctx.registry.liquid_state(layer))
+        .is_some_and(|liquid| liquid.kind == LiquidKind::Water);
+    if lightable == Some(Lightable::Candle) && (lit.is_none() || waterlogged) {
+        return false;
+    }
     let (pos, state) = match lit {
         Some(lit) => (ctx.clicked, lit),
         None => {
@@ -449,17 +499,23 @@ fn ignite(world: &mut World, ctx: &Use) -> bool {
         }
     };
     crate::server::game::blocks::set_block_batched(world, pos, state);
-    if matches!(
-        ctx.block_name(),
-        "minecraft:campfire" | "minecraft:soul_campfire"
-    ) && pos == ctx.clicked
-    {
+    if lightable == Some(Lightable::Campfire) && pos == ctx.clicked {
         announce_campfire(world, pos);
     }
-    let sound_name = if flint {
-        "ignite"
+    // A fire charge lighting a candle sends the same event as on TNT, at
+    // the corner of the block on the clicked face, then the same `ignite`
+    // as flint and steel (BDS 1.26.51
+    // `data/measured/candles/candles_lit.json`); setting fire it plays the
+    // ghast's fireball sound.
+    let lit_candle = pos == ctx.clicked && lightable == Some(Lightable::Candle);
+    if !flint && lit_candle {
+        crate::server::game::explosion::fire_charge_lit(world, ctx.target());
+    }
+    // No actor makes the `ignite` sound (every one captured: unique id -1).
+    let (sound_name, maker) = if flint || lit_candle {
+        ("ignite", None)
     } else {
-        "mob.ghast.fireball"
+        ("mob.ghast.fireball", Some(ctx.player))
     };
     // BDS plays it at the corner of a block lit where it stands and at the
     // centre of new fire (`tools/bds-sweep/scripts/containers-flint.txt`).
@@ -468,13 +524,9 @@ fn ignite(world: &mut World, ctx: &Use) -> bool {
     } else {
         centre(pos)
     };
-    sound(world, ctx.player, at, sound_name, -1);
-    if flint {
-        wear_and_answer(world, ctx);
-    } else {
-        use_one(world, ctx);
-        answer(world, ctx);
-    }
+    crate::entity::mob::net::sound::play_level_sound(world, maker, at, sound_name, -1);
+    pay_for_light(world, ctx, flint);
+    answer(world, ctx);
     true
 }
 
