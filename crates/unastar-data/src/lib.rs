@@ -29,6 +29,7 @@ pub mod item_components;
 pub mod item_identity;
 pub mod items;
 pub mod lang;
+pub mod light;
 pub mod liquids;
 pub mod loot;
 pub mod melee;

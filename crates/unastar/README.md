@@ -1137,8 +1137,16 @@ chunk gets `2 x randomtickspeed` random positions per game tick (a block is tick
 farmland around them, sugar cane ages and grows to three blocks, farmland dries away from
 water and turns to dirt, grass spreads to dirt, leaves with no log within four steps through
 leaves decay, and copper oxidises (a door's halves together), held back by younger copper
-near it. Not modelled: light levels, cactus flowers, saplings, bamboo, kelp, vines, ice and
-snow, fire and the other random-tick blocks.
+near it. Crops grow and grass spreads only in light; the levels are ours, not measured. Not
+modelled: cactus flowers, saplings, bamboo, kelp, vines, ice and snow, fire and the other
+random-tick blocks.
+
+Gameplay reads the light at a position with `world::light::brightness` (the brighter of the
+darkened sky light and the block light) or `block_light`. Block light is worked out by the read:
+it lights the sub-chunks around the position the first time, and follows the writes chunks logged
+since. Writes, loads and idle ticks cost nothing, and nothing is sent to clients, which light
+their own world (decision 0076). `examples/light_bench.rs` times it. Not modelled: sky light
+spreading sideways, rain darkening the sky.
 
 Using a crafting table (unless sneaking with an item in hand) opens BDS's
 WORKBENCH screen (type 1 at the block, no actor) from the shared window-ID

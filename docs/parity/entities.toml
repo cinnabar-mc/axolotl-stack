@@ -32,7 +32,7 @@
 "minecraft:cod/pushable_by_block" = { status = "partial", owner = "entities", gaps = "presence is recorded, but nothing pushes actors (no piston actor pushing); cod cannot spawn yet" }
 "minecraft:cod/pushable_by_entity" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but cod cannot spawn yet" }
 "minecraft:cod/scale" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but cod cannot spawn yet" }
-"minecraft:cod/spawn_rules" = { status = "partial", gaps = "cod cannot spawn yet, so drawn entries spawn nothing; the native spawn check of cod's class is not modelled; brightness is sky light only" }
+"minecraft:cod/spawn_rules" = { status = "partial", gaps = "cod cannot spawn yet, so drawn entries spawn nothing; the native spawn check of cod's class is not modelled" }
 "minecraft:cod/type_family" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but cod cannot spawn yet" }
 "minecraft:cod/underwater_movement" = { status = "missing", gaps = "not implemented: needs swimming and water movement" }
 "minecraft:glow_squid" = { status = "missing", gaps = "not spawnable: needs behavior.squid_dive, behavior.squid_flee, behavior.squid_idle, behavior.squid_move_away_from_ground, behavior.squid_out_of_water" }
@@ -66,7 +66,7 @@
 "minecraft:glow_squid/pushable_by_entity" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but glow_squid cannot spawn yet" }
 "minecraft:glow_squid/scale" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but glow_squid cannot spawn yet" }
 "minecraft:glow_squid/spawn_egg_interaction" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but glow_squid cannot spawn yet" }
-"minecraft:glow_squid/spawn_rules" = { status = "partial", gaps = "glow_squid cannot spawn yet, so drawn entries spawn nothing; the native spawn check of glow_squid's class is not modelled; brightness is sky light only" }
+"minecraft:glow_squid/spawn_rules" = { status = "partial", gaps = "glow_squid cannot spawn yet, so drawn entries spawn nothing; the native spawn check of glow_squid's class is not modelled" }
 "minecraft:glow_squid/type_family" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but glow_squid cannot spawn yet" }
 "minecraft:nautilus" = { status = "missing", gaps = "not spawnable: needs behavior.aquatic_charge_attack, behavior.player_ride_tamed, behavior.random_swim, behavior.swim_idle, behavior.swim_wander, dash_action (+15 more)" }
 "minecraft:nautilus/ageable" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but nautilus cannot spawn yet" }
@@ -120,7 +120,7 @@
 "minecraft:nautilus/pushable_by_entity" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but nautilus cannot spawn yet" }
 "minecraft:nautilus/rideable" = { status = "missing", gaps = "riding is not implemented; nothing can ride or be ridden" }
 "minecraft:nautilus/spawn_egg_interaction" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but nautilus cannot spawn yet" }
-"minecraft:nautilus/spawn_rules" = { status = "partial", gaps = "nautilus cannot spawn yet, so drawn entries spawn nothing; the native spawn check of nautilus's class is not modelled; brightness is sky light only" }
+"minecraft:nautilus/spawn_rules" = { status = "partial", gaps = "nautilus cannot spawn yet, so drawn entries spawn nothing; the native spawn check of nautilus's class is not modelled" }
 "minecraft:nautilus/tameable" = { status = "missing", gaps = "not implemented: needs taming and owners" }
 "minecraft:nautilus/type_family" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but nautilus cannot spawn yet" }
 "minecraft:nautilus/underwater_mount_breathing" = { status = "missing", gaps = "component behaviour not implemented" }
@@ -150,7 +150,7 @@
 "minecraft:pufferfish/pushable_by_block" = { status = "partial", owner = "entities", gaps = "presence is recorded, but nothing pushes actors (no piston actor pushing); pufferfish cannot spawn yet" }
 "minecraft:pufferfish/pushable_by_entity" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but pufferfish cannot spawn yet" }
 "minecraft:pufferfish/scale" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but pufferfish cannot spawn yet" }
-"minecraft:pufferfish/spawn_rules" = { status = "partial", gaps = "pufferfish cannot spawn yet, so drawn entries spawn nothing; the native spawn check of pufferfish's class is not modelled; brightness is sky light only" }
+"minecraft:pufferfish/spawn_rules" = { status = "partial", gaps = "pufferfish cannot spawn yet, so drawn entries spawn nothing; the native spawn check of pufferfish's class is not modelled" }
 "minecraft:pufferfish/timer" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but pufferfish cannot spawn yet" }
 "minecraft:pufferfish/type_family" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but pufferfish cannot spawn yet" }
 "minecraft:pufferfish/underwater_movement" = { status = "missing", gaps = "not implemented: needs swimming and water movement" }
@@ -178,7 +178,7 @@
 "minecraft:salmon/pushable_by_block" = { status = "partial", owner = "entities", gaps = "presence is recorded, but nothing pushes actors (no piston actor pushing); salmon cannot spawn yet" }
 "minecraft:salmon/pushable_by_entity" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but salmon cannot spawn yet" }
 "minecraft:salmon/scale" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but salmon cannot spawn yet" }
-"minecraft:salmon/spawn_rules" = { status = "partial", gaps = "salmon cannot spawn yet, so drawn entries spawn nothing; the native spawn check of salmon's class is not modelled; brightness is sky light only" }
+"minecraft:salmon/spawn_rules" = { status = "partial", gaps = "salmon cannot spawn yet, so drawn entries spawn nothing; the native spawn check of salmon's class is not modelled" }
 "minecraft:salmon/type_family" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but salmon cannot spawn yet" }
 "minecraft:salmon/underwater_movement" = { status = "missing", gaps = "not implemented: needs swimming and water movement" }
 "minecraft:squid" = { status = "missing", gaps = "not spawnable: needs behavior.squid_dive, behavior.squid_flee, behavior.squid_idle, behavior.squid_move_away_from_ground, behavior.squid_out_of_water" }
@@ -213,7 +213,7 @@
 "minecraft:squid/pushable_by_entity" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but squid cannot spawn yet" }
 "minecraft:squid/scale" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but squid cannot spawn yet" }
 "minecraft:squid/spawn_egg_interaction" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but squid cannot spawn yet" }
-"minecraft:squid/spawn_rules" = { status = "partial", gaps = "squid cannot spawn yet, so drawn entries spawn nothing; the native spawn check of squid's class is not modelled; brightness is sky light only" }
+"minecraft:squid/spawn_rules" = { status = "partial", gaps = "squid cannot spawn yet, so drawn entries spawn nothing; the native spawn check of squid's class is not modelled" }
 "minecraft:squid/type_family" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but squid cannot spawn yet" }
 "minecraft:tadpole" = { status = "missing", gaps = "not spawnable: needs behavior.random_swim, movement.sway", notes = "Measured on BDS 1.26.51, not modelled: docs/research/tadpole-and-vex-bds-1.26.51.md (swimming, the vertical push fitted but not the pitch that steers it, growth into a frog with no delay)." }
 "minecraft:tadpole/ageable" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but tadpole cannot spawn yet" }
@@ -264,7 +264,7 @@
 "minecraft:tropicalfish/pushable_by_block" = { status = "partial", owner = "entities", gaps = "presence is recorded, but nothing pushes actors (no piston actor pushing); tropicalfish cannot spawn yet" }
 "minecraft:tropicalfish/pushable_by_entity" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but tropicalfish cannot spawn yet" }
 "minecraft:tropicalfish/scale" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but tropicalfish cannot spawn yet" }
-"minecraft:tropicalfish/spawn_rules" = { status = "partial", gaps = "tropicalfish cannot spawn yet, so drawn entries spawn nothing; the native spawn check of tropicalfish's class is not modelled; brightness is sky light only" }
+"minecraft:tropicalfish/spawn_rules" = { status = "partial", gaps = "tropicalfish cannot spawn yet, so drawn entries spawn nothing; the native spawn check of tropicalfish's class is not modelled" }
 "minecraft:tropicalfish/type_family" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but tropicalfish cannot spawn yet" }
 "minecraft:tropicalfish/underwater_movement" = { status = "missing", gaps = "not implemented: needs swimming and water movement" }
 "minecraft:tropicalfish/variant" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but tropicalfish cannot spawn yet" }
@@ -385,7 +385,7 @@
 "minecraft:bogged/attack" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs; not yet exercised on the bogged" }
 "minecraft:bogged/behavior.avoid_mob_type" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/combat/bds_ranged.rs::a_skeleton_flees_a_wolf_like_bds", "crates/unastar/src/entity/mob/combat/bds_ranged.rs::flights_end_beyond_max_flee_like_bds"], notes = "The same authored entry as the skeleton, replayed there." }
 "minecraft:bogged/behavior.equip_item" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs; not yet exercised on the bogged" }
-"minecraft:bogged/behavior.flee_sun" = { status = "partial", owner = "entities", gaps = "implemented (sky-light approximation) and tested on the zombie villager; not yet exercised on the bogged" }
+"minecraft:bogged/behavior.flee_sun" = { status = "partial", owner = "entities", gaps = "implemented (the sky light does not spread sideways) and tested on the zombie villager; not yet exercised on the bogged" }
 "minecraft:bogged/behavior.hurt_by_target" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs; not yet exercised on the bogged" }
 "minecraft:bogged/behavior.look_at_player" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/facets.rs::listed_mobs_turn_their_heads_toward_a_nearby_player"] }
 "minecraft:bogged/behavior.melee_box_attack" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs; not yet exercised on the bogged" }
@@ -420,7 +420,7 @@
 "minecraft:bogged/pushable_by_entity" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/facets.rs::overlapping_listed_mobs_push_each_other_apart"] }
 "minecraft:bogged/shareables" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs; not yet exercised on the bogged" }
 "minecraft:bogged/shooter" = { status = "verified", owner = "entities", tests = ["crates/unastar/src/entity/mob/combat/bds_ranged.rs::shots_follow_the_target_at_the_bds_ticks", "crates/unastar/src/entity/mob/combat/bds_ranged.rs::the_first_shot_starts_and_sounds_like_bds", "crates/unastar/src/entity/mob/combat/bds_ranged.rs::shots_aim_along_the_bds_parabola", "crates/unastar/src/entity/mob/combat/bds_ranged.rs::the_spread_grows_with_the_uncertainty_like_bds", "crates/unastar/src/entity/mob/combat/bds_ranged.rs::arrow_damage_varies_with_the_difficulty_like_bds", "crates/unastar/src/entity/mob/combat/bds_ranged.rs::tipped_arrows_give_the_bds_effects"], evidence = "crates/unastar/src/entity/mob/combat/testdata/bds-1.26.51-ranged.json" }
-"minecraft:bogged/spawn_rules" = { status = "partial", gaps = "no weather, so adjust_for_weather has no effect; brightness is sky light only" }
+"minecraft:bogged/spawn_rules" = { status = "partial", gaps = "no weather, so adjust_for_weather has no effect" }
 "minecraft:bogged/type_family" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/facets.rs::listed_mobs_belong_to_their_authored_families"] }
 "minecraft:breeze" = { status = "missing", gaps = "not spawnable: needs behavior.fire_at_target, behavior.jump_around_target, behavior.move_around_target, follow_range, knockback_resistance, persistent (+1 more)" }
 "minecraft:breeze/ambient_sound_interval" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but breeze cannot spawn yet" }
@@ -495,7 +495,7 @@
 "minecraft:cave_spider/pushable_by_entity" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but cave_spider cannot spawn yet" }
 "minecraft:cave_spider/renders_when_invisible" = { status = "missing", gaps = "not implemented: needs persistence and misc actor state" }
 "minecraft:cave_spider/rideable" = { status = "missing", gaps = "riding is not implemented; nothing can ride or be ridden" }
-"minecraft:cave_spider/spawn_rules" = { status = "partial", gaps = "cave_spider cannot spawn yet, so drawn entries spawn nothing; no weather, so adjust_for_weather has no effect; brightness is sky light only" }
+"minecraft:cave_spider/spawn_rules" = { status = "partial", gaps = "cave_spider cannot spawn yet, so drawn entries spawn nothing; no weather, so adjust_for_weather has no effect" }
 "minecraft:cave_spider/type_family" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but cave_spider cannot spawn yet" }
 "minecraft:creaking" = { status = "missing", gaps = "not spawnable: needs behavior.timer_flag_1, body_rotation_blocked, follow_range, freezing_immune, home, instant_despawn (+5 more)" }
 "minecraft:creaking/ambient_sound_interval" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but creaking cannot spawn yet" }
@@ -567,7 +567,7 @@
 "minecraft:creeper/physics" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but creeper cannot spawn yet" }
 "minecraft:creeper/pushable_by_block" = { status = "partial", owner = "entities", gaps = "presence is recorded, but nothing pushes actors (no piston actor pushing); creeper cannot spawn yet" }
 "minecraft:creeper/pushable_by_entity" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but creeper cannot spawn yet" }
-"minecraft:creeper/spawn_rules" = { status = "partial", gaps = "creeper cannot spawn yet, so drawn entries spawn nothing; no weather, so adjust_for_weather has no effect; brightness is sky light only" }
+"minecraft:creeper/spawn_rules" = { status = "partial", gaps = "creeper cannot spawn yet, so drawn entries spawn nothing; no weather, so adjust_for_weather has no effect" }
 "minecraft:creeper/target_nearby_sensor" = { status = "partial", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/creeper.rs::the_creeper_sensor_lights_and_puts_out_the_fuse_on_bds_ticks", "crates/unastar/src/entity/mob/tests/creeper.rs::losing_sight_inside_the_range_puts_the_fuse_out", "crates/unastar/src/entity/mob/tests/creeper.rs::the_forced_groups_switch_the_sensor_off"], evidence = "crates/unastar/src/entity/mob/ai/testdata/bds-1.26.51-creeper.json", gaps = "the sensor decision is replayed on the BDS creeper's and player's positions; the creeper cannot spawn yet (explode, behavior.melee_attack), and the gap between the boxes was measured on level ground only" }
 "minecraft:creeper/type_family" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but creeper cannot spawn yet" }
 "minecraft:drowned" = { status = "verified", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/drowned.rs::spawned_drowned_add_actor_matches_native_summon", "crates/unastar/src/entity/mob/tests/drowned.rs::a_hunting_drowned_swims_straight_at_a_target_above_it", "crates/unastar/src/entity/mob/tests/drowned.rs::a_ranged_drowned_throws_tridents_like_bds"], evidence = "crates/unastar/src/entity/mob/ai/testdata/bds-1.26.51-drowned.json" }
@@ -577,7 +577,7 @@
 "minecraft:drowned/attack" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/drowned.rs::by_day_a_drowned_hunts_only_players_in_the_water"] }
 "minecraft:drowned/behavior.equip_item" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, not on the drowned" }
 "minecraft:drowned/behavior.find_mount" = { status = "missing", gaps = "riding is not implemented; baby zombie jockeys never mount" }
-"minecraft:drowned/behavior.flee_sun" = { status = "partial", owner = "entities", gaps = "implemented (sky-light approximation) and tested on the zombie villager, not on the drowned" }
+"minecraft:drowned/behavior.flee_sun" = { status = "partial", owner = "entities", gaps = "implemented (the sky light does not spread sideways) and tested on the zombie villager, not on the drowned" }
 "minecraft:drowned/behavior.hurt_by_target" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, not on the drowned" }
 "minecraft:drowned/behavior.look_at_player" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, not on the drowned" }
 "minecraft:drowned/behavior.melee_box_attack" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/drowned.rs::by_day_a_drowned_hunts_only_players_in_the_water"] }
@@ -618,7 +618,7 @@
 "minecraft:drowned/shooter" = { status = "verified", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/drowned.rs::a_ranged_drowned_throws_tridents_like_bds"], evidence = "crates/unastar/src/entity/mob/ai/testdata/bds-1.26.51-drowned.json" }
 "minecraft:drowned/spawn_egg_interaction" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, not on the drowned" }
 "minecraft:drowned/spawn_entity" = { status = "partial", owner = "entities", gaps = "the rider group spawns its zombie nautilus through the generic actor spawn, but the zombie nautilus is not spawnable and riding is not implemented" }
-"minecraft:drowned/spawn_rules" = { status = "partial", gaps = "the drowned can spawn, but no test replays its natural spawning; no weather, so adjust_for_weather has no effect; brightness is sky light only" }
+"minecraft:drowned/spawn_rules" = { status = "partial", gaps = "the drowned can spawn, but no test replays its natural spawning; no weather, so adjust_for_weather has no effect" }
 "minecraft:drowned/target_nearby_sensor" = { status = "partial", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/creeper.rs::the_creeper_sensor_lights_and_puts_out_the_fuse_on_bds_ticks"], gaps = "implemented and replayed on the creeper's BDS positions, not on the drowned" }
 "minecraft:drowned/type_family" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, not on the drowned" }
 "minecraft:drowned/underwater_movement" = { status = "verified", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/drowned.rs::a_hunting_drowned_walks_the_pool_floor_at_bds_speed"], evidence = "crates/unastar/src/entity/mob/ai/testdata/bds-1.26.51-drowned.json" }
@@ -687,7 +687,7 @@
 "minecraft:enderman/pushable_by_block" = { status = "partial", owner = "entities", gaps = "presence is recorded, but nothing pushes actors (no piston actor pushing); enderman cannot spawn yet" }
 "minecraft:enderman/pushable_by_entity" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but enderman cannot spawn yet" }
 "minecraft:enderman/renders_when_invisible" = { status = "missing", gaps = "not implemented: needs persistence and misc actor state" }
-"minecraft:enderman/spawn_rules" = { status = "partial", gaps = "enderman cannot spawn yet, so drawn entries spawn nothing; no weather, so adjust_for_weather has no effect; brightness is sky light only" }
+"minecraft:enderman/spawn_rules" = { status = "partial", gaps = "enderman cannot spawn yet, so drawn entries spawn nothing; no weather, so adjust_for_weather has no effect" }
 "minecraft:enderman/teleport" = { status = "missing", gaps = "not implemented: needs persistence and misc actor state" }
 "minecraft:enderman/type_family" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but enderman cannot spawn yet" }
 "minecraft:enderman/variable_max_auto_step" = { status = "missing", gaps = "not implemented: needs persistence and misc actor state" }
@@ -784,7 +784,7 @@
 "minecraft:ghast/pushable_by_block" = { status = "partial", owner = "entities", gaps = "presence is recorded, but nothing pushes actors (no piston actor pushing); ghast cannot spawn yet" }
 "minecraft:ghast/pushable_by_entity" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but ghast cannot spawn yet" }
 "minecraft:ghast/shooter" = { status = "missing", gaps = "not implemented: needs ranged attacks and arrows" }
-"minecraft:ghast/spawn_rules" = { status = "partial", gaps = "ghast cannot spawn yet, so drawn entries spawn nothing; the native spawn check of ghast's class is not modelled; brightness is sky light only" }
+"minecraft:ghast/spawn_rules" = { status = "partial", gaps = "ghast cannot spawn yet, so drawn entries spawn nothing; the native spawn check of ghast's class is not modelled" }
 "minecraft:ghast/type_family" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but ghast cannot spawn yet" }
 "minecraft:guardian" = { status = "missing", gaps = "not spawnable: needs behavior.avoid_mob_type, behavior.guardian_attack, behavior.move_towards_home_restriction, behavior.random_swim, follow_range, home (+4 more)" }
 "minecraft:guardian/ambient_sound_interval" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but guardian cannot spawn yet" }
@@ -815,7 +815,7 @@
 "minecraft:guardian/physics" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but guardian cannot spawn yet" }
 "minecraft:guardian/pushable_by_block" = { status = "partial", owner = "entities", gaps = "presence is recorded, but nothing pushes actors (no piston actor pushing); guardian cannot spawn yet" }
 "minecraft:guardian/pushable_by_entity" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but guardian cannot spawn yet" }
-"minecraft:guardian/spawn_rules" = { status = "partial", gaps = "guardian cannot spawn yet, so drawn entries spawn nothing; the native spawn check of guardian's class is not modelled; brightness is sky light only" }
+"minecraft:guardian/spawn_rules" = { status = "partial", gaps = "guardian cannot spawn yet, so drawn entries spawn nothing; the native spawn check of guardian's class is not modelled" }
 "minecraft:guardian/target_nearby_sensor" = { status = "partial", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/creeper.rs::the_creeper_sensor_lights_and_puts_out_the_fuse_on_bds_ticks"], gaps = "implemented and replayed on the creeper's BDS positions, but guardian cannot spawn yet" }
 "minecraft:guardian/timer" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but guardian cannot spawn yet" }
 "minecraft:guardian/type_family" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but guardian cannot spawn yet" }
@@ -865,7 +865,7 @@
 "minecraft:husk/scale" = { status = "verified", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/hostile.rs::spawned_adult_husk_add_actor_matches_native_summon", "crates/unastar/src/entity/mob/tests/facets.rs::listed_babies_are_flagged_half_scale_and_small"], evidence = "crates/bds-extractor/captures/1.26.51/operator/summons/husk.bin" }
 "minecraft:husk/shareables" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/facets.rs::listed_mobs_pick_up_a_better_sword_and_drop_their_old_one"] }
 "minecraft:husk/spawn_egg_interaction" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/facets.rs::listed_mobs_spawn_a_baby_from_their_own_spawn_egg"] }
-"minecraft:husk/spawn_rules" = { status = "partial", owner = "entities", gaps = "no natural-spawn test covers the husk; no weather, so adjust_for_weather has no effect; brightness is sky light only" }
+"minecraft:husk/spawn_rules" = { status = "partial", owner = "entities", gaps = "no natural-spawn test covers the husk; no weather, so adjust_for_weather has no effect" }
 "minecraft:husk/timer" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/facets.rs::an_underwater_husk_starts_converting_and_shakes_when_its_timer_fires"] }
 "minecraft:husk/transformation" = { status = "verified", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/drowned.rs::zombies_and_husks_under_water_convert_when_bds_converts_them"], evidence = "crates/unastar/src/entity/mob/ai/testdata/bds-1.26.51-drowned.json" }
 "minecraft:husk/type_family" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/facets.rs::listed_mobs_belong_to_their_authored_families"] }
@@ -901,14 +901,14 @@
 "minecraft:magma_cube/physics" = { status = "verified", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/slime.rs::a_hop_moves_like_bds_tick_by_tick"], evidence = "crates/unastar/src/entity/mob/ai/testdata/bds-1.26.51-slime.json" }
 "minecraft:magma_cube/pushable_by_block" = { status = "partial", owner = "entities", gaps = "presence is recorded, but nothing pushes actors (no piston actor pushing)" }
 "minecraft:magma_cube/pushable_by_entity" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, not on the magma cube" }
-"minecraft:magma_cube/spawn_rules" = { status = "partial", owner = "entities", gaps = "the magma cube's native spawn check is not modelled; brightness is sky light only" }
+"minecraft:magma_cube/spawn_rules" = { status = "partial", owner = "entities", gaps = "the magma cube's native spawn check is not modelled" }
 "minecraft:magma_cube/type_family" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/facets.rs::listed_mobs_belong_to_their_authored_families"] }
 "minecraft:magma_cube/variant" = { status = "verified", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/slime.rs::spawned_slimes_add_actor_matches_native_summon", "crates/unastar/src/entity/mob/tests/slime.rs::a_slime_splits_into_two_to_four_children_like_bds"], evidence = "crates/unastar/src/entity/mob/ai/testdata/bds-1.26.51-slime.json" }
 "minecraft:parched" = { status = "verified", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/hostile.rs::spawned_skeleton_family_add_actor_matches_native_summon", "crates/unastar/src/entity/mob/combat/bds_ranged.rs::shots_follow_the_target_at_the_bds_ticks", "crates/unastar/src/entity/mob/combat/bds_ranged.rs::the_first_shot_starts_and_sounds_like_bds"], evidence = "crates/bds-extractor/captures/1.26.51/operator/summons/parched.bin", notes = "Sub-row gaps: no melee fallback replay (the bow is the only ranged weapon), mobs do not drown, climb or freeze, the shot sounds go out before the arrow AddActor (BDS: after). Ranged attack, shooter and avoidance replayed against BDS 1.26.51 (crates/unastar/src/entity/mob/combat/testdata/bds-1.26.51-ranged.json). Prior art: PR #71 commits 566bcfab, 61fcbad2, 59216af7." }
 "minecraft:parched/attack" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs; not yet exercised on the parched" }
 "minecraft:parched/behavior.avoid_mob_type" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/combat/bds_ranged.rs::a_skeleton_flees_a_wolf_like_bds", "crates/unastar/src/entity/mob/combat/bds_ranged.rs::flights_end_beyond_max_flee_like_bds"], notes = "The same authored entry as the skeleton, replayed there." }
 "minecraft:parched/behavior.equip_item" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs; not yet exercised on the parched" }
-"minecraft:parched/behavior.flee_sun" = { status = "partial", owner = "entities", gaps = "implemented (sky-light approximation) and tested on the zombie villager; not yet exercised on the parched" }
+"minecraft:parched/behavior.flee_sun" = { status = "partial", owner = "entities", gaps = "implemented (the sky light does not spread sideways) and tested on the zombie villager; not yet exercised on the parched" }
 "minecraft:parched/behavior.hurt_by_target" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs; not yet exercised on the parched" }
 "minecraft:parched/behavior.look_at_player" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/facets.rs::listed_mobs_turn_their_heads_toward_a_nearby_player"] }
 "minecraft:parched/behavior.melee_box_attack" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs; not yet exercised on the parched" }
@@ -941,7 +941,7 @@
 "minecraft:parched/pushable_by_entity" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/facets.rs::overlapping_listed_mobs_push_each_other_apart"] }
 "minecraft:parched/shareables" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs; not yet exercised on the parched" }
 "minecraft:parched/shooter" = { status = "verified", owner = "entities", tests = ["crates/unastar/src/entity/mob/combat/bds_ranged.rs::shots_follow_the_target_at_the_bds_ticks", "crates/unastar/src/entity/mob/combat/bds_ranged.rs::the_first_shot_starts_and_sounds_like_bds", "crates/unastar/src/entity/mob/combat/bds_ranged.rs::shots_aim_along_the_bds_parabola", "crates/unastar/src/entity/mob/combat/bds_ranged.rs::the_spread_grows_with_the_uncertainty_like_bds", "crates/unastar/src/entity/mob/combat/bds_ranged.rs::arrow_damage_varies_with_the_difficulty_like_bds", "crates/unastar/src/entity/mob/combat/bds_ranged.rs::tipped_arrows_give_the_bds_effects"], evidence = "crates/unastar/src/entity/mob/combat/testdata/bds-1.26.51-ranged.json" }
-"minecraft:parched/spawn_rules" = { status = "partial", gaps = "no weather, so adjust_for_weather has no effect; brightness is sky light only" }
+"minecraft:parched/spawn_rules" = { status = "partial", gaps = "no weather, so adjust_for_weather has no effect" }
 "minecraft:parched/type_family" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/facets.rs::listed_mobs_belong_to_their_authored_families"] }
 "minecraft:phantom" = { status = "missing", gaps = "not spawnable: needs behavior.avoid_mob_type, behavior.circle_around_anchor, behavior.swoop_attack, follow_range, movement.glide, renders_when_invisible" }
 "minecraft:phantom/attack" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but phantom cannot spawn yet" }
@@ -968,7 +968,7 @@
 "minecraft:phantom/pushable_by_block" = { status = "partial", owner = "entities", gaps = "presence is recorded, but nothing pushes actors (no piston actor pushing); phantom cannot spawn yet" }
 "minecraft:phantom/pushable_by_entity" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but phantom cannot spawn yet" }
 "minecraft:phantom/renders_when_invisible" = { status = "missing", gaps = "not implemented: needs persistence and misc actor state" }
-"minecraft:phantom/spawn_rules" = { status = "partial", gaps = "phantom cannot spawn yet, so drawn entries spawn nothing; the native spawn check of phantom's class is not modelled; no weather, so adjust_for_weather has no effect; brightness is sky light only" }
+"minecraft:phantom/spawn_rules" = { status = "partial", gaps = "phantom cannot spawn yet, so drawn entries spawn nothing; the native spawn check of phantom's class is not modelled; no weather, so adjust_for_weather has no effect" }
 "minecraft:phantom/type_family" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but phantom cannot spawn yet" }
 "minecraft:piglin" = { status = "missing", gaps = "not spawnable: needs admire_item, annotation.open_door, attack_cooldown, barter, behavior.admire_item, behavior.avoid_block (+10 more)" }
 "minecraft:piglin/admire_item" = { status = "missing", gaps = "component behaviour not implemented" }
@@ -1028,7 +1028,7 @@
 "minecraft:piglin/shareables" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but piglin cannot spawn yet" }
 "minecraft:piglin/shooter" = { status = "missing", gaps = "not implemented: needs ranged attacks and arrows" }
 "minecraft:piglin/spawn_egg_interaction" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but piglin cannot spawn yet" }
-"minecraft:piglin/spawn_rules" = { status = "partial", gaps = "piglin cannot spawn yet, so drawn entries spawn nothing; the native spawn check of piglin's class is not modelled; brightness is sky light only" }
+"minecraft:piglin/spawn_rules" = { status = "partial", gaps = "piglin cannot spawn yet, so drawn entries spawn nothing; the native spawn check of piglin's class is not modelled" }
 "minecraft:piglin/timer" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but piglin cannot spawn yet" }
 "minecraft:piglin/transformation" = { status = "partial", owner = "entities", gaps = "accepted without behaviour: a transformation that keeps the level or drops the inventory is not measured, so it never runs" }
 "minecraft:piglin/type_family" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but piglin cannot spawn yet" }
@@ -1229,7 +1229,7 @@
 "minecraft:skeleton/attack" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs; not yet exercised on the skeleton" }
 "minecraft:skeleton/behavior.avoid_mob_type" = { status = "verified", owner = "entities", tests = ["crates/unastar/src/entity/mob/combat/bds_ranged.rs::a_skeleton_flees_a_wolf_like_bds", "crates/unastar/src/entity/mob/combat/bds_ranged.rs::flights_end_beyond_max_flee_like_bds"], evidence = "crates/unastar/src/entity/mob/combat/testdata/bds-1.26.51-ranged.json", notes = "Replayed with a frozen cow in the wolf family (wolves are not spawnable yet)." }
 "minecraft:skeleton/behavior.equip_item" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs; not yet exercised on the skeleton" }
-"minecraft:skeleton/behavior.flee_sun" = { status = "partial", owner = "entities", gaps = "implemented (sky-light approximation) and tested on the zombie villager; not yet exercised on the skeleton" }
+"minecraft:skeleton/behavior.flee_sun" = { status = "partial", owner = "entities", gaps = "implemented (the sky light does not spread sideways) and tested on the zombie villager; not yet exercised on the skeleton" }
 "minecraft:skeleton/behavior.hurt_by_target" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs; not yet exercised on the skeleton" }
 "minecraft:skeleton/behavior.look_at_player" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/facets.rs::listed_mobs_turn_their_heads_toward_a_nearby_player"] }
 "minecraft:skeleton/behavior.melee_box_attack" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs; not yet exercised on the skeleton" }
@@ -1266,7 +1266,7 @@
 "minecraft:skeleton/rotation_locked_to_vehicle" = { status = "partial", owner = "entities", gaps = "the flag is replicated; riding is not implemented" }
 "minecraft:skeleton/shareables" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs; not yet exercised on the skeleton" }
 "minecraft:skeleton/shooter" = { status = "verified", owner = "entities", tests = ["crates/unastar/src/entity/mob/combat/bds_ranged.rs::shots_follow_the_target_at_the_bds_ticks", "crates/unastar/src/entity/mob/combat/bds_ranged.rs::the_first_shot_starts_and_sounds_like_bds", "crates/unastar/src/entity/mob/combat/bds_ranged.rs::shots_aim_along_the_bds_parabola", "crates/unastar/src/entity/mob/combat/bds_ranged.rs::the_spread_grows_with_the_uncertainty_like_bds", "crates/unastar/src/entity/mob/combat/bds_ranged.rs::arrow_damage_varies_with_the_difficulty_like_bds"], evidence = "crates/unastar/src/entity/mob/combat/testdata/bds-1.26.51-ranged.json" }
-"minecraft:skeleton/spawn_rules" = { status = "partial", gaps = "no weather, so adjust_for_weather has no effect; brightness is sky light only" }
+"minecraft:skeleton/spawn_rules" = { status = "partial", gaps = "no weather, so adjust_for_weather has no effect" }
 "minecraft:skeleton/timer" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs; not yet exercised on the skeleton" }
 "minecraft:skeleton/transformation" = { status = "partial", owner = "entities", gaps = "accepted without behaviour: a transformation that keeps the level or drops the inventory is not measured, so it never runs" }
 "minecraft:skeleton/type_family" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/facets.rs::listed_mobs_belong_to_their_authored_families"] }
@@ -1299,7 +1299,7 @@
 "minecraft:slime/physics" = { status = "verified", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/slime.rs::a_hop_moves_like_bds_tick_by_tick"], evidence = "crates/unastar/src/entity/mob/ai/testdata/bds-1.26.51-slime.json" }
 "minecraft:slime/pushable_by_block" = { status = "partial", owner = "entities", gaps = "presence is recorded, but nothing pushes actors (no piston actor pushing)" }
 "minecraft:slime/pushable_by_entity" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, not on the slime" }
-"minecraft:slime/spawn_rules" = { status = "partial", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/slime.rs::every_slime_bds_spawned_stood_in_a_slime_chunk", "crates/unastar/src/entity/spawning/slime_chunk.rs::about_one_chunk_in_ten_is_a_slime_chunk"], gaps = "only in slime chunks (verified against every slime BDS spawned on the superflat floor); the slime-chunk height bound is not measured; swamp surface spawning, the superflat chance and weather are not modelled; brightness is sky light only" }
+"minecraft:slime/spawn_rules" = { status = "partial", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/slime.rs::every_slime_bds_spawned_stood_in_a_slime_chunk", "crates/unastar/src/entity/spawning/slime_chunk.rs::about_one_chunk_in_ten_is_a_slime_chunk"], gaps = "only in slime chunks (verified against every slime BDS spawned on the superflat floor); the slime-chunk height bound is not measured; swamp surface spawning, the superflat chance and weather are not modelled" }
 "minecraft:slime/type_family" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/facets.rs::listed_mobs_belong_to_their_authored_families"] }
 "minecraft:slime/variant" = { status = "verified", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/slime.rs::spawned_slimes_add_actor_matches_native_summon", "crates/unastar/src/entity/mob/tests/slime.rs::a_slime_splits_into_two_to_four_children_like_bds"], evidence = "crates/unastar/src/entity/mob/ai/testdata/bds-1.26.51-slime.json" }
 "minecraft:spider" = { status = "missing", gaps = "not spawnable: needs addrider, behavior.avoid_mob_type, behavior.leap_at_target, block_movement_slowdown_immunity, navigation.climb, renders_when_invisible" }
@@ -1339,13 +1339,13 @@
 "minecraft:spider/pushable_by_entity" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but spider cannot spawn yet" }
 "minecraft:spider/renders_when_invisible" = { status = "missing", gaps = "not implemented: needs persistence and misc actor state" }
 "minecraft:spider/rideable" = { status = "missing", gaps = "riding is not implemented; nothing can ride or be ridden" }
-"minecraft:spider/spawn_rules" = { status = "partial", gaps = "spider cannot spawn yet, so drawn entries spawn nothing; no weather, so adjust_for_weather has no effect; brightness is sky light only" }
+"minecraft:spider/spawn_rules" = { status = "partial", gaps = "spider cannot spawn yet, so drawn entries spawn nothing; no weather, so adjust_for_weather has no effect" }
 "minecraft:spider/type_family" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but spider cannot spawn yet" }
 "minecraft:stray" = { status = "verified", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/hostile.rs::spawned_skeleton_family_add_actor_matches_native_summon", "crates/unastar/src/entity/mob/combat/bds_ranged.rs::shots_follow_the_target_at_the_bds_ticks", "crates/unastar/src/entity/mob/combat/bds_ranged.rs::the_first_shot_starts_and_sounds_like_bds"], evidence = "crates/bds-extractor/captures/1.26.51/operator/summons/stray.bin", notes = "Sub-row gaps: no melee fallback replay (the bow is the only ranged weapon), mobs do not drown, climb or freeze, the shot sounds go out before the arrow AddActor (BDS: after). Ranged attack, shooter and avoidance replayed against BDS 1.26.51 (crates/unastar/src/entity/mob/combat/testdata/bds-1.26.51-ranged.json). Prior art: PR #71 commits 566bcfab, 61fcbad2, 59216af7." }
 "minecraft:stray/attack" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs; not yet exercised on the stray" }
 "minecraft:stray/behavior.avoid_mob_type" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/combat/bds_ranged.rs::a_skeleton_flees_a_wolf_like_bds", "crates/unastar/src/entity/mob/combat/bds_ranged.rs::flights_end_beyond_max_flee_like_bds"], notes = "The same authored entry as the skeleton, replayed there." }
 "minecraft:stray/behavior.equip_item" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs; not yet exercised on the stray" }
-"minecraft:stray/behavior.flee_sun" = { status = "partial", owner = "entities", gaps = "implemented (sky-light approximation) and tested on the zombie villager; not yet exercised on the stray" }
+"minecraft:stray/behavior.flee_sun" = { status = "partial", owner = "entities", gaps = "implemented (the sky light does not spread sideways) and tested on the zombie villager; not yet exercised on the stray" }
 "minecraft:stray/behavior.hurt_by_target" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs; not yet exercised on the stray" }
 "minecraft:stray/behavior.look_at_player" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/facets.rs::listed_mobs_turn_their_heads_toward_a_nearby_player"] }
 "minecraft:stray/behavior.melee_box_attack" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs; not yet exercised on the stray" }
@@ -1379,7 +1379,7 @@
 "minecraft:stray/pushable_by_entity" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/facets.rs::overlapping_listed_mobs_push_each_other_apart"] }
 "minecraft:stray/shareables" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs; not yet exercised on the stray" }
 "minecraft:stray/shooter" = { status = "verified", owner = "entities", tests = ["crates/unastar/src/entity/mob/combat/bds_ranged.rs::shots_follow_the_target_at_the_bds_ticks", "crates/unastar/src/entity/mob/combat/bds_ranged.rs::the_first_shot_starts_and_sounds_like_bds", "crates/unastar/src/entity/mob/combat/bds_ranged.rs::shots_aim_along_the_bds_parabola", "crates/unastar/src/entity/mob/combat/bds_ranged.rs::the_spread_grows_with_the_uncertainty_like_bds", "crates/unastar/src/entity/mob/combat/bds_ranged.rs::arrow_damage_varies_with_the_difficulty_like_bds", "crates/unastar/src/entity/mob/combat/bds_ranged.rs::tipped_arrows_give_the_bds_effects"], evidence = "crates/unastar/src/entity/mob/combat/testdata/bds-1.26.51-ranged.json" }
-"minecraft:stray/spawn_rules" = { status = "missing", gaps = "conditions not implemented: spawn_event (2 of 2 entries left out of every pool), so drawn entries spawn nothing; no weather, so adjust_for_weather has no effect; brightness is sky light only" }
+"minecraft:stray/spawn_rules" = { status = "missing", gaps = "conditions not implemented: spawn_event (2 of 2 entries left out of every pool), so drawn entries spawn nothing; no weather, so adjust_for_weather has no effect" }
 "minecraft:stray/transformation" = { status = "partial", owner = "entities", gaps = "the transformation runs as the zombie to drowned one does once the mob gains it, but nothing tests what makes this mob gain it, and lightning is not implemented" }
 "minecraft:stray/type_family" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/facets.rs::listed_mobs_belong_to_their_authored_families"] }
 "minecraft:vex" = { status = "verified", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/vex.rs::spawned_vex_add_actor_matches_native_summon", "crates/unastar/src/entity/mob/tests/vex.rs::a_wandering_vex_flies_its_course_like_bds", "crates/unastar/src/entity/mob/tests/vex.rs::vex_wanders_match_bds_by_distribution", "crates/unastar/src/entity/mob/tests/vex.rs::a_charging_vex_flies_at_its_target_like_bds", "crates/unastar/src/entity/mob/tests/vex.rs::a_vex_charges_and_hits_a_survival_player", "crates/unastar/src/entity/mob/tests/vex.rs::a_decaying_vex_hurts_every_second_until_it_dies"], evidence = "crates/bds-extractor/captures/1.26.51/operator/summons/vex.bin", notes = "Spawned by /summon only: the evoker that summons vexes cannot spawn. Sub-row gaps: its head turns and pitch (look goals) are not replicated, the MOVING flag it toggles around its courses is not sent, and a mob target's aim point is unmeasured. Flight, wander, charge and decay replayed against BDS 1.26.51 (crates/unastar/src/entity/mob/ai/testdata/bds-1.26.51-vex.json), see docs/research/tadpole-and-vex-bds-1.26.51.md." }
@@ -1532,7 +1532,7 @@
 "minecraft:witch/pushable_by_block" = { status = "partial", owner = "entities", gaps = "presence is recorded, but nothing pushes actors (no piston actor pushing); witch cannot spawn yet" }
 "minecraft:witch/pushable_by_entity" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but witch cannot spawn yet" }
 "minecraft:witch/shooter" = { status = "missing", gaps = "not implemented: needs ranged attacks and arrows" }
-"minecraft:witch/spawn_rules" = { status = "partial", gaps = "witch cannot spawn yet, so drawn entries spawn nothing; no weather, so adjust_for_weather has no effect; brightness is sky light only" }
+"minecraft:witch/spawn_rules" = { status = "partial", gaps = "witch cannot spawn yet, so drawn entries spawn nothing; no weather, so adjust_for_weather has no effect" }
 "minecraft:witch/type_family" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but witch cannot spawn yet" }
 "minecraft:wither_skeleton" = { status = "verified", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/hostile.rs::spawned_wither_skeleton_add_actor_matches_native_summon", "crates/unastar/src/entity/mob/tests/hostile.rs::fire_immune_mobs_ignore_exactly_the_fire_causes_bds_ignores", "crates/unastar/src/entity/mob/tests/hostile.rs::wither_skeletons_never_catch_fire", "crates/unastar/src/entity/mob/tests/hostile.rs::husk_and_wither_skeleton_hits_apply_their_attack_effects"], evidence = "crates/bds-extractor/captures/1.26.51/operator/summons/wither_skeleton.bin", notes = "Sub-row gaps: no natural spawning (fortress structures do not spawn mobs), no drowning. Built-in constants (entity/mob/constants.rs) were confirmed on the 26.30 game build, not yet re-checked on 1.26.51 (see docs/research/mob-runtime-constants.md)." }
 "minecraft:wither_skeleton/attack" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/facets.rs::listed_hostile_mobs_target_and_hit_a_survival_player", "crates/unastar/src/entity/mob/tests/hostile.rs::husk_and_wither_skeleton_hits_apply_their_attack_effects"] }
@@ -1606,7 +1606,7 @@
 "minecraft:zoglin/scale" = { status = "verified", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/hostile.rs::spawned_adult_zoglin_add_actor_matches_native_summon", "crates/unastar/src/entity/mob/tests/facets.rs::listed_babies_are_flagged_half_scale_and_small"], evidence = "crates/bds-extractor/captures/1.26.51/operator/summons/zoglin.bin" }
 "minecraft:zoglin/spawn_egg_interaction" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/facets.rs::listed_mobs_spawn_a_baby_from_their_own_spawn_egg"] }
 "minecraft:zoglin/type_family" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/facets.rs::listed_mobs_belong_to_their_authored_families"] }
-"minecraft:zombie" = { status = "verified", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/zombie.rs::spawned_baby_zombie_add_actor_matches_native_summon", "crates/unastar/tests/mob_e2e.rs::zombie_kills_the_player_who_then_respawns_over_loopback", "crates/unastar/src/entity/mob/persistence/bds_zombie.rs::the_zombie_classes_roll_the_spawn_bonuses_bds_saved", "crates/unastar/src/entity/mob/combat/bds_knockback.rs::zombies_spawn_with_their_own_knockback_resistance_below_the_bonus"], evidence = "crates/bds-extractor/captures/1.26.51/operator/summons/zombie.bin", notes = "Sub-row gaps: drowned conversion, jockeys and riding, turtle-egg stomping and spear attacks (accepted without behaviour); hurt_by_target untested; spawn rules lack block light. Built-in constants (entity/mob/constants.rs) were confirmed on the 26.30 game build, not yet re-checked on 1.26.51 (see docs/research/mob-runtime-constants.md). Spawns with BDS's random knockback resistance and follow-range bonus, saved and restored in BDS's form (crates/unastar/src/entity/mob/persistence/testdata/bds-1.26.51-spawn-bonus.json); the follow-range bonus is kept but not applied to the AI (unmeasured)." }
+"minecraft:zombie" = { status = "verified", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/zombie.rs::spawned_baby_zombie_add_actor_matches_native_summon", "crates/unastar/tests/mob_e2e.rs::zombie_kills_the_player_who_then_respawns_over_loopback", "crates/unastar/src/entity/mob/persistence/bds_zombie.rs::the_zombie_classes_roll_the_spawn_bonuses_bds_saved", "crates/unastar/src/entity/mob/combat/bds_knockback.rs::zombies_spawn_with_their_own_knockback_resistance_below_the_bonus"], evidence = "crates/bds-extractor/captures/1.26.51/operator/summons/zombie.bin", notes = "Sub-row gaps: drowned conversion, jockeys and riding, turtle-egg stomping and spear attacks (accepted without behaviour); hurt_by_target untested; Built-in constants (entity/mob/constants.rs) were confirmed on the 26.30 game build, not yet re-checked on 1.26.51 (see docs/research/mob-runtime-constants.md). Spawns with BDS's random knockback resistance and follow-range bonus, saved and restored in BDS's form (crates/unastar/src/entity/mob/persistence/testdata/bds-1.26.51-spawn-bonus.json); the follow-range bonus is kept but not applied to the AI (unmeasured)." }
 "minecraft:zombie/annotation.break_door" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/doors.rs::breaker_breaks_a_closed_oak_door_after_the_native_time_on_hard", "crates/unastar/src/entity/mob/tests/doors.rs::breaker_never_breaks_doors_on_normal"] }
 "minecraft:zombie/attack" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/zombie.rs::zombie_targets_a_survival_player_and_hits_on_the_native_cooldown"] }
 "minecraft:zombie/behavior.equip_item" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/zombie.rs::zombie_picks_up_a_better_sword_and_drops_its_old_one"] }
@@ -1651,7 +1651,7 @@
 "minecraft:zombie/scale" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/zombie.rs::spawned_baby_zombie_add_actor_matches_native_summon", "crates/unastar/src/entity/mob/tests/spawn.rs::baby_cow_is_half_scale_and_flagged", "crates/unastar/src/entity/mob/tests/zombie.rs::baby_zombies_are_faster_and_smaller"] }
 "minecraft:zombie/shareables" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/zombie.rs::zombie_picks_up_a_better_sword_and_drops_its_old_one"] }
 "minecraft:zombie/spawn_egg_interaction" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/interaction.rs::cow_spawn_egg_on_a_cow_spawns_a_calf"] }
-"minecraft:zombie/spawn_rules" = { status = "partial", owner = "entities", tests = ["crates/unastar/src/entity/spawning/tests.rs::zombies_spawn_in_herds_of_two_to_four_at_night_within_the_caps", "crates/unastar/src/entity/spawning/tests.rs::no_zombie_spawns_on_a_sunlit_surface_at_noon", "crates/unastar/src/entity/spawning/tests.rs::zombies_spawn_under_cover_in_daylight", "crates/unastar/src/entity/spawning/tests.rs::a_full_monster_cap_spawns_no_zombie", "crates/unastar/src/entity/spawning/tests.rs::no_monster_spawns_on_peaceful"], gaps = "no block light, so torches do not stop spawns; no weather (adjust_for_weather inert); the zombie_villager_v2 permutation is blocked (not spawnable)" }
+"minecraft:zombie/spawn_rules" = { status = "partial", owner = "entities", tests = ["crates/unastar/src/entity/spawning/tests.rs::zombies_spawn_in_herds_of_two_to_four_at_night_within_the_caps", "crates/unastar/src/entity/spawning/tests.rs::no_zombie_spawns_on_a_sunlit_surface_at_noon", "crates/unastar/src/entity/spawning/tests.rs::zombies_spawn_under_cover_in_daylight", "crates/unastar/src/entity/spawning/tests.rs::a_full_monster_cap_spawns_no_zombie", "crates/unastar/src/entity/spawning/tests.rs::no_monster_spawns_on_peaceful"], gaps = "no weather (adjust_for_weather inert); the zombie_villager_v2 permutation is blocked (not spawnable)" }
 "minecraft:zombie/timer" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/sensors.rs::a_looping_timer_fires_at_every_deadline", "crates/unastar/src/entity/mob/tests/sensors.rs::a_one_shot_timer_fires_once"] }
 "minecraft:zombie/transformation" = { status = "verified", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/drowned.rs::zombies_and_husks_under_water_convert_when_bds_converts_them"], evidence = "crates/unastar/src/entity/mob/ai/testdata/bds-1.26.51-drowned.json" }
 "minecraft:zombie/type_family" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/definition/families.rs::group_replacement_and_removal_do_not_union_or_restore_memberships", "crates/unastar/src/entity/mob/tests/zombie.rs::zombie_targets_a_survival_player_and_hits_on_the_native_cooldown"] }
@@ -1747,7 +1747,7 @@
 "minecraft:zombie_pigman/scale" = { status = "verified", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/hostile.rs::spawned_baby_zombie_pigman_add_actor_matches_native_summon", "crates/unastar/src/entity/mob/tests/facets.rs::listed_babies_are_flagged_half_scale_and_small"], evidence = "crates/bds-extractor/captures/1.26.51/operator/summons/zombie_pigman.bin" }
 "minecraft:zombie_pigman/shareables" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/facets.rs::listed_mobs_pick_up_a_better_sword_and_drop_their_old_one"] }
 "minecraft:zombie_pigman/spawn_egg_interaction" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/facets.rs::listed_mobs_spawn_a_baby_from_their_own_spawn_egg"] }
-"minecraft:zombie_pigman/spawn_rules" = { status = "partial", owner = "entities", gaps = "the native spawn check of the zombie pigman's class is not modelled, so drawn entries spawn nothing; no weather, so adjust_for_weather has no effect; brightness is sky light only" }
+"minecraft:zombie_pigman/spawn_rules" = { status = "partial", owner = "entities", gaps = "the native spawn check of the zombie pigman's class is not modelled, so drawn entries spawn nothing; no weather, so adjust_for_weather has no effect" }
 "minecraft:zombie_pigman/type_family" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/facets.rs::listed_mobs_belong_to_their_authored_families"] }
 "minecraft:zombie_villager" = { status = "verified", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/hostile.rs::summoned_zombie_villager_is_a_v2_whose_add_actor_matches_native_summon"], evidence = "crates/bds-extractor/captures/1.26.51/operator/summons/zombie_villager.bin", notes = "BDS answers /summon minecraft:zombie_villager with a zombie_villager_v2 (native AddActor), and so does this server; the zombie_villager_v2 rows track that actor. This definition is never instantiated." }
 "minecraft:zombie_villager/annotation.break_door" = { status = "partial", owner = "entities", gaps = "the zombie_villager identifier creates a zombie_villager_v2, as in BDS, so this definition never runs; see minecraft:zombie_villager_v2/annotation.break_door" }
@@ -1799,7 +1799,7 @@
 "minecraft:zombie_villager_v2/attack" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/facets.rs::listed_hostile_mobs_target_and_hit_a_survival_player"] }
 "minecraft:zombie_villager_v2/behavior.equip_item" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/facets.rs::listed_mobs_pick_up_a_better_sword_and_drop_their_old_one"] }
 "minecraft:zombie_villager_v2/behavior.find_mount" = { status = "missing", gaps = "riding is not implemented; baby zombie jockeys never mount" }
-"minecraft:zombie_villager_v2/behavior.flee_sun" = { status = "partial", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/facets.rs::a_burning_zombie_villager_flees_the_sun_under_cover"], gaps = "the goal follows the native rule, but brightness reads sky light without sideways spread or block light, so blocks under a solid roof are dark here and never chosen (BDS lights them from the open sides)" }
+"minecraft:zombie_villager_v2/behavior.flee_sun" = { status = "partial", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/facets.rs::a_burning_zombie_villager_flees_the_sun_under_cover"], gaps = "the goal follows the native rule, but the sky light does not spread sideways, so blocks under a solid roof are dark here unless a block lights them, and never chosen (BDS lights them from the open sides)" }
 "minecraft:zombie_villager_v2/behavior.hurt_by_target" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/hostile.rs::hurt_mobs_target_the_mob_that_hurt_them"] }
 "minecraft:zombie_villager_v2/behavior.look_at_player" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/facets.rs::listed_mobs_turn_their_heads_toward_a_nearby_player"] }
 "minecraft:zombie_villager_v2/behavior.melee_box_attack" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/facets.rs::listed_hostile_mobs_target_and_hit_a_survival_player"] }
@@ -2100,7 +2100,7 @@
 "minecraft:armadillo/scale" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but armadillo cannot spawn yet" }
 "minecraft:armadillo/spawn_egg_interaction" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but armadillo cannot spawn yet" }
 "minecraft:armadillo/spawn_entity" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but armadillo cannot spawn yet" }
-"minecraft:armadillo/spawn_rules" = { status = "partial", gaps = "armadillo cannot spawn yet, so drawn entries spawn nothing; the native spawn check of armadillo's class is not modelled; no weather, so adjust_for_weather has no effect; brightness is sky light only" }
+"minecraft:armadillo/spawn_rules" = { status = "partial", gaps = "armadillo cannot spawn yet, so drawn entries spawn nothing; the native spawn check of armadillo's class is not modelled; no weather, so adjust_for_weather has no effect" }
 "minecraft:armadillo/timer" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but armadillo cannot spawn yet" }
 "minecraft:armadillo/type_family" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but armadillo cannot spawn yet" }
 "minecraft:axolotl" = { status = "missing", gaps = "not spawnable: needs attack_cooldown, behavior.move_to_water, behavior.play_dead, behavior.random_swim, behavior.swim_idle, combat_regeneration (+5 more)" }
@@ -2146,7 +2146,7 @@
 "minecraft:axolotl/pushable_by_entity" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but axolotl cannot spawn yet" }
 "minecraft:axolotl/scale" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but axolotl cannot spawn yet" }
 "minecraft:axolotl/spawn_egg_interaction" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but axolotl cannot spawn yet" }
-"minecraft:axolotl/spawn_rules" = { status = "partial", gaps = "axolotl cannot spawn yet, so drawn entries spawn nothing; the native spawn check of axolotl's class is not modelled; brightness is sky light only" }
+"minecraft:axolotl/spawn_rules" = { status = "partial", gaps = "axolotl cannot spawn yet, so drawn entries spawn nothing; the native spawn check of axolotl's class is not modelled" }
 "minecraft:axolotl/type_family" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but axolotl cannot spawn yet" }
 "minecraft:axolotl/underwater_movement" = { status = "missing", gaps = "not implemented: needs swimming and water movement" }
 "minecraft:axolotl/uses_legacy_friction" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but axolotl cannot spawn yet" }
@@ -2170,7 +2170,7 @@
 "minecraft:bat/nameable" = { status = "partial", owner = "entities", gaps = "compiled only: name tags cannot rename mobs and always_show is not applied; definitions with name_actions are rejected" }
 "minecraft:bat/navigation.float" = { status = "verified", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/bat.rs::a_flying_bat_pushes_at_its_point_like_bds"], evidence = "crates/unastar/src/entity/mob/ai/testdata/bds-1.26.51-bat.json", notes = "Straight at the point, no path search; no gravity, air drag 0.91 on every axis (the bat 0.546 on y, a native factor)." }
 "minecraft:bat/physics" = { status = "verified", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/bat.rs::a_flying_bat_pushes_at_its_point_like_bds", "crates/unastar/src/entity/mob/tests/bat.rs::a_bat_is_born_resting_and_wakes_without_a_roof"], evidence = "crates/unastar/src/entity/mob/ai/testdata/bds-1.26.51-bat.json", notes = "HAS_GRAVITY is replicated, yet the float navigation removes gravity (as BDS)." }
-"minecraft:bat/spawn_rules" = { status = "partial", gaps = "the bat can spawn, but no test replays its natural spawning; no weather, so adjust_for_weather has no effect; brightness is sky light only" }
+"minecraft:bat/spawn_rules" = { status = "partial", gaps = "the bat can spawn, but no test replays its natural spawning; no weather, so adjust_for_weather has no effect" }
 "minecraft:bat/type_family" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, not on the bat" }
 "minecraft:bee" = { status = "missing", gaps = "not spawnable: needs behavior.go_home, behavior.move_to_block, behavior.move_towards_home_restriction, behavior.random_hover, behavior.timer_flag_1, block_sensor (+8 more)" }
 "minecraft:bee/ageable" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but bee cannot spawn yet" }
@@ -2225,7 +2225,7 @@
 "minecraft:bee/pushable_by_entity" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but bee cannot spawn yet" }
 "minecraft:bee/scale" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but bee cannot spawn yet" }
 "minecraft:bee/spawn_egg_interaction" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but bee cannot spawn yet" }
-"minecraft:bee/spawn_rules" = { status = "partial", gaps = "bee cannot spawn yet, so drawn entries spawn nothing; no weather, so adjust_for_weather has no effect; brightness is sky light only" }
+"minecraft:bee/spawn_rules" = { status = "partial", gaps = "bee cannot spawn yet, so drawn entries spawn nothing; no weather, so adjust_for_weather has no effect" }
 "minecraft:bee/spell_effects" = { status = "partial", owner = "entities", gaps = "implemented (mob effects do not tick or replicate) and tested on the zombie villager, but bee cannot spawn yet" }
 "minecraft:bee/timer" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but bee cannot spawn yet" }
 "minecraft:bee/type_family" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but bee cannot spawn yet" }
@@ -2276,7 +2276,7 @@
 "minecraft:camel/rideable" = { status = "missing", gaps = "riding is not implemented; nothing can ride or be ridden" }
 "minecraft:camel/scale" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but camel cannot spawn yet" }
 "minecraft:camel/spawn_egg_interaction" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but camel cannot spawn yet" }
-"minecraft:camel/spawn_rules" = { status = "partial", gaps = "camel cannot spawn yet, so drawn entries spawn nothing; the native spawn check of camel's class is not modelled; no weather, so adjust_for_weather has no effect; brightness is sky light only" }
+"minecraft:camel/spawn_rules" = { status = "partial", gaps = "camel cannot spawn yet, so drawn entries spawn nothing; the native spawn check of camel's class is not modelled; no weather, so adjust_for_weather has no effect" }
 "minecraft:camel/type_family" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but camel cannot spawn yet" }
 "minecraft:camel/variable_max_auto_step" = { status = "missing", gaps = "not implemented: needs persistence and misc actor state" }
 "minecraft:camel_husk" = { status = "missing", gaps = "not spawnable: needs addrider, behavior.player_ride_tamed, behavior.random_look_around_and_sit, dash_action, equippable, healable (+4 more)" }
@@ -2321,7 +2321,7 @@
 "minecraft:camel_husk/pushable_by_block" = { status = "partial", owner = "entities", gaps = "presence is recorded, but nothing pushes actors (no piston actor pushing); camel_husk cannot spawn yet" }
 "minecraft:camel_husk/pushable_by_entity" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but camel_husk cannot spawn yet" }
 "minecraft:camel_husk/rideable" = { status = "missing", gaps = "riding is not implemented; nothing can ride or be ridden" }
-"minecraft:camel_husk/spawn_rules" = { status = "partial", gaps = "camel_husk cannot spawn yet, so drawn entries spawn nothing; the native spawn check of camel_husk's class is not modelled; no weather, so adjust_for_weather has no effect; brightness is sky light only" }
+"minecraft:camel_husk/spawn_rules" = { status = "partial", gaps = "camel_husk cannot spawn yet, so drawn entries spawn nothing; the native spawn check of camel_husk's class is not modelled; no weather, so adjust_for_weather has no effect" }
 "minecraft:camel_husk/type_family" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but camel_husk cannot spawn yet" }
 "minecraft:camel_husk/variable_max_auto_step" = { status = "missing", gaps = "not implemented: needs persistence and misc actor state" }
 "minecraft:cat" = { status = "missing", gaps = "not spawnable: needs attack_damage, behavior.avoid_mob_type, behavior.drop_item_for, behavior.follow_owner, behavior.leap_at_target, behavior.move_towards_dwelling_restriction (+11 more)" }
@@ -2428,7 +2428,7 @@
 "minecraft:chicken/scale" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/spawn.rs::baby_cow_is_half_scale_and_flagged"] }
 "minecraft:chicken/spawn_egg_interaction" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/interaction.rs::cow_spawn_egg_on_a_cow_spawns_a_calf"] }
 "minecraft:chicken/spawn_entity" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/chicken.rs::adult_chicken_lays_an_egg_within_the_max_wait_and_a_baby_never_does", "crates/unastar/src/entity/mob/tests/chicken.rs::chicken_round_trips_through_storage_with_its_egg_timer"] }
-"minecraft:chicken/spawn_rules" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/spawning/tests.rs::grass_plains_spawn_animal_herds_in_daylight", "crates/unastar/src/entity/spawning/tests.rs::animals_never_spawn_on_stone_in_darkness_or_outside_animal_biomes", "crates/unastar/src/entity/spawning/tests.rs::the_animal_cap_stops_spawning", "crates/unastar/src/entity/spawning/tests.rs::world_generation_places_herds_in_fresh_animal_chunks", "crates/unastar/tests/mob_e2e.rs::natural_spawning_populates_new_chunks_over_loopback"], notes = "Brightness is sky light only (no block light) and there is no weather, so adjust_for_weather has no effect (entity backlog 4-5)." }
+"minecraft:chicken/spawn_rules" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/spawning/tests.rs::grass_plains_spawn_animal_herds_in_daylight", "crates/unastar/src/entity/spawning/tests.rs::animals_never_spawn_on_stone_in_darkness_or_outside_animal_biomes", "crates/unastar/src/entity/spawning/tests.rs::the_animal_cap_stops_spawning", "crates/unastar/src/entity/spawning/tests.rs::world_generation_places_herds_in_fresh_animal_chunks", "crates/unastar/tests/mob_e2e.rs::natural_spawning_populates_new_chunks_over_loopback"], notes = "There is no weather, so adjust_for_weather has no effect (entity backlog 4-5)." }
 "minecraft:chicken/type_family" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/definition/families.rs::group_replacement_and_removal_do_not_union_or_restore_memberships", "crates/unastar/src/entity/mob/tests/zombie.rs::zombie_targets_a_survival_player_and_hits_on_the_native_cooldown"] }
 "minecraft:chicken/uses_legacy_friction" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/chicken.rs::spawned_adult_chicken_add_actor_matches_native_summon"] }
 "minecraft:copper_golem" = { status = "missing", gaps = "not spawnable: needs annotation.open_door, behavior.place_block, behavior.take_flower, behavior.transport_items, instant_despawn, persistent" }
@@ -2506,7 +2506,7 @@
 "minecraft:cow/rideable" = { status = "partial", owner = "entities", gaps = "accepted without behaviour: riding is not implemented; nothing can ride or be ridden" }
 "minecraft:cow/scale" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/spawn.rs::baby_cow_is_half_scale_and_flagged"] }
 "minecraft:cow/spawn_egg_interaction" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/interaction.rs::cow_spawn_egg_on_a_cow_spawns_a_calf"] }
-"minecraft:cow/spawn_rules" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/spawning/tests.rs::grass_plains_spawn_animal_herds_in_daylight", "crates/unastar/src/entity/spawning/tests.rs::animals_never_spawn_on_stone_in_darkness_or_outside_animal_biomes", "crates/unastar/src/entity/spawning/tests.rs::the_animal_cap_stops_spawning", "crates/unastar/src/entity/spawning/tests.rs::world_generation_places_herds_in_fresh_animal_chunks", "crates/unastar/tests/mob_e2e.rs::natural_spawning_populates_new_chunks_over_loopback"], notes = "Brightness is sky light only (no block light) and there is no weather, so adjust_for_weather has no effect (entity backlog 4-5)." }
+"minecraft:cow/spawn_rules" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/spawning/tests.rs::grass_plains_spawn_animal_herds_in_daylight", "crates/unastar/src/entity/spawning/tests.rs::animals_never_spawn_on_stone_in_darkness_or_outside_animal_biomes", "crates/unastar/src/entity/spawning/tests.rs::the_animal_cap_stops_spawning", "crates/unastar/src/entity/spawning/tests.rs::world_generation_places_herds_in_fresh_animal_chunks", "crates/unastar/tests/mob_e2e.rs::natural_spawning_populates_new_chunks_over_loopback"], notes = "There is no weather, so adjust_for_weather has no effect (entity backlog 4-5)." }
 "minecraft:cow/type_family" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/definition/families.rs::group_replacement_and_removal_do_not_union_or_restore_memberships", "crates/unastar/src/entity/mob/tests/zombie.rs::zombie_targets_a_survival_player_and_hits_on_the_native_cooldown"] }
 "minecraft:dolphin" = { status = "missing", gaps = "not spawnable: needs behavior.avoid_mob_type, behavior.find_underwater_treasure, behavior.move_to_water, behavior.random_breach, behavior.random_swim, behavior.swim_up_for_breath (+8 more)" }
 "minecraft:dolphin/ageable" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but dolphin cannot spawn yet" }
@@ -2557,7 +2557,7 @@
 "minecraft:dolphin/pushable_by_entity" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but dolphin cannot spawn yet" }
 "minecraft:dolphin/scale" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but dolphin cannot spawn yet" }
 "minecraft:dolphin/spawn_egg_interaction" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but dolphin cannot spawn yet" }
-"minecraft:dolphin/spawn_rules" = { status = "partial", gaps = "dolphin cannot spawn yet, so drawn entries spawn nothing; the native spawn check of dolphin's class is not modelled; brightness is sky light only" }
+"minecraft:dolphin/spawn_rules" = { status = "partial", gaps = "dolphin cannot spawn yet, so drawn entries spawn nothing; the native spawn check of dolphin's class is not modelled" }
 "minecraft:dolphin/type_family" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but dolphin cannot spawn yet" }
 "minecraft:dolphin/underwater_movement" = { status = "missing", gaps = "not implemented: needs swimming and water movement" }
 "minecraft:dolphin/uses_legacy_friction" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but dolphin cannot spawn yet" }
@@ -2612,7 +2612,7 @@
 "minecraft:donkey/rideable" = { status = "missing", gaps = "riding is not implemented; nothing can ride or be ridden" }
 "minecraft:donkey/scale" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but donkey cannot spawn yet" }
 "minecraft:donkey/spawn_egg_interaction" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but donkey cannot spawn yet" }
-"minecraft:donkey/spawn_rules" = { status = "partial", gaps = "donkey cannot spawn yet, so drawn entries spawn nothing; no weather, so adjust_for_weather has no effect; brightness is sky light only" }
+"minecraft:donkey/spawn_rules" = { status = "partial", gaps = "donkey cannot spawn yet, so drawn entries spawn nothing; no weather, so adjust_for_weather has no effect" }
 "minecraft:donkey/tamemount" = { status = "missing", gaps = "not implemented: needs taming and owners" }
 "minecraft:donkey/type_family" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but donkey cannot spawn yet" }
 "minecraft:ender_crystal" = { status = "missing", gaps = "not spawnable: needs explode, on_hurt" }
@@ -2684,7 +2684,7 @@
 "minecraft:fox/scheduler" = { status = "missing", gaps = "not implemented: needs villages and raids" }
 "minecraft:fox/shareables" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but fox cannot spawn yet" }
 "minecraft:fox/spawn_egg_interaction" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but fox cannot spawn yet" }
-"minecraft:fox/spawn_rules" = { status = "partial", gaps = "fox cannot spawn yet, so drawn entries spawn nothing; no weather, so adjust_for_weather has no effect; brightness is sky light only" }
+"minecraft:fox/spawn_rules" = { status = "partial", gaps = "fox cannot spawn yet, so drawn entries spawn nothing; no weather, so adjust_for_weather has no effect" }
 "minecraft:fox/trust" = { status = "missing", gaps = "not implemented: needs taming and owners" }
 "minecraft:fox/type_family" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but fox cannot spawn yet" }
 "minecraft:fox/variant" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but fox cannot spawn yet" }
@@ -2723,7 +2723,7 @@
 "minecraft:frog/pushable_by_block" = { status = "partial", owner = "entities", gaps = "presence is recorded, but nothing pushes actors (no piston actor pushing); frog cannot spawn yet" }
 "minecraft:frog/pushable_by_entity" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but frog cannot spawn yet" }
 "minecraft:frog/spawn_egg_interaction" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but frog cannot spawn yet" }
-"minecraft:frog/spawn_rules" = { status = "partial", gaps = "frog cannot spawn yet, so drawn entries spawn nothing; brightness is sky light only" }
+"minecraft:frog/spawn_rules" = { status = "partial", gaps = "frog cannot spawn yet, so drawn entries spawn nothing" }
 "minecraft:frog/type_family" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but frog cannot spawn yet" }
 "minecraft:frog/underwater_movement" = { status = "missing", gaps = "not implemented: needs swimming and water movement" }
 "minecraft:frog/uses_legacy_friction" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but frog cannot spawn yet" }
@@ -2771,7 +2771,7 @@
 "minecraft:goat/pushable_by_entity" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but goat cannot spawn yet" }
 "minecraft:goat/scale" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but goat cannot spawn yet" }
 "minecraft:goat/spawn_egg_interaction" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but goat cannot spawn yet" }
-"minecraft:goat/spawn_rules" = { status = "partial", gaps = "goat cannot spawn yet, so drawn entries spawn nothing; no weather, so adjust_for_weather has no effect; brightness is sky light only" }
+"minecraft:goat/spawn_rules" = { status = "partial", gaps = "goat cannot spawn yet, so drawn entries spawn nothing; no weather, so adjust_for_weather has no effect" }
 "minecraft:goat/type_family" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but goat cannot spawn yet" }
 "minecraft:goat/variant" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but goat cannot spawn yet" }
 "minecraft:happy_ghast" = { status = "missing", gaps = "not spawnable: needs behavior.float_tempt, behavior.float_wander, behavior.follow_mob, behavior.player_ride_tamed, behavior.random_hover, body_rotation_always_follows_head (+16 more)" }
@@ -2875,7 +2875,7 @@
 "minecraft:hoglin/rideable" = { status = "missing", gaps = "riding is not implemented; nothing can ride or be ridden" }
 "minecraft:hoglin/scale" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but hoglin cannot spawn yet" }
 "minecraft:hoglin/spawn_egg_interaction" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but hoglin cannot spawn yet" }
-"minecraft:hoglin/spawn_rules" = { status = "partial", gaps = "hoglin cannot spawn yet, so drawn entries spawn nothing; brightness is sky light only" }
+"minecraft:hoglin/spawn_rules" = { status = "partial", gaps = "hoglin cannot spawn yet, so drawn entries spawn nothing" }
 "minecraft:hoglin/timer" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but hoglin cannot spawn yet" }
 "minecraft:hoglin/transformation" = { status = "partial", owner = "entities", gaps = "accepted without behaviour: a transformation that keeps the level or drops the inventory is not measured, so it never runs" }
 "minecraft:hoglin/type_family" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but hoglin cannot spawn yet" }
@@ -2930,7 +2930,7 @@
 "minecraft:horse/rideable" = { status = "missing", gaps = "riding is not implemented; nothing can ride or be ridden" }
 "minecraft:horse/scale" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but horse cannot spawn yet" }
 "minecraft:horse/spawn_egg_interaction" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but horse cannot spawn yet" }
-"minecraft:horse/spawn_rules" = { status = "partial", gaps = "horse cannot spawn yet, so drawn entries spawn nothing; no weather, so adjust_for_weather has no effect; brightness is sky light only" }
+"minecraft:horse/spawn_rules" = { status = "partial", gaps = "horse cannot spawn yet, so drawn entries spawn nothing; no weather, so adjust_for_weather has no effect" }
 "minecraft:horse/tamemount" = { status = "missing", gaps = "not implemented: needs taming and owners" }
 "minecraft:horse/type_family" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but horse cannot spawn yet" }
 "minecraft:horse/variant" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but horse cannot spawn yet" }
@@ -2989,7 +2989,7 @@
 "minecraft:llama/scale" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but llama cannot spawn yet" }
 "minecraft:llama/shooter" = { status = "missing", gaps = "not implemented: needs ranged attacks and arrows" }
 "minecraft:llama/spawn_egg_interaction" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but llama cannot spawn yet" }
-"minecraft:llama/spawn_rules" = { status = "partial", gaps = "llama cannot spawn yet, so drawn entries spawn nothing; no weather, so adjust_for_weather has no effect; brightness is sky light only" }
+"minecraft:llama/spawn_rules" = { status = "partial", gaps = "llama cannot spawn yet, so drawn entries spawn nothing; no weather, so adjust_for_weather has no effect" }
 "minecraft:llama/strength" = { status = "missing", gaps = "not implemented: needs mob inventories and mount gear" }
 "minecraft:llama/tamemount" = { status = "missing", gaps = "not implemented: needs taming and owners" }
 "minecraft:llama/type_family" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but llama cannot spawn yet" }
@@ -3035,7 +3035,7 @@
 "minecraft:mooshroom/rideable" = { status = "partial", owner = "entities", gaps = "accepted without behaviour: riding is not implemented; nothing can ride or be ridden" }
 "minecraft:mooshroom/scale" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/spawn.rs::baby_cow_is_half_scale_and_flagged"] }
 "minecraft:mooshroom/spawn_egg_interaction" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/interaction.rs::cow_spawn_egg_on_a_cow_spawns_a_calf"] }
-"minecraft:mooshroom/spawn_rules" = { status = "partial", gaps = "the native spawn check of mooshroom's class is not modelled; no weather, so adjust_for_weather has no effect; brightness is sky light only" }
+"minecraft:mooshroom/spawn_rules" = { status = "partial", gaps = "the native spawn check of mooshroom's class is not modelled; no weather, so adjust_for_weather has no effect" }
 "minecraft:mooshroom/transformation" = { status = "verified", owner = "entities", tests = ["crates/unastar/src/entity/mob/interaction/bds_mooshroom.rs::mooshroom_interactions_match_bds", "crates/unastar/src/entity/mob/components/transformation.rs::a_transformation_with_a_target_delay_sound_and_kept_equipment_runs"], evidence = "crates/unastar/src/entity/mob/interaction/testdata/bds-1.26.51-mooshroom.json", notes = "A sheared mooshroom becomes a cow at its feet and facing on the next mob tick, spawned with minecraft:entity_transformed" }
 "minecraft:mooshroom/type_family" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/definition/families.rs::group_replacement_and_removal_do_not_union_or_restore_memberships", "crates/unastar/src/entity/mob/tests/zombie.rs::zombie_targets_a_survival_player_and_hits_on_the_native_cooldown"] }
 "minecraft:mooshroom/variant" = { status = "verified", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/passive.rs::spawned_adult_mooshroom_add_actor_matches_native_summon", "crates/unastar/src/entity/mob/interaction/bds_mooshroom.rs::mooshroom_interactions_match_bds"], evidence = "crates/bds-extractor/captures/1.26.51/operator/summons/mooshroom.bin" }
@@ -3139,7 +3139,7 @@
 "minecraft:ocelot/sittable" = { status = "missing", gaps = "not implemented: needs taming and owners" }
 "minecraft:ocelot/spawn_egg_interaction" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but ocelot cannot spawn yet" }
 "minecraft:ocelot/spawn_entity" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but ocelot cannot spawn yet" }
-"minecraft:ocelot/spawn_rules" = { status = "partial", gaps = "ocelot cannot spawn yet, so drawn entries spawn nothing; no weather, so adjust_for_weather has no effect; brightness is sky light only" }
+"minecraft:ocelot/spawn_rules" = { status = "partial", gaps = "ocelot cannot spawn yet, so drawn entries spawn nothing; no weather, so adjust_for_weather has no effect" }
 "minecraft:ocelot/trusting" = { status = "missing", gaps = "not implemented: needs taming and owners" }
 "minecraft:ocelot/type_family" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but ocelot cannot spawn yet" }
 "minecraft:panda" = { status = "missing", gaps = "not spawnable: needs behavior.avoid_mob_type, behavior.lay_down, behavior.random_sitting, behavior.roll, behavior.scared, behavior.snacking (+6 more)" }
@@ -3196,7 +3196,7 @@
 "minecraft:panda/rideable" = { status = "missing", gaps = "riding is not implemented; nothing can ride or be ridden" }
 "minecraft:panda/scale" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but panda cannot spawn yet" }
 "minecraft:panda/spawn_egg_interaction" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but panda cannot spawn yet" }
-"minecraft:panda/spawn_rules" = { status = "partial", gaps = "panda cannot spawn yet, so drawn entries spawn nothing; no weather, so adjust_for_weather has no effect; brightness is sky light only" }
+"minecraft:panda/spawn_rules" = { status = "partial", gaps = "panda cannot spawn yet, so drawn entries spawn nothing; no weather, so adjust_for_weather has no effect" }
 "minecraft:panda/type_family" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but panda cannot spawn yet" }
 "minecraft:panda/variant" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but panda cannot spawn yet" }
 "minecraft:panda/water_movement" = { status = "partial", owner = "entities", gaps = "implemented (the horizontal drag in water) and replayed on the polar bear, but panda cannot spawn yet" }
@@ -3237,7 +3237,7 @@
 "minecraft:parrot/pushable_by_block" = { status = "partial", owner = "entities", gaps = "presence is recorded, but nothing pushes actors (no piston actor pushing); parrot cannot spawn yet" }
 "minecraft:parrot/pushable_by_entity" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but parrot cannot spawn yet" }
 "minecraft:parrot/sittable" = { status = "missing", gaps = "not implemented: needs taming and owners" }
-"minecraft:parrot/spawn_rules" = { status = "partial", gaps = "parrot cannot spawn yet, so drawn entries spawn nothing; the native spawn check of parrot's class is not modelled; no weather, so adjust_for_weather has no effect; brightness is sky light only" }
+"minecraft:parrot/spawn_rules" = { status = "partial", gaps = "parrot cannot spawn yet, so drawn entries spawn nothing; the native spawn check of parrot's class is not modelled; no weather, so adjust_for_weather has no effect" }
 "minecraft:parrot/tameable" = { status = "missing", gaps = "not implemented: needs taming and owners" }
 "minecraft:parrot/type_family" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but parrot cannot spawn yet" }
 "minecraft:parrot/variant" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but parrot cannot spawn yet" }
@@ -3286,7 +3286,7 @@
 "minecraft:pig/rideable" = { status = "partial", owner = "entities", gaps = "accepted without behaviour: riding is not implemented; nothing can ride or be ridden" }
 "minecraft:pig/scale" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/spawn.rs::baby_cow_is_half_scale_and_flagged"] }
 "minecraft:pig/spawn_egg_interaction" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/interaction.rs::cow_spawn_egg_on_a_cow_spawns_a_calf"] }
-"minecraft:pig/spawn_rules" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/spawning/tests.rs::grass_plains_spawn_animal_herds_in_daylight", "crates/unastar/src/entity/spawning/tests.rs::animals_never_spawn_on_stone_in_darkness_or_outside_animal_biomes", "crates/unastar/src/entity/spawning/tests.rs::the_animal_cap_stops_spawning", "crates/unastar/src/entity/spawning/tests.rs::world_generation_places_herds_in_fresh_animal_chunks", "crates/unastar/tests/mob_e2e.rs::natural_spawning_populates_new_chunks_over_loopback"], notes = "Brightness is sky light only (no block light) and there is no weather, so adjust_for_weather has no effect (entity backlog 4-5)." }
+"minecraft:pig/spawn_rules" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/spawning/tests.rs::grass_plains_spawn_animal_herds_in_daylight", "crates/unastar/src/entity/spawning/tests.rs::animals_never_spawn_on_stone_in_darkness_or_outside_animal_biomes", "crates/unastar/src/entity/spawning/tests.rs::the_animal_cap_stops_spawning", "crates/unastar/src/entity/spawning/tests.rs::world_generation_places_herds_in_fresh_animal_chunks", "crates/unastar/tests/mob_e2e.rs::natural_spawning_populates_new_chunks_over_loopback"], notes = "There is no weather, so adjust_for_weather has no effect (entity backlog 4-5)." }
 "minecraft:pig/transformation" = { status = "partial", owner = "entities", gaps = "accepted without behaviour: a pig struck by lightning never converts, because there is no lightning" }
 "minecraft:pig/type_family" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/definition/families.rs::group_replacement_and_removal_do_not_union_or_restore_memberships", "crates/unastar/src/entity/mob/tests/zombie.rs::zombie_targets_a_survival_player_and_hits_on_the_native_cooldown"] }
 "minecraft:polar_bear" = { status = "verified", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/polar_bear.rs::spawned_adult_polar_bear_add_actor_matches_native_summon", "crates/unastar/src/entity/mob/tests/polar_bear.rs::the_stomp_clock_rears_and_hits_on_bds_ticks", "crates/unastar/src/entity/mob/tests/polar_bear.rs::a_hostile_polar_bear_rears_up_then_stomps_its_target"], evidence = "crates/bds-extractor/captures/1.26.51/operator/summons/polar_bear.bin", notes = "Sub-row gaps: the stomp cooldown's first start after the bear turns hostile is not modelled, riding and leads are not implemented, no freezing, no drowning. Stomp and water drag replayed against BDS 1.26.51 (crates/unastar/src/entity/mob/ai/testdata/bds-1.26.51-polar_bear.json)." }
@@ -3332,7 +3332,7 @@
 "minecraft:polar_bear/pushable_by_entity" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, not on the polar bear" }
 "minecraft:polar_bear/scale" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, not on the polar bear" }
 "minecraft:polar_bear/spawn_egg_interaction" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, not on the polar bear" }
-"minecraft:polar_bear/spawn_rules" = { status = "partial", gaps = "the polar bear can spawn, but no test replays its natural spawning; the native spawn check of polar_bear's class is not modelled; no weather, so adjust_for_weather has no effect; brightness is sky light only" }
+"minecraft:polar_bear/spawn_rules" = { status = "partial", gaps = "the polar bear can spawn, but no test replays its natural spawning; the native spawn check of polar_bear's class is not modelled; no weather, so adjust_for_weather has no effect" }
 "minecraft:polar_bear/type_family" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, not on the polar bear" }
 "minecraft:polar_bear/uses_legacy_friction" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, not on the polar bear" }
 "minecraft:polar_bear/water_movement" = { status = "verified", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/polar_bear.rs::a_polar_bear_keeps_bds_horizontal_motion_in_water"], evidence = "crates/unastar/src/entity/mob/ai/testdata/bds-1.26.51-polar_bear.json", notes = "drag_factor is the horizontal drag in water; the vertical drag stays 0.8." }
@@ -3375,7 +3375,7 @@
 "minecraft:rabbit/pushable_by_entity" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but rabbit cannot spawn yet" }
 "minecraft:rabbit/scale" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but rabbit cannot spawn yet" }
 "minecraft:rabbit/spawn_egg_interaction" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but rabbit cannot spawn yet" }
-"minecraft:rabbit/spawn_rules" = { status = "partial", gaps = "conditions not implemented: biome test is_snow_covered (1 of 5 entries left out of every pool); rabbit cannot spawn yet, so drawn entries spawn nothing; no weather, so adjust_for_weather has no effect; brightness is sky light only" }
+"minecraft:rabbit/spawn_rules" = { status = "partial", gaps = "conditions not implemented: biome test is_snow_covered (1 of 5 entries left out of every pool); rabbit cannot spawn yet, so drawn entries spawn nothing; no weather, so adjust_for_weather has no effect" }
 "minecraft:rabbit/type_family" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but rabbit cannot spawn yet" }
 "minecraft:rabbit/variant" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but rabbit cannot spawn yet" }
 "minecraft:sheep" = { status = "verified", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/passive.rs::spawned_adult_sheep_add_actor_matches_native_summon"], evidence = "crates/bds-extractor/captures/1.26.51/operator/summons/sheep.bin", notes = "Sub-row gaps: leads and riding (accepted without behaviour), no drowning. Built-in constants (entity/mob/constants.rs) were confirmed on the 26.30 game build, not yet re-checked on 1.26.51 (see docs/research/mob-runtime-constants.md)." }
@@ -3421,7 +3421,7 @@
 "minecraft:sheep/rideable" = { status = "partial", owner = "entities", gaps = "accepted without behaviour: riding is not implemented; nothing can ride or be ridden" }
 "minecraft:sheep/scale" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/spawn.rs::baby_cow_is_half_scale_and_flagged"] }
 "minecraft:sheep/spawn_egg_interaction" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/interaction.rs::cow_spawn_egg_on_a_cow_spawns_a_calf"] }
-"minecraft:sheep/spawn_rules" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/spawning/tests.rs::grass_plains_spawn_animal_herds_in_daylight", "crates/unastar/src/entity/spawning/tests.rs::animals_never_spawn_on_stone_in_darkness_or_outside_animal_biomes", "crates/unastar/src/entity/spawning/tests.rs::the_animal_cap_stops_spawning", "crates/unastar/src/entity/spawning/tests.rs::world_generation_places_herds_in_fresh_animal_chunks", "crates/unastar/tests/mob_e2e.rs::natural_spawning_populates_new_chunks_over_loopback"], notes = "Brightness is sky light only (no block light) and there is no weather, so adjust_for_weather has no effect (entity backlog 4-5)." }
+"minecraft:sheep/spawn_rules" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/spawning/tests.rs::grass_plains_spawn_animal_herds_in_daylight", "crates/unastar/src/entity/spawning/tests.rs::animals_never_spawn_on_stone_in_darkness_or_outside_animal_biomes", "crates/unastar/src/entity/spawning/tests.rs::the_animal_cap_stops_spawning", "crates/unastar/src/entity/spawning/tests.rs::world_generation_places_herds_in_fresh_animal_chunks", "crates/unastar/tests/mob_e2e.rs::natural_spawning_populates_new_chunks_over_loopback"], notes = "There is no weather, so adjust_for_weather has no effect (entity backlog 4-5)." }
 "minecraft:sheep/type_family" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/definition/families.rs::group_replacement_and_removal_do_not_union_or_restore_memberships", "crates/unastar/src/entity/mob/tests/zombie.rs::zombie_targets_a_survival_player_and_hits_on_the_native_cooldown"] }
 "minecraft:skeleton_horse" = { status = "missing", gaps = "not spawnable: needs behavior.player_ride_tamed, behavior.skeleton_horse_trap, can_power_jump, horse.jump_strength, input_ground_controlled, is_tamed (+1 more)" }
 "minecraft:skeleton_horse/ambient_sound_interval" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but skeleton_horse cannot spawn yet" }
@@ -3589,7 +3589,7 @@
 "minecraft:strider/rideable" = { status = "missing", gaps = "riding is not implemented; nothing can ride or be ridden" }
 "minecraft:strider/scale" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but strider cannot spawn yet" }
 "minecraft:strider/spawn_egg_interaction" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but strider cannot spawn yet" }
-"minecraft:strider/spawn_rules" = { status = "partial", gaps = "strider cannot spawn yet, so drawn entries spawn nothing; the native spawn check of strider's class is not modelled; brightness is sky light only" }
+"minecraft:strider/spawn_rules" = { status = "partial", gaps = "strider cannot spawn yet, so drawn entries spawn nothing; the native spawn check of strider's class is not modelled" }
 "minecraft:strider/type_family" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but strider cannot spawn yet" }
 "minecraft:sulfur_cube" = { status = "missing", gaps = "not spawnable: needs air_drag_modifier, area_attack, behavior.slime_float, behavior.slime_keep_on_jumping, behavior.slime_random_direction, bounciness (+12 more)" }
 "minecraft:sulfur_cube/ageable" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but sulfur_cube cannot spawn yet" }
@@ -3639,7 +3639,7 @@
 "minecraft:sulfur_cube/rotation_axis_aligned" = { status = "missing", gaps = "component behaviour not implemented" }
 "minecraft:sulfur_cube/shareables" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but sulfur_cube cannot spawn yet" }
 "minecraft:sulfur_cube/spawn_egg_interaction" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but sulfur_cube cannot spawn yet" }
-"minecraft:sulfur_cube/spawn_rules" = { status = "partial", gaps = "sulfur_cube cannot spawn yet, so drawn entries spawn nothing; the native spawn check of sulfur_cube's class is not modelled; brightness is sky light only" }
+"minecraft:sulfur_cube/spawn_rules" = { status = "partial", gaps = "sulfur_cube cannot spawn yet, so drawn entries spawn nothing; the native spawn check of sulfur_cube's class is not modelled" }
 "minecraft:sulfur_cube/timer" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but sulfur_cube cannot spawn yet" }
 "minecraft:sulfur_cube/type_family" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but sulfur_cube cannot spawn yet" }
 "minecraft:sulfur_cube/uses_uniform_air_drag" = { status = "partial", owner = "entities", gaps = "the flag is replicated; no test, and no spawnable actor uses it; sulfur_cube cannot spawn yet" }
@@ -3746,7 +3746,7 @@
 "minecraft:turtle/pushable_by_entity" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but turtle cannot spawn yet" }
 "minecraft:turtle/scale" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but turtle cannot spawn yet" }
 "minecraft:turtle/spawn_egg_interaction" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but turtle cannot spawn yet" }
-"minecraft:turtle/spawn_rules" = { status = "partial", gaps = "turtle cannot spawn yet, so drawn entries spawn nothing; the native spawn check of turtle's class is not modelled; no weather, so adjust_for_weather has no effect; brightness is sky light only" }
+"minecraft:turtle/spawn_rules" = { status = "partial", gaps = "turtle cannot spawn yet, so drawn entries spawn nothing; the native spawn check of turtle's class is not modelled; no weather, so adjust_for_weather has no effect" }
 "minecraft:turtle/type_family" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but turtle cannot spawn yet" }
 "minecraft:turtle/underwater_movement" = { status = "missing", gaps = "not implemented: needs swimming and water movement" }
 "minecraft:turtle/water_movement" = { status = "partial", owner = "entities", gaps = "implemented (the horizontal drag in water) and replayed on the polar bear, but turtle cannot spawn yet" }
@@ -3807,7 +3807,7 @@
 "minecraft:wolf/scale" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but wolf cannot spawn yet" }
 "minecraft:wolf/sittable" = { status = "missing", gaps = "not implemented: needs taming and owners" }
 "minecraft:wolf/spawn_egg_interaction" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but wolf cannot spawn yet" }
-"minecraft:wolf/spawn_rules" = { status = "partial", gaps = "wolf cannot spawn yet, so drawn entries spawn nothing; no weather, so adjust_for_weather has no effect; brightness is sky light only" }
+"minecraft:wolf/spawn_rules" = { status = "partial", gaps = "wolf cannot spawn yet, so drawn entries spawn nothing; no weather, so adjust_for_weather has no effect" }
 "minecraft:wolf/tameable" = { status = "missing", gaps = "not implemented: needs taming and owners" }
 "minecraft:wolf/type_family" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but wolf cannot spawn yet" }
 "minecraft:wolf/uses_legacy_friction" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but wolf cannot spawn yet" }
@@ -3861,7 +3861,7 @@
 "minecraft:zombie_horse/rideable" = { status = "missing", gaps = "riding is not implemented; nothing can ride or be ridden" }
 "minecraft:zombie_horse/scale" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but zombie_horse cannot spawn yet" }
 "minecraft:zombie_horse/spawn_egg_interaction" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but zombie_horse cannot spawn yet" }
-"minecraft:zombie_horse/spawn_rules" = { status = "partial", gaps = "zombie_horse cannot spawn yet, so drawn entries spawn nothing; no weather, so adjust_for_weather has no effect; brightness is sky light only" }
+"minecraft:zombie_horse/spawn_rules" = { status = "partial", gaps = "zombie_horse cannot spawn yet, so drawn entries spawn nothing; no weather, so adjust_for_weather has no effect" }
 "minecraft:zombie_horse/tamemount" = { status = "missing", gaps = "not implemented: needs taming and owners" }
 "minecraft:zombie_horse/type_family" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but zombie_horse cannot spawn yet" }
 
