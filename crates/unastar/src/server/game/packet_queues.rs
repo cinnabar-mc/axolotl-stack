@@ -85,7 +85,11 @@ pub struct ChunkPacketQueue(pub Vec<(Entity, ChunkAction)>);
 
 /// Chunk action types.
 pub enum ChunkAction {
+    /// A request as the client sent it.
     SubchunkRequest(jolyne::valentine::SubChunkRequestPacket),
+    /// What earlier requests still wait for: each sub-chunk once, all in the
+    /// player's view when it was asked for.
+    WaitingSubchunks(jolyne::valentine::SubChunkRequestPacket),
     RadiusRequest(jolyne::valentine::RequestChunkRadiusPacket),
 }
 
