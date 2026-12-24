@@ -13,7 +13,7 @@ Each domain's first line is its headline: the rows its family table, gap list an
 | Domain | Rows | Missing | Partial | Done | Verified | N/A | Done+verified |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | [Entities](#entities): actor rows (summon and replication) | 137 | 95 | 2 | 3 | 33 | 4 | 27.1% |
-| Entities: behaviour sub-rows (components, spawn rules) | 4082 | 867 | 2559 | 473 | 137 | 46 | 15.1% |
+| Entities: behaviour sub-rows (components, spawn rules) | 4082 | 867 | 2559 | 475 | 135 | 46 | 15.1% |
 | [Blocks](#blocks) | 1477 | 0 | 408 | 511 | 391 | 167 | 68.9% |
 | [Items](#items): behaviour sub-rows (food, durability, placement, ...) | 2347 | 99 | 832 | 619 | 620 | 177 | 57.1% |
 | Items: registered (exists in the registry, no behaviour) | 2076 | 0 | 0 | 2076 | 0 | 0 | 100.0% |
@@ -144,7 +144,7 @@ Sub-rows by facet, most incomplete first (30 of 371):
 | is_hidden_when_invisible | 92 | 1 | 75 | 0 | 16 | 0 | 17.4% |
 | health | 94 | 1 | 74 | 12 | 6 | 1 | 19.4% |
 | movement | 92 | 0 | 69 | 11 | 12 | 0 | 25.0% |
-| hurt_on_condition | 87 | 0 | 68 | 17 | 1 | 1 | 20.9% |
+| hurt_on_condition | 87 | 0 | 68 | 18 | 0 | 1 | 20.9% |
 | experience_reward | 80 | 0 | 62 | 18 | 0 | 0 | 22.5% |
 | jump.static | 79 | 0 | 62 | 15 | 2 | 0 | 21.5% |
 | loot | 78 | 0 | 60 | 17 | 0 | 1 | 22.1% |
@@ -201,6 +201,18 @@ Top-level rows only; sub-row gaps are in the status file and rolled up by facet 
 **village**
 
 - missing: `minecraft:iron_golem`, `minecraft:villager`, `minecraft:villager_v2`, `minecraft:wandering_trader`
+
+### Entities provisional values
+
+Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it and clears the way to `verified`.
+
+- a block overhead keeps the rain off a mob: `minecraft:enderman/hurt_on_condition`
+- an enderman tries 64 places to dodge a projectile (BDS: at least about 5): `minecraft:enderman/teleport`
+- every projectile is dodged like an arrow: `minecraft:enderman/teleport`
+- it does not rain where it snows or in a biome without rain: `minecraft:enderman/hurt_on_condition`
+- rain ends for mobs with /weather clear when our rain level says so: `minecraft:enderman/hurt_on_condition`
+- sky light alone decides whether daylight makes an enderman teleport: `minecraft:enderman/teleport`
+- the jitter of a teleport toward a far target, and its fallback to a random attempt: `minecraft:enderman/teleport`
 
 ## Blocks
 
