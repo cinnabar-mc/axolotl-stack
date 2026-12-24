@@ -70,11 +70,7 @@ const SPLASH_POTION: &str = "minecraft:splash_potion";
 const THROWN_TRIDENT: &str = "minecraft:thrown_trident";
 
 /// The spawn events of the slime and magma cube sizes, with their `VARIANT`.
-const SIZES: [(&str, u32); 3] = [
-    ("minecraft:spawn_small", 1),
-    ("minecraft:spawn_medium", 2),
-    ("minecraft:spawn_large", 4),
-];
+const SIZES: [(&str, u32); 3] = [("spawn_small", 1), ("spawn_medium", 2), ("spawn_large", 4)];
 
 const GROUND: DVec3 = DVec3::new(0.5, SURFACE, 0.5);
 const NOON: i64 = 6_000;
@@ -857,7 +853,7 @@ fn slimes_hop_faster_while_they_have_a_target() {
         let mut a = floor(120, Difficulty::Normal, GameMode::Survival);
         tough_player(&mut a);
         a.move_player(GROUND + DVec3::X * 12.0);
-        let mob = summon(&mut a, identifier, "minecraft:spawn_medium", GROUND, 0.0);
+        let mob = summon(&mut a, identifier, "spawn_medium", GROUND, 0.0);
         let delays = |a: &mut Arena| *a.world().get::<HopMovementConfig>(mob).unwrap();
         assert_eq!(delays(&mut a).delay_seconds, calm, "{identifier}");
         a.ticks(20);
@@ -1435,7 +1431,7 @@ fn a_skeleton_in_powder_snow_times_out_after_twenty_seconds() {
                 .get::<DefinitionState>(mob)
                 .unwrap()
                 .group_history()
-                .any(|(group, added)| group == "minecraft:become_stray" && added)
+                .any(|(group, added)| group == "become_stray" && added)
         };
         if leaves {
             for y in 64..66 {
@@ -1834,14 +1830,17 @@ fn far_viewers_get_each_actors_moves_at_its_own_cadence() {
 }
 
 /// Every spawn egg whose mob the server can spawn, apart from the cow, pig,
-/// chicken and zombie (replayed against BDS in `item_use::bucket_tests`) and
-/// the sheep: used on the top of a grass block it spawns its mob standing
-/// there, tells the player and uses one egg.
+/// chicken and zombie (replayed against BDS in `item_use::bucket_tests`), the
+/// sheep and the enderman (which may teleport away in its spawn tick): used on
+/// the top of a grass block it spawns its mob standing there, tells the player
+/// and uses one egg.
 #[test]
 fn spawn_eggs_spawn_their_mob_on_the_clicked_block() {
     for name in [
         "bat",
         "bogged",
+        "cave_spider",
+        "creeper",
         "drowned",
         "endermite",
         "husk",
@@ -1852,6 +1851,7 @@ fn spawn_eggs_spawn_their_mob_on_the_clicked_block() {
         "silverfish",
         "skeleton",
         "slime",
+        "spider",
         "stray",
         "vex",
         "wither_skeleton",

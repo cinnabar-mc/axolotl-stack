@@ -15,7 +15,7 @@ Each domain's first line is its headline: the rows its family table, gap list an
 | [Entities](#entities): actor rows (summon and replication) | 137 | 94 | 2 | 3 | 34 | 4 | 27.8% |
 | Entities: behaviour sub-rows (components, spawn rules) | 4082 | 850 | 2354 | 663 | 169 | 46 | 20.6% |
 | [Blocks](#blocks) | 1477 | 0 | 325 | 560 | 425 | 167 | 75.2% |
-| [Items](#items): behaviour sub-rows (food, durability, placement, ...) | 2347 | 97 | 792 | 637 | 644 | 177 | 59.0% |
+| [Items](#items): behaviour sub-rows (food, durability, placement, ...) | 2347 | 97 | 789 | 640 | 644 | 177 | 59.2% |
 | Items: registered (exists in the registry, no behaviour) | 2076 | 0 | 0 | 2076 | 0 | 0 | 100.0% |
 | [Commands](#commands) | 82 | 1 | 38 | 2 | 40 | 1 | 51.9% |
 | [Protocol](#protocol) | 231 | 112 | 33 | 40 | 31 | 15 | 32.9% |
@@ -66,11 +66,11 @@ Add a `[[claim]]` to [claims.toml](claims.toml) in your first pull request for t
 | Liquids: water and lava flow, mixing, the liquid layer | lane LIQUIDS | 2026-11-11 | 5 |
 | Workstation blocks | lane ITEMS | 2026-10-29 | 10 |
 
-**Items**: 0 open rows free, 889 claimed.
+**Items**: 0 open rows free, 886 claimed.
 
 | Claimed area | Claimed by | Since | Open |
 |---|---|---|---:|
-| Item use | lane ITEMS | 2026-10-29 | 889 |
+| Item use | lane ITEMS | 2026-10-29 | 886 |
 
 **Commands**: 0 open rows free, 39 claimed.
 
@@ -213,6 +213,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - an enderman tries 64 places to dodge a projectile (BDS: at least about 5): `minecraft:enderman/teleport`
 - every projectile is dodged like an arrow: `minecraft:enderman/teleport`
 - it does not rain where it snows or in a biome without rain: `minecraft:enderman/hurt_on_condition`
+- pistons push every mob, also those without minecraft:pushable_by_block (the vex and the bat); what BDS does with those was not measured: `minecraft:bogged/pushable_by_block`
 - rain ends for mobs with /weather clear when our rain level says so: `minecraft:enderman/hurt_on_condition`
 - sky light alone decides whether daylight makes an enderman teleport: `minecraft:enderman/teleport`
 - the ambient.in.water name is chosen by the is_underwater rule (the breathing point below the water's surface); when BDS chooses it is not measured: `minecraft:drowned/ambient_sound_interval`
@@ -413,7 +414,7 @@ The family table and gaps below count sub-rows; top-level rows are counted in th
 | other_tools | 1 | 0 | 0 | 0 | 1 | 0 | 100.0% |
 | potions_drinks | 3 | 0 | 0 | 0 | 2 | 1 | 100.0% |
 | ranged_weapons | 8 | 0 | 2 | 2 | 4 | 0 | 75.0% |
-| spawn_eggs | 91 | 0 | 67 | 19 | 4 | 1 | 25.6% |
+| spawn_eggs | 91 | 0 | 64 | 22 | 4 | 1 | 28.9% |
 | throwables | 16 | 6 | 2 | 0 | 8 | 0 | 50.0% |
 | tools | 280 | 29 | 35 | 1 | 211 | 4 | 76.8% |
 
@@ -422,7 +423,7 @@ Sub-rows by facet, most incomplete first (25 of 25):
 | Facet | Rows | Missing | Partial | Done | Verified | N/A | Done+verified |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | block_placer | 1504 | 28 | 692 | 615 | 0 | 169 | 46.1% |
-| spawn_egg | 91 | 0 | 67 | 19 | 4 | 1 | 25.6% |
+| spawn_egg | 91 | 0 | 64 | 22 | 4 | 1 | 28.9% |
 | entity_placer | 33 | 31 | 0 | 0 | 0 | 2 | 0.0% |
 | bundle | 17 | 17 | 0 | 0 | 0 | 0 | 0.0% |
 | durability | 83 | 2 | 10 | 2 | 67 | 2 | 85.2% |
@@ -495,7 +496,7 @@ Sub-rows by facet, most incomplete first (25 of 25):
 - `minecraft:axolotl_spawn_egg/spawn_egg`: the egg path is generic, but minecraft:axolotl does not spawn on main (its definition does not compile to an archetype)
 - `minecraft:bee_spawn_egg/spawn_egg`: the egg path is generic, but minecraft:bee does not spawn on main (its definition does not compile to an archetype)
 - `minecraft:blaze_spawn_egg/spawn_egg`: the egg path is generic, but minecraft:blaze does not spawn on main (its definition does not compile to an archetype)
-- 62 more partial rows with other gaps (see [items.toml](items.toml))
+- 59 more partial rows with other gaps (see [items.toml](items.toml))
 
 **throwables**
 
