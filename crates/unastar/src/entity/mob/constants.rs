@@ -207,6 +207,12 @@ pub const MOB_HEAD_DISGUISES: [(&str, &str); 5] = [
 /// (measured: BDS 1.26.51 polar bears stood ten ticks before every hit).
 pub const STOMP_WARNING_TICKS: i32 = 10;
 
+/// The swell goal's tick on which the mob hisses (`fuse`), counting its
+/// start tick (the tick the fuse lights) as 1; the sound goes out with the
+/// next tick's sounds. BDS 1.26.51's creepers sent it two ticks after they
+/// lit (`sweep.py creeper`).
+pub const SWELL_HISS_TICK: u32 = 2;
+
 /// `behavior.melee_box_attack` `can_spread_on_fire`: a burning attacker with
 /// an empty main hand sets the target alight with probability
 /// `U(0, 1) < this[difficulty]` (peaceful, easy, normal, hard) for
@@ -568,6 +574,17 @@ pub(crate) const EAT_BLOCK_DEFAULT_CONTROLS: crate::entity::goal_selector::GoalC
         .union(crate::entity::goal_selector::GoalControls::LOOK)
         .union(crate::entity::goal_selector::GoalControls::JUMP);
 
+// --- Wax and copper (axes and honeycomb on blocks) --------------------------------
+
+/// Level events of a copper block or sign waxed with honeycomb, and of a
+/// copper block unwaxed and scraped one oxidation stage by an axe, at the
+/// block centre with data 0 and no sound event (BDS 1.26.51 tool-use
+/// capture, `tools/bds-sweep/scripts/tool-use.txt`; signs: the `signs` group
+/// of `tools/bds-sweep/placements.py`).
+pub const LEVEL_EVENT_WAX_ON: i32 = 2030;
+pub const LEVEL_EVENT_WAX_OFF: i32 = 2031;
+pub const LEVEL_EVENT_COPPER_SCRAPE: i32 = 2032;
+
 // --- Doors (`minecraft:annotation.break_door`, door path nodes) ------------------
 
 /// A block state with this property is a door half (wooden, copper or iron).
@@ -910,6 +927,87 @@ pub const SILVERFISH_WAKE_RANGE_Y: i32 = 5;
 /// moved this far along x (BDS 1.26.51: every released silverfish's
 /// `AddActor`).
 pub const SILVERFISH_RELEASE_OFFSET_X: f64 = -0.2;
+
+// --- Wall climbing (`minecraft:navigation.climb`, `systems::physics`) ---------------
+
+/// A climbing wall climber whose move is blocked horizontally leaves the move
+/// rising at this speed, with no gravity or drag that tick (BDS 1.26.51: a
+/// spider walking into a wall rises exactly 0.2 a tick from its second tick
+/// against it, and 0.1176 = (0.2 − 0.08) × 0.98 on the tick after it clears
+/// the top).
+pub const CLIMB_SPEED: f64 = 0.2;
+
+// --- Filters -----------------------------------------------------------------------
+
+/// `is_snow_covered` holds in a biome colder than this; provisional: the
+/// published Bedrock snowfall temperature (0.15), unmeasured because the
+/// only vanilla use (the spider's jockey events) has no observable effect
+/// until riding exists.
+pub const SNOW_TEMPERATURE: f32 = 0.15;
+
+// --- Leaping (`behavior.leap_at_target`, `mob::ai::leap`) --------------------------
+
+/// The leap needs the target's position at least this squared distance from
+/// the feet; provisional: the closest BDS 1.26.51 leap was 2.2 from the
+/// player's eyes (squared 4.9) and nothing closer was measured.
+pub const LEAP_MIN_DISTANCE_SQ: f64 = 4.0;
+/// ... and at most this; provisional within the measured bracket: BDS
+/// 1.26.51 spiders 3.9 from the player's eyes (squared 14.9) leapt, 4.8 and
+/// 5.7 away (squared 22.9 and 32.9) never did in 40 cycles.
+pub const LEAP_MAX_DISTANCE_SQ: f64 = 16.0;
+/// One roll in this many per tick starts a leap; provisional: the four
+/// leaps of the `leap` sweep came one or two ticks after they could, too few
+/// to fit a rate.
+pub const LEAP_CHANCE: u32 = 5;
+/// A leap's horizontal speed toward the target (BDS 1.26.51: exactly 0.4
+/// from a standing start; what a moving spider keeps of its own velocity is
+/// not measured).
+pub const LEAP_HORIZONTAL_SPEED: f64 = 0.4;
+
+// --- Teleporting (`minecraft:teleport`, `mob::life::teleport`) ---------------------
+
+/// The level event a teleport sends at the old and at the new feet, data 0
+/// (BDS 1.26.51: every enderman teleport of `sweep.py enderman`).
+pub const TELEPORT_LEVEL_EVENT: i32 = 1018;
+/// The generic level event of a teleport's trail particles (BDS 1.26.51).
+pub const TELEPORT_TRAIL_EVENT: i32 = 2023;
+/// The trail's particle `Count` (BDS 1.26.51).
+pub const TELEPORT_TRAIL_COUNT: i32 = 128;
+/// The trail's `DirScale` (BDS 1.26.51).
+pub const TELEPORT_TRAIL_SCALE: f32 = 0.2;
+/// The light teleport chance applies at a feet sky brightness of at least
+/// this, the dark chance below it; provisional, unmeasured threshold: the
+/// daylight-burning brightness (above 0.5 on the ramp). BDS 1.26.51's rates
+/// on the platform at noon (light) and under a roof or at midnight (dark)
+/// fit either side of it.
+pub const TELEPORT_LIGHT_BRIGHTNESS: u8 = 12;
+
+// --- Looked at (`minecraft:looked_at`, `mob::life::looked_at`) ----------------------
+
+/// A looking player's sight line aims this far up the mob's box, as a
+/// fraction of its height (BDS 1.26.51, `sweep.py enderman --items look`:
+/// 2.545 to 2.6 above the 2.9-tall enderman's feet fit every look, not its
+/// 2.465 eye; 2.55, Java Edition's enderman eye height, is the value chosen
+/// inside that range).
+pub const LOOKED_AT_POINT_RATIO: f64 = 2.55 / 2.9;
+
+/// A hurt makes this many teleport attempts in its tick (BDS 1.26.51,
+/// `sweep.py enderman --items hurtnear`: 64, 120 and 54 of 240 hurts on the
+/// superflat moved the enderman 0, 1 and 2 times, where half the targets
+/// fail).
+pub const HURT_TELEPORT_ATTEMPTS: u32 = 2;
+
+/// A projectile about to hit a mob with `teleports_on_projectile_hit` makes
+/// it try this many teleports; provisional: Java Edition's count. BDS
+/// 1.26.51 dodged 13 of 13 dispensed arrows on the superflat, where one
+/// attempt in two fails (so at least about 5), and none in the sealed room
+/// of `sweep.py enderman --items dodgesealed`.
+pub const PROJECTILE_DODGE_ATTEMPTS: u32 = 64;
+
+/// A teleport toward a far target lands up to this far off its aim on each
+/// axis; provisional: Java Edition's enderman (4, 8 and 4). BDS 1.26.51
+/// landed its six aimed teleports within 3.4 blocks of the aim sideways.
+pub const TELEPORT_TOWARD_JITTER: glam::DVec3 = glam::DVec3::new(4.0, 8.0, 4.0);
 
 // --- Slimes and magma cubes (`mob::ai::hop`, `mob::life::split`) ------------------
 

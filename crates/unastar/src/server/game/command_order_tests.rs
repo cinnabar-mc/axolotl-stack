@@ -22,6 +22,7 @@ use crate::entity::components::GameMode;
 use crate::entity::systems::BlockSource;
 use crate::registry::BlockRegistry;
 use crate::server::game::inventory::capture::decode;
+use crate::server::game::test_support::tick_until_loaded;
 use crate::server::game::{GameServer, PlayerSpawnData, ServerConfig};
 
 const BDS: &str = include_str!("testdata/bds-command-order.jsonl");
@@ -106,15 +107,8 @@ impl Harness {
             })
             .expect("valid player spawn");
         let mut h = Self { server, rx };
-        for _ in 0..40 {
-            if [(-4, -4), (-4, 4), (4, -4), (4, 4)]
-                .iter()
-                .all(|&(x, z)| h.world().block_at(IVec3::new(x, -61, z)).is_some())
-            {
-                break;
-            }
-            h.server.tick();
-        }
+        let corners = [(-4, -4), (-4, 4), (4, -4), (4, 4)].map(|(x, z)| IVec3::new(x, -61, z));
+        tick_until_loaded(&mut h.server, &corners, GameServer::tick);
         *h.world().get_mut::<GameMode>(player).unwrap() = GameMode::Survival;
         let stone = BlockRegistry::vanilla()
             .default_state_id_by_name("minecraft:stone")

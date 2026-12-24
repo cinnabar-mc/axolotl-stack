@@ -36,7 +36,7 @@ use rand::Rng;
 
 use crate::entity::systems::BlockSource;
 use crate::registry::BlockRegistry;
-use crate::registry::block::{BlockEntry, StateValue};
+use crate::registry::block::{BlockEntry, BlockId, StateValue};
 use crate::server::game::block_update::{UpdateTarget, changed};
 
 /// Random picks per sub-chunk per game tick for each step of
@@ -92,59 +92,6 @@ const CROPS: &[&str] = &[
     "minecraft:beetroot",
 ];
 
-const STAGES: [&str; 4] = ["", "exposed_", "weathered_", "oxidized_"];
-
-/// The copper stage of `id` (`minecraft:<stage><base>`, `copper_block` for
-/// the unaged full block) and its base name.
-fn copper_stage(id: &str) -> Option<(usize, String)> {
-    let rest = id.strip_prefix("minecraft:")?;
-    if rest.starts_with("waxed_") {
-        return None;
-    }
-    let (age, base) = STAGES
-        .iter()
-        .enumerate()
-        .skip(1)
-        .find_map(|(age, prefix)| rest.strip_prefix(prefix).map(|base| (age, base)))
-        .unwrap_or((0, rest));
-    let base = if base == "copper_block" || (age > 0 && base == "copper") {
-        "copper".to_string()
-    } else {
-        base.to_string()
-    };
-    let copper = base == "copper" || base.contains("copper") || base == "lightning_rod";
-    if !copper || base.contains("ore") || base.starts_with("raw_") || base == "copper_torch" {
-        return None;
-    }
-    Some((age, base))
-}
-
-fn copper_name(age: usize, base: &str) -> String {
-    if base == "copper" {
-        if age == 0 {
-            "minecraft:copper_block".to_string()
-        } else {
-            format!("minecraft:{}copper", STAGES[age])
-        }
-    } else {
-        format!("minecraft:{}{base}", STAGES[age])
-    }
-}
-
-/// The same state under another block (copper stages keep their shape).
-fn renamed(registry: &BlockRegistry, entry: &BlockEntry, state: u32, name: &str) -> Option<u32> {
-    let target = registry.get_by_name(name)?;
-    let mut out = target.default_state_id;
-    for property in entry.data.properties {
-        if let Some(value) = entry.state_value(state, property.name) {
-            out = target
-                .with_state_value(out, property.name, value)
-                .unwrap_or(out);
-        }
-    }
-    Some(out)
-}
-
 impl Rules {
     fn build(registry: &BlockRegistry) -> Self {
         let mut rules = Vec::new();
@@ -168,15 +115,14 @@ impl Rules {
                         {
                             Rule::Leaves
                         }
-                        _ => match copper_stage(id) {
-                            Some((3, _)) => Rule::Oxidised,
-                            Some((age, base)) => {
-                                renamed(registry, entry, state, &copper_name(age + 1, &base))
-                                    .map_or(Rule::None, |next| Rule::Copper {
-                                        age: age as u8,
-                                        next,
-                                    })
-                            }
+                        _ => match super::copper::age(entry.id) {
+                            Some(super::copper::OXIDISED) => Rule::Oxidised,
+                            Some(age) => super::copper::older(entry.id)
+                                .and_then(|older| registry.get(older))
+                                .map_or(Rule::None, |older| Rule::Copper {
+                                    age,
+                                    next: older.state_like(entry, state),
+                                }),
                             None => Rule::None,
                         },
                     }
@@ -231,6 +177,11 @@ fn named(blocks: &impl BlockSource, pos: IVec3) -> Option<&str> {
     entry(blocks, state).map(|entry| entry.string_id.as_str())
 }
 
+/// The block type at `pos`.
+fn block_id(blocks: &impl BlockSource, pos: IVec3) -> Option<BlockId> {
+    blocks.registry().block_id(blocks.block_at(pos)?)
+}
+
 fn default_state(blocks: &impl BlockSource, name: &str) -> Option<u32> {
     blocks.registry().default_state_id_by_name(name)
 }
@@ -257,7 +208,7 @@ pub(crate) fn random_tick<T: LitTarget>(world: &mut T, pos: IVec3, state: u32, r
 }
 
 /// The growth factor of the crop at `pos` (see the module docs).
-fn growth_speed(world: &impl BlockSource, pos: IVec3, crop: &str) -> f32 {
+fn growth_speed(world: &impl BlockSource, pos: IVec3, crop: BlockId) -> f32 {
     let mut f = 1.0f32;
     let below = pos - IVec3::Y;
     for dx in -1..=1 {
@@ -265,7 +216,7 @@ fn growth_speed(world: &impl BlockSource, pos: IVec3, crop: &str) -> f32 {
             let soil = below + IVec3::new(dx, 0, dz);
             let mut g = 0.0f32;
             if let Some(state) = world.block_at(soil)
-                && named(world, soil) == Some("minecraft:farmland")
+                && block_id(world, soil) == Some(BlockId::FARMLAND)
             {
                 g = if int(world, state, "moisturized_amount").unwrap_or(0) > 0 {
                     3.0
@@ -279,7 +230,7 @@ fn growth_speed(world: &impl BlockSource, pos: IVec3, crop: &str) -> f32 {
             f += g;
         }
     }
-    let same = |dx: i32, dz: i32| named(world, pos + IVec3::new(dx, 0, dz)) == Some(crop);
+    let same = |dx: i32, dz: i32| block_id(world, pos + IVec3::new(dx, 0, dz)) == Some(crop);
     // The same crop on both axes, or on a diagonal, halves it.
     let east_west = same(-1, 0) || same(1, 0);
     let north_south = same(0, -1) || same(0, 1);
@@ -297,10 +248,10 @@ fn crop<T: LitTarget>(world: &mut T, pos: IVec3, state: u32, rng: &mut impl Rng)
     if growth >= 7 || world.light_at(pos) < CROP_MIN_LIGHT {
         return;
     }
-    let Some(crop) = named(world, pos).map(str::to_owned) else {
+    let Some(crop) = block_id(world, pos) else {
         return;
     };
-    let f = growth_speed(world, pos, &crop);
+    let f = growth_speed(world, pos, crop);
     let range = (25.0 / f) as i32;
     if rng.gen_range(0..=range) == 0 {
         let next = with(world, state, "growth", StateValue::Int(growth + 1));
@@ -312,14 +263,14 @@ fn crop<T: LitTarget>(world: &mut T, pos: IVec3, state: u32, rng: &mut impl Rng)
 /// and grows a block at age 15.
 fn column<T: UpdateTarget>(world: &mut T, pos: IVec3, state: u32) {
     let above = pos + IVec3::Y;
-    if named(world, above) != Some("minecraft:air") {
+    if block_id(world, above) != Some(BlockId::AIR) {
         return;
     }
-    let Some(name) = named(world, pos).map(str::to_owned) else {
+    let Some(block) = block_id(world, pos) else {
         return;
     };
     let mut height = 1;
-    while named(world, pos - IVec3::Y * height) == Some(name.as_str()) {
+    while block_id(world, pos - IVec3::Y * height) == Some(block) {
         height += 1;
     }
     if height >= 3 {
@@ -327,7 +278,7 @@ fn column<T: UpdateTarget>(world: &mut T, pos: IVec3, state: u32) {
     }
     let age = int(world, state, "age").unwrap_or(0);
     if age == 15 {
-        if let Some(fresh) = default_state(world, &name) {
+        if let Some(fresh) = world.registry().get(block.0).map(|e| e.default_state_id) {
             set(world, above, fresh);
         }
         let reset = with(world, state, "age", StateValue::Int(0));
@@ -343,8 +294,8 @@ fn near_water(world: &impl BlockSource, pos: IVec3) -> bool {
         (0..=1).any(|dy| {
             (-4..=4).any(|dz| {
                 matches!(
-                    named(world, pos + IVec3::new(dx, dy, dz)),
-                    Some("minecraft:water" | "minecraft:flowing_water")
+                    block_id(world, pos + IVec3::new(dx, dy, dz)),
+                    Some(BlockId::WATER | BlockId::FLOWING_WATER)
                 )
             })
         })
@@ -410,7 +361,7 @@ fn grass<T: LitTarget>(world: &mut T, pos: IVec3, rng: &mut impl Rng) {
         let Some(state) = world.block_at(target) else {
             continue;
         };
-        let is_dirt = named(world, target) == Some("minecraft:dirt")
+        let is_dirt = block_id(world, target) == Some(BlockId::DIRT)
             && entry(world, state)
                 .and_then(|e| e.state_value(state, "dirt_type"))
                 .is_none_or(|value| value == StateValue::Str("normal"));
@@ -512,19 +463,8 @@ fn copper<T: UpdateTarget>(world: &mut T, pos: IVec3, age: u8, next: u32, rng: &
     let share = (older + 1) as f32 / (older + same + 1) as f32;
     let modifier = if age == 0 { 0.75 } else { 1.0 };
     if rng.r#gen::<f32>() < share * share * modifier {
-        // A door's two halves age together (both change before either
-        // updates its neighbours, or each would see the other half gone).
-        let other = byte(world, next, "upper_block_bit").and_then(|upper| {
-            let other = if upper {
-                pos - IVec3::Y
-            } else {
-                pos + IVec3::Y
-            };
-            match rules(world.registry())?.get(world.block_at(other)?) {
-                Rule::Copper { next, .. } => Some((other, next)),
-                _ => None,
-            }
-        });
+        // A door's two halves age together.
+        let other = super::copper::other_half(world, pos, next);
         world.write(pos, next);
         if let Some((other, other_next)) = other {
             world.write(other, other_next);

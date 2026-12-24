@@ -10,7 +10,7 @@ use jolyne::valentine::actor_flags;
 
 use super::MobKind;
 use super::archetype::MobArchetype;
-use super::components::{FloatNavigation, WalkNavigationConfig};
+use super::components::{AutoStepConfig, FloatNavigation, WalkNavigationConfig};
 use crate::entity::components::{AirSupply, Health, PhysicsBody};
 use crate::entity::definition::DefinitionState;
 use crate::entity::definition::attributes::{ActorAttributes, AttributeValue};
@@ -31,6 +31,7 @@ type DeriveInputs<'a> = (
     Option<&'a ScaleConfig>,
     Option<&'a PhysicsConfig>,
     Option<&'a WalkNavigationConfig>,
+    Option<&'a AutoStepConfig>,
     Option<&'a FloatNavigation>,
     Option<&'a Health>,
     Option<&'a MovementConfig>,
@@ -67,6 +68,7 @@ fn derive(
         scale,
         physics,
         walk,
+        step,
         floats,
         health,
         movement,
@@ -83,6 +85,10 @@ fn derive(
         physics.map_or((false, false), |p| (p.has_gravity, p.has_collision));
     let mut body = PhysicsBody::living(f64::from(width * scale), f64::from(height * scale));
     body.wing_flap_drag = kind.0.native.wing_flap_drag;
+    body.wall_climber = walk.is_some_and(|w| w.climbs_walls);
+    if let Some(step) = step {
+        body.step_height = f64::from(step.base);
+    }
     body.water_drag = water.map(|w| f64::from(w.drag_factor));
     if !gravity {
         body.gravity = 0.0;

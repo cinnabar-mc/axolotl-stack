@@ -74,20 +74,28 @@ impl MobFacts<'_> {
         }
     }
 
-    fn biome_tags(&self, entity: Entity) -> Option<&'static [String]> {
-        let position = self.world.get::<Position>(entity)?.0.floor().as_ivec3();
-        let (cx, cz) = world_to_chunk_coords(position.x, position.z);
-        let chunk = self.world.get::<ChunkData>(
+    /// The loaded chunk holding `block`.
+    fn chunk(&self, block: IVec3) -> Option<&ChunkData> {
+        let (cx, cz) = world_to_chunk_coords(block.x, block.z);
+        self.world.get::<ChunkData>(
             self.world
                 .resource::<ChunkManager>()
                 .get_by_coords(cx, cz)?,
-        )?;
+        )
+    }
+
+    /// The biome at the actor's feet.
+    fn biome(&self, entity: Entity) -> Option<&'static unastar_data::biomes::BiomeData> {
+        let position = self.world.get::<Position>(entity)?.0.floor().as_ivec3();
         let (lx, ly, lz) = world_to_local_coords(position.x, position.y, position.z);
-        let biome = chunk.inner.biome_at(lx, ly, lz)?;
+        let biome = self.chunk(position)?.inner.biome_at(lx, ly, lz)?;
         unastar_data::biomes::vanilla()
             .iter()
             .find(|row| row.id == biome)
-            .map(|row| row.tags.as_slice())
+    }
+
+    fn biome_tags(&self, entity: Entity) -> Option<&'static [String]> {
+        self.biome(entity).map(|row| row.tags.as_slice())
     }
 
     /// The block-space feet of `entity` (a player's position is its eye).
@@ -115,6 +123,44 @@ impl MobFacts<'_> {
                     )
                 }),
         )
+    }
+
+    /// `in_contact_with_water`: water overlaps the actor's box (the liquid
+    /// rule of the living physics step), or rain falls on it (BDS 1.26.51
+    /// hurts an enderman in both).
+    fn touches_water(&self, entity: Entity) -> Option<bool> {
+        let feet = self.feet(entity)?;
+        let body = self.world.get::<PhysicsBody>(entity)?;
+        let aabb = crate::registry::collision::Aabb::from_feet(feet, body.width, body.height);
+        Some(
+            crate::entity::systems::physics::living_liquid(self.world, aabb)
+                == Some(crate::registry::block::LiquidKind::Water)
+                || self.rained_on(entity).unwrap_or(false),
+        )
+    }
+
+    /// Whether rain falls on the actor. Measured in the open on BDS 1.26.51's
+    /// superflat (plains) only. Provisional: any block over its head keeps
+    /// the rain off, and a biome where it snows or never rains has none.
+    fn rained_on(&self, entity: Entity) -> Option<bool> {
+        let now = self
+            .world
+            .get_resource::<crate::ecs::TickCounter>()?
+            .current;
+        let levels = self
+            .world
+            .get_resource::<crate::world::weather::WeatherLevels>()?;
+        if !levels.rain_falls(now)
+            || self.snow_covered(entity)?
+            || self.biome(entity)?.climate?.downfall <= 0.0
+        {
+            return Some(false);
+        }
+        let height = self.world.get::<PhysicsBody>(entity)?.height;
+        let head = (self.feet(entity)? + DVec3::Y * height).floor().as_ivec3();
+        let (lx, _, lz) = world_to_local_coords(head.x, head.y, head.z);
+        let top = self.chunk(head)?.inner.height_map().at(lx, lz);
+        Some(i32::from(top) <= head.y)
     }
 
     /// Where the actor breathes: a player's eye, a mob's head at
@@ -174,6 +220,26 @@ impl MobFacts<'_> {
                 .and_then(|state| registry.get_by_runtime_id(state))
                 .is_some_and(|entry| entry.filter_light > 0)
         }))
+    }
+
+    /// `is_brightness`: the overworld brightness ramp at the light of the
+    /// feet block (sky light after the time of day darkened it; block
+    /// light is not modelled), as the spider's day and night sensors read
+    /// it.
+    fn brightness(&self, entity: Entity) -> Option<f32> {
+        let feet = self.feet(entity)?.floor().as_ivec3();
+        let light = crate::world::clock::sky_brightness(self.world, feet);
+        Some(super::constants::OVERWORLD_BRIGHTNESS_RAMP[usize::from(light.min(15))])
+    }
+
+    /// `is_snow_covered`: snow falls on the biome at the feet (its temperature
+    /// is below [`SNOW_TEMPERATURE`](super::constants::SNOW_TEMPERATURE)).
+    /// Provisional and unobservable for now: only the spider's jockey events
+    /// test it, and each of their branches adds the same groups but for the
+    /// rider, which riding (not implemented) would spawn.
+    fn snow_covered(&self, entity: Entity) -> Option<bool> {
+        let climate = self.biome(entity)?.climate.as_ref()?;
+        Some(climate.temperature < super::constants::SNOW_TEMPERATURE)
     }
 
     /// `is_underwater`: [`under_water_at`] the breathing point.
@@ -262,8 +328,11 @@ impl FilterContext for MobFacts<'_> {
                 Fact::Matches(self.biome_tags(entity)?.iter().any(|tag| tag == want))
             }
             BuiltinTest::InLava => Fact::Bool(self.in_liquid(entity, true)?),
+            BuiltinTest::IsBrightness => Fact::Number(f64::from(self.brightness(entity)?)),
+            BuiltinTest::IsSnowCovered => Fact::Bool(self.snow_covered(entity)?),
             BuiltinTest::InWater => Fact::Bool(self.in_liquid(entity, false)?),
             BuiltinTest::IsUnderwater => Fact::Bool(self.under_water(entity)?),
+            BuiltinTest::InContactWithWater => Fact::Bool(self.touches_water(entity)?),
             // Riding is not implemented: no actor ever has a vehicle.
             BuiltinTest::IsVehicleFamily => Fact::Matches(false),
             BuiltinTest::IsBaby => Fact::Bool(
@@ -336,19 +405,8 @@ impl FilterContext for MobFacts<'_> {
             BuiltinTest::HasEquipment => {
                 let want = super::components::ItemMatcher::parse(test.value.as_str()?).ok()?;
                 let domain = test.domain_str().unwrap_or("any");
-                if self.world.get::<MobKind>(entity).is_some() {
-                    let slots = super::gear::domain_slots(domain)?;
-                    return Some(Fact::Matches(super::gear::has_equipment(
-                        self.world, entity, slots, &want,
-                    )));
-                }
-                if !matches!(domain, "hand" | "any") {
-                    return None;
-                }
-                let stack = held_item(self.world, entity);
-                Fact::Matches(
-                    stack.is_some_and(|stack| want.matches(stack.item_id(), stack.damage)),
-                )
+                let slots = super::gear::domain_slots(domain)?;
+                Fact::Matches(super::gear::has_equipment(self.world, entity, slots, &want))
             }
             BuiltinTest::InBlock => Fact::Matches(self.in_block(entity, test.value.as_str()?)?),
             BuiltinTest::IsUnderground => Fact::Bool(self.underground(entity)?),
