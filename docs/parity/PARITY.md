@@ -14,7 +14,7 @@ Each domain's first line is its headline: the rows its family table, gap list an
 |---|---:|---:|---:|---:|---:|---:|---:|
 | [Entities](#entities): actor rows (summon and replication) | 137 | 98 | 2 | 3 | 30 | 4 | 24.8% |
 | Entities: behaviour sub-rows (components, spawn rules) | 4082 | 905 | 2579 | 439 | 113 | 46 | 13.7% |
-| [Blocks](#blocks) | 1477 | 0 | 408 | 511 | 391 | 167 | 68.9% |
+| [Blocks](#blocks) | 1477 | 0 | 359 | 560 | 391 | 167 | 72.6% |
 | [Items](#items): behaviour sub-rows (food, durability, placement, ...) | 2347 | 99 | 811 | 619 | 641 | 177 | 58.1% |
 | Items: registered (exists in the registry, no behaviour) | 2076 | 0 | 0 | 2076 | 0 | 0 | 100.0% |
 | [Commands](#commands) | 82 | 1 | 38 | 2 | 40 | 1 | 51.9% |
@@ -45,7 +45,7 @@ Add a `[[claim]]` to [claims.toml](claims.toml) in your first pull request for t
 |---|---|---|---:|
 | Mobs: hostile, tameable and aquatic (with dolphins, turtles, axolotls and bats) | lane ENT | 2026-10-29 | 42 |
 
-**Blocks**: 240 open rows free, 168 claimed.
+**Blocks**: 240 open rows free, 119 claimed.
 
 | Free family | Open | Missing | Partial |
 |---|---:|---:|---:|
@@ -61,7 +61,7 @@ Add a `[[claim]]` to [claims.toml](claims.toml) in your first pull request for t
 
 | Claimed area | Claimed by | Since | Open |
 |---|---|---|---:|
-| Block behaviour families, gravity, fire, redstone and random ticks | lane BLOCKS | 2026-10-29 | 153 |
+| Block behaviour families, gravity, fire, redstone and random ticks | lane BLOCKS | 2026-10-29 | 104 |
 | Liquids: water and lava flow, mixing, the liquid layer | lane LIQUIDS | 2026-11-11 | 5 |
 | Workstation blocks | lane ITEMS | 2026-10-29 | 10 |
 
@@ -209,14 +209,14 @@ One row per vanilla block: it can exist in the world, be placed and broken with 
 | Family | Rows | Missing | Partial | Done | Verified | N/A | Done+verified |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | air | 1 | 0 | 0 | 1 | 0 | 0 | 100.0% |
-| attached_lights | 25 | 0 | 11 | 11 | 3 | 0 | 56.0% |
+| attached_lights | 25 | 0 | 3 | 19 | 3 | 0 | 88.0% |
 | banners | 2 | 0 | 2 | 0 | 0 | 0 | 0.0% |
 | beds | 2 | 0 | 2 | 0 | 0 | 0 | 0.0% |
 | building_blocks | 230 | 0 | 27 | 200 | 3 | 0 | 88.3% |
 | buttons | 15 | 0 | 0 | 0 | 15 | 0 | 100.0% |
 | candles | 34 | 0 | 34 | 0 | 0 | 0 | 0.0% |
 | carpets | 18 | 0 | 1 | 0 | 17 | 0 | 94.4% |
-| copper_oxidising | 51 | 0 | 33 | 18 | 0 | 0 | 35.3% |
+| copper_oxidising | 51 | 0 | 16 | 35 | 0 | 0 | 68.6% |
 | coral | 40 | 0 | 20 | 5 | 15 | 0 | 50.0% |
 | crops_growing | 32 | 0 | 32 | 0 | 0 | 0 | 0.0% |
 | doors | 22 | 0 | 8 | 0 | 14 | 0 | 63.6% |
@@ -229,25 +229,24 @@ One row per vanilla block: it can exist in the world, be placed and broken with 
 | liquids | 5 | 0 | 5 | 0 | 0 | 0 | 0.0% |
 | logs_stems | 51 | 0 | 0 | 49 | 2 | 0 | 100.0% |
 | ores | 19 | 0 | 14 | 5 | 0 | 0 | 26.3% |
-| panes_bars | 26 | 0 | 4 | 0 | 22 | 0 | 84.6% |
+| panes_bars | 26 | 0 | 0 | 4 | 22 | 0 | 100.0% |
 | plants | 54 | 0 | 17 | 19 | 18 | 0 | 68.5% |
 | pressure_plates | 17 | 0 | 17 | 0 | 0 | 0 | 0.0% |
 | rails | 4 | 0 | 3 | 0 | 1 | 0 | 25.0% |
-| redstone | 39 | 0 | 21 | 0 | 18 | 0 | 46.2% |
+| redstone | 39 | 0 | 17 | 4 | 18 | 0 | 56.4% |
 | saplings | 10 | 0 | 10 | 0 | 0 | 0 | 0.0% |
 | signs | 39 | 0 | 0 | 23 | 16 | 0 | 100.0% |
-| slabs | 202 | 0 | 8 | 128 | 66 | 0 | 96.0% |
-| stairs | 97 | 0 | 4 | 0 | 93 | 0 | 95.9% |
+| slabs | 202 | 0 | 0 | 136 | 66 | 0 | 100.0% |
+| stairs | 97 | 0 | 0 | 4 | 93 | 0 | 100.0% |
 | surface_dynamic | 62 | 0 | 51 | 10 | 1 | 0 | 17.7% |
 | technical | 31 | 0 | 8 | 22 | 0 | 1 | 73.3% |
-| trapdoors | 22 | 0 | 4 | 0 | 18 | 0 | 81.8% |
+| trapdoors | 22 | 0 | 0 | 4 | 18 | 0 | 100.0% |
 | walls | 32 | 0 | 0 | 0 | 32 | 0 | 100.0% |
 
 ### Blocks gaps
 
 **attached_lights**
 
-- `minecraft:copper_chain`, `minecraft:copper_lantern`, `minecraft:exposed_copper_chain`, `minecraft:exposed_copper_lantern`, `minecraft:oxidized_copper_chain`, `minecraft:oxidized_copper_lantern`, `minecraft:weathered_copper_chain`, `minecraft:weathered_copper_lantern`: no honeycomb waxing
 - `minecraft:copper_torch`, `minecraft:soul_torch`, `minecraft:torch`: placement refusal and fallback-face rules only partly match BDS
 
 **banners**
@@ -261,12 +260,12 @@ One row per vanilla block: it can exist in the world, be placed and broken with 
 
 **building_blocks**
 
+- `minecraft:exposed_lightning_rod`, `minecraft:oxidized_lightning_rod`, `minecraft:waxed_exposed_lightning_rod`, `minecraft:waxed_lightning_rod`, `minecraft:waxed_oxidized_lightning_rod`, `minecraft:waxed_weathered_lightning_rod`, `minecraft:weathered_lightning_rod`: no lightning attraction or redstone output
 - `minecraft:infested_chiseled_stone_bricks`, `minecraft:infested_cobblestone`, `minecraft:infested_cracked_stone_bricks`, `minecraft:infested_deepslate`, `minecraft:infested_mossy_stone_bricks`, `minecraft:infested_stone`, `minecraft:infested_stone_bricks`: breaking does not release a silverfish: measured in crates/unastar-data/data/measured/infested/infested_break.json (a survival player breaking it without silk touch, with doTileDrops on and off peaceful lets out one silverfish at the block's corner 0.2 along -x in the tick it breaks); waits for the silverfish release of the entities lane (PR #109)
-- `minecraft:waxed_exposed_lightning_rod`, `minecraft:waxed_lightning_rod`, `minecraft:waxed_oxidized_lightning_rod`, `minecraft:waxed_weathered_lightning_rod`: no lightning attraction or redstone output; no axe wax removal
-- `minecraft:exposed_lightning_rod`, `minecraft:oxidized_lightning_rod`, `minecraft:weathered_lightning_rod`: no lightning attraction or redstone output; no axe scraping or honeycomb waxing
 - `minecraft:carved_pumpkin`, `minecraft:lit_pumpkin`: placing it does not build snow or iron golems
 - `minecraft:deprecated_purpur_block_1`, `minecraft:deprecated_purpur_block_2`: legacy block; drops and load upgrade not checked against BDS
-- 9 more partial rows with other gaps (see [blocks.toml](blocks.toml))
+- `minecraft:creaking_heart`: no activation or creaking spawning; drops itself instead of resin clumps
+- 8 more partial rows with other gaps (see [blocks.toml](blocks.toml))
 
 **candles**
 
@@ -278,12 +277,8 @@ One row per vanilla block: it can exist in the world, be placed and broken with 
 
 **copper_oxidising**
 
-- `minecraft:chiseled_copper`, `minecraft:copper_block`, `minecraft:copper_grate`, `minecraft:cut_copper`, `minecraft:exposed_chiseled_copper`, `minecraft:exposed_copper`, `minecraft:exposed_copper_grate`, `minecraft:exposed_cut_copper`, `minecraft:oxidized_chiseled_copper`, `minecraft:oxidized_copper`, `minecraft:oxidized_copper_grate`, `minecraft:oxidized_cut_copper` and 4 more: no honeycomb waxing
-- `minecraft:copper_chest`, `minecraft:exposed_copper_chest`, `minecraft:oxidized_copper_chest`, `minecraft:weathered_copper_chest`: not a container (no inventory, lid or pairing); no honeycomb waxing
-- `minecraft:copper_golem_statue`, `minecraft:exposed_copper_golem_statue`, `minecraft:oxidized_copper_golem_statue`, `minecraft:weathered_copper_golem_statue`: no statue poses or copper golem revival; no honeycomb waxing
-- `minecraft:waxed_copper_chest`, `minecraft:waxed_exposed_copper_chest`, `minecraft:waxed_oxidized_copper_chest`, `minecraft:waxed_weathered_copper_chest`: not a container (no inventory, lid or pairing)
-- `minecraft:waxed_copper_golem_statue`, `minecraft:waxed_exposed_copper_golem_statue`, `minecraft:waxed_oxidized_copper_golem_statue`, `minecraft:waxed_weathered_copper_golem_statue`: no statue poses or copper golem revival
-- 1 more partial rows with other gaps (see [blocks.toml](blocks.toml))
+- `minecraft:copper_chest`, `minecraft:exposed_copper_chest`, `minecraft:oxidized_copper_chest`, `minecraft:waxed_copper_chest`, `minecraft:waxed_exposed_copper_chest`, `minecraft:waxed_oxidized_copper_chest`, `minecraft:waxed_weathered_copper_chest`, `minecraft:weathered_copper_chest`: not a container (no inventory, lid or pairing); axes and honeycomb do nothing to it (BDS opens it for an axe; scraping or waxing it while sneaking is not measured)
+- `minecraft:copper_golem_statue`, `minecraft:exposed_copper_golem_statue`, `minecraft:oxidized_copper_golem_statue`, `minecraft:waxed_copper_golem_statue`, `minecraft:waxed_exposed_copper_golem_statue`, `minecraft:waxed_oxidized_copper_golem_statue`, `minecraft:waxed_weathered_copper_golem_statue`, `minecraft:weathered_copper_golem_statue`: no statue poses or copper golem revival; axes and honeycomb do nothing to it (not measured on BDS)
 
 **coral**
 
@@ -302,9 +297,8 @@ One row per vanilla block: it can exist in the world, be placed and broken with 
 
 **doors**
 
-- `minecraft:waxed_copper_door`, `minecraft:waxed_exposed_copper_door`, `minecraft:waxed_oxidized_copper_door`, `minecraft:waxed_weathered_copper_door`: axe wax removal changes only the clicked half
-- `minecraft:exposed_copper_door`, `minecraft:oxidized_copper_door`, `minecraft:weathered_copper_door`: no honeycomb waxing; axe scraping changes only the clicked half
-- `minecraft:copper_door`: no honeycomb waxing
+- `minecraft:copper_door`, `minecraft:exposed_copper_door`, `minecraft:oxidized_copper_door`, `minecraft:waxed_copper_door`, `minecraft:waxed_exposed_copper_door`, `minecraft:waxed_oxidized_copper_door`, `minecraft:waxed_weathered_copper_door`: an axe or honeycomb used on it while sneaking is not measured on BDS (both halves change here, as when it ages, with one level event at the clicked half)
+- `minecraft:weathered_copper_door`: an axe or honeycomb used on it while sneaking is not measured on BDS (both halves change here, as when it ages, with one level event at the clicked half); BDS sent no block update when a click opened one set with /setblock, this server sends both halves
 
 **falling**
 
@@ -317,7 +311,7 @@ One row per vanilla block: it can exist in the world, be placed and broken with 
 - `minecraft:acacia_shelf`, `minecraft:bamboo_shelf`, `minecraft:birch_shelf`, `minecraft:cherry_shelf`, `minecraft:crimson_shelf`, `minecraft:dark_oak_shelf`, `minecraft:jungle_shelf`, `minecraft:mangrove_shelf`, `minecraft:oak_shelf`, `minecraft:pale_oak_shelf`, `minecraft:poplar_shelf`, `minecraft:spruce_shelf` and 1 more: no shelf storage or hotbar swap; no redstone
 - `minecraft:anvil`, `minecraft:chipped_anvil`, `minecraft:damaged_anvil`: no anvil menu; landing does not damage entities or the anvil
 - `minecraft:bee_nest`, `minecraft:beehive`: no bees, honey harvest or block actor
-- `minecraft:campfire`, `minecraft:soul_campfire`: cannot cook food; no contact damage; lighting and putting out are not covered by a test
+- `minecraft:dragon_head`, `minecraft:piglin_head`: no redstone animation
 - 30 more partial rows with other gaps (see [blocks.toml](blocks.toml))
 
 **leaves**
@@ -337,10 +331,6 @@ One row per vanilla block: it can exist in the world, be placed and broken with 
 - `minecraft:coal_ore`, `minecraft:deepslate_coal_ore`, `minecraft:deepslate_diamond_ore`, `minecraft:deepslate_emerald_ore`, `minecraft:deepslate_lapis_ore`, `minecraft:diamond_ore`, `minecraft:emerald_ore`, `minecraft:lapis_ore`, `minecraft:nether_gold_ore`, `minecraft:quartz_ore`: no experience orbs on break
 - `minecraft:deepslate_redstone_ore`, `minecraft:redstone_ore`: no experience orbs on break; does not light up when touched or stepped on
 - `minecraft:lit_deepslate_redstone_ore`, `minecraft:lit_redstone_ore`: no experience orbs on break; does not go dark again
-
-**panes_bars**
-
-- `minecraft:copper_bars`, `minecraft:exposed_copper_bars`, `minecraft:oxidized_copper_bars`, `minecraft:weathered_copper_bars`: no honeycomb waxing
 
 **plants**
 
@@ -363,25 +353,17 @@ One row per vanilla block: it can exist in the world, be placed and broken with 
 
 **redstone**
 
-- `minecraft:copper_bulb`, `minecraft:exposed_copper_bulb`, `minecraft:oxidized_copper_bulb`, `minecraft:weathered_copper_bulb`: no honeycomb waxing
 - `minecraft:calibrated_sculk_sensor`, `minecraft:sculk_sensor`: does not detect vibrations or emit power
 - `minecraft:dispenser`, `minecraft:dropper`: not a container; does not dispense or drop (power sets triggered_bit only)
 - `minecraft:piston`, `minecraft:sticky_piston`: players are not pushed (their client moves them); changes are sent as one UpdateBlock each where BDS batches them (UpdateSubChunkBlocks, flags 19 on landing)
 - `minecraft:crafter`: not a container; no crafting; its partial block actor is not sent (power sets triggered_bit only)
-- 10 more partial rows with other gaps (see [blocks.toml](blocks.toml))
+- `minecraft:daylight_detector`: does not measure daylight (its signal powers circuits as stored); cannot be inverted on use
+- 9 more partial rows with other gaps (see [blocks.toml](blocks.toml))
 
 **saplings**
 
 - `minecraft:acacia_sapling`, `minecraft:birch_sapling`, `minecraft:cherry_sapling`, `minecraft:dark_oak_sapling`, `minecraft:jungle_sapling`, `minecraft:oak_sapling`, `minecraft:pale_oak_sapling`, `minecraft:poplar_sapling`, `minecraft:spruce_sapling`: no growth into trees (random ticks or bone meal)
 - `minecraft:mangrove_propagule`: hanging propagules not placed under leaves; no growth into trees (random ticks or bone meal); a hanging propagule does not need the leaves above it
-
-**slabs**
-
-- `minecraft:cut_copper_slab`, `minecraft:double_cut_copper_slab`, `minecraft:exposed_cut_copper_slab`, `minecraft:exposed_double_cut_copper_slab`, `minecraft:oxidized_cut_copper_slab`, `minecraft:oxidized_double_cut_copper_slab`, `minecraft:weathered_cut_copper_slab`, `minecraft:weathered_double_cut_copper_slab`: no honeycomb waxing
-
-**stairs**
-
-- `minecraft:cut_copper_stairs`, `minecraft:exposed_cut_copper_stairs`, `minecraft:oxidized_cut_copper_stairs`, `minecraft:weathered_cut_copper_stairs`: no honeycomb waxing
 
 **surface_dynamic**
 
@@ -399,10 +381,6 @@ One row per vanilla block: it can exist in the world, be placed and broken with 
 - `minecraft:border_block`: does not stop players or mobs crossing it; connection states not written to the world
 - `minecraft:jigsaw`: no jigsaw menu or block actor
 - `minecraft:unknown`: unrecognised saved blocks are not kept as this block
-
-**trapdoors**
-
-- `minecraft:copper_trapdoor`, `minecraft:exposed_copper_trapdoor`, `minecraft:oxidized_copper_trapdoor`, `minecraft:weathered_copper_trapdoor`: no honeycomb waxing
 
 ## Items
 

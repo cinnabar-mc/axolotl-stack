@@ -20,10 +20,12 @@ quirk "Items / flint and steel"), the Unbreaking sweeps ("Items / Unbreaking") a
   wear with Unbreaking 0 and III for each tool and for shearing sheep; spears dropped by husks.
   The scripted client gains `interact-named`.
 - `item_use/on_block.rs`: survival uses answered with the click corrections and the inventory
-  (creative with neither), wear predicted; copper scraped, unwaxed and waxed with level events;
-  honeycomb waxing; a shovel digs a snow layer; a campfire is resent before it goes out; shears
-  carve from the top face and drop one seed.
-- `item_use/copper.rs`: copper relations derived from registered names once, kept by block id.
+  (creative with the inventory alone), wear predicted; an arm swing for tilling and stripping;
+  copper scraped, unwaxed and waxed with level events; honeycomb waxing; a shovel digs a snow
+  layer; a campfire put out sends its actor data; shears carve from the top face and drop one
+  seed.
+- `copper.rs`: copper relations derived from registered names once, kept by block id and shared
+  with random ticks; a door's halves change together.
 - `entity/mob/gear/drops.rs`: dropped gear wears against `durability::max_durability`.
 
 Affected crates: `unastar`, `bds-sweep`; harness `tools/bds-sweep`.

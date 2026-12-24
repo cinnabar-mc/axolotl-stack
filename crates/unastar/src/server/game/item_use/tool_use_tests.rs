@@ -7,10 +7,13 @@
 //! player clicks a block at (2,-60,0) (or the bottom of one at (2,-58,0))
 //! once with a hoe, shovel, axe, honeycomb or shears. Each case is set up as
 //! the script did, the client's packets are routed at their input ticks and
-//! BDS's answers are compared kind by kind: block updates near the block
-//! (a repeat right after itself dropped), sounds, level events and dropped
-//! items, and the held stack's wear and count after the click (BDS shows
-//! them in the inventory it resends after a use that did something).
+//! what BDS sent after the click (what it sent before answers the script's
+//! `/setblock`) is compared kind by kind: block updates near the block,
+//! block actor data, sounds, level events, dropped items, arm swings, held
+//! slot updates and the main inventory resent with the held stack's wear and
+//! count. A block update or an inventory repeated right after itself counts
+//! once: after a survival use BDS resends the inventory twice and the armour,
+//! offhand and cursor windows with it, this server the main inventory once.
 //!
 //! `testdata/bds-tool-use-wear.json` (`tool_use_fixture.py table`) counts
 //! the wear of repeated clicks with Unbreaking 0 and III and the spears
@@ -19,24 +22,24 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use glam::IVec3;
-use jolyne::valentine::{McpePacket, McpePacketData};
+use jolyne::valentine::{InventoryContentPacket, McpePacket, McpePacketData};
 use unastar_data::blocks::StateValue;
 
 use crate::entity::components::{GameMode, MainInventory};
 use crate::item::enchant::durability_damage;
 use crate::registry::BlockRegistry;
 use crate::server::game::capture_replay::{Record, Replay, records};
+use crate::world::block_entity::BlockEntity;
 
 const BDS: &str = include_str!("testdata/bds-tool-use.jsonl");
 const CASES: &str = include_str!("testdata/bds-tool-use-cases.json");
 
 /// Cases whose block's own use answers instead of the tool, which belong to
 /// those blocks' rows: only the held stack is compared (the axe must not
-/// wear). BDS opened the doors without sending their blocks, and opened the
+/// wear). BDS opened the door without sending its block, and opened the
 /// copper chest, which this server does not open yet (the axe leaves it).
-const BLOCK_USES: [&str; 3] = [
+const BLOCK_USES: [&str; 2] = [
     "axe_weathered_copper_door",
-    "axe_oxidized_copper_trapdoor",
     "axe_waxed_exposed_copper_chest",
 ];
 
@@ -102,6 +105,14 @@ enum Event {
     Level(i32, [i32; 3]),
     /// A dropped item's network id and count.
     Drop(i16, u16),
+    /// A block actor's data.
+    Actor([i32; 3], zuri_nbt::tag::Compound),
+    /// The `swing_source` of an arm swing.
+    Swing(Option<String>),
+    /// The held stack's `Damage` and count in the main inventory.
+    Inventory(i32, u16),
+    /// The held slot sent on its own.
+    HeldSlot,
 }
 
 impl Event {
@@ -111,6 +122,10 @@ impl Event {
             Event::Sound(..) => "sounds",
             Event::Level(..) => "level events",
             Event::Drop(..) => "dropped items",
+            Event::Actor(..) => "block actor data",
+            Event::Swing(..) => "arm swings",
+            Event::Inventory(..) => "inventories",
+            Event::HeldSlot => "held slot updates",
         }
     }
 }
@@ -145,6 +160,21 @@ fn event(packet: &McpePacketData) -> Option<Event> {
         McpePacketData::AddItemActorPacket(item) => {
             Some(Event::Drop(item.item.id, item.item.stacksize))
         }
+        McpePacketData::BlockActorDataPacket(data) => {
+            let p = &data.block_position;
+            let actor = BlockEntity::from_network_nbt(data.actor_data_tags.clone()).unwrap();
+            near(p.x, p.y, p.z)
+                .then(|| Event::Actor([p.x, p.y, p.z], actor.bedrock_compound().unwrap().unwrap()))
+        }
+        McpePacketData::AnimatePacket(animate) => Some(Event::Swing(
+            animate.swing_source.as_ref().map(ToString::to_string),
+        )),
+        McpePacketData::InventoryContentPacket(content) => {
+            held_stack(content).map(|(damage, count)| Event::Inventory(damage, count))
+        }
+        McpePacketData::InventorySlotPacket(slot) if slot.container_id == 0 && slot.slot == 0 => {
+            Some(Event::HeldSlot)
+        }
         _ => None,
     }
 }
@@ -154,28 +184,36 @@ fn by_kind(events: impl Iterator<Item = Event>) -> BTreeMap<&'static str, Vec<Ev
     for event in events {
         out.entry(event.kind()).or_default().push(event);
     }
-    if let Some(blocks) = out.get_mut("block updates") {
-        blocks.dedup();
+    for kind in ["block updates", "inventories"] {
+        if let Some(events) = out.get_mut(kind) {
+            events.dedup();
+        }
     }
     out
 }
 
-/// The held stack's `Damage` and count in the last inventory BDS resent in
-/// the window, if it resent one: the user data's little-endian int after
-/// the tag name.
+/// The held stack's `Damage` (the user data's little-endian int after the
+/// tag name) and count, when `content` is the main inventory.
+fn held_stack(content: &InventoryContentPacket) -> Option<(i32, u16)> {
+    let slot = content
+        .slots
+        .first()
+        .filter(|_| content.container_id == 0)?;
+    let user_data = &slot.user_data_buffer;
+    let damage = user_data
+        .windows(6)
+        .position(|name| name == b"Damage")
+        .map(|start| start + 6)
+        .and_then(|at| user_data.get(at..at + 4)?.try_into().ok())
+        .map_or(0, i32::from_le_bytes);
+    Some((damage, slot.stacksize))
+}
+
+/// [`held_stack`] in the last inventory BDS resent in the window, if it
+/// resent one.
 fn bds_held(window: &[&Record]) -> Option<(i32, u16)> {
     window.iter().rev().find_map(|record| match &record.packet {
-        McpePacketData::InventoryContentPacket(content) if content.container_id == 0 => {
-            let slot = content.slots.first()?;
-            let user_data = &slot.user_data_buffer;
-            let damage = user_data
-                .windows(6)
-                .position(|name| name == b"Damage")
-                .map(|start| start + 6)
-                .and_then(|at| user_data.get(at..at + 4)?.try_into().ok())
-                .map_or(0, i32::from_le_bytes);
-            Some((damage, slot.stacksize))
-        }
+        McpePacketData::InventoryContentPacket(content) => held_stack(content),
         _ => None,
     })
 }
@@ -218,8 +256,15 @@ fn tools_used_on_blocks_answer_like_bds() {
             .iter()
             .filter(|record| inputs.contains(&record.input))
             .collect();
+        let click = window
+            .iter()
+            .position(|record| {
+                record.from_client
+                    && matches!(record.packet, McpePacketData::InventoryTransactionPacket(_))
+            })
+            .unwrap_or_else(|| panic!("{}: no click", case.name));
         let bds = by_kind(
-            window
+            window[click..]
                 .iter()
                 .filter(|record| !record.from_client)
                 .filter_map(|record| event(&record.packet)),

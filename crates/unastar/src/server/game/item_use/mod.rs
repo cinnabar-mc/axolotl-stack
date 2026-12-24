@@ -10,7 +10,6 @@
 //! has in the selected hotbar slot; the client's item description is not
 //! trusted.
 
-pub mod copper;
 pub mod food;
 pub mod on_block;
 pub mod ranged;
