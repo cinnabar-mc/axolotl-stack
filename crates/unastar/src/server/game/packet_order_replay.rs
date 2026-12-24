@@ -3,10 +3,12 @@
 //!
 //! Each trial's client packets are routed through [`GameServer::route_packet`] as the
 //! network task routes them, one server tick per client tick, and the hurt events,
-//! health updates and deaths the bystander C receives are compared with BDS's most
-//! frequent outcome (`testdata/pvp-race-*.jsonl`, see `packet_order_tests.rs`). They can
-//! only pass once the server applies packets in BDS's order (decision 0045) and players
-//! can hit players (the PvP lane, decision 0046), so they are ignored until then.
+//! health updates and deaths the bystander C receives are compared with what most of BDS's
+//! trials show of them (`testdata/pvp-race-*.jsonl`, see `packet_order_tests.rs`); the
+//! pair races are judged by who dies. Players can hit players (decision 0046), but the
+//! server resolves an attack in the tick it arrives, after every input of that tick. The
+//! replays can only pass once it applies packets in BDS's order (decision 0045), so they
+//! are ignored until then.
 
 use bytes::BytesMut;
 use glam::{DVec3, IVec3};
@@ -15,7 +17,7 @@ use jolyne::valentine::{
 };
 use tokio::sync::mpsc::Receiver;
 
-use super::tests::{Fixture, fixture};
+use super::tests::{Fixture, Sent, fixture, pair};
 use crate::entity::components::GameMode;
 use crate::registry::BlockRegistry;
 use crate::server::game::{GameServer, PlayerSpawnData, ServerConfig};
@@ -119,7 +121,7 @@ impl Arena {
     }
 
     /// What the bystander saw in the flush of pass `pass`, in the words of
-    /// [`bds_outcome`]: `+2 hurt B`, `+2 death A`, `health B 19`. A pass's flush reached
+    /// [`compared`]: `+2 hurt B`, `+2 death A`, `health B 19`. A pass's flush reached
     /// BDS's scripted clients during the next client tick, hence `pass + 1`.
     fn outcome(&self, pass: i64, packets: &[McpePacketData]) -> Vec<String> {
         let mut out = Vec::new();
@@ -153,10 +155,10 @@ impl Arena {
     }
 }
 
-/// BDS's most frequent outcome for a variant: hurts and deaths with the client tick they
-/// arrived in, and health below full, from the race tick to fifteen ticks after.
-fn bds_outcome(race: &Fixture, variant: &str) -> Vec<String> {
-    race.majority(variant)
+/// What the replays compare of a trial's events: hurts and deaths with the client tick
+/// they arrived in, and health below full, from the race tick to fifteen ticks after.
+fn compared(events: &[&str]) -> Vec<String> {
+    events
         .iter()
         .filter_map(|event| {
             let mut words = event.split_whitespace();
@@ -180,27 +182,58 @@ fn bds_outcome(race: &Fixture, variant: &str) -> Vec<String> {
         .collect()
 }
 
-/// Replays every variant of a capture; returns the variants whose outcome differs.
+/// Plays one variant's client packets on a new arena; what the bystander saw, in the words
+/// of [`compared`].
+fn play(race: &Fixture, sent: &[Sent]) -> Vec<String> {
+    let mut arena = arena(race);
+    let first = sent.first().map_or(0, |packet| packet.rel);
+    let mut seen = Vec::new();
+    for rel in first..=15 {
+        for packet in sent.iter().filter(|packet| packet.rel == rel) {
+            arena.route(&packet.player, &packet.packet);
+        }
+        arena.server.tick();
+        let packets = arena.drain();
+        if rel >= 0 {
+            seen.extend(arena.outcome(rel, &packets));
+        }
+    }
+    seen
+}
+
+/// Replays every variant of a capture; returns the variants whose outcome differs from
+/// the one most of BDS's trials had.
 fn replay(text: &str) -> Vec<String> {
     let race = fixture(text);
     let mut failures = Vec::new();
     for (variant, sent) in &race.sent {
-        let mut arena = arena(&race);
-        let first = sent.first().map_or(0, |packet| packet.rel);
-        let mut seen = Vec::new();
-        for rel in first..=15 {
-            for packet in sent.iter().filter(|packet| packet.rel == rel) {
-                arena.route(&packet.player, &packet.packet);
-            }
-            arena.server.tick();
-            let packets = arena.drain();
-            if rel >= 0 {
-                seen.extend(arena.outcome(rel, &packets));
-            }
-        }
-        let bds = bds_outcome(&race, variant);
+        let seen = play(&race, sent);
+        let bds = race.majority(variant, compared);
         if seen != bds {
             failures.push(format!("{variant}: BDS {bds:?}, ours {seen:?}"));
+        }
+    }
+    failures
+}
+
+/// Replays the races of a pair capture; returns the variants in which another player than
+/// BDS's loser, or not exactly one, dies. The loser is the one who died in most races of
+/// the pair over all its variants: about one race in ten went the other way on BDS, so the
+/// four trials of a single variant can tie.
+fn replay_pairs(text: &str) -> Vec<String> {
+    let race = fixture(text);
+    let deaths = race.pair_deaths();
+    let mut failures = Vec::new();
+    for (variant, sent) in &race.sent {
+        let counts = &deaths[&pair(variant)];
+        let (loser, _) = counts.iter().max_by_key(|(_, count)| **count).unwrap();
+        let seen = play(&race, sent);
+        let dead: Vec<char> = seen
+            .iter()
+            .filter_map(|event| event.split_once(" death ")?.1.chars().next())
+            .collect();
+        if dead != [*loser] {
+            failures.push(format!("{variant}: BDS kills {loser}, ours {seen:?}"));
         }
     }
     failures
@@ -212,7 +245,7 @@ fn assert_replays(texts: &[&str]) {
 }
 
 #[test]
-#[ignore = "needs ordered packet apply (decision 0045) and player hits (0046)"]
+#[ignore = "needs ordered packet apply (decision 0045)"]
 fn held_attacks_replay_like_bds() {
     assert_replays(&[
         include_str!("testdata/pvp-race-queue.jsonl"),
@@ -221,7 +254,7 @@ fn held_attacks_replay_like_bds() {
 }
 
 #[test]
-#[ignore = "needs ordered packet apply (decision 0045) and player hits (0046)"]
+#[ignore = "needs ordered packet apply (decision 0045)"]
 fn sprint_crit_and_strict_facing_replay_like_bds() {
     assert_replays(&[
         include_str!("testdata/pvp-race-sprint.jsonl"),
@@ -231,7 +264,7 @@ fn sprint_crit_and_strict_facing_replay_like_bds() {
 }
 
 #[test]
-#[ignore = "needs ordered packet apply (decision 0045) and player hits (0046)"]
+#[ignore = "needs ordered packet apply (decision 0045)"]
 fn mutual_hits_and_victim_inputs_replay_like_bds() {
     assert_replays(&[
         include_str!("testdata/pvp-race-mutual.jsonl"),
@@ -240,20 +273,26 @@ fn mutual_hits_and_victim_inputs_replay_like_bds() {
 }
 
 #[test]
-#[ignore = "needs ordered packet apply (decision 0045) and player hits (0046)"]
+#[ignore = "needs ordered packet apply (decision 0045)"]
 fn kill_races_replay_like_bds() {
     assert_replays(&[
         include_str!("testdata/pvp-race-both-low.jsonl"),
         include_str!("testdata/pvp-race-kill.jsonl"),
+    ]);
+    let failures: Vec<String> = [
         include_str!("testdata/pvp-race-pairs-abc.jsonl"),
         include_str!("testdata/pvp-race-pairs-cba.jsonl"),
         include_str!("testdata/pvp-race-pairs-bca.jsonl"),
         include_str!("testdata/pvp-race-pairs-acb.jsonl"),
-    ]);
+    ]
+    .into_iter()
+    .flat_map(replay_pairs)
+    .collect();
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
 #[test]
-#[ignore = "needs ordered packet apply (decision 0045) and player hits (0046)"]
+#[ignore = "needs ordered packet apply (decision 0045)"]
 fn bursts_lag_windows_and_two_attackers_replay_like_bds() {
     assert_replays(&[
         include_str!("testdata/pvp-race-burst.jsonl"),
@@ -265,7 +304,7 @@ fn bursts_lag_windows_and_two_attackers_replay_like_bds() {
 }
 
 #[test]
-#[ignore = "needs ordered packet apply (decision 0045) and player hits (0046)"]
+#[ignore = "needs ordered packet apply (decision 0045)"]
 fn reach_and_teleports_replay_like_bds() {
     assert_replays(&[
         include_str!("testdata/pvp-race-reach-order.jsonl"),
@@ -274,8 +313,8 @@ fn reach_and_teleports_replay_like_bds() {
 }
 
 /// The harness itself runs on today's server, which keeps the ignored replays compiling
-/// and runnable: with no player-versus-player hits yet, every variant that lands a hit on
-/// BDS differs.
+/// and runnable. Every variant of this capture differs: BDS resolves the attack with the
+/// attacker's next input, a tick after the one it arrives in, and today's server at once.
 #[test]
 fn the_replay_harness_runs_a_capture_on_todays_server() {
     let failures = replay(include_str!("testdata/pvp-race-burst.jsonl"));

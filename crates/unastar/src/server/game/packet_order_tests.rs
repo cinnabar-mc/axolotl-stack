@@ -13,10 +13,11 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use jolyne::valentine::types::{
-    EnumsItemUseOnActorInventoryTransactionActionType, InventoryTransactionPacketTransaction,
+use jolyne::valentine::types::{ItemUseInventoryTransaction, ItemUseOnActorInventoryTransaction};
+use jolyne::valentine::{
+    AnimatePacket, EnumsPlayerAuthInputPacketPayloadInputData as Flag, InteractPacket,
+    InventoryTransactionPacket,
 };
-use jolyne::valentine::{EnumsPlayerAuthInputPacketPayloadInputData as Flag, McpePacketData};
 
 use super::*;
 use crate::server::game::inventory::capture::decode;
@@ -60,36 +61,103 @@ pub(super) fn fixture(text: &str) -> Fixture {
 }
 
 impl Fixture {
-    /// The events of a variant's most frequent outcome over all trials.
-    pub(super) fn majority(&self, variant: &str) -> Vec<String> {
-        self.header["outcomes"][variant][0]["events"]
+    /// A variant's outcomes with the number of trials that had each, without the trials
+    /// BDS stalled in.
+    fn outcomes(&self, variant: &str) -> Vec<(u64, Vec<&str>)> {
+        self.header["outcomes"][variant]
             .as_array()
             .unwrap_or_else(|| panic!("no outcome for {variant}"))
             .iter()
-            .map(|event| event.as_str().unwrap().to_owned())
+            .map(|outcome| {
+                let events: Vec<&str> = outcome["events"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|event| event.as_str().unwrap())
+                    .collect();
+                (outcome["count"].as_u64().unwrap(), events)
+            })
+            .filter(|(_, events)| !events.iter().any(|event| event.starts_with("STALLED")))
             .collect()
     }
 
-    /// The client tick, relative to the race, at which the majority outcome's first
-    /// hurt event reached the bystander; `None` when no hit landed.
-    fn hurt_tick(&self, variant: &str) -> Option<i64> {
-        self.majority(variant)
-            .iter()
-            .find(|event| event.contains(" hurt B "))
-            .map(|event| event.split_whitespace().next().unwrap().parse().unwrap())
+    /// The result most of a variant's trials agree on. `reduce` turns a trial's events
+    /// into what the caller compares, before the trials are counted: whole event lists
+    /// also differ in what no test checks (in which of two ticks a sound arrived), so
+    /// with three or four trials all of them can differ and the first is any trial's.
+    pub(super) fn majority<K: Ord>(&self, variant: &str, reduce: impl Fn(&[&str]) -> K) -> K {
+        let mut counts: BTreeMap<K, u64> = BTreeMap::new();
+        for (count, events) in self.outcomes(variant) {
+            *counts.entry(reduce(&events)).or_default() += count;
+        }
+        let most = counts
+            .values()
+            .copied()
+            .max()
+            .unwrap_or_else(|| panic!("every trial of {variant} stalled"));
+        let mut results = counts.into_iter().filter(|(_, count)| *count == most);
+        let (result, _) = results.next().unwrap();
+        assert!(results.next().is_none(), "{variant}: BDS's trials tie");
+        result
     }
 
-    /// The majority outcome's knockback on B, if any.
-    fn knockback(&self, variant: &str) -> Option<[f64; 3]> {
-        let events = self.majority(variant);
-        let event = events.iter().find(|event| event.contains(" motion B "))?;
-        let inside = &event[event.find('[')? + 1..event.find(']')?];
-        let values: Vec<f64> = inside
-            .split(',')
-            .map(|v| v.trim().parse().unwrap())
-            .collect();
-        Some([values[0], values[1], values[2]])
+    /// The client tick, relative to the race, at which the first hurt event reached the
+    /// bystander in most trials; `None` when no hit landed.
+    fn hurt_tick(&self, variant: &str) -> Option<i64> {
+        self.majority(variant, |events| {
+            events
+                .iter()
+                .find(|event| event.contains(" hurt B "))
+                .map(|event| event.split_whitespace().next().unwrap().parse().unwrap())
+        })
     }
+
+    /// Whether B's first knockback was a sprint hit's in most trials: 0.6 horizontally, a
+    /// plain one is 0.4 (BDS capture). `None` when BDS sent no knockback.
+    fn sprint_knockback(&self, variant: &str) -> Option<bool> {
+        self.majority(variant, |events| {
+            let event = events.iter().find(|event| event.contains(" motion B "))?;
+            let x: f64 = event[event.find('[')? + 1..]
+                .split(',')
+                .next()?
+                .trim()
+                .parse()
+                .unwrap();
+            Some(x > 0.5)
+        })
+    }
+
+    /// Who died first within the race, by pair of players, over every trial of the pair's
+    /// variants (pair captures: a variant is named after its two players).
+    pub(super) fn pair_deaths(&self) -> BTreeMap<(char, char), BTreeMap<char, u64>> {
+        let mut deaths: BTreeMap<(char, char), BTreeMap<char, u64>> = BTreeMap::new();
+        for variant in self.header["outcomes"].as_object().unwrap().keys() {
+            for (count, events) in self.outcomes(variant) {
+                let first_death = events.iter().find_map(|event| {
+                    let mut words = event.split_whitespace();
+                    let tick: i64 = words.next()?.parse().ok()?;
+                    (words.next()? == "death" && event.contains(" Death ") && tick <= 4)
+                        .then(|| words.next()?.chars().next())
+                        .flatten()
+                });
+                if let Some(player) = first_death {
+                    *deaths
+                        .entry(pair(variant))
+                        .or_default()
+                        .entry(player)
+                        .or_default() += count;
+                }
+            }
+        }
+        deaths
+    }
+}
+
+/// The two players of a pair capture's variant (`CB-batched`), in alphabetical order.
+pub(super) fn pair(variant: &str) -> (char, char) {
+    let mut players = variant.chars();
+    let (one, other) = (players.next().unwrap(), players.next().unwrap());
+    (one.min(other), one.max(other))
 }
 
 fn is_attack(packet: &McpePacketData) -> bool {
@@ -98,15 +166,10 @@ fn is_attack(packet: &McpePacketData) -> bool {
         McpePacketData::InventoryTransactionPacket(transaction)
             if matches!(
                 &transaction.transaction,
-                InventoryTransactionPacketTransaction::ItemUseOnActorInventoryTransaction(on_actor)
-                    if on_actor.action_type
-                        == EnumsItemUseOnActorInventoryTransactionActionType::Attack
+                Transaction::ItemUseOnActorInventoryTransaction(on_actor)
+                    if on_actor.action_type == OnActorAction::Attack
             )
     )
-}
-
-fn timing_of(packet: &McpePacketData) -> Timing {
-    timing(packet.packet_id(), is_attack(packet))
 }
 
 /// One resolved attack: the network pass that resolved it and the inputs the attacker
@@ -126,21 +189,20 @@ fn resolve(sent: &[Sent], attacker: &str) -> Vec<Resolved> {
     for packet in sent.iter().filter(|packet| packet.player == attacker) {
         passes.entry(packet.rel).or_default().push(packet);
     }
-    for (pass, packets) in passes {
+    for (tick, (pass, packets)) in (0u64..).zip(passes) {
         for packet in packets {
-            let _ = queue.arrive(timing_of(&packet.packet), &packet.packet);
+            let _ = queue.arrive(timing(&packet.packet), &packet.packet, tick);
         }
-        let consumed: Vec<_> = queue.drain_inputs().collect();
-        for input in consumed {
-            for action in &input.held {
-                if is_attack(action) {
+        while let Some(input) = queue.next_input() {
+            for held in &input.held {
+                if is_attack(held.action) {
                     resolved.push(Resolved {
                         pass,
                         before: applied.clone(),
                     });
                 }
             }
-            applied.push(input.input.clone().clone());
+            applied.push(input.input.clone());
         }
     }
     resolved
@@ -214,12 +276,10 @@ fn a_held_attack_uses_the_sprint_state_from_before_its_input_like_bds() {
             failures.push(format!("{variant}: the model resolved no attack"));
             continue;
         };
-        let Some([x, _, _]) = sprint.knockback(variant) else {
+        let Some(bds_sprint) = sprint.sprint_knockback(variant) else {
             failures.push(format!("{variant}: BDS sent no knockback"));
             continue;
         };
-        // A sprint hit pushes 0.6 horizontally, a plain one 0.4 (BDS capture).
-        let bds_sprint = x > 0.5;
         if sprinting(&first.before) != bds_sprint {
             failures.push(format!(
                 "{variant}: BDS sprint knockback {bds_sprint}, model state {}",
@@ -264,10 +324,9 @@ fn crits_depend_on_the_inputs_applied_before_the_attack_in_both_orders_like_bds(
             })
             .count();
         let since = first.before.len() - inputs_before_teleport;
-        let critical = crit
-            .majority(variant)
-            .iter()
-            .any(|event| event.contains(" crit "));
+        let critical = crit.majority(variant, |events| {
+            events.iter().any(|event| event.contains(" crit "))
+        });
         let counts = if critical {
             &mut crit_counts
         } else {
@@ -313,40 +372,174 @@ fn under_strict_interactions_a_held_attack_uses_the_facing_from_before_its_input
 }
 
 #[test]
-fn held_actions_wait_for_the_next_input_and_inputs_queue_in_order() {
+fn held_actions_wait_for_the_next_input_and_keep_their_arrival_tick() {
     let mut queue = PlayerQueue::default();
     assert_eq!(
-        queue.arrive(Timing::OnArrival, "chat"),
+        queue.arrive(Timing::OnArrival, "chat", 1),
         Arrived::Apply("chat")
     );
     assert_eq!(
-        queue.arrive(Timing::WithNextInput, "attack"),
+        queue.arrive(Timing::Unmeasured, "hotbar", 1),
+        Arrived::Unmeasured("hotbar")
+    );
+    assert_eq!(
+        queue.arrive(Timing::WithNextInput, "attack", 1),
         Arrived::Queued
     );
-    assert_eq!(queue.held(), ["attack"]);
-    assert_eq!(queue.arrive(Timing::Input, "input 1"), Arrived::Queued);
-    assert_eq!(queue.arrive(Timing::Input, "input 2"), Arrived::Queued);
+    let attack = Held {
+        action: "attack",
+        arrived: 1,
+    };
+    assert_eq!(queue.held(), [attack.clone()]);
+    assert_eq!(queue.arrive(Timing::Input, "input 1", 6), Arrived::Queued);
+    assert_eq!(queue.arrive(Timing::Input, "input 2", 6), Arrived::Queued);
     assert_eq!(
-        queue.arrive(Timing::WithNextInput, "late attack"),
+        queue.arrive(Timing::WithNextInput, "late attack", 6),
         Arrived::Queued
     );
     assert_eq!(queue.queued_inputs(), 2);
-    let drained: Vec<_> = queue.drain_inputs().collect();
+    // The attack resolves with input 1, in tick 6, and still says it arrived in tick 1.
     assert_eq!(
-        drained,
-        [
-            QueuedInput {
-                held: vec!["attack"],
-                input: "input 1"
-            },
-            QueuedInput {
-                held: vec![],
-                input: "input 2"
-            }
-        ]
+        queue.next_input(),
+        Some(QueuedInput {
+            held: vec![attack],
+            input: "input 1"
+        })
     );
+    assert_eq!(
+        queue.next_input(),
+        Some(QueuedInput {
+            held: vec![],
+            input: "input 2"
+        })
+    );
+    assert_eq!(queue.next_input(), None);
     // The attack after the last input stays held for the next one.
-    assert_eq!(queue.held(), ["late attack"]);
+    assert_eq!(queue.held().len(), 1);
+    assert_eq!(queue.held()[0].action, "late attack");
+    assert_eq!(queue.held()[0].arrived, 6);
+}
+
+#[test]
+fn a_client_that_sends_no_inputs_has_a_limited_number_of_actions_waiting() {
+    let mut queue = PlayerQueue::default();
+    for action in 0..MAX_HELD_ACTIONS {
+        assert_eq!(
+            queue.arrive(Timing::WithNextInput, action, 0),
+            Arrived::Queued
+        );
+    }
+    for action in MAX_HELD_ACTIONS..3 * MAX_HELD_ACTIONS {
+        assert_eq!(
+            queue.arrive(Timing::WithNextInput, action, 1),
+            Arrived::Dropped
+        );
+    }
+    // The oldest are the ones kept, and the input that takes them makes room again.
+    assert_eq!(queue.arrive(Timing::Input, usize::MAX, 2), Arrived::Queued);
+    assert_eq!(queue.arrive(Timing::WithNextInput, 0, 2), Arrived::Queued);
+    let taken = queue.next_input().unwrap().held;
+    assert!(taken.iter().map(|held| held.action).eq(0..MAX_HELD_ACTIONS));
+}
+
+#[test]
+fn a_dead_players_held_actions_are_dropped_and_its_inputs_stay() {
+    let mut queue = PlayerQueue::default();
+    for (timing, packet) in [
+        (Timing::WithNextInput, "attack"),
+        (Timing::Input, "input"),
+        (Timing::WithNextInput, "late attack"),
+    ] {
+        assert_eq!(queue.arrive(timing, packet, 0), Arrived::Queued);
+    }
+    queue.drop_held();
+    assert!(queue.held().is_empty());
+    assert_eq!(
+        queue.next_input(),
+        Some(QueuedInput {
+            held: vec![],
+            input: "input"
+        })
+    );
+}
+
+/// Only what a capture placed has a timing: `pvp-race-queue` and `pvp-race-model` hold the
+/// commands, chat, swings, opened inventory, attacks and air uses.
+#[test]
+fn a_packet_kind_no_capture_placed_is_unmeasured() {
+    let transaction = |transaction| {
+        McpePacketData::InventoryTransactionPacket(InventoryTransactionPacket {
+            transaction,
+            ..Default::default()
+        })
+    };
+    let on_actor = |action_type| {
+        transaction(Transaction::ItemUseOnActorInventoryTransaction(
+            ItemUseOnActorInventoryTransaction {
+                action_type,
+                ..Default::default()
+            },
+        ))
+    };
+    let item_use = |action_type| {
+        transaction(Transaction::ItemUseInventoryTransaction(Box::new(
+            ItemUseInventoryTransaction {
+                action_type,
+                ..Default::default()
+            },
+        )))
+    };
+    let interact = |action| {
+        McpePacketData::InteractPacket(InteractPacket {
+            action,
+            ..Default::default()
+        })
+    };
+    let animate = |action| {
+        McpePacketData::AnimatePacket(AnimatePacket {
+            action,
+            ..Default::default()
+        })
+    };
+    for (expected, packets) in [
+        (
+            Timing::OnArrival,
+            vec![
+                McpePacketData::CommandRequestPacket(Default::default()),
+                McpePacketData::TextPacket(Default::default()),
+                animate(AnimateAction::Swing),
+                interact(InteractAction::Openinventory),
+            ],
+        ),
+        (
+            Timing::Input,
+            vec![McpePacketData::PlayerAuthInputPacket(Default::default())],
+        ),
+        (
+            Timing::WithNextInput,
+            vec![on_actor(OnActorAction::Attack), item_use(UseAction::Use)],
+        ),
+        (
+            Timing::Unmeasured,
+            vec![
+                on_actor(OnActorAction::Interact),
+                item_use(UseAction::Place),
+                item_use(UseAction::Useasattack),
+                transaction(Transaction::ItemReleaseInventoryTransaction(
+                    Default::default(),
+                )),
+                interact(InteractAction::Interactupdate),
+                animate(AnimateAction::Criticalhit),
+                McpePacketData::MobEquipmentPacket(Default::default()),
+                McpePacketData::ItemStackRequestPacket(Default::default()),
+                McpePacketData::PlayerActionPacket(Default::default()),
+            ],
+        ),
+    ] {
+        for packet in packets {
+            assert_eq!(timing(&packet), expected, "{:?}", packet.packet_id());
+        }
+    }
 }
 
 const PAIRS: [&str; 4] = [
@@ -372,35 +565,7 @@ fn players_resolve_in_reverse_join_order_like_bds() {
             order.join(player);
         }
         let pass: Vec<char> = order.iter().collect();
-        // Who died first within the race, per pair, over every trial of its variants.
-        let mut deaths: BTreeMap<(char, char), BTreeMap<char, u64>> = BTreeMap::new();
-        for (variant, outcomes) in pairs.header["outcomes"].as_object().unwrap() {
-            let mut pair: Vec<char> = variant.chars().take(2).collect();
-            pair.sort_unstable();
-            for outcome in outcomes.as_array().unwrap() {
-                let count = outcome["count"].as_u64().unwrap();
-                let first_death = outcome["events"]
-                    .as_array()
-                    .unwrap()
-                    .iter()
-                    .find_map(|event| {
-                        let event = event.as_str()?;
-                        let mut words = event.split_whitespace();
-                        let tick: i64 = words.next()?.parse().ok()?;
-                        (words.next()? == "death" && event.contains(" Death ") && tick <= 4)
-                            .then(|| words.next()?.chars().next())
-                            .flatten()
-                    });
-                if let Some(player) = first_death {
-                    *deaths
-                        .entry((pair[0], pair[1]))
-                        .or_default()
-                        .entry(player)
-                        .or_default() += count;
-                }
-            }
-        }
-        for ((one, other), counts) in deaths {
+        for ((one, other), counts) in pairs.pair_deaths() {
             let first =
                 if pass.iter().position(|p| *p == one) < pass.iter().position(|p| *p == other) {
                     one

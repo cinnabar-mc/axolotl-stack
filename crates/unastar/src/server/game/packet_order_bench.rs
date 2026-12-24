@@ -182,18 +182,21 @@ fn measure(count: usize, mode: Mode) -> (f64, f64) {
             .collect();
         let start = Instant::now();
         if mode == Mode::Model {
-            // Network pass: on-arrival packets go straight through, inputs wait for
+            // Network pass: packets that don't wait go straight through, inputs wait for
             // the player pass; both then reach the existing queues in model order.
             let mut released = Vec::with_capacity(packets.len());
             for (session, packet) in packets {
                 let index = (session - 1000) as usize;
-                let timing = timing(packet.packet_id(), false);
-                if let Arrived::Apply(packet) = queues[index].arrive(timing, packet) {
-                    released.push((session, packet));
+                let timing = timing(&packet);
+                match queues[index].arrive(timing, packet, tick) {
+                    Arrived::Apply(packet) | Arrived::Unmeasured(packet) => {
+                        released.push((session, packet));
+                    }
+                    Arrived::Queued | Arrived::Dropped => {}
                 }
             }
             for (index, queue) in queues.iter_mut().enumerate() {
-                for input in queue.drain_inputs() {
+                while let Some(input) = queue.next_input() {
                     released.push((1000 + index as u64, input.input));
                 }
             }
