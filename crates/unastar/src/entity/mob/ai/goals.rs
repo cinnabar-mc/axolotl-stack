@@ -20,10 +20,11 @@ use crate::entity::goal_selector::{GoalCallbacks, GoalControls, GoalId, GoalKind
 use crate::entity::mob::components::{
     AvoidMobTypeGoal, BreedGoal, BreedableConfig, ChargeAttackGoal, EatBlockGoal, EquipItemGoal,
     FleeSunGoal, FloatGoal, FloatWanderGoal, FollowParentGoal, HopAttackGoal, HopFloatGoal,
-    HopKeepJumpingGoal, HopRandomDirectionGoal, HurtByTargetGoal, LookAtEntityGoal,
-    LookAtPlayerGoal, MeleeAttackGoal, MergeWithStoneGoal, NearestAttackableTargetGoal, PanicGoal,
-    PickupItemsGoal, RandomLookAroundGoal, RandomStrollGoal, RangedAttackGoal, SwellGoal,
-    TemptGoal, WakeUpFriendsGoal, WalkNavigationConfig,
+    HopKeepJumpingGoal, HopRandomDirectionGoal, HurtByTargetGoal, LeapAtTargetGoal,
+    LookAtEntityGoal, LookAtPlayerGoal, MeleeAttackGoal, MergeWithStoneGoal,
+    NearestAttackableTargetGoal, PanicGoal, PickupItemsGoal, PlaceBlockGoal, RandomLookAroundGoal,
+    RandomStrollGoal, RangedAttackGoal, SwellGoal, TakeBlockGoal, TemptGoal, WakeUpFriendsGoal,
+    WalkNavigationConfig,
 };
 use crate::entity::mob::constants::{
     BREED_CHECK_TICKS, BREED_HEAD_TURN, BREED_MAX_PARTNER_DIST, BREED_SEARCH, BREED_TOUCH_DIST,
@@ -36,7 +37,7 @@ use crate::entity::mob::constants::{
 use crate::entity::mob::events::held_item;
 use crate::entity::mob::state::{InLove, LastHurt, MateRequest};
 use crate::entity::mob::{MobArchetype, MobKind};
-use crate::entity::navigation::{NavigationScratch, WalkNavigation};
+use crate::entity::navigation::{NavigationScratch, WalkMovement, WalkNavigation, WalkWaypoint};
 use crate::registry::block::LiquidKind;
 use crate::registry::collision::Aabb;
 
@@ -70,10 +71,13 @@ pub enum Goal {
     FloatWander,
     ChargeAttack,
     LookAtEntity,
+    LeapAtTarget,
+    TakeBlock,
+    PlaceBlock,
 }
 
 impl Goal {
-    const ALL: [Goal; 27] = [
+    const ALL: [Goal; 30] = [
         Goal::Float,
         Goal::Panic,
         Goal::Breed,
@@ -101,6 +105,9 @@ impl Goal {
         Goal::FloatWander,
         Goal::ChargeAttack,
         Goal::LookAtEntity,
+        Goal::LeapAtTarget,
+        Goal::TakeBlock,
+        Goal::PlaceBlock,
     ];
 
     pub fn id(self) -> GoalId {
@@ -131,11 +138,12 @@ impl Goal {
             Goal::EquipItem => GoalControls::NONE,
             Goal::RangedAttack => GoalControls::MOVE | GoalControls::LOOK,
             Goal::AvoidMobType | Goal::MergeWithStone | Goal::Swell => GoalControls::MOVE,
-            Goal::WakeUpFriends => GoalControls::NONE,
+            Goal::WakeUpFriends | Goal::TakeBlock | Goal::PlaceBlock => GoalControls::NONE,
             Goal::HopFloat | Goal::HopKeepJumping => GoalControls::MOVE | GoalControls::JUMP,
             Goal::HopAttack | Goal::HopRandomDirection => GoalControls::LOOK,
             Goal::FloatWander => GoalControls::NONE,
             Goal::ChargeAttack => GoalControls::MOVE | GoalControls::LOOK,
+            Goal::LeapAtTarget => GoalControls::MOVE | GoalControls::JUMP,
         }
     }
 }
@@ -295,6 +303,30 @@ pub fn goal_specs(world: &World, entity: Entity, out: &mut Vec<GoalSpec>) {
             controls: goal.controls,
         });
     }
+    if let Some(goal) = entity.get::<TakeBlockGoal>() {
+        out.push(GoalSpec {
+            id: Goal::TakeBlock.id(),
+            kind: GoalKind::Normal,
+            priority: goal.priority,
+            controls: Goal::TakeBlock.controls(),
+        });
+    }
+    if let Some(goal) = entity.get::<PlaceBlockGoal>() {
+        out.push(GoalSpec {
+            id: Goal::PlaceBlock.id(),
+            kind: GoalKind::Normal,
+            priority: goal.priority,
+            controls: Goal::PlaceBlock.controls(),
+        });
+    }
+    if let Some(goal) = entity.get::<LeapAtTargetGoal>() {
+        out.push(GoalSpec {
+            id: Goal::LeapAtTarget.id(),
+            kind: GoalKind::Normal,
+            priority: goal.priority,
+            controls: goal.controls,
+        });
+    }
     if let Some(goal) = entity.get::<SwellGoal>() {
         out.push(GoalSpec {
             id: Goal::Swell.id(),
@@ -368,6 +400,8 @@ pub struct Effects {
     pub gear: super::pickup::GearWork,
     /// A silverfish merging into a block or waking its friends.
     pub silverfish: Option<super::silverfish::SilverfishWork>,
+    /// A block taken or put down.
+    pub carry: Option<super::carry::CarryWork>,
     /// The swell goal ran its second tick: the mob hisses (`fuse`).
     pub swell_hiss: bool,
     /// The `STANDING` flag changes (a stomp goal stopped while reared up).
@@ -377,6 +411,8 @@ pub struct Effects {
     /// The `CHARGING` flag changes (a vex's charge starts or ends,
     /// `super::vex`).
     pub charging: Option<bool>,
+    /// The leap goal started: the mob's velocity after this tick's travel.
+    pub leap: Option<DVec3>,
 }
 
 #[derive(Debug, Default)]
@@ -467,7 +503,7 @@ impl<'a> GoalContext<'a> {
         self.world.get::<T>(self.entity)
     }
 
-    fn eye(&self) -> DVec3 {
+    pub(super) fn eye(&self) -> DVec3 {
         self.body.feet + DVec3::Y * self.body.height
     }
 
@@ -514,6 +550,28 @@ impl<'a> GoalContext<'a> {
             return false;
         };
         self.path_to(goal)
+    }
+
+    /// [`Self::path_toward`] for a chase: a wall climber with no walk path
+    /// heads straight for `point` instead and climbs what stands in the way
+    /// (BDS 1.26.51: a spider walks straight at a player on a 3-tall block
+    /// and climbs it; decision 0061). Only the melee chase uses it.
+    pub(super) fn chase_path_toward(&mut self, point: DVec3) -> bool {
+        if self.path_toward(point) {
+            return true;
+        }
+        if !self.physics.wall_climber {
+            return false;
+        }
+        let waypoint = |feet| WalkWaypoint {
+            feet,
+            movement: WalkMovement::Walk,
+            lift_height: 0.0,
+        };
+        let staging = &mut self.states.staging.waypoints;
+        staging.clear();
+        staging.extend([waypoint(self.body.feet), waypoint(point)]);
+        true
     }
 
     pub(super) fn follow_staged(&mut self, speed_multiplier: f32) {
@@ -890,6 +948,9 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::HopKeepJumping => self.config::<HopKeepJumpingGoal>().is_some(),
             Goal::FloatWander => self.float_wander_can_start(),
             Goal::ChargeAttack => self.charge_can_start(),
+            Goal::LeapAtTarget => self.leap_can_start(),
+            Goal::TakeBlock => self.take_can_start(),
+            Goal::PlaceBlock => self.place_can_start(),
         }
     }
 
@@ -907,6 +968,9 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::HopKeepJumping => self.config::<HopKeepJumpingGoal>().is_some(),
             Goal::FloatWander => self.float_wander_can_start(),
             Goal::ChargeAttack => self.charge_can_continue(),
+            Goal::LeapAtTarget => !self.body.on_ground,
+            // Taking and placing are done the tick they start.
+            Goal::TakeBlock | Goal::PlaceBlock => false,
             Goal::Tempt => {
                 let Some(goal) = self.config::<TemptGoal>() else {
                     return false;
@@ -1055,6 +1119,8 @@ impl GoalCallbacks for GoalContext<'_> {
                 self.nav.stop(self.movement);
                 self.states.swell_ticks = 0;
             }
+            Goal::LeapAtTarget => self.leap_start(),
+            Goal::TakeBlock | Goal::PlaceBlock => {}
         }
     }
 
@@ -1069,7 +1135,10 @@ impl GoalCallbacks for GoalContext<'_> {
             | Goal::HopFloat
             | Goal::HopAttack
             | Goal::HopRandomDirection
-            | Goal::HopKeepJumping => {}
+            | Goal::HopKeepJumping
+            | Goal::LeapAtTarget
+            | Goal::TakeBlock
+            | Goal::PlaceBlock => {}
             Goal::FloatWander => self.float_wander_stop(),
             Goal::ChargeAttack => self.charge_stop(),
             Goal::FollowParent => {
@@ -1126,7 +1195,12 @@ impl GoalCallbacks for GoalContext<'_> {
                     }
                 }
             }
-            Goal::RandomStroll | Goal::FleeSun | Goal::MergeWithStone => {}
+            Goal::RandomStroll
+            | Goal::FleeSun
+            | Goal::MergeWithStone
+            | Goal::LeapAtTarget
+            | Goal::TakeBlock
+            | Goal::PlaceBlock => {}
             Goal::WakeUpFriends => self.wake_tick(),
             Goal::Swell => {
                 self.nav.stop(self.movement);

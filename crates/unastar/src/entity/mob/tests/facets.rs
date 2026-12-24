@@ -52,6 +52,9 @@ const PARCHED: &str = "minecraft:parched";
 /// `hostile::summoned_zombie_villager_is_a_v2_whose_add_actor_matches_native_summon`).
 const ZOMBIE_VILLAGER: &str = "minecraft:zombie_villager_v2";
 const SILVERFISH: &str = "minecraft:silverfish";
+const SPIDER: &str = "minecraft:spider";
+const ENDERMAN: &str = "minecraft:enderman";
+const CAVE_SPIDER: &str = "minecraft:cave_spider";
 const SLIME: &str = "minecraft:slime";
 const MAGMA_CUBE: &str = "minecraft:magma_cube";
 const CREEPER: &str = "minecraft:creeper";
@@ -334,6 +337,8 @@ fn listed_mobs_fall_and_stay_on_the_ground() {
         ZOGLIN,
         ZOMBIE_VILLAGER,
         SILVERFISH,
+        SPIDER,
+        CAVE_SPIDER,
     ] {
         let mut a = floor(1, Difficulty::Normal, GameMode::Creative);
         let mob = a.adult(identifier, DVec3::new(0.5, 70.0, 0.5));
@@ -461,6 +466,8 @@ fn overlapping_listed_mobs_push_each_other_apart() {
         ZOGLIN,
         ZOMBIE_VILLAGER,
         SILVERFISH,
+        SPIDER,
+        CAVE_SPIDER,
     ] {
         let mut a = floor(7, Difficulty::Normal, GameMode::Creative);
         let first = a.adult(identifier, DVec3::new(0.4, SURFACE, 0.5));
@@ -605,6 +612,9 @@ fn listed_mobs_despawn_far_from_players_and_stay_near_them() {
         ZOGLIN,
         ZOMBIE_VILLAGER,
         SILVERFISH,
+        SPIDER,
+        CAVE_SPIDER,
+        ENDERMAN,
         SLIME,
         MAGMA_CUBE,
     ] {
@@ -624,7 +634,7 @@ fn listed_mobs_despawn_far_from_players_and_stay_near_them() {
 /// definition gives it, and not for a family it lacks.
 #[test]
 fn listed_mobs_belong_to_their_authored_families() {
-    let cases: [(&str, &[&str], &str); 14] = [
+    let cases: [(&str, &[&str], &str); 17] = [
         (CREEPER, &["creeper", "monster", "mob"], "undead"),
         (SKELETON, &["skeleton", "undead", "monster", "mob"], "stray"),
         (
@@ -677,6 +687,13 @@ fn listed_mobs_belong_to_their_authored_families() {
             &["silverfish", "monster", "mob", "arthropod"],
             "undead",
         ),
+        (SPIDER, &["spider", "monster", "mob", "arthropod"], "undead"),
+        (ENDERMAN, &["enderman", "monster", "mob"], "undead"),
+        (
+            CAVE_SPIDER,
+            &["cavespider", "monster", "arthropod", "mob"],
+            "spider",
+        ),
         (SLIME, &["slime", "monster", "mob"], "magmacube"),
         (MAGMA_CUBE, &["magmacube", "monster", "mob"], "slime"),
     ];
@@ -706,7 +723,7 @@ fn listed_mobs_belong_to_their_authored_families() {
 fn listed_mobs_drop_their_loot_and_experience_when_killed_by_a_player() {
     // The stray, bogged and parched also drop a tipped arrow on a player
     // kill (`set_potion`), which loot does not implement.
-    let cases: [(&str, &[&str], Option<&str>, u32); 9] = [
+    let cases: [(&str, &[&str], Option<&str>, u32); 12] = [
         // The music discs need a skeleton kill (`killed_by_entity`).
         (
             CREEPER,
@@ -759,7 +776,25 @@ fn listed_mobs_drop_their_loot_and_experience_when_killed_by_a_player() {
             5,
         ),
         (ENDERMITE, &[], None, 3),
+        (
+            ENDERMAN,
+            &["minecraft:ender_pearl"],
+            Some("minecraft:ender_pearl"),
+            5,
+        ),
         (SILVERFISH, &[], None, 5),
+        (
+            SPIDER,
+            &["minecraft:string", "minecraft:spider_eye"],
+            Some("minecraft:string"),
+            5,
+        ),
+        (
+            CAVE_SPIDER,
+            &["minecraft:string", "minecraft:spider_eye"],
+            Some("minecraft:string"),
+            5,
+        ),
         (
             ZOMBIE_PIGMAN,
             &[
@@ -813,6 +848,8 @@ fn listed_mobs_standing_in_lava_are_hurt_by_it() {
         PARCHED,
         CREEPER,
         SILVERFISH,
+        SPIDER,
+        CAVE_SPIDER,
     ] {
         let mut a = floor(21, Difficulty::Normal, GameMode::Creative);
         let mob = a.adult(identifier, DVec3::new(0.5, SURFACE, 0.5));
@@ -889,6 +926,7 @@ fn listed_hostile_mobs_target_and_hit_a_survival_player() {
         ZOGLIN,
         ZOMBIE_VILLAGER,
         SILVERFISH,
+        SPIDER,
     ] {
         let mut a = floor(23, Difficulty::Normal, GameMode::Survival);
         tough_player(&mut a);
@@ -921,6 +959,8 @@ fn listed_hostile_mobs_ignore_creative_players() {
         ZOGLIN,
         ZOMBIE_VILLAGER,
         SILVERFISH,
+        SPIDER,
+        CAVE_SPIDER,
         SLIME,
         MAGMA_CUBE,
         CREEPER,

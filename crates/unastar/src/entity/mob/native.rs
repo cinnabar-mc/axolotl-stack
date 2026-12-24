@@ -40,6 +40,10 @@ pub struct NativeTraits {
     /// The class rolls a follow-range bonus at spawn and saves its
     /// `minecraft:follow_range` (`mob::attributes::FollowRange`).
     pub follow_range_bonus: bool,
+    /// The class sends the deprecated carried-block actor data, always air
+    /// (the enderman: BDS 1.26.51's summon carries air's network hash, and a
+    /// taken block shows as the main-hand item instead).
+    pub carried_block_data: bool,
     /// The `VARIANT` actor data the class starts with, if it sets one: the
     /// native skeleton classes number their kind there (skeleton 0, wither
     /// skeleton 1, stray 2, bogged 3, parched 4) although their definitions
@@ -141,6 +145,7 @@ impl NativeTraits {
             None
         };
         let follow_range_bonus = zombie_bonuses;
+        let carried_block_data = matches!(actor_type, ActorType::Enderman);
         let variant = skeleton_kind(actor_type);
         let bat = match actor_type {
             ActorType::Bat => Some(BatClass {
@@ -182,6 +187,7 @@ impl NativeTraits {
                 aux_value,
                 knockback_resistance_bonus,
                 follow_range_bonus,
+                carried_block_data,
                 variant,
                 slime,
                 flight_vertical_factor,
@@ -202,6 +208,7 @@ impl NativeTraits {
                 aux_value,
                 knockback_resistance_bonus,
                 follow_range_bonus,
+                carried_block_data,
                 variant,
                 slime,
                 flight_vertical_factor,

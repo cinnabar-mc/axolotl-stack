@@ -11,12 +11,15 @@
 
 mod avoid;
 mod break_door;
+pub(crate) mod carry;
+mod climb;
 mod control;
 mod eat_block;
 mod flee_sun;
 pub mod fly;
 mod goals;
 pub mod hop;
+mod leap;
 mod melee;
 mod nearby;
 mod path;
@@ -27,13 +30,14 @@ pub mod sensing;
 pub mod silverfish;
 mod targeting;
 
-pub(crate) use targeting::Candidate;
+pub(crate) use targeting::{Candidate, untargetable_player};
 
 #[cfg(test)]
 mod tests;
 pub mod vex;
 
 pub(crate) use self::break_door::stop_breaking_doors;
+pub use self::climb::sync_wall_climbing;
 pub use self::melee::{StompClock, StompStep, tick_stomp_attacks};
 pub use self::path::PathBlockTable;
 pub use self::vex::tick_charge_hits;
@@ -139,6 +143,8 @@ struct Deferred {
     target_changes: Vec<TargetChange>,
     /// Silverfish merging into blocks and waking their friends.
     silverfish: Vec<(Entity, silverfish::SilverfishWork)>,
+    /// Blocks taken and put down.
+    carry: Vec<(Entity, carry::CarryWork)>,
 }
 
 type BrainQuery = (Entity, Ref<'static, DefinitionState>, Has<Dead>);
@@ -245,6 +251,9 @@ pub fn tick_mob_ai(
     }
     for (entity, work) in deferred.silverfish.drain(..) {
         super::life::infested::finish(world, entity, work);
+    }
+    for (entity, work) in deferred.carry.drain(..) {
+        carry::finish(world, entity, work);
     }
     for change in deferred.target_changes.drain(..) {
         fire_target_trigger(world, change);
@@ -524,6 +533,8 @@ fn think(
         living_block_friction(world, feet),
         velocity,
     );
+    // A leap replaces the velocity the travel step made.
+    let velocity = effects.leap.take().unwrap_or(velocity);
     Some(Output {
         yaw,
         head_yaw,
@@ -682,6 +693,9 @@ fn apply(world: &mut World, entity: Entity, output: Output, deferred: &mut Defer
     if let Some(work) = effects.silverfish {
         deferred.silverfish.push((entity, work));
     }
+    if let Some(work) = effects.carry {
+        deferred.carry.push((entity, work));
+    }
     if effects.swell_hiss
         && let Some(head) = super::life::anger::head(world, entity)
     {
@@ -824,6 +838,11 @@ fn warn_of_target(world: &mut World, mob: Entity) {
 pub(crate) fn target_centre(world: &World, actor: Entity) -> Option<DVec3> {
     targeting::Candidate::of(world, actor)
         .map(|candidate| (candidate.aabb.min + candidate.aabb.max) / 2.0)
+}
+
+/// The feet of a living target's box; `None` for a dead or missing actor.
+pub(crate) fn target_feet(world: &World, actor: Entity) -> Option<DVec3> {
+    targeting::Candidate::of(world, actor).map(|candidate| candidate.aabb.feet())
 }
 
 pub(crate) fn wire_actor_id(world: &World, actor: Entity) -> i64 {

@@ -54,6 +54,54 @@ A sensor trigger authored without an event (vanilla's `{}` in the creeper's forc
 
 Evidence: crates/unastar/src/entity/mob/components/sensors.rs (`compile_target_nearby`), crates/unastar/src/entity/mob/tests/creeper.rs (test `the_forced_groups_switch_the_sensor_off`)
 
+### Requirement: A wall climber climbs its blocked moves
+A body with `navigation.climb` SHALL keep whether its last move was blocked horizontally and show it as the `WALLCLIMBING` actor flag. A blocked move made while that state was already set MUST leave the body rising at the climb speed, with no gravity or drag that tick. A climber chasing its target whose walk path search fails SHALL head straight for the target.
+
+#### Scenario: A spider walks into a 3-tall block
+- **WHEN** a spider walking west is first blocked by the block
+- **THEN** it shows `WALLCLIMBING` that tick, rises 0.2 a tick from the next blocked tick, and lands on the block
+
+Evidence: crates/unastar/src/entity/systems/physics.rs (`step_body_with_effects`), crates/unastar/src/entity/mob/ai/climb.rs, crates/unastar/src/entity/mob/tests/spider.rs (tests `a_spider_climbs_a_wall_as_on_bds`, `a_spider_chasing_the_player_climbs_onto_its_block`)
+
+### Requirement: Boxes within a rounding error of a block touch it
+Collision clipping SHALL treat a moving box that overlaps a block's box by less than 1e-7 on an axis as touching that face, so a box pressed against a wall is stopped at the face instead of moving through it.
+
+#### Scenario: A spider pressed against a wall
+- **WHEN** a spider's box rests a rounding error inside a wall and it walks into it again
+- **THEN** its horizontal move is blocked
+
+Evidence: crates/unastar/src/registry/collision.rs (`CLIP_EPSILON`), crates/unastar/src/entity/mob/tests/spider.rs (test `a_spider_climbs_a_wall_as_on_bds`)
+
+### Requirement: A teleport lands only where the mob fits
+A teleport attempt SHALL drop its target onto the first block below it that has a collision box
+and SHALL move the mob there only when its box then collides with no block and touches no liquid.
+A failed attempt MUST leave the mob where it was and send nothing.
+
+#### Scenario: A target inside the ground
+- **WHEN** an enderman on a superflat draws a target below the surface
+- **THEN** the attempt fails and the enderman stays
+
+#### Scenario: A target over water
+- **WHEN** the target drops onto water
+- **THEN** the attempt fails
+
+Evidence: crates/unastar/src/entity/mob/life/teleport.rs (`landing`), crates/unastar/src/entity/mob/tests/enderman.rs (tests `an_enderman_tries_one_teleport_in_its_spawn_tick_as_on_bds`, `an_enderman_never_lands_in_water_as_on_bds`)
+
+### Requirement: A dodged projectile flies on
+A projectile about to hit a mob with `teleports_on_projectile_hit` SHALL let the mob make
+teleport attempts first; when one lands, the projectile MUST NOT hit the mob and keeps flying.
+When none lands, the hit goes through.
+
+#### Scenario: An arrow at an enderman in the open
+- **WHEN** an arrow reaches an enderman that can teleport
+- **THEN** the enderman teleports, takes no damage, and the arrow flies on
+
+#### Scenario: An arrow at a sealed enderman
+- **WHEN** no teleport can land
+- **THEN** the arrow hits it
+
+Evidence: crates/unastar/src/entity/projectile/flight.rs, crates/unastar/src/entity/mob/life/teleport.rs (`dodge_projectile`), crates/unastar/src/entity/mob/tests/enderman.rs (test `arrows_make_the_enderman_teleport_as_on_bds`)
+
 ### Requirement: A hopping mob moves only through its hop control
 A mob with `minecraft:movement.jump` SHALL never follow a path: its goals only set the yaw it
 wants and whether it moves, and the hop control turns it, counts its hop delay down on the
