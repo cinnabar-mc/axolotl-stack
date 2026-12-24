@@ -44,6 +44,8 @@ mod place_sounds;
 mod placement;
 #[cfg(test)]
 mod placement_capture_tests;
+#[cfg(test)]
+mod placement_item_tests;
 mod plugins;
 pub(crate) mod random_ticks;
 pub(crate) mod redstone;

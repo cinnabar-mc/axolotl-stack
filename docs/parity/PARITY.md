@@ -15,7 +15,7 @@ Each domain's first line is its headline: the rows its family table, gap list an
 | [Entities](#entities): actor rows (summon and replication) | 137 | 98 | 2 | 3 | 30 | 4 | 24.8% |
 | Entities: behaviour sub-rows (components, spawn rules) | 4082 | 905 | 2579 | 439 | 113 | 46 | 13.7% |
 | [Blocks](#blocks) | 1477 | 0 | 408 | 511 | 391 | 167 | 68.9% |
-| [Items](#items): behaviour sub-rows (food, durability, placement, ...) | 2347 | 99 | 832 | 619 | 620 | 177 | 57.1% |
+| [Items](#items): behaviour sub-rows (food, durability, placement, ...) | 2347 | 71 | 266 | 1050 | 765 | 195 | 84.3% |
 | Items: registered (exists in the registry, no behaviour) | 2076 | 0 | 0 | 2076 | 0 | 0 | 100.0% |
 | [Commands](#commands) | 82 | 1 | 38 | 2 | 40 | 1 | 51.9% |
 | [Protocol](#protocol) | 231 | 112 | 33 | 40 | 31 | 15 | 32.9% |
@@ -65,11 +65,11 @@ Add a `[[claim]]` to [claims.toml](claims.toml) in your first pull request for t
 | Liquids: water and lava flow, mixing, the liquid layer | lane LIQUIDS | 2026-11-11 | 5 |
 | Workstation blocks | lane ITEMS | 2026-10-29 | 10 |
 
-**Items**: 0 open rows free, 931 claimed.
+**Items**: 0 open rows free, 337 claimed.
 
 | Claimed area | Claimed by | Since | Open |
 |---|---|---|---:|
-| Item use | lane ITEMS | 2026-10-29 | 931 |
+| Item use | lane ITEMS | 2026-10-29 | 337 |
 
 **Commands**: 0 open rows free, 39 claimed.
 
@@ -413,11 +413,11 @@ The family table and gaps below count sub-rows; top-level rows are counted in th
 | Family | Rows | Missing | Partial | Done | Verified | N/A | Done+verified |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | armour_wearables | 90 | 0 | 2 | 1 | 87 | 0 | 97.8% |
-| block_items | 1568 | 24 | 680 | 614 | 203 | 47 | 53.7% |
+| block_items | 1568 | 0 | 125 | 1042 | 336 | 65 | 91.7% |
 | buckets | 9 | 3 | 2 | 0 | 4 | 0 | 44.4% |
 | education | 121 | 0 | 0 | 0 | 0 | 121 | n/a |
 | entity_placers | 57 | 31 | 0 | 0 | 24 | 2 | 43.6% |
-| food | 46 | 4 | 4 | 0 | 37 | 1 | 82.2% |
+| food | 46 | 0 | 4 | 0 | 41 | 1 | 91.1% |
 | materials_misc | 40 | 0 | 0 | 0 | 40 | 0 | 100.0% |
 | melee_weapons | 17 | 0 | 1 | 0 | 16 | 0 | 94.1% |
 | other_tools | 1 | 0 | 0 | 0 | 1 | 0 | 100.0% |
@@ -425,13 +425,13 @@ The family table and gaps below count sub-rows; top-level rows are counted in th
 | ranged_weapons | 8 | 0 | 2 | 2 | 4 | 0 | 75.0% |
 | spawn_eggs | 91 | 0 | 85 | 1 | 4 | 1 | 5.6% |
 | throwables | 16 | 6 | 2 | 0 | 8 | 0 | 50.0% |
-| tools | 280 | 31 | 54 | 1 | 190 | 4 | 69.2% |
+| tools | 280 | 31 | 43 | 4 | 198 | 4 | 73.2% |
 
 Sub-rows by facet, most incomplete first (25 of 25):
 
 | Facet | Rows | Missing | Partial | Done | Verified | N/A | Done+verified |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| block_placer | 1504 | 28 | 692 | 615 | 0 | 169 | 46.1% |
+| block_placer | 1504 | 0 | 126 | 1046 | 145 | 187 | 90.4% |
 | spawn_egg | 91 | 0 | 85 | 1 | 4 | 1 | 5.6% |
 | durability | 83 | 3 | 30 | 2 | 46 | 2 | 59.3% |
 | entity_placer | 33 | 31 | 0 | 0 | 0 | 2 | 0.0% |
@@ -466,13 +466,12 @@ Sub-rows by facet, most incomplete first (25 of 25):
 
 **block_items**
 
-- `minecraft:acacia_pressure_plate/block_placer`, `minecraft:acacia_sapling/block_placer`, `minecraft:allium/block_placer`, `minecraft:anvil/block_placer`, `minecraft:azure_bluet/block_placer`, `minecraft:bamboo_pressure_plate/block_placer`, `minecraft:bamboo_sapling/block_placer`, `minecraft:birch_pressure_plate/block_placer`, `minecraft:birch_sapling/block_placer`, `minecraft:black_candle/block_placer`, `minecraft:black_candle_cake/block_placer`, `minecraft:black_carpet/block_placer` and 210 more: non-cube block: support and attachment rules are not checked and its placement has no test
-- `minecraft:acacia_stairs/block_placer`, `minecraft:andesite_stairs/block_placer`, `minecraft:bamboo_mosaic_stairs/block_placer`, `minecraft:bamboo_stairs/block_placer`, `minecraft:birch_stairs/block_placer`, `minecraft:black_concrete_stairs/block_placer`, `minecraft:black_wool_stairs/block_placer`, `minecraft:blackstone_stairs/block_placer`, `minecraft:blue_concrete_stairs/block_placer`, `minecraft:blue_wool_stairs/block_placer`, `minecraft:brick_stairs/block_placer`, `minecraft:brown_concrete_stairs/block_placer` and 85 more: stair corner shape from neighbouring stairs is not set
-- `minecraft:acacia_button/block_placer`, `minecraft:acacia_wall_sign/block_placer`, `minecraft:bamboo_button/block_placer`, `minecraft:bamboo_wall_sign/block_placer`, `minecraft:birch_button/block_placer`, `minecraft:birch_wall_sign/block_placer`, `minecraft:black_glazed_terracotta/block_placer`, `minecraft:blue_glazed_terracotta/block_placer`, `minecraft:brown_glazed_terracotta/block_placer`, `minecraft:chain_command_block/block_placer`, `minecraft:cherry_button/block_placer`, `minecraft:cherry_wall_sign/block_placer` and 56 more: facing_direction is not set from the click or look
-- `minecraft:acacia_fence/block_placer`, `minecraft:bamboo_fence/block_placer`, `minecraft:birch_fence/block_placer`, `minecraft:black_stained_glass_pane/block_placer`, `minecraft:blue_stained_glass_pane/block_placer`, `minecraft:brown_stained_glass_pane/block_placer`, `minecraft:cherry_fence/block_placer`, `minecraft:copper_bars/block_placer`, `minecraft:crimson_fence/block_placer`, `minecraft:cyan_stained_glass_pane/block_placer`, `minecraft:dark_oak_fence/block_placer`, `minecraft:exposed_copper_bars/block_placer` and 29 more: placed with the first palette state: connection_east, connection_north, connection_south, connection_west not set from the click
-- `minecraft:andesite_wall/block_placer`, `minecraft:blackstone_wall/block_placer`, `minecraft:border_block/block_placer`, `minecraft:brick_wall/block_placer`, `minecraft:cinnabar_brick_wall/block_placer`, `minecraft:cinnabar_wall/block_placer`, `minecraft:cobbled_deepslate_wall/block_placer`, `minecraft:cobblestone_wall/block_placer`, `minecraft:deepslate_brick_wall/block_placer`, `minecraft:deepslate_tile_wall/block_placer`, `minecraft:diorite_wall/block_placer`, `minecraft:end_stone_brick_wall/block_placer` and 21 more: placed with the first palette state: wall_connection_type_east, wall_connection_type_north, wall_connection_type_south, wall_connection_type_west, wall_post_bit not set from the click
-- 219 more partial rows with other gaps (see [items.toml](items.toml))
-- missing: `minecraft:beetroot_seeds/block_placer`, `minecraft:item.bed/block_placer`, `minecraft:item.beetroot/block_placer`, `minecraft:item.brewing_stand/block_placer`, `minecraft:item.cake/block_placer`, `minecraft:item.camera/block_placer`, `minecraft:item.campfire/block_placer`, `minecraft:item.cauldron/block_placer`, `minecraft:item.flower_pot/block_placer`, `minecraft:item.frame/block_placer`, `minecraft:item.glow_frame/block_placer`, `minecraft:item.hopper/block_placer` and 12 more
+- `minecraft:acacia_standing_sign/block_placer`, `minecraft:acacia_wall_sign/block_placer`, `minecraft:bamboo_sapling/block_placer`, `minecraft:bamboo_standing_sign/block_placer`, `minecraft:bamboo_wall_sign/block_placer`, `minecraft:birch_standing_sign/block_placer`, `minecraft:birch_wall_sign/block_placer`, `minecraft:black_candle_cake/block_placer`, `minecraft:blue_candle_cake/block_placer`, `minecraft:brain_coral_wall_fan/block_placer`, `minecraft:brown_candle_cake/block_placer`, `minecraft:bubble_column/block_placer` and 73 more: BDS 1.26.51 does not give this item (`not_given` in crates/unastar-data/data/measured/item_blocks.json), so no click with it can be captured and what it would place is not known
+- `minecraft:black_shulker_box/block_placer`, `minecraft:blue_shulker_box/block_placer`, `minecraft:brown_shulker_box/block_placer`, `minecraft:cyan_shulker_box/block_placer`, `minecraft:gray_shulker_box/block_placer`, `minecraft:green_shulker_box/block_placer`, `minecraft:light_blue_shulker_box/block_placer`, `minecraft:light_gray_shulker_box/block_placer`, `minecraft:lime_shulker_box/block_placer`, `minecraft:magenta_shulker_box/block_placer`, `minecraft:orange_shulker_box/block_placer`, `minecraft:pink_shulker_box/block_placer` and 5 more: the stack's stored contents are not carried into the placed shulker box
+- `minecraft:copper_torch/block_placer`, `minecraft:redstone_torch/block_placer`, `minecraft:soul_torch/block_placer`, `minecraft:torch/block_placer`: only clicks on stone are captured (a click under a block is refused): what BDS does with a torch clicked on a face that cannot hold it is not measured, ours is refused
+- `minecraft:chain_command_block/block_placer`, `minecraft:command_block/block_placer`, `minecraft:repeating_command_block/block_placer`: always stored facing down, the state BDS describes its stack with; which way a click turns it and who may place it is not captured
+- `minecraft:brown_mushroom/block_placer`, `minecraft:red_mushroom/block_placer`: placed on any block; BDS refuses it in daylight on all but mycelium, podzol and nylium, and there are no light levels here
+- 14 more partial rows with other gaps (see [items.toml](items.toml))
 
 **buckets**
 
@@ -488,7 +487,6 @@ Sub-rows by facet, most incomplete first (25 of 25):
 
 - `minecraft:chicken/food`, `minecraft:poisonous_potato/food`, `minecraft:rotten_flesh/food`: the effect chance itself is not compared with BDS
 - `minecraft:chorus_fruit/food`: the teleport landing spot is not compared with BDS
-- missing: `minecraft:carrot/block_placer`, `minecraft:glow_berries/block_placer`, `minecraft:potato/block_placer`, `minecraft:sweet_berries/block_placer`
 
 **melee_weapons**
 
@@ -517,12 +515,24 @@ Sub-rows by facet, most incomplete first (25 of 25):
 **tools**
 
 - `minecraft:copper_axe/durability`, `minecraft:copper_hoe/durability`, `minecraft:copper_shovel/durability`, `minecraft:diamond_axe/durability`, `minecraft:diamond_hoe/durability`, `minecraft:diamond_shovel/durability`, `minecraft:golden_axe/durability`, `minecraft:golden_hoe/durability`, `minecraft:golden_shovel/durability`, `minecraft:iron_axe/durability`, `minecraft:iron_hoe/durability`, `minecraft:iron_shovel/durability` and 9 more: wear from use on blocks (tilling, stripping, making paths) is not measured
-- `minecraft:brewing_stand/block_placer`, `minecraft:cake/block_placer`, `minecraft:campfire/block_placer`, `minecraft:cauldron/block_placer`, `minecraft:flower_pot/block_placer`, `minecraft:kelp/block_placer`, `minecraft:nether_sprouts/block_placer`, `minecraft:red_shrub/block_placer`, `minecraft:shelf_mushroom/block_placer`, `minecraft:soul_campfire/block_placer`: non-cube block: support and attachment rules are not checked and its placement has no test
 - `minecraft:copper_spear/durability`, `minecraft:diamond_spear/durability`, `minecraft:golden_spear/durability`, `minecraft:iron_spear/durability`, `minecraft:netherite_spear/durability`, `minecraft:stone_spear/durability`, `minecraft:wooden_spear/durability`: the charge attack is not implemented; whether a jab that hits nothing wears the spear is not measured
 - `minecraft:copper_spear/kinetic_weapon`, `minecraft:diamond_spear/kinetic_weapon`, `minecraft:golden_spear/kinetic_weapon`, `minecraft:iron_spear/kinetic_weapon`, `minecraft:netherite_spear/kinetic_weapon`, `minecraft:stone_spear/kinetic_weapon`, `minecraft:wooden_spear/kinetic_weapon`: the charge is not implemented: no kinetic damage, knockback or dismount from the relative speed while the spear is held
 - `minecraft:copper_spear/piercing_weapon`, `minecraft:diamond_spear/piercing_weapon`, `minecraft:golden_spear/piercing_weapon`, `minecraft:iron_spear/piercing_weapon`, `minecraft:netherite_spear/piercing_weapon`, `minecraft:stone_spear/piercing_weapon`, `minecraft:wooden_spear/piercing_weapon`: a jab that hits several entities in a line is not implemented: BDS damaged only the hit target, never the entities behind it, in every form the scripted client sent a jab (UseAsAttack alone or packed into the input, a hit with the camera orientation, three hits in one input); what the vanilla client sends for a piercing jab is not captured
-- 2 more partial rows with other gaps (see [items.toml](items.toml))
+- `minecraft:kelp/block_placer`: refused on dry stone as BDS refuses it, but no click placing it in water is captured, nor the age it gets
 - missing: `minecraft:black_bundle/bundle`, `minecraft:blue_bundle/bundle`, `minecraft:brown_bundle/bundle`, `minecraft:brush/brush`, `minecraft:brush/durability`, `minecraft:bundle/bundle`, `minecraft:carrot_on_a_stick/durability`, `minecraft:copper_spear/repairable`, `minecraft:cyan_bundle/bundle`, `minecraft:diamond_spear/repairable`, `minecraft:golden_spear/repairable`, `minecraft:gray_bundle/bundle` and 19 more
+
+### Items provisional values
+
+Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it and clears the way to `verified`.
+
+- any survival player may place it; what BDS answers is not captured: `minecraft:structure_block/block_placer`
+- faces the player, as most captured blocks do; no click with a fence gate is captured: `minecraft:acacia_fence_gate/block_placer`, `minecraft:bamboo_fence_gate/block_placer`, `minecraft:birch_fence_gate/block_placer`, `minecraft:cherry_fence_gate/block_placer`, `minecraft:crimson_fence_gate/block_placer`, `minecraft:dark_oak_fence_gate/block_placer`, `minecraft:fence_gate/block_placer`, `minecraft:jungle_fence_gate/block_placer`, `minecraft:mangrove_fence_gate/block_placer`, `minecraft:pale_oak_fence_gate/block_placer`, `minecraft:poplar_fence_gate/block_placer`, `minecraft:spruce_fence_gate/block_placer` and 1 more
+- faces the player, up or down when the player looks steeply; no click with it is captured: `minecraft:barrel/block_placer`, `minecraft:dispenser/block_placer`, `minecraft:dropper/block_placer`
+- faces the player; no click with it is captured: `minecraft:dried_ghast/block_placer`, `minecraft:stonecutter_block/block_placer`, `minecraft:vault/block_placer`
+- its arms and post follow the rule measured on walls; the wall sweeps leave the border block out: `minecraft:border_block/block_placer`
+- placed at age 0; BDS gives placed cave vines a random age, and weeping vines were not captured: `minecraft:weeping_vines/block_placer`
+- placed beside solid blocks too; whether BDS refuses that is not measured: `minecraft:cactus/block_placer`
+- with no rail beside it, it lies north-south whichever way the player looks; no click with a rail is captured: `minecraft:activator_rail/block_placer`, `minecraft:detector_rail/block_placer`, `minecraft:golden_rail/block_placer`, `minecraft:rail/block_placer`
 
 ## Commands
 

@@ -381,10 +381,31 @@ fn upper_half(input: &PlacementInput) -> bool {
     }
 }
 
+/// The state `block` is placed with before the click sets anything: the one
+/// BDS describes its item's stack with (`item_blocks.json`: a big dripleaf's
+/// head, `hanging` suspicious sand), which every captured placement agrees
+/// with, else its first state. Pointed dripstone, sulfur spikes and small
+/// dripleaves describe one of the two forms a click chooses between, and no
+/// click of them is measured: they keep the first state.
+fn unclicked_state(registry: &BlockRegistry, block: &BlockEntry) -> u32 {
+    match block.string_id.as_str() {
+        "minecraft:pointed_dripstone"
+        | "minecraft:sulfur_spike"
+        | "minecraft:small_dripleaf_block" => block.default_state_id,
+        id => crate::registry::item::item_block_state(registry, id)
+            .filter(|state| (block.min_state_id..=block.max_state_id).contains(state))
+            .unwrap_or(block.default_state_id),
+    }
+}
+
 /// State of `block` placed by `input`, or `None` when the block cannot go
 /// on that face (torches and ladders under blocks).
-fn placed_state(block: &BlockEntry, input: &PlacementInput) -> Option<u32> {
-    let mut state = block.default_state_id;
+fn placed_state(
+    registry: &BlockRegistry,
+    block: &BlockEntry,
+    input: &PlacementInput,
+) -> Option<u32> {
+    let mut state = unclicked_state(registry, block);
     let looking = Horizontal::from_yaw(input.yaw);
     if block.state_value(state, "pillar_axis").is_some() {
         let axis = match input.face {
@@ -1076,7 +1097,7 @@ pub fn resolve_placement(
         Some(dead) if !is_water(registry, target, target_state) => dead,
         _ => held,
     };
-    let mut state = placed_state(held, input)?;
+    let mut state = placed_state(registry, held, input)?;
     // A sea pickle out of water is placed dead.
     if held.string_id == "minecraft:sea_pickle" && !is_water(registry, target, target_state) {
         state = set(held, state, "dead_bit", StateValue::Byte(1));
