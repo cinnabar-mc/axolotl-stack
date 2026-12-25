@@ -55,7 +55,7 @@ documents and still appear in code comments and research docs; the table maps th
 | [0042](0042-one-effect-system-for-mobs-and-players.md) | One status effect system for mobs and players | 2026-11-11 | accepted | |
 | [0044](0044-send-pre-start-game-roster-packets-before-start-game.md) | Send the roster packets BDS sends before StartGame before it | 2026-11-11 | accepted | |
 | [0045](0045-apply-client-packets-in-bds-network-and-player-passes.md) | Apply client packets in BDS's network pass and player pass | 2026-11-11 | accepted | |
-| [0046](0046-resolve-a-pvp-hit-with-the-attacker-state-passed-in.md) | Resolve a PvP hit with the attacker's state passed in, from before its first input of the tick | 2026-11-11 | superseded by 0154 | |
+| [0046](0046-resolve-a-pvp-hit-with-the-attacker-state-passed-in.md) | Resolve a PvP hit with the attacker's state passed in, from before its first input of the tick | 2026-11-11 | superseded by 0155 | |
 | [0048](0048-write-item-nbt-in-bds-key-order.md) | Write item NBT in BDS's key order | 2026-11-12 | proposed | |
 | [0050](0050-move-pistons-from-the-circuit-update.md) | Move pistons from the circuit update, with measured per-block movement | 2026-11-11 | proposed | |
 | [0051](0051-tick-liquids-per-chunk-in-a-random-chunk-order.md) | Tick liquids per chunk in a random chunk order | 2026-11-11 | proposed | |
@@ -120,6 +120,6 @@ documents and still appear in code comments and research docs; the table maps th
 | [0151](0151-let-each-chunk-finish-its-block-work-before-the-next.md) | Let each chunk finish its block work before the next one starts, in one order all kinds of work share | 2026-12-25 | proposed | |
 | [0152](0152-number-the-blocks-of-packs-beside-the-vanilla-palette.md) | Number the blocks of packs beside the vanilla palette, and keep what no pack defines | 2026-12-25 | proposed | |
 | [0153](0153-keep-villages-in-the-records-of-bds-too.md) | Keep villages in the records of BDS too, beside what their villagers carry | 2026-12-25 | proposed | |
-| [0154](0154-count-a-hurt-window-from-when-attacks-are-carried-out.md) | Count a hurt window between the ticks attacks are carried out in | 2026-12-25 | proposed | supersedes 0046 |
+| [0155](0155-count-a-hurt-window-from-when-attacks-are-carried-out.md) | Count a hurt window between the ticks attacks are carried out in | 2026-12-25 | proposed | supersedes 0046 |
 
 Proposed records await the owner's approval; their work is an open OpenSpec change anyone can pick up.

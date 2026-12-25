@@ -262,6 +262,7 @@ impl Room {
     /// One server tick, then what the plugin manager does with its events when
     /// no plugin objects: blocks break and are placed.
     fn tick(&mut self) {
+        crate::server::game::test_support::end_turns(&mut self.server);
         self.server.tick();
         let world = self.server.ecs.world_mut();
         let events = world.resource_mut::<EventBuffer>().drain();

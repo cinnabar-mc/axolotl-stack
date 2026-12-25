@@ -104,7 +104,7 @@ pub enum Arrived<P> {
     /// Queued (an input) or held (an action waiting for the next input).
     Queued,
     /// Over [`MAX_HELD_ACTIONS`]: never applied.
-    Dropped,
+    Dropped(P),
 }
 
 /// One player's packets between arrival and the player pass. Kept on the player's entity,
@@ -129,7 +129,9 @@ impl<P> PlayerQueue<P> {
     pub fn arrive(&mut self, timing: Timing, packet: P) -> Arrived<P> {
         match timing {
             Timing::OnArrival | Timing::Unmeasured => Arrived::Apply(packet),
-            Timing::WithNextInput if self.held.len() >= MAX_HELD_ACTIONS => Arrived::Dropped,
+            Timing::WithNextInput if self.held.len() >= MAX_HELD_ACTIONS => {
+                Arrived::Dropped(packet)
+            }
             Timing::WithNextInput => {
                 self.held.push(packet);
                 Arrived::Queued
@@ -150,16 +152,13 @@ impl<P> PlayerQueue<P> {
         self.inputs.pop_front()
     }
 
-    /// Of the actions that wait for an input that has not arrived, only those stay that
-    /// `keep` says.
-    pub fn keep_held(&mut self, keep: impl FnMut(&P) -> bool) {
-        self.held.retain(keep);
-    }
-
-    /// Takes the actions out that wait for an input that has not arrived.
-    #[cfg(test)]
-    pub fn take_held(&mut self) -> Vec<P> {
-        std::mem::take(&mut self.held)
+    /// Takes the actions out that wait for an input that has not arrived, but for those
+    /// `keep` says stay.
+    pub fn drop_held(&mut self, keep: impl FnMut(&P) -> bool) -> Vec<P> {
+        let held = std::mem::take(&mut self.held);
+        let (kept, dropped) = held.into_iter().partition(keep);
+        self.held = kept;
+        dropped
     }
 
     /// Actions held for an input that has not arrived yet.

@@ -21,7 +21,6 @@ use crate::entity::EntityRandom;
 use crate::entity::components::{GameMode, MainInventory, PlayerSession};
 use crate::entity::systems::BlockSource;
 use crate::registry::BlockRegistry;
-use crate::server::game::packet_apply::WaitForInputs;
 use crate::server::game::{GameServer, PlayerSpawnData, ServerConfig};
 
 /// Where every trial starts (`tools/bds-sweep/pvp_race_scripts.py`).
@@ -69,7 +68,6 @@ fn arena(race: &Fixture, sent: &[Sent]) -> Arena {
         ..ServerConfig::default()
     });
     let world = server.ecs.world_mut();
-    world.insert_resource(WaitForInputs);
     world.insert_resource(EntityRandom::seeded(5));
     world
         .resource_mut::<crate::world::rules::GameRules>()

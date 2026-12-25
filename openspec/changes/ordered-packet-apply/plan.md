@@ -47,8 +47,15 @@ come along.
 - **Memory.** 64 actions, without the item data their client named, for at most 600 ticks.
 - **Items.** None moves before its action is carried out, so none is lost with a queue.
 
+## What a client is told
+
+A client shows what it does before the server has said a word. When an action is dropped, its client
+gets the truth back: the block and its neighbours where it clicked, its inventory, the slot that is
+selected. After half a minute without an input that happens at once; a client over the limit of 64
+gets it with its next input, so a flood without inputs draws no answers.
+
 ## Tests
 
-Most tests click and hit without sending inputs. In test builds what waits is therefore applied at
-the end of its tick, unless the test inserts `WaitForInputs`. The replays and the tests about
-waiting do. On a server there is no such switch.
+The server has one path, in tests too. Most tests click and hit without sending inputs; their
+harnesses call `test_support::end_turns` before a tick, which ends each player's turn as its next
+input would. Tests about waiting tick the server itself.

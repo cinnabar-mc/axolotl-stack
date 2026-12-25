@@ -19,7 +19,6 @@ use crate::server::game::packet_order::MAX_HELD_ACTIONS;
 
 fn replay() -> Replay {
     let mut h = Replay::new();
-    h.world().insert_resource(WaitForInputs);
     h.route(input().into());
     h.tick();
     h
@@ -66,6 +65,51 @@ fn waiting(h: &mut Replay) -> usize {
     packets.queue.held().len()
 }
 
+/// The server's own tick: nobody ends a turn for the player.
+fn tick(h: &mut Replay) {
+    h.server.tick();
+}
+
+fn click(slot: i32, item: &str, on: IVec3) -> InventoryTransactionPacket {
+    let mut click = ItemUseInventoryTransaction {
+        action_type: Used::Place,
+        face: 1,
+        slot,
+        ..Default::default()
+    };
+    (click.position.x, click.position.y, click.position.z) = (on.x, on.y, on.z);
+    click.item.id = stack(item, 1).item().unwrap().network_id() as i16;
+    InventoryTransactionPacket {
+        transaction: Transaction::ItemUseInventoryTransaction(Box::new(click)),
+        ..Default::default()
+    }
+}
+
+/// What the client is told of the block over `on`, of its inventory and of its selected
+/// slot: how often each.
+fn told(h: &mut Replay, on: IVec3) -> [usize; 3] {
+    let mut told = [0; 3];
+    for packet in h.drain() {
+        match packet {
+            McpePacketData::UpdateBlockPacket(block)
+                if (
+                    block.block_position.x,
+                    block.block_position.y,
+                    block.block_position.z,
+                ) == (on.x, on.y + 1, on.z) =>
+            {
+                told[0] += 1;
+            }
+            McpePacketData::InventoryContentPacket(content) if content.container_id == 0 => {
+                told[1] += 1;
+            }
+            McpePacketData::PlayerHotbarPacket(_) => told[2] += 1,
+            _ => {}
+        }
+    }
+    told
+}
+
 /// BDS 1.26.51, `pvp-race-switch-attack`: a switch alone is not told of for as long as no
 /// input comes.
 #[test]
@@ -73,15 +117,15 @@ fn a_switch_waits_for_the_next_input() {
     let mut h = replay();
     h.route(switch(3).into());
     for _ in 0..5 {
-        h.tick();
+        tick(&mut h);
         assert_eq!(slot(&mut h), 0);
     }
     h.route(input().into());
     h.route(switch(5).into());
-    h.tick();
+    tick(&mut h);
     assert_eq!(slot(&mut h), 3, "the one sent before the input");
     h.route(input().into());
-    h.tick();
+    tick(&mut h);
     assert_eq!(slot(&mut h), 5);
 }
 
@@ -102,11 +146,11 @@ fn only_so_many_actions_wait() {
             };
             h.route(switch(to).into());
         }
-        h.tick();
+        tick(&mut h);
         assert_eq!(waiting(&mut h), MAX_HELD_ACTIONS);
     }
     h.route(input().into());
-    h.tick();
+    tick(&mut h);
     assert_eq!(slot(&mut h), 4);
     assert_eq!(waiting(&mut h), 0);
 }
@@ -115,17 +159,17 @@ fn only_so_many_actions_wait() {
 fn actions_do_not_wait_for_ever() {
     let mut h = replay();
     h.route(switch(3).into());
-    h.tick();
+    tick(&mut h);
     let pass = |h: &mut Replay, ticks: u64| {
         h.world().resource_mut::<TickCounter>().current += ticks;
-        h.tick();
+        tick(h);
     };
     pass(&mut h, HELD_TICKS - 2);
     assert_eq!(waiting(&mut h), 1);
     pass(&mut h, 2);
     assert_eq!(waiting(&mut h), 0);
     h.route(input().into());
-    h.tick();
+    tick(&mut h);
     assert_eq!(slot(&mut h), 0);
 }
 
@@ -136,15 +180,67 @@ fn the_dead_attack_nobody() {
     let mut h = replay();
     h.route(attack(99).into());
     h.route(switch(3).into());
-    h.tick();
+    tick(&mut h);
     assert_eq!(waiting(&mut h), 2);
     let player = h.player;
     crate::entity::player_life::kill_player(h.world(), player);
-    h.tick();
+    tick(&mut h);
     assert_eq!(waiting(&mut h), 1);
     h.route(input().into());
-    h.tick();
+    tick(&mut h);
     assert_eq!(slot(&mut h), 3);
+}
+
+/// A client whose click and switch waited too long is told what is there, what it has and
+/// what it holds; no block came of it, and none of its items is gone.
+#[test]
+fn a_client_is_told_of_what_was_dropped() {
+    let on = IVec3::new(2, -61, 0);
+    let mut h = replay();
+    h.put(0, stack("minecraft:cobblestone", 16));
+    h.route(click(0, "minecraft:cobblestone", on).into());
+    h.route(switch(3).into());
+    tick(&mut h);
+    h.drain();
+    tick(&mut h);
+    assert_eq!(told(&mut h, on), [0; 3], "it may still happen");
+    h.world().resource_mut::<TickCounter>().current += HELD_TICKS;
+    tick(&mut h);
+    let [block, items, selected] = told(&mut h, on);
+    assert!(block > 0 && items > 0 && selected > 0);
+    tick(&mut h);
+    assert_eq!(told(&mut h, on), [0; 3], "once");
+
+    h.route(input().into());
+    h.tick();
+    assert_eq!(slot(&mut h), 0);
+    let player = h.player;
+    let main = &h.world().get::<MainInventory>(player).unwrap().0;
+    assert_eq!(main.item(0).unwrap().count, 16);
+}
+
+/// A client over the limit hears of what was dropped with its next input, however many it
+/// sent: a flood without inputs gets no answers.
+#[test]
+fn a_flood_is_answered_once() {
+    let on = IVec3::new(2, -61, 0);
+    let mut h = replay();
+    for _ in 0..3 {
+        for _ in 0..MAX_HELD_ACTIONS {
+            h.route(switch(0).into());
+        }
+        for _ in 0..10 {
+            h.route(click(0, "minecraft:cobblestone", on).into());
+        }
+        h.drain();
+        tick(&mut h);
+        assert_eq!(told(&mut h, on), [0; 3]);
+    }
+    h.route(input().into());
+    tick(&mut h);
+    let [block, items, _] = told(&mut h, on);
+    assert!((1..=2).contains(&block), "{block}");
+    assert!(items > 0);
 }
 
 /// A block is placed once the plugins have seen it: by then its player holds something
@@ -154,24 +250,7 @@ fn a_switch_after_a_click_takes_nothing_else() {
     let mut h = replay();
     h.put(0, stack("minecraft:cobblestone", 16));
     h.put(1, stack("minecraft:dirt", 16));
-    let named = stack("minecraft:cobblestone", 1)
-        .item()
-        .unwrap()
-        .network_id();
-    let mut click = ItemUseInventoryTransaction {
-        action_type: Used::Place,
-        face: 1,
-        ..Default::default()
-    };
-    (click.position.x, click.position.y, click.position.z) = (2, -61, 0);
-    click.item.id = named as i16;
-    h.route(
-        InventoryTransactionPacket {
-            transaction: Transaction::ItemUseInventoryTransaction(Box::new(click)),
-            ..Default::default()
-        }
-        .into(),
-    );
+    h.route(click(0, "minecraft:cobblestone", IVec3::new(2, -61, 0)).into());
     h.route(switch(1).into());
     h.route(input().into());
     h.tick();

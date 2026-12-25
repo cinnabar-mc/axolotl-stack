@@ -23,7 +23,7 @@ hit is applied, and the state it is applied with, decide most outcomes.
 - The hurt window counts between the ticks attacks are carried out in. We had it from their
   arrival first, from 3 of 12 trials with hits 10 ticks apart that hurt once. That was the
   sweep's own dating, off by a tick now and then: a capture made for the question, with arrival and
-  carrying out 5 ticks apart, refuted it (decision 0154). Do not read a rule out of the trials that
+  carrying out 5 ticks apart, refuted it (decision 0155). Do not read a rule out of the trials that
   disagree by one tick; build a case in which the two readings are far apart.
 - A hit that exceeds the window is a full hit to the clients (a push and a hurt event), deals the
   excess after armour, Protection and Resistance, and restarts the window. The old quirk row

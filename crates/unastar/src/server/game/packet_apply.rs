@@ -17,13 +17,15 @@
 //! than [`HELD_TICKS`] without an input; what it names of its items is dropped when they
 //! are queued, so they take no memory to speak of. They end when their player dies,
 //! leaves or changes dimension. No item moves before an action is applied, so none is
-//! lost with it.
+//! lost with it; its client, which showed the block placed and the item gone, is told how
+//! things are ([`Owed`]).
 
 use std::cmp::Reverse;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::IntoSystem;
+use glam::IVec3;
 use jolyne::valentine::types::{
     EnumsHandSlot, InventoryTransactionPacketTransaction as Transaction,
     ItemUseInventoryTransaction, ItemUseOnActorInventoryTransaction,
@@ -35,7 +37,7 @@ use jolyne::valentine::{
 use tracing::{debug, error};
 
 use super::item_use::{ItemUseQueue, UseRequest};
-use super::packet_order::{Arrived, PlayerQueue, Timing};
+use super::packet_order::{Arrived, MAX_HELD_ACTIONS, PlayerQueue, Timing};
 use super::packet_queues::{
     BlockAction, BlockPacketQueue, InventoryAction, InventoryPacketQueue, MovementInput,
     MovementPacketQueue,
@@ -135,6 +137,55 @@ pub struct PlayerPackets {
     queue: PlayerQueue<Step>,
     /// The tick the oldest action that waits for an input came in.
     since: u64,
+    /// The tick the last input came in.
+    heard: u64,
+    owed: Owed,
+}
+
+/// What a client has to be told because something it did was dropped: it has shown the
+/// result already, and nothing else would take that back.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct Owed {
+    /// Clicked blocks and faces: a block may show there that is none. As many as may wait.
+    clicks: Vec<(IVec3, u8)>,
+    items: bool,
+    selected: bool,
+}
+
+impl Owed {
+    fn add(&mut self, dropped: &Step) {
+        match dropped {
+            Step::Click(click) => {
+                let at = (
+                    IVec3::new(click.position.x, click.position.y, click.position.z),
+                    click.face,
+                );
+                if self.clicks.len() < MAX_HELD_ACTIONS && !self.clicks.contains(&at) {
+                    self.clicks.push(at);
+                }
+                self.items = true;
+            }
+            Step::Use(..) | Step::Actor(_) => self.items = true,
+            Step::Hand(_) => (self.items, self.selected) = (true, true),
+            Step::Input(_) | Step::Toggle(_) => {}
+        }
+    }
+
+    fn is_empty(&self) -> bool {
+        self.clicks.is_empty() && !self.items && !self.selected
+    }
+
+    fn tell(self, world: &World, player: Entity) {
+        for (at, face) in self.clicks {
+            super::blocks::click_corrections(world, player, at, face);
+        }
+        if self.items {
+            super::inventory::resync_inventory(world, player);
+        }
+        if self.selected {
+            super::inventory::resync_selected(world, player);
+        }
+    }
 }
 
 impl PlayerPackets {
@@ -145,6 +196,8 @@ impl PlayerPackets {
             joined: JOINED.fetch_add(1, Ordering::Relaxed),
             queue: PlayerQueue::default(),
             since: 0,
+            heard: 0,
+            owed: Owed::default(),
         }
     }
 
@@ -154,16 +207,34 @@ impl PlayerPackets {
         Reverse(self.joined)
     }
 
+    /// Whether `step` has its place in the queue.
     fn push(&mut self, step: Step, tick: u64) -> bool {
         if self.queue.held().is_empty() {
             self.since = tick;
         }
-        !matches!(self.queue.arrive(step.timing(), step), Arrived::Dropped)
+        if matches!(step, Step::Input(_)) {
+            self.heard = tick;
+        }
+        let Arrived::Dropped(step) = self.queue.arrive(step.timing(), step) else {
+            return true;
+        };
+        self.owed.add(&step);
+        false
+    }
+
+    /// Tests: end the player's turn as its next input would, without one.
+    #[cfg(test)]
+    pub(super) fn end_turn(&mut self) {
+        if !self.queue.held().is_empty() {
+            let nothing = Step::Toggle(PlayerActionPacket::default());
+            let _ = self.queue.arrive(Timing::Input, nothing);
+        }
     }
 
     /// Everything goes: the player is somewhere else now.
     pub fn clear(&mut self) {
         self.queue = PlayerQueue::default();
+        self.owed = Owed::default();
     }
 }
 
@@ -187,13 +258,6 @@ fn now(world: &World) -> u64 {
         .map_or(0, |tick| tick.current)
 }
 
-/// Tests: what a player did waits for its next input, as on a server. Otherwise it is
-/// applied at the end of the tick it came in, for the many tests that click and hit
-/// without sending inputs.
-#[cfg(test)]
-#[derive(Resource)]
-pub(crate) struct WaitForInputs;
-
 /// System (exclusive, `PacketApplySet`): apply what the clients sent, in BDS's order.
 pub fn apply_client_packets(world: &mut World) {
     // Last tick's player hits are heard now, before this tick's.
@@ -211,10 +275,6 @@ pub fn apply_client_packets(world: &mut World) {
     turns.sort_unstable();
     for (_, player) in turns {
         take_turn(world, player);
-    }
-    #[cfg(test)]
-    if !world.contains_resource::<WaitForInputs>() {
-        apply_without_inputs(world);
     }
     apply_moves(world);
     // What was put into a domain's queue by something else than a player's.
@@ -247,9 +307,13 @@ fn take_turn(world: &mut World, player: Entity) {
 
 /// `player` does `step`, with the world as it is now.
 fn act(world: &mut World, player: Entity, step: Step) {
-    if world.get_entity(player).is_err()
-        || (world.get::<Dead>(player).is_some() && !step.outlives_its_player())
-    {
+    if world.get::<Dead>(player).is_some() && !step.outlives_its_player() {
+        if let Some(mut packets) = world.get_mut::<PlayerPackets>(player) {
+            packets.owed.add(&step);
+        }
+        return;
+    }
+    if world.get_entity(player).is_err() {
         return;
     }
     match step {
@@ -371,39 +435,33 @@ fn apply_uses(world: &mut World) {
     crate::entity::projectile::apply_throws(world);
 }
 
-/// What still waits for an input ends with its player's life or its time.
+/// What still waits for an input ends with its player's life or its time. A client is
+/// told of what was dropped when it is heard of again, or at once if nothing else waits:
+/// one that floods and sends no input is answered once.
 fn end_waiting(world: &mut World) {
     let now = now(world);
+    let mut told = Vec::new();
     let mut players = world.query::<(Entity, &mut PlayerPackets, Has<Dead>)>();
     for (player, mut packets, dead) in players.iter_mut(world) {
-        if packets.queue.held().is_empty() {
+        if packets.queue.held().is_empty() && packets.owed.is_empty() {
             continue;
         }
-        if now.saturating_sub(packets.since) > HELD_TICKS {
-            debug!(?player, "Dropped what waited too long for an input");
-            packets.queue.keep_held(|_| false);
-        } else if dead {
-            packets.queue.keep_held(Step::outlives_its_player);
+        let packets = &mut *packets;
+        let over = now.saturating_sub(packets.since) > HELD_TICKS;
+        if over || dead {
+            let keep = |step: &Step| !over && step.outlives_its_player();
+            for step in packets.queue.drop_held(keep) {
+                debug!(?player, over, "Dropped what waited for an input");
+                packets.owed.add(&step);
+            }
+        }
+        let heard = packets.heard == now || packets.queue.held().is_empty();
+        if heard && !packets.owed.is_empty() {
+            told.push((player, std::mem::take(&mut packets.owed)));
         }
     }
-}
-
-/// Each player does what it sent without an input after it.
-#[cfg(test)]
-fn apply_without_inputs(world: &mut World) {
-    let mut players = world.query::<(Entity, &mut PlayerPackets)>();
-    let mut waiting: Vec<_> = players
-        .iter_mut(world)
-        .map(|(player, mut packets)| (packets.turn(), player, packets.queue.take_held()))
-        .filter(|(.., steps)| !steps.is_empty())
-        .collect();
-    waiting.sort_by_key(|(turn, ..)| *turn);
-    for (_, player, steps) in waiting {
-        apply_moves(world);
-        apply_uses(world);
-        for step in steps {
-            act(world, player, step);
-        }
+    for (player, owed) in told {
+        owed.tell(world, player);
     }
 }
 

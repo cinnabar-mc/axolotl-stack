@@ -437,7 +437,7 @@ fn a_client_that_sends_no_inputs_has_a_limited_number_of_actions_waiting() {
     for action in MAX_HELD_ACTIONS..3 * MAX_HELD_ACTIONS {
         assert_eq!(
             queue.arrive(Timing::WithNextInput, action),
-            Arrived::Dropped
+            Arrived::Dropped(action)
         );
     }
     // The oldest are the ones kept, and the input that takes them makes room again.

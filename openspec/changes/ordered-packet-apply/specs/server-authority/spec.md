@@ -109,10 +109,6 @@ At most 64 actions SHALL wait for a player's next input, for at most 600 ticks; 
 - **WHEN** a client sends 70 attacks over several ticks and no `PlayerAuthInput`, then one input
 - **THEN** the first 64 are carried out with that input and the other 6 are never applied
 
-#### Scenario: No input for half a minute
-- **WHEN** a client sends an action and no input for more than 600 ticks
-- **THEN** the action is never applied
-
 #### Scenario: Attack held at death
 - **WHEN** a player sends an attack, dies before its next input and respawns
 - **THEN** that attack is never applied
@@ -122,6 +118,19 @@ At most 64 actions SHALL wait for a player's next input, for at most 600 ticks; 
 - **THEN** the second player's attack is carried out in that tick
 
 Evidence: crates/unastar/src/server/game/packet_apply_tests.rs, crates/unastar/src/entity/player_life/tests/pvp.rs (`a_silent_attacker_holds_up_nobody_and_hits_once`)
+
+### Requirement: A client is told of what was dropped
+When an action that waited is dropped, the server SHALL send its client what it may show wrongly: the blocks where it clicked and beside them, its inventory and its selected slot. It MUST do so in the tick in which nothing of that player waits any more or its next input comes, and once.
+
+#### Scenario: A client hangs for half a minute
+- **WHEN** a player places a block and selects another slot, and its client then sends no input for more than 600 ticks
+- **THEN** neither is ever applied, and the player sees the block vanish, the item back in its slot and the old slot selected
+
+#### Scenario: More than the limit
+- **WHEN** a client sends clicks over the limit and then an input
+- **THEN** with that input it is sent the blocks it clicked at as they are, and its inventory; before it nothing
+
+Evidence: crates/unastar/src/server/game/packet_apply_tests.rs (`a_client_is_told_of_what_was_dropped`, `a_flood_is_answered_once`)
 
 ### Requirement: Packets no capture has placed are explicit
 A packet kind no BDS capture has placed SHALL be classified as unmeasured. It MUST be applied on arrival, unless it acts with what the player holds, when it MUST wait with the other actions. After a malformed `PlayerAuthInput` every later packet of that player MUST be skipped.

@@ -22,7 +22,8 @@ alone.
 - [x] 2.2 `PlayerPackets`, one queue a player; routing puts what a player does into it (`packet_order::timing`, `packet_apply::Step`)
 - [x] 2.3 `apply_client_packets`: the only system that applies them; players latest joiner first; moves of players with nothing waiting share one run of the movement system
 - [x] 2.4 Limits: 64 actions, 600 ticks, no item data; death, leaving and another dimension end what waits
-- [x] 2.5 `InputStart` and the arrival tick are gone (decision 0154); every attack is heard; the reach to a mob is that to a player
+- [x] 2.4a What was dropped is taken back at its client: blocks, slots, the selected slot (`packet_apply::Owed`)
+- [x] 2.5 `InputStart` and the arrival tick are gone (decision 0155); every attack is heard; the reach to a mob is that to a player
 - [x] 2.6 Health is sent latest joiner first
 - [x] 2.7 The replays and the two tests in `player_life/tests/pvp.rs` are no longer ignored; replays of the new captures
 

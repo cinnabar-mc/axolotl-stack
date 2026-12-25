@@ -17,7 +17,6 @@ use crate::entity::player_life::pvp::{self, Swing};
 use crate::item::ItemStack;
 use crate::item::enchant::with_enchantments;
 use crate::item::test_support::stack;
-use crate::server::game::packet_apply::WaitForInputs;
 use jolyne::valentine::types::ItemUseOnActorInventoryTransaction;
 use serde_json::Value;
 use unastar_rules::ids::Enchantment;
@@ -811,25 +810,26 @@ fn two_attackers_in_one_tick_apply_in_bds_order() {
 #[test]
 fn a_silent_attacker_holds_up_nobody_and_hits_once() {
     let (mut h, mut b, c) = duel(None);
-    h.world().insert_resource(WaitForInputs);
+    // The server's own tick: nobody ends a turn for the players.
+    let ticks = |h: &mut Harness, count| (0..count).for_each(|_| h.server.tick());
     let player = h.player;
     let victim = b.entity;
     let health = |h: &mut Harness| h.world().get::<Health>(victim).unwrap().current;
     for _ in 0..4 {
         let attack = attack_packet(&mut h, player, VIEWER);
         route_from(&mut h, SESSION, attack);
-        h.ticks(11);
+        ticks(&mut h, 11);
     }
     assert_eq!(health(&mut h), 20.0, "none of them yet");
     let attack = attack_packet(&mut h, c.entity, VIEWER);
     route_from(&mut h, VIEWER + 1, attack);
     route_from(&mut h, VIEWER + 1, input(C_FEET, false, &[]));
-    h.tick();
+    ticks(&mut h, 1);
     assert_eq!(health(&mut h), 19.0, "the third player's");
-    h.ticks(20);
+    ticks(&mut h, 20);
     drain(&mut b);
     route_from(&mut h, SESSION, input(HOME, false, &[]));
-    h.tick();
+    ticks(&mut h, 1);
     assert_eq!(health(&mut h), 18.0);
     assert_eq!(seen(&drain(&mut b), VIEWER).events, [(2, 2)]);
 }

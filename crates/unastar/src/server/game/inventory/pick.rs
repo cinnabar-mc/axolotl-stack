@@ -265,11 +265,16 @@ pub(super) fn select_item(
         }));
     }
     send_inventory(main, player.session, block_ids);
-    let _ = player.session.send(McpePacket::from(PlayerHotbarPacket {
-        selected_slot: u32::from(new_slot),
+    let _ = player.session.send(McpePacket::from(select(new_slot)));
+}
+
+/// Tells a client which hotbar slot is selected.
+pub(super) fn select(slot: u8) -> PlayerHotbarPacket {
+    PlayerHotbarPacket {
+        selected_slot: u32::from(slot),
         container_id: INVENTORY_WINDOW,
         shouldselectslot: true,
-    }));
+    }
 }
 
 #[cfg(test)]
