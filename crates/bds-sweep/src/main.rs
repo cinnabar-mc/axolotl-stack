@@ -51,7 +51,8 @@
 //!   item of each hotbar index SLOT in the 2 x 2 crafting grid (its first,
 //!   second, ... cell; `-` leaves a cell empty), craft the recipe with
 //!   network id RECIPE once (each SLOT at most once) and take COUNT of what it makes to hotbar index
-//!   TO, in two requests of one `ItemStackRequest`, then close the inventory.
+//!   TO, in one `ItemStackRequest`, then close the inventory; what a refused
+//!   craft leaves in the grid goes back to free hotbar slots;
 //! * `bds-sweep:enchant-put ITEM LAPIS COUNT`: with an enchanting table open
 //!   (`use-on` it), put one item of hotbar index ITEM in it and COUNT of
 //!   hotbar index LAPIS beside it (0: none);
@@ -648,8 +649,10 @@ impl CraftOrder {
     fn parse<'a>(mut words: impl Iterator<Item = &'a str>) -> Option<Self> {
         let head = numbers(words.by_ref().take(3), 3)?;
         let hotbar = |slot: u8| (slot < 9).then_some(slot);
-        // Whatever follows the order in a chat line is not a grid cell.
+        // The end of the chat line is glued to the last cell; whatever
+        // follows the order is not a cell.
         let grid: Vec<_> = words
+            .map(|word| word.trim_end_matches(|c: char| !c.is_ascii_digit() && c != '-'))
             .map_while(|word| match word {
                 "-" => Some(None),
                 _ => word.parse().ok().and_then(hotbar).map(Some),
@@ -2258,8 +2261,10 @@ impl Player {
     }
 
     /// `ItemStackRequest`: one request that lays the grid, one that crafts
-    /// `craft`'s recipe from it. The second names what the first moved by
-    /// the first's request id, as a client that has no answer yet does.
+    /// `craft`'s recipe from it, one that takes back what a refused craft
+    /// leaves in the grid (BDS keeps it there; refused itself when the craft
+    /// went through). The later ones name what the first moved by its request
+    /// id, as a client that has no answer yet does.
     fn craft_request(&mut self, craft: &CraftOrder) -> Result<McpePacket> {
         use ItemStackRequestPacketDataRequestDataActionsItem as Action;
         /// The first cell of the inventory's grid, and the result's slot.
@@ -2273,8 +2278,10 @@ impl Player {
                 destination,
             })
         };
-        let (lay, make) = (self.request_id()?, self.request_id()?);
-        let mut laid = Vec::new();
+        let (lay, make, undo) = (self.request_id()?, self.request_id()?, self.request_id()?);
+        let mut free =
+            (0..9).filter(|slot| *slot != craft.to && !craft.grid.contains(&Some(*slot)));
+        let (mut laid, mut undone) = (Vec::new(), Vec::new());
         let mut made = vec![Action::CraftRecipeActionData(
             ItemStackRequestCerealCraftRecipeActionData {
                 actiontype: EnumsItemStackRequestActionType::Craftrecipe,
@@ -2302,6 +2309,12 @@ impl Player {
                     source: slot_info(EnumsContainerEnumName::Craftinginputcontainer, cell, lay),
                 },
             ));
+            let back = free.next().context("no free hotbar slot")?;
+            undone.push(place(
+                1,
+                slot_info(EnumsContainerEnumName::Craftinginputcontainer, cell, lay),
+                slot_info(EnumsContainerEnumName::Hotbarcontainer, back, 0),
+            ));
         }
         made.push(place(
             craft.count,
@@ -2315,7 +2328,11 @@ impl Player {
             ..Default::default()
         };
         Ok(McpePacket::from(ItemStackRequestPacket {
-            requests: vec![request(lay, laid), request(make, made)],
+            requests: vec![
+                request(lay, laid),
+                request(make, made),
+                request(undo, undone),
+            ],
         }))
     }
 
@@ -3632,8 +3649,8 @@ there"
         let McpePacketData::ItemStackRequestPacket(packet) = packet.data else {
             panic!("expected an ItemStackRequest");
         };
-        let [lay, make] = &packet.requests[..] else {
-            panic!("two requests");
+        let [lay, make, undo] = &packet.requests[..] else {
+            panic!("three requests");
         };
         let [
             Action::PlaceActionData(first),
@@ -3659,7 +3676,14 @@ there"
         assert_eq!((used.source.slot, used.source.net_id_variant), (30, laid));
         assert_eq!((result.source.slot, result.destination.slot), (50, 5));
         assert_eq!(result.source.net_id_variant, make.client_request_id.id);
-        assert_eq!(player.next_request_id, make.client_request_id.id - 2);
+        let [Action::PlaceActionData(one), Action::PlaceActionData(other)] = &undo.actions[..]
+        else {
+            panic!("two moves back");
+        };
+        assert_eq!((one.source.slot, other.source.slot), (28, 30));
+        // To free slots: not the result's (5), not those it took from (2, 3).
+        assert_eq!((one.destination.slot, other.destination.slot), (0, 1));
+        assert_eq!(player.next_request_id, undo.client_request_id.id - 2);
     }
 
     #[test]

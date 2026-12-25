@@ -383,8 +383,9 @@ RECIPES_METHOD = (
     'sweep.py recipes --client-capture (tools/bds-sweep/recipes.py) on the superflat world: per case the console '
     'commands of each tick (`{player}` is the scripted player; `bds-sweep:craft RECIPE COUNT TO SLOT...` is its '
     'craft in the 2 x 2 grid, by the recipe\'s network id in the 1.26.51 CraftingData) and what BDS sent it: '
-    '`["unlocked", tick, recipes in packet order]` and `["response", tick, [status of each request]]` (a craft is two '
-    'requests: the items into the grid, then the craft). Every case starts with an empty inventory and `/recipe take '
+    '`["unlocked", tick, recipes in packet order]` and `["response", tick, [status of each request]]` (a craft is three '
+    'requests: the items into the grid, the craft, and the items back out of the grid, which fails when the craft '
+    'has used them). Every case starts with an empty inventory and `/recipe take '
     '{player} *` on tick 0. `runs`: how many repeats came out exactly so.'
 )
 DUMPS = ('target/bin/bds_sweep_dump.exe', 'target/debug/bds-sweep-dump.exe')
