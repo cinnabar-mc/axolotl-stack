@@ -9628,6 +9628,44 @@
      "items": 61
     }
    ]
+  },
+  "technical_village_native": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "technical/village_native.json",
+     "rows": 12,
+     "sha256": "e2adc65970ee006565b1262005be1507ed51ae81ae7aaa606d75975a3f4c44a3"
+    }
+   ],
+   "harness": "tools/bds-sweep (village_world.py) at 23096ad85",
+   "method": "a village of ten villagers BDS 1.26.51 founded and saved by itself, after eight trades with one of them and three blows at another: the village records whole, of each villager and cat the tags of its village and trade, all with their types",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "native-steps-5-blow-3",
+     "items": 12
+    }
+   ]
+  },
+  "technical_village_world": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "technical/village_world.json",
+     "rows": 15,
+     "sha256": "329aad6faf1b9e94630804b9d401445a800159549d871bc09a70c4f042bf8765"
+    }
+   ],
+   "harness": "tools/bds-sweep (village_world.py) at ffe4a016d",
+   "method": "two villages and their people as BDS 1.26.51 saved them again 300 ticks after it opened a world of ours in which every dweller named its village and eleven made-up players had standings: the village records whole, of each villager, golem and cat BDS wrote anew the tags of its village and trade, all with their types",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "p_future",
+     "items": 15
+    }
+   ]
   }
  }
 }

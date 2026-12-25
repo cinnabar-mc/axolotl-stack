@@ -7,6 +7,8 @@
 //! | `TradeTier`, `TradeExperience` | Int | its level |
 //! | `TradeTablePath` | String | the table the offers were drawn from |
 //! | `LowTierCuredDiscount`, `HighTierCuredDiscount` | Int | what cures left on it, negative |
+//! | `NearbyCuredDiscount`, `NearbyCuredDiscountTimeStamp`, `Riches` | Int | not used here: as it was read, else 0 |
+//! | `HasResupplied` | Byte | only while the villager may resupply (`minecraft:trade_resupply`), and not used here: as it was read, else 1 once it has worked |
 //!
 //! A recipe holds `buyA`, `buyB` (left out for one item) and `sell`, item
 //! compounds as equipment has them; `buyCountA` and `buyCountB`, the counts
@@ -15,8 +17,8 @@
 //! (Byte). A wanted item with `Damage` 32767 takes any data value.
 //!
 //! Names, types and meanings are those the public description of Bedrock's
-//! level format and a published dump of a BDS villager give; no villager
-//! record of BDS is committed to compare with.
+//! level format and a published dump of a BDS villager give, and those of the villagers
+//! BDS 1.26.51 saved (`measured/technical/village_world.json`).
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -33,10 +35,11 @@ use crate::entity::definition::{
     DefinitionState, GroupChange, apply_pending_definition, queue_group_change,
 };
 use crate::entity::mob::MobKind;
-use crate::entity::mob::components::village::{DwellerConfig, EconomyTradeConfig};
+use crate::entity::mob::components::village::{DwellerConfig, DwellerRole, EconomyTradeConfig};
 use crate::entity::mob::gear::GearItem;
 use crate::entity::mob::gear::persist::{item_nbt, read_item};
 use crate::entity::mob::persistence::ActorDecodeError;
+use crate::entity::mob::village::census::LastWorked;
 use crate::item::ItemStack;
 use crate::registry::tables::Tables;
 
@@ -55,6 +58,29 @@ const LOOKS: [(&str, u32); 2] = [("MarkVariant", ids::MARK_VARIANT), ("SkinID", 
 const ANY_DATA: i16 = i16::MAX;
 
 type Fields = HashMap<String, NBTTag>;
+
+/// Tags of a trader that BDS writes and this server does nothing with.
+const UNUSED: [&str; 4] = [
+    "HasResupplied",
+    "NearbyCuredDiscount",
+    "NearbyCuredDiscountTimeStamp",
+    "Riches",
+];
+
+/// The value of each of [`UNUSED`] in the record the mob was loaded from: it goes back
+/// as it was.
+#[derive(Component, Debug, Clone)]
+#[component(storage = "SparseSet")]
+pub struct Unused([Option<NBTTag>; UNUSED.len()]);
+
+/// The value of `UNUSED[index]` of a trader that did not come with one: whether a
+/// villager has resupplied since it may (`minecraft:trade_resupply`).
+fn unused(index: usize, worked: bool) -> NBTTag {
+    match index {
+        0 => NBTTag::Byte(tag::Byte(u8::from(worked))),
+        _ => int(0),
+    }
+}
 
 fn int(value: impl TryInto<i32>) -> NBTTag {
     NBTTag::Int(tag::Int(value.try_into().unwrap_or(i32::MAX)))
@@ -131,10 +157,12 @@ pub fn offers(recipes: Vec<tag::Compound>, requirements: &[u32]) -> tag::Compoun
     )
 }
 
-/// The trade tags of `mob`, none for one that holds no offers.
+/// The trade tags of `mob`; of a villager without offers its level alone.
 pub fn save(world: &World, mob: Entity) -> Vec<(&'static str, NBTTag)> {
     let Some(trades) = world.get::<Trades>(mob) else {
-        return Vec::new();
+        let dwells = world.get::<DwellerConfig>(mob);
+        let level = dwells.filter(|config| config.role == DwellerRole::Inhabitant);
+        return level.map_or_else(Vec::new, |_| vec![(TIER, int(0)), (EXPERIENCE, int(0))]);
     };
     let recipes = trades
         .offers
@@ -156,6 +184,19 @@ pub fn save(world: &World, mob: Entity) -> Vec<(&'static str, NBTTag)> {
         (TABLE, NBTTag::String(tag::String(trades.path.to_string()))),
     ];
     out.extend(CURED.into_iter().zip(trades.cured.map(int)));
+    if name == OFFERS {
+        let read = world.get::<Unused>(mob);
+        let worked = world.get::<LastWorked>(mob).is_some();
+        let resupplies = world
+            .get::<DefinitionState>(mob)
+            .is_some_and(|state| state.has_actor_component(ActorComponent::TradeResupply));
+        let tags = UNUSED.into_iter().enumerate();
+        let tags = tags.filter(|(index, _)| *index != 0 || resupplies);
+        out.extend(tags.map(|(index, name)| {
+            let read = read.and_then(|read| read.0[index].clone());
+            (name, read.unwrap_or_else(|| unused(index, worked)))
+        }));
+    }
     out
 }
 
@@ -235,6 +276,17 @@ fn read_offer(world: &World, recipe: &NBTTag) -> Result<Option<Offer>, ActorDeco
 
 /// Give a restored `mob` the offers and level `fields` has.
 pub fn restore(world: &mut World, mob: Entity, fields: &Fields) -> Result<(), ActorDecodeError> {
+    if UNUSED.iter().any(|name| fields.contains_key(*name)) {
+        let read = std::array::from_fn(|index| {
+            let read = fields.get(UNUSED[index])?;
+            let fits = match index {
+                0 => matches!(read, NBTTag::Byte(_)),
+                _ => matches!(read, NBTTag::Int(_)),
+            };
+            fits.then(|| read.clone())
+        });
+        world.entity_mut(mob).insert(Unused(read));
+    }
     if world.get::<DwellerConfig>(mob).is_some() {
         take_up_profession(world, mob, number(fields, VARIANT)?, fields);
     }

@@ -1683,7 +1683,10 @@ mod tests {
                 assert!(column.chunk.set_block_entity(there));
             }
             crate::storage::people(&mut column, &provider, 1).await?;
-            assert_eq!(column.chunk.block_entities().first(), kept);
+            // By their fields: the bytes have them in any order.
+            let fields = |entity: &BlockEntity| entity.bedrock_compound().unwrap().unwrap();
+            let there = column.chunk.block_entities().first();
+            assert_eq!(there.map(fields), kept.map(fields));
             // Without a list of actors the chunk gets its own animals.
             assert!(!column.chunk.is_populated());
         }

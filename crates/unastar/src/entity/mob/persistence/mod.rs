@@ -75,9 +75,9 @@
 //! have walked into another chunk and been unloaded with it, and that chunk's
 //! list names the same record.
 
-#[cfg(test)]
 mod attributes;
-mod bds_zombie;
+#[cfg(test)]
+pub(in crate::entity::mob) mod bds_zombie;
 mod bucketed;
 mod copied;
 mod effects;
