@@ -40,8 +40,8 @@ type Read = fn(&str) -> Result<Taken, &'static str>;
 enum Meaning {
     /// The key `.1` of the table `.0` of `unastar.toml`.
     Sets(&'static str, &'static str, Read),
-    /// The port of `server.bind_address`.
-    Port,
+    /// The port of `.0` of the table `server`, an address.
+    Port(&'static str),
     /// The seed of a new world.
     Seed,
     /// The server always does what this value says; another one has no effect.
@@ -73,12 +73,15 @@ const KEYS: &[(&str, Meaning)] = &[
     ("max-players", Sets("server", "max_players", max_players)),
     ("online-mode", Sets("server", "online_mode", boolean)),
     ("allow-list", Sets("server", "allow_list", boolean)),
-    ("server-port", Port),
-    ("server-portv6", Nothing),
+    ("server-port", Port("bind_address")),
+    ("server-portv6", Port("bind_address_v6")),
     ("server-ip", Nothing),
     ("server-udp-ports", Nothing),
     ("transport", Always("raknet")),
-    ("enable-lan-visibility", Nothing),
+    (
+        "enable-lan-visibility",
+        Sets("server", "lan_visibility", boolean),
+    ),
     (
         "view-distance",
         Sets("server", "max_chunk_radius", view_distance),
@@ -243,13 +246,17 @@ fn max_players(text: &str) -> Result<Taken, &'static str> {
     value(number(text, 1, u32::MAX.into(), "a positive whole number")?)
 }
 
-/// The default address at another port. BDS listens on every address of the
+/// The default address of `ours` at another port. BDS listens on every address of the
 /// machine; whether this server does is for `unastar.toml` alone to say.
-fn port(text: &str) -> Result<Taken, &'static str> {
+fn port(ours: &str, text: &str) -> Result<Value, &'static str> {
     let port = number(text, 1, u16::MAX.into(), "a whole number from 1 to 65535")?;
-    let ours = ServerConfigFile::default().bind_address;
+    let defaults = ServerConfigFile::default();
+    let ours = match ours {
+        "bind_address_v6" => defaults.bind_address_v6,
+        _ => defaults.bind_address,
+    };
     let host = ours.rsplit_once(':').map_or(&*ours, |(host, _)| host);
-    value(format!("{host}:{port}"))
+    Ok(format!("{host}:{port}").into())
 }
 
 /// The port of an address with one.
@@ -420,7 +427,12 @@ impl Properties {
     }
 
     #[allow(clippy::result_large_err)]
-    fn take(&self, key: &str, value: &str, read: Read) -> Result<Taken, ConfigError> {
+    fn take<T>(
+        &self,
+        key: &str,
+        value: &str,
+        read: impl FnOnce(&str) -> Result<T, &'static str>,
+    ) -> Result<T, ConfigError> {
         read(value).map_err(|expected| ConfigError::Property {
             path: self.path.clone(),
             key: key.to_owned(),
@@ -435,15 +447,13 @@ impl Properties {
         let mut report = Report::default();
         for (key, value, meaning) in self.meanings() {
             match meaning {
-                Some(Port) => {
-                    let Taken::Value(address) = self.take(key, value, port)? else {
-                        continue;
-                    };
+                Some(Port(ours)) => {
+                    let address = self.take(key, value, |text| port(ours, text))?;
                     let server = config.entry("server").or_insert(toml_edit::table());
                     let Some(server) = server.as_table_like_mut() else {
                         continue;
                     };
-                    let ours = "bind_address".to_owned();
+                    let ours = (*ours).to_owned();
                     match server.get(&ours) {
                         None => {
                             let shown = address.as_str().unwrap_or_default().to_owned();
@@ -514,9 +524,9 @@ impl Properties {
                         yielding.push((*table, *ours, key));
                     }
                 }
-                Some(Port) => {
-                    self.take(key, value, port)?;
-                    yielding.push(("server", "bind_address", key));
+                Some(Port(ours)) => {
+                    self.take(key, value, |text| port(ours, text))?;
+                    yielding.push(("server", *ours, key));
                 }
                 Some(Seed) => yielding.push(("world.generator", "seed", key)),
                 Some(Always(_) | Nothing) | None => {}

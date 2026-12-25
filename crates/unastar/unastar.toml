@@ -17,6 +17,16 @@
 # firewall prompt). Use "0.0.0.0:19132" to accept players from other machines.
 bind_address = "127.0.0.1:19132"
 
+# Where IPv6 players are taken as well (BDS `server-portv6`). Use "[::]:19133" for
+# players from other machines, "" for none. When it cannot be opened (no IPv6 on this
+# machine, or the port is taken) the log says so and the server goes on without it.
+bind_address_v6 = "[::1]:19133"
+
+# Let clients on the local network find the server (BDS `enable-lan-visibility`): they
+# ask at the default ports 19132 and 19133, so it listens there too when its own are
+# others. Nothing is opened for an address only this machine reaches, as the two above.
+lan_visibility = true
+
 # Shown in the server list (RakNet pong and LAN discovery).
 motd = "Unastar Server"
 

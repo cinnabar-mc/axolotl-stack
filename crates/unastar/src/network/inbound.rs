@@ -64,7 +64,7 @@ const MIB: usize = 1024 * 1024;
 /// earlier one, and messages its network task has not read. The largest message RakNet
 /// reassembles is about 732 KiB.
 pub const RAKNET_SESSION_BYTES: usize = 2 * MIB;
-/// The same for all sessions together.
+/// The same for all sessions together, on every address the server listens at.
 pub const RAKNET_TOTAL_BYTES: usize = 128 * MIB;
 
 /// Largest decompressed batch, before the login is answered and after it. The largest one
@@ -154,11 +154,12 @@ pub fn connection_options() -> ConnectionOptions {
     }
 }
 
-/// The RakNet listener's options.
-pub fn raknet_config() -> RaknetListenerConfig {
+/// The options of each of the server's RakNet `listeners`, which share
+/// [`RAKNET_TOTAL_BYTES`].
+pub fn raknet_config(listeners: usize) -> RaknetListenerConfig {
     RaknetListenerConfig {
         max_inbound_bytes: RAKNET_SESSION_BYTES,
-        max_total_inbound_bytes: RAKNET_TOTAL_BYTES,
+        max_total_inbound_bytes: (RAKNET_TOTAL_BYTES / listeners.max(1)).max(RAKNET_SESSION_BYTES),
         ..RaknetListenerConfig::default()
     }
 }
