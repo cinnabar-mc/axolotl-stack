@@ -17,7 +17,7 @@ use crate::entity::mob::components::variant::appearance_id;
 use crate::entity::mob::components::{AttackCooldown, RamAttackGoal, RandomStrollGoal};
 use crate::entity::mob::constants::HORN_BREAKING_BLOCKS;
 use crate::entity::mob::life::genetics::Genes;
-use crate::entity::mob::state::Dead;
+use crate::entity::mob::state::{AttackTarget, Dead};
 use crate::entity::mob::*;
 use crate::registry::BlockRegistry;
 
@@ -133,14 +133,22 @@ fn a_screaming_goat_rams_a_player_like_bds() {
     assert!((motion.y - 0.4).abs() < 1.0e-6, "{motion:?}");
     assert_eq!(until_ramming(&mut a, goat, false, 2), 1);
 
-    // The ram's `on_start` added the attack cooldown; it ends by its event.
+    // BDS's goats rammed at most once in 600 ticks: the attack cooldown the
+    // ram's `on_start` added keeps the goat from taking a target again.
+    for _ in 0..450 {
+        a.ticks(1);
+        assert!(!flag(a.world(), goat, actor_flags::RAM_ATTACK));
+        assert!(a.world().get::<AttackTarget>(goat).is_none());
+    }
     let cooldown = a.world().get::<AttackCooldown>(goat).cloned().unwrap();
     let now = a.world().resource::<crate::ecs::TickCounter>().current;
     let left = cooldown.deadline.unwrap() - now;
-    assert!((500..=800).contains(&left), "{left} ticks of 600 to 800");
+    assert!((100..=320).contains(&left), "{left} left of 600 to 800");
     a.world().get_mut::<AttackCooldown>(goat).unwrap().deadline = Some(now);
     a.ticks(2);
     assert!(a.world().get::<AttackCooldown>(goat).is_none());
+    a.ticks(40);
+    assert!(a.world().get::<AttackTarget>(goat).is_some());
 }
 
 /// Every goat of BDS's `horn` items hopped the one-block wall between it

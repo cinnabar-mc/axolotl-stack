@@ -16,8 +16,10 @@
 //!    a wall (which can cost it a horn) or it is [`RAM_OVERRUN`] past that
 //!    spot.
 //!
-//! The flag goes down on the tick after the charge ends, and the next
-//! cooldown starts. That a target can step out of the charge's line, and
+//! The flag goes down on the tick after the charge ends, the next cooldown
+//! starts and the mob forgets its target; the goat's `minecraft:attack_cooldown`
+//! keeps it from taking a new one (BDS's goats rammed at most once in 600
+//! ticks, although their ram cooldown is shorter). That a target can step out of the charge's line, and
 //! that other mobs in its way are not hit, is not measured.
 
 use bevy_ecs::prelude::*;
@@ -120,10 +122,13 @@ impl GoalContext<'_> {
 
     pub(super) fn ram_stop(&mut self) {
         self.nav.stop(self.movement);
+        let rammed = self.states.ram.target.take();
         if std::mem::take(&mut self.states.ram.lowered) {
             self.effects.flags.push((actor_flags::RAM_ATTACK, false));
+            if self.states.targets.target == rammed {
+                self.set_target(None);
+            }
         }
-        self.states.ram.target = None;
         self.states.ram.phase = Phase::Over;
         self.states.ram.ready_tick = self
             .config::<RamAttackGoal>()

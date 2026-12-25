@@ -21,6 +21,8 @@ pub enum JumpToBlockError {
 
 impl ComponentError for JumpToBlockError {}
 
+/// The fastest launch looked for, whatever a definition asks for.
+const MAX_LAUNCH: f64 = 4.0;
 /// The published bounds of the search box.
 const SEARCH_BOUNDS: (i32, i32) = (1, 15);
 
@@ -65,7 +67,7 @@ fn compile(b: body::BehaviorJumpToBlock) -> Result<JumpToBlockGoal, JumpToBlockE
         reach_y: half(b.search_height),
         minimum_distance: f64::from(b.minimum_distance),
         minimum_path_length: usize::try_from(b.minimum_path_length).unwrap_or(0),
-        max_velocity: f64::from(b.max_velocity),
+        max_velocity: f64::from(b.max_velocity).clamp(0.0, MAX_LAUNCH),
         cooldown: TickRange::seconds(b.cooldown_range),
     })
 }
