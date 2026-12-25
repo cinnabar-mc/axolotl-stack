@@ -68,7 +68,7 @@ fn hold_still(a: &mut Arena, mob: Entity) {
 }
 
 /// A freshly spawned mob with exactly the component groups `groups`.
-fn with_groups(a: &mut Arena, identifier: &str, feet: DVec3, groups: &[&str]) -> Entity {
+pub(super) fn with_groups(a: &mut Arena, identifier: &str, feet: DVec3, groups: &[&str]) -> Entity {
     let world = a.world();
     let mob = spawn_mob(world, identifier, feet, 0.0, SpawnCause::Event).unwrap();
     let definition = world.get::<MobKind>(mob).unwrap().0.definition.clone();
@@ -410,6 +410,7 @@ fn a_bucket_gives_back_the_fish_it_took() {
         (TROPICAL_FISH, "minecraft:tropical_fish_bucket", "fish"),
         (PUFFERFISH, "minecraft:pufferfish_bucket", "fish"),
         (TADPOLE, "minecraft:tadpole_bucket", "water"),
+        ("minecraft:axolotl", "minecraft:axolotl_bucket", "water"),
     ] {
         let mut a = floor(90, Difficulty::Easy, GameMode::Survival);
         a.move_player(DVec3::new(3.5, SURFACE, 0.5));

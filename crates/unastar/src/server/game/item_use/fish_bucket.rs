@@ -6,7 +6,7 @@
 //! water goes where a water bucket's would, the mob spawns at the bottom
 //! centre of that block facing 0, and the sound plays at the player's feet:
 //! `bucket.empty.fish` for the fish, `bucket.empty.water` for the tadpole
-//! (and the axolotl).
+//! and the axolotl.
 //!
 //! Provisional, no capture shows a fish being taken: the filling sounds are
 //! the emptying ones' counterparts, the reach is the melee reach (without a

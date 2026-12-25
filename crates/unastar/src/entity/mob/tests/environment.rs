@@ -33,7 +33,7 @@ const GROUND: DVec3 = DVec3::new(0.5, SURFACE, 0.5);
 
 /// Every spawnable mob with `minecraft:breathable`, and whether its vanilla
 /// definition lets it breathe water.
-const BREATHERS: [(&str, bool); 35] = [
+const BREATHERS: [(&str, bool); 38] = [
     ("minecraft:bogged", true),
     ("minecraft:cave_spider", false),
     ("minecraft:creeper", false),
@@ -69,11 +69,14 @@ const BREATHERS: [(&str, bool); 35] = [
     ("minecraft:pufferfish", true),
     ("minecraft:squid", true),
     ("minecraft:glow_squid", true),
+    ("minecraft:axolotl", true),
+    ("minecraft:turtle", true),
+    ("minecraft:frog", true),
 ];
 
 /// Every spawnable mob with `minecraft:can_climb` that collides with blocks
 /// (the vex flies through them).
-const CLIMBERS: [&str; 26] = [
+const CLIMBERS: [&str; 27] = [
     "minecraft:bogged",
     "minecraft:cave_spider",
     "minecraft:creeper",
@@ -100,6 +103,7 @@ const CLIMBERS: [&str; 26] = [
     "minecraft:pig",
     "minecraft:polar_bear",
     "minecraft:sheep",
+    "minecraft:dolphin",
 ];
 
 /// An adult of `identifier` that neither thinks nor teleports.

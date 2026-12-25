@@ -468,7 +468,8 @@ fn think(
     // `movement.amphibious` holds its height in water and swims to whatever
     // point it goes for (provisional: its sinking is not measured; the
     // navigations of all its mobs say `can_sink` false).
-    let afloat = in_water && mob.contains::<AmphibiousMovement>();
+    let amphibious = mob.contains::<AmphibiousMovement>();
+    let afloat = in_water && amphibious;
     let mut effects = Effects::default();
     // The vex's move control steers before its goals think, whatever its
     // navigation says (`vex`): a course a goal sets is first flown on the
@@ -753,19 +754,13 @@ fn think(
     let mut head_yaw = rotation.head_yaw;
     look.tick(feet + DVec3::Y * body.height, yaw, &mut head_yaw);
     let swimming = movement.swimming(&body);
-    if mob.contains::<AmphibiousMovement>() {
+    if amphibious {
         let pitch = if swimming { movement.swim_pitch } else { 0.0 };
         effects.pitch = Some(-pitch.clamp(-1.0, 1.0).asin().to_degrees() as f32);
         effects.swimming = states.swimmer.flag_change(swimming);
     }
     let swimming = swimming || afloat;
-    // A bank ahead: a wide body (the turtle's) meets it farther from its
-    // waypoint than the move control looks for a jump.
-    let bank = afloat && movement.wanted.is_some_and(|wanted| wanted.y > feet.y) && {
-        let ahead = feet + control::forward(yaw) * (body.width / 2.0 + 0.2);
-        path::solid(world, ahead.floor().as_ivec3())
-            && !swim::water_at(world, (feet + DVec3::Y).floor().as_ivec3())
-    };
+    let bank = amphibious && climbs_bank(world, &body, movement.wanted, yaw, afloat);
     let velocity = travel(
         &body,
         movement,
@@ -794,6 +789,24 @@ fn think(
         swimming,
         effects,
     })
+}
+
+/// Whether an amphibious mob jumps now to get up a block ahead: out of the
+/// water or on land. A wide body (the turtle's) meets the block farther from
+/// its waypoint than the move control looks for a jump.
+fn climbs_bank(world: &World, body: &Body, wanted: Option<DVec3>, yaw: f32, afloat: bool) -> bool {
+    let step = if afloat { 0.0 } else { body.step_height };
+    if wanted.is_none_or(|wanted| wanted.y <= body.feet.y + step) {
+        return false;
+    }
+    let ahead = body.feet + control::forward(yaw) * (body.width / 2.0 + 0.2);
+    let above = (body.feet + DVec3::Y).floor().as_ivec3();
+    let free = if afloat {
+        !swim::water_at(world, above)
+    } else {
+        body.on_ground
+    };
+    free && path::solid(world, ahead.floor().as_ivec3())
 }
 
 /// The mob's movement speed: its movement attribute (`minecraft:movement`

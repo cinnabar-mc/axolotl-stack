@@ -22,9 +22,10 @@
 //! the raiders ([`raiders`]) and what each does alone: the witch against
 //! BDS sweeps ([`witch`]), the vindicator and pillager ([`illagers`]) and
 //! the evoker with its fangs ([`evoker`]), the water mobs ([`aquatic`]),
-//! the hoglin, piglin and piglin brute ([`nether`]), and
+//! the hoglin, piglin and piglin brute ([`nether`]), the dolphin, axolotl,
+//! turtle and frog ([`shore`]) with their eggs ([`eggs`]), and
 //! shared behaviour checked mob by mob for every spawnable mob that uses it
-//! ([`facets`], [`spawnable_facets`], [`wild_facets`]).
+//! ([`facets`], [`spawnable_facets`], [`wild_facets`], [`shore_facets`]).
 
 mod anger;
 mod aquatic;
@@ -37,6 +38,7 @@ mod chicken;
 mod creeper;
 mod doors;
 mod drowned;
+mod eggs;
 mod enderman;
 mod environment;
 mod evoker;
@@ -57,6 +59,8 @@ mod raiders;
 mod riding;
 mod sensors;
 mod shooters;
+mod shore;
+mod shore_facets;
 mod silverfish;
 mod slime;
 mod spawn;

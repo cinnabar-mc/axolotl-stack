@@ -266,12 +266,13 @@ fn animals_never_spawn_on_stone_in_darkness_or_outside_animal_biomes() {
     }
 }
 
-/// The rabbit's, goat's and armadillo's own spawn rules: each appears on the
-/// ground and in the biome its rule names, a rabbit in the coat of that
-/// biome (gold in the desert, white or splotched in the snow).
+/// The rabbit's, goat's, armadillo's, turtle's and frog's own spawn rules:
+/// each appears on the ground and in the biome its rule names, a rabbit in
+/// the coat of that biome (gold in the desert, white or splotched in the
+/// snow), a frog temperate in the swamp and warm among mangroves.
 #[test]
 fn rabbits_goats_and_armadillos_spawn_where_their_rules_say() {
-    let cases: [(&str, &str, &str, &[i32]); 4] = [
+    let cases: [(&str, &str, &str, &[i32]); 7] = [
         (
             "minecraft:rabbit",
             "minecraft:desert",
@@ -295,6 +296,24 @@ fn rabbits_goats_and_armadillos_spawn_where_their_rules_say() {
             "minecraft:savanna",
             "minecraft:grass_block",
             &[0],
+        ),
+        (
+            "minecraft:turtle",
+            "minecraft:beach",
+            "minecraft:sand",
+            &[0],
+        ),
+        (
+            "minecraft:frog",
+            "minecraft:swampland",
+            "minecraft:grass_block",
+            &[0],
+        ),
+        (
+            "minecraft:frog",
+            "minecraft:mangrove_swamp",
+            "minecraft:grass_block",
+            &[2],
         ),
     ];
     for (mob, biome, ground, variants) in cases {

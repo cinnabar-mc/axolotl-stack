@@ -105,12 +105,6 @@ impl BlockSeek {
         };
         Self { per_tick, ..self }
     }
-
-    /// Blocks in the box searched.
-    pub fn volume(&self) -> u32 {
-        let across = |half: i32| 2 * half.unsigned_abs() + 1;
-        across(self.range) * across(self.range) * across(self.height)
-    }
 }
 
 /// `minecraft:behavior.move_to_water`: a mob out of water goes to some.
@@ -205,9 +199,8 @@ pub fn register_component_kinds(
     insert(builder, compile_lay_egg)?;
     builder.register(
         |b: body::DryingOutTimer| {
-            let event = |trigger: Option<EventTrigger>| {
-                trigger.as_ref().map(self_event).transpose()
-            };
+            let event =
+                |trigger: Option<EventTrigger>| trigger.as_ref().map(self_event).transpose();
             Ok(DryingOutConfig {
                 total_ticks: ticks(b.total_time),
                 refill_ticks: ticks(b.water_bottle_refill_time),

@@ -41,9 +41,6 @@ use crate::registry::block::{BlockId, StateValue};
 use crate::world::chunk::blocks::AIR;
 use crate::world::rules::{GameRules, WorldTime};
 
-#[cfg(test)]
-mod tests;
-
 const COUNT: &str = "turtle_egg_count";
 const COUNTS: [&str; 4] = ["one_egg", "two_egg", "three_egg", "four_egg"];
 const CRACKS: &str = "cracked_state";
@@ -104,6 +101,14 @@ pub(super) fn random_tick(world: &mut World, pos: IVec3, state: u32, rng: &mut i
         set_block(world, pos, cracked, false);
         play(world, pos, "block.turtle_egg.crack");
     }
+}
+
+/// Give the block at `pos` one random tick, as [`super::random_ticks`] does.
+#[cfg(test)]
+pub(crate) fn random_tick_at(world: &mut World, pos: IVec3, rng: &mut rand::rngs::StdRng) {
+    use super::random_ticks::{Live, random_tick};
+    let state = world.block_at(pos).expect("a loaded block");
+    random_tick(&mut Live(world), pos, state, rng);
 }
 
 fn on_sand(world: &World, pos: IVec3) -> bool {
