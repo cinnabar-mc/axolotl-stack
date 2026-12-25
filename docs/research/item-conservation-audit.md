@@ -87,8 +87,8 @@ half does the same, in `requests.rs`.
 | `swap-old A B`, `claim-old A B` | An old inventory transaction that swaps two slots, or only claims to have got B | **Missing** |
 
 The parts of a request are `take N FROM TO`, `place N FROM TO`, `swap A B`, `drop N FROM`, `consume N FROM`,
-`craft RECIPE TIMES` (from the grid), `book RECIPE TIMES` (from the recipe book, paid from anywhere), `grind SLOT` (naming the id of the stack in it), `rename NAME` and `offer N` (of the enchanting table's
-last three). N may be `all`. A slot is `CONTAINER:SLOT`, with `!ID` behind it if the stack id is made up; `first:ITEM` is the
+`craft RECIPE TIMES` (from the grid), `book RECIPE TIMES` (from the recipe book, paid from anywhere), `grind SLOT` (naming the id of the stack in it), `rename NAME` `offer N` (of the enchanting table's
+last three), `beacon PRIMARY SECONDARY` (the effect ids chosen at a beacon) and `destroy N FROM` (its payment). N may be `all`. A slot is `CONTAINER:SLOT`, with `!ID` behind it if the stack id is made up; `first:ITEM` is the
 first of the 36 main slots with at least N of the item, `free` the first empty one. The id of a slot is the one the server
 gave, 0 if it is empty, and the request's own if the request changed it before. The containers are the protocol's:
 
@@ -99,6 +99,7 @@ gave, 0 if it is empty, and the request's own if the request changed it before. 
 | `cursor`, `armor`, `offhand` | the same | `grindstone`, `grindstone-more` | grindstone input, additional |
 | `grid` | crafting input | `enchanting`, `lapis` | enchanting input, material |
 | `chest`, `barrel`, `shulker` | level entity, barrel, shulker box | `created` | created output |
+| `beacon` | beacon payment | | |
 
 ### What BDS's half needs
 

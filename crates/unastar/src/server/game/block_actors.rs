@@ -173,7 +173,12 @@ pub(crate) fn placed(world: &mut World, player: Entity, pos: IVec3) {
     if super::utility::placed_hive(world, player, pos, &entry) {
         return;
     }
-    let Some(mut compound) = default_compound(&entry.string_id, pos) else {
+    let compound = match entry.block_id() {
+        BlockId::BEACON => Some(super::power::beacon::actor(pos, None)),
+        BlockId::CONDUIT => Some(super::power::conduit::actor(pos)),
+        _ => default_compound(&entry.string_id, pos),
+    };
+    let Some(mut compound) = compound else {
         return;
     };
     if compound.0.contains_key("SkullType") {

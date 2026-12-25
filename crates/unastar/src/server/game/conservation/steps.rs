@@ -184,6 +184,7 @@ const ELSEWHERE: Window = &[
     ("furnace-output", 2, 1),
     ("anvil", 1, 1),
     ("lapis", 15, 1),
+    ("beacon", 27, 1),
     ("created", 50, 1),
 ];
 
@@ -218,7 +219,7 @@ impl Fixture {
     }
 }
 
-static FIXTURES: [Fixture; 23] = [
+static FIXTURES: [Fixture; 24] = [
     fixture(3, 0, 3, "chest", CHEST),
     fixture(3, 0, 6, "barrel", BARREL),
     fixture(
@@ -267,6 +268,8 @@ static FIXTURES: [Fixture; 23] = [
     // A piston lifts a barrel and lets it down.
     fixture(9, 0, 14, "sticky_piston", NONE).states(r#"["facing_direction"=1]"#),
     fixture(9, 1, 14, "barrel", BARREL),
+    // On the pyramid in the floor ([`PYRAMID`]).
+    fixture(10, 0, 11, "beacon", &[("beacon", 27, 1)]),
     fixture(12, 0, 12, "soul_campfire", NONE).takes(&["potato"]),
     fixture(13, 0, 1, HIVE, NONE)
         .states(r#"["honey_level"=5]"#)
@@ -274,6 +277,8 @@ static FIXTURES: [Fixture; 23] = [
 ];
 
 const HIVE: &str = "beehive";
+/// The corners of the layer under the beacon, of a block no blast breaks.
+const PYRAMID: [[i32; 3]; 2] = [[9, GROUND - 1, 10], [11, GROUND - 1, 12]];
 /// Where power reaches the dropper, the dispenser and the piston.
 const POWER: [[i32; 3]; 3] = [[12, GROUND + 1, 6], [12, GROUND + 1, 9], [10, GROUND, 14]];
 
@@ -568,6 +573,8 @@ impl Writer<'_> {
         ] {
             self.server(format!("/fill {} {} bedrock", block(from), block(to)));
         }
+        let [from, to] = PYRAMID.map(block);
+        self.server(format!("/fill {from} {to} netherite_block"));
         self.tick += 1;
         for name in NAMES {
             self.server(format!("/spawnpoint {name} 7 {GROUND} 7"));
@@ -976,11 +983,16 @@ impl Writer<'_> {
                 self.act(who, None, request);
             }
             Some(("enchanting", ..)) => self.enchant(who),
+            Some(("beacon", ..)) => self.pay_a_beacon(who),
             Some(_) => self.rearrange(who),
             None if self.rng.chance(50) => self.open(who),
             None => {
-                let makes =
-                    |name: &str| matches!(name, "grid" | "grindstone" | "anvil" | "enchanting");
+                let makes = |name: &str| {
+                    matches!(
+                        name,
+                        "grid" | "grindstone" | "anvil" | "enchanting" | "beacon"
+                    )
+                };
                 let stations: Vec<&'static Fixture> = FIXTURES
                     .iter()
                     .filter(|fixture| fixture.window.first().is_some_and(|area| makes(area.0)))
@@ -1103,6 +1115,31 @@ impl Writer<'_> {
             more(" ; consume 1 grindstone-more:17"),
         );
         self.act(who, None, request);
+    }
+
+    /// Pay for a power of the beacon: speed and haste are the ones its one layer
+    /// allows. Some ask for more, do not pay, or pay twice.
+    fn pay_a_beacon(&mut self, who: usize) {
+        let item = *self.rng.pick(&["gold_ingot", "emerald"]);
+        let power = *self
+            .rng
+            .pick(&["1 0", "3 0", "1 0", "3 0", "5 0", "1 10", "0 0"]);
+        let mut parts = vec![
+            format!("take 1 first:minecraft:{item} beacon:27"),
+            format!("beacon {power}"),
+            "destroy 1 beacon:27".to_owned(),
+        ];
+        match self.rng.below(8) {
+            0 => {
+                parts.pop();
+            }
+            1 => parts.push(parts[1].clone()),
+            2 => parts.push(parts[2].clone()),
+            3 => parts.swap(1, 2),
+            4 => parts[2] = "take 1 beacon:27 free".to_owned(),
+            _ => {}
+        }
+        self.act(who, None, format!("request {}", parts.join(" ; ")));
     }
 
     /// Put a sword and lapis into the table, then take one of its offers.

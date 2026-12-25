@@ -61,6 +61,7 @@ mod placement_capture_tests;
 #[cfg(test)]
 mod placement_item_tests;
 mod plugins;
+pub(crate) mod power;
 #[cfg(test)]
 mod privilege_tests;
 pub(crate) mod random_ticks;
@@ -582,6 +583,7 @@ impl GameServer {
             .add_observer(jukebox::drop_record_when_replaced);
         utility::install(ecs.world_mut());
         creaking_heart::install(ecs.world_mut());
+        power::install(ecs.world_mut());
         ecs.world_mut()
             .init_resource::<crate::entity::mob::boss::bar::BossBars>();
         ecs.world_mut().init_resource::<fire::FireTicks>();
@@ -1023,6 +1025,13 @@ impl GameServer {
                 .after(crate::world::clock::tick_world_clock)
                 .after(despawn_dead)
                 .before(crate::entity::mob::life::sensors::tick_environment_sensors),
+        );
+        // Beacons and conduits, after this tick's block changes.
+        ecs.schedule_mut().add_systems(
+            power::tick_power_blocks
+                .in_set(EntityLogicSet)
+                .after(random_ticks::tick_random_blocks)
+                .before(tick_block_breaking),
         );
         // Withers grow, break out of blocks and take up their armour after this
         // tick's hurts.

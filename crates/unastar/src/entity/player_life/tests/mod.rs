@@ -15,6 +15,7 @@ mod hazards;
 mod hurt;
 mod input_tick;
 mod movement;
+mod power;
 mod pvp;
 mod respawn;
 mod respawn_screen;

@@ -32,6 +32,8 @@ pub enum SlotKind {
     EnchantingInput,
     /// Enchanting table payment slot: accepts only its material.
     EnchantingMaterial,
+    /// Beacon payment slot: one ingot or gem.
+    BeaconPayment,
     /// Brewing stand bottle slot: one potion.
     BrewingBottle,
     /// Brewing stand fuel slot: blaze powder.
@@ -74,6 +76,7 @@ impl ContainerRule {
             SlotKind::EnchantingMaterial => {
                 stack.item_id() == unastar_data::stations::enchanting().material
             }
+            SlotKind::BeaconPayment => crate::server::game::power::beacon::takes(stack.item_id()),
             SlotKind::BrewingBottle => super::super::containers::is_bottle(stack),
             SlotKind::BrewingFuel => super::super::containers::is_fuel(stack),
             SlotKind::ShulkerBox => !crate::block_entity::is_shulker_box(stack.item_id()),
@@ -82,7 +85,10 @@ impl ContainerRule {
 
     pub fn set_count(self, stack: &ItemStack) -> u8 {
         match self.kind {
-            SlotKind::Armor | SlotKind::EnchantingInput | SlotKind::BrewingBottle => 1,
+            SlotKind::Armor
+            | SlotKind::EnchantingInput
+            | SlotKind::BeaconPayment
+            | SlotKind::BrewingBottle => 1,
             SlotKind::FurnaceFuel
                 if matches!(
                     stack.item_id(),
@@ -249,6 +255,8 @@ pub const ENCHANTING_INPUT_SLOT: u8 = 14;
 pub const ENCHANTING_MATERIAL_SLOT: u8 = 15;
 pub const GRINDSTONE_INPUT_SLOT: u8 = 16;
 pub const GRINDSTONE_ADDITIONAL_SLOT: u8 = 17;
+/// Not captured: the slot other servers read the payment from.
+pub const BEACON_PAYMENT_SLOT: u8 = 27;
 pub const SMITHING_INPUT_SLOT: u8 = 51;
 pub const SMITHING_MATERIAL_SLOT: u8 = 52;
 pub const SMITHING_TEMPLATE_SLOT: u8 = 53;
@@ -256,7 +264,7 @@ pub const SMITHING_TEMPLATE_SLOT: u8 = 53;
 /// The container each input slot of a station is addressed by, its UI slot and
 /// what it takes, in window order.
 const fn station_slots(kind: StationKind) -> &'static [(Name, u8, SlotKind)] {
-    use SlotKind::{EnchantingInput, EnchantingMaterial, Grindstone, Plain};
+    use SlotKind::{BeaconPayment, EnchantingInput, EnchantingMaterial, Grindstone, Plain};
     match kind {
         StationKind::Anvil => &[
             (Name::Anvilinputcontainer, ANVIL_INPUT_SLOT, Plain),
@@ -325,6 +333,11 @@ const fn station_slots(kind: StationKind) -> &'static [(Name, u8, SlotKind)] {
             (Name::Loomdyecontainer, LOOM_DYE_SLOT, Plain),
             (Name::Loommaterialcontainer, LOOM_PATTERN_SLOT, Plain),
         ],
+        StationKind::Beacon => &[(
+            Name::Beaconpaymentcontainer,
+            BEACON_PAYMENT_SLOT,
+            BeaconPayment,
+        )],
     }
 }
 

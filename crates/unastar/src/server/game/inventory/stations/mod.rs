@@ -1,5 +1,6 @@
 //! The blocks whose window works on the player's own items: anvil, grindstone,
-//! smithing table, enchanting table, stonecutter, cartography table and loom.
+//! smithing table, enchanting table, stonecutter, cartography table, loom and
+//! beacon (whose powers are [`crate::server::game::power::beacon`]'s).
 //!
 //! A station has no storage: its input slots are slots of the player's UI
 //! container ([`super::containers`]), as the BDS 1.26.51 client addresses them,
@@ -22,6 +23,7 @@
 use bevy_ecs::prelude::Resource;
 
 use crate::registry::ItemRegistry;
+use crate::server::game::power::beacon::Choice;
 
 pub mod anvil;
 pub mod enchanting;
@@ -74,6 +76,8 @@ pub enum StationUse {
     Enchant { levels: i32 },
     /// A stonecutter, cartography-table or loom craft.
     Crafted,
+    /// Powers chosen and paid for at a beacon.
+    Beacon(Choice),
 }
 
 impl StationUse {
@@ -81,7 +85,7 @@ impl StationUse {
     pub fn levels(self) -> i32 {
         match self {
             Self::Anvil { levels } | Self::Enchant { levels } => levels,
-            Self::Grindstone { .. } | Self::Smithing | Self::Crafted => 0,
+            Self::Grindstone { .. } | Self::Smithing | Self::Crafted | Self::Beacon(_) => 0,
         }
     }
 }
