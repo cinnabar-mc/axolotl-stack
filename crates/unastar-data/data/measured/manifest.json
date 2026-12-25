@@ -8813,6 +8813,29 @@
      "items": 1
     }
    ]
+  },
+  "technical_tnt_race": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "technical/tnt_race.json",
+     "rows": 4,
+     "sha256": "9f18e6582fdad2fbd1d97357f466bbded8bfb422c625c9ef2b9db6f9528a7d68"
+    }
+   ],
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at 99a2c3ffbeb958a4162b40752c40c566c5054a76",
+   "method": "TNT beside a block of redstone or a lever turned on by script, broken by a client in survival or creative at nearly the same time: how many ticks after the power its block was gone, and what was there then (tnt_race.js)",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "tnt_race-20261225T151314Z",
+     "items": 4
+    },
+    {
+     "dir": "tnt_race-20261225T151732Z",
+     "items": 4
+    }
+   ]
   }
  }
 }
