@@ -19,7 +19,7 @@
 //! ([`views`]), blocks looked at ([`READS`]) and columns of pixels sent
 //! ([`COLUMNS`]) for all of them in a tick, and maps read at once ([`data`]).
 //!
-//! [`Maps`] and [`Budget`] belong to the whole server, the rest to one dimension
+//! [`Maps`], [`Budget`] and [`NewMaps`] belong to the whole server, the rest to one dimension
 //! ([`install`], [`install_dimension`]).
 //!
 //! No capture shows BDS drawing or sending a map; the parity row `player.maps`
@@ -44,14 +44,14 @@ use glam::{DVec3, IVec3};
 use jolyne::valentine::MapInfoRequestPacket;
 use unastar_data::structure_names;
 
-pub use data::{Maps, UnsavedMaps};
+pub use data::{Maps, UnsavedMaps, Wanted};
 pub(crate) use explorer::explorer_map;
 
 use super::inventory::stations::StationRules;
 use crate::ecs::resources::TickCounter;
 use crate::entity::components::{
-    GameMode, HeldSlot, MainInventory, OffhandSlot, PlayerSession, PlayerUi, Position, Rotation,
-    RuntimeEntityId,
+    GameMode, HeldSlot, MainInventory, OffhandSlot, PlayerSession, PlayerUi, PlayerUuid, Position,
+    Rotation, RuntimeEntityId,
 };
 use crate::item::ItemStack;
 use crate::world::ecs::ChunkManager;
@@ -59,7 +59,7 @@ use data::MapData;
 use draw::Terrain;
 use frames::FramedMaps;
 use items::{NewMap, Shown, shown};
-use views::{MapViews, Marker};
+use views::{MapViews, Marker, NewMaps};
 use watch::{Markers, Watch};
 
 /// Blocks looked at in a tick for all maps held; further holders wait for the
@@ -103,6 +103,7 @@ impl Budget {
 pub(crate) fn install(world: &mut World) {
     world.init_resource::<Maps>();
     world.init_resource::<Budget>();
+    world.init_resource::<NewMaps>();
 }
 
 /// Add what maps need to the world of one dimension.
@@ -114,6 +115,14 @@ pub(crate) fn install_dimension(world: &mut World) {
     world.add_observer(frames::note_changed);
     world.add_observer(watch::note_viewer);
     world.add_observer(watch::forget_viewer);
+}
+
+/// The maps to write before any player or chunk of `world` is written.
+pub(crate) fn without_record(world: &World) -> UnsavedMaps {
+    world
+        .get_resource::<Maps>()
+        .map(Maps::without_record)
+        .unwrap_or_default()
 }
 
 /// The item frame at `pos` was given an item or lost it.
@@ -148,11 +157,13 @@ fn views_of(world: &mut World, player: Entity) -> Option<Mut<'_, MapViews>> {
 
 /// Maps `player` may start now, however it does.
 pub(crate) fn new_maps_left(world: &World, player: Entity) -> u32 {
-    let tick = now(world);
-    world.get::<MapViews>(player).map_or_else(
-        || MapViews::default().new_maps_left(tick),
-        |views| views.new_maps_left(tick),
-    )
+    let (Some(account), Some(new)) = (
+        world.get::<PlayerUuid>(player),
+        world.get_resource::<NewMaps>(),
+    ) else {
+        return 0;
+    };
+    new.left(account.0, now(world))
 }
 
 /// Start `map` as `id`, against the allowance of `who` if it is a player's doing.
@@ -160,10 +171,11 @@ pub(crate) fn new_maps_left(world: &World, player: Entity) -> u32 {
 /// many.
 fn begin(world: &mut World, who: Option<Entity>, id: i64, map: MapData) -> Option<i32> {
     let tick = now(world);
-    if let Some(player) = who
-        && !views_of(world, player)?.may_start(tick)
-    {
-        return None;
+    if let Some(player) = who {
+        let account = world.get::<PlayerUuid>(player)?.0;
+        if !world.get_resource_or_init::<NewMaps>().take(account, tick) {
+            return None;
+        }
     }
     let index = world.get_resource_or_init::<Maps>().insert(id, map, tick);
     Some(index)
@@ -219,16 +231,27 @@ pub(crate) fn make(world: &mut World, player: Entity, new: NewMap) {
     }
 }
 
-/// Start the map of `stack`, a filled map a command of `who` gives, around `at`;
-/// one with the data value of an explorer map leads there.
-pub(crate) fn start_given(world: &mut World, who: Option<Entity>, stack: &ItemStack, at: DVec3) {
+/// `who` started too many maps lately.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct TooMany;
+
+/// Start the map of `stack`, a filled map a command of `who` gives, around `at`.
+/// One with the data value of an explorer map leads there; any other item needs
+/// nothing.
+pub(crate) fn start_given(
+    world: &mut World,
+    who: Option<Entity>,
+    stack: &ItemStack,
+    at: DVec3,
+) -> Result<(), TooMany> {
     if let Some(map) = shown(stack) {
         let mut blank = around(world, at);
         blank.leads_to = structure_names::destination(stack.damage)
             .filter(|name| crate::world::search::makes(world, name))
             .map(str::to_owned);
-        begin(world, who, map.id, blank);
+        begin(world, who, map.id, blank).ok_or(TooMany)?;
     }
+    Ok(())
 }
 
 // --- who sees what --------------------------------------------------------------
@@ -281,7 +304,7 @@ pub(crate) fn requested(world: &mut World, player: Entity, packet: &MapInfoReque
     let Some(players) = sight(world, player, id) else {
         return;
     };
-    if !world.get_resource_or_init::<Maps>().want(id, tick) {
+    if world.get_resource_or_init::<Maps>().want(id, tick) == Wanted::Nothing {
         return;
     }
     see(world, player, id, players, tick);
@@ -401,7 +424,7 @@ fn holders(
     for id in on_tables {
         maps.want(id, tick);
     }
-    holders.retain(|holder: &Holder| maps.want(holder.map.id, tick));
+    holders.retain(|holder: &Holder| maps.want(holder.map.id, tick) != Wanted::Nothing);
     for holder in &holders {
         see(
             world,
@@ -489,9 +512,9 @@ fn mark(world: &mut World, holders: &[Holder], tick: u64) {
             world.resource_mut::<Markers>().lists.remove(&id);
             continue;
         }
-        let coming = world.resource_mut::<Maps>().want(id, tick);
+        let wanted = world.resource_mut::<Maps>().want(id, tick);
         let Some(marks) = marks(world, holders, id) else {
-            if coming {
+            if wanted == Wanted::Later {
                 world.resource_mut::<Markers>().stale.insert(id);
             }
             continue;
@@ -562,9 +585,9 @@ fn send(world: &mut World, viewers: &mut QueryState<Viewers>, tick: u64) {
                             watch.end(player, id);
                             continue;
                         };
-                        let coming = maps.want(id, tick);
+                        let wanted = maps.want(id, tick);
                         let Some(map) = maps.get(id) else {
-                            if !coming {
+                            if wanted == Wanted::Nothing {
                                 watch.settle(player, id);
                             }
                             continue;

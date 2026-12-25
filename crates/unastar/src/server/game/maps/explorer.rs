@@ -13,7 +13,7 @@
 //! "Explorer Map"); no map of BDS was compared.
 
 use std::collections::HashSet;
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock};
 
 use bevy_ecs::prelude::{Entity, World};
 use glam::DVec3;
@@ -22,7 +22,7 @@ use unastar_data::map_colors::{self, Paint};
 use unastar_data::structure_names::{self, MapIcon};
 
 use super::around;
-use super::data::{Column, Destination, MapData, Maps, SIDE, pixel};
+use super::data::{Column, Destination, MapData, Maps, SIDE, Sought, pixel};
 use super::items::{self, FILLED};
 use super::watch::{Markers, Watch};
 use crate::entity::components::Position;
@@ -32,6 +32,8 @@ use crate::world::search::{self, Reach, Survey};
 /// Explorer maps whose place is looked for at once, so that a wall of them leaves
 /// room for other searches.
 const MOST_SOUGHT: usize = 8;
+/// Ticks before a search that never answered is tried again.
+const RETRY_TICKS: u64 = 1200;
 /// A pixel is four blocks.
 const SCALE: u8 = 2;
 
@@ -80,7 +82,12 @@ pub(super) fn seek(world: &mut World, player: Entity, id: i64) {
     let Some(name) = maps.get(id).and_then(|map| map.leads_to.clone()) else {
         return;
     };
-    if maps.sought.contains(&id) || maps.sought.len() >= MOST_SOUGHT {
+    let tick = super::now(world);
+    let runs = |sought: &Sought| sought.search.strong_count() > 0;
+    let lately = |sought: &Sought| tick.saturating_sub(sought.since) < RETRY_TICKS;
+    let running = maps.sought.values().filter(|sought| runs(sought)).count();
+    let waits = |sought| runs(sought) || lately(sought);
+    if maps.sought.get(&id).is_some_and(waits) || running >= MOST_SOUGHT {
         return;
     }
     let Some(at) = world.get::<Position>(player).map(|position| position.0) else {
@@ -104,7 +111,11 @@ pub(super) fn seek(world: &mut World, player: Entity, id: i64) {
         });
         Some(map)
     };
+    let answers = Arc::new(());
+    let search = Arc::downgrade(&answers);
     let then = move |world: &mut World, found: Option<MapData>| {
+        // Until here, or until this is dropped without being called.
+        drop(answers);
         let tick = super::now(world);
         let mut maps = world.get_resource_or_init::<Maps>();
         maps.sought.remove(&id);
@@ -116,7 +127,12 @@ pub(super) fn seek(world: &mut World, player: Entity, id: i64) {
     match search::run(world, None, Reach::Unexplored, work, then) {
         Ok(Some((found, then))) => then(world, found),
         Ok(None) => {
-            world.get_resource_or_init::<Maps>().sought.insert(id);
+            let since = tick;
+            let mut maps = world.get_resource_or_init::<Maps>();
+            let known = |sought: &Sought| tick.saturating_sub(sought.since) < RETRY_TICKS;
+            maps.sought
+                .retain(|_, sought| sought.search.strong_count() > 0 || known(sought));
+            maps.sought.insert(id, Sought { search, since });
         }
         Err(search::Busy) => {}
     }

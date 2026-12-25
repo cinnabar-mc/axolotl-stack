@@ -428,6 +428,7 @@ async fn unreadable_level_data_stops_the_start_and_stays_on_disk() {
 
 #[tokio::test]
 async fn maps_survive_a_restart_and_are_read_when_someone_wants_them() {
+    use crate::server::game::maps::Wanted;
     use crate::server::game::maps::data::{MapData, SIDE, pixel};
     let dir = tempfile::tempdir().unwrap();
     let drawn = {
@@ -445,7 +446,7 @@ async fn maps_survive_a_restart_and_are_read_when_someone_wants_them() {
     let mut maps = h.world().resource_mut::<Maps>();
     assert_eq!(maps.count(), 0, "none is read before it is wanted");
     for (id, locked, parent) in [(7, false, None), (-3, true, Some(7))] {
-        assert!(maps.want(id, 0));
+        assert_eq!(maps.want(id, 0), Wanted::Later);
         maps.arrive(0);
         let map = maps.get(id).expect("saved");
         assert!(map.pixels() == drawn.pixels(), "{id}");

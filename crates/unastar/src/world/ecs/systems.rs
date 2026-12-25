@@ -990,6 +990,7 @@ fn unload_expired_chunks(world: &mut World, expired: &[Entity]) {
                     (pos.x, pos.z),
                     column,
                     failed,
+                    crate::server::game::maps::without_record(world),
                     world.resource::<ChunkManager>(),
                 );
             });

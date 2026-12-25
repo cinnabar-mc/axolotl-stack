@@ -137,10 +137,15 @@ fn a_search_ends_with_its_player_and_one_that_panics_ends_alone() {
         let everywhere = Reach::Everywhere;
         assert!(run(world, Some(player), everywhere, |_| (), note).is_ok());
         world.despawn(player);
-        assert!(run(world, None, everywhere, |_| panic!("a bad search"), note).is_ok());
+        // What waits for a search can tell that it will not answer.
+        let token = Arc::new(());
+        let held = token.clone();
+        let lost = move |_: &mut World, ()| drop(held);
+        assert!(run(world, None, everywhere, |_| panic!("a bad search"), lost).is_ok());
         assert!(run(world, None, everywhere, |_| (), note).is_ok());
         finish_all(world);
         assert_eq!(world.resource::<Notes>().0.len(), 1, "only the last");
+        assert_eq!(Arc::strong_count(&token), 1);
     });
 }
 

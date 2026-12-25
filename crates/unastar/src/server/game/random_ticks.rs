@@ -86,6 +86,11 @@ pub(crate) trait LitTarget: UpdateTarget {
         true
     }
 
+    /// Whether the block at `pos` has an actor, which may hold items.
+    fn has_actor(&self, _pos: IVec3) -> bool {
+        false
+    }
+
     /// Whether rain falls on `pos`.
     fn rained_on(&self, _pos: IVec3) -> bool {
         false
@@ -610,6 +615,10 @@ impl LitTarget for Live<'_> {
         let may = left.0 > 0;
         left.0 = left.0.saturating_sub(1);
         may
+    }
+
+    fn has_actor(&self, pos: IVec3) -> bool {
+        super::block_actors::read(self.0, pos).is_some()
     }
 
     fn rained_on(&self, pos: IVec3) -> bool {

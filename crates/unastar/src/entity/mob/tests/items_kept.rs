@@ -2,7 +2,6 @@
 //! mobs want the same one in a tick and when a mob is saved in between
 //! (`docs/research/item-conservation-audit.md`).
 
-use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
 
 use super::facets::{SURFACE, block, floor};

@@ -301,6 +301,38 @@ mod tests {
         assert_eq!(answer, "/place is not implemented in unastar yet");
     }
 
+    /// A geode digs through nearly anything, but not through a barrel.
+    #[test]
+    fn place_feature_leaves_what_a_block_holds() {
+        use crate::command::exec::test_support::Harness;
+        use crate::server::game::block_actors;
+        use crate::world::chunk::Chunk;
+        use crate::world::ecs::{ChunkData, ChunkManager, ChunkPosition};
+        let mut h = Harness::new();
+        for (x, z) in (-1..=1).flat_map(|x| (-1..=1).map(move |z| (x, z))) {
+            if (x, z) != (0, 0) {
+                let chunk = h.world().spawn(ChunkData::new(Chunk::new(x, z))).id();
+                let mut chunks = h.world().resource_mut::<ChunkManager>();
+                chunks.insert(ChunkPosition::new(x, z), chunk);
+            }
+        }
+        // The middle of the geode is five blocks or so from where it is placed.
+        let barrel = glam::IVec3::new(13, 85, 13);
+        let mut run = |line: &str| {
+            let output = execute(h.world(), CommandSource::server(), line);
+            let holds = block_actors::read(h.world(), barrel).is_some();
+            (output.messages[0].key.clone(), holds)
+        };
+        run("fill -8 70 -8 23 101 23 stone");
+        run("setblock 13 85 13 barrel");
+        run("replaceitem block 13 85 13 slot.container 0 diamond 3");
+        let geode = "place feature minecraft:amethyst_geode_feature 8 80 8";
+        let refused = "commands.place.invalidposition.error".to_owned();
+        assert_eq!(run(geode), (refused, true));
+        run("setblock 13 85 13 stone");
+        assert_eq!(run(geode), ("commands.place.success".to_owned(), false));
+    }
+
     /// Every `locate biome minecraft:plains` of the probe, from where its
     /// `/tp` (or `/execute positioned`) put the source: the same column and
     /// distance, at the surface of the world that is searched (BDS's flat world

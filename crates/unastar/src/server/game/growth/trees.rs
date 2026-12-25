@@ -321,7 +321,8 @@ impl FeatureWorld for Plot<'_> {
 /// Why a feature was not built.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum NotBuilt {
-    /// It does not fit where it was to be.
+    /// It does not fit where it was to be, or a block that holds something is in
+    /// its way.
     NoRoom,
     /// It looked at blocks that are not loaded.
     NotLoaded,
@@ -370,6 +371,10 @@ pub(super) fn build<T: LitTarget>(
         }
         plot.finish(cleared, digs)
     };
+    // What a chest or a sign in the way holds would be gone.
+    if changes.iter().any(|&(pos, _)| world.has_actor(pos)) {
+        return Err(NotBuilt::NoRoom);
+    }
     for &(pos, state) in &changes {
         world.write(pos, state);
     }

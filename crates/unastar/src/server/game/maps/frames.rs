@@ -86,6 +86,13 @@ impl FramedMaps {
         }
     }
 
+    /// Hang map `id` at `pos` (tests).
+    #[cfg(test)]
+    pub fn hang(&mut self, pos: [i32; 3], id: i64) {
+        let shown = Shown { id, players: false };
+        self.set(pos, Some(Framed { shown, rotation: 0 }));
+    }
+
     /// Whether `player` has a chunk in view where a frame shows map `id`, and
     /// whether one there shows players.
     pub fn seen_by(&self, world: &World, player: Entity, id: i64) -> Option<bool> {
