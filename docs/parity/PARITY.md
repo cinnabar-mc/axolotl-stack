@@ -2036,7 +2036,7 @@ Limits and storage rules of our own server, on purpose. BDS is not asked about t
 - names and labels of up to 256 characters are taken; an edit out of bounds is refused whole: `StructureBlockUpdatePacket`
 - one change every 10 seconds for each 64 KiB of the skin, the newest; 1 MiB of skins a tick for the server, one receiver after the other: `PlayerSkinPacket`
 - switches count against a player's relayed actions (40 at once, 2 more a tick): `PlayerToggleCrafterSlotRequestPacket`
-- the device id is left empty: BDS tells everybody nearby each player's, which no client shows: `AddPlayerPacket`
+- the device id is left empty, on purpose: `AddPlayerPacket`
 
 ## World generation
 
