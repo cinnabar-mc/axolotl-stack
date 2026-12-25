@@ -10,12 +10,18 @@
 //! told ([`knows`]): the numbers of a BDS world count from 1.
 //! The answer's fields are those public server software sends.
 //!
-//! BDS counts the numbers up and keeps the list in the world's own records.
-//! Here a lodestone is known once its chunk has been loaded, and numbers are
-//! drawn at random ([`Lodestones::fresh_handle`]), so that a new lodestone never takes the
-//! number of one whose chunk has not been loaded since the server started.
+//! The list of the numbered lodestones of every dimension is saved with the
+//! world, in a record of ours (`unastar_lodestones`, `world::level_data`), so that
+//! one is known wherever it is. BDS keeps such a list too, in a layout that was
+//! never recorded. A lodestone of a world it saved is known once its chunk has been loaded.
+//! BDS counts the numbers up; here they are drawn at random
+//! ([`Lodestones::fresh_handle`]), so that a new lodestone never takes the number of
+//! one of those.
+//!
+//! What a chunk holds has the last word: a lodestone that is listed and not
+//! there when its chunk loads is forgotten.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
@@ -33,7 +39,7 @@ use super::block_actors::{self, byte, int, string};
 use super::containers;
 use super::item_use::{give_or_drop, set_slot};
 use super::types::BlockRegistryResource;
-use crate::dimension::worlds;
+use crate::dimension::{Dimension, worlds};
 use crate::ecs::TickCounter;
 use crate::entity::components::{
     ContainerWindows, GameMode, Inventory, MainInventory, OffhandSlot, PlayerSession, PlayerUi,
@@ -44,7 +50,10 @@ use crate::entity::systems::BlockSource;
 use crate::item::ItemStack;
 use crate::item::enchant::{item_tag, with_item_tag};
 use crate::registry::block::BlockId;
-use crate::world::ecs::{BlockChanged, ChunkData, ChunkManager, world_to_local_coords};
+use crate::storage::level::nbt::{Tag, read_record, write_record};
+use crate::world::ecs::{
+    BlockChanged, ChunkData, ChunkManager, world_to_chunk_coords, world_to_local_coords,
+};
 
 /// The compass that points to a lodestone.
 pub(crate) const LODESTONE_COMPASS: &str = "minecraft:lodestone_compass";
@@ -72,30 +81,98 @@ const MAX_ASKED: usize = 256;
 const STATUS_FOUND: u8 = 0;
 const STATUS_GONE: u8 = 2;
 
-/// The numbered lodestones of one dimension's chunks loaded since the server
-/// started.
-#[derive(Resource, Debug, Default)]
-pub(crate) struct Lodestones {
-    blocks: HashMap<i32, IVec3>,
-    handles: HashMap<IVec3, i32>,
+/// Where a lodestone is; those of a chunk follow one another.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+struct Place {
+    dimension: i32,
+    column: (i32, i32),
+    block: [i32; 3],
 }
 
+impl Place {
+    fn new(dimension: i32, pos: IVec3) -> Self {
+        Self {
+            dimension,
+            column: world_to_chunk_coords(pos.x, pos.z),
+            block: pos.to_array(),
+        }
+    }
+
+    /// At `pos` of the current dimension.
+    fn here(world: &World, pos: IVec3) -> Self {
+        Self::new(dimension_of(world.get_resource::<ChunkManager>()), pos)
+    }
+}
+
+fn dimension_of(chunks: Option<&ChunkManager>) -> i32 {
+    chunks.map_or(0, ChunkManager::dimension)
+}
+
+/// The numbered lodestones of every dimension.
+#[derive(Resource, Debug, Default)]
+pub(crate) struct Lodestones {
+    blocks: HashMap<i32, Place>,
+    handles: BTreeMap<Place, i32>,
+}
+
+/// The list in its record, five ints for each: number, dimension, x, y, z.
+const LIST: &str = "Lodestones";
+
 impl Lodestones {
-    /// Whether the lodestone at `pos` has the number `handle` now; no when
+    /// Whether the lodestone at `place` has the number `handle` now; no when
     /// another one has it (a copied block actor).
-    fn note(&mut self, handle: i32, pos: IVec3) -> bool {
-        if self.blocks.contains_key(&handle) || self.handles.contains_key(&pos) {
+    fn note(&mut self, handle: i32, place: Place) -> bool {
+        if self.blocks.contains_key(&handle) || self.handles.contains_key(&place) {
             return false;
         }
-        self.blocks.insert(handle, pos);
-        self.handles.insert(pos, handle);
+        self.blocks.insert(handle, place);
+        self.handles.insert(place, handle);
         true
     }
 
-    fn forget(&mut self, pos: IVec3) -> Option<i32> {
-        let handle = self.handles.remove(&pos)?;
+    fn forget(&mut self, place: Place) -> Option<i32> {
+        let handle = self.handles.remove(&place)?;
         self.blocks.remove(&handle);
         Some(handle)
+    }
+
+    /// The lodestones listed for a chunk.
+    fn in_column(&self, dimension: i32, column: (i32, i32)) -> impl Iterator<Item = Place> + '_ {
+        let end = |y: i32| Place {
+            dimension,
+            column,
+            block: [y; 3],
+        };
+        self.handles
+            .range(end(i32::MIN)..=end(i32::MAX))
+            .map(|(place, _)| *place)
+    }
+
+    /// The record of the list; `None` when it is empty.
+    pub(crate) fn to_record(&self) -> Option<Vec<u8>> {
+        let list = self.handles.iter().flat_map(|(place, handle)| {
+            let [x, y, z] = place.block;
+            [*handle, place.dimension, x, y, z]
+        });
+        (!self.handles.is_empty()).then(|| {
+            let list = Tag::IntArray(list.collect());
+            write_record(&BTreeMap::from([(LIST.to_owned(), list)]))
+        })
+    }
+
+    /// The list of a record; `None` when any of it is unreadable.
+    pub(crate) fn from_record(record: &[u8]) -> Option<Self> {
+        let root = read_record(record).ok()?;
+        let Some(Tag::IntArray(list)) = root.get(LIST) else {
+            return None;
+        };
+        let (rows, rest) = list.as_chunks::<5>();
+        let mut lodestones = Self::default();
+        let sound = rows.iter().all(|&[handle, dimension, x, y, z]| {
+            Dimension::try_from(dimension).is_ok()
+                && lodestones.note(handle, Place::new(dimension, IVec3::new(x, y, z)))
+        });
+        (sound && rest.is_empty()).then_some(lodestones)
     }
 
     /// A number no known lodestone has.
@@ -123,40 +200,64 @@ pub(crate) struct Asked(VecDeque<i32>);
 
 /// Add what lodestones need to a server's world.
 pub(crate) fn install(world: &mut World) {
-    world.init_resource::<Lodestones>();
     world.add_observer(note_loaded);
     world.add_observer(note_replaced);
 }
 
-/// Observer: the numbered lodestones of a chunk that loads. A client that
-/// asked before was told there is none.
+/// Observer: the numbered lodestones of a chunk that loads. One that was not
+/// listed is told to those who asked before, and so is one that is gone.
 fn note_loaded(
     add: On<Add, ChunkData>,
     chunks: Query<&ChunkData>,
     blocks: Option<Res<BlockRegistryResource>>,
-    mut lodestones: ResMut<Lodestones>,
+    manager: Option<Res<ChunkManager>>,
+    lodestones: Option<Res<Lodestones>>,
     mut commands: Commands,
 ) {
     let (Ok(chunk), Some(blocks)) = (chunks.get(add.entity), blocks) else {
         return;
     };
+    let dimension = dimension_of(manager.as_deref());
+    let is_lodestone = |[x, y, z]: [i32; 3]| {
+        let (x, y, z) = world_to_local_coords(x, y, z);
+        blocks
+            .0
+            .is(chunk.inner.get_block(x, y, z), BlockId::LODESTONE)
+    };
+    if let Some(lodestones) = &lodestones {
+        let column = (chunk.inner.x, chunk.inner.z);
+        for place in lodestones.in_column(dimension, column) {
+            if !is_lodestone(place.block) {
+                commands.queue(move |world: &mut World| lose(world, place));
+            }
+        }
+    }
     for actor in chunk.inner.block_entities() {
-        let [x, y, z] = actor.position();
-        let (local_x, local_y, local_z) = world_to_local_coords(x, y, z);
-        let state = chunk.inner.get_block(local_x, local_y, local_z);
-        if !blocks.0.is(state, BlockId::LODESTONE) {
+        let block = actor.position();
+        if !is_lodestone(block) {
             continue;
         }
         let Some(Ok(fields)) = actor.bedrock_compound() else {
             continue;
         };
-        let pos = IVec3::new(x, y, z);
-        if let Some(NBTTag::Int(handle)) = fields.0.get(TRACKING_HANDLE)
-            && lodestones.note(handle.0, pos)
-        {
-            let handle = handle.0;
-            commands.queue(move |world: &mut World| tell(world, Action::Update, handle, pos));
+        if let Some(NBTTag::Int(handle)) = fields.0.get(TRACKING_HANDLE) {
+            let (handle, place) = (handle.0, Place::new(dimension, IVec3::from_array(block)));
+            commands.queue(move |world: &mut World| {
+                if world
+                    .get_resource_or_init::<Lodestones>()
+                    .note(handle, place)
+                {
+                    tell(world, Action::Update, handle, place);
+                }
+            });
         }
+    }
+}
+
+/// The lodestone at `place` is gone.
+fn lose(world: &mut World, place: Place) {
+    if let Some(handle) = world.get_resource_or_init::<Lodestones>().forget(place) {
+        tell(world, Action::Destroy, handle, place);
     }
 }
 
@@ -165,32 +266,37 @@ fn note_loaded(
 fn note_replaced(
     changed: On<BlockChanged>,
     blocks: Option<Res<BlockRegistryResource>>,
-    mut lodestones: ResMut<Lodestones>,
+    manager: Option<Res<ChunkManager>>,
+    lodestones: Option<ResMut<Lodestones>>,
     mut commands: Commands,
 ) {
     let event = changed.event();
-    let pos = event.block_pos;
-    if !lodestones.handles.contains_key(&pos)
+    let Some(mut lodestones) = lodestones else {
+        return;
+    };
+    let place = Place::new(dimension_of(manager.as_deref()), event.block_pos);
+    if !lodestones.handles.contains_key(&place)
         || blocks.is_some_and(|blocks| blocks.0.is(event.new_block, BlockId::LODESTONE))
     {
         return;
     }
-    if let Some(handle) = lodestones.forget(pos) {
-        commands.queue(move |world: &mut World| tell(world, Action::Destroy, handle, pos));
+    if let Some(handle) = lodestones.forget(place) {
+        commands.queue(move |world: &mut World| tell(world, Action::Destroy, handle, place));
     }
 }
 
 /// The number of the lodestone at `pos`, which it gets with its first compass.
 fn handle_of(world: &mut World, pos: IVec3) -> Option<i32> {
-    let lodestones = world.resource::<Lodestones>();
-    if let Some(&handle) = lodestones.handles.get(&pos) {
+    let place = Place::here(world, pos);
+    let lodestones = world.get_resource_or_init::<Lodestones>();
+    if let Some(&handle) = lodestones.handles.get(&place) {
         return Some(handle);
     }
     let handle = lodestones.fresh_handle();
     let mut fields = block_actors::header(ACTOR, pos);
     fields.insert(TRACKING_HANDLE.into(), int(handle));
     block_actors::write(world, pos, tag::Compound(fields))?;
-    world.resource_mut::<Lodestones>().note(handle, pos);
+    world.resource_mut::<Lodestones>().note(handle, place);
     Some(handle)
 }
 
@@ -245,16 +351,17 @@ pub(crate) fn answer(
     }
     let handle = request.id.value;
     // Whatever dimension it is in: the client compares that with its own.
-    let found = knows(world, player, handle)
+    let place = knows(world, player, handle)
         .then(|| {
-            worlds(world).find_map(|world| {
-                let pos = *world.get_resource::<Lodestones>()?.blocks.get(&handle)?;
-                broadcast_packet(world, Action::Update, handle, pos)
-            })
+            let lodestones = world.get_resource::<Lodestones>()?;
+            lodestones.blocks.get(&handle).copied()
         })
         .flatten();
     // One it may not know of is as one that is not there.
-    let packet = found.or_else(|| broadcast_packet(world, Action::Notfound, handle, IVec3::ZERO));
+    let packet = match place {
+        Some(place) => broadcast_packet(Action::Update, handle, place),
+        None => broadcast_packet(Action::Notfound, handle, Place::here(world, IVec3::ZERO)),
+    };
     if let Some(packet) = packet {
         block_actors::send(world, player, packet);
     }
@@ -339,10 +446,10 @@ fn may_ask(world: &mut World, player: Entity) -> bool {
     true
 }
 
-/// Tell the players who know the lodestone at `pos` what became of it; those
+/// Tell the players who know the lodestone at `place` what became of it; those
 /// in other dimensions if they asked for it before.
-fn tell(world: &mut World, action: Action, handle: i32, pos: IVec3) {
-    let Some(packet) = broadcast_packet(world, action, handle, pos) else {
+fn tell(world: &mut World, action: Action, handle: i32, place: Place) {
+    let Some(packet) = broadcast_packet(action, handle, place) else {
         return;
     };
     let mut sessions = world.query_filtered::<Entity, With<PlayerSession>>();
@@ -365,10 +472,7 @@ fn tell(world: &mut World, action: Action, handle: i32, pos: IVec3) {
 }
 
 /// The server's word on the lodestone with the number `handle`.
-fn broadcast_packet(world: &World, action: Action, handle: i32, pos: IVec3) -> Option<McpePacket> {
-    let dimension = world
-        .get_resource::<ChunkManager>()
-        .map_or(0, ChunkManager::dimension);
+fn broadcast_packet(action: Action, handle: i32, place: Place) -> Option<McpePacket> {
     let status = if action == Action::Update {
         STATUS_FOUND
     } else {
@@ -376,11 +480,11 @@ fn broadcast_packet(world: &World, action: Action, handle: i32, pos: IVec3) -> O
     };
     let fields = HashMap::from([
         ("version".to_owned(), byte(1)),
-        ("dim".to_owned(), int(dimension)),
+        ("dim".to_owned(), int(place.dimension)),
         ("id".to_owned(), string(&format!("0x{handle:08X}"))),
         (
             "pos".to_owned(),
-            NBTTag::List(tag::List(pos.to_array().map(int).to_vec())),
+            NBTTag::List(tag::List(place.block.map(int).to_vec())),
         ),
         ("status".to_owned(), byte(status)),
     ]);

@@ -188,6 +188,58 @@ fn a_loaded_chunk_brings_its_lodestones_back() {
     assert_eq!(tracked(&slot(&mut h, 0)), handle);
 }
 
+/// The list is saved with the world: after a restart a lodestone is known
+/// before its chunk loads. One that is not there when it does is forgotten, and
+/// told.
+#[test]
+fn a_saved_list_knows_lodestones_whose_chunk_is_not_loaded() {
+    let mut h = beside_a_lodestone(1);
+    click(&mut h, LODESTONE);
+    let handle = tracked(&slot(&mut h, 0));
+    let record = h.world().resource::<Lodestones>().to_record();
+    let restarted = Lodestones::from_record(&record.expect("a list")).expect("it reads back");
+
+    let world = h.world();
+    let chunk = world
+        .resource::<ChunkManager>()
+        .get_by_coords(0, 0)
+        .unwrap();
+    let column = world.entity_mut(chunk).take::<ChunkData>().unwrap();
+    world.insert_resource(restarted);
+    h.drain();
+    ask(&mut h, handle);
+    let told_now = told(&mut h);
+    assert_eq!((told_now[0].0, told_now[0].1), (Action::Update, handle));
+
+    h.world().entity_mut(chunk).insert(column);
+    h.world().flush();
+    assert!(told(&mut h).is_empty(), "it is where it was");
+    let world = h.world();
+    let mut column = world.entity_mut(chunk).take::<ChunkData>().unwrap();
+    let (x, y, z) = world_to_local_coords(LODESTONE.x, LODESTONE.y, LODESTONE.z);
+    column.inner.set_block(x, y, z, BlockId::AIR.0);
+    world.entity_mut(chunk).insert(column);
+    world.flush();
+    let told_now = told(&mut h);
+    assert_eq!(told_now.len(), 1);
+    assert_eq!((told_now[0].0, told_now[0].1), (Action::Destroy, handle));
+    assert_eq!(h.world().resource::<Lodestones>().to_record(), None);
+}
+
+#[test]
+fn a_list_that_makes_no_sense_is_none() {
+    let record = |list: Vec<i32>| {
+        let list = Tag::IntArray(list);
+        Lodestones::from_record(&write_record(&BTreeMap::from([(LIST.to_owned(), list)])))
+    };
+    assert!(record(vec![7, 1, 2, 3, 4]).is_some());
+    assert!(record(vec![7, 1, 2, 3]).is_none(), "a row is cut");
+    assert!(record(vec![7, 9, 2, 3, 4]).is_none(), "no such dimension");
+    let twice = vec![7, 0, 2, 3, 4, 7, 0, 5, 3, 4];
+    assert!(record(twice).is_none(), "one number for two");
+    assert!(Lodestones::from_record(b"?").is_none());
+}
+
 /// Where a lodestone is, a player is told only of those whose compass it has
 /// or had when it asked.
 #[test]
@@ -242,7 +294,9 @@ fn a_client_that_keeps_asking_is_answered_so_often_a_tick() {
 #[test]
 fn numbers_are_drawn_above_those_of_bds_and_kept() {
     let mut lodestones = Lodestones::default();
-    let (here, there) = (IVec3::ZERO, IVec3::ONE);
+    let here = Place::new(0, IVec3::ZERO);
+    // The same block of another dimension is another place.
+    let there = Place::new(1, IVec3::ZERO);
     assert!(lodestones.fresh_handle() >= FIRST_HANDLE);
     assert!(lodestones.note(1, here));
     assert!(!lodestones.note(1, there), "a copy of the first");

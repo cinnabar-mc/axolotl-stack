@@ -11,6 +11,7 @@ use glam::{DVec3, IVec3};
 use super::*;
 use crate::command::exec::evidence::{ConsoleRecord, console_records};
 use crate::command::exec::test_support::Harness;
+use crate::command::exec::{FunctionRegistry, run_scheduled_functions};
 use crate::command::{CommandSource, execute};
 use crate::storage::LevelDBWorldProvider;
 use crate::storage::level::LevelFiles;
@@ -224,6 +225,64 @@ async fn level_data_survives_a_restart() {
             _ => assert_eq!(before, after, "{command}"),
         }
     }
+}
+
+/// What the console scheduled runs after a restart when it is due, and once.
+/// What a player did does not: nobody has its rights then. An unreadable record
+/// stays as it is.
+#[tokio::test]
+async fn scheduled_functions_survive_a_restart() {
+    let later = IVec3::new(7, 70, 7);
+    let functions = |h: &mut Harness| {
+        let mut functions = FunctionRegistry::default();
+        functions.insert("demo/later", "setworldspawn 7 70 7");
+        functions.insert("demo/own", "setworldspawn 9 70 9");
+        h.world().insert_resource(functions);
+    };
+    let dir = tempfile::tempdir().unwrap();
+    {
+        let (mut h, _provider) = harness_in(dir.path()).await;
+        functions(&mut h);
+        h.world().resource_mut::<TickCounter>().current = 1000;
+        console(&mut h, "schedule delay add demo/later 50");
+        let area = "schedule on_area_loaded add 6400 0 6400 6415 0 6415 demo/later";
+        console(&mut h, area);
+        let op = h.player("Op", true);
+        assert!(h.run(op, "/schedule delay add demo/own 50").is_success());
+        save(&mut h).await;
+    }
+    let (mut h, provider) = harness_in(dir.path()).await;
+    functions(&mut h);
+    h.world().resource_mut::<TickCounter>().current = 1049;
+    run_scheduled_functions(h.world());
+    assert_eq!(h.world().resource::<LevelSpawn>().0, None);
+    h.world().resource_mut::<TickCounter>().current = 1050;
+    run_scheduled_functions(h.world());
+    assert_eq!(h.world().resource::<LevelSpawn>().0, Some(later));
+    // The one that waits for its area is left, and saved again.
+    save(&mut h).await;
+    let record = |records: Vec<RawRecord>| {
+        let mut records = records.into_iter();
+        records
+            .find(|(key, _)| key == records::SCHEDULE_KEY)
+            .map(|(_, record)| record)
+    };
+    let stored = record(provider.load_level_records().await.unwrap());
+    let stored = FunctionSchedule::from_record(&stored.expect("it is saved")).unwrap();
+    assert_eq!(stored.waiting(), (0, 1));
+
+    let broken = vec![(records::SCHEDULE_KEY.to_vec(), b"?".to_vec())];
+    provider
+        .save_level_records(broken, Vec::new())
+        .await
+        .unwrap();
+    drop((h, provider));
+    let (mut h, provider) = harness_in(dir.path()).await;
+    functions(&mut h);
+    console(&mut h, "schedule delay add demo/later 50");
+    save(&mut h).await;
+    let stored = record(provider.load_level_records().await.unwrap());
+    assert_eq!(stored.as_deref(), Some(&b"?"[..]));
 }
 
 /// A server saved while rain fades out, or in the tick rain began, starts

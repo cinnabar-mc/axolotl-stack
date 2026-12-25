@@ -11,8 +11,10 @@
 //!   catch fire. Over soul sand or soul soil it is soul fire, which stays
 //!   nowhere else, never ages and never spreads. Fire that loses its place
 //!   goes out without particles or drops ([`after_update`]).
-//! - **A fire's tick** comes every [`TICK_DELAY`] ticks. With `doFireTick`
-//!   off it does nothing. Otherwise rain may put the fire out; it ages one
+//! - **A fire's first tick** is the one it is lit in, the next come every
+//!   [`TICK_DELAY`] ticks divided by the `randomTickSpeed`, rounded up; at speed
+//!   0 none does anything (`measured/technical/fire_ages_3.json`). With `doFireTick`
+//!   off it does nothing either. Otherwise rain may put the fire out; it ages one
 //!   step in a third of its ticks; with nothing beside it that burns it goes
 //!   out once its age is over 3; at age 15 over a block that does not burn it
 //!   goes out in a quarter of its ticks. Then it may burn each neighbour
@@ -29,7 +31,7 @@
 //! when its tick came waits again after its next random tick
 //! ([`random_tick`]).
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap};
 use std::ops::RangeInclusive;
 use std::sync::LazyLock;
 
@@ -42,6 +44,7 @@ use super::block_update::support::{Face, face_covered};
 use super::block_update::{NEIGHBOURS, world_changed};
 use super::blocks::together::together;
 use super::blocks::{set_block, write_block};
+use super::random_ticks;
 use crate::dimension::portal::PortalWork;
 use crate::dimension::{self, FireRule};
 use crate::ecs::TickCounter;
@@ -54,11 +57,13 @@ use crate::world::ecs::{
 };
 use crate::world::weather::{rule_on, sky};
 
-/// Ticks between two ticks of a fire.
+/// Ticks between two ticks of a fire at `randomTickSpeed` 1.
 const TICK_DELAY: RangeInclusive<u64> = 30..=39;
 /// The most fires one server tick runs (a safety limit, not BDS's); each
 /// reads some 200 blocks. About 4400 fires burn at full speed under it.
 const MAX_TICKS: usize = 128;
+/// What a fire waits for whose chunk does not tick.
+const ASLEEP: u64 = u64::MAX;
 /// How often the chunks with sleeping fires are looked at.
 const WAKE_INTERVAL: u64 = 20;
 /// The highest age.
@@ -119,20 +124,34 @@ pub(crate) struct FireTicks {
     due: BTreeMap<u64, Vec<IVec3>>,
     /// Fires whose tick came while their chunk did not tick, by chunk.
     asleep: BTreeMap<(i32, i32), Vec<IVec3>>,
-    /// Every position in `due` or `asleep`.
-    waiting: HashSet<IVec3>,
+    /// The tick each position in `due` waits for, [`ASLEEP`] for one in `asleep`.
+    /// An entry there that says otherwise is left over from a fire that went out.
+    waiting: HashMap<IVec3, u64>,
 }
 
 impl FireTicks {
     fn schedule(&mut self, pos: IVec3, at: u64) {
-        if self.waiting.insert(pos) {
-            self.due.entry(at).or_default().push(pos);
+        if !self.waiting.contains_key(&pos) {
+            self.put(pos, at);
         }
+    }
+
+    /// A new fire at `pos` has its first tick `now`, whatever an older one there
+    /// still waited for.
+    fn light(&mut self, pos: IVec3, now: u64) {
+        if self.waiting.get(&pos) != Some(&now) {
+            self.put(pos, now);
+        }
+    }
+
+    fn put(&mut self, pos: IVec3, at: u64) {
+        self.waiting.insert(pos, at);
+        self.due.entry(at).or_default().push(pos);
     }
 
     #[cfg(test)]
     pub(crate) fn is_waiting(&self, pos: IVec3) -> bool {
-        self.waiting.contains(&pos)
+        self.waiting.contains_key(&pos)
     }
 
     /// Take at most `limit` of the positions due at `now`, longest due first.
@@ -142,15 +161,18 @@ impl FireTicks {
             && let Some(mut first) = self.due.first_entry()
             && *first.key() <= now
         {
+            let at = *first.key();
             let positions = first.get_mut();
             let count = positions.len().min(limit - taken.len());
-            taken.extend(positions.drain(..count));
+            for pos in positions.drain(..count) {
+                if self.waiting.get(&pos) == Some(&at) {
+                    self.waiting.remove(&pos);
+                    taken.push(pos);
+                }
+            }
             if positions.is_empty() {
                 first.remove();
             }
-        }
-        for pos in &taken {
-            self.waiting.remove(pos);
         }
         taken
     }
@@ -203,10 +225,14 @@ fn wake_sleepers(world: &mut World) {
         .collect();
     for column in columns {
         let mut ticks = world.resource_mut::<FireTicks>();
-        let fires = ticks.asleep.remove(&column).unwrap_or_default();
-        for pos in &fires {
-            ticks.waiting.remove(pos);
-        }
+        let mut fires = ticks.asleep.remove(&column).unwrap_or_default();
+        fires.retain(|pos| {
+            let asleep = ticks.waiting.get(pos) == Some(&ASLEEP);
+            if asleep {
+                ticks.waiting.remove(pos);
+            }
+            asleep
+        });
         if chunk_ticks(world, column) == Some(true) {
             for pos in fires {
                 wait(world, pos);
@@ -232,16 +258,16 @@ impl Default for FireRandom {
 pub(crate) fn note_fire(
     changed: On<BlockChanged>,
     tick: Res<TickCounter>,
-    mut random: ResMut<FireRandom>,
     mut ticks: ResMut<FireTicks>,
     mut portals: ResMut<PortalWork>,
 ) {
     let event = changed.event();
     if BLOCKS.fire.contains(&event.new_block) {
-        ticks.schedule(
-            event.block_pos,
-            tick.current + random.0.gen_range(TICK_DELAY),
-        );
+        if BLOCKS.fire.contains(&event.old_block) {
+            ticks.schedule(event.block_pos, tick.current);
+        } else {
+            ticks.light(event.block_pos, tick.current);
+        }
         portals.lit(event.block_pos);
     }
 }
@@ -249,7 +275,9 @@ pub(crate) fn note_fire(
 /// Have the fire at `pos` tick after a fresh delay, unless it already waits.
 fn wait(world: &mut World, pos: IVec3) {
     let now = world.resource::<TickCounter>().current;
+    let speed = u64::from(random_ticks::tick_speed(world)).max(1);
     let delay = world.resource_mut::<FireRandom>().0.gen_range(TICK_DELAY);
+    let delay = delay.div_ceil(speed);
     world.resource_mut::<FireTicks>().schedule(pos, now + delay);
 }
 
@@ -358,7 +386,7 @@ fn run_due_fires(world: &mut World) {
     if due.is_empty() {
         return;
     }
-    let burns = rule_on(world, "doFireTick");
+    let burns = rule_on(world, "doFireTick") && random_ticks::tick_speed(world) > 0;
     let difficulty = world
         .get_resource::<crate::world::rules::Difficulty>()
         .copied()
@@ -374,7 +402,7 @@ fn run_due_fires(world: &mut World) {
         let column = world_to_chunk_coords(pos.x, pos.z);
         if chunk_ticks(world, column) != Some(true) {
             let mut ticks = world.resource_mut::<FireTicks>();
-            ticks.waiting.insert(pos);
+            ticks.waiting.insert(pos, ASLEEP);
             ticks.asleep.entry(column).or_default().push(pos);
             continue;
         }
