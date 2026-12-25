@@ -33,16 +33,23 @@ Chosen option: one pass over the chunks (`crates/unastar/src/server/game/chunk_w
 - **Waits that end in one chunk and tick** come in the order they began, whatever waits (`order_rest.json`).
 - **Chunks that do not tick** do no such work. What is overdue comes in their first tick back, whether they stayed loaded or not.
 
-It is built in steps. Random ticks, sand, scheduled ticks and liquids come first. Block actors, pistons and the circuit still
-run over the whole world after them, and entities before them. Of 0051, the per-chunk queues and the order of ticks inside
-a chunk stay.
+- **Block actors** of a chunk act in one random order: furnaces, hoppers, brewing stands, campfires, and pistons that start.
+- **The circuit** decides at the end of a tick, after the entities, over a view that only notes what it would write. Each chunk carries
+  out its part in the next tick. A write is dropped when something else came to its place meanwhile.
+- **The tick.** What is due, then the chunks, then the entities, then the circuit's decision.
+
+It is built in two steps: random ticks, sand, scheduled ticks and liquids first, block actors and the circuit second. Fire and stored
+commands still run apart. Of 0051, the per-chunk queues and the order of ticks inside a chunk stay.
 
 ### Consequences
 
-- Good, because `chunks.json` and `chunks_player.json` are now compared, and later steps only move work into the pass.
+- Good, because the recordings of the order (`chunks*.json`, `order*.json`) are now compared.
+- Good, because no change has to be hidden from the update of its own tick any more.
 - Good, because a quiet chunk costs a few map lookups a tick, and nothing is searched.
 - Bad, because a wait saved with its chunk loses its place among others that end in the same tick.
 - Bad, because waits in unloaded chunks stay in memory; 131,072 of each kind are kept, then further chunks forget theirs.
+
+- Bad, because machines whose parts meet in one tick now end by chance, as on BDS.
 
 ### Confirmation
 

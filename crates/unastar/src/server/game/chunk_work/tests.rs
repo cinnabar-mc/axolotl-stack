@@ -10,6 +10,7 @@ use super::*;
 use crate::command::exec::test_support::Harness;
 
 mod machines;
+mod tick;
 
 /// The runs of a recording: in which ticks another order began, and that order.
 type Run = Vec<(u64, Vec<Column>)>;

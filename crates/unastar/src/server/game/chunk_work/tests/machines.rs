@@ -11,9 +11,9 @@ use crate::server::game::redstone::Redstone;
 use crate::server::game::{containers, utility, world_stack};
 
 const ORIGIN: IVec3 = IVec3::new(6, 70, 6);
-type Offset = [i32; 3];
+pub(super) type Offset = [i32; 3];
 
-fn cases(file: &str) -> serde_json::Map<String, Value> {
+pub(super) fn cases(file: &str) -> serde_json::Map<String, Value> {
     let path = format!(
         "{}/../unastar-data/data/measured/technical/{file}.json",
         env!("CARGO_MANIFEST_DIR"),
@@ -22,10 +22,10 @@ fn cases(file: &str) -> serde_json::Map<String, Value> {
     recorded["cases"].as_object().unwrap().clone()
 }
 
-struct Scene(Harness);
+pub(super) struct Scene(Harness);
 
 impl Scene {
-    fn new(seed: u64) -> Self {
+    pub(super) fn new(seed: u64) -> Self {
         let mut h = Harness::new();
         h.world().insert_resource(ChunkOrder::seeded(seed));
         Self(h)
@@ -84,18 +84,36 @@ impl Scene {
         }
     }
 
-    /// What a server tick does with blocks.
-    fn tick(&mut self) {
+    pub(super) fn world(&mut self) -> &mut World {
+        self.0.world()
+    }
+
+    /// What a server tick does with blocks before the entities.
+    pub(super) fn do_blocks(&mut self) {
         let world = self.0.world();
         containers::begin_tick(world);
         utility::begin_tick(world);
         tick_chunks(world);
-        redstone::decide(world);
+    }
+
+    /// What it does with them after the entities.
+    pub(super) fn decide(&mut self) {
+        redstone::decide(self.0.world());
+    }
+
+    pub(super) fn tick(&mut self) {
+        self.do_blocks();
+        self.decide();
+    }
+
+    /// A tick of the whole server.
+    pub(super) fn server_tick(&mut self) {
+        self.0.server.tick();
     }
 
     /// Let the scene come to rest, up to a tick 0 on the recording's phase: there the
     /// circuit decides at the end of the odd ticks.
-    fn settle(&mut self) {
+    pub(super) fn settle(&mut self) {
         for _ in 0..30 {
             self.tick();
         }

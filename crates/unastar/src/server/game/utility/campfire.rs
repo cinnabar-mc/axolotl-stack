@@ -36,7 +36,7 @@ pub(super) const TEMPLATE: &str = "minecraft:campfire";
 /// Items a campfire holds.
 const PLACES: usize = 4;
 /// Ticks an item cooks.
-const COOK_TICKS: i32 = 600;
+pub(in crate::server::game) const COOK_TICKS: i32 = 600;
 /// How often cooking times are written to the chunk's actor, in ticks.
 const SAVE_TICKS: i32 = 20;
 
@@ -157,6 +157,14 @@ pub(in crate::server::game) fn cooking_by_chunk(world: &World) -> HashMap<Column
         }
     }
     out
+}
+
+/// Lay `stack` on the campfire at `pos`, `ticks` cooked.
+#[cfg(test)]
+pub(in crate::server::game) fn lay(world: &mut World, pos: IVec3, stack: ItemStack, ticks: i32) {
+    let mut fires = world.get_resource_or_init::<Campfires>();
+    let food = [Some((stack, ticks)), None, None, None];
+    fires.cooking.insert(pos.to_array(), food);
 }
 
 /// One tick of cooking on the campfire at `pos`.
