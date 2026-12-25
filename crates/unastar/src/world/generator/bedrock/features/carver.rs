@@ -189,7 +189,7 @@ pub fn place<W: BlockWorld>(
         max_y: ctx.world.max_y(),
     };
     let (chunk_x, chunk_z) = (pos.x >> 4, pos.z >> 4);
-    let level_seed = ctx.seed as u32 ^ (ctx.seed >> 32) as u32;
+    let level_seed = super::super::level_seed(ctx.seed);
     let mut multipliers = BedrockRandom::new(level_seed);
     let mul_x = multipliers.next_non_negative_int() as u32 | 1;
     let mul_z = multipliers.next_non_negative_int() as u32 | 1;

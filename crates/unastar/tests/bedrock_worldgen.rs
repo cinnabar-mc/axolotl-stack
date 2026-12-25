@@ -689,6 +689,74 @@ fn every_biome_has_its_own_ground() {
         .unwrap();
 }
 
+/// What is measured of [`chunks_of_every_biome_ratchet_against_bds`], per biome: the
+/// least share of columns with the same height of ground, one within 2, the same top
+/// block and the same biome, and the most the amounts of blocks may differ. Low
+/// numbers of top blocks are trees and plants, but for coarse dirt and podzol
+/// (savanna_mutated, mega and redwood taiga) and the badlands' bands.
+const OF_BIOMES: [(&str, [f64; 4], f64); 56] = [
+    ("bamboo_jungle", [0.987, 0.999, 0.831, 0.999], 0.217),
+    ("beach", [0.999, 0.999, 0.991, 0.999], 0.172),
+    ("birch_forest", [0.999, 0.999, 0.382, 0.999], 0.021),
+    ("birch_forest_mutated", [0.995, 0.999, 0.534, 0.999], 0.028),
+    ("cherry_grove", [0.999, 0.999, 0.335, 0.999], 0.033),
+    ("cold_beach", [0.999, 0.999, 0.995, 0.937], 0.148),
+    ("cold_ocean", [0.995, 0.999, 0.999, 0.999], 0.017),
+    ("cold_taiga", [0.999, 0.999, 0.886, 0.999], 0.053),
+    ("dappled_forest", [0.991, 0.999, 0.401, 0.999], 0.042),
+    ("deep_cold_ocean", [0.999, 0.999, 0.999, 0.999], 0.017),
+    ("deep_dark", [0.983, 0.999, 0.890, 0.745], 0.069),
+    ("deep_frozen_ocean", [0.956, 0.999, 0.843, 0.999], 0.070),
+    ("deep_lukewarm_ocean", [0.999, 0.999, 0.999, 0.999], 0.012),
+    ("deep_ocean", [0.886, 0.933, 0.999, 0.999], 0.051),
+    ("desert", [0.999, 0.999, 0.983, 0.999], 0.423),
+    ("dripstone_caves", [0.999, 0.999, 0.561, 0.999], 0.023),
+    ("extreme_hills", [0.999, 0.999, 0.917, 0.999], 0.036),
+    ("extreme_hills_mutated", [0.999, 0.999, 0.886, 0.999], 0.046),
+    (
+        "extreme_hills_plus_trees",
+        [0.999, 0.999, 0.585, 0.999],
+        0.030,
+    ),
+    ("flower_forest", [0.999, 0.999, 0.292, 0.999], 0.086),
+    ("forest", [0.999, 0.999, 0.280, 0.999], 0.031),
+    ("frozen_ocean", [0.995, 0.995, 0.995, 0.999], 0.017),
+    ("frozen_peaks", [0.991, 0.999, 0.921, 0.999], 0.017),
+    ("frozen_river", [0.999, 0.999, 0.999, 0.999], 0.050),
+    ("grove", [0.995, 0.999, 0.858, 0.999], 0.050),
+    ("ice_plains", [0.999, 0.999, 0.976, 0.999], 0.009),
+    ("ice_plains_spikes", [0.913, 0.952, 0.991, 0.999], 0.025),
+    ("jagged_peaks", [0.991, 0.999, 0.901, 0.999], 0.206),
+    ("jungle", [0.972, 0.999, 0.612, 0.999], 0.039),
+    ("jungle_edge", [0.999, 0.999, 0.601, 0.999], 0.018),
+    ("lukewarm_ocean", [0.999, 0.999, 0.999, 0.999], 0.012),
+    ("lush_caves", [0.999, 0.999, 0.999, 0.999], 0.025),
+    ("mangrove_swamp", [0.862, 0.897, 0.335, 0.999], 0.054),
+    ("meadow", [0.991, 0.991, 0.577, 0.999], 0.276),
+    ("mega_taiga", [0.933, 0.991, 0.491, 0.999], 0.058),
+    ("mesa", [0.108, 0.917, 0.296, 0.999], 0.129),
+    ("mesa_bryce", [0.706, 0.925, 0.776, 0.999], 0.092),
+    ("mesa_plateau_stone", [0.999, 0.999, 0.386, 0.999], 0.455),
+    ("mushroom_island", [0.999, 0.999, 0.894, 0.999], 0.023),
+    ("ocean", [0.999, 0.999, 0.999, 0.999], 0.025),
+    ("pale_garden", [0.675, 0.991, 0.558, 0.827], 0.044),
+    ("plains", [0.999, 0.999, 0.788, 0.999], 0.018),
+    ("redwood_taiga_mutated", [0.937, 0.999, 0.140, 0.987], 0.069),
+    ("river", [0.952, 0.987, 0.999, 0.999], 0.053),
+    ("roofed_forest", [0.979, 0.999, 0.655, 0.999], 0.034),
+    ("savanna", [0.999, 0.999, 0.468, 0.999], 0.054),
+    ("savanna_mutated", [0.976, 0.999, 0.000, 0.999], 0.060),
+    ("savanna_plateau", [0.999, 0.999, 0.280, 0.999], 0.028),
+    ("snowy_slopes", [0.995, 0.999, 0.999, 0.999], 0.028),
+    ("stone_beach", [0.972, 0.999, 0.937, 0.999], 0.031),
+    ("stony_peaks", [0.940, 0.995, 0.710, 0.999], 0.025),
+    ("sulfur_caves", [0.710, 0.827, 0.999, 0.999], 0.125),
+    ("sunflower_plains", [0.999, 0.999, 0.651, 0.999], 0.018),
+    ("swampland", [0.999, 0.999, 0.304, 0.999], 0.022),
+    ("taiga", [0.538, 0.546, 0.226, 0.999], 0.183),
+    ("warm_ocean", [0.749, 0.792, 0.999, 0.999], 0.186),
+];
+
 /// The middle chunk of nine around one place of each of the 56 Overworld biomes, as
 /// BDS saved it at seed 12345: the biome is there, and the ground and its top blocks
 /// are BDS's as often as measured.
@@ -722,7 +790,7 @@ fn chunks_of_every_biome_ratchet_against_bds() {
         .stack_size(64 << 20)
         .spawn(move || {
             let pipeline = ChunkPipeline::new(std::sync::Arc::new(BedrockGenerator::new(12345)));
-            let mut sum = [0.0; 5];
+            let mut worse = Vec::new();
             for (biome, place) in &places {
                 let report = measure(place, &pipeline);
                 let m = report.metrics;
@@ -742,21 +810,73 @@ fn chunks_of_every_biome_ratchet_against_bds() {
                 confused.sort_unstable_by(|a, b| b.cmp(a));
                 confused.truncate(3);
                 println!("{biome}: {of:.3?} {confused:?}");
-                // The least are the places next to another biome.
-                assert!(m.surface_biome >= 0.74, "{biome}: {of:.3?}");
-                for (sum, value) in sum.iter_mut().zip(of) {
-                    *sum += value / places.len() as f64;
+                let limits = OF_BIOMES
+                    .iter()
+                    .find(|(name, ..)| Some(*name) == biome.strip_prefix("minecraft:"));
+                let (_, floors, most) = limits.unwrap();
+                if of.iter().zip(floors).any(|(value, floor)| value < floor) || of[4] > *most {
+                    worse.push(format!("{biome}: {of:.3?}"));
                 }
             }
-            println!("terrain exact, within 2, surface block, biome, histogram: {sum:.4?}");
-            for (value, floor) in sum.iter().zip([0.9410, 0.9776, 0.7135, 0.9910]) {
-                assert!(*value >= floor, "{sum:.4?}");
-            }
-            assert!(sum[4] <= 0.0738, "{sum:.4?}");
+            assert!(worse.is_empty(), "{worse:#?}");
         })
         .unwrap()
         .join()
         .unwrap();
+}
+
+/// The biomes under the ground, in cells of 4 blocks, of the nine chunks around a
+/// place of each cave biome: how much of BDS's is ours. The rest is border.
+#[test]
+fn cave_biomes_are_those_of_bds() {
+    use base64::Engine;
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    for (part, places) in [
+        (
+            "seed_12345_biomes_1",
+            &[("deep_dark", 0.98), ("dripstone_caves", 0.96)][..],
+        ),
+        (
+            "seed_12345_biomes_2",
+            &[("lush_caves", 0.985), ("sulfur_caves", 0.955)],
+        ),
+        ("seed_1_biomes_1", &[("sulfur_caves", 0.945)]),
+    ] {
+        let bytes = std::fs::read(root.join(format!("bds_1_26_51_{part}.json"))).unwrap();
+        let raw: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        let generator = BedrockGenerator::new(raw["seed"].as_i64().unwrap());
+        let chunks = raw["cave_biomes"].as_array().unwrap();
+        assert_eq!(chunks.len(), places.len() * 9);
+        for ((biome, least), chunks) in places.iter().zip(chunks.chunks(9)) {
+            let id = biome_id(&format!("minecraft:{biome}"));
+            let (mut bds, mut ours, mut same, mut alike) = (0, 0, 0, 0);
+            for chunk in chunks {
+                let axis = |axis: &str| chunk[axis].as_i64().unwrap() as i32;
+                let packed = base64::engine::general_purpose::STANDARD
+                    .decode(chunk["ids"].as_str().unwrap())
+                    .unwrap();
+                let mut ids = Vec::new();
+                let mut inflate = flate2::read::ZlibDecoder::new(packed.as_slice());
+                std::io::Read::read_to_end(&mut inflate, &mut ids).unwrap();
+                assert_eq!(ids.len(), 4 * 4 * 96);
+                let proto = generator.generate_proto(ChunkPos::new(axis("x"), axis("z")));
+                for (i, theirs) in ids.into_iter().enumerate() {
+                    let (x, z, y) = (i / 384 * 4, i / 96 % 4 * 4, i as i32 % 96 * 4 - 64);
+                    let here = proto.biomes.at_block(x as u8, y, z as u8);
+                    let theirs = u16::from(theirs);
+                    bds += u32::from(theirs == id);
+                    ours += u32::from(here == id);
+                    same += u32::from(theirs == id && here == id);
+                    alike += u32::from(theirs == here);
+                }
+            }
+            println!("{part} {biome}: BDS {bds}, ours {ours}, same {same}; all alike {alike}");
+            assert!(bds > 700, "{biome}: {bds}");
+            assert!(f64::from(same) >= f64::from(bds) * least, "{biome}: {same}");
+            assert!(f64::from(ours) <= f64::from(bds) * 1.1, "{biome}: {ours}");
+            assert!(alike >= 13_100, "{biome}: {alike}");
+        }
+    }
 }
 
 /// Every block of nine chunks BDS saved, by name.
@@ -863,7 +983,7 @@ fn sulfur_caves_ratchet_against_bds() {
         assert!((ours - bds).abs() < bds * 0.05, "{name}: {ours} for {bds}");
         let [bds, ours, _] = total(&amounts, &["sulfur_spike"]);
         assert!(
-            ours < 100.0 || (ours - bds).abs() < bds * 0.25,
+            (ours - bds).abs() < if bds < 100.0 { 25.0 } else { bds * 0.25 },
             "{ours} for {bds}"
         );
     }

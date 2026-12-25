@@ -563,8 +563,9 @@ chunks; `first_pass` and `final_pass`; one and 50 iterations).
 `decorate::tests::feature_rule_streams_match_native_probe_worlds` pins the
 five recovered seeds and seven single-iteration positions. Carvers seed their
 own per-source randoms from the world seed, so carving output does not move.
-**Unmeasured:** how seeds wider than 32 bits fold into the level seed, and
-the geology and structure streams that are still salted from the population
+The level seed is the low half of the world seed, also of a negative one: the
+End's terrain at -7 and 8589934597 (`seeds_count_by_their_low_half_as_on_bds`).
+**Unmeasured:** the geology and structure streams that are still salted from the population
 seed.
 
 ### Per-rule seeding re-baseline (2026-10-28)
@@ -1035,7 +1036,7 @@ the search. No other biome moves, and no chunk of the seed-12345 fixture has one
 | Biomes of the shared table | 96.5 % of the quarters of 22 chunks BDS saved, seven of seven places of `/locate biome` (`biomes_are_where_bds_has_them`); what differs lies on borders, which are ragged to the block in BDS. Neither Java's zoom nor the one of the Nether explains them (seeds tried: the world's, its hashes, 48 layer seeds) |
 | Place of the two new biomes | Java 26.3's data generator; BDS has both where that puts them, at seeds 12345 and 1 |
 | Bands of the sulfur caves | Java's noise of the name the pack gives, seeded as in Java: outside its ranges BDS has 96 band blocks in 90,994 |
-| `sulfur_pool`, `sulfur_spring_trail_to_surface_feature`, spikes | no definition in the packs. Java 26.3 defines features with the same parts and weights: a lake of water in sulfur, a root system under a weighted spring, spikes from sulfur and cinnabar only. We had guessed other shapes, and no spring. BDS's numbers and draws are not measured |
+| `sulfur_pool`, `sulfur_spring_trail_to_surface_feature`, spikes | no definition in the packs. Java 26.3 defines features with the same parts and weights: a lake of water in sulfur, a root system under a weighted spring, spikes from sulfur and cinnabar only. We had guessed other shapes, and no spring. The pools are BDS's draw for draw (below); the numbers and draws of springs and spikes are not measured |
 | Camps and trail ruins | Java's 48-bit random throughout, not BDS's own: see "Camps and trail ruins follow Java's random" in `docs/research/bedrock-overworld-places.md` |
 
 `deep_warm_ocean` has no point in either Java list and BDS's `/locate biome` does not know it, so nothing places it.

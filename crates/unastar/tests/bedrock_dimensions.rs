@@ -103,6 +103,31 @@ fn the_end_is_that_of_bds() {
     });
 }
 
+/// Of a seed below 0 or over 32 bits the low half counts: the terrain of the main
+/// island is BDS's at both.
+#[test]
+fn seeds_count_by_their_low_half_as_on_bds() {
+    for seed in [-7, 8_589_934_597] {
+        let fixture = DimensionFixture::load(seed, "end").unwrap();
+        let end = for_dimension(fixture.seed, JavaDimension::End);
+        assert_eq!(fixture.chunks.len(), 6);
+        let (mut stone, mut wrong) = (0, 0);
+        for reference in &fixture.chunks {
+            let chunk = end.generate_proto(reference.pos).chunk;
+            for (x, y, z, block) in blocks(&chunk) {
+                // BDS saves a chunk once it changed: its top layer was set to glass.
+                if y == 255 {
+                    continue;
+                }
+                let bds = fixture.entry(reference, x, y, z);
+                stone += u32::from(block == bb::END_STONE);
+                wrong += u32::from(!is_entry(block, bds));
+            }
+        }
+        assert!(stone > 20_000 && wrong <= 1, "{seed}: {wrong} of {stone}");
+    }
+}
+
 /// Past the void: 64 chunks full of chorus and 64 with small islands only.
 #[test]
 fn chorus_and_small_islands_are_those_of_bds() {
@@ -528,11 +553,21 @@ fn a_fortress_and_the_bastions_ratchet_against_bds() {
             alike > 70_000 && other < alike / 50,
             "{alike} alike, {other} not"
         );
-        for kind in ["housing", "hoglin_stable", "treasure", "bridge"] {
+        // Their start is BDS's, the pieces joined to it are not: the limits hold what is alike.
+        for (kind, least, most) in [
+            ("housing", 6_681, 13_844),
+            ("hoglin_stable", 7_770, 15_081),
+            ("treasure", 25_398, 30_008),
+            ("bridge", 15_713, 6_958),
+        ] {
             print!("{kind}: ");
-            compare_building(&nether, &format!("bastion_{kind}"), |name| {
+            let (alike, other) = compare_building(&nether, &format!("bastion_{kind}"), |name| {
                 name.contains("polished_blackstone") || ["chest", "gold_block"].contains(&name)
             });
+            assert!(
+                alike >= least && other <= most,
+                "{kind}: {alike} alike, {other} not"
+            );
         }
     });
 }

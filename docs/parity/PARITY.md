@@ -21,7 +21,7 @@ Each domain's first line is its headline: the rows its family table, gap list an
 | Items: registered (exists in the registry, no behaviour) | 2076 | 0 | 0 | 419 | 1657 | 0 | 100.0% | 2069 | 99.7% |
 | [Commands](#commands) | 82 | 0 | 15 | 28 | 38 | 1 | 81.5% | 38 | 46.9% |
 | [Protocol](#protocol) | 231 | 8 | 42 | 100 | 45 | 36 | 74.4% | 45 | 23.1% |
-| [World generation](#world-generation) | 1275 | 26 | 41 | 1015 | 84 | 109 | 94.3% | 84 | 7.2% |
+| [World generation](#world-generation) | 1275 | 0 | 75 | 1007 | 84 | 109 | 93.6% | 84 | 7.2% |
 | [Gameplay systems](#gameplay-systems) | 72 | 1 | 35 | 34 | 1 | 1 | 49.3% | 1 | 1.4% |
 
 ## Where to help
@@ -85,11 +85,11 @@ Add a `[[claim]]` to [claims.toml](claims.toml) in your first pull request for t
 
 Nothing in this domain is claimed.
 
-**World generation**: 0 open rows free, 67 claimed.
+**World generation**: 0 open rows free, 75 claimed.
 
 | Claimed area | Claimed by | Since | Open |
 |---|---|---|---:|
-| Bedrock world generation | lane BED | 2026-10-29 | 65 |
+| Bedrock world generation | lane BED | 2026-10-29 | 73 |
 | Java world generation | lane JAVA | 2026-10-29 | 2 |
 
 **Gameplay systems**: 24 open rows free, 12 claimed.
@@ -1957,17 +1957,17 @@ One row per worldgen element (biome, feature, structure, carver, surface rule) p
 | Family | Rows | Missing | Partial | Done | Verified | N/A | Done+verified | Checked | Checked % |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | bedrock/builtin_feature | 76 | 0 | 0 | 76 | 0 | 0 | 100.0% | 0 | 0.0% |
-| bedrock/end/biome | 1 | 1 | 0 | 0 | 0 | 0 | 0.0% | 0 | 0.0% |
+| bedrock/end/biome | 1 | 0 | 1 | 0 | 0 | 0 | 0.0% | 0 | 0.0% |
 | bedrock/end/surface | 1 | 0 | 1 | 0 | 0 | 0 | 0.0% | 0 | 0.0% |
 | bedrock/feature | 290 | 0 | 31 | 259 | 0 | 0 | 89.3% | 0 | 0.0% |
-| bedrock/nether/biome | 5 | 5 | 0 | 0 | 0 | 0 | 0.0% | 0 | 0.0% |
-| bedrock/nether/carver | 1 | 1 | 0 | 0 | 0 | 0 | 0.0% | 0 | 0.0% |
-| bedrock/nether/feature_rule | 19 | 19 | 0 | 0 | 0 | 0 | 0.0% | 0 | 0.0% |
+| bedrock/nether/biome | 5 | 0 | 5 | 0 | 0 | 0 | 0.0% | 0 | 0.0% |
+| bedrock/nether/carver | 1 | 0 | 1 | 0 | 0 | 0 | 0.0% | 0 | 0.0% |
+| bedrock/nether/feature_rule | 19 | 0 | 19 | 0 | 0 | 0 | 0.0% | 0 | 0.0% |
 | bedrock/nether/surface | 5 | 0 | 5 | 0 | 0 | 0 | 0.0% | 0 | 0.0% |
 | bedrock/overworld/biome | 83 | 0 | 0 | 0 | 56 | 27 | 100.0% | 56 | 100.0% |
 | bedrock/overworld/carver | 2 | 0 | 0 | 2 | 0 | 0 | 100.0% | 0 | 0.0% |
 | bedrock/overworld/feature_rule | 179 | 0 | 0 | 178 | 0 | 1 | 100.0% | 0 | 0.0% |
-| bedrock/overworld/surface | 82 | 0 | 2 | 54 | 0 | 26 | 96.4% | 0 | 0.0% |
+| bedrock/overworld/surface | 82 | 0 | 10 | 46 | 0 | 26 | 82.1% | 0 | 0.0% |
 | bedrock/structure | 19 | 0 | 0 | 2 | 17 | 0 | 100.0% | 17 | 89.5% |
 | bedrock/structure_set | 2 | 0 | 0 | 0 | 2 | 0 | 100.0% | 2 | 100.0% |
 | bedrock/unmatched/carver | 1 | 0 | 0 | 0 | 0 | 1 | n/a | 0 | n/a |
@@ -1992,16 +1992,16 @@ One row per worldgen element (biome, feature, structure, carver, surface rule) p
 
 **bedrock/end/biome**
 
-- missing: `bedrock/end/biome/the_end`
+- `bedrock/end/biome/the_end`: Built and tested, but no world uses it: Bedrock-style worlds still have the Java-style Nether and End.
 
 **bedrock/end/surface**
 
-- `bedrock/end/surface/the_end`: The End builder is implemented and unit-tested, but no Bedrock-style End generation runs it.
+- `bedrock/end/surface/the_end`: Built and tested, but no world uses it: Bedrock-style worlds still have the Java-style Nether and End.
 
 **bedrock/feature**
 
 - `bedrock/feature/birch_tree_with_beehive_feature`, `bedrock/feature/deepslate_feature`, `bedrock/feature/fixup_lapis_position_feature`, `bedrock/feature/fixup_mesa_gold_position_feature`, `bedrock/feature/mangrove_beehive_search_feature`, `bedrock/feature/oak_tree_with_beehive_feature`, `bedrock/feature/optional_ferns_feature`, `bedrock/feature/optional_tall_grass_feature`, `bedrock/feature/scatter_fern_feature`, `bedrock/feature/scatter_tall_grass_around_tree_feature`, `bedrock/feature/sculk_patch_feature_ancient_city`, `bedrock/feature/taiga_tall_grass_feature` and 2 more: Nothing in the server places it: no active feature rule, template pool or built-in reaches it, and /place feature is not implemented.
-- `bedrock/feature/crimson_fungus_feature`, `bedrock/feature/crimson_fungus_scatter_feature`, `bedrock/feature/crimson_roots_feature`, `bedrock/feature/crimson_roots_scatter_feature`, `bedrock/feature/nether_cave_carver_feature`, `bedrock/feature/nether_soul_sand_underground_feature`, `bedrock/feature/nether_sprouts_feature`, `bedrock/feature/nether_sprouts_scatter_feature`, `bedrock/feature/warped_fungus_feature`, `bedrock/feature/warped_fungus_scatter_feature`, `bedrock/feature/warped_roots_feature`, `bedrock/feature/warped_roots_scatter_feature`: No generated world has it: only Nether feature rules place it, and there is no Bedrock-style Nether.
+- `bedrock/feature/crimson_fungus_feature`, `bedrock/feature/crimson_fungus_scatter_feature`, `bedrock/feature/crimson_roots_feature`, `bedrock/feature/crimson_roots_scatter_feature`, `bedrock/feature/nether_cave_carver_feature`, `bedrock/feature/nether_soul_sand_underground_feature`, `bedrock/feature/nether_sprouts_feature`, `bedrock/feature/nether_sprouts_scatter_feature`, `bedrock/feature/warped_fungus_feature`, `bedrock/feature/warped_fungus_scatter_feature`, `bedrock/feature/warped_roots_feature`, `bedrock/feature/warped_roots_scatter_feature`: Built and tested, but no world uses it: Bedrock-style worlds still have the Java-style Nether and End.
 - `bedrock/feature/moss_patch_bonemeal_feature`: Bone meal on moss grows the Java-style generator's patch, which every build has (decision 0087), not this one.
 - `bedrock/feature/pale_moss_patch_bonemeal_feature`: Bone meal on pale moss grows the Java-style generator's patch, which every build has (decision 0087), not this one.
 - `bedrock/feature/random_oak_tree_from_sapling_feature`: Saplings grow the Java-style generator's trees, which every build has (decision 0087), not this one.
@@ -2009,24 +2009,28 @@ One row per worldgen element (biome, feature, structure, carver, surface rule) p
 
 **bedrock/nether/biome**
 
-- missing: `bedrock/nether/biome/basalt_deltas`, `bedrock/nether/biome/crimson_forest`, `bedrock/nether/biome/hell`, `bedrock/nether/biome/soulsand_valley`, `bedrock/nether/biome/warped_forest`
+- `bedrock/nether/biome/basalt_deltas`, `bedrock/nether/biome/crimson_forest`, `bedrock/nether/biome/hell`, `bedrock/nether/biome/soulsand_valley`, `bedrock/nether/biome/warped_forest`: Built and tested, but no world uses it: Bedrock-style worlds still have the Java-style Nether and End.
 
 **bedrock/nether/carver**
 
-- missing: `bedrock/nether/carver/nether_cave_carver_feature`
+- `bedrock/nether/carver/nether_cave_carver_feature`: Built and tested, but no world uses it: Bedrock-style worlds still have the Java-style Nether and End.
 
 **bedrock/nether/feature_rule**
 
-- missing: `bedrock/nether/feature_rule/basalt_columns_feature`, `bedrock/nether/feature_rule/basalt_pillar_feature`, `bedrock/nether/feature_rule/crimson_feature`, `bedrock/nether/feature_rule/crimson_fungus_warped_feature`, `bedrock/nether/feature_rule/crimson_roots_feature`, `bedrock/nether/feature_rule/crimson_roots_soul_sand_valley_feature`, `bedrock/nether/feature_rule/crimson_roots_warped_feature`, `bedrock/nether/feature_rule/delta_feature`, `bedrock/nether/feature_rule/huge_crimson_fungus_feature`, `bedrock/nether/feature_rule/huge_warped_fungus_feature`, `bedrock/nether/feature_rule/nether_soul_sand_underground_feature_rules`, `bedrock/nether/feature_rule/nether_sprouts_feature_rules` and 7 more
+- `bedrock/nether/feature_rule/basalt_columns_feature`, `bedrock/nether/feature_rule/basalt_pillar_feature`, `bedrock/nether/feature_rule/crimson_feature`, `bedrock/nether/feature_rule/crimson_fungus_warped_feature`, `bedrock/nether/feature_rule/crimson_roots_feature`, `bedrock/nether/feature_rule/crimson_roots_soul_sand_valley_feature`, `bedrock/nether/feature_rule/crimson_roots_warped_feature`, `bedrock/nether/feature_rule/delta_feature`, `bedrock/nether/feature_rule/huge_crimson_fungus_feature`, `bedrock/nether/feature_rule/huge_warped_fungus_feature`, `bedrock/nether/feature_rule/nether_soul_sand_underground_feature_rules`, `bedrock/nether/feature_rule/nether_sprouts_feature_rules` and 7 more: Built and tested, but no world uses it: Bedrock-style worlds still have the Java-style Nether and End.
 
 **bedrock/nether/surface**
 
-- `bedrock/nether/surface/crimson_forest`, `bedrock/nether/surface/hell`, `bedrock/nether/surface/warped_forest`: Nether surfacing is implemented and unit-tested, but no Bedrock-style Nether generation runs it.
-- `bedrock/nether/surface/basalt_deltas`, `bedrock/nether/surface/soulsand_valley`: Capped builder is implemented and unit-tested, but no Bedrock-style Nether generation runs it.
+- `bedrock/nether/surface/basalt_deltas`, `bedrock/nether/surface/crimson_forest`, `bedrock/nether/surface/hell`, `bedrock/nether/surface/soulsand_valley`, `bedrock/nether/surface/warped_forest`: Built and tested, but no world uses it: Bedrock-style worlds still have the Java-style Nether and End.
 
 **bedrock/overworld/surface**
 
+- `bedrock/overworld/surface/mesa`, `bedrock/overworld/surface/mesa_bryce`, `bedrock/overworld/surface/mesa_plateau_stone`: The colour bands of the terracotta are not those of BDS, whose order is not found.
 - `bedrock/overworld/surface/deep_dark`, `bedrock/overworld/surface/dripstone_caves`: Never seen at work: a cave biome's surface builder only runs where the biome reaches the surface, and no test has such a place.
+- `bedrock/overworld/surface/mega_taiga`, `bedrock/overworld/surface/redwood_taiga_mutated`: The noise that decides where podzol or coarse dirt in place of grass lies is not the one of BDS, which is not found.
+- `bedrock/overworld/surface/savanna_mutated`: The noise that decides where coarse dirt or bare stone in place of grass lies is not the one of BDS, which is not found.
+- `bedrock/overworld/surface/taiga`: The one chunk compared has a flooded ravine on BDS that is not carved here, so half of its ground is another. Beside it the ground is alike.
+- 1 more partial rows with other gaps (see [worldgen.toml](worldgen.toml))
 
 **java/overworld/feature**
 
@@ -2037,12 +2041,20 @@ One row per worldgen element (biome, feature, structure, carver, surface rule) p
 Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it and clears the way to `verified`.
 
 - auto_rotate is on unless the definition turns it off: inferred, because every shipped feature that must not turn says false: `bedrock/feature/cocoa_age_0_feature`, `bedrock/feature/cocoa_age_1_feature`, `bedrock/feature/cocoa_age_2_feature`
+- how a bastion joins the pieces after its first: as in Java Edition: `bedrock/nether/biome/crimson_forest`, `bedrock/nether/biome/hell`, `bedrock/nether/biome/soulsand_valley`, `bedrock/nether/biome/warped_forest`
+- how the vines grow: as in Java Edition: `bedrock/nether/feature_rule/twisting_vines_cluster_feature`, `bedrock/nether/feature_rule/weeping_vines_cluster_feature`
+- its size and shape: as in Java Edition: `bedrock/nether/feature_rule/basalt_columns_feature`, `bedrock/nether/feature_rule/basalt_pillar_feature`, `bedrock/nether/feature_rule/delta_feature`
 - its villagers, cats, golems and animals spawn once with their chunk by the events of the Bedrock definitions and never despawn: `java/overworld/structure/igloo`, `java/overworld/structure/village_desert`, `java/overworld/structure/village_plains`, `java/overworld/structure/village_savanna`, `java/overworld/structure/village_snowy`, `java/overworld/structure/village_taiga`
 - its witch and black cat (spawn_midnight_cat) spawn once with their chunk and never despawn: `java/overworld/structure/swamp_hut`
 - positions of one layer are searched x before z (Bedrock Wiki, not measured by us): `bedrock/feature/creaking_heart_search_feature`
 - that the trail places it: Java 26.3's rooted sulfur spring does, with the same weights: `bedrock/feature/random_sulfur_spring_with_tuff_feature`, `bedrock/feature/sulfur_spring_extra_large_1_feature`, `bedrock/feature/sulfur_spring_extra_large_1_with_tuff_feature`, `bedrock/feature/sulfur_spring_extra_large_scatter_tuff_feature`, `bedrock/feature/sulfur_spring_large_1_feature`, `bedrock/feature/sulfur_spring_large_1_with_tuff_feature`, `bedrock/feature/sulfur_spring_large_2_feature`, `bedrock/feature/sulfur_spring_large_2_with_tuff_feature`, `bedrock/feature/sulfur_spring_large_scatter_tuff_feature`, `bedrock/feature/sulfur_spring_medium_1_feature`, `bedrock/feature/sulfur_spring_medium_1_with_tuff_feature`, `bedrock/feature/sulfur_spring_medium_2_feature` and 15 more
 - the grid wraps by the remainder with the sign of the dividend, which leaves the west side of the trunk without pods (Bedrock Wiki, not measured by us): `bedrock/feature/scatter_jungle_tree_lower_cocoa_feature`, `bedrock/feature/scatter_jungle_tree_upper_cocoa_feature`
 - the order of its draws: Java 26.3's shape and BDS's number and lengths, but not its places: `bedrock/builtin_feature/sulfur_spike_cluster_feature`, `bedrock/builtin_feature/sulfur_spike_feature`
+- the random of the bedrock columns at floor and roof: `bedrock/nether/surface/basalt_deltas`, `bedrock/nether/surface/crimson_forest`, `bedrock/nether/surface/hell`, `bedrock/nether/surface/soulsand_valley`, `bedrock/nether/surface/warped_forest`
+- the random of the surface noises: `bedrock/nether/surface/basalt_deltas`, `bedrock/nether/surface/crimson_forest`, `bedrock/nether/surface/hell`, `bedrock/nether/surface/soulsand_valley`, `bedrock/nether/surface/warped_forest`
+- where natural gateways stand: as in Java Edition: `bedrock/end/biome/the_end`
+- where the caves lie: they start by the seeds of the Overworld's carvers, which do not give those of BDS: `bedrock/feature/nether_cave_carver_feature`, `bedrock/nether/carver/nether_cave_carver_feature`
+- where the veins of the ores lie: amounts, sizes and heights are counted on BDS, the places are drawn by our own random: `bedrock/nether/biome/basalt_deltas`, `bedrock/nether/biome/crimson_forest`, `bedrock/nether/biome/hell`, `bedrock/nether/biome/soulsand_valley`, `bedrock/nether/biome/warped_forest`
 - which shape, sizes and draws it has: Java 26.3's feature of the same parts, not measured on BDS: `bedrock/builtin_feature/sulfur_spring_trail_to_surface_feature`
 - with logs on several sides the pod faces the first of south, west, north, east: `bedrock/feature/cocoa_age_0_feature`, `bedrock/feature/cocoa_age_1_feature`, `bedrock/feature/cocoa_age_2_feature`
 - without min_sides_must_attach every listed side must match, inferred from natural hearts being enclosed by logs: `bedrock/feature/creaking_heart_feature`

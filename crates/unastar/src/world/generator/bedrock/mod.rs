@@ -73,10 +73,10 @@ pub fn for_dimension(seed: i64, dimension: JavaDimension) -> Arc<dyn Generator> 
     }
 }
 
-/// The world seed as BDS's random takes it. **unmeasured**: how seeds beyond 32
-/// bits fold.
+/// The world seed as BDS's random takes it: its low half. With it the End of the
+/// seeds -7 and 8589934597 is BDS's but for 5 of 1.4 million blocks.
 fn level_seed(seed: i64) -> u32 {
-    seed as u32 ^ (seed >> 32) as u32
+    seed as u32
 }
 
 /// Output of `unastar_bedrock_codegen` for the local BDS install.

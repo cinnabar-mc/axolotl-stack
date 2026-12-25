@@ -272,7 +272,8 @@ mod tests {
     /// handful of blocks.
     #[test]
     fn the_terrain_is_that_of_bds() {
-        for seed in [12345, 0, 1] {
+        // Measured: what BDS's arithmetic in 32 bits decides otherwise.
+        for (seed, most) in [(12345, 9), (0, 16), (1, 9)] {
             let fixture = DimensionFixture::load(seed, "nether").unwrap();
             let noise = NetherNoise::new(fixture.seed);
             let (mut wrong, mut caves) = (0, 0);
@@ -289,8 +290,7 @@ mod tests {
                 }
             }
             println!("seed {seed}: {wrong} wrong blocks, {caves} carved by BDS");
-            // Measured: 9 at 12345, 16 at 0.
-            assert!(wrong <= 16, "seed {seed}: {wrong} wrong blocks");
+            assert!(wrong <= most, "seed {seed}: {wrong} wrong blocks");
         }
     }
 
