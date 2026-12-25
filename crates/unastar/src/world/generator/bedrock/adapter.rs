@@ -5,8 +5,6 @@
 
 use super::generated::{bb, props};
 use super::world::{BlockPos, BlockWorld, OUT_OF_BOUNDS};
-use crate::world::chunk::MIN_Y;
-use crate::world::generator::proto::WORLD_HEIGHT;
 use crate::world::generator::{ProtoChunk, WorldGenRegion};
 
 const SPAN: usize = 48;
@@ -174,10 +172,10 @@ impl<R: WorldGenRegion> BlockWorld for RegionWorld<'_, R> {
 /// Pregeneration carvers may write only their own proto, not its neighbours.
 impl BlockWorld for ProtoChunk {
     fn min_y(&self) -> i32 {
-        MIN_Y
+        self.chunk.block_bounds().start
     }
     fn max_y(&self) -> i32 {
-        MIN_Y + WORLD_HEIGHT
+        self.chunk.block_bounds().end
     }
 
     fn get(&self, p: BlockPos) -> u32 {
@@ -275,7 +273,9 @@ impl BlockWorld for ProtoChunk {
 mod tests {
     use super::*;
     use crate::world::ChunkPos;
+    use crate::world::chunk::MIN_Y;
     use crate::world::generator::DecorationRegion;
+    use crate::world::generator::proto::WORLD_HEIGHT;
     use crate::world::generator::region::SLOT_OFFSETS;
 
     #[test]

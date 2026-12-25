@@ -19,11 +19,12 @@ use super::generated;
 use super::molang_noise::MolangNoise;
 use super::rng::BedrockRandom;
 use super::world::{BlockPos, BlockWorld, Ctx};
-use super::{BiomeSet, Pass};
+use super::{BiomeSet, JavaDimension, Pass};
 
-/// Per-world decoration state.
+/// Per-world decoration state of one dimension.
 pub struct Decorator {
     seed: i64,
+    dimension: JavaDimension,
     level_seed: u32,
     population_x: u32,
     population_z: u32,
@@ -31,13 +32,20 @@ pub struct Decorator {
 }
 
 impl Decorator {
+    /// The Overworld's decorator.
     pub fn new(seed: i64) -> Self {
+        Self::for_dimension(seed, JavaDimension::Overworld)
+    }
+
+    /// The decorator that runs the feature rules of `dimension`.
+    pub fn for_dimension(seed: i64, dimension: JavaDimension) -> Self {
         let level_seed = seed as u32 ^ (seed >> 32) as u32;
         let mut population = BedrockRandom::new(level_seed);
         let population_x = population.next_non_negative_int() as u32 | 1;
         let population_z = population.next_non_negative_int() as u32 | 1;
         Self {
             seed,
+            dimension,
             level_seed,
             population_x,
             population_z,
@@ -78,6 +86,7 @@ impl Decorator {
                 Pass::Final => Stage::BedrockFinal,
             });
             generated::run_pass(
+                self.dimension,
                 pass,
                 world,
                 &self.noise,

@@ -8,7 +8,6 @@
 //! every cell it looked at is loaded, do its blocks go into the world.
 
 use std::collections::{HashMap, HashSet};
-use std::sync::LazyLock;
 
 use glam::IVec3;
 use rand::Rng;
@@ -17,13 +16,12 @@ use unastar_noise::features::generated as features;
 use unastar_noise::features::java_blocks::{blocks as java, states};
 use unastar_noise::features::random::RegionRandom;
 use unastar_noise::features::{BlockPos, FeatureRandom, FeatureWorld, Heightmap, JavaState};
-use unastar_noise::java_blocks::JAVA_TO_BEDROCK;
 
 use super::{BlockId, StateValue, advance, block_id, empty, is, one_in, roll, set, with};
-use crate::registry::BlockRegistry;
 use crate::server::game::block_update::NEIGHBOURS;
 use crate::server::game::random_ticks::{CROP_MIN_LIGHT, LitTarget, byte};
 use crate::world::chunk::{MIN_Y, SUBCHUNK_COUNT};
+use crate::world::java_states::{as_bedrock, as_java};
 
 /// A sapling grows on one random tick in this many.
 const SAPLING_ONE_IN: u32 = 7;
@@ -141,44 +139,6 @@ impl Feature {
     }
 }
 
-/// The Java state features see for each Bedrock state: the first one that
-/// converts to it, or to another state of its block. A block Java does not
-/// have reads as bedrock, which no feature replaces; its leaves as oak
-/// leaves, which trees grow through.
-static AS_JAVA: LazyLock<Vec<JavaState>> = LazyLock::new(|| {
-    let registry = BlockRegistry::vanilla();
-    let mut exact: HashMap<u32, JavaState> = HashMap::new();
-    for (java, &bedrock) in JAVA_TO_BEDROCK.iter().enumerate() {
-        let java = u16::try_from(java).expect("Java state ids fit 16 bits");
-        exact.entry(bedrock).or_insert(JavaState(java));
-    }
-    let mut table = Vec::new();
-    for entry in registry.iter() {
-        let range = entry.min_state_id..=entry.max_state_id;
-        let of_block = range.clone().find_map(|state| exact.get(&state).copied());
-        let other = if entry.has_tag("minecraft:leaves") {
-            states::OAK_LEAVES
-        } else {
-            states::BEDROCK
-        };
-        for state in range {
-            let index = state as usize;
-            if table.len() <= index {
-                table.resize(index + 1, states::BEDROCK);
-            }
-            table[index] = exact.get(&state).copied().or(of_block).unwrap_or(other);
-        }
-    }
-    table
-});
-
-fn as_java(state: u32) -> JavaState {
-    AS_JAVA
-        .get(state as usize)
-        .copied()
-        .unwrap_or(states::BEDROCK)
-}
-
 /// What a [`Plot`] reads of the world. An object, so the features are
 /// compiled once whatever the world is.
 trait Ground {
@@ -239,7 +199,7 @@ impl<'a> Plot<'a> {
             let now = *self.cells.get(&pos)?;
             let before = as_java(self.ground.state(pos)?);
             let kept = now.block() == before.block() || (now.is_air() && !cleared.contains(&pos));
-            (!kept).then(|| (pos, JAVA_TO_BEDROCK[usize::from(now.0)]))
+            (!kept).then(|| (pos, as_bedrock(now)))
         });
         Some(changes.collect())
     }

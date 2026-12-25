@@ -1843,4 +1843,35 @@ pub const BUILTIN_BLOCKS: &[(&str, Spec)] = &[
             "minecraft:black_terracotta",
         ]),
     ),
+    // The Nether (`builtin/nether.rs`)
+    ("CRIMSON_NYLIUM", State("minecraft:crimson_nylium", &[])),
+    ("WARPED_NYLIUM", State("minecraft:warped_nylium", &[])),
+    (
+        "DRIED_GHAST_SOUTH",
+        State(
+            "minecraft:dried_ghast",
+            &[("minecraft:cardinal_direction", S("south"))],
+        ),
+    ),
+    (
+        "DRIED_GHAST_WEST",
+        State(
+            "minecraft:dried_ghast",
+            &[("minecraft:cardinal_direction", S("west"))],
+        ),
+    ),
+    (
+        "DRIED_GHAST_NORTH",
+        State(
+            "minecraft:dried_ghast",
+            &[("minecraft:cardinal_direction", S("north"))],
+        ),
+    ),
+    (
+        "DRIED_GHAST_EAST",
+        State(
+            "minecraft:dried_ghast",
+            &[("minecraft:cardinal_direction", S("east"))],
+        ),
+    ),
 ];

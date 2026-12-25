@@ -19,7 +19,9 @@ pub use native::{
     sample_biome_native,
 };
 #[cfg(feature = "bedrock-worldgen")]
-pub(crate) use native::{fill_overworld_native_with, overworld_target_native};
+pub(crate) use native::{
+    fill_overworld_native_with, nether_target_native, overworld_target_native,
+};
 
 use sha2::{Digest, Sha256};
 use unastar_noise::{

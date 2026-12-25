@@ -73,6 +73,14 @@ impl JavaStructures {
         }
     }
 
+    /// The same without the structures whose name `excluded` accepts
+    /// ([`StructureManager::excluding`]).
+    #[cfg(feature = "bedrock-worldgen")]
+    pub(crate) fn excluding(mut self, excluded: impl Fn(&str) -> bool) -> Self {
+        self.manager = self.manager.excluding(excluded);
+        self
+    }
+
     /// A statically dispatched context over the generator's native primitives.
     pub fn context<'a, S: NativeStructureSource>(
         &'a self,

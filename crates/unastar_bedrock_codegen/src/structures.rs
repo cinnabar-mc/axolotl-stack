@@ -1403,6 +1403,9 @@ pub struct StructureData {
     pub sets: Vec<StructureSet>,
     /// Templates of `structures/fossils/*`, sorted by location.
     pub fossils: Vec<usize>,
+    /// Templates of `structures/nether_fossils/*`, sorted by location: the
+    /// built-in `minecraft:nether_fossil_feature` places them.
+    pub nether_fossils: Vec<usize>,
     /// `structure_name` of every `structure_template_feature` -> template.
     pub named_templates: BTreeMap<String, usize>,
     /// Features placed by `minecraft:feature_pool_element`s, in dispatcher order.
@@ -1499,6 +1502,17 @@ impl StructureData {
                 let index = data.template(palette, &files, &key, "structures/fossils")?;
                 data.fossils.push(index);
             }
+        }
+
+        // Last, so that no other template's index depends on them.
+        let nether_fossils: Vec<String> = files
+            .keys()
+            .filter(|k| k.starts_with("nether_fossils/"))
+            .cloned()
+            .collect();
+        for key in nether_fossils {
+            let index = data.template(palette, &files, &key, "structures/nether_fossils")?;
+            data.nether_fossils.push(index);
         }
 
         // Every connector must name an existing pool (or the empty pool).

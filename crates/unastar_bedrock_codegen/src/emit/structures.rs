@@ -310,6 +310,13 @@ pub fn emit(em: &mut Emitter<'_>) -> Result<TokenStream> {
         arms.push(quote!(#i => #call,));
     }
 
+    let nether_fossils = data
+        .nether_fossils
+        .iter()
+        .map(|&i| index("structures/nether_fossils", i))
+        .collect::<Result<Vec<_>>>()?;
+    let nether_fossil_count = nether_fossils.len();
+
     let (nt, np, nl, ns, nset) = (
         templates.len(),
         pools.len(),
@@ -321,6 +328,8 @@ pub fn emit(em: &mut Emitter<'_>) -> Result<TokenStream> {
         /// Structure templates: jigsaw pieces, feature-element shapes, fossils
         /// and `structure_template_feature` templates.
         pub static STRUCTURE_TEMPLATES: [structures::Template; #nt] = [#(#templates),*];
+        /// `structures/nether_fossils`, as indices of `STRUCTURE_TEMPLATES`.
+        pub static NETHER_FOSSILS: [u16; #nether_fossil_count] = [#(#nether_fossils),*];
         /// `worldgen/template_pools`.
         pub static TEMPLATE_POOLS: [structures::Pool; #np] = [#(#pools),*];
         /// `worldgen/processors`.

@@ -6,6 +6,7 @@ pub mod chunk;
 pub mod clock;
 pub mod ecs;
 pub mod generator;
+pub(crate) mod java_states;
 pub mod level_data;
 pub mod light;
 pub mod regional_difficulty;

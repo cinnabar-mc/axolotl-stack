@@ -1,6 +1,6 @@
 //! BDS built-in features: identifiers that `places_feature` names without a
 //! JSON definition. Each is a Rust function registered under its identifier
-//! (`unastar_bedrock_codegen::builtin::BUILTIN_FEATURES`): the compiled rules
+//! (`unastar_bedrock_codegen::builtin`): the compiled rules
 //! call `builtin::<name>(ctx, pos)` where `<name>` is the identifier without
 //! `minecraft:` and with `:` replaced by `_`.
 //!
@@ -15,6 +15,7 @@
 
 mod aquatic;
 mod legacy;
+mod nether;
 mod plants;
 mod terrain;
 
@@ -36,6 +37,11 @@ pub use legacy::{
     legacy_redwood_taiga_mutated_tree_feature, legacy_savanna_mutated_tree_feature,
     legacy_savanna_tree_feature, legacy_springs_feature, legacy_swamp_flower_feature,
     legacy_swamp_foliage_feature, legacy_taiga_tree_feature,
+};
+pub use nether::{
+    _basalt_pillar_feature, _huge_crimson_fungus_feature, _huge_warped_fungus_feature,
+    _twisting_vines_cluster_feature, _weeping_vines_cluster_feature, basalt_columns_feature,
+    delta_feature, nether_fossil_feature,
 };
 pub use plants::{
     azalea_root_system_feature, bamboo_feature, brown_mushroom_feature, cactus_feature,

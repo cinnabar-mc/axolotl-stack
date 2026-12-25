@@ -210,16 +210,26 @@ pub(crate) fn fill_overworld_native_with<N: NoiseSource>(
     )
 }
 
+/// Nether climate target of a quart column (its climate has no Y dependency),
+/// before a caller chooses its search policy.
+pub(crate) fn nether_target_native<N: NoiseSource>(
+    noises: &N,
+    quart_x: i32,
+    quart_z: i32,
+) -> [i64; 7] {
+    let ctx = noise::FunctionContext::new(quart_x << 2, 0, quart_z << 2);
+    climate_target!(unastar_noise::nether_compiled, &ctx, noises)
+}
+
 /// Nether's native climate has no Y dependency. Reuse arithmetic, not search
 /// results: section traversal still updates the native tree at every distinct target.
 pub fn fill_nether_native<N: NoiseSource>(noises: &N, pos: ChunkPos) -> NativeFill {
     let targets: [[i64; 7]; 16] = std::array::from_fn(|i| {
-        let ctx = noise::FunctionContext::new(
-            pos.x * 16 + (i % 4) as i32 * 4,
-            0,
-            pos.z * 16 + (i / 4) as i32 * 4,
-        );
-        climate_target!(unastar_noise::nether_compiled, &ctx, noises)
+        nether_target_native(
+            noises,
+            pos.x * 4 + (i % 4) as i32,
+            pos.z * 4 + (i / 4) as i32,
+        )
     });
     let mut trace = Trace::new();
     let biomes = fill_lattice(

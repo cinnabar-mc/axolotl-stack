@@ -33,6 +33,8 @@ pub struct StructureManager {
     empty_starts: ChunkStarts,
     /// Structure indices per generation step, in registry order.
     step_structures: [Vec<u16>; 11],
+    /// Structures that never start here (see [`Self::excluding`]).
+    excluded: Vec<u16>,
 }
 
 impl StructureManager {
@@ -58,7 +60,26 @@ impl StructureManager {
             cache: Mutex::new(HashMap::new()),
             empty_starts: Arc::new(Vec::new()),
             step_structures,
+            excluded: Vec::new(),
         }
+    }
+
+    /// Without the structures whose name `excluded` accepts, for a generator
+    /// that has its own or cannot build them. Where a set rolls one of them
+    /// nothing starts: the roll does not go to the set's other structures, so
+    /// those stay as rare as they are in vanilla.
+    pub fn excluding(mut self, excluded: impl Fn(&str) -> bool) -> Self {
+        let structures = super::generated::STRUCTURES.iter().zip(0..);
+        self.excluded = structures
+            .filter(|(def, _)| excluded(def.name))
+            .map(|(_, index)| index)
+            .collect();
+        self
+    }
+
+    /// Whether `structure` may start in this dimension.
+    fn starts(&self, structure: u16) -> bool {
+        !self.excluded.contains(&structure)
     }
 
     /// `createStructures` for one chunk: at most one start per set.
@@ -74,7 +95,10 @@ impl StructureManager {
             }
             let def = &super::generated::STRUCTURE_SETS[set];
             if def.structures.len() == 1 {
-                if let Some(s) = try_generate(ctx, def.structures[0].0, cx, cz) {
+                let structure = def.structures[0].0;
+                if self.starts(structure)
+                    && let Some(s) = try_generate(ctx, structure, cx, cz)
+                {
                     out.push(s);
                 }
                 continue;
@@ -94,6 +118,9 @@ impl StructureManager {
                     }
                 }
                 let (structure, weight) = entries[k];
+                if !self.starts(structure) {
+                    break;
+                }
                 if let Some(s) = try_generate(ctx, structure, cx, cz) {
                     out.push(s);
                     break;
