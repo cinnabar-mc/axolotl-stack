@@ -145,3 +145,20 @@ Fixture: `crates/unastar-data/data/measured/mobs/census.json` (`technical.py run
 
 Ours, read and not run: the seven horses and llamas, the camels, the frog and the goat have no rule of their own (`mob/native.rs`), so they would lose what
 others lose. Everything else waits for the test.
+
+## M3. Pushing
+
+`technical.py run pushing bumping resting crowds plates --repeat 2` (two fresh worlds each), then `backlog_tables.py pushed`. No client. What lives is held where it
+stands until the push, else a fish or a flyer is gone before it. A probe pack repeats the definitions of 12 thrown things with nothing changed but `is_summonable`, so that a script can make them.
+Fixture: `crates/unastar-data/data/measured/mobs/pushed.json`, read by `crates/unastar/src/entity/mob/tests/measured_pushes.rs`.
+
+- **Pistons.** 103 kinds follow one rule: in each half of the push the actor's near side comes to the head's front. Thrown things too, none breaks. A vex is not moved by a head. The exceptions (bat, NPC, shulker, cushion) are in
+  [differences-found.md](differences-found.md).
+- **Slime** gives whatever it lands in a speed of 1 along the push, a vex too: that is a whole block in the same tick, then what friction leaves (mobs 0.55, items 0.59, thrown things all of it, boats 0.36, carts 0.2).
+  An end crystal is only moved. Ours did not fling; mended.
+- **Mobs** push each other as we had it. New: a bat neither pushes nor is pushed, an end crystal pushes and never moves. Mended.
+- **Seats.** An empty minecart takes in every mob it touches, squids, guardians and armor stands too, but not cod, salmon, tropical fish, pufferfish, dolphins, bats, creakings, wardens, withers, sulfur cubes and wandering traders. A boat takes the trader,
+  and leaves all of those, armor stands, squids, tadpoles, guardians and nautiluses, and what is wider than its definition allows. Mended.
+- **What rests on what.** Boats and carts lie on boats (0.455) and carts (0.7), not on a cart with a command block, a shulker or a mob. Mobs lie on boats and shulkers. Items and TNT fall through all of them.
+- **Crowds.** 50 cows, chickens, villagers or zombies in one block for a minute: nobody is hurt.
+- **Plates.** All 17: stone and blackstone feel what lives and armor stands; wooden and weighted ones everything but experience orbs, which only string feels. End crystals and cushions do not press stone. Mended.

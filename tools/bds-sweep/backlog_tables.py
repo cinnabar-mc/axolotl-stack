@@ -883,48 +883,117 @@ def at_tick(rows: list, name: str, tick: int) -> object:
     return value
 
 
+def track(rows: list, name: str, ticks: range) -> list:
+    """Where `name` is on each tick: its last value up to then."""
+    seen = {when: now for when, what, now in rows if what == name}
+    out, value = [], None
+    for tick in range(ticks.stop):
+        value = seen.get(tick, value)
+        if tick >= ticks.start:
+            out.append(value)
+    return out
+
+
+def shared_way(one: list, two: list, axis: int, near: float = 2e-3) -> list:
+    """One axis of two tracks as long as the runs agree: from then on the actor goes its own way."""
+    out = []
+    for a, b in zip(one, two):
+        if a == b == 'gone':
+            return [*out, 'gone']
+        if not (isinstance(a, list) and isinstance(b, list)) or any(abs(p - q) > near for p, q in zip(a, b)):
+            break
+        out.append(round(a[axis], 3))
+    return out
+
+
 def pushed() -> None:
-    """M3: who a piston moves and how far, who presses which plate, what a cow and a minecart do to each other's bodies."""
-    sources, tables = [], []
+    """M3: what a piston, a cow, a minecart and a crowd do to every actor, what rests on what, and who presses which plate."""
+    pairs = {group: runs(group) for group in ('pushing', 'bumping', 'resting', 'crowds', 'plates')}
+    data = {group: [json.loads(path.read_text(encoding='utf-8')) for path in pair] for group, pair in pairs.items()}
+    tables = []
 
-    def grid(group: str, split: str, answer) -> None:
-        pair = runs(group)
-        sources.extend(pair)
-        first, second = (json.loads(path.read_text(encoding='utf-8')) for path in pair)
-        table: dict[str, dict] = {}
-        for name in first:
-            kind, how = name.split(split, 1)
-            one, two = (answer(how, run[name]['rows']) for run in (first, second))
-            table.setdefault(kind, {})[how] = one if one == two else {'runs': [one, two]}
-        tables.append(lines(group, table))
-        print(group, len(table), 'kinds,', sum(isinstance(v, dict) and 'runs' in v for t in table.values() for v in t.values()), 'cells differ between the runs')
+    def played(group: str, name: str) -> tuple[list, list] | None:
+        cases = [run[name] for run in data[group]]
+        return None if any(case.get('errors') for case in cases) else tuple(case['rows'] for case in cases)
 
-    def way(start: object, end: object) -> object:
-        if not isinstance(start, list) or not isinstance(end, list):
-            return end if start is not None else 'was never there'
-        return [round(b - a, 2) + 0.0 for a, b in zip(start, end)]
+    pistons: dict[str, dict] = {}
+    # The head is half out at tick 16 and out at 17.
+    for way, axis, ticks in (('straight on', 0, range(15, 18)), ('at its edge', 0, range(15, 18)), ('from below', 1, range(15, 18)), ('by slime', 0, range(16, 22))):
+        for kind in sorted({name.split(', ')[0] for name in data['pushing'][0] if ', stuck' not in name}):
+            if both_runs := played('pushing', f'{kind}, {way}'):
+                tracks = [track(rows, 'at', ticks) for rows in both_runs]
+                pistons.setdefault(kind, {})[way] = shared_way(*tracks, axis)
+                if way == 'at its edge' and (aside := shared_way(*tracks, 2)) and isinstance(aside[-1], float) and abs(aside[-1] - aside[0]) > 0.01:
+                    pistons[kind]['aside'] = aside
+    for kind in ('arrow', 'thrown_trident'):
+        for name in (f'{kind}, stuck in the block beside the head', f'{kind}, stuck in the wall opposite'):
+            one, two = played('pushing', name)
+            pistons[kind][name.split(', ')[1]] = [row for row in one if row in two and row[1] == 'at']
+    tables.append(lines('pistons', pistons))
 
-    def piston(_: str, rows: list) -> dict:
-        # The head comes at 12 and goes at 32.
-        start = at_tick(rows, 'at', 11)
-        said = {'out': way(start, at_tick(rows, 'at', 31)), 'back': way(start, at_tick(rows, 'at', 44))}
-        health = [value for _, what, value in rows if what == 'at health']
-        if len(health) > 1:
-            said['health'] = health
-        if any(what == 'head' and value == 'air' and 14 < tick < 32 for tick, what, value in rows):
-            said['the piston'] = 'stays in'
-        return said
+    shoves: dict[str, dict] = {}
+    for kind in [name.removeprefix('a cow in ') for name in data['bumping'][0] if name.startswith('a cow in ')]:
+        if not (met := played('bumping', f'a cow in {kind}')):
+            continue
+        ticks = range(7, 27)
+        shoves[kind] = {'it': shared_way(*(track(rows, 'at', ticks) for rows in met), 0), 'cow': shared_way(*(track(rows, 'cow', ticks) for rows in met), 0)}
+        if f'chest_minecart into {kind}' in data['bumping'][0] and (met := played('bumping', f'chest_minecart into {kind}')):
+            ticks = range(20, 59)
+            shoves[kind] |= {'run into': shared_way(*(track(rows, 'at', ticks) for rows in met), 0)[::3], 'the cart': shared_way(*(track(rows, 'cart', ticks) for rows in met), 0)[::3]}
+    tables.append(lines('shoves', shoves))
 
-    def plate(_: str, rows: list) -> object:
-        seen = [[tick, int(re.search(r'\d+', value)[0]) if 'signal' in value else value.split('[')[-1].rstrip(']')] for tick, what, value in rows if what in ('plate', 'button')]
-        return seen[1:] or 'nothing'
+    seats: dict[str, dict] = {'minecart': {}, 'boat': {}}
+    for vehicle, mark in (('minecart', 'minecart into '), ('boat', 'a boat beside ')):
+        for name in data['bumping'][0]:
+            if name.startswith(mark) and (met := played('bumping', name)):
+                rode = [any(what == 'rides' and value for _, what, value in rows) for rows in met]
+                if rode[0] == rode[1]:
+                    seats[vehicle][name.removeprefix(mark)] = rode[0]
+    tables.append(lines('seats', {vehicle: {('takes' if taken else 'leaves'): sorted(kind for kind, was in table.items() if was == taken) for taken in (True, False)}
+                                  for vehicle, table in seats.items()}))
 
-    grid('pushing', ', ', piston)
-    grid('plates', ' on ', plate)
+    rests: dict[str, dict] = {}
+    for name in data['resting'][0]:
+        one, two = (track(rows, 'above', range(78, 79)) for rows in played('resting', name))
+        # A shulker in the air goes where chance takes it.
+        if one == two and ' on ' in name:
+            above, below = name.split(' on ')
+            rests.setdefault(below, {})[above] = one[0] if one[0] == 'gone' else round(one[0][1], 3)
+        elif ' against ' in name:
+            above, below = name.split(' against ')
+            rests.setdefault(below, {})['a cow against its side'] = shared_way(*(track(rows, 'above', range(16, 50)) for rows in played('resting', name)), 0)[::3]
+    tables.append(lines('rests', rests))
+
+    crowds: dict[str, dict] = {}
+    for name in data['crowds'][0]:
+        count, kind = name.split(' of ')
+        both_runs = played('crowds', name)
+        crowds.setdefault(kind, {})[count] = {'left': min(row[2] for rows in both_runs for row in rows if row[1] == 'left'),
+                                              'hurt': max([row[2] for rows in both_runs for row in rows if row[1] == 'hurt'], default=0)}
+    tables.append(lines('crowds', crowds))
+
+    plates: dict[str, dict] = {}
+    for name in data['plates'][0]:
+        kind, plate = name.replace('an arrow into ', 'arrow shot into on ').split(' on ')
+        if not (both_runs := played('plates', name)):
+            continue
+        said = []
+        for rows in both_runs:
+            # A string only shows that it is powered with a hook beside it.
+            seen = [[tick, int(re.search(r'\d+', value)[0]) if 'signal' in value else int(value.split('=')[-1].rstrip(']') == 'true')]
+                    for tick, what, value in rows if what in ('plate', 'button') and '=' in value]
+            said.append(seen[1:])
+        plates.setdefault(plate, {})[kind] = said[0] if said[0] == said[1] else None
+    tables.append(lines('plates', {plate: {json.dumps(told, separators=(',', ':')) if told is not None else 'chance': sorted(k for k, v in table.items() if v == told)
+                                           for told in table.values()} for plate, table in plates.items()}))
+
     text = '{\n' + ',\n'.join(tables) + '\n}\n'
-    commit('mob_pushes', 'mobs/pushed.json', text, sum(t.count('\n') for t in tables), sources,
-           'pushing: how far each actor is from where it stood 20 ticks after a piston head came (out) and 12 after it went back (back), by the way it stood to it; '
-           'plates: [tick, signal] of each plate from the coming of the actor at tick 4 to its going at 40')
+    commit('mob_pushes', 'mobs/pushed.json', text, sum(t.count('\n') for t in tables), [path for pair in pairs.values() for path in pair],
+           'pistons: x (y from below) on the ticks 15 to 17 of each actor beside a head that is half out at 16 and out at 17, 16 to 21 with slime on the head; `aside` is z. '
+           'shoves: x on each tick of the actor at 0.5 and of the cow at 0 from their first on, and of a chest minecart that runs at it, every third tick. '
+           'A track ends where the two runs part: from there the actor goes its own way. seats: whom an empty vehicle takes in. rests: how high a thing dropped on another comes to lie. '
+           'crowds: how many of a kind were left of so many in one block after a minute, and hurt at most. plates: [tick, power] from the coming at tick 4 to the going at 40, and who does so')
+    print({group: len(run[0]) for group, run in data.items()}, len(text) // 1024, 'KB')
 
 
 def handled() -> None:

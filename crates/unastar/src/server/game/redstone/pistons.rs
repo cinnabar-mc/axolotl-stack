@@ -397,6 +397,24 @@ pub(crate) fn structure(
     resolver.resolve(if extend { piston + f } else { piston + f * 2 })
 }
 
+/// Where the slime blocks among `moved` land, moved along `dir`. Asked before they go.
+fn slime_among(
+    world: &(impl Circuit + ?Sized),
+    table: &Table,
+    moved: &[IVec3],
+    dir: IVec3,
+) -> Vec<IVec3> {
+    moved
+        .iter()
+        .filter(|at| {
+            world
+                .block_at(**at)
+                .is_some_and(|state| table.get(state).glue == Some(Glue::Slime))
+        })
+        .map(|at| *at + dir)
+        .collect()
+}
+
 /// The default state of block `block` (a registry id) with `property` set.
 fn state_with(
     registry: &BlockRegistry,
@@ -750,6 +768,7 @@ impl Pistons {
             world.break_block(*broken);
             written.push(*broken);
         }
+        let slime = slime_among(world, table, &structure.moved, dir);
         let actors = self.shift(
             registry,
             world,
@@ -765,6 +784,7 @@ impl Pistons {
             dir,
             head: Some(pos + dir),
             blocks: structure.moved.iter().map(|at| *at + dir).collect(),
+            slime,
         });
         let arm_block = if sticky {
             table.blocks.sticky_piston_arm
@@ -843,6 +863,7 @@ impl Pistons {
                     dir: -dir,
                     head: None,
                     blocks: pulled.moved.iter().map(|at| *at - dir).collect(),
+                    slime: slime_among(world, table, &pulled.moved, -dir),
                 });
                 self.shift(
                     registry,
