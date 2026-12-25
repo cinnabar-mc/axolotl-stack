@@ -24,10 +24,11 @@ use tracing::{debug, error, trace, warn};
 use crate::command::exec::TickingAreas;
 use crate::entity::components::{ChunkRadius, Player, PlayerSession, Position};
 use crate::entity::mob::persistence::{
-    Unsaved, chunks_awaiting_mob_writes, restore_some_actors, snapshot_chunks, unload_mob,
+    Unsaved, chunks_awaiting_mob_writes, restore_some_actors, snapshot_with, unload_mob,
     unsaved_chunks,
 };
 use crate::registry::block::BlockNetworkIds;
+use crate::server::game::waits::Waits;
 use crate::storage::ChunkColumn;
 use crate::world::ecs::manager::{chunk_entity_components, restore_held_columns};
 use crate::world::ecs::streaming::{
@@ -38,6 +39,7 @@ use crate::world::ecs::{
     BlobCache, ChunkData, ChunkLoader, ChunkManager, ChunkPendingUnload, ChunkPosition, ChunkState,
     ChunkStateFlags, ChunkTickingState, ChunkViewers, PendingActorRestore, SaveInFlight,
 };
+use crate::world::inhabitants::{MovingIn, move_in};
 use jolyne::valentine::types::BlockPos;
 use jolyne::valentine::{
     McpePacket, NetworkChunkPublisherUpdatePacket, PlayStatusPacket, PlayStatusPacketStatus,
@@ -326,13 +328,14 @@ fn spawn_column(
     commands: &mut Commands,
     manager: &mut ChunkManager,
     pos: (i32, i32),
-    column: ChunkColumn,
+    mut column: ChunkColumn,
     encoded: Arc<EncodedColumn>,
     stored: bool,
 ) {
     if manager.contains_coords(pos.0, pos.1) {
         return;
     }
+    let inhabitants = column.chunk.take_inhabitants();
     let position = ChunkPosition::new(pos.0, pos.1);
     let (mut components, actors) = chunk_entity_components(position, column, stored);
     components.6 = ChunkNetCache::new(encoded);
@@ -340,6 +343,9 @@ fn spawn_column(
     // Stored actors are restored by `restore_loaded_chunk_actors`.
     if let Some(actors) = actors {
         spawned.insert(actors);
+    }
+    if !stored && !inhabitants.is_empty() {
+        spawned.insert(MovingIn(inhabitants));
     }
     let entity = spawned.id();
     manager.insert(position, entity);
@@ -929,12 +935,15 @@ pub fn process_chunk_unloads(world: &mut World) {
             (grace.tick() && !awaiting.contains(&pos.as_tuple())).then_some(entity)
         })
         .collect();
+    // Nothing but chunks leaves the world here: one reckoning does for all of them.
+    let mut waits = None;
     let paused = world.contains_resource::<UnloadWritesPaused>();
     if paused {
         let unsaved: HashSet<Entity> = if expired.is_empty() {
             HashSet::new()
         } else {
-            unsaved_chunks(world)
+            let waits = waits.insert(Waits::reckon(world));
+            unsaved_chunks(world, waits)
                 .into_iter()
                 .filter(|&(_, why)| why != Unsaved::Untouched)
                 .map(|(chunk, _)| chunk)
@@ -960,7 +969,8 @@ pub fn process_chunk_unloads(world: &mut World) {
         if paused {
             discard_untouched(world, batch);
         }
-        unload_expired_chunks(world, batch);
+        let waits = waits.get_or_insert_with(|| Waits::reckon(world));
+        unload_expired_chunks(world, batch, waits);
     }
     report_held_chunks(world);
 }
@@ -1006,12 +1016,12 @@ fn report_held_chunks(world: &mut World) {
 
 /// Start writing the chunks whose grace period ran out and remove them (and
 /// their mobs) from the world.
-fn unload_expired_chunks(world: &mut World, expired: &[Entity]) {
+fn unload_expired_chunks(world: &mut World, expired: &[Entity], waits: &Waits) {
     let failed_saves: HashMap<Entity, u32> = expired
         .iter()
         .filter_map(|&chunk| Some((chunk, world.get::<ChunkPendingUnload>(chunk)?.failed_saves)))
         .collect();
-    for snapshot in snapshot_chunks(world, expired, true) {
+    for snapshot in snapshot_with(world, expired, true, waits) {
         let pos = snapshot.pos;
         if let Some(column) = snapshot.column {
             let failed = failed_saves.get(&snapshot.chunk).copied().unwrap_or(0);
@@ -1283,8 +1293,10 @@ pub fn register_chunk_systems(schedule: &mut bevy_ecs::schedule::Schedule) {
             stage_marker("chunks: stream"),
             stream_chunks,
             stage_marker("chunks: restore actors"),
-            restore_loaded_chunk_actors, // Mobs stored with chunks loaded above
-            send_spawn_status,           // after the first view and chunks
+            // The mobs stored with the chunks loaded above, and those generated with
+            // their structures.
+            (restore_loaded_chunk_actors, move_in).chain(),
+            send_spawn_status, // after the first view and chunks
             handle_radius_changes,
             stage_marker("chunks: unloads"),
             schedule_chunk_unloads,

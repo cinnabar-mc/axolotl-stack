@@ -145,7 +145,9 @@ pub use crossbow::ChargeHeldItemGoal;
 pub use damage_sensor::{DamageSensorConfig, DealsDamageRule, SensorTrigger};
 pub use dash::DashConfig;
 pub use despawn::{DespawnConfig, InstantDespawn};
-pub use dolphin::{BribeableConfig, RandomBreachGoal, SwimUpForBreathGoal, SwimWithEntityGoal};
+pub use dolphin::{
+    BribeableConfig, FindTreasureGoal, RandomBreachGoal, SwimUpForBreathGoal, SwimWithEntityGoal,
+};
 pub use entity_sensor::{EntitySensorClock, EntitySensorConfig};
 pub use equipment::{
     EquipItemConfig, EquipItemGoal, EquipmentConfig, PickupItemsGoal, ShareablesConfig,
@@ -248,11 +250,6 @@ pub const ACCEPTED_WITHOUT_BEHAVIOUR: &[(ActorComponent, &str)] = &[
          behaviour: what BDS keeps across those is not measured",
     ),
     (
-        ActorComponent::BehaviorFindUnderwaterTreasure,
-        "no structure's place is known once its chunks are generated: a \
-         bribed dolphin has no shipwreck or ruin to lead to",
-    ),
-    (
         ActorComponent::Transient,
         "keeps the actor out of saved worlds, and projectiles, the only \
          actors with it that spawn, are never saved (a pearl is, and has none)",
@@ -295,7 +292,6 @@ pub fn register_component_kinds(
     leash::register_component_kinds(builder)?;
     inert::<bodies::Balloonable>(builder)?;
     transformation::register_component_kinds(builder)?;
-    inert::<bodies::BehaviorFindUnderwaterTreasure>(builder)?;
     builder.register(
         |_: bodies::DimensionBound| Ok(()),
         |_, entity| {

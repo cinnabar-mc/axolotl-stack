@@ -31,7 +31,7 @@ Not one is in the recordings; plain BDS with the vanilla packs has nothing that 
 | Packet | What would trigger it | Here |
 |---|---|---|
 | `ModalFormRequest`, `ModalFormResponse`, `ClientboundCloseForm` | forms of a script | built for plugins ([decision 0145](../decisions/0145-show-forms-as-the-clients-json-and-check-the-answers.md)) |
-| `ScriptMessage` | a script or a client mod | plugins can send it; a client's is ignored |
+| `ScriptMessage` | a script or a client mod | built for plugins, both ways |
 | `ClientboundDataDrivenUI*` (show, close, reload), `ClientboundDataStore` | data-driven screens of a script | built for plugins (`plugin/manager/shown.rs`) |
 | `PrimitiveShapes`, `ClientboundTextureShift`, `GraphicsOverrideParameter`, `ClientboundUpdateSoundData`, `PlayerUpdateEntityOverrides` | a script draws shapes, shifts textures, changes rendering, sounds or properties for one player | built for plugins, `ToastRequest` too |
 | `AddVolumeEntity`, `RemoveVolumeEntity` | a pack with volumes | built for plugins |

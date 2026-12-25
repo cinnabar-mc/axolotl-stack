@@ -58,6 +58,18 @@ impl BlockEntityData {
     }
 }
 
+/// A mob a structure is built with. The runtime spawns it once, with the chunk.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Inhabitant {
+    /// Java entity id (`minecraft:villager`).
+    pub id: &'static str,
+    /// Its feet.
+    pub pos: [f64; 3],
+    /// Its yaw in degrees.
+    pub yaw: f32,
+    pub baby: bool,
+}
+
 /// Java `WorldGenLevel` as seen by features, in Java block-state space.
 ///
 /// Implemented by the generator runtime over the 3x3 decoration region. Reads
@@ -101,6 +113,8 @@ pub trait FeatureWorld {
     /// spawner entities, template block entity NBT). The runtime materialises
     /// it for the output format; it does not affect generation.
     fn set_block_entity(&mut self, pos: BlockPos, data: BlockEntityData);
+    /// A mob that comes with a structure. It does not affect generation.
+    fn add_inhabitant(&mut self, _inhabitant: Inhabitant) {}
 
     // ---- derived helpers -------------------------------------------------
 

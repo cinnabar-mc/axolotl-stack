@@ -172,6 +172,8 @@ impl GoalContext<'_> {
     /// staged.
     fn set_out(&mut self, goal: Goal, to: Option<DVec3>, ticks: u64, rest: u64) -> bool {
         let tick = self.tick;
+        // Nobody searched: it asks again soon.
+        let rest = if self.search_refused() { 1 } else { rest };
         let trip = self.states.walks.trip(goal);
         *trip = match to {
             Some(to) => Trip {
@@ -275,7 +277,7 @@ impl GoalContext<'_> {
             if self.leg_toward(to) {
                 let speed = self.walk_speed(goal);
                 self.follow_staged(speed);
-            } else {
+            } else if !self.search_refused() {
                 self.states.walks.trip(goal).until = 0;
             }
         }

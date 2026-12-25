@@ -18,7 +18,7 @@ use crate::storage::provider::{
 };
 use crate::world::block_entity::BlockEntity;
 use crate::world::chunk::DATA3D_HEIGHTMAP_LEN;
-use crate::world::{Chunk, ChunkPos};
+use crate::world::{Chunk, ChunkPos, known_structures};
 
 /// LevelDB-based world provider.
 ///
@@ -159,6 +159,20 @@ impl WorldProvider for LevelDBWorldProvider {
                         }
                     }
 
+                    if let Some(record) = db
+                        .get(&keys::structures_key(pos, dim), &read_opts)
+                        .map_err(StorageError::Database)?
+                    {
+                        match known_structures::decode(pos, &record) {
+                            Some(known) => chunk.set_known_structures(known),
+                            // The generator is asked again.
+                            None => tracing::warn!(
+                                chunk = ?(pos.x, pos.z),
+                                "The record of the chunk's structures is unreadable"
+                            ),
+                        }
+                    }
+
                     let mut column = ChunkColumn::new(chunk);
                     // Actors live under `actorprefix<id>` records listed by the
                     // chunk's `digp` digest of concatenated 8-byte IDs.
@@ -253,6 +267,13 @@ impl WorldProvider for LevelDBWorldProvider {
             .map(|(y_index, record)| (keys::subchunk_key(pos, dim, y_index), record))
             .collect();
 
+        let structures = col.chunk.known_structures().map(|known| {
+            (
+                keys::structures_key(pos, dim),
+                known_structures::encode(known),
+            )
+        });
+
         self.blocking(move |db| {
             let mut batch = WriteBatch::new();
 
@@ -264,6 +285,10 @@ impl WorldProvider for LevelDBWorldProvider {
 
             // Biomes
             batch.put(&biome_key, &biome_data);
+
+            if let Some((key, record)) = &structures {
+                batch.put(key, record);
+            }
 
             // Subchunks
             for (key, data) in subchunk_entries {
@@ -442,6 +467,32 @@ mod tests {
 
     /// A stored subchunk the loader can't decode fails the column load, so the
     /// chunk is never created with that section as air (and then saved over it).
+    /// The structures of a chunk are kept under a key of ours. An unreadable
+    /// record is as none, and saving a chunk that knows none leaves it alone.
+    #[tokio::test]
+    async fn structures_are_kept_beside_the_chunk() -> StorageResult<()> {
+        let directory = tempfile::tempdir().unwrap();
+        let provider = LevelDBWorldProvider::open(directory.path())?;
+        let pos = ChunkPos::new(-2, 7);
+        let mut column = ChunkColumn::new(Chunk::new(pos.x, pos.z));
+        for dim in [0, 1] {
+            for known in [Vec::new(), known_structures::tests::reaching(pos)] {
+                column.chunk.set_known_structures(known.clone().into());
+                provider.save_column(pos, dim, &column).await?;
+                let loaded = provider.load_column(pos, dim).await?.unwrap();
+                assert_eq!(loaded.chunk.known_structures(), Some(&known[..]));
+            }
+        }
+        put(&provider, &keys::structures_key(pos, 0), &[1, 9, 9]);
+        let loaded = provider.load_column(pos, 0).await?.unwrap();
+        assert_eq!(loaded.chunk.known_structures(), None);
+        provider.save_column(pos, 0, &loaded).await?;
+        let key = keys::structures_key(pos, 0);
+        let kept = provider.db.get(&key).unwrap();
+        assert_eq!(kept.as_deref(), Some(&[1, 9, 9][..]));
+        Ok(())
+    }
+
     #[tokio::test]
     async fn undecodable_subchunk_fails_the_column_load() {
         let dir = std::env::temp_dir().join(format!("unastar-leveldb-{}", uuid::Uuid::new_v4()));

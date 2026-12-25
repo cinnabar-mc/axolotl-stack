@@ -297,11 +297,19 @@ impl Arena {
         } else if block.starts_with("vault[") {
             block = block.replace("vault_state=inactive", "vault_state=active");
         }
+        // How many slots a chest shows: a pair's, or its own.
+        let slots = if block.starts_with("chest[") {
+            let actor = super::super::containers::saved_actor(world, ORIGIN + at);
+            let paired = actor.is_some_and(|actor| actor.0.contains_key("pairx"));
+            if paired { " of 54" } else { " of 27" }
+        } else {
+            ""
+        };
         let water = entry("minecraft:water");
         let wet = world
             .second_layer_at(ORIGIN + at)
             .is_some_and(|layer| (water.min_state_id..=water.max_state_id).contains(&layer));
-        if wet { block + " in water" } else { block }
+        block + if wet { " in water" } else { "" } + slots
     }
 
     /// What differs from BDS after one trial.
@@ -321,10 +329,6 @@ impl Arena {
         }
         let mut ours = BTreeMap::new();
         let mut flowed = BTreeSet::new();
-        let was: BTreeMap<String, String> = before
-            .iter()
-            .map(|(at, block)| (format!("{} {} {}", at.x, at.y, at.z), block.clone()))
-            .collect();
         for (at, before) in before {
             let now = self.seen(at);
             let cell = format!("{} {} {}", at.x, at.y, at.z);
@@ -357,13 +361,7 @@ impl Arena {
             .iter()
             // Water that ran off is no answer either.
             .filter(|(at, block)| !flows(block) || block.as_str() == "air" && !flowed.contains(*at))
-            // ` of 54`: the slots of a chest, which its block does not show.
-            .map(|(at, block)| {
-                let block = block.split_once(" of ").map_or(block.as_str(), |(b, _)| b);
-                (at.clone(), block.to_owned())
-            })
-            // Only the slots of the chest there changed.
-            .filter(|(at, block)| was.get(at) != Some(block))
+            .map(|(at, block)| (at.clone(), block.clone()))
             .collect();
         for (at, want) in &bds_blocks {
             if let Some(way) = want.strip_prefix(FACES)

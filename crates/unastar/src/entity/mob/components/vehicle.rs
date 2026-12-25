@@ -66,14 +66,16 @@ pub struct RailMovement {
     pub max_speed: f64,
 }
 
-/// `minecraft:rail_sensor`. Command blocks are not implemented, so its
-/// `tick_command_block_*` fields have nothing to switch.
+/// `minecraft:rail_sensor`.
 #[derive(Component, Debug, Clone, PartialEq)]
 pub struct RailSensor {
     /// `on_deactivate` also fires off activator rails.
     pub check_block_types: bool,
     pub eject_on_activate: bool,
     pub eject_on_deactivate: bool,
+    /// Whether a rail that is on, or off, ticks the command block it carries.
+    pub ticks_command_on_activate: bool,
+    pub ticks_command_on_deactivate: bool,
     pub on_activate: Option<FilteredEvent>,
     pub on_deactivate: Option<FilteredEvent>,
 }
@@ -145,6 +147,8 @@ pub fn register_component_kinds(
             check_block_types: b.check_block_types,
             eject_on_activate: b.eject_on_activate,
             eject_on_deactivate: b.eject_on_deactivate,
+            ticks_command_on_activate: b.tick_command_block_on_activate,
+            ticks_command_on_deactivate: b.tick_command_block_on_deactivate,
             on_activate: event(b.on_activate)?,
             on_deactivate: event(b.on_deactivate)?,
         })

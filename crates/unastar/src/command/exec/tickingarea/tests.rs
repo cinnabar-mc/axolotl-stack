@@ -2,8 +2,10 @@
 //! load, tick, stay, unload and come back after a restart. The clock is one
 //! BDS 1.26.51 was measured with
 //! (`crates/unastar-data/data/measured/redstone/redstone_burnout.json`,
-//! `clock [3, 3]`); what BDS does with an area's chunks is not measured.
+//! `clock [3, 3]`), and what goes on in an area is compared with
+//! `measured/technical/areas.json`.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -13,10 +15,16 @@ use bevy_ecs::prelude::With;
 
 use super::*;
 use crate::command::{CommandSource, execute};
-use crate::entity::mob::MobKind;
+use crate::dimension::{Dimension, within};
+use crate::entity::components::transform::Position;
+use crate::entity::mob::{MobKind, SpawnCause, spawn_mob};
+use crate::entity::spawn_item_drop;
+use crate::entity::systems::BlockSource;
+use crate::item::test_support::stack;
 use crate::registry::BlockRegistry;
 use crate::registry::block::StateValue;
 use crate::server::game::blocks::{block_at, set_block};
+use crate::server::game::containers;
 use crate::server::game::{GameServer, ServerConfig};
 use crate::storage::level::LevelFiles;
 use crate::storage::{
@@ -486,4 +494,261 @@ fn large_areas_load_within_the_read_budget() {
         assert!(reads <= MAX_STORAGE_READS, "{reads} reads at once");
         world.resource::<ChunkManager>().len() == 300
     });
+}
+
+/// `measured/technical/areas.json`: what BDS had going in an area of 3 by 3 chunks
+/// with nobody there, by dimension and place, and when it was first seen.
+#[derive(serde::Deserialize)]
+struct Recorded {
+    cases: BTreeMap<String, RecordedPlace>,
+}
+
+#[derive(serde::Deserialize)]
+struct RecordedPlace {
+    rows: Vec<(u32, String, serde_json::Value)>,
+}
+
+impl RecordedPlace {
+    /// The kinds of work that went on. The command block came with a structure of
+    /// the harness, `power` is the lamp's and `entities` a count.
+    fn done(&self) -> BTreeSet<&str> {
+        self.rows
+            .iter()
+            .filter(|(_, kind, value)| {
+                value == &true && !matches!(kind.as_str(), "loaded" | "command" | "power")
+            })
+            .map(|(_, kind, _)| kind.as_str())
+            .collect()
+    }
+}
+
+/// One of each kind of work in a chunk, as the recording's scene has it.
+struct Works {
+    dimension: Dimension,
+    /// The chunk's lowest corner; the works stand from 1 above it on.
+    corner: IVec3,
+    /// The item, the pig and the TNT.
+    actors: [Entity; 3],
+}
+
+impl Works {
+    fn run(
+        server: &mut GameServer,
+        dimension: Dimension,
+        corner: IVec3,
+        line: &str,
+        at: &[[i32; 3]],
+    ) {
+        let line = at.iter().fold(line.to_owned(), |line, at| {
+            let IVec3 { x, y, z } = corner + IVec3::from_array(*at);
+            line.replacen("{}", &format!("{x} {y} {z}"), 1)
+        });
+        console(server, &format!("execute in {dimension} run {line}"));
+    }
+
+    fn build(server: &mut GameServer, dimension: Dimension, corner: IVec3) {
+        for (line, at) in [
+            ("fill {} {} stone", &[[0, 0, 0], [15, 0, 15]][..]),
+            (
+                r#"setblock {} unpowered_repeater ["minecraft:cardinal_direction"="west"]"#,
+                &[[7, 1, 1]],
+            ),
+            ("setblock {} redstone_lamp", &[[8, 1, 1]]),
+            (
+                r#"setblock {} piston ["facing_direction"=1]"#,
+                &[[12, 1, 1]],
+            ),
+            ("setblock {} stone", &[[12, 2, 1]]),
+            ("setblock {} chest", &[[1, 1, 5]]),
+            (r#"setblock {} hopper ["facing_direction"=0]"#, &[[1, 2, 5]]),
+            ("setblock {} furnace", &[[4, 1, 5]]),
+            ("fill {} {} glass", &[[6, 1, 4], [9, 1, 6]]),
+            ("fill {} {} air", &[[7, 1, 5], [8, 1, 5]]),
+            (
+                r#"fill {} {} farmland ["moisturized_amount"=7]"#,
+                &[[0, 1, 8], [15, 1, 9]],
+            ),
+        ] {
+            Self::run(server, dimension, corner, line, at);
+        }
+    }
+
+    fn start(server: &mut GameServer, dimension: Dimension, corner: IVec3) -> Self {
+        for (line, at) in [
+            ("setblock {} sand", &[[4, 5, 1]][..]),
+            ("setblock {} redstone_block", &[[6, 1, 1]]),
+            ("setblock {} redstone_block", &[[11, 1, 1]]),
+            (
+                "replaceitem block {} slot.container 0 stone 1",
+                &[[1, 2, 5]],
+            ),
+            (
+                "replaceitem block {} slot.container 0 raw_iron 1",
+                &[[4, 1, 5]],
+            ),
+            ("replaceitem block {} slot.container 1 coal 1", &[[4, 1, 5]]),
+            ("setblock {} water", &[[7, 1, 5]]),
+            ("setblock {} glass", &[[7, 2, 5]]),
+        ] {
+            Self::run(server, dimension, corner, line, at);
+        }
+        let at = |x: i32, y: i32, z: i32| {
+            (corner + IVec3::new(x, y, z)).as_dvec3() + DVec3::new(0.5, 0.0, 0.5)
+        };
+        let actors = within(server.ecs.world_mut(), dimension, |world| {
+            let mut mob =
+                |name, feet| spawn_mob(world, name, feet, 0.0, SpawnCause::Spawned).unwrap();
+            let pig = mob("minecraft:pig", at(8, 9, 12));
+            let tnt = mob("minecraft:tnt", at(13, 1, 13));
+            let item = spawn_item_drop(world, at(3, 9, 12), stack("minecraft:stone", 1), None);
+            [item.unwrap(), pig, tnt]
+        });
+        Self {
+            dimension,
+            corner,
+            actors: actors.expect("the server runs it"),
+        }
+    }
+
+    /// The kinds of work seen by now, by the names of the recording.
+    fn seen(&self, server: &mut GameServer) -> Vec<&'static str> {
+        let corner = self.corner;
+        let [item, pig, tnt] = self.actors;
+        let seen = within(server.ecs.world_mut(), self.dimension, |world| {
+            let chest = corner + IVec3::new(1, 1, 5);
+            let chest = containers::command_container_slots(world, chest)
+                .is_some_and(|slots| slots.iter().any(|slot| !slot.is_empty()));
+            let state =
+                |x: i32, y: i32, z: i32| world.block_at(corner + IVec3::new(x, y, z)).unwrap();
+            let entry = |x: i32, y: i32, z: i32| {
+                BlockRegistry::vanilla()
+                    .get_by_runtime_id(state(x, y, z))
+                    .unwrap()
+            };
+            let is = |x, y, z, name: &str| entry(x, y, z).string_id == format!("minecraft:{name}");
+            let fell = |actor| {
+                world
+                    .get::<Position>(actor)
+                    .is_some_and(|at| at.0.y < f64::from(corner.y + 8))
+            };
+            let dried = (0..16).any(|x| {
+                let moisture = entry(x, 1, 8).state_value(state(x, 1, 8), "moisturized_amount");
+                moisture != Some(StateValue::Int(7))
+            });
+            [
+                ("sand", is(4, 5, 1, "air")),
+                ("landed", is(4, 1, 1, "sand")),
+                ("lamp", is(8, 1, 1, "lit_redstone_lamp")),
+                ("piston", is(12, 3, 1, "stone")),
+                ("hopper", chest),
+                ("furnace", is(4, 1, 5, "lit_furnace")),
+                (
+                    "water",
+                    is(8, 1, 5, "water") || is(8, 1, 5, "flowing_water"),
+                ),
+                ("random", dried),
+                ("item", fell(item)),
+                ("pig", fell(pig)),
+                ("tnt", world.get_entity(tnt).is_err()),
+            ]
+        });
+        let seen = seen.expect("the server runs it").into_iter();
+        seen.filter(|(_, done)| *done)
+            .map(|(kind, _)| kind)
+            .collect()
+    }
+}
+
+/// In an area without a player everything BDS had going on goes on, out to its
+/// corners and in every dimension, and the chunks beside it are not even loaded. The
+/// monsters and animals there stay, and at midnight no others come.
+#[test]
+fn everything_goes_on_in_an_area_like_on_bds() {
+    let recorded: Recorded = serde_json::from_str(include_str!(
+        "../../../../../unastar-data/data/measured/technical/areas.json"
+    ))
+    .expect("the recorded areas");
+    for dimension in Dimension::ALL {
+        let mut server = GameServer::with_config(config());
+        for rule in [
+            "gamerule randomtickspeed 200",
+            "gamerule dodaylightcycle false",
+            "time set midnight",
+        ] {
+            console(&mut server, rule);
+        }
+        let area = "tickingarea add 32 0 32 79 0 79 area true";
+        console(&mut server, &format!("execute in {dimension} run {area}"));
+        let loaded = |server: &mut GameServer, chunk| {
+            let there = within(server.ecs.world_mut(), dimension, |world| {
+                is_loaded(world, chunk) && is_ticking(world, chunk)
+            });
+            there == Some(true)
+        };
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while !(2..5).all(|x| (2..5).all(|z| loaded(&mut server, (x, z)))) {
+            assert!(Instant::now() < deadline, "{dimension} never loads");
+            server.tick();
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        let places = [("middle", [48, 48]), ("corner", [32, 32])];
+        let corner = |[x, z]: [i32; 2]| IVec3::new(x, 40, z);
+        for (_, at) in places {
+            Works::build(&mut server, dimension, corner(at));
+        }
+        ticks(&mut server, 50);
+        let works = places.map(|(_, at)| Works::start(&mut server, dimension, corner(at)));
+        let mut seen = [BTreeSet::new(), BTreeSet::new()];
+        for _ in 0..120 {
+            server.tick();
+            for (works, seen) in works.iter().zip(&mut seen) {
+                seen.extend(works.seen(&mut server));
+            }
+        }
+        for ((place, _), seen) in places.iter().zip(&seen) {
+            let bds = recorded.cases[&format!("{dimension}_{place}")].done();
+            assert_eq!(seen, &bds, "{dimension} {place}");
+        }
+        for (place, chunk) in [("outside1", (5, 3)), ("outside2", (6, 3))] {
+            let bds = &recorded.cases[&format!("{dimension}_{place}")];
+            assert!(bds.done().is_empty());
+            let here = within(server.ecs.world_mut(), dimension, |world| {
+                is_loaded(world, chunk)
+            });
+            assert_eq!(here, Some(false), "{dimension} {place}");
+        }
+
+        // Then six of each in a glass box in the middle.
+        let count = |server: &mut GameServer| {
+            let kinds = within(server.ecs.world_mut(), dimension, |world| {
+                let mut kinds: BTreeMap<String, usize> = BTreeMap::new();
+                for kind in world.query::<&MobKind>().iter(world) {
+                    *kinds.entry(kind.0.identifier.to_string()).or_default() += 1;
+                }
+                kinds
+            });
+            kinds.expect("the server runs it")
+        };
+        within(server.ecs.world_mut(), dimension, |world| {
+            let mut mobs = world.query_filtered::<Entity, With<MobKind>>();
+            for mob in mobs.iter(world).collect::<Vec<_>>() {
+                world.despawn(mob);
+            }
+        });
+        let glass = "fill 48 41 48 63 45 63 glass hollow";
+        console(&mut server, &format!("execute in {dimension} run {glass}"));
+        for i in 0..6 {
+            for (mob, z) in [("zombie", 60), ("cow", 56)] {
+                let line = format!("summon {mob} {} 42 {z}", 50 + 2 * i);
+                console(&mut server, &format!("execute in {dimension} run {line}"));
+            }
+        }
+        let before = count(&mut server);
+        ticks(&mut server, 400);
+        assert_eq!(
+            count(&mut server),
+            before,
+            "{dimension}: who is there stays, and nobody comes"
+        );
+    }
 }

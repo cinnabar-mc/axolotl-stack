@@ -33,13 +33,14 @@ use crate::entity::mob::components::raider::{CelebrateGoal, CheerSurvivalGoal, M
 use crate::entity::mob::persistence::{encode_for_tests, restore_mob};
 use crate::entity::mob::raid::omen::RAID_OMEN_TICKS;
 use crate::entity::mob::raid::{
-    End, PAUSE_TICKS, Phase, QUIET_TICKS, Raider, Raids, begin, record,
+    End, PAUSE_TICKS, Phase, QUIET_TICKS, Raider, Raids, begin, record, tick_raids,
 };
 use crate::entity::mob::state::Persistent;
 use crate::entity::mob::village::alarm::Alarmed;
 use crate::entity::mob::village::settlement::{Member, VillageId, Villages};
 use crate::entity::mob::*;
 use crate::entity::projectile::firework::Rocket;
+use crate::entity::riding::Riding;
 use crate::world::ecs::{ChunkData, ChunkManager, world_to_chunk_coords};
 use crate::world::rules::Difficulty;
 
@@ -529,6 +530,112 @@ fn illagers_near_a_raid_join_it() {
     }
 }
 
+/// Our raid with everybody where BDS 1.26.51 had them (`raid_join.json`, two
+/// sessions): four that cannot move stand 14 blocks from the bell from the first
+/// wave on. Those of the first three waves do not bring them in, the fourth does,
+/// and then the next pause waits for their death.
+#[test]
+fn guests_join_a_raid_when_bds_counts_them() {
+    use serde_json::Value;
+    let recording: Value = serde_json::from_str(include_str!(
+        "../../../../../unastar-data/data/measured/technical/raid_join.json"
+    ))
+    .unwrap();
+    let case = &recording["cases"]["join"];
+    // The recording counts from the bell.
+    let place = |raider: &Value| {
+        let axis = |index: usize| raider[index].as_f64().unwrap();
+        DVec3::new(axis(1), SURFACE + axis(2), axis(3))
+    };
+    for session in 0..2 {
+        let rows = || {
+            let own = case["only"][session].as_array().unwrap();
+            case["rows"].as_array().unwrap().iter().chain(own)
+        };
+        let tick = |row: &Value| row[0].as_u64().unwrap();
+        let mut waves: Vec<u64> = rows().filter(|row| row[1] == "wave").map(tick).collect();
+        waves.sort_unstable();
+        let (mut a, village, _) = village(84, GameMode::Creative);
+        assert!(begin(a.world(), BED));
+        let guests = [
+            ("minecraft:vindicator", -6.0),
+            ("minecraft:pillager", -3.0),
+            ("minecraft:ravager", 0.0),
+            ("minecraft:witch", 3.0),
+        ]
+        .map(|(kind, z)| still(&mut a, kind, DVec3::new(14.5, SURFACE, z)));
+        let is_guest = |at: &DVec3| (at.x - 14.6).abs() < 0.4 && at.z.abs() < 6.5;
+        for (wave, &start) in waves.iter().enumerate().take(4) {
+            let raiders = next_wave(&mut a, village);
+            for &raider in &raiders {
+                without::<MobBrain>(&mut a, raider);
+            }
+            // Where BDS had them as they came and at each look.
+            let came = rows().filter(|row| row[1] == "raider" && row[0] == start);
+            let mut looks = vec![(start, came.map(|row| place(&row[2])).collect::<Vec<_>>())];
+            looks[0].1.truncate(raiders.len());
+            for row in rows().filter(|row| row[1] == "raiders at") {
+                if tick(row) > start && tick(row) < start + 200 {
+                    let all = row[2].as_array().unwrap().iter().map(place);
+                    let own = all.filter(|at| !is_guest(at) && at.x < 70.0);
+                    looks.push((tick(row), own.collect()));
+                }
+            }
+            looks.sort_by_key(|look| look.0);
+            // The last of a wave fell 201 ticks after it came.
+            looks.push((start + 201, Vec::new()));
+            let mut now = start;
+            for (at, places) in looks {
+                a.ticks(at - now);
+                now = at;
+                for (index, &raider) in raiders.iter().enumerate() {
+                    if a.world().get::<Raider>(raider).is_none() {
+                        continue;
+                    }
+                    match places.get(index) {
+                        Some(&at) => a.world().get_mut::<Position>(raider).unwrap().0 = at,
+                        None => {
+                            kill_mob(a.world(), raider);
+                        }
+                    }
+                }
+            }
+            a.ticks(u64::from(QUIET_TICKS) + 30);
+            for &guest in &guests {
+                let joined = a.world().get::<Raider>(guest).is_some();
+                assert_eq!(joined, wave == 3, "session {session}, wave {}", wave + 1);
+            }
+        }
+        a.ticks(300);
+        assert_eq!(phase(&mut a, village), Some(Phase::Fighting));
+        for guest in guests {
+            kill_mob(a.world(), guest);
+        }
+        wait(&mut a, QUIET_TICKS + 5, "the pause", |a| {
+            matches!(phase(a, village), Some(Phase::Gathering { .. }))
+        });
+    }
+}
+
+/// A raid counts at most as many as its record holds: riders beyond that ride on
+/// without it, and the raid is read again.
+#[test]
+fn a_raid_with_many_riders_can_be_read_again() {
+    let (mut a, village, _) = village(85, GameMode::Creative);
+    assert!(begin(a.world(), BED));
+    let wave = next_wave(&mut a, village);
+    for _ in 0..40 {
+        let rider = still(&mut a, "minecraft:chicken", GROUND);
+        a.world().entity_mut(rider).insert(Riding(wave[0]));
+    }
+    tick_raids(a.world());
+    let raids = a.world().resource::<Raids>();
+    assert_eq!(raids.on(village).unwrap().raiders().len(), 32);
+    let record = record::save(a.world()).expect("a raid");
+    let now = a.world().resource::<TickCounter>().current;
+    assert!(record::load(&record, now).is_some());
+}
+
 /// `raid.horn` sounds with a wave and every 600 ticks while one of it lives. With
 /// no player near nothing goes on, and the raid is where it was when one is back.
 #[test]
@@ -683,6 +790,8 @@ fn a_witch_heals_raiders() {
 fn raiders_go_through_the_village() {
     for kind in ["vindicator", "evocation_illager", "witch", "ravager"] {
         let (mut a, _, _) = village(74, GameMode::Creative);
+        // An evoker keeps 8 blocks from any player.
+        a.move_player(GROUND - DVec3::X * 20.0);
         let feet = GROUND + DVec3::X * 34.0;
         let event = "minecraft:spawn_for_raid";
         let identifier = format!("minecraft:{kind}");

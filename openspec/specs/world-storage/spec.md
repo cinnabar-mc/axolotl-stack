@@ -759,3 +759,16 @@ While a hold lasts, a warning SHALL be logged every 5 minutes. When 4096 chunks 
 - **THEN** a warning says every 5 minutes how long it lasts, and the hold ends before the waiting chunks exceed the limit
 
 Evidence: crates/unastar/src/server/autosave.rs (`Autosave::watch_hold`, `MAX_WAITING_CHUNKS`), crates/unastar/src/server/autosave/tests.rs (`a_forgotten_hold_is_reported_and_ends_before_memory_does`)
+
+### Requirement: A chunk keeps the structures it was generated with
+A chunk SHALL carry the names and boxes of the generated structures that reach into it, saved beside it in a record BDS ignores: under a key of its own in LevelDB, at the end of the entry in BlazeDB. A record MUST be bounded when read (32 structures, 255 pieces each, boxes within 512 blocks of the chunk). One that is missing or unreadable MUST NOT fail the load: the generator is asked instead, on the thread that loads. Learning them MUST NOT mark a chunk for saving.
+
+#### Scenario: A chunk of an older world
+- **WHEN** a chunk without the record is loaded
+- **THEN** it knows what the generator says from the seed, and its files are not changed
+
+#### Scenario: A damaged record
+- **WHEN** the record is cut short or names a box far from its chunk
+- **THEN** the chunk loads and the generator's answer is used
+
+Evidence: crates/unastar/src/world/known_structures.rs, crates/unastar/src/storage/leveldb_world.rs, crates/unastar/src/storage/blazedb.rs, crates/unastar/src/world/generator/pipeline.rs (`complete`)

@@ -48,6 +48,12 @@ work = 5
 ask = ["^items:.*bundle/bundle \\|", "ContainerRegistryCleanupPacket"]
 
 [[session]]
+id = "B14"
+title = "Repeaters and comparators under a click"
+work = 1
+ask = ["^blocks:minecraft:(un)?powered_comparator \\|"]
+
+[[session]]
 id = "B13"
 title = "Vaults"
 work = 1

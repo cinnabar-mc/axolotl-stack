@@ -158,3 +158,83 @@ fn measured_mining_wear_matches_bds() {
     );
     assert!(compared > 0, "the table records no wear");
 }
+
+/// Every block a survival player can break, once by hand and once with the
+/// diamond tool of its kind, soft ones with shears and a sword as well
+/// (`block_breaks.json`, `tools/bds-sweep/technical.py run breaking`).
+#[derive(Deserialize)]
+struct Breaks {
+    /// `[ticks from the hit to the break, wear, Haste level if any]` by block and held
+    /// item (`hand` without one). Blocks nobody breaks are in `stands`.
+    breaks: BTreeMap<String, BTreeMap<String, Vec<i32>>>,
+    stands: Vec<String>,
+}
+
+/// How a break differs from BDS, and for which blocks (a `*` stands for the
+/// colour); their rows name the same gap.
+const BREAKS_DIFFER: &[(&str, &[&str])] = &[];
+
+#[test]
+fn every_block_breaks_as_fast_and_wears_as_much_as_on_bds() {
+    let bds: Breaks = serde_json::from_str(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../unastar-data/data/measured/block_breaks.json"
+    )))
+    .expect("measured breaks decode");
+    let block = |name: &str| {
+        BlockRegistry::vanilla()
+            .get_by_name(&format!("minecraft:{name}"))
+            .unwrap_or_else(|| panic!("{name} is not a vanilla block"))
+    };
+    let known = |name: &str| {
+        BREAKS_DIFFER
+            .iter()
+            .flat_map(|(_, names)| *names)
+            .any(|known| match known.strip_prefix('*') {
+                Some(end) => name.ends_with(end),
+                None => *known == name,
+            })
+    };
+    let (mut wrong, mut mended) = (Vec::new(), Vec::new());
+    for (name, by_tool) in &bds.breaks {
+        let mut differs = Vec::new();
+        for (held, measured) in by_tool {
+            let (ticks, wear) = (measured[0].unsigned_abs(), measured[1]);
+            let haste = measured.get(2).map_or(0, |&level| level as u8);
+            let stack = (held != "hand")
+                .then(|| crate::item::test_support::stack(&format!("minecraft:{held}"), 1));
+            let conditions = MiningConditions {
+                on_ground: true,
+                haste,
+                ..MiningConditions::default()
+            };
+            // A break that never ends is `u32::MAX`.
+            let ours = break_ticks(block(name), stack.as_ref(), conditions) - 1;
+            let worn = stack
+                .as_ref()
+                .map_or(0, |stack| mining_wear(block(name), stack));
+            if ours.abs_diff(ticks) > 1 || worn != wear {
+                differs.push(format!(
+                    "{name}|{held}: {ours} ticks, wear {worn}; BDS {ticks}, wear {wear}"
+                ));
+            }
+        }
+        if !known(name) {
+            wrong.append(&mut differs);
+        } else if differs.is_empty() {
+            mended.push(name);
+        }
+    }
+    for name in &bds.stands {
+        if break_ticks(block(name), None, MiningConditions::default()) != u32::MAX && !known(name) {
+            wrong.push(format!("{name} breaks; on BDS it stands"));
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "{} differ:\n{}",
+        wrong.len(),
+        wrong.join("\n")
+    );
+    assert!(mended.is_empty(), "{mended:?} break like on BDS now");
+}

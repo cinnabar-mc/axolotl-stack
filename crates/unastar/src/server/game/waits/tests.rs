@@ -28,7 +28,7 @@ fn waits_come_back_as_they_were_stored() {
         (AT, Wait::PulseOff, 2),
         (lava, Wait::Liquid, 12),
     ];
-    store(&mut chunk, waiting);
+    store(&mut chunk, &waiting);
     assert_eq!(chunk.block_entities().len(), 2);
     let back = [
         (AT, Wait::Look, 7),
@@ -51,7 +51,7 @@ fn an_actor_carries_the_record_of_its_block() {
     };
     let before = plain(&chunk);
     let waiting = vec![(AT, Wait::Liquid, 5)];
-    store(&mut chunk, waiting.clone());
+    store(&mut chunk, &waiting);
     assert_eq!(chunk.block_entities().len(), 1);
     assert_ne!(plain(&chunk), before);
     assert_eq!(taken(&mut chunk), waiting);
@@ -74,7 +74,7 @@ fn records_have_a_limit() {
     };
     let most = MAX_RECORDS as i32;
     let mut full = chunk();
-    store(&mut full, many(most + 10).collect());
+    store(&mut full, &many(most + 10).collect::<Vec<_>>());
     assert_eq!(full.block_entities().len(), MAX_RECORDS);
     // A chunk another server wrote.
     for (pos, ..) in many(most + 10) {
@@ -83,6 +83,6 @@ fn records_have_a_limit() {
     }
     assert!(taken(&mut full).is_empty());
     assert!(full.block_entities().is_empty());
-    store(&mut full, many(most).collect());
+    store(&mut full, &many(most).collect::<Vec<_>>());
     assert_eq!(taken(&mut full).len(), MAX_RECORDS);
 }

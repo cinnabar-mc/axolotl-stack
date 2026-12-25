@@ -415,3 +415,36 @@ fn either_of_two_pistons_wins_the_gap_between_them() {
     }
     assert!((1..16).contains(&left), "{left} of 16");
 }
+
+/// At the corner of a chunk a conductor beside a lamp can get its power from a chunk
+/// that touches the lamp's own only there: with that one away the lamp stays lit.
+#[test]
+fn a_lamp_keeps_its_light_while_the_diagonal_chunk_is_away() {
+    use crate::server::game::block_actors;
+    use crate::world::ecs::ChunkData;
+    let mut h = server();
+    // The lamp in the last column of chunk (-1, -1), stone in (0, -1), the lever's
+    // place in (0, 0).
+    let lamp = IVec3::new(-1, -58, -1);
+    let stone = lamp + IVec3::X;
+    let source = stone + IVec3::Z;
+    write_block(h.world(), stone, *STONE, false);
+    write_block(h.world(), lamp, plain("minecraft:redstone_lamp"), false);
+    let facing = json!({"minecraft:cardinal_direction": "south", "repeater_delay": 0});
+    let repeater = state("minecraft:unpowered_repeater", &facing);
+    write_block(h.world(), source - IVec3::Y, *STONE, false);
+    write_block(h.world(), source, repeater, false);
+    let block = plain("minecraft:redstone_block");
+    set_block(h.world(), source + IVec3::Z, block, false);
+    assert!(lamp_turns(&mut h, lamp, true, 12));
+    let chunk = block_actors::chunk_entity(h.world(), source).unwrap();
+    let away = h.world().entity_mut(chunk).take::<ChunkData>().unwrap();
+    ticks(&mut h, 20);
+    assert!(is(&mut h, lamp, LIT), "nobody sees whether the power went");
+    h.world().entity_mut(chunk).insert(away);
+    ticks(&mut h, 20);
+    assert!(is(&mut h, lamp, LIT));
+    let air = plain("minecraft:air");
+    set_block(h.world(), source + IVec3::Z, air, false);
+    assert!(lamp_turns(&mut h, lamp, false, 20));
+}

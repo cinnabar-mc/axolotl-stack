@@ -343,6 +343,8 @@ pub struct NaturalSpawnRules {
     pub unsupported: Vec<UnsupportedEntry>,
     /// The blocks the native spawn checks test.
     pub native_blocks: NativeSpawnBlocks,
+    /// What spawns inside each structure, by its name.
+    pub structures: HashMap<Arc<str>, Vec<SpawnEntry>>,
 }
 
 /// Why a condition cannot be compiled.
@@ -437,6 +439,21 @@ impl NaturalSpawnRules {
             }
         }
         rules
+    }
+
+    /// Adds what spawns inside structures. No biome draws these entries.
+    pub fn add_structures<'a>(
+        &mut self,
+        structures: impl IntoIterator<Item = (&'a String, &'a Vec<SpawnRuleFile>)>,
+        mobs: &MobRegistry,
+        blocks: &BlockRegistry,
+    ) {
+        for (structure, files) in structures {
+            let mut rules = Self::compile(files, mobs, blocks);
+            self.unsupported.append(&mut rules.unsupported);
+            self.structures
+                .insert(Arc::from(structure.as_str()), rules.entries);
+        }
     }
 
     /// The population category of a mob type.

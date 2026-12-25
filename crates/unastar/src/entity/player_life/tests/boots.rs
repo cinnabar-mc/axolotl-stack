@@ -178,7 +178,7 @@ fn frost_walker_needs_the_ground() {
     assert!((GROUND + 0.2..GROUND + 0.9).contains(&feet), "at {feet}");
     assert!(frozen(&mut h).is_empty());
     assert!((0..20).any(|_| h.idle()), "it lands");
-    assert_eq!(frozen(&mut h), [5, 6, 7]);
+    assert_eq!(frozen(&mut h), [5, 6, 7, 8]);
 }
 
 #[test]

@@ -6,14 +6,19 @@
 //! two players near each other each also got the packets due to the other).
 //! A player in none is told an empty name (Mojang's protocol docs).
 //!
-//! Loaded chunks do not remember the structures they were generated with, so
-//! the name is always empty here.
+//! A player is in a structure while its feet are in a piece of it, as the chunk
+//! knows from its generation (`world::known_structures`). \[INFERENCE\] No recording
+//! has a player in one: that a piece counts and not the whole box, and the name
+//! (the generator's, `minecraft:fortress`), are ours.
 
 use bevy_ecs::prelude::*;
+use glam::DVec3;
 use jolyne::valentine::{CurrentStructureFeaturePacket, McpePacket};
 
 use crate::ecs::TickCounter;
-use crate::entity::components::{Player, PlayerSession};
+use crate::entity::PLAYER_EYE_HEIGHT;
+use crate::entity::components::{Player, PlayerSession, Position};
+use crate::world::ecs::{ChunkData, ChunkManager, world_to_chunk_coords};
 
 /// Ticks between two of a player's packets.
 const INTERVAL: u64 = 80;
@@ -27,10 +32,12 @@ pub struct NextTold(u64);
 pub fn tell_players(
     mut commands: Commands,
     ticks: Res<TickCounter>,
-    mut players: Query<(Entity, &PlayerSession, Option<&mut NextTold>), With<Player>>,
+    loaded: Res<ChunkManager>,
+    chunks: Query<&ChunkData>,
+    mut players: Query<(Entity, &PlayerSession, &Position, Option<&mut NextTold>), With<Player>>,
 ) {
     let next = NextTold(ticks.current + INTERVAL);
-    for (player, session, told) in &mut players {
+    for (player, session, eyes, told) in &mut players {
         match told {
             Some(told) if told.0 > ticks.current => continue,
             Some(mut told) => *told = next,
@@ -38,8 +45,16 @@ pub fn tell_players(
                 commands.entity(player).insert(next);
             }
         }
+        // The block its feet are in, also when rounding puts them just under it.
+        let feet = eyes.0 - DVec3::Y * (PLAYER_EYE_HEIGHT - 1.0e-3);
+        let feet = feet.floor().as_ivec3();
+        let (x, z) = world_to_chunk_coords(feet.x, feet.z);
+        let structure = loaded
+            .get_by_coords(x, z)
+            .and_then(|chunk| chunks.get(chunk).ok())
+            .and_then(|chunk| chunk.inner.structure_at(feet));
         let _ = session.send(McpePacket::from(CurrentStructureFeaturePacket {
-            current_structure_feature: "".into(),
+            current_structure_feature: structure.map_or("", |known| &known.name).into(),
         }));
     }
 }
@@ -90,5 +105,50 @@ mod tests {
         assert_eq!(told.len(), 3);
         assert_eq!(told[1] - told[0], INTERVAL);
         assert_eq!(told[2] - told[1], INTERVAL);
+    }
+
+    /// A player in a piece of a structure is told its name, and one that left it
+    /// none.
+    #[test]
+    fn a_player_is_told_the_structure_it_is_in() {
+        use crate::entity::geometry::feet_position;
+        use crate::world::ChunkPos;
+        use crate::world::known_structures::{BlockBox, KnownStructure};
+
+        let mut h = Replay::new();
+        let player = h.player;
+        let feet = feet_position(h.world(), player).unwrap();
+        let block = feet.floor().as_ivec3();
+        let (x, z) = world_to_chunk_coords(block.x, block.z);
+        let world = h.world();
+        let chunk = world
+            .resource::<ChunkManager>()
+            .get_by_coords(x, z)
+            .expect("the player's chunk");
+        let told = |h: &mut Replay, height: i32| -> String {
+            let hall = BlockBox {
+                min: block - glam::IVec3::Y * height,
+                max: block + glam::IVec3::splat(1) - glam::IVec3::Y * height,
+            };
+            let pos = ChunkPos::new(x, z);
+            let known = KnownStructure::of(pos, "minecraft:fortress", hall, [hall]).unwrap();
+            let world = h.world();
+            let mut data = world.get_mut::<ChunkData>(chunk).unwrap();
+            data.inner.set_known_structures(vec![known].into());
+            world.entity_mut(player).remove::<NextTold>();
+            h.drain();
+            h.tick();
+            h.drain()
+                .into_iter()
+                .find_map(|packet| match packet {
+                    McpePacketData::CurrentStructureFeaturePacket(packet) => {
+                        Some(packet.current_structure_feature.to_string())
+                    }
+                    _ => None,
+                })
+                .expect("told in its first tick")
+        };
+        assert_eq!(told(&mut h, 0), "minecraft:fortress");
+        assert_eq!(told(&mut h, 20), "");
     }
 }

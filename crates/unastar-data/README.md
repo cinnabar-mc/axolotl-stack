@@ -105,6 +105,8 @@ Current golden artifacts:
 - `map_colors.json` (**OUT_DIR only**, `build/map_colors.rs`): what every block state shows on a map
   and the grass, leaf and water colours of every biome, from the native tables and the packs;
   `map_colors::{of,biome}`. `data/overrides/map_tints.json` lists the blocks a biome colours.
+- `data/overrides/structure_spawns.json`: what spawns inside generated structures, as spawn rules in
+  the packs' format, measured where its `source` says so. Read with `structure_spawns::vanilla`.
 - `data/overrides/structure_names.json`: the Java structures behind each name `/locate structure`
   and the packs' `exploration_map` functions use, and the data value and icon of the map to each;
   `structure_names::{java,map,destination}`.

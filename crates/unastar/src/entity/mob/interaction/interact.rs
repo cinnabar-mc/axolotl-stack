@@ -98,6 +98,9 @@ pub fn player_interact(
     if crate::entity::mob::npc::dialogue::used(world, player, target) {
         return;
     }
+    if crate::server::game::operator_blocks::minecart::used(world, player, target) {
+        return;
+    }
     let held = held_item(world, player).cloned();
     if super::leash::interact(world, player, target, held.as_ref()) {
         return;
