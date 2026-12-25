@@ -351,6 +351,20 @@ pub const MOVEMENT_SWAY_AMPLITUDE: f32 = 0.05;
 /// ML `minecraftcomponent_movement.sway`: `sway_frequency` 0.5.
 pub const MOVEMENT_SWAY_FREQUENCY: f32 = 0.5;
 
+// minecraft:movement.glide and minecraft:movement.fly (Mojang forms
+// `minecraft_movement_glide.form.json`, `minecraft_movement_fly.form.json`)
+
+/// `start_speed` 0.1 (`movement.fly`'s form; the glide's leaves it out and
+/// the phantom authors the same value).
+pub const MOVEMENT_GLIDE_START_SPEED: f32 = 0.1;
+/// `speed_when_turning` 0.2.
+pub const MOVEMENT_GLIDE_SPEED_WHEN_TURNING: f32 = 0.2;
+
+// minecraft:flying_speed (Mojang form `minecraft_flying_speed.form.json`)
+
+/// `value` 0.02 blocks per tick.
+pub const FLYING_SPEED: f32 = 0.02;
+
 // minecraft:water_movement
 
 /// ML `minecraftcomponent_water_movement`: `drag_factor` 0.8.

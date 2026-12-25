@@ -260,18 +260,12 @@ fn shot(def: &str, aux_val: i32) -> Result<(Arc<str>, Option<u8>), RangedError> 
 }
 
 fn compile_avoid_mob_type(b: body::BehaviorAvoidMobType) -> Result<AvoidMobTypeGoal, RangedError> {
-    // Fields only a few vanilla mobs author (the panda, phantom, wandering
-    // trader and dolphin), whose behaviour is not measured: rejected rather
-    // than guessed. `probability_per_strength` is accepted without behaviour:
+    // A field only the wandering trader authors, whose behaviour is not
+    // measured: rejected rather than guessed. `probability_per_strength` is accepted without behaviour:
     // it scales with the strength of the avoided actor, which only llamas
     // have, and no llama can spawn yet.
-    for (set, name) in [
-        (b.max_dist != 3.0, "a goal-level max_dist"),
-        (b.max_flee != 10.0, "a goal-level max_flee"),
-    ] {
-        if set {
-            return Err(RangedError::Avoid(name));
-        }
+    if b.max_flee != 10.0 {
+        return Err(RangedError::Avoid("a goal-level max_flee"));
     }
     let list: &[MobDescriptor] = match &b.entity_types {
         EntityTypes::List(list) => list,
@@ -282,7 +276,8 @@ fn compile_avoid_mob_type(b: body::BehaviorAvoidMobType) -> Result<AvoidMobTypeG
         .map(|entry| {
             // An entry always carries its own distances and speeds (the
             // descriptor's published defaults); only the sprint distance is
-            // the goal's.
+            // the goal's. A goal-level `max_dist` (the phantom's 16) is what
+            // its entry has by default.
             Ok(AvoidEntry {
                 filter: match &entry.filters {
                     Some(json) => filter(json)?,
