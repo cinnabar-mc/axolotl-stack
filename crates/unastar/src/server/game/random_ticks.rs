@@ -32,8 +32,8 @@
 //! - Every other plant grows by [`super::growth`].
 //!
 //! Crops grow and grass spreads only in light ([`CROP_MIN_LIGHT`],
-//! [`GRASS_SPREAD_MIN_LIGHT`]): crops by the light of the hour, so not under
-//! the night sky alone.
+//! [`GRASS_SPREAD_MIN_LIGHT`]), by the light of the hour: not under the night
+//! sky alone.
 
 use std::sync::LazyLock;
 
@@ -67,9 +67,9 @@ pub(super) const TREES_PER_TICK: u32 = 4;
 /// (8 of 8 cells) and not at midnight (0 of 8).
 pub(super) const CROP_MIN_LIGHT: u8 = 9;
 /// Least light a grass block needs above it to spread; the dirt it spreads to
-/// needs none (BDS 1.26.51: at a block light of 9 and not at 8, onto dirt with
-/// 0 above it). That the sky counts as by day ([`LitTarget::light_at`]) is not
-/// measured.
+/// needs none (BDS 1.26.51, `measured/light/`: at a block light of 9 and not at
+/// 8, onto dirt with 0 above it; under the open sky until dusk leaves it less
+/// than 9, not at midnight).
 const GRASS_SPREAD_MIN_LIGHT: u8 = 9;
 
 /// A world random ticks run in: one that also knows its light.
@@ -411,7 +411,7 @@ fn grass<T: LitTarget>(world: &mut T, pos: IVec3, rng: &mut impl Rng) {
         }
         return;
     }
-    if world.light_at(pos + IVec3::Y) < GRASS_SPREAD_MIN_LIGHT {
+    if world.light_now(pos + IVec3::Y) < GRASS_SPREAD_MIN_LIGHT {
         return;
     }
     let Some(grass) = world
@@ -715,5 +715,7 @@ impl Default for RandomTickRandom {
     }
 }
 
+#[cfg(test)]
+mod light_tests;
 #[cfg(test)]
 pub(super) mod tests;

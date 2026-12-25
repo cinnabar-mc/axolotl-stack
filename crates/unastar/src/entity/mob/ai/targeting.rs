@@ -33,12 +33,13 @@ use crate::entity::mob::components::{
 };
 use crate::entity::mob::constants::{
     DEFAULT_FOLLOW_RANGE, DISGUISED_PLAYER_RANGE_FACTOR, HURT_BY_TARGET_MEMORY_TICKS,
-    INVISIBLE_MIN_ARMOR_COVER, MOB_EYE_HEIGHT_RATIO, MOB_HEAD_DISGUISES, PLAYER_BOX_HEIGHT,
-    PLAYER_BOX_WIDTH, TARGET_REACH_CHECK_BASE, TARGET_REACH_CHECK_SPREAD, TARGET_REACH_DIST_SQ,
+    INVISIBLE_MIN_ARMOR_COVER, MOB_HEAD_DISGUISES, PLAYER_BOX_HEIGHT, PLAYER_BOX_WIDTH,
+    TARGET_REACH_CHECK_BASE, TARGET_REACH_CHECK_SPREAD, TARGET_REACH_DIST_SQ,
 };
 use crate::entity::mob::events::MobFacts;
 use crate::entity::mob::gear::{GearSlot, MobEquipment};
 use crate::entity::mob::state::{Dead, LastHurt};
+use crate::entity::player_life::actor_data::{LOW_EYE_HEIGHT, PlayerActorData};
 use crate::registry::collision::Aabb;
 use crate::world::rules::Difficulty;
 use jolyne::valentine::actor_flags;
@@ -102,8 +103,11 @@ pub struct TargetStates {
 #[derive(Debug, Clone, Copy)]
 pub struct Candidate {
     pub entity: Entity,
-    /// The native actor position: a player's eye, a mob's feet.
+    /// The native actor position: a player's eye when it stands, a mob's
+    /// feet.
     pub pos: DVec3,
+    /// Where it is seen: a player that crawls, swims or glides has its eye
+    /// low.
     pub eye: DVec3,
     pub aabb: Aabb,
     pub player: bool,
@@ -117,23 +121,30 @@ impl Candidate {
             return None;
         }
         if actor.contains::<Player>() {
-            let eye = actor.get::<Position>()?.0;
-            let feet = eye - DVec3::Y * PLAYER_EYE_HEIGHT;
+            let pos = actor.get::<Position>()?.0;
+            let feet = pos - DVec3::Y * PLAYER_EYE_HEIGHT;
+            let low = actor
+                .get::<PlayerActorData>()
+                .is_some_and(PlayerActorData::lies_low);
             return Some(Self {
                 entity,
-                pos: eye,
-                eye,
+                pos,
+                eye: if low {
+                    feet + DVec3::Y * LOW_EYE_HEIGHT
+                } else {
+                    pos
+                },
                 aabb: Aabb::from_feet(feet, PLAYER_BOX_WIDTH, PLAYER_BOX_HEIGHT),
                 player: true,
             });
         }
-        actor.get::<MobKind>()?;
+        let kind = actor.get::<MobKind>()?;
         let feet = actor.get::<Position>()?.0;
         let body = actor.get::<PhysicsBody>()?;
         Some(Self {
             entity,
             pos: feet,
-            eye: feet + DVec3::Y * body.height * MOB_EYE_HEIGHT_RATIO,
+            eye: feet + DVec3::Y * body.height * kind.0.native.eye_height_ratio,
             aabb: Aabb::from_feet(feet, body.width, body.height),
             player: false,
         })
@@ -175,7 +186,7 @@ fn armour_cover(world: &World, entity: Entity) -> f32 {
 
 impl GoalContext<'_> {
     pub(super) fn self_eye(&self) -> DVec3 {
-        self.body.feet + DVec3::Y * self.body.height * MOB_EYE_HEIGHT_RATIO
+        self.body.feet + DVec3::Y * self.body.height * self.archetype.native.eye_height_ratio
     }
 
     pub(super) fn sees(&self, target: &Candidate) -> bool {

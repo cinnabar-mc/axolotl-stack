@@ -4,12 +4,13 @@
 
 use async_trait::async_trait;
 use bleveldb::options::Compression;
-use bleveldb::{DB, Options, ReadOptions, WriteBatch, WriteOptions};
+use bleveldb::{DB, Options, ReadOptions, WriteBatch};
 use std::path::Path;
 use std::sync::Arc;
 use tokio::task;
 
 use crate::storage::keys;
+use crate::storage::leveldb::Database;
 use crate::storage::provider::{
     ChunkColumn, StorageError, StorageResult, StoredActor, WorldProvider,
 };
@@ -22,8 +23,15 @@ use crate::world::{Chunk, ChunkPos};
 /// Each world should have its own instance pointing to `<world>/db`. Every
 /// dimension shares the database; keys carry the dimension passed to each call.
 pub struct LevelDBWorldProvider {
-    /// Thread-safe database handle.
-    db: Arc<DB>,
+    db: Arc<Database>,
+}
+
+fn options() -> Options {
+    let options = Options::new();
+    options.create_if_missing(true);
+    // BDS stores compressible SST blocks as raw deflate, format id 4.
+    options.compression(Compression::ZlibRaw);
+    options
 }
 
 impl LevelDBWorldProvider {
@@ -32,24 +40,24 @@ impl LevelDBWorldProvider {
     /// # Arguments
     /// * `path` - Path to the `db` directory (e.g., `worlds/main/db`)
     pub fn open<P: AsRef<Path>>(path: P) -> StorageResult<Self> {
-        // Ensure parent directories exist
-        std::fs::create_dir_all(path.as_ref())
-            .map_err(|e| StorageError::Database(format!("Failed to create directory: {e}")))?;
-
-        let options = Options::new();
-        options.create_if_missing(true);
-        // BDS stores compressible SST blocks as raw deflate, format id 4.
-        options.compression(Compression::ZlibRaw);
-
-        let db =
-            DB::open(path.as_ref(), &options).map_err(|e| StorageError::Database(e.to_string()))?;
-
+        let db = Database::open(path.as_ref(), options)?;
         Ok(Self { db: Arc::new(db) })
     }
 
     /// The database handle, for the level records (`storage::level`).
-    pub(crate) fn database(&self) -> Arc<DB> {
+    pub(crate) fn database(&self) -> Arc<Database> {
         self.db.clone()
+    }
+
+    /// Runs `work`, which may wait for the disk, off the async threads.
+    async fn blocking(
+        &self,
+        work: impl FnOnce(&Database) -> StorageResult<()> + Send + 'static,
+    ) -> StorageResult<()> {
+        let db = self.db.clone();
+        task::spawn_blocking(move || work(&db))
+            .await
+            .map_err(|e| StorageError::Database(format!("Join error: {e}")))?
     }
 }
 
@@ -59,7 +67,7 @@ impl WorldProvider for LevelDBWorldProvider {
         let db = self.db.clone();
         let version_key = keys::version_key(pos, dim);
 
-        task::spawn_blocking(move || {
+        let read = move |db: &DB| -> StorageResult<Option<ChunkColumn>> {
             let read_opts = ReadOptions::new();
 
             // Check if chunk exists by reading version
@@ -127,7 +135,8 @@ impl WorldProvider for LevelDBWorldProvider {
                         while !input.is_empty() {
                             let entity = BlockEntity::read_disk_nbt(&mut input).map_err(|e| {
                                 StorageError::Deserialization(format!(
-                                    "chunk ({}, {}) block entity: {e}", pos.x, pos.z
+                                    "chunk ({}, {}) block entity: {e}",
+                                    pos.x, pos.z
                                 ))
                             })?;
                             let position = entity.position();
@@ -176,9 +185,10 @@ impl WorldProvider for LevelDBWorldProvider {
                 Ok(None) => Ok(None),
                 Err(e) => Err(StorageError::Database(e)),
             }
-        })
-        .await
-        .map_err(|e| StorageError::Database(format!("Join error: {e}")))?
+        };
+        task::spawn_blocking(move || db.read(read))
+            .await
+            .map_err(|e| StorageError::Database(format!("Join error: {e}")))?
     }
 
     async fn save_column(&self, pos: ChunkPos, dim: i32, col: &ChunkColumn) -> StorageResult<()> {
@@ -188,8 +198,6 @@ impl WorldProvider for LevelDBWorldProvider {
                 pos.x, pos.z
             )));
         }
-        let db = self.db.clone();
-
         // Build all key-value pairs to write
         let version_key = keys::version_key(pos, dim);
         let finalisation_key = keys::finalisation_key(pos, dim);
@@ -240,8 +248,7 @@ impl WorldProvider for LevelDBWorldProvider {
             })
             .collect();
 
-        task::spawn_blocking(move || {
-            let write_opts = WriteOptions::new();
+        self.blocking(move |db| {
             let mut batch = WriteBatch::new();
 
             // Version
@@ -282,28 +289,35 @@ impl WorldProvider for LevelDBWorldProvider {
                 batch.put(key, nbt);
             }
 
-            // Write batch atomically - method is on WriteBatch, takes &db
-            batch
-                .write(&db, &write_opts)
-                .map_err(StorageError::Database)?;
-
-            Ok(())
+            db.write(&batch)
         })
         .await
-        .map_err(|e| StorageError::Database(format!("Join error: {e}")))?
     }
 
     async fn flush(&self) -> StorageResult<()> {
-        let db = self.db.clone();
-        task::spawn_blocking(move || {
-            db.flush();
+        self.blocking(Database::compact).await
+    }
+
+    /// Nothing to do: a finished write is in LevelDB's log, which the next
+    /// open replays. ([`Self::flush`] compacts the whole database.)
+    async fn checkpoint(&self) -> StorageResult<()> {
+        Ok(())
+    }
+
+    async fn hold_files(&self) -> StorageResult<()> {
+        self.blocking(Database::hold).await
+    }
+
+    async fn release_files(&self) -> StorageResult<()> {
+        self.blocking(|db| {
+            db.release();
             Ok(())
         })
         .await
-        .map_err(|e| StorageError::Database(format!("Join error: {e}")))?
     }
 
     async fn close(&self) -> StorageResult<()> {
+        self.release_files().await?;
         self.flush().await
     }
 }
@@ -312,6 +326,12 @@ impl WorldProvider for LevelDBWorldProvider {
 mod tests {
     use super::*;
     use crate::world::generator::QuartBiomes;
+
+    fn put(provider: &LevelDBWorldProvider, key: &[u8], value: &[u8]) {
+        let mut batch = WriteBatch::new();
+        batch.put(key, value);
+        provider.db.write(&batch).expect("write");
+    }
 
     /// Save an empty column, replace its Data3D value with `data3d` and load it back.
     async fn load_with_data3d(data3d: &[u8]) -> StorageResult<Option<ChunkColumn>> {
@@ -322,10 +342,7 @@ mod tests {
             .save_column(pos, 0, &ChunkColumn::new(Chunk::new(pos.x, pos.z)))
             .await
             .expect("save column");
-        provider
-            .db
-            .put(&keys::biome_key(pos, 0), data3d, &WriteOptions::new())
-            .expect("overwrite Data3D");
+        put(&provider, &keys::biome_key(pos, 0), data3d);
         let loaded = provider.load_column(pos, 0).await;
         drop(provider);
         let _ = std::fs::remove_dir_all(&dir);
@@ -382,7 +399,7 @@ mod tests {
 
         let digest = provider
             .db
-            .get(&keys::entity_ids_key(pos, 0), &ReadOptions::new())
+            .get(&keys::entity_ids_key(pos, 0))
             .unwrap()
             .expect("digp record");
         let mut expected = (-4294967295i64).to_le_bytes().to_vec();
@@ -399,7 +416,7 @@ mod tests {
         assert!(
             provider
                 .db
-                .get(&keys::entity_data_key(-4294967295), &ReadOptions::new())
+                .get(&keys::entity_data_key(-4294967295))
                 .unwrap()
                 .is_none()
         );
@@ -410,7 +427,7 @@ mod tests {
         assert!(
             provider
                 .db
-                .get(&keys::entity_ids_key(pos, 0), &ReadOptions::new())
+                .get(&keys::entity_ids_key(pos, 0))
                 .unwrap()
                 .is_none()
         );
@@ -434,19 +451,12 @@ mod tests {
         // Subchunk version 1 is not a layout the loader accepts.
         let original = provider
             .db
-            .get(&keys::subchunk_key(pos, 0, 0), &ReadOptions::new())
+            .get(&keys::subchunk_key(pos, 0, 0))
             .unwrap()
             .expect("stone subchunk stored");
         let mut unsupported = original.clone();
         unsupported[0] = 1;
-        provider
-            .db
-            .put(
-                &keys::subchunk_key(pos, 0, 0),
-                &unsupported,
-                &WriteOptions::new(),
-            )
-            .expect("overwrite subchunk");
+        put(&provider, &keys::subchunk_key(pos, 0, 0), &unsupported);
 
         let loaded = provider.load_column(pos, 0).await;
         assert!(
@@ -481,20 +491,12 @@ mod tests {
             .expect("save column");
         // The records as unastar wrote them before: the runtime form the
         // network carries (no actors here), for every section.
-        let read = ReadOptions::new();
         for y in chunk.section_y_indices() {
             let legacy = chunk
                 .encode_subchunk(i32::from(y), BlockNetworkIds::Sequential)
                 .unwrap();
             assert_eq!(legacy[3] & 1, 1, "runtime-form header");
-            provider
-                .db
-                .put(
-                    &keys::subchunk_key(pos, 0, y),
-                    &legacy,
-                    &WriteOptions::new(),
-                )
-                .unwrap();
+            put(&provider, &keys::subchunk_key(pos, 0, y), &legacy);
         }
 
         let loaded = provider.load_column(pos, 0).await.unwrap().unwrap();
@@ -508,10 +510,7 @@ mod tests {
         }
         provider.save_column(pos, 0, &loaded).await.unwrap();
         for y in chunk.section_y_indices() {
-            let stored = provider
-                .db
-                .get(&keys::subchunk_key(pos, 0, y), &read)
-                .unwrap();
+            let stored = provider.db.get(&keys::subchunk_key(pos, 0, y)).unwrap();
             assert_eq!(stored, chunk.encode_subchunk_disk(i32::from(y)), "y {y}");
             if let Some(record) = stored {
                 assert_eq!(record[3] & 1, 0, "y {y}: persistent-form header");
@@ -520,7 +519,7 @@ mod tests {
         assert!(
             provider
                 .db
-                .get(&keys::subchunk_key(pos, 0, 5), &read)
+                .get(&keys::subchunk_key(pos, 0, 5))
                 .unwrap()
                 .is_none()
         );
@@ -551,5 +550,70 @@ mod tests {
         assert!(provider.load_column(pos, 0).await.unwrap().is_none());
         drop(provider);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Every file of the database but the lock, with its contents.
+    fn files(dir: &Path) -> std::collections::BTreeMap<std::ffi::OsString, Vec<u8>> {
+        let entries = std::fs::read_dir(dir).unwrap().map(Result::unwrap);
+        entries
+            .filter(|entry| entry.file_name() != "LOCK")
+            .map(|entry| (entry.file_name(), std::fs::read(entry.path()).unwrap()))
+            .collect()
+    }
+
+    /// Loading chunks makes LevelDB merge files, and delete the old ones,
+    /// which a backup may be copying.
+    #[tokio::test]
+    async fn loading_chunks_changes_no_file_while_they_are_held() {
+        const COLUMNS: i32 = 64;
+        let dir = tempfile::tempdir().unwrap();
+        let column = |x: i32, y: i16| {
+            let mut chunk = Chunk::new(x, 0);
+            chunk.set_block(1, y, 1, *crate::world::chunk::blocks::STONE);
+            ChunkColumn::new(chunk)
+        };
+        let provider = LevelDBWorldProvider::open(dir.path()).unwrap();
+        for x in 0..COLUMNS {
+            let pos = ChunkPos::new(x, 0);
+            provider.save_column(pos, 0, &column(x, 70)).await.unwrap();
+        }
+        provider.close().await.unwrap();
+        // Of these two the next open makes a table that spans all the others.
+        for x in [0, COLUMNS - 1] {
+            let pos = ChunkPos::new(x, 0);
+            provider.save_column(pos, 0, &column(x, 80)).await.unwrap();
+        }
+        drop(provider);
+        let provider = LevelDBWorldProvider::open(dir.path()).unwrap();
+
+        provider.hold_files().await.unwrap();
+        let held = files(dir.path());
+        for _ in 0..3 {
+            for x in 0..COLUMNS {
+                let loaded = provider.load_column(ChunkPos::new(x, 0), 0).await;
+                assert!(loaded.unwrap().is_some());
+            }
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        assert!(files(dir.path()) == held, "a file changed");
+
+        // They did make a merge due: it comes with the release.
+        provider.release_files().await.unwrap();
+        let (manifest, bytes) = held
+            .iter()
+            .find(|(name, _)| name.to_string_lossy().starts_with("MANIFEST-"))
+            .unwrap();
+        let unchanged = || {
+            std::fs::metadata(dir.path().join(manifest))
+                .is_ok_and(|file| file.len() == bytes.len() as u64)
+        };
+        let started = std::time::Instant::now();
+        while unchanged() {
+            assert!(started.elapsed() < std::time::Duration::from_secs(60));
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+        // A close ends a hold instead of waiting for its end.
+        provider.hold_files().await.unwrap();
+        provider.close().await.unwrap();
     }
 }

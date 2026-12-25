@@ -35,6 +35,7 @@ use crate::entity::definition::properties::{
 use crate::entity::definition::{DefinitionState, GroupChange, queue_group_change};
 use crate::entity::riding;
 use crate::entity::systems::BlockSource;
+use crate::world::weather::sky::{self, Precipitation};
 
 /// The dimension id of the nether (`unastar.toml` `[world] dimension`).
 const NETHER_DIMENSION: i32 = 1;
@@ -135,7 +136,7 @@ impl MobFacts<'_> {
     /// The biome at the actor's feet.
     fn biome(&self, entity: Entity) -> Option<&'static unastar_data::biomes::BiomeData> {
         let position = self.world.get::<Position>(entity)?.0.floor().as_ivec3();
-        crate::world::weather::sky::biome_at(self.world, position)
+        sky::biome_at(self.world, position)
     }
 
     fn biome_tags(&self, entity: Entity) -> Option<&'static [String]> {
@@ -185,14 +186,24 @@ impl MobFacts<'_> {
     }
 
     /// `in_contact_with_water`: water overlaps the actor's box (the liquid
-    /// rule of the living physics step), or rain falls on it (BDS 1.26.51
-    /// hurts an enderman in both).
-    pub(crate) fn touches_water(&self, entity: Entity) -> Option<bool> {
+    /// rule of the living physics step), or rain or snow falls on it (BDS
+    /// 1.26.51 hurts an enderman in all three).
+    fn touches_water(&self, entity: Entity) -> Option<bool> {
+        Some(self.wades(entity)? || self.rained_or_snowed_on(entity).unwrap_or(false))
+    }
+
+    /// Whether water overlaps the actor's box or rain falls on it, which is
+    /// what Impaling asks (snowfall is not measured for it: it does not count).
+    pub(crate) fn wet(&self, entity: Entity) -> Option<bool> {
+        Some(self.wades(entity)? || self.rained_on(entity).unwrap_or(false))
+    }
+
+    /// Whether water overlaps the actor's box.
+    fn wades(&self, entity: Entity) -> Option<bool> {
         let aabb = self.body_box(entity)?;
         Some(
             crate::entity::systems::physics::living_liquid(self.world, aabb)
-                == Some(crate::registry::block::LiquidKind::Water)
-                || self.rained_on(entity).unwrap_or(false),
+                == Some(crate::registry::block::LiquidKind::Water),
         )
     }
 
@@ -209,11 +220,22 @@ impl MobFacts<'_> {
         )
     }
 
-    /// Whether rain falls on the actor's head.
+    /// Whether rain falls on the actor's head; snow does not count.
     fn rained_on(&self, entity: Entity) -> Option<bool> {
+        Some(self.falls_on(entity)? == Some(Precipitation::Rain))
+    }
+
+    /// Whether rain or snow falls on the actor's head: an enderman on an ice
+    /// plain was hurt as fast as on plains, in a desert never
+    /// (`testdata/bds-1.26.51-enderman-more.json`).
+    fn rained_or_snowed_on(&self, entity: Entity) -> Option<bool> {
+        Some(self.falls_on(entity)?.is_some())
+    }
+
+    /// What falls from the sky on the actor's head.
+    fn falls_on(&self, entity: Entity) -> Option<Option<Precipitation>> {
         let head = self.feet(entity)?.with_y(self.body_box(entity)?.max.y);
-        let head = head.floor().as_ivec3();
-        Some(crate::world::weather::sky::rains_on(self.world, head))
+        Some(sky::falling_on(self.world, head.floor().as_ivec3()))
     }
 
     /// Where the actor breathes: a player's eye, a mob's head at

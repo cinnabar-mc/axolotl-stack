@@ -66,8 +66,6 @@ struct Bench {
     creative: bool,
     levels: i32,
     offered: Option<Offered>,
-    /// Recipes the player still has to unlock.
-    locked: Vec<u32>,
     next: i32,
 }
 
@@ -87,7 +85,6 @@ impl Bench {
             creative: false,
             levels: 30,
             offered: None,
-            locked: Vec::new(),
             next: -1,
         }
     }
@@ -126,7 +123,6 @@ impl Bench {
                 now: Instant::now(),
                 creative_item: &|_| None,
                 crafting: &CRAFTING.1,
-                locked_recipes: &self.locked,
                 mount: &crate::entity::mob::mounts::screen::NO_MOUNT,
                 station,
             },
@@ -784,10 +780,7 @@ fn the_stonecutter_cuts_as_often_as_asked() {
             ]
         }
     };
-    // Not unlocked yet, more than there is, and slabs left behind.
-    bench.locked = vec![slab];
-    bench.refuse(Status::Actionrequestnotallowed, &[], cut(2, 4));
-    bench.locked.clear();
+    // More than there is, and slabs left behind.
     bench.refuse(Status::Mismatchedrecipeforinputgriditems, &[], cut(6, 12));
     bench.refuse(Status::Error, &[], cut(2, 3));
     let used = bench.succeed(&[], cut(2, 4));
@@ -797,6 +790,8 @@ fn the_stonecutter_cuts_as_often_as_asked() {
 }
 
 // ── Enchanting table ────────────────────────────────────────────────────────
+
+mod enchant_requests;
 
 /// First network ID of the offers under test.
 const FIRST_OFFER: u32 = 90_000;
@@ -856,17 +851,15 @@ fn an_enchant_applies_the_offer_shown_for_its_price() {
 
 #[test]
 fn a_creative_player_enchants_without_levels_or_lapis() {
-    // The lapis slot empty; lapis there but left alone; lapis there and paid.
-    for (there, paid, left) in [(0, 0, 0), (5, 0, 5), (5, 3, 2)] {
+    // The lapis slot empty; lapis there but left alone.
+    for there in [0, 5] {
         let (mut bench, sword, lapis) = table(5);
         if there == 0 {
             bench.ui.set_item(15, ItemStack::empty()).unwrap();
         }
         let request = |id| {
-            let mut actions = enchant(2, sword, lapis, paid)(id);
-            if paid == 0 {
-                actions.remove(2);
-            }
+            let mut actions = enchant(2, sword, lapis, 0)(id);
+            actions.remove(2);
             actions
         };
         bench.levels = 0;
@@ -879,7 +872,7 @@ fn a_creative_player_enchants_without_levels_or_lapis() {
             offer.enchantments
         );
         assert!(bench.held(14).is_empty());
-        assert_eq!(bench.held(15).count, left);
+        assert_eq!(bench.held(15).count, there);
     }
 }
 

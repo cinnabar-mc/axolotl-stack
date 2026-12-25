@@ -222,13 +222,13 @@ fn an_ocelot_egg_spawns_an_ocelot_on_the_clicked_block() {
     a.move_player(DVec3::new(5.5, SURFACE, 5.5));
     a.hold("minecraft:ocelot_spawn_egg", 2);
     a.ticks(1);
-    let egg = unastar_data::items::get("minecraft:ocelot_spawn_egg").unwrap();
+    let egg = crate::item::test_support::stack("minecraft:ocelot_spawn_egg", 2);
     let click = jolyne::valentine::ItemUseInventoryTransaction {
         position: jolyne::valentine::types::BlockPos { x: 7, y: 63, z: 8 },
         face: 1,
         slot: 0,
         item: jolyne::valentine::CerealizerNetworkItemStackDescriptorSerializedData {
-            id: i16::try_from(egg.network_id).unwrap(),
+            id: i16::try_from(egg.item().unwrap().network_id()).unwrap(),
             stacksize: 2,
             ..Default::default()
         },

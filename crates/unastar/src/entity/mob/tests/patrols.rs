@@ -8,7 +8,7 @@ use glam::{DVec3, IVec3};
 use jolyne::valentine::actor_flags;
 
 use super::drowned::summon;
-use super::facets::{Arena, SURFACE};
+use super::facets::Arena;
 use super::pets::{flag, wait};
 use super::rabbit::field;
 use super::raiders::{GROUND, target, tough_player, without};

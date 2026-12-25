@@ -43,6 +43,7 @@ use crate::entity::mob::components::village::{EconomyTradeConfig, TradeWithPlaye
 use crate::entity::mob::components::village_life::ReceiveLoveGoal;
 use crate::entity::mob::events::MobFacts;
 use crate::entity::mob::net::sound::{body_centre, play_level_sound};
+use crate::entity::mob::persistence::mark_exchanged;
 use crate::entity::mob::state::{Dead, LastHurt, Persistent};
 use crate::entity::mob::trade::{self, Cost, Customer, Trades, record};
 use crate::entity::mob::village::love::Willing;
@@ -260,6 +261,7 @@ pub(crate) fn sold(world: &mut World, player: Entity, index: usize, times: u32) 
         .get(index)
         .is_some_and(|offer| offer.reward_exp);
     trade::show_level(&mut trader);
+    mark_exchanged(world, mob);
     let rng = &mut world.resource_mut::<EntityRandom>().0;
     let willing = first_use || rng.gen_ratio(1, WILLING_CHANCE);
     if willing && world.get::<ReceiveLoveGoal>(mob).is_some() {

@@ -59,8 +59,8 @@ type BlockInputs<'a> = (
     Option<&'a SlowdownImmunity>,
     Option<&'a MobEquipment>,
     Option<&'a Freezing>,
-    Has<AirNavigation>,
-    Has<GlideMovement>,
+    Option<&'a AirNavigation>,
+    Option<&'a GlideMovement>,
     Option<&'a RiseToLiquidLevelGoal>,
     Option<&'a LavaMovementConfig>,
     Option<&'a Driven>,
@@ -145,7 +145,7 @@ fn derive(
     // The `HAS_COLLISION` flag and the body agree: no collision lets the
     // body through blocks.
     body.collides = has_collision;
-    if floats.is_some() || kind.0.native.vex.is_some() || flies || glides {
+    if floats.is_some() || kind.0.native.vex.is_some() || flies.is_some() || glides.is_some() {
         // A float-navigating flyer has no gravity whatever its physics
         // says, and air drags it alike on every axis (BDS 1.26.51: a
         // ghast's motion kept 0.91 a tick on x, y and z, and so did a

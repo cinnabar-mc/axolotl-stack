@@ -78,6 +78,7 @@ documents and still appear in code comments and research docs; the table maps th
 | [0070](0070-the-vex-flies-one-held-course.md) | The vex flies one held course, steered before its goals | 2026-11-13 | proposed | |
 | [0071](0071-take-the-windows-runtime-sine-on-every-platform.md) | Take the Windows C runtime's sine on every platform, as rounded sines plus shipped exceptions | 2026-11-16 | proposed | |
 | [0072](0072-land-agent-work-through-review-and-a-ci-gate.md) | Land agent work through independent review and a CI gate | 2026-12-24 | accepted | |
+| [0073](0073-autosave-in-budgeted-passes.md) | Autosave in passes that copy a few chunks per tick | 2026-12-24 | proposed | |
 | [0074](0074-take-station-rules-from-captures-and-packs.md) | Take station rules from captures and packs, and name the values that are ours | 2026-12-24 | proposed | |
 | [0075](0075-draw-enchanting-offers-from-the-players-seed.md) | Draw enchanting offers from the player's saved seed with the game's generator | 2026-12-24 | proposed | |
 | [0076](0076-light-a-sub-chunk-when-someone-reads-near-it.md) | Light a sub-chunk when someone reads near it, and follow writes from a log | 2026-12-24 | proposed | |
@@ -96,7 +97,9 @@ documents and still appear in code comments and research docs; the table maps th
 | [0110](0110-parity-first-then-speed-then-java-rules.md) | Reach BDS parity first, then optimise without changing behaviour, then add Java rules behind flags | 2026-12-24 | accepted | |
 | [0111](0111-switch-exploits-off-by-default-never-allow-force-op.md) | Put each BDS exploit behind a switch that is off by default, and never offer one that gives permissions | 2026-12-24 | accepted | |
 | [0112](0112-give-operator-rights-to-proven-accounts-only.md) | Give operator rights to proven accounts only, and only from the console | 2026-12-24 | proposed | |
+| [0113](0113-lease-an-account-to-one-session.md) | Lease an account to one session, from before its record is read until its last save is written | 2026-12-24 | proposed | |
 | [0114](0114-choose-rules-and-protection-not-single-switches.md) | Let a server choose its rules and its protection tier, not one switch per glitch | 2026-12-24 | accepted | |
+| [0115](0115-hand-back-what-lies-in-a-closed-enchanting-table.md) | Hand back what lies in an enchanting table when its window closes, although BDS kept the sword | 2026-12-25 | proposed | |
 | [0129](0129-let-villagers-carry-their-villages-memory.md) | Build a village from its villagers' claims, and let them carry its memory | 2026-12-25 | proposed | |
 | [0131](0131-run-a-raid-in-memory-beside-its-village.md) | Run a raid in memory beside its village, with ordinary mobs as raiders | 2026-12-25 | proposed | |
 

@@ -25,6 +25,7 @@ use super::{utility, world_stack};
 use crate::entity::mob::components::ShareablesConfig;
 use crate::entity::mob::components::village::WorkComposterGoal;
 use crate::entity::mob::gear::inventory::MobInventory;
+use crate::entity::mob::state::Dead;
 use crate::entity::systems::BlockSource;
 use crate::registry::BlockRegistry;
 use crate::registry::block::StateValue;
@@ -133,6 +134,9 @@ pub(crate) fn has_bone_meal(world: &World, mob: Entity) -> bool {
 }
 
 pub(crate) fn finish(world: &mut World, mob: Entity, work: FarmWork) {
+    if world.get::<Dead>(mob).is_some() {
+        return;
+    }
     match work {
         FarmWork::Tend(pos) => tend(world, mob, pos),
         FarmWork::Fertilize(pos) => fertilize(world, mob, pos),

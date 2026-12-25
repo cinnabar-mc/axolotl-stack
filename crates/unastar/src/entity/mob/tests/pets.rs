@@ -651,11 +651,15 @@ fn a_hurt_pet_stands_up() {
 }
 
 /// `angry` (`broadcast_anger`), `on_target_acquired`, `behavior.hurt_by_target`:
-/// a hurt wild wolf turns its pack on the player; the pack calms down and is
-/// wild again once the player cannot be fought.
+/// a hurt wild wolf turns its pack on the player. Once the player cannot be
+/// fought the pack drops it at once but stays angry until its 25 seconds are
+/// over, as BDS 1.26.51's zombie pigmen and zoglin do (`anger.rs`), whose
+/// `minecraft:angry` has no filter either; then it is wild again.
 #[test]
 fn a_hurt_wolf_turns_its_pack_on_the_attacker() {
     let mut a = yard(12, GameMode::Survival);
+    // Nothing else to hunt while the anger lasts.
+    a.world().resource_mut::<GameRules>().do_mob_spawning = false;
     let player = a.player;
     let hurt = a.adult(WOLF, GROUND);
     let friend = a.adult(WOLF, GROUND + DVec3::Z * 8.0);
@@ -672,7 +676,15 @@ fn a_hurt_wolf_turns_its_pack_on_the_attacker() {
     assert_eq!(target(&mut a, pet), None, "the pet joined them");
     assert!(a.world().get::<TameableConfig>(friend).is_none(), "angry");
     a.world().entity_mut(player).insert(GameMode::Creative);
-    wait(&mut a, 20, "the pack calms down", |a| {
+    wait(&mut a, 2, "the pack drops the player", |a| {
+        [hurt, friend]
+            .into_iter()
+            .all(|wolf| target(a, wolf).is_none())
+    });
+    for wolf in [hurt, friend] {
+        assert!(flag(&mut a, wolf, actor_flags::ANGRY), "angry at nobody");
+    }
+    wait(&mut a, 25 * 20 + 2, "the pack calms down", |a| {
         [hurt, friend].into_iter().all(|wolf| {
             target(a, wolf).is_none()
                 && !flag(a, wolf, actor_flags::ANGRY)

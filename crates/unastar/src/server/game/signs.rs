@@ -505,14 +505,22 @@ mod tests {
         use crate::command::exec::PermissionLevel;
         use crate::command::exec::test_support::Harness;
         use crate::server::game::client_packets::permissions::set_access;
-        let state = crate::registry::BlockRegistry::vanilla()
-            .default_state_id_by_name("minecraft:standing_sign")
-            .unwrap();
+        let state = |name| {
+            crate::registry::BlockRegistry::vanilla()
+                .default_state_id_by_name(name)
+                .unwrap()
+        };
         for (demoted, written) in [(false, "mine"), (true, "")] {
             let mut h = Harness::new();
             let player = h.player("Alice", false);
             let pos = IVec3::new(5, 64, 5);
-            crate::server::game::blocks::set_block(h.world(), pos, state, false);
+            // A sign needs something to stand on.
+            for (at, name) in [
+                (pos - IVec3::Y, "minecraft:stone"),
+                (pos, "minecraft:standing_sign"),
+            ] {
+                crate::server::game::blocks::set_block(h.world(), at, state(name), false);
+            }
             placed(h.world(), player, pos);
             let locked = |h: &mut Harness| {
                 let sign = block_actors::read(h.world(), pos).unwrap();

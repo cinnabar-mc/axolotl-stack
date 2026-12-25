@@ -24,6 +24,7 @@ use crate::entity::mob::components::village_life::ShareItemsGoal;
 use crate::entity::mob::constants::{LOOK_AT_PLAYER_HEAD_TURN, MOB_EYE_HEIGHT_RATIO};
 use crate::entity::mob::events::MobFacts;
 use crate::entity::mob::gear::inventory::MobInventory;
+use crate::entity::mob::state::Dead;
 use crate::item::ItemStack;
 use crate::server::game::world_stack;
 
@@ -180,6 +181,9 @@ impl GoalContext<'_> {
 
 /// `mob` throws its gift, unless the stack is not enough by now.
 pub(super) fn finish(world: &mut World, mob: Entity, work: ShareWork) {
+    if world.get::<Dead>(mob).is_some() {
+        return;
+    }
     let (Some(shares), Some(inventory)) = (
         world.get::<ShareablesConfig>(mob),
         world.get::<MobInventory>(mob),
