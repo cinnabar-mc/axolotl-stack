@@ -501,9 +501,9 @@ impl Trial {
 /// few rooms.
 fn place_seed(pos: IVec3) -> i64 {
     let room = pos.div_euclid(IVec3::new(30, 20, 30));
-    room.to_array()
-        .iter()
-        .fold(1, |seed, &at| seed * 1_000_003 + i64::from(at))
+    room.to_array().iter().fold(1_i64, |seed, &at| {
+        seed.wrapping_mul(1_000_003).wrapping_add(i64::from(at))
+    })
 }
 
 /// Where an item hangs `height` over the head of `target`, or under what is over it;
