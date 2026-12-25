@@ -286,8 +286,8 @@ All from [`hoppers`], every tick read.
 - A **hopper minecart** pulls one item every 2 ticks (four times a hopper's rate) from the chest above, and a hopper below it
   empties it at the usual 8 ticks.
 
-Ours: hoppers with an 8-tick cooldown and one turn for both are there (`containers/tests.rs`). A hopper minecart takes one every other tick, as here. Not compared yet: the even tick, the
-random winner of two hoppers, and a cooldown that runs on under power.
+Ours: the same clock, cooldown and random order (`chunk_work/tests/machines.rs`, four of the scenes). Not compared yet: two hoppers under
+one double chest, and a cooldown that runs on under power.
 
 ## Villagers (for #175)
 
