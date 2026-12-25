@@ -1,15 +1,18 @@
 //! What waits for a player's next input, how much of it and until when. The order itself
 //! is replayed against BDS in `packet_order_replay.rs`.
 
+use glam::IVec3;
 use jolyne::valentine::types::{
-    EnumsItemUseInventoryTransactionActionType as Used,
-    EnumsItemUseOnActorInventoryTransactionActionType as OnActor,
+    BlockPos, EnumsItemUseInventoryTransactionActionType as Used,
+    EnumsItemUseOnActorInventoryTransactionActionType as OnActor, EnumsPlayerActionType,
 };
-use jolyne::valentine::{InventoryTransactionPacket, McpePacket, MobEquipmentPacket};
+use jolyne::valentine::{
+    InventoryTransactionPacket, McpePacket, MobEquipmentPacket, PlayerBlockActionData,
+};
 
 use super::*;
 use crate::entity::PLAYER_EYE_HEIGHT;
-use crate::entity::components::HeldSlot;
+use crate::entity::components::{BreakingState, HeldSlot};
 use crate::item::test_support::stack;
 use crate::server::game::capture_replay::{FEET, Replay};
 use crate::server::game::packet_order::MAX_HELD_ACTIONS;
@@ -177,6 +180,41 @@ fn a_switch_after_a_click_takes_nothing_else() {
     let main = &h.world().get::<MainInventory>(player).unwrap().0;
     let left = [0, 1].map(|slot| main.item(slot).unwrap().count);
     assert_eq!(left, [15, 16]);
+}
+
+/// The input that starts a break does so with what was selected before it was sent (BDS
+/// 1.26.51, `switch-break`).
+#[test]
+fn a_break_is_begun_with_the_tool_switched_to_before_it() {
+    let at = IVec3::new(2, -60, 0);
+    let progress = |switch_first: bool| {
+        let mut h = replay();
+        h.set(at, "minecraft:stone");
+        h.put(1, stack("minecraft:diamond_pickaxe", 1));
+        let mut start = input();
+        start.player_block_actions = Some(vec![PlayerBlockActionData {
+            player_action_type: EnumsPlayerActionType::Startdestroyblock,
+            position: BlockPos {
+                x: at.x,
+                y: at.y,
+                z: at.z,
+            },
+            facing: 4,
+        }]);
+        if switch_first {
+            h.route(switch(1).into());
+            h.route(start.into());
+        } else {
+            h.route(start.into());
+            h.route(switch(1).into());
+        }
+        h.tick();
+        let player = h.player;
+        h.world().get::<BreakingState>(player).unwrap().progress
+    };
+    let (tool, hand) = (progress(true), progress(false));
+    assert!(hand > 0.0, "the break began");
+    assert!(tool > 5.0 * hand, "{tool} with the pickaxe, {hand} by hand");
 }
 
 /// An action that waits holds none of the data its client says an item has.
