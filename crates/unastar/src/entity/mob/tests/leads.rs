@@ -121,7 +121,6 @@ fn interact(h: &mut Replay, target: Entity) {
 /// An adult of `identifier` that stays where it is put and brings no young
 /// (one ocelot in seven has two kittens).
 fn adult(h: &mut Replay, identifier: &str, feet: DVec3) -> Entity {
-    use crate::entity::mob::components::{SpawnEntityConfig, SpawnEntityTimers};
     let mob = thinking_adult(h, identifier, feet);
     h.world()
         .entity_mut(mob)
@@ -811,6 +810,26 @@ fn a_used_or_hit_knot_breaks_and_one_used_while_leading_takes_the_mob() {
         assert!(h.world().get_entity(post).is_err(), "{action:?}");
         assert!(h.world().get::<Leashed>(cow).is_none());
         assert!(h.world().get::<Leashed>(calf).is_none());
+    }
+}
+
+/// A visitor may use and hit nothing: a knot stays, and a player that becomes
+/// one lets go of the mobs it leads.
+#[test]
+fn a_visitor_breaks_no_knot_and_leads_nothing() {
+    let (mut h, cow) = pasture();
+    interact(&mut h, cow);
+    let player = h.player;
+    assert_eq!(holder(&mut h, cow), Some(player));
+    let visitor = crate::command::exec::PermissionLevel::Visitor;
+    crate::server::game::client_packets::permissions::set_access(h.world(), player, visitor.into());
+    assert!(h.world().get::<Leashed>(cow).is_none());
+    assert_eq!(dropped_leads(&mut h).len(), 1);
+    let post = knot::tie(h.world(), FENCE);
+    assert!(leash::attach(h.world(), cow, post));
+    for action in [ActionType::Interact, ActionType::Attack] {
+        act(&mut h, post, action);
+        assert_eq!(holder(&mut h, cow), Some(post), "{action:?}");
     }
 }
 

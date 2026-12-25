@@ -16,8 +16,8 @@
 //! 1.26.51, `testdata/bds-1.26.51-lead-name-tag.jsonl`). It comes off when it
 //! breaks, when a player takes it off or cuts it, when the mob dies or stops
 //! being leashable, and when its holder dies, leaves the game, turns
-//! spectator or is removed. A lead shorter than the way to its holder is not
-//! put on at all.
+//! spectator, may no longer use things (a visitor) or is removed. A lead
+//! shorter than the way to its holder is not put on at all.
 //!
 //! A holder in an unloaded chunk is none of these. A lead to a knot or a mob
 //! names its holder by the id it is stored under, waits while the holder is

@@ -39,6 +39,7 @@ use crate::entity::mob::leash::{self, LEAD, Leashed, attach, hand_over, held_by,
 use crate::entity::mob::net::sound::{body_centre, play_level_sound};
 use crate::entity::systems::BlockSource;
 use crate::item::ItemStack;
+use crate::server::game::client_packets::permissions::{Ability, may};
 
 /// The item that cuts leads.
 const SHEARS: &str = "minecraft:shears";
@@ -151,9 +152,15 @@ pub(crate) fn use_fence(world: &mut World, player: Entity, block: IVec3) -> Opti
 
 /// A player uses (`hit`: attacks) a leash knot.
 pub(super) fn use_knot(world: &mut World, player: Entity, knot: Entity, hit: bool) {
+    let ability = if hit {
+        Ability::AttackMobs
+    } else {
+        Ability::DoorsAndSwitches
+    };
     if world
         .get::<GameMode>(player)
         .is_none_or(|mode| *mode == GameMode::Spectator)
+        || !may(world, player, ability)
         || !within_reach(world, player, knot)
     {
         return;

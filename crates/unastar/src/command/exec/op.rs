@@ -2,7 +2,7 @@
 //!
 //! All are `admin` commands: BDS answers an operator typing them with
 //! `commands.generic.error.permissions` (measured), so in practice only the
-//! console runs them. `/op` and `/deop` grant or revoke [`Operator`] on
+//! console runs them. `/op` and `/deop` grant or revoke `Operator` on
 //! online players, tell the player (`commands.op.message`), resend its
 //! abilities to everyone and answer `commands.op.success` /
 //! `commands.deop.success` (or `.failed` when there is nothing to change).
@@ -14,11 +14,13 @@
 //! won't persist permissions on disk.` and the change lasts until the
 //! server stops (the [`OperatorList`] keeps it for rejoins).
 
-use crate::command::Operator;
 use crate::command::prelude::*;
-use crate::entity::components::{GameMode, Player, PlayerSession, RuntimeEntityId};
-use crate::server::game::join::abilities_packet;
+use crate::entity::components::{Player, PlayerSession};
+use crate::server::game::client_packets::permissions::{
+    Ability, Access, access_of, announce_abilities, set_access,
+};
 use bevy_ecs::prelude::Resource;
+use jolyne::valentine::types::EnumsPlayerPermissionLevel;
 
 /// One `permissions.json` entry, in BDS's field order. A level other than
 /// `visitor`, `member` or `operator` fails the file's load.
@@ -34,11 +36,13 @@ const NOT_PERSISTED: &str = "Missing id, won't persist permissions on disk.";
 /// Who is an operator: names (ASCII case-insensitive) or XUIDs, initialized
 /// from the config's `operators` and changed by `/op` and `/deop` for the
 /// session, and the levels `permissions.json` stores by XUID, which decide
-/// for the players they list. Joining players are granted [`Operator`] when
+/// for the players they list. Joining players are granted `Operator` when
 /// the list says so.
 #[derive(Resource, Debug, Clone, Default)]
 pub struct OperatorList {
     entries: Vec<String>,
+    /// Names of the visitors without an XUID, for the session.
+    visitors: Vec<String>,
     permissions: Vec<PermissionEntry>,
 }
 
@@ -46,6 +50,7 @@ impl OperatorList {
     pub fn new(entries: Vec<String>) -> Self {
         Self {
             entries,
+            visitors: Vec::new(),
             permissions: Vec::new(),
         }
     }
@@ -84,23 +89,29 @@ impl OperatorList {
         });
     }
 
-    /// Whether the player is an operator: its stored level when
-    /// `permissions.json` lists it, else whether an entry names it.
-    pub fn grants(&self, name: &str, xuid: Option<&str>) -> bool {
+    /// The player's level: the one `permissions.json` lists, else operator
+    /// or visitor when an entry names it, else member.
+    pub fn level(&self, name: &str, xuid: Option<&str>) -> PermissionLevel {
+        let named = |list: &[String]| list.iter().any(|entry| matches(entry, name, xuid));
         match self.stored(xuid) {
-            Some(level) => level == PermissionLevel::Operator,
-            None => self.entries.iter().any(|entry| matches(entry, name, xuid)),
+            Some(level) => level,
+            None if named(&self.entries) => PermissionLevel::Operator,
+            None if named(&self.visitors) => PermissionLevel::Visitor,
+            None => PermissionLevel::Member,
         }
     }
 
-    fn grant(&mut self, name: &str, xuid: Option<&str>) {
-        if !self.grants(name, xuid) {
-            self.entries.push(name.to_owned());
+    /// Remembers the level of a player without an XUID until the server
+    /// stops.
+    fn remember(&mut self, name: &str, level: PermissionLevel) {
+        for list in [&mut self.entries, &mut self.visitors] {
+            list.retain(|entry| !matches(entry, name, None));
         }
-    }
-
-    fn revoke(&mut self, name: &str, xuid: Option<&str>) {
-        self.entries.retain(|entry| !matches(entry, name, xuid));
+        match level {
+            PermissionLevel::Operator => self.entries.push(name.to_owned()),
+            PermissionLevel::Visitor => self.visitors.push(name.to_owned()),
+            PermissionLevel::Member => {}
+        }
     }
 }
 
@@ -140,17 +151,24 @@ fn change(ctx: &mut CommandContext<'_>, target: &Target, grant: bool) -> Command
     let mut output = CommandOutput::default();
     for player in players {
         let name = ctx.name(player);
-        let is_operator = ctx.world.get::<Operator>(player).is_some();
-        if is_operator == grant {
+        // A custom player who may run operator commands is no operator yet, and
+        // has something to lose.
+        let access = access_of(ctx.world, player);
+        let nothing_to_do = if grant {
+            access.level == EnumsPlayerPermissionLevel::Operator
+        } else {
+            !access.has(Ability::OperatorCommands)
+        };
+        if nothing_to_do {
             output.add_failure(format!("{key_prefix}.failed"), vec![name]);
             continue;
         }
-        set_level(ctx, player, grant);
+        set_level(ctx, player, PermissionLevel::from_operator(grant));
         // Measured: the target is told before the answer. [INFERENCE] The
         // lang's line to the target, sent as BDS sends its other target
         // messages; BDS sends it before the abilities.
         ctx.notify(player, &format!("{key_prefix}.message"), vec![]);
-        resend_abilities(ctx, player, grant);
+        announce_abilities(ctx.world, player);
         output.add_success(format!("{key_prefix}.success"), vec![name]);
     }
     if output.is_success() {
@@ -160,38 +178,33 @@ fn change(ctx: &mut CommandContext<'_>, target: &Target, grant: bool) -> Command
     }
 }
 
-/// Makes `player` an operator or a member: the component and the persisted
-/// or session level. The caller resends its abilities.
-fn set_level(ctx: &mut CommandContext<'_>, player: Entity, operator: bool) {
-    let name = ctx.name(player);
-    let xuid = ctx
-        .world
+/// [`give_level`], telling the console when the level cannot be kept.
+fn set_level(ctx: &mut CommandContext<'_>, player: Entity, level: PermissionLevel) {
+    if !give_level(ctx.world, player, level) {
+        ctx.console_note(true, NOT_PERSISTED);
+    }
+}
+
+/// Gives `player` a level: what it may do now, and the persisted or session
+/// level it rejoins with. The caller resends its abilities. Whether the level
+/// outlives the server (only a player with an XUID's does).
+pub(crate) fn give_level(world: &mut World, player: Entity, level: PermissionLevel) -> bool {
+    let name = crate::command::context::entity_name(world, player);
+    let xuid = world
         .get::<PlayerSession>(player)
         .and_then(|s| s.xuid.clone())
         .filter(|xuid| !xuid.is_empty());
-    let files = super::admin::server_files(ctx.world);
-    let mut list = ctx.world.get_resource_or_insert_with(OperatorList::default);
+    let files = super::admin::server_files(world);
+    let mut list = world.get_resource_or_insert_with(OperatorList::default);
     match &xuid {
         Some(xuid) => {
-            list.store(xuid, PermissionLevel::from_operator(operator));
+            list.store(xuid, level);
             list.save_permissions(&files);
         }
-        None => {
-            if operator {
-                list.grant(&name, None);
-            } else {
-                list.revoke(&name, None);
-            }
-        }
+        None => list.remember(&name, level),
     }
-    if xuid.is_none() {
-        ctx.console_note(true, NOT_PERSISTED);
-    }
-    if operator {
-        ctx.world.entity_mut(player).insert(Operator);
-    } else {
-        ctx.world.entity_mut(player).remove::<Operator>();
-    }
+    set_access(world, player, level.into());
+    xuid.is_some()
 }
 
 arg_enum! {
@@ -346,15 +359,10 @@ pub fn run_permission(ctx: &mut CommandContext<'_>, args: PermissionArgs) -> Com
                     .world
                     .resource::<OperatorList>()
                     .stored(xuid.as_deref())
-                    .map(|level| level == PermissionLevel::Operator);
-                let operator =
-                    stored.unwrap_or_else(|| ctx.world.get::<Operator>(player).is_some());
-                if operator {
-                    ctx.world.entity_mut(player).insert(Operator);
-                } else {
-                    ctx.world.entity_mut(player).remove::<Operator>();
-                }
-                resend_abilities(ctx, player, operator);
+                    .map(Access::from);
+                let access = stored.unwrap_or_else(|| access_of(ctx.world, player));
+                set_access(ctx.world, player, access);
+                announce_abilities(ctx.world, player);
             }
             let mut output = CommandOutput::success("commands.ops.reloaded", vec![]);
             output.add_success("commands.permissions.reloaded", vec![]);
@@ -366,10 +374,9 @@ pub fn run_permission(ctx: &mut CommandContext<'_>, args: PermissionArgs) -> Com
             };
             let players = ctx.players(Some(&target))?;
             if let Some(level) = level {
-                let operator = level == PermissionLevel::Operator;
                 for player in players {
-                    set_level(ctx, player, operator);
-                    resend_abilities(ctx, player, operator);
+                    set_level(ctx, player, level);
+                    announce_abilities(ctx.world, player);
                 }
             }
             // Measured: without an XUID only the not-persisted line prints;
@@ -379,27 +386,11 @@ pub fn run_permission(ctx: &mut CommandContext<'_>, args: PermissionArgs) -> Com
     }
 }
 
-/// The player's abilities with its new permission, to every player
-/// (2026-11-11 `protocol_probe.py abilities`: the target and everyone else
-/// get the same `UpdateAbilities`).
-fn resend_abilities(ctx: &mut CommandContext<'_>, player: Entity, operator: bool) {
-    let runtime_id = ctx
-        .world
-        .get::<RuntimeEntityId>(player)
-        .map_or(0, |id| id.0);
-    let mode = ctx
-        .world
-        .get::<GameMode>(player)
-        .copied()
-        .unwrap_or(GameMode::Survival);
-    ctx.broadcast(abilities_packet(runtime_id, mode, operator));
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::command::exec::test_support::Harness;
-    use crate::command::{CommandSource, execute};
+    use crate::command::{CommandSource, Operator, execute};
     use crate::server::PlayerSpawnData;
     use jolyne::valentine::McpePacketData;
     use jolyne::valentine::types::EnumsCommandPermissionLevel;
@@ -525,6 +516,54 @@ mod tests {
 
         assert!(console(&mut h, "/deop Carol").is_success());
         assert!(!join(&mut h, 52, "Carol"));
+    }
+
+    /// A visitor keeps none of the member abilities, on `UpdateAbilities` and
+    /// when it rejoins, until it is made a member again.
+    #[test]
+    fn visitors_have_no_abilities_and_stay_visitors() {
+        let mut h = Harness::new();
+        let gwen = h.player("Gwen", true);
+        let abilities = |h: &mut Harness| {
+            h.sent(gwen).into_iter().find_map(|p| match p {
+                McpePacketData::UpdateAbilitiesPacket(p) => {
+                    Some((p.data.player_permissions, p.data.layers[0].ability_values))
+                }
+                _ => None,
+            })
+        };
+        use jolyne::valentine::types::EnumsPlayerPermissionLevel as Level;
+        console(&mut h, "/permission set Gwen visitor");
+        assert_eq!(abilities(&mut h), Some((Level::Visitor, 0)));
+        assert!(h.world().get::<Operator>(gwen).is_none());
+        let level = |h: &mut Harness| h.world().resource::<OperatorList>().level("gwen", None);
+        assert_eq!(level(&mut h), PermissionLevel::Visitor);
+
+        console(&mut h, "/permission set Gwen member");
+        assert_eq!(abilities(&mut h), Some((Level::Member, 0x3F)));
+        assert_eq!(level(&mut h), PermissionLevel::Member);
+        console(&mut h, "/op Gwen");
+        assert_eq!(abilities(&mut h), Some((Level::Operator, 0xFF)));
+        assert_eq!(level(&mut h), PermissionLevel::Operator);
+    }
+
+    /// A custom player who may run operator commands is not an operator:
+    /// `/op` makes it one, and `/deop` takes the commands away.
+    #[test]
+    fn custom_players_with_operator_commands_can_be_opped_and_deopped() {
+        use crate::server::game::client_packets::permissions::OPERATOR_ABILITIES;
+        for (command, level) in [
+            ("/op Hugo", PermissionLevel::Operator),
+            ("/deop Hugo", PermissionLevel::Member),
+        ] {
+            let mut h = Harness::new();
+            let hugo = h.player("Hugo", false);
+            set_access(h.world(), hugo, Access::custom(OPERATOR_ABILITIES));
+            assert!(h.world().get::<Operator>(hugo).is_some());
+            assert!(console(&mut h, command).is_success(), "{command}");
+            assert_eq!(access_of(h.world(), hugo), Access::from(level));
+            assert!(!console(&mut h, command).is_success(), "{command} again");
+        }
     }
 
     /// A signed-in player's level survives a restart through
