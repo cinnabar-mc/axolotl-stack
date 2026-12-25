@@ -36,7 +36,7 @@ An item of a pack SHALL be registered with a network number no vanilla item has 
 - **THEN** it equals what BDS 1.26.51 sends, byte for byte
 
 ### Requirement: Blocks of a pack
-A block of a pack outside the `minecraft` namespace SHALL be registered with all its states, and each state MUST have the components its permutations give it. Clients MUST be sent its definition in the form BDS 1.26.51 sends, and the hashed network number of each state. It MUST have an item, unless the pack has one of that name. With sequential network numbers the blocks are left out with a line in the log.
+A block of a pack outside the `minecraft` namespace SHALL be registered with all its states, and each state MUST have the components its permutations give it. Clients MUST be sent its definition in the form BDS 1.26.51 sends, and the hashed network number of each state. It MUST have an item, unless the pack has one of that name. With sequential network numbers the blocks are left out with a line in the log. Vanilla blocks MUST behave as without packs.
 
 #### Scenario: The form of the definition
 - **WHEN** the definitions of the 98 data-driven vanilla blocks are made from their pack documents
@@ -46,8 +46,24 @@ A block of a pack outside the `minecraft` namespace SHALL be registered with all
 - **WHEN** a permutation gives light 15 to the states with `ours:lit`, and `/setblock` places one
 - **THEN** that state shines with 15 and the others do not
 
+#### Scenario: Crops beside a block of a pack
+- **WHEN** a server has a pack with one block
+- **THEN** wheat grows on it as on any server
+
+#### Scenario: A piston
+- **WHEN** a piston pushes a block of a pack without `minecraft:movable`
+- **THEN** the block moves; with `popped` it drops, with `immovable` the piston stays in
+
+#### Scenario: Hostile names and conditions
+- **WHEN** a state has a name of 70,000 bytes, or a condition 100,000 open brackets
+- **THEN** the document is named in the log and left out
+
 ### Requirement: A saved block outlives its pack
 A saved block outside the `minecraft` namespace that no pack defines SHALL NOT keep its chunk from loading. It MUST be shown as `minecraft:unknown`, and a section that did not change MUST be written back as it was read. When a pack defines the block again, it MUST be that block, with the default of each state the save does not name.
+
+#### Scenario: Saved in motion
+- **WHEN** a chunk was saved while a piston moved `ours:marble`, and loads without the pack
+- **THEN** the block lands as `ours:marble`
 
 #### Scenario: A pack is taken out and a later version put in
 - **WHEN** a chunk with `ours:marble` is loaded and saved without the pack, then loaded with a version that has a state more

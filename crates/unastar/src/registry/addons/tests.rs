@@ -373,7 +373,21 @@ fn marble(extra: bool) -> Value {
     }})
 }
 
-fn with_marble(extra: bool) -> Addons {
+/// `ours:marble`, and what a piston does to it, if the pack says.
+pub(crate) fn marble_that_moves(movement_type: Option<&str>) -> Addons {
+    let mut marble = marble(false);
+    if let Some(kind) = movement_type {
+        let components = &mut marble["minecraft:block"]["components"];
+        components["minecraft:movable"] = json!({"movement_type": kind});
+    }
+    let documents = [
+        ("blocks/marble.json", marble),
+        ("loot_tables/marble.json", gives("minecraft:apple", 2)),
+    ];
+    Addons::read(vec![pack("p", &documents)])
+}
+
+pub(crate) fn with_marble(extra: bool) -> Addons {
     Addons::read(vec![pack(
         "p",
         &[
@@ -530,6 +544,20 @@ fn blocks_that_cannot_be_are_left_out() {
     );
     problem(&addons, &["p/blocks/b.json", "cannot replace"]);
     problem(&addons, &["p/blocks/c.json", "drops itself", "marble"]);
+
+    // What it says and nobody here does is named, in a permutation too.
+    let mut idle = marble(false);
+    idle["minecraft:block"]["components"]["minecraft:movable"] =
+        json!({"movement_type": "push_pull", "sticky": "same"});
+    idle["minecraft:block"]["permutations"][0]["components"]["minecraft:replaceable"] = json!({});
+    idle["minecraft:block"]["components"]["minecraft:instrument_sound"] = json!({"up": "note.bit"});
+    let mut addons = Addons::read(vec![pack("p", &[("blocks/d.json", idle)])]);
+    addons.blocks(BlockNetworkIds::Hashed, Tables::vanilla());
+    let all = [
+        "p/blocks/d.json",
+        "does nothing with minecraft:instrument_sound, minecraft:replaceable, sticky of",
+    ];
+    problem(&addons, &all);
 
     let mut addons = Addons::read(vec![pack("p", &documents[2..])]);
     let blocks = addons.blocks(BlockNetworkIds::Sequential, Tables::vanilla());

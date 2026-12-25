@@ -64,7 +64,8 @@ the log with its path and left out; a vanilla entity whose replacement is broken
 New items, blocks and the spawn eggs of new entities with `is_spawnable` stand in the creative menu.
 
 Blocks of packs need `block_network_ids = "hashed"`, the default. The log names the components of a block that have no
-effect. All packs together can have 43,000 block states, one block 4,096.
+effect here, such as `replaceable`, `support`, `instrument_sound` and `redstone_conductivity`. A piston does what
+`minecraft:movable` says, and pushes a block without it. Names and texts of states have at most 200 bytes. All packs together can have 43,000 block states, one block 4,096.
 
 Not supported yet: `player.json`, entities without a vanilla class, spawn rules of new entities, camera presets and
 splines. Scripts are not planned: see [plugins](plugins.md).

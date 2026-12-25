@@ -15,6 +15,7 @@ use unastar_data::added::{MAX_BLOCK_STATES, NewBlock, OwnedValue, PlacementTrait
 use unastar_data::fire::Flammability;
 use unastar_data::light::BlockLight;
 use unastar_data::map_colors::Paint;
+use unastar_data::pistons::Movement;
 use unastar_data::shapes::ShapeBox;
 use unastar_packs::nbt::{Tag, encode_network_fields};
 use unastar_rules::molang::eval::{self, MolangContext, Value as Answer};
@@ -49,6 +50,18 @@ const UNTOLD: [&str; 8] = [
     "movable",
     "instrument_sound",
     "chest_obstruction",
+];
+
+/// Components this server does nothing with, whether clients are told or not.
+const WITHOUT_EFFECT: [&str; 8] = [
+    "chest_obstruction",
+    "connection_rule",
+    "instrument_sound",
+    "liquid_detection",
+    "precipitation_interactions",
+    "redstone_conductivity",
+    "replaceable",
+    "support",
 ];
 
 /// A block a pack defines.
@@ -193,6 +206,17 @@ impl PackBlock {
                 return Err(format!("state {name} needs a namespace of its own"));
             }
             let values = values(&name, &value)?;
+            // Longer ones fit neither a saved world nor the packets.
+            let too_long = |text: &str| text.len() > super::MAX_NAME_BYTES;
+            let long_value =
+                |value: &OwnedValue| matches!(value, OwnedValue::Str(text) if too_long(text));
+            if too_long(&name) || values.iter().any(long_value) {
+                let name: String = name.chars().take(40).collect();
+                return Err(format!(
+                    "state {name}... has a name or a value of more than {} bytes",
+                    super::MAX_NAME_BYTES
+                ));
+            }
             properties.insert(name, values);
         }
         let mut placement = PlacementTraits::default();
@@ -378,6 +402,31 @@ impl PackBlock {
         untold.dedup();
         untold
     }
+
+    /// Components, and members of them, that change nothing on this server.
+    pub fn without_effect(&self) -> Vec<String> {
+        let all = self.permutations.iter().map(|p| &p.components);
+        let mut found = Vec::new();
+        for components in all.chain([&self.components]) {
+            for (name, value) in components {
+                let short = name.trim_start_matches("minecraft:");
+                if WITHOUT_EFFECT.contains(&short) {
+                    found.push(name.clone());
+                }
+                let member = match short {
+                    "movable" => "sticky",
+                    "destructible_by_mining" => "item_specific_speeds",
+                    _ => continue,
+                };
+                if value.get(member).is_some_and(|value| value != "none") {
+                    found.push(format!("{member} of {name}"));
+                }
+            }
+        }
+        found.sort();
+        found.dedup();
+        found
+    }
 }
 
 fn enabled(body: &Value) -> impl Iterator<Item = &str> {
@@ -555,6 +604,17 @@ fn facts(components: &Map<String, Value>) -> Result<StateFacts, String> {
         }
         _ => Paint::Clear,
     };
+    let movement = match get("movable").map(|value| inner(value, "movement_type")) {
+        // Provisional: what the published text calls the default.
+        None => Movement::PushPull,
+        Some(kind) => match kind.as_str() {
+            Some("push_pull") => Movement::PushPull,
+            Some("push") => Movement::PushOnly,
+            Some("popped") => Movement::Breaks,
+            Some("immovable") => Movement::Immovable,
+            _ => return Err(format!("minecraft:movable has no movement_type {kind}")),
+        },
+    };
     let loot = match get("loot") {
         Some(Value::String(path)) => {
             let table = path.strip_prefix("loot_tables/").unwrap_or(path);
@@ -573,6 +633,7 @@ fn facts(components: &Map<String, Value>) -> Result<StateFacts, String> {
         collision,
         flammability,
         paint,
+        movement,
         loot,
     })
 }
@@ -974,6 +1035,20 @@ mod tests {
         assert!(error.contains("states"), "{error}");
         refuse(&of("permutations/0/condition"), json!("q.no_such_query"));
         refuse(&of("permutations/0/condition"), json!("((("));
+        refuse(
+            &of("permutations/0/condition"),
+            json!("(".repeat(100_000) + "1"),
+        );
+        let long = "x".repeat(70_000);
+        refuse(
+            &of("description/states"),
+            json!({ (format!("ours:{long}")): [1] }),
+        );
+        refuse(&of("description/states/ours:lit"), json!(["short", long]));
+        refuse(
+            &of("components"),
+            json!({"minecraft:movable": {"movement_type": "sideways"}}),
+        );
         refuse(&of("components/minecraft:light_emission"), json!(16));
         refuse(
             &of("components/minecraft:collision_box"),

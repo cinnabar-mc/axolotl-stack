@@ -137,30 +137,9 @@ pub(super) fn read_palette_entry(data: &[u8], offset: &mut usize) -> Result<u32,
     };
     let (name, states) = reader.entry()?;
     *offset = reader.offset;
-    if is_of_a_pack(name) {
-        return placeholder(name, &states);
-    }
     BlockRegistry::vanilla()
-        .state_by_properties(name, &states)
+        .saved_state(name, &states)
         .map_err(|error| error.to_string())
-}
-
-fn is_of_a_pack(name: &str) -> bool {
-    name.split_once(':')
-        .is_some_and(|(namespace, _)| namespace != "minecraft")
-}
-
-/// The state that stands for a saved block of a pack.
-fn placeholder(name: &str, states: &[(&str, SavedStateValue<'_>)]) -> Result<u32, String> {
-    let mut owned: Vec<_> = states
-        .iter()
-        .map(|(property, value)| ((*property).to_owned(), value.owned()))
-        .collect();
-    owned.sort_by(|(a, _), (b, _)| a.cmp(b));
-    if owned.windows(2).any(|pair| pair[0].0 == pair[1].0) {
-        return Err(format!("block `{name}` has a state twice"));
-    }
-    added::placeholder(name, owned).map_err(|error| format!("block `{name}`: {error}"))
 }
 
 type States<'a> = Vec<(&'a str, SavedStateValue<'a>)>;

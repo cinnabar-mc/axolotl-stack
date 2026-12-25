@@ -547,7 +547,7 @@ pub(crate) fn state_of(
         })
         .collect::<Result<Vec<_>, _>>()?;
     registry
-        .state_by_properties(&name.0, &states)
+        .saved_state(&name.0, &states)
         .map_err(|error| error.to_string())
 }
 
