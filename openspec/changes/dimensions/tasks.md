@@ -94,12 +94,12 @@ Files: `dimension/portal/{records,contact,frame,link}.rs` (new), `server/game/fi
 (one kind), `storage/level/records.rs` (`portals`), `server/game/random_ticks.rs` (one line). Depends on: 2; 3 for saving the
 record. Needs: Q4, Q5, Q6.
 
-- [ ] 4.1 Claims for the lane's rows
-- [ ] 4.2 Port frame, lighting and breaking from the integration branch, checked against the measured frame tables; replay `blocks-nether-portal`; tests: 2x3, 21x21, too large, no corners, a lookalike of 1,000 obsidian blocks stays within the read limit
-- [ ] 4.3 `PortalRecords`: added when lit, removed when broken, saved; a record without its portal is dropped; an unreadable record stops the start
-- [ ] 4.4 `PortalContact` and the wait, survival and creative, leaving and re-entering, after an arrival, at a join inside a portal
-- [ ] 4.5 `Arrival::NetherPortal`: scaling, choice among several, building in rock, over lava and under the roof, place inside the portal; tests replay Q5's cases
-- [ ] 4.6 Zombified piglins from portal blocks; sounds and particles of a portal; switched-off Nether: nothing lights
+- [x] 4.1 Claims for the lane's rows
+- [x] 4.2 Frame, lighting and breaking, from the measured frame tables; tests: 2x3, 21x21, too large, no corners, a lookalike of 1,000 obsidian blocks stays within the read limit
+- [x] 4.3 `PortalRecords`: added when lit, removed when broken, saved; a record without its portal is dropped; an unreadable record stops the start
+- [x] 4.4 `PortalContact` and the wait, survival and creative, leaving and re-entering, after an arrival, at a join inside a portal
+- [x] 4.5 `Arrival::NetherPortal`: scaling, choice among several, building in rock, over lava and under the roof, place inside the portal; tests replay Q5's cases
+- [ ] 4.6 (A server without the Nether lights nothing; the rest is open: BDS was not asked.) Zombified piglins from portal blocks; sounds and particles of a portal; switched-off Nether: nothing lights
 
 ## 5. End portals, exit portal and gateways
 

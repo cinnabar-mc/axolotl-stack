@@ -157,7 +157,7 @@ pub struct RespawnQueue(pub Vec<Entity>);
 
 /// A player position (eyes 1.62 above the feet) as BDS reports it: 1.62001
 /// above the feet ([`crate::entity::item_drop::PLAYER_REPORTED_EYE_HEIGHT`]).
-fn wire(position: DVec3) -> Vec3 {
+pub(crate) fn wire(position: DVec3) -> Vec3 {
     use crate::entity::item_drop::{PLAYER_EYE_HEIGHT, PLAYER_REPORTED_EYE_HEIGHT};
     Vec3 {
         x: position.x as f32,
@@ -183,11 +183,7 @@ fn respawn_packet_at(position: Vec3, state: EnumsPlayerRespawnState) -> McpePack
 
 /// The searching-for-spawn position BDS names for the world spawn, which it
 /// has not placed yet (BDS 1.26.51 `respawn.txt` capture).
-const WORLD_SPAWN_SEARCH: Vec3 = Vec3 {
-    x: 0.0,
-    y: 32767.0,
-    z: 0.0,
-};
+pub(crate) const WORLD_SPAWN_SEARCH: glam::Vec3 = glam::Vec3::new(0.0, 32767.0, 0.0);
 
 /// Open the respawn screen of a dead `player`: searching for a spawn, at
 /// the position it died at (BDS 1.26.51 `respawn.txt` capture, also with
@@ -214,13 +210,13 @@ fn answer_client(world: &World, player: Entity) {
     let search = world
         .get::<PlayerSpawnPoint>(player)
         .map_or(WORLD_SPAWN_SEARCH, |point| {
-            let block = feet_block(point.position).as_vec3();
-            Vec3 {
-                x: block.x,
-                y: block.y,
-                z: block.z,
-            }
+            feet_block(point.position).as_vec3()
         });
+    let search = Vec3 {
+        x: search.x,
+        y: search.y,
+        z: search.z,
+    };
     let _ = session.send(respawn_packet_at(
         search,
         EnumsPlayerRespawnState::Searchingforspawn,

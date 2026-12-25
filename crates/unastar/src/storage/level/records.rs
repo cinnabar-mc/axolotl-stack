@@ -8,6 +8,7 @@
 //! | `mobevents` | `events_enabled` and one byte per mob event id |
 //! | `tickingarea_<uuid>` | one area: `Dimension`, `IsCircle`, `MinX`/`MinZ`/`MaxX`/`MaxZ` (block coordinates of the first and last chunk), `Name`, `Preload` (written only when set) |
 //! | `structuretemplate_<name>` | a structure saved in `disk` mode: `format_version` 2, `size`, `structure` (`block_indices`, `entities`, `palette.default`), `structure_world_origin` |
+//! | `portals` | `data.PortalRecords`, one per lit nether portal in the order they were lit: `DimId`, `Span` (its width), `TpX`/`TpY`/`TpZ` (its lowest cell on the west or north side), `Xa` or `Za` 1 for its axis |
 //! | `WorldClocks` | `clocks`: `Name`, `Time` (the clock as an int), `IsPaused` |
 //!
 //! Decoders accept exactly the fields BDS writes and fail on anything else:
@@ -18,11 +19,17 @@ use super::nbt::{self, Compound, CompoundExt, FieldError, NbtError, Tag};
 pub const SCOREBOARD_KEY: &[u8] = b"scoreboard";
 pub const MOB_EVENTS_KEY: &[u8] = b"mobevents";
 pub const WORLD_CLOCKS_KEY: &[u8] = b"WorldClocks";
+pub const PORTALS_KEY: &[u8] = b"portals";
 pub const TICKING_AREA_PREFIX: &[u8] = b"tickingarea_";
 pub const STRUCTURE_PREFIX: &[u8] = b"structuretemplate_";
 
 /// Keys of the single records unastar reads and writes.
-pub const SINGLE_KEYS: [&[u8]; 3] = [SCOREBOARD_KEY, MOB_EVENTS_KEY, WORLD_CLOCKS_KEY];
+pub const SINGLE_KEYS: [&[u8]; 4] = [
+    SCOREBOARD_KEY,
+    MOB_EVENTS_KEY,
+    WORLD_CLOCKS_KEY,
+    PORTALS_KEY,
+];
 /// Key prefixes of the record families unastar reads and writes.
 pub const PREFIXES: [&[u8]; 2] = [TICKING_AREA_PREFIX, STRUCTURE_PREFIX];
 
@@ -559,6 +566,74 @@ pub struct StoredClock {
     pub name: String,
     pub time: i32,
     pub paused: bool,
+}
+
+/// One lit nether portal of the `portals` record.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StoredPortal {
+    pub dimension: i32,
+    /// Its width.
+    pub span: i8,
+    pub corner: [i32; 3],
+    /// It runs along x, not along z.
+    pub along_x: bool,
+}
+
+/// The `portals` record.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct StoredPortals(pub Vec<StoredPortal>);
+
+impl StoredPortals {
+    pub fn decode(bytes: &[u8]) -> Result<Self, RecordError> {
+        let root = nbt::read_record(bytes)?;
+        only(&root, &["data"])?;
+        let data = root.compound("data")?;
+        only(data, &["PortalRecords"])?;
+        let mut portals = Vec::new();
+        for portal in compounds(data.list("PortalRecords")?, "PortalRecords")? {
+            only(portal, &["DimId", "Span", "TpX", "TpY", "TpZ", "Xa", "Za"])?;
+            let dimension = portal.int("DimId")?;
+            if !(0..=1).contains(&dimension) {
+                return Err(invalid(format!("DimId {dimension} has no nether portals")));
+            }
+            let span = portal.byte("Span")?;
+            if !(2..=21).contains(&span) {
+                return Err(invalid(format!("Span {span} is not in 2..=21")));
+            }
+            portals.push(StoredPortal {
+                dimension,
+                span,
+                corner: [portal.int("TpX")?, portal.int("TpY")?, portal.int("TpZ")?],
+                along_x: match (portal.byte("Xa")?, portal.byte("Za")?) {
+                    (1, 0) => true,
+                    (0, 1) => false,
+                    axes => return Err(invalid(format!("Xa and Za are {axes:?}"))),
+                },
+            });
+        }
+        Ok(Self(portals))
+    }
+
+    pub fn encode(&self) -> Vec<u8> {
+        let portals = self
+            .0
+            .iter()
+            .map(|portal| {
+                let [x, y, z] = portal.corner;
+                Tag::Compound(fields(vec![
+                    ("DimId", Tag::Int(portal.dimension)),
+                    ("Span", Tag::Byte(portal.span)),
+                    ("TpX", Tag::Int(x)),
+                    ("TpY", Tag::Int(y)),
+                    ("TpZ", Tag::Int(z)),
+                    ("Xa", Tag::Byte(i8::from(portal.along_x))),
+                    ("Za", Tag::Byte(i8::from(!portal.along_x))),
+                ]))
+            })
+            .collect();
+        let data = fields(vec![("PortalRecords", Tag::list(portals))]);
+        nbt::write_record(&fields(vec![("data", Tag::Compound(data))]))
+    }
 }
 
 /// The `WorldClocks` record.

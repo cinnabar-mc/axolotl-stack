@@ -1,0 +1,200 @@
+//! Nether portals: lighting and breaking them ([`frame`]), the ones there are
+//! ([`records`]), waiting in one ([`contact`]) and where it leads ([`link`]).
+//!
+//! All as BDS 1.26.51 does it (`docs/research/dimensions-bds-1.26.51.md`, Q4 to
+//! Q6). Going through is a journey like any other
+//! ([`travel`](super::travel), `Arrival::NetherPortal`).
+//!
+//! Not built: zombified piglins and other mobs that come out of a portal by
+//! themselves. A random tick of a portal block reaches nothing yet.
+
+pub mod contact;
+pub mod frame;
+pub mod link;
+pub mod records;
+
+#[cfg(test)]
+mod tests;
+
+use std::collections::HashSet;
+use std::ops::RangeInclusive;
+use std::sync::LazyLock;
+
+use bevy_ecs::prelude::*;
+use glam::IVec3;
+
+use super::{Dimension, home, runs};
+use crate::entity::systems::BlockSource;
+use crate::registry::BlockRegistry;
+use crate::registry::block::{BlockId, StateValue};
+use crate::server::game::blocks::set_block;
+use frame::{Frame, Search};
+pub use records::Axis;
+use records::{Portal, PortalRecords};
+
+/// The states of the blocks a portal is made of (vanilla registry ids).
+struct Blocks {
+    obsidian: u32,
+    fire: RangeInclusive<u32>,
+    portal: RangeInclusive<u32>,
+    portal_x: u32,
+    portal_z: u32,
+}
+
+static BLOCKS: LazyLock<Blocks> = LazyLock::new(|| {
+    let registry = BlockRegistry::vanilla();
+    let entry = |id: BlockId| registry.get(id.0).expect("a vanilla block");
+    let portal = entry(BlockId::PORTAL);
+    let along = |axis| {
+        portal
+            .with_state_value(
+                portal.default_state_id,
+                "portal_axis",
+                StateValue::Str(axis),
+            )
+            .expect("a portal has an axis")
+    };
+    let fire = entry(BlockId::FIRE);
+    Blocks {
+        obsidian: entry(BlockId::OBSIDIAN).default_state_id,
+        fire: fire.min_state_id..=fire.max_state_id,
+        portal: portal.min_state_id..=portal.max_state_id,
+        portal_x: along("x"),
+        portal_z: along("z"),
+    }
+});
+
+/// Whether `state` is a portal block.
+pub fn is_portal(state: u32) -> bool {
+    BLOCKS.portal.contains(&state)
+}
+
+/// The axis of the portal block `state`; one without counts as x.
+fn axis_of(state: u32) -> Axis {
+    if state == BLOCKS.portal_z {
+        Axis::Z
+    } else {
+        Axis::X
+    }
+}
+
+fn portal_state(axis: Axis) -> u32 {
+    match axis {
+        Axis::X => BLOCKS.portal_x,
+        Axis::Z => BLOCKS.portal_z,
+    }
+}
+
+/// What the block changes of a tick left to do here.
+#[derive(Resource, Debug, Default)]
+pub struct PortalWork {
+    /// Where a fire came to be.
+    lit: Vec<IVec3>,
+    /// Portal blocks beside which something changed.
+    disturbed: Vec<IVec3>,
+}
+
+impl PortalWork {
+    pub fn lit(&mut self, fire: IVec3) {
+        self.lit.push(fire);
+    }
+
+    pub fn disturbed(&mut self, portal: IVec3) {
+        self.disturbed.push(portal);
+    }
+}
+
+/// Where a portal of the current dimension leads; `None` when it leads nowhere,
+/// so that none can be lit: in the End, and on a server without the Overworld
+/// or the Nether.
+pub fn leads_to(world: &World) -> Option<Dimension> {
+    let to = match Dimension::of(world) {
+        Dimension::Overworld => Dimension::Nether,
+        Dimension::Nether => Dimension::Overworld,
+        Dimension::TheEnd => return None,
+    };
+    (home(world) == Dimension::Overworld && runs(world, to)).then_some(to)
+}
+
+/// System (exclusive, after the tick's block changes): lights the frames that
+/// got a fire and breaks the portals that lost their frame.
+pub fn tick(world: &mut World) {
+    let work = std::mem::take(&mut *world.resource_mut::<PortalWork>());
+    if !work.lit.is_empty() && leads_to(world).is_some() {
+        for fire in work.lit {
+            light(world, fire);
+        }
+    }
+    // What a break disturbs is gone by the time it is looked at.
+    let mut disturbed = work.disturbed;
+    let mut whole = HashSet::new();
+    while !disturbed.is_empty() {
+        for cell in disturbed.drain(..) {
+            if !whole.contains(&cell) {
+                check(world, cell, &mut whole);
+            }
+        }
+        disturbed = std::mem::take(&mut world.resource_mut::<PortalWork>().disturbed);
+    }
+}
+
+/// The fire at `pos` lights the frame around it, along x before z.
+fn light(world: &mut World, pos: IVec3) {
+    if !world
+        .block_at(pos)
+        .is_some_and(|state| BLOCKS.fire.contains(&state))
+    {
+        return;
+    }
+    let found =
+        [Axis::X, Axis::Z]
+            .into_iter()
+            .find_map(|axis| match frame::search(&*world, pos, axis) {
+                Search::Found(frame) if frame.portals == 0 => Some(frame),
+                _ => None,
+            });
+    if let Some(frame) = found {
+        fill(world, &frame);
+    }
+}
+
+/// Fills `frame` with portal blocks and remembers it.
+fn fill(world: &mut World, frame: &Frame) {
+    for cell in frame.cells() {
+        set_block(world, cell, portal_state(frame.axis), false);
+    }
+    let portal = Portal {
+        dimension: Dimension::of(world),
+        corner: frame.corner,
+        axis: frame.axis,
+        width: frame.width,
+    };
+    world.get_resource_or_init::<PortalRecords>().add(portal);
+}
+
+/// Looks whether the portal block at `pos` still stands in a frame full of
+/// them. If not, all that are connected go. The cells of a portal found `whole`
+/// need no second look this tick.
+fn check(world: &mut World, pos: IVec3, whole: &mut HashSet<IVec3>) {
+    let Some(state) = world.block_at(pos).filter(|state| is_portal(*state)) else {
+        return;
+    };
+    let axis = axis_of(state);
+    match frame::search(&*world, pos, axis) {
+        Search::Found(frame) if frame.portals == frame.width * frame.height => {
+            whole.extend(frame.cells());
+            return;
+        }
+        // Nobody can say; a change beside it asks again.
+        Search::Unloaded => return,
+        Search::Found(_) | Search::None => {}
+    }
+    let gone = frame::connected(&*world, pos, axis);
+    for cell in &gone {
+        set_block(world, *cell, *crate::world::chunk::blocks::AIR, false);
+    }
+    let dimension = Dimension::of(world);
+    world
+        .get_resource_or_init::<PortalRecords>()
+        .remove(|portal| portal.dimension == dimension && gone.contains(&portal.corner));
+}

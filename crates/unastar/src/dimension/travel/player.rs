@@ -18,6 +18,7 @@ use super::{Arrival, Departing};
 use crate::command::Operator;
 use crate::command::exec::{CameraState, FogStack, FunctionSchedule, Kicked, UnlockedRecipes};
 use crate::crafting::unlocks::RecipeWatch;
+use crate::dimension::portal::{contact::PortalWait, link::come_out};
 use crate::dimension::{ActorRef, Dimension, OnlinePlayers, within};
 use crate::ecs::events::{ActionQueue, PluginAction};
 use crate::entity::PLAYER_EYE_HEIGHT;
@@ -42,7 +43,9 @@ use crate::entity::player_life::breath::PlayerBreath;
 use crate::entity::player_life::environment::{Burning, PlayerFall};
 use crate::entity::player_life::motion::{InWater, PlayerMoves};
 use crate::entity::player_life::pvp::InputStart;
-use crate::entity::player_life::respawn::{PlayerSpawnPoint, RespawnQueue, feet_block};
+use crate::entity::player_life::respawn::{
+    PlayerSpawnPoint, RespawnQueue, WORLD_SPAWN_SEARCH, feet_block,
+};
 use crate::entity::player_life::{Dead, respawn::WorldSpawn, sleep};
 use crate::entity::projectile::wind::ThrownUp;
 use crate::entity::riding::{self, requests::LooksAt, requests::RideText};
@@ -210,6 +213,7 @@ left_behind! {
     LastHurt,
     LastAttack,
     LastPetHit,
+    PortalWait,
     // It may go on before its client has acknowledged the last change.
     Arriving,
     Landing,
@@ -310,16 +314,27 @@ fn unpack(world: &mut World, luggage: Luggage, arrival: Arrival) {
         left,
         actions,
     } = luggage;
-    let feet = match arrival {
+    // Where it is, and what its client is told first.
+    let (feet, announced) = match arrival {
         Arrival::At { feet, yaw, pitch } => {
             carried.rotation = Some(Rotation::new(yaw, pitch));
-            feet
+            (feet, feet)
+        }
+        Arrival::NetherPortal(passage) => {
+            let exit = come_out(world, &passage);
+            carried.rotation = Some(Rotation::new(exit.yaw, passage.pitch));
+            (exit.feet, exit.announced)
         }
         // Dead at the corner of the block; `respawn` puts it on its feet.
         Arrival::Respawn => {
-            let point = carried.spawn_point.map(|point| point.position);
-            let point = point.unwrap_or(world.resource::<WorldSpawn>().0);
-            feet_block(point).as_dvec3()
+            let own = carried.spawn_point.map(|point| point.position);
+            let point = own.unwrap_or(world.resource::<WorldSpawn>().0);
+            let corner = feet_block(point).as_dvec3();
+            // BDS has not placed the world spawn yet (Q10).
+            (
+                corner,
+                own.map_or(WORLD_SPAWN_SEARCH.as_dvec3(), |_| corner),
+            )
         }
     };
     let eye = feet + DVec3::Y * PLAYER_EYE_HEIGHT;
@@ -379,6 +394,7 @@ fn unpack(world: &mut World, luggage: Luggage, arrival: Arrival) {
     if respawns {
         world.resource_mut::<RespawnQueue>().0.push(player);
     }
-    exchange::arrive(world, player, feet, left, respawns);
+    let moved = matches!(arrival, Arrival::NetherPortal(_));
+    exchange::arrive(world, player, announced, Landing { left, moved }, respawns);
     exchange::tell_everyone(world, player, departing.afterwards);
 }

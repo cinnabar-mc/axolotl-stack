@@ -59,6 +59,7 @@ use super::hurt::{apply_hit, send_player_event};
 use super::pvp::InputStart;
 use super::rules::PlayerRules;
 use super::{Dead, hurt_player};
+use crate::dimension::portal::contact;
 use crate::ecs::resources::TickCounter;
 use crate::entity::PLAYER_EYE_HEIGHT;
 use crate::entity::components::{
@@ -71,7 +72,7 @@ use crate::entity::mob::combat::fall::{
 use crate::entity::mob::components::KnockbackPower;
 use crate::entity::systems::BlockSource;
 use crate::registry::BlockRegistry;
-use crate::registry::block::{LiquidKind, StateValue};
+use crate::registry::block::{BlockId, LiquidKind, StateValue};
 use jolyne::valentine::types::{EnumsActorEvent, Vec3};
 use jolyne::valentine::{LevelSoundEventPacket, McpePacket};
 
@@ -162,6 +163,8 @@ enum Contact {
     Fire(f32),
     /// A lit campfire and its damage per tick.
     Campfire(f32, ActorDamageCause),
+    /// A nether portal ([`contact`]).
+    Portal,
 }
 
 /// [`Contact`] per block runtime ID.
@@ -186,6 +189,10 @@ impl ContactTable {
                 let put_out = entry.state_value(id, "extinguished") == Some(StateValue::Byte(1));
                 if contacts.len() <= index {
                     contacts.resize(index + 1, Contact::None);
+                }
+                if entry.block_id() == BlockId::PORTAL {
+                    contacts[index] = Contact::Portal;
+                    continue;
                 }
                 contacts[index] =
                     match (registry.liquid_state(id).map(|l| l.kind), fire) {
@@ -230,6 +237,8 @@ struct Overlap {
     fire: Option<f32>,
     /// The strongest lit campfire's damage and its cause.
     campfire: Option<(f32, ActorDamageCause)>,
+    /// A nether portal block.
+    portal: Option<IVec3>,
 }
 
 fn overlap(world: &World, table: &ContactTable, feet: DVec3, rules: &PlayerRules) -> Overlap {
@@ -254,6 +263,7 @@ fn overlap(world: &World, table: &ContactTable, feet: DVec3, rules: &PlayerRules
                         found.ends_fall = true;
                     }
                     Contact::Lava => found.lava = true,
+                    Contact::Portal => found.portal = Some(IVec3::new(x, y, z)),
                     Contact::Holds => found.ends_fall = true,
                     Contact::Climbed => found.ends_fall |= IVec3::new(x, y, z) == foot,
                     Contact::Fire(damage) => {
@@ -436,6 +446,7 @@ pub fn hurt_players_by_environment(
         {
             fall.fall = FallDistance::default();
         }
+        contact::tick(world, player, feet, overlap.portal);
         if !hurtable(world, player) {
             continue;
         }

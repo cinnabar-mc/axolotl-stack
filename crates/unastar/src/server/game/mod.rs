@@ -641,6 +641,8 @@ impl GameServer {
         utility::install(ecs.world_mut());
         ecs.world_mut().init_resource::<fire::FireTicks>();
         ecs.world_mut().init_resource::<fire::FireRandom>();
+        ecs.world_mut()
+            .init_resource::<dimension::portal::PortalWork>();
         ecs.world_mut().add_observer(fire::note_fire);
         ecs.world_mut()
             .add_observer(crate::entity::mob::leash::knot::break_with_fence);
@@ -1141,6 +1143,7 @@ impl GameServer {
         );
         ecs.schedule_mut().add_systems(
             (
+                dimension::portal::tick,
                 fire::tick_fires,
                 crate::world::weather::ground::tick_ground,
                 crate::world::weather::lightning::tick_lightning,

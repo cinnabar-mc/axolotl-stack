@@ -277,12 +277,17 @@ its own. Without them the two match the Overworld: Java-style terrain has the Ja
 Nether's bounds are an eighth of the Overworld's.
 
 Players change dimension with `/tp` to an actor there or `/execute in nether run tp`, and come back to the Overworld when they
-die elsewhere (`src/dimension/travel/`). Portals, and mobs and items that travel, are the next steps of the change
+die elsewhere (`src/dimension/travel/`). Mobs and items that travel are the next step of the change
 `openspec/changes/dimensions`. A player stays where it is until the column it goes to is loaded, then moves between two
 ticks with everything it has: open windows close and give back what they held, first. Its client is told in the order of
 BDS 1.26.51 and answers with `ChangeDimensionAck`; until then its inputs do not count, and nothing hurts it before the
 acknowledgement or the end of its loading screen. A player that disconnects on the way is saved on the side it is on, and
 joins there again as long as the server runs that dimension and a spawn rule asks for the previous position.
+
+Nether portals (`src/dimension/portal/`) follow BDS 1.26.51: a fire lights an obsidian frame of 2 x 3 to 21 x 21, a survival
+player waits 80 ticks in it and a creative one none, and it comes out of the nearest lit portal within 128 blocks of its place
+divided or multiplied by 8. Without one, a portal is built within 16 blocks. The world database keeps the lit portals under
+BDS's key `portals`. A server without the Nether lights none.
 
 ## World Generation
 

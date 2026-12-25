@@ -16,13 +16,14 @@
 //! | `mobevents` | [`MobEvents`] | restored |
 //! | `tickingarea_<uuid>` | [`TickingAreas`] | restored, in key order |
 //! | `structuretemplate_<name>` | [`Structures`] (`disk` saves) | restored |
+//! | `portals` | [`PortalRecords`] | restored |
 //! | `WorldClocks` | [`WorldTime`] | written with the clock; other clocks kept |
 //!
 //! Every other `level.dat` field and every other record is kept as it was,
 //! so a world BDS saved keeps its settings through unastar.
 //!
 //! Corrupt data is never replaced: an unreadable `level.dat`, `scoreboard`,
-//! `mobevents` or `WorldClocks` stops the server before it runs, and an
+//! `mobevents`, `portals` or `WorldClocks` stops the server before it runs, and an
 //! unreadable ticking area or structure record is skipped with a warning
 //! and left on disk (unastar writes and deletes only records it loaded or
 //! made).
@@ -37,14 +38,15 @@ use parking_lot::Mutex;
 use unastar_data::game_rules::GameRuleValue;
 
 use crate::command::exec::{MobEvents, StructureTemplate, Structures, TickingArea, TickingAreas};
+use crate::dimension::portal::records::PortalRecords;
 use crate::ecs::resources::TickCounter;
 use crate::registry::BlockRegistry;
 use crate::storage::StorageError;
 use crate::storage::level::dat::{LevelDat, LevelDatError, NewWorld, UNSET_SPAWN_Y};
 use crate::storage::level::nbt::Tag;
 use crate::storage::level::records::{
-    self, RecordError, StoredClocks, StoredMobEvents, StoredScoreboard, StoredStructure,
-    StoredTickingArea,
+    self, RecordError, StoredClocks, StoredMobEvents, StoredPortals, StoredScoreboard,
+    StoredStructure, StoredTickingArea,
 };
 use crate::storage::level::{LevelFileError, LevelFiles, LevelRecordStore, RawRecord};
 use crate::world::rules::{Difficulty, GameRules, StartGameWorldState, WorldTime};
@@ -83,8 +85,8 @@ pub struct LevelStorage {
     records: Arc<dyn LevelRecordStore>,
     dat: LevelDat,
     clocks: StoredClocks,
-    /// Ticking area and structure records unastar loaded or wrote; one whose
-    /// area or structure is gone is deleted at the next save (and again, if
+    /// The portals record and the ticking area and structure records unastar
+    /// loaded or wrote; one that has nothing left to hold is deleted at the next save (and again, if
     /// that save fails: [`restore_deletes`]).
     owned: BTreeSet<Vec<u8>>,
     written: WrittenRecords,
@@ -106,6 +108,7 @@ pub struct LoadedLevel {
     weather: Weather,
     scoreboard: Option<StoredScoreboard>,
     mob_events: Option<StoredMobEvents>,
+    portals: PortalRecords,
     areas: Vec<(String, StoredTickingArea)>,
     structures: Vec<(String, StoredStructure)>,
 }
@@ -207,6 +210,7 @@ fn decode(
         weather,
         scoreboard: None,
         mob_events: None,
+        portals: PortalRecords::default(),
         areas: Vec::new(),
         structures: Vec::new(),
     };
@@ -223,6 +227,12 @@ fn decode(
             records::MOB_EVENTS_KEY => {
                 loaded.mob_events =
                     Some(StoredMobEvents::decode(&value).map_err(|e| single(&key, e))?);
+            }
+            records::PORTALS_KEY => {
+                loaded.portals = StoredPortals::decode(&value)
+                    .and_then(|stored| PortalRecords::from_stored(&stored))
+                    .map_err(|e| single(&key, e))?;
+                loaded.storage.owned.insert(key);
             }
             records::WORLD_CLOCKS_KEY => {
                 loaded.storage.clocks =
@@ -371,6 +381,7 @@ impl LoadedLevel {
                 ender_dragon: events.ender_dragon,
             });
         }
+        world.insert_resource(self.portals);
         world.insert_resource(TickingAreas::from_stored(
             self.areas
                 .iter()
@@ -448,6 +459,10 @@ pub fn capture(world: &mut World) -> Option<LevelSave> {
         .get_resource::<TickingAreas>()
         .cloned()
         .unwrap_or_default();
+    let portals = world
+        .get_resource::<PortalRecords>()
+        .filter(|portals| !portals.is_empty())
+        .map(|portals| portals.to_stored().encode());
     let structures = world
         .get_resource::<Structures>()
         .cloned()
@@ -521,6 +536,10 @@ pub fn capture(world: &mut World) -> Option<LevelSave> {
         .encode(),
     ));
     let mut owned = BTreeSet::new();
+    if let Some(portals) = portals {
+        owned.insert(records::PORTALS_KEY.to_vec());
+        puts.push((records::PORTALS_KEY.to_vec(), portals));
+    }
     for area in areas.areas() {
         let (uuid, stored) = area.to_stored();
         let key = StoredTickingArea::key(&uuid);
