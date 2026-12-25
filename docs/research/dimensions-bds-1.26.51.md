@@ -288,3 +288,10 @@ Overworld. The same from the console, `as` the player and `in` any dimension:
   coordinates goes to the dimension the command runs in: from the console `tp A 8 -60 8` brings a player home from the Nether.
 - **`/execute in` scales relative coordinates.** At (80.5, -60, 160.5), `execute at @s in nether run tp @s ~ ~130 ~` leads to
   (10.06, 70, 20.06), and back again to (80.5, -60, 160.5). The height is not scaled.
+
+## Q19: dimensions without players (`idle`)
+
+A ticking area in each dimension with a cow and two hoppers over a chest, 64 dirt in the upper one, the only player in the
+Overworld. All three run alike: the cows walked in each, and 61 to 63 dirt had arrived when the server stopped after about 25 s.
+Started again with **nobody online**, the areas loaded within the first seconds in every dimension: the cows went on
+walking and all 64 dirt were in the chests. Not tried: a repeater clock.
