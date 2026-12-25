@@ -361,11 +361,14 @@ fn visits_at(a: &mut Arena, now: u64, visits: TraderVisits) -> TraderVisits {
     *a.world().resource::<TraderVisits>()
 }
 
-/// Each of the 51 looks of BDS 1.26.51: what is announced, what waits for a village with
+/// Each of the 171 looks of BDS 1.26.51: what is announced, what waits for a village with
 /// villagers and a bell, what arrives beside the bell, and what each leaves in the
-/// record. How often one is announced fits 25 percent for each day.
+/// record. How often one is announced fits 25 percent for each day, 75 at most.
 #[test]
 fn a_trader_is_announced_and_arrives_as_on_bds() {
+    fn usual() -> u64 {
+        160
+    }
     #[derive(serde::Deserialize)]
     struct Recording {
         looks: Vec<Look>,
@@ -375,6 +378,9 @@ fn a_trader_is_announced_and_arrives_as_on_bds() {
         days: u32,
         coming: u8,
         online: u8,
+        /// The tick the look is due at.
+        #[serde(default = "usual")]
+        ahead: u64,
         #[serde(default)]
         near: String,
         traders: Vec<[f64; 3]>,
@@ -395,15 +401,15 @@ fn a_trader_is_announced_and_arrives_as_on_bds() {
         "../../../../../unastar-data/data/measured/technical/trader_visits.json"
     ))
     .unwrap();
-    assert!(recording.looks.len() >= 51);
+    assert_eq!(recording.looks.len(), 171);
     // By days: looks nobody was there for, and how many announced one.
-    let mut seen = [[0, 0]; 4];
+    let mut seen = std::collections::BTreeMap::<u32, [u32; 2]>::new();
     for look in &recording.looks {
         let mut a = plain(6, GameMode::Survival, DAY);
         a.world().resource_mut::<GameRules>().do_mob_spawning = true;
         a.move_player(GROUND);
         let before = TraderVisits {
-            next: 160,
+            next: look.ahead,
             days: look.days,
             coming: look.coming != 0,
             last: None,
@@ -415,12 +421,12 @@ fn a_trader_is_announced_and_arrives_as_on_bds() {
             last: look.after.last,
         };
         if look.coming == 0 && look.online == 0 {
-            let row = &mut seen[look.days as usize];
+            let row = seen.entry(look.days).or_default();
             row[0] += 1;
             row[1] += u32::from(theirs.coming);
             // One of the two things ours can leave behind.
             let announced = TraderVisits {
-                next: 24_160,
+                next: 24_000 + look.ahead,
                 days: if theirs.coming { 0 } else { look.days + 1 },
                 coming: theirs.coming,
                 last: None,
@@ -429,7 +435,7 @@ fn a_trader_is_announced_and_arrives_as_on_bds() {
         } else if look.coming != 0 && look.traders.is_empty() && look.near != "far bell" {
             // Nothing happens to it, though the time of a look goes by.
             assert_eq!(theirs, before, "{}", look.near);
-            for now in [20, 160, 400, 24_200] {
+            for now in [20, 160, 400, 25_200] {
                 assert_eq!(visits_at(&mut a, now, before), before);
             }
             assert!(traders(&mut a).is_empty());
@@ -446,11 +452,11 @@ fn a_trader_is_announced_and_arrives_as_on_bds() {
             assert!((0.9..=4.1).contains(&away.length()), "{away}");
         }
     }
-    assert_eq!(seen[0][1], 0, "never in the first day");
+    assert_eq!(seen[&0][1], 0, "never in the first day");
+    assert!(seen.keys().eq([0, 1, 2, 3, 4, 100].iter()));
     let mut a = plain(7, GameMode::Creative, DAY);
     a.world().resource_mut::<GameRules>().do_mob_spawning = true;
-    for (days, [looks, announced]) in (0..).zip(seen) {
-        assert!(looks > 0);
+    for (days, [looks, announced]) in seen {
         let start = TraderVisits {
             days,
             ..TraderVisits::default()
@@ -461,7 +467,7 @@ fn a_trader_is_announced_and_arrives_as_on_bds() {
         }
         let share = ours / 4_000.0;
         assert!(
-            (share - 0.25 * f64::from(days)).abs() < 0.04,
+            (share - (0.25 * f64::from(days)).min(0.75)).abs() < 0.04,
             "{days}: {share}"
         );
         // Theirs lies within three deviations of that share.

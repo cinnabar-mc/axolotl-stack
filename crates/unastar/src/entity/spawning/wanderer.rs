@@ -13,15 +13,13 @@
 //! `doMobSpawning` turn the visits off. Only the overworld has any.
 //!
 //! All this is saved as BDS saves it (`schedulerWT`, [`TraderVisits::to_record`]). The
-//! two steps, what each does to the record, that a bell and villagers are needed and how
-//! near to the bell the trader stands are those of 51 looks of BDS 1.26.51
+//! two steps, the chance, what each does to the record, that a bell and villagers are needed and how
+//! near to the bell the trader stands are those of 171 looks of BDS 1.26.51
 //! (`measured/technical/trader_visits.json`).
 //!
-//! Provisional: that the chance ends at 75 percent (BDS announced one 10 of 12 times
-//! after three days, and longer waits are not measured); that the bell is within 48
-//! blocks of the player (36 was seen, and not each time); how often an announced one
-//! looks for a player; and that it waits while one that came before is loaded without a
-//! name tag, as BDS's did for as long as it was watched.
+//! Provisional: that the bell is within 48 blocks of the player (36 was seen); how often
+//! an announced one looks for a player; and that it waits while one that came before is
+//! loaded without a name tag, as BDS's did for as long as it was watched.
 
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
