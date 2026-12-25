@@ -16,14 +16,14 @@ use super::{
     fresh_net_id,
 };
 use crate::crafting::automatic::Payment;
-use crate::crafting::execution::{CraftOutput, NamedIngredient};
-use crate::server::game::containers;
+use crate::crafting::execution::{CraftOutput, CraftingExecutor, NamedIngredient};
 
 /// The results of a request's craft it has not created yet, by index.
 pub(super) type Results = Vec<Option<ItemStack>>;
 
 /// A recipe-book craft: what is still to be paid, and what was.
 pub(super) struct BookCraft<'a> {
+    net_id: u32,
     payment: Payment<'a>,
     paid: Vec<ItemStack>,
 }
@@ -128,6 +128,7 @@ impl Request<'_, '_> {
         // Refuse results nothing can hold before anything is paid.
         counted(payment.outputs())?;
         self.book = Some(BookCraft {
+            net_id,
             payment,
             paid: Vec::new(),
         });
@@ -171,7 +172,7 @@ impl Request<'_, '_> {
         let results = if book.payment.is_complete() {
             let results = counted(book.payment.outputs())?;
             let paid = std::mem::take(&mut book.paid);
-            Some(from_inputs(results, &paid))
+            Some(from_inputs(self.ctx.crafting, book.net_id, results, &paid))
         } else {
             None
         };
@@ -189,13 +190,18 @@ impl Request<'_, '_> {
     }
 }
 
-/// `results` with what the first of them keeps of the stacks it was made of.
+/// `results` of recipe `net_id` with the user data of the input it passes on.
 pub(super) fn from_inputs<'a>(
+    crafting: &CraftingExecutor,
+    net_id: u32,
     mut results: Vec<ItemStack>,
     inputs: impl IntoIterator<Item = &'a ItemStack>,
 ) -> Vec<ItemStack> {
-    if let Some(first) = results.first_mut() {
-        *first = containers::dyed(std::mem::take(first), inputs.into_iter());
+    let kept = inputs
+        .into_iter()
+        .find(|input| crafting.keeps_data_of(net_id, input));
+    if let (Some(input), Some(first)) = (kept, results.first_mut()) {
+        *first = std::mem::take(first).with_raw_nbt(input.nbt().cloned());
     }
     results
 }

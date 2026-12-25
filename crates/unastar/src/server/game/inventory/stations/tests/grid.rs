@@ -23,7 +23,9 @@ use super::{Action, consume, craft, slot, take, take_output};
 use crate::entity::components::ScreenKind;
 use crate::entity::projectile::firework::{Fireworks, Star};
 use crate::item::ItemStack;
-use crate::item::enchant::{durability_damage, enchantment_list, item_tag, with_durability_damage};
+use crate::item::enchant::{
+    durability_damage, enchantment_list, item_tag, with_custom_name, with_durability_damage,
+};
 use crate::item::test_support::stack;
 use crate::server::game::inventory::capture::decode;
 use crate::server::game::inventory::replay::{IdMap, assert_response, translate};
@@ -234,6 +236,42 @@ fn a_recipe_book_craft_takes_exactly_its_ingredients() {
         &[],
         request,
     );
+}
+
+/// Dyeing keeps the item's data, whatever it is and wherever it is taken from.
+#[test]
+fn dyeing_keeps_what_the_item_carries() {
+    let recipes = &CRAFTING.0.packet().user_data_shapeless_recipes;
+    for (from, dye, to) in [
+        ("bundle", "red_dye", "red_bundle"),
+        ("black_shulker_box", "red_dye", "red_shulker_box"),
+        ("red_cushion", "blue_dye", "blue_cushion"),
+        ("black_harness", "red_dye", "red_harness"),
+    ] {
+        let [from, dye, to] = [from, dye, to].map(|name| format!("minecraft:{name}"));
+        let recipe = recipes
+            .iter()
+            .find(|recipe| {
+                let named = |index: usize| &*recipe.ingredients[index].descriptor[0].value;
+                named(0) == from && named(1) == dye
+            })
+            .unwrap_or_else(|| panic!("{from} with {dye}"));
+        let mut bench = Bench::grid(ScreenKind::Inventory);
+        let kept = with_custom_name(&stack(&from, 1), Some("Mine"));
+        let item = bench.carry(2, kept.clone());
+        let dye = bench.carry(3, stack(&dye, 1));
+        bench.succeed(&[], |id| {
+            vec![
+                from_book(recipe.net_id.raw_id, 1, Vec::new()),
+                consume(MAIN, 3, dye, 1),
+                consume(MAIN, 2, item, 1),
+                take_output(id, 1, 0),
+            ]
+        });
+        let made = bench.main.item(0).unwrap();
+        assert_eq!(made.item_id(), to);
+        assert_eq!(item_tag(made), item_tag(&kept), "{to}");
+    }
 }
 
 /// A 3 x 3 recipe needs a crafting table, from the book too.

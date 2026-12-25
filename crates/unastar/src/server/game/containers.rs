@@ -74,7 +74,6 @@ mod shulker;
 
 pub(super) use brewing::{is_bottle, is_fuel};
 pub(super) use dispenser::triggered;
-pub(super) use shulker::dyed;
 
 /// Ticks between hopper transfers.
 const HOPPER_COOLDOWN: i32 = 8;

@@ -585,7 +585,8 @@ impl Request<'_, '_> {
             })
         });
         let inputs = self.consumption.iter().flatten();
-        let results = from_inputs(results, inputs.map(|input| &input.stack));
+        let inputs = inputs.map(|input| &input.stack);
+        let results = from_inputs(executor, net_id, results, inputs);
         self.offer(results)
     }
 

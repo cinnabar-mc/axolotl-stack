@@ -267,6 +267,9 @@ struct Recipe {
     /// Whether it is advertised for the crafting table, so that the recipe
     /// book can craft it.
     in_book: bool,
+    /// Its result carries the user data of the first ingredient: a dyed
+    /// shulker box or bundle keeps what it holds.
+    keeps_data: bool,
 }
 
 /// A smithing-table recipe: one template, one base and one addition.
@@ -372,6 +375,7 @@ struct WireGrid<'a> {
     ingredients: &'a [WireIngredient],
     outputs: &'a [WireResult],
     tag: &'a str,
+    keeps_data: bool,
 }
 
 impl CraftingExecutor {
@@ -406,6 +410,7 @@ impl CraftingExecutor {
                     ingredients: &recipe.ingredients,
                     outputs: &recipe.results,
                     tag: &recipe.tag,
+                    keeps_data: false,
                 },
                 Layout::Shaped {
                     width,
@@ -414,11 +419,12 @@ impl CraftingExecutor {
                 },
             )?;
         }
-        for recipe in packet
+        let shapeless = packet
             .shapeless_recipes
             .iter()
-            .chain(&packet.user_data_shapeless_recipes)
-        {
+            .map(|recipe| (recipe, false));
+        let keeping = packet.user_data_shapeless_recipes.iter();
+        for (recipe, keeps_data) in shapeless.chain(keeping.map(|recipe| (recipe, true))) {
             let id = recipe.net_id.raw_id;
             if recipe.ingredients.len() > MAX_CELLS {
                 return Err(compile_error(
@@ -434,6 +440,7 @@ impl CraftingExecutor {
                     ingredients: &recipe.ingredients,
                     outputs: &recipe.results,
                     tag: &recipe.tag,
+                    keeps_data,
                 },
                 Layout::Shapeless {
                     len: recipe.ingredients.len(),
@@ -529,6 +536,7 @@ impl CraftingExecutor {
                 outputs,
                 station: wire.tag.parse().ok(),
                 in_book: wire.tag == "crafting_table",
+                keeps_data: wire.keeps_data,
             },
         );
         Ok(())
@@ -565,6 +573,13 @@ impl CraftingExecutor {
         Ok(named
             .into_iter()
             .all(|named| advertised.iter().any(|known| known.is(&named))))
+    }
+
+    /// Whether what recipe `net_id` makes carries the user data of `input`.
+    pub fn keeps_data_of(&self, net_id: u32, input: &ItemStack) -> bool {
+        self.recipes
+            .get(&net_id)
+            .is_some_and(|recipe| recipe.keeps_data && recipe.ingredients[0].matches(input))
     }
 
     /// What `num_crafts` recipe-book crafts of `net_id` take and make.
