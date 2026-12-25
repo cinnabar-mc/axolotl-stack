@@ -72,6 +72,108 @@ fn a_slower_client_gains_no_speed() {
     assert!(moved < 0.3, "{moved}");
 }
 
+/// The copies of a client that walks as told for 60 inputs and says it is `short` of
+/// where it is, and that it goes `claimed`: none is corrected.
+fn walked(short: f32, claimed: Option<[f32; 3]>) -> Vec<Body> {
+    let mut motion = at_rest([0.5, 0.0, 0.5]);
+    let mut client = motion.body;
+    (0..60)
+        .map(|input| {
+            step(&mut client, &walk(), &FLOOR);
+            let mut says = Input {
+                feet: client.feet,
+                velocity: claimed.unwrap_or(client.velocity),
+                controls: walk(),
+                flags: Flags {
+                    vertical_collision: true,
+                    ..Flags::default()
+                },
+            };
+            says.feet[2] -= short;
+            let taken = motion.input(&says, &FLOOR, &Situation::default());
+            let case = format!("{short} short, {claimed:?}, input {input}: {taken:?}");
+            assert_eq!(taken.correction, None, "{case}");
+            motion.body
+        })
+        .collect()
+}
+
+/// BDS 1.26.51 does not read the speed a client claims, with a true place or one that is
+/// a little short (`measured/technical/claims.json`): its copy goes on at its own.
+#[test]
+fn a_claimed_speed_is_not_read_as_on_bds() {
+    let recorded: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../unastar-data/data/measured/technical/claims.json"
+    ))
+    .unwrap();
+    let ahead = Some([0.0, 0.0, 4.0]);
+    for (name, short, claimed) in [
+        ("0.01 short", 0.01, None),
+        ("four blocks claimed", 0.0, ahead),
+        ("0.01 short, four blocks claimed", 0.01, ahead),
+    ] {
+        let case = &recorded["cases"][format!("wire: {name}")];
+        let places = |rows: &serde_json::Value| -> Option<Vec<f64>> {
+            let mut rows = rows.as_array()?.iter();
+            let row = rows.find(|row| row[1] == "the other player sees it at z")?;
+            let places = row[2].as_array()?.iter();
+            Some(places.map(|z| z.as_f64().unwrap()).collect())
+        };
+        let bds = places(&case["rows"])
+            .or_else(|| places(&case["only"][0]))
+            .expect(name);
+        // One recording begins after the first step, 0.098.
+        let (late, before) = if bds[1] > 0.1 { (1, 0.098) } else { (0, 0.0) };
+        for (input, copy) in walked(short, claimed).iter().enumerate() {
+            let at = f64::from(copy.feet[2]) - 0.5;
+            let wanted = bds[input + 1 - late] + before;
+            // BDS pulls its copy to a place that near; ours takes some of them.
+            let case = format!("{name}, input {input}: {at} for {wanted}");
+            assert!((at - wanted).abs() < 0.015, "{case}");
+            assert!(speed(copy.velocity) < 0.24, "{case}: {:?}", copy.velocity);
+        }
+    }
+    // Whatever it claims, the copy goes the same way to the bit.
+    for short in [0.0, 0.01] {
+        let own = walked(short, None);
+        for claimed in [[0.0, 0.0, 4.0], [0.0; 3], [0.0, 0.0, -4.0], [4.0, 4.0, 0.0]] {
+            assert_eq!(walked(short, Some(claimed)), own, "{short}, {claimed:?}");
+        }
+    }
+}
+
+/// A client that eats walks slower than its keys say, which the copy does not know: it
+/// is followed by the way it went, not by the speed it says, and when it lets go of the
+/// keys the copy comes to rest where it does.
+#[test]
+fn a_slowed_client_and_its_copy_come_to_rest_together() {
+    for claims in [None, Some([0.0, 0.0, 4.0])] {
+        let mut motion = at_rest([0.5, 0.0, 0.5]);
+        let mut client = motion.body;
+        for input in 0..50 {
+            let forward = if input < 30 { 1.0 } else { 0.0 };
+            let eats = Controls {
+                forward: forward * 0.2,
+                ..walk()
+            };
+            step(&mut client, &eats, &FLOOR);
+            let says = Input {
+                feet: client.feet,
+                velocity: claims.unwrap_or(client.velocity),
+                controls: Controls { forward, ..walk() },
+                flags: Flags {
+                    vertical_collision: true,
+                    ..Flags::default()
+                },
+            };
+            let taken = motion.input(&says, &FLOOR, &Situation::default());
+            let apart = distance(motion.body.feet, client.feet);
+            assert_eq!(taken.correction, None, "input {input}");
+            assert!(apart < 1.0e-4, "input {input}: {apart}, {taken:?}");
+        }
+    }
+}
+
 /// Standing in the air is no ground: neither the copy nor the server's own
 /// ground contact (falls, exhaustion) takes it, so it cannot jump there, and it
 /// falls as fast as anyone, no faster either.

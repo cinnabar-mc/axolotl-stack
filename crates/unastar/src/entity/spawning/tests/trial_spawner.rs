@@ -10,7 +10,7 @@ use crate::registry::block::StateValue;
 use crate::server::game::block_actors;
 use crate::server::game::block_update::trial_spawner::{held, hold};
 use crate::server::game::blocks::{block_at, set_block};
-use crate::server::game::scheduled::tick_scheduled_blocks;
+use crate::server::game::chunk_work::tick_chunks;
 use crate::storage::StoredActor;
 use crate::world::ecs::PendingActorRestore;
 use crate::world::rules::GameRules;
@@ -254,10 +254,10 @@ fn a_trial_waits_for_mobs_that_are_not_loaded_yet() {
                 let waiting = PendingActorRestore(std::mem::take(&mut stored));
                 world.entity_mut(chunk).insert(waiting);
             }
-            // The blocks' waits alone: nothing loads or is restored meanwhile.
+            // The chunks' work alone: nothing loads or is restored meanwhile.
             for _ in 0..200 {
                 world.resource_mut::<TickCounter>().current += 1;
-                tick_scheduled_blocks(world);
+                tick_chunks(world);
             }
             assert_eq!(state(&mut server), 2, "{beaten} {missing}");
             assert!(mobs(&mut server).is_empty(), "nobody comes instead");

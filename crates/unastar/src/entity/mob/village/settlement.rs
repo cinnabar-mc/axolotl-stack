@@ -6,7 +6,7 @@
 //! every further place its villagers claim. A place at most [`JOIN`] outside a
 //! village joins it, the nearest one if there are several. A bed farther off
 //! founds a village if the new one's border is more than that from every other
-//! border: 97 blocks from bed to bed sideways, 77 up. A place in between
+//! border: 98 blocks from bed to bed sideways, 77 up. A place in between
 //! belongs to no village until one grows near it or another ends.
 //!
 //! That distance is asked for when a village is founded only: villages that
@@ -20,7 +20,9 @@
 //! golem or cat that unloads stays counted, by its unique id, until it is back
 //! or the village ends: or a village would replace every one it lost sight of.
 //!
-//! The numbers are public accounts of Bedrock (the Minecraft Wiki and the
+//! BDS 1.26.51 saved a first village of 65 x 25 x 65, grew it by just enough for a
+//! bed 64 blocks from the first, and took one 33 outside its bounds in. The other
+//! numbers are public accounts of Bedrock (the Minecraft Wiki and the
 //! `village_bounding_boxes` pack); what a bed in between does is not in them.
 //! [`MAX_SPAN`] and [`MAX_AWAY`] are ours: they bound what one census reads
 //! and what is remembered, whatever players build.
@@ -42,8 +44,9 @@ use crate::world::ecs::{ChunkData, ChunkManager, world_to_chunk_coords};
 /// How far a new village reaches from its first bed.
 const HALF_SIZE: IVec3 = IVec3::new(32, 12, 32);
 /// How far outside a village a place may lie and still join it, and the most
-/// there may be between two borders for no new village to fit.
-const JOIN: IVec3 = IVec3::new(32, 52, 32);
+/// there may be between two borders for no new village to fit. BDS takes in a place
+/// 33 outside; where that ends is still being measured.
+const JOIN: IVec3 = IVec3::new(33, 52, 33);
 /// The widest a village grows.
 const MAX_SPAN: i32 = 256;
 /// No block lies farther out.
@@ -528,53 +531,66 @@ mod tests {
         assert_eq!(size(&villages, id), [65, 25, 65]);
         assert_eq!(settle(&mut villages, bed(20, 70)), None, "inside");
         assert_eq!(size(&villages, id), [65, 25, 65]);
-        // Its border is at 32: 64 is the last place that joins.
+        // BDS grew by just enough for one 64 off, and took one 33 outside in.
         assert_eq!(settle(&mut villages, bed(64, 64)), None);
         assert_eq!(size(&villages, id), [97, 25, 65]);
         assert_eq!(villages.get(id).unwrap().bounds().centre(), bed(16, 64));
         villages.release(bed(64, 64));
         assert_eq!(size(&villages, id), [65, 25, 65]);
+        let last = HALF_SIZE.x + JOIN.x;
+        assert!(last >= 65);
+        assert_eq!(settle(&mut villages, bed(last, 64)), None);
+        assert_eq!(villages.of_place(bed(last, 64)), Some(id));
+        villages.release(bed(last, 64));
+        settle(&mut villages, bed(last + 1, 64));
+        assert_eq!(villages.of_place(bed(last + 1, 64)), None);
     }
 
     #[test]
     fn a_place_joins_the_nearest_village_in_reach() {
         let mut villages = Villages::default();
         let west = settle(&mut villages, bed(0, 64)).unwrap();
-        let east = settle(&mut villages, bed(97, 64)).expect("33 between borders");
+        let apart = 2 * HALF_SIZE.x + JOIN.x + 1;
+        let east = settle(&mut villages, bed(apart, 64)).expect("room between borders");
         assert_ne!(west, east);
-        // Between the borders at 32 and 65.
-        villages.claim(bed(45, 64));
-        villages.claim(bed(60, 64));
-        assert_eq!(villages.of_place(bed(45, 64)), Some(west));
-        assert_eq!(villages.of_place(bed(60, 64)), Some(east));
+        // Between the two borders, nearer to the one and to the other.
+        let (by_west, by_east) = (HALF_SIZE.x + 2, apart - HALF_SIZE.x - 2);
+        villages.claim(bed(by_west, 64));
+        villages.claim(bed(by_east, 64));
+        assert_eq!(villages.of_place(bed(by_west, 64)), Some(west));
+        assert_eq!(villages.of_place(bed(by_east, 64)), Some(east));
         assert_eq!(villages.at(bed(-10, 64)), Some(west));
         assert_eq!(villages.at(bed(-60, 64)), None);
     }
 
-    /// Neither a bed 65 to 96 blocks off nor one 65 to 76 above founds a
-    /// second village; it gets one when the first is gone.
+    /// Neither a bed too far off to join nor one 65 to 76 above founds a second
+    /// village while the two would come too close; it gets one when the first is
+    /// gone.
     #[test]
     fn two_villages_keep_their_distance() {
         let mut villages = Villages::default();
         let first = settle(&mut villages, bed(0, 64)).unwrap();
-        for near in [bed(65, 64), bed(96, 64), bed(0, 129), bed(0, 140)] {
+        let (joins, apart) = (HALF_SIZE.x + JOIN.x, 2 * HALF_SIZE.x + JOIN.x);
+        for near in [bed(joins + 1, 64), bed(apart, 64), bed(0, 129), bed(0, 140)] {
             assert_eq!(settle(&mut villages, near), None, "{near}");
             assert_eq!(villages.of_place(near), None, "{near}");
             villages.release(near);
         }
         assert!(settle(&mut villages, bed(0, 141)).is_some(), "53 above");
-        assert_eq!(settle(&mut villages, bed(80, 64)), None);
+        let off = joins + 10;
+        assert_eq!(settle(&mut villages, bed(off, 64)), None);
         villages.release(bed(0, 64));
         villages.forget_empty();
         assert!(villages.get(first).is_none());
-        let second = villages.found(bed(80, 64)).expect("room now");
-        assert_eq!(villages.of_place(bed(80, 64)), Some(second));
+        let second = villages.found(bed(off, 64)).expect("room now");
+        assert_eq!(villages.of_place(bed(off, 64)), Some(second));
         // A job site founds nothing, but joins what came near it.
-        villages.claim(bed(160, 64));
-        assert_eq!(villages.of_place(bed(160, 64)), None);
-        villages.claim(bed(130, 64));
-        villages.join(bed(160, 64));
-        assert_eq!(villages.of_place(bed(160, 64)), Some(second));
+        let far = off + joins + 10;
+        villages.claim(bed(far, 64));
+        assert_eq!(villages.of_place(bed(far, 64)), None);
+        villages.claim(bed(off + joins - 10, 64));
+        villages.join(bed(far, 64));
+        assert_eq!(villages.of_place(bed(far, 64)), Some(second));
     }
 
     /// Where two villages overlap a claimed bed counts for its owner's and a
@@ -584,7 +600,7 @@ mod tests {
         let at = |x, z| IVec3::new(x, 64, z);
         let mut villages = Villages::default();
         let west = settle(&mut villages, at(0, 0)).unwrap();
-        let east = settle(&mut villages, at(97, 60)).unwrap();
+        let east = settle(&mut villages, at(2 * HALF_SIZE.x + JOIN.x + 1, 60)).unwrap();
         // The west village grows below the east one.
         villages.claim(at(64, -10));
         villages.claim(at(80, -20));

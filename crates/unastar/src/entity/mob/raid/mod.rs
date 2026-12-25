@@ -139,8 +139,10 @@ const ROOM: DVec3 = DVec3::new(2.0, 2.4, 2.0);
 /// A wave without a place tries again after this many ticks, so many times.
 const RETRY_TICKS: u32 = 20;
 const TRIES: u32 = 5;
-/// How far from the middle of the village the bar is seen.
-const BAR_REACH: IVec3 = IVec3::new(64, 44, 64);
+/// How far from the middle of the village the bar is seen: a box, 64 to each side
+/// and 42 up (`measured/technical/raid_watchers.json`). Nobody looked how far down:
+/// as far as up here.
+const BAR_REACH: IVec3 = IVec3::new(64, 42, 64);
 /// The most raids at a time and heroes of one: limits of ours.
 const MOST_RAIDS: usize = 64;
 const MOST_HEROES: usize = 64;
@@ -831,7 +833,7 @@ impl Raid {
             .filter(|(_, eyes)| {
                 let feet = eyes.0 - DVec3::Y * PLAYER_EYE_HEIGHT;
                 let block = feet.floor().as_ivec3();
-                (block - centre).abs().cmple(BAR_REACH).all() || self.bounds.contains(block)
+                (block - centre).abs().cmple(BAR_REACH).all()
             })
             .map(|(player, _)| player)
             .collect();

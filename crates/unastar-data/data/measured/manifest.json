@@ -8079,6 +8079,11 @@
      "sha256": "6709531311d85c1e6072a8d4f10ce8a3c40fc35bc32c0fa20eaa115129508be4"
     },
     {
+     "path": "technical/cure.json",
+     "rows": 3,
+     "sha256": "41b3c030882fcc7dc26f68d0727efd50ff1327e47119272bf0805cd2411573a9"
+    },
+    {
      "path": "technical/distance.json",
      "rows": 11,
      "sha256": "658e853fda2cd6891aaec8cf706ebb57b322ec61efe9cdd7b864ca52a68ea32b"
@@ -8189,6 +8194,11 @@
      "sha256": "c41ecda704143b2728cb812b449bda67c3b1985fdea4d601395cb9f219bc096a"
     },
     {
+     "path": "technical/raid_heroes.json",
+     "rows": 1,
+     "sha256": "4705e9a05aad24e2a149ee460ea9afe80fa83b55aca5dc6c276ba951b3aab30c"
+    },
+    {
      "path": "technical/raid_join.json",
      "rows": 2,
      "sha256": "6779afe54be36a94d9bc40eb2adc3b38a5e0f3fb02c1dec7bd46efa72cfffaa9"
@@ -8202,6 +8212,11 @@
      "path": "technical/raid_restart.json",
      "rows": 3,
      "sha256": "2e6e4fbbf77b2224436d1983d4da39375a19fb71e8e33d0f1a6ad7a43d20a8b0"
+    },
+    {
+     "path": "technical/raid_watchers.json",
+     "rows": 2,
+     "sha256": "ea9ea899c258ea487bc60834b187e8065c9c16952bc1f681954c5cba3f7cbe6f"
     },
     {
      "path": "technical/random_ticks.json",
@@ -8277,10 +8292,20 @@
      "path": "technical/village_player.json",
      "rows": 12,
      "sha256": "94dee211d4aebc46356179d4a4034455f3220d9f3e3f02b808e033957f685cdb"
+    },
+    {
+     "path": "technical/locked_offers.json",
+     "rows": 3,
+     "sha256": "6cce8300c6a4edcaf776b8942933f2ee534da28fe9a43e202e3858cd62237872"
+    },
+    {
+     "path": "technical/trade_left.json",
+     "rows": 1,
+     "sha256": "720dd7e270f14151ee4304f158056bd7671abde1ca6d1f70ab9b98539cc42cdc"
     }
    ],
    "harness": "tools/bds-sweep (technical.py) at 503409deefc465ca36591e7fabdc32f3082be19a",
-   "method": "areas: the same in ticking areas without a player, in each dimension // away: a place with every kind of timed work whose player leaves at tick 130 (to 9 or 60 chunks away, or not at all) and is back at 330 // beacons: a player pays through the beacon's screen for every power on 1 to 4 layers of iron, a second one stands at the edge of its reach; the beam covered and free; effects read every tick // boat_reports: a client that reports its boat 0.05 to 2 blocks from the server's place, at rest and rowing, on water and stone; and the corrections it gets // boat_spots: a boat summoned at 44 spots of a block, beside walls and above the floor // boats: a client rows a boat on water, land, stone and three ices by keys and paddles, 80 inputs each: place, speed and yaw by the number of inputs (boat_model.py), the vehicle corrections of two trials // border: a hopper line, a minecart, an item and a flying machine crossing out of the chunks that tick at x 16; the far side joins at tick 350 // carts: empty and ridden minecarts over powered, unpowered and detector rails, slopes, a curve, off the end, over an edge and pushed, tick by tick // chunks: the order of command blocks in 5 x 5 chunks of a ticking area, each tick // chunks_player: the same in 7 x 7 chunks around a player, who moves two chunks at tick 80 // claims: a player walks a hundred inputs and reports every place 0.01 short, a speed of four blocks forward, both, a lag growing by 0.01 an input, and the speed while standing: its place and speed on BDS, its corrections, and what a second player is sent // conduits: a conduit in a tank with 15 to 42 blocks of frame of each kind, a player in its water and one dry or in the rain, a player in a puddle at the edge of its reach, mobs in the water around it; effects, health and blows read every tick // crafts: one player asks for the same craft (two gold ingots into 18 nuggets) in one request, two requests and two packets, pays or takes too little, swaps with an empty slot, and leaves things in the grid and on the cursor: what it carries every tick // distance: the first tick each kind of work showed in a chunk, by its distance from the player (simulation distance 4) // entities: the order of command block minecarts, while others are made, killed, moved and leave the area // fire_ages_3: forty fires each on grass, stone and netherrack at random tick speed 3: every change of their age // flyers: a one-way flying machine in six directions, slime and honey, both phases // frost: a player with boots of Frost Walker 0, I and II walks 40 ticks over a pool, by day, by night and under a roof, random tick speed 0; a letter a cell for the ice and its age, every tick it changes // hoppers: hoppers over, under, beside and facing containers, blocks and minecarts, locked at ten phases // melting_1: frosted ice over water at random tick speed 1, at noon: a field of 11 by 11 and 36 single blocks under the sky, under a stone roof and under one of sea lanterns: how many are in each stage, each tick it changes // melting_20: frosted ice over water at random tick speed 20, at noon, as melting_1 // melting_night: frosted ice over water at random tick speed 20, at midnight, as melting_1 // order: seven instruments at different points of a tick (script, tick function, command blocks in three chunks, command block minecarts) note the first tick they see each change; values are the script's tick counter // order_burn: at random tick speed 100 a fire on netherrack beside wool, which a piston starts to carry off in the tick the wool was set in, or one or two later, 96 times each, and 96 fires beside wool without a piston: the wool's cell, the one ahead of it and the fire, each tick // order_campfire: raw beef laid by hand on sixteen campfires, three rounds; a piston over each breaks it in the tick its food is done, or one before or after: [fire, shift, ticks since the click, what is in its cell] and the food that lies there with the ticks since the click // order_fire: eight fires, four on grass and four on netherrack, at random tick speed 1; each of eight instruments (script, tick function, command blocks in the fire's chunk and in the ones west and east, command block carts) notes the first tick in which it sees another age // order_player: the same instruments watch what a player places, breaks, drops and opens // order_redstone: the same instruments watch redstone components; each gives a circuit its input on both phases of the clock // order_rest: who goes first of two works of one chunk due in one tick, four or sixteen repeats in chunks of their own: water against dying coral, water against sand that lost its ground, a record that ends against the hopper below, a hopper that empties a chest against the piston that carries it off // order_ticks: still water woken for the tick a cell beside it is cleared by a piston (block actor) or by TNT a circuit lights // races: two pistons pushing a stone and a dirt into one gap in the same tick, by axis, building order and power order // raid_away: the group raid_normal while its only player is 600 blocks off for 1200 ticks from 60 ticks after the second wave came // raid_bell: the same village without a raid: the player rings the bell at 400 and at 1800, a pillager that cannot move stands 24 blocks away from 1400 to 2300: the villagers' places once a second, the bell // raid_easy: the group raid_normal on easy difficulty // raid_hard: the group raid_normal on hard difficulty // raid_join: the group raid_normal while a vindicator, a pillager, a ravager, a witch and a zombie that cannot move, summoned 20 ticks after the first wave, stand 14 blocks from the bell, and a vindicator 70 blocks off; they are killed 900 ticks after the last wave // raid_normal: a raid on normal difficulty in a village of three beds, three villagers and a bell; half of every wave is killed 160 ticks after it came, the rest 40 later: raiders with their places as they come, the villagers' places once a second, the bell, the player's effects, fireworks; raid: the boss bar, horn, bell and effects the player's client is sent, in its inputs from Bad Omen on // raid_restart: the group raid_normal over a stop of the server 13 ticks after the second wave came: the first session, the last tick it printed, and the second session of the same world // random_ticks: what 16 x 16 bare farmland lost in moisture (and cells turned to dirt) in 100 ticks at speed 40, by the chunk's highest sub-chunk and the field's own // ravager: a ravager against a player with and without a shield up and with its back turned, stunned among mobs, and its roar among cows at growing distances: health every tick, places of who is thrown, and all the attacked player's client was sent (seen: flags as +N and -N, sounds, events, pushes, the wear of the shield); the places of player and ravager are left out // restart: the same place as away, the server stopped at tick 63 of the first session and started again // riders: mobs put on mounts with the ride component: the seat, whether the mount took them, their feet against the mount's; wire: the seat a viewer is sent (actor data key 56) // rights: commands of two clients without an XUID after /op, permission requests, /deop, leaving and coming back; scheduled functions of an operator that is deopped or gone // shape: the chunks that tick around a player as rows dz: first..last dx, at six simulation distances (one session each), from the middle and the corner of its chunk and one chunk further // side_light: a stone hall 21 deep with one open end at noon, six openings: the signal of a daylight detector and the sky light at each block from the opening, and which of wheat, red mushrooms and saplings stand there, before and after 60 ticks at random tick speed 400 // tnt_carts: TNT minecarts dropped from 1 to 10 blocks, driven into obsidian, over an activator rail, in fire and lava, hurt, killed and beside an explosion // trading: a fletcher and one customer: every trade screen (UpdateTrade data) and every answer to a request, what the customer carries, its experience // trample: a ravager that stands still beside, over and under blocks of each kind, 0.02 off their cells (touched), 0.4 (stood in) or 0.9 (stood deep in) inside them, at growing distances from leaves, and pushed along: how many of the 40 around it are left, what lies there; three of them are in its reach. Mushrooms, vines, canes, cacti and the like fall by themselves // trample_off: the group trample with mobGriefing off // vehicle_hits: a survival player hits boats and minecarts by hand, sword and axe at several paces, and in creative: when they break, what drops // vehicle_spawns: where /summon puts boats, minecarts, a pig and an armor stand, and what /kill leaves of them // vehicle_sums: blows of known strength at known ticks on every boat and minecart, without a player: at which blow one breaks // village_player: whether a villager with a bed and a fletching table beside it takes the trade (profession 4), by how far away the player stands; four villages a session",
+   "method": "areas: the same in ticking areas without a player, in each dimension // away: a place with every kind of timed work whose player leaves at tick 130 (to 9 or 60 chunks away, or not at all) and is back at 330 // beacons: a player pays through the beacon's screen for every power on 1 to 4 layers of iron, a second one stands at the edge of its reach; the beam covered and free; effects read every tick // boat_reports: a client that reports its boat 0.05 to 2 blocks from the server's place, at rest and rowing, on water and stone; and the corrections it gets // boat_spots: a boat summoned at 44 spots of a block, beside walls and above the floor // boats: a client rows a boat on water, land, stone and three ices by keys and paddles, 80 inputs each: place, speed and yaw by the number of inputs (boat_model.py), the vehicle corrections of two trials // border: a hopper line, a minecart, an item and a flying machine crossing out of the chunks that tick at x 16; the far side joins at tick 350 // carts: empty and ridden minecarts over powered, unpowered and detector rails, slopes, a curve, off the end, over an edge and pushed, tick by tick // chunks: the order of command blocks in 5 x 5 chunks of a ticking area, each tick // chunks_player: the same in 7 x 7 chunks around a player, who moves two chunks at tick 80 // claims: a player walks a hundred inputs and reports every place 0.01 short, a speed of four blocks forward, both, a lag growing by 0.01 an input, and the speed while standing: its place and speed on BDS, its corrections, and what a second player is sent // conduits: a conduit in a tank with 15 to 42 blocks of frame of each kind, a player in its water and one dry or in the rain, a player in a puddle at the edge of its reach, mobs in the water around it; effects, health and blows read every tick // crafts: one player asks for the same craft (two gold ingots into 18 nuggets) in one request, two requests and two packets, pays or takes too little, swaps with an empty slot, and leaves things in the grid and on the cursor: what it carries every tick // distance: the first tick each kind of work showed in a chunk, by its distance from the player (simulation distance 4) // entities: the order of command block minecarts, while others are made, killed, moved and leave the area // fire_ages_3: forty fires each on grass, stone and netherrack at random tick speed 3: every change of their age // flyers: a one-way flying machine in six directions, slime and honey, both phases // frost: a player with boots of Frost Walker 0, I and II walks 40 ticks over a pool, by day, by night and under a roof, random tick speed 0; a letter a cell for the ice and its age, every tick it changes // hoppers: hoppers over, under, beside and facing containers, blocks and minecarts, locked at ten phases // melting_1: frosted ice over water at random tick speed 1, at noon: a field of 11 by 11 and 36 single blocks under the sky, under a stone roof and under one of sea lanterns: how many are in each stage, each tick it changes // melting_20: frosted ice over water at random tick speed 20, at noon, as melting_1 // melting_night: frosted ice over water at random tick speed 20, at midnight, as melting_1 // order: seven instruments at different points of a tick (script, tick function, command blocks in three chunks, command block minecarts) note the first tick they see each change; values are the script's tick counter // order_burn: at random tick speed 100 a fire on netherrack beside wool, which a piston starts to carry off in the tick the wool was set in, or one or two later, 96 times each, and 96 fires beside wool without a piston: the wool's cell, the one ahead of it and the fire, each tick // order_campfire: raw beef laid by hand on sixteen campfires, three rounds; a piston over each breaks it in the tick its food is done, or one before or after: [fire, shift, ticks since the click, what is in its cell] and the food that lies there with the ticks since the click // order_fire: eight fires, four on grass and four on netherrack, at random tick speed 1; each of eight instruments (script, tick function, command blocks in the fire's chunk and in the ones west and east, command block carts) notes the first tick in which it sees another age // order_player: the same instruments watch what a player places, breaks, drops and opens // order_redstone: the same instruments watch redstone components; each gives a circuit its input on both phases of the clock // order_rest: who goes first of two works of one chunk due in one tick, four or sixteen repeats in chunks of their own: water against dying coral, water against sand that lost its ground, a record that ends against the hopper below, a hopper that empties a chest against the piston that carries it off // order_ticks: still water woken for the tick a cell beside it is cleared by a piston (block actor) or by TNT a circuit lights // races: two pistons pushing a stone and a dirt into one gap in the same tick, by axis, building order and power order // raid_away: the group raid_normal while its only player is 600 blocks off for 1200 ticks from 60 ticks after the second wave came // raid_bell: the same village without a raid: the player rings the bell at 400 and at 1800, a pillager that cannot move stands 24 blocks away from 1400 to 2300: the villagers' places once a second, the bell // raid_easy: the group raid_normal on easy difficulty // raid_hard: the group raid_normal on hard difficulty // raid_join: the group raid_normal while a vindicator, a pillager, a ravager, a witch and a zombie that cannot move, summoned 20 ticks after the first wave, stand 14 blocks from the bell, and a vindicator 70 blocks off; they are killed 900 ticks after the last wave // raid_normal: a raid on normal difficulty in a village of three beds, three villagers and a bell; half of every wave is killed 160 ticks after it came, the rest 40 later: raiders with their places as they come, the villagers' places once a second, the bell, the player's effects, fireworks; raid: the boss bar, horn, bell and effects the player's client is sent, in its inputs from Bad Omen on // raid_restart: the group raid_normal over a stop of the server 13 ticks after the second wave came: the first session, the last tick it printed, and the second session of the same world // random_ticks: what 16 x 16 bare farmland lost in moisture (and cells turned to dirt) in 100 ticks at speed 40, by the chunk's highest sub-chunk and the field's own // ravager: a ravager against a player with and without a shield up and with its back turned, stunned among mobs, and its roar among cows at growing distances: health every tick, places of who is thrown, and all the attacked player's client was sent (seen: flags as +N and -N, sounds, events, pushes, the wear of the shield); the places of player and ravager are left out // restart: the same place as away, the server stopped at tick 63 of the first session and started again // riders: mobs put on mounts with the ride component: the seat, whether the mount took them, their feet against the mount's; wire: the seat a viewer is sent (actor data key 56) // rights: commands of two clients without an XUID after /op, permission requests, /deop, leaving and coming back; scheduled functions of an operator that is deopped or gone // shape: the chunks that tick around a player as rows dz: first..last dx, at six simulation distances (one session each), from the middle and the corner of its chunk and one chunk further // side_light: a stone hall 21 deep with one open end at noon, six openings: the signal of a daylight detector and the sky light at each block from the opening, and which of wheat, red mushrooms and saplings stand there, before and after 60 ticks at random tick speed 400 // tnt_carts: TNT minecarts dropped from 1 to 10 blocks, driven into obsidian, over an activator rail, in fire and lava, hurt, killed and beside an explosion // trading: a fletcher and one customer: every trade screen (UpdateTrade data) and every answer to a request, what the customer carries, its experience // trample: a ravager that stands still beside, over and under blocks of each kind, 0.02 off their cells (touched), 0.4 (stood in) or 0.9 (stood deep in) inside them, at growing distances from leaves, and pushed along: how many of the 40 around it are left, what lies there; three of them are in its reach. Mushrooms, vines, canes, cacti and the like fall by themselves // trample_off: the group trample with mobGriefing off // vehicle_hits: a survival player hits boats and minecarts by hand, sword and axe at several paces, and in creative: when they break, what drops // vehicle_spawns: where /summon puts boats, minecarts, a pig and an armor stand, and what /kill leaves of them // vehicle_sums: blows of known strength at known ticks on every boat and minecart, without a player: at which blow one breaks // village_player: whether a villager with a bed and a fletching table beside it takes the trade (profession 4), by how far away the player stands; four villages a session // locked_offers: a fresh fletcher of the first tier is asked for the offers 0, 2 to 6 and 8 of all its tiers, paid in full: what the player carries, both trade screens whole and every answer // trade_left: 64 sticks laid into the first trade slot of a fletcher's screen that is then closed, left 44 blocks behind, whose villager dies, whose player dies (keepInventory on): what the player carries, and whether they can be taken back from the next trade screen",
    "source": "bds_sweep",
    "sweeps": [
     {
@@ -8746,6 +8771,69 @@
     {
      "dir": "raid_restart-20261225T104421Z",
      "items": 3
+    },
+    {
+     "dir": "cure-20261225T112930Z",
+     "items": 3
+    },
+    {
+     "dir": "cure-20261225T114300Z",
+     "items": 3
+    },
+    {
+     "dir": "raid_heroes-20261225T150326Z",
+     "items": 1
+    },
+    {
+     "dir": "raid_heroes-20261225T150820Z",
+     "items": 1
+    },
+    {
+     "dir": "raid_watchers-20261225T143329Z",
+     "items": 2
+    },
+    {
+     "dir": "raid_watchers-20261225T143715Z",
+     "items": 2
+    },
+    {
+     "dir": "locked_offers-20261225T112241Z",
+     "items": 3
+    },
+    {
+     "dir": "locked_offers-20261225T112311Z",
+     "items": 3
+    },
+    {
+     "dir": "trade_left-20261225T112043Z",
+     "items": 1
+    },
+    {
+     "dir": "trade_left-20261225T112127Z",
+     "items": 1
+    }
+   ]
+  },
+  "technical_tnt_race": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "technical/tnt_race.json",
+     "rows": 4,
+     "sha256": "9f18e6582fdad2fbd1d97357f466bbded8bfb422c625c9ef2b9db6f9528a7d68"
+    }
+   ],
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at 99a2c3ffbeb958a4162b40752c40c566c5054a76",
+   "method": "TNT beside a block of redstone or a lever turned on by script, broken by a client in survival or creative at nearly the same time: how many ticks after the power its block was gone, and what was there then (tnt_race.js)",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "tnt_race-20261225T151314Z",
+     "items": 4
+    },
+    {
+     "dir": "tnt_race-20261225T151732Z",
+     "items": 4
     }
    ]
   }

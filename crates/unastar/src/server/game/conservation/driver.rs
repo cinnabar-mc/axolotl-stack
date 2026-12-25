@@ -62,7 +62,8 @@ struct Facts {
     beacons: i64,
     /// TNT that was lit.
     lit: i64,
-    /// Blocks broken that drop nothing by hand, and what trades cost.
+    /// Blocks broken that drop nothing by hand, what trades cost, and what a craft in
+    /// the grid made and nobody took.
     lost: Amounts,
     /// What trades gave.
     won: Amounts,

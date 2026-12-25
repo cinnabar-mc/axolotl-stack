@@ -156,14 +156,14 @@ const NEVER: Due = (u64::MAX, u64::MAX);
 
 /// Positions waiting for a tick, by the chunk whose turn they come in.
 #[derive(Debug, Default)]
-pub(crate) struct Waits {
+pub(crate) struct ChunkWaits {
     due: HashMap<Column, BTreeMap<Due, IVec3>>,
     /// How many wait in each chunk that is not loaded, and in all of them.
     away: HashMap<Column, usize>,
     away_total: usize,
 }
 
-impl Waits {
+impl ChunkWaits {
     pub(crate) fn add(&mut self, pos: IVec3, at: u64) {
         /// How many waits began, of every kind.
         static BEGAN: AtomicU64 = AtomicU64::new(0);
