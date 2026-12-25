@@ -16,8 +16,9 @@ use serde_json::Value;
 use jolyne::valentine::types::EnumsRewindType;
 
 use super::*;
-use crate::entity::components::{PlayerInput, PlayerState};
+use crate::entity::components::{Hunger, PlayerInput, PlayerState};
 use crate::entity::player_life::authority::{Judgement, PlayerMotion, Trust};
+use crate::server::game::item_use::ItemUsing;
 use EnumsPlayerAuthInputPacketPayloadInputData as Flag;
 use unastar_rules::movement::authority::Verdict;
 
@@ -546,9 +547,21 @@ fn a_slower_client_is_taken() {
             forward,
             ..Default::default()
         };
+        let player = h.player;
+        if sprint_key {
+            h.world().get_mut::<Hunger>(player).unwrap().food_level = 6;
+        }
         let (mut sent, mut slowed) = (0, 0);
         for tick in 1..=30 {
             let mut input = h.predict(&mut client, &controls, tick);
+            if !sprint_key {
+                // Its hands are empty, so a tick ends the use.
+                h.world().entity_mut(player).insert(ItemUsing {
+                    slot: 0,
+                    item: 0,
+                    since: 0,
+                });
+            }
             // The keys as pressed: the slowdown is the client's own.
             input.move_vector.y = 1.0;
             if sprint_key {
@@ -574,6 +587,64 @@ fn a_slower_client_is_taken() {
             "{case}: copy at {}, client at {client_feet}",
             copy_feet(&mut h)
         );
+    }
+}
+
+/// A client that walks as told and lies about it, a hundredth of a block short of where
+/// its keys lead, four blocks of speed, or both: the server's copy goes on as BDS's
+/// (`measured/technical/claims.json`), at its own speed and without a correction.
+#[test]
+fn a_claimed_speed_is_not_taken() {
+    let fixture: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../unastar-data/data/measured/technical/claims.json"
+    ))
+    .unwrap();
+    for (name, short, claims) in [
+        ("0.01 short", 0.01, false),
+        ("four blocks claimed", 0.0, true),
+        ("0.01 short, four blocks claimed", 0.01, true),
+    ] {
+        let case = &fixture["cases"][format!("wire: {name}")];
+        let places = |rows: &serde_json::Value| -> Option<Vec<f64>> {
+            let mut rows = rows.as_array()?.iter();
+            let row = rows.find(|row| row[1] == "the other player sees it at z")?;
+            let places = row[2].as_array()?.iter();
+            Some(places.map(|z| z.as_f64().unwrap()).collect())
+        };
+        let bds = places(&case["rows"])
+            .or_else(|| places(&case["only"][0]))
+            .expect(name);
+        let mut h = harness_sized(Difficulty::Easy, 4, 4);
+        let start = h.feet();
+        h.put(start);
+        let mut client = unastar_rules::movement::Body::at(start.as_vec3().to_array());
+        client.on_ground = true;
+        let controls = unastar_rules::movement::Controls {
+            forward: 1.0,
+            ..Default::default()
+        };
+        // One recording begins after the first step, 0.098.
+        let (late, before) = if bds[1] > 0.1 { (1, 0.098) } else { (0, 0.0) };
+        for tick in 1..=60 {
+            let mut input = h.predict(&mut client, &controls, tick);
+            input.position.z -= short;
+            if claims {
+                input.pos_delta.z = 4.0;
+            }
+            h.route(input);
+            h.tick();
+            assert!(corrections(h.drain()).is_empty(), "{name}, input {tick}");
+            let at = copy_feet(&mut h).z - start.z;
+            let wanted = bds[tick as usize - late] + before;
+            // BDS pulls its copy to a place that near; ours takes some of them.
+            assert!(
+                (at - wanted).abs() < 0.015,
+                "{name}, input {tick}: {at} for {wanted}"
+            );
+            let player = h.player;
+            let velocity = h.world().get::<PlayerMotion>(player).unwrap().body.velocity;
+            assert!(velocity[2] < 0.22, "{name}, input {tick}: {velocity:?}");
+        }
     }
 }
 

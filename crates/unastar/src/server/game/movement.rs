@@ -34,7 +34,7 @@ use super::packet_queues::{
 use crate::ecs::events::ServerEvent;
 use crate::entity::components::transform::{Position, Rotation};
 use crate::entity::components::{
-    ArmourInventory, Effects, GameMode, PlayerInput, PlayerSession, PlayerState,
+    ArmourInventory, Effects, GameMode, Hunger, PlayerInput, PlayerSession, PlayerState,
 };
 use crate::entity::mob::environment::exposure::Freezing;
 use crate::entity::player_life::authority::{
@@ -63,6 +63,8 @@ pub(crate) struct Condition {
     freezing: Option<&'static Freezing>,
     /// An elytra, movement enchantments.
     armour: Option<&'static ArmourInventory>,
+    using: Has<super::item_use::ItemUsing>,
+    hunger: Option<&'static Hunger>,
 }
 
 /// The player state the movement packets write.
@@ -545,6 +547,7 @@ fn situation_of(condition: &ConditionItem<'_, '_>, flying: bool) -> Situation {
         glide: condition.armour.is_some_and(has_elytra),
         effects: movement_effects_of(condition.effects, condition.freezing),
         gear: movement_gear_of(condition.armour),
+        slower: condition.using || condition.hunger.is_some_and(|hunger| !hunger.can_sprint()),
     }
 }
 

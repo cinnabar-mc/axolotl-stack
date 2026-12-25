@@ -32,8 +32,10 @@
 //! the rules in question can take it (`authority::follow`) and judges the
 //! input as any other. A client that is only slower than the copy's own
 //! simulation of an input (an item in use, a sprint its food level forbids:
-//! slowdowns the simulation does not model)
-//! is taken too, except while a knockback must play out. A teleport is
+//! slowdowns the simulation does not model) is taken where it is, except while
+//! a knockback must play out. The speed it claims (`pos_delta`) is not read, as BDS
+//! never reads it (`technical/claims.json`), but for those two slowdowns, and then
+//! only up to the copy's own. A teleport is
 //! enforced whatever the trust. A client must never be corrected where BDS
 //! would not correct it. The movement differential (`tools/movement-diff`)
 //! decides what the simulation covers: what it matches BDS on bit for bit is
@@ -292,7 +294,8 @@ pub enum Trust {
     Crawl,
     /// Only slower than the copy's own simulation of the input, which does
     /// not model every slowdown (an item in use, a sprint the food level
-    /// forbids): no farther, level with it, so never an advantage.
+    /// forbids): no farther, level with it and at no more speed, so never an
+    /// advantage.
     Slowed,
     /// The first input after joining or respawning, close to the spawn
     /// point: the copy starts where the client does.
@@ -390,6 +393,9 @@ pub struct Situation {
     pub glide: bool,
     pub effects: MovementEffects,
     pub gear: MovementGear,
+    /// It uses an item, or its food level forbids a sprint: its client may be slower
+    /// than the simulation, which knows neither.
+    pub slower: bool,
 }
 
 /// A player's movement effects as the simulation reads them (the one place
@@ -834,7 +840,15 @@ impl PlayerMotion {
         let height = self.body.pose().height();
         let free = |feet| !authority::inside_blocks(terrain, feet, height);
         if driven && free(claim) && self.slowed(start, claim) {
-            return self.trusted(input, claim, Trust::Slowed, situation.glide);
+            let own = self.body.velocity;
+            let outcome = self.trusted(input, claim, Trust::Slowed, situation.glide);
+            // Slower, whatever speed it claims.
+            self.body.velocity = if situation.slower {
+                no_faster(self.body.velocity, own)
+            } else {
+                own
+            };
+            return outcome;
         }
         let verdict = self.authority.judge(&mut self.body, claim, moved, free);
         let correction = (verdict == Verdict::Correct).then(|| {
@@ -926,6 +940,17 @@ impl PlayerMotion {
             judgement: Judgement::Trusted(trust),
         }
     }
+}
+
+/// `claimed`, at most as fast along the ground as `own` and with its rise.
+fn no_faster(claimed: [f32; 3], own: [f32; 3]) -> [f32; 3] {
+    let speed = |velocity: [f32; 3]| velocity[0].hypot(velocity[2]);
+    let share = if speed(claimed) > speed(own) {
+        speed(own) / speed(claimed)
+    } else {
+        1.0
+    };
+    [claimed[0] * share, own[1], claimed[2] * share]
 }
 
 /// BDS's correction: the copy's eye position, its velocity after the input
