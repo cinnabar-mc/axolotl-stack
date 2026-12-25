@@ -6,7 +6,7 @@
 use glam::IVec3;
 use serde_json::Value;
 
-use super::{Change, Skip, bds_trace, offset, replay, rows, running_server, state};
+use super::{Change, Skip, bds_trace, id, offset, replay, rows, running_server, state};
 use crate::entity::systems::BlockSource;
 use crate::server::game::blocks::{set_block, write_block};
 
@@ -186,4 +186,50 @@ fn falling_powder_stops_where_bds_does() {
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     assert!(compared > 30, "{compared} rows");
+}
+
+/// Powder that hardens in the water it falls into becomes its block as any
+/// falling block does: named with its actor, without a sound.
+#[test]
+fn powder_that_hardens_in_water_lands_like_any_block() {
+    use jolyne::valentine::McpePacketData;
+    let (mut server, mut rx) = running_server();
+    server.tick();
+    let world = server.ecs.world_mut();
+    let pool = IVec3::new(5, 64, 5);
+    // Two sources side by side, so that the powder has water beside it.
+    for at in [pool, pool + IVec3::X] {
+        set_block(world, at, id("minecraft:water"), false);
+    }
+    let powder = id("minecraft:white_concrete_powder");
+    set_block(world, pool + IVec3::Y * 4, powder, false);
+    while rx.try_recv().is_ok() {}
+    let concrete = id("minecraft:white_concrete");
+    let mut landed = 0;
+    for _ in 0..60 {
+        server.tick();
+        while let Ok(packet) = rx.try_recv() {
+            match packet.data {
+                McpePacketData::UpdateBlockSyncedPacket(one) => {
+                    landed += usize::from(one.actor_sync_message == 2);
+                }
+                McpePacketData::UpdateSubChunkBlocksPacket(many) => {
+                    landed += many
+                        .blocks_changed
+                        .blocks_changed_standards
+                        .iter()
+                        .filter(|block| block.sync_message_message == 2)
+                        .count();
+                }
+                McpePacketData::LevelSoundEventPacket(sound) => {
+                    assert_ne!(&*sound.sound_event, "place");
+                }
+                _ => {}
+            }
+        }
+    }
+    let world = server.ecs.world();
+    let stands = (0..3).any(|up| world.block_at(pool + IVec3::Y * up) == Some(concrete));
+    assert!(stands, "no concrete in the pool");
+    assert_eq!(landed, 1);
 }

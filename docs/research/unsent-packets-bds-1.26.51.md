@@ -15,7 +15,7 @@ trigger the packet.
 | `SetPlayerInventoryOptions`, `SetPlayerFurnaceOptions` | 31 and 93, in 31 joins | Only to a player that played before, one for the inventory and one per kind of furnace. 272 first joins have none. The player's saved record holds the same choices | built |
 | `TickingAreasLoadStatus` | 3 joins | Waiting, then done 2 ms later, to the first player after a start of a world with preloading areas | built |
 | `ShowCredits` | 2 | Leaving the End | #219 |
-| `OnScreenTextureAnimation` | 2 | With raid omen (36, after its `MobEffect`) and hero of the village (29, before its `MobEffect`); not with bad omen | for the raids lane (#204) |
+| `OnScreenTextureAnimation` | 2 | With raid omen (36, after its `MobEffect`) and hero of the village (29, before its `MobEffect`); not with bad omen | built with the raids (`entity/mob/raid`) |
 
 ## No server does anything with it
 
@@ -56,3 +56,22 @@ are in [verification-backlog.md](verification-backlog.md), session N1.
 - `SpawnParticleEffect` never came, a breeze's wind charges included.
 - `Animate` with the source `interact` goes to a player whose trade screen opens.
 - The join's `SetSpawnPosition` names the point `/spawnpoint` set, with no bed; without a point every coordinate is `i32::MIN`.
+- No block change goes out twice: of 290,000 none was sent both alone and in a batch. The blocks come first in a tick, then items and other
+  actors, then sounds, then block actors; ours follows that where many blocks change at once (`blocks/together.rs`).
+- Collected experience is `LevelEvent` 1051 at the orb, ahead of the attributes; every fifth level sounds `levelup` with
+  `min(level, 30) / 5 * 2^21 - 1` as its data.
+
+## What split screen needs (`SubClientLogin`)
+
+A second player of one console logs in over the first one's connection. Nothing below exists here:
+
+1. **Sub-client ids.** The header of every game packet has a sender and a target sub-client (two bits each). `jolyne` has to keep them when
+   it reads and writes, so that a packet reaches the right player; today a connection is one player.
+2. **A login inside a session.** `SubClientLogin` carries a second signed identity. It needs the checks of the first login (signature, XUID,
+   the account's lease of [decision 0113](../decisions/0113-lease-an-account-to-one-session.md), the skin limits), and a refusal that ends only the sub-client.
+3. **Several players per session.** Sessions map to one entity in the join, the send queue, the budgets and the leave path; limits
+   have to count per connection, or four sub-clients quadruple them.
+4. **Shared chunks.** The players of a connection share a chunk cache, and what BDS sends once or per sub-client was never recorded.
+
+First step: a recording of a real console, or a client of ours that logs in twice, against BDS. It touches the transport, authentication and
+persistence at once, so it is a lane of its own.

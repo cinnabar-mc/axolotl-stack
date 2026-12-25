@@ -1039,15 +1039,16 @@ impl PluginManager {
                     answer,
                     ..
                 } => {
+                    use crate::server::game::forms::Answer;
                     let handle = make_player_handle(plugin.store, *entity);
+                    let answer = match answer {
+                        Answer::Given(json) => wit_types::FormAnswer::Answered(json.clone()),
+                        Answer::Closed => wit_types::FormAnswer::Closed,
+                        Answer::Busy => wit_types::FormAnswer::Busy,
+                    };
                     plugin
                         .bindings
-                        .call_on_form_response(
-                            &mut plugin.store,
-                            handle,
-                            *form_id,
-                            answer.as_deref(),
-                        )
+                        .call_on_form_response(&mut plugin.store, handle, *form_id, &answer)
                         .map(|_| false)
                 }
                 ServerEvent::Timer { id, .. } => plugin
@@ -1287,7 +1288,7 @@ mod tests {
             ("on-timer", "(param \"timer-id\" u64)", "i64", false),
             (
                 "on-form-response",
-                "(param \"player\" (borrow $player)) (param \"form-id\" u32) (param \"answer\" (option string))",
+                "(param \"player\" (borrow $player)) (param \"form-id\" u32) (param \"answer\" $form-answer)",
                 "i32 i32 i32 i32 i32",
                 false,
             ),
@@ -1299,10 +1300,13 @@ mod tests {
                 (type $pos (record (field "x" s32) (field "y" s32) (field "z" s32)))
                 (export "block-pos" (type (eq $pos)))
                 (type $vec (record (field "x" f64) (field "y" f64) (field "z" f64)))
-                (export "vec3" (type (eq $vec)))))
+                (export "vec3" (type (eq $vec)))
+                (type $answer (variant (case "answered" string) (case "closed") (case "busy")))
+                (export "form-answer" (type (eq $answer)))))
             (alias export $types "player" (type $player))
             (alias export $types "block-pos" (type $pos))
             (alias export $types "vec3" (type $vec))
+            (alias export $types "form-answer" (type $form-answer))
             (core func $player-drop (canon resource.drop $player))
             (import "unastar:plugin/host@0.3.0" (instance $host
                 (alias outer $root $pos (type $host-pos))
@@ -1343,7 +1347,7 @@ mod tests {
                     marker + 100
                 )
             } else if name == "on-form-response" {
-                // The form's id and whether it was answered, as a position.
+                // The form's id and the case of its answer, as a position.
                 format!("local.get 1 local.get 2 i32.const 0 i32.const {marker} call $set-block")
             } else if name == "on-timer" || name == "on-unload" {
                 format!("i32.const 0 i32.const 0 i32.const 0 i32.const {marker} call $set-block")
@@ -1501,7 +1505,12 @@ mod tests {
         world.insert_resource(crate::ecs::events::ActionQueue::default());
         let entity = world.spawn_empty().id();
         let mut events = crate::ecs::events::EventBuffer::default();
-        for (form_id, answer) in [(7, Some("true".to_string())), (8, None)] {
+        use crate::server::game::forms::Answer;
+        for (form_id, answer) in [
+            (7, Answer::Given("true".into())),
+            (8, Answer::Closed),
+            (9, Answer::Busy),
+        ] {
             events.push(ServerEvent::FormResponse {
                 entity,
                 plugin_id: PluginId("owner".into()),
@@ -1520,7 +1529,7 @@ mod tests {
                 _ => None,
             })
             .collect();
-        assert_eq!(called, [((7, 1, 0), 1), ((8, 0, 0), 1)]);
+        assert_eq!(called, [((7, 0, 0), 1), ((8, 1, 0), 1), ((9, 2, 0), 1)]);
     }
 
     fn manifest(id: &str, subscriptions: &[crate::ecs::events::EventKind]) -> PluginManifest {

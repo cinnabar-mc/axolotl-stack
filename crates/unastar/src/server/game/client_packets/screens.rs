@@ -3,7 +3,7 @@
 //!
 //! The client says so when it changes; BDS 1.26.51 keeps the choices in the
 //! player's record and tells a player that comes back, never one that is new
-//! (31 joins of returning players and 271 first joins recorded; one is
+//! (31 joins of returning players and 272 first joins recorded; one is
 //! `join/testdata/bds-rejoin.json`).
 
 use bevy_ecs::prelude::{Component, Entity, World};

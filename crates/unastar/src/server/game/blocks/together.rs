@@ -51,7 +51,13 @@ pub(super) fn holds_back(world: &World) -> bool {
 
 /// Notes a change for the viewers: for the end of [`together`], or for the
 /// tick's batch.
-pub(super) fn note(world: &mut World, chunk_entity: Entity, block_pos: IVec3, layer: u8, flags: u32) {
+pub(super) fn note(
+    world: &mut World,
+    chunk_entity: Entity,
+    block_pos: IVec3,
+    layer: u8,
+    flags: u32,
+) {
     let change = BlockBroadcastEvent {
         chunk_entity,
         block_pos,
@@ -164,7 +170,7 @@ mod tests {
                 write_block(world, IVec3::new(0, 60, 0), *blocks::SAND, false);
                 write_block(world, IVec3::new(0, 70, 0), *blocks::STONE, false);
             });
-            assert_eq!(rx.try_recv().map_err(|_| ()).err(), Some(()));
+            assert!(rx.try_recv().is_err(), "nothing before the end");
         });
         assert_eq!(sizes(&mut rx), [4, 1]);
         let left = world

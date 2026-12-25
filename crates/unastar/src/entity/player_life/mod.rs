@@ -46,6 +46,7 @@ pub mod respawn;
 pub mod rules;
 pub mod sleep;
 mod spread;
+pub mod submerged;
 #[cfg(test)]
 mod tests;
 pub mod turtle_helmet;

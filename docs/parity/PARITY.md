@@ -17,8 +17,8 @@ Each domain's first line is its headline: the rows its family table, gap list an
 | [Blocks](#blocks) | 1477 | 0 | 168 | 687 | 455 | 167 | 87.2% |
 | [Items](#items): behaviour sub-rows (food, durability, placement, ...) | 2347 | 30 | 155 | 1198 | 789 | 175 | 91.5% |
 | Items: registered (exists in the registry, no behaviour) | 2076 | 0 | 0 | 2076 | 0 | 0 | 100.0% |
-| [Commands](#commands) | 82 | 0 | 21 | 22 | 38 | 1 | 74.1% |
-| [Protocol](#protocol) | 231 | 26 | 46 | 81 | 43 | 35 | 63.3% |
+| [Commands](#commands) | 82 | 0 | 20 | 23 | 38 | 1 | 75.3% |
+| [Protocol](#protocol) | 231 | 25 | 46 | 80 | 44 | 36 | 63.6% |
 | [World generation](#world-generation) | 1275 | 29 | 206 | 924 | 9 | 107 | 79.9% |
 | [Gameplay systems](#gameplay-systems) | 72 | 4 | 53 | 14 | 1 | 0 | 20.8% |
 
@@ -71,17 +71,17 @@ Add a `[[claim]]` to [claims.toml](claims.toml) in your first pull request for t
 |---|---|---|---:|
 | Item use | lane ITEMS | 2026-10-29 | 185 |
 
-**Commands**: 0 open rows free, 21 claimed.
+**Commands**: 0 open rows free, 20 claimed.
 
 | Claimed area | Claimed by | Since | Open |
 |---|---|---|---:|
-| Commands | lane COMMANDS | 2026-10-29 | 21 |
+| Commands | lane COMMANDS | 2026-10-29 | 20 |
 
-**Protocol**: 72 open rows free, 0 claimed.
+**Protocol**: 71 open rows free, 0 claimed.
 
 | Free family | Open | Missing | Partial |
 |---|---:|---:|---:|
-| clientbound | 45 | 23 | 22 |
+| clientbound | 44 | 22 | 22 |
 | bidirectional | 27 | 3 | 24 |
 
 Nothing in this domain is claimed.
@@ -1483,7 +1483,7 @@ One row per command BDS 1.26.51 advertises in `AvailableCommands`: syntax, permi
 |---|---:|---:|---:|---:|---:|---:|---:|
 | admin | 7 | 0 | 3 | 2 | 2 | 0 | 57.1% |
 | any | 4 | 0 | 0 | 2 | 2 | 0 | 100.0% |
-| gamedirectors | 60 | 0 | 16 | 16 | 28 | 0 | 73.3% |
+| gamedirectors | 60 | 0 | 15 | 17 | 28 | 0 | 75.0% |
 | host | 1 | 0 | 0 | 1 | 0 | 0 | 100.0% |
 | owner | 10 | 0 | 2 | 1 | 6 | 1 | 77.8% |
 
@@ -1492,7 +1492,7 @@ One row per command BDS 1.26.51 advertises in `AvailableCommands`: syntax, permi
 **admin**
 
 - `place`: 63 of the 286 features are placed; jigsaw structures, jigsaw pools, feature rules and the other features answer a not-implemented failure; no bee nests
-- `script`: unastar runs no behaviour-pack scripts: diagnostics stopcapture (which writes and names a capture file on BDS) answers a not-implemented failure
+- `script`: diagnostics stopcapture, which writes and names a capture file on BDS, answers a not-implemented failure; everything else answers as BDS does without add-ons
 - `wsserver`: no websocket connection is made
 
 **gamedirectors**
@@ -1500,9 +1500,9 @@ One row per command BDS 1.26.51 advertises in `AvailableCommands`: syntax, permi
 - `aimassist`: set never applies aim assist: BDS checks the camera type the client reports and unastar learns none, so it always answers unsupportedCameraType (as BDS did for the capture's client)
 - `clone`: the copy of a burning furnace can be up to 80 ticks behind
 - `execute`: unastar runs the overworld only: in nether and in the_end run testfor, setblock, testforblock, fill, clone, summon and if block as BDS answers where nothing is loaded (compared), and answer a not-implemented failure for every other command and for if blocks; @p and selectors without position arguments other than @s and @a are not measured there; a chain is refused past 640 subcommands where BDS 1.26.51 exits (decision 0058), so positioned, align and if block chains of 641 to about 710 that BDS still answers are refused
-- `gametest`: there is no GameTest framework (tests come from behaviour-pack scripts, which unastar does not run): every subcommand answers as BDS does for a world without tests; create answers a not-implemented failure (not measured)
+- `gametest`: create answers a not-implemented failure (what BDS answers is not measured); every other subcommand answers as BDS does without add-ons
 - `locate`: no BDS answer in generated terrain was compared; only the Overworld is searched; a build without Java templates makes and finds only the structures built in code; abandoned camps exist only in the Bedrock-style generator
-- 11 more partial rows with other gaps (see [commands.toml](commands.toml))
+- 10 more partial rows with other gaps (see [commands.toml](commands.toml))
 
 **owner**
 
@@ -1584,19 +1584,19 @@ One row per 1.26.51 packet: inbound packets are handled, outbound packets are se
 
 | Family | Rows | Missing | Partial | Done | Verified | N/A | Done+verified |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| bidirectional | 80 | 3 | 24 | 36 | 4 | 13 | 59.7% |
-| clientbound | 146 | 23 | 22 | 45 | 34 | 22 | 63.7% |
+| bidirectional | 80 | 3 | 24 | 35 | 4 | 14 | 59.1% |
+| clientbound | 146 | 22 | 22 | 45 | 35 | 22 | 64.5% |
 | serverbound | 5 | 0 | 0 | 0 | 5 | 0 | 100.0% |
 
 ### Protocol gaps
 
 **bidirectional**
 
-- `ActorEventPacket`: sent for hurt, death, respawn and mob events; of the events a client sends only its bites while it eats or drinks reach its viewers, whether BDS passes them on is not measured (BDS itself sends an eating player none)
+- `ActorEventPacket`: of the 16 kinds of actor events BDS sent in 377 recordings five are not sent: a witch's magic (24, 8 times), drinking a potion (29, once) or milk (78, once), and the dragon's breath (68) and death (37), which the dragon's lane has; of the events a client sends only its bites while it eats or drinks reach its viewers, whether BDS passes them on is not measured (BDS itself sends an eating player none)
 - `ActorPickRequestPacket`: the survival reach is not measured (the creative 14 blocks is used)
-- `AnimatePacket`: client swings are relayed to nearby players (other client actions are not, as BDS); the server sends critical hits, waking and the swing of a tool used on a block, but not rowing
+- `AnimatePacket`: client swings are relayed to nearby players (other client actions are not, as BDS); the server sends critical hits, waking and the swing of a tool used on a block, of using a mob and of opening a trade; whether somebody watching a rower is sent anything is not measured (the rower is sent nothing)
 - `BlockActorDataPacket`: sent for containers, jukeboxes, crafters, signs and the blocks BDS announces with a default actor; a client's edit is read for the sign it has open only: the actors of command, structure and jigsaw blocks and of beacons are neither sent nor edited
-- `BookEditPacket`: the attribute and full actor-data resend BDS sends on every use of a book on air is not sent (unastar's player actor data does not match BDS's whole list)
+- `BookEditPacket`: the attribute and full actor-data resend BDS sends on every use of a book on air is not sent (unastar's player actor data does not match BDS's whole list); it only repeats what the client has
 - 19 more partial rows with other gaps (see [protocol.toml](protocol.toml))
 - missing: `AutomationClientConnectPacket`, `ShowCreditsPacket`, `SubClientLoginPacket`
 
@@ -1608,7 +1608,7 @@ One row per 1.26.51 packet: inbound packets are handled, outbound packets are se
 - `CameraInstructionPacket`: no spline is ever played: unastar loads no camera splines from packs, so /camera play_spline always fails (as on BDS without any)
 - `CompletedUsingItemPacket`: sent when food is eaten, milk, potions and ominous bottles are drunk and a crossbow finishes loading; the honey bottle and the other consumables are not compared with BDS
 - 17 more partial rows with other gaps (see [protocol.toml](protocol.toml))
-- missing: `AddVolumeEntityPacket`, `AwardAchievementPacket`, `CameraAimAssistActorPriorityPacket`, `ChangeDimensionPacket`, `ChangeMobPropertyPacket`, `ClientboundDataDrivenUICloseScreenPacket`, `ClientboundDataDrivenUIReloadPacket`, `ClientboundDataDrivenUIShowScreenPacket`, `ClientboundDataStorePacket`, `ClientboundTextureShiftPacket`, `ClientboundUpdateSoundDataPacket`, `ContainerRegistryCleanupPacket` and 11 more
+- missing: `AddVolumeEntityPacket`, `AwardAchievementPacket`, `CameraAimAssistActorPriorityPacket`, `ChangeDimensionPacket`, `ChangeMobPropertyPacket`, `ClientboundDataDrivenUICloseScreenPacket`, `ClientboundDataDrivenUIReloadPacket`, `ClientboundDataDrivenUIShowScreenPacket`, `ClientboundDataStorePacket`, `ClientboundTextureShiftPacket`, `ClientboundUpdateSoundDataPacket`, `ContainerRegistryCleanupPacket` and 10 more
 
 ### Protocol provisional values
 
@@ -1626,6 +1626,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a client that may run /gamemode changes its own mode from its settings screen, any other is sent the mode it has: `SetPlayerGameTypePacket`
 - a client's bite (event 57) is relayed with the eaten item as data, network id above 16 bits of data value, as public server software does: `ActorEventPacket`
 - a fraction of a health point is cut off (BDS was recorded at 20): `SetHealthPacket`
+- a head is under water when the eyes are, by the rule of the breath; a move of 8 blocks in a tick is a teleport: `LevelSoundEventPacket`
 - a landing sounds from a fall of 0.8 blocks on (the shortest one captured is 0.84): `LevelSoundEventPacket`
 - a list over 64 emotes is dropped: `EmoteListPacket`
 - a login batch over 3.5 MiB, an auth JSON over 64 KiB, a skin geometry over 512 KiB or nested over 64 levels, and any other text field over 64 KiB refuse the login: `LoginPacket`
@@ -1664,6 +1665,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - creative players may switch flying and spectators may start it; every other request is answered with the abilities the player has (BDS's answer is not measured): `RequestAbilityPacket`
 - each opened dialogue runs its opening commands, one button and its closing commands once: `NpcRequestPacket`
 - edits take from the budget of relayed packets: `CommandBlockUpdatePacket`
+- every fifth level is heard with the number of BDS (recorded for 5, 10 and 30): `LevelSoundEventPacket`
 - every player that joins while an area with preload loads is told; BDS told the first one after a start: `TickingAreasLoadStatusPacket`
 - everyone else online gets the change, with empty skin names: `PlayerSkinPacket`
 - horse armour is sent in the body field, to viewers that do not know it yet and on every change: `MobArmorEquipmentPacket`
@@ -1694,6 +1696,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - the icon changes at 128, 230 and 332 blocks (recorded either side: 118.9 and 129.8, 228.7 and 231.3, 304 and 361): `LocatorBarPacket`
 - the last one of a player in a tick counts: `LecternUpdatePacket`
 - the motif names (public server software; the resource pack has the newer ones): `AddPaintingPacket`
+- the omen sounds were recorded once: `LevelSoundEventPacket`
 - the page counts from 0; the total the client sends is ignored: `LecternUpdatePacket`
 - the server closes a screen it sent once a button was pressed: `NpcDialoguePacket`
 - the skin is written as BDS writes a login's (never trusted, no PlayFab id, geometry rewritten): `PlayerSkinPacket`
@@ -1922,6 +1925,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a furnace recipe named for the grid or the book is refused (BDS not asked): `crafting.crafting_grid`
 - a furnace that breaks gives the experience hoppers left in it and that of its output (Java Edition): `player.experience`
 - a hanging column falls when it loses its hold; its tip deals 6 a block after the first, or its length if longer, at most 40 (Java Edition): `world.falling_blocks`
+- a head is under water when the eyes are, by the rule of the breath; a move of 8 blocks in a tick is a teleport: `interface.sounds_particles`
 - a hit that absorption takes whole hurt all the same: its sound, its enchantments and the wear of weapon and armour follow, and it costs the victim food, and an arrow is used up instead of bouncing: `player.combat`
 - a hook that gets into deeper water than the capture's three blocks, or is cast under water, comes up to the surface at once, 16 blocks at most: `player.fishing`
 - a landing sounds from a fall of 0.8 blocks on (the shortest one captured is 0.84): `interface.sounds_particles`
@@ -2011,6 +2015,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - enchant_randomly takes every enchantment the item can have as equally likely, at any of its levels, and treasure only when the table says so: `crafting.loot_tables`
 - every 60 to 120 seconds of the night a player outdoors at sea level or higher, awake for the 3 days of the player definition, may draw 1 to 4 phantoms 20 to 34 blocks above it: Java Edition's rule: `mobs.patrols_and_phantoms`
 - every block that gives a pickaxe experience gives it to a command or an explosion too, a creeper's included (measured: diamond ore under /setblock destroy and TNT): `player.experience`
+- every fifth level is heard with the number of BDS (recorded for 5, 10 and 30): `interface.sounds_particles`
 - every player who killed a raider gets Hero of the Village I for 40 minutes: `mobs.raids`
 - everything about lecterns (minecraft:lectern in blocks.toml): `player.books`
 - experience is half the removed enchantments' lowest enchanting costs plus a draw below that half; two captured grinds of Sharpness III paid 16 and 18: `crafting.grindstone`
@@ -2084,6 +2089,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - the map recipes of the cartography table (UUIDs and what each makes: public reference): an empty map copies, paper zooms out, a glass pane locks, a compass marks players: `crafting.stonecutter_loom_cartography`
 - the map_<id> record follows minecraft.wiki; an item whose id has no map stays blank: `player.maps`
 - the odds of a neighbour burning (its burn odds in 300 sideways, 250 up and down), of leaving fire, and of spreading are the wiki's formulas over BDS's measured odds: `world.fire`
+- the omen sounds were recorded once: `interface.sounds_particles`
 - the payment slot takes only lapis lazuli: `crafting.enchanting`
 - the price rules of minecraft:villager_v2/economy_trade_table: `crafting.trading`
 - the pull: 0.8 (0.2 upwards) per block past the hard distance, 0.3 of it unless the mob moves away, plus 0.11 of the speed difference, at most 5 blocks of stretch; the bouncy spring 0.4 times the squared direction: Java Edition 1.21: `mobs.leads`

@@ -12,6 +12,7 @@ use super::{Circuit, Redstone};
 use crate::entity::systems::BlockSource;
 use crate::registry::BlockRegistry;
 use crate::server::game::block_update::support::Face;
+use crate::server::game::blocks::together::{apart, tell, together};
 use crate::server::game::types::BlockRegistryResource;
 use crate::world::ecs::ChunkData;
 

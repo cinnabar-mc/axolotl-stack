@@ -6,9 +6,12 @@
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
 use jolyne::valentine::McpePacketData;
-use jolyne::valentine::types::EnumsBossEventUpdateType as BarEvent;
+use jolyne::valentine::types::{
+    EnumsBossEventUpdateType as BarEvent, EnumsMobEffectPacketPayloadEvent as MobEffectEvent,
+};
 use unastar_data::actor_components::body::ActorDamageCause;
 use uuid::Uuid;
+use valentine::bedrock::codec::BedrockCodec;
 
 use super::drowned::summon;
 use super::facets::{Arena, SURFACE};
@@ -73,6 +76,79 @@ fn has(a: &mut Arena, name: &str) -> bool {
         .is_some_and(|effects| effects.has(effect(name)))
 }
 
+/// An effect a player was sent (event, effect, level, particles, ticks), or the
+/// picture of one (its effect).
+#[derive(Debug, Clone, PartialEq)]
+enum Shown {
+    Effect(MobEffectEvent, i32, i32, bool, i32),
+    Picture(u32),
+}
+
+fn shown(packet: &McpePacketData) -> Option<Shown> {
+    match packet {
+        McpePacketData::MobEffectPacket(effect) => Some(Shown::Effect(
+            effect.event_id,
+            effect.effect_id,
+            effect.effect_amplifier,
+            effect.show_particles,
+            effect.effect_duration_ticks,
+        )),
+        McpePacketData::OnScreenTextureAnimationPacket(picture) => {
+            Some(Shown::Picture(picture.effect_id))
+        }
+        _ => None,
+    }
+}
+
+/// What BDS sent about `effect`, from its `raid/testdata/bds-raid-omens.json`:
+/// up to its removal.
+fn recorded(effect: EffectType) -> Vec<Shown> {
+    #[derive(serde::Deserialize)]
+    struct Recording {
+        packets: Vec<(String, String)>,
+    }
+    let recording: Recording =
+        serde_json::from_str(include_str!("../raid/testdata/bds-raid-omens.json")).unwrap();
+    recording
+        .packets
+        .iter()
+        .filter_map(|(name, hex)| {
+            let bytes: Vec<u8> = (0..hex.len())
+                .step_by(2)
+                .map(|at| u8::from_str_radix(&hex[at..at + 2], 16).unwrap())
+                .collect();
+            let id = bytes.iter().position(|byte| byte & 0x80 == 0).unwrap() + 1;
+            let mut payload = &bytes[id..];
+            let packet = if name == "MobEffectPacket" {
+                McpePacketData::MobEffectPacket(BedrockCodec::decode(&mut payload, ()).unwrap())
+            } else {
+                McpePacketData::OnScreenTextureAnimationPacket(
+                    BedrockCodec::decode(&mut payload, ()).unwrap(),
+                )
+            };
+            shown(&packet)
+        })
+        .filter(|shown| about(shown, effect))
+        .collect()
+}
+
+/// Whether `shown` gives or pictures `effect`.
+fn about(shown: &Shown, effect: EffectType) -> bool {
+    match shown {
+        Shown::Effect(event, id, ..) => *event == MobEffectEvent::Add && *id == i32::from(effect.0),
+        Shown::Picture(id) => *id == u32::from(effect.0),
+    }
+}
+
+/// What the player was sent about `effect` in `packets`.
+fn sent(packets: &[McpePacketData], effect: EffectType) -> Vec<Shown> {
+    packets
+        .iter()
+        .filter_map(shown)
+        .filter(|shown| about(shown, effect))
+        .collect()
+}
+
 /// Bad Omen turns into Raid Omen in a village, and a raid begins where that
 /// runs out. Outside it stays, and milk keeps the raid away.
 #[test]
@@ -87,8 +163,30 @@ fn bad_omen_brings_a_raid_to_a_village() {
         a.move_player(feet);
         let omen = ActiveEffect::new(2, 120_000);
         effects::give(a.world(), player, effect("bad_omen"), omen);
+        a.packets();
         a.ticks(3);
         let looms = feet == GROUND;
+        let raid_omen = effect("raid_omen");
+        let packets = a.packets();
+        let heard: Vec<&str> = packets
+            .iter()
+            .filter_map(|packet| match packet {
+                McpePacketData::LevelSoundEventPacket(sound) => Some(&*sound.sound_event),
+                _ => None,
+            })
+            .filter(|sound| sound.starts_with("apply_effect"))
+            .collect();
+        let omens = ["apply_effect.bad_omen", "apply_effect.raid_omen"];
+        assert_eq!(heard, omens[..if looms { 2 } else { 0 }]);
+        let told = sent(&packets, raid_omen);
+        assert_eq!(
+            told,
+            if looms {
+                recorded(raid_omen)
+            } else {
+                Vec::new()
+            }
+        );
         assert_eq!(has(&mut a, "raid_omen"), looms);
         assert_eq!(has(&mut a, "bad_omen"), !looms);
         a.ticks(u64::from(RAID_OMEN_TICKS) / 2);
@@ -145,9 +243,11 @@ fn a_village_that_beats_every_wave_has_a_hero() {
     }
     a.ticks(250);
     assert_eq!(phase(&mut a, village), None, "it is over");
+    let packets = a.packets();
+    let hero = effect("village_hero");
+    assert_eq!(sent(&packets, hero), recorded(hero));
     // The whole bar once a second, and nothing that takes it away.
-    let bar: Vec<_> = a
-        .packets()
+    let bar: Vec<_> = packets
         .into_iter()
         .filter_map(|packet| match packet {
             McpePacketData::BossEventPacket(packet) => Some(packet),

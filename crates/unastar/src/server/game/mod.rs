@@ -1118,6 +1118,7 @@ impl GameServer {
                 attributes::sync_player_attributes,
                 crate::entity::player_life::breath::breathe,
                 crate::entity::player_life::actor_data::sync_breath,
+                crate::entity::player_life::submerged::hear_heads,
             )
                 .chain()
                 .in_set(EntityLogicSet)

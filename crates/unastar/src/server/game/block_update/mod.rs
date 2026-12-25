@@ -311,8 +311,7 @@ impl UpdateTarget for Live<'_> {
         self.popped.push(pos);
         self.falling_spike = Some((pos - IVec3::Y, above + 1));
         let impact = is_tip.then(|| Impact::of_spike(above + 1, pos));
-        super::blocks::write_block(self.world, pos, *AIR, false);
-        super::falling::spawn_falling(self.world, pos, state, impact);
+        super::falling::let_go(self.world, pos, state, impact);
     }
 }
 

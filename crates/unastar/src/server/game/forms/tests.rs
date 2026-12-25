@@ -51,7 +51,7 @@ impl Shown {
     }
 
     /// The ids and answers the plugin hears.
-    fn heard(&mut self) -> Vec<(u32, Option<String>)> {
+    fn heard(&mut self) -> Vec<(u32, Answer)> {
         self.world
             .resource_mut::<EventBuffer>()
             .drain()
@@ -95,7 +95,7 @@ fn an_answer_counts_once_and_only_for_an_open_form() {
     // Clients end their JSON with a line break.
     shown.answer(id, Some("1\n"));
     shown.answer(id, Some("0"));
-    assert_eq!(shown.heard(), [(id, Some("1".into()))]);
+    assert_eq!(shown.heard(), [(id, Answer::Given("1".into()))]);
 }
 
 /// What does not answer the form is a closed form to the plugin.
@@ -138,11 +138,39 @@ fn answers_the_form_does_not_offer_never_reach_the_plugin() {
         shown.answer(id, Some(answer));
         let heard = shown.heard();
         assert_eq!(heard.len(), 1, "{answer:.40}");
-        assert_eq!(heard[0].1.is_some(), *passes, "{answer:.40}");
+        assert_eq!(
+            matches!(heard[0].1, Answer::Given(_)),
+            *passes,
+            "{answer:.40}"
+        );
     }
     let id = shown.show(&modal);
     shown.answer(id, None);
-    assert_eq!(shown.heard(), [(id, None)]);
+    assert_eq!(shown.heard(), [(id, Answer::Closed)]);
+}
+
+/// A client that shows another screen says so: the plugin can show the form
+/// again. An answer beside that claim counts for itself.
+#[test]
+fn a_busy_client_is_not_a_player_who_closed_the_form() {
+    let mut shown = player();
+    let mut respond = |json: Option<&str>, reason| {
+        let form_id = shown.show(&buttons(1));
+        let response = ModalFormResponsePacket {
+            form_id,
+            json_response: json.map(Into::into),
+            form_cancel_reason: reason,
+        };
+        GameServer::route_owned_packet(&mut shown.world, shown.player, 1, response.into());
+        shown.heard().remove(0).1
+    };
+    let busy = Some(EnumsModalFormCancelReason::Userbusy);
+    assert_eq!(respond(None, busy), Answer::Busy);
+    assert_eq!(respond(None, None), Answer::Closed);
+    let other = Some(EnumsModalFormCancelReason::Unknown(9));
+    assert_eq!(respond(None, other), Answer::Closed);
+    assert_eq!(respond(Some("7"), busy), Answer::Closed);
+    assert_eq!(respond(Some("0"), busy), Answer::Given("0".into()));
 }
 
 /// A client that never answers holds no more than [`MAX_OPEN`] forms, and one
@@ -151,14 +179,14 @@ fn answers_the_form_does_not_offer_never_reach_the_plugin() {
 fn unanswered_forms_are_bounded_and_close_together() {
     let mut shown = player();
     let ids: Vec<u32> = (0..=MAX_OPEN).map(|_| shown.show(&buttons(1))).collect();
-    assert_eq!(shown.heard(), [(ids[0], None)]);
+    assert_eq!(shown.heard(), [(ids[0], Answer::Closed)]);
     while shown.rx.try_recv().is_ok() {}
 
     let close = PluginAction::CloseForms {
         entity: shown.player,
     };
     queue_actions(&mut shown.world, vec![close.clone(), close]);
-    let closed: Vec<(u32, Option<String>)> = ids[1..].iter().map(|&id| (id, None)).collect();
+    let closed: Vec<(u32, Answer)> = ids[1..].iter().map(|&id| (id, Answer::Closed)).collect();
     assert_eq!(shown.heard(), closed);
     let sent: Vec<McpePacket> = std::iter::from_fn(|| shown.rx.try_recv().ok()).collect();
     assert_eq!(sent.len(), 1, "nothing is open the second time");
@@ -169,7 +197,7 @@ fn unanswered_forms_are_bounded_and_close_together() {
 
     drop(std::mem::replace(&mut shown.rx, mpsc::channel(1).1));
     let id = shown.show(&buttons(1));
-    assert_eq!(shown.heard(), [(id, None)]);
+    assert_eq!(shown.heard(), [(id, Answer::Closed)]);
 }
 
 #[test]

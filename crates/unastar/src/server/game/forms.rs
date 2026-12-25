@@ -13,6 +13,7 @@ use std::fmt;
 use std::sync::Arc;
 
 use bevy_ecs::prelude::{Component, Entity, Resource, World};
+use jolyne::valentine::types::EnumsModalFormCancelReason;
 use jolyne::valentine::{
     ClientboundCloseFormPacket, McpePacket, ModalFormRequestPacket, ModalFormResponsePacket,
 };
@@ -177,8 +178,21 @@ struct OpenForm {
 #[derive(Component, Debug, Default)]
 pub struct OpenForms(Vec<OpenForm>);
 
+/// What became of a form.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Answer {
+    /// The JSON of an answer the form offers.
+    Given(String),
+    /// The player closed it, another form or the server did, or the client
+    /// sent what does not answer it.
+    Closed,
+    /// The client showed another screen (its chat, an inventory) and never
+    /// showed the form.
+    Busy,
+}
+
 /// Tells the plugin of `form` what became of it.
-fn tell(world: &mut World, player: Entity, form: OpenForm, answer: Option<String>) {
+fn tell(world: &mut World, player: Entity, form: OpenForm, answer: Answer) {
     if let Some(mut events) = world.get_resource_mut::<EventBuffer>() {
         events.push(ServerEvent::FormResponse {
             entity: player,
@@ -205,7 +219,7 @@ pub(crate) fn show(world: &mut World, player: Entity, plugin: PluginId, id: u32,
         questions: form.questions.clone(),
     };
     if !sent {
-        tell(world, player, open, None);
+        tell(world, player, open, Answer::Closed);
         return;
     }
     let oldest = {
@@ -217,7 +231,7 @@ pub(crate) fn show(world: &mut World, player: Entity, plugin: PluginId, id: u32,
         oldest
     };
     if let Some(oldest) = oldest {
-        tell(world, player, oldest, None);
+        tell(world, player, oldest, Answer::Closed);
     }
 }
 
@@ -235,7 +249,7 @@ pub(crate) fn close(world: &mut World, player: Entity) {
         let _ = session.send(McpePacket::from(ClientboundCloseFormPacket {}));
     }
     for form in forms {
-        tell(world, player, form, None);
+        tell(world, player, form, Answer::Closed);
     }
 }
 
@@ -251,6 +265,8 @@ pub fn answered(world: &mut World, player: Entity, response: &ModalFormResponseP
     }) else {
         return;
     };
+    let busy = response.json_response.is_none()
+        && response.form_cancel_reason == Some(EnumsModalFormCancelReason::Userbusy);
     let answer = response
         .json_response
         .as_ref()
@@ -258,7 +274,8 @@ pub fn answered(world: &mut World, player: Entity, response: &ModalFormResponseP
         .filter(|json| json.len() <= MAX_ANSWER_BYTES)
         .and_then(|json| serde_json::from_slice::<Value>(json).ok())
         .filter(|answer| form.questions.are_answered_by(answer))
-        .map(|answer| answer.to_string());
+        .map(|answer| Answer::Given(answer.to_string()))
+        .unwrap_or(if busy { Answer::Busy } else { Answer::Closed });
     tell(world, player, form, answer);
 }
 

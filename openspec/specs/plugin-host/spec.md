@@ -10,7 +10,7 @@ The plugin API SHALL be the WIT package `unastar:plugin@0.3.0`, world `unastar-p
 
 #### Scenario: Exported functions
 - **WHEN** the world is inspected
-- **THEN** it exports exactly `on-load`, `on-unload`, `on-tick(tick-id: u64)`, `on-player-join(player, username)`, `on-player-quit(player)`, `on-player-move(player, old-position, new-position)`, `on-player-jump(player)`, `on-player-toggle-sneak(player, is-sneaking)`, `on-player-toggle-sprint(player, is-sprinting)`, `on-player-held-slot-change(player, old-slot, new-slot)`, `on-player-start-break(player, position, face)`, `on-player-item-use(player)`, `on-player-swing(player)`, `on-timer(timer-id: u64)` and `on-form-response(player, form-id: u32, answer: option<string>)`
+- **THEN** it exports exactly `on-load`, `on-unload`, `on-tick(tick-id: u64)`, `on-player-join(player, username)`, `on-player-quit(player)`, `on-player-move(player, old-position, new-position)`, `on-player-jump(player)`, `on-player-toggle-sneak(player, is-sneaking)`, `on-player-toggle-sprint(player, is-sprinting)`, `on-player-held-slot-change(player, old-slot, new-slot)`, `on-player-start-break(player, position, face)`, `on-player-item-use(player)`, `on-player-swing(player)`, `on-timer(timer-id: u64)` and `on-form-response(player, form-id: u32, answer: form-answer)`
 - **AND** the cancellable exports `on-player-chat(player, message)`, `on-block-break(player, position, block-id)`, `on-block-place(player, position, block-id)` and `on-player-interact-block(player, position, face)`, each returning `bool`
 
 #### Scenario: Imported host surface
@@ -158,11 +158,15 @@ Evidence: crates/unastar/src/plugin/manager.rs (`HostPlayer` and `host::Host` im
 Evidence: crates/unastar/src/server/game/forms.rs, crates/unastar/src/server/game/forms/tests.rs, crates/unastar/src/plugin/manager.rs (`show_form`)
 
 ### Requirement: Form answers are checked
-The host MUST call `on-form-response` exactly once for a form while its player is online, on the plugin that showed it and no other, with the answer's JSON, or with none when the form was closed. An answer MUST reach the plugin only when it answers that form: a button it has, a number inside a slider, one of its options, a text of at most 4,096 characters, one value for each line. Any other answer counts as closed.
+The host MUST call `on-form-response` exactly once for a form while its player is online, on the plugin that showed it and no other, with `answered` and the JSON, `closed`, or `busy` when the client had another screen open and never showed the form. An answer MUST reach the plugin only when it answers that form: a button it has, a number inside a slider, one of its options, a text of at most 4,096 characters, one value for each line. Any other answer counts as closed.
 
 #### Scenario: A button the form does not have
 - **WHEN** a client answers a form of two buttons with `2`
-- **THEN** the plugin's `on-form-response` is called with no answer
+- **THEN** the plugin's `on-form-response` is called with `closed`
+
+#### Scenario: The client has its chat open
+- **WHEN** a client refuses a form because the player is in another screen
+- **THEN** the plugin's `on-form-response` is called with `busy`, and it can show the form again
 
 #### Scenario: An answer nobody asked for
 - **WHEN** a client answers a form it does not have open, or answers one twice

@@ -42,6 +42,7 @@ use crate::entity::mob::ai::{target_feet, wire_actor_id};
 use crate::entity::mob::components::village::{EconomyTradeConfig, TradeWithPlayerGoal};
 use crate::entity::mob::components::village_life::ReceiveLoveGoal;
 use crate::entity::mob::events::MobFacts;
+use crate::entity::mob::interaction::interact::swing_arm;
 use crate::entity::mob::net::sound::{body_centre, play_level_sound};
 use crate::entity::mob::persistence::mark_exchanged;
 use crate::entity::mob::state::{Dead, LastHurt, Persistent};
@@ -148,6 +149,8 @@ pub(crate) fn open(world: &mut World, player: Entity, mob: Entity) -> bool {
         && let Some(session) = world.get::<PlayerSession>(player)
     {
         let _ = session.send(McpePacket::from(packet));
+        // BDS 1.26.51 swings the customer's arm once the offers are out.
+        swing_arm(world, player, "interact");
     }
     true
 }
