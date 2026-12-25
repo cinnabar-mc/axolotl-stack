@@ -1495,8 +1495,14 @@ pub const SWIM_LIFT_REACH: f64 = 0.25;
 pub const SWIM_SEARCH_TICKS: u64 = 4;
 /// ... and waits this long after a search that found nothing.
 pub const SWIM_RETRY_TICKS: u64 = 20;
-/// Upward speed of a fish flopping on land; provisional: Java Edition's fish.
-pub const FLOP_JUMP: f64 = 0.4;
+/// Upward speed of a fish, a dolphin or a guardian that hops out of the water
+/// (BDS 1.26.51, `mobs/census.json`).
+pub const FLOP_JUMP: f64 = 0.5;
+/// A tadpole's.
+pub const TADPOLE_FLOP_JUMP: f64 = 0.8;
+/// The speed a fish, tadpole or dolphin loses out of the water each tick on top
+/// of what its physics takes; fish have no gravity and no drag of their own.
+pub const BEACHED_PULL: f64 = 0.1;
 /// Largest sideways speed a flop adds on each axis; provisional: as above.
 pub const FLOP_DRIFT: f64 = 0.05;
 /// A swimmer looks for its school again every this many ticks, on its own turn.
@@ -1540,9 +1546,8 @@ pub const ELDER_BEAM_TICKS: u32 = 60;
 pub const BEAM_REST_TICKS: u64 = 40;
 /// What the spikes of a guardian do to whoever hits it by hand; the wiki's.
 pub const SPIKES_DAMAGE: f32 = 2.0;
-/// The sideways and the upward speed of a guardian's hop on land; Java
-/// Edition's.
-pub const GUARDIAN_HOP: (f64, f64) = (0.4, 0.5);
+/// The sideways speed of a guardian's hop on land; Java Edition's.
+pub const GUARDIAN_HOP_DRIFT: f64 = 0.4;
 /// The elder's curse: Mining Fatigue III for five minutes, on every player
 /// within this many blocks that does not have it, looked for this often (the
 /// wiki: at once, for players that lost it too).

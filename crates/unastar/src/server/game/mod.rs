@@ -120,7 +120,6 @@ pub(crate) use items::{PICKUP_REACH, item_descriptor, player_box};
 pub(crate) use items::{saved_stack, send_slot, world_stack};
 pub(crate) use join::{resend_inventory_contents, send_inventory_contents};
 use jolyne::WorldTemplate;
-use jolyne::valentine::EnumsGameType;
 use jolyne::valentine::types::{BlockPos, Vec3};
 pub(crate) use loot::{LootContext, LootLevel, biome_tags_at};
 pub(crate) use movement::InputPace;
@@ -520,8 +519,6 @@ impl GameServer {
             .settings
             .spawn_settings
             .dimension = config.world.dimension;
-        world_template.start_game_template.game_type = EnumsGameType::Survival;
-        world_template.start_game_template.settings.game_type = EnumsGameType::Survival;
         world_template
             .start_game_template
             .enable_item_stack_net_manager = true;
@@ -535,6 +532,11 @@ impl GameServer {
             .start_game_template
             .network_permissions
             .server_auth_sound_enabled = true;
+        join::as_bds(&mut world_template.start_game_template);
+        world_template
+            .start_game_template
+            .settings
+            .server_chunk_tick_range = config.simulation_distance;
         content.advertise(&mut world_template);
         world_template
             .start_game_template
@@ -756,6 +758,11 @@ impl GameServer {
         ecs.world_mut()
             .init_resource::<crate::entity::mob::village::settlement::Villages>();
         register_chunk_systems(ecs.schedule_mut());
+        // What players stand on beside blocks, once for all inputs of the tick.
+        ecs.world_mut()
+            .init_resource::<crate::entity::solid::Solids>();
+        ecs.schedule_mut()
+            .add_systems(crate::entity::solid::collect.before(PacketApplySet));
         ecs.schedule_mut().add_systems(
             (exchange::repeat_old_view, exchange::repeat_view)
                 .in_set(crate::ecs::ChunkSet)

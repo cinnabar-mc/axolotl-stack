@@ -1054,7 +1054,8 @@ squid classes swim in strokes instead (`mob::ai::swim_squid`). The pufferfish
 puffs up through `minecraft:entity_sensor` (`mob::life::entity_sensor`) and
 poisons through `minecraft:mob_effect` (`mob::ai::effect_aura`). A water bucket
 used on a fish keeps its saved record in the item and gives the same fish back
-(`item_use::fish_bucket`). Schools, squids and flopping are not measured on BDS;
+(`item_use::fish_bucket`). How swimmers hop and fall out of the water is BDS's
+(`measured/mobs/census.json`); schools and how squids swim are not measured;
 `docs/research/mob-runtime-constants.md` lists the provisional values.
 
 The dolphin, axolotl, turtle and frog live on both sides of the shore. With

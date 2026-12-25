@@ -37,7 +37,7 @@ use super::impulse::{self, Impulse};
 use super::{
     Aabb, BASE_GROUND_FRICTION, BlockKind, Body, CLIMB_SPEED, CURRENT, Changes, Controls,
     Enchantments, GRAVITY, IMPULSE_SCALE, JUMP_DELAY, JUMP_VELOCITY, LiquidKind, Pose, STEP_HEIGHT,
-    Terrain, VERTICAL_DRAG, WIDTH, clip_all, collisions, rest, slack,
+    Solid, Terrain, VERTICAL_DRAG, WIDTH, clip_all, collisions, rest, slack,
 };
 
 /// One input as a client sends it.
@@ -130,6 +130,11 @@ const LATE: u8 = 20;
 /// The inputs after a knockback a client did not show in time in which each new one
 /// is played at once: ten seconds, then it may be late again.
 const DEAF: u8 = 200;
+
+/// The moves by something else ([`Motion::moved`]) a client can be behind by: one a tick
+/// for as long as it may be late, by two things at once (a lid and a piston). One that
+/// sends nothing meanwhile counts as having gone the older ones.
+const MOST_MOVES: usize = 2 * LATE as usize;
 
 /// The knockbacks a client can be behind by: a hurt player is safe for ten inputs,
 /// so two, and one more by something else.
@@ -278,6 +283,9 @@ pub struct Motion {
     held_press: bool,
     /// A glide of the copy ended since [`Motion::take_closed`] was asked.
     closed: bool,
+    /// Where the server moved the copy to ([`Motion::moved`]) and its client may not
+    /// have gone yet, the oldest first, each with the inputs left in which it may show.
+    moves: Vec<([f32; 3], u8)>,
 }
 
 /// The copy as it would be without the last knockback, for a client that has not
@@ -399,8 +407,22 @@ fn stands(terrain: &impl Terrain, feet: [f32; 3], height: f32, treads_snow: bool
         .offset([0.0, -TINY, 0.0])
         .inflate([-slack(feet[0]), 0.0, -slack(feet[2])]);
     let top_under = |b: &Aabb| b.intersects(&under) && (b.max[1] - feet[1]).abs() <= TINY;
-    snow || (collisions(terrain, &under).iter().any(top_under)
+    snow || (super::obstacles(terrain, feet[1], &under)
+        .iter()
+        .any(top_under)
         && !authority::inside_blocks(terrain, feet, height))
+}
+
+/// Whether a client at `feet` would be in an actor or the head of a piston that the copy
+/// is not in: one it stands on or beside. A place a little into it is not taken, or the
+/// copy would fall through what carries it.
+fn enters(terrain: &impl Terrain, copy: &Body, feet: [f32; 3]) -> bool {
+    let within = feet.map(|v| -slack(v));
+    let own = copy.aabb();
+    let there = Aabb::from_feet(feet, WIDTH, copy.pose().height()).inflate(within);
+    super::obstacles(terrain, own.min[1], &there)
+        .iter()
+        .any(|solid| solid.intersects(&there) && !own.inflate(within).intersects(solid))
 }
 
 /// The terrain to a player in leather boots, `feet` high: the powder snow under
@@ -439,6 +461,10 @@ impl<T: Terrain> Terrain for Booted<'_, T> {
     fn confirmed(&self, pos: [i32; 3]) -> bool {
         self.terrain.confirmed(pos)
     }
+
+    fn actors(&self, area: &Aabb, out: &mut Vec<Solid>) {
+        self.terrain.actors(area, out);
+    }
 }
 
 /// Whether the block at `at` is powder snow.
@@ -446,18 +472,24 @@ fn snow_at(terrain: &impl Terrain, at: [f32; 3]) -> bool {
     terrain.block(at.map(|v| v.floor() as i32)).kind == BlockKind::PowderSnow
 }
 
-/// Whether a player at `feet` crawls: a block is in its standing box but
-/// not in its low one (BDS 1.26.51: stone, glass and oak leaves at eye
-/// height). `None` while the blocks there are not loaded.
-pub fn crawl_space(terrain: &impl Terrain, feet: [f32; 3]) -> Option<bool> {
+/// The highest pose there is room for at `feet`: a player crawls while a block is in
+/// its ducking box but not in its low one (BDS 1.26.51: stone, glass and oak leaves at
+/// eye height), and ducks while one is only in its standing box (`top_slab_at_head` of
+/// `corpus-closing.json`). In a block at its feet it stands. `None` while the blocks
+/// there are not loaded.
+pub fn room_at(terrain: &impl Terrain, feet: [f32; 3]) -> Option<Pose> {
     let standing = Aabb::from_feet(feet, WIDTH, Pose::Standing.height());
     if !terrain.loaded(&standing) {
         return None;
     }
-    Some(
-        authority::inside_blocks(terrain, feet, Pose::Standing.height())
-            && !authority::inside_blocks(terrain, feet, Pose::Low.height()),
-    )
+    let inside = |pose: Pose| authority::inside_blocks(terrain, feet, pose.height());
+    Some(if !inside(Pose::Standing) || inside(Pose::Low) {
+        Pose::Standing
+    } else if inside(Pose::Sneaking) {
+        Pose::Low
+    } else {
+        Pose::Sneaking
+    })
 }
 
 /// How far past the copy's own simulation of an input a client's state is
@@ -528,6 +560,7 @@ impl Motion {
             settling: true,
             held_press: false,
             closed: false,
+            moves: Vec::new(),
         }
     }
 
@@ -570,6 +603,7 @@ impl Motion {
         self.unheard = None;
         self.spare = 0.0;
         self.held_press = false;
+        self.moves.clear();
     }
 
     /// Whether a glide of the copy ended since this was last asked, once a server tick:
@@ -623,6 +657,64 @@ impl Motion {
         }
     }
 
+    /// Something moved the player by `by` in the server's own tick, as far as there was
+    /// room for it: a piston, the lid of a shulker box. BDS moves its own copy of it,
+    /// whatever the client reports (1.26.51, `corpus-moved.json`), and slime has it fly
+    /// on at `thrown`, whatever its speed was (`walk_up_slime`, `carry_slime_plain`).
+    ///
+    /// Its client sees that later and goes there by itself. Until it can have, a place
+    /// it reports counts as if it had: from the way that is still to come. That is all
+    /// it may be behind by: what the copy does after it by its own speed, a flight or a
+    /// fall, is judged like any other move, as BDS judges it.
+    pub fn moved(&mut self, by: [f32; 3], thrown: Option<[f32; 3]>) {
+        if !super::finite(by) || thrown.is_some_and(|speed| !super::finite(speed)) {
+            return;
+        }
+        let thrown = thrown.map(|speed| speed.map(|v| v.clamp(-FASTEST, FASTEST)));
+        for body in [
+            Some(&mut self.body),
+            self.unheard.as_mut().map(|unheard| &mut unheard.body),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            body.moved_by(by);
+            if let Some(thrown) = thrown {
+                body.velocity = thrown;
+                // Its keys act as in the air right away (`walk_up_slime`), or as on the
+                // ground if it is thrown along it (`walk_side_slime`).
+                body.on_ground &= thrown[1] <= 0.0;
+            }
+        }
+        if by != [0.0; 3] {
+            self.moves.push((by, LATE));
+            let most = self.moves.len().saturating_sub(MOST_MOVES);
+            self.moves.drain(..most);
+        }
+    }
+
+    /// `claim` as if its client had gone every way the server moved the copy by: of
+    /// those the last ones may be missing, and which is told by where it comes nearest
+    /// to the copy at `feet`. What it has gone is not asked again; where it may have
+    /// gone some or none (there and back again), it still may have to.
+    fn caught_up(&mut self, claim: [f32; 3], feet: [f32; 3]) -> [f32; 3] {
+        let (mut nearest, mut gone) = (claim, self.moves.len());
+        let mut to = claim;
+        for (which, (by, _)) in self.moves.iter().enumerate().rev() {
+            to = [0, 1, 2].map(|axis| to[axis] + by[axis]);
+            let (left, least) = (distance(to, feet), distance(nearest, feet));
+            if left < least {
+                nearest = to;
+            }
+            // As near, but for the rounding of the sums.
+            if left <= least + TINY {
+                gone = which;
+            }
+        }
+        self.moves.drain(..gone);
+        nearest
+    }
+
     /// One input, in `situation`. The judgement is [`Judgement::Refused`] when
     /// the input is trusted but farther from the copy than the trust reaches:
     /// it is rejected whole and the copy does not change. Its angles count as
@@ -640,6 +732,10 @@ impl Motion {
         let glided = self.body.gliding;
         let outcome = self.take(input, terrain, situation);
         self.closed |= glided && !self.body.gliding;
+        self.moves.retain_mut(|(_, left)| {
+            *left = left.saturating_sub(1);
+            *left > 0
+        });
         // The rocket burns on through inputs that are not simulated.
         self.rocket = self.rocket.saturating_sub(1);
         self.last = Some(outcome.judgement);
@@ -682,9 +778,9 @@ impl Motion {
     }
 
     /// Whether a velocity the server gave the player ([`Impulse::To`]) is still to be
-    /// played, or the last input played one.
+    /// played, the last input played one, or something moved it a moment ago.
     pub fn just_pushed(&self) -> bool {
-        self.push.is_some() || self.pushed == PUSH_SETTLE
+        self.push.is_some() || self.pushed == PUSH_SETTLE || !self.moves.is_empty()
     }
 
     /// What `input` is trusted for besides flight and what that allows: the
@@ -707,7 +803,7 @@ impl Motion {
         if !every_block(&search, 1, |pos| terrain.confirmed(pos)) {
             add(Trust::Block, unmeasured_blocks(body, input, terrain, gear));
         }
-        if crawl_space(terrain, body.feet) == Some(true) {
+        if room_at(terrain, body.feet).is_some_and(|pose| pose != Pose::Standing) {
             let crawls = Allowance {
                 claims_velocity: true,
                 ..Allowance::default()
@@ -1062,7 +1158,11 @@ impl Motion {
         let start = way.before.feet;
         let moved = self.body.feet[0] != start[0] || self.body.feet[2] != start[2];
         let height = self.body.pose().height();
-        let free = |feet| !authority::inside_blocks(terrain, feet, height);
+        let copy = self.body;
+        let free = |feet| {
+            !authority::inside_blocks(terrain, feet, height) && !enters(terrain, &copy, feet)
+        };
+        let claim = self.caught_up(claim, self.body.feet);
         let verdict = self.authority.judge(&mut self.body, claim, moved, free);
         Outcome {
             feet: self.body.feet,
@@ -1113,11 +1213,7 @@ impl Motion {
     fn settles(&self, input: &Input, terrain: &impl Terrain) -> bool {
         let (spawn, claim) = (self.body.feet, input.feet);
         let d = offset(spawn, claim);
-        let height = if crawl_space(terrain, claim) == Some(true) {
-            Pose::Low.height()
-        } else {
-            Pose::Standing.height()
-        };
+        let height = room_at(terrain, claim).unwrap_or(Pose::Standing).height();
         let inside = |feet| authority::inside_blocks(terrain, feet, height);
         d.iter().map(|v| v * v).sum::<f32>() <= SPAWN_SETTLE * SPAWN_SETTLE
             && (d == [0.0; 3]
