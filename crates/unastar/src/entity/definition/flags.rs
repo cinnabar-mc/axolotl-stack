@@ -116,13 +116,17 @@ pub fn register_component_kinds(
     register_flag::<body::IsSaddled, { actor_flags::SADDLED }>(builder)?;
     register_flag::<body::UsesUniformAirDrag, { actor_flags::USES_UNIFORM_AIR_DRAG }>(builder)?;
     register_flag::<body::IsShaking, { actor_flags::SHAKING }>(builder)?;
+    register_flag::<body::IsIllagerCaptain, { actor_flags::IS_ILLAGER_CAPTAIN }>(builder)?;
     // A charged creeper's AddActor carries POWERED (BDS 1.26.51: a creeper
     // given `minecraft:become_charged` on its spawn tick).
     register_flag::<body::IsCharged, { actor_flags::POWERED }>(builder)?;
     // Fire never ignites the actor and fire causes do not hurt it; both
     // read the flag (`mob::combat::{fire, hit}`).
     register_flag::<body::FireImmune, { actor_flags::FIRE_IMMUNE }>(builder)?;
-    // Only acts while riding (not implemented); viewers still see the flag.
+    // The body keeps its yaw (`mob::ai`); the client reads the flag too.
+    register_flag::<body::BodyRotationBlocked, { actor_flags::BODY_ROTATION_BLOCKED }>(builder)?;
+    // A rider's turn is limited by its seat (`entity::riding::seats`); what
+    // the flag adds is not measured. Viewers see it.
     register_flag::<body::RotationLockedToVehicle, { actor_flags::ROTATION_LOCKED_TO_VEHICLE }>(
         builder,
     )?;

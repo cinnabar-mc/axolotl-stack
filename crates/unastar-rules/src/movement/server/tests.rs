@@ -265,6 +265,59 @@ fn a_riptide_spin_launches_once() {
     assert!(matches!(outcome.judgement, Judgement::Judged(_)));
 }
 
+/// A rocket drives as many inputs of a glide as the server says, from the copy's
+/// own velocity: a client it drives longer is not followed.
+#[test]
+fn a_rocket_drives_the_glide_the_server_counts() {
+    let glides = Situation {
+        glide: true,
+        ..Situation::default()
+    };
+    let level = Controls {
+        pitch: 10.0,
+        ..Default::default()
+    };
+    let play = |driven: usize| {
+        let mut motion = at_rest([0.5, 200.0, 0.5]);
+        motion.body.on_ground = false;
+        motion.body.gliding = true;
+        let mut client = motion.body;
+        motion.give(Impulse::Rocket { inputs: 20 });
+        let mut in_step = 0;
+        for input in 0..40 {
+            if input < driven {
+                impulse::drive(&mut client, &level);
+            }
+            step(&mut client, &level, &FLOOR);
+            let sent = Input {
+                feet: client.feet,
+                velocity: [64.0; 3],
+                controls: level,
+                flags: Flags::default(),
+            };
+            let outcome = motion.input(&sent, &FLOOR, &glides);
+            in_step += usize::from(outcome.judgement == Judgement::Judged(Verdict::InSync));
+        }
+        (in_step, motion.corrections, motion.body.feet[2])
+    };
+    let (in_step, corrections, far) = play(20);
+    assert_eq!((in_step, corrections), (40, 0));
+    assert!(far > 30.0, "{far}");
+    let (in_step, corrections, _) = play(30);
+    assert_eq!(in_step, 20);
+    assert!(corrections > 0);
+}
+
+/// An impulse that is no number moves nobody.
+#[test]
+fn an_impulse_that_is_no_number_is_ignored() {
+    let mut motion = at_rest([0.5, 0.0, 0.5]);
+    let good = motion.clone();
+    motion.give(Impulse::To([0.0, f32::NAN, 0.0]));
+    motion.give(Impulse::To([f32::INFINITY, 0.0, 0.0]));
+    assert_eq!(motion, good);
+}
+
 /// The first input after a join or a respawn starts the copy where the client
 /// is, but not at a speed it cannot have there, nor on ground there is not.
 #[test]
@@ -521,7 +574,7 @@ fn corrections(case: &Case, odd: Odd, delay: usize, hit: bool, dice: &mut Dice) 
                 (kept[1] * 0.5 + 0.4).min(0.4),
                 kept[2] * 0.5 + 0.4,
             ];
-            motion.pushed(push);
+            motion.give(Impulse::To(push));
             client.hits.push((now + client.delay, push));
         }
         if delay > 0 && now % 70 == 35 {

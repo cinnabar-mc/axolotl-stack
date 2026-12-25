@@ -19,7 +19,11 @@ use jolyne::valentine::{
 };
 use tokio::sync::mpsc::Receiver;
 
+mod brewing;
+mod copper;
+mod dispenser;
 mod fuel;
+mod shulker;
 
 struct Harness {
     server: crate::GameServer,
@@ -110,7 +114,7 @@ impl Harness {
         let state = self.state(name, props);
         let world = self.world();
         super::super::blocks::set_block(world, pos, state, false);
-        placed(world, pos);
+        placed(world, pos, None);
     }
 
     fn packets(&mut self) -> Vec<McpePacketData> {
@@ -642,15 +646,56 @@ fn furnace_burns_out_unlit_and_cook_progress_decays_by_two() {
             live.furnace.lit_duration = 1600;
             live.furnace.cook_time = 50;
         }
+        let progress =
+            |h: &mut Harness| container(h.world(), furnace).map(|live| live.furnace.cook_time);
         h.tick(2);
-        assert_eq!(h.saved(furnace).furnace.cook_time, 52);
+        assert_eq!(progress(h), Some(52));
         h.tick(1);
         assert_eq!(h.block_name(furnace), "minecraft:furnace");
         // The tick that burns out does not cook; then progress decays by 2.
         let saved = h.saved(furnace);
         assert_eq!((saved.furnace.lit_time, saved.furnace.cook_time), (0, 50));
         h.tick(1);
-        assert_eq!(h.saved(furnace).furnace.cook_time, 48);
+        assert_eq!(progress(h), Some(48));
+        h.tick(24);
+        assert_eq!(
+            h.saved(furnace).furnace.cook_time,
+            0,
+            "saved once it is gone"
+        );
+    });
+}
+
+/// A burning furnace marks its chunk for saving a few times, not every tick,
+/// and what is saved is never far behind.
+#[test]
+fn a_smelt_is_saved_a_few_times_and_not_every_tick() {
+    with_world(GameMode::Survival, |h| {
+        let furnace = IVec3::new(6, 64, 6);
+        h.place(furnace, "minecraft:furnace", &[north()]);
+        for (slot, name, count) in [(0, "minecraft:raw_iron", 3), (1, "minecraft:coal", 1)] {
+            let mut live = container_mut(h.world(), furnace).unwrap();
+            let _ = live.items.set_item(slot, stack(name, count).into_slot());
+        }
+        let chunk = h.chunk;
+        let mut saves = 0;
+        for _ in 0..400 {
+            let mut flags = h.world().get_mut::<ChunkStateFlags>(chunk).unwrap();
+            flags.clear_dirty();
+            h.tick(1);
+            let flags = h.world().get::<ChunkStateFlags>(chunk).unwrap();
+            saves += u32::from(flags.is_dirty());
+            let live = container(h.world(), furnace).unwrap().clone();
+            let saved = h.saved(furnace);
+            let counts = |of: &BlockContainer| [0, 1, 2].map(|i| of.items.item(i).unwrap().count);
+            assert_eq!(counts(&saved), counts(&live));
+            let behind = saved.furnace.lit_time - live.furnace.lit_time;
+            assert!((0..80).contains(&behind), "{behind} ticks behind");
+            assert_eq!(live.furnace.cook_time - saved.furnace.cook_time, behind);
+        }
+        // Lit, two ingots, and every 80 ticks of burn time.
+        assert_eq!(saves, 7);
+        assert_eq!(h.saved(furnace).items.item(2).unwrap().count, 2);
     });
 }
 
@@ -1061,6 +1106,62 @@ fn generated_loot_unpacks_once_on_first_open() {
             .map(|(slot, stack)| format!("{slot}:{}x{}", stack.item_id(), stack.count))
             .collect();
         assert_eq!(first, second, "reopening does not roll again");
+    });
+}
+
+/// A generated chest whose roll holds an enchanted book is filled: enchanting
+/// needs the item facts a container gives its table.
+#[test]
+fn generated_loot_enchants_its_books() {
+    use crate::item::test_support::VANILLA;
+    use crate::world::block_entity::LootTable;
+    use rand::SeedableRng;
+    const TABLE: &str = "chests/stronghold_library";
+    const BOOK: &str = "minecraft:enchanted_book";
+    with_world(GameMode::Survival, |h| {
+        let context = crate::server::game::loot::LootContext {
+            items: Some(&VANILLA),
+            ..Default::default()
+        };
+        let table = unastar_data::loot::get(TABLE).unwrap();
+        // The first seed that rolls an enchanted book.
+        let seed = (0..200i64)
+            .find(|seed| {
+                let mut rng = rand::rngs::StdRng::seed_from_u64(*seed as u64);
+                unastar_rules::loot::roll(unastar_data::loot::vanilla(), table, &context, &mut rng)
+                    .unwrap()
+                    .iter()
+                    .any(|drop| !drop.enchantments.is_empty())
+            })
+            .unwrap();
+        let pos = IVec3::new(12, 64, 12);
+        let state = h.state("minecraft:chest", &[north()]);
+        let chunk = h.chunk;
+        let world = h.world();
+        super::super::blocks::set_block(world, pos, state, false);
+        world
+            .get_mut::<ChunkData>(chunk)
+            .unwrap()
+            .inner
+            .set_block_entity(BlockEntity::generated(
+                pos.to_array(),
+                "Chest",
+                &[],
+                Some(LootTable::Bedrock(
+                    "loot_tables/chests/stronghold_library.json",
+                    seed,
+                )),
+                None,
+            ));
+        h.open(pos);
+        let saved = h.saved(pos);
+        let book = saved
+            .items
+            .items()
+            .map(|(_, stack)| stack)
+            .find(|stack| stack.item_id() == BOOK)
+            .expect("the rolled book is in the chest");
+        assert!(!crate::item::enchant::enchantment_list(book).is_empty());
     });
 }
 

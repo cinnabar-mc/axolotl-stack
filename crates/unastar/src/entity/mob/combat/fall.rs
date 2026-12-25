@@ -29,6 +29,7 @@ use crate::entity::mob::constants::{
 };
 use crate::entity::mob::net::sound::play_level_sound;
 use crate::entity::mob::state::Dead;
+use crate::entity::riding::falls::landing_feet;
 use crate::entity::systems::BlockSource;
 use crate::registry::BlockRegistry;
 use crate::registry::block::BlockId;
@@ -114,7 +115,8 @@ pub fn apply_fall_damage(
     due.extend(mobs.iter(world).filter_map(|(mob, position, fall)| {
         fall.landed.map(|distance| Landing {
             mob,
-            feet: position.0,
+            // A rider lands on what its mount stands on.
+            feet: landing_feet(world, mob).unwrap_or(position.0),
             distance,
         })
     }));

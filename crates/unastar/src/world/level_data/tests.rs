@@ -16,6 +16,7 @@ use crate::storage::LevelDBWorldProvider;
 use crate::storage::level::LevelFiles;
 use crate::storage::level::dat::LevelDat;
 use crate::world::scoreboard::ScoreHolder;
+use crate::world::weather::WeatherState;
 
 /// The BDS level-data capture.
 pub(crate) fn bds() -> &'static serde_json::Value {
@@ -202,6 +203,9 @@ async fn level_data_survives_a_restart() {
     );
     // Difficulty comes from the configuration at every start, as on BDS.
     assert_eq!(*h.world().resource::<Difficulty>(), Difficulty::Easy);
+    // The session set thunder for 12345 ticks with the weather cycle off.
+    let storm = Weather::lasting(WeatherState::Thunder, 12_345);
+    assert_eq!(*h.world().resource::<Weather>(), storm);
     let after = run_queries(&mut h);
     for ((command, before), (_, after)) in before.iter().zip(&after) {
         match command.as_str() {
@@ -219,6 +223,33 @@ async fn level_data_survives_a_restart() {
             }
             _ => assert_eq!(before, after, "{command}"),
         }
+    }
+}
+
+/// A server saved while rain fades out, or in the tick rain began, starts
+/// again with the weather that was set, not with what the levels still show.
+#[tokio::test]
+async fn weather_saved_mid_fade_comes_back_as_it_was_set() {
+    for (commands, rains) in [
+        (&["weather rain 5000", "weather clear 7000"][..], false),
+        (&["weather rain 7000"][..], true),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let set = {
+            let (mut h, _provider) = harness_in(dir.path()).await;
+            for command in commands {
+                h.world().resource_mut::<TickCounter>().current += 100;
+                console(&mut h, command);
+            }
+            save(&mut h).await;
+            *h.world().resource::<Weather>()
+        };
+        assert_eq!((set.raining, set.rain_time), (rains, 7000));
+        let (mut h, _provider) = harness_in(dir.path()).await;
+        assert_eq!(*h.world().resource::<Weather>(), set, "{commands:?}");
+        h.world().resource_mut::<TickCounter>().current += 100;
+        let (levels, now) = crate::world::weather::levels(h.world());
+        assert_eq!(levels.rain_falls(now), rains, "{commands:?}");
     }
 }
 
@@ -256,6 +287,88 @@ async fn removed_areas_and_structures_are_deleted_and_memory_saves_are_not_kept(
         .collect();
     assert_eq!(names.len(), 2, "{names:?}");
     assert!(names.contains(&"structuretemplate_mystructure:keep".to_owned()));
+}
+
+/// Keeps no records, but the keys of each write.
+#[derive(Default)]
+struct RecordedKeys(parking_lot::Mutex<Vec<Vec<String>>>);
+
+#[async_trait::async_trait]
+impl LevelRecordStore for RecordedKeys {
+    async fn load_level_records(&self) -> Result<Vec<RawRecord>, StorageError> {
+        Ok(Vec::new())
+    }
+
+    async fn save_level_records(
+        &self,
+        puts: Vec<RawRecord>,
+        deletes: Vec<Vec<u8>>,
+    ) -> Result<(), StorageError> {
+        let keys = puts.iter().map(|(key, _)| key_text(key));
+        let deletes = deletes.iter().map(|key| format!("-{}", key_text(key)));
+        self.0.lock().push(keys.chain(deletes).collect());
+        Ok(())
+    }
+}
+
+/// Every autosave pass saves the level data, and a structure can be large.
+#[tokio::test]
+async fn records_that_did_not_change_are_not_written_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Arc::new(RecordedKeys::default());
+    let mut h = loaded_harness();
+    open(
+        LevelFiles::new(dir.path()),
+        store.clone(),
+        &new_world(&crate::server::ServerConfig::default()),
+    )
+    .await
+    .unwrap()
+    .apply(h.world())
+    .unwrap();
+    let written = || std::mem::take(&mut *store.0.lock());
+    let structure = "structuretemplate_mystructure:house";
+    console(&mut h, "structure save house 0 0 0 1 1 1 false disk true");
+    save(&mut h).await;
+    let first = written();
+    assert!(first[0].iter().any(|key| key == structure), "{first:?}");
+
+    save(&mut h).await;
+    assert!(written().is_empty(), "nothing happened");
+
+    h.world().resource_mut::<WorldTime>().ticks += 20;
+    save(&mut h).await;
+    assert_eq!(written(), [["WorldClocks"]]);
+
+    // The same structure again, after storage deleted it.
+    console(&mut h, "structure delete house");
+    save(&mut h).await;
+    assert_eq!(written(), [[format!("-{structure}")]]);
+    console(&mut h, "structure save house 0 0 0 1 1 1 false disk true");
+    save(&mut h).await;
+    assert_eq!(written(), [[structure]]);
+}
+
+/// The autosave goes on after a failed save, so the records that save was to
+/// delete must not come back at the next start.
+#[tokio::test]
+async fn records_a_failed_save_was_to_delete_are_deleted_by_the_next() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut h, provider) = harness_in(dir.path()).await;
+    console(&mut h, "tickingarea add 0 0 0 15 0 15 a");
+    save(&mut h).await;
+    console(&mut h, "tickingarea remove a");
+    let failed = super::capture(h.world()).expect("level storage");
+    assert_eq!(failed.deletes().len(), 1);
+    super::restore_deletes(h.world(), failed.deletes().to_vec());
+    drop(failed);
+    save(&mut h).await;
+    let records = provider.load_level_records().await.unwrap();
+    assert!(
+        !records
+            .iter()
+            .any(|(key, _)| key.starts_with(b"tickingarea_"))
+    );
 }
 
 #[tokio::test]

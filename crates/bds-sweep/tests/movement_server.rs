@@ -7,6 +7,7 @@
 use bds_sweep::random;
 use bds_sweep::scenario::{Corpus, Scenario};
 use serde_json::json;
+use unastar_rules::movement::impulse::Impulse;
 use unastar_rules::movement::server::{Flags, Input, Motion, MovementEffects, Situation};
 use unastar_rules::movement::{Body, Controls, rest, step, walk_speed};
 
@@ -97,7 +98,7 @@ fn corrections(scenario: &Scenario, world: &Scene, client: Client) -> Vec<usize>
                 (kept[1] * 0.5 + 0.4).min(0.4),
                 kept[2] * 0.5 + 0.4,
             ];
-            motion.pushed(push);
+            motion.give(Impulse::To(push));
             playing.hits.push((now + client.late, push));
         }
         if client.effects && now % 30 == 20 {

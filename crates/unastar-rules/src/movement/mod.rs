@@ -24,6 +24,7 @@
 //! [`Pose::network_offset`].
 
 pub mod authority;
+pub mod impulse;
 pub mod server;
 #[cfg(test)]
 mod tests;

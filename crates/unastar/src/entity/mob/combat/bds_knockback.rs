@@ -507,46 +507,35 @@ fn zombies_spawn_with_their_own_knockback_resistance_below_the_bonus() {
 
 /// The frozen BDS zoglin, hit three times, flies and lands like the
 /// replayed one, whose only resistance is its definition's 0.6: every
-/// push and lift is 0.4 of a cow's. The iron golem's 1 stops BDS's
-/// knockback altogether (no velocity change at all, not even the halving);
-/// the golem cannot spawn here yet, so its rule is checked on the attribute.
+/// push and lift is 0.4 of a cow's. The iron golem's 1 stops the knockback
+/// altogether (no velocity change at all, not even the halving): BDS's golem
+/// and the replayed one never leave their spot.
 #[test]
 fn definition_knockback_resistance_scales_pushes_like_bds() {
-    let key = "zoglin|east|frozen";
-    let trial = &resistance_fixture()["trials"][key];
-    let first = vec3(&trial["hits"][0]["push"]);
-    assert!(
-        (first.x - KNOCKBACK_HORIZONTAL * 0.4).abs() < 1e-6,
-        "{first}"
-    );
-    let replay = replay_trial(key, trial);
-    for (sample, row) in trial["positions"].as_array().unwrap().iter().enumerate() {
-        let bds = vec3(row);
-        let (position, on_ground) = replay.positions[sample];
-        assert!(
-            (position - bds).abs().max_element() < POSITION_TOLERANCE,
-            "{key} tick {sample}: {position:?}, BDS {bds:?}"
-        );
-        if sample >= 2 {
-            assert_eq!(
-                on_ground,
-                row[3].as_u64().unwrap() == 1,
-                "{key} tick {sample}"
+    for (key, push) in [
+        ("zoglin|east|frozen", KNOCKBACK_HORIZONTAL * 0.4),
+        ("iron_golem|east|frozen", 0.0),
+    ] {
+        let trial = &resistance_fixture()["trials"][key];
+        let first = vec3(&trial["hits"][0]["push"]);
+        assert!((first.x - push).abs() < 1e-6, "{key}: {first}");
+        let replay = replay_trial(key, trial);
+        for (sample, row) in trial["positions"].as_array().unwrap().iter().enumerate() {
+            let bds = vec3(row);
+            let (position, on_ground) = replay.positions[sample];
+            assert!(
+                (position - bds).abs().max_element() < POSITION_TOLERANCE,
+                "{key} tick {sample}: {position:?}, BDS {bds:?}"
             );
+            if sample >= 2 {
+                assert_eq!(
+                    on_ground,
+                    row[3].as_u64().unwrap() == 1,
+                    "{key} tick {sample}"
+                );
+            }
         }
     }
-    let golem = &resistance_fixture()["trials"]["iron_golem|east|frozen"];
-    for hit in golem["hits"].as_array().unwrap() {
-        assert_eq!(vec3(&hit["push"]), DVec3::ZERO, "the golem is not pushed");
-    }
-    let resistance = KnockbackResistance {
-        base: 1.0,
-        spawn_bonus: None,
-    };
-    assert_eq!(
-        resistance.resist(crate::entity::mob::components::KnockbackPower::DEFAULT),
-        None
-    );
 }
 
 /// Prints how far each frozen replay is from BDS: worst position error, the

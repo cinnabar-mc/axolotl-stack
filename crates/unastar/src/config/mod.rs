@@ -37,6 +37,7 @@ pub struct UnastarConfig {
     pub world: WorldConfig,
     pub players: PlayerStorageConfig,
     pub gameplay: GameplayConfig,
+    pub autosave: AutosaveConfig,
     #[serde(alias = "spawn")]
     pub spawn_rules: Vec<SpawnRule>,
 }
@@ -48,6 +49,7 @@ impl Default for UnastarConfig {
             world: WorldConfig::default(),
             players: PlayerStorageConfig::default(),
             gameplay: GameplayConfig::default(),
+            autosave: AutosaveConfig::default(),
             spawn_rules: vec![SpawnRule::default()],
         }
     }
@@ -118,8 +120,33 @@ impl UnastarConfig {
         if self.server.max_chunk_radius < 1 {
             return Err("`server.max_chunk_radius` must be >= 1".into());
         }
+        if let Some(entry) = self
+            .server
+            .operators
+            .iter()
+            .find(|entry| entry.is_empty() || !entry.bytes().all(|b| b.is_ascii_digit()))
+        {
+            let kept = if self.server.online_mode {
+                "`permissions.json` then keeps its XUID"
+            } else {
+                "it is an operator until it leaves, because without `online_mode` no login proves \
+                 an XUID"
+            };
+            return Err(format!(
+                "`server.operators` lists `{entry}`, which is not an XUID (digits only). Names give \
+                 no rights, because somebody else can take one: type `op {entry}` on the server \
+                 console while the player is online; {kept}"
+            ));
+        }
         if !(1..=9).contains(&self.server.compression_level) {
             return Err("`server.compression_level` must be 1..=9".into());
+        }
+        if self.autosave.saves_per_tick < 1 {
+            return Err(
+                "`autosave.saves_per_tick` must be >= 1 (set `autosave.interval_seconds = 0` to \
+                 turn the periodic save off)"
+                    .into(),
+            );
         }
         if let crate::world::WorldBounds::Rect {
             min_x,
@@ -196,9 +223,9 @@ pub struct ServerConfigFile {
     /// Deflate level (1-9) of outgoing batches. Lower levels compress
     /// faster (terrain streams sooner) and send more bytes.
     pub compression_level: u32,
-    /// Players granted operator permission (`/tp`, `/summon`) when they
-    /// join, by display name (case-insensitive) or XUID. Without
-    /// `online_mode` names and XUIDs are not verified.
+    /// XUIDs of the players granted operator permission (`/tp`, `/summon`)
+    /// when they join. Any other entry, a name too, fails to load. Without
+    /// `online_mode` no login proves an XUID, so nobody is granted it.
     pub operators: Vec<String>,
     /// Only players in `allowlist.json` may join (BDS `allow-list`);
     /// `/allowlist on|off` changes it while the server runs.
@@ -235,6 +262,28 @@ pub struct GameplayConfig {
     /// progress per server tick, and the progress begins again when the
     /// block changes) or "bds" (exactly BDS 1.26.51).
     pub block_breaking: crate::server::config::BlockBreaking,
+}
+
+/// Saving while the server runs (`crate::server::autosave`). Both values are
+/// unastar's own, not BDS's (docs/decisions/0073-autosave-in-budgeted-passes.md).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct AutosaveConfig {
+    /// Seconds (of 20 ticks) between the end of one save pass and the start
+    /// of the next; 0 turns the periodic save off.
+    pub interval_seconds: u32,
+    /// Chunks copied for saving per tick at most, except for the last tick of
+    /// a pass.
+    pub saves_per_tick: u32,
+}
+
+impl Default for AutosaveConfig {
+    fn default() -> Self {
+        Self {
+            interval_seconds: 60,
+            saves_per_tick: 4,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -364,11 +413,17 @@ impl PlayerDataStore {
         let contents =
             toml_edit::ser::to_string_pretty(state).map_err(PlayerDataError::Serialize)?;
 
-        tokio::fs::write(&path, contents)
-            .await
-            .map_err(|source| PlayerDataError::Write { path, source })?;
-
-        Ok(())
+        // Replaced in one step: a crash leaves the old file or the new one. Not
+        // synced: the tick waits for it when a player leaves, and a join does
+        // without a file it cannot read.
+        let target = path.clone();
+        tokio::task::spawn_blocking(move || {
+            crate::storage::level::replace_file_unsynced(&target, contents.as_bytes())
+        })
+        .await
+        .map_err(std::io::Error::other)
+        .and_then(|written| written)
+        .map_err(|source| PlayerDataError::Write { path, source })
     }
 }
 
@@ -376,6 +431,21 @@ impl PlayerDataStore {
 pub struct PlayerLastPosition {
     pub dimension: i32,
     pub location: SpawnLocation,
+}
+
+impl From<&crate::storage::PlayerData> for PlayerLastPosition {
+    fn from(data: &crate::storage::PlayerData) -> Self {
+        Self {
+            dimension: data.dimension,
+            location: SpawnLocation {
+                x: data.position[0] as f32,
+                y: data.position[1] as f32,
+                z: data.position[2] as f32,
+                yaw: data.rotation[0],
+                pitch: data.rotation[1],
+            },
+        }
+    }
 }
 
 #[derive(Debug, Error)]

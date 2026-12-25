@@ -9,11 +9,12 @@ use tracing::warn;
 use unastar_data::actor_components::body::ActorDamageCause;
 
 use super::config::{ImpactDamage, ParticleOnHit, ProjectileRules, SpawnChance};
+use super::enchanted::{self, ArrowEnchants};
 use super::flight::Target;
 use crate::entity::EntityRandom;
 use crate::entity::components::{GameMode, Player, Rotation};
 use crate::entity::definition::apply_pending_definitions;
-use crate::entity::mob::combat::{Hit, hurt_mob, knockback_power_of};
+use crate::entity::mob::combat::{Hit, enchant, knockback_power_of};
 use crate::entity::mob::constants::{
     DEFAULT_POTION_COLOUR_ARGB, ICONCRACK_ITEM_SHIFT, POTION_SPLASH_LEVEL_EVENT,
     PROJECTILE_PARTICLE_LEVEL_EVENT, SHOT_DAMAGE_PER_DIFFICULTY, SHOT_DAMAGE_SPREAD,
@@ -25,6 +26,7 @@ use crate::entity::mob::{MobKind, MobRegistry, SpawnCause, derive_entity, spawn_
 use crate::entity::systems::physics::collect_block_boxes;
 use crate::entity::xp_orb::spawn_experience;
 use crate::registry::collision::Aabb;
+use crate::server::game::client_packets::permissions::may_hurt;
 use crate::server::game::types::ItemRegistryResource;
 
 /// Run the `on_hit` effects of one hit at `at` (where the flight segment
@@ -40,6 +42,9 @@ pub(super) fn on_hit(
     target: Target,
 ) -> bool {
     let mut removed = false;
+    if let (Target::Block, Some(lights)) = (target, rules.lights_blocks) {
+        super::incendiary::light_block(world, owner, lights, at, at - origin);
+    }
     if rules.douse_fire {
         super::potion::douse_fire(world, projectile, at);
     }
@@ -54,9 +59,21 @@ pub(super) fn on_hit(
         if !destroyed {
             rebound(world, projectile, rules, applied);
         }
+        if let Some(ticks) = rules.ignites
+            && applied > 0.0
+        {
+            super::incendiary::ignite(world, actor, ticks);
+        }
+    }
+    if let Target::Actor(actor) = target
+        && !rules.effects.is_empty()
+        && owner.is_none_or(|owner| may_hurt(world, owner, actor))
+    {
+        super::incendiary::give_effects(world, rules, actor);
     }
     if let Target::Actor(actor) = target
         && rules.arrow_effect
+        && owner.is_none_or(|owner| may_hurt(world, owner, actor))
         && let Some(potion) = world.get::<super::ArrowPotion>(projectile).copied()
     {
         arrow_effect(world, potion, actor);
@@ -68,11 +85,23 @@ pub(super) fn on_hit(
         emit_particles(world, projectile, particle, at, target);
     }
     removed |= rules.remove_on_hit;
+    if let Some(cloud) = rules.cloud {
+        super::cloud::leave(world, projectile, owner, cloud, at);
+    }
     if let Some(spawn) = &rules.spawn_chance {
         spawn_on_hit(world, projectile, spawn, at);
     }
+    if rules.teleport_owner
+        && let Some(owner) = owner
+    {
+        super::pearl::teleport_owner(world, owner, at);
+    }
     if rules.thrown_potion_effect {
         super::potion::splash(world, projectile, owner, at, target);
+    }
+    if rules.wind_burst {
+        super::wind::burst(world, projectile, owner, at);
+        removed = true;
     }
     let sound = match target {
         Target::Actor(actor) => rules
@@ -90,6 +119,9 @@ pub(super) fn on_hit(
         (Some(sound), _) => queue_synced_sound(world, None, at, sound, -1),
         (None, Target::Block) => queue_synced_sound(world, None, at, "undefined", -1),
         (None, Target::Actor(_)) => {}
+    }
+    if let Some(event) = &rules.hit_event {
+        removed |= super::incendiary::hit_event(world, projectile, owner, event, at, target);
     }
     removed
 }
@@ -166,6 +198,8 @@ fn grant_xp(world: &mut World, (min, max): (i32, i32), at: DVec3) {
 /// `ceil_pre_critical_damage`, plus
 /// for a critical shot a random bonus of up to half that plus one
 /// (public reference; recorded as unmeasured in `docs/quirks/bds.md`).
+/// Power raises the speed damage before it is rounded up; a hit that hurts
+/// may set the target alight (Flame) and let the arrow through (Piercing).
 fn impact_damage(
     world: &mut World,
     projectile: Entity,
@@ -177,6 +211,7 @@ fn impact_damage(
     if world.get::<MobKind>(actor).is_none() && world.get::<Player>(actor).is_none() {
         return (false, 0.0);
     }
+    let enchants = world.get::<ArrowEnchants>(projectile).cloned();
     let filtered_out = impact.filter.as_deref().is_some_and(|wanted| {
         world
             .get::<MobKind>(actor)
@@ -203,7 +238,8 @@ fn impact_damage(
             0.0
         };
         let multiplier = speed_damage_multiplier(impact, difficulty, draw);
-        let mut damage = speed * multiplier;
+        let mut damage =
+            speed * multiplier * enchants.as_ref().map_or(1.0, ArrowEnchants::damage_factor);
         if impact.ceil_pre_critical {
             damage = damage.ceil();
         }
@@ -227,6 +263,22 @@ fn impact_damage(
         impact.min
     };
     let owner = owner.filter(|owner| world.get_entity(*owner).is_ok());
+    // A player who may not hit this actor does not hurt it from afar either.
+    if owner.is_some_and(|owner| !may_hurt(world, owner, actor)) {
+        return (false, 0.0);
+    }
+    // What a kill's loot may ask for besides the killer (`damaged_by_entity`).
+    if let Some(actor_type) = world
+        .get::<MobKind>(projectile)
+        .map(|kind| kind.0.actor_type)
+    {
+        let tick = world
+            .resource::<crate::ecs::resources::TickCounter>()
+            .current;
+        world
+            .entity_mut(actor)
+            .insert(crate::entity::mob::state::StruckBy { tick, actor_type });
+    }
     let names_attacker = damage > 0.0 || !impact.last_hurt_requires_damage;
     let attacker = owner.filter(|_| names_attacker);
     let hit = Hit {
@@ -239,11 +291,18 @@ fn impact_damage(
     };
     // Players take hits through the player hurt path (game mode, armour,
     // death); mobs through the mob one.
-    let applied = if world.get::<Player>(actor).is_some() {
-        crate::entity::player_life::hurt_player(world, actor, &hit)
-    } else {
-        hurt_mob(world, actor, hit)
-    };
+    let weapon = enchants
+        .as_ref()
+        .map_or_else(Default::default, ArrowEnchants::hit);
+    let applied = enchant::deal(world, actor, hit, weapon);
+    if applied > 0.0 {
+        if enchants.is_some_and(|enchants| enchants.flame) {
+            enchant::ignite(world, actor, enchanted::FLAME_TICKS);
+        }
+        if enchanted::pierces(world, projectile, actor) {
+            return (false, applied);
+        }
+    }
     (
         impact.destroy_on_hit && (applied > 0.0 || !impact.destroy_requires_damage),
         applied,

@@ -67,7 +67,9 @@ fn main() {
     } else {
         build.include("/usr/include");
         if cfg!(target_os = "macos") {
-            build.include("/usr/local/include").include("/opt/homebrew/include");
+            build
+                .include("/usr/local/include")
+                .include("/opt/homebrew/include");
         }
         None
     };
@@ -117,7 +119,6 @@ fn main() {
         println!("cargo:rustc-link-lib=static=z");
         println!("cargo:rustc-link-lib=static=snappy");
     }
-
 }
 
 /// The library name vcpkg's zlib gives itself. It changes between versions
@@ -129,7 +130,10 @@ fn vcpkg_zlib(library: &Path) -> String {
         .unwrap_or_else(|error| panic!("{}: {error}: is zlib installed?", file.display()));
     text.lines()
         .find_map(|line| line.strip_prefix("Libs:"))
-        .and_then(|libs| libs.split_whitespace().find_map(|word| word.strip_prefix("-l")))
+        .and_then(|libs| {
+            libs.split_whitespace()
+                .find_map(|word| word.strip_prefix("-l"))
+        })
         .unwrap_or_else(|| panic!("{} names no library", file.display()))
         .to_owned()
 }

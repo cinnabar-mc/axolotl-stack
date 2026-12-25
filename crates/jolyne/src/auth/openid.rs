@@ -22,11 +22,11 @@
 
 use crate::auth::client_data::ClientData;
 use crate::auth::types::{AuthenticatedLogin, OpenIdClaims, Trust, ValidatedIdentity};
-use crate::auth::util::key_from_base64;
+use crate::auth::util::{Jwt, key_from_base64};
 use crate::error::AuthError;
 use futures::FutureExt;
 use futures::future::{BoxFuture, Shared};
-use jsonwebtoken::{Algorithm, DecodingKey, Validation, decode, decode_header};
+use jsonwebtoken::{Algorithm, DecodingKey, Validation, decode};
 use parking_lot::{Mutex, RwLock};
 use serde::{Deserialize, de::DeserializeOwned};
 use std::sync::{Arc, LazyLock};
@@ -174,8 +174,11 @@ impl OpenIdVerifier {
     /// at most 60 seconds.
     /// The JWT `alg` must equal the trusted key's algorithm and, when the token
     /// names a `kid`, only that key is tried.
+    ///
+    /// `decode` keeps free-form JSON of the header, which [`Jwt::split`] has bounded, and
+    /// of the claims, which it reads only once the provider's signature holds.
     pub fn verify_token(&self, token: &str) -> Result<OpenIdClaims, AuthError> {
-        let header = decode_header(token).map_err(|e| AuthError::InvalidHeader(e.to_string()))?;
+        let header = Jwt::split(token)?.header()?;
         let mut validation = Validation::new(header.alg);
         validation.set_required_spec_claims(&["iss", "aud", "exp"]);
         validation.set_issuer(&[&self.issuer]);
@@ -232,18 +235,17 @@ pub(crate) fn jwt_error(err: jsonwebtoken::errors::Error) -> AuthError {
 /// Like gophertunnel minecraft/protocol/login/request.go:parseFullClaim, it uses
 /// ES384 and does not require exp/aud (the client-data payload has neither).
 /// The decoded data is then validated like gophertunnel `ClientData.Validate`.
+///
+/// Takes at most three bytes of memory per character of `jwt`. `jsonwebtoken::decode` would
+/// not: it also reads the payload into claims of its own, which buffer any JSON.
 pub(crate) fn verify_client_data(
     identity_public_key: &str,
     jwt: &str,
 ) -> Result<ClientData, AuthError> {
-    let mut validation = Validation::new(Algorithm::ES384);
-    validation.required_spec_claims.clear();
-    validation.validate_exp = false;
-    validation.validate_aud = false;
     let key = key_from_base64(identity_public_key)?;
-    let mut data = decode::<ClientData>(jwt, &key, &validation)
-        .map_err(jwt_error)?
-        .claims;
+    let payload = Jwt::split(jwt)?.verified_payload(&key, Algorithm::ES384)?;
+    let mut data = ClientData::from_payload(&payload)?;
+    drop(payload);
     if data
         .identity_public_key
         .as_deref()
@@ -447,9 +449,7 @@ impl OpenIdProvider {
         token: &str,
         client_data_jwt: &str,
     ) -> Result<AuthenticatedLogin, AuthError> {
-        let kid = decode_header(token)
-            .map_err(|e| AuthError::InvalidHeader(e.to_string()))?
-            .kid;
+        let kid = Jwt::split(token)?.header()?.kid;
         let mut snapshot = self.current_keys().await?;
         if let Some(kid) = kid.as_deref()
             && !snapshot.verifier.knows_kid(kid)

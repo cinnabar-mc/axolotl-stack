@@ -26,6 +26,8 @@ pub struct BiomeData {
 pub struct BiomeClimate {
     pub temperature: f32,
     pub downfall: f32,
+    /// Native `rain`: rain or snow falls here at all.
+    pub rain: bool,
     pub snow_accumulation: Option<(f32, f32)>,
 }
 
@@ -65,6 +67,9 @@ static VANILLA: LazyLock<Vec<BiomeData>> = LazyLock::new(|| {
             let climate = Some(BiomeClimate {
                 temperature: number("temperature"),
                 downfall: number("downfall"),
+                rain: n["rain"]
+                    .as_bool()
+                    .unwrap_or_else(|| panic!("{}: missing native rain", row.identifier)),
                 snow_accumulation,
             });
             let mut tags: Vec<String> = row

@@ -102,15 +102,19 @@ cargo clippy -p unastar-rules --all-targets --all-features -- -D warnings
 `loot::decode_table(name, source, &Value)` decodes canonical Bedrock JSON into
 owned typed data. `LootTables` accepts rows/overrides before it is shared
 immutably. `loot::roll(&tables, &table, &dyn LootContext, &mut impl rand::Rng)`
-returns owned `LootDrop { item_id, count, data, nbt }`; callers construct stacks
-through their item registry. `LootContext` supplies tool identity, the tool's
+returns owned `LootDrop`s: item, count, data value and what functions put on it
+(enchantments, durability left, armour trim, banner type); callers construct
+stacks through their item registry. `LootContext` supplies tool identity, the tool's
 level of an `Enchantment`, block-state matching, player-kill and looting facts.
 Enchantment names in `match_tool`, `table_bonus`, `apply_bonus` and
 `specific_enchants` decode through `Enchantment`'s serde at load: an unknown
 name is a `ParseError` naming the table, so the embedded vanilla tables fail the
-`unastar-data` build. `specific_enchants` is decoded but not rolled yet
-(`Unsupported`). No ECS or
-item-stack implementation is imported here.
+`unastar-data` build; so does an unknown potion in `set_potion`, whose ids are
+generated from `data/measured/potion_types.json`. Every function and condition
+of the shipped packs is rolled but `exploration_map`, whose entry gives no item;
+`LootTable::refused` lists what a table asks for in vain. `LootContext::luck`
+adds an entry's `quality` to its weight. No ECS or item-stack implementation is
+imported here.
 
 Each `LootFunction` retains its typed `conditions` and `kind`; guards run before
 the action accesses context or consumes its own random draws. The implemented

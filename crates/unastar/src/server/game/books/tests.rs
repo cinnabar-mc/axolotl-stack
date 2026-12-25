@@ -290,6 +290,49 @@ fn pages_pad_and_cap_at_fifty() {
     assert_eq!(edit_pages(vec![Page::default()], &swap), None);
 }
 
+/// The two texts the packet reader does not cap make no book of their own size,
+/// and a book that already has them loses them with its next edit.
+#[test]
+fn oversized_photo_names_and_ids_are_refused_and_old_ones_cut() {
+    use jolyne::valentine::types::{BookEditActionFinalize, BookEditActionReplacePage};
+    let photo = |chars: usize| {
+        Operation::ReplacePage(BookEditActionReplacePage {
+            page_index: 0,
+            page_text: "text".into(),
+            photo_name: "x".repeat(chars).as_str().into(),
+        })
+    };
+    assert!(edit_pages(Vec::new(), &photo(PHOTO_NAME_MAX_CHARS)).is_some());
+    assert_eq!(
+        edit_pages(Vec::new(), &photo(PHOTO_NAME_MAX_CHARS + 1)),
+        None
+    );
+
+    let items = &crate::item::test_support::VANILLA;
+    let books = BookItems::resolve(items).unwrap();
+    let blank = crate::item::test_support::stack("minecraft:writable_book", 1);
+    let sign = |chars: usize| {
+        Operation::Finalize(BookEditActionFinalize {
+            title: "Title".into(),
+            author: "Author".into(),
+            xuid: "1".repeat(chars).as_str().into(),
+        })
+    };
+    assert!(super::edit(&books, &blank, &sign(XUID_MAX_CHARS)).is_some());
+    assert_eq!(super::edit(&books, &blank, &sign(XUID_MAX_CHARS + 1)), None);
+
+    let hostile = Page {
+        text: "y".repeat(30_000),
+        photo_name: "é".repeat(15_000),
+    };
+    let old = with_pages(&blank, &vec![hostile; MAX_PAGES + 10]).unwrap();
+    let edited = super::edit(&books, &old, &photo(0)).unwrap();
+    let pages = pages(&edited).unwrap();
+    assert_eq!(pages.len(), MAX_PAGES);
+    assert_eq!(pages[1].photo_name.chars().count(), PHOTO_NAME_MAX_CHARS);
+    assert!(edited.nbt().unwrap().len() < 100_000);
+}
+
 /// The player's own interact text updates of the `book-held` session, in
 /// order: (fixture, text).
 fn native_interact_texts() -> Vec<(String, String)> {

@@ -11,7 +11,10 @@
 //! is not kept, and that tick the mob does not push (BDS's bats never flew
 //! at a point inside the floor, yet flew at points below the bottom of
 //! the world). When the duration runs out the next wander starts on the
-//! next tick.
+//! next tick. With `must_reach` (the ghast) a point is kept only when the
+//! mob's box meets no block on the straight way to it; provisional: the
+//! field's published meaning, checked as Java Edition's ghast does, one block
+//! at a time.
 //!
 //! The control pushes the mob by its movement speed straight at the point,
 //! from its feet before the move, on every tick it has one:
@@ -26,7 +29,8 @@ use rand::Rng;
 use super::control::{rotate_towards, wrap_degrees, yaw_toward};
 use super::goals::GoalContext;
 use crate::entity::mob::components::FloatWanderGoal;
-use crate::entity::systems::physics::BlockSource;
+use crate::entity::systems::physics::{BlockSource, collides_with_blocks};
+use crate::registry::collision::Aabb;
 use crate::registry::collision::block_collision_aabbs;
 
 /// What the float control and `behavior.float_wander` keep between ticks.
@@ -169,6 +173,16 @@ fn blocked(blocks: &impl BlockSource, point: DVec3) -> bool {
     solid(blocks, point.floor().as_ivec3()).unwrap_or(true)
 }
 
+/// Whether `body` flies straight along `offset` without meeting a block,
+/// checked every block of the way.
+fn reaches(blocks: &impl BlockSource, body: Aabb, offset: DVec3) -> bool {
+    let steps = offset.length().ceil().max(1.0) as u32;
+    (1..=steps).all(|step| {
+        let moved = offset * (f64::from(step) / f64::from(steps));
+        !collides_with_blocks(blocks, body.offset(moved))
+    })
+}
+
 impl GoalContext<'_> {
     pub(super) fn float_wander_can_start(&self) -> bool {
         self.config::<FloatWanderGoal>().is_some()
@@ -185,6 +199,7 @@ impl GoalContext<'_> {
             return;
         };
         let feet = self.body.feet;
+        let body = self.aabb();
         let state = &mut self.states.fly;
         if state.ticks_left == 0 {
             state.ticks_left = goal.duration(self.rng.r#gen::<f32>());
@@ -197,7 +212,9 @@ impl GoalContext<'_> {
                 self.rng.gen_range(-goal.xz_dist..goal.xz_dist),
             );
             let point = feet + offset;
-            if !blocked(self.world, point) {
+            if !blocked(self.world, point)
+                && (!goal.must_reach || reaches(self.world, body, offset))
+            {
                 state.point = Some(point);
             }
         }

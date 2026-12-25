@@ -1,7 +1,9 @@
 //! Mob combat: hits and the hurt rule ([`hit`]), knockback resistance
 //! ([`knockback`]), damage sensors ([`damage_sensor`]), fall damage
 //! ([`fall`]), fire ([`fire`]), mob melee hits ([`melee`]), contact damage
-//! ([`area_attack`]), death ([`death`]) and fuses ([`explode`]).
+//! ([`area_attack`]), charges ([`ram`]), the hoglin's throw ([`throw`]),
+//! weapon and armour enchantments ([`enchant`], [`enchant_armour`]), death
+//! ([`death`]) and fuses ([`explode`]).
 //!
 //! Every damage source goes through [`hurt_mob`]; the component
 //! configuration these systems read lives in `mob::components`.
@@ -9,12 +11,17 @@
 pub mod area_attack;
 pub mod damage_sensor;
 pub mod death;
+pub mod enchant;
+pub mod enchant_armour;
 pub mod explode;
 pub mod fall;
 pub mod fire;
 pub mod hit;
 pub mod melee;
+pub mod on_hurt;
+pub mod ram;
 pub mod ranged;
+pub mod throw;
 
 #[cfg(test)]
 mod bds_knockback;
@@ -23,6 +30,5 @@ mod bds_ranged;
 
 pub use hit::{
     DamageOverTimeClock, Hit, HurtTimer, damage_over_time, fire_immune, hurt_mob, hurt_mob_quietly,
-    hurt_on_condition, knockback_power_of, knockback_velocity, melee_damage, player_attack,
-    send_actor_event,
+    hurt_on_condition, knockback_power_of, knockback_velocity, player_attack, send_actor_event,
 };

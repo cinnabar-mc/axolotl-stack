@@ -30,11 +30,10 @@ const WAXED: &str = "waxed_";
 const COPPER_BLOCK: &str = "copper_block";
 /// What `COPPER_BLOCK` is called after a stage or wax prefix.
 const COPPER_BLOCK_PREFIXED: &str = "copper";
-/// Families an axe and honeycomb leave alone: BDS opened a waxed copper chest
-/// instead of scraping it (this server does not open copper chests yet) and
-/// copper golem statues were not measured, so neither scrapes nor waxes here.
-/// Both age like the others (BDS random tick fields).
-const LEFT_ALONE: [&str; 2] = ["copper_chest", "copper_golem_statue"];
+/// Families an axe and honeycomb leave alone: copper golem statues, which were
+/// not measured. They age like the others (BDS random tick fields). A copper
+/// chest opens instead, unless the player sneaks.
+const LEFT_ALONE: [&str; 1] = ["copper_golem_statue"];
 
 /// What an axe does to a copper block.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -210,6 +209,7 @@ mod tests {
             ),
             ("minecraft:exposed_lightning_rod", "minecraft:lightning_rod"),
             ("minecraft:exposed_copper_bulb", "minecraft:copper_bulb"),
+            ("minecraft:exposed_copper_chest", "minecraft:copper_chest"),
         ] {
             assert_eq!(scrape(id(from)), Some(Scrape::Deoxidize(id(to))), "{from}");
         }
@@ -226,7 +226,7 @@ mod tests {
             "minecraft:copper_block",
             "minecraft:copper_ore",
             "minecraft:stone",
-            "minecraft:waxed_exposed_copper_chest",
+            "minecraft:copper_chest",
             "minecraft:exposed_copper_golem_statue",
         ] {
             assert_eq!(scrape(id(name)), None, "{name}");
@@ -251,12 +251,12 @@ mod tests {
                 0,
                 Some("minecraft:exposed_lightning_rod"),
             ),
-            // Left alone by axes and honeycomb, but aged by random ticks.
             (
                 "minecraft:exposed_copper_chest",
                 1,
                 Some("minecraft:weathered_copper_chest"),
             ),
+            // Left alone by axes and honeycomb, but aged by random ticks.
             ("minecraft:oxidized_copper_golem_statue", OXIDISED, None),
         ] {
             assert_eq!(age(id(block)), Some(stage), "{block}");
@@ -286,7 +286,11 @@ mod tests {
         );
         assert_eq!(wax(id("minecraft:waxed_copper")), None);
         assert_eq!(wax(id("minecraft:copper_ore")), None);
-        assert_eq!(wax(id("minecraft:copper_chest")), None);
+        assert_eq!(
+            wax(id("minecraft:copper_chest")),
+            Some(id("minecraft:waxed_copper_chest"))
+        );
+        assert_eq!(wax(id("minecraft:copper_golem_statue")), None);
         // Every waxed block in the registry but the families left alone is
         // reached from its unwaxed one.
         let waxed = BlockRegistry::vanilla()

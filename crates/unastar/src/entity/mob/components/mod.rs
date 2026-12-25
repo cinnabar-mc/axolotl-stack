@@ -14,36 +14,59 @@
 
 pub mod ambient;
 pub mod angry;
+pub mod avoid_block;
 pub mod bandwidth;
+pub mod blocks;
 pub mod body;
 pub mod breeding;
 pub mod carry;
 pub mod color;
 pub mod common;
+pub mod crossbow;
 pub mod damage_sensor;
 pub mod despawn;
 pub mod doors;
+pub mod effect_aura;
+pub mod entity_sensor;
 pub mod equipment;
 pub mod explode;
 pub mod flight;
+pub mod genetics;
 pub mod goals;
+pub mod golem;
+pub mod group;
+pub mod home;
 pub mod hostile;
 pub mod hurt_on_condition;
 pub mod interact;
+pub mod jump_to_block;
 pub mod knockback;
 pub mod leap;
+pub mod leash;
 pub mod looked_at;
 pub mod loot;
 pub mod movement;
+pub mod ocelot;
+pub mod piglin;
+pub mod potion;
+pub mod prioritized;
+pub mod raid_garden;
+pub mod ram;
 pub mod ranged;
+pub mod riding;
 pub mod sensors;
 pub mod shearing;
 pub mod silverfish;
+pub mod skip;
 pub mod slime;
 pub mod spawn_entity;
+pub mod spell;
 pub mod stats;
+pub mod swim;
+pub mod tame;
 pub mod target_triggers;
 pub mod teleport;
+pub mod timer_flags;
 pub mod transformation;
 pub mod variant;
 pub mod vex;
@@ -53,23 +76,34 @@ use std::sync::Arc;
 use unastar_data::actor_components::{ActorComponent, body as bodies};
 
 pub use ambient::AmbientSoundConfig;
+pub use avoid_block::{AvoidBlockGoal, FleeSound};
 pub use bandwidth::{BandwidthOptimization, BandwidthValues};
-pub use body::{BreathableConfig, NameableConfig, Pushable};
+pub use blocks::{
+    BlockClimber, FreezingImmune, FreezingVulnerable, NamedBlocks, SlowdownImmunity,
+    StandsOnPowderSnow,
+};
+pub use body::{BreathableConfig, CannotBeAttacked, NameableConfig, Pushable};
 pub use breeding::{AgeableConfig, BreedableConfig, FeedEntry, OffspringConfig};
 pub use carry::{CarryBlocks, OffsetRange, PlaceBlockGoal, TakeBlockGoal};
 pub use color::{ActorColor, DyeableConfig};
 pub use common::{ItemMatcher, SelfEvent, insert, insert_infallible};
+pub use crossbow::ChargeHeldItemGoal;
 pub use damage_sensor::{DamageSensorConfig, DealsDamageRule, SensorTrigger};
 pub use despawn::DespawnConfig;
+pub use entity_sensor::{EntitySensorClock, EntitySensorConfig};
 pub use equipment::{
     EquipItemConfig, EquipItemGoal, EquipmentConfig, PickupItemsGoal, ShareablesConfig,
 };
 pub use flight::{FloatNavigation, FloatWanderGoal};
+pub use genetics::GeneticsConfig;
 pub use goals::{
     BreedGoal, EatBlockGoal, EatBlockPair, FleeSunGoal, FloatGoal, FollowParentGoal, GoalBase,
     LookAtEntityGoal, LookAtPlayerGoal, PanicGoal, RandomLookAroundGoal, RandomStrollGoal,
     TemptGoal,
 };
+pub use golem::{MoveTowardsTargetGoal, TargetWhenPushedGoal, TrailConfig};
+pub use group::{GroupSize, GroupSizeConfig};
+pub use home::{GoHomeGoal, Home};
 pub use hostile::{
     AttackConfig, BurnsInDaylightConfig, HurtByTargetGoal, MeleeAttackGoal, MeleeReach,
     NearestAttackableTargetGoal, SwellGoal,
@@ -78,21 +112,44 @@ pub use hurt_on_condition::{HurtCondition, HurtOnConditionConfig};
 pub use interact::{
     InteractConfig, InteractParticle, Interaction, SpawnEggInteraction, SpawnItems,
 };
+pub use jump_to_block::JumpToBlockGoal;
 pub use knockback::{KnockbackPower, KnockbackRules};
 pub use leap::LeapAtTargetGoal;
+pub use leash::{LeashRules, LeashableConfig, LeashableToConfig};
 pub use looked_at::LookedAtConfig;
 pub use loot::{ExperienceRewardConfig, LootConfig};
 pub use movement::{AutoStepConfig, BasicMovementConfig, JumpConfig, WalkNavigationConfig};
-pub use ranged::{AvoidEntry, AvoidMobTypeGoal, RangedAttackGoal, ShooterConfig};
+pub use ocelot::{Gait, OcelotAttackGoal};
+pub use piglin::{
+    AdmireItemConfig, AdmireItemGoal, BarterConfig, BarterGoal, BlockSensorConfig,
+    CelebrateHuntConfig,
+};
+pub use potion::DrinkPotionGoal;
+pub use prioritized::PrioritizedTargetGoal;
+pub use raid_garden::RaidGardenGoal;
+pub use ram::{AttackCooldown, RamAttackGoal};
+pub use ranged::{
+    AvoidEntry, AvoidMobTypeGoal, ChargedAttack, RangedAttackGoal, ShooterChoice, ShooterConfig,
+};
+pub use riding::{FindMountGoal, MountPathingGoal, PlayerSteeredGoal, RideableConfig};
 pub use sensors::{EnvironmentSensorConfig, TargetNearbySensorConfig, TargetZone, Timer};
 pub use silverfish::{InfestedBlocks, MergeWithStoneGoal, WakeUpFriendsGoal};
+pub use skip::{DynamicJump, SkipMovement};
 pub use slime::{
     AreaAttackConfig, HopAttackGoal, HopFloatGoal, HopKeepJumpingGoal, HopMovementConfig,
     HopRandomDirectionGoal,
 };
 pub use spawn_entity::{SpawnEntityConfig, SpawnEntityTimers, SpawnRule, SpawnTimer, Spawned};
-pub use target_triggers::{OnFriendlyAnger, OnTargetAcquired, OnTargetEscape, TargetTrigger};
+pub use spell::{SendEventGoal, SummonEntityGoal};
+pub use tame::{
+    BegGoal, FollowOwnerGoal, HealableConfig, OwnerHurtByTargetGoal, OwnerHurtTargetGoal,
+    SittableConfig, StayWhileSittingGoal, TameableConfig, TeleportToOwnerGoal, TrustingConfig,
+};
+pub use target_triggers::{
+    OnFriendlyAnger, OnHurt, OnHurtByPlayer, OnTargetAcquired, OnTargetEscape, TargetTrigger,
+};
 pub use teleport::TeleportConfig;
+pub use timer_flags::{TimerFlagConfig, TimerFlagGoal};
 pub use transformation::{TransformationConfig, TransformationDue};
 pub use vex::{ChargeAttackGoal, DamageOverTime};
 
@@ -105,53 +162,20 @@ use common::inert;
 /// `docs/research/mob-runtime-constants.md` mirrors this list.
 pub const ACCEPTED_WITHOUT_BEHAVIOUR: &[(ActorComponent, &str)] = &[
     (
-        ActorComponent::Leashable,
-        "leads are not implemented; using a lead on the mob does nothing",
-    ),
-    (
-        ActorComponent::LeashableTo,
-        "leads are not implemented; nothing can be leashed to the mob",
-    ),
-    (
         ActorComponent::Balloonable,
         "balloons are an Education Edition item absent from vanilla survival",
     ),
     (
-        ActorComponent::Rideable,
-        "riding is not implemented; baby undead never mount the mob",
-    ),
-    (
-        ActorComponent::BehaviorMountPathing,
-        "only runs while ridden, and riding is not implemented",
-    ),
-    (
-        ActorComponent::Boostable,
-        "boosting speeds up a ridden mob, and riding is not implemented",
-    ),
-    (
-        ActorComponent::ItemControllable,
-        "steering items only act on a ridden mob, and riding is not implemented",
-    ),
-    (
-        ActorComponent::BehaviorControlledByPlayer,
-        "only runs while a player rides the mob, and riding is not implemented",
-    ),
-    (
         ActorComponent::Transformation,
         "a transformation with added component groups, a delay nearby blocks \
-         shorten (zombie villager curing), a starting sound or the \
-         drop/keep flags has no behaviour: what BDS keeps across those is \
-         not measured; the pig gains its transformation only when struck by \
-         lightning (not implemented)",
+         shorten (zombie villager curing), a starting sound, dropped equipment \
+         or a kept owner has no behaviour: what BDS keeps across those is \
+         not measured",
     ),
     (
         ActorComponent::BehaviorStompTurtleEgg,
         "turtle eggs are not implemented: no block in the world is a turtle \
          egg for the goal to find",
-    ),
-    (
-        ActorComponent::BehaviorFindMount,
-        "riding is not implemented: a baby zombie jockey has nothing to mount",
     ),
     (
         ActorComponent::BehaviorUseKineticWeapon,
@@ -165,39 +189,84 @@ pub const ACCEPTED_WITHOUT_BEHAVIOUR: &[(ActorComponent, &str)] = &[
          is not implemented",
     ),
     (
-        ActorComponent::BlockClimber,
-        "lets the mob climb scaffolding, and scaffolding climbing is not \
-         implemented for any actor",
-    ),
-    (
-        ActorComponent::CanStandOnPowderSnow,
-        "keeps the mob from sinking into powder snow, and powder snow has no \
-         sinking or freezing behaviour on the server",
-    ),
-    (
-        ActorComponent::FreezingImmune,
-        "keeps powder snow from freezing the mob, and powder snow has no \
-         freezing behaviour on the server: no actor freezes",
-    ),
-    (
-        ActorComponent::FreezingVulnerable,
-        "makes freezing hurt the mob more, and powder snow has no freezing \
-         behaviour on the server: no actor freezes",
-    ),
-    (
-        ActorComponent::Addrider,
-        "riding is not implemented: a spider jockey (one spider in a hundred, \
-         at night or underground) spawns without its skeleton rider",
-    ),
-    (
-        ActorComponent::BlockMovementSlowdownImmunity,
-        "no block slows a mob down on the server (cobwebs and sweet berry \
-         bushes have no movement effect), so there is nothing to be immune to",
+        ActorComponent::Transient,
+        "keeps the actor out of saved worlds, and projectiles, the only \
+         actors with it that spawn, are never saved",
     ),
     (
         ActorComponent::GameEventMovementTracking,
         "emits flap/move/swim game events, which only vibration listeners \
          (sculk sensors, wardens, allays) consume; vibrations are not implemented",
+    ),
+    (
+        ActorComponent::BehaviorDefendVillageTarget,
+        "villages are not implemented: no iron golem is created by one, and \
+         no village has attackers to defend it from",
+    ),
+    (
+        ActorComponent::BehaviorMoveThroughVillage,
+        "villages are not implemented: there is none to walk through",
+    ),
+    (
+        ActorComponent::BehaviorMoveTowardsDwellingRestriction,
+        "villages are not implemented: no mob has a dwelling to return to",
+    ),
+    (
+        ActorComponent::BehaviorOfferFlower,
+        "offers a poppy to a village child, and villagers cannot spawn",
+    ),
+    (
+        ActorComponent::Dweller,
+        "makes the mob part of a village, and villages are not implemented",
+    ),
+    (
+        ActorComponent::PreferredPath,
+        "path searches weigh no block costs: the iron golem walks the \
+         shortest path instead of preferring village paths",
+    ),
+    (
+        ActorComponent::BehaviorPetSleepWithOwner,
+        "a cat does not lie down on its sleeping owner's bed",
+    ),
+    (
+        ActorComponent::OnWakeWithOwner,
+        "fires when a pet slept with its owner, which none does \
+         (behavior.pet_sleep_with_owner)",
+    ),
+    (
+        ActorComponent::BehaviorDropItemFor,
+        "the cat's morning gift: only a cat that slept with its owner gets \
+         the group (on_wake_with_owner)",
+    ),
+    (
+        ActorComponent::BehaviorOcelotSitOnBlock,
+        "a tamed cat does not look for chests, beds and furnaces to sit on",
+    ),
+    (
+        ActorComponent::BehaviorCelebrate,
+        "raiders celebrate a lost raid, and raids are not implemented; \
+         `start_celebrating` alone changes nothing",
+    ),
+    (
+        ActorComponent::BehaviorFollowTargetCaptain,
+        "patrols are not implemented: a follower has no captain",
+    ),
+    (
+        ActorComponent::BehaviorHoldGround,
+        "patrols are not implemented: a patrolling pillager does not wait \
+         for its target to come near",
+    ),
+    (
+        ActorComponent::BehaviorMoveToRandomBlock,
+        "patrols are not implemented: a captain leads nobody anywhere",
+    ),
+    (
+        ActorComponent::BehaviorMoveToVillage,
+        "villages are not implemented; only raiders use the goal",
+    ),
+    (
+        ActorComponent::CanJoinRaid,
+        "raids are not implemented; there is none to join",
     ),
 ];
 
@@ -212,6 +281,7 @@ pub fn register_component_kinds(
     flight::register_component_kinds(builder)?;
     movement::register_component_kinds(builder)?;
     body::register_component_kinds(builder)?;
+    blocks::register_component_kinds(builder)?;
     hurt_on_condition::register_component_kinds(builder)?;
     despawn::register_component_kinds(builder)?;
     explode::register_component_kinds(builder)?;
@@ -220,27 +290,33 @@ pub fn register_component_kinds(
     loot::register_component_kinds(builder)?;
     interact::register_component_kinds(builder)?;
     bandwidth::register_component_kinds(builder)?;
-    inert::<bodies::Leashable>(builder)?;
-    inert::<bodies::LeashableTo>(builder)?;
+    leash::register_component_kinds(builder)?;
     inert::<bodies::Balloonable>(builder)?;
-    inert::<bodies::Rideable>(builder)?;
-    inert::<bodies::BehaviorMountPathing>(builder)?;
-    inert::<bodies::Boostable>(builder)?;
-    inert::<bodies::ItemControllable>(builder)?;
-    inert::<bodies::BehaviorControlledByPlayer>(builder)?;
     transformation::register_component_kinds(builder)?;
     inert::<bodies::GameEventMovementTracking>(builder)?;
     inert::<bodies::BehaviorStompTurtleEgg>(builder)?;
-    inert::<bodies::BehaviorFindMount>(builder)?;
     inert::<bodies::BehaviorUseKineticWeapon>(builder)?;
     inert::<bodies::DimensionBound>(builder)?;
-    inert::<bodies::BlockClimber>(builder)?;
-    inert::<bodies::CanStandOnPowderSnow>(builder)?;
-    inert::<bodies::FreezingImmune>(builder)?;
-    inert::<bodies::FreezingVulnerable>(builder)?;
-    inert::<bodies::Addrider>(builder)?;
-    inert::<bodies::BlockMovementSlowdownImmunity>(builder)?;
+    inert::<bodies::Transient>(builder)?;
+    inert::<bodies::BehaviorDefendVillageTarget>(builder)?;
+    inert::<bodies::BehaviorMoveThroughVillage>(builder)?;
+    inert::<bodies::BehaviorMoveTowardsDwellingRestriction>(builder)?;
+    inert::<bodies::BehaviorOfferFlower>(builder)?;
+    inert::<bodies::Dweller>(builder)?;
+    inert::<bodies::PreferredPath>(builder)?;
+    golem::register_component_kinds(builder)?;
+    inert::<bodies::BehaviorPetSleepWithOwner>(builder)?;
+    inert::<bodies::OnWakeWithOwner>(builder)?;
+    inert::<bodies::BehaviorDropItemFor>(builder)?;
+    inert::<bodies::BehaviorOcelotSitOnBlock>(builder)?;
+    inert::<bodies::BehaviorCelebrate>(builder)?;
+    inert::<bodies::BehaviorFollowTargetCaptain>(builder)?;
+    inert::<bodies::BehaviorHoldGround>(builder)?;
+    inert::<bodies::BehaviorMoveToRandomBlock>(builder)?;
+    inert::<bodies::BehaviorMoveToVillage>(builder)?;
+    inert::<bodies::CanJoinRaid>(builder)?;
     ranged::register_component_kinds(builder)?;
+    riding::register_component_kinds(builder)?;
     hostile::register_component_kinds(builder)?;
     sensors::register_component_kinds(builder)?;
     color::register_component_kinds(builder)?;
@@ -260,5 +336,24 @@ pub fn register_component_kinds(
     looked_at::register_component_kinds(builder)?;
     carry::register_component_kinds(builder)?;
     vex::register_component_kinds(builder)?;
+    skip::register_component_kinds(builder)?;
+    raid_garden::register_component_kinds(builder)?;
+    ram::register_component_kinds(builder)?;
+    jump_to_block::register_component_kinds(builder)?;
+    genetics::register_component_kinds(builder)?;
+    entity_sensor::register_component_kinds(builder)?;
+    timer_flags::register_component_kinds(builder)?;
+    effect_aura::register_component_kinds(builder)?;
+    swim::register_component_kinds(builder)?;
+    tame::register_component_kinds(builder)?;
+    ocelot::register_component_kinds(builder)?;
+    potion::register_component_kinds(builder)?;
+    crossbow::register_component_kinds(builder)?;
+    spell::register_component_kinds(builder)?;
+    avoid_block::register_component_kinds(builder)?;
+    group::register_component_kinds(builder)?;
+    home::register_component_kinds(builder)?;
+    piglin::register_component_kinds(builder)?;
+    prioritized::register_component_kinds(builder)?;
     angry::register_component_kinds(builder)
 }

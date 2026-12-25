@@ -895,4 +895,4 @@ fn parse_block_states(cursor: &mut Cursor<'_>) -> Result<Vec<(String, StateLiter
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

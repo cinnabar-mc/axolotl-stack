@@ -25,7 +25,7 @@ use unastar_rules::ids::Enchantment;
 use super::items::world_stack;
 use super::loot::LootContext;
 use super::mining::can_harvest;
-use super::types::BlockRegistryResource;
+use super::types::{BlockRegistryResource, ItemRegistryResource};
 use crate::entity::components::PhysicsBody;
 use crate::entity::{EntityRandom, spawn_item_drop};
 use crate::item::ItemStack;
@@ -79,6 +79,34 @@ pub(crate) fn popped_drops(world: &mut World, block_runtime_id: u32) -> Vec<Item
         return Vec::new();
     }
     resolve_drops(world, block_runtime_id, None, false)
+}
+
+/// What a block that lost its hold drops: what it drops when it pops, but for a
+/// chorus flower, of which BDS 1.26.51 leaves nothing
+/// (`measured/block_updates/support.json`), though a hand or a piston breaks it
+/// into its item.
+pub(crate) fn unheld_drops(world: &mut World, block_runtime_id: u32) -> Vec<ItemStack> {
+    if is_block(world, block_runtime_id, BlockId::CHORUS_FLOWER) {
+        return Vec::new();
+    }
+    popped_drops(world, block_runtime_id)
+}
+
+/// What a block that water breaks drops: what it drops when it loses its hold,
+/// but for a snow layer, of which BDS 1.26.51 leaves nothing
+/// (`measured/liquids/blocks.json`; a piston breaking one gives its snowball,
+/// `measured/pistons/pistons_blocks.json`).
+pub(crate) fn washed_drops(world: &mut World, block_runtime_id: u32) -> Vec<ItemStack> {
+    if is_block(world, block_runtime_id, BlockId::SNOW_LAYER) {
+        return Vec::new();
+    }
+    unheld_drops(world, block_runtime_id)
+}
+
+fn is_block(world: &World, state: u32, block: BlockId) -> bool {
+    world
+        .get_resource::<BlockRegistryResource>()
+        .is_some_and(|registry| registry.0.is(state, block))
 }
 
 fn resolve_drops(
@@ -167,13 +195,14 @@ fn describe_state(registry: &BlockRegistry, stack: ItemStack) -> ItemStack {
 /// legacy name and aux the measured identities alias to another item drops
 /// that item: the wither skeleton's `minecraft:skull` with data 1 drops a
 /// `minecraft:wither_skeleton_skull` with data 0 (BDS 1.26.51: 19 skulls in
-/// 800 `/loot spawn … kill` rolls, every one of them so).
+/// 800 `/loot spawn … kill` rolls, every one of them so), and the
+/// squid's and the fishing junk's `minecraft:dye` with data 0 ink sacs.
 pub(crate) fn loot_stacks(world: &World, drops: Vec<LootDrop>) -> Vec<ItemStack> {
     let mut stacks = Vec::new();
     for drop in drops {
         let (item_id, data) =
             match unastar_data::item_identity::input_alias(&drop.item_id, Some(drop.data)) {
-                Some(alias) if drop.data != 0 => (alias.name.to_owned(), alias.data.unwrap_or(0)),
+                Some(alias) => (alias.name.to_owned(), alias.data.unwrap_or(0)),
                 _ => (drop.item_id.clone(), drop.data),
             };
         let Some(template) = world_stack(world, &item_id, 1) else {
@@ -181,11 +210,11 @@ pub(crate) fn loot_stacks(world: &World, drops: Vec<LootDrop>) -> Vec<ItemStack>
             continue;
         };
         let mut template = template.with_damage(data);
-        if drop.nbt.is_some() {
-            template = template.with_raw_nbt(drop.nbt.map(bytes::Bytes::from));
+        if let Some(nbt) = &drop.nbt {
+            template = template.with_raw_nbt(Some(bytes::Bytes::from(nbt.clone())));
         }
-        if !drop.enchantments.is_empty() {
-            template = crate::item::enchant::with_enchantments(&template, drop.enchantments);
+        if let Some(items) = world.get_resource::<ItemRegistryResource>() {
+            template = super::loot::dress(template, &drop, &items.0);
         }
         let mut left = drop.count;
         while left > 0 {
@@ -335,11 +364,31 @@ pub(crate) fn drop_block_items(
     block_runtime_id: u32,
     tool: Option<&ItemStack>,
 ) {
+    drop_block_items_as(world, pos, block_runtime_id, tool, None);
+}
+
+/// [`drop_block_items`], the block's own item dropping as `own`: a banner as
+/// the banner its actor was ([`super::utility::breaking`]).
+pub(crate) fn drop_block_items_as(
+    world: &mut World,
+    pos: IVec3,
+    block_runtime_id: u32,
+    tool: Option<&ItemStack>,
+    own: Option<&ItemStack>,
+) {
     if !tile_drops(world) {
         return;
     }
     for stack in block_drops(world, block_runtime_id, tool) {
-        pop_resource(world, pos, stack);
+        pop_resource(world, pos, as_own(stack, own));
+    }
+}
+
+/// `drop` as the block's `own` stack when it is that item.
+pub(crate) fn as_own(drop: ItemStack, own: Option<&ItemStack>) -> ItemStack {
+    match own {
+        Some(own) if own.item_id() == drop.item_id() => own.clone().with_count(drop.count),
+        _ => drop,
     }
 }
 
@@ -537,14 +586,9 @@ mod tests {
     #[test]
     fn blocks_water_breaks_drop_like_bds() {
         use unastar_data::liquids::Reaction;
-        // Gaps of their parity rows: nothing on BDS and their item here, but
-        // for the large fern, whose one half gave two seeds.
-        const GAPS: [&str; 4] = [
-            "minecraft:chorus_flower",
-            "minecraft:large_fern",
-            "minecraft:snow_layer",
-            "minecraft:straw_bed",
-        ];
+        // Gaps of their parity rows: one half of a large fern gave two seeds,
+        // and a straw bed nothing where it gives its item here.
+        const GAPS: [&str; 2] = ["minecraft:large_fern", "minecraft:straw_bed"];
         let mut world = world();
         let broken: std::collections::BTreeMap<_, _> = unastar_data::liquids::blocks()
             .iter()
@@ -558,7 +602,7 @@ mod tests {
         for (name, bds) in broken {
             let block = BlockRegistry::vanilla().get_by_name(name).unwrap();
             let like_bds = (0..2000).any(|_| {
-                popped_drops(&mut world, block.default_state_id)
+                washed_drops(&mut world, block.default_state_id)
                     .iter()
                     .map(|stack| stack.item_id().trim_start_matches("minecraft:"))
                     .eq(bds)

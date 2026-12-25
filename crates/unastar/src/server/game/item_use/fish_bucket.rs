@@ -1,0 +1,222 @@
+//! Fish in buckets: a water bucket used on a fish takes it, and the bucket
+//! puts the same fish back with its water.
+//!
+//! Emptying matches the BDS 1.26.51 capture of
+//! `tools/bds-sweep/scripts/buckets-eggs.txt` (`super::bucket_tests`): the
+//! water goes where a water bucket's would, the mob spawns at the bottom
+//! centre of that block facing 0, and the sound plays at the player's feet:
+//! `bucket.empty.fish` for the fish, `bucket.empty.water` for the tadpole
+//! (and the axolotl).
+//!
+//! Provisional, no capture shows a fish being taken: the filling sounds are
+//! the emptying ones' counterparts, the reach is the melee reach (without a
+//! line of sight, which no use on an actor asks for here), a creative player
+//! gets a bucket for every fish (as in Java Edition), and a released fish
+//! never despawns. The tags BDS keeps in the item (among them
+//! the ones its tooltip names a tropical fish by) are not known; ours is the
+//! mob's saved record (`entity::mob::persistence`).
+
+use bevy_ecs::prelude::*;
+use glam::{DVec3, IVec3};
+use jolyne::valentine::actor_data_i_ds as ids;
+use jolyne::valentine::types::DataItemEntryPayload;
+use unastar_data::actor_identifiers::ActorType;
+
+use super::{can_use, give_or_drop, held, set_slot};
+use crate::entity::components::{GameMode, PhysicsBody, Position};
+use crate::entity::definition::metadata::EntityMetadata;
+use crate::entity::mob::constants::MELEE_REACH;
+use crate::entity::mob::interaction::naming::name_mob;
+use crate::entity::mob::persistence::{Exchanged, bucket_record, release_bucketed};
+use crate::entity::mob::state::Persistent;
+use crate::entity::mob::{MobKind, MobRegistry, SpawnCause, spawn_mob};
+use crate::item::ItemStack;
+use crate::item::enchant::{custom_name, item_tag, with_custom_name, with_item_tag};
+use crate::registry::block::LiquidKind;
+use crate::registry::collision::Aabb;
+
+/// A bucket item, the actor in it and what its sounds call it.
+struct FishBucket {
+    item: &'static str,
+    actor: ActorType,
+    contents: &'static str,
+}
+
+/// The items BDS 1.26.51 empties into a mob, and the mob (same capture). No
+/// pack data names them.
+const FISH_BUCKETS: [FishBucket; 6] = [
+    bucket("minecraft:cod_bucket", ActorType::Cod, "fish"),
+    bucket("minecraft:salmon_bucket", ActorType::Salmon, "fish"),
+    bucket(
+        "minecraft:tropical_fish_bucket",
+        ActorType::Tropicalfish,
+        "fish",
+    ),
+    bucket("minecraft:pufferfish_bucket", ActorType::Pufferfish, "fish"),
+    bucket("minecraft:tadpole_bucket", ActorType::Tadpole, "water"),
+    bucket("minecraft:axolotl_bucket", ActorType::Axolotl, "water"),
+];
+
+const fn bucket(item: &'static str, actor: ActorType, contents: &'static str) -> FishBucket {
+    FishBucket {
+        item,
+        actor,
+        contents,
+    }
+}
+
+/// Whether `item` is a bucket with a mob in it.
+pub fn is_fish_bucket(item: &str) -> bool {
+    FISH_BUCKETS.iter().any(|bucket| bucket.item == item)
+}
+
+/// A bucket's sound, at the player's feet.
+fn play(world: &World, player: Entity, verb: &str, bucket: &FishBucket) {
+    if let Some(eye) = world.get::<Position>(player).map(|p| p.0) {
+        crate::entity::mob::net::sound::play_level_sound(
+            world,
+            Some(player),
+            eye - DVec3::Y * crate::entity::PLAYER_EYE_HEIGHT,
+            &format!("bucket.{verb}.{}", bucket.contents),
+            -1,
+        );
+    }
+}
+
+/// Whether the player's eye is close enough to touch `mob`.
+fn in_reach(world: &World, player: Entity, mob: Entity) -> bool {
+    let (Some(eye), Some(feet), Some(body)) = (
+        world.get::<Position>(player).map(|p| p.0),
+        world.get::<Position>(mob).map(|p| p.0),
+        world.get::<PhysicsBody>(mob),
+    ) else {
+        return false;
+    };
+    let aabb = Aabb::from_feet(feet, body.width, body.height);
+    eye.is_finite()
+        && eye.distance_squared(eye.clamp(aabb.min, aabb.max)) <= MELEE_REACH * MELEE_REACH
+}
+
+/// The name `mob` shows, if it has one.
+fn shown_name(world: &World, mob: Entity) -> Option<String> {
+    match world.get::<EntityMetadata>(mob)?.get(ids::NAME)? {
+        DataItemEntryPayload::DataItemStringPayload(name) if !name.value.is_empty() => {
+            Some(name.value.to_string())
+        }
+        _ => None,
+    }
+}
+
+/// Give the player `full` for one of the water buckets `held` in its hotbar
+/// `slot`; a creative player keeps that one. The fish is in `full` and
+/// nowhere else, so a creative player gets it whatever it holds already, and
+/// what does not fit is dropped at the player.
+fn hand_over(world: &mut World, player: Entity, slot: u8, held: &ItemStack, full: ItemStack) {
+    if world.get::<GameMode>(player) != Some(&GameMode::Creative) {
+        let rest = held.grow(-1);
+        if rest.is_empty() {
+            set_slot(world, player, slot, full);
+            return;
+        }
+        set_slot(world, player, slot, rest);
+    }
+    give_or_drop(world, player, full);
+}
+
+/// The water bucket the player holds takes the living mob `target` when
+/// there is a bucket for its kind. Returns whether it did; the mob is then
+/// gone.
+pub fn take(world: &mut World, player: Entity, target: Entity) -> bool {
+    let Some((slot, held)) = held(world, player)
+        .filter(|(_, held)| held.item_id() == "minecraft:water_bucket" && can_use(world, player))
+    else {
+        return false;
+    };
+    let Some(bucket) = world.get::<MobKind>(target).and_then(|kind| {
+        FISH_BUCKETS
+            .iter()
+            .find(|bucket| bucket.actor == kind.0.actor_type)
+    }) else {
+        return false;
+    };
+    if !in_reach(world, player, target) {
+        return false;
+    }
+    let (Some(stack), Some(record)) = (
+        crate::server::game::world_stack(world, bucket.item, 1),
+        bucket_record(world, target),
+    ) else {
+        return false;
+    };
+    let mut stack = with_item_tag(&stack, record);
+    if let Some(name) = shown_name(world, target) {
+        stack = with_custom_name(&stack, Some(&name));
+    }
+    hand_over(world, player, slot, &held, stack);
+    play(world, player, "fill", bucket);
+    world.despawn(target);
+    true
+}
+
+/// Empty the held fish bucket `stack` into the first of `cells` that takes
+/// water. Returns `false`, changing nothing, when none does, the mob cannot
+/// spawn or the player is dead.
+pub fn empty(
+    world: &mut World,
+    player: Entity,
+    slot: u8,
+    stack: &ItemStack,
+    cells: [IVec3; 2],
+) -> bool {
+    let Some(bucket) = FISH_BUCKETS
+        .iter()
+        .find(|bucket| bucket.item == stack.item_id())
+    else {
+        return false;
+    };
+    let actor = bucket.actor.name();
+    if !can_use(world, player)
+        || world
+            .get_resource::<MobRegistry>()
+            .is_none_or(|mobs| mobs.get(actor).is_none())
+    {
+        return false;
+    }
+    let Some(empty) = crate::server::game::world_stack(world, "minecraft:bucket", 1) else {
+        return false;
+    };
+    let Some(cell) = cells
+        .into_iter()
+        .find(|&cell| crate::server::game::liquids::place_source(world, cell, LiquidKind::Water))
+    else {
+        return false;
+    };
+    let feet = cell.as_dvec3() + DVec3::new(0.5, 0.0, 0.5);
+    if let Some(mob) = release(world, actor, stack, feet) {
+        world.entity_mut(mob).insert((Persistent, Exchanged));
+        if let Some(name) = custom_name(stack) {
+            name_mob(world, mob, &name, None);
+        }
+    }
+    play(world, player, "empty", bucket);
+    if world.get::<GameMode>(player) != Some(&GameMode::Creative) {
+        set_slot(world, player, slot, empty);
+    }
+    true
+}
+
+/// The mob of `stack` at `feet`: the one it was filled with, or a new one
+/// for a bucket no fish was taken with (`/give`, the creative inventory).
+fn release(world: &mut World, actor: &str, stack: &ItemStack, feet: DVec3) -> Option<Entity> {
+    if let Some(record) = item_tag(stack).filter(|tag| tag.0.contains_key("definitions")) {
+        match release_bucketed(world, actor, &record, feet) {
+            Ok(mob) => return Some(mob),
+            Err(error) => {
+                tracing::warn!(%actor, %error, "a bucket's mob record cannot be read; it holds a new one");
+            }
+        }
+    }
+    spawn_mob(world, actor, feet, 0.0, SpawnCause::Spawned)
+        .inspect_err(|error| tracing::warn!(%actor, %error, "a bucket's mob cannot spawn"))
+        .ok()
+}

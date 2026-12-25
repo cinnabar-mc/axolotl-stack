@@ -17,7 +17,7 @@ use super::common::{
 use crate::entity::components::EffectType;
 use crate::entity::definition::{ComponentError, ComponentKindsBuilder, DefinitionError};
 use crate::entity::goal_selector::GoalControls;
-use crate::entity::mob::constants::{DEFAULT_FOLLOW_RANGE, TICKS_PER_SECOND};
+use crate::entity::mob::constants::TICKS_PER_SECOND;
 use crate::entity::mob::gear::GearSlot;
 
 /// Why a hostile component body cannot be compiled.
@@ -154,13 +154,15 @@ pub struct TargetGoalBase {
     pub persist_ticks: i32,
 }
 
-/// `minecraft:behavior.nearest_attackable_target`.
+/// `minecraft:behavior.nearest_attackable_target`, or one priority of a
+/// `minecraft:behavior.nearest_prioritized_attackable_target`
+/// (`super::prioritized`).
 #[derive(Component, Debug, Clone, PartialEq)]
 pub struct NearestAttackableTargetGoal {
     pub base: TargetGoalBase,
-    /// The mob's follow range (`within_radius`, else the native default):
-    /// the distance beyond which any target goal drops its target.
-    pub follow_range: f32,
+    /// `within_radius`: the distance beyond which any target goal drops its
+    /// target, instead of the mob's follow range.
+    pub within_radius: Option<f32>,
     /// 1-in-N chance per tick to scan when positive; else scans run every
     /// `scan_interval` ticks.
     pub attack_interval_ticks: i32,
@@ -198,6 +200,12 @@ pub fn register_component_kinds(
         stop_distance: b.stop_distance,
     })?;
     insert(builder, compile_attack)?;
+    // The cat's and the ocelot's legacy form of `minecraft:attack`.
+    insert_infallible(builder, |b: body::FixedAttackDamage| AttackConfig {
+        damage_min: b.value,
+        damage_max: b.value,
+        effect: None,
+    })?;
     insert(builder, compile_melee_box_attack)?;
     insert(builder, compile_stomp_attack)?;
     insert(builder, compile_melee_attack)?;
@@ -226,9 +234,9 @@ pub fn register_component_kinds(
 
 /// The published `must_see_forget_duration` default of a target goal
 /// (`behavior.hurt_by_target` has no such field).
-const MUST_SEE_FORGET_SECONDS: f32 = 3.0;
+pub(super) const MUST_SEE_FORGET_SECONDS: f32 = 3.0;
 
-fn seconds_to_ticks(seconds: f32) -> i32 {
+pub(super) fn seconds_to_ticks(seconds: f32) -> i32 {
     (seconds * TICKS_PER_SECOND) as i32
 }
 
@@ -406,7 +414,24 @@ fn retaliation_entries(types: &EntityTypes) -> Result<Arc<[TargetEntry]>, Hostil
     }
 }
 
-fn entries(types: &EntityTypes) -> Result<Arc<[TargetEntry]>, HostileError> {
+/// The target rules of the owner-hurt goals: like retaliation, an empty
+/// `entity_types` (every vanilla pet) accepts any actor at any distance.
+pub(super) fn owner_target_base(
+    priority: i32,
+    types: &EntityTypes,
+) -> Result<TargetGoalBase, HostileError> {
+    Ok(TargetGoalBase {
+        priority,
+        entries: retaliation_entries(types)?,
+        attack_owner: false,
+        must_reach: false,
+        must_see: false,
+        must_see_forget_ticks: seconds_to_ticks(MUST_SEE_FORGET_SECONDS),
+        persist_ticks: 0,
+    })
+}
+
+pub(super) fn entries(types: &EntityTypes) -> Result<Arc<[TargetEntry]>, HostileError> {
     let list: &[MobDescriptor] = match types {
         EntityTypes::List(list) => list,
         EntityTypes::MobDescriptor(one) => std::slice::from_ref(one),
@@ -430,7 +455,7 @@ fn entries(types: &EntityTypes) -> Result<Arc<[TargetEntry]>, HostileError> {
         .map(Into::into)
 }
 
-fn compile_nearest_attackable_target(
+pub(super) fn compile_nearest_attackable_target(
     b: body::BehaviorNearestAttackableTarget,
 ) -> Result<NearestAttackableTargetGoal, HostileError> {
     Ok(NearestAttackableTargetGoal {
@@ -443,11 +468,7 @@ fn compile_nearest_attackable_target(
             must_see_forget_ticks: seconds_to_ticks(b.must_see_forget_duration),
             persist_ticks: seconds_to_ticks(b.persist_time),
         },
-        follow_range: if b.within_radius > 0.0 {
-            b.within_radius
-        } else {
-            DEFAULT_FOLLOW_RANGE
-        },
+        within_radius: (b.within_radius > 0.0).then_some(b.within_radius),
         attack_interval_ticks: seconds_to_ticks(b.attack_interval.max),
         scan_interval: b.scan_interval.max(1),
         reselect_targets: b.reselect_targets,

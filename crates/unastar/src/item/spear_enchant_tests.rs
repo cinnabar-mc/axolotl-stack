@@ -22,6 +22,8 @@ use crate::server::game::{GameServer, PlayerSpawnData, ServerConfig};
 
 const BDS: &str = include_str!("testdata/bds-enchant-spears.jsonl");
 const SESSION: u64 = 9;
+/// The scripted player's account, the server's operator.
+const XUID: &str = "2535400000000009";
 const TIERS: [&str; 7] = [
     "wooden",
     "stone",
@@ -102,7 +104,7 @@ fn spears_take_the_enchantments_bds_puts_on_them() {
 
     let mut server = GameServer::with_config(ServerConfig {
         world: crate::world::WorldConfig::void_spawn_platform(1),
-        operators: vec!["BDSSweep".into()],
+        operators: vec![XUID.into()],
         ..ServerConfig::default()
     });
     let (outbound_tx, mut rx) = tokio::sync::mpsc::channel(1 << 16);
@@ -110,7 +112,7 @@ fn spears_take_the_enchantments_bds_puts_on_them() {
         .spawn_player(PlayerSpawnData {
             session_id: SESSION,
             display_name: "BDSSweep".into(),
-            xuid: None,
+            xuid: Some(XUID.into()),
             uuid: Some(format!("00000000-0000-0000-0000-{SESSION:012}")),
             runtime_id: SESSION as i64,
             position: DVec3::new(0.5, 17.0, 0.5),

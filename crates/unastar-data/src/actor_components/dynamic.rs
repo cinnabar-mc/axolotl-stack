@@ -11,10 +11,11 @@ use std::collections::BTreeMap;
 use serde::Deserialize;
 
 use super::generated::body::{
-    ActorDamageCause, ActorDefinitionTrigger, BlockDescriptor, EquipmentSlot, FloatRange,
-    GoalsControlFlags, ItemDescriptor, LevelSoundEvent, MolangValue, Vec3,
+    ActorDamageCause, ActorDefinitionTrigger, BlockDescriptor, Color255RGBA, EquipmentSlot,
+    FloatRange, GoalsControlFlags, ItemDescriptor, LevelSoundEvent, MolangValue, Vec3,
 };
 use super::provisional as p;
+use super::taming::{Healable, Sittable, Tameable, Trusting};
 use super::{ActorComponent, ComponentBody, FilterJson, decode};
 
 /// `minecraft:underwater_movement`: the movement speed in water (the
@@ -1601,13 +1602,144 @@ pub struct Shooter {
     /// Launch speed instead of the projectile's own `power` (0: its own).
     #[serde(default)]
     pub power: f32,
-    /// Projectiles chosen by filter (the witch's potions).
+    /// Projectiles chosen by filter, the first whose filters and chance pass
+    /// (the witch's potions); `def` when none does.
     #[serde(default)]
-    pub projectiles: Vec<serde_json::Value>,
+    pub projectiles: Vec<ShooterProjectile>,
+}
+
+/// One conditional projectile of `minecraft:shooter`.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ShooterProjectile {
+    pub def: String,
+    #[serde(default = "shooter_aux_val")]
+    pub aux_val: i32,
+    /// The shooter is `self`, its target `other`.
+    pub filters: Option<FilterJson>,
+    /// The chance it is taken once its filters pass.
+    #[serde(default = "shooter_projectile_chance")]
+    pub chance: f32,
+    /// The shooter drops its target after the shot.
+    #[serde(default)]
+    pub lose_target: bool,
 }
 
 defaults! {
     shooter_aux_val -> i32 = p::SHOOTER_AUX_VAL;
+    shooter_projectile_chance -> f32 = p::SHOOTER_PROJECTILE_CHANCE;
+}
+
+/// `minecraft:behavior.send_event`: cast a spell that fires an event on a
+/// nearby actor (the evoker turning a blue sheep red).
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BehaviorSendEvent {
+    #[serde(default)]
+    pub priority: i32,
+    #[serde(default, deserialize_with = "super::de::one_or_many")]
+    pub control_flags: Vec<GoalsControlFlags>,
+    pub event_choices: Vec<SendEventChoice>,
+}
+
+/// One spell of `minecraft:behavior.send_event`.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SendEventChoice {
+    #[serde(default)]
+    pub min_activation_range: f32,
+    #[serde(default = "send_event_max_activation_range")]
+    pub max_activation_range: f32,
+    /// Seconds.
+    #[serde(default)]
+    pub cooldown_time: f32,
+    /// Seconds.
+    pub cast_duration: f32,
+    /// `#AARRGGBB`.
+    pub particle_color: Color255RGBA,
+    #[serde(default)]
+    pub weight: f32,
+    /// The caster is `self`, the actor the event goes to `other`.
+    pub filters: Option<FilterJson>,
+    #[serde(default = "undefined_sound")]
+    pub start_sound_event: LevelSoundEvent,
+    pub sequence: Vec<SendEventStage>,
+}
+
+/// One step of a [`SendEventChoice`].
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SendEventStage {
+    /// Seconds after the step before.
+    #[serde(default)]
+    pub base_delay: f32,
+    pub event: String,
+    #[serde(default = "undefined_sound")]
+    pub sound_event: LevelSoundEvent,
+}
+
+/// `minecraft:behavior.follow_target_captain`.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BehaviorFollowTargetCaptain {
+    #[serde(default)]
+    pub priority: i32,
+    #[serde(default)]
+    pub follow_distance: f32,
+    #[serde(default)]
+    pub within_radius: f32,
+    #[serde(default = "follow_target_captain_speed_multiplier")]
+    pub speed_multiplier: f32,
+}
+
+defaults! {
+    send_event_max_activation_range -> f32 = p::SEND_EVENT_MAX_ACTIVATION_RANGE;
+    undefined_sound -> LevelSoundEvent = LevelSoundEvent::Undefined;
+    follow_target_captain_speed_multiplier -> f32 = p::FOLLOW_TARGET_CAPTAIN_SPEED_MULTIPLIER;
+}
+
+/// `minecraft:trail`: blocks the actor leaves where it moves (the snow
+/// golem's snow). Fields and defaults: the legacy Mojang form
+/// `minecraft_trail.form.json`.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Trail {
+    #[serde(default = "trail_block_type")]
+    pub block_type: BlockDescriptor,
+    /// Conditions on the actor for a block to appear.
+    pub spawn_filter: Option<FilterJson>,
+    /// From the actor's position: x left/right, y down/up, z back/forward,
+    /// at most 16 blocks.
+    #[serde(default = "trail_spawn_offset")]
+    pub spawn_offset: Vec3,
+}
+
+defaults! {
+    trail_block_type -> BlockDescriptor = BlockDescriptor::String(p::TRAIL_BLOCK_TYPE.to_owned());
+    trail_spawn_offset -> Vec3 = Vec3::Array(p::TRAIL_SPAWN_OFFSET);
+}
+
+/// `minecraft:dweller`: the actor lives in a village (the iron golem's
+/// `minecraft:village_created` group).
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Dweller {
+    #[serde(default)]
+    pub dwelling_type: String,
+    #[serde(default)]
+    pub dweller_role: String,
+    #[serde(default)]
+    pub can_find_poi: bool,
+    #[serde(default)]
+    pub can_migrate: bool,
+    #[serde(default)]
+    pub first_founding_reward: i32,
+    #[serde(default)]
+    pub update_interval_base: i32,
+    #[serde(default)]
+    pub update_interval_variant: i32,
+    pub preferred_profession: Option<String>,
+    pub dwelling_bounds_tolerance: Option<f32>,
 }
 
 /// `minecraft:target_nearby_sensor`: events fired as the mob's target comes
@@ -1864,6 +1996,229 @@ defaults! {
     area_attack_play_attack_sound -> bool = p::AREA_ATTACK_PLAY_ATTACK_SOUND;
 }
 
+/// `minecraft:movement.skip`: the hopping move control of a mob that walks
+/// paths in hops (the rabbit); `minecraft:jump.dynamic` shapes the hops.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MovementSkip {
+    /// Maximum turn per tick, in degrees.
+    #[serde(default = "max_turn")]
+    pub max_turn: f32,
+}
+
+/// `minecraft:attack_cooldown`: fires its event once the time runs out;
+/// target filters test for the component to hold off new targets.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AttackCooldown {
+    pub attack_cooldown_complete_event: ActorDefinitionTrigger,
+    /// Seconds: a number or `[min, max]`.
+    pub attack_cooldown_time: FloatRange,
+}
+
+/// `minecraft:entity_sensor`: events fired by how many nearby actors pass a
+/// filter.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EntitySensor {
+    #[serde(default = "entity_sensor_find_players_only")]
+    pub find_players_only: bool,
+    /// The subsensors' ranges are added to the mob's own size.
+    #[serde(default = "entity_sensor_relative_range")]
+    pub relative_range: bool,
+    #[serde(default, deserialize_with = "super::de::one_or_many")]
+    pub subsensors: Vec<EntitySubsensor>,
+}
+
+/// One `subsensors` entry of [`EntitySensor`].
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EntitySubsensor {
+    /// Seconds between two looks, on top of the one-tick delay; negative for
+    /// none.
+    #[serde(default = "entity_sensor_cooldown")]
+    pub cooldown: f32,
+    pub event: EventTrigger,
+    pub event_filters: Option<FilterJson>,
+    /// Negative: no maximum.
+    #[serde(default = "entity_sensor_maximum_count")]
+    pub maximum_count: i32,
+    #[serde(default = "entity_sensor_minimum_count")]
+    pub minimum_count: i32,
+    /// Horizontal and vertical distance in blocks.
+    #[serde(default = "entity_sensor_range")]
+    pub range: [f32; 2],
+    /// Every nearby actor must pass the filter.
+    #[serde(default = "entity_sensor_require_all")]
+    pub require_all: bool,
+    #[serde(default = "entity_sensor_y_offset")]
+    pub y_offset: f32,
+}
+
+/// `minecraft:genetics`: the genes a mob carries, how they pass to its
+/// offspring and the events they fire when it is created.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Genetics {
+    #[serde(default, deserialize_with = "super::de::one_or_many")]
+    pub genes: Vec<Gene>,
+    /// Chance that a bred allele is a random one instead of a parent's.
+    #[serde(default = "genetics_mutation_rate")]
+    pub mutation_rate: f32,
+}
+
+/// One gene of [`Genetics`].
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Gene {
+    pub name: String,
+    pub allele_range: ValueOrRange<i32>,
+    #[serde(default, deserialize_with = "super::de::one_or_many")]
+    pub genetic_variants: Vec<GeneticVariant>,
+    /// Overrides the component's rate when not negative.
+    #[serde(default = "gene_mutation_rate")]
+    pub mutation_rate: f32,
+    /// Main alleles come from the parents' main alleles and hidden ones from
+    /// their hidden ones.
+    #[serde(default = "gene_use_simplified_breeding")]
+    pub use_simplified_breeding: bool,
+}
+
+/// One `genetic_variants` entry: its event fires when every allele condition
+/// it sets holds (a negative number sets none).
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GeneticVariant {
+    pub birth_event: ActorDefinitionTrigger,
+    pub both_allele: Option<ValueOrRange<i32>>,
+    pub either_allele: Option<ValueOrRange<i32>>,
+    pub hidden_allele: Option<ValueOrRange<i32>>,
+    pub main_allele: Option<ValueOrRange<i32>>,
+}
+
+/// How long `minecraft:mob_effect` gives its effect.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(untagged)]
+pub enum MobEffectTime {
+    Seconds(f32),
+    /// `"infinite"`.
+    Named(String),
+}
+
+/// `minecraft:mob_effect`: an effect given to matching actors that come
+/// close.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MobEffect {
+    #[serde(default)]
+    pub ambient: bool,
+    /// Seconds between two applications.
+    #[serde(default)]
+    pub cooldown_time: f32,
+    #[serde(default = "mob_effect_range")]
+    pub effect_range: f32,
+    #[serde(default = "mob_effect_time")]
+    pub effect_time: MobEffectTime,
+    pub entity_filter: Option<FilterJson>,
+    pub mob_effect: String,
+}
+
+defaults! {
+    entity_sensor_find_players_only -> bool = p::ENTITY_SENSOR_FIND_PLAYERS_ONLY;
+    entity_sensor_relative_range -> bool = p::ENTITY_SENSOR_RELATIVE_RANGE;
+    entity_sensor_cooldown -> f32 = p::ENTITY_SENSOR_COOLDOWN;
+    entity_sensor_maximum_count -> i32 = p::ENTITY_SENSOR_MAXIMUM_COUNT;
+    entity_sensor_minimum_count -> i32 = p::ENTITY_SENSOR_MINIMUM_COUNT;
+    entity_sensor_range -> [f32; 2] = p::ENTITY_SENSOR_RANGE;
+    entity_sensor_require_all -> bool = p::ENTITY_SENSOR_REQUIRE_ALL;
+    entity_sensor_y_offset -> f32 = p::ENTITY_SENSOR_Y_OFFSET;
+    genetics_mutation_rate -> f32 = p::GENETICS_MUTATION_RATE;
+    gene_mutation_rate -> f32 = p::GENE_MUTATION_RATE;
+    gene_use_simplified_breeding -> bool = p::GENE_USE_SIMPLIFIED_BREEDING;
+    mob_effect_range -> f32 = p::MOB_EFFECT_RANGE;
+    mob_effect_time -> MobEffectTime = MobEffectTime::Seconds(p::MOB_EFFECT_TIME);
+}
+
+/// `minecraft:group_size`: how many actors around this one pass a filter.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GroupSize {
+    /// What a counted actor must pass.
+    pub filters: Option<FilterJson>,
+    #[serde(default = "group_size_radius")]
+    pub radius: f32,
+}
+
+/// `minecraft:block_sensor`: events fired when a listed block breaks nearby.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BlockSensor {
+    #[serde(default, deserialize_with = "super::de::one_or_many")]
+    pub on_break: Vec<BlockSensorBreak>,
+    #[serde(default = "block_sensor_radius")]
+    pub sensor_radius: f32,
+    /// What the break's source must pass; absent: every break counts.
+    pub sources: Option<FilterJson>,
+}
+
+/// One `minecraft:block_sensor` `on_break` entry.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BlockSensorBreak {
+    #[serde(default, deserialize_with = "super::de::one_or_many")]
+    pub block_list: Vec<String>,
+    pub on_block_broken: String,
+}
+
+/// `minecraft:celebrate_hunt`: the actor celebrates a kill.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CelebrateHunt {
+    /// Others with the component within `radius` celebrate too.
+    #[serde(default = "celebrate_hunt_broadcast")]
+    pub broadcast: bool,
+    pub celebrate_sound: Option<String>,
+    /// What the killed actor must pass.
+    pub celebration_targets: Option<FilterJson>,
+    /// Seconds.
+    #[serde(default = "celebrate_hunt_duration")]
+    pub duration: i32,
+    #[serde(default = "celebrate_hunt_radius")]
+    pub radius: f32,
+    /// Seconds between two celebration sounds.
+    pub sound_interval: Option<ValueOrRange<f32>>,
+}
+
+/// `minecraft:inventory`: the slots the actor carries items in.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Inventory {
+    #[serde(default)]
+    pub additional_slots_per_strength: i32,
+    #[serde(default)]
+    pub can_be_siphoned_from: bool,
+    /// The screen the inventory opens as (`horse`, `minecart_chest`, ...).
+    #[serde(default = "inventory_container_type")]
+    pub container_type: String,
+    #[serde(default = "inventory_size")]
+    pub inventory_size: i32,
+    /// The items are not dropped on death.
+    #[serde(default)]
+    pub private: bool,
+    #[serde(default)]
+    pub restrict_to_owner: bool,
+}
+
+defaults! {
+    group_size_radius -> f32 = p::GROUP_SIZE_RADIUS;
+    block_sensor_radius -> f32 = p::BLOCK_SENSOR_RADIUS;
+    celebrate_hunt_broadcast -> bool = p::CELEBRATE_HUNT_BROADCAST;
+    celebrate_hunt_duration -> i32 = p::CELEBRATE_HUNT_DURATION;
+    celebrate_hunt_radius -> f32 = p::CELEBRATE_HUNT_RADIUS;
+    inventory_container_type -> String = p::INVENTORY_CONTAINER_TYPE.to_owned();
+    inventory_size -> i32 = p::INVENTORY_SIZE;
+}
+
 macro_rules! dynamic_bodies {
     ($($name:ident),* $(,)?) => {
         $(impl ComponentBody for $name {
@@ -1893,25 +2248,36 @@ dynamic_bodies!(
     AmbientSoundInterval,
     AreaAttack,
     Attack,
+    AttackCooldown,
     Balloonable,
+    BehaviorFollowTargetCaptain,
     BehaviorPanic,
+    BehaviorSendEvent,
     BehaviorTempt,
+    BlockSensor,
     Boostable,
     Breathable,
     Breedable,
+    CelebrateHunt,
     Color,
     Color2,
     ConditionalBandwidthOptimization,
     CustomHitTest,
     DamageSensor,
     Despawn,
+    Dweller,
+    EntitySensor,
     EnvironmentSensor,
     EquipItem,
     Equipment,
     Explode,
     FollowRange,
+    Genetics,
+    GroupSize,
+    Healable,
     Health,
     HurtOnCondition,
+    Inventory,
     IsDyeable,
     ItemControllable,
     KnockbackResistance,
@@ -1920,11 +2286,13 @@ dynamic_bodies!(
     Loot,
     LookedAt,
     MarkVariant,
+    MobEffect,
     MobEffectImmunity,
     Movement,
     MovementBasic,
     MovementGeneric,
     MovementJump,
+    MovementSkip,
     MovementSway,
     Nameable,
     NavigationClimb,
@@ -1937,14 +2305,18 @@ dynamic_bodies!(
     Scale,
     Shareables,
     Shooter,
+    Sittable,
     SkinId,
     SpawnEggInteraction,
     SpawnEntity,
     SpellEffects,
+    Tameable,
     TargetNearbySensor,
     Teleport,
+    Trail,
     Transformation,
     Timer,
+    Trusting,
     TypeFamily,
     UnderwaterMovement,
     VariableMaxAutoStep,

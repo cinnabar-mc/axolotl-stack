@@ -155,10 +155,11 @@ pub fn despawn_mobs_by_filters(
     }
 }
 
-/// The despawn filters' facts: the mob's, plus `random_chance`.
-struct DespawnFacts<'a, 'w> {
-    facts: crate::entity::mob::events::MobFacts<'w>,
-    random: &'a std::cell::RefCell<&'a mut rand::rngs::StdRng>,
+/// The facts of the filters that may roll dice (despawning and
+/// `minecraft:spawn_entity`): the mob's, plus `random_chance`.
+pub(super) struct DespawnFacts<'a, 'w> {
+    pub(super) facts: crate::entity::mob::events::MobFacts<'w>,
+    pub(super) random: &'a std::cell::RefCell<&'a mut rand::rngs::StdRng>,
 }
 
 impl unastar_rules::filter::FilterContext for DespawnFacts<'_, '_> {

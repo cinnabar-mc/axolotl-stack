@@ -4,8 +4,9 @@
 //! (measured).
 
 use crate::command::prelude::*;
+use crate::entity::components::PlayerSession;
 use crate::world::rules::Difficulty;
-use jolyne::valentine::SetDifficultyPacket;
+use jolyne::valentine::{McpePacket, SetDifficultyPacket};
 
 arg_enum! {
     /// Captured `Difficulty`.
@@ -40,14 +41,23 @@ pub fn run(ctx: &mut CommandContext<'_>, args: DifficultyArgs) -> CommandResult 
             other => return failure!("commands.generic.parameter.invalid", other),
         },
     };
-    *ctx.world.resource_mut::<Difficulty>() = difficulty;
-    ctx.broadcast(SetDifficultyPacket {
-        difficulty: difficulty.wire(),
-    });
+    set_difficulty(ctx.world, difficulty);
     success!(
         "commands.difficulty.success",
         difficulty.name().to_ascii_uppercase()
     )
+}
+
+/// Sets the world's difficulty and tells every player.
+pub(crate) fn set_difficulty(world: &mut World, difficulty: Difficulty) {
+    *world.resource_mut::<Difficulty>() = difficulty;
+    let packet = McpePacket::from(SetDifficultyPacket {
+        difficulty: difficulty.wire(),
+    });
+    let mut sessions = world.query::<&PlayerSession>();
+    for session in sessions.iter(world) {
+        let _ = session.send(packet.clone());
+    }
 }
 
 #[cfg(test)]

@@ -5,9 +5,11 @@
 
 use crate::command::prelude::*;
 use crate::command::selector::normalize_type;
-use crate::entity::EntityMetadata;
 use crate::entity::geometry::yaw_towards;
+use crate::entity::mob::interaction::naming::name_mob;
+use crate::entity::mob::leash::knot;
 use crate::entity::mob::{MobRegistry, MobSpawnError, SpawnCause, spawn_mob};
+use crate::world::weather::lightning;
 
 overloads! {
     pub enum SummonArgs for "summon" {
@@ -94,6 +96,16 @@ pub fn run(ctx: &mut CommandContext<'_>, args: SummonArgs) -> CommandResult {
         }
     };
 
+    // Lightning is no mob: it strikes and is gone (its events and name tag
+    // have nothing to act on).
+    if identifier == lightning::BOLT.name() {
+        if ctx.source.dimension != crate::command::Dimension::Overworld {
+            return failure!("commands.summon.failed");
+        }
+        lightning::summon(ctx.world, position);
+        return success!("commands.summon.success");
+    }
+
     // A spawn event replaces the default `minecraft:entity_spawned`.
     let event = match &event {
         Some(name) => Some(
@@ -114,25 +126,43 @@ pub fn run(ctx: &mut CommandContext<'_>, args: SummonArgs) -> CommandResult {
     if ctx.source.dimension != crate::command::Dimension::Overworld {
         return failure!("commands.summon.failed");
     }
-    let entity =
-        spawn_mob(ctx.world, &identifier, position, yaw, cause).map_err(|error| match error {
-            MobSpawnError::Unsupported { identifier, reason } => {
-                CommandOutput::failure(format!("Unable to summon {identifier}: {reason}"), vec![])
-            }
-            _ => CommandOutput::failure("commands.summon.failed", vec![]),
-        })?;
+    if identifier == knot::IDENTIFIER {
+        knot::spawn(ctx.world, position);
+        return success!("commands.summon.success");
+    }
+    // The fireballs and other actors their definition does not let be
+    // summoned (what BDS answers for one is not measured).
+    if ctx
+        .world
+        .get_resource::<MobRegistry>()
+        .and_then(|registry| registry.get(&identifier))
+        .is_some_and(|archetype| {
+            archetype.projectile && !archetype.source.description.is_summonable
+        })
+    {
+        return failure!("commands.summon.failed");
+    }
+    let entity = spawn_mob(ctx.world, &identifier, position, yaw, cause).map_err(refused)?;
     if let Some(event) = event {
         crate::entity::mob::events::fire_event(ctx.world, entity, &event, None)
             .map_err(|_| CommandOutput::failure("commands.summon.failed", vec![]))?;
         crate::entity::definition::apply_pending_definitions(ctx.world);
     }
-    if let Some(name) = name
-        && let Some(mut metadata) = ctx.world.get_mut::<EntityMetadata>(entity)
-    {
-        let tagged = std::mem::take(&mut *metadata).with_nametag(&name);
-        *metadata = tagged;
+    if let Some(name) = name {
+        name_mob(ctx.world, entity, &name, None);
+        crate::entity::definition::apply_pending_definitions(ctx.world);
     }
     success!("commands.summon.success")
+}
+
+/// The answer for an actor that could not be spawned.
+pub(super) fn refused(error: MobSpawnError) -> CommandOutput {
+    match error {
+        MobSpawnError::Unsupported { identifier, reason } => {
+            CommandOutput::failure(format!("Unable to summon {identifier}: {reason}"), vec![])
+        }
+        _ => CommandOutput::failure("commands.summon.failed", vec![]),
+    }
 }
 
 /// Replays of the committed BDS 1.26.51 command capture

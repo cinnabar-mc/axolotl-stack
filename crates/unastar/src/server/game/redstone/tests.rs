@@ -489,8 +489,10 @@ fn replay_in<B: Bench>(
     let trace = row[3].as_array().unwrap();
     let mut stored = Stored::new();
     // Dust climbing: BDS pops the dust on top of some blocks before the
-    // circuit runs; that is the block's support, not redstone.
+    // circuit runs; that is the block's support, not redstone. A standing
+    // bell keeps it until it rings.
     if row[0][0] == "climb"
+        && !is_standing_bell(row)
         && trace
             .iter()
             .any(|entry| entry[1].as_u64() == Some(3) && entry[2] != "redstone_wire")
@@ -827,6 +829,26 @@ fn torch_clocks_burn_out_like_bds() {
 #[test]
 fn conductors_match_bds() {
     check_family_ignoring("redstone_conductors", &[2]);
+}
+
+fn is_standing_bell(row: &Value) -> bool {
+    row[0][1] == "bell" && row[0][2]["attachment"] == "standing"
+}
+
+/// A bell under dust or behind a repeater rings a tick after the update that
+/// powers it, and the dust on it then falls off.
+#[test]
+fn powered_bells_ring_like_bds_tick_by_tick() {
+    let families = ["redstone_dust_blocks", "redstone_conductors"];
+    let bells: Vec<Value> = families
+        .into_iter()
+        .flat_map(rows)
+        .filter(is_standing_bell)
+        .collect();
+    assert_eq!(bells.len(), 3);
+    for row in bells {
+        assert_eq!(replay(&row, &[]), Ok(Ok(())), "{}", row[0]);
+    }
 }
 
 #[test]

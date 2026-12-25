@@ -85,6 +85,46 @@ fn lava_burns() {
     assert!(h.world().get::<Burning>(player).is_none());
 }
 
+/// A lit campfire hurts who stands in it, a soul campfire twice as much, and
+/// neither sets the player alight; a put-out one does nothing.
+#[test]
+fn campfires_hurt_without_setting_alight() {
+    use crate::registry::BlockRegistry;
+    use crate::registry::block::StateValue;
+    for (name, damage, cause) in [
+        ("minecraft:campfire", 1.0, ActorDamageCause::Campfire),
+        (
+            "minecraft:soul_campfire",
+            2.0,
+            ActorDamageCause::SoulCampfire,
+        ),
+    ] {
+        let mut h = harness(Difficulty::Normal);
+        let block = BlockRegistry::vanilla().get_by_name(name).unwrap();
+        let state = |out| {
+            block
+                .with_state_value(
+                    block.default_state_id,
+                    "extinguished",
+                    StateValue::Byte(out),
+                )
+                .unwrap()
+        };
+        let feet = HOME.floor().as_ivec3();
+        h.set_block(feet, state(1));
+        h.ticks(20);
+        assert_eq!(h.health(), 20.0, "{name} put out");
+        h.set_block(feet, state(0));
+        h.tick();
+        assert_eq!(h.health(), 20.0 - damage, "{name}");
+        assert_eq!(last_cause(&mut h), cause);
+        h.ticks(10);
+        assert_eq!(h.health(), 20.0 - 2.0 * damage, "{name} again");
+        let player = h.player;
+        assert!(h.world().get::<Burning>(player).is_none(), "{name}");
+    }
+}
+
 #[test]
 fn lava_deals_nothing_without_the_fire_damage_rule() {
     let mut h = harness(Difficulty::Normal);

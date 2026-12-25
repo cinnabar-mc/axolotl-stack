@@ -79,6 +79,10 @@ pub(crate) trait Circuit: BlockSource {
     fn container_signal(&mut self, pos: IVec3) -> Option<u8>;
     /// A note block at `pos` was powered.
     fn note_block(&mut self, _pos: IVec3) {}
+    /// Power rings the bell at `pos` (its `toggle_bit` was just written).
+    fn bell(&mut self, _pos: IVec3) {}
+    /// The `triggered_bit` of the block at `pos` was set.
+    fn triggered(&mut self, _pos: IVec3) {}
     /// Break the block at `pos` as a piston does: its drops fall and it
     /// becomes air (a circuit change, block updates a tick later).
     fn break_block(&mut self, pos: IVec3);
@@ -143,6 +147,8 @@ pub(crate) struct Redstone {
     lamps_off: BTreeMap<u64, Vec<IVec3>>,
     /// Copper bulbs due a tick after an update: (pos, powered, rising).
     bulbs: BTreeMap<u64, Vec<(IVec3, bool, bool)>>,
+    /// Bells ringing a tick after an update.
+    bells: BTreeMap<u64, Vec<IVec3>>,
     torch_offs: HashMap<IVec3, VecDeque<u64>>,
     burnt: HashSet<IVec3>,
     /// Container readings: (two steps ago, last step).
@@ -243,7 +249,8 @@ impl Redstone {
     }
 
     /// A block changed outside the circuit (a player, a command, a block
-    /// update): `old` stays what the update of this tick sees.
+    /// update): `old` stays what the update of this tick sees, a dust that
+    /// went included ([`Self::dust`]).
     pub(crate) fn outside_change(&mut self, pos: IVec3, old: u32) {
         self.pending.entry(pos).or_insert(old);
         self.changed.push((pos, self.now));
@@ -447,7 +454,7 @@ impl Redstone {
         self.read_containers(world, &table);
     }
 
-    /// Work due at `now`: lamps going out and copper bulbs before the
+    /// Work due at `now`: lamps going out, copper bulbs and bells before the
     /// update, observer pulses after it.
     fn run_due(
         &mut self,
@@ -480,6 +487,15 @@ impl Redstone {
                     next = with_byte(registry, next, "lit", !lit);
                 }
                 self.write(world, table, pos, next);
+            }
+            for pos in self.bells.remove(&now).unwrap_or_default() {
+                if let Some(state) = world.block_at(pos)
+                    && let Kind::Consumer(Consumer::Bell { toggled }) = table.get(state).kind
+                {
+                    let next = with_byte(registry, state, "toggle_bit", !toggled);
+                    self.write(world, table, pos, next);
+                    world.bell(pos);
+                }
             }
             return;
         }
@@ -539,6 +555,16 @@ impl Redstone {
         }
     }
 
+    /// The dust of an update that looks through `view` at the components
+    /// `positions`. Dust that went earlier in the tick is no component any
+    /// more but still carries power, so the dust beyond it goes dark an update
+    /// later (BDS 1.26.51: dust that falls off a ringing bell or an amethyst
+    /// bud, `redstone_dust_blocks.json`, all six cells where it goes in the
+    /// tick of an update).
+    fn dust(&self, view: &impl power::View, positions: &[IVec3]) -> power::Dust {
+        power::dust(view, positions.iter().chain(self.pending.keys()).copied())
+    }
+
     /// Remember what each comparator's container reads, so the next updates
     /// see it a step late.
     fn read_containers(&mut self, world: &mut (impl Circuit + ?Sized), table: &Table) {
@@ -584,7 +610,7 @@ impl Redstone {
                 comparators: &self.comparators,
                 observers: &self.observers,
             };
-            let dust = power::dust(&view, positions.iter().copied());
+            let dust = self.dust(&view, &positions);
             let mut changes = Vec::new();
             for &pos in &positions {
                 match view.kind(pos) {
@@ -762,7 +788,7 @@ impl Redstone {
                 comparators: &self.comparators,
                 observers: &self.observers,
             };
-            let dust = power::dust(&view, positions.iter().copied());
+            let dust = self.dust(&view, &positions);
             let mut acts = Vec::new();
             let mut rails = Vec::new();
             for &pos in &positions {
@@ -851,6 +877,9 @@ impl Redstone {
                     if powered != triggered {
                         let next = with_byte(registry, state, "triggered_bit", powered);
                         self.write(world, table, pos, next);
+                        if powered {
+                            world.triggered(pos);
+                        }
                     }
                 }
                 Consumer::Rail {
@@ -864,6 +893,11 @@ impl Redstone {
                 Consumer::NoteBlock => {
                     if powered && !was {
                         world.note_block(pos);
+                    }
+                }
+                Consumer::Bell { .. } => {
+                    if powered && !was {
+                        self.bells.entry(now + 1).or_default().push(pos);
                     }
                 }
                 // Power reaching TNT primes it in the update (BDS 1.26.51,

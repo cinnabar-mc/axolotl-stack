@@ -16,6 +16,7 @@ use bds_sweep::scenario::{
     ScenarioTrace, TickState, Traces, simulate,
 };
 use unastar_rules::movement::authority::Verdict;
+use unastar_rules::movement::impulse::Impulse;
 use unastar_rules::movement::server::{
     Flags, Input, Judgement, Motion, MovementEffects, Situation,
 };
@@ -436,7 +437,7 @@ fn first_correction(
     for (input, theirs) in scenario.tick_inputs().iter().zip(&trace.ticks) {
         let push = scenario.velocity_after(theirs.tick - 1);
         if let Some(velocity) = push {
-            motion.pushed(velocity);
+            motion.give(Impulse::To(velocity));
         }
         let [x, y, z] = theirs.position.0;
         let claim = [x, y - NETWORK_OFFSET, z];

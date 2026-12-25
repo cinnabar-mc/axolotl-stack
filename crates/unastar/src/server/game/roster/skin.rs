@@ -12,7 +12,7 @@
 //! - the geometry engine version and the skin animation data are base64 in
 //!   the login and forwarded decoded; animation data that is not base64
 //!   becomes empty, an empty engine version `0.0.0`;
-//! - the geometry is parsed and written again ([`geometry_json`]): keys
+//! - the geometry is parsed and written again ([`written_geometry`]): keys
 //!   sorted, no whitespace, floats in a fixed `printf` style, a newline at
 //!   the end; an empty geometry becomes `null` and a newline;
 //! - persona piece types and tint types are the login's names mapped to the
@@ -22,6 +22,9 @@
 //!
 //! A login naming a piece type BDS does not know is refused before this
 //! point (`jolyne::auth::ClientData::validate`).
+
+mod check;
+pub use check::{MAX_SKIN_BYTES, SkinRefusal, checked, plain};
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
@@ -117,6 +120,16 @@ pub fn tint_key(name: &str) -> Option<&'static str> {
         .map(|(_, _, key)| *key)
 }
 
+/// Whether a login can name `piece` ([`piece_type`]).
+fn is_known_piece(piece: EnumsSharedTypespersonaPieceType) -> bool {
+    PIECE_TYPES.iter().any(|(_, known, _)| *known == piece)
+}
+
+/// Whether `key` is a tint key BDS forwards ([`tint_key`]).
+pub fn is_tint_key(key: &str) -> bool {
+    PIECE_TYPES.iter().any(|(_, _, known)| *known == key)
+}
+
 fn piece(piece: &PersonaPiece) -> SerializedPersonaPieceHandle {
     SerializedPersonaPieceHandle {
         piece_id: piece.piece_id.as_str().into(),
@@ -131,8 +144,18 @@ fn piece(piece: &PersonaPiece) -> SerializedPersonaPieceHandle {
     }
 }
 
-/// The serialized skin BDS forwards for a login (module docs).
-pub fn skin(client: &ClientData) -> SerializedSkinRef {
+/// The skin others are shown for a login ([`from_login`], [`checked`]), or a
+/// plain one when the login's cannot be shown.
+pub fn login_skin(client: &ClientData) -> SerializedSkinRef {
+    checked(from_login(client)).unwrap_or_else(|refusal| {
+        tracing::warn!(%refusal, "A login's skin is shown as a plain one");
+        plain()
+    })
+}
+
+/// A login's skin in the form of the protocol, not checked and with its
+/// geometry as the client wrote it.
+fn from_login(client: &ClientData) -> SerializedSkinRef {
     let geometry = String::from_utf8(base64(&client.skin_geometry)).unwrap_or_default();
     let geometry_version = base64_text(&client.skin_geometry_version);
     SerializedSkinRef {
@@ -173,7 +196,7 @@ pub fn skin(client: &ClientData) -> SerializedSkinRef {
             client.cape_image_width,
             client.cape_image_height,
         ),
-        geometry_data: geometry_json(&geometry).into(),
+        geometry_data: geometry.into(),
         geometry_data_min_engine_version: if geometry_version.is_empty() {
             "0.0.0".into()
         } else {
@@ -218,35 +241,49 @@ pub fn skin(client: &ClientData) -> SerializedSkinRef {
 /// The geometry JSON as BDS forwards it: parsed and written again with
 /// sorted keys, no whitespace, integers as written and other numbers in
 /// [`float_text`] style (out-of-range numbers become `inf`), followed by a
-/// newline. An empty geometry is `null`.
-/// [INFERENCE] Text that does not parse is forwarded as `null` too; the
-/// login validator only admits JSON objects, but of any depth, and one
-/// nested deeper than [`MAX_JSON_DEPTH`] does not parse here.
-pub fn geometry_json(geometry: &str) -> String {
+/// newline. An empty geometry is `null`. `None` for text that is neither
+/// `null` nor an object, nests deeper than [`MAX_JSON_DEPTH`] or holds more
+/// than [`MAX_JSON_VALUES`].
+fn written_geometry(geometry: &str) -> Option<String> {
     let value = if geometry.trim().is_empty() {
         Json::Null
     } else {
-        parse_json(geometry).unwrap_or(Json::Null)
+        parse_json(geometry)?
     };
+    if !matches!(value, Json::Null | Json::Object(_)) {
+        return None;
+    }
     let mut out = String::new();
     value.write(&mut out);
     out.push('\n');
-    out
+    Some(out)
 }
+
+/// How many values (numbers, texts, lists, objects) a geometry may hold.
+/// Writing a number BDS's way takes about 2 µs, and a client can put half a
+/// million of them in a skin. A model of 1,000 cubes has about 30,000; the
+/// limit is ours.
+const MAX_JSON_VALUES: usize = 65_536;
 
 /// How deep a geometry's arrays and objects may nest. The parser, the writer
 /// and the value's drop call themselves once per level, so a client's text
-/// must not choose the depth, or its brackets overflow the stack. A geometry
-/// nests about ten levels; the limit is ours.
-const MAX_JSON_DEPTH: usize = 64;
+/// must not choose the depth, or its brackets overflow the stack. A login with
+/// a deeper one is refused.
+const MAX_JSON_DEPTH: usize = jolyne::auth::client_data::MAX_SKIN_JSON_DEPTH;
 
 fn parse_json(text: &str) -> Option<Json> {
     JsonParser {
         text: text.as_bytes(),
         at: 0,
         depth: 0,
+        values: 0,
     }
     .document()
+}
+
+/// Whether `text` is a JSON object that [`written_geometry`] can write.
+pub fn is_json_object(text: &str) -> bool {
+    matches!(parse_json(text), Some(Json::Object(_)))
 }
 
 /// A parsed JSON value that keeps each number's text, so integers of any
@@ -343,6 +380,8 @@ struct JsonParser<'a> {
     at: usize,
     /// Arrays and objects the cursor is in.
     depth: usize,
+    /// Values read so far.
+    values: usize,
 }
 
 impl JsonParser<'_> {
@@ -378,11 +417,13 @@ impl JsonParser<'_> {
         })
     }
 
-    /// The value at the cursor; `None` past [`MAX_JSON_DEPTH`].
+    /// The value at the cursor; `None` past [`MAX_JSON_DEPTH`] or
+    /// [`MAX_JSON_VALUES`].
     fn value(&mut self) -> Option<Json> {
-        if self.depth > MAX_JSON_DEPTH {
+        if self.depth > MAX_JSON_DEPTH || self.values == MAX_JSON_VALUES {
             return None;
         }
+        self.values += 1;
         self.depth += 1;
         let value = self.value_here();
         self.depth -= 1;
@@ -593,9 +634,11 @@ mod tests {
 
     #[test]
     fn geometry_is_rewritten_with_sorted_keys() {
-        assert_eq!(geometry_json(""), "null\n");
+        let written = |text: &str| written_geometry(text).expect("a geometry");
+        assert_eq!(written(""), "null\n");
+        assert_eq!(written("null"), "null\n");
         assert_eq!(
-            geometry_json(
+            written(
                 r#"{"b":[1,2.5,-9223372036854775808,18446744073709551615],"a":{"z":true,"y":null,"x":"s"}}"#
             ),
             "{\"a\":{\"x\":\"s\",\"y\":null,\"z\":true},\"b\":[1,2.50,-9223372036854775808,18446744073709551615]}\n"
@@ -616,14 +659,26 @@ mod tests {
         assert_eq!(names, jolyne::auth::client_data::PERSONA_PIECE_TYPES);
     }
 
-    /// A login's geometry may nest as deep as the client likes (the login
-    /// validator reads it without recursion); writing it must not overflow
-    /// the stack.
+    /// Reading and writing a geometry must neither overflow the stack nor take
+    /// long, however deep it nests (a login refuses a deeper one already) and
+    /// however many numbers it holds.
     #[test]
-    fn deeply_nested_geometry_becomes_null() {
+    fn geometry_that_nests_or_goes_on_without_end_is_refused() {
         let nested = |depth: usize| format!("{{\"a\":{}{}}}", "[".repeat(depth), "]".repeat(depth));
-        assert_eq!(geometry_json(&nested(20)), format!("{}\n", nested(20)));
-        assert_eq!(geometry_json(&nested(200_000)), "null\n");
-        assert_eq!(geometry_json(&"[".repeat(200_000)), "null\n");
+        assert_eq!(
+            written_geometry(&nested(20)),
+            Some(format!("{}\n", nested(20)))
+        );
+        assert!(is_json_object(&nested(20)));
+        assert_eq!(written_geometry(&nested(200_000)), None);
+        assert_eq!(written_geometry(&"[".repeat(200_000)), None);
+        assert!(!is_json_object(&nested(200_000)));
+
+        // The object and its list are values too.
+        let numbers = |count: usize| format!("{{\"a\":[{}1]}}", "1e9,".repeat(count - 1));
+        assert!(written_geometry(&numbers(MAX_JSON_VALUES - 2)).is_some());
+        assert_eq!(written_geometry(&numbers(MAX_JSON_VALUES - 1)), None);
+        assert_eq!(written_geometry("[]"), None, "not an object");
+        assert_eq!(written_geometry("{\"a\":"), None);
     }
 }

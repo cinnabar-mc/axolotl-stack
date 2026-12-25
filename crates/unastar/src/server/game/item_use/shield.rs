@@ -134,7 +134,10 @@ pub fn block_wear(damage: f32) -> i32 {
 pub fn stops(world: &World, player: Entity, hit: &Hit) -> bool {
     matches!(
         hit.cause,
-        ActorDamageCause::EntityAttack | ActorDamageCause::Projectile
+        // A mace's smash is an attack too; its own cause is not measured.
+        ActorDamageCause::EntityAttack
+            | ActorDamageCause::Projectile
+            | ActorDamageCause::MaceSmash
     ) && blocking(world, player)
         // Where the hit comes from: a projectile's impact, the attacker.
         && hit

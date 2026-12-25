@@ -5,7 +5,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use glam::IVec3;
-use unastar::block_entity::{BlockContainer, ContainerKind, FurnaceState, Pair};
+use unastar::block_entity::{BlockContainer, BrewingState, ContainerKind, FurnaceState, Pair};
 use unastar::registry::{BlockRegistry, ItemRegistry};
 use unastar::storage::{BlazeDBProvider, ChunkColumn, LevelDBWorldProvider, WorldProvider};
 use unastar::world::block_entity::BlockEntity;
@@ -62,7 +62,23 @@ fn containers(items: &ItemRegistry) -> Vec<BlockContainer> {
         .set_item(4, items.stack("minecraft:stick", 3).unwrap().into_slot())
         .unwrap();
     hopper.transfer_cooldown = 5;
-    vec![chest, furnace, hopper]
+    let mut stand = BlockContainer::new(ContainerKind::BrewingStand, IVec3::new(-19, 70, 30));
+    stand
+        .items
+        .set_item(2, items.stack("minecraft:potion", 1).unwrap().into_slot())
+        .unwrap();
+    stand.brewing = BrewingState {
+        brew_time: 173,
+        fuel_amount: 6,
+        fuel_total: 20,
+    };
+    let mut shulker = BlockContainer::new(ContainerKind::ShulkerBox, IVec3::new(-18, 70, 30));
+    shulker
+        .items
+        .set_item(26, items.stack("minecraft:diamond", 7).unwrap().into_slot())
+        .unwrap();
+    shulker.facing = 4;
+    vec![chest, furnace, hopper, stand, shulker]
 }
 
 fn summary(container: &BlockContainer) -> String {
@@ -80,12 +96,14 @@ fn summary(container: &BlockContainer) -> String {
         })
         .collect();
     format!(
-        "{:?} {:?} {:?} {:?} {} {items:?}",
+        "{:?} {:?} {:?} {:?} {:?} {} {} {items:?}",
         container.kind,
         container.position,
         container.pair,
         container.furnace,
-        container.transfer_cooldown
+        container.brewing,
+        container.transfer_cooldown,
+        container.facing
     )
 }
 
@@ -124,6 +142,8 @@ async fn container_actors_survive_both_provider_reopens() {
             let name = match container.kind {
                 ContainerKind::Chest => "minecraft:chest",
                 ContainerKind::Smoker => "minecraft:smoker",
+                ContainerKind::BrewingStand => "minecraft:brewing_stand",
+                ContainerKind::ShulkerBox => "minecraft:red_shulker_box",
                 _ => "minecraft:hopper",
             };
             let p = container.position;

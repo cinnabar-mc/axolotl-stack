@@ -9,6 +9,7 @@
 
 use bevy_ecs::prelude::*;
 use unastar_data::actor_components::body::ActorDamageCause;
+use unastar_data::actor_identifiers::ActorType;
 
 /// The last damage a mob took. Written by combat; read by the panic goal
 /// (recent-hurt window) and by death handling (killer, `last_hit_by_player`).
@@ -24,8 +25,31 @@ pub struct LastHurt {
     pub by_player: bool,
 }
 
+/// The last time a player hurt the mob. [`LastHurt`] names the last hit of
+/// any kind, so a mob that burns to death after a player's Fire Aspect hit
+/// would lose who set it alight. Written by combat; read by death handling
+/// (loot and experience of a player kill).
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
+#[component(storage = "SparseSet")]
+pub struct LastPlayerHit {
+    /// Server tick (`TickCounter::current`) of the hit.
+    pub tick: u64,
+}
+
+/// The last projectile that hit the actor. Written by projectile hits; read
+/// by loot (`damaged_by_entity`, the ghast's music disc) together with the
+/// [`LastHurt`] of the same tick, whose attacker is the shooter.
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
+#[component(storage = "SparseSet")]
+pub struct StruckBy {
+    pub tick: u64,
+    pub actor_type: ActorType,
+}
+
 /// The last melee hit the mob dealt that hurt its target. Written by
-/// `mob::combat::melee`; read by anger (`broadcast_anger_on_attack`).
+/// `mob::combat::melee`; read by anger (`broadcast_anger_on_attack`). A
+/// player carries the last actor it hurt in any way (`mob::life::pets`),
+/// read by its pets' `behavior.owner_hurt_target`.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
 #[component(storage = "SparseSet")]
 pub struct LastAttack {

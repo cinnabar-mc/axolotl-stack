@@ -8,6 +8,10 @@
 //! An entity still falling after 600 ticks also drops as an item. This is
 //! the vanilla behaviour dragonfly implements in `block.gravityAffected` and
 //! `entity.FallingBlockBehaviour`.
+//!
+//! Scaffolding and spikes carry the flag too but fall by rules of their own
+//! (`block_update::scaffold`, `block_update::spikes`). Anvils and the tips of
+//! hanging spikes hurt what they land on ([`impact`]).
 
 use std::collections::HashSet;
 
@@ -23,6 +27,10 @@ use crate::entity::components::{
 };
 use crate::entity::item_drop::next_actor_id;
 use crate::entity::systems::BlockSource;
+use crate::registry::block::{BlockEntry, BlockId};
+use impact::Impact;
+
+pub(crate) mod impact;
 
 /// Ticks between a block change and the gravity check.
 pub const GRAVITY_CHECK_DELAY: u64 = 2;
@@ -73,7 +81,7 @@ pub(super) fn schedule_gravity_checks(world: &mut World, pos: IVec3) {
 }
 
 /// Whether a falling block can fall into `pos` (the cell is replaceable).
-fn is_free(world: &World, pos: IVec3) -> bool {
+pub(crate) fn is_free(world: &World, pos: IVec3) -> bool {
     let Some(state) = world.block_at(pos) else {
         return false;
     };
@@ -86,6 +94,15 @@ fn is_free(world: &World, pos: IVec3) -> bool {
                 .map(|e| is_replaceable(e, state))
         })
         .unwrap_or(false)
+}
+
+/// Whether nothing but the lack of a block below makes `entry` fall.
+fn falls(entry: &BlockEntry) -> bool {
+    entry.data.falling
+        && !matches!(
+            entry.block_id(),
+            BlockId::SCAFFOLDING | BlockId::POINTED_DRIPSTONE | BlockId::SULFUR_SPIKE
+        )
 }
 
 /// Exclusive system: start falling blocks whose gravity check is due.
@@ -101,53 +118,107 @@ pub fn process_gravity_checks(world: &mut World) {
         let Some(state) = world.block_at(pos) else {
             continue;
         };
-        let falls = world
+        let block = world
             .get_resource::<BlockRegistryResource>()
-            .and_then(|registry| registry.0.get_by_runtime_id(state).map(|e| e.data.falling))
-            .unwrap_or(false);
-        if !falls || !is_free(world, pos - IVec3::Y) {
+            .and_then(|registry| registry.0.get_by_runtime_id(state))
+            .filter(|entry| falls(entry));
+        let Some(impact) = block.map(|entry| Impact::of_anvil(entry, pos)) else {
             continue;
+        };
+        if is_free(world, pos - IVec3::Y) {
+            start_falling(world, pos, state, impact);
         }
-        set_block(world, pos, *crate::world::chunk::blocks::AIR, false);
-        let runtime_id = next_actor_id(world);
-        world.spawn((
-            FallingBlock { state },
-            Position(DVec3::new(
-                f64::from(pos.x) + 0.5,
-                f64::from(pos.y),
-                f64::from(pos.z) + 0.5,
-            )),
-            Velocity::default(),
-            Rotation::default(),
-            OnGround(false),
-            PhysicsBody::FALLING_BLOCK,
-            RuntimeId(runtime_id),
-            Age(0),
-            ActorViewers::default(),
-        ));
     }
+}
+
+/// The block `state` leaves `pos` as a falling block, which does `impact`
+/// where it lands.
+pub(crate) fn start_falling(world: &mut World, pos: IVec3, state: u32, impact: Option<Impact>) {
+    set_block(world, pos, *crate::world::chunk::blocks::AIR, false);
+    spawn_falling(world, pos, state, impact);
+}
+
+/// [`start_falling`] for a block that is gone already.
+pub(crate) fn spawn_falling(world: &mut World, pos: IVec3, state: u32, impact: Option<Impact>) {
+    let runtime_id = next_actor_id(world);
+    let mut falling = world.spawn((
+        FallingBlock { state },
+        Position(DVec3::new(
+            f64::from(pos.x) + 0.5,
+            f64::from(pos.y),
+            f64::from(pos.z) + 0.5,
+        )),
+        Velocity::default(),
+        Rotation::default(),
+        OnGround(false),
+        PhysicsBody::FALLING_BLOCK,
+        RuntimeId(runtime_id),
+        Age(0),
+        ActorViewers::default(),
+    ));
+    if let Some(impact) = impact {
+        falling.insert(impact);
+    }
+}
+
+/// What a falling block does where it stops.
+struct Landing {
+    entity: Entity,
+    position: DVec3,
+    state: u32,
+    on_ground: bool,
+    impact: Option<Impact>,
 }
 
 /// Exclusive system: land falling blocks that stopped on the ground.
 pub fn land_falling_blocks(world: &mut World) {
-    let landed: Vec<(Entity, DVec3, u32, bool)> = {
-        let mut query = world.query::<(Entity, &Position, &OnGround, &FallingBlock, &Age)>();
+    let landed: Vec<Landing> = {
+        let mut query = world.query::<(
+            Entity,
+            &Position,
+            &OnGround,
+            &FallingBlock,
+            &Age,
+            Option<&Impact>,
+        )>();
         query
             .iter(world)
-            .filter(|(_, _, on_ground, _, age)| on_ground.0 || age.0 > MAX_FALL_TICKS)
-            .map(|(entity, position, on_ground, block, _)| {
-                (entity, position.0, block.state, on_ground.0)
+            .filter(|(_, _, on_ground, _, age, _)| on_ground.0 || age.0 > MAX_FALL_TICKS)
+            .map(|(entity, position, on_ground, block, _, impact)| Landing {
+                entity,
+                position: position.0,
+                state: block.state,
+                on_ground: on_ground.0,
+                impact: impact.copied(),
             })
             .collect()
     };
-    for (entity, position, state, on_ground) in landed {
-        world.despawn(entity);
-        let cell = position.floor().as_ivec3();
-        if on_ground && is_free(world, cell) {
+    for landing in landed {
+        world.despawn(landing.entity);
+        let cell = landing.position.floor().as_ivec3();
+        let mut state = landing.state;
+        if landing.on_ground
+            && let Some(impact) = landing.impact
+        {
+            match impact::land(world, impact, landing.position, state) {
+                Some(left) => state = left,
+                None => continue,
+            }
+        }
+        // A spike that fell never stands again: it breaks.
+        let breaks = world
+            .get_resource::<BlockRegistryResource>()
+            .and_then(|registry| registry.0.get_by_runtime_id(state))
+            .is_some_and(super::block_update::spikes::is_spike);
+        if landing.on_ground && !breaks && is_free(world, cell) {
             set_block(world, cell, state, true);
             continue;
         }
-        let drops = super::block_drops::block_drops(world, state, None);
+        let drops = if breaks {
+            super::block_drops::popped_drops(world, state)
+        } else {
+            super::block_drops::block_drops(world, state, None)
+        };
         for stack in drops {
             super::block_drops::pop_resource(world, cell, stack);
         }

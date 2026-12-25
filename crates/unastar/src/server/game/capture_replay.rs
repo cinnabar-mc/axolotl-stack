@@ -23,6 +23,8 @@ use crate::server::game::{GameServer, PlayerSpawnData, ServerConfig};
 pub const BDS_PLAYER: u64 = 1;
 /// Our scripted player's session and runtime id.
 pub const SESSION: u64 = 7;
+/// Its account, the server's operator.
+const XUID: &str = "2535400000000007";
 /// The scripted player's feet.
 pub const FEET: DVec3 = DVec3::new(0.5, -60.0, 0.5);
 
@@ -85,7 +87,7 @@ impl Replay {
     pub fn with_difficulty(difficulty: crate::world::rules::Difficulty) -> Self {
         let mut server = GameServer::with_config(ServerConfig {
             world: crate::world::WorldConfig::void_spawn_platform(1),
-            operators: vec!["BDSSweep".into()],
+            operators: vec![XUID.into()],
             difficulty,
             ..ServerConfig::default()
         });
@@ -94,7 +96,7 @@ impl Replay {
             .spawn_player(PlayerSpawnData {
                 session_id: SESSION,
                 display_name: "BDSSweep".into(),
-                xuid: None,
+                xuid: Some(XUID.into()),
                 uuid: Some(format!("00000000-0000-0000-0000-{SESSION:012}")),
                 runtime_id: SESSION as i64,
                 position: FEET + DVec3::Y * crate::entity::PLAYER_EYE_HEIGHT,
@@ -104,6 +106,12 @@ impl Replay {
             })
             .expect("valid player spawn");
         let mut replay = Self { server, player, rx };
+        // Nothing comes by itself: a wild mob's sounds and records would be
+        // taken for what a test plays.
+        replay
+            .world()
+            .resource_mut::<crate::world::rules::GameRules>()
+            .do_mob_spawning = false;
         let around = [(-1, -1), (-1, 1), (1, -1), (1, 1)].map(|(x, z)| IVec3::new(x, -61, z));
         tick_until_loaded(&mut replay.server, &around, GameServer::tick);
         replay

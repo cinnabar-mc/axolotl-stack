@@ -143,6 +143,30 @@ fn reservations_count_joins_and_free_their_colour_when_dropped() {
     assert_eq!(roster.reserve(4).colour(), PLAYER_COLOURS[1]);
 }
 
+/// One session has an account from before its record is read until the game
+/// loop lets it leave; a join that fails gives it back, but never another
+/// session's.
+#[test]
+fn an_account_belongs_to_one_session_at_a_time() {
+    let roster = OnlineRoster::default();
+    let (steve, alex) = (Uuid::from_u128(1), Uuid::from_u128(2));
+    let playing = roster.lease(1, steve).expect("free");
+    assert!(roster.lease(2, steve).is_none());
+    drop(roster.lease(2, alex).expect("another account"));
+    playing.keep();
+    assert!(roster.lease(3, steve).is_none(), "kept while it plays");
+    roster.leave(1);
+    let failed = roster.lease(3, steve).expect("free once it left");
+    // The session ended before its own guard was dropped.
+    roster.leave(3);
+    let next = roster.lease(4, steve).expect("free again");
+    drop(failed);
+    assert!(roster.lease(5, steve).is_none(), "still session 4's");
+    drop(next);
+    assert!(roster.lease(5, steve).is_some());
+    assert!(roster.is_empty(), "a lease is no place among the players");
+}
+
 #[test]
 fn second_player_join_and_leave_match_bds_byte_for_byte() {
     let run = "roster/thunder-join-leave";
@@ -321,7 +345,7 @@ mod server {
         .collect();
         reservation.keep();
         server
-            .spawn_player_with_login(
+            .spawn_player_with_entry(
                 PlayerSpawnData {
                     session_id: session,
                     display_name: name.into(),
@@ -333,7 +357,7 @@ mod server {
                     saved_data: None,
                     chunk_radius: 2,
                 },
-                Some(&client),
+                Some(own),
             )
             .unwrap();
         (before, outbound_rx)

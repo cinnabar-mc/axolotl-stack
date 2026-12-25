@@ -7,11 +7,12 @@
 
 use super::super::containers::{
     ANVIL_INPUT_SLOT, ANVIL_MATERIAL_SLOT, ENCHANTING_INPUT_SLOT, ENCHANTING_MATERIAL_SLOT,
-    GRINDSTONE_ADDITIONAL_SLOT, GRINDSTONE_INPUT_SLOT, SMITHING_INPUT_SLOT, SMITHING_MATERIAL_SLOT,
-    SMITHING_TEMPLATE_SLOT, station_inputs,
+    GRINDSTONE_ADDITIONAL_SLOT, GRINDSTONE_INPUT_SLOT, LOOM_BANNER_SLOT, LOOM_DYE_SLOT,
+    LOOM_PATTERN_SLOT, SMITHING_INPUT_SLOT, SMITHING_MATERIAL_SLOT, SMITHING_TEMPLATE_SLOT,
+    station_inputs,
 };
 use super::super::stations::enchanting::Offered;
-use super::super::stations::{StationRules, StationUse, anvil, grindstone, smithing};
+use super::super::stations::{StationRules, StationUse, anvil, grindstone, loom, smithing};
 use super::{
     CREATED_OUTPUT_SLOT, CraftingGrid, EMPTY, ExpectedConsumption, GridCraftError, ItemStack,
     Request, ScreenKind, Status, Store, ValidationError, fresh_net_id,
@@ -83,7 +84,7 @@ impl Request<'_, '_> {
             kind @ (StationKind::Stonecutter | StationKind::CartographyTable) => {
                 Some(self.craft_tagged(kind, net_id, num_crafts))
             }
-            StationKind::Anvil | StationKind::Grindstone => {
+            StationKind::Anvil | StationKind::Grindstone | StationKind::Loom => {
                 Some(Err(Status::Invalidrequestcraftactiontype))
             }
         }
@@ -143,6 +144,27 @@ impl Request<'_, '_> {
             StationUse::Grindstone {
                 value: ground.value,
             },
+        );
+        Ok(())
+    }
+
+    /// Loom: `pattern` in the dye's colour on `num_crafts` banners. A pattern
+    /// item is needed, not used up (captured).
+    pub(super) fn craft_loom(&mut self, pattern: &str, num_crafts: u8) -> Result<(), Status> {
+        let banner = self.ui_stack(LOOM_BANNER_SLOT);
+        let dye = self.ui_stack(LOOM_DYE_SLOT);
+        if num_crafts == 0 {
+            return Err(Status::Invalidnumcrafts);
+        }
+        if banner.count < num_crafts || dye.count < num_crafts {
+            return Err(MAKES_NOTHING);
+        }
+        let output = loom::weave(banner, dye, self.ui_stack(LOOM_PATTERN_SLOT), pattern)
+            .ok_or(MAKES_NOTHING)?;
+        self.make(
+            output.with_count(num_crafts),
+            &[(LOOM_BANNER_SLOT, num_crafts), (LOOM_DYE_SLOT, num_crafts)],
+            StationUse::Crafted,
         );
         Ok(())
     }
@@ -266,9 +288,12 @@ impl Request<'_, '_> {
         Ok(())
     }
 
-    /// A station's output is lost unless the request puts all of it somewhere.
-    pub(super) fn station_output_left(&self) -> bool {
-        self.station_use.is_some()
+    /// What a grid, a station or a trader made is lost unless the request puts
+    /// all of it somewhere, however it was paid for. Only a creative player's
+    /// pick costs nothing.
+    pub(super) fn output_left(&self) -> bool {
+        self.crafted
+            && !self.picked
             && !self
                 .staging
                 .get(self.stores, (Store::Ui, CREATED_OUTPUT_SLOT))

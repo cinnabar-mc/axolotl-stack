@@ -62,6 +62,13 @@ impl BlockSource for BdsMotionWorld {
     }
 }
 
+impl LayeredBlocks for BdsMotionWorld {
+    /// The probe's world holds no waterlogged block.
+    fn second_layer_at(&self, _: IVec3) -> Option<u32> {
+        Some(*crate::world::chunk::blocks::AIR)
+    }
+}
+
 fn vector(row: &Value, key: &str) -> DVec3 {
     DVec3::new(
         row[key][0].as_f64().unwrap(),
@@ -71,7 +78,7 @@ fn vector(row: &Value, key: &str) -> DVec3 {
 }
 
 fn assert_native_step(
-    blocks: &impl BlockSource,
+    blocks: &impl LayeredBlocks,
     body: &PhysicsBody,
     before: &Value,
     after: &Value,
@@ -110,7 +117,7 @@ fn assert_native_step(
 }
 
 fn assert_trajectory(
-    blocks: &impl BlockSource,
+    blocks: &impl LayeredBlocks,
     body: &PhysicsBody,
     rows: &[Value],
     spawn_tick: u64,
@@ -212,6 +219,13 @@ impl BlockSource for ContactWorld {
 
     fn registry(&self) -> &BlockRegistry {
         BlockRegistry::vanilla()
+    }
+}
+
+impl LayeredBlocks for ContactWorld {
+    /// The probe's world holds no waterlogged block.
+    fn second_layer_at(&self, _: IVec3) -> Option<u32> {
+        Some(*crate::world::chunk::blocks::AIR)
     }
 }
 

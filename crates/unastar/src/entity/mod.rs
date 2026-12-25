@@ -10,6 +10,7 @@
 //! - [`mob`]: behaviour-pack driven living mobs built on that layer.
 //! - [`player_life`]: player damage, death and respawn.
 //! - [`projectile`]: thrown projectile actors (the egg).
+//! - [`riding`]: actors sitting on mobs.
 
 #[cfg(test)]
 mod bds_send_range;
@@ -17,6 +18,7 @@ pub mod bundles;
 pub mod components;
 pub mod definition;
 pub mod effects;
+pub mod evocation_fang;
 pub mod geometry;
 pub(crate) mod goal_selector;
 pub mod item_drop;
@@ -24,6 +26,7 @@ pub mod mob;
 pub(crate) mod navigation;
 pub mod player_life;
 pub mod projectile;
+pub mod riding;
 pub mod send_range;
 pub mod spawning;
 pub mod systems;

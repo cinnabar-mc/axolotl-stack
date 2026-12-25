@@ -14,11 +14,13 @@
 //! brightness below 8 at its feet and no block light there. A slime spawns
 //! only in a slime chunk (`super::slime_chunk`), below
 //! `SLIME_CHUNK_MAX_FEET_Y`; its swamp-surface spawning is not modelled.
+//! A water mob (the fish, the squids) must have its feet in water and has the
+//! plain mob's walk-target value, so one block of water is deep enough;
+//! provisional: BDS's check for them, its depth above all, is not measured.
 //!
 //! Raw brightness is [`crate::world::light::brightness`]: the brighter of the
-//! darkened sky light and the block light. The server has no weather (see
-//! `world::clock`), so the monster's rain recompute (the sky darkened by 10
-//! while it rains) never applies. The
+//! darkened sky light and the block light; while it rains a monster judges it
+//! under a sky darkened by [`RAIN_DARKEN`]. The
 //! spawn check refuses magma ground before it reads the walk-target value,
 //! so only [`walk_target_value`] (goals ranking blocks, such as
 //! `behavior.flee_sun`) reaches the class rules' magma value (-0.5 above
@@ -39,7 +41,17 @@ use crate::entity::mob::constants::{
 use crate::entity::mob::native::SpawnClass;
 use crate::entity::systems::physics::BlockSource;
 use crate::registry::BlockRegistry;
-use crate::world::light::{block_light, brightness};
+use crate::world::light::{block_light, brightness, brightness_with_darken};
+
+/// How far the sky counts as darkened while it rains, for monsters and for
+/// spawn rules with `adjust_for_weather`: monsters spawn in the rain by day.
+pub(super) const RAIN_DARKEN: u8 = 10;
+
+/// Whether it rains, for the spawn checks.
+pub(super) fn raining(world: &World) -> bool {
+    let (levels, now) = crate::world::weather::levels(world);
+    levels.rain_falls(now)
+}
 
 /// The blocks the native spawn checks test, resolved against the block
 /// registry once.
@@ -87,7 +99,14 @@ impl NativeSpawnBlocks {
         {
             return false;
         }
-        let raw = brightness(world, feet);
+        if class == SpawnClass::Water && !in_water(world, feet) {
+            return false;
+        }
+        let raw = if class == SpawnClass::Monster && raining(world) {
+            brightness_with_darken(world, feet, RAIN_DARKEN)
+        } else {
+            brightness(world, feet)
+        };
         if class == SpawnClass::Monster
             && (raw >= MONSTER_SPAWN_BRIGHTNESS_LIMIT || block_light(world, feet) > 0)
         {
@@ -103,13 +122,21 @@ impl NativeSpawnBlocks {
     }
 }
 
+/// Whether the block at `feet` is water.
+fn in_water(world: &World, feet: IVec3) -> bool {
+    world
+        .block_at(feet)
+        .and_then(|state| world.registry().liquid_state(state))
+        .is_some_and(|liquid| liquid.kind == crate::registry::block::LiquidKind::Water)
+}
+
 /// The native walk-target value of a class at a block with raw brightness
 /// `raw`, `grass` when a grass block is below it and `magma` when magma is
 /// below it and the mob is not fire immune.
 fn class_walk_target(class: SpawnClass, grass: bool, magma: bool, raw: u8) -> f32 {
     let ramp = OVERWORLD_BRIGHTNESS_RAMP[usize::from(raw.min(15))];
     match class {
-        SpawnClass::Mob | SpawnClass::Slime => MOB_WALK_TARGET,
+        SpawnClass::Mob | SpawnClass::Slime | SpawnClass::Water => MOB_WALK_TARGET,
         SpawnClass::Animal if grass => ANIMAL_GRASS_WALK_TARGET,
         SpawnClass::Animal | SpawnClass::Monster if magma => MAGMA_WALK_TARGET,
         SpawnClass::Animal => ramp + ANIMAL_WALK_TARGET_OFFSET,

@@ -193,6 +193,7 @@ pub fn breathe(world: &mut World, players: &mut Breathers, mut due: Local<Vec<En
     let rules = world.resource::<PlayerRules>().breath;
     super::actor_data::enter_player_tick(world);
     for player in due.drain(..) {
+        super::turtle_helmet::refresh(world, player);
         let Some(mut breath) = breath_of(world, player) else {
             continue;
         };

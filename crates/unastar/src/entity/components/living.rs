@@ -336,11 +336,14 @@ impl Effects {
     }
 }
 
-/// Air supply for underwater breathing.
-#[derive(Component, Debug, Clone)]
+/// A mob's air supply, kept by `entity::mob::environment::breath` (a
+/// player's is `player_life::breath::PlayerBreath`).
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AirSupply {
-    pub current_ticks: u32,
-    pub max_ticks: u32,
+    /// Air left; below zero while a mob with a negative `suffocate_time`
+    /// waits for its next hit.
+    pub current_ticks: i32,
+    pub max_ticks: i32,
 }
 
 impl Default for AirSupply {
@@ -348,24 +351,6 @@ impl Default for AirSupply {
         Self {
             current_ticks: 300, // 15 seconds
             max_ticks: 300,
-        }
-    }
-}
-
-impl AirSupply {
-    /// Tick air supply. Returns true if drowning.
-    pub fn tick(&mut self, is_underwater: bool) -> bool {
-        if is_underwater {
-            if self.current_ticks > 0 {
-                self.current_ticks -= 1;
-                false
-            } else {
-                true // Drowning
-            }
-        } else {
-            // Recover air when not underwater
-            self.current_ticks = (self.current_ticks + 4).min(self.max_ticks);
-            false
         }
     }
 }
@@ -780,61 +765,6 @@ mod tests {
         assert!(effects.has(EffectType::STRENGTH));
         assert!(effects.has(EffectType::RESISTANCE));
         assert!(!effects.has(EffectType::POISON));
-    }
-
-    // ========== AirSupply Tests ==========
-
-    #[test]
-    fn air_supply_default() {
-        let air = AirSupply::default();
-        assert_eq!(air.current_ticks, 300);
-        assert_eq!(air.max_ticks, 300);
-    }
-
-    #[test]
-    fn air_supply_tick_underwater_decreases() {
-        let mut air = AirSupply::default();
-        let drowning = air.tick(true);
-        assert_eq!(air.current_ticks, 299);
-        assert!(!drowning);
-    }
-
-    #[test]
-    fn air_supply_tick_at_zero_drowning() {
-        let mut air = AirSupply {
-            current_ticks: 0,
-            max_ticks: 300,
-        };
-        let drowning = air.tick(true);
-        assert!(drowning);
-    }
-
-    #[test]
-    fn air_supply_tick_not_underwater_recovers() {
-        let mut air = AirSupply {
-            current_ticks: 100,
-            max_ticks: 300,
-        };
-        let drowning = air.tick(false);
-        assert_eq!(air.current_ticks, 104);
-        assert!(!drowning);
-    }
-
-    #[test]
-    fn air_supply_recovery_clamps_to_max() {
-        let mut air = AirSupply {
-            current_ticks: 298,
-            max_ticks: 300,
-        };
-        air.tick(false);
-        assert_eq!(air.current_ticks, 300);
-    }
-
-    #[test]
-    fn air_supply_at_max_no_change() {
-        let mut air = AirSupply::default();
-        air.tick(false);
-        assert_eq!(air.current_ticks, 300);
     }
 
     // ========== OnFire Tests ==========

@@ -16,6 +16,7 @@ use thiserror::Error;
 use unastar_data::actor_components::ActorComponent;
 use unastar_data::actor_definitions::ActorDefinition;
 use unastar_data::actor_identifiers::ActorType;
+use unastar_data::actor_wire::ActorObservation;
 use unastar_rules::event::EventAction;
 use unastar_rules::filter::{BuiltinTest, Filter, Subject};
 use unastar_rules::molang::QueryRegistry;
@@ -117,38 +118,53 @@ pub fn component_kinds(
 fn supported_test(test: BuiltinTest, subject: Subject) -> bool {
     match test {
         BuiltinTest::HasBiomeTag
+        | BuiltinTest::IsBiome
         | BuiltinTest::InLava
         | BuiltinTest::IsBaby
         | BuiltinTest::IsDifficulty
         | BuiltinTest::BoolProperty
         | BuiltinTest::IntProperty
         | BuiltinTest::RiderCount
-        | BuiltinTest::IsRiding
+        | BuiltinTest::OnGround
+        | BuiltinTest::IsPanicking
         | BuiltinTest::IsPersistent
+        | BuiltinTest::IsLeashed
         | BuiltinTest::DistanceToNearestPlayer
         | BuiltinTest::InactivityTimer
         | BuiltinTest::InBlock
         | BuiltinTest::IsUnderground
         | BuiltinTest::IsBrightness
         | BuiltinTest::IsSnowCovered
+        | BuiltinTest::IsTemperatureValue
+        | BuiltinTest::IsTamed
+        | BuiltinTest::IsSitting
+        | BuiltinTest::OwnerDistance
+        | BuiltinTest::InNether
         | BuiltinTest::InContactWithWater => subject == Subject::Self_,
-        BuiltinTest::IsSneakHeld => subject == Subject::Other,
-        // The world's clock: the same for every subject.
-        BuiltinTest::IsDaytime => true,
+        BuiltinTest::IsSneakHeld
+        | BuiltinTest::IsSprinting
+        | BuiltinTest::WasLastHurtBy
+        | BuiltinTest::HasAbility
+        | BuiltinTest::IsLeashedTo
+        | BuiltinTest::IsOwner => subject == Subject::Other,
+        // The world's clock and game rules: the same for every subject.
+        BuiltinTest::IsDaytime | BuiltinTest::IsGameRule => true,
         BuiltinTest::IsFamily
         | BuiltinTest::HasComponent
         | BuiltinTest::HasEquipment
         | BuiltinTest::HasRangedWeapon
+        | BuiltinTest::HasContainerOpen
         | BuiltinTest::EnumProperty
         | BuiltinTest::InWater
         | BuiltinTest::IsUnderwater
         | BuiltinTest::IsVehicleFamily
+        | BuiltinTest::IsRiding
         | BuiltinTest::IsVariant
         | BuiltinTest::IsMarkVariant
         | BuiltinTest::IsSkinId => {
             matches!(subject, Subject::Self_ | Subject::Other)
         }
-        _ => false,
+        _ => super::facts::supports(test, subject),
     }
 }
 
@@ -168,7 +184,12 @@ impl EventBindings for MobBindings {
     }
 
     fn action(&mut self, action: EventAction, _: &Value) -> Result<ActionBinding, BindingError> {
-        Err(BindingError::Action(action.key()))
+        match action {
+            // Nothing listens for vibrations (sculk sensors, wardens and
+            // allays are not implemented), so emitting one does nothing.
+            EventAction::EmitVibration => Ok(ActionBinding(0)),
+            _ => Err(BindingError::Action(action.key())),
+        }
     }
 
     fn external_event(
@@ -200,6 +221,12 @@ pub(super) fn check_filter_with(
             return;
         }
         match test.builtin() {
+            Some(BuiltinTest::HasAbility) if !super::events::known_ability(test) => {
+                failure = Some(UnsupportedFilterTest {
+                    test: format!("{} {:?}", test.name, test.value.as_str()),
+                    subject: test.subject.name(),
+                })
+            }
             Some(builtin) if supported_test(builtin, test.subject) => {}
             Some(builtin) if test.subject == Subject::Self_ && extra.contains(&builtin) => {}
             _ => {
@@ -249,8 +276,9 @@ pub struct MobArchetype {
     /// actors with `USES_LEGACY_FRICTION` (observed on the native cow summon,
     /// whose 1.26.10 definition does not declare the component).
     pub legacy_friction: bool,
-    /// The definition's base components include `minecraft:projectile`: the
-    /// actor flies as a projectile instead of living physics and AI.
+    /// The definition's base components include `minecraft:projectile`, or
+    /// the actor is one of [`FREE_ACTORS`]: it has no living body, AI or
+    /// saved form, and `entity::projectile` moves it.
     pub projectile: bool,
     /// The height of the base `minecraft:collision_box` (0 without one):
     /// where a shot places its projectile before the projectile exists.
@@ -261,6 +289,17 @@ pub struct MobArchetype {
 /// behaviour is implemented: primed TNT is its `minecraft:explode` fuse, its
 /// physics and the push a piston gives it (`server::game::explosion`).
 const IMPLEMENTED_NON_LIVING: &[ActorType] = &[ActorType::Tnt];
+
+/// Actors that are neither living nor `minecraft:projectile`s and fly or
+/// stay by native rules of their own: the area effect cloud, the firework
+/// rocket and the thrown eye of ender
+/// (`entity::projectile::{cloud, firework, eye}`). They spawn and replicate
+/// as projectiles do (decision 0094).
+const FREE_ACTORS: &[ActorType] = &[
+    ActorType::AreaEffectCloud,
+    ActorType::FireworksRocket,
+    ActorType::EyeOfEnderSignal,
+];
 
 impl MobArchetype {
     fn compile(
@@ -276,9 +315,18 @@ impl MobArchetype {
             .unwrap_or(identifier);
         let actor_type = ActorType::from_name(runtime_identifier)
             .ok_or_else(|| ArchetypeError::NotNativeActor(runtime_identifier.to_owned()))?;
-        let definition = CompiledDefinition::compile(source, Arc::clone(kinds))?;
         let projectile_name = ActorComponent::Projectile.name();
-        let projectile = source.components.contains_key(projectile_name);
+        let projectile =
+            source.components.contains_key(projectile_name) || FREE_ACTORS.contains(&actor_type);
+        // Before its components: no component that is still missing (the
+        // cushion's dismount mode) is what keeps such an actor out.
+        if !projectile
+            && !IMPLEMENTED_NON_LIVING.contains(&actor_type)
+            && observation(identifier).is_some_and(|observed| observed.attributes.is_empty())
+        {
+            return Err(ArchetypeError::NotLiving(identifier.to_owned()));
+        }
+        let definition = CompiledDefinition::compile(source, Arc::clone(kinds))?;
         if !projectile
             && source
                 .component_groups
@@ -299,11 +347,15 @@ impl MobArchetype {
             QueryRegistry::vanilla(),
             &mut bindings,
         )?;
-        let (attributes, attribute_seed) = attribute_seed(identifier)?;
-        if !projectile && attribute_seed.is_empty() && !IMPLEMENTED_NON_LIVING.contains(&actor_type)
-        {
-            return Err(ArchetypeError::NotLiving(identifier.to_owned()));
-        }
+        let (attributes, attribute_seed) = match attribute_seed(identifier) {
+            // Every projectile and other actor without health BDS 1.26.51 was
+            // seen to spawn carries no attributes, so one not seen yet needs
+            // no observation (decision 0094).
+            Err(ArchetypeError::NoAttributeObservation(_)) if projectile => {
+                (AttributeLayout::new(std::iter::empty())?, Box::default())
+            }
+            seed => seed?,
+        };
         if actor_type == ActorType::ArmorStand {
             return Err(ArchetypeError::NativeClass(
                 identifier.to_owned(),
@@ -347,6 +399,12 @@ impl MobArchetype {
     }
 }
 
+/// What BDS's own summon of the actor showed, or the actor it is emitted as.
+fn observation(identifier: &str) -> Option<&'static ActorObservation> {
+    unastar_data::actor_wire::get(identifier)
+        .or_else(|| unastar_data::actor_wire::get_emitted(identifier))
+}
+
 /// AddActor attribute order and bounds from the native summon of this
 /// identifier. Current values are re-derived from the definition
 /// (`minecraft:health`, `minecraft:movement`) after composition; the other
@@ -355,8 +413,7 @@ impl MobArchetype {
 fn attribute_seed(
     identifier: &str,
 ) -> Result<(AttributeLayout, Box<[AttributeValue]>), ArchetypeError> {
-    let observed = unastar_data::actor_wire::get(identifier)
-        .or_else(|| unastar_data::actor_wire::get_emitted(identifier))
+    let observed = observation(identifier)
         .ok_or_else(|| ArchetypeError::NoAttributeObservation(identifier.to_owned()))?;
     let layout = AttributeLayout::new(
         observed

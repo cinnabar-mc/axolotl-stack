@@ -1,5 +1,5 @@
 //! The blocks whose window works on the player's own items: anvil, grindstone,
-//! smithing table, enchanting table, stonecutter and cartography table.
+//! smithing table, enchanting table, stonecutter, cartography table and loom.
 //!
 //! A station has no storage: its input slots are slots of the player's UI
 //! container ([`super::containers`]), as the BDS 1.26.51 client addresses them,
@@ -7,7 +7,7 @@
 //! itself from those slots ([`super::engine`]); a request only says that the
 //! client wants it and which inputs it takes.
 //!
-//! - [`anvil`], [`grindstone`], [`smithing`] and [`crate::item::enchanting`]
+//! - [`anvil`], [`grindstone`], [`smithing`], [`loom`] and [`crate::item::enchanting`]
 //!   say what the inputs make: functions of stacks, without the world.
 //! - [`repair`] holds what repairs what, [`smithing::Trims`] the armour trims;
 //!   both are compiled once into [`StationRules`].
@@ -26,6 +26,7 @@ use crate::registry::ItemRegistry;
 pub mod anvil;
 pub mod enchanting;
 pub mod grindstone;
+pub mod loom;
 pub mod repair;
 pub mod smithing;
 pub(super) mod window;
@@ -71,7 +72,7 @@ pub enum StationUse {
     Smithing,
     /// An enchant costing `levels`, after which the offers change.
     Enchant { levels: i32 },
-    /// A stonecutter or cartography-table craft.
+    /// A stonecutter, cartography-table or loom craft.
     Crafted,
 }
 

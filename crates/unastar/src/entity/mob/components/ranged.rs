@@ -9,9 +9,11 @@ use thiserror::Error;
 use unastar_data::actor_components::body::{
     self, EntityTypes, MobDescriptor, RangedAttackGoalDefinitionInRangeMovementMode,
 };
+use unastar_data::actor_identifiers::ActorType;
 use unastar_rules::filter::Filter;
 
-use super::common::{FilterError, filter, insert};
+use super::avoid_block::{FleeSound, UnnamedSound, self_events};
+use super::common::{FilterError, SelfEvent, SelfEventError, filter, insert};
 use super::hostile::controls;
 use crate::entity::definition::{ComponentError, ComponentKindsBuilder, DefinitionError};
 use crate::entity::goal_selector::GoalControls;
@@ -20,8 +22,6 @@ use crate::entity::mob::constants::TICKS_PER_SECOND;
 /// Why a ranged or avoidance body cannot be compiled.
 #[derive(Debug, Error)]
 pub enum RangedError {
-    #[error("ranged_attack {0} is not implemented (charged and burst attacks)")]
-    Charged(&'static str),
     #[error("ranged_attack in_range_movement_mode follow_target is not implemented")]
     FollowTarget,
     #[error("shooter {0} is not implemented")]
@@ -31,16 +31,41 @@ pub enum RangedError {
     #[error("avoid_mob_type {0} is not implemented")]
     Avoid(&'static str),
     #[error(transparent)]
+    Sound(#[from] UnnamedSound),
+    #[error(transparent)]
+    Event(#[from] SelfEventError),
+    #[error(transparent)]
     Filter(#[from] FilterError),
 }
 
 impl ComponentError for RangedError {}
+
+/// The charged attack of a `behavior.ranged_attack` with a
+/// `charge_shoot_trigger` (the blaze, the ghast), from the published meaning
+/// of its fields: the charge grows while the target is in sight and in range
+/// and falls while it is not, the mob shows it from `charge_shoot_trigger`
+/// on, and a full charge fires `burst_shots` shots `burst_interval` apart.
+/// It is full at `charge_shoot_trigger` plus `charge_charged_trigger`, or at
+/// twice `charge_shoot_trigger` without the latter. The timing is
+/// provisional: no capture shows a charged shooter.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ChargedAttack {
+    /// Ticks of charge from which the mob shows it.
+    pub shown_ticks: i32,
+    /// Ticks of charge that fire the burst.
+    pub full_ticks: i32,
+    pub shots: i32,
+    /// Ticks between the shots of a burst.
+    pub shot_interval_ticks: i32,
+}
 
 /// `minecraft:behavior.ranged_attack`: shoot the target from range.
 #[derive(Component, Debug, Clone, PartialEq)]
 pub struct RangedAttackGoal {
     pub priority: i32,
     pub(crate) controls: GoalControls,
+    /// Charged bursts instead of the reload timer.
+    pub charged: Option<ChargedAttack>,
     /// Reload ticks at no distance and at `range_max` (seconds × 20); the
     /// reload scales with the target's distance between them.
     pub interval_min_ticks: f32,
@@ -65,8 +90,28 @@ pub struct ShooterConfig {
     /// The projectile's aux value (a tipped arrow's potion plus one), if
     /// any.
     pub aux: Option<u8>,
+    /// Launch speed instead of the projectile's own `power`.
+    pub power: Option<f64>,
     /// Played by the shooter as it shoots (none when empty).
     pub sound: Option<Arc<str>>,
+    /// `magic`: the ranged goal waits while the mob drinks a potion
+    /// (`mob::ai::potion`).
+    pub magic: bool,
+    /// Projectiles shot instead of `projectile`: the first whose filter and
+    /// chance pass.
+    pub choices: Arc<[ShooterChoice]>,
+}
+
+/// One `projectiles` entry of `minecraft:shooter`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ShooterChoice {
+    pub projectile: Arc<str>,
+    pub aux: Option<u8>,
+    /// Evaluated with the target as `other`.
+    pub filter: Filter,
+    pub chance: f32,
+    /// The shooter drops its target after the shot.
+    pub lose_target: bool,
 }
 
 /// One `entity_types` entry of `behavior.avoid_mob_type`.
@@ -78,6 +123,8 @@ pub struct AvoidEntry {
     pub sprint_distance: f32,
     pub walk_speed_multiplier: f32,
     pub sprint_speed_multiplier: f32,
+    /// Only an actor whose group is larger than the mob's is avoided.
+    pub check_if_outnumbered: bool,
 }
 
 /// `minecraft:behavior.avoid_mob_type`: walk away from mobs of the listed
@@ -91,6 +138,11 @@ pub struct AvoidMobTypeGoal {
     pub avoid_target_xz: i32,
     pub avoid_target_y: i32,
     pub ignore_visibility: bool,
+    /// The mob drops its attack target when it flees.
+    pub remove_target: bool,
+    pub sound: FleeSound,
+    /// Fired once the mob stops fleeing.
+    pub on_escape: Arc<[SelfEvent]>,
 }
 
 /// Register the ranged and avoidance component kinds.
@@ -106,17 +158,28 @@ fn seconds_to_ticks(seconds: f32) -> f32 {
     seconds * TICKS_PER_SECOND
 }
 
-fn compile_ranged_attack(b: body::BehaviorRangedAttack) -> Result<RangedAttackGoal, RangedError> {
-    for (set, name) in [
-        (b.burst_shots > 1, "burst_shots"),
-        (b.burst_interval > 0.0, "burst_interval"),
-        (b.charge_charged_trigger > 0.0, "charge_charged_trigger"),
-        (b.charge_shoot_trigger > 0.0, "charge_shoot_trigger"),
-    ] {
-        if set {
-            return Err(RangedError::Charged(name));
-        }
+/// The charged attack of a goal; `charge_shoot_trigger` turns it on (its
+/// published description), and the burst fields only count with it.
+fn charged_attack(b: &body::BehaviorRangedAttack) -> Option<ChargedAttack> {
+    let ticks = |seconds: f32| (seconds * TICKS_PER_SECOND).round() as i32;
+    if b.charge_shoot_trigger <= 0.0 {
+        return None;
     }
+    let full = if b.charge_charged_trigger > 0.0 {
+        b.charge_shoot_trigger + b.charge_charged_trigger
+    } else {
+        b.charge_shoot_trigger * 2.0
+    };
+    Some(ChargedAttack {
+        shown_ticks: ticks(b.charge_shoot_trigger),
+        full_ticks: ticks(full).max(1),
+        shots: b.burst_shots.max(1),
+        shot_interval_ticks: ticks(b.burst_interval).max(1),
+    })
+}
+
+fn compile_ranged_attack(b: body::BehaviorRangedAttack) -> Result<RangedAttackGoal, RangedError> {
+    let charged = charged_attack(&b);
     if b.in_range_movement_mode == RangedAttackGoalDefinitionInRangeMovementMode::FollowTarget {
         return Err(RangedError::FollowTarget);
     }
@@ -130,6 +193,7 @@ fn compile_ranged_attack(b: body::BehaviorRangedAttack) -> Result<RangedAttackGo
     Ok(RangedAttackGoal {
         priority: b.priority,
         controls: controls(&b.control_flags, GoalControls::MOVE | GoalControls::LOOK),
+        charged,
         interval_min_ticks: seconds_to_ticks(interval_min.max(0.0)),
         interval_max_ticks: seconds_to_ticks(interval_max.max(interval_min).max(0.0)),
         range_max,
@@ -144,48 +208,64 @@ fn compile_ranged_attack(b: body::BehaviorRangedAttack) -> Result<RangedAttackGo
 }
 
 fn compile_shooter(b: body::Shooter) -> Result<ShooterConfig, RangedError> {
-    if b.magic {
-        return Err(RangedError::Shooter("magic"));
+    if !b.power.is_finite() || b.power < 0.0 {
+        return Err(RangedError::Shooter("a negative power"));
     }
-    if b.power != 0.0 {
-        return Err(RangedError::Shooter("power"));
-    }
-    if !b.projectiles.is_empty() {
-        return Err(RangedError::Shooter("projectiles"));
-    }
-    let aux = u8::try_from(b.aux_val).ok();
-    if let Some(aux) = aux
+    let (projectile, aux) = shot(&b.def, b.aux_val)?;
+    let choices = b
+        .projectiles
+        .iter()
+        .map(|choice| {
+            let (projectile, aux) = shot(&choice.def, choice.aux_val)?;
+            Ok(ShooterChoice {
+                projectile,
+                aux,
+                filter: match &choice.filters {
+                    Some(json) => filter(json)?,
+                    None => Filter::always(),
+                },
+                chance: choice.chance,
+                lose_target: choice.lose_target,
+            })
+        })
+        .collect::<Result<Vec<_>, RangedError>>()?;
+    Ok(ShooterConfig {
+        projectile,
+        aux,
+        // "A power of 0 will be overwritten by the default projectile throw
+        // power" (the published description).
+        power: (b.power > 0.0).then(|| f64::from(b.power)),
+        sound: (!b.sound.is_empty()).then(|| Arc::from(b.sound.as_str())),
+        magic: b.magic,
+        choices: choices.into(),
+    })
+}
+
+/// A shot's projectile and its aux value: a splash potion's potion, or a
+/// tipped arrow's potion plus one, whose hit effect must be measured.
+fn shot(def: &str, aux_val: i32) -> Result<(Arc<str>, Option<u8>), RangedError> {
+    let projectile = if def.contains(':') {
+        def.to_owned()
+    } else {
+        format!("minecraft:{def}")
+    };
+    let aux = u8::try_from(aux_val).ok();
+    if projectile != ActorType::SplashPotion.name()
+        && let Some(aux) = aux
         && !crate::entity::mob::constants::MEASURED_TIPPED_ARROWS.contains(&aux)
     {
         return Err(RangedError::TippedArrow(aux));
     }
-    let projectile = if b.def.contains(':') {
-        b.def.clone()
-    } else {
-        format!("minecraft:{}", b.def)
-    };
-    Ok(ShooterConfig {
-        projectile: Arc::from(projectile.as_str()),
-        aux,
-        sound: (!b.sound.is_empty()).then(|| Arc::from(b.sound.as_str())),
-    })
+    Ok((Arc::from(projectile.as_str()), aux))
 }
 
 fn compile_avoid_mob_type(b: body::BehaviorAvoidMobType) -> Result<AvoidMobTypeGoal, RangedError> {
-    // Fields only a few vanilla mobs author (the hoglin, piglin, panda,
-    // phantom, wandering trader, wolf and dolphin), whose behaviour is not
-    // measured: rejected rather than guessed.
+    // Fields only a few vanilla mobs author (the panda, phantom, wandering
+    // trader and dolphin), whose behaviour is not measured: rejected rather
+    // than guessed. `probability_per_strength` is accepted without behaviour:
+    // it scales with the strength of the avoided actor, which only llamas
+    // have, and no llama can spawn yet.
     for (set, name) in [
-        (
-            b.avoid_mob_sound != body::LevelSoundEvent::Undefined,
-            "avoid_mob_sound",
-        ),
-        (b.remove_target, "remove_target"),
-        (!b.on_escape_event.event.is_empty(), "on_escape_event"),
-        (
-            b.probability_per_strength != 1.0,
-            "probability_per_strength",
-        ),
         (b.max_dist != 3.0, "a goal-level max_dist"),
         (b.max_flee != 10.0, "a goal-level max_flee"),
     ] {
@@ -200,9 +280,6 @@ fn compile_avoid_mob_type(b: body::BehaviorAvoidMobType) -> Result<AvoidMobTypeG
     let entries = list
         .iter()
         .map(|entry| {
-            if entry.check_if_outnumbered {
-                return Err(RangedError::Avoid("check_if_outnumbered"));
-            }
             // An entry always carries its own distances and speeds (the
             // descriptor's published defaults); only the sprint distance is
             // the goal's.
@@ -216,6 +293,7 @@ fn compile_avoid_mob_type(b: body::BehaviorAvoidMobType) -> Result<AvoidMobTypeG
                 sprint_distance: b.sprint_distance,
                 walk_speed_multiplier: entry.walk_speed_multiplier,
                 sprint_speed_multiplier: entry.sprint_speed_multiplier,
+                check_if_outnumbered: entry.check_if_outnumbered,
             })
         })
         .collect::<Result<Vec<_>, RangedError>>()?;
@@ -226,5 +304,8 @@ fn compile_avoid_mob_type(b: body::BehaviorAvoidMobType) -> Result<AvoidMobTypeG
         avoid_target_xz: b.avoid_target_xz,
         avoid_target_y: b.avoid_target_y,
         ignore_visibility: b.ignore_visibility,
+        remove_target: b.remove_target,
+        sound: FleeSound::compile(b.avoid_mob_sound, &b.sound_interval)?,
+        on_escape: self_events(std::slice::from_ref(&b.on_escape_event))?,
     })
 }

@@ -43,6 +43,7 @@ use jolyne::valentine::types::{
 };
 use jolyne::valentine::{CorrectPlayerMovePredictionPacket, PlayerAuthInputPacket};
 use std::ops::{Deref, DerefMut};
+use unastar_rules::movement::impulse::Impulse;
 use unastar_rules::movement::server::{self, Flags, Input, Motion};
 use unastar_rules::movement::{Aabb, Block, Body, Controls, NETWORK_OFFSET, Terrain};
 
@@ -415,14 +416,21 @@ impl PlayerMotion {
         }
     }
 
-    /// The server pushed the player (a knockback).
-    pub fn pushed(&mut self, velocity: DVec3) {
-        let push = velocity.as_vec3();
-        if !push.is_finite() {
-            tracing::error!(?velocity, "A push that is not finite is ignored");
+    /// The server gives the player a velocity ([`Motion::give`]): what is not a
+    /// teleport and moves a player comes through here, worked out by the server
+    /// and never from what its client reports.
+    pub fn give(&mut self, impulse: Impulse) {
+        if !impulse.is_finite() {
+            tracing::error!(?impulse, "An impulse that is not finite is ignored");
             return;
         }
-        self.0.pushed(push.to_array());
+        self.0.give(impulse);
+    }
+
+    /// The player's velocity becomes `velocity` ([`Impulse::To`]): a knockback, a
+    /// burst, a throw. `super::hurt` works it out and tells the client.
+    pub fn pushed(&mut self, velocity: DVec3) {
+        self.give(Impulse::To(velocity.as_vec3().to_array()));
     }
 
     /// One input, in `situation` ([`Motion::input`]). `None` when it is

@@ -19,11 +19,20 @@
 //! `commands.schedule.delay.functionQueued [name, ticks, gametime]` and runs
 //! the function as its source that many ticks later (`replace`, the default,
 //! drops earlier schedules of it); `on_area_loaded` queues it until every
-//! chunk of the area is loaded (`commands.schedule.functionQueued`).
+//! chunk of the area is loaded, with the mobs stored in it
+//! (`commands.schedule.functionQueued`), then runs it once. It does not load
+//! the area. An area named by its ticking area may be added later. Queued
+//! functions are not saved with the world.
+//!
+//! A scheduled function runs with the rights the player who scheduled it has
+//! when it is due ([`CommandSource::resumed`]): not at all once that player
+//! has left or is no operator any more. What BDS does then is not measured.
 
+use super::tickingarea::{Shape, TickingAreas, chunk_bounds};
+use crate::command::CommandSource;
 use crate::command::prelude::*;
-use crate::command::{CommandSource, SourceKind};
 use crate::ecs::resources::TickCounter;
+use crate::world::ecs::{ChunkManager, PendingActorRestore};
 use bevy_ecs::prelude::Resource;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -122,12 +131,39 @@ struct Delayed {
 #[derive(Debug, Clone)]
 struct OnArea {
     function: String,
-    /// Chunk coordinates, inclusive.
-    min: (i32, i32),
-    max: (i32, i32),
-    /// The ticking area it waits for, if named so.
-    ticking_area: Option<String>,
+    area: AwaitedArea,
     source: CommandSource,
+}
+
+/// The area an `on_area_loaded` function waits for.
+#[derive(Debug, Clone)]
+enum AwaitedArea {
+    Chunks(Shape),
+    /// The ticking area of this name, once there is one.
+    TickingArea(String),
+}
+
+impl AwaitedArea {
+    /// Whether every chunk of the area is in the world, its mobs included.
+    fn is_loaded(&self, world: &World) -> bool {
+        let Some(manager) = world.get_resource::<ChunkManager>() else {
+            return false;
+        };
+        let shape = match self {
+            Self::Chunks(shape) => Some(shape),
+            Self::TickingArea(name) => world
+                .get_resource::<TickingAreas>()
+                .and_then(|areas| areas.named(name, manager.dimension())),
+        };
+        // Stops at the first missing chunk, however large the area.
+        shape.is_some_and(|shape| {
+            shape.chunks().all(|(x, z)| {
+                manager
+                    .get_by_coords(x, z)
+                    .is_some_and(|chunk| world.get::<PendingActorRestore>(chunk).is_none())
+            })
+        })
+    }
 }
 
 /// Runs a function's entries for `source`; returns how many commands ran.
@@ -349,9 +385,9 @@ pub fn run_schedule(ctx: &mut CommandContext<'_>, args: ScheduleArgs) -> Command
             from, to, function, ..
         } => {
             let (from, to) = (ctx.block_position(Some(from)), ctx.block_position(Some(to)));
-            let min = (from.x.min(to.x) >> 4, from.z.min(to.z) >> 4);
-            let max = (from.x.max(to.x) >> 4, from.z.max(to.z) >> 4);
-            return queue_on_area(ctx, &function, min, max, None);
+            let (min, max) = chunk_bounds(from, to);
+            let area = AwaitedArea::Chunks(Shape::Box { min, max });
+            return queue_on_area(ctx, &function, area);
         }
         ScheduleArgs::AreaCircle {
             center,
@@ -359,18 +395,11 @@ pub fn run_schedule(ctx: &mut CommandContext<'_>, args: ScheduleArgs) -> Command
             function,
             ..
         } => {
-            let center = ctx.block_position(Some(center));
-            let (cx, cz) = (center.x >> 4, center.z >> 4);
-            return queue_on_area(
-                ctx,
-                &function,
-                (cx.saturating_sub(radius), cz.saturating_sub(radius)),
-                (cx.saturating_add(radius), cz.saturating_add(radius)),
-                None,
-            );
+            let shape = Shape::circle(ctx.block_position(Some(center)), radius)?;
+            return queue_on_area(ctx, &function, AwaitedArea::Chunks(shape));
         }
         ScheduleArgs::AreaTicking { name, function, .. } => {
-            return queue_on_area(ctx, &function, (0, 0), (0, 0), Some(name.0));
+            return queue_on_area(ctx, &function, AwaitedArea::TickingArea(name.0));
         }
         ScheduleArgs::AreaClearTicking { name, function, .. } => {
             if let Some(function) = &function
@@ -383,7 +412,7 @@ pub fn run_schedule(ctx: &mut CommandContext<'_>, args: ScheduleArgs) -> Command
                 .get_resource_or_insert_with(FunctionSchedule::default);
             let before = schedule.on_area.len();
             schedule.on_area.retain(|queued| {
-                queued.ticking_area.as_deref() != Some(&*name)
+                !matches!(&queued.area, AwaitedArea::TickingArea(area) if *area == *name)
                     || function.as_ref().is_some_and(|f| queued.function != **f)
             });
             let removed = before - schedule.on_area.len();
@@ -472,13 +501,7 @@ fn clear_delayed(ctx: &mut CommandContext<'_>, function: &str) -> CommandResult 
     success!("commands.schedule.clear.success", removed, function)
 }
 
-fn queue_on_area(
-    ctx: &mut CommandContext<'_>,
-    function: &str,
-    min: (i32, i32),
-    max: (i32, i32),
-    ticking_area: Option<String>,
-) -> CommandResult {
+fn queue_on_area(ctx: &mut CommandContext<'_>, function: &str, area: AwaitedArea) -> CommandResult {
     if !exists(ctx.world, function) {
         return Err(not_found(function));
     }
@@ -488,9 +511,7 @@ fn queue_on_area(
         .on_area
         .push(OnArea {
             function: function.to_owned(),
-            min,
-            max,
-            ticking_area,
+            area,
             source,
         });
     success!("commands.schedule.functionQueued")
@@ -527,16 +548,8 @@ pub fn run_due(world: &mut World) {
             true
         }
     });
-    let loaded = |world: &World, min: (i32, i32), max: (i32, i32)| {
-        world
-            .get_resource::<crate::world::ecs::ChunkManager>()
-            .is_some_and(|chunks| {
-                (min.0..=max.0).all(|x| (min.1..=max.1).all(|z| chunks.contains_coords(x, z)))
-            })
-    };
     schedule.on_area.retain(|queued| {
-        // Areas named by ticking area wait until that area exists.
-        if queued.ticking_area.is_some() || !loaded(world, queued.min, queued.max) {
+        if !queued.area.is_loaded(world) {
             return true;
         }
         due.push((queued.function.clone(), queued.source.clone()));
@@ -544,15 +557,8 @@ pub fn run_due(world: &mut World) {
     });
     world.insert_resource(schedule);
     for (function, source) in due {
-        // A source whose entity is gone runs as the server.
-        let source = match source.kind {
-            SourceKind::Player(entity) | SourceKind::Actor(entity)
-                if world.get_entity(entity).is_err() =>
-            {
-                CommandSource::server()
-            }
-            _ => source,
-        };
+        // The rights that queued it may be gone by now, and never grow.
+        let source = source.resumed(world);
         let _ = crate::command::execute(world, source, &format!("function {function}"));
     }
 }
@@ -561,6 +567,95 @@ pub fn run_due(world: &mut World) {
 mod tests {
     use super::*;
     use crate::command::exec::test_support::Harness;
+    use crate::command::execute;
+    use crate::world::scoreboard::{ScoreHolder, Scoreboard};
+    use std::time::{Duration, Instant};
+
+    /// Functions waiting for an area run once, with nobody online: at once
+    /// for an area that is loaded, else when its last chunk is.
+    #[test]
+    fn on_area_loaded_functions_run_once_when_their_area_is_loaded() {
+        let console = |h: &mut Harness, line: &str| {
+            let output = execute(h.world(), CommandSource::server(), line);
+            assert!(output.is_success(), "{line}: {output:?}");
+        };
+        let runs = |h: &mut Harness, name: &str| {
+            h.world()
+                .resource::<Scoreboard>()
+                .score(&ScoreHolder::Fake(name.into()), "runs")
+        };
+        let mut h = Harness::new();
+        let mut registry = FunctionRegistry::default();
+        for name in ["loaded", "box", "circle", "named"] {
+            let line = format!("scoreboard players add {name} runs 1");
+            registry.insert(&format!("demo/{name}"), &line);
+        }
+        h.world().insert_resource(registry);
+        console(&mut h, "scoreboard objectives add runs dummy");
+        for line in [
+            // The harness has chunk 0, 0 in memory, and no other.
+            "schedule on_area_loaded add 0 0 0 15 0 15 demo/loaded",
+            "schedule on_area_loaded add 640 0 640 671 0 655 demo/box",
+            "schedule on_area_loaded add circle 648 0 648 0 demo/circle",
+            // There is no such area yet.
+            "schedule on_area_loaded add tickingarea farm demo/named",
+        ] {
+            console(&mut h, line);
+        }
+        for _ in 0..20 {
+            h.server.tick();
+        }
+        assert_eq!(runs(&mut h, "loaded"), Some(1));
+        for waiting in ["box", "circle", "named"] {
+            assert_eq!(runs(&mut h, waiting), None, "{waiting}");
+        }
+
+        console(&mut h, "tickingarea add 640 0 640 671 0 655 farm");
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while runs(&mut h, "named").is_none() || runs(&mut h, "box").is_none() {
+            assert!(Instant::now() < deadline, "the area never loaded");
+            h.server.tick();
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        for _ in 0..40 {
+            h.server.tick();
+        }
+        for name in ["loaded", "box", "circle", "named"] {
+            assert_eq!(runs(&mut h, name), Some(1), "{name}");
+        }
+        // Queued again for the area, now loaded: once more.
+        console(
+            &mut h,
+            "schedule on_area_loaded add tickingarea farm demo/named",
+        );
+        for _ in 0..5 {
+            h.server.tick();
+        }
+        assert_eq!(runs(&mut h, "named"), Some(2));
+
+        // A cleared one never runs; a negative radius queues nothing.
+        console(
+            &mut h,
+            "schedule on_area_loaded add tickingarea other demo/named",
+        );
+        console(&mut h, "schedule on_area_loaded clear tickingarea other");
+        assert_eq!(
+            execute(
+                h.world(),
+                CommandSource::server(),
+                "schedule on_area_loaded add circle 0 0 0 -1 demo/named",
+            ),
+            CommandOutput::failure(
+                "commands.generic.num.tooSmall",
+                vec!["-1".into(), "0".into()]
+            )
+        );
+        console(&mut h, "tickingarea add 0 0 0 0 0 0 other");
+        for _ in 0..5 {
+            h.server.tick();
+        }
+        assert_eq!(runs(&mut h, "named"), Some(2));
+    }
 
     #[test]
     fn functions_run_their_entries_and_schedules_run_them_later() {

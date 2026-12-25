@@ -13,6 +13,8 @@ use bevy_ecs::prelude::*;
 use glam::DVec3;
 use serde::Deserialize;
 
+use unastar_rules::ids::Enchantment;
+
 use super::*;
 use crate::entity::components::{HeldSlot, MainInventory, Rotation, RuntimeEntityId};
 use crate::entity::mob::{SpawnCause, spawn_mob};

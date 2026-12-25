@@ -168,6 +168,8 @@ pub type InventorySystemState = SystemState<(
 /// fail after source removal.
 pub fn apply_inventory(world: &mut World, state: &mut InventorySystemState) {
     let actions = std::mem::take(&mut world.resource_mut::<InventoryPacketQueue>().0);
+    // What each player put on in this tick, in the order they first did.
+    let mut filled: Vec<(Entity, super::appearance::equipment::Filled)> = Vec::new();
     let _span = tracing::info_span!("apply_inventory", count = actions.len()).entered();
     for (entity, action) in actions {
         if world.get::<FatalInventoryRequest>(entity).is_some() {
@@ -214,6 +216,8 @@ pub fn apply_inventory(world: &mut World, state: &mut InventorySystemState) {
             _ => None,
         };
         let closing = matches!(action, InventoryAction::ContainerClose(_));
+        let reports_hand = matches!(&action,
+            InventoryAction::MobEquipment(pk) if pk.container_id == INVENTORY_WINDOW);
         let mut drops = Vec::new();
         let mut handled = None;
         {
@@ -283,6 +287,12 @@ pub fn apply_inventory(world: &mut World, state: &mut InventorySystemState) {
         if let Some(mut handled) = handled {
             drops = std::mem::take(&mut handled.drops);
             fatal = handled.fatal;
+            if !handled.filled.is_empty() {
+                match filled.iter_mut().find(|(player, _)| *player == entity) {
+                    Some((_, slots)) => slots.merge(handled.filled),
+                    None => filled.push((entity, handled.filled)),
+                }
+            }
             respond(world, entity, handled, table.as_ref());
         }
         if let Some((screen, before, after)) = block_window {
@@ -292,9 +302,15 @@ pub fn apply_inventory(world: &mut World, state: &mut InventorySystemState) {
             super::containers::stop_viewing(world, entity, screen);
         }
         throw(world, entity, position, drops);
+        if reports_hand && let Ok(mut player) = world.get_entity_mut(entity) {
+            player.insert(super::appearance::equipment::HandReport::default());
+        }
         if fatal {
             world.entity_mut(entity).insert(FatalInventoryRequest);
         }
+    }
+    for (player, filled) in filled {
+        super::appearance::equipment::play_equip_sounds(world, player, filled);
     }
 }
 
@@ -331,6 +347,8 @@ struct HandledRequests {
     /// Stacks thrown by committed frames; the exclusive caller spawns them
     /// before the next input packet can mutate the thrower.
     drops: Vec<ItemStack>,
+    /// The armour slots and off hand the committed frames changed.
+    filled: super::appearance::equipment::Filled,
     /// Station work of committed frames, in order.
     station_uses: Vec<stations::StationUse>,
     /// A request ID was invalid: the connection is terminated.
@@ -425,6 +443,9 @@ fn handle_item_stack_request(
             player.session,
             block_ids,
         );
+        handled
+            .filled
+            .add(&outcome.equipment.armor, outcome.equipment.offhand);
         handled.drops.extend(outcome.drops);
         handled.responses.extend(outcome.response);
         if let Some(used) = outcome.station_use {
@@ -653,6 +674,35 @@ fn empty_ui(ui: &mut Inventory, main: &mut Inventory, can_drop: bool) -> (bool, 
     (moved, drops)
 }
 
+/// Close the window of a block (a container, crafting table or station) from
+/// the server side; what the player left in its slots goes back to it.
+pub(crate) fn close_block_window(world: &mut World, player: Entity) {
+    let Some(mut windows) = world.get_mut::<ContainerWindows>(player) else {
+        return;
+    };
+    let screen = windows.screen();
+    let container_type = match screen {
+        ScreenKind::None | ScreenKind::Inventory => return,
+        ScreenKind::Workbench => WireContainerType::Workbench.byte(),
+        ScreenKind::Block(block) => block.kind.wire_type() as u8,
+        ScreenKind::Station(station) => station.kind.window().container_type as u8,
+    };
+    let Some(container_id) = windows.close() else {
+        return;
+    };
+    if let ScreenKind::Block(block) = screen {
+        super::containers::stop_viewing(world, player, block);
+    }
+    if let Some(session) = world.get::<PlayerSession>(player) {
+        let _ = session.send(McpePacket::from(ContainerClosePacket {
+            container_id,
+            container_type,
+            server_initiated_close: true,
+        }));
+    }
+    return_ui_items(world, player);
+}
+
 /// Give `player` back what a window the server closed held, as a close by the
 /// client does.
 fn return_ui_items(world: &mut World, player: Entity) {
@@ -710,7 +760,10 @@ fn handle_mob_equipment(
     players: &mut Query<PlayerInventory>,
     events: &mut ResMut<InventoryEvents>,
 ) {
-    if let Ok(mut player) = players.get_mut(entity) {
+    // An off-hand report names that window; it selects nothing.
+    if pk.container_id == INVENTORY_WINDOW
+        && let Ok(mut player) = players.get_mut(entity)
+    {
         let old_slot = player.held_slot.0;
         // Describe the committed (clamped) selection so a repeated
         // out-of-range request is not reported as another change.
@@ -935,6 +988,14 @@ fn apply_normal_actions(
         let Some(item) = validated_item(&action.to_item, items, block_ids) else {
             return false;
         };
+        // What a creative client makes up is saved and sent to others, so its
+        // size is bounded. An item the player has, a box of books say, may be
+        // moved and copied at any size.
+        if !user_data::fits(&action.to_item.user_data_buffer, user_data::MAX_SHOWN_BYTES)
+            && !inv.slots().iter().any(|held| held.same_kind(&item))
+        {
+            return false;
+        }
         changes.push((slot, item));
     }
     if mode != GameMode::Creative {

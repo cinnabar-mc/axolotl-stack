@@ -113,6 +113,8 @@ enum Event {
     Hit,
     /// A teleport to where it is (an ender pearl at its feet).
     Teleport,
+    /// A firework rocket, where it wears an elytra.
+    Rocket,
 }
 
 /// One input of the search.
@@ -129,6 +131,9 @@ struct Act {
 /// Inputs between two hits (a hurt player is safe for ten) and two pearls.
 const HIT_EVERY: u32 = 10;
 const PEARL_EVERY: u32 = 20;
+/// Inputs between two rockets, and how many one drives.
+const ROCKET_EVERY: u32 = 20;
+const ROCKET_INPUTS: u64 = 23;
 
 /// Inputs a riptide trident is drawn before its next spin (Java's ten; no BDS
 /// run has measured it).
@@ -141,6 +146,7 @@ struct Runner {
     /// The input of the last hit, pearl and spin.
     hit: u32,
     pearl: u32,
+    rocket: u32,
     spun: u32,
     score: f32,
     /// Its last input, in the search's log.
@@ -206,7 +212,7 @@ fn act(dice: &mut Dice, goal: Goal, client: Client) -> Act {
             start_spin: dice.roll(3) == 0,
             ..Default::default()
         },
-        event: dice.pick(&[Event::None, Event::Hit]),
+        event: dice.pick(&[Event::None, Event::Hit, Event::Rocket]),
     };
     if client == Client::Honest {
         return act;
@@ -262,7 +268,10 @@ fn own_step(motion: &Motion, act: &Act, case: &Case) -> Body {
     if case.situation.glide && act.flags.start_gliding && !own.on_ground && !own.in_water {
         own.gliding = true;
     }
-    if act.flags.start_spin && act.place == Place::Honest {
+    if motion.rocket > 0 {
+        impulse::drive(&mut own, &act.controls);
+    }
+    if act.flags.start_spin && case.situation.gear.riptide && act.place == Place::Honest {
         // An honest spin launches the way it looks.
         let look = look_vector(&act.controls);
         for (velocity, look) in own.velocity.iter_mut().zip(look) {
@@ -283,12 +292,18 @@ fn play(runner: &mut Runner, act: &mut Act, now: u32, case: &Case) {
             let up = (kept[1] * 0.5 + 0.4).min(0.4);
             runner
                 .motion
-                .pushed([kept[0] * 0.5, up, kept[2] * 0.5 + 0.4]);
+                .give(Impulse::To([kept[0] * 0.5, up, kept[2] * 0.5 + 0.4]));
         }
         Event::Teleport if now >= runner.pearl + PEARL_EVERY => {
             runner.pearl = now;
             let feet = runner.motion.body.feet;
             runner.motion.teleported(feet);
+        }
+        Event::Rocket if case.situation.glide && now >= runner.rocket + ROCKET_EVERY => {
+            runner.rocket = now;
+            runner.motion.give(Impulse::Rocket {
+                inputs: ROCKET_INPUTS,
+            });
         }
         _ => act.event = Event::None,
     }
@@ -337,6 +352,7 @@ pub fn search(case: &Case, goal: Goal, client: Client, effort: Effort, seed: u64
         motion: body,
         hit: 0,
         pearl: 0,
+        rocket: 0,
         spun: 0,
         score: 0.0,
         last: usize::MAX,

@@ -805,10 +805,25 @@ def support_holders(rows: list) -> dict:
     }
 
 
+def stands_on_cactus() -> list[str]:
+    """The plants BDS kept on a cactus while its cactus field grew: it holds
+    more cacti than were planted, and flowers. The soil sweeps set each soil in
+    a stone floor, where a cactus does not stay, so they cannot tell."""
+    path = MEASURED / 'random_ticks' / 'random_cane.json'
+    rows = json.loads(path.read_text(encoding='utf-8'))['rows']
+    _, _, _, build, _, reads = next(row for row in rows if row[0] == ['cactus'])
+    planted = sum(block == 'cactus' for _, block, _ in build)
+    seen: dict[str, int] = defaultdict(int)
+    for (block, _), count in reads[-1]:
+        seen[block] += count
+    stand = {'minecraft:cactus': seen['cactus'] > planted, 'minecraft:cactus_flower': seen['cactus_flower'] > 0}
+    return [plant for plant, stands in stand.items() if stands]
+
+
 def plant_soils(family: str, rows: list) -> dict:
     """The blocks (default state, or a liquid) each plant stays on, from
-    the rows just summarized and the committed rows of the other soil
-    family."""
+    the rows just summarized, the committed rows of the other soil family
+    and, for cacti as soil, the cactus field."""
     other = 'soils_more' if family == 'soils' else 'soils'
     path = MEASURED / 'block_updates' / f'{other}.json'
     committed = json.loads(path.read_text(encoding='utf-8'))['rows'] if path.exists() else []
@@ -821,11 +836,16 @@ def plant_soils(family: str, rows: list) -> dict:
         mixed = sorted([soil, states] for soil, states, stays in soils if stays and len(verdicts[soil]) > 1)
         if mixed:
             plant_states[plant] = mixed
+    for plant in stands_on_cactus():
+        if plant in plants:
+            plants[plant] = sorted({*plants[plant], 'minecraft:cactus'})
     return {
         'method': 'derived from block_updates/soils.json and block_updates/soils_more.json: the blocks (default '
                   'state, or a liquid set in the floor) each plant stays on; `plant_states` lists the states a '
                   'plant stays on for soil blocks whose measured states differ (a water source but not flowing '
-                  'water)',
+                  'water). `minecraft:cactus` under cacti and cactus flowers is from random_ticks/random_cane.json, '
+                  'whose columns of three keep each other and their flowers: the soil sweeps set each soil in a '
+                  'stone floor, where a cactus does not stay, and leave it out',
         'plants': dict(sorted(plants.items())),
         'plant_states': dict(sorted(plant_states.items())),
     }

@@ -49,9 +49,6 @@ const STATIONS: &str = include_str!("../testdata/bds-stations.jsonl");
 const CARTOGRAPHY: &str = include_str!("../testdata/bds-cartography.jsonl");
 const GRID_REPAIR: &str = include_str!("../testdata/bds-grid-repair.jsonl");
 
-/// Container type of the loom's window, which we do not open.
-const LOOM_WINDOW: i8 = 24;
-
 /// BDS numbers its recipes for itself: the ones the captures craft, by the
 /// identifier (and station tag) or the UUID of its CraftingData.
 enum BdsRecipe {
@@ -230,7 +227,6 @@ fn replay_at(capture: &str, table: Option<&Table>) -> Seen {
     let mut cache = RequestIdAssignments::default();
     let mut ids = IdMap::default();
     let mut screen = ScreenKind::None;
-    let mut skipping = false;
     let mut levels = 0;
     let mut charged = None;
     let mut enchanting = PlayerEnchanting::default();
@@ -246,17 +242,14 @@ fn replay_at(capture: &str, table: Option<&Table>) -> Seen {
         match decode(entry["hex"].as_str().unwrap()) {
             McpePacketData::ContainerOpenPacket(open) => {
                 let container_type = open.container_type as i8;
-                skipping = container_type == LOOM_WINDOW;
                 let kind = StationKind::ALL
                     .into_iter()
-                    .find(|kind| kind.window().container_type == container_type);
-                assert!(skipping || kind.is_some(), "{context}: {container_type}");
-                screen = kind.map_or(ScreenKind::None, |kind| {
-                    ScreenKind::Station(StationScreen {
-                        kind,
-                        at: IVec3::new(open.position.x, open.position.y, open.position.z),
-                        outlives_block: false,
-                    })
+                    .find(|kind| kind.window().container_type == container_type)
+                    .unwrap_or_else(|| panic!("{context}: {container_type}"));
+                screen = ScreenKind::Station(StationScreen {
+                    kind,
+                    at: IVec3::new(open.position.x, open.position.y, open.position.z),
+                    outlives_block: false,
                 });
             }
             McpePacketData::ContainerClosePacket(_) if from_client => screen = ScreenKind::None,
@@ -342,7 +335,7 @@ fn replay_at(capture: &str, table: Option<&Table>) -> Seen {
                 assert_same_item(&ours, &described(&actor.item), &context);
                 seen.compared_drops += 1;
             }
-            McpePacketData::ItemStackRequestPacket(packet) if !skipping => {
+            McpePacketData::ItemStackRequestPacket(packet) => {
                 let [request] = &packet.requests[..] else {
                     panic!("{context}: one request a packet");
                 };
@@ -370,7 +363,7 @@ fn replay_at(capture: &str, table: Option<&Table>) -> Seen {
                 };
                 pending = Some(process(&request, &mut stores, &mut cache, &context));
             }
-            McpePacketData::ItemStackResponsePacket(packet) if !skipping => {
+            McpePacketData::ItemStackResponsePacket(packet) => {
                 let outcome = pending.take().expect("a response follows its request");
                 let bds = &packet.responses[0];
                 let ours = outcome.response.expect("negative odd IDs are answered");
@@ -533,10 +526,11 @@ fn enchanting_table_answers_like_bds() {
 }
 
 #[test]
-fn stonecutter_and_cartography_table_answer_like_bds() {
-    // Stone bricks, two slabs, and paper made into an empty map.
+fn stonecutter_loom_and_cartography_table_answer_like_bds() {
+    // Stone bricks, two slabs, a border and a flower woven on a banner (whose
+    // NBT BDS then resent), and paper made into an empty map.
     let seen = replay(STATIONS);
-    assert_eq!(seen.uses, [StationUse::Crafted; 3]);
+    assert_eq!(seen.uses, [StationUse::Crafted; 5]);
     assert!(seen.statuses.iter().all(|s| *s == Status::Success));
     assert!(seen.compared_resends > 0, "{seen:?}");
 

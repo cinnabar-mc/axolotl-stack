@@ -1,14 +1,17 @@
 # The tadpole, the vex and the goat on BDS 1.26.51
 
 Findings from sweeps of entities rounds 9 and 10. The vex is modelled (round 10, decision 0070);
-the tadpole and the goat are measured but not modelled. Only the vex runs are committed
+the goat's ram, falls and long jump are modelled from the notes below. The tadpole swims since
+`mob::ai::swim`, which takes its horizontal motion from the findings below but not its bobbing.
+Only the vex runs are committed
 (`crates/unastar/src/entity/mob/ai/testdata/bds-1.26.51-vex.json`). Re-run them with
 `tools/bds-sweep/sweep.py tadpole|vex|goat --items all --client-capture --difficulty normal`,
 and distil them with `mob_fixture.py`.
 
 ## Tadpole
 
-Blockers (full dump): `behavior.random_swim` and `movement.sway`.
+Modelled in `mob::ai::swim` for every mob with `movement.sway`, except the vertical motion: ours
+pushes straight toward the height of its point.
 
 `sweep.py tadpole --items swim` ran four tadpoles in the glass pool for 600 ticks. They moved
 on 268 to 533 of the ticks.
@@ -50,7 +53,7 @@ Modelled in round 10 (`mob::ai::vex`, decision 0070); the full blocker list was
 `behavior.charge_attack`, `behavior.look_at_entity` and `damage_over_time`. `sweep.py vex`
 ran `idle` (twice, 400 ticks), `charge` (six times, 300 ticks), `look` (a frozen cow beside
 the vex, twice) and `decay` (the player teleported over the vex every 40 ticks, twice, 2,800
-ticks). The evoker cannot spawn yet (`look_at_entity` with filters, `send_event`,
+ticks). The evoker could not spawn then (`look_at_entity` with filters, `send_event`,
 `summon_entity`, raids), so the vex was summoned.
 
 - **Flight.** No gravity, no block collision, 0.91 drag on every axis. A move control holds
@@ -83,8 +86,10 @@ ticks). The evoker cannot spawn yet (`look_at_entity` with filters, `send_event`
 
 ## Goat
 
-Not modelled. The full blocker list is `attack_cooldown`, `behavior.jump_to_block`,
-`behavior.ram_attack` and `genetics`. `sweep.py goat` (round 10): screamer and default goats
+Modelled (`mob::ai::ram`, `mob::combat::ram`, `mob::ai::jump_to_block`); what these runs leave open
+is in the `provisional` lists of the `minecraft:goat` parity rows. The ram fits the ordinary walk: 20
+ticks standing, then 13 moves at movement 0.4 x `ram_speed` 1.8 with the 10 % a tick ramp cover the
+last 6 blocks, the twelfth of them 1.05 long. `sweep.py goat` (round 10): screamer and default goats
 summoned with `ageable_grow_up` and given their variant with `/event`.
 
 - **Ram.** `RAM_ATTACK` (flag 97) goes up 34 ticks before the hit in all eight rams (`ram`,

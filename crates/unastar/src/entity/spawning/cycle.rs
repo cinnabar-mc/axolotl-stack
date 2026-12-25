@@ -6,15 +6,17 @@
 //! draw a spawn entry from the biome's pool, check its conditions and the
 //! spawn position, then spawn a herd within the population caps. A freshly
 //! generated chunk additionally runs one surface cluster in a random column
-//! the first tick it is ticking.
+//! the first tick it is ticking; in a ticking area, which ticks without a
+//! player, once a player is near enough for a mob to spawn there
+//! ([`population_due`]).
 //!
 //! Brightness is the light at the block
 //! ([`crate::world::light::brightness`]: the brighter of the block light and
-//! the sky light after the time of day darkened it). The server has no
-//! weather, so `adjust_for_weather` (the brightness recomputed with the sky
-//! darkened by 10 while it rains) never changes the brightness, and no
-//! position is in a bubble column, so `disallow_spawns_in_bubble` never
-//! rejects. `difficulty_filter` compares with the world [`Difficulty`]; on
+//! the sky light after the time of day darkened it). While it rains, an entry
+//! with `adjust_for_weather` judges the brightness under a sky darkened by
+//! [`RAIN_DARKEN`]. No position is in a bubble column, so
+//! `disallow_spawns_in_bubble` never rejects. `difficulty_filter` compares
+//! with the world [`Difficulty`]; on
 //! Peaceful only entries whose filter admits Peaceful spawn (vanilla
 //! monster rules start at Easy).
 //!
@@ -30,15 +32,19 @@ use rand::Rng;
 use unastar_data::actor_identifiers::ActorType;
 
 use super::SurfaceMob;
-use super::position::{block, find_spawn_block, material, slab_half, spawn_position_ok};
+use super::position::{
+    block, find_spawn_block, material, nearest_player, slab_half, spawn_position_ok,
+};
 use super::rules::{Category, Herd, NaturalSpawnRules, SpawnEntry, SpawnTarget};
+use super::spawn_check::{RAIN_DARKEN, raining};
 use crate::ecs::resources::TickCounter;
 use crate::entity::EntityRandom;
 use crate::entity::components::{GameMode, PhysicsBody, Player, Position};
 use crate::entity::mob::constants::{
     MATERIAL_LAVA, MATERIAL_LEAVES, MATERIAL_WATER, MOBS_PER_CHUNK_SURFACE,
-    MOBS_PER_CHUNK_UNDERGROUND, SPAWN_CENSUS_RADIUS_CHUNKS, SPAWN_GLOBAL_MOB_LIMIT,
-    SPAWN_POSITION_OFFSET, SPAWN_TICK_ROLL, SPAWN_TICK_ROLL_MAX, TICKS_PER_SECOND,
+    MOBS_PER_CHUNK_UNDERGROUND, SPAWN_CENSUS_RADIUS_CHUNKS, SPAWN_DISTANCE_CAP,
+    SPAWN_GLOBAL_MOB_LIMIT, SPAWN_POSITION_OFFSET, SPAWN_TICK_ROLL, SPAWN_TICK_ROLL_MAX,
+    TICKS_PER_SECOND,
 };
 use crate::entity::mob::state::Persistent;
 use crate::entity::mob::{MobKind, SpawnCause, events, spawn_mob};
@@ -50,7 +56,7 @@ use crate::server::game::types::BlockRegistryResource;
 use crate::world::chunk::{MIN_Y, SUBCHUNK_COUNT};
 use crate::world::ecs::systems::{world_to_chunk_coords, world_to_local_coords};
 use crate::world::ecs::{ChunkData, ChunkLoadConfig, ChunkManager, ChunkStateFlags};
-use crate::world::light::brightness;
+use crate::world::light::{brightness, brightness_with_darken};
 use crate::world::rules::{Difficulty, GameRules};
 
 /// One above the highest block (the spawn column search starts here).
@@ -64,12 +70,16 @@ struct Conditions {
     lava: bool,
     underground: bool,
     brightness: i32,
+    /// The brightness for entries that adjust for the weather.
+    weather_brightness: i32,
     /// The spawn block (the mob stands on it).
     pos: IVec3,
 }
 
 /// Per-tick inputs.
 struct Tick {
+    /// The server tick.
+    now: u64,
     tick_range: i32,
     difficulty: Difficulty,
     /// World age in seconds.
@@ -126,20 +136,22 @@ fn run(world: &mut World, rules: &NaturalSpawnRules) {
             ActorType::from_name(&kind.0.identifier).is_some_and(|a| rules.category(a).is_some())
         })
         .count();
+    let now = world.resource::<TickCounter>().current;
     let tick = Tick {
+        now,
         tick_range: world.resource::<ChunkLoadConfig>().simulation_distance,
         difficulty: *world.resource::<Difficulty>(),
-        age: world.resource::<TickCounter>().current / TICKS_PER_SECOND as u64,
+        age: now / TICKS_PER_SECOND as u64,
         players,
         spawnable: u32::try_from(spawnable).unwrap_or(u32::MAX),
         blocks: Arc::clone(&world.resource::<BlockRegistryResource>().0),
     };
     for (coords, entity, needs_population) in chunks {
-        if needs_population {
-            if let Some(mut flags) = world.get_mut::<ChunkStateFlags>(entity) {
-                flags.clear_needs_population();
-            }
-            populate(world, rules, &tick, coords);
+        if needs_population
+            && populate(world, rules, &tick, coords)
+            && let Some(mut flags) = world.get_mut::<ChunkStateFlags>(entity)
+        {
+            flags.clear_needs_population();
         }
         if random_int(world, SPAWN_TICK_ROLL) <= SPAWN_TICK_ROLL_MAX {
             spawn_in_chunk(world, rules, &tick, coords);
@@ -147,13 +159,47 @@ fn run(world: &mut World, rules: &NaturalSpawnRules) {
     }
 }
 
+/// Whether a ticking area's chunk may try its world-generation pass this
+/// tick. The chunk can tick where no mob could spawn for want of a player, so
+/// it waits for one. It asks once a second, on its own tick, so that a large
+/// area nobody visits costs next to nothing.
+fn population_due(world: &World, tick: &Tick, (cx, cz): (i32, i32)) -> bool {
+    let turn = tick.now as i64 + i64::from(cx) + i64::from(cz);
+    if tick.players.is_empty() || turn.rem_euclid(TICKS_PER_SECOND as i64) != 0 {
+        return false;
+    }
+    // Whatever the height, so that no column is searched for a far player.
+    let middle = IVec3::new(cx * 16 + 8, 0, cz * 16 + 8);
+    let players = tick.players.iter().map(|p| DVec3::new(p.x, 0.0, p.z));
+    nearest_player(world, middle, tick.tick_range, SPAWN_DISTANCE_CAP, players).is_some()
+}
+
 /// The world-generation pass: one surface cluster in a random column.
-fn populate(world: &mut World, rules: &NaturalSpawnRules, tick: &Tick, (cx, cz): (i32, i32)) {
+/// `false` when the chunk has to wait for it ([`population_due`]).
+fn populate(
+    world: &mut World,
+    rules: &NaturalSpawnRules,
+    tick: &Tick,
+    (cx, cz): (i32, i32),
+) -> bool {
+    let in_area = world
+        .resource::<ChunkManager>()
+        .area_chunks()
+        .contains(&(cx, cz));
+    if in_area && !population_due(world, tick, (cx, cz)) {
+        return false;
+    }
     let x = cx * 16 + random_int(world, 16);
     let z = cz * 16 + random_int(world, 16);
     let mut pos = IVec3::new(x, MAX_Y, z);
     if !find_spawn_block(world, &tick.blocks, &mut pos, false) || world.block_at(pos).is_none() {
-        return;
+        return true;
+    }
+    if in_area {
+        let (feet, players) = (pos + IVec3::Y, tick.players.iter().copied());
+        if nearest_player(world, feet, tick.tick_range, SPAWN_DISTANCE_CAP, players).is_none() {
+            return false;
+        }
     }
     let above = material(world, &tick.blocks, pos + IVec3::Y);
     let conditions = Conditions {
@@ -162,9 +208,11 @@ fn populate(world: &mut World, rules: &NaturalSpawnRules, tick: &Tick, (cx, cz):
         lava: above == MATERIAL_LAVA,
         underground: false,
         brightness: 0,
+        weather_brightness: 0,
         pos,
     };
     spawn_cluster(world, rules, tick, (cx, cz), conditions);
+    true
 }
 
 /// A spawn attempt: the surface of a random column, then every floor below.
@@ -183,6 +231,7 @@ fn spawn_in_chunk(world: &mut World, rules: &NaturalSpawnRules, tick: &Tick, (cx
         lava: both(world, MATERIAL_LAVA),
         underground: false,
         brightness: 0,
+        weather_brightness: 0,
         pos,
     };
     if world.block_at(pos).is_none() {
@@ -224,7 +273,13 @@ fn spawn_cluster(
     {
         return;
     }
-    conditions.brightness = i32::from(brightness(world, conditions.pos + IVec3::Y));
+    let feet = conditions.pos + IVec3::Y;
+    conditions.brightness = i32::from(brightness(world, feet));
+    conditions.weather_brightness = if raining(world) {
+        i32::from(brightness_with_darken(world, feet, RAIN_DARKEN))
+    } else {
+        conditions.brightness
+    };
     let lookup = if conditions.water || conditions.lava {
         Conditions {
             pos: conditions.pos + IVec3::Y,
@@ -257,7 +312,6 @@ fn spawn_cluster(
     if count <= 0 {
         return;
     }
-    let feet = conditions.pos + IVec3::Y;
     if !spawn_position_ok(world, blocks, entry, feet, tick.tick_range, &tick.players) {
         return;
     }
@@ -385,7 +439,11 @@ fn can_spawn_in_conditions(entry: &SpawnEntry, conditions: &Conditions, tick: &T
         && (!conditions.surface || entry.surface)
         && (!conditions.underground || entry.underground)
         && (entry.difficulty.0..=entry.difficulty.1).contains(&tick.difficulty)
-        && (entry.brightness.0..=entry.brightness.1).contains(&conditions.brightness)
+        && (entry.brightness.0..=entry.brightness.1).contains(&if entry.adjust_for_weather {
+            conditions.weather_brightness
+        } else {
+            conditions.brightness
+        })
         && (entry.world_age.0..=entry.world_age.1).contains(&tick.age)
         // The spawn delay ends at world age 0 (no delay filter is compiled).
         && tick.age > 0

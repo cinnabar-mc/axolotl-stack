@@ -20,6 +20,13 @@
 //! immutable startup-resolved connection facts and numeric state transitions;
 //! permissions are asked for the state it returns, so both halves of a door
 //! are open or closed together.
+//!
+//! Scaffolding, and powder snow for a body that stands on it, carry a body on
+//! their top but let it through from inside, as the physics step does
+//! (`systems::physics::contact`): such a top supports a node and blocks no
+//! corridor. Ladders and vines are not climbed deliberately: public
+//! references say no mob seeks them out, and a mob walking into one climbs
+//! by its physics.
 
 pub(crate) mod swim;
 
@@ -30,6 +37,7 @@ use glam::{DVec3, IVec3};
 
 use super::components::PhysicsBody;
 use super::systems::physics::BlockSource;
+use super::systems::physics::contact::standing_top;
 use crate::entity::mob::constants::PATH_ESTIMATE_WEIGHT;
 use crate::registry::collision::{Aabb, block_collision_boxes, collision_state};
 
@@ -188,6 +196,9 @@ const DIAGONAL_SIDES: [(usize, usize); 4] = [(0, 1), (2, 1), (2, 3), (0, 3)];
 struct CachedBlock {
     first: usize,
     count: usize,
+    /// Boxes after the `count` collision boxes that carry a body on their
+    /// top and block nothing ([`standing_top`]).
+    tops: usize,
     occupied_allowed: bool,
     support_allowed: bool,
 }
@@ -455,9 +466,16 @@ impl<B: BlockSource, P: Fn(u32, WalkBlockRole) -> bool> Search<'_, B, P> {
                 .local_boxes
                 .push(Aabb::new(DVec3::ZERO, DVec3::ONE)),
         }
+        let count = self.scratch.local_boxes.len();
+        if let Some(top) = state.and_then(|state| standing_top(state, self.body)) {
+            self.scratch
+                .local_boxes
+                .push(Aabb::new(DVec3::Y * top, DVec3::new(1.0, top, 1.0)));
+        }
         let cached = CachedBlock {
             first: self.scratch.boxes.len(),
-            count: self.scratch.local_boxes.len(),
+            count,
+            tops: self.scratch.local_boxes.len() - count,
             occupied_allowed: state.is_some_and(|id| (self.permitted)(id, WalkBlockRole::Occupied)),
             support_allowed: state.is_some_and(|id| (self.permitted)(id, WalkBlockRole::Support)),
         };
@@ -519,7 +537,7 @@ impl<B: BlockSource, P: Fn(u32, WalkBlockRole) -> bool> Search<'_, B, P> {
             if !cached.support_allowed {
                 continue;
             }
-            for i in cached.first..cached.first + cached.count {
+            for i in cached.first..cached.first + cached.count + cached.tops {
                 let shape = self.scratch.boxes[i];
                 if shape.min.x <= x
                     && x <= shape.max.x
@@ -587,7 +605,7 @@ impl<B: BlockSource, P: Fn(u32, WalkBlockRole) -> bool> Search<'_, B, P> {
             for x in min.x.floor() as i32..max.x.ceil() as i32 {
                 for z in min.z.floor() as i32..max.z.ceil() as i32 {
                     let cached = self.cached_block(IVec3::new(x, y, z));
-                    for i in cached.first..cached.first + cached.count {
+                    for i in cached.first..cached.first + cached.count + cached.tops {
                         let shape = self.scratch.boxes[i];
                         if shape.max.y < low_y - EPSILON
                             || shape.max.y > high_y + EPSILON
@@ -751,6 +769,47 @@ mod tests {
             output.waypoints
         );
         assert_clear_corridors(&blocks, &body, &output);
+    }
+
+    /// Scaffolding and powder snow have no collision, so a gap they fill is
+    /// crossed only by the bodies their tops carry.
+    #[test]
+    fn scaffolding_bridges_a_gap_and_powder_snow_one_for_light_bodies() {
+        let mut light = PhysicsBody::living(0.4, 0.3);
+        light.blocks.stands_on_powder_snow = true;
+        let heavy = PhysicsBody::living(0.4, 0.3);
+        for (block, body, crosses) in [
+            ("minecraft:scaffolding", heavy, true),
+            ("minecraft:powder_snow", light, true),
+            ("minecraft:powder_snow", heavy, false),
+        ] {
+            let mut blocks = TestBlocks::default();
+            for x in 0..=4 {
+                let name = if (1..=3).contains(&x) {
+                    block
+                } else {
+                    "minecraft:stone"
+                };
+                blocks.set(IVec3::new(x, 0, 0), name);
+            }
+            let r = request(DVec3::new(0.5, 1.0, 0.5), DVec3::new(4.5, 1.0, 0.5));
+            let (outcome, _) = find(&blocks, &body, r);
+            assert_eq!(
+                outcome == WalkPathOutcome::Found,
+                crosses,
+                "{block}: {outcome:?}"
+            );
+        }
+        // Scaffolding a body stands in does not wall it in.
+        let mut blocks = TestBlocks::floor("minecraft:stone", 0);
+        for z in -4..=4 {
+            for y in 1..=2 {
+                blocks.set(IVec3::new(2, y, z), "minecraft:scaffolding");
+            }
+        }
+        let r = request(DVec3::new(0.5, 1.0, 0.5), DVec3::new(4.5, 1.0, 0.5));
+        let (outcome, _) = find(&blocks, &PhysicsBody::living(0.6, 1.8), r);
+        assert_eq!(outcome, WalkPathOutcome::Found);
     }
 
     #[test]

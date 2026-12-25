@@ -2,6 +2,10 @@
 //! whether it was confirmed against BDS or is provisional, with its public
 //! source.
 
+use unastar_data::actor_components::body::ActorDamageCause;
+
+use crate::registry::block::BlockId;
+
 /// A fall death of more than this many blocks is reported as
 /// `death.fell.accident.generic`, a shorter one as `death.attack.fall`
 /// (confirmed).
@@ -18,9 +22,13 @@ pub const VOID_DAMAGE: f32 = 4.0;
 /// (confirmed).
 pub const BURNING_BLOCKS: [(&str, f32); 2] =
     [("minecraft:fire", 1.0), ("minecraft:soul_fire", 2.0)];
-/// The block whose overlap resets a player's fall (confirmed: BDS 1.26.51,
-/// 10 blocks into 2-deep powder snow did no damage).
-pub const POWDER_SNOW: &str = "minecraft:powder_snow";
+/// Damage per tick of standing in a lit campfire and soul campfire, under the
+/// hurt timer; neither sets a player alight (provisional: public reference,
+/// minecraft.wiki "Campfire").
+pub const CAMPFIRES: [(BlockId, f32, ActorDamageCause); 2] = [
+    (BlockId::CAMPFIRE, 1.0, ActorDamageCause::Campfire),
+    (BlockId::SOUL_CAMPFIRE, 2.0, ActorDamageCause::SoulCampfire),
+];
 /// A glide that descends less than this in a tick restarts the fall from
 /// 1 block (provisional: Java Edition's limit; BDS 1.26.51 confirms that a
 /// 30-block glide slowed to 0.28 a tick lands unhurt).
@@ -28,7 +36,7 @@ pub const GLIDE_SAFE_DESCENT: f64 = 0.5;
 /// Protection points per Feather Falling level against fall damage, and
 /// the share of damage one point takes off (confirmed together: BDS
 /// 1.26.51, level IV boots took a 10-block fall from 7 to 3.64).
-pub const FEATHER_FALLING_POINTS: f32 = 3.0;
+pub const FEATHER_FALLING_POINTS: u32 = 3;
 pub const PROTECTION_POINT: f32 = 0.04;
 /// Ticks a fire or soul fire block sets the player alight for, 8 seconds
 /// (confirmed); a longer fire already burning is kept.

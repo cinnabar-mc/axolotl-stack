@@ -138,9 +138,8 @@ pub struct ActorFamilies {
 pub struct ForeignFamilyHandle;
 
 impl ActorFamilies {
-    /// Membership of `names` in `registry` (tests stand one actor in for
-    /// another family).
-    #[cfg(test)]
+    /// Membership of `names`, all registered in `registry` (an actor without
+    /// an archetype; tests stand one actor in for another family).
     pub(crate) fn of(registry: &Arc<FamilyRegistry>, names: &[String]) -> Self {
         registry.membership(names).expect("registered families")
     }

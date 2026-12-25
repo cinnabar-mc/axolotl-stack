@@ -35,7 +35,7 @@ use super::spawn_check::NativeSpawnBlocks;
 use crate::entity::mob::MobRegistry;
 use crate::entity::mob::constants::{
     DEFAULT_SPAWN_DISTANCE_MAX, DEFAULT_SPAWN_DISTANCE_MIN, DEFAULT_SPAWN_WEIGHT,
-    LEGACY_BLOCK_NAMES, SPAWN_DISTANCE_CAP,
+    LEGACY_BLOCK_NAMES, SNOW_TEMPERATURE, SPAWN_DISTANCE_CAP,
 };
 use crate::entity::mob::native::SpawnClass;
 use crate::registry::BlockRegistry;
@@ -237,6 +237,8 @@ pub struct SpawnEntry {
     pub underwater: bool,
     pub lava: bool,
     pub brightness: (i32, i32),
+    /// `adjust_for_weather`: the brightness is judged under a rainy sky.
+    pub adjust_for_weather: bool,
     pub height: (i32, i32),
     pub difficulty: (Difficulty, Difficulty),
     pub distance: (i32, i32),
@@ -348,11 +350,11 @@ impl NaturalSpawnRules {
             }
         }
         for biome in unastar_data::biomes::iter() {
-            let tags = BiomeTags(&biome.tags);
+            let facts = BiomeFacts(biome);
             let pool: Vec<usize> = filters
                 .iter()
                 .enumerate()
-                .filter(|(_, filter)| filter.as_ref().is_none_or(|f| f.evaluate(&tags)))
+                .filter(|(_, filter)| filter.as_ref().is_none_or(|f| f.evaluate(&facts)))
                 .map(|(index, _)| index)
                 .collect();
             if !pool.is_empty() {
@@ -373,16 +375,20 @@ impl NaturalSpawnRules {
     }
 }
 
-/// Biome tags as the filter context of a `biome_filter`.
-struct BiomeTags<'a>(&'a [String]);
+/// A biome as the filter context of a `biome_filter`.
+struct BiomeFacts<'a>(&'a unastar_data::biomes::BiomeData);
 
-impl FilterContext for BiomeTags<'_> {
+impl FilterContext for BiomeFacts<'_> {
     fn fact(&self, _subject: Subject, test: &FilterTest) -> Option<Fact> {
         match test.builtin()? {
             BuiltinTest::HasBiomeTag => {
                 let want = test.value.as_str()?;
-                Some(Fact::Matches(self.0.iter().any(|tag| tag == want)))
+                Some(Fact::Matches(self.0.tags.iter().any(|tag| tag == want)))
             }
+            // Provisional: decided by the biome alone, as for a mob.
+            BuiltinTest::IsSnowCovered => Some(Fact::Bool(
+                self.0.climate.as_ref()?.temperature < SNOW_TEMPERATURE,
+            )),
             _ => None,
         }
     }
@@ -483,6 +489,10 @@ fn compile_entry(
             .brightness_filter
             .as_ref()
             .map_or((0, 15), |b| (b.min, b.max)),
+        adjust_for_weather: condition
+            .brightness_filter
+            .as_ref()
+            .is_some_and(|b| b.adjust_for_weather),
         height: condition
             .height_filter
             .as_ref()
@@ -547,7 +557,11 @@ fn compile_biome_filter(json: &serde_json::Value) -> Result<Filter, RuleError> {
     }
     let mut failure = None;
     filter.for_each_test(&mut |test| {
-        if failure.is_none() && test.builtin() != Some(BuiltinTest::HasBiomeTag) {
+        let known = matches!(
+            test.builtin(),
+            Some(BuiltinTest::HasBiomeTag | BuiltinTest::IsSnowCovered)
+        );
+        if failure.is_none() && !known {
             failure = Some(test.name.clone());
         }
     });

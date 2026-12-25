@@ -158,7 +158,6 @@ impl GoalSelector {
         Ok(())
     }
 
-    #[cfg(test)]
     pub fn is_running(&self, id: GoalId) -> bool {
         self.entries
             .iter()

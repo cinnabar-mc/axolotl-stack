@@ -2,7 +2,8 @@
 //! chase the target and hit it when it is within the goal's [`MeleeReach`].
 //!
 //! The goal runs while the mob has a target (set by the target goals) and
-//! a path to it. Each tick it looks at the target, counts down the attack
+//! a path to it; no chase starts from mid-air ([`GoalContext::airborne`]).
+//! Each tick it looks at the target, counts down the attack
 //! cooldown and re-paths when its path timer runs out: a random
 //! `[min_path_time, max_path_time)` plus the boundary increases for far
 //! targets, `path_fail_time_increase` more when no path is found. Without
@@ -171,7 +172,18 @@ impl GoalContext<'_> {
         let Some(target) = self.melee_target() else {
             return false;
         };
-        self.chase_path_toward(Self::target_ground(&target))
+        !self.airborne() && self.chase_path_toward(Self::target_ground(&target))
+    }
+
+    /// The mob is in the air, where no path starts: a walker's search finds
+    /// no ground under it, and a wall climber may not head straight for its
+    /// target from there either. Every leap of BDS 1.26.51's spiders follows
+    /// from this (`testdata/bds-1.26.51-spider.json`): they took their target
+    /// in mid-air (jumping, or knocked up), the melee goal could not start,
+    /// and the leap goal it outranks got its turn; once a spider had started
+    /// its chase on the ground it never leapt.
+    fn airborne(&self) -> bool {
+        self.physics.wall_climber && !self.body.on_ground && self.body.liquid.is_none()
     }
 
     pub(super) fn melee_start(&mut self) {

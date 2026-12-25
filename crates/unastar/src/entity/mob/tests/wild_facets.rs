@@ -1,0 +1,383 @@
+//! Shared behaviour of the wild land animals ([`rabbit`](super::rabbit),
+//! [`goat`](super::goat), [`armadillo`](super::armadillo)), checked animal by
+//! animal with the values of its vanilla definition, so a parity sub-row
+//! `<mob>/<component>` names a test that exercises that mob.
+
+use std::collections::BTreeSet;
+
+use bevy_ecs::prelude::*;
+use glam::DVec3;
+use jolyne::valentine::actor_flags;
+use unastar_data::actor_components::body::ActorDamageCause;
+
+use super::facets::{Arena, SURFACE, block};
+use super::rabbit::{field, others};
+use crate::entity::components::{GameMode, Health, OnGround, PhysicsBody, Position, Rotation};
+use crate::entity::definition::flags::ActorFlags;
+use crate::entity::mob::ai::MobBrain;
+use crate::entity::mob::components::{
+    AvoidMobTypeGoal, BreedableConfig, KnockbackPower, LookAtPlayerGoal, RandomLookAroundGoal,
+    RandomStrollGoal,
+};
+use crate::entity::mob::events::is_family;
+use crate::entity::mob::life::ageing::BabyAge;
+use crate::entity::mob::state::{Dead, InLove};
+use crate::entity::mob::*;
+use crate::entity::xp_orb::XpOrb;
+
+const RABBIT: &str = "minecraft:rabbit";
+const GOAT: &str = "minecraft:goat";
+const ARMADILLO: &str = "minecraft:armadillo";
+const GROUND: DVec3 = DVec3::new(0.5, SURFACE, 0.5);
+const FAR: DVec3 = DVec3::new(-20.5, SURFACE, -20.5);
+
+/// Each animal, what it eats, its adult box width and its baby's scale over
+/// its own.
+const ANIMALS: [(&str, &str, f64, f64); 3] = [
+    (RABBIT, "minecraft:carrot", 0.816_666_66 * 0.6, 0.0),
+    (GOAT, "minecraft:wheat", 0.9, 0.5),
+    (ARMADILLO, "minecraft:spider_eye", 0.7, 0.6),
+];
+
+/// A plain field with the player in `mode` far from its middle.
+fn quiet_field(seed: u64, mode: GameMode) -> Arena {
+    let mut a = field(seed, mode, 2, |_| None);
+    a.move_player(FAR);
+    a
+}
+
+/// An adult that neither wanders nor minds players.
+fn calm(a: &mut Arena, identifier: &str, feet: DVec3) -> Entity {
+    let mob = a.adult(identifier, feet);
+    a.world()
+        .entity_mut(mob)
+        .remove::<(RandomStrollGoal, RandomLookAroundGoal, AvoidMobTypeGoal)>();
+    mob
+}
+
+fn is_baby(a: &mut Arena, mob: Entity) -> bool {
+    let flags = a.world().get::<ActorFlags>(mob).unwrap();
+    flags.get(actor_flags::BABY).unwrap()
+}
+
+fn hit(damage: f32, cause: ActorDamageCause) -> combat::Hit {
+    combat::Hit {
+        damage,
+        cause,
+        attacker: None,
+        by_player: false,
+        knockback_from: None,
+        knockback_power: KnockbackPower::DEFAULT,
+    }
+}
+
+/// `physics`, `collision_box`: dropped from six blocks up it lands on the
+/// floor and stays there. `behavior.random_stroll`, `navigation.walk`,
+/// `movement`: left alone, it walks somewhere.
+#[test]
+fn wild_animals_land_and_stroll() {
+    for (identifier, _, width, _) in ANIMALS {
+        let mut a = quiet_field(40, GameMode::Creative);
+        let mob = calm(&mut a, identifier, GROUND + DVec3::Y * 6.0);
+        // The fall costs 3 health, all a rabbit has.
+        a.world().entity_mut(mob).insert(Health::new(100.0));
+        a.ticks(60);
+        assert_eq!(a.feet(mob).y, SURFACE, "{identifier}");
+        assert!(a.world().get::<OnGround>(mob).unwrap().0, "{identifier}");
+        let body = a.world().get::<PhysicsBody>(mob).unwrap().width;
+        assert!((body - width).abs() < 1.0e-6, "{identifier}: {body} wide");
+
+        a.world().despawn(mob);
+        let mob = a.adult(identifier, GROUND);
+        let strolled = (0..6000).any(|_| {
+            a.ticks(1);
+            a.feet(mob).distance(GROUND) > 1.0
+        });
+        assert!(strolled, "{identifier} never strolled");
+    }
+}
+
+fn head_off(a: &mut Arena, mob: Entity, yaw: f32) -> f32 {
+    let rotation = *a.world().get::<Rotation>(mob).unwrap();
+    ((rotation.head_yaw - yaw + 540.0).rem_euclid(360.0) - 180.0).abs()
+}
+
+/// `behavior.look_at_player` turns the head to a player four blocks away;
+/// `behavior.random_look_around` (the rabbit has none) turns it by itself.
+#[test]
+fn wild_animals_look_at_players_and_around() {
+    for (identifier, ..) in ANIMALS {
+        let mut a = quiet_field(41, GameMode::Creative);
+        let mob = calm(&mut a, identifier, GROUND);
+        a.move_player(GROUND + DVec3::X * 4.0);
+        let looked = (0..3000).any(|_| {
+            a.ticks(1);
+            head_off(&mut a, mob, -90.0) < 1.0
+        });
+        assert!(looked, "{identifier} never looked at the player");
+        if identifier == RABBIT {
+            continue;
+        }
+        let mob = a.adult(identifier, GROUND);
+        a.world()
+            .entity_mut(mob)
+            .remove::<(RandomStrollGoal, LookAtPlayerGoal)>();
+        let looked = (0..3000).any(|_| {
+            a.ticks(1);
+            head_off(&mut a, mob, 0.0) > 5.0
+        });
+        assert!(looked, "{identifier} never looked around");
+    }
+}
+
+/// `behavior.float`: it rises from the floor of a pool.
+#[test]
+fn wild_animals_float() {
+    let water = block("minecraft:water");
+    for (identifier, ..) in ANIMALS {
+        let mut a = field(42, GameMode::Creative, 1, |pos| {
+            (64..=69).contains(&pos.y).then_some(water)
+        });
+        let mob = calm(&mut a, identifier, GROUND);
+        a.ticks(150);
+        let feet = a.feet(mob);
+        assert!(feet.y > SURFACE + 3.0, "{identifier} sunk at {feet}");
+    }
+}
+
+/// `behavior.panic`: a hurt no mob dealt sends it running.
+#[test]
+fn wild_animals_panic_when_hurt() {
+    for (identifier, ..) in ANIMALS {
+        let mut a = quiet_field(43, GameMode::Creative);
+        let mob = calm(&mut a, identifier, GROUND);
+        a.ticks(5);
+        let start = a.feet(mob);
+        combat::hurt_mob(a.world(), mob, hit(1.0, ActorDamageCause::Magic));
+        let (mut panicked, mut ran) = (false, 0.0f64);
+        for _ in 0..60 {
+            a.ticks(1);
+            panicked |= a.world().get::<MobBrain>(mob).unwrap().is_panicking();
+            ran = ran.max(a.feet(mob).distance(start));
+        }
+        assert!(panicked, "{identifier}");
+        assert!(ran > 1.0, "{identifier} ran {ran}");
+    }
+}
+
+/// `behavior.tempt`: it follows a player who holds its food.
+#[test]
+fn wild_animals_follow_their_food() {
+    for (identifier, food, ..) in ANIMALS {
+        let mut a = quiet_field(44, GameMode::Creative);
+        let mob = calm(&mut a, identifier, GROUND);
+        let player = GROUND + DVec3::X * 8.0;
+        a.move_player(player);
+        a.hold(food, 1);
+        let came = (0..600).any(|_| {
+            a.ticks(1);
+            a.feet(mob).distance(player) < 4.0
+        });
+        assert!(came, "{identifier} at {}", a.feet(mob));
+    }
+}
+
+/// `jump.static`: a goat and an armadillo jump a block to reach their food
+/// (the rabbit's jump is in `rabbit`).
+#[test]
+fn goats_and_armadillos_jump_up_a_block() {
+    let stone = block("minecraft:stone");
+    for (identifier, food, ..) in &ANIMALS[1..] {
+        let mut a = field(45, GameMode::Creative, 1, |pos| {
+            (pos.y == 64 && pos.x >= 4).then_some(stone)
+        });
+        let mob = calm(&mut a, identifier, GROUND);
+        a.move_player(DVec3::new(8.5, SURFACE + 1.0, 0.5));
+        a.hold(food, 1);
+        let climbed = (0..600).any(|_| {
+            a.ticks(1);
+            a.feet(mob).y == SURFACE + 1.0
+        });
+        assert!(climbed, "{identifier} at {}", a.feet(mob));
+    }
+}
+
+/// `breedable`, `behavior.breed`, `offspring` and
+/// `experience_reward.on_bred`: two fed adults meet, have one baby of their
+/// kind and leave experience.
+#[test]
+fn wild_animals_breed() {
+    for (identifier, food, ..) in ANIMALS {
+        let mut a = quiet_field(46, GameMode::Survival);
+        let parents = [
+            calm(&mut a, identifier, GROUND),
+            calm(&mut a, identifier, GROUND + DVec3::X * 3.0),
+        ];
+        a.hold(food, 2);
+        a.move_player(GROUND + DVec3::X * 1.5);
+        for parent in parents {
+            a.interact(parent);
+            assert!(a.world().get::<InLove>(parent).is_some(), "{identifier}");
+        }
+        a.move_player(FAR);
+        let mut born = Vec::new();
+        for _ in 0..590 {
+            a.ticks(1);
+            born = others(&mut a, &parents);
+            if !born.is_empty() {
+                break;
+            }
+        }
+        assert_eq!(born.len(), 1, "{identifier}");
+        assert!(is_baby(&mut a, born[0]), "{identifier}");
+        let world = a.world();
+        assert_eq!(
+            &*world.get::<MobKind>(born[0]).unwrap().0.identifier,
+            identifier
+        );
+        let orbs: u32 = world.query::<&XpOrb>().iter(world).map(|o| o.value).sum();
+        assert!((1..=7).contains(&orbs), "{identifier}: {orbs}");
+    }
+}
+
+/// `spawn_egg_interaction`, `is_baby`, `scale`, `behavior.follow_parent` and
+/// `ageable`: an adult's own egg makes a small baby that comes to its
+/// parent, grows faster fed, stops at a golden dandelion and grows up into
+/// an adult that can breed.
+#[test]
+fn wild_animals_have_babies_that_follow_and_grow_up() {
+    for (identifier, food, width, scale) in ANIMALS {
+        let mut a = quiet_field(47, GameMode::Survival);
+        let adult = calm(&mut a, identifier, GROUND);
+        a.world().entity_mut(adult).remove::<MobBrain>();
+        a.hold(&format!("{identifier}_spawn_egg"), 1);
+        a.move_player(GROUND + DVec3::X * 2.0);
+        a.interact(adult);
+        a.move_player(FAR);
+        let born = others(&mut a, &[adult]);
+        assert_eq!(born.len(), 1, "{identifier}");
+        let baby = born[0];
+        assert!(is_baby(&mut a, baby), "{identifier}");
+        // The rabbit's kit has a box of its own.
+        let expected = if identifier == RABBIT {
+            0.6 * 0.4
+        } else {
+            width * scale
+        };
+        let body = a.world().get::<PhysicsBody>(baby).unwrap().width;
+        assert!((body - expected).abs() < 1.0e-6, "{identifier}: {body}");
+
+        a.world()
+            .entity_mut(baby)
+            .remove::<(RandomStrollGoal, AvoidMobTypeGoal)>();
+        a.world().get_mut::<Position>(baby).unwrap().0 = GROUND + DVec3::X * 7.0;
+        let followed = (0..900).any(|_| {
+            a.ticks(1);
+            a.feet(baby).distance(GROUND) < 3.5
+        });
+        assert!(followed, "{identifier} baby at {}", a.feet(baby));
+
+        let remaining = |a: &mut Arena| {
+            let now = a.world().resource::<crate::ecs::TickCounter>().current;
+            a.world()
+                .get::<BabyAge>(baby)
+                .unwrap()
+                .remaining(now)
+                .unwrap()
+        };
+        let before = remaining(&mut a);
+        let feet = a.feet(baby);
+        a.move_player(feet + DVec3::X * 2.0);
+        a.hold(food, 1);
+        a.interact(baby);
+        assert_eq!(before - remaining(&mut a), 2400, "{identifier}: a tenth");
+        a.hold("minecraft:golden_dandelion", 2);
+        a.interact(baby);
+        let paused = remaining(&mut a);
+        a.ticks(10);
+        assert_eq!(remaining(&mut a), paused, "{identifier}");
+        a.interact(baby);
+        a.move_player(FAR);
+        let now = a.world().resource::<crate::ecs::TickCounter>().current;
+        a.world()
+            .entity_mut(baby)
+            .insert(BabyAge::Growing { grow_tick: now + 2 });
+        a.ticks(5);
+        assert!(!is_baby(&mut a, baby), "{identifier} never grew up");
+        assert!(a.world().get::<BreedableConfig>(baby).is_some());
+    }
+}
+
+/// `type_family`; `health` and `hurt_on_condition`: lava kills it.
+/// `experience_reward` and `loot`: killed by a player it leaves 1 to 3
+/// experience, and the rabbit hide, meat and rarely its foot.
+#[test]
+fn wild_animals_die_as_their_definitions_say() {
+    for (identifier, ..) in ANIMALS {
+        let lava = block("minecraft:lava");
+        let mut a = field(48, GameMode::Creative, 1, |pos| {
+            (pos.y == 64).then_some(lava)
+        });
+        let mob = calm(&mut a, identifier, GROUND);
+        let families: (&[&str], &str) = match identifier {
+            RABBIT => (&["rabbit", "mob"], "animal"),
+            GOAT => (&["goat", "animal"], "mob"),
+            _ => (&["armadillo", "mob"], "animal"),
+        };
+        for family in families.0 {
+            assert!(is_family(a.world(), mob, family), "{identifier} {family}");
+        }
+        assert!(!is_family(a.world(), mob, families.1), "{identifier}");
+        let burned = (0..100).any(|_| {
+            a.ticks(1);
+            a.world().get::<Dead>(mob).is_some()
+        });
+        assert!(burned, "{identifier} survived lava");
+
+        let mut a = quiet_field(49, GameMode::Survival);
+        a.move_player(GROUND + DVec3::X * 2.0);
+        let player = a.player;
+        let mut drops = BTreeSet::new();
+        for _ in 0..60 {
+            let mob = calm(&mut a, identifier, GROUND);
+            let world = a.world();
+            world.get_mut::<Health>(mob).unwrap().current = 1.0;
+            combat::player_attack(world, player, mob, &Default::default());
+            assert!(world.get::<Dead>(mob).is_some(), "{identifier}");
+            drops.extend(a.take_drops().into_iter().map(|(name, _)| name));
+        }
+        a.ticks(21);
+        let world = a.world();
+        let orbs: u32 = world.query::<&XpOrb>().iter(world).map(|o| o.value).sum();
+        assert!((60..=180).contains(&orbs), "{identifier}: {orbs} from 60");
+        if identifier == RABBIT {
+            assert!(drops.contains("minecraft:rabbit"), "{drops:?}");
+            assert!(drops.contains("minecraft:rabbit_hide"), "{drops:?}");
+            drops.remove("minecraft:rabbit_foot");
+            assert_eq!(drops.len(), 2, "{drops:?}");
+        } else {
+            assert!(drops.is_empty(), "{identifier}: {drops:?}");
+        }
+    }
+}
+
+/// `despawn` and `pushable_by_entity`: kept near a player, gone at once 200
+/// blocks from it; two in one spot push each other apart.
+#[test]
+fn wild_animals_push_apart_and_despawn_far_from_players() {
+    for (identifier, ..) in ANIMALS {
+        let mut a = quiet_field(50, GameMode::Creative);
+        let pair = [
+            calm(&mut a, identifier, GROUND),
+            calm(&mut a, identifier, GROUND + DVec3::X * 0.2),
+        ];
+        a.ticks(40);
+        let apart = a.feet(pair[0]).distance(a.feet(pair[1]));
+        assert!(apart > 0.3, "{identifier}: {apart} apart");
+        a.move_player(DVec3::new(200.5, SURFACE, 0.5));
+        a.ticks(1);
+        for mob in pair {
+            assert!(a.world().get_entity(mob).is_err(), "{identifier}");
+        }
+    }
+}

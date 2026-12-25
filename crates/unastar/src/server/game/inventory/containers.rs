@@ -32,6 +32,12 @@ pub enum SlotKind {
     EnchantingInput,
     /// Enchanting table payment slot: accepts only its material.
     EnchantingMaterial,
+    /// Brewing stand bottle slot: one potion.
+    BrewingBottle,
+    /// Brewing stand fuel slot: blaze powder.
+    BrewingFuel,
+    /// Shulker box slot: anything but a shulker box.
+    ShulkerBox,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -68,12 +74,15 @@ impl ContainerRule {
             SlotKind::EnchantingMaterial => {
                 stack.item_id() == unastar_data::stations::enchanting().material
             }
+            SlotKind::BrewingBottle => super::super::containers::is_bottle(stack),
+            SlotKind::BrewingFuel => super::super::containers::is_fuel(stack),
+            SlotKind::ShulkerBox => !crate::block_entity::is_shulker_box(stack.item_id()),
         }
     }
 
     pub fn set_count(self, stack: &ItemStack) -> u8 {
         match self.kind {
-            SlotKind::Armor | SlotKind::EnchantingInput => 1,
+            SlotKind::Armor | SlotKind::EnchantingInput | SlotKind::BrewingBottle => 1,
             SlotKind::FurnaceFuel
                 if matches!(
                     stack.item_id(),
@@ -181,16 +190,21 @@ const BLOCK_SCREEN_STANDARD: &[Name] = &[
     Name::Cursorcontainer,
 ];
 
-/// The block's own containers on its screen: chest, ender chest and hopper
-/// windows address `LevelEntityContainer`, the barrel `BarrelContainer`, and
-/// furnaces their ingredient (by block), fuel and result containers.
+/// The block's own containers on its screen: chest, ender chest, hopper,
+/// dispenser and dropper windows address `LevelEntityContainer`, the barrel
+/// `BarrelContainer`, a shulker box `ShulkerBoxContainer`, furnaces their
+/// ingredient (by block), fuel and result containers and a brewing stand its
+/// input, result (bottles) and fuel containers.
 fn block_rule(screen: BlockScreen, name: Name) -> Option<ContainerRule> {
     let block = |first, len, kind| Some(rule(Store::Block, first, len, kind));
     match screen.kind {
         ContainerKind::Chest
         | ContainerKind::TrappedChest
+        | ContainerKind::CopperChest
         | ContainerKind::EnderChest
-        | ContainerKind::Hopper => {
+        | ContainerKind::Hopper
+        | ContainerKind::Dispenser
+        | ContainerKind::Dropper => {
             (name == Name::Levelentitycontainer).then_some(())?;
             block(0, screen.size, SlotKind::Plain)
         }
@@ -198,6 +212,16 @@ fn block_rule(screen: BlockScreen, name: Name) -> Option<ContainerRule> {
             (name == Name::Barrelcontainer).then_some(())?;
             block(0, screen.size, SlotKind::Plain)
         }
+        ContainerKind::ShulkerBox => {
+            (name == Name::Shulkerboxcontainer).then_some(())?;
+            block(0, screen.size, SlotKind::ShulkerBox)
+        }
+        ContainerKind::BrewingStand => match name {
+            Name::Brewingstandinputcontainer => block(0, 1, SlotKind::Plain),
+            Name::Brewingstandresultcontainer => block(1, 3, SlotKind::BrewingBottle),
+            Name::Brewingstandfuelcontainer => block(4, 1, SlotKind::BrewingFuel),
+            _ => None,
+        },
         ContainerKind::Furnace | ContainerKind::BlastFurnace | ContainerKind::Smoker => {
             let smelter = screen.kind.smelter().expect("furnace kinds smelt");
             match name {
@@ -216,6 +240,9 @@ fn block_rule(screen: BlockScreen, name: Name) -> Option<ContainerRule> {
 pub const ANVIL_INPUT_SLOT: u8 = 1;
 pub const ANVIL_MATERIAL_SLOT: u8 = 2;
 pub const STONECUTTER_INPUT_SLOT: u8 = 3;
+pub const LOOM_BANNER_SLOT: u8 = 9;
+pub const LOOM_DYE_SLOT: u8 = 10;
+pub const LOOM_PATTERN_SLOT: u8 = 11;
 pub const CARTOGRAPHY_INPUT_SLOT: u8 = 12;
 pub const CARTOGRAPHY_ADDITIONAL_SLOT: u8 = 13;
 pub const ENCHANTING_INPUT_SLOT: u8 = 14;
@@ -292,6 +319,11 @@ const fn station_slots(kind: StationKind) -> &'static [(Name, u8, SlotKind)] {
                 CARTOGRAPHY_ADDITIONAL_SLOT,
                 Plain,
             ),
+        ],
+        StationKind::Loom => &[
+            (Name::Loominputcontainer, LOOM_BANNER_SLOT, Plain),
+            (Name::Loomdyecontainer, LOOM_DYE_SLOT, Plain),
+            (Name::Loommaterialcontainer, LOOM_PATTERN_SLOT, Plain),
         ],
     }
 }

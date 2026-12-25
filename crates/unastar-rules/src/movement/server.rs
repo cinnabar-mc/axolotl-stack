@@ -29,6 +29,7 @@ mod attack;
 mod tests;
 
 use super::authority::{self, Authority, Reported, TINY, Verdict};
+use super::impulse::{self, Impulse};
 use super::{
     AIR_FRICTION, Aabb, BASE_GROUND_FRICTION, BlockKind, Body, CLIMB_SPEED, CURRENT, Changes,
     Controls, GRAVITY, IMPULSE_SCALE, JUMP_DELAY, JUMP_VELOCITY, LiquidKind, Pose,
@@ -224,9 +225,11 @@ pub struct Outcome {
 pub struct Motion {
     pub body: Body,
     pub authority: Authority,
-    /// A velocity the server gave the player (a knockback): the copy's
-    /// velocity from the next input on.
-    pub push: Option<[f32; 3]>,
+    /// A velocity the server gave the player ([`Impulse::To`]): the copy's from
+    /// the next input on.
+    push: Option<[f32; 3]>,
+    /// Inputs left that a firework rocket drives ([`Impulse::Rocket`]).
+    rocket: u64,
     /// Corrections sent.
     pub corrections: u32,
     /// How the last input was taken.
@@ -410,6 +413,7 @@ impl Motion {
             body,
             authority: Authority::default(),
             push: None,
+            rocket: 0,
             corrections: 0,
             last: None,
             pushed: 0,
@@ -456,6 +460,7 @@ impl Motion {
         self.body.swimming = false;
         self.body.resume_sprint_inputs([0.0; 2]);
         self.push = None;
+        self.rocket = 0;
         self.pushed = 0;
         self.late = None;
         self.unheard = None;
@@ -463,9 +468,18 @@ impl Motion {
         self.spin = 0;
     }
 
-    /// The server pushed the player (a knockback).
-    pub fn pushed(&mut self, velocity: [f32; 3]) {
-        self.push = Some(velocity);
+    /// The server gives the player a velocity, which the copy takes before an
+    /// input moves it. The one way for the server to move a player that is not a
+    /// teleport: the client's own claim has no part in it, and the input is
+    /// judged against the result. One that is no number is ignored.
+    pub fn give(&mut self, impulse: Impulse) {
+        if !impulse.is_finite() {
+            return;
+        }
+        match impulse {
+            Impulse::To(velocity) => self.push = Some(velocity),
+            Impulse::Rocket { inputs } => self.rocket = inputs,
+        }
     }
 
     /// One input, in `situation`. The judgement is [`Judgement::Refused`] when
@@ -478,6 +492,8 @@ impl Motion {
         situation: &Situation,
     ) -> Outcome {
         let outcome = self.take(input, terrain, situation);
+        // The rocket burns on through inputs that are not simulated.
+        self.rocket = self.rocket.saturating_sub(1);
         self.last = Some(outcome.judgement);
         self.corrections += u32::from(outcome.correction.is_some());
         outcome
@@ -677,6 +693,12 @@ impl Motion {
             && !self.body.in_water
         {
             self.body.gliding = true;
+        }
+        if self.rocket > 0 {
+            impulse::drive(&mut self.body, &controls);
+            if let Some(((body, _), _)) = &mut self.unheard {
+                impulse::drive(body, &controls);
+            }
         }
         let before = self.body;
         let mut after = Way::of(before, controls, input, terrain);

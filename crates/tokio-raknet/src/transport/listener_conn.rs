@@ -43,4 +43,10 @@ impl SessionState {
     pub(crate) fn publish_link(&self) {
         self.link.store(&self.managed);
     }
+
+    /// Received bytes this session holds: fragments, messages waiting for an
+    /// earlier one, and messages its stream has not read.
+    pub(crate) fn inbound_bytes(&self) -> usize {
+        self.managed.buffered_inbound_bytes() + self.link.unread_bytes()
+    }
 }
