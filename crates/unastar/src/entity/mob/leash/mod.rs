@@ -61,6 +61,8 @@ use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::item_drop::PLAYER_EYE_HEIGHT;
 use crate::entity::riding::{self, place::facing};
 use crate::entity::send_range::chunk_of;
+use crate::entity::vehicle::boat::bow;
+use crate::entity::vehicle::{Vehicle, VehicleClass};
 use crate::world::ChunkManager;
 use crate::world::ecs::{ChunkData, PendingActorRestore};
 
@@ -283,7 +285,8 @@ fn show(world: &mut World, mob: Entity, holder: i64, leashed: bool) {
 
 /// The way a lead goes from `mob`, with its feet at `feet`, to `holder`, whose feet are
 /// at `at`: from the middle of the front of the mob's box, by the way its body faces,
-/// to the middle of the holder's.
+/// to the middle of the holder's. A boat's front is its bow, a quarter turn from its
+/// yaw. Provisional: BDS was measured with mobs.
 fn lead_way(world: &World, mob: Entity, feet: DVec3, holder: Entity, at: DVec3) -> DVec3 {
     let size = |actor: Entity| {
         world
@@ -292,7 +295,11 @@ fn lead_way(world: &World, mob: Entity, feet: DVec3, holder: Entity, at: DVec3) 
     };
     let (width, height) = size(mob);
     let yaw = world.get::<Rotation>(mob).map_or(0.0, |turned| turned.yaw);
-    let front = feet + facing(yaw) * (width / 2.0) + DVec3::Y * (height / 2.0);
+    let boat = world
+        .get::<Vehicle>(mob)
+        .is_some_and(|vehicle| vehicle.class == VehicleClass::Boat);
+    let ahead = if boat { bow(yaw) } else { facing(yaw) };
+    let front = feet + ahead * (width / 2.0) + DVec3::Y * (height / 2.0);
     let tall = if world.get::<Player>(holder).is_some() {
         PLAYER_BOX_HEIGHT
     } else {

@@ -1032,6 +1032,26 @@ fn a_boat_follows_on_a_lead() {
     }
 }
 
+/// A lead ends at a boat's bow: with its bow to the holder it is slack where it pulls
+/// one that turns its stern.
+#[test]
+fn a_lead_pulls_a_boat_by_its_bow() {
+    for (yaw, pulled) in [(0.0, false), (180.0, true)] {
+        let mut a = world_of(29);
+        let boat = a.adult(BOAT, DVec3::new(8.5, SURFACE, 8.5));
+        a.move_player(DVec3::new(10.5, SURFACE, 8.5));
+        a.hold("minecraft:lead", 1);
+        a.interact(boat);
+        a.world().get_mut::<Rotation>(boat).unwrap().yaw = yaw;
+        // A boat's lead pulls beyond 4 blocks; its bow is 0.7 from its middle.
+        let from = a.feet(boat);
+        a.move_player(from + DVec3::X * 4.0);
+        a.ticks(1);
+        let gone = a.feet(boat).x - from.x;
+        assert_eq!(gone > 0.01, pulled, "yaw {yaw}: {gone}");
+    }
+}
+
 /// Vehicles of a kind rest on each other (`minecraft:is_stackable`).
 #[test]
 fn a_vehicle_rests_on_another() {
