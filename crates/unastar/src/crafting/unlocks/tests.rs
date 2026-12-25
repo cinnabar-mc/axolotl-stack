@@ -1,22 +1,32 @@
 //! Replays of what BDS 1.26.51 unlocked: every list of the command capture,
-//! both pick probes and the saved player record; then the join with a saved
-//! book and what a check costs.
+//! both pick probes and the saved player record; then items that only move,
+//! the join with a saved book, water and what a check costs.
 
 use std::path::Path;
 
 use bevy_ecs::prelude::*;
-use jolyne::valentine::McpePacketData;
+use glam::{DVec3, IVec3};
+use jolyne::valentine::{
+    ItemStackRequestCerealCraftRecipeActionData, ItemStackRequestPacketDataRequestData,
+    McpePacketData, TypedServerNetIdstructRecipeNetIdTag,
+};
 use tokio::sync::mpsc::Receiver;
 
 use super::*;
 use crate::command::exec::evidence::{Replay, capture, segment};
 use crate::command::exec::recipes_join_packet;
 use crate::command::exec::test_support::Harness;
+use crate::entity::PLAYER_EYE_HEIGHT;
+use crate::entity::components::{PLAYER_UI_SIZE, Position};
+use crate::entity::player_life::motion::{Move, PlayerMoves, Toggles};
+use crate::entity::systems::BlockSource;
 use crate::item::test_support::stack;
 use crate::server::game::types::PlayerSpawnData;
 use crate::server::game::{GameServer, ServerConfig, player_record};
 use crate::storage::PlayerData;
 use crate::storage::level::nbt::{self, CompoundExt, Tag};
+use crate::world::chunk::blocks;
+use crate::world::ecs::{ChunkData, ChunkManager};
 
 fn check(world: &mut World) {
     world
@@ -78,6 +88,31 @@ impl Holder {
     fn set(&mut self, slot: usize, item: &str, aux: i16, count: u8) {
         let stack = stack(item, count).with_damage(aux);
         self.main().0.set_item(slot, stack).unwrap();
+    }
+
+    /// Takes the stack out of a main inventory slot.
+    fn lift(&mut self, slot: usize) -> ItemStack {
+        self.main().0.set_item(slot, ItemStack::empty()).unwrap()
+    }
+
+    fn lay(&mut self, slot: usize, stack: ItemStack) {
+        self.main().0.set_item(slot, stack).unwrap();
+    }
+
+    fn cursor(&mut self, stack: ItemStack) {
+        let player = self.player;
+        let mut ui = self.h.world().get_mut::<PlayerUi>(player).unwrap();
+        ui.set_cursor(stack);
+    }
+
+    fn offhand(&mut self, stack: ItemStack) {
+        let player = self.player;
+        self.h.world().get_mut::<OffhandSlot>(player).unwrap().0 = stack;
+    }
+
+    fn command(&mut self, line: &str) {
+        assert!(self.h.run(self.player, line).is_success(), "{line}");
+        self.h.sent(self.player);
     }
 
     /// One tick's check: the recipes of its packet, if it sent one.
@@ -359,6 +394,89 @@ fn a_taken_recipe_returns_with_the_next_such_item() {
     assert_eq!(holder.check(), Some(vec!["minecraft:bread".to_owned()]));
 }
 
+/// Ours (BDS's answer is not measured): dragging, splitting or putting on
+/// what the player has is no new item, so it does not undo `/recipe take`.
+#[test]
+fn moving_a_held_item_does_not_return_a_taken_recipe() {
+    let wheat = |count| stack("minecraft:wheat", count);
+    let mut holder = Holder::new();
+    holder.set(0, "minecraft:wheat", 0, 64);
+    assert_eq!(holder.check().map(|list| list.len()), Some(3));
+    holder.command("/recipe take @s minecraft:bread");
+    assert_eq!(holder.check(), None);
+
+    let held = holder.lift(0);
+    holder.lay(5, held);
+    assert_eq!(holder.check(), None, "another slot");
+    holder.lay(5, wheat(32));
+    holder.lay(6, wheat(32));
+    assert_eq!(holder.check(), None, "two stacks");
+
+    let held = holder.lift(6);
+    holder.cursor(held.clone());
+    assert_eq!(holder.check(), None, "on the cursor");
+    holder.cursor(ItemStack::empty());
+    holder.lay(7, held);
+    assert_eq!(holder.check(), None, "off the cursor");
+    let held = holder.lift(7);
+    holder.offhand(held.clone());
+    assert_eq!(holder.check(), None, "in the off hand");
+    holder.offhand(ItemStack::empty());
+    holder.lay(8, held);
+    assert_eq!(holder.check(), None, "out of the off hand");
+
+    // More from a chest is new once it is in the main inventory.
+    holder.cursor(wheat(1));
+    assert_eq!(holder.check(), None, "still on the cursor");
+    holder.cursor(ItemStack::empty());
+    holder.lay(9, wheat(1));
+    let bread = Some(vec!["minecraft:bread".to_owned()]);
+    assert_eq!(holder.check(), bread, "one more");
+
+    // What left the player over the cursor is new when it comes back.
+    holder.command("/recipe take @s minecraft:bread");
+    let held = holder.lift(9);
+    holder.cursor(held.clone());
+    assert_eq!(holder.check(), None);
+    holder.cursor(ItemStack::empty());
+    assert_eq!(holder.check(), None, "thrown");
+    holder.lay(9, held);
+    assert_eq!(holder.check(), bread, "picked up");
+}
+
+/// Ours, as above: turning `recipesUnlock` on is no reason to unlock what
+/// came before, nor is moving it.
+#[test]
+fn items_from_before_the_rule_unlock_nothing_when_they_move() {
+    let mut holder = Holder::new();
+    holder.command("/gamerule recipesunlock false");
+    holder.set(0, "minecraft:wheat", 0, 10);
+    assert_eq!(holder.check(), None);
+    holder.command("/gamerule recipesunlock true");
+    let held = holder.lift(0);
+    holder.lay(4, held);
+    assert_eq!(holder.check(), None);
+    holder.set(4, "minecraft:wheat", 0, 11);
+    assert_eq!(holder.check(), Some(captured_list("/give @s wheat 64")));
+}
+
+/// Many items are ten occupied slots, however the tenth got its stack.
+#[test]
+fn a_split_into_the_tenth_slot_unlocks_the_chest() {
+    let mut holder = Holder::new();
+    holder.set(0, "minecraft:stone", 0, 2);
+    for slot in 1..9 {
+        holder.set(slot, "minecraft:stone", 0, 1);
+    }
+    assert!(holder.check().is_some());
+    holder.set(0, "minecraft:stone", 0, 1);
+    holder.set(9, "minecraft:stone", 0, 1);
+    assert_eq!(
+        holder.check(),
+        Some(vec!["minecraft:Chest_recipeId".to_owned()])
+    );
+}
+
 #[test]
 fn a_check_reads_only_what_changed() {
     let mut holder = Holder::new();
@@ -383,7 +501,8 @@ fn a_check_reads_only_what_changed() {
     assert_eq!(holder.check(), None);
     let used = holder.work();
     assert_eq!(used.players, settled.players + 1);
-    assert_eq!(used.slots, settled.slots + 36);
+    // The main inventory, the cursor and crafting grid, armour, off hand.
+    assert_eq!(used.slots, settled.slots + 36 + PLAYER_UI_SIZE as u64 + 5);
     assert_eq!(used.triggers, settled.triggers);
 }
 
@@ -490,4 +609,118 @@ fn a_saved_book_is_listed_at_the_next_join_and_only_new_recipes_follow() {
     }
     assert_eq!(*server.ecs.world().resource::<UnlockWork>(), settled);
     assert!(received(&mut rx).is_empty());
+}
+
+/// The recipes the vanilla data unlocks in water, in the `/recipe` syntax
+/// order.
+const IN_WATER: [&str; 11] = [
+    "minecraft:poplar_boat",
+    "minecraft:pale_oak_boat",
+    "minecraft:acacia_boat",
+    "minecraft:birch_boat",
+    "minecraft:boat",
+    "minecraft:dark_oak_boat",
+    "minecraft:jungle_boat",
+    "minecraft:spruce_boat",
+    "minecraft:bamboo_raft",
+    "minecraft:cherry_boat",
+    "minecraft:mangrove_boat",
+];
+
+/// The block at `player`'s feet becomes `block`; then a tick in which the
+/// player sends an input without moving.
+fn stand_in(server: &mut GameServer, player: Entity, block: u32) {
+    let world = server.ecs.world_mut();
+    let eyes = world.get::<Position>(player).unwrap().0;
+    let feet: IVec3 = (eyes - DVec3::Y * PLAYER_EYE_HEIGHT).floor().as_ivec3();
+    let chunk = world
+        .resource::<ChunkManager>()
+        .get_by_coords(feet.x >> 4, feet.z >> 4)
+        .expect("a loaded chunk");
+    world.get_mut::<ChunkData>(chunk).unwrap().inner.set_block(
+        (feet.x & 15) as u8,
+        feet.y as i16,
+        (feet.z & 15) as u8,
+        block,
+    );
+    assert_eq!(world.block_at(feet), Some(block));
+    let still = Move {
+        delta: DVec3::ZERO,
+        jumped: false,
+        on_ground: true,
+    };
+    world
+        .get_mut::<PlayerMoves>(player)
+        .unwrap()
+        .record(still, false, Toggles::default());
+    server.tick();
+}
+
+/// Through real ticks: no item unlocks the first boat, so without the water
+/// `doLimitedCrafting` would keep it from everyone.
+#[test]
+fn getting_into_water_unlocks_the_boats_for_limited_crafting() {
+    let (mut server, player, mut rx) = join(None);
+    received(&mut rx);
+    let world = server.ecs.world_mut();
+    world
+        .resource_mut::<GameRules>()
+        .set(GameRule::DoLimitedCrafting, true);
+    let unlocks = world.resource::<RecipeUnlocks>();
+    let raw_id = *unlocks
+        .by_net_id
+        .keys()
+        .find(|net_id| unlocks.unlockable(**net_id) == Some("minecraft:boat"))
+        .expect("the boat recipe is advertised");
+    let craft = ItemStackRequestPacket {
+        requests: vec![ItemStackRequestPacketDataRequestData {
+            actions: vec![Action::CraftRecipeActionData(
+                ItemStackRequestCerealCraftRecipeActionData {
+                    recipe_net_id: TypedServerNetIdstructRecipeNetIdTag { raw_id },
+                    numberofrequestedcrafts: 1,
+                    ..Default::default()
+                },
+            )],
+            ..Default::default()
+        }],
+    };
+
+    stand_in(&mut server, player, *blocks::AIR);
+    assert!(received(&mut rx).is_empty());
+    assert_eq!(locked_crafts(server.ecs.world(), player, &craft), [raw_id]);
+
+    stand_in(&mut server, player, *blocks::WATER);
+    let boats = IN_WATER.map(str::to_owned).to_vec();
+    assert_eq!(
+        received(&mut rx),
+        [McpePacketData::UnlockedRecipesPacket(
+            newly_unlocked_packet(boats)
+        )]
+    );
+    assert!(locked_crafts(server.ecs.world(), player, &craft).is_empty());
+
+    // The first book joins the player as a new component; that is one visit.
+    stand_in(&mut server, player, *blocks::WATER);
+    let settled = *server.ecs.world().resource::<UnlockWork>();
+    for _ in 0..5 {
+        stand_in(&mut server, player, *blocks::WATER);
+    }
+    let now = *server.ecs.world().resource::<UnlockWork>();
+    assert_eq!(now, settled, "staying in water costs no check");
+
+    // Ours: a taken boat returns with the next time in, not before.
+    let world = server.ecs.world_mut();
+    let mut book = world.get_mut::<UnlockedRecipes>(player).unwrap();
+    book.0.retain(|recipe| recipe != "minecraft:boat");
+    stand_in(&mut server, player, *blocks::WATER);
+    assert!(received(&mut rx).is_empty());
+    stand_in(&mut server, player, *blocks::AIR);
+    assert!(received(&mut rx).is_empty());
+    stand_in(&mut server, player, *blocks::WATER);
+    assert_eq!(
+        received(&mut rx),
+        [McpePacketData::UnlockedRecipesPacket(
+            newly_unlocked_packet(vec!["minecraft:boat".to_owned()])
+        )]
+    );
 }

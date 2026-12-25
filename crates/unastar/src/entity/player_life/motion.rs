@@ -20,7 +20,9 @@
 //!   direction, swimming or not), a jump's 0.05 (0.2 sprinting) instead of
 //!   the distance on the tick it jumps, the sprint's 0.1 per horizontal
 //!   block on the ground, nothing in the air or walking
-//!   (`minecraft:exhaustion_values`).
+//!   (`minecraft:exhaustion_values`);
+//! - [`InWater`], which the swim and the exhaustion read here and the recipe
+//!   unlocks (`crate::crafting::unlocks`) at the end of the tick.
 //!
 //! The movement system (`server::game::movement`) records each accepted
 //! input in [`PlayerMoves`]; [`settle_moves`] applies them with the world at
@@ -99,6 +101,11 @@ impl PlayerMoves {
         t.stop_glide |= toggles.stop_glide;
     }
 }
+
+/// Whether the player's last input left it in water. Written only when that
+/// changes, so change detection finds the players that got in or out.
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct InWater(pub bool);
 
 /// Whether water (still, flowing or a waterlogged block's) is in any block
 /// `player`'s box (0.6 × 1.8, from its feet) touches.
@@ -257,6 +264,9 @@ pub fn settle_moves(
         };
         let feet = eyes - DVec3::Y * PLAYER_EYE_HEIGHT;
         let water = in_water(world, feet);
+        if let Some(mut known) = world.get_mut::<InWater>(player) {
+            known.set_if_neq(InWater(water));
+        }
         let elytra = wears_elytra(world, player);
         let Some(mut moves) = world.get_mut::<PlayerMoves>(player).map(|m| m.clone()) else {
             continue;

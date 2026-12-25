@@ -594,9 +594,11 @@ does. The catalog is compiled once, not rebuilt from JSON for each player.
 
 `crafting::unlocks` derives from it what each item unlocks (`RecipeUnlocks`, an
 index by item). At the end of a tick `unlock_recipes` visits the players whose
-main inventory changed, looks up the stacks that appeared or grew, and sends one
-`UnlockedRecipes` with what is new; the book is saved in
-`PlayerData::unlocked_recipes`. The `recipesUnlock` game rule turns it off.
+inventory changed, looks up the items the main inventory has more of, and sends
+one `UnlockedRecipes` with what is new; an item that only moves, over the cursor
+or the off hand too, is not. Getting into water unlocks the boats. The book is
+saved in `PlayerData::unlocked_recipes`. The `recipesUnlock` game rule turns it
+off.
 With `doLimitedCrafting` on, a craft request for a recipe the player has not
 unlocked is refused before the grid is read. The rules and their BDS evidence
 are in the module's documentation.
