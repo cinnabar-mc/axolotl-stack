@@ -156,6 +156,8 @@ pub(super) fn finish(world: &mut World, mob: Entity, finished: bool) {
         .map(|mut equipment| equipment.take(GearSlot::Offhand).stack)
         .unwrap_or_default();
     if item.is_empty() {
+        // Something took the item out of its hand.
+        fire(world, mob, |goal| goal.on_stop.clone());
         return;
     }
     let barter = world
