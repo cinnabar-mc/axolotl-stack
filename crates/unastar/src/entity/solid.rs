@@ -96,10 +96,19 @@ pub(crate) type ObstacleFilter = (
     Without<PlayerState>,
 );
 
+/// A boat or a shulker in the way of what lives.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Stop {
+    pub aabb: collision::Aabb,
+    /// Who stands in it is put beside it, as BDS 1.26.51 did with a cow half in a
+    /// shulker. Who stands in a boat stays there: it is taken in, or left.
+    pub expels: bool,
+}
+
 /// The actors that stop what lives, where they are before it moves, sorted along x.
 #[derive(Debug, Default)]
 pub struct Obstacles {
-    boxes: Vec<(Entity, collision::Aabb)>,
+    boxes: Vec<(Entity, Stop)>,
     widest: f64,
 }
 
@@ -116,29 +125,28 @@ impl Obstacles {
                         collision::Aabb::new(corner(aabb.min), corner(aabb.max))
                     },
                 );
-                (actor, aabb)
+                let expels = shell.is_some();
+                (actor, Stop { aabb, expels })
             }));
-        self.boxes.sort_by(|a, b| a.1.min.x.total_cmp(&b.1.min.x));
-        let width = |(_, aabb): &(Entity, collision::Aabb)| aabb.max.x - aabb.min.x;
+        self.boxes
+            .sort_by(|a, b| a.1.aabb.min.x.total_cmp(&b.1.aabb.min.x));
+        let width = |(_, stop): &(Entity, Stop)| stop.aabb.max.x - stop.aabb.min.x;
         self.widest = self.boxes.iter().map(width).fold(0.0, f64::max);
     }
 
     /// Those `mover` can meet within `area`.
-    pub(crate) fn within(
-        &self,
-        mover: Entity,
-        area: collision::Aabb,
-        out: &mut Vec<collision::Aabb>,
-    ) {
+    pub(crate) fn within(&self, mover: Entity, area: collision::Aabb, out: &mut Vec<Stop>) {
         out.clear();
         let first = area.min.x - self.widest;
-        let from = self.boxes.partition_point(|(_, aabb)| aabb.min.x < first);
+        let from = self
+            .boxes
+            .partition_point(|(_, stop)| stop.aabb.min.x < first);
         out.extend(
             self.boxes[from..]
                 .iter()
-                .take_while(|(_, aabb)| aabb.min.x < area.max.x)
-                .filter(|(actor, aabb)| *actor != mover && area.intersects(aabb))
-                .map(|(_, aabb)| *aabb),
+                .take_while(|(_, stop)| stop.aabb.min.x < area.max.x)
+                .filter(|(actor, stop)| *actor != mover && area.intersects(&stop.aabb))
+                .map(|(_, stop)| *stop),
         );
     }
 }
