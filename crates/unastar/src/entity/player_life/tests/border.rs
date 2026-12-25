@@ -94,6 +94,8 @@ fn pushed_east(slime: bool, bordered: bool, ready: impl FnOnce(&mut World, Entit
     h.idle();
     let mut at = cell - IVec3::X;
     if slime {
+        // It does not stick to this, as it would to the floor.
+        write_block(h.world(), at - IVec3::Y, state("minecraft:obsidian"), false);
         write_block(h.world(), at, state("minecraft:slime"), false);
         at -= IVec3::X;
     }

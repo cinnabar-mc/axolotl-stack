@@ -740,6 +740,11 @@ impl GameServer {
         ecs.world_mut()
             .init_resource::<crate::entity::mob::village::settlement::Villages>();
         register_chunk_systems(ecs.schedule_mut());
+        // What players stand on beside blocks, once for all inputs of the tick.
+        ecs.world_mut()
+            .init_resource::<crate::entity::solid::Solids>();
+        ecs.schedule_mut()
+            .add_systems(crate::entity::solid::collect.before(PacketApplySet));
         ecs.schedule_mut().add_systems(
             (exchange::repeat_old_view, exchange::repeat_view)
                 .in_set(crate::ecs::ChunkSet)

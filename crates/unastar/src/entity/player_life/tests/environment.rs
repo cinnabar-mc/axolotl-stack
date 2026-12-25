@@ -183,8 +183,13 @@ fn lava_burns() {
 }
 
 /// Fire hurts with the player's inputs: not at all without them, else every ten ticks, by
-/// its touch (`fire`) or by the burning it lights (`fire_tick`), as in every recorded trial.
-/// Soul fire deals 2 at once, or 1 by burning and 1 by the touch after it.
+/// its touch (`fire`) or by the burning it lights (`fire_tick`). Soul fire deals 2 at once,
+/// or 1 by burning and 1 by the touch after it.
+///
+/// The recordings do not say which of BDS's ticks had no input or two, so this shows less
+/// than it seems to: that there are such ticks, few of them, with which the rule gives each
+/// recorded trial. They were fitted to it; with exactly the inputs the client meant to send
+/// no trial comes out.
 #[test]
 fn fire_hurts_with_the_inputs_like_bds() {
     use crate::entity::player_life::authority::PlayerMotion;
@@ -254,6 +259,72 @@ fn fire_hurts_with_the_inputs_like_bds() {
         }
     }
     assert_eq!(trials, 24);
+}
+
+/// The hurt window goes by what is left of a hit: a touch that Resistance or armour lessens
+/// does not hurt again before its time, nor instead of the burning. Resistance lessens both
+/// alike. Armour lessens the touch alone (`data/measured/armor_causes.json`), so the burning
+/// deals what it exceeds the first touch by at once. That fire does so on BDS is not
+/// measured: no recorded trial has armour or Resistance.
+#[test]
+fn fire_hurts_as_often_through_resistance_and_armour() {
+    use crate::entity::components::{ArmourInventory, EffectType, Effects};
+    use crate::entity::player_life::authority::PlayerMotion;
+    use crate::item::test_support::stack;
+    use unastar_rules::movement::Controls;
+    let feet = HOME.floor().as_ivec3();
+    let fire = crate::world::chunk::blocks::get_block_id("minecraft:fire");
+    let burn = |resists: bool, armoured: bool| {
+        let mut h = harness(Difficulty::Normal);
+        h.rules().natural_regeneration = false;
+        let player = h.player;
+        if resists {
+            let mut effects = h.world().get_mut::<Effects>(player).unwrap();
+            effects.add(EffectType::RESISTANCE, 0, 12_000);
+        }
+        if armoured {
+            let mut armour = h.world().get_mut::<ArmourInventory>(player).unwrap();
+            let plate = stack("minecraft:diamond_chestplate", 1);
+            armour.set_chestplate(plate).unwrap();
+        }
+        h.idle();
+        h.set_block(feet, fire);
+        let (mut hurts, mut lost, mut left) = (Vec::new(), Vec::new(), h.health());
+        for tick in 0..45 {
+            let mut body = h.world().get::<PlayerMotion>(player).unwrap().body;
+            let input = h.predict(&mut body, &Controls::default(), 0);
+            h.route(input);
+            h.tick();
+            if h.health() < left {
+                hurts.push((tick, last_cause(&mut h)));
+                lost.push(left - h.health());
+                left = h.health();
+            }
+        }
+        (hurts, lost)
+    };
+    let (bare, lost) = burn(false, false);
+    assert_eq!(bare.len(), 5);
+    assert_eq!(bare[0].1, ActorDamageCause::Fire);
+    assert!(
+        bare[1..]
+            .iter()
+            .all(|hurt| hurt.1 == ActorDamageCause::FireTick)
+    );
+    assert_eq!(lost, [1.0; 5]);
+    let (resisted, lost) = burn(true, false);
+    assert_eq!(resisted, bare, "with Resistance");
+    assert!(lost.iter().all(|lost| *lost < 0.9), "{lost:?}");
+    for resists in [false, true] {
+        let (armoured, lost) = burn(resists, true);
+        let burning = |tick| (tick, ActorDamageCause::FireTick);
+        assert_eq!(armoured, [0, 10, 20, 30, 40].map(burning), "in armour");
+        let whole = if resists { 0.8 } else { 1.0 };
+        assert!(
+            lost.iter().all(|lost| (lost - whole).abs() < 1.0e-3),
+            "{lost:?}"
+        );
+    }
 }
 
 /// Lava in a cauldron burns like any other; water in one, and an empty one, do
