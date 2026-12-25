@@ -8,7 +8,7 @@ const MAX_TABLE_DEPTH: u8 = 16;
 /// and the most items one roll gives. Vanilla tables stay far below; a table of
 /// a pack could multiply for ever.
 const MAX_ROLLS: u32 = 4096;
-const MAX_COUNT: i32 = 4096;
+const MAX_COUNT: i64 = 4096;
 /// `enchant_random_gear` level: `BASE + clamped regional difficulty × nextInt(SPREAD)`.
 const GEAR_ENCHANT_BASE_LEVEL: f32 = 5.0;
 const GEAR_ENCHANT_LEVEL_SPREAD: i32 = 18;
