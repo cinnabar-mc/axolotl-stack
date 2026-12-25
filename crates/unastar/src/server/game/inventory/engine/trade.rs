@@ -74,6 +74,7 @@ impl Request<'_, '_> {
         }) else {
             return Err(Status::Consumeditemoutofallowedslotrange);
         };
+        self.settle(&slot)?;
         let from = self.stack(&slot).clone();
         if amount == 0 || from.count < amount {
             return Err(Status::Consumedtoomuchfromslot);

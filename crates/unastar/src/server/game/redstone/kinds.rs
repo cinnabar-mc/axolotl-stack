@@ -61,6 +61,11 @@ pub(crate) enum Consumer {
         activator: bool,
         powered: bool,
     },
+    /// Shelves: `powered_bit` follows the power, and powered ones join
+    /// (`crate::server::game::utility`).
+    Shelf {
+        powered: bool,
+    },
     /// TNT and note blocks: act on a rising edge only.
     Tnt,
     NoteBlock,
@@ -464,6 +469,11 @@ fn classify(entry: &BlockEntry, state: u32) -> Kind {
         }
         _ => {}
     }
+    if crate::server::game::utility::is_shelf(id) {
+        return Kind::Consumer(Consumer::Shelf {
+            powered: byte(entry, state, "powered_bit") == Some(true),
+        });
+    }
     if id.ends_with("_button") {
         let attached = int(entry, state, "facing_direction")
             .and_then(facing_ordinal)
@@ -537,9 +547,10 @@ fn analog(entry: &BlockEntry, state: u32) -> Analog {
         "minecraft:beehive" | "minecraft:bee_nest" => {
             Analog::State(level("honey_level").clamp(0, 15) as u8)
         }
-        // The last slot a player used decides it; nothing was used yet.
-        "minecraft:chiseled_bookshelf" => Analog::State(0),
-        "minecraft:chest"
+        // The last place a player used decides a bookshelf's, 0 before the first.
+        "minecraft:chiseled_bookshelf"
+        | "minecraft:decorated_pot"
+        | "minecraft:chest"
         | "minecraft:trapped_chest"
         | "minecraft:barrel"
         | "minecraft:hopper"
@@ -560,7 +571,12 @@ fn analog(entry: &BlockEntry, state: u32) -> Analog {
         | "minecraft:chain_command_block"
         | "minecraft:sculk_sensor"
         | "minecraft:calibrated_sculk_sensor" => Analog::Container,
-        _ if id.ends_with("shulker_box") || id.ends_with("copper_chest") => Analog::Container,
+        _ if id.ends_with("shulker_box")
+            || id.ends_with("copper_chest")
+            || crate::server::game::utility::is_shelf(id) =>
+        {
+            Analog::Container
+        }
         "minecraft:detector_rail" if byte(entry, state, "rail_data_bit") == Some(true) => {
             Analog::Container
         }

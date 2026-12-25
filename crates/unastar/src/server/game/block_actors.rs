@@ -364,6 +364,11 @@ pub(crate) fn placed(world: &mut World, player: Entity, pos: IVec3) {
     {
         super::utility::dress_banner(&mut compound, &held);
     }
+    if entry.block_id() == BlockId::DECORATED_POT
+        && let Some((_, held)) = super::item_use::held(world, player)
+    {
+        super::utility::dress_pot(&mut compound, &held);
+    }
     if let Some(stored) = write(world, pos, compound) {
         broadcast(world, pos, &data_packet(pos, &stored), None);
     }
@@ -391,6 +396,12 @@ pub(crate) fn give_default(world: &mut World, pos: IVec3) {
 /// The actor BDS gives `block` when a player places it
 /// (`block_actor_defaults.json`), at `pos`.
 pub(crate) fn default_compound(block: &str, pos: IVec3) -> Option<tag::Compound> {
+    // One wood was measured.
+    let block = if super::utility::is_shelf(block) {
+        "minecraft:oak_shelf"
+    } else {
+        block
+    };
     let template = unastar_data::block_updates::block_actor_default(block)?;
     let template = jolyne::valentine::bedrock::codec::Nbt(template.to_vec().into());
     let Ok(mut compound) = BlockEntity::from_network_nbt(template)

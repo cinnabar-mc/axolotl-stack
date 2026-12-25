@@ -78,6 +78,7 @@ mod copper;
 mod crafter;
 mod dispenser;
 pub(crate) mod golem;
+mod lid;
 mod shulker;
 
 pub(crate) use actors::{carried_signal, unpack_carried};
@@ -112,6 +113,8 @@ pub struct BlockContainers {
     firing: BTreeMap<u64, BTreeSet<[i32; 3]>>,
     /// Crafters that show they crafted, by the tick they are done.
     crafting: BTreeMap<u64, BTreeSet<[i32; 3]>>,
+    /// Shulker boxes whose lid is on its way up.
+    opening: lid::Opening,
     /// The actors and items hoppers reach.
     nearby: actors::Nearby,
 }
@@ -389,6 +392,7 @@ fn unpack_loot(world: &mut World, pos: IVec3) {
     let Some(mut slots) = container(world, pos).map(|container| container.items.clone()) else {
         return;
     };
+    let seed = loot_seed(world, seed);
     roll_loot(world, &path, seed, pos, &mut slots);
     if let Some(mut container) = container_mut(world, pos) {
         container.items = slots;
@@ -402,9 +406,20 @@ fn loot_name(path: &str) -> &str {
     name.strip_suffix(".json").unwrap_or(name)
 }
 
+/// The seed a loot table is rolled with: the saved one, or a new one where none was
+/// saved. A saved 0 is none too, as in Java Edition: every such chest would have
+/// the same in it.
+pub(super) fn loot_seed(world: &mut World, saved: i64) -> i64 {
+    if saved != 0 {
+        return saved;
+    }
+    let rng = &mut world.get_resource_or_init::<EntityRandom>().0;
+    rng.r#gen()
+}
+
 /// Roll the loot table `path` with `seed` for a container at `pos` and spread
 /// what it gives over the empty of `slots`.
-fn roll_loot(world: &World, path: &str, seed: i64, pos: IVec3, slots: &mut Inventory) {
+pub(super) fn roll_loot(world: &World, path: &str, seed: i64, pos: IVec3, slots: &mut Inventory) {
     let name = loot_name(path);
     let mut rng = <rand::rngs::StdRng as rand::SeedableRng>::seed_from_u64(seed as u64);
     let items = world
@@ -671,6 +686,12 @@ fn set_lid(world: &mut World, kind: ContainerKind, lid: IVec3, open: bool) {
     let data = wire_block(world, runtime_id);
     if kind == ContainerKind::ShulkerBox {
         queue_sound(world, shulker::lid_sound_delay(open), centre, name, data);
+        let mut containers = world.resource_mut::<BlockContainers>();
+        if open {
+            containers.opening.insert(lid, 0);
+        } else {
+            containers.opening.remove(&lid);
+        }
     } else {
         play_sound(world, centre, name, data);
     }
@@ -1387,6 +1408,7 @@ pub fn tick_block_containers(world: &mut World) {
     };
     play_due_sounds(world);
     copper::match_halves(world);
+    lid::tick(world);
     dispenser::fire_due(world, tick);
     crafter::finish_due(world, tick);
     let ticking: Vec<IVec3> = world

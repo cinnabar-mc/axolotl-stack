@@ -57,6 +57,25 @@ ask = []
 recheck = ["^items:minecraft:[^/]+$"]
 
 [[session]]
+id = "I4"
+title = "Bundles"
+work = 5
+ask = ["^items:.*bundle/bundle \\|", "ContainerRegistryCleanupPacket"]
+
+[[session]]
+id = "B8"
+title = "Shelves"
+work = 2
+ask = ["^blocks:.*_shelf \\|"]
+
+[[session]]
+id = "B9"
+title = "Bookshelves, pots and brushes"
+work = 2
+ask = ["^blocks:.*(chiseled_bookshelf|decorated_pot|suspicious_sand|suspicious_gravel) \\|", "^items:minecraft:brush/"]
+recheck = ["^items:.*/compostable$"]
+
+[[session]]
 id = "B2"
 title = "Click every block item"
 work = 1
@@ -270,6 +289,7 @@ id = "I3"
 title = "Anvils, grindstones, looms, maps and the crafting grid"
 work = 3
 ask = ["^systems:crafting\\.", "^systems:player\\.maps", "Map\\w*Packet", "^items:"]
+recheck = ["^items:.*/repairable$"]
 
 [[session]]
 id = "C1"
