@@ -94,7 +94,7 @@ fn main() {
     if let Some(library) = windows_library {
         println!("cargo:rustc-link-search=native={}", library.display());
 
-        println!("cargo:rustc-link-lib=static=zs");
+        println!("cargo:rustc-link-lib=static={}", vcpkg_zlib(&library));
         println!("cargo:rustc-link-lib=static=snappy");
     } else if cfg!(target_os = "linux") {
         // Add multiarch lib path (e.g. /usr/lib/x86_64-linux-gnu) where
@@ -119,6 +119,20 @@ fn main() {
         println!("cargo:rustc-link-lib=static=z");
         println!("cargo:rustc-link-lib=static=snappy");
     }
+}
+
+/// The library name vcpkg's zlib gives itself. It changes between versions
+/// (`zlib`, `zs`, `libzs`), and its pkg-config file always has the right one.
+fn vcpkg_zlib(library: &Path) -> String {
+    let file = library.join("pkgconfig").join("zlib.pc");
+    println!("cargo:rerun-if-changed={}", file.display());
+    let text = std::fs::read_to_string(&file)
+        .unwrap_or_else(|error| panic!("{}: {error}: is zlib installed?", file.display()));
+    text.lines()
+        .find_map(|line| line.strip_prefix("Libs:"))
+        .and_then(|libs| libs.split_whitespace().find_map(|word| word.strip_prefix("-l")))
+        .unwrap_or_else(|| panic!("{} names no library", file.display()))
+        .to_owned()
 }
 
 fn find_vcpkg_root() -> Option<String> {
