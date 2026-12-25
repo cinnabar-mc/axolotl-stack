@@ -209,8 +209,9 @@ fn kills_leave_what_they_leave_on_bds_4_of_4() {
 }
 
 /// `experience_reward`: 24 kills of every kind, all of whose orbs are counted.
-/// They pay as much on average, a fixed reward exactly as much, and nothing
-/// where BDS pays nothing.
+/// They pay as much on average (a doubled or halved reward is found for every
+/// kind, one more or less in 5 is not always), a fixed reward exactly as much,
+/// and nothing where BDS mostly pays nothing.
 #[test]
 fn kills_pay_what_they_pay_on_bds() {
     const KILLS: usize = 24;
@@ -234,12 +235,18 @@ fn kills_pay_what_they_pay_on_bds() {
         if let Some((ours, bds)) = apart(&ours, &bds) {
             found.push(format!("{kind}: pays {ours:.2}, BDS {bds:.2}"));
         }
-        let least = |of: &[f64]| of.iter().copied().fold(f64::INFINITY, f64::min);
-        if (least(&ours) > 0.0) != (least(&bds) > 0.0) {
+        // Not the least: one of 24 cows paid BDS's player nothing, which no
+        // draw of 1 to 3 gives; an orb got lost.
+        let middle = |of: &[f64]| {
+            let mut of = of.to_vec();
+            of.sort_by(f64::total_cmp);
+            of[of.len() / 2]
+        };
+        if (middle(&ours) > 0.0) != (middle(&bds) > 0.0) {
             found.push(format!(
-                "{kind}: pays at least {}, BDS {}",
-                least(&ours),
-                least(&bds)
+                "{kind}: pays mostly {}, BDS {}",
+                middle(&ours),
+                middle(&bds)
             ));
         }
     }
