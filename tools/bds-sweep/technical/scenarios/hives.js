@@ -1,6 +1,6 @@
 // M12, without players: bees and their hives: how many go in and for how long, with and without nectar, by day, at night and in the rain
 // they are not asked; what honey they leave; what bees with nectar do to the plants under them; and who comes out of a hive that goes.
-export const options = { settle: 60, areas: [[0, 0, 110, 90]], rules: ['mobgriefing true', 'dodaylightcycle false', 'doweathercycle false', 'dofiretick false'], time: 'noon' };
+export const options = { settle: 60, areas: [[0, 0, 110, 90]], rules: ['mobgriefing true', 'dodaylightcycle false', 'doweathercycle false', 'dofiretick true'], time: 'noon' };
 export const scenarios = {};
 const TICKS = 3600;
 const HIVE = [4, 3, 1];
