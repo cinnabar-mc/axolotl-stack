@@ -159,9 +159,12 @@ const CLIP_EPSILON: f64 = 1.0e-7;
 /// How far a box may reach over a face at `face` and still only touch it.
 /// Positions arrive as 32-bit floats (saved mobs, commands, packets), and there a
 /// box beside the face is up to half a step of such a float inside: 1.9e-7 at
-/// 14.55, more than [`CLIP_EPSILON`], which sent mobs through walls.
+/// 14.55, more than [`CLIP_EPSILON`], which sent mobs through walls. Our own
+/// value; it stops growing about a million blocks out, or bodies would slip past
+/// edges and at last through whole blocks.
 fn touching(face: f64) -> f64 {
-    CLIP_EPSILON.max(face.abs() * f64::from(f32::EPSILON))
+    const MOST: f64 = 1.0 / 32.0;
+    (face.abs() * f64::from(f32::EPSILON)).clamp(CLIP_EPSILON, MOST)
 }
 
 fn to_aabb(b: &ShapeBox) -> Aabb {
@@ -1400,6 +1403,14 @@ mod tests {
             wall.clip_x(&inside, 0.4),
             0.4,
             "one that is inside gets out"
+        );
+        let far = 16_777_216.0;
+        let floor = FULL.offset(DVec3::new(far, 0.0, 0.0));
+        let above = Aabb::from_feet(DVec3::new(far + 0.5, 1.0, 0.5), 0.25, 0.25);
+        assert_eq!(
+            floor.clip_y(&above, -0.4),
+            0.0,
+            "far out a block still holds"
         );
     }
 
