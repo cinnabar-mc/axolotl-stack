@@ -16,6 +16,7 @@ use serde::Deserialize;
 
 use super::facets::block;
 use super::leads::{LEAD, NAME_TAG, adult, empty_hand, hit, hold, holder, interact};
+use crate::ecs::TickCounter;
 use crate::entity::PLAYER_EYE_HEIGHT;
 use crate::entity::components::{
     GameMode, Health, MainInventory, PlayerState, PlayerUuid, Position, Tags, Velocity,
@@ -26,8 +27,10 @@ use crate::entity::mob::ai::MobBrain;
 use crate::entity::mob::components::color::{ActorColor, color_of, set_color};
 use crate::entity::mob::components::tame::TameableConfig;
 use crate::entity::mob::components::{TransformationConfig, TransformationDue};
+use crate::entity::mob::gear::{GearSlot, MobEquipment};
 use crate::entity::mob::interaction::naming::{CustomName, set_custom_name};
 use crate::entity::mob::leash;
+use crate::entity::mob::life::ageing::BabyAge;
 use crate::entity::mob::life::pets;
 use crate::entity::mob::state::{InLove, LastHurt};
 use crate::entity::mob::{MobKind, SpawnCause, spawn_mob};
@@ -79,6 +82,8 @@ struct Hands {
 struct Conversion {
     from: Vec<String>,
     into: Vec<Vec<String>>,
+    /// How many ticks after the mob it came, in each session.
+    after: Vec<Option<i64>>,
 }
 
 fn touches() -> Touches {
@@ -405,13 +410,17 @@ fn use_reaches(h: &mut Replay, what: &str, mob: Entity) -> bool {
     }
 }
 
-/// A named, tagged mob that turns into another keeps its name and loses its
-/// tags (`transformation`, `nameable`).
+/// A named, tagged mob with a helmet and a sword that turns into another keeps
+/// its name and loses its tags, and what it wore goes with it or not
+/// (`transformation`, `nameable`). The nether's mobs are left in the Overworld
+/// until they turn, as BDS had them, and have to turn on the same tick; the
+/// others, whose reasons other tests drive, are given the group that turns
+/// them.
 #[test]
 fn a_mob_that_turns_into_another_keeps_what_it_keeps_on_bds() {
     let mut h = Replay::new();
     let mut found = Vec::new();
-    let mut compared = 0;
+    let (mut compared, mut waited) = (0, 0);
     for (name, change) in hands().conversions {
         let [from, called, tags, _] = &change.from[..] else {
             panic!("{name}: {:?}", change.from);
@@ -423,6 +432,7 @@ fn a_mob_that_turns_into_another_keeps_what_it_keeps_on_bds() {
         };
         let world = h.world();
         apply_pending_definitions(world);
+        let waits = name.contains("in the Overworld");
         // The group that turns it into what it became; a slime splits and a
         // villager dies, which other tests drive.
         let archetype = world.get::<MobKind>(mob).expect("a mob").0.clone();
@@ -440,25 +450,54 @@ fn a_mob_that_turns_into_another_keeps_what_it_keeps_on_bds() {
             })
             .find_map(|(name, _)| archetype.definition.group(name))
         else {
+            assert!(!waits, "{name}: nothing turns it");
             world.despawn(mob);
             continue;
         };
         if !called.is_empty() {
             set_custom_name(&mut world.entity_mut(mob), called);
         }
-        world.entity_mut(mob).insert(Tags(vec![tags.clone()]));
-        queue_group_change(world, mob, GroupChange::Add(group.clone())).expect("its own group");
-        apply_pending_definitions(world);
-        assert!(world.get::<TransformationConfig>(mob).is_some(), "{name}");
-        world.entity_mut(mob).insert(TransformationDue(0));
-        h.tick();
+        let [helmet, sword] = [HELMET, SWORD].map(|item| {
+            world_stack(world, &format!("minecraft:{item}"), 1).unwrap_or_else(|| panic!("{item}"))
+        });
+        let mut gear = world.get::<MobEquipment>(mob).cloned().unwrap_or_default();
+        gear.set(GearSlot::Head, helmet, true);
+        gear.set(GearSlot::Mainhand, sword, true);
+        world
+            .entity_mut(mob)
+            .insert((Tags(vec![tags.clone()]), gear));
+        let limit = if waits {
+            waited += 1;
+            400
+        } else {
+            queue_group_change(world, mob, GroupChange::Add(group.clone())).expect("its own group");
+            apply_pending_definitions(world);
+            assert!(world.get::<TransformationConfig>(mob).is_some(), "{name}");
+            world.entity_mut(mob).insert(TransformationDue(0));
+            1
+        };
+        let turned = (1..=limit).find_map(|tick| {
+            h.tick();
+            let other = mobs(h.world()).into_iter().find(|one| *one != mob)?;
+            Some((tick, other))
+        });
         let world = h.world();
-        let Some(become_) = mobs(world).into_iter().find(|one| *one != mob) else {
+        let Some((tick, become_)) = turned else {
             found.push(format!("turn: {name}, nothing came"));
+            world.despawn(mob);
             continue;
         };
         compared += 1;
-        let ours = (
+        let gear = world.get::<MobEquipment>(become_);
+        let has = |slot, item: &&str| {
+            gear.is_some_and(|gear| gear.get(slot).item_id() == format!("minecraft:{item}"))
+        };
+        let worn: Vec<&str> = [(GearSlot::Head, HELMET), (GearSlot::Mainhand, SWORD)]
+            .into_iter()
+            .filter(|(slot, item)| has(*slot, item))
+            .map(|(_, item)| item)
+            .collect();
+        let ours = [
             kind_of(world, become_),
             world
                 .get::<CustomName>(become_)
@@ -466,18 +505,32 @@ fn a_mob_that_turns_into_another_keeps_what_it_keeps_on_bds() {
             world
                 .get::<Tags>(become_)
                 .map_or(String::new(), |tags| tags.0.join(" ")),
-        );
-        let bds = (into[0].clone(), into[1].clone(), into[2].clone());
-        if ours != bds {
-            found.push(format!("turn: {name}, {ours:?}, BDS {bds:?}"));
+            worn.join(" "),
+        ];
+        if ours[..] != into[..] {
+            found.push(format!("turn: {name}, {ours:?}, BDS {into:?}"));
+        }
+        // BDS's script saw the mob one tick after it came.
+        if waits
+            && change
+                .after
+                .iter()
+                .flatten()
+                .any(|bds| (tick - bds - 1).abs() > 1)
+        {
+            found.push(format!("turn: {name} after {tick}, BDS {:?}", change.after));
         }
         for mob in mobs(world) {
             world.despawn(mob);
         }
     }
     assert!(compared > 12, "{compared} changes");
+    assert_eq!(waited, 6, "hoglins, piglins and brutes");
     settle(found, "turn:");
 }
+
+const HELMET: &str = "golden_helmet";
+const SWORD: &str = "iron_sword";
 
 #[derive(Deserialize)]
 struct Meals {
@@ -820,4 +873,93 @@ fn lambs_have_the_colours_they_have_on_bds() {
         }
     }
     settle(found, "lamb:");
+}
+
+/// What a young mob eats (`ageable`): each food BDS's component lists is taken
+/// by a click and brings the day it is grown nearer, and a stick is not.
+#[test]
+fn the_young_eat_what_they_eat_on_bds() {
+    #[derive(Deserialize)]
+    struct Census {
+        mobs: BTreeMap<String, BTreeMap<String, serde_json::Value>>,
+    }
+    let census: Census = serde_json::from_str(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../unastar-data/data/measured/mobs/census.json"
+    )))
+    .expect("the census reads");
+    let mut h = Replay::new();
+    let mut found = Vec::new();
+    let mut kinds = 0;
+    for (kind, how) in census.mobs {
+        let Some(foods) = how
+            .get("born")
+            .and_then(|born| born.get("ageable")?.get("getFeedItems")?.as_array())
+        else {
+            continue;
+        };
+        kinds += usize::from(!foods.is_empty());
+        let foods = foods.iter().filter_map(serde_json::Value::as_str);
+        for food in foods.chain(["minecraft:stick"]) {
+            // The definitions name some by what they were once called.
+            let item = match food {
+                "minecraft:fish" => "minecraft:cod",
+                "minecraft:cooked_fish" => "minecraft:cooked_cod",
+                "minecraft:clownfish" => "minecraft:tropical_fish",
+                "minecraft:muttonRaw" => "minecraft:mutton",
+                "minecraft:muttonCooked" => "minecraft:cooked_mutton",
+                "minecraft:appleenchanted" => "minecraft:enchanted_golden_apple",
+                food => food,
+            };
+            let world = h.world();
+            let identifier = format!("minecraft:{kind}");
+            let Ok(mob) = spawn_mob(world, &identifier, BESIDE, 0.0, SpawnCause::Born) else {
+                // Villagers eat nothing, and are named otherwise here.
+                assert!(kind.contains("villager"), "{kind}");
+                continue;
+            };
+            apply_pending_definitions(world);
+            world.entity_mut(mob).remove::<MobBrain>();
+            if world_stack(world, item, 1).is_none() {
+                found.push(format!("grow: no item {item}"));
+                world.despawn(mob);
+                continue;
+            }
+            let left = |h: &mut Replay| {
+                let now = h.world().resource::<TickCounter>().current;
+                h.world()
+                    .get::<BabyAge>(mob)
+                    .and_then(|age| age.remaining(now))
+            };
+            hold(&mut h, item, 1);
+            let before = left(&mut h);
+            interact(&mut h, mob);
+            let after = left(&mut h);
+            let nearer = match (before, after) {
+                // The tick of the click goes by too.
+                (Some(before), Some(after)) => before > after + 1,
+                (before, _) => {
+                    found.push(format!("grow: {kind} is not growing, {before:?}"));
+                    false
+                }
+            };
+            let player = h.player;
+            let world = h.world();
+            let kept = world
+                .get::<MainInventory>(player)
+                .expect("an inventory")
+                .0
+                .item(0)
+                .is_some_and(|stack| stack.item_id() == item);
+            let eats = food != "minecraft:stick";
+            if nearer != eats || kept == eats {
+                found.push(format!(
+                    "grow: {kind} and {food}: nearer {nearer}, kept {kept}, BDS eats {eats}"
+                ));
+            }
+            world.despawn(mob);
+        }
+    }
+    assert!(kinds >= 26, "{kinds} kinds");
+    settle(found, "grow:");
 }

@@ -43,20 +43,27 @@ fn played(biome: &str, ground: &str, time: i64) -> Groups {
     came
 }
 
-/// Every kind has the share of the groups it has on BDS, within 5.5
-/// deviations and three groups (some 400 shares: a right server fails one in
-/// more than 1,000 runs), and no more groups are half as large again as the
-/// largest there than BDS's own number of them can hide.
-#[test]
-fn each_biome_brings_what_it_brings_on_bds() {
+/// The places of one part of the table. Every kind has the share of the groups
+/// it has on BDS, within 5.5 deviations and three groups (some 400 shares: a
+/// right server fails one in more than 1,000 runs), and no more groups are half
+/// as large again as the largest there than BDS's own number of them can hide.
+///
+/// What this cannot show: where BDS had 8 to 30 groups in all, a kind can come
+/// twice as often without a word, for the three groups allowed are as many as
+/// it had. Smaller groups than BDS's are not looked for. And how much comes in
+/// all is not compared: BDS's floors reached into other biomes, so how much
+/// ground its groups had is not known.
+fn places_of_part(part: usize) {
+    const PARTS: usize = 6;
     let table: BTreeMap<String, BTreeMap<String, Groups>> =
         serde_json::from_str(include_str!(concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/../unastar-data/data/measured/mobs/biomes.json"
         )))
         .expect("the biomes read");
+    assert!(table["places"].len() >= 60);
     let mut found = Vec::new();
-    for (place, bds) in &table["places"] {
+    for (place, bds) in table["places"].iter().skip(part).step_by(PARTS) {
         let [biome, ground, time] = place.split(", ").collect::<Vec<_>>()[..] else {
             panic!("{place}");
         };
@@ -103,4 +110,34 @@ fn each_biome_brings_what_it_brings_on_bds() {
         .filter(|line| !OPEN.contains(&line.as_str()))
         .collect();
     assert!(new.is_empty(), "differ from BDS: {new:#?}");
+}
+
+#[test]
+fn each_biome_brings_what_it_brings_on_bds_1_of_6() {
+    places_of_part(0);
+}
+
+#[test]
+fn each_biome_brings_what_it_brings_on_bds_2_of_6() {
+    places_of_part(1);
+}
+
+#[test]
+fn each_biome_brings_what_it_brings_on_bds_3_of_6() {
+    places_of_part(2);
+}
+
+#[test]
+fn each_biome_brings_what_it_brings_on_bds_4_of_6() {
+    places_of_part(3);
+}
+
+#[test]
+fn each_biome_brings_what_it_brings_on_bds_5_of_6() {
+    places_of_part(4);
+}
+
+#[test]
+fn each_biome_brings_what_it_brings_on_bds_6_of_6() {
+    places_of_part(5);
 }

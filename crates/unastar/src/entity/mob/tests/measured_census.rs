@@ -12,15 +12,18 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use bevy_ecs::prelude::*;
 use glam::DVec3;
+use jolyne::valentine::actor_flags;
 use serde::Deserialize;
 use serde_json::Value;
 
 use super::facets::{Arena, SURFACE, arena, floor};
+use crate::ecs::TickCounter;
 use crate::entity::components::{GameMode, Health};
 use crate::entity::definition::apply_pending_definitions;
 use crate::entity::definition::attributes::ActorAttributes;
 use crate::entity::definition::components::{MovementConfig, ScaleConfig};
 use crate::entity::definition::families::ActorFamilies;
+use crate::entity::definition::flags::ActorFlags;
 use crate::entity::mob::ai::MobBrain;
 use crate::entity::mob::archetype::MobRegistry;
 use crate::entity::mob::state::Dead;
@@ -252,6 +255,59 @@ fn the_young_are_as_small_as_bds_says() {
     }
     assert!(compared >= 36, "{compared} kinds");
     settle(found, "born with");
+}
+
+/// `ageable`: a young one is grown on the tick its `duration` is over and not
+/// before.
+#[test]
+fn the_young_grow_up_when_bds_says() {
+    let mut a = floor(303, Difficulty::Normal, GameMode::Creative);
+    let mut found = Vec::new();
+    let mut compared = 0;
+    for (kind, how) in &census().mobs {
+        let ageable = how.get("born").and_then(|born| born.get("ageable"));
+        let Some(seconds) = number(ageable.and_then(|ageable| ageable.get("duration"))) else {
+            continue;
+        };
+        let kind = if kind == "villager" {
+            "villager_v2"
+        } else {
+            kind
+        };
+        let world = a.world();
+        let feet = DVec3::new(0.5, SURFACE, 0.5);
+        let identifier = format!("minecraft:{kind}");
+        let mob = spawn_mob(world, &identifier, feet, 0.0, SpawnCause::Born)
+            .unwrap_or_else(|error| panic!("{kind}: {error}"));
+        apply_pending_definitions(world);
+        world.entity_mut(mob).remove::<MobBrain>();
+        let baby = |a: &mut Arena| {
+            let flags = a.world().get::<ActorFlags>(mob).expect("it stands there");
+            flags.get(actor_flags::BABY).expect("a known flag")
+        };
+        assert!(baby(&mut a), "{kind} is born young");
+        // Nothing but its age changes in the time between.
+        let last = (seconds * 20.0) as u64;
+        a.world().resource_mut::<TickCounter>().current += last - 3;
+        let mut grown = None;
+        for tick in last - 2..=last + 3 {
+            a.ticks(1);
+            let mut health = a.world().get_mut::<Health>(mob).expect("it lives");
+            health.current = health.max;
+            if grown.is_none() && !baby(&mut a) {
+                grown = Some(tick);
+            }
+        }
+        if grown.is_none_or(|grown| grown.abs_diff(last) > 1) {
+            found.push(format!(
+                "{kind}: grows up after {grown:?} ticks, BDS {last}"
+            ));
+        }
+        compared += 1;
+        despawn_mobs(&mut a);
+    }
+    assert!(compared >= 29, "{compared} kinds");
+    settle(found, "grows up");
 }
 
 /// Gravity and drag: a mob without its AI, let go 20 blocks up, is where BDS's
