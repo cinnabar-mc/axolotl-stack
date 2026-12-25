@@ -83,6 +83,10 @@ const DIFFERS: &[(&str, &[&str])] = &[
         &["scaffolding"],
     ),
     (
+        "is placed on anything; BDS wants clay or moss, or dirt and the like in water",
+        &["small_dripleaf_block"],
+    ),
+    (
         "is placed over air and falls; BDS refuses it there",
         &["snow_layer"],
     ),
@@ -185,7 +189,7 @@ fn around(cell: IVec3) -> impl Iterator<Item = IVec3> {
 
 /// `state` as the fixture writes it: `name[state=value,...]`, sorted, without
 /// the `minecraft:` prefixes.
-fn written(state: u32) -> String {
+pub(super) fn written(state: u32) -> String {
     let block = BlockRegistry::vanilla().get_by_runtime_id(state).unwrap();
     let mut states: Vec<String> = block
         .data

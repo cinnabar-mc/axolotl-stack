@@ -60,29 +60,39 @@ clicked three times more, and three of the five runs always agree. Fixture: `blo
 1,063 items come out as our code says, 48 do not: they stand in [differences-found.md](differences-found.md) and in the test's `DIFFERS`. A live coral
 block out of water dies after a random time; the table has them alive.
 
-## B2 and B3: written and tried, not played whole
+## B2. Block items and what is around them
 
-For whoever plays them. The scenes run on plain BDS with `tools/bds-sweep/technical.py run GROUP --repeat 2` and eight scripted players; one pilot of each part
-showed that they work. `backlog_tables.py clicks` makes one compact file of the five click runs.
+`SITUATIONS=... run situations --repeat 2`, `backlog_tables.py block-surroundings`: 8,841 clicks of a survival player, each in blocks of its own. Eleven that
+the two worlds answered otherwise were clicked three times more. Fixture: `block_surroundings.json`; test: `block_items_answer_what_is_around_them_like_bds`
+(`crates/unastar/src/server/game/placement_item_tests/surroundings.rs`).
 
-| Session | Command (environment, group, label) | Length of one run |
-|---|---|---|
-| B2, every block item clicked 17 ways on stone | `run placing --timeout 1000` | 10 min |
-| B2, scenes: rails, slabs, stacking, what gives way, water, chest and door pairs, beds, signs in 15 degree steps, spikes, torches, pots, blocks with a screen | `SITUATIONS=scenes run situations --label scenes` | 2 min |
-| B2, 48 plants and small things on 52 floors; in water; under and beside 40 blocks | `SITUATIONS=holders` / `hangers`, labels `holders`, `hangers` | 4 and 2 min |
-| B2, light 0 to 15 on six soils, in a closed hall | `SITUATIONS=dark`, label `dark` | 1 min |
-| B3, every block by hand and with its diamond tool, ticks and wear | `run breaking --timeout 1800`; `TOOLS=all` for every tool under Haste V | up to 30 min; not tried yet |
-| B3, 185 rare drops 10,000 times each through `/loot insert ... mine` | `run drops_many --timeout 900`; `SAMPLES=100` for a try | not tried yet |
+| Part | Clicks | |
+|---|---:|---|
+| `holders` | 4,614 | 89 plants and small things on top of 51 blocks, 15 of them in water too |
+| `hangers` | 2,400 | 30 things under and beside 40 blocks |
+| `dark` | 384 | eight plants on six soils in light 0 to 15 |
+| `facing` | 675 | five blocks that face up and down, near and far, at three pitches |
+| `scenes` | 768 | rails, slabs, stacks, what gives way, water, pairs, spikes, torches, pots, blocks with a screen, sneaking and not |
 
-What the pilots of B2 showed, one run each and with screens left open between clicks (the scenes close them now), where ours (`placement.rs`) says otherwise:
+- **Which way it faces:** pistons, dispensers, droppers, barrels, observers and jigsaws never look at the pitch. Only when the middle of the block is less than two blocks from the
+  player along x and along z can it face up or down: when it stands higher than the eyes, or its bottom more than two blocks lower. Else the yaw decides. The distance was asked in whole blocks.
+- **A mushroom** off its own soils is placed below a light of 13 and not from 13 on. Crops, saplings and flowers are placed in any light.
+- **A small dripleaf** goes on clay and moss, and in water on dirt and its like.
+- **A lone rail** lies north to south for any yaw.
+- The scripted client gets no answer to a click on scaffolding, not even with scaffolding, which players build with. Those clicks are left out.
+- **Slips of an older sweep:** `surfaces.json` had grass blocks, light gray wool and others hold no wall torch, coral fan or spore blossom. Clicked, they hold them. `backlog_tables.py holders`
+  puts them right in the table and in `support_holders.json`.
 
-| Click | BDS | Ours |
-|---|---|---|
-| a block onto hanging roots, a structure void | goes on top of it | takes its place |
-| a block onto leaf litter, a resin clump, a sculk vein | takes its place | goes on top of it |
-| pointed dripstone, a sulfur spike on the side of a wall, between a floor and a ceiling | stands on the floor at every pitch from -60 to 60 | hangs when the player looks up |
-| a torch under a block with a wall beside the cell | goes to that wall (west before east), or onto the floor | refused |
-| barrier, structure void, jigsaw, end portal frame by a survival player | placed | not looked at |
-| command and chain command blocks, allow, deny, border blocks by a survival player | refused | not looked at |
+## W2. Overworld chunks
 
-Fence gates, stairs, slabs, logs and doors came out as ours for four yaws; rails alone lie north to south for every yaw.
+`tools/bds-sweep/overworld.py`, two worlds a seed, with the places of #227. At seed 12345 the 3 x 3 chunks around one place of each of the 56 biomes
+(`crates/unastar/tests/fixtures/bds_1_26_51_seed_12345_biomes_{1,2}.json`), at seeds 12345 and 1 every block of a dappled forest and of sulfur caves.
+
+- Both kinds of place hold what was predicted: the dappled forests are biome 195 throughout, under both other places lies biome 194.
+- **BDS does not build a world twice alike.** Two runs of a seed agree on the terrain, but glow lichen differs almost everywhere, and in places sculk, moss, cave vines, dripstone, coral
+  colours, coal, cinnabar and sulfur. `two_runs_differ` in each fixture counts them by place. A test can ask of those kinds only how many there are.
+- `/locate biome` does not know `deep_warm_ocean`.
+
+## B3: tried, not played whole
+
+`run breaking` and `run drops_many`, `backlog_tables.py breaks`.
