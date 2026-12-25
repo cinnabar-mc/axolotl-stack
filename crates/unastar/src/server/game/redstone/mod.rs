@@ -193,8 +193,6 @@ pub(crate) struct Redstone {
     /// Of those, what was saved with a power it had not acted on yet: the power it
     /// had acted on.
     was: HashMap<IVec3, bool>,
-    /// While an update runs: what it met of `unseen`, and the power that had acted on.
-    met: HashMap<IVec3, bool>,
     /// While [`Self::go_on`] searches.
     loading: bool,
     observer_busy: HashSet<IVec3>,
@@ -743,10 +741,8 @@ impl Redstone {
             if !shows_nothing {
                 continue;
             }
-            // What the last update decided comes in the next tick: not `powered`, which
-            // it changed already.
-            let acted_on = match self.decided.acted_on(pos) {
-                Some(acted_on) => acted_on,
+            let acted_on = match self.powered.get(&pos) {
+                Some(acted_on) => *acted_on,
                 // It loaded and still waits for its first update.
                 None if self.unseen.contains(&pos) => match self.was.get(&pos) {
                     Some(was) => *was,
@@ -809,9 +805,7 @@ impl Redstone {
                 (Wait::Power, Some(Kind::Consumer(_))) => {
                     self.was.insert(pos, ticks > 0);
                 }
-                // One that is to light up in the tick after the stop looks unlit: it
-                // gives nothing yet, and lights up by the next update.
-                (Wait::Output, Some(Kind::Comparator { lit: true, .. })) => {
+                (Wait::Output, Some(Kind::Comparator { .. })) => {
                     let given = ticks.min(15) as u8;
                     self.comparators.entry(pos).or_insert(given);
                 }
@@ -1147,7 +1141,6 @@ impl Redstone {
                     Consumer::OperatorBlock => None,
                     _ => Some(had),
                 });
-                self.met.extend(before.map(|before| (pos, before)));
             }
             let was = before.unwrap_or(false);
             let Some(state) = world.block_at(pos) else {
