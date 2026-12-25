@@ -24,6 +24,7 @@ use super::{
     set_state, sound, stack_in, store_actor,
 };
 use crate::block_entity::item_to_nbt;
+use crate::entity::components::GameMode;
 use crate::item::ItemStack;
 use crate::registry::block::StateValue;
 use crate::server::game::block_actors;
@@ -110,7 +111,8 @@ pub(super) fn take_book(world: &mut World, pos: IVec3) -> bool {
 pub(crate) fn turn_page(world: &mut World, player: Entity, packet: &LecternUpdatePacket) {
     let at_block = &packet.positionof_lecterntoupdate;
     let pos = IVec3::new(at_block.x, at_block.y, at_block.z);
-    if !reaches(world, player, pos, READING_REACH) {
+    let spectates = world.get::<GameMode>(player) == Some(&GameMode::Spectator);
+    if spectates || !reaches(world, player, pos, READING_REACH) {
         return;
     }
     let Some((block, state)) =

@@ -549,6 +549,8 @@ impl GameServer {
         ecs.world_mut()
             .add_observer(jukebox::drop_record_when_replaced);
         ecs.world_mut().init_resource::<utility::Campfires>();
+        ecs.world_mut().init_resource::<utility::Readings>();
+        ecs.world_mut().add_observer(utility::forget_reading);
         ecs.world_mut()
             .add_observer(utility::watch_loaded_campfires);
         register_chunk_systems(ecs.schedule_mut());

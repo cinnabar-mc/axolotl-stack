@@ -27,7 +27,7 @@ mod note_block;
 #[cfg(test)]
 mod tests;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
@@ -42,6 +42,7 @@ use crate::entity::systems::BlockSource;
 use crate::item::ItemStack;
 use crate::registry::block::{BlockEntry, BlockId, StateValue};
 use crate::world::block_entity::BlockEntity;
+use crate::world::ecs::BlockChanged;
 
 pub(crate) use banner::dress as dress_banner;
 pub(crate) use bell::powered as bell_powered;
@@ -185,14 +186,44 @@ pub(crate) fn breaking(world: &mut World, pos: IVec3) -> Broken {
     }
 }
 
+/// What comparators read from block actors, kept until the block or its actor
+/// changes: a comparator asks every tick, and the actor of a lectern holds a
+/// whole book.
+#[derive(Resource, Debug, Default)]
+pub(crate) struct Readings(HashMap<IVec3, u8>);
+
+/// Ticks after which all readings are worked out again, which forgets those of
+/// unloaded chunks.
+const READINGS_KEPT: u64 = 200;
+
+/// Observer: a changed block is read again.
+pub(crate) fn forget_reading(changed: On<BlockChanged>, mut readings: ResMut<Readings>) {
+    readings.0.remove(&changed.event().block_pos);
+}
+
 /// What a comparator reads from the actor of the block at `pos`; `None` for a
 /// block without such a reading.
-pub(crate) fn comparator_signal(world: &World, pos: IVec3) -> Option<u8> {
-    match Kind::of(&at(world, pos)?.0)? {
-        Kind::Lectern => Some(lectern::signal(world, pos)),
-        Kind::Frame => Some(frame::signal(world, pos)),
-        _ => None,
+pub(crate) fn comparator_signal(world: &mut World, pos: IVec3) -> Option<u8> {
+    let kind = Kind::of(&at(world, pos)?.0)?;
+    if !matches!(kind, Kind::Lectern | Kind::Frame) {
+        return None;
     }
+    let known = world
+        .get_resource_or_init::<Readings>()
+        .0
+        .get(&pos)
+        .copied();
+    let signal = known.unwrap_or_else(|| match kind {
+        Kind::Lectern => lectern::signal(world, pos),
+        _ => frame::signal(world, pos),
+    });
+    if known.is_none() {
+        world
+            .get_resource_or_init::<Readings>()
+            .0
+            .insert(pos, signal);
+    }
+    Some(signal)
 }
 
 /// A change that waits for its tick.
@@ -222,9 +253,14 @@ pub(crate) fn tick(world: &mut World) {
     let due = {
         let mut scheduled = world.get_resource_or_init::<Scheduled>();
         scheduled.now += 1;
+        let forget = scheduled.now.is_multiple_of(READINGS_KEPT);
         let next = scheduled.now + 1;
         let later = scheduled.due.split_off(&next);
-        std::mem::replace(&mut scheduled.due, later)
+        let due = std::mem::replace(&mut scheduled.due, later);
+        if forget {
+            world.get_resource_or_init::<Readings>().0.clear();
+        }
+        due
     };
     for (pos, due) in due.into_values().flatten() {
         match due {
@@ -275,6 +311,7 @@ fn actor(world: &World, pos: IVec3, template: &str) -> Option<tag::Compound> {
 
 /// Store `actor` at `pos` and send it to everyone who sees the block.
 fn store_actor(world: &mut World, pos: IVec3, actor: tag::Compound) {
+    world.get_resource_or_init::<Readings>().0.remove(&pos);
     if let Some(stored) = block_actors::write(world, pos, actor) {
         block_actors::broadcast(world, pos, &block_actors::data_packet(pos, &stored), None);
     }

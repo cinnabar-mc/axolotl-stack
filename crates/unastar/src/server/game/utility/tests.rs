@@ -651,6 +651,15 @@ fn written_book(world: &World, pages: usize, generation: i32) -> ItemStack {
 #[test]
 fn a_lectern_shows_a_book_turns_its_pages_and_gives_it_back() {
     let mut arena = Arena::with("minecraft:lectern");
+    // A comparator that reads the lectern into a dust.
+    let (comparator, dust) = (AT - IVec3::X, AT - 2 * IVec3::X);
+    arena.0.set(dust, "minecraft:redstone_wire");
+    arena.put(
+        comparator,
+        "minecraft:unpowered_comparator",
+        "minecraft:cardinal_direction",
+        StateValue::Str("east"),
+    );
     assert_eq!(arena.signal(AT), Some(0));
     let book = written_book(arena.world(), 5, 0);
     arena.hold_stack(book.clone());
@@ -673,6 +682,8 @@ fn a_lectern_shows_a_book_turns_its_pages_and_gives_it_back() {
     assert_eq!(shown.0.get("totalPages"), Some(&block_actors::int(5)));
     arena.ticks(3);
     assert_eq!(arena.state(AT, "powered_bit"), StateValue::Byte(0));
+    arena.ticks(10);
+    assert_eq!(arena.state(dust, "redstone_signal"), StateValue::Int(15));
 
     // A second book stays in the hand.
     arena.hold_stack(book.clone());
