@@ -1361,6 +1361,25 @@ fn an_enderman_teleports_only_while_it_rides_nothing() {
     assert!(teleports(&mut a));
 }
 
+/// `doEntityDrops` off: the cart leaves nothing, what it held falls.
+#[test]
+fn a_cart_leaves_itself_only_while_entities_drop() {
+    use unastar_data::game_rules::GameRuleValue;
+    let mut a = world_of(50);
+    a.world()
+        .resource_mut::<GameRules>()
+        .set_value("doentitydrops", GameRuleValue::Bool(false))
+        .expect("a BDS rule");
+    let cart = a.adult(CHEST_CART, DVec3::new(8.5, SURFACE, 8.5));
+    let mut slots = container_slots(a.world(), cart).unwrap();
+    let sticks = world_stack(a.world(), "minecraft:stick", 9).unwrap();
+    slots.set_item(4, sticks).unwrap();
+    store(a.world(), cart, None, &slots);
+    hit(&mut a, cart, 4.0, Cause::EntityAttack, true);
+    assert!(!exists(&mut a, cart));
+    assert_eq!(a.take_drops(), [("minecraft:stick".to_owned(), 9)]);
+}
+
 /// However many powered rails sped it up, a ridden cart stops on the first
 /// one without power.
 #[test]

@@ -245,6 +245,9 @@ pub(super) fn encode_mob(world: &World, mob: Entity, unique_id: i64) -> Vec<u8> 
     if let Some((name, pose)) = crate::entity::mob::armor_stand::save(world, mob) {
         put(name, pose);
     }
+    for (name, value) in crate::entity::mob::life::shore_records::save(world, mob) {
+        put(name, value);
+    }
     if let Some((name, links)) = crate::entity::riding::persist::save(world, mob) {
         put(name, links);
     }
@@ -259,6 +262,12 @@ pub(super) fn encode_mob(world: &World, mob: Entity, unique_id: i64) -> Vec<u8> 
         put("LeasherID", NBTTag::Long(holder.into()));
     }
     for (name, value) in crate::entity::mob::life::pets::save(world, mob) {
+        put(name, value);
+    }
+    for (name, value) in crate::entity::mob::life::home::save(world, mob) {
+        put(name, value);
+    }
+    for (name, value) in crate::entity::mob::boss::wither::record::save(world, mob) {
         put(name, value);
     }
     if let Some((name, temper)) = crate::entity::mob::mounts::temper::save(world, mob) {

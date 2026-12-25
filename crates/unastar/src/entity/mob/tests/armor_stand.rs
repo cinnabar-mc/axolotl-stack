@@ -408,6 +408,24 @@ fn two_quick_hits_break_a_stand() {
 /// An arrow breaks it into its item. An explosion leaves none, as BDS's TNT
 /// did, nor does fire, a creative player or `/kill`: only what it wore.
 #[test]
+fn a_stand_leaves_itself_only_while_entities_drop() {
+    use unastar_data::game_rules::GameRuleValue;
+
+    use crate::world::rules::GameRules;
+    let (mut a, stand) = standing(11);
+    a.hold(BOOTS, 1);
+    a.interact(stand);
+    a.move_player(DVec3::new(1.5, SURFACE, 1.5));
+    a.world()
+        .resource_mut::<GameRules>()
+        .set_value("doentitydrops", GameRuleValue::Bool(false))
+        .expect("a BDS rule");
+    shoot(&mut a, ActorType::Arrow, None);
+    assert!(!exists(&mut a, stand));
+    assert_eq!(a.take_drops(), [(BOOTS.to_owned(), 1)]);
+}
+
+#[test]
 fn what_is_left_of_a_broken_stand() {
     type Break = fn(&mut Arena, Entity);
     let ways: [(&str, bool, Break); 5] = [

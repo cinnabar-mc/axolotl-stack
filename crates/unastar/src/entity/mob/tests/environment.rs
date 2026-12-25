@@ -33,7 +33,10 @@ const GROUND: DVec3 = DVec3::new(0.5, SURFACE, 0.5);
 
 /// Every spawnable mob with `minecraft:breathable`, and whether its vanilla
 /// definition lets it breathe water.
-const BREATHERS: [(&str, bool); 40] = [
+const BREATHERS: [(&str, bool); 53] = [
+    ("minecraft:fox", false),
+    ("minecraft:panda", false),
+    ("minecraft:sniffer", false),
     ("minecraft:bogged", true),
     ("minecraft:cave_spider", false),
     ("minecraft:creeper", false),
@@ -45,6 +48,7 @@ const BREATHERS: [(&str, bool); 40] = [
     ("minecraft:magma_cube", false),
     ("minecraft:parched", true),
     ("minecraft:piglin", false),
+    ("minecraft:phantom", true),
     ("minecraft:piglin_brute", false),
     ("minecraft:silverfish", false),
     ("minecraft:skeleton", true),
@@ -69,6 +73,15 @@ const BREATHERS: [(&str, bool); 40] = [
     ("minecraft:pufferfish", true),
     ("minecraft:squid", true),
     ("minecraft:glow_squid", true),
+    ("minecraft:wither", true),
+    ("minecraft:breeze", false),
+    ("minecraft:axolotl", true),
+    ("minecraft:turtle", true),
+    ("minecraft:frog", true),
+    ("minecraft:camel", false),
+    ("minecraft:camel_husk", true),
+    ("minecraft:llama", false),
+    ("minecraft:trader_llama", false),
     ("minecraft:horse", false),
     ("minecraft:donkey", false),
     ("minecraft:mule", false),
@@ -78,7 +91,10 @@ const BREATHERS: [(&str, bool); 40] = [
 
 /// Every spawnable mob with `minecraft:can_climb` that collides with blocks
 /// (the vex flies through them).
-const CLIMBERS: [&str; 26] = [
+const CLIMBERS: [&str; 35] = [
+    "minecraft:fox",
+    "minecraft:panda",
+    "minecraft:sniffer",
     "minecraft:bogged",
     "minecraft:cave_spider",
     "minecraft:creeper",
@@ -105,6 +121,12 @@ const CLIMBERS: [&str; 26] = [
     "minecraft:pig",
     "minecraft:polar_bear",
     "minecraft:sheep",
+    "minecraft:wither",
+    "minecraft:breeze",
+    "minecraft:creaking",
+    "minecraft:dolphin",
+    "minecraft:camel",
+    "minecraft:camel_husk",
 ];
 
 /// An adult of `identifier` that neither thinks nor teleports.
@@ -633,6 +655,7 @@ fn only_light_and_booted_mobs_stand_on_powder_snow() {
     for (identifier, boots, stands) in [
         ("minecraft:endermite", None, true),
         ("minecraft:silverfish", None, true),
+        ("minecraft:fox", None, true),
         ("minecraft:cow", None, false),
         ("minecraft:zombie", Some("minecraft:iron_boots"), false),
         ("minecraft:zombie", Some("minecraft:leather_boots"), true),
@@ -773,9 +796,11 @@ fn frozen_mobs_are_hurt_unless_immune_or_in_leather() {
     for (identifier, chest, damage) in [
         ("minecraft:pig", None, Some(1.0)),
         ("minecraft:magma_cube", None, Some(5.0)),
+        ("minecraft:strider", None, Some(5.0)),
         ("minecraft:skeleton", None, None),
         ("minecraft:stray", None, None),
         ("minecraft:polar_bear", None, None),
+        ("minecraft:creaking", None, None),
         (
             "minecraft:zombie",
             Some("minecraft:iron_chestplate"),

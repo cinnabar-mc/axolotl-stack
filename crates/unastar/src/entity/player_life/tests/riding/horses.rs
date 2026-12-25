@@ -760,8 +760,10 @@ fn a_driver_that_gets_off_is_told_where_its_horse_is() {
         _ => None,
     });
     let first = first.expect("the driver is told");
-    let at = (first.new_position_x, first.new_position_y);
-    assert_eq!(at, (Some(PIG.x as f32), Some(PIG.y as f32)));
+    assert_eq!(first.new_position_y, Some(PIG.y as f32));
+    // The player that got off beside it pushes it a little across.
+    let across = f64::from(first.new_position_x.expect("every axis"));
+    assert!((across - PIG.x).abs() < 0.3, "{across} is not near {PIG}");
     let feet = feet_of(&mut h, horse);
     let along = f64::from(first.new_position_z.expect("every axis"));
     assert!((along - feet.z).abs() < 1.5, "{along} is not near {feet}");

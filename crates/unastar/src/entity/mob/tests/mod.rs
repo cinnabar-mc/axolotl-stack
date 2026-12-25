@@ -13,19 +13,24 @@
 //! replayed against BDS sweeps ([`polar_bear`]), the slime and
 //! magma cube replayed against BDS sweeps ([`slime`]), the enderman's
 //! stare, teleports and carried blocks against BDS sweeps ([`enderman`]),
-//! the golems ([`golems`]), the blaze, the ghast and their fireballs
+//! the wither and the breeze ([`bosses`]), the creaking and its heart
+//! ([`creaking`]), the golems ([`golems`]), the blaze, the ghast and their fireballs
 //! ([`shooters`]), rain and lightning ([`storm`]),
 //! air, climbing and the blocks that act on mobs ([`environment`]),
 //! the rabbit ([`rabbit`]), the goat ([`goat`]), the armadillo
-//! ([`armadillo`]), the armor stand ([`armor_stand`]), the wolf and the rules of every pet ([`pets`]), the cat
-//! and the ocelot ([`cats`]),
+//! ([`armadillo`]), the fox ([`fox`]), panda ([`panda`]) and sniffer
+//! ([`sniffer`]), the strider ([`strider`]), the armor stand
+//! ([`armor_stand`]), the wolf and the rules of every pet
+//! ([`pets`]), the cat and the ocelot ([`cats`]),
 //! the raiders ([`raiders`]) and what each does alone: the witch against
 //! BDS sweeps ([`witch`]), the vindicator and pillager ([`illagers`]) and
 //! the evoker with its fangs ([`evoker`]), the water mobs ([`aquatic`]),
-//! the hoglin, piglin and piglin brute ([`nether`]), the horse family
-//! ([`horses`]), and
+//! the hoglin, piglin and piglin brute ([`nether`]), the dolphin, axolotl,
+//! turtle and frog ([`shore`]) with their eggs ([`eggs`]), the horse family
+//! ([`horses`]), what the camels and llamas do ([`pack_animals`]), and
 //! shared behaviour checked mob by mob for every spawnable mob that uses it
-//! ([`facets`], [`spawnable_facets`], [`wild_facets`]).
+//! ([`facets`], [`spawnable_facets`], [`wild_facets`], [`shore_facets`],
+//! [`pack_facets`]).
 
 mod anger;
 mod aquatic;
@@ -34,15 +39,20 @@ mod armadillo;
 mod armor_stand;
 mod bat;
 mod bds_mob;
+mod bosses;
 mod cats;
 mod chicken;
+mod creaking;
 mod creeper;
 mod doors;
 mod drowned;
+mod eggs;
 mod enderman;
 mod environment;
 mod evoker;
 mod facets;
+mod flyers;
+mod fox;
 mod goat;
 mod golems;
 mod horses;
@@ -51,6 +61,9 @@ mod illagers;
 mod interaction;
 mod leads;
 mod nether;
+mod pack_animals;
+mod pack_facets;
+mod panda;
 mod passive;
 mod pets;
 mod polar_bear;
@@ -60,12 +73,16 @@ mod raiders;
 mod riding;
 mod sensors;
 mod shooters;
+mod shore;
+mod shore_facets;
 mod silverfish;
 mod slime;
+mod sniffer;
 mod spawn;
 mod spawnable_facets;
 mod spider;
 mod storm;
+mod strider;
 mod vehicles;
 mod vex;
 mod wild_facets;

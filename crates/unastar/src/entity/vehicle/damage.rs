@@ -23,6 +23,7 @@ use crate::entity::mob::gear::inventory::drop_inventory;
 use crate::entity::riding;
 use crate::entity::spawn_item_drop;
 use crate::server::game::world_stack;
+use crate::world::rules::GameRules;
 
 /// The integrity of a whole vehicle.
 pub const INTEGRITY: i32 = 40;
@@ -151,7 +152,7 @@ pub(super) fn prime(world: &mut World, vehicle: Entity) -> bool {
 }
 
 /// Break `vehicle`: its riders get off, what it holds falls out and, with
-/// `drops`, its item is left. Provisional: that a creative player's hit
+/// `drops`, its item is left unless `doEntityDrops` is off. Provisional: that a creative player's hit
 /// spills the contents too, as both editions do for a chest block.
 ///
 /// It is gone when this returns, so whatever acts on what it hit after the
@@ -160,6 +161,10 @@ pub(crate) fn shatter(world: &mut World, vehicle: Entity, drops: bool) {
     riding::let_off(world, vehicle);
     // The slots empty as their items fall, so nothing is there twice.
     drop_inventory(world, vehicle, false);
+    let drops = drops
+        && world
+            .get_resource::<GameRules>()
+            .is_none_or(GameRules::drops_entities);
     let left = drops
         .then(|| {
             let feet = world.get::<Position>(vehicle)?.0;

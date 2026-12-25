@@ -38,6 +38,7 @@ use crate::entity::components::{
 };
 use crate::entity::definition::flags::ActorFlags;
 use crate::entity::mob::ai::wire_actor_id;
+use crate::entity::mob::components::caravan::strength_of;
 use crate::entity::mob::components::storage::InventoryScreen;
 use crate::entity::mob::components::{EquippableConfig, InventoryConfig};
 use crate::entity::mob::gear::inventory::MobInventory;
@@ -192,7 +193,7 @@ fn equip_data(config: Option<&EquippableConfig>) -> bytes::Bytes {
                 .collect();
             let mut slot = BTreeMap::from([
                 ("acceptedItems".to_owned(), Tag::List(accepted)),
-                ("slotNumber".to_owned(), Tag::Int(equip.slot as i32)),
+                ("slotNumber".to_owned(), Tag::Int(equip.number)),
             ]);
             if let Some(shown) = &equip.shown_name {
                 slot.insert("item".to_owned(), item(shown));
@@ -228,32 +229,47 @@ pub fn window_slots(world: &World, player: Entity, screen: MountScreen) -> Optio
 #[derive(Debug, Clone)]
 pub struct MountSlots {
     equipment: Option<EquippableConfig>,
-    /// The mount carries a chest, or is a plain container: its other slots
-    /// take anything.
-    chested: bool,
+    /// The slots before this one that are no equipment are the mount's chest
+    /// and take anything; 0 when it carries none, and no end for a plain
+    /// container.
+    chest_end: usize,
 }
 
 /// No mount is open.
 pub static NO_MOUNT: MountSlots = MountSlots {
     equipment: None,
-    chested: false,
+    chest_end: 0,
 };
 
 impl MountSlots {
     pub fn of(world: &World, mount: Entity) -> Self {
+        let equipment = world.get::<EquippableConfig>(mount).cloned();
+        let chested = world
+            .get::<ActorFlags>(mount)
+            .is_some_and(|flags| flags.get(actor_flags::CHESTED).unwrap_or(false));
+        let per_strength = world
+            .get::<InventoryConfig>(mount)
+            .map_or(0, |config| config.per_strength);
+        let plain = screen_of(world, mount).is_some_and(InventoryScreen::is_plain);
+        let chest_end = match per_strength {
+            _ if plain => usize::MAX,
+            _ if !chested => 0,
+            0 => usize::MAX,
+            slots => {
+                let strength = usize::try_from(strength_of(world, mount)).unwrap_or(0);
+                equipment.as_ref().map_or(0, |config| config.0.len()) + slots * strength
+            }
+        };
         Self {
-            equipment: world.get::<EquippableConfig>(mount).cloned(),
-            chested: screen_of(world, mount).is_some_and(InventoryScreen::is_plain)
-                || world
-                    .get::<ActorFlags>(mount)
-                    .is_some_and(|flags| flags.get(actor_flags::CHESTED).unwrap_or(false)),
+            equipment,
+            chest_end,
         }
     }
 
     pub fn accepts(&self, slot: usize, stack: &ItemStack) -> bool {
         match self.equipment.as_ref().and_then(|config| config.slot(slot)) {
             Some(equip) => equip.takes(stack),
-            None => self.chested,
+            None => slot < self.chest_end,
         }
     }
 

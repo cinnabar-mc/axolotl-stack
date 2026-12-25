@@ -24,9 +24,9 @@
 //! Scaffolding, and powder snow for a body that stands on it, carry a body on
 //! their top but let it through from inside, as the physics step does
 //! (`systems::physics::contact`): such a top supports a node and blocks no
-//! corridor. Ladders and vines are not climbed deliberately: public
-//! references say no mob seeks them out, and a mob walking into one climbs
-//! by its physics.
+//! corridor, and so does the surface of lava for a body that walks on it.
+//! Ladders and vines are not climbed deliberately: public references say no
+//! mob seeks them out, and a mob walking into one climbs by its physics.
 
 pub(crate) mod swim;
 
@@ -92,6 +92,8 @@ pub(crate) enum WalkMovement {
     Drop,
     /// Swimming toward the waypoint (`navigation::swim`).
     Swim,
+    /// Flying toward the waypoint (`mob::ai::flight`).
+    Fly,
 }
 
 /// One supported destination. For the edge from the preceding point, a clear
@@ -467,7 +469,8 @@ impl<B: BlockSource, P: Fn(u32, WalkBlockRole) -> bool> Search<'_, B, P> {
                 .push(Aabb::new(DVec3::ZERO, DVec3::ONE)),
         }
         let count = self.scratch.local_boxes.len();
-        if let Some(top) = state.and_then(|state| standing_top(state, self.body)) {
+        if let Some(top) = state.and_then(|state| standing_top(self.blocks, pos, state, self.body))
+        {
             self.scratch
                 .local_boxes
                 .push(Aabb::new(DVec3::Y * top, DVec3::new(1.0, top, 1.0)));

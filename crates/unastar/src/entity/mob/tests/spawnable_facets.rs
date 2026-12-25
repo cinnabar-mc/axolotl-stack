@@ -24,7 +24,6 @@ use crate::entity::components::{
     MainInventory, OnGround, PhysicsBody, Position, Rotation, RuntimeId, Velocity,
 };
 use crate::entity::definition::apply_pending_definitions;
-use crate::entity::definition::families::ActorFamilies;
 use crate::entity::definition::flags::ActorFlags;
 use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::mob::ai::MobBrain;
@@ -63,6 +62,8 @@ const SLIME: &str = "minecraft:slime";
 const MAGMA_CUBE: &str = "minecraft:magma_cube";
 const VEX: &str = "minecraft:vex";
 const BAT: &str = "minecraft:bat";
+const BEE: &str = "minecraft:bee";
+const PHANTOM: &str = "minecraft:phantom";
 const SILVERFISH: &str = "minecraft:silverfish";
 const COW: &str = "minecraft:cow";
 const PIG: &str = "minecraft:pig";
@@ -79,12 +80,17 @@ const SNOW_GOLEM: &str = "minecraft:snow_golem";
 const IRON_GOLEM: &str = "minecraft:iron_golem";
 const BLAZE: &str = "minecraft:blaze";
 const GHAST: &str = "minecraft:ghast";
+const STRIDER: &str = "minecraft:strider";
+const CAMEL: &str = "minecraft:camel";
+const CAMEL_HUSK: &str = "minecraft:camel_husk";
 const SMALL_FIREBALL: &str = "minecraft:small_fireball";
 const FIREBALL: &str = "minecraft:fireball";
 const WITHER_SKULL: &str = "minecraft:wither_skull";
 const WITHER_SKULL_DANGEROUS: &str = "minecraft:wither_skull_dangerous";
 const SPLASH_POTION: &str = "minecraft:splash_potion";
 const THROWN_TRIDENT: &str = "minecraft:thrown_trident";
+const BREEZE: &str = "minecraft:breeze";
+const BREEZE_WIND_CHARGE: &str = "minecraft:breeze_wind_charge_projectile";
 
 /// The spawn events of the slime and magma cube sizes, with their `VARIANT`.
 const SIZES: [(&str, u32); 3] = [("spawn_small", 1), ("spawn_medium", 2), ("spawn_large", 4)];
@@ -276,9 +282,15 @@ fn mobs_die_of_exactly_their_authored_health() {
         (IRON_GOLEM, 100.0),
         (BLAZE, 20.0),
         (GHAST, 10.0),
+        (BEE, 10.0),
+        (PHANTOM, 20.0),
         (WOLF, 8.0),
         (CAT, 10.0),
         (OCELOT, 10.0),
+        (BREEZE, 30.0),
+        (STRIDER, 20.0),
+        (CAMEL, 32.0),
+        (CAMEL_HUSK, 32.0),
         (ZOMBIE_HORSE, 25.0),
         (SKELETON_HORSE, 15.0),
     ] {
@@ -316,6 +328,8 @@ fn mobs_kept_in_lava_die_of_it() {
         MULE,
         ZOMBIE_HORSE,
         SKELETON_HORSE,
+        BEE,
+        PHANTOM,
     ] {
         let mut a = floor(102, Difficulty::Easy, GameMode::Creative);
         a.set_block(IVec3::new(0, 64, 0), "minecraft:lava");
@@ -338,11 +352,11 @@ fn mobs_kept_in_lava_die_of_it() {
     }
 }
 
-/// `fire_immune`: the vex, magma cube, blaze and ghast take no damage from the causes
-/// BDS's fire-immune mobs ignore, and never catch fire.
+/// `fire_immune`: the vex, magma cube, blaze, ghast and strider take no damage
+/// from the causes BDS's fire-immune mobs ignore, and never catch fire.
 #[test]
 fn fire_immune_mobs_ignore_fire_and_never_burn() {
-    for identifier in [VEX, MAGMA_CUBE, BLAZE, GHAST] {
+    for identifier in [VEX, MAGMA_CUBE, BLAZE, GHAST, STRIDER] {
         let mut a = floor(103, Difficulty::Easy, GameMode::Creative);
         let mob = a.adult(identifier, GROUND);
         let world = a.world();
@@ -375,6 +389,7 @@ fn the_fall_sensor_cancels_only_falls() {
         (IRON_GOLEM, 0.0),
         (BLAZE, 0.0),
         (GHAST, 0.0),
+        (BEE, 0.0),
         (SLIME, 1.0),
     ] {
         for (cause, dealt) in [
@@ -403,6 +418,7 @@ fn undead_with_the_component_burn_at_noon() {
         (STRAY, true),
         (BOGGED, true),
         (DROWNED, true),
+        (PHANTOM, true),
         (ZOMBIE_HORSE, true),
         (SKELETON_HORSE, false),
         (PARCHED, false),
@@ -524,6 +540,8 @@ fn mobs_drop_their_loot_and_experience_when_killed_by_a_player() {
         (WOLF, None, &[], 1..=3),
         (CAT, None, &["minecraft:string"], 1..=3),
         (OCELOT, None, &[], 1..=3),
+        (BEE, None, &[], 1..=3),
+        (PHANTOM, None, &["minecraft:phantom_membrane"], 5..=5),
         (HORSE, None, &["minecraft:leather"], 1..=3),
         (DONKEY, None, &["minecraft:leather"], 1..=3),
         (MULE, None, &["minecraft:leather"], 1..=3),
@@ -648,6 +666,7 @@ fn a_burning_polar_bear_drops_cooked_fish() {
 fn hurt_mobs_turn_on_the_cow_that_hurt_them() {
     for identifier in [
         SKELETON, STRAY, BOGGED, PARCHED, DROWNED, VEX, POLAR_BEAR, IRON_GOLEM, BLAZE, GHAST, WOLF,
+        BREEZE,
     ] {
         let mut a = floor(112, Difficulty::Normal, GameMode::Creative);
         let mob = a.adult(identifier, GROUND);
@@ -687,8 +706,7 @@ fn a_vex_and_a_polar_bear_cub_target_only_survival_players() {
 }
 
 /// `behavior.nearest_attackable_target` of the adult polar bear: a fox
-/// within 16 blocks, even behind a wall (`must_see: false`). Foxes cannot
-/// spawn yet, so a motionless cow in the `fox` family stands in.
+/// within 16 blocks, even behind a wall (`must_see: false`), and no cow.
 #[test]
 fn an_adult_polar_bear_hunts_foxes_it_cannot_see() {
     let stone = block("minecraft:stone");
@@ -698,18 +716,12 @@ fn an_adult_polar_bear_hunts_foxes_it_cannot_see() {
         });
         let bear = a.adult(POLAR_BEAR, GROUND);
         settle(&mut a, bear);
-        let cow = still(&mut a, COW, GROUND + DVec3::X * distance);
-        if fox {
-            let world = a.world();
-            let registry = world.resource::<MobRegistry>().families().clone();
-            world
-                .entity_mut(cow)
-                .insert(ActorFamilies::of(&registry, &["fox".to_owned()]));
-        }
+        let prey = if fox { "minecraft:fox" } else { COW };
+        let prey = still(&mut a, prey, GROUND + DVec3::X * distance);
         a.ticks(40);
         assert_eq!(
             target(a.world(), bear),
-            hunted.then_some(cow),
+            hunted.then_some(prey),
             "fox {fox} at {distance}"
         );
     }
@@ -1258,6 +1270,8 @@ fn overlapping_mobs_push_each_other_apart() {
         (BLAZE, ""),
         (WOLF, ""),
         (CAT, ""),
+        (BEE, ""),
+        (PHANTOM, ""),
         (HORSE, ""),
         (DONKEY, ""),
         (MULE, ""),
@@ -1312,6 +1326,7 @@ fn mobs_despawn_far_from_players_and_stay_near_them() {
         MULE,
         ZOMBIE_HORSE,
         SKELETON_HORSE,
+        PHANTOM,
     ] {
         let mut a = floor(131, Difficulty::Normal, GameMode::Creative);
         let mob = a.adult(identifier, GROUND);
@@ -1331,7 +1346,7 @@ fn mobs_despawn_far_from_players_and_stay_near_them() {
 /// definition gives it, and not for one it lacks.
 #[test]
 fn actors_belong_to_their_authored_families() {
-    let cases: [(&str, &[&str], &str); 23] = [
+    let cases: [(&str, &[&str], &str); 25] = [
         (
             DROWNED,
             &["drowned", "zombie", "undead", "monster", "mob"],
@@ -1339,6 +1354,8 @@ fn actors_belong_to_their_authored_families() {
         ),
         (VEX, &["vex", "monster", "mob"], "undead"),
         (BAT, &["bat", "mob"], "monster"),
+        (BEE, &["bee", "mob", "arthropod"], "pacified"),
+        (PHANTOM, &["phantom", "undead", "monster", "mob"], "bat"),
         (POLAR_BEAR, &["polarbear", "mob"], "monster"),
         (WOLF, &["wolf", "mob"], "monster"),
         (CAT, &["cat", "mob"], "ocelot"),
@@ -1407,6 +1424,7 @@ fn babies_are_flagged_half_scale_and_small() {
         POLAR_BEAR,
         WOLF,
         OCELOT,
+        BEE,
         HORSE,
         DONKEY,
         MULE,
@@ -1864,6 +1882,14 @@ fn a_piston_pushes_every_pushable_mob_ahead_of_its_head() {
         "minecraft:rabbit",
         "minecraft:goat",
         "minecraft:armadillo",
+        "minecraft:fox",
+        "minecraft:panda",
+        "minecraft:sniffer",
+        STRIDER,
+        CAMEL,
+        CAMEL_HUSK,
+        "minecraft:llama",
+        "minecraft:trader_llama",
         "minecraft:cod",
         "minecraft:salmon",
         "minecraft:tropicalfish",
@@ -1871,12 +1897,21 @@ fn a_piston_pushes_every_pushable_mob_ahead_of_its_head() {
         "minecraft:tadpole",
         "minecraft:squid",
         "minecraft:glow_squid",
+        "minecraft:dolphin",
+        "minecraft:axolotl",
+        "minecraft:turtle",
+        "minecraft:frog",
         WOLF,
         CAT,
         "minecraft:witch",
         "minecraft:vindicator",
         "minecraft:pillager",
         "minecraft:evocation_illager",
+        BEE,
+        PHANTOM,
+        "minecraft:wither",
+        BREEZE,
+        "minecraft:creaking",
         TNT,
         "minecraft:boat",
         "minecraft:minecart",
@@ -2019,6 +2054,9 @@ fn far_viewers_get_each_actors_moves_at_its_own_cadence() {
         (WOLF, 5),
         (CAT, 5),
         (OCELOT, 5),
+        ("minecraft:fox", 5),
+        ("minecraft:panda", 5),
+        ("minecraft:sniffer", 5),
         (DROWNED, 5),
         (SKELETON, 5),
         (STRAY, 5),
@@ -2028,11 +2066,18 @@ fn far_viewers_get_each_actors_moves_at_its_own_cadence() {
         (MAGMA_CUBE, 5),
         (VEX, 5),
         (BAT, 5),
+        (BEE, 5),
+        (PHANTOM, 5),
         (SILVERFISH, 5),
         (SNOW_GOLEM, 5),
         (IRON_GOLEM, 5),
         (BLAZE, 5),
         (GHAST, 5),
+        ("minecraft:wither", 5),
+        (BREEZE, 5),
+        (BREEZE_WIND_CHARGE, 3),
+        ("minecraft:dolphin", 5),
+        ("minecraft:turtle", 5),
         (HORSE, 5),
         (DONKEY, 5),
         (MULE, 5),
@@ -2102,10 +2147,15 @@ fn far_viewers_get_each_actors_moves_at_its_own_cadence() {
 fn spawn_eggs_spawn_their_mob_on_the_clicked_block() {
     for name in [
         "bat",
+        "bee",
         "blaze",
         "bogged",
+        "breeze",
+        "camel",
+        "camel_husk",
         "cat",
         "cave_spider",
+        "creaking",
         "creeper",
         "drowned",
         "endermite",
@@ -2114,9 +2164,11 @@ fn spawn_eggs_spawn_their_mob_on_the_clicked_block() {
         "hoglin",
         "husk",
         "iron_golem",
+        "llama",
         "magma_cube",
         "mooshroom",
         "parched",
+        "phantom",
         "pillager",
         "piglin",
         "piglin_brute",
@@ -2127,9 +2179,11 @@ fn spawn_eggs_spawn_their_mob_on_the_clicked_block() {
         "snow_golem",
         "spider",
         "stray",
+        "trader_llama",
         "vex",
         "vindicator",
         "witch",
+        "wither",
         "wither_skeleton",
         "wolf",
         "zoglin",

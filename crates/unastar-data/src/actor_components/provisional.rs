@@ -351,6 +351,42 @@ pub const MOVEMENT_SWAY_AMPLITUDE: f32 = 0.05;
 /// ML `minecraftcomponent_movement.sway`: `sway_frequency` 0.5.
 pub const MOVEMENT_SWAY_FREQUENCY: f32 = 0.5;
 
+// minecraft:movement.glide and minecraft:movement.fly (Mojang forms
+// `minecraft_movement_glide.form.json`, `minecraft_movement_fly.form.json`)
+
+/// `start_speed` 0.1 (`movement.fly`'s form; the glide's leaves it out and
+/// the phantom authors the same value).
+pub const MOVEMENT_GLIDE_START_SPEED: f32 = 0.1;
+/// `speed_when_turning` 0.2.
+pub const MOVEMENT_GLIDE_SPEED_WHEN_TURNING: f32 = 0.2;
+
+// minecraft:flying_speed (Mojang form `minecraft_flying_speed.form.json`)
+
+/// `value` 0.02 blocks per tick.
+pub const FLYING_SPEED: f32 = 0.02;
+
+// minecraft:dash_action (Mojang form `minecraft_dash_action.form.json`)
+
+/// `can_dash_underwater` false.
+pub const DASH_CAN_DASH_UNDERWATER: bool = false;
+/// `cooldown_time` 1 second.
+pub const DASH_COOLDOWN_TIME: f32 = 1.0;
+/// `horizontal_momentum` and `vertical_momentum` 1.
+pub const DASH_MOMENTUM: f32 = 1.0;
+
+// minecraft:strength (Mojang form `minecraft_strength.form.json`)
+
+/// `max` 5.
+pub const STRENGTH_MAX: i32 = 5;
+/// `value` 1.
+pub const STRENGTH_VALUE: i32 = 1;
+
+// minecraft:movement_sound_distance_offset
+
+/// Mojang form `minecraft_movement_sound_distance_offset.form.json`: `value`
+/// 1, which every other mob's native summon carries too.
+pub const MOVEMENT_SOUND_DISTANCE_OFFSET: f32 = 1.0;
+
 // minecraft:water_movement
 
 /// ML `minecraftcomponent_water_movement`: `drag_factor` 0.8.
@@ -685,6 +721,27 @@ pub const TAMEABLE_PROBABILITY: f32 = 1.0;
 
 /// `heal_amount` 1.
 pub const HEALABLE_HEAL_AMOUNT: f32 = 1.0;
+
+// minecraft:bribeable (Mojang form `minecraft_bribeable.form.json`)
+
+/// `bribe_cooldown` 2 seconds.
+pub const BRIBE_COOLDOWN: f32 = 2.0;
+
+// minecraft:combat_regeneration (Mojang form `minecraft_combat_regeneration.form.json`)
+
+/// `regeneration_duration` 5 seconds.
+pub const COMBAT_REGENERATION_DURATION: f32 = 5.0;
+
+// minecraft:giveable (Mojang form `minecraft_giveable.form.json`)
+
+/// `cooldown` 0 seconds.
+pub const GIVEABLE_COOLDOWN: f32 = 0.0;
+
+// minecraft:scheduler (Mojang form `minecraft_scheduler.form.json`, which
+// publishes the fields without defaults; the fox authors 0 for both)
+
+/// `min_delay_secs` and `max_delay_secs` 0.
+pub const SCHEDULER_DELAY_SECS: f32 = 0.0;
 
 // minecraft:buoyant (Mojang form `minecraft_buoyant.form.json`)
 

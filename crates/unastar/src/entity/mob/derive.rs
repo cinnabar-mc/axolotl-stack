@@ -11,7 +11,8 @@ use jolyne::valentine::actor_flags;
 use super::MobKind;
 use super::archetype::MobArchetype;
 use super::components::{
-    AutoStepConfig, BlockClimber, FloatNavigation, SlowdownImmunity, StandsOnPowderSnow,
+    AirNavigation, AutoStepConfig, BlockClimber, FloatNavigation, GlideMovement,
+    LavaMovementConfig, RiseToLiquidLevelGoal, SlowdownImmunity, StandsOnPowderSnow,
     WalkNavigationConfig,
 };
 use super::environment::exposure::{Freezing, walks_on_powder_snow};
@@ -26,7 +27,9 @@ use crate::entity::definition::components::{
 use crate::entity::definition::flags::ActorFlags;
 use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::effects::EffectModifiers;
-use crate::entity::mob::constants::{HORSE_DRIVEN_STEP, LIVING_FRICTION_FACTOR};
+use crate::entity::mob::constants::{
+    HORSE_DRIVEN_STEP, LIVING_FRICTION_FACTOR, WITHER_EXTRA_HEIGHT,
+};
 use crate::entity::mob::mounts::steer::Driven;
 
 /// Inputs of the derived state, gathered from the current composition.
@@ -48,13 +51,18 @@ type DeriveInputs<'a> = (
     BlockInputs<'a>,
 );
 
-/// What decides how the mob meets blocks, its cold, and who drives it.
+/// What decides how the mob meets blocks and the air, its cold, and who
+/// drives it.
 type BlockInputs<'a> = (
     Option<&'a BlockClimber>,
     Option<&'a StandsOnPowderSnow>,
     Option<&'a SlowdownImmunity>,
     Option<&'a MobEquipment>,
     Option<&'a Freezing>,
+    Has<AirNavigation>,
+    Has<GlideMovement>,
+    Option<&'a RiseToLiquidLevelGoal>,
+    Option<&'a LavaMovementConfig>,
     Option<&'a Driven>,
 );
 
@@ -74,6 +82,8 @@ struct Derived {
     movement: Option<f32>,
     /// The authored underwater speed; `None` keeps the native one.
     underwater: Option<f32>,
+    /// The authored speed in lava, likewise.
+    lava: Option<f32>,
     air: Option<(i16, i16)>,
     /// What the active effects do to the movement and health attributes.
     modifiers: EffectModifiers,
@@ -94,13 +104,17 @@ fn derive(
         water,
         air,
         modifiers,
-        (climber, light, immunity, gear, cold, driven),
+        (climber, light, immunity, gear, cold, flies, glides, rises, lava, driven),
     ): DeriveInputs<'_>,
     flags: &ActorFlags,
 ) -> Derived {
     let scale = scale.map_or(1.0, |s| s.value);
     // Published rule: negative collision dimensions count as zero.
-    let (width, height) = collision.map_or((0.0, 0.0), |b| (b.width.max(0.0), b.height.max(0.0)));
+    let (width, mut height) =
+        collision.map_or((0.0, 0.0), |b| (b.width.max(0.0), b.height.max(0.0)));
+    if kind.0.native.wither {
+        height += WITHER_EXTRA_HEIGHT;
+    }
     let (gravity, has_collision) =
         physics.map_or((false, false), |p| (p.has_gravity, p.has_collision));
     let (body_width, body_height) = (f64::from(width * scale), f64::from(height * scale));
@@ -125,17 +139,21 @@ fn derive(
         climbs_scaffolding: climber.is_some(),
         stands_on_powder_snow: light.is_some() || walks_on_powder_snow(gear),
         slowdown_immunity: immunity.map_or_else(Default::default, |immunity| immunity.0),
+        lava_depth: rises
+            .filter(|_| walk.is_some_and(|w| w.can_walk_in_lava))
+            .map(|goal| goal.depth),
     };
     // The `HAS_COLLISION` flag and the body agree: no collision lets the
     // body through blocks.
     body.collides = has_collision;
-    if floats.is_some() || kind.0.native.vex.is_some() {
+    if floats.is_some() || kind.0.native.vex.is_some() || flies || glides {
         // A float-navigating flyer has no gravity whatever its physics
         // says, and air drags it alike on every axis (BDS 1.26.51: a
         // ghast's motion kept 0.91 a tick on x, y and z, and so did a
         // bat's on x and z, its native vertical factor aside). The vex
         // class flies the same way with its walk navigation (`sweep.py
-        // vex`: 0.91 a tick on every axis).
+        // vex`: 0.91 a tick on every axis). Flyers with a path and gliders
+        // do too; provisional, none of BDS's is measured moving.
         body.gravity = 0.0;
         body.vertical_drag = LIVING_FRICTION_FACTOR * kind.0.native.flight_vertical_factor;
     }
@@ -155,6 +173,7 @@ fn derive(
         health: health.map(|h| (h.current, h.max)),
         movement: movement.map(|m| m.value),
         underwater: underwater.map(|u| u.value),
+        lava: lava.map(|l| l.value),
         air: air.map(|a| (a.current_ticks as i16, a.max_ticks as i16)),
         modifiers: modifiers
             .cloned()
@@ -209,13 +228,19 @@ fn store(
             .set_modifiers(id, &derived.modifiers.health_modifiers())
             .expect("archetype attribute layout");
     }
-    if let Some((id, native)) = &archetype.underwater_attribute {
+    for (row, authored) in [
+        (&archetype.underwater_attribute, derived.underwater),
+        (&archetype.lava_attribute, derived.lava),
+    ] {
+        let Some((id, native)) = row else {
+            continue;
+        };
         let value = attributes.get(id).expect("archetype attribute layout");
         attributes
             .update(
                 id,
                 AttributeValue {
-                    current: derived.underwater.unwrap_or(*native),
+                    current: authored.unwrap_or(*native),
                     ..value
                 },
             )

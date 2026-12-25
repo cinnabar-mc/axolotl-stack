@@ -89,6 +89,9 @@ pub struct InventoryConfig {
     pub private: bool,
     /// Only the owner opens it.
     pub restrict_to_owner: bool,
+    /// Chest slots for each point of the mob's `minecraft:strength`; 0 when
+    /// its strength does not matter.
+    pub per_strength: usize,
     /// `can_be_siphoned_from`: hoppers take items out of it.
     pub siphoned: bool,
 }
@@ -104,8 +107,14 @@ pub struct ItemHopper {
 /// One `minecraft:equippable` slot.
 #[derive(Debug, Clone, PartialEq)]
 pub struct EquipSlot {
-    /// The inventory slot.
+    /// The inventory slot. Equipment takes the first slots of the inventory in
+    /// the order of its numbers, whatever they are: a llama's carpet, number 1
+    /// and alone, is in slot 0, where its `minecraft:interact` rows put it, in
+    /// front of the 15 slots of the strongest llama's chest (decision 0109).
     pub slot: usize,
+    /// The authored number: which kind of slot the client shows (0 the
+    /// saddle's, 1 the body's).
+    pub number: i32,
     pub accepted: Arc<[ItemMatcher]>,
     /// The accepted items and the empty slot's picture under their authored
     /// names, as the client is told them.
@@ -134,6 +143,11 @@ impl EquippableConfig {
     pub fn slot(&self, slot: usize) -> Option<&EquipSlot> {
         self.0.iter().find(|equip| equip.slot == slot)
     }
+
+    /// The slot authored as number `number`.
+    pub fn numbered(&self, number: i32) -> Option<&EquipSlot> {
+        self.0.iter().find(|equip| equip.number == number)
+    }
 }
 
 /// Register the inventory component kinds.
@@ -154,10 +168,12 @@ pub fn register_component_kinds(
                 .and_then(|kind| crate::entity::vehicle::container_data(kind.0.actor_type))
                 .unwrap_or((config.screen.wire_type(), config.size as i32));
             show_container(entity, container_type, size);
+            show_slots_per_strength(entity, config.per_strength);
         },
         |entity| {
             entity.remove::<InventoryConfig>();
             show_container(entity, 0, 0);
+            show_slots_per_strength(entity, 0);
             empty_out(entity);
         },
     )?;
@@ -169,6 +185,13 @@ fn show_container(entity: &mut EntityWorldMut<'_>, container_type: i8, size: i32
     if let Some(mut metadata) = entity.get_mut::<EntityMetadata>() {
         metadata.set_byte(ids::CONTAINER_TYPE, container_type);
         metadata.set_int(ids::CONTAINER_SIZE, size);
+    }
+}
+
+/// The client works the size of a llama's chest out itself.
+fn show_slots_per_strength(entity: &mut EntityWorldMut<'_>, slots: usize) {
+    if let Some(mut metadata) = entity.get_mut::<EntityMetadata>() {
+        metadata.set_int(ids::CONTAINER_STRENGTH_MODIFIER, slots as i32);
     }
 }
 
@@ -201,9 +224,8 @@ fn compile_inventory(b: &body::Inventory) -> Result<InventoryConfig, StorageErro
         "chest_boat" => InventoryScreen::ChestBoat,
         _ => return Err(StorageError::Inventory("container_type")),
     };
-    if b.additional_slots_per_strength != 0 {
-        return Err(StorageError::Inventory("additional_slots_per_strength"));
-    }
+    let per_strength = usize::try_from(b.additional_slots_per_strength)
+        .map_err(|_| StorageError::Inventory("additional_slots_per_strength"))?;
     if !(0..=MAX_INVENTORY_SLOTS).contains(&b.inventory_size) {
         return Err(StorageError::Inventory("inventory_size"));
     }
@@ -213,20 +235,24 @@ fn compile_inventory(b: &body::Inventory) -> Result<InventoryConfig, StorageErro
         private: b.private,
         restrict_to_owner: b.restrict_to_owner,
         siphoned: b.can_be_siphoned_from,
+        per_strength,
     })
 }
 
 pub(crate) fn compile_equippable(b: body::Equippable) -> Result<EquippableConfig, StorageError> {
     let name = |name: &String| -> Arc<str> { Arc::from(&*qualify(name)) };
-    let slots = b
-        .slots
-        .iter()
-        .map(|slot| {
+    let mut authored: Vec<_> = b.slots.iter().collect();
+    authored.sort_by_key(|slot| slot.slot);
+    let slots = authored
+        .into_iter()
+        .enumerate()
+        .map(|(index, slot)| {
+            if !(0..MAX_INVENTORY_SLOTS).contains(&slot.slot) {
+                return Err(StorageError::Slot(slot.slot));
+            }
             Ok(EquipSlot {
-                slot: usize::try_from(slot.slot)
-                    .ok()
-                    .filter(|index| *index < MAX_INVENTORY_SLOTS as usize)
-                    .ok_or(StorageError::Slot(slot.slot))?,
+                slot: index,
+                number: slot.slot,
                 accepted: super::common::items(slot.accepted_items.iter().map(String::as_str))?,
                 accepted_names: slot.accepted_items.iter().map(name).collect(),
                 shown_name: slot.item.as_ref().map(name),

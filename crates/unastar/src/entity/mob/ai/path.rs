@@ -20,15 +20,15 @@ use rand::rngs::StdRng;
 use crate::entity::components::PhysicsBody;
 use crate::entity::mob::components::WalkNavigationConfig;
 use crate::entity::mob::constants::{
-    DOOR_HINGE_STATE, DOOR_OPEN_STATE, GRASS_WALK_TARGET_SCORE, IRON_DOOR_BLOCK,
+    DOOR_HINGE_STATE, DOOR_OPEN_STATE, FLY_NODE_BUDGET, GRASS_WALK_TARGET_SCORE, IRON_DOOR_BLOCK,
     PATH_DAMAGING_BLOCKS, PATH_MAX_DROP, PATH_MAX_RANGE, RANDOM_POS_ATTEMPTS,
 };
 use crate::entity::navigation::swim::{SwimCell, SwimPathRequest, SwimScratch, find_swim_path};
 use crate::entity::navigation::{
-    NavigationScratch, WalkBlockRole, WalkNavigation, WalkPathOutcome, WalkPathRequest,
-    find_walk_path,
+    NavigationScratch, WalkBlockRole, WalkMovement, WalkNavigation, WalkPathOutcome,
+    WalkPathRequest, find_walk_path,
 };
-use crate::entity::systems::physics::contact::standing_top;
+use crate::entity::systems::physics::contact::{lava_feet, standing_top};
 use crate::entity::systems::physics::{
     BlockSource, LayeredBlocks, cell_liquid, collect_block_boxes, collides_with_blocks,
 };
@@ -293,7 +293,8 @@ pub fn find_path(
 
 /// Search a swim path from `start` to the target's feet `goal` into `out`
 /// (`navigation::swim`): lava and damaging blocks count as solid, and water
-/// that a block keeps (kelp, seagrass) as water.
+/// that a block keeps (kelp, seagrass) as water. A mob that `starts_dry` may
+/// step down banks on its way.
 #[allow(clippy::too_many_arguments)]
 pub fn find_swim(
     blocks: &impl LayeredBlocks,
@@ -302,12 +303,14 @@ pub fn find_swim(
     policy: WalkPolicy,
     start: DVec3,
     goal: DVec3,
+    starts_dry: bool,
     scratch: &mut SwimScratch,
     out: &mut WalkNavigation,
 ) -> bool {
     let request = SwimPathRequest {
         start,
         goal,
+        starts_dry,
         width: body.width,
         height: body.height,
         max_range: PATH_MAX_RANGE as i32,
@@ -331,7 +334,63 @@ pub fn find_swim(
     !out.waypoints.is_empty() && outcome != WalkPathOutcome::BudgetExceeded
 }
 
-fn solid(blocks: &impl BlockSource, pos: IVec3) -> bool {
+/// Whether a flyer with `policy` passes through the cell `pos`: loaded, with
+/// nothing in it that collides, nor a door it may not use, and nothing its
+/// navigation avoids (water never holds back one that is `in_water`).
+pub(super) fn air_cell(
+    blocks: &impl LayeredBlocks,
+    table: &PathBlockTable,
+    policy: &WalkPolicy,
+    in_water: bool,
+    pos: IVec3,
+) -> bool {
+    let Some(state) = blocks.block_at(pos) else {
+        return false;
+    };
+    let flags = table.get(state);
+    let avoided = policy.avoid_damage_blocks && flags & DAMAGING != 0
+        || !policy.can_pass_doors && flags & DOOR != 0
+        || policy.avoid_water
+            && !in_water
+            && cell_liquid(blocks, pos).is_some_and(|liquid| liquid.kind == LiquidKind::Water);
+    !avoided && !solid(blocks, pos)
+}
+
+/// Search a flight from the first of `ends` to the second into `out`, through
+/// the cells `open` accepts: the search of `navigation::swim` with the air as
+/// its water. A route that only comes closer counts too.
+pub(super) fn find_flight(
+    body: &PhysicsBody,
+    ends: (DVec3, DVec3),
+    scratch: &mut SwimScratch,
+    out: &mut WalkNavigation,
+    open: impl Fn(IVec3) -> bool,
+) -> bool {
+    let request = SwimPathRequest {
+        start: ends.0,
+        goal: ends.1,
+        starts_dry: false,
+        width: body.width,
+        height: body.height,
+        max_range: PATH_MAX_RANGE as i32,
+        node_budget: FLY_NODE_BUDGET,
+        can_breach: false,
+        can_walk: false,
+    };
+    find_swim_path(request, scratch, out, |cell| {
+        if open(cell) {
+            SwimCell::Water
+        } else {
+            SwimCell::Solid
+        }
+    });
+    for waypoint in &mut out.waypoints {
+        waypoint.movement = WalkMovement::Fly;
+    }
+    !out.waypoints.is_empty()
+}
+
+pub(super) fn solid(blocks: &impl BlockSource, pos: IVec3) -> bool {
     let min = pos.as_dvec3();
     collides_with_blocks(blocks, Aabb::new(min, min + DVec3::ONE))
 }
@@ -382,6 +441,39 @@ pub fn settle(
     top.is_finite().then(|| DVec3::new(centre.x, top, centre.z))
 }
 
+/// [`settle`] for `body`: lava that carries it is ground.
+fn settle_body(
+    blocks: &impl BlockSource,
+    body: &PhysicsBody,
+    column: IVec3,
+    start_y: i32,
+    (min_y, max_y): (i32, i32),
+    boxes: &mut Vec<Aabb>,
+) -> Option<DVec3> {
+    let on_lava = |cell: IVec3| {
+        let feet = lava_feet(blocks, body, cell)?;
+        Some(DVec3::new(
+            f64::from(cell.x) + 0.5,
+            feet,
+            f64::from(cell.z) + 0.5,
+        ))
+    };
+    if body.blocks.lava_depth.is_some() {
+        // Down through the air to the lava, or up from inside it.
+        let start = start_y.clamp(min_y, max_y);
+        let lava = (min_y..=start)
+            .rev()
+            .map(|y| column.with_y(y))
+            .take_while(|cell| !solid(blocks, *cell))
+            .find_map(on_lava);
+        if lava.is_some() {
+            return lava;
+        }
+    }
+    let ground = settle(blocks, column, start_y, min_y, max_y, boxes)?;
+    Some(on_lava(ground.floor().as_ivec3()).unwrap_or(ground))
+}
+
 /// The walkable column below `point` (a player's or mob's feet): its block
 /// column, settled within a few blocks, or the top of a block under it that
 /// carries `body` without a collision shape (scaffolding).
@@ -392,21 +484,16 @@ pub fn ground_below(
     boxes: &mut Vec<Aabb>,
 ) -> Option<DVec3> {
     let block = (point + DVec3::Y * 1.0e-3).floor().as_ivec3();
+    let below = block - IVec3::Y;
     if let Some(top) = blocks
-        .block_at(block - IVec3::Y)
-        .and_then(|state| standing_top(state, body))
+        .block_at(below)
+        .and_then(|state| standing_top(blocks, below, state, body))
     {
-        let corner = (block - IVec3::Y).as_dvec3();
-        return Some(corner + DVec3::new(0.5, top, 0.5));
+        return Some(below.as_dvec3() + DVec3::new(0.5, top, 0.5));
     }
-    settle(
-        blocks,
-        block,
-        block.y,
-        block.y - PATH_MAX_DROP as i32 - 1,
-        block.y + 1,
-        boxes,
-    )
+    let depth = PATH_MAX_DROP as i32 + 1;
+    let reach = (block.y - depth, block.y + 1);
+    settle_body(blocks, body, block, block.y, reach, boxes)
 }
 
 /// Up to [`RANDOM_POS_ATTEMPTS`] random walkable targets within `±xz`
@@ -417,6 +504,7 @@ pub fn ground_below(
 pub fn random_targets(
     blocks: &impl BlockSource,
     table: &PathBlockTable,
+    body: &PhysicsBody,
     rng: &mut StdRng,
     feet: DVec3,
     xz: i32,
@@ -439,14 +527,8 @@ pub fn random_targets(
             continue;
         }
         let column = origin + IVec3::new(dx, 0, dz);
-        let Some(target) = settle(
-            blocks,
-            column,
-            origin.y + dy,
-            origin.y - y,
-            origin.y + y,
-            boxes,
-        ) else {
+        let reach = (origin.y - y, origin.y + y);
+        let Some(target) = settle_body(blocks, body, column, origin.y + dy, reach, boxes) else {
             continue;
         };
         let feet_block = target.floor().as_ivec3();

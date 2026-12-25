@@ -10,10 +10,11 @@
 use glam::DVec3;
 
 use crate::entity::mob::constants::{
-    JUMP_COOLDOWN_TICKS, LIQUID_JUMP_IMPULSE, LOOK_IDLE_HEAD_TURN, MOB_AIR_ACCELERATION,
-    MOVE_ARRIVAL_FLOOR, MOVE_ARRIVE_DIST_SQ, MOVE_ARRIVE_HEIGHT, MOVE_DESCEND_CAP,
-    MOVE_INPUT_DECAY, MOVE_JUMP_HEIGHT_IN_WATER, MOVE_SPEED_RAMP, NORMAL_GROUND_FRICTION,
-    PATH_STUCK_CHECK_TICKS, PATH_STUCK_DISTANCE_FACTOR, PATH_WAYPOINT_REACH,
+    FLY_END_REACH, JUMP_COOLDOWN_TICKS, LIQUID_JUMP_IMPULSE, LOOK_IDLE_HEAD_TURN,
+    MOB_AIR_ACCELERATION, MOVE_ARRIVAL_FLOOR, MOVE_ARRIVE_DIST_SQ, MOVE_ARRIVE_HEIGHT,
+    MOVE_DESCEND_CAP, MOVE_INPUT_DECAY, MOVE_JUMP_HEIGHT_IN_WATER, MOVE_SPEED_RAMP,
+    NORMAL_GROUND_FRICTION, PATH_STUCK_CHECK_TICKS, PATH_STUCK_DISTANCE_FACTOR,
+    PATH_WAYPOINT_REACH,
 };
 use crate::entity::navigation::{WalkMovement, WalkNavigation, WalkWaypoint};
 use crate::registry::block::LiquidKind;
@@ -32,6 +33,10 @@ pub struct Body {
     /// Current value of the underwater movement attribute: the push per
     /// unit of forward input in water.
     pub underwater: f32,
+    /// Current value of the lava movement attribute: the same in lava.
+    pub lava: f32,
+    /// Lava carries the mob (`PhysicsBody`'s `BlockTraits::lava_depth`).
+    pub lava_walker: bool,
     /// The speed a jump climbs at where the mob stands: in a ladder or vines
     /// with `minecraft:can_climb`, in scaffolding with
     /// `minecraft:block_climber`.
@@ -43,6 +48,13 @@ pub struct Body {
 impl Body {
     pub fn centre(&self) -> DVec3 {
         self.feet + DVec3::Y * (self.height * 0.5)
+    }
+
+    /// Whether the mob is in a liquid that does not carry it: one that is
+    /// carried steps and jumps as on the ground.
+    fn wades(&self) -> bool {
+        let carried = self.lava_walker && self.on_ground && self.liquid == Some(LiquidKind::Lava);
+        self.liquid.is_some() && !carried
     }
 }
 
@@ -89,6 +101,9 @@ pub fn blocked_ahead(
     let across = (wanted - feet).with_y(0.0).length();
     across > width / 2.0 && velocity.dot(forward(yaw)) < BLOCKED_HEADWAY
 }
+
+/// A lava walker this far above a waypoint has not come down to it yet.
+const LAVA_LEDGE: f64 = 1.0e-3;
 
 /// Headway per tick below which a mob counts as blocked.
 const BLOCKED_HEADWAY: f64 = 1.0e-3;
@@ -164,7 +179,10 @@ impl MoveControl {
         } else {
             MOVE_ARRIVE_HEIGHT
         };
-        if distance_sq < MOVE_ARRIVE_DIST_SQ && rise < arrive_height {
+        // Beside lava its surface is so little below the shore that the mob
+        // would arrive with half its box still ashore.
+        let ashore = body.lava_walker && rise < -LAVA_LEDGE;
+        if distance_sq < MOVE_ARRIVE_DIST_SQ && rise < arrive_height && !ashore {
             self.wanted = None;
             self.speed = 0.0;
             return false;
@@ -202,7 +220,7 @@ impl MoveControl {
             *yaw = rotate_towards(*yaw, yaw_toward(delta), limit);
         }
 
-        let jump_height = if body.liquid.is_some() || climbing {
+        let jump_height = if body.wades() || climbing {
             MOVE_JUMP_HEIGHT_IN_WATER
         } else {
             body.step_height
@@ -306,8 +324,15 @@ impl PathFollower {
         let level = body.feet.y.floor();
         for (k, waypoint) in self.path.waypoints.iter().enumerate().skip(self.index) {
             let node = waypoint.feet;
-            if waypoint.movement == WalkMovement::Swim {
-                // A swim waypoint is passed within reach in three dimensions.
+            if matches!(waypoint.movement, WalkMovement::Swim | WalkMovement::Fly) {
+                // A swim or flight waypoint is passed within reach in three
+                // dimensions; a flyer comes closer to where it ends.
+                let last = k + 1 == self.path.waypoints.len();
+                let reach = if waypoint.movement == WalkMovement::Fly && last {
+                    FLY_END_REACH
+                } else {
+                    reach
+                };
                 if body.feet.distance_squared(node) < reach * reach {
                     self.index = k + 1;
                     continue;
@@ -358,9 +383,10 @@ impl PathFollower {
 /// times the input; in the air it is [`MOB_AIR_ACCELERATION`] times the
 /// input; in liquid the underwater speed attribute replaces it, pushed
 /// along the pitch to the waypoint for a swimmer (BDS 1.26.51 drowned:
-/// 0.06 × 0.23 × 0.98 a tick along the line to its target's feet). A jump
-/// in liquid is the small liquid impulse, except a swimmer `blocked` by a
-/// wall jumps its full jump out of the water. A jump in a block the mob
+/// 0.06 × 0.23 × 0.98 a tick along the line to its target's feet), and in
+/// lava the lava speed attribute does. A jump in liquid is the small liquid
+/// impulse, except that a swimmer `blocked` by a wall jumps its full jump out
+/// of the water, and so does a mob that lava carries. A jump in a block the mob
 /// climbs is the climb, also on the ground, as the player's jump key climbs
 /// there (`unastar_rules::movement`). `body.on_ground` and
 /// `block_friction` describe the mob before this tick's move. Returns the
@@ -379,7 +405,7 @@ pub fn travel(
     use crate::entity::mob::constants::LIVING_FRICTION_FACTOR;
     let mut velocity = velocity;
     if jump {
-        if body.liquid.is_some() && !(control.swimming(body) && blocked) {
+        if body.wades() && !(control.swimming(body) && blocked) {
             velocity.y += LIQUID_JUMP_IMPULSE;
         } else if let (Some(climb), None) = (body.climb_speed, body.liquid) {
             velocity.y = climb;
@@ -394,13 +420,14 @@ pub fn travel(
     if speed == 0.0 {
         return velocity;
     }
-    let amount = if body.liquid.is_some() {
-        f64::from(body.underwater)
-    } else if body.on_ground {
-        let friction = block_friction * LIVING_FRICTION_FACTOR;
-        speed * (NORMAL_GROUND_FRICTION / friction).powi(3)
-    } else {
-        MOB_AIR_ACCELERATION
+    let amount = match body.liquid {
+        Some(LiquidKind::Water) => f64::from(body.underwater),
+        Some(LiquidKind::Lava) => f64::from(body.lava),
+        None if body.on_ground => {
+            let friction = block_friction * LIVING_FRICTION_FACTOR;
+            speed * (NORMAL_GROUND_FRICTION / friction).powi(3)
+        }
+        None => MOB_AIR_ACCELERATION,
     };
     // The forward input is the decayed speed, normalised when above 1.
     let input = speed * f64::from(MOVE_INPUT_DECAY);
@@ -444,6 +471,8 @@ mod tests {
             liquid: None,
             movement: 0.25,
             underwater: 0.02,
+            lava: 0.02,
+            lava_walker: false,
             climb_speed: None,
             jump_scale: 1.0,
         }

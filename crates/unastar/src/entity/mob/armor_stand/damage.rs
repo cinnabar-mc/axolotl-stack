@@ -24,6 +24,7 @@ use crate::entity::mob::gear::{GearSlot, MobEquipment};
 use crate::entity::spawn_item_drop;
 use crate::server::game::client_packets::permissions::{Ability, may};
 use crate::server::game::world_stack;
+use crate::world::rules::GameRules;
 
 /// How many ticks after a hit another still breaks the stand. Provisional:
 /// Java Edition's.
@@ -92,11 +93,16 @@ fn burn(world: &mut World, stand: Entity, damage: f32) -> f32 {
 }
 
 /// Take `stand` out of the world: what it holds and wears falls and, with
-/// `item`, the stand's own item. It is gone when this returns.
+/// `item`, the stand's own item, unless `doEntityDrops` is off. It is gone
+/// when this returns.
 pub(crate) fn shatter(world: &mut World, stand: Entity, item: bool) {
     let Some(feet) = world.get::<Position>(stand).map(|position| position.0) else {
         return;
     };
+    let item = item
+        && world
+            .get_resource::<GameRules>()
+            .is_none_or(GameRules::drops_entities);
     let own = item
         .then(|| world_stack(world, super::place::ITEM, 1))
         .flatten();

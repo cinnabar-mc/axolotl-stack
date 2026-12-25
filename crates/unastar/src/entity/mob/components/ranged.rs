@@ -259,37 +259,43 @@ fn shot(def: &str, aux_val: i32) -> Result<(Arc<str>, Option<u8>), RangedError> 
     Ok((Arc::from(projectile.as_str()), aux))
 }
 
+/// The published `max_flee` of the goal and of its entries.
+const DEFAULT_MAX_FLEE: f32 = 10.0;
+
 fn compile_avoid_mob_type(b: body::BehaviorAvoidMobType) -> Result<AvoidMobTypeGoal, RangedError> {
-    // Fields only a few vanilla mobs author (the panda, phantom, wandering
-    // trader and dolphin), whose behaviour is not measured: rejected rather
-    // than guessed. `probability_per_strength` is accepted without behaviour:
-    // it scales with the strength of the avoided actor, which only llamas
-    // have, and no llama can spawn yet.
-    for (set, name) in [
-        (b.max_dist != 3.0, "a goal-level max_dist"),
-        (b.max_flee != 10.0, "a goal-level max_flee"),
-    ] {
-        if set {
-            return Err(RangedError::Avoid(name));
-        }
-    }
+    // `probability_per_strength` is accepted without behaviour: the wolf runs
+    // from every llama. The published text lets a strong one scare it less,
+    // Java Edition's more.
     let list: &[MobDescriptor] = match &b.entity_types {
         EntityTypes::List(list) => list,
         EntityTypes::MobDescriptor(one) => std::slice::from_ref(one),
     };
+    // The goals of the panda and the phantom have the same `max_dist` as their
+    // entries, the phantom's by default. What the goal's means where they
+    // differ (the wandering trader's 6) is not measured: rejected rather than
+    // guessed.
+    if b.max_dist != 3.0 && list.iter().any(|entry| entry.max_dist != b.max_dist) {
+        return Err(RangedError::Avoid("a goal-level max_dist"));
+    }
     let entries = list
         .iter()
         .map(|entry| {
             // An entry always carries its own distances and speeds (the
             // descriptor's published defaults); only the sprint distance is
-            // the goal's.
+            // the goal's. Provisional: an entry that leaves its flight at the
+            // default takes the goal's `max_flee` (the panda's 20).
+            let max_flee = if entry.max_flee == DEFAULT_MAX_FLEE {
+                b.max_flee
+            } else {
+                entry.max_flee
+            };
             Ok(AvoidEntry {
                 filter: match &entry.filters {
                     Some(json) => filter(json)?,
                     None => Filter::always(),
                 },
                 max_dist: entry.max_dist,
-                max_flee: entry.max_flee,
+                max_flee,
                 sprint_distance: b.sprint_distance,
                 walk_speed_multiplier: entry.walk_speed_multiplier,
                 sprint_speed_multiplier: entry.sprint_speed_multiplier,
@@ -308,4 +314,25 @@ fn compile_avoid_mob_type(b: body::BehaviorAvoidMobType) -> Result<AvoidMobTypeG
         sound: FleeSound::compile(b.avoid_mob_sound, &b.sound_interval)?,
         on_escape: self_events(std::slice::from_ref(&b.on_escape_event))?,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The goal's own `max_dist` is taken only where its entries say the same:
+    /// the phantom's does, the wandering trader's does not.
+    #[test]
+    fn a_goal_range_its_entries_do_not_share_is_refused() {
+        let compile = |max_dist: f32| {
+            let goal = serde_json::json!({
+                "max_dist": max_dist,
+                "entity_types": [{"filters": {"test": "is_family", "subject": "other", "value": "cat"}}],
+            });
+            let body = unastar_data::actor_components::decode(&goal).expect("the goal decodes");
+            compile_avoid_mob_type(body)
+        };
+        assert_eq!(compile(16.0).unwrap().entries[0].max_dist, 16.0);
+        assert!(matches!(compile(6.0), Err(RangedError::Avoid(_))));
+    }
 }
