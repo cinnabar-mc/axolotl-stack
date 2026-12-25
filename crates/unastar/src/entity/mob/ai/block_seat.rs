@@ -5,7 +5,7 @@
 //!
 //! Provisional: the component gives a speed and nothing else. The blocks, how
 //! far the cat looks, how often and how long it sits are those of Java
-//! Edition's cat.
+//! Edition's cat. A player can open the chest under it, and then it gets up.
 
 use glam::{DVec3, IVec3};
 use jolyne::valentine::actor_flags;
@@ -16,6 +16,7 @@ use crate::entity::goal_selector::{GoalControls, GoalKind, GoalSpec};
 use crate::entity::mob::components::block_seat::SitOnBlockGoal;
 use crate::entity::mob::life::pets::{self, Sitting};
 use crate::entity::systems::BlockSource;
+use crate::registry::collision::Aabb;
 use crate::server::game::containers::golem as chests;
 use crate::world::chunk::blocks;
 
@@ -70,7 +71,18 @@ impl GoalContext<'_> {
             && !chests::looked_into(self.world, pos)
     }
 
-    /// The nearest seat in reach: at most 867 blocks are read.
+    /// Whether another mob is on the block at `pos`.
+    fn taken(&self, pos: IVec3) -> bool {
+        let low = pos.as_dvec3();
+        let top = Aabb::new(
+            low + DVec3::new(0.1, *TOP.start(), 0.1),
+            low + DVec3::new(0.9, 1.5, 0.9),
+        );
+        let mut mobs = self.nearby.mobs_in(top);
+        mobs.any(|mob| mob.entity != self.entity && !mob.dead)
+    }
+
+    /// The nearest free seat in reach: at most 867 blocks are read.
     fn nearest_seat(&self, goal: &SitOnBlockGoal) -> Option<IVec3> {
         let origin = self.body.feet.floor().as_ivec3();
         (-HEIGHT..=HEIGHT)
@@ -79,6 +91,7 @@ impl GoalContext<'_> {
                     .flat_map(move |x| (-REACH..=REACH).map(move |z| IVec3::new(x, y, z)))
             })
             .filter(|offset| self.is_seat(goal, origin + *offset))
+            .filter(|offset| !self.taken(origin + *offset))
             .min_by_key(|offset| offset.length_squared())
             .map(|offset| origin + offset)
     }
@@ -138,7 +151,9 @@ impl GoalContext<'_> {
             && self
                 .config::<SitOnBlockGoal>()
                 .zip(state.seat)
-                .is_some_and(|(goal, seat)| self.is_seat(goal, seat))
+                .is_some_and(|(goal, seat)| {
+                    self.is_seat(goal, seat) && (state.sits || !self.taken(seat))
+                })
     }
 
     pub(super) fn seat_tick(&mut self) {

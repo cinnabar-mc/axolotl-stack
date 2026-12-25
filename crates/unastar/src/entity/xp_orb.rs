@@ -120,16 +120,21 @@ fn orb_bandwidth() -> Option<BandwidthOptimization> {
 /// selectors read them.
 fn orb_families(world: &World) -> Option<ActorFamilies> {
     let registry = world.get_resource::<MobRegistry>()?.families();
-    let definition = unastar_data::actor_definitions::get("minecraft:xp_orb")?;
-    let families = definition.components.get("minecraft:type_family")?;
-    let names: Vec<String> = families["family"]
-        .as_array()?
+    static NAMES: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+    let names = NAMES.get_or_init(|| {
+        unastar_data::actor_definitions::get("minecraft:xp_orb")
+            .and_then(|definition| definition.components.get("minecraft:type_family"))
+            .and_then(|families| families["family"].as_array())
+            .into_iter()
+            .flatten()
+            .filter_map(serde_json::Value::as_str)
+            .map(str::to_owned)
+            .collect()
+    });
+    names
         .iter()
-        .filter_map(serde_json::Value::as_str)
-        .filter(|name| registry.resolve(name).is_some())
-        .map(str::to_owned)
-        .collect();
-    Some(ActorFamilies::of(registry, &names))
+        .all(|name| registry.resolve(name).is_some())
+        .then(|| ActorFamilies::of(registry, names))
 }
 
 /// Spawn one orb worth `value` with a random scatter velocity and a random

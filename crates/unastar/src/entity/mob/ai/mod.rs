@@ -167,6 +167,12 @@ impl MobBrain {
         self.selector.is_running(Goal::Panic.id())
     }
 
+    /// Whether the mob goes to a block to sit on, or sits on it (tests).
+    #[cfg(test)]
+    pub fn seeks_a_seat(&self) -> bool {
+        self.selector.is_running(Goal::SitOnBlock.id())
+    }
+
     /// The path searches its goals have made (tests).
     #[cfg(test)]
     pub fn searches(&self) -> u32 {

@@ -1840,6 +1840,20 @@ fn a_door_breaking_drowned_breaks_an_oak_door_on_hard() {
 /// The x position of `actor` before and after each move a piston at
 /// (1, 64, 0) facing east makes it do, once a redstone block powers it.
 pub(super) fn piston_moves(a: &mut Arena, piston: &str, actor: Entity) -> Vec<f64> {
+    power_piston(a, piston);
+    let mut moves = vec![a.feet(actor).x];
+    for _ in 0..12 {
+        a.ticks(1);
+        let x = a.feet(actor).x;
+        if (x - moves.last().unwrap()).abs() > 1e-9 {
+            moves.push(x);
+        }
+    }
+    moves
+}
+
+/// Place a piston at (1, 64, 0) facing east and power it.
+pub(super) fn power_piston(a: &mut Arena, piston: &str) {
     let entry = BlockRegistry::vanilla().get_by_name(piston).unwrap();
     // `facing_direction` 4 extends east, as in the measured circuits.
     let facing_east = entry
@@ -1853,15 +1867,6 @@ pub(super) fn piston_moves(a: &mut Arena, piston: &str, actor: Entity) -> Vec<f6
     a.ticks(4);
     let power = block("minecraft:redstone_block");
     set_block(a.world(), IVec3::new(0, 64, 0), power, false);
-    let mut moves = vec![a.feet(actor).x];
-    for _ in 0..12 {
-        a.ticks(1);
-        let x = a.feet(actor).x;
-        if (x - moves.last().unwrap()).abs() > 1e-9 {
-            moves.push(x);
-        }
-    }
-    moves
 }
 
 pub(super) fn assert_moves(name: &str, ours: &[f64], expected: &[f64], tolerance: f64) {

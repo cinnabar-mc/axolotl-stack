@@ -285,7 +285,8 @@ fn pressers(world: &mut World) -> Vec<Presser> {
 /// blocks: BDS 1.26.51 never moves a vex, but a bat like a pig
 /// (`pistons/pistons_fliers.json`). A projectile has no body of its own and is
 /// pushed by its collision box when its definition says so
-/// (`minecraft:pushable_by_block`).
+/// (`minecraft:pushable_by_block`). One that stuck in a block comes loose with
+/// the last push of a move: it falls, or sticks again in what it still touches.
 ///
 /// Provisional: that BDS moves a projectile by the same rule as the actors it
 /// was measured with, and that a push ends at the blocks in its way, as any
@@ -293,9 +294,10 @@ fn pressers(world: &mut World) -> Vec<Presser> {
 /// this a block coming down on a mob put it under the floor, and it fell out of
 /// the world.
 pub(crate) fn push_actors(world: &mut World) {
-    use crate::entity::components::{PhysicsBody, Player, Position, Projectile};
+    use crate::entity::components::{OnGround, PhysicsBody, Player, Position, Projectile};
     use crate::entity::definition::components::RawCollisionBox;
     use crate::entity::mob::components::Pushable;
+    use crate::entity::projectile::Stuck;
     use crate::entity::systems::physics::move_aabb;
     use crate::registry::collision::Aabb;
     let Some(pushes) = world
@@ -328,6 +330,8 @@ pub(crate) fn push_actors(world: &mut World) {
                 (actor, Aabb::from_feet(position.0, width, height))
             }),
     );
+    // `carry_once` marks the second and last tick of a move.
+    let last = pushes.iter().any(|push| push.carry_once);
     for (actor, aabb) in boxes {
         let push = super::piston_actors::moved(&aabb, &pushes);
         if push == glam::DVec3::ZERO {
@@ -336,6 +340,12 @@ pub(crate) fn push_actors(world: &mut World) {
         let moved = move_aabb(&*world, aabb, push, 0.0, false).moved;
         if let Some(mut position) = world.get_mut::<Position>(actor) {
             position.0 += moved;
+        }
+        if last && world.get::<Stuck>(actor).is_some() {
+            world
+                .entity_mut(actor)
+                .insert(OnGround(false))
+                .remove::<Stuck>();
         }
     }
 }

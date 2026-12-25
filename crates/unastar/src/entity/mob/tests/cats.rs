@@ -575,3 +575,20 @@ fn a_cat_does_not_sit_on_everything() {
     let wild = adult(&mut a, CAT, GROUND);
     assert!(a.world().get::<SitOnBlockGoal>(wild).is_none());
 }
+
+/// A cat leaves a seat to the cat that is on it.
+#[test]
+fn a_second_cat_leaves_a_taken_seat_alone() {
+    let (mut a, first) = yard_with_a_seat(61, block("minecraft:chest"));
+    wait(&mut a, 1500, "it sits", |a| on_the_seat(a, first));
+    let second = adult(&mut a, CAT, GROUND);
+    tame(&mut a, second, COD);
+    pets::set_sitting(a.world(), second, false);
+    // Shorter than any cat stays on a seat.
+    for _ in 0..1000 {
+        a.ticks(1);
+        assert!(on_the_seat(&mut a, first), "it was pushed off");
+        let brain = a.world().get::<MobBrain>(second).unwrap();
+        assert!(!brain.seeks_a_seat(), "it wants the same seat");
+    }
+}

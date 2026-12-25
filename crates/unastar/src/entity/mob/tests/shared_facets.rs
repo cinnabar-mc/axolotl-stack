@@ -9,15 +9,18 @@ use super::facets::{Arena, SURFACE, block, floor};
 use super::pets::wait;
 use super::rabbit::{adult_with_variant, field, others};
 use super::riding::{assert_seated, spawn};
-use super::spawnable_facets::{assert_moves, piston_moves};
+use super::spawnable_facets::{assert_moves, piston_moves, power_piston};
 use crate::entity::components::{GameMode, Health, Position, Velocity};
 use crate::entity::definition::components::RawCollisionBox;
 use crate::entity::mob::ai::MobBrain;
 use crate::entity::mob::components::panda::RandomSittingGoal;
 use crate::entity::mob::components::{
-    HurtByTargetGoal, LookAroundAndSitGoal, Pushable, RandomLookAroundGoal, RandomStrollGoal,
+    DespawnConfig, HurtByTargetGoal, LookAroundAndSitGoal, OffspringConfig, Pushable,
+    RandomLookAroundGoal, RandomStrollGoal,
 };
 use crate::entity::mob::events::is_family;
+use crate::entity::mob::life::despawn::Inactivity;
+use crate::entity::mob::state::Persistent;
 use crate::entity::mob::*;
 use crate::entity::projectile::Stuck;
 use crate::entity::riding::{Boarding, mount};
@@ -28,7 +31,8 @@ const GROUND: DVec3 = DVec3::new(0.5, SURFACE, 0.5);
 
 /// `spawn_egg_interaction` and `offspring`: the egg of every mob with both
 /// makes, used on a grown one, the baby its definition pairs it with its own
-/// kind for: a tadpole for the frog, its own kind for the others.
+/// kind for: a tadpole for the frog, its own kind for the others, and another
+/// mob once the pair names that one.
 #[test]
 fn a_spawn_egg_makes_the_baby_of_the_mobs_offspring_pair() {
     let identifiers: Vec<String> = {
@@ -52,19 +56,30 @@ fn a_spawn_egg_makes_the_baby_of_the_mobs_offspring_pair() {
         else {
             continue;
         };
-        let mut a = floor(600, Difficulty::Easy, GameMode::Survival);
-        let grown = a.adult(&identifier, GROUND);
-        a.move_player(GROUND + DVec3::X * 2.0);
-        a.hold(&format!("{identifier}_spawn_egg"), 1);
-        a.interact(grown);
-        let born: Vec<String> = others(&mut a, &[grown])
-            .into_iter()
-            .map(|mob| {
-                let kind = a.world().get::<MobKind>(mob).unwrap();
-                kind.0.identifier.to_string()
-            })
-            .collect();
-        assert_eq!(born, [baby], "{identifier}");
+        let other = if identifier == "minecraft:cow" {
+            "minecraft:pig"
+        } else {
+            "minecraft:cow"
+        };
+        for (swapped, baby) in [(false, baby), (true, other)] {
+            let mut a = floor(600, Difficulty::Easy, GameMode::Survival);
+            let grown = a.adult(&identifier, GROUND);
+            if swapped {
+                let mut offspring = a.world().get_mut::<OffspringConfig>(grown).unwrap();
+                offspring.pairs = vec![(identifier.as_str().into(), baby.into())].into();
+            }
+            a.move_player(GROUND + DVec3::X * 2.0);
+            a.hold(&format!("{identifier}_spawn_egg"), 1);
+            a.interact(grown);
+            let born: Vec<String> = others(&mut a, &[grown])
+                .into_iter()
+                .map(|mob| {
+                    let kind = a.world().get::<MobKind>(mob).unwrap();
+                    kind.0.identifier.to_string()
+                })
+                .collect();
+            assert_eq!(born, [baby], "{identifier}, swapped: {swapped}");
+        }
         tried.push(identifier);
     }
     for expected in [
@@ -84,7 +99,8 @@ fn a_spawn_egg_makes_the_baby_of_the_mobs_offspring_pair() {
 }
 
 /// `pushable_by_block`: a piston pushes a projectile that rests in front of it
-/// ahead of its head, as it pushes a mob.
+/// ahead of its head, as it pushes a mob. It hangs on nothing then: an arrow
+/// or a trident falls and sticks in the floor.
 #[test]
 fn a_piston_pushes_resting_projectiles() {
     for identifier in [
@@ -114,8 +130,26 @@ fn a_piston_pushes_resting_projectiles() {
         let half = f64::from(world.get::<RawCollisionBox>(actor).unwrap().width) / 2.0;
         let start = 2.05 + half;
         world.get_mut::<Position>(actor).unwrap().0.x = start;
-        let ours = piston_moves(&mut a, "minecraft:piston", actor);
+        power_piston(&mut a, "minecraft:piston");
+        // Once pushed out it flies on, and most break on the floor.
+        let mut ours = vec![start];
+        for _ in 0..12 {
+            a.ticks(1);
+            let x = a.feet(actor).x;
+            if (x - ours.last().unwrap()).abs() > 1e-9 {
+                ours.push(x);
+            }
+            if ours.len() == 3 {
+                break;
+            }
+        }
         assert_moves(identifier, &ours, &[start, 2.5 + half, 3.0 + half], 1e-6);
+        if ["minecraft:arrow", "minecraft:thrown_trident"].contains(&identifier) {
+            a.ticks(40);
+            let feet = a.feet(actor);
+            assert!((feet.y - SURFACE).abs() < 1e-3, "{identifier} at {feet}");
+            assert!(a.world().get::<Stuck>(actor).is_some(), "{identifier}");
+        }
     }
 }
 
@@ -163,15 +197,26 @@ fn a_skeleton_horse_jumps_up_a_block() {
     assert!(climbed, "it is at {}", a.feet(horse));
 }
 
-/// `persistent`: a copper golem stays however far the players are.
+/// `persistent`: a copper golem stays however far the players are, even with a
+/// zombie's `despawn` rules (it has none of its own); without the component
+/// those take it.
 #[test]
 fn a_copper_golem_never_despawns() {
     let mut a = field(604, GameMode::Creative, 1, |_| None);
     let golem = a.adult("minecraft:copper_golem", GROUND);
     let zombie = a.adult("minecraft:zombie", GROUND + DVec3::Z * 4.0);
+    let mortal = a.adult("minecraft:copper_golem", GROUND - DVec3::Z * 4.0);
+    let world = a.world();
+    let rules = world.get::<DespawnConfig>(zombie).unwrap().clone();
+    let inactivity = Inactivity::starting_now(world);
+    for golem in [golem, mortal] {
+        world.entity_mut(golem).insert((rules.clone(), inactivity));
+    }
+    world.entity_mut(mortal).remove::<Persistent>();
     a.move_player(DVec3::new(200.5, SURFACE, 0.5));
     a.ticks(2);
     assert!(a.world().get_entity(zombie).is_err(), "a zombie goes");
+    assert!(a.world().get_entity(mortal).is_err(), "so does this golem");
     assert!(a.world().get_entity(golem).is_ok());
 }
 
