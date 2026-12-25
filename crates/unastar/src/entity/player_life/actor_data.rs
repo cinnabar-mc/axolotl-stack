@@ -73,7 +73,7 @@ use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::mob::environment::exposure::Freezing;
 use crate::entity::projectile::trident::Spinning;
 use crate::entity::riding::{self, SeatData};
-use crate::server::game::item_use::ItemUsing;
+use crate::server::game::item_use::{ItemUsing, shield};
 use crate::world::ecs::AwaitingSpawnStatus;
 
 /// Width of a living player's box (keys 53 and 130).
@@ -171,7 +171,7 @@ pub struct PlayerActorData {
     pub entered_bed: [f32; 3],
     /// The player was invisible: `CAN_SHOW_NAME` is set once it no longer is.
     was_invisible: bool,
-    /// The player sneaked: `TRANSITION_BLOCKING` stays set.
+    /// The player last sneaked without a shield: `TRANSITION_BLOCKING` stays set.
     sneaked: bool,
     /// A movement toggle was refused: the next update resends the flag
     /// words and key 139.
@@ -292,6 +292,12 @@ fn base_flags(spectator: bool) -> i64 {
     flags as i64
 }
 
+/// The two flag words every player starts with.
+#[cfg(test)]
+pub(crate) fn first_flags() -> [i64; 2] {
+    [base_flags(false), base_flags2()]
+}
+
 /// The second flag word's bits every player has (flags 64 and up).
 fn base_flags2() -> i64 {
     flag2(actor_flags::HIDDEN_WHEN_INVISIBLE) | flag2(actor_flags::PUSH_TOWARDS_CLOSEST_SPACE)
@@ -358,8 +364,8 @@ pub fn player_flags(world: &World, player: Entity, using: bool) -> i64 {
     flags as i64
 }
 
-/// The second flag word for `player`.
-fn player_flags2(data: &PlayerActorData, sneaking: bool, crawling: bool) -> i64 {
+/// The second flag word of a player; `transition` as a shield in its hand has it.
+fn player_flags2(data: &PlayerActorData, sneaking: bool, crawling: bool, transition: bool) -> i64 {
     let mut flags = base_flags2();
     if crawling {
         flags |= flag2(actor_flags::CRAWLING);
@@ -367,7 +373,7 @@ fn player_flags2(data: &PlayerActorData, sneaking: bool, crawling: bool) -> i64 
     if sneaking {
         flags |= flag2(actor_flags::BLOCKING);
     }
-    if sneaking || data.sneaked {
+    if data.sneaked || transition {
         flags |= flag2(actor_flags::TRANSITION_BLOCKING);
     }
     flags
@@ -413,12 +419,16 @@ fn current(world: &World, player: Entity, data: &PlayerActorData) -> Synced {
             .map_or(FULL_AIR, |breath| breath.air),
         width,
         height,
-        flags2: player_flags2(data, sneaking, crawling)
-            | if sleeping {
-                flag2(actor_flags::SLEEPING)
-            } else {
-                0
-            },
+        flags2: player_flags2(
+            data,
+            sneaking,
+            crawling,
+            shield::shows_transition(world, player, sneaking),
+        ) | if sleeping {
+            flag2(actor_flags::SLEEPING)
+        } else {
+            0
+        },
         death_pos: data.death_pos,
         death_dimension: data.death_dimension,
         has_died: data.has_died,
@@ -695,9 +705,8 @@ pub fn send_changes(world: &mut World, player: Entity, keys: Keys) {
 /// of the same tick clears them (BDS 1.26.51 shield capture,
 /// `item_use/testdata/bds-shield.jsonl`).
 ///
-/// With a shield held BDS also clears `TRANSITION_BLOCKING` two inputs after
-/// the sneak starts and shows it for one more input after the sneak ends;
-/// here it stays set as without a shield.
+/// With a shield held `TRANSITION_BLOCKING` goes two inputs after the sneak
+/// starts and shows for one more input after it ends ([`shield::shows_transition`]).
 pub fn blocked_with_shield(world: &mut World, player: Entity) {
     if world.get::<AwaitingSpawnStatus>(player).is_some() {
         return;
@@ -729,12 +738,18 @@ pub fn resync(world: &mut World, player: Entity) {
 /// box (BDS's first update), then the second flag word with the blocking
 /// bits.
 fn sneak(world: &mut World, player: Entity) {
+    let sneaking = world
+        .get::<PlayerState>(player)
+        .is_some_and(|state| state.sneaking);
+    let shield = shield::holds_shield(world, player);
     let Some(mut data) = world.get_mut::<PlayerActorData>(player) else {
         return;
     };
     // Remembered before the new values are computed: TRANSITION_BLOCKING
-    // stays from the first sneak on.
-    data.sneaked = true;
+    // stays from the first sneak without a shield on.
+    if sneaking {
+        data.sneaked = !shield;
+    }
     let data = world.get::<PlayerActorData>(player).expect("read above");
     let before = data.sent;
     let now = current(world, player, data);

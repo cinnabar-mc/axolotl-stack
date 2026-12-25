@@ -83,6 +83,7 @@ pub(crate) mod respawn_anchor;
 pub(crate) mod roster;
 pub(crate) mod scheduled;
 pub(crate) mod sculk;
+pub mod shown;
 pub(crate) mod signs;
 #[cfg(test)]
 pub(crate) mod test_support;
@@ -90,6 +91,7 @@ pub(crate) mod trading;
 pub mod types;
 pub(crate) mod utility;
 pub(crate) mod vibration;
+pub(crate) mod waits;
 mod wither;
 
 use bevy_ecs::prelude::*;
@@ -555,10 +557,10 @@ impl GameServer {
             .insert_resource(types::ServerWorldTemplate(world_template.clone()));
         ecs.world_mut()
             .insert_resource(ServerConfigResource(config.clone()));
-        ecs.world_mut()
-            .insert_resource(crate::command::exec::OperatorList::new(
-                config.operators.clone(),
-            ));
+        ecs.world_mut().insert_resource(
+            crate::command::exec::OperatorList::new(config.operators.clone())
+                .with_newcomers(config.default_player_permission_level),
+        );
         ecs.world_mut().insert_resource(difficulty);
         ecs.world_mut().insert_resource(game_rules);
         ecs.world_mut().insert_resource(world_time);
@@ -716,7 +718,12 @@ impl GameServer {
         maps::install_dimension(ecs.world_mut());
         power::install(ecs.world_mut());
         redstone::install(ecs.world_mut());
-        ecs.world_mut().add_observer(scheduled::wake_chunk);
+        scheduled::install(ecs.world_mut());
+        ecs.world_mut().add_observer(waits::take_up);
+        ecs.world_mut()
+            .init_resource::<crate::world::weather::lightning::RodPulses>();
+        ecs.world_mut()
+            .add_observer(crate::world::weather::lightning::rods_loaded);
         ecs.world_mut()
             .init_resource::<crate::entity::mob::ai::FlightBudget>();
         ecs.world_mut().init_resource::<fire::FireTicks>();
@@ -1661,6 +1668,7 @@ impl GameServer {
             Unsaved::Exchanged,
             Unsaved::Edited,
             Unsaved::Actors,
+            Unsaved::Waiting,
             Unsaved::Untouched,
         ] {
             self.save_chunks(&mut chunks, why).await;
@@ -1845,6 +1853,7 @@ impl GameServer {
         }
         self.save_chunks(&mut chunks, Unsaved::Edited).await;
         self.save_chunks(&mut chunks, Unsaved::Actors).await;
+        self.save_chunks(&mut chunks, Unsaved::Waiting).await;
         self.checkpoint_chunks().await;
         self.save_chunks(&mut chunks, Unsaved::Untouched).await;
         let mut closed = true;

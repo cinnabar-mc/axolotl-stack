@@ -1,6 +1,6 @@
 //! Walk-path requests, target ground resolution and random positions.
 //!
-//! Paths come from [`crate::entity::navigation::find_walk_path`]; this module
+//! Paths come from [`crate::entity::navigation::find_weighed_path`]; this module
 //! turns a mob's `minecraft:navigation.walk` policy into the per-state
 //! permission table it needs and resolves goal targets (random stroll and
 //! panic positions, a player's or parent's column) onto walkable ground.
@@ -19,6 +19,7 @@ use rand::rngs::StdRng;
 
 use crate::entity::components::PhysicsBody;
 use crate::entity::mob::components::WalkNavigationConfig;
+use crate::entity::mob::components::village_walks::PreferredPath;
 use crate::entity::mob::constants::{
     DOOR_HINGE_STATE, DOOR_OPEN_STATE, FLY_NODE_BUDGET, GRASS_WALK_TARGET_SCORE, IRON_DOOR_BLOCK,
     PATH_DAMAGING_BLOCKS, PATH_MAX_DROP, PATH_MAX_RANGE, RANDOM_POS_ATTEMPTS,
@@ -26,7 +27,7 @@ use crate::entity::mob::constants::{
 use crate::entity::navigation::swim::{SwimCell, SwimPathRequest, SwimScratch, find_swim_path};
 use crate::entity::navigation::{
     NavigationScratch, WalkBlockRole, WalkMovement, WalkNavigation, WalkPathOutcome,
-    WalkPathRequest, find_walk_path,
+    WalkPathRequest, find_weighed_path,
 };
 use crate::entity::systems::physics::contact::{lava_feet, standing_top};
 use crate::entity::systems::physics::{
@@ -239,12 +240,15 @@ fn jump_apex(power: f32, gravity: f64) -> f64 {
 
 /// Search a walk path from `start` to `goal` into `out`. Water is never
 /// forbidden for a body that is already in it, so a wading mob can leave.
+/// With `preferred` a step costs what it is long, what the block it ends on
+/// costs and, up a block, the cost of a jump: a mob goes round by the path.
 #[allow(clippy::too_many_arguments)]
 pub fn find_path(
     blocks: &impl BlockSource,
     table: &PathBlockTable,
     body: &PhysicsBody,
     policy: WalkPolicy,
+    preferred: Option<&PreferredPath>,
     in_water: bool,
     start: DVec3,
     goal: DVec3,
@@ -262,7 +266,7 @@ pub fn find_path(
         } else {
             0.0
         },
-        max_drop: PATH_MAX_DROP,
+        max_drop: preferred.map_or(PATH_MAX_DROP, |path| path.max_fall),
     };
     let forbid = (if policy.avoid_water && !in_water {
         WATER
@@ -273,7 +277,7 @@ pub fn find_path(
     } else {
         0
     });
-    let outcome = find_walk_path(
+    let outcome = find_weighed_path(
         blocks,
         body,
         request,
@@ -287,6 +291,18 @@ pub fn find_path(
                 WalkBlockRole::Support => flags & forbid == 0,
                 WalkBlockRole::Collides => passage != Passage::Through,
             }
+        },
+        |feet, movement| {
+            preferred.map_or(0.0, |path| {
+                let below = (feet - DVec3::Y * 1.0e-3).floor().as_ivec3();
+                let block = blocks.block_at(below).map_or(0.0, |state| path.cost(state));
+                let jump = if movement == WalkMovement::Jump {
+                    path.jump_cost
+                } else {
+                    0.0
+                };
+                block + jump
+            })
         },
     );
     outcome == WalkPathOutcome::Found
@@ -627,6 +643,7 @@ mod tests {
             &table,
             &PhysicsBody::living(0.6, 1.9),
             policy,
+            None,
             false,
             DVec3::new(-1.5, 1.0, 0.5),
             DVec3::new(3.5, 1.0, 0.5),
@@ -726,5 +743,47 @@ mod tests {
         assert_eq!(door_passage(&walker, iron | OPEN), Passage::Shape);
         let blind = policy(false, false, false, false);
         assert_eq!(door_passage(&blind, wooden | OPEN), Passage::Wall);
+    }
+
+    /// `minecraft:preferred_path`: a villager goes round by the path rather than
+    /// across the grass, and round a block rather than over it; another mob goes
+    /// straight.
+    #[test]
+    fn a_villager_takes_the_path_and_goes_round_a_step() {
+        let table = PathBlockTable::new(BlockRegistry::vanilla());
+        let mut blocks = TestBlocks::floor("minecraft:grass_block", 0);
+        // A path beside the straight line, two blocks to the south.
+        for x in -5..=5 {
+            blocks.set(IVec3::new(x, 0, 2), "minecraft:grass_path");
+        }
+        let preferred = PreferredPath::test(3.0, 20.0, &[("minecraft:grass_path", 0.0)]);
+        let widest = |preferred: Option<&PreferredPath>, blocks: &TestBlocks| {
+            let mut out = WalkNavigation::default();
+            assert!(find_path(
+                blocks,
+                &table,
+                &PhysicsBody::living(0.6, 1.9),
+                policy(false, true, false, false),
+                preferred,
+                false,
+                DVec3::new(-4.5, 1.0, 0.5),
+                DVec3::new(4.5, 1.0, 0.5),
+                &mut NavigationScratch::default(),
+                &mut out,
+            ));
+            let feet = out.waypoints.iter().map(|point| point.feet);
+            feet.fold((0.0f64, 1.0f64), |(z, y), feet| {
+                (z.max(feet.z), y.max(feet.y))
+            })
+        };
+        assert_eq!(widest(None, &blocks), (0.5, 1.0));
+        assert_eq!(widest(Some(&preferred), &blocks).0, 2.5);
+
+        let mut blocks = TestBlocks::floor("minecraft:grass_block", 0);
+        for z in -1..=1 {
+            blocks.set(IVec3::new(0, 1, z), "minecraft:stone");
+        }
+        assert_eq!(widest(None, &blocks).1, 2.0);
+        assert_eq!(widest(Some(&preferred), &blocks), (2.5, 1.0));
     }
 }

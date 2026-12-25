@@ -27,9 +27,6 @@
 //! are neither replayed nor committed; `an_axe_disables_a_blocking_shield`
 //! checks the values written down from them. Totem cases: off hand, main hand,
 //! both, a hit it survives anyway, a pop with effects held.
-//!
-//! Not compared: `TRANSITION_BLOCKING`, which BDS clears two inputs into a
-//! sneak with a shield and shows for one input after it.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -62,8 +59,9 @@ enum Event {
     Effect(bool, i32, i32, Option<i32>),
     /// A refused command's message and parameters.
     Refused(String, Vec<String>),
-    /// `BLOCKED_USING_SHIELD` and `BLOCKED_USING_DAMAGED_SHIELD`.
-    Blocked(bool, bool),
+    /// `BLOCKED_USING_SHIELD`, `BLOCKED_USING_DAMAGED_SHIELD` and
+    /// `TRANSITION_BLOCKING`.
+    Blocked(bool, bool, bool),
     /// Damage of a shield in the first hotbar slot.
     MainShield(i32),
     /// Item id and damage of the off hand.
@@ -141,6 +139,7 @@ fn event(packet: &McpePacketData, player: u64) -> Option<Event> {
                     Event::Blocked(
                         on(actor_flags::BLOCKED_USING_SHIELD),
                         on(actor_flags::BLOCKED_USING_DAMAGED_SHIELD),
+                        on(actor_flags::TRANSITION_BLOCKING),
                     )
                 })
         }
@@ -220,7 +219,7 @@ fn by_kind(events: impl Iterator<Item = Event>) -> BTreeMap<&'static str, Vec<Ev
         }
     }
     if let Some(mut flags) = out.remove("blocked flags") {
-        flags.insert(0, Event::Blocked(false, false));
+        flags.insert(0, Event::Blocked(false, false, false));
         flags.dedup();
         flags.remove(0);
         if !flags.is_empty() {

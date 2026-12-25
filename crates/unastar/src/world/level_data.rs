@@ -16,6 +16,8 @@
 //! | `mobevents` | [`MobEvents`] | restored |
 //! | `tickingarea_<uuid>` | [`TickingAreas`] | restored, in key order |
 //! | `unastar_raids` (ours) | [`Raids`](crate::entity::mob::raid::Raids) | restored; each waits until its village is loaded |
+//! | `unastar_schedule` (ours) | [`FunctionSchedule`]: what no player scheduled | restored |
+//! | `unastar_lodestones` (ours) | [`Lodestones`] | restored |
 //! | `structuretemplate_<name>` | [`Structures`] (`disk` saves) | restored |
 //! | `portals` | [`PortalRecords`] | restored |
 //! | `WorldClocks` | [`WorldTime`] | written with the clock; other clocks kept |
@@ -27,7 +29,7 @@
 //!
 //! Corrupt data is never replaced: an unreadable `level.dat`, `scoreboard`,
 //! `mobevents`, `portals`, `WorldClocks` or `TheEnd` stops the server before it runs, and an
-//! unreadable ticking area, structure or raid record is skipped with a warning
+//! unreadable ticking area, structure, raid, schedule or lodestone record is skipped with a warning
 //! and left on disk (unastar writes and deletes only records it loaded or
 //! made).
 
@@ -40,13 +42,16 @@ use glam::IVec3;
 use parking_lot::Mutex;
 use unastar_data::game_rules::GameRuleValue;
 
-use crate::command::exec::{MobEvents, StructureTemplate, Structures, TickingArea, TickingAreas};
+use crate::command::exec::{
+    FunctionSchedule, MobEvents, StructureTemplate, Structures, TickingArea, TickingAreas,
+};
 use crate::dimension::portal::records::PortalRecords;
 use crate::dimension::{self, Dimension};
 use crate::ecs::resources::TickCounter;
 use crate::entity::dragon;
 use crate::entity::mob::raid;
 use crate::registry::BlockRegistry;
+use crate::server::game::lodestone::Lodestones;
 use crate::server::game::maps::{Maps, UnsavedMaps};
 use crate::storage::StorageError;
 use crate::storage::level::dat::{LevelDat, LevelDatError, NewWorld, UNSET_SPAWN_Y};
@@ -99,6 +104,10 @@ pub struct LevelStorage {
     portals: Option<Option<Vec<u8>>>,
     /// Every dimension's raids as [`copy_closing`] found them, likewise.
     closing_raids: Option<BTreeMap<Dimension, Vec<u8>>>,
+    /// The [`server_records`] as [`copy_closing`] found them, likewise.
+    closing_records: Option<Vec<RawRecord>>,
+    /// Those of them that are unreadable: neither written nor deleted.
+    unreadable: BTreeSet<Vec<u8>>,
     /// The portals, ticking area, structure and raid records unastar loaded or
     /// wrote; one that has nothing left to hold is deleted at the next save (and again, if
     /// that save fails: [`restore_deletes`]).
@@ -134,25 +143,35 @@ impl LevelStorage {
         self.raids.remove(&dimension)
     }
 
+    fn leave_unreadable(&mut self, key: Vec<u8>) {
+        tracing::warn!(
+            key = %key_text(&key),
+            "A level record is unreadable; leaving it as it is and saving none"
+        );
+        self.unreadable.insert(key);
+    }
+
     /// The dragon fight, if the world has a record of it.
     pub fn end(&self) -> Option<&StoredEnd> {
         self.end.as_ref()
     }
 }
 
-/// Takes over the dragon fight, the portals and the raids for the next
-/// [`capture`]. For the tick in which a save copies the last chunks: a record from
+/// Takes over the dragon fight, the portals, the raids, the scheduled functions
+/// and the lodestones for the next [`capture`]. For the tick in which a save copies the last chunks: a record from
 /// a later one could know of a death, a portal or a raider that the chunks do not.
 pub fn copy_closing(world: &mut World) {
     let end = dragon::fight::record(world);
     let portals = portals_record(world);
     let raids = raids_records(world);
+    let ours = server_records(world);
     if let Some(mut storage) = world.get_resource_mut::<LevelStorage>() {
         if end.is_some() {
             storage.end = end;
         }
         storage.portals = Some(portals);
         storage.closing_raids = Some(raids);
+        storage.closing_records = Some(ours);
     }
 }
 
@@ -172,6 +191,20 @@ fn raids_records(world: &mut World) -> BTreeMap<Dimension, Vec<u8>> {
         });
     }
     raids
+}
+
+/// The records of ours the server has one of: what is scheduled, and where the
+/// lodestones are.
+fn server_records(world: &World) -> Vec<RawRecord> {
+    let schedule = world
+        .get_resource::<FunctionSchedule>()
+        .and_then(FunctionSchedule::to_record)
+        .map(|record| (records::SCHEDULE_KEY.to_vec(), record));
+    let lodestones = world
+        .get_resource::<Lodestones>()
+        .and_then(Lodestones::to_record)
+        .map(|record| (records::LODESTONES_KEY.to_vec(), record));
+    schedule.into_iter().chain(lodestones).collect()
 }
 
 fn portals_record(world: &World) -> Option<Vec<u8>> {
@@ -198,6 +231,8 @@ pub struct LoadedLevel {
     scoreboard: Option<StoredScoreboard>,
     mob_events: Option<StoredMobEvents>,
     portals: PortalRecords,
+    schedule: FunctionSchedule,
+    lodestones: Lodestones,
     areas: Vec<(String, StoredTickingArea)>,
     structures: Vec<(String, StoredStructure)>,
 }
@@ -291,6 +326,8 @@ fn decode(
             end: None,
             portals: None,
             closing_raids: None,
+            closing_records: None,
+            unreadable: BTreeSet::new(),
             owned: BTreeSet::new(),
             raids: BTreeMap::new(),
             raids_unreadable: BTreeSet::new(),
@@ -305,6 +342,8 @@ fn decode(
         scoreboard: None,
         mob_events: None,
         portals: PortalRecords::default(),
+        schedule: FunctionSchedule::default(),
+        lodestones: Lodestones::default(),
         areas: Vec::new(),
         structures: Vec::new(),
     };
@@ -340,6 +379,20 @@ fn decode(
                     .map_err(|e| single(&key, e))?;
                 loaded.storage.owned.insert(key);
             }
+            records::SCHEDULE_KEY => match FunctionSchedule::from_record(&value) {
+                Some(schedule) => {
+                    loaded.schedule = schedule;
+                    loaded.storage.owned.insert(key);
+                }
+                None => loaded.storage.leave_unreadable(key),
+            },
+            records::LODESTONES_KEY => match Lodestones::from_record(&value) {
+                Some(lodestones) => {
+                    loaded.lodestones = lodestones;
+                    loaded.storage.owned.insert(key);
+                }
+                None => loaded.storage.leave_unreadable(key),
+            },
             records::WORLD_CLOCKS_KEY => {
                 loaded.storage.clocks =
                     StoredClocks::decode(&value).map_err(|e| single(&key, e))?;
@@ -491,6 +544,8 @@ impl LoadedLevel {
             });
         }
         world.insert_resource(self.portals);
+        world.insert_resource(self.schedule);
+        world.insert_resource(self.lodestones);
         world.insert_resource(TickingAreas::from_stored(
             self.areas
                 .iter()
@@ -599,7 +654,9 @@ pub fn capture(world: &mut World) -> Option<LevelSave> {
         .get_resource_mut::<LevelStorage>()
         .and_then(|mut storage| storage.closing_raids.take());
     let mut raids = closing.unwrap_or_else(|| raids_records(world));
+    let ours = server_records(world);
     let mut storage = world.get_resource_mut::<LevelStorage>()?;
+    let ours = storage.closing_records.take().unwrap_or(ours);
     let portals = storage.portals.take().unwrap_or(portals);
 
     let dat = &mut storage.dat;
@@ -666,6 +723,12 @@ pub fn capture(world: &mut World) -> Option<LevelSave> {
         let key = raids_key(dimension).to_vec();
         owned.insert(key.clone());
         puts.push((key, record));
+    }
+    for (key, record) in ours {
+        if !storage.unreadable.contains(&key) {
+            owned.insert(key.clone());
+            puts.push((key, record));
+        }
     }
     if let Some(portals) = portals {
         owned.insert(records::PORTALS_KEY.to_vec());

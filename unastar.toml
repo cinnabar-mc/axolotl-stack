@@ -62,6 +62,10 @@ block_network_ids = "hashed"
 # `online_mode` a player's operator rights end when it leaves.
 operators = []
 
+# What players without a level of their own may do (BDS's
+# `default-player-permission-level`): "member", or "visitor", who only looks around.
+default_player_permission_level = "member"
+
 # Only players listed in `allowlist.json` (BDS's format, in the working
 # directory) may join. `/allowlist on|off|add|remove` changes it from the console.
 allow_list = false

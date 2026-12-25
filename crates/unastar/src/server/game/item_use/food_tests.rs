@@ -236,6 +236,60 @@ fn eat(h: &mut Replay, index: usize, food: &Food) -> Outcome {
     outcome
 }
 
+/// A chorus fruit is not eaten again while its cooldown runs, which the client
+/// is told of.
+#[test]
+fn a_chorus_fruit_cools_down() {
+    let mut h = Replay::new();
+    let player = h.player;
+    let fruit = crate::server::game::world_stack(h.world(), "minecraft:chorus_fruit", 8).unwrap();
+    h.put(0, fruit.into_slot());
+    h.select(0);
+    let left = |h: &mut Replay| {
+        h.world()
+            .get::<MainInventory>(player)
+            .unwrap()
+            .0
+            .item(0)
+            .unwrap()
+            .count
+    };
+    let eat = |h: &mut Replay| {
+        h.world()
+            .resource_mut::<ItemUseQueue>()
+            .0
+            .push((player, UseRequest::UseAir));
+        h.tick();
+    };
+    h.drain();
+    eat(&mut h);
+    let mut cooldowns = Vec::new();
+    // It is eaten after 32 ticks.
+    for _ in 0..60 {
+        if left(&mut h) == 7 {
+            break;
+        }
+        h.tick();
+        cooldowns.extend(h.drain().into_iter().filter_map(|packet| match packet {
+            McpePacketData::PlayerStartItemCooldownPacket(cooldown) => {
+                Some((cooldown.item_category.to_string(), cooldown.duration_ticks))
+            }
+            _ => None,
+        }));
+    }
+    assert_eq!(cooldowns, [("chorusfruit".to_owned(), 20)]);
+    eat(&mut h);
+    assert!(
+        h.world().get::<super::ItemUsing>(player).is_none(),
+        "it is still cooling down"
+    );
+    for _ in 0..20 {
+        h.tick();
+    }
+    eat(&mut h);
+    assert!(h.world().get::<super::ItemUsing>(player).is_some());
+}
+
 #[test]
 fn every_food_answers_like_bds() {
     let foods: Vec<Food> = BDS

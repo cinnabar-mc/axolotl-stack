@@ -2,7 +2,9 @@
 //!
 //! A rocket used on a block flies up from the clicked face; one used in the
 //! air by a gliding player stays with the player and pushes its glide
-//! ([`super::firework_boost`]). Either is used up outside creative.
+//! ([`super::firework_boost`]). Either is used up outside creative. One a
+//! crossbow shot ([`shoot`]) flies straight on at a steady speed and goes off
+//! at the first actor it meets.
 //!
 //! Measured on BDS 1.26.51 (a rocket on a block and two in a glide,
 //! `item_use/testdata/bds-rockets.jsonl`, replayed by the item use tests, and
@@ -22,7 +24,8 @@
 //!
 //! Not measured, from public references: the draw of its lifetime
 //! ([`lifetime`]), that one with stars explodes when a block stops it, the
-//! sounds of its stars and what they hurt ([`hurt_around`]).
+//! sounds of its stars and what they hurt ([`hurt_around`]), and everything
+//! about a shot one.
 
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
@@ -38,7 +41,8 @@ use unastar_data::actor_identifiers::ActorType;
 use zuri_nbt::{NBTTag, encoding::NetworkLittleEndian, tag};
 
 use super::ProjectileFlight;
-use super::launch::{gaussian, heading};
+use super::launch::{gaussian, heading, view_direction};
+use super::segment_entry;
 use crate::ecs::resources::TickCounter;
 use crate::entity::EntityRandom;
 use crate::entity::components::{
@@ -52,6 +56,7 @@ use crate::entity::mob::combat::{Hit, hurt_mob, send_actor_event};
 use crate::entity::mob::components::KnockbackPower;
 use crate::entity::mob::net::network::record_spawn_state;
 use crate::entity::mob::net::sound::{play_level_sound, queue_synced_sound};
+use crate::entity::mob::persistence::loose::remember_owner;
 use crate::entity::mob::state::Dead;
 use crate::entity::mob::{MobKind, SpawnCause, spawn_mob};
 use crate::entity::player_life::hurt_player;
@@ -68,6 +73,13 @@ const GROWTH: f64 = 1.05;
 const SPREAD: f64 = 0.001;
 /// The first upward velocity of a summoned rocket.
 const SUMMONED_RISE: f64 = 0.02;
+/// The speed of a rocket a crossbow shot, blocks a tick, its spread per axis,
+/// how far under the shooter's eyes it starts and how far from its middle it
+/// meets an actor (Java Edition; none is measured on BDS).
+const SHOT_SPEED: f64 = 1.6;
+const SHOT_SPREAD: f64 = 0.0172275;
+const SHOT_DROP: f64 = 0.15;
+const SHOT_REACH: f64 = 0.3;
 
 /// The most a rocket is taken to carry, whatever its NBT says: the seven
 /// stars that fit a crafting grid beside the paper and one gunpowder, eight
@@ -164,11 +176,15 @@ pub struct Fireworks {
 impl Fireworks {
     /// `None` for an item without the compound.
     pub fn of(stack: &ItemStack) -> Option<Self> {
-        let tag = item_tag(stack)?;
-        let Some(NBTTag::Compound(fireworks)) = tag.0.get("Fireworks") else {
-            return None;
-        };
-        Some(Self::read(fireworks))
+        Self::in_tag(&item_tag(stack)?)
+    }
+
+    /// What the user data `tag` of a rocket item carries.
+    pub(crate) fn in_tag(tag: &tag::Compound) -> Option<Self> {
+        match tag.0.get("Fireworks") {
+            Some(NBTTag::Compound(fireworks)) => Some(Self::read(fireworks)),
+            _ => None,
+        }
     }
 
     fn read(fireworks: &tag::Compound) -> Self {
@@ -225,24 +241,39 @@ pub struct Rocket {
     /// The player it is on.
     rider: Option<Entity>,
     stars: Vec<Star>,
+    /// A crossbow shot it: it flies straight and goes off at an actor.
+    shot: bool,
 }
 
 impl Rocket {
+    /// Whether a crossbow shot it.
+    pub(crate) fn is_shot(&self) -> bool {
+        self.shot
+    }
+
     /// Whether it is on a gliding player.
     pub fn is_ridden(&self) -> bool {
         self.rider.is_some()
     }
 }
 
-/// Turn a rocket that just spawned into one of `fireworks`, on `rider` or
-/// free. A summoned one has no item.
+/// Turn a rocket that just spawned into one of `fireworks`, on `rider`, free
+/// or `shot`. A summoned one has no item.
 fn fit(
     world: &mut World,
     rocket: Entity,
     fireworks: Option<&Fireworks>,
     rider: Option<Entity>,
     velocity: DVec3,
+    shot: bool,
 ) -> u64 {
+    let way = if rider.is_some() {
+        DVec3::ZERO
+    } else if shot {
+        velocity.normalize_or_zero()
+    } else {
+        DVec3::Y
+    };
     let rider_id = rider
         .and_then(|rider| world.get::<RuntimeEntityId>(rider))
         .map_or(-1, |id| id.0);
@@ -268,9 +299,9 @@ fn fit(
             DataItemEntryPayload::DataItemVec3Payload(DataItemVec3Payload {
                 type_: EnumsDataItemType::Vec3,
                 value: Vec3 {
-                    x: 0.0,
-                    y: if rider.is_some() { 0.0 } else { 1.0 },
-                    z: 0.0,
+                    x: way.x as f32,
+                    y: way.y as f32,
+                    z: way.z as f32,
                 },
             }),
         );
@@ -282,6 +313,7 @@ fn fit(
             life,
             rider,
             stars: fireworks.map_or_else(Vec::new, |fireworks| fireworks.stars.clone()),
+            shot,
         },
     ));
     life
@@ -290,7 +322,7 @@ fn fit(
 /// A rocket as `/summon` makes it: free, without an item.
 pub(super) fn fit_summoned(world: &mut World, rocket: Entity) {
     if world.get::<Rocket>(rocket).is_none() {
-        fit(world, rocket, None, None, DVec3::Y * SUMMONED_RISE);
+        fit(world, rocket, None, None, DVec3::Y * SUMMONED_RISE, false);
     }
 }
 
@@ -311,10 +343,11 @@ pub(crate) fn restore(
     rocket: Entity,
     life: Option<u64>,
     fireworks: Option<&tag::Compound>,
+    shot: bool,
 ) {
     let velocity = world.get::<Velocity>(rocket).map_or(DVec3::ZERO, |v| v.0);
     let fireworks = fireworks.map(Fireworks::read);
-    let drawn = fit(world, rocket, fireworks.as_ref(), None, velocity);
+    let drawn = fit(world, rocket, fireworks.as_ref(), None, velocity, shot);
     if let Some(mut rocket) = world.get_mut::<Rocket>(rocket) {
         rocket.life = life.map_or(drawn, |life| life.min(LONGEST_LIFE));
     }
@@ -328,6 +361,52 @@ fn launch(
     at: DVec3,
     rider: Option<Entity>,
 ) -> Option<u64> {
+    let rng = &mut world.get_resource_or_init::<EntityRandom>().0;
+    let mut velocity = DVec3::new(gaussian(rng), gaussian(rng), gaussian(rng)) * SPREAD;
+    if rider.is_none() {
+        velocity.y += THRUST;
+    }
+    let (_, life) = set_off(world, fireworks, at, rider, velocity, false)?;
+    Some(life)
+}
+
+/// `shooter`'s crossbow shoots a rocket of `fireworks`, turned `turn` degrees
+/// from where it looks; whether it flew.
+pub(crate) fn shoot(
+    world: &mut World,
+    shooter: Entity,
+    fireworks: Option<&Fireworks>,
+    turn: f32,
+) -> bool {
+    let (Some(eyes), Some(look)) = (
+        world.get::<Position>(shooter).map(|eyes| eyes.0),
+        world.get::<Rotation>(shooter).copied(),
+    ) else {
+        return false;
+    };
+    let rng = &mut world.get_resource_or_init::<EntityRandom>().0;
+    let spread = DVec3::new(gaussian(rng), gaussian(rng), gaussian(rng)) * SHOT_SPREAD;
+    let velocity = (view_direction(look.yaw + turn, look.pitch) + spread) * SHOT_SPEED;
+    let start = eyes - DVec3::Y * SHOT_DROP;
+    let Some((rocket, _)) = set_off(world, fireworks, start, None, velocity, true) else {
+        return false;
+    };
+    if let Some(mut flight) = world.get_mut::<ProjectileFlight>(rocket) {
+        flight.owner = Some(shooter);
+    }
+    remember_owner(world, rocket, shooter);
+    true
+}
+
+/// Spawn a rocket at `at` with its first `velocity`; it and the ticks it lives.
+fn set_off(
+    world: &mut World,
+    fireworks: Option<&Fireworks>,
+    at: DVec3,
+    rider: Option<Entity>,
+    velocity: DVec3,
+    shot: bool,
+) -> Option<(Entity, u64)> {
     let rocket = match spawn_mob(
         world,
         ActorType::FireworksRocket.name(),
@@ -341,19 +420,14 @@ fn launch(
             return None;
         }
     };
-    let rng = &mut world.get_resource_or_init::<EntityRandom>().0;
-    let mut velocity = DVec3::new(gaussian(rng), gaussian(rng), gaussian(rng)) * SPREAD;
-    if rider.is_none() {
-        velocity.y += THRUST;
-    }
-    let life = fit(world, rocket, fireworks, rider, velocity);
+    let life = fit(world, rocket, fireworks, rider, velocity, shot);
     let (yaw, pitch) = heading(velocity);
     world
         .entity_mut(rocket)
         .insert(Rotation::with_head_yaw(yaw, pitch, 0.0));
     // Its first viewers see it as launched.
     record_spawn_state(world, rocket, Some(false));
-    Some(life)
+    Some((rocket, life))
 }
 
 /// Launch a rocket of `stack` from the middle of the face of `block` towards
@@ -421,12 +495,13 @@ pub fn tick_rockets(
         let Some(start) = world.get::<Position>(rocket).map(|p| p.0) else {
             continue;
         };
-        let stopped = match rider {
+        let shot = world.get::<Rocket>(rocket).is_some_and(Rocket::is_shot);
+        let met = match rider {
             Some(rider) => {
                 follow(world, rocket, rider);
-                false
+                Met::Nothing
             }
-            None => fly(world, rocket),
+            None => fly(world, rocket, shot),
         };
         if age == 0 {
             let at = match rider {
@@ -435,11 +510,14 @@ pub fn tick_rockets(
             };
             queue_synced_sound(world, None, at, "launch", -1);
         }
-        if stopped
-            && world
+        let goes_off = match met {
+            Met::Nothing => false,
+            Met::Block => world
                 .get::<Rocket>(rocket)
-                .is_some_and(|rocket| !rocket.stars.is_empty())
-        {
+                .is_some_and(|rocket| !rocket.stars.is_empty()),
+            Met::Actor => true,
+        };
+        if goes_off {
             explode(world, rocket);
         }
     }
@@ -460,15 +538,27 @@ fn follow(world: &mut World, rocket: Entity, rider: Entity) {
         .insert((Position(eyes.0), Velocity(velocity), OnGround(true)));
 }
 
-/// Fly a free rocket one tick; whether a block stopped it.
-fn fly(world: &mut World, rocket: Entity) -> bool {
+/// What a rocket's flight of a tick ended at.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Met {
+    Nothing,
+    Block,
+    Actor,
+}
+
+/// Fly a free or `shot` rocket one tick.
+fn fly(world: &mut World, rocket: Entity, shot: bool) -> Met {
     let (Some(feet), Some(velocity)) = (
         world.get::<Position>(rocket).map(|p| p.0),
         world.get::<Velocity>(rocket).map(|v| v.0),
     ) else {
-        return false;
+        return Met::Nothing;
     };
-    let velocity = velocity * GROWTH + DVec3::Y * THRUST;
+    let velocity = if shot {
+        velocity
+    } else {
+        velocity * GROWTH + DVec3::Y * THRUST
+    };
     let (width, height) = world
         .get::<RawCollisionBox>(rocket)
         .map_or((0.0, 0.0), |b| (f64::from(b.width), f64::from(b.height)));
@@ -479,11 +569,50 @@ fn fly(world: &mut World, rocket: Entity) -> bool {
         0.0,
         false,
     );
+    let struck = shot
+        .then(|| {
+            let middle = feet + DVec3::Y * (height / 2.0);
+            first_met(world, rocket, middle, moved.moved)
+        })
+        .flatten();
+    let end = struck.map_or_else(|| moved.aabb.feet(), |share| feet + moved.moved * share);
     // It keeps the rotation it was launched with.
     world
         .entity_mut(rocket)
-        .insert((Position(moved.aabb.feet()), Velocity(velocity)));
-    moved.moved.distance_squared(velocity) > 1.0e-9
+        .insert((Position(end), Velocity(velocity)));
+    if struck.is_some() {
+        Met::Actor
+    } else if moved.moved.distance_squared(velocity) > 1.0e-9 {
+        Met::Block
+    } else {
+        Met::Nothing
+    }
+}
+
+/// How far along `way` from `from` a shot rocket meets the first living actor
+/// but its shooter, as a share of the way.
+fn first_met(world: &mut World, rocket: Entity, from: DVec3, way: DVec3) -> Option<f64> {
+    let shooter = world
+        .get::<ProjectileFlight>(rocket)
+        .and_then(|flight| flight.owner);
+    let mut players = world
+        .query_filtered::<(Entity, &Position, Option<&GameMode>), (With<Player>, Without<Dead>)>();
+    let mut mobs = world.query_filtered::<(Entity, &Position, &PhysicsBody), (With<MobKind>, With<Health>, Without<Dead>)>();
+    let world: &World = world;
+    let players = players
+        .iter(world)
+        .filter(|(player, _, mode)| {
+            Some(*player) != shooter && mode.is_none_or(GameMode::has_collision)
+        })
+        .map(|(_, eyes, _)| crate::server::game::player_box(eyes.0));
+    let mobs = mobs
+        .iter(world)
+        .filter(|(mob, ..)| Some(*mob) != shooter)
+        .map(|(_, feet, body)| Aabb::from_feet(feet.0, body.width, body.height));
+    players
+        .chain(mobs)
+        .filter_map(|aabb| segment_entry(&aabb.inflate(DVec3::splat(SHOT_REACH)), from, way))
+        .min_by(f64::total_cmp)
 }
 
 /// The rocket goes off: its event, its stars' sounds and damage, and it is
@@ -492,6 +621,10 @@ fn explode(world: &mut World, rocket: Entity) {
     send_actor_event(world, rocket, EnumsActorEvent::FireworksExplode, 0);
     let state = world.get::<Rocket>(rocket).cloned();
     let at = world.get::<Position>(rocket).map(|p| p.0);
+    let shooter = world
+        .get::<ProjectileFlight>(rocket)
+        .and_then(|flight| flight.owner)
+        .filter(|shooter| world.get_entity(*shooter).is_ok());
     world.despawn(rocket);
     let (Some(state), Some(at)) = (state, at) else {
         return;
@@ -509,15 +642,20 @@ fn explode(world: &mut World, rocket: Entity) {
     }
     if !state.stars.is_empty() {
         let damage = BLAST_DAMAGE + STAR_DAMAGE * state.stars.len() as f32;
-        hurt_around(world, at, state.rider, damage);
+        hurt_around(world, at, (state.rider, shooter), damage);
     }
 }
 
 /// The stars of a rocket at `at` hurt the player it is on in full and every
 /// living actor within [`BLAST_RADIUS`] that they see, by `damage` times the
 /// root of the share of the radius left (public reference, not measured on
-/// BDS).
-fn hurt_around(world: &mut World, at: DVec3, rider: Option<Entity>, damage: f32) {
+/// BDS). `shooter` is who shot it with a crossbow: the hits are theirs.
+fn hurt_around(
+    world: &mut World,
+    at: DVec3,
+    (rider, shooter): (Option<Entity>, Option<Entity>),
+    damage: f32,
+) {
     let mut hurt: Vec<(Entity, bool, f32)> = Vec::new();
     let mut reached = |world: &World, actor, player, feet: DVec3, height: f64| {
         let distance = feet.distance(at);
@@ -546,14 +684,16 @@ fn hurt_around(world: &mut World, at: DVec3, rider: Option<Entity>, damage: f32)
     for (mob, feet, body) in mobs.iter(world_ref) {
         reached(world_ref, mob, false, feet.0, body.height);
     }
-    // The rider answers for the rocket it rides.
-    hurt.retain(|(actor, ..)| rider.is_none_or(|rider| may_hurt(world, rider, *actor)));
+    // The rider answers for the rocket it rides, and a player for the one it shot.
+    let answers = rider.or(shooter);
+    hurt.retain(|(actor, ..)| answers.is_none_or(|by| by == *actor || may_hurt(world, by, *actor)));
     for (actor, player, damage) in hurt {
+        let attacker = shooter.filter(|shooter| *shooter != actor);
         let hit = Hit {
             damage,
             cause: ActorDamageCause::Fireworks,
-            attacker: None,
-            by_player: false,
+            attacker,
+            by_player: attacker.is_some_and(|by| world.get::<Player>(by).is_some()),
             knockback_from: (Some(actor) != rider).then_some(at),
             knockback_power: KnockbackPower::DEFAULT,
         };

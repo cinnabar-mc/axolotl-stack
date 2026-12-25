@@ -334,6 +334,11 @@ What `feat/blocks-rest` built after public references; every scene settles the `
   - Pitcher crops of every `growth`, both halves, on farmland, stone, grass and dirt, a neighbour changed on each side in turn: BDS dropped stage 2 on stone and stage 0 on grass and kept others.
   - A dispenser of shears at a sheep, a lamb, a shorn sheep, a mooshroom, a snow golem and a bogged, two of them at once; of glowstone at an anchor of each charge; of carved and lit pumpkins, heads and skulls over each golem body, over none, at a player and an armor stand: slots, sounds, `LevelEvent`, wear.
   - A cow and a player that burn walk into powder snow one and two deep, `mobgriefing` on and off: the tick the fire ends, the blocks, the sound.
+  - Large ferns and tall grass, 400 each, whose lower half water breaks, and 400 whose upper half does: the seeds of each.
+  - Border blocks: a member and an operator, survival and creative, a cow, a boat, an arrow, an item and a piston cross them at their height, 1, 10 and 100 above and below; the `LevelChunk` of a chunk with none, one and three columns of them, byte for byte.
+  - A geyser over magma and over lava under 1 to 6 blocks of water: the height each tick of a cow, an item, a boat and a player over it.
+  - A world of ours opened by BDS and by the client, whose chunks hold block actors with an id BDS does not know (`unastar:waits`) and known actors with a key it does not know, some of them beside blocks that have no actor: does it load, warn, keep or drop them, and does the block beside go on?
+  - A stop of the server in the 5th tick of a wooden and a stone button, a tilting leaf, frosted ice, a struck lightning rod and a cut tripwire: when each goes on.
   - Torches clicked under a block with a wall on the north, the south and on all sides, and at a top and a side that do not hold them.
   - Spawners set by `/setblock` and from a dungeon, for a zombie, a blaze and a silverfish, a player at 15, 16 and 17 blocks, in light 0, 7 and 15: the saved block actor, each wait, how many come and where, and when it stops.
   - Soul sand and magma set under and taken from under a column of 1, 8 and 30 blocks of water: which cells are bubbles in each tick.
@@ -502,7 +507,8 @@ What `feat/blocks-rest` built after public references; every scene settles the `
 
 - **Set up:** `technical.py` groups `villages`, `village_player`, `night`, `cure` and `trading` are there; the player must stay within 128 blocks, or nobody takes a job.
 - **Do:** a villager with a bed and a job site 15, 16, 17, 33 and 49 blocks away and 3 to 6 up or down; a job site without a bed; two villagers and one bed; a bed behind a wall. A village of two beds, then a third 32 and 33 blocks outside its bounds, and beds at 65, 80, 96 and 97: the saved `VILLAGE` records after each. 20 beds and 10 villagers: when and where golems come, with 7 and 8 working, one homeless.
-  A player who hits a villager 14 and 15 times. Two villagers with bread and 2, 3, 4 beds. A farmer's day. `UpdateTrade` when fresh, after 1, 8 and 16 uses, a restock, a cure, with Hero of the Village I and V; each refused trade. Generated villages: who lives there; cats; a trader and its llamas.
+  A player who hits a villager 14 and 15 times. Two villagers with bread and 2, 3, 4 beds. A farmer's day. `UpdateTrade` when fresh, after 1, 8 and 16 uses, a restock, a cure, with Hero of the Village I and V; each refused trade. Generated villages: who lives there; a trader and its llamas.
+  Cats: 4, 8, 20 and 24 owned beds, how many come, where and how often, with a tamed one in the village; a black cat at midnight. A tamed cat 5 and 14 blocks from its sleeping owner: its place, flags and yaw, through a skipped night and an owner that gets up early, 30 mornings for the present. A villager without work for a day; a librarian with a bookshelf 2 and 4 blocks away; one in the open at dusk and in rain; two children for a day; a golem's night among three places; a fox 20 blocks outside a village at night: positions each tick. Which sound each job site makes at work. Two villages that grow until their bounds meet, and the `VILLAGE` records then. A cure with traders 8, 16, 32 and 64 blocks away: their `UpdateTrade`. A villager's way across grass beside a path, and over or round one block.
 - **Record:** entities each tick, `UpdateTrade`, the village records.
 - **Do too:** a wandering trader (`minecraft:scheduled`) whose first llama a player tamed by riding it on its lead and gave a chest with 10 stone, the second as it came; `minecraft:start_despawn`, the player 30 blocks away: is the tamed one still there, on a lead or off it, does its chest or a lead drop; then the player 60 blocks away.
 - **Settles:** `villager_v2`, `iron_golem`, `mobs.villages`, `crafting.trading`; M8 of the technical list.
@@ -553,6 +559,14 @@ What `feat/blocks-rest` built after public references; every scene settles the `
   player record. What lies on the ground after lava, cactus and blast.
 - **Settles:** the four guesses in every `*bundle/bundle` row, `ContainerRegistryCleanupPacket`, and [decision 0143](../decisions/0143-name-a-bundles-container-by-its-stack-id.md).
 - **Client:** cannot name a dynamic container yet. The unmodified game through the relay can.
+
+### B14. Repeaters and comparators under a click
+
+- **Set up:** a repeater and a comparator on stone, each once in the open, once over a deny block and once inside a border; a jukebox with a disc.
+- **Do:** click each with an empty hand, with a stone and sneaking with a stone: in survival, in adventure mode, as a visitor and as an operator in creative. Click the jukebox with a stone.
+- **Record:** `repeater_delay` and `output_subtract_bit`, the sounds by name, whether the stone is placed, what the client is sent when it is refused.
+- **Settles:** the comparator's click (ours is the public reference), and who may turn either where nobody may build (`block_use.rs`: ours asks for doors and switches alone).
+- **Client:** can do it.
 
 ### B13. Vaults
 

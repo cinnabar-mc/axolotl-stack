@@ -875,7 +875,7 @@ fn placed_state(
             state = set(block, state, "facing_direction", StateValue::Int(facing));
         }
         // Command blocks turn like dispensers (Java's rule; no click of one is
-        // captured). A jigsaw does beside the player; near ones are not measured.
+        // captured). A jigsaw does (`block_surroundings.json`, `facing`).
         "minecraft:dispenser"
         | "minecraft:dropper"
         | "minecraft:barrel"

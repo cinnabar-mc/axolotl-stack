@@ -10,10 +10,11 @@ use zuri_nbt::{NBTTag, tag};
 use super::template::{StructureTemplate, VOID};
 use super::turn::Turn;
 use crate::entity::EntityRandom;
-use crate::entity::components::Position;
+use crate::entity::components::{DroppedItem, FallingBlock, Position};
 use crate::entity::mob::MobKind;
 use crate::entity::mob::persistence::{copy_record, spawn_copy};
 use crate::entity::mob::state::Dead;
+use crate::entity::xp_orb::XpOrb;
 use crate::registry::BlockRegistry;
 use crate::server::game::block_actors::{self, byte};
 use crate::server::game::block_update::world_changed;
@@ -39,8 +40,16 @@ pub(crate) struct Placement {
     pub seed: u64,
 }
 
+/// The actors a structure keeps.
+type Kept = Or<(
+    With<MobKind>,
+    With<DroppedItem>,
+    With<XpOrb>,
+    With<FallingBlock>,
+)>;
+
 /// The box of `size` from `min` on: its blocks, liquids and block actors as
-/// they are in the world (air where nothing is loaded), and the mobs whose
+/// they are in the world (air where nothing is loaded), and the actors whose
 /// feet are in it.
 pub(super) fn capture(
     world: &mut World,
@@ -90,20 +99,19 @@ pub(super) fn capture(
         }
     }
     if contents.actors {
-        let mut mobs =
-            world.query_filtered::<(Entity, &Position), (With<MobKind>, Without<Dead>)>();
-        let mut inside: Vec<Entity> = mobs
+        let mut actors = world.query_filtered::<(Entity, &Position), (Kept, Without<Dead>)>();
+        let mut inside: Vec<Entity> = actors
             .iter(world)
             .filter(|(_, position)| {
                 let at = position.0.floor();
                 at.cmpge(min.as_dvec3()).all() && at.cmple(max.as_dvec3()).all()
             })
-            .map(|(mob, _)| mob)
+            .map(|(actor, _)| actor)
             .collect();
         inside.sort_unstable();
         template.actors = inside
             .into_iter()
-            .filter_map(|mob| copy_record(world, mob))
+            .filter_map(|actor| copy_record(world, actor))
             .collect();
     }
     template
@@ -220,7 +228,7 @@ fn turned_actor(
     actor
 }
 
-/// New mobs like the saved ones, where the turned box puts them. One this
+/// New actors like the saved ones, where the turned box puts them. One this
 /// server cannot run is left out.
 fn place_actors(world: &mut World, template: &StructureTemplate, origin: IVec3, turn: Turn) {
     let floats = |record: &tag::Compound, name: &str| -> Vec<f64> {

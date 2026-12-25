@@ -1,6 +1,7 @@
 //! The goals of a trader: `minecraft:behavior.trade_interest`, which villagers
 //! have too (run by `mob::ai::interest`), and the wandering trader's
-//! `minecraft:behavior.drink_milk` (`mob::ai::potion`).
+//! `minecraft:behavior.drink_milk` (`mob::ai::potion`) and
+//! `minecraft:managed_wandering_trader`, the mark of one the world sent.
 
 use bevy_ecs::prelude::*;
 use unastar_data::actor_components::body;
@@ -39,6 +40,11 @@ pub struct DrinkMilkGoal {
     pub cooldown_ticks: u64,
 }
 
+/// `minecraft:managed_wandering_trader`: the world sent it, and sends no other
+/// meanwhile (`spawning::wanderer`).
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SentByTheWorld;
+
 fn ticks(seconds: f32) -> u32 {
     (seconds.max(0.0) * TICKS_PER_SECOND) as u32
 }
@@ -46,6 +52,7 @@ fn ticks(seconds: f32) -> u32 {
 pub fn register_component_kinds(
     builder: &mut ComponentKindsBuilder,
 ) -> Result<(), DefinitionError> {
+    insert_infallible(builder, |_: body::ManagedWanderingTrader| SentByTheWorld)?;
     insert_infallible(builder, |b: body::BehaviorTradeInterest| {
         TradeInterestGoal {
             priority: b.priority,

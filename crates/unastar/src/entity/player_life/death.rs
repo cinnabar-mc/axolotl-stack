@@ -130,6 +130,7 @@ pub(super) fn die(world: &mut World, player: Entity, cause: DeathCause) {
     if !rules.keep_inventory {
         drop_everything(world, player);
     }
+    crate::entity::effects::parting::died(world, player);
     super::actor_data::died(world, player);
     super::sleep::player_died(world, player);
     // With `doImmediateRespawn` on BDS still waits for the client's answer

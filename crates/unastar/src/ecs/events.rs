@@ -35,6 +35,11 @@ pub enum PluginAction {
     CloseForms {
         entity: Entity,
     },
+    /// Shown when the plugin's call returned (`server::game::shown`).
+    Show {
+        entity: Entity,
+        show: crate::server::game::shown::Show,
+    },
 }
 
 impl PluginAction {
@@ -46,7 +51,8 @@ impl PluginAction {
             | Self::GiveItem { entity, .. }
             | Self::Kick { entity, .. }
             | Self::ShowForm { entity, .. }
-            | Self::CloseForms { entity } => Some(entity),
+            | Self::CloseForms { entity }
+            | Self::Show { entity, .. } => Some(entity),
             Self::SetBlock { .. } => None,
         }
     }

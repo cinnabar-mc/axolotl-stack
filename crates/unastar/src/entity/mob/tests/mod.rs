@@ -39,7 +39,7 @@
 //! what mobs take and hold while it changes hands ([`items_kept`]), and
 //! shared behaviour checked mob by mob for every spawnable mob that uses it
 //! ([`facets`], [`spawnable_facets`], [`wild_facets`], [`shore_facets`],
-//! [`pack_facets`], [`mob_facets`], [`shared_facets`]).
+//! [`pack_facets`], [`mob_facets`], [`shared_facets`], [`row_facets`]).
 
 mod allay;
 mod anger;
@@ -95,6 +95,7 @@ mod raiders;
 mod raids;
 mod ravager;
 mod riding;
+mod row_facets;
 mod sculk;
 mod sensors;
 mod shared_facets;
@@ -117,6 +118,7 @@ mod trading;
 mod vehicles;
 mod vex;
 mod village_life;
+mod village_walks;
 mod villager;
 mod wanderer;
 mod warden;

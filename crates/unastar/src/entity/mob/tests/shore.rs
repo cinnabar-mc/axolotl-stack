@@ -190,19 +190,27 @@ fn shore_animal_add_actors_match_the_native_summons() {
 // ----- the shore -----
 
 /// `move_to_water`, `movement.amphibious`, `navigation.generic`: a dolphin,
-/// an axolotl and a turtle on land look for water and get into it, the wide
-/// turtle over the bank's edge too. Without the goal a turtle stays dry.
+/// an axolotl, a turtle and a pregnant frog on land look for water and get into
+/// it, the wide turtle over the bank's edge too. Without the goal a turtle stays dry.
 #[test]
 fn stranded_animals_go_back_to_the_water() {
     for (identifier, looks) in [
         (DOLPHIN, true),
         (AXOLOTL, true),
         (TURTLE, true),
+        (FROG, true),
         (TURTLE, false),
     ] {
         let mut a = beach(2);
         let mob = a.adult(identifier, ASHORE);
         calm(&mut a, mob);
+        if identifier == FROG {
+            // Only a pregnant one looks for water, beside its spot for the spawn.
+            add_group(&mut a, mob, "pregnant");
+            a.world()
+                .entity_mut(mob)
+                .remove::<(LayEggGoal, CroakGoal)>();
+        }
         if !looks {
             a.world().entity_mut(mob).remove::<MoveToWaterGoal>();
         }

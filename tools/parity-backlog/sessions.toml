@@ -48,6 +48,12 @@ work = 5
 ask = ["^items:.*bundle/bundle \\|", "ContainerRegistryCleanupPacket"]
 
 [[session]]
+id = "B14"
+title = "Repeaters and comparators under a click"
+work = 1
+ask = ["^blocks:minecraft:(un)?powered_comparator \\|"]
+
+[[session]]
 id = "B13"
 title = "Vaults"
 work = 1
@@ -109,7 +115,8 @@ gaps = ["only clicks on stone are captured", "which way a click turns it", "plac
 id = "B3"
 title = "Break every block"
 work = 1
-ask = ["drop sweep", "only a pickaxe breaks it into bricks", "the other half goes with a broken one", "gives a pickaxe experience"]
+ask = [
+  "^blocks:minecraft:(pumpkin|large_fern) \\|","drop sweep", "only a pickaxe breaks it into bricks", "the other half goes with a broken one", "gives a pickaxe experience"]
 recheck = ["^blocks:", "^items:.*/(durability|cooldown)$"]
 
 [[session]]

@@ -177,6 +177,12 @@ fn is_iron(entry: &BlockEntry) -> bool {
     entry.string_id.starts_with("minecraft:iron_")
 }
 
+/// The ticks until the button `state` of `entry` pops up, if it is pressed.
+pub(super) fn button_wait(entry: &BlockEntry, state: u32) -> Option<u64> {
+    (entry.string_id.ends_with("_button") && byte(entry, state, "button_pressed_bit") == Some(true))
+        .then(|| button_ticks(entry))
+}
+
 /// Ticks a pressed button stays down: wooden buttons 30, stone ones 20.
 fn button_ticks(entry: &BlockEntry) -> u64 {
     match entry.string_id.as_str() {
@@ -386,7 +392,11 @@ pub(crate) fn used(world: &mut World, player: Entity, pos: IVec3) -> Option<bool
         // 1.26.51 `flint_and_steel_on_candle_cake`,
         // `data/measured/candles/candles_lit.json`); on a plain cake they
         // are not measured.
-        if entry.block_id() != BlockId::CAKE && held.as_deref().is_some_and(is_fire_starter) {
+        let fire_aspect = super::item_use::held(world, player)
+            .is_some_and(|(_, stack)| super::item_use::on_block::has_fire_aspect(&stack));
+        if entry.block_id() != BlockId::CAKE
+            && (fire_aspect || held.as_deref().is_some_and(is_fire_starter))
+        {
             return None;
         }
         if can_eat_cake(world, player) {

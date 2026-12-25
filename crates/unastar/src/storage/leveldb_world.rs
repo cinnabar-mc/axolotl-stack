@@ -5,10 +5,12 @@
 use async_trait::async_trait;
 use bleveldb::options::Compression;
 use bleveldb::{DB, Options, ReadOptions, WriteBatch};
+use std::ops::Range;
 use std::path::Path;
 use std::sync::Arc;
 use tokio::task;
 
+use crate::dimension::{Dimension, DimensionRules};
 use crate::storage::keys;
 use crate::storage::leveldb::Database;
 use crate::storage::provider::{
@@ -59,6 +61,14 @@ impl LevelDBWorldProvider {
             .await
             .map_err(|e| StorageError::Database(format!("Join error: {e}")))?
     }
+}
+
+/// The height of the dimension with the key id `dim`, whose sections a column's
+/// Data3D has.
+fn height_of(dim: i32) -> Range<i32> {
+    Dimension::try_from(dim).map_or(Chunk::STORAGE, |dimension| {
+        DimensionRules::vanilla(dimension).build
+    })
 }
 
 #[async_trait]
@@ -117,7 +127,7 @@ impl WorldProvider for LevelDBWorldProvider {
                                 )
                             })
                         } else {
-                            chunk.decode_biomes_disk(&data)
+                            chunk.decode_biomes_disk_of(&data, &height_of(dim))
                         };
                         decoded.map_err(|e| {
                             StorageError::Deserialization(format!(
@@ -203,7 +213,7 @@ impl WorldProvider for LevelDBWorldProvider {
         let finalisation_key = keys::finalisation_key(pos, dim);
 
         // Encode chunk data
-        let biome_data = col.chunk.encode_biomes_disk();
+        let biome_data = col.chunk.encode_biomes_disk_of(&height_of(dim));
         let biome_key = keys::biome_key(pos, dim);
         let block_entities_key = keys::block_entities_key(pos, dim);
         let actor_digest_key = keys::entity_ids_key(pos, dim);

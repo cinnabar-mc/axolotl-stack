@@ -1,6 +1,8 @@
 //! The circuit in the live world: block writes note outside changes, and an
 //! exclusive system steps the circuit once per game tick.
 
+use std::collections::HashSet;
+
 use bevy_ecs::prelude::*;
 use glam::{IVec3, Vec3};
 use zuri_nbt::tag;
@@ -9,13 +11,14 @@ use super::kinds::{Kind, Table};
 use super::pistons::Unfinished;
 use super::plates::{Plates, Presser};
 use super::power::{self, View};
-use super::{Circuit, Redstone, tripwire};
+use super::{Circuit, PowerSource, Redstone, tripwire};
 use crate::entity::systems::BlockSource;
 use crate::registry::BlockRegistry;
 use crate::registry::block::{BlockEntry, BlockId};
 use crate::server::game::block_update::support::Face;
 use crate::server::game::blocks::together::{apart, in_order, tell};
 use crate::server::game::types::BlockRegistryResource;
+use crate::server::game::waits::{Wait, Waiting};
 use crate::world::ecs::ChunkData;
 
 /// The live world as a circuit: reads and writes go through the chunk store
@@ -86,6 +89,18 @@ pub(crate) fn strength_at(world: &World, pos: IVec3) -> u8 {
     power::settled(&view, pos)
 }
 
+impl PowerSource for World {
+    fn sensor_power(&self, pos: IVec3) -> u8 {
+        crate::server::game::sculk::power(self, pos)
+    }
+}
+
+impl PowerSource for Live<'_> {
+    fn sensor_power(&self, pos: IVec3) -> u8 {
+        self.0.sensor_power(pos)
+    }
+}
+
 impl Circuit for Live<'_> {
     fn write(&mut self, pos: IVec3, state: u32) {
         crate::server::game::blocks::write_circuit_block(self.0, pos, state);
@@ -102,10 +117,6 @@ impl Circuit for Live<'_> {
             .or_else(|| crate::server::game::operator_blocks::comparator_signal(self.0, pos))
             .or_else(|| crate::server::game::containers::carried_signal(self.0, pos))
             .or_else(|| crate::server::game::sculk::comparator_signal(self.0, pos))
-    }
-
-    fn sensor_power(&self, pos: IVec3) -> u8 {
-        crate::server::game::sculk::power(self.0, pos)
     }
 
     fn head(&mut self, pos: IVec3, powered: bool) {
@@ -221,32 +232,84 @@ impl Circuit for Live<'_> {
     }
 }
 
-/// The piston moves chunks were saved in the middle of, from their loading to the
-/// next step.
+/// What chunks were saved in the middle of, from their loading to the next step.
 #[derive(Resource, Default)]
-struct UnfinishedMoves(Vec<Unfinished>);
+struct UnfinishedMoves {
+    moves: Vec<Unfinished>,
+    /// The parts of circuits in those chunks.
+    parts: Vec<IVec3>,
+    /// What their circuits waited for.
+    waiting: Vec<Waiting>,
+    /// A chunk loaded, be there a circuit in it or a chest that one next door reads.
+    loaded: bool,
+    /// Chunks that were unloaded.
+    gone: HashSet<(i32, i32)>,
+}
 
 /// Finish the piston moves of saved chunks when they load.
 pub(crate) fn install(world: &mut World) {
     world.init_resource::<UnfinishedMoves>();
     world.add_observer(find_unfinished);
+    world.add_observer(note_unloaded);
 }
 
-/// Observer: the piston moves that a loaded chunk was saved in the middle of.
+/// Observer: a chunk that unloads takes its part of the circuits along.
+fn note_unloaded(
+    removed: On<Remove, ChunkData>,
+    chunks: Query<&ChunkData>,
+    mut moves: ResMut<UnfinishedMoves>,
+) {
+    if let Ok(chunk) = chunks.get(removed.entity) {
+        moves.gone.insert((chunk.inner.x, chunk.inner.z));
+    }
+}
+
+/// What of the circuits is saved with their chunks (`crate::server::game::waits`).
+pub(crate) fn left(world: &World) -> Vec<Waiting> {
+    world
+        .get_resource::<Redstone>()
+        .map_or_else(Vec::new, |redstone| redstone.left(world))
+}
+
+/// Give the next step what was saved of the circuits in a chunk that loaded.
+pub(crate) fn resume(world: &mut World, waiting: &[Waiting]) {
+    if let Some(mut moves) = world.get_resource_mut::<UnfinishedMoves>() {
+        let ours = |wait: Wait| {
+            matches!(
+                wait,
+                Wait::PulseOn | Wait::PulseOff | Wait::Output | Wait::Power
+            )
+        };
+        moves
+            .waiting
+            .extend(waiting.iter().filter(|(_, wait, _)| ours(*wait)));
+    }
+}
+
+/// Observer: the piston moves that a loaded chunk was saved in the middle of, and
+/// the circuits in it.
 fn find_unfinished(
     added: On<Add, ChunkData>,
     chunks: Query<&ChunkData>,
     blocks: Option<Res<BlockRegistryResource>>,
+    table: Option<Res<super::CircuitTable>>,
     mut moves: ResMut<UnfinishedMoves>,
 ) {
     let (Ok(chunk), Some(blocks)) = (chunks.get(added.entity), blocks) else {
         return;
     };
+    moves.loaded = true;
     for actor in chunk.inner.block_entities() {
         let pos = IVec3::from_array(actor.position());
         if let Some(Ok(actor)) = actor.bedrock_compound() {
-            moves.0.extend(Unfinished::read(&blocks.0, pos, &actor));
+            moves.moves.extend(Unfinished::read(&blocks.0, pos, &actor));
         }
+    }
+    if let Some(table) = table {
+        chunk.inner.for_each_block(
+            |state| table.0.get(state).kind.wakes_circuit(),
+            |pos, _| moves.parts.push(pos),
+        );
     }
 }
 
@@ -349,10 +412,25 @@ fn step_circuit(world: &mut World) {
         return;
     }
     if let Some(mut moves) = world.get_resource_mut::<UnfinishedMoves>()
-        && !moves.0.is_empty()
+        && (moves.loaded || !moves.gone.is_empty())
     {
-        let moves = std::mem::take(&mut moves.0);
-        world.resource_mut::<Redstone>().finish_moves(moves);
+        let UnfinishedMoves {
+            moves,
+            mut parts,
+            waiting,
+            loaded: _,
+            gone,
+        } = std::mem::take(&mut *moves);
+        world.resource_scope(|world, mut redstone: Mut<Redstone>| {
+            if !gone.is_empty() {
+                redstone.forget(&gone);
+            }
+            let news = waiting.iter().filter(|(_, wait, _)| *wait == Wait::Power);
+            parts.extend(news.map(|(pos, ..)| *pos));
+            redstone.finish_moves(moves);
+            redstone.resume(&*world, &waiting);
+            redstone.go_on(&mut Live(world), parts);
+        });
     }
     // The block updates of the circuit's changes of the last tick run now,
     // as outside changes (a dust on a trapdoor the circuit opened pops).

@@ -822,10 +822,13 @@ impl Request<'_, '_> {
             }
             Action::CraftRecipeAutoActionData(craft) if self.is_trading() => {
                 self.crafted = true;
-                self.craft_trade(
-                    craft.recipe_net_id.raw_id,
-                    u32::from(craft.numberofrequestedcrafts),
-                )
+                let times = u32::from(craft.numberofrequestedcrafts);
+                if times > 1 {
+                    // BDS 1.26.51 sells several at once from the slots only.
+                    Err(Status::Consumedtoomuchfromslot)
+                } else {
+                    self.craft_trade(craft.recipe_net_id.raw_id, times)
+                }
             }
             Action::CraftRecipeAutoActionData(craft) => {
                 self.crafted = true;
