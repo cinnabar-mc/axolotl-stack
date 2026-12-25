@@ -13,7 +13,9 @@ use unastar_data::actor_components::body::ActorDamageCause as Cause;
 use super::environment::set_layers;
 use super::facets::{Arena, SURFACE, block, floor};
 use super::hostile::{assert_add_actor_matches, native};
-use crate::entity::components::{GameMode, MainInventory, OnGround, Rotation, Velocity};
+use crate::entity::components::{
+    GameMode, MainInventory, OnGround, PlayerState, Rotation, Velocity,
+};
 use crate::entity::definition::apply_pending_definitions;
 use crate::entity::definition::flags::ActorFlags;
 use crate::entity::definition::metadata::EntityMetadata;
@@ -42,6 +44,7 @@ const COMMAND_CART: &str = "minecraft:command_block_minecart";
 const RAIL: &str = "minecraft:rail";
 const POWERED: &str = "minecraft:golden_rail";
 const ACTIVATOR: &str = "minecraft:activator_rail";
+const CARTS: [&str; 3] = [CART, TNT_CART, COMMAND_CART];
 /// The height of a cart on a flat rail on the floor.
 const ON_RAIL: f64 = SURFACE + 1.0 / 16.0;
 
@@ -193,6 +196,8 @@ fn vehicles_fall_as_on_bds() {
     for (trial, identifier, column) in [
         ("minecart|fall-32|natural", CART, false),
         ("minecart|rest-fall|natural", CART, true),
+        // BDS's was a plain minecart; the others fall by the same rule.
+        ("minecart|rest-fall|natural", COMMAND_CART, true),
         ("boat|rest-fall|natural", BOAT, true),
     ] {
         // BDS's floor was at y -60.
@@ -307,36 +312,38 @@ fn a_cart_rolls_down_a_slope_and_climbs_one() {
 
 #[test]
 fn powered_rails_speed_carts_up_to_their_top_speed_and_stop_them() {
-    // Its definition authors no `max_speed`: the published 0.4.
+    // Their definitions author no `max_speed`: the published 0.4.
     const TOP: f64 = 0.4;
-    let mut a = world_of(6);
-    track(&mut a, POWERED, true);
-    let cart = a.adult(CART, DVec3::new(2.5, ON_RAIL, 8.5));
-    set_velocity(&mut a, cart, DVec3::X * 0.05);
-    let mut fastest: f64 = 0.0;
-    for _ in 0..20 {
-        let before = a.feet(cart).x;
-        a.ticks(1);
-        fastest = fastest.max(a.feet(cart).x - before);
+    for identifier in CARTS {
+        let mut a = world_of(6);
+        track(&mut a, POWERED, true);
+        let cart = a.adult(identifier, DVec3::new(2.5, ON_RAIL, 8.5));
+        set_velocity(&mut a, cart, DVec3::X * 0.05);
+        let mut fastest: f64 = 0.0;
+        for _ in 0..20 {
+            let before = a.feet(cart).x;
+            a.ticks(1);
+            fastest = fastest.max(a.feet(cart).x - before);
+        }
+        assert!((fastest - TOP).abs() < 1e-6, "{identifier}: {fastest}");
+
+        let mut a = world_of(7);
+        track(&mut a, POWERED, false);
+        let cart = a.adult(identifier, DVec3::new(2.5, ON_RAIL, 8.5));
+        set_velocity(&mut a, cart, DVec3::X * TOP);
+        a.ticks(10);
+        assert_eq!(velocity(&mut a, cart), DVec3::ZERO, "{identifier}");
+        let rest = a.feet(cart);
+        assert!(rest.x < 4.0, "{identifier}: {rest}");
+
+        // From rest it is sent away from the block its rail ends at.
+        let mut a = world_of(8);
+        track(&mut a, POWERED, true);
+        a.set_block(IVec3::new(1, 64, 8), "minecraft:stone");
+        let cart = a.adult(identifier, DVec3::new(2.5, ON_RAIL, 8.5));
+        a.ticks(10);
+        assert!(a.feet(cart).x > 3.0, "{identifier}");
     }
-    assert!((fastest - TOP).abs() < 1e-6, "{fastest}");
-
-    let mut a = world_of(7);
-    track(&mut a, POWERED, false);
-    let cart = a.adult(CART, DVec3::new(2.5, ON_RAIL, 8.5));
-    set_velocity(&mut a, cart, DVec3::X * TOP);
-    a.ticks(10);
-    assert_eq!(velocity(&mut a, cart), DVec3::ZERO);
-    let rest = a.feet(cart);
-    assert!(rest.x < 4.0, "{rest}");
-
-    // From rest it is sent away from the block its rail ends at.
-    let mut a = world_of(8);
-    track(&mut a, POWERED, true);
-    a.set_block(IVec3::new(1, 64, 8), "minecraft:stone");
-    let cart = a.adult(CART, DVec3::new(2.5, ON_RAIL, 8.5));
-    a.ticks(10);
-    assert!(a.feet(cart).x > 3.0);
 }
 
 #[test]
@@ -542,17 +549,25 @@ fn a_boat_is_placed_and_broken_as_the_wood_it_is() {
 
 #[test]
 fn a_minecart_is_placed_on_rails_only() {
-    let mut a = world_of(21);
-    a.move_player(DVec3::new(5.5, SURFACE, 5.5));
-    click(&mut a, IVec3::new(7, 63, 8), CART);
-    assert!(actors(&mut a).is_empty());
-    assert_eq!(held(&mut a), 2);
-    rail(&mut a, IVec3::new(7, 64, 8), RAIL, EAST_WEST, false);
-    click(&mut a, IVec3::new(7, 64, 8), CART);
-    let placed = actors(&mut a);
-    assert_eq!(placed.len(), 1);
-    assert_eq!(held(&mut a), 1);
-    assert!(a.feet(placed[0]).distance(DVec3::new(7.5, ON_RAIL, 8.5)) < 1e-6);
+    for cart in CARTS {
+        let mut a = world_of(21);
+        a.move_player(DVec3::new(5.5, SURFACE, 5.5));
+        click(&mut a, IVec3::new(7, 63, 8), cart);
+        assert!(actors(&mut a).is_empty(), "{cart}");
+        assert_eq!(held(&mut a), 2);
+        rail(&mut a, IVec3::new(7, 64, 8), RAIL, EAST_WEST, false);
+        click(&mut a, IVec3::new(7, 64, 8), cart);
+        let placed = actors(&mut a);
+        assert_eq!(placed.len(), 1, "{cart}");
+        let kind = a.world().get::<MobKind>(placed[0]).unwrap();
+        assert_eq!(&*kind.0.identifier, cart);
+        assert_eq!(held(&mut a), 1);
+        let feet = a.feet(placed[0]);
+        assert!(
+            feet.distance(DVec3::new(7.5, ON_RAIL, 8.5)) < 1e-6,
+            "{feet}"
+        );
+    }
 }
 
 /// Hits add up, wear off, and leave one item, or none in creative.
@@ -666,24 +681,44 @@ fn mobs_get_into_a_boat_and_sit_as_what_they_are() {
 
 #[test]
 fn carts_and_players_push_a_cart_along_its_rails() {
-    let mut a = world_of(26);
-    track(&mut a, RAIL, false);
-    let still_cart = a.adult(CART, DVec3::new(6.5, ON_RAIL, 8.5));
-    let moving = a.adult(CART, DVec3::new(3.5, ON_RAIL, 8.5));
-    set_velocity(&mut a, moving, DVec3::X * 0.4);
-    a.ticks(40);
-    let (pushed, pusher) = (a.feet(still_cart), a.feet(moving));
-    assert!(pushed.x > 6.6, "{pushed}");
-    assert!(pusher.x < pushed.x, "{pusher} went through {pushed}");
-    assert_eq!(pushed.z, 8.5);
+    for identifier in CARTS {
+        let mut a = world_of(26);
+        track(&mut a, RAIL, false);
+        let resting = a.adult(identifier, DVec3::new(6.5, ON_RAIL, 8.5));
+        let moving = a.adult(CART, DVec3::new(3.5, ON_RAIL, 8.5));
+        set_velocity(&mut a, moving, DVec3::X * 0.4);
+        a.ticks(40);
+        let (pushed, pusher) = (a.feet(resting), a.feet(moving));
+        assert!(pushed.x > 6.6, "{identifier}: {pushed}");
+        assert!(pusher.x < pushed.x, "{pusher} went through {pushed}");
+        assert_eq!(pushed.z, 8.5);
 
-    let mut a = world_of(27);
-    track(&mut a, RAIL, false);
-    let cart = a.adult(CART, DVec3::new(6.5, ON_RAIL, 8.5));
-    a.move_player(DVec3::new(5.8, SURFACE, 8.5));
-    a.ticks(20);
-    let feet = a.feet(cart);
-    assert!(feet.x > 6.6 && feet.z == 8.5, "{feet}");
+        let mut a = world_of(27);
+        track(&mut a, RAIL, false);
+        let cart = a.adult(identifier, DVec3::new(6.5, ON_RAIL, 8.5));
+        a.move_player(DVec3::new(5.8, SURFACE, 8.5));
+        a.ticks(20);
+        let feet = a.feet(cart);
+        assert!(feet.x > 6.6 && feet.z == 8.5, "{identifier}: {feet}");
+    }
+}
+
+/// A sneaking player does not push a boat (its `legacy_boat` preset).
+#[test]
+fn a_player_pushes_a_boat_unless_it_sneaks() {
+    for sneaking in [false, true] {
+        let mut a = world_of(34);
+        let boat = a.adult(BOAT, DVec3::new(8.5, SURFACE, 8.5));
+        a.move_player(DVec3::new(8.5, SURFACE, 7.6));
+        let player = a.player;
+        a.world().entity_mut(player).insert(PlayerState {
+            sneaking,
+            ..Default::default()
+        });
+        a.ticks(10);
+        let feet = a.feet(boat);
+        assert_eq!(feet.z > 8.55, !sneaking, "sneaking {sneaking}: {feet}");
+    }
 }
 
 /// A saved boat comes back as the same wood, with its rider; a boat and its

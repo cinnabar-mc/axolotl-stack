@@ -150,7 +150,7 @@ impl Hull<'_> {
     }
 
     /// The vertical speed after a tick that ended at `feet` with `speed`.
-    fn sink(&self, blocks: &impl LayeredBlocks, feet: DVec3, speed: f64) -> f64 {
+    pub fn sink(&self, blocks: &impl LayeredBlocks, feet: DVec3, speed: f64) -> f64 {
         let medium = self.medium(blocks, feet, false);
         match (medium.surface, self.buoyant) {
             (Some(surface), Some(buoyant)) => {
@@ -194,11 +194,6 @@ impl Hull<'_> {
         let (mut to, _) = self.slide(blocks, Motion { yaw, ..from }, by);
         to.velocity.y = self.sink(blocks, to.feet, to.velocity.y);
         to
-    }
-
-    /// [`Self::sink`] for the judge (`super::steer`).
-    pub fn next_fall(&self, blocks: &impl LayeredBlocks, feet: DVec3, speed: f64) -> f64 {
-        self.sink(blocks, feet, speed)
     }
 }
 

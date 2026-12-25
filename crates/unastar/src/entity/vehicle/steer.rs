@@ -275,7 +275,7 @@ fn judge(
     }
     to.velocity = moved;
     let speed = if to.on_ground { 0.0 } else { falls };
-    to.velocity.y = hull.next_fall(blocks, to.feet, speed);
+    to.velocity.y = hull.sink(blocks, to.feet, speed);
     helm.speed = across.min(bound);
     helm.glide = medium.glide;
     Some(to)
