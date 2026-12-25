@@ -303,11 +303,10 @@ bundle with their velocity.
   forgets its thrower at both. `Projectile` and `ProjectileFlight` keep the thrower's unique id and find the actor when
   they need it, a player with `OnlinePlayers::find`. That id is the one the player is saved under (`PlayerUniqueId`), not
   the id on the wire, which comes from the session and is another one after a rejoin.
-- **A pearl that lands while its thrower is in another dimension** calls `travel::begin(thrower, here, Arrival::At)`, the
-  call `/tp` across uses, or does nothing: whichever BDS does (Q7b). Nothing else in the design depends on the answer.
-- **Pearls that wait** (held up by a bubble column until a trapdoor closes) need three things the server lacks: bubble
-  columns that lift projectiles, a pearl that is saved with its chunk instead of dropped when the chunk unloads (today's
-  rule is ours, provisional), and the thrower as an id. What BDS does after an unload, a rejoin and a death is Q7b.
+- **A pearl that lands while its thrower is in another dimension** does nothing (Q7b, measured).
+- **Pearls that wait** (held up by a bubble column until a trapdoor closes) need three things: bubble
+  columns that lift projectiles, a pearl that keeps its chunk in memory and is saved with it, and the thrower as an id
+  (`Pearl`). What BDS does after an unload, a rejoin and a death is Q7b.
 - Limits: one pull per player and tick; a pearl never starts a second travel; `Arriving` protects as in every travel.
 
 ### 7. When something goes wrong

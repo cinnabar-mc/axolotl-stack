@@ -6,11 +6,17 @@
 //! is in no world or in two. What its client is told, in BDS's order, and what
 //! holds until the client has answered, is in [`exchange`].
 //!
+//! Everything but players goes through nether portals only ([`send_through`],
+//! [`actor`]), by the same wait and the same step.
+//!
 //! Everything may still go wrong before that step: the player disconnects,
 //! dies or the terrain cannot be read. Then it simply has not left.
 
+mod actor;
 pub mod exchange;
 mod player;
+
+pub(super) use actor::may_go;
 
 #[cfg(test)]
 pub(super) use player::{CARRIED, LEFT_BEHIND};
@@ -23,6 +29,7 @@ use glam::{DVec3, IVec3};
 use jolyne::valentine::McpePacket;
 
 use super::portal::link::{self, Passage};
+use super::portal::passers::CameThrough;
 use super::{ActorRef, Dimension, home, runs, within, worlds};
 use crate::ecs::resources::TickCounter;
 use crate::entity::components::Player;
@@ -35,6 +42,10 @@ const LOADING_TICKS: u64 = 400;
 
 /// How many change dimension in one tick at most; the others wait.
 const MOVES_PER_TICK: usize = 64;
+
+/// How many that are no players a tick looks at the destination of; the others
+/// wait for those before them.
+const ACTORS_ASKED_PER_TICK: usize = 1024;
 
 /// Wants to leave its dimension, and waits for the destination.
 #[derive(Component, Debug)]
@@ -105,6 +116,19 @@ pub fn begin(
     Ok(())
 }
 
+/// [`begin`] for `actor`, which is no player, stands in a portal and
+/// [`may_go`]. Nothing is built for it: a portal that is gone when it is its
+/// turn keeps it here.
+pub(super) fn send_through(world: &mut World, actor: Entity, to: Dimension, passage: Passage) {
+    let since = world.resource::<TickCounter>().current;
+    world.entity_mut(actor).insert(Departing {
+        to,
+        arrival: Arrival::NetherPortal(passage),
+        since,
+        afterwards: Vec::new(),
+    });
+}
+
 /// Sends `packet` to a departing `player` after it left, as BDS sends the
 /// message of the `/tp` that moved it.
 pub fn send_afterwards(world: &mut World, player: Entity, packet: McpePacket) {
@@ -123,10 +147,17 @@ pub fn respawn_dimension(world: &World) -> Dimension {
 /// plugins had the tick's events: those still name the actor in its old world.
 ///
 /// However many wait, it enters each destination once a tick to ask for their
-/// columns, and nothing when nobody does. Who goes costs two more switches.
+/// columns, and nothing when nobody does. A player who goes costs two more
+/// switches; the others go together. Players go first, so that no farm of
+/// items holds them up.
 pub fn run(world: &mut World) {
     let mut waiting = waiting(world);
-    waiting.sort_by_key(|one| (one.since, one.actor.dimension(), one.actor.entity()));
+    waiting.sort_by_key(|one| {
+        let (dimension, actor) = (one.actor.dimension(), one.actor.entity());
+        (!one.player, one.since, dimension, actor)
+    });
+    let players = waiting.iter().take_while(|one| one.player).count();
+    waiting.truncate(players + ACTORS_ASKED_PER_TICK);
     for to in Dimension::ALL {
         if !waiting.iter().any(|one| one.to == to) {
             continue;
@@ -148,15 +179,37 @@ pub fn run(world: &mut World) {
         });
     }
     let (mut moves, mut built) = (0, false);
+    let mut going = Vec::new();
     for one in waiting {
         match one.verdict() {
             Verdict::Wait => {}
             Verdict::Stay => {
-                if let Some(mut player) = one.actor.get_mut(world) {
-                    player.remove::<Departing>();
+                if let Some(mut actor) = one.actor.get_mut(world) {
+                    actor.remove::<Departing>();
+                    if !one.player {
+                        // It asks again, but not in every tick.
+                        actor.insert(CameThrough {
+                            inside: false,
+                            ..CameThrough::NOW
+                        });
+                    }
                 }
             }
             Verdict::Go if moves == MOVES_PER_TICK => {}
+            Verdict::Go if !one.player => {
+                if let Arrival::NetherPortal(passage) = one.arrival
+                    && !link::builds(world, one.to, &passage)
+                {
+                    moves += 1;
+                    going.push(actor::Going {
+                        actor: one.actor,
+                        to: one.to,
+                        passage,
+                    });
+                } else if let Some(mut actor) = one.actor.get_mut(world) {
+                    actor.remove::<Departing>();
+                }
+            }
             Verdict::Go => {
                 // To find room for a portal reads some 200,000 blocks.
                 if let Arrival::NetherPortal(passage) = &one.arrival
@@ -171,11 +224,13 @@ pub fn run(world: &mut World) {
             }
         }
     }
+    actor::cross(world, &going);
 }
 
 /// One that waits for its destination.
 struct Waiting {
     actor: ActorRef,
+    player: bool,
     to: Dimension,
     arrival: Arrival,
     since: u64,
@@ -205,8 +260,8 @@ impl Waiting {
             // It cannot stay dead: the respawn copes with what is missing.
             (_, Arrival::Respawn) => Verdict::Go,
             (_, arrival) => {
-                let to = self.to;
-                tracing::warn!(%to, ?arrival, "The destination of a player did not load; it stays");
+                let (to, player) = (self.to, self.player);
+                tracing::warn!(%to, ?arrival, player, "A destination did not load; who waits stays");
                 Verdict::Stay
             }
         }
@@ -235,6 +290,7 @@ fn waiting(world: &World) -> Vec<Waiting> {
             };
             all.push(Waiting {
                 actor: ActorRef::of(here, actor),
+                player: here.get::<Player>(actor).is_some(),
                 to: departing.to,
                 arrival: departing.arrival,
                 since: departing.since,

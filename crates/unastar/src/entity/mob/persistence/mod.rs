@@ -39,6 +39,9 @@
 //! | `ShowBottom` | Byte | the foot of an end crystal shows |
 //! | `Tags` | List of String | the `/tag` tags in the order they were added, when any |
 //! | `AttachFace` | Byte | the side a shulker's holder is on (0 down, 1 up, 2 north, 3 south, 4 west, 5 east) |
+//! | `OwnerNew`, `OwnerID` | Long, Long | of a pearl: who threw it, by the player's unique id ([`crate::entity::projectile::pearl`]) |
+//! | `PortalCooldown` | Int | ticks until a portal takes it again, for one that came through |
+//! | `DimensionId` | Int | the dimension it is in. Our name: a chunk of the one it left may still list it after a crash, and then leaves it alone |
 //!
 //! The record of a boat, a minecart, an end crystal or a shulker keeps every
 //! other tag it was loaded with ([`save::KeptTags`]), such as a command block
@@ -70,6 +73,7 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::world::DeferredWorld;
 
 pub(crate) use bucketed::{bucket_record, release_bucketed, release_housed, whole_record};
+use load::restore_stored;
 pub use load::{ActorDecodeError, RestoreError, restore_mob};
 use save::encode_mob;
 
@@ -80,10 +84,12 @@ use crate::entity::mob::gear::inventory::MobInventory;
 use crate::entity::mob::gear::{MobEquipment, PendingEquip};
 use crate::entity::mob::leash::knot::LeashKnot;
 use crate::entity::mob::state::Dead;
+use crate::entity::projectile::pearl::Pearl;
 use crate::storage::{ChunkColumn, StoredActor};
 use crate::world::ChunkPos;
 use crate::world::ecs::{
-    ChunkActorStore, ChunkData, ChunkPosition, ChunkStateFlags, PendingActorRestore, SaveInFlight,
+    ChunkActorStore, ChunkData, ChunkManager, ChunkPosition, ChunkStateFlags, PendingActorRestore,
+    SaveInFlight,
 };
 
 pub(super) const HEALTH_ATTRIBUTE: &str = "minecraft:health";
@@ -94,6 +100,9 @@ pub(super) const FOLLOW_RANGE_ATTRIBUTE: &str = "minecraft:follow_range";
 /// zombie, and for its follow-range bonus:
 /// `testdata/bds-1.26.51-zombie-reload.json`).
 pub(super) const SPAWN_BONUS_MODIFIER: &str = "RandomSpawnBonus";
+/// The dimension of a stored actor, and the ticks until a portal takes it.
+pub(super) const DIMENSION: &str = "DimensionId";
+pub(super) const PORTAL_COOLDOWN: &str = "PortalCooldown";
 pub(super) const TIMER_REMAINING: &str = "TimerRemaining";
 pub(super) const TIMER_SPAN: &str = "TimerSpan";
 pub(super) const TIMER_FIRED: &str = "HasExecuted";
@@ -156,12 +165,12 @@ pub fn note_exchanges(world: &mut World) {
     }
 }
 
-/// The actors a chunk is saved with. Projectiles in flight are not: their
-/// flight state (owner, ticks in flight) has no saved form here, so they stay in
-/// memory, frozen until their chunk loads again.
+/// The actors a chunk is saved with. Of projectiles only pearls are: the flight
+/// state of the others (owner, ticks in flight) has no saved form here, so they
+/// stay in memory, frozen until their chunk loads again.
 type Savable = (
     Or<(With<MobKind>, With<LeashKnot>)>,
-    Without<crate::entity::components::Projectile>,
+    Or<(Without<crate::entity::components::Projectile>, With<Pearl>)>,
 );
 
 /// What became of the actors with a unique ID.
@@ -240,6 +249,44 @@ fn gone_with_its_death(world: &World, mob: Entity) -> bool {
     world.get::<Dead>(mob).is_some() && world.get::<Dragon>(mob).is_none()
 }
 
+/// The record of `mob`, which leaves for another dimension, and its unique ID,
+/// which is free from now on: the mob restored from the record takes it
+/// ([`restore_mob`]), or `mob` gets it back ([`give_back_id`]).
+pub(crate) fn take_record(world: &mut World, mob: Entity) -> (i64, Vec<u8>) {
+    let id = unique_id(world, mob);
+    let record = encode_mob(world, mob, id);
+    if let Some(mut ids) = world.get_resource_mut::<ActorIds>() {
+        ids.live.remove(&id);
+    }
+    world.entity_mut(mob).remove::<MobUniqueId>();
+    (id, record)
+}
+
+/// `mob` stays after [`take_record`].
+pub(crate) fn give_back_id(world: &mut World, mob: Entity, id: i64) {
+    world.entity_mut(mob).insert(MobUniqueId(id));
+}
+
+/// The actor `id`, stood where `was` still is, lives in another dimension now.
+/// If storage lists it for its chunk here, that chunk counts as changed, so
+/// that a save writes both sides in one pass.
+pub(crate) fn left_dimension(world: &mut World, was: Entity, id: i64) {
+    let Some((x, z)) = world.get::<Position>(was).map(chunk_at) else {
+        return;
+    };
+    let chunk = world
+        .get_resource::<ChunkManager>()
+        .and_then(|manager| manager.get_by_coords(x, z));
+    if let Some(chunk) = chunk
+        && world
+            .get::<ChunkActorStore>(chunk)
+            .is_some_and(|store| store.stored.contains(&id))
+        && let Some(mut flags) = world.get_mut::<ChunkStateFlags>(chunk)
+    {
+        flags.mark_dirty();
+    }
+}
+
 /// The mob's unique ID, assigning a fresh one on first use. IDs are drawn
 /// from the operating system's randomness (not the seeded gameplay RNG), so
 /// they do not collide with actors stored in other, unloaded chunks.
@@ -298,8 +345,11 @@ pub fn restore_actors_of_chunk(world: &mut World, chunk: Entity) {
             tracing::debug!(unique_id = actor.unique_id, "Stored actor is dead");
             continue;
         }
-        match restore_mob(world, &actor.nbt) {
+        match restore_stored(world, &actor.nbt) {
             Ok(_) => {}
+            Err(RestoreError::Elsewhere(id)) => {
+                tracing::debug!(unique_id = id, "Stored actor went to another dimension");
+            }
             Err(RestoreError::AlreadyLoaded(id)) => {
                 tracing::debug!(unique_id = id, "Stored actor is already loaded");
             }

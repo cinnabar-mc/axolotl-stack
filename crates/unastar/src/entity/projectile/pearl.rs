@@ -11,21 +11,34 @@
 //!
 //! Those pearls landed on open floor. One that hits a wall or a ceiling
 //! would put the player inside it: [`standing_room`] moves the landing just
-//! out of the blocks, or refuses it. The dead, the disconnected and
-//! spectators stay where they are, and so does a player who died since the
-//! throw ([`forget_thrower`]).
+//! out of the blocks, or refuses it.
+//!
+//! Who is pulled (`docs/research/dimensions-bds-1.26.51.md`, Q7b): the player
+//! who threw it, whatever happened to it since, if it is online, alive and in
+//! the pearl's dimension when it lands. One in another dimension stays there and
+//! the pearl is gone; one who came back, respawned, joined again or turned
+//! spectator meanwhile is pulled. So a pearl knows its thrower by its unique id
+//! ([`Pearl`]). After a restart it flies on and pulls nobody.
+//!
+//! A pearl flies where nobody is near: it keeps the chunk it is in in memory
+//! ([`keep_chunks`]) and is saved with it. Water does not slow it, bubbles carry
+//! it ([`lift`]): over soul sand it bobs at the surface for good (a stasis
+//! chamber).
+
+use std::collections::BTreeSet;
 
 use bevy_ecs::prelude::*;
 use glam::DVec3;
 use unastar_data::actor_components::body::ActorDamageCause;
 
-use super::{ProjectileConfig, ProjectileFlight};
+use crate::dimension::OnlinePlayers;
 use crate::entity::PLAYER_EYE_HEIGHT;
-use crate::entity::components::{GameMode, Health, PlayerSession, Position};
+use crate::entity::components::{Health, PlayerSession, Position};
 use crate::entity::mob::combat::Hit;
 use crate::entity::mob::components::KnockbackPower;
 use crate::entity::mob::constants::{PLAYER_BOX_HEIGHT, PLAYER_BOX_WIDTH};
 use crate::entity::mob::net::sound::level_event;
+use crate::entity::mob::persistence::chunk_at;
 use crate::entity::player_life::Dead;
 use crate::entity::player_life::environment::PlayerFall;
 use crate::entity::player_life::hurt_player;
@@ -34,6 +47,9 @@ use crate::entity::systems::physics::collides_with_blocks;
 use crate::item::cooldown::Cooldown;
 use crate::registry::collision::Aabb;
 use crate::server::game::item_use::{TeleportCause, teleport};
+use crate::world::ecs::ChunkManager;
+use crate::world::scoreboard::PlayerUniqueId;
+use unastar_rules::movement::BlockKind;
 
 /// `LevelEvent` of the particles where a pearl landed its thrower (data 0).
 const PEARL_LANDED: i32 = 2013;
@@ -57,6 +73,87 @@ pub(super) fn cooldown() -> Cooldown {
     }
 }
 
+/// How much faster bubbles over soul sand make a pearl rise each tick, gravity
+/// included, and how fast it rises at most.
+const BUBBLES_LIFT: f64 = 0.05;
+const BUBBLES_RISE: f64 = 0.7;
+/// How fast a whirlpool over magma pulls it down, from the first tick.
+const WHIRLPOOL_PULL: f64 = 0.3;
+/// Ticks a pearl waits for its chunk before it is gone.
+const WAITS: u32 = 400;
+/// The chunks pearls keep in memory at most, in each dimension. Those beyond
+/// wait in vain.
+const MAX_CHUNKS: usize = 1024;
+
+/// A thrown pearl.
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
+#[component(storage = "SparseSet")]
+pub struct Pearl {
+    /// The unique id of the player who threw it.
+    pub thrower: i64,
+    /// It was thrown since the server started.
+    pulls: bool,
+    /// How long it has waited for the chunk it is in.
+    waited: u32,
+}
+
+impl Pearl {
+    pub fn thrown_by(player: PlayerUniqueId) -> Self {
+        Self {
+            thrower: player.0,
+            pulls: true,
+            waited: 0,
+        }
+    }
+
+    /// One a chunk was stored with. BDS 1.26.51 keeps the thrower's id, and
+    /// pulls nobody.
+    pub fn restored(thrower: i64) -> Self {
+        Self {
+            thrower,
+            pulls: false,
+            waited: 0,
+        }
+    }
+}
+
+/// System, before the chunks are loaded and unloaded: the chunks with pearls
+/// in them stay in memory, without ticking.
+pub fn keep_chunks(pearls: Query<&Position, With<Pearl>>, mut manager: ResMut<ChunkManager>) {
+    let chunks: BTreeSet<(i32, i32)> = pearls.iter().map(chunk_at).take(MAX_CHUNKS).collect();
+    if *manager.pearl_chunks() != chunks {
+        manager.set_pearl_chunks(chunks);
+    }
+}
+
+/// Whether `projectile`, whose chunk is `loaded` or not, is a pearl that goes
+/// on waiting for it.
+pub(super) fn waits(world: &mut World, projectile: Entity, loaded: bool) -> bool {
+    let Some(mut pearl) = world.get_mut::<Pearl>(projectile) else {
+        return false;
+    };
+    let waited = if loaded { 0 } else { pearl.waited + 1 };
+    if pearl.waited != waited {
+        pearl.waited = waited;
+    }
+    waited <= WAITS
+}
+
+/// The vertical speed of a pearl at `at` that moved by `moved` and would go on
+/// with `next`: bubbles change it, still water does not.
+pub(super) fn lift(blocks: &impl BlockSource, at: DVec3, moved: f64, next: f64) -> f64 {
+    let kind = blocks
+        .block_at(at.floor().as_ivec3())
+        .map(|state| unastar_data::motion::block(state).kind);
+    match kind {
+        Some(BlockKind::BubbleColumn { down: true }) => next.max(-WHIRLPOOL_PULL),
+        Some(BlockKind::BubbleColumn { down: false }) if moved < BUBBLES_RISE => {
+            (moved + BUBBLES_LIFT).min(BUBBLES_RISE)
+        }
+        _ => next,
+    }
+}
+
 /// Whether a pearl still moves `player`.
 fn can_follow(world: &World, player: Entity) -> bool {
     world.get::<PlayerSession>(player).is_some()
@@ -64,14 +161,20 @@ fn can_follow(world: &World, player: Entity) -> bool {
         && world
             .get::<Health>(player)
             .is_some_and(|health| !health.is_dead())
-        && world.get::<GameMode>(player) != Some(&GameMode::Spectator)
 }
 
-/// `teleport_owner`: land `player`, who threw the pearl, where it hit.
-pub(super) fn teleport_owner(world: &mut World, player: Entity, at: DVec3) {
-    if !can_follow(world, player) {
+/// The player who threw `pearl`, if it is in this dimension now.
+fn thrower(world: &World, pearl: Entity) -> Option<Entity> {
+    let pearl = world.get::<Pearl>(pearl).filter(|pearl| pearl.pulls)?;
+    let online = world.get_resource::<OnlinePlayers>()?;
+    online.find(PlayerUniqueId(pearl.thrower))?.entity_in(world)
+}
+
+/// `teleport_owner`: land the player who threw `pearl` where it hit.
+pub(super) fn teleport_owner(world: &mut World, pearl: Entity, at: DVec3) {
+    let Some(player) = thrower(world, pearl).filter(|player| can_follow(world, *player)) else {
         return;
-    }
+    };
     let (Some(from), Some(feet)) = (
         world.get::<Position>(player).map(|eyes| eyes.0),
         standing_room(world, at),
@@ -134,15 +237,4 @@ fn standing_room(world: &World, at: DVec3) -> Option<DVec3> {
         }
     }
     nearest.map(|(_, feet)| feet)
-}
-
-/// `player` died: the pearls it threw no longer take it along, also once it
-/// has respawned.
-pub(crate) fn forget_thrower(world: &mut World, player: Entity) {
-    let mut pearls = world.query::<(&ProjectileConfig, &mut ProjectileFlight)>();
-    for (config, mut flight) in pearls.iter_mut(world) {
-        if config.0.teleport_owner && flight.owner == Some(player) {
-            flight.owner = None;
-        }
-    }
 }

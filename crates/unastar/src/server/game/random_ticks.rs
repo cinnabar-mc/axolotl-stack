@@ -114,7 +114,7 @@ enum Rule {
     },
     /// Oxidised copper: counts as age 3 for its neighbours.
     Oxidised,
-    /// Ice, snow layers, fire, lava and eggs ([`LitTarget::world_tick`]).
+    /// Ice, snow layers, fire, lava, eggs and portals ([`LitTarget::world_tick`]).
     World,
     /// Lit redstone ore and the dark ore it goes back to.
     LitOre {
@@ -158,7 +158,8 @@ impl Rules {
                         | "minecraft:lava"
                         | "minecraft:flowing_lava"
                         | "minecraft:turtle_egg"
-                        | "minecraft:frog_spawn" => Rule::World,
+                        | "minecraft:frog_spawn"
+                        | "minecraft:portal" => Rule::World,
                         "minecraft:lit_redstone_ore" | "minecraft:lit_deepslate_redstone_ore" => {
                             registry
                                 .default_state_id_by_name(&id.replacen("lit_", "", 1))
@@ -633,6 +634,7 @@ impl LitTarget for Live<'_> {
             Some(BlockId::TURTLE_EGG | BlockId::FROG_SPAWN) => {
                 super::eggs::random_tick(self.0, pos, state, rng);
             }
+            Some(BlockId::PORTAL) => crate::dimension::portal::random_tick(self.0, pos),
             _ => crate::world::weather::ground::melt(self.0, pos, state),
         }
     }

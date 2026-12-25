@@ -168,6 +168,8 @@ pub struct ChunkManager {
     kept: BTreeSet<(i32, i32)>,
     /// Both: they stay loaded and tick without a player.
     area_chunks: BTreeSet<(i32, i32)>,
+    /// See [`Self::pearl_chunks`].
+    pearl_chunks: BTreeSet<(i32, i32)>,
 }
 
 /// The current runtime, if background loads can run on it while the tick
@@ -201,6 +203,7 @@ impl ChunkManager {
             areas: BTreeSet::new(),
             kept: BTreeSet::new(),
             area_chunks: BTreeSet::new(),
+            pearl_chunks: BTreeSet::new(),
         }
     }
 
@@ -226,6 +229,7 @@ impl ChunkManager {
             areas: BTreeSet::new(),
             kept: BTreeSet::new(),
             area_chunks: BTreeSet::new(),
+            pearl_chunks: BTreeSet::new(),
             world_config,
         }
     }
@@ -307,6 +311,21 @@ impl ChunkManager {
             self.kept = chunks;
             self.area_chunks = &self.areas | &self.kept;
         }
+    }
+
+    /// The chunks ender pearls fly in: they stay loaded, but do not tick.
+    pub fn pearl_chunks(&self) -> &BTreeSet<(i32, i32)> {
+        &self.pearl_chunks
+    }
+
+    /// Replaces the chunks pearls keep, as [`Self::set_area_chunks`] does.
+    pub(crate) fn set_pearl_chunks(&mut self, chunks: BTreeSet<(i32, i32)>) {
+        self.pearl_chunks = chunks;
+    }
+
+    /// Whether the chunk at `pos` stays loaded without a viewer.
+    pub fn keeps(&self, pos: (i32, i32)) -> bool {
+        self.area_chunks.contains(&pos) || self.pearl_chunks.contains(&pos)
     }
 
     /// Insert a chunk entity mapping.

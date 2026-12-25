@@ -16,6 +16,7 @@
 
 mod cycle;
 pub mod insomnia;
+pub mod portal;
 mod position;
 pub mod rules;
 pub mod slime_chunk;
