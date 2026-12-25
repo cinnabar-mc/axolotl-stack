@@ -14,7 +14,8 @@ Campfires, lecterns and item frames keep what they hold only in the chunk's bloc
 ## What we learned
 The chunk removes the actor in the same call that writes a block of another type, and `BlockChanged`
 fires after it. An observer that reads the actor finds nothing, so the contents vanish silently.
-Jukeboxes get away with it because they also keep a live copy.
+Jukeboxes got away with it only while they had a live copy: after a restart the disc was gone, so
+`utility::breaking` now reads it before the write as well.
 
 Take the contents out before the write. Four paths break a block and all need it: a player's break,
 `pop_block`, `destroy_block` and explosions. Containers already do this in `containers::breaking`;

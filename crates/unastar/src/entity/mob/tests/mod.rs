@@ -5,16 +5,18 @@
 //! player interactions ([`interaction`]), leads and name tags replayed
 //! against a BDS recording ([`leads`]), the other passive mobs
 //! ([`passive`]), the zombie ([`zombie`]), the other hostile mobs
-//! ([`hostile`]), door breaking ([`doors`]), environment sensors and
+//! ([`hostile`]), door breaking ([`doors`]), what mobs hit past blocks
+//! ([`sight`]), environment sensors and
 //! timers ([`sensors`]), anger replayed against BDS captures ([`anger`]),
 //! projectile actors replayed against BDS captures ([`projectiles`]), mobs
 //! and players riding mobs ([`riding`]), the
 //! silverfish replayed against BDS sweeps ([`silverfish`]), the polar bear
 //! replayed against BDS sweeps ([`polar_bear`]), the slime and
 //! magma cube replayed against BDS sweeps ([`slime`]), the enderman's
-//! stare, teleports and carried blocks against BDS sweeps ([`enderman`]),
-//! the wither and the breeze ([`bosses`]), the creaking and its heart
-//! ([`creaking`]), the golems ([`golems`]), the blaze, the ghast and their fireballs
+//! stare, teleports and carried blocks against BDS sweeps ([`enderman`],
+//! [`enderman_places`]), the wither and the breeze ([`bosses`]), the creaking
+//! and its heart ([`creaking`]), the golems ([`golems`]), the blaze, the
+//! ghast and their fireballs
 //! ([`shooters`]), rain and lightning ([`storm`]),
 //! air, climbing and the blocks that act on mobs ([`environment`]),
 //! the rabbit ([`rabbit`]), the goat ([`goat`]), the armadillo
@@ -26,7 +28,8 @@
 //! BDS sweeps ([`witch`]), the vindicator and pillager ([`illagers`]) and
 //! the evoker with its fangs ([`evoker`]), the water mobs ([`aquatic`]),
 //! the hoglin, piglin and piglin brute ([`nether`]), the dolphin, axolotl,
-//! turtle and frog ([`shore`]) with their eggs ([`eggs`]), the horse family
+//! turtle and frog ([`shore`]) with their eggs ([`eggs`]), what mobs take and
+//! hold while it changes hands ([`items_kept`]), the horse family
 //! ([`horses`]), what the camels and llamas do ([`pack_animals`]), and
 //! shared behaviour checked mob by mob for every spawnable mob that uses it
 //! ([`facets`], [`spawnable_facets`], [`wild_facets`], [`shore_facets`],
@@ -48,6 +51,7 @@ mod doors;
 mod drowned;
 mod eggs;
 mod enderman;
+mod enderman_places;
 mod environment;
 mod evoker;
 mod facets;
@@ -59,6 +63,7 @@ mod horses;
 mod hostile;
 mod illagers;
 mod interaction;
+mod items_kept;
 mod leads;
 mod nether;
 mod pack_animals;
@@ -75,6 +80,7 @@ mod sensors;
 mod shooters;
 mod shore;
 mod shore_facets;
+mod sight;
 mod silverfish;
 mod slime;
 mod sniffer;

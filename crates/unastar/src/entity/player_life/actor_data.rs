@@ -81,6 +81,11 @@ const STANDING_HEIGHT: f32 = Pose::Standing.height();
 const SNEAKING_HEIGHT: f32 = Pose::Sneaking.height();
 /// Height of a crawling, swimming or gliding player's box.
 const CRAWLING_HEIGHT: f32 = Pose::Low.height();
+/// How far above its feet a crawling, swimming or gliding player sees and is
+/// seen. Provisional: half its box. BDS 1.26.51's zombie hits a crawling
+/// player on a line that a ceiling cuts for every eye above 0.38
+/// (`bds-1.26.51-melee-sight.json`); a gliding one was not tried.
+pub const LOW_EYE_HEIGHT: f64 = 0.3;
 /// Width and height of a dead player's box, and of a sleeping player's.
 const DEAD_SIZE: f32 = 0.2;
 /// Key 26's bit of a sleeping player (BDS 1.26.51 sleeping captures).
@@ -218,6 +223,13 @@ impl PlayerActorData {
     /// What the player's clients last received.
     pub fn sent(&self) -> &Synced {
         &self.sent
+    }
+
+    /// Whether the player crawls, swims or glides, as its clients last heard:
+    /// its eyes are [`LOW_EYE_HEIGHT`] over its feet, wherever its `Position`
+    /// says.
+    pub fn lies_low(&self) -> bool {
+        (self.sent.height - CRAWLING_HEIGHT).abs() < f32::EPSILON
     }
 
     /// Record that the player lay down in the bed with its head at `head`

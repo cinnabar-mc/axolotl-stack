@@ -1,15 +1,14 @@
 //! Replays of what BDS 1.26.51 unlocked: every list of the command capture,
-//! both pick probes and the saved player record; then items that only move,
-//! the join with a saved book, water and what a check costs.
+//! both pick probes, the saved player record and the recipe rules, ticks and
+//! water of `testdata/bds-1.26.51-recipe-unlocks.json`; then items that only
+//! move, the join with a saved book, water and what a check costs.
 
 use std::path::Path;
 
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
-use jolyne::valentine::{
-    ItemStackRequestCerealCraftRecipeActionData, ItemStackRequestPacketDataRequestData,
-    McpePacketData, TypedServerNetIdstructRecipeNetIdTag,
-};
+use jolyne::valentine::McpePacketData;
+use serde::Deserialize;
 use tokio::sync::mpsc::Receiver;
 
 use super::*;
@@ -33,6 +32,9 @@ fn check(world: &mut World) {
     world
         .run_system_cached(unlock_recipes)
         .expect("the unlock system runs");
+    world
+        .run_system_cached(unlock_in_water)
+        .expect("the water system runs");
 }
 
 fn unlock_packets(packets: &[McpePacketData]) -> Vec<&McpePacketData> {
@@ -281,10 +283,10 @@ fn the_pick_probes_unlock_after_the_same_requests() {
 }
 
 /// BDS saved a player that was given diamonds, an iron sword, a helmet and
-/// torches while `recipesunlock` was false: its book holds the initial
+/// torches while `dolimitedcrafting` was on: its book holds the initial
 /// recipes and the one `/recipe` gave.
 #[test]
-fn without_the_rule_items_unlock_nothing_like_the_saved_bds_player() {
+fn under_limited_crafting_items_unlock_nothing_like_the_saved_bds_player() {
     let level = fixture("tests/fixtures/bds_1_26_51_level_data.json");
     let record = level["saved"]["records"]
         .as_object()
@@ -311,7 +313,7 @@ fn without_the_rule_items_unlock_nothing_like_the_saved_bds_player() {
 
     let mut holder = Holder::new();
     let player = holder.player;
-    let mut lines = vec!["/gamerule recipesunlock false"];
+    let mut lines = vec!["/gamerule dolimitedcrafting true"];
     lines.extend(
         level["player_script"]
             .as_array()
@@ -445,20 +447,112 @@ fn moving_a_held_item_does_not_return_a_taken_recipe() {
     assert_eq!(holder.check(), bread, "picked up");
 }
 
-/// Ours, as above: turning `recipesUnlock` on is no reason to unlock what
-/// came before, nor is moving it.
+/// Turning `doLimitedCrafting` off is no reason to unlock what came before,
+/// nor is moving it (ours for the move).
 #[test]
 fn items_from_before_the_rule_unlock_nothing_when_they_move() {
     let mut holder = Holder::new();
-    holder.command("/gamerule recipesunlock false");
+    holder.command("/gamerule dolimitedcrafting true");
     holder.set(0, "minecraft:wheat", 0, 10);
     assert_eq!(holder.check(), None);
-    holder.command("/gamerule recipesunlock true");
+    holder.command("/gamerule dolimitedcrafting false");
     let held = holder.lift(0);
     holder.lay(4, held);
     assert_eq!(holder.check(), None);
     holder.set(4, "minecraft:wheat", 0, 11);
     assert_eq!(holder.check(), Some(captured_list("/give @s wheat 64")));
+}
+
+#[derive(Deserialize)]
+struct Unlocks {
+    rows: Vec<UnlockCase>,
+}
+
+#[derive(Deserialize)]
+struct UnlockCase {
+    case: String,
+    /// The console's commands by tick.
+    commands: Vec<(u64, Vec<String>)>,
+    /// `["unlocked", tick, recipes]` and `["response", tick, statuses]`.
+    packets: Vec<(String, u64, Vec<String>)>,
+}
+
+/// The tick the sweep put the rules back on, still in the water.
+const RULES_BACK: u64 = 40;
+
+/// Every case of the recipe sweep: which items and rules unlock what, on
+/// which tick, in one list or two, and what being in water does. A case is
+/// compared up to its craft, which this harness has no client for. BDS's
+/// water came a tick later in some runs.
+#[test]
+fn rules_ticks_and_water_unlock_like_bds() {
+    let cases: Unlocks =
+        serde_json::from_str(include_str!("../testdata/bds-1.26.51-recipe-unlocks.json")).unwrap();
+    assert_eq!(cases.rows.len(), 83);
+    let mut wrong = Vec::new();
+    for case in &cases.rows {
+        // It needs the slab's shape under the player.
+        if case.case == "water-waterlogged_slab" {
+            continue;
+        }
+        let mut holder = Holder::new();
+        let player = holder.player;
+        let craft = case
+            .commands
+            .iter()
+            .filter(|(_, lines)| lines.iter().any(|line| line.starts_with("bds-sweep:craft")))
+            .map(|(tick, _)| *tick)
+            .next();
+        let end = craft.unwrap_or(RULES_BACK + 5);
+        let mut ours: Vec<(u64, Vec<String>)> = Vec::new();
+        for tick in 0..end {
+            let world = holder.h.world();
+            if tick == 0 {
+                crate::command::run_as_player(world, player, "recipe take @s *");
+            }
+            if tick == RULES_BACK {
+                for line in ["dolimitedcrafting false", "recipesunlock true"] {
+                    let line = format!("gamerule {line}");
+                    crate::command::run_as_player(world, player, &line);
+                }
+            }
+            for (_, lines) in case.commands.iter().filter(|(at, _)| *at == tick) {
+                for line in lines.iter().filter(|line| !line.starts_with("bds-sweep:")) {
+                    if let Some(block) = line.strip_prefix("setblock 0 -60 0 ") {
+                        let water = InWater(block.contains("water"));
+                        world.entity_mut(player).insert(water);
+                    } else {
+                        let line = line.replace("{player}", "Holder");
+                        crate::command::run_as_player(world, player, &line);
+                    }
+                }
+            }
+            check(world);
+            let sent = holder.h.sent(player);
+            let lists = unlock_packets(&sent).into_iter().map(names);
+            ours.extend(lists.map(|list| (tick, list)));
+        }
+        let bds: Vec<(u64, Vec<String>)> = case
+            .packets
+            .iter()
+            .filter(|(kind, tick, _)| kind == "unlocked" && *tick < end)
+            .map(|(_, tick, list)| (*tick, list.clone()))
+            .collect();
+        let late = u64::from(case.case.starts_with("water-"));
+        let plain = |list: &[String]| -> Vec<String> {
+            list.iter()
+                .map(|name| name.trim_start_matches("minecraft:").to_owned())
+                .collect()
+        };
+        let same = ours.len() == bds.len()
+            && ours.iter().zip(&bds).all(|(ours, bds)| {
+                plain(&ours.1) == plain(&bds.1) && (ours.0..=ours.0 + late).contains(&bds.0)
+            });
+        if !same {
+            wrong.push(format!("{}: BDS {bds:?}, ours {ours:?}", case.case));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
 /// Many items are ten occupied slots, however the tenth got its stack.
@@ -662,41 +756,20 @@ fn stand_in(server: &mut GameServer, player: Entity, block: u32) {
     server.tick();
 }
 
-/// Through real ticks: no item unlocks the first boat, so without the water
-/// `doLimitedCrafting` would keep it from everyone.
+/// Through real ticks: the boats come one tick after the player got into
+/// water, and staying there costs nothing.
 #[test]
-fn getting_into_water_unlocks_the_boats_for_limited_crafting() {
+fn getting_into_water_unlocks_the_boats_a_tick_later() {
     let (mut server, player, mut rx) = join(None);
     let at = feet(server.ecs.world(), player);
     tick_until_loaded(&mut server, &[at], GameServer::tick);
     received(&mut rx);
-    let world = server.ecs.world_mut();
-    world
-        .resource_mut::<GameRules>()
-        .set(GameRule::DoLimitedCrafting, true);
-    let unlocks = world.resource::<RecipeUnlocks>();
-    let raw_id = *unlocks
-        .by_net_id
-        .keys()
-        .find(|net_id| unlocks.unlockable(**net_id) == Some("minecraft:boat"))
-        .expect("the boat recipe is advertised");
-    let craft = ItemStackRequestPacket {
-        requests: vec![ItemStackRequestPacketDataRequestData {
-            actions: vec![Action::CraftRecipeActionData(
-                ItemStackRequestCerealCraftRecipeActionData {
-                    recipe_net_id: TypedServerNetIdstructRecipeNetIdTag { raw_id },
-                    numberofrequestedcrafts: 1,
-                    ..Default::default()
-                },
-            )],
-            ..Default::default()
-        }],
-    };
 
     stand_in(&mut server, player, *blocks::AIR);
     assert!(received(&mut rx).is_empty());
-    assert_eq!(locked_crafts(server.ecs.world(), player, &craft), [raw_id]);
 
+    stand_in(&mut server, player, *blocks::WATER);
+    assert!(received(&mut rx).is_empty(), "the tick it gets in");
     stand_in(&mut server, player, *blocks::WATER);
     let boats = IN_WATER.map(str::to_owned).to_vec();
     assert_eq!(
@@ -705,7 +778,6 @@ fn getting_into_water_unlocks_the_boats_for_limited_crafting() {
             newly_unlocked_packet(boats)
         )]
     );
-    assert!(locked_crafts(server.ecs.world(), player, &craft).is_empty());
 
     // The first book joins the player as a new component; that is one visit.
     stand_in(&mut server, player, *blocks::WATER);
@@ -716,14 +788,10 @@ fn getting_into_water_unlocks_the_boats_for_limited_crafting() {
     let now = *server.ecs.world().resource::<UnlockWork>();
     assert_eq!(now, settled, "staying in water costs no check");
 
-    // Ours: a taken boat returns with the next time in, not before.
+    // A taken boat comes back at once.
     let world = server.ecs.world_mut();
     let mut book = world.get_mut::<UnlockedRecipes>(player).unwrap();
     book.0.retain(|recipe| recipe != "minecraft:boat");
-    stand_in(&mut server, player, *blocks::WATER);
-    assert!(received(&mut rx).is_empty());
-    stand_in(&mut server, player, *blocks::AIR);
-    assert!(received(&mut rx).is_empty());
     stand_in(&mut server, player, *blocks::WATER);
     assert_eq!(
         received(&mut rx),
