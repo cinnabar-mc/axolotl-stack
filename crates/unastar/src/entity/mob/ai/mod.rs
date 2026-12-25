@@ -1729,7 +1729,7 @@ pub struct Pusher {
 /// [`ENTITY_PUSH_MIN_DISTANCE`] on both axes do not push. Only mob
 /// velocities change: players are moved by their own client. Riders take no
 /// part: their own mount would push them, and they it. Vehicles push by
-/// their own presets (`entity::vehicle::push`). An armor stand, a cushion and a
+/// their own presets (`entity::vehicle::push`). An armor stand, a cushion, lit TNT and a
 /// bat push nobody and nobody pushes them, and an end crystal stays where it is
 /// whoever it pushes (BDS 1.26.51, `data/measured/mobs/pushed.json`).
 #[allow(clippy::type_complexity)]
@@ -1760,7 +1760,7 @@ pub fn push_mobs(
 ) {
     pushers.clear();
     for (entity, kind, position, body, pushable, ball, (steady, driven), _) in &mobs {
-        if kind.0.native.bat.is_some() {
+        if kind.0.native.bat.is_some() || kind.0.actor_type == Some(ActorType::Tnt) {
             continue;
         }
         pushers.push(Pusher {

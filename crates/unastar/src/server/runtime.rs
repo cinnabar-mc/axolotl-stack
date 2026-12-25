@@ -75,6 +75,22 @@ impl UnastarServer {
         let mut config = Arc::unwrap_or_clone(config);
         let seed_drawn = crate::server::world_seed::settle(&mut config, &level_files)
             .map_err(|e| format!("cannot load the world's level data: {e}"))?;
+
+        // Without its world database the server can't load or save terrain,
+        // so a database that won't open (e.g. locked by another instance)
+        // stops startup instead of running with persistence off.
+        let world_db_path = world_directory.join("db");
+        let (provider, level_records) = open_world_provider(&world_db_path, &config.world)
+            .map_err(|e| {
+                format!(
+                    "Failed to open world storage at {}: {e}",
+                    world_db_path.display()
+                )
+            })?;
+        // Which generators the world has is settled before anything asks for its terrain.
+        crate::world::made_by::settle(&mut config.world, &level_files, &*level_records)
+            .await
+            .map_err(|e| format!("cannot load the world's level data: {e}"))?;
         let config = Arc::new(config);
 
         // The packs of the world: read once, before anything else knows its data.
@@ -117,17 +133,6 @@ impl UnastarServer {
             );
         }
 
-        // Without its world database the server can't load or save terrain,
-        // so a database that won't open (e.g. locked by another instance)
-        // stops startup instead of running with persistence off.
-        let world_db_path = world_directory.join("db");
-        let (provider, level_records) =
-            open_world_provider(&world_db_path, &config.server_config().world).map_err(|e| {
-                format!(
-                    "Failed to open world storage at {}: {e}",
-                    world_db_path.display()
-                )
-            })?;
         // The world's level.dat and level records (clock, game rules, spawn,
         // scoreboard, ...). Data that cannot be read stops the start rather
         // than being replaced.

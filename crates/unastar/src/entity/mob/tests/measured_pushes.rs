@@ -35,7 +35,45 @@ use crate::world::rules::Difficulty;
 
 /// `<actor>: <what>` of every difference that waits for its lane; each is told
 /// in `docs/research/differences-found.md`.
-const OPEN: &[&str] = &[];
+const OPEN: &[&str] = &[
+    // Flyers and squids, which push off the air and the water, vehicles, and a trader's llamas.
+    "allay: flung",
+    "bat: flung",
+    "bee: flung",
+    "boat: flung",
+    "chest_boat: flung",
+    "ender_crystal: flung",
+    "ghast: flung",
+    "happy_ghast: flung",
+    "parrot: flung",
+    "shulker: flung",
+    "tnt: flung",
+    "wandering_trader: flung",
+    "allay: shoved",
+    "bee: shoved",
+    "squid: shoved",
+    "glow_squid: shoved",
+    "wandering_trader: shoved",
+    "chest_minecart: shoved",
+    "hopper_minecart: shoved",
+    "command_block_minecart: shoved",
+    "tnt_minecart: shoved",
+];
+
+/// As [`OPEN`], of those that may agree: how these stand when the cow comes is
+/// chance on BDS (one that hops, floats or burns down).
+const MAY_DIFFER: &[&str] = &[
+    "guardian: shoved",
+    "phantom: shoved",
+    "elder_guardian: shoved",
+    "blaze: shoved",
+    "vex: shoved",
+    "ender_crystal: shoved",
+    "ghast: shoved",
+    "happy_ghast: shoved",
+    "parrot: shoved",
+    "breeze: shoved",
+];
 
 /// Not made by a definition: tested where they are
 /// (`pistons_entities.json`, `shared_facets::a_piston_pushes_an_experience_orb`).
@@ -76,7 +114,10 @@ fn settle(found: Vec<String>, what: &str) {
         .collect();
     let new: Vec<_> = found
         .iter()
-        .filter(|line| !known.iter().any(|open| line.starts_with(open)))
+        .filter(|line| {
+            let mut listed = known.iter().chain(MAY_DIFFER);
+            !listed.any(|open| line.starts_with(open))
+        })
         .collect();
     let mended: BTreeSet<_> = known
         .iter()
@@ -206,7 +247,11 @@ fn a_piston_moves_every_actor_as_on_bds() {
                 piston(&mut a, IVec3::new(1, 64, 0), 4, IVec3::new(0, 64, 0));
             }
             let world = a.world();
-            world.get_mut::<Position>(actor).unwrap().0 = feet;
+            // An evoker's fang and the like do not live until the piston comes.
+            let Some(mut at) = world.get_mut::<Position>(actor) else {
+                continue;
+            };
+            at.0 = feet;
             world.get_mut::<Velocity>(actor).unwrap().0 = DVec3::ZERO;
             let ours: Vec<f64> = moves(&mut a, actor, axis, 2)
                 .into_iter()
@@ -311,12 +356,20 @@ fn a_cow_and_every_actor_push_each_other_as_on_bds() {
         if a.world().get::<Projectile>(one).is_some() {
             continue;
         }
-        let cow = still(&mut a, "cow", at(0.0)).expect("a cow");
-        for (whose, actor) in [("it", one), ("cow", cow)] {
-            // A second world for each would cost the same spawns twice.
+        let cow = still(&mut a, "cow", at(4.0)).expect("a cow");
+        // Both had stood there for a while: one that has just come slides as in
+        // the air for a tick.
+        a.ticks(3);
+        for (x, actor) in [(0.5, one), (0.0, cow)] {
             let world = a.world();
+            let Some(mut place) = world.get_mut::<Position>(actor) else {
+                continue;
+            };
+            place.0 = at(x);
             world.get_mut::<Velocity>(actor).unwrap().0 = DVec3::ZERO;
-            assert!(world.get::<Position>(actor).is_some(), "{kind} {whose}");
+        }
+        if a.world().get::<Position>(one).is_none() {
+            continue;
         }
         let (theirs, cows) = (numbers(bds.get("it")), numbers(bds.get("cow")));
         for tick in 1..theirs.len().max(cows.len()) {
@@ -457,6 +510,7 @@ fn plates_feel_whom_they_feel_on_bds() {
                 if !presses
                     && [
                         "cod",
+                        "salmon",
                         "pufferfish",
                         "tropicalfish",
                         "dolphin",

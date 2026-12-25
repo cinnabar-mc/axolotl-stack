@@ -8876,6 +8876,26 @@
      "path": "technical/trade_left.json",
      "rows": 1,
      "sha256": "720dd7e270f14151ee4304f158056bd7671abde1ca6d1f70ab9b98539cc42cdc"
+    },
+    {
+     "path": "technical/order_commands_border.json",
+     "rows": 1,
+     "sha256": "18ebcd2b33dc904c7653d5cd70671f7b617c47cb10fc0e3941b5ac5f668b75b3"
+    },
+    {
+     "path": "technical/order_commands_eight.json",
+     "rows": 3,
+     "sha256": "285567da4e2e5b2f35631c981bf4c47188d1282e8e57c4a1b98902f16ded7072"
+    },
+    {
+     "path": "technical/order_commands_power.json",
+     "rows": 1,
+     "sha256": "15744e6e73fa52792c0ca80c42e07e4d26510004ce3005a02fc46f82e2624319"
+    },
+    {
+     "path": "technical/order_commands_shifted.json",
+     "rows": 1,
+     "sha256": "a2d067d07c3bd929120294057060958da12bfa303fe48711ab0572266ac8a45c"
     }
    ],
    "harness": "tools/bds-sweep (technical.py) at 503409deefc465ca36591e7fabdc32f3082be19a",
@@ -9441,6 +9461,38 @@
     {
      "dir": "trade_left-20261225T112127Z",
      "items": 1
+    },
+    {
+     "dir": "order_commands_border-20261225T184929Z",
+     "items": 1
+    },
+    {
+     "dir": "order_commands_border-20261225T184948Z",
+     "items": 1
+    },
+    {
+     "dir": "order_commands_eight-20261225T184830Z",
+     "items": 3
+    },
+    {
+     "dir": "order_commands_eight-20261225T184859Z",
+     "items": 3
+    },
+    {
+     "dir": "order_commands_power-20261225T184629Z",
+     "items": 1
+    },
+    {
+     "dir": "order_commands_power-20261225T184807Z",
+     "items": 1
+    },
+    {
+     "dir": "order_commands_shifted-20261225T185007Z",
+     "items": 1
+    },
+    {
+     "dir": "order_commands_shifted-20261225T185022Z",
+     "items": 1
     }
    ]
   },
@@ -9464,6 +9516,29 @@
     {
      "dir": "nan2",
      "items": 4
+    }
+   ]
+  },
+  "technical_order_commands_few": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "technical/order_commands_few.json",
+     "rows": 8,
+     "sha256": "582d9fd42d820c4b01daa865eed271e1bd9cac3e3d48b41c85420db3d52d2a24"
+    }
+   ],
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at 78477d1990e7aa2c0049fadc0f1cd97646ce4a72",
+   "method": "repeating command blocks alone in a chunk, set in the order of their numbers: the order they ran in in the first tick, and `next`, which one of a tick (counted from 0 in the order they ran) runs first, second and so on in the next: the same step in every tick of every session",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "order_commands_few-20261225T190646Z",
+     "items": 8
+    },
+    {
+     "dir": "order_commands_few-20261225T190658Z",
+     "items": 8
     }
    ]
   },

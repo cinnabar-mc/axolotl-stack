@@ -11,6 +11,10 @@ pub const KEY_3D_DATA: u8 = b'+'; // 0x2b (biomes)
 pub const KEY_BLOCK_ENTITIES: u8 = b'1'; // 0x31
 pub const KEY_FINALISATION: u8 = b'6'; // 0x36
 
+/// The ticks the blocks of a chunk wait for (`world::chunk::pending_ticks`).
+pub const KEY_QUEUED_TICKS: u8 = b'3'; // 0x33
+pub const KEY_RANDOM_TICKS: u8 = b':'; // 0x3a
+
 // What older versions of BDS kept elsewhere (minecraft.wiki, "Bedrock Edition level
 // format"). BDS moves it when it saves the chunk again, so a world has it where nobody
 // was since.
@@ -92,6 +96,11 @@ pub fn block_entities_key(pos: ChunkPos, dim: i32) -> Vec<u8> {
     chunk_key(pos, dim, &[KEY_BLOCK_ENTITIES])
 }
 
+/// Build the keys of the two records of waiting ticks.
+pub fn pending_ticks_keys(pos: ChunkPos, dim: i32) -> [Vec<u8>; 2] {
+    [KEY_QUEUED_TICKS, KEY_RANDOM_TICKS].map(|key| chunk_key(pos, dim, &[key]))
+}
+
 /// Build the finalisation key.
 pub fn finalisation_key(pos: ChunkPos, dim: i32) -> Vec<u8> {
     chunk_key(pos, dim, &[KEY_FINALISATION])
@@ -118,10 +127,38 @@ pub fn entity_ids_key(pos: ChunkPos, dim: i32) -> Vec<u8> {
     key
 }
 
-/// Build the entity data key for a specific entity ID.
-pub fn entity_data_key(entity_id: i64) -> Vec<u8> {
+/// The eight bytes BDS stores the actor `unique_id` under, behind
+/// [`KEY_ENTITY_DATA`] and in the actor list of its chunk: the upper half of the
+/// ID with its sign turned, then the lower half, both with the high byte first.
+/// BDS counts the starts of a world down in the upper half and its new actors up
+/// in the lower one, so these bytes sort by age.
+pub fn actor_key(unique_id: i64) -> [u8; 8] {
+    let bits = unique_id.cast_unsigned();
+    let starts = ((bits >> 32) as u32).wrapping_neg();
+    ((u64::from(starts) << 32) | (bits & 0xffff_ffff)).to_be_bytes()
+}
+
+/// The unique ID whose [`actor_key`] is `key`.
+pub fn actor_of_key(key: [u8; 8]) -> i64 {
+    let bits = u64::from_be_bytes(key);
+    let upper = ((bits >> 32) as u32).wrapping_neg();
+    ((u64::from(upper) << 32) | (bits & 0xffff_ffff)).cast_signed()
+}
+
+/// The bytes this server stored the actor `unique_id` under before it did as BDS.
+pub fn former_actor_key(unique_id: i64) -> [u8; 8] {
+    unique_id.to_le_bytes()
+}
+
+/// The unique ID whose [`former_actor_key`] is `key`.
+pub fn actor_of_former_key(key: [u8; 8]) -> i64 {
+    i64::from_le_bytes(key)
+}
+
+/// Build the entity data key for the eight bytes `actor` ([`actor_key`]).
+pub fn entity_data_key(actor: [u8; 8]) -> Vec<u8> {
     let mut key = KEY_ENTITY_DATA.to_vec();
-    key.extend_from_slice(&(entity_id as u64).to_le_bytes());
+    key.extend_from_slice(&actor);
     key
 }
 
@@ -199,10 +236,34 @@ mod tests {
 
     #[test]
     fn test_entity_data_key() {
-        let key = entity_data_key(12345);
-        // "actorprefix" (11) + u64 (8) = 19 bytes
+        let key = entity_data_key(actor_key(12345));
+        // "actorprefix" (11) + the actor's bytes (8) = 19 bytes
         assert_eq!(key.len(), 19);
         assert_eq!(&key[0..11], KEY_ENTITY_DATA);
+    }
+
+    /// Keys BDS 1.26.51 stored actors under: one of its own, and one of an actor
+    /// this server had made (`docs/research/differences-found.md`).
+    #[test]
+    fn actors_are_stored_under_the_keys_of_bds() {
+        for (unique_id, key) in [
+            (-8_589_934_536, 0x0000_0002_0000_0038_u64),
+            (1_721_553_966_012_522_895, 0xe81b_cfcb_fdd7_618f),
+        ] {
+            assert_eq!(actor_key(unique_id), key.to_be_bytes());
+        }
+        for unique_id in [
+            0,
+            1,
+            -1,
+            i64::MIN,
+            i64::MAX,
+            1 << 32,
+            -(1 << 32),
+            0xffff_ffff,
+        ] {
+            assert_eq!(actor_of_key(actor_key(unique_id)), unique_id);
+        }
     }
 
     #[test]
