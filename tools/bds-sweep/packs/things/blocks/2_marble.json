@@ -1,0 +1,91 @@
+{
+  "format_version": "1.21.100",
+  "minecraft:block": {
+    "description": {
+      "identifier": "things:marble",
+      "menu_category": {
+        "category": "construction"
+      },
+      "states": {
+        "things:size": {
+          "values": {
+            "min": 0,
+            "max": 3
+          }
+        },
+        "things:lit": [
+          false,
+          true
+        ],
+        "things:kind": [
+          "a",
+          "b"
+        ]
+      }
+    },
+    "components": {
+      "minecraft:destructible_by_mining": {
+        "seconds_to_destroy": 2.5
+      },
+      "minecraft:destructible_by_explosion": {
+        "explosion_resistance": 30
+      },
+      "minecraft:friction": 0.2,
+      "minecraft:light_emission": 7,
+      "minecraft:light_dampening": 3,
+      "minecraft:map_color": "#112233",
+      "minecraft:flammable": {
+        "catch_chance_modifier": 5,
+        "destroy_chance_modifier": 20
+      },
+      "minecraft:loot": "loot_tables/marble.json",
+      "minecraft:geometry": "minecraft:geometry.full_block",
+      "minecraft:material_instances": {
+        "*": {
+          "texture": "stone",
+          "render_method": "opaque"
+        }
+      },
+      "minecraft:display_name": "Marble",
+      "minecraft:collision_box": {
+        "origin": [
+          -8,
+          0,
+          -8
+        ],
+        "size": [
+          16,
+          8,
+          16
+        ]
+      },
+      "minecraft:selection_box": {
+        "origin": [
+          -8,
+          0,
+          -8
+        ],
+        "size": [
+          16,
+          8,
+          16
+        ]
+      }
+    },
+    "permutations": [
+      {
+        "condition": "q.block_state('things:lit') == true",
+        "components": {
+          "minecraft:light_emission": 15
+        }
+      },
+      {
+        "condition": "q.block_state('things:size') >= 2 && q.block_state('things:kind') == 'b'",
+        "components": {
+          "minecraft:destructible_by_mining": false,
+          "minecraft:collision_box": false
+        }
+      }
+    ]
+  }
+}
