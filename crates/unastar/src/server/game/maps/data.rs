@@ -443,6 +443,7 @@ impl Maps {
     }
 
     /// Maps in memory.
+    #[cfg(test)]
     pub fn count(&self) -> usize {
         self.by_id.len()
     }

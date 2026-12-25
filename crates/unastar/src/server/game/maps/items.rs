@@ -6,7 +6,7 @@
 //! (`command/exec/testdata/bds-give.json`).
 
 use unastar_data::structure_names;
-use zuri_nbt::{NBTTag, tag};
+use zuri_nbt::NBTTag;
 
 use super::data::{MAX_SCALE, MapData, Maps};
 use crate::item::ItemStack;
