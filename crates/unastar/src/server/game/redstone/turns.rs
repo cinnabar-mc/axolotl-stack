@@ -17,7 +17,7 @@ use std::collections::HashMap;
 use glam::IVec3;
 
 use super::kinds::{Consumer, Kind, Table};
-use super::{Circuit, OBSERVER_PULSE, Redstone, renamed, with_byte};
+use super::{Circuit, OBSERVER_PULSE, PowerSource, Redstone, renamed, with_byte};
 use crate::entity::systems::BlockSource;
 use crate::registry::BlockRegistry;
 use crate::server::game::chunk_work::{Column, column_of};
@@ -76,6 +76,29 @@ pub(super) struct Decided {
     written: Vec<IVec3>,
     /// What had power before the update.
     powered: HashMap<IVec3, bool>,
+    /// The same of what loaded and was met by the update.
+    met: HashMap<IVec3, bool>,
+}
+
+impl Decided {
+    /// The power the block at `pos` has acted on by now. What the update decided for it
+    /// is not carried out yet, and lost if the server stops: whoever saves it has to
+    /// save this.
+    pub(super) fn acted_on(&self, pos: IVec3) -> Option<bool> {
+        self.powered
+            .get(&pos)
+            .or_else(|| self.met.get(&pos))
+            .copied()
+    }
+
+    /// Drop what was decided for unloaded chunks. Their blocks were saved without it,
+    /// so it is decided anew when they are back.
+    pub(super) fn forget(&mut self, stays: impl Fn(&IVec3) -> bool) {
+        self.acts.retain(|act| stays(&act.pos()));
+        self.written.retain(&stays);
+        self.powered.retain(|pos, _| stays(pos));
+        self.met.retain(|pos, _| stays(pos));
+    }
 }
 
 /// A world an update reads and only notes its changes of.
@@ -98,6 +121,12 @@ impl<W: Circuit + ?Sized> BlockSource for Overlay<'_, W> {
     }
 }
 
+impl<W: Circuit + ?Sized> PowerSource for Overlay<'_, W> {
+    fn sensor_power(&self, pos: IVec3) -> u8 {
+        self.world.sensor_power(pos)
+    }
+}
+
 impl<W: Circuit + ?Sized> Circuit for Overlay<'_, W> {
     fn write(&mut self, pos: IVec3, state: u32) {
         if let Some(old) = self.block_at(pos) {
@@ -109,10 +138,6 @@ impl<W: Circuit + ?Sized> Circuit for Overlay<'_, W> {
 
     fn container_signal(&mut self, _: IVec3) -> Option<u8> {
         unreachable!("an update reads what was noted of containers")
-    }
-
-    fn sensor_power(&self, pos: IVec3) -> u8 {
-        self.world.sensor_power(pos)
     }
 
     fn head(&mut self, pos: IVec3, powered: bool) {
@@ -467,6 +492,7 @@ impl Redstone {
         self.now -= 1;
         self.pending = pending;
         self.decided.acts = overlay.acts;
+        self.decided.met = std::mem::take(&mut self.met);
         self.decided.written = std::mem::replace(&mut self.written, before);
     }
 }

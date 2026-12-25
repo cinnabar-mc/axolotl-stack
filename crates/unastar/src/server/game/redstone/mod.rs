@@ -193,6 +193,8 @@ pub(crate) struct Redstone {
     /// Of those, what was saved with a power it had not acted on yet: the power it
     /// had acted on.
     was: HashMap<IVec3, bool>,
+    /// While an update runs: what it met of `unseen`, and the power that had acted on.
+    met: HashMap<IVec3, bool>,
     /// While [`Self::go_on`] searches.
     loading: bool,
     observer_busy: HashSet<IVec3>,
@@ -607,11 +609,9 @@ impl Redstone {
                 self.fresh.insert(pos);
             }
         }
-        if comparators.is_empty() {
-            return;
-        }
         let positions: Vec<IVec3> = self.components.iter().copied().collect();
-        for _ in 0..CHAIN {
+        let rounds = if comparators.is_empty() { 0 } else { CHAIN };
+        for _ in 0..rounds {
             let given: Vec<(IVec3, u8)> = {
                 let view = self.seen(world, table);
                 let dust = self.dust(&view, &positions);
@@ -632,6 +632,20 @@ impl Redstone {
             if settled {
                 break;
             }
+        }
+        // Who has power now had it before the stop; what this update is about to change
+        // is news.
+        let loaded: Vec<IVec3> = self.unseen.iter().copied().collect();
+        if loaded.is_empty() {
+            return;
+        }
+        let had = {
+            let view = self.seen(world, table);
+            let dust = self.dust(&view, &positions);
+            consumers(&view, &dust, &loaded)
+        };
+        for (pos, _, powered) in had {
+            self.was.entry(pos).or_insert(powered);
         }
     }
 
@@ -729,8 +743,10 @@ impl Redstone {
             if !shows_nothing {
                 continue;
             }
-            let acted_on = match self.powered.get(&pos) {
-                Some(acted_on) => *acted_on,
+            // What the last update decided comes in the next tick: not `powered`, which
+            // it changed already.
+            let acted_on = match self.decided.acted_on(pos) {
+                Some(acted_on) => acted_on,
                 // It loaded and still waits for its first update.
                 None if self.unseen.contains(&pos) => match self.was.get(&pos) {
                     Some(was) => *was,
@@ -778,6 +794,7 @@ impl Redstone {
         self.torch_offs.retain(|pos, _| stays(pos));
         self.burnt.retain(stays);
         self.containers.retain(|pos, _| stays(pos));
+        self.decided.forget(stays);
         self.pistons.forget(stays);
     }
 
@@ -792,7 +809,9 @@ impl Redstone {
                 (Wait::Power, Some(Kind::Consumer(_))) => {
                     self.was.insert(pos, ticks > 0);
                 }
-                (Wait::Output, Some(Kind::Comparator { .. })) => {
+                // One that is to light up in the tick after the stop looks unlit: it
+                // gives nothing yet, and lights up by the next update.
+                (Wait::Output, Some(Kind::Comparator { lit: true, .. })) => {
                     let given = ticks.min(15) as u8;
                     self.comparators.entry(pos).or_insert(given);
                 }
@@ -1121,12 +1140,14 @@ impl Redstone {
             let mut before = self.powered.insert(pos, powered);
             if self.unseen.remove(&pos) {
                 // It loaded like this: having power is no news to it.
+                let had = self.was.remove(&pos).unwrap_or(powered);
                 before = before.or(match consumer {
                     Consumer::Bulb { powered, .. } => Some(powered),
                     // Command blocks remember it themselves.
                     Consumer::OperatorBlock => None,
-                    _ => Some(self.was.remove(&pos).unwrap_or(powered)),
+                    _ => Some(had),
                 });
+                self.met.extend(before.map(|before| (pos, before)));
             }
             let was = before.unwrap_or(false);
             let Some(state) = world.block_at(pos) else {

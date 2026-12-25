@@ -47,6 +47,9 @@ commands still run apart. Of 0051, the per-chunk queues and the order of ticks i
 - Good, because no change has to be hidden from the update of its own tick any more.
 - Good, because a quiet chunk costs a few map lookups a tick, and nothing is searched.
 - Bad, because a wait saved with its chunk loses its place among others that end in the same tick.
+- A stop can come between a decision of the circuit and its carrying out. The decision is not saved but what it was made from: the
+  blocks as they are, and for those whose state does not show it (doors, bells, note blocks, heads, TNT) the power they last acted on.
+  The first update after the start decides the same again.
 - Bad, because waits in unloaded chunks stay in memory; 131,072 of each kind are kept, then further chunks forget theirs.
 
 - Bad, because machines whose parts meet in one tick now end by chance, as on BDS.
