@@ -64,7 +64,7 @@ fn lava_destroys_items_and_orbs_but_not_netherite() {
     assert!(!there(&mut a, diamond), "the diamond is still there");
     assert!(!there(&mut a, orb), "the orb is still there");
     let fizzed = a.packets().iter().any(|packet| {
-        matches!(packet, McpePacketData::LevelSoundEventPacket(sound) if sound.sound_event == "fizz")
+        matches!(packet, McpePacketData::LevelSoundEventPacket(sound) if &*sound.sound_event == "fizz")
     });
     assert!(fizzed);
     a.ticks(18);
