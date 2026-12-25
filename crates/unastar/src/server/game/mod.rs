@@ -7,7 +7,7 @@ pub mod attributes;
 pub(crate) mod block_actors;
 mod block_drops;
 pub(crate) mod block_update;
-mod block_use;
+pub(crate) mod block_use;
 pub(crate) mod blocks;
 pub(crate) mod books;
 #[cfg(test)]
