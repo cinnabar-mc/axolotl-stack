@@ -233,6 +233,20 @@ Summoned in the open at noon in clear weather, normal difficulty: after 40 s and
 were gone in the Overworld and all three alive in the End. In the Nether skeleton and phantom lived; the zombie was
 missing, with fires of the test a few blocks from it: not counted. The filters and the spawning light are open.
 
+## Q12: clock and weather elsewhere (`elsewhere`)
+
+A player in the Overworld and one in the Nether get the same packets in the same tick, all of them:
+
+| Event | Packets to both |
+|---|---|
+| rain starts / thunder starts / both end | `LevelEvent` 3001 / 3002, data 65535 / 3003 and 3004, data 0; position (0, 0, 0) |
+| `/time set`, `/time add` | `SyncWorldClocks` at once |
+| every 256 ticks | `SyncWorldClocks` |
+| `doDayLightCycle`, `/difficulty` | `GameRulesChanged`, `SetDifficulty` |
+
+Going to the other dimension and back, in rain or in clear weather, brings none of them. There is one clock and one weather for the
+world: `/weather query` and `/time query` answer the same through `/execute in` any dimension.
+
 ## Q14: lava and fire in the End (`rules`)
 
 | | Overworld | Nether | End |
@@ -244,6 +258,18 @@ missing, with fires of the test a few blocks from it: not counted. The filters a
 | on soul sand | soul fire | soul fire | soul fire |
 
 Each fire was set by `/setblock` with random ticks at 0. In the End every one of the six was still there.
+
+## Q15: sleep (`elsewhere`)
+
+`playersSleepingPercentage` 100, night, one player clicks a bed:
+
+| The other player | `overworldPlayerCount`, `sleepingPlayerCount` | Morning |
+|---|---|---|
+| in the Nether | 1, 1 | after 99 inputs, clock 24000 |
+| awake in the Overworld | 2, 1 | no, 180 inputs waited |
+
+So only players in the Overworld count. The sleeping event (`LevelEventGeneric` 9801) also goes to everybody whenever somebody changes
+dimension.
 
 ## Q16: selectors, `/tp` and `/execute in` (`rules`)
 
