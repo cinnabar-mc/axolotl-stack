@@ -171,6 +171,7 @@ pub(crate) fn unpack_carried(world: &mut World, actor: Entity, path: &str, seed:
     let (true, Some(at), Some(mut slots)) = (known, at, container_slots(world, actor)) else {
         return false;
     };
+    let seed = super::loot_seed(world, seed);
     super::roll_loot(world, path, seed, at.floor().as_ivec3(), &mut slots);
     store(world, actor, None, &slots);
     true

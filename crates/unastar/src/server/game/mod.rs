@@ -1519,6 +1519,12 @@ impl GameServer {
                 .chain()
                 .in_set(NetworkSendSet),
         );
+        // What is in the bundles a player can look into, after the bundles.
+        ecs.schedule_mut().add_systems(
+            inventory::bundles::show_bundles
+                .in_set(NetworkSendSet)
+                .after(broadcast_block_updates),
+        );
         // What clients did this tick that only modified ones do.
         ecs.schedule_mut()
             .add_systems(crate::protection::violations::settle_violations.in_set(NetworkSendSet));

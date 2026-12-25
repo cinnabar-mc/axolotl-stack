@@ -193,6 +193,8 @@ struct Fixture {
     pos: [i32; 3],
     block: &'static str,
     states: &'static str,
+    /// The face that is clicked.
+    face: u8,
     /// What a click on it opens.
     window: Window,
     /// What it takes from the hand.
@@ -204,6 +206,7 @@ const fn fixture(x: i32, y: i32, z: i32, block: &'static str, window: Window) ->
         pos: [x, GROUND + y, z],
         block,
         states: "",
+        face: 1,
         window,
         takes: &[],
     }
@@ -214,12 +217,16 @@ impl Fixture {
         Self { states, ..self }
     }
 
+    const fn front(self, face: u8) -> Self {
+        Self { face, ..self }
+    }
+
     const fn takes(self, takes: &'static [&'static str]) -> Self {
         Self { takes, ..self }
     }
 }
 
-static FIXTURES: [Fixture; 24] = [
+static FIXTURES: [Fixture; 28] = [
     fixture(3, 0, 3, "chest", CHEST),
     fixture(3, 0, 6, "barrel", BARREL),
     fixture(
@@ -274,13 +281,29 @@ static FIXTURES: [Fixture; 24] = [
     fixture(13, 0, 1, HIVE, NONE)
         .states(r#"["honey_level"=5]"#)
         .takes(&["glass_bottle", "shears"]),
+    // Now and then under power, when it swaps with the hotbar.
+    fixture(6, 0, 1, "oak_shelf", NONE)
+        .states(r#"["minecraft:cardinal_direction"="south"]"#)
+        .front(3)
+        .takes(&["gold_ingot", "potato", "bundle", "diamond_sword"]),
+    fixture(3, 0, 14, "chiseled_bookshelf", NONE)
+        .states(r#"["direction"=2]"#)
+        .front(2)
+        .takes(&["writable_book"]),
+    fixture(6, 0, 14, "decorated_pot", NONE).takes(&["gold_ingot", "potato", "bundle"]),
+    fixture(12, 0, 14, "suspicious_gravel", NONE).takes(&["brush"]),
 ];
 
 const HIVE: &str = "beehive";
 /// The corners of the layer under the beacon, of a block no blast breaks.
 const PYRAMID: [[i32; 3]; 2] = [[9, GROUND - 1, 10], [11, GROUND - 1, 12]];
-/// Where power reaches the dropper, the dispenser and the piston.
-const POWER: [[i32; 3]; 3] = [[12, GROUND + 1, 6], [12, GROUND + 1, 9], [10, GROUND, 14]];
+/// Where power reaches the dropper, the dispenser, the piston and the shelf.
+const POWER: [[i32; 3]; 4] = [
+    [12, GROUND + 1, 6],
+    [12, GROUND + 1, 9],
+    [10, GROUND, 14],
+    [6, GROUND + 1, 1],
+];
 
 /// A mob or vehicle the room is kept with, by its name tag.
 struct Beast {
@@ -345,7 +368,7 @@ static BEASTS: [Beast; 9] = [
 ];
 
 /// What players are given: item, how many, data value.
-static SUPPLIES: [(&str, u8, u8); 27] = [
+static SUPPLIES: [(&str, u8, u8); 29] = [
     ("oak_log", 8, 0),
     ("oak_planks", 16, 0),
     ("stick", 8, 0),
@@ -367,6 +390,8 @@ static SUPPLIES: [(&str, u8, u8); 27] = [
     ("frame", 2, 0),
     ("dandelion", 3, 0),
     ("undyed_shulker_box", 1, 0),
+    ("bundle", 2, 0),
+    ("brush", 1, 0),
     ("red_dye", 4, 0),
     ("diamond_sword", 1, 0),
     ("lapis_lazuli", 16, 0),
@@ -375,6 +400,9 @@ static SUPPLIES: [(&str, u8, u8); 27] = [
     // Strong harming, which kills who is hurt.
     ("potion", 1, 24),
 ];
+
+/// The bundles a screen shows, as a request names them.
+const BUNDLES: [&str; 3] = ["bundle", "bundle2", "bundle3"];
 
 /// What is put on the floor.
 const PLACED: [&str; 8] = [
@@ -416,8 +444,11 @@ static RECIPES: [Recipe; 5] = [
     recipe("gold_ingot_from_nuggets", "gold_nugget", 9, 1),
 ];
 
-/// Dyes a shulker box with whatever it holds.
-const DYE_BOX: &str = "shulkerBox_shulker_box_color_dye_1_0";
+/// Dyes a shulker box or a bundle with whatever it holds: recipe and item.
+static DYES: [(&str, &str); 2] = [
+    ("shulkerBox_shulker_box_color_dye_1_0", "undyed_shulker_box"),
+    ("bundle_dye_1", "bundle"),
+];
 
 /// Steps from one round of putting back what the play used up to the next.
 const ROUND: u32 = 40;
@@ -587,7 +618,7 @@ impl Writer<'_> {
     fn restock(&mut self, round: u32) {
         let (low, high) = all_of(&INSIDE);
         let room = format!("{low} {GROUND} {low} {high} {} {high}", GROUND + 3);
-        for gone in ["water", "flowing_water", "redstone_block"] {
+        for gone in ["water", "flowing_water", "redstone_block", "gravel"] {
             self.server(format!("/fill {room} air replace {gone}"));
         }
         for fixture in &FIXTURES {
@@ -831,7 +862,7 @@ impl Writer<'_> {
             return self.with(who, &PLACED, Some(near), click);
         }
         let near = self.beside(fixture.pos);
-        let click = format!("click {} 1", block(fixture.pos));
+        let click = format!("click {} {}", block(fixture.pos), fixture.face);
         if !fixture.takes.is_empty() && self.rng.chance(70) {
             return self.with(who, fixture.takes, Some(near), click);
         }
@@ -878,6 +909,9 @@ impl Writer<'_> {
             let action = *self.rng.pick(&["use", "use", "finish-use", "let-go"]);
             return self.act(who, None, action);
         }
+        if self.rng.chance(20) {
+            return self.with(who, &["bundle"], None, "use");
+        }
         if self.rng.chance(50) {
             let hurt = format!("run /damage {} 12 magic", NAMES[who]);
             self.later(1, who, None, hurt);
@@ -911,13 +945,18 @@ impl Writer<'_> {
             45..48 => ("armor", 0, 4),
             48..50 => ("offhand", 1, 1),
             50..52 => *self.rng.pick(ELSEWHERE),
+            52..60 => (*self.rng.pick(&BUNDLES), 0, 64),
             _ if window.is_empty() => MAIN,
             // What is left in the grid is in the way of every craft.
             _ if window[0].0 == "grid" && self.rng.chance(70) => MAIN,
             _ => *self.rng.pick(window),
         };
         // Close together in a chest, so that what one puts another finds.
-        let near = if name == "inv" { len } else { len.min(6) };
+        let near = if name == "inv" || self.rng.chance(10) {
+            len
+        } else {
+            len.min(6)
+        };
         let slot = first + self.rng.below(u32::from(near)) as u8;
         if self.rng.chance(5) {
             let id = self.rng.below(209) as i32 - 9;
@@ -934,10 +973,39 @@ impl Writer<'_> {
             return self.act(who, None, format!("{how} {a} {b}"));
         }
         self.see_to_a_screen(who);
-        let parts: Vec<String> = (0..=self.rng.below(3))
-            .map(|_| self.move_items(who))
+        let bundles = self.rng.chance(20);
+        let parts: Vec<String> = (0..=self.rng.below(if bundles { 5 } else { 3 }))
+            .map(|_| {
+                if bundles {
+                    self.handle_bundles()
+                } else {
+                    self.move_items(who)
+                }
+            })
             .collect();
         self.act(who, None, format!("request {}", parts.join(" ; ")));
+    }
+
+    /// Fill, empty, nest, swap and drop bundles that are much alike, several times
+    /// in one request.
+    fn handle_bundles(&mut self) -> String {
+        let [one, other] = [0; 2].map(|_: u8| {
+            let near = if self.rng.chance(20) { 64 } else { 2 };
+            let slot = self.rng.below(near);
+            format!("{}:{slot}", self.rng.pick(&BUNDLES))
+        });
+        let loose = "first:minecraft:bundle";
+        let (item, ..) = *self.rng.pick(&SUPPLIES);
+        match self.rng.below(12) {
+            0..3 => format!("take all first:minecraft:{item} {one}"),
+            3 => format!("take 1 {one} free"),
+            4 => format!("take all {one} cursor:0"),
+            5 => format!("take 1 cursor:0 {one}"),
+            6 | 7 => format!("take 1 {loose} {one}"),
+            8 | 9 => format!("swap {one} {loose}"),
+            10 => format!("swap {one} {other}"),
+            _ => format!("drop 1 {loose}"),
+        }
     }
 
     fn move_items(&mut self, who: usize) -> String {
@@ -1054,7 +1122,8 @@ impl Writer<'_> {
         self.act(who, None, format!("request {}", parts.join(" ; ")));
     }
 
-    /// Craft from the recipe book, half of the time dyeing one or two boxes:
+    /// Craft from the recipe book, half of the time dyeing one or two boxes or
+    /// bundles:
     /// the ingredients come from anywhere, in one or more parts.
     fn craft_from_book(&mut self, who: usize, cells: u8) {
         let recipe = self.rng.pick(&RECIPES);
@@ -1065,9 +1134,10 @@ impl Writer<'_> {
         let crafts = 1 + self.rng.below(2);
         let mut parts = Vec::new();
         if dye {
-            parts.push(format!("book {DYE_BOX} {crafts}"));
+            let (id, item) = *self.rng.pick(&DYES);
+            parts.push(format!("book {id} {crafts}"));
             for _ in 0..crafts {
-                parts.push("consume 1 first:minecraft:undyed_shulker_box".to_owned());
+                parts.push(format!("consume 1 first:minecraft:{item}"));
             }
             parts.push(format!("consume {crafts} first:minecraft:red_dye"));
             for _ in 0..crafts {

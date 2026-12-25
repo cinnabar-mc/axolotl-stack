@@ -2,6 +2,7 @@
 //!
 //! This module provides the core item representation used throughout the server.
 
+pub mod bundle;
 pub mod cooldown;
 pub mod enchant;
 pub mod enchanting;

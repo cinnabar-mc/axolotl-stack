@@ -167,6 +167,7 @@ pub(super) const PER_DIMENSION: &[&str] = &[
     "Batch",
     "ByItself",
     "BlockContainers",
+    "Brushing",
     "Campfires",
     "Changed",
     "ChunkManager",

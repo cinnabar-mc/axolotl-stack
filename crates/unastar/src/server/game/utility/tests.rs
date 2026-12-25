@@ -30,6 +30,8 @@ use crate::server::game::packet_queues::{BlockAction, BlockPacketQueue};
 use crate::world::ecs::ChunkData;
 
 mod hives;
+mod keepers;
+mod shelves;
 
 const CAPTURE: &str = include_str!("testdata/bds-1.26.51-utility.json");
 /// Where the tests put their block: the player reaches it, but not what drops
@@ -82,6 +84,11 @@ impl Arena {
     /// Click `face` of the block at `pos` with the held stack; applied on the
     /// next tick.
     fn send_click(&mut self, pos: IVec3, face: u8) {
+        self.send_click_at(pos, face, [0.5; 3]);
+    }
+
+    /// [`Self::send_click`] at the point `at` of the block.
+    fn send_click_at(&mut self, pos: IVec3, face: u8, [x, y, z]: [f32; 3]) {
         let player = self.0.player;
         let held = self.held().unwrap_or_else(ItemStack::empty);
         let world = self.world();
@@ -102,11 +109,7 @@ impl Arena {
                 y: eyes.y as f32,
                 z: eyes.z as f32,
             },
-            click_position: Vec3 {
-                x: 0.5,
-                y: 0.5,
-                z: 0.5,
-            },
+            click_position: Vec3 { x, y, z },
             ..Default::default()
         };
         self.0.route(McpePacket::from(InventoryTransactionPacket {

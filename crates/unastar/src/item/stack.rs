@@ -188,7 +188,12 @@ impl ItemStack {
     }
 
     /// Shared wire user data; cloning a stack or sending it does not copy NBT.
+    /// A bundle's says which container shows what is in it, not what that is
+    /// ([`super::bundle`]).
     pub fn user_data(&self) -> bytes::Bytes {
+        if let Some(shown) = super::bundle::wire_user_data(self) {
+            return shown;
+        }
         self.nbt.clone().unwrap_or_else(|| {
             self.item
                 .as_ref()
