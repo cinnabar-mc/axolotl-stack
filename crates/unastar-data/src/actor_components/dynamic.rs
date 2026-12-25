@@ -2122,6 +2122,62 @@ pub struct MobEffect {
     pub mob_effect: String,
 }
 
+/// `minecraft:movement.amphibious`: a move control that swims in water and
+/// walks on land.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MovementAmphibious {
+    /// Degrees per tick.
+    #[serde(default = "max_turn")]
+    pub max_turn: f32,
+}
+
+/// `minecraft:drying_out_timer`: how long a water animal lasts out of water
+/// and rain.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DryingOutTimer {
+    /// Seconds.
+    #[serde(default)]
+    pub total_time: f32,
+    /// Seconds a splash water bottle adds.
+    #[serde(default)]
+    pub water_bottle_refill_time: f32,
+    pub dried_out_event: Option<EventTrigger>,
+    pub stopped_drying_out_event: Option<EventTrigger>,
+    pub recover_after_dried_out_event: Option<EventTrigger>,
+}
+
+/// `minecraft:bribeable`.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Bribeable {
+    /// Seconds before the entity can be bribed again.
+    #[serde(default = "bribe_cooldown")]
+    pub bribe_cooldown: f32,
+    #[serde(default, deserialize_with = "super::de::optional_one_or_many")]
+    pub bribe_items: Option<Vec<String>>,
+}
+
+/// `minecraft:combat_regeneration`: whoever kills the mob's target gets
+/// Regeneration I and loses Mining Fatigue.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CombatRegeneration {
+    #[serde(default)]
+    pub apply_to_family: bool,
+    #[serde(default)]
+    pub apply_to_self: bool,
+    #[serde(default = "combat_regeneration_duration")]
+    pub regeneration_duration: MobEffectTime,
+}
+
+defaults! {
+    bribe_cooldown -> f32 = p::BRIBE_COOLDOWN;
+    combat_regeneration_duration -> MobEffectTime =
+        MobEffectTime::Seconds(p::COMBAT_REGENERATION_DURATION);
+}
+
 defaults! {
     entity_sensor_find_players_only -> bool = p::ENTITY_SENSOR_FIND_PLAYERS_ONLY;
     entity_sensor_relative_range -> bool = p::ENTITY_SENSOR_RELATIVE_RANGE;
@@ -2176,12 +2232,15 @@ dynamic_bodies!(
     Boostable,
     Breathable,
     Breedable,
+    Bribeable,
     Color,
     Color2,
+    CombatRegeneration,
     ConditionalBandwidthOptimization,
     CustomHitTest,
     DamageSensor,
     Despawn,
+    DryingOutTimer,
     Dweller,
     EntitySensor,
     EnvironmentSensor,
@@ -2203,6 +2262,7 @@ dynamic_bodies!(
     MobEffect,
     MobEffectImmunity,
     Movement,
+    MovementAmphibious,
     MovementBasic,
     MovementGeneric,
     MovementJump,

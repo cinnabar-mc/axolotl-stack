@@ -636,3 +636,13 @@ pub const GENE_USE_SIMPLIFIED_BREEDING: bool = false;
 pub const MOB_EFFECT_RANGE: f32 = 0.2;
 /// `effect_time` 10 seconds.
 pub const MOB_EFFECT_TIME: f32 = 10.0;
+
+// minecraft:bribeable (Mojang form `minecraft_bribeable.form.json`)
+
+/// `bribe_cooldown` 2 seconds.
+pub const BRIBE_COOLDOWN: f32 = 2.0;
+
+// minecraft:combat_regeneration (Mojang form `minecraft_combat_regeneration.form.json`)
+
+/// `regeneration_duration` 5 seconds.
+pub const COMBAT_REGENERATION_DURATION: f32 = 5.0;

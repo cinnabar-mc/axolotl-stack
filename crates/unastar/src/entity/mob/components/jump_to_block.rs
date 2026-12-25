@@ -1,11 +1,12 @@
 //! `minecraft:behavior.jump_to_block`: long jumps to blocks nearby that
-//! are far to walk to (the goat), run by `mob::ai::jump_to_block`.
+//! are far to walk to (the goat, the frog), run by `mob::ai::jump_to_block`.
 
 use bevy_ecs::prelude::*;
 use thiserror::Error;
-use unastar_data::actor_components::body;
+use unastar_data::actor_components::body::{self, ItemDescriptor};
 
-use super::common::insert;
+use super::blocks::NamedBlocks;
+use super::common::{UnknownBlock, insert};
 use super::hostile::controls;
 use super::ram::TickRange;
 use crate::entity::definition::{ComponentError, ComponentKindsBuilder, DefinitionError};
@@ -14,9 +15,10 @@ use crate::entity::goal_selector::GoalControls;
 /// Why a `behavior.jump_to_block` body cannot be compiled.
 #[derive(Debug, Error)]
 pub enum JumpToBlockError {
-    /// Only the frog authors block lists.
-    #[error("jump_to_block {0} is not implemented")]
-    BlockList(&'static str),
+    #[error("jump_to_block {0} lists a block by something else than its name")]
+    Unnamed(&'static str),
+    #[error(transparent)]
+    Block(#[from] UnknownBlock),
 }
 
 impl ComponentError for JumpToBlockError {}
@@ -40,6 +42,11 @@ pub struct JumpToBlockGoal {
     pub minimum_path_length: usize,
     pub max_velocity: f64,
     pub cooldown: TickRange,
+    /// Blocks it looks for first, with `preferred_chance` a try, and blocks
+    /// it never jumps onto.
+    pub preferred: NamedBlocks,
+    pub preferred_chance: f32,
+    pub forbidden: NamedBlocks,
 }
 
 /// Register the jump-to-block goal kind.
@@ -50,12 +57,6 @@ pub fn register_component_kinds(
 }
 
 fn compile(b: body::BehaviorJumpToBlock) -> Result<JumpToBlockGoal, JumpToBlockError> {
-    if !b.preferred_blocks.is_empty() {
-        return Err(JumpToBlockError::BlockList("preferred_blocks"));
-    }
-    if !b.forbidden_blocks.is_empty() {
-        return Err(JumpToBlockError::BlockList("forbidden_blocks"));
-    }
     let half = |size: i32| (size.clamp(SEARCH_BOUNDS.0, SEARCH_BOUNDS.1) + 1) / 2;
     Ok(JumpToBlockGoal {
         priority: b.priority,
@@ -69,5 +70,23 @@ fn compile(b: body::BehaviorJumpToBlock) -> Result<JumpToBlockGoal, JumpToBlockE
         minimum_path_length: usize::try_from(b.minimum_path_length).unwrap_or(0),
         max_velocity: f64::from(b.max_velocity).clamp(0.0, MAX_LAUNCH),
         cooldown: TickRange::seconds(b.cooldown_range),
+        preferred: blocks("preferred_blocks", &b.preferred_blocks)?,
+        preferred_chance: b.preferred_blocks_chance,
+        forbidden: blocks("forbidden_blocks", &b.forbidden_blocks)?,
     })
+}
+
+/// The blocks of the list `field`, each a name or `{"name": …}`.
+fn blocks(field: &'static str, list: &[ItemDescriptor]) -> Result<NamedBlocks, JumpToBlockError> {
+    let names = list
+        .iter()
+        .map(|block| match block {
+            ItemDescriptor::String(name) => Ok(name.clone()),
+            ItemDescriptor::Map(map) if map.len() == 1 => {
+                map.get("name").cloned().ok_or(JumpToBlockError::Unnamed(field))
+            }
+            ItemDescriptor::Map(_) => Err(JumpToBlockError::Unnamed(field)),
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(NamedBlocks::resolve(&names)?)
 }
