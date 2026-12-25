@@ -3,8 +3,10 @@
 //!
 //! - [`census`] counts every item there is, in units that crafting and smelting
 //!   keep ([`census::worth`]).
-//! - [`driver`] plays random actions of several players at once through the
-//!   server's packets, honest and hostile ones, and counts after every tick.
+//! - [`steps`] makes up random actions of several players, honest and hostile
+//!   ones, as a list that can be a file and be played on BDS too.
+//! - [`driver`] plays such a list through the server's packets and counts after
+//!   every tick; [`requests`] writes its item stack requests as a client does.
 //! - [`cases`] has a test for each way items were doubled or lost, by the
 //!   driver's find or by reading.
 //!
@@ -14,6 +16,8 @@
 mod cases;
 mod census;
 mod driver;
+mod requests;
+mod steps;
 
 use bevy_ecs::prelude::*;
 use bytes::BytesMut;
@@ -27,8 +31,9 @@ use jolyne::valentine::{
     ItemStackRequestCerealSlotInfoData, ItemStackRequestCerealTakeActionData,
     ItemStackRequestPacket, ItemStackRequestPacketDataRequestData,
     ItemStackRequestPacketDataRequestDataActionsItem as Action, McpePacket, McpePacketArgs,
-    TypedClientNetIdstructItemStackRequestIdTagint32T0,
+    McpePacketData, TypedClientNetIdstructItemStackRequestIdTagint32T0,
 };
+use requests::Offer;
 use tokio::sync::mpsc::Receiver;
 
 use super::blocks::set_block;
@@ -44,19 +49,13 @@ use crate::entity::systems::BlockSource;
 use crate::entity::{EntityRandom, PLAYER_EYE_HEIGHT};
 use crate::item::ItemStack;
 use crate::registry::BlockRegistry;
-use crate::registry::block::StateValue;
 use crate::storage::PlayerData;
 use crate::world::chunk::Chunk;
 use crate::world::ecs::{ChunkData, ChunkManager, ChunkPosition, ChunkStateFlags, ChunkViewers};
 use crate::world::rules::GameRules;
 use jolyne::valentine::EnumsContainerEnumName as Name;
+use steps::{GROUND, INSIDE, WALL};
 
-/// The floor's top; blocks, players and items are above it.
-const GROUND: i32 = 64;
-/// The room inside the walls, on x and z.
-const INSIDE: std::ops::Range<i32> = 1..15;
-/// How high the walls go.
-const WALL: std::ops::Range<i32> = GROUND..GROUND + 12;
 /// Where players start and come back to life.
 const START: IVec3 = IVec3::new(7, GROUND, 7);
 
@@ -67,9 +66,15 @@ struct Seat {
     record: Option<PlayerData>,
     outbound: Option<Receiver<McpePacket>>,
     next_request: i32,
+    /// What the trader whose screen opened last sells.
+    offers: Vec<Offer>,
 }
 
 impl Seat {
+    fn name(&self) -> String {
+        format!("Player{}", self.session)
+    }
+
     fn uuid(&self) -> uuid::Uuid {
         uuid::Uuid::from_u128(u128::from(self.session))
     }
@@ -106,13 +111,6 @@ fn state(name: &str) -> u32 {
         .expect(name)
 }
 
-fn state_with(name: &str, property: &str, value: StateValue) -> u32 {
-    let entry = BlockRegistry::vanilla().get_by_name(name).expect(name);
-    entry
-        .with_state_value(entry.default_state_id, property, value)
-        .expect(property)
-}
-
 impl Room {
     fn new(players: u64, seed: u64) -> Self {
         let mut config = crate::world::WorldConfig::void_spawn_platform(1);
@@ -120,6 +118,8 @@ impl Room {
         let mut server = GameServer::with_config(ServerConfig {
             default_gamemode: GameMode::Survival,
             world: config,
+            // Their steps have commands among them.
+            operators: (1..=players).map(|n| format!("Player{n}")).collect(),
             ..ServerConfig::default()
         });
         let world = server.ecs.world_mut();
@@ -156,6 +156,7 @@ impl Room {
                 record: None,
                 outbound: None,
                 next_request: -1,
+                offers: Vec::new(),
             })
             .collect();
         let mut room = Self {
@@ -189,7 +190,7 @@ impl Room {
             .server
             .spawn_player(PlayerSpawnData {
                 session_id: seat.session,
-                display_name: format!("Player{}", seat.session),
+                display_name: seat.name(),
                 xuid: None,
                 uuid: Some(seat.uuid().to_string()),
                 runtime_id: seat.session as i64,
@@ -236,7 +237,11 @@ impl Room {
         }
         for seat in &mut self.seats {
             if let Some(outbound) = &mut seat.outbound {
-                while outbound.try_recv().is_ok() {}
+                while let Ok(packet) = outbound.try_recv() {
+                    if let McpePacketData::UpdateTradePacket(trade) = &packet.data {
+                        seat.offers = requests::offers(&trade.data.0);
+                    }
+                }
             }
         }
     }
@@ -403,7 +408,7 @@ impl Room {
         let offhand = &world.get::<OffhandSlot>(player).unwrap().0;
         let ui = &world.get::<PlayerUi>(player).unwrap().0;
         let mut slots = Vec::new();
-        for name in CONTAINERS {
+        for (_, name) in CONTAINERS {
             let Some(rule) = screen.rule(name) else {
                 continue;
             };
@@ -429,26 +434,30 @@ impl Room {
     }
 }
 
-/// The containers the room's screens have.
-const CONTAINERS: [Name; 17] = [
-    Name::Combinedhotbarandinventorycontainer,
-    Name::Hotbarcontainer,
-    Name::Inventorycontainer,
-    Name::Cursorcontainer,
-    Name::Armorcontainer,
-    Name::Offhandcontainer,
-    Name::Craftinginputcontainer,
-    Name::Levelentitycontainer,
-    Name::Barrelcontainer,
-    Name::Shulkerboxcontainer,
-    Name::Furnaceingredientcontainer,
-    Name::Furnacefuelcontainer,
-    Name::Furnaceresultcontainer,
-    Name::Anvilinputcontainer,
-    Name::Grindstoneinputcontainer,
-    Name::Enchantinginputcontainer,
-    Name::Enchantingmaterialcontainer,
+/// The containers the room's screens have, by their names in a list of steps.
+const CONTAINERS: [(&str, Name); 19] = [
+    ("inv", MAIN),
+    ("hotbar", Name::Hotbarcontainer),
+    ("inventory", Name::Inventorycontainer),
+    ("cursor", Name::Cursorcontainer),
+    ("armor", Name::Armorcontainer),
+    ("offhand", Name::Offhandcontainer),
+    ("grid", Name::Craftinginputcontainer),
+    ("chest", Name::Levelentitycontainer),
+    ("barrel", Name::Barrelcontainer),
+    ("shulker", Name::Shulkerboxcontainer),
+    ("furnace-input", Name::Furnaceingredientcontainer),
+    ("furnace-fuel", Name::Furnacefuelcontainer),
+    ("furnace-output", Name::Furnaceresultcontainer),
+    ("anvil", Name::Anvilinputcontainer),
+    ("anvil-more", Name::Anvilmaterialcontainer),
+    ("grindstone", Name::Grindstoneinputcontainer),
+    ("grindstone-more", Name::Grindstoneadditionalcontainer),
+    ("enchanting", Name::Enchantinginputcontainer),
+    ("lapis", Name::Enchantingmaterialcontainer),
 ];
+/// The player's hotbar and inventory in one.
+const MAIN: Name = Name::Combinedhotbarandinventorycontainer;
 
 /// A slot as a request names it.
 #[derive(Clone)]
@@ -461,11 +470,7 @@ struct Slot {
 impl Slot {
     /// The slot under the stack ID the server gave what is in it.
     fn info(&self) -> ItemStackRequestCerealSlotInfoData {
-        self.with_id(self.stack.net_id)
-    }
-
-    fn with_id(&self, net_id: i32) -> ItemStackRequestCerealSlotInfoData {
-        slot(self.name, self.slot, net_id)
+        slot(self.name, self.slot, self.stack.net_id)
     }
 }
 

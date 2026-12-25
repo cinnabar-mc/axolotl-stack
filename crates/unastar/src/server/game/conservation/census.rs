@@ -5,6 +5,9 @@
 //! saved, by looking for item compounds in it. So the count does not lean on
 //! the code it checks, a new kind of container is counted without being named
 //! here, and what a block only has in memory is missing at once.
+//!
+//! [`Room::ending`] writes the same count down for another server's to be
+//! compared with.
 
 use std::collections::BTreeMap;
 
@@ -48,8 +51,9 @@ pub(super) fn worth(item: &str) -> Option<(Kind, i64)> {
         "gold_block" => ("gold", 81),
         "gold_ingot" | "raw_gold" => ("gold", 9),
         "gold_nugget" => ("gold", 1),
-        "bucket" | "water_bucket" | "milk_bucket" => ("bucket", 1),
-        "potion" | "glass_bottle" => ("bottle", 1),
+        "bucket" | "water_bucket" | "milk_bucket" | "axolotl_bucket" => ("bucket", 1),
+        "potion" | "glass_bottle" | "honey_bottle" => ("bottle", 1),
+        "emerald" => ("emerald", 1),
         "potato" | "baked_potato" => ("potato", 1),
         "sand" | "glass" => ("sand", 1),
         "bread" => ("bread", 1),
@@ -66,15 +70,14 @@ pub(super) fn worth(item: &str) -> Option<(Kind, i64)> {
     })
 }
 
-/// How much of each kind is where.
+/// How many of each item are where.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub(super) struct Census(BTreeMap<(Kind, String), i64>);
+pub(super) struct Census(BTreeMap<(String, String), i64>);
 
 impl Census {
     fn add(&mut self, place: &str, item: &str, count: i64) {
-        if let Some((kind, units)) = worth(item) {
-            *self.0.entry((kind, place.to_owned())).or_default() += units * count;
-        }
+        let key = (item.to_owned(), place.to_owned());
+        *self.0.entry(key).or_default() += count;
     }
 
     fn add_stack(&mut self, place: &str, stack: &ItemStack) {
@@ -127,8 +130,10 @@ impl Census {
     /// How much there is of each kind.
     pub(super) fn totals(&self) -> BTreeMap<Kind, i64> {
         let mut totals = BTreeMap::new();
-        for ((kind, _), units) in &self.0 {
-            *totals.entry(*kind).or_default() += units;
+        for ((item, _), count) in &self.0 {
+            if let Some((kind, units)) = worth(item) {
+                *totals.entry(kind).or_default() += units * count;
+            }
         }
         totals
     }
@@ -137,24 +142,21 @@ impl Census {
         self.totals().get(kind).copied().unwrap_or(0)
     }
 
-    /// Where the amount of `kind` differs between `self` and `later`.
-    pub(super) fn moved(&self, later: &Self, kind: Kind) -> Vec<(String, i64, i64)> {
-        let at = |census: &Self, place: &String| {
-            let units = census.0.get(&(kind, place.clone()));
-            units.copied().unwrap_or(0)
-        };
-        let places = self.0.keys().chain(later.0.keys());
-        let mut places: Vec<&String> = places
-            .filter(|(other, _)| *other == kind)
-            .map(|(_, place)| place)
-            .collect();
-        places.sort();
-        places.dedup();
-        places
-            .into_iter()
-            .map(|place| (place.clone(), at(self, place), at(later, place)))
-            .filter(|(_, before, after)| before != after)
-            .collect()
+    /// The items of `kind` of which there are more or fewer somewhere `later`.
+    pub(super) fn moved(&self, later: &Self, kind: Kind) -> Vec<String> {
+        let mut keys: Vec<_> = self.0.keys().chain(later.0.keys()).collect();
+        keys.retain(|(item, _)| worth(item).is_some_and(|(other, _)| other == kind));
+        keys.sort();
+        keys.dedup();
+        let mut moved = Vec::new();
+        for key in keys {
+            let (item, place) = key;
+            let [was, is] = [self, later].map(|census| census.0.get(key).copied().unwrap_or(0));
+            if was != is {
+                moved.push(format!("{item}, {place}: {was}, then {is}"));
+            }
+        }
+        moved
     }
 }
 
@@ -176,6 +178,11 @@ pub(super) struct Snapshot {
     pub furnaces: Vec<Furnace>,
     /// Piglins that put a gold ingot away and will pay for it.
     pub owed: i64,
+    /// How many of each mob are alive.
+    pub mobs: BTreeMap<String, i64>,
+    /// What dead mobs did not drop and take with them: a villager's inventory is
+    /// its own.
+    pub doomed: BTreeMap<Kind, i64>,
 }
 
 fn name_of(state: u32) -> &'static str {
@@ -224,6 +231,26 @@ impl Room {
         out
     }
 
+    /// The count as text, one tab-separated line for each item in a place, each
+    /// kind of matter in all and each kind of mob.
+    pub(super) fn ending(&mut self) -> String {
+        let end = self.snapshot();
+        let mut text = String::new();
+        let mut line = |what: &str, name: &str, count: i64, place: &str| {
+            text.push_str(&format!("{what}\t{name}\t{count}\t{place}\n"));
+        };
+        for ((item, place), count) in &end.items.0 {
+            line("item", item, *count, place);
+        }
+        for (kind, units) in end.items.totals() {
+            line("matter", kind, units, "everywhere");
+        }
+        for (mob, count) in &end.mobs {
+            line("mob", mob, *count, "alive");
+        }
+        text
+    }
+
     /// Everything of `kind` there is.
     pub(super) fn total(&mut self, kind: Kind) -> i64 {
         self.snapshot().items.total(kind)
@@ -240,6 +267,9 @@ impl Room {
             for z in INSIDE {
                 for y in WALL {
                     let name = name_of(data.get_block(x as u8, y as i16, z as u8));
+                    if name == "minecraft:air" {
+                        continue;
+                    }
                     out.items.add("blocks", name, 1);
                     if let Some((kind, units)) = worth(name) {
                         *out.blocks.entry(kind).or_default() += units;
@@ -251,7 +281,8 @@ impl Room {
             let Some(Ok(compound)) = actor.bedrock_compound() else {
                 panic!("the block actor at {:?} is unreadable", actor.position());
             };
-            let place = format!("in the block at {:?}", actor.position());
+            let [x, y, z] = actor.position();
+            let place = format!("block {x} {y} {z}");
             out.items.add_nested(&place, &compound, 1);
             out.furnaces.extend(furnace(&compound));
         }
@@ -259,7 +290,7 @@ impl Room {
 
     fn count_players(&mut self, items: &mut Census) {
         for seat in 0..self.seats.len() {
-            let place = format!("player {seat}");
+            let place = format!("player {}", self.seats[seat].name());
             if let Some(record) = self.seats[seat].record.clone() {
                 let registry = self.world().resource::<ItemRegistryResource>().0.clone();
                 for stored in record_stacks(record) {
@@ -292,22 +323,29 @@ impl Room {
         let world = self.world();
         let mut dropped = world.query::<&ItemEntityStack>();
         for stack in dropped.iter(world) {
-            out.items.add_stack("the ground", &stack.0);
+            out.items.add_stack("ground", &stack.0);
         }
         let mut falling = world.query::<&FallingBlock>();
         for block in falling.iter(world) {
-            out.items.add("the air", name_of(block.state), 1);
+            out.items.add("air", name_of(block.state), 1);
         }
         let mut shot = world.query::<&ProjectileItem>();
         for item in shot.iter(world) {
-            out.items.add_stack("the air", &item.0);
+            out.items.add_stack("air", &item.0);
         }
         let mut leads = world.query::<&Leashed>();
         let leads = leads.iter(world).count() as i64;
-        out.items.add("mobs", "minecraft:lead", leads);
-        let mut mobs = world.query_filtered::<EntityRef, With<MobKind>>();
-        for mob in mobs.iter(world) {
-            let place = format!("mob {:?}", mob.id());
+        if leads > 0 {
+            out.items.add("on mobs", "minecraft:lead", leads);
+        }
+        let mut mobs = world.query::<(EntityRef, &MobKind)>();
+        for (mob, kind) in mobs.iter(world) {
+            let identifier = &kind.0.identifier;
+            let place = format!("on {identifier}");
+            let alive = !mob.contains::<Dead>();
+            if alive {
+                *out.mobs.entry(identifier.to_string()).or_default() += 1;
+            }
             if let Some(gear) = mob.get::<MobEquipment>() {
                 for slot in GearSlot::ALL {
                     out.items.add_stack(&place, gear.get(slot));
@@ -315,6 +353,11 @@ impl Room {
             }
             if let Some(carried) = mob.get::<MobInventory>() {
                 out.items.add_stacks(&place, carried.items());
+                for stack in carried.items().filter(|_| !alive) {
+                    if let Some((kind, units)) = worth(stack.item_id()) {
+                        *out.doomed.entry(kind).or_default() += units * i64::from(stack.count);
+                    }
+                }
             }
             if let Some(PendingEquip(stack)) = mob.get::<PendingEquip>() {
                 out.items.add_stack(&place, stack);
@@ -323,12 +366,26 @@ impl Room {
                 out.owed += 1;
                 out.items.add(&place, "minecraft:gold_ingot", 1);
             }
-            let saddled = mob
-                .get::<ActorFlags>()
-                .is_some_and(|flags| flags.get(actor_flags::SADDLED).unwrap_or(false));
-            // Its loot had the saddle.
-            if saddled && !mob.contains::<Dead>() {
+            // What a dead one wore was in its loot.
+            if !alive {
+                continue;
+            }
+            let shows = |flag| {
+                let flags = mob.get::<ActorFlags>();
+                flags.is_some_and(|flags| flags.get(flag).unwrap_or(false))
+            };
+            let mut carried = mob
+                .get::<MobInventory>()
+                .into_iter()
+                .flat_map(MobInventory::items);
+            // A mount that carries things has its saddle among them.
+            if shows(actor_flags::SADDLED)
+                && !carried.any(|stack| stack.item_id() == "minecraft:saddle")
+            {
                 out.items.add(&place, "minecraft:saddle", 1);
+            }
+            if shows(actor_flags::CHESTED) {
+                out.items.add(&place, "minecraft:chest", 1);
             }
         }
     }

@@ -288,11 +288,12 @@ impl Request<'_, '_> {
         Ok(())
     }
 
-    /// What a grid or a station made of the inputs is lost unless the request
-    /// puts all of it somewhere. (What a creative player picks is made of
-    /// nothing.)
+    /// What a grid, a station or a trader made is lost unless the request puts
+    /// all of it somewhere, however it was paid for. Only a creative player's
+    /// pick costs nothing.
     pub(super) fn output_left(&self) -> bool {
-        self.consumption.iter().any(Option::is_some)
+        self.crafted
+            && !self.picked
             && !self
                 .staging
                 .get(self.stores, (Store::Ui, CREATED_OUTPUT_SLOT))

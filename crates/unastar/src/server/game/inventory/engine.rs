@@ -274,6 +274,8 @@ struct Request<'s, 'a> {
     cache: &'s RequestIdAssignments,
     ctx: &'s Context<'s>,
     crafted: bool,
+    /// What it made is a creative player's pick.
+    picked: bool,
     drops: Vec<ItemStack>,
     consumption: [Option<ExpectedConsumption>; 9],
     /// The request's text fields (an anvil's new name).
@@ -532,6 +534,7 @@ impl Request<'_, '_> {
         }
         let stack =
             (self.ctx.creative_item)(creative_net_id).ok_or(Status::Failedtocraftcreative)?;
+        self.picked = true;
         let count = stack.max_stack_size();
         self.staging.set(
             (Store::Ui, CREATED_OUTPUT_SLOT),
@@ -802,6 +805,7 @@ pub fn process(
         cache,
         ctx,
         crafted: false,
+        picked: false,
         consumption: std::array::from_fn(|_| None),
         drops: Vec::new(),
         strings: &request.strings_to_filter,
@@ -1842,6 +1846,53 @@ mod regressions {
                 assert_eq!(h.ui.item(28).unwrap().count, 1);
                 assert!(h.main.item(0).unwrap().is_empty());
             }
+        }
+
+        /// What a villager's trade gives is not left behind either. A trade is
+        /// paid for by itself: it expects nothing in `consumption`.
+        #[test]
+        fn a_trade_that_leaves_its_output_is_refused() {
+            let mut h = Harness::new();
+            let stores = Stores {
+                main: &mut h.main,
+                armor: &mut h.armor,
+                offhand: &mut h.offhand,
+                ui: &mut h.ui,
+                block: None,
+            };
+            let context = Context {
+                screen: h.screen,
+                creative: false,
+                can_drop: true,
+                now: h.now,
+                creative_item: &|_| None,
+                crafting: &test_support::CRAFTING.1,
+                station: test_support::station_context(0),
+                locked_recipes: &[],
+            };
+            let mut trade = Request {
+                id: -1,
+                stores: &stores,
+                staging: Staging::default(),
+                touched: Vec::new(),
+                cache: &h.cache,
+                ctx: &context,
+                crafted: true,
+                picked: false,
+                consumption: std::array::from_fn(|_| None),
+                drops: Vec::new(),
+                strings: &[],
+                station_use: None,
+            };
+            assert_eq!(trade.finish(), Ok(()));
+            let bread = stack("minecraft:bread", 6);
+            trade
+                .staging
+                .set((Store::Ui, CREATED_OUTPUT_SLOT), bread.clone());
+            assert_eq!(trade.finish(), Err(Status::Error));
+            // A creative player's pick costs nothing.
+            trade.picked = true;
+            assert_eq!(trade.finish(), Ok(()));
         }
 
         #[test]
