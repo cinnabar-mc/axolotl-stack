@@ -127,7 +127,8 @@ fn step(
     // Frozen until its chunk loads, like every physics body; a stuck
     // projectile no longer flies.
     let loaded = world.block_at(from.floor().as_ivec3()).is_some();
-    if left_the_world(from.y, &world.build_range(), loaded, rules) {
+    let expected = super::pearl::waits(world, projectile, loaded);
+    if left_the_world(from.y, &world.build_range(), loaded || expected, rules) {
         world.despawn(projectile);
         return;
     }
@@ -241,6 +242,9 @@ fn step(
             rules.inertia
         };
     next.y -= rules.gravity;
+    if rules.teleport_owner {
+        next.y = super::pearl::lift(world, from, velocity.y, next.y);
+    }
     let (yaw, pitch) = heading(velocity);
     let mut entity = world.entity_mut(projectile);
     entity.insert((Position(to), Velocity(next)));
@@ -256,9 +260,8 @@ fn step(
 /// Whether a projectile at height `y` never comes back: it fell out of the
 /// world like any other actor (`despawn_out_of_world`), or nothing pulls it
 /// down and it flew over the world or out of the loaded chunks. Without this
-/// each would stay in memory for good. A pearl ends where the loaded chunks
-/// do as well: waiting there, it would take its thrower along whenever that
-/// chunk loads (what BDS does with one is not measured).
+/// each would stay in memory for good. A pearl has its chunk loaded, so one that
+/// has waited too long for it ends there as well.
 fn left_the_world(y: f64, build: &Range<i32>, loaded: bool, rules: &ProjectileRules) -> bool {
     let bottom = f64::from(build.start);
     let top = f64::from(build.end);

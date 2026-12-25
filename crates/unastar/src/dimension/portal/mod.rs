@@ -5,12 +5,12 @@
 //! Q6). Going through is a journey like any other
 //! ([`travel`](super::travel), `Arrival::NetherPortal`).
 //!
-//! Not built: zombified piglins and other mobs that come out of a portal by
-//! themselves. A random tick of a portal block reaches nothing yet.
+//! What goes through besides players is in [`passers`].
 
 pub mod contact;
 pub mod frame;
 pub mod link;
+pub mod passers;
 pub mod records;
 
 #[cfg(test)]
@@ -137,6 +137,14 @@ pub fn tick(world: &mut World) {
             }
         }
         disturbed = std::mem::take(&mut world.resource_mut::<PortalWork>().disturbed);
+    }
+}
+
+/// The random tick of a portal block: now and then somebody comes out by
+/// itself, who does not go back in at once.
+pub(crate) fn random_tick(world: &mut World, pos: IVec3) {
+    if let Some(mob) = crate::entity::spawning::portal::emerge(world, pos) {
+        world.entity_mut(mob).insert(passers::CameThrough::NOW);
     }
 }
 

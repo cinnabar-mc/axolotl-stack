@@ -233,10 +233,10 @@ fn a_pearl_that_falls_out_of_the_world_is_gone() {
     assert!(feet(&mut h).distance(FEET) < 1.0e-6);
 }
 
-/// A pearl that leaves the loaded chunks ends there: it does not wait to
-/// take its thrower along when somebody loads them.
+/// A pearl no player threw keeps no chunk in memory: it ends where the loaded
+/// ones do. (One that was thrown: `dimension/travel/tests/across.rs`.)
 #[test]
-fn a_pearl_does_not_wait_in_an_unloaded_chunk() {
+fn a_pearl_nobody_threw_does_not_wait_in_an_unloaded_chunk() {
     let mut h = server();
     let player = h.player;
     let far = DVec3::new(40_000.5, 0.0, 0.5);
@@ -251,15 +251,13 @@ fn a_pearl_does_not_wait_in_an_unloaded_chunk() {
 }
 
 #[test]
-fn a_pearl_leaves_the_dead_the_respawned_and_the_gone_alone() {
-    // Dead, and alive again before it lands, a few blocks ahead.
+fn a_pearl_leaves_the_dead_and_the_gone_alone() {
+    // Still dead when it lands, a few blocks ahead.
     let mut h = server();
     look(&mut h, -90.0, 30.0);
     let player = h.player;
     use_item(&mut h, stack(PEARL, 1));
     assert!(kill_player(h.world(), player));
-    h.world().entity_mut(player).remove::<Dead>();
-    h.world().get_mut::<Health>(player).unwrap().current = 20.0;
     h.drain();
     let mut sent = Vec::new();
     for _ in 0..20 {
@@ -273,7 +271,7 @@ fn a_pearl_leaves_the_dead_the_respawned_and_the_gone_alone() {
             .any(|(_, landing)| matches!(landing, Landing::Moved(..) | Landing::Level(2013, ..))),
         "{sent:?}"
     );
-    assert_eq!(h.world().get::<Health>(player).unwrap().current, 20.0);
+    assert!(h.world().get::<Dead>(player).is_some());
 
     // Gone from the server.
     let mut h = server();

@@ -6,6 +6,8 @@ use bevy_ecs::prelude::*;
 use glam::DVec3;
 use zuri_nbt::{NBTTag, tag};
 
+use crate::dimension::Dimension;
+use crate::dimension::portal::passers::CameThrough;
 use crate::ecs::resources::TickCounter;
 use crate::entity::components::{Health, OnGround, Position, Rotation, Tags, Velocity};
 use crate::entity::definition::DefinitionState;
@@ -16,11 +18,13 @@ use crate::entity::mob::components::{NameableConfig, Timer};
 use crate::entity::mob::interaction::naming::CustomName;
 use crate::entity::mob::life::ageing::BabyAge;
 use crate::entity::mob::state::{BreedCooldown, InLove, Persistent};
+use crate::entity::projectile::pearl::Pearl;
 use crate::item::nbt::write_sorted;
 
 use super::{
-    FOLLOW_RANGE_ATTRIBUTE, HEALTH_ATTRIBUTE, KNOCKBACK_RESISTANCE_ATTRIBUTE, SPAWN_BONUS_MODIFIER,
-    SPAWN_BONUS_UUID, TIMER_FIRED, TIMER_REMAINING, TIMER_SPAN,
+    DIMENSION, FOLLOW_RANGE_ATTRIBUTE, HEALTH_ATTRIBUTE, KNOCKBACK_RESISTANCE_ATTRIBUTE,
+    PORTAL_COOLDOWN, SPAWN_BONUS_MODIFIER, SPAWN_BONUS_UUID, TIMER_FIRED, TIMER_REMAINING,
+    TIMER_SPAN,
 };
 use crate::entity::mob::attributes::{FollowRange, KnockbackResistance};
 
@@ -192,6 +196,15 @@ pub(super) fn encode_mob(world: &World, mob: Entity, unique_id: i64) -> Vec<u8> 
     }
     for (name, value) in crate::entity::mob::life::pets::save(world, mob) {
         put(name, value);
+    }
+    if let Some(pearl) = world.get::<Pearl>(mob) {
+        put("OwnerNew", NBTTag::Long(pearl.thrower.into()));
+        put("OwnerID", NBTTag::Long(pearl.thrower.into()));
+    }
+    put(DIMENSION, NBTTag::Int(Dimension::of(world).wire().into()));
+    if let Some(came) = world.get::<CameThrough>(mob) {
+        let ticks = i32::try_from(came.cooldown).unwrap_or(i32::MAX);
+        put(PORTAL_COOLDOWN, NBTTag::Int(ticks.into()));
     }
     if let Some(tags) = world.get::<Tags>(mob).filter(|tags| !tags.0.is_empty()) {
         put("Tags", list(tags.0.iter().cloned().map(tag::String)));

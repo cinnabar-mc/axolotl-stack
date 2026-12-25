@@ -13,8 +13,8 @@ Each domain's first line is its headline: the rows its family table, gap list an
 | Domain | Rows | Missing | Partial | Done | Verified | N/A | Done+verified |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | [Entities](#entities): actor rows (summon and replication) | 137 | 54 | 8 | 22 | 49 | 4 | 53.4% |
-| Entities: behaviour sub-rows (components, spawn rules) | 4082 | 547 | 1731 | 1485 | 273 | 46 | 43.6% |
-| [Blocks](#blocks) | 1477 | 0 | 198 | 680 | 432 | 167 | 84.9% |
+| Entities: behaviour sub-rows (components, spawn rules) | 4082 | 541 | 1736 | 1486 | 273 | 46 | 43.6% |
+| [Blocks](#blocks) | 1477 | 0 | 197 | 681 | 432 | 167 | 85.0% |
 | [Items](#items): behaviour sub-rows (food, durability, placement, ...) | 2347 | 61 | 187 | 1135 | 789 | 175 | 88.6% |
 | Items: registered (exists in the registry, no behaviour) | 2076 | 0 | 0 | 2076 | 0 | 0 | 100.0% |
 | [Commands](#commands) | 82 | 0 | 37 | 7 | 37 | 1 | 54.3% |
@@ -45,12 +45,12 @@ Add a `[[claim]]` to [claims.toml](claims.toml) in your first pull request for t
 |---|---|---|---:|
 | Mobs: hostile, tameable and aquatic (with dolphins, turtles, axolotls and bats) | lane ENT | 2026-10-29 | 20 |
 
-**Blocks**: 120 open rows free, 78 claimed.
+**Blocks**: 119 open rows free, 78 claimed.
 
 | Free family | Open | Missing | Partial |
 |---|---:|---:|---:|
 | functional (part claimed) | 51 | 0 | 51 |
-| surface_dynamic (part claimed) | 25 | 0 | 25 |
+| surface_dynamic (part claimed) | 24 | 0 | 24 |
 | building_blocks | 17 | 0 | 17 |
 | plants | 10 | 0 | 10 |
 | technical | 8 | 0 | 8 |
@@ -255,9 +255,8 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a named mob never despawns, whether a name tag or a command named it: `minecraft:blaze/nameable`, `minecraft:bogged/nameable`, `minecraft:cave_spider/nameable`, `minecraft:creeper/nameable`, `minecraft:drowned/nameable`, `minecraft:enderman/nameable`, `minecraft:endermite/nameable`, `minecraft:evocation_illager/nameable`, `minecraft:ghast/nameable`, `minecraft:husk/nameable`, `minecraft:magma_cube/nameable`, `minecraft:parched/nameable` and 29 more
 - a named silverfish still goes into stone, and its name is lost: `minecraft:silverfish/nameable`
 - a new path to the rider's target every 10 ticks: `minecraft:cave_spider/behavior.mount_pathing`, `minecraft:husk/behavior.mount_pathing`, `minecraft:spider/behavior.mount_pathing`, `minecraft:zombie/behavior.mount_pathing`, `minecraft:zombie_pigman/behavior.mount_pathing`, `minecraft:zombie_villager_v2/behavior.mount_pathing`, `minecraft:chicken/behavior.mount_pathing`, `minecraft:cow/behavior.mount_pathing`, `minecraft:mooshroom/behavior.mount_pathing`, `minecraft:pig/behavior.mount_pathing`, `minecraft:sheep/behavior.mount_pathing`
+- a pearl that goes through a portal itself is not measured: it goes, and pulls its thrower if that is there: `minecraft:ender_pearl`
 - a pearl that hits a wall or a ceiling lands its thrower just outside the block (half a body sideways, a body down), and nowhere without room for the player: BDS was only seen landing pearls on open floor: `minecraft:ender_pearl`
-- a pearl that leaves the loaded chunks is gone; what BDS does with one, and whether it still moves its thrower, is not measured: `minecraft:ender_pearl`
-- a pearl thrown before its thrower died does not move the respawned player: `minecraft:ender_pearl`
 - a pet 12 or more blocks away teleports instead of walking: `minecraft:cat/behavior.follow_owner`, `minecraft:wolf/behavior.follow_owner`
 - a pet joins a fight within 60 ticks of the hit, once per hit: `minecraft:wolf/behavior.owner_hurt_by_target`, `minecraft:wolf/behavior.owner_hurt_target`
 - a pet never fights its owner or its owner's other pets: `minecraft:wolf/behavior.hurt_by_target`
@@ -281,6 +280,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a tamed mob sits down at once: `minecraft:cat/tameable`, `minecraft:wolf/tameable`
 - a target is hit while its position is within the mob's width times reach_multiplier: `minecraft:cat/behavior.ocelotattack`, `minecraft:ocelot/behavior.ocelotattack`
 - a targeting goal without a radius of its own uses the 48 blocks of follow_range, as the enderman's does its 64; the BDS bears never had a target beyond 16: `minecraft:polar_bear/follow_range`
+- a thrower who is dead when the pearl lands stays where it is: `minecraft:ender_pearl`
 - a use while a boost runs does nothing and costs nothing: `minecraft:pig/boostable`
 - a wander keeps its height and turns by 45 degrees at a time from what is look_ahead in front: `minecraft:cod/behavior.swim_wander`, `minecraft:pufferfish/behavior.swim_wander`, `minecraft:salmon/behavior.swim_wander`, `minecraft:tropicalfish/behavior.swim_wander`
 - a waypoint more than a step up takes an ordinary 0.42 jump: `minecraft:rabbit/jump.dynamic`
@@ -360,6 +360,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - only the target is hit, not a mob in the way: `minecraft:goat/behavior.ram_attack`
 - out of air it takes 2 drowning damage as often as the hurt timer lets, every 10 ticks: its suffocate_time of 0 read by the rule measured on the player: `minecraft:cave_spider/breathable`, `minecraft:creeper/breathable`, `minecraft:enderman/breathable`, `minecraft:endermite/breathable`, `minecraft:magma_cube/breathable`, `minecraft:piglin/breathable`, `minecraft:piglin_brute/breathable`, `minecraft:silverfish/breathable`, `minecraft:slime/breathable`, `minecraft:spider/breathable`, `minecraft:bat/breathable`, `minecraft:chicken/breathable` and 6 more
 - out of water and out of air it takes 2 drowning damage every 10 ticks, by the rule measured on the player under water; how BDS hurts a mob on land (cause, interval) is not measured: `minecraft:cod/breathable`, `minecraft:glow_squid/breathable`, `minecraft:pufferfish/breathable`, `minecraft:salmon/breathable`, `minecraft:squid/breathable`, `minecraft:tadpole/breathable`, `minecraft:tropicalfish/breathable`
+- pearls keep at most 1024 chunks of a dimension in memory; one whose chunk has not loaded after 400 ticks is gone: `minecraft:ender_pearl`
 - percent_chance is drawn per tick and touching mob: `minecraft:iron_golem/behavior.target_when_pushed`
 - players are left alone while the pvp game rule is off: `minecraft:wolf/behavior.owner_hurt_by_target`, `minecraft:wolf/behavior.owner_hurt_target`
 - rain ends for mobs with /weather clear when our rain level says so: `minecraft:enderman/hurt_on_condition`
@@ -479,7 +480,7 @@ One row per vanilla block: it can exist in the world, be placed and broken with 
 | signs | 39 | 0 | 0 | 23 | 16 | 0 | 100.0% |
 | slabs | 202 | 0 | 0 | 136 | 66 | 0 | 100.0% |
 | stairs | 97 | 0 | 0 | 4 | 93 | 0 | 100.0% |
-| surface_dynamic | 62 | 0 | 28 | 33 | 1 | 0 | 54.8% |
+| surface_dynamic | 62 | 0 | 27 | 34 | 1 | 0 | 56.5% |
 | technical | 31 | 0 | 8 | 22 | 0 | 1 | 73.3% |
 | trapdoors | 22 | 0 | 0 | 4 | 18 | 0 | 100.0% |
 | walls | 32 | 0 | 0 | 0 | 32 | 0 | 100.0% |
@@ -542,7 +543,7 @@ One row per vanilla block: it can exist in the world, be placed and broken with 
 
 **liquids**
 
-- `minecraft:bubble_column`: not formed above soul sand or magma; does not push entities
+- `minecraft:bubble_column`: carries players and ender pearls only, no other mobs, items or projectiles; water a bucket or a flow brings on top of a column does not join it
 - `minecraft:flowing_lava`: BDS never places it (flowing lava is lava with liquid_depth); the engine ticks it like lava when a world holds it, untested
 - `minecraft:flowing_water`: BDS never places it in the block layer (flowing water is water with liquid_depth) but shows it in the liquid layer of seagrass, kelp and coral fans; unastar stores water there
 - `minecraft:lava`: ticks due in the same game tick run in the order scheduled, not in BDS's (see world.liquids)
@@ -589,7 +590,7 @@ One row per vanilla block: it can exist in the world, be placed and broken with 
 - `minecraft:coarse_dirt`: hoe turning it into dirt is not covered by a test
 - `minecraft:dragon_egg`: does not teleport when used or attacked
 - `minecraft:end_gateway`: no gateway teleporting; no block actor
-- 22 more partial rows with other gaps (see [blocks.toml](blocks.toml))
+- 21 more partial rows with other gaps (see [blocks.toml](blocks.toml))
 
 **technical**
 
@@ -609,6 +610,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a brew ends without a result when its ingredient is taken out or replaced: `minecraft:brewing_stand`
 - a broken stand drops whole stacks, not random parts: `minecraft:brewing_stand`
 - a bucket takes no water out of it (Java Edition): `minecraft:kelp`, `minecraft:seagrass`
+- a column forms and goes in the tick of the change; BDS was only seen before and long after: `minecraft:bubble_column`
 - a comparator reads 1 + 14 * page / (pages - 1): `minecraft:lectern`
 - a comparator reads 1 to 8 by the turn, 0 when empty (minecraft.wiki): `minecraft:frame`, `minecraft:glow_frame`
 - a dropped box carries at most 256 KiB of contents, the rest falls beside it (decision 0089): `minecraft:black_shulker_box`, `minecraft:blue_shulker_box`, `minecraft:brown_shulker_box`, `minecraft:cyan_shulker_box`, `minecraft:gray_shulker_box`, `minecraft:green_shulker_box`, `minecraft:light_blue_shulker_box`, `minecraft:light_gray_shulker_box`, `minecraft:lime_shulker_box`, `minecraft:magenta_shulker_box`, `minecraft:orange_shulker_box`, `minecraft:pink_shulker_box` and 5 more
@@ -624,6 +626,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a leaf a restart left tilted goes on when it is touched, a flat one also at a change beside it: `minecraft:big_dripleaf`
 - a lit campfire deals 1 damage a hit and a soul campfire 2, without setting alight (minecraft.wiki): `minecraft:campfire`, `minecraft:soul_campfire`
 - a mob walking into a wall behind it climbs it at 0.2 a tick, by the rule measured on the player: `minecraft:cave_vines`, `minecraft:twisting_vines`, `minecraft:vine`, `minecraft:weeping_vines`
+- a mob, an item or a projectile goes again when 300 ticks have passed and it has been outside (BDS saves the 300 and sends nothing back by itself; how the two work together is not measured): `minecraft:portal`
 - a planted one grows on one random tick in 7, in one step and in any light; 85 in 100 are tall: `minecraft:mangrove_propagule`
 - a player that joins inside a portal has to step out of it before it works: `minecraft:portal`
 - a player that rides does not go through, nor does its mount (measured for a boat with a pig in it): `minecraft:portal`
@@ -743,6 +746,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - the sound item.book.put at the centre: `minecraft:lectern`
 - the tree's shape is Java Edition 1.21.11's (decision 0087): `minecraft:azalea`, `minecraft:flowering_azalea`, `minecraft:acacia_sapling`, `minecraft:birch_sapling`, `minecraft:cherry_sapling`, `minecraft:dark_oak_sapling`, `minecraft:jungle_sapling`, `minecraft:mangrove_propagule`, `minecraft:oak_sapling`, `minecraft:pale_oak_sapling`, `minecraft:spruce_sapling`
 - the trip is decided when the wait is over: a player that walks out while the other side loads still goes: `minecraft:portal`
+- travellers keep their velocity, pets their owner and their seat; a lead comes off and drops: `minecraft:portal`
 - turns to netherrack on its first random tick under a block that lets no light through: `minecraft:crimson_nylium`, `minecraft:warped_nylium`
 - two chests joining both become the younger age, unwaxed when only one was waxed: `minecraft:copper_chest`, `minecraft:exposed_copper_chest`, `minecraft:oxidized_copper_chest`, `minecraft:waxed_copper_chest`, `minecraft:waxed_exposed_copper_chest`, `minecraft:waxed_oxidized_copper_chest`, `minecraft:waxed_weathered_copper_chest`, `minecraft:weathered_copper_chest`
 - two tips that meet merge, also for a sneaking player: `minecraft:pointed_dripstone`, `minecraft:sulfur_spike`
@@ -752,6 +756,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - which bookshelf positions count beyond the four captured layouts: `minecraft:enchanting_table`
 - which of the two outer rows of the free place a new frame stands on: `minecraft:portal`
 - with an empty liquid layer it stands in water where still water would stand without it, under a source or between two: worlds of the Bedrock-style generator: `minecraft:brain_coral`, `minecraft:bubble_coral`, `minecraft:fire_coral`, `minecraft:horn_coral`, `minecraft:tube_coral`
+- zombified piglins come out in the Overworld only, 1, 2 or 3 in 2000 random ticks by difficulty (Java Edition): `minecraft:portal`
 
 ## Items
 
@@ -1236,7 +1241,7 @@ Cross-cutting gameplay systems with no data source to enumerate them from; this 
 - `world.chunk_ticking`: chunks load around players in a view disk (nearest first with look-ahead; storage reads, generation and network encoding off the tick; spawning loaded columns, restoring their actors and unloading take at most 4 ms of a tick each; sending paced by acknowledgements and the transport's queue; timings in tools/perf/README.md) and entities tick in loaded chunks; the disk is centred on the player's chunk, BDS appears to centre it on the block position (153 columns at radius 6 against our 149); the chunks of ticking areas load, stay loaded and tick without a player (what is not measured: the tickingarea command row), and ticking chunks get random block ticks (which blocks: world.random_ticks)
 - `world.day_cycle`: the darkening at night and what the moon phase changes are tested against hand-written values only, not against BDS
 - `world.difficulty`: mob damage scaling, peaceful monsters, regional difficulty and hard-only door breaking; no hunger effects (starvation floors, peaceful regeneration) and effects of unimplemented mobs
-- `world.dimensions`: no end portals, gateways or End platform; only players change dimension; beds do nothing in the Nether and the End (they should explode), and anchors, water and lava have no rules of their own there; LocatorBar and PlayerLocation are not sent; biome records are written as for the Overworld
+- `world.dimensions`: no end portals, gateways or End platform; commands send only players to another dimension; beds do nothing in the Nether and the End (they should explode), and anchors, water and lava have no rules of their own there; LocatorBar and PlayerLocation are not sent; biome records are written as for the Overworld
 - 12 more partial rows with other gaps (see [systems.toml](systems.toml))
 - missing: `world.structures_hardcoded`, `world.world_border`
 

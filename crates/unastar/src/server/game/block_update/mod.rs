@@ -374,6 +374,7 @@ pub(crate) fn settle(world: &mut World, pos: IVec3, placed: bool) {
     coral::changed(world, pos, placed);
     scaffold::changed(world, pos);
     stepped::changed(world, pos);
+    super::bubbles::changed(world, pos);
     super::liquids::note_change(world, pos);
 }
 

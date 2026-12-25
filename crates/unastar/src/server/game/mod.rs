@@ -11,6 +11,7 @@ pub(crate) mod block_update;
 pub(crate) mod block_use;
 pub(crate) mod blocks;
 pub(crate) mod books;
+pub(crate) mod bubbles;
 #[cfg(test)]
 pub(crate) mod capture_replay;
 mod chunks;
@@ -1144,6 +1145,7 @@ impl GameServer {
         ecs.schedule_mut().add_systems(
             (
                 dimension::portal::tick,
+                dimension::portal::passers::tick,
                 fire::tick_fires,
                 crate::world::weather::ground::tick_ground,
                 crate::world::weather::lightning::tick_lightning,
@@ -1344,31 +1346,43 @@ impl GameServer {
         let world = self.ecs.world_mut();
         let here = Dimension::of(world);
         let manager = world.get_resource::<ChunkManager>();
-        let Some((provider, dimension)) =
-            manager.and_then(|manager| Some((manager.provider()?, manager.dimension())))
-        else {
+        let Some(provider) = manager.and_then(ChunkManager::provider) else {
             return;
         };
         for chunk in now {
             let mut snapshots = Vec::new();
-            let mut next = vec![chunk];
+            let mut next = vec![ActorRef::new(here, chunk)];
             loop {
-                next.retain(|&chunk| chunks.copied.insert(ActorRef::new(here, chunk)));
+                next.retain(|&chunk| chunks.copied.insert(chunk));
                 if next.is_empty() {
                     break;
                 }
-                let copies = snapshot_chunks(world, &next, false);
-                next = crate::server::autosave::crossed_into(world, &copies);
-                snapshots.extend(copies);
+                // A mob that went through a portal is in another dimension.
+                let mut crossed = Vec::new();
+                for at in Dimension::ALL {
+                    let there = next.iter().filter(|chunk| chunk.dimension() == at);
+                    let there: Vec<Entity> = there.map(|chunk| chunk.entity()).collect();
+                    if there.is_empty() {
+                        continue;
+                    }
+                    dimension::within(world, at, |world| {
+                        let copies = snapshot_chunks(world, &there, false);
+                        crossed.extend(crate::server::autosave::crossed_into(world, &copies));
+                        let stored_as = world.resource::<ChunkManager>().dimension();
+                        snapshots.extend(copies.into_iter().map(|copy| (at, stored_as, copy)));
+                    });
+                }
+                next = crossed;
             }
-            for snapshot in snapshots.into_iter().rev() {
+            for (at, stored_as, snapshot) in snapshots.into_iter().rev() {
                 let Some(column) = &snapshot.column else {
                     continue;
                 };
-                match provider.save_column(snapshot.pos, dimension, column).await {
+                let saved = provider.save_column(snapshot.pos, stored_as, column);
+                match saved.await {
                     Ok(()) => {
                         chunks.counts.saved += 1;
-                        mark_saved(world, &snapshot);
+                        dimension::within(world, at, |world| mark_saved(world, &snapshot));
                     }
                     Err(e) => {
                         chunks.counts.failed += 1;

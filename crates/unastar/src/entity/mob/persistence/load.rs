@@ -8,6 +8,8 @@ use glam::DVec3;
 use zuri_nbt::err::{NBTError, ReadError};
 use zuri_nbt::{NBTTag, encoding::LittleEndian};
 
+use crate::dimension::Dimension;
+use crate::dimension::portal::passers::{self, CameThrough};
 use crate::entity::components::{Health, OnGround, Rotation, Tags, Velocity};
 use crate::entity::definition::properties::{ActorProperties, NamedPropertyValue, PropertyError};
 use crate::entity::definition::{GroupChange, apply_pending_definitions, queue_group_change};
@@ -16,11 +18,13 @@ use crate::entity::mob::components::spawn_entity::SpawnEntityTimers;
 use crate::entity::mob::life::ageing::BabyAge;
 use crate::entity::mob::state::{BreedCooldown, InLove, Persistent};
 use crate::entity::mob::{MobKind, MobSpawnError, SpawnCause, derive_entity, spawn_mob};
+use crate::entity::projectile::ProjectileConfig;
+use crate::entity::projectile::pearl::Pearl;
 
 use super::save::current_tick;
 use super::{
-    ActorIds, FOLLOW_RANGE_ATTRIBUTE, HEALTH_ATTRIBUTE, KNOCKBACK_RESISTANCE_ATTRIBUTE,
-    MobUniqueId, SPAWN_BONUS_MODIFIER, TIMER_FIRED, TIMER_REMAINING, TIMER_SPAN,
+    ActorIds, DIMENSION, FOLLOW_RANGE_ATTRIBUTE, HEALTH_ATTRIBUTE, KNOCKBACK_RESISTANCE_ATTRIBUTE,
+    MobUniqueId, PORTAL_COOLDOWN, SPAWN_BONUS_MODIFIER, TIMER_FIRED, TIMER_REMAINING, TIMER_SPAN,
 };
 use crate::entity::mob::attributes::{FollowRange, KnockbackResistance};
 
@@ -143,13 +147,31 @@ pub enum RestoreError {
     /// A mob with this unique ID is already in the world.
     #[error("actor {0} is already loaded")]
     AlreadyLoaded(i64),
+    /// The record is of an actor that went to another dimension.
+    #[error("actor {0} is in another dimension")]
+    Elsewhere(i64),
     /// The record is malformed or names an actor this server does not run.
     #[error(transparent)]
     Decode(#[from] ActorDecodeError),
 }
 
-/// Restore one mob from Bedrock actor NBT.
+/// Restore one mob from Bedrock actor NBT, whatever dimension it was in.
 pub fn restore_mob(world: &mut World, nbt: &[u8]) -> Result<Entity, RestoreError> {
+    restore_in(world, nbt, None)
+}
+
+/// [`restore_mob`] for a record a chunk of the current dimension lists: one of
+/// an actor that lives in another dimension since is refused.
+pub(super) fn restore_stored(world: &mut World, nbt: &[u8]) -> Result<Entity, RestoreError> {
+    let here = Dimension::of(world);
+    restore_in(world, nbt, Some(here))
+}
+
+fn restore_in(
+    world: &mut World,
+    nbt: &[u8],
+    only: Option<Dimension>,
+) -> Result<Entity, RestoreError> {
     let mut input = nbt;
     let root = NBTTag::read(&mut input, LittleEndian).map_err(ActorDecodeError::from)?;
     if !input.is_empty() {
@@ -161,6 +183,11 @@ pub fn restore_mob(world: &mut World, nbt: &[u8]) -> Result<Entity, RestoreError
     let fields = Fields(&root.0);
     let identifier = fields.string("identifier")?;
     let unique_id = fields.long("UniqueID")?;
+    if let (Some(here), Some(there)) = (only, fields.int(DIMENSION)?)
+        && here.wire() != there
+    {
+        return Err(RestoreError::Elsewhere(unique_id));
+    }
     world.init_resource::<ActorIds>();
     if world.resource::<ActorIds>().live.contains(&unique_id) {
         return Err(RestoreError::AlreadyLoaded(unique_id));
@@ -479,7 +506,23 @@ fn restore_state(
     crate::entity::mob::gear::persist::restore(world, mob, fields.0)?;
     crate::entity::mob::life::wild_records::restore(world, mob, fields.0)?;
     crate::entity::riding::persist::restore(world, mob, fields.0)?;
-    crate::entity::mob::life::pets::restore(world, mob, fields.0)?;
+    // The names of a pearl's tags are a pet's too.
+    let is_pearl = world
+        .get::<ProjectileConfig>(mob)
+        .is_some_and(|config| config.0.teleport_owner);
+    if is_pearl {
+        if let Some(thrower) = fields.0.get("OwnerNew").map(|_| fields.long("OwnerNew")) {
+            world.entity_mut(mob).insert(Pearl::restored(thrower?));
+        }
+    } else {
+        crate::entity::mob::life::pets::restore(world, mob, fields.0)?;
+    }
+    if let Some(ticks) = fields.int(PORTAL_COOLDOWN)?.filter(|ticks| *ticks > 0) {
+        world.entity_mut(mob).insert(CameThrough {
+            cooldown: ticks.unsigned_abs().min(passers::COOLDOWN),
+            inside: true,
+        });
+    }
     derive_entity(world, mob);
     Ok(())
 }

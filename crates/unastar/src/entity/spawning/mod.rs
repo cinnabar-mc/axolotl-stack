@@ -15,6 +15,7 @@
 //! `minecraft:is_persistent`), so they despawn like any other.
 
 mod cycle;
+pub mod portal;
 mod position;
 pub mod rules;
 pub mod slime_chunk;

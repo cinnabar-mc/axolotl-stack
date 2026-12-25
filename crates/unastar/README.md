@@ -277,8 +277,7 @@ its own. Without them the two match the Overworld: Java-style terrain has the Ja
 Nether's bounds are an eighth of the Overworld's.
 
 Players change dimension with `/tp` to an actor there or `/execute in nether run tp`, and come back to the Overworld when they
-die elsewhere (`src/dimension/travel/`). Mobs and items that travel are the next step of the change
-`openspec/changes/dimensions`. A player stays where it is until the column it goes to is loaded, then moves between two
+die elsewhere (`src/dimension/travel/`). A player stays where it is until the column it goes to is loaded, then moves between two
 ticks with everything it has: open windows close and give back what they held, first. Its client is told in the order of
 BDS 1.26.51 and answers with `ChangeDimensionAck`; until then its inputs do not count, and nothing hurts it before the
 acknowledgement or the end of its loading screen. A player that disconnects on the way is saved on the side it is on, and
@@ -288,6 +287,14 @@ Nether portals (`src/dimension/portal/`) follow BDS 1.26.51: a fire lights an ob
 player waits 80 ticks in it and a creative one none, and it comes out of the nearest lit portal within 128 blocks of its place
 divided or multiplied by 8. Without one, a portal is built within 16 blocks. The world database keeps the lit portals under
 BDS's key `portals`. A server without the Nether lights none.
+
+Mobs, items, experience orbs, primed TNT and thrown things go through at once when the other side has a portal within reach;
+only players have one built. A mob goes as its saved record plus its effects, fuse and the like, at most 64 actors a tick, and
+does not go back before it has been outside. A zombified piglin comes out of an Overworld portal now and then.
+
+An ender pearl knows its thrower by the player's unique id: it pulls whoever threw it, after a death, a rejoin or a trip to
+the Nether and back, but nobody in another dimension and nobody after a restart. It keeps its chunk in memory, and bubbles
+over soul sand hold it up, so stasis chambers work.
 
 ## World Generation
 

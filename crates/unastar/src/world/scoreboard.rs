@@ -356,6 +356,15 @@ impl Scoreboard {
         objective.scores.len() != before
     }
 
+    /// Removes every score of `holder`.
+    pub fn reset_scores(&mut self, holder: &ScoreHolder) {
+        if let Some(id) = self.id_of(holder) {
+            for objective in &mut self.objectives {
+                objective.scores.retain(|(held, _)| *held != id);
+            }
+        }
+    }
+
     /// The holder's scores, in objective order.
     pub fn scores_of(&self, holder: &ScoreHolder) -> Vec<(&Objective, i32)> {
         let Some(id) = self.id_of(holder) else {

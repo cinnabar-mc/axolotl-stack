@@ -53,6 +53,7 @@ BreedCooldown
 BreedGoal
 BreedableConfig
 BurnsInDaylightConfig
+CameThrough
 CanPickUpLoot
 CannotBeAttacked
 Caught
@@ -182,6 +183,7 @@ OwesTrade
 OwnerHurtByTargetGoal
 OwnerHurtTargetGoal
 PanicGoal
+Pearl
 PendingActorRestore
 PendingEquip
 PendingRiders
@@ -231,6 +233,7 @@ SpawnEntityTimers
 Speed
 StandsOnPowderSnow
 StayWhileSittingGoal
+StaysInDimension
 SteeringItems
 Stuck
 SummonEntityGoal

@@ -73,6 +73,7 @@ pub mod vex;
 
 use std::sync::Arc;
 
+use bevy_ecs::prelude::Component;
 use unastar_data::actor_components::{ActorComponent, body as bodies};
 
 pub use ambient::AmbientSoundConfig;
@@ -184,14 +185,9 @@ pub const ACCEPTED_WITHOUT_BEHAVIOUR: &[(ActorComponent, &str)] = &[
          still attacks with behavior.melee_box_attack",
     ),
     (
-        ActorComponent::DimensionBound,
-        "keeps an arrow or trident out of portals, and changing dimension \
-         is not implemented",
-    ),
-    (
         ActorComponent::Transient,
         "keeps the actor out of saved worlds, and projectiles, the only \
-         actors with it that spawn, are never saved",
+         actors with it that spawn, are never saved (a pearl is, and has none)",
     ),
     (
         ActorComponent::GameEventMovementTracking,
@@ -270,6 +266,10 @@ pub const ACCEPTED_WITHOUT_BEHAVIOUR: &[(ActorComponent, &str)] = &[
     ),
 ];
 
+/// `minecraft:dimension_bound`: portals do not take the actor.
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StaysInDimension;
+
 /// Register every mob component kind (besides the core kinds of
 /// `entity::definition`: its literal components, flags and families, and
 /// the projectile kind of `entity::projectile`).
@@ -296,7 +296,15 @@ pub fn register_component_kinds(
     inert::<bodies::GameEventMovementTracking>(builder)?;
     inert::<bodies::BehaviorStompTurtleEgg>(builder)?;
     inert::<bodies::BehaviorUseKineticWeapon>(builder)?;
-    inert::<bodies::DimensionBound>(builder)?;
+    builder.register(
+        |_: bodies::DimensionBound| Ok(()),
+        |_, entity| {
+            entity.insert(StaysInDimension);
+        },
+        |entity| {
+            entity.remove::<StaysInDimension>();
+        },
+    )?;
     inert::<bodies::Transient>(builder)?;
     inert::<bodies::BehaviorDefendVillageTarget>(builder)?;
     inert::<bodies::BehaviorMoveThroughVillage>(builder)?;

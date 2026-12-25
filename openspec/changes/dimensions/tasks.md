@@ -99,7 +99,7 @@ record. Needs: Q4, Q5, Q6.
 - [x] 4.3 `PortalRecords`: added when lit, removed when broken, saved; a record without its portal is dropped; an unreadable record stops the start
 - [x] 4.4 `PortalContact` and the wait, survival and creative, leaving and re-entering, after an arrival, at a join inside a portal
 - [ ] 4.5 (Built and tested but for one thing: the 81 places where BDS built over natural terrain are not replayed; the rule matches 46 of them.) `Arrival::NetherPortal`: scaling, choice among several, building in rock, over lava and under the roof, place inside the portal; tests replay Q5's cases
-- [ ] 4.6 (A server without the Nether lights nothing; the rest is open: BDS was not asked.) Zombified piglins from portal blocks; sounds and particles of a portal; switched-off Nether: nothing lights
+- [ ] 4.6 (Open: sounds and particles; BDS was not asked.) Zombified piglins from portal blocks (built with lane 6); sounds and particles of a portal; switched-off Nether: nothing lights
 
 ## 5. End portals, exit portal and gateways
 
@@ -118,12 +118,12 @@ Files: `dimension/portal/{end,gateway}.rs` (new), `server/game/block_use.rs` (on
 Files: `dimension/travel/actor.rs` (new), `entity/mob/components/{mod,bodies}.rs` (`DimensionBound`),
 `entity/mob/persistence/` (two functions made visible). Depends on: 1 and `travel/mod.rs` of 2; contact from 4. Needs: Q7, Q7b.
 
-- [ ] 6.1 Claims for the lane's rows
-- [ ] 6.2 A mob crosses by its record with the same unique id; test: a named, hurt, tamed, armed mob is the same afterwards, scores included, and its old target forgot it
-- [ ] 6.3 An item crosses with count, NBT, age and pickup delay; test: 1,000 items in a portal leave at most 64 per tick and none is lost or doubled
-- [ ] 6.4 Riders, leads and passengers as Q7 says; until then the ride ends first
-- [ ] 6.5 `dimension_bound` keeps its actors here; a test per component source in the packs
-- [ ] 6.6 Projectiles: throwers as ids, pearls and the other unbound ones across, a pearl that lands with its thrower elsewhere, pearls that wait in a bubble column through an unload, a rejoin and a restart, all as Q7b says
+- [x] 6.1 Claims for the lane's rows
+- [x] 6.2 A mob crosses by its record with the same unique id; test: a named, hurt, tamed, armed mob is the same afterwards, but for its scores (BDS forgets them)
+- [x] 6.3 An item crosses with count, NBT, age and pickup delay; test: 1,000 items in a portal leave at most 64 per tick and none is lost or doubled
+- [x] 6.4 Riders, leads and passengers as Q7 says; until then the ride ends first
+- [x] 6.5 `dimension_bound` keeps its actors here; a test per component source in the packs
+- [x] 6.6 Projectiles: throwers as ids, pearls and the other unbound ones across, a pearl that lands with its thrower elsewhere, pearls that wait in a bubble column through an unload, a rejoin and a restart, all as Q7b says
 
 ## 7. The Nether in play
 

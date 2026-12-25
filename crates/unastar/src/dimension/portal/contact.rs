@@ -85,8 +85,8 @@ pub(crate) fn tick(world: &mut World, player: Entity, feet: DVec3, portal: Optio
     }
 }
 
-/// How `player` goes into the portal whose block is at `cell`.
-fn passage(world: &World, player: Entity, feet: DVec3, cell: IVec3) -> Option<Passage> {
+/// How `player`, or any other actor, goes into the portal whose block is at `cell`.
+pub(super) fn passage(world: &World, player: Entity, feet: DVec3, cell: IVec3) -> Option<Passage> {
     let axis = axis_of(world.block_at(cell)?);
     let along = axis.along();
     let portal = |cell| world.block_at(cell).is_some_and(is_portal);
