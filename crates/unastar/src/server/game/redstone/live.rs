@@ -156,8 +156,10 @@ impl Circuit for Live<'_> {
         crate::server::game::explosion::tnt_explodes(self.0)
     }
 
+    /// The fuse is heard before the block goes (BDS 1.26.51,
+    /// `testdata/bds-placements-tnt.json`): that is told when the circuit is
+    /// done, and the actor comes with the tick's new actors.
     fn prime_tnt(&mut self, pos: IVec3) {
-        tell(self.0);
         crate::server::game::explosion::prime_tnt(self.0, pos, None);
     }
 

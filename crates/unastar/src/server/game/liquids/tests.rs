@@ -940,13 +940,9 @@ fn lava_that_hardens_hisses_once() {
             })
             .collect()
     };
-    assert!(super::place_source(
-        world,
-        lava - IVec3::X,
-        LiquidKind::Water
-    ));
+    assert!(super::place_source(world, lava - IVec3::X, LiquidKind::Water).is_some());
     assert!(hisses(&mut rx).is_empty());
-    assert!(super::place_source(world, lava, LiquidKind::Lava));
+    assert!(super::place_source(world, lava, LiquidKind::Lava).is_some());
     assert_eq!(world.block_at(lava), Some(id("minecraft:obsidian")));
     let heard = hisses(&mut rx);
     let [(at, data)] = heard[..] else {

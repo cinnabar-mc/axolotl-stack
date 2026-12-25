@@ -190,12 +190,15 @@ fn button_ticks(entry: &BlockEntry) -> u64 {
 fn move_door(world: &mut World, used: IVec3, lower: IVec3, entry: &BlockEntry, state: u32) {
     let open = byte(entry, state, "open_bit") == Some(true);
     let next = with_byte(entry, state, "open_bit", !open);
-    super::blocks::set_block(world, lower, next, false);
-    // BDS sends both halves (the upper one unchanged) and plays the sound
-    // with the lower half as it was.
-    if let Some(upper) = super::blocks::block_at(world, (lower.x, lower.y + 1, lower.z)) {
-        super::blocks::write_block(world, lower + IVec3::Y, upper, false);
-    }
+    // BDS sends both halves in one packet (the upper one unchanged) and plays
+    // the sound after it, with the lower half as it was.
+    super::blocks::together::together(world, |world| {
+        super::blocks::set_block(world, lower, next, false);
+        if let Some(upper) = super::blocks::block_at(world, (lower.x, lower.y + 1, lower.z)) {
+            super::blocks::write_block(world, lower + IVec3::Y, upper, false);
+        }
+        super::blocks::together::tell(world);
+    });
     let name = if open { "door.close" } else { "door.open" };
     sound(world, used, name, state);
 }

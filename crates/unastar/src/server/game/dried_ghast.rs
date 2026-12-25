@@ -84,6 +84,7 @@ pub(super) fn check(world: &mut World, pos: IVec3, entry: &BlockEntry, state: u3
         && let Some(next) = entry.with_state_value(state, LEVEL, StateValue::Int(next))
     {
         set_block(world, pos, next, false);
+        super::blocks::together::tell(world);
         let data = super::types::block_network_ids(world).to_wire(next) as i32;
         play_level_sound(world, None, middle(pos), "state_change", data);
     }
@@ -103,6 +104,7 @@ fn hatch(world: &mut World, pos: IVec3, yaw: f32) {
             world.entity_mut(ghastling).insert(Persistent);
             if let Some(air) = world.registry().default_state_id_by_name("minecraft:air") {
                 set_block(world, pos, air, false);
+                super::blocks::together::tell(world);
             }
             play_level_sound(world, Some(ghastling), middle(pos), "spawn", -1);
         }
