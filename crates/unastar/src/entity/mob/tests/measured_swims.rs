@@ -29,6 +29,7 @@ use crate::entity::mob::ai::MobBrain;
 use crate::entity::mob::ai::play_dead::plays_dead;
 use crate::entity::mob::components::variant::appearance_id;
 use crate::entity::mob::life::drying::Drying;
+use crate::entity::mob::state::Persistent;
 use crate::entity::mob::{SpawnCause, combat, spawn_mob};
 use crate::world::rules::Difficulty;
 
@@ -251,7 +252,10 @@ fn a_pufferfish_puffs_for_whom_and_from_where_it_does_on_bds() {
             let mut ours: Vec<(i64, i64)> = Vec::new();
             for tick in 2..330 {
                 if tick == 20 {
-                    guest = Some(still(&mut a, &other, there));
+                    let other = still(&mut a, &other, there);
+                    // A fish so far from the player would leave.
+                    a.world().entity_mut(other).insert(Persistent);
+                    guest = Some(other);
                 }
                 if tick == 160
                     && let Some(guest) = guest.take()

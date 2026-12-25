@@ -166,6 +166,8 @@ fn armadillos_roll_up_from_whom_they_do_on_bds() {
             a.world().entity_mut(mob).remove::<MobBrain>();
             mob
         };
+        // Near enough that nobody leaves and all sense, far enough to scare nobody.
+        a.move_player(DVec3::new(14.5, SURFACE, 14.5));
         let armadillo = a.adult("minecraft:armadillo", here);
         let mut other = None;
         let mut ours: BTreeMap<String, u32> = BTreeMap::new();
@@ -182,7 +184,8 @@ fn armadillos_roll_up_from_whom_they_do_on_bds() {
                 let Some(mob) = mob else { continue };
                 let world = a.world();
                 world.get_mut::<Position>(mob).unwrap().0 = feet;
-                world.get_mut::<Velocity>(mob).unwrap().0 = DVec3::ZERO;
+                // Pressed down as one that stands: in the air it does not roll up.
+                world.get_mut::<Velocity>(mob).unwrap().0 = DVec3::Y * -0.0784;
             }
             a.ticks(1);
             let now = state_of(&mut a, armadillo);

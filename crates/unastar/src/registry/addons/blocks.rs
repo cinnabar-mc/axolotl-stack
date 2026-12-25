@@ -381,16 +381,33 @@ impl PackBlock {
             let traits = traits
                 .iter()
                 .map(|(name, body)| {
-                    let states = enabled(body)
+                    // Every state the trait has, on or off (BDS 1.26.51).
+                    let known: &[&str] = match name.as_str() {
+                        "minecraft:placement_direction" => &[
+                            "cardinal_direction",
+                            "corner_and_cardinal_direction",
+                            "facing_direction",
+                            "sixteen_way_rotation",
+                        ],
+                        "minecraft:placement_position" => &["block_face", "vertical_half"],
+                        _ => &[],
+                    };
+                    let on = enabled(body)
                         .map(|state| (state.trim_start_matches("minecraft:").into(), flag(true)));
+                    let states: BTreeMap<String, Tag> = known
+                        .iter()
+                        .map(|state| ((*state).to_owned(), flag(false)))
+                        .chain(on)
+                        .collect();
                     let mut fields = BTreeMap::from([
-                        ("enabled_states".into(), Tag::Compound(states.collect())),
+                        ("enabled_states".into(), Tag::Compound(states)),
                         ("name".into(), text(name)),
                     ]);
                     if name == "minecraft:placement_direction" {
                         let offset = body.get("y_rotation_offset");
                         let offset = offset.map_or(Ok(0.0), |v| number("y_rotation_offset", v))?;
                         fields.insert("y_rotation_offset".into(), Tag::Float(offset));
+                        fields.insert("blocks_to_corner_with".into(), Tag::List(Vec::new()));
                     }
                     Ok(Tag::Compound(fields))
                 })

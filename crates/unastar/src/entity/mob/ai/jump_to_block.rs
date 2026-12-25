@@ -316,7 +316,9 @@ mod tests {
                 before.y > landed - 1e-3 && last.y < landed + 0.05,
                 "{row:?}"
             );
-            assert!((last.x - off).abs() < 0.03, "{row:?}: goes {}", last.x);
+            // The table counts from where the first step had taken it.
+            let gone = last.x - aside;
+            assert!((gone - off).abs() < 0.03, "{row:?}: goes {gone}");
         }
     }
 }
