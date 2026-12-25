@@ -1948,6 +1948,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - it changes nothing: movement is judged from the inputs, and no answer is sent: `ClientMovementPredictionSyncPacket`
 - lava hisses (1004) also where it becomes cobblestone, stone or basalt and where it burns a block; recorded for obsidian and for lava flowing in the Nether, 64 at most at once: `LevelEventPacket`
 - no capture has one: container type 15 is the published enum, size 0, every offer numbered from 1 (netId), the new screen and the economy trade flags set, and the fields of an offer follow public servers: `UpdateTradePacket`
+- no real client has joined with these values yet: LAN broadcast, gamertags only, base game version *, limited world 16 by 16, nether_type false, rewind history 40, the empty join info, game type 5: `StartGamePacket`
 - no real client was tried: one that sends a sound of its own although StartGame says the server makes them would be thrown out, also right after a join or a change of dimension; every client in the recordings is a test client, which sends none unasked: `LevelSoundEventPacket`
 - no recording has this packet: which field carries a name, a text, a look or a button is from its public description: `NpcRequestPacket`
 - no recording has this packet; the action list is the JSON public server software writes: `NpcDialoguePacket`
