@@ -71,6 +71,7 @@ use crate::entity::components::{
 };
 use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::mob::environment::exposure::Freezing;
+use crate::entity::projectile::trident::Spinning;
 use crate::entity::riding::{self, SeatData};
 use crate::server::game::item_use::ItemUsing;
 use crate::world::ecs::AwaitingSpawnStatus;
@@ -330,6 +331,11 @@ pub fn player_flags(world: &World, player: Entity, using: bool) -> i64 {
         actor_flags::MOVING,
     );
     set(using, actor_flags::USINGITEM);
+    // A riptide spin.
+    set(
+        world.get::<Spinning>(player).is_some(),
+        actor_flags::DAMAGENEARBYMOBS,
+    );
     set(
         riding::mount_of(world, player).is_some(),
         actor_flags::RIDING,

@@ -5,7 +5,8 @@
 //! conditions: to hurt, to push and to throw off a mount. Each has a time and
 //! speeds in blocks a second: `min_speed` of the holder along its view, and
 //! `min_relative_speed`, that less the target's. How they come together is Java
-//! Edition's rule for the same numbers, not measured on BDS:
+//! Edition's rule for the same numbers, not measured on BDS (that a mob hits its
+//! target alone is ours):
 //!
 //! - the time runs from the end of the delay;
 //! - the damage is the holder's bare hit and the relative speed times the factor,
@@ -30,18 +31,20 @@ use super::enchant::{WeaponHit, after_hurt, deal, typed_bonus, weapon_level};
 use super::{Hit, melee as mob_melee};
 use crate::ecs::resources::TickCounter;
 use crate::entity::components::{
-    GameMode, Health, PhysicsBody, Player, PlayerInput, Position, Rotation, Velocity,
+    GameMode, Health, Hunger, PhysicsBody, Player, PlayerInput, PlayerState, Position, Rotation,
+    Velocity,
 };
 use crate::entity::mob::ai::targeting::Candidate;
 use crate::entity::mob::components::{AttackConfig, KnockbackPower, UseKineticWeaponGoal};
 use crate::entity::mob::events::held_item;
 use crate::entity::mob::gear::mainhand;
 use crate::entity::mob::net::sound::play_level_sound;
-use crate::entity::mob::state::Dead;
+use crate::entity::mob::state::{AttackTarget, Dead};
 use crate::entity::mob::{MobKind, constants::TICKS_PER_SECOND};
+use crate::entity::player_life::hurt::push_player;
 use crate::entity::projectile::{segment_entry, view_direction};
 use crate::entity::riding;
-use crate::entity::systems::physics::collect_block_boxes;
+use crate::entity::systems::physics::{collect_block_boxes, living_liquid};
 use crate::item::ItemStack;
 use crate::registry::collision::Aabb;
 use crate::server::game::client_packets::permissions::may_hurt;
@@ -55,6 +58,10 @@ const CONTACT_TICKS: u64 = 10;
 const STEPS: usize = 4;
 /// The longest step that is a run, blocks a tick; a glide is about 3.4.
 const MAX_STEP: f64 = 4.0;
+/// What each level of Lunge throws a player ahead with, blocks a tick, and the food
+/// it takes to do so.
+const LUNGE_SPEED: f64 = 0.458;
+const LUNGE_FOOD: i32 = 7;
 /// The farthest any spear reaches, whatever a pack authors.
 const MAX_REACH: f64 = 16.0;
 
@@ -81,11 +88,11 @@ impl Charging {
 
     /// The holder is at `at` now; its velocity in blocks a second.
     fn step(&mut self, at: DVec3) -> DVec3 {
-        if self
+        let ran = self
             .path
             .back()
-            .is_some_and(|last| !(last.distance(at) <= MAX_STEP))
-        {
+            .is_none_or(|last| last.distance(at) <= MAX_STEP);
+        if !ran {
             self.path.clear();
         }
         self.path.push_back(at);
@@ -129,7 +136,13 @@ pub fn charge_ticks(weapon: &KineticWeapon) -> u64 {
 
 /// Whether `condition` holds `ticks` after the delay at `speed` along the view
 /// and `relative` to the target, its speeds times `factor`.
-fn meets(condition: &KineticConditions, ticks: u64, speed: f64, relative: f64, factor: f64) -> bool {
+fn meets(
+    condition: &KineticConditions,
+    ticks: u64,
+    speed: f64,
+    relative: f64,
+    factor: f64,
+) -> bool {
     let above = |least: Option<f32>, speed: f64| {
         least.is_none_or(|least| speed >= f64::from(least) * factor)
     };
@@ -235,9 +248,15 @@ fn lance(world: &mut World, holder: Entity, now: u64) -> Option<Lance> {
     };
     let (far, factor) = world
         .get::<UseKineticWeaponGoal>(holder)
-        .map_or((1.0, 1.0), |goal| (goal.reach_multiplier, goal.min_speed_multiplier));
+        .map_or((1.0, 1.0), |goal| {
+            (goal.reach_multiplier, goal.min_speed_multiplier)
+        });
     let rotation = *world.get::<Rotation>(holder)?;
-    let yaw = if player { rotation.yaw } else { rotation.head_yaw };
+    let yaw = if player {
+        rotation.yaw
+    } else {
+        rotation.head_yaw
+    };
     let view = view_direction(yaw, rotation.pitch);
     let max = (f64::from(reach.max) * far).clamp(0.0, MAX_REACH);
     let (min, margin) = (f64::from(reach.min) * far, f64::from(weapon.hitbox_margin));
@@ -346,7 +365,10 @@ fn stab(world: &mut World, lance: &Lance, target: Entity, along: f64, now: u64) 
     let pushes = meets(&weapon.knockback_conditions);
     let unseats = meets(&weapon.dismount_conditions);
     let player = world.get::<Player>(holder).is_some();
+    // A mob runs its own kind over without a scratch: only its target is hit.
+    let meant = player || world.get::<AttackTarget>(holder) == Some(&AttackTarget(target));
     if !(hurts || unseats)
+        || !meant
         || !may_hurt(world, holder, target)
         || !world
             .get_mut::<Charging>(holder)
@@ -364,12 +386,14 @@ fn stab(world: &mut World, lance: &Lance, target: Entity, along: f64, now: u64) 
         unastar_data::melee::attack_damage(None)
     } else {
         let attack = world.get::<AttackConfig>(holder).cloned();
-        attack.map_or(0.0, |attack| mob_melee::attack_damage(world, holder, &attack, target))
+        attack.map_or(0.0, |attack| {
+            mob_melee::attack_damage(world, holder, &attack, target)
+        })
     };
     let speed = (relative * f64::from(weapon.damage_multiplier)).floor() as f32;
     let sharpness = weapon_level(&lance.stack, Enchantment::Sharpness);
-    let damage = melee::melee_damage(bare + speed, sharpness)
-        + typed_bonus(world, &lance.stack, target);
+    let damage =
+        melee::melee_damage(bare + speed, sharpness) + typed_bonus(world, &lance.stack, target);
     let hit = Hit {
         damage,
         cause: ActorDamageCause::EntityAttack,
@@ -400,6 +424,38 @@ fn stab(world: &mut World, lance: &Lance, target: Entity, along: f64, now: u64) 
     }
 }
 
+/// `player` attacked with `weapon`, which may hit nobody: Lunge throws it ahead
+/// over the ground, for food and a point of wear. Not in water, on a mount, in a
+/// glide or on an empty stomach (Minecraft Wiki "Lunge", Java Edition's strength).
+pub fn lunge(world: &mut World, player: Entity, weapon: &ItemStack) {
+    let level = weapon_level(weapon, Enchantment::Lunge);
+    let (Some(rotation), Some(at)) = (
+        world.get::<Rotation>(player).copied(),
+        Candidate::of(world, player),
+    ) else {
+        return;
+    };
+    let gliding = world
+        .get::<PlayerState>(player)
+        .is_some_and(|state| state.gliding);
+    let fed = world.get::<GameMode>(player) == Some(&GameMode::Creative)
+        || world
+            .get::<Hunger>(player)
+            .is_some_and(|hunger| hunger.food_level >= LUNGE_FOOD);
+    if level == 0
+        || gliding
+        || !fed
+        || riding::mount_of(world, player).is_some()
+        || living_liquid(world, at.aabb).is_some()
+    {
+        return;
+    }
+    let ahead = view_direction(rotation.yaw, rotation.pitch).with_y(0.0);
+    push_player(world, player, ahead * LUNGE_SPEED * f64::from(level));
+    exhaust_player(world, player, |values| values.lunge * f32::from(level));
+    wear_held(world, player, 1);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -411,9 +467,8 @@ mod tests {
         let weapon = kinetic(&spear).unwrap();
         assert_eq!(charge_ticks(weapon), 12 + 225);
         // At least 4.6 blocks a second relative to the target, for 225 ticks.
-        let hurts = |ticks, speed, factor| {
-            meets(&weapon.damage_conditions, ticks, speed, speed, factor)
-        };
+        let hurts =
+            |ticks, speed, factor| meets(&weapon.damage_conditions, ticks, speed, speed, factor);
         assert!(hurts(225, 4.7, 1.0) && !hurts(226, 4.7, 1.0) && !hurts(0, 4.5, 1.0));
         assert!(hurts(0, 1.0, 0.2), "a mob's goal lowers the bar");
         let pushes = &weapon.knockback_conditions;

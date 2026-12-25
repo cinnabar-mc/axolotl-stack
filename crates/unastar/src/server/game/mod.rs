@@ -798,6 +798,12 @@ impl GameServer {
                 .in_set(PhysicsSet)
                 .after(tick_physics),
         );
+        // Tridents on their way back, and players a trident takes along.
+        ecs.schedule_mut().add_systems(
+            crate::entity::projectile::trident::tick_tridents
+                .in_set(PhysicsSet)
+                .after(crate::entity::projectile::tick_projectiles),
+        );
         // The actors without a flight of their own: clouds (after the
         // potions that leave them), rockets and thrown eyes; those without
         // any state end at once.
@@ -1049,6 +1055,7 @@ impl GameServer {
             (
                 hunger::tick_hunger,
                 item_use::tick_using,
+                crate::entity::mob::combat::spear::tick_charges,
                 crate::entity::projectile::pick_up_stuck_projectiles,
             )
                 .chain()

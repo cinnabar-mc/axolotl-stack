@@ -96,7 +96,10 @@ pub struct ProjectileScratch {
 #[allow(clippy::type_complexity)]
 pub fn tick_projectiles(
     world: &mut World,
-    projectiles: &mut QueryState<(Entity, &ProjectileConfig), With<Projectile>>,
+    projectiles: &mut QueryState<
+        (Entity, &ProjectileConfig),
+        (With<Projectile>, Without<super::trident::Returning>),
+    >,
     mobs: &mut QueryState<MobTarget, (Without<Dead>, Without<Projectile>)>,
     players: &mut QueryState<(Entity, &Position, Option<&GameMode>, Option<&Health>), With<Player>>,
     mut scratch: Local<ProjectileScratch>,
@@ -157,8 +160,10 @@ fn step(
     }
     let grow = target_growth(ticks);
     let pierced = enchanted::pierced(world, projectile);
+    let spent = world.get::<super::trident::Spent>(projectile).is_some();
     let candidate = |entity: Entity, actor: ActorType| {
         entity != projectile
+            && !spent
             && (Some(entity) != flight.owner || flight.bounced_off.is_some())
             && Some(entity) != flight.bounced_off
             && !rules.ignored.contains(&actor)

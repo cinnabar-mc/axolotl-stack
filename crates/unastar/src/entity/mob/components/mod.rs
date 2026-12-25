@@ -85,6 +85,7 @@ pub mod sit;
 pub mod skip;
 pub mod slime;
 pub mod spawn_entity;
+mod spear;
 pub mod spell;
 pub mod stats;
 pub mod storage;
@@ -192,6 +193,7 @@ pub use slime::{
     HopRandomDirectionGoal,
 };
 pub use spawn_entity::{SpawnEntityConfig, SpawnEntityTimers, SpawnRule, SpawnTimer, Spawned};
+pub use spear::UseKineticWeaponGoal;
 pub use spell::{SendEventGoal, SummonEntityGoal};
 pub use storage::{EquippableConfig, InventoryConfig, ItemHopper};
 pub use tame::{
@@ -230,12 +232,6 @@ pub const ACCEPTED_WITHOUT_BEHAVIOUR: &[(ActorComponent, &str)] = &[
         ActorComponent::BehaviorFindUnderwaterTreasure,
         "no structure's place is known once its chunks are generated: a \
          bribed dolphin has no shipwreck or ruin to lead to",
-    ),
-    (
-        ActorComponent::BehaviorUseKineticWeapon,
-        "kinetic (spear) weapon use: the item kinetic_weapon component and \
-         spear charge attacks are not implemented; a zombie holding a spear \
-         still attacks with behavior.melee_box_attack",
     ),
     (
         ActorComponent::DimensionBound,
@@ -351,7 +347,6 @@ pub fn register_component_kinds(
     transformation::register_component_kinds(builder)?;
     inert::<bodies::GameEventMovementTracking>(builder)?;
     inert::<bodies::BehaviorFindUnderwaterTreasure>(builder)?;
-    inert::<bodies::BehaviorUseKineticWeapon>(builder)?;
     inert::<bodies::DimensionBound>(builder)?;
     inert::<bodies::Transient>(builder)?;
     inert::<bodies::BehaviorDefendVillageTarget>(builder)?;
@@ -433,6 +428,7 @@ pub fn register_component_kinds(
     frog::register_component_kinds(builder)?;
     guardian::register_component_kinds(builder)?;
     nautilus::register_component_kinds(builder)?;
+    spear::register_component_kinds(builder)?;
     storage::register_component_kinds(builder)?;
     mount::register_component_kinds(builder)?;
     buoyant::register_component_kinds(builder)?;
