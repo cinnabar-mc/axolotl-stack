@@ -211,6 +211,17 @@ pub fn place_end_spike<W: FeatureWorld + ?Sized>(
 }
 
 fn place_spike<W: FeatureWorld + ?Sized>(world: &mut W, rng: &mut FeatureRandom, spike: &EndSpike) {
+    place_pillar(world, spike);
+    // End crystal yaw (`random.nextFloat() * 360`); the entity is spawned by the runtime.
+    let _yaw = rng.next_float() * 360.0;
+    let crystal = BlockPos::new(spike.center_x, spike.height + 1, spike.center_z);
+    world.set_state(crystal.below(), states::BEDROCK);
+    let fire = fire_state(world, crystal);
+    world.set_state(crystal, fire);
+}
+
+/// A spike's obsidian and iron bars, without what its end crystal stands on.
+pub fn place_pillar<W: FeatureWorld + ?Sized>(world: &mut W, spike: &EndSpike) {
     let r = spike.radius;
     let limit = (r * r + 1) as f64;
     for z in spike.center_z - r..=spike.center_z + r {
@@ -252,12 +263,6 @@ fn place_spike<W: FeatureWorld + ?Sized>(world: &mut W, rng: &mut FeatureRandom,
             }
         }
     }
-    // End crystal yaw (`random.nextFloat() * 360`); the entity is spawned by the runtime.
-    let _yaw = rng.next_float() * 360.0;
-    let crystal = BlockPos::new(spike.center_x, spike.height + 1, spike.center_z);
-    world.set_state(crystal.below(), states::BEDROCK);
-    let fire = fire_state(world, crystal);
-    world.set_state(crystal, fire);
 }
 
 /// `FireBlock.getState(level, pos)` for a fire placed on the just-written

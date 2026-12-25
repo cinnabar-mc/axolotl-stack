@@ -20,7 +20,8 @@ use crate::world::generator::{
     WorldGenRegion,
 };
 use crate::world::known_structures::KnownStructure;
-use unastar_noise::java_biomes::JavaBiome;
+use std::ops::Range;
+use unastar_noise::overworld_biome_source::find_bedrock;
 
 mod known;
 mod locate;
@@ -50,24 +51,8 @@ impl BedrockGenerator {
         }
     }
 
-    fn bedrock_id(native: NativeBiome) -> u16 {
-        JavaBiome::from_index(native)
-            .expect("shared noise biomes store JavaBiome discriminants")
-            .data()
-            .bedrock_id
-            .try_into()
-            .expect("Bedrock biome id fits u16")
-    }
-
-    // Preserve this edition's current independent-nearest policy. Native Java
-    // retains previous candidates on ties; importing that query history here
-    // would silently change Bedrock output without a BDS reference.
-    fn lookup_climate(target: &[i64; 7]) -> JavaBiome {
-        unastar_noise::overworld_biome_source::Search::new().find(target)
-    }
-
     fn sample_biome(&self, x: i32, y: i32, z: i32) -> u16 {
-        Self::bedrock_id(Self::lookup_climate(&self.core.sample_climate(x, y, z)) as NativeBiome)
+        find_bedrock(&self.core.sample_climate(x, y, z))
     }
 
     fn raw_height(&self, x: i32, z: i32) -> i32 {
@@ -86,7 +71,7 @@ impl BedrockGenerator {
     }
 
     fn surface_blocks(&self, pos: ChunkPos) -> (DenseBlocks, QuartBiomes) {
-        let (mut blocks, mut biomes) =
+        let (mut blocks, biomes) =
             self.core
                 .generate_noise_with(pos, |noises, pos, grid, columns| {
                     let _biomes =
@@ -96,7 +81,7 @@ impl BedrockGenerator {
                         pos,
                         grid,
                         columns,
-                        Self::lookup_climate,
+                        find_bedrock,
                     )
                 });
         {
@@ -104,20 +89,13 @@ impl BedrockGenerator {
             blocks.convert_to_bedrock();
         }
         let _surface = unastar_noise::profile::scope(unastar_noise::profile::Stage::Surface);
-        for qy in 0..QUARTS_Y {
-            for qz in 0..4 {
-                for qx in 0..4 {
-                    biomes.set(qx, qy, qz, Self::bedrock_id(biomes.get(qx, qy, qz)));
-                }
-            }
-        }
         let heights = self
             .noise_heights
             .get_or_compute(pos, || column_heights(&blocks, props::blocks_motion));
         let population_seed = self.decorator.chunk_seed(pos.x, pos.z);
         super::geology::apply(
             &mut blocks,
-            &mut BedrockRandom::new(population_seed ^ 0x6261_7365),
+            &mut BedrockRandom::new(population_seed ^ super::geology::SALT),
         );
         let mut rng = BedrockRandom::new(population_seed);
         for z in 0..16u8 {
@@ -155,11 +133,7 @@ impl BedrockGenerator {
                     sea_level: JavaGenerator::SEA_LEVEL,
                     neighbour_heights: neighbor_heights,
                 };
-                let mut col = Column {
-                    blocks: &mut blocks,
-                    x,
-                    z,
-                };
+                let mut col = Column::new(&mut blocks, x, z, MIN_Y..MIN_Y + WORLD_HEIGHT);
                 surface::build_column(&mut col, &input, &self.surface_noises, &mut rng);
                 // Cave biome subsurface builders operate on their own quart
                 // ranges; a surface biome must not erase 3D cave identity.
@@ -204,17 +178,29 @@ fn column_heights(blocks: &DenseBlocks, counts: impl Fn(u32) -> bool) -> [i32; 2
     })
 }
 
-struct Column<'a> {
+/// One column of a chunk between the bounds of its dimension.
+pub(super) struct Column<'a> {
     blocks: &'a mut DenseBlocks,
     x: u8,
     z: u8,
+    bounds: Range<i32>,
+}
+impl<'a> Column<'a> {
+    pub(super) fn new(blocks: &'a mut DenseBlocks, x: u8, z: u8, bounds: Range<i32>) -> Self {
+        Self {
+            blocks,
+            x,
+            z,
+            bounds,
+        }
+    }
 }
 impl SurfaceColumn for Column<'_> {
     fn min_y(&self) -> i32 {
-        MIN_Y
+        self.bounds.start
     }
     fn max_y(&self) -> i32 {
-        MIN_Y + WORLD_HEIGHT
+        self.bounds.end
     }
     fn get(&self, y: i32) -> u32 {
         self.blocks.get_block(self.x, y as i16, self.z)

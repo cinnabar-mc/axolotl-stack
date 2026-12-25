@@ -20,6 +20,7 @@ This directory holds the other Java facts the AOT toolchain (`build.rs`) compile
 | `block_physics.json` | Actual pinned native queries for every complete canonical state: full/center sturdy faces, connection exceptions, wall coverage, motion/solid/render/collision/replaceability flags and full upper collision face. Includes official asset pins and checksums of all four byte arrays. |
 | `bedrock_biomes.json` | Java biome → Bedrock numeric biome id. |
 | `biome_parameters_overworld.json` | The data generator's overworld multi-noise parameter points (`reports/biome_parameters`), floats kept as decimal strings. |
+| `biome_parameters_overworld_bedrock.json` | What Java 26.3's list has beyond the pinned one: the 92 points of `plains` that are `dappled_forest` there, and the one of `sulfur_caves`. BDS 1.26.51 has both biomes; only the Bedrock-style generator reads this ([decision 0149](../../../docs/decisions/0149-take-what-bds-does-not-ship-from-the-java-version-of-its-age.md)). Written by `tools/import_bedrock_biome_points.py <dg-26.3>/reports/biome_parameters/minecraft/overworld.json --java-version 26.3`. |
 | `tags/worldgen/biome/` | Biome tags from the data generator. |
 | `tags/block/` | Block tags from the data generator (feature/structure predicates). |
 | `block_kinds.json` | Java block id → block type (`definition.type` of `reports/blocks.json`), used by feature survival rules and structure processors. |

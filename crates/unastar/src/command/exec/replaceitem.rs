@@ -509,6 +509,8 @@ fn put_chest_on(world: &mut World, mob: Entity, id: i32, item: &Item) -> bool {
     }
     let event = SelfEvent(TAKES_CHEST.into());
     crate::entity::mob::interaction::fire_self_event(world, mob, &event, None);
+    // Now, not at the end of the tick: the next command of this tick finds the chest.
+    crate::entity::definition::apply_pending_definitions(world);
     true
 }
 

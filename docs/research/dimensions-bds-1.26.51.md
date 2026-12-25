@@ -543,6 +543,9 @@ Fixture: `crates/unastar/tests/fixtures/bds_1_26_51_end_fight.json`.
   on k = 1 and 2. **Which k stands where** is a shuffle by the 32-bit Mersenne Twister (MT19937) seeded with the low 32 bits of the
   world seed: a list 0 to 9, and for i = 1 to 9 it swaps entries i and `next() % (i + 1)`. Right for all four seeds tried
   (12345, 1, -7, 8589934597). Java's own shuffle gives another order.
+- **The low half of the seed also makes the terrain.** In the 81 chunks around the island's middle, columns without a pillar, 3 of
+  558,196 blocks of end stone are wrong with it at seed -7 and 2 of 834,903 at 8589934597; with both halves mixed by exclusive or 211,443
+  and 153,229. Six chunks of each: `crates/unastar/tests/fixtures/bds_1_26_51_seed_-7_end.json`, `bds_1_26_51_seed_8589934597_end.json`.
 - **Gateways.** The same shuffle of 0 to 19 with a generator seeded afresh; the last entry is used first. At seed 12345 the first
   gateway is number 19: (91, 75, -29), on a circle of 96 at 18 degrees a step, cut towards zero again. The world database keeps the
   other 19 in this order.

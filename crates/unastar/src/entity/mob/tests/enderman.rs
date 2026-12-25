@@ -1059,8 +1059,8 @@ fn shoot_at(a: &mut super::facets::Arena, mob: Entity, from: DVec3) -> (bool, bo
 /// BDS: every arrow a dispenser shot at a frozen enderman on the superflat
 /// missed, the enderman teleporting in the tick the arrow reached it (the
 /// dispensing tick or the next; 13 of 13), and the arrow flew on; in the sealed room every arrow hit it (4 of
-/// 4: projectile damage). Ours dodges on open ground and is hit when no
-/// teleport can land.
+/// 4: projectile damage). Ours dodges on open ground. In the sealed room it is hit
+/// unless one of its tries lands beside it in the room, as about one shot in nine has it.
 #[test]
 fn arrows_make_the_enderman_teleport_as_on_bds() {
     let fixture = fixture();
@@ -1108,12 +1108,15 @@ fn arrows_make_the_enderman_teleport_as_on_bds() {
     }
     assert!(dodges >= 9, "{dodges} of 10 dodged");
     let mut hits = 0;
-    for seed in 0..4 {
+    for seed in 0..20 {
         let (mut a, mob) = sealed_room(40 + seed, "minecraft:stone", false, false);
         let (hurt, _) = shoot_at(&mut a, mob, DVec3::new(10.5, 64.0, 8.5));
         hits += usize::from(hurt);
+        let at = a.feet(mob);
+        let inside = (10.0..15.0).contains(&at.x) && (6.0..11.0).contains(&at.z) && at.y < 68.0;
+        assert!(inside, "{at} is not in the room");
     }
-    assert!(hits >= 3, "{hits} of 4 hit in the sealed room");
+    assert!(hits >= 14, "{hits} of 20 hit in the sealed room");
 }
 
 /// BDS: an angry enderman whose target stood 17 to 40 blocks away

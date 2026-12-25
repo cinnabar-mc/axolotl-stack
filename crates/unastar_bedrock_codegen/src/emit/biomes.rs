@@ -4,8 +4,10 @@
 
 use super::Emitter;
 use crate::error::{Error, Result};
-use crate::ir::{Biome, MaterialAdjustment, Materials, SurfaceBuilder};
+use crate::ir::{Biome, ClimatePoint, MaterialAdjustment, Materials, SurfaceBuilder};
+use crate::model::Dimension;
 use crate::molang::{self, Var};
+use md5::{Digest, Md5};
 use proc_macro2::TokenStream;
 use quote::quote;
 
@@ -19,6 +21,13 @@ fn materials(em: &mut Emitter<'_>, m: &Materials) -> TokenStream {
     );
     let depth = m.sea_floor_depth;
     quote!(surface::Materials { top: #top, mid: #mid, sea_floor: #sea_floor, foundation: #foundation, sea: #sea, sea_floor_depth: #depth })
+}
+
+/// The two halves of `md5(name)`, big-endian: Java's seed of a named random.
+fn name_hash(name: &str) -> (u64, u64) {
+    let digest: [u8; 16] = Md5::digest(name.as_bytes()).into();
+    let whole = u128::from_be_bytes(digest);
+    ((whole >> 64) as u64, whole as u64)
 }
 
 fn builder(em: &mut Emitter<'_>, b: &SurfaceBuilder) -> TokenStream {
@@ -82,8 +91,10 @@ fn builder(em: &mut Emitter<'_>, b: &SurfaceBuilder) -> TokenStream {
                 quote!((#lo, #hi, #b))
             });
             let specs: Vec<_> = specs.collect();
+            let (high, low) = name_hash(noise_name);
             quote!(surface::Builder::NoiseGradient(surface::NoiseGradient {
                 noise_name: #noise_name,
+                name_hash: (#high, #low),
                 first_octave: #first_octave,
                 amplitudes: &[#(#amplitudes),*],
                 non_replaceable: { fn test(b: u32) -> bool { #test } test },
@@ -138,6 +149,47 @@ fn adjustment(em: &mut Emitter<'_>, biome: &Biome, a: &MaterialAdjustment) -> Re
         top: #top, mid: #mid, sea_floor: #sea_floor, foundation: #foundation, sea: #sea,
         noise_frequency_scale: #scale, noise_range: (#lo, #hi), height_range: #height,
     }))
+}
+
+/// Where the packs put the Nether's biomes in its climate noises.
+fn nether_climate(em: &Emitter<'_>) -> Result<TokenStream> {
+    let mut points = Vec::new();
+    for biome in em.model.biomes_in(Dimension::Nether) {
+        let point = biome.climate_point.ok_or_else(|| {
+            Error::data(
+                &biome.source,
+                "a Nether biome has no multinoise_generation_rules",
+            )
+        })?;
+        let ClimatePoint {
+            temperature,
+            humidity,
+            altitude,
+            weirdness,
+            weight,
+        } = point;
+        // With every biome at 0 these two noises never decide, so nobody could
+        // measure them.
+        if altitude != 0.0 || weirdness != 0.0 {
+            return Err(Error::data(
+                &biome.source,
+                "target_altitude and target_weirdness are only known to be 0",
+            ));
+        }
+        let id = biome.id;
+        points.push(quote!(ClimatePoint {
+            biome: #id,
+            temperature: #temperature,
+            humidity: #humidity,
+            weight: #weight,
+        }));
+    }
+    let count = points.len();
+    Ok(quote! {
+        /// Where the Nether's biomes lie in its climate noises
+        /// (`minecraft:multinoise_generation_rules`), by identifier.
+        pub static NETHER_CLIMATE: [ClimatePoint; #count] = [#(#points),*];
+    })
 }
 
 pub fn emit(em: &mut Emitter<'_>) -> Result<TokenStream> {
@@ -202,6 +254,7 @@ pub fn emit(em: &mut Emitter<'_>) -> Result<TokenStream> {
         }));
         arms.push(quote!(#id => Some(&BIOMES[#index]),));
     }
+    let nether_climate = nether_climate(em)?;
     Ok(quote! {
         /// Every biome of the pack stack, sorted by identifier.
         pub static BIOMES: &[surface::BiomeData] = &[#(#rows),*];
@@ -213,5 +266,7 @@ pub fn emit(em: &mut Emitter<'_>) -> Result<TokenStream> {
                 _ => None,
             }
         }
+
+        #nether_climate
     })
 }

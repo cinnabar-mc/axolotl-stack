@@ -279,6 +279,7 @@ const DISTANCES: &[(&str, &str, Option<Exploit>)] = &[
         "READING_REACH",
         Some(Exploit::DistantUse),
     ),
+    ("server/game/utility/vault.rs", "PARTICLES_REACH", None),
 ];
 
 /// A new check of a distance has to name its entry here. It finds constants by

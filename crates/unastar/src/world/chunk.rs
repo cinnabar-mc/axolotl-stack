@@ -1226,6 +1226,19 @@ impl Chunk {
         }
     }
 
+    /// Set the biomes of a chunk whose biomes are the same at every height, by
+    /// block column (`z * 16 + x`).
+    pub fn set_column_biomes(&mut self, biomes: &[u32; 256]) {
+        self.revision.touch();
+        let section = if biomes.iter().all(|&id| id == biomes[0]) {
+            PalettedStorage::single_block(biomes[0])
+        } else {
+            let dense: [u32; BLOCKS_PER_SUBCHUNK] = std::array::from_fn(|i| biomes[i & 0xff]);
+            PalettedStorage::from_dense_yzx(&dense)
+        };
+        self.biomes.fill(section);
+    }
+
     /// The biomes of every section there is memory for, in the network
     /// format of [`Self::encode_own_biomes`].
     pub fn encode_biomes(&self) -> Vec<u8> {
@@ -1334,6 +1347,21 @@ impl Chunk {
     pub fn decode_biomes_disk(&mut self, data: &[u8]) -> Result<(), String> {
         let stored = Self::decode_biome_sections(data)?;
         self.take_biomes(stored);
+        Ok(())
+    }
+
+    /// Replace this chunk's biomes with a Data2D value, which BDS wrote before 1.18: the
+    /// height map, then the biome of each column as a byte, `x` fastest.
+    pub fn decode_biomes_2d(&mut self, data: &[u8]) -> Result<(), String> {
+        let columns = data
+            .get(DATA3D_HEIGHTMAP_LEN..)
+            .filter(|columns| columns.len() == 256)
+            .ok_or_else(|| format!("{} bytes are not 256 heights and biomes", data.len()))?;
+        let mut dense = [0u32; BLOCKS_PER_SUBCHUNK];
+        for (cell, biome) in dense.iter_mut().enumerate() {
+            *biome = u32::from(columns[cell % 256]);
+        }
+        self.take_biomes(vec![PalettedStorage::from_dense_yzx(&dense)]);
         Ok(())
     }
 

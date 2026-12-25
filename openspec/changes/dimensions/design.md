@@ -51,7 +51,8 @@ are written and tested but never run.
 measurable cost while everyone is in the Overworld; existing worlds open unchanged.
 
 **Non-Goals:** custom dimensions from add-ons; ticking worlds in parallel (nothing here prevents it); maps
-(`player.maps`); raids and patrols; making the Bedrock-style Nether equal to BDS chunk by chunk.
+(`player.maps`); raids and patrols; making every cave, vein and plant of the Bedrock-style Nether stand
+where BDS has it (its terrain and biomes do).
 
 ## Decisions
 
@@ -380,10 +381,16 @@ which generator its Nether uses.
   conversion, which removes what Java grows on the roof. Quirk row in `docs/quirks/java.md`.
 - One generation pool for all dimensions. A request carries its `Arc<ChunkPipeline>` and bounds; two requests of
   different dimensions never wait for each other.
-- Bedrock-style Nether (lane 8): terrain from the Java-exact Nether noise, as decision 0053 does for the Overworld,
-  biomes from the packs' `multinoise_generation_rules`, surfaces and the 19 feature rules from the packs. What BDS
-  ships no data for (glowstone, quartz, debris, springs, fortresses, bastions) comes from the Java-style features and is
-  provisional. The Bedrock End has one biome and no feature rules, so it is the Java-style End with that biome.
+- Bedrock-style Nether and End (lane 8): **not** on the Java-exact noise. Q23 showed that decision 0053 stops at the
+  Overworld: at the same seed BDS's Nether agrees with Java's no better than chance, and its outer End islands lie
+  elsewhere. Both dimensions draw their noises from the world seed's 32-bit Mersenne Twister, as BDS's other measured
+  randoms do; the Nether has the height shape Java dropped in 1.16, the End has Java's formula. Built that way, 9 of
+  3.3 million Nether blocks and 5 of 939,000 End blocks differ from the saved chunks.
+- The Nether's biomes are the nearest of the packs' `multinoise_generation_rules`, zoomed from 4 x 4 blocks to blocks as
+  old Java worlds did, which gives the ragged borders BDS saves; a chunk stores them per block column. Surfaces and the
+  19 feature rules come from the packs. Ores are counted in the saved chunks. What BDS ships no data for and the
+  chunks do not settle (glowstone, springs, fire, fortresses, chorus, small End islands) follows Java's rules on BDS's
+  terrain and is provisional. Bastions and end cities are built from the templates in the packs.
 
 ### 11. Commands and plugins
 

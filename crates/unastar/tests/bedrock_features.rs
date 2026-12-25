@@ -1,5 +1,5 @@
-//! Runs every feature and every overworld feature rule BDS ships, by
-//! identifier, on authored terrain with fixed seeds.
+//! Runs every feature and every feature rule BDS ships, by identifier, on
+//! authored terrain with fixed seeds.
 //!
 //! The terrain offers what the definitions ask for (soil, sand, snow, water,
 //! caves, trunks, ores' host rock), so a feature that never places anything
@@ -19,13 +19,17 @@ use unastar::registry::block::StateValue;
 use unastar::world::ChunkPos;
 use unastar::world::block_entity::BlockEntity;
 use unastar::world::chunk::{BlockStateSpace, Chunk};
+use unastar::world::generator::bedrock::BedrockGenerator;
 use unastar::world::generator::bedrock::adapter::RegionWorld;
 use unastar::world::generator::bedrock::generated::{self, bb, props};
 use unastar::world::generator::bedrock::rng::BedrockRandom;
+use unastar::world::generator::bedrock::structures::{self, Piece, Structure, Tables};
 use unastar::world::generator::bedrock::world::{BlockPos, BlockWorld, Ctx, NoiseSource};
 use unastar::world::generator::proto::DenseBlocks;
 use unastar::world::generator::region::SLOT_OFFSETS;
-use unastar::world::generator::{DecorationRegion, ProtoChunk, QuartBiomes};
+use unastar::world::generator::{
+    DecorationRegion, Generator, JavaDimension, ProtoChunk, QuartBiomes,
+};
 use unastar_packs::nbt;
 use unastar_packs::packs::{Family, PackStack};
 
@@ -297,6 +301,12 @@ fn forest(name: &'static str, log: &str, leaves: &str) -> Terrain {
 
 fn terrains() -> Vec<Terrain> {
     let netherrack = block("minecraft:netherrack");
+    let ground = [
+        block("minecraft:basalt"),
+        bb::CRIMSON_NYLIUM,
+        bb::WARPED_NYLIUM,
+        block("minecraft:soul_sand"),
+    ];
     vec![
         meadow(),
         Terrain::new("desert", "minecraft:desert", |_, y, _| match y {
@@ -342,6 +352,17 @@ fn terrains() -> Vec<Terrain> {
             MIN_Y => bb::BEDROCK,
             ..64 => netherrack,
             _ => bb::AIR,
+        }),
+        // A cavern of the Nether: a floor with steps in strips of basalt, both
+        // kinds of nylium and soul sand, under a ceiling.
+        Terrain::new("cavern", "minecraft:soulsand_valley", move |x, y, z| {
+            let floor = 40 + ((x >> 2) & 1);
+            match y {
+                MIN_Y => bb::BEDROCK,
+                _ if y == floor => ground[((z >> 2) & 3) as usize],
+                ..80 if y < floor || y >= 70 => netherrack,
+                _ => bb::AIR,
+            }
         }),
         forest("oak forest", "minecraft:oak_log", "minecraft:oak_leaves"),
         forest("jungle", "minecraft:jungle_log", "minecraft:jungle_leaves"),
@@ -549,7 +570,15 @@ const JUNGLE: &str = "select_jungle_tree_feature";
 /// The features BDS ships no definition for: what ours write, and the shipped
 /// features they place.
 #[rustfmt::skip]
-const BUILT_INS: [(&str, &[&str], &[&str]); 76] = [
+const BUILT_INS: [(&str, &[&str], &[&str]); 84] = [
+    ("_basalt_pillar_feature", &["basalt"], &[]),
+    ("_huge_crimson_fungus_feature", &["crimson_stem", "nether_wart_block", "shroomlight", "weeping_vines"], &[]),
+    ("_huge_warped_fungus_feature", &["warped_stem", "warped_wart_block", "shroomlight"], &[]),
+    ("_twisting_vines_cluster_feature", &["twisting_vines"], &[]),
+    ("_weeping_vines_cluster_feature", &["weeping_vines", "nether_wart_block"], &[]),
+    ("basalt_columns_feature", &["basalt"], &[]),
+    ("delta_feature", &["lava", "magma"], &[]),
+    ("nether_fossil_feature", &["bone_block", "dried_ghast"], &[]),
     ("azalea_root_system_feature", &["dirt_with_roots", "hanging_roots"], &["azalea_tree_feature"]),
     ("bamboo_feature", &["bamboo"], &[]),
     ("brown_mushroom_feature", &["brown_mushroom"], &[]),
@@ -629,10 +658,10 @@ const BUILT_INS: [(&str, &[&str], &[&str]); 76] = [
     ("seagrass_feature", &["seagrass"], &[]),
     ("shorter_seagrass_feature", &["seagrass"], &[]),
     ("shortest_seagrass_feature", &["seagrass"], &[]),
-    ("sulfur_pool", &["water", "sulfur"], &[]),
+    ("sulfur_pool", &["water", "sulfur", "air"], &[]),
     ("sulfur_spike_cluster_feature", &["sulfur", "sulfur_spike"], &[]),
     ("sulfur_spike_feature", &["sulfur", "sulfur_spike"], &[]),
-    ("sulfur_spring_trail_to_surface_feature", &["sulfur"], &[]),
+    ("sulfur_spring_trail_to_surface_feature", &["sulfur"], &["random_sulfur_spring_with_tuff_feature"]),
     ("sweet_berry_bush_feature", &["sweet_berry_bush"], &[]),
     ("taller_seagrass_feature", &["seagrass"], &[]),
     ("vines_feature", &["vine"], &[]),
@@ -771,11 +800,20 @@ fn every_shipped_feature_places_blocks() {
 
 #[test]
 fn every_overworld_rule_places_its_feature_in_its_biomes() {
-    on_a_big_stack(|| {
+    every_rule_places_its_feature_in_its_biomes(JavaDimension::Overworld);
+}
+
+#[test]
+fn every_nether_rule_places_its_feature_in_its_biomes() {
+    every_rule_places_its_feature_in_its_biomes(JavaDimension::Nether);
+}
+
+fn every_rule_places_its_feature_in_its_biomes(dimension: JavaDimension) {
+    on_a_big_stack(move || {
         let terrains = terrains();
         let definitions = Definitions::load();
         let mut wrong = Vec::new();
-        for rule in &generated::RULES {
+        for rule in generated::RULES.iter().filter(|r| r.dimension == dimension) {
             let biomes: Vec<u16> = (0..256u16)
                 .filter(|&id| rule.biomes[usize::from(id) / 64] >> (id % 64) & 1 == 1)
                 .collect();
@@ -939,5 +977,393 @@ fn creaking_hearts_are_enclosed_by_logs() {
         }
         println!("creaking hearts in 256 decorated pale oaks: {hearts}");
         assert!(hearts > 0);
+    });
+}
+
+/// What stands at a place after `run` in `terrain`.
+fn after(terrain: &Terrain, run: &Run, (x, y, z): (i32, i32, i32)) -> u32 {
+    let changed = run.changes.get(&(x, y, z)).copied();
+    changed.unwrap_or_else(|| terrain.get(x, y, z))
+}
+
+/// Over a room under level ground: a spring of the shipped ones, and sulfur in
+/// the rock from the room's ceiling up to it.
+#[test]
+fn sulfur_springs_stand_over_their_roots() {
+    on_a_big_stack(|| {
+        let terrain = terrains().into_iter().find(|t| t.name == "cave").unwrap();
+        let mut springs = BTreeSet::new();
+        for seed in 0..1_000 {
+            let run = terrain
+                .feature(
+                    "minecraft:sulfur_spring_trail_to_surface_feature",
+                    BlockPos::new(5, 39, 8),
+                    seed,
+                )
+                .expect("level ground 24 blocks up");
+            springs.extend(run.placed.iter().copied().filter(|part| {
+                part.starts_with("minecraft:sulfur_spring_") && part.ends_with("_with_tuff_feature")
+            }));
+            assert_eq!(after(&terrain, &run, (5, 39, 8)), bb::SULFUR);
+            for y in 40..56 {
+                let roots = run.changes.iter().filter(|&(at, id)| {
+                    at.1 == y && *id == bb::SULFUR && (at.0 - 5).abs() < 3 && (at.2 - 8).abs() < 3
+                });
+                assert!(roots.count() > 3, "seed {seed} has no roots at {y}");
+            }
+            let top = run.changes.keys().map(|at| at.1).max();
+            assert!(top >= Some(63), "seed {seed} ends at {top:?}");
+        }
+        assert_eq!(springs.len(), 10, "{springs:?}");
+    });
+}
+
+/// Nothing a pool holds can run out, and it is lined with sulfur.
+#[test]
+fn sulfur_pools_hold_their_water() {
+    on_a_big_stack(|| {
+        let terrain = terrains().into_iter().find(|t| t.name == "cave").unwrap();
+        let (mut pools, mut lined) = (0, 0);
+        for seed in 0..4_000 {
+            let pos = BlockPos::new(5, 19, 7);
+            let Some(run) = terrain.feature("minecraft:sulfur_pool", pos, seed) else {
+                continue;
+            };
+            pools += 1;
+            for &(x, y, z) in cells_of(&run, bb::WATER) {
+                assert!(y < pos.y, "seed {seed}: water at {y}");
+                for beside in [
+                    (x, y - 1, z),
+                    (x + 1, y, z),
+                    (x - 1, y, z),
+                    (x, y, z + 1),
+                    (x, y, z - 1),
+                ] {
+                    let id = after(&terrain, &run, beside);
+                    assert!(id == bb::WATER || props::is_solid(id), "{}", name(id));
+                    lined += u32::from(id == bb::SULFUR);
+                }
+            }
+        }
+        println!("{pools} pools");
+        assert!(pools > 0 && lined > 0);
+    });
+}
+
+fn cells_of(run: &Run, id: u32) -> impl Iterator<Item = &(i32, i32, i32)> {
+    let changes = run.changes.iter();
+    changes.filter_map(move |(at, here)| (*here == id).then_some(at))
+}
+
+/// A start of `index` in chunk (0, 0): a seed, a biome it stands in, and its
+/// pieces: more than one, the first of them unturned, so inside the chunk.
+fn start_of(index: usize) -> (i64, u16, Vec<Piece>) {
+    let structure: &Structure = &generated::JIGSAW_STRUCTURES[index];
+    let set = generated::STRUCTURE_SETS
+        .iter()
+        .find(|set| set.structures.iter().any(|&(i, _)| usize::from(i) == index))
+        .expect("a set of every structure");
+    let biomes: Vec<u16> = (0..256).filter(|&id| (structure.biome)(id)).collect();
+    // No other start whose pieces could reach the chunk.
+    let alone = |seed: i64| {
+        let sets = generated::STRUCTURE_SETS.iter();
+        let regions = sets.flat_map(|set| (0..9).map(move |i| (set, i % 3 - 1, i / 3 - 1)));
+        let near = regions.filter(|(set, x, z)| {
+            let (x, z) = set.start_chunk(seed, *x, *z);
+            x.abs().max(z.abs()) <= 8
+        });
+        near.count() == 1
+    };
+    (0..200_000)
+        .filter(|&seed| set.start_chunk(seed, 0, 0) == (0, 0) && alone(seed))
+        .find_map(|seed| {
+            biomes.iter().find_map(|&biome| {
+                let (found, pieces) = structures::generate_start(
+                    Tables::vanilla(),
+                    &generated::JIGSAW_STRUCTURES,
+                    set,
+                    seed,
+                    0,
+                    0,
+                    &|_, _| 64,
+                    &|_, _, _| biome,
+                    MIN_Y,
+                    320,
+                )?;
+                (found == index && pieces.len() > 1 && pieces[0].rotation == 0)
+                    .then_some((seed, biome, pieces))
+            })
+        })
+        .unwrap_or_else(|| panic!("structure {index} starts nowhere in {biomes:?}"))
+}
+
+/// Every camp and the trail ruins, placed the way chunks are generated: all
+/// blocks of all pieces in the chunk, but for those a processor may change.
+#[test]
+fn every_jigsaw_structure_stands_as_its_templates() {
+    on_a_big_stack(|| {
+        let meadow = meadow();
+        for index in 0..generated::JIGSAW_STRUCTURES.len() {
+            let (seed, biome, pieces) = start_of(index);
+            let run = meadow
+                .run(biome, |world| {
+                    let mut ctx = Ctx {
+                        world,
+                        rng: &mut BedrockRandom::new(1),
+                        noise: &Level(0.0),
+                        seed,
+                    };
+                    structures::place_in_chunk(&mut ctx, &|_, _| 64, &|_, _, _| biome, 0, 0);
+                    Some(BlockPos::new(0, 64, 0))
+                })
+                .unwrap_or_else(|| panic!("structure {index} placed nothing"));
+            let mut expected = Changes::new();
+            for piece in &pieces {
+                let template = &generated::STRUCTURE_TEMPLATES[usize::from(piece.template)];
+                for (_, cell, entry) in template.cells() {
+                    let at = structures::world_pos(piece.origin, cell, piece.rotation);
+                    let id = template.state(entry, piece.rotation)[0];
+                    if (0..16).contains(&at.x) && (0..16).contains(&at.z) {
+                        let known =
+                            piece.processors == structures::NONE && id != structures::KEEP_LAYER;
+                        if known {
+                            expected.insert((at.x, at.y, at.z), id);
+                        } else {
+                            expected.remove(&(at.x, at.y, at.z));
+                        }
+                    }
+                }
+            }
+            for (&at, &id) in &expected {
+                let found = after(&meadow, &run, at);
+                assert!(
+                    found == id,
+                    "structure {index}, seed {seed}: {} for {} at {at:?}",
+                    name(found),
+                    name(id)
+                );
+            }
+            println!(
+                "structure {index}: {} pieces, {} blocks as in the templates, {} changed, seed {seed}",
+                pieces.len(),
+                expected.len(),
+                run.changes.len()
+            );
+        }
+    });
+}
+
+/// Blocks at any place, air where nothing was set.
+#[derive(Default)]
+struct Sparse {
+    blocks: BTreeMap<(i32, i32, i32), u32>,
+    actors: Vec<BlockEntity>,
+}
+
+impl BlockWorld for Sparse {
+    fn min_y(&self) -> i32 {
+        MIN_Y
+    }
+    fn max_y(&self) -> i32 {
+        320
+    }
+    fn get(&self, pos: BlockPos) -> u32 {
+        let block = self.blocks.get(&(pos.x, pos.y, pos.z));
+        block.copied().unwrap_or(bb::AIR)
+    }
+    fn get_layer(&self, pos: BlockPos, layer: u8) -> u32 {
+        if layer == 0 { self.get(pos) } else { bb::AIR }
+    }
+    fn set(&mut self, pos: BlockPos, id: u32) -> bool {
+        self.blocks.insert((pos.x, pos.y, pos.z), id);
+        true
+    }
+    fn set_layers(&mut self, pos: BlockPos, primary: u32, _: Option<u32>) -> bool {
+        self.set(pos, primary)
+    }
+    fn set_block_entity(&mut self, entity: BlockEntity) -> bool {
+        self.actors.push(entity);
+        true
+    }
+    fn biome(&self, _: BlockPos) -> u16 {
+        0
+    }
+    fn heightmap(&mut self, _: i32, _: i32) -> i32 {
+        MIN_Y
+    }
+    fn above_top_solid(&mut self, _: i32, _: i32) -> i32 {
+        MIN_Y
+    }
+}
+
+/// The chunk with the middle of the first piece of a camp or ruin of BDS, which
+/// `/locate` answers with, knows the structure by its name:
+/// monsters, `/locate` and the saved record go by that.
+#[test]
+fn chunks_know_the_camps_and_ruins_of_bds() {
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/bds_1_26_51_jigsaw_structures.json")).unwrap();
+    on_a_big_stack(move || {
+        let places = fixture["structures"].as_array().unwrap();
+        let mut missing = Vec::new();
+        for seed in [12345, 1] {
+            let generator = BedrockGenerator::new(seed);
+            for place in places.iter().filter(|place| place["seed"] == seed) {
+                let [x, z] = [0, 1].map(|axis| place["located"][axis].as_i64().unwrap() as i32);
+                let found = generator.structures_in(ChunkPos::new(x >> 4, z >> 4));
+                if !found.iter().any(|found| place["structure"] == *found.name) {
+                    missing.push((seed, place["structure"].as_str().unwrap(), x, z));
+                }
+            }
+        }
+        // Not built here: our lush caves reach the height of its start, y 79, where
+        // BDS saved a mega taiga down to y 75. What makes the borders of BDS's biomes
+        // ragged is not found.
+        assert_eq!(missing, [(12345, "minecraft:trail_ruins", 610, 30)]);
+    });
+}
+
+/// 30 camps and two trail ruins BDS generated: the start is in the chunk
+/// `/locate` answered with, the same structure of the set, piece after piece in the
+/// same box, and block after block the same, weathering and suspicious gravel
+/// included. Only what grew or flowed in afterwards differs.
+#[test]
+fn jigsaw_structures_are_those_of_bds() {
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/bds_1_26_51_jigsaw_structures.json")).unwrap();
+    on_a_big_stack(move || {
+        use base64::Engine;
+        let ints = |value: &Value| -> Vec<i32> {
+            let values = value.as_array().unwrap().iter();
+            values.map(|v| v.as_i64().unwrap() as i32).collect()
+        };
+        let palette: Vec<&str> = fixture["palette"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|name| name.as_str().unwrap())
+            .collect();
+        let suspicious = "minecraft:suspicious_gravel";
+        let (mut blocks, mut same, mut buried) = (0, 0, 0);
+        for place in fixture["structures"].as_array().unwrap() {
+            let label = format!("{} of seed {}", place["structure"], place["seed"]);
+            let seed = place["seed"].as_i64().unwrap();
+            let at = ints(&place["located"]);
+            // `/locate` answers with the middle of the start piece, at most half a
+            // chunk from the corner it stands on.
+            let (x, z) = ((at[0] + 8) >> 4, (at[1] + 8) >> 4);
+            let index = generated::JIGSAW_STRUCTURES
+                .iter()
+                .position(|s| s.identifier == place["structure"])
+                .unwrap();
+            let structure = &generated::JIGSAW_STRUCTURES[index];
+            let set = generated::STRUCTURE_SETS
+                .iter()
+                .find(|set| set.structures.iter().any(|&(i, _)| usize::from(i) == index))
+                .unwrap();
+            let region = (x.div_euclid(set.spacing), z.div_euclid(set.spacing));
+            assert_eq!(set.start_chunk(seed, region.0, region.1), (x, z), "{label}");
+
+            let boxes = place["boxes"].as_array().unwrap();
+            let floor = ints(&boxes[0]["min"])[1];
+            let surface = floor + 1 - structure.start_height.resolve(MIN_Y, 320);
+            let biome = place["biome"].as_u64().unwrap() as u16;
+            let (surface, biome) = (|_: i32, _: i32| surface, |_: i32, _: i32, _: i32| biome);
+            let (found, pieces) = structures::generate_start(
+                Tables::vanilla(),
+                &generated::JIGSAW_STRUCTURES,
+                set,
+                seed,
+                x,
+                z,
+                &surface,
+                &biome,
+                MIN_Y,
+                320,
+            )
+            .unwrap();
+            assert_eq!(found, index, "{label}");
+            let ours: Vec<_> = pieces
+                .iter()
+                .map(|piece| {
+                    let (min, max) = (piece.bbox.min, piece.bbox.max);
+                    [[min.x, min.y, min.z], [max.x, max.y, max.z]].map(Vec::from)
+                })
+                .collect();
+            let theirs: Vec<_> = boxes
+                .iter()
+                .map(|piece| ["min", "max"].map(|corner| ints(&piece[corner])))
+                .collect();
+            assert_eq!(ours, theirs, "{label}");
+
+            let mut world = Sparse::default();
+            let mut ctx = Ctx {
+                world: &mut world,
+                rng: &mut BedrockRandom::new(1),
+                noise: &Level(0.0),
+                seed,
+            };
+            let chunks: BTreeSet<(i32, i32)> = pieces
+                .iter()
+                .flat_map(|piece| {
+                    let (min, max) = (piece.bbox.min, piece.bbox.max);
+                    (min.x >> 4..=max.x >> 4)
+                        .flat_map(move |x| (min.z >> 4..=max.z >> 4).map(move |z| (x, z)))
+                })
+                .collect();
+            for (x, z) in chunks {
+                structures::place_in_chunk(&mut ctx, &surface, &biome, x, z);
+            }
+
+            // Every block a template has, but its air, against BDS's.
+            let mut bds = BTreeMap::new();
+            for piece in boxes {
+                let (min, max) = (ints(&piece["min"]), ints(&piece["max"]));
+                let bytes = base64::engine::general_purpose::STANDARD
+                    .decode(piece["blocks"].as_str().unwrap())
+                    .unwrap();
+                let mut cells = Vec::new();
+                let mut inflate = flate2::read::ZlibDecoder::new(bytes.as_slice());
+                std::io::Read::read_to_end(&mut inflate, &mut cells).unwrap();
+                let mut cells = cells.into_iter();
+                for x in min[0]..=max[0] {
+                    for z in min[2]..=max[2] {
+                        for y in min[1]..=max[1] {
+                            bds.insert((x, y, z), palette[usize::from(cells.next().unwrap())]);
+                        }
+                    }
+                }
+            }
+            let mut of_templates = BTreeSet::new();
+            for piece in &pieces {
+                let template = &generated::STRUCTURE_TEMPLATES[usize::from(piece.template)];
+                for (_, cell, _) in template.cells() {
+                    let at = structures::world_pos(piece.origin, cell, piece.rotation);
+                    of_templates.insert((at.x, at.y, at.z));
+                }
+            }
+            let mut gravel = [BTreeSet::new(), BTreeSet::new()];
+            for at in of_templates {
+                let ours = name(world.blocks.get(&at).copied().unwrap_or(bb::AIR));
+                let theirs = format!("minecraft:{}", bds[&at]);
+                for (block, found) in [ours, &theirs].into_iter().zip(&mut gravel) {
+                    if block == suspicious {
+                        found.insert(at);
+                    }
+                }
+                if ours != "minecraft:air" {
+                    blocks += 1;
+                    same += u32::from(ours == theirs);
+                }
+            }
+            assert_eq!(gravel[0], gravel[1], "{label}");
+            buried += gravel[0].len();
+            let with_loot = world.actors.iter().map(|actor| actor.position());
+            let with_loot: BTreeSet<_> = with_loot.map(|[x, y, z]| (x, y, z)).collect();
+            assert!(gravel[0].is_subset(&with_loot), "{label}");
+        }
+        println!("{same} of {blocks} blocks as in BDS, {buried} suspicious gravel");
+        assert_eq!(buried, 176);
+        assert!(same * 1000 >= blocks * 991, "{same} of {blocks}");
     });
 }

@@ -7,11 +7,11 @@
 //! the two: a reachable built-in missing here is a build error, a listed one
 //! missing in Rust is a compile error.
 //!
-//! The list covers every built-in reachable from overworld feature rules in BDS
-//! 1.26.51 (nether-only and rules disabled by a `deprecated` biome tag never
-//! run in an overworld chunk).
+//! The lists cover every built-in the feature rules of BDS 1.26.51 reach, by
+//! the dimension of the rules (rules disabled by a `deprecated` biome tag never
+//! run).
 
-/// Built-in feature identifiers implemented in Rust.
+/// Built-in features the Overworld's rules place, implemented in Rust.
 pub const BUILTIN_FEATURES: &[&str] = &[
     "minecraft:azalea_root_system_feature",
     "minecraft:bamboo_feature",
@@ -91,6 +91,24 @@ pub const BUILTIN_FEATURES: &[&str] = &[
     "minecraft:wildflowers_feature",
 ];
 
+/// Built-in features only the Nether's rules place, implemented in Rust. BDS
+/// names five of them with a leading underscore.
+pub const NETHER_BUILTIN_FEATURES: &[&str] = &[
+    "minecraft:_basalt_pillar_feature",
+    "minecraft:_huge_crimson_fungus_feature",
+    "minecraft:_huge_warped_fungus_feature",
+    "minecraft:_twisting_vines_cluster_feature",
+    "minecraft:_weeping_vines_cluster_feature",
+    "minecraft:basalt_columns_feature",
+    "minecraft:delta_feature",
+    "minecraft:nether_fossil_feature",
+];
+
+/// Every built-in feature with a Rust function.
+pub fn all_builtin_features() -> Vec<&'static str> {
+    [BUILTIN_FEATURES, NETHER_BUILTIN_FEATURES].concat()
+}
+
 /// JSON features the Rust built-ins call directly (as `generated::f_<name>`),
 /// e.g. the legacy per-biome tree selectors placing the shipped tree
 /// features. They are emitted even when no rule reaches them otherwise.
@@ -112,6 +130,8 @@ pub const BUILTIN_CALLS: &[&str] = &[
     "minecraft:mega_spruce_tree_feature",
     "minecraft:oak_tree_feature",
     "minecraft:pine_tree_feature",
+    // the spring over a sulfur cave (builtin/sulfur.rs)
+    "minecraft:random_sulfur_spring_with_tuff_feature",
     "minecraft:savanna_tree_feature",
     "minecraft:select_birch_tree_feature",
     "minecraft:select_birch_tree_with_leaf_litter_feature",
@@ -139,7 +159,10 @@ mod tests {
 
     #[test]
     fn rust_names_are_unique_identifiers() {
-        let mut names: Vec<String> = BUILTIN_FEATURES.iter().map(|id| rust_name(id)).collect();
+        let mut names: Vec<String> = all_builtin_features()
+            .iter()
+            .map(|id| rust_name(id))
+            .collect();
         assert!(
             names
                 .iter()

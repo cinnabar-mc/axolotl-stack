@@ -3,6 +3,7 @@
 
 use glam::IVec3;
 use jolyne::valentine::ShowCreditsPacket;
+use jolyne::valentine::types::EnumsLegacyTelemetryEventPacketPayloadType as EventType;
 use unastar_data::actor_identifiers::ActorType;
 use zuri_nbt::{NBTTag, tag};
 
@@ -131,7 +132,27 @@ fn an_end_portal_leads_to_a_platform_that_is_made_new() {
     assert!(room.feet(1).distance(arrived) < 1e-9, "{}", room.feet(1));
     let look: Rotation = room.get(1).unwrap();
     assert_eq!((look.yaw, look.pitch), (45.0, 0.0));
-    let change = room.change(1).expect("told to follow");
+    let got = room.got(1);
+    // Its client hears of the portal before it is told to follow.
+    let place =
+        |wanted: fn(&McpePacketData) -> bool| got.iter().position(|(_, packet)| wanted(packet));
+    let portal = place(|packet| {
+        matches!(packet, McpePacketData::LegacyTelemetryEventPacket(event)
+            if event.event_type == EventType::Portalused)
+    });
+    let follow = place(|packet| matches!(packet, McpePacketData::ChangeDimensionPacket(_)));
+    assert!(
+        portal.is_some() && portal < follow,
+        "{portal:?}, {follow:?}"
+    );
+    let packets: Vec<_> = got.into_iter().map(|(_, packet)| packet).collect();
+    let told = crate::server::game::telemetry::tests::told_as_bds(&packets);
+    assert_eq!(told, ["Portalused"]);
+    let change = packets.iter().find_map(|packet| match packet {
+        McpePacketData::ChangeDimensionPacket(change) => Some(change),
+        _ => None,
+    });
+    let change = change.expect("told to follow");
     let place = &change.position;
     assert_eq!((place.x, place.y, place.z), (100.0, 50.0, 0.0));
     assert!(!change.respawn);
@@ -411,6 +432,13 @@ fn a_gateway_of_the_dragon_has_its_exit_at_once() {
         let end = worlds(room.server.ecs.world()).find(|world| Dimension::of(world) == TheEnd);
         exit(end.unwrap(), GATE).is_some()
     });
+    // Nobody is there, so its chunk goes again.
+    let out = room.end(|world| exit(world, GATE)).unwrap();
+    assert!(room.end(|world| {
+        let back = out + IVec3::Y * 9;
+        let state = world.block_at(back).unwrap();
+        world.registry().is(state, BlockId::END_GATEWAY)
+    }));
     let age = |room: &mut Room| {
         room.end(|world| {
             let actor = block_actors::read(world, GATE).unwrap();
@@ -425,12 +453,6 @@ fn a_gateway_of_the_dragon_has_its_exit_at_once() {
         room.turn();
     }
     assert_eq!(age(&mut room), 200);
-    let out = room.end(|world| exit(world, GATE)).unwrap();
-    assert!(room.end(|world| {
-        let back = out + IVec3::Y * 9;
-        let state = world.block_at(back).unwrap();
-        world.registry().is(state, BlockId::END_GATEWAY)
-    }));
 }
 
 /// A gateway saved while its beam showed, or by a server that never counted, is grown up
