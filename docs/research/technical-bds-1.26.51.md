@@ -370,7 +370,7 @@ The bed's `occupied_bit` never changes, and no bed position is sent.
 **What a village thinks of a player** [`village_standings`: seven players, each with a villager or child of its own in a cell; read from the `PLAYERS` record of the saved village; two sessions, the same]:
 
 - A blow at a grown villager costs 1, at a child 3; a deadly blow costs 2, **at a child too**, and does not count as a blow besides (two blows and a deadly one: -4). It stops at **-30** (14 blows at a child).
-- It **does not fade**: the same after 40 and after 280 seconds.
+- It fades slowly, by 1 in ten minutes (below): the same after 40 and after 280 seconds.
 - A golem that was summoned is no member of the village: hitting and killing it costs nothing, and it goes for nobody, not even at -30.
 
 **Its bounds** [`village_bounds`: read from the `INFO` record; two sessions, the same]: 65 blocks from west to east and north to south and 25 high around the head of its first bed. **A bed joins up to 64 blocks outside the bounds**: 65, 80 and 96
@@ -380,6 +380,26 @@ neither, both times**: one village, and the second bed and its villager in none.
 **Children** [`village_children`: two villagers with 12 loaves each in a pen and a village of their own, 5,000 ticks; two sessions]: none with 2 beds, one with 3, two with 4, none without bread. A child costs each parent 3 loaves, and is
 born with nothing. The first came 330 to 940 ticks after the bread. **There is no long rest**: the second came 330 and about 400 ticks after the first, hardly longer than one courting takes. In an earlier session whose four pens BDS had made into two
 villages a couple with 2 beds of its own had a child too: free beds count for the whole village.
+
+**A village of ours in BDS** [`tools/bds-sweep/village_world.py`: our server (batch 7) saved a flat world with ten villagers, their beds, job sites and a bell, a golem, a cat, one trade tier and three blows, and 200 blocks east of it a village of one villager and one bed; BDS opened copies of it for 200 and 6,000 ticks]
+
+- **BDS takes our village records only if the actors say where they live.** Each villager, golem and cat BDS saves has `DwellingUniqueID`, the id of its village as text; ours have none. With that one field written into the 13 actors, BDS kept both villages under their ids, every bed, all ten job sites with their professions, the bell, the golem and the cat, and
+  the villagers went to work at once. **Without it** the ten villagers were taken in anew by the first village: other beds, no job site (none after 6,000 ticks either; BDS's next start gave them out again, to other villagers than before), and the village of one was deleted, its villager without a home for good. BDS opening its own save keeps all of it.
+- Our ids, the villages' as well as the actors', are taken as they are. Trade tier, experience, offers and professions stay. Our own tags (`Unastar...`) are dropped with BDS's first save.
+- BDS adds what ours leaves out: `last_worked` of who has worked, `RewardPlayersOnFirstFounding`, `PreferredProfession` and some fifty more.
+- An actor is stored under another key and ours cannot read about half of the actors BDS saves: see `differences-found.md`.
+
+**How a standing changes by itself** [the same world with eleven invented players in the record, `BDTime` and `GDTime` set before or after now; one look each]
+
+| `S` in the record | -30 | -20 | -15 | -10 | -5 | -1 | 1 | 5 | 10 | 20 | 30 |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| both times to come | -30 | -20 | -15 | -10 | -5 | -1 | 1 | 5 | 10 | 20 | 30 |
+| `GDTime` past | -30 | -20 | -15 | -10 | -5 | -1 | 0 | 4 | 9 | 10 | 10 |
+| `BDTime` past, and a child born | -24 | -14 | -9 | -4 | 1 | 5 | 6 | 10 | 10 | 10 | 10 |
+
+- **It fades by 1 towards 0**: a bad one at `BDTime`, a good one at `GDTime`. `BDTime` is then set 12,000 ticks ahead, `GDTime` 120,000: ten minutes and a hundred.
+- **A villager the village takes in for the first time gives every player it knows 5** (`first_founding_reward` of the villager's `minecraft:dweller`): the child born in the third row, and the ten without a home above, which brought our player from -1 to 10.
+- **10 is the most**: whatever changes a standing cuts it there. The least is -30.
 
 **The trade screen** [`trading`: a fletcher and one customer, twice; `screens` holds every `UpdateTrade` whole, `answers` every
 answer to a request]:
