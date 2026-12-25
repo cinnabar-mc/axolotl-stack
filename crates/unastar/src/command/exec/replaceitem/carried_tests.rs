@@ -47,12 +47,7 @@ fn tame_mounts_answer_like_bds() {
         let keys: Vec<_> = output.messages.iter().map(|said| &*said.key).collect();
         assert_eq!(keys, [answer], "{line}");
         if answer == bad_slot {
-            let told: Vec<_> = output.messages[0]
-                .parameters
-                .iter()
-                .map(ToString::to_string)
-                .collect();
-            assert_eq!(told, ["0", "0", "-1"]);
+            assert_eq!(output.messages[0].params, ["0", "0", "-1"]);
         }
     }
     let one = |item: &str| Some((format!("minecraft:{item}"), 1));
