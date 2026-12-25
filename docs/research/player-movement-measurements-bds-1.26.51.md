@@ -219,7 +219,7 @@ had counted (absorption takes 16 of it beside the 20 of health).
 - **A worn elytra**: with 1 use left (431 of 432) it does not open. With 2, 3, 4 and 12 left it closes after 19, 39, 59 and 219 inputs of gliding, with the point of wear that leaves one use, and the player falls from there (`worn_*`). Every point is told by
   `PlayerArmorDamage`. The wear counts the server's ticks, 20 a point: while BDS stalled, the same 11 points took 319 inputs.
 
-More of the elytra: `tools/movement-diff/corpus-elytra.json`, traces `crates/bds-sweep/testdata/bds-1.26.51-movement-elytra.json`; `wear_*` and most of `fly_*` were played in two sessions and are the same bit for bit.
+More of the elytra: `tools/movement-diff/corpus-elytra.json`, traces `crates/bds-sweep/testdata/bds-1.26.51-movement-elytra.json`; two sessions, all 22 scenarios the same bit for bit.
 
 - **Closing it sets the count to the next point of wear back.** Ten batches of 15 inputs with the elytra closed for 3 or for 2 inputs in between (`wear_15_*`) cost nothing in 150 inputs of gliding; eight batches of 19 (`wear_19_2`) one
   point each, on the 19th input after the opening. So whoever closes it in time glides for free. Viewers are told of every opening and closing, on its input.

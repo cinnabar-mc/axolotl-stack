@@ -307,10 +307,16 @@ fn offset(from: [f32; 3], to: [f32; 3]) -> [f32; 3] {
     [0, 1, 2].map(|axis| to[axis] - from[axis])
 }
 
+/// The length of the way `parts`, by operations that every system rounds alike, which
+/// the C library's `hypot` need not.
+fn length<const N: usize>(parts: [f32; N]) -> f32 {
+    let squares = parts.map(|part| f64::from(part) * f64::from(part));
+    squares.iter().sum::<f64>().sqrt() as f32
+}
+
 /// How fast `velocity` is in all.
 fn speed(velocity: [f32; 3]) -> f32 {
-    let [x, y, z] = velocity;
-    x.hypot(y).hypot(z)
+    length(velocity)
 }
 
 /// The distance between `a` and `b`.
@@ -320,7 +326,7 @@ fn distance(a: [f32; 3], b: [f32; 3]) -> f32 {
 
 /// The horizontal distance between `a` and `b`.
 fn horizontal(a: [f32; 3], b: [f32; 3]) -> f32 {
-    (a[0] - b[0]).hypot(a[2] - b[2])
+    length([a[0] - b[0], a[2] - b[2]])
 }
 
 /// Whether `test` holds for every block position of `area`, reaching `below`
@@ -1231,7 +1237,7 @@ fn let_go(controls: &Controls) -> Controls {
 
 /// `velocity` no faster sideways than `most`, in its own direction.
 fn slower(velocity: [f32; 3], most: f32) -> [f32; 3] {
-    let speed = velocity[0].hypot(velocity[2]);
+    let speed = length([velocity[0], velocity[2]]);
     if speed <= most {
         return velocity;
     }
@@ -1433,7 +1439,7 @@ impl Way {
             super::step(&mut kept, &still, terrain);
             kept.velocity
         };
-        let fast = |velocity: [f32; 3]| velocity[0].hypot(velocity[2]);
+        let fast = |velocity: [f32; 3]| length([velocity[0], velocity[2]]);
         let velocity = if allowance.claims_velocity {
             input.velocity
         } else {

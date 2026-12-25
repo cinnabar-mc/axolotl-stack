@@ -8,6 +8,8 @@
 //! result like any other.
 
 use super::{Body, Controls};
+// The same on every system, which the C library's need not be.
+use libm::{cos, sin};
 
 /// A velocity a server gives a player.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -53,9 +55,9 @@ const LIFT: f64 = 0.75;
 fn view(yaw: f32, pitch: f32) -> [f64; 3] {
     let (yaw, pitch) = (f64::from(yaw).to_radians(), f64::from(pitch).to_radians());
     [
-        -yaw.sin() * pitch.cos(),
-        -pitch.sin(),
-        yaw.cos() * pitch.cos(),
+        -sin(yaw) * cos(pitch),
+        -sin(pitch),
+        cos(yaw) * cos(pitch),
     ]
 }
 
@@ -63,10 +65,10 @@ fn view(yaw: f32, pitch: f32) -> [f64; 3] {
 /// degrees: its step before the drag.
 fn steer(velocity: [f64; 3], look: [f64; 3], pitch: f32) -> [f64; 3] {
     let [mut x, mut y, mut z] = velocity;
-    let speed = x.hypot(z);
-    let level = look[0].hypot(look[2]);
+    let speed = (x * x + z * z).sqrt();
+    let level = (look[0] * look[0] + look[2] * look[2]).sqrt();
     let pitch = f64::from(pitch).to_radians();
-    let lift = pitch.cos() * pitch.cos();
+    let lift = cos(pitch) * cos(pitch);
     y += (LIFT * lift - 1.0) * GRAVITY;
     if level <= 0.0 {
         return [x, y, z];
@@ -79,7 +81,7 @@ fn steer(velocity: [f64; 3], look: [f64; 3], pitch: f32) -> [f64; 3] {
         z += ahead[1] * gain;
     }
     if pitch < 0.0 {
-        let climb = speed * -pitch.sin() * 0.04;
+        let climb = speed * -sin(pitch) * 0.04;
         x -= ahead[0] * climb;
         y += climb * 3.2;
         z -= ahead[1] * climb;
