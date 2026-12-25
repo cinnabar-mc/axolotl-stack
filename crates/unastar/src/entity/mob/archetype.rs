@@ -36,6 +36,7 @@ use crate::entity::definition::{
     CompiledDefinition, ComponentKinds, ComponentKindsBuilder, DefinitionError,
 };
 use crate::entity::projectile::{self, ProjectileError};
+use crate::entity::vehicle::VehicleClass;
 use crate::registry::ItemRegistry;
 use crate::registry::entity::ActorDefinitionRegistry;
 
@@ -74,8 +75,8 @@ pub enum ArchetypeError {
     #[error("{0}: no native AddActor attribute observation")]
     NoAttributeObservation(String),
     /// The native summon carries no attributes: the class is not a living
-    /// mob (boats, minecarts, the cushion, lightning, fireworks, ...), and
-    /// only living mobs, projectiles and primed TNT are implemented.
+    /// mob (the cushion, lightning, ...), and of those only projectiles,
+    /// vehicles, primed TNT and the end crystal are implemented.
     #[error("{0} is not a living mob, and non-living actors are not implemented")]
     NotLiving(String),
     /// A living class whose native behaviour makes it something else than
@@ -301,6 +302,9 @@ pub struct MobArchetype {
     /// the actor is one of [`FREE_ACTORS`]: it has no living body, AI or
     /// saved form, and `entity::projectile` moves it.
     pub projectile: bool,
+    /// The boat or minecart this is (`entity::vehicle` moves it, and it has
+    /// no living body, health or AI).
+    pub vehicle: Option<VehicleClass>,
     /// The height of the base `minecraft:collision_box` (0 without one):
     /// where a shot places its projectile before the projectile exists.
     pub base_height: f64,
@@ -308,8 +312,9 @@ pub struct MobArchetype {
 
 /// Non-living actors (no attributes on the native summon) whose whole
 /// behaviour is implemented: primed TNT is its `minecraft:explode` fuse, its
-/// physics and the push a piston gives it (`server::game::explosion`).
-const IMPLEMENTED_NON_LIVING: &[ActorType] = &[ActorType::Tnt];
+/// physics and the push a piston gives it (`server::game::explosion`); the end
+/// crystal stands where it is and explodes when hurt (`entity::end_crystal`).
+const IMPLEMENTED_NON_LIVING: &[ActorType] = &[ActorType::Tnt, ActorType::EnderCrystal];
 
 /// Actors that are neither living nor `minecraft:projectile`s and fly or
 /// stay by native rules of their own: the area effect cloud, the firework
@@ -341,7 +346,9 @@ impl MobArchetype {
             source.components.contains_key(projectile_name) || FREE_ACTORS.contains(&actor_type);
         // Before its components: no component that is still missing (the
         // cushion's dismount mode) is what keeps such an actor out.
+        let vehicle = VehicleClass::of(actor_type);
         if !projectile
+            && vehicle.is_none()
             && !IMPLEMENTED_NON_LIVING.contains(&actor_type)
             && observation(identifier).is_some_and(|observed| observed.attributes.is_empty())
         {
@@ -411,6 +418,7 @@ impl MobArchetype {
             actions: bindings.actions.into_boxed_slice(),
             legacy_friction: format_before(&source.format_version, [1, 26, 20]),
             projectile,
+            vehicle,
             base_height: source
                 .components
                 .get(ActorComponent::CollisionBox.name())

@@ -25,6 +25,7 @@ use crate::entity::definition::flags::register_flag;
 use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::definition::{ComponentError, ComponentKindsBuilder, DefinitionError};
 use crate::entity::goal_selector::GoalControls;
+use crate::entity::mob::MobKind;
 use crate::entity::mob::constants::TICKS_PER_SECOND;
 use crate::entity::mob::gear::inventory::MobInventory;
 
@@ -163,9 +164,13 @@ pub fn register_component_kinds(
             if !entity.contains::<MobInventory>() {
                 entity.insert(empty.clone());
             }
+            let (kind, size) = entity
+                .get::<MobKind>()
+                .and_then(|kind| crate::entity::vehicle::container_data(kind.0.actor_type))
+                .unwrap_or((CONTAINER_TYPE_NONE, empty.size() as i32));
             if let Some(mut metadata) = entity.get_mut::<EntityMetadata>() {
-                metadata.set_byte(ids::CONTAINER_TYPE, CONTAINER_TYPE_NONE);
-                metadata.set_int(ids::CONTAINER_SIZE, empty.size() as i32);
+                metadata.set_byte(ids::CONTAINER_TYPE, kind);
+                metadata.set_int(ids::CONTAINER_SIZE, size);
             }
         },
         |entity| {

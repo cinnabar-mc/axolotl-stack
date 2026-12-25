@@ -108,6 +108,12 @@ pub struct NativeTraits {
     /// An adult's melee hit throws its target up and away on top of the
     /// knockback (`mob::combat::throw`): the hoglin and the zoglin.
     pub throws_target: bool,
+    /// The class lives in a shell on the side of a block (`mob::life::shulker`).
+    pub shell: bool,
+    /// Gravity does not move the class although its summon carries
+    /// `HAS_GRAVITY`: the shulker, whose summon alone among the living has no
+    /// spawn velocity either, and the end crystal (provisional).
+    pub floats: bool,
 }
 
 /// The actor sound events a class makes as it attacks, beyond what its
@@ -261,6 +267,8 @@ impl NativeTraits {
             _ => None,
         };
         let throws_target = matches!(actor_type, ActorType::Hoglin | ActorType::Zoglin);
+        let shell = matches!(actor_type, ActorType::Shulker);
+        let floats = matches!(actor_type, ActorType::Shulker | ActorType::EnderCrystal);
         let flight_vertical_factor = match actor_type {
             ActorType::Bat => BAT_FLIGHT_VERTICAL_FACTOR,
             _ => 1.0,
@@ -317,6 +325,8 @@ impl NativeTraits {
                 safe_fall_bonus,
                 witch,
                 throws_target,
+                shell,
+                floats,
             },
             _ => Self {
                 wing_flap_drag: match actor_type {
@@ -363,6 +373,8 @@ impl NativeTraits {
                 safe_fall_bonus,
                 witch,
                 throws_target,
+                shell,
+                floats,
             },
         }
     }
@@ -375,6 +387,7 @@ impl AttackSounds {
             ActorType::Blaze
                 | ActorType::Breeze
                 | ActorType::Ghast
+                | ActorType::Shulker
                 | ActorType::SnowGolem
                 | ActorType::Wither
         );

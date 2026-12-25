@@ -10,7 +10,8 @@
 //! ([`celebrate`]), what the wild animals save ([`wild_records`]), who owns a
 //! tamed mob ([`pets`]), whom a fox trusts ([`trust`]) and what it does when
 //! ([`scheduler`]), the bee's pollination ([`grows_crop`]), where a mob
-//! belongs ([`home`]) and mobs that go at once ([`instant_despawn`]).
+//! belongs ([`home`]), mobs that go at once ([`instant_despawn`]) and the
+//! shulker's shell ([`shulker`]).
 
 pub mod ageing;
 pub mod anger;
@@ -31,6 +32,7 @@ pub mod pets;
 pub mod scheduler;
 pub mod sensors;
 pub mod shore_records;
+pub(crate) mod shulker;
 pub mod spawn_entity;
 pub mod split;
 pub mod teleport;

@@ -33,14 +33,17 @@ use crate::entity::components::{
     ActorViewers, GameMode, Health, PhysicsBody, Player, PlayerSession, Position, RuntimeId,
     Velocity,
 };
+use crate::entity::end_crystal;
 use crate::entity::mob::components::{
     DamageOverTime, HurtCondition, HurtOnConditionConfig, KnockbackPower, KnockbackRules,
     NotPickableFromInside,
 };
 use crate::entity::mob::events::{MobFacts, held_item};
+use crate::entity::mob::life::shulker;
 use crate::entity::mob::state::{Dead, LastHurt, LastPlayerHit};
 use crate::entity::mob::{MobKind, constants};
 use crate::entity::player_life::pvp::Swing;
+use crate::entity::vehicle::{self, Vehicle};
 use crate::item::ItemStack;
 use crate::registry::collision::Aabb;
 use crate::server::game::client_packets::permissions::{Ability, may};
@@ -231,6 +234,11 @@ fn hurt_mob_with(
     if hit.damage < 0.0 || world.get::<Dead>(target).is_some() {
         return 0.0;
     }
+    if world.get::<Vehicle>(target).is_some() {
+        // It has no health to remove, and nothing to hurt.
+        vehicle::damage::hurt(world, target, &hit);
+        return 0.0;
+    }
     if world.get::<Health>(target).is_none_or(Health::is_dead) {
         return 0.0;
     }
@@ -248,6 +256,13 @@ fn hurt_mob_with(
     let Some(hit) = crate::entity::dragon::taken(world, target, hit) else {
         return 0.0;
     };
+    if shulker::deflects(world, target, hit.cause) {
+        return 0.0;
+    }
+    if end_crystal::strike(world, target, &hit) {
+        // It goes off this tick or a later one, and is there until then.
+        return hit.damage;
+    }
     let (hit, sensor_trigger) = match damage_sensor::sense(world, target, hit) {
         Sensed::Hurt { hit, after } => (hit, after),
         Sensed::Cancelled => return 0.0,
@@ -316,6 +331,7 @@ fn hurt_mob_with(
     // BDS sends the teleport before the hurt animation, in the same batch.
     if !dead {
         crate::entity::mob::life::teleport::teleport_on_hurt(world, target);
+        shulker::after_hurt(world, target, &hit);
     }
     if full && animate {
         // A killing hit shows only the death (`ActorEvent` death from
@@ -456,7 +472,8 @@ pub fn hurt_on_condition(
     );
     for (entity, conditions) in due.drain(..) {
         for condition in conditions.iter() {
-            if world.get::<Dead>(entity).is_some() {
+            // A vehicle breaks at once.
+            if world.get_entity(entity).is_err() || world.get::<Dead>(entity).is_some() {
                 break;
             }
             let passes = condition.filter.evaluate(&MobFacts {

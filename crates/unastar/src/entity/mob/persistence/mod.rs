@@ -36,6 +36,11 @@
 //! | `HomePos`, `HomeDimensionId` | List of 3 Float, Int | where the mob belongs (`minecraft:home`, [`super::life::home`]), when it has a home |
 //! | `Invul`, `AirAttack` | Int, Byte | a wither's ticks left to grow, and whether it is not armoured yet ([`super::boss::wither`]) |
 //! | `Tags` | List of String | the `/tag` tags in the order they were added, when any |
+//! | `AttachFace` | Byte | the side a shulker's holder is on (0 down, 1 up, 2 north, 3 south, 4 west, 5 east) |
+//!
+//! A boat's or minecart's record keeps every other tag it was loaded with
+//! ([`save::KeptTags`]), such as a command block minecart's `Command`: BDS
+//! writes them, and this server does not act on them yet.
 //!
 //! Restoring spawns the mob without its lifecycle event, replays the saved
 //! groups (so a baby stays a baby and an adult keeps its adult components)

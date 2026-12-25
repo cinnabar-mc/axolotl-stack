@@ -31,6 +31,7 @@ use crate::world::weather::{self, sky};
 pub(super) fn supports(test: BuiltinTest, subject: Subject) -> bool {
     match test {
         BuiltinTest::HasNametag
+        | BuiltinTest::IsControllingPassengerFamily
         | BuiltinTest::IsSleeping
         | BuiltinTest::TargetDistance
         | BuiltinTest::WeatherAtPosition => subject == Subject::Self_,
@@ -87,6 +88,15 @@ pub(super) fn fact(world: &World, entity: Entity, test: &FilterTest) -> Option<F
         BuiltinTest::TargetDistance => {
             let target = Candidate::of(world, world.get::<AttackTarget>(entity)?.0)?;
             Fact::Number(world.get::<Position>(entity)?.0.distance(target.pos))
+        }
+        // The first rider steers.
+        BuiltinTest::IsControllingPassengerFamily => {
+            let family = test.value.as_str()?;
+            Fact::Matches(
+                crate::entity::riding::riders_of(world, entity)
+                    .first()
+                    .is_some_and(|rider| super::events::is_family(world, *rider, family)),
+            )
         }
         BuiltinTest::HomeDistance => {
             let home = world.get::<Home>(entity)?.0;

@@ -23,6 +23,7 @@ pub mod blocks;
 pub mod body;
 pub mod breeding;
 pub mod breeze;
+pub mod buoyant;
 pub mod carry;
 pub mod color;
 pub mod common;
@@ -59,6 +60,7 @@ pub mod move_to_block;
 pub mod movement;
 pub mod ocelot;
 pub mod panda;
+pub mod peek;
 pub mod piglin;
 pub mod potion;
 pub mod prioritized;
@@ -83,6 +85,7 @@ pub mod teleport;
 pub mod timer_flags;
 pub mod transformation;
 pub mod variant;
+pub mod vehicle;
 pub mod vex;
 pub mod wither;
 
@@ -105,6 +108,7 @@ pub use breeding::{AgeableConfig, BreedableConfig, FeedEntry, OffspringConfig};
 pub use breeze::{
     FireAtTargetGoal, JumpAroundTargetGoal, MoveAroundTargetGoal, ReflectConfig, ShotPoint,
 };
+pub use buoyant::BuoyantConfig;
 pub use carry::{CarryBlocks, OffsetRange, PlaceBlockGoal, TakeBlockGoal};
 pub use color::{ActorColor, DyeableConfig};
 pub use common::{ItemMatcher, SelfEvent, insert, insert_infallible};
@@ -147,6 +151,7 @@ pub use loot::{ExperienceRewardConfig, LootConfig};
 pub use move_to_block::{GrowsCrop, MoveToBlockGoal};
 pub use movement::{AutoStepConfig, BasicMovementConfig, JumpConfig, WalkNavigationConfig};
 pub use ocelot::{Gait, OcelotAttackGoal};
+pub use peek::PeekConfig;
 pub use piglin::{
     AdmireItemConfig, AdmireItemGoal, BarterConfig, BarterGoal, BlockSensorConfig,
     CelebrateHuntConfig,
@@ -379,6 +384,7 @@ pub fn register_component_kinds(
     teleport::register_component_kinds(builder)?;
     looked_at::register_component_kinds(builder)?;
     carry::register_component_kinds(builder)?;
+    vehicle::register_component_kinds(builder)?;
     vex::register_component_kinds(builder)?;
     skip::register_component_kinds(builder)?;
     wither::register_component_kinds(builder)?;
@@ -395,6 +401,7 @@ pub fn register_component_kinds(
     swim::register_component_kinds(builder)?;
     tame::register_component_kinds(builder)?;
     ocelot::register_component_kinds(builder)?;
+    peek::register_component_kinds(builder)?;
     potion::register_component_kinds(builder)?;
     crossbow::register_component_kinds(builder)?;
     spell::register_component_kinds(builder)?;
@@ -407,5 +414,6 @@ pub fn register_component_kinds(
     dolphin::register_component_kinds(builder)?;
     axolotl::register_component_kinds(builder)?;
     frog::register_component_kinds(builder)?;
+    buoyant::register_component_kinds(builder)?;
     angry::register_component_kinds(builder)
 }

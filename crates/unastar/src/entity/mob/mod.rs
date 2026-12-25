@@ -71,7 +71,9 @@ use crate::entity::definition::properties::{ActorProperties, PropertyError};
 use crate::entity::definition::{
     GroupChange, apply_pending_definitions, attach_definition, queue_group_change,
 };
+use crate::entity::end_crystal;
 use crate::entity::item_drop::next_actor_id;
+use crate::entity::vehicle::Vehicle;
 
 /// Why [`spawn_mob`] could not create a mob.
 #[derive(Debug, Error)]
@@ -461,6 +463,10 @@ fn spawn_unattached(
         // Turned invisible once its definition applies
         // (`projectile::derive_projectile`).
         EntityMetadata::actor_base()
+    } else if let Some(class) = archetype.vehicle {
+        class.actor_data(archetype.actor_type)
+    } else if archetype.actor_type == end_crystal::CRYSTAL {
+        end_crystal::actor_data()
     } else {
         let mut metadata = EntityMetadata::living_base();
         metadata.set_float(
@@ -503,6 +509,9 @@ fn spawn_unattached(
         if archetype.native.witch.is_some() {
             metadata.set_byte(jolyne::valentine::actor_data_i_ds::USING_ITEM, 0);
         }
+        if archetype.native.shell {
+            life::shulker::actor_data(&mut metadata, position);
+        }
         if archetype.native.wither {
             boss::wither::actor_data(&mut metadata);
         }
@@ -522,8 +531,9 @@ fn spawn_unattached(
         (
             MobKind(Arc::clone(archetype)),
             Position(position),
-            // A projectile's head yaw is 0 (its BDS 1.26.51 `AddActor`).
-            if archetype.projectile {
+            // A projectile's and a vehicle's head yaw is 0 (their BDS
+            // 1.26.51 `AddActor`).
+            if archetype.projectile || archetype.vehicle.is_some() {
                 Rotation::with_head_yaw(yaw, 0.0, 0.0)
             } else {
                 Rotation::new(yaw, 0.0)
@@ -549,6 +559,9 @@ fn spawn_unattached(
                 critical: false,
             },
         ));
+    } else if let Some(class) = archetype.vehicle {
+        // Its box is derived with the composition (`derive_mob_state`).
+        entity.insert((Vehicle::new(class), class.body(0.0, 0.0)));
     } else {
         entity.insert((
             Mob,
@@ -568,6 +581,14 @@ fn spawn_unattached(
         }
         if let Some(range) = follow_range {
             entity.insert(range);
+        }
+        if archetype.native.shell {
+            entity.insert(life::shulker::Shell::default());
+        }
+        if archetype.actor_type == end_crystal::CRYSTAL {
+            // It only stands there.
+            entity.insert(end_crystal::EndCrystal);
+            entity.remove::<ai::MobBrain>();
         }
     }
     Ok(entity.id())

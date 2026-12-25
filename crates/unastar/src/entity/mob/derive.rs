@@ -28,6 +28,9 @@ use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::effects::EffectModifiers;
 use crate::entity::mob::constants::{LIVING_FRICTION_FACTOR, WITHER_EXTRA_HEIGHT};
 
+/// The box in a shulker's actor data.
+const SHELL_DATA_BOX: (f32, f32) = (0.6, 1.8);
+
 /// Inputs of the derived state, gathered from the current composition.
 #[allow(clippy::type_complexity)]
 type DeriveInputs<'a> = (
@@ -107,7 +110,8 @@ fn derive(
     }
     let (gravity, has_collision) =
         physics.map_or((false, false), |p| (p.has_gravity, p.has_collision));
-    let mut body = PhysicsBody::living(f64::from(width * scale), f64::from(height * scale));
+    let (body_width, body_height) = (f64::from(width * scale), f64::from(height * scale));
+    let mut body = PhysicsBody::living(body_width, body_height);
     body.wing_flap_drag = kind.0.native.wing_flap_drag;
     body.wall_climber = walk.is_some_and(|w| w.climbs_walls);
     if let Some(step) = step {
@@ -137,10 +141,23 @@ fn derive(
         body.gravity = 0.0;
         body.vertical_drag = LIVING_FRICTION_FACTOR * kind.0.native.flight_vertical_factor;
     }
+    if let Some(class) = kind.0.vehicle {
+        body = class.body(body_width, body_height);
+    }
+    if kind.0.native.floats {
+        body.gravity = 0.0;
+    }
+    let mut box_size = (width, height);
+    if kind.0.native.shell {
+        // It fills its block, though its actor data has every actor's default
+        // box (its BDS 1.26.51 summon; its definition has none).
+        (body.width, body.height) = (1.0, 1.0);
+        box_size = SHELL_DATA_BOX;
+    }
     Derived {
         body,
         scale,
-        box_size: (width, height),
+        box_size,
         gravity,
         collision: has_collision,
         can_walk: walk.is_some_and(|w| w.can_walk) || floats.is_some_and(|f| f.can_walk),

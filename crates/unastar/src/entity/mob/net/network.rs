@@ -42,7 +42,7 @@ use jolyne::valentine::{
 
 use crate::ecs::resources::TickCounter;
 use crate::entity::components::{
-    ActorViewers, OnGround, PlayerSession, Position, Rotation, RuntimeId, Velocity,
+    ActorViewers, OnGround, PhysicsBody, PlayerSession, Position, Rotation, RuntimeId, Velocity,
 };
 use crate::entity::definition::attributes::ActorAttributes;
 use crate::entity::definition::metadata::EntityMetadata;
@@ -51,6 +51,7 @@ use crate::entity::mob::components::{BandwidthOptimization, BandwidthValues};
 use crate::entity::mob::gear::{MobEquipment, replicate};
 use crate::entity::mob::{MobKind, constants};
 use crate::entity::send_range::{Candidates, ViewerChanges, everywhere};
+use crate::entity::vehicle::Vehicle;
 use crate::server::game::types::{ItemRegistryResource, ServerConfigResource};
 
 /// The movement state last sent to at least one viewer, shared by all of
@@ -187,9 +188,13 @@ impl MobNetState {
 /// state (see [`MobNetState::spawned`]), with `reported_on_ground` as its
 /// ground contact, or its own when `None`.
 pub fn record_spawn_state(world: &mut World, mob: Entity, reported_on_ground: Option<bool>) {
+    // As clients see it: a vehicle's middle, not its feet.
+    let rise = world
+        .get::<PhysicsBody>(mob)
+        .map_or(0.0, |body| body.network_y_offset);
     let Some(state) = (|| {
         Some(MobNetState::spawned(
-            world.get::<Position>(mob)?.0,
+            world.get::<Position>(mob)?.0 + DVec3::Y * rise,
             world.get::<Velocity>(mob)?.0,
             *world.get::<Rotation>(mob)?,
             reported_on_ground.or_else(|| world.get::<OnGround>(mob).map(|ground| ground.0))?,
@@ -438,6 +443,7 @@ pub fn sync_mob_viewers(
         &mut MobNetState,
         Option<&mut MobEquipment>,
         Option<&BandwidthOptimization>,
+        (Option<&PhysicsBody>, Option<&Vehicle>),
     )>,
 ) {
     let block_ids = config
@@ -475,8 +481,11 @@ pub fn sync_mob_viewers(
         mut net,
         mut gear,
         bandwidth,
+        (body, vehicle),
     ) in &mut mobs
     {
+        // Clients are told of a vehicle's middle, not its feet.
+        let rise = DVec3::Y * body.map_or(0.0, |body| body.network_y_offset);
         let desired = if everywhere(kind.0.actor_type) {
             candidates.all()
         } else {
@@ -539,14 +548,14 @@ pub fn sync_mob_viewers(
         let mut movers = viewers.viewers.clone();
         if !changes.fresh.is_empty() {
             let (shown_position, shown_velocity, shown_rotation) =
-                net.shown(position.0, velocity.0, *rotation);
+                net.shown(position.0 + rise, velocity.0, *rotation);
             let mut spawn = add_actor_packet(
                 &kind.0.identifier,
                 runtime_id.0,
                 shown_position,
                 shown_velocity,
                 &shown_rotation,
-                !kind.0.projectile,
+                !kind.0.projectile && vehicle.is_none(),
                 &metadata,
                 properties,
                 &attributes,
@@ -576,9 +585,20 @@ pub fn sync_mob_viewers(
         }
         net.end_spawn_tick();
 
+        // Whoever steers a boat moves it on its own client, which hears of a
+        // different position by a correction (`entity::vehicle::steer`).
+        if let Some(pilot) = vehicle.and_then(|vehicle| vehicle.pilot) {
+            movers.retain(|viewer| *viewer != pilot);
+        }
         replicate_movement(
             &mut net,
-            &Movement::new(runtime_id.0, position.0, rotation, on_ground.0, velocity.0),
+            &Movement::new(
+                runtime_id.0,
+                position.0 + rise,
+                rotation,
+                on_ground.0,
+                velocity.0,
+            ),
             bandwidth,
             &movers,
             now,

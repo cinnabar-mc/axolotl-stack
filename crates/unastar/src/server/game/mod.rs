@@ -621,6 +621,8 @@ impl GameServer {
         ecs.world_mut()
             .init_resource::<crate::server::player_view::RelayedMoves>();
         ecs.world_mut()
+            .init_resource::<crate::entity::vehicle::steer::SteerReports>();
+        ecs.world_mut()
             .init_resource::<packet_queues::InventoryEvents>();
         ecs.world_mut().init_resource::<packet_queues::ChatEvents>();
         ecs.world_mut()
@@ -792,6 +794,11 @@ impl GameServer {
                 .in_set(PhysicsSet)
                 .after(tick_physics)
                 .before(crate::entity::projectile::tick_projectiles),
+            // Boats and minecarts move by their own rules, then seat riders.
+            crate::entity::vehicle::tick_vehicles
+                .in_set(PhysicsSet)
+                .after(tick_physics)
+                .before(crate::entity::riding::seat_riders),
         ));
         // Wall climbers show whether their move climbed.
         ecs.schedule_mut().add_systems(
@@ -856,6 +863,14 @@ impl GameServer {
                 .chain()
                 .in_set(PhysicsSet)
                 .after(crate::entity::mob::derive_mob_state)
+                .before(tick_physics),
+        );
+        // Shulkers stay in their place whatever pushed them, and open and
+        // shut their shells.
+        ecs.schedule_mut().add_systems(
+            crate::entity::mob::life::shulker::tick_shulkers
+                .in_set(PhysicsSet)
+                .after(crate::entity::mob::ai::push_mobs)
                 .before(tick_physics),
         );
         // Leads pull and break on top of the motion the AI chose.
@@ -982,6 +997,7 @@ impl GameServer {
                 crate::entity::mob::environment::breath::breathe,
                 crate::entity::mob::combat::fire::burn_in_daylight,
                 crate::entity::mob::combat::fire::burn_mobs,
+                crate::entity::end_crystal::burst_crystals,
                 crate::entity::mob::combat::explode::tick_fuses,
                 crate::entity::mob::combat::death::die_at_zero_health,
                 crate::entity::mob::combat::death::tick_dying,

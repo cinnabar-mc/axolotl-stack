@@ -202,6 +202,7 @@ pub(super) const PER_DIMENSION: &[&str] = &[
     "RelayedMoves",
     "RespawnQueue",
     "RideRequests",
+    "SteerReports",
     "SyncedSounds",
     "ThrowQueue",
     "WakeQueue",

@@ -12,6 +12,7 @@
 //! - [`player_life`]: player damage, death and respawn.
 //! - [`projectile`]: thrown projectile actors (the egg).
 //! - [`riding`]: actors sitting on mobs.
+//! - [`vehicle`]: boats and minecarts.
 
 #[cfg(test)]
 mod bds_send_range;
@@ -20,6 +21,7 @@ pub mod components;
 pub mod definition;
 pub mod dragon;
 pub mod effects;
+pub mod end_crystal;
 pub mod evocation_fang;
 pub mod geometry;
 pub(crate) mod goal_selector;
@@ -32,6 +34,7 @@ pub mod riding;
 pub mod send_range;
 pub mod spawning;
 pub mod systems;
+pub mod vehicle;
 pub mod xp_orb;
 
 pub use bundles::*;

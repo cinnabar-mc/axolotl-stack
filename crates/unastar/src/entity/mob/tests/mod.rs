@@ -23,7 +23,8 @@
 //! and the ocelot ([`cats`]),
 //! the raiders ([`raiders`]) and what each does alone: the witch against
 //! BDS sweeps ([`witch`]), the vindicator and pillager ([`illagers`]) and
-//! the evoker with its fangs ([`evoker`]), the water mobs ([`aquatic`]),
+//! the evoker with its fangs ([`evoker`]), the shulker and its bullet
+//! ([`shulkers`]), end crystals ([`crystals`]), the water mobs ([`aquatic`]),
 //! the hoglin, piglin and piglin brute ([`nether`]), the dolphin, axolotl,
 //! turtle and frog ([`shore`]) with their eggs ([`eggs`]), and
 //! shared behaviour checked mob by mob for every spawnable mob that uses it
@@ -40,6 +41,7 @@ mod cats;
 mod chicken;
 mod creaking;
 mod creeper;
+mod crystals;
 mod doors;
 mod dragon;
 mod drowned;
@@ -69,6 +71,7 @@ mod sensors;
 mod shooters;
 mod shore;
 mod shore_facets;
+mod shulkers;
 mod silverfish;
 mod slime;
 mod sniffer;
@@ -76,6 +79,7 @@ mod spawn;
 mod spawnable_facets;
 mod spider;
 mod storm;
+mod vehicles;
 mod vex;
 mod wild_facets;
 mod witch;

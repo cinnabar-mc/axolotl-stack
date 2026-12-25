@@ -15,9 +15,9 @@
 //! Not recorded, after public references: which slot fires (any filled one,
 //! equally likely), the clicks of a block that has nothing to fire or whose
 //! item cannot act here, and what TNT, flint and steel, bone meal, armour,
-//! firework rockets, wither skeleton skulls (placed on a wither's body, worn
-//! elsewhere), lava and powder snow buckets, and shears and glass bottles at a
-//! hive do.
+//! firework rockets, shulker boxes, wither skeleton skulls (placed on a wither's
+//! body, worn elsewhere), lava and powder snow buckets, and shears and glass
+//! bottles at a hive do.
 
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
@@ -26,10 +26,10 @@ use rand::Rng;
 use super::super::items::world_stack;
 use super::super::{durability, explosion, item_use, liquids};
 use super::{
-    BlockContainers, insert_one, insert_range, kind_at, load, refresh_viewers, state_value,
-    store_view, view, wire_block,
+    BlockContainers, insert_one, insert_range, kind_at, load, refresh_viewers, shulker,
+    state_value, store_view, view, wire_block,
 };
-use crate::block_entity::ContainerKind;
+use crate::block_entity::{ContainerKind, is_shulker_box};
 use crate::entity::components::{
     ArmourInventory, GameMode, Health, Inventory, PlayerSession, Position, Velocity,
 };
@@ -38,6 +38,7 @@ use crate::entity::mob::constants::{PLAYER_BOX_HEIGHT, PLAYER_BOX_WIDTH};
 use crate::entity::mob::net::sound::{level_event, play_level_sound};
 use crate::entity::projectile::{gaussian, launch_dispensed};
 use crate::entity::systems::BlockSource;
+use crate::entity::vehicle;
 use crate::item::ItemStack;
 use crate::registry::block::{BlockId, LiquidKind, StateValue};
 use crate::registry::collision::Aabb;
@@ -344,6 +345,20 @@ fn act(world: &mut World, shot: &Shot, stack: &ItemStack) -> Fired {
                 .into()
             } else {
                 Fired::Popped
+            }
+        }
+        item if vehicle::place::places(world, item) => {
+            if vehicle::place::dispense(world, item, shot.front, shot.step) {
+                Used::one_of(stack).into()
+            } else {
+                Fired::Popped
+            }
+        }
+        item if is_shulker_box(item) => {
+            if shulker::dispense(world, stack, shot.front, shot.step) {
+                Used::one_of(stack).into()
+            } else {
+                Fired::Failed
             }
         }
         _ if dress(world, shot, stack) => Used::one_of(stack).into(),

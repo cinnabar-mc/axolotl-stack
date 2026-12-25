@@ -926,6 +926,16 @@ with the block's item. The phantom glides instead of pathing (`mob::ai::glide`);
 the player definition gives `minecraft:insomnia`. No capture shows either of them
 flying: only their summons are compared with BDS.
 
+The shulker sits in its shell on the side of a block (`mob::life::shulker`). Its
+summon matches BDS and its health, goals, colours and shot are the pack's; what the
+shell does (which side holds it, looking around, armour while shut, teleporting,
+multiplying) follows Java Edition and is provisional, as is the flight of its bullet
+(`entity::projectile::homing`), which finds its target one axis at a time. An end
+crystal (`entity::end_crystal`) goes off by its definition's `on_hurt`. One hit marks
+it and a system sets off the marked ones, at most eight a tick, so a field of them
+goes one after the other without recursion. The same hit tells the dragon it heals
+(`entity::dragon::crystal_destroyed`).
+
 The enderman (`sweep.py enderman --client-capture`, three rounds, distilled
 by `tools/bds-sweep/mob_fixture.py` into
 `src/entity/mob/ai/testdata/bds-1.26.51-enderman.json`;
@@ -1035,6 +1045,22 @@ Add `--drop-angle-controls` to select fractional/wrapped angle controls instead
 of the complete timing/motion matrix.
 
 
+
+### Boats and minecarts
+
+`src/entity/vehicle/` runs the boat, the minecart, the TNT minecart and the command block minecart (which
+runs no command yet). They come from their definitions as mobs do, but have no health, AI or living physics.
+
+- A boat floats, sinks over a downward bubble column by its definition's own events, carries two, and is
+  steered by the first player in it, who takes the first seat from a mob. That client reports where the boat is; the server takes the report only where a
+  boat could be, and otherwise corrects it ([decision 0101](../../docs/decisions/0101-bound-what-a-steering-client-reports-of-its-boat.md)).
+- Minecarts are moved by the server alone, on every rail shape. Powered rails drive and brake them, activator
+  rails throw riders out and light TNT, detector rails feel them.
+- A vehicle has structural integrity instead of health and breaks into its item.
+
+BDS 1.26.51 was measured for their spawn packets and for how they fall
+(`src/entity/mob/tests/vehicles.rs`). The other numbers are provisional and listed in the parity rows. Chest
+boats and chest and hopper minecarts are refused until actors can open an inventory.
 
 ### Mob movement replication
 
@@ -1422,11 +1448,13 @@ under `server/game/containers/`):
   placing it puts them back. No box goes into a box. An item carries at most
   256 KiB; the rest falls beside it
   (decision [0089](../../docs/decisions/0089-bound-what-a-dropped-shulker-box-carries.md)).
+  It stays shut while a block is in the half block its lid opens into, and a
+  cauldron's water washes its colour off (both after public references).
 - Copper chests keep their contents as they age, are waxed or scraped; the
   halves of a double chest stay the same block.
 - Dispensers and droppers fire 4 ticks after power reaches them. Dispensers
   shoot arrows and thrown items, use buckets, bone meal, flint and steel and
-  TNT, and dress a player in front; everything else pops out. Droppers feed the
+  TNT, place shulker boxes, and dress a player in front; everything else pops out. Droppers feed the
   container in front. A shot waiting while its chunk unloads is lost.
 
 Generated chests unpack their loot table the first time they are opened,

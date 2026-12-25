@@ -123,6 +123,7 @@ use crate::entity::item_drop::PLAYER_EYE_HEIGHT;
 use crate::entity::riding::{self, Riding};
 use crate::entity::systems::physics::contact::{BlockContact, acceleration_friction, jump_scale};
 use crate::entity::systems::physics::{Swimming, living_liquid};
+use crate::entity::vehicle::Vehicle;
 use crate::registry::block::LiquidKind;
 use crate::registry::collision::Aabb;
 
@@ -1394,7 +1395,8 @@ pub struct Pusher {
 /// [`ENTITY_PUSH_STRENGTH`]; positions closer than
 /// [`ENTITY_PUSH_MIN_DISTANCE`] on both axes do not push. Only mob
 /// velocities change: players are moved by their own client. Riders take no
-/// part: their own mount would push them, and they it.
+/// part: their own mount would push them, and they it. Vehicles push by
+/// their own presets (`entity::vehicle::push`).
 #[allow(clippy::type_complexity)]
 pub fn push_mobs(
     mut mobs: Query<
@@ -1405,7 +1407,12 @@ pub fn push_mobs(
             Option<&Pushable>,
             &mut Velocity,
         ),
-        (With<MobKind>, Without<Dead>, Without<Riding>),
+        (
+            With<MobKind>,
+            Without<Dead>,
+            Without<Riding>,
+            Without<Vehicle>,
+        ),
     >,
     players: Query<&Position, (With<Player>, Without<Riding>)>,
     mut pushers: Local<Vec<Pusher>>,

@@ -17,7 +17,7 @@ use crate::entity::mob::life::ageing::BabyAge;
 use crate::entity::mob::state::{BreedCooldown, InLove, Persistent};
 use crate::entity::mob::{MobKind, MobSpawnError, SpawnCause, derive_entity, spawn_mob};
 
-use super::save::current_tick;
+use super::save::{KeptTags, current_tick};
 use super::{
     ActorIds, FOLLOW_RANGE_ATTRIBUTE, HEALTH_ATTRIBUTE, KNOCKBACK_RESISTANCE_ATTRIBUTE,
     MobUniqueId, SPAWN_BONUS_MODIFIER, TIMER_FIRED, TIMER_REMAINING, TIMER_SPAN,
@@ -188,6 +188,9 @@ pub fn restore_mob(world: &mut World, nbt: &[u8]) -> Result<Entity, RestoreError
                 .entity_mut(mob)
                 .remove::<super::Restoring>()
                 .insert(MobUniqueId(unique_id));
+            if world.get::<crate::entity::vehicle::Vehicle>(mob).is_some() {
+                world.entity_mut(mob).insert(KeptTags::of(&root.0));
+            }
             // Viewers first see the restored state, not the spawn defaults.
             crate::entity::mob::net::network::record_spawn_state(world, mob, None);
             Ok(mob)
@@ -479,6 +482,7 @@ fn restore_state(
     crate::entity::mob::gear::persist::restore(world, mob, fields.0)?;
     crate::entity::mob::life::wild_records::restore(world, mob, fields.0)?;
     crate::entity::mob::life::shore_records::restore(world, mob, fields.0)?;
+    crate::entity::mob::life::shulker::restore(world, mob, fields.0)?;
     crate::entity::riding::persist::restore(world, mob, fields.0)?;
     crate::entity::mob::life::pets::restore(world, mob, fields.0)?;
     if let Some(home) = fields.floats::<3>(crate::entity::mob::life::home::HOME)? {

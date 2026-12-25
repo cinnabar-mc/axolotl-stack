@@ -53,6 +53,10 @@ pub fn run(ctx: &mut CommandContext<'_>, args: KillArgs) -> CommandResult {
 /// Override damage of the mob's whole health, as `/kill` deals it (it ignores
 /// the hurt timer); returns whether the mob died.
 fn kill_mob(world: &mut World, mob: Entity) -> bool {
+    if world.get::<crate::entity::vehicle::Vehicle>(mob).is_some() {
+        crate::entity::vehicle::damage::shatter(world, mob, true);
+        return true;
+    }
     let Some(health) = world.get::<Health>(mob).map(|h| h.current) else {
         return false;
     };
@@ -64,7 +68,11 @@ fn kill_mob(world: &mut World, mob: Entity) -> bool {
         knockback_from: None,
         knockback_power: crate::entity::mob::components::KnockbackPower::DEFAULT,
     };
-    hurt_mob(world, mob, hit) > 0.0 && world.get::<Dead>(mob).is_some()
+    // A crystal goes off instead of dying.
+    let explodes = world
+        .get::<crate::entity::end_crystal::EndCrystal>(mob)
+        .is_some();
+    hurt_mob(world, mob, hit) > 0.0 && (explodes || world.get::<Dead>(mob).is_some())
 }
 
 #[cfg(test)]
