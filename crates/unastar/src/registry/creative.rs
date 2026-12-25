@@ -1,7 +1,7 @@
-﻿//! Creative inventory data surface.
+//! Creative inventory data surface.
 //!
 //! Runtime code consumes generated, source-attributed creative inventory data
-//! from `unastar-data` instead of parsing PMMP/BedrockData JSON directly.
+//! from `unastar-data`: the list BDS 1.26.51 sends.
 
 pub use unastar_data::creative::{
     CreativeEntryData as CreativeItemEntry, CreativeGroupData as CreativeGroup,
@@ -29,7 +29,7 @@ mod tests {
     }
 
     #[test]
-    fn test_pmmp_meta_variants_are_preserved() {
+    fn data_variants_are_preserved() {
         let data = CreativeInventoryData::load();
         let (_, equipment) = data
             .all_groups_ordered()
@@ -46,7 +46,7 @@ mod tests {
                 .items
                 .iter()
                 .any(|item| item.item_id() == "minecraft:arrow" && item.damage() == 6),
-            "PMMP `meta` values must survive creative artifact generation"
+            "data values must survive creative artifact generation"
         );
     }
 }

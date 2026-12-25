@@ -109,17 +109,18 @@ fn picked_actor(world: &World, unique_id: i64) -> Option<(Entity, ActorType, gla
     Some((actor, ActorType::from_name(&mob.0.identifier)?, position.0))
 }
 
-/// `stack` with what `actor` carries, as it is saved, and the lore that says
-/// so.
-fn with_contents(world: &World, actor: Entity, stack: &ItemStack) -> ItemStack {
-    let mut tags: HashMap<String, NBTTag> = gear::persist::save_inventory(world, actor)
-        .into_iter()
-        .map(|(name, value)| (name.to_owned(), value))
-        .collect();
+/// `stack` with the data `tags` and the lore that says so; without them when
+/// they are more than [`MAX_SHOWN_BYTES`].
+pub(super) fn with_data(stack: ItemStack, mut tags: HashMap<String, NBTTag>) -> ItemStack {
     let lore = tag::List(vec![NBTTag::String(DATA_LORE.into())]);
     let display = tag::Compound::builder().with_list("Lore", lore).build();
     tags.insert("display".to_owned(), NBTTag::Compound(display));
-    with_item_tag(stack, tags.into())
+    let full = with_item_tag(&stack, tags.into());
+    if full.nbt().is_none_or(|data| fits(data, MAX_SHOWN_BYTES)) {
+        full
+    } else {
+        stack
+    }
 }
 
 /// Whether the actor at `at` is near enough for a player to pick it; `None` for
@@ -158,10 +159,11 @@ pub(super) fn picked_item(
     let row = world.get_resource::<ActorPickItems>()?.get(actor)?;
     let mut stack = ItemStack::new(row.item.clone(), 1).with_damage(row.aux);
     if pk.with_data && row.data_differs {
-        let full = with_contents(world, picked, &stack);
-        if full.nbt().is_none_or(|data| fits(data, MAX_SHOWN_BYTES)) {
-            stack = full;
-        }
+        let contents = gear::persist::save_inventory(world, picked)
+            .into_iter()
+            .map(|(name, value)| (name.to_owned(), value))
+            .collect();
+        stack = with_data(stack, contents);
     }
     Some((stack, row.name.clone()))
 }

@@ -324,6 +324,7 @@ pub fn apply_inventory(world: &mut World, state: &mut InventorySystemState) {
                         entity,
                         &pk,
                         &items,
+                        &world_template,
                         mode,
                         block_ids,
                         &mut players,
@@ -941,6 +942,7 @@ fn handle_inventory_transaction(
     entity: Entity,
     pk: &jolyne::valentine::InventoryTransactionPacket,
     items: &Res<super::types::ItemRegistryResource>,
+    world_template: &super::types::ServerWorldTemplate,
     mode: GameMode,
     block_ids: BlockNetworkIds,
     players: &mut Query<PlayerInventory>,
@@ -956,6 +958,7 @@ fn handle_inventory_transaction(
                 entity,
                 &normal.actions.actions,
                 items,
+                world_template,
                 mode,
                 block_ids,
                 players,
@@ -984,15 +987,74 @@ fn handle_normal_transaction(
     entity: Entity,
     actions: &[jolyne::valentine::InventoryAction],
     items: &Res<super::types::ItemRegistryResource>,
+    world_template: &super::types::ServerWorldTemplate,
     mode: GameMode,
     block_ids: BlockNetworkIds,
     players: &mut Query<PlayerInventory>,
 ) {
     if let Ok(mut player) = players.get_mut(entity)
-        && !apply_normal_actions(&mut player.main.0, actions, &items.0, mode, block_ids)
+        && !(may_name(&player.main.0, actions, world_template, mode, block_ids)
+            && apply_normal_actions(&mut player.main.0, actions, &items.0, mode, block_ids))
     {
         send_inventory(&player.main.0, player.session, block_ids);
     }
+}
+
+/// Whether a creative client may put what `actions` name into its slots: each a
+/// stack it holds or one the creative inventory lists, data and block included.
+/// Hidden items (elements, hard glass, double slabs) and made-up data are neither.
+/// Outside creative [`apply_normal_actions`] lets nothing new in at all.
+fn may_name(
+    inv: &Inventory,
+    actions: &[jolyne::valentine::InventoryAction],
+    world_template: &super::types::ServerWorldTemplate,
+    mode: GameMode,
+    block_ids: BlockNetworkIds,
+) -> bool {
+    if mode != GameMode::Creative {
+        return true;
+    }
+    let same = |a: &WireItem, id: i32, aux: u32, block: u32, data: &[u8]| {
+        i32::from(a.id) == id
+            && a.auxvalue == aux
+            && a.block_runtime_id == block
+            && a.user_data_buffer[..] == *data
+    };
+    actions.len() <= inv.size()
+        && actions.iter().map(|action| &action.to_item).all(|to| {
+            to.id == 0
+                || world_template
+                    .0
+                    .creative_content
+                    .entries
+                    .iter()
+                    .any(|entry| {
+                        let listed = &entry.item_instance;
+                        let block = listed.block_runtime_id as u32;
+                        same(
+                            to,
+                            listed.id,
+                            listed.auxvalue,
+                            block,
+                            &listed.user_data_buffer,
+                        )
+                    })
+                || inv
+                    .slots()
+                    .iter()
+                    .filter(|held| !held.is_empty() && carries(held, to))
+                    .filter_map(|held| wire_item(held, block_ids))
+                    .any(|held| {
+                        let data = &to.user_data_buffer;
+                        same(
+                            to,
+                            held.id.into(),
+                            held.auxvalue,
+                            held.block_runtime_id,
+                            data,
+                        )
+                    })
+        })
 }
 
 type WireItem = jolyne::valentine::CerealizerNetworkItemStackDescriptorSerializedData;

@@ -474,8 +474,33 @@ pub(crate) fn can_place(
                 .is_none_or(|below| soil_holds(blocks, plant, below)),
         },
         Needs::Half { .. } => true,
-        _ => stays(blocks, pos, entry, state),
+        _ => {
+            stays(blocks, pos, entry, state)
+                && (!placed_on_floors(entry)
+                    || blocks
+                        .block_at(pos + IVec3::NEG_Y)
+                        .is_none_or(|below| is_floor(blocks, below)))
+        }
     }
+}
+
+/// Blocks a player places only on another, though they stay (or fall, a snow
+/// layer) without one (`measured/block_clicks.json`: refused on a wall or under
+/// a block with air below).
+fn placed_on_floors(entry: &BlockEntry) -> bool {
+    let id = entry.string_id.as_str();
+    id.ends_with("candle")
+        || id.ends_with("_coral_block")
+        || matches!(
+            entry.block_id(),
+            BlockId::TURTLE_EGG | BlockId::CONDUIT | BlockId::SNOW_LAYER
+        )
+}
+
+/// Whether `state` can be the block below one of [`placed_on_floors`]. Only
+/// stone and air are measured; taken to be anything but air and liquids.
+fn is_floor(blocks: &impl BlockSource, state: u32) -> bool {
+    !is_air(blocks, state) && blocks.registry().liquid_state(state).is_none()
 }
 
 /// What triggered a support check.

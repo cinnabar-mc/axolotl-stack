@@ -3,13 +3,15 @@
 //! - The packet's hotbar-slot field is ignored. Dead players, air and
 //!   blocks farther than 14 blocks (creative) or 8.7 (otherwise) from the
 //!   eye position to the block's integer corner are ignored silently.
-//! - The picked item is the block's own item, or for a standing sign the
-//!   sign item that places it (measured for the oak sign). Only items in the
-//!   advertised creative content are pickable, so other internal block items
-//!   (wall signs, crops) are never handed out; picking those blocks does
-//!   nothing until a measured pick-item table exists.
-//! - A pick with block data of a block that has a block entity does nothing:
-//!   the block-entity user data BDS copies needs I8 block entities.
+//! - The picked item is the one of the measured table
+//!   (`unastar_data::block_picks`: a wall sign its sign, a double slab its
+//!   slab, a crop its seeds, a hidden block placed by a script itself), for
+//!   the other blocks their own item, if the creative inventory has it.
+//! - A pick with data of a block with a block actor adds the actor's data to
+//!   the item, without its place, and the lore `(+DATA)`. Ours: only up to
+//!   [`MAX_SHOWN_BYTES`](crate::item::user_data::MAX_SHOWN_BYTES), and never
+//!   that of a command or structure block, so that no command gets into a
+//!   player's hands this way (decision 0111).
 //! - Found in the hotbar: select it. Found in the main inventory: swap it
 //!   into the first empty hotbar slot, else into the held slot. Not found:
 //!   survival does nothing; creative places the item in the first empty
@@ -20,19 +22,22 @@
 //!   [`item_name`]), the whole inventory and `PlayerHotbar` selecting the
 //!   slot (`crates/bds-extractor/captures/1.26.51/protocol/pick`).
 
+use std::collections::HashMap;
+
 use bevy_ecs::prelude::*;
+use glam::IVec3;
 use jolyne::valentine::{
     BlockPickRequestPacket, GuiDataPickItemPacket, McpePacket, PlayerHotbarPacket,
 };
 use zuri_nbt::NBTTag;
 
+use super::super::operator_blocks::OperatorBlock;
 use super::super::packet_queues::InventoryEvents;
 use super::{INVENTORY_WINDOW, PlayerInventoryItem, send_inventory};
 use crate::ecs::events::ServerEvent;
 use crate::entity::components::{GameMode, Health, Position};
 use crate::item::ItemStack;
 use crate::world::chunk::blocks;
-use crate::world::ecs::{ChunkData, ChunkManager, world_to_chunk_coords};
 
 const HOTBAR: usize = 9;
 pub(super) const CREATIVE_PICK_DISTANCE: f64 = 14.0;
@@ -76,21 +81,38 @@ pub(super) fn picked_item(
     if runtime_id == *blocks::AIR {
         return None;
     }
-    if pk.with_data && has_block_entity(world, at) {
-        return None;
-    }
     let block = world
         .get_resource::<super::super::types::BlockRegistryResource>()?
         .0
         .get_by_runtime_id(runtime_id)?;
+    let table = unastar_data::block_picks::vanilla();
+    if table.no_item.contains(&block.string_id) {
+        return None;
+    }
+    let measured = table.blocks.get(&block.string_id);
+    let item = measured.map_or(&block.string_id, |pick| &pick.item);
+    let stack = match creative_item(world, item) {
+        Some(stack) => stack,
+        None if measured.is_some() => super::super::world_stack(world, item, 1)?,
+        None => return None,
+    };
+    let secret = OperatorBlock::of(block.block_id()).is_some();
+    if !pk.with_data || secret {
+        return Some(stack);
+    }
+    let shows = measured.map(|pick| pick.with_data.is_some());
+    Some(match block_data(world, at.into(), shows) {
+        Some(tags) => super::actor_pick::with_data(stack, tags),
+        None => stack,
+    })
+}
+
+/// One of `item` as the creative inventory first lists it.
+fn creative_item(world: &World, item: &str) -> Option<ItemStack> {
     let items = &world
         .get_resource::<super::super::types::ItemRegistryResource>()?
         .0;
-    let item = match super::super::placement::standing_sign_item(&block.string_id) {
-        Some(sign) => items.get_by_name(&sign)?,
-        None => items.get_by_name(&block.string_id)?,
-    };
-    let network_id = item.network_id();
+    let network_id = items.get_by_name(item)?.network_id();
     let template = world.get_resource::<super::super::types::ServerWorldTemplate>()?;
     let creative_net_id = template
         .0
@@ -108,6 +130,37 @@ pub(super) fn picked_item(
     )
 }
 
+/// What of a block actor says where it is or whom it belongs with.
+const PLACE_KEYS: [&str; 8] = [
+    "id",
+    "x",
+    "y",
+    "z",
+    "isMovable",
+    "pairlead",
+    "pairx",
+    "pairz",
+];
+
+/// The data of the block actor at `at` that an item carries. `shows` is whether
+/// BDS gives data for this block, when that was measured.
+fn block_data(world: &World, at: IVec3, shows: Option<bool>) -> Option<HashMap<String, NBTTag>> {
+    if shows == Some(false) {
+        return None;
+    }
+    let actor = super::super::containers::saved_actor(world, at)
+        .or_else(|| super::super::block_actors::read(world, at));
+    let mut tags = match actor {
+        Some(actor) => actor.0,
+        None if shows == Some(true) => HashMap::new(),
+        None => return None,
+    };
+    tags.retain(|key, _| !PLACE_KEYS.contains(&key.as_str()));
+    tags.entry("BlockEntityVersion".to_owned())
+        .or_insert_with(|| super::super::block_actors::int(0));
+    Some(tags)
+}
+
 /// The `GuiDataPickItem` name of a picked block's `item`. A block item has
 /// the measured translation key of its block (`tile.log.oak.name`; seven
 /// blocks of the `pick` and `pick-data` runs, stone among them). An item of
@@ -122,21 +175,6 @@ pub(super) fn item_name(item: &ItemStack) -> Option<String> {
     }
     let key = format!("{}.name", entry.data().description_id);
     unastar_data::lang::en_us().get(&key).map(|_| key)
-}
-
-fn has_block_entity(world: &World, (x, y, z): (i32, i32, i32)) -> bool {
-    let (cx, cz) = world_to_chunk_coords(x, z);
-    world
-        .get_resource::<ChunkManager>()
-        .and_then(|chunks| chunks.get_by_coords(cx, cz))
-        .and_then(|chunk| world.get::<ChunkData>(chunk))
-        .is_some_and(|chunk| {
-            chunk
-                .inner
-                .block_entities()
-                .iter()
-                .any(|entity| entity.position() == [x, y, z])
-        })
 }
 
 /// Same item, aux value and user data: the slot a pick reuses instead of
@@ -492,6 +530,65 @@ mod tests {
                     "pick-data/pick-data/{seq:05}-InventoryContentPacket.bin"
                 ));
                 assert_eq!(item, bds.slots[0].id, "{block}");
+            }
+        }
+    }
+
+    /// Every block BDS was asked for (`block_picks.json`: the hidden ones and a
+    /// few others), picked with an empty inventory: the item that comes, and with
+    /// data the lore `(+DATA)` for those and only those that have it on BDS.
+    #[test]
+    fn creative_block_picks_give_what_bds_gives() {
+        let table = unastar_data::block_picks::vanilla();
+        let mut pick = Pick::new(GameMode::Creative);
+        let mut wrong = Vec::new();
+        let none = table.no_item.iter().map(|block| (block, None));
+        for (block, want) in table
+            .blocks
+            .iter()
+            .map(|(block, pick)| (block, Some(pick)))
+            .chain(none)
+        {
+            for with_data in [false, true] {
+                pick.set_inventory(&[]);
+                let at = pick.place(block);
+                let sent = pick.block(at, with_data);
+                let got = sent.iter().find_map(|packet| match packet {
+                    McpePacketData::InventoryContentPacket(content) => {
+                        content.slots.iter().find(|slot| slot.id != 0)
+                    }
+                    _ => None,
+                });
+                let got = got.map(|slot| {
+                    let lore = slot
+                        .user_data_buffer
+                        .windows(7)
+                        .any(|text| text == b"(+DATA)");
+                    (i32::from(slot.id), slot.stacksize, lore)
+                });
+                let want = want.map(|pick| {
+                    let item = unastar_data::items::get(&pick.item).unwrap();
+                    let lore = with_data && pick.with_data.is_some();
+                    (item.network_id, 1, lore)
+                });
+                if got != want {
+                    wrong.push(format!("{block} (data {with_data}): {got:?}, BDS {want:?}"));
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+
+    /// Data of a command block would hand out its command (decision 0111): the
+    /// pick gives the plain block or nothing.
+    #[test]
+    fn a_pick_with_data_never_copies_a_command() {
+        let mut pick = Pick::new(GameMode::Creative);
+        pick.set_inventory(&[]);
+        let at = pick.place("minecraft:command_block");
+        for packet in pick.block(at, true) {
+            if let McpePacketData::InventoryContentPacket(content) = packet {
+                assert!(content.slots.iter().all(|slot| slot.id == 0));
             }
         }
     }

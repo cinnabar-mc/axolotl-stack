@@ -13,8 +13,9 @@
 //!   direction from the look and their half from the click on any face;
 //!   `minecraft:cardinal_direction` blocks face the player, except doors (a
 //!   quarter turn clockwise from the look), anvils (counter-clockwise) and
-//!   campfires and straw beds (the look); pistons and observers face the look
-//!   in 3D, dispensers, droppers and barrels the player; hoppers point into
+//!   campfires and straw beds (the look); pistons and observers store the look,
+//!   dispensers, droppers and barrels the way to the player, up or down only
+//!   close above or below the player ([`vertical_facing`]); hoppers point into
 //!   the block they were placed against (down from a top or bottom face);
 //!   buttons, lightning rods, frames, ladders, amethyst buds and levers take
 //!   the clicked face (a lever on a floor or ceiling lies along the look); an
@@ -386,15 +387,30 @@ fn set(entry: &BlockEntry, state: u32, property: &str, value: StateValue) -> u32
         .unwrap_or(state)
 }
 
-/// Direction the player looks in 3D as a `facing_direction` ordinal.
-fn look_facing(yaw: f32, pitch: f32) -> i32 {
-    if pitch > 45.0 {
-        0
-    } else if pitch < -45.0 {
-        1
+/// Which way a piston, dispenser, dropper, barrel or observer placed at
+/// `position` turns up or down (`true` is up), `None` when the yaw decides. The
+/// pitch never counts (BDS 1.26.51: `measured/block_clicks.json`, and
+/// `docs/research/differences-found.md` for the near ones): it lies flat only
+/// when its middle is less than 2 blocks from the player along x and along z,
+/// down when it is above the eyes and up when its bottom is more than 2 below
+/// them.
+fn vertical_facing(position: IVec3, eye: DVec3) -> Option<bool> {
+    let bottom = position.as_dvec3();
+    let near = |at: f64, eye: f64| (at + 0.5 - eye).abs() < 2.0;
+    if !near(bottom.x, eye.x) || !near(bottom.z, eye.z) {
+        None
+    } else if bottom.y > eye.y {
+        Some(false)
+    } else if eye.y - bottom.y > 2.0 {
+        Some(true)
     } else {
-        Horizontal::from_yaw(yaw).facing()
+        None
     }
+}
+
+/// [`vertical_facing`] as a `facing_direction`, `level` when the yaw decides.
+fn block_facing(position: IVec3, eye: DVec3, level: Horizontal) -> i32 {
+    vertical_facing(position, eye).map_or_else(|| level.facing(), i32::from)
 }
 
 fn opposite_facing(facing: i32) -> i32 {
@@ -455,10 +471,19 @@ fn placed_state(
     registry: &BlockRegistry,
     block: &BlockEntry,
     input: &PlacementInput,
+    position: IVec3,
 ) -> Option<u32> {
     let mut state = unclicked_state(registry, block);
     let looking = Horizontal::from_yaw(input.yaw);
-    if block.state_value(state, "pillar_axis").is_some() {
+    // Plain quartz and purpur have an axis no click turns (BDS 1.26.51).
+    let turns = !matches!(
+        block.block_id(),
+        BlockId::QUARTZ_BLOCK
+            | BlockId::CHISELED_QUARTZ_BLOCK
+            | BlockId::SMOOTH_QUARTZ
+            | BlockId::PURPUR_BLOCK
+    );
+    if turns && block.state_value(state, "pillar_axis").is_some() {
         let axis = match input.face {
             0 | 1 => "y",
             2 | 3 => "z",
@@ -738,10 +763,11 @@ fn placed_state(
         state = set(block, state, "direction", StateValue::Int(toward.legacy()));
     }
     if block.block_id() == BlockId::OBSERVER {
-        let facing = match look_facing(input.yaw, input.pitch) {
-            0 => "down",
-            1 => "up",
-            _ => looking.cardinal(),
+        // Unlike a piston it looks at the player who stands above or below it.
+        let facing = match vertical_facing(position, input.eye) {
+            Some(false) => "up",
+            Some(true) => "down",
+            None => looking.cardinal(),
         };
         state = set(
             block,
@@ -840,20 +866,21 @@ fn placed_state(
             };
             state = set(block, state, "direction", StateValue::Int(side.legacy()));
         }
-        // Measured: a piston's `facing_direction` is the look direction.
+        // Measured: a piston beside the player stores the look direction.
         "minecraft:piston" | "minecraft:sticky_piston" => {
-            let facing = look_facing(input.yaw, input.pitch);
+            let facing = block_facing(position, input.eye, looking);
             state = set(block, state, "facing_direction", StateValue::Int(facing));
         }
         // Command blocks turn like dispensers (Java's rule; no click of one is
-        // captured).
+        // captured). A jigsaw does beside the player; near ones are not measured.
         "minecraft:dispenser"
         | "minecraft:dropper"
         | "minecraft:barrel"
+        | "minecraft:jigsaw"
         | "minecraft:command_block"
         | "minecraft:repeating_command_block"
         | "minecraft:chain_command_block" => {
-            let facing = opposite_facing(look_facing(input.yaw, input.pitch));
+            let facing = block_facing(position, input.eye, looking.opposite());
             state = set(block, state, "facing_direction", StateValue::Int(facing));
         }
         // A hopper points into the block it was placed against; placed on a
@@ -1162,14 +1189,14 @@ pub fn resolve_placement(
         Some(dead) if !is_water(registry, target, target_state) => dead,
         _ => held,
     };
-    let mut state = placed_state(registry, held, input)?;
+    let mut state = placed_state(registry, held, input, position)?;
     // Spikes, scaffolding and moss carpets take their state from the blocks
     // around them, and a dripleaf on another faces the way that one does.
     match held.block_id() {
         BlockId::POINTED_DRIPSTONE | BlockId::SULFUR_SPIKE => {
             state = spikes::placed(blocks, position, held, state, input.pitch)?;
         }
-        BlockId::SCAFFOLDING => state = scaffold::placed(blocks, position, held, state)?,
+        BlockId::SCAFFOLDING => state = scaffold::set(blocks, position, held, state),
         BlockId::PALE_MOSS_CARPET => state = plants::shaped(blocks, position, held, state),
         BlockId::BIG_DRIPLEAF => {
             const FACING: &str = "minecraft:cardinal_direction";
@@ -1454,6 +1481,47 @@ mod tests {
         BlockRegistry::vanilla()
             .get_by_runtime_id(placement.state)?
             .state_value(placement.state, property)
+    }
+
+    /// Close above or below the player pistons and the like turn up or down,
+    /// whatever the pitch; two blocks away along x or z they do not.
+    #[test]
+    fn only_near_blocks_above_or_below_turn_up_or_down() {
+        let facing = |name: &str, eye: DVec3, pitch: f32| {
+            let click = PlacementInput {
+                pitch,
+                eye,
+                ..input(1, 1.0, 0.0)
+            };
+            let placed = resolve_placement(&world(), entry(name), &click).unwrap();
+            // The block goes to y 65, its middle at x and z 0.5.
+            assert_eq!(placed.position, IVec3::new(0, 65, 0));
+            value(&placed, "facing_direction")
+                .or_else(|| value(&placed, "minecraft:facing_direction"))
+                .unwrap()
+        };
+        let eyes = [
+            (DVec3::new(0.5, 67.1, -1.4), [1, 1], "down"),
+            (DVec3::new(2.4, 64.9, 0.5), [0, 0], "up"),
+            (DVec3::new(0.5, 67.0, 0.5), [3, 2], "south"),
+            (DVec3::new(0.5, 65.0, 0.5), [3, 2], "south"),
+            (DVec3::new(0.5, 70.0, -1.5), [3, 2], "south"),
+            (DVec3::new(2.5, 60.0, 0.5), [3, 2], "south"),
+        ];
+        for (eye, [piston, dispenser], observer) in eyes {
+            for pitch in [-85.0, 0.0, 85.0] {
+                for (name, want) in [
+                    ("minecraft:piston", StateValue::Int(piston)),
+                    ("minecraft:sticky_piston", StateValue::Int(piston)),
+                    ("minecraft:dispenser", StateValue::Int(dispenser)),
+                    ("minecraft:dropper", StateValue::Int(dispenser)),
+                    ("minecraft:barrel", StateValue::Int(dispenser)),
+                    ("minecraft:observer", StateValue::Str(observer)),
+                ] {
+                    assert_eq!(facing(name, eye, pitch), want, "{name} from {eye}");
+                }
+            }
+        }
     }
 
     /// The blocks whose first state is not the one BDS describes their stack
