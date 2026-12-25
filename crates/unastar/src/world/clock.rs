@@ -36,6 +36,7 @@ use super::chunk::{MIN_Y, SUBCHUNK_COUNT};
 use super::ecs::systems::{world_to_chunk_coords, world_to_local_coords};
 use super::ecs::{ChunkData, ChunkManager};
 use super::rules::{Difficulty, GameRules, StartGameWorldState, WorldTime};
+use crate::command::exec::OperatorList;
 use crate::dimension::{self, Everyone};
 use crate::ecs::resources::TickCounter;
 
@@ -114,6 +115,7 @@ pub fn tick_world_clock(
     difficulty: Res<Difficulty>,
     tick: Res<TickCounter>,
     start_game: Res<StartGameWorldState>,
+    operators: Option<Res<OperatorList>>,
     everyone: Everyone,
 ) {
     if rules.do_daylight_cycle {
@@ -129,6 +131,9 @@ pub fn tick_world_clock(
     }
     start_game.publish(*time, *difficulty, &rules);
     start_game.set_level_tick(tick.current);
+    if let Some(operators) = operators {
+        start_game.set_operators(&operators);
+    }
 }
 
 /// The overworld clock's state (`SyncWorldClocks` sync state).

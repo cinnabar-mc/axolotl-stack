@@ -1,7 +1,9 @@
 //! World and player commands through the real join path and command queue:
 //! what each player receives and what reaches later StartGames.
 
+use crate::command::exec::PermissionLevel;
 use crate::entity::components::GameMode;
+use crate::server::game::join::announce_player;
 use crate::server::game::packet_queues::{ChatAction, ChatPacketQueue};
 use crate::server::game::types::ServerWorldTemplate;
 use crate::server::game::{GameServer, PlayerSpawnData, ServerConfig};
@@ -10,8 +12,8 @@ use crate::world::rules::{Difficulty, GameRules, StartGameWorldState, WorldTime}
 use bevy_ecs::prelude::Entity;
 use glam::DVec3;
 use jolyne::valentine::types::{
-    EnumsGameType, EnumsSharedTypesLegacyDifficulty, GameRule as WireGameRule, GameRuleRuleValue,
-    SyncWorldClocksPacketData,
+    EnumsGameType, EnumsPlayerPermissionLevel, EnumsSharedTypesLegacyDifficulty,
+    GameRule as WireGameRule, GameRuleRuleValue, SyncWorldClocksPacketData,
 };
 use jolyne::valentine::{McpePacket, McpePacketData, StartGamePacket};
 use tokio::sync::mpsc;
@@ -131,20 +133,28 @@ fn start_game(server: &GameServer) -> StartGamePacket {
 }
 
 /// Our StartGame is BDS 1.26.51's of a member's join but for the fields taken over here:
-/// those of the one world and player, and those the row of `StartGamePacket` in
-/// `docs/parity/protocol.toml` lists as different.
+/// those of the one world and player, and the two that differ on purpose (the row of
+/// `StartGamePacket` in `docs/parity/protocol.toml`).
 #[test]
-fn start_game_is_the_one_of_bds_but_for_what_is_listed() {
+fn start_game_is_the_one_of_bds() {
     use valentine::bedrock::codec::BedrockCodec;
     let bytes = include_bytes!(
         "../../../../bds-extractor/captures/1.26.51/member/join/00016-StartGamePacket.bin"
     );
     let mut input = &bytes[1..];
-    let bds = StartGamePacket::decode(&mut input, ()).unwrap();
+    let mut bds = StartGamePacket::decode(&mut input, ()).unwrap();
     assert!(input.is_empty());
-    let server = server(Difficulty::Easy);
+    let server = GameServer::with_config(ServerConfig {
+        world: crate::world::WorldConfig::void_spawn_platform(1),
+        difficulty: Difficulty::Easy,
+        // The `tick-distance` of the recording.
+        simulation_distance: 4,
+        ..ServerConfig::default()
+    });
     let template = server.ecs.world().resource::<ServerWorldTemplate>();
     let mut ours = template.0.start_game_template.clone();
+    let (survival, member) = (GameMode::Survival, PermissionLevel::Member);
+    announce_player(&mut ours, None, survival, member);
     // A client that is told otherwise plays sounds and sends them, which ends its session.
     assert!(ours.network_permissions.server_auth_sound_enabled);
 
@@ -160,22 +170,62 @@ fn start_game_is_the_one_of_bds_but_for_what_is_listed() {
     ours.multiplayer_correlation_id = bds.multiplayer_correlation_id.clone();
     ours.settings.default_spawn_block_position = bds.settings.default_spawn_block_position.clone();
     ours.settings.day_cycle_stop_time = bds.settings.day_cycle_stop_time;
-    // Different: listed in the row.
-    ours.game_type = bds.game_type;
+    // On purpose: nobody is told the seed, and no checksum is made up.
+    assert_eq!(ours.settings.seed, 0);
+    assert_eq!(ours.server_block_type_registry_checksum, 0);
     ours.settings.seed = bds.settings.seed;
-    ours.settings.lan_broadcast_intent = bds.settings.lan_broadcast_intent;
-    ours.settings.use_msa_gamertags_only = bds.settings.use_msa_gamertags_only;
-    ours.settings.base_game_version = bds.settings.base_game_version.clone();
-    ours.settings.limited_world_width = bds.settings.limited_world_width;
-    ours.settings.limited_world_depth = bds.settings.limited_world_depth;
-    ours.settings.nether_type = bds.settings.nether_type;
-    ours.template_content_identity = bds.template_content_identity.clone();
-    ours.movement_settings.rewind_history_size = bds.movement_settings.rewind_history_size;
-    ours.block_properties = bds.block_properties.clone();
     ours.server_block_type_registry_checksum = bds.server_block_type_registry_checksum;
-    ours.server_configuration_join_info = bds.server_configuration_join_info.clone();
+    // The same definitions, in another order.
+    for start in [&mut ours, &mut bds] {
+        let blocks = &mut start.block_properties;
+        blocks.sort_by_key(|block| block.block_name.to_string());
+    }
+    assert_eq!(bds.block_properties.len(), 98);
+    assert!(ours.block_properties == bds.block_properties);
     assert_eq!(ours.settings, bds.settings);
-    assert_eq!(ours, bds);
+    assert!(ours == bds);
+}
+
+/// A player with a mode of its own is told that, any other to follow the world's, which is
+/// the one an operator chose; and its own level, as in every one of 1,377 joins of BDS.
+#[test]
+fn start_game_names_the_mode_and_the_level_of_the_player() {
+    let mut server = server(Difficulty::Easy);
+    let op = join(&mut server, 1, "Op");
+    server.tick();
+    let world = server.ecs.world();
+    let state = world.resource::<StartGameWorldState>().clone();
+    assert_eq!(state.level("Op", Some(OP_XUID)), PermissionLevel::Operator);
+    // The name alone gives nothing.
+    assert_eq!(state.level("Op", None), PermissionLevel::Member);
+    command(&mut server, &op, "/defaultgamemode creative");
+    let of_world = state.default_game_mode().expect("an operator chose one");
+    let told = |own, level| {
+        let mut start = StartGamePacket::default();
+        announce_player(&mut start, own, of_world, level);
+        let settings = start.settings;
+        (
+            start.game_type,
+            settings.game_type,
+            settings.player_permissions,
+        )
+    };
+    assert_eq!(
+        told(None, PermissionLevel::Operator),
+        (
+            EnumsGameType::Default,
+            EnumsGameType::Creative,
+            EnumsPlayerPermissionLevel::Operator
+        )
+    );
+    assert_eq!(
+        told(Some(GameMode::Survival), PermissionLevel::Member),
+        (
+            EnumsGameType::Survival,
+            EnumsGameType::Creative,
+            EnumsPlayerPermissionLevel::Member
+        )
+    );
 }
 
 #[test]
