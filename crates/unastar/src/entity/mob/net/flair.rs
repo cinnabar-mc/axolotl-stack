@@ -46,7 +46,7 @@ pub fn glitter(
     world.get_resource_or_init::<Flair>();
     world.resource_scope(|world, mut random: Mut<Flair>| {
         for (witch, kind, net) in witches.iter(world) {
-            if kind.0.actor_type == ActorType::Witch
+            if kind.0.actor_type == Some(ActorType::Witch)
                 && !net.is_some_and(MobNetState::in_spawn_tick)
                 && random.0.gen_bool(MAGIC_CHANCE)
             {
@@ -74,7 +74,7 @@ fn cracks(share: f32) -> u8 {
 pub fn cracked(world: &World, target: Entity, before: f32) {
     let golem = world
         .get::<MobKind>(target)
-        .is_some_and(|kind| kind.0.actor_type == ActorType::IronGolem);
+        .is_some_and(|kind| kind.0.actor_type == Some(ActorType::IronGolem));
     let Some(health) = world.get::<Health>(target).filter(|_| golem) else {
         return;
     };
