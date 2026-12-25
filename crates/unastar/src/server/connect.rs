@@ -179,11 +179,46 @@ pub async fn accept_join_sequence(
     if let Some(saved) = &mut saved_data {
         saved.rotation = [spawn.yaw, spawn.pitch];
     }
-    let initial_position = Vec3 {
-        x: spawn.x,
-        y: spawn.y,
-        z: spawn.z,
+    // Who was never here before stands somewhere around the world spawn, unless a
+    // rule says where.
+    let fixed = config
+        .spawn_rules
+        .iter()
+        .any(|rule| rule.always_at_location && rule.location.is_some());
+    let first = saved_data.is_none() && left.is_none() && !fixed;
+    let at_world_spawn = first && {
+        let stranger = None;
+        let at_spawn = resolve_join_place(
+            config,
+            stranger,
+            world.template,
+            player_data_store,
+            None,
+            world_spawn,
+        );
+        at_spawn.await
+            == JoinPlace {
+                dimension,
+                location: spawn,
+            }
     };
+    let place = if at_world_spawn {
+        world.state.first_place().await
+    } else {
+        None
+    };
+    let initial_position = place.map_or(
+        Vec3 {
+            x: spawn.x,
+            y: spawn.y,
+            z: spawn.z,
+        },
+        |place| Vec3 {
+            x: place.x as f32,
+            y: place.y as f32,
+            z: place.z as f32,
+        },
+    );
 
     // 6. Build join params (use session_id as entity/runtime ID for now). The
     // client gets the view distance it requests, up to `max_chunk_radius`

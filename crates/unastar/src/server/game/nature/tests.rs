@@ -413,6 +413,43 @@ fn deny_and_allow_blocks_rule_the_column_above_them() {
     assert!(breaks(&mut h));
 }
 
+/// Above and below a border block only an operator breaks blocks, also over an allow
+/// block; beside it everybody does.
+#[test]
+fn a_border_block_rules_its_whole_column() {
+    use jolyne::valentine::types::EnumsPlayerPermissionLevel;
+    let mut h = server();
+    let border = IVec3::new(2, -57, 0);
+    let breaks = |h: &mut Replay, at: IVec3| {
+        let glass = plain("minecraft:glass");
+        write_block(h.world(), at, glass, false);
+        let broken = ServerEvent::BlockBreak {
+            entity: h.player,
+            player_id: String::new(),
+            position: at.into(),
+            block_id: glass,
+        };
+        commit_block_event(h.world(), &broken);
+        name(h, at) == "minecraft:air"
+    };
+    write_block(h.world(), border, plain("minecraft:border_block"), false);
+    let above = border + IVec3::Y * 2;
+    write_block(h.world(), above - IVec3::Y, plain("minecraft:allow"), false);
+    let below = border - IVec3::Y;
+    assert!(
+        breaks(&mut h, above) && breaks(&mut h, below),
+        "an operator"
+    );
+    let player = h.player;
+    let member = Access {
+        level: EnumsPlayerPermissionLevel::Member,
+        abilities: MEMBER_ABILITIES,
+    };
+    set_access(h.world(), player, member);
+    assert!(!breaks(&mut h, above) && !breaks(&mut h, below));
+    assert!(breaks(&mut h, below + IVec3::Z));
+}
+
 /// Place `item` from the hand by an approved placement of `state` at `at`,
 /// clicked on the top of `clicked`; whether anything was placed.
 fn places(h: &mut Replay, item: &str, state: u32, clicked: IVec3, at: IVec3) -> bool {

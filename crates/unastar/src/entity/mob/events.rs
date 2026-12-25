@@ -171,18 +171,22 @@ impl MobFacts<'_> {
     fn in_liquid(&self, entity: Entity, lava: bool) -> Option<bool> {
         let position: IVec3 = self.feet(entity)?.floor().as_ivec3();
         let state = self.world.block_at(position)?;
-        Some(
-            self.world
-                .registry()
-                .liquid_state(state)
-                .is_some_and(|liquid| {
-                    matches!(
-                        (liquid.kind, lava),
-                        (crate::registry::block::LiquidKind::Lava, true)
-                            | (crate::registry::block::LiquidKind::Water, false)
-                    )
-                }),
-        )
+        let registry = self.world.registry();
+        // Lava in a cauldron is lava (Java Edition).
+        if lava
+            && registry
+                .get_by_runtime_id(state)
+                .is_some_and(|block| crate::server::game::utility::holds_lava(block, state))
+        {
+            return Some(true);
+        }
+        Some(registry.liquid_state(state).is_some_and(|liquid| {
+            matches!(
+                (liquid.kind, lava),
+                (crate::registry::block::LiquidKind::Lava, true)
+                    | (crate::registry::block::LiquidKind::Water, false)
+            )
+        }))
     }
 
     /// `in_contact_with_water`: water overlaps the actor's box (the liquid

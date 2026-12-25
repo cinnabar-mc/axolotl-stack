@@ -895,6 +895,9 @@ impl GameServer {
                 .after(movement::apply_movement)
                 .before(packet_queues::consolidate_domain_events),
         );
+        ecs.schedule_mut().add_systems(
+            crate::entity::player_life::spread::answer_first_joins.in_set(PacketApplySet),
+        );
         // Respawn requests from dead players, after the movement system has
         // applied this tick's input.
         ecs.schedule_mut().add_systems(

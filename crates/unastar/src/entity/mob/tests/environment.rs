@@ -1009,6 +1009,40 @@ fn a_wither_rose_withers_mobs_but_not_on_peaceful() {
     }
 }
 
+/// Lava in a cauldron hurts a mob in it as lava does, unless it is immune to fire.
+#[test]
+fn lava_in_a_cauldron_hurts_mobs() {
+    let cauldron = BlockRegistry::vanilla()
+        .get_by_name("minecraft:cauldron")
+        .unwrap();
+    let holding = |liquid| {
+        let state = cauldron
+            .with_state_value(
+                cauldron.default_state_id,
+                "cauldron_liquid",
+                StateValue::Str(liquid),
+            )
+            .unwrap();
+        cauldron
+            .with_state_value(state, "fill_level", StateValue::Int(6))
+            .unwrap()
+    };
+    for (liquid, identifier, cause) in [
+        ("lava", "minecraft:cow", Some(ActorDamageCause::Lava)),
+        ("lava", "minecraft:blaze", None),
+        ("water", "minecraft:cow", None),
+    ] {
+        let mut a = floor(319, Difficulty::Normal, GameMode::Creative);
+        let state = holding(liquid);
+        crate::server::game::blocks::set_block(a.world(), IVec3::new(0, 64, 0), state, false);
+        let inside = GROUND + DVec3::Y * 0.3125;
+        let mob = still(&mut a, identifier, inside);
+        hold(&mut a, mob, inside, 15);
+        let hurt = a.world().get::<LastHurt>(mob).map(|hurt| hurt.cause);
+        assert_eq!(hurt, cause, "{identifier} in {liquid}");
+    }
+}
+
 /// A campfire that was put out hurts nobody.
 #[test]
 fn a_campfire_that_does_not_burn_spares_mobs() {
