@@ -24,28 +24,11 @@ use unastar_rules::movement::{Aabb, NETWORK_OFFSET, Solid, rest, step};
 
 /// Scenarios unastar does not simulate like BDS yet: the first tick that
 /// differs, and why.
-const KNOWN_GAPS: &[(&str, u32, &str)] = &[
-    (
-        "powder_snow_walk_into",
-        19,
-        "the cold of powder snow grows by the server's clock, not by the player's inputs: here two inputs had the same",
-    ),
-    (
-        "random_344",
-        45,
-        "a sprint jump at the edge of a trapdoor: x off after two air ticks",
-    ),
-    (
-        "random_388",
-        20,
-        "1 ULP on z in a jump from a sneak let go against a block",
-    ),
-    (
-        "surface_swim_d2_p70_l20",
-        48,
-        "a swimmer falling back into the water after it broke the surface: BDS starts its swim again later than with its eyes under",
-    ),
-];
+const KNOWN_GAPS: &[(&str, u32, &str)] = &[(
+    "powder_snow_walk_into",
+    19,
+    "the cold of powder snow grows by the server's clock, not by the player's inputs: here two inputs had the same",
+)];
 
 /// The first tick and field where `ours` differs from BDS's `theirs`.
 fn first_difference(ours: &[TickState], theirs: &[TickState]) -> Option<(u32, &'static str)> {
@@ -153,46 +136,6 @@ const MEASURED_GAPS: &[(&str, &[&str])] = &[
             "key_up_",
             "key_left_no_",
             "move_",
-        ],
-    ),
-    (
-        "the jump key lifts a swimmer instead of steering it",
-        &["swim_jump_"],
-    ),
-    (
-        "the look two inputs earlier decides whether a swimmer holds at the surface, stops or swims again, and a dive from there starts at once",
-        &[
-            "surface_breach_d3_",
-            "surface_breach_d4_then_pm70",
-            "surface_edge_p20x20_p60x2",
-            "surface_edge_p20x21_",
-            "surface_edge_p25x16_",
-            "surface_edge_p25x18_",
-            "surface_edge_p34_5",
-            "surface_edge_p34_75",
-            "surface_edge_p35",
-            "surface_edge_p60x9_",
-            "surface_edge_p75x7_",
-            "surface_hold_knocked",
-            "surface_hold_then_p30",
-            "surface_hold_then_p45",
-            "surface_hold_then_p75",
-            "surface_hold_then_pm80",
-            "surface_hold_then_pm90",
-            "surface_look_b20_p60_at0",
-            "surface_look_b20_p60_at1",
-            "surface_look_b20_p60_at12",
-            "surface_look_b20_p60_at2",
-            "surface_look_b20_p60_at23",
-            "surface_look_b40_",
-            "surface_look_s3277",
-            "surface_look_s3278",
-            "surface_look_s3279",
-            "surface_look_s328",
-            "surface_look_s329",
-            "surface_look_s330",
-            "surface_look_s331",
-            "surface_look_s332",
         ],
     ),
     (
@@ -1062,40 +1005,24 @@ fn first_correction(
     None
 }
 
-/// The simulation leaves a height unconfirmed (so not judged by it alone) only
-/// for a swimmer that has come up to the surface: every other movement a trace
-/// of the corpus shows is judged.
+/// Every movement a trace of the corpus shows is judged: for none of them the simulation
+/// goes by the height the client says it has.
 #[test]
-fn only_swimmers_at_the_surface_are_unconfirmed() {
+fn no_movement_of_the_corpus_is_unconfirmed() {
     let corpus = Corpus::parse(include_str!("../../../tools/movement-diff/corpus.json")).unwrap();
-    let mut found = Vec::new();
     for scenario in &corpus.scenarios {
         let world = scenario.world().unwrap();
         let mut body = scenario.start_body();
         rest(&mut body, &world);
-        let mut unconfirmed = false;
         for (tick, input) in (1u32..).zip(scenario.read_inputs()) {
             if let Some(velocity) = scenario.velocity_after(tick - 1) {
                 body.velocity = velocity;
             }
             body.elytra = scenario.elytra(tick);
             let changes = step(&mut body, &input.controls, &world);
-            if changes.unconfirmed.is_some() {
-                assert!(body.surfaced, "{} input {tick}", scenario.name);
-                unconfirmed = true;
-            }
-        }
-        if unconfirmed {
-            found.push(scenario.name.as_str());
+            assert_eq!(changes.unconfirmed, None, "{} input {tick}", scenario.name);
         }
     }
-    assert!(found.contains(&"surface_swim_d2_p70_l20"), "{found:?}");
-    assert!(
-        found
-            .iter()
-            .all(|name| name.starts_with("surface_swim_") || *name == "water_sprint_swim"),
-        "{found:?}"
-    );
 }
 
 /// The server never corrects a player who moves as BDS moved it, in any

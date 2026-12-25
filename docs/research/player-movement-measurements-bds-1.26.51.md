@@ -72,7 +72,7 @@ fills the analog vector or leaves it at zero.
 - **Jump replaces the steering.** From the first input with the key, each input rises
   `0.8 × the last + 0.04`, towards 0.2 a tick at every pitch from 75 down to 75 up (`swim_jump_*`): a swimmer
   looking 75 down turns round in five inputs, one looking 75 up slows from 0.233 to 0.2. The horizontal move does
-  not change. Ours keeps steering and adds 0.04 (up to 8.3 blocks apart after 35 inputs).
+  not change. As ours, bit for bit.
 - **Sneak does nothing to a swimmer** but set its flag: it goes on swimming, sprinting and steering
   (`swim_sneak_*`). Ours ends the swim.
 - Without swimming, jump rises to 0.175 a tick and sneak sinks at the usual 0.025, as ours.
@@ -86,25 +86,29 @@ A swimmer whose water no longer reaches 0.4 over its feet either holds its heigh
   edge, and the swim ends exactly where the steep look was two inputs before: 60 up only two inputs before the edge
   ends it at the edge, only one before an input later, only at the edge two inputs later, only three before not at
   all; 20 up in a steep swim delays the end the same way.
-- Swims that look steadily arrive there at 0.10345 and 0.10348 a tick (`surface_look_s3276`, `_s3277`), so for a
-  steady look ours (0.1046 a tick) is only a little high. But swims arriving at 0.107 and 0.116 looking 25 and 20 up
+- At 32.765 degrees the square of the look's level part is 0.7071, the forward part a sprint needs of the keys.
+- Swims that look steadily arrive there at 0.10345 and 0.10348 a tick (`surface_look_s3276`, `_s3277`), so a speed
+  could be taken for the reason. But swims arriving at 0.107 and 0.116 looking 25 and 20 up
   hold (`surface_edge_p75x7_p25x4`, `_p60x9_p20x2`), and a swimmer held still stops two inputs after it looks 80 up
   (`surface_hold_then_pm80`).
 - Held there, looking level or 10 up goes on holding, and so does the jump key. **Looking 30, 45 or 75 down dives in
-  the same input**, at the usual 8.5 % (`surface_hold_then_p30`, `_p45`, `_p75`). Ours holds.
+  the same input**, at the usual 8.5 % (`surface_hold_then_p30`, `_p45`, `_p75`). Between level and 30 down is not
+  measured.
 
 After it broke the surface and fell back in, keys held, BDS starts the swim again:
 
 - if it looked level or down two inputs earlier: in the first input that starts with its eyes under, the feet 1.66
   under the surface (refused at 1.51);
-- if it looked 30 to 90 up two inputs earlier: only from 1.9104 on, refused down to 1.8875 (`surface_breach_*`,
-  `surface_hold_then_pm*`, `surface_hold_knocked`).
+- if it looked 20 to 90 up two inputs earlier: only from 1.9104 on, refused down to 1.8875 (`surface_breach_*`,
+  `surface_hold_then_pm*`, `surface_hold_knocked`, for 20 up `surface_look_b20_p60_at12`). Between level and 20 up is
+  not measured.
 
 The start is as late as the stop: in `surface_breach_d3_then_p0` and `_p30` input 52 starts 1.7723 under and already
 looks level or 30 down for the second time, but BDS refuses it, because the look two inputs before was still 70 up. It
 swims in the next one.
 
-Ours starts once the eyes are under whatever the look, an input or more early after a look up.
+Ours does all of this, bit for bit in every `surface_*` scenario. Where it is not measured (a look between level and
+30 down at the surface, between level and 20 up before a start) the server's copy follows its client.
 
 ## Currents beside a cell without water
 

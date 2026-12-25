@@ -168,8 +168,9 @@ The server SHALL take a client's state without judging it where the simulation d
 - **THEN** the input is judged, not trusted
 
 #### Scenario: A swimmer's height the simulation is not sure of
-- **WHEN** a player swims with the jump key held, or at the surface, whatever its speed and however it turns its look, or goes under again after its swim stopped there
-- **THEN** the copy follows the height and vertical velocity it reports as far as the rules in question can take them, and judges the input as any other
+- **WHEN** a player swims at the surface looking between level and 30 degrees down, or goes under again after its swim stopped there and it looked between level and 20 up two inputs earlier
+- **THEN** the copy follows the height and vertical velocity it reports as far as either rule can take them, and judges the input as any other
+- **AND** a swimmer with the jump key held, or with any other look at the surface, is judged by the simulation alone
 - **AND** a knockback it refuses is corrected
 
 #### Scenario: A false height repeated

@@ -141,13 +141,13 @@ const LIQUID_JUMP: f32 = 0.04;
 /// How far over the feet a swimmer's water must reach to keep steering:
 /// the whole block there holds water ([`Surroundings::deep`]).
 const SWIM_DEEP: f32 = 0.4;
-/// A swimmer whose water no longer reaches [`SWIM_DEEP`] over its feet
-/// holds at the surface while it rises slower than this, and stops swimming
-/// from it on. That is right for a steady look, which arrives there at 0.1035
-/// where BDS begins to stop it; BDS decides by the look, not the speed
-/// (`surface_look_*`), so the server's copy follows its client there
-/// ([`swim_confirmed`]).
-const SURFACE_HOLD_SPEED: f32 = 0.1046;
+/// How far over the feet the water must reach for a swim to start again that ended at
+/// the surface, if the swimmer looked up: BDS starts it 1.9104 deep and not 1.8875
+/// (`surface_breach_*`).
+const SUNK: f32 = 1.9;
+/// A look counts as level up to this sine, 11.5 degrees, up or down. Measured at the
+/// surface: level and 10 up are, 20 up and 30 down are not.
+const LEVEL: f32 = 0.2;
 /// Lava: input acceleration and drag.
 const LAVA_SPEED: f32 = 0.02;
 const LAVA_DRAG: f32 = 0.5;
@@ -267,15 +267,16 @@ impl Aabb {
                 return velocity;
             }
         }
+        // A gap within the rounding is none, and is not closed either (`random_388`).
         if velocity > 0.0 {
             let gap = block.min[axis] - self.max[axis];
             if gap >= -EPSILON && gap < velocity {
-                return gap.max(0.0);
+                return if gap <= EPSILON { 0.0 } else { gap };
             }
         } else {
             let gap = block.max[axis] - self.min[axis];
             if gap <= EPSILON && gap > velocity {
-                return gap.min(0.0);
+                return if gap >= -EPSILON { 0.0 } else { gap };
             }
         }
         velocity
@@ -796,6 +797,9 @@ pub struct Body {
     /// The body swam up to the surface and may still swim or sprint there
     /// ([`surfaced`]).
     pub surfaced: bool,
+    /// The sine of its look, up positive, in the last input but one and the last: a
+    /// swimmer at the surface goes by what it was two inputs earlier.
+    pub looks: [f32; 2],
     /// The box the last move left, with the feet and pose it was left at.
     /// Moves translate the box and the feet are its centre, so a box rebuilt
     /// from the rounded feet differs by an ULP; BDS keeps the box.
@@ -846,6 +850,7 @@ impl Body {
             vertical_collision: false,
             sprint_blocked: false,
             surfaced: false,
+            looks: [0.0; 2],
             swept: None,
             stood: false,
         }
@@ -1346,12 +1351,14 @@ pub fn update_state(
     // BDS 1.26.51 sprints at the surface without swimming (drag 0.9, the
     // sink, no pitch steering) until the eyes go under.
     // A swim goes on while its water is deep, or, at the surface, while the
-    // swimmer is in the water and rising slowly enough to hold there (BDS
-    // 1.26.51, the `surface_swim_*` runs; a faster one stops, in the water or
-    // out of it).
+    // swimmer is in the water and did not look too far up two inputs earlier. One that
+    // ended there and fell back in starts again with the eyes under, or, after a look
+    // up, deeper (BDS 1.26.51, `surface_*`).
     let want_swim = want_sprint
         && if body.swimming {
-            surroundings.deep || (surroundings.afloat && body.velocity[1] < SURFACE_HOLD_SPEED)
+            surroundings.deep || (surroundings.afloat && !surfaces(body.looks[0]))
+        } else if body.surfaced && body.looks[0] > LEVEL {
+            surroundings.sunk
         } else {
             surroundings.submerged
         };
@@ -1368,6 +1375,8 @@ pub fn update_state(
 pub struct Surroundings {
     /// The block at the eyes holds water ([`eyes_in_water`]).
     pub submerged: bool,
+    /// So does the one [`SUNK`] over the feet.
+    pub sunk: bool,
     /// The block [`SWIM_DEEP`] over the feet holds water: a swimmer there
     /// steers.
     pub deep: bool,
@@ -1387,6 +1396,7 @@ impl Default for Surroundings {
     fn default() -> Self {
         Self {
             submerged: false,
+            sunk: false,
             deep: false,
             afloat: false,
             room_to_stand: true,
@@ -1407,6 +1417,7 @@ impl Surroundings {
         };
         Self {
             submerged: eyes_in_water(body, terrain),
+            sunk: block_over_feet(body, terrain, SUNK).water(),
             deep: block_over_feet(body, terrain, SWIM_DEEP).water(),
             afloat: water(terrain, &body.water_box()),
             room_to_stand,
@@ -1535,7 +1546,7 @@ fn advance(body: &mut Body, controls: &Controls, terrain: &impl Terrain) -> Chan
     body.in_water = water(terrain, &liquid_box);
     body.in_lava = !body.in_water && any_block(terrain, &liquid_box, Block::lava);
     body.surfaced = surfaced(body, surroundings, terrain);
-    let swim_confirmed = swim_confirmed(body, controls, surroundings);
+    let swim_confirmed = swim_confirmed(body, controls, surroundings, changes.started_swimming);
     if body.gliding && (body.on_ground || body.in_water) {
         body.gliding = false;
         changes.stopped_gliding = true;
@@ -1550,7 +1561,7 @@ fn advance(body: &mut Body, controls: &Controls, terrain: &impl Terrain) -> Chan
     if body.in_water {
         let swim = Swim {
             steering: body.swimming && !changes.stopped_swimming,
-            holding: !surroundings.deep,
+            holding: !surroundings.deep && look_up(controls) >= -LEVEL,
         };
         if !swim_confirmed {
             changes.unconfirmed = Some(unconfirmed_swim(body, controls, terrain, swim));
@@ -1654,6 +1665,7 @@ fn remember(body: &mut Body, controls: &Controls, from: [f32; 3]) {
     body.jump_held = controls.jump;
     body.glided = body.glided.saturating_add(1);
     body.yaw = half_turned(controls.yaw);
+    body.looks = [body.looks[1], look_up(controls)];
     body.swift_sneak = match (body.swift_sneak, body.enchantments.swift_sneak) {
         (_, 0) => 0,
         (0, worn) => worn,
@@ -1721,28 +1733,43 @@ fn unconfirmed_swim(
 /// looking down (below -0.2), 6 % otherwise. The look vector's y (BDS 1.26.51
 /// `water_swim_deep`: only it gives the first swimming tick's bits).
 fn steer(rise: f32, controls: &Controls) -> f32 {
-    // The pitch wrapped, not as sent like a glide's (`pitch_m320_swim`).
-    let look_y = look_vector(0.0, wrapped(controls.pitch))[1];
-    let rate = if look_y < -0.2 { 0.085 } else { 0.06 };
+    let look_y = look_up(controls);
+    let rate = if look_y < -LEVEL { 0.085 } else { 0.06 };
     rise + (look_y - rise) * rate
 }
 
-/// Whether this simulation follows BDS's rules for this input's swim, asked
-/// before the move. With the jump key held it does not (`swim_jump_*`: the key
-/// lifts a swimmer instead of steering it), nor for a swimmer at the surface:
-/// BDS decides by the look two inputs earlier whether it holds there, stops or
-/// dives (docs/research/player-movement-measurements-bds-1.26.51.md), and the
-/// speed this goes by instead ([`SURFACE_HOLD_SPEED`]) is right only while the
-/// look is steady: a player that turns its head there (`surface_look_*`) would
-/// be corrected. For a sprinter whose swim has stopped there it does, until it
-/// falls back in and its eyes are under: BDS swims again later than this
-/// (`surface_swim_d2_p70_l20`, which sinks through ticks 48 and 49 with its
-/// eyes under; `surface_breach_*`).
-fn swim_confirmed(body: &Body, controls: &Controls, surroundings: Surroundings) -> bool {
-    if body.swimming {
-        !controls.jump && !body.surfaced
+/// The look vector's y. The pitch is wrapped, not as sent like a glide's
+/// (`pitch_m320_swim`).
+fn look_up(controls: &Controls) -> f32 {
+    look_vector(0.0, wrapped(controls.pitch))[1]
+}
+
+/// Whether a swimmer that looked so far `up`, a sine, two inputs earlier ends its swim at
+/// the surface: at 32.77 degrees, not at 32.76 (BDS 1.26.51, `surface_look_s32*`). There
+/// the square of the look's level part falls under what a sprint needs of the keys.
+fn surfaces(up: f32) -> bool {
+    up > 0.0 && 1.0 - up * up < SPRINT_FORWARD
+}
+
+/// Whether BDS's rules for this input's swim are known, asked before the move. They are
+/// not for a swimmer at the surface that looks a little down, whether it dives (level it
+/// does not, 30 down it does), and for one that fell back in and looked a little up two
+/// inputs earlier, whether it swims again (level it does, 20 up only deeper).
+/// `starts` is whether it does so with this input here.
+fn swim_confirmed(
+    body: &Body,
+    controls: &Controls,
+    surroundings: Surroundings,
+    starts: bool,
+) -> bool {
+    let between = |look: f32, low: f32, high: f32| low < look && look < high;
+    if !body.surfaced {
+        true
+    } else if body.swimming && !starts {
+        surroundings.deep || !between(look_up(controls), -0.499, 0.0)
     } else {
-        !body.surfaced || !surroundings.submerged
+        let asks = surroundings.submerged && !surroundings.sunk;
+        !asks || !between(body.looks[0], 0.0, 0.341)
     }
 }
 
@@ -2278,21 +2305,27 @@ fn honey_slide(body: &mut Body, terrain: &impl Terrain) {
     let bb = body.aabb();
     let (min, max) = bb.block_range();
     let reach = 0.4375 + WIDTH / 2.0;
-    let beside = (min[0]..=max[0]).any(|x| {
-        (min[1]..=max[1]).any(|y| {
-            (min[2]..=max[2]).any(|z| {
-                terrain.block([x, y, z]).kind == BlockKind::Honey
-                    && body.feet[1] <= y as f32 + 0.9375 - 1.0e-7
-                    && ((x as f32 + 0.5 - body.feet[0]).abs() + 1.0e-7 > reach
-                        || (z as f32 + 0.5 - body.feet[2]).abs() + 1.0e-7 > reach)
-            })
-        })
-    });
-    if !beside {
+    // Every such block slows it, also two side by side (`random_344`).
+    let mut beside = 0;
+    for x in min[0]..=max[0] {
+        for y in min[1]..=max[1] {
+            for z in min[2]..=max[2] {
+                beside += i32::from(
+                    terrain.block([x, y, z]).kind == BlockKind::Honey
+                        && body.feet[1] <= y as f32 + 0.9375 - 1.0e-7
+                        && ((x as f32 + 0.5 - body.feet[0]).abs() + 1.0e-7 > reach
+                            || (z as f32 + 0.5 - body.feet[2]).abs() + 1.0e-7 > reach),
+                );
+            }
+        }
+    }
+    if beside == 0 {
         return;
     }
-    body.velocity[0] *= HONEY_BESIDE;
-    body.velocity[2] *= HONEY_BESIDE;
+    for _ in 0..beside {
+        body.velocity[0] *= HONEY_BESIDE;
+        body.velocity[2] *= HONEY_BESIDE;
+    }
     if !body.on_ground && vy < -HONEY_SLIDE {
         body.velocity[1] = -HONEY_SLIDE;
     }
@@ -2329,8 +2362,8 @@ fn body_boxes(body: &Body, terrain: &impl Terrain, area: &Aabb, out: &mut Vec<Aa
 struct Swim {
     /// The pitch steers: swimming, and not in the tick the swim stops.
     steering: bool,
-    /// A steering swimmer whose water is not deep holds at the surface
-    /// ([`SURFACE_HOLD_SPEED`]).
+    /// A steering swimmer whose water is not deep holds at the surface, unless it
+    /// looks down.
     holding: bool,
 }
 
@@ -2338,7 +2371,7 @@ struct Swim {
 /// acceleration, drag 0.8 (0.9 for a sprinter, [`Swim`]) and a 0.005 sink
 /// unless swimming.
 fn water_tick(body: &mut Body, controls: &Controls, terrain: &impl Terrain, swim: Swim) {
-    if swim.steering && !swim.holding {
+    if swim.steering && !swim.holding && !controls.jump {
         // A swimmer heads where it looks ([`steer`]), wherever its water is
         // deep, also looking up out of it (BDS 1.26.51,
         // `surface_swim_d2_p15`: steered up to the surface until the water

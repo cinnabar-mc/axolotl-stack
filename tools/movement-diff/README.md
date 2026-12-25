@@ -162,8 +162,8 @@ inputs each). The committed BDS traces are
 ## How BDS is measured
 
 BDS keeps its own copy of every player and simulates each `PlayerAuthInput` on it. A client that
-reports the right position hides that simulation: BDS takes any position within 0.1 of its copy,
-and pulls its copy towards one within the threshold
+reports the right position hides that simulation: BDS's copy goes to a position near it or is
+pulled towards one within the threshold
 (`docs/solutions/server/bds-judges-reported-positions-against-its-own-copy.md`). So the subject
 client (`bds-sweep-client --scenarios`) reports a position **3 blocks off on every axis** from its own
 simulation on every scenario input. That is far over `player-position-acceptance-threshold`, so BDS never
@@ -201,7 +201,7 @@ idle, which is why every scenario starts idle.
   simulation, which is unastar's. When unastar and BDS disagree about ground contact, a flag can
   differ from what a vanilla client would have sent.
 - **Offset every axis.** A first run offset only the height. BDS still took the reported x and z
-  whenever both were within 0.1 of its copy (quirk "player horizontal take"), and its copy then
+  whenever both were within 0.1 of its copy (quirk "player place taken"), and its copy then
   jumped to the subject's own simulation. That run made walls, edges, diagonal sneaks, stairs
   and sprints under speed or slowness look like divergences shared by unastar and bedsim. With
   3 blocks on x and z as well, no relayed position equals a reported one.
