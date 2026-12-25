@@ -163,3 +163,16 @@ What is left:
 - The rest of the 18 animals of that world go by a rule both servers share: one that spawned by itself is gone at once when the player is more than 128 blocks away. BDS showed it too (0 of 18 left after a player went from x = 0 to 201 in five steps). In a short visit some stay on BDS, because it gets to
   far chunks only after ten seconds or more; ours has them at once.
 - **Ours saves a villager with work without offers** until a player has opened its screen; BDS rolls them when it takes its work, and rolls them for ours when it opens the world. Players see no difference, but whoever reads our record does.
+
+## The trader a world sends
+
+BDS: [technical-bds-1.26.51.md](technical-bds-1.26.51.md), last section. Ours: `entity/spawning/wanderer.rs` on `main` at b0af1bec5, read, not run.
+
+| | BDS | Ours |
+|---|---|---|
+| the chance at a look, by days without one | 0 of 8, 1 of 8, 3 of 8, 7 of 8 at 0 to 3 days | the same 25 % a day, and then one in ten of those: at 3 days 7.5 % |
+| where it needs to be | a village with villagers and a bell; it waits for one | anywhere within 48 blocks of a player, a bell only if there is one |
+| where it appears | 1 to 4 blocks from the bell | up to 48 blocks from the bell or the player on both axes |
+| announced and arrived | two steps: the announcement stays (`isSpawningWT`) until a village is near; looks wait meanwhile | one step; one that finds no place is forgotten |
+| the days | back to 0 with the announcement | back to 0 with the arrival |
+| the record | a fourth field `existingWT` once one came | `from_record` takes exactly three fields and leaves the record of such a world unread, so the count starts anew |

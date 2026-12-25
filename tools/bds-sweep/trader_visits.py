@@ -1,6 +1,7 @@
 """When a world sends its wandering trader, and what its record holds after each look (session M13, "Sent by the world").
 
-    python tools/bds-sweep/trader_visits.py --out FILE [--looks DAYS,COMING,ONLINE,TIMES_...] [--stay SECONDS] [--near bell|bed|home|village|'far bell']
+    python tools/bds-sweep/trader_visits.py --out FILE [--looks DAYS,COMING,ONLINE,TIMES_...] [--stay SECONDS] [--ahead TICKS] [--near bell|bed|home|village|'far bell']
+    python tools/bds-sweep/trader_visits.py --out FILE --commit     writes crates/unastar-data/data/measured/technical/trader_visits.json
 
 A world looks for a trader once in 24,000 ticks. Its record `schedulerWT` says when (`nextWTSpawnCheckTick`), how many days it counted (`daysSinceLastWTSpawn`) and
 whether one is on its way (`isSpawningWT`). Here every look is a copy of the same flat world with that record written so that the look comes a few seconds after the
@@ -84,23 +85,24 @@ NEAR['village'] = NEAR['home'] + ['setblock 9 -60 6 bell']
 NEAR['far bell'] = NEAR['home'] + ['setblock 36 -60 6 bell']
 
 
-def look(base: Path, world: Path, log: Path, days: int, coming: int, online: int, stay: float, near: str) -> dict:
+def look(base: Path, world: Path, log: Path, days: int, coming: int, online: int, stay: float, near: str, ahead: int) -> dict:
     shutil.rmtree(world, ignore_errors=True)
     shutil.copytree(base, world)
     now = le_nbt.get(level_data.read_level_dat(world / 'level.dat')[1], 'currentTick')[1]
-    written = (le_nbt.COMPOUND, [('daysSinceLastWTSpawn', (le_nbt.INT, days)), ('isSpawningWT', (le_nbt.BYTE, coming)), ('nextWTSpawnCheckTick', (le_nbt.LONG, now + AHEAD))])
+    written = (le_nbt.COMPOUND, [('daysSinceLastWTSpawn', (le_nbt.INT, days)), ('isSpawningWT', (le_nbt.BYTE, coming)), ('nextWTSpawnCheckTick', (le_nbt.LONG, now + ahead))])
     leveldb_append.write(world / 'db', {KEY: le_nbt.write('', written)})
 
     def act(bds: bds_runtime.Bds) -> dict:
         started, came = time.monotonic(), None
         for line in NEAR[near]:
             bds.command(line)
-        time.sleep(AHEAD / 20 + 1)
+        if not stay:
+            time.sleep(ahead / 20 + 1)
         while time.monotonic() - started < stay:
             if places(bds, 'wandering_trader'):
                 came = round(time.monotonic() - started, 1)
                 break
-            time.sleep(1)
+            time.sleep(0.5)
         [at] = (places(bds, 'player') or [[0, 0, 0]]) if online else [[0, 0, 0]]
         from_player = lambda kind: [[round(a - b, 2) for a, b in zip(place, at)] for place in places(bds, kind)]  # noqa: E731
         return {**({'stay': stay, 'near': near, 'came after': came} if stay else {}), 'traders': from_player('wandering_trader'), 'llamas': from_player('trader_llama'), 'at': at}
@@ -109,7 +111,7 @@ def look(base: Path, world: Path, log: Path, days: int, coming: int, online: int
     after = record(world)
     if after:
         after['nextWTSpawnCheckTick'] -= now
-    return {'days': days, 'coming': coming, 'online': online, **seen, 'after': after, 'played': le_nbt.get(level_data.read_level_dat(world / 'level.dat')[1], 'currentTick')[1] - now}
+    return {'days': days, 'coming': coming, 'online': online, **({'ahead': ahead} if ahead != AHEAD else {}), **seen, 'after': after, 'played': le_nbt.get(level_data.read_level_dat(world / 'level.dat')[1], 'currentTick')[1] - now}
 
 
 def main() -> None:
@@ -117,8 +119,20 @@ def main() -> None:
     parser.add_argument('--out', type=Path, required=True)
     parser.add_argument('--looks', default=LOOKS)
     parser.add_argument('--stay', type=float, default=0)
+    parser.add_argument('--commit', action='store_true')
+    parser.add_argument('--ahead', type=int, default=AHEAD, help='ticks to the next look')
     parser.add_argument('--near', choices=NEAR, default='')
     args = parser.parse_args()
+    if args.commit:
+        import backlog_tables
+        looks = [json.loads(line) for line in args.out.read_text(encoding='utf-8').splitlines()]
+        text = '{\n "looks": [\n' + ',\n'.join('  ' + json.dumps(look) for look in looks) + '\n ]\n}\n'
+        backlog_tables.commit('technical_trader_visits', 'technical/trader_visits.json', text, len(looks), [args.out],
+                              'tools/bds-sweep/trader_visits.py: a flat world whose record `schedulerWT` was written before each start: `days` without a trader, `coming`: one is announced, the next look `ahead` ticks away (160 without it). '
+                              '`online`: a player at the spawn point; `near`: what was put there (`home`: a bed and a villager, `village`: with a bell 9 blocks away, `far bell`: 36). `stay`: how many seconds the traders were asked for, '
+                              '`came after`: when one was there. Places from the player\'s. `after`: the record BDS saved, its next look counted from the start, `played` ticks later')
+        print(len(looks), 'looks,', len(text) // 1024, 'KB')
+        return
     args.out.parent.mkdir(parents=True, exist_ok=True)
     worlds = bds_runtime.SERVER / 'worlds'
     base, world, log = worlds / f'{LEVEL}-base', worlds / LEVEL, args.out.with_suffix('.log')
@@ -136,8 +150,8 @@ def main() -> None:
         done = [json.loads(line) for line in args.out.read_text(encoding='utf-8').splitlines()] if args.out.exists() else []
         for text in re.split(r'[ _]', args.looks):
             days, coming, online, times = map(int, text.split(','))
-            for _ in range(times - sum((one['days'], one['coming'], one['online'], one.get('stay', 0), one.get('near', '')) == (days, coming, online, args.stay, args.near) for one in done)):
-                row = look(base, world, log, days, coming, online, args.stay, args.near)
+            for _ in range(times - sum((one['days'], one['coming'], one['online'], one.get('stay', 0), one.get('near', ''), one.get('ahead', AHEAD)) == (days, coming, online, args.stay, args.near, args.ahead) for one in done)):
+                row = look(base, world, log, days, coming, online, args.stay, args.near, args.ahead)
                 with args.out.open('a', encoding='utf-8') as out:
                     out.write(json.dumps(row) + '\n')
                 print(json.dumps(row), flush=True)

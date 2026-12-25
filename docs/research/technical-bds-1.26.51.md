@@ -965,3 +965,13 @@ From two worlds BDS saved with three players in it, once stopped with all of the
 - **2 to 8 cats** (4.2 on average), of all colours but the swamp hut's black one.
 - All villagers of a village wear the clothes of one biome in 17 of 20; in three the village stands on a border and has two kinds.
 - The one villager read whole has `Persistent` 1. There is no wandering trader and nobody else but animals, and minecarts of a mineshaft below.
+
+## The trader a world sends
+
+[`trader_visits`: a flat world whose record `schedulerWT` was written before each start; one session a look]
+
+1. **The look.** Once in 24,000 ticks, `nextWTSpawnCheckTick`, with or without a player. The chance to announce a trader grows with `daysSinceLastWTSpawn`: 0 of 8 at 0, 1 of 8 at 1, 3 of 8 at 2, 7 of 8 at 3, which fits 25 % a day (more looks are to come). Announced: `isSpawningWT` 1 and the days back to 0. Not announced: one day more.
+2. **The arrival.** An announced trader comes as soon as a player is there **and a village with villagers and a bell is near**: with the look itself (one arrival, seen 7.7 s after the player came), or, when it was announced before, 4.7 and 5.7 s after the player came, without waiting for the next look, which was a minute away.
+   It comes for nobody without such a village: a player on empty ground for 90 seconds, beside a bell, beside a bed, beside a bed with a villager (twice): 0 of 5. While it waits, no look takes place: the record stays as it is.
+3. **The place**: 1.1 to 3.9 blocks from the bell, in 8 of 8 arrivals, also when the bell was 36 blocks from the player, and on the ground. There it came in one of three sessions of 30 seconds only, after 21; probably a villager has to claim the bell first.
+4. Two trader llamas come with it (four in one arrival). BDS then keeps the trader's id in a fourth field of the record, **`existingWT`** (long). With a trader there, another can be announced and does not come (4 of 4, watched for 2 seconds only).
