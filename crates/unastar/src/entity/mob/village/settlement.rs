@@ -25,7 +25,7 @@
 //! The size, the growth, which of two villages a bed joins and both distances sideways
 //! are those of the villages BDS 1.26.51 saved (`measured/technical/village_bounds.json`).
 //! There the room is around the bed of whoever its list of villagers begins with, which
-//! may be another one when somebody moves in or the server starts: 77 of 82 saved villages
+//! may be another one when somebody moves in or the server starts: 85 of 90 saved villages
 //! fit that. Ours stays with the oldest. The heights are public
 //! accounts of Bedrock (the Minecraft Wiki and the `village_bounding_boxes` pack).
 //! [`MAX_SPAN`] and [`MAX_AWAY`] are ours: they bound what one census reads
@@ -665,7 +665,7 @@ mod tests {
         ))
         .unwrap();
         let cases = recording["last bed"].as_object().unwrap();
-        assert_eq!(cases.len(), 12);
+        assert_eq!(cases.len(), 14);
         for (name, sessions) in cases {
             for session in sessions.as_array().unwrap() {
                 // What each villager owned in the end: its bed first, then its table.

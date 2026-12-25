@@ -7,7 +7,7 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::system::RunSystemOnce;
 use glam::{DVec3, IVec3};
 use jolyne::valentine::types::EnumsActorEvent;
-use jolyne::valentine::{McpePacketData, actor_flags};
+use jolyne::valentine::{McpePacketData, actor_data_i_ds as ids, actor_flags};
 use unastar_data::actor_components::body::ActorDamageCause;
 use unastar_data::game_rules::GameRuleValue;
 use uuid::Uuid;
@@ -16,7 +16,7 @@ use zuri_nbt::NBTTag;
 use super::drowned::summon;
 use super::facets::{Arena, SURFACE};
 use super::pets::{decode, encode, flag, wait};
-use super::raiders::{GROUND, hit, target, tough_player};
+use super::raiders::{GROUND, data, hit, target, tough_player};
 use super::villager::{
     UNSKILLED, VILLAGER, WORK, claims, family, fire, look, put, put_bed, village, villager,
 };
@@ -1115,6 +1115,77 @@ fn a_farmer_composts_the_seeds_it_does_not_need() {
     farming::finish(a.world(), farmer, FarmWork::Compost(site));
     assert_eq!(meal(&mut a), before + 1);
     assert_eq!(level(&mut a), Some(StateValue::Int(0)));
+}
+
+/// The people of the 20 villages BDS 1.26.51 generated in two worlds: none has work yet, a
+/// tenth are nitwits, a twentieth children, and no cat is black. The events ours are
+/// generated with draw the same.
+#[test]
+fn generated_villages_have_the_people_bds_gives_them() {
+    use std::collections::BTreeSet;
+    let recording: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../unastar-data/data/measured/technical/village_natives.json"
+    ))
+    .unwrap();
+    let seeds = recording.as_object().unwrap().iter();
+    let villages: Vec<&serde_json::Value> = seeds
+        .filter(|(name, _)| name.starts_with("seed"))
+        .flat_map(|(_, villages)| villages.as_array().unwrap())
+        .collect();
+    assert_eq!(villages.len(), 20);
+    const NITWIT: i64 = 14;
+    // Everybody, the children and the grown nitwits.
+    let mut theirs = [0.0; 3];
+    let mut their_cats = BTreeSet::new();
+    for village in villages {
+        for one in village["villagers, by variant, skin, child"]
+            .as_array()
+            .unwrap()
+        {
+            let (variant, child) = (one[0].as_i64().unwrap(), one[2] == 1);
+            assert!(variant == 0 || variant == NITWIT, "nobody has work");
+            theirs[0] += 1.0;
+            theirs[1] += f64::from(u8::from(child));
+            theirs[2] += f64::from(u8::from(!child && variant == NITWIT));
+        }
+        let cats = village["cats, by variant"].as_array().unwrap().iter();
+        their_cats.extend(cats.map(|cat| cat.as_i64().unwrap()));
+    }
+
+    let mut a = village(66, WORK);
+    let mut draw = |identifier: &str, count: usize| -> Vec<(i64, bool)> {
+        let drawn = (0..count).map(|_| {
+            let event = "minecraft:spawn_from_village";
+            let mob = summon(&mut a, identifier, event, GROUND, 0.0);
+            let variant = data(&mut a, mob, ids::VARIANT).unwrap();
+            let child = flag(&mut a, mob, actor_flags::BABY);
+            a.world().despawn(mob);
+            (variant, child)
+        });
+        drawn.collect()
+    };
+    let people = draw(VILLAGER, 3_000);
+    assert!(
+        people
+            .iter()
+            .all(|(variant, _)| [0, NITWIT].contains(variant))
+    );
+    let share = |is: &dyn Fn(&(i64, bool)) -> bool| {
+        people.iter().filter(|one| is(one)).count() as f64 / people.len() as f64
+    };
+    let ours = [share(&|one| one.1), share(&|one| !one.1 && one.0 == NITWIT)];
+    for (ours, seen) in ours.into_iter().zip([theirs[1], theirs[2]]) {
+        let deviation = (theirs[0] * ours * (1.0 - ours)).sqrt();
+        assert!(
+            (seen - theirs[0] * ours).abs() < 3.0 * deviation,
+            "{seen}: {ours}"
+        );
+    }
+    let cats = draw("minecraft:cat", 400).into_iter();
+    assert_eq!(
+        cats.map(|(variant, _)| variant).collect::<BTreeSet<_>>(),
+        their_cats
+    );
 }
 
 /// Who is generated with a village comes with its chunk, once, never despawns, and

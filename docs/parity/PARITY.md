@@ -2428,7 +2428,6 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - of the client's two respawn requests the first is answered, once, whichever it is (the captured client sends both at once): `player.death_respawn`
 - of the mobs only the husk has armour points of its own (2): `world.explosions`
 - of two packs with a document of one name the first of the world's list counts, whole: `platform.addons`
-- of two villages in reach the middle of the bounds decides, as every measured bed fits; the first beds alone would fit them too: `mobs.villages`
 - only a new village keeps that distance: villages that grow, or lose places and shrink, may come nearer and overlap: `mobs.villages`
 - only the iron pickaxe is captured being repaired by its tier's material; the other tools and armour of a tier follow their spear: `crafting.anvil`
 - pixels go out as RGBA bytes: `player.maps`
@@ -2491,7 +2490,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - the pull: 0.8 (0.2 upwards) per block past the hard distance, 0.3 of it unless the mob moves away, plus 0.11 of the speed difference, at most 5 blocks of stretch; the bouncy spring 0.4 times the squared direction: Java Edition 1.21: `mobs.leads`
 - the reaches, the job sites and that a bed comes first, as in minecraft:villager_v2/dweller: `mobs.villages`
 - the rod breaks after 384 wear: `player.fishing`
-- the room around the oldest bed left is what a village keeps when a place is given up; BDS's is around the bed of whoever its list begins with (77 of 82 saved villages), which changes as people come and at a start: `mobs.villages`
+- the room around the oldest bed left is what a village keeps when a place is given up; BDS's is around the bed of whoever its list begins with (85 of 90 saved villages), which changes as people come and at a start: `mobs.villages`
 - the seat keys 56 to 60 go back to zero after a ride: `mobs.riding`
 - the second login of an account is refused (reason LoggedInOtherLocation) and the first plays on; which of the two BDS ends is not measured: `platform.login_auth`
 - the slots take only items that wear or carry enchantments: `crafting.grindstone`

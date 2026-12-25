@@ -9139,61 +9139,77 @@
    "files": [
     {
      "path": "technical/village_bounds.json",
-     "rows": 12,
-     "sha256": "b54a1b2457b7afc25c54bcb2e5379efdcbdd41e375e15c97f51100af943f95d9"
+     "rows": 14,
+     "sha256": "43253e89e5fcad7a5c4a8866a0f231ddf4cf7d9a4ddad8b3ded5dc7f18f0549a"
     }
    ],
-   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at a4fd6e3e54c97a3c163fbea8a250036da9b38fc0",
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at d331b4d19c77cf44469458a2bff1477fc2542ba2",
    "method": "a village of one or two beds, and 1,000 ticks later one more bed with a villager of its own so many blocks east of the first: the villages BDS saved, their bounds, claimed beds and each villager's places (`villager` is its bed) as blocks from the head of the first bed; one list a session",
    "source": "bds_sweep",
    "sweeps": [
     {
      "dir": "village_bounds_0-20261225T144314Z",
-     "items": 12
+     "items": 14
     },
     {
      "dir": "village_bounds_0-20261225T164150Z",
-     "items": 12
+     "items": 14
     },
     {
      "dir": "village_bounds_1-20261225T154332Z",
-     "items": 12
+     "items": 14
     },
     {
      "dir": "village_bounds_1-20261225T164402Z",
-     "items": 12
+     "items": 14
     },
     {
      "dir": "village_bounds_2-20261225T154545Z",
-     "items": 12
+     "items": 14
     },
     {
      "dir": "village_bounds_2-20261225T164619Z",
-     "items": 12
+     "items": 14
     },
     {
      "dir": "village_bounds_3-20261225T154757Z",
-     "items": 12
+     "items": 14
     },
     {
      "dir": "village_bounds_3-20261225T164830Z",
-     "items": 12
+     "items": 14
     },
     {
      "dir": "village_bounds_4-20261225T191803Z",
-     "items": 12
+     "items": 14
     },
     {
      "dir": "village_bounds_4-20261225T192124Z",
-     "items": 12
+     "items": 14
     },
     {
      "dir": "village_bounds_5-20261225T213456Z",
-     "items": 12
+     "items": 14
     },
     {
      "dir": "village_bounds_5-20261225T213909Z",
-     "items": 12
+     "items": 14
+    },
+    {
+     "dir": "village_bounds_6-20261225T220319Z",
+     "items": 14
+    },
+    {
+     "dir": "village_bounds_6-20261225T220644Z",
+     "items": 14
+    },
+    {
+     "dir": "village_bounds_7-20261225T221010Z",
+     "items": 14
+    },
+    {
+     "dir": "village_bounds_7-20261225T221332Z",
+     "items": 14
     }
    ]
   },
@@ -9236,6 +9252,29 @@
     {
      "dir": "native-steps-5-blow-3",
      "items": 12
+    }
+   ]
+  },
+  "technical_village_natives": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "technical/village_natives.json",
+     "rows": 20,
+     "sha256": "7e1648cb4159ba456a9e708cef09a8316957885a91fe53e3d1ab5c9390944639"
+    }
+   ],
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at 332e853e96ae5e1b6698e2d18020db034dd2d796",
+   "method": "tools/bds-sweep/village_natives.py: ten generated villages a seed, each made by a ticking area of four chunks around it without a player ever near: its beds and bells within 80 blocks, who lives there, and one villager as it was saved. A village larger than the area has beds whose villagers were not made",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "natives",
+     "items": 20
+    },
+    {
+     "dir": "natives2",
+     "items": 20
     }
    ]
   },
