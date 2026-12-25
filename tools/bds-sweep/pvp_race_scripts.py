@@ -745,7 +745,7 @@ def switched(act, prepare, tidy=None, batches=True):
     lines of their own or in one batch. `back`: the switch is undone before the input."""
     cases = {}
 
-    def add(name, lines, batched=False, silent=0):
+    def add(name, lines, batched=False, silent=0, later=()):
         def build(s, t):
             for line in prepare:
                 s.at(t - 21, 'A', line)
@@ -754,6 +754,8 @@ def switched(act, prepare, tidy=None, batches=True):
                 s.at(t, 'A', line)
             for k in range(silent):
                 s.at(t + 1 + k, 'A', 'noinput')
+                if k + 1 in later:
+                    s.at(t + 1 + k, 'A', later[k + 1])
             for line in tidy or []:
                 s.at(t + 19, 'A', line)
         cases[name] = build
@@ -767,6 +769,12 @@ def switched(act, prepare, tidy=None, batches=True):
         add(f'KEE0I-{claim}', [act(slot), 'select 1', 'select 0', 'input'])
         add(f'EK-{claim}-silent', ['noinput', 'select 1', act(slot)], silent=5)
         add(f'KE-{claim}-silent', ['noinput', act(slot), 'select 1'], silent=5)
+        add(f'EKE0-{claim}-silent', ['noinput', 'select 1', act(slot), 'select 0'], silent=5)
+        # The switch back comes two ticks later, still before any input.
+        add(f'EK-E0-{claim}-silent', ['noinput', 'select 1', act(slot)], silent=5, later={2: 'select 0'})
+        add(f'K-E-{claim}-silent', ['noinput', act(slot)], silent=5, later={2: 'select 1'})
+    # A switch alone, with no attack held and no input after it.
+    add('E-silent', ['noinput', 'select 1'], silent=5)
     return cases
 
 

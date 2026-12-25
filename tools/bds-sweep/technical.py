@@ -71,13 +71,13 @@ def wait_for_memory(needed: float = 4.0, timeout: float = 900.0) -> None:
         time.sleep(3)
 
 
-def structure(size: tuple[int, int, int], blocks: list[tuple[str, dict | None]], entities: list) -> bytes:
-    """An `.mcstructure` of `blocks` (name, block actor data), in its order (z fastest, x slowest)."""
+def structure(size: tuple[int, int, int], blocks: list[tuple], entities: list) -> bytes:
+    """An `.mcstructure` of `blocks` (name, block actor data, for a command block where it faces), in its order (z fastest, x slowest)."""
     palette = (COMPOUND, [('block_palette', (LIST, (COMPOUND, [
-        [('name', (STRING, f'minecraft:{name}')), ('states', (COMPOUND, [('facing_direction', (INT, 1))] if 'command' in name else [])),
-         ('version', (INT, 18163713))] for name, _ in blocks]))),
+        [('name', (STRING, f'minecraft:{name}')), ('states', (COMPOUND, [('facing_direction', (INT, facing[0]))] if facing else [])),
+         ('version', (INT, 18163713))] for name, _, *facing in blocks]))),
         ('block_position_data', (COMPOUND, [
-            (str(i), (COMPOUND, [('block_entity_data', data)])) for i, (_, data) in enumerate(blocks) if data]))])
+            (str(i), (COMPOUND, [('block_entity_data', data)])) for i, (_, data, *_) in enumerate(blocks) if data]))])
     root = (COMPOUND, [
         ('format_version', (INT, 1)), ('size', (LIST, (INT, list(size)))),
         ('structure', (COMPOUND, [
@@ -88,16 +88,16 @@ def structure(size: tuple[int, int, int], blocks: list[tuple[str, dict | None]],
     return le_nbt.write('', root)
 
 
-def command_block(kind: str, line: str) -> tuple[str, tuple]:
-    """A command block that needs no power and runs every tick."""
+def command_block(kind: str, line: str, auto: bool = True, delay: int = 0, facing: int = 1) -> tuple[str, tuple, int]:
+    """A command block, and where it faces (up). Unless `auto` it needs power; `delay` ticks pass before it runs, a repeating one between its runs."""
     mode = {'command_block': 0, 'repeating_command_block': 1, 'chain_command_block': 2}[kind]
     values = [('Command', STRING, line), ('CustomName', STRING, ''), ('ExecuteOnFirstTick', BYTE, 1),
-              ('LPCommandMode', INT, mode), ('LPCondionalMode', BYTE, 0), ('LPRedstoneMode', BYTE, 0),
-              ('LastExecution', LONG, 0), ('LastOutput', STRING, ''), ('SuccessCount', INT, 0), ('TickDelay', INT, 0),
-              ('TrackOutput', BYTE, 0), ('Version', INT, 38), ('auto', BYTE, 1), ('conditionMet', BYTE, 0),
+              ('LPCommandMode', INT, mode), ('LPCondionalMode', BYTE, 0), ('LPRedstoneMode', BYTE, int(not auto)),
+              ('LastExecution', LONG, 0), ('LastOutput', STRING, ''), ('SuccessCount', INT, 0), ('TickDelay', INT, delay),
+              ('TrackOutput', BYTE, 0), ('Version', INT, 38), ('auto', BYTE, int(auto)), ('conditionMet', BYTE, 0),
               ('conditionalMode', BYTE, 0), ('id', STRING, 'CommandBlock'), ('isMovable', BYTE, 1),
               ('powered', BYTE, 0), ('x', INT, 0), ('y', INT, 0), ('z', INT, 0)]
-    return kind, (COMPOUND, [(name, (tag, value)) for name, tag, value in values])
+    return kind, (COMPOUND, [(name, (tag, value)) for name, tag, value in values]), facing
 
 
 def command_cart(line: str) -> list:
@@ -111,8 +111,8 @@ def command_cart(line: str) -> list:
 
 def extras(plan: Path) -> dict:
     """What a group brings besides its scenarios (`extras()` of the Python file beside it): `functions`,
-    `tick` (functions run every tick), `blocks` and `carts` (structures of command blocks, bottom up, and of
-    a command block minecart), `shared` (data for the scenarios), `console` (lines typed some seconds after
+    `tick` (functions run every tick), `blocks` and `carts` (structures of command blocks, bottom up, each
+    (kind, line) and more of `command_block`, and of a command block minecart), `shared` (data for the scenarios), `console` (lines typed some seconds after
     the cells loaded), `players` (names of scripted clients the scenarios wait for), `properties` and `restart` (the server is
     stopped at the group's `options.stop` tick, and a second session reads on from its first; with `back` its players join again, with `kill` the server is
     killed there instead of stopped)."""
