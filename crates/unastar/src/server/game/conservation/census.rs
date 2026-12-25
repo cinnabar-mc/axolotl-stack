@@ -28,6 +28,7 @@ use crate::entity::mob::gear::inventory::MobInventory;
 use crate::entity::mob::gear::{GearSlot, MobEquipment, PendingEquip};
 use crate::entity::mob::leash::Leashed;
 use crate::entity::mob::state::Dead;
+use crate::entity::painting::Painting;
 use crate::entity::projectile::ProjectileItem;
 use crate::item::ItemStack;
 use crate::item::enchant::item_tag;
@@ -68,6 +69,7 @@ pub(super) fn worth(item: &str) -> Option<(Kind, i64)> {
         "bundle" | "red_bundle" => ("bundle", 1),
         "diamond_sword" => ("sword", 1),
         "trident" => ("trident", 1),
+        "painting" => ("painting", 1),
         "lapis_lazuli" => ("lapis", 1),
         _ => return None,
     })
@@ -337,6 +339,11 @@ impl Room {
         let mut shot = world.query::<&ProjectileItem>();
         for item in shot.iter(world) {
             out.items.add_stack("air", &item.0);
+        }
+        let mut hung = world.query::<&Painting>();
+        let hung = hung.iter(world).count() as i64;
+        if hung > 0 {
+            out.items.add("walls", "minecraft:painting", hung);
         }
         let mut leads = world.query::<&Leashed>();
         let leads = leads.iter(world).count() as i64;
