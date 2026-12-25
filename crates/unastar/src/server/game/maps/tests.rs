@@ -2,6 +2,8 @@
 //! captured (`inventory/stations/testdata/bds-cartography.jsonl`); drawing and
 //! sending are not, so these tests hold the server to its own rules.
 
+use std::collections::HashMap;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use glam::IVec3;
@@ -15,8 +17,11 @@ use jolyne::valentine::{
     MapInfoRequestPacket, McpePacket, McpePacketData,
 };
 
+use super::data::tests::Drawer;
 use super::data::{MapData, PIXELS, SIDE, pixel};
+use super::frames::FramedMaps;
 use super::items::{shown, with_map};
+use super::record::StoredMap;
 use super::views::MapViews;
 use super::{Maps, PLAYER_COLUMNS};
 use crate::entity::components::MainInventory;
@@ -25,6 +30,7 @@ use crate::item::ItemStack;
 use crate::item::enchant::item_tag;
 use crate::server::game::capture_replay::{Replay, SESSION, decode};
 use crate::server::game::world_stack;
+use crate::world::ecs::{ChunkManager, ChunkViewers};
 
 const CAPTURE: &str = include_str!("../inventory/stations/testdata/bds-cartography.jsonl");
 
@@ -383,4 +389,56 @@ fn a_command_that_gives_a_map_starts_it() {
     let given = shown(&slot(&mut h, 0)).expect("a map with an id");
     let map = h.world().resource::<Maps>().get(given.id).expect("started");
     assert_eq!((map.center, map.scale), ([0, 0], 0));
+
+    // A ninth at once would be a map without a record: none is given.
+    let mut give = || crate::command::run_as_player(h.world(), player, "/give @s filled_map");
+    let given = (0..8).filter(|_| give().unwrap().is_success()).count();
+    assert_eq!(given, 7);
+    let carried = (0..36).filter(|at| !slot(&mut h, *at).is_empty()).count();
+    assert_eq!(carried, 8);
+    assert_eq!(h.world().resource::<Maps>().count(), 8);
+}
+
+/// A wall of more maps than are read at once: all of them are shown.
+#[test]
+fn a_wall_of_maps_from_storage_is_shown_whole() {
+    const WALL: i64 = 100;
+    let mut h = Replay::new();
+    let drawer = Arc::new(Drawer::default());
+    let map = MapData::around(0, 0, 0, 0);
+    for id in 1..=WALL {
+        let record = StoredMap::of(id, &map).encode();
+        drawer.maps.lock().insert(id, record);
+    }
+    h.world().resource_mut::<Maps>().keep_in(drawer);
+    let player = h.player;
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let in_view = |h: &mut Replay| {
+        let world = h.world();
+        let chunk = world.resource::<ChunkManager>().get_by_coords(0, 0);
+        chunk
+            .and_then(|chunk| world.get::<ChunkViewers>(chunk))
+            .is_some_and(|viewers| viewers.contains(player))
+    };
+    while !in_view(&mut h) {
+        assert!(Instant::now() < deadline, "the chunk never came");
+        h.tick();
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    let mut frames = h.world().resource_mut::<FramedMaps>();
+    for id in 1..=WALL {
+        frames.hang([(id % 16) as i32, (id / 16) as i32, 0], id);
+    }
+    let mut columns: HashMap<i64, i32> = HashMap::new();
+    // 64 columns a tick, and up to 40 ticks until the player's view is looked at.
+    for _ in 0..WALL as usize * SIDE / PLAYER_COLUMNS + 100 {
+        for packet in tick(&mut h) {
+            *columns.entry(packet.map_id.actor_unique_id).or_default() += packet.width.unwrap_or(0);
+        }
+    }
+    assert_eq!(columns.len(), WALL as usize);
+    assert!(
+        columns.values().all(|sent| *sent == SIDE as i32),
+        "{columns:?}"
+    );
 }

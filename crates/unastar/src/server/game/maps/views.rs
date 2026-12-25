@@ -4,11 +4,11 @@
 //! changed. It keeps only how far it got, so a map wall costs a player little,
 //! and what a slow connection could not take is sent again later.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::ops::Range;
 use std::sync::Arc;
 
-use bevy_ecs::prelude::Component;
+use bevy_ecs::prelude::{Component, Resource};
 use glam::{DVec3, IVec3};
 use jolyne::valentine::types::{
     ActorUniqueId, BlockPos, EnumsMapDecorationType as Icon, EnumsMapItemTrackedActorType,
@@ -264,28 +264,37 @@ impl View {
     }
 }
 
+/// What accounts used up of [`NEW_MAPS`]. Kept apart from the player, so that
+/// leaving and joining again gives nothing back.
+#[derive(Resource, Debug, Default)]
+pub struct NewMaps(HashMap<uuid::Uuid, Used>);
+
+impl NewMaps {
+    /// Maps `account` may start in tick `now`.
+    pub fn left(&self, account: uuid::Uuid, now: u64) -> u32 {
+        let used = self.0.get(&account).copied().unwrap_or_default();
+        used.left(NEW_MAPS, now)
+    }
+
+    /// Whether `account` may start a map in tick `now`, which uses that up.
+    pub fn take(&mut self, account: uuid::Uuid, now: u64) -> bool {
+        // Who has everything back needs no entry.
+        self.0.retain(|_, used| used.0 > now);
+        self.0.entry(account).or_default().take(NEW_MAPS, now)
+    }
+}
+
 /// The maps a player is kept up to date about.
 #[derive(Component, Debug, Default)]
 pub struct MapViews {
     pub views: BTreeMap<i64, View>,
     requests: Used,
-    new_maps: Used,
 }
 
 impl MapViews {
     /// Whether the player may ask for a map in tick `now`.
     pub fn may_ask(&mut self, now: u64) -> bool {
         self.requests.take(REQUESTS, now)
-    }
-
-    /// Whether the player may start a map in tick `now`.
-    pub fn may_start(&mut self, now: u64) -> bool {
-        self.new_maps.take(NEW_MAPS, now)
-    }
-
-    /// Maps the player may start in tick `now`.
-    pub fn new_maps_left(&self, now: u64) -> u32 {
-        self.new_maps.left(NEW_MAPS, now)
     }
 
     /// The player sees map `id`, on an item that shows `players` or not. Whether
@@ -356,13 +365,17 @@ mod tests {
         let asked = |views: &mut MapViews, now| (0..1000).filter(|_| views.may_ask(now)).count();
         assert_eq!(asked(&mut views, 50), REQUESTS.burst as usize);
         assert_eq!(asked(&mut views, 53), 3);
+        let mut new = NewMaps::default();
+        let [one, other] = [1, 2].map(uuid::Uuid::from_u128);
         for left in (0..NEW_MAPS.burst).rev() {
-            assert!(views.may_start(50));
-            assert_eq!(views.new_maps_left(50), left);
+            assert!(new.take(one, 50));
+            assert_eq!(new.left(one, 50), left);
         }
-        assert!(!views.may_start(50 + NEW_MAPS.ticks - 1));
-        assert!(views.may_start(50 + NEW_MAPS.ticks));
-        assert!(!views.may_start(50 + NEW_MAPS.ticks));
+        assert!(!new.take(one, 50 + NEW_MAPS.ticks - 1));
+        assert!(new.take(one, 50 + NEW_MAPS.ticks));
+        assert!(!new.take(one, 50 + NEW_MAPS.ticks));
+        assert!(new.take(other, 1000));
+        assert_eq!(new.0.len(), 1, "the first has everything back");
     }
 
     #[test]

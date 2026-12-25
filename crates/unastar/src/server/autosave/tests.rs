@@ -27,12 +27,15 @@ use crate::entity::mob::{SpawnCause, spawn_mob};
 use crate::network::inbound::session_inbound;
 use crate::network::{InboundQueues, NetworkEvent};
 use crate::registry::BlockRegistry;
+use crate::server::game::maps::Maps;
+use crate::server::game::maps::data::MapData;
 use crate::server::game::types::PlayerProviderResource;
 use crate::server::game::{blocks, command_container_slots};
 use crate::server::runtime::network_tick;
 use crate::server::runtime::network_tick_tests::on_big_stack;
 use crate::server::{GameServer, ServerConfig};
 use crate::storage::level::LevelFiles;
+use crate::storage::maps::MapStore;
 use crate::storage::{
     BlazeDBProvider, LevelDBPlayerProvider, LevelDBWorldProvider, PlayerData, PlayerProvider,
     StorageError, StorageResult, StoredActor,
@@ -909,6 +912,80 @@ fn a_leaving_players_last_state_is_what_storage_keeps() {
         std::thread::sleep(SLOW_SAVE * 3);
         let records = players.records.lock();
         assert_eq!(records[&player_uuid()].held_slot, 5);
+    });
+}
+
+/// Ids of the maps written; a write takes a while.
+#[derive(Default)]
+struct TestMaps(Mutex<HashSet<i64>>);
+
+#[async_trait::async_trait]
+impl MapStore for TestMaps {
+    async fn load_map(&self, _: i64) -> StorageResult<Option<Vec<u8>>> {
+        Ok(None)
+    }
+
+    async fn save_maps(&self, maps: Vec<(i64, Vec<u8>)>) -> StorageResult<()> {
+        tokio::time::sleep(SLOW_SAVE).await;
+        self.0.lock().extend(maps.into_iter().map(|(id, _)| id));
+        Ok(())
+    }
+}
+
+/// A crash must leave no item whose map has no record: it would stay blank.
+#[test]
+fn a_new_map_is_stored_before_the_chunks_and_players_that_may_hold_it() {
+    on_big_stack(|| async {
+        let store = Arc::new(TestWorld::default());
+        let players = Arc::new(TestPlayers::default());
+        let maps = Arc::new(TestMaps::default());
+        let mut live = Live::new(store.clone());
+        // No pass but the one below.
+        live.autosave().wait = None;
+        live.world()
+            .insert_resource(PlayerProviderResource(players.clone()));
+        live.world().resource_mut::<Maps>().keep_in(maps.clone());
+        let start = |live: &mut Live, id| {
+            let map = MapData::around(0, 0, 0, 0);
+            live.world().resource_mut::<Maps>().insert(id, map, 0);
+        };
+        let chunk = live.load_chunk(2, 0);
+        live.join().await;
+
+        start(&mut live, 1);
+        live.touch(chunk);
+        live.unload(chunk);
+        live.tick_until("the chunk is written", |_| {
+            store.stored.lock().chunks.contains_key(&(2, 0))
+        })
+        .await;
+        assert!(maps.0.lock().contains(&1), "an unloading chunk");
+
+        start(&mut live, 2);
+        live.begin_pass().await;
+        live.tick_until("the player is written", |_| {
+            players.records.lock().contains_key(&player_uuid())
+        })
+        .await;
+        assert!(maps.0.lock().contains(&2), "a pass");
+        live.finish_pass().await;
+
+        players.records.lock().clear();
+        live.autosave().wait = None;
+        start(&mut live, 3);
+        live.events
+            .try_send(NetworkEvent::Disconnected {
+                session_id: SESSION,
+                place: None,
+            })
+            .unwrap();
+        live.tick().await;
+        if players.records.lock().is_empty() {
+            // Left to the next pass.
+            live.pass().await;
+        }
+        assert!(players.records.lock().contains_key(&player_uuid()));
+        assert!(maps.0.lock().contains(&3), "a leaving player");
     });
 }
 

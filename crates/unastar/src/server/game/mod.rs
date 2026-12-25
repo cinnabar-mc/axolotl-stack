@@ -1215,6 +1215,7 @@ impl GameServer {
         else {
             return;
         };
+        maps::without_record(world).write_first().await;
         for (chunk, reason) in std::mem::take(&mut chunks.unsaved) {
             if reason != why {
                 chunks.unsaved.push((chunk, reason));
@@ -1352,6 +1353,8 @@ impl GameServer {
         let Some(stores) = types::PlayerStores::of(self.ecs.world()) else {
             return PlayerSave::NoStore;
         };
+        let maps = maps::without_record(self.ecs.world());
+        maps.write_first().await;
         match stores.save(uuid, data).await {
             Ok(()) => PlayerSave::Saved,
             Err(error) => {

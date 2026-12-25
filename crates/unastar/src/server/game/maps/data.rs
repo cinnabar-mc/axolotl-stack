@@ -182,6 +182,16 @@ pub(super) fn pixels_or_blank(pixels: &[u32]) -> &[u32] {
 /// that a map read again goes on from there and nobody is sent it anew.
 type Written = Arc<Mutex<HashMap<i64, u64>>>;
 
+/// What there is of a map someone uses.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Wanted {
+    Here,
+    /// It is being read, or will be when fewer others are: ask again.
+    Later,
+    /// The id has no map.
+    Nothing,
+}
+
 /// Ticks a map stays in memory after it was last wanted.
 const KEPT_TICKS: u64 = 200;
 /// Maps read from storage at once.
@@ -248,9 +258,16 @@ pub struct Maps {
     /// them, so the record stays as it is.
     unreadable: HashSet<i64>,
     written: Written,
+    /// Maps that may have no record yet.
+    fresh: HashSet<i64>,
+    /// Whose turn it is to write.
+    turn: Turn,
     /// Maps started since the server did.
     started: i32,
 }
+
+/// Held while maps are written, so that no older state lands after a newer one.
+type Turn = Arc<tokio::sync::Mutex<()>>;
 
 impl Maps {
     /// Keep the maps in `store` from now on.
@@ -275,25 +292,23 @@ impl Maps {
         self.by_id.get_mut(&id).map(|kept| &mut kept.map)
     }
 
-    /// Someone uses map `id` in tick `now`: whether it is here or being read.
-    /// `false` for an id without a map; an item that names one starts none.
-    pub fn want(&mut self, id: i64, now: u64) -> bool {
+    /// Someone uses map `id` in tick `now`: whether it is here. It is read if
+    /// storage may have it. An item that names an id without a map starts none.
+    pub fn want(&mut self, id: i64, now: u64) -> Wanted {
         if let Some(kept) = self.by_id.get_mut(&id) {
             kept.wanted = now;
-            return true;
+            return Wanted::Here;
         }
-        if self.awaited.contains(&id) {
-            return true;
-        }
-        if !self.is_free(id) || self.absent.contains(&id) || self.awaited.len() >= MOST_LOADS {
-            return false;
+        if !self.is_free(id) || self.absent.contains(&id) {
+            return Wanted::Nothing;
         }
         let Some(shelf) = &self.shelf else {
-            return false;
+            return Wanted::Nothing;
         };
-        shelf.read(id);
-        self.awaited.insert(id);
-        true
+        if self.awaited.len() < MOST_LOADS && self.awaited.insert(id) {
+            shelf.read(id);
+        }
+        Wanted::Later
     }
 
     /// Take in the maps that were read since the last tick.
@@ -331,6 +346,7 @@ impl Maps {
             return;
         }
         let written = self.written.lock();
+        self.fresh.retain(|id| !written.contains_key(id));
         self.by_id.retain(|id, kept| {
             now.saturating_sub(kept.wanted) < KEPT_TICKS
                 || written.get(id) != Some(&kept.map.revision)
@@ -361,6 +377,9 @@ impl Maps {
         if self.is_free(id) {
             self.absent.remove(&id);
             self.by_id.insert(id, Kept { map, wanted: now });
+            if self.shelf.is_some() {
+                self.fresh.insert(id);
+            }
             self.started = self.started.saturating_add(1);
         }
         self.started
@@ -373,20 +392,31 @@ impl Maps {
 
     /// The maps that changed since they were last written.
     pub fn unsaved(&self) -> UnsavedMaps {
+        let written = self.written.lock();
+        let changed = self
+            .by_id
+            .iter()
+            .filter(|(id, kept)| written.get(*id) != Some(&kept.map.revision));
+        self.to_save(changed.map(|(id, kept)| StoredMap::of(*id, &kept.map)))
+    }
+
+    /// The maps without a record yet. They are written before any player or
+    /// chunk, whose items may name them ([`UnsavedMaps::write_first`]).
+    pub fn without_record(&self) -> UnsavedMaps {
+        let written = self.written.lock();
+        let new = self.fresh.iter().filter(|id| !written.contains_key(*id));
+        self.to_save(new.filter_map(|id| Some(StoredMap::of(*id, self.get(*id)?))))
+    }
+
+    fn to_save(&self, maps: impl Iterator<Item = StoredMap>) -> UnsavedMaps {
         let Some(shelf) = &self.shelf else {
             return UnsavedMaps::default();
         };
-        let written = self.written.lock();
-        let maps = self
-            .by_id
-            .iter()
-            .filter(|(id, kept)| written.get(*id) != Some(&kept.map.revision))
-            .map(|(id, kept)| StoredMap::of(*id, &kept.map))
-            .collect();
         UnsavedMaps {
-            maps,
+            maps: maps.collect(),
             store: Some(shelf.store.clone()),
             written: self.written.clone(),
+            turn: self.turn.clone(),
         }
     }
 }
@@ -398,9 +428,19 @@ pub struct UnsavedMaps {
     maps: Vec<StoredMap>,
     store: Option<Arc<dyn MapStore>>,
     written: Written,
+    turn: Turn,
 }
 
 impl UnsavedMaps {
+    /// Write them before a record whose items may name them is written, so that
+    /// a crash leaves no item without its map. When that fails the record is
+    /// written all the same, and the next save takes the maps again.
+    pub async fn write_first(self) {
+        if let Err(error) = self.write().await {
+            tracing::warn!(%error, "Failed to save new maps");
+        }
+    }
+
     /// Encode and write them, [`BATCH`] at a time.
     pub async fn write(mut self) -> StorageResult<()> {
         let Some(store) = self.store else {
@@ -408,7 +448,16 @@ impl UnsavedMaps {
         };
         while !self.maps.is_empty() {
             let rest = self.maps.len().saturating_sub(BATCH);
-            let batch = self.maps.split_off(rest);
+            let mut batch = self.maps.split_off(rest);
+            let _turn = self.turn.lock().await;
+            {
+                // Another save may have written this state or a later one.
+                let written = self.written.lock();
+                batch.retain(|map| written.get(&map.id).is_none_or(|at| *at < map.revision));
+            }
+            if batch.is_empty() {
+                continue;
+            }
             let revisions: Vec<_> = batch.iter().map(|map| (map.id, map.revision)).collect();
             let records: Vec<(i64, Vec<u8>)> = tokio::task::spawn_blocking(move || {
                 batch.iter().map(|map| (map.id, map.encode())).collect()
@@ -428,7 +477,7 @@ impl UnsavedMaps {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use std::sync::atomic::{AtomicBool, Ordering};
 
     use super::*;
@@ -479,8 +528,8 @@ mod tests {
 
     /// Storage that can be told to fail.
     #[derive(Default)]
-    struct Drawer {
-        maps: Mutex<HashMap<i64, Vec<u8>>>,
+    pub struct Drawer {
+        pub maps: Mutex<HashMap<i64, Vec<u8>>>,
         fails: AtomicBool,
     }
 
@@ -529,6 +578,21 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn an_older_state_never_lands_after_a_newer_one() {
+        let (mut maps, drawer) = stored();
+        maps.insert(4, MapData::around(0, 0, 0, 0), 0);
+        let older = maps.without_record();
+        assert_eq!(older.len(), 1);
+        maps.get_mut(4).unwrap().draw(0, &[Some(1); SIDE]);
+        maps.unsaved().write().await.unwrap();
+        assert_eq!(maps.without_record().len(), 0);
+        let newer = drawer.maps.lock()[&4].clone();
+        older.write().await.unwrap();
+        assert!(drawer.maps.lock()[&4] == newer);
+        assert_eq!(maps.unsaved().len(), 0);
+    }
+
+    #[tokio::test]
     async fn a_map_nobody_wants_leaves_memory_and_comes_back_as_it_was() {
         let (mut maps, _drawer) = stored();
         maps.insert(4, MapData::around(0, 0, 0, 0), 0);
@@ -542,7 +606,7 @@ mod tests {
         maps.tidy(1000);
         assert_eq!(maps.count(), 0);
 
-        assert!(maps.want(4, 1000));
+        assert_eq!(maps.want(4, 1000), Wanted::Later);
         maps.arrive(1000);
         let back = maps.get(4).expect("read again");
         assert!(back.pixels() == drawn.pixels());
@@ -556,15 +620,20 @@ mod tests {
         let (mut maps, drawer) = stored();
         drawer.maps.lock().insert(9, vec![1, 2, 3]);
         for id in [5, 9] {
-            assert!(maps.want(id, 0), "it may be there");
+            assert_eq!(maps.want(id, 0), Wanted::Later, "it may be there");
             maps.arrive(0);
-            assert!(!maps.want(id, 0), "{id}");
+            assert_eq!(maps.want(id, 0), Wanted::Nothing, "{id}");
         }
         assert_eq!(maps.count(), 0);
         assert!(!maps.is_free(9), "the damaged record is left alone");
         assert_eq!(maps.unsaved().len(), 0);
         // One client cannot have all of storage read.
-        let asked = (100..1000).filter(|id| maps.want(*id, 0)).count();
-        assert_eq!(asked, MOST_LOADS);
+        for id in 100..1000 {
+            assert_eq!(maps.want(id, 0), Wanted::Later);
+        }
+        assert_eq!(maps.awaited.len(), MOST_LOADS);
+        maps.arrive(0);
+        assert_eq!(maps.want(100 + MOST_LOADS as i64, 0), Wanted::Later);
+        assert_eq!(maps.want(100, 0), Wanted::Nothing);
     }
 }

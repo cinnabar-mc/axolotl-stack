@@ -29,7 +29,7 @@
 //! the player-only slots; the other player-only slots (`slot.saddle`,
 //! `slot.armor`, `slot.chest`, `slot.equippable`) answer like `slot.armor.body`.
 
-use super::give::{given_stack, with_components};
+use super::give::{given_stack, start_map, with_components};
 use crate::command::names;
 use crate::command::prelude::*;
 use crate::entity::components::{
@@ -41,7 +41,6 @@ use crate::entity::mob::gear::{GearSlot, MobEquipment};
 use crate::entity::mob::life::anger::head;
 use crate::entity::mob::net::sound::{body_centre, queue_synced_sound};
 use crate::item::ItemStack;
-use crate::server::game::maps;
 use glam::DVec3;
 
 arg_enum! {
@@ -146,7 +145,7 @@ fn item(
     if amount > max {
         return failure!("commands.generic.num.tooBig", amount, max);
     }
-    maps::start_given(ctx.world, ctx.source.authority, &stack, ctx.source.position);
+    start_map(ctx, &stack)?;
     Ok(Item {
         name: names::item_name(&stack),
         stack: stack.with_count(amount as u8),

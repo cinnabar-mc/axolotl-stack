@@ -33,6 +33,8 @@ committed.
 - Bad, because drawing costs the server time. It has a budget for all maps held (32,768 blocks looked at in a tick),
   so in a crowd of holders each map fills more slowly.
 - Bad, because terrain a holder's client knows but the server has unloaded stays blank.
+- A map is a record of its own, so every save of a player or a chunk writes the maps without a record first: a crash
+  leaves no item whose map is gone. A leave or an unload waits for that write.
 - Not data, and to be measured: which blocks take which biome colour
   (`crates/unastar-data/data/overrides/map_tints.json`), the shades for slopes and water depth, and a log's colours.
 

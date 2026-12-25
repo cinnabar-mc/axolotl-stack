@@ -39,6 +39,7 @@ use tracing::{debug, error, info, warn};
 use super::generation_worker::ChunkGenerationWorker;
 use super::manager::ChunkManager;
 use crate::registry::block::BlockNetworkIds;
+use crate::server::game::maps::UnsavedMaps;
 use crate::storage::{ChunkColumn, StorageError};
 use crate::world::chunk::{ChunkRevision, HeightMapType, MIN_Y};
 use crate::world::{Chunk, ChunkPos, SUBCHUNK_COUNT};
@@ -823,6 +824,7 @@ impl ColumnLoads {
         pos: (i32, i32),
         column: ChunkColumn,
         failed_saves: u32,
+        maps: UnsavedMaps,
         manager: &ChunkManager,
     ) {
         let Some(provider) = manager.provider() else {
@@ -843,6 +845,7 @@ impl ColumnLoads {
             let Some(held) = job.held.as_ref() else {
                 return;
             };
+            maps.write_first().await;
             let result = provider
                 .save_column(ChunkPos::new(pos.0, pos.1), dimension, &held.column)
                 .await;

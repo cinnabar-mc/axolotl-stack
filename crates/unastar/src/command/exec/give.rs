@@ -71,7 +71,7 @@ pub fn run(ctx: &mut CommandContext<'_>, args: GiveArgs) -> CommandResult {
     };
 
     let targets = ctx.players(Some(&player))?;
-    maps::start_given(ctx.world, ctx.source.authority, &stack, ctx.source.position);
+    start_map(ctx, &stack)?;
     let name = names::item_name(&stack);
     for &target in &targets {
         give(ctx.world, target, &stack, amount as u32);
@@ -90,6 +90,17 @@ pub fn run(ctx: &mut CommandContext<'_>, args: GiveArgs) -> CommandResult {
         vec![name, amount.to_string(), ctx.names(&targets)],
     )
     .with_count(targets.len()))
+}
+
+/// Starts the map of a given filled map; fails when the source started too many
+/// just now, instead of giving a map without one. The message is ours.
+pub(super) fn start_map(
+    ctx: &mut CommandContext<'_>,
+    stack: &ItemStack,
+) -> Result<(), CommandOutput> {
+    maps::start_given(ctx.world, ctx.source.authority, stack, ctx.source.position).map_err(
+        |maps::TooMany| CommandOutput::failure("Too many new maps at once, wait a moment", vec![]),
+    )
 }
 
 pub(super) fn given_stack(
@@ -202,7 +213,7 @@ fn given_tag(item_id: &str) -> Option<tag::Compound> {
 /// A given stack as BDS writes it: an item with durability carries
 /// `Damage` 0 (the flint and steel, every tool, weapon and armour piece, the
 /// shield...), the banner and fireworks their measured tags, and a filled map a
-/// new `map_uuid`, whose map the command starts (`maps::start_given`).
+/// new `map_uuid`, whose map the command starts ([`start_map`]).
 fn with_given_user_data(world: &World, stack: ItemStack, durable: bool) -> ItemStack {
     if stack.item_id() == maps::items::FILLED {
         let id = world.get_resource::<maps::Maps>().map(maps::Maps::free_id);
