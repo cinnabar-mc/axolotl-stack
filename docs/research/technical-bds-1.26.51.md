@@ -642,5 +642,27 @@ Ours (#211) has the powers, the times and the beam; to the north and west the re
 
 - **It freezes a square, not a circle**: every water block at the height of its feet within 2 blocks and one a level on both axes, 7 by 7 at level I and 9 by 9 at level II, each time it
   enters a new block, on the ground beside the water too. Boots without it freeze nothing.
-- The two sessions agree in every square; the tick a row freezes in moves by one with the client's inputs. With the random tick speed at 0 the ice neither
-  ages nor melts, by day, by night or under a roof.
+- The two sessions agree in every square; the tick a row freezes in moves by one with the client's inputs.
+
+**How the ice melts** [`melting_1`, `melting_20`, `melting_night`: a field of 11 by 11 and 36 single blocks, two sessions each]
+
+- It takes four steps (three cracks, then water). **Every step takes 20 to 40 ticks, the first one too**, at `randomTickSpeed` 1. Single blocks are water after 90 to 148
+  ticks, the last block of a field after 185 to 245.
+- **The wait is divided by the random tick speed**, as a fire's is: at speed 20 single blocks are gone in 8 ticks and the field in 14 to 19; at speed 0 it never
+  melts (one session of 600 ticks).
+- **It needs light**: under the sky at noon and under sea lanterns, day or night, it melts; under a stone roof, and under the sky at midnight, nothing changes in
+  600 to 3,000 ticks.
+- Ice with fewer frosted neighbours goes faster: a block without any cracks at every step, in a field about half of them at the first (the edge, and one in three of
+  the others). When a block melts it takes lonely neighbours along, whatever their stage.
+
+Ours (#211): the same rules, but the first step waits 60 to 120 ticks, and the random tick speed is not looked at.
+
+### Light from the side
+
+[`side_light`: a hall of stone, 21 deep, open at one end, at noon; openings 1, 2 and 4 high, 1 and 7 wide, all alike, two sessions]
+
+- The sky light falls by one a block: 14 in the first block under the roof, 0 from the 15th on. A daylight detector gives this very number.
+- **Wheat grows in the first six blocks (14 to 9), never deeper.** It stands everywhere.
+- A red mushroom pops off in the first two (14 and 13) and stands from 12 on.
+
+Ours (#211) spreads it alike.
