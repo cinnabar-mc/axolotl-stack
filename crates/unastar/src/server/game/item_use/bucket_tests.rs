@@ -425,7 +425,7 @@ fn a_bucket_takes_lava_and_powder_snow() {
         );
         let heard = h.drain().iter().any(|packet| {
             matches!(packet, McpePacketData::LevelSoundEventPacket(event)
-                if event.sound_event.as_ref() == sound)
+                if &*event.sound_event == sound)
         });
         assert!(heard, "{sound}");
         // Nothing is left to take.

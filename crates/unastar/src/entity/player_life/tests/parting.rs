@@ -113,7 +113,7 @@ fn hits_let_silverfish_out_of_the_infested() {
     let mut h = harness(Difficulty::Normal);
     let cow = h.cow();
     h.world().entity_mut(cow).insert(Health::new(10_000.0));
-    let strike = |h: &mut Harness, mob| {
+    let strike = |h: &mut Harness, mob: Entity| {
         let hit = Hit {
             damage: 1.0,
             cause: ActorDamageCause::Magic,
