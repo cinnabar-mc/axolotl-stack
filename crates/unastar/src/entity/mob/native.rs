@@ -410,7 +410,8 @@ impl NativeTraits {
                 ..FISH_OUT_OF_WATER
             }),
             ActorType::Dolphin => Some(FISH_OUT_OF_WATER),
-            _ => flops.then_some(FISH_OUT_OF_WATER),
+            _ if flops => Some(FISH_OUT_OF_WATER),
+            _ => None,
         };
         let squid = matches!(actor_type, ActorType::Squid | ActorType::GlowSquid);
         let puffs = matches!(actor_type, ActorType::Pufferfish);
