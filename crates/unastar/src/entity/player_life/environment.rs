@@ -324,6 +324,8 @@ pub fn land_players(
         }
         // A rider lands on what its mount stands on.
         let feet = crate::entity::riding::falls::landing_feet(world, player).unwrap_or(feet);
+        let distance =
+            crate::entity::projectile::wind::fall_after_burst(world, player, feet, distance);
         let Some(outcome) = resolve_landing(world, table, player, feet, distance) else {
             continue;
         };
