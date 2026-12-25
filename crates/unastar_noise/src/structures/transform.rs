@@ -344,6 +344,45 @@ pub fn transform(
     }
 }
 
+/// `StructureTemplate.transform(Vec3, ...)`: a place inside a block, where
+/// [`transform`] turns whole blocks.
+pub fn transform_place(
+    [x, y, z]: [f64; 3],
+    mirror: Mirror,
+    rotation: Rotation,
+    pivot: BlockPos,
+) -> [f64; 3] {
+    let (x, z) = match mirror {
+        Mirror::LeftRight => (x, 1.0 - z),
+        Mirror::FrontBack => (1.0 - x, z),
+        Mirror::None => (x, z),
+    };
+    let (px, pz) = (f64::from(pivot.x), f64::from(pivot.z));
+    let (x, z) = match rotation {
+        Rotation::CounterClockwise90 => (px - pz + z, px + pz + 1.0 - x),
+        Rotation::Clockwise90 => (px + pz + 1.0 - z, pz - px + x),
+        Rotation::Clockwise180 => (px + px + 1.0 - x, pz + pz + 1.0 - z),
+        Rotation::None => (x, z),
+    };
+    [x, y, z]
+}
+
+/// The yaw of an entity in a template that is mirrored and then turned.
+pub fn transform_yaw(yaw: f32, mirror: Mirror, rotation: Rotation) -> f32 {
+    let mirrored = match mirror {
+        Mirror::LeftRight => 180.0 - yaw,
+        Mirror::FrontBack => -yaw,
+        Mirror::None => yaw,
+    };
+    let turn = match rotation {
+        Rotation::None => 0.0,
+        Rotation::Clockwise90 => 90.0,
+        Rotation::Clockwise180 => 180.0,
+        Rotation::CounterClockwise90 => 270.0,
+    };
+    (mirrored + turn).rem_euclid(360.0)
+}
+
 fn dir_from_name(s: &str) -> Option<Direction> {
     Some(match s {
         "down" => Direction::Down,

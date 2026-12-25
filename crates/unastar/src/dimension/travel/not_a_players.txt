@@ -295,6 +295,7 @@ MoveToWaterGoal
 MoveTowardsTargetGoal
 MovementConfig
 MovementSounds
+MovingIn
 NameableConfig
 NapGoal
 NearestAttackableTargetGoal

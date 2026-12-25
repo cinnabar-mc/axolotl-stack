@@ -11,6 +11,7 @@ mod persistent;
 use crate::registry::BlockRegistry;
 use crate::world::block_entity::BlockEntity;
 use crate::world::generator::{NativeBiome, QuartBiomes};
+use crate::world::inhabitants::Inhabitant;
 use crate::world::light::LightLog;
 use unastar_data::light::BlockLight;
 
@@ -463,6 +464,9 @@ pub struct Chunk {
     light_log: LightLog,
     /// What its stored record has outside `bounds` ([`Self::confine_stored`]).
     outside: Option<Box<Outside>>,
+    /// Who the generator made with its structures, until they are in the world
+    /// (`world::inhabitants`). Never saved.
+    inhabitants: Vec<Inhabitant>,
 }
 
 /// What a column was stored with outside the heights its dimension has blocks
@@ -704,6 +708,7 @@ impl Chunk {
             revision: RevisionCounter::new(),
             light_log: LightLog::default(),
             outside: None,
+            inhabitants: Vec::new(),
         }
     }
 
@@ -774,7 +779,18 @@ impl Chunk {
             revision: RevisionCounter::new(),
             light_log: LightLog::default(),
             outside: None,
+            inhabitants: Vec::new(),
         }
+    }
+
+    /// These came with a structure in this chunk.
+    pub fn add_inhabitants(&mut self, inhabitants: &[Inhabitant]) {
+        self.inhabitants.extend_from_slice(inhabitants);
+    }
+
+    /// Who came with its structures; nobody the next time.
+    pub fn take_inhabitants(&mut self) -> Vec<Inhabitant> {
+        std::mem::take(&mut self.inhabitants)
     }
 
     /// The identity domain of every block id returned by this chunk.

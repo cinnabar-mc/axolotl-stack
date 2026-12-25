@@ -38,6 +38,7 @@ use crate::world::ecs::{
     BlobCache, ChunkData, ChunkLoader, ChunkManager, ChunkPendingUnload, ChunkPosition, ChunkState,
     ChunkStateFlags, ChunkTickingState, ChunkViewers, PendingActorRestore, SaveInFlight,
 };
+use crate::world::inhabitants::{MovingIn, move_in};
 use jolyne::valentine::types::BlockPos;
 use jolyne::valentine::{
     McpePacket, NetworkChunkPublisherUpdatePacket, PlayStatusPacket, PlayStatusPacketStatus,
@@ -326,13 +327,14 @@ fn spawn_column(
     commands: &mut Commands,
     manager: &mut ChunkManager,
     pos: (i32, i32),
-    column: ChunkColumn,
+    mut column: ChunkColumn,
     encoded: Arc<EncodedColumn>,
     stored: bool,
 ) {
     if manager.contains_coords(pos.0, pos.1) {
         return;
     }
+    let inhabitants = column.chunk.take_inhabitants();
     let position = ChunkPosition::new(pos.0, pos.1);
     let (mut components, actors) = chunk_entity_components(position, column, stored);
     components.6 = ChunkNetCache::new(encoded);
@@ -340,6 +342,9 @@ fn spawn_column(
     // Stored actors are restored by `restore_loaded_chunk_actors`.
     if let Some(actors) = actors {
         spawned.insert(actors);
+    }
+    if !stored && !inhabitants.is_empty() {
+        spawned.insert(MovingIn(inhabitants));
     }
     let entity = spawned.id();
     manager.insert(position, entity);
@@ -1284,6 +1289,7 @@ pub fn register_chunk_systems(schedule: &mut bevy_ecs::schedule::Schedule) {
             stream_chunks,
             stage_marker("chunks: restore actors"),
             restore_loaded_chunk_actors, // Mobs stored with chunks loaded above
+            move_in,                     // those generated with their structures
             send_spawn_status,           // after the first view and chunks
             handle_radius_changes,
             stage_marker("chunks: unloads"),
