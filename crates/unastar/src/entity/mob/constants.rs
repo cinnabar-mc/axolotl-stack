@@ -1432,7 +1432,7 @@ pub const HONEY_JUMP: f64 = 0.6;
 pub const FREEZE_PER_TICK: f32 = 1.0 / 140.0;
 /// The modifier freezing puts on `minecraft:movement`: this times the
 /// strength is taken off the speed (same capture).
-pub const FREEZE_SLOWDOWN: f32 = 0.05;
+pub use unastar_rules::movement::FREEZE_SLOWDOWN;
 pub const FREEZE_MODIFIER: (&str, &str) = ("Freeze effect", "f1800c58-22ab-11eb-adc1-0242ac120002");
 /// The strength lost a tick out of the snow; provisional: Java Edition (two
 /// ticks of freezing).

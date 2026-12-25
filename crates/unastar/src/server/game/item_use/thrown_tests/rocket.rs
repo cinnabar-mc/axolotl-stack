@@ -7,6 +7,7 @@ use jolyne::valentine::types::{
     PlayerInputTick, Vec2,
 };
 use jolyne::valentine::{McpePacket, McpePacketData, PlayerAuthInputPacket};
+use unastar_rules::movement::impulse::boosted;
 use unastar_rules::movement::{self as sim, Block, Body, Controls, NETWORK_OFFSET, Terrain};
 use valentine::bedrock::codec::BedrockCodec;
 use zuri_nbt::{NBTTag, tag};
@@ -17,7 +18,6 @@ use crate::entity::mob::net::network::record_spawn_state;
 use crate::entity::mob::{SpawnCause, spawn_mob};
 use crate::entity::player_life::authority::PlayerMotion;
 use crate::entity::projectile::firework::Fireworks;
-use crate::entity::projectile::firework_boost::boosted;
 use crate::item::enchant::with_item_tag;
 use crate::item::test_support::stack;
 use crate::server::game::GameServer;

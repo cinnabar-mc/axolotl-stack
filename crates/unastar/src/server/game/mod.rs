@@ -118,6 +118,7 @@ use jolyne::WorldTemplate;
 use jolyne::valentine::EnumsGameType;
 use jolyne::valentine::types::{BlockPos, Vec3};
 pub(crate) use loot::{LootContext, LootLevel, biome_tags_at};
+pub(crate) use movement::InputPace;
 pub(crate) use packet_queues::MovementEvents;
 pub(crate) use packets::MalformedInput;
 pub(crate) use plugins::queue_actions;
@@ -2142,6 +2143,7 @@ impl GameServer {
             crate::entity::player_life::motion::PlayerMoves::default(),
             crate::entity::player_life::motion::InWater::default(),
             crate::entity::player_life::authority::PlayerMotion::spawned(data.position),
+            movement::InputPace::default(),
             crate::entity::player_life::pvp::InputStart::default(),
             shoulders,
         ));
