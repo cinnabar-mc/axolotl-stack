@@ -1032,14 +1032,47 @@ def fire_cases():
     return cases
 
 
+def break_time_cases():
+    """What moves a break on, and what ends it: stone with a diamond pickaxe takes 6 ticks, dirt by hand 15."""
+    at = '-1,-60,0,5'
+    cases = {}
+
+    def add(name, block, lines):
+        """`lines`: what A sends each tick from the race tick on, idle inputs afterwards."""
+        def build(s, t):
+            for line in [item(0, 'air'), item(1, 'diamond_pickaxe'), f'cmd /setblock {SPOT_UP} air', f'cmd /setblock {SPOT_UP} {block}', 'cmd /kill @e[type=item]']:
+                s.at(t - 21, 'A', line)
+            s.at(t - 12, 'A', f'select {int(block == "stone")}')
+            for k, line in enumerate(lines):
+                for one in line if isinstance(line, list) else [line]:
+                    s.at(t + k, 'A', one)
+            s.at(t + 42, 'A', STOP)
+            s.at(t + 44, 'A', 'cmd /kill @e[type=item]')
+        build.extra = 25
+        cases[name] = build
+
+    start, on = f'input act=start:{at}', f'input act=continue:{at}'
+    silent = ['noinput'] * 10
+    for block, before, after in (('stone', 3, 8), ('dirt', 5, 14)):
+        begun = [start] + [on] * (before - 1)
+        add(f'{block}-steady', block, begun + [on] * after)
+        add(f'{block}-start-only', block, [start])
+        add(f'{block}-silent-10', block, begun + silent + [on] * after)
+        # The inputs of the silence come after it, all in one tick.
+        add(f'{block}-silent-10-then-all', block, begun + silent + [[on] * 11] + [on] * after)
+        for end, act in (('stop-named', f'stop:{at}'), ('stop-default', 'stop:0,0,0,0'), ('abort-named', f'abort:{at}'), ('abort-default', 'abort:0,0,0,0')):
+            add(f'{block}-{end}', block, begun + [f'input act={act}'])
+    return cases
+
+
 ORDERED = {
-    'fire': fire_cases,
+    'fire': fire_cases, 'break-time': break_time_cases,
     'switch-attack': switch_attack_cases, 'switch-attack-cow': switch_attack_mob_cases, 'switch-use': switch_use_cases, 'switch-place': switch_place_cases,
     'switch-break': switch_break_cases, 'switch-stack': switch_stack_cases, 'command-after-input': command_after_input_cases, 'silent': silent_cases,
 }
 # What one session plays.
 ORDER_CASES = {'switch-hit': ['switch-attack', 'switch-attack-cow'], 'switch-other': ['switch-use', 'switch-place', 'switch-break', 'switch-stack', 'command-after-input'],
-               'breaks': ['switch-break', 'switch-stack', 'command-after-input'], 'silent': ['silent'], 'fire': ['fire'], 'pilot': list(ORDERED)}
+               'breaks': ['switch-break', 'switch-stack', 'command-after-input'], 'silent': ['silent'], 'fire': ['fire'], 'break-time': ['break-time'], 'pilot': list(ORDERED)}
 
 
 def script(case: str, trials: int, edge: float = 3.0) -> str:

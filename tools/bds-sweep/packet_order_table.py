@@ -112,7 +112,7 @@ def block_names() -> dict[int, str]:
 BLOCKS = block_names()
 
 
-def trials(path: Path):
+def trials(path: Path, window: int = WINDOW):
     reader, current, last, burst = Reader(), None, None, 0
     for line in path.open(encoding='utf-8'):
         record = json.loads(line)
@@ -130,7 +130,7 @@ def trials(path: Path):
         if record['dir'] != 's2c':
             continue
         told = reader.event(record)
-        if current is None or not 0 <= record['tick'] - current['tick'] <= WINDOW:
+        if current is None or not 0 <= record['tick'] - current['tick'] <= window:
             continue
         if record['player'] == 'C':
             gap = record['t_us'] - last
@@ -162,10 +162,11 @@ def main() -> None:
     parser.add_argument('--case')
     parser.add_argument('--raw', action='store_true')
     parser.add_argument('--short', action='store_true')
+    parser.add_argument('--window', type=int, default=WINDOW, help='ticks after the race tick')
     args = parser.parse_args()
     table: dict[tuple[str, str], collections.Counter] = collections.defaultdict(collections.Counter)
     for path in args.events:
-        for trial in list(trials(path)):
+        for trial in list(trials(path, args.window)):
             if args.case and trial['case'] != args.case:
                 continue
             words = [f'+{tick}/{burst} {who}: {what}' if args.raw else f'{who}: {what}' for tick, burst, who, what in trial['events']

@@ -211,6 +211,7 @@ fn block_action(text: &str) -> Result<PlayerBlockActionData> {
         player_action_type: match name {
             "start" => EnumsPlayerActionType::Startdestroyblock,
             "abort" => EnumsPlayerActionType::Abortdestroyblock,
+            "stop" => EnumsPlayerActionType::Stopdestroyblock,
             "crack" => EnumsPlayerActionType::Crackblock,
             "continue" => EnumsPlayerActionType::Continuedestroyblock,
             "predict" => EnumsPlayerActionType::Predictdestroyblock,
