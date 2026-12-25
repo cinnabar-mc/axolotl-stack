@@ -11,11 +11,13 @@
 
 ## 2. Custom blocks
 
-- [ ] 2.1 Capture how BDS numbers and announces custom blocks
-- [ ] 2.2 A palette per server instead of the process-wide one
+- [ ] 2.1 Capture how BDS numbers and announces custom blocks (session K1)
+- [x] 2.2 Blocks of packs beside the vanilla palette, names per server (decision 0152)
+- [x] 2.3 Keep blocks of packs that are gone
 
 ## 3. The rest of a pack
 
 - [ ] 3.1 Entities without a vanilla class; `minecraft:player`
-- [ ] 3.2 Creative menu, spawn eggs and spawn rules of what is new
+- [x] 3.2 Creative menu and spawn eggs of what is new
+- [ ] 3.4 Spawn rules of new entities
 - [ ] 3.3 Camera presets and splines

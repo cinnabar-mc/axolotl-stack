@@ -8,6 +8,7 @@
 //! | `trading` | path | replace and add economy trade tables |
 //! | `spawn_rules` | identifier | replace those of vanilla entities |
 //! | `recipes` | identifier | replace and add |
+//! | `blocks` | identifier | add a block, with its item |
 //! | `items` | identifier | replace a vanilla item that has a document itself, add one of format 1.16.100 or later |
 //!
 //! Of several documents with one name the topmost pack's counts, whole.
@@ -18,6 +19,8 @@
 //! names its file, and never stops the start. What the vanilla registries
 //! `expect` of their own data is therefore checked before it reaches them.
 
+mod blocks;
+mod creative;
 mod items;
 #[cfg(test)]
 mod tests;
@@ -25,7 +28,9 @@ mod tests;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::sync::Arc;
 
+use jolyne::valentine::CreativeContentPacket;
 use unastar_data::actor_definitions::{self, ActorDefinition};
+use unastar_data::added;
 use unastar_data::item_components::{PackItem, parse_item_document};
 use unastar_data::items::ItemData;
 use unastar_data::recipes::{PackRecipe, RecipeRegistry, parse_recipe_document};
@@ -33,6 +38,9 @@ use unastar_data::spawn_rules::{self, SpawnRuleFile};
 use unastar_packs::actor::{self, Loaded};
 use unastar_packs::installed::PackDocument;
 
+use self::blocks::PackBlock;
+pub(crate) use self::creative::Shown;
+use super::block::BlockNetworkIds;
 use super::entity::{ActorDefinitionRegistry, ActorDefinitionRegistryBuilder};
 use super::tables::Tables;
 use super::{BlockRegistry, EntityRegistry, ItemRegistry};
@@ -43,7 +51,8 @@ use crate::entity::definition::properties::ActorPropertyRegistry;
 use crate::entity::mob::MobRegistry;
 
 /// The folders of a pack that are read.
-pub const FOLDERS: [&str; 6] = [
+pub const FOLDERS: [&str; 7] = [
+    "blocks",
     "entities",
     "items",
     "loot_tables",
@@ -55,6 +64,11 @@ pub const FOLDERS: [&str; 6] = [
 const MAX_DOCUMENTS: usize = 20_000;
 /// The longest identifier or path.
 const MAX_NAME_BYTES: usize = 200;
+/// The legacy number of the first block of a pack, and that of which its item's
+/// network number is what is missing to it: `minecraft:black_concrete_slab` is block 1473
+/// and item -1218. Provisional: the first number.
+const FIRST_BLOCK_NUMBER: i32 = 10_000;
+const LAST_BLOCK_ITEM: i32 = 255;
 /// Its definition is read in many places that do not know packs.
 const PLAYER: &str = "minecraft:player";
 
@@ -77,6 +91,11 @@ pub struct Addons {
     spawn_rules: BTreeMap<String, SpawnRuleFile>,
     recipes: BTreeMap<String, PackRecipe>,
     items: BTreeMap<String, PackItem>,
+    blocks: BTreeMap<String, PackBlock>,
+    /// What is new, for the creative inventory.
+    shown: Vec<Shown>,
+    /// The items of blocks, which have no documents.
+    plain_items: Vec<ItemData>,
     /// What was left out, and why.
     problems: Vec<String>,
 }
@@ -169,6 +188,14 @@ impl Addons {
                 let identifier = decoded.identifier.clone();
                 self.items.entry(identifier).or_insert(decoded);
             }
+            "blocks" => {
+                let block = blocks::parse(origin, &document).map_err(refuse)?;
+                check_identifier(&block.identifier).map_err(refuse)?;
+                if block.identifier.starts_with("minecraft:") {
+                    return Err(refuse("a pack cannot replace a block of the game".into()));
+                }
+                self.blocks.entry(block.identifier.clone()).or_insert(block);
+            }
             // Only the folders above are asked for.
             _ => {}
         }
@@ -193,12 +220,80 @@ impl Addons {
         Tables::merged(loot, trades)
     }
 
+    /// The blocks with those of the packs. Clients number the states of blocks
+    /// they learn of only by hash, so another numbering has none.
+    pub fn blocks(&mut self, ids: BlockNetworkIds, tables: Tables) -> BlockRegistry {
+        let mut registry = BlockRegistry::new();
+        registry.load_vanilla();
+        let packs = std::mem::take(&mut self.blocks);
+        if packs.is_empty() {
+            return registry;
+        }
+        if !ids.is_hashed() {
+            let problem = "blocks of packs need `server.block_network_ids = \"hashed\"`";
+            self.problems.push(problem.into());
+            return registry;
+        }
+        for (place, (identifier, block)) in packs.into_iter().enumerate() {
+            let number = FIRST_BLOCK_NUMBER + place as i32;
+            let added = block
+                .compile(number)
+                .and_then(|block| added::add(block).map_err(|error| error.to_string()));
+            let added = match added.and_then(|added| registry.add_block(added).map(|()| added)) {
+                Ok(added) => added,
+                Err(reason) => {
+                    let origin = &block.origin;
+                    self.problems
+                        .push(format!("{origin}: block {identifier}: {reason}"));
+                    continue;
+                }
+            };
+            let states = added.data.min_state_id..=added.data.max_state_id;
+            let mut missing: Vec<&str> = states
+                .filter_map(|state| added.facts(state).loot.as_deref())
+                .filter(|table| tables.loot_table(table).is_none())
+                .collect();
+            missing.sort_unstable();
+            missing.dedup();
+            for table in missing {
+                self.problems.push(format!(
+                    "{}: block {identifier} drops itself: there is no loot table {table}",
+                    block.origin
+                ));
+            }
+            let untold = block.untold();
+            if !untold.is_empty() {
+                self.problems.push(format!(
+                    "{}: block {identifier} is used without {}",
+                    block.origin,
+                    untold.join(", ")
+                ));
+            }
+            // An item document of its own takes the place of the block's item.
+            if !self.items.contains_key(&identifier) {
+                self.plain_items.push(items::plain_row(
+                    &identifier,
+                    LAST_BLOCK_ITEM - number,
+                    block.category,
+                ));
+                self.shown.push(Shown {
+                    item: identifier,
+                    category: block.category,
+                    group: block.group,
+                });
+            }
+        }
+        registry.connect_added();
+        registry
+    }
+
     /// The items with those of the packs. `usable` is what the server compiles
     /// from all items; it must hold for the vanilla ones.
     pub fn items(&mut self, usable: impl Fn(&ItemRegistry) -> Result<(), String>) -> ItemRegistry {
         let mut vanilla = ItemRegistry::new();
         vanilla.load_vanilla();
-        if self.items.is_empty() {
+        let mut plain = std::mem::take(&mut self.plain_items);
+        if self.items.is_empty() && plain.is_empty() && self.actors.is_empty() {
             return vanilla;
         }
         let documents: HashSet<String> = unastar_data::item_components::decode_vanilla()
@@ -210,14 +305,28 @@ impl Addons {
         let mut wanted = Vec::new();
         for (identifier, item) in std::mem::take(&mut self.items) {
             match self.item_row(&vanilla, &documents, &item, &mut next) {
-                Ok(row) => wanted.push((row, item)),
+                Ok(row) => {
+                    if let Some(row) = &row
+                        && unastar_data::items::get(&row.identifier).is_none()
+                    {
+                        let menu = item.menu_category.as_ref();
+                        self.shown.push(Shown {
+                            item: identifier,
+                            category: row.creative_category,
+                            group: menu.and_then(|menu| menu.group.clone()).unwrap_or_default(),
+                        });
+                    }
+                    wanted.push((row, item));
+                }
                 Err(reason) => self
                     .problems
                     .push(format!("{}: item {identifier}: {reason}", item.origin)),
             }
         }
+        self.add_spawn_eggs(&wanted, &mut plain, next);
         let load = |wanted: &[(Option<ItemData>, PackItem)]| -> Result<ItemRegistry, String> {
-            let rows = wanted.iter().filter_map(|(row, _)| row.clone()).collect();
+            let rows = wanted.iter().filter_map(|(row, _)| row.clone());
+            let rows = rows.chain(plain.iter().cloned()).collect();
             let documents = wanted.iter().map(|(_, item)| item.clone()).collect();
             let mut items = ItemRegistry::new();
             items.load_addons(rows, documents)?;
@@ -228,6 +337,57 @@ impl Addons {
         let (accepted, problems) = accept(wanted, name, |wanted| load(wanted).map(|_| ()));
         self.problems.extend(problems);
         load(&accepted).unwrap_or(vanilla)
+    }
+
+    /// An egg for each new entity that is spawnable and has a vanilla class,
+    /// after the other items. Provisional: their numbers and order.
+    fn add_spawn_eggs(
+        &mut self,
+        items: &[(Option<ItemData>, PackItem)],
+        plain: &mut Vec<ItemData>,
+        last: Option<i32>,
+    ) {
+        let mut last = last.unwrap_or(0);
+        for (identifier, (_, actor)) in &self.actors {
+            let egg = format!("{identifier}_spawn_egg");
+            if !actor.description.is_spawnable
+                || actor.description.runtime_identifier.is_none()
+                || actor_definitions::get(identifier).is_some()
+                || items.iter().any(|(_, item)| item.identifier == egg)
+                || plain.iter().any(|item| item.identifier == egg)
+                || i16::try_from(last + 1).is_err()
+            {
+                continue;
+            }
+            last += 1;
+            plain.push(ItemData {
+                tags: vec!["minecraft:spawn_egg".into()],
+                stacked_by_data: true,
+                ..items::plain_row(&egg, last, creative::NATURE)
+            });
+            self.shown.push(Shown {
+                item: egg,
+                category: creative::NATURE,
+                group: creative::EGGS.into(),
+            });
+        }
+    }
+
+    /// Puts what is new into the creative inventory `content`.
+    pub fn show(
+        &self,
+        content: &mut CreativeContentPacket,
+        items: &ItemRegistry,
+        blocks: &BlockRegistry,
+        ids: BlockNetworkIds,
+    ) {
+        for shown in &self.shown {
+            // One that was left out has no place.
+            if let Some(item) = items.get_by_name(&shown.item) {
+                let state = blocks.default_state_id_by_name(&shown.item);
+                creative::add(content, shown, item, state.map(|state| ids.to_wire(state)));
+            }
+        }
     }
 
     /// The registry row of an item, `None` for the vanilla one.

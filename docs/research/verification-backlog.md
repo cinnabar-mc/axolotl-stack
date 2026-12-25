@@ -68,6 +68,7 @@ A closed row is not `verified` yet: the recording has to be committed and a test
 | | [B5a](#b5a-blocks-that-act-on-their-own) blocks that act on their own | 31 | 0 | 44 | 2 | yes |
 | | [X2, X5, X7](#sessions-that-settle-contraptions-and-glitches) portals, stops, the End's doors | 4 | 0 | 25 | 2 to 3 | mostly |
 | 35 | [M16](#m16-pistons-with-a-block-in-the-way) pistons with a block in the way | 1 | 0 | 1 | 1 | yes |
+| 36 | [K1](#k1-packs-and-serverproperties) packs and `server.properties` | 0 | 0 | 13 | 1 | yes, scripts and packs are there |
 
 Sessions 1 to 10 close 4,651 rows now and 5,927 with the open branches: about nine in ten of the rows that wait for BDS alone. They are mostly breadth,
 "does what we do for one hold for all", and cheap. Sessions 11 to 29 hold most of the texts: guessed numbers and rules, few rows
@@ -633,6 +634,22 @@ What `feat/blocks-rest` built after public references; every scene settles the `
 - **Record:** position and motion of the actor and the item each tick, damage, `on_ground`, and where each ends when the head goes back.
 - **Settles:** the provisional text and the unmeasured directions of `systems:world.pistons`.
 - **Client:** none needed.
+
+### K1. Packs and `server.properties`
+
+- **Set up:** nothing. `tools/bds-sweep/packs/` has the packs and `tools/bds-sweep/scripts/packs-*.txt` the scenes; `player_script.py` puts the packs into a new world, lists them and plays the scene:
+  `python tools/bds-sweep/player_script.py tools/bds-sweep/scripts/packs-order.txt --label packs-order`. Each file's head says what to read.
+- **Do:**
+  1. `packs-order`: two packs with the same loot table, recipe, item and entity, and a third pack for game 1.99.0. Which of the first two counts, and does the third stop the world?
+  2. `packs-new`: a pack with new items, entities and blocks. Their network numbers and the order they are given in, the base identifier and spawn eggs of entities, component data, the names `/give`, `/summon` and `/setblock`
+     take, groups in the creative menu, attributes of an entity without a class, how a block with states, permutations and traits is announced and numbered, a vanilla item replaced with and without a document of its own.
+  3. `packs-version`: the world lists 1.0.0 of a resource pack that is 1.1.0, and 9.0.0 of a behaviour pack that is 1.0.0.
+  4. `packs-seed-hello`, `-glacier`, `-large`: `RandomSeed` in `level.dat`.
+  5. `packs-idle`: seven players, each with one kind of activity, and a timeout of a minute.
+- **Record:** the captures, `bds.log`, `phases.json` and `level.dat` of the output folder.
+- **Settles:** the provisional texts of `systems:platform.addons`, `platform.resource_packs` and three of `platform.server_config`.
+- **Not in the scenes:** the same pack in two folders, files whose name starts with a dot, and a key that is in `server.properties` twice. They are cheap by hand.
+- **Client:** can do it: every order is one it has.
 
 ### N1. Packets nobody has triggered
 

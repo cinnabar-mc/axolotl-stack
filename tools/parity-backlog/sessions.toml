@@ -333,6 +333,12 @@ ask = [
 gaps = ["^protocol:(SimpleEvent|UpdateClientOptions|ClientMovementPredictionSync|MapCreateLockedCopy)Packet"]
 
 [[session]]
+id = "K1"
+title = "Packs and server.properties"
+work = 1
+ask = ["^systems:platform\\.(addons|resource_packs) \\|", "^systems:platform\\.server_config \\| .*(level-seed|player-idle-timeout|key that is there twice)"]
+
+[[session]]
 id = "P1"
 title = "Two players: skins, hands, abilities, settings screens, chat"
 work = 3

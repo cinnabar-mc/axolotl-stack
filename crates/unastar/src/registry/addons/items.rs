@@ -8,13 +8,15 @@
 
 use std::collections::BTreeMap;
 
+use unastar_data::item_components::ItemDescriptor;
 use unastar_data::item_components::{FloatRange, ItemComponents, KineticConditions, PackItem};
-use unastar_data::item_components::{ItemDescriptor, MenuCategory};
-use unastar_data::items::ItemData;
+use unastar_data::items::{EMPTY_COMPONENT_NBT, ItemData};
 use unastar_packs::nbt::{Tag, encode_network_fields};
 
 /// The registry version of a component-based item.
 const DATA_DRIVEN: i32 = 1;
+/// That of an item without component data.
+const PLAIN: i32 = 2;
 /// Which commands list an item: every one.
 const VISIBLE: i32 = 2;
 
@@ -28,33 +30,10 @@ pub(super) struct Row {
 /// The row of a new item with the number `network_id`.
 pub(super) fn new_row(item: &PackItem, network_id: i32) -> Result<Row, String> {
     let data = ItemData {
-        identifier: item.identifier.clone(),
-        network_id,
         component_based: true,
         version: DATA_DRIVEN,
-        max_stack_size: 64,
-        tags: Vec::new(),
-        component_nbt: Vec::new(),
-        allow_offhand: false,
-        head: false,
-        command_visibility: VISIBLE,
-        creative_category: creative_category(item.menu_category.as_ref())?,
-        creative_group: String::new(),
-        description_id: format!("item.{}", item.identifier),
-        explodable: true,
-        fire_resistant: false,
-        furnace_burn_interval_modifier: 0.0,
-        furnace_xp_multiplier: 0.0,
-        glint: false,
-        hand_equipped: false,
-        ignores_permissions: false,
-        max_damage: 0,
-        max_use_duration: 0,
         mine_block_type: 2,
-        rarity: 0,
-        should_despawn: true,
-        stacked_by_data: false,
-        use_animation: 0,
+        ..plain_row(&item.identifier, network_id, category(item)?)
     };
     row(data, item)
 }
@@ -65,9 +44,47 @@ pub(super) fn replacing_row(vanilla: &ItemData, item: &PackItem) -> Result<Row, 
     row(vanilla.clone(), item)
 }
 
-fn creative_category(menu: Option<&MenuCategory>) -> Result<i32, String> {
-    let Some(menu) = menu else { return Ok(0) };
-    Ok(match menu.category.as_str() {
+/// The number of the item's place in the creative inventory.
+pub(super) fn category(item: &PackItem) -> Result<i32, String> {
+    let menu = item.menu_category.as_ref();
+    creative_category(menu.map_or("none", |menu| &menu.category))
+}
+
+/// An item without component data: that of a block, or a spawn egg.
+pub(super) fn plain_row(identifier: &str, network_id: i32, creative_category: i32) -> ItemData {
+    ItemData {
+        identifier: identifier.to_owned(),
+        network_id,
+        component_based: false,
+        version: PLAIN,
+        max_stack_size: 64,
+        tags: Vec::new(),
+        component_nbt: EMPTY_COMPONENT_NBT.to_vec(),
+        allow_offhand: false,
+        head: false,
+        command_visibility: VISIBLE,
+        creative_category,
+        creative_group: String::new(),
+        description_id: format!("item.{identifier}"),
+        explodable: true,
+        fire_resistant: false,
+        furnace_burn_interval_modifier: 0.0,
+        furnace_xp_multiplier: 0.0,
+        glint: false,
+        hand_equipped: false,
+        ignores_permissions: false,
+        max_damage: 0,
+        max_use_duration: 0,
+        mine_block_type: 0,
+        rarity: 0,
+        should_despawn: true,
+        stacked_by_data: false,
+        use_animation: 0,
+    }
+}
+
+pub(super) fn creative_category(name: &str) -> Result<i32, String> {
+    Ok(match name {
         "none" => 0,
         "construction" => 1,
         "nature" => 2,
@@ -167,7 +184,7 @@ fn check(c: &ItemComponents) -> Result<(), String> {
     Ok(())
 }
 
-fn compound<const N: usize>(fields: [(&str, Tag); N]) -> Tag {
+pub(super) fn compound<const N: usize>(fields: [(&str, Tag); N]) -> Tag {
     Tag::Compound(
         fields
             .into_iter()
@@ -176,15 +193,15 @@ fn compound<const N: usize>(fields: [(&str, Tag); N]) -> Tag {
     )
 }
 
-fn flag(value: bool) -> Tag {
+pub(super) fn flag(value: bool) -> Tag {
     Tag::Byte(value.into())
 }
 
-fn text(value: &str) -> Tag {
+pub(super) fn text(value: &str) -> Tag {
     Tag::String(value.to_owned())
 }
 
-fn texts(values: &[String]) -> Tag {
+pub(super) fn texts(values: &[String]) -> Tag {
     Tag::List(values.iter().map(|value| text(value)).collect())
 }
 

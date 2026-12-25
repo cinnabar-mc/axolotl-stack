@@ -7,6 +7,10 @@ commands and client orders against one BDS runtime (a slot) with
 The script is one step per line (`#` starts a comment):
 
     property KEY=VALUE      server.properties override (read before BDS starts)
+    pack KIND NAME [VERSION]  the world uses the pack `packs/NAME` beside this file; KIND is
+                            `behavior` or `resource`, and the first one named is the first of
+                            the world's list. VERSION (1.0.0) is written into the list
+                            instead of the pack's own
     launch NAME [UUID]      start a client; waits until it has spawned
     wait SECONDS            sleep
     cmd LINE...             a console command
@@ -19,7 +23,7 @@ The world is plain BDS on a fresh harness-owned level (`bds-sweep-player`,
 superflat survival unless overridden), removed afterwards. Output, outside
 the repository: `<BDS runtime>/captures/<label>-<UTC>/` with each client's
 `NAME/packets.jsonl` and `NAME.log`, `bds.log`, `phases.json` (every step
-with its wall time) and a copy of the script. Set `BDS_RUNTIME` and
+with its wall time), the world's `level.dat` as BDS left it and a copy of the script. Set `BDS_RUNTIME` and
 `BDS_PORT` for a slot (README, "Parallel slots").
 """
 
@@ -41,6 +45,7 @@ import bds_runtime  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[2]
 LEVEL = 'bds-sweep-player'
+PACKS = Path(__file__).resolve().parent / 'packs'
 DEFAULTS = {'level-type': 'FLAT', 'gamemode': 'survival', 'difficulty': 'easy', 'max-players': 8,
             'default-player-permission-level': 'operator'}
 
@@ -60,6 +65,8 @@ def parse(text: str) -> tuple[dict[str, str], list[list[str]]]:
                 raise ValueError(f'line {number}: property needs KEY=VALUE')
             properties[key.strip()] = value.strip()
             continue
+        if verb == 'pack':
+            continue  # `packs` reads these.
         if verb not in {'launch', 'wait', 'cmd', 'order', 'mark', 'expect', 'quit'}:
             raise ValueError(f'line {number}: unknown step {verb!r}')
         if verb in {'cmd', 'order', 'mark'}:
@@ -74,6 +81,33 @@ def parse(text: str) -> tuple[dict[str, str], list[list[str]]]:
         if verb == 'wait':
             float(steps[-1][1])
     return properties, steps
+
+
+def packs(text: str) -> list[tuple[str, str, list[int] | None]]:
+    """The packs a script asks for, in order: kind, name, and the version to list."""
+    found = []
+    for number, raw in enumerate(text.splitlines(), 1):
+        words = raw.split('#', 1)[0].split()
+        if not words or words[0] != 'pack':
+            continue
+        if len(words) not in (3, 4) or words[1] not in ('behavior', 'resource'):
+            raise ValueError(f'line {number}: pack needs behavior|resource NAME [VERSION]')
+        if not (PACKS / words[2] / 'manifest.json').is_file():
+            raise ValueError(f'line {number}: no pack {words[2]!r} in {PACKS}')
+        version = [int(part) for part in words[3].split('.')] if len(words) == 4 else None
+        found.append((words[1], words[2], version))
+    return found
+
+
+def install(world: Path, wanted: list[tuple[str, str, list[int] | None]]) -> None:
+    """Copies packs into a new world and lists them."""
+    lists: dict[str, list[dict]] = {}
+    for kind, name, version in wanted:
+        shutil.copytree(PACKS / name, world / f'{kind}_packs' / name)
+        header = json.loads((PACKS / name / 'manifest.json').read_text(encoding='utf-8'))['header']
+        lists.setdefault(kind, []).append({'pack_id': header['uuid'], 'version': version or header['version']})
+    for kind, used in lists.items():
+        (world / f'world_{kind}_packs.json').write_text(json.dumps(used), encoding='utf-8')
 
 
 def tellraw(name: str, order: str) -> str:
@@ -158,7 +192,9 @@ def main() -> int:
     args = parser.parse_args()
     if not args.client.exists():
         parser.error(f'{args.client} missing: cargo build -p bds-sweep')
-    properties, steps = parse(args.script.read_text(encoding='utf-8'))
+    script = args.script.read_text(encoding='utf-8')
+    properties, steps = parse(script)
+    wanted = packs(script)
     stamp = dt.datetime.now(dt.timezone.utc).strftime('%Y%m%dT%H%M%SZ')
     out: Path = (args.out or bds_runtime.RUNTIME / 'captures' / f'{args.label}-{stamp}').resolve()
     out.mkdir(parents=True, exist_ok=False)
@@ -168,6 +204,7 @@ def main() -> int:
         shutil.rmtree(world)
     values = bds_runtime.base_properties(LEVEL, **{k.replace('-', '_'): v for k, v in {**DEFAULTS, **properties}.items()})
     try:
+        install(world, wanted)
         with bds_runtime.Bds(values, out / 'bds.log', endstone=False) as bds:
             run = Run(out, args.client, bds)
             run.record('server-started')
@@ -177,6 +214,8 @@ def main() -> int:
             finally:
                 run.close()
     finally:
+        if (world / 'level.dat').exists():
+            shutil.copyfile(world / 'level.dat', out / 'level.dat')
         if world.exists():
             shutil.rmtree(world)
     print(f'output {out}')

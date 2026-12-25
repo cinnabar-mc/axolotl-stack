@@ -698,7 +698,7 @@ fn creative_stack(
         .item_instance;
     let item = items.item_type_by_network_id(source.id)?;
     // The instance descriptor carries the wire block id as an i32; hashes use all 32 bits.
-    let block = block_ids.item_block_from_wire(source.block_runtime_id as u32)?;
+    let block = items.block_from_wire(block_ids, source.block_runtime_id as u32)?;
     let stack = ItemStack::new(item, 1)
         .with_runtime_id(i32::try_from(block).ok()?)
         .with_damage(i16::try_from(source.auxvalue).ok()?)
@@ -1109,7 +1109,7 @@ pub(crate) fn validated_item(
     }
     let stack = ItemStack::new(item, u8::try_from(wire.stacksize).ok()?)
         .with_runtime_id(
-            i32::try_from(block_ids.item_block_from_wire(wire.block_runtime_id)?).ok()?,
+            i32::try_from(items.block_from_wire(block_ids, wire.block_runtime_id)?).ok()?,
         )
         .with_damage(i16::try_from(wire.auxvalue).ok()?)
         .with_nbt(wire.user_data_buffer.clone());

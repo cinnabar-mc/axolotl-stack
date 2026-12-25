@@ -161,19 +161,31 @@ impl ShapeTable {
 pub static TABLE: LazyLock<ShapeTable> =
     LazyLock::new(|| ShapeTable::decode(ARTIFACT).unwrap_or_else(|e| panic!("{e}")));
 
-/// Collision shape of `state_id`; `None` if the state id is outside the palette.
+/// Collision shape of `state_id`; `None` if the state id is outside the palette
+/// and was not added to it ([`crate::added`]).
 pub fn collision(state_id: u32) -> Option<ShapeRef<'static>> {
-    TABLE.get(state_id, ShapeKind::Collision)
+    TABLE.get(state_id, ShapeKind::Collision).or_else(|| {
+        let added = crate::added::of(state_id)?;
+        Some(ShapeRef::Available(&added.facts(state_id).collision))
+    })
 }
 
-/// Selection outline shape of `state_id`; `None` if the state id is outside the palette.
+/// Selection outline shape of `state_id`; `None` if the state id is outside the palette
+/// and was not added to it ([`crate::added`]).
 pub fn outline(state_id: u32) -> Option<ShapeRef<'static>> {
-    TABLE.get(state_id, ShapeKind::Outline)
+    TABLE.get(state_id, ShapeKind::Outline).or_else(|| {
+        let added = crate::added::of(state_id)?;
+        Some(ShapeRef::Available(&added.facts(state_id).outline))
+    })
 }
 
-/// Liquid-clip shape of `state_id`; `None` if the state id is outside the palette.
+/// Liquid-clip shape of `state_id`; `None` if the state id is outside the palette
+/// and was not added to it ([`crate::added`]).
 pub fn liquid_clip(state_id: u32) -> Option<ShapeRef<'static>> {
-    TABLE.get(state_id, ShapeKind::LiquidClip)
+    TABLE.get(state_id, ShapeKind::LiquidClip).or_else(|| {
+        let added = crate::added::of(state_id)?;
+        Some(ShapeRef::Available(&added.facts(state_id).outline))
+    })
 }
 
 #[cfg(test)]

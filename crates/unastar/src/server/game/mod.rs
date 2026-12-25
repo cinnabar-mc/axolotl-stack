@@ -484,7 +484,15 @@ impl GameServer {
     /// A server whose data are the vanilla ones with `addons` laid over them.
     pub fn with_addons(config: ServerConfig, mut addons: Addons) -> Self {
         let tables = addons.tables();
-        let items = Arc::new(addons.items(check_station_rules));
+        let blocks = addons.blocks(config.block_network_ids, tables);
+        let mut items = addons.items(check_station_rules);
+        let new_blocks: Vec<String> = blocks
+            .iter()
+            .filter(|block| unastar_data::blocks::get(&block.string_id).is_none())
+            .map(|block| block.string_id.clone())
+            .collect();
+        items.set_added_blocks(blocks.added_network_numbers().collect());
+        let items = Arc::new(items);
         let (definitions, actor_properties, mobs) = addons.mobs(&items, tables);
         let mut entities = EntityRegistry::new();
         entities.load_vanilla(&definitions);
@@ -495,11 +503,10 @@ impl GameServer {
             .filter(|name| unastar_data::items::get(name).is_none())
             .map(str::to_owned)
             .collect();
-        let command_names = crate::command::CommandRegistry::with_names(&new_items, &new_entities);
+        let command_names =
+            crate::command::CommandRegistry::with_names(&new_items, &new_entities, &new_blocks);
         let mut biomes = BiomeRegistry::new();
         biomes.load_vanilla();
-        let mut blocks = BlockRegistry::new();
-        blocks.load_vanilla();
         let (recipes, crafting_catalog, crafting_executor) =
             addons.recipes(&items, &blocks, |catalog| {
                 crate::crafting::unlocks::compile(catalog, &items)
@@ -540,8 +547,9 @@ impl GameServer {
         world_template.available_entities =
             Arc::new(entities.to_available_entity_identifiers_packet());
         let block_ids = config.block_network_ids;
-        world_template.creative_content =
-            Arc::new(Self::build_creative_content(&items, &blocks, block_ids));
+        let mut creative = Self::build_creative_content(&items, &blocks, block_ids);
+        addons.show(&mut creative, &items, &blocks, block_ids);
+        world_template.creative_content = Arc::new(creative);
         world_template.start_game_template.block_properties = blocks.to_block_properties();
         world_template
             .start_game_template
@@ -619,7 +627,11 @@ impl GameServer {
         ecs.world_mut().insert_resource(dimension::Home);
         ecs.world_mut()
             .insert_resource(ParkedWorlds::new(runs, Self::build_world));
-        let chunks = ChunkManager::new(config.world);
+        let mut chunks = ChunkManager::new(config.world);
+        let blocks = &ecs.world().resource::<types::BlockRegistryResource>().0;
+        if blocks.has_added() {
+            chunks.set_added_blocks(Arc::clone(blocks));
+        }
         Self::install_dimension(&mut ecs, home, rules, chunks, &config);
 
         info!("Registries loaded");

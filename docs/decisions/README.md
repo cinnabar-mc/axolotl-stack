@@ -117,5 +117,6 @@ documents and still appear in code comments and research docs; the table maps th
 | [0143](0143-name-a-bundles-container-by-its-stack-id.md) | Keep a bundle's items in its own data and name its container by the stack ID | 2026-12-25 | proposed | |
 | [0138](0138-count-a-row-as-finished-only-when-it-was-checked.md) | Count a parity row as finished only when it was checked, and let a row prove that it needs no recording | 2026-12-25 | proposed | |
 | [0151](0151-let-each-chunk-finish-its-block-work-before-the-next.md) | Let each chunk finish its block work before the next one starts, in one order all kinds of work share | 2026-12-25 | proposed | |
+| [0152](0152-number-the-blocks-of-packs-beside-the-vanilla-palette.md) | Number the blocks of packs beside the vanilla palette, and keep what no pack defines | 2026-12-25 | proposed | |
 
 Proposed records await the owner's approval; their work is an open OpenSpec change anyone can pick up.
