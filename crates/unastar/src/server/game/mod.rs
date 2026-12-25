@@ -15,6 +15,7 @@ pub(crate) mod boots;
 pub(crate) mod bubbles;
 #[cfg(test)]
 pub(crate) mod capture_replay;
+pub(crate) mod chunk_work;
 mod chunks;
 pub(crate) mod client_packets;
 #[cfg(test)]
@@ -44,6 +45,7 @@ pub(crate) mod golem_statue;
 mod golems;
 pub(crate) mod growth;
 pub mod hunger;
+pub(crate) mod idle;
 mod inventory;
 pub mod item_use;
 mod items;
@@ -151,6 +153,7 @@ use crate::entity::systems::{
     tick_fire, tick_item_despawn, tick_item_pickup_delay, tick_physics, tick_projectile_lifetime,
 };
 use crate::network::SessionId;
+use crate::registry::addons::Addons;
 use crate::registry::{BiomeRegistry, BlockRegistry, EntityRegistry, ItemRegistry};
 use crate::server::broadcast::{
     EntityGrid, broadcast_block_updates, cleanup_despawned_entities, sync_actor_viewers,
@@ -163,6 +166,7 @@ use crate::world::ecs::{
     ColumnLoads, LastPublisherState, PlayerDespawnedEvent, PlayerSpawnedEvent, StreamStats,
     on_block_changed, register_chunk_systems,
 };
+use unastar_data::spawn_rules::SpawnRuleFile;
 
 // Re-export public types
 pub use super::config::ServerConfig;
@@ -468,35 +472,52 @@ fn restore_items(
     ))
 }
 
+/// Whether the stations' rules can be compiled for these items: asked before
+/// a server takes the items of a pack.
+pub(crate) fn check_station_rules(items: &ItemRegistry) -> Result<(), String> {
+    inventory::stations::StationRules::compile(items)
+        .map(|_| ())
+        .map_err(|error| error.to_string())
+}
+
 impl GameServer {
     pub fn new() -> Self {
         Self::with_config(ServerConfig::default())
     }
 
     pub fn with_config(config: ServerConfig) -> Self {
-        let mut items = ItemRegistry::new();
-        items.load_vanilla();
-        let items = Arc::new(items);
-        let recipes = unastar_data::recipes::RecipeRegistry::vanilla()
-            .expect("embedded vanilla recipes compile against the item registry");
-        let definitions = crate::registry::entity::ActorDefinitionRegistry::vanilla();
-        let actor_properties =
-            crate::entity::definition::properties::ActorPropertyRegistry::compile(&definitions)
-                .expect("vanilla actor property schemas and measured wire kinds");
-        let mobs =
-            crate::entity::mob::MobRegistry::compile(&definitions, &actor_properties, &items)
-                .expect("vanilla mob component kinds and families");
+        Self::with_addons(config, Addons::default())
+    }
+
+    /// A server whose data are the vanilla ones with `addons` laid over them.
+    pub fn with_addons(config: ServerConfig, mut addons: Addons) -> Self {
+        let tables = addons.tables();
+        let items = Arc::new(addons.items(check_station_rules));
+        let (definitions, actor_properties, mobs) = addons.mobs(&items, tables);
         let mut entities = EntityRegistry::new();
         entities.load_vanilla(&definitions);
+        let new_entities = Addons::list_actors(&mut entities, &definitions);
+        let new_items: Vec<String> = items
+            .iter()
+            .map(|item| item.identifier())
+            .filter(|name| unastar_data::items::get(name).is_none())
+            .map(str::to_owned)
+            .collect();
+        let command_names = crate::command::CommandRegistry::with_names(&new_items, &new_entities);
         let mut biomes = BiomeRegistry::new();
         biomes.load_vanilla();
         let mut blocks = BlockRegistry::new();
         blocks.load_vanilla();
-        let crafting_catalog = crate::crafting::CraftingCatalog::new(&recipes, &items, &blocks)
-            .expect("vanilla crafting advertisement compiles");
-        let crafting_executor =
-            crate::crafting::execution::CraftingExecutor::new(&crafting_catalog, &items)
-                .expect("advertised vanilla grid recipes compile for execution");
+        let (recipes, crafting_catalog, crafting_executor) =
+            addons.recipes(&items, &blocks, |catalog| {
+                crate::crafting::unlocks::compile(catalog, &items)
+                    .map(|_| ())
+                    .map_err(|error| error.to_string())
+            });
+        let spawn_rules = addons.spawn_rules();
+        for problem in addons.problems() {
+            warn!("Behaviour pack: {problem}");
+        }
 
         let mut world_template = WorldTemplate::default();
         world_template.start_game_template.position = Vec3 {
@@ -552,6 +573,7 @@ impl GameServer {
 
         // What belongs to the server and not to one dimension
         // (`dimension::scope` lists it all).
+        ecs.world_mut().insert_resource(tables);
         ecs.world_mut().insert_resource(definitions);
         ecs.world_mut().insert_resource(actor_properties);
         ecs.world_mut().insert_resource(mobs);
@@ -576,8 +598,7 @@ impl GameServer {
         ecs.world_mut().init_resource::<OnlinePlayers>();
         ecs.world_mut()
             .init_resource::<crate::world::clock::ClockSync>();
-        ecs.world_mut()
-            .init_resource::<crate::command::CommandRegistry>();
+        ecs.world_mut().insert_resource(command_names);
         ecs.world_mut().insert_resource(ItemEntityIdCounter(100000));
         ecs.world_mut()
             .insert_resource(types::RecipeRegistryResource(Arc::new(recipes)));
@@ -595,7 +616,7 @@ impl GameServer {
             crate::server::connect::spawn_to_dvec3(&world_template.start_game_template.position),
         )
         .expect("vanilla player definition");
-        Self::install_rules(&mut ecs, items, blocks);
+        Self::install_rules(&mut ecs, items, blocks, &spawn_rules);
 
         // A server configured to run another dimension runs only that one.
         let rules = if home == Dimension::Overworld {
@@ -672,7 +693,6 @@ impl GameServer {
             .init_resource::<bevy_ecs::message::Messages<crate::entity::mob::state::MateRequest>>();
         ecs.world_mut()
             .init_resource::<crate::entity::EntityRandom>();
-        ecs.world_mut().init_resource::<falling::GravityChecks>();
         ecs.world_mut().insert_resource(EntityGrid::default());
 
         // Per-domain packet queues and event buffers
@@ -724,7 +744,7 @@ impl GameServer {
         maps::install_dimension(ecs.world_mut());
         power::install(ecs.world_mut());
         redstone::install(ecs.world_mut());
-        scheduled::install(ecs.world_mut());
+        chunk_work::install(ecs.world_mut());
         ecs.world_mut().add_observer(waits::take_up);
         ecs.world_mut()
             .init_resource::<crate::world::weather::lightning::RodPulses>();
@@ -1085,23 +1105,32 @@ impl GameServer {
                 .before(tick_block_breaking)
                 .before(plugins::process_plugin_actions),
         );
-        // Falling blocks: land the ones physics stopped this tick, then start
-        // new ones whose gravity check is due (exclusive: they edit chunks).
+        // The work of the blocks, before the entities and after what players and
+        // commands did (exclusive: edits chunks): what is due, then the chunks one
+        // after the other.
         ecs.schedule_mut().add_systems(
             (
-                falling::land_falling_blocks,
-                falling::process_gravity_checks,
+                containers::begin_tick,
+                utility::begin_tick,
+                chunk_work::tick_chunks,
             )
                 .chain()
+                .after(PacketApplySet)
+                .before(PhysicsSet),
+        );
+        // Falling blocks: land the ones physics stopped this tick (exclusive: edits
+        // chunks).
+        ecs.schedule_mut().add_systems(
+            falling::land_falling_blocks
                 .in_set(EntityLogicSet)
                 .after(despawn_dead)
                 .before(tick_block_breaking),
         );
-        // Furnaces, hoppers and container viewers (exclusive: edits chunks).
+        // Hoppers of minecarts and container viewers (exclusive: edits chunks).
         ecs.schedule_mut().add_systems(
-            containers::tick_block_containers
+            containers::end_tick
                 .in_set(EntityLogicSet)
-                .after(falling::process_gravity_checks)
+                .after(falling::land_falling_blocks)
                 .before(tick_block_breaking),
         );
         // Trades that cannot go on, and traders that earned their next tier
@@ -1138,7 +1167,7 @@ impl GameServer {
         ecs.schedule_mut().add_systems(
             inventory::stations::close_lost_stations
                 .in_set(EntityLogicSet)
-                .after(containers::tick_block_containers),
+                .after(containers::end_tick),
         );
         // Jukeboxes: ticks playing and the actor data changed last tick.
         ecs.schedule_mut()
@@ -1162,16 +1191,15 @@ impl GameServer {
             (vibration::emit_movement, vibration::tick)
                 .chain()
                 .in_set(EntityLogicSet)
-                .after(utility::tick)
-                .before(block_use::tick_scheduled_blocks),
+                .after(utility::end_tick)
+                .before(block_update::stepped::step_on_blocks),
         );
-        // Campfires cooking, composters, lecterns and bells (exclusive: edits
-        // chunks), before the circuit sees what they power.
+        // What changed on campfires, lecterns and the like is shown (exclusive).
         ecs.schedule_mut().add_systems(
-            utility::tick
+            utility::end_tick
                 .in_set(EntityLogicSet)
-                .after(containers::tick_block_containers)
-                .before(block_use::tick_scheduled_blocks),
+                .after(containers::end_tick)
+                .before(tick_block_breaking),
         );
         // What follows a finished search of the world (exclusive).
         ecs.schedule_mut().add_systems(
@@ -1181,45 +1209,30 @@ impl GameServer {
         );
         // Held maps, and the maps players see (exclusive: reads chunks).
         ecs.schedule_mut()
-            .add_systems(maps::tick.in_set(EntityLogicSet).after(utility::tick));
-        // Pressed buttons popping back up (exclusive: edits chunks).
-        ecs.schedule_mut().add_systems(
-            block_use::tick_scheduled_blocks
-                .in_set(EntityLogicSet)
-                .after(containers::tick_block_containers)
-                .before(tick_block_breaking),
-        );
-        // Liquids, after the scheduled block changes (exclusive: edits chunks).
-        ecs.schedule_mut().add_systems(
-            liquids::tick_liquids
-                .in_set(EntityLogicSet)
-                .after(block_use::tick_scheduled_blocks)
-                .before(tick_block_breaking),
-        );
-        // The blocks actors stand on, then redstone, after this tick's other
-        // block changes, then random block ticks (exclusive: edit chunks).
+            .add_systems(maps::tick.in_set(EntityLogicSet).after(utility::end_tick));
+        // The blocks actors stand on, then the circuit decides what it does in the
+        // next tick, after this tick's other block changes (exclusive: edit chunks).
         ecs.schedule_mut().add_systems(
             (
                 block_update::stepped::step_on_blocks,
                 boots::walk,
                 redstone::press_plates,
-                redstone::tick_redstone,
+                redstone::decide,
                 crate::entity::mob::armor_stand::tick,
                 redstone::push_actors,
                 // Stored commands, after the circuit that sets them off.
                 operator_blocks::tick,
-                random_ticks::tick_random_blocks,
             )
                 .chain()
                 .in_set(EntityLogicSet)
-                .after(liquids::tick_liquids)
+                .after(utility::end_tick)
                 .before(tick_block_breaking),
         );
         // Paintings whose wall changed, after this tick's block changes.
         ecs.schedule_mut().add_systems(
             crate::entity::painting::drop_unheld
                 .in_set(EntityLogicSet)
-                .after(random_ticks::tick_random_blocks)
+                .after(operator_blocks::tick)
                 .before(tick_block_breaking),
         );
         // The mobs' effect step, mob fall damage, contact damage, condition damage,
@@ -1372,7 +1385,7 @@ impl GameServer {
         ecs.schedule_mut().add_systems(
             power::tick_power_blocks
                 .in_set(EntityLogicSet)
-                .after(random_ticks::tick_random_blocks)
+                .after(operator_blocks::tick)
                 .before(tick_block_breaking),
         );
         // Ravagers break the plants in their way.
@@ -1497,7 +1510,7 @@ impl GameServer {
                 .in_set(EntityLogicSet)
                 .after(crate::world::clock::tick_world_clock)
                 .after(plugins::process_plugin_actions)
-                .after(block_use::tick_scheduled_blocks)
+                .after(chunk_work::tick_chunks)
                 .before(tick_block_breaking),
         );
         // The weather changes before anything asks for it, once a tick for the
@@ -1524,7 +1537,7 @@ impl GameServer {
             )
                 .chain()
                 .in_set(EntityLogicSet)
-                .after(random_ticks::tick_random_blocks)
+                .after(operator_blocks::tick)
                 .before(tick_block_breaking),
         );
         // The world clock advances before anything reads the time of day, once
@@ -1572,6 +1585,8 @@ impl GameServer {
         ecs.schedule_mut()
             .add_systems(crate::protection::violations::settle_violations.in_set(NetworkSendSet));
         ecs.schedule_mut()
+            .add_systems(idle::kick_idle_players.in_set(NetworkSendSet));
+        ecs.schedule_mut()
             .add_systems(join::preload::end_waits.in_set(NetworkSendSet));
         ecs.schedule_mut()
             .add_systems(cleanup_despawned_entities.in_set(CleanupSet));
@@ -1584,7 +1599,12 @@ impl GameServer {
     }
 
     /// The item and block registries, and the rules compiled from them.
-    fn install_rules(ecs: &mut UnastarEcs, items: Arc<ItemRegistry>, blocks: BlockRegistry) {
+    fn install_rules(
+        ecs: &mut UnastarEcs,
+        items: Arc<ItemRegistry>,
+        blocks: BlockRegistry,
+        spawn_rules: &[SpawnRuleFile],
+    ) {
         ecs.world_mut().insert_resource(
             books::BookItems::resolve(&items).expect("vanilla book and quill and written book"),
         );
@@ -1618,7 +1638,7 @@ impl GameServer {
             )));
         ecs.world_mut()
             .insert_resource(types::BlockRegistryResource(Arc::new(blocks)));
-        crate::entity::spawning::install(ecs.world_mut());
+        crate::entity::spawning::install(ecs.world_mut(), spawn_rules);
         crate::crafting::unlocks::install(ecs.world_mut());
         crate::entity::player_life::sleep::install(ecs.world_mut())
             .expect("vanilla beds and monster family");

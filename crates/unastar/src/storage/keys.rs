@@ -17,6 +17,7 @@ pub const KEY_ENTITY_DATA: &[u8] = b"actorprefix";
 
 /// The structures of a chunk as BDS saves them (`super::bds_structures`).
 pub const KEY_BDS_STRUCTURES: u8 = b'w'; // 0x77
+
 /// The hash of a chunk's metadata, which every chunk saved by BDS has and none of
 /// ours.
 pub const KEY_METADATA_HASH: u8 = b'?'; // 0x3f
@@ -46,6 +47,11 @@ pub fn chunk_key(pos: ChunkPos, dim: i32, suffix: &[u8]) -> Vec<u8> {
     let mut key = chunk_index(pos, dim);
     key.extend_from_slice(suffix);
     key
+}
+
+/// Build the key of BDS's record of a chunk's structures.
+pub fn bds_structures_key(pos: ChunkPos, dim: i32) -> Vec<u8> {
+    chunk_key(pos, dim, &[KEY_BDS_STRUCTURES])
 }
 
 /// Build the version key for a chunk.

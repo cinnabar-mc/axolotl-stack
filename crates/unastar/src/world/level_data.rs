@@ -248,7 +248,7 @@ pub fn new_world(config: &crate::server::ServerConfig) -> NewWorld {
         WorldGenerator::Java { seed } | WorldGenerator::Bedrock { seed } => (1, seed),
     };
     NewWorld {
-        level_name: "default".into(),
+        level_name: config.level_name.clone(),
         seed,
         generator,
         game_type: match config.default_gamemode {

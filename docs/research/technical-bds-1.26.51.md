@@ -14,12 +14,12 @@ the first tick in which each saw a change; a change lies between the last that m
 
 1. The script callback (where the probe reads).
 2. Console commands and what players sent: clicks, breaks, drops [`order_player`].
-3. **The chunks, one after the other.** Each chunk does all of its own work before the next one starts
-   [`order`, `order_redstone`, `order_ticks`]:
+3. **The chunks, one after the other.** Each chunk does all of its own work before the next one starts,
+   as in [`order`, `order_redstone`, `order_ticks`]:
    1. random ticks;
    2. repeating command blocks;
-   3. scheduled ticks: sand looking down, water, coral;
-   4. block actors: hoppers, furnaces, pistons starting and landing;
+   3. scheduled ticks: sand looking down, water, coral, fire;
+   4. block actors: hoppers, furnaces, campfires, pistons starting and landing;
    5. what the last circuit update decided: dust, repeaters, comparators, lamps, rails, trapdoors, dispensers, lit TNT.
 4. Entities: movement, landing sand, items onto plates, TNT going off.
 5. **The circuit update**, every second tick: it reads its inputs here. What it decides is carried out in step 3 of the next
@@ -36,17 +36,40 @@ only from a piston starting a tick after its power arrives.
 changes; in between it stays the same [`chunks_player`: five orders in 80 ticks, each kept for 20]. In ticking areas without
 a player the order is fixed: by z, then x, except in one tick of every 20, which has another order [`chunks`].
 
-**Order of the block actors in a chunk**: random, drawn anew at least every 10 ticks (R1).
+**Order of the block actors in a chunk**: random, drawn anew at least every 10 ticks (R1). **Pistons and hoppers share this one order**
+[`order_rest`, `shared`: a chest over a hopper gets one item about the tick in which a piston carries the chest off; the hopper has it
+when its turn came first]. In the one tick in which both are due the hopper came first 80 times of 160 (five sessions, other cells
+each time); an item that is there a turn earlier goes to the hopper every time (48 of 48 a session), one a tick later never.
+
+**Scheduled ticks that are due in one tick: the one scheduled earlier goes first**, always [`order_rest`, 16 of 16]. Coral (which waits 45 ticks) dies in the
+very tick in which water (which waits 5) comes beside it; a tick earlier the water saves it. Water that wants into the cell of sand that lost its
+ground in that tick still finds the sand, and flows five ticks after it has left. For works with a fixed wait this is the same as an order by kind, the
+longest wait first; the two cannot be told apart. A block set beside living coral starts its 45 ticks anew.
+
+**Campfires take part in the random order of the block actors** [`order_campfire`: a piston breaks the fire in the very tick its food is done]: the food
+came off first 16 times of 30. It comes off 599 ticks after the click that laid it shows in the inventory, always.
+
+**Fire has its turn with the scheduled ticks.** Of eight instruments the command blocks of its own chunk see a new age a tick later, those of the next
+chunk, the carts and the tick function in the same tick [`order_fire`, all seven ages in two sessions]. Against a piston it comes first [`order_burn`: wool set
+beside a fire in the tick a piston starts to carry it off]: it burned before the piston in 154 cells of 944 (four sessions); if fire always came first,
+the rate of the ticks before would give 182 ± 12, by chance 91 ± 9.
+
+- **A fire's first turn is in the tick it is lit**, the next ones every **(30 to 39) / `randomTickSpeed` ticks, rounded up** [`fire_ages_3`: 10, 11, 12 and 13 ticks,
+  13, 48, 54 and 57 times]. At speed 10 every 3 or 4 ticks, at 100 every tick, **at speed 0 never**, though `doFireTick` is on (two sessions at 0 and 1).
+- In a turn it ages by one with a chance of one in three (the first turn: 105 of 320). On grass and stone it goes out with the step after age 3, on netherrack it
+  never ages.
+
+Ours (`fire/mod.rs`): the first turn after 30 to 39 ticks, and the random tick speed is not looked at.
+
+**A record** goes from the jukebox into the hopper below 1,442 ticks after a hopper put it in ("11", 71 seconds), 16 of 16; the comparator beside reads it
+until then [`order_rest`, `jukebox`].
 
 **Order of the entities.** Newest first, whatever chunk they are in [`entities`]. Making, killing or moving others within the area
 keeps it. When one leaves the area by `/tp`, the order changes to one grouped by chunk, oldest first within each, and making a
 new entity brings the first order back. Both runs agree tick by tick, but no rule was found that covers all of it.
 
-Ours: entities first, then falling blocks, containers, scheduled ticks, liquids, redstone and random ticks last, each over the
-whole world (`server/game/mod.rs`). Three things a machine notices: a chunk's block work must be complete before the next
-chunk's; scheduled ticks and liquids come before containers and pistons; random ticks come first. The liquids draw a new
-chunk order every tick ([0051](../decisions/0051-tick-liquids-per-chunk-in-a-random-chunk-order.md)); BDS keeps one for 20
-ticks, so whether water crosses a border a tick early is the same for a whole second at a time.
+Ours: the same order (`server/game/chunk_work.rs`, decision 0151). Fire still runs over the whole world after the entities, stored commands
+after the circuit, and the order of the entities is our own.
 
 ## L2. The edge of the simulation distance
 
@@ -116,8 +139,8 @@ Ours: ticking areas load and tick without a player as well; no test compares the
 ## L6. Random ticks
 
 Per chunk and tick BDS picks **`randomtickspeed` × floor(2.5 × (n + 1))** random blocks, where `n` is the index of the highest
-sub-chunk that holds a block (0 is y -64 to -49). The picks spread evenly over the height from the bottom to that sub-chunk
-[`random_ticks`, ten heights, 1,000 ticks at speed 40 on bare farmland, which dries by one a pick]:
+sub-chunk that holds a block (0 is y -64 to -49). The picks spread evenly over the height from the bottom to that sub-chunk,
+as in [`random_ticks`, ten heights, 1,000 ticks at speed 40 on bare farmland, which dries by one a pick]:
 
 | Highest sub-chunk | 0 | 1 | 2 | 3 | 4 | 5 | 7 | 10 | 15 | 22 |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -263,8 +286,8 @@ All from [`hoppers`], every tick read.
 - A **hopper minecart** pulls one item every 2 ticks (four times a hopper's rate) from the chest above, and a hopper below it
   empties it at the usual 8 ticks.
 
-Ours: hoppers with an 8-tick cooldown and one turn for both are there (`containers/tests.rs`). A hopper minecart takes one every other tick, as here. Not compared yet: the even tick, the
-random winner of two hoppers, and a cooldown that runs on under power.
+Ours: the same clock, cooldown and random order (`chunk_work/tests/machines.rs`, four of the scenes). A hopper minecart takes one every
+other tick, as here. Not compared yet: two hoppers under one double chest, and a cooldown that runs on under power.
 
 ## Villagers (for #175)
 
@@ -522,7 +545,7 @@ With the back turned the shield does nothing: 12 damage, the ordinary push of 0.
 
 ### A raid
 
-[`raid_normal`: a village of three beds, three villagers and a bell on flat ground, a player who gets Bad Omen in it and
+[`raid_normal`, `raid_easy`, `raid_hard`: a village of three beds, three villagers and a bell on flat ground, a player who gets Bad Omen in it and
 kills every wave 200 ticks after it came; no zombie or golem near]
 
 | Tick (normal) | What |
@@ -541,11 +564,33 @@ kills every wave 200 ticks after it came; no zombie or golem near]
 | 45 later, for 600 ticks | the villagers come out and let off fireworks, one every 10 to 60 ticks among three |
 
 - A wave appears together, 52 to 72 blocks from the bell, each raider on a block of its own up to nine blocks from the others, on the ground.
-- **The waves** (normal, five of them, the same in both sessions and as in #204): 4 pillagers; 3 pillagers and 2 vindicators; 3 pillagers and a ravager; 3 pillagers and 3
-  witches; 4 vindicators, an evoker, a ravager and a ravager with a pillager on it.
+- **The waves**, the same in both sessions of each difficulty and as in #204: 4 pillagers; 3 pillagers and 2 vindicators; 3 pillagers and a ravager;
+  3 pillagers and 3 witches; 4 vindicators, an evoker, a ravager and a ravager with a pillager on it; 5 pillagers, 2 vindicators and an evoker;
+  6 vindicators, 2 evokers, a witch, a ravager with a pillager and one with an evoker on it. **Easy has the first three, normal five, hard all seven**, at the
+  same ticks.
 - Two sessions agree in every raider and within one tick in every step; where a wave comes and when the bell rings differ.
 
 Ours: the same in waves, times, places, bell, bar and villagers (`mob/raid/`).
+
+### Who joins a raid, a raid without players, and a restart
+
+- **Raiders that were summoned beside a raid can join it, and then the next wave waits for them** [`raid_join`: a vindicator, a pillager, a ravager and a witch
+  that cannot move stand 14 blocks from the bell from the first wave on]. Waves 2, 3 and 4 come on time although they stand there, and the bar does not
+  count them. During wave 4 they are counted in, with their health on both sides of the bar (174 of 324), and wave 5 waits until they are dead. A zombie, and
+  a vindicator 70 blocks from the bell, never count. Both sessions alike.
+  **What makes them join is not known.** It is not the time: three that stood there for up to 3,000 ticks never joined while the raiders of the wave were 60
+  blocks away. It is not one distance to a raider of the wave either: frozen ones joined when one came from 11 to 7 blocks near, those of wave 4 with
+  the nearest at 17 to 22, but not in wave 1 with one at 20. Free ones that attack joined within 30 to 190 ticks. One raider of the wave 12
+  blocks from the bell did not bring in three that stood 22 blocks from it (single sessions of `raids.js`, modes `guests` and `near`, not committed).
+- **Without a player near the raid stands still** [`raid_away`: 600 blocks off for 1,200 ticks during wave 2, two sessions]: the five raiders are where they were,
+  the bar goes on when the player is back, and the next waves come as always. The bar is not taken away meanwhile: it is just not sent.
+- **A raid is saved** [`raid_restart`: the server stops during wave 2]. After the start the same raiders are there, the bar is full again within ten ticks,
+  waves 3, 4 and 5 follow at their usual times, then the victory and Hero of the Village.
+- **The horn sounds again every 600 ticks** while a wave lives, from the place of one of its raiders.
+- **A lost raid** (one session): when the last villager is dead the bar reads `%raid.name - %raid.defeat` for 600 ticks and keeps standing at the health the raiders have
+  left.
+
+Ours (#204): nobody joins, a raid is not saved, the horn sounds once a wave, and the bar of a lost raid stands at 0 for 200 ticks.
 
 ### A bell without a raid
 
@@ -594,5 +639,27 @@ Ours: the same (`server/game/power/`).
 
 - **It freezes a square, not a circle**: every water block at the height of its feet within 2 blocks and one a level on both axes, 7 by 7 at level I and 9 by 9 at level II, each time it
   enters a new block, on the ground beside the water too. Boots without it freeze nothing.
-- The two sessions agree in every square; the tick a row freezes in moves by one with the client's inputs. With the random tick speed at 0 the ice neither
-  ages nor melts, by day, by night or under a roof.
+- The two sessions agree in every square; the tick a row freezes in moves by one with the client's inputs.
+
+**How the ice melts** [`melting_1`, `melting_20`, `melting_night`: a field of 11 by 11 and 36 single blocks, two sessions each]
+
+- It takes four steps (three cracks, then water). **Every step takes 20 to 40 ticks, the first one too**, at `randomTickSpeed` 1. Single blocks are water after 90 to 148
+  ticks, the last block of a field after 185 to 245.
+- **The wait is divided by the random tick speed**, as a fire's is: at speed 20 single blocks are gone in 8 ticks and the field in 14 to 19; at speed 0 it never
+  melts (one session of 600 ticks).
+- **It needs light**: under the sky at noon and under sea lanterns, day or night, it melts; under a stone roof, and under the sky at midnight, nothing changes in
+  600 to 3,000 ticks.
+- Ice with fewer frosted neighbours goes faster: a block without any cracks at every step, in a field about half of them at the first (the edge, and one in three of
+  the others). When a block melts it takes lonely neighbours along, whatever their stage.
+
+Ours (#211): the same rules, but the first step waits 60 to 120 ticks, and the random tick speed is not looked at.
+
+### Light from the side
+
+[`side_light`: a hall of stone, 21 deep, open at one end, at noon; openings 1, 2 and 4 high, 1 and 7 wide, all alike, two sessions]
+
+- The sky light falls by one a block: 14 in the first block under the roof, 0 from the 15th on. A daylight detector gives this very number.
+- **Wheat grows in the first six blocks (14 to 9), never deeper.** It stands everywhere.
+- A red mushroom pops off in the first two (14 and 13) and stands from 12 on.
+
+Ours (#211) spreads it alike.

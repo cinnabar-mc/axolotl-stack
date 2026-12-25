@@ -38,7 +38,7 @@ export const scenarios = shifts('reach', trials, LENGTH, (c) => c.fill([-1, 0, -
     }
     const down = Math.max(EYE - high, 0);
     c.far = Math.sqrt(distance ** 2 - down ** 2) + wide / 2;
-    c.one = c.dimension.spawnEntity(`minecraft:${kind}`, c.at([0.5, 0, 0.5 + c.far]));
+    c.one = c.dimension.spawnEntity(`minecraft:${kind}`, c.at([0.5, kind === 'minecart' ? 0.36 : 0, 0.5 + c.far]));
     if (kind !== 'minecart') c.one.addEffect('slowness', 20000, { amplifier: 255, showParticles: false });
     aim(c, player, { yaw: 0, pitch: Math.round((Math.atan2(EYE - high / 2, c.far) * 180) / Math.PI) });
   }

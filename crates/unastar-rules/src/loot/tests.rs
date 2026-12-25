@@ -836,3 +836,25 @@ fn an_unknown_potion_rejects_the_table_naming_it() {
     .unwrap_err();
     assert!(error.message.contains("lemonade"), "{error}");
 }
+
+/// Pools in pools multiply: three levels of 1,000 rolls are a billion.
+#[test]
+fn a_table_that_multiplies_ends_with_an_error() {
+    let mut entry = json!({"type": "item", "name": "addon:leaf"});
+    for _ in 0..2 {
+        entry = json!({"type": "item", "name": "addon:link",
+            "pools": [{"rolls": 1000, "entries": [entry]}]});
+    }
+    let table = pool_table(json!({"rolls": 1000, "entries": [entry]}));
+    assert_eq!(
+        evaluate(&table, &Context::default()),
+        Err(LootError::TooManyRolls)
+    );
+    // Nor does one roll fill the memory with items.
+    let many = pool_table(json!({"rolls": 1, "entries": [{
+        "type": "item", "name": "addon:prize",
+        "functions": [{"function": "set_count", "count": 2_000_000_000}]
+    }]}));
+    let drops = evaluate(&many, &Context::default()).unwrap();
+    assert_eq!(drops[0].count, 4096);
+}

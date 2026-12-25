@@ -76,6 +76,7 @@ use crate::server::game::effects::SentVisibleEffects;
 use crate::server::game::elytra::GlideTicks;
 use crate::server::game::forms::OpenForms;
 use crate::server::game::hunger::FoodTimer;
+use crate::server::game::idle::LastActive;
 use crate::server::game::item_use::fishing::CastHook;
 use crate::server::game::item_use::{ItemUsing, shield::SneakTicks};
 use crate::server::game::join::preload::WaitsForAreas;
@@ -137,6 +138,7 @@ carried! {
     given_access: GivenAccess,
     relay_budget: RelayBudget,
     kicked: Kicked,
+    last_active: LastActive,
     malformed_input: MalformedInput,
     input_pace: InputPace,
     violations: Violations,

@@ -6,6 +6,8 @@
 # Notes:
 # - `[[spawn_rules]]` rules are evaluated top-to-bottom. The first rule that produces
 #   a spawn location wins.
+# - A `server.properties` of BDS in the working directory is read too: it sets what
+#   this file does not. docs/guides/server-properties.md lists its keys.
 # - `previous_position = true` uses `players.data_dir` to load a per-player file.
 #   If a player has never joined before (or has no UUID), it falls back.
 
@@ -34,6 +36,17 @@ difficulty = "easy"
 # the render distance it asks for, up to this (BDS `view-distance`).
 max_chunk_radius = 16
 
+# The world's name: its folder is `worlds/<level_name>` (BDS `level-name`).
+level_name = "default"
+
+# Chunks around every player in which mobs move, crops grow and so on, 4 to 12
+# (BDS `tick-distance`, 4 there).
+tick_distance = 6
+
+# Kick players who did nothing for this many minutes (BDS `player-idle-timeout`,
+# 30 there). 0 lets them stay.
+player_idle_timeout = 0
+
 # Authentication settings
 # Xbox Live authentication. Set to false for offline/cracked clients.
 online_mode = true
@@ -41,12 +54,19 @@ online_mode = true
 allow_legacy_auth = true
 # Enable encryption handshake. Set to false for debugging.
 encryption_enabled = true
-# Require clients to accept advertised resource packs.
+# Require clients to accept the world's resource packs, which are listed in
+# `worlds/<level_name>/world_resource_packs.json` as on BDS (docs/guides/packs.md).
 require_resource_packs = false
+# Tell clients to use their next best graphics instead of Vibrant Visuals.
+disable_client_vibrant_visuals = false
 # Deflate level (1-9) of outgoing packets. Terrain is most of the traffic:
 # level 4 streams a stored radius-12 view about 20% sooner than level 7 on
 # loopback (load_bench); raise it to save bandwidth on slow links.
 compression_level = 4
+# "zlib" or "snappy", which has no levels, costs less time and sends more bytes.
+compression_algorithm = "zlib"
+# Batches with fewer bytes are sent as they are (BDS `compression-threshold`).
+compression_threshold = 1
 # Block state numbering on the wire: "hashed" (each state's FNV-1a NBT hash,
 # what BDS advertises) or "sequential" (canonical palette ordinal).
 block_network_ids = "hashed"
@@ -97,7 +117,7 @@ mode = "infinite"
 # max_z = 64
 
 [world.generator]
-# kinds: "super_flat" | "void_spawn_platform" | "java" | "bedrock" (edition-style kinds require seed)
+# kinds: "super_flat" | "void_spawn_platform" | "java" | "bedrock" (the last two have a seed)
 # "bedrock" needs --features bedrock-worldgen and UNASTAR_BDS_DIR at build time.
 kind = "java"
 seed = 12345

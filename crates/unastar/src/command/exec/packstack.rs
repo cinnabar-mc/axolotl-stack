@@ -9,11 +9,29 @@
 //! appears once, with its first version. Every pack in both stacks is
 //! vanilla, so `exclude-vanilla` answers `No packs found`.
 //!
-//! unastar lists BDS's stacks ([`unastar_data::pack_stack`]): the packs it
-//! loads itself are not listed.
+//! unastar lists BDS's stacks ([`unastar_data::pack_stack`]) below the packs of
+//! its world ([`ActivePacks`]), which are the ones `exclude-vanilla` leaves.
+//! That they come first is [INFERENCE]: the captured server had none, and its
+//! stacks list what overrides first.
 
 use crate::command::prelude::*;
 use unastar_data::pack_stack::Pack;
+
+/// A pack of the world.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ActivePack {
+    /// As its manifest has it: often a translation key.
+    pub name: String,
+    pub uuid: String,
+    pub version: String,
+}
+
+/// The packs the world adds to the vanilla ones, topmost first.
+#[derive(bevy_ecs::prelude::Resource, Debug, Clone, Default)]
+pub struct ActivePacks {
+    /// The resource packs, which every client is offered.
+    pub client: Vec<ActivePack>,
+}
 
 arg_enum! {
     /// Captured `stackType`.
@@ -33,20 +51,30 @@ overloads! {
     }
 }
 
-pub fn run(_ctx: &mut CommandContext<'_>, args: PackStackArgs) -> CommandResult {
+pub fn run(ctx: &mut CommandContext<'_>, args: PackStackArgs) -> CommandResult {
     let PackStackArgs::List {
         stack,
         verbose,
         exclude_vanilla,
     } = args;
-    if exclude_vanilla.is_some() {
+    let own: Vec<Pack> = match stack {
+        StackType::Server => Vec::new(),
+        StackType::Client => ctx
+            .world
+            .get_resource::<ActivePacks>()
+            .map(|active| active.client.iter().map(resources).collect())
+            .unwrap_or_default(),
+    };
+    if exclude_vanilla.is_some() && own.is_empty() {
         return success!("No packs found");
     }
     let stacks = unastar_data::pack_stack::vanilla();
-    let packs = match stack {
+    let vanilla: &[Pack] = match stack {
+        _ if exclude_vanilla.is_some() => &[],
         StackType::Server => &stacks.server,
         StackType::Client => &stacks.client,
     };
+    let packs = own.iter().chain(vanilla);
     let mut output = CommandOutput::default();
     if verbose.is_some() {
         for pack in packs {
@@ -63,6 +91,16 @@ pub fn run(_ctx: &mut CommandContext<'_>, args: PackStackArgs) -> CommandResult 
         }
     }
     Ok(output)
+}
+
+/// How the list writes a resource pack of the world.
+fn resources(pack: &ActivePack) -> Pack {
+    Pack {
+        name: pack.name.clone(),
+        uuid: pack.uuid.clone(),
+        kind: "Resources".into(),
+        version: pack.version.clone(),
+    }
 }
 
 fn verbose_line(pack: &Pack) -> String {
@@ -101,5 +139,33 @@ mod tests {
             assert_eq!(output.messages, captured_player(command), "{command}");
             assert_eq!(output.success_count, output.messages.len() as u32);
         }
+    }
+
+    #[test]
+    fn packs_of_the_world_are_listed_above_the_vanilla_ones() {
+        let mut probe = Probe::new();
+        let lines = |probe: &mut Probe, command: &str| -> Vec<String> {
+            let output = execute(probe.h.world(), CommandSource::server(), command);
+            output
+                .messages
+                .iter()
+                .map(|line| line.key.clone())
+                .collect()
+        };
+        let vanilla = lines(&mut probe, "packstack client");
+        probe.h.world().insert_resource(super::ActivePacks {
+            client: vec![super::ActivePack {
+                name: "Ours".into(),
+                uuid: "11111111-1111-4111-8111-111111111111".into(),
+                version: "1.2.3".into(),
+            }],
+        });
+        let ours = vec!["Ours (1.2.3)\n".to_owned()];
+        let with_ours = lines(&mut probe, "packstack client");
+        assert_eq!(with_ours, [ours.clone(), vanilla].concat());
+        let only = lines(&mut probe, "packstack client exclude-vanilla");
+        assert_eq!(only, ours);
+        let server = lines(&mut probe, "packstack server exclude-vanilla");
+        assert_eq!(server, ["No packs found"]);
     }
 }

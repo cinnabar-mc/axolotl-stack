@@ -359,6 +359,11 @@ impl MobArchetype {
             .unwrap_or(identifier);
         let actor_type = ActorType::from_name(runtime_identifier)
             .ok_or_else(|| ArchetypeError::NotNativeActor(runtime_identifier.to_owned()))?;
+        // An actor of a pack has the attributes of the native class it names.
+        let measured = match ActorType::from_name(identifier) {
+            Some(_) => identifier,
+            None => runtime_identifier,
+        };
         let projectile_name = ActorComponent::Projectile.name();
         let projectile =
             source.components.contains_key(projectile_name) || FREE_ACTORS.contains(&actor_type);
@@ -368,7 +373,7 @@ impl MobArchetype {
         if !projectile
             && vehicle.is_none()
             && !IMPLEMENTED_NON_LIVING.contains(&actor_type)
-            && observation(identifier).is_some_and(|observed| observed.attributes.is_empty())
+            && observation(measured).is_some_and(|observed| observed.attributes.is_empty())
         {
             return Err(ArchetypeError::NotLiving(identifier.to_owned()));
         }
@@ -393,7 +398,7 @@ impl MobArchetype {
             QueryRegistry::vanilla(),
             &mut bindings,
         )?;
-        let (attributes, attribute_seed) = match attribute_seed(identifier) {
+        let (attributes, attribute_seed) = match attribute_seed(measured) {
             // Every projectile and other actor without health BDS 1.26.51 was
             // seen to spawn carries no attributes, so one not seen yet needs
             // no observation (decision 0094).

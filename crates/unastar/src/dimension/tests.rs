@@ -68,7 +68,9 @@ pub(super) fn server() -> GameServer {
     })
 }
 
-/// A player joins in `dimension`, sees the platform and heard of its join.
+/// A player joins in `dimension`, sees the platform with the columns around it and
+/// heard of its join. What is drawn at random from then on does not depend on how
+/// long they took to load.
 pub(super) fn join(server: &mut GameServer, session: u64, dimension: Dimension) -> Joined {
     join_as(server, session, dimension, None)
 }
@@ -82,10 +84,11 @@ fn join_as(
 ) -> Joined {
     let (outbound_tx, rx) = tokio::sync::mpsc::channel(1 << 16);
     let ground = HOME.floor().as_ivec3() - IVec3::Y;
+    let near: Vec<IVec3> = (-1..=1)
+        .flat_map(|x| (-1..=1).map(move |z| ground + IVec3::new(x, 0, z) * 16))
+        .collect();
     let entity = server
         .in_dimension(dimension, |server| {
-            let world = server.ecs.world_mut();
-            world.insert_resource(EntityRandom::seeded(session));
             let entity = server
                 .spawn_player(PlayerSpawnData {
                     session_id: session,
@@ -99,8 +102,10 @@ fn join_as(
                     chunk_radius: 2,
                 })
                 .expect("valid player spawn");
-            tick_until_loaded(server, &[ground], GameServer::tick);
-            tick_until_viewed(server, entity, &[ground], GameServer::tick);
+            tick_until_loaded(server, &near, GameServer::tick);
+            tick_until_viewed(server, entity, &near, GameServer::tick);
+            let world = server.ecs.world_mut();
+            world.insert_resource(EntityRandom::seeded(session));
             entity
         })
         .expect("the server runs it");

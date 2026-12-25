@@ -22,7 +22,7 @@ const WIDE = { boat: 2, iron_golem: 2, minecart: 1 };
 const put = (c, thing, y) => {
   if (thing === 'item') return void c.drop([0, y, 0], 'wooden_sword');
   if (thing === 'falling block') return void c.set([0, y, 0], 'sand');
-  c.dimension.spawnEntity(`minecraft:${thing}`, { x: c.origin.x + 0.5, y: c.origin.y + y + 0.1, z: c.origin.z + 0.5 });
+  c.dimension.spawnEntity(`minecraft:${thing}`, { x: c.origin.x + 0.5, y: c.origin.y + y + (thing.includes('minecart') ? 0.46 : 0.1), z: c.origin.z + 0.5 });
 };
 for (const thing of THINGS)
   for (const [where, floor, y] of [['up, from the bottom', 'soul_sand', 1], ['down, from the top', 'magma', HIGH - 1], ['still water, from the bottom', 'dirt', 1]]) {
