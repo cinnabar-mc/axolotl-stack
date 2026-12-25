@@ -2504,7 +2504,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - the golem rule and what golems and trades do to a standing, as in docs/research/mob-runtime-constants.md: `mobs.villages`
 - the hook is removed more than 32 blocks from its owner and 1,200 ticks after it stuck in a block: `player.fishing`
 - the hook stays out while its owner sleeps: `player.fishing`
-- the job sites of farmers, librarians, leatherworkers and weaponsmiths weigh 5 in the saved village: `mobs.villages`
+- the job sites of librarians, leatherworkers and weaponsmiths weigh 5 in the saved village: `mobs.villages`
 - the legacy numbers of new blocks (from 10,000, in the order of their names) and of their items; how states, traits, light, friction and names stand in a definition: `platform.addons`
 - the lift of a catch is measured at one distance (3.4 blocks): `player.fishing`
 - the map recipes of the cartography table (UUIDs and what each makes: public reference): an empty map copies, paper zooms out, a glass pane locks, a compass marks players: `crafting.stonecutter_loom_cartography`

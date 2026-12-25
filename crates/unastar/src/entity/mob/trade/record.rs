@@ -8,7 +8,7 @@
 //! | `TradeTablePath` | String | the table the offers were drawn from |
 //! | `LowTierCuredDiscount`, `HighTierCuredDiscount` | Int | what cures left on it, negative |
 //! | `NearbyCuredDiscount`, `NearbyCuredDiscountTimeStamp`, `Riches` | Int | not used here: as it was read, else 0 |
-//! | `HasResupplied` | Byte | not used here: as it was read, else 1 once the villager has worked |
+//! | `HasResupplied` | Byte | only while the villager may resupply (`minecraft:trade_resupply`), and not used here: as it was read, else 1 once it has worked |
 //!
 //! A recipe holds `buyA`, `buyB` (left out for one item) and `sell`, item
 //! compounds as equipment has them; `buyCountA` and `buyCountB`, the counts
@@ -73,12 +73,12 @@ const UNUSED: [&str; 4] = [
 #[component(storage = "SparseSet")]
 pub struct Unused([Option<NBTTag>; UNUSED.len()]);
 
-/// The value of `UNUSED[index]` of a trader that did not come with one: a villager
-/// has resupplied once it has worked at its job site, before that it has no such tag.
-fn unused(index: usize, worked: bool) -> Option<NBTTag> {
+/// The value of `UNUSED[index]` of a trader that did not come with one: whether a
+/// villager has resupplied since it may (`minecraft:trade_resupply`).
+fn unused(index: usize, worked: bool) -> NBTTag {
     match index {
-        0 => worked.then_some(NBTTag::Byte(tag::Byte(1))),
-        _ => Some(int(0)),
+        0 => NBTTag::Byte(tag::Byte(u8::from(worked))),
+        _ => int(0),
     }
 }
 
@@ -187,9 +187,14 @@ pub fn save(world: &World, mob: Entity) -> Vec<(&'static str, NBTTag)> {
     if name == OFFERS {
         let read = world.get::<Unused>(mob);
         let worked = world.get::<LastWorked>(mob).is_some();
-        out.extend(UNUSED.into_iter().enumerate().filter_map(|(index, name)| {
+        let resupplies = world
+            .get::<DefinitionState>(mob)
+            .is_some_and(|state| state.has_actor_component(ActorComponent::TradeResupply));
+        let tags = UNUSED.into_iter().enumerate();
+        let tags = tags.filter(|(index, _)| *index != 0 || resupplies);
+        out.extend(tags.map(|(index, name)| {
             let read = read.and_then(|read| read.0[index].clone());
-            Some((name, read.or_else(|| unused(index, worked))?))
+            (name, read.unwrap_or_else(|| unused(index, worked)))
         }));
     }
     out

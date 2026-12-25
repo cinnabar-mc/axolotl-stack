@@ -29,8 +29,8 @@
 //! are loaded without it ([`drop_missing`]).
 //!
 //! Provisional: `PDTick` is 0, as in a village BDS has not loaded from disk, where it is
-//! some 1,200 ticks ahead; and the weights of the farmer's, librarian's, leatherworker's
-//! and weaponsmith's job sites.
+//! some 1,200 ticks ahead; and the weights of the librarian's, leatherworker's and
+//! weaponsmith's job sites.
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
@@ -66,7 +66,7 @@ pub const NOWHERE: &str = "00000000-0000-0000-0000-000000000000";
 /// How far a dweller may have walked since its place was noted, sideways: the look
 /// before was some 100 ticks ago.
 const STRAYED: i32 = 16;
-/// A job site as BDS saves those of nine trades.
+/// A job site as BDS saves those of ten trades.
 const SITE_RADIUS: f32 = 2.0;
 const SITE_WEIGHT: i64 = 5;
 const BED_RADIUS: f32 = 0.75;
@@ -242,6 +242,7 @@ pub fn weight_of(trade: &str) -> i64 {
         "cleric" => 8,
         "cartographer" => 6,
         "fisherman" | "mason" | "shepherd" => 3,
+        "farmer" => 1,
         _ => SITE_WEIGHT,
     }
 }
