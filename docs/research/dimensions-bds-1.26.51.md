@@ -406,7 +406,7 @@ in 307 s of 17 s pieces with every mob removed between them:
 - **Distance** from the player, level: 11 to 44 blocks for those that do not teleport; none was seen farther out.
 - The rates between removals are higher than those left alone: the population limits work in the Nether as well.
 
-Open: caps with a full Overworld, fortresses, zombified piglins from portals.
+Fortresses, portals and the monster cap: see the end of this page.
 
 ## Q19: dimensions without players (`idle`)
 
@@ -723,3 +723,25 @@ Summoned on a floor in the End, normal difficulty, a player 7 blocks away.
 - **Shut it has armour, open it has none**: 2 damage cost 0.48 while it was shut (what 20 points of armour leave) and 2.0 while it was open.
 - **Colour**: events `minecraft:turn_<colour>`; it is the actor's variant (data 2), 15 for white down to 0 for black (red 1, blue 4, purple 5, lime 10), 16 without a colour.
 - **Drop**: the loot table gave a shell 21 times in 40.
+
+## Q18: spawning in a fortress and out of portals (`fortress`, `piglins`)
+
+**A fortress** in a soul sand valley (`/locate` says (64, 816)), one creative player in a glass cell on its bricks at (41, 70, 826), normal difficulty: three minutes left alone, then ten times 17 s with every
+mob removed before. The block is the first one under the mob as it appears:
+
+| | On nether brick, left alone / removed | Beside it, left alone / removed |
+|---|---|---|
+| wither skeleton | 5 / 16 | 0 / 3 |
+| blaze | 5 / 16 | 3 / 0 |
+| skeleton | 9 / 19 | 36 / 105 |
+| zombified piglin | 7 / 9 | 2 / 2 |
+| magma cube (with the parts of split ones) | 3 / 9 | 1 / 26 |
+| ghast, enderman, strider | 1 / 0 | 23 / 45 |
+
+So the fortress's own mobs come on its bricks and very nearly only there, next to the biome's. They came in groups of 1 to 3 (wither skeletons, blazes), zombified piglins alone, **all 32 to 42 blocks away** on the level,
+though about 110 of the 510 open brick floor blocks within 44 lay nearer; skeletons, ghasts and endermen of the biome came from 8 blocks on. Not explained: the near floor is a bridge's top at y 69 to 73, most of the far
+one lies at y 66 and 67. The fortress's blaze spawner was 70 blocks away and played no part.
+
+**Zombified piglins out of portals: none.** Sixteen lit portals of 21 x 21 in the Overworld, a player 30 blocks above them, `doMobSpawning` on, daylight: on hard 40 s at `randomTickSpeed` 1000 (about 1.4 million random ticks on
+portal blocks) and 40 s at 1, the same on easy and peaceful at 1000, then every portal put out and lit again 25 times. Farm animals and slimes appeared, not one piglin; all
+sixteen were still lit at the end. So a random tick of a portal block does nothing here. What makes them come on Bedrock, if anything does on BDS, is not known.
