@@ -127,7 +127,9 @@ impl PieceRandom for Pieces {
 /// of its 39,131 blocks this way. A city's rotation has a random of its own.
 /// The fortress at (288, -240) has BDS's 147 pieces, spawners, chests and rubble.
 /// A bastion's random goes on with its rotation and its kind, so it starts as
-/// BDS's do. How BDS joins the further pieces is not known: they follow Java.
+/// BDS's do; the biome at the corner of its chunk decides whether one stands there
+/// (all 137 answers of `/locate`). How BDS joins the further pieces is not known:
+/// they follow Java.
 pub(super) fn structure(seed: i64, set: &str, x: i32, z: i32) -> Option<Placed> {
     let (mut quarter_turns, mut first) = (0, 0);
     let (structure, random) = match set {
@@ -160,6 +162,7 @@ pub(super) fn structure(seed: i64, set: &str, x: i32, z: i32) -> Option<Placed> 
         random: Box::new(Pieces(random)),
         quarter_turns,
         first,
+        biome_at_corner: structure == "minecraft:bastion_remnant",
     })
 }
 

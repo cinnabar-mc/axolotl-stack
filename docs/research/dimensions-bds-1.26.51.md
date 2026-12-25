@@ -749,7 +749,7 @@ remnants, 92 ruined portals of the Nether and 33 end cities**. Every question wi
   therefore what the command says, not proof that nothing else stands there.
 - **How it searches**: in square rings of cells of the structure's grid (30, 25 and 20 chunks) around the cell it is asked in, each
   ring by x and then by z, and the first start is the answer. A fortress is searched for in the same way by chunks. All 548 answers
-  come out so (`locate_answers_as_bds`).
+  come out so (`locate_answers_as_bds`), with a bastion only where the biome at the corner of its chunk allows one.
 - The answer names the place as `is at block -480, (y?), -864 (537 blocks away)`.
 - A structure of another dimension is not looked for: `No valid structure found within a reasonable distance` for a fortress asked for in the Overworld or the End, and
   for a village or a stronghold in the Nether.

@@ -591,7 +591,7 @@ fn the_nether_and_the_end_follow_the_overworld() {
     };
     for (generator, others) in [
         (Generator::Java { seed: 42 }, Generator::Java { seed: 42 }),
-        (Generator::bedrock(42), Generator::Java { seed: 42 }),
+        (Generator::bedrock(42), Generator::bedrock(42)),
         (Generator::SuperFlat, Generator::Java { seed: 0 }),
         (void, void),
     ] {
@@ -652,10 +652,6 @@ fn the_nether_and_the_end_have_tables_of_their_own() {
             "[world.the_end]\nbounds = { mode = 'rect', min_x = 1, max_x = 0, min_z = 0, max_z = 0 }",
             "world.the_end.bounds",
         ),
-        (
-            "[world.nether]\ngenerator = { kind = 'bedrock', seed = 1 }",
-            "world.nether.generator",
-        ),
     ] {
         match load(tables) {
             Err(ConfigError::Validation(message)) => {
@@ -664,4 +660,7 @@ fn the_nether_and_the_end_have_tables_of_their_own() {
             other => panic!("{tables}: {other:?}"),
         }
     }
+    // The Bedrock-style ones need their build, as in the Overworld.
+    let bedrock = load("[world.nether]\ngenerator = { kind = 'bedrock', seed = 1 }");
+    assert_eq!(bedrock.is_ok(), cfg!(feature = "bedrock-worldgen"));
 }

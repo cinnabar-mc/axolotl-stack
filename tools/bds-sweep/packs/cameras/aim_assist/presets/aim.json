@@ -1,0 +1,8 @@
+{
+  "format_version": "1.21.120",
+  "minecraft:aim_assist_preset": {
+    "identifier": "things:aim",
+    "default_item_settings": "things:pigs",
+    "hand_settings": "things:pigs"
+  }
+}

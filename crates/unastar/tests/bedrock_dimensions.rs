@@ -642,21 +642,23 @@ fn a_fortress_and_the_bastions_ratchet_against_bds() {
             alike > 70_000 && other < alike / 50,
             "{alike} alike, {other} not"
         );
-        // Their start is BDS's, the pieces joined to it are not: the limits hold what is alike.
+        // Their start is BDS's, the pieces joined to it are not: the limits hold what is
+        // alike. Since the pieces with mobs have BDS's size they join otherwise.
+        let mut worse = Vec::new();
         for (kind, least, most) in [
-            ("housing", 6_681, 13_844),
-            ("hoglin_stable", 7_770, 15_081),
-            ("treasure", 25_398, 30_008),
+            ("housing", 6_799, 12_098),
+            ("hoglin_stable", 7_818, 10_502),
+            ("treasure", 24_830, 30_424),
             ("bridge", 15_713, 6_958),
         ] {
             print!("{kind}: ");
             let (alike, other) = compare_building(&nether, &format!("bastion_{kind}"), |name| {
                 name.contains("polished_blackstone") || ["chest", "gold_block"].contains(&name)
             });
-            assert!(
-                alike >= least && other <= most,
-                "{kind}: {alike} alike, {other} not"
-            );
+            if alike < least || other > most {
+                worse.push((kind, alike, other));
+            }
         }
+        assert!(worse.is_empty(), "alike and not: {worse:?}");
     });
 }

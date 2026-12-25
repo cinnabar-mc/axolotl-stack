@@ -17,8 +17,6 @@
 //! - **Biomes**: the nearest climate point of a quart (4 x 4 blocks), then the
 //!   Voronoi zoom of old Java worlds from quarts to blocks. That is what makes
 //!   the borders ragged.
-//!
-//! **unmeasured**: how seeds beyond 32 bits fold into the random's seed.
 
 use std::simd::f64x4;
 

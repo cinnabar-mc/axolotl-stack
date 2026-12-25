@@ -86,11 +86,25 @@ impl CommandSchema {
     /// blocks of packs too. Their full names only: whether BDS also lists them without
     /// the namespace is not measured. The syntax is kept for the rest of the
     /// process, as the vanilla one is.
-    pub fn with_names(items: &[String], entities: &[String], blocks: &[String]) -> Self {
-        if items.is_empty() && entities.is_empty() && blocks.is_empty() {
+    pub fn with_names(
+        items: &[String],
+        entities: &[String],
+        blocks: &[String],
+        cameras: &[String],
+    ) -> Self {
+        if [items, entities, blocks, cameras]
+            .iter()
+            .all(|names| names.is_empty())
+        {
             return Self::vanilla();
         }
         let mut syntax = unastar_data::commands::vanilla().clone();
+        let presets = syntax
+            .soft_enums
+            .iter_mut()
+            .find(|known| known.name == "CameraPresets");
+        let presets = presets.expect("a captured soft enum");
+        presets.values.extend(cameras.iter().cloned());
         for (list, names) in [
             ("Item", items),
             ("Block", blocks),

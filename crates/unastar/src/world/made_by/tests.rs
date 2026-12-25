@@ -35,6 +35,7 @@ impl Saved {
         self
     }
 
+    #[cfg(feature = "bedrock-worldgen")]
     async fn saved_by_bds(self) -> Self {
         let record = (BIOMES_OF_BDS_KEY.to_vec(), b"any".to_vec());
         let put = self.records.save_level_records(vec![record], Vec::new());
