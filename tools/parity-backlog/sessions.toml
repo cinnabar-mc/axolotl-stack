@@ -379,7 +379,7 @@ ask = [
   "^blocks:minecraft:(small_dripleaf_block|open_eyeblossom|closed_eyeblossom|mangrove_propagule|grass_block|grass_path) \\|",
   "^blocks:minecraft:(allow|deny|border_block|slime|honey_block|web|powder_snow|torch|soul_torch|copper_torch) \\|",
   "^blocks:minecraft:(mob_spawner|bubble_column|structure_void|stonecutter) \\|", "^blocks:minecraft:\\w*copper_door \\|",
-  "^blocks:minecraft:(oak|birch|cherry)_sapling \\| .*bee nest",
+  "^blocks:minecraft:poplar_sapling \\|", "^blocks:minecraft:(oak|birch|cherry)_sapling \\| .*bee nest",
   "^blocks:minecraft:(bed|straw_bed|flowing_lava|flowing_water) \\|",
   "^systems:world\\.random_ticks \\| (a huge randomtickspeed|leaves and farmland beside)",
   "^systems:world\\.block_updates \\|",
