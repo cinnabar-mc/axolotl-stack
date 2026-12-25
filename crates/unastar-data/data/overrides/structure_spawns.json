@@ -1,7 +1,7 @@
 {
  "source": {
   "form": "Spawn rules in the packs' own format, for what BDS spawns inside a generated structure and no pack names.",
-  "minecraft:fortress": "BDS 1.26.51, docs/research/dimensions-bds-1.26.51.md Q18: on nether brick inside the fortress, next to what the biome spawns; blazes and wither skeletons in groups of 1 to 3, zombified piglins alone, every one 32 blocks from the player or farther. The weights are Java Edition's (Minecraft Wiki, 'Nether Fortress'), which the 82 counted mobs fit; the herds of skeletons and magma cubes are not measured."
+  "minecraft:fortress": "BDS 1.26.51, docs/research/dimensions-bds-1.26.51.md, 'Where a fortress's mobs come': on a floor of nether brick or netherrack with a fortress's record, 993 herds of blazes, wither skeletons, magma cubes and skeletons were of 2 (68%) or 3 and as frequent as one another and as single zombified piglins; none came nearer than 24 blocks."
  },
  "structures": {
   "minecraft:fortress": [
@@ -15,20 +15,19 @@
      "conditions": [
       {
        "minecraft:spawns_underground": {},
-       "minecraft:spawns_on_block_filter": "minecraft:nether_brick",
        "minecraft:difficulty_filter": {
         "min": "easy",
         "max": "hard"
        },
        "minecraft:distance_filter": {
-        "min": 32,
+        "min": 24,
         "max": 128
        },
        "minecraft:weight": {
         "default": 10
        },
        "minecraft:herd": {
-        "min_size": 1,
+        "min_size": 2,
         "max_size": 3
        }
       }
@@ -45,20 +44,19 @@
      "conditions": [
       {
        "minecraft:spawns_underground": {},
-       "minecraft:spawns_on_block_filter": "minecraft:nether_brick",
        "minecraft:difficulty_filter": {
         "min": "easy",
         "max": "hard"
        },
        "minecraft:distance_filter": {
-        "min": 32,
+        "min": 24,
         "max": 128
        },
        "minecraft:weight": {
-        "default": 8
+        "default": 10
        },
        "minecraft:herd": {
-        "min_size": 1,
+        "min_size": 2,
         "max_size": 3
        }
       }
@@ -75,17 +73,16 @@
      "conditions": [
       {
        "minecraft:spawns_underground": {},
-       "minecraft:spawns_on_block_filter": "minecraft:nether_brick",
        "minecraft:difficulty_filter": {
         "min": "easy",
         "max": "hard"
        },
        "minecraft:distance_filter": {
-        "min": 32,
+        "min": 24,
         "max": 128
        },
        "minecraft:weight": {
-        "default": 5
+        "default": 10
        },
        "minecraft:herd": {
         "min_size": 1,
@@ -105,20 +102,19 @@
      "conditions": [
       {
        "minecraft:spawns_underground": {},
-       "minecraft:spawns_on_block_filter": "minecraft:nether_brick",
        "minecraft:difficulty_filter": {
         "min": "easy",
         "max": "hard"
        },
        "minecraft:distance_filter": {
-        "min": 32,
+        "min": 24,
         "max": 128
        },
        "minecraft:weight": {
-        "default": 3
+        "default": 10
        },
        "minecraft:herd": {
-        "min_size": 1,
+        "min_size": 2,
         "max_size": 3
        }
       }
@@ -135,20 +131,19 @@
      "conditions": [
       {
        "minecraft:spawns_underground": {},
-       "minecraft:spawns_on_block_filter": "minecraft:nether_brick",
        "minecraft:difficulty_filter": {
         "min": "easy",
         "max": "hard"
        },
        "minecraft:distance_filter": {
-        "min": 32,
+        "min": 24,
         "max": 128
        },
        "minecraft:weight": {
-        "default": 2
+        "default": 10
        },
        "minecraft:herd": {
-        "min_size": 1,
+        "min_size": 2,
         "max_size": 3
        }
       }

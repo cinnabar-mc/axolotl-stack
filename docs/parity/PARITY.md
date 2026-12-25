@@ -278,7 +278,6 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a flight to a point farther off is refused unless the point is nearer home than the bee: `minecraft:bee/home`
 - a flyer slows down where it is going and holds its place there: `minecraft:allay/flying_speed`, `minecraft:allay/movement.hover`, `minecraft:bee/flying_speed`, `minecraft:bee/movement.hover`, `minecraft:happy_ghast/movement.hover`, `minecraft:parrot/movement.fly`
 - a foal's stat lies around its parents' mean, spread by their difference and 0.3 of the range (Java Edition): `minecraft:donkey/offspring`, `minecraft:horse/offspring`
-- a fortress's kinds are drawn by Java Edition's weights (10, 8, 5, 3, 2), as often as the biome's, 32 blocks or farther from the player: `minecraft:blaze/spawn_rules`, `minecraft:wither_skeleton/spawn_rules`
 - a fox falls 5 blocks unhurt (Minecraft Wiki): `minecraft:fox/behavior.stalk_and_pounce_on_target`
 - a full jump with the forward key held adds a push of 0.4 blocks a tick ahead (Java Edition): `minecraft:donkey/can_power_jump`, `minecraft:horse/can_power_jump`, `minecraft:mule/can_power_jump`, `minecraft:skeleton_horse/can_power_jump`, `minecraft:zombie_horse/can_power_jump`
 - a golem belongs to the village it stands in until it is 16 blocks outside it: `minecraft:iron_golem/dweller`

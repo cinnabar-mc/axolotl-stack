@@ -761,7 +761,7 @@ While a hold lasts, a warning SHALL be logged every 5 minutes. When 4096 chunks 
 Evidence: crates/unastar/src/server/autosave.rs (`Autosave::watch_hold`, `MAX_WAITING_CHUNKS`), crates/unastar/src/server/autosave/tests.rs (`a_forgotten_hold_is_reported_and_ends_before_memory_does`)
 
 ### Requirement: A chunk keeps the structures it was generated with
-A chunk SHALL carry the names and boxes of the generated structures that reach into it, saved beside it in a record BDS ignores: under a key of its own in LevelDB, at the end of the entry in BlazeDB. A record MUST be bounded when read (32 structures, 255 pieces each, boxes within 512 blocks of the chunk). One that is missing or unreadable MUST NOT fail the load: the generator is asked instead, on the thread that loads. Learning them MUST NOT mark a chunk for saving.
+A chunk SHALL carry the names and boxes of the generated structures that reach into it, saved beside it. A record MUST be bounded when read (32 structures, 255 pieces each, boxes within 512 blocks of the chunk). One that is missing or unreadable MUST NOT fail the load: the generator is asked instead, on the thread that loads. Learning them MUST NOT mark a chunk for saving.
 
 #### Scenario: A chunk of an older world
 - **WHEN** a chunk without the record is loaded
@@ -772,6 +772,19 @@ A chunk SHALL carry the names and boxes of the generated structures that reach i
 - **THEN** the chunk loads and the generator's answer is used
 
 Evidence: crates/unastar/src/world/known_structures.rs, crates/unastar/src/storage/leveldb_world.rs, crates/unastar/src/storage/blazedb.rs, crates/unastar/src/world/generator/pipeline.rs (`complete`)
+
+### Requirement: BDS finds the structures of our chunks
+In LevelDB, the structures of the kinds seen in BDS's own record (tag 119) SHALL be saved in that record as BDS lays it out, cut to the chunk, and the other kinds in a record of ours that BDS ignores. No structure SHALL be written to both; where both name one, BDS's counts. BDS's record MUST keep its bytes when what the chunk knows is what it says. In BlazeDB, all are at the end of the chunk's entry.
+
+#### Scenario: A fortress of ours
+- **WHEN** a chunk our generator made with a fortress and a mineshaft is saved in LevelDB
+- **THEN** BDS's record names the fortress, ours the mineshaft, and loading the chunk gives both
+
+#### Scenario: BDS changed its record
+- **WHEN** BDS took a structure out of its record
+- **THEN** the chunk does not know it any more
+
+Evidence: crates/unastar/src/storage/bds_structures.rs, crates/unastar/src/storage/leveldb_world.rs
 
 ### Requirement: A chunk BDS made has the structures BDS saved
 A chunk of a LevelDB world with no record of ours that BDS saved SHALL have the structures of BDS's own record (tag 119), bounded when read, or none when that is missing or unreadable. They MUST NOT be guessed from the seed, as another generator made the chunk. BDS's record MUST stay as it is when the chunk is saved.
