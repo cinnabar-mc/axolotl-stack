@@ -18,7 +18,6 @@ For the `scenarios` job on the 6-block grid (up to 64 cells a wave):
 For the `spawn_watch` job (`sweep.py light-spawn`): every monster that spawns
 around the still player on a floor whose every cell has the same block light
 (a layer of light blocks three over the floor), under a roof and in the open.
-Run it with `--view-distance 10`: the layer reaches 72 blocks.
 """
 
 from __future__ import annotations
@@ -178,7 +177,15 @@ FAMILIES = {'light_crops': light_crops, 'light_grass': light_grass, 'light_emitt
 
 MONSTERS = ['zombie', 'zombie_villager', 'husk', 'skeleton', 'stray', 'bogged', 'creeper', 'spider', 'cave_spider',
             'enderman', 'witch', 'slime', 'phantom', 'drowned', 'parched']
-REACH = 72
+# Chunks round the player's that get the layer: BDS fills (and spawns in) only
+# those within its simulation distance.
+REACH = 6
+
+
+def layer(y: int, block: str) -> list[str]:
+    """One layer of `block`, a command per chunk."""
+    return [f'fill {16 * cx} {y} {16 * cz} {16 * cx + 15} {y} {16 * cz + 15} {block}'
+            for cx in range(-REACH, REACH + 1) for cz in range(-REACH, REACH + 1)]
 
 
 def spawn_items(ticks: int) -> list[dict]:
@@ -187,19 +194,12 @@ def spawn_items(ticks: int) -> list[dict]:
     items = []
     cases = [('roof', None), ('roof', 0), ('roof', 1), ('roof', 2), ('roof', 4), ('roof', 7), ('roof', 8),
              ('open', None), ('open', 0), ('open', 1), ('open', 4), ('open', 7)]
-    span = f'-{REACH} {{y}} -{REACH} {REACH} {{y}} {REACH}'
-    for index, (cover, level) in enumerate(cases):
-        setup = ['difficulty normal', 'time set 18000']
-        cleanup = ['gamerule domobspawning false']
-        if cover == 'roof':
-            setup.append(f'fill {span.format(y=-54)} stone')
-            cleanup.append(f'fill {span.format(y=-54)} air')
-        if level is not None:
-            setup.append(f'fill {span.format(y=-57)} light_block_{level + 3}')
-            cleanup.append(f'fill {span.format(y=-57)} air')
+    for cover, level in cases:
+        fills = layer(-54, 'stone' if cover == 'roof' else 'air')
+        fills += layer(-57, 'air' if level is None else f'light_block_{level + 3}')
         items.append({'key': f'light|{cover}-{"none" if level is None else level}', 'player': [0.5, -60, 0.5, 0],
-                      'setup': [*setup, 'gamerule domobspawning true'], 'cleanup': cleanup, 'ticks': ticks, 'every': 5,
-                      'watch': [f'minecraft:{mob}' for mob in MONSTERS], 'clear': [],
-                      # The first item of either half waits for the chunks.
-                      'settle': 300 if index in (0, 7) else 0})
+                      'fills': fills, 'settle': 100,
+                      'setup': ['difficulty normal', 'time set 18000', 'gamerule domobspawning true'],
+                      'cleanup': ['gamerule domobspawning false'], 'ticks': ticks, 'every': 5,
+                      'watch': [f'minecraft:{mob}' for mob in MONSTERS], 'clear': []})
     return items

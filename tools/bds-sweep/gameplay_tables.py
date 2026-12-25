@@ -250,7 +250,7 @@ LIGHT_METHOD = (
 )
 SPAWN_METHOD = (
     'sweep.py light-spawn (tools/bds-sweep/light.py): the creative player stands still at the origin of the '
-    'superflat world at midnight on normal; a layer of light blocks three blocks over the floor, 145 blocks wide, '
+    'superflat world at midnight on normal; a layer of light blocks three blocks over the floor of every loaded chunk '
     'gives every floor cell the block light `feet` (null: no light blocks; 0: the layer at level 3, its light ending '
     'above the floor), `roof` covers it all with stone seven blocks up; every monster is recorded and removed the '
     'moment it appears.'

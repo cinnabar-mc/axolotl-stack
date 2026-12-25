@@ -1029,8 +1029,11 @@ def spawn_watch(ctx: Context, job: dict):
         if item['key'] in ctx.done:
             continue
         ctx.begin(item)
-        # Until the chunks a wide `setup` fills are loaded.
+        # Until the chunks `fills` names are loaded; those that never are
+        # refuse the command, and nothing spawns there.
         yield int(item.get('settle', 0))
+        filled = sum(ctx.cmd(line) for line in item.get('fills', []))
+        yield 5 if filled else 0
         for line in item.get('setup', []):
             ctx.must(line)
         spot = item['player']
@@ -1054,7 +1057,7 @@ def spawn_watch(ctx: Context, job: dict):
             ctx.cmd(line)
         ctx.record({'key': item['key'], 'spec': {k: item[k] for k in ('player', 'setup', 'ticks', 'every',
                                                                         'watch', 'clear') if k in item},
-                    'first_tick': first_tick, 'spawns': spawns, 'cleared': dict(sorted(cleared.items()))})
+                    'filled': filled, 'first_tick': first_tick, 'spawns': spawns, 'cleared': dict(sorted(cleared.items()))})
         yield 10
 
 

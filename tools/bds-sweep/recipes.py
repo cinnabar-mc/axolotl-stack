@@ -15,7 +15,8 @@ Every item starts with an empty inventory and no unlocked recipe
 - `rules`: one item given under each pair of values of `recipesUnlock` and
   `doLimitedCrafting`, in survival and creative.
 - `off`: items that arrive while `recipesUnlock` is off, then the rule on,
-  then the item moved, given again, or another item given.
+  then the item moved, given again, or another item given; `both`: the same
+  with `doLimitedCrafting` on too.
 - `again`: a recipe taken away while its item is held, then more of the item.
 - `water`: what being in water unlocks, and when.
 """
@@ -69,7 +70,7 @@ def recipe_items(player: str) -> list[dict]:
                     (4, [*locked, *rule, f'gamemode {mode} {player}']), (8, hold(name)), (20, [craft(name)])])
             item(f'craft-{name}-survival-free-{n}', 45, [(4, locked), (8, hold(name)), (20, [craft(name)])])
         item(f'craft-oak_planks-survival-given-{n}', 45, [
-            (4, [*locked, *rule]), (8, hold('oak_planks')), (12, [f'recipe give {player} oak_planks']),
+            (4, [*locked, *rule]), (8, hold('oak_planks')), (12, [f'recipe give {player} minecraft:oak_planks']),
             (20, [craft('oak_planks')])])
         item(f'craft-oak_planks-survival-unlocked-{n}', 45, [
             (4, rule), (8, hold('oak_planks')), (20, [craft('oak_planks')])])
@@ -96,6 +97,18 @@ def recipe_items(player: str) -> list[dict]:
         item(f'tick-tenth_slot-{n}', 24, [(4, fill), (12, give('oak_log'))])
 
         on = 'gamerule recipesunlock true'
+        # With `doLimitedCrafting` on as well: alone, `recipesUnlock` off did
+        # not keep an item from unlocking (`rules`).
+        both = [(4, [*locked, *rule]), (8, give('oak_log'))]
+        item(f'both-then_on-{n}', 40, both + [(16, [on])])
+        item(f'both-then_same_item-{n}', 40, both + [(16, [on]), (28, give('oak_log'))])
+        item(f'both-then_other_item-{n}', 40, both + [(16, [on]), (28, give('bone'))])
+        item(f'both-then_moved-{n}', 40, both + [(16, [on]), (28, [
+            f'replaceitem entity {player} slot.hotbar 0 air', f'replaceitem entity {player} slot.hotbar 4 oak_log 1'])])
+        item(f'both-then_unlimited-{n}', 40, both + [(16, ['gamerule dolimitedcrafting false']),
+                                                     (28, give('bone'))])
+        item(f'both-water-{n}', 40, [(4, [*locked, *rule]), (10, [f'setblock 0 {GROUND} 0 water'])],
+             cleanup=[f'setblock 0 {GROUND} 0 air'])
         early = [(4, locked), (8, give('oak_log'))]
         item(f'off-then_on-{n}', 60, early + [(16, [on])])
         item(f'off-then_same_item-{n}', 60, early + [(16, [on]), (30, give('oak_log'))])
@@ -105,7 +118,7 @@ def recipe_items(player: str) -> list[dict]:
             f'replaceitem entity {player} slot.hotbar 0 air', f'replaceitem entity {player} slot.hotbar 4 oak_log 1'])])
         item(f'off-then_dropped_and_taken-{n}', 90, early + [(16, [on]), (30, [order(player, 'drop hotbar 0 1')])])
 
-        take = [f'recipe take {player} oak_planks']
+        take = [f'recipe take {player} minecraft:oak_planks']
         item(f'again-held-{n}', 40, [(8, give('oak_log')), (16, take)])
         item(f'again-given-{n}', 40, [(8, give('oak_log')), (16, take), (24, give('oak_log'))])
         item(f'again-other-{n}', 40, [(8, give('oak_log')), (16, take), (24, give('bone'))])
@@ -113,7 +126,8 @@ def recipe_items(player: str) -> list[dict]:
                                                  (28, give('oak_log'))])
 
         feet = f'0 {GROUND} 0'
-        dry = [f'fill -8 {GROUND} -8 8 {GROUND + 3} 8 air']
+        # Air alone leaves the water of a waterlogged block behind.
+        dry = [f'fill -8 {GROUND} -8 8 {GROUND + 3} 8 {block}' for block in ('stone', 'air')]
         pit = (0.5, GROUND, 0.5, 0)
         item(f'water-source_at_feet-{n}', 40, [(10, [f'setblock {feet} water'])], pit, dry)
         item(f'water-thin_flow-{n}', 40, [(10, [f'setblock {feet} flowing_water ["liquid_depth"=7]'])], pit, dry)
@@ -121,6 +135,10 @@ def recipe_items(player: str) -> list[dict]:
             (5, [f'setblock {feet} water']),
             (10, [f'setblock {feet} oak_slab ["minecraft:vertical_half"="bottom"]']),
             (15, [f'recipe take {player} *']), (30, [f'tp {player} 0.5 {GROUND}.5 0.5'])], (6.5, GROUND, 0.5, 0), dry)
+        everything = [f'recipe take {player} *']
+        item(f'water-taken_inside-{n}', 40, [(10, [f'setblock {feet} water']), (20, everything)], pit, dry)
+        item(f'water-taken_outside-{n}', 60, [(10, [f'setblock {feet} water']), (20, [f'setblock {feet} air']),
+                                              (28, everything), (40, [f'setblock {feet} water'])], pit, dry)
         item(f'water-dry-{n}', 40, [], pit, dry)
         item(f'water-rule_off-{n}', 40, [(4, locked), (10, [f'setblock {feet} water']), (25, [on])], pit, dry)
         item(f'water-with_item-{n}', 40, [(10, [f'setblock {feet} water', *give('oak_log')])], pit, dry)
