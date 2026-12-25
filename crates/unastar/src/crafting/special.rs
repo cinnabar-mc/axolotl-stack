@@ -10,6 +10,7 @@ use super::fireworks::Fireworks;
 use crate::item::ItemStack;
 use crate::item::pottery::Pottery;
 use crate::registry::ItemRegistry;
+use crate::server::game::Repairs;
 
 const REPAIR: Uuid = uuid!("00000000-0000-0000-0000-000000000001");
 const FIREWORKS: Uuid = uuid!("00000000-0000-0000-0000-000000000002");
@@ -43,6 +44,16 @@ impl Special {
             FIREWORKS => Fireworks::of(packet, items).map(Self::Fireworks),
             POTTERY => Pottery::of(items).map(Self::Pottery),
             _ => Copying::of(uuid, items).map(Self::Copying),
+        }
+    }
+
+    /// What `crafts` crafts make of `grid`; `None` if it is not this recipe's.
+    pub fn make(&self, grid: &[&ItemStack], crafts: u8, repairs: &Repairs) -> Option<Made> {
+        match self {
+            Self::Copying(copying) => copying.copies(grid, crafts),
+            Self::Fireworks(fireworks) => fireworks.make(grid, crafts),
+            Self::Pottery(pottery) => pottery.make(grid, crafts),
+            Self::Repair => repairs.in_grid(grid, crafts),
         }
     }
 }

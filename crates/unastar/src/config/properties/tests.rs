@@ -4,6 +4,7 @@
 use super::*;
 use crate::config::{CompressionAlgorithm, DEFAULT_CONFIG_TOML, UnastarConfig};
 use crate::registry::block::BlockNetworkIds;
+use crate::server::house_rules::{ChatRestriction, HouseRules};
 use crate::world::WorldGenerator;
 
 /// A generator that needs no build-time game files.
@@ -50,7 +51,10 @@ fn each_key_sets_ours() {
          player-idle-timeout=30\r\nmax-threads=1\r\nlevel-name=Bedrock level\r\n\
          default-player-permission-level=visitor\r\ntexturepack-required=true\r\n\
          compression-threshold=256\r\ncompression-algorithm=snappy\r\n\
-         block-network-ids-are-hashes=false\r\ndisable-client-vibrant-visuals=true\r\n",
+         block-network-ids-are-hashes=false\r\ndisable-client-vibrant-visuals=true\r\n\
+         force-gamemode=true\r\nallow-cheats=false\r\nallow-player-joining=false\r\n\
+         chat-restriction=Dropped\r\ndisable-player-interaction=true\r\n\
+         disable-persona=true\r\ndisable-custom-skins=true\r\n",
     )
     .unwrap();
     let file = &config.server;
@@ -80,6 +84,16 @@ fn each_key_sets_ours() {
         server.default_player_permission_level,
         crate::command::exec::PermissionLevel::Visitor
     );
+    let house = HouseRules {
+        force_gamemode: true,
+        allow_cheats: false,
+        chat_restriction: ChatRestriction::Dropped,
+        disable_player_interaction: true,
+        disable_custom_skins: true,
+        disable_persona: true,
+        allow_player_joining: false,
+    };
+    assert_eq!(server.house, house);
 }
 
 #[test]
@@ -126,11 +140,12 @@ fn what_opens_the_server_is_warned_of() {
     assert!(load(VOID, "").unwrap().offline_warning(&path).is_none());
     assert!(report("", "online-mode=false").takes("online-mode"));
     let ours = "[server]\nonline_mode = false\nallow_list = false\nmax_players = 3\n\
-                default_player_permission_level = 'member'\n";
+                default_player_permission_level = 'member'\nchat_restriction = 'none'\n";
     let report = report(
         ours,
         "online-mode=true\nallow-list=true\nmax-players=4\n\
-         default-player-permission-level=visitor\ndifficulty=hard\n",
+         default-player-permission-level=visitor\ndifficulty=hard\n\
+         chat-restriction=Disabled\n",
     );
     assert!(!report.takes("online-mode"));
     let lines = report.lines();
@@ -143,6 +158,7 @@ fn what_opens_the_server_is_warned_of() {
     };
     assert!(alarming("`online-mode` does not count"));
     assert!(alarming("`allow-list` does not count"));
+    assert!(alarming("`chat-restriction` does not count"));
     assert!(alarming("`default-player-permission-level` does not count"));
     assert!(!alarming("`max-players` does not count"));
     assert!(!alarming("`difficulty` sets `difficulty` to \"hard\""));
@@ -173,6 +189,7 @@ fn a_new_unastar_toml_leaves_out_what_the_properties_set() {
             taken: [
                 ("max-players", "max_players", "50"),
                 ("server-port", "bind_address", "127.0.0.1:19140"),
+                ("allow-cheats", "allow_cheats", "true"),
             ]
             .map(|(key, ours, value)| (key.to_owned(), ours.to_owned(), value.to_owned()))
             .to_vec(),
@@ -216,7 +233,7 @@ fn seeds_are_numbers_text_or_drawn() {
 
 #[test]
 fn the_file_bds_ships_loads_and_says_what_has_no_effect() {
-    // Every key there is, with the values of the shipped file that matter.
+    // Every key there is; those the file of BDS 1.26.51 sets have its values.
     let shipped: String = KEYS
         .iter()
         .map(|(key, meaning)| {
@@ -236,6 +253,18 @@ fn the_file_bds_ships_loads_and_says_what_has_no_effect() {
                 ("default-player-permission-level", _) => "member",
                 ("compression-threshold", _) => "1",
                 ("compression-algorithm", _) => "zlib",
+                ("chat-restriction", _) => "None",
+                (
+                    "force-gamemode"
+                    | "allow-cheats"
+                    | "texturepack-required"
+                    | "content-log-console-output-enabled"
+                    | "disable-player-interaction"
+                    | "disable-persona"
+                    | "disable-custom-skins",
+                    _,
+                ) => "false",
+                ("client-side-chunk-generation-enabled", _) => "true",
                 (_, Always(only)) => *only,
                 _ => "true",
             };
@@ -244,10 +273,19 @@ fn the_file_bds_ships_loads_and_says_what_has_no_effect() {
         .collect();
     let config = load(VOID, &shipped).unwrap();
     assert_eq!(config.level_seed, Some(LevelSeed::Drawn));
+    // It forbids cheats, and nothing else ours do not.
+    let house = HouseRules {
+        allow_cheats: false,
+        ..HouseRules::default()
+    };
+    assert_eq!(config.server_config().house, house);
+    assert!(config.server.online_mode && config.server.allow_list);
+    assert!(!config.server.require_resource_packs);
     let report = report(VOID, &shipped);
     assert_eq!(report.unknown, Vec::<String>::new());
     let named = |key: &str| report.without_effect.iter().any(|name| name == key);
     assert!(named("transport") && named("server-portv6"));
+    assert!(named("client-side-chunk-generation-enabled"));
     assert!(!named("force-gamemode") && !named("chat-restriction"));
 }
 
@@ -295,6 +333,8 @@ fn a_value_a_key_cannot_have_stops_the_start() {
         "level-name=a/b",
         "level-name=",
         "server-name=a;b",
+        "chat-restriction=Quiet",
+        "allow-cheats=no",
     ] {
         let (key, _) = line.split_once('=').unwrap();
         match load(VOID, line) {

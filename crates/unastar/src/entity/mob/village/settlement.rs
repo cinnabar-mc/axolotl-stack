@@ -28,6 +28,7 @@
 //! and what is remembered, whatever players build.
 
 use std::collections::{BTreeMap, HashMap};
+use std::sync::Arc;
 
 use bevy_ecs::lifecycle::HookContext;
 use bevy_ecs::prelude::*;
@@ -35,7 +36,8 @@ use bevy_ecs::world::DeferredWorld;
 use glam::IVec3;
 
 use super::census::Census;
-use super::standing::{Aggressor, Standings};
+use super::saved::SavedVillages;
+use super::standing::{Aggressor, Standing, Standings};
 use crate::entity::components::Position;
 use crate::entity::mob::persistence::MobUniqueId;
 use crate::entity::mob::state::Dead;
@@ -69,7 +71,7 @@ impl Bounds {
         }
     }
 
-    fn including(self, place: IVec3) -> Self {
+    pub(super) fn including(self, place: IVec3) -> Self {
         self.union(Self {
             min: place,
             max: place,
@@ -107,6 +109,11 @@ impl Bounds {
         (self.min - other.max)
             .max(other.min - self.max)
             .max(IVec3::ZERO)
+    }
+
+    /// Whether no corner is on the wrong side of the other.
+    pub fn ordered(self) -> bool {
+        self.min.cmple(self.max).all()
     }
 
     /// Whether a village can have these bounds (a saved raid's).
@@ -178,6 +185,15 @@ fn left(mut world: DeferredWorld<'_>, context: HookContext) {
     {
         crate::entity::mob::raid::villager_unloaded(&mut world, member.village, id);
     }
+    // Its village's records keep who unloads, and what the village thinks by then.
+    let id = world.get::<MobUniqueId>(context.entity).map(|id| id.0);
+    if let Some(id) = id {
+        if unloaded.is_some() {
+            super::saved::keep(&mut world, context.entity, id, member.village);
+        } else if let Some(mut saved) = world.get_resource_mut::<SavedVillages>() {
+            saved.forget(id);
+        }
+    }
     let away = unloaded.filter(|_| member.role != Role::Villager);
     let Some(mut villages) = world.get_resource_mut::<Villages>() else {
         return;
@@ -248,6 +264,8 @@ pub struct Village {
     /// Who hurt its villagers a moment ago.
     pub aggressors: Vec<Aggressor>,
     pub census: Census,
+    /// Its records, once it has any.
+    pub(super) record: Option<Arc<str>>,
 }
 
 impl Village {
@@ -438,6 +456,7 @@ impl Villages {
             standings: Standings::default(),
             aggressors: Vec::new(),
             census: Census::default(),
+            record: None,
         };
         self.villages.insert(id, village);
         self.add(id, bed);
@@ -471,8 +490,9 @@ impl Villages {
 
     /// A villager gives `place` up. A village without places goes with the
     /// next [`Self::forget_empty`]: one villager that swaps its only bed for
-    /// another keeps its village.
-    pub(super) fn release(&mut self, place: IVec3) {
+    /// another keeps its village. One that is `unloaded` with its chunk has not given
+    /// the place up: the village stays as large.
+    pub(super) fn release(&mut self, place: IVec3, unloaded: bool) {
         let Some((of, claims)) = self.places.get_mut(&place) else {
             return;
         };
@@ -484,7 +504,65 @@ impl Villages {
         self.places.remove(&place);
         if let Some(village) = of.and_then(|id| self.villages.get_mut(&id)) {
             village.places.retain(|&other| other != place);
+            if !unloaded {
+                village.fit();
+            }
+        }
+    }
+
+    /// The villages that have records, with those.
+    pub(super) fn recorded(&self) -> impl Iterator<Item = (&Arc<str>, &Village)> {
+        let villages = self.villages.values();
+        villages.filter_map(|village| Some((village.record.as_ref()?, village)))
+    }
+
+    /// The village `id` is the one of the records `record`, which have these bounds,
+    /// standings and unloaded golems and cats, unless it or another has records.
+    pub(super) fn recognise(
+        &mut self,
+        id: VillageId,
+        record: &Arc<str>,
+        bounds: Option<Bounds>,
+        standings: Vec<Standing>,
+        away: Vec<(i64, Role)>,
+    ) {
+        if self.recorded().any(|(known, _)| known == record) {
+            return;
+        }
+        let Some(village) = self.villages.get_mut(&id) else {
+            return;
+        };
+        if village.record.is_some() {
+            return;
+        }
+        village.record = Some(record.clone());
+        let whole = bounds.map(|bounds| bounds.union(village.bounds));
+        if let Some(whole) = whole.filter(|whole| whole.plausible()) {
+            village.bounds = whole;
+        }
+        for memory in standings {
+            village.standings.learn(memory);
+        }
+        for (mob, role) in away {
+            if self.away.len() < MAX_AWAY {
+                self.away.insert(mob, Member { village: id, role });
+            }
+        }
+    }
+
+    /// `dwellers` of the village `id` are not coming back, and `places` are all that is
+    /// claimed there, by the ones that are not loaded too.
+    pub(super) fn lose(&mut self, id: VillageId, dwellers: &[i64], places: &[IVec3]) {
+        for dweller in dwellers {
+            self.away.remove(dweller);
+        }
+        if let Some(village) = self.villages.get_mut(&id) {
             village.fit();
+            let held = places.iter().copied();
+            let whole = held.fold(village.bounds, Bounds::including);
+            if whole.plausible() {
+                village.bounds = whole;
+            }
         }
     }
 
@@ -534,7 +612,7 @@ mod tests {
         assert_eq!(settle(&mut villages, bed(64, 64)), None);
         assert_eq!(size(&villages, id), [97, 25, 65]);
         assert_eq!(villages.get(id).unwrap().bounds().centre(), bed(16, 64));
-        villages.release(bed(64, 64));
+        villages.release(bed(64, 64), false);
         assert_eq!(size(&villages, id), [65, 25, 65]);
     }
 
@@ -627,12 +705,12 @@ mod tests {
         for near in [bed(joins + 1, 64), bed(0, 129), bed(0, 140)] {
             assert_eq!(settle(&mut villages, near), None, "{near}");
             assert_eq!(villages.of_place(near), None, "{near}");
-            villages.release(near);
+            villages.release(near, false);
         }
         assert!(settle(&mut villages, bed(0, 141)).is_some(), "53 above");
         let off = joins + 1;
         assert_eq!(settle(&mut villages, bed(off, 64)), None);
-        villages.release(bed(0, 64));
+        villages.release(bed(0, 64), false);
         villages.forget_empty();
         assert!(villages.get(first).is_none());
         let second = villages.found(bed(off, 64)).expect("room now");
@@ -682,12 +760,12 @@ mod tests {
         // A bell two villagers claim.
         villages.claim(bed(5, 64));
         villages.claim(bed(5, 64));
-        villages.release(bed(0, 64));
-        villages.release(bed(5, 64));
+        villages.release(bed(0, 64), false);
+        villages.release(bed(5, 64), false);
         villages.forget_empty();
         assert_eq!(villages.len(), (1, 1));
-        villages.release(bed(5, 64));
-        villages.release(bed(5, 64));
+        villages.release(bed(5, 64), false);
+        villages.release(bed(5, 64), false);
         villages.forget_empty();
         assert_eq!(villages.len(), (0, 0));
         assert!(villages.away.is_empty());
@@ -718,7 +796,7 @@ mod tests {
             }
             assert_eq!(size(&villages, id)[0], MAX_SPAN + 1);
             for x in [0, -64, -96] {
-                villages.release(bed(x * side, 64));
+                villages.release(bed(x * side, 64), false);
             }
             assert_eq!(size(&villages, id), [MAX_SPAN + 1, 25, 65]);
             let bounds = villages.get(id).unwrap().bounds();

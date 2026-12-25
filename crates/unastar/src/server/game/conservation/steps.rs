@@ -714,6 +714,9 @@ impl Writer<'_> {
                 "/execute unless entity @e[name={name}] run {summon}"
             ));
         }
+        if self.shape.reloads {
+            self.store_commands();
+        }
         self.server("/effect @a instant_health 1 10 true");
         self.server("/effect @a hunger 2 100 true");
         self.server("/xp 30L @a");
@@ -731,6 +734,34 @@ impl Writer<'_> {
             }
         }
         self.tick += self.shape.pace;
+    }
+
+    /// Command blocks under the roof that run every few ticks until the next round, in
+    /// the middle of the chunk's turn: they move who and what is there, and change blocks
+    /// that nobody counts: bedrock, which nothing breaks, where there was air. None makes
+    /// or takes an item. Only for our server: BDS sets no
+    /// command by a command.
+    fn store_commands(&mut self) {
+        let (low, high) = all_of(&INSIDE);
+        let roof = GROUND + 9;
+        for x in [low, low + 1, low + 2] {
+            let name = *self.rng.pick(&NAMES);
+            let to = feet(self.floor());
+            let [free, far] = [[low, roof - 2, low], [high, roof - 2, high]].map(block);
+            let command = match self.rng.below(7) {
+                0 => format!("tp {name} {to}"),
+                1 => format!("tp @e[type=item,c=2] {to}"),
+                2 => format!("tp @e[type=chest_minecart,c=1] {to}"),
+                3 => format!("fill {free} {far} bedrock keep"),
+                4 => format!("fill {free} {far} air replace bedrock"),
+                5 => format!(
+                    "execute as {name} at @s run setblock ~ {} ~ bedrock keep",
+                    roof - 2
+                ),
+                _ => "effect @a speed 1 1 true".to_owned(),
+            };
+            self.server(format!("stored {} {command}", block([x, roof, low])));
+        }
     }
 
     /// One step: one to six things at once, half of the time all at one block.

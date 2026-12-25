@@ -1,21 +1,21 @@
 {
- "sessions": {"part 0": 1, "part 1": 1, "part 2": 1},
+ "sessions": {"part 0": 2, "part 1": 2, "part 2": 2},
  "standings": {
-  "1 at a child": {"40 seconds later": [-3]},
-  "1 at a child, the last one deadly": {"40 seconds later": [-2]},
-  "1 at a grown": {"40 seconds later": [-1], "280 seconds later": [-1]},
-  "1 at a grown, the last one deadly": {"40 seconds later": [-2]},
-  "1 at a summoned golem, the last one deadly": {"40 seconds later": [null]},
-  "10 at a grown": {"40 seconds later": [-10], "280 seconds later": [-10]},
+  "1 at a child": {"40 seconds later": [-3, -3]},
+  "1 at a child, the last one deadly": {"40 seconds later": [-2, -2]},
+  "1 at a grown": {"40 seconds later": [-1, -1], "280 seconds later": [-1, -1]},
+  "1 at a grown, the last one deadly": {"40 seconds later": [-2, -2]},
+  "1 at a summoned golem, the last one deadly": {"40 seconds later": [null, null]},
+  "10 at a grown": {"40 seconds later": [-10, -10], "280 seconds later": [-10, -10]},
   "14 at a child": {"40 seconds later": [-30]},
-  "14 at a grown": {"280 seconds later": [-14]},
-  "15 at a grown": {"40 seconds later": [-15], "280 seconds later": [-15]},
-  "2 at a grown": {"40 seconds later": [-2], "280 seconds later": [-2]},
-  "20 at a grown": {"40 seconds later": [-20], "280 seconds later": [-20]},
-  "3 at a grown, the last one deadly": {"40 seconds later": [-4]},
-  "3 at a summoned golem": {"40 seconds later": [null]},
-  "4 at a child": {"40 seconds later": [-12]},
-  "5 at a grown": {"40 seconds later": [-5], "280 seconds later": [-5]},
-  "nothing": {"40 seconds later": [null, null], "280 seconds later": [null]}
+  "14 at a grown": {"40 seconds later": [-14], "280 seconds later": [-14, -14]},
+  "15 at a grown": {"40 seconds later": [-15, -15], "280 seconds later": [-15, -15]},
+  "2 at a grown": {"40 seconds later": [-2, -2], "280 seconds later": [-2, -2]},
+  "20 at a grown": {"40 seconds later": [-20, -20], "280 seconds later": [-20, -20]},
+  "3 at a grown, the last one deadly": {"40 seconds later": [-4, -4]},
+  "3 at a summoned golem": {"40 seconds later": [null, null]},
+  "4 at a child": {"40 seconds later": [-12, -12]},
+  "5 at a grown": {"40 seconds later": [-5, -5], "280 seconds later": [-5, -5]},
+  "nothing": {"40 seconds later": [null, null, null, null], "280 seconds later": [null, null]}
  }
 }

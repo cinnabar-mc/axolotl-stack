@@ -445,6 +445,31 @@ fn a_piglin_trades_for_a_gold_ingot_after_eight_seconds() {
     assert_eq!(held(&mut a, 0).count, 1, "it trades again");
 }
 
+/// The client of the player it throws to is told of the trade as BDS tells it; one that
+/// only watches or is out of its reach is not.
+#[test]
+fn a_piglins_customer_is_told_of_the_trade() {
+    let trade = |mode: GameMode, away: f64| {
+        let mut a = floor(213, Difficulty::Normal, GameMode::Survival);
+        a.move_player(FAR);
+        let piglin = settled(&mut a, PIGLIN, at(0.5));
+        a.hold(GOLD, 1);
+        offer(&mut a, piglin);
+        a.ticks(157);
+        let player = a.player;
+        a.world().entity_mut(player).insert(mode);
+        let feet = a.feet(piglin);
+        a.move_player(feet + DVec3::X * away);
+        a.packets();
+        a.ticks(7);
+        assert!(!a.take_drops().is_empty(), "nothing traded");
+        crate::server::game::telemetry::tests::told_as_bds(&a.packets())
+    };
+    assert_eq!(trade(GameMode::Creative, 6.0), ["Piglinbarter"]);
+    assert!(trade(GameMode::Spectator, 6.0).is_empty());
+    assert!(trade(GameMode::Creative, 17.0).is_empty());
+}
+
 /// What a piglin refuses: a baby and a brute any ingot, a piglin hurt in the
 /// last 20 seconds, and a player that holds something else in the hand it
 /// pays from, gold or not, whatever its off hand shows. A piglin hurt while it
@@ -742,12 +767,15 @@ fn piglins_celebrate_a_hunted_hoglin() {
     a.ticks(3);
     assert!(sounds(&a.packets(), "celebrate") > 0);
     for piglin in [hunter, friend] {
-        assert!(flag(&mut a, piglin, actor_flags::CELEBRATING));
+        let claps = flag(&mut a, piglin, actor_flags::CELEBRATING);
+        let dances = flag(&mut a, piglin, actor_flags::CELEBRATING_SPECIAL);
+        assert!(claps != dances, "{claps} {dances}");
         a.world().get_mut::<Celebrating>(piglin).unwrap().until_tick = 0;
     }
     a.ticks(1);
     for piglin in [hunter, friend] {
         assert!(!flag(&mut a, piglin, actor_flags::CELEBRATING));
+        assert!(!flag(&mut a, piglin, actor_flags::CELEBRATING_SPECIAL));
     }
 }
 

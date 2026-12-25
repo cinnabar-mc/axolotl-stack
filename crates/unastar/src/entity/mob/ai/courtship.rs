@@ -4,9 +4,10 @@
 //!
 //! One tick in [`LOVE_CHANCE`] it looks for the nearest villager within 8
 //! blocks (3 up or down) that is ready too. The mate stops and waits. Hearts
-//! show now and then, and after 15 seconds together the child is born.
+//! show now and then, and after 16 seconds together the child is born, which is the least
+//! BDS 1.26.51 takes (`measured/technical/village_children.json`).
 //!
-//! Provisional: how often it looks, how far, and how long it takes are Java
+//! Provisional: how often it looks and how far are Java
 //! Edition's of the time both editions shared this behaviour; the components
 //! name only their priority.
 

@@ -71,10 +71,15 @@ pub struct TargetStates {
     pub target: Option<Entity>,
     /// The goal that set it.
     source: Option<TargetSource>,
-    /// The target `can_start` found, adopted by `start`.
-    pub(super) staged: Option<Entity>,
-    /// The entry the target matched, of the goal that looked for one last: another goal's
-    /// can have fewer.
+    /// `behavior.nearest_attackable_target` set it before the goals were rebuilt: the
+    /// new goal still judges it (a vindicator's target turns it angry, which
+    /// rebuilds them).
+    orphaned: bool,
+    /// The target `can_start` found and the entry of its goal it matched, adopted by
+    /// `start`.
+    staged: Option<(Entity, usize)>,
+    /// The entry the target matched, of the goal that set it (`source`). What other
+    /// goals look for meanwhile is only staged.
     pub(super) entry: Option<usize>,
     /// The tier of the prioritized-target goal the target matched
     /// (`super::prioritized`).
@@ -217,6 +222,14 @@ impl GoalContext<'_> {
         if self.states.targets.source.is_some() {
             return;
         }
+        let entry = self.states.targets.entry;
+        let judged = self.states.targets.orphaned
+            && self
+                .config::<NearestAttackableTargetGoal>()
+                .is_some_and(|goal| entry.is_some_and(|entry| entry < goal.base.entries.len()));
+        if judged && !self.nearest_target_can_continue() {
+            return;
+        }
         let Some(target) = self.states.targets.target else {
             return;
         };
@@ -230,9 +243,10 @@ impl GoalContext<'_> {
     /// The follow range: the nearest-attackable-target goal's
     /// `within_radius` (or the prioritized one's), else the follow range
     /// attribute's base
-    /// (`minecraft:follow_range`, else the native default). The spawn bonus
-    /// of the zombie classes is kept but not applied: its effect on the AI
-    /// is not measured.
+    /// (`minecraft:follow_range`, else the native default) with the bonus the
+    /// zombie classes roll at spawn. A pigman of BDS 1.26.51 that was hit from
+    /// 24 blocks away kept its target, one 40 away lost it
+    /// (`testdata/bds-1.26.51-pigman-anger.json`).
     pub(super) fn follow_range(&self) -> f64 {
         if let Some(radius) = self
             .config::<NearestAttackableTargetGoal>()
@@ -249,7 +263,7 @@ impl GoalContext<'_> {
         }
         self.config::<FollowRange>()
             .map_or(f64::from(DEFAULT_FOLLOW_RANGE), |range| {
-                f64::from(range.base)
+                f64::from(range.base * (1.0 + range.spawn_bonus.unwrap_or(0.0)))
             })
     }
 
@@ -466,12 +480,13 @@ impl GoalContext<'_> {
     }
 
     /// One acquisition attempt: roll the acquisition probability, find
-    /// the nearest valid target and start its entry's cooldown.
+    /// the nearest valid target and start its entry's cooldown. The target and its
+    /// entry.
     pub(super) fn select_target(
         &mut self,
         goal: &NearestAttackableTargetGoal,
         tier: usize,
-    ) -> Option<Entity> {
+    ) -> Option<(Entity, usize)> {
         if goal.target_acquisition_probability < 1.0
             && self.rng.r#gen::<f32>() >= goal.target_acquisition_probability
         {
@@ -486,13 +501,13 @@ impl GoalContext<'_> {
             Some(slot) => slot.1 = until,
             None => cooldowns.push((key, until)),
         }
-        self.states.targets.entry = Some(index);
-        Some(target)
+        Some((target, index))
     }
 
-    /// Adopt the sight rule of `entry` (or of the goal) for a new target.
+    /// Adopt `entry` and its sight rule (or the goal's) for a new target.
     pub(super) fn adopt(&mut self, base: &TargetGoalBase, entry: Option<usize>) {
         let states = &mut self.states.targets;
+        states.entry = entry;
         match entry.and_then(|i| base.entries.get(i)) {
             Some(entry) if entry.must_see.is_some() => {
                 states.must_see = entry.must_see == Some(true);
@@ -525,17 +540,17 @@ impl GoalContext<'_> {
     /// Remember the target a goal's `can_start` found, for
     /// [`Self::start_staged_target`].
     pub(super) fn stage_target(&mut self, target: Entity, entry: usize) {
-        self.states.targets.staged = Some(target);
-        self.states.targets.entry = Some(entry);
+        self.states.targets.staged = Some((target, entry));
     }
 
     /// Take the staged target for the goal `source` with `base`.
     pub(super) fn start_staged_target(&mut self, base: &TargetGoalBase, source: TargetSource) {
-        let target = self.states.targets.staged.take();
-        self.adopt(base, self.states.targets.entry);
+        let staged = self.states.targets.staged.take();
+        self.adopt(base, staged.map(|(_, entry)| entry));
         self.start_targeting();
-        self.set_target(target);
+        self.set_target(staged.map(|(target, _)| target));
         self.states.targets.source = Some(source);
+        self.states.targets.orphaned = false;
     }
 
     /// Whether the current target stays valid this tick; drops the target
@@ -642,8 +657,8 @@ impl GoalContext<'_> {
             return false;
         }
         match self.select_target(goal, 0) {
-            Some(target) => {
-                self.states.targets.staged = Some(target);
+            Some((target, entry)) => {
+                self.stage_target(target, entry);
                 true
             }
             None => false,
@@ -664,8 +679,8 @@ impl GoalContext<'_> {
         if !self.keep_target(&goal.base) {
             return false;
         }
-        // The entry may be another goal's, which looked for a target since, or one of
-        // the goal this one replaced: then this goal has none for the target.
+        // The entry may be of the goal this one replaced: then this goal can have none
+        // for the target.
         let visible = self.states.targets.entry.and_then(|index| {
             let entry = goal.base.entries.get(index)?;
             let target = Candidate::of(self.world, self.states.targets.target?)?;
@@ -678,10 +693,12 @@ impl GoalContext<'_> {
         if !goal.reselect_targets {
             return true;
         }
-        if let Some(target) = self.select_target(goal, 0) {
+        if let Some((target, entry)) = self.select_target(goal, 0) {
             if Some(target) != self.states.targets.target {
-                self.adopt(&goal.base, self.states.targets.entry);
+                self.adopt(&goal.base, Some(entry));
                 self.set_target(Some(target));
+            } else {
+                self.states.targets.entry = Some(entry);
             }
             return true;
         }
@@ -725,8 +742,7 @@ impl GoalContext<'_> {
         let current = self.states.targets.target == Some(attacker.entity);
         match self.can_attack(&goal.base, &attacker, current) {
             Some(entry) => {
-                self.states.targets.staged = Some(attacker.entity);
-                self.states.targets.entry = Some(entry);
+                self.stage_target(attacker.entity, entry);
                 true
             }
             None => false,
@@ -737,11 +753,7 @@ impl GoalContext<'_> {
         let Some(goal) = self.config::<HurtByTargetGoal>() else {
             return;
         };
-        let target = self.states.targets.staged.take();
-        self.adopt(&goal.base, self.states.targets.entry);
-        self.start_targeting();
-        self.set_target(target);
-        self.states.targets.source = Some(TargetSource::HurtBy);
+        self.start_staged_target(&goal.base, TargetSource::HurtBy);
         self.states.targets.retaliated_for = self
             .world
             .get::<LastHurt>(self.entity)
@@ -793,13 +805,31 @@ impl TargetStates {
         };
     }
 
-    /// Forget everything when the goal composition is rebuilt.
+    /// Forget everything when the goal composition is rebuilt but the target, and
+    /// how the nearest-attackable-target goal judges the one it set. That goal stays
+    /// its holder while it runs on, unchanged, in the new composition; if it was
+    /// replaced, [`GoalContext::target_stop`] ends that. Never do both judge a target
+    /// in one tick: its unseen ticks would count twice.
     pub fn reset(&mut self) {
-        let target = self.target;
+        let orphaned = self.orphaned || self.source == Some(TargetSource::Nearest);
+        let rule = if orphaned {
+            Self {
+                orphaned: self.target.is_some(),
+                source: self.source,
+                entry: self.entry,
+                must_see: self.must_see,
+                forget_ticks: self.forget_ticks,
+                unseen: self.unseen,
+                reevaluate: self.reevaluate,
+                ..Self::default()
+            }
+        } else {
+            Self::default()
+        };
         *self = Self {
-            target,
+            target: self.target,
             retaliated_for: self.retaliated_for,
-            ..Self::default()
+            ..rule
         };
     }
 }

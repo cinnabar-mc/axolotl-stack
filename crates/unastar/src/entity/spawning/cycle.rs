@@ -49,6 +49,7 @@ use crate::entity::mob::constants::{
     SPAWN_GLOBAL_MOB_LIMIT, SPAWN_POSITION_OFFSET, SPAWN_TICK_ROLL, SPAWN_TICK_ROLL_MAX,
     TICKS_PER_SECOND,
 };
+use crate::entity::mob::native::SpawnClass;
 use crate::entity::mob::state::Persistent;
 use crate::entity::mob::{ActorReference, MobKind, SpawnCause, events, spawn_mob_as};
 use crate::entity::systems::physics::{BlockSource, collides_with_blocks};
@@ -596,6 +597,16 @@ fn spawn_one(
     };
     let (actor, class, immune_to_wither) = (*actor, *class, *immune_to_wither);
     let feet = position.floor().as_ivec3();
+    // On the surface of a swamp it needs no slime chunk.
+    let class = if class == SpawnClass::Slime
+        && surface
+        && world.resource_scope(|world, mut random: Mut<EntityRandom>| {
+            super::spawn_check::in_swamp(world, feet, &mut random.0)
+        }) {
+        SpawnClass::Mob
+    } else {
+        class
+    };
     if !rules
         .native_blocks
         .allows(world, class, immune_to_wither, feet)

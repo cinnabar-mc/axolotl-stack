@@ -19,7 +19,8 @@ use rand::Rng;
 
 use super::control::Body;
 use super::nearby::Nearby;
-use crate::entity::components::GameMode;
+use crate::entity::components::{GameMode, Position};
+use crate::entity::definition::flags::ActorFlags;
 use crate::entity::item_drop::PLAYER_EYE_HEIGHT;
 use crate::entity::mob::MobKind;
 use crate::entity::mob::native::BatClass;
@@ -68,6 +69,14 @@ fn player_near(world: &World, nearby: &Nearby, class: &BatClass, feet: DVec3) ->
         })
 }
 
+/// A resting bat lets go: heard at its feet (BDS 1.26.51, `dimensions-travellers` and 18
+/// more recordings).
+pub(super) fn takes_off(world: &World, bat: Entity) {
+    if let Some(feet) = world.get::<Position>(bat) {
+        crate::entity::mob::net::sound::play_level_sound(world, Some(bat), feet.0, "takeoff", -1);
+    }
+}
+
 /// A hurt bat wakes on the tick it is hurt (BDS 1.26.51, `sweep.py bat
 /// --items low`: 23 of 24 hurts of a resting bat woke it that tick; one
 /// did not, for a reason not measured).
@@ -77,6 +86,12 @@ pub fn wake_hurt(world: &mut World, entity: Entity) {
         .get::<MobKind>()
         .is_some_and(|kind| kind.0.native.bat.is_some())
     {
+        let rested = mob
+            .get::<ActorFlags>()
+            .is_some_and(|flags| flags.get(actor_flags::RESTING).unwrap_or(false));
         super::set_flag(&mut mob, actor_flags::RESTING, false);
+        if rested {
+            takes_off(world, entity);
+        }
     }
 }

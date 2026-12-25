@@ -39,6 +39,7 @@ use crate::entity::mob::combat::hurt_mob;
 use crate::entity::mob::components::BreathableConfig;
 use crate::entity::mob::constants::{MOB_EYE_HEIGHT_RATIO, SUFFOCATION_DAMAGE};
 use crate::entity::mob::events::under_surface;
+use crate::entity::mob::net::flair;
 use crate::entity::mob::net::network::MobNetState;
 use crate::entity::mob::state::Dead;
 use crate::entity::player_life::constants::DROWNING_DAMAGE;
@@ -180,6 +181,8 @@ pub struct Gasp {
     mob: Entity,
     air: Option<i32>,
     breathing: bool,
+    /// It holds its breath under water.
+    bubbles: bool,
     hurt: Option<(f32, ActorDamageCause)>,
 }
 
@@ -215,12 +218,18 @@ pub fn breathe(
                 mob,
                 air: (next != air.current_ticks).then_some(next),
                 breathing: matches!(breath, Breath::Breathe | Breath::Fill),
+                bubbles: breath == Breath::Hold && matches!(medium, Medium::Water),
                 hurt,
             };
             let flagged = flags.get(actor_flags::BREATHING) == Ok(gasp.breathing);
             (gasp.air.is_some() || !flagged || gasp.hurt.is_some()).then_some(gasp)
         },
     ));
+    let bubbling = due.iter().filter(|gasp| gasp.bubbles).count();
+    let tick = world
+        .get_resource::<crate::ecs::TickCounter>()
+        .map_or(0, |counter| counter.current);
+    let mut place = 0;
     for gasp in due.drain(..) {
         let mut mob = world.entity_mut(gasp.mob);
         set_flag(&mut mob, actor_flags::BREATHING, gasp.breathing);
@@ -232,6 +241,12 @@ pub fn breathe(
             if let Some(mut metadata) = mob.get_mut::<EntityMetadata>() {
                 metadata.set_short(ids::AIR_SUPPLY, air as i16);
             }
+        }
+        if gasp.bubbles {
+            if flair::bubbles_now(place, bubbling, tick) {
+                flair::bubble(world, gasp.mob);
+            }
+            place += 1;
         }
         if let Some((damage, cause)) = gasp.hurt {
             hurt_mob(world, gasp.mob, environment_hit(damage, cause));

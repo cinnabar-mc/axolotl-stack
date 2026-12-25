@@ -31,6 +31,8 @@ const LOOKAHEAD_TICKS: f32 = 40.0;
 /// wastes less when a player turns. Prefetched columns enter the view well
 /// within the unload grace of columns nobody views (5 s).
 const PREFETCH_TICKS: f32 = 40.0;
+/// How many chunks farther than its radius a view reaches towards its corners.
+const CORNERS: f32 = 1.25;
 /// Weight of the newest movement sample in the velocity estimate.
 const VELOCITY_SMOOTHING: f32 = 0.25;
 /// A move longer than this in one tick is a teleport, not motion.
@@ -105,7 +107,7 @@ impl ChunkLoader {
         self.radius
     }
 
-    /// Whether `column` is in this viewer's view (the disk its columns are
+    /// Whether `column` is in this viewer's view (the shape its columns are
     /// sent from). `column` may be any column a client names.
     pub fn in_view(&self, column: (i32, i32)) -> bool {
         Self::is_in_view_range(
@@ -235,7 +237,7 @@ impl ChunkLoader {
             return Vec::new();
         }
         let (cx, cz) = self.position;
-        let reach = self.radius + 1;
+        let reach = self.radius;
         let future = (cx as f32 + ahead.0, cz as f32 + ahead.1);
         let mut columns = Vec::new();
         for x in (future.0 - reach as f32).floor() as i32..=(future.0 + reach as f32).ceil() as i32
@@ -248,7 +250,8 @@ impl ChunkLoader {
                     continue;
                 }
                 let (fx, fz) = (x as f32 - future.0, z as f32 - future.1);
-                if fx * fx + fz * fz <= (reach * reach) as f32 {
+                let near = fx.abs().max(fz.abs()) <= reach as f32;
+                if near && fx.hypot(fz) <= reach as f32 + CORNERS {
                     columns.push((dx * dx + dz * dz, (x, z)));
                 }
             }
@@ -286,7 +289,7 @@ impl ChunkLoader {
         let (cx, cz) = self.position;
         let r = self.radius;
 
-        // Evict chunks that left the view disk.
+        // Evict chunks that left the view.
         let mut evicted = Vec::new();
         self.loaded.retain(|&(lx, lz)| {
             let in_range = Self::is_in_view_range(lx - cx, lz - cz, r);
@@ -300,7 +303,7 @@ impl ChunkLoader {
         }
 
         let lookahead = self.lookahead();
-        let reach = r + 1;
+        let reach = r;
         let mut to_load = Vec::with_capacity(((2 * reach + 1) * (2 * reach + 1)) as usize);
         for dx in -reach..=reach {
             for dz in -reach..=reach {
@@ -317,16 +320,17 @@ impl ChunkLoader {
     }
 
     /// Whether the chunk at `(dx, dz)` from the view center is in a view of
-    /// `radius`: the disk `dx² + dz² <= (radius + 1)²`, the columns BDS
-    /// 1.26.51 streams (113 at radius 5, tools/perf BDS reference). The client
-    /// renders the disk of `radius`; the extra ring gives it the neighbours
-    /// it needs to mesh the edge.
+    /// `radius`: no farther than that along either axis, with the corners cut off
+    /// [`CORNERS`] beyond it. BDS 1.26.51 sends such views
+    /// (`testdata/bds-view-shapes.json`); how much it cuts off differs from session to
+    /// session (153 to 161 columns at radius 6), here it is always 157.
     #[inline]
-    fn is_in_view_range(dx: impl Into<i64>, dz: impl Into<i64>, radius: i32) -> bool {
-        let (dx, dz, reach) = (dx.into(), dz.into(), i64::from(radius) + 1);
+    pub fn is_in_view_range(dx: impl Into<i64>, dz: impl Into<i64>, radius: i32) -> bool {
+        let (dx, dz, reach) = (dx.into(), dz.into(), i64::from(radius));
         // Columns a client names can be 2^32 apart, whose square is over an
-        // i64 too: only offsets within reach are squared.
-        dx.abs() <= reach && dz.abs() <= reach && dx * dx + dz * dz <= reach * reach
+        // i64 too: only offsets within reach are squared. In quarters of a chunk.
+        let corner = 4 * reach + (4.0 * CORNERS) as i64;
+        dx.abs() <= reach && dz.abs() <= reach && 16 * (dx * dx + dz * dz) <= corner * corner
     }
 }
 
@@ -386,6 +390,8 @@ impl Component for ChunkLoader {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashMap;
+
     use super::*;
 
     fn distance_sq(center: (i32, i32), chunk: (i32, i32)) -> i32 {
@@ -404,8 +410,8 @@ mod tests {
     fn new_at_queues_the_whole_view_disk() {
         let loader = ChunkLoader::new_at(2, (5, 5));
         assert_eq!(loader.position(), (5, 5));
-        // dx² + dz² <= 9
-        assert_eq!(loader.queue_len(), 29);
+        // The corners of so small a view are near enough.
+        assert_eq!(loader.queue_len(), 25);
         assert_eq!(loader.loaded_count(), 0);
     }
 
@@ -416,8 +422,8 @@ mod tests {
         for center in [(0, 0), (1_875_000, -1_875_000)] {
             let loader = ChunkLoader::new_at(4, center);
             assert!(loader.in_view(center));
-            assert!(loader.in_view((center.0 + 5, center.1)));
-            assert!(!loader.in_view((center.0 + 6, center.1)));
+            assert!(loader.in_view((center.0 + 4, center.1)));
+            assert!(!loader.in_view((center.0 + 5, center.1)));
             for far in [46_341, 65_536, 1 << 24] {
                 for (dx, dz) in [(far, 0), (0, -far), (-far, far)] {
                     let column = (center.0 + dx, center.1 + dz);
@@ -489,21 +495,21 @@ mod tests {
             loader.observe_position(f64::from(tick) * 1.5, 0.0);
         }
         let prefetch = loader.prefetch();
-        let view = |(x, z): (i32, i32)| x * x + z * z <= 13 * 13;
+        let view = |(x, z): (i32, i32)| ChunkLoader::is_in_view_range(x, z, 12);
         assert!(
             prefetch.iter().all(|&c| !view(c)),
             "only columns outside the view"
         );
         assert!(prefetch.iter().all(|&(x, _)| x > 0), "only columns ahead");
         // The next columns straight ahead, up to the prefetch distance.
-        for x in 14..=16 {
+        for x in 13..=15 {
             assert!(prefetch.contains(&(x, 0)), "{x} chunks ahead");
         }
-        assert!(!prefetch.contains(&(17, 0)));
+        assert!(!prefetch.contains(&(16, 0)));
         // Nearest first: the columns just outside the view's edge lead.
         let d = |(x, z): (i32, i32)| x * x + z * z;
         assert!(prefetch.windows(2).all(|w| d(w[0]) <= d(w[1])));
-        assert_eq!(d(prefetch[0]), 13 * 13 + 1);
+        assert_eq!(prefetch[0], (13, 0));
     }
 
     #[test]
@@ -520,13 +526,13 @@ mod tests {
         let now = std::time::Instant::now();
         loader.window_mut().sent((1, 1), true, now);
         load_all(&mut loader);
-        assert_eq!(loader.loaded_count(), 13);
+        assert_eq!(loader.loaded_count(), 9);
 
         let evicted = loader.move_to(10, 10);
-        assert_eq!(evicted.len(), 13);
+        assert_eq!(evicted.len(), 9);
         assert_eq!(loader.loaded_count(), 0);
         assert_eq!(loader.window().in_flight(), 0);
-        assert_eq!(loader.queue_len(), 13);
+        assert_eq!(loader.queue_len(), 9);
     }
 
     #[test]
@@ -535,35 +541,66 @@ mod tests {
         load_all(&mut loader);
         let mut evicted = loader.move_to(1, 0);
         evicted.sort();
-        assert_eq!(evicted, vec![(-2, 0), (-1, -1), (-1, 1), (0, -2), (0, 2)]);
+        assert_eq!(evicted, vec![(-1, -1), (-1, 0), (-1, 1)]);
         let mut queued = loader.queue().to_vec();
         queued.sort();
-        assert_eq!(queued, vec![(1, -2), (1, 2), (2, -1), (2, 1), (3, 0)]);
+        assert_eq!(queued, vec![(2, -1), (2, 0), (2, 1)]);
     }
 
     #[test]
     fn shrinking_the_radius_evicts_the_outer_ring() {
         let mut loader = ChunkLoader::new_at(2, (0, 0));
         load_all(&mut loader);
-        assert_eq!(loader.loaded_count(), 29);
+        assert_eq!(loader.loaded_count(), 25);
         let evicted = loader.set_radius(1);
         assert_eq!(evicted.len(), 16);
-        assert_eq!(loader.loaded_count(), 13);
+        assert_eq!(loader.loaded_count(), 9);
     }
 
-    /// The view is the disk of radius + 1 chunks, as many columns as BDS
-    /// 1.26.51 streams (113 at radius 5).
+    /// Every column BDS 1.26.51 sent in all of its recorded views of a radius is in
+    /// ours, none that it never sent is, and there are as many. (Of the radii seen in
+    /// one shape alone only the number and the reach are compared: a few corner columns
+    /// are others there.)
     #[test]
-    fn the_view_is_the_disk_bds_streams() {
-        let count = |r: i32| {
-            (-r - 1..=r + 1)
-                .flat_map(|dx| (-r - 1..=r + 1).map(move |dz| (dx, dz)))
-                .filter(|&(dx, dz)| ChunkLoader::is_in_view_range(dx, dz, r))
-                .count()
-        };
-        assert_eq!(count(5), 113);
-        assert_eq!(ChunkLoader::new_at(5, (0, 0)).queue_len(), 113);
-        assert!(ChunkLoader::is_in_view_range(6, 0, 5));
-        assert!(!ChunkLoader::is_in_view_range(5, 5, 5));
+    fn the_view_has_the_shape_bds_streams() {
+        let recorded: serde_json::Value =
+            serde_json::from_str(include_str!("testdata/bds-view-shapes.json")).unwrap();
+        let mut views: HashMap<i32, Vec<HashSet<(i32, i32)>>> = HashMap::new();
+        for view in recorded["views"].as_array().unwrap() {
+            let radius = view["radius"].as_i64().unwrap() as i32;
+            let mut columns = HashSet::new();
+            for (row, z) in view["rows"].as_array().unwrap().iter().zip(-radius..) {
+                let row = row.as_str().unwrap().chars().zip(-radius..);
+                columns.extend(row.filter(|(sign, _)| *sign == '#').map(|(_, x)| (x, z)));
+            }
+            assert_eq!(columns.len() as u64, view["columns"].as_u64().unwrap());
+            views.entry(radius).or_default().push(columns);
+        }
+        assert_eq!(views.len(), 4);
+        for (radius, views) in views {
+            let ours: HashSet<_> = ChunkLoader::new_at(radius, (0, 0))
+                .queue()
+                .iter()
+                .copied()
+                .collect();
+            let counts = views.iter().map(HashSet::len);
+            let (fewest, most) = (counts.clone().min().unwrap(), counts.max().unwrap());
+            let some = ours.len() / 80;
+            assert!(
+                (fewest - some..=most + some).contains(&ours.len()),
+                "{radius}: {} columns, BDS {fewest} to {most}",
+                ours.len()
+            );
+            assert!(ours.contains(&(radius, 0)) && !ours.contains(&(radius + 1, 0)));
+            if views.len() < 2 {
+                continue;
+            }
+            let sent =
+                |column: &(i32, i32)| views.iter().filter(|view| view.contains(column)).count();
+            assert!(ours.iter().all(|column| sent(column) > 0), "{radius}");
+            let always = views[0].iter().filter(|column| sent(column) == views.len());
+            let lacking: Vec<_> = always.filter(|column| !ours.contains(*column)).collect();
+            assert!(lacking.is_empty(), "{radius}: {lacking:?}");
+        }
     }
 }

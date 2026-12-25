@@ -263,7 +263,7 @@ pub fn keys(world: &World, driver: Entity, now: u64) -> (f32, f32) {
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
 #[component(storage = "SparseSet")]
 pub struct Driven {
-    by_view: bool,
+    pub(in crate::entity::mob) by_view: bool,
 }
 
 /// System (exclusive, after riders got on and off): a mount shows

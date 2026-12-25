@@ -200,13 +200,15 @@ impl GoalContext<'_> {
         angles.shuffle(self.rng);
         angles.into_iter().find_map(|degrees| {
             launch_velocity(delta, degrees, goal.max_velocity, ground_drag)
-                .filter(|&launch| self.flight_clear(launch, delta, ground_drag))
+                .filter(|&launch| self.flight_clear(launch, delta, ground_drag, goal.flying_size))
         })
     }
 
-    /// Whether the mob's box flies free until it comes down on `delta`.
-    fn flight_clear(&self, launch: DVec3, delta: DVec3, ground_drag: f64) -> bool {
-        let body = self.aabb();
+    /// Whether the mob's box, `size` times its own, flies free until it comes
+    /// down on `delta`.
+    fn flight_clear(&self, launch: DVec3, delta: DVec3, ground_drag: f64, size: f64) -> bool {
+        let (width, height) = (self.body.width * size, self.body.height * size);
+        let body = Aabb::from_feet(self.body.feet, width, height);
         let mut last = DVec3::ZERO;
         for at in flight(launch, ground_drag) {
             if at.y < last.y && at.y <= delta.y {

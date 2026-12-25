@@ -184,7 +184,7 @@ pub(super) fn use_knot(world: &mut World, player: Entity, knot: Entity, hit: boo
 /// Tell `player` that it interacted with `target` in the way of `kind`: the
 /// actor's id and type, its variant and its colour (BDS 1.26.51 sent 0 for
 /// both with a cow).
-pub(super) fn interaction_event(
+pub(crate) fn interaction_event(
     world: &World,
     player: Entity,
     target: Entity,
@@ -195,10 +195,7 @@ pub(super) fn interaction_event(
     else {
         return;
     };
-    let actor_type = unastar_data::actor_identifiers::vanilla()
-        .iter()
-        .find(|row| row.id == *mob.0.identifier)
-        .map_or(0, |row| row.rid as i32);
+    let actor_type = telemetry::number_of(&mob.0.identifier);
     let variant = world
         .get::<EntityMetadata>(target)
         .and_then(|metadata| appearance_id(metadata, ids::VARIANT))

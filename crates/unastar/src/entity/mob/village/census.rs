@@ -120,6 +120,7 @@ pub fn tick_villages(
         }
     }
     for id in due.drain(..) {
+        super::saved::drop_missing(world, id);
         count(world, id, now);
     }
     let spawns = world

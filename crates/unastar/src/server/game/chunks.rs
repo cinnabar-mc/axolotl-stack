@@ -958,11 +958,10 @@ mod tests {
         requests.extend(vec![flood([1000, -4, 1000], 1024); 4]);
         requests.push(flood([0, -4, 0], 5000));
         let named: Vec<[i32; 3]> = requests.iter().flat_map(positions).collect();
-        // Radius 4 sees the columns within 5 of the player's.
         let seen: Vec<_> = named
             .iter()
             .copied()
-            .filter(|[x, _, z]| x * x + z * z <= 25)
+            .filter(|[x, _, z]| ChunkLoader::is_in_view_range(*x, *z, 4))
             .collect();
         let in_view: HashSet<_> = seen.iter().copied().collect();
         let deduped = seen.len() - in_view.len();
@@ -1032,7 +1031,7 @@ mod tests {
             let honest = flood([0, -4, 0], ALWAYS_READ_ENTRIES as u32);
             let owed: HashSet<_> = positions(&honest)
                 .into_iter()
-                .filter(|[x, _, z]| x * x + z * z <= 25)
+                .filter(|[x, _, z]| ChunkLoader::is_in_view_range(*x, *z, 4))
                 .collect();
             let mut client = Flooded::new(4);
             client.ask([huge, honest]);
@@ -1111,7 +1110,7 @@ mod tests {
         assert_eq!(answers.len(), named.len());
         assert!(client.waiting().is_empty());
         for ([x, y, z], result) in answers {
-            let expected = if x * x + z * z <= 25 {
+            let expected = if ChunkLoader::is_in_view_range(x, z, 4) {
                 RequestResult::Indexoutofbounds
             } else {
                 RequestResult::Levelchunkdoesntexist
@@ -1176,12 +1175,11 @@ mod tests {
     #[test]
     fn a_large_view_is_answered_whole_over_several_ticks() {
         let radius = 32;
-        let reach = radius + 1;
         let mut client = Flooded::new(radius);
         let mut view = HashSet::new();
-        for x in -reach..=reach {
+        for x in -radius..=radius {
             let mut row = flood([0, -4, 0], 0);
-            for z in (-reach..=reach).filter(|z| x * x + z * z <= reach * reach) {
+            for z in (-radius..=radius).filter(|z| ChunkLoader::is_in_view_range(x, *z, radius)) {
                 for y in 0..Chunk::SECTIONS as i32 {
                     row.sub_chunk_position_offset_list.push(
                         SubChunkPacketPayloadSubChunkPosOffset {

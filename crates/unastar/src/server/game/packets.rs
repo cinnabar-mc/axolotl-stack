@@ -201,6 +201,7 @@ impl GameServer {
             }
             McpePacketData::TextPacket(pk) => {
                 if super::client_packets::limits::take(world, entity, pk.encoded_size())
+                    && !super::commands::refuse_chat(world, entity)
                     && let Some(mut q) = world.get_resource_mut::<ChatPacketQueue>()
                 {
                     q.0.push((entity, session_id, ChatAction::Text(pk)));
@@ -391,12 +392,13 @@ impl GameServer {
             McpePacketData::ScriptMessagePacket(pk) => {
                 super::shown::script_said(world, entity, &pk);
             }
+            McpePacketData::SimpleEventPacket(pk) => {
+                super::client_packets::settings::commands_asked(world, entity, &pk);
+            }
             // Nothing here depends on them, and none may change anything: they
-            // ask for commands to be switched on, a second login on this
-            // connection, pack settings or aim assist
-            // (docs/research/unsent-packets-bds-1.26.51.md).
-            McpePacketData::SimpleEventPacket(_)
-            | McpePacketData::SubClientLoginPacket(_)
+            // ask for a second login on this connection, pack settings or aim
+            // assist (docs/research/unsent-packets-bds-1.26.51.md).
+            McpePacketData::SubClientLoginPacket(_)
             | McpePacketData::AutomationClientConnectPacket(_)
             | McpePacketData::ServerSettingsRequestPacket(_)
             | McpePacketData::StructureTemplateDataResponsePacket(_)

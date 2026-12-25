@@ -70,16 +70,15 @@ pub(super) fn holds_back(world: &World) -> bool {
     world.contains_resource::<Untold>()
 }
 
-/// What `change`'s layer holds now.
-fn state_now(world: &World, change: &BlockBroadcastEvent) -> Option<u32> {
-    let pos = change.block_pos;
+/// What `layer` holds at `pos` now.
+pub(in crate::server::game) fn state_now(world: &World, pos: IVec3, layer: u8) -> Option<u32> {
     let (cx, cz) = world_to_chunk_coords(pos.x, pos.z);
     let chunk = world
         .get_resource::<crate::world::ecs::ChunkManager>()?
         .get_by_coords(cx, cz)?;
     let (x, y, z) = world_to_local_coords(pos.x, pos.y, pos.z);
     let data = &world.get::<ChunkData>(chunk)?.inner;
-    Some(data.get_block_layer(x, y, z, change.layer))
+    Some(data.get_block_layer(x, y, z, layer))
 }
 
 /// Notes a change for the viewers: for the end of [`together`], or for the
@@ -102,7 +101,7 @@ pub(super) fn note(
         return;
     };
     let state = match repeats {
-        Repeats::Listed => state_now(world, &change),
+        Repeats::Listed => state_now(world, change.block_pos, change.layer),
         Repeats::Merged => None,
     };
     world.resource_mut::<Untold>().changes.push((change, state));
@@ -122,7 +121,7 @@ pub(crate) fn tell(world: &mut World) {
     let changes: Vec<Change> = held
         .into_iter()
         .filter_map(|(change, wrote)| {
-            let state = wrote.or_else(|| state_now(world, &change))?;
+            let state = wrote.or_else(|| state_now(world, change.block_pos, change.layer))?;
             let pos = change.block_pos;
             Some(Change {
                 pos,

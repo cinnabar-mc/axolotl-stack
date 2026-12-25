@@ -657,10 +657,7 @@ const SCENARIOS_2: [Scenario; 13] = [
 ];
 
 /// `events` without the block updates that repeat what their position was
-/// last sent. BDS sends the block changes of a tick before it reads the next
-/// inputs, this server after them: a creative break's update for every viewer
-/// comes after the corrections of the next input's refused prediction here,
-/// before them on BDS, and the corrections leave it a repeat.
+/// last sent.
 fn changes_only(events: Vec<Event>) -> Vec<Event> {
     let mut last = std::collections::HashMap::new();
     events
@@ -670,6 +667,37 @@ fn changes_only(events: Vec<Event>) -> Vec<Event> {
             _ => true,
         })
         .collect()
+}
+
+/// A break is told when it is done, before the next inputs are read, to the player and to
+/// who watches. ([`changes_only`] hides when a block is told, so the comparisons with the
+/// recordings do not show it.)
+#[test]
+fn a_break_is_told_before_the_next_input() {
+    let mut h = Harness::new();
+    h.add_observer();
+    let at = IVec3::new(1, -59, 0);
+    h.set(at, "minecraft:stone");
+    h.set_mode(GameMode::Creative);
+    h.tick();
+    h.drain();
+    h.drain_observer();
+    let stone = BlockRegistry::vanilla()
+        .default_state_id_by_name("minecraft:stone")
+        .unwrap();
+    let broken = super::ServerEvent::BlockBreak {
+        entity: h.player,
+        player_id: String::new(),
+        position: (at.x, at.y, at.z),
+        block_id: stone,
+    };
+    let told = |packets: Vec<McpePacketData>| {
+        let mut events = packets.iter().filter_map(|packet| event(packet, None));
+        events.any(|event| matches!(event, Event::Block(position, ..) if position == at.to_array()))
+    };
+    super::commit_block_event(h.world(), &broken);
+    assert!(told(h.drain()), "the player");
+    assert!(told(h.drain_observer()), "who watches");
 }
 
 /// `testdata/bds-creative-break-items.json`: per item, whether a creative

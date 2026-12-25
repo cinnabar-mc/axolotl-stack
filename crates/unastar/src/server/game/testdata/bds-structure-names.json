@@ -1,0 +1,53 @@
+{
+ "source": "BDS 1.26.51, seed 12345 in the Nether: the CurrentStructureFeature packets of a player that stands still, every 80 ticks (tools/bds-sweep: dimensions.py `fortress`, structure_record of the technical sweep)",
+ "cases": [
+  {
+   "feet in": "a piece",
+   "at": [
+    41,
+    70,
+    826
+   ],
+   "record": "as BDS saved it",
+   "name": "minecraft:fortress",
+   "packets": 96,
+   "runs": "dimensions-fortress"
+  },
+  {
+   "feet in": "a piece",
+   "at": [
+    41,
+    70,
+    826
+   ],
+   "record": "deleted before the start",
+   "name": "minecraft:fortress",
+   "packets": 35,
+   "runs": "record_fortress@2"
+  },
+  {
+   "feet in": "no fortress of the seed",
+   "at": [
+    -1040,
+    70,
+    240
+   ],
+   "record": "a fortress of one piece round the feet, put there",
+   "name": "",
+   "packets": 35,
+   "runs": "record_floor@2"
+  },
+  {
+   "feet in": "a fortress of the other seed the world was given",
+   "at": [
+    -1040,
+    70,
+    240
+   ],
+   "record": "none",
+   "name": "minecraft:fortress",
+   "packets": 35,
+   "runs": "record_seed@2, record_seed-fortress@2"
+  }
+ ]
+}

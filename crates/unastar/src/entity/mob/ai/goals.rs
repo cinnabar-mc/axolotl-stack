@@ -30,7 +30,7 @@ use crate::entity::mob::components::village_life::DefendVillageGoal;
 use crate::entity::mob::components::village_walks::PreferredPath;
 use crate::entity::mob::components::{
     AdmireItemGoal, AquaticChargeGoal, AvoidBlockGoal, AvoidMobTypeGoal, BarterGoal, BreedGoal,
-    BreedableConfig, ChargeAttackGoal, ChargeHeldItemGoal, DrinkPotionGoal, EatBlockGoal,
+    BreedableConfig, ChargeAttackGoal, ChargeHeldItemGoal, Cry, DrinkPotionGoal, EatBlockGoal,
     EquipItemGoal, FindMountGoal, FireAtTargetGoal, FleeSunGoal, FloatGoal, FloatWanderGoal,
     FollowParentGoal, GoHomeGoal, GroupSize, GuardianAttackGoal, HighestDamageGoal,
     HomeRestrictionGoal, HopAttackGoal, HopFloatGoal, HopKeepJumpingGoal, HopRandomDirectionGoal,
@@ -1190,6 +1190,8 @@ struct TemptState {
     player: Option<Entity>,
     cooldown: u32,
     repath: u32,
+    /// The tick of its next `tempt_sound`.
+    cry: u64,
     /// Player feet, yaw and pitch last tick (`can_get_scared`).
     last_seen: Option<(DVec3, f32, f32)>,
 }
@@ -1311,7 +1313,7 @@ pub struct GoalContext<'a> {
     pub archetype: &'a Arc<MobArchetype>,
     pub body: Body,
     pub physics: &'a PhysicsBody,
-    pub policy: WalkPolicy,
+    pub policy: WalkPolicy<'a>,
     /// The mob's velocity after its last move.
     pub velocity: DVec3,
     pub yaw: f32,
@@ -1687,9 +1689,24 @@ impl<'a> GoalContext<'a> {
         if self.tick < self.states.panic_cry {
             return;
         }
+        self.states.panic_cry = self.cry_out(cry);
+    }
+
+    /// `behavior.tempt`'s `tempt_sound`, likewise.
+    fn tempt_cry(&mut self) {
+        let Some(cry) = self.tempt_goal().and_then(|goal| goal.cry.as_ref()) else {
+            return;
+        };
+        if self.tick >= self.states.tempt.cry {
+            self.states.tempt.cry = self.cry_out(cry);
+        }
+    }
+
+    /// The tick of the next cry after this one.
+    fn cry_out(&mut self, cry: &Cry) -> u64 {
         self.effects.sounds.push(cry.sound.clone());
         let wait = view_range(cry.ticks, self.rng).max(1);
-        self.states.panic_cry = self.tick + u64::from(wait.unsigned_abs());
+        self.tick + u64::from(wait.unsigned_abs())
     }
 
     /// Whether the mob's fuse is lit (`IGNITED`).
@@ -2833,6 +2850,7 @@ impl GoalCallbacks for GoalContext<'_> {
                 } else {
                     goal.stop_distance
                 };
+                self.tempt_cry();
                 self.look.look_at(player.eye, TEMPT_HEAD_TURN);
                 let mut delta = player.feet - self.body.feet;
                 if !vertical {
@@ -2875,7 +2893,7 @@ impl GoalCallbacks for GoalContext<'_> {
             }
             Goal::LookAtEntity => {
                 if let Some(mob) = self.mob(self.states.look_mob) {
-                    self.look.look_at(mob_eye(&mob), LOOK_AT_PLAYER_HEAD_TURN);
+                    self.look.glance_at(mob_eye(&mob), LOOK_AT_PLAYER_HEAD_TURN);
                 }
                 self.states.look_ticks -= 1;
             }

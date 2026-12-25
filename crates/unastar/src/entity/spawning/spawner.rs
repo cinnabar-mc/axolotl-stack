@@ -15,7 +15,8 @@
 //!
 //! The block actor holds the mob (`EntityIdentifier`) and may hold the values
 //! above. They are Java Edition's defaults and its rules (Minecraft Wiki,
-//! "Monster Spawner"); BDS 1.26.51 was not measured. The countdown is not saved.
+//! "Monster Spawner"); BDS 1.26.51 was not measured. The countdown is in it too
+//! (`Delay`), written every [`SAVE_TICKS`] while it runs and whenever a new one begins.
 //!
 //! The columns around players are looked through for spawners every
 //! [`LOOK_TICKS`], each at its own tick; no block is searched for.
@@ -49,6 +50,8 @@ const LOOK_TICKS: u64 = 20;
 /// Ticks until a spawner with no good place tries again (ours: Java Edition's
 /// tries every tick).
 const RETRY_TICKS: i32 = 10;
+/// How often a countdown that runs is written to the actor.
+const SAVE_TICKS: i32 = 100;
 /// A spawner's first wait when its actor names none.
 const FIRST_DELAY: i32 = 20;
 /// The most a block actor may ask for: mobs at once, how far they come from it
@@ -58,6 +61,10 @@ const MOST_NEARBY: i32 = 64;
 const FARTHEST: i32 = 16;
 /// The block event of a spawner that brought mobs.
 const BROUGHT: i32 = 1;
+/// `LevelEvent` of the flames for each mob, with the data BDS 1.26.51 sends for blazes
+/// (`dimensions-fortress`). That other mobs have the same is provisional.
+const FLAMES: i32 = 2004;
+const FLAMES_DATA: i32 = 513;
 
 /// The spawners in the columns players came near to.
 #[derive(Resource, Debug, Default)]
@@ -165,6 +172,9 @@ pub fn tick_spawners(world: &mut World) {
             }
             cage.delay -= 1;
             if cage.delay > 0 {
+                if cage.delay % SAVE_TICKS == 0 {
+                    save(world, cage);
+                }
                 continue;
             }
             let mobs = mobs.get_or_insert_with(|| places(world));
@@ -175,9 +185,23 @@ pub fn tick_spawners(world: &mut World) {
             } else {
                 RETRY_TICKS
             };
+            if cage.delay != RETRY_TICKS {
+                save(world, cage);
+            }
         }
     }
     *world.resource_mut::<Spawners>() = spawners;
+}
+
+/// Write the countdown of `cage` to its actor.
+fn save(world: &mut World, cage: &Cage) {
+    if let Some(mut actor) = block_actors::read(world, cage.pos) {
+        let delay = i16::try_from(cage.delay).unwrap_or(i16::MAX);
+        actor
+            .0
+            .insert("Delay".into(), NBTTag::Short(tag::Short(delay)));
+        block_actors::write(world, cage.pos, actor);
+    }
 }
 
 fn ticks(world: &World, (x, z): (i32, i32)) -> bool {
@@ -316,7 +340,7 @@ fn bring(world: &mut World, cage: &Cage, mobs: &mut Vec<(ActorType, DVec3)>) -> 
         cage.pos.as_dvec3() + 1.0 + around,
     );
     // Whether mobs came, and whether no more are wanted.
-    let (mut came, mut enough) = (false, false);
+    let (mut came, mut enough) = (0, false);
     for _ in 0..cage.count {
         let kin = |(kind, at): &&(ActorType, DVec3)| {
             *kind == actor && at.clamp(area.min, area.max) == *at
@@ -338,7 +362,7 @@ fn bring(world: &mut World, cage: &Cage, mobs: &mut Vec<(ActorType, DVec3)>) -> 
         match put(world, actor, feet) {
             Ok(Some(_)) => {
                 mobs.push((actor, feet));
-                came = true;
+                came += 1;
             }
             Ok(None) => {}
             Err(()) => {
@@ -347,14 +371,19 @@ fn bring(world: &mut World, cage: &Cage, mobs: &mut Vec<(ActorType, DVec3)>) -> 
             }
         }
     }
-    if came {
-        tell(world, cage.pos);
+    if came > 0 {
+        tell(world, cage.pos, came);
     }
-    came || enough
+    came > 0 || enough
 }
 
-/// Tells the clients that see the cage that it brought its mobs.
-fn tell(world: &World, cage: IVec3) {
+/// Tells the clients that see the cage that it brought `mobs` mobs: flames for each,
+/// then the cage.
+fn tell(world: &World, cage: IVec3, mobs: usize) {
+    let corner = cage.as_dvec3();
+    for _ in 0..mobs {
+        crate::entity::mob::net::sound::level_event(world, corner, FLAMES, FLAMES_DATA);
+    }
     let brought = McpePacket::from(BlockEventPacket {
         block_position: block_actors::block_pos(cage),
         event_type: BROUGHT,

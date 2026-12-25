@@ -407,8 +407,13 @@ pub fn sync_actor_viewers(
                 &mut crate::entity::mob::net::network::MobNetState,
                 Option<&crate::entity::mob::components::BandwidthOptimization>,
             )>,
+            // One of the two, not any actor with a rotation and actor data: vehicles and
+            // projectiles have those as well, and are sent as what they are.
             Option<(
-                &crate::entity::evocation_fang::EvocationFang,
+                AnyOf<(
+                    &crate::entity::evocation_fang::EvocationFang,
+                    &crate::entity::guardian_ghost::GuardianGhost,
+                )>,
                 &crate::entity::components::Rotation,
                 &crate::entity::EntityMetadata,
             )>,
@@ -552,13 +557,13 @@ pub fn sync_actor_viewers(
 
         if !changes.fresh.is_empty()
             && let Some(spawn) = fang
-                .map(|(_, rotation, metadata)| {
-                    McpePacket::from(crate::entity::evocation_fang::add_actor_packet(
-                        runtime_id.0,
-                        wire_position,
-                        rotation,
-                        metadata,
-                    ))
+                .map(|((_, ghost), rotation, metadata)| {
+                    let packet = if ghost.is_some() {
+                        crate::entity::guardian_ghost::add_actor_packet
+                    } else {
+                        crate::entity::evocation_fang::add_actor_packet
+                    };
+                    McpePacket::from(packet(runtime_id.0, wire_position, rotation, metadata))
                 })
                 .or_else(|| {
                     actor_spawn_packet(

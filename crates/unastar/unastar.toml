@@ -90,6 +90,27 @@ default_player_permission_level = "member"
 # directory) may join. `/allowlist on|off|add|remove` changes it from the console.
 allow_list = false
 
+# Whether anybody may join at all (BDS `allow-player-joining`).
+allow_player_joining = true
+
+# Everybody joins in `default_gamemode`, whatever mode it left in (BDS `force-gamemode`).
+force_gamemode = false
+
+# Whether operators may use commands that cheat (BDS `allow-cheats`): most of them. The
+# console always may; `changesetting allow-cheats` changes it while the server runs.
+allow_cheats = true
+
+# "none", "dropped" (nobody's chat reaches anybody) or "disabled" (only operators chat)
+# (BDS `chat-restriction`).
+chat_restriction = "none"
+
+# What clients are told, and only they keep to: to ignore other players when they touch
+# the world, and to show no skins made outside of the game or in the character creator
+# (BDS `disable-player-interaction`, `disable-custom-skins`, `disable-persona`).
+disable_player_interaction = false
+disable_custom_skins = false
+disable_persona = false
+
 [world]
 # The dimension players join: 0 = Overworld, 1 = Nether, 2 = End. With 1 or 2 the
 # server runs only that dimension.

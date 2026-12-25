@@ -341,13 +341,14 @@ const IMPLEMENTED_NON_LIVING: &[ActorType] =
 
 /// Actors that are neither living nor `minecraft:projectile`s and fly or
 /// stay by native rules of their own: the area effect cloud, the firework
-/// rocket and the thrown eye of ender
-/// (`entity::projectile::{cloud, firework, eye}`). They spawn and replicate
+/// rocket, the thrown eye of ender and the ominous item spawner
+/// (`entity::projectile::{cloud, firework, eye, ominous}`). They spawn and replicate
 /// as projectiles do (decision 0094).
 const FREE_ACTORS: &[ActorType] = &[
     ActorType::AreaEffectCloud,
     ActorType::FireworksRocket,
     ActorType::EyeOfEnderSignal,
+    ActorType::OminousItemSpawner,
 ];
 
 /// Whose attributes a mob without a native class has. All nine rows, their

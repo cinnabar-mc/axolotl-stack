@@ -27,7 +27,10 @@
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
 use jolyne::valentine::actor_flags;
-use jolyne::valentine::types::{ActorRuntimeId, EnumsActorEvent, EnumsAnimatePacketPayloadAction};
+use jolyne::valentine::types::{
+    ActorRuntimeId, EnumsActorEvent, EnumsAnimatePacketPayloadAction,
+    EnumsMinecraftEventingInteractionType,
+};
 use jolyne::valentine::{
     ActorEventPacket, AnimatePacket, ItemUseOnActorInventoryTransaction, McpePacket,
 };
@@ -389,12 +392,15 @@ fn spawn_baby_from_egg(
     ) else {
         return false;
     };
-    // A baby of another kind has none of its parent's coats.
+    // A baby of another kind has nothing of its parent's.
     let coat = (identifier == own)
         .then(|| crate::entity::mob::life::breeding::egg_coat(world, target))
         .flatten();
+    let strength = (identifier == own)
+        .then(|| crate::entity::mob::life::breeding::egg_strength(world, target))
+        .flatten();
     let inherited = Inherited {
-        groups: [coat.as_deref(), None, None],
+        groups: [coat.as_deref(), None, strength.as_deref()],
         owner: None,
     };
     match spawn_offspring(world, &identifier, position, inherited) {
@@ -455,8 +461,15 @@ fn ageable_interaction(
     let result = food
         .filter(|_| fed)
         .and_then(|entry| left_over(world, entry.result.as_ref()?));
+    fed_by(world, target, player);
     use_held_item(world, player, result);
     true
+}
+
+/// `player`'s client is told that it fed `mob`.
+pub(super) fn fed_by(world: &World, mob: Entity, player: Entity) {
+    let feeding = EnumsMinecraftEventingInteractionType::Feeding;
+    super::leash::interaction_event(world, player, mob, feeding);
 }
 
 /// The item feeding leaves in the player's hand: the water bucket of the
@@ -511,6 +524,7 @@ fn fall_in_love(world: &mut World, player: Entity, target: Entity, held: &ItemSt
     });
     set_love_flag(world, target, true);
     feed_event(world, target, held);
+    fed_by(world, target, player);
     use_held_item(world, player, result);
     true
 }
@@ -667,6 +681,9 @@ fn authored_interaction(world: &mut World, player: Entity, target: Entity) -> bo
     }
     if row.hurt_item > 0 {
         crate::server::game::durability::wear_held(world, player, row.hurt_item);
+    }
+    if row.mends > 0 {
+        gear::wolf_armour::mend(world, target, row.mends);
     }
     if row.health_amount > 0.0
         && let Some(mut health) = world.get_mut::<Health>(target)

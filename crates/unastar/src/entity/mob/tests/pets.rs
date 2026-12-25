@@ -16,8 +16,8 @@ use super::drowned::summon;
 use super::facets::{Arena, SURFACE, arena, block, floor};
 use super::hostile::{assert_add_actor_matches, native};
 use crate::entity::components::{
-    GameMode, Health, HeldSlot, MainInventory, Player, PlayerSession, PlayerUuid, Position,
-    Rotation, RuntimeEntityId,
+    GameMode, Health, HeldSlot, ItemEntityStack, MainInventory, Player, PlayerSession, PlayerUuid,
+    Position, Rotation, RuntimeEntityId,
 };
 use crate::entity::definition::flags::ActorFlags;
 use crate::entity::definition::metadata::EntityMetadata;
@@ -30,6 +30,7 @@ use crate::entity::mob::components::{
     AttackConfig, AvoidMobTypeGoal, FollowOwnerGoal, KnockbackPower, LeashableConfig,
     LookAtPlayerGoal, RandomStrollGoal, TameableConfig, TeleportToOwnerGoal,
 };
+use crate::entity::mob::gear::body::BodyGear;
 use crate::entity::mob::leash;
 use crate::entity::mob::life::ageing::BabyAge;
 use crate::entity::mob::life::pets::{self, PetOwner, Sitting};
@@ -38,6 +39,9 @@ use crate::entity::mob::state::{AttackTarget, BreedCooldown, InLove, MateRequest
 use crate::entity::mob::*;
 use crate::entity::player_life::hurt_player;
 use crate::entity::systems::BlockSource;
+use crate::item::enchant::{durability_damage, with_durability_damage};
+use crate::item::test_support::stack;
+use crate::server::game::telemetry::tests::told_as_bds;
 use crate::world::rules::{Difficulty, GameRules};
 
 pub(super) const WOLF: &str = "minecraft:wolf";
@@ -299,6 +303,7 @@ fn bones_tame_a_wolf() {
             events(&packets, EnumsActorEvent::TamingFailed),
             used as usize - 1
         );
+        assert_eq!(told_as_bds(&packets), ["Taming"]);
         assert!(flag(&mut a, wolf, actor_flags::TAMED));
         assert!(flag(&mut a, wolf, actor_flags::SITTING));
         assert_eq!(owner_data(&mut a, wolf), 1, "the player's actor id");
@@ -312,7 +317,9 @@ fn bones_tame_a_wolf() {
         assert_eq!(world.get::<AttackConfig>(wolf).unwrap().damage_min, 4.0);
         // Another bone is not eaten: it only tells the wolf to stand up.
         a.hold("minecraft:bone", 5);
+        a.packets();
         a.interact(wolf);
+        assert_eq!(told_as_bds(&a.packets()), ["Commanding"]);
         assert_eq!(held_count(&mut a), 5);
         assert!(!flag(&mut a, wolf, actor_flags::SITTING));
     }
@@ -355,6 +362,109 @@ fn only_the_owner_makes_a_wolf_sit_and_stand() {
         a.interact(wolf);
         assert_eq!(flag(&mut a, wolf, actor_flags::SITTING), sits, "{uuid}");
     }
+}
+
+/// The points of wear on what `wolf` wears, if it wears something.
+fn armour_wear(a: &mut Arena, wolf: Entity) -> Option<i32> {
+    let gear = a.world().get::<BodyGear>(wolf)?;
+    Some(durability_damage(&gear.0))
+}
+
+/// `interact` of a tame wolf: its owner alone puts armour on it, which leaves the
+/// hand; it takes a hit in the wolf's place, a point of wear each; a scute mends
+/// 8 of a sitting wolf's; shears take it off as worn as it is.
+#[test]
+fn wolf_armour_takes_the_hits_is_mended_and_comes_off() {
+    let mut a = yard(980, GameMode::Survival);
+    let wolf = pet_wolf(&mut a, GROUND);
+    let player = a.player;
+    let feet = a.feet(wolf);
+    a.move_player(feet + DVec3::X * 2.0);
+    a.ticks(2);
+    a.world().entity_mut(player).insert(PlayerUuid(STRANGER));
+    a.hold("minecraft:wolf_armor", 1);
+    a.interact(wolf);
+    assert_eq!(armour_wear(&mut a, wolf), None, "a stranger's");
+    a.world().entity_mut(player).insert(PlayerUuid(OWNER));
+    a.interact(wolf);
+    assert_eq!(armour_wear(&mut a, wolf), Some(0));
+    assert_eq!(held_count(&mut a), 0, "it is on the wolf now");
+
+    let cow = a.adult("minecraft:cow", feet + DVec3::Z * 8.0);
+    let whole = a.world().get::<Health>(wolf).unwrap().current;
+    a.packets();
+    combat::hurt_mob(a.world(), wolf, hit(cow, 9.5));
+    assert_eq!(armour_wear(&mut a, wolf), Some(10));
+    assert_eq!(a.world().get::<Health>(wolf).unwrap().current, whole);
+    let sounds: Vec<String> = a
+        .packets()
+        .iter()
+        .filter_map(|packet| match packet {
+            McpePacketData::LevelSoundEventPacket(sound) => Some(sound.sound_event.to_string()),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        sounds.iter().any(|sound| sound == "hurt.reduced"),
+        "{sounds:?}"
+    );
+    assert!(sounds.iter().any(|sound| sound == "armor.crack_wolf"));
+    // Magic goes past it.
+    a.ticks(20);
+    let magic = combat::Hit {
+        cause: ActorDamageCause::Magic,
+        ..hit(cow, 2.0)
+    };
+    combat::hurt_mob(a.world(), wolf, magic);
+    assert_eq!(a.world().get::<Health>(wolf).unwrap().current, whole - 2.0);
+    assert_eq!(armour_wear(&mut a, wolf), Some(10));
+
+    a.world().despawn(cow);
+    pets::set_sitting(a.world(), wolf, true);
+    for (scutes, wear) in [(1, 2), (1, 0)] {
+        a.ticks(2);
+        a.hold("minecraft:armadillo_scute", scutes);
+        a.interact(wolf);
+        assert_eq!(armour_wear(&mut a, wolf), Some(wear));
+        assert_eq!(held_count(&mut a), 0);
+    }
+    a.world().get_mut::<BodyGear>(wolf).unwrap().0 =
+        with_durability_damage(&stack("minecraft:wolf_armor", 1), 5);
+    a.ticks(2);
+    a.hold("minecraft:shears", 1);
+    a.interact(wolf);
+    assert_eq!(armour_wear(&mut a, wolf), None);
+    let world = a.world();
+    let mut dropped = world.query::<&ItemEntityStack>();
+    let armour: Vec<i32> = dropped
+        .iter(world)
+        .filter(|stack| stack.0.item_id() == "minecraft:wolf_armor")
+        .map(|stack| durability_damage(&stack.0))
+        .collect();
+    assert_eq!(armour, [5], "once, as it was");
+}
+
+/// Armour that breaks still takes the whole hit, and is gone; a wolf that dies
+/// drops what it wears.
+#[test]
+fn broken_wolf_armour_is_gone_and_a_dead_wolfs_drops() {
+    let mut a = yard(981, GameMode::Survival);
+    let wolf = pet_wolf(&mut a, GROUND);
+    let cow = a.adult("minecraft:cow", GROUND + DVec3::Z * 8.0);
+    let whole = a.world().get::<Health>(wolf).unwrap().current;
+    let armour = with_durability_damage(&stack("minecraft:wolf_armor", 1), 63);
+    a.world().entity_mut(wolf).insert(BodyGear(armour));
+    combat::hurt_mob(a.world(), wolf, hit(cow, 20.0));
+    assert_eq!(a.world().get::<Health>(wolf).unwrap().current, whole);
+    assert_eq!(armour_wear(&mut a, wolf), None, "it is broken");
+    a.world()
+        .entity_mut(wolf)
+        .insert(BodyGear(stack("minecraft:wolf_armor", 1)));
+    combat::kill_mob(a.world(), wolf);
+    a.ticks(40);
+    let drops = a.take_drops();
+    let armour = drops.iter().filter(|(id, _)| id == "minecraft:wolf_armor");
+    assert_eq!(armour.map(|(_, count)| count).sum::<u32>(), 1, "{drops:?}");
 }
 
 /// `behavior.stay_while_sitting`, `behavior.follow_owner`: a sitting wolf or
@@ -908,8 +1018,11 @@ fn lambs_mix_their_parents_wool_and_calves_keep_their_colour() {
         a.hold(&format!("minecraft:{dye}_dye"), 1);
         a.interact(mob);
     }
+    a.packets();
     let lamb = born(&mut a, sheep);
     assert_eq!(color_of(a.world(), lamb), Some(1), "an orange lamb");
+    let told = told_as_bds(&a.packets());
+    assert_eq!(told, ["Feeding", "Feeding", "Breeding", "Mobborn"]);
 
     let mut a = yard(28, GameMode::Survival);
     let brown = spots.map(|feet| {

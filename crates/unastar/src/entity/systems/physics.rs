@@ -370,6 +370,13 @@ fn liquid_flow(blocks: &impl BlockSource, pos: IVec3, state: LiquidState) -> DVe
     flow.normalize_or_zero()
 }
 
+/// What the liquids that `aabb` touches push along what floats in them, in
+/// blocks per tick each tick: a dropped item's share.
+pub(crate) fn liquid_current(blocks: &impl BlockSource, aabb: Aabb) -> DVec3 {
+    let foot = aabb.feet().floor().as_ivec3();
+    item_current(blocks, aabb, foot, liquid_at(blocks, foot)).0
+}
+
 fn item_current(
     blocks: &impl BlockSource,
     aabb: Aabb,

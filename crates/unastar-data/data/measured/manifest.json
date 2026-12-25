@@ -8968,10 +8968,10 @@
     {
      "path": "technical/village_bounds.json",
      "rows": 8,
-     "sha256": "3cf451a15bcc5e4f55df6ce770a2745e97f25f645d4fc6b4ac4cb324d9f2699e"
+     "sha256": "60ca31e1e916c0b82853d64ba28a2f45b1c827f76d01c9f51c023d5e20d66dba"
     }
    ],
-   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at 67e0edd075b68ca57317e0ed643fd339ec37b5fe",
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at 207625bbb17f417c4d213c98852766de010a0d05",
    "method": "a village of one or two beds, and 1,000 ticks later one more bed with a villager of its own so many blocks east of the first: the villages BDS saved, their bounds and claimed beds as blocks from the head of the first bed; one list a session",
    "source": "bds_sweep",
    "sweeps": [
@@ -8980,7 +8980,15 @@
      "items": 8
     },
     {
+     "dir": "village_bounds_0-20261225T164150Z",
+     "items": 8
+    },
+    {
      "dir": "village_bounds_1-20261225T154332Z",
+     "items": 8
+    },
+    {
+     "dir": "village_bounds_1-20261225T164402Z",
      "items": 8
     },
     {
@@ -8988,8 +8996,66 @@
      "items": 8
     },
     {
+     "dir": "village_bounds_2-20261225T164619Z",
+     "items": 8
+    },
+    {
      "dir": "village_bounds_3-20261225T154757Z",
      "items": 8
+    },
+    {
+     "dir": "village_bounds_3-20261225T164830Z",
+     "items": 8
+    }
+   ]
+  },
+  "technical_village_children": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "technical/village_children.json",
+     "rows": 4,
+     "sha256": "e9e4c8a27d9e95e961c6647a10afb113caeb04ecf10ab05ae7dfc7bf2bf47217"
+    }
+   ],
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at 892155b8819d0aed368cf27322f31c54e1e18f32",
+   "method": "two villagers without a trade in a pen, 12 loaves each at 100, a village of their own; the ticks at which one more child was there and what every villager carried at 4,000, one entry a session (the first session looked every 200 ticks, the second every 10)",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "village_children-20261225T162222Z",
+     "items": 4
+    },
+    {
+     "dir": "village_children-20261225T165041Z",
+     "items": 4
+    }
+   ]
+  },
+  "technical_village_records": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "technical/village_records.json",
+     "rows": 5,
+     "sha256": "74f79b4d7608c354de6bb63a32f1ea70bf3ba69c29e100a00c4e684655d0f6f7"
+    }
+   ],
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at 67e0edd075b68ca57317e0ed643fd339ec37b5fe",
+   "method": "the INFO, DWELLERS, PLAYERS and POI records of every village in the world BDS saved at the end of three sessions (village_life.py), without the types of their tags and without their keys, which the scripts did not keep",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "village_bounds_0-20261225T144314Z",
+     "items": 2
+    },
+    {
+     "dir": "village_players_0-20261225T152130Z",
+     "items": 1
+    },
+    {
+     "dir": "village_children-20261225T155009Z",
+     "items": 2
     }
    ]
   },
@@ -8999,10 +9065,10 @@
     {
      "path": "technical/village_standings.json",
      "rows": 16,
-     "sha256": "3a143b17782ceb4973df162809b198ef80af62511c9200116834c34733562017"
+     "sha256": "f64527c7994a39885c392a4bc127a9782eaad4a0595e19a3cd950998158848e1"
     }
    ],
-   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at 67e0edd075b68ca57317e0ed643fd339ec37b5fe",
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at 207625bbb17f417c4d213c98852766de010a0d05",
    "method": "a player each does one thing to a villager, child or golem of its own; its standing (S of the PLAYERS record) in the village as BDS saved it, one value a session, that long after the first blow, null where the village has no entry for it",
    "source": "bds_sweep",
    "sweeps": [
@@ -9011,11 +9077,23 @@
      "items": 16
     },
     {
+     "dir": "village_players_0-20261225T162735Z",
+     "items": 16
+    },
+    {
      "dir": "village_players_1-20261225T152316Z",
      "items": 16
     },
     {
+     "dir": "village_players_1-20261225T162910Z",
+     "items": 16
+    },
+    {
      "dir": "village_players_2-20261225T152514Z",
+     "items": 16
+    },
+    {
+     "dir": "village_players_2-20261225T163041Z",
      "items": 16
     }
    ]

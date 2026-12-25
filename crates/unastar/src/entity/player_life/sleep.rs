@@ -30,6 +30,11 @@
 //! A block on top of the bed does not stop a sleeper, and creative players
 //! sleep too.
 //!
+//! **A straw bed** (`minecraft:straw_bed`, [`Bed::straw`]) is slept in once: it sets
+//! no respawn point, and when its sleeper gets up, however that comes, it is gone and
+//! drops nothing. Outside the Overworld a click ends it the same way, without a
+//! blast. Not measured (Minecraft Wiki, "Straw Bed").
+//!
 //! **Falling asleep** ([`lie_down`]): the sleeping-players event to every
 //! player ([`send_sleeping_players`]); the player's actor data (key 26 bit
 //! 1, key 28 the head, key 92 `SLEEPING`, key 133 its eye position before)
@@ -70,8 +75,8 @@
 //! `respawn::apply_respawn_requests`).
 //!
 //! The respawn screen's packets are [`super::respawn`]'s, for a bed's point
-//! as for any other. When the bed is gone BDS first searches at the dead
-//! point's block once more, which is not copied.
+//! as for any other. When the bed is gone it searches at the dead point's block
+//! once more first, as BDS does.
 //!
 //! Not modelled here: phantoms' rest timer (`mobs.patrols_and_phantoms`).
 
@@ -99,6 +104,10 @@ use crate::entity::components::{
 };
 use crate::entity::definition::families::{ActorFamilies, FamilyId};
 use crate::entity::item_drop::PLAYER_REPORTED_EYE_HEIGHT;
+use crate::entity::mob::constants::{
+    LEVEL_EVENT_PARTICLES_DESTROY_BLOCK, LEVEL_EVENT_PARTICLES_DESTROY_BLOCK_NO_SOUND,
+};
+use crate::entity::mob::net::sound::level_event;
 use crate::entity::mob::{MobKind, MobRegistry};
 use crate::entity::systems::BlockSource;
 use crate::registry::block::StateValue;
@@ -109,7 +118,7 @@ use crate::server::game::blocks::write_block;
 use crate::server::game::placement::{Horizontal, placed_boxes};
 use crate::server::game::respawn_anchor::anchor_blast;
 use crate::server::game::roster::{OnlineRoster, SleepingPlayers};
-use crate::server::game::types::BlockRegistryResource;
+use crate::server::game::types::{BlockRegistryResource, block_network_ids};
 use crate::world::clock;
 use crate::world::rules::{GameRules, StartGameWorldState, WorldTime};
 
@@ -157,6 +166,7 @@ pub struct WakeQueue(pub Vec<(Entity, WakeCause)>);
 #[derive(Resource, Clone)]
 pub struct SleepIds {
     bed: u32,
+    straw_bed: u32,
     monster: FamilyId,
 }
 
@@ -171,18 +181,23 @@ pub fn install_dimension(world: &mut World) {
 /// Resolve [`SleepIds`] from the block registry and the mob registry's
 /// families. Vanilla data has both; a missing one is an error naming it.
 pub fn install(world: &mut World) -> Result<(), &'static str> {
-    let bed = world
-        .get_resource::<BlockRegistryResource>()
-        .and_then(|registry| {
-            let state = registry.0.default_state_id_by_name("minecraft:bed")?;
-            Some(registry.0.get_by_runtime_id(state)?.id)
-        })
-        .ok_or("the block registry has no minecraft:bed")?;
+    let block = |name: &str| {
+        let registry = world.get_resource::<BlockRegistryResource>()?;
+        let state = registry.0.default_state_id_by_name(name)?;
+        Some(registry.0.get_by_runtime_id(state)?.id)
+    };
+    let bed = block("minecraft:bed").ok_or("the block registry has no minecraft:bed")?;
+    let straw_bed =
+        block("minecraft:straw_bed").ok_or("the block registry has no minecraft:straw_bed")?;
     let monster = world
         .get_resource::<MobRegistry>()
         .and_then(|registry| registry.families().resolve("monster"))
         .ok_or("the mob families have no monster")?;
-    world.insert_resource(SleepIds { bed, monster });
+    world.insert_resource(SleepIds {
+        bed,
+        straw_bed,
+        monster,
+    });
     Ok(())
 }
 
@@ -199,6 +214,7 @@ struct Bed {
     /// From the foot towards the head.
     direction: Horizontal,
     occupied: bool,
+    straw: bool,
 }
 
 impl Bed {
@@ -221,7 +237,22 @@ fn bed_at(world: &World, bed_block: u32, pos: IVec3) -> Option<Bed> {
         Some(StateValue::Byte(value)) => Some(i32::from(value)),
         _ => None,
     };
-    let direction = Horizontal::from_legacy(int(state, DIRECTION)?);
+    // A straw bed names its direction (BDS 1.26.51, `bds-placements.json`).
+    let named = match entry.state_value(state, "minecraft:cardinal_direction") {
+        Some(StateValue::Str(name)) => [
+            Horizontal::South,
+            Horizontal::West,
+            Horizontal::North,
+            Horizontal::East,
+        ]
+        .into_iter()
+        .find(|direction| direction.cardinal() == name),
+        _ => None,
+    };
+    let direction = match named {
+        Some(direction) => direction,
+        None => Horizontal::from_legacy(int(state, DIRECTION)?),
+    };
     let head = if int(state, HEAD_PIECE)? != 0 {
         pos
     } else {
@@ -237,7 +268,43 @@ fn bed_at(world: &World, bed_block: u32, pos: IVec3) -> Option<Bed> {
         head_state,
         direction,
         occupied: int(head_state, OCCUPIED)? != 0,
+        straw: named.is_some(),
     })
+}
+
+/// The bed of either kind with a half at `pos`.
+fn any_bed_at(world: &World, pos: IVec3) -> Option<Bed> {
+    let ids = world.get_resource::<SleepIds>()?;
+    bed_at(world, ids.bed, pos).or_else(|| bed_at(world, ids.straw_bed, pos))
+}
+
+/// Whether what a sleeper lies in at `head` is still there; one in a chunk that is not
+/// loaded is.
+fn still_lies(world: &World, head: IVec3) -> bool {
+    world.block_at(head).is_none() || any_bed_at(world, head).is_some_and(|bed| bed.head == head)
+}
+
+/// Both halves of `bed` go, and neither drops.
+fn take_away(world: &mut World, bed: Bed) {
+    let halves = [bed.head, bed.foot()];
+    let air = *crate::world::chunk::blocks::AIR;
+    // Both are gone before anything hears of it.
+    crate::server::game::blocks::together::together(world, |world| {
+        for half in halves {
+            write_block(world, half, air, false);
+        }
+        for half in halves {
+            world_changed(world, half, false);
+        }
+    });
+}
+
+/// A straw bed that was slept in falls to pieces.
+fn use_up(world: &mut World, bed: Bed) {
+    let data = block_network_ids(world).to_wire(bed.head_state) as i32;
+    let middle = bed.head.as_dvec3() + DVec3::splat(0.5);
+    take_away(world, bed);
+    level_event(world, middle, LEVEL_EVENT_PARTICLES_DESTROY_BLOCK, data);
 }
 
 /// Whether the block at `head` is still a bed's head (`None` while its
@@ -255,7 +322,7 @@ pub fn bed_message(key: &str) -> TextPacket {
     }))
 }
 
-pub(super) fn text_object(rawtext: serde_json::Value) -> TextPacket {
+pub(crate) fn text_object(rawtext: serde_json::Value) -> TextPacket {
     TextPacket {
         localize: false,
         body: TextPacketBody::MessageOnly(TextPacketPayloadMessageOnly {
@@ -403,17 +470,20 @@ pub fn send_sleeping_players(world: &mut World) {
 /// A player clicked `pos`: `None` when it is not a bed, else `Some(false)`
 /// (the click needs no block corrections).
 pub fn used(world: &mut World, player: Entity, pos: IVec3) -> Option<bool> {
-    let bed_block = bed_block(world)?;
-    let mut bed = bed_at(world, bed_block, pos)?;
+    let mut bed = any_bed_at(world, pos)?;
     if world.get::<Sleeping>(player).is_some() || world.get::<Dead>(player).is_some() {
         return Some(false);
     }
     if dimension::rules(world).beds == BedRule::Explode {
-        explode(world, bed, pos);
+        if bed.straw {
+            use_up(world, bed);
+        } else {
+            explode(world, bed, pos);
+        }
         return Some(false);
     }
     if crate::entity::mob::village::bed::wake_who_lies(world, bed.head) {
-        bed = bed_at(world, bed_block, pos)?;
+        bed = any_bed_at(world, pos)?;
     }
     if bed.occupied {
         let mut sleepers = world.query::<&Sleeping>();
@@ -425,7 +495,7 @@ pub fn used(world: &mut World, player: Entity, pos: IVec3) -> Option<bool> {
             return Some(false);
         }
         set_occupied(world, bed.head, bed.head_state, false);
-        bed = bed_at(world, bed_block, pos)?;
+        bed = any_bed_at(world, pos)?;
     }
     let position = world.get::<Position>(player)?.0;
     if !in_reach(position - DVec3::Y * PLAYER_EYE_HEIGHT, bed) {
@@ -433,7 +503,9 @@ pub fn used(world: &mut World, player: Entity, pos: IVec3) -> Option<bool> {
         // No violation: a client may click a bed 3 to 5 blocks away.
         return Some(false);
     }
-    set_spawn(world, player, feet_block(position), bed.head);
+    if !bed.straw {
+        set_spawn(world, player, feet_block(position), bed.head);
+    }
     if clock::is_daytime(world) {
         send(world, player, bed_message("noSleep"));
         return Some(false);
@@ -448,25 +520,30 @@ pub fn used(world: &mut World, player: Entity, pos: IVec3) -> Option<bool> {
 
 /// Nobody sleeps in `bed` here. Clicked at `pos` it goes and blows up there
 /// like a respawn anchor, or does nothing while `respawnBlocksExplode` is off
-/// (BDS 1.26.51, `docs/research/dimensions-bds-1.26.51.md`, Q9). The
-/// `LevelEvent` (2021) BDS sends first at the half not clicked is left out: what
-/// it carries is not known.
+/// (BDS 1.26.51, `docs/research/dimensions-bds-1.26.51.md`, Q9). BDS first sends
+/// `LevelEvent` 2021 at the half not clicked; that it stands in the middle of it and
+/// carries its block is not measured, but so it is for the door a zombie breaks.
 fn explode(world: &mut World, bed: Bed, pos: IVec3) {
     if !world.resource::<GameRules>().respawn_blocks_explode {
         return;
     }
-    let halves = [bed.head, bed.foot()];
-    let air = *crate::world::chunk::blocks::AIR;
-    // Both are gone before anything hears of it, so neither half drops, and the
-    // explosion comes after them.
-    crate::server::game::blocks::together::together(world, |world| {
-        for half in halves {
-            write_block(world, half, air, false);
-        }
-        for half in halves {
-            world_changed(world, half, false);
-        }
-    });
+    let other = if pos == bed.head {
+        bed.foot()
+    } else {
+        bed.head
+    };
+    if let Some(state) = world.block_at(other) {
+        let data = block_network_ids(world).to_wire(state) as i32;
+        let middle = other.as_dvec3() + DVec3::splat(0.5);
+        level_event(
+            world,
+            middle,
+            LEVEL_EVENT_PARTICLES_DESTROY_BLOCK_NO_SOUND,
+            data,
+        );
+    }
+    // The explosion comes after both halves are gone.
+    take_away(world, bed);
     crate::server::game::explosion::explode(world, &anchor_blast(pos));
 }
 
@@ -765,7 +842,7 @@ pub fn wake(world: &mut World, player: Entity, cause: WakeCause) {
         send_sleeping_players(world);
     }
     actor_data::send_changes(world, player, Keys::AllButBox);
-    let bed = bed_block(world).and_then(|block| bed_at(world, block, sleeping.head));
+    let bed = any_bed_at(world, sleeping.head);
     let bed = bed.filter(|bed| bed.head == sleeping.head);
     if matches!(cause, WakeCause::Woken | WakeCause::Morning) {
         let eye = standing_eye(world, player, sleeping.head);
@@ -778,8 +855,10 @@ pub fn wake(world: &mut World, player: Entity, cause: WakeCause) {
             motion.placed(eye);
         }
     }
-    if let Some(bed) = bed {
-        set_occupied(world, bed.head, bed.head_state, false);
+    match bed {
+        Some(bed) if bed.straw => use_up(world, bed),
+        Some(bed) => set_occupied(world, bed.head, bed.head_state, false),
+        None => {}
     }
     if matches!(cause, WakeCause::Woken | WakeCause::Morning) {
         crate::entity::mob::ai::pet_night::owner_woke(world, player);
@@ -805,9 +884,7 @@ fn standing_eye(world: &World, player: Entity, head: IVec3) -> DVec3 {
         .map_or(DVec3::ZERO, |data| {
             DVec3::from_array(data.entered_bed.map(f64::from))
         });
-    let bed = bed_block(world)
-        .and_then(|block| bed_at(world, block, head))
-        .filter(|bed| bed.head == head);
+    let bed = any_bed_at(world, head).filter(|bed| bed.head == head);
     let spot = bed.map_or(head, |bed| {
         stand_up(world, bed.head, bed.direction, entered)
     });
@@ -856,7 +933,7 @@ fn wake_sleepers(world: &mut World) {
         .collect();
     let day = !sleepers.is_empty() && clock::is_daytime(world);
     for &(player, sleeping) in &sleepers {
-        if day || is_bed_head(world, sleeping.head) == Some(false) {
+        if day || !still_lies(world, sleeping.head) {
             wake(world, player, WakeCause::Woken);
         }
     }

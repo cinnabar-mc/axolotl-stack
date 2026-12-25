@@ -68,9 +68,12 @@ impl Finder for BedrockGenerator {
                     MIN_Y,
                     MIN_Y + WORLD_HEIGHT,
                 )?;
-                // BDS answers with the middle of the first piece.
+                // BDS names the middle of the first piece, which stands with a corner in
+                // the chunk's: 2 to 4 blocks from it for all 32 camps and trail ruins it
+                // was asked for (`bds_1_26_51_seed_*_camps.json`).
+                let first = pieces.first()?;
                 (index == usize::from(wanted) && accept(ChunkPos::new(x, z)))
-                    .then(|| pieces[0].bbox.jigsaw_center_xz())
+                    .then(|| first.bbox.jigsaw_center_xz())
             };
             if !nearest.regions((set.spacing, RINGS), &region, &mut start, go_on) {
                 break;

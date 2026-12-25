@@ -23,7 +23,7 @@ use unastar_data::actor_identifiers::ActorType;
 
 use super::ProjectileFlight;
 use crate::ecs::resources::TickCounter;
-use crate::entity::components::{Position, Velocity};
+use crate::entity::components::{Position, Rotation, Velocity};
 use crate::entity::mob::constants::PLAYER_BOX_HEIGHT;
 use crate::entity::mob::net::network::record_spawn_state;
 use crate::entity::mob::net::sound::level_event;
@@ -181,6 +181,8 @@ pub fn throw(world: &mut World, player: Entity, stack: &ItemStack) -> bool {
         drops: (!shatters).then_some(one),
     });
     record_spawn_state(world, eye, Some(false));
+    let yaw = world.get::<Rotation>(player).map_or(0.0, |look| look.yaw);
+    super::launch::hear_throw(world, player, eyes, yaw);
     true
 }
 

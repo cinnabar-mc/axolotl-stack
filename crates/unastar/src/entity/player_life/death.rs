@@ -113,9 +113,7 @@ pub(super) fn die(world: &mut World, player: Entity, cause: DeathCause) {
     by_actor(world, player, GameEvent::EntityDie);
 
     let message = death_message(world, player, cause);
-    if cause.attacker.is_none() {
-        crate::server::game::telemetry::died(world, player, cause.cause);
-    }
+    crate::server::game::telemetry::died(world, player, cause.cause, cause.attacker);
     if let Some(session) = world.get::<PlayerSession>(player) {
         let _ = session.send(McpePacket::from(DeathInfoPacket {
             death_cause_attack_name: message.key.as_ref().into(),

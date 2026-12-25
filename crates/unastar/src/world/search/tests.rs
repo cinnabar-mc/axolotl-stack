@@ -13,6 +13,13 @@ const HOME: glam::IVec3 = glam::IVec3::new(8, 70, 8);
 /// Run `test` inside a runtime, which the generation pool needs, on a stack that
 /// holds unoptimised worldgen, with the chunk manager of a Java-style world.
 pub(crate) fn with_java_chunks(test: impl FnOnce(ChunkManager) + Send + 'static) {
+    with_java_chunks_of(crate::dimension::Dimension::Overworld, test);
+}
+
+fn with_java_chunks_of(
+    dimension: crate::dimension::Dimension,
+    test: impl FnOnce(ChunkManager) + Send + 'static,
+) {
     std::thread::Builder::new()
         .stack_size(64 << 20)
         .spawn(move || {
@@ -22,11 +29,16 @@ pub(crate) fn with_java_chunks(test: impl FnOnce(ChunkManager) + Send + 'static)
                 .build()
                 .unwrap();
             let _guard = runtime.enter();
-            test(ChunkManager::new(WorldConfig {
+            let overworld = WorldConfig {
                 generator: WorldGenerator::Java { seed: SEED },
                 generation_threads: 1,
                 ..WorldConfig::void_spawn_platform(1)
-            }));
+            };
+            let config = match dimension {
+                crate::dimension::Dimension::Overworld => overworld,
+                beside => overworld.beside(beside).expect("a dimension that runs"),
+            };
+            test(ChunkManager::new(config));
         })
         .unwrap()
         .join()
@@ -77,6 +89,101 @@ fn a_search_names_a_place_the_generator_fills() {
             "({x}, {z})"
         );
     });
+}
+
+/// Every structure `/locate` of BDS names that Java Edition has too is one the Java-style
+/// generator of some dimension makes; the camps are Bedrock's alone.
+#[test]
+fn a_java_style_world_has_every_structure_bds_builds_in_code() {
+    use crate::dimension::Dimension;
+    if !unastar_noise::structures::template_data::TEMPLATES_EMBEDDED {
+        return;
+    }
+    let overworld = WorldConfig {
+        generator: WorldGenerator::Java { seed: SEED },
+        ..WorldConfig::void_spawn_platform(1)
+    };
+    let worlds = Dimension::ALL.map(|dimension| {
+        let config = overworld.beside(dimension).unwrap();
+        config.generator.build_in(dimension)
+    });
+    for name in [
+        "end_city",
+        "fortress",
+        "mineshaft",
+        "monument",
+        "stronghold",
+        "temple",
+        "village",
+        "mansion",
+        "shipwreck",
+        "buried_treasure",
+        "ruins",
+        "pillager_outpost",
+        "ruined_portal",
+        "bastion_remnant",
+        "ancient_city",
+        "trail_ruins",
+        "trial_chambers",
+    ] {
+        let made = worlds
+            .iter()
+            .any(|world| world.finder().is_some_and(|finder| finder.makes(name)));
+        assert!(made, "{name}");
+    }
+}
+
+/// `/execute in nether run locate …`: each dimension finds what its own generator makes.
+#[test]
+fn the_nether_and_the_end_find_their_own_structures() {
+    use crate::dimension::Dimension;
+    // Without them the Nether and the End are made without structures.
+    if !unastar_noise::structures::template_data::TEMPLATES_EMBEDDED {
+        return;
+    }
+    for (dimension, own, other, within) in [
+        (Dimension::Nether, "fortress", "village", 0),
+        (Dimension::Nether, "bastion_remnant", "end_city", 8),
+        (Dimension::TheEnd, "end_city", "fortress", 8),
+    ] {
+        with_java_chunks_of(dimension, move |chunks| {
+            let mut world = World::new();
+            world.insert_resource(chunks);
+            world.init_resource::<Notes>();
+            let note = |world: &mut World, found| world.resource_mut::<Notes>().0.push(found);
+            assert!(makes(&world, own) && !makes(&world, other), "{own}");
+            nearest_structure(&mut world, None, own, HOME, note).unwrap();
+            finish_all(&mut world);
+            let [Some((x, z))] = world.resource::<Notes>().0[..] else {
+                panic!("{own}: {:?}", world.resource::<Notes>().0);
+            };
+            assert_eq!((x & 15, z & 15), (within, within), "{own}");
+        });
+    }
+}
+
+/// BDS answers with one place of the chunk a structure starts in, the same for each kind.
+#[test]
+fn structures_are_named_where_bds_names_them() {
+    let recorded: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../tests/fixtures/bds_1_26_51_seed_12345_structures.json"
+    ))
+    .unwrap();
+    let mut places = 0;
+    for name in ["fortress", "bastion_remnant", "ruined_portal", "end_city"] {
+        for place in recorded[name]["found"].as_array().unwrap() {
+            let at = |i: usize| place[i].as_i64().unwrap() as i32;
+            let (x, z) = (at(0), at(1));
+            // Wherever in its chunk the generator has it.
+            for (dx, dz) in [(0, 0), (9, 2), (15, 15)] {
+                let start = ((x & !15) + dx, (z & !15) + dz);
+                assert_eq!(named_at(name, start), (x, z), "{name}");
+            }
+            places += 1;
+        }
+    }
+    assert_eq!(places, 212);
+    assert_eq!(named_at("minecraft:village", (5, 6)), (5, 6));
 }
 
 #[test]

@@ -17,7 +17,7 @@ use crate::registry::BlockRegistry;
 use crate::registry::block::{BlockEntry, BlockId};
 use crate::server::game::block_update::support::Face;
 use crate::server::game::blocks::together::{apart, in_order, tell};
-use crate::server::game::chunk_work::Column;
+use crate::server::game::chunk_work::{Column, sides_to_come};
 use crate::server::game::types::BlockRegistryResource;
 use crate::server::game::waits::{Wait, Waiting};
 use crate::world::ecs::ChunkData;
@@ -115,6 +115,8 @@ impl Circuit for Live<'_> {
         crate::server::game::containers::comparator_signal(self.0, pos)
             .or_else(|| crate::server::game::utility::comparator_signal(self.0, pos))
             .or_else(|| crate::server::game::golem_statue::comparator_signal(self.0, pos))
+            .or_else(|| crate::server::game::jukebox::comparator_signal(self.0, pos))
+            .or_else(|| crate::server::game::creaking_heart::comparator_signal(self.0, pos))
             .or_else(|| crate::server::game::operator_blocks::comparator_signal(self.0, pos))
             .or_else(|| crate::server::game::containers::carried_signal(self.0, pos))
             .or_else(|| crate::server::game::sculk::comparator_signal(self.0, pos))
@@ -194,6 +196,10 @@ impl Circuit for Live<'_> {
         random.into_inner().0.r#gen()
     }
 
+    fn late_watchers(&self, pos: IVec3) -> u8 {
+        late_watchers(self.0, pos)
+    }
+
     fn tnt_explodes(&self) -> bool {
         crate::server::game::explosion::tnt_explodes(self.0)
     }
@@ -232,6 +238,11 @@ impl Circuit for Live<'_> {
         });
         crate::server::game::block_actors::broadcast(self.0, pos.floor().as_ivec3(), &packet, None);
     }
+}
+
+/// [`Circuit::late_watchers`] of `pos`, now.
+fn late_watchers(world: &World, pos: IVec3) -> u8 {
+    sides_to_come(world, pos, super::FACES.map(|face| -face.offset()))
 }
 
 /// What chunks were saved in the middle of, from their loading to the next step.
@@ -324,7 +335,7 @@ fn find_unfinished(
 /// changes caused), handed to it when the step ends.
 #[derive(Resource, Default)]
 struct Deferred {
-    changes: Vec<(IVec3, u32)>,
+    changes: Vec<(IVec3, u32, u8)>,
     /// What [`give_out`] was told meanwhile.
     told: Vec<(IVec3, u8)>,
 }
@@ -357,10 +368,12 @@ pub(crate) fn note_change(world: &mut World, pos: IVec3, old: u32, new: u32) {
     if old == new {
         return;
     }
+    let late = late_watchers(world, pos);
     if has_circuit(world) {
-        world.resource_mut::<Redstone>().outside_change(pos, old);
+        let mut redstone = world.resource_mut::<Redstone>();
+        redstone.outside_change(pos, old, late);
     } else if let Some(mut deferred) = world.get_resource_mut::<Deferred>() {
-        deferred.changes.push((pos, old));
+        deferred.changes.push((pos, old, late));
     }
 }
 
@@ -394,8 +407,25 @@ pub(crate) fn signal_into(world: &mut World, pos: IVec3, from: Face) -> u8 {
     })
 }
 
-/// The target or trapped chest at `pos` gives `power` from now on.
+/// Have the circuit forget the chunks that were unloaded. Before anything new is said
+/// of them: one may be back within the tick.
+fn forget_gone(world: &mut World) {
+    if !world.contains_resource::<Redstone>() {
+        return;
+    }
+    let Some(mut moves) = world.get_resource_mut::<UnfinishedMoves>() else {
+        return;
+    };
+    if moves.gone.is_empty() {
+        return;
+    }
+    let gone = std::mem::take(&mut moves.gone);
+    world.resource_mut::<Redstone>().forget(&gone);
+}
+
+/// The target, trapped chest or jukebox at `pos` gives `power` from now on.
 pub(crate) fn give_out(world: &mut World, pos: IVec3, power: u8) {
+    forget_gone(world);
     if has_circuit(world) {
         world.resource_mut::<Redstone>().give_out(pos, power);
     } else if let Some(mut deferred) = world.get_resource_mut::<Deferred>() {
@@ -418,8 +448,8 @@ fn with_circuit<R>(
             world.insert_resource(Deferred::default());
             let done = work(&mut redstone, &registry, &mut Live(world));
             if let Some(deferred) = world.remove_resource::<Deferred>() {
-                for (pos, old) in deferred.changes {
-                    redstone.outside_change(pos, old);
+                for (pos, old, late) in deferred.changes {
+                    redstone.outside_change(pos, old, late);
                 }
                 for (pos, power) in deferred.told {
                     redstone.give_out(pos, power);
@@ -435,20 +465,18 @@ pub(crate) fn begin(world: &mut World) {
     if !world.contains_resource::<BlockRegistryResource>() || !has_circuit(world) {
         return;
     }
+    forget_gone(world);
     if let Some(mut moves) = world.get_resource_mut::<UnfinishedMoves>()
-        && (moves.loaded || !moves.gone.is_empty())
+        && moves.loaded
     {
         let UnfinishedMoves {
             moves,
             mut parts,
             waiting,
             loaded: _,
-            gone,
+            gone: _,
         } = std::mem::take(&mut *moves);
         world.resource_scope(|world, mut redstone: Mut<Redstone>| {
-            if !gone.is_empty() {
-                redstone.forget(&gone);
-            }
             let news = waiting.iter().filter(|(_, wait, _)| *wait == Wait::Power);
             parts.extend(news.map(|(pos, ..)| *pos));
             redstone.finish_moves(moves);
@@ -724,8 +752,33 @@ pub(crate) fn press_plates(world: &mut World) {
 /// A plate, string or hook actors changed: stored and announced, with the
 /// block updates of a change (not of a placement).
 fn changed_by_actors(world: &mut World, pos: IVec3, state: u32) {
+    let before = world.block_at(pos);
     crate::server::game::blocks::write_block(world, pos, state, false);
+    if let Some(sound) = before.and_then(|before| plate_sound(world, before, state)) {
+        let at = pos.as_dvec3() + glam::DVec3::new(0.5, 0.1, 0.5);
+        let data = crate::server::game::types::block_network_ids(world).to_wire(state);
+        crate::entity::mob::net::sound::play_level_sound(world, None, at, sound, data as i32);
+    }
     crate::server::game::block_update::world_changed(world, pos, false);
+}
+
+/// The sound of a pressure plate that goes from `before` to `after`. BDS 1.26.51 sends
+/// the click of one that is pressed; that of one let go is provisional, and that a
+/// weighted plate clicks for its first and last actor only.
+fn plate_sound(world: &World, before: u32, after: u32) -> Option<&'static str> {
+    let block = world.registry().get_by_runtime_id(after)?;
+    if !block.string_id.ends_with("_pressure_plate") {
+        return None;
+    }
+    let signal = |state| match block.state_value(state, "redstone_signal") {
+        Some(crate::registry::block::StateValue::Int(signal)) => signal,
+        _ => 0,
+    };
+    match (signal(before) > 0, signal(after) > 0) {
+        (false, true) => Some("pressure_plate.click_on"),
+        (true, false) => Some("pressure_plate.click_off"),
+        _ => None,
+    }
 }
 
 /// Ticks from a player cutting string to its hooks letting go of the line

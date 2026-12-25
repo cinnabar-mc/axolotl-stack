@@ -69,6 +69,9 @@ use parser::ParseError;
 
 /// Command flag bit BDS sets on commands that work without cheats.
 pub const FLAG_NOT_CHEAT: u16 = 0x80;
+/// Command flag bit BDS sets on the commands that show others a text (`/me`, `/say`,
+/// `/tell`, `/tellraw`, `/title`, `/titleraw`).
+pub const FLAG_MESSAGE: u16 = 0x40;
 
 /// Runs one command line (with or without its leading `/`) for `source`.
 ///
@@ -179,15 +182,18 @@ fn dispatch(
     source: CommandSource,
     line: &str,
 ) -> CommandOutput {
-    match prepare(registry.schema(), &source, line) {
+    match prepare(world, registry.schema(), &source, line) {
         Ok(args) => run_args(world, registry, source, &args),
         Err(failure) => failure,
     }
 }
 
 /// Parses `line` (with or without its leading `/`) for `source` and checks
-/// the source may run it; a failure is the answer.
+/// the source may run it: by its level, then by the owner's settings ([`forbidden`]).
+/// Whatever runs a command comes through here, `/execute … run` too. A failure is the
+/// answer.
 pub(crate) fn prepare(
+    world: &World,
     schema: &schema::CommandSchema,
     source: &CommandSource,
     line: &str,
@@ -214,7 +220,38 @@ pub(crate) fn prepare(
             vec![definition.name.clone()],
         ));
     }
+    if let Some(refusal) = forbidden(world, source, definition) {
+        return Err(refusal);
+    }
     Ok(args)
+}
+
+/// What the owner's settings answer to `command` of `source`, if they forbid it. The
+/// console's always work.
+///
+/// Without `allow-cheats` nothing runs but the commands BDS marks as no cheats, for
+/// command blocks and functions too. Whose chat is restricted has no other way to
+/// write either ([`FLAG_MESSAGE`]). BDS was recorded with cheats on and free chat
+/// only: the texts are those its language file has for the two cases.
+fn forbidden(
+    world: &World,
+    source: &CommandSource,
+    command: &unastar_data::commands::CommandDefinition,
+) -> Option<CommandOutput> {
+    use crate::server::house_rules::{cheats_allowed, restricts};
+    if source.permission == unastar_data::commands::CommandPermission::Owner {
+        return None;
+    }
+    if command.flags & FLAG_NOT_CHEAT == 0 && !cheats_allowed(world) {
+        return Some(CommandOutput::failure("commands.generic.disabled", vec![]));
+    }
+    let writer = source
+        .authority
+        .filter(|_| command.flags & FLAG_MESSAGE != 0)?;
+    let muted = writer
+        .world(world)
+        .is_some_and(|there| restricts(world, there, writer.entity()));
+    muted.then(|| CommandOutput::failure("permissions.chatmute", vec![]))
 }
 
 /// Runs parsed `args` for `source`.

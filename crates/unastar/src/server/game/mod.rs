@@ -28,6 +28,7 @@ mod conservation;
 pub(crate) mod containers;
 mod content;
 pub(crate) mod copper;
+mod crackle;
 pub(crate) mod creaking_heart;
 pub(crate) mod current_structure;
 mod dragon_egg;
@@ -110,7 +111,7 @@ use content::Content;
 pub(crate) use growth::pollinate;
 pub use inventory::RequestIdAssignments;
 pub(crate) use inventory::actor_pick::ActorPickItems;
-pub(crate) use inventory::stations::StationRules;
+pub(crate) use inventory::stations::{StationRules, repair::Repairs};
 pub(crate) use inventory::{
     FatalInventoryRequest, close_block_window, close_every_window, send_armour_slot, send_offhand,
     send_window,
@@ -449,8 +450,8 @@ fn restore_items(
     let mut ui = PlayerUi::default();
     ui.set_cursor(cursor);
     // No window is open now: what a crafting grid or station held goes back to
-    // the inventory. A stack that does not fit waits in its UI slot: a grid's or a
-    // trade's until its screen opens, a station's until any screen closes.
+    // the inventory. A stack that does not fit waits in its UI slot
+    // until its screen opens.
     for (slot, item) in std::mem::take(&mut saved.ui).into_iter().enumerate() {
         let item = item.restore(items)?;
         if slot == crate::entity::components::CURSOR_SLOT || item.is_empty() {
@@ -717,6 +718,8 @@ impl GameServer {
         ecs.world_mut()
             .init_resource::<dimension::portal::gateway::Gateways>();
         ecs.world_mut()
+            .add_observer(dimension::portal::gateway::note_loaded);
+        ecs.world_mut()
             .add_observer(dimension::portal::end::note_frame);
         ecs.world_mut().add_observer(fire::note_fire);
         ecs.world_mut()
@@ -952,6 +955,7 @@ impl GameServer {
                 crate::entity::projectile::cloud::tick_clouds,
                 crate::entity::projectile::firework::tick_rockets,
                 crate::entity::projectile::eye::tick_eyes,
+                crate::entity::projectile::ominous::tick_item_spawners,
             )
                 .chain()
                 .in_set(PhysicsSet)
@@ -1067,6 +1071,8 @@ impl GameServer {
                 containers::begin_tick,
                 utility::begin_tick,
                 chunk_work::tick_chunks,
+                nature::lift_by_geysers,
+                crackle::crackle,
             )
                 .chain()
                 .after(PacketApplySet)
@@ -1124,8 +1130,11 @@ impl GameServer {
                 .after(containers::end_tick),
         );
         // Jukeboxes: ticks playing and the actor data changed last tick.
-        ecs.schedule_mut()
-            .add_systems(jukebox::tick_jukeboxes.in_set(EntityLogicSet));
+        ecs.schedule_mut().add_systems(
+            jukebox::tick_jukeboxes
+                .in_set(EntityLogicSet)
+                .before(redstone::decide),
+        );
         // Mobs dancing to them, and allays healing.
         ecs.schedule_mut().add_systems(
             (
@@ -1142,7 +1151,11 @@ impl GameServer {
         // the sculk blocks change (exclusive: edits chunks), before the
         // circuit sees what the sensors power.
         ecs.schedule_mut().add_systems(
-            (vibration::emit_movement, vibration::tick)
+            (
+                vibration::emit_movement,
+                vibration::emit_worn,
+                vibration::tick,
+            )
                 .chain()
                 .in_set(EntityLogicSet)
                 .after(utility::end_tick)
@@ -1154,6 +1167,13 @@ impl GameServer {
                 .in_set(EntityLogicSet)
                 .after(containers::end_tick)
                 .before(tick_block_breaking),
+        );
+        // Structures that waited for their chunks or are animated (exclusive).
+        ecs.schedule_mut().add_systems(
+            crate::command::exec::structure::tick_builds
+                .in_set(EntityLogicSet)
+                .after(containers::end_tick)
+                .before(block_update::stepped::step_on_blocks),
         );
         // What follows a finished search of the world (exclusive).
         ecs.schedule_mut().add_systems(
@@ -1174,7 +1194,8 @@ impl GameServer {
                 redstone::decide,
                 crate::entity::mob::armor_stand::tick,
                 redstone::push_actors,
-                // Stored commands, after the circuit that sets them off.
+                // Structure blocks, after the circuit that sets them off, and minecarts
+                // with commands. Command blocks run in the turn of their chunk.
                 operator_blocks::tick,
             )
                 .chain()
@@ -1216,9 +1237,13 @@ impl GameServer {
                 .after(despawn_dead)
                 .before(tick_block_breaking),
         );
-        // Evocation fangs bite, then sink away.
+        // Evocation fangs bite, then sink away; ghosts rise out of the world.
         ecs.schedule_mut().add_systems(
-            crate::entity::evocation_fang::tick_fangs
+            (
+                crate::entity::evocation_fang::tick_fangs,
+                crate::entity::guardian_ghost::tick_ghosts,
+            )
+                .chain()
                 .in_set(EntityLogicSet)
                 .after(crate::entity::mob::combat::death::tick_dying)
                 .before(tick_block_breaking),
@@ -1388,6 +1413,7 @@ impl GameServer {
                 crate::entity::mob::life::suspicion::tick_suspicion,
                 crate::entity::mob::life::teleport::tick_random_teleports,
                 crate::entity::mob::life::pets::refresh_owners,
+                crate::entity::mob::ai::spell::find_summoners,
             )
                 .chain()
                 .in_set(EntityLogicSet)
@@ -1428,6 +1454,11 @@ impl GameServer {
             crate::entity::spawning::wanderer::send_traders
                 .in_set(EntityLogicSet)
                 .after(crate::entity::spawning::insomnia::spawn_phantoms),
+        );
+        ecs.schedule_mut().add_systems(
+            crate::entity::mob::net::flair::glitter
+                .in_set(EntityLogicSet)
+                .after(crate::entity::spawning::natural_spawning),
         );
         ecs.schedule_mut().add_systems(
             crate::entity::spawning::spawner::tick_spawners
@@ -1484,7 +1515,6 @@ impl GameServer {
                 dimension::portal::end::close,
                 dimension::portal::end::tick,
                 dimension::portal::gateway::search,
-                fire::tick_fires,
                 growth::sniffer_egg::tick_eggs,
                 crate::world::weather::ground::tick_ground,
                 crate::world::weather::lightning::tick_lightning,
@@ -3281,8 +3311,8 @@ mod tests {
 
             let chunk_loader = world.get::<ChunkLoader>(entity).expect("chunk loader");
             assert_eq!(chunk_loader.position(), (0, 0));
-            // The view disk of radius 2: dx² + dz² <= 9.
-            assert_eq!(chunk_loader.queue_len(), 29);
+            // The whole view of radius 2.
+            assert_eq!(chunk_loader.queue_len(), 25);
             assert_eq!(chunk_loader.queue().first(), Some(&(0, 0)));
             assert!(
                 chunk_loader.has_pending(),
@@ -3394,12 +3424,13 @@ mod tests {
             },
             ..ServerConfig::default()
         });
-        // The view disk: dx² + dz² <= (radius + 1)². It is there before the
+        // The view. It is there before the
         // player joins, encoded too: a column waits only three seconds for its
         // request, and a busy machine may take longer to prepare them all.
-        let in_view = |(x, z): (i32, i32)| x * x + z * z <= (radius + 1) * (radius + 1);
-        let view: Vec<_> = (-radius - 1..=radius + 1)
-            .flat_map(|x| (-radius - 1..=radius + 1).map(move |z| (x, z)))
+        let in_view =
+            |(x, z): (i32, i32)| crate::world::ecs::ChunkLoader::is_in_view_range(x, z, radius);
+        let view: Vec<_> = (-radius..=radius)
+            .flat_map(|x| (-radius..=radius).map(move |z| (x, z)))
             .filter(|&c| in_view(c))
             .collect();
         let world = server.ecs.world_mut();

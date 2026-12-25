@@ -17,7 +17,7 @@
 //! check: BDS 1.26.51 spawned it at block light 1 and 7
 //! (`unastar-data/data/measured/light/spawns.json`). A slime spawns
 //! only in a slime chunk (`super::slime_chunk`), below
-//! `SLIME_CHUNK_MAX_FEET_Y`; its swamp-surface spawning is not modelled.
+//! `SLIME_CHUNK_MAX_FEET_Y`, or on the surface of a swamp ([`in_swamp`]).
 //! A water mob (the fish, the squids) must have its feet in water and has the
 //! plain mob's walk-target value, so one block of water is deep enough;
 //! provisional: BDS's check for them, its depth above all, is not measured.
@@ -33,6 +33,7 @@
 
 use bevy_ecs::prelude::World;
 use glam::IVec3;
+use rand::Rng;
 
 use super::rules::BlockSet;
 use super::slime_chunk::is_slime_chunk;
@@ -47,6 +48,8 @@ use crate::entity::systems::physics::BlockSource;
 use crate::registry::BlockRegistry;
 use crate::registry::block::BlockId;
 use crate::world::light::{block_light, brightness, brightness_with_darken};
+use crate::world::regional_difficulty::moon_brightness;
+use crate::world::rules::WorldTime;
 
 /// How far the sky counts as darkened while it rains, for monsters and for
 /// spawn rules with `adjust_for_weather`: monsters spawn in the rain by day.
@@ -127,6 +130,35 @@ impl NativeSpawnBlocks {
     fn walk_target(&self, class: SpawnClass, ground: u32, brightness: f32) -> f32 {
         class_walk_target(class, self.grass.contains(ground), false, brightness)
     }
+}
+
+/// The tag of the biomes whose surface slimes spawn on, as the pack has it.
+const SLIMY: &str = "spawns_slimes_on_surface";
+/// The heights they do it at, and how often one that may does.
+const SWAMP_FEET: std::ops::RangeInclusive<i32> = 51..=69;
+const SWAMP_CHANCE: f64 = 0.5;
+/// One spawns in light under a number drawn from this many.
+const SWAMP_LIGHT: u8 = 8;
+
+/// Whether a slime with its feet in `feet` spawns there because it is a swamp: in
+/// the dark, and the oftener the fuller the moon. When it does is provisional: the Minecraft Wiki's
+/// rule for both editions, its light and moon drawn as in Java Edition.
+pub fn in_swamp(world: &World, feet: IVec3, rng: &mut impl Rng) -> bool {
+    if !SWAMP_FEET.contains(&feet.y) {
+        return false;
+    }
+    let swamp = super::cycle::biome_at(world, feet)
+        .and_then(|id| unastar_data::biomes::iter().find(|biome| biome.id == id))
+        .is_some_and(|biome| biome.tags.iter().any(|tag| tag == SLIMY));
+    if !swamp {
+        return false;
+    }
+    let time = world
+        .get_resource::<WorldTime>()
+        .map_or(0, |time| time.ticks as i32);
+    rng.gen_bool(SWAMP_CHANCE)
+        && rng.r#gen::<f32>() < moon_brightness(time)
+        && brightness(world, feet) <= rng.gen_range(0..SWAMP_LIGHT)
 }
 
 /// Whether the block at `feet` is water.

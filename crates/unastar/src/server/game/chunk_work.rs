@@ -1,8 +1,9 @@
 //! The work of the blocks, one chunk after the other (BDS 1.26.51,
 //! `docs/research/technical-bds-1.26.51.md`, L1).
 //!
-//! A chunk does all of its work before the next one starts: its random ticks, then
-//! what waits for this tick (scheduled ticks, sand looking down, liquids), then its
+//! A chunk does all of its work before the next one starts: its random ticks, then its
+//! command blocks ([`operator_blocks`]), then
+//! what waits for this tick (scheduled ticks, sand looking down, liquids, fire), then its
 //! block actors, then what the last update of the circuit decided
 //! ([`super::redstone`]). Entities follow, then the circuit decides again.
 //!
@@ -35,7 +36,9 @@ use rand::rngs::StdRng;
 use rand::seq::SliceRandom;
 
 use super::utility::campfire;
-use super::{containers, falling, liquids, random_ticks, redstone, scheduled};
+use super::{
+    containers, falling, fire, liquids, operator_blocks, random_ticks, redstone, scheduled,
+};
 use crate::entity::components::Player;
 use crate::world::ecs::{ChunkData, ChunkManager, ChunkStateFlags};
 
@@ -74,6 +77,23 @@ impl Clock {
             self.ticks - 1
         }
     }
+
+    /// Whether `chunk` has its turn right now.
+    pub(crate) fn works(&self, chunk: Column) -> bool {
+        self.turn.is_some() && self.places.get(&chunk).copied() == self.turn
+    }
+}
+
+/// Of the six blocks around `pos`, on the sides `sides`, those whose chunk has yet to
+/// have its turn in the running tick: a bit each.
+pub(crate) fn sides_to_come<const N: usize>(world: &World, pos: IVec3, sides: [IVec3; N]) -> u8 {
+    let Some(clock) = world.get_resource::<ChunkOrder>().map(ChunkOrder::clock) else {
+        return 0;
+    };
+    let to_come = |side: IVec3| clock.of(column_of(pos + side)) < clock.ticks;
+    (0..)
+        .zip(sides)
+        .fold(0, |bits, (bit, side)| bits | u8::from(to_come(side)) << bit)
 }
 
 /// The time in the chunk of `pos`, which its waits count from.
@@ -258,6 +278,7 @@ fn chunk_loaded(
     gravity: Option<ResMut<falling::GravityChecks>>,
     scheduled: Option<ResMut<scheduled::ScheduledBlocks>>,
     liquids: Option<ResMut<liquids::Liquids>>,
+    fires: Option<ResMut<fire::FireTicks>>,
 ) {
     let Ok(chunk) = chunks.get(added.entity) else {
         return;
@@ -272,6 +293,9 @@ fn chunk_loaded(
     if let Some(mut liquids) = liquids {
         liquids.waits.loaded(at);
     }
+    if let Some(mut fires) = fires {
+        fires.waits.loaded(at);
+    }
 }
 
 /// Observer: a chunk that is unloaded keeps what waits in it, up to a limit.
@@ -281,6 +305,7 @@ fn chunk_unloaded(
     gravity: Option<ResMut<falling::GravityChecks>>,
     scheduled: Option<ResMut<scheduled::ScheduledBlocks>>,
     liquids: Option<ResMut<liquids::Liquids>>,
+    fires: Option<ResMut<fire::FireTicks>>,
 ) {
     let Ok(chunk) = chunks.get(removed.entity) else {
         return;
@@ -294,6 +319,9 @@ fn chunk_unloaded(
     }
     if let Some(mut liquids) = liquids {
         liquids.unloaded(at);
+    }
+    if let Some(mut fires) = fires {
+        fires.unloaded(at);
     }
 }
 
@@ -313,16 +341,17 @@ fn ticking_chunks(world: &World) -> Vec<Column> {
         .collect()
 }
 
-/// What waits in a chunk: sand that looks down, scheduled ticks, liquids. How to
+/// What waits in a chunk: sand that looks down, scheduled ticks, liquids, fire. How to
 /// find its first wait that is over, and how to act on those that end before another.
 type Kind = (
     fn(&World, Column, u64) -> Option<Due>,
     fn(&mut World, Column, u64, Due),
 );
-const KINDS: [Kind; 3] = [
+const KINDS: [Kind; 4] = [
     (falling::first, falling::check_chunk),
     (scheduled::first, scheduled::tick_chunk),
     (liquids::first, liquids::tick_chunk),
+    (fire::first, fire::tick_chunk),
 ];
 
 /// Act on every wait of `chunk` that is over, in the order they began.
@@ -399,6 +428,7 @@ pub(crate) fn tick_chunks(world: &mut World) {
     let chunks = order.order().to_vec();
     let random_ticks = random_ticks::begin(world);
     let hoppers_move = redstone::hopper_tick(world);
+    operator_blocks::begin(world, &chunks);
     let mut containers = containers::ticking_by_chunk(world);
     let mut campfires = campfire::cooking_by_chunk(world);
     liquids::hold(world);
@@ -407,6 +437,14 @@ pub(crate) fn tick_chunks(world: &mut World) {
         if let Some(speed) = random_ticks {
             random_ticks::tick_chunk(world, chunk, speed);
         }
+        operator_blocks::tick_chunk(world, chunk);
+        #[cfg(test)]
+        if let Some(meddle) = world.get_resource::<Meddling>().map(|with| with.0.clone()) {
+            meddle(world, chunk);
+        }
+        // From here on nothing may count on what was before: a command can have changed
+        // any block and queue, or the chunk is gone. Each step looks for its blocks
+        // when it comes to them.
         end_waits(world, chunk);
         let actors = Actors {
             containers: containers.remove(&chunk).unwrap_or_default(),
@@ -426,6 +464,30 @@ pub(crate) fn tick_chunks(world: &mut World) {
     redstone::finish(world);
     world.resource_mut::<ChunkOrder>().turn(None);
     liquids::send(world);
+}
+
+/// What a test does to the world in the turn of a chunk, where its commands run.
+#[cfg(test)]
+#[derive(Resource)]
+pub(crate) struct Meddling(pub(crate) Meddle);
+
+#[cfg(test)]
+type Meddle = Arc<dyn Fn(&mut World, Column) + Send + Sync>;
+
+/// A tick in which every chunk that ticks does nothing but `work` on what is due.
+#[cfg(test)]
+pub(crate) fn tick_alone(world: &mut World, work: fn(&mut World, Column, u64, Due)) {
+    let ticking = ticking_chunks(world);
+    let mut order = world.get_resource_or_init::<ChunkOrder>();
+    order.next(ticking, false);
+    let chunks = order.order().to_vec();
+    for (chunk, place) in chunks.into_iter().zip(0..) {
+        let mut order = world.resource_mut::<ChunkOrder>();
+        order.turn(Some(place));
+        let now = order.clock.of(chunk);
+        work(world, chunk, now, NEVER);
+    }
+    world.resource_mut::<ChunkOrder>().turn(None);
 }
 
 #[cfg(test)]

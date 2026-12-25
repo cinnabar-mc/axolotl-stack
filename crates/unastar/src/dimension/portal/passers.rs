@@ -14,7 +14,7 @@ use super::records::PortalRecords;
 use super::{is_portal, leads_to, link};
 use crate::dimension::Dimension;
 use crate::dimension::travel::{self, Arrival, Departing};
-use crate::entity::components::{DroppedItem, PhysicsBody, Player, Position};
+use crate::entity::components::{DroppedItem, FallingBlock, PhysicsBody, Player, Position};
 use crate::entity::definition::components::RawCollisionBox;
 use crate::entity::mob::MobKind;
 use crate::entity::systems::BlockSource;
@@ -46,7 +46,12 @@ impl CameThrough {
 
 /// What portals look at, but for what just came through.
 type Passer = (
-    Or<(With<MobKind>, With<DroppedItem>, With<XpOrb>)>,
+    Or<(
+        With<MobKind>,
+        With<DroppedItem>,
+        With<XpOrb>,
+        With<FallingBlock>,
+    )>,
     Without<Player>,
     Without<Departing>,
     Without<CameThrough>,

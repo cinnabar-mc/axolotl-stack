@@ -21,7 +21,15 @@
 //! - Any other item used on an empty jukebox does nothing here.
 //! - Breaking a jukebox drops its disc the same way.
 //! - Nothing is sent when a disc ends. The mobs that dance to it
-//!   (`mob::life::dancing`) stop after its length ([`playing`]).
+//!   (`mob::life::dancing`) stop then ([`playing`]).
+//! - A hopper puts a disc in, from above or a side, and the one below takes it
+//!   once it has ended: disc 11 after 1,442 ticks, until when a comparator reads
+//!   it (`technical/order_rest.json`, `jukebox`; `hoppers.json`). A playing jukebox
+//!   gives power 15 to every side (Minecraft Wiki, "Jukebox"), which locks that
+//!   hopper: 1,440 ticks of playing and two until it is free fit the recording.
+//!
+//! Not measured: what a comparator reads for each disc ([`playing`]) and the power
+//! itself.
 //!
 //! The disc state lives in the jukebox's block actor in the chunk, as BDS
 //! saves it, so it persists; [`Jukeboxes`] keeps the live state of the
@@ -41,6 +49,7 @@ use rand::Rng;
 use zuri_nbt::{NBTTag, tag};
 
 use super::types::{BlockRegistryResource, ItemRegistryResource};
+use super::vibration::GameEvent;
 use crate::block_entity::{item_from_nbt, item_to_nbt};
 use crate::entity::components::{GameMode, PlayerSession, PlayerState};
 use crate::entity::{EntityRandom, PhysicsBody, spawn_item_drop};
@@ -52,8 +61,13 @@ use crate::world::ecs::{
 
 mod playing;
 pub(crate) use playing::{Playing, playing};
+use playing::{length, signal};
 
 const JUKEBOX: &str = "minecraft:jukebox";
+/// The power a jukebox gives while it plays.
+const POWER: u8 = 15;
+/// How often a playing jukebox writes how far it is to its chunk's actor, in ticks.
+const SAVE_TICKS: u64 = 100;
 
 /// The popup description BDS 1.26.51 sends for each disc (`record.nowPlaying`
 /// parameter, measured for all 22 discs).
@@ -105,6 +119,21 @@ struct Jukebox {
     record: Option<ItemStack>,
     /// Ticks since the disc went in.
     ticks_playing: u64,
+    /// The disc has ended.
+    finished: bool,
+}
+
+impl Jukebox {
+    fn with(record: ItemStack) -> Self {
+        Self {
+            record: Some(record),
+            ..Self::default()
+        }
+    }
+
+    fn plays(&self) -> bool {
+        self.record.is_some() && !self.finished
+    }
 }
 
 /// Jukeboxes used since their chunk loaded, and those whose actor data goes
@@ -113,6 +142,8 @@ struct Jukebox {
 pub struct Jukeboxes {
     live: HashMap<IVec3, Jukebox>,
     pending: BTreeSet<[i32; 3]>,
+    /// Those whose actor another one took the place of: read again at the next tick.
+    replaced: BTreeSet<[i32; 3]>,
 }
 
 fn chunk_entity(world: &World, pos: IVec3) -> Option<Entity> {
@@ -153,7 +184,7 @@ fn load(world: &mut World, pos: IVec3) -> Jukebox {
     {
         return jukebox.clone();
     }
-    let record = chunk_entity(world, pos)
+    let actor = chunk_entity(world, pos)
         .and_then(|chunk| world.get::<ChunkData>(chunk))
         .and_then(|data| {
             data.inner
@@ -162,12 +193,16 @@ fn load(world: &mut World, pos: IVec3) -> Jukebox {
                 .find(|actor| actor.position() == pos.to_array())
                 .cloned()
         })
-        .and_then(|actor| actor.bedrock_compound()?.ok())
-        .and_then(|compound| record_of(world, &compound));
-    let jukebox = Jukebox {
-        record,
-        ticks_playing: 0,
-    };
+        .and_then(|actor| actor.bedrock_compound()?.ok());
+    let jukebox = actor.map_or_else(Jukebox::default, |actor| Jukebox {
+        record: record_of(world, &actor),
+        ticks_playing: match actor.0.get("TicksPlaying") {
+            Some(NBTTag::Long(ticks)) => ticks.0.max(0) as u64,
+            _ => 0,
+        },
+        finished: matches!(actor.0.get("FinishedRecording"),
+            Some(NBTTag::Byte(finished)) if finished.0 != 0),
+    });
     world
         .get_resource_or_init::<Jukeboxes>()
         .live
@@ -200,7 +235,7 @@ fn compound(pos: IVec3, jukebox: &Jukebox) -> tag::Compound {
     out.insert("BlockEntityVersion".into(), NBTTag::Int(tag::Int(0)));
     out.insert(
         "FinishedRecording".into(),
-        NBTTag::Byte(tag::Byte(u8::from(jukebox.record.is_none()))),
+        NBTTag::Byte(tag::Byte(u8::from(!jukebox.plays()))),
     );
     out.insert(
         "TicksPlaying".into(),
@@ -212,13 +247,21 @@ fn compound(pos: IVec3, jukebox: &Jukebox) -> tag::Compound {
     tag::Compound(out)
 }
 
-/// Store `jukebox` as the live state and in the chunk actor.
+/// Store `jukebox` as the live state and in the chunk actor; it gives power while
+/// it plays.
 fn store(world: &mut World, pos: IVec3, jukebox: Jukebox) {
-    let actor = BlockEntity::from_bedrock_compound(compound(pos, &jukebox));
+    save(world, pos, &jukebox);
+    let power = if jukebox.plays() { POWER } else { 0 };
+    super::redstone::give_out(world, pos, power);
     world
         .get_resource_or_init::<Jukeboxes>()
         .live
         .insert(pos, jukebox);
+}
+
+/// Write `jukebox` to the actor in its chunk.
+fn save(world: &mut World, pos: IVec3, jukebox: &Jukebox) {
+    let actor = BlockEntity::from_bedrock_compound(compound(pos, jukebox));
     let (Ok(actor), Some(chunk)) = (actor, chunk_entity(world, pos)) else {
         return;
     };
@@ -315,14 +358,9 @@ pub fn use_jukebox(world: &mut World, player: Entity, clicked: IVec3, face: u8) 
     }
     let mut jukebox = load(world, clicked);
     if let Some(record) = jukebox.record.take() {
-        jukebox.ticks_playing = 0;
-        store(world, clicked, jukebox);
-        send_state(world, clicked);
+        empty(world, clicked);
         pop_record(world, clicked, record);
-        world
-            .get_resource_or_init::<Jukeboxes>()
-            .pending
-            .insert(clicked.to_array());
+        super::vibration::at_block(world, clicked, GameEvent::BlockChange, Some(player));
         return true;
     }
     let Some((slot, stack)) = held else {
@@ -362,19 +400,85 @@ pub fn use_jukebox(world: &mut World, player: Entity, clicked: IVec3, face: u8) 
     }
     let mut record = stack.clone();
     record.count = 1;
-    store(
-        world,
-        clicked,
-        Jukebox {
-            record: Some(record),
-            ticks_playing: 0,
-        },
-    );
-    world
-        .get_resource_or_init::<Jukeboxes>()
-        .pending
-        .insert(clicked.to_array());
+    fill(world, clicked, record);
+    super::vibration::at_block(world, clicked, GameEvent::BlockChange, Some(player));
     true
+}
+
+/// `record` goes into the empty jukebox at `pos`.
+fn fill(world: &mut World, pos: IVec3, record: ItemStack) {
+    store(world, pos, Jukebox::with(record));
+    announce(world, pos);
+}
+
+/// The disc of the jukebox at `pos` went elsewhere.
+fn empty(world: &mut World, pos: IVec3) {
+    store(world, pos, Jukebox::default());
+    send_state(world, pos);
+    announce(world, pos);
+}
+
+/// The viewers of the jukebox at `pos` get its state at the next tick.
+fn announce(world: &mut World, pos: IVec3) {
+    let mut jukeboxes = world.get_resource_or_init::<Jukeboxes>();
+    jukeboxes.pending.insert(pos.to_array());
+}
+
+/// A hopper or dropper puts one of `stack` into the jukebox at `pos`; `None` when
+/// none stands there, else whether it took it.
+pub(super) fn fed(world: &mut World, pos: IVec3, stack: &ItemStack) -> Option<bool> {
+    if !is_jukebox(world, pos) {
+        return None;
+    }
+    let takes = description(stack.item_id()).is_some() && load(world, pos).record.is_none();
+    if takes {
+        fill(world, pos, stack.clone().with_count(1));
+    }
+    Some(takes)
+}
+
+/// A hopper takes the disc that ended out of the jukebox at `pos`, if `takes` has
+/// room for it; `None` when none stands there, else whether it did.
+pub(super) fn emptied(
+    world: &mut World,
+    pos: IVec3,
+    takes: impl FnOnce(&ItemStack) -> bool,
+) -> Option<bool> {
+    if !is_jukebox(world, pos) {
+        return None;
+    }
+    let jukebox = load(world, pos);
+    let taken = jukebox.finished && jukebox.record.as_ref().is_some_and(takes);
+    if taken {
+        empty(world, pos);
+    }
+    Some(taken)
+}
+
+/// What a comparator reads from the jukebox at `pos`: which disc is in it. `None`
+/// for another block.
+pub(super) fn comparator_signal(world: &mut World, pos: IVec3) -> Option<u8> {
+    if !is_jukebox(world, pos) {
+        return None;
+    }
+    let record = load(world, pos).record;
+    Some(record.map_or(0, |record| signal(record.item_id())))
+}
+
+/// The jukebox at `pos` came with its chunk: it plays on. Whether one is there.
+pub(super) fn loaded(world: &mut World, pos: IVec3) -> bool {
+    if !is_jukebox(world, pos) {
+        return false;
+    }
+    // Also when it is silent: it may stand in the place of one that played.
+    let power = if load(world, pos).plays() { POWER } else { 0 };
+    super::redstone::give_out(world, pos, power);
+    true
+}
+
+/// The actor BDS gives a jukebox a player placed.
+pub(super) fn new_actor(pos: IVec3) -> tag::Compound {
+    compound(pos, &Jukebox::default())
 }
 
 fn face_offset(face: u8) -> IVec3 {
@@ -388,18 +492,39 @@ fn face_offset(face: u8) -> IVec3 {
     }
 }
 
-/// Exclusive per-tick system: playing jukeboxes count their ticks, and the
-/// jukeboxes changed last tick send their state.
+/// Exclusive per-tick system: playing jukeboxes count their ticks and end, and
+/// the jukeboxes changed last tick send their state.
 pub fn tick_jukeboxes(world: &mut World) {
     let Some(mut jukeboxes) = world.get_resource_mut::<Jukeboxes>() else {
         return;
     };
-    for jukebox in jukeboxes.live.values_mut() {
-        if jukebox.record.is_some() {
-            jukebox.ticks_playing += 1;
+    for pos in std::mem::take(&mut jukeboxes.replaced) {
+        loaded(world, IVec3::from_array(pos));
+    }
+    let mut jukeboxes = world.resource_mut::<Jukeboxes>();
+    let mut saved = Vec::new();
+    for (&pos, jukebox) in &mut jukeboxes.live {
+        let Some(record) = jukebox.record.as_ref().filter(|_| !jukebox.finished) else {
+            continue;
+        };
+        jukebox.ticks_playing += 1;
+        jukebox.finished =
+            length(record.item_id()).is_none_or(|ticks| jukebox.ticks_playing >= ticks);
+        if jukebox.finished || jukebox.ticks_playing.is_multiple_of(SAVE_TICKS) {
+            saved.push((pos, jukebox.clone()));
         }
     }
     let pending = std::mem::take(&mut jukeboxes.pending);
+    for (pos, jukebox) in saved {
+        if !is_jukebox(world, pos) {
+            // Its chunk is gone; it is read again when it comes back.
+            world.resource_mut::<Jukeboxes>().live.remove(&pos);
+        } else if jukebox.finished {
+            store(world, pos, jukebox);
+        } else {
+            save(world, pos, &jukebox);
+        }
+    }
     for pos in pending {
         let pos = IVec3::from_array(pos);
         if is_jukebox(world, pos) {
@@ -414,6 +539,7 @@ pub(crate) fn forget(world: &mut World, pos: IVec3) {
     if let Some(mut jukeboxes) = world.get_resource_mut::<Jukeboxes>() {
         jukeboxes.live.remove(&pos);
         jukeboxes.pending.remove(&pos.to_array());
+        jukeboxes.replaced.insert(pos.to_array());
     }
 }
 

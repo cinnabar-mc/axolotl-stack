@@ -394,11 +394,16 @@ fn hurt_mob_with(
     // Resistance takes its share, then absorption what it can.
     let to_health = if manner == Manner::Whole {
         applied
+    } else if crate::entity::mob::gear::wolf_armour::takes(world, target, applied, hit.cause) {
+        0.0
     } else {
         let resisted = crate::entity::effects::resisted(world, target, applied)
             * native_share(world, target, hit.cause);
         crate::entity::effects::absorbed(world, target, resisted)
     };
+    let before = world
+        .get::<Health>(target)
+        .map_or(0.0, |health| health.current);
     let dead = {
         let mut entity = world.entity_mut(target);
         entity.insert((
@@ -423,6 +428,7 @@ fn hurt_mob_with(
     crate::entity::mob::boss::wither::hurt_by(world, target, hit.attacker, to_health);
     crate::entity::dragon::wounded(world, target, to_health);
     crate::entity::mob::ai::roost::wake_hurt(world, target);
+    crate::entity::mob::net::flair::cracked(world, target, before);
     crate::entity::mob::ai::swim_squid::ink(world, target, hit.attacker);
     if !dead {
         crate::entity::mob::ai::play_dead::hurt(world, target, hit.damage, hit.cause);

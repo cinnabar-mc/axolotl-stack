@@ -3,6 +3,7 @@
 
 use glam::IVec3;
 use jolyne::valentine::ShowCreditsPacket;
+use jolyne::valentine::types::EnumsLegacyTelemetryEventPacketPayloadType as EventType;
 use unastar_data::actor_identifiers::ActorType;
 use zuri_nbt::{NBTTag, tag};
 
@@ -131,7 +132,27 @@ fn an_end_portal_leads_to_a_platform_that_is_made_new() {
     assert!(room.feet(1).distance(arrived) < 1e-9, "{}", room.feet(1));
     let look: Rotation = room.get(1).unwrap();
     assert_eq!((look.yaw, look.pitch), (45.0, 0.0));
-    let change = room.change(1).expect("told to follow");
+    let got = room.got(1);
+    // Its client hears of the portal before it is told to follow.
+    let place =
+        |wanted: fn(&McpePacketData) -> bool| got.iter().position(|(_, packet)| wanted(packet));
+    let portal = place(|packet| {
+        matches!(packet, McpePacketData::LegacyTelemetryEventPacket(event)
+            if event.event_type == EventType::Portalused)
+    });
+    let follow = place(|packet| matches!(packet, McpePacketData::ChangeDimensionPacket(_)));
+    assert!(
+        portal.is_some() && portal < follow,
+        "{portal:?}, {follow:?}"
+    );
+    let packets: Vec<_> = got.into_iter().map(|(_, packet)| packet).collect();
+    let told = crate::server::game::telemetry::tests::told_as_bds(&packets);
+    assert_eq!(told, ["Portalused"]);
+    let change = packets.iter().find_map(|packet| match packet {
+        McpePacketData::ChangeDimensionPacket(change) => Some(change),
+        _ => None,
+    });
+    let change = change.expect("told to follow");
     let place = &change.position;
     assert_eq!((place.x, place.y, place.z), (100.0, 50.0, 0.0));
     assert!(!change.respawn);
@@ -394,6 +415,71 @@ fn a_gateway_makes_its_exit_and_the_way_back() {
         room.found(id).iter().any(|(_, at)| at.x > 500.0)
     });
     assert_eq!(room.found(id).len(), 1, "one cow");
+}
+
+/// A gateway the dragon leaves has its exit and the way back before anybody goes in,
+/// and once its beam is over nobody is shown one again.
+#[test]
+fn a_gateway_of_the_dragon_has_its_exit_at_once() {
+    let mut room = Room::new();
+    room.join(1, "Steve", HOME);
+    room.go(1, TheEnd);
+    room.settle();
+    room.gateway();
+    assert_eq!(room.end(|world| exit(world, GATE)), None);
+    room.end(|world| crate::dimension::portal::gateway::opened(world, GATE));
+    room.until("the exit", |room| {
+        let end = worlds(room.server.ecs.world()).find(|world| Dimension::of(world) == TheEnd);
+        exit(end.unwrap(), GATE).is_some()
+    });
+    // Nobody is there, so its chunk goes again.
+    let out = room.end(|world| exit(world, GATE)).unwrap();
+    assert!(room.end(|world| {
+        let back = out + IVec3::Y * 9;
+        let state = world.block_at(back).unwrap();
+        world.registry().is(state, BlockId::END_GATEWAY)
+    }));
+    let age = |room: &mut Room| {
+        room.end(|world| {
+            let actor = block_actors::read(world, GATE).unwrap();
+            match actor.0.get("Age") {
+                Some(NBTTag::Int(age)) => age.0,
+                other => panic!("{other:?}"),
+            }
+        })
+    };
+    assert_eq!(age(&mut room), 0);
+    for _ in 0..205 {
+        room.turn();
+    }
+    assert_eq!(age(&mut room), 200);
+}
+
+/// A gateway saved while its beam showed, or by a server that never counted, is grown up
+/// 200 ticks after its chunk loaded, used or not.
+#[test]
+fn a_saved_gateway_shows_its_beam_once_more_at_most() {
+    let mut room = Room::new();
+    room.join(1, "Steve", HOME);
+    room.go(1, TheEnd);
+    room.settle();
+    room.gateway();
+    // Without an `Age`, as it stands in the room.
+    room.lead([2, 16, 2]);
+    room.end(|world| {
+        let chunk = block_actors::chunk_entity(world, GATE).unwrap();
+        let mut chunk = world.entity_mut(chunk);
+        let data = chunk.take::<crate::world::ecs::ChunkData>().unwrap();
+        chunk.insert(data);
+    });
+    for _ in 0..205 {
+        room.turn();
+    }
+    let age = room.end(|world| {
+        let actor = block_actors::read(world, GATE).unwrap();
+        actor.0.get("Age").cloned()
+    });
+    assert_eq!(age, Some(block_actors::int(200)));
 }
 
 /// A pearl that hits a gateway does not go through. It pulls its thrower half

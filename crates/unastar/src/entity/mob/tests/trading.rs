@@ -78,6 +78,8 @@ struct Shop {
     trader: Entity,
     /// The id of the next request.
     request: i32,
+    /// What the client was sent with the answer to the last one.
+    answer: Vec<McpePacketData>,
 }
 
 /// A villager with `event` fired on it, two blocks from the player.
@@ -154,6 +156,7 @@ impl Shop {
             h,
             trader,
             request: -1,
+            answer: Vec::new(),
         };
         shop.settle();
         shop
@@ -303,9 +306,9 @@ impl Shop {
         self.queue(InventoryAction::ItemStackRequest(ItemStackRequestPacket {
             requests,
         }));
-        self.h
-            .drain()
-            .into_iter()
+        self.answer = self.h.drain();
+        self.answer
+            .iter()
             .find_map(|packet| match packet {
                 McpePacketData::ItemStackResponsePacket(packet) => {
                     Some(packet.responses.iter().map(|r| r.result).collect())
@@ -417,6 +420,8 @@ fn a_player_sells_sticks_to_a_fletcher() {
     let craft = craft(STICKS_FOR_EMERALD, 1);
     let bought = shop.buy(craft, &[(FIRST, 32)], 1, hotbar(1));
     assert_eq!(bought, Status::Success);
+    let told = crate::server::game::telemetry::tests::told_as_bds(&shop.answer);
+    assert_eq!(told, ["Trading"]);
     assert_eq!(shop.stack(hotbar(1)).item_id(), EMERALD);
     assert_eq!((shop.has(STICK), shop.has(EMERALD)), (8, 1));
     let trades = shop.trades();

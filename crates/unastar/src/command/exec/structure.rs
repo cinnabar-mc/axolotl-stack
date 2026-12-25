@@ -28,6 +28,7 @@
 //! A structure can hold command blocks with their commands. Only an operator's
 //! `/structure` or structure block puts one into the world.
 
+mod build;
 mod template;
 mod turn;
 mod world;
@@ -36,6 +37,7 @@ use crate::command::prelude::*;
 use bevy_ecs::prelude::Resource;
 use std::collections::BTreeMap;
 
+pub(crate) use build::{Animation, Begun, Builds, Steps, tick_builds};
 pub use template::StructureTemplate;
 pub(crate) use turn::Turn;
 pub(crate) use world::{Contents, Placement};
@@ -208,6 +210,7 @@ pub fn run(ctx: &mut CommandContext<'_>, args: StructureArgs) -> CommandResult {
             mirror,
             include_entities,
             include_blocks,
+            waterlogged,
             integrity,
             seed,
             ..
@@ -220,6 +223,8 @@ pub fn run(ctx: &mut CommandContext<'_>, args: StructureArgs) -> CommandResult {
                 contents: contents(include_blocks, include_entities),
                 integrity: integrity.unwrap_or(100.0),
                 seed: seed_value(seed.as_deref()),
+                waterlogged: waterlogged.unwrap_or(false),
+                animation: None,
             },
         ),
         StructureArgs::LoadAnimated {
@@ -227,9 +232,11 @@ pub fn run(ctx: &mut CommandContext<'_>, args: StructureArgs) -> CommandResult {
             to,
             rotation,
             mirror,
+            animation,
             animation_seconds,
             include_entities,
             include_blocks,
+            waterlogged,
             integrity,
             seed,
             ..
@@ -237,7 +244,6 @@ pub fn run(ctx: &mut CommandContext<'_>, args: StructureArgs) -> CommandResult {
             if animation_seconds.is_some_and(|s| s < 0.0) {
                 return failure!("commands.structure.invalid.animationTime");
             }
-            // The animation is not played: the structure appears at once.
             load(
                 ctx,
                 &name,
@@ -247,10 +253,28 @@ pub fn run(ctx: &mut CommandContext<'_>, args: StructureArgs) -> CommandResult {
                     contents: contents(include_blocks, include_entities),
                     integrity: integrity.unwrap_or(100.0),
                     seed: seed_value(seed.as_deref()),
+                    waterlogged: waterlogged.unwrap_or(false),
+                    animation: animation.map(|mode| Animation {
+                        steps: match mode {
+                            AnimationMode::BlockByBlock => Steps::Blocks,
+                            AnimationMode::LayerByLayer => Steps::Layers,
+                        },
+                        ticks: animation_ticks(animation_seconds.unwrap_or(0.0)),
+                    }),
                 },
             )
         }
     }
+}
+
+/// The answer of a load that finds too many others waiting. BDS has no text for it.
+const TOO_MANY_LOADS: &str = "Too many structures wait for their chunks already";
+
+/// The longest animation, in seconds (ours).
+pub(crate) const MAX_ANIMATION_SECONDS: f32 = 3600.0;
+
+pub(crate) fn animation_ticks(seconds: f32) -> u32 {
+    (seconds.clamp(0.0, MAX_ANIMATION_SECONDS) * 20.0).round() as u32
 }
 
 fn save(
@@ -301,13 +325,12 @@ pub(crate) fn save_box(
 }
 
 /// Loads the structure `name` with its lowest corner at `origin`; whether
-/// there is one.
+/// there is one and it was not refused.
 pub(crate) fn load_at(world: &mut World, name: &str, origin: IVec3, placement: &Placement) -> bool {
     let Some(template) = template(world, &full_name(name)) else {
         return false;
     };
-    world::place(world, &template, origin, placement);
-    true
+    build::begin(world, &template, origin, placement) != Begun::Refused
 }
 
 fn template(world: &World, full_name: &str) -> Option<StructureTemplate> {
@@ -337,8 +360,11 @@ fn load(
     if origin.y.saturating_add(template.size.y) > top {
         return failure!("commands.structure.y.tooHigh", top - template.size.y);
     }
-    world::place(ctx.world, &template, origin, &placement);
-    success!("commands.structure.load.success", name)
+    match build::begin(ctx.world, &template, origin, &placement) {
+        Begun::Placed => success!("commands.structure.load.success", name),
+        Begun::Queued => success!("commands.structure.load.queued"),
+        Begun::Refused => failure!(TOO_MANY_LOADS),
+    }
 }
 
 /// The integrity seed: a number as written, any other text hashed.
@@ -366,6 +392,7 @@ mod tests {
     use crate::registry::BlockRegistry;
     use crate::registry::block::StateValue;
     use crate::server::game::blocks::{layer_at, set_block};
+    use bevy_ecs::prelude::With;
 
     #[test]
     fn enums_cover_the_captured_values() {
@@ -536,6 +563,166 @@ mod tests {
         assert_ne!(items[0].3, items[1].3, "a new actor");
         let mut orbs = world.query::<&XpOrb>();
         assert!(orbs.iter(world).map(|orb| orb.value).eq([7, 7]));
+    }
+
+    /// A painting on a wall and a knot on a fence turn with the box; the wall is a part
+    /// of it, so the painting stays up.
+    #[test]
+    fn paintings_and_knots_are_saved_and_loaded() {
+        use crate::entity::components::transform::Position;
+        use crate::entity::mob::leash::knot::{self, LeashKnot};
+        use crate::entity::painting::{self, Painting};
+        let mut h = Harness::new();
+        let op = h.player("Op", true);
+        for x in 0..3 {
+            for y in 70..73 {
+                place(&mut h, x, y, 1, "minecraft:stone");
+            }
+        }
+        place(&mut h, 2, 70, 3, "minecraft:oak_fence");
+        // On the south face of the wall.
+        assert!(painting::hang(h.world(), IVec3::new(1, 71, 1), 3));
+        knot::tie(h.world(), IVec3::new(2, 70, 3));
+        assert!(h.run(op, "/structure save art 0 70 0 3 73 3").is_success());
+        assert!(
+            h.run(op, "/structure load art 8 70 8 90_degrees")
+                .is_success()
+        );
+        let world = h.world();
+        let mut knots = world.query_filtered::<&Position, With<LeashKnot>>();
+        let mut knots: Vec<IVec3> = knots
+            .iter(world)
+            .map(|at| at.0.floor().as_ivec3())
+            .collect();
+        knots.sort_by_key(|at| at.x);
+        assert_eq!(knots, [IVec3::new(2, 70, 3), IVec3::new(8, 70, 10)]);
+        let mut art = world.query::<(&Painting, &Position)>();
+        let mut art: Vec<_> = art
+            .iter(world)
+            .map(|(painting, at)| (format!("{painting:?}"), at.0))
+            .collect();
+        art.sort_by(|a, b| a.1.x.total_cmp(&b.1.x));
+        assert_eq!(art.len(), 2, "{art:?}");
+        assert!(
+            art[0].0.contains("South") && art[1].0.contains("West"),
+            "{art:?}"
+        );
+        let want = DVec3::new(12.0 - art[0].1.z, art[0].1.y, 8.0 + art[0].1.x);
+        assert!(art[1].1.distance(want) < 1e-3, "{art:?}, want {want}");
+    }
+
+    /// `waterlogged true` leaves the water a fence is put into around it; without, and
+    /// for a block that holds none, it goes.
+    #[test]
+    fn blocks_put_into_water_keep_it_if_asked() {
+        let mut h = Harness::new();
+        let op = h.player("Op", true);
+        place(&mut h, 1, 70, 1, "minecraft:oak_fence");
+        place(&mut h, 2, 70, 1, "minecraft:stone");
+        assert!(h.run(op, "/structure save f 1 70 1 2 70 1").is_success());
+        let water = state("minecraft:water", &[]);
+        for (z, asked) in [(5, true), (7, false)] {
+            for x in [5, 6] {
+                set_block(h.world(), IVec3::new(x, 70, z), water, false);
+            }
+            let line = format!("/structure load f 5 70 {z} 0_degrees none true true {asked}");
+            assert!(h.run(op, &line).is_success());
+            let layer = |h: &mut Harness, x| layer_at(h.world(), IVec3::new(x, 70, z));
+            assert_eq!(layer(&mut h, 5) == Some(water), asked);
+            assert_ne!(layer(&mut h, 6), Some(water));
+        }
+    }
+
+    /// How many blocks of the pillar at (5, 5) stand.
+    fn height(h: &mut Harness) -> usize {
+        let stone = state("minecraft:stone", &[]);
+        (70..80).filter(|&y| block(h, 5, y, 5) == stone).count()
+    }
+
+    /// An animation shows the box from the bottom up, evenly over its time.
+    #[test]
+    fn an_animated_load_grows() {
+        for mode in ["layer_by_layer", "block_by_block"] {
+            let mut h = Harness::new();
+            let op = h.player("Op", true);
+            for y in 70..80 {
+                place(&mut h, 1, y, 1, "minecraft:stone");
+            }
+            assert!(h.run(op, "/structure save p 1 70 1 1 79 1").is_success());
+            let line = format!("/structure load p 5 70 5 0_degrees none {mode} 1");
+            assert!(h.run(op, &line).is_success());
+            assert_eq!(height(&mut h), 0, "{mode}");
+            for (ticks, stands) in [(2, 1), (8, 5), (9, 9), (1, 10)] {
+                for _ in 0..ticks {
+                    tick_builds(h.world());
+                }
+                assert_eq!(height(&mut h), stands, "{mode}");
+            }
+            assert!(h.world().resource::<Builds>().is_idle());
+        }
+    }
+
+    /// BDS: "A placement request has been queued and it will be executed when the
+    /// specified area is fully loaded."
+    #[test]
+    fn a_load_waits_for_its_chunks() {
+        use crate::command::{CommandSource, execute};
+        use crate::server::game::test_support::tick_until_loaded;
+        use crate::server::game::{GameServer, ServerConfig, blocks::block_at};
+        let mut server = GameServer::with_config(ServerConfig {
+            world: crate::world::WorldConfig::void_spawn_platform(1),
+            ..ServerConfig::default()
+        });
+        let run = |server: &mut GameServer, line: &str| {
+            let answer = execute(server.ecs.world_mut(), CommandSource::server(), line);
+            assert!(answer.is_success(), "{line}: {answer:?}");
+            format!("{answer:?}")
+        };
+        run(&mut server, "tickingarea add 0 0 0 0 0 0 home");
+        tick_until_loaded(&mut server, &[IVec3::ZERO], GameServer::tick);
+        run(&mut server, "setblock 1 70 1 stone");
+        run(&mut server, "structure save far 1 70 1 1 70 1");
+        let answer = run(&mut server, "structure load far 645 70 645");
+        assert!(
+            answer.contains("commands.structure.load.queued"),
+            "{answer}"
+        );
+        let there = IVec3::new(645, 70, 645);
+        tick_until_loaded(&mut server, &[there], GameServer::tick);
+        for _ in 0..3 {
+            server.tick();
+        }
+        let stone = state("minecraft:stone", &[]);
+        let world = server.ecs.world();
+        assert_eq!(block_at(world, (there.x, there.y, there.z)), Some(stone));
+        assert!(world.resource::<Builds>().is_idle());
+    }
+
+    /// Loads that wait are bounded; one too many places nothing and says so, and one
+    /// whose chunks are there goes on being placed.
+    #[test]
+    fn a_load_too_many_is_refused_not_half_placed() {
+        let mut h = Harness::new();
+        let op = h.player("Op", true);
+        place(&mut h, 1, 70, 1, "minecraft:stone");
+        // Two chunks wide: one half is where chunks are loaded.
+        assert!(
+            h.run(op, "/structure save wide 1 70 1 20 70 1")
+                .is_success()
+        );
+        let mut answers = Vec::new();
+        for _ in 0..20 {
+            answers.push(h.run(op, "/structure load wide 5 70 5 180_degrees"));
+        }
+        let waits = answers.iter().filter(|answer| answer.is_success()).count();
+        assert_eq!(waits, 16);
+        let last = format!("{:?}", answers[19]);
+        assert!(last.contains(TOO_MANY_LOADS), "{last}");
+        let stone = state("minecraft:stone", &[]);
+        assert!((0..16).all(|x| block(&mut h, x, 70, 5) != stone));
+        assert!(h.run(op, "/structure save one 1 70 1 1 70 1").is_success());
+        assert!(h.run(op, "/structure load one 7 70 7").is_success());
+        assert_eq!(block(&mut h, 7, 70, 7), stone);
     }
 
     /// The edge of the numbers is far from everything loaded.

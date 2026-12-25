@@ -35,6 +35,10 @@ use crate::entity::mob::state::Dead;
 use crate::entity::player_life::hurt_player;
 use crate::registry::collision::Aabb;
 
+pub const IDENTIFIER: &str = "minecraft:evocation_fang";
+/// The age a summoned fang leaves at: it stands for ten ticks, the one it came in
+/// (age 0) among them.
+const SUMMONED_LIFE: u64 = 10;
 /// Ticks from a fang's appearance to its bite.
 pub const FANG_BITE_TICK: u64 = 8;
 pub const FANG_DAMAGE: f32 = 6.0;
@@ -77,9 +81,37 @@ pub fn spawn_fang(
     yaw: f32,
     life_ticks: u64,
 ) -> Entity {
+    let metadata = metadata(
+        owner.map(|owner| wire_actor_id(world, owner)),
+        Some(life_ticks),
+    );
+    raise(world, owner, position, yaw, life_ticks, metadata)
+}
+
+/// Raise a fang nobody casts (`/summon`). BDS 1.26.51 tells its viewers no
+/// lifetime and takes it away after ten ticks
+/// (`entity/testdata/bds-1.26.51-ghost-and-fang.json`).
+pub fn summon(world: &mut World, position: DVec3, yaw: f32) -> Entity {
+    raise(
+        world,
+        None,
+        position,
+        yaw,
+        SUMMONED_LIFE,
+        metadata(None, None),
+    )
+}
+
+fn raise(
+    world: &mut World,
+    owner: Option<Entity>,
+    position: DVec3,
+    yaw: f32,
+    life_ticks: u64,
+    metadata: EntityMetadata,
+) -> Entity {
     let runtime_id = next_actor_id(world);
     let spawned_tick = world.resource::<TickCounter>().current;
-    let metadata = metadata(owner.map(|owner| wire_actor_id(world, owner)), life_ticks);
     let fang = world
         .spawn((
             EvocationFang {
@@ -102,17 +134,17 @@ pub fn spawn_fang(
 }
 
 /// The actor data of a fang (see the module docs).
-fn metadata(owner: Option<i64>, life_ticks: u64) -> EntityMetadata {
+fn metadata(owner: Option<i64>, life_ticks: Option<u64>) -> EntityMetadata {
     let mut metadata = EntityMetadata::actor_base();
     metadata.set_float(ids::RESERVED_053, FANG_BODY.width as f32);
     metadata.set_float(ids::RESERVED_054, FANG_BODY.height as f32);
     if let Some(owner) = owner {
         metadata.set_long(ids::OWNER, owner);
     }
-    metadata.set_int(
-        ids::DATA_LIFETIME_TICKS,
-        i32::try_from(life_ticks).unwrap_or(i32::MAX),
-    );
+    if let Some(ticks) = life_ticks {
+        let ticks = i32::try_from(ticks).unwrap_or(i32::MAX);
+        metadata.set_int(ids::DATA_LIFETIME_TICKS, ticks);
+    }
     metadata.mark_clean();
     metadata
 }
@@ -131,7 +163,7 @@ pub fn add_actor_packet(
         target_runtime_id: ActorRuntimeId {
             actor_runtime_id: runtime_id as u64,
         },
-        actor_type: "minecraft:evocation_fang".into(),
+        actor_type: IDENTIFIER.into(),
         position: Vec3 {
             x: position.x as f32,
             y: position.y as f32,

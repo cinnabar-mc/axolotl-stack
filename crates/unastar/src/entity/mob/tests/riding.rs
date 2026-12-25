@@ -11,8 +11,8 @@ use crate::entity::definition::flags::ActorFlags;
 use crate::entity::definition::{GroupChange, apply_pending_definitions, queue_group_change};
 use crate::entity::mob::components::riding::{PlayerSteeredGoal, RidersDue, Seat};
 use crate::entity::mob::components::{
-    HurtByTargetGoal, NearestAttackableTargetGoal, RandomLookAroundGoal, RandomStrollGoal,
-    RideableConfig,
+    FindMountGoal, HurtByTargetGoal, NearestAttackableTargetGoal, RandomLookAroundGoal,
+    RandomStrollGoal, RideableConfig,
 };
 use crate::entity::mob::environment::exposure::Freezing;
 use crate::entity::mob::gear::MobEquipment;
@@ -174,6 +174,27 @@ fn baby_jockeys_find_a_mount() {
     }
 }
 
+/// `behavior.find_mount` of a zombie villager: its spawn event adds a trade after the
+/// child and the jockey, whose families take the place of the child's, and no mount
+/// takes them.
+#[test]
+fn a_zombie_villager_with_a_trade_finds_no_mount() {
+    let mut a = floor(8, Difficulty::Normal, GameMode::Creative);
+    let chicken = a.adult(CHICKEN, DVec3::new(6.5, SURFACE, 4.5));
+    let rider = a.adult(
+        "minecraft:zombie_villager_v2",
+        DVec3::new(4.5, SURFACE, 4.5),
+    );
+    for group in ["baby", "jockey", "farmer"] {
+        add_group(&mut a, rider, group);
+    }
+    a.ticks(1);
+    assert!(a.world().get::<FindMountGoal>(rider).is_some());
+    a.ticks(430);
+    assert_eq!(mount_of(a.world(), rider), None);
+    assert!(riders_of(a.world(), chicken).is_empty());
+}
+
 #[test]
 fn a_jockey_without_a_mount_near_gives_up() {
     let mut a = floor(7, Difficulty::Normal, GameMode::Creative);
@@ -275,6 +296,44 @@ fn a_locked_seat_turns_its_rider() {
         let off = (yaw(&mut a, baby) - yaw(&mut a, on)).rem_euclid(360.0);
         assert!(!(1e-3..=360.0 - 1e-3).contains(&off), "{off} degrees off");
         assert_seated(&mut a, baby, on);
+    }
+}
+
+/// `rotation_locked_to_vehicle`: a skeleton on a spider, and the zombies on a
+/// skeleton horse, face where their mount faces, though its seat locks nobody.
+#[test]
+fn a_rider_locked_to_its_vehicle_turns_with_it() {
+    for (rider, vehicle) in [
+        ("minecraft:skeleton", SPIDERS[0]),
+        ("minecraft:husk", "minecraft:skeleton_horse"),
+        ("minecraft:drowned", "minecraft:skeleton_horse"),
+        (ZOMBIE, "minecraft:skeleton_horse"),
+    ] {
+        let mut a = floor(11, Difficulty::Normal, GameMode::Creative);
+        let on = a.adult(vehicle, DVec3::new(4.5, SURFACE, 4.5));
+        let mob = if vehicle == SPIDERS[0] {
+            // Its group brings the skeleton and the seat for it.
+            add_group(&mut a, on, "minecraft:spider_jockey");
+            a.ticks(1);
+            riders_of(a.world(), on)[0]
+        } else {
+            let mob = a.adult(rider, DVec3::new(8.5, SURFACE, 4.5));
+            mount(a.world(), mob, on, Boarding::Placed).unwrap();
+            mob
+        };
+        assert_eq!(identifier(&mut a, mob), rider);
+        let config = a.world().get::<RideableConfig>(on).unwrap();
+        assert_eq!(config.seat(0, 1).unwrap().lock_degrees, None, "{vehicle}");
+        for turn in 0..24 {
+            a.world().get_mut::<Rotation>(on).unwrap().yaw = turn as f32 * 15.0 - 180.0;
+            a.ticks(1);
+            let off = (yaw(&mut a, mob) - yaw(&mut a, on)).rem_euclid(360.0);
+            assert!(
+                !(1e-3..=360.0 - 1e-3).contains(&off),
+                "{rider}: {off} degrees off"
+            );
+            assert_eq!(mount_of(a.world(), mob), Some(on), "{rider}");
+        }
     }
 }
 
@@ -828,7 +887,10 @@ fn a_carrot_on_a_stick_steers_a_saddled_pig_by_the_view() {
     assert_eq!(a.feet(pig), start, "an empty hand steers nothing");
     a.hold("minecraft:carrot_on_a_stick", 1);
     let mut before = yaw(&mut a, pig);
+    // It looked down when it was mounted, and does not keep that.
+    a.world().get_mut::<Rotation>(pig).unwrap().pitch = 30.0;
     a.ticks(1);
+    assert_eq!(a.world().get::<Rotation>(pig).unwrap().pitch, 0.0);
     // Half the way to the view, but at most 5 degrees a tick.
     assert_eq!(yaw(&mut a, pig), before + 5.0);
     for _ in 0..60 {

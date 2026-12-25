@@ -8,15 +8,18 @@
 //! until it is within the inner threshold; `separation_weight` pushes it off
 //! members closer than `separation_threshold`; `block_weight` pushes it back
 //! from what is `block_distance` ahead; `breach_influence` pushes it down
-//! where it would leave the water. One fish in `1 / loner_chance` never
-//! joins.
+//! where it would leave the water. `loner_chance` of the fish never join.
+//! Fewer than `low_flock_limit` are no school yet: they keep their distance and
+//! nothing else. A school lower than `min_height` over the ground goes no
+//! deeper, one higher than `max_height` no higher.
 //!
 //! Provisional: how BDS combines them is not measured. Ours adds the
 //! weighted unit vectors and takes the direction of the sum. No field says
 //! how a school agrees on a way, and with their own goals only, simulated
 //! schools fell apart at once; so a member first averages its own way with
 //! the headings of the members it sees (the alignment rule of the usual
-//! flocking model). The height limits and `low_flock_limit` are not used.
+//! flocking model). From where the heights count, and what a flock below its
+//! low bound does, no description says either.
 
 use bevy_ecs::prelude::*;
 use glam::DVec3;
@@ -51,6 +54,8 @@ pub struct FlockState {
     crowding: Vec<DVec3>,
     /// Cohesion pulls until the fish is within the inner threshold.
     closing_in: bool,
+    /// How high over the ground a member of a school swims, as far as it looks.
+    height: Option<f64>,
 }
 
 /// The actor data that tells two fish of a kind apart (`match_variants`).
@@ -83,9 +88,41 @@ fn schools_with(world: &World, mob: Entity, other: Entity, config: &FlockingConf
         .all(|&key| own.get(key) == theirs.get(key))
 }
 
+/// The deepest a school looks for the ground, whatever a pack authors.
+const DEEPEST_LOOK: f64 = 16.0;
+
+/// How high `feet` are over the ground under them: looked for down to just past
+/// `most`, and more than that when it is deeper.
+fn height_over_ground(world: &World, feet: DVec3, most: f64) -> f64 {
+    let cell = feet.floor().as_ivec3();
+    let deep = most.clamp(0.0, DEEPEST_LOOK).ceil() as i32 + 1;
+    let water = (1..=deep)
+        .take_while(|down| water_at(world, cell - glam::IVec3::Y * *down))
+        .count();
+    feet.y - feet.y.floor() + water as f64
+}
+
 impl FlockState {
+    /// A swimmer that saw `school` when it last looked.
+    #[cfg(test)]
+    pub(in crate::entity::mob) fn with_school(school: DVec3, height: Option<f64>) -> Self {
+        Self {
+            loner: Some(false),
+            look_at: Some(u64::MAX),
+            school: Some(school),
+            height,
+            ..Self::default()
+        }
+    }
+
+    /// Where the school is that it saw, and its height over the ground.
+    #[cfg(test)]
+    pub(in crate::entity::mob) fn seen(&self) -> (Option<DVec3>, Option<f64>) {
+        (self.school, self.height)
+    }
+
     /// Look for the school around the mob.
-    fn look(
+    pub(in crate::entity::mob) fn look(
         &mut self,
         world: &World,
         nearby: &Nearby,
@@ -126,6 +163,15 @@ impl FlockState {
                 self.crowding.push(feet);
             }
         }
+        self.height = None;
+        if (count as usize) < config.fewest {
+            self.heading = DVec3::ZERO;
+            self.school = None;
+            return;
+        }
+        if count > 0.0 {
+            self.height = Some(height_over_ground(world, body.feet, config.heights.1));
+        }
         self.school = if config.use_center_of_mass {
             nearest.map(|_| sum / count)
         } else {
@@ -135,7 +181,7 @@ impl FlockState {
 
     /// The way the mob takes for its own way `goal` (a unit vector).
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn course(
+    pub(in crate::entity::mob) fn course(
         &mut self,
         world: &World,
         nearby: &Nearby,
@@ -180,7 +226,15 @@ impl FlockState {
         if way.y > 0.0 && !water_at(world, above.floor().as_ivec3()) {
             way.y -= config.breach_influence;
         }
-        let way = way.normalize_or_zero();
-        if way == DVec3::ZERO { goal } else { way }
+        let mut way = way.normalize_or(goal);
+        if let Some(height) = self.height {
+            let (least, most) = config.heights;
+            if height < least {
+                way.y = way.y.max(0.0);
+            } else if height > most {
+                way.y = way.y.min(0.0);
+            }
+        }
+        way
     }
 }

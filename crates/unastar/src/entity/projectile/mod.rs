@@ -84,6 +84,7 @@ pub(crate) mod homing;
 mod incendiary;
 pub mod launch;
 pub(crate) mod neighbours;
+pub(crate) mod ominous;
 pub mod pearl;
 pub mod pickup;
 pub mod potion;
@@ -111,7 +112,7 @@ pub use launch::{LaunchError, LaunchSpec, apply_throws, heading, launch, launch_
 pub(crate) use launch::{derive_projectile, gaussian, launch_dispensed, view_direction};
 pub use pickup::pick_up_stuck_projectiles;
 
-/// A cloud, rocket or eye without the state its item gives it.
+/// A cloud, rocket, eye or item spawner without the state that ends it.
 type Stray = (
     With<crate::entity::components::Projectile>,
     With<crate::entity::mob::MobKind>,
@@ -119,6 +120,7 @@ type Stray = (
     Without<cloud::AreaEffectCloud>,
     Without<firework::Rocket>,
     Without<eye::ThrownEye>,
+    Without<ominous::ItemSpawner>,
 );
 
 /// System: remove the free actors no item made (a summoned cloud or eye, one

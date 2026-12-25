@@ -27,6 +27,7 @@ use jolyne::valentine::types::{
     DimensionType, SubChunkPacketPayloadSubChunkPosOffset, SubChunkPos,
 };
 use jolyne::valentine::{McpePacket, McpePacketArgs, McpePacketData, SubChunkRequestPacket};
+use unastar::world::ecs::ChunkLoader;
 use unastar::{GameServer, PlayerSpawnData};
 
 /// The RakNet session's queue limit (`max_queued_reliable_bytes`).
@@ -229,14 +230,12 @@ impl SimPlayer {
         self.link.carry(&packets);
     }
 
-    /// Columns of the view around block position `at` (the disk of radius + 1
-    /// chunks the server streams) not complete yet.
+    /// Columns of the view around block position `at` that are not complete yet.
     pub fn missing(&self, at: DVec3, radius: i32) -> usize {
         let center = ((at.x.floor() as i32) >> 4, (at.z.floor() as i32) >> 4);
-        let reach = radius + 1;
-        (-reach..=reach)
-            .flat_map(|dx| (-reach..=reach).map(move |dz| (dx, dz)))
-            .filter(|&(dx, dz)| dx * dx + dz * dz <= reach * reach)
+        (-radius..=radius)
+            .flat_map(|dx| (-radius..=radius).map(move |dz| (dx, dz)))
+            .filter(|&(dx, dz)| ChunkLoader::is_in_view_range(dx, dz, radius))
             .filter(|&(dx, dz)| !self.complete.contains(&(center.0 + dx, center.1 + dz)))
             .count()
     }

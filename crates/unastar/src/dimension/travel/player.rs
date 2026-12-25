@@ -86,6 +86,7 @@ use crate::server::game::maps::MapViews;
 use crate::server::game::roster::RosterEntry;
 use crate::server::game::sculk::shrieker::WardenWarning;
 use crate::server::game::shown::Shown;
+use crate::server::game::vibration::Dressed;
 use crate::server::game::{
     FatalInventoryRequest, InputPace, MalformedInput, PlayerEnchanting, RequestIdAssignments,
     blocks, signs,
@@ -262,6 +263,8 @@ left_behind! {
     OpenDialogue,
     Requests,
     LastStep,
+    // What it wears is not heard going on when it arrives.
+    Dressed,
     Driving,
     Exposure,
     // Only there while a mob's area attack hurts the player.
@@ -312,7 +315,11 @@ pub(super) fn cross(
     to: Dimension,
     arrival: Arrival,
 ) {
-    let luggage = within(world, from, |world| pack(world, player));
+    let portal = match arrival {
+        Arrival::NetherPortal(_) | Arrival::EndPlatform | Arrival::EndExit => Some(to),
+        Arrival::At { .. } | Arrival::Respawn => None,
+    };
+    let luggage = within(world, from, |world| pack(world, player, portal));
     let Some(luggage) = luggage.flatten() else {
         return;
     };
@@ -321,13 +328,17 @@ pub(super) fn cross(
 }
 
 /// Takes `player` out of its world, which it leaves in order: nothing it held
-/// stays taken, and nothing of its own stays behind.
-fn pack(world: &mut World, player: Entity) -> Option<Luggage> {
+/// stays taken, and nothing of its own stays behind. `portal` is where one leads that it
+/// goes through.
+fn pack(world: &mut World, player: Entity, portal: Option<Dimension>) -> Option<Luggage> {
     let departing = world.get_entity_mut(player).ok()?.take::<Departing>()?;
     leave_world(world, player);
     let actions = world
         .get_resource_mut::<ActionQueue>()
         .map_or_else(Vec::new, |mut queue| queue.take_of(player));
+    if let Some(to) = portal {
+        crate::server::game::telemetry::used_portal(world, player, to);
+    }
     exchange::forget_actors(world, player);
     let left = world
         .get::<Position>(player)

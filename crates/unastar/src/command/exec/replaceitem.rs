@@ -489,6 +489,31 @@ fn replace_mob(
     true
 }
 
+/// Put a chest on `mob`, as a player does by hand: what its definition can take one on
+/// has the event for it. The chest it has stays, with what is in it. Provisional.
+fn put_chest_on(world: &mut World, mob: Entity, id: i32, item: &Item) -> bool {
+    use crate::entity::definition::flags::ActorFlags;
+    use crate::entity::mob::components::SelfEvent;
+    const TAKES_CHEST: &str = "minecraft:on_chest";
+    let takes = world
+        .get::<MobKind>(mob)
+        .is_some_and(|kind| kind.0.events.event(TAKES_CHEST).is_some());
+    let chested = world.get::<ActorFlags>(mob).is_some_and(|flags| {
+        flags
+            .get(jolyne::valentine::actor_flags::CHESTED)
+            .unwrap_or(false)
+    });
+    let chest = item.stack.item_id() == "minecraft:chest";
+    if id != 0 || !takes || chested || !chest {
+        return false;
+    }
+    let event = SelfEvent(TAKES_CHEST.into());
+    crate::entity::mob::interaction::fire_self_event(world, mob, &event, None);
+    // Now, not at the end of the tick: the next command of this tick finds the chest.
+    crate::entity::definition::apply_pending_definitions(world);
+    true
+}
+
 /// A slot of what `mob` carries (`minecraft:inventory`): its saddle, its armour,
 /// one of its equipment slots by number, or a slot of its chest. Provisional, by
 /// the slots' published names: an equipment slot takes one of what it accepts,
@@ -504,6 +529,9 @@ fn replace_carried(
     use crate::entity::mob::components::EquippableConfig;
     use crate::entity::mob::gear::inventory::MobInventory;
     use crate::entity::mob::mounts::{screen::MountSlots, storage};
+    if slot == EntitySlot::Chest2 {
+        return put_chest_on(world, mob, id, item);
+    }
     let equipment = world.get::<EquippableConfig>(mob);
     let numbered = |number: i32| Some(equipment?.numbered(number)?.slot);
     let place = match slot {

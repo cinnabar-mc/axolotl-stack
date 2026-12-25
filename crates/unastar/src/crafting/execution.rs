@@ -629,6 +629,13 @@ impl CraftingExecutor {
         self.grid_maps.contains(&net_id)
     }
 
+    /// The multi recipes that can be crafted, always in the same order.
+    pub fn specials(&self) -> impl Iterator<Item = &Special> {
+        let mut specials: Vec<_> = self.special.iter().collect();
+        specials.sort_unstable_by_key(|(id, _)| **id);
+        specials.into_iter().map(|(_, special)| special)
+    }
+
     /// The multi recipe `net_id` is, if it is one that can be crafted.
     pub fn special(&self, net_id: u32) -> Option<&Special> {
         self.special.get(&net_id)

@@ -96,6 +96,8 @@ fn portal_state(axis: Axis) -> u32 {
 pub struct PortalWork {
     /// Where a fire came to be.
     lit: Vec<IVec3>,
+    /// The fires a player set, and who.
+    lighters: Vec<(IVec3, Entity)>,
     /// Portal blocks beside which something changed.
     disturbed: Vec<IVec3>,
 }
@@ -103,6 +105,10 @@ pub struct PortalWork {
 impl PortalWork {
     pub fn lit(&mut self, fire: IVec3) {
         self.lit.push(fire);
+    }
+
+    pub fn lit_by(&mut self, fire: IVec3, player: Entity) {
+        self.lighters.push((fire, player));
     }
 
     pub fn disturbed(&mut self, portal: IVec3) {
@@ -128,7 +134,13 @@ pub fn tick(world: &mut World) {
     let work = std::mem::take(&mut *world.resource_mut::<PortalWork>());
     if !work.lit.is_empty() && leads_to(world).is_some() {
         for fire in work.lit {
-            light(world, fire);
+            let by = |(at, player): &(IVec3, Entity)| (*at == fire).then_some(*player);
+            let player = work.lighters.iter().find_map(by);
+            if light(world, fire)
+                && let Some(player) = player
+            {
+                crate::server::game::telemetry::portal_lit(world, player);
+            }
         }
     }
     // The cells of a new portal disturbed each other. They are looked at now that it
@@ -155,13 +167,13 @@ pub(crate) fn random_tick(world: &mut World, pos: IVec3) {
     }
 }
 
-/// The fire at `pos` lights the frame around it, along x before z.
-fn light(world: &mut World, pos: IVec3) {
+/// The fire at `pos` lights the frame around it, along x before z. Whether there was one.
+fn light(world: &mut World, pos: IVec3) -> bool {
     if !world
         .block_at(pos)
         .is_some_and(|state| BLOCKS.fire.contains(&state))
     {
-        return;
+        return false;
     }
     let found =
         [Axis::X, Axis::Z]
@@ -170,9 +182,10 @@ fn light(world: &mut World, pos: IVec3) {
                 Search::Found(frame) if frame.portals == 0 => Some(frame),
                 _ => None,
             });
-    if let Some(frame) = found {
-        fill(world, &frame);
+    if let Some(frame) = &found {
+        fill(world, frame);
     }
+    found.is_some()
 }
 
 /// Fills `frame` with portal blocks and remembers it.
@@ -189,6 +202,22 @@ fn fill(world: &mut World, frame: &Frame) {
         width: frame.width,
     };
     world.get_resource_or_init::<PortalRecords>().add(portal);
+}
+
+/// The portal block that stays when the others go: in a portal of 2 by 3 along x whose
+/// middle block in the east became a solid one, the middle one in the west (BDS 1.26.51,
+/// three of three; the other way round all go). `gone` is what is left of the portal.
+fn left_alone(world: &World, axis: Axis, gone: &HashSet<IVec3>) -> Option<IVec3> {
+    let corner = gone.iter().copied().reduce(IVec3::min)?;
+    let east = corner + IVec3::new(1, 1, 0);
+    let is_left = |cell: IVec3| gone.contains(&cell) != (cell == east);
+    let shape = (0..2).flat_map(|x| (0..3).map(move |y| corner + IVec3::new(x, y, 0)));
+    let solid = world
+        .registry()
+        .get_by_runtime_id(world.block_at(east)?)
+        .is_some_and(|block| block.data.blocks_motion);
+    (axis == Axis::X && gone.len() == 5 && solid && shape.into_iter().all(is_left))
+        .then_some(corner + IVec3::Y)
 }
 
 /// Looks whether the portal block at `pos` still stands in a frame full of
@@ -208,7 +237,11 @@ fn check(world: &mut World, pos: IVec3, whole: &mut HashSet<IVec3>) {
         Search::Unloaded => return,
         Search::Found(_) | Search::None => {}
     }
-    let gone = frame::connected(&*world, pos, axis);
+    let mut gone = frame::connected(&*world, pos, axis);
+    if let Some(alone) = left_alone(world, axis, &gone) {
+        gone.retain(|cell| *cell != alone);
+        whole.insert(alone);
+    }
     together(world, |world| {
         for cell in &gone {
             set_block(world, *cell, *crate::world::chunk::blocks::AIR, false);

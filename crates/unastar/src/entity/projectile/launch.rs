@@ -524,17 +524,17 @@ pub fn launch_with(
         super::enchanted::show_fire(world, projectile, true);
     }
     if spec.throw_sound {
-        let (sin, cos) = f64::from(look.yaw).to_radians().sin_cos();
-        let ahead = DVec3::new(-sin, 0.0, cos) * THROW_SOUND_AHEAD;
-        play_level_sound(
-            world,
-            Some(thrower),
-            eye - DVec3::Y * THROW_SOUND_EYE_DROP + ahead,
-            THROW_SOUND,
-            -1,
-        );
+        hear_throw(world, thrower, eye, look.yaw);
     }
     // Its first viewers see it as launched, not as `spawn_mob` placed it.
     crate::entity::mob::net::network::record_spawn_state(world, projectile, Some(false));
     Ok(projectile)
+}
+
+/// The sound of `thrower`, with its eyes at `eye` and turned to `yaw`, throwing.
+pub(super) fn hear_throw(world: &World, thrower: Entity, eye: DVec3, yaw: f32) {
+    let (sin, cos) = f64::from(yaw).to_radians().sin_cos();
+    let ahead = DVec3::new(-sin, 0.0, cos) * THROW_SOUND_AHEAD;
+    let at = eye - DVec3::Y * THROW_SOUND_EYE_DROP + ahead;
+    play_level_sound(world, Some(thrower), at, THROW_SOUND, -1);
 }

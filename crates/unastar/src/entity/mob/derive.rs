@@ -11,7 +11,7 @@ use jolyne::valentine::actor_flags;
 use super::MobKind;
 use super::archetype::MobArchetype;
 use super::components::{
-    AirNavigation, AutoStepConfig, BlockClimber, FloatNavigation, GlideMovement,
+    AirNavigation, AutoStepConfig, BlockClimber, FloatNavigation, GlideMovement, JumpToBlockGoal,
     LavaMovementConfig, RiseToLiquidLevelGoal, SlowdownImmunity, StandsOnPowderSnow,
     WalkNavigationConfig,
 };
@@ -70,6 +70,7 @@ type BlockInputs<'a> = (
     Option<&'a LavaMovementConfig>,
     Option<&'a Driven>,
     Option<&'a Asleep>,
+    Option<&'a JumpToBlockGoal>,
 );
 
 /// Derived state of one mob from its composition.
@@ -110,7 +111,21 @@ fn derive(
         water,
         air,
         modifiers,
-        (climber, light, immunity, gear, cold, motion, flies, glides, rises, lava, driven, asleep),
+        (
+            climber,
+            light,
+            immunity,
+            gear,
+            cold,
+            motion,
+            flies,
+            glides,
+            rises,
+            lava,
+            driven,
+            asleep,
+            leaps,
+        ),
     ): DeriveInputs<'_>,
     flags: &ActorFlags,
 ) -> Derived {
@@ -123,8 +138,13 @@ fn derive(
     }
     let (gravity, has_collision) =
         physics.map_or((false, false), |p| (p.has_gravity, p.has_collision));
+    // Its long jump draws it together. Clients keep the box they have (what
+    // BDS tells them is not measured).
+    let drawn = leaps
+        .filter(|_| flags.get(actor_flags::JUMP_GOAL_JUMP) == Ok(true))
+        .map_or(1.0, |leaps| leaps.flying_size);
     // Whatever box and scale came together at run time.
-    let sized = |side: f32| f64::from((side * scale).clamp(0.0, LARGEST_BODY));
+    let sized = |side: f32| (f64::from(side * scale) * drawn).clamp(0.0, f64::from(LARGEST_BODY));
     let (body_width, body_height) = (sized(width), sized(height));
     let mut body = PhysicsBody::living(body_width, body_height);
     body.wing_flap_drag = kind.0.native.wing_flap_drag;

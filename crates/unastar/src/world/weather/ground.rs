@@ -408,7 +408,8 @@ mod tests {
         set_block(world, ice + IVec3::X, BlockId::GLOWSTONE.0, false);
         // The rain falls on the farmland, not on this fire.
         set_block(world, fire + IVec3::Y * 9, BlockId::STONE.0, false);
-        set_block(world, fire - IVec3::Y, BlockId::STONE.0, false);
+        // Fire has turns in these ticks too: here it does not go out.
+        set_block(world, fire - IVec3::Y, BlockId::NETHERRACK.0, false);
         set_block(world, fire, BlockId::FIRE.0, false);
         world.insert_resource(crate::server::game::fire::FireTicks::default());
         let chunk = world

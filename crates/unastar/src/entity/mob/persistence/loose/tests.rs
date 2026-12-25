@@ -321,6 +321,58 @@ fn every_kind_keeps_its_state() {
     }
 }
 
+/// A cloud goes on where it was: what is left of its radius and its time, its colour and
+/// whose it is.
+#[test]
+fn a_cloud_goes_on_after_a_reload() {
+    use crate::entity::definition::metadata::EntityMetadata;
+    use crate::entity::projectile::cloud::{self, AreaEffectCloud, Breath, breathe};
+    use jolyne::valentine::actor_data_i_ds as ids;
+    let mut h = running();
+    let player = h.player;
+    let breath = Breath {
+        radius: 3.0,
+        ticks: 60,
+        colour: 0x7f12_3456,
+    };
+    // Far from everybody.
+    breathe(h.world(), player, DVec3::new(3.5, -20.0, 3.5), &breath);
+    for _ in 0..20 {
+        h.tick();
+    }
+    let world = h.world();
+    let there = the_only::<AreaEffectCloud>(world);
+    let before = format!("{:?}", world.get::<AreaEffectCloud>(there).unwrap());
+    let shown = |world: &World, cloud| {
+        let data = world.get::<EntityMetadata>(cloud).unwrap();
+        let of = |key| format!("{:?}", data.get(key));
+        [
+            of(ids::DATA_RADIUS),
+            of(ids::DATA_PARTICLE),
+            of(ids::DATA_DURATION),
+            of(ids::EFFECT_COLOR),
+            of(ids::DATA_CHANGE_ON_PICKUP),
+        ]
+    };
+    let data = shown(world, there);
+    let there = reload(world, there);
+    let after = format!("{:?}", world.get::<AreaEffectCloud>(there).unwrap());
+    assert_eq!(after, before);
+    assert_eq!(shown(world, there), data);
+    let owner = world.get::<PlayerUniqueId>(player).unwrap().0;
+    assert_eq!(world.get::<SavedOwner>(there).unwrap().id, owner);
+    let tags = cloud::saved(world, there);
+    assert!(tags.iter().any(|(name, _)| *name == "Duration"));
+    for _ in 0..30 {
+        h.tick();
+    }
+    assert!(h.world().get_entity(there).is_ok(), "ten ticks are left");
+    for _ in 0..15 {
+        h.tick();
+    }
+    assert!(h.world().get_entity(there).is_err());
+}
+
 /// A trident comes back with its enchantments and does not hurt twice, a creative
 /// player's too, which nobody picks up.
 #[test]

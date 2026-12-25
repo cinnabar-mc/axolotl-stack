@@ -28,6 +28,7 @@
 //! | `!data-store NAME PROPERTY PATH VALUE` | `ServerboundDataStore`; `VALUE` is `true`, `false`, a number or a string |
 //! | `!cookie COOKIE true\|false` | `PartyDestinationCookieResponse` |
 //! | `!chat TEXT...` | `Text` chat from the player (its name, empty XUID) |
+//! | `!packet HEX...` | the packet with these bytes, id header first; `{me}`, `{peer}` and `{actor}` stand for a runtime id, `{me.id}` for a unique id as a varint, `{me.raw}` for one in eight bytes, `{eyes}` for the player's eyes as three floats |
 //! | `!command-request REQUEST_ID COMMAND...` | `CommandRequest` for `/COMMAND` with a chosen request id |
 //!
 //! `TARGET` is `self`, `peer` (the last other player an `AddPlayer`
@@ -50,8 +51,8 @@ use jolyne::valentine::types::{
 use jolyne::valentine::{
     ActorPickRequestPacket, AnimatePacket, BlockPickRequestPacket, BookEditPacket,
     ClientCacheBlobStatusPacket, CommandRequestPacket, EmoteListPacket, EmotePacket,
-    InteractPacket, InventoryTransactionPacket, McpePacket, McpePacketData, McpePacketName,
-    MobEquipmentPacket, PartyChangedPacket, PartyDestinationCookieResponsePacket,
+    InteractPacket, InventoryTransactionPacket, McpePacket, McpePacketArgs, McpePacketData,
+    McpePacketName, MobEquipmentPacket, PartyChangedPacket, PartyDestinationCookieResponsePacket,
     ResourcePacksReadyForValidationPacket, ServerboundDataDrivenScreenClosedPacket,
     ServerboundDataStorePacket, TextPacket,
 };
@@ -129,6 +130,8 @@ pub enum ActionKind {
         request_id: String,
         command: String,
     },
+    /// The bytes of a packet in hex, with placeholders in braces.
+    Packet(String),
 }
 
 /// A block coordinate: absolute, or (`~N`) relative to the block the
@@ -200,6 +203,49 @@ impl Actors {
             Coordinate::Relative(offset) => feet[axis].floor() as i32 + offset,
         });
         BlockPos { x, y, z }
+    }
+
+    /// `hex` with its placeholders replaced by the bytes they stand for.
+    fn filled(&self, hex: &str) -> Result<Vec<u8>> {
+        fn varint(mut value: u64, bytes: &mut Vec<u8>) {
+            while value >= 0x80 {
+                bytes.push(value as u8 | 0x80);
+                value >>= 7;
+            }
+            bytes.push(value as u8);
+        }
+        let mut bytes = Vec::new();
+        let mut rest = hex;
+        while !rest.is_empty() {
+            if let Some(inside) = rest.strip_prefix('{') {
+                let (name, after) = inside.split_once('}').context("an open brace")?;
+                rest = after;
+                if name == "eyes" {
+                    for axis in [self.position.x, self.position.y, self.position.z] {
+                        bytes.extend(axis.to_le_bytes());
+                    }
+                    continue;
+                }
+                let (who, form) = name.split_once('.').unwrap_or((name, ""));
+                let (runtime, id) = self.resolve(match who {
+                    "me" => Target::Me,
+                    "peer" => Target::Peer,
+                    "actor" => Target::Actor,
+                    _ => bail!("unknown placeholder `{name}`"),
+                })?;
+                match form {
+                    "" => varint(runtime, &mut bytes),
+                    "id" => varint(((id << 1) ^ (id >> 63)) as u64, &mut bytes),
+                    "raw" => bytes.extend(id.to_le_bytes()),
+                    _ => bail!("unknown placeholder `{name}`"),
+                }
+            } else {
+                let byte = rest.get(..2).context("half a byte")?;
+                bytes.push(u8::from_str_radix(byte, 16).with_context(|| format!("`{byte}`"))?);
+                rest = &rest[2..];
+            }
+        }
+        Ok(bytes)
     }
 
     /// The item the server last put in inventory slot `slot` (air if none).
@@ -464,6 +510,10 @@ fn parse_action(verb: &str, args: &[&str]) -> Result<ActionKind> {
             accepted: number(arg(args, 1, "accepted flag")?, "accepted flag")?,
         },
         "chat" => ActionKind::Chat(args.join(" ")),
+        "packet" => {
+            ensure!(!args.is_empty(), "missing bytes");
+            ActionKind::Packet(args.concat())
+        }
         "command-request" => ActionKind::CommandRequest {
             request_id: arg(args, 0, "request id")?.to_owned(),
             command: format!(
@@ -642,6 +692,7 @@ impl ActionKind {
                 }
                 .into(),
             ],
+            ActionKind::Packet(hex) => vec![raw_packet(&actors.filled(hex)?)?],
             ActionKind::CommandRequest {
                 request_id,
                 command,
@@ -662,6 +713,23 @@ impl ActionKind {
     }
 }
 
+/// The packet with these bytes, its id header first. One this build cannot read is
+/// refused, so that a typo in a script does not end a session on BDS.
+fn raw_packet(bytes: &[u8]) -> Result<McpePacket> {
+    let mut framed = Vec::with_capacity(bytes.len() + 5);
+    let mut length = bytes.len();
+    while length >= 0x80 {
+        framed.push(length as u8 | 0x80);
+        length >>= 7;
+    }
+    framed.push(length as u8);
+    framed.extend_from_slice(bytes);
+    let mut framed = bytes::Bytes::from(framed);
+    let (_, data) = McpePacketData::decode_inner_bytes(&mut framed, McpePacketArgs)
+        .map_err(|error| anyhow::anyhow!("not a packet: {error:?}"))?;
+    Ok(data.into())
+}
+
 /// Names of the packets an action sends, for attributing recorded packets.
 pub fn sent_names(packets: &[McpePacket]) -> Vec<McpePacketName> {
     packets
@@ -673,6 +741,37 @@ pub fn sent_names(packets: &[McpePacket]) -> Vec<McpePacketName> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_line_of_the_open_rows_probe_is_a_packet() {
+        let actors = Actors {
+            me: (1, 1),
+            peer: Some((2, 2)),
+            actor: Some((3, -7)),
+            ..Actors::default()
+        };
+        let scripts = [
+            include_str!("../../../tools/bds-sweep/scripts/open-rows-host.txt"),
+            include_str!("../../../tools/bds-sweep/scripts/open-rows-guest.txt"),
+        ];
+        let mut packets = 0;
+        for line in scripts.iter().flat_map(|script| script.lines()) {
+            let line = line.trim();
+            if !line.starts_with('!')
+                || ["!console", "!join", "!leave"]
+                    .iter()
+                    .any(|own| line.starts_with(own))
+            {
+                continue;
+            }
+            let action = parse_line(line).unwrap_or_else(|error| panic!("{line}: {error:#}"));
+            let sent = action.kind.packets(&actors);
+            packets += sent
+                .unwrap_or_else(|error| panic!("{line}: {error:#}"))
+                .len();
+        }
+        assert!(packets > 60, "{packets}");
+    }
 
     #[test]
     fn action_lines_parse_into_packets() {
@@ -735,6 +834,22 @@ mod tests {
             panic!("not a block pick");
         };
         assert_eq!(pick.position, BlockPos { x: 1, y: 53, z: -7 });
+        let action = parse_line("!packet 40 0100").unwrap();
+        let McpePacketData::SimpleEventPacket(_) = &action.kind.packets(&actors).unwrap()[0].data
+        else {
+            panic!("not a simple event");
+        };
+        let action = parse_line("!packet 1b{peer}390000").unwrap();
+        let McpePacketData::ActorEventPacket(event) =
+            &action.kind.packets(&actors).unwrap()[0].data
+        else {
+            panic!("not an actor event");
+        };
+        assert_eq!(event.target_runtime_id.actor_runtime_id, 7);
+        for bad in ["!packet 4", "!packet {you}", "!packet zz", "!packet ff"] {
+            let sent = parse_line(bad).and_then(|action| action.kind.packets(&actors));
+            assert!(sent.is_err(), "{bad}");
+        }
         assert!(parse_line("!nope").is_err());
         assert!(parse_line("!interact mouseover").is_err());
         let action = parse_line("!pick-actor peer").unwrap();

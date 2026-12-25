@@ -6,6 +6,7 @@
 
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
+use jolyne::valentine::McpePacketData;
 
 use super::facets::{Arena, SURFACE, arena_of, block};
 use crate::entity::components::{ArmourInventory, GameMode, Health, Position, Rotation};
@@ -308,6 +309,63 @@ fn a_hit_on_a_hearts_creaking_brings_resin_instead_of_harm() {
     a.ticks(100);
     punch(&mut a, creaking);
     assert!(a.world().get_entity(creaking).is_ok());
+}
+
+/// A comparator reads how near the creaking is to its heart, and a player's hit on it
+/// sends a trail to the heart and resin also into the water around the logs.
+#[test]
+fn a_heart_shows_where_its_creaking_is() {
+    use crate::server::game::blocks::layer_at;
+    use crate::server::game::creaking_heart::{HeartEvent, comparator_signal, home_event};
+    use crate::world::chunk::blocks::{AIR, WATER};
+    let mut a = grove(6, GameMode::Survival, true);
+    root(&mut a);
+    assert_eq!(
+        comparator_signal(a.world(), HEART),
+        Some(0),
+        "it has none yet"
+    );
+    let creaking = called(&mut a);
+    a.world().entity_mut(creaking).remove::<ai::MobBrain>();
+    for (away, reads) in [(0.0, 15), (8.0, 12), (16.0, 8), (31.9, 1)] {
+        let at = HEART.as_dvec3() + DVec3::new(0.5 + away, 0.5, 0.5);
+        a.world().get_mut::<Position>(creaking).unwrap().0 = at;
+        assert_eq!(comparator_signal(a.world(), HEART), Some(reads), "{away}");
+    }
+    assert_eq!(comparator_signal(a.world(), HEART + IVec3::X * 3), None);
+
+    let around =
+        (-3..=3).flat_map(|x| (-3..=3).flat_map(move |y| (-3..=3).map(move |z| (x, y, z))));
+    let around: Vec<IVec3> = around
+        .map(|(x, y, z)| HEART + IVec3::new(x, y, z))
+        .collect();
+    for at in &around {
+        if a.world().block_at(*at) == Some(*AIR) {
+            put(&mut a, *at, "minecraft:water");
+        }
+    }
+    a.packets();
+    home_event(a.world(), creaking, HeartEvent::HurtByPlayer);
+    a.ticks(1);
+    let trails = a.packets().into_iter().filter(|packet| {
+        matches!(packet, McpePacketData::LevelEventGenericPacket(event) if event.event_id == 9816)
+    });
+    assert_eq!(trails.count(), 1);
+    assert!(clumps(&mut a) > 0);
+    let world: &World = a.world();
+    let resin = world
+        .registry()
+        .get_by_name("minecraft:resin_clump")
+        .unwrap()
+        .id;
+    for at in around {
+        let block = world
+            .registry()
+            .get_by_runtime_id(world.block_at(at).unwrap());
+        if block.is_some_and(|block| block.id == resin) {
+            assert_eq!(layer_at(world, at), Some(*WATER), "{at}");
+        }
+    }
 }
 
 /// A broken heart's creaking twitches for two and a quarter seconds and falls

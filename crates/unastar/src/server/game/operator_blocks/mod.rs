@@ -16,9 +16,9 @@
 //! **What a stored command may do.** It runs from a source of its own at the
 //! level `gamedirectors` ([`runner::run_stored`]).
 //!
-//! No BDS capture has these blocks. The packets are the published protocol's,
-//! the actors' fields those of public descriptions of saved worlds; what is
-//! ours is listed in the blocks' parity rows.
+//! No BDS capture has these blocks but for when in a tick a repeating one runs.
+//! The packets are the published protocol's, the actors' fields those of public
+//! descriptions of saved worlds; what is ours is listed in the blocks' parity rows.
 
 mod command_block;
 pub(crate) mod minecart;
@@ -33,7 +33,7 @@ use jolyne::valentine::types::{
     ActorUniqueId, CommandBlockUpdatePacketTarget, EnumsPlayerPermissionLevel,
 };
 use jolyne::valentine::{
-    CommandBlockUpdatePacket, ContainerOpenPacket, StructureBlockUpdatePacket,
+    CommandBlockUpdatePacket, ContainerOpenPacket, McpePacket, StructureBlockUpdatePacket,
     StructureTemplateDataRequestPacket,
 };
 use valentine::bedrock::codec::BedrockSized;
@@ -44,7 +44,9 @@ use super::client_packets::limits;
 use super::client_packets::permissions::access_of;
 use super::types::BlockRegistryResource;
 use crate::command::exec::Kicked;
-use crate::entity::components::{ContainerWindows, EditorKind, GameMode, ScreenKind};
+use crate::entity::components::{
+    ContainerWindows, EditorKind, GameMode, PlayerSession, ScreenKind,
+};
 use crate::entity::player_life::Dead;
 use crate::registry::block::{BlockEntry, BlockId};
 use crate::world::block_entity::BlockEntity;
@@ -107,6 +109,34 @@ pub(crate) fn may_use(world: &World, player: Entity) -> bool {
 /// lets it place barriers, structure voids, jigsaws and end portal frames.
 pub(super) fn may_place(world: &World, player: Entity, block: &BlockEntry) -> bool {
     !is_for_operators(block.block_id()) || may_use(world, player)
+}
+
+/// Tells `player` why it may not place `state`, when that is for whom it is: BDS 1.26.51
+/// does for allow, deny and border blocks (`placing`: 17 clicks of each survival player).
+/// Command and structure blocks are refused without a word.
+pub(super) fn tell_refused(world: &World, player: Entity, state: u32) {
+    let rules = world
+        .get_resource::<BlockRegistryResource>()
+        .and_then(|registry| registry.0.block_id(state))
+        .is_some_and(|block| {
+            matches!(
+                block,
+                BlockId::ALLOW | BlockId::DENY | BlockId::BORDER_BLOCK
+            )
+        });
+    if rules
+        && !may_use(world, player)
+        && let Some(session) = world.get::<PlayerSession>(player)
+    {
+        let line = serde_json::json!({
+            "rawtext": [
+                { "text": "\u{a7}c" },
+                { "translate": "item.worldbuilder.block.failed" },
+            ]
+        });
+        let line = crate::entity::player_life::sleep::text_object(line);
+        let _ = session.send(McpePacket::from(line));
+    }
 }
 
 /// Whether `player` may break the block at `pos`, by the same rule: no
@@ -217,7 +247,7 @@ pub(crate) fn structure_block_update(
     else {
         return Err(Refusal::WrongBlock);
     };
-    let edit = structure_block::read_edit(&packet.structure_data)?;
+    let edit = structure_block::read_edit(packet)?;
     structure_block::edit(world, pos, state, edit);
     if packet.trigger {
         structure_block::press(world, pos);
@@ -349,11 +379,36 @@ pub(super) fn copied(world: &mut World, pos: IVec3) {
     }
 }
 
-/// Runs what is due this tick, after the circuit (exclusive: commands change
-/// everything).
+/// A repeating command block at `pos` that is always active and runs `command` every
+/// `delay` ticks.
+#[cfg(test)]
+pub(crate) fn stored(world: &mut World, pos: IVec3, command: &str, delay: i32) {
+    let repeating = Mode::Repeating.block().0;
+    super::blocks::set_block(world, pos, repeating, false);
+    let mut actor = block_actors::header("CommandBlock", pos);
+    actor.insert("Command".into(), block_actors::string(command));
+    actor.insert("auto".into(), block_actors::byte(1));
+    actor.insert("TickDelay".into(), block_actors::int(delay));
+    actor.insert("TrackOutput".into(), block_actors::byte(1));
+    block_actors::write(world, pos, zuri_nbt::tag::Compound(actor)).expect("a loaded chunk");
+    copied(world, pos);
+}
+
+/// A tick begins, before the first turn of `chunks`.
+pub(super) fn begin(world: &mut World, chunks: &[super::chunk_work::Column]) {
+    runner::begin(world, chunks);
+}
+
+/// The stored commands of `chunk` that are due run, in its turn.
+pub(super) fn tick_chunk(world: &mut World, chunk: super::chunk_work::Column) {
+    runner::tick_chunk(world, chunk);
+}
+
+/// Runs what comes after the circuit: the structure blocks it set off, and minecarts,
+/// which have their turn with the entities (exclusive: commands change everything).
 pub(super) fn tick(world: &mut World) {
     structure_block::run_triggered(world);
-    runner::tick(world);
+    runner::end(world);
     minecart::tick(world);
 }
 
@@ -362,6 +417,7 @@ pub(super) fn install(world: &mut World) {
     world.init_resource::<StructureBlocks>();
     world.add_observer(register_chunk);
     world.add_observer(forget_replaced);
+    world.add_observer(structure_block::watch_new);
 }
 
 /// Repeating command blocks of a chunk that just loaded go on.

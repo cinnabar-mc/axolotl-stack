@@ -154,6 +154,7 @@ EquipmentConfig
 EquippableConfig
 EventBlock
 EvocationFang
+GuardianGhost
 Exchanged
 ExperienceRewardConfig
 Explode
@@ -235,6 +236,7 @@ InvestigateGoal
 ItemEntityStack
 ItemHopper
 ItemOwner
+ItemSpawner
 Joins
 JumpAroundTargetGoal
 JumpConfig
@@ -407,6 +409,7 @@ ShareablesConfig
 Shell
 Shielded
 ShooterConfig
+ShunnedBlocks
 SitOnBlockGoal
 SittableConfig
 Sitting
@@ -430,6 +433,7 @@ StatRanges
 StayNearNoteBlockGoal
 StayWhileSittingGoal
 StaysInDimension
+SteadyUnderway
 SteeringItems
 StompTurtleEggGoal
 StoredWaits
@@ -438,6 +442,7 @@ Struck
 Stuck
 SummonEntityGoal
 SummonedBy
+Summoner
 Sunk
 SurfaceMob
 SuspectTracking

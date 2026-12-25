@@ -45,9 +45,25 @@ pub(super) fn trade(world: &mut World, mob: Entity) {
     let Some(feet) = world.get::<Position>(mob).map(|position| position.0) else {
         return;
     };
-    let toward = customer(world, feet);
+    let customer = customer(world, feet);
+    if let Some((player, _)) = customer {
+        tell(world, player);
+    }
+    let toward = customer.map(|(_, feet)| feet);
     let stacks = roll(world, &table);
     throw(world, mob, toward, stacks);
+}
+
+/// Tells `player`, whom the mob throws to, of the trade. BDS tells the one that gave the
+/// gold; that this is the same is provisional.
+fn tell(world: &World, player: Entity) {
+    let gold = world
+        .get_resource::<ItemRegistryResource>()
+        .and_then(|items| items.0.get_by_name("minecraft:gold_ingot"))
+        .map(|item| item.network_id());
+    if let Some(gold) = gold {
+        crate::server::game::telemetry::bartered(world, player, gold);
+    }
 }
 
 /// `mob` throws `stacks` toward the feet `toward`, or ahead of itself. The
@@ -83,15 +99,15 @@ pub(super) fn throw(
     thrown
 }
 
-/// The feet of the player nearest to `feet` that the mob throws to.
-fn customer(world: &mut World, feet: DVec3) -> Option<DVec3> {
-    let mut players = world.query_filtered::<(&Position, &GameMode), With<Player>>();
+/// The player nearest to `feet` that the mob throws to, and its feet.
+fn customer(world: &mut World, feet: DVec3) -> Option<(Entity, DVec3)> {
+    let mut players = world.query_filtered::<(Entity, &Position, &GameMode), With<Player>>();
     players
         .iter(world)
-        .filter(|(_, mode)| **mode != GameMode::Spectator)
-        .map(|(position, _)| position.0 - DVec3::Y * PLAYER_EYE_HEIGHT)
-        .filter(|at| at.distance_squared(feet) <= BARTER_THROW_RANGE * BARTER_THROW_RANGE)
-        .min_by(|a, b| {
+        .filter(|(_, _, mode)| **mode != GameMode::Spectator)
+        .map(|(player, eyes, _)| (player, eyes.0 - DVec3::Y * PLAYER_EYE_HEIGHT))
+        .filter(|(_, at)| at.distance_squared(feet) <= BARTER_THROW_RANGE * BARTER_THROW_RANGE)
+        .min_by(|(_, a), (_, b)| {
             a.distance_squared(feet)
                 .total_cmp(&b.distance_squared(feet))
         })

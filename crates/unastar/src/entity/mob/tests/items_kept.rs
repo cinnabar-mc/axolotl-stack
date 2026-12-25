@@ -49,6 +49,31 @@ fn endermen_that_chose_the_same_block_do_not_both_get_it() {
     assert_eq!(world.block_at(there), Some(*AIR));
 }
 
+/// A cactus an enderman carries is set on sand, not on stone, where it could not
+/// stay.
+#[test]
+fn an_enderman_keeps_what_could_not_stay_where_it_would_set_it() {
+    let mut a = floor(303, Difficulty::Normal, GameMode::Creative);
+    let (from, stone, sand) = (
+        IVec3::new(4, 64, 4),
+        IVec3::new(6, 65, 4),
+        IVec3::new(8, 65, 4),
+    );
+    let cactus = block("minecraft:cactus");
+    a.set_block(from, "minecraft:cactus");
+    a.set_block(stone - IVec3::Y, "minecraft:stone");
+    a.set_block(sand - IVec3::Y, "minecraft:sand");
+    let enderman = a.adult(ENDERMAN, DVec3::new(2.5, SURFACE, 4.5));
+    let world = a.world();
+    finish(world, enderman, CarryWork::Take(from, cactus));
+    finish(world, enderman, CarryWork::Place(stone));
+    assert_eq!(world.block_at(stone), Some(*AIR));
+    assert_eq!(carried(world, enderman), Some(cactus));
+    finish(world, enderman, CarryWork::Place(sand));
+    assert_eq!(world.block_at(sand), Some(cactus));
+    assert_eq!(carried(world, enderman), None);
+}
+
 /// An item taken from the ground waits a tick before the mob puts it on, and a
 /// piglin that put gold away pays a tick later. A save in between lost both.
 #[test]
