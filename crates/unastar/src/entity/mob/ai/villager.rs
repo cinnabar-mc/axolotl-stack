@@ -15,6 +15,8 @@
 //! - An alarmed one (`village::alarm`) goes to its bed, or the nearest place of
 //!   its village, and stays there (`behavior.hide`).
 //! - At the bell it stands with whoever else mingles there and looks at them.
+//!   Who is still on the way there is no company yet: going to meet them would
+//!   lead it away from the bell.
 //!
 //! What it does on the way and how close it goes are choices of ours: no
 //! villager of BDS is captured. The hours, speeds and durations are the
@@ -172,6 +174,12 @@ fn middle(block: IVec3) -> DVec3 {
     block.as_dvec3() + DVec3::new(0.5, 0.0, 0.5)
 }
 
+/// Whether `feet` are within `radius` of the middle of `place`.
+fn is_at(feet: DVec3, place: IVec3, radius: f64) -> bool {
+    let way = middle(place) - feet;
+    way.with_y(0.0).length() <= radius && way.y.abs() <= 1.5
+}
+
 impl GoalContext<'_> {
     // ----- errands -----
 
@@ -214,8 +222,7 @@ impl GoalContext<'_> {
     }
 
     fn at_place(&self, place: IVec3, radius: f64) -> bool {
-        let way = middle(place) - self.body.feet;
-        way.with_y(0.0).length() <= radius && way.y.abs() <= 1.5
+        is_at(self.body.feet, place, radius)
     }
 
     /// Stage a path toward `place`: onto it when `onto`, else beside it.
@@ -356,7 +363,7 @@ impl GoalContext<'_> {
                     .look_at(place.as_dvec3() + DVec3::splat(0.5), RAID_HEAD_TURN);
                 self.compost(place);
             }
-            Goal::Mingle => self.chat(speed),
+            Goal::Mingle => self.chat(place, speed),
             _ => {}
         }
     }
@@ -404,8 +411,8 @@ impl GoalContext<'_> {
         };
     }
 
-    /// Turn to the nearest other that mingles, and step up to it.
-    fn chat(&mut self, speed: f32) {
+    /// Turn to the nearest other that mingles at `bell`, and step up to it.
+    fn chat(&mut self, bell: IVec3, speed: f32) {
         let distance = self
             .config::<MingleGoal>()
             .map_or(0.0, |goal| goal.distance);
@@ -417,6 +424,7 @@ impl GoalContext<'_> {
             .filter(|mob| {
                 mob.entity != self.entity
                     && !mob.dead
+                    && is_at(mob.feet, bell, BELL_RADIUS)
                     && self.world.get::<MingleGoal>(mob.entity).is_some()
             })
             .min_by(|a, b| {
