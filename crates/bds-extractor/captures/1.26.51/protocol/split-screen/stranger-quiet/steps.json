@@ -1,0 +1,74 @@
+[
+  {
+    "index": 0,
+    "kind": "join",
+    "line": "!join Watcher",
+    "seq": 1263,
+    "t_ms": 7506.0
+  },
+  {
+    "index": 1,
+    "kind": "as",
+    "line": "!as 1 !chat nobody",
+    "seq": 1489,
+    "t_ms": 12122.0,
+    "packet": "TextPacket"
+  },
+  {
+    "index": 2,
+    "kind": "action",
+    "line": "!wait 2000",
+    "seq": 1568,
+    "t_ms": 13632.0
+  },
+  {
+    "index": 3,
+    "kind": "player",
+    "line": "/list",
+    "seq": 1642,
+    "t_ms": 15638.0
+  },
+  {
+    "index": 4,
+    "kind": "as",
+    "line": "!as 1 !animate swing",
+    "seq": 1691,
+    "t_ms": 17142.0,
+    "packet": "AnimatePacket"
+  },
+  {
+    "index": 5,
+    "kind": "action",
+    "line": "!wait 2000",
+    "seq": 1747,
+    "t_ms": 18646.0
+  },
+  {
+    "index": 6,
+    "kind": "player",
+    "line": "/list",
+    "seq": 1838,
+    "t_ms": 20651.0
+  },
+  {
+    "index": 7,
+    "kind": "split-leave",
+    "line": "!split-leave 1",
+    "seq": 1908,
+    "t_ms": 22163.0
+  },
+  {
+    "index": 8,
+    "kind": "action",
+    "line": "!wait 2000",
+    "seq": 1969,
+    "t_ms": 23674.0
+  },
+  {
+    "index": 9,
+    "kind": "player",
+    "line": "/list",
+    "seq": 2060,
+    "t_ms": 25678.0
+  }
+]
