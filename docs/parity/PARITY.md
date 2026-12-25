@@ -16,13 +16,13 @@ Each domain's first line is its headline: the rows its family table, gap list an
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | [Entities](#entities): actor rows (summon and replication) | 137 | 1 | 9 | 52 | 71 | 4 | 92.5% | 71 | 53.4% |
 | Entities: behaviour sub-rows (components, spawn rules) | 4082 | 3 | 131 | 3363 | 443 | 142 | 96.6% | 443 | 11.2% |
-| [Blocks](#blocks) | 1477 | 0 | 41 | 815 | 454 | 167 | 96.9% | 454 | 34.7% |
+| [Blocks](#blocks) | 1477 | 0 | 41 | 816 | 453 | 167 | 96.9% | 453 | 34.6% |
 | [Items](#items): behaviour sub-rows (food, durability, placement, ...) | 2347 | 0 | 12 | 442 | 1718 | 175 | 99.4% | 1943 | 89.5% |
 | Items: registered (exists in the registry, no behaviour) | 2076 | 0 | 0 | 419 | 1657 | 0 | 100.0% | 2069 | 99.7% |
 | [Commands](#commands) | 82 | 0 | 15 | 28 | 38 | 1 | 81.5% | 38 | 46.9% |
 | [Protocol](#protocol) | 231 | 8 | 42 | 100 | 45 | 36 | 74.4% | 45 | 23.1% |
 | [World generation](#world-generation) | 1275 | 29 | 206 | 924 | 9 | 107 | 79.9% | 9 | 0.8% |
-| [Gameplay systems](#gameplay-systems) | 72 | 1 | 36 | 33 | 1 | 1 | 47.9% | 1 | 1.4% |
+| [Gameplay systems](#gameplay-systems) | 72 | 1 | 35 | 34 | 1 | 1 | 49.3% | 1 | 1.4% |
 
 ## Where to help
 
@@ -92,14 +92,14 @@ Nothing in this domain is claimed.
 | Bedrock world generation | lane BED | 2026-10-29 | 233 |
 | Java world generation | lane JAVA | 2026-10-29 | 2 |
 
-**Gameplay systems**: 25 open rows free, 12 claimed.
+**Gameplay systems**: 24 open rows free, 12 claimed.
 
 | Free family | Open | Missing | Partial |
 |---|---:|---:|---:|
 | mobs | 7 | 0 | 7 |
 | player (part claimed) | 7 | 0 | 7 |
 | world (part claimed) | 4 | 1 | 3 |
-| crafting (part claimed) | 3 | 0 | 3 |
+| crafting (part claimed) | 2 | 0 | 2 |
 | interface | 2 | 0 | 2 |
 | platform | 2 | 0 | 2 |
 
@@ -509,6 +509,8 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - how fast a boat gets to where it floats; it lies 0.42 under the surface, in the middle of the 0.38 to 0.45 BDS's bob between: `minecraft:boat/buoyant`, `minecraft:chest_boat/buoyant`
 - how the keys, the view and the shares come together (the pitch of the view moves it up and down, 0.08 of the way to the view turned a tick, half the view's pitch for its head) is Java Edition's, whose happy ghast the definition's numbers repeat: `minecraft:happy_ghast/behavior.player_ride_tamed`, `minecraft:happy_ghast/free_camera_controlled`
 - in a boat or minecart it opens and shuts as anywhere, nothing holds it, and it teleports out: `minecraft:shulker/peek`
+- in a monument guardians come by two to four, Java Edition's list, 24 blocks or farther from the player, in the middle of its part in each chunk as in a fortress (the Minecraft Wiki counts 25 fixed columns): `minecraft:guardian/spawn_rules`
+- in a swamp hut witches come one by one, Java Edition's list, 24 blocks or farther from the player, in the middle of the hut as in a fortress: `minecraft:witch/spawn_rules`
 - in water it swims to its waypoint as the measured drowned does and does not sink (the pack says can_sink false); neither is measured on it: `minecraft:axolotl`, `minecraft:axolotl/movement.amphibious`, `minecraft:frog`, `minecraft:frog/movement.amphibious`, `minecraft:turtle`, `minecraft:turtle/movement.amphibious`
 - inside a solid block it takes 1 suffocation damage every 10 ticks from the first tick on (Minecraft Wiki), while its air falls: `minecraft:cave_spider/breathable`, `minecraft:creeper/breathable`, `minecraft:enderman/breathable`, `minecraft:endermite/breathable`, `minecraft:evocation_illager/breathable`, `minecraft:ghast/breathable`, `minecraft:magma_cube/breathable`, `minecraft:piglin/breathable`, `minecraft:piglin_brute/breathable`, `minecraft:pillager/breathable`, `minecraft:silverfish/breathable`, `minecraft:slime/breathable` and 22 more
 - instant effects act at half strength: `minecraft:area_effect_cloud`
@@ -1040,7 +1042,7 @@ One row per vanilla block: it can exist in the world, be placed and broken with 
 | falling | 5 | 0 | 2 | 3 | 0 | 0 | 60.0% | 0 | 0.0% |
 | fence_gates | 13 | 0 | 0 | 0 | 13 | 0 | 100.0% | 13 | 100.0% |
 | fences | 14 | 0 | 0 | 0 | 14 | 0 | 100.0% | 14 | 100.0% |
-| functional | 83 | 0 | 10 | 66 | 7 | 0 | 88.0% | 7 | 8.4% |
+| functional | 83 | 0 | 10 | 67 | 6 | 0 | 88.0% | 6 | 7.2% |
 | leaves | 14 | 0 | 0 | 14 | 0 | 0 | 100.0% | 0 | 0.0% |
 | liquids | 5 | 0 | 4 | 1 | 0 | 0 | 20.0% | 0 | 0.0% |
 | logs_stems | 51 | 0 | 0 | 49 | 2 | 0 | 100.0% | 2 | 3.9% |
@@ -1398,6 +1400,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - rain on it makes farmland fully moist at its random tick: `minecraft:farmland`
 - rain puts fire out with a chance of 0.2 + 0.03 per age at each of its ticks (Java Edition): `minecraft:fire`
 - refused where the clicked face does not hold it: that BDS tries no other face is measured for the underside of a block only: `minecraft:copper_torch`, `minecraft:soul_torch`
+- set between two chests that face its way it joins the one clockwise of where it faces: measured on BDS for north, the other three are Java Edition's: `minecraft:chest`, `minecraft:trapped_chest`
 - set on the floor, a wall or the ceiling by the clicked face, like the measured bell (BDS is clicked on a floor only): `minecraft:grindstone`
 - shakes 10 ticks, tilts 10, lies flat 100 (Java Edition): `minecraft:big_dripleaf`
 - shears work on the first mob in front with loot for them (sheep, mooshroom, snow golem, bogged) as a player would, glowstone charges an anchor and stays at a full one, a carved pumpkin finishes a golem (public references): `minecraft:dispenser`
@@ -2068,7 +2071,7 @@ Cross-cutting gameplay systems with no data source to enumerate them from; this 
 
 | Family | Rows | Missing | Partial | Done | Verified | N/A | Done+verified | Checked | Checked % |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| crafting | 12 | 0 | 4 | 7 | 1 | 0 | 66.7% | 1 | 8.3% |
+| crafting | 12 | 0 | 3 | 8 | 1 | 0 | 75.0% | 1 | 8.3% |
 | interface | 6 | 0 | 2 | 4 | 0 | 0 | 66.7% | 0 | 0.0% |
 | mobs | 10 | 0 | 7 | 3 | 0 | 0 | 30.0% | 0 | 0.0% |
 | performance | 2 | 0 | 2 | 0 | 0 | 0 | 0.0% | 0 | 0.0% |
@@ -2081,7 +2084,6 @@ Cross-cutting gameplay systems with no data source to enumerate them from; this 
 **crafting**
 
 - `crafting.enchanting`: BDS left a sword in the table's slot when the window closed (one session: gone from the inventory, and the slot taken for the 54 windows after, `closed` in bds-enchanting-requests.json; whether the lapis stays too was not seen), here both go back to the inventory (decision 0115); what BDS does with it when the player leaves, dies or is saved is not measured
-- `crafting.enchantments`: depth strider, soul speed and swift sneak move the player as its client reports: the server trusts the client where they act and simulates none of them (player.movement)
 - `crafting.loot_tables`: every table the pack ships rolls, with every function and condition; a map entry gives nothing where the world's generator does not make its structure (player.maps), and a trade that would is replaced by another (crafting.trading); a seeded container does not get BDS's contents (its draw order and slot scatter are not reproduced)
 - `crafting.trading`: no old trade tables (minecraft:trade_table)
 
@@ -2146,6 +2148,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a blast leaves a block that a piston is moving, which lands with what it holds: `world.explosions`
 - a block is in reach up to 5 blocks from the player's eyes to its nearest point, 6 in creative: where BDS draws the line was not measured: `player.block_placing`
 - a boat or minecart is heard moving like a mob without the tracking component (Java Edition's too): `mobs.game_events`
+- a body moves at most 32 blocks along an axis in one tick, 7 where the move would read more than about 1,000 blocks (jump boost 255 with speed 255): limits of ours, the fastest BDS run moved 2.3: `player.movement`
 - a body whose centre is past the edge of the block it rests on starts from the nearest ground under it: `mobs.pathfinding`
 - a brew ends without a result when its ingredient is taken out or replaced: `crafting.brewing`
 - a broken stand drops whole stacks, not random parts: `crafting.brewing`
@@ -2247,6 +2250,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - an anvil lands as silently as sand (what BDS plays is not measured): `world.falling_blocks`
 - an anvil wears at 5 of 33 uses, the count in the captures: `crafting.anvil`
 - an armour trim is stored as Trim with bare Material and Pattern ids (public format): `crafting.loot_tables`
+- an elytra does not open on a ladder or under levitation (Java Edition): `player.movement`
 - an enchanted book becomes a plain book that keeps its name: `crafting.grindstone`
 - an enchanted book in the hand hits like the empty hand, whatever it stores, but Fortune and Silk Touch act on blocks and Fire Aspect lights them (Minecraft Wiki): `crafting.enchantments`
 - an enchantment of selection weight 1 costs 8 levels a level, and books of weights 2 and 1 half their price: `crafting.anvil`
@@ -2296,6 +2300,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - freezing through deals 1 every 40 ticks, a cactus, thorns and magma 1 a hit, a wall 1 each half second and none in the first; leather armour keeps warm, sneaking and Frost Walker spare from magma, a wither rose withers for 2 seconds (Minecraft Wiki; the first half second is ours): `player.damage_sources`
 - hoppers put ingredients in from above and blaze powder and potions in from a side, and take bottles brewed or not from below: `crafting.brewing`
 - how far a frozen player walks: its speed is the attribute BDS sends, but no recording has one walk while frozen: `player.damage_sources`
+- how far the server follows a client in leather boots in powder snow (carried and climbing at 0.2 an input) is a limit of ours, no BDS measurement: `player.movement`
 - how often BDS saves the world by itself is not measured: `world.persistence`
 - in the Nether a map shows the ceiling: `player.maps`
 - interacting with a mob one leads takes the lead off and drops it, but not in creative mode: `mobs.leads`
@@ -2303,7 +2308,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - it takes stacks out of the grid too, and crafts only what is advertised for the crafting table: `crafting.recipe_book`
 - items and other players can be hooked, players only with pvp on; both cost the rod 3 like a mob: `player.fishing`
 - lava climbs up to two blocks to light air beside what it ignites (Java Edition's rule): `world.fire`
-- lava sets a player alight for 15 seconds, and a glide slower than 0.5 a tick downwards restarts the fall: `player.damage_sources`
+- lava sets a player alight for 15 seconds: `player.damage_sources`
 - leather, chainmail and turtle armour, elytra, mace, shield and wolf armour are repaired by the materials minecraft.wiki names, a quarter of their durability a unit as the packs say for the spears: `crafting.anvil`
 - lunge throws a jabbing player 0.458 blocks a tick per level ahead over the ground, from 7 food points on, for food and a point of wear, not in water, riding or gliding (Minecraft Wiki, Java Edition's strength): `crafting.enchantments`
 - map ids are random; map_name_index counts the maps started since the server did: `player.maps`
@@ -2401,6 +2406,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - using an item on an actor needs the doors-and-switches ability, and a crafting table or another station the open-containers one: `player.abilities_permissions`
 - using or hitting a knot without leading a mob breaks it; a knot whose last mob is gone stays: `mobs.leads`
 - wears with a chance of 5 % and 5 % more for each of those blocks (Java Edition): `world.falling_blocks`
+- what BDS does with a pitch beyond 90 degrees in a throw or for viewers, and with a yaw or head yaw more than a turn off, is not measured: unastar goes by the pitch from -90 to 90 with the same sine and wraps the yaws: `player.movement`
 - what a client sends to copy a banner in the grid: the original is not consumed: `crafting.stonecutter_loom_cartography`
 - what a client sends to copy a book in the grid: the original stays and is not consumed, each book and quill makes one copy of the next generation: `player.books`
 - what a join or leave announces with a sleeper or another percentage: `player.sleeping`
@@ -2411,6 +2417,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - what shapes, glowstone dust, diamonds, more gunpowder and fade dyes do to fireworks follows minecraft.wiki; a star of several dyes takes the mean of their colours and the data value of the first: `crafting.crafting_grid`
 - what water unlocks comes after what an item unlocks in the same tick: `crafting.recipe_book`
 - where villages overlap a claimed bed counts for its owner's, a free one for the village with the nearer middle: `mobs.villages`
+- whether BDS stops a client that goes on sending more than 20 inputs a second is not measured: unastar plays 20 a second, and up to 100 at once after a silence: `player.movement`
 - whether BDS stops passing on the actions of a client that repeats them, and at what rate, is not measured: `interface.chat`
 - which blocks take the biome colour of grass, leaves and water; a log shows its planks from above and its bark lying down: `player.maps`
 - which crystals count for a side of the exit portal: a box around the middle of each side (Java Edition): `mobs.end_fight`

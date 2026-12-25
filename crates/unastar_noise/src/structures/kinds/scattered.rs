@@ -27,11 +27,13 @@
 //!   the piece in every chunk and keeps the candidates of each level.
 //! - Igloos: Java also re-derives the template piece box from the temporarily
 //!   lowered template position; only its y changes, which affects nothing the
-//!   framework consumes, so it is not tracked. Buried treasure likewise shrinks
+//!   framework consumes, so only `placed_bbox` tells it. Buried treasure likewise shrinks
 //!   its box to the chest position (y only).
 //! - Chest, dispenser and brushable block contents are handed to the runtime
 //!   as loot table + seed (`set_block_entity`); neighbour shape updates for
 //!   fences and redstone are left to the runtime.
+
+use std::sync::atomic::{AtomicI32, Ordering};
 
 use crate::features::eval::BlockEntityData;
 use crate::features::eval::Inhabitant;
@@ -1423,6 +1425,8 @@ pub struct IglooPiece {
     pub part: IglooPart,
     /// Template piece at generation height 90 (lowered while placing).
     pub inner: TemplatePiece,
+    /// How far it was moved when it was placed.
+    moved: AtomicI32,
 }
 
 impl IglooPiece {
@@ -1446,6 +1450,7 @@ impl IglooPiece {
         Self {
             part,
             inner: TemplatePiece::new(0, template, position, placement, Some(igloo_data_marker)),
+            moved: AtomicI32::new(0),
         }
     }
 
@@ -1490,6 +1495,10 @@ impl StructurePiece for IglooPiece {
     fn translate(&mut self, dx: i32, dy: i32, dz: i32) {
         self.inner.translate(dx, dy, dz);
     }
+    fn placed_bbox(&self) -> BoundingBox {
+        let dy = self.moved.load(Ordering::Relaxed);
+        self.inner.base.bbox.moved(0, dy, 0)
+    }
 
     fn post_process(
         &self,
@@ -1504,14 +1513,12 @@ impl StructurePiece for IglooPiece {
         let rel = self.relative(3 - o.x, 0, -o.z);
         let probe = self.inner.template_position.offset(rel.x, rel.y, rel.z);
         let surface = world.get_height(Heightmap::WorldSurfaceWg, probe.x, probe.z);
+        let dy = surface - IGLOO_GENERATION_HEIGHT - 1;
+        self.moved.store(dy, Ordering::Relaxed);
         let lowered = TemplatePiece {
             base: self.inner.base,
             template: self.inner.template,
-            template_position: self.inner.template_position.offset(
-                0,
-                surface - IGLOO_GENERATION_HEIGHT - 1,
-                0,
-            ),
+            template_position: self.inner.template_position.offset(0, dy, 0),
             placement: self.inner.placement.clone(),
             on_data_marker: self.inner.on_data_marker,
         };
@@ -1872,6 +1879,9 @@ mod tests {
         // Igloo entrance snow and data markers write without the chunk clip,
         // like Java (neighbouring chunks of the region are writable).
         place_all(&mut world, &ctx, &pieces, None, false);
+        let igloo = pieces.last().expect("the igloo");
+        assert_eq!(igloo.bbox().min_y, IGLOO_GENERATION_HEIGHT);
+        assert!((66..=71).contains(&igloo.placed_bbox().min_y));
         // The laboratory chest (marker removed, loot set on the chest below),
         // possibly re-seeded by later chunks like Java: one position, below ground.
         let chests: Vec<BlockPos> = world

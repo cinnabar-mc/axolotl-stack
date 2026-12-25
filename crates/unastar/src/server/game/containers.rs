@@ -1155,13 +1155,19 @@ pub(super) fn grant_experience(world: &mut World, player: Entity, points: i32) {
 
 // ── Placement and breaking ──────────────────────────────────────────────────
 
-/// Cardinal neighbours a chest facing `direction` may pair with: along x for
-/// north/south, along z for east/west.
+/// The neighbours a chest facing `direction` may pair with, the first choice
+/// first: the one clockwise of where it faces. BDS 1.26.51 pairs a chest that
+/// faces north, set between two others, with the one to the east
+/// (`block_surroundings.json`). Provisional: the other three, which follow
+/// Java Edition.
 fn pair_candidates(pos: IVec3, direction: &str) -> [IVec3; 2] {
-    match direction {
-        "east" | "west" => [pos - IVec3::Z, pos + IVec3::Z],
-        _ => [pos - IVec3::X, pos + IVec3::X],
-    }
+    let first = match direction {
+        "east" => IVec3::Z,
+        "south" => IVec3::NEG_X,
+        "west" => IVec3::NEG_Z,
+        _ => IVec3::X,
+    };
+    [pos + first, pos - first]
 }
 
 /// A block was placed at `pos`, from `item` on the clicked face: create its

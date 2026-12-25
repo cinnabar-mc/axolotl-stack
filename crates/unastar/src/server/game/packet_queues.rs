@@ -36,6 +36,9 @@ pub struct BlockPacketQueue(pub Vec<(Entity, BlockAction)>);
 pub enum BlockAction {
     /// Block actions extracted from PlayerAuthInput (break start/stop/crack/abort/predict).
     AuthInputActions(Vec<jolyne::valentine::PlayerBlockActionData>),
+    /// The same of an input past what the player's time allows
+    /// (`movement::InputPace`): its actions count, but a break does not go on by it.
+    HeldInputActions(Vec<jolyne::valentine::PlayerBlockActionData>),
     /// Block placement from InventoryTransaction ItemUse::ClickBlock.
     BlockClick(jolyne::valentine::types::ItemUseInventoryTransaction),
 }

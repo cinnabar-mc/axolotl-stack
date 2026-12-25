@@ -216,25 +216,24 @@ fn vanilla_husk_wither_skeleton_endermite_and_zombie_pigman_compile_to_spawnable
 #[test]
 fn non_living_actors_are_refused_instead_of_spawned_as_mobs() {
     let mut h = harness(2, Difficulty::Easy);
-    for identifier in ["minecraft:lightning_bolt"] {
-        let world = h.world();
-        let reason = world
-            .resource::<MobRegistry>()
-            .unsupported(identifier)
-            .cloned();
-        assert!(
-            matches!(reason.as_deref(), Some(ArchetypeError::NotLiving(_))),
-            "{identifier}: {reason:?}"
-        );
-        let spawned = spawn_mob(
-            world,
-            identifier,
-            DVec3::new(0.5, 64.0, 0.5),
-            0.0,
-            SpawnCause::Spawned,
-        );
-        assert!(matches!(spawned, Err(MobSpawnError::Unsupported { .. })));
-    }
+    let identifier = "minecraft:lightning_bolt";
+    let world = h.world();
+    let reason = world
+        .resource::<MobRegistry>()
+        .unsupported(identifier)
+        .cloned();
+    assert!(
+        matches!(reason.as_deref(), Some(ArchetypeError::NotLiving(_))),
+        "{identifier}: {reason:?}"
+    );
+    let spawned = spawn_mob(
+        world,
+        identifier,
+        DVec3::new(0.5, 64.0, 0.5),
+        0.0,
+        SpawnCause::Spawned,
+    );
+    assert!(matches!(spawned, Err(MobSpawnError::Unsupported { .. })));
 }
 
 #[test]

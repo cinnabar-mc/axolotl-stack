@@ -12,10 +12,14 @@
 //! is updated.
 
 use bds_sweep::scenario::{
-    Corpus, DenseVelocities, DenseVelocity, HarnessCheck, HarnessRuns, Scenario, ScenarioTrace,
-    TickState, Traces, simulate,
+    Corpus, DenseVelocities, DenseVelocity, Effect, HarnessCheck, HarnessRuns, Scenario,
+    ScenarioTrace, TickState, Traces, simulate,
 };
-use unastar_rules::movement::authority::{self, Authority, Reported, Verdict};
+use unastar_rules::movement::authority::Verdict;
+use unastar_rules::movement::impulse::Impulse;
+use unastar_rules::movement::server::{
+    Elytra, Flags, Input, Judgement, Motion, MovementEffects, Situation,
+};
 use unastar_rules::movement::{NETWORK_OFFSET, rest, step};
 
 /// Scenarios unastar does not simulate like BDS yet: the first tick that
@@ -23,8 +27,8 @@ use unastar_rules::movement::{NETWORK_OFFSET, rest, step};
 const KNOWN_GAPS: &[(&str, u32, &str)] = &[
     (
         "powder_snow_walk_into",
-        18,
-        "powder snow's freezing slowdown (a movement modifier growing each tick) is not simulated",
+        19,
+        "the cold of powder snow grows by the server's clock, not by the player's inputs: here two inputs had the same",
     ),
     (
         "random_344",
@@ -135,18 +139,11 @@ fn unastar_moves_like_bds_in_every_scenario() {
 /// the end what several names begin with.
 const MEASURED_GAPS: &[(&str, &[&str])] = &[
     (
-        "BDS starts a sprint by the client's `Sprinting` flag, not by the held key, and the scenario gives the simulation the key alone",
-        &[
-            "diagonal_key_",
-            "share_start_key_",
-            "sprint_by_sprinting",
-            "sprint_never_",
-        ],
-    ),
-    (
         "BDS moves a player by the analog move vector or the direction keys, and the scenario gives the simulation the move vector",
         &[
             "share_start_claimed_move_",
+            "share_start_key_only_analog_",
+            "share_start_key_only_move_",
             "share_keep_move_",
             "share_start_claimed_analog_",
             "share_keep_analog_",
@@ -159,8 +156,8 @@ const MEASURED_GAPS: &[(&str, &[&str])] = &[
         ],
     ),
     (
-        "the jump key lifts a swimmer instead of steering it, and the sneak key does not end the swim",
-        &["swim_"],
+        "the jump key lifts a swimmer instead of steering it",
+        &["swim_jump_"],
     ),
     (
         "the look two inputs earlier decides whether a swimmer holds at the surface, stops or swims again, and a dive from there starts at once",
@@ -233,18 +230,78 @@ const MEASURED_GAPS: &[(&str, &[&str])] = &[
 /// differ.
 #[test]
 fn unastar_moves_like_bds_in_the_measured_scenarios() {
-    let corpus = Corpus::parse(include_str!(
-        "../../../tools/movement-diff/corpus-measure.json"
-    ))
-    .unwrap();
-    let bds: Traces = serde_json::from_str(include_str!(
-        "../testdata/bds-1.26.51-movement-measure.json"
-    ))
-    .unwrap();
+    assert_moves_like_bds(
+        include_str!("../../../tools/movement-diff/corpus-measure.json"),
+        include_str!("../testdata/bds-1.26.51-movement-measure.json"),
+        MEASURED_GAPS,
+        &[],
+    );
+}
+
+/// The gear scenarios (`corpus-gear.json`) unastar does not move like BDS in
+/// yet, as [`MEASURED_GAPS`].
+const GEAR_GAPS: &[(&str, &[&str])] = &[(
+    "the cold of powder snow grows by the server's clock (as in `powder_snow_walk_into`)",
+    &["wv_powder_snow_1"],
+)];
+
+/// So do those of a player in depth strider, soul speed or swift sneak, or under
+/// weaving.
+#[test]
+fn unastar_moves_like_bds_in_enchanted_gear() {
+    assert_moves_like_bds(
+        include_str!("../../../tools/movement-diff/corpus-gear.json"),
+        include_str!("../testdata/bds-1.26.51-movement-gear.json"),
+        GEAR_GAPS,
+        &[],
+    );
+}
+
+/// The glides and falls (`corpus-glide.json`) unastar does not move like BDS in,
+/// as [`MEASURED_GAPS`].
+const GLIDE_GAPS: &[(&str, &[&str])] = &[
+    (
+        "the fall kills the player, and BDS has it respawn",
+        &["stop_0_55", "stop_0_6", "stop_0_7"],
+    ),
+    (
+        "the server's wear ends the glide, not the movement",
+        &["worn_428", "worn_429", "worn_430"],
+    ),
+];
+
+/// The glides at a pitch no head can have that the server corrects although they
+/// move as on BDS: there they gain speed and height from nothing, and the server
+/// goes by the pitch from -90 to 90 with the same sine (`pitch_in_range`). At 400,
+/// which is 40, it is the same; and so is a swimmer's at any pitch.
+const CORRECTED_PITCHES: &[&str] = &[
+    "pitch_95_glide",
+    "pitch_m95_glide",
+    "pitch_180_glide",
+    "pitch_m320_glide",
+];
+
+/// So do glides, opened and closed by the jump key, falls before and out of them,
+/// and what is sent with a pitch no head can have.
+#[test]
+fn unastar_glides_like_bds() {
+    assert_moves_like_bds(
+        include_str!("../../../tools/movement-diff/corpus-glide.json"),
+        include_str!("../testdata/bds-1.26.51-movement-glide.json"),
+        GLIDE_GAPS,
+        CORRECTED_PITCHES,
+    );
+}
+
+/// Each scenario of `corpus` moves as in BDS's `traces` and is not corrected, but for
+/// the `gaps`, which must still differ, and those `corrected` on purpose.
+fn assert_moves_like_bds(corpus: &str, traces: &str, gaps: &[(&str, &[&str])], corrected: &[&str]) {
+    let corpus = Corpus::parse(corpus).unwrap();
+    let bds: Traces = serde_json::from_str(traces).unwrap();
     let covers = |entry: &str, name: &str| {
         name == entry || (entry.ends_with('_') && name.starts_with(entry))
     };
-    let entries = || MEASURED_GAPS.iter().flat_map(|(_, entries)| *entries);
+    let entries = || gaps.iter().flat_map(|(_, entries)| *entries);
     let mut failures: Vec<String> = entries()
         .filter(|entry| !corpus.scenarios.iter().any(|s| covers(entry, &s.name)))
         .map(|entry| format!("{entry}: no such scenario"))
@@ -260,9 +317,14 @@ fn unastar_moves_like_bds_in_the_measured_scenarios() {
             }
             (None, true) => failures.push(format!("{name}: matches BDS now; remove its gap")),
             (None, false) => {
+                let meant = corrected.contains(&name.as_str());
                 for teleported in [false, true] {
-                    if let Some((tick, _)) = first_correction(scenario, theirs, teleported) {
-                        failures.push(format!("{name}: corrected at tick {tick}"));
+                    match first_correction(scenario, theirs, teleported) {
+                        Some((tick, _)) if !meant => {
+                            failures.push(format!("{name}: corrected at tick {tick}"));
+                        }
+                        None if meant => failures.push(format!("{name}: not corrected")),
+                        _ => {}
                     }
                 }
             }
@@ -274,28 +336,6 @@ fn unastar_moves_like_bds_in_the_measured_scenarios() {
 /// The measured scenarios whose player, moving as BDS moved it, the server
 /// still corrects, by the rule that is missing.
 const MEASURED_CORRECTIONS: &[(&str, &[&str])] = &[
-    (
-        "the scenario gives the simulation the sprint key alone, or never; the server reads the `Sprinting` flag its client sends too",
-        &[
-            "diagonal_key_only_a_norm",
-            "diagonal_key_only_b_analog_raw_full",
-            "diagonal_key_only_b_raw_full",
-            "diagonal_key_only_c_full",
-            "diagonal_key_only_full_no_analog",
-            "diagonal_key_only_no_analog",
-            "share_start_key_only_all_0",
-            "share_start_key_only_all_1",
-            "share_start_key_only_analog_0",
-            "share_start_key_only_analog_1",
-            "share_start_key_only_move_1",
-            "share_start_key_only_move_no_analog_0",
-            "share_start_key_only_move_no_analog_1",
-            "share_start_key_only_raw_1",
-            "share_start_key_only_slant",
-            "sprint_by_sprinting",
-            "sprint_never_claimed",
-        ],
-    ),
     (
         "BDS moves a player by the analog move vector or the direction keys, the server by the move vector",
         &[
@@ -309,6 +349,11 @@ const MEASURED_CORRECTIONS: &[(&str, &[&str])] = &[
             "share_keep_move_1",
             "share_keep_move_no_analog_0",
             "share_keep_move_no_analog_1",
+            "share_start_key_only_analog_0",
+            "share_start_key_only_analog_1",
+            "share_start_key_only_move_1",
+            "share_start_key_only_move_no_analog_0",
+            "share_start_key_only_move_no_analog_1",
             "share_start_claimed_analog_0",
             "share_start_claimed_analog_1",
             "share_start_claimed_move_1",
@@ -317,16 +362,6 @@ const MEASURED_CORRECTIONS: &[(&str, &[&str])] = &[
             "vector_analog_sideways",
             "vector_only_analog",
             "vector_only_analog_claimed",
-        ],
-    ),
-    (
-        "the sneak key does not end a swim",
-        &[
-            "swim_sneak_p0",
-            "swim_sneak_p45",
-            "swim_sneak_p75",
-            "swim_sneak_pm45",
-            "swim_sneak_pm75",
         ],
     ),
     (
@@ -347,9 +382,8 @@ const MEASURED_CORRECTIONS: &[(&str, &[&str])] = &[
         ],
     ),
     (
-        "a crawling player moves 0.0648 a tick and stands up by a rule of its own (this replay judges it; the server trusts a crawl space)",
+        "a crawling player moves 0.0648 a tick and stands up by a rule of its own (the server follows it in a crawl space, not out of one)",
         &[
-            "crawl_exit_slow",
             "crawl_jump",
             "crawl_sprint_out",
             "crawl_under_slab",
@@ -395,74 +429,96 @@ fn a_player_moving_as_bds_measured_is_corrected_only_where_listed() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
-/// A client that moves exactly as BDS's trace of `scenario`, judged against
-/// the server's copy as the server judges its inputs: the first input the
-/// server would correct, with how far apart the two are. `teleported` starts
-/// the copy as a teleport leaves it, taking no position until a correction.
+/// A client that moves exactly as BDS's trace of `scenario`, taken as the
+/// server takes its inputs (`movement::server`): the first input the server
+/// would correct, with how far apart the two are. `teleported` starts the copy
+/// as a teleport leaves it, taking no position until a correction.
 fn first_correction(
     scenario: &Scenario,
     trace: &ScenarioTrace,
     teleported: bool,
 ) -> Option<(u32, f32)> {
     let world = scenario.world().unwrap();
-    let mut copy = scenario.start_body();
-    let mut authority = Authority::default();
+    let mut situation = Situation {
+        elytra: Elytra::Fit,
+        effects: MovementEffects {
+            jump_boost: scenario.effect_level(Effect::JumpBoost),
+            slow_falling: scenario.effect_level(Effect::SlowFalling) > 0,
+            speed: scenario.effect_level(Effect::Speed),
+            slowness: scenario.effect_level(Effect::Slowness),
+            levitation: scenario.effect_level(Effect::Levitation),
+            weaving: scenario.effect_level(Effect::Weaving) > 0,
+            cold: 0.0,
+        },
+        ..Situation::default()
+    };
+    let start = scenario.start.feet;
+    let mut motion = Motion::spawned(start);
+    motion.placed(start);
+    motion.body = scenario.start_body();
     if teleported {
-        authority.teleported();
-        assert_eq!(
-            authority.judge_rest(copy.feet, scenario.start.feet),
-            Verdict::InSync
-        );
+        motion.teleported(start);
+        let still = Input {
+            feet: start,
+            ..Input::default()
+        };
+        let rested = motion.input(&still, &world, &situation);
+        assert_eq!(rested.judgement, Judgement::Judged(Verdict::InSync));
+    } else {
+        rest(&mut motion.body, &world);
     }
-    rest(&mut copy, &world);
-    for (input, theirs) in scenario.tick_inputs().iter().zip(&trace.ticks) {
-        if let Some(velocity) = scenario.velocity_after(theirs.tick - 1) {
-            copy.velocity = velocity;
+    for (input, theirs) in scenario.read_inputs().iter().zip(&trace.ticks) {
+        let push = scenario.velocity_after(theirs.tick - 1);
+        if let Some(velocity) = push {
+            motion.give(Impulse::To(velocity));
         }
         let [x, y, z] = theirs.position.0;
         let claim = [x, y - NETWORK_OFFSET, z];
-        for (velocity, pull) in copy.velocity.iter_mut().zip(authority.take_pull()) {
-            *velocity += pull;
-        }
-        if input.glide && !copy.on_ground && !copy.gliding && !copy.in_water {
-            copy.gliding = true;
-        }
-        let start = copy;
+        situation.gear.enchantments = scenario.enchantments(theirs.tick);
+        situation.elytra = if scenario.elytra(theirs.tick) {
+            Elytra::Fit
+        } else if scenario.wears_elytra(theirs.tick) {
+            Elytra::WornOut
+        } else {
+            Elytra::None
+        };
         // What the client reports beside its position: the velocity BDS
         // corrected it to where a correction shows it, else the copy's with
-        // the two moves' difference; and whether it swims, as BDS's poses show
-        // it, else as the simulation does.
-        let mut own = copy;
+        // the two moves' difference; whether it swims, as BDS's poses show it,
+        // else as the simulation does; and the simulation's other flags.
+        let mut own = motion.body;
+        own.enchantments = situation.gear.enchantments;
+        own.elytra = situation.elytra == Elytra::Fit;
+        own.velocity = push.unwrap_or(own.velocity);
         step(&mut own, &input.controls, &world);
         let velocity = theirs.velocity.map_or_else(
             || [0, 1, 2].map(|axis| own.velocity[axis] + claim[axis] - own.feet[axis]),
             |velocity| velocity.0,
         );
-        if !start.surroundings_confirmed(&world) {
-            // Trusted: the copy takes the client's state.
-            copy = own;
-            copy.feet = claim;
-            copy.velocity = velocity;
-            authority.synced();
-            continue;
-        }
-        let reported = Reported {
-            height: claim[1],
-            rise: velocity[1],
-            swimming: trace
-                .poses
-                .range(..=theirs.tick)
-                .next_back()
-                .map_or(own.swimming, |(_, pose)| pose.swimming),
+        let swims = trace
+            .poses
+            .range(..=theirs.tick)
+            .next_back()
+            .map_or(own.swimming, |(_, pose)| pose.swimming);
+        let sent = Input {
+            feet: claim,
+            velocity,
+            controls: input.controls,
+            flags: Flags {
+                vertical_collision: own.vertical_collision,
+                horizontal_collision: own.horizontal_collision,
+                sprinting: own.sprinting,
+                start_swimming: swims,
+                stop_swimming: !swims,
+                ..Flags::default()
+            },
         };
-        authority::follow(&mut copy, &input.controls, &reported, &world);
-        let apart = [0, 1, 2].map(|axis| claim[axis] - copy.feet[axis]);
-        let moved = copy.feet[0] != start.feet[0] || copy.feet[2] != start.feet[2];
-        let height = copy.pose().height();
-        let verdict = authority.judge(&mut copy, claim, moved, |feet| {
-            !authority::inside_blocks(&world, feet, height)
-        });
-        if matches!(verdict, Verdict::Correct | Verdict::Rejected) {
+        let outcome = motion.input(&sent, &world, &situation);
+        if matches!(
+            outcome.judgement,
+            Judgement::Judged(Verdict::Correct | Verdict::Rejected)
+        ) {
+            let apart = [0, 1, 2].map(|axis| claim[axis] - outcome.feet[axis]);
             let apart = apart.iter().map(|d| d * d).sum::<f32>().sqrt();
             return Some((theirs.tick, apart));
         }
@@ -482,13 +538,11 @@ fn only_swimmers_at_the_surface_are_unconfirmed() {
         let mut body = scenario.start_body();
         rest(&mut body, &world);
         let mut unconfirmed = false;
-        for (tick, input) in (1u32..).zip(scenario.tick_inputs()) {
+        for (tick, input) in (1u32..).zip(scenario.read_inputs()) {
             if let Some(velocity) = scenario.velocity_after(tick - 1) {
                 body.velocity = velocity;
             }
-            if input.glide && !body.on_ground && !body.gliding && !body.in_water {
-                body.gliding = true;
-            }
+            body.elytra = scenario.elytra(tick);
             let changes = step(&mut body, &input.controls, &world);
             if changes.unconfirmed.is_some() {
                 assert!(body.surfaced, "{} input {tick}", scenario.name);

@@ -747,6 +747,38 @@ fn a_swimmer_holding_the_jump_key_is_unconfirmed() {
     }
 }
 
+/// A rider in bubble columns that sprints and holds the jump key swims, so its
+/// height is only known to a range, but the columns push it like any other: one
+/// that says where it is stays in step with its copy.
+#[test]
+fn a_swimmer_the_columns_push_is_not_corrected() {
+    for down in [false, true] {
+        let terrain = Columns { x: -9..9, down };
+        let controls = Controls {
+            sprint: true,
+            jump: true,
+            ..walk(1.0)
+        };
+        let mut client = Body::at([0.5, 20.0, 0.5]);
+        let mut copy = client;
+        let mut authority = Authority::default();
+        for input in 0..60 {
+            step(&mut client, &controls, &terrain);
+            let verdict = serve(
+                &mut copy,
+                &mut authority,
+                &controls,
+                client.feet,
+                (client.velocity[1], client.swimming),
+                &terrain,
+            );
+            let case = format!("down {down}, input {input}: {copy:?}, {client:?}");
+            assert_eq!(verdict, Verdict::InSync, "{case}");
+            assert_eq!(copy.velocity, client.velocity, "{case}");
+        }
+    }
+}
+
 /// What a dishonest client got out of the server's copy.
 #[derive(Debug, Default)]
 struct Gain {
@@ -1489,16 +1521,16 @@ fn a_body_in_a_low_gap_stays_under_its_roof() {
 }
 
 /// A small generator of the same numbers every run (xorshift).
-struct Dice(u64);
+pub(super) struct Dice(pub(super) u64);
 
 impl Dice {
-    fn roll(&mut self, sides: u64) -> u64 {
+    pub(super) fn roll(&mut self, sides: u64) -> u64 {
         self.0 ^= self.0 << 13;
         self.0 ^= self.0 >> 7;
         self.0 ^= self.0 << 17;
         self.0 % sides
     }
-    fn pick<T: Copy>(&mut self, from: &[T]) -> T {
+    pub(super) fn pick<T: Copy>(&mut self, from: &[T]) -> T {
         from[self.roll(from.len() as u64) as usize]
     }
 }

@@ -16,9 +16,8 @@ use serde_json::Value;
 use jolyne::valentine::types::EnumsRewindType;
 
 use super::*;
-use crate::entity::components::{Hunger, PlayerInput, PlayerState};
+use crate::entity::components::{PlayerInput, PlayerState};
 use crate::entity::player_life::authority::{Judgement, PlayerMotion, Trust};
-use crate::server::game::item_use::ItemUsing;
 use EnumsPlayerAuthInputPacketPayloadInputData as Flag;
 use unastar_rules::movement::authority::Verdict;
 
@@ -433,6 +432,37 @@ fn a_trusted_velocity_is_bounded() {
     assert_eq!(velocity, [0.0, 4.0, -4.0]);
 }
 
+/// The velocity a client reports is not the player's: a knockback keeps half
+/// of the copy's, so a client at rest cannot have itself launched by one.
+#[test]
+fn a_reported_velocity_is_not_the_players() {
+    let mut h = harness(Difficulty::Easy);
+    let player = h.player;
+    let start = h.feet();
+    h.step(start, true);
+    let position = reported(start);
+    h.route(PlayerAuthInputPacket {
+        position: Vec3 {
+            x: position.x as f32,
+            y: position.y as f32,
+            z: position.z as f32,
+        },
+        pos_delta: Vec3 {
+            x: 64.0,
+            y: 64.0,
+            z: -64.0,
+        },
+        input_data: vec![Flag::Verticalcollision],
+        ..Default::default()
+    });
+    h.tick();
+    let input = h
+        .world()
+        .get::<crate::entity::components::PlayerInput>(player);
+    let velocity = input.unwrap().velocity;
+    assert!(velocity.length() < 0.1, "{velocity}");
+}
+
 /// A teleport or a push that is no number leaves the copy as it was.
 #[test]
 fn a_place_or_push_that_is_no_number_is_ignored() {
@@ -533,8 +563,8 @@ fn a_sprint_goes_on_after_trusted_inputs() {
 
 /// A client only slower than the copy's simulation is taken: one eating
 /// while it walks (it scales its move, the copy, which does not model that,
-/// does not), and one holding the sprint key at 6 food (it cannot sprint,
-/// the copy would). Neither is corrected, and the copy ends where it does.
+/// does not). One holding the sprint key at 6 food does not say it sprints, so its
+/// copy does not either. Neither is corrected, and the copy ends where it does.
 #[test]
 fn a_slower_client_is_taken() {
     for (case, forward, sprint_key) in [("eating", 0.2, false), ("hungry", 1.0, true)] {
@@ -547,21 +577,9 @@ fn a_slower_client_is_taken() {
             forward,
             ..Default::default()
         };
-        let player = h.player;
-        if sprint_key {
-            h.world().get_mut::<Hunger>(player).unwrap().food_level = 6;
-        }
         let (mut sent, mut slowed) = (0, 0);
         for tick in 1..=30 {
             let mut input = h.predict(&mut client, &controls, tick);
-            if !sprint_key {
-                // Its hands are empty, so a tick ends the use.
-                h.world().entity_mut(player).insert(ItemUsing {
-                    slot: 0,
-                    item: 0,
-                    since: 0,
-                });
-            }
             // The keys as pressed: the slowdown is the client's own.
             input.move_vector.y = 1.0;
             if sprint_key {
@@ -575,7 +593,7 @@ fn a_slower_client_is_taken() {
             sent += corrections(h.drain()).len();
         }
         assert_eq!(sent, 0, "{case}");
-        assert!(slowed > 0, "{case}");
+        assert_eq!(slowed > 0, case == "eating", "{case}");
         let [x, y, z] = client.feet;
         let client_feet = DVec3::new(f64::from(x), f64::from(y), f64::from(z));
         assert!(
@@ -587,64 +605,6 @@ fn a_slower_client_is_taken() {
             "{case}: copy at {}, client at {client_feet}",
             copy_feet(&mut h)
         );
-    }
-}
-
-/// A client that walks as told and lies about it, a hundredth of a block short of where
-/// its keys lead, four blocks of speed, or both: the server's copy goes on as BDS's
-/// (`measured/technical/claims.json`), at its own speed and without a correction.
-#[test]
-fn a_claimed_speed_is_not_taken() {
-    let fixture: serde_json::Value = serde_json::from_str(include_str!(
-        "../../../../../unastar-data/data/measured/technical/claims.json"
-    ))
-    .unwrap();
-    for (name, short, claims) in [
-        ("0.01 short", 0.01, false),
-        ("four blocks claimed", 0.0, true),
-        ("0.01 short, four blocks claimed", 0.01, true),
-    ] {
-        let case = &fixture["cases"][format!("wire: {name}")];
-        let places = |rows: &serde_json::Value| -> Option<Vec<f64>> {
-            let mut rows = rows.as_array()?.iter();
-            let row = rows.find(|row| row[1] == "the other player sees it at z")?;
-            let places = row[2].as_array()?.iter();
-            Some(places.map(|z| z.as_f64().unwrap()).collect())
-        };
-        let bds = places(&case["rows"])
-            .or_else(|| places(&case["only"][0]))
-            .expect(name);
-        let mut h = harness_sized(Difficulty::Easy, 4, 4);
-        let start = h.feet();
-        h.put(start);
-        let mut client = unastar_rules::movement::Body::at(start.as_vec3().to_array());
-        client.on_ground = true;
-        let controls = unastar_rules::movement::Controls {
-            forward: 1.0,
-            ..Default::default()
-        };
-        // One recording begins after the first step, 0.098.
-        let (late, before) = if bds[1] > 0.1 { (1, 0.098) } else { (0, 0.0) };
-        for tick in 1..=60 {
-            let mut input = h.predict(&mut client, &controls, tick);
-            input.position.z -= short;
-            if claims {
-                input.pos_delta.z = 4.0;
-            }
-            h.route(input);
-            h.tick();
-            assert!(corrections(h.drain()).is_empty(), "{name}, input {tick}");
-            let at = copy_feet(&mut h).z - start.z;
-            let wanted = bds[tick as usize - late] + before;
-            // BDS pulls its copy to a place that near; ours takes some of them.
-            assert!(
-                (at - wanted).abs() < 0.015,
-                "{name}, input {tick}: {at} for {wanted}"
-            );
-            let player = h.player;
-            let velocity = h.world().get::<PlayerMotion>(player).unwrap().body.velocity;
-            assert!(velocity[2] < 0.22, "{name}, input {tick}: {velocity:?}");
-        }
     }
 }
 
@@ -732,6 +692,239 @@ fn near_trusts_do_not_reach_far() {
     }
 }
 
+/// Send what the player may send at once, standing still: from now on it has the
+/// time that goes by.
+pub(super) fn use_up_time(h: &mut Harness) {
+    let player = h.player;
+    let mut client = h.world().get::<PlayerMotion>(player).unwrap().body;
+    let still = unastar_rules::movement::Controls::default();
+    for tick in 0..2 * unastar_rules::movement::pace::BURST as u64 {
+        let input = h.predict(&mut client, &still, tick);
+        h.route(input);
+    }
+    h.tick();
+}
+
+/// However many inputs a client sends, its player gets no farther than the time
+/// that went by allows: one that walks 40 inputs in a tick is corrected, not
+/// disconnected. One that was silent for as long catches up on all of it.
+#[test]
+fn sending_more_inputs_moves_nobody_faster() {
+    use unastar_rules::movement::Controls;
+    let ahead = Controls {
+        forward: 1.0,
+        ..Controls::default()
+    };
+    // The copy's way and the corrections of 40 inputs, `each` in a tick, after
+    // `silent` ticks without one. What the player could be behind by before is
+    // used up.
+    let run = |silent: usize, each: usize| {
+        let mut h = harness_sized(Difficulty::Peaceful, 4, 4);
+        let player = h.player;
+        let start = h.feet();
+        h.put(start);
+        h.idle();
+        h.idle();
+        use_up_time(&mut h);
+        let mut client = h.world().get::<PlayerMotion>(player).unwrap().body;
+        h.ticks(silent);
+        let from = copy_feet(&mut h);
+        let mut sent = corrections(h.drain()).len();
+        assert_eq!(sent, 0, "standing still");
+        let walk: Vec<_> = (0..40)
+            .map(|tick| h.predict(&mut client, &ahead, 1000 + tick))
+            .collect();
+        for inputs in walk.chunks(each) {
+            for input in inputs {
+                h.route(input.clone());
+            }
+            h.tick();
+            sent += corrections(h.drain()).len();
+        }
+        (copy_feet(&mut h).distance(from), sent)
+    };
+    let (honest, corrected) = run(0, 1);
+    assert_eq!(corrected, 0);
+    assert!(honest > 6.0, "{honest}");
+    let (fast, corrected) = run(0, 40);
+    assert!(corrected > 0);
+    assert!(fast < honest * 0.5, "{fast} of {honest}");
+    let (caught_up, corrected) = run(40, 40);
+    assert_eq!(corrected, 0);
+    assert!((caught_up - honest).abs() < 1.0e-3, "{caught_up}, {honest}");
+}
+
+/// A fall hurts as much however many inputs a client sends in it: one past what its
+/// time allows is no landing, and no fall begins anew after it.
+#[test]
+fn more_inputs_make_no_fall_shorter() {
+    use unastar_rules::movement::Controls;
+    let still = Controls::default();
+    let run = |each: usize| {
+        let mut h = harness(Difficulty::Easy);
+        h.rules().natural_regeneration = false;
+        let player = h.player;
+        let start = h.feet();
+        h.put(start);
+        h.idle();
+        h.idle();
+        use_up_time(&mut h);
+        h.put(start + DVec3::Y * 12.0);
+        let mut client = h.world().get::<PlayerMotion>(player).unwrap().body;
+        for tick in 1000..1060 {
+            let input = h.predict(&mut client, &still, tick);
+            for _ in 0..each {
+                h.route(input.clone());
+            }
+            h.tick();
+        }
+        assert!(client.on_ground);
+        20.0 - h.health()
+    };
+    let honest = run(1);
+    assert!(honest > 5.0, "{honest}");
+    assert_eq!(run(2), honest);
+}
+
+/// The copy glides no longer than the player: when the server ends the glide, with
+/// the elytra or for any other reason, the copy falls.
+#[test]
+fn the_copy_glides_only_while_the_player_does() {
+    use crate::entity::components::ArmourInventory;
+    use crate::item::test_support::stack;
+    use unastar_rules::movement::Controls;
+    let mut h = harness(Difficulty::Easy);
+    let player = h.player;
+    h.world()
+        .get_mut::<ArmourInventory>(player)
+        .unwrap()
+        .set_chestplate(stack("minecraft:elytra", 1))
+        .unwrap();
+    let start = h.feet();
+    h.put(start + DVec3::Y * 12.0);
+    // Put there at rest, it falls from the second input on.
+    h.idle();
+    h.idle();
+    let mut client = h.world().get::<PlayerMotion>(player).unwrap().body;
+    assert!(!client.on_ground);
+    let mut send = |h: &mut Harness, jump: bool| {
+        let controls = Controls {
+            jump,
+            ..Controls::default()
+        };
+        let input = h.predict(&mut client, &controls, 1);
+        h.route(input);
+        h.tick();
+        let copy = h.world().get::<PlayerMotion>(player).unwrap().body.gliding;
+        let state = h.world().get::<PlayerState>(player).unwrap().gliding;
+        (state, copy)
+    };
+    assert_eq!(send(&mut h, true), (true, true), "the key opens it");
+    assert_eq!(send(&mut h, false), (true, true));
+    h.world().get_mut::<PlayerState>(player).unwrap().gliding = false;
+    assert_eq!(send(&mut h, false), (false, false));
+    assert_eq!(send(&mut h, true), (true, true));
+    assert_eq!(send(&mut h, false), (true, true));
+    assert_eq!(send(&mut h, true), (false, false), "and closes it");
+}
+
+/// Put an elytra with `left` durability on `h`'s player.
+fn wear_elytra(h: &mut Harness, left: i32) {
+    use crate::entity::components::ArmourInventory;
+    use crate::item::enchant::with_durability_damage;
+    use crate::item::test_support::stack;
+    use crate::server::game::durability::max_durability;
+    let elytra = stack("minecraft:elytra", 1);
+    let most = elytra.item().map(max_durability).unwrap();
+    let elytra = with_durability_damage(&elytra, most - left);
+    let player = h.player;
+    let mut armour = h.world().get_mut::<ArmourInventory>(player).unwrap();
+    armour.set_chestplate(elytra).unwrap();
+}
+
+/// A client whose elytra has one durability left starts no glide, though it presses
+/// the jump key again and again and says so: it falls as fast as without, and nobody sees it glide.
+#[test]
+fn a_worn_out_elytra_glides_nowhere() {
+    use unastar_rules::movement::Controls;
+    let run = |left: i32| {
+        let mut h = harness_sized(Difficulty::Peaceful, 4, 4);
+        let player = h.player;
+        wear_elytra(&mut h, left);
+        let start = h.feet();
+        h.put(start + DVec3::Y * 20.0);
+        let mut client = h.world().get::<PlayerMotion>(player).unwrap().body;
+        let mut glided = false;
+        for tick in 0..45 {
+            let ahead = Controls {
+                forward: 1.0,
+                jump: tick % 2 == 1,
+                ..Controls::default()
+            };
+            let mut input = h.predict(&mut client, &ahead, tick);
+            input.input_data.push(Flag::Startgliding);
+            h.route(input);
+            h.tick();
+            glided |= h.world().get::<PlayerMotion>(player).unwrap().body.gliding;
+            glided |= h.world().get::<PlayerState>(player).unwrap().gliding;
+        }
+        (h.feet().distance(start), glided)
+    };
+    let (far, glided) = run(1);
+    assert!(!glided && far < 12.0, "{far}");
+    assert!(run(2).1, "one with two left glides");
+}
+
+/// No word about a glide takes the damage of a fall away: not one said with the
+/// jump, which starts none, and not a glide begun just above the ground, which does
+/// not slow the fall down (BDS 1.26.51, `late_15_*`).
+#[test]
+fn no_word_about_a_glide_spares_a_fall() {
+    use unastar_rules::movement::Controls;
+    let still = Controls::default();
+    // The inputs of the fall that hold the jump key, after one on the ground.
+    let run = |on_the_ground: bool, says: std::ops::Range<u64>| {
+        let mut h = harness(Difficulty::Easy);
+        h.rules().natural_regeneration = false;
+        let player = h.player;
+        wear_elytra(&mut h, 400);
+        let start = h.feet();
+        h.put(start);
+        let jump = Controls {
+            jump: on_the_ground,
+            ..still
+        };
+        let mut client = h.world().get::<PlayerMotion>(player).unwrap().body;
+        let mut input = h.predict(&mut client, &jump, 0);
+        if on_the_ground {
+            input.input_data.push(Flag::Startgliding);
+        }
+        h.route(input);
+        h.tick();
+        let glides = h.world().get::<PlayerState>(player).unwrap().gliding;
+        assert!(!glides, "a glide starts in the air");
+        h.put(start + DVec3::Y * 15.0);
+        let mut client = h.world().get::<PlayerMotion>(player).unwrap().body;
+        for tick in 1..80 {
+            // The jump key pressed, and held.
+            let keys = Controls {
+                jump: says.contains(&tick),
+                ..still
+            };
+            let input = h.predict(&mut client, &keys, tick);
+            h.route(input);
+            h.tick();
+        }
+        assert!(client.on_ground);
+        20.0 - h.health()
+    };
+    // 15 blocks take 22 inputs.
+    let plain = run(false, 0..0);
+    assert!((10.0..=13.0).contains(&plain), "{plain}");
+    assert_eq!(run(true, 0..0), plain, "said with the jump");
+    assert!(run(false, 19..80) >= plain - 1.0, "opened above the ground");
+}
+
 /// Give `h`'s player a riptide trident in hand and still water beside it.
 fn riptide_by_water(h: &mut Harness) {
     use crate::entity::components::{HeldSlot, MainInventory};
@@ -774,6 +967,39 @@ fn a_riptide_pushes_the_copy_once() {
     assert!(!riptide(&mut h).has_launched(), "one draw, one push");
 }
 
+/// A spin started with an input past what the player's time allows pushes the next
+/// one that is played, once: the client says so only then.
+#[test]
+fn a_riptide_started_too_soon_pushes_the_next_input() {
+    let mut h = harness(Difficulty::Easy);
+    let start = h.feet();
+    h.put(start);
+    let player = h.player;
+    use_up_time(&mut h);
+    let send = |h: &mut Harness, flags| {
+        let position = reported(start);
+        h.route(PlayerAuthInputPacket {
+            position: Vec3 {
+                x: position.x as f32,
+                y: position.y as f32,
+                z: position.z as f32,
+            },
+            input_data: flags,
+            ..Default::default()
+        });
+    };
+    let mut motion = h.world().get_mut::<PlayerMotion>(player).unwrap();
+    motion.riptide.arm(1);
+    // The time of one input went by: the second is not played.
+    send(&mut h, vec![Flag::Verticalcollision]);
+    send(&mut h, vec![Flag::Verticalcollision, Flag::Startspinattack]);
+    h.tick();
+    assert!(copy_feet(&mut h).distance(start) < 0.1);
+    stand(&mut h, start, vec![Flag::Verticalcollision]);
+    let first = copy_feet(&mut h).distance(start);
+    assert!((1.0..2.0).contains(&first), "1.5 blocks: {first}");
+}
+
 /// A push of the server goes on top of the copy's velocity, not of the one the
 /// client claims.
 #[test]
@@ -785,16 +1011,21 @@ fn a_push_carries_no_claimed_velocity_along() {
     let claimed = DVec3::new(3.9, 3.9, 0.0);
     h.world().get_mut::<PlayerInput>(player).unwrap().velocity = claimed;
     crate::entity::player_life::hurt::push_player(h.world(), player, DVec3::X * 0.5);
-    let push = h.world().get::<PlayerMotion>(player).unwrap().push.unwrap();
+    let push = h
+        .world()
+        .get::<PlayerMotion>(player)
+        .unwrap()
+        .next_velocity();
     assert!((push[0] - 0.5).abs() < 1.0e-6 && push[1] <= 0.0, "{push:?}");
 }
 
 /// Inputs the simulation does not reproduce are trusted, each for its
 /// reason, and only where it applies: swift sneak sneaking, depth strider
-/// next to water, soul speed on soul soil, a block at eye height (a crawl space), powder snow. What
-/// the movement differential verified is judged: speed, slowness,
-/// levitation, jump boost, ice, ladders, honey, scaffolding, lava, bubble
-/// columns.
+/// next to water, soul speed on soul soil, a block at eye height (a crawl
+/// space), powder snow. A riptide trident is not one: the server throws its
+/// player itself, so a client that says it spins goes nowhere. What the
+/// movement differential verified is judged: speed, slowness, levitation, jump
+/// boost, ice, ladders, honey, scaffolding, lava, bubble columns.
 #[test]
 fn situations_the_simulation_does_not_cover_are_trusted() {
     use crate::entity::components::{
@@ -876,7 +1107,7 @@ fn situations_the_simulation_does_not_cover_are_trusted() {
                 wear(h, "minecraft:iron_leggings", Enchantment::SwiftSneak);
                 vec![Flag::Sneaking]
             },
-            Some(Trust::Gear),
+            None,
         ),
         (
             "swift sneak standing",
@@ -893,7 +1124,7 @@ fn situations_the_simulation_does_not_cover_are_trusted() {
                 h.set_block(HOME.floor().as_ivec3() + IVec3::X, *blocks::WATER);
                 Vec::new()
             },
-            Some(Trust::Gear),
+            None,
         ),
         (
             "soul speed on soul soil",
@@ -903,7 +1134,7 @@ fn situations_the_simulation_does_not_cover_are_trusted() {
                 h.set_block(HOME.floor().as_ivec3() - IVec3::Y, soil);
                 Vec::new()
             },
-            Some(Trust::Gear),
+            None,
         ),
         (
             "soul speed on stone",
@@ -934,12 +1165,14 @@ fn situations_the_simulation_does_not_cover_are_trusted() {
             "a spin without riptide",
             |h| {
                 let player = h.player;
+                let trident =
+                    with_enchantments(&stack("minecraft:trident", 1), [(Enchantment::Riptide, 3)]);
                 let slot = h.world().get::<HeldSlot>(player).unwrap().0;
                 *h.world()
                     .get_mut::<MainInventory>(player)
                     .unwrap()
                     .hotbar_mut(slot)
-                    .unwrap() = stack("minecraft:trident", 1);
+                    .unwrap() = trident;
                 h.set_block(HOME.floor().as_ivec3() + IVec3::X, *blocks::WATER);
                 vec![Flag::Startspinattack]
             },

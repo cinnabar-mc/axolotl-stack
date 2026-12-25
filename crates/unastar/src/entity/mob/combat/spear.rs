@@ -449,7 +449,7 @@ pub fn lunge(world: &mut World, player: Entity, weapon: &ItemStack) {
     ) else {
         return;
     };
-    // The copy glides on after a client only said that it stopped.
+    // The copy may glide until the next inputs when something else ended the glide.
     let gliding = world
         .get::<PlayerState>(player)
         .is_some_and(|state| state.gliding)

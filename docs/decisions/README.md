@@ -109,6 +109,7 @@ documents and still appear in code comments and research docs; the table maps th
 | [0131](0131-run-a-raid-in-memory-beside-its-village.md) | Run a raid in memory beside its village, with ordinary mobs as raiders | 2026-12-25 | proposed | |
 | [0132](0132-the-built-exit-portal-decides-after-a-crash.md) | Let the exit portal that is built decide, when the record of the dragon fight and the chunks disagree | 2026-12-25 | proposed | |
 | [0134](0134-keep-block-breaking-as-an-old-name.md) | Keep reading `block_breaking` as an old name of two exceptions | 2026-12-25 | proposed | |
+| [0135](0135-bound-every-trust-by-the-copys-own-simulation.md) | Bound every trust by the copy's own simulation | 2026-12-25 | proposed | |
 | [0136](0136-search-for-places-on-a-thread-of-its-own.md) | Search for structures and biomes on a thread of its own | 2026-12-25 | proposed | |
 | [0138](0138-count-a-row-as-finished-only-when-it-was-checked.md) | Count a parity row as finished only when it was checked, and let a row prove that it needs no recording | 2026-12-25 | proposed | |
 | [0145](0145-show-forms-as-the-clients-json-and-check-the-answers.md) | Let plugins show forms as the client's own JSON, and check every answer against the form | 2026-12-25 | accepted | |

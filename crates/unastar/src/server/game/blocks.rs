@@ -85,6 +85,9 @@ pub fn apply_block_actions(world: &mut World) {
                     breaking.push(entity);
                 }
             }
+            BlockAction::HeldInputActions(block_actions) => {
+                apply_input_block_actions(world, entity, &block_actions, false);
+            }
             BlockAction::BlockClick(use_item) => {
                 handle_block_click(world, entity, &use_item);
             }
@@ -105,7 +108,20 @@ fn process_auth_input_block_actions(
     player_entity: Entity,
     block_actions: &[jolyne::valentine::PlayerBlockActionData],
 ) -> bool {
-    breaking_hit_sound(world, player_entity);
+    apply_input_block_actions(world, player_entity, block_actions, true)
+}
+
+/// [`process_auth_input_block_actions`] of an input that may not be `played`
+/// (`movement::InputPace`): that one adds no progress, so what it predicts is refused.
+fn apply_input_block_actions(
+    world: &mut World,
+    player_entity: Entity,
+    block_actions: &[jolyne::valentine::PlayerBlockActionData],
+    played: bool,
+) -> bool {
+    if played {
+        breaking_hit_sound(world, player_entity);
+    }
     let mut predicted = None;
     // A creative start breaks at once; a prediction in the same input is
     // the client's own prediction of that break.
@@ -230,7 +246,20 @@ fn process_auth_input_block_actions(
     {
         state.completing = Some(position);
     }
-    advance_breaking(world, player_entity, predicted)
+    if played {
+        return advance_breaking(world, player_entity, predicted);
+    }
+    // It would have been progress: as fast breaking is counted where it is refused.
+    let breaks = world
+        .get::<BreakingState>(player_entity)
+        .is_some_and(BreakingState::is_breaking);
+    if breaks && !Protection::of(world).allows(Exploit::FastBreaking) {
+        crate::protection::violations::report_fast_breaking(world, player_entity);
+    }
+    if let Some((position, face)) = predicted {
+        refuse_prediction(world, player_entity, position, face);
+    }
+    false
 }
 
 /// Items with which a creative player breaks nothing: the start breaks
@@ -1760,6 +1789,16 @@ pub(crate) fn set_block(world: &mut World, pos: IVec3, block_runtime_id: u32, pl
     together::together(world, |world| {
         write_block(world, pos, block_runtime_id, place_sound);
         super::block_update::world_changed(world, pos, true);
+    });
+}
+
+/// The block at `pos` goes to another of its states: its neighbours look at it,
+/// but it does not look for its own hold again as a block set there does. BDS
+/// 1.26.51 switches a lever that hangs on nothing, and it stays.
+pub(crate) fn switch_block(world: &mut World, pos: IVec3, state: u32) {
+    together::together(world, |world| {
+        write_block(world, pos, state, false);
+        super::block_update::world_changed(world, pos, false);
     });
 }
 
