@@ -26,6 +26,7 @@
 //! | `Armor` | List of 4 item Compounds | head, chest, legs, feet |
 //! | `SlotDropChances` | List of Compound | authored drop chances: `Slot` (String: `mainhand`, `offhand`, `head`, `chest`, `legs`, `feet`) and `DropChance` (Float) |
 //! | `ChestItems`, `InventoryVersion` | List of item Compounds, String | what the mob carries (`minecraft:inventory`): each filled slot's item with its `Slot` (Byte) |
+//! | `Nuisances` | List of Compound | the players a warden is angry at, `ActorId` (Long) and `Anger` (Int) ([`crate::entity::mob::life::suspicion`]) |
 //! | `AllayDuplicationCooldown` | Long | ticks until the allay can be duplicated again, when it waits ([`crate::entity::mob::life::allay`]) |
 //! | `canPickupItems`, `hasSetCanPickupItems` | Byte | the `pickup_based_on_chance` roll, once made |
 //! | `LinksTag` | List of Compound | mob riders ([`crate::entity::riding::persist`]): `entityID` (Long, the rider's `UniqueID`) and `LinkID` (Int, its place) |

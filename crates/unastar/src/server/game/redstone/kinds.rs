@@ -109,6 +109,13 @@ pub(crate) enum Kind {
     Daylight {
         signal: u8,
     },
+    /// Sculk sensors: while active, what the vibration gave them
+    /// (`server::game::sculk`) to every neighbour but the one at a calibrated
+    /// sensor's input, strong power into the block below.
+    Sensor {
+        active: bool,
+        input: Option<Face>,
+    },
     /// Redstone torches: 15 to every neighbour but the one they hang on,
     /// strong power into the block above; off while that block is powered.
     Torch {
@@ -152,6 +159,7 @@ impl Kind {
             | Kind::Plate { .. }
             | Kind::Hook { .. }
             | Kind::Daylight { .. }
+            | Kind::Sensor { .. }
             | Kind::Torch { .. }
             | Kind::Comparator { .. }
             // Dust beside a piston powers it whichever way the dust runs
@@ -235,7 +243,8 @@ pub(crate) enum Analog {
     None,
     /// A reading from the block state.
     State(u8),
-    /// A container, lectern or item frame: the reading comes from its actor.
+    /// A container, lectern or item frame, whose reading comes from its actor,
+    /// or a sculk sensor, whose reading is what it heard.
     Container,
 }
 
@@ -393,6 +402,15 @@ fn classify(entry: &BlockEntry, state: u32) -> Kind {
                 signal: signal(entry, state),
             };
         }
+        "minecraft:sculk_sensor" | "minecraft:calibrated_sculk_sensor" => {
+            return Kind::Sensor {
+                active: int(entry, state, "sculk_sensor_phase") == Some(1),
+                // Its back: it faces away from its input.
+                input: text(entry, state, "minecraft:cardinal_direction")
+                    .and_then(Face::from_name)
+                    .map(Face::opposite),
+            };
+        }
         "minecraft:redstone_lamp" => return Kind::Consumer(Consumer::Lamp { lit: false }),
         "minecraft:lit_redstone_lamp" => return Kind::Consumer(Consumer::Lamp { lit: true }),
         "minecraft:hopper" => {
@@ -527,7 +545,9 @@ fn analog(entry: &BlockEntry, state: u32) -> Analog {
         | "minecraft:brewing_stand"
         | "minecraft:lectern"
         | "minecraft:frame"
-        | "minecraft:glow_frame" => Analog::Container,
+        | "minecraft:glow_frame"
+        | "minecraft:sculk_sensor"
+        | "minecraft:calibrated_sculk_sensor" => Analog::Container,
         _ if id.ends_with("shulker_box") || id.ends_with("copper_chest") => Analog::Container,
         _ => Analog::None,
     }

@@ -59,6 +59,7 @@ pub(crate) mod swim_squid;
 mod targeting;
 mod timer_flags;
 mod turns;
+pub(crate) mod warden;
 
 pub(crate) use raid_garden::Appetite;
 pub(crate) use targeting::{Candidate, untargetable_player};
@@ -217,6 +218,8 @@ struct Deferred {
     hives: Vec<(Entity, glam::IVec3)>,
     /// Carried items thrown to somebody.
     throws: Vec<(Entity, deliver::Throw)>,
+    /// Wardens roaring, smelling, striking and gone.
+    wardens: Vec<(Entity, warden::WardenWork)>,
 }
 
 type BrainQuery = (Entity, Ref<'static, DefinitionState>, Has<Dead>);
@@ -363,6 +366,9 @@ pub fn tick_mob_ai(
     }
     for (entity, throw) in deferred.throws.drain(..) {
         deliver::throw_item(world, entity, throw);
+    }
+    for (entity, work) in deferred.wardens.drain(..) {
+        warden::finish(world, entity, work);
     }
     for change in deferred.target_changes.drain(..) {
         fire_target_trigger(world, change);
@@ -1055,6 +1061,9 @@ fn apply(world: &mut World, entity: Entity, output: Output, deferred: &mut Defer
     if let Some(throw) = effects.throw {
         deferred.throws.push((entity, throw));
     }
+    deferred
+        .wardens
+        .extend(effects.warden.into_iter().map(|work| (entity, work)));
     if effects.swell_hiss
         && let Some(head) = super::life::anger::head(world, entity)
     {

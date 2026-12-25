@@ -31,6 +31,7 @@ use crate::entity::systems::physics::{collect_block_boxes, living_liquid};
 use crate::registry::block::LiquidKind;
 use crate::registry::collision::Aabb;
 use crate::server::game::player_box;
+use crate::server::game::vibration::{GameEvent, Vibration, emit};
 use crate::world::chunk::{MIN_Y, SUBCHUNK_COUNT};
 
 /// How far every target's box is grown on a projectile's `ticks`-th flight.
@@ -180,6 +181,14 @@ fn step(
     }
     // Fractions of one segment order like distances from its start.
     hits.sort_by(|a, b| a.0.total_cmp(&b.0));
+    if ticks == 1 {
+        let shot = Vibration {
+            event: GameEvent::ProjectileShoot,
+            at: from,
+            source: flight.owner,
+        };
+        emit(world, shot, None);
+    }
 
     let mut removed = false;
     for &(t, target) in hits.iter() {
@@ -193,6 +202,12 @@ fn step(
         // 1.26.51 sends an xp bottle's splash event, orbs and hit sound at
         // the top of the block it fell on.
         let at = from + velocity * t;
+        let landed = Vibration {
+            event: GameEvent::ProjectileLand,
+            at,
+            source: Some(projectile),
+        };
+        emit(world, landed, None);
         removed |= on_hit(world, projectile, flight.owner, rules, from, at, target);
         // A piercing arrow flies on through an actor it hurt.
         let through = matches!(target, Target::Actor(actor)

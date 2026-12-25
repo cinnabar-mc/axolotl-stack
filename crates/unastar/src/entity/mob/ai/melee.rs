@@ -276,10 +276,11 @@ impl GoalContext<'_> {
         self.move_toward_target(goal, &target, in_reach, dx * dx + dz * dz);
         if in_reach
             && self.within_fov(goal, &target)
-            && (Self::may_hit_unseen(goal) || self.sees(&target))
+            && (Self::may_hit_unseen(goal) || self.hunts_blind() || self.sees(&target))
         {
             self.states.melee.attack_ticks = Some(goal.cooldown_ticks);
             self.effects.attack = Some(target.entity);
+            self.postpone_boom();
         }
     }
 
@@ -308,7 +309,7 @@ impl GoalContext<'_> {
     ) {
         self.look.look_at(target.eye, goal.y_max_head_rotation);
         self.states.melee.path_timer -= 1;
-        if !goal.track_target && !self.sees(target) {
+        if !goal.track_target && !self.hunts_blind() && !self.sees(target) {
             return;
         }
         let previous = self.states.melee.last_target;

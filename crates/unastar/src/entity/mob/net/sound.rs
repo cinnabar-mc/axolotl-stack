@@ -4,9 +4,10 @@
 
 use bevy_ecs::prelude::*;
 use glam::DVec3;
-use jolyne::valentine::types::Vec3;
+use jolyne::valentine::types::{ActorUniqueId, Vec3};
 use jolyne::valentine::{
     LevelEventGenericPacket, LevelEventPacket, LevelSoundEventPacket, McpePacket, McpePacketData,
+    SpawnParticleEffectPacket,
 };
 
 use crate::entity::components::{Player, PlayerSession, RuntimeEntityId, RuntimeId};
@@ -178,6 +179,20 @@ pub fn level_event(world: &World, position: DVec3, event_id: i32, data: i32) {
         event_id,
         position: wire(position),
         data,
+    });
+    send_to_viewers(world, position, &packet);
+}
+
+/// Show the resource pack's particle effect `name` at `position`.
+pub fn particle(world: &World, position: DVec3, name: &str) {
+    let packet = McpePacket::from(SpawnParticleEffectPacket {
+        dimension_id: 0,
+        actor_id: ActorUniqueId {
+            actor_unique_id: -1,
+        },
+        position: wire(position),
+        effect_name: name.into(),
+        molang_variables: None,
     });
     send_to_viewers(world, position, &packet);
 }

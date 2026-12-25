@@ -67,6 +67,7 @@ use crate::entity::mob::combat::{Hit, HurtTimer, enchant_armour, knockback_veloc
 use crate::entity::mob::components::KnockbackPower;
 use crate::entity::mob::constants::{HURT_TICKS, LIVING_GRAVITY, LIVING_VERTICAL_DRAG};
 use crate::entity::mob::state::LastHurt;
+use crate::server::game::vibration::{GameEvent, by_actor};
 use crate::world::rules::{Difficulty, GameRules};
 
 /// Apply `hit` to `player`; returns the health actually removed (0 when the
@@ -268,6 +269,9 @@ pub(crate) fn apply_player_hit(
         (before - health.current, health.is_dead())
     };
     crate::entity::mob::life::pets::after_hit(world, player, hit);
+    if dealt > 0.0 {
+        by_actor(world, player, GameEvent::EntityDamage);
+    }
     // A held totem of undying saves the player (`item_use::totem`).
     if dead && crate::server::game::item_use::totem::revive(world, player, hit.cause) {
         dead = false;

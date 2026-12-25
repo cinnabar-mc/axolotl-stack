@@ -37,12 +37,14 @@ use crate::entity::mob::components::{
     DamageOverTime, HurtCondition, HurtOnConditionConfig, KnockbackPower, KnockbackRules,
 };
 use crate::entity::mob::events::{MobFacts, held_item};
+use crate::entity::mob::life::suspicion;
 use crate::entity::mob::state::{Dead, LastHurt, LastPlayerHit};
 use crate::entity::mob::{MobKind, constants};
 use crate::entity::player_life::pvp::Swing;
 use crate::item::ItemStack;
 use crate::registry::collision::Aabb;
 use crate::server::game::client_packets::permissions::{Ability, may};
+use crate::server::game::vibration::{GameEvent, by_actor};
 
 /// The hurt timer of a mob: the server tick it runs out at and the damage
 /// of the hit that started it.
@@ -234,6 +236,15 @@ fn hurt_mob_with(
     {
         return 0.0;
     }
+    // Only the void and `/kill` reach a warden in the ground.
+    if suspicion::is_underground(world, target)
+        && !matches!(
+            hit.cause,
+            ActorDamageCause::Override | ActorDamageCause::Void
+        )
+    {
+        return 0.0;
+    }
     let (hit, sensor_trigger) = match damage_sensor::sense(world, target, hit) {
         Sensed::Hurt { hit, after } => (hit, after),
         Sensed::Cancelled => return 0.0,
@@ -294,6 +305,8 @@ fn hurt_mob_with(
     crate::entity::mob::ai::roost::wake_hurt(world, target);
     crate::entity::mob::ai::swim_squid::ink(world, target, hit.attacker);
     crate::entity::mob::life::pets::after_hit(world, target, &hit);
+    suspicion::hurt(world, target, &hit);
+    by_actor(world, target, GameEvent::EntityDamage);
     // BDS sends the teleport before the hurt animation, in the same batch.
     if !dead {
         crate::entity::mob::life::teleport::teleport_on_hurt(world, target);

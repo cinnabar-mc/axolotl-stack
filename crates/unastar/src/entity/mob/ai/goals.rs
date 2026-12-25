@@ -127,10 +127,16 @@ pub enum Goal {
     GiveToOwner,
     GiveToNoteBlock,
     StayNearNoteBlock,
+    Emerge,
+    Dig,
+    Roar,
+    SonicBoom,
+    Investigate,
+    Sniff,
 }
 
 impl Goal {
-    const ALL: [Goal; 75] = [
+    const ALL: [Goal; 81] = [
         Goal::Float,
         Goal::Panic,
         Goal::Breed,
@@ -206,6 +212,12 @@ impl Goal {
         Goal::GiveToOwner,
         Goal::GiveToNoteBlock,
         Goal::StayNearNoteBlock,
+        Goal::Emerge,
+        Goal::Dig,
+        Goal::Roar,
+        Goal::SonicBoom,
+        Goal::Investigate,
+        Goal::Sniff,
     ];
 
     /// Its number is its place in [`Goal::ALL`] (checked below).
@@ -273,8 +285,15 @@ impl Goal {
                 GoalControls::MOVE | GoalControls::LOOK
             }
             // These carry their controls (`flight::goal_specs`,
-            // `glide::goal_specs`, `deliver::goal_specs` and below).
-            Goal::GiveToOwner
+            // `glide::goal_specs`, `deliver::goal_specs`, `warden::goal_specs`
+            // and below).
+            Goal::Emerge
+            | Goal::Dig
+            | Goal::Roar
+            | Goal::SonicBoom
+            | Goal::Investigate
+            | Goal::Sniff
+            | Goal::GiveToOwner
             | Goal::GiveToNoteBlock
             | Goal::StayNearNoteBlock
             | Goal::HomeRestriction
@@ -309,6 +328,7 @@ pub fn goal_specs(world: &World, entity: Entity, out: &mut Vec<GoalSpec>) {
     let entity = world.entity(entity);
     super::owner::goal_specs(entity, out);
     super::deliver::goal_specs(entity, out);
+    super::warden::goal_specs(entity, out);
     let priorities = [
         (Goal::Float, entity.get::<FloatGoal>().map(|g| g.priority)),
         (
@@ -766,6 +786,8 @@ pub struct Effects {
     pub hive: Option<glam::IVec3>,
     /// An item it carries is thrown to somebody.
     pub throw: Option<super::deliver::Throw>,
+    /// What a warden roars at, smells, strikes or is done with.
+    pub warden: Vec<super::warden::WardenWork>,
 }
 
 #[derive(Debug, Default)]
@@ -841,6 +863,7 @@ pub struct GoalStates {
     pub(super) glide: super::glide::GlideState,
     pub(super) to_block: super::move_to_block::ToBlockState,
     pub(super) deliver: super::deliver::DeliverState,
+    pub(super) warden: super::warden::WardenState,
     /// The next tick a way back into the home restriction is looked for.
     pub(super) home_search: u64,
 }
@@ -1422,6 +1445,12 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::GiveToOwner => self.give_can_run(Recipient::Owner),
             Goal::GiveToNoteBlock => self.give_can_run(Recipient::NoteBlock),
             Goal::StayNearNoteBlock => self.stay_near_can_start(),
+            Goal::Emerge => self.emerge_can_start(),
+            Goal::Dig => self.dig_can_start(),
+            Goal::Roar => self.roar_can_start(),
+            Goal::SonicBoom => self.boom_can_start(),
+            Goal::Investigate => self.investigate_can_start(),
+            Goal::Sniff => self.sniff_can_start(),
             Goal::NearestPrioritizedTarget => self.prioritized_can_start(),
         }
     }
@@ -1443,6 +1472,13 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::GiveToOwner => self.give_can_run(Recipient::Owner),
             Goal::GiveToNoteBlock => self.give_can_run(Recipient::NoteBlock),
             Goal::StayNearNoteBlock => self.stay_near_can_continue(),
+            Goal::Emerge => self.emerge_can_continue(),
+            // Nothing calls it back.
+            Goal::Dig => true,
+            Goal::Roar => self.roar_can_continue(),
+            Goal::SonicBoom => self.boom_can_continue(),
+            Goal::Investigate => self.investigate_can_continue(),
+            Goal::Sniff => self.sniff_can_continue(),
             Goal::NearestPrioritizedTarget => self.prioritized_can_continue(),
             Goal::WakeUpFriends => self.config::<WakeUpFriendsGoal>().is_some(),
             Goal::Swell => self.lit(),
@@ -1688,6 +1724,12 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::GiveToOwner | Goal::GiveToNoteBlock | Goal::StayNearNoteBlock => {
                 self.deliver_start()
             }
+            Goal::Emerge => self.emerge_start(),
+            Goal::Dig => self.dig_start(),
+            Goal::Roar => self.roar_start(),
+            Goal::SonicBoom => self.boom_start(),
+            Goal::Investigate => self.investigate_start(),
+            Goal::Sniff => self.sniff_start(),
             Goal::NearestPrioritizedTarget => self.prioritized_start(),
         }
     }
@@ -1710,6 +1752,12 @@ impl GoalCallbacks for GoalContext<'_> {
             | Goal::StayNearNoteBlock
             | Goal::FollowOwner => self.nav.stop(self.movement),
             Goal::StayWhileSitting | Goal::TeleportToOwner => {}
+            Goal::Emerge => self.emerge_stop(),
+            Goal::Dig => self.dig_stop(),
+            Goal::Roar => self.roar_stop(),
+            Goal::SonicBoom => self.boom_stop(),
+            Goal::Investigate => self.investigate_stop(),
+            Goal::Sniff => self.sniff_stop(),
             Goal::TargetWhenPushed => self.target_stop(super::targeting::TargetSource::Pushed),
             Goal::FindMount => self.find_mount_stop(),
             Goal::OwnerHurtByTarget => {
@@ -1825,7 +1873,13 @@ impl GoalCallbacks for GoalContext<'_> {
             | Goal::TimerFlag2
             | Goal::TimerFlag3
             | Goal::StayWhileSitting
-            | Goal::TeleportToOwner => {}
+            | Goal::TeleportToOwner
+            | Goal::Emerge
+            | Goal::Sniff => {}
+            Goal::Dig => self.dig_tick(),
+            Goal::Roar => self.roar_tick(),
+            Goal::SonicBoom => self.boom_tick(),
+            Goal::Investigate => self.investigate_tick(),
             Goal::RaidGarden => self.raid_tick(),
             Goal::RamAttack => self.ram_tick(),
             Goal::JumpToBlock => self.jump_tick(),

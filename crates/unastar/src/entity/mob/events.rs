@@ -34,6 +34,7 @@ use crate::entity::definition::properties::{ActorProperties, PropertyError, Prop
 use crate::entity::definition::{DefinitionState, GroupChange, queue_group_change};
 use crate::entity::riding;
 use crate::entity::systems::BlockSource;
+use crate::server::game::vibration::{GameEvent, by_actor};
 
 /// The dimension id of the nether (`unastar.toml` `[world] dimension`).
 const NETHER_DIMENSION: i32 = 1;
@@ -725,11 +726,14 @@ fn fire_inner(
                     .expect("every mob carries ActorProperties from spawn_mob")
                     .apply(assignment, &mut PropertyMolang { rng })?;
             }
-            // Heard by nothing yet (`archetype::MobBindings`).
             EventEffect::Action {
                 kind: EventAction::EmitVibration,
-                ..
-            } => {}
+                binding,
+            } => {
+                if let Some(event) = GameEvent::authored(binding.0) {
+                    by_actor(world, entity, event);
+                }
+            }
             EventEffect::Action { kind, .. } => {
                 unreachable!(
                     "event action {} was bound, but mob archetypes do not bind it",

@@ -1064,6 +1064,27 @@ pub struct Offspring {
     pub random_variant_mutation_interval: VariantInterval,
 }
 
+/// `minecraft:heartbeat`: the heart the client lets the player hear. Fields
+/// after the published form (`minecraft_heartbeat.form.json`).
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Heartbeat {
+    /// Seconds between two beats; without one, a second.
+    #[serde(default)]
+    pub interval: Option<MolangValue>,
+    /// Level sound event of a beat; without one, `heartbeat`.
+    #[serde(default)]
+    pub sound_event: Option<String>,
+}
+
+/// `minecraft:movement_sound_distance_offset`: how often the client plays the
+/// mob's steps (1 for a mob without it).
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MovementSoundDistanceOffset {
+    pub value: f32,
+}
+
 /// `minecraft:pushable_by_block` (1.26.10+, replaces `pushable`): a marker.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -2339,6 +2360,7 @@ dynamic_bodies!(
     GroupSize,
     Healable,
     Health,
+    Heartbeat,
     HurtOnCondition,
     Inventory,
     IsDyeable,
@@ -2359,6 +2381,7 @@ dynamic_bodies!(
     MovementHover,
     MovementJump,
     MovementSkip,
+    MovementSoundDistanceOffset,
     MovementSway,
     Nameable,
     NavigationClimb,

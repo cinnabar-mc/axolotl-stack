@@ -56,7 +56,7 @@ use crate::registry::BlockRegistry;
 use crate::registry::block::StateValue;
 use crate::server::game::block_update::support::Face;
 use kinds::{Consumer, FACES, Kind, Table};
-pub(crate) use live::{note_change, press_plates, push_actors, tick_redstone};
+pub(crate) use live::{note_change, press_plates, push_actors, signal_into, tick_redstone};
 use power::View;
 
 /// Turn-offs within [`BURNOUT_TICKS`] that burn a torch out.
@@ -77,6 +77,10 @@ pub(crate) trait Circuit: BlockSource {
     /// The comparator reading of the container at `pos` from its contents
     /// ([`container_reading`]).
     fn container_signal(&mut self, pos: IVec3) -> Option<u8>;
+    /// The power of the active sculk sensor at `pos`.
+    fn sensor_power(&self, _pos: IVec3) -> u8 {
+        0
+    }
     /// A note block at `pos` was powered.
     fn note_block(&mut self, _pos: IVec3) {}
     /// Power rings the bell at `pos` (its `toggle_bit` was just written).
@@ -187,6 +191,10 @@ impl<W: Circuit + ?Sized> View for Seen<'_, W> {
 
     fn observer(&self, pos: IVec3) -> bool {
         self.observers.get(&pos).copied().unwrap_or(false)
+    }
+
+    fn sensor(&self, pos: IVec3) -> u8 {
+        self.world.sensor_power(pos)
     }
 }
 
@@ -417,6 +425,35 @@ impl Redstone {
     /// What the piston moves of the last step do to actors.
     pub(crate) fn actor_pushes(&self) -> Vec<piston_actors::ActorPush> {
         self.pistons.actor_pushes(self.now)
+    }
+
+    /// The signal the block on side `from` of `pos` gives it, as the blocks
+    /// stand between two updates: what a calibrated sculk sensor has at its
+    /// input. Dust counts with the level it shows, whichever way it points,
+    /// and through a conductor only from its top.
+    fn signal_into(&self, world: &(impl Circuit + ?Sized), pos: IVec3, from: Face) -> u8 {
+        let Some(table) = self.table.as_deref() else {
+            return 0;
+        };
+        let view = Seen {
+            world,
+            pending: &self.pending,
+            table,
+            comparators: &self.comparators,
+            observers: &self.observers,
+        };
+        let dust = |pos| match view.kind(pos) {
+            Kind::Dust { signal } => signal,
+            _ => 0,
+        };
+        let behind = pos + from.offset();
+        let through = if view.facts(behind).conductor {
+            power::strong(&view, behind).max(dust(behind + IVec3::Y))
+        } else {
+            0
+        };
+        let (given, _) = power::emits(&view, behind, from.opposite());
+        given.max(dust(behind)).max(through)
     }
 
     /// One game tick.

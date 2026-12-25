@@ -8,9 +8,9 @@
 //! ([`entity_sensor`]), the pause between attacks ([`attack_cooldown`]), the
 //! piglin's guarded blocks ([`block_sensor`]) and hunt celebrations
 //! ([`celebrate`]), what the wild animals save ([`wild_records`]), who owns
-//! a tamed mob ([`pets`]), the bee's pollination ([`grows_crop`]), hearing
-//! note blocks ([`hearing`]), dancing to a jukebox ([`dancing`]) and what the
-//! allay class does by itself ([`allay`]).
+//! a tamed mob ([`pets`]), the bee's pollination ([`grows_crop`]), what mobs
+//! hear ([`hearing`]), whom a warden is angry at ([`suspicion`]), dancing to a
+//! jukebox ([`dancing`]) and what the allay class does by itself ([`allay`]).
 
 pub mod ageing;
 pub mod allay;
@@ -31,6 +31,7 @@ pub mod pets;
 pub mod sensors;
 pub mod spawn_entity;
 pub mod split;
+pub mod suspicion;
 pub mod teleport;
 pub mod trail;
 pub mod transformation;

@@ -36,6 +36,7 @@ use crate::entity::definition::{
 use crate::entity::projectile::{self, ProjectileError};
 use crate::registry::ItemRegistry;
 use crate::registry::entity::ActorDefinitionRegistry;
+use crate::server::game::vibration::GameEvent;
 
 /// A filter test the mob runtime cannot answer (see [`check_filter`]).
 #[derive(Debug, Error)]
@@ -182,13 +183,19 @@ impl EventBindings for MobBindings {
         Ok(FilterBinding((self.filters.len() - 1) as u32))
     }
 
-    fn action(&mut self, action: EventAction, _: &Value) -> Result<ActionBinding, BindingError> {
-        match action {
-            // Nothing listens for vibrations (sculk sensors, wardens and
-            // allays are not implemented), so emitting one does nothing.
-            EventAction::EmitVibration => Ok(ActionBinding(0)),
-            _ => Err(BindingError::Action(action.key())),
-        }
+    fn action(
+        &mut self,
+        action: EventAction,
+        value: &Value,
+    ) -> Result<ActionBinding, BindingError> {
+        // `emit_vibration` is bound to the event it emits.
+        let bound = match action {
+            EventAction::EmitVibration => GameEvent::authored_index(value),
+            _ => None,
+        };
+        bound
+            .map(ActionBinding)
+            .ok_or(BindingError::Action(action.key()))
     }
 
     fn external_event(

@@ -61,11 +61,13 @@ pub(crate) mod random_ticks;
 pub(crate) mod redstone;
 pub(crate) mod respawn_anchor;
 pub(crate) mod roster;
+pub(crate) mod sculk;
 pub(crate) mod signs;
 #[cfg(test)]
 pub(crate) mod test_support;
 pub mod types;
 pub(crate) mod utility;
+pub(crate) mod vibration;
 
 use bevy_ecs::prelude::*;
 pub(crate) use block_drops::{block_drops, drop_block_items, loot_stacks, tile_drops};
@@ -555,6 +557,7 @@ impl GameServer {
         ecs.world_mut()
             .add_observer(jukebox::drop_record_when_replaced);
         utility::install(ecs.world_mut());
+        vibration::install(ecs.world_mut());
         ecs.world_mut().init_resource::<fire::FireTicks>();
         ecs.world_mut().init_resource::<fire::FireRandom>();
         ecs.world_mut().add_observer(fire::note_fire);
@@ -832,17 +835,25 @@ impl GameServer {
         // Jukeboxes: ticks playing and the actor data changed last tick.
         ecs.schedule_mut()
             .add_systems(jukebox::tick_jukeboxes.in_set(EntityLogicSet));
-        // Mobs dancing to them, allays healing, and the notes heard since the
-        // last tick.
+        // Mobs dancing to them, and allays healing.
         ecs.schedule_mut().add_systems(
             (
                 crate::entity::mob::life::dancing::tick_dances,
-                crate::entity::mob::life::hearing::hear_note_blocks,
                 crate::entity::mob::life::allay::tick_allays,
             )
                 .chain()
                 .in_set(EntityLogicSet)
                 .after(jukebox::tick_jukeboxes),
+        );
+        // What moved is heard; then what happened reaches its listeners and
+        // the sculk blocks change (exclusive: edits chunks), before the
+        // circuit sees what the sensors power.
+        ecs.schedule_mut().add_systems(
+            (vibration::emit_movement, vibration::tick)
+                .chain()
+                .in_set(EntityLogicSet)
+                .after(utility::tick)
+                .before(block_use::tick_scheduled_blocks),
         );
         // Campfires cooking, composters, lecterns and bells (exclusive: edits
         // chunks), before the circuit sees what they power.
@@ -1002,6 +1013,7 @@ impl GameServer {
                 crate::entity::mob::life::celebrate::tick_celebrations,
                 crate::entity::mob::life::looked_at::tick_looked_at,
                 crate::entity::mob::life::anger::tick_anger,
+                crate::entity::mob::life::suspicion::tick_suspicion,
                 crate::entity::mob::life::teleport::tick_random_teleports,
                 crate::entity::mob::life::pets::refresh_owners,
             )

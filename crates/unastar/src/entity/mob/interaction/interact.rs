@@ -51,6 +51,7 @@ use crate::item::ItemStack;
 use crate::registry::collision::Aabb;
 use crate::server::game::client_packets::permissions::{Ability, may};
 use crate::server::game::types::ItemRegistryResource;
+use crate::server::game::vibration::{GameEvent, Vibration, by_actor, emit};
 use crate::server::game::{send_slot, world_stack};
 
 /// A player uses their held item on `target`. Spectators and dead players
@@ -217,6 +218,12 @@ pub fn use_spawn_egg_on_block(world: &mut World, player: Entity, adjacent: IVec3
     match spawn_mob(world, &actor, feet, yaw, SpawnCause::Spawned) {
         Ok(_) => {
             spawned_mob_event(world, player, &actor);
+            let placed = Vibration {
+                event: GameEvent::EntityPlace,
+                at: feet,
+                source: Some(player),
+            };
+            emit(world, placed, None);
             use_held_item(world, player, None);
         }
         Err(error) => {
@@ -524,6 +531,9 @@ fn authored_interaction(world: &mut World, player: Entity, target: Entity) -> bo
                 -1,
             );
         }
+    }
+    if let Some(event) = row.vibration {
+        by_actor(world, player, event);
     }
     if row.cooldown_ticks > 0 {
         world.entity_mut(target).insert(InteractCooldown {

@@ -163,6 +163,7 @@ fn eat_cake(world: &mut World, player: Entity, pos: IVec3, entry: &BlockEntry, s
     if let Some(mut hunger) = world.get_mut::<Hunger>(player) {
         hunger.eat(CAKE_SLICE_FOOD.0, CAKE_SLICE_FOOD.1);
     }
+    super::vibration::by_actor(world, player, super::vibration::GameEvent::Eat);
     if let Some(eye) = world.get::<Position>(player).map(|position| position.0) {
         crate::entity::mob::net::sound::play_level_sound(
             world,

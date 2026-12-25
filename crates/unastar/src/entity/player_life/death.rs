@@ -54,6 +54,8 @@ use crate::entity::mob::MobKind;
 use crate::entity::mob::combat::{Hit, HurtTimer};
 use crate::entity::mob::components::KnockbackPower;
 use crate::entity::{EntityRandom, PLAYER_EYE_HEIGHT, spawn_item_drop};
+use crate::server::game::sculk::catalyst;
+use crate::server::game::vibration::{GameEvent, by_actor};
 use crate::world::rules::GameRules;
 
 /// What killed a player.
@@ -110,6 +112,7 @@ pub(super) fn die(world: &mut World, player: Entity, cause: DeathCause) {
         *fall = PlayerFall::default();
     }
     super::hurt::send_player_event(world, player, EnumsActorEvent::Death);
+    by_actor(world, player, GameEvent::EntityDie);
 
     let message = death_message(world, player, cause);
     if let Some(session) = world.get::<PlayerSession>(player) {
@@ -304,11 +307,12 @@ fn drop_everything(world: &mut World, player: Entity) {
         };
         match evaluate_num(&expr, &mut ctx) {
             Ok(amount) => {
-                crate::entity::xp_orb::spawn_experience(
-                    world,
-                    feet,
-                    amount.round().max(0.0) as u32,
-                );
+                let amount = amount.round().max(0.0) as u32;
+                // A sculk catalyst near the player takes it.
+                match catalyst::near(world, feet) {
+                    Some(block) => catalyst::feed(world, block, feet, amount),
+                    None => crate::entity::xp_orb::spawn_experience(world, feet, amount),
+                }
             }
             Err(error) => warn!(%error, "Player experience reward cannot be evaluated"),
         }

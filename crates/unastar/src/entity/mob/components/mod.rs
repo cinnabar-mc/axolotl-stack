@@ -75,6 +75,8 @@ pub mod timer_flags;
 pub mod transformation;
 pub mod variant;
 pub mod vex;
+pub mod vibration;
+pub mod warden;
 
 use std::sync::Arc;
 
@@ -203,11 +205,6 @@ pub const ACCEPTED_WITHOUT_BEHAVIOUR: &[(ActorComponent, &str)] = &[
          actors with it that spawn, are never saved",
     ),
     (
-        ActorComponent::GameEventMovementTracking,
-        "emits flap/move/swim game events, which only vibration listeners \
-         (sculk sensors, wardens) consume; vibrations are not implemented",
-    ),
-    (
         ActorComponent::BehaviorDefendVillageTarget,
         "villages are not implemented: no iron golem is created by one, and \
          no village has attackers to defend it from",
@@ -305,7 +302,6 @@ pub fn register_component_kinds(
     leash::register_component_kinds(builder)?;
     inert::<bodies::Balloonable>(builder)?;
     transformation::register_component_kinds(builder)?;
-    inert::<bodies::GameEventMovementTracking>(builder)?;
     inert::<bodies::BehaviorStompTurtleEgg>(builder)?;
     inert::<bodies::BehaviorUseKineticWeapon>(builder)?;
     inert::<bodies::DimensionBound>(builder)?;
@@ -348,6 +344,8 @@ pub fn register_component_kinds(
     looked_at::register_component_kinds(builder)?;
     carry::register_component_kinds(builder)?;
     vex::register_component_kinds(builder)?;
+    vibration::register_component_kinds(builder)?;
+    warden::register_component_kinds(builder)?;
     skip::register_component_kinds(builder)?;
     raid_garden::register_component_kinds(builder)?;
     ram::register_component_kinds(builder)?;

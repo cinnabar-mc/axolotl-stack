@@ -66,8 +66,8 @@ pub struct StayNearNoteBlockGoal {
     pub listen_ticks: u64,
 }
 
-/// `minecraft:vibration_listener`: the mob hears note blocks. Other vibrations
-/// are not implemented.
+/// `minecraft:vibration_listener`: the mob hears what happens around it
+/// (`mob::life::hearing` says what of it).
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
 pub struct VibrationListener;
 

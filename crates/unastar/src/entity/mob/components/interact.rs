@@ -5,7 +5,9 @@ use std::sync::Arc;
 
 use bevy_ecs::prelude::*;
 use thiserror::Error;
-use unastar_data::actor_components::body::{self, CopperEventType, FilterSubject, ParticleType};
+use unastar_data::actor_components::body::{
+    self, CopperEventType, FilterSubject, InteractVibrationType, ParticleType,
+};
 use unastar_rules::filter::Filter;
 
 use super::common::{
@@ -14,6 +16,7 @@ use super::common::{
 };
 use crate::entity::definition::{ComponentError, ComponentKindsBuilder, DefinitionError};
 use crate::entity::mob::constants;
+use crate::server::game::vibration::GameEvent;
 
 /// Why a `minecraft:interact` body cannot be compiled.
 #[derive(Debug, Error)]
@@ -79,6 +82,8 @@ pub struct Interaction {
     pub barter: bool,
     /// The row does nothing this long after an actor hurt the mob.
     pub hurt_ticks: u64,
+    /// What others hear of it.
+    pub(crate) vibration: Option<GameEvent>,
 }
 
 impl Interaction {
@@ -164,8 +169,6 @@ const BODY_ARMOUR_SLOT: &str = "slot.armor.body";
 
 /// Vanilla's interaction rows use only a subset of the published fields;
 /// anything that would need an unimplemented effect rejects the definition.
-/// `vibration` is accepted: nothing listens for vibrations yet, so emitting
-/// one has no observable effect.
 fn compile_interaction(row: &body::InteractionData) -> Result<Interaction, InteractError> {
     if row.barter && !row.admire
         || !row.spawn_entities.is_empty()
@@ -227,6 +230,13 @@ fn compile_interaction(row: &body::InteractionData) -> Result<Interaction, Inter
         barter: row.barter,
         hurt_ticks: (row.cooldown_after_being_attacked.max(0.0) * constants::TICKS_PER_SECOND)
             as u64,
+        vibration: match row.vibration {
+            InteractVibrationType::None => None,
+            InteractVibrationType::EntityAct => Some(GameEvent::EntityAct),
+            InteractVibrationType::EntityDie => Some(GameEvent::EntityDie),
+            InteractVibrationType::EntityInteract => Some(GameEvent::EntityInteract),
+            InteractVibrationType::Shear => Some(GameEvent::Shear),
+        },
     })
 }
 
