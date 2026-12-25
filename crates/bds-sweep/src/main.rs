@@ -915,7 +915,7 @@ fn parse_order(text: &str) -> Option<Order> {
                 count: u8::try_from(values[1]).ok()?,
             }))
         }
-        "close-inventory" | "close-inventory\"" => Some(Order::CloseInventory),
+        word if order_word(word) == "close-inventory" => Some(Order::CloseInventory),
         word if word.starts_with("scenarios") && !word[9..].starts_with(char::is_alphanumeric) => {
             Some(Order::Scenarios)
         }
@@ -3853,6 +3853,11 @@ there"
                 grid: grid.to_vec(),
             }))
         };
+        // The end of the chat line sticks to a one-word order.
+        assert_eq!(
+            parse_order(&tellraw("close-inventory")),
+            Some(Order::CloseInventory)
+        );
         assert_eq!(
             parse_order(&tellraw("craft 512 4 3 0")),
             craft(512, 4, 3, &[Some(0)])

@@ -35,7 +35,7 @@ def enchanting_items(player: str) -> list[dict]:
                  *([f'replaceitem entity {player} slot.hotbar 1 lapis_lazuli {lapis}'] if lapis else [])]
         x, y, z = TABLE
         orders = [(6, f'use-on {x} {y} {z} 3'), (13, f'enchant-put 0 1 {lapis}'), (21, f'enchant {ask}'),
-                  (29, 'close-inventory')]
+                  (29, 'close-inventory ;')]
         items.append({'key': f'enchanting|{key}', 'mob': None, 'at': None, 'player': [2.5, GROUND, 1.7, 180],
                       'ticks': 34, 'report': True,
                       'setup': [f'setblock {x} {y} {z} enchanting_table', *(SHELVES if shelves else [])],
@@ -44,6 +44,7 @@ def enchanting_items(player: str) -> list[dict]:
                       'cleanup': [f'fill 0 {GROUND} -2 4 {GROUND + 1} 1 air', f'clear {player}',
                                   f'gamemode creative {player}']})
 
+    # The word after `close-inventory` keeps the end of the chat line off it.
     for n in range(3):
         for offer in range(3):
             price = offer + 1
