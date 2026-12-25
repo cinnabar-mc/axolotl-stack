@@ -789,13 +789,13 @@ pub(crate) fn players_seeing(world: &World, player: Entity) -> Vec<Entity> {
         .collect()
 }
 
+/// The longest swing source that is relayed (ours); the protocol's own have up
+/// to nine letters.
+const MAX_SWING_SOURCE_BYTES: usize = 64;
+
 /// Relay a player's arm swing (`Animate` with the swing action) to the
 /// players around them and raise the `on-player-swing` plugin event.
 ///
-/// The longest swing source that is relayed (ours); BDS's own have six to
-/// eight letters.
-const MAX_SWING_SOURCE_BYTES: usize = 64;
-
 /// The client sends `Animate(Swing)` for its own swings; the server forwards
 /// it to the other players that can see the swinger. Packets for another actor,
 /// with a non-swing action or an endless source are ignored: clients do not
