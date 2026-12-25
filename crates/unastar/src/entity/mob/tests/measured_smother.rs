@@ -5,7 +5,6 @@
 
 use std::collections::BTreeMap;
 
-use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
 
 use super::facets::{Arena, SURFACE, block, floor};
