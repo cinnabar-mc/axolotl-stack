@@ -630,3 +630,12 @@ projectile, nobody). `ActorEvent` `Hurt` comes in the tick of the blast, the hea
 | 14.9, 19.5, 45.8 | nothing, no `Hurt` |
 
 "About", because the health before the blow is known from the boss bar only, to a whole point.
+
+## Q21: the perched dragon in reach of a player (`perch`)
+
+- **Arrows do nothing to it while it perches.** Fifteen at full draw from 23 blocks, three each at both its ends, its middle and its wings: `bow.hit`, the arrow
+  bounces off, no `Hurt` and no change of health (200 to the end), the head included.
+- **With a player near it breathes four times in one landing**, then flies: `ActorEvent` `Puke` four times, 2 ticks apart, the cloud 9 ticks after the first of them; it is gone
+  after 202 ticks; 16 ticks later `mob.warning` and `mad` again, `Puke` 40 ticks after those. From one breath to the next 267 ticks (three such landings: 1119, 1386, 1653,
+  1920 and so on). Every cloud of a landing is in the same place, on the ground, 8 blocks before the dragon.
+- Landings without anybody near alternated with these; there it shot no arrow back and took off after 102 ticks as above.
