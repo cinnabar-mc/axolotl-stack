@@ -106,7 +106,7 @@ pub fn pickup_items(
             &RuntimeId,
             Option<&ActorViewers>,
         ),
-        With<DroppedItem>,
+        (With<DroppedItem>, Without<crate::entity::births::Newborn>),
     >,
     mut players: Query<
         (

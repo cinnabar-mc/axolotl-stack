@@ -245,13 +245,16 @@ fn steer(at: DVec3, velocity: DVec3, goal: DVec3) -> DVec3 {
 #[allow(clippy::type_complexity)]
 pub fn tick_eyes(
     world: &mut World,
-    eyes: &mut QueryState<(
-        Entity,
-        &ThrownEye,
-        &ProjectileFlight,
-        &mut Position,
-        &mut Velocity,
-    )>,
+    eyes: &mut QueryState<
+        (
+            Entity,
+            &ThrownEye,
+            &ProjectileFlight,
+            &mut Position,
+            &mut Velocity,
+        ),
+        Without<crate::entity::births::Newborn>,
+    >,
     asking: &mut QueryState<&mut ThrownEye>,
     mut over: Local<Vec<(Entity, DVec3)>>,
 ) {

@@ -179,13 +179,8 @@ fn close(a: DVec3, b: DVec3) -> bool {
 /// the potion-splash level event in the default potion colour at the floor
 /// top sixteen ticks after its AddActor, orbs worth 3 to 10 at the same
 /// point, and `glass` there one tick later attributed to no actor.
-///
-/// Measured difference kept: BDS sends the bottle's AddActor and its
-/// RemoveActor (and the orbs' AddActor) one tick after they happen, this
-/// server on the tick itself, so here `disappeared` arrives one batch after
-/// the AddActor instead of in the same batch, and the removal and the orbs
-/// in the splash event's batch instead of the next one. Counted from the
-/// summon and the hit, both servers send every packet on the same tick.
+/// Every packet comes in the batch BDS sends it in: `disappeared` with the
+/// AddActor, the removal and the orbs, where the bottle broke, with `glass`.
 #[test]
 fn an_xp_bottle_breaks_into_orbs_like_the_native_bottles() {
     let fixture = fixture();
@@ -241,11 +236,7 @@ fn an_xp_bottle_breaks_into_orbs_like_the_native_bottles() {
     let disappeared = sound_at("disappeared");
     assert_eq!(disappeared.len(), 1);
     let (tick, (_, position, identifier, id, data)) = disappeared[0];
-    assert_eq!(
-        tick,
-        batch(&row["disappeared"]["batch"]) + 1,
-        "one batch late"
-    );
+    assert_eq!(tick, batch(&row["disappeared"]["batch"]));
     assert!(close(*position, at + DVec3::Y * above(&row["disappeared"])));
     assert_eq!(
         identifier,
@@ -287,7 +278,8 @@ fn an_xp_bottle_breaks_into_orbs_like_the_native_bottles() {
     assert_eq!(i64::from(*event_id), event["event_id"].as_i64().unwrap());
     assert_eq!(i64::from(*data), event["data"].as_i64().unwrap());
     assert!(close(*position, at + DVec3::Y * above(event)), "{position}");
-    assert!(ticks[hit_tick as usize].removed, "removed on the hit tick");
+    let removed = ticks.iter().position(|seen| seen.removed);
+    assert_eq!(removed.map(|at| at as u64), row["removed_batch"].as_u64());
 
     let glass = sound_at("glass");
     assert_eq!(glass.len(), 1);
@@ -306,10 +298,8 @@ fn an_xp_bottle_breaks_into_orbs_like_the_native_bottles() {
     assert_eq!(*id, row["glass"]["unique_id"].as_i64().unwrap());
     assert_eq!(i64::from(*data), row["glass"]["data"].as_i64().unwrap());
 
-    // The orbs go out with the removal, at the hit point moved by their
-    // first tick of flight (BDS sends them a tick later, unmoved, at
-    // `orb_y_above_floor`).
-    let orbs = &ticks[hit_tick as usize].orbs;
+    // The orbs go out with the removal, at the hit point.
+    let orbs = &ticks[batch(&row["orb_batch"]) as usize].orbs;
     let total: i32 = orbs.iter().map(|(_, value)| value).sum();
     assert!((3..=10).contains(&total), "{total}");
     let mut values: Vec<u32> = orbs.iter().map(|(_, v)| *v as u32).collect();
@@ -317,13 +307,9 @@ fn an_xp_bottle_breaks_into_orbs_like_the_native_bottles() {
     let mut split: Vec<u32> = crate::entity::xp_orb::orb_values(total as u32).collect();
     split.sort_unstable();
     assert_eq!(values, split);
-    assert_eq!(row["orb_y_above_floor"].as_f64(), Some(0.0));
+    let burst = at + DVec3::Y * row["orb_y_above_floor"].as_f64().unwrap();
     for (position, _) in orbs {
-        let moved = *position - at;
-        assert!(
-            moved.x.abs() < 0.2 && moved.z.abs() < 0.2 && (0.0..0.4).contains(&moved.y),
-            "{moved}"
-        );
+        assert!(close(*position, burst), "{position}");
     }
     assert_eq!(
         ticks.iter().map(|seen| seen.orbs.len()).sum::<usize>(),

@@ -46,6 +46,7 @@ use super::neighbours::Neighbours;
 use super::segment_entry;
 use crate::ecs::resources::TickCounter;
 use crate::entity::EntityRandom;
+use crate::entity::births::Newborn;
 use crate::entity::components::{
     GameMode, Health, OnGround, PhysicsBody, Player, PlayerInput, PlayerState, Position, Rotation,
     RuntimeEntityId, Velocity,
@@ -506,7 +507,7 @@ struct Targets<'a, 'w> {
 /// time is over.
 pub fn tick_rockets(
     world: &mut World,
-    rockets: &mut QueryState<(Entity, &Rocket, &ProjectileFlight)>,
+    rockets: &mut QueryState<(Entity, &Rocket, &ProjectileFlight), Without<Newborn>>,
     living: &mut QueryState<Meets, Living>,
     mut scratch: Local<Scratch>,
 ) {

@@ -758,6 +758,20 @@ impl GameServer {
         ecs.world_mut()
             .init_resource::<crate::entity::mob::village::settlement::Villages>();
         register_chunk_systems(ecs.schedule_mut());
+        // Who came and who went in the last tick, before anything happens in this one.
+        ecs.world_mut()
+            .init_resource::<crate::entity::births::Departures>();
+        ecs.schedule_mut().add_systems(
+            (
+                crate::entity::mob::net::network::announce_mobs,
+                crate::server::broadcast::announce_actors,
+                crate::entity::mob::net::sound::flush_synced_sounds,
+                crate::entity::births::tell_departures,
+                crate::entity::births::begin_lives,
+            )
+                .chain()
+                .before(PacketApplySet),
+        );
         // What players stand on beside blocks, once for all inputs of the tick.
         ecs.world_mut()
             .init_resource::<crate::entity::solid::Solids>();
@@ -1005,6 +1019,12 @@ impl GameServer {
         // Whoever stands on turtle eggs may break one.
         ecs.schedule_mut()
             .add_systems(eggs::tread.in_set(PhysicsSet).after(tick_physics));
+        // Hoppers think after their move: one turns in the tick it lands.
+        ecs.schedule_mut().add_systems(
+            crate::entity::mob::ai::tick_hopper_ai
+                .in_set(PhysicsSet)
+                .after(tick_physics),
+        );
         // The slime classes report leaving the ground and landing.
         ecs.schedule_mut().add_systems(
             crate::entity::mob::ai::hop::report_ground_changes
@@ -1566,7 +1586,6 @@ impl GameServer {
                 appearance::skin::change_skins,
                 appearance::equipment::sync_player_equipment,
                 appearance::equipment::show_reported_hands,
-                exchange::fade_afterimages,
                 crate::server::player_view::sync_player_viewers,
                 locator::sync_locator_bars,
                 broadcast_block_updates,
@@ -1575,7 +1594,6 @@ impl GameServer {
                 sync_actor_viewers,
                 crate::entity::mob::leash::knot::sync_knot_viewers,
                 crate::entity::painting::sync_viewers,
-                crate::entity::mob::net::sound::flush_synced_sounds,
                 crate::entity::mob::derive::sync_mob_health,
                 crate::entity::mob::net::network::sync_mob_viewers,
                 crate::entity::mob::boss::bar::sync_boss_bars,

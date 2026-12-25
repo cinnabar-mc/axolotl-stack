@@ -527,7 +527,10 @@ fn add_packet(runtime_id: i64, painting: &Painting) -> AddPaintingPacket {
 /// its send range.
 pub fn sync_viewers(
     sessions: Query<(Entity, &PlayerSession, Option<&Position>)>,
-    mut paintings: Query<(&RuntimeId, &Position, &Painting, &mut ActorViewers)>,
+    mut paintings: Query<
+        (&RuntimeId, &Position, &Painting, &mut ActorViewers),
+        Without<crate::entity::births::Newborn>,
+    >,
 ) {
     if paintings.is_empty() {
         return;

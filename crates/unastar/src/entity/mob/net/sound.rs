@@ -106,11 +106,12 @@ fn level_sound_packet(
 /// the next tick, before that tick's actor data. Measured: BDS 1.26.51
 /// sends `mob.warning` one batch after the `TARGET` actor data that caused
 /// it, an angry zoglin's `angry` one batch after its `ANGRY` flag, a
-/// projectile's `reappeared` one batch after its cleared `INVISIBLE` flag
-/// and an xp bottle's `glass` one batch after the splash level event of the
-/// same hit.
+/// projectile's `reappeared` one batch after its cleared `INVISIBLE` flag,
+/// an xp bottle's `glass` one batch after the splash level event of the same
+/// hit, `explode` one after the explosion's particles, and `throw` or a shot's
+/// sounds in the batch that announces what flies (`entity::births`).
 #[derive(Resource, Default)]
-pub struct SyncedSounds(Vec<(u64, DVec3, McpePacket)>);
+pub struct SyncedSounds(Vec<(DVec3, McpePacket)>);
 
 /// Queue [`play_level_sound`]'s packet for the next tick (see
 /// [`SyncedSounds`]).
@@ -122,11 +123,10 @@ pub fn queue_synced_sound(
     data: i32,
 ) {
     let packet = level_sound_packet(world, source, position, sound, data);
-    let due = world.resource::<crate::ecs::TickCounter>().current + 1;
     world
         .get_resource_or_init::<SyncedSounds>()
         .0
-        .push((due, position, packet));
+        .push((position, packet));
 }
 
 /// Move the queued sounds `source` made to `position`: a projectile placed
@@ -139,7 +139,7 @@ pub fn move_synced_sounds(world: &mut World, source: Entity, position: DVec3) {
     let Some(mut queue) = world.get_resource_mut::<SyncedSounds>() else {
         return;
     };
-    for (_, at, packet) in &mut queue.0 {
+    for (at, packet) in &mut queue.0 {
         if let McpePacket {
             data: McpePacketData::LevelSoundEventPacket(sound),
             ..
@@ -158,7 +158,7 @@ pub(crate) fn forget_synced_sounds(world: &mut World, source: Entity) {
         return;
     };
     if let Some(mut queue) = world.get_resource_mut::<SyncedSounds>() {
-        queue.0.retain(|(_, _, packet)| {
+        queue.0.retain(|(_, packet)| {
             !matches!(
                 &packet.data,
                 McpePacketData::LevelSoundEventPacket(sound) if sound.actor_unique_id == unique_id
@@ -167,8 +167,8 @@ pub(crate) fn forget_synced_sounds(world: &mut World, source: Entity) {
     }
 }
 
-/// System (`NetworkSendSet`, before actor data): send the queued sounds
-/// that are due.
+/// System (first in the tick, after new actors were announced): send the
+/// sounds queued since the last tick began.
 pub fn flush_synced_sounds(world: &mut World) {
     let Some(mut queue) = world.get_resource_mut::<SyncedSounds>() else {
         return;
@@ -176,16 +176,9 @@ pub fn flush_synced_sounds(world: &mut World) {
     if queue.0.is_empty() {
         return;
     }
-    let mut queued = std::mem::take(&mut queue.0);
-    let now = world.resource::<crate::ecs::TickCounter>().current;
-    queued.retain(|(due, position, packet)| {
-        if *due > now {
-            return true;
-        }
-        send_to_viewers(world, *position, packet);
-        false
-    });
-    world.resource_mut::<SyncedSounds>().0.append(&mut queued);
+    for (position, packet) in std::mem::take(&mut queue.0) {
+        send_to_viewers(world, position, &packet);
+    }
 }
 
 /// Broadcast `LevelEvent(event_id, data)` at `position`.

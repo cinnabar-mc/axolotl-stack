@@ -434,6 +434,8 @@ fn a_rocket_pushes_a_glide_without_corrections() {
     assert_eq!(held(&mut h), 1);
     let life = glider.boost;
     assert!((10..=21).contains(&life), "{life}");
+    // It is announced a tick after the use, and its life counts from there.
+    let sent = glider.input(&mut h, Vec::new());
     let launched = &added(&sent, ROCKET)[0];
     let row = |id| {
         let row = launched.actor_data.data.iter().find(|row| row.id == id);

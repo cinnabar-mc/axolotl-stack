@@ -172,6 +172,13 @@ fn sound(world: &World, player: Entity, name: &str) {
     }
 }
 
+/// The sound of `player` letting something fly: heard with it, a tick later.
+fn shot_sound(world: &mut World, player: Entity, name: &str) {
+    if let Some(at) = super::swing_sound_at(world, player) {
+        crate::entity::mob::net::sound::queue_synced_sound(world, Some(player), at, name, -1);
+    }
+}
+
 /// The arrow a crossbow holds, if loaded.
 pub(crate) fn charged(stack: &ItemStack) -> bool {
     item_tag(stack).is_some_and(|tag| tag.0.contains_key(CHARGED_ITEM))
@@ -289,7 +296,7 @@ pub fn release_drawn(
         Drawn::Bow => shoot_bow(world, player, slot, stack, ticks),
         Drawn::Trident => {
             if let Some(name) = trident::release(world, player, slot, stack, ticks) {
-                sound(world, player, name);
+                shot_sound(world, player, name);
             }
         }
         Drawn::Crossbow => {}
@@ -359,7 +366,7 @@ fn shoot_bow(world: &mut World, player: Entity, slot: u8, stack: &ItemStack, tic
     }
     let _ = slot;
     wear_held(world, player, 1);
-    sound(world, player, "bow");
+    shot_sound(world, player, "bow");
 }
 
 /// Ticks `crossbow` takes to load: [`CROSSBOW_LOAD_TICKS`] less Quick
@@ -471,7 +478,7 @@ fn fire_rocket(
     }
     set_slot(world, player, slot, with_charge(crossbow, None));
     wear_held(world, player, ROCKET_WEAR * flown as i32);
-    sound(world, player, "crossbow.shoot");
+    shot_sound(world, player, "crossbow.shoot");
 }
 
 fn fire_crossbow(world: &mut World, player: Entity, slot: u8, stack: &ItemStack) {
@@ -510,7 +517,7 @@ fn fire_crossbow(world: &mut World, player: Entity, slot: u8, stack: &ItemStack)
     }
     set_slot(world, player, slot, with_charge(stack, None));
     wear_held(world, player, yaws.len() as i32);
-    sound(world, player, "crossbow.shoot");
+    shot_sound(world, player, "crossbow.shoot");
 }
 
 /// What `tick_using` does for a drawn item each tick.

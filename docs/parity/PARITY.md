@@ -14,9 +14,9 @@ Each domain's first line is its headline: the rows its family table, gap list an
 
 | Domain | Rows | Missing | Partial | Done | Verified | N/A | Done+verified | Checked | Checked % |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| [Entities](#entities): actor rows (summon and replication) | 137 | 0 | 2 | 61 | 70 | 4 | 98.5% | 70 | 52.6% |
-| Entities: behaviour sub-rows (components, spawn rules) | 4082 | 0 | 8 | 2875 | 1054 | 145 | 99.8% | 1054 | 26.8% |
-| [Blocks](#blocks) | 1477 | 0 | 3 | 582 | 725 | 167 | 99.8% | 725 | 55.3% |
+| [Entities](#entities): actor rows (summon and replication) | 137 | 0 | 2 | 60 | 71 | 4 | 98.5% | 71 | 53.4% |
+| Entities: behaviour sub-rows (components, spawn rules) | 4082 | 0 | 8 | 2857 | 1072 | 145 | 99.8% | 1072 | 27.2% |
+| [Blocks](#blocks) | 1477 | 0 | 3 | 567 | 740 | 167 | 99.8% | 740 | 56.5% |
 | [Items](#items): behaviour sub-rows (food, durability, placement, ...) | 2347 | 0 | 0 | 453 | 1718 | 176 | 100.0% | 1943 | 89.5% |
 | Items: registered (exists in the registry, no behaviour) | 2076 | 0 | 0 | 419 | 1657 | 0 | 100.0% | 2069 | 99.7% |
 | [Commands](#commands) | 82 | 0 | 3 | 40 | 38 | 1 | 96.3% | 38 | 46.9% |
@@ -116,7 +116,7 @@ One row per vanilla actor (`minecraft:cow`): it can be spawned/summoned and is r
 | aquatic | 8 | 0 | 0 | 8 | 0 | 0 | 100.0% | 0 | 0.0% |
 | boss | 2 | 0 | 0 | 2 | 0 | 0 | 100.0% | 0 | 0.0% |
 | built_in | 9 | 0 | 0 | 3 | 3 | 3 | 100.0% | 3 | 50.0% |
-| hostile | 38 | 0 | 0 | 9 | 29 | 0 | 100.0% | 29 | 76.3% |
+| hostile | 38 | 0 | 0 | 8 | 30 | 0 | 100.0% | 30 | 78.9% |
 | object | 18 | 0 | 1 | 14 | 2 | 1 | 94.1% | 2 | 11.8% |
 | passive | 39 | 0 | 0 | 9 | 30 | 0 | 100.0% | 30 | 76.9% |
 | player | 1 | 0 | 0 | 1 | 0 | 0 | 100.0% | 0 | 0.0% |
@@ -1091,7 +1091,7 @@ One row per vanilla block: it can exist in the world, be placed and broken with 
 | signs | 39 | 0 | 0 | 23 | 16 | 0 | 100.0% | 16 | 41.0% |
 | slabs | 202 | 0 | 0 | 44 | 158 | 0 | 100.0% | 158 | 78.2% |
 | stairs | 97 | 0 | 0 | 4 | 93 | 0 | 100.0% | 93 | 95.9% |
-| surface_dynamic | 62 | 0 | 0 | 60 | 2 | 0 | 100.0% | 2 | 3.2% |
+| surface_dynamic | 62 | 0 | 0 | 45 | 17 | 0 | 100.0% | 17 | 27.4% |
 | technical | 31 | 0 | 3 | 27 | 0 | 1 | 90.0% | 0 | 0.0% |
 | trapdoors | 22 | 0 | 0 | 4 | 18 | 0 | 100.0% | 18 | 81.8% |
 | walls | 32 | 0 | 0 | 0 | 32 | 0 | 100.0% | 32 | 100.0% |

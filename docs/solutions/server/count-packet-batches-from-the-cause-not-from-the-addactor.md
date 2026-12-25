@@ -15,7 +15,8 @@ the AddActor's batch (ours a batch later), and the orbs and the RemoveActor one 
 splash level event (ours in the same batch). Read from the cause instead, both servers agree:
 the summon's CommandOutput arrives one batch before BDS's AddActor, so BDS creates the actor on
 the summon tick but sends its AddActor (and, likewise, a removal or a new actor spawned by a hit)
-on the next tick. This server sends AddActor and RemoveActor on the tick of the change.
+on the next tick. This server did both on the tick of the change until 2026-12-25; since then
+`entity::births` does as BDS.
 
 ## What we learned
 
@@ -25,7 +26,7 @@ on the next tick. This server sends AddActor and RemoveActor on the tick of the 
 - BDS sends an actor's synchronised sounds (`mob.warning`, an angry sound, `disappeared` /
   `reappeared`) and a projectile's hit sound one tick after the change that caused them, while
   level events (the splash event 2002) go out on the tick itself. Our `SyncedSounds` queue
-  reproduces the sound delay; the AddActor/RemoveActor delay is not reproduced.
+  reproduces the sound delay, `entity::births` the AddActor/RemoveActor delay.
 - Projectile hit effects happen at the point where the flight segment meets the block or actor
   (the splash, the orbs and the hit sound are all at the floor top), not at the projectile's
   position at the start of the tick.
@@ -36,5 +37,5 @@ on the next tick. This server sends AddActor and RemoveActor on the tick of the 
 ## Where it lives
 
 `crates/unastar/src/entity/mob/testdata/bds-1.26.51-xp-bottles.json` (the digest, with batch
-offsets), `crates/unastar/src/entity/mob/tests/projectiles.rs` (the replay and the documented
-one-batch differences), `crates/unastar/src/entity/mob/net/sound.rs` (`SyncedSounds`).
+offsets), `crates/unastar/src/entity/mob/tests/projectiles.rs` (the replay), `crates/unastar/src/entity/births.rs`,
+`crates/unastar/src/entity/mob/net/sound.rs` (`SyncedSounds`).

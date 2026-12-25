@@ -254,6 +254,68 @@ fn the_young_are_as_small_as_bds_says() {
     settle(found, "born with");
 }
 
+/// `movement` and `health` of what `minecraft:entity_born` brings, for every kind
+/// whose young BDS gives another value than its grown ones.
+#[test]
+fn the_young_are_as_fast_and_as_healthy_as_bds_says() {
+    let mut a = floor(303, Difficulty::Normal, GameMode::Creative);
+    let mut found = Vec::new();
+    let mut compared = Vec::new();
+    for (kind, how) in &census().mobs {
+        let Some(born) = how.get("born") else {
+            continue;
+        };
+        let (movement, health) = (number(born.get("movement")), number(born.get("health")));
+        if movement.is_none() && health.is_none() {
+            continue;
+        }
+        // `/summon` turns the old name into this.
+        let kind = match kind.as_str() {
+            "zombie_villager" => "zombie_villager_v2",
+            kind => kind,
+        };
+        let world = a.world();
+        let feet = DVec3::new(0.5, SURFACE, 0.5);
+        let mob = spawn_mob(
+            world,
+            &format!("minecraft:{kind}"),
+            feet,
+            0.0,
+            SpawnCause::Born,
+        )
+        .unwrap_or_else(|error| panic!("{kind}: {error}"));
+        apply_pending_definitions(world);
+        let speed = world
+            .get::<MovementConfig>(mob)
+            .map(|movement| f64::from(movement.value));
+        let most = world.get::<Health>(mob).map(|health| f64::from(health.max));
+        for (what, ours, bds) in [("movement", speed, movement), ("health", most, health)] {
+            let Some(bds) = bds else { continue };
+            if ours.is_none_or(|ours| (ours - bds).abs() > 1e-4) {
+                found.push(format!("{kind}: young with {what} {ours:?}, BDS {bds}"));
+            }
+            compared.push(format!("{kind} {what}"));
+        }
+        despawn_mobs(&mut a);
+    }
+    for row in [
+        "drowned movement",
+        "happy_ghast movement",
+        "hoglin movement",
+        "husk movement",
+        "piglin movement",
+        "sulfur_cube health",
+        "sulfur_cube movement",
+        "zombie_villager_v2 movement",
+    ] {
+        assert!(
+            compared.iter().any(|done| done == row),
+            "{row}: not compared"
+        );
+    }
+    settle(found, "young with");
+}
+
 /// Gravity and drag: a mob without its AI, let go 20 blocks up, is where BDS's
 /// is on every tick until it lands (`physics`).
 #[test]

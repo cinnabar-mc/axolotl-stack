@@ -427,6 +427,8 @@ fn bds_a_fence_takes_the_led_cow_and_its_knot_goes_with_it() {
     // The click ties the cow to a new knot. The second lead stays.
     send(&mut h, 410, None);
     h.tick();
+    // The knot is announced a tick after the click.
+    h.tick();
     let packets = h.drain();
     let knot = holder(&mut h, cow).unwrap();
     let knot_id = unique(h.world(), knot);
@@ -476,6 +478,8 @@ fn bds_a_fence_takes_the_led_cow_and_its_knot_goes_with_it() {
     let dropped = dropped_leads(&mut h);
     assert_eq!(dropped.len(), 1);
     assert!(dropped[0].distance(at) < 1.0e-3, "{} at {at}", dropped[0]);
+    h.tick();
+    // The knot goes from the clients a tick after its fence.
     h.tick();
     let packets = h.drain();
     let McpePacketData::ActorEventPacket(mut bds) = recorded(617) else {

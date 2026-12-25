@@ -4,21 +4,21 @@ use bevy_ecs::lifecycle::HookContext;
 use bevy_ecs::prelude::*;
 use bevy_ecs::world::DeferredWorld;
 use glam::DVec3;
-use jolyne::valentine::types::ActorUniqueId;
-use jolyne::valentine::{McpePacket, RemoveActorPacket};
 
-use super::{PlayerSession, RuntimeEntityId, RuntimeId};
+use super::{RuntimeEntityId, RuntimeId};
+use crate::entity::births;
 
 /// Players that currently have this actor spawned on their client, plus the
 /// last state sent to them.
 ///
 /// The viewer systems (`server::broadcast::sync_actor_viewers`,
 /// `mob::net::network::sync_mob_viewers`, `server::player_view`) add and
-/// remove viewers by the send range (`entity::send_range`). Removing the
-/// component (or despawning the entity) sends `RemoveActor` to every
-/// remaining viewer.
+/// remove viewers by the send range (`entity::send_range`). Adding the
+/// component makes the actor a newborn, which clients are told of at the start
+/// of the next tick; removing it (or despawning the entity) sends `RemoveActor`
+/// to every remaining viewer then (`entity::births`).
 #[derive(Component, Debug, Default, Clone)]
-#[component(on_remove = actor_viewers_on_remove)]
+#[component(on_add = births::came, on_remove = actor_viewers_on_remove)]
 pub struct ActorViewers {
     pub viewers: Vec<Entity>,
     /// Viewers that went out of range this tick; they get `RemoveActor`
@@ -32,7 +32,7 @@ pub struct ActorViewers {
     pub last_stack_size: u8,
 }
 
-fn actor_viewers_on_remove(world: DeferredWorld<'_>, context: HookContext) {
+fn actor_viewers_on_remove(mut world: DeferredWorld<'_>, context: HookContext) {
     let entity = context.entity;
     let Some(viewers) = world.get::<ActorViewers>(entity) else {
         return;
@@ -45,14 +45,6 @@ fn actor_viewers_on_remove(world: DeferredWorld<'_>, context: HookContext) {
     else {
         return;
     };
-    let packet = RemoveActorPacket {
-        target_actor_id: ActorUniqueId {
-            actor_unique_id: unique_id,
-        },
-    };
-    for viewer in &viewers.viewers {
-        if let Some(session) = world.get::<PlayerSession>(*viewer) {
-            let _ = session.send(McpePacket::from(packet.clone()));
-        }
-    }
+    let viewers = viewers.viewers.clone();
+    births::went(&mut world, unique_id, viewers);
 }

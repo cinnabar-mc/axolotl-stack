@@ -268,8 +268,9 @@ pub fn broadcast_block_updates(
 // Non-player actor visibility (items, falling blocks)
 // =============================================================================
 
+use crate::entity::births::Newborn;
 use crate::entity::components::{
-    ActorViewers, Caught, FallingBlock, ItemEntityStack, ItemOwner, OnGround, PhysicsBody,
+    ActorViewers, Caught, FallingBlock, ItemEntityStack, ItemOwner, Mob, OnGround, PhysicsBody,
     RuntimeId, Velocity,
 };
 use crate::server::game::types::ItemRegistryResource;
@@ -384,44 +385,73 @@ fn actor_spawn_packet(
 /// partial pickup changed an item's count. Experience orbs move like mobs
 /// instead (`MoveActorDelta` at their bandwidth cadence:
 /// `mob::net::network::replicate_movement`).
-#[allow(clippy::type_complexity)]
 pub fn sync_actor_viewers(
-    sessions: Query<(Entity, &PlayerSession, Option<&Position>)>,
+    sessions: Sessions,
     items: Res<ItemRegistryResource>,
     config: Res<crate::server::game::types::ServerConfigResource>,
     tick: Res<crate::ecs::resources::TickCounter>,
-    mut actors: Query<
-        (
-            &RuntimeId,
-            &Position,
-            &Velocity,
-            &OnGround,
-            &PhysicsBody,
-            &mut ActorViewers,
-            Option<&ItemEntityStack>,
-            (Option<&ItemOwner>, Has<Caught>),
-            Option<&FallingBlock>,
-            Option<(
-                &crate::entity::xp_orb::XpOrb,
-                &crate::entity::components::Rotation,
-                &mut crate::entity::mob::net::network::MobNetState,
-                Option<&crate::entity::mob::components::BandwidthOptimization>,
-            )>,
-            // One of the two, not any actor with a rotation and actor data: vehicles and
-            // projectiles have those as well, and are sent as what they are.
-            Option<(
-                AnyOf<(
-                    &crate::entity::evocation_fang::EvocationFang,
-                    &crate::entity::guardian_ghost::GuardianGhost,
-                )>,
-                &crate::entity::components::Rotation,
-                &crate::entity::EntityMetadata,
-            )>,
-        ),
-        // Mobs replicate through `entity::mob::net::network::sync_mob_viewers`.
-        Without<crate::entity::components::Mob>,
-    >,
+    actors: Query<LooseActor, (Without<Mob>, Without<Newborn>)>,
 ) {
+    sync_loose_actors(&sessions, &items, &config, tick.current, actors, false);
+}
+
+/// System (first in the tick): show the actors made in the last tick, as they
+/// were made (`entity::births`).
+pub fn announce_actors(
+    sessions: Sessions,
+    items: Res<ItemRegistryResource>,
+    config: Res<crate::server::game::types::ServerConfigResource>,
+    tick: Res<crate::ecs::resources::TickCounter>,
+    actors: Query<LooseActor, (Without<Mob>, With<Newborn>)>,
+) {
+    sync_loose_actors(&sessions, &items, &config, tick.current, actors, true);
+}
+
+type Sessions<'w, 's> = Query<'w, 's, (Entity, &'static PlayerSession, Option<&'static Position>)>;
+
+/// An actor that is not a mob. Mobs replicate through
+/// `entity::mob::net::network::sync_mob_viewers`.
+type LooseActor = (
+    &'static RuntimeId,
+    &'static Position,
+    &'static Velocity,
+    &'static OnGround,
+    &'static PhysicsBody,
+    &'static mut ActorViewers,
+    Option<&'static ItemEntityStack>,
+    (Option<&'static ItemOwner>, Has<Caught>),
+    Option<&'static FallingBlock>,
+    Option<(
+        &'static crate::entity::xp_orb::XpOrb,
+        &'static crate::entity::components::Rotation,
+        &'static mut crate::entity::mob::net::network::MobNetState,
+        Option<&'static crate::entity::mob::components::BandwidthOptimization>,
+    )>,
+    // One of the two, not any actor with a rotation and actor data: vehicles and
+    // projectiles have those as well, and are sent as what they are.
+    Option<(
+        AnyOf<(
+            &'static crate::entity::evocation_fang::EvocationFang,
+            &'static crate::entity::guardian_ghost::GuardianGhost,
+        )>,
+        &'static crate::entity::components::Rotation,
+        &'static crate::entity::EntityMetadata,
+    )>,
+);
+
+/// [`sync_actor_viewers`], or [`announce_actors`] for the `newborn`, who have
+/// not moved yet.
+fn sync_loose_actors<F: bevy_ecs::query::QueryFilter>(
+    sessions: &Sessions,
+    items: &ItemRegistryResource,
+    config: &crate::server::game::types::ServerConfigResource,
+    now: u64,
+    mut actors: Query<LooseActor, F>,
+    newborn: bool,
+) {
+    if actors.is_empty() {
+        return;
+    }
     use crate::entity::mob::net::network::{Movement, replicate_movement};
     use crate::entity::send_range::{Candidates, ViewerChanges};
     let candidates = Candidates::new(
@@ -491,6 +521,9 @@ pub fn sync_actor_viewers(
                     }
                 }
             }
+            if newborn {
+                continue;
+            }
             net.end_spawn_tick();
             replicate_movement(
                 &mut net,
@@ -503,7 +536,7 @@ pub fn sync_actor_viewers(
                 ),
                 bandwidth,
                 &movers,
-                tick.current,
+                now,
                 eye,
                 send,
             );

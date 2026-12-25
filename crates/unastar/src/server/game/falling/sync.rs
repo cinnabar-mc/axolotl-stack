@@ -72,8 +72,9 @@ pub(super) fn land(world: &mut World, pos: IVec3, state: u32, actor: Entity) {
     leave_landed(world, actor);
 }
 
-/// Ticks clients keep the actor of a block that landed.
-const LANDED_TICKS: u64 = 3;
+/// Ticks a block that landed stays an actor. Its clients keep it one more, as
+/// they hear of its going a tick late: three on BDS.
+const LANDED_TICKS: u64 = 2;
 
 /// A falling block that is a block again: only its clients still have it, until
 /// this tick.
@@ -189,17 +190,19 @@ mod tests {
     }
 
     /// A dragon egg starts to fall and lands as on BDS: both updates name the
-    /// actor, the start before its `AddActor`; no other update shows the
+    /// actor, the start a tick before its `AddActor`; no other update shows the
     /// block, nothing sounds, and the actor goes three ticks after the landing.
     #[test]
     fn a_block_that_falls_and_lands_names_its_actor_as_bds_does() {
         let recorded = recording();
         let (mut world, mut rx) = watched();
+        world.init_resource::<crate::entity::births::Departures>();
         set_block(&mut world, IVec3::new(8, 63, 8), dragon_egg(), false);
         while rx.try_recv().is_ok() {}
 
         let sent: Vec<(usize, McpePacketData)> = (0..60)
             .flat_map(|at| {
+                crate::entity::births::begin_tick(&mut world);
                 tick(&mut world, &mut rx)
                     .into_iter()
                     .map(move |packet| (at, packet))
@@ -226,7 +229,7 @@ mod tests {
         else {
             panic!("{sent:?}");
         };
-        assert_eq!(started, added);
+        assert_eq!(started + 1, *added);
         assert_eq!(removed - landed, 3);
         for (ours, recorded, y) in [(start, &recorded.start, 63), (land, &recorded.land, 61)] {
             let mut bds: UpdateBlockSyncedPacket = decode(recorded);

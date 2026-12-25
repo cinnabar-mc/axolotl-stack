@@ -218,9 +218,13 @@ pub(crate) fn add_actor_packet(
 
 /// System (`NetworkSendSet`, before the mobs' actor data, which names the
 /// knot): keep every knot spawned on the clients in its send range.
+#[allow(clippy::type_complexity)]
 pub fn sync_knot_viewers(
     sessions: Query<(Entity, &PlayerSession, Option<&Position>)>,
-    mut knots: Query<(&RuntimeId, &Position, &EntityMetadata, &mut ActorViewers), With<LeashKnot>>,
+    mut knots: Query<
+        (&RuntimeId, &Position, &EntityMetadata, &mut ActorViewers),
+        (With<LeashKnot>, Without<crate::entity::births::Newborn>),
+    >,
 ) {
     if knots.is_empty() {
         return;

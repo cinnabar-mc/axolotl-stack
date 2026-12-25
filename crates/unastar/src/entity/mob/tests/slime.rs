@@ -252,12 +252,15 @@ fn draw_intervals(samples: &[(bool, f32)]) -> Vec<u32> {
         }
         let delta = (yaw - before + 540.0).rem_euclid(360.0) - 180.0;
         if delta.abs() > 1e-3 && !turning {
-            if let Some(l) = last
-                && ground_ticks - l >= 10
-            {
-                out.push(ground_ticks - l);
+            match last {
+                // A turn a hop interrupted goes on.
+                Some(l) if ground_ticks - l < 10 => {}
+                Some(l) => {
+                    out.push(ground_ticks - l);
+                    last = Some(ground_ticks);
+                }
+                None => last = Some(ground_ticks),
             }
-            last = Some(ground_ticks);
         }
         turning = delta.abs() > 1e-3;
     }
@@ -325,9 +328,7 @@ fn hop_delays_and_random_turns_match_bds_by_distribution() {
         // and ours stay inside the cut range.
         let config = calm_hop(mob.identifier());
         let (lo, hi) = (config.delay_ticks(0.0), config.delay_ticks(0.99999));
-        // unastar reports one more ground tick now and then (one hop in
-        // about a hundred), when a landing settles over two ticks.
-        for (who, gaps, hi) in [("BDS", bds_gaps, hi), ("ours", &ours, hi + 1)] {
+        for (who, gaps) in [("BDS", bds_gaps), ("ours", &ours)] {
             assert!(
                 gaps.iter().all(|g| (lo..=hi).contains(g)),
                 "{mob:?} {size:?}: {who} hop delays {gaps:?} outside {lo}..={hi}"
@@ -344,10 +345,8 @@ fn hop_delays_and_random_turns_match_bds_by_distribution() {
         our_draws_all.extend(our_draws);
     }
     // A draw every 40 + 0..60 running ground ticks, the same for every mob
-    // and size (pooled: about 16 draws per BDS item set). unastar turns a
-    // landed mob one tick later than BDS (its AI runs before the landing
-    // tick's physics), which can shorten one count by a tick.
-    let draws = 39..=100;
+    // and size (pooled: about 16 draws per BDS item set).
+    let draws = 40..=99;
     for (who, intervals) in [("BDS", &bds_draws_all), ("ours", &our_draws_all)] {
         assert!(
             intervals.iter().all(|d| draws.contains(d)),
@@ -361,6 +360,55 @@ fn hop_delays_and_random_turns_match_bds_by_distribution() {
         mean(&our_draws_all),
         mean(&bds_draws_all)
     );
+}
+
+/// What a mob that hops off in the middle of a turn does: how often it turned
+/// in the tick it left the ground, how often it went on in the tick it landed,
+/// and how many such hops there were.
+fn hops_in_a_turn(samples: &[(bool, f32)]) -> (u32, u32, u32) {
+    let turned = |t: usize| samples[t].1 != samples[t - 1].1;
+    let (mut leaving, mut landing, mut hops) = (0, 0, 0);
+    for t in 2..samples.len() {
+        let leaves = samples[t - 1].0 && !samples[t].0;
+        if !leaves || !turned(t - 1) {
+            continue;
+        }
+        let Some(lands) = (t..samples.len() - 1).find(|&at| samples[at].0) else {
+            break;
+        };
+        // A turn that was over when it left does not go on, soon or late.
+        if !turned(t) && !turned(lands) && !turned(lands + 1) {
+            continue;
+        }
+        hops += 1;
+        leaving += u32::from(turned(t));
+        landing += u32::from(turned(lands));
+    }
+    (leaving, landing, hops)
+}
+
+/// A slime thinks after its move: hopping off in the middle of a turn it keeps
+/// its yaw in the tick it leaves the ground, and turns on in the very tick it
+/// lands.
+#[test]
+fn an_interrupted_turn_goes_on_in_the_landing_tick_like_bds() {
+    let mut bds = (0, 0, 0);
+    for item in fixture().items.iter().filter(|item| item.kind == Kind::Hop) {
+        let (leaving, landing, hops) = hops_in_a_turn(&expand(item, 600));
+        bds = (bds.0 + leaving, bds.1 + landing, bds.2 + hops);
+    }
+    assert_eq!((bds.0, bds.1), (0, bds.2));
+    assert!(bds.2 >= 9, "{bds:?}");
+
+    let mut ours = (0, 0, 0);
+    for seed in 0..20 {
+        let run = hop_run(100 + seed, SLIME, 1, 600);
+        let turns: Vec<(bool, f32)> = run.iter().map(|s| (s.1, s.2)).collect();
+        let (leaving, landing, hops) = hops_in_a_turn(&turns);
+        ours = (ours.0 + leaving, ours.1 + landing, ours.2 + hops);
+    }
+    assert_eq!((ours.0, ours.1), (0, ours.2));
+    assert!(ours.2 >= 3, "{ours:?}");
 }
 
 #[test]

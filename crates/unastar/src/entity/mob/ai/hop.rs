@@ -27,6 +27,11 @@
 //! ticks. In the air it keeps that speed; on the ground between hops it
 //! stands still. The travel step is the ordinary one: the jump impulse,
 //! ground acceleration on the jump tick and air acceleration after it.
+//!
+//! All of this runs after the mob's move of the tick
+//! ([`tick_hopper_ai`](super::tick_hopper_ai)): BDS's slimes go on with a turn
+//! in the tick they land, and none of the 11 that jumped in the middle of a
+//! turn turned in the tick they left the ground.
 
 use bevy_ecs::prelude::*;
 use glam::DVec3;
@@ -116,19 +121,18 @@ impl HopState {
         let delay = self
             .delay
             .get_or_insert_with(|| config.delay_ticks(rng.r#gen::<f32>()));
+        *delay = delay.saturating_sub(1);
         if *delay > 0 {
-            *delay -= 1;
             return Hop {
                 yaw,
                 speed: 0.0,
                 jump: float_jump,
             };
         }
-        // BDS's AI runs after the physics of the tick the mob lands, so the
-        // landing tick already counts; unastar's runs before it, so the
-        // drawn delay is one tick shorter here (BDS 1.26.51's calm slimes
-        // waited 10 to 29 ground ticks for `[0.5, 1.5]` seconds).
-        self.delay = Some(config.delay_ticks(rng.r#gen::<f32>()).saturating_sub(1));
+        // The control runs after the mob's move, so the tick it lands in counts:
+        // BDS 1.26.51's calm slimes waited 10 to 29 ground ticks for
+        // `[0.5, 1.5]` seconds.
+        self.delay = Some(config.delay_ticks(rng.r#gen::<f32>()));
         Hop {
             yaw,
             speed,
@@ -299,11 +303,11 @@ mod tests {
             state.speed = Some(1.0);
             jumps.push(state.control(&config, 0.0, true, 0.3, &mut rng).jump);
         }
-        assert_eq!(jumps, [false, false, true, false]);
+        assert_eq!(jumps, [false, true, false, false]);
         let delay = state.delay.expect("drawn");
         assert!(
             (8..=27).contains(&delay),
-            "a 10..=29 tick delay less the landing tick, one counted"
+            "a 10..=29 tick delay, two of them counted"
         );
     }
 

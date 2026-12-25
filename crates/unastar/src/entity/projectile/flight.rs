@@ -108,7 +108,11 @@ pub fn tick_projectiles(
     world: &mut World,
     projectiles: &mut QueryState<
         (Entity, &ProjectileConfig),
-        (With<Projectile>, Without<super::trident::Returning>),
+        (
+            With<Projectile>,
+            Without<super::trident::Returning>,
+            Without<crate::entity::births::Newborn>,
+        ),
     >,
     mobs: &mut QueryState<MobTarget, (Without<Dead>, Without<Projectile>)>,
     players: &mut QueryState<(Entity, &Position, Option<&GameMode>, Option<&Health>), With<Player>>,

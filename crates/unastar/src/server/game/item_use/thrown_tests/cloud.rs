@@ -87,13 +87,11 @@ impl Course {
 fn a_lingering_cloud_runs_its_course_like_bds() {
     let records = records(RECORDED);
     let bds_cloud = &native(&records, CLOUD)[0];
-    let mut bds = Course::read(
+    let bds = Course::read(
         records.iter().map(|r| (r.input, &r.packet)),
         BDS_PLAYER,
         bds_cloud,
     );
-    // Told one tick after it happened (see the module documentation).
-    bds.removed = bds.removed.map(|tick| tick - 1);
     assert_eq!((bds.effects.len(), bds.radii.len()), (5, 5));
 
     let mut h = server();

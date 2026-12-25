@@ -23,16 +23,21 @@ const ACTOR: &str = "minecraft:wind_charge_projectile";
 /// The wind charges the throwables capture threw ahead: launched below the
 /// eyes, faster than the actor's own power, critical, with their owner. The
 /// spread is a draw, so the velocity only has to be as near as BDS's own are.
-/// (The third, thrown at the feet, bursts here in the tick it is thrown and
-/// is never announced; BDS announces it.)
+/// The third was thrown at the feet: it is announced before it bursts.
 #[test]
 fn thrown_wind_charges_look_like_bds() {
     let records = records(THROWABLES);
     let bds = native(&records, ACTOR);
     assert_eq!(bds.len(), 3);
-    for charge in &bds[..2] {
+    for (at, charge) in bds.iter().enumerate() {
         let mut h = server();
-        look(&mut h, -90.0, 0.0);
+        if at < 2 {
+            look(&mut h, -90.0, 0.0);
+        } else {
+            let v = vec3(&charge.velocity);
+            assert!(v.y < -10.0 * v.x.hypot(v.z), "at the feet: {v}");
+            look(&mut h, -90.0, 90.0);
+        }
         let sent = use_item(&mut h, stack(CHARGE, 1));
         assert_same_actor(&added(&sent, ACTOR)[0], charge, 0.12, &[]);
         let cooldown = sent.iter().find_map(|packet| match packet {
@@ -47,8 +52,8 @@ fn thrown_wind_charges_look_like_bds() {
     }
 }
 
-/// Throw a wind charge at the player's own feet and return what the tick it
-/// bursts in sent (it hits the floor in its first tick).
+/// Throw a wind charge at the player's own feet and return what was sent until it
+/// burst (it hits the floor in its first tick, the one it is announced in).
 fn burst(h: &mut Replay) -> Vec<McpePacketData> {
     look(h, 0.0, 90.0);
     let sent = use_item(h, stack(CHARGE, 1));
@@ -72,21 +77,17 @@ fn a_burst_throws_its_thrower_up_and_hurts_nobody() {
     .unwrap();
     let healthy = h.world().get::<Health>(cow).unwrap().current;
     let sent = burst(&mut h);
-    // Announced, then gone, though it burst in the tick it was thrown.
+    // Announced, then gone, though it burst in its first tick.
     let shown = added(&sent, ACTOR);
     assert_eq!(shown.len(), 1);
     let id = shown[0].target_actor_id.actor_unique_id;
-    let removed = sent.iter().any(|packet| {
-        matches!(packet, McpePacketData::RemoveActorPacket(remove)
-            if remove.target_actor_id.actor_unique_id == id)
-    });
-    assert!(
-        removed
-            || h.drain().iter().any(|packet| {
-                matches!(packet, McpePacketData::RemoveActorPacket(remove)
-            if remove.target_actor_id.actor_unique_id == id)
-            })
-    );
+    let removed = |sent: &[McpePacketData]| {
+        sent.iter().any(|packet| {
+            matches!(packet, McpePacketData::RemoveActorPacket(remove)
+                if remove.target_actor_id.actor_unique_id == id)
+        })
+    };
+    assert!(!removed(&sent), "it goes a tick after it burst");
     assert!(sent.iter().any(|packet| matches!(packet,
         McpePacketData::LevelEventPacket(e)
             if e.event_id == 3614 && vec3(&e.position).distance(FEET) < 0.1)));
@@ -114,6 +115,8 @@ fn a_burst_throws_its_thrower_up_and_hurts_nobody() {
     let pushed = h.world().get::<Velocity>(cow).unwrap().0;
     assert!(pushed.x > 0.1, "{pushed}");
     assert_eq!(h.world().get::<Health>(cow).unwrap().current, healthy);
+    h.tick();
+    assert!(removed(&h.drain()));
 }
 
 /// A charge that hits nothing leaves the world's loaded part for good and

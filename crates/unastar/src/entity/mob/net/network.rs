@@ -5,8 +5,9 @@
 //! Viewers are the players in send range of the mob (`entity::send_range`:
 //! within a 17-square chunk circle, whatever the view distance). A new viewer
 //! gets one `AddActor` carrying the full metadata, synced properties and
-//! attributes; in the tick the mob spawned it carries the position, velocity
-//! and rotation the mob spawned with, and the tick's movement follows it.
+//! attributes. A new mob is announced at the start of the tick after the one it
+//! was made in ([`announce_mobs`], `entity::births`), before its first move,
+//! which follows in the same batch.
 //! Existing viewers get, per tick and only for what changed: `SetActorData`
 //! (coalesced dirty metadata keys plus the property snapshot),
 //! `UpdateAttributes`, the equipment slots that changed, `MoveActorDelta`
@@ -30,6 +31,8 @@
 //! viewer got it. Motion packets go to every viewer.
 
 use bevy_ecs::prelude::*;
+use bevy_ecs::query::QueryFilter;
+use bevy_ecs::system::SystemParam;
 use glam::DVec3;
 use jolyne::valentine::types::{
     ActorRuntimeId, ActorUniqueId, MoveActorDeltaData, PlayerInputTick, PropertySyncData,
@@ -41,6 +44,7 @@ use jolyne::valentine::{
 };
 
 use crate::ecs::resources::TickCounter;
+use crate::entity::births::Newborn;
 use crate::entity::components::{
     ActorViewers, OnGround, PhysicsBody, PlayerSession, Position, Rotation, RuntimeId, Velocity,
 };
@@ -432,94 +436,61 @@ pub fn replicate_movement(
     }
 }
 
-/// Tell the players around `actor` of it now, if nobody was told yet: it is about
-/// to go, in the tick it came. BDS 1.26.51 announces a wind charge thrown at the
-/// thrower's own feet before it bursts.
-pub(crate) fn announce(world: &mut World, actor: Entity) {
-    use crate::entity::send_range::{chunk_of, in_range};
-    let entity = world.entity(actor);
-    let (
-        Some(kind),
-        Some(id),
-        Some(position),
-        Some(velocity),
-        Some(rotation),
-        Some(metadata),
-        Some(properties),
-        Some(attributes),
-        Some(net),
-    ) = (
-        entity.get::<MobKind>(),
-        entity.get::<RuntimeId>(),
-        entity.get::<Position>(),
-        entity.get::<Velocity>(),
-        entity.get::<Rotation>(),
-        entity.get::<EntityMetadata>(),
-        entity.get::<ActorProperties>(),
-        entity.get::<ActorAttributes>(),
-        entity.get::<MobNetState>(),
-    )
-    else {
-        return;
-    };
-    if entity
-        .get::<ActorViewers>()
-        .is_none_or(|viewers| !viewers.viewers.is_empty())
-    {
-        return;
-    }
-    let (at, velocity, rotation) = net.shown(position.0, velocity.0, *rotation);
-    let packet = McpePacket::from(add_actor_packet(
-        &kind.0.identifier,
-        id.0,
-        at,
-        velocity,
-        &rotation,
-        !kind.0.projectile,
-        metadata,
-        properties,
-        attributes,
-    ));
-    let mut players = world.query::<(Entity, &Position, &PlayerSession)>();
-    let told: Vec<Entity> = players
-        .iter(world)
-        .filter(|(_, eye, _)| in_range(chunk_of(eye.0), chunk_of(at)))
-        .filter(|(_, _, session)| session.send(packet.clone()))
-        .map(|(player, ..)| player)
-        .collect();
-    if let Some(mut viewers) = world.get_mut::<ActorViewers>(actor) {
-        viewers.viewers = told;
-    }
-}
-
 /// System: keep every mob spawned on exactly the clients in its send range
 /// and replicate what changed this tick.
-#[allow(clippy::type_complexity, clippy::too_many_arguments)]
-pub fn sync_mob_viewers(
-    sessions: Query<(Entity, &PlayerSession, Option<&Position>)>,
-    tick: Res<TickCounter>,
-    items: Option<Res<ItemRegistryResource>>,
-    config: Option<Res<ServerConfigResource>>,
-    links: crate::entity::riding::links::Links,
-    drivers: Query<&crate::entity::mob::mounts::steer::Driving>,
-    mut mobs: Query<(
-        Entity,
-        &MobKind,
-        &RuntimeId,
-        &Position,
-        &Rotation,
-        &Velocity,
-        &OnGround,
-        &mut EntityMetadata,
-        &ActorProperties,
-        &mut ActorAttributes,
-        &mut ActorViewers,
-        &mut MobNetState,
-        Option<&mut MobEquipment>,
-        Option<&BandwidthOptimization>,
-        (Option<&PhysicsBody>, Option<&Vehicle>),
-    )>,
-) {
+pub fn sync_mob_viewers(audience: Audience, mobs: Query<Replicated, Without<Newborn>>) {
+    sync_mobs(&audience, mobs, false);
+}
+
+/// System (first in the tick): show the mobs, projectiles and vehicles made in
+/// the last tick, as they were made (`entity::births`).
+pub fn announce_mobs(audience: Audience, mobs: Query<Replicated, With<Newborn>>) {
+    sync_mobs(&audience, mobs, true);
+}
+
+/// Who is told, and what is told besides the actor itself.
+#[derive(SystemParam)]
+pub struct Audience<'w, 's> {
+    sessions: Query<'w, 's, (Entity, &'static PlayerSession, Option<&'static Position>)>,
+    tick: Res<'w, TickCounter>,
+    items: Option<Res<'w, ItemRegistryResource>>,
+    config: Option<Res<'w, ServerConfigResource>>,
+    links: crate::entity::riding::links::Links<'w, 's>,
+    drivers: Query<'w, 's, &'static crate::entity::mob::mounts::steer::Driving>,
+}
+
+type Replicated = (
+    Entity,
+    &'static MobKind,
+    &'static RuntimeId,
+    &'static Position,
+    &'static Rotation,
+    &'static Velocity,
+    &'static OnGround,
+    &'static mut EntityMetadata,
+    &'static ActorProperties,
+    &'static mut ActorAttributes,
+    &'static mut ActorViewers,
+    &'static mut MobNetState,
+    Option<&'static mut MobEquipment>,
+    Option<&'static BandwidthOptimization>,
+    (Option<&'static PhysicsBody>, Option<&'static Vehicle>),
+);
+
+/// [`sync_mob_viewers`], or [`announce_mobs`] for the `newborn`, who have not
+/// moved yet.
+fn sync_mobs<F: QueryFilter>(audience: &Audience, mut mobs: Query<Replicated, F>, newborn: bool) {
+    if mobs.is_empty() {
+        return;
+    }
+    let Audience {
+        sessions,
+        tick,
+        items,
+        config,
+        links,
+        drivers,
+    } = audience;
     let block_ids = config
         .as_ref()
         .map_or_else(Default::default, |config| config.0.block_network_ids);
@@ -667,6 +638,9 @@ pub fn sync_mob_viewers(
                     }
                 }
             }
+        }
+        if newborn {
+            continue;
         }
         net.end_spawn_tick();
 

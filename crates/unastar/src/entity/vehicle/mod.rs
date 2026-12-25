@@ -176,7 +176,11 @@ impl Vehicle {
 }
 
 /// The vehicles that move by themselves: what rides goes with its mount.
-type Moving = (With<MobKind>, Without<Riding>);
+type Moving = (
+    With<MobKind>,
+    Without<Riding>,
+    Without<crate::entity::births::Newborn>,
+);
 
 /// System (exclusive, `PhysicsSet`, after the living bodies moved): move
 /// every vehicle whose chunk is loaded, then let it push and be boarded.

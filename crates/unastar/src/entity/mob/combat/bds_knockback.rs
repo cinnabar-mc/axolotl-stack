@@ -505,8 +505,8 @@ fn zombies_spawn_with_their_own_knockback_resistance_below_the_bonus() {
     );
 }
 
-/// The frozen BDS zoglin, hit three times, flies and lands like the
-/// replayed one, whose only resistance is its definition's 0.6: every
+/// The frozen BDS zoglin and hoglin, hit three times, fly and land like the
+/// replayed ones, whose only resistance is their definition's 0.6: every
 /// push and lift is 0.4 of a cow's. The iron golem's 1 stops the knockback
 /// altogether (no velocity change at all, not even the halving): BDS's golem
 /// and the replayed one never leave their spot.
@@ -514,6 +514,7 @@ fn zombies_spawn_with_their_own_knockback_resistance_below_the_bonus() {
 fn definition_knockback_resistance_scales_pushes_like_bds() {
     for (key, push) in [
         ("zoglin|east|frozen", KNOCKBACK_HORIZONTAL * 0.4),
+        ("hoglin|east|frozen", KNOCKBACK_HORIZONTAL * 0.4),
         ("iron_golem|east|frozen", 0.0),
     ] {
         let trial = &resistance_fixture()["trials"][key];

@@ -560,6 +560,8 @@ fn powered_tnt_primes_and_explodes_81_ticks_later_like_bds() {
         Some(id("air")),
         "the dirt beside it breaks"
     );
+    // The sound follows a tick later.
+    server.tick();
     // What the watcher saw, as in the BDS capture of a TNT lit by a lever
     // (`testdata/bds-placements-tnt.json`): the fuse sound at the bottom
     // centre with data 0, the explosion's particles with the power as data

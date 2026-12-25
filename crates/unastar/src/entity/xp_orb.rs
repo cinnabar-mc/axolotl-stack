@@ -402,7 +402,10 @@ fn collect(world: &mut World, player: Entity, value: u32, at: DVec3) {
 #[allow(clippy::type_complexity)]
 pub fn tick_xp_orbs(
     mut commands: Commands,
-    mut orbs: Query<(Entity, Ref<XpOrb>, &Position, &mut Velocity, &Age)>,
+    mut orbs: Query<
+        (Entity, Ref<XpOrb>, &Position, &mut Velocity, &Age),
+        Without<crate::entity::births::Newborn>,
+    >,
     players: Query<
         (Entity, &Position, &GameMode, Option<&Health>),
         (With<Player>, With<Experience>, With<RuntimeEntityId>),

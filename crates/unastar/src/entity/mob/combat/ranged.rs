@@ -27,7 +27,8 @@
 //! shot sounds the unnamed [`RANGED_SHOT_SOUND`] and then the shooter's own
 //! `sound`, both at the centre of the shooter's box; a shooter that names
 //! none makes its class's shot sound, and a projectile's own `shoot_sound`
-//! follows (neither is measured).
+//! follows (neither is measured). Clients hear them a tick after the shot, in
+//! the batch that shows them the projectile.
 
 use std::sync::Arc;
 
@@ -48,7 +49,7 @@ use crate::entity::mob::constants::{
 };
 use crate::entity::mob::events::MobFacts;
 use crate::entity::mob::gear::mainhand;
-use crate::entity::mob::net::sound::play_level_sound;
+use crate::entity::mob::net::sound::queue_synced_sound;
 use crate::entity::mob::state::Dead;
 use crate::entity::mob::{MobKind, MobRegistry, spawn_mob_by};
 use crate::entity::projectile::enchanted::{ArrowEnchants, show_fire};
@@ -103,7 +104,7 @@ pub fn shoot(world: &mut World, shooter: Entity, target: Entity) {
     };
 
     let centre = feet + DVec3::Y * (height / 2.0);
-    play_level_sound(world, None, centre, RANGED_SHOT_SOUND, -1);
+    queue_synced_sound(world, None, centre, RANGED_SHOT_SOUND, -1);
     if crossbow.is_some() {
         crate::entity::mob::ai::crossbow::unload(world, shooter);
     }
@@ -116,7 +117,7 @@ pub fn shoot(world: &mut World, shooter: Entity, target: Entity) {
         config.sound.as_deref().or(native)
     };
     for sound in [own, rules.shoot_sound.as_deref()].into_iter().flatten() {
-        play_level_sound(world, Some(shooter), centre, sound, -1);
+        queue_synced_sound(world, Some(shooter), centre, sound, -1);
     }
     if shot.lose_target {
         crate::entity::mob::ai::drop_target(world, shooter);
@@ -178,7 +179,7 @@ pub fn shoot_from(
         .get::<MobKind>(shooter)
         .and_then(|kind| kind.0.native.sounds.shot);
     if let Some(sound) = sound {
-        play_level_sound(world, Some(shooter), from, sound, -1);
+        queue_synced_sound(world, Some(shooter), from, sound, -1);
     }
 }
 

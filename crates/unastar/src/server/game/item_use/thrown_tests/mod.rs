@@ -11,8 +11,8 @@
 //! they did to the player, without the player's own state resends. `input`
 //! is the server tick, from the arrival times at 50 ms a tick.
 //!
-//! BDS announces a new actor and its removal one tick after they happen,
-//! this server in the same tick; everything else is compared tick for tick.
+//! What is thrown is announced one tick after the use, and its own ticks count
+//! from there (`entity::births`).
 
 mod cloud;
 mod eye;
@@ -54,13 +54,22 @@ fn look(h: &mut Replay, yaw: f32, pitch: f32) {
     };
 }
 
-/// Hold `stack` and use it in the air: the packets of that tick.
+/// Hold `stack` and use it in the air: the packets of that tick and the next,
+/// which announces what it threw.
 fn use_item(h: &mut Replay, stack: ItemStack) -> Vec<McpePacketData> {
     h.put(0, stack);
     use_held(h)
 }
 
 fn use_held(h: &mut Replay) -> Vec<McpePacketData> {
+    let mut sent = click(h);
+    h.tick();
+    sent.extend(h.drain());
+    sent
+}
+
+/// Use what is held in the air: the packets of that tick.
+fn click(h: &mut Replay) -> Vec<McpePacketData> {
     let player = h.player;
     h.world()
         .resource_mut::<ItemUseQueue>()

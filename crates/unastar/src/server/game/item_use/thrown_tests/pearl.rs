@@ -68,7 +68,7 @@ impl Landing {
 }
 
 /// Throw a pearl the way the player looks and run `ticks` more ticks: what
-/// each tick sent, the throw's first.
+/// each tick sent, the throw and the tick that announces the pearl first.
 fn throw(h: &mut Replay, ticks: usize) -> Vec<Vec<McpePacketData>> {
     let mut sent = vec![use_item(h, stack(PEARL, 2))];
     for _ in 0..ticks {
@@ -141,7 +141,7 @@ fn a_pearl_lands_its_thrower_like_bds() {
 }
 
 /// A second pearl inside the 20 ticks of the first is not thrown and not
-/// used up; one after them is.
+/// used up; one after them is, and is announced a tick later.
 #[test]
 fn a_cooling_pearl_is_not_thrown() {
     let mut h = server();
@@ -149,7 +149,7 @@ fn a_cooling_pearl_is_not_thrown() {
     assert_eq!(added(&first, PEARL).len(), 1);
     let mut again = Vec::new();
     for tick in 1..=20 {
-        if added(&use_held(&mut h), PEARL).len() == 1 {
+        if added(&click(&mut h), PEARL).len() == 1 {
             again.push(tick);
         }
     }

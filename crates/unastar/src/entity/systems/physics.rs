@@ -992,7 +992,12 @@ pub fn tick_physics(
             Has<Swimming>,
             Option<&mut BlockContact>,
         ),
-        (Without<Riding>, Without<Vehicle>),
+        (
+            Without<Riding>,
+            Without<Vehicle>,
+            // A falling block falls in the tick it is made.
+            Or<(Without<crate::entity::births::Newborn>, With<FallingBlock>)>,
+        ),
     >,
 ) {
     for (

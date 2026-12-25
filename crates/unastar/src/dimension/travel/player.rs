@@ -23,6 +23,7 @@ use crate::dimension::portal::{contact::PortalWait, link::come_out};
 use crate::dimension::{ActorRef, Dimension, OnlinePlayers, within};
 use crate::ecs::events::{ActionQueue, PluginAction};
 use crate::entity::PLAYER_EYE_HEIGHT;
+use crate::entity::births::Newborn;
 use crate::entity::components::{
     ActorViewers, ArmourInventory, BreakingState, ChunkRadius, ContainerWindows, DamageImmunity,
     Effects, EnderChestInventory, Experience, GameMode, Health, HeldSlot, Hunger, InputLocks,
@@ -239,6 +240,7 @@ left_behind! {
     SpatialChunk,
     LastBroadcastPosition,
     ActorViewers,
+    Newborn,
     ChunkLoader,
     LastPublisherState,
     BreakingState,
@@ -352,7 +354,8 @@ fn pack(world: &mut World, player: Entity, portal: Option<Dimension>) -> Option<
     check_left(world, player);
     world.despawn(player);
     if let (Some(runtime_id), Some(viewers)) = (carried.runtime_id, viewers) {
-        exchange::leave_afterimage(world, runtime_id, viewers);
+        // Those who saw it lose it a tick later.
+        crate::entity::births::depart(world, runtime_id.0, viewers.viewers);
     }
     Some(Luggage {
         carried,

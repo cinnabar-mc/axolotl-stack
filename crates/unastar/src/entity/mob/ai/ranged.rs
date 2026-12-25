@@ -161,7 +161,7 @@ impl GoalContext<'_> {
         let reload = Self::ranged_reload(goal, distance);
         let ranged = &mut self.states.ranged;
         let Some(cooldown) = ranged.cooldown else {
-            ranged.cooldown = Some(reload + 1);
+            ranged.cooldown = Some(reload);
             return;
         };
         let cooldown = cooldown - 1;
