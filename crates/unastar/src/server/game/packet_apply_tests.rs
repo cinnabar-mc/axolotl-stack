@@ -138,13 +138,13 @@ fn a_switch_waits_for_the_next_input() {
 #[test]
 fn only_so_many_actions_wait() {
     let mut h = replay();
-    for tick in 0..4 {
+    for round in 0..4 {
         for sent in 0..MAX_HELD_ACTIONS {
             // The last that is kept selects 4, every later one 8.
-            let last = tick == 0 && sent == MAX_HELD_ACTIONS - 1;
+            let last = round == 0 && sent == MAX_HELD_ACTIONS - 1;
             let to = if last {
                 4
-            } else if tick == 0 {
+            } else if round == 0 {
                 1
             } else {
                 8
