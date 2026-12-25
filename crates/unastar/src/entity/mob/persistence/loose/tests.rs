@@ -28,7 +28,9 @@ use crate::entity::projectile::{
     trident,
 };
 use crate::entity::spawn_item_drop;
-use crate::item::enchant::{with_block_lists, with_custom_name, with_enchantments, with_item_tag};
+use crate::item::enchant::{
+    with_block_lists, with_custom_name, with_durability_damage, with_enchantments, with_item_tag,
+};
 use crate::registry::BlockRegistry;
 use crate::server::game::capture_replay::{FEET, Replay, SESSION};
 use crate::server::game::{GameServer, PlayerSpawnData, ServerConfig, blocks, world_stack};
@@ -262,7 +264,7 @@ fn one_of_each(h: &mut Replay) -> Vec<(&'static str, Entity)> {
 
     let sword = with_custom_name(&item(world, "minecraft:diamond_sword"), Some("Old"));
     let sword = with_block_lists(
-        &sword.with_damage(3),
+        &with_durability_damage(&sword, 3),
         &["minecraft:stone".to_owned()],
         &["minecraft:dirt".to_owned(), "minecraft:web".to_owned()],
     );

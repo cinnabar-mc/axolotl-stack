@@ -2059,6 +2059,11 @@ impl Chunk {
                 "Unsupported subchunk storage count: {storage_count}"
             ));
         }
+        // Runtime numbers in a saved storage came with version 8: a section of a later
+        // version whose number is damaged is not taken for one of version 1.
+        if version == 1 && data.get(offset).is_some_and(|header| header & 1 != 0) {
+            return Err("block storage: numbers in a section of version 1".to_string());
+        }
         let storage = if storage_count == 0 {
             PalettedStorage::single_block(*blocks::AIR)
         } else {

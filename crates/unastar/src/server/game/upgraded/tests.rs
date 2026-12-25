@@ -18,7 +18,7 @@ use crate::server::game::{GameServer, ServerConfig};
 use crate::storage::{ChunkColumn, LevelDBWorldProvider, StoredActor, WorldProvider};
 use crate::world::block_entity::BlockEntity;
 use crate::world::chunk::blocks::{AIR, STONE, WATER};
-use crate::world::ecs::{ChunkStateFlags, PendingActorRestore};
+use crate::world::ecs::{ChunkManagerWorldExt, ChunkStateFlags, PendingActorRestore};
 use crate::world::{Chunk, ChunkPos};
 
 const FENCE: u8 = 85;
@@ -277,7 +277,9 @@ async fn old_fences_meet_when_their_chunk_loads() {
             assert_eq!(arms(&server, 334), [true, true]);
             assert_eq!(arms(&server, 335), [false, false]);
         }
-        keep(&mut server, 21, 21, 0);
+        // It arrives with its fences: no tick sees it empty.
+        let world = server.ecs.world_mut();
+        world.get_or_create_chunk(21, 0).unwrap();
         put(&mut server, fences(21, 0));
         server.tick();
         assert_eq!(arms(&server, 335), [true, true]);

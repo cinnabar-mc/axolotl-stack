@@ -1074,22 +1074,24 @@ mod tests {
             .save_column(pos, 0, &ChunkColumn::new(chunk))
             .await
             .expect("save column");
-        // Subchunk version 1 is not a layout the loader accepts.
+        // There is no version 10, and what follows the 1 is not laid out as in version 1.
         let original = provider
             .db
             .get(&keys::subchunk_key(pos, 0, 0))
             .unwrap()
             .expect("stone subchunk stored");
-        let mut unsupported = original.clone();
-        unsupported[0] = 1;
-        put(&provider, &keys::subchunk_key(pos, 0, 0), &unsupported);
+        for version in [1, 10] {
+            let mut unsupported = original.clone();
+            unsupported[0] = version;
+            put(&provider, &keys::subchunk_key(pos, 0, 0), &unsupported);
 
-        let loaded = provider.load_column(pos, 0).await;
-        assert!(
-            matches!(loaded, Err(StorageError::Deserialization(_))),
-            "undecodable subchunk must fail the load, got {:?}",
-            loaded.map(|column| column.is_some())
-        );
+            let loaded = provider.load_column(pos, 0).await;
+            assert!(
+                matches!(loaded, Err(StorageError::Deserialization(_))),
+                "undecodable subchunk must fail the load, got {:?}",
+                loaded.map(|column| column.is_some())
+            );
+        }
         drop(provider);
         let _ = std::fs::remove_dir_all(&dir);
     }

@@ -890,9 +890,7 @@ mod tests {
             .items
             .set_item(
                 26,
-                stack("minecraft:diamond_sword", 1)
-                    .with_damage(7)
-                    .into_slot(),
+                with_durability_damage(&stack("minecraft:diamond_sword", 1), 7).into_slot(),
             )
             .unwrap();
         chest.pair = Some(Pair {
@@ -919,7 +917,7 @@ mod tests {
         assert_eq!(decoded.pair, chest.pair);
         let sword = decoded.items.item(26).unwrap();
         assert_eq!(
-            (sword.item_id(), sword.count, sword.damage),
+            (sword.item_id(), sword.count, durability_damage(sword)),
             ("minecraft:diamond_sword", 1, 7)
         );
         assert_eq!(decoded.items.item(0).unwrap().count, 12);
@@ -976,6 +974,10 @@ mod tests {
         let entry = |name: &str, count: u8, slot: u8| {
             let mut entry = item_to_nbt(&stack("minecraft:stone", count));
             entry.0.insert("Name".into(), string(name));
+            if name != "minecraft:stone" {
+                // The block would say that it is stone.
+                entry.0.remove("Block").expect("stone is saved with it");
+            }
             entry.0.insert("Slot".into(), byte(slot));
             NBTTag::Compound(entry)
         };
