@@ -597,8 +597,9 @@ fn spawn_one(
     };
     let (actor, class, immune_to_wither) = (*actor, *class, *immune_to_wither);
     let feet = position.floor().as_ivec3();
-    // Where a swamp has it, it needs no slime chunk.
+    // On the surface of a swamp it needs no slime chunk.
     let class = if class == SpawnClass::Slime
+        && surface
         && world.resource_scope(|world, mut random: Mut<EntityRandom>| {
             super::spawn_check::in_swamp(world, feet, &mut random.0)
         }) {

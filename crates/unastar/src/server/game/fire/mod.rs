@@ -226,6 +226,13 @@ impl Default for FireRandom {
     }
 }
 
+#[cfg(test)]
+impl FireRandom {
+    pub(crate) fn seeded(seed: u64) -> Self {
+        Self(StdRng::seed_from_u64(seed))
+    }
+}
+
 /// Observer: every way a fire comes to be (flint, commands, explosions,
 /// other fire) starts its ticks, and may light a portal
 /// ([`crate::dimension::portal`]).
