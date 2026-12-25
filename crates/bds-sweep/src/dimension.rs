@@ -8,6 +8,10 @@
 //! * `ServerboundLoadingScreen` start and end around it, naming the packet's
 //!   loading screen (`loading-screen`).
 //!
+//! A change without a loading screen id (a respawn after a death elsewhere) gets
+//! the acknowledgement alone: BDS disconnects a player that reports a screen it
+//! did not ask for.
+//!
 //! No vanilla client was recorded for this: the order start, ack, end is the
 //! public description's, and the reason both parts can be left out or moved.
 
@@ -71,7 +75,7 @@ impl Travel {
     /// its `ChangeDimensionAck`.
     pub fn begin(&mut self, screen: Option<u32>, ack: McpePacket) -> Vec<McpePacket> {
         let mut packets = Vec::new();
-        if self.screens {
+        if self.screens && screen.is_some() {
             packets.push(loading_screen(Screen::Startloadingscreen, screen));
         }
         self.pending = Some((screen, 0));
@@ -106,7 +110,7 @@ impl Travel {
     pub fn finish(&mut self, ack: McpePacket) -> Vec<McpePacket> {
         let screen = self.pending.take().and_then(|(screen, _)| screen);
         let mut packets = vec![ack];
-        if self.screens {
+        if self.screens && screen.is_some() {
             packets.push(loading_screen(Screen::Endloadingscreen, screen));
         }
         packets
@@ -182,9 +186,9 @@ mod tests {
 
         travel.answer = Answer::parse("never").unwrap();
         travel.screens = true;
-        travel.begin(None, ack());
+        assert_eq!(shape(&travel.begin(None, ack())), "", "no screen asked for");
         assert_eq!(shape(&travel.input(true, ack)), "");
-        assert_eq!(shape(&travel.finish(ack())), "A E-1");
+        assert_eq!(shape(&travel.finish(ack())), "A");
         travel.begin(Some(9), ack());
         assert_eq!(shape(&[screen(false, travel.pending_screen())]), "E9");
         assert_eq!(Answer::parse("sometimes"), None);
