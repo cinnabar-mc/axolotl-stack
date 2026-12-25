@@ -158,6 +158,21 @@ impl Sheet {
     }
 }
 
+/// A swap of two slots. It stays a function of its own: built in the middle of
+/// [`Room::part`], optimised by the pinned compiler, the destination's
+/// `dynamic_id` was left unwritten, and the packet announced a random length.
+#[inline(never)]
+fn swap(
+    source: ItemStackRequestCerealSlotInfoData,
+    destination: ItemStackRequestCerealSlotInfoData,
+) -> Action {
+    Action::SwapActionData(ItemStackRequestCerealSwapActionData {
+        source,
+        destination,
+        ..Default::default()
+    })
+}
+
 fn consume(amount: u8, source: Named) -> Action {
     Action::ConsumeActionData(ItemStackRequestCerealConsumeActionData {
         amount,
@@ -216,11 +231,7 @@ impl Room {
                 let [from, to] = [source, destination].map(|slot| sheet.less(slot, u8::MAX));
                 sheet.put(destination, from);
                 sheet.put(source, to);
-                Action::SwapActionData(ItemStackRequestCerealSwapActionData {
-                    source: source.info(),
-                    destination: destination.info(),
-                    ..Default::default()
-                })
+                swap(source.info(), destination.info())
             }
             ["drop", amount, from] => {
                 let amount = sheet.amount(amount, from)?;
