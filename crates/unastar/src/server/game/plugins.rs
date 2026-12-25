@@ -42,6 +42,7 @@ pub fn process_plugin_actions(
     )>,
     inputs: Query<&crate::entity::components::PlayerInput>,
     mut motions: Query<&mut crate::entity::player_life::authority::PlayerMotion>,
+    mut falls: Query<&mut crate::entity::player_life::environment::PlayerFall>,
     mut wakes: Option<ResMut<crate::entity::player_life::sleep::WakeQueue>>,
 ) {
     let actions = action_queue.drain();
@@ -64,6 +65,9 @@ pub fn process_plugin_actions(
                     player_pos.0 = new_pos;
                     if let Ok(mut motion) = motions.get_mut(entity) {
                         motion.teleported(new_pos);
+                    }
+                    if let Ok(mut fall) = falls.get_mut(entity) {
+                        *fall = Default::default();
                     }
                     // A teleport wakes a sleeper; the teleport places it.
                     if let Some(wakes) = wakes.as_mut() {

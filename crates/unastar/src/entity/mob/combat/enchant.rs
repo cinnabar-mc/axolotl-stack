@@ -37,10 +37,11 @@ use crate::entity::mob::components::KnockbackPower;
 use crate::entity::mob::events::{MobFacts, is_family};
 use crate::entity::mob::net::sound::play_level_sound;
 use crate::entity::mob::state::Dead;
-use crate::entity::player_life::environment::{PlayerFall, ignite_player};
+use crate::entity::player_life::environment::{end_fall, ignite_player};
 use crate::entity::player_life::hurt::{self, PlayerHit};
 use crate::entity::player_life::pvp::{self, InputStart, Swing};
 use crate::item::ItemStack;
+use crate::item::enchanting::is_enchanted_book;
 
 /// Ticks a Fire Aspect hit burns per level (Minecraft Wiki "Fire Aspect").
 pub const FIRE_ASPECT_TICKS: u64 = 80;
@@ -72,7 +73,7 @@ impl WeaponHit {
     /// What `weapon` adds to a melee hit, with `sprint` the push of a
     /// sprinting attacker.
     pub fn melee(weapon: Option<&ItemStack>, sprinting: bool) -> Self {
-        let level = |enchantment| weapon.map_or(0, |weapon| weapon.enchantment_level(enchantment));
+        let level = |enchantment| weapon.map_or(0, |weapon| weapon_level(weapon, enchantment));
         let sprint = if sprinting {
             pvp::SPRINT_KNOCKBACK_POWER
         } else {
@@ -99,7 +100,8 @@ pub fn second_push(power: f64) -> Option<KnockbackPower> {
 }
 
 /// Land `hit` on a player or a mob with what the weapon adds; returns the
-/// health removed.
+/// damage it dealt, what absorption took of it included: 0 for a hit that did
+/// not hurt.
 pub fn deal(world: &mut World, target: Entity, hit: Hit, weapon: WeaponHit) -> f32 {
     if world.get::<Player>(target).is_some() {
         hurt::apply_player_hit(
@@ -113,8 +115,20 @@ pub fn deal(world: &mut World, target: Entity, hit: Hit, weapon: WeaponHit) -> f
                 ..PlayerHit::default()
             },
         )
+        .damage
     } else {
         hurt_mob_by(world, target, hit, weapon)
+    }
+}
+
+/// The level a melee enchantment acts with in the hand. An enchanted book
+/// only stores its enchantments: it hits like the empty hand (Minecraft Wiki
+/// "Enchanted Book"; unmeasured on BDS).
+pub fn weapon_level(weapon: &ItemStack, enchantment: Enchantment) -> u8 {
+    if weapon.item().is_some_and(is_enchanted_book) {
+        0
+    } else {
+        weapon.enchantment_level(enchantment)
     }
 }
 
@@ -122,12 +136,11 @@ pub fn deal(world: &mut World, target: Entity, hit: Hit, weapon: WeaponHit) -> f
 /// `target`: against the undead, against arthropods, and against anything in
 /// water or rain (Bedrock's Impaling; Minecraft Wiki).
 pub fn typed_bonus(world: &World, weapon: &ItemStack, target: Entity) -> f32 {
-    let bonus =
-        |enchantment, applies: &dyn Fn() -> bool| match weapon.enchantment_level(enchantment) {
-            0 => 0.0,
-            level if applies() => melee::typed_damage(level),
-            _ => 0.0,
-        };
+    let bonus = |enchantment, applies: &dyn Fn() -> bool| match weapon_level(weapon, enchantment) {
+        0 => 0.0,
+        level if applies() => melee::typed_damage(level),
+        _ => 0.0,
+    };
     bonus(Enchantment::Smite, &|| effects::is_undead(world, target))
         + bonus(Enchantment::BaneOfArthropods, &|| {
             is_family(world, target, "arthropod")
@@ -164,14 +177,12 @@ impl Strike {
         held: Option<&ItemStack>,
         swing: Swing,
     ) -> Self {
-        let sharpness = held.map_or(0, |held| held.enchantment_level(Enchantment::Sharpness));
+        let sharpness = held.map_or(0, |held| weapon_level(held, Enchantment::Sharpness));
         let typed = held.map_or(0.0, |held| typed_bonus(world, held, target));
         let fall = swing.fall_distance.min(MAX_SMASH_FALL);
         let smash = held
             .filter(|held| held.item_id() == MACE_ITEM && !swing.on_ground)
-            .and_then(|held| {
-                melee::smash_damage(fall, held.enchantment_level(Enchantment::Density))
-            });
+            .and_then(|held| melee::smash_damage(fall, weapon_level(held, Enchantment::Density)));
         let base = unastar_data::melee::attack_damage(held.map(ItemStack::item_id));
         let damage = melee::melee_damage(base, sharpness) + typed + smash.unwrap_or(0.0);
         let damage = effects::strengthened(world, attacker, damage);
@@ -216,9 +227,9 @@ pub fn after_hurt(world: &mut World, target: Entity, weapon: Option<&ItemStack>)
     let Some(weapon) = weapon else {
         return;
     };
-    let burn = weapon.enchantment_level(Enchantment::FireAspect);
+    let burn = weapon_level(weapon, Enchantment::FireAspect);
     ignite(world, target, FIRE_ASPECT_TICKS * u64::from(burn));
-    let bane = u32::from(weapon.enchantment_level(Enchantment::BaneOfArthropods));
+    let bane = u32::from(weapon_level(weapon, Enchantment::BaneOfArthropods));
     if bane > 0 && world.get::<Dead>(target).is_none() && is_family(world, target, "arthropod") {
         let extra = world
             .get_resource_or_init::<EntityRandom>()
@@ -259,9 +270,7 @@ fn end_smash(
     held: Option<&ItemStack>,
     fall: f64,
 ) {
-    if let Some(mut falling) = world.get_mut::<PlayerFall>(attacker) {
-        *falling = PlayerFall::default();
-    }
+    end_fall(world, attacker);
     if let Some(mut start) = world.get_mut::<InputStart>(attacker) {
         start.swing.falling = false;
         start.swing.fall_distance = 0.0;
@@ -279,7 +288,7 @@ fn end_smash(
         return;
     };
     play_level_sound(world, Some(attacker), at, sound, -1);
-    let burst = held.map_or(0, |held| held.enchantment_level(Enchantment::WindBurst));
+    let burst = held.map_or(0, |held| weapon_level(held, Enchantment::WindBurst));
     if let Some(speed) = wind_burst_speed(burst) {
         hurt::launch_player(world, attacker, speed);
         if let Some(at) = feet(world, attacker) {

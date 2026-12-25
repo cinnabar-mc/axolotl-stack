@@ -181,7 +181,8 @@ pub fn resolve_held_attack(
 /// `attacker` hits `victim` as described in the module docs; `arrived` is
 /// the server tick the attack's packet arrived in, which the victim's hurt
 /// window counts from. Returns the health removed (0 for a hit inside the
-/// hurt window that does not exceed it) or why it was refused.
+/// hurt window that does not exceed it, and for one that absorption took
+/// whole) or why it was refused.
 pub fn player_hits_player(
     world: &mut World,
     attacker: Entity,
@@ -193,7 +194,7 @@ pub fn player_hits_player(
     check(world, attacker, victim, swing, transaction)?;
     let held = held_item(world, attacker).cloned();
     let strike = Strike::of(world, attacker, victim, held.as_ref(), swing);
-    let applied = hurt::apply_player_hit(
+    let taken = hurt::apply_player_hit(
         world,
         victim,
         &Hit {
@@ -214,20 +215,22 @@ pub fn player_hits_player(
             ..PlayerHit::default()
         },
     );
-    if applied > 0.0 {
+    // By the damage before absorption: a hit that absorption took whole
+    // pushed the victim and showed the hurt, so it landed.
+    if taken.damage > 0.0 {
         queue_hit_sound(world, attacker, swing.eye, strike.critical);
         strike.landed(world, attacker, victim, held.as_ref());
     }
     // The attacker pays food for the swing and, for a hit that landed,
     // weapon durability.
     crate::server::game::hunger::exhaust_player(world, attacker, |values| values.attack);
-    if applied > 0.0
+    if taken.damage > 0.0
         && let Some(entry) = held.as_ref().and_then(|stack| stack.item())
     {
         let wear = crate::server::game::durability::attack_wear(entry);
         crate::server::game::durability::wear_held(world, attacker, wear);
     }
-    Ok(applied)
+    Ok(taken.health)
 }
 
 /// The refusals of step 1.

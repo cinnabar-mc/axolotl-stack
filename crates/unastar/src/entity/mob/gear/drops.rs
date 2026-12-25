@@ -21,6 +21,7 @@ use super::{GearSlot, MobEquipment, mainhand};
 use unastar_rules::ids::Enchantment;
 
 use crate::entity::components::Position;
+use crate::entity::mob::combat::enchant::weapon_level;
 use crate::entity::mob::constants::{
     GEAR_DEFAULT_DROP_CHANCE, GEAR_DROP_MIN_MAX_DAMAGE, GEAR_LOOTING_DROP_BONUS,
 };
@@ -56,8 +57,8 @@ pub fn drop_equipment(world: &mut World, mob: Entity, killed_by_player: bool) {
     let Some(position) = world.get::<Position>(mob).map(|p| p.0) else {
         return;
     };
-    let looting = killer_weapon(world, mob)
-        .map_or(0, |weapon| weapon.enchantment_level(Enchantment::Looting));
+    let looting =
+        killer_weapon(world, mob).map_or(0, |weapon| weapon_level(weapon, Enchantment::Looting));
     let Some(mut equipment) = world.get::<MobEquipment>(mob).cloned() else {
         return;
     };

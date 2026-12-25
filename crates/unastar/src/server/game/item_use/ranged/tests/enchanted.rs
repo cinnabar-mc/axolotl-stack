@@ -138,6 +138,47 @@ fn a_piercing_arrow_goes_through_as_many_mobs_as_its_level() {
     assert_eq!(lost[2], 0.0, "it stops at the second");
 }
 
+/// A player whose absorption hearts soak the arrow up loses no health, but
+/// the arrow hurt it: it burns, and the arrow flies on into the cow behind.
+#[test]
+fn absorption_does_not_stop_a_flaming_piercing_arrow() {
+    use crate::entity::player_life::environment::Burning;
+    use crate::server::game::attributes::Absorption;
+    let mut r = range(&[]);
+    r.arm(
+        enchanted(
+            "minecraft:crossbow",
+            &[(Enchantment::Piercing, 1), (Enchantment::Flame, 1)],
+        ),
+        stack("minecraft:arrow", 1),
+    );
+    r.pitch(8.0);
+    let eye = DVec3::new(4.5, 64.0 + crate::entity::PLAYER_EYE_HEIGHT, 6.5);
+    let rival = r
+        .world()
+        .spawn((
+            Player,
+            Position(eye),
+            Rotation::default(),
+            GameMode::Survival,
+            Health::default(),
+            PlayerInput::default(),
+            PlayerState::default(),
+            RuntimeEntityId(2),
+            Absorption(100.0),
+        ))
+        .id();
+    let cow = r.target(8.5);
+    r.ticks(1);
+    r.load_and_fire();
+    r.ticks(8);
+    let world = r.world();
+    assert_eq!(world.get::<Health>(rival).unwrap().current, 20.0);
+    assert!(world.get::<Absorption>(rival).unwrap().0 < 100.0);
+    assert!(world.get::<Burning>(rival).is_some(), "Flame");
+    assert!(r.lost(cow) > 0.0, "Piercing");
+}
+
 #[test]
 fn multishot_fires_three_arrows_for_one() {
     let mut r = range(&[]);

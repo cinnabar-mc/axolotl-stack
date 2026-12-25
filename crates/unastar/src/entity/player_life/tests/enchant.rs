@@ -7,16 +7,17 @@ use unastar_rules::ids::Enchantment;
 
 use super::*;
 use crate::entity::components::{
-    ArmourInventory, EffectType, Effects, Experience, HeldSlot, MainInventory,
+    ArmourInventory, EffectType, Effects, Experience, HeldSlot, MainInventory, PlayerInput,
 };
 use crate::entity::mob::combat::HurtTimer;
 use crate::entity::mob::state::LastHurt;
 use crate::entity::player_life::breath::PlayerBreath;
-use crate::entity::player_life::environment::Burning;
+use crate::entity::player_life::environment::{Burning, PlayerFall};
 use crate::entity::player_life::pvp::{self, Swing};
 use crate::item::ItemStack;
 use crate::item::enchant::{durability_damage, with_durability_damage, with_enchantments};
 use crate::item::test_support::stack;
+use crate::server::game::attributes::Absorption;
 
 fn enchanted(item: &str, enchants: &[(Enchantment, u8)]) -> ItemStack {
     with_enchantments(&stack(item, 1), enchants.iter().copied())
@@ -48,6 +49,53 @@ impl Harness {
             knockback_power: KnockbackPower::DEFAULT,
         };
         super::super::hurt_player(world, player, &hit)
+    }
+
+    fn now(&mut self) -> u64 {
+        self.world()
+            .resource::<crate::ecs::resources::TickCounter>()
+            .current
+    }
+
+    /// The health the player at 20 loses to `attacker`'s hit with `weapon`,
+    /// `fall` blocks into a fall (0: standing).
+    fn struck_by(&mut self, attacker: Entity, weapon: ItemStack, fall: f64) -> f32 {
+        let victim = self.player;
+        let now = self.now();
+        let world = self.world();
+        let id = weapon.item().unwrap().network_id();
+        world
+            .get_mut::<MainInventory>(attacker)
+            .unwrap()
+            .0
+            .set_item(0, weapon)
+            .unwrap();
+        world.get_mut::<HeldSlot>(attacker).unwrap().0 = 0;
+        *world.get_mut::<GameMode>(attacker).unwrap() = GameMode::Survival;
+        world.entity_mut(victim).remove::<HurtTimer>();
+        world.get_mut::<Health>(victim).unwrap().current = 20.0;
+        let eye = world.get::<Position>(attacker).unwrap().0;
+        let transaction = ItemUseOnActorInventoryTransaction {
+            slot: 0,
+            item: jolyne::valentine::CerealizerNetworkItemStackDescriptorSerializedData {
+                id: id as i16,
+                ..Default::default()
+            },
+            from_position: Vec3 {
+                x: eye.x as f32,
+                y: eye.y as f32,
+                z: eye.z as f32,
+            },
+            ..Default::default()
+        };
+        let swing = Swing {
+            eye,
+            on_ground: fall == 0.0,
+            falling: fall > 0.0,
+            sprinting: false,
+            fall_distance: fall,
+        };
+        pvp::player_hits_player(world, attacker, victim, swing, &transaction, now).unwrap()
     }
 }
 
@@ -217,58 +265,16 @@ fn a_mace_and_fire_aspect_reach_another_player() {
     let mut h = harness(Difficulty::Normal);
     let victim = h.player;
     let viewer = h.viewer();
-    let attacker = viewer.entity;
-    let hit = |h: &mut Harness, weapon: ItemStack, fall: f64| {
-        let world = h.world();
-        let id = weapon.item().unwrap().network_id();
-        world
-            .get_mut::<MainInventory>(attacker)
-            .unwrap()
-            .0
-            .set_item(0, weapon)
-            .unwrap();
-        world.get_mut::<HeldSlot>(attacker).unwrap().0 = 0;
-        *world.get_mut::<GameMode>(attacker).unwrap() = GameMode::Survival;
-        world.entity_mut(victim).remove::<HurtTimer>();
-        world.get_mut::<Health>(victim).unwrap().current = 20.0;
-        let eye = world.get::<Position>(attacker).unwrap().0;
-        let transaction = ItemUseOnActorInventoryTransaction {
-            slot: 0,
-            item: jolyne::valentine::CerealizerNetworkItemStackDescriptorSerializedData {
-                id: id as i16,
-                ..Default::default()
-            },
-            from_position: Vec3 {
-                x: eye.x as f32,
-                y: eye.y as f32,
-                z: eye.z as f32,
-            },
-            ..Default::default()
-        };
-        let swing = Swing {
-            eye,
-            on_ground: fall == 0.0,
-            falling: fall > 0.0,
-            sprinting: false,
-            fall_distance: fall,
-        };
-        let now = world
-            .resource::<crate::ecs::resources::TickCounter>()
-            .current;
-        pvp::player_hits_player(world, attacker, victim, swing, &transaction, now).unwrap()
-    };
     let sword = enchanted("minecraft:wooden_sword", &[(Enchantment::FireAspect, 1)]);
-    assert!(hit(&mut h, sword, 0.0) > 0.0);
-    let now = h
-        .world()
-        .resource::<crate::ecs::resources::TickCounter>()
-        .current;
+    assert!(h.struck_by(viewer.entity, sword, 0.0) > 0.0);
+    let now = h.now();
     let burning = h.world().get::<Burning>(victim).copied().expect("alight");
     assert_eq!(burning.until_tick, now + 80);
 
     h.drain();
     // (6 + 4 x 2) x 1.5 = 21 kills from 20.
-    assert_eq!(hit(&mut h, stack("minecraft:mace", 1), 2.0), 20.0);
+    let mace = stack("minecraft:mace", 1);
+    assert_eq!(h.struck_by(viewer.entity, mace, 2.0), 20.0);
     assert!(h.dead());
     let packets = h.drain();
     let keys: Vec<String> = death_infos(&packets)
@@ -276,6 +282,195 @@ fn a_mace_and_fire_aspect_reach_another_player() {
         .map(|(key, _)| key)
         .collect();
     assert_eq!(keys, ["death.attack.maceSmash.player"]);
+}
+
+/// Absorption hearts that soak a hit up do not undo it: a 10-block smash on
+/// Protection IV netherite deals 45, of which 25.2 pass the armour and 9.072
+/// the enchantments, less than 16 absorption. No health goes, but the smash
+/// ends the attacker's fall and throws it up again, Fire Aspect burns and the
+/// mace wears.
+#[test]
+fn a_smash_that_absorption_soaks_up_still_lands() {
+    let mut h = harness(Difficulty::Normal);
+    let victim = h.player;
+    for (slot, piece) in ["helmet", "chestplate", "leggings", "boots"]
+        .into_iter()
+        .enumerate()
+    {
+        let piece = format!("minecraft:netherite_{piece}");
+        h.wear(slot, enchanted(&piece, &[(Enchantment::Protection, 4)]));
+    }
+    let viewer = h.viewer();
+    let attacker = viewer.entity;
+    h.world().entity_mut(victim).insert(Absorption(16.0));
+    h.world()
+        .get_mut::<PlayerFall>(attacker)
+        .unwrap()
+        .fall
+        .distance = 10.0;
+    let mace = enchanted(
+        "minecraft:mace",
+        &[(Enchantment::WindBurst, 3), (Enchantment::FireAspect, 2)],
+    );
+    assert_eq!(h.struck_by(attacker, mace, 10.0), 0.0, "no health goes");
+    assert_eq!(h.health(), 20.0);
+    let world = h.world();
+    close(
+        world.get::<Absorption>(victim).unwrap().0,
+        16.0 - 9.072,
+        "absorption left",
+    );
+    assert_eq!(
+        world.get::<PlayerFall>(attacker).unwrap().fall.distance,
+        0.0
+    );
+    assert_eq!(world.get::<PlayerInput>(attacker).unwrap().velocity.y, 2.2);
+    assert!(world.get::<Burning>(victim).is_some(), "Fire Aspect");
+    let main = world.get::<MainInventory>(attacker).unwrap();
+    assert_eq!(durability_damage(main.0.item(0).unwrap()), 1);
+}
+
+#[test]
+fn thorns_answer_a_hit_that_absorption_soaks_up() {
+    let mut h = harness(Difficulty::Normal);
+    let player = h.player;
+    h.wear(
+        1,
+        enchanted("minecraft:iron_chestplate", &[(Enchantment::Thorns, 3)]),
+    );
+    let cow = h.cow();
+    // 45 % a hit: a run of 100 without one does not happen.
+    for _ in 0..100 {
+        h.world()
+            .entity_mut(player)
+            .remove::<HurtTimer>()
+            .insert(Absorption(16.0));
+        assert_eq!(h.hit_from(cow, 3.0), 0.0, "no health goes");
+        if h.world().get::<LastHurt>(cow).is_some() {
+            return;
+        }
+    }
+    panic!("Thorns III never struck back");
+}
+
+/// How the player of [`only_a_free_fall_becomes_a_smash`] comes down.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Descent {
+    Free,
+    SlowFalling,
+    Vines,
+    /// Sliding down the side of honey blocks.
+    Honey,
+    /// Sinking in water, in creative mode.
+    CreativeWater,
+    /// A free fall that ends in a teleport.
+    Teleported,
+}
+
+/// Four blocks down, then a mace hit: only the free fall makes a smash. The
+/// slow and the held descents hurt nobody at the ground either.
+#[test]
+fn only_a_free_fall_becomes_a_smash() {
+    let state = |name: &str| {
+        crate::registry::BlockRegistry::vanilla()
+            .default_state_id_by_name(name)
+            .unwrap()
+    };
+    for descent in [
+        Descent::Free,
+        Descent::SlowFalling,
+        Descent::Vines,
+        Descent::Honey,
+        Descent::CreativeWater,
+        Descent::Teleported,
+    ] {
+        let mut h = harness(Difficulty::Normal);
+        let player = h.player;
+        let mut top = HOME + DVec3::Y * 12.0;
+        let column = |h: &mut Harness, east: i32, block: u32| {
+            for y in 0..15 {
+                h.set_block(HOME.floor().as_ivec3() + IVec3::new(east, y, 0), block);
+            }
+        };
+        match descent {
+            Descent::Free | Descent::Teleported => {}
+            Descent::SlowFalling => {
+                crate::entity::effects::give(
+                    h.world(),
+                    player,
+                    EffectType::SLOW_FALLING,
+                    crate::entity::components::ActiveEffect::new(0, 6000),
+                );
+            }
+            Descent::Vines => column(&mut h, 0, state("minecraft:vine")),
+            Descent::Honey => {
+                // The box reaches 0.05 into the honey's cell, whose side
+                // stands 0.0625 back.
+                top.x += 0.25;
+                column(&mut h, 1, state("minecraft:honey_block"));
+            }
+            Descent::CreativeWater => {
+                h.set_mode(GameMode::Creative);
+                column(&mut h, 0, *blocks::WATER);
+            }
+        }
+        h.put(top);
+        let mut ticks = 0;
+        while h.feet().y > top.y - 4.0 {
+            h.idle();
+            ticks += 1;
+            assert!(ticks < 300, "{descent:?}: at {}", h.feet());
+        }
+        if descent == Descent::Teleported {
+            use crate::server::game::item_use::{TeleportCause, teleport};
+            let to = h.feet() + DVec3::Y * 2.0;
+            teleport(h.world(), player, to, TeleportCause::ChorusFruit);
+            h.tick();
+        }
+
+        let feet = h.feet();
+        let world = h.world();
+        let cow = spawn_mob(
+            world,
+            "minecraft:cow",
+            feet - DVec3::X * 2.0,
+            0.0,
+            SpawnCause::Spawned,
+        )
+        .unwrap();
+        *world.get_mut::<Health>(cow).unwrap() = Health {
+            current: 100.0,
+            max: 100.0,
+        };
+        world
+            .get_mut::<MainInventory>(player)
+            .unwrap()
+            .0
+            .set_item(0, stack("minecraft:mace", 1))
+            .unwrap();
+        crate::entity::mob::combat::player_attack(world, player, cow, &Default::default());
+        let cause = world.get::<LastHurt>(cow).expect("the hit landed").cause;
+        let lost = 100.0 - world.get::<Health>(cow).unwrap().current;
+        if descent == Descent::Free {
+            assert_eq!(cause, ActorDamageCause::MaceSmash);
+            continue;
+        }
+        assert_eq!(
+            (cause, lost),
+            (ActorDamageCause::EntityAttack, 6.0),
+            "{descent:?}"
+        );
+        world.despawn(cow);
+        if matches!(
+            descent,
+            Descent::SlowFalling | Descent::Vines | Descent::Honey
+        ) {
+            let landed = (0..400).any(|_| h.idle());
+            assert!(landed, "{descent:?} never landed");
+            h.idle();
+            assert_eq!(h.health(), 20.0, "{descent:?} lands unhurt");
+        }
+    }
 }
 
 /// On land the helmet keeps ten seconds of Water Breathing up; under water

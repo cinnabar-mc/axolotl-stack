@@ -552,6 +552,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - stored with `hanging` on, as BDS describes the stack; no click with it is captured: `minecraft:suspicious_gravel/block_placer`, `minecraft:suspicious_sand/block_placer`
 - the numbers of Multishot, Piercing and Quick Charge (crafting.enchantments): `minecraft:crossbow/shooter`
 - the numbers of Power, Punch and Flame (crafting.enchantments): `minecraft:bow/shooter`
+- what ends a fall ends the smash (player.damage_sources); sinking through lava does not, as no mob's fall ends there on BDS: `minecraft:mace/weapon`
 - with no rail beside it, it lies north-south whichever way the player looks; no click with a rail is captured: `minecraft:activator_rail/block_placer`, `minecraft:detector_rail/block_placer`, `minecraft:golden_rail/block_placer`, `minecraft:rail/block_placer`
 
 ## Commands
@@ -773,7 +774,7 @@ Cross-cutting gameplay systems with no data source to enumerate them from; this 
 
 - `crafting.anvil`: leather, chainmail and turtle armour, elytra, mace, shield and other items without a tier are not repaired by a material, because no pack or capture names it; shears, shields, flint and steel and other items without measured enchantment slots take no enchantments from books
 - `crafting.crafting_grid`: shaped and shapeless 2x2/3x3 recipes work; recipe-book auto-craft, ingredient remainders (buckets, bottles) and special/multi recipes (repair, dyeing, fireworks) are rejected
-- `crafting.enchantments`: efficiency, aqua affinity, silk touch, fortune, looting, unbreaking, respiration, depth strider, soul speed and swift sneak (the movement simulation), sharpness, knockback, protection against melee and feather falling follow BDS captures; smite, bane of arthropods, fire aspect, impaling (melee), breach, density, wind burst, thorns, the other protection enchantments, power, punch, flame, infinity, multishot, piercing, quick charge, mending, vanishing and binding act with the provisional numbers below, for players and for mobs' melee weapons and armour; missing: frost walker (frosted ice does not melt), lunge, riptide, loyalty and channeling (no thrown trident), luck of the sea and lure; a mob's enchanted bow shoots plain arrows and a mob's armour does not wear from thorns; fire protection does not shorten burning, blast protection does not lessen an explosion's push, a smash does not push the mobs around the target, a killing fire aspect hit does not cook the drop and flame lights no TNT, campfire or candle
+- `crafting.enchantments`: efficiency, unbreaking, respiration, sharpness, knockback, protection against melee and feather falling follow BDS captures; aqua affinity, silk touch, fortune and looting act; depth strider, soul speed and swift sneak move the player as its client reports: the server trusts the client where they act and simulates none of them; smite, bane of arthropods, fire aspect, impaling (melee), breach, density, wind burst, thorns, the other protection enchantments, power, punch, flame, infinity, multishot, piercing, quick charge, mending, vanishing and binding act with the provisional numbers below, for players and for mobs' melee weapons and armour; missing: frost walker (frosted ice does not melt), lunge, riptide, loyalty and channeling (no thrown trident), luck of the sea and lure; a mob's enchanted bow shoots plain arrows and a mob's armour does not wear from thorns; fire protection does not shorten burning, blast protection does not lessen an explosion's push, a smash does not push the mobs around the target, a killing fire aspect hit does not cook the drop and flame lights no TNT, campfire or candle
 - `crafting.loot_tables`: block, mob and generated-chest tables roll; missing functions enchant_randomly, enchant_with_levels, enchant_book_for_trading, exploration_map, random_aux_value, set_armor_trim, set_banner_details, set_damage, set_ominous_bottle_amplifier, set_potion, set_stew_effect, specific_enchants and conditions biome_has_tag, bool_property, damaged_by_entity, entity_killed, entity_properties, has_mark_variant, has_variant fail the roll; no fishing loot
 - `crafting.recipe_book`: recipe-book auto-craft requests are rejected; the used_contexts number of BDS's player record is not kept, and players are not saved as BDS records yet (the recipe list itself has the same content)
 - 2 more partial rows with other gaps (see [systems.toml](systems.toml))
@@ -833,8 +834,10 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a block that is blown up, pops off or is destroyed by a command drops no experience: `player.experience`
 - a bubble column's limits of 0.7 up, 1.8 up in its top block and 0.9 down in its top block: never reached in a BDS run (only the 0.3 down is), so past the speeds the runs show the copy follows its client between a limit just above them and none at all, or 1.8 up: `player.movement`
 - a chunk that is not loaded gives no light: light that came from it or through it goes when it unloads: `world.lighting`
+- a cobweb, a sweet berry bush, a bubble column, the side of honey, climbing and a teleport end a fall, and a slow-falling player counts none: measured are water and powder snow, and Slow Falling on a cow: `player.damage_sources`
 - a craft doLimitedCrafting refuses answers status 3 (action request not allowed); BDS's status is not measured: `crafting.recipe_book`
 - a current next to a cell without water that would not stop a body follows the water under that cell: no BDS run shows it for a player, and it is judged: `player.movement`
+- a hit that absorption takes whole hurt all the same: its sound, its enchantments and the wear of weapon and armour follow, and an arrow is used up instead of bouncing: `player.combat`
 - a level above the highest vanilla one counts as that one: `crafting.enchantments`
 - a mob's enchanted weapon adds what it adds in a player's hand: `crafting.enchantments`
 - a monster needs a brightness below 8 and no block light at its feet (confirmed on the 26.30 game build, not re-checked on 1.26.51): `mobs.natural_spawning`
@@ -845,6 +848,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - an anvil wears at 5 of 33 uses, the count in the captures: `crafting.anvil`
 - an emitter that lets no light in (glowstone, lava) is as bright inside as it emits: `world.lighting`
 - an enchanted book becomes a plain book that keeps its name: `crafting.grindstone`
+- an enchanted book in the hand hits like the empty hand, whatever it stores (Minecraft Wiki, which names Fire Aspect on TNT and Fortune as Bedrock's exceptions: not done): `crafting.enchantments`
 - an enchantment of selection weight 1 costs 8 levels a level, and books of weights 2 and 1 half their price: `crafting.anvil`
 - an item with a curse is refused: `crafting.grindstone`
 - an offer that costs less than its position is refused below its position in levels: `crafting.enchanting`

@@ -362,6 +362,11 @@ fn process_auth_input(
             state.flying,
             state.gliding,
         );
+        // A slow-falling body counts no fall, as a mob's does not (BDS
+        // 1.26.51: a cow slow falling 20 blocks lands unhurt).
+        if situation.effects.slow_falling {
+            *fall = PlayerFall::default();
+        }
     }
     if let Some(mut moves) = moves {
         moves.record(

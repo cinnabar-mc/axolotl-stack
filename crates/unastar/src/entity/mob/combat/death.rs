@@ -41,12 +41,20 @@ use crate::server::game::{LootContext, LootLevel, loot_stacks};
 #[component(storage = "SparseSet")]
 pub struct Dying {
     pub remove_at_tick: u64,
+    /// Whether the death was a player's kill, settled when it began: the
+    /// experience comes at the end of the animation, when the player's hit
+    /// may be too long ago to count.
+    pub killed_by_player: bool,
 }
 
 /// Whether a player hit `mob` recently enough to count as a player kill
 /// ([`constants::LAST_HIT_BY_PLAYER_TICKS`]), whatever hurt it since (its
-/// burning after a Fire Aspect hit).
+/// burning after a Fire Aspect hit). For a dying mob, whether it did when the
+/// death began.
 pub fn last_hit_by_player(world: &World, mob: Entity) -> bool {
+    if let Some(dying) = world.get::<Dying>(mob) {
+        return dying.killed_by_player;
+    }
     let now = world.resource::<TickCounter>().current;
     let recent = |tick: u64| now.saturating_sub(tick) < constants::LAST_HIT_BY_PLAYER_TICKS;
     world
@@ -63,15 +71,16 @@ pub fn begin_death(world: &mut World, mob: Entity) {
         return;
     }
     let now = world.resource::<TickCounter>().current;
+    let killed_by_player = last_hit_by_player(world, mob);
     world.entity_mut(mob).insert((
         Dead,
         Dying {
             remove_at_tick: now + u64::from(constants::DEATH_TICKS),
+            killed_by_player,
         },
     ));
     send_actor_event(world, mob, EnumsActorEvent::Death, 0);
     drop_loot(world, mob);
-    let killed_by_player = last_hit_by_player(world, mob);
     crate::entity::mob::gear::drops::drop_equipment(world, mob, killed_by_player);
 }
 
@@ -120,9 +129,9 @@ fn drop_loot(world: &mut World, mob: Entity) {
         killed_by_player,
         // No mob can be tamed yet, so no killer is a player's pet.
         killed_by_pet: false,
-        looting: tool
-            .as_ref()
-            .map_or(0, |tool| tool.enchantment_level(Enchantment::Looting)),
+        looting: tool.as_ref().map_or(0, |tool| {
+            super::enchant::weapon_level(tool, Enchantment::Looting)
+        }),
         on_fire: Some(on_fire),
         recipes: recipes.as_deref(),
         color_index: crate::entity::mob::components::color::color_of(world, mob),

@@ -78,6 +78,17 @@ impl Harness {
         lost
     }
 
+    /// Whether an experience orb appears, or the player collects one, within
+    /// `ticks`.
+    fn pays_experience(&mut self, ticks: u32) -> bool {
+        let player = self.player;
+        (0..ticks).any(|_| {
+            self.server.tick();
+            let earned = self.world().get::<Experience>(player).unwrap().progress > 0.0;
+            earned || !self.orbs().is_empty()
+        })
+    }
+
     /// Put the player `fall` blocks into a fall.
     fn falling(&mut self, fall: f64) {
         let player = self.player;
@@ -188,15 +199,59 @@ fn fire_aspect_burns_and_the_kill_stays_the_players() {
     let cow = h.dummy("minecraft:cow");
     h.world().get_mut::<Health>(cow).unwrap().current = base(sword) + 2.0;
     h.attack(cow);
-    let player = h.player;
-    let mut paid = false;
-    for _ in 0..120 {
-        h.server.tick();
-        let earned = h.world().get::<Experience>(player).unwrap().progress > 0.0;
-        paid |= earned || !h.orbs().is_empty();
-    }
+    assert!(
+        h.pays_experience(120),
+        "the burn's kill pays its experience"
+    );
     assert!(h.world().get_entity(cow).is_err(), "burned to death");
-    assert!(paid, "the burn's kill pays the player its experience");
+}
+
+/// A burn that kills 80 ticks after the hit is the player's kill, and still
+/// is when the experience comes 20 ticks later: by then the hit is 100 ticks
+/// old and would no longer count.
+#[test]
+fn a_late_burns_kill_still_pays_experience() {
+    let mut h = harness(48);
+    let sword = "minecraft:wooden_sword";
+    let cow = h.dummy("minecraft:cow");
+    h.world().get_mut::<Health>(cow).unwrap().current = base(sword) + 4.0;
+    h.hold_stack(enchanted(sword, &[(Enchantment::FireAspect, 2)]));
+    h.attack(cow);
+    let died = (1..=100u64)
+        .find(|_| {
+            h.server.tick();
+            h.world().get::<Dead>(cow).is_some()
+        })
+        .expect("burned to death");
+    let late = constants::LAST_HIT_BY_PLAYER_TICKS - u64::from(constants::DEATH_TICKS);
+    assert!(
+        died >= late,
+        "died after {died} ticks, before the credit runs out"
+    );
+    assert!(h.pays_experience(40), "no experience for a player's kill");
+}
+
+/// An enchanted book only stores its enchantments: it hits like the hand.
+#[test]
+fn an_enchanted_book_is_no_weapon() {
+    let mut h = harness(49);
+    let book = enchanted(
+        "minecraft:enchanted_book",
+        &[
+            (Enchantment::Sharpness, 5),
+            (Enchantment::Smite, 5),
+            (Enchantment::Knockback, 2),
+            (Enchantment::FireAspect, 2),
+        ],
+    );
+    let zombie = h.dummy("minecraft:zombie");
+    h.hold_stack(book);
+    h.attack(zombie);
+    let hand = unastar_data::melee::attack_damage(None);
+    assert_eq!(h.health(zombie), 100.0 - hand);
+    assert!(!fire::is_burning(h.world(), zombie));
+    let velocity = h.world().get::<Velocity>(zombie).unwrap().0;
+    assert!((velocity.x - 0.4).abs() < 1e-6, "{velocity}");
 }
 
 /// Four diamond pieces leave 2.24 of a diamond sword's 8, and Protection IV

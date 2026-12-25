@@ -70,9 +70,21 @@ use crate::entity::mob::state::LastHurt;
 use crate::world::rules::{Difficulty, GameRules};
 
 /// Apply `hit` to `player`; returns the health actually removed (0 when the
-/// hit was ignored).
+/// hit was ignored, and when absorption took all of it).
 pub fn hurt_player(world: &mut World, player: Entity, hit: &Hit) -> f32 {
-    apply_player_hit(world, player, hit, PlayerHit::default())
+    apply_player_hit(world, player, hit, PlayerHit::default()).health
+}
+
+/// What a hit did to a player.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub(crate) struct Taken {
+    /// The health removed.
+    pub health: f32,
+    /// The damage left after armour, protection, Resistance and the hurt
+    /// window, before absorption took its share. Above 0 the hit hurt, also
+    /// when absorption took all of it and no health went: what follows a hit
+    /// that hurt goes by this.
+    pub damage: f32,
 }
 
 /// [`hurt_player`] for a landing after falling `fall_distance` blocks (the
@@ -92,6 +104,7 @@ pub(super) fn apply_hit(
             ..PlayerHit::default()
         },
     )
+    .health
 }
 
 /// [`hurt_player`] for a player hurt by its own act (the TNT it lit): a hit
@@ -107,6 +120,7 @@ pub(crate) fn hurt_player_by_own_act(world: &mut World, player: Entity, hit: &Hi
             ..PlayerHit::default()
         },
     )
+    .health
 }
 
 /// What a hit carries beyond [`Hit`].
@@ -190,15 +204,15 @@ pub(crate) fn apply_player_hit(
     player: Entity,
     hit: &Hit,
     extras: PlayerHit,
-) -> f32 {
+) -> Taken {
     let fall_distance = extras.fall_distance;
     let Some(damage) = incoming_damage(world, player, hit) else {
-        return 0.0;
+        return Taken::default();
     };
     // A raised shield blocks a hit that would hurt whole
     // (`item_use::shield`); its wear counts the hit before scaling.
     if !extras.ignores_shield && crate::server::game::item_use::shield::block(world, player, hit) {
-        return 0.0;
+        return Taken::default();
     }
 
     let ignores_timer = matches!(
@@ -222,13 +236,13 @@ pub(crate) fn apply_player_hit(
     let dealt = match world.get::<HurtTimer>(player).copied() {
         Some(timer) if at < timer.until_tick && !ignores_timer => {
             if damage <= timer.last_damage {
-                return 0.0;
+                return Taken::default();
             }
             damage - timer.last_damage
         }
         _ => damage,
     };
-    let dealt = crate::entity::effects::absorbed(world, player, dealt);
+    let to_health = crate::entity::effects::absorbed(world, player, dealt);
     // Damage wakes a sleeper before the hurt event (BDS 1.26.51:
     // `sleeping-5.txt`).
     super::sleep::wake(world, player, super::sleep::WakeCause::Woken);
@@ -250,7 +264,7 @@ pub(crate) fn apply_player_hit(
         ));
         let mut health = entity.get_mut::<Health>().expect("health checked above");
         let before = health.current;
-        health.damage(dealt);
+        health.damage(to_health);
         (before - health.current, health.is_dead())
     };
     // A held totem of undying saves the player (`item_use::totem`).
@@ -288,7 +302,7 @@ pub(crate) fn apply_player_hit(
         }
     }
     // A hit that hurt wears the worn armour and costs the player food.
-    if applied > 0.0 {
+    if dealt > 0.0 {
         crate::server::game::durability::wear_armour(world, player, unreduced, hit.cause);
         if crate::server::game::durability::armour_wears_from(hit.cause) {
             crate::server::game::hunger::exhaust_player(world, player, |values| values.damage);
@@ -304,10 +318,13 @@ pub(crate) fn apply_player_hit(
                 fall_distance,
             },
         );
-    } else if applied > 0.0 {
+    } else if dealt > 0.0 {
         enchant_armour::thorns(world, player, hit);
     }
-    applied
+    Taken {
+        health: applied,
+        damage: dealt,
+    }
 }
 
 /// The particles of a player's melee hit on the actor `runtime_id`: a weapon
