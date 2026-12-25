@@ -200,6 +200,7 @@ pub(super) const PER_DIMENSION: &[&str] = &[
     "PowerBlocks",
     "PortalWork",
     "Readings",
+    "Reckoned",
     "Redstone",
     "RodPulses",
     "ScaffoldChecks",
