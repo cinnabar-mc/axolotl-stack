@@ -712,8 +712,6 @@ fn unhex(text: &str) -> Vec<u8> {
 impl StoredByBds {
     /// Makes a world in `dir` that has these chunks with their actors.
     fn put_into(&self, dir: &Path) {
-        use crate::storage::{entity_data_key, entity_ids_key};
-        use crate::world::ChunkPos;
         let mut server = stored_server(dir);
         for chunk in &self.chunks {
             let world = server.ecs.world_mut();
@@ -721,6 +719,13 @@ impl StoredByBds {
         }
         save_all_chunks(&mut server);
         drop(server);
+        self.put_actors_into(dir);
+    }
+
+    /// Makes a world in `dir` that has these actors in its lists, and adds no chunk.
+    fn put_actors_into(&self, dir: &Path) {
+        use crate::storage::{entity_data_key, entity_ids_key};
+        use crate::world::ChunkPos;
         let provider = LevelDBWorldProvider::open(dir).unwrap();
         let mut batch = bleveldb::WriteBatch::new();
         for (key, record) in self.records.iter().chain(&self.left_behind) {
@@ -886,4 +891,70 @@ fn leads_and_riders_bds_saved_hold_again() {
         assert_eq!(mount_of(world, pig), Some(boat), "round {round}");
         save_all_chunks(&mut server);
     }
+}
+
+/// BDS 1.26.51 lists the actors of a chunk that nobody changed and does not save its
+/// ground. They are in the chunk that is made in its place, which gets no animals of its
+/// own, and in its list afterwards.
+#[test]
+fn actors_of_a_chunk_without_its_ground_are_in_the_new_one() {
+    let bds: StoredByBds =
+        serde_json::from_str(include_str!("testdata/bds-1.26.51-groundless-actors.json")).unwrap();
+    assert!(bds.records.len() >= 7);
+    let dir = TempDir::new();
+    bds.put_actors_into(&dir.0);
+    // Twice: the second time the chunks have their ground.
+    for round in 0..2 {
+        let mut server = stored_server(&dir.0);
+        let world = server.ecs.world_mut();
+        for chunk in &bds.chunks {
+            let chunk = world.get_or_create_chunk(chunk.at.0, chunk.at.1).unwrap();
+            let flags = world
+                .get::<crate::world::ecs::ChunkStateFlags>(chunk)
+                .unwrap();
+            assert!(!flags.needs_population(), "round {round}");
+        }
+        let here = world.query::<&MobUniqueId>().iter(world).count();
+        assert_eq!(here, bds.records.len(), "round {round}");
+        save_all_chunks(&mut server);
+        drop(server);
+        let (records, lists) = actors_on_disk(&dir.0);
+        let listed: usize = lists.values().map(|list| list.len() / 8).sum();
+        let all = bds.records.len();
+        assert_eq!((records.len(), listed), (all, all), "round {round}");
+    }
+}
+
+/// The same on the way the chunks around a player take.
+#[test]
+fn a_chunk_without_its_ground_streams_with_its_actors() {
+    use crate::world::ecs::streaming::ColumnLoads;
+    use crate::world::ecs::systems::apply_loaded_columns;
+    use crate::world::ecs::{ChunkStateFlags, StreamStats};
+    let bds: StoredByBds =
+        serde_json::from_str(include_str!("testdata/bds-1.26.51-groundless-actors.json")).unwrap();
+    let dir = TempDir::new();
+    bds.put_actors_into(&dir.0);
+    let mut server = stored_server(&dir.0);
+    let world = server.ecs.world_mut();
+    let ids = world.resource::<ChunkLoadConfig>().block_network_ids;
+    let stats = world.resource::<StreamStats>().clone();
+    world.resource_scope(|world, mut loads: Mut<ColumnLoads>| {
+        let manager = world.resource::<ChunkManager>();
+        for chunk in &bds.chunks {
+            loads.start_read(chunk.at, manager, ids, &stats);
+        }
+    });
+    world.run_system_cached(apply_loaded_columns).unwrap();
+    let mut waiting = 0;
+    for chunk in &bds.chunks {
+        let manager = world.resource::<ChunkManager>();
+        let chunk = manager
+            .get_by_coords(chunk.at.0, chunk.at.1)
+            .expect("there after one tick");
+        let flags = world.get::<ChunkStateFlags>(chunk).unwrap();
+        assert!(!flags.needs_population());
+        waiting += world.get::<PendingActorRestore>(chunk).unwrap().0.len();
+    }
+    assert_eq!(waiting, bds.records.len());
 }

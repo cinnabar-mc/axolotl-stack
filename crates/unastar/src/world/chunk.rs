@@ -470,6 +470,8 @@ pub struct Chunk {
     /// Who the generator made with its structures, until they are in the world
     /// (`world::inhabitants`). Never saved.
     inhabitants: Vec<Inhabitant>,
+    /// See [`Self::set_populated`]. Never saved.
+    populated: bool,
 }
 
 /// What a column was stored with outside the heights its dimension has blocks
@@ -713,6 +715,7 @@ impl Chunk {
             outside: None,
             structures: None,
             inhabitants: Vec::new(),
+            populated: false,
         }
     }
 
@@ -785,12 +788,24 @@ impl Chunk {
             outside: None,
             structures: None,
             inhabitants: Vec::new(),
+            populated: false,
         }
     }
 
     /// These came with a structure in this chunk.
     pub fn add_inhabitants(&mut self, inhabitants: &[Inhabitant]) {
         self.inhabitants.extend_from_slice(inhabitants);
+    }
+
+    /// The animals and inhabitants this generated chunk would get have been in the world
+    /// before: it gets no others.
+    pub(crate) fn set_populated(&mut self) {
+        self.inhabitants.clear();
+        self.populated = true;
+    }
+
+    pub(crate) fn is_populated(&self) -> bool {
+        self.populated
     }
 
     /// Who came with its structures; nobody the next time.

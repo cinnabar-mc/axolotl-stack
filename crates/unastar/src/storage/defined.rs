@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 
-use super::provider::{ChunkColumn, StorageResult, WorldProvider};
+use super::provider::{ChunkColumn, Groundless, StorageResult, WorldProvider};
 use crate::registry::BlockRegistry;
 use crate::world::ChunkPos;
 
@@ -31,6 +31,10 @@ impl WorldProvider for DefinedBlocks {
             column.chunk.define(&self.blocks);
         }
         Ok(column)
+    }
+
+    async fn load_groundless(&self, pos: ChunkPos, dim: i32) -> StorageResult<Groundless> {
+        self.inner.load_groundless(pos, dim).await
     }
 
     async fn save_column(&self, pos: ChunkPos, dim: i32, col: &ChunkColumn) -> StorageResult<()> {

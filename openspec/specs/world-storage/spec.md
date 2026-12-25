@@ -23,7 +23,7 @@ At startup the server SHALL open exactly one world provider chosen by `world.sto
 Evidence: crates/unastar/src/server/runtime.rs (`UnastarServer::new`, `open_world_provider`, tests `a_locked_world_leveldb_fails_to_open`, `an_unopenable_world_blazedb_fails_to_open`), crates/unastar/src/world/mod.rs (`StorageProvider`, `WorldConfig`), crates/unastar/src/config/tests.rs (`storage_settings_reach_runtime_configuration`), crates/unastar/tests/startup_storage.rs (`startup_fails_when_the_world_database_cannot_be_opened`), crates/unastar/tests/startup_player_storage.rs (`startup_fails_when_the_player_database_cannot_be_opened`)
 
 ### Requirement: Chunks load from storage before they are generated
-Every path that creates a chunk entity (background streaming loads in `ColumnLoads`, and the synchronous `ChunkManager::load_or_generate_chunk` behind `World::get_or_create_chunk`) SHALL ask the provider first and MUST generate terrain only when the provider answers `Ok(None)`. The generation pool MUST be given only storage misses. A column loaded from storage MUST NOT be replaced by generated terrain.
+Every path that creates a chunk entity (background streaming loads in `ColumnLoads`, and the synchronous `ChunkManager::load_or_generate_chunk` behind `World::get_or_create_chunk`) SHALL ask the provider first and MUST generate terrain only when the provider answers `Ok(None)`. The generation pool MUST be given only storage misses. A column loaded from storage MUST NOT be replaced by generated terrain. A generated column MUST get what the provider has of the chunk without its ground (`load_groundless`): the actors it lists, in place of new animals, and the block entities whose block was generated too. If these cannot be read, the load MUST fail.
 
 #### Scenario: Stored column survives the asynchronous path
 - **WHEN** a column with a diamond ore block is saved, then loaded in the background (`ColumnLoads`) with a Java generator and its generation pool configured
@@ -147,7 +147,7 @@ SIGTERM and SIGHUP on Unix, and the ctrl-break, console close and system shutdow
 Evidence: crates/unastar/src/server/stop_signal.rs (`StopSignals`, test `nohup_is_seen_in_the_ignored_signals`), crates/unastar/src/server/runtime.rs (`run`), crates/unastar/tests/stop_signals.rs (`a_stop_signal_saves_and_exits_cleanly`)
 
 ### Requirement: LevelDB key layout
-The LevelDB provider SHALL key chunk records by the chunk index: little-endian `x` and `z` as 4 bytes each, followed by a 4-byte little-endian dimension only when the dimension is not 0, then a one-byte record tag. Actor lists MUST use `digp` + chunk index and actor records `actorprefix` + the 8-byte little-endian unique ID.
+The LevelDB provider SHALL key chunk records by the chunk index: little-endian `x` and `z` as 4 bytes each, followed by a 4-byte little-endian dimension only when the dimension is not 0, then a one-byte record tag. Actor lists MUST use `digp` + chunk index and actor records `actorprefix` + the 8-byte key BDS has for the unique ID (its upper half negated, then its lower half, both big-endian); records under the former key of this server (the little-endian unique ID) MUST still be read.
 
 #### Scenario: Record tags
 - **WHEN** keys are built for an overworld chunk
