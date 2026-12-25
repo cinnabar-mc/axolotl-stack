@@ -78,6 +78,10 @@ So on BDS `doLimitedCrafting` is what stops unlocking, and nothing on the server
 locked recipe this way; that is left to the client. Crafting from the recipe book (its own request) was not
 tried. The saved player our `recipesUnlock` rule came from had `doLimitedCrafting` on as well.
 
+At a join everything the player holds counts as arriving: two players given an oak log and a bone while
+`doLimitedCrafting` was on got both items' recipes in one list right after the saved one when they came back with
+the rule off; a third, whose items had unlocked before, got nothing new (`scripts/recipes-join.txt`). As ours.
+
 ## Enchanting table requests
 
 Data: `crates/unastar/src/server/game/inventory/stations/testdata/bds-enchanting-requests.json`. One request per
