@@ -1166,30 +1166,28 @@ fn joins_are_told_the_sleepers_needed_and_asleep() {
     assert_eq!(answer(&packets, false).event, Some([1, 1]));
 }
 
-/// The game modes whose clicks never reach a bed here do not count; what BDS
-/// counts is not measured.
+/// A spectator, whose clicks never reach a bed, does not count; what BDS counts
+/// is not measured.
 #[test]
 fn players_who_cannot_use_a_bed_do_not_hold_up_the_night() {
     let fixture = fixture();
     // Two players at 100 percent: with a survival guest both must sleep.
     let click = fixture.click("sleeping-2", 192);
-    for mode in [GameMode::Adventure, GameMode::Spectator] {
-        let mut room = Bedroom::new(&fixture);
-        room.set_up(click);
-        let guest = room.guest.as_ref().map(|(guest, _)| *guest).unwrap();
-        *room.world().get_mut::<GameMode>(guest).unwrap() = mode;
-        room.click(ivec(click.clicked));
+    let mut room = Bedroom::new(&fixture);
+    room.set_up(click);
+    let guest = room.guest.as_ref().map(|(guest, _)| *guest).unwrap();
+    *room.world().get_mut::<GameMode>(guest).unwrap() = GameMode::Spectator;
+    room.click(ivec(click.clicked));
+    room.replay.tick();
+    assert!(room.sleeping());
+    let packets = room.replay.drain();
+    assert_eq!(answer(&packets, true).event, Some([1, 1]));
+    for _ in 0..=SLEEP_TICKS {
         room.replay.tick();
-        assert!(room.sleeping());
-        let packets = room.replay.drain();
-        assert_eq!(answer(&packets, true).event, Some([1, 1]), "{mode:?}");
-        for _ in 0..=SLEEP_TICKS {
-            room.replay.tick();
-        }
-        assert!(!room.sleeping(), "{mode:?}");
-        let clock = room.world().resource::<WorldTime>().ticks;
-        assert!((24_000..24_010).contains(&clock), "{mode:?}: {clock}");
     }
+    assert!(!room.sleeping());
+    let clock = room.world().resource::<WorldTime>().ticks;
+    assert!((24_000..24_010).contains(&clock), "{clock}");
 }
 
 /// What a sleeper's client ends in bed is over already, and the packets

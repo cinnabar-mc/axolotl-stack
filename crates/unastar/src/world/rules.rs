@@ -299,6 +299,15 @@ impl GameRules {
         )
     }
 
+    /// `doEntityDrops`: whether what is no mob (a falling block that finds
+    /// no place) drops its item.
+    pub fn drops_entities(&self) -> bool {
+        !matches!(
+            self.value("doEntityDrops"),
+            Some((_, GameRuleValue::Bool(false)))
+        )
+    }
+
     /// One gameplay rule as `GameRulesChanged` carries it.
     pub fn wire(&self, rule: GameRule) -> WireGameRule {
         self.wire_named(rule.name())

@@ -243,7 +243,12 @@ pub fn land_falling_blocks(world: &mut World) {
             set_block(world, cell, state, true);
             continue;
         }
-        let drops = if breaks {
+        let drops = if !world
+            .get_resource::<crate::world::rules::GameRules>()
+            .is_none_or(crate::world::rules::GameRules::drops_entities)
+        {
+            Vec::new()
+        } else if breaks {
             super::block_drops::popped_drops(world, state)
         } else {
             super::block_drops::block_drops(world, state, None)
@@ -366,20 +371,28 @@ mod tests {
 
     #[test]
     fn blocks_landing_on_a_torch_drop_as_items() {
-        let (mut world, chunk) = world();
-        let torch = BlockRegistry::vanilla()
-            .default_state_id_by_name("minecraft:torch")
-            .unwrap();
-        set_block(&mut world, IVec3::new(8, 61, 8), torch, false);
-        set_block(&mut world, IVec3::new(8, 66, 8), *blocks::SAND, false);
-        run(&mut world, 60);
-        assert_eq!(block(&world, chunk, 61), torch, "the torch stays");
-        assert_eq!(world.query::<&FallingBlock>().iter(&world).count(), 0);
-        let items: Vec<String> = world
-            .query_filtered::<&crate::entity::components::ItemEntityStack, With<DroppedItem>>()
-            .iter(&world)
-            .map(|s| s.0.item_id().to_owned())
-            .collect();
-        assert_eq!(items, vec!["minecraft:sand".to_string()]);
+        for (entity_drops, expected) in
+            [(true, vec!["minecraft:sand".to_string()]), (false, vec![])]
+        {
+            let (mut world, chunk) = world();
+            let mut rules = crate::world::rules::GameRules::default();
+            let value = unastar_data::game_rules::GameRuleValue::Bool(entity_drops);
+            rules.set_value("doEntityDrops", value).unwrap();
+            world.insert_resource(rules);
+            let torch = BlockRegistry::vanilla()
+                .default_state_id_by_name("minecraft:torch")
+                .unwrap();
+            set_block(&mut world, IVec3::new(8, 61, 8), torch, false);
+            set_block(&mut world, IVec3::new(8, 66, 8), *blocks::SAND, false);
+            run(&mut world, 60);
+            assert_eq!(block(&world, chunk, 61), torch, "the torch stays");
+            assert_eq!(world.query::<&FallingBlock>().iter(&world).count(), 0);
+            let items: Vec<String> = world
+                .query_filtered::<&crate::entity::components::ItemEntityStack, With<DroppedItem>>()
+                .iter(&world)
+                .map(|s| s.0.item_id().to_owned())
+                .collect();
+            assert_eq!(items, expected);
+        }
     }
 }
