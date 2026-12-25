@@ -236,6 +236,12 @@ fn growl(world: &World) {
 /// `tower` comes back with a bang, and a crystal nobody can hurt yet.
 fn raise(world: &mut World, tower: Tower) {
     build::clear_around(world, tower, CLEARED);
+    // One that stood through the last fight goes with the rest, not off.
+    for (crystal, at) in crystals::all(world) {
+        if at.distance(tower.crystal()) < 1.0 {
+            world.despawn(crystal);
+        }
+    }
     let top = tower.at(tower.top() + 1).as_dvec3() + DVec3::new(0.5, 0.0, 0.5);
     burst(world, top, TOWER_POWER);
     build::raise(world, tower);

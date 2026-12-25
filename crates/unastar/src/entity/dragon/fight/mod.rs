@@ -21,6 +21,8 @@
 mod build;
 mod places;
 mod respawn;
+#[cfg(test)]
+mod tests;
 
 use std::collections::BTreeSet;
 
