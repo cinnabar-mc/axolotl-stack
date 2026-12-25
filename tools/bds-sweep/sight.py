@@ -17,7 +17,7 @@ Two geometries, `w` being the mob's width:
   its south face, 0.02 off each: the line between their eyes cuts the corner
   of that cell, and both boxes stand 0.2 to 0.4 apart.
 
-`crawl`: the player lies in a tunnel one block high whose ceiling starts at
+`crawl` and `swim`: the player lies in a tunnel one block high whose ceiling starts at
 x=1, the mob stands before it: the line from its eye to the player's eye at
 its standing height ends in the ceiling, the line to the eye of the crawling
 player stays under it.
@@ -147,6 +147,10 @@ def melee_sight(player: str, choice: str) -> list[dict]:
             put, take = fills([(1, 1, 'stone')], (1, -1), (3, 1))
             poses = [(t, [order(player, f'press {start}')]) for t in range(5, TICKS, 20)]
             items.append((mob, pose, (1 - half - 0.28, 0.5), (1.35, 0.5), put, take, tunnel, poses))
+            # From nearer the ceiling cuts the line to a low eye too: where it
+            # starts to gives the eye's height.
+            for spot in (0.1, 0.2, 0.3, 0.45, 0.5, 0.55, 0.6, 0.65):
+                items.append((mob, f'{pose}_from-{spot}', (spot, 0.5), (1.35, 0.5), put, take, tunnel, poses))
     out = [item(player, *row) for row in items]
     # The foot-height variants run by name only (`zombie:feet`, `zombie:far`).
     chosen = {mob: cases or ['thin', 'corner', 'crawl', 'swim'] for mob, *cases in wanted}
@@ -155,33 +159,37 @@ def melee_sight(player: str, choice: str) -> list[dict]:
                 *row['key'].split('|'))]
 
 
-HALVES = {'closed': (False, False), 'lower_open': (True, False), 'upper_open': (False, True), 'both_open': (True, True)}
+# name: the `open_bit` `/setblock` gives the door, and whether it is clicked:
+# the command stores both halves alike, a click switches the lower half only.
+HALVES = {'closed': (False, False), 'lower_open': (False, True), 'upper_open': (True, True), 'both_open': (True, False)}
 
 
 def door_halves(player: str) -> list[dict]:
     """A stone wall at x=3 with a doorway at z=0. `zombie`: it starts at
     x=6.5, the player stands at x=0.5 (behind barriers, so it stays) for 200
-    ticks. `walk`: the player holds forward from x=5.5 to the west for 60 ticks.
-    `/setblock` of a lower half places both, so the upper half's own command
-    may answer that nothing changed; `testforblock` checks what is stored."""
+    ticks. `walk`: the player holds forward from x=5.5 to the west for 60
+    ticks. The player clicks the door on tick 2; `testforblock` then checks
+    both stored halves."""
     items = []
     wall = [f'fill 3 {GROUND} -12 3 {GROUND + 3} 12 stone', f'fill 3 {GROUND} 0 3 {GROUND + 1} 0 air']
     clear = [f'fill -2 {GROUND} -12 8 {GROUND + 3} 12 air', f'effect {player} clear', f'gamemode creative {player}',
              'kill @e[type=zombie]', 'kill @e[type=item]']
     for n in range(3):
-        for name, (lower, upper) in HALVES.items():
-            halves = [f'setblock 3 {GROUND} 0 {door("lower", lower)}', f'setblock 3 {GROUND + 1} 0 {door("upper", upper)}']
-            stored = [f'testforblock 3 {GROUND} 0 {door("lower", lower)}',
-                      f'testforblock 3 {GROUND + 1} 0 {door("upper", upper)}']
+        for name, (placed, clicked) in HALVES.items():
+            stored = [f'testforblock 3 {GROUND} 0 {door("lower", placed != clicked)}',
+                      f'testforblock 3 {GROUND + 1} 0 {door("upper", placed)}']
+            place = f'setblock 3 {GROUND} 0 {door("lower", placed)}'
+
+            def click(face: int) -> list[dict]:
+                return [{'t': 2, 'commands': [order(player, f'use-on 3 {GROUND} 0 {face}')]}] if clicked else []
+
             items.append({'key': f'zombie|{name}-{n}', 'mob': 'minecraft:zombie', 'at': [6.5, GROUND, 0.5, 90],
                           'player': [0.5, GROUND, 0.5, -90], 'frozen': False, 'ticks': 200,
-                          'setup': [*wall, *cage(0, 0, 'east'), *protect(player)], 'cleanup': clear,
-                          'actions': [{'t': 0, 'commands': halves}, {'t': 1, 'commands': stored},
-                                      {'t': 199, 'commands': stored}]})
+                          'setup': [*wall, place, *cage(0, 0, 'east'), *protect(player)], 'cleanup': clear,
+                          'actions': [*click(4), {'t': 12, 'commands': stored}, {'t': 199, 'commands': stored}]})
             items.append({'key': f'walk|{name}-{n}', 'mob': None, 'at': None, 'player': [5.5, GROUND, 0.5, 90],
-                          'ticks': 70, 'setup': [*wall, f'gamemode survival {player}'],
+                          'ticks': 70, 'setup': [*wall, place, f'gamemode survival {player}'],
                           'cleanup': [order(player, 'move 0 0'), *clear],
-                          'actions': [{'t': 0, 'commands': halves}, {'t': 1, 'commands': stored},
-                                      {'t': 5, 'commands': [order(player, 'move 1 0')]},
+                          'actions': [*click(5), {'t': 12, 'commands': [*stored, order(player, 'move 1 0')]},
                                       {'t': 65, 'commands': [order(player, 'move 0 0'), *stored]}]})
     return items

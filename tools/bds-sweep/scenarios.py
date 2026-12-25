@@ -734,6 +734,11 @@ def _tnt_families() -> dict:
     return tnt.FAMILIES
 
 
+def _tile_drop_families() -> dict:
+    import tile_drops
+    return tile_drops.FAMILIES
+
+
 def _light_families() -> dict:
     import light
     return light.FAMILIES
@@ -758,11 +763,12 @@ FAMILIES.update(TNT)
 FAMILIES.update(INFESTED)
 FAMILIES.update(_candle_families())
 FAMILIES.update(_light_families())
+FAMILIES.update(_tile_drop_families())
 # Families that need their own cell layout (name in sweep.ARENAS) and server
 # properties; every family in one run must share a layout.
 LAYOUTS = ({name: 'circuits' for name in ROUND_THREE | ROUND_FOUR | INFESTED} | {name: 'fields' for name in RANDOM_TICKS}
            | {name: 'coral' for name in CORAL} | {'coral_death': 'coral'} | {name: 'blast' for name in TNT}
-           | {'infested_blast': 'blast'})
+           | {'infested_blast': 'blast', 'tile_drops': 'circuits', 'tile_drops_blast': 'blast'})
 
 
 # ------------------------------------------------------------------ liquids

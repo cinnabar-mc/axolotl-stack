@@ -26,7 +26,9 @@ import capture  # noqa: E402
 import commit_fixtures  # noqa: E402
 import commit_protocol_fixtures  # noqa: E402
 import effects_fixture  # noqa: E402
+import hazards  # noqa: E402
 import knockback_fixture  # noqa: E402
+import light  # noqa: E402
 import mob_fixture  # noqa: E402
 import sleeping_fixture  # noqa: E402
 import leveldb_read  # noqa: E402
@@ -39,8 +41,10 @@ import protocol_probe  # noqa: E402
 import pvp_fixture  # noqa: E402
 import pvp_items  # noqa: E402
 import range_fixture  # noqa: E402
+import recipes  # noqa: E402
 import replication_fixture  # noqa: E402
 import scenarios  # noqa: E402
+import sight  # noqa: E402
 import spawn_bonus_fixture  # noqa: E402
 import subchunk_fixture  # noqa: E402
 import subchunk_roundtrip  # noqa: E402
@@ -1395,6 +1399,59 @@ class MobFixture(unittest.TestCase):
             {'t': 3, 'event': 'level_event_generic', 'id': 2023, 'data': {'Count': 128}},
             {'t': 5, 'event': 'equipment', 'container': 0, 'slot': 0, 'item': 2, 'count': 1, 'block': 77},
         ])
+
+
+class GameplayQuestions(unittest.TestCase):
+    """The item builders of `infested.py`, `powder.py`, `light.py`, `tile_drops.py`, `sight.py`, `recipes.py` and
+    `hazards.py`, without a BDS."""
+
+    PLAYER = '"BDSSweep"'
+
+    def test_family_keys_are_unique_and_every_family_has_one_layout(self):
+        for name in ('infested_creative', 'infested_destroy', 'infested_blast', 'liquids_powder_place',
+                     'liquids_powder_click', 'liquids_powder_land', 'liquids_powder_flow', 'liquids_powder_sealed',
+                     'liquids_powder_sink', 'light_crops', 'light_grass', 'light_open', 'tile_drops',
+                     'tile_drops_blast', 'creeper_hits', 'creeper_player', 'pistons_fliers'):
+            items = scenarios.items(name)
+            self.assertEqual(len(items), len({item['key'] for item in items}), name)
+            self.assertIsInstance(scenarios.layout(name), str)
+
+    def test_job_keys_are_unique(self):
+        for items in (sight.melee_sight(self.PLAYER, 'slice'), sight.melee_sight(self.PLAYER, 'zombie:feet:crawl_from'),
+                      sight.door_halves(self.PLAYER), recipes.recipe_items(self.PLAYER), light.spawn_items(800),
+                      hazards.enderman_more(self.PLAYER, {'desert': [0, 80, 0]}), hazards.drowned_ambient(self.PLAYER)):
+            self.assertTrue(items)
+            self.assertEqual(len(items), len({item['key'] for item in items}))
+
+    def test_the_light_tunnels_end_where_the_next_cell_begins(self):
+        spacing = sweep.ARENAS['cells'][0]['spacing']
+        for item in light.light_crops():
+            _, low, high, _ = item['steps'][0]
+            self.assertLessEqual(high[0] - low[0], spacing)
+
+    def test_a_mob_and_its_player_stand_within_reach_and_apart(self):
+        for item in sight.melee_sight(self.PLAYER, 'slice'):
+            half = sight.WIDTHS[item['key'].split('|')[0]] / 2
+            gaps = [abs(item['at'][k] - item['player'][k]) - half - 0.3 for k in (0, 2)]
+            self.assertLess(max(gaps), 0.8, item['key'])
+            self.assertGreater(max(gaps), 0, item['key'])
+
+    def test_the_blocks_between_them_leave_as_they_came(self):
+        for item in sight.melee_sight(self.PLAYER, 'zombie'):
+            commands = {action['t']: action['commands'] for action in item['actions']}
+            for placed in sight.PLACED:
+                put = [c.split()[1:7] for c in commands[placed] if c.startswith('fill')]
+                take = [c.split()[1:7] for c in commands[placed + sight.HELD] if c.startswith('fill')]
+                self.assertEqual(put, take, item['key'])
+
+    def test_the_posts_stand_apart_and_in_the_teleport_cube(self):
+        for count in (24, 96):
+            posts = hazards.posts(count)
+            self.assertEqual(posts, hazards.posts(count))
+            self.assertEqual(len(set(posts)), count)
+            for x, z in posts:
+                self.assertTrue(abs(x - 4) < hazards.CUBE and abs(z) < hazards.CUBE)
+                self.assertFalse(any((x + dx, z + dz) in posts for dx in (-1, 0, 1) for dz in (-1, 0, 1) if dx or dz))
 
 
 if __name__ == '__main__':

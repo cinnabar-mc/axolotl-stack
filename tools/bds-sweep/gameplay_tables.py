@@ -2,6 +2,8 @@
 
     python tools/bds-sweep/gameplay_tables.py infested SWEEP_DIR...
     python tools/bds-sweep/gameplay_tables.py powder SWEEP_DIR...
+    python tools/bds-sweep/gameplay_tables.py sight SWEEP_DIR...
+    python tools/bds-sweep/gameplay_tables.py doors SWEEP_DIR...
 
 - `infested`: `infested_creative`, `infested_destroy` and `infested_blast`
   (`infested.py`) to `measured/infested/infested_release.json`: per way of
@@ -10,6 +12,13 @@
 - `powder`: the `liquids_powder_*` families (`powder.py`) to
   `measured/liquids/<family>.json`, rows as `summarize.py liquids` writes
   them; repeats that came out alike are kept once, with their number.
+- `sight`: `melee-sight` sweeps to the replay fixture
+  `crates/unastar/src/entity/mob/testdata/bds-1.26.51-melee-sight.json`:
+  per trial where the mob and the player stood, the commands that put the
+  blocks between them, and the ticks of the hits while they stood there and
+  while they did not.
+- `doors`: `door-halves` sweeps to `bds-1.26.51-door-halves.json` beside it:
+  per run the stored halves and when, if ever, the body came through.
 """
 
 from __future__ import annotations
@@ -139,7 +148,82 @@ def powder(sweeps: list[Path]) -> None:
     commit('liquids', sweeps, files, 'concrete powder: ' + POWDER_METHOD)
 
 
-TABLES = {'infested': infested, 'powder': powder}
+# ------------------------------------------------------- sight and doors
+
+FIXTURES = summarize.REPO / 'crates' / 'unastar' / 'src' / 'entity' / 'mob' / 'testdata'
+
+
+def write_fixture(name: str, method: str, sweeps: list[Path], rows: list[dict]) -> None:
+    """One row a line, the sweeps named in the header."""
+    head = {'method': method, 'bds_version': summarize.BDS_VERSION, 'harness': summarize.harness_revision(),
+            'sweeps': [sweep.name for sweep in sweeps]}
+    lines = ',\n'.join(json.dumps(row, separators=(',', ':')) for row in rows)
+    path = FIXTURES / name
+    path.write_bytes((json.dumps(head)[:-1] + f', "rows": [\n{lines}\n]}}\n').encode('utf-8'))
+    print(path.name, len(rows), 'rows', path.stat().st_size, 'bytes')
+
+
+SIGHT_METHOD = (
+    'sweep.py melee-sight (tools/bds-sweep/sight.py): a frozen mob (Slowness 255) at `mob_feet` and the survival '
+    'player at `player_feet` less than 0.8 blocks apart, put back every 5 and 10 ticks; `put` places the blocks on '
+    'ticks 50, 140 and 230 and `take` removes them 60 ticks later. `hits` are the ticks the mob hit the player, '
+    'counted from the placing, one list per placing; `open_hits` is the number of hits in the four spells '
+    'without the blocks. In `crawl` and `swim` the player lies in a tunnel one block high and the blocks are its '
+    'ceiling (BDS makes the body 0.6 tall 5 ticks after they are placed).'
+)
+
+
+def sight(sweeps: list[Path]) -> None:
+    from sight import HELD, PLACED
+    rows = {}
+    for sweep in sweeps:
+        items = jobs(sweep)
+        for row in summarize.results(sweep):
+            mob, case = row['key'].split('|')
+            spec = items[row['key']]
+            first = row['first_tick']
+            hits = [d[0] - first for d in row['damage'] if d[1] == 'minecraft:player' and d[3] == 'entity_attack']
+            inside = [[t - placed for t in hits if placed < t < placed + HELD] for placed in PLACED]
+            commands = {action['t']: action['commands'] for action in spec['actions']}
+            teleport = ('tp ',)
+            put = [c for c in commands[PLACED[0]] if not c.startswith(teleport)]
+            take = [c for c in commands[PLACED[0] + HELD] if not c.startswith(teleport)]
+            out = {'mob': mob, 'case': case, 'mob_feet': [round(v, 4) for v in spec['at'][:3]],
+                   'player_feet': spec['player'][:3], 'put': put, 'take': take, 'hits': inside,
+                   'open_hits': len(hits) - sum(map(len, inside))}
+            if out['open_hits'] < 3:
+                raise SystemExit(f'{row["key"]}: the mob did not fight without the blocks either: {out}')
+            rows[row['key']] = out
+    write_fixture('bds-1.26.51-melee-sight.json', SIGHT_METHOD, sweeps, [rows[key] for key in sorted(rows)])
+
+
+DOORS_METHOD = (
+    'sweep.py door-halves (tools/bds-sweep/sight.py): a stone wall at x=3 with an oak door at z=0 (its closed '
+    'panel on the west side, x 3 to 3.1875), placed by `/setblock` with both halves alike and then clicked by the '
+    'player or not, `testforblock` confirming the stored `open_bit` of each half. `zombie`: it starts at x=6.5 and '
+    'the survival player stands at x=0.5; `walk`: the player holds forward from x=5.5 to the west for 53 ticks. '
+    '`crossed`: the tick its feet were first west of x=3, null when they never were; `nearest`: its least x.'
+)
+
+
+def doors(sweeps: list[Path]) -> None:
+    from sight import HALVES
+    rows = []
+    for sweep in sweeps:
+        for row in summarize.results(sweep):
+            if row['failed_commands']:
+                raise SystemExit(f'{row["key"]}: the stored halves are not as wanted: {row["failed_commands"]}')
+            body, name = row['key'].split('|')
+            placed, clicked = HALVES[name.rsplit('-', 1)[0]]
+            path = [(s['t'], s['mob' if body == 'zombie' else 'player']) for s in row['samples']]
+            xs = [(t, state['pos'][0]) for t, state in path if state]
+            rows.append({'body': body, 'lower_open': placed != clicked, 'upper_open': placed,
+                         'crossed': next((t for t, x in xs if x < 3), None), 'nearest': round(min(x for _, x in xs), 3)})
+    rows.sort(key=lambda row: json.dumps(row))
+    write_fixture('bds-1.26.51-door-halves.json', DOORS_METHOD, sweeps, rows)
+
+
+TABLES = {'infested': infested, 'powder': powder, 'sight': sight, 'doors': doors}
 
 
 def main() -> int:
