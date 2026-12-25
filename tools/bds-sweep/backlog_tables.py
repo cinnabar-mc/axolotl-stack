@@ -1,6 +1,6 @@
 """Compact tables out of the runs that answer docs/research/verification-backlog.md, with what our own data says.
 
-    python tools/bds-sweep/backlog_tables.py stack-sizes | clicks | picks | living | meeting | surroundings | mobs | pushed | handled | swimmers | natural | structures | village-records | village-children
+    python tools/bds-sweep/backlog_tables.py stack-sizes | clicks | picks | living | meeting | surroundings | mobs | pushed | handled | swimmers | natural | structures | village-records | village-children | few-commands
     python tools/bds-sweep/backlog_tables.py lead-pull FILE FILE
 
 Each command takes the last two runs of its group (`technical.py run GROUP --repeat 2`), stops when they differ
@@ -434,6 +434,24 @@ def village_children() -> None:
     print(text)
 
 
+def few_commands() -> None:
+    """2 to 9 repeating command blocks alone in a chunk: how the order of one tick follows from that of the tick before."""
+    sources, table = sessions('order_commands_few'), {}
+    for path in sources:
+        for name, scene in json.loads(path.read_text(encoding='utf-8')).items():
+            orders = [[int(n) for n in value.split()] for _, what, value in scene['rows'] if what == 'order']
+            steps = {tuple(one.index(n) for n in two) for one, two in zip(orders, orders[1:])}
+            table.setdefault(name, []).append({'first tick': orders[0], 'next': [list(step) for step in sorted(steps)], 'ticks': len(orders)})
+    if any(one != rows[0] for rows in table.values() for one in rows) or any(len(rows[0]['next']) != 1 for rows in table.values()):
+        raise SystemExit('the sessions differ, or a step does')
+    table = {name: {**rows[0], 'next': rows[0]['next'][0], 'sessions': len(rows)} for name, rows in table.items()}
+    text = '{\n' + lines('order', table) + '\n}\n'
+    commit('technical_order_commands_few', 'technical/order_commands_few.json', text, len(table), sources,
+           'repeating command blocks alone in a chunk, set in the order of their numbers: the order they ran in in the first tick, and `next`, which one of a tick (counted from 0 in the order they ran) runs '
+           'first, second and so on in the next: the same step in every tick of every session')
+    print(text)
+
+
 # Width, height and `hard_distance` of the mobs in the scenes of `leads`.
 LED = {'cow': (0.9, 1.3, 7), 'wolf': (0.6, 0.8, 7), 'camel': (1.7, 2.375, 7)}
 
@@ -750,4 +768,4 @@ def handled() -> None:
 
 
 if __name__ == '__main__':
-    {'stack-sizes': stack_sizes, 'clicks': clicks, 'picks': picks, 'living': living, 'meeting': meeting, 'surroundings': surroundings, 'mobs': mobs, 'pushed': pushed, 'handled': handled, 'swimmers': swimmers, 'natural': natural, 'structures': structures, 'village-records': village_records, 'village-children': village_children, 'lead-pull': lead_pull}[sys.argv[1]]()
+    {'stack-sizes': stack_sizes, 'clicks': clicks, 'picks': picks, 'living': living, 'meeting': meeting, 'surroundings': surroundings, 'mobs': mobs, 'pushed': pushed, 'handled': handled, 'swimmers': swimmers, 'natural': natural, 'structures': structures, 'village-records': village_records, 'village-children': village_children, 'lead-pull': lead_pull, 'few-commands': few_commands}[sys.argv[1]]()

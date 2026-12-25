@@ -86,7 +86,9 @@ ticks, so whether water crosses a border a tick early is the same for a whole se
 - **A chain block runs at once behind the one before it**, whatever chunk it is in: a chain over a chunk border ran whole, eastwards and westwards, in every tick, also in those in which the chunks changed their order. A chain block with
   delay 4 waits 4 ticks and then runs in the turn of its chunk, whatever its "execute on first tick" says.
 - **Blocks due in the same tick have no fixed order, but no random one either**: eight repeating blocks ran in another order every tick, and in both worlds in the same one, 163 ticks long and 239 more after a restart. Not by place and not by the order they were set in; but
-  **the one set first ran first in every tick**, also after the restart. The order looks like that of a queue sorted by the due tick alone; which one is open.
+  **the one set first ran first in every tick**, also after the restart. Alone in a chunk [`order_commands_few`: 2 to 9 blocks, 100 ticks, two sessions] each number of blocks has **one step that leads from the order of a tick to that of the next**,
+  always the same: up to four keep the order they were set in, five run `0 4 3 2 1` of the tick before, six `0 5 3 1 2 4`, and so on (the table). Blocks with a delay in the same chunk change it, so all share one queue. Binary and wider
+  heaps keyed by the due tick, with every way to break ties and to put a block back, do not give these steps: how the queue is built is open.
 
 ## L2. The edge of the simulation distance
 

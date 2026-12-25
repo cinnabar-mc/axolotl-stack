@@ -8861,6 +8861,29 @@
     }
    ]
   },
+  "technical_order_commands_few": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "technical/order_commands_few.json",
+     "rows": 8,
+     "sha256": "582d9fd42d820c4b01daa865eed271e1bd9cac3e3d48b41c85420db3d52d2a24"
+    }
+   ],
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at 78477d1990e7aa2c0049fadc0f1cd97646ce4a72",
+   "method": "repeating command blocks alone in a chunk, set in the order of their numbers: the order they ran in in the first tick, and `next`, which one of a tick (counted from 0 in the order they ran) runs first, second and so on in the next: the same step in every tick of every session",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "order_commands_few-20261225T190646Z",
+     "items": 8
+    },
+    {
+     "dir": "order_commands_few-20261225T190658Z",
+     "items": 8
+    }
+   ]
+  },
   "technical_tnt_race": {
    "bds_version": "1.26.51",
    "files": [
