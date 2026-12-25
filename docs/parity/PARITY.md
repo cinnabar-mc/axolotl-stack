@@ -14,7 +14,7 @@ Each domain's first line is its headline: the rows its family table, gap list an
 
 | Domain | Rows | Missing | Partial | Done | Verified | N/A | Done+verified | Checked | Checked % |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| [Entities](#entities): actor rows (summon and replication) | 137 | 0 | 2 | 60 | 71 | 4 | 98.5% | 71 | 53.4% |
+| [Entities](#entities): actor rows (summon and replication) | 137 | 0 | 2 | 59 | 72 | 4 | 98.5% | 72 | 54.1% |
 | Entities: behaviour sub-rows (components, spawn rules) | 4082 | 0 | 8 | 3478 | 451 | 145 | 99.8% | 451 | 11.5% |
 | [Blocks](#blocks) | 1477 | 0 | 3 | 566 | 741 | 167 | 99.8% | 741 | 56.6% |
 | [Items](#items): behaviour sub-rows (food, durability, placement, ...) | 2347 | 0 | 0 | 453 | 1718 | 176 | 100.0% | 1943 | 89.5% |
@@ -121,7 +121,7 @@ One row per vanilla actor (`minecraft:cow`): it can be spawned/summoned and is r
 | passive | 39 | 0 | 0 | 9 | 30 | 0 | 100.0% | 30 | 76.9% |
 | player | 1 | 0 | 0 | 1 | 0 | 0 | 100.0% | 0 | 0.0% |
 | projectile | 18 | 0 | 1 | 13 | 4 | 0 | 94.4% | 4 | 22.2% |
-| village | 4 | 0 | 0 | 2 | 2 | 0 | 100.0% | 2 | 50.0% |
+| village | 4 | 0 | 0 | 1 | 3 | 0 | 100.0% | 3 | 75.0% |
 
 Sub-rows by facet, most incomplete first (30 of 371):
 
