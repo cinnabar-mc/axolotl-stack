@@ -189,6 +189,25 @@ pub fn plant_soil_states() -> &'static HashMap<String, Vec<SoilState>> {
     &plant_soils_file().plant_states
 }
 
+/// The actors of two blocks that are not among the placement captures, from the first
+/// `BlockActorData` BDS 1.26.51 sent for each in its technical sweep (1,824 and 2,340
+/// times, always the same but for the place).
+const LATER: [(&str, &[u8]); 2] = [
+    (
+        "minecraft:enchanting_table",
+        b"\x0a\x00\x03\x12BlockEntityVersion\x00\x08\x02id\x0cEnchantTable\
+          \x05\x04rott\0\0\0\0\x03\x01x\0\x03\x01y\0\x03\x01z\0\0",
+    ),
+    (
+        "minecraft:jigsaw",
+        b"\x0a\x00\x03\x12BlockEntityVersion\x00\x08\x0bfinal_state\x0dminecraft:air\
+          \x08\x02id\x0bJigsawBlock\x08\x05joint\x08rollable\x08\x04name\x0fminec\
+          raft:empty\x03\x12placement_priority\x00\x03\x12selection_priority\x00\x08\
+          \x06target\x0fminecraft:empty\x08\x0btarget_pool\x0fminecraft:empty\x03\
+          \x01x\x00\x03\x01y\x00\x03\x01z\x00\x00",
+    ),
+];
+
 #[derive(Deserialize)]
 struct BlockActorDefaultsFile {
     actors: HashMap<String, String>,
@@ -212,6 +231,7 @@ pub fn block_actor_default(identifier: &str) -> Option<&'static [u8]> {
                 .collect();
             (block, bytes)
         })
+        .chain(LATER.map(|(block, actor)| (block.to_owned(), actor.to_vec())))
         .collect()
     });
     DEFAULTS.get(identifier).map(Vec::as_slice)

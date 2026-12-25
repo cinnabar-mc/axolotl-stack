@@ -114,8 +114,21 @@ pub fn begin_death(world: &mut World, mob: Entity) {
     crate::entity::mob::gear::inventory::drop_inventory(world, mob, true);
     crate::entity::mob::mounts::storage::drop_chest(world, mob);
     crate::entity::mob::gear::body::drop_on_death(world, mob);
+    tell_killer(world, mob);
     crate::entity::mob::life::celebrate::hunted(world, mob);
     crate::entity::effects::parting::died(world, mob);
+}
+
+/// The player whose blow killed `mob` is told so.
+fn tell_killer(world: &World, mob: Entity) {
+    let Some(hurt) = world.get::<LastHurt>(mob) else {
+        return;
+    };
+    if let Some(killer) = hurt.attacker.filter(|_| hurt.by_player)
+        && world.get::<Player>(killer).is_some()
+    {
+        crate::server::game::telemetry::killed(world, killer, mob, hurt.cause);
+    }
 }
 
 /// Whether dying mobs drop loot, equipment and experience: the `doMobLoot`

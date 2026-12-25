@@ -41,11 +41,22 @@ Not one is in the recordings; plain BDS with the vanilla packs has nothing that 
 | `ServerPresenceInfo`, `SendPartyDestinationCookie` | a server with presence or party settings; which ones is not documented | plugins can send them |
 | `AutomationClientConnect` | `/wsserver` or `/connect` with cheats and websockets on | ignored from a client |
 
-## Open: what BDS does is not known
+## Again with all recordings (2026-12-25, evening)
 
-`SimpleEvent`, `UpdateClientOptions`, `ClientMovementPredictionSync`, `SubClientLogin` (a client sends them; ours ignores each, and a test
-shows that nothing comes of it), `SetScoreboardIdentity`, `ChangeMobProperty`, `AwardAchievement`, `RecordStarted`. The scenarios
-are in [verification-backlog.md](verification-backlog.md), session N1.
+869 recordings now, 868 joins, 31.6 million packets. What changed:
+
+- **Never sent, though there was occasion**: `AwardAchievement` (580 achievements were told, all with `LegacyTelemetryEvent`), `RecordStarted` (every disc
+  was played), `ChangeMobProperty` (properties change in `SetActorData`), `FeatureRegistry`, `AutomationClientConnect`, `ServerPresenceInfo`,
+  `SendPartyDestinationCookie`, `SpawnParticleEffect` (creakings crumbled, breezes shot).
+- **`CurrentStructureFeature`** names `minecraft:fortress` to a player in one, goes by the seed and not by the record saved with the chunk, and goes to
+  everybody who sees the player: eight players beside each other got eight times what each was due.
+- **`LegacyTelemetryEvent`** comes for 14 kinds of acts. The numbers of the actors are those of `AvailableActorIdentifiers`; only a killer's has the bits
+  of its families (a guardian 2865, a drowned's trident 12582985).
+- **A witch's magic** comes at random: 12 times in 1,020 seconds of witches in nine raids.
+- **Values of a window** (`ContainerSetData`) come from furnaces and brewing stands alone, of 13 kinds of windows.
+
+Still open, because nobody sent or did it: `SimpleEvent`, `UpdateClientOptions`, `ClientMovementPredictionSync`, `MapCreateLockedCopy`, `SubClientLogin`,
+`SetScoreboardIdentity`. Session N1 of [verification-backlog.md](verification-backlog.md) asks all but the third and the fifth.
 
 ## What the same recordings say about packets we send already
 

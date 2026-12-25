@@ -13,7 +13,7 @@
 //! [`crate::item::pottery`].
 
 use bevy_ecs::prelude::*;
-use glam::IVec3;
+use glam::{DVec3, IVec3};
 use zuri_nbt::{NBTTag, tag};
 
 use super::{
@@ -21,12 +21,15 @@ use super::{
     store_actor,
 };
 use crate::block_entity::item_to_nbt;
+use crate::entity::mob::net::sound::level_event_generic;
 use crate::item::ItemStack;
 use crate::item::pottery::{BRICK, POT, put_sherds, sherds, sherds_of, with_sherds};
 use crate::server::game::{block_actors, redstone, world_stack};
 
 const TEMPLATE: &str = POT;
 const HELD: &str = "item";
+/// `LevelEventGeneric` of the dust over a pot that takes an item.
+const DUST_PLUME: i32 = 2040;
 
 /// The stack in the pot at `pos`.
 pub(super) fn held(world: &World, pos: IVec3) -> Option<ItemStack> {
@@ -71,7 +74,26 @@ pub(super) fn used(world: &mut World, click: &Click) -> Option<bool> {
         return Some(false);
     };
     keep(world, click.pos, actor, &more);
-    sound(world, centre(click.pos), "block.decorated_pot.insert", -1);
+    // As recorded from BDS 1.26.51: the sound at the block's corner with its pitch in
+    // thousandths, higher the fuller the pot, and dust over the pot.
+    let full = f64::from(more.count) / f64::from(more.max_stack_size().max(1));
+    let pitch = (1000.0 * (0.7 + 0.5 * full)) as i32;
+    let corner = click.pos.as_dvec3();
+    sound(world, corner, "block.decorated_pot.insert", pitch);
+    let dust = corner + DVec3::new(0.5, 1.25, 0.5);
+    let place = |at: f64| NBTTag::Float(tag::Float(at as f32));
+    let fields = [
+        ("x", place(dust.x)),
+        ("y", place(dust.y)),
+        ("z", place(dust.z)),
+    ];
+    let fields = fields.map(|(name, value)| (name.to_owned(), value));
+    level_event_generic(
+        world,
+        dust,
+        DUST_PLUME,
+        tag::Compound(fields.into_iter().collect()),
+    );
     exchange(world, click.player, None);
     Some(true)
 }

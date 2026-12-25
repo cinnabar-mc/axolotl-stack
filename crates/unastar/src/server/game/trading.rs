@@ -261,12 +261,14 @@ pub(crate) fn sold(world: &mut World, player: Entity, index: usize, times: u32) 
     trades.sold(index, times);
     let new_tier = !had_outgrown && trades.outgrown_tier();
     let next_tier = trades.tier + 1;
+    let trading = jolyne::valentine::types::EnumsMinecraftEventingInteractionType::Trading;
     let rewards = trades
         .offers
         .get(index)
         .is_some_and(|offer| offer.reward_exp);
     trade::show_level(&mut trader);
     mark_exchanged(world, mob);
+    crate::entity::mob::interaction::leash::interaction_event(world, player, mob, trading);
     let rng = &mut world.resource_mut::<EntityRandom>().0;
     let willing = first_use || rng.gen_ratio(1, WILLING_CHANCE);
     if willing && world.get::<ReceiveLoveGoal>(mob).is_some() {

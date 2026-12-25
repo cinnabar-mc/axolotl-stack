@@ -79,6 +79,7 @@ use crate::entity::systems::physics::{collides_with_blocks, living_liquid};
 use crate::entity::{EntityRandom, PLAYER_EYE_HEIGHT, riding};
 use crate::registry::block::BlockId;
 use crate::registry::collision::Aabb;
+use crate::server::game::telemetry;
 use crate::world::ecs::{ChunkManager, world_to_chunk_coords};
 use crate::world::rules::Difficulty;
 
@@ -698,6 +699,7 @@ impl Raid {
                 }
             }
         }
+        self.tell_waves(world, false);
         self.wave += 1;
         self.phase = Phase::Fighting;
         self.strength = self.health(world);
@@ -751,6 +753,7 @@ impl Raid {
             }
         }
         if end == End::Victory {
+            self.tell_waves(world, true);
             self.thank(world);
             self.rejoice(world);
         }
@@ -825,10 +828,19 @@ impl Raid {
             return;
         }
         self.beat = BEAT_TICKS - 1;
+        let viewers = self.viewers(world);
+        let (name, share) = self.bar(world);
+        for viewer in viewers {
+            send_raid_bar(world, viewer, &name, share);
+        }
+    }
+
+    /// The players around the village, who see the bar.
+    fn viewers(&self, world: &mut World) -> Vec<Entity> {
         let centre = self.bounds.centre();
         let mut players =
             world.query_filtered::<(Entity, &Position), (With<Player>, With<PlayerSession>)>();
-        let viewers: Vec<Entity> = players
+        players
             .iter(world)
             .filter(|(_, eyes)| {
                 let feet = eyes.0 - DVec3::Y * PLAYER_EYE_HEIGHT;
@@ -836,10 +848,14 @@ impl Raid {
                 (block - centre).abs().cmple(BAR_REACH).all()
             })
             .map(|(player, _)| player)
-            .collect();
-        let (name, share) = self.bar(world);
-        for viewer in viewers {
-            send_raid_bar(world, viewer, &name, share);
+            .collect()
+    }
+
+    /// Tells the clients around the village how many waves came, and whether the raid is
+    /// `won`. That all who see the bar are told is provisional.
+    fn tell_waves(&self, world: &mut World, won: bool) {
+        for viewer in self.viewers(world) {
+            telemetry::raid(world, viewer, self.wave, self.waves, won);
         }
     }
 }

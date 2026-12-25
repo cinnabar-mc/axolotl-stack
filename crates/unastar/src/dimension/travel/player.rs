@@ -504,6 +504,9 @@ fn unpack(world: &mut World, luggage: Luggage, arrival: Arrival) {
         Arrival::NetherPortal(_) | Arrival::EndPlatform => exchange::Way::Portal,
         Arrival::At { .. } => exchange::Way::Sent,
     };
+    if way != exchange::Way::Dead {
+        crate::server::game::telemetry::changed_dimension(world, player, was.dimension);
+    }
     exchange::arrive(world, player, announced, left, way);
     exchange::tell_everyone(world, player, departing.afterwards);
 }

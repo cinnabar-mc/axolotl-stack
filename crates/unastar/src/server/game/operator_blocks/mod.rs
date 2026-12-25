@@ -33,7 +33,7 @@ use jolyne::valentine::types::{
     ActorUniqueId, CommandBlockUpdatePacketTarget, EnumsPlayerPermissionLevel,
 };
 use jolyne::valentine::{
-    CommandBlockUpdatePacket, ContainerOpenPacket, StructureBlockUpdatePacket,
+    CommandBlockUpdatePacket, ContainerOpenPacket, McpePacket, StructureBlockUpdatePacket,
     StructureTemplateDataRequestPacket,
 };
 use valentine::bedrock::codec::BedrockSized;
@@ -44,7 +44,9 @@ use super::client_packets::limits;
 use super::client_packets::permissions::access_of;
 use super::types::BlockRegistryResource;
 use crate::command::exec::Kicked;
-use crate::entity::components::{ContainerWindows, EditorKind, GameMode, ScreenKind};
+use crate::entity::components::{
+    ContainerWindows, EditorKind, GameMode, PlayerSession, ScreenKind,
+};
 use crate::entity::player_life::Dead;
 use crate::registry::block::{BlockEntry, BlockId};
 use crate::world::block_entity::BlockEntity;
@@ -107,6 +109,34 @@ pub(crate) fn may_use(world: &World, player: Entity) -> bool {
 /// lets it place barriers, structure voids, jigsaws and end portal frames.
 pub(super) fn may_place(world: &World, player: Entity, block: &BlockEntry) -> bool {
     !is_for_operators(block.block_id()) || may_use(world, player)
+}
+
+/// Tells `player` why it may not place `state`, when that is for whom it is: BDS 1.26.51
+/// does for allow, deny and border blocks (`placing`: 17 clicks of each survival player).
+/// Command and structure blocks are refused without a word.
+pub(super) fn tell_refused(world: &World, player: Entity, state: u32) {
+    let rules = world
+        .get_resource::<BlockRegistryResource>()
+        .and_then(|registry| registry.0.block_id(state))
+        .is_some_and(|block| {
+            matches!(
+                block,
+                BlockId::ALLOW | BlockId::DENY | BlockId::BORDER_BLOCK
+            )
+        });
+    if rules
+        && !may_use(world, player)
+        && let Some(session) = world.get::<PlayerSession>(player)
+    {
+        let line = serde_json::json!({
+            "rawtext": [
+                { "text": "\u{a7}c" },
+                { "translate": "item.worldbuilder.block.failed" },
+            ]
+        });
+        let line = crate::entity::player_life::sleep::text_object(line);
+        let _ = session.send(McpePacket::from(line));
+    }
 }
 
 /// Whether `player` may break the block at `pos`, by the same rule: BDS was not

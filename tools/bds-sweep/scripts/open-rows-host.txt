@@ -1,0 +1,331 @@
+# The host: an operator in survival. Every block is one question; `# ` lines are its title.
+/gamerule domobspawning false
+/gamerule dodaylightcycle false
+/time set 1000
+/fill ~-6 ~-1 ~-6 ~6 ~-1 ~6 stone
+!wait 35000
+# the other player is there now
+# SimpleEvent 1: commands on
+!packet 400100
+!wait 1500
+# SimpleEvent 2: commands off
+!packet 400200
+!wait 1500
+# SimpleEvent 3: unlock the template
+!packet 400300
+!wait 1500
+# UpdateClientOptions: graphics 0
+!packet c302010000
+!wait 1500
+# UpdateClientOptions: graphics 1
+!packet c302010100
+!wait 1500
+# UpdateClientOptions: graphics 2
+!packet c302010200
+!wait 1500
+# UpdateClientOptions: graphics 3
+!packet c302010300
+!wait 1500
+# UpdateClientOptions: filter on, then a word it would catch
+!packet c302000101
+!chat fuck
+!wait 1500
+# UpdateClientOptions: filter off again
+!packet c302000100
+!chat fuck
+!wait 1500
+# PlayerAction 37, start of an item use, and 29 to 36
+!packet 24{me}4a00000000000000
+!wait 1500
+# a sound of the client's own
+!packet 7b0661747461636b{eyes}01106d696e6563726166743a706c617965720000ffffffffffffffff00
+!wait 1500
+# ActorEvents of its own: bites with nothing in hand, hearts, death
+!packet 1b{me}390000
+!packet 1b{me}150000
+!packet 1b{me}030000
+!wait 1500
+# MapCreateLockedCopy of a map nobody has
+!packet 8301a342a542
+!wait 1500
+# a pack's setting changed, of no pack
+!packet c902010101010101010101010101010101010a6e6f3a73657474696e670101
+!wait 1500
+# inventory options: other tabs, then a tab of 99
+!packet b3020404010404
+!packet b302c601c60101c601c601
+!wait 1500
+# another player's rights: operator, then all abilities
+!packet b901{peer.raw}04ff00
+!packet b901{peer.raw}06ff01
+!wait 1500
+# survival picks of a cow 2 to 16 blocks away, its egg in the hand's row
+/give @s cow_spawn_egg
+!wait 500
+!wait 300
+# 2 blocks
+/summon cow ~2 ~ ~
+!wait 600
+!pick-actor actor
+!wait 500
+/kill @e[type=cow]
+!wait 300
+# 3 blocks
+/summon cow ~3 ~ ~
+!wait 600
+!pick-actor actor
+!wait 500
+/kill @e[type=cow]
+!wait 300
+# 4 blocks
+/summon cow ~4 ~ ~
+!wait 600
+!pick-actor actor
+!wait 500
+/kill @e[type=cow]
+!wait 300
+# 5 blocks
+/summon cow ~5 ~ ~
+!wait 600
+!pick-actor actor
+!wait 500
+/kill @e[type=cow]
+!wait 300
+# 6 blocks
+/summon cow ~6 ~ ~
+!wait 600
+!pick-actor actor
+!wait 500
+/kill @e[type=cow]
+!wait 300
+# 7 blocks
+/summon cow ~7 ~ ~
+!wait 600
+!pick-actor actor
+!wait 500
+/kill @e[type=cow]
+!wait 300
+# 8 blocks
+/summon cow ~8 ~ ~
+!wait 600
+!pick-actor actor
+!wait 500
+/kill @e[type=cow]
+!wait 300
+# 10 blocks
+/summon cow ~10 ~ ~
+!wait 600
+!pick-actor actor
+!wait 500
+/kill @e[type=cow]
+!wait 300
+# 12 blocks
+/summon cow ~12 ~ ~
+!wait 600
+!pick-actor actor
+!wait 500
+/kill @e[type=cow]
+!wait 300
+# 14 blocks
+/summon cow ~14 ~ ~
+!wait 600
+!pick-actor actor
+!wait 500
+/kill @e[type=cow]
+!wait 300
+# 16 blocks
+/summon cow ~16 ~ ~
+!wait 600
+!pick-actor actor
+!wait 500
+/kill @e[type=cow]
+!wait 300
+# an NPC: looked at, used, opened
+/summon npc ~2 ~ ~
+!wait 800
+!interact mouseover actor
+!interact npc-open actor
+!wait 2500
+/kill @e[type=npc]
+# riding by command, each way
+/summon pig ~2 ~ ~
+/summon minecart ~3 ~ ~
+/ride @s start_riding @e[type=pig,c=1] teleport_rider
+!wait 800
+/ride @s stop_riding
+/ride @s start_riding @e[type=minecart,c=1] teleport_ride
+!wait 800
+/ride @s evict_riders
+/ride @e[type=minecart,c=1] evict_riders
+/ride @s summon_ride minecart skip_riders
+/ride @s summon_ride boat no_ride_change
+/ride @s summon_ride boat reassign_rides
+/ride @e[type=pig,c=1] summon_rider chicken
+!wait 800
+/ride @s stop_riding
+/kill @e[type=!player]
+!wait 1500
+# what a mob's saddle, armour and chest take
+/summon horse ~2 ~ ~
+/summon donkey ~3 ~ ~
+/summon llama ~4 ~ ~
+/replaceitem entity @e[type=horse] slot.saddle 0 saddle
+/replaceitem entity @e[type=horse] slot.armor 0 iron_horse_armor
+/replaceitem entity @e[type=horse] slot.saddle 0 stone
+/replaceitem entity @e[type=horse] slot.armor 0 stone
+/replaceitem entity @e[type=donkey] slot.chest 0 chest
+/replaceitem entity @e[type=donkey] slot.inventory 1 diamond 3
+/replaceitem entity @e[type=llama] slot.armor 0 white_carpet
+/replaceitem entity @e[type=horse] slot.equippable 0 saddle
+/replaceitem entity @e[type=horse] slot.equippable 1 golden_horse_armor
+/kill @e[type=!player]
+!wait 1500
+# 60 swings, then 60 lines, in a second: how many reach the other
+!animate swing
+!animate swing
+!animate swing
+!animate swing
+!animate swing
+!animate swing
+!animate swing
+!animate swing
+!animate swing
+!animate swing
+!animate swing
+!animate swing
+!animate swing
+!animate swing
+!animate swing
+!animate swing
+!animate swing
+!animate swing
+!animate swing
+!animate swing
+!animate swing
+!animate swing
+!animate swing
+!animate swing
+!animate swing
+!animate swing
+!animate swing
+!animate swing
+!animate swing
+!animate swing
+!animate swing
+!animate swing
+!animate swing
+!animate swing
+!animate swing
+!animate swing
+!animate swing
+!animate swing
+!animate swing
+!animate swing
+!animate swing
+!animate swing
+!animate swing
+!animate swing
+!animate swing
+!animate swing
+!animate swing
+!animate swing
+!animate swing
+!animate swing
+!animate swing
+!animate swing
+!animate swing
+!animate swing
+!animate swing
+!animate swing
+!animate swing
+!animate swing
+!animate swing
+!animate swing
+!wait 3000
+!chat line 0
+!chat line 1
+!chat line 2
+!chat line 3
+!chat line 4
+!chat line 5
+!chat line 6
+!chat line 7
+!chat line 8
+!chat line 9
+!chat line 10
+!chat line 11
+!chat line 12
+!chat line 13
+!chat line 14
+!chat line 15
+!chat line 16
+!chat line 17
+!chat line 18
+!chat line 19
+!chat line 20
+!chat line 21
+!chat line 22
+!chat line 23
+!chat line 24
+!chat line 25
+!chat line 26
+!chat line 27
+!chat line 28
+!chat line 29
+!chat line 30
+!chat line 31
+!chat line 32
+!chat line 33
+!chat line 34
+!chat line 35
+!chat line 36
+!chat line 37
+!chat line 38
+!chat line 39
+!chat line 40
+!chat line 41
+!chat line 42
+!chat line 43
+!chat line 44
+!chat line 45
+!chat line 46
+!chat line 47
+!chat line 48
+!chat line 49
+!chat line 50
+!chat line 51
+!chat line 52
+!chat line 53
+!chat line 54
+!chat line 55
+!chat line 56
+!chat line 57
+!chat line 58
+!chat line 59
+!wait 5000
+# a score that waits for its player
+/scoreboard objectives add o dummy
+/scoreboard objectives setdisplay sidebar o
+/scoreboard players set @a o 3
+!wait 3000
+# the other player leaves and comes back during this wait
+!wait 150000
+/scoreboard players list
+# boxes of a structure: beside an outpost, then a trial chamber, by /locate's place of seed 12345
+/gamemode spectator @s
+/tp @s 536 70 100
+!wait 9000
+/tp @s 530 152 104
+!wait 9000
+/tp @s 536 200 100
+!wait 9000
+/tp @s 24 0 200
+!wait 9000
+/tp @s 24 -30 205
+!wait 9000
+/tp @s 0 -40 0
+!wait 9000
+!wait 1500
+# a loading screen nobody asked for: this may end the session, so it is last
+!packet b8020200
+!wait 3000

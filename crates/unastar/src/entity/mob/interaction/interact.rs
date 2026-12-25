@@ -27,7 +27,10 @@
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
 use jolyne::valentine::actor_flags;
-use jolyne::valentine::types::{ActorRuntimeId, EnumsActorEvent, EnumsAnimatePacketPayloadAction};
+use jolyne::valentine::types::{
+    ActorRuntimeId, EnumsActorEvent, EnumsAnimatePacketPayloadAction,
+    EnumsMinecraftEventingInteractionType,
+};
 use jolyne::valentine::{
     ActorEventPacket, AnimatePacket, ItemUseOnActorInventoryTransaction, McpePacket,
 };
@@ -455,8 +458,15 @@ fn ageable_interaction(
     let result = food
         .filter(|_| fed)
         .and_then(|entry| left_over(world, entry.result.as_ref()?));
+    fed_by(world, target, player);
     use_held_item(world, player, result);
     true
+}
+
+/// `player`'s client is told that it fed `mob`.
+pub(super) fn fed_by(world: &World, mob: Entity, player: Entity) {
+    let feeding = EnumsMinecraftEventingInteractionType::Feeding;
+    super::leash::interaction_event(world, player, mob, feeding);
 }
 
 /// The item feeding leaves in the player's hand: the water bucket of the
@@ -511,6 +521,7 @@ fn fall_in_love(world: &mut World, player: Entity, target: Entity, held: &ItemSt
     });
     set_love_flag(world, target, true);
     feed_event(world, target, held);
+    fed_by(world, target, player);
     use_held_item(world, player, result);
     true
 }
