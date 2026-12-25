@@ -616,7 +616,7 @@ fn a_campfire_keeps_its_food_when_its_chunk_reloads_and_drops_it_when_broken() {
     assert!(arena.dropped().is_empty());
     arena.ticks(75);
     let baked = ("minecraft:baked_potato".to_owned(), 1);
-    assert_eq!(arena.dropped_names(), [baked.clone()]);
+    assert_eq!(arena.dropped_names(), [baked]);
 
     arena.hold("minecraft:beef", 1);
     arena.click(AT, TOP);
