@@ -193,6 +193,11 @@ fn step(
         // 1.26.51 sends an xp bottle's splash event, orbs and hit sound at
         // the top of the block it fell on.
         let at = from + velocity * t;
+        if let Target::Actor(actor) = target
+            && super::reflect::bounce(world, projectile, actor, at)
+        {
+            return;
+        }
         removed |= on_hit(world, projectile, flight.owner, rules, from, at, target);
         // A piercing arrow flies on through an actor it hurt.
         let through = matches!(target, Target::Actor(actor)

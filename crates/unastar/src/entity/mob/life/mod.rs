@@ -6,8 +6,9 @@
 //! when they die ([`split`]), the enderman's stare ([`looked_at`]) and
 //! teleports ([`teleport`]), genes ([`genetics`]), sensing nearby actors
 //! ([`entity_sensor`]), the pause between attacks ([`attack_cooldown`]), what
-//! the wild animals save ([`wild_records`]) and who owns a tamed mob
-//! ([`pets`]).
+//! the wild animals save ([`wild_records`]), who owns a tamed mob
+//! ([`pets`]), where a mob belongs ([`home`]) and mobs that go at once
+//! ([`instant_despawn`]).
 
 pub mod ageing;
 pub mod anger;
@@ -16,7 +17,9 @@ pub mod breeding;
 pub mod despawn;
 pub mod entity_sensor;
 pub mod genetics;
+pub mod home;
 pub mod infested;
+pub mod instant_despawn;
 pub mod looked_at;
 pub mod pets;
 pub mod sensors;

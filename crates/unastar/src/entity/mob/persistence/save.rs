@@ -190,6 +190,12 @@ pub(super) fn encode_mob(world: &World, mob: Entity, unique_id: i64) -> Vec<u8> 
     for (name, value) in crate::entity::mob::life::pets::save(world, mob) {
         put(name, value);
     }
+    if let Some((name, home)) = crate::entity::mob::life::home::save(world, mob) {
+        put(name, home);
+    }
+    for (name, value) in crate::entity::mob::boss::wither::record::save(world, mob) {
+        put(name, value);
+    }
     if let Some(tags) = world.get::<Tags>(mob).filter(|tags| !tags.0.is_empty()) {
         put("Tags", list(tags.0.iter().cloned().map(tag::String)));
     }

@@ -1,6 +1,11 @@
 //! `minecraft:looked_at` (compiled in `mob::components::looked_at`): the
 //! enderman's stare, measured on BDS 1.26.51 (`sweep.py enderman`,
-//! `docs/research/enderman-bds-1.26.51.md`).
+//! `docs/research/enderman-bds-1.26.51.md`), and the creaking's, which is not
+//! measured: its cone does not narrow, a look may land on its head, its body or
+//! its feet, and it fires an event whenever it finds a player looking at it
+//! or finds none (`looked_at_event`, `not_looked_at_event`). What a camera
+//! would see through (`collision_for_camera`) hides it here as any collision
+//! box does.
 //!
 //! Native rules:
 //! - Every tick, a mob that may scan (with `once_and_stop_scanning`, one
@@ -19,22 +24,24 @@
 //!   later, with `mob.warning`. A break in the look starts the count again.
 //!
 //! Not measured: more than one player (the sweeps had one client). Only the
-//! nearest player is tested here, so one that stands closer and looks away
-//! keeps a farther one's stare from provoking the mob. Whether BDS picks the
-//! nearest player or the nearest one that looks is unknown.
+//! nearest player is tested here, as `find_players_only` is published, so one
+//! that stands closer and looks away keeps a farther one's stare from the mob.
+//! It also bounds the sight lines: one player's a scan, however many are near.
 
 use bevy_ecs::prelude::*;
 use glam::DVec3;
+use rand::Rng;
 use unastar_data::actor_components::body::LookedAtSetTarget;
 
 use crate::ecs::resources::TickCounter;
+use crate::entity::EntityRandom;
 use crate::entity::components::{PhysicsBody, Player, Position, Rotation};
 use crate::entity::mob::MobKind;
 use crate::entity::mob::ai::sensing::can_see;
 use crate::entity::mob::components::LookedAtConfig;
-use crate::entity::mob::constants::LOOKED_AT_POINT_RATIO;
 use crate::entity::mob::events::MobFacts;
 use crate::entity::mob::life::anger::head;
+use crate::entity::mob::life::sensors::fire;
 use crate::entity::mob::net::sound::queue_synced_sound;
 use crate::entity::mob::state::{AttackTarget, Dead};
 
@@ -45,6 +52,12 @@ pub struct LookedAtBy {
     pub player: Entity,
     pub since: u64,
 }
+
+/// The mob found a player looking at it and scans again on this tick
+/// (`looked_at_cooldown`).
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
+#[component(storage = "SparseSet")]
+pub struct LookedAtRest(u64);
 
 /// Whether a view along `view` (a unit vector) from `eye` takes in `point`:
 /// the angle between them stays inside a cone whose `1 - cos` is
@@ -59,6 +72,12 @@ pub fn in_view(eye: DVec3, view: DVec3, point: DVec3, slack: f64) -> bool {
         return true;
     }
     1.0 - view.dot(to / distance) < slack / distance
+}
+
+/// [`in_view`] for a cone as wide at every distance.
+fn in_even_view(eye: DVec3, view: DVec3, point: DVec3, slack: f64) -> bool {
+    let to = point - eye;
+    to.length_squared() <= f64::EPSILON || 1.0 - view.dot(to.normalize()) < slack
 }
 
 /// The unit view vector of a rotation (degrees; Bedrock yaw 0 looks +z).
@@ -82,7 +101,7 @@ pub fn tick_looked_at(
     mobs: &mut QueryState<(Entity, &LookedAtConfig), LivingMob>,
     players: &mut QueryState<(Entity, &Position, &Rotation), With<Player>>,
     mut scanning: Local<Vec<(Entity, LookedAtConfig)>>,
-    mut provoked: Local<Vec<(Entity, Entity)>>,
+    mut noticed: Local<Vec<(Entity, LookedAtConfig, Option<Entity>)>>,
 ) {
     let now = world.resource::<TickCounter>().current;
     scanning.extend(
@@ -90,6 +109,12 @@ pub fn tick_looked_at(
             .map(|(entity, config)| (entity, config.clone())),
     );
     for (mob, config) in scanning.drain(..) {
+        if world
+            .get::<LookedAtRest>(mob)
+            .is_some_and(|rest| now < rest.0)
+        {
+            continue;
+        }
         let stopped = config.set_target == LookedAtSetTarget::OnceAndStopScanning
             && world.get::<AttackTarget>(mob).is_some();
         let watcher = if stopped {
@@ -102,8 +127,15 @@ pub fn tick_looked_at(
             if previous.is_some() {
                 world.entity_mut(mob).remove::<LookedAtBy>();
             }
+            if !stopped && config.on_not_looked_at.is_some() {
+                noticed.push((mob, config, None));
+            }
             continue;
         };
+        if config.min_ticks == 0 {
+            noticed.push((mob, config, Some(player)));
+            continue;
+        }
         let since = match previous {
             Some(seen) if seen.player == player => seen.since,
             _ => {
@@ -113,18 +145,39 @@ pub fn tick_looked_at(
                 now
             }
         };
-        if now - since >= u64::from(config.min_ticks)
-            && config.set_target != LookedAtSetTarget::Never
-        {
-            provoked.push((mob, player));
+        if now - since >= u64::from(config.min_ticks) {
+            noticed.push((mob, config, Some(player)));
         }
     }
-    for (mob, player) in provoked.drain(..) {
+    for (mob, config, player) in noticed.drain(..) {
+        let Some(player) = player else {
+            if let Some(event) = &config.on_not_looked_at {
+                fire(world, mob, event, "looked_at");
+            }
+            continue;
+        };
         world.entity_mut(mob).remove::<LookedAtBy>();
-        if crate::entity::mob::ai::provoke(world, mob, player)
+        // One with an event of its own makes its own sound.
+        if config.set_target != LookedAtSetTarget::Never
+            && world.get::<AttackTarget>(mob).is_none()
+            && crate::entity::mob::ai::provoke(world, mob, player)
+            && config.on_looked_at.is_none()
             && let Some(eye) = head(world, mob)
         {
             queue_synced_sound(world, Some(mob), eye, "stare", -1);
+        }
+        if let Some(event) = &config.on_looked_at {
+            fire(world, mob, event, "looked_at");
+        }
+        let (least, most) = config.rest_ticks;
+        if most > 0 {
+            let rest = world
+                .get_resource_or_init::<EntityRandom>()
+                .0
+                .gen_range(least..=most.max(least));
+            world
+                .entity_mut(mob)
+                .insert(LookedAtRest(now + u64::from(rest)));
         }
     }
 }
@@ -138,7 +191,7 @@ fn looking_player(
 ) -> Option<Entity> {
     let feet = world.get::<Position>(mob)?.0;
     let height = world.get::<PhysicsBody>(mob)?.height;
-    let eye = feet + DVec3::Y * height * LOOKED_AT_POINT_RATIO;
+    let eye = config.points.first()?.at(feet, height);
     let (player, player_eye, rotation) = players
         .iter(world)
         .filter(|(player, _, _)| !crate::entity::mob::ai::untargetable_player(world, *player))
@@ -157,7 +210,18 @@ fn looking_player(
             a.1.distance_squared(eye)
                 .total_cmp(&b.1.distance_squared(eye))
         })?;
-    (in_view(player_eye, view_vector(&rotation), eye, config.cone_slack)
-        && can_see(world, player_eye, eye))
-    .then_some(player)
+    let view = view_vector(&rotation);
+    config
+        .points
+        .iter()
+        .map(|point| point.at(feet, height))
+        .any(|point| {
+            let faces = if config.narrows {
+                in_view(player_eye, view, point, config.cone_slack)
+            } else {
+                in_even_view(player_eye, view, point, config.cone_slack)
+            };
+            faces && can_see(world, player_eye, point)
+        })
+        .then_some(player)
 }
