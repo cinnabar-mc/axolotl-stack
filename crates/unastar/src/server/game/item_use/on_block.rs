@@ -35,6 +35,7 @@ use crate::server::game::blocks::{block_at, set_block, write_block};
 use crate::server::game::copper::{self, Scrape};
 use crate::server::game::durability::wear_held_predicted;
 use crate::server::game::types::BlockRegistryResource;
+use crate::server::game::utility::announce_campfire;
 
 /// The bottom face of a block click (protocol order).
 const DOWN: u8 = 0;
@@ -525,55 +526,6 @@ fn ignite(world: &mut World, ctx: &Use) -> bool {
     pay_for_light(world, ctx, flint);
     answer(world, ctx);
     true
-}
-
-/// The actor data of a campfire lit or put out, as BDS sends it to the
-/// block's viewers (`{BlockEntityVersion, ItemTime1-4, id, x, y, z}`, all 0
-/// but the id and position; `tools/bds-sweep/scripts/containers-flint.txt`,
-/// `tool-use.txt`).
-fn announce_campfire(world: &World, pos: IVec3) {
-    use std::collections::HashMap;
-    use zuri_nbt::{NBTTag, tag};
-    let mut fields: HashMap<String, NBTTag> = HashMap::new();
-    fields.insert("id".into(), NBTTag::String(tag::String("Campfire".into())));
-    for (name, value) in [
-        ("BlockEntityVersion", 0),
-        ("ItemTime1", 0),
-        ("ItemTime2", 0),
-        ("ItemTime3", 0),
-        ("ItemTime4", 0),
-        ("x", pos.x),
-        ("y", pos.y),
-        ("z", pos.z),
-    ] {
-        fields.insert(name.into(), NBTTag::Int(tag::Int(value)));
-    }
-    let Ok(actor) =
-        crate::world::block_entity::BlockEntity::from_bedrock_compound(tag::Compound(fields))
-    else {
-        return;
-    };
-    let packet = jolyne::valentine::McpePacket::from(jolyne::valentine::BlockActorDataPacket {
-        block_position: jolyne::valentine::types::BlockPos {
-            x: pos.x,
-            y: pos.y,
-            z: pos.z,
-        },
-        actor_data_tags: actor.network_nbt().clone(),
-    });
-    let (cx, cz) = crate::world::ecs::world_to_chunk_coords(pos.x, pos.z);
-    let Some(viewers) = world
-        .get_resource::<crate::world::ecs::ChunkManager>()
-        .and_then(|chunks| chunks.get_by_coords(cx, cz))
-        .and_then(|chunk| world.get::<crate::world::ecs::ChunkViewers>(chunk))
-    else {
-        return;
-    };
-    for viewer in viewers.iter() {
-        if let Some(session) = world.get::<crate::entity::components::PlayerSession>(viewer) {
-            let _ = session.send(packet.clone());
-        }
-    }
 }
 
 /// Growth stages a crop with `growth` 0..=7 advances by from bone meal.

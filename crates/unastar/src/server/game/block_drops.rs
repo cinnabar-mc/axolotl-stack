@@ -335,11 +335,31 @@ pub(crate) fn drop_block_items(
     block_runtime_id: u32,
     tool: Option<&ItemStack>,
 ) {
+    drop_block_items_as(world, pos, block_runtime_id, tool, None);
+}
+
+/// [`drop_block_items`], the block's own item dropping as `own`: a banner as
+/// the banner its actor was ([`super::utility::breaking`]).
+pub(crate) fn drop_block_items_as(
+    world: &mut World,
+    pos: IVec3,
+    block_runtime_id: u32,
+    tool: Option<&ItemStack>,
+    own: Option<&ItemStack>,
+) {
     if !tile_drops(world) {
         return;
     }
     for stack in block_drops(world, block_runtime_id, tool) {
-        pop_resource(world, pos, stack);
+        pop_resource(world, pos, as_own(stack, own));
+    }
+}
+
+/// `drop` as the block's `own` stack when it is that item.
+pub(crate) fn as_own(drop: ItemStack, own: Option<&ItemStack>) -> ItemStack {
+    match own {
+        Some(own) if own.item_id() == drop.item_id() => own.clone().with_count(drop.count),
+        _ => drop,
     }
 }
 

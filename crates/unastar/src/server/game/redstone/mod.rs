@@ -79,6 +79,8 @@ pub(crate) trait Circuit: BlockSource {
     fn container_signal(&mut self, pos: IVec3) -> Option<u8>;
     /// A note block at `pos` was powered.
     fn note_block(&mut self, _pos: IVec3) {}
+    /// Power rings the bell at `pos` (its `toggle_bit` was just written).
+    fn bell(&mut self, _pos: IVec3) {}
     /// Break the block at `pos` as a piston does: its drops fall and it
     /// becomes air (a circuit change, block updates a tick later).
     fn break_block(&mut self, pos: IVec3);
@@ -143,6 +145,8 @@ pub(crate) struct Redstone {
     lamps_off: BTreeMap<u64, Vec<IVec3>>,
     /// Copper bulbs due a tick after an update: (pos, powered, rising).
     bulbs: BTreeMap<u64, Vec<(IVec3, bool, bool)>>,
+    /// Bells ringing a tick after an update.
+    bells: BTreeMap<u64, Vec<IVec3>>,
     torch_offs: HashMap<IVec3, VecDeque<u64>>,
     burnt: HashSet<IVec3>,
     /// Container readings: (two steps ago, last step).
@@ -447,7 +451,7 @@ impl Redstone {
         self.read_containers(world, &table);
     }
 
-    /// Work due at `now`: lamps going out and copper bulbs before the
+    /// Work due at `now`: lamps going out, copper bulbs and bells before the
     /// update, observer pulses after it.
     fn run_due(
         &mut self,
@@ -480,6 +484,15 @@ impl Redstone {
                     next = with_byte(registry, next, "lit", !lit);
                 }
                 self.write(world, table, pos, next);
+            }
+            for pos in self.bells.remove(&now).unwrap_or_default() {
+                if let Some(state) = world.block_at(pos)
+                    && let Kind::Consumer(Consumer::Bell { toggled }) = table.get(state).kind
+                {
+                    let next = with_byte(registry, state, "toggle_bit", !toggled);
+                    self.write(world, table, pos, next);
+                    world.bell(pos);
+                }
             }
             return;
         }
@@ -864,6 +877,11 @@ impl Redstone {
                 Consumer::NoteBlock => {
                     if powered && !was {
                         world.note_block(pos);
+                    }
+                }
+                Consumer::Bell { .. } => {
+                    if powered && !was {
+                        self.bells.entry(now + 1).or_default().push(pos);
                     }
                 }
                 // Power reaching TNT primes it in the update (BDS 1.26.51,

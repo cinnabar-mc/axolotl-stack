@@ -216,6 +216,9 @@ fn block_rule(screen: BlockScreen, name: Name) -> Option<ContainerRule> {
 pub const ANVIL_INPUT_SLOT: u8 = 1;
 pub const ANVIL_MATERIAL_SLOT: u8 = 2;
 pub const STONECUTTER_INPUT_SLOT: u8 = 3;
+pub const LOOM_BANNER_SLOT: u8 = 9;
+pub const LOOM_DYE_SLOT: u8 = 10;
+pub const LOOM_PATTERN_SLOT: u8 = 11;
 pub const CARTOGRAPHY_INPUT_SLOT: u8 = 12;
 pub const CARTOGRAPHY_ADDITIONAL_SLOT: u8 = 13;
 pub const ENCHANTING_INPUT_SLOT: u8 = 14;
@@ -292,6 +295,11 @@ const fn station_slots(kind: StationKind) -> &'static [(Name, u8, SlotKind)] {
                 CARTOGRAPHY_ADDITIONAL_SLOT,
                 Plain,
             ),
+        ],
+        StationKind::Loom => &[
+            (Name::Loominputcontainer, LOOM_BANNER_SLOT, Plain),
+            (Name::Loomdyecontainer, LOOM_DYE_SLOT, Plain),
+            (Name::Loommaterialcontainer, LOOM_PATTERN_SLOT, Plain),
         ],
     }
 }

@@ -1,6 +1,6 @@
 //! Rules of the blocks whose window works on the player's own items: anvil,
-//! grindstone, smithing table, enchanting table, stonecutter and cartography
-//! table.
+//! grindstone, smithing table, enchanting table, stonecutter, cartography table
+//! and loom.
 //!
 //! `data/measured/stations.json` holds what the BDS 1.26.51 captures show and,
 //! under `unmeasured`, which values stand in for ones nobody has captured
@@ -23,6 +23,7 @@ pub enum StationKind {
     EnchantingTable,
     Stonecutter,
     CartographyTable,
+    Loom,
 }
 
 /// The window a station opens.
@@ -157,13 +158,14 @@ impl FromStr for StationKind {
 }
 
 impl StationKind {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::Anvil,
         Self::Grindstone,
         Self::SmithingTable,
         Self::EnchantingTable,
         Self::Stonecutter,
         Self::CartographyTable,
+        Self::Loom,
     ];
 
     pub fn window(self) -> Window {

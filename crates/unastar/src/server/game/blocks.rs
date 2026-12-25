@@ -164,7 +164,10 @@ fn process_auth_input_block_actions(
                         face: face as u8,
                     });
                 }
-                if !creative {
+                let hit = IVec3::new(position.0, position.1, position.2);
+                if super::utility::punched(world, player_entity, hit) {
+                    trace!(pos = ?position, "The hit took what the block held");
+                } else if !creative {
                     start_breaking(world, player_entity, position, face);
                 } else if breaks_in_creative(world, player_entity)
                     && break_block(world, player_entity, position, true)
@@ -993,6 +996,7 @@ fn apply_break_block(world: &mut World, breaking_player: Entity, x: i32, y: i32,
 
     // A container hands its contents over before its actor goes with the block.
     let broken = super::containers::breaking(world, IVec3::new(x, y, z));
+    let held = super::utility::breaking(world, IVec3::new(x, y, z));
 
     // Set block to air
     if let Some(mut chunk_data) = world.get_mut::<crate::world::ecs::ChunkData>(chunk_entity) {
@@ -1044,11 +1048,12 @@ fn apply_break_block(world: &mut World, breaking_player: Entity, x: i32, y: i32,
             .is_some_and(|mode| mode.instant_break())
     {
         let tool = held_item(world, breaking_player);
-        super::block_drops::drop_block_items(
+        super::block_drops::drop_block_items_as(
             world,
             IVec3::new(x, y, z),
             original_block_id,
             tool.as_ref(),
+            held.own.as_ref(),
         );
         super::block_drops::drop_block_experience(
             world,
@@ -1068,6 +1073,7 @@ fn apply_break_block(world: &mut World, breaking_player: Entity, x: i32, y: i32,
     if let Some(broken) = broken {
         super::containers::drop_contents(world, IVec3::new(x, y, z), broken);
     }
+    held.spill(world, IVec3::new(x, y, z));
     break_other_half(world, IVec3::new(x, y, z), original_block_id);
     // Neighbours react after the break itself (the other half of a door, a
     // torch that stood on the block).
@@ -1378,6 +1384,7 @@ fn interact_with_block(
     super::signs::used(world, entity, clicked, held_id.as_deref())
         .or_else(|| super::flower_pots::used(world, entity, clicked, face))
         .or_else(|| super::block_use::used(world, entity, clicked))
+        .or_else(|| super::utility::used(world, entity, clicked, face))
         .or_else(|| crate::entity::player_life::sleep::used(world, entity, clicked))
 }
 
@@ -1737,13 +1744,16 @@ pub(crate) fn layer_at(world: &World, pos: IVec3) -> Option<u32> {
 pub(crate) fn pop_block(world: &mut World, pos: IVec3, state: u32) {
     break_particles(world, pos, state);
     let broken = super::containers::breaking(world, pos);
+    let held = super::utility::breaking(world, pos);
     write_block(world, pos, *blocks::AIR, false);
     for stack in super::block_drops::popped_drops(world, state) {
+        let stack = super::block_drops::as_own(stack, held.own.as_ref());
         super::block_drops::pop_resource(world, pos, stack);
     }
     if let Some(broken) = broken {
         super::containers::drop_contents(world, pos, broken);
     }
+    held.spill(world, pos);
     break_other_half(world, pos, state);
 }
 
@@ -1796,11 +1806,13 @@ pub(crate) fn destroy_block(world: &mut World, pos: IVec3) {
     }
     break_particles(world, pos, original);
     let broken = super::containers::breaking(world, pos);
+    let held = super::utility::breaking(world, pos);
     write_block(world, pos, *blocks::AIR, false);
-    super::block_drops::drop_block_items(world, pos, original, None);
+    super::block_drops::drop_block_items_as(world, pos, original, None, held.own.as_ref());
     if let Some(broken) = broken {
         super::containers::drop_contents(world, pos, broken);
     }
+    held.spill(world, pos);
     break_other_half(world, pos, original);
     super::block_update::world_changed(world, pos, false);
 }

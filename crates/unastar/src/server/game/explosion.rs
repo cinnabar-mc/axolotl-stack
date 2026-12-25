@@ -45,7 +45,7 @@ use rand::{Rng, SeedableRng};
 use unastar_data::actor_components::body::ActorDamageCause;
 use unastar_data::actor_identifiers::ActorType;
 
-use super::block_drops::{pop_resource, popped_drops};
+use super::block_drops::{as_own, pop_resource, popped_drops};
 use super::containers;
 use crate::entity::PLAYER_EYE_HEIGHT;
 use crate::entity::components::{GameMode, PhysicsBody, Player, Position, Velocity};
@@ -690,6 +690,7 @@ fn break_blocks(
     let mut changed = Vec::new();
     let mut drops = GatheredDrops::default();
     let mut spilled = Vec::new();
+    let mut held = Vec::new();
     for &pos in blocks {
         let Some(state) = world.block_at(pos).filter(|state| *state != ids.air) else {
             continue;
@@ -699,6 +700,7 @@ fn break_blocks(
         if let Some(contents) = containers::breaking(world, pos) {
             spilled.push((pos, contents));
         }
+        let broken = crate::server::game::utility::breaking(world, pos);
         crate::server::game::blocks::write_block(world, pos, ids.air, false);
         if ids.is_tnt(state) {
             prime_tnt(world, pos, Some(FROM_EXPLOSION));
@@ -711,11 +713,12 @@ fn break_blocks(
                         .r#gen::<f32>()
                         < blast.drop_chance;
                 if kept {
-                    drops.add(pos, stack);
+                    drops.add(pos, as_own(stack, broken.own.as_ref()));
                 }
             }
             crate::server::game::blocks::break_other_half(world, pos, state);
         }
+        held.push((pos, broken));
         changed.push(pos);
     }
     if blast.causes_fire
@@ -738,6 +741,9 @@ fn break_blocks(
     }
     for (pos, contents) in spilled {
         containers::drop_contents(world, pos, contents);
+    }
+    for (pos, broken) in held {
+        broken.spill(world, pos);
     }
     for pos in changed {
         crate::server::game::block_update::world_changed(world, pos, false);

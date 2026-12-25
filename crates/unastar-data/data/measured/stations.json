@@ -42,6 +42,10 @@
     "cartography_table": {
       "window": {"type": 30, "slots": 3},
       "blocks": ["minecraft:cartography_table"]
+    },
+    "loom": {
+      "window": {"type": 24, "slots": 4},
+      "blocks": ["minecraft:loom"]
     }
   },
   "anvil": {
