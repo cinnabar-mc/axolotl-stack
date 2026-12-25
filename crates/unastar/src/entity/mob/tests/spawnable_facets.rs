@@ -1885,6 +1885,7 @@ fn a_piston_pushes_every_pushable_mob_ahead_of_its_head() {
         "minecraft:chest_minecart",
         "minecraft:hopper_minecart",
         "minecraft:chest_boat",
+        "minecraft:armor_stand",
     ] {
         let mut a = floor(142, Difficulty::Normal, GameMode::Creative);
         let mob = still(&mut a, identifier, DVec3::new(8.5, SURFACE, 0.5));

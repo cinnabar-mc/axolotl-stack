@@ -57,6 +57,14 @@ fn kill_mob(world: &mut World, mob: Entity) -> bool {
         crate::entity::vehicle::damage::shatter(world, mob, true);
         return true;
     }
+    // Gone within a tick, and no stand is left (BDS 1.26.51).
+    if world
+        .get::<crate::entity::mob::armor_stand::ArmorStand>(mob)
+        .is_some()
+    {
+        crate::entity::mob::armor_stand::damage::shatter(world, mob, false);
+        return true;
+    }
     let Some(health) = world.get::<Health>(mob).map(|h| h.current) else {
         return false;
     };

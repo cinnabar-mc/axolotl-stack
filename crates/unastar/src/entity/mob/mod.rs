@@ -24,6 +24,7 @@
 
 pub mod ai;
 pub mod archetype;
+pub mod armor_stand;
 pub mod attributes;
 pub mod combat;
 pub mod components;
@@ -51,6 +52,7 @@ use bevy_ecs::prelude::*;
 use glam::DVec3;
 use jolyne::valentine::actor_flags;
 use thiserror::Error;
+use unastar_data::actor_identifiers::ActorType;
 
 pub use archetype::{ArchetypeError, MobArchetype, MobRegistry, MobRegistryError};
 pub(crate) use derive::derive_entity;
@@ -454,6 +456,7 @@ fn spawn_unattached(
             .update(actor_flags::RESTING, true)
             .expect("catalogue flag index");
     }
+    let stand = archetype.actor_type == ActorType::ArmorStand;
     let metadata = if archetype.projectile {
         // Turned invisible once its definition applies
         // (`projectile::derive_projectile`).
@@ -494,6 +497,9 @@ fn spawn_unattached(
         if archetype.native.slime.is_some() {
             // The slime classes' summons carry it at 0 (nothing yet).
             metadata.set_byte(jolyne::valentine::actor_data_i_ds::CLIENT_EVENT, 0);
+        }
+        if stand {
+            armor_stand::actor_data(&mut metadata);
         }
         metadata
     };
@@ -543,8 +549,12 @@ fn spawn_unattached(
             FallDistance::default(),
             crate::entity::components::WallClimbing::default(),
             crate::entity::systems::physics::contact::BlockContact::default(),
-            ai::MobBrain::default(),
         ));
+        if stand {
+            entity.insert(armor_stand::ArmorStand::default());
+        } else {
+            entity.insert(ai::MobBrain::default());
+        }
         if let Some(resistance) = knockback_resistance {
             entity.insert(resistance);
         }

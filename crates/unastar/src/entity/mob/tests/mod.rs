@@ -17,7 +17,7 @@
 //! ([`shooters`]), rain and lightning ([`storm`]),
 //! air, climbing and the blocks that act on mobs ([`environment`]),
 //! the rabbit ([`rabbit`]), the goat ([`goat`]), the armadillo
-//! ([`armadillo`]), the wolf and the rules of every pet ([`pets`]), the cat
+//! ([`armadillo`]), the armor stand ([`armor_stand`]), the wolf and the rules of every pet ([`pets`]), the cat
 //! and the ocelot ([`cats`]),
 //! the raiders ([`raiders`]) and what each does alone: the witch against
 //! BDS sweeps ([`witch`]), the vindicator and pillager ([`illagers`]) and
@@ -31,6 +31,7 @@ mod anger;
 mod aquatic;
 mod aquatic_facets;
 mod armadillo;
+mod armor_stand;
 mod bat;
 mod bds_mob;
 mod cats;

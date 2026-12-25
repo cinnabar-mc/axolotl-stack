@@ -16,7 +16,8 @@
 //! mount's screen, and any other mob is mounted if the player can
 //! (`entity::riding::requests`), else a minecart or boat with a chest opens
 //! (`mounts::screen`). A wild mount that takes offence at the held
-//! item ends it before all of that (`mounts::temper`).
+//! item ends it before all of that (`mounts::temper`), and an armor stand
+//! takes and gives its pieces instead of it (`armor_stand::hands`).
 //! [`use_spawn_egg_on_block`] is the block-face spawn egg path.
 
 use bevy_ecs::prelude::*;
@@ -47,7 +48,7 @@ use crate::entity::mob::events::{MobFacts, held_item};
 use crate::entity::mob::life::ageing::BabyAge;
 use crate::entity::mob::life::pets::is_tamed;
 use crate::entity::mob::state::{BreedCooldown, Dead, InLove, Persistent};
-use crate::entity::mob::{MobKind, SpawnCause, constants, mounts, spawn_mob};
+use crate::entity::mob::{MobKind, SpawnCause, armor_stand, constants, mounts, spawn_mob};
 use crate::entity::player_life::pvp::CREATIVE_REACH;
 use crate::item::ItemStack;
 use crate::registry::collision::Aabb;
@@ -92,6 +93,9 @@ pub fn player_interact(
         .as_ref()
         .is_some_and(|held| mounts::temper::takes_offence(world, target, held))
     {
+        return;
+    }
+    if armor_stand::hands::interact(world, player, target, held.as_ref()) {
         return;
     }
     let used = held.is_some_and(|held| {

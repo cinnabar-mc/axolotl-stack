@@ -160,6 +160,22 @@ pub(crate) fn carried_signal(world: &mut World, pos: IVec3) -> Option<u8> {
     Some(super::reading(&container_slots(world, actor)?))
 }
 
+/// Fill the container `actor` carries from the loot table its record names
+/// (a mineshaft's chest minecart) with the saved seed. Returns whether there
+/// is such a container and such a table. A container block's table is rolled
+/// when it is first opened; this one when the actor loads, which differs only
+/// for a comparator that nobody opened the cart for.
+pub(crate) fn unpack_carried(world: &mut World, actor: Entity, path: &str, seed: i64) -> bool {
+    let known = unastar_data::loot::get(super::loot_name(path)).is_some();
+    let at = world.get::<Position>(actor).map(|position| position.0);
+    let (true, Some(at), Some(mut slots)) = (known, at, container_slots(world, actor)) else {
+        return false;
+    };
+    super::roll_loot(world, path, seed, at.floor().as_ivec3(), &mut slots);
+    store(world, actor, None, &slots);
+    true
+}
+
 /// One tick of every `minecraft:item_hopper`.
 pub(super) fn tick_item_hoppers(world: &mut World) {
     let mut hoppers =

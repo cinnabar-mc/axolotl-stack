@@ -75,7 +75,7 @@ mod copper;
 mod dispenser;
 mod shulker;
 
-pub(crate) use actors::carried_signal;
+pub(crate) use actors::{carried_signal, unpack_carried};
 pub(super) use brewing::{is_bottle, is_fuel};
 pub(super) use dispenser::triggered;
 pub(super) use shulker::dyed;
@@ -367,8 +367,26 @@ fn unpack_loot(world: &mut World, pos: IVec3) {
     let Some((path, seed)) = container_mut(world, pos).and_then(|mut c| c.take_loot_table()) else {
         return;
     };
-    let name = path.strip_prefix("loot_tables/").unwrap_or(&path);
-    let name = name.strip_suffix(".json").unwrap_or(name);
+    let Some(mut slots) = container(world, pos).map(|container| container.items.clone()) else {
+        return;
+    };
+    roll_loot(world, &path, seed, pos, &mut slots);
+    if let Some(mut container) = container_mut(world, pos) {
+        container.items = slots;
+    }
+    save(world, pos);
+}
+
+/// The name a saved loot table path has in the packs.
+fn loot_name(path: &str) -> &str {
+    let name = path.strip_prefix("loot_tables/").unwrap_or(path);
+    name.strip_suffix(".json").unwrap_or(name)
+}
+
+/// Roll the loot table `path` with `seed` for a container at `pos` and spread
+/// what it gives over the empty of `slots`.
+fn roll_loot(world: &World, path: &str, seed: i64, pos: IVec3, slots: &mut Inventory) {
+    let name = loot_name(path);
     let mut rng = <rand::rngs::StdRng as rand::SeedableRng>::seed_from_u64(seed as u64);
     let items = world
         .get_resource::<super::types::ItemRegistryResource>()
@@ -397,10 +415,7 @@ fn unpack_loot(world: &mut World, pos: IVec3) {
             Vec::new()
         }
     };
-    if let Some(mut container) = container_mut(world, pos) {
-        fill(&mut container.items, stacks, &mut rng);
-    }
-    save(world, pos);
+    fill(slots, stacks, &mut rng);
 }
 
 /// Spread `items` over random empty slots of `slots`, splitting stacks in

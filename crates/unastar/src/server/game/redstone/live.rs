@@ -5,7 +5,9 @@ use bevy_ecs::prelude::*;
 use glam::{IVec3, Vec3};
 use zuri_nbt::tag;
 
+use super::kinds::Kind;
 use super::plates::{Plates, Presser};
+use super::power::{self, View};
 use super::{Circuit, Redstone};
 use crate::entity::systems::BlockSource;
 use crate::registry::BlockRegistry;
@@ -158,6 +160,53 @@ pub(crate) fn tick_redstone(world: &mut World) {
             }
         }
     });
+}
+
+/// The circuit as it stands between two updates.
+struct Between<'w> {
+    world: &'w World,
+    circuit: &'w Redstone,
+    table: &'w super::kinds::Table,
+}
+
+impl View for Between<'_> {
+    fn state(&self, pos: IVec3) -> Option<u32> {
+        self.world.block_at(pos)
+    }
+
+    fn registry(&self) -> &BlockRegistry {
+        self.world.registry()
+    }
+
+    fn table(&self) -> &super::kinds::Table {
+        self.table
+    }
+
+    fn comparator(&self, pos: IVec3) -> u8 {
+        self.circuit.comparators.get(&pos).copied().unwrap_or(0)
+    }
+
+    fn observer(&self, pos: IVec3) -> bool {
+        self.circuit.observers.get(&pos).copied().unwrap_or(false)
+    }
+}
+
+/// The signal at `pos` for an actor there (an armor stand): the level of the
+/// dust it stands in, else what a block in its place would get. `None` in a
+/// chunk that is not loaded and in a world without a circuit.
+pub(crate) fn signal_at(world: &World, pos: IVec3) -> Option<u8> {
+    let circuit = world.get_resource::<Redstone>()?;
+    let view = Between {
+        world,
+        circuit,
+        table: circuit.table.as_deref()?,
+    };
+    view.state(pos)?;
+    if let Kind::Dust { signal } = view.kind(pos) {
+        return Some(signal);
+    }
+    let dust = power::shown_around(&view, pos);
+    Some(power::power(&view, &dust, pos))
 }
 
 /// The actors that can press plates: mobs (dying ones too), items and

@@ -39,6 +39,10 @@ fn aboard(water: bool) -> (Harness, Entity) {
 
 /// The player beside the boat of [`aboard`].
 fn beside(water: bool) -> (Harness, Entity) {
+    beside_a("minecraft:boat", water)
+}
+
+fn beside_a(identifier: &str, water: bool) -> (Harness, Entity) {
     let mut h = harness(Difficulty::Peaceful);
     if water {
         for x in -4..=9 {
@@ -47,14 +51,7 @@ fn beside(water: bool) -> (Harness, Entity) {
             }
         }
     }
-    let boat = spawn_mob(
-        h.world(),
-        "minecraft:boat",
-        BOAT,
-        NORTH,
-        SpawnCause::Spawned,
-    )
-    .unwrap();
+    let boat = spawn_mob(h.world(), identifier, BOAT, NORTH, SpawnCause::Spawned).unwrap();
     apply_pending_definitions(h.world());
     h.ticks(80);
     h.drain();
@@ -471,4 +468,41 @@ fn a_player_rides_a_minecart() {
     });
     h.tick();
     assert!(riders_of(h.world(), cart).is_empty());
+}
+
+/// A boat with a chest is rowed like any other, and its driver opens the
+/// chest with the inventory key.
+#[test]
+fn a_boat_with_a_chest_is_rowed_and_opened_by_its_driver() {
+    let (mut h, boat) = beside_a("minecraft:chest_boat", true);
+    mounted(&mut h, boat);
+    h.drain();
+    let mut feet = feet_of(&mut h, boat);
+    let mut speed = 0.0;
+    for tick in 1..=20 {
+        speed = speed * 0.9 + 0.04;
+        feet -= DVec3::Z * speed;
+        feet.y = feet_of(&mut h, boat).y;
+        let input = rowed(&mut h, boat, feet, tick);
+        h.route(input);
+        h.tick();
+    }
+    let at = feet_of(&mut h, boat);
+    assert!(at.distance(feet) < 1e-3, "{at} for {feet}");
+
+    let opened = |h: &mut Harness| {
+        h.drain().into_iter().find_map(|packet| match packet {
+            McpePacketData::ContainerOpenPacket(open) => {
+                Some((open.container_type, open.target_actor_id.actor_unique_id))
+            }
+            _ => None,
+        })
+    };
+    let boat_id = id(&mut h, boat);
+    h.route(InteractPacket {
+        action: EnumsInteractPacketPayloadAction::Openinventory,
+        ..Default::default()
+    });
+    h.tick();
+    assert_eq!(opened(&mut h), Some((34, boat_id)));
 }

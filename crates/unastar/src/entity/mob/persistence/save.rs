@@ -48,9 +48,9 @@ const OPTIONAL_TAGS: [&str; 15] = [
 ];
 
 /// What a vehicle's record says that this server does not run: the command of
-/// a command block minecart, the block a minecart shows, a chest's loot
-/// table. It is written back as it came, so that a world made on BDS loses
-/// none of it by being loaded here.
+/// a command block minecart, the block a minecart shows, a loot table no
+/// pack here has. It is written back as it came, so that a world made on BDS
+/// loses none of it by being loaded here.
 #[derive(Component, Debug, Clone)]
 #[component(storage = "SparseSet")]
 pub(super) struct KeptTags(HashMap<String, NBTTag>);
@@ -65,7 +65,30 @@ impl KeptTags {
             .map(|(name, value)| (name.clone(), value.clone()));
         Self(kept.collect())
     }
+
+    /// The loot table a container was generated with and its seed.
+    pub(super) fn loot(&self) -> Option<(String, i64)> {
+        let path = match self.0.get(LOOT_TABLE)? {
+            NBTTag::String(path) if !path.0.is_empty() => path.0.clone(),
+            _ => return None,
+        };
+        let seed = match self.0.get(LOOT_SEED) {
+            Some(NBTTag::Int(seed)) => i64::from(seed.0),
+            Some(NBTTag::Long(seed)) => seed.0,
+            _ => 0,
+        };
+        Some((path, seed))
+    }
+
+    /// The loot was rolled: it is not to be rolled again.
+    pub(super) fn forget_loot(&mut self) {
+        self.0.remove(LOOT_TABLE);
+        self.0.remove(LOOT_SEED);
+    }
 }
+
+const LOOT_TABLE: &str = "LootTable";
+const LOOT_SEED: &str = "LootTableSeed";
 
 /// Encode one mob as Bedrock actor NBT. `mob` must be a mob entity.
 pub(super) fn encode_mob(world: &World, mob: Entity, unique_id: i64) -> Vec<u8> {
@@ -215,6 +238,9 @@ pub(super) fn encode_mob(world: &World, mob: Entity, unique_id: i64) -> Vec<u8> 
     }
     for (name, value) in crate::entity::mob::life::wild_records::save(world, mob) {
         put(name, value);
+    }
+    if let Some((name, pose)) = crate::entity::mob::armor_stand::save(world, mob) {
+        put(name, pose);
     }
     if let Some((name, links)) = crate::entity::riding::persist::save(world, mob) {
         put(name, links);

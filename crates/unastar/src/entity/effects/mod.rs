@@ -271,13 +271,16 @@ pub fn is_undead(world: &World, entity: Entity) -> bool {
 
 /// Whether `effect` can affect `entity`: undead mobs take no poison or
 /// regeneration (BDS 1.26.51: neither shows on a zombie), and a mob's
-/// `mob_effect_immunity` keeps its effects away. Nothing affects a boat or
-/// minecart, which is not alive, nor an actor that is gone: the hit that
-/// brings an effect may have broken it.
+/// `mob_effect_immunity` keeps its effects away. Nothing affects a boat, a
+/// minecart or an armor stand (provisional), nor an actor that is gone: the
+/// hit that brings an effect may have broken it.
 pub fn affects(world: &World, entity: Entity, effect: EffectType) -> bool {
     if world.get_entity(entity).is_err()
         || world
             .get::<crate::entity::vehicle::Vehicle>(entity)
+            .is_some()
+        || world
+            .get::<crate::entity::mob::armor_stand::ArmorStand>(entity)
             .is_some()
     {
         return false;

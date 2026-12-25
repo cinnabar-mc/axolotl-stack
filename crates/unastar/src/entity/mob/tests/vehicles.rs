@@ -82,7 +82,7 @@ fn world_of(seed: u64) -> Arena {
 }
 
 /// `name` with some of its states set.
-fn state(name: &str, values: &[(&str, StateValue)]) -> u32 {
+pub(super) fn state(name: &str, values: &[(&str, StateValue)]) -> u32 {
     let entry = BlockRegistry::vanilla().get_by_name(name).expect(name);
     values
         .iter()
@@ -124,7 +124,7 @@ fn still(a: &mut Arena, identifier: &str, feet: DVec3) -> Entity {
     mob
 }
 
-fn exists(a: &mut Arena, actor: Entity) -> bool {
+pub(super) fn exists(a: &mut Arena, actor: Entity) -> bool {
     a.world().get_entity(actor).is_ok()
 }
 
@@ -133,7 +133,7 @@ fn variant(a: &mut Arena, actor: Entity) -> Option<i32> {
 }
 
 /// One hit of `damage` by the player, or by nobody.
-fn hit(a: &mut Arena, target: Entity, damage: f32, cause: Cause, by_player: bool) {
+pub(super) fn hit(a: &mut Arena, target: Entity, damage: f32, cause: Cause, by_player: bool) {
     let attacker = by_player.then_some(a.player);
     hurt_mob(
         a.world(),
@@ -509,7 +509,7 @@ fn a_detector_rail_feels_minecarts_and_nothing_else() {
 
 /// The player clicks the top of the block at `pos` with `item`, two of which
 /// it holds.
-fn click(a: &mut Arena, pos: IVec3, item: &str) {
+pub(super) fn click(a: &mut Arena, pos: IVec3, item: &str) {
     a.hold(item, 2);
     a.ticks(1);
     let stack = world_stack(a.world(), item, 2).unwrap();
@@ -537,14 +537,14 @@ fn click(a: &mut Arena, pos: IVec3, item: &str) {
     a.ticks(1);
 }
 
-fn held(a: &mut Arena) -> u8 {
+pub(super) fn held(a: &mut Arena) -> u8 {
     let player = a.player;
     let inventory = a.world().get::<MainInventory>(player).unwrap();
     inventory.0.item(0).unwrap().count
 }
 
 /// Every actor that came from a definition.
-fn actors(a: &mut Arena) -> Vec<Entity> {
+pub(super) fn actors(a: &mut Arena) -> Vec<Entity> {
     let world = a.world();
     world
         .query_filtered::<Entity, With<MobKind>>()
@@ -960,6 +960,37 @@ fn a_carried_chest_is_saved_as_bds_writes_it_and_comes_back() {
     }
 }
 
+/// A chest minecart of a mineshaft BDS generated has a loot table instead of
+/// items. It is rolled once, and the same seed gives the same.
+#[test]
+fn a_generated_chest_minecart_is_filled_once() {
+    let mut a = world_of(39);
+    let cart = a.adult(CHEST_CART, DVec3::new(8.5, SURFACE, 8.5));
+    let mut record = tags(&encode_for_tests(a.world(), cart));
+    a.world().despawn(cart);
+    record.remove("ChestItems");
+    let path = "loot_tables/chests/abandoned_mineshaft.json";
+    record.insert("LootTable".to_owned(), NBTTag::String(path.into()));
+    record.insert("LootTableSeed".to_owned(), NBTTag::Int(7i32.into()));
+    let mut bytes = Vec::new();
+    NBTTag::Compound(record.into())
+        .write(&mut bytes, LittleEndian)
+        .unwrap();
+    let mut found = Vec::new();
+    for _ in 0..2 {
+        let cart = restore_mob(a.world(), &bytes).unwrap();
+        found.push(stowed(&mut a, cart));
+        let saved = encode_for_tests(a.world(), cart);
+        assert!(!tags(&saved).contains_key("LootTable"));
+        a.world().despawn(cart);
+        let cart = restore_mob(a.world(), &saved).unwrap();
+        assert_eq!(Some(&stowed(&mut a, cart)), found.last());
+        a.world().despawn(cart);
+    }
+    assert!(!found[0].is_empty());
+    assert_eq!(found[0], found[1]);
+}
+
 /// Its definition's own events: an activator rail that is on takes
 /// `minecraft:item_hopper` away, one that is off gives it back.
 #[test]
@@ -1045,7 +1076,7 @@ fn flint_and_steel_lights_a_tnt_minecart() {
 }
 
 /// The player's `projectile` flies into what stands at (8.5, 8.5).
-fn shoot(a: &mut Arena, projectile: ActorType, potion: Option<u8>) {
+pub(super) fn shoot(a: &mut Arena, projectile: ActorType, potion: Option<u8>) {
     let player = a.player;
     let spec = LaunchSpec {
         potion,
@@ -1228,7 +1259,7 @@ fn a_cart_waits_for_the_world_to_load() {
 }
 
 /// The tags of an actor record.
-fn tags(record: &[u8]) -> HashMap<String, NBTTag> {
+pub(super) fn tags(record: &[u8]) -> HashMap<String, NBTTag> {
     match NBTTag::read(&mut &record[..], LittleEndian).unwrap() {
         NBTTag::Compound(compound) => compound.0,
         other => panic!("{other:?}"),

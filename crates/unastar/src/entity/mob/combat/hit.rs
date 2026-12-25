@@ -33,6 +33,7 @@ use crate::entity::components::{
     ActorViewers, GameMode, Health, PhysicsBody, Player, PlayerSession, Position, RuntimeId,
     Velocity,
 };
+use crate::entity::mob::armor_stand::{self, ArmorStand};
 use crate::entity::mob::components::{
     DamageOverTime, HurtCondition, HurtOnConditionConfig, KnockbackPower, KnockbackRules,
 };
@@ -231,6 +232,9 @@ fn hurt_mob_with(
     }
     if world.get::<Health>(target).is_none_or(Health::is_dead) {
         return 0.0;
+    }
+    if world.get::<ArmorStand>(target).is_some() {
+        return armor_stand::damage::hurt(world, target, &hit);
     }
     if constants::FIRE_IMMUNE_CAUSES.contains(&hit.cause) && fire_immune(world, target) {
         return 0.0;

@@ -656,3 +656,38 @@ fn a_dispenser_sets_vehicles_down_or_drops_them() {
         });
     }
 }
+
+/// A dispenser sets an armor stand down, puts armour on it, one piece, and
+/// drops what has no place there.
+#[test]
+fn a_dispenser_sets_an_armor_stand_down_and_dresses_it() {
+    use crate::entity::mob::gear::{GearSlot, MobEquipment};
+    const STAND: &str = "minecraft:armor_stand";
+    const HELMET: &str = "minecraft:iron_helmet";
+    with_world(GameMode::Survival, |h| {
+        loaded(h, "minecraft:dispenser", &[(STAND, 1)]);
+        fire(h);
+        let there = spawned(h);
+        assert_eq!(there.len(), 1);
+        assert_eq!(there[0].0, STAND);
+        let middle = FRONT.as_dvec3() + DVec3::new(0.5, 0.0, 0.5);
+        assert!(there[0].1.distance(middle) < 1e-6, "{}", there[0].1);
+        assert_eq!(lying(h.world(), STAND), 0);
+        // The second helmet and the second stand find no room.
+        for (item, on_the_ground) in [(HELMET, 0), (HELMET, 1), (STAND, 1)] {
+            let one = stack(item, 1).into_slot();
+            assert!(command_set_container_slot(h.world(), AT, 0, one));
+            fire(h);
+            assert_eq!(lying(h.world(), item), on_the_ground, "{item}");
+            assert_eq!(count(h, AT, item), 0);
+        }
+        assert_eq!(spawned(h).len(), 1);
+        let world = h.world();
+        let mut worn = world.query::<&MobEquipment>();
+        let helmets: Vec<&str> = worn
+            .iter(world)
+            .map(|equipment| equipment.get(GearSlot::Head).item_id())
+            .collect();
+        assert_eq!(helmets, [HELMET]);
+    });
+}

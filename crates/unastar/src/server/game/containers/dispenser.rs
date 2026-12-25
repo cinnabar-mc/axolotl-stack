@@ -32,6 +32,7 @@ use crate::entity::components::{
     ArmourInventory, GameMode, Health, Inventory, PlayerSession, Position, Velocity,
 };
 use crate::entity::item_drop::EntityRandom;
+use crate::entity::mob::armor_stand;
 use crate::entity::mob::constants::{PLAYER_BOX_HEIGHT, PLAYER_BOX_WIDTH};
 use crate::entity::mob::net::sound::{level_event, play_level_sound};
 use crate::entity::projectile::{gaussian, launch_dispensed};
@@ -352,6 +353,13 @@ fn act(world: &mut World, shot: &Shot, stack: &ItemStack) -> Fired {
                 Fired::Popped
             }
         }
+        armor_stand::place::ITEM => {
+            if armor_stand::place::dispense(world, shot.front, shot.step) {
+                Used::one_of(stack).into()
+            } else {
+                Fired::Popped
+            }
+        }
         _ if dress(world, shot, stack) => Used::one_of(stack).into(),
         _ => Fired::Popped,
     }
@@ -477,7 +485,7 @@ fn light(world: &mut World, shot: &Shot, stack: &ItemStack) -> Fired {
 }
 
 /// Put the armour piece `stack` on a player in the block in front whose slot
-/// for it is empty.
+/// for it is empty, else on an armor stand there.
 fn dress(world: &mut World, shot: &Shot, stack: &ItemStack) -> bool {
     let Some(slot) = (0..4).find(|slot| crate::item::equipment::accepts_armour(stack, *slot))
     else {
@@ -502,7 +510,7 @@ fn dress(world: &mut World, shot: &Shot, stack: &ItemStack) -> bool {
         })
         .map(|(player, ..)| player);
     let Some(player) = wearer else {
-        return false;
+        return armor_stand::hands::dress(world, &cell, stack);
     };
     let one = stack.clone().with_count(1).with_net_id(0).into_slot();
     let worn = world

@@ -211,9 +211,15 @@ fn afloat(world: &mut World, item: &str, feet: DVec3, yaw: f32) -> bool {
 /// The collision box of the vehicle `item` places.
 fn size(world: &World, item: &str) -> Option<(f64, f64)> {
     let (actor, _) = vehicle_of(item)?;
+    authored_box(world, actor.name())
+}
+
+/// Width and height of the box the definition of `identifier` gives it, for
+/// an actor that is not there yet.
+pub(crate) fn authored_box(world: &World, identifier: &str) -> Option<(f64, f64)> {
     let archetype = world
         .get_resource::<MobRegistry>()?
-        .get(actor.name())?
+        .get(identifier)?
         .clone();
     let side = |name: &str| {
         archetype
