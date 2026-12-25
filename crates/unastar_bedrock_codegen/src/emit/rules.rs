@@ -80,9 +80,21 @@ pub fn emit(em: &mut Emitter<'_>) -> Result<TokenStream> {
             arms.push(quote!(super::Pass::#variant => { #(#calls)* }));
         }
     }
+    let mut infos = Vec::new();
+    let mut run_arms = Vec::new();
     for rule in &active {
         let name = rule_fn(rule);
         let [a, b, c, d] = mask(em, rule)?;
+        let (identifier, places) = (&rule.identifier, &rule.places_feature);
+        let variant = format_ident!("{}", rule.pass.variant());
+        infos.push(quote!(RuleInfo {
+            identifier: #identifier,
+            places: #places,
+            pass: super::Pass::#variant,
+            biomes: [#a, #b, #c, #d],
+        }));
+        run_arms
+            .push(quote!(#identifier => #name(world, noise, world_seed, origin, population_seed),));
         let call = |pos: TokenStream| {
             let place = em.call(&rule.places_feature, quote!(p));
             quote!({
@@ -124,7 +136,25 @@ pub fn emit(em: &mut Emitter<'_>) -> Result<TokenStream> {
             }
         });
     }
+    let count = infos.len();
     Ok(quote! {
+        /// Every active rule, by identifier.
+        pub static RULES: [RuleInfo; #count] = [#(#infos),*];
+        /// Run the one rule `identifier` for a chunk (see [`run_pass`]); the
+        /// position of its last placement, if any.
+        pub fn run_rule<W: BlockWorld>(
+            identifier: &str,
+            world: &mut W,
+            noise: &dyn NoiseSource,
+            world_seed: i64,
+            origin: BlockPos,
+            population_seed: u32,
+        ) -> Result<Option<BlockPos>, UnknownIdentifier> {
+            Ok(match identifier {
+                #(#run_arms)*
+                _ => return Err(UnknownIdentifier),
+            })
+        }
         /// Run every rule of `pass` that applies to a biome in `biomes`, for the
         /// chunk whose origin (minimum x/z corner, y = 0) is `origin` and whose
         /// population seed is `population_seed`.

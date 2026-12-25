@@ -140,24 +140,49 @@ impl Model {
     /// Fails if a reference resolves neither to a JSON feature nor to one of
     /// `builtins` (identifiers implemented in Rust).
     pub fn reachable_features(&self, builtins: &[&str]) -> Result<BTreeSet<String>> {
-        let mut seen = BTreeSet::new();
-        let mut stack: Vec<(String, String)> = self
+        let mut roots: Vec<(String, String)> = self
             .active_rules()
             .into_iter()
             .map(|r| (r.places_feature.clone(), r.source.clone()))
             .collect();
         // Pool feature elements place features from inside structures.
-        stack.extend(
+        roots.extend(
             self.structures
                 .pool_features
                 .iter()
                 .map(|id| (id.clone(), "worldgen/template_pools".to_owned())),
         );
-        stack.extend(
+        roots.extend(
             crate::builtin::BUILTIN_CALLS
                 .iter()
                 .map(|id| (id.to_string(), "builtin::BUILTIN_CALLS".to_owned())),
         );
+        self.closure(roots, builtins)
+    }
+
+    /// Every feature the emitter compiles: all shipped JSON features, whether
+    /// an overworld rule reaches them or not (BDS uses the others in the Nether
+    /// and for saplings, bone meal and `/place feature`), and the built-ins.
+    ///
+    /// Fails like [`Self::reachable_features`].
+    pub fn compiled_features(&self, builtins: &[&str]) -> Result<BTreeSet<String>> {
+        let mut compiled = self.reachable_features(builtins)?;
+        let shipped = self
+            .features
+            .values()
+            .map(|f| (f.identifier.clone(), f.source.clone()))
+            .collect();
+        compiled.extend(self.closure(shipped, builtins)?);
+        Ok(compiled)
+    }
+
+    /// `(feature, referrer)` roots and everything they place.
+    fn closure(
+        &self,
+        mut stack: Vec<(String, String)>,
+        builtins: &[&str],
+    ) -> Result<BTreeSet<String>> {
+        let mut seen = BTreeSet::new();
         while let Some((id, referrer)) = stack.pop() {
             if !seen.insert(id.clone()) {
                 continue;
