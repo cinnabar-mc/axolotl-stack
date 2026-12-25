@@ -24,6 +24,7 @@ import hashlib
 import importlib.util
 import json
 import os
+import queue
 import re
 import shutil
 import subprocess
@@ -176,6 +177,36 @@ def collect(lines: list[str]) -> list[dict]:
     return rows
 
 
+def follow(bds: bds_runtime.Bds, until: str, timeout: float, clients: list[subprocess.Popen], captures: Path) -> None:
+    """Waits for a console line that matches `until` and does what the scenarios ask of the runner meanwhile:
+    `["console", LINE]` types a line, `["join", NAME]` logs a client in (its `n`th identity with `["join", NAME, n]`)."""
+    if any(re.search(until, line) for line in bds.history):
+        return
+    deadline = time.monotonic() + timeout
+    last_login = 0.0
+    while time.monotonic() < deadline:
+        try:
+            line = bds.lines.get(timeout=0.5)
+        except queue.Empty:
+            if bds.process and bds.process.poll() is not None:
+                raise RuntimeError(f'BDS exited with {bds.process.returncode} (log {bds.log_path})') from None
+            continue
+        bds.history.append(line)
+        for row in collect([line]):
+            if 'ask' not in row:
+                continue
+            what, *rest = row['ask']
+            if what == 'console':
+                bds.command(rest[0])
+            elif what == 'join':
+                time.sleep(max(0.0, last_login + LOGIN_GAP_S - time.monotonic()))
+                clients.append(join(rest[0], rest[1] if len(rest) > 1 else len(clients), captures))
+                last_login = time.monotonic()
+        if re.search(until, line):
+            return
+    raise TimeoutError(f'BDS console did not print /{until}/ within {timeout}s')
+
+
 def join(name: str, n: int, captures: Path) -> subprocess.Popen:
     """A scripted client with a fixed identity; its packets are kept in `captures/NAME`."""
     captures.mkdir(parents=True, exist_ok=True)
@@ -203,7 +234,7 @@ def serve(properties: dict, log: Path, more: dict, until: str, timeout: float, g
             if more.get('console'):
                 bds.wait_for(r'"(loaded|failed)":', timeout)
                 threading.Thread(target=type_later, args=(bds, more['console']), daemon=True).start()
-            bds.wait_for(until, timeout)
+            follow(bds, until, timeout, clients, log.parent / f'{group}-{stamp}')
         finally:
             if '"stop"' not in until:
                 time.sleep(0.5)

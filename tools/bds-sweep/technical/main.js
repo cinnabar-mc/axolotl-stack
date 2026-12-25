@@ -67,6 +67,9 @@ class Cell {
   put(offset, slot, name, amount = 1) {
     this.container(offset).setItem(slot, name ? new ItemStack(id(name), amount) : undefined);
   }
+  item(name, amount = 1) {
+    return new ItemStack(id(name), amount);
+  }
   drop(offset, name, amount = 1, velocity = { x: 0, y: 0, z: 0 }) {
     const { x, y, z } = this.at(offset);
     const item = this.dimension.spawnItem(new ItemStack(id(name), amount), { x: x + 0.5, y: y + 0.1, z: z + 0.5 });
@@ -83,12 +86,19 @@ class Cell {
   }
   // An order to a scripted client (`tools/bds-sweep/README.md`, "Scripted client controls").
   order(name, text) {
-    this.run(`tellraw ${name} {"rawtext":[{"text":"bds-sweep:${text}"}]}`);
+    // The client reads words, and the last one keeps the end of the chat line: a lone `;` takes that part.
+    const line = `${text} ;`;
+    this.run(`tellraw ${name} ${JSON.stringify({ rawtext: [{ text: `bds-sweep:${line}` }] })}`);
+  }
+  // What only the runner can do (`follow` in technical.py): `ask('console', 'op X')`, `ask('join', 'X', 2)`.
+  ask(...what) {
+    this.note('ask', what);
+    print({ ask: what });
   }
   // A line in every client's capture, so that a packet's place between two is known.
   mark(label) {
     this.note('mark', label);
-    this.run(`tellraw @a {"rawtext":[{"text":"bds-sweep:mark ${this.name} ${label}"}]}`);
+    this.run(`tellraw @a {"rawtext":[{"text":"bds-sweep:mark ${this.name} ${label} ;"}]}`);
   }
   // What a player carries, slot by slot (the empty ones left out), and its experience.
   carried(name) {

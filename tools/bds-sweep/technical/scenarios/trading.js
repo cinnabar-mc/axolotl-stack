@@ -24,12 +24,16 @@ const bySlots = (label, from, to) =>
 // A click on the offer: paid straight from the inventory.
 const byClick = (label, from, to, times = 1) =>
   ask(label, `auto offer:0 ${times} ; consume ${32 * times} ${from} ; take ${times} created:50@self ${to} ;`);
+// The price is paid and nobody takes what it bought.
+const nothingTaken = (label, from) => ask(label, `auto offer:0 1 ; consume 32 ${from} ;`);
 
 later(30, (c) => {
   c.fill([1, 0, -1], [3, 2, 1], 'barrier');
   c.fill([2, 0, 0], [2, 1, 0], 'air');
   c.run(`gamemode survival ${P}`);
-  for (let i = 0; i < 9; i++) c.run(`replaceitem entity ${P} slot.inventory ${i} stick 64`);
+  for (let i = 0; i < 8; i++) c.run(`replaceitem entity ${P} slot.inventory ${i} stick 64`);
+  c.run(`replaceitem entity ${P} slot.inventory 8 flint 64`);
+  c.run(`replaceitem entity ${P} slot.hotbar 6 string 64`);
   c.run(`replaceitem entity ${P} slot.hotbar 0 stick 64`);
   c.run(`replaceitem entity ${P} slot.hotbar 1 stick 64`);
   c.run(`summon villager f1 ${c.text([2, 0, 0])}`);
@@ -39,23 +43,33 @@ open('fresh');
 bySlots('sell from the slots', 'hotbar:0', 'hotbar:8');
 close();
 open('after 1');
-for (let n = 2; n <= 3; n++) byClick(`click ${n}`, `hotbar:${n === 2 ? 0 : 1}`, 'hotbar:8');
-byClick('click 4, five times', 'inventory:9', 'hotbar:8', 2);
-for (let n = 0; n < 3; n++) byClick(`click ${6 + n}`, `inventory:${n < 2 ? 10 : 11}`, 'hotbar:8');
+byClick('click 2', 'hotbar:0', 'hotbar:8');
+byClick('click 3, two trades', 'hotbar:1', 'hotbar:8', 2);
+byClick('click 5', 'inventory:9', 'hotbar:8');
+byClick('click 6', 'inventory:9', 'hotbar:8');
+byClick('click 7, two trades', 'inventory:10', 'hotbar:8', 2);
 close();
 open('after 8');
-byClick('click 9', 'inventory:11', 'hotbar:8');
-for (let n = 0; n < 3; n++) byClick(`click ${10 + 2 * n}, twice`, `inventory:${12 + n}`, 'hotbar:8', 2);
-byClick('click 16', 'inventory:15', 'hotbar:8');
+byClick('click 9, two trades', 'inventory:11', 'hotbar:8', 2);
+byClick('click 11, more than the stack has', 'inventory:12', 'hotbar:8', 3);
+byClick('click 11, two trades', 'inventory:12', 'hotbar:8', 2);
+byClick('click 13, two trades', 'inventory:13', 'hotbar:8', 2);
+byClick('click 15', 'inventory:14', 'hotbar:8');
+nothingTaken('click 16, nothing taken', 'inventory:14');
 byClick('click 17, sold out', 'inventory:15', 'hotbar:8');
+// Tier two is reached (16 x 2 of its 10 points): its first offer is flint for an emerald.
+ask('an offer of the next tier, same screen', 'auto offer:2 1 ; consume 26 inventory:17 ; take 1 created:50@self hotbar:7 ;');
 close();
+later(60, (c) => c.mark('closed after 16'));
 open('after 16');
+ask('an offer of tier two', 'auto offer:2 1 ; consume 26 inventory:17 ; take 1 created:50@self hotbar:7 ;');
+ask('an offer of tier three', 'auto offer:4 1 ; consume 14 hotbar:6 ; take 1 created:50@self hotbar:5 ;');
 close();
 later(20, (c) => c.keepOne((e) => e.triggerEvent('minecraft:resupply_trades')));
 open('restocked');
 byClick('after the restock', 'inventory:15', 'hotbar:8');
 close();
-for (const [name, level] of [['I', 0], ['V', 4]]) {
+for (const [name, level] of [['I', 0], ['II', 1], ['III', 2], ['IV', 3], ['V', 4]]) {
   later(5, (c) => c.run(`effect ${P} village_hero 60 ${level} true`));
   open(`hero ${name}`);
   close();

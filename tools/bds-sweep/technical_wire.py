@@ -1,9 +1,10 @@
 """What BDS sent a scripted client in a `technical.py` group, added to the run's scenarios as cases of its own.
 
-    python tools/bds-sweep/technical_wire.py riders|trading RUN.json
+    python tools/bds-sweep/technical_wire.py riders|trading|night RUN.json
 
 `riders`: the seat a viewer is told of (actor data key 56) per mount and rider. `trading`: every trade screen
-(`UpdateTrade`) and every answer to a request, by the mark before it. Needs `bds-sweep-dump` built
+(`UpdateTrade`) and every answer to a request, by the mark before it. `night`: the villager's actor data as it
+changed. Needs `bds-sweep-dump` built
 (`BDS_SWEEP_BIN`). Run it on both runs before `technical.py fixture`.
 """
 
@@ -112,7 +113,7 @@ class Network:
 def trading(run: Path) -> dict:
     screens, answers, label = [], [], 'start'
     for line in dump(run, 'UpdateTrade,ItemStackResponse,Text,ContainerClose,ItemStackRequest'):
-        if mark := re.search(r'bds-sweep:mark trading ([^"\\]*)', line):
+        if mark := re.search(r'bds-sweep:mark trading ([^;"\\]*)', line):
             label = mark[1].strip()
         elif 'UpdateTradePacket(' in line:
             fields = {name: re.search(rf'\b{name}: ([^,]+),', line)[1] for name in
@@ -126,6 +127,26 @@ def trading(run: Path) -> dict:
             answers.append([label, 'close from ' + ('BDS' if ' s2c ' in line else 'the client'),
                             re.search(r'server_initiated_close: (\w+)', line)[1]])
     return {'screens': screens, 'answers': answers}
+
+
+def night(run: Path, kind: str = 'villager_v2') -> dict:
+    """What the actor data of the one actor of a kind said, entry by entry as it changed, by input tick."""
+    rows, last, own, label = [], {}, None, 'start'
+    for line in dump(run, 'AddActor,SetActorData,Text,ActorEvent,Animate'):
+        tick = int(line.split(' ', 1)[0])
+        if mark := re.search(r'bds-sweep:mark \w+ ([^;"\\]*)', line):
+            rows.append([tick, 'mark', mark[1].strip()])
+        elif own is None and 'AddActorPacket(AddActorPacket' in line and f'"minecraft:{kind}"' in line:
+            own = re.search(r'actor_runtime_id: (\d+)', line)[1]
+        if own is None or f'actor_runtime_id: {own} ' not in line:
+            continue
+        for key, value in re.findall(r'DataItemEntry \{ id: (\d+), payload: \w+\(\w+ \{ type_: \w+, value: ((?:\w+ \{[^}]*\}|"[^"]*"|[^ }]+)) \}\)', line):
+            if last.get(key) != value:
+                last[key] = value
+                rows.append([tick, f'key {key}', value])
+        if 'ActorEventPacket(' in line:
+            rows.append([tick, 'event', re.search(r'event_id: (\w+)|event: (\w+)', line)[0]])
+    return {'actor data': rows}
 
 
 def blob(line: str) -> bytes:
@@ -149,7 +170,7 @@ def blob(line: str) -> bytes:
 def main() -> None:
     kind, run = sys.argv[1], Path(sys.argv[2])
     cases = json.loads(run.read_text(encoding='utf-8'))
-    for name, rows in {'riders': riders, 'trading': trading}[kind](run).items():
+    for name, rows in {'riders': riders, 'trading': trading, 'night': night}[kind](run).items():
         cases[name] = {'rows': rows}
         print(name, len(rows))
     run.write_text(json.dumps(cases, indent=1), encoding='utf-8')

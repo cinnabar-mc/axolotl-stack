@@ -36,6 +36,8 @@ only from a piston starting a tick after its power arrives.
 changes; in between it stays the same [`chunks_player`: five orders in 80 ticks, each kept for 20]. In ticking areas without
 a player the order is fixed: by z, then x, except in one tick of every 20, which has another order [`chunks`].
 
+**Order of the block actors in a chunk**: random, drawn anew at least every 10 ticks (R1).
+
 **Order of the entities.** Newest first, whatever chunk they are in [`entities`]. Making, killing or moving others within the area
 keeps it. When one leaves the area by `/tp`, the order changes to one grouped by chunk, oldest first within each, and making a
 new entity brings the first order back. Both runs agree tick by tick, but no rule was found that covers all of it.
@@ -184,3 +186,55 @@ seventy pairs, put on with the ride component; `wire` holds the seat BDS sends a
   or plain spider does not exist on BDS.
 
 Ours: riders that are mobs sit on the seat (`entity/riding/seats.rs`), so grown zombies, skeletons and illagers sit 0.5 too high.
+
+## R1. Two pistons, one gap
+
+Two pistons that push into the same block in the same tick: one moves, the other stays put (its push is blocked) [`races`]. **Which
+one is chance**: 46 to 50 in 96 races, alike along x, y and z, whichever was built first and whichever got its power first. Block
+actors of one chunk have no fixed order on BDS, and the order is drawn anew all the time: two hoppers under one double chest that
+were given one item every 10 ticks won 960 contests like a tossed coin, neighbours independent [`contests`].
+
+Observers, dust and repeaters have one: L1, step 3. What the committed circuit sweeps show stays as it is
+(`measured/redstone/`), the five observers that pulsed a tick early included.
+
+## R5. Hoppers
+
+All from [`hoppers`], every tick read.
+
+- **Hoppers act on every second tick only**, all on the same phase: an item put in on an even or the odd tick before it moves in
+  the same tick. After a move a hopper waits 8 ticks, so 2.5 items a second.
+- **One turn does both**: it pushes one item out and pulls one in. In a row each hopper hands on its first item 8 ticks after it got it.
+- Two hoppers that face each other throw one item to and fro every 8 ticks.
+- It takes the first filled slot of the container above, puts into the first slot that has room, the fitting stacks and the empty
+  slots in one pass from slot 0 (a dirt went to the free slot 1, not to the 63 in slot 5), and works through its own slots from the first.
+- A side hopper may fill it in the same tick in which it pulls from above: two items in one tick. A dropped stack is taken whole.
+- **Two hoppers under one double chest**: which of them gets the single item is chance, again each time.
+- A full hopper goes on pulling what still stacks; a full target stops only the pushing.
+- **Power**: the lock shows with the circuit (`toggle_bit`), 2 or 3 ticks after the block of redstone. A move due before that goes
+  through. The cooldown runs on while it is locked: the first move after the release comes on the next even tick.
+- **Into other blocks**: furnaces and brewing stands take an ingredient from above and not from the side; shulker boxes, barrels,
+  dispensers, droppers, crafters, jukeboxes, decorated pots and chiseled bookshelves take from both; composters from above only; not
+  into ender chests, lecterns or beehives.
+- A hopper pulls from a **chest minecart** above it like from a chest.
+- A **hopper minecart** pulls one item every 2 ticks (four times a hopper's rate) from the chest above, and a hopper below it
+  empties it at the usual 8 ticks.
+
+Ours: hoppers with an 8-tick cooldown and one turn for both are there (`containers/tests.rs`). Not compared yet: the even tick, the
+random winner of two hoppers, and a cooldown that runs on under power.
+
+## Villagers (for #175)
+
+**A village needs a player.** A villager with a bed and a fletching table beside it takes the trade 50 to 120 ticks later when the player
+stands up to 128 blocks away, and never within 900 ticks when it stands 144 or more away, in chunks that tick all the same
+[`village_player`, eleven distances; one of 14 villagers inside that range did not take it]. In a ticking area without a player
+villagers walk, find beds and sleep, but take no job.
+
+**One evening, night and morning** [`night`, a villager with 14 of 20 health and a bed 6 blocks away, the clock from 11600 on]:
+
+| When | What a viewer is sent |
+|---|---|
+| it reaches the bed, about 1,250 ticks later (clock about 12900) | it stands on the bed 0.6 up, at the bed's middle line; box 1.0 wide and 0.3 high (actor data 53, 54), flag 76 (`SLEEPING`) on, nothing else |
+| asleep | its place and yaw do not change; its health stays 14 |
+| the clock reaches 24000 | health 20 at once; box 0.6 by 1.9, flag 76 off; it stands 0.5 up beside the pillow, and drops to the floor in four ticks |
+
+The bed's `occupied_bit` never changes, and no bed position is sent.

@@ -1,9 +1,10 @@
-"""The `villages` group: villagers, beds and job sites at known distances. Twenty cells fit into ten ticking
-areas: `VILLAGES_PART=0` and `1` play the two halves (`--label villages_0`)."""
+"""The `villages` group: how far away a villager takes a job site (by day) and a bed (by night). Four cells
+around the player a session: `VILLAGES=job0` .. `job3`, `bed0` .. `bed3` (`--label villages_job0`)."""
 
 import os
 
 
 def extras() -> dict:
-    first = 20 * int(os.environ.get('VILLAGES_PART', '0'))
-    return {'shared': {'part': [first, first + 20]}}
+    part = os.environ.get('VILLAGES', 'job0')
+    return {'shared': {'what': part[:3], 'part': int(part[3:])}, 'players': ['BDSSweep'],
+            'properties': {'view_distance': 14, 'tick_distance': 12}}
