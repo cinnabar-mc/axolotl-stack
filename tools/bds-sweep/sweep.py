@@ -38,6 +38,7 @@ import armor  # noqa: E402
 import bds_runtime  # noqa: E402
 import circuits  # noqa: E402
 import coral  # noqa: E402
+import enchanting  # noqa: E402
 import hazards  # noqa: E402
 import light  # noqa: E402
 import liquids  # noqa: E402
@@ -1947,7 +1948,8 @@ def build_job(args, out: Path) -> dict:
         job['items'] = effect_items(args)
     elif args.kind in ('ranged', 'mooshroom', 'melee-effects', 'silverfish', 'creeper', 'spider', 'enderman',
                        'slime', 'drowned', 'witch', 'bat', 'polar-bear', 'tadpole', 'ghast', 'vex', 'goat', 'melee-sight',
-                       'door-halves', 'recipes', 'enderman-more', 'drowned-ambient', 'equip-sounds'):
+                       'door-halves', 'recipes', 'enderman-more', 'drowned-ambient', 'equip-sounds',
+                       'enchanting'):
         # The generic per-tick job of `effects`; hostile mobs need a
         # difficulty above peaceful and skeletons burn in daylight.
         job['kind'] = 'effects'
@@ -1964,6 +1966,8 @@ def build_job(args, out: Path) -> dict:
                         'recipes': lambda args: pick('recipes', recipes.recipe_items(f'"{PLAYER}"'), args.items),
                         'enderman-more': lambda args: pick('enderman', hazards.enderman_more(
                             f'"{PLAYER}"', json.loads(args.climates)), args.items),
+                        'enchanting': lambda args: pick('enchanting', enchanting.enchanting_items(f'"{PLAYER}"'),
+                                                        args.items),
                         'equip-sounds': lambda args: armor.equip_items(f'"{PLAYER}"'),
                         'drowned-ambient': lambda args: pick('drowned', hazards.drowned_ambient(f'"{PLAYER}"'),
                                                              args.items),
@@ -2006,7 +2010,7 @@ def main() -> int:
                                          'spider', 'enderman', 'slime', 'slime-spawn', 'drowned', 'witch', 'bat',
                                          'polar-bear', 'tadpole', 'ghast', 'vex', 'goat', 'melee-sight', 'door-halves',
                                          'recipes', 'light-spawn', 'enderman-more', 'drowned-ambient',
-                                         'armor-causes', 'equip-sounds'])
+                                         'armor-causes', 'equip-sounds', 'enchanting'])
     parser.add_argument('--out', type=Path)
     parser.add_argument('--blocks', default='slice', help="'slice', 'all' or comma-separated identifiers")
     parser.add_argument('--states', default='first', choices=['first', 'all'])

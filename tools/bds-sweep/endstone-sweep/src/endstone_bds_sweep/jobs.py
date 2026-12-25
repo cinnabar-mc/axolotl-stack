@@ -951,6 +951,14 @@ def effects(ctx: Context, job: dict):
             actor = find_actor(ctx, runtime_id)
             if actor is not None:
                 actor.remove()
+        report = None
+        if item.get('report'):
+            # The player's level and stacks as the server has them.
+            report = {'level': ctx.player.exp_level, 'inventory': [
+                [slot, stack.type.id, stack.amount,
+                 {str(k): v for k, v in (stack.item_meta.enchants if stack.item_meta else {}).items()}]
+                for slot, stack in enumerate(ctx.player.inventory.contents)
+                if stack is not None and stack.type.id != 'minecraft:air']}
         # Tracked actors go without dying (a killed slime would split into
         # the next item).
         for actor in list(ctx.dimension.actors):
@@ -970,6 +978,7 @@ def effects(ctx: Context, job: dict):
             'failed_commands': failed,
             'damage': [list(d) for d in ctx.plugin.damage],
             'samples': samples,
+            **({'report': report} if report else {}),
         })
         yield 10
 

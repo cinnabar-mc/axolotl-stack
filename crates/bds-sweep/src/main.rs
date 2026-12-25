@@ -52,6 +52,14 @@
 //!   second, ... cell; `-` leaves a cell empty), craft the recipe with
 //!   network id RECIPE once (each SLOT at most once) and take COUNT of what it makes to hotbar index
 //!   TO, in two requests of one `ItemStackRequest`, then close the inventory.
+//! * `bds-sweep:enchant-put ITEM LAPIS COUNT`: with an enchanting table open
+//!   (`use-on` it), put one item of hotbar index ITEM in it and COUNT of
+//!   hotbar index LAPIS beside it (0: none);
+//! * `bds-sweep:enchant POSITION LAPIS TO [MAX ELSE]`: ask for the offer
+//!   POSITION (0 to 2) of the last `PlayerEnchantOptions`, consuming the item
+//!   and LAPIS lapis (0: the request names none), the result to hotbar index
+//!   TO; with MAX and ELSE, offer ELSE (paying ELSE + 1 lapis) instead when
+//!   POSITION costs more than MAX levels.
 //! * `bds-sweep:use X Y Z FACE CX CY CZ TARGET`: use the held stack on the
 //!   block at X Y Z (`InventoryTransaction` item use `Place`, the block
 //!   click a vanilla client sends to place a block), clicking face FACE at
@@ -343,6 +351,10 @@ enum Order {
     },
     /// Craft one recipe in the inventory's grid.
     Craft(CraftOrder),
+    /// Put an item and lapis in the open enchanting table.
+    EnchantPut(EnchantPut),
+    /// Ask for one of the offers it answered with.
+    Enchant(EnchantOrder),
     /// Hold the movement keys: forward (W +) and strafe (A +), each -1..=1.
     Move {
         forward: f32,
@@ -590,6 +602,36 @@ fn subchunk_flood(center: [i32; 3], entries: u32) -> jolyne::valentine::SubChunk
     }
 }
 
+/// A slot an item stack request names.
+fn slot_info(
+    container_name: EnumsContainerEnumName,
+    slot: u8,
+    net_id_variant: i32,
+) -> ItemStackRequestCerealSlotInfoData {
+    ItemStackRequestCerealSlotInfoData {
+        fullcontainername: FullContainerName {
+            container_name,
+            dynamic_id: None,
+        },
+        slot,
+        net_id_variant,
+    }
+}
+
+/// An `ItemStackRequest` packet with one request.
+fn stack_request(
+    id: i32,
+    actions: Vec<ItemStackRequestPacketDataRequestDataActionsItem>,
+) -> McpePacket {
+    McpePacket::from(ItemStackRequestPacket {
+        requests: vec![ItemStackRequestPacketDataRequestData {
+            client_request_id: TypedClientNetIdstructItemStackRequestIdTagint32T0 { id },
+            actions,
+            ..Default::default()
+        }],
+    })
+}
+
 /// A `craft` order: one craft in the inventory's 2 x 2 grid.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct CraftOrder {
@@ -624,6 +666,49 @@ impl CraftOrder {
             count: u8::try_from(head[1]).ok()?,
             to: u8::try_from(head[2]).ok().and_then(hotbar)?,
             grid,
+        })
+    }
+}
+
+/// Slots of the enchanting table's item and lapis.
+const ENCHANT_INPUT: u8 = 14;
+const ENCHANT_MATERIAL: u8 = 15;
+
+/// An `enchant-put` order: hotbar indices, and how much lapis.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct EnchantPut {
+    item: u8,
+    lapis: u8,
+    count: u8,
+}
+
+/// An `enchant` order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct EnchantOrder {
+    position: u8,
+    /// Lapis the request consumes; 0: it names none.
+    lapis: u8,
+    /// The hotbar index the result goes to.
+    to: u8,
+    /// The most levels `position` may cost, and the offer to take otherwise.
+    unless: Option<(u8, u8)>,
+}
+
+impl EnchantOrder {
+    fn parse<'a>(mut words: impl Iterator<Item = &'a str>) -> Option<Self> {
+        let byte = |value: i64| u8::try_from(value).ok();
+        let head = numbers(words.by_ref().take(3), 3)?;
+        // Whatever else follows the order in a chat line is no price limit.
+        let tail = numbers(words.take(2), 2);
+        let unless = match tail.as_deref() {
+            Some([max, other]) => Some((byte(*max)?, byte(*other).filter(|p| *p < 3)?)),
+            _ => None,
+        };
+        Some(Self {
+            position: byte(head[0]).filter(|position| *position < 3)?,
+            lapis: byte(head[1])?,
+            to: byte(head[2]).filter(|slot| *slot < 9)?,
+            unless,
         })
     }
 }
@@ -897,6 +982,16 @@ fn parse_order(text: &str) -> Option<Order> {
             Some(Order::Quit)
         }
         "craft" => Some(Order::Craft(CraftOrder::parse(words)?)),
+        "enchant" => Some(Order::Enchant(EnchantOrder::parse(words)?)),
+        "enchant-put" => {
+            let values = numbers(words, 3)?;
+            let hotbar = |value: i64| u8::try_from(value).ok().filter(|slot| *slot < 9);
+            Some(Order::EnchantPut(EnchantPut {
+                item: hotbar(values[0])?,
+                lapis: hotbar(values[1])?,
+                count: u8::try_from(values[2]).ok()?,
+            }))
+        }
         "equip-head" | "equip-feet" => Some(Order::Equip {
             slot: u8::try_from(numbers(words, 1)?[0]).ok()?,
             armour: if first == "equip-head" { 0 } else { 3 },
@@ -1018,6 +1113,11 @@ struct Player {
     /// Hotbar slot to equip on the head once the inventory opens.
     pending_equip: Option<(u8, u8)>,
     pending_craft: Option<CraftOrder>,
+    /// Cost and network id of the offers last shown, in their order.
+    offers: Vec<(u8, u32)>,
+    /// Stack network ids of the enchanting table's item and lapis, as the last
+    /// `ItemStackResponse` that named them gave them.
+    enchant_slots: HashMap<u8, i32>,
     /// `CorrectPlayerMovePrediction` packets received.
     corrections: u32,
     /// How server teleports are taken, and one a `Late` client has not
@@ -1384,6 +1484,8 @@ impl Player {
             quit: false,
             pending_equip: None,
             pending_craft: None,
+            offers: Vec::new(),
+            enchant_slots: HashMap::new(),
             corrections: 0,
             teleport_mode: TeleportMode::Follow,
             pending_teleport: None,
@@ -1647,6 +1749,8 @@ impl Player {
                     ..Default::default()
                 })]);
             }
+            Order::EnchantPut(put) => return Ok(vec![self.enchant_put_request(put)?]),
+            Order::Enchant(order) => return Ok(vec![self.enchant_request(order)?]),
             Order::Equip { slot, armour } => {
                 if self.inventory_window.is_some() {
                     return Ok(vec![self.equip_request(slot, armour)?]);
@@ -2035,6 +2139,124 @@ impl Player {
         }))
     }
 
+    /// The next request id (negative and odd, as a client's).
+    fn request_id(&mut self) -> Result<i32> {
+        let id = self.next_request_id;
+        self.next_request_id = id.checked_sub(2).context("stack request ID exhausted")?;
+        Ok(id)
+    }
+
+    /// `ItemStackRequest`: an item and lapis from the hotbar into the table.
+    fn enchant_put_request(&mut self, put: EnchantPut) -> Result<McpePacket> {
+        ensure!(
+            self.inventory_window.is_some(),
+            "no enchanting table is open"
+        );
+        self.enchant_slots.clear();
+        self.offers.clear();
+        let mut actions = Vec::new();
+        for (from, amount, container, slot) in [
+            (
+                put.lapis,
+                put.count,
+                EnumsContainerEnumName::Enchantingmaterialcontainer,
+                ENCHANT_MATERIAL,
+            ),
+            (
+                put.item,
+                1,
+                EnumsContainerEnumName::Enchantinginputcontainer,
+                ENCHANT_INPUT,
+            ),
+        ] {
+            if amount == 0 {
+                continue;
+            }
+            let net_id = self.inventory[usize::from(from)]
+                .as_ref()
+                .and_then(|stack| stack.net_id_variant)
+                .with_context(|| format!("hotbar slot {from} has no synchronized stack"))?;
+            actions.push(
+                ItemStackRequestPacketDataRequestDataActionsItem::PlaceActionData(
+                    ItemStackRequestCerealPlaceActionData {
+                        actiontype: EnumsItemStackRequestActionType::Place,
+                        amount,
+                        source: slot_info(EnumsContainerEnumName::Hotbarcontainer, from, net_id),
+                        destination: slot_info(container, slot, 0),
+                    },
+                ),
+            );
+        }
+        let id = self.request_id()?;
+        info!(?put, id, "filling the enchanting table");
+        Ok(stack_request(id, actions))
+    }
+
+    /// `ItemStackRequest`: the craft an enchant is, its actions in the order of
+    /// the captured client's (craft, item, lapis, result).
+    fn enchant_request(&mut self, order: EnchantOrder) -> Result<McpePacket> {
+        use ItemStackRequestPacketDataRequestDataActionsItem as Action;
+        /// Where a craft's result lies.
+        const OUTPUT: u8 = 50;
+        let offer = |position: u8| {
+            self.offers
+                .get(usize::from(position))
+                .copied()
+                .with_context(|| format!("no offer {position} was shown"))
+        };
+        let (mut position, mut lapis) = (order.position, order.lapis);
+        let (mut cost, mut net_id) = offer(position)?;
+        if let Some((max, other)) = order.unless
+            && cost > max
+        {
+            (position, lapis) = (other, other + 1);
+            (cost, net_id) = offer(position)?;
+        }
+        let mut consumed = vec![(
+            EnumsContainerEnumName::Enchantinginputcontainer,
+            ENCHANT_INPUT,
+            1,
+        )];
+        if lapis > 0 {
+            consumed.push((
+                EnumsContainerEnumName::Enchantingmaterialcontainer,
+                ENCHANT_MATERIAL,
+                lapis,
+            ));
+        }
+        let id = self.request_id()?;
+        let mut actions = vec![Action::CraftRecipeActionData(
+            ItemStackRequestCerealCraftRecipeActionData {
+                actiontype: EnumsItemStackRequestActionType::Craftrecipe,
+                recipe_net_id: TypedServerNetIdstructRecipeNetIdTag { raw_id: net_id },
+                numberofrequestedcrafts: 1,
+            },
+        )];
+        for (container, slot, amount) in consumed {
+            let stack = self
+                .enchant_slots
+                .get(&slot)
+                .with_context(|| format!("the table's slot {slot} was not answered"))?;
+            actions.push(Action::ConsumeActionData(
+                ItemStackRequestCerealConsumeActionData {
+                    actiontype: EnumsItemStackRequestActionType::Consume,
+                    amount,
+                    source: slot_info(container, slot, *stack),
+                },
+            ));
+        }
+        actions.push(Action::PlaceActionData(
+            ItemStackRequestCerealPlaceActionData {
+                actiontype: EnumsItemStackRequestActionType::Place,
+                amount: 1,
+                source: slot_info(EnumsContainerEnumName::Createdoutputcontainer, OUTPUT, id),
+                destination: slot_info(EnumsContainerEnumName::Hotbarcontainer, order.to, 0),
+            },
+        ));
+        info!(position, cost, lapis, id, "asking for an enchantment");
+        Ok(stack_request(id, actions))
+    }
+
     /// `ItemStackRequest`: one request that lays the grid, one that crafts
     /// `craft`'s recipe from it. The second names what the first moved by
     /// the first's request id, as a client that has no answer yet does.
@@ -2051,17 +2273,7 @@ impl Player {
                 destination,
             })
         };
-        let slot = |container_name, slot, net_id_variant| ItemStackRequestCerealSlotInfoData {
-            fullcontainername: FullContainerName {
-                container_name,
-                dynamic_id: None,
-            },
-            slot,
-            net_id_variant,
-        };
-        let lay = self.next_request_id;
-        let make = lay.checked_sub(2).context("stack request ID exhausted")?;
-        self.next_request_id = make.checked_sub(2).context("stack request ID exhausted")?;
+        let (lay, make) = (self.request_id()?, self.request_id()?);
         let mut laid = Vec::new();
         let mut made = vec![Action::CraftRecipeActionData(
             ItemStackRequestCerealCraftRecipeActionData {
@@ -2080,21 +2292,21 @@ impl Player {
                 .with_context(|| format!("hotbar slot {from} has no synchronized stack"))?;
             laid.push(place(
                 1,
-                slot(EnumsContainerEnumName::Hotbarcontainer, from, net_id),
-                slot(EnumsContainerEnumName::Craftinginputcontainer, cell, 0),
+                slot_info(EnumsContainerEnumName::Hotbarcontainer, from, net_id),
+                slot_info(EnumsContainerEnumName::Craftinginputcontainer, cell, 0),
             ));
             made.push(Action::ConsumeActionData(
                 ItemStackRequestCerealConsumeActionData {
                     actiontype: EnumsItemStackRequestActionType::Consume,
                     amount: 1,
-                    source: slot(EnumsContainerEnumName::Craftinginputcontainer, cell, lay),
+                    source: slot_info(EnumsContainerEnumName::Craftinginputcontainer, cell, lay),
                 },
             ));
         }
         made.push(place(
             craft.count,
-            slot(EnumsContainerEnumName::Createdoutputcontainer, OUTPUT, make),
-            slot(EnumsContainerEnumName::Hotbarcontainer, craft.to, 0),
+            slot_info(EnumsContainerEnumName::Createdoutputcontainer, OUTPUT, make),
+            slot_info(EnumsContainerEnumName::Hotbarcontainer, craft.to, 0),
         ));
         info!(?craft, lay, make, "crafting in the inventory");
         let request = |id, actions| ItemStackRequestPacketDataRequestData {
@@ -2612,6 +2824,32 @@ impl Player {
                 if slot.container_id == 0 && slot.slot < 36 =>
             {
                 self.inventory[slot.slot as usize] = Some(slot.item);
+            }
+            McpePacketData::PlayerEnchantOptionsPacket(offered) => {
+                self.offers = offered
+                    .options
+                    .iter()
+                    .map(|offer| (offer.cost, offer.enchant_net_id.raw_id))
+                    .collect();
+                info!(offers = ?self.offers, "enchanting offers");
+            }
+            McpePacketData::ItemStackResponsePacket(answer) => {
+                for response in &answer.responses {
+                    info!(result = ?response.result, id = response.client_request_id.id, "item stack response");
+                    for container in response.containers.iter().flatten() {
+                        if !matches!(
+                            container.full_container_name.container_name,
+                            EnumsContainerEnumName::Enchantinginputcontainer
+                                | EnumsContainerEnumName::Enchantingmaterialcontainer
+                        ) {
+                            continue;
+                        }
+                        for slot in &container.slots {
+                            let id = slot.item_stack_net_id.as_ref().map_or(0, |id| id.id);
+                            self.enchant_slots.insert(slot.slot, id);
+                        }
+                    }
+                }
             }
             McpePacketData::ContainerOpenPacket(open) => {
                 self.inventory_window = Some((open.container_id, open.container_type));
@@ -3424,6 +3662,55 @@ there"
         assert_eq!(player.next_request_id, make.client_request_id.id - 2);
     }
 
+    #[test]
+    fn an_enchant_names_the_offer_and_what_the_table_holds() {
+        use ItemStackRequestPacketDataRequestDataActionsItem as Action;
+        let mut player = standing_player();
+        player.offers = vec![(1, 4770), (3, 4771), (7, 4772)];
+        player.enchant_slots = HashMap::from([(ENCHANT_INPUT, 51), (ENCHANT_MATERIAL, 52)]);
+        let mut ask = |text: &str| {
+            let Some(Order::Enchant(order)) = parse_order(text) else {
+                panic!("an enchant order");
+            };
+            let packet = player.enchant_request(order).unwrap();
+            let McpePacketData::ItemStackRequestPacket(mut packet) = packet.data else {
+                panic!("expected an ItemStackRequest");
+            };
+            let request = packet.requests.remove(0);
+            let mut consumed = Vec::new();
+            let mut offer = None;
+            for action in &request.actions {
+                match action {
+                    Action::CraftRecipeActionData(craft) => {
+                        offer = Some(craft.recipe_net_id.raw_id)
+                    }
+                    Action::ConsumeActionData(consume) => consumed.push((
+                        consume.source.slot,
+                        consume.source.net_id_variant,
+                        consume.amount,
+                    )),
+                    Action::PlaceActionData(result) => {
+                        assert_eq!((result.source.slot, result.destination.slot), (50, 5));
+                        assert_eq!(result.source.net_id_variant, request.client_request_id.id);
+                    }
+                    other => panic!("unexpected {other:?}"),
+                }
+            }
+            (offer.unwrap(), consumed)
+        };
+        assert_eq!(
+            ask("bds-sweep:enchant 2 3 5"),
+            (4772, vec![(14, 51, 1), (15, 52, 3)])
+        );
+        // Without lapis the request does not name the slot.
+        assert_eq!(ask("bds-sweep:enchant 1 0 5"), (4771, vec![(14, 51, 1)]));
+        // Too dear at 7 levels: the first offer, for one lapis.
+        assert_eq!(
+            ask("bds-sweep:enchant 2 3 5 2 0"),
+            (4770, vec![(14, 51, 1), (15, 52, 1)])
+        );
+    }
+
     fn decoded_request(packet: &McpePacket) -> ItemStackRequestPacketDataRequestData {
         let mut wire = Vec::new();
         packet.data.encode_inner(&mut wire, 0, 0).unwrap();
@@ -3524,6 +3811,31 @@ there"
         assert_eq!(parse_order("bds-sweep:craft 7 4 3"), None);
         assert_eq!(parse_order("bds-sweep:craft 7 4 9 0"), None);
         assert_eq!(parse_order("bds-sweep:craft 7 4 3 0 0"), None);
+        let enchant = |position, lapis, to, unless| {
+            Some(Order::Enchant(EnchantOrder {
+                position,
+                lapis,
+                to,
+                unless,
+            }))
+        };
+        assert_eq!(
+            parse_order(&tellraw("enchant 2 3 5")),
+            enchant(2, 3, 5, None)
+        );
+        assert_eq!(
+            parse_order("bds-sweep:enchant 2 3 5 2 0"),
+            enchant(2, 3, 5, Some((2, 0)))
+        );
+        assert_eq!(parse_order("bds-sweep:enchant 3 3 5"), None);
+        assert_eq!(
+            parse_order(&tellraw("enchant-put 0 1 5")),
+            Some(Order::EnchantPut(EnchantPut {
+                item: 0,
+                lapis: 1,
+                count: 5
+            }))
+        );
         assert_eq!(parse_order(&tellraw("press nothing")), None);
         assert_eq!(parse_order(&tellraw("user")), None);
     }

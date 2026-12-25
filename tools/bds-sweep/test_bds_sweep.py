@@ -15,6 +15,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import base64  # noqa: E402
 
+import armor  # noqa: E402
 import authority_fixture  # noqa: E402
 import bds_runtime  # noqa: E402
 import breaking_fixture  # noqa: E402
@@ -26,6 +27,7 @@ import capture  # noqa: E402
 import commit_fixtures  # noqa: E402
 import commit_protocol_fixtures  # noqa: E402
 import effects_fixture  # noqa: E402
+import enchanting  # noqa: E402
 import hazards  # noqa: E402
 import knockback_fixture  # noqa: E402
 import light  # noqa: E402
@@ -1419,6 +1421,7 @@ class GameplayQuestions(unittest.TestCase):
     def test_job_keys_are_unique(self):
         for items in (sight.melee_sight(self.PLAYER, 'slice'), sight.melee_sight(self.PLAYER, 'zombie:feet:crawl_from'),
                       sight.door_halves(self.PLAYER), recipes.recipe_items(self.PLAYER), light.spawn_items(800),
+                      enchanting.enchanting_items(self.PLAYER), armor.cause_items('slice'), armor.equip_items(self.PLAYER),
                       hazards.enderman_more(self.PLAYER, {'desert': [0, 80, 0]}), hazards.drowned_ambient(self.PLAYER)):
             self.assertTrue(items)
             self.assertEqual(len(items), len({item['key'] for item in items}))

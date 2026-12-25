@@ -92,6 +92,7 @@ sweep harness (T2). Everything here needs a BDS runtime: the shared one
 | `light.py` | Block light read from what depends on it: `light_crops` (wheat in sealed tunnels behind air, glass, leaves, ice, slime, water, ...), `light_grass`, `light_open`, and the `light-spawn` job's fields of one block light level |
 | `sight.py` | The `melee-sight` and `door-halves` jobs' items |
 | `recipes.py` | The `recipes` job's items; recipes are named by their network id in the 1.26.51 `CraftingData` |
+| `enchanting.py` | The `enchanting` job's items |
 | `hazards.py` | The `enderman-more` and `drowned-ambient` jobs' items |
 | `armor.py` | The `armor-causes` and `equip-sounds` jobs' items |
 | `sweep_rows.py` | The row builder the per-tick jobs share |
@@ -170,6 +171,8 @@ send the same text with `tellraw <player> {"rawtext":[{"text":"bds-sweep:..."}]}
 | `bds-sweep:use` | Use the held item in the air (`InventoryTransaction` item use `Use`, the next input flagged `StartUsingItem`); BDS rejects it for armour and resends the whole inventory, which refreshes stack net IDs |
 | `bds-sweep:equip-head SLOT` / `bds-sweep:equip-feet SLOT` | Open the inventory and move one item from hotbar index SLOT to the head or feet armour slot (`ItemStackRequest` place) |
 | `bds-sweep:craft RECIPE COUNT TO SLOT...` | Open the inventory, put one item of each hotbar index SLOT in the 2 x 2 grid (first, second, ... cell; `-` leaves one empty), craft the recipe with network id RECIPE once, take the COUNT it makes to hotbar index TO, and close the inventory (two requests of one `ItemStackRequest`) |
+| `bds-sweep:enchant-put ITEM LAPIS COUNT` | With an enchanting table open, put one item of hotbar index ITEM and COUNT of hotbar index LAPIS in it (0: none) |
+| `bds-sweep:enchant POSITION LAPIS TO [MAX ELSE]` | Ask for offer POSITION (0-2) of the last `PlayerEnchantOptions`, consuming the item and LAPIS lapis (0: the request names none), the result to hotbar index TO; with MAX and ELSE, offer ELSE for ELSE + 1 lapis when POSITION costs more than MAX |
 | `bds-sweep:quit` | Close the connection and exit (BDS still keeps the player about 10 s, until its connection times out) |
 | `bds-sweep:stop-sleeping` | `PlayerAction` StopSleeping: leave the bed, as the client's wake-up button does |
 | `bds-sweep:resync` | Send an inventory-mismatch transaction; BDS answers with the whole inventory (how an item a plugin set reaches the client) |
@@ -357,6 +360,7 @@ see `crates/unastar/README.md` for its setup and retained native evidence.
 | `melee-sight` | what a mob hits through (`--items MOB[:CASE...]`, `zombie`, `spider`, `silverfish` and `wither_skeleton` by default): panes, bars, fences, doors, open trapdoors, full blocks and slabs at foot height, head height or both, and the ceiling over a crawling or swimming player; `feet`, `far`, `crawl_from` and `swim_from` run by name only | a frozen mob and the survival player less than 0.8 blocks apart, both put back; the blocks stand between them for three spells of 41 ticks, so every trial has its own control; `gameplay_tables.py sight` |
 | `door-halves` | whether a body passes a door of which one half is stored open | a door placed by `/setblock` (both halves alike) and clicked by the player (the lower half only), `testforblock` on both halves; a zombie chasing the player through it, and the player walking at it; `gameplay_tables.py doors` |
 | `recipes` | recipe unlocking and `doLimitedCrafting` (`--items craft`, `tick`, `off`, `again`, `water`) | the survival or creative player crafts by network id in the 2 x 2 grid; commands of one action share a server tick; `UnlockedRecipes` and `ItemStackResponse` in the client's capture |
+| `enchanting` | what an enchanting table answers (`--items creative-bare`, `creative-lapis`, `creative-levels`, `survival`, `cheap`): creative without lapis or levels, requests that pay lapis and requests that name none, and third offers that cost less than 3 levels at 2, 3 and 4 levels | the client opens the table, fills it, picks an offer by position and closes it; the level and inventory at the end are read on the server |
 | `light-spawn` | every monster that spawns on a floor of one block light level (`--items roof`, `open`; `--samples` x 10 ticks each) | a layer of light blocks three over the floor, 144 blocks wide, at midnight, with and without a stone roof; `spawn_watch` |
 | `enderman-more` | rain under roofs of several blocks and in natural biomes (`cover`, `climate` with `--level-type DEFAULT --climates JSON`), random teleports under block light (`lit`), eight projectiles from a dispenser or dropped on it (`shot`, `falling`), and how many places it tries to dodge to (`tries`: a sea with a few dry posts) | a frozen enderman put back every few ticks |
 | `drowned-ambient` | which ambient sound a drowned makes dry, with its feet in water and under water | twelve frozen drowned in glass pens, 1,200 ticks; the sounds in the client's capture |
