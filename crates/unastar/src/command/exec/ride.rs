@@ -274,7 +274,7 @@ fn summon_riders(
     let (mut done, mut full, mut not_rideable, mut failed) =
         (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     for &ride in rides {
-        let outcome = ctx.at(ride, |world, ride| {
+        let outcome = ctx.at(ride, |world, ride| -> Result<Outcome, CommandOutput> {
             let Some(config) = world.get::<RideableConfig>(ride) else {
                 return Ok(Outcome::NotRideable);
             };
@@ -318,7 +318,7 @@ fn summon_rides(
 ) -> CommandResult {
     let (mut done, mut skipped, mut failed) = (Vec::new(), Vec::new(), Vec::new());
     for &rider in riders {
-        let outcome = ctx.at(rider, |world, rider| {
+        let outcome = ctx.at(rider, |world, rider| -> Result<Outcome, CommandOutput> {
             let rides_already = riding::mount_of(world, rider).is_some();
             if rides_already && rules == RideRules::Skip {
                 return Ok(Outcome::Skipped);

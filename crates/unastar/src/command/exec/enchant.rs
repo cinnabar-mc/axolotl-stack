@@ -104,9 +104,11 @@ pub fn run(ctx: &mut CommandContext<'_>, args: EnchantArgs) -> CommandResult {
     for target in targets {
         let name = ctx.name(target);
         let enchanted = ctx.at(target, |world, target| {
-            enchant_held(world, target, enchantment)?;
-            crate::server::game::send_inventory_contents(world, target);
-            Ok(())
+            let enchanted = enchant_held(world, target, enchantment);
+            if enchanted.is_ok() {
+                crate::server::game::send_inventory_contents(world, target);
+            }
+            enchanted
         });
         match enchanted {
             Some(Ok(())) => output.add_success("commands.enchant.success", vec![name]),
