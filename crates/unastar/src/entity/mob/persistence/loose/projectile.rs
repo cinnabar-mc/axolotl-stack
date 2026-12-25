@@ -303,7 +303,8 @@ pub(in crate::entity::mob::persistence) fn restore(
 }
 
 /// What the owner of `projectile` was. BDS's records say it of arrows and tridents
-/// alone, whose `player` is 0 for a mob's.
+/// alone, whose `player` is 0 for a mob's. Our own from before `OwnerKind` (they have
+/// `FlightTicks`) wrote 0 also for a player who had left, so theirs stays unknown.
 fn owner_kind(
     projectile: ActorType,
     owned: bool,
@@ -314,6 +315,7 @@ fn owner_kind(
         Some(2) => Some(OwnerKind::Mob),
         _ if !owned || !matches!(projectile, ActorType::Arrow | ActorType::ThrownTrident) => None,
         _ if fields.flag(PLAYER)? => Some(OwnerKind::Player),
+        _ if fields.int(FLIGHT_TICKS)?.is_some() => None,
         _ => Some(OwnerKind::Mob),
     })
 }

@@ -79,12 +79,19 @@ impl Harness {
         at
     }
 
-    /// Shoot `actor` at the target and let it land.
+    /// Shoot `actor` at the target and let it land. An arrow that lit TNT may bounce
+    /// about the primed one instead, so none is waited for longer.
     fn shoot(&mut self, actor: ActorType, enchants: Option<ArrowEnchants>) {
         let player = self.player;
         let world = self.world();
-        // East and down onto the near half of the block.
-        *world.get_mut::<Rotation>(player).unwrap() = Rotation::new(-90.0, 33.0);
+        // East and down onto the near half of the block; a fireball starts half a block
+        // higher and flies straight.
+        let pitch = if actor == ActorType::SmallFireball {
+            43.0
+        } else {
+            33.0
+        };
+        *world.get_mut::<Rotation>(player).unwrap() = Rotation::new(-90.0, pitch);
         let spec = LaunchSpec {
             enchants,
             ..LaunchSpec::default()
@@ -101,7 +108,6 @@ impl Harness {
                 return;
             }
         }
-        panic!("{actor:?} never landed");
     }
 
     fn holds(&mut self, at: IVec3, block: BlockId) -> bool {

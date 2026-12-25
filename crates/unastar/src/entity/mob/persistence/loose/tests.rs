@@ -765,3 +765,33 @@ fn an_actor_gone_while_it_is_written_is_remembered() {
     let ids = world.resource::<ActorIds>();
     assert_eq!(ids.gone.iter().collect::<Vec<_>>(), [&id]);
 }
+
+/// Whose an arrow was: `OwnerKind` says it; `player` 0 is a mob's in BDS's records, but
+/// in our older ones, which have `FlightTicks`, also a player's who had left.
+#[test]
+fn an_arrows_record_says_whose_it_was() {
+    use crate::entity::projectile::OwnerKind;
+    let mut h = running();
+    let player = h.player;
+    let world = h.world();
+    let spec = LaunchSpec::default();
+    let arrow = launch_with(world, player, ActorType::Arrow, None, spec).unwrap();
+    let record = save(world, arrow);
+    world.despawn(arrow);
+    let kind = |world: &mut World, dropped: &[&str], by_player: u8| {
+        let mut fields = fields(&record);
+        for name in dropped {
+            fields.remove(*name).expect("it is in the record");
+        }
+        fields.insert("player".into(), NBTTag::Byte(tag::Byte(by_player)));
+        let arrow = restore_mob(world, &bytes(&fields)).unwrap();
+        let kind = world.get::<OwnerKind>(arrow).copied();
+        world.despawn(arrow);
+        kind
+    };
+    assert_eq!(kind(world, &[], 0), Some(OwnerKind::Player));
+    assert_eq!(kind(world, &["OwnerKind"], 1), Some(OwnerKind::Player));
+    assert_eq!(kind(world, &["OwnerKind"], 0), None);
+    let bds = ["OwnerKind", "FlightTicks"];
+    assert_eq!(kind(world, &bds, 0), Some(OwnerKind::Mob));
+}
