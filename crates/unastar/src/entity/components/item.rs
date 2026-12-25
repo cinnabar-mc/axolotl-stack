@@ -48,6 +48,16 @@ impl PickupDelay {
         Self(Self::BLOCK_DROP, Self::PLAYER_THROW_TIME)
     }
 
+    /// What is left of the two gates, for the item's saved record.
+    pub(crate) fn left(&self) -> [u32; 2] {
+        [self.0, self.1]
+    }
+
+    /// The gates of a saved item, none closed for longer than a new one's.
+    pub(crate) fn restored(delay: u32, throw: u32) -> Self {
+        Self(delay.min(Self::NEVER), throw.min(Self::PLAYER_THROW_TIME))
+    }
+
     pub fn tick(&mut self) {
         if self.0 != Self::NEVER {
             self.0 = self.0.saturating_sub(1);

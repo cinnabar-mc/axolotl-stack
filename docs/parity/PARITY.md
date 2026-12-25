@@ -188,7 +188,7 @@ Top-level rows only; sub-row gaps are in the status file and rolled up by facet 
 
 **object**
 
-- `minecraft:eye_of_ender_signal`: worlds have no strongholds, so it points nowhere: it rises over its thrower; no sound when thrown; no BDS capture of an eye exists; one still flying when the server stops is lost, and the item it would drop with it
+- `minecraft:eye_of_ender_signal`: worlds have no strongholds, so it points nowhere: it rises over its thrower; no sound when thrown; no BDS capture of an eye exists
 - `minecraft:lightning_bolt`: storms and /summon strike; its AddActor is compared with BDS, nothing else about a strike is captured: its sounds, how long it stays, how often it hits, dropped items (not hit here), and a summoned bolt takes no spawn event or name tag
 - `minecraft:tnt`: spawned by power and explosions; its block motion is the shared physics, not compared with BDS
 - missing: `minecraft:armor_stand`, `minecraft:boat`, `minecraft:chest_boat`, `minecraft:chest_minecart`, `minecraft:command_block_minecart`, `minecraft:cushion`, `minecraft:hopper_minecart`, `minecraft:minecart`, `minecraft:npc`, `minecraft:ominous_item_spawner`, `minecraft:tnt_minecart`
@@ -254,8 +254,8 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a named mob never despawns, whether a name tag or a command named it: `minecraft:blaze/nameable`, `minecraft:bogged/nameable`, `minecraft:cave_spider/nameable`, `minecraft:creeper/nameable`, `minecraft:drowned/nameable`, `minecraft:enderman/nameable`, `minecraft:endermite/nameable`, `minecraft:evocation_illager/nameable`, `minecraft:ghast/nameable`, `minecraft:husk/nameable`, `minecraft:magma_cube/nameable`, `minecraft:parched/nameable` and 29 more
 - a named silverfish still goes into stone, and its name is lost: `minecraft:silverfish/nameable`
 - a new path to the rider's target every 10 ticks: `minecraft:cave_spider/behavior.mount_pathing`, `minecraft:husk/behavior.mount_pathing`, `minecraft:spider/behavior.mount_pathing`, `minecraft:zombie/behavior.mount_pathing`, `minecraft:zombie_pigman/behavior.mount_pathing`, `minecraft:zombie_villager_v2/behavior.mount_pathing`, `minecraft:chicken/behavior.mount_pathing`, `minecraft:cow/behavior.mount_pathing`, `minecraft:mooshroom/behavior.mount_pathing`, `minecraft:pig/behavior.mount_pathing`, `minecraft:sheep/behavior.mount_pathing`
+- a pearl that flies out of the loaded chunks is gone, and one whose chunk unloads is saved, waits with it and pulls its thrower once it is loaded again: BDS 1.26.51 keeps one moving with every player 700 blocks away: `minecraft:ender_pearl`
 - a pearl that hits a wall or a ceiling lands its thrower just outside the block (half a body sideways, a body down), and nowhere without room for the player: BDS was only seen landing pearls on open floor: `minecraft:ender_pearl`
-- a pearl that leaves the loaded chunks is gone; what BDS does with one, and whether it still moves its thrower, is not measured: `minecraft:ender_pearl`
 - a pearl thrown before its thrower died does not move the respawned player: `minecraft:ender_pearl`
 - a pet 12 or more blocks away teleports instead of walking: `minecraft:cat/behavior.follow_owner`, `minecraft:wolf/behavior.follow_owner`
 - a pet joins a fight within 60 ticks of the hit, once per hit: `minecraft:wolf/behavior.owner_hurt_by_target`, `minecraft:wolf/behavior.owner_hurt_target`
@@ -328,6 +328,8 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - its event runs after the impact damage and explodes it where it hit: `minecraft:fireball/explode`, `minecraft:fireball/projectile`, `minecraft:wither_skull/explode`, `minecraft:wither_skull/projectile`
 - its fireball starts 0.5 above its feet (the middle of its box plus the authored offset of -1.5), one block ahead: `minecraft:ghast/shooter`
 - its flight (drawn to 8 blocks above the throw), 80 ticks of life, one in five shattering, and LevelEvent 2003 for that: `minecraft:eye_of_ender_signal`
+- its saved record (the height it rises to and what it drops, under tags of ours): `minecraft:eye_of_ender_signal`
+- its saved record: Life and LifeTime as the Minecraft Wiki lists them, its stars under a tag of ours: `minecraft:fireworks_rocket`
 - its stars hurt within 5 blocks where they see an actor: (5 + 2 a star) x sqrt(1 - distance / 5), the gliding player in full: `minecraft:fireworks_rocket`
 - jump.dynamic picks the fast hop above a goal speed multiplier of 0.8: `minecraft:rabbit/jump.dynamic`, `minecraft:rabbit/movement.skip`
 - jump_to_block is played at the jump: `minecraft:goat/behavior.jump_to_block`
@@ -1236,6 +1238,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a brew ends without a result when its ingredient is taken out or replaced: `crafting.brewing`
 - a broken stand drops whole stacks, not random parts: `crafting.brewing`
 - a bubble column's limits of 0.7 up, 1.8 up in its top block and 0.9 down in its top block: never reached in a BDS run (only the 0.3 down is), so past the speeds the runs show the copy follows its client between a limit just above them and none at all, or 1.8 up: `player.movement`
+- a chunk into which something was thrown or shot, or from which something was picked up, unloads only after the next save, at most 256 at a time: ours: `world.persistence`
 - a chunk that is not loaded gives no light: light that came from it or through it goes when it unloads: `world.lighting`
 - a click with anything in hand ties the led mobs to a fence, unless the player sneaks with an item: `mobs.leads`
 - a client that repeats long messages is not heard until they are paid off (512 bytes a relay, 40 relays a second): `interface.chat`
@@ -1286,6 +1289,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - armour and shields put on in the inventory screen sound as with /replaceitem: `interface.sounds_particles`
 - armour reduces a falling spike's damage and wears from it, as an anvil's (public references): `world.falling_blocks`
 - at most 128 fires tick in one server tick (our safety limit): `world.fire`
+- at most 128 stored actors of a chunk come into the world a tick: ours: `world.persistence`
 - bane of arthropods slows for 20 ticks and a draw below 10 more a level, with slowness IV (Minecraft Wiki): `crafting.enchantments`
 - banner patterns, their items and dye colours follow minecraft.wiki: `crafting.stonecutter_loom_cartography`
 - bookshelves count two blocks out on the table's level and the one above unless a block stands between; four layouts are captured, other positions and blockers are not: `crafting.enchanting`
@@ -1350,6 +1354,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - the rod breaks after 384 wear: `player.fishing`
 - the seat keys 56 to 58 go back to zero after a ride: `mobs.riding`
 - the slots take only items that wear or carry enchantments: `crafting.grindstone`
+- the state of loose actors that no BDS record shows is saved under tags of ours: PickupDelay and ThrowDelay (item), FallStart and FallDamage (falling block), FlightTicks, StuckTicks, Critical, enchantPiercing, Item, EyeGoal, Fireworks and ThrownInRun (projectiles): `world.persistence`
 - the walk to the holder ranks after priority 1 (panic), ends 2 blocks from the holder and searches a path every 10 ticks, up to every 160 while it finds none: `mobs.leads`
 - thorns answers a melee or projectile hit with 15 % a level for each piece, the strongest of draws of 1 to 5, pushes the attacker and wears a player's piece by 2 (Minecraft Wiki): `crafting.enchantments`
 - using an item on an actor needs the doors-and-switches ability, and a crafting table or another station the open-containers one: `player.abilities_permissions`

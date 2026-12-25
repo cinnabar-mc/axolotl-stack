@@ -1604,7 +1604,9 @@ unastar's own, not BDS's). It writes the loaded chunks that changed, then the
 ones with mobs, `autosave.saves_per_tick` (4) per tick. One last tick copies
 every player together with up to 64 chunks that changed meanwhile, so an item
 that moved between a player and a chest is stored once. A mob that gave or took
-an item, or died, counts as a change of its chunk. Then follows the level
+an item, or died, counts as a change of its chunk, and so does something thrown,
+dropped or picked up. Until the next pass has copied such a chunk with the
+players, it doesn't unload (at most 256 wait). Then follows the level
 data. The writes run in the background, so slow storage delays the save and not
 the game. Generated chunks nobody touched are written between the passes. A
 crash or a kill loses what changed since the last pass; what a crash can still
@@ -1668,6 +1670,12 @@ saved opens with its settings, and BDS opens one unastar saved
 `tests/fixtures/bds_1_26_51_level_data.json`, from
 `tools/bds-sweep/level_data.py`).
 
+
+Dropped items, experience orbs, falling blocks and projectiles in flight or stuck are saved with their
+chunk too (`src/entity/mob/persistence/loose.rs` lists the tags and which are unastar's own). Items,
+orbs, arrows and pearls load from the records BDS 1.26.51 saves. Their time counts only while the
+chunk is loaded. Not saved: fishing hooks, and area effect clouds. A record that can't be read stays in
+storage as it is, and at most 128 actors of a chunk come into the world per tick.
 
 Mobs are saved as Bedrock actor records with their chunk (`src/entity/mob/persistence`); the zombie
 classes' random spawn bonuses (a knockback resistance, and for about a third of them a raised follow

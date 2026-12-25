@@ -62,7 +62,7 @@ pub(crate) fn chunk_entity_components(
     };
     let store = ChunkActorStore {
         stored: column.actors.iter().map(|actor| actor.unique_id).collect(),
-        foreign: Vec::new(),
+        ..ChunkActorStore::default()
     };
     let restore = (!column.actors.is_empty()).then_some(PendingActorRestore(column.actors));
     (

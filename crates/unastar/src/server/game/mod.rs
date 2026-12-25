@@ -26,7 +26,7 @@ pub mod durability;
 pub mod effects;
 pub mod elytra;
 pub(crate) mod explosion;
-mod falling;
+pub(crate) mod falling;
 pub(crate) mod fire;
 mod flower_pots;
 mod golems;
@@ -708,6 +708,10 @@ impl GameServer {
             crate::entity::riding::persist::seat_restored_riders
                 .in_set(PhysicsSet)
                 .before(crate::entity::mob::life::sensors::tick_target_nearby_sensors),
+            // So do projectiles find who threw them.
+            crate::entity::mob::persistence::loose::reunite_owners
+                .in_set(PhysicsSet)
+                .before(crate::entity::projectile::tick_projectiles),
             crate::entity::riding::seat_riders
                 .in_set(PhysicsSet)
                 .after(tick_physics)

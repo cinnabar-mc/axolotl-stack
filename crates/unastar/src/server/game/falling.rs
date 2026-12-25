@@ -139,7 +139,12 @@ pub(crate) fn start_falling(world: &mut World, pos: IVec3, state: u32, impact: O
 }
 
 /// [`start_falling`] for a block that is gone already.
-pub(crate) fn spawn_falling(world: &mut World, pos: IVec3, state: u32, impact: Option<Impact>) {
+pub(crate) fn spawn_falling(
+    world: &mut World,
+    pos: IVec3,
+    state: u32,
+    impact: Option<Impact>,
+) -> Entity {
     let runtime_id = next_actor_id(world);
     let mut falling = world.spawn((
         FallingBlock { state },
@@ -159,6 +164,7 @@ pub(crate) fn spawn_falling(world: &mut World, pos: IVec3, state: u32, impact: O
     if let Some(impact) = impact {
         falling.insert(impact);
     }
+    falling.id()
 }
 
 /// What a falling block does where it stops.

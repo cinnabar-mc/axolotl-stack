@@ -34,7 +34,7 @@ use zuri_nbt::{NBTTag, tag};
 
 use crate::entity::components::Inventory;
 use crate::item::ItemStack;
-use crate::item::enchant::{item_tag, with_item_tag};
+use crate::item::enchant::{block_lists, item_tag, with_block_lists, with_item_tag};
 use crate::registry::{BlockRegistry, ItemRegistry};
 
 /// A block whose actor is a container this server simulates.
@@ -563,7 +563,31 @@ pub fn item_to_nbt(stack: &ItemStack) -> tag::Compound {
     if let Some(user) = item_tag(stack) {
         out.insert("tag".into(), NBTTag::Compound(user));
     }
+    let (place_on, destroy) = block_lists(stack);
+    for (key, blocks) in [(CAN_PLACE_ON, place_on), (CAN_DESTROY, destroy)] {
+        if !blocks.is_empty() {
+            let blocks = blocks.iter().map(|block| string(block)).collect();
+            out.insert(key.into(), NBTTag::List(tag::List(blocks)));
+        }
+    }
     tag::Compound(out)
+}
+
+/// The blocks an adventure player may place an item on and destroy with it
+/// (names from the Minecraft Wiki, "Bedrock Edition level format/Item format").
+const CAN_PLACE_ON: &str = "CanPlaceOn";
+const CAN_DESTROY: &str = "CanDestroy";
+
+/// The names in the block list `key` of an item compound.
+fn listed_blocks(entry: &tag::Compound, key: &str) -> Vec<String> {
+    let Some(NBTTag::List(blocks)) = entry.0.get(key) else {
+        return Vec::new();
+    };
+    let name = |block: &NBTTag| match block {
+        NBTTag::String(name) => Some(name.0.clone()),
+        _ => None,
+    };
+    blocks.0.iter().filter_map(name).collect()
 }
 
 /// The stack an item compound names, or `None` for unknown or empty items.
@@ -589,10 +613,18 @@ pub fn item_from_nbt(
     let stack = items
         .stack_with_block(&name.0, count, blocks)?
         .with_damage(damage);
-    Some(match entry.0.get("tag") {
+    let stack = match entry.0.get("tag") {
         Some(NBTTag::Compound(user)) => with_item_tag(&stack, user.clone()),
         _ => stack,
-    })
+    };
+    let (place_on, destroy) = (
+        listed_blocks(entry, CAN_PLACE_ON),
+        listed_blocks(entry, CAN_DESTROY),
+    );
+    if place_on.is_empty() && destroy.is_empty() {
+        return Some(stack);
+    }
+    Some(with_block_lists(&stack, &place_on, &destroy))
 }
 
 #[cfg(test)]

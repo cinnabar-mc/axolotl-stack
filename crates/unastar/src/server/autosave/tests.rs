@@ -1,6 +1,8 @@
 //! The autosave in a running server: every test drives [`network_tick`], the
 //! tick `UnastarServer::run` runs, and drops the server without a shutdown.
 
+mod loose;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::sync::Arc;
@@ -23,7 +25,7 @@ use crate::entity::mob::gear::{GearSlot, MobEquipment};
 use crate::entity::mob::leash::knot;
 use crate::entity::mob::persistence::unload_mob;
 use crate::entity::mob::state::Dead;
-use crate::entity::mob::{SpawnCause, spawn_mob};
+use crate::entity::mob::{MobKind, SpawnCause, spawn_mob};
 use crate::network::inbound::session_inbound;
 use crate::network::{InboundQueues, NetworkEvent};
 use crate::registry::BlockRegistry;
@@ -1706,7 +1708,10 @@ fn a_mob_killed_during_a_pass_is_not_stored_beside_its_loot() {
                 kill(live);
             },
             |_, ticks| {
-                let stored = store.stored.lock().records.len();
+                // Its loot may lie beside it.
+                let stored = store.stored.lock();
+                let cow = |nbt: &&Vec<u8>| nbt.windows(13).any(|bytes| bytes == b"minecraft:cow");
+                let stored = stored.records.values().filter(cow).count();
                 let expected = usize::from(too_late.get());
                 assert_eq!(stored, expected, "{ticks} ticks into the pass");
             },

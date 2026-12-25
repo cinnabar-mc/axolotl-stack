@@ -31,8 +31,15 @@ snapshot and the providers that unloading already uses.
 - A tick copies at most 4 chunks: `autosave.saves_per_tick`. That is 80 a second, so 1000 changed chunks take
   about 13 seconds. At most 32 writes run at once.
 - The copying ends with one closing tick: all players, and the chunks that changed since the pass copied them,
-  at most 64. A chunk counts as changed also when an actor stored with it died, or when a mob in it gave or took
-  an item, so that loot, leads, saddles and bartered gold are stored once. If more changed, the pass copies those within the budget first, up to 8 times.
+  at most 64. A chunk counts as changed also when an actor stored with it died or was picked up, when a mob in it
+  gave or took an item, and when something was dropped, thrown or shot in it since its last copy, so that loot,
+  leads, saddles, bartered gold and dropped items are stored once. If more changed, the pass copies those within
+  the budget first, up to 8 times.
+- A chunk with such an exchange that no pass has copied yet does not unload: written on its own, it would have the
+  diamonds that the player's record still has as well. It waits for the next pass, up to the interval, at most
+  256 of them at once. Chunks that only lost or gained blocks do not wait, since a random tick changes blocks too
+  and thousands of chunks would. Saving all players with every unloading chunk instead would make each unload as
+  dear as a closing tick.
 - Generated chunks nobody touched are written between passes. 100 players far apart load tens of thousands of
   them, which take about 17 minutes. Inside a pass they would delay the next one by that long, and a crash
   loses no work with them: the generator makes the same terrain again. Only the animals it rolls for a chunk
@@ -57,15 +64,17 @@ None of these numbers comes from a measurement. They are a starting point to cor
   until a restart. An open needs room for the log, so while there is none the old handle stays, for reads.
 - Bad, because that holds only once a pass ended. A crash can still duplicate or lose an item that moved
   between a player and a chunk since the pass before, in these cases: it comes during a pass, when some of the
-  chunks are newer than the players; the chunk unloaded or the player left since, because both are then saved
-  on their own; or more than 64 chunks kept changing and the closing tick left that chunk out.
+  chunks are newer than the players; a chunk whose chest or block has the item unloaded or the player left since,
+  because both are then saved on their own; more than 256 chunks waited to unload; or more than 64 chunks kept
+  changing and the closing tick left that chunk out.
 - Bad, because the same goes for an item that moved between two players or two chunks. If one player hands
   another a sword and leaves, only the one who left is saved: a crash before the next pass and the sword is
   gone. If the receiver leaves, it is there twice.
-- Bad, because only actors with a saved form are covered. Items on the ground, experience orbs, falling blocks and
-  projectiles in flight are not saved at all, so a crash loses what is in them, a thrown trident included.
-- Bad, because a crash can lose a mob that crossed into another chunk, if the chunk it left was written and the
-  one it is in was not yet. Within a pass that is a few ticks. If the first chunk unloads, it lasts until the
+- Bad, because area effect clouds have no saved form: a stop ends them. Fishing hooks go with their player.
+- Bad, because an item or arrow on the ground gets older every tick, so its chunk is written again by every pass
+  while it lies there: five minutes for an item, one for an arrow.
+- Bad, because a crash can lose a mob or item that crossed into another chunk, if the chunk it left was written
+  and the one it is in was not yet. Within a pass that is a few ticks. If the first chunk unloads, it lasts until the
   next pass.
 - Bad, because the closing tick costs more than the others: every player and up to 64 chunks at once.
 - Bad, because a hold keeps chunks with changes in memory, and a forgotten one means that nothing is saved. A
@@ -107,7 +116,7 @@ order decides what a kill leaves. What belongs together is written together, and
 ### Confirmation
 
 `crates/unastar/src/server/autosave/tests.rs`, whose random test also crashes servers during passes and final
-saves; `the_final_save_writes_what_a_kill_must_not_tear_apart_first` in `crates/unastar/src/server/game/mod.rs`;
+saves; the random test of thrown and picked up items in `crates/unastar/src/server/autosave/tests/loose.rs`; `the_final_save_writes_what_a_kill_must_not_tear_apart_first` in `crates/unastar/src/server/game/mod.rs`;
 and the requirements "Changed data is saved while the server runs" and "Shutdown saves everything, then closes
 storage" in [the world-storage spec](../../openspec/specs/world-storage/spec.md).
 

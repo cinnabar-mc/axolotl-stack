@@ -32,6 +32,9 @@
 //!   ([`settle_player`], [`before_final_save`]), so an older copy never lands
 //!   last.
 //!
+//! A chunk whose items were just thrown or picked up unloads only after the next
+//! pass ([`wait_for_pass`]): its own write would not have the players in it.
+//!
 //! `/save hold` ([`SaveState`]) stops the writes of unloading chunks, waits
 //! for the ones in flight and asks for a pass of its own, which ends by telling
 //! the provider to leave its files alone ([`WorldProvider::hold_files`]). Then
@@ -53,10 +56,9 @@ use uuid::Uuid;
 use crate::command::exec::SaveState;
 use crate::config::AutosaveConfig;
 use crate::entity::components::{PlayerUuid, Position};
-use crate::entity::mob::MobKind;
 use crate::entity::mob::persistence::{
-    ChunkSnapshot, Exchanged, MobUniqueId, Unsaved, chunk_at, chunks_awaiting_mob_writes,
-    note_exchanges, snapshot_chunks, unsaved_chunks,
+    ChunkSnapshot, Exchanged, MobUniqueId, Unsaved, chunks_awaiting_mob_writes,
+    chunks_with_exchanges, home_chunk, note_exchanges, snapshot_chunks, unsaved_chunks,
 };
 use crate::network::SessionId;
 use crate::server::game::types::PlayerStores;
@@ -89,6 +91,10 @@ const HOLD_WARNING_TICKS: u64 = 5 * 60 * TICKS_PER_SECOND;
 /// Chunks a hold may keep in memory because they cannot be written, before it
 /// ends by itself: running out of memory would lose all of them.
 const MAX_WAITING_CHUNKS: usize = 4096;
+
+/// Chunks that stay loaded for the next pass at most ([`wait_for_pass`]). Not
+/// measured, like the others.
+const MAX_UNLOADS_WAITING: usize = 256;
 
 /// The autosave of a world.
 #[derive(Resource)]
@@ -231,6 +237,24 @@ pub fn install(world: &mut World, config: AutosaveConfig) {
 pub fn tick(world: &mut World) {
     note_exchanges(world);
     world.try_resource_scope(|world, mut autosave: Mut<Autosave>| autosave.run(world));
+}
+
+/// Those of the `expired` chunks that may unload only after the next pass, at
+/// most [`MAX_UNLOADS_WAITING`]: something in them came from a player or went to
+/// one ([`chunks_with_exchanges`]). Written on its own, the chunk would have it
+/// while the player's record has it too, or neither, until that pass.
+pub(crate) fn wait_for_pass(world: &mut World, expired: &[Entity]) -> HashSet<Entity> {
+    let passes = world
+        .get_resource::<Autosave>()
+        .is_some_and(|autosave| autosave.interval.is_some());
+    if !passes || world_provider(world).is_none() {
+        return HashSet::new();
+    }
+    // Also what this tick did so far.
+    note_exchanges(world);
+    let mut waiting = chunks_with_exchanges(world, expired);
+    waiting.truncate(MAX_UNLOADS_WAITING);
+    waiting.into_iter().collect()
 }
 
 /// Waits until no older copy of the session's player is being written.
@@ -508,8 +532,8 @@ impl Autosave {
     }
 
     /// Between passes: writes the generated chunks nobody touched. One that
-    /// was edited meanwhile is left to the next pass, which copies the players
-    /// with it.
+    /// was edited meanwhile, or into which a player threw something, is left to
+    /// the next pass, which copies the players with it.
     fn save_untouched(&mut self, world: &mut World) {
         if self.state != SaveState::Running {
             return;
@@ -523,6 +547,8 @@ impl Autosave {
                 batch.push_back(chunk);
             }
         }
+        let exchanged = chunks_with_exchanges(world, batch.make_contiguous());
+        batch.retain(|chunk| !exchanged.contains(chunk));
         if batch.is_empty() {
             return;
         }
@@ -588,13 +614,17 @@ impl Autosave {
                 continue;
             }
             entity.insert(SaveInFlight);
+            let actors: Vec<i64> = column.actors.iter().map(|actor| actor.unique_id).collect();
+            if let Some(mut store) = entity.get_mut::<ChunkActorStore>() {
+                store.writing = actors.clone();
+            }
             for &mob in &mobs {
                 world.entity_mut(mob).insert(SaveInFlight);
             }
             let written = Written::Chunk {
                 chunk,
                 pos,
-                actors: column.actors.iter().map(|actor| actor.unique_id).collect(),
+                actors,
                 fingerprint,
                 mobs,
                 untouched,
@@ -721,8 +751,12 @@ impl Autosave {
                                 flags.mark_dirty();
                             }
                         }
-                    } else if let Some(mut store) = entity.get_mut::<ChunkActorStore>() {
-                        store.stored = actors;
+                    }
+                    if let Some(mut store) = entity.get_mut::<ChunkActorStore>() {
+                        store.writing = Vec::new();
+                        if saved {
+                            store.stored = actors;
+                        }
                     }
                 }
                 if saved {
@@ -823,10 +857,10 @@ fn unloads_settled(world: &World) -> bool {
         .is_none_or(ColumnLoads::unloads_settled)
 }
 
-/// Chunks that mobs stored with the copied chunks have walked into and that
-/// do not list them in storage. Writing a copied chunk takes the mob off its
+/// Chunks that actors stored with the copied chunks have moved into and that
+/// do not list them in storage. Writing a copied chunk takes the actor off its
 /// list, so the chunk it is in now goes next: if it was written before the
-/// mob came, a crash would otherwise lose a mob that was already saved.
+/// actor came, a crash would otherwise lose one that was already saved.
 pub(super) fn crossed_into(world: &mut World, snapshots: &[ChunkSnapshot]) -> Vec<Entity> {
     let mut left = HashSet::new();
     for snapshot in snapshots {
@@ -844,13 +878,13 @@ pub(super) fn crossed_into(world: &mut World, snapshots: &[ChunkSnapshot]) -> Ve
     if left.is_empty() {
         return Vec::new();
     }
-    let mut mobs = world.query_filtered::<(&MobUniqueId, &Position), With<MobKind>>();
-    let found: Vec<(i64, (i32, i32))> = mobs
+    let mut actors = world.query::<(&MobUniqueId, &Position)>();
+    let manager = world.resource::<ChunkManager>();
+    let found: Vec<(i64, (i32, i32))> = actors
         .iter(world)
         .filter(|(id, _)| left.contains(&id.0))
-        .map(|(id, position)| (id.0, chunk_at(position)))
+        .map(|(id, position)| (id.0, home_chunk(Some(manager), position)))
         .collect();
-    let manager = world.resource::<ChunkManager>();
     let mut next = Vec::new();
     for (id, (x, z)) in found {
         let Some(chunk) = manager.get_by_coords(x, z) else {

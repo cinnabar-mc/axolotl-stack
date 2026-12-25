@@ -126,8 +126,18 @@ pub fn spawn_orb(world: &mut World, position: DVec3, value: u32) -> Entity {
         );
         (velocity, rng.gen_range(0.0f32..360.0))
     };
+    place_orb(world, position, velocity, Rotation::new(yaw, 0.0), value)
+}
+
+/// Put an orb worth `value` into the world as given.
+pub(crate) fn place_orb(
+    world: &mut World,
+    position: DVec3,
+    velocity: DVec3,
+    rotation: Rotation,
+    value: u32,
+) -> Entity {
     let runtime_id = next_actor_id(world);
-    let rotation = Rotation::new(yaw, 0.0);
     let mut orb = world.spawn((
         XpOrb { value },
         Position(position),

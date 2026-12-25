@@ -12,6 +12,7 @@ use rand::{Rng, SeedableRng};
 
 use super::bundles::ItemBundle;
 use super::components::*;
+use super::mob::persistence::loose::remember_owner;
 use crate::item::ItemStack;
 use crate::server::game::types::ItemEntityIdCounter;
 
@@ -134,25 +135,27 @@ pub fn spawn_item_drop(
         }
     };
     let runtime_id = next_actor_id(world);
-    Some(
-        world
-            .spawn(ItemBundle {
-                dropped_item: DroppedItem,
-                stack: ItemEntityStack(stack),
-                position: Position(feet),
-                velocity: Velocity(velocity),
-                rotation: Rotation::default(),
-                on_ground: OnGround(false),
-                physics: PhysicsBody::ITEM,
-                runtime_id: RuntimeId(runtime_id),
-                pickup_delay: delay,
-                item_owner: ItemOwner(owner),
-                despawn_timer: DespawnTimer::default(),
-                age: Age(0),
-                viewers: ActorViewers::default(),
-            })
-            .id(),
-    )
+    let item = world
+        .spawn(ItemBundle {
+            dropped_item: DroppedItem,
+            stack: ItemEntityStack(stack),
+            position: Position(feet),
+            velocity: Velocity(velocity),
+            rotation: Rotation::default(),
+            on_ground: OnGround(false),
+            physics: PhysicsBody::ITEM,
+            runtime_id: RuntimeId(runtime_id),
+            pickup_delay: delay,
+            item_owner: ItemOwner(owner),
+            despawn_timer: DespawnTimer::default(),
+            age: Age(0),
+            viewers: ActorViewers::default(),
+        })
+        .id();
+    if let Some(thrower) = thrower {
+        remember_owner(world, item, thrower);
+    }
+    Some(item)
 }
 
 #[cfg(test)]

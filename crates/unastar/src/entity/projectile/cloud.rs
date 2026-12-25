@@ -130,7 +130,7 @@ impl AreaEffectCloud {
 }
 
 /// `LINGERING` on a thrown lingering potion (its BDS 1.26.51 `AddActor`).
-pub(super) fn mark_lingering(world: &mut World, projectile: Entity) {
+pub(crate) fn mark_lingering(world: &mut World, projectile: Entity) {
     let mut entity = world.entity_mut(projectile);
     let Some(mut flags) = entity.get_mut::<ActorFlags>() else {
         return;

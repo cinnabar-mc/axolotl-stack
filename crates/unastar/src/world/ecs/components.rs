@@ -322,6 +322,8 @@ pub struct ChunkActorStore {
     /// Stored actors this server does not simulate (unknown or unsupported
     /// identifiers): kept and written back unchanged.
     pub foreign: Vec<StoredActor>,
+    /// The ids in a copy an autosave is writing. Storage lists them soon.
+    pub writing: Vec<i64>,
 }
 
 impl ChunkActorStore {

@@ -160,6 +160,10 @@ impl Fireworks {
         let Some(NBTTag::Compound(fireworks)) = tag.0.get("Fireworks") else {
             return None;
         };
+        Some(Self::read(fireworks))
+    }
+
+    fn read(fireworks: &tag::Compound) -> Self {
         let flight = match fireworks.0.get("Flight") {
             Some(NBTTag::Byte(flight)) => (flight.0 as i8).clamp(0, MAX_FLIGHT) as u8,
             _ => 0,
@@ -176,20 +180,17 @@ impl Fireworks {
                 .collect(),
             _ => Vec::new(),
         };
-        Some(Self { flight, stars })
+        Self { flight, stars }
     }
 
     fn tag(&self) -> NBTTag {
-        compound([(
-            "Fireworks",
-            compound([
-                (
-                    "Explosions",
-                    NBTTag::List(tag::List(self.stars.iter().map(Star::tag).collect())),
-                ),
-                ("Flight", NBTTag::Byte(tag::Byte(self.flight))),
-            ]),
-        )])
+        compound([
+            (
+                "Explosions",
+                NBTTag::List(tag::List(self.stars.iter().map(Star::tag).collect())),
+            ),
+            ("Flight", NBTTag::Byte(tag::Byte(self.flight))),
+        ])
     }
 }
 
@@ -199,6 +200,9 @@ impl Fireworks {
 pub fn lifetime(flight: u8, rng: &mut impl Rng) -> u64 {
     10 * (u64::from(flight) + 1) + rng.gen_range(0..6u64) + rng.gen_range(0..7u64)
 }
+
+/// The most [`lifetime`] draws.
+const LONGEST_LIFE: u64 = 10 * (MAX_FLIGHT as u64 + 1) + 5 + 6;
 
 /// A flying rocket.
 #[derive(Component, Debug, Clone, PartialEq)]
@@ -224,7 +228,10 @@ fn fit(
         .map_or(-1, |id| id.0);
     let flight = fireworks.map_or(0, |fireworks| fireworks.flight);
     let life = lifetime(flight, &mut world.get_resource_or_init::<EntityRandom>().0);
-    let tag = fireworks.map_or_else(|| compound([]), Fireworks::tag);
+    let tag = fireworks.map_or_else(
+        || compound([]),
+        |fireworks| compound([("Fireworks", fireworks.tag())]),
+    );
     let mut nbt = Vec::new();
     if let Err(error) = tag.write(&mut nbt, NetworkLittleEndian) {
         warn!(%error, "A rocket's fireworks did not encode");
@@ -267,6 +274,32 @@ fn fit(
 pub(super) fn fit_summoned(world: &mut World, rocket: Entity) {
     if world.get::<Rocket>(rocket).is_none() {
         fit(world, rocket, None, None, DVec3::Y * SUMMONED_RISE);
+    }
+}
+
+/// The ticks `rocket` lives and its stars as its item has them, for its saved
+/// record. Its flight only counted for how long it lives.
+pub(crate) fn saved(world: &World, rocket: Entity) -> Option<(u64, NBTTag)> {
+    let rocket = world.get::<Rocket>(rocket)?;
+    let fireworks = Fireworks {
+        flight: 0,
+        stars: rocket.stars.clone(),
+    };
+    Some((rocket.life, fireworks.tag()))
+}
+
+/// Make a loaded `rocket` fly on as it was saved, on nobody.
+pub(crate) fn restore(
+    world: &mut World,
+    rocket: Entity,
+    life: Option<u64>,
+    fireworks: Option<&tag::Compound>,
+) {
+    let velocity = world.get::<Velocity>(rocket).map_or(DVec3::ZERO, |v| v.0);
+    let fireworks = fireworks.map(Fireworks::read);
+    let drawn = fit(world, rocket, fireworks.as_ref(), None, velocity);
+    if let Some(mut rocket) = world.get_mut::<Rocket>(rocket) {
+        rocket.life = life.map_or(drawn, |life| life.min(LONGEST_LIFE));
     }
 }
 
