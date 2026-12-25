@@ -1,0 +1,10 @@
+# A member beside the host. It gets bread and a score, bites without eating and while it uses the bread, and leaves.
+!wait 35000
+!equip 0
+!wait 1000
+!packet 1b{me}39f60100
+!wait 1500
+!use-item 0
+!wait 300
+!packet 1b{me}39f60100
+!wait 3000
