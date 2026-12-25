@@ -4,7 +4,8 @@
 //! timing. Nodes lie at actual shape-top heights in the middle of the columns
 //! a body covers ([`lattice`]): at column centres for a body less than a block
 //! wide, at block edges for one of one to two blocks, as BDS's mobs walk. The
-//! exact start is a node too, and the exact goal of a body with nodes at
+//! exact start is a node too ([`Search::footing`]: for a body that hangs over a
+//! ledge, the ground it rests on), and the exact goal of a body with nodes at
 //! column centres; a wider one goes to a node beside it. Edges lead to the
 //! four side nodes and to the four diagonal ones between two sides that are
 //! walkable without climbing; they use a lift / horizontal sweep / settle
@@ -130,11 +131,29 @@ pub(crate) struct WalkWaypoint {
 #[derive(Debug, Default)]
 pub(crate) struct WalkNavigation {
     pub waypoints: Vec<WalkWaypoint>,
+    /// The goal a walk was searched for: a body with its nodes at block edges
+    /// ends beside it. `None` when the last waypoint is all there is to know.
+    asked: Option<DVec3>,
 }
 
 impl WalkNavigation {
+    pub fn new(waypoints: Vec<WalkWaypoint>) -> Self {
+        Self {
+            waypoints,
+            asked: None,
+        }
+    }
+
     pub fn clear(&mut self) {
         self.waypoints.clear();
+        self.asked = None;
+    }
+
+    /// Where the path leads to. Ask this, not the last waypoint, for the block
+    /// a mob is sent to.
+    pub fn goal(&self) -> Option<DVec3> {
+        self.asked
+            .or_else(|| self.waypoints.last().map(|end| end.feet))
     }
 }
 
@@ -250,7 +269,8 @@ pub(crate) struct NavigationScratch {
 /// always forbidden, regardless of the predicate.
 ///
 /// A body with its nodes at block edges heads for the node beside the goal
-/// ([`Search::goal_node`]), not for the exact goal.
+/// ([`Search::goal_node`]), not for the exact goal. One that rests on a block
+/// with its centre past the edge starts from the edge ([`Search::footing`]).
 ///
 /// Native shape tops provide partial-height support. Body width/height apply
 /// to every swept corridor, including endpoint connectors. Centre-line support
@@ -286,14 +306,17 @@ pub(crate) fn find_walk_path(
         scratch,
         permitted,
     };
+    let Some(start) = search.footing(request.start) else {
+        return WalkPathOutcome::Unreachable;
+    };
+    search.request.start = start;
+    let asked = request.goal;
     let request = WalkPathRequest {
-        goal: search.goal_node(request.goal),
+        start,
+        goal: search.goal_node(asked),
         ..request
     };
-    if !search.in_range(request.goal)
-        || !search.standable(request.start)
-        || !search.standable(request.goal)
-    {
+    if !search.in_range(request.goal) || !search.standable(request.goal) {
         return WalkPathOutcome::Unreachable;
     }
     if request.node_budget == 0 {
@@ -350,6 +373,7 @@ pub(crate) fn find_walk_path(
             if from != request.goal {
                 output.waypoints.push(goal);
             }
+            output.asked = Some(asked);
             return WalkPathOutcome::Found;
         }
         let column = from.floor().as_ivec3();
@@ -484,6 +508,56 @@ impl<B: BlockSource, P: Fn(u32, WalkBlockRole) -> bool> Search<'_, B, P> {
             .map(|(dx, dz)| DVec3::new(column.x + dx, goal.y, column.z + dz))
             .find(|node| self.in_range(*node) && self.standable(*node))
             .unwrap_or(goal)
+    }
+
+    /// Where a body at `feet` starts from: from there, if there is ground
+    /// under its centre. One that hangs over a ledge rests on it all the same
+    /// (mobs come to rest like that, and are pushed there), and starts from the
+    /// nearest ground under its box that it can get to. `None` for a body that
+    /// rests on nothing or has no room.
+    fn footing(&mut self, feet: DVec3) -> Option<DVec3> {
+        let body = self.body_box(feet);
+        if !self.clear_area(body) {
+            return None;
+        }
+        if self.supported_segment(feet, feet) {
+            return Some(feet);
+        }
+        let min = body.min.floor().as_ivec3();
+        let max = (body.max.ceil() - DVec3::ONE).as_ivec3();
+        let mut nearest = None;
+        // From fences and walls, which reach above their block, upwards.
+        for y in min.y - 2..=min.y {
+            for x in min.x..=max.x {
+                for z in min.z..=max.z {
+                    let cached = self.cached_block(IVec3::new(x, y, z));
+                    for i in cached.first..cached.first + cached.count + cached.tops {
+                        let shape = self.scratch.boxes[i];
+                        if (shape.max.y - feet.y).abs() > EPSILON
+                            || shape.min.x >= body.max.x
+                            || shape.max.x <= body.min.x
+                            || shape.min.z >= body.max.z
+                            || shape.max.z <= body.min.z
+                        {
+                            continue;
+                        }
+                        let to = DVec3::new(
+                            feet.x.clamp(shape.min.x, shape.max.x),
+                            feet.y,
+                            feet.z.clamp(shape.min.z, shape.max.z),
+                        );
+                        let far = feet.distance_squared(to);
+                        if nearest.is_none_or(|(best, _)| far < best)
+                            && self.clear_area(body.expand_towards(to - feet))
+                            && self.supported_segment(to, to)
+                        {
+                            nearest = Some((far, to));
+                        }
+                    }
+                }
+            }
+        }
+        nearest.map(|(_, to)| to)
     }
 
     fn body_box(&self, feet: DVec3) -> Aabb {
@@ -720,6 +794,7 @@ mod tests {
     use crate::entity::systems::physics::{collect_block_boxes, tests::TestBlocks};
     use crate::registry::BlockRegistry;
     use crate::registry::block::StateValue;
+    use crate::world::chunk::blocks::AIR;
 
     fn request(start: DVec3, goal: DVec3) -> WalkPathRequest {
         WalkPathRequest {
@@ -968,9 +1043,100 @@ mod tests {
         }
     }
 
+    /// Stone ground, a block higher where `raised`.
+    fn terrace(raised: impl Fn(i32, i32) -> bool) -> TestBlocks {
+        let mut blocks = TestBlocks::default();
+        for x in -9..=9 {
+            for z in -9..=9 {
+                blocks.set(IVec3::new(x, 0, z), "minecraft:stone");
+                if raised(x, z) {
+                    blocks.set(IVec3::new(x, 1, z), "minecraft:stone");
+                }
+            }
+        }
+        blocks
+    }
+
+    /// A body whose centre is past the edge of what it rests on goes on from
+    /// there, to every block around: a hair past a ledge, as far as its box
+    /// still holds it, and over a corner. One the ledge no longer holds is in
+    /// the air and goes nowhere.
+    #[test]
+    fn a_body_that_hangs_over_a_ledge_walks_on() {
+        let ledge = terrace(|x, _| x <= 0);
+        let corner = terrace(|x, z| x <= 0 && z <= 0);
+        for width in [0.6, 1.4, 1.9] {
+            let body = PhysicsBody::living(width, 1.4);
+            let half = width / 2.0;
+            for (blocks, past) in [
+                (&ledge, DVec3::new(0.0, 0.0, -0.5)),
+                (&ledge, DVec3::new(1.0e-4, 0.0, -0.5)),
+                (&ledge, DVec3::new(half - 0.01, 0.0, -0.3)),
+                (&corner, DVec3::new(1.0e-4, 0.0, 1.0e-4)),
+                (&corner, DVec3::new(half - 0.01, 0.0, half - 0.1)),
+            ] {
+                let edge = DVec3::new(1.0, 2.0, 1.0);
+                let start = edge + past;
+                for x in (-5..=6).step_by(2) {
+                    for z in (-5..=6).step_by(2) {
+                        let top = blocks.block_at(IVec3::new(x, 1, z)) != Some(*AIR);
+                        let y = if top { 2.0 } else { 1.0 };
+                        let goal = DVec3::new(f64::from(x) + 0.5, y, f64::from(z) + 0.5);
+                        let r = WalkPathRequest {
+                            jump_height: 1.25,
+                            ..request(start, goal)
+                        };
+                        let (outcome, output) = find(blocks, &body, r);
+                        let case = format!("{width} wide from {start} to {goal}");
+                        assert_eq!(outcome, WalkPathOutcome::Found, "{case}");
+                        assert_eq!(output.goal(), Some(goal), "{case}");
+                        assert_clear_corridors(blocks, &body, &output);
+                        // It starts on the edge it hangs over, not farther in.
+                        let first = output.waypoints[0].feet;
+                        assert_eq!(first, start.min(edge), "{case}");
+                    }
+                }
+            }
+            for (blocks, past) in [
+                (&ledge, DVec3::new(half + 1.0e-3, 0.0, -0.5)),
+                (&corner, DVec3::new(half + 1.0e-3, 0.0, half - 0.1)),
+            ] {
+                let start = DVec3::new(1.0, 2.0, 1.0) + past;
+                let r = request(start, DVec3::new(-2.5, 2.0, -2.5));
+                let (outcome, output) = find(blocks, &body, r);
+                assert_eq!(outcome, WalkPathOutcome::Unreachable, "{width}, {start}");
+                assert!(output.goal().is_none());
+            }
+        }
+    }
+
+    /// The ground a body hangs over has to be allowed, and free: a fence post
+    /// on it keeps the body where it is.
+    #[test]
+    fn a_body_does_not_start_on_ground_it_cannot_stand_on() {
+        let mut corner = terrace(|x, z| x <= 0 && z <= 0);
+        let body = PhysicsBody::living(1.4, 1.4);
+        let r = request(DVec3::new(1.3, 2.0, 1.4), DVec3::new(3.5, 1.0, 3.5));
+        let search = |blocks: &TestBlocks, supports: bool| {
+            find_walk_path(
+                blocks,
+                &body,
+                r,
+                &mut NavigationScratch::default(),
+                &mut WalkNavigation::default(),
+                |_, role| supports || role != WalkBlockRole::Support,
+            )
+        };
+        assert_eq!(search(&corner, true), WalkPathOutcome::Found);
+        assert_eq!(search(&corner, false), WalkPathOutcome::Unreachable);
+        corner.set(IVec3::new(0, 2, 0), "minecraft:oak_fence");
+        assert_eq!(search(&corner, true), WalkPathOutcome::Unreachable);
+    }
+
     /// Where BDS 1.26.51's spiders and cave spiders walked straight along one
     /// axis for eight ticks, the other coordinate is that of their nodes here:
-    /// whole for the 1.4-wide spider, a half for the 0.7-wide cave spider.
+    /// whole for the 1.4-wide spider, a half for the 0.7-wide cave spider. The
+    /// windows overlap: they are two walks of spiders and nine of cave spiders.
     #[test]
     fn nodes_lie_where_bds_mobs_of_that_width_walk() {
         let fixture: serde_json::Value =
@@ -979,7 +1145,7 @@ mod tests {
             let definition = unastar_data::actor_definitions::get(mob).unwrap();
             let width = definition.components["minecraft:collision_box"]["width"].as_f64();
             let node = lattice(width.unwrap());
-            let mut stretches = 0;
+            let mut windows = 0;
             let items = fixture["items"].as_array().unwrap().iter();
             for item in items.filter(|item| item["mob"] == mob) {
                 let moves: Vec<[f64; 4]> = item["moves"]
@@ -1004,12 +1170,12 @@ mod tests {
                                 "{mob} walks at {}",
                                 run[0][still]
                             );
-                            stretches += 1;
+                            windows += 1;
                         }
                     }
                 }
             }
-            assert!(stretches >= at_least, "{mob}: {stretches}");
+            assert!(windows >= at_least, "{mob}: {windows}");
         }
     }
 

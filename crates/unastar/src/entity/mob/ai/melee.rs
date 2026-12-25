@@ -336,8 +336,8 @@ impl GoalContext<'_> {
     }
 
     /// Whether to re-path now: when the timer ran out, re-path
-    /// if there is no path, the first time, when the target left the path's
-    /// end block (unless already in reach), or with a small chance anyway.
+    /// if there is no path, the first time, when the target left the block the
+    /// path leads to (unless already in reach), or with a small chance anyway.
     fn should_repath(&mut self, in_reach: bool, previous: DVec3, wanted: DVec3) -> bool {
         if self.states.melee.path_timer > 0 {
             return false;
@@ -345,17 +345,12 @@ impl GoalContext<'_> {
         if previous == DVec3::ZERO {
             return true;
         }
-        let Some(end) = self
-            .nav
-            .current()
-            .and_then(|(_, waypoints)| waypoints.last())
-            .map(|waypoint| waypoint.feet)
-        else {
+        // Where the path leads to, not where it ends: a wide mob's ends beside
+        // the target's block.
+        let Some(goal) = self.nav.goal() else {
             return true;
         };
-        let end = end.floor();
-        let wanted = wanted.floor();
-        if end.x != wanted.x || end.z != wanted.z || end.y != wanted.y {
+        if goal.floor() != wanted.floor() {
             return !in_reach;
         }
         self.rng.r#gen::<f32>() < MELEE_REPATH_CHANCE

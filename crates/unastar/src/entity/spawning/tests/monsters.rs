@@ -4,6 +4,7 @@
 
 use super::*;
 use crate::entity::definition::flags::ActorFlags;
+use crate::entity::mob::ai::MobBrain;
 use crate::entity::riding::{Riding, riders_of};
 use jolyne::valentine::actor_flags;
 
@@ -151,6 +152,82 @@ fn surface_monsters_spawn_at_night_in_their_biomes() {
     }
 }
 
+/// The enderman's rules outside the Overworld, decided by the biome alone: one
+/// at a time below the surface in the Nether, in the warped forest too, and up
+/// to four on the surface of the End.
+#[test]
+fn endermen_have_rules_for_the_nether_and_the_end() {
+    let mob = "minecraft:enderman";
+    for (biome, ground) in [
+        ("minecraft:hell", "minecraft:netherrack"),
+        ("minecraft:warped_forest", "minecraft:warped_nylium"),
+    ] {
+        let cave = Place {
+            cave: true,
+            ..night(biome, ground)
+        };
+        let found = herds(&mut alone(mob, cave, 41), 3000, 4);
+        assert!(!found.is_empty(), "{biome}");
+        for herd in &found {
+            assert_eq!(herd.members.len(), 1, "{biome}");
+            assert!(!herd.surface, "{biome}: {}", herd.feet);
+        }
+        let open = night(biome, ground);
+        assert!(herds(&mut alone(mob, open, 42), 150, 1).is_empty());
+    }
+    let end = night("minecraft:the_end", "minecraft:end_stone");
+    let found = herds(&mut alone(mob, end, 43), 3000, 20);
+    assert!(found.len() >= 20, "{} herds", found.len());
+    assert!(found.iter().all(|herd| herd.surface));
+    // Some may teleport away in their first tick; no other rule has over two.
+    let most = found.iter().map(|herd| herd.members.len()).max();
+    assert!(most > Some(2) && most <= Some(4), "{most:?}");
+}
+
+/// The rules for sulfur caves of the creeper, the skeleton and the zombie:
+/// always two. The skeleton's other rule names the soul sand valley as well.
+#[test]
+fn sulfur_caves_have_pairs_of_monsters() {
+    for mob in [
+        "minecraft:creeper",
+        "minecraft:skeleton",
+        "minecraft:zombie",
+    ] {
+        let place = night("minecraft:sulfur_caves", STONE);
+        let found = herds(&mut alone(mob, place, 44), 3000, 10);
+        assert!(found.len() >= 10, "{mob}: {} herds", found.len());
+        for herd in &found {
+            assert_eq!(herd.members.len(), 2, "{mob}: {:?}", herd.members);
+        }
+    }
+    let valley = night("minecraft:soulsand_valley", "minecraft:soul_soil");
+    let found = herds(&mut alone("minecraft:skeleton", valley, 45), 3000, 10);
+    assert!(found.len() >= 10, "{} herds", found.len());
+    assert!(found.iter().all(|herd| herd.members.len() <= 2));
+}
+
+/// The creeper's `density_limit`: five on the surface, fewer than the eight
+/// monsters there is room for.
+#[test]
+fn five_creepers_fill_the_surface() {
+    let (mut server, mut rx) = alone("minecraft:creeper", night(PLAINS, GRASS), 46);
+    let mut most = 0;
+    for _ in 0..800 {
+        tick(&mut server, &mut rx, 1);
+        let creepers = mobs(&mut server);
+        most = most.max(creepers.len());
+        // They stay where they are counted, and do not explode.
+        for (creeper, ..) in creepers {
+            server
+                .ecs
+                .world_mut()
+                .entity_mut(creeper)
+                .remove::<MobBrain>();
+        }
+    }
+    assert_eq!(most, 5);
+}
+
 /// The cave spider's rule: in the dark of sulfur caves, below the surface.
 #[test]
 fn cave_spiders_spawn_in_sulfur_caves() {
@@ -199,7 +276,7 @@ fn bats_spawn_on_dark_stone_underground() {
 }
 
 /// The mooshroom's and the polar bear's rules: by day in their biomes, a herd
-/// of mooshrooms, and a bear alone or with a cub.
+/// of mooshrooms, and a bear alone or with a cub, on a frozen ocean only on ice.
 #[test]
 fn mooshrooms_and_polar_bears_spawn_by_day_in_their_biomes() {
     let day = |biome, ground| Place {
@@ -208,12 +285,14 @@ fn mooshrooms_and_polar_bears_spawn_by_day_in_their_biomes() {
         ..night(biome, ground)
     };
     let island = day("minecraft:mushroom_island", "minecraft:mycelium");
-    let ice = day("minecraft:ice_plains", "minecraft:snow");
+    let snow = day("minecraft:ice_plains", "minecraft:snow");
+    let ice = day("minecraft:frozen_ocean", "minecraft:ice");
     for (mob, place, most) in [
         ("minecraft:mooshroom", island, 8),
+        ("minecraft:polar_bear", snow, 2),
         ("minecraft:polar_bear", ice, 2),
     ] {
-        let found = herds(&mut alone(mob, place, 37), 3000, 12);
+        let found = herds(&mut alone(mob, place, 37), 3000, 20);
         assert!(!found.is_empty(), "no {mob}");
         for herd in &found {
             assert!(herd.members.iter().all(|(id, _)| id == mob));
@@ -241,6 +320,45 @@ fn mooshrooms_and_polar_bears_spawn_by_day_in_their_biomes() {
             );
         }
     }
+}
+
+/// On snow over a frozen ocean there is no polar bear.
+#[test]
+fn polar_bears_of_a_frozen_ocean_need_ice() {
+    let place = Place {
+        time: NOON,
+        difficulty: Difficulty::Peaceful,
+        ..night("minecraft:frozen_ocean", "minecraft:snow")
+    };
+    let found = herds(&mut alone("minecraft:polar_bear", place, 47), 600, 1);
+    assert!(found.is_empty(), "at {}", found[0].feet);
+}
+
+/// The stray's two rules: on the surface in the snow, and at sea level (y 60
+/// to 66) in a frozen ocean, below the surface too.
+#[test]
+fn strays_of_a_frozen_ocean_stay_at_sea_level() {
+    const STRAY: &str = "minecraft:stray";
+    // The top of the roof, at y 67, is the surface.
+    let roofed = |biome| Place {
+        cave: true,
+        ..night(biome, "minecraft:packed_ice")
+    };
+    for (biome, at_sea_level) in [
+        ("minecraft:frozen_ocean", true),
+        ("minecraft:ice_plains", false),
+    ] {
+        let found = herds(&mut alone(STRAY, roofed(biome), 48), 3000, 10);
+        assert!(found.len() >= 10, "{biome}: {} herds", found.len());
+        for herd in &found {
+            assert_eq!(on_the_ground(herd), at_sea_level, "{biome}: {}", herd.feet);
+            assert_eq!(herd.surface, !at_sea_level, "{biome}");
+            assert!(herd.members.len() <= 2, "{biome}");
+        }
+    }
+    let open = night("minecraft:frozen_ocean", "minecraft:packed_ice");
+    let found = herds(&mut alone(STRAY, open, 49), 3000, 4);
+    assert!(!found.is_empty() && found.iter().all(|herd| herd.surface));
 }
 
 /// The zombie rule's `permute_type`: now and then a herd member is a zombie

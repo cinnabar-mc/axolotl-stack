@@ -329,9 +329,9 @@ impl GoalContext<'_> {
                     (target.aabb.max.z - target.aabb.min.z) / 2.0,
                 );
             let reached = self.path_toward(feet)
-                && self.states.staging.waypoints.last().is_some_and(|end| {
-                    let dx = end.feet.x.floor() - target.pos.x.floor();
-                    let dz = end.feet.z.floor() - target.pos.z.floor();
+                && self.states.staging.goal().is_some_and(|end| {
+                    let dx = end.x.floor() - target.pos.x.floor();
+                    let dz = end.z.floor() - target.pos.z.floor();
                     dx * dx + dz * dz < TARGET_REACH_DIST_SQ
                 });
             self.states.targets.reach = if reached { 1 } else { 2 };

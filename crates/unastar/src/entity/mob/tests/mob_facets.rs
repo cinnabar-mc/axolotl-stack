@@ -197,6 +197,30 @@ fn a_creeper_without_its_target_puts_its_fuse_out() {
     }
 }
 
+/// `behavior.melee_box_attack` of a mob whose path ends beside its target's
+/// block, being over a block wide: while the target stands still it does not
+/// search the same path again each time its timer runs out (every 4 to 11
+/// ticks, some nine times on this way).
+#[test]
+fn a_wide_mob_keeps_its_path_to_a_target_that_stands_still() {
+    let mut a = floor(405, Difficulty::Normal, GameMode::Survival);
+    let player = tough_player(&mut a);
+    a.move_player(GROUND + DVec3::X * 7.0);
+    let zoglin = a.adult("minecraft:zoglin", GROUND - DVec3::X * 8.0);
+    without::<RandomStrollGoal>(&mut a, zoglin);
+    let unhurt = health(&mut a, player);
+    let mut chase = 0;
+    while health(&mut a, player) == unhurt {
+        a.ticks(1);
+        chase += u32::from(target(&mut a, zoglin) == Some(player));
+        assert!(chase < 400, "it is at {}", a.feet(zoglin));
+    }
+    assert!(chase > 40, "too short a way: {chase} ticks");
+    let searches = a.world().get::<MobBrain>(zoglin).unwrap().searches();
+    // The first, and now and then one by chance (MELEE_REPATH_CHANCE).
+    assert!((1..=4).contains(&searches), "{searches} in {chase} ticks");
+}
+
 /// `jump.static` of the spiders: on their way out of a pit they jump at its
 /// edge. The jump lifts them 0.42 in its first tick, climbing only 0.2 a tick.
 #[test]
