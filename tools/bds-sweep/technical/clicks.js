@@ -1,9 +1,9 @@
-// What the block placing groups share: four survival players, each with a place of their own, who click with a fresh
+// What the block placing groups share: eight survival players, each with a place of their own, who click with a fresh
 // stack every few ticks, and what the click changed.
 import { ItemStack } from '@minecraft/server';
 
-export const PLAYERS = ['BDSSweep', 'Placer1', 'Placer2', 'Placer3'];
-export const PLACES = [[8, 8], [28, 8], [8, 28], [28, 28]];
+export const PLAYERS = ['BDSSweep', 'Placer1', 'Placer2', 'Placer3', 'Placer4', 'Placer5', 'Placer6', 'Placer7'];
+export const PLACES = PLAYERS.map((_, i) => [8 + 20 * (i % 4), 8 + 20 * Math.floor(i / 4)]);
 export const options = { players: PLAYERS, stand: PLACES.map(([x, z]) => [x + 0.5, -60, z + 0.5, 0, 0]), settle: 40 };
 // 0 down, 1 up, 2 north, 3 south, 4 west, 5 east.
 export const SIDE = [[0, -1, 0], [0, 1, 0], [0, 0, -1], [0, 0, 1], [-1, 0, 0], [1, 0, 0]];

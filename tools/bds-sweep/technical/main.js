@@ -57,12 +57,17 @@ class Cell {
     this.run(`setblock ${this.text(offset)} ${name} [${text.join(',')}]`, false);
     const now = attempt(() => this.block(offset)?.typeId);
     if (now !== id(name)) this.errors.push(`t=${this.t} ${name} at ${offset} is ${now}`);
+    return this;
   }
   fill(low, high, name) {
     // Outside the chunks that tick `/fill` does nothing and says so to nobody.
     for (const corner of [low, high, [low[0], low[1], high[2]], [high[0], low[1], low[2]]])
-      if (!attempt(() => this.block(corner))) return this.errors.push(`t=${this.t} fill of ${name}: ${corner} is not loaded`);
+      if (!attempt(() => this.block(corner))) {
+        this.errors.push(`t=${this.t} fill of ${name}: ${corner} is not loaded`);
+        return this;
+      }
     this.run(`fill ${this.text(low)} ${this.text(high)} ${name}`, false);
+    return this;
   }
   container(offset) {
     return this.block(offset)?.getComponent('minecraft:inventory')?.container;
@@ -138,7 +143,7 @@ class Cell {
     const states = attempt(() => block.permutation.getAllStates()) ?? {};
     const keep = this.scenario.states;
     const shown = Object.entries(states).filter(([k]) => !keep || keep.includes(k)).map(([k, v]) => `${short(k)}=${v}`);
-    return short(block.typeId) + (shown.length ? `[${shown.join(',')}]` : '');
+    return short(block.typeId) + (shown.length ? `[${shown.join(',')}]` : '') + (attempt(() => block.isWaterlogged) ? ' in water' : '');
   }
   read() {
     if (this.t < (this.scenario.watch ?? 0)) return;
@@ -200,13 +205,13 @@ function* session() {
   const quiet = ['domobspawning false', 'randomtickspeed 0', 'dodaylightcycle false', 'doweathercycle false',
     'sendcommandfeedback false', 'commandblockoutput false', 'mobgriefing true'];
   // Players of the group first: chunks around them load by themselves.
-  const players = resume ? [] : options.players ?? [];
+  const players = resume && !options.back ? [] : options.players ?? [];
   for (let waited = 0; world.getAllPlayers().length < players.length; waited++) {
     if (waited > 1200) throw new Error('the players never joined');
     yield;
   }
   if (players.length) for (let i = 0; i < 60; i++) yield;
-  players.forEach((name, i) => run(`tp ${name} ${(options.stand?.[name] ?? options.stand?.[i] ?? [0.5, -60, 0.5]).join(' ')}`));
+  if (!resume) players.forEach((name, i) => run(`tp ${name} ${(options.stand?.[name] ?? options.stand?.[i] ?? [0.5, -60, 0.5]).join(' ')}`));
   if (!resume) {
     for (const rule of [...quiet, ...rules]) run(`gamerule ${rule}`);
     run(`time set ${options.time ?? 'noon'}`);
@@ -262,6 +267,8 @@ function* session() {
       if (shared.session) flush(cell);
     }
     if (shared.session === 1) print({ tick: t, stop: t === options.stop });
+    // Scenarios that know when they are done need not fill their time.
+    if (cells.every(({ scenario }, i) => scenario.over?.(cells[i]))) break;
     yield;
   }
   cells.forEach(flush);

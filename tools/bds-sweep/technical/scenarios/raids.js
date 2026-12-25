@@ -1,0 +1,96 @@
+// For the raid lane: a village of three beds, three villagers and a bell, and a player in it who gets Bad Omen: what of a
+// raid comes when, who rings the bell, where the villagers go. Every wave is killed 200 ticks after it came, half of it at
+// 160. MODE join: others are summoned during the first wave and left alive; away: the player is 600 blocks off for a minute
+// during the second wave; restart: the server stops during the second wave; bell: no raid, only the bell and a pillager.
+import { bed, villager } from './village.js';
+import { shared } from './shared.js';
+
+const P = 'BDSSweep';
+const { mode } = shared;
+export const options = { players: [P], stand: [[12.5, -60, 8.5]], settle: 5, first: [8, 8], areas: [], stop: shared.stop, back: true, time: 'noon', rules: ['naturalregeneration false'] };
+const RAIDERS = ['pillager', 'vindicator', 'evocation_illager', 'ravager', 'witch', 'vex'].map((name) => `minecraft:${name}`);
+const LENGTH = { bell: 3000, away: 6500, restart: 6500 }[mode] ?? 6500;
+const round = (n) => Math.round(n * 10) / 10;
+const where = (c, e) => [e.location.x - c.origin.x, e.location.y - c.origin.y, e.location.z - c.origin.z].map(round);
+const all = (c, types) => c.dimension.getEntities().filter((e) => types.includes(e.typeId));
+const tell = (c, t) => {
+  const who = c.player(P);
+  if (!who) return;
+  c.change('effects', who.getEffects().map((e) => `${e.typeId.replace('minecraft:', '')} ${e.amplifier}`).filter((e) => !/health_boost|resistance/.test(e)).sort());
+  c.seen ??= new Map();
+  const raiders = all(c, RAIDERS);
+  for (const one of raiders) {
+    if (c.seen.has(one.id)) continue;
+    c.seen.set(one.id, one.typeId.slice(10));
+    c.note('raider', [one.typeId.slice(10), ...where(c, one)]);
+    c.came = t;
+  }
+  c.change('raiders', raiders.length);
+  c.change('others', all(c, ['minecraft:fireworks_rocket', 'minecraft:iron_golem', 'minecraft:zombie']).map((e) => e.typeId.slice(10)).sort());
+  let bell;
+  try {
+    bell = c.describe([0, 0, 0]);
+  } catch (error) {
+    bell = 'unloaded';
+  }
+  c.change('bell', bell);
+  if (t % 20 === 0) {
+    c.change('villagers', all(c, ['minecraft:villager_v2']).map((e) => where(c, e)).sort((a, b) => a[2] - b[2]));
+    if (t % 100 === 0) c.change('raiders at', raiders.map((e) => [e.typeId.slice(10), ...where(c, e)]));
+  }
+  return raiders;
+};
+const killed = (c, victims) => victims.forEach((e) => e.isValid && e.applyDamage(10000, { cause: 'entityAttack', damagingEntity: c.player(P) }));
+export const scenarios = {
+  [mode]: {
+    ticks: LENGTH,
+    unloaded: true,
+    build(c) {
+      c.set([0, 0, 0], 'bell', { attachment: 'standing' });
+      for (const z of [-6, 0, 6]) {
+        // A hut around each bed, with an open side.
+        c.fill([-12, 0, z - 2], [-7, 3, z + 2], 'planks').fill([-11, 0, z - 1], [-7, 2, z + 1], 'air');
+        bed(c, [-11, 0, z]);
+        villager(c, [-6, 0, z]);
+      }
+      c.run(`gamemode survival ${P}`);
+      c.run(`effect ${P} resistance infinite 255 true`);
+    },
+    at: {
+      ...(mode === 'bell' ? {
+        400: (c) => c.order(P, `use-on ${c.text([0, 0, 0])} 1`),
+        1400: (c) => {
+          c.guest = c.dimension.spawnEntity('minecraft:pillager', c.at([24.5, 0, 0.5]));
+          c.guest.addEffect('slowness', 20000, { amplifier: 255, showParticles: false });
+          c.note('event', 'a pillager 24 away');
+        },
+        1800: (c) => c.order(P, `use-on ${c.text([0, 0, 0])} 1`),
+        2300: (c) => (c.guest.remove(), c.note('event', 'the pillager is gone')),
+      } : { 300: (c) => (c.run(`effect ${P} bad_omen 6000 0`), c.note('event', 'bad omen')) }),
+    },
+    each(c, t) {
+      const raiders = tell(c, t);
+      if (!raiders || mode === 'bell' || !c.came) return;
+      const since = t - c.came;
+      if (since === 0) {
+        c.wave = (c.wave ?? 0) + 1;
+        c.note('wave', c.wave);
+        c.fight = mode === 'away' && c.wave === 2 ? 1500 : 160;
+      }
+      if (mode === 'join' && c.wave === 1 && since === 20) {
+        c.guests = ['vindicator', 'pillager', 'ravager', 'witch', 'zombie'].map((name, i) => c.dimension.spawnEntity(`minecraft:${name}`, c.at([14.5, 0, i * 3 - 6])));
+        c.guests.push(c.dimension.spawnEntity('minecraft:vindicator', c.at([70.5, 0, 0.5])));
+        c.guests.forEach((e) => (c.seen.set(e.id, 'guest'), e.addEffect('slowness', 20000, { amplifier: 255, showParticles: false })));
+        c.note('event', 'guests: vindicator, pillager, ravager, witch, zombie; a vindicator 70 away');
+      }
+      if (mode === 'away' && c.wave === 2 && since === 60) (c.run(`tp ${P} ${c.text([600, 0, 0])}`), c.note('event', 'away'));
+      if (mode === 'away' && c.wave === 2 && since === 1260) (c.run(`tp ${P} ${c.text([4, 0, 0])}`), c.note('event', 'back'));
+      const guests = new Set((c.guests ?? []).map((e) => e.id));
+      const own = raiders.filter((e) => !guests.has(e.id));
+      if (since === c.fight) killed(c, own.slice(0, Math.ceil(own.length / 2)));
+      if (since >= c.fight + 40 && since % 20 === 0 && own.length) killed(c, own);
+      if (mode === 'join' && since === 900) (c.note('event', 'the guests die'), killed(c, c.guests));
+      if (mode === 'join' && since === 940) c.guests.forEach((e) => e.isValid && e.remove());
+    },
+  },
+};

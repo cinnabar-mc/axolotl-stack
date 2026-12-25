@@ -88,8 +88,10 @@
 //! the selected hotbar slot as last sent by the server):
 //!
 //! * `attack-named NAME`: `attack` the actor whose `AddActor` carried the
-//!   name tag `NAME` (`/summon ... <nameTag>`); `interact-named NAME`
-//!   `interact`s with it the same way;
+//!   name tag `NAME` (`/summon ... <nameTag>`), or has this unique id
+//!   (`Entity.id` in a script), or was the last added of this type
+//!   (`minecraft:boat`); `interact-named NAME` `interact`s with it the same
+//!   way;
 //! * `jab`: `InventoryTransaction` item use with the action `UseAsAttack`
 //!   (an attack made by the item itself, no target); `jab-input` packs the
 //!   same transaction into the next `PlayerAuthInput`
@@ -3057,7 +3059,14 @@ impl Player {
                         _ => None,
                     }
                 });
-                if let Some(name) = name.filter(|name| !name.is_empty()) {
+                for name in [
+                    name.filter(|name| !name.is_empty()),
+                    Some(actor.actor_type.to_string()),
+                    Some(actor.target_actor_id.actor_unique_id.to_string()),
+                ]
+                .into_iter()
+                .flatten()
+                {
                     self.named
                         .insert(name, actor.target_runtime_id.actor_runtime_id);
                 }

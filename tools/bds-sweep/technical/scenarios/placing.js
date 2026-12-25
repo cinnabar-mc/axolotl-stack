@@ -1,7 +1,7 @@
 // B2: what a survival player places with every block item: a click on top of the floor with four yaws and looking
 // steeply down and up, on the four sides a wall turns to the player (one of them also low and high on the side), and
 // under a ceiling with four yaws. Stone holds it everywhere. Every changed block around the click is read four ticks
-// later, and what the click took from the stack. Four players share the items.
+// later, and what the click took from the stack. Eight players share the items.
 import { actors, aim, beside, click, give, near, options, shifts, sweep, taken } from './clicks.js';
 import { shared } from './shared.js';
 

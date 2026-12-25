@@ -22,4 +22,4 @@ def extras() -> dict:
     only = os.environ.get('ONLY')
     if only:
         every = [f'minecraft:{name}' for name in only.split(',')]
-    return {'players': ['BDSSweep', 'Placer1', 'Placer2', 'Placer3'], 'shared': {'items': every[part::parts]}}
+    return {'players': ['BDSSweep', *(f'Placer{n}' for n in range(1, 8))], 'shared': {'items': every[part::parts]}}

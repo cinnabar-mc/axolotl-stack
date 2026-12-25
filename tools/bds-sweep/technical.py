@@ -112,7 +112,7 @@ def extras(plan: Path) -> dict:
     `tick` (functions run every tick), `blocks` and `carts` (structures of command blocks, bottom up, and of
     a command block minecart), `shared` (data for the scenarios), `console` (lines typed some seconds after
     the cells loaded), `players` (names of scripted clients the scenarios wait for), `properties` and `restart` (the server is
-    stopped at the group's `options.stop` tick, and a second session reads on from its first)."""
+    stopped at the group's `options.stop` tick, and a second session reads on from its first; with `back` its players join again)."""
     source = plan.with_suffix('.py')
     if not source.exists():
         return {}
@@ -286,7 +286,7 @@ def play(group: str, timeout: float, overrides: dict | None = None, label: str =
                 more['shared'] = {**more.get('shared', {}), 'session': session}
                 install(world, plan, more)
                 part = log.with_name(f'{name}-{stamp}-{session}.log')
-                serve(properties, part, more if session == 1 else {}, until, timeout, name, stamp)
+                serve(properties, part, more if session == 1 or more.get('back') else {}, until, timeout, f'{name}@{session}' if more.get('back') else name, stamp)
                 gather(cases, part, f'@{session}')
         else:
             serve(properties, log, more, r'"(done|failed)":', timeout, name, stamp)

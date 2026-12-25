@@ -19,7 +19,7 @@ const trial = (kind, held, gap, mode = 'survival') => {
         c.run(`clear ${P}`, false);
         if (ITEMS[held] !== 'air') c.run(`replaceitem entity ${P} slot.hotbar 0 ${ITEMS[held]}`);
         c.order(P, 'select 0');
-        c.run(`summon ${kind} v${start} ${c.text([0, 0, 0])}`);
+        c.run(`summon ${kind} ${c.text([0, 0, 0])}`);
         c.hits = 0;
       },
     },
@@ -27,7 +27,7 @@ const trial = (kind, held, gap, mode = 'survival') => {
       const [e] = c.dimension.getEntities({ type: `minecraft:${kind}`, location: c.at([0, 0, 0]), maxDistance: 5 });
       c.change('there', !!e);
       if (e && t >= 20 && (t - 20) % gap === 0 && t < 150) {
-        c.order(P, `attack-named v${start}`);
+        c.order(P, `attack-named ${e.id}`);
         c.note('hit', ++c.hits);
       }
       c.change('health', e && e.getComponent('minecraft:health')?.currentValue);

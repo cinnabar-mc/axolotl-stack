@@ -207,7 +207,7 @@ def extras() -> dict:
     kind = os.environ.get('SITUATIONS', 'scenes')
     trials = {'holders': holders, 'hangers': hangers, 'dark': dark, 'scenes': scenes}[kind]()
     part, parts = map(int, os.environ.get('PART', '0/1').split('/'))
-    return {'players': ['BDSSweep', 'Placer1', 'Placer2', 'Placer3'],
+    return {'players': ['BDSSweep', *(f'Placer{n}' for n in range(1, 8))],
             'shared': {'trials': trials[part::parts], **({'dark': True} if kind == 'dark' else {})}}
 
 

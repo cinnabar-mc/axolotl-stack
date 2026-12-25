@@ -20,9 +20,9 @@ use anyhow::{Context, Result, bail, ensure};
 use jolyne::valentine::{
     CerealizerNetworkItemStackDescriptorSerializedData as Stack, EnumsContainerEnumName as Name,
     EnumsItemStackRequestActionType as Kind, FullContainerName, InventoryContentPacket,
-    InventorySlotPacket, ItemStackRequestCerealConsumeActionData,
-    ItemStackRequestCerealCraftCreativeActionData, ItemStackRequestCerealCraftRecipeActionData,
-    ItemStackRequestCerealCraftRecipeAutoActionData,
+    InventorySlotPacket, ItemStackRequestCerealBeaconPaymentActionData,
+    ItemStackRequestCerealConsumeActionData, ItemStackRequestCerealCraftCreativeActionData,
+    ItemStackRequestCerealCraftRecipeActionData, ItemStackRequestCerealCraftRecipeAutoActionData,
     ItemStackRequestCerealCraftRecipeOptionalActionData, ItemStackRequestCerealCreateActionData,
     ItemStackRequestCerealDestroyActionData, ItemStackRequestCerealDropActionData,
     ItemStackRequestCerealPlaceActionData, ItemStackRequestCerealSlotInfoData as Slot,
@@ -381,6 +381,13 @@ impl Ids<'_> {
                     numberofrequestedcrafts: next()?.parse()?,
                 })
             }
+            "beacon" => {
+                Action::BeaconPaymentActionData(ItemStackRequestCerealBeaconPaymentActionData {
+                    actiontype: Kind::Screenbeaconpayment,
+                    primary_effect_id: next()?.parse()?,
+                    secondary_effect_id: next()?.parse()?,
+                })
+            }
             _ => bail!("unknown action"),
         };
         ensure!(words.next().is_none(), "words left over");
@@ -440,6 +447,19 @@ mod tests {
             panic!("expected a take");
         };
         assert_eq!(take.source.net_id_variant, -3);
+    }
+
+    #[test]
+    fn a_beacon_is_paid_by_naming_two_effects() {
+        let paid = order("beacon 1 10 ; destroy 1 beacon:27 ;").unwrap();
+        let built = paid.build(&known(), || Ok(-1)).unwrap();
+        let Action::BeaconPaymentActionData(payment) = &built[0].1[0] else {
+            panic!("expected a payment");
+        };
+        assert_eq!(
+            (payment.primary_effect_id, payment.secondary_effect_id),
+            (1, 10)
+        );
     }
 
     #[test]

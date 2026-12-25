@@ -1,6 +1,6 @@
 """Compact tables out of the runs that answer docs/research/verification-backlog.md, with what our own data says.
 
-    python tools/bds-sweep/backlog_tables.py stack-sizes
+    python tools/bds-sweep/backlog_tables.py stack-sizes | clicks
 
 Each command takes the last two runs of its group (`technical.py run GROUP --repeat 2`), stops when they differ
 where nothing is random, writes a file under `crates/unastar-data/data/measured/` with its manifest entry and prints
@@ -76,5 +76,61 @@ def stack_sizes() -> None:
     print(f'{len(sizes)} items, {len(sizes) - len(differ)} as ours; BDS and ours: {differ}')
 
 
+def all_rows(path: Path) -> dict:
+    """The rows of every scenario of a run: the groups that share their trials out over several players."""
+    out = {}
+    for name, case in json.loads(path.read_text(encoding='utf-8')).items():
+        if case.get('errors'):
+            raise SystemExit(f'{path.name}: {name}: {case["errors"][:3]}')
+        out |= {what: value for _, what, value in case['rows']}
+    return out
+
+
+def both(name: str) -> tuple[dict, dict, list[Path]]:
+    """What two runs agree on, and what they say otherwise."""
+    sources = runs(name)
+    first, second = map(all_rows, sources)
+    if first.keys() != second.keys():
+        raise SystemExit(f'{name}: the runs hold different trials: {sorted(first.keys() ^ second.keys())[:5]}')
+    return ({key: value for key, value in first.items() if second[key] == value},
+            {key: [value, second[key]] for key, value in first.items() if second[key] != value}, sources)
+
+
+def clicks() -> None:
+    placing, differ, sources = both('placing')
+    if differ:
+        print('placing differs between the runs:', json.dumps(differ)[:3000])
+    # Most items place alike: one class for all whose clicks give the same, their own name written {}.
+    classes: list[str] = []
+    of_item = {}
+    for item, found in sorted(placing.items()):
+        name = item.removeprefix('minecraft:')
+        text = re.sub(rf'(?<=")(?:{re.escape(name)})(?=["\[ ])', '{}', json.dumps(found, sort_keys=True))
+        if text not in classes:
+            classes.append(text)
+        of_item[item] = classes.index(text)
+    parts = [lines('placing', of_item), ' "placing_classes": [\n  ' + ',\n  '.join(classes) + '\n ]']
+    entries = len(of_item)
+    for part in ('scenes', 'holders', 'hangers', 'dark'):
+        same, other, more = both(part)
+        sources += more
+        if other:
+            print(f'{part}: {len(other)} differ between the runs:', json.dumps(other)[:3000])
+        if part in ('holders', 'hangers', 'dark'):
+            # By item and answer: the supports that gave it.
+            table: dict[str, dict] = {}
+            for name, found in same.items():
+                item, where = re.match(r'(\S+) (.*)', name).groups()
+                table.setdefault(item, {}).setdefault(json.dumps(found, sort_keys=True), []).append(where)
+            same = {item: [{'gives': json.loads(answer), 'on': where} for answer, where in answers.items()] for item, answers in table.items()}
+        parts.append(lines(part, same))
+        entries += len(same)
+    text = '{\n' + ',\n'.join(parts) + '\n}\n'
+    commit('block_clicks', 'block_clicks.json', text, entries, sources,
+           'what a survival player places: every block item clicked seventeen ways on stone (placing), and block items on, under, in and beside '
+           'other blocks (scenes, holders, hangers, dark). Cells are offsets from the clicked cell (placing) or from the player, who looks along +z.')
+    print(f'{entries} entries, {len(classes)} classes of {len(of_item)} items, {len(text) // 1024} KB')
+
+
 if __name__ == '__main__':
-    {'stack-sizes': stack_sizes}[sys.argv[1]]()
+    {'stack-sizes': stack_sizes, 'clicks': clicks}[sys.argv[1]]()
