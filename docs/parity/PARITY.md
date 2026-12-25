@@ -16,7 +16,7 @@ Each domain's first line is its headline: the rows its family table, gap list an
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | [Entities](#entities): actor rows (summon and replication) | 137 | 2 | 10 | 50 | 71 | 4 | 91.0% | 71 | 53.4% |
 | Entities: behaviour sub-rows (components, spawn rules) | 4082 | 51 | 278 | 3224 | 439 | 90 | 91.8% | 439 | 11.0% |
-| [Blocks](#blocks) | 1477 | 0 | 43 | 811 | 456 | 167 | 96.7% | 456 | 34.8% |
+| [Blocks](#blocks) | 1477 | 0 | 41 | 813 | 456 | 167 | 96.9% | 456 | 34.8% |
 | [Items](#items): behaviour sub-rows (food, durability, placement, ...) | 2347 | 2 | 130 | 1251 | 789 | 175 | 93.9% | 789 | 36.3% |
 | Items: registered (exists in the registry, no behaviour) | 2076 | 0 | 0 | 2076 | 0 | 0 | 100.0% | 13 | 0.6% |
 | [Commands](#commands) | 82 | 0 | 15 | 28 | 38 | 1 | 81.5% | 38 | 46.9% |
@@ -45,14 +45,14 @@ Add a `[[claim]]` to [claims.toml](claims.toml) in your first pull request for t
 |---|---|---|---:|
 | Mobs: hostile, tameable and aquatic (with dolphins, turtles, axolotls and bats) | lane ENT | 2026-10-29 | 0 |
 
-**Blocks**: 24 open rows free, 19 claimed.
+**Blocks**: 22 open rows free, 19 claimed.
 
 | Free family | Open | Missing | Partial |
 |---|---:|---:|---:|
 | functional (part claimed) | 8 | 0 | 8 |
 | building_blocks | 6 | 0 | 6 |
-| technical | 5 | 0 | 5 |
 | surface_dynamic (part claimed) | 3 | 0 | 3 |
+| technical | 3 | 0 | 3 |
 | rails | 1 | 0 | 1 |
 | saplings | 1 | 0 | 1 |
 
@@ -1023,7 +1023,7 @@ One row per vanilla block: it can exist in the world, be placed and broken with 
 | slabs | 202 | 0 | 0 | 136 | 66 | 0 | 100.0% | 66 | 32.7% |
 | stairs | 97 | 0 | 0 | 4 | 93 | 0 | 100.0% | 93 | 95.9% |
 | surface_dynamic | 62 | 0 | 4 | 41 | 17 | 0 | 93.5% | 17 | 27.4% |
-| technical | 31 | 0 | 5 | 25 | 0 | 1 | 83.3% | 0 | 0.0% |
+| technical | 31 | 0 | 3 | 27 | 0 | 1 | 90.0% | 0 | 0.0% |
 | trapdoors | 22 | 0 | 0 | 4 | 18 | 0 | 100.0% | 18 | 81.8% |
 | walls | 32 | 0 | 0 | 0 | 32 | 0 | 100.0% | 32 | 100.0% |
 
@@ -1096,7 +1096,6 @@ One row per vanilla block: it can exist in the world, be placed and broken with 
 
 **technical**
 
-- `minecraft:allow`, `minecraft:deny`: only what a player builds, breaks and uses on blocks is refused: explosions, pistons, liquids and mobs go on
 - `minecraft:border_block`: does not stop players or mobs crossing it
 - `minecraft:jigsaw`: no jigsaw menu or block actor
 - `minecraft:unknown`: a saved block of a name the server does not know is an error, on purpose, and does not become this block
@@ -1311,6 +1310,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - it reaches 2.5/16 high (BDS: between 0.125 and 0.1875): `minecraft:trip_wire`
 - it reaches six blocks out, and one set a step farther falls (Java Edition): `minecraft:scaffolding`
 - it rests 40 ticks after it took somebody (Java Edition): `minecraft:end_gateway`
+- it rules players alone, as the game's own text says: explosions, pistons, liquids and mobs go on: `minecraft:allow`, `minecraft:deny`
 - it stands on dirt of any kind but farmland, and on sand (Java Edition; BDS is measured on sand, stone, grass and dust), with water or flowing water beside that; ice and waterlogged blocks do not count: `minecraft:reeds`
 - it takes up to 64 blocks of water within 6 steps, a tick after it was set or water came beside it, and breaks kelp and seagrass in it (Java Edition): `minecraft:sponge`
 - it turns at a random tick when the time is not its own, at the hours of the creaking heart; the others within 3 blocks, 2 up or down, follow after 5 to 10 ticks a block (Java Edition): `minecraft:closed_eyeblossom`, `minecraft:open_eyeblossom`
@@ -1453,6 +1453,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - which of the two outer rows of the free place a new frame stands on: `minecraft:portal`
 - which part of the front is which place, and the order of the bits of books_stored (public implementations): `minecraft:chiseled_bookshelf`
 - who is no player goes when its feet are in the block: `minecraft:end_gateway`
+- who may not run commands neither builds nor breaks anywhere above or below it (the game's own text): `minecraft:border_block`
 - who rides goes nowhere, nor does who is ridden: `minecraft:end_portal`
 - who stands on farmland that turns to dirt is put on its top, a player by a MovePlayer: `minecraft:farmland`
 - with a player within 32 blocks it calls its creaking within 16 blocks across and 8 up or down, five tries a look: `minecraft:creaking_heart`
