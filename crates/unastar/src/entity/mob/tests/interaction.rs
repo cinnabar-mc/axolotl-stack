@@ -12,6 +12,7 @@ use jolyne::valentine::types::{
 };
 use tokio::sync::mpsc;
 
+use crate::ecs::resources::TickCounter;
 use crate::entity::EntityRandom;
 use crate::entity::components::{
     GameMode, Health, HeldSlot, MainInventory, PhysicsBody, Player, PlayerSession, PlayerUuid,
@@ -613,4 +614,94 @@ fn a_dispenser_shears_a_grown_sheep_once() {
     assert!((1..=3).contains(&shorn), "{shorn}");
     assert!(!shear_dispensed(h.world(), cell, &shears));
     assert_eq!(wool(&mut h), shorn);
+}
+
+/// A dispenser at the border of the ticking chunks shears a mob in the chunk beside that
+/// does not tick (`technical/border_shears.json`, six shots at each of four mobs): in
+/// `vanilla` each shot gives its items and the mob is sheared once its chunk ticks, else
+/// the first shot gives them and is the only one.
+#[test]
+fn a_mob_that_does_not_tick_is_shorn_again_and_again_as_on_bds() {
+    use crate::entity::components::ItemEntityStack;
+    use crate::entity::mob::interaction::interact::{shear_dispensed, wake_sheared};
+    use crate::item::test_support::stack;
+    use crate::protection::{Protection, Tier};
+    use crate::registry::collision::Aabb;
+    use crate::server::game::types::ServerConfigResource;
+    use crate::world::ecs::{ChunkManager, ChunkStateFlags, world_to_chunk_coords};
+    const SHOTS: usize = 6;
+    let path = format!(
+        "{}/../unastar-data/data/measured/technical/border_shears.json",
+        env!("CARGO_MANIFEST_DIR"),
+    );
+    let recorded: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    for (scene, mob) in [
+        ("sheep 0", "minecraft:sheep"),
+        ("mooshroom 0", "minecraft:mooshroom"),
+        ("snow golem 0", "minecraft:snow_golem"),
+        ("bogged 0", "minecraft:bogged"),
+    ] {
+        // The ticks in which more lay there than before, until the chunk ticks again.
+        let case = &recorded["cases"][scene];
+        let own = case
+            .get("only")
+            .map(|only| only[0].as_array().unwrap().clone());
+        let mut rows = case["rows"].as_array().unwrap().clone();
+        rows.extend(own.unwrap_or_default());
+        let shots = rows
+            .iter()
+            .filter(|row| row[1] == "items" && (60..140).contains(&row[0].as_u64().unwrap_or(0)));
+        assert_eq!(
+            shots.count(),
+            SHOTS,
+            "{scene}: BDS gave something at every shot"
+        );
+        for tier in Tier::ALL {
+            let mut h = harness(GameMode::Survival);
+            let mut config = h.world().resource_mut::<ServerConfigResource>();
+            config.0.protection = Protection::of_tier(tier);
+            let target = h.adult(mob, 3.5, 3.5);
+            let feet = h.world().get::<Position>(target).unwrap().0;
+            let cell = Aabb::new(feet.floor(), feet.floor() + DVec3::ONE);
+            let (x, z) = world_to_chunk_coords(feet.x as i32, feet.z as i32);
+            let chunk = h.world().resource::<ChunkManager>().get_by_coords(x, z);
+            let ticks = |h: &mut Harness, ticking| {
+                let mut flags = ChunkStateFlags::default();
+                flags.set_ticking(ticking);
+                h.world().entity_mut(chunk.unwrap()).insert(flags);
+            };
+            let shears = stack("minecraft:shears", 1);
+            let lying = |h: &mut Harness| {
+                let world = h.world();
+                let mut items = world.query::<&ItemEntityStack>();
+                items
+                    .iter(world)
+                    .map(|item| u32::from(item.0.count))
+                    .sum::<u32>()
+            };
+            ticks(&mut h, false);
+            let mut gave = 0;
+            for shot in 0..SHOTS {
+                let before = lying(&mut h);
+                // Each in a tick of its own.
+                h.world().resource_mut::<TickCounter>().current += 12;
+                let sheared = shear_dispensed(h.world(), cell, &shears);
+                assert_eq!(sheared, lying(&mut h) > before, "{mob}, shot {shot}");
+                gave += usize::from(sheared);
+                h.world().run_system_cached(wake_sheared).unwrap();
+            }
+            let expected = if tier == Tier::Vanilla { SHOTS } else { 1 };
+            assert_eq!(gave, expected, "{mob}, {tier:?}");
+            ticks(&mut h, true);
+            h.world().run_system_cached(wake_sheared).unwrap();
+            h.world().resource_mut::<TickCounter>().current += 12;
+            let before = lying(&mut h);
+            assert!(
+                !shear_dispensed(h.world(), cell, &shears),
+                "{mob}, {tier:?}"
+            );
+            assert_eq!(lying(&mut h), before);
+        }
+    }
 }

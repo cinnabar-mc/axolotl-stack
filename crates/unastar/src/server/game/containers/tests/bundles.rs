@@ -5,9 +5,11 @@
 use super::*;
 use crate::entity::components::HeldSlot;
 use crate::item::bundle::{contents, with_contents};
+use crate::protection::{Protection, Tier};
 use crate::server::game::RequestIdAssignments;
 use crate::server::game::inventory::bundles::show_bundles;
 use crate::server::game::item_use::{ItemUseQueue, UseRequest, apply_item_use};
+use crate::server::game::types::ServerConfigResource;
 use jolyne::valentine::{
     ItemStackRequestCerealDropActionData, ItemStackRequestCerealSwapActionData,
     ItemStackResponseInfo,
@@ -603,5 +605,252 @@ fn random_requests_keep_every_item() {
         }
         // Far under what the seed gives, so a change of the rules does not trip it.
         assert!(done > 3, "only {done} requests did something");
+    });
+}
+
+const DROPPER: IVec3 = IVec3::new(6, 64, 6);
+
+fn recorded(file: &str) -> serde_json::Map<String, serde_json::Value> {
+    let path = format!(
+        "{}/../unastar-data/data/measured/technical/{file}.json",
+        env!("CARGO_MANIFEST_DIR"),
+    );
+    let text = std::fs::read_to_string(path).unwrap();
+    let recorded: serde_json::Value = serde_json::from_str(&text).unwrap();
+    recorded["cases"].as_object().unwrap().clone()
+}
+
+/// All of `item` with the player, on the ground and in the containers `boxes`.
+fn everywhere(h: &mut Harness, item: &str, boxes: &[IVec3]) -> u32 {
+    let items = &crate::item::test_support::VANILLA;
+    let mut open: Vec<ItemStack> = Vec::new();
+    for pos in boxes {
+        open.extend(h.saved(*pos).items.slots().iter().cloned());
+    }
+    let mut sum = count(h, item);
+    while let Some(stack) = open.pop() {
+        if stack.item_id() == item {
+            sum += u32::from(stack.count);
+        }
+        if crate::item::bundle::is_bundle(&stack) {
+            open.extend(contents(&stack, items, BlockRegistry::vanilla()).unwrap());
+        }
+    }
+    sum
+}
+
+/// A dropper that holds a bundle of 7 diamonds and 3 emeralds, with `front` before it, and
+/// its window open. The bundle's id and those of what is in it; the player has 20 apples.
+fn bundle_in_a_dropper(h: &mut Harness, tier: Tier, front: Option<&str>) -> (i32, [i32; 2], i32) {
+    let mut config = h.world().resource_mut::<ServerConfigResource>();
+    config.0.protection = Protection::of_tier(tier);
+    h.world()
+        .insert_resource(crate::entity::EntityRandom::seeded(7));
+    let east = [("facing_direction", StateValue::Int(5))];
+    h.place(DROPPER, "minecraft:dropper", &east);
+    if let Some(front) = front {
+        h.place(DROPPER + IVec3::X, front, &[]);
+    }
+    let held = [stack("minecraft:diamond", 7), stack("minecraft:emerald", 3)];
+    let bundle = with_contents(&stack("minecraft:bundle", 1), &held).unwrap();
+    assert!(command_set_container_slot(
+        h.world(),
+        DROPPER,
+        0,
+        bundle.into_slot()
+    ));
+    let apples = h.give(0, "minecraft:apple", 20);
+    h.open(DROPPER);
+    let seen = shown(&h.show());
+    let [(id, slots)] = &seen[..] else {
+        panic!("one bundle is shown: {seen:?}");
+    };
+    (*id as i32, [slots[0].1, slots[1].1], apples)
+}
+
+fn shoot(h: &mut Harness) {
+    triggered(h.world(), DROPPER);
+    h.tick(4);
+    h.show();
+}
+
+/// A player who has a dropper open takes a stack out of its bundle in each tick about the one
+/// in which it passes the bundle on (`technical/bundle_dropper.json`, 27 scenes): with
+/// `vanilla` the stack comes a second time when BDS gave it so, else never.
+#[test]
+fn a_dropper_passes_a_bundle_on_that_is_still_open_as_on_bds() {
+    with_world(GameMode::Survival, |h| {
+        let mut doubled = 0;
+        for (name, case) in recorded("bundle_dropper") {
+            let front = match name.split(", ").nth(1).unwrap() {
+                "chest" => Some("minecraft:chest"),
+                "hopper" => Some("minecraft:hopper"),
+                _ => None,
+            };
+            // Both runs agree but for the tick the request came in.
+            let rows = |run: usize| {
+                let own = case
+                    .get("only")
+                    .map(|only| only[run].as_array().unwrap().clone());
+                let mut rows = case["rows"].as_array().unwrap().clone();
+                rows.extend(own.unwrap_or_default());
+                rows
+            };
+            for run in [0, 1] {
+                let rows = rows(run);
+                let grew = rows.iter().any(|row| row[1] == "OTHER");
+                let took = rows.iter().filter(|row| row[1] == "carried");
+                let took = took
+                    .filter_map(|row| row[0].as_u64())
+                    .find(|tick| *tick > 19);
+                let fired = rows.iter().filter(|row| row[1] == "in dropper");
+                let fired = fired.filter_map(|row| row[0].as_u64()).max().unwrap();
+                // In the tick of the shot itself either may be first.
+                if took == Some(fired) {
+                    continue;
+                }
+                let after = took.is_none_or(|tick| tick > fired);
+                for tier in Tier::ALL {
+                    let (bundle, [diamonds, _], _) = bundle_in_a_dropper(h, tier, front);
+                    let mut boxes = vec![DROPPER];
+                    boxes.extend(front.map(|_| DROPPER + IVec3::X));
+                    if after {
+                        shoot(h);
+                    }
+                    let answer = h.request(vec![take(7, inside(bundle, 0, diamonds), main(3, 0))]);
+                    if !after {
+                        shoot(h);
+                    }
+                    let open = tier == Tier::Vanilla;
+                    let gives = !after || open && took.is_some();
+                    assert_eq!(answer.result == Status::Success, gives, "{name}, {tier:?}");
+                    let total = everywhere(h, "minecraft:diamond", &boxes);
+                    let expected = if open && grew { 14 } else { 7 };
+                    assert_eq!(total, expected, "{name}, {tier:?}");
+                    doubled += u32::from(total > 7);
+                    assert_eq!(everywhere(h, "minecraft:emerald", &boxes), 3, "{name}");
+                    h.close();
+                    clear_up(h);
+                }
+            }
+        }
+        assert!(doubled >= 6, "{doubled}");
+    });
+}
+
+fn clear_up(h: &mut Harness) {
+    for pos in [DROPPER, DROPPER + IVec3::X, DROPPER - IVec3::Y] {
+        h.place(pos, "minecraft:air", &[]);
+    }
+    let player = h.player;
+    let world = h.world();
+    let lying: Vec<Entity> = world
+        .query_filtered::<Entity, With<ItemEntityStack>>()
+        .iter(world)
+        .collect();
+    for item in lying {
+        world.despawn(item);
+    }
+    let mut bag = world.get_mut::<MainInventory>(player).unwrap();
+    for slot in 0..36 {
+        bag.0.set_item(slot, ItemStack::empty()).unwrap();
+    }
+    let mut ids = world.get_mut::<RequestIdAssignments>(player).unwrap();
+    ids.bundles = Default::default();
+    h.packets();
+}
+
+/// Long after the shot, the window still open or opened again: what BDS gave a second time
+/// (`technical/bundle_dropper_late.json`) comes twice with `vanilla`, and nothing in the
+/// other tiers. A bundle a hopper took is gone everywhere.
+#[test]
+fn a_bundle_that_went_on_stays_open_for_long_as_on_bds() {
+    with_world(GameMode::Survival, |h| {
+        for (name, case) in recorded("bundle_dropper_late") {
+            // `apple*20 bundle*1 diamond*7 emerald*3 / in the boxes: ...`; the first of a
+            // scene's two items is the one there were 7 of.
+            let sums = |tick: u64| -> std::collections::BTreeMap<String, u32> {
+                let rows = case["rows"].as_array().unwrap().iter();
+                let mut rows = rows.filter(|row| row[1] == "sum" && row[0] == tick);
+                let sum = rows.next().unwrap()[2].as_str().unwrap();
+                let (sum, _) = sum.split_once(" / ").unwrap();
+                sum.split(' ')
+                    .map(|item| item.split_once('*').unwrap())
+                    .map(|(item, count)| (item.to_owned(), count.parse().unwrap()))
+                    .collect()
+            };
+            let (before, after) = (sums(10), sums(120));
+            let grown = [7, 3].map(|count| {
+                let item = before.iter().find(|(_, had)| **had == count).unwrap().0;
+                after[item]
+            });
+            for tier in Tier::ALL {
+                let by_a_hopper = name.contains("hopper");
+                let front = (!by_a_hopper).then_some("minecraft:chest");
+                let (bundle, [seven, three], apples) = bundle_in_a_dropper(h, tier, front);
+                let mut boxes = vec![DROPPER];
+                if by_a_hopper {
+                    h.place(DROPPER - IVec3::Y, "minecraft:hopper", &[]);
+                    boxes.push(DROPPER - IVec3::Y);
+                    h.tick(20);
+                    h.show();
+                } else {
+                    shoot(h);
+                    boxes.push(DROPPER + IVec3::X);
+                    h.tick(60);
+                }
+                assert_eq!(
+                    h.saved(boxes[1])
+                        .items
+                        .slots()
+                        .iter()
+                        .filter(|s| !s.is_empty())
+                        .count(),
+                    1
+                );
+                match name.as_str() {
+                    "late, twice" => {
+                        h.request(vec![take(7, inside(bundle, 0, seven), main(3, 0))]);
+                        h.request(vec![take(3, inside(bundle, 1, three), main(5, 0))]);
+                        // Each stack is there once more and no oftener.
+                        let again = h.request(vec![take(7, inside(bundle, 0, seven), main(6, 0))]);
+                        assert_ne!(again.result, Status::Success);
+                    }
+                    "late, added" => {
+                        h.request(vec![take(5, main(0, apples), inside(bundle, 1, three))]);
+                    }
+                    "late, swapped" => {
+                        h.request(vec![swap(main(0, apples), inside(bundle, 0, seven))]);
+                    }
+                    "late, dropped" => {
+                        h.request(vec![throw(7, inside(bundle, 0, seven))]);
+                    }
+                    "late, the bundle taken" => {
+                        let there = At(Name::Levelentitycontainer, None, 0, bundle);
+                        h.request(vec![take(1, there, main(4, 0))]);
+                    }
+                    name => {
+                        if name == "late, reopened" {
+                            h.close();
+                            h.show();
+                            h.open(DROPPER);
+                            h.show();
+                        }
+                        h.request(vec![take(7, inside(bundle, 0, seven), main(3, 0))]);
+                    }
+                }
+                let ours = ["minecraft:diamond", "minecraft:emerald"]
+                    .map(|item| everywhere(h, item, &boxes));
+                let expected = if tier == Tier::Vanilla { grown } else { [7, 3] };
+                assert_eq!(ours, expected, "{name}, {tier:?}");
+                if tier != Tier::Vanilla {
+                    assert_eq!(everywhere(h, "minecraft:apple", &boxes), 20, "{name}");
+                }
+                assert_eq!(everywhere(h, "minecraft:bundle", &boxes), 1, "{name}");
+                assert_ids_are_distinct(h, &name);
+                h.close();
+                clear_up(h);
+            }
+        }
     });
 }

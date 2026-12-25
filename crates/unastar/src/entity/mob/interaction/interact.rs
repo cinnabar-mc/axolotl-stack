@@ -49,7 +49,7 @@ use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::mob::ai::admire;
 use crate::entity::mob::components::{
     AgeableConfig, BreedableConfig, InteractConfig, InteractParticle, Interaction, ItemMatcher,
-    RowSlot, SpawnEggInteraction,
+    RowSlot, SelfEvent, SpawnEggInteraction,
 };
 use crate::entity::mob::events::{MobFacts, held_item};
 use crate::entity::mob::life::ageing::BabyAge;
@@ -63,13 +63,14 @@ use crate::entity::mob::{
 };
 use crate::entity::player_life::pvp::CREATIVE_REACH;
 use crate::item::ItemStack;
-use crate::protection::Exploit;
+use crate::protection::{Exploit, Protection};
 use crate::registry::collision::Aabb;
 use crate::registry::tables::Tables;
 use crate::server::game::client_packets::permissions::{Ability, may};
 use crate::server::game::types::ItemRegistryResource;
 use crate::server::game::vibration::{GameEvent, Vibration, by_actor, emit};
 use crate::server::game::{send_slot, world_stack};
+use crate::world::ecs::{ChunkManager, ChunkStateFlags, world_to_chunk_coords};
 
 /// A player uses their held item on `target`. Spectators and dead players
 /// use nothing.
@@ -726,19 +727,20 @@ fn finish_row(world: &mut World, target: Entity, row: &Interaction, player: Opti
         });
     }
     if let Some(event) = &row.on_interact {
-        let handle = world
-            .get::<MobKind>(target)
-            .and_then(|kind| kind.0.events.event(&event.0));
-        match handle {
-            Some(handle) => {
-                if let Err(error) =
-                    crate::entity::mob::events::fire_event(world, target, &handle, player)
-                {
-                    warn!(event = %event.0, %error, "interaction event failed");
-                }
-            }
-            None => warn!(event = %event.0, "interaction event is not defined"),
-        }
+        run_event(world, target, event, player);
+    }
+}
+
+fn run_event(world: &mut World, target: Entity, event: &SelfEvent, player: Option<Entity>) {
+    let handle = world
+        .get::<MobKind>(target)
+        .and_then(|kind| kind.0.events.event(&event.0));
+    let Some(handle) = handle else {
+        warn!(event = %event.0, "interaction event is not defined");
+        return;
+    };
+    if let Err(error) = crate::entity::mob::events::fire_event(world, target, &handle, player) {
+        warn!(event = %event.0, %error, "interaction event failed");
     }
 }
 
@@ -763,6 +765,39 @@ impl FilterContext for Dispensed<'_> {
                 Some(Fact::Matches(hand && matches))
             }
             _ => None,
+        }
+    }
+}
+
+/// What a mob that was sheared while its chunk does not tick has yet to become: with
+/// `border_shearing` open it gives its loot at once, as often as it is sheared, and its
+/// event runs when the chunk ticks again (BDS 1.26.51, `technical/border_shears.json`).
+#[derive(Component, Debug, Clone)]
+pub struct ShearedAsleep(SelfEvent);
+
+/// Whether the chunk `mob` stands in ticks.
+fn is_awake(world: &World, mob: Entity) -> bool {
+    let chunk = world.get::<Position>(mob).and_then(|position| {
+        let (x, z) =
+            world_to_chunk_coords(position.0.x.floor() as i32, position.0.z.floor() as i32);
+        world.get_resource::<ChunkManager>()?.get_by_coords(x, z)
+    });
+    chunk
+        .and_then(|chunk| world.get::<ChunkStateFlags>(chunk))
+        .is_none_or(ChunkStateFlags::is_ticking)
+}
+
+/// System (exclusive): what was sheared in a chunk that did not tick is so once it does.
+pub fn wake_sheared(world: &mut World, mut asleep: Local<Vec<Entity>>) {
+    asleep.clear();
+    let mut query = world.query_filtered::<Entity, With<ShearedAsleep>>();
+    asleep.extend(query.iter(world));
+    for mob in asleep.drain(..) {
+        if !is_awake(world, mob) {
+            continue;
+        }
+        if let Some(ShearedAsleep(event)) = world.entity_mut(mob).take::<ShearedAsleep>() {
+            run_event(world, mob, &event, None);
         }
     }
 }
@@ -814,7 +849,20 @@ pub(crate) fn shear_dispensed(world: &mut World, cell: Aabb, shears: &ItemStack)
             continue;
         };
         world.entity_mut(mob).insert(InteractedAt(now));
-        finish_row(world, mob, row, None);
+        if let Some(event) = &row.on_interact
+            && Protection::of(world).allows(Exploit::BorderShearing)
+            && !is_awake(world, mob)
+        {
+            world.entity_mut(mob).insert(ShearedAsleep(event.clone()));
+            let loot_alone = Interaction {
+                on_interact: None,
+                cooldown_ticks: 0,
+                ..row.clone()
+            };
+            finish_row(world, mob, &loot_alone, None);
+        } else {
+            finish_row(world, mob, row, None);
+        }
         mark_exchanged(world, mob);
         return true;
     }

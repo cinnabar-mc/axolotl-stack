@@ -25,6 +25,7 @@ use rand::Rng;
 
 mod acts;
 
+use super::super::RequestIdAssignments;
 use super::super::item_use::fish_bucket;
 use super::super::items::world_stack;
 use super::super::liquids::Poured;
@@ -46,6 +47,8 @@ use crate::entity::projectile::{gaussian, launch_dispensed};
 use crate::entity::systems::BlockSource;
 use crate::entity::vehicle;
 use crate::item::ItemStack;
+use crate::item::bundle::is_bundle;
+use crate::protection::{Exploit, Protection};
 use crate::registry::block::{BlockId, LiquidKind, StateValue};
 use crate::registry::collision::Aabb;
 use crate::world::block_entity::BlockEntity;
@@ -251,9 +254,16 @@ fn fire(world: &mut World, pos: IVec3) {
         return;
     };
     if kind == ContainerKind::Dropper {
-        match feed(world, &shot, &stack) {
+        // What goes on is the bundle itself; what stays with those who look into it, if
+        // anything does, has its old number.
+        let passed = if is_bundle(&stack) {
+            stack.clone().with_net_id(0)
+        } else {
+            stack.clone()
+        };
+        match feed(world, &shot, &passed) {
             Some(false) => return,
-            Some(true) => {}
+            Some(true) => leave_bundle(world, &shot, &stack),
             None => pop(world, &shot, &stack),
         }
         let _ = slots.set_item(slot, stack.grow(-1).into_slot());
@@ -288,6 +298,20 @@ fn fire(world: &mut World, pos: IVec3) {
     }
     store_view(world, pos, &slots);
     refresh_viewers(world, pos, None);
+}
+
+/// A dropper passed `stack` into the container in front. With the duplication of BDS's
+/// open, players who were looking into that bundle can go on taking from it.
+fn leave_bundle(world: &mut World, shot: &Shot, stack: &ItemStack) {
+    if !is_bundle(stack)
+        || kind_at(world, shot.front).is_none()
+        || !Protection::of(world).allows(Exploit::BundleDropperDuplication)
+    {
+        return;
+    }
+    for mut ids in world.query::<&mut RequestIdAssignments>().iter_mut(world) {
+        ids.bundles.leave(stack);
+    }
 }
 
 pub(super) fn smoke(world: &World, shot: &Shot) {

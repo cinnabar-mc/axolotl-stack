@@ -16,6 +16,9 @@ pub enum Store {
     /// The open container block's slots (both halves of a double chest, or
     /// the player's ender chest), or the open mount's.
     Block,
+    /// The bundles that were passed on while the player looked into them
+    /// (`ShownBundles::leave`). No client names these slots, only what is inside.
+    Left,
     /// The slots in the bundle with this stack network ID.
     Bundle(i32),
 }

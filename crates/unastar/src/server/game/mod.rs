@@ -1422,6 +1422,7 @@ impl GameServer {
                 crate::entity::mob::life::sensors::tick_timers,
                 crate::entity::mob::life::scheduler::tick_schedulers,
                 crate::entity::mob::life::attack_cooldown::tick_attack_cooldowns,
+                crate::entity::mob::interaction::interact::wake_sheared,
                 crate::entity::mob::life::drying::tick_drying,
                 crate::entity::mob::interaction::bribe::tick_bribes,
                 crate::entity::mob::life::celebrate::tick_celebrations,
