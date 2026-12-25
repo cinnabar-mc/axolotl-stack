@@ -317,7 +317,7 @@ mod tests {
     use crate::entity::systems::tick_physics;
     use crate::registry::{BlockRegistry, ItemRegistry};
     use crate::server::game::blocks::set_block;
-    use crate::server::game::types::ItemRegistryResource;
+    use crate::server::game::types::{ItemRegistryResource, ServerConfigResource};
     use crate::world::chunk::blocks;
     use crate::world::ecs::{BlockBroadcastEvent, ChunkData, ChunkManager, ChunkPosition};
     use std::sync::Arc;
@@ -334,6 +334,7 @@ mod tests {
         let mut items = ItemRegistry::new();
         items.load_vanilla();
         world.insert_resource(ItemRegistryResource(Arc::new(items)));
+        world.insert_resource(ServerConfigResource(Default::default()));
         world.insert_resource(TickCounter::default());
         world.insert_resource(bevy_ecs::message::Messages::<BlockBroadcastEvent>::default());
         let mut chunk = crate::world::chunk::Chunk::new(0, 0);

@@ -177,7 +177,12 @@ fn what_touches_a_portal_goes_when_the_other_side_has_one() {
             };
             if came.insert(kind.clone()) {
                 let feet = actor.get::<Position>().unwrap().0;
-                assert!(feet.distance(INSIDE_THERE) < 1e-9, "{kind} at {feet}");
+                // The TNT was lit half a block beside the others, and hops a little.
+                let (there, off) = match kind.as_str() {
+                    "minecraft:tnt" => (INSIDE_THERE - DVec3::X * 0.5, 0.05),
+                    _ => (INSIDE_THERE, 1e-9),
+                };
+                assert!(feet.distance(there) < off, "{kind} at {feet}");
             }
         }
     }
