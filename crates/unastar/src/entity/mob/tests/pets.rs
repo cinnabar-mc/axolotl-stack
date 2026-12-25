@@ -586,7 +586,7 @@ fn a_wild_wolf_hunts_sheep_and_not_cows() {
                 .get::<crate::entity::mob::state::Dead>(sheep)
                 .is_some()
     });
-    let health = *a.world().get::<Health>(cow).unwrap();
+    let health = a.world().get::<Health>(cow).unwrap();
     assert_eq!(health.current, health.max);
 }
 
@@ -875,7 +875,7 @@ fn a_saved_pet_keeps_its_owner_collar_and_pose() {
     let world = a.world();
     assert!(pets::owns(world, player, restored));
     assert_eq!(color_of(world, restored), Some(11));
-    let health = *world.get::<Health>(restored).unwrap();
+    let health = world.get::<Health>(restored).unwrap();
     assert_eq!((health.current, health.max), (23.0, 40.0));
     a.ticks(2);
     assert_eq!(owner_data(&mut a, restored), 1);
