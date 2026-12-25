@@ -1808,6 +1808,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a map the player neither carries nor sees in a frame gets no answer: `MapInfoRequestPacket`
 - a mob's hit, and a shot, name the attacker's type before the push, as a player's melee hit does (Mojang's protocol docs; only melee hits of players are measured): `SetLastHurtByPacket`
 - a player in send range but 128 blocks above or below is moved by the server (recorded: 361 blocks above): `LocatorBarPacket`
+- a player is in a structure while its feet are in one of its pieces, and is told the generator's name for it (minecraft:fortress): `CurrentStructureFeaturePacket`
 - a player that is not sent the boss as an actor gets no bar: `BossEventPacket`
 - a player waits 200 ticks at most: `TickingAreasLoadStatusPacket`
 - a player's armour is sent whole after AddPlayer when it wears any, and on every change: `MobArmorEquipmentPacket`

@@ -22,7 +22,7 @@ use super::cache::ShardedCache;
 use super::morton;
 use super::provider::{ChunkColumn, StorageError, StorageResult, StoredActor, WorldProvider};
 use crate::world::block_entity::BlockEntity;
-use crate::world::{Chunk, ChunkPos};
+use crate::world::{Chunk, ChunkPos, known_structures};
 
 /// Magic bytes at start of each chunk entry.
 const MAGIC: &[u8; 4] = b"BLAZ";
@@ -39,16 +39,20 @@ const INDEX_ENTRY_LEN: usize = 20;
 /// write.
 const MAX_UNFINISHED_ENTRY: u64 = 64 << 20;
 
+/// Version 5 appends the length and the record of the structures that reach into
+/// the chunk (`world::known_structures`), length 0 when they are not known.
 /// Version 4 appends the chunk's actors: count, then per actor its unique ID,
 /// NBT length and fixed-LE actor NBT.
 /// Version 3 appends length-prefixed concatenated fixed-LE block-entity NBT.
 /// Version 2 stores Data3D biomes; version 1's network biomes are skipped.
-const FORMAT_VERSION: u8 = 4;
+const FORMAT_VERSION: u8 = 5;
 
 /// First format version carrying block entities.
 const BLOCK_ENTITIES_VERSION: u8 = 3;
 /// First format version carrying actors.
 const ACTORS_VERSION: u8 = 4;
+/// First format version carrying structures.
+const STRUCTURES_VERSION: u8 = 5;
 
 /// First format version whose biome field is a Data3D value.
 const DATA3D_BIOMES_VERSION: u8 = 2;
@@ -638,6 +642,14 @@ impl BlazeDBProvider {
             out.extend_from_slice(&actor.nbt);
         }
 
+        let structures = col
+            .chunk
+            .known_structures()
+            .map(known_structures::encode)
+            .unwrap_or_default();
+        out.extend_from_slice(&(structures.len() as u32).to_le_bytes());
+        out.extend_from_slice(&structures);
+
         Ok(out)
     }
 
@@ -755,6 +767,19 @@ impl BlazeDBProvider {
                     nbt: nbt.to_vec(),
                 });
                 cursor += len;
+            }
+        }
+        if version >= STRUCTURES_VERSION {
+            let truncated = || StorageError::Deserialization("Truncated structure data".into());
+            let len = data.get(cursor..cursor + 4).ok_or_else(truncated)?;
+            let len = u32::from_le_bytes(len.try_into().unwrap()) as usize;
+            cursor += 4;
+            let end = cursor.checked_add(len).ok_or_else(truncated)?;
+            let record = data.get(cursor..end).ok_or_else(truncated)?;
+            cursor = end;
+            // One that is unknown or unreadable is asked of the generator again.
+            if let Some(known) = known_structures::decode(ChunkPos::new(x, z), record) {
+                column.chunk.set_known_structures(known);
             }
         }
         if cursor != data.len() {
@@ -1186,6 +1211,27 @@ mod tests {
             assert!(BlazeDBProvider::deserialize_chunk(0, 0, version, &valid[..len]).is_err());
         }
         assert!(BlazeDBProvider::deserialize_chunk(0, 0, FORMAT_VERSION + 1, &valid).is_err());
+    }
+
+    /// What a chunk knows of its structures is kept, and so is that it knows
+    /// nothing; an entry of version 4 has none.
+    #[test]
+    fn structures_round_trip_inside_the_chunk_entry() {
+        let pos = ChunkPos::new(4, -1);
+        let mut column = test_column(pos);
+        let load = |column: &ChunkColumn| {
+            let data = BlazeDBProvider::serialize_chunk(column).expect("serialize");
+            BlazeDBProvider::deserialize_chunk(4, -1, FORMAT_VERSION, &data).expect("version 5")
+        };
+        assert_eq!(load(&column).chunk.known_structures(), None);
+        for known in [Vec::new(), known_structures::tests::reaching(pos)] {
+            column.chunk.set_known_structures(known.clone().into());
+            assert_eq!(load(&column).chunk.known_structures(), Some(&known[..]));
+        }
+        let data = BlazeDBProvider::serialize_chunk(&test_column(pos)).expect("serialize");
+        let older = &data[..data.len() - 4];
+        let loaded = BlazeDBProvider::deserialize_chunk(4, -1, ACTORS_VERSION, older).unwrap();
+        assert_eq!(loaded.chunk.known_structures(), None);
     }
 
     #[test]

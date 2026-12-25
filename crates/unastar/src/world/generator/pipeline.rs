@@ -18,6 +18,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use super::proto::{NativeBiome, ProtoChunk};
 use super::region::{DecorationRegion, DecorationWrites, SLOT_OFFSETS};
 use crate::world::chunk::Chunk;
+use crate::world::known_structures::KnownStructure;
 use crate::world::{ChunkPos, WorldBounds};
 
 mod native;
@@ -86,6 +87,14 @@ pub trait Generator: Send + Sync + 'static {
     /// searched.
     fn finder(&self) -> Option<&dyn super::Finder> {
         None
+    }
+
+    /// The structures that reach into a chunk, from the seed alone; none by
+    /// default. For a chunk this generator has just made it is a look at what it
+    /// knows already, for another it may read the biomes of many chunks: not for
+    /// the tick.
+    fn structures_in(&self, _pos: ChunkPos) -> Vec<KnownStructure> {
+        Vec::new()
     }
 }
 
@@ -238,6 +247,7 @@ impl ChunkPipeline {
     pub fn generate(&self, pos: ChunkPos) -> std::io::Result<Chunk> {
         let mut chunk = self.generate_native(pos);
         chunk.convert_to_bedrock()?;
+        chunk.set_known_structures(self.generator.structures_in(pos).into());
         Ok(chunk)
     }
 
@@ -317,6 +327,14 @@ impl ChunkPipeline {
         self.generate(pos)
     }
 
+    /// Tells a chunk that was saved without them which structures reach into it.
+    pub fn complete(&self, bounds: WorldBounds, chunk: &mut Chunk) {
+        let pos = ChunkPos::new(chunk.x, chunk.z);
+        if chunk.known_structures().is_none() && bounds.contains(pos) {
+            chunk.set_known_structures(self.generator.structures_in(pos).into());
+        }
+    }
+
     /// World spawn chosen by the generator over this pipeline's finished chunks, with no
     /// bounds.
     pub fn find_spawn(&self) -> SpawnPoint {
@@ -344,6 +362,42 @@ impl ChunkPipeline {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Every chunk a start reaches into knows it, with its box, and so does one
+    /// that was saved without the record; a chunk outside the world is not asked.
+    #[test]
+    fn a_chunk_knows_the_structures_that_reach_into_it() {
+        use crate::world::generator::JavaGenerator;
+        let java = JavaGenerator::new(12345);
+        let pipeline = ChunkPipeline::new(Arc::new(JavaGenerator::new(12345)));
+        let mut found = 0;
+        for x in 0..24 {
+            for z in 0..24 {
+                for start in java.structure_starts(x, z).iter() {
+                    let first = start.pieces[0].bbox();
+                    let at = ChunkPos::new(first.min_x >> 4, first.min_z >> 4);
+                    let mut chunk = Chunk::new(at.x, at.z);
+                    pipeline.complete(WorldBounds::Infinite, &mut chunk);
+                    let inside = glam::IVec3::new(first.min_x, first.min_y, first.min_z);
+                    let known = chunk.known_structures().unwrap();
+                    let known = known
+                        .iter()
+                        .find(|known| {
+                            *known.name == *start.def().name && known.has_piece_at(inside)
+                        })
+                        .expect("the start");
+                    assert_eq!(known.bounds.min.x, start.bbox.min_x);
+                    assert_eq!(known.bounds.max.z, start.bbox.max_z);
+                    found += 1;
+                }
+            }
+        }
+        assert!(found > 3, "{found} starts");
+        let mut nowhere = Chunk::new(1 << 20, 0);
+        let bounds = WorldBounds::Radius { radius_chunks: 4 };
+        pipeline.complete(bounds, &mut nowhere);
+        assert_eq!(nowhere.known_structures(), None);
+    }
     use crate::world::chunk::blocks;
     use crate::world::generator::region::{HeightmapKind, WorldGenRegion};
     use std::sync::LazyLock;
