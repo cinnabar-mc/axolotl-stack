@@ -517,7 +517,7 @@ def strolls() -> None:
                 continue
             kind, pen = name.rsplit(' ', 1)
             if pen.startswith('hills'):
-                jumps.setdefault(kind, []).extend(tuple(value) for _, what, value in rows if what == 'jump')
+                jumps.setdefault(kind, []).extend(tuple(value) for _, what, value in rows if what == 'jump' and value[0] != 0.4)  # 0.4 is the lift of a blow
             else:
                 pens.setdefault(kind, []).append([value for _, what, value in rows if what == 'walk'])
     table = {}

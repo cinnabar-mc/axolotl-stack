@@ -7559,6 +7559,29 @@
     }
    ]
   },
+  "mob_looks": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "mobs/looks.json",
+     "rows": 69,
+     "sha256": "90d316427a72c46279ca002978b185a34595608c2151357506b358610cc1666c"
+    }
+   ],
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at e6b8b86d34233904974521d71e47006751c2d95a",
+   "method": "four of each mob a run, four runs, in pens of three by three around a player, read from what its client is told of their heads: 600 ticks with the player in creative mode (`seen`), 600 with it a spectator (`alone`); mean, standard deviation and count of the share of the time the head points at the player (within 5 degrees), of the times it turned to it and of its turns elsewhere on the spot after ten ticks of rest, both in 600 ticks",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "looks-20261225T181123Z",
+     "items": 69
+    },
+    {
+     "dir": "looks-20261225T181659Z",
+     "items": 69
+    }
+   ]
+  },
   "mob_pushes": {
    "bds_version": "1.26.51",
    "files": [
@@ -7620,10 +7643,10 @@
     {
      "path": "mobs/strolls.json",
      "rows": 63,
-     "sha256": "3950d9e0084fd607dc85767b44168bdb07f64234baf9bd3f6f8c62bfdfb29c67"
+     "sha256": "48591a12cf64ff97a46b4101929011c18e45f3fd5a1e885ed8dca155ae6b806c"
     }
    ],
-   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at 48b8b758615616a8de17419e0c0dd928f56ea816",
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at e6b8b86d34233904974521d71e47006751c2d95a",
    "method": "eight of each mob a run, each alone for 1,200 ticks in a pen of 14 by 14 at night; mean, standard deviation and count: walks a pen (more than four ticks long, three ticks of rest end one), ticks walked a pen, ticks and straight blocks of a walk, the step most ticks of most walks have; `jump` from two more pens with stones a block high: rise in the first tick, in the second and in all of its commonest jump, how often, and all jumps",
    "source": "bds_sweep",
    "sweeps": [
