@@ -19,10 +19,11 @@
 //!
 //! A cactus, a burning campfire and magma under its feet hurt a mob as they
 //! hurt a player (`player_life::{hazards, environment}`), every tick under the
-//! hurt timer. What is immune to fire is spared by magma but not by campfires,
-//! as BDS's `/damage` has it (`mob::constants::FIRE_IMMUNE_CAUSES`). A wither
-//! rose withers it, not on peaceful. That the blocks do this to a mob, and how
-//! much, is not measured.
+//! hurt timer. A campfire hurts it as fire does, so what is immune to fire is
+//! spared by both kinds, although `/damage` with their own causes hurts it
+//! (`mob::constants::FIRE_IMMUNE_CAUSES`). A wither rose withers it, not on
+//! peaceful. Each mob in each of them on BDS 1.26.51:
+//! `unastar-data/data/measured/mobs/surroundings.json`.
 
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
@@ -130,7 +131,8 @@ fn on_magma(world: &World, feet: DVec3) -> bool {
         .is_some_and(|state| world.registry().is(state, BlockId::MAGMA))
 }
 
-/// The damage of the burning campfires a body is in, the strongest first.
+/// The damage of the burning campfires a body is in, the strongest first, as
+/// fire: BDS names no other cause for a mob.
 fn campfires(contact: &BlockContact) -> impl Iterator<Item = (f32, ActorDamageCause)> {
     let BlockContact {
         campfire,
@@ -144,7 +146,7 @@ fn campfires(contact: &BlockContact) -> impl Iterator<Item = (f32, ActorDamageCa
             BlockId::SOUL_CAMPFIRE => soul_campfire,
             _ => campfire,
         })
-        .map(|&(_, damage, cause)| (damage, cause))
+        .map(|&(_, damage, _)| (damage, ActorDamageCause::Fire))
 }
 
 type Exposure = (

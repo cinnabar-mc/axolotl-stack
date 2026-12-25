@@ -1468,9 +1468,9 @@ pub const FREEZE_VULNERABLE_FACTOR: f32 = 5.0;
 pub const FREEZE_PROOF_ARMOUR_TAG: &str = "minecraft:leather_tier";
 
 /// Damage of a tick in a block a mob cannot breathe in, under the hurt
-/// timer (so every 10 ticks); provisional: Minecraft Wiki "Damage" (1 every
-/// half second, from the first tick).
-pub const SUFFOCATION_DAMAGE: f32 = 1.0;
+/// timer (so every 10 ticks), from the first tick on (BDS 1.26.51,
+/// `unastar-data/data/measured/mobs/breath.json`).
+pub const SUFFOCATION_DAMAGE: f32 = 2.0;
 
 /// Damage of a tick moving inside a grown sweet berry bush, under the hurt
 /// timer; provisional: Minecraft Wiki "Damage" (1 every half second).

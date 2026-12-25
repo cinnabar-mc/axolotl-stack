@@ -30,11 +30,17 @@ KEEP_S2C = {
     'RespawnPacket', 'TextPacket', 'AddActorPacket', 'ContainerOpenPacket', 'MovePlayerPacket',
     'CommandOutputPacket',
 }
+# Kept too in the cases of batch 8 (`ORDERED` and the steps in `pvp_race_scripts.py`).
+ORDERED = {'switch-attack', 'switch-attack-cow', 'switch-use', 'switch-place', 'switch-break', 'switch-stack', 'command-after-input', 'silent', 'step', 'step-cow'}
+KEEP_ORDERED = KEEP_S2C | {'MobEquipmentPacket', 'UpdateBlockPacket', 'AddItemActorPacket', 'ItemStackResponsePacket', 'InventorySlotPacket'}
 WINDOW = (-3, 15)
 # Cases kept as their header only (outcome distributions): no replay needs the packets.
 HEADER_ONLY = {'reach-sweep'}
+# Variants whose race began before the lead-in.
+HEADER_ONLY_VARIANTS = {'11x40'}
 # Cases whose trials set up state earlier than three ticks before the race.
-LEAD_IN = {'crit': 12, 'kill': 21, 'both-low': 21, 'lag': 13, 'sprint': 3, 'model': 21,
+LEAD_IN = {'silent': 125, **dict.fromkeys(['switch-attack', 'switch-attack-cow', 'switch-use', 'switch-place', 'switch-break', 'switch-stack', 'command-after-input', 'step-cow'], 21),
+           'crit': 12, 'kill': 21, 'both-low': 21, 'lag': 13, 'sprint': 3, 'model': 21,
            'model-strict': 21, 'follow-up': 21, 'two-attackers': 21}
 # Before this tick only the set-up (commands and other non-input packets) is kept,
 # except where a test counts the inputs of the lead-in.
@@ -45,12 +51,14 @@ INPUTS_FROM = {'crit': -12}
 OWN_ONLY = {'CorrectPlayerMovePredictionPacket', 'ContainerOpenPacket', 'RespawnPacket'}
 
 
-def kept(record, runtime_ids) -> bool:
+def kept(record, case) -> bool:
     name, who = record['name'], record['player']
     if record['dir'] == 'c2s':
         return True
-    if name not in KEEP_S2C:
+    if name not in (KEEP_ORDERED if case in ORDERED else KEEP_S2C):
         return False
+    if name in ('InventorySlotPacket', 'ItemStackResponsePacket'):
+        return who == 'A'
     if name in OWN_ONLY:
         return True
     if name == 'MovePlayerPacket':
@@ -62,6 +70,9 @@ def kept(record, runtime_ids) -> bool:
 def cut(case: str, capture: Path, out: Path) -> int:
     events = capture / 'events.jsonl'
     trials = summary.parse(events)
+    if case in ORDERED:
+        # Such a capture holds several cases.
+        trials = [trial for trial in trials if trial['case'] == case]
     groups: dict[str, list] = {}
     for trial in trials:
         groups.setdefault(trial['variant'], []).append(trial)
@@ -96,7 +107,7 @@ def cut(case: str, capture: Path, out: Path) -> int:
             runtime_ids[who] = int(rid)
             continue
         fields = dict(part.split('=', 1) for part in mark.split())
-        if first_trial.get(fields['variant']) == int(fields['trial']):
+        if (case not in ORDERED or fields['case'] == case) and first_trial.get(fields['variant']) == int(fields['trial']) and fields['variant'] not in HEADER_ONLY_VARIANTS:
             races.append((record['tick'], fields['variant'], int(fields['trial'])))
     lead = LEAD_IN.get(case, -WINDOW[0])
     rows = []
@@ -110,7 +121,7 @@ def cut(case: str, capture: Path, out: Path) -> int:
             continue
         race, variant, trial = owner
         rel = record['tick'] - race
-        if not kept(record, runtime_ids):
+        if not kept(record, case):
             continue
         if (record['dir'] == 'c2s' and record['name'] == 'PlayerAuthInputPacket'
                 and rel < INPUTS_FROM.get(case, WINDOW[0])):

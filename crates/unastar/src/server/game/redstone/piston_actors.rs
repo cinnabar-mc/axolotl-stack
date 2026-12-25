@@ -23,6 +23,10 @@
 //!   they were), and the second tick's push sends it out of the landed block.
 //!
 //! Several pushers moving one actor: it takes the farthest push.
+//!
+//! A slime block that lands in an actor also flings it: it leaves with a speed
+//! of 1 along the move ([`flung`], `data/measured/mobs/pushed.json`), and
+//! alone moves a vex, which no head does.
 
 use glam::{DVec3, IVec3};
 
@@ -43,6 +47,8 @@ pub(crate) struct ActorPush {
     pub carriers: Vec<Aabb>,
     pub carry: f64,
     pub carry_once: bool,
+    /// The slime blocks among the pushers, as they land.
+    pub flingers: Vec<Aabb>,
 }
 
 /// One piston move as actors feel it.
@@ -55,6 +61,8 @@ pub(crate) struct Motion {
     pub head: Option<IVec3>,
     /// Where the moved blocks land.
     pub blocks: Vec<IVec3>,
+    /// Where the slime blocks among them land.
+    pub slime: Vec<IVec3>,
 }
 
 /// The box of a block landing at `dest` moving along `dir`, `progress` of
@@ -119,6 +127,14 @@ impl Motion {
             carriers,
             carry,
             carry_once: !first,
+            flingers: if first {
+                Vec::new()
+            } else {
+                self.slime
+                    .iter()
+                    .map(|at| moving_box(*at, self.dir, 1.0))
+                    .collect()
+            },
         })
     }
 }
@@ -177,4 +193,13 @@ pub(crate) fn moved(actor: &Aabb, pushes: &[ActorPush]) -> DVec3 {
     pushes.iter().fold(DVec3::ZERO, |total, push| {
         total + displacement(&actor.offset(total), push)
     })
+}
+
+/// The way a slime block of `pushes` flings an actor with box `actor`, if one
+/// lands in it.
+pub(crate) fn flung(actor: &Aabb, pushes: &[ActorPush]) -> Option<IVec3> {
+    pushes
+        .iter()
+        .find(|push| push.flingers.iter().any(|slime| overlaps(actor, slime)))
+        .map(|push| push.dir)
 }

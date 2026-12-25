@@ -6,10 +6,10 @@
 //! - Every tick, a plate an actor's box touches (the plate's area: the
 //!   block less a sixteenth on each side, a quarter high) reads what is on
 //!   it: wooden plates count every actor, stone and polished blackstone
-//!   plates only living ones (measured: not items; that arrows, minecarts and
-//!   boats do not press them either follows public references), weighted plates every actor (a stack of
+//!   plates only living ones and armor stands, weighted plates every actor (a stack of
 //!   items is one actor; light: 1 per actor up to 15, heavy: 1 per 10
-//!   actors, rounded up). An unpressed plate presses at once; a pressed
+//!   actors, rounded up). An experience orb presses string and no plate at all
+//!   (each kind of actor: `data/measured/mobs/pushed.json`). An unpressed plate presses at once; a pressed
 //!   weighted plate follows its count at once while actors touch it.
 //! - A pressed plate checks itself every 20 ticks (wooden and stone) or 10
 //!   ticks (weighted) from when it was pressed, and releases when nothing
@@ -146,6 +146,8 @@ pub(crate) struct Presser {
     pub aabb: Aabb,
     pub lifeless: bool,
     pub cart: bool,
+    /// An experience orb, which only string feels.
+    pub orb: bool,
 }
 
 /// The area of the `kind` plate (or string) at `pos` actors press.
@@ -181,6 +183,7 @@ pub(crate) fn reading(kind: PlateKind, pos: IVec3, pressers: &[Presser]) -> u8 {
     let on: Vec<&Presser> = pressers
         .iter()
         .filter(|presser| touches(&presser.aabb, &area))
+        .filter(|presser| !presser.orb || !kind.is_plate())
         .collect();
     let count = |test: fn(&Presser) -> bool| on.iter().filter(|presser| test(presser)).count();
     kind.signal(
