@@ -15,8 +15,8 @@ use bds_sweep::scenario::{
     Corpus, DenseVelocities, DenseVelocity, HarnessCheck, HarnessRuns, Scenario, ScenarioTrace,
     TickState, Traces, simulate,
 };
-use unastar_rules::movement::authority::{self, Authority, Verdict};
-use unastar_rules::movement::{NETWORK_OFFSET, Unconfirmed, rest, step};
+use unastar_rules::movement::authority::{self, Authority, Reported, Verdict};
+use unastar_rules::movement::{NETWORK_OFFSET, rest, step};
 
 /// Scenarios unastar does not simulate like BDS yet: the first tick that
 /// differs, and why.
@@ -130,6 +130,147 @@ fn unastar_moves_like_bds_in_every_scenario() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
+/// The measured scenarios (`corpus-measure.json`) unastar does not move like
+/// BDS in yet, by the rule it is missing: a scenario's name, or with a `_` at
+/// the end what several names begin with.
+const MEASURED_GAPS: &[(&str, &[&str])] = &[
+    (
+        "BDS starts a sprint by the client's `Sprinting` flag, not by the held key, and the scenario gives the simulation the key alone",
+        &[
+            "diagonal_key_",
+            "share_start_key_",
+            "sprint_by_sprinting",
+            "sprint_never_",
+        ],
+    ),
+    (
+        "BDS moves a player by the analog move vector or the direction keys, and the scenario gives the simulation the move vector",
+        &[
+            "share_start_claimed_move_",
+            "share_keep_move_",
+            "share_start_claimed_analog_",
+            "share_keep_analog_",
+            "vector_only_analog",
+            "vector_only_analog_claimed",
+            "vector_analog_",
+            "key_up_",
+            "key_left_no_",
+            "move_",
+        ],
+    ),
+    (
+        "the jump key lifts a swimmer instead of steering it, and the sneak key does not end the swim",
+        &["swim_"],
+    ),
+    (
+        "the look two inputs earlier decides whether a swimmer holds at the surface, stops or swims again, and a dive from there starts at once",
+        &[
+            "surface_breach_d3_",
+            "surface_breach_d4_then_pm70",
+            "surface_edge_p20x20_p60x2",
+            "surface_edge_p20x21_",
+            "surface_edge_p25x16_",
+            "surface_edge_p25x18_",
+            "surface_edge_p34_5",
+            "surface_edge_p34_75",
+            "surface_edge_p35",
+            "surface_edge_p60x9_",
+            "surface_edge_p75x7_",
+            "surface_hold_knocked",
+            "surface_hold_then_p30",
+            "surface_hold_then_p45",
+            "surface_hold_then_p75",
+            "surface_hold_then_pm80",
+            "surface_hold_then_pm90",
+            "surface_look_b20_p60_at0",
+            "surface_look_b20_p60_at1",
+            "surface_look_b20_p60_at12",
+            "surface_look_b20_p60_at2",
+            "surface_look_b20_p60_at23",
+            "surface_look_b40_",
+            "surface_look_s3277",
+            "surface_look_s3278",
+            "surface_look_s3279",
+            "surface_look_s328",
+            "surface_look_s329",
+            "surface_look_s330",
+            "surface_look_s331",
+            "surface_look_s332",
+        ],
+    ),
+    (
+        "slime under water still bounces",
+        &["column_launch_", "fall_slime_under_water_2"],
+    ),
+    (
+        "a sign or an open fence gate stops a current's pull towards the water under it",
+        &[
+            "current_drop_gate",
+            "current_drop_gate_",
+            "current_drop_sign",
+            "current_drop_sign_last",
+        ],
+    ),
+    (
+        "a crawling player moves 0.0648 a tick and stands up by a rule of its own",
+        &[
+            "crawl_exit_",
+            "crawl_jump",
+            "crawl_sprint_",
+            "crawl_under_",
+            "crawl_walk_out",
+            "tunnel_",
+        ],
+    ),
+    (
+        "falling water beside a wall and flowing lava push",
+        &["falling_", "lava_"],
+    ),
+];
+
+/// Every measured scenario moves as on BDS, bit for bit, and a player moving
+/// so is not corrected, but for those in [`MEASURED_GAPS`], which must still
+/// differ.
+#[test]
+fn unastar_moves_like_bds_in_the_measured_scenarios() {
+    let corpus = Corpus::parse(include_str!(
+        "../../../tools/movement-diff/corpus-measure.json"
+    ))
+    .unwrap();
+    let bds: Traces = serde_json::from_str(include_str!(
+        "../testdata/bds-1.26.51-movement-measure.json"
+    ))
+    .unwrap();
+    let covers = |entry: &str, name: &str| {
+        name == entry || (entry.ends_with('_') && name.starts_with(entry))
+    };
+    let entries = || MEASURED_GAPS.iter().flat_map(|(_, entries)| *entries);
+    let mut failures: Vec<String> = entries()
+        .filter(|entry| !corpus.scenarios.iter().any(|s| covers(entry, &s.name)))
+        .map(|entry| format!("{entry}: no such scenario"))
+        .collect();
+    for scenario in &corpus.scenarios {
+        let name = &scenario.name;
+        let theirs = &bds.scenarios[name];
+        let difference = first_difference(&simulate(scenario).unwrap().ticks, &theirs.ticks);
+        match (difference, entries().any(|entry| covers(entry, name))) {
+            (Some(_), true) => {}
+            (Some((tick, field)), false) => {
+                failures.push(format!("{name}: {field} differs from BDS at tick {tick}"));
+            }
+            (None, true) => failures.push(format!("{name}: matches BDS now; remove its gap")),
+            (None, false) => {
+                for teleported in [false, true] {
+                    if let Some((tick, _)) = first_correction(scenario, theirs, teleported) {
+                        failures.push(format!("{name}: corrected at tick {tick}"));
+                    }
+                }
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
 /// A client that moves exactly as BDS's trace of `scenario`, judged against
 /// the server's copy as the server judges its inputs: the first input the
 /// server would correct, with how far apart the two are. `teleported` starts
@@ -163,27 +304,30 @@ fn first_correction(
             copy.gliding = true;
         }
         let start = copy;
-        let changes = step(&mut copy, &input.controls, &world);
-        let apart = [0, 1, 2].map(|axis| claim[axis] - copy.feet[axis]);
-        // The velocity the client reports: BDS's where a correction shows
-        // it, else the copy's with the two moves' difference.
+        // What the client reports beside its position: the velocity BDS
+        // corrected it to where a correction shows it, else the copy's with
+        // the two moves' difference; and the swim of the simulation.
+        let mut own = copy;
+        step(&mut own, &input.controls, &world);
         let velocity = theirs.velocity.map_or_else(
-            || [0, 1, 2].map(|axis| copy.velocity[axis] + apart[axis]),
+            || [0, 1, 2].map(|axis| own.velocity[axis] + claim[axis] - own.feet[axis]),
             |velocity| velocity.0,
         );
-        let taken = if !start.surroundings_confirmed(&world) {
-            Some(velocity)
-        } else {
-            changes.unconfirmed.and_then(|why| {
-                authority::unconfirmed(why, &start, &copy, claim, velocity[1], &world)
-            })
-        };
-        if let Some(velocity) = taken {
+        if !start.surroundings_confirmed(&world) {
+            // Trusted: the copy takes the client's state.
+            copy = own;
             copy.feet = claim;
             copy.velocity = velocity;
             authority.synced();
             continue;
         }
+        let reported = Reported {
+            height: claim[1],
+            rise: velocity[1],
+            swimming: own.swimming,
+        };
+        authority::follow(&mut copy, &input.controls, &reported, &world);
+        let apart = [0, 1, 2].map(|axis| claim[axis] - copy.feet[axis]);
         let moved = copy.feet[0] != start.feet[0] || copy.feet[2] != start.feet[2];
         let height = copy.pose().height();
         let verdict = authority.judge(&mut copy, claim, moved, |feet| {
@@ -208,7 +352,7 @@ fn only_a_swim_after_a_breach_is_unconfirmed() {
         let world = scenario.world().unwrap();
         let mut body = scenario.start_body();
         rest(&mut body, &world);
-        let mut unconfirmed = None;
+        let mut unconfirmed = false;
         for (tick, input) in (1u32..).zip(scenario.tick_inputs()) {
             if let Some(velocity) = scenario.velocity_after(tick - 1) {
                 body.velocity = velocity;
@@ -217,13 +361,13 @@ fn only_a_swim_after_a_breach_is_unconfirmed() {
                 body.gliding = true;
             }
             let changes = step(&mut body, &input.controls, &world);
-            unconfirmed = unconfirmed.or(changes.unconfirmed);
+            unconfirmed |= changes.unconfirmed.is_some();
         }
-        if let Some(why) = unconfirmed {
-            found.push((scenario.name.as_str(), why));
+        if unconfirmed {
+            found.push(scenario.name.as_str());
         }
     }
-    assert_eq!(found, [("surface_swim_d2_p70_l20", Unconfirmed::Swim)]);
+    assert_eq!(found, ["surface_swim_d2_p70_l20"]);
 }
 
 /// The server never corrects a player who moves as BDS moved it, in any

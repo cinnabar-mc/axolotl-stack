@@ -32,7 +32,9 @@ fn split_user_data(buffer: &[u8]) -> Option<(Option<tag::Compound>, &[u8])> {
     if marker != NBT_PRESENT {
         return Some((None, buffer.get(2..)?));
     }
-    if *buffer.get(2)? != NBT_VERSION {
+    // The reader below follows nested tags by recursion: a client's item could
+    // nest them until the stack ends.
+    if *buffer.get(2)? != NBT_VERSION || !super::user_data::fits(buffer, usize::MAX) {
         return None;
     }
     let mut cursor = Cursor::new(buffer.get(3..)?);
@@ -229,9 +231,65 @@ pub fn with_durability_damage(stack: &ItemStack, damage: i32) -> ItemStack {
     with_item_tag(stack, compound)
 }
 
+/// The anvil prior-work penalty (`RepairCost`), 0 when absent or negative.
+pub fn repair_cost(stack: &ItemStack) -> i32 {
+    item_tag(stack)
+        .and_then(|compound| compound.0.get("RepairCost").and_then(as_i32))
+        .map_or(0, |cost| cost.max(0))
+}
+
+/// `stack` with its `RepairCost` set to `cost`.
+pub fn with_repair_cost(stack: &ItemStack, cost: i32) -> ItemStack {
+    let mut compound = item_tag(stack).unwrap_or_default();
+    compound
+        .0
+        .insert("RepairCost".to_string(), NBTTag::Int(tag::Int(cost)));
+    with_item_tag(stack, compound)
+}
+
+/// The custom name of `stack` (`display.Name`), if it has one.
+pub fn custom_name(stack: &ItemStack) -> Option<String> {
+    let compound = item_tag(stack)?;
+    let NBTTag::Compound(display) = compound.0.get("display")? else {
+        return None;
+    };
+    match display.0.get("Name")? {
+        NBTTag::String(name) => Some(name.0.clone()),
+        _ => None,
+    }
+}
+
+/// `stack` named `name`; `None` removes its custom name, and a `display`
+/// compound left empty with it.
+pub fn with_custom_name(stack: &ItemStack, name: Option<&str>) -> ItemStack {
+    let mut compound = item_tag(stack).unwrap_or_default();
+    let mut display = match compound.0.remove("display") {
+        Some(NBTTag::Compound(display)) => display,
+        _ => tag::Compound::default(),
+    };
+    match name {
+        Some(name) => {
+            display.0.insert(
+                "Name".to_string(),
+                NBTTag::String(tag::String(name.to_owned())),
+            );
+        }
+        None => {
+            display.0.remove("Name");
+        }
+    }
+    if !display.0.is_empty() {
+        compound
+            .0
+            .insert("display".to_string(), NBTTag::Compound(display));
+    }
+    with_item_tag(stack, compound)
+}
+
 /// `stack` carrying `enchantments` as its `ench` list, in order, as
 /// `{id: short, lvl: short}` entries. Known enchantments it had are replaced;
-/// entries whose id is not a Bedrock enchantment are kept after them.
+/// entries whose id is not a Bedrock enchantment are kept after them. A list
+/// left empty is removed.
 pub fn with_enchantments<E: Into<EnchantmentInstance>>(
     stack: &ItemStack,
     enchantments: impl IntoIterator<Item = E>,
@@ -261,10 +319,14 @@ pub fn with_enchantments<E: Into<EnchantmentInstance>>(
             ))
         })
         .chain(unknown)
-        .collect();
-    compound
-        .0
-        .insert("ench".to_string(), NBTTag::List(tag::List(list)));
+        .collect::<Vec<_>>();
+    if list.is_empty() {
+        compound.0.remove("ench");
+    } else {
+        compound
+            .0
+            .insert("ench".to_string(), NBTTag::List(tag::List(list)));
+    }
     with_item_tag(stack, compound)
 }
 
@@ -296,6 +358,17 @@ mod tests {
     }
 
     #[test]
+    fn endlessly_nested_user_data_reads_as_none() {
+        let mut nested = vec![0xff, 0xff, 1, 10, 0, 0, 9, 0, 0];
+        for _ in 0..1_000_000 {
+            nested.extend([9, 1, 0, 0, 0]);
+        }
+        nested.extend([0; 14]);
+        assert!(split_user_data(&nested).is_none());
+        assert!(decode_levels(&nested).is_empty());
+    }
+
+    #[test]
     fn plain_items_have_no_enchantments_or_wear() {
         let pick = crate::item::test_support::stack("minecraft:iron_pickaxe", 1);
         assert_eq!(pick.enchantment_level(Enchantment::Efficiency), 0);
@@ -322,6 +395,24 @@ mod tests {
             &[0; 8],
             "empty can-place/destroy lists kept"
         );
+    }
+
+    #[test]
+    fn names_penalties_and_removed_enchantments_round_trip() {
+        let sword = crate::item::test_support::stack("minecraft:iron_sword", 1);
+        assert_eq!((custom_name(&sword), repair_cost(&sword)), (None, 0));
+        let named = with_repair_cost(&with_custom_name(&sword, Some("Blade")), 7);
+        assert_eq!(custom_name(&named).as_deref(), Some("Blade"));
+        assert_eq!(repair_cost(&named), 7);
+        let enchanted = with_enchantments(&named, [(Enchantment::Sharpness, 3)]);
+        assert_eq!(
+            with_enchantments(&enchanted, Vec::<EnchantmentInstance>::new()),
+            named
+        );
+        let unnamed = item_tag(&with_custom_name(&named, None)).unwrap();
+        assert_eq!(unnamed.0.keys().collect::<Vec<_>>(), ["RepairCost"]);
+        // A negative penalty can only come from edited NBT.
+        assert_eq!(repair_cost(&with_repair_cost(&sword, -5)), 0);
     }
 
     #[test]

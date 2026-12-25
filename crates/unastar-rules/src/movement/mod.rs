@@ -85,8 +85,10 @@ const SNEAK_IMPULSE: f32 = 0.3;
 /// Default `minecraft:movement`, and its sprinting value (×1.3).
 pub const WALK_SPEED: f32 = 0.1;
 pub const SPRINT_MULTIPLIER: f32 = 1.3;
-/// The forward part of the move vector a sprint needs to start.
-const SPRINT_START_FORWARD: f32 = 0.8;
+/// The forward part a sprint needs to start and to last, of the move vector
+/// brought to length 1 when it is longer ([`sprints`]): a diagonal's (BDS
+/// 1.26.51, `share_keep_*`, `share_start_*`: one `f32` step less ends it).
+const SPRINT_FORWARD: f32 = std::f32::consts::FRAC_1_SQRT_2;
 /// The largest turn a wall may give a sprinter's move, in radians.
 const SPRINT_WALL_ANGLE: f32 = std::f32::consts::FRAC_PI_4;
 /// Inputs, the first press included, in which a second forward press starts
@@ -95,9 +97,7 @@ const SPRINT_WALL_ANGLE: f32 = std::f32::consts::FRAC_PI_4;
 const SPRINT_TAP: u8 = 7;
 /// A current's push a tick ([`push_by_current`]).
 const CURRENT: f32 = 0.014;
-/// Bubble columns' pushes and their limits ([`bubble_columns`]). BDS 1.26.51
-/// was measured at the -0.3 alone: 0.7, 1.8 and -0.9 are Java's, never
-/// reached in the 8 blocks of the measured columns.
+/// Bubble columns' pushes and their limits ([`bubble_columns`]).
 const BUBBLE_UP: f32 = 0.06;
 const BUBBLE_UP_MAX: f32 = 0.7;
 const BUBBLE_UP_TOP: f32 = 0.1;
@@ -105,19 +105,15 @@ const BUBBLE_UP_TOP_MAX: f32 = 1.8;
 const BUBBLE_DOWN: f32 = 0.03;
 const BUBBLE_DOWN_MAX: f32 = 0.3;
 const BUBBLE_DOWN_TOP_MAX: f32 = 0.9;
-/// The fastest a body moved up (or down) in the BDS runs when a column's
-/// block, or its top block, pushed it. Past these no run shows the push or
-/// its limit, so the input is not judged ([`Changes::unconfirmed`]).
-const BUBBLE_UP_SEEN: f32 = 0.637_574_85;
-const BUBBLE_UP_TOP_SEEN: f32 = 0.673_758_4;
-const BUBBLE_DOWN_SEEN: f32 = 0.3;
-const BUBBLE_DOWN_TOP_SEEN: f32 = 0.275_015_98;
 /// A body standing up into blocks less deep than this on x or z is pushed
 /// out of them ([`room_to_stand`]).
 const STAND_PUSH: f32 = 0.01;
 /// Penetrations this small count as touching (BDS 1.26.51, `random_248`: a
 /// box 3e-7 into a slab's side is stopped by it; 1e-7 lets it through).
 const EPSILON: f32 = 1.0e-6;
+/// How far into a block a position a client reports may be and still count as
+/// beside it, at least ([`slack`]).
+const SLACK: f32 = 1.0e-5;
 /// Water: input acceleration, drag, sink rate, jump push.
 const WATER_SPEED: f32 = 0.02;
 const WATER_DRAG: f32 = 0.8;
@@ -130,13 +126,15 @@ const LIQUID_JUMP: f32 = 0.04;
 const SWIM_DEEP: f32 = 0.4;
 /// A swimmer whose water no longer reaches [`SWIM_DEEP`] over its feet
 /// holds at the surface while it rises slower than this, and stops swimming
-/// from it on. BDS runs show only that the bound lies between
-/// [`SURFACE_HOLD_SEEN`] and [`SURFACE_STOP_SEEN`].
+/// from it on. That is right for a steady look, which arrives there at 0.1035
+/// where BDS begins to stop it; BDS decides by the look, not the speed
+/// (`surface_look_*`). Between [`SURFACE_HOLD_SEEN`] and
+/// [`SURFACE_STOP_SEEN`] the copy therefore follows its client.
 const SURFACE_HOLD_SPEED: f32 = 0.1046;
 /// The fastest rise BDS runs show held at the surface (`water_sprint_swim`
 /// and `surface_swim_d2_p30_l16`), and the slowest they show ending the swim
 /// with the body still in the water (`surface_swim_d2_p35_l18`), to 1e-5:
-/// between them the input is not judged ([`swim_confirmed`]).
+/// between them the copy follows its client ([`swim_confirmed`]).
 const SURFACE_HOLD_SEEN: f32 = 0.096_01;
 const SURFACE_STOP_SEEN: f32 = 0.109_46;
 /// How far up, in degrees, the swimmers at the surface looked in the BDS
@@ -202,6 +200,22 @@ impl Aabb {
 
     pub fn intersects(&self, other: &Aabb) -> bool {
         (0..3).all(|axis| self.min[axis] < other.max[axis] && self.max[axis] > other.min[axis])
+    }
+
+    /// The box with its top `height` over its bottom.
+    fn with_height(mut self, height: f32) -> Self {
+        self.max[1] = self.min[1] + height;
+        self
+    }
+
+    /// Whether the box is in `block` by more than collisions bridge
+    /// ([`EPSILON`]) on every axis, so that they ignore it: worked out from the
+    /// same differences as [`Aabb::clip`]. Shrinking the box instead rounds
+    /// away an overlap of one `f32` step from 16 up.
+    fn is_in(&self, block: &Aabb) -> bool {
+        (0..3).all(|axis| {
+            self.max[axis] - block.min[axis] > EPSILON && block.max[axis] - self.min[axis] > EPSILON
+        })
     }
 
     /// The blocks the box covers, inclusive.
@@ -431,6 +445,15 @@ impl BlockKind {
         }
     }
 
+    /// The share of a fall's speed the family returns.
+    fn bounce(self) -> Option<f32> {
+        match self {
+            Self::Slime => Some(1.0),
+            Self::Bed => Some(BED_BOUNCE),
+            _ => None,
+        }
+    }
+
     /// Whether BDS runs confirmed how this family moves a player, bit for
     /// bit (the movement differential's scenarios, `tools/movement-diff`):
     /// powder snow (the freezing slowdown) is simulated but not yet BDS's.
@@ -518,6 +541,9 @@ pub struct Body {
     /// The sneak key is let go but there is no room to stand: the body keeps
     /// the sneaking box and the sneak's slow move ([`update_state`]).
     pub crouched: bool,
+    /// The body's box does not fit where it is, but a low one does: it is
+    /// simulated as low as a swimmer ([`Body::fit`]).
+    pub crawling: bool,
     /// The move vector is slowed as a sneak's this tick: sneaking, or let
     /// go of the sneak in this input ([`update_state`]).
     pub sneak_slowed: bool,
@@ -567,6 +593,7 @@ impl Body {
             sprinting: false,
             sneaking: false,
             crouched: false,
+            crawling: false,
             sneak_slowed: false,
             sprint_ready: false,
             sprint_tap: 0,
@@ -591,11 +618,11 @@ impl Body {
     /// Take the sprint state a client reports after inputs the copy did not
     /// simulate (trusted, or before a teleport): no wall holds the sprint, no
     /// double tap is pending, and the move vector of the client's last input
-    /// (`forward`) is as ready to sprint as it was.
-    pub fn resume_sprint_inputs(&mut self, forward: f32) {
+    /// (`[strafe, forward]`) is as ready to sprint as it was.
+    pub fn resume_sprint_inputs(&mut self, [strafe, forward]: [f32; 2]) {
         self.sprint_blocked = false;
         self.sprint_tap = 0;
-        self.sprint_ready = forward >= SPRINT_START_FORWARD && !self.sneaking;
+        self.sprint_ready = sprints(strafe, forward) && !self.sneaking;
     }
 
     /// `minecraft:movement` while sprinting.
@@ -615,7 +642,7 @@ impl Body {
     }
 
     pub fn pose(&self) -> Pose {
-        if self.swimming || self.gliding {
+        if self.swimming || self.gliding || self.crawling {
             Pose::Low
         } else if self.sneaking || self.crouched {
             Pose::Sneaking
@@ -648,13 +675,90 @@ impl Body {
         !blocks_in(terrain, (min, max), |block| !block.confirmed())
     }
 
-    /// The box the body would have standing up where it is, less the
-    /// collision tolerance on every side ([`EPSILON`]: `random_248`, a box
-    /// touching a top slab's side stands up).
+    /// The box the body would have standing up where it is.
     fn standing_box(&self) -> Aabb {
-        let mut bb = self.aabb();
-        bb.max[1] = bb.min[1] + Pose::Standing.height();
-        bb.inflate([-EPSILON; 3])
+        self.aabb().with_height(Pose::Standing.height())
+    }
+
+    /// Whether the box the last move left is still the body's: neither its
+    /// feet nor its pose changed since.
+    fn has_box(&self) -> bool {
+        self.swept
+            .is_some_and(|(_, feet, pose)| feet == self.feet && pose == self.pose())
+    }
+
+    /// Rebuilds the box at the feet, moved by `push`, and out of the blocks
+    /// that puts it barely in, through the face it is least deep into. A body
+    /// that was put somewhere (a client's position taken, a teleport) is in
+    /// one by up to [`slack`]; and one that changes its pose has its box
+    /// rebuilt from the rounded feet, as on BDS (`flat_sneak` and 46 others),
+    /// where a box carried far from the origin is not [`WIDTH`] wide to the
+    /// last digit any more. Collisions ignore a block the box is in
+    /// ([`Aabb::is_in`]): the body would fall through that floor or walk
+    /// through that wall. A body deeper in a block stays where it is.
+    fn rebuild_box(&mut self, terrain: &impl Terrain, push: [f32; 3]) {
+        let start = Aabb::from_feet(self.feet, WIDTH, self.pose().height()).offset(push);
+        // How far the rebuilt sides are from those the body had here.
+        let drift = match self.swept {
+            Some((was, feet, _)) if feet == self.feet => [0, 2]
+                .map(|axis| {
+                    let low = (start.min[axis] - was.min[axis]).abs();
+                    low.max((start.max[axis] - was.max[axis]).abs())
+                })
+                .into_iter()
+                .fold(0.0, f32::max),
+            _ => 0.0,
+        };
+        let mut bb = start;
+        let mut blocks = collisions(terrain, &start);
+        body_boxes(self, terrain, &start, &mut blocks);
+        for block in blocks {
+            if !bb.is_in(&block) {
+                continue;
+            }
+            let (axis, by) = way_out(&bb, &block, [0, 1, 2]);
+            // Twice what [`slack`] allows at most: from x 65,536 on one `f32`
+            // step (0.0078) is more than that, and rounds into it.
+            if by.abs() <= 2.0 * authority::TINY + drift {
+                let mut out = [0.0; 3];
+                out[axis] = by;
+                bb = bb.offset(out);
+            }
+        }
+        if bb != start || push != [0.0; 3] {
+            self.feet = bb.feet();
+        }
+        self.swept = Some((bb, self.feet, self.pose()));
+    }
+
+    /// Settles the body where it is, moved by `push`: its box
+    /// ([`Body::rebuild_box`]) if something changed since its last move, then
+    /// whether it crawls. Every change of place or pose comes through here
+    /// before the body moves.
+    fn fit(&mut self, terrain: &impl Terrain, push: [f32; 3]) {
+        if push != [0.0; 3] || !self.has_box() {
+            self.rebuild_box(terrain, push);
+        }
+        let now = self.aabb();
+        self.crawling = false;
+        if self.pose() == Pose::Low {
+            return;
+        }
+        // Low, as a swimmer, while the box is in a block a low one would clear:
+        // in a gap a client was trusted into, or that the body swam or glided
+        // into, or under a block just put there. Collisions would ignore that
+        // block. Asked block by block, for another one can be in the gap; and a
+        // low box barely in the roof still clears it.
+        let bb = now.with_height(self.pose().height());
+        let low = now
+            .with_height(Pose::Low.height())
+            .inflate([-2.0 * authority::TINY; 3]);
+        self.crawling = collisions(terrain, &bb)
+            .iter()
+            .any(|b| bb.is_in(b) && !low.is_in(b));
+        if !self.has_box() {
+            self.rebuild_box(terrain, [0.0; 3]);
+        }
     }
 
     /// The wire position.
@@ -692,7 +796,7 @@ pub fn walk_speed(speed: u8, slowness: u8) -> f32 {
 }
 
 /// What a tick changed that the input flags report.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct Changes {
     pub started_sprinting: bool,
     pub stopped_sprinting: bool,
@@ -704,31 +808,37 @@ pub struct Changes {
     pub jumped: bool,
     /// The chunks around the body are not loaded: it stayed put.
     pub frozen: bool,
-    /// The body's height or vertical velocity after this input rests on a
-    /// rule no BDS run confirms: nobody may be corrected to it
-    /// ([`authority::unconfirmed`]).
+    /// The body swims in a way this simulation does not know BDS's rule for,
+    /// or does not follow it yet: where the rules in question can take it. The
+    /// server follows its client inside that ([`authority::follow`]).
     pub unconfirmed: Option<Unconfirmed>,
 }
 
-/// A rule for the height of a body that no BDS run confirms.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Unconfirmed {
-    /// A bubble column's push outside the speeds and shapes measured
-    /// ([`bubble_columns`]).
-    BubbleColumn,
-    /// A swimmer holding the jump key, or one at the surface that does
-    /// something no run shows ([`swim_confirmed`]).
-    Swim,
+/// Where a swimmer can end an input, each from the lowest to the highest
+/// ([`unconfirmed_swim`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Unconfirmed {
+    /// The feet's height after the move.
+    pub heights: [f32; 2],
+    /// The vertical velocity carried into the next input.
+    pub rises: [f32; 2],
 }
 
 impl Unconfirmed {
-    /// The most the server lets such a body rise in an input unjudged: in a
-    /// column its highest limit, 1.8; a swimmer 0.5, over the 0.4 of one
-    /// looking straight up with the jump key held. Not BDS measurements.
-    pub fn highest_rise(self) -> f32 {
-        match self {
-            Unconfirmed::BubbleColumn => BUBBLE_UP_TOP_MAX,
-            Unconfirmed::Swim => 0.5,
+    /// The one outcome `body` has.
+    fn at(body: &Body) -> Self {
+        Self {
+            heights: [body.feet[1]; 2],
+            rises: [body.velocity[1]; 2],
+        }
+    }
+
+    /// Both ranges stretched to `height` and `rise`.
+    fn or(self, height: f32, rise: f32) -> Self {
+        let reach = |[low, high]: [f32; 2], v: f32| [low.min(v), high.max(v)];
+        Self {
+            heights: reach(self.heights, height),
+            rises: reach(self.rises, rise),
         }
     }
 }
@@ -780,7 +890,7 @@ pub fn update_state(
     // -20 walks along it from the input after the first move it fully
     // stopped).
     let can_sprint =
-        controls.forward >= SPRINT_START_FORWARD && !body.sneak_slowed && !body.sprint_blocked;
+        sprints(controls.strafe, controls.forward) && !body.sneak_slowed && !body.sprint_blocked;
     // Double tap: the move vector becoming ready to sprint on the ground
     // opens a window of SPRINT_TAP inputs; becoming ready again on the
     // ground inside it sprints (BDS 1.26.51, `sr_toggle`: sneaking on and
@@ -788,7 +898,7 @@ pub fn update_state(
     // and BDS sends 0.13; `sr_air`: not in the air).
     body.sprint_tap = body.sprint_tap.saturating_sub(1);
     let mut tapped = false;
-    let ready = controls.forward >= SPRINT_START_FORWARD && !body.sneak_slowed;
+    let ready = sprints(controls.strafe, controls.forward) && !body.sneak_slowed;
     if can_sprint && !body.sprint_ready && !body.sprinting && body.on_ground {
         if body.sprint_tap == 0 && !controls.sprint {
             body.sprint_tap = SPRINT_TAP;
@@ -889,29 +999,19 @@ fn room_to_stand(body: &Body, terrain: &impl Terrain) -> (bool, [f32; 3]) {
     let standing = body.standing_box();
     let blocking: Vec<Aabb> = collisions(terrain, &standing)
         .into_iter()
-        .filter(|b| b.intersects(&standing))
+        .filter(|b| standing.is_in(b))
         .collect();
     if blocking.is_empty() {
         return (true, [0.0; 3]);
     }
     let narrow = standing.inflate([-STAND_PUSH, 0.0, -STAND_PUSH]);
-    if blocking.iter().any(|b| b.intersects(&narrow)) {
+    if blocking.iter().any(|b| narrow.is_in(b)) {
         return (false, [0.0; 3]);
     }
     let bb = Aabb::from_feet(body.feet, WIDTH, Pose::Standing.height());
     let mut push = [0.0f32; 3];
     for block in &blocking {
-        // Out through the face the box is least deep into.
-        let (axis, by) = [0, 2]
-            .into_iter()
-            .flat_map(|axis| {
-                [
-                    (axis, block.max[axis] - bb.min[axis]),
-                    (axis, block.min[axis] - bb.max[axis]),
-                ]
-            })
-            .min_by(|a, b| a.1.abs().total_cmp(&b.1.abs()))
-            .expect("two axes");
+        let (axis, by) = way_out(&bb, block, [0, 2]);
         if by.abs() > push[axis].abs() {
             push[axis] = by;
         }
@@ -919,9 +1019,33 @@ fn room_to_stand(body: &Body, terrain: &impl Terrain) -> (bool, [f32; 3]) {
     (true, push)
 }
 
+/// The way out of `block` for a box in it, through the face it is least deep
+/// into: the axis, of `axes`, and how far.
+fn way_out<const N: usize>(bb: &Aabb, block: &Aabb, axes: [usize; N]) -> (usize, f32) {
+    axes.into_iter()
+        .flat_map(|axis| {
+            [
+                (axis, block.max[axis] - bb.min[axis]),
+                (axis, block.min[axis] - bb.max[axis]),
+            ]
+        })
+        .min_by(|a, b| a.1.abs().total_cmp(&b.1.abs()))
+        .expect("an axis")
+}
+
+/// How far into a block a position a client reports near coordinate `v` may be
+/// and still count as beside it: what the wire's rounding can do (the feet
+/// plus [`NETWORK_OFFSET`], in `f32`: 1.5e-5 at y 255), at least [`SLACK`] and
+/// at most the difference the server ignores ([`authority::TINY`]).
+pub fn slack(v: f32) -> f32 {
+    let v = v.abs() + 2.0;
+    (v.next_up() - v).clamp(SLACK, authority::TINY)
+}
+
 /// Move the body one tick.
 pub fn step(body: &mut Body, controls: &Controls, terrain: &impl Terrain) -> Changes {
     let mut changes = Changes::default();
+    body.fit(terrain, [0.0; 3]);
     let surroundings = Surroundings::of(body, controls, terrain);
     update_state(body, controls, surroundings, &mut changes);
     if changes.stopped_swimming {
@@ -929,18 +1053,14 @@ pub fn step(body: &mut Body, controls: &Controls, terrain: &impl Terrain) -> Cha
         // still a swimmer's (BDS 1.26.51, `water_swim_deep` tick 46 and
         // `surface_swim_d2_p55_l20` tick 38: the box kept from the last move
         // is an ULP off on x and z); [`finish`] makes it a standing one.
-        body.swept = None;
+        body.rebuild_box(terrain, [0.0; 3]);
     }
     let push = surroundings.stand_push;
-    if push != [0.0; 3] {
-        // Standing up out of a block moves the standing box (rebuilt at the
-        // feet) out to its face, and stops the body on that axis after this
-        // move (`ceil_push_*`: the move is the push and the sneak's, and the
-        // next input walks from rest).
-        let bb = Aabb::from_feet(body.feet, WIDTH, Pose::Standing.height()).offset(push);
-        body.feet = bb.feet();
-        body.swept = Some((bb, body.feet, body.pose()));
-    }
+    // Standing up out of a block moves the standing box (rebuilt at the feet)
+    // out to its face, and stops the body on that axis after this move
+    // (`ceil_push_*`: the move is the push and the sneak's, and the next input
+    // walks from rest).
+    body.fit(terrain, push);
     if !terrain.loaded(&body.aabb().inflate([1.0, 1.0, 1.0])) {
         body.velocity = [0.0; 3];
         changes.frozen = true;
@@ -955,6 +1075,7 @@ pub fn step(body: &mut Body, controls: &Controls, terrain: &impl Terrain) -> Cha
     if body.gliding && (body.on_ground || body.in_water) {
         body.gliding = false;
         changes.stopped_gliding = true;
+        body.fit(terrain, [0.0; 3]);
     }
     let y = body.feet[1];
     // Only a body in water is pushed (BDS 1.26.51, `current_diamond_jump`
@@ -968,6 +1089,9 @@ pub fn step(body: &mut Body, controls: &Controls, terrain: &impl Terrain) -> Cha
             sprint_drag: body.swimming || body.sprinting,
             holding: !surroundings.deep,
         };
+        if !swim_confirmed {
+            changes.unconfirmed = Some(unconfirmed_swim(body, controls, terrain, swim));
+        }
         water_tick(body, controls, terrain, swim);
     } else if body.in_lava {
         lava_tick(body, controls, terrain);
@@ -986,14 +1110,7 @@ pub fn step(body: &mut Body, controls: &Controls, terrain: &impl Terrain) -> Cha
             body.velocity[axis] = 0.0;
         }
     }
-    let columns_confirmed = bubble_columns(body, terrain);
-    changes.unconfirmed = if !columns_confirmed {
-        Some(Unconfirmed::BubbleColumn)
-    } else if !swim_confirmed {
-        Some(Unconfirmed::Swim)
-    } else {
-        None
-    };
+    bubble_columns(body, terrain);
     if !controls.jump {
         body.jump_delay = 0;
     } else if body.jump_delay > 0 {
@@ -1015,25 +1132,68 @@ pub fn rest(body: &mut Body, terrain: &impl Terrain) {
 
 /// Whether a swimmer has come up to the surface and not left it: from the
 /// first input its water is not deep, until it sprints no more, stands with
-/// its eyes out of the water, leaves the water behind or dives until there is
-/// water a block over its eyes.
+/// its eyes out of the water, or dives until there is water a block over its
+/// eyes.
 fn surfaced(body: &Body, surroundings: Surroundings, terrain: &impl Terrain) -> bool {
     let water_over = |height| block_over_feet(body, terrain, height).water();
     (body.surfaced || (body.swimming && !surroundings.deep))
         && body.sprinting
         && (!body.on_ground || water_over(EYE_HEIGHT))
         && !water_over(EYE_HEIGHT + 1.0)
-        && water(terrain, &body.reach())
 }
 
-/// Whether the BDS runs show how this input's swim moves the body, asked
-/// before the move. They have no swimmer holding the jump key. At the surface
-/// they have swimmers looking up ([`SURFACE_LOOK`]) that hold there or stop
-/// swimming ([`SURFACE_HOLD_SPEED`]), and sprinters that have stopped; not one
-/// that dives from there. One that falls back in until its eyes are under
-/// does not match: BDS swims again later than this simulation
+/// Where the rules in question for a swimmer take `body`, in
+/// the water, in this input (asked before its move): the look steers it or
+/// not, whether or not the jump key lifts it, and at the surface it may hold
+/// its height unless it rises too fast. Out of the water there is nothing to
+/// ask: the BDS runs show the fall ([`land_tick`]).
+fn unconfirmed_swim(
+    body: &Body,
+    controls: &Controls,
+    terrain: &impl Terrain,
+    swim: Swim,
+) -> Unconfirmed {
+    let adrift = Swim {
+        steering: false,
+        ..swim
+    };
+    let after = |rise: f32| {
+        let mut body = *body;
+        body.velocity[1] = rise;
+        water_tick(&mut body, controls, terrain, adrift);
+        body
+    };
+    let rise = body.velocity[1];
+    let drifting = after(rise);
+    let steered = after(steer(rise, controls));
+    let mut out = Unconfirmed::at(&drifting).or(steered.feet[1], steered.velocity[1]);
+    if body.surfaced && rise < SURFACE_STOP_SEEN {
+        out = out.or(body.feet[1], 0.0);
+    }
+    // A swimmer that goes on swimming does not sink.
+    out.rises[1] += WATER_SINK;
+    out
+}
+
+/// The vertical velocity `rise` steered towards the look: by 8.5 % a tick
+/// looking down (below -0.2), 6 % otherwise. The look vector's y (BDS 1.26.51
+/// `water_swim_deep`: only it gives the first swimming tick's bits).
+fn steer(rise: f32, controls: &Controls) -> f32 {
+    let look_y = look_vector(controls)[1];
+    let rate = if look_y < -0.2 { 0.085 } else { 0.06 };
+    rise + (look_y - rise) * rate
+}
+
+/// Whether this simulation follows BDS's rules for this input's swim, asked
+/// before the move. With the jump key held it does not (`swim_jump_*`: the key
+/// lifts a swimmer instead of steering it). At the surface it does for
+/// swimmers looking up steadily ([`SURFACE_LOOK`]) that hold there or stop
+/// swimming ([`SURFACE_HOLD_SPEED`]), and for sprinters that have stopped; not
+/// for one that dives from there (`surface_hold_then_*`), nor for one that
+/// falls back in until its eyes are under: BDS swims again later than this
 /// (`surface_swim_d2_p70_l20`, which sinks through ticks 48 and 49 with its
-/// eyes under).
+/// eyes under; `surface_breach_*`). What decides on BDS is the look two inputs
+/// earlier (docs/research/player-movement-measurements-bds-1.26.51.md).
 fn swim_confirmed(body: &Body, controls: &Controls, surroundings: Surroundings) -> bool {
     if body.swimming && controls.jump {
         return false;
@@ -1068,8 +1228,9 @@ fn liquid_height(liquid: LiquidState) -> f64 {
 /// `f32` their velocities are an ULP off).
 ///
 /// A neighbour without water that does not stop a body counts by the water
-/// under it. No BDS run shows that for a player: every neighbour in the
-/// `current_*` scenarios holds water or is glass.
+/// under it (BDS 1.26.51, `current_drop_air*`), but on BDS not if it is a sign
+/// or an open fence gate (`current_drop_sign`, `current_drop_gate`), which this
+/// does not follow yet.
 ///
 /// `unastar`'s item physics has the same rule (`liquid_flow`), with two
 /// differences that keep them apart: it asks the block data whether a dry
@@ -1155,15 +1316,12 @@ fn push_by_current(body: &mut Body, terrain: &impl Terrain) {
 /// 0.9 (BDS 1.26.51, `bubble_up_from_*`, `bubble_down_from_*`: a body in three
 /// blocks of an upward column gains 0.18 a tick after the water's drag and
 /// sink, 0.22 with the top one; a sinking one falls 0.3 a tick, and lies on
-/// the bottom at -0.065, the water's -0.005 and two blocks' 0.03).
-///
-/// Whether the BDS runs show every push: a body in one column of blocks,
-/// with a column or air above each, no faster than they moved
-/// ([`BUBBLE_UP_SEEN`] and the other three). A taller column, a fall into
-/// one, or columns side by side go beyond them.
-fn bubble_columns(body: &mut Body, terrain: &impl Terrain) -> bool {
-    let mut confirmed = true;
-    let mut column = None;
+/// the bottom at -0.065, the water's -0.005 and two blocks' 0.03). So do
+/// columns 40 blocks tall with their limits, falls into one, columns side by
+/// side and one under another block, whose highest block is no top one
+/// (`column_*`, `columns_*`). The order of the blocks counts where a limit
+/// binds: by x, then y, then z (`columns_four_*`).
+fn bubble_columns(body: &mut Body, terrain: &impl Terrain) {
     // Blocks the box overlaps, not those it only touches
     // (`bubble_up_from_104_2`: a box ending on a block's bottom is not
     // pushed by it).
@@ -1174,17 +1332,8 @@ fn bubble_columns(body: &mut Body, terrain: &impl Terrain) -> bool {
                 let BlockKind::BubbleColumn { down } = terrain.block([x, y, z]).kind else {
                     continue;
                 };
-                let above = terrain.block([x, y + 1, z]).kind;
-                let top = above == BlockKind::Air;
+                let top = terrain.block([x, y + 1, z]).kind == BlockKind::Air;
                 let v = &mut body.velocity[1];
-                confirmed &= *column.get_or_insert([x, z]) == [x, z]
-                    && (top || matches!(above, BlockKind::BubbleColumn { .. }))
-                    && match (down, top) {
-                        (false, false) => *v <= BUBBLE_UP_SEEN,
-                        (false, true) => *v <= BUBBLE_UP_TOP_SEEN,
-                        (true, false) => *v >= -BUBBLE_DOWN_SEEN,
-                        (true, true) => *v >= -BUBBLE_DOWN_TOP_SEEN,
-                    };
                 *v = match (down, top) {
                     (false, false) => (*v + BUBBLE_UP).min(BUBBLE_UP_MAX),
                     (false, true) => (*v + BUBBLE_UP_TOP).min(BUBBLE_UP_TOP_MAX),
@@ -1194,7 +1343,6 @@ fn bubble_columns(body: &mut Body, terrain: &impl Terrain) -> bool {
             }
         }
     }
-    confirmed
 }
 
 /// After the move: end a stopping swim.
@@ -1204,10 +1352,9 @@ fn finish(body: &mut Body, changes: &Changes) {
         // The standing box grows from the swimmer's box, which keeps its x
         // and z (BDS 1.26.51, `surface_swim_d2_p55_l20`: rebuilt from the
         // feet again it is an ULP off on z the next input).
-        if let Some((mut bb, feet, _)) = body.swept {
+        if let Some((bb, feet, _)) = body.swept {
             let pose = body.pose();
-            bb.max[1] = bb.min[1] + pose.height();
-            body.swept = Some((bb, feet, pose));
+            body.swept = Some((bb.with_height(pose.height()), feet, pose));
         }
     }
 }
@@ -1231,17 +1378,29 @@ fn move_relative(body: &mut Body, controls: &Controls, speed: f32) {
     body.velocity[2] += strafe * sin + forward * cos;
 }
 
+/// Whether a move vector points forward enough to sprint: every diagonal does,
+/// pressed at 1 each way or at 0.7071 (BDS 1.26.51, `diagonal_*`).
+fn sprints(strafe: f32, forward: f32) -> bool {
+    let [_, forward] = unit([strafe, forward]);
+    forward >= SPRINT_FORWARD
+}
+
+/// A move vector brought onto the unit circle when it is longer.
+fn unit([strafe, forward]: [f32; 2]) -> [f32; 2] {
+    let length_sq = forward * forward + strafe * strafe;
+    if length_sq > 1.0 {
+        let length = length_sq.sqrt();
+        [strafe / length, forward / length]
+    } else {
+        [strafe, forward]
+    }
+}
+
 /// The move vector as the move uses it, `[strafe, forward]`: the keys as
 /// sent, brought onto the unit circle when longer, slowed by the sneak
 /// (a factor, so a diagonal stays diagonal), then scaled by 0.98.
 fn impulse(body: &Body, controls: &Controls) -> [f32; 2] {
-    let (mut strafe, mut forward) = (controls.strafe, controls.forward);
-    let length_sq = forward * forward + strafe * strafe;
-    if length_sq > 1.0 {
-        let length = length_sq.sqrt();
-        strafe /= length;
-        forward /= length;
-    }
+    let [mut strafe, mut forward] = unit([controls.strafe, controls.forward]);
     if body.sneak_slowed {
         strafe *= SNEAK_IMPULSE;
         forward *= SNEAK_IMPULSE;
@@ -1414,15 +1573,11 @@ fn land_tick(body: &mut Body, controls: &Controls, terrain: &impl Terrain, chang
     // A bounce leaves gravity only the part of the tick after the impact.
     let mut gravity_left = GRAVITY;
     if body.vertical_collision {
-        let keep = match ground.kind {
-            _ if was_on_ground || -before[1] < MIN_BOUNCE || controls.sneak => None,
-            BlockKind::Slime => Some(1.0),
-            BlockKind::Bed => Some(BED_BOUNCE),
-            _ => None,
-        };
-        body.velocity[1] = match keep {
+        let fallen = -body.velocity[1];
+        let lands = !was_on_ground && -before[1] >= MIN_BOUNCE && !controls.sneak;
+        body.velocity[1] = match ground.kind.bounce().filter(|_| lands) {
             Some(keep) => {
-                let bounce = Bounce::of(before[1], -body.velocity[1], keep);
+                let bounce = Bounce::of(before[1], fallen, keep);
                 gravity_left = bounce.gravity_left;
                 bounce.velocity
             }
@@ -1480,6 +1635,9 @@ fn land_tick(body: &mut Body, controls: &Controls, terrain: &impl Terrain, chang
 /// the speed, and the 13 slime landings of `slimefit_*` and `slimehold_*`,
 /// which keep all of it; folding the remaining gravity into the bounce
 /// (`k |v| + g t - g`) misses two of the 30, and every other `f32` order more).
+/// It holds up to landings at 2.34 a tick, a fall of 60 blocks, under slow
+/// falling, and across two blocks, where the one under the body's centre
+/// decides (`fall_bed_*`, `fall_slime_*`, `slow_fall_*`, `mixed_*`).
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Bounce {
     /// The vertical velocity after the impact.
@@ -1555,7 +1713,7 @@ fn body_boxes(body: &Body, terrain: &impl Terrain, area: &Aabb, out: &mut Vec<Aa
                     _ => continue,
                 };
                 let [fx, fy, fz] = [x, y, z].map(|v| v as f32);
-                if body.feet[1] > fy + top - 1.0e-5 {
+                if body.feet[1] > fy + top - 2.0 * slack(fy + top) {
                     out.push(Aabb {
                         min: [fx, fy, fz],
                         max: [fx + 1.0, fy + top, fz + 1.0],
@@ -1585,16 +1743,11 @@ struct Swim {
 /// unless swimming.
 fn water_tick(body: &mut Body, controls: &Controls, terrain: &impl Terrain, swim: Swim) {
     if swim.steering && !swim.holding {
-        // A swimmer heads where it looks: the vertical velocity moves
-        // towards the look's y by 8.5 % a tick looking down (below -0.2),
-        // 6 % otherwise. The look vector's y (BDS 1.26.51 `water_swim_deep`:
-        // only it gives the first swimming tick's bits). It steers wherever
-        // its water is deep, also looking up out of it (BDS 1.26.51,
+        // A swimmer heads where it looks ([`steer`]), wherever its water is
+        // deep, also looking up out of it (BDS 1.26.51,
         // `surface_swim_d2_p15`: steered up to the surface until the water
         // 0.4 over the feet runs out).
-        let look_y = look_vector(controls)[1];
-        let rate = if look_y < -0.2 { 0.085 } else { 0.06 };
-        body.velocity[1] += (look_y - body.velocity[1]) * rate;
+        body.velocity[1] = steer(body.velocity[1], controls);
     }
     if controls.jump {
         body.velocity[1] += LIQUID_JUMP;

@@ -309,6 +309,17 @@ pub(crate) fn join_spawn_position() -> SetSpawnPositionPacket {
 /// Initial item state matches BDS: main 36, armour 5, UI 54, offhand 1,
 /// then the selected hotbar slot. The fifth armour slot is empty for players.
 pub(crate) fn send_inventory_contents(world: &World, entity: Entity) {
+    send_inventory(world, entity, true);
+}
+
+/// [`send_inventory_contents`] as BDS answers `/replaceitem` on a main slot:
+/// the same packets, with a selected slot the client is not told to select
+/// (command capture, all five lines).
+pub(crate) fn resend_inventory_contents(world: &World, entity: Entity) {
+    send_inventory(world, entity, false);
+}
+
+fn send_inventory(world: &World, entity: Entity, select_slot: bool) {
     use super::inventory::{
         ARMOR_WINDOW, INVENTORY_WINDOW, OFFHAND_WINDOW, UI_WINDOW, UNNAMED_CONTAINER, wire_item,
     };
@@ -349,7 +360,7 @@ pub(crate) fn send_inventory_contents(world: &World, entity: Entity) {
     let _ = session.send(McpePacket::from(jolyne::valentine::PlayerHotbarPacket {
         selected_slot: u32::from(held_slot),
         container_id: INVENTORY_WINDOW,
-        shouldselectslot: true,
+        shouldselectslot: select_slot,
     }));
 }
 

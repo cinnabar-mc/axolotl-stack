@@ -12,7 +12,7 @@ use glam::IVec3;
 use rand::RngCore;
 use serde_json::{Map, Value};
 
-use super::tick_subchunk;
+use super::{LitTarget, tick_subchunk};
 use crate::entity::systems::BlockSource;
 use crate::registry::BlockRegistry;
 use crate::registry::block::StateValue;
@@ -38,6 +38,8 @@ struct Field {
     dense: Vec<u32>,
     outside: HashMap<IVec3, u32>,
     air: u32,
+    /// The light everywhere (15: the open sky the fields were measured under).
+    light: u8,
 }
 
 impl Field {
@@ -60,6 +62,7 @@ impl Field {
             dense,
             outside: HashMap::new(),
             air,
+            light: 15,
         }
     }
 
@@ -101,6 +104,12 @@ impl UpdateTarget for Field {
     fn pop(&mut self, pos: IVec3, _state: u32) {
         let air = self.air;
         self.write(pos, air);
+    }
+}
+
+impl LitTarget for Field {
+    fn light_at(&self, _pos: IVec3) -> u8 {
+        self.light
     }
 }
 
@@ -575,6 +584,12 @@ impl UpdateTarget for Foreign {
     }
 }
 
+impl LitTarget for Foreign {
+    fn light_at(&self, pos: IVec3) -> u8 {
+        self.0.light_at(pos)
+    }
+}
+
 /// Random ticks do nothing in a world whose registry is not the vanilla one
 /// (the same runtime id may be another block there).
 #[test]
@@ -606,4 +621,99 @@ fn random_ticks_skip_a_registry_that_is_not_vanilla() {
         tick_subchunk(&mut foreign, IVec3::ZERO, 64, &mut rng);
     }
     assert!(untouched(&foreign.0));
+}
+
+/// How many cells of the ticked sub-chunk hold `state`.
+fn count(field: &Field, state: u32) -> usize {
+    (0..16 * 16 * 16)
+        .filter(|i| field.block_at(IVec3::new(i & 15, i >> 8, i >> 4 & 15)) == Some(state))
+        .count()
+}
+
+/// Crops stay as planted and grass stays where it is below their light, and
+/// go on at it.
+#[test]
+fn crops_grow_and_grass_spreads_only_in_light() {
+    let (wheat, grass) = (id("minecraft:wheat"), id("minecraft:grass_block"));
+    // A wheat field over half the floor, bare dirt over the other half.
+    let after = |light: u8| {
+        let mut field = Field::new();
+        field.light = light;
+        for x in 0..16 {
+            for z in 0..16 {
+                if x < 8 {
+                    field.write(IVec3::new(x, 0, z), id("minecraft:farmland"));
+                    field.write(IVec3::new(x, 1, z), wheat);
+                } else if x > 8 {
+                    field.write(IVec3::new(x, 0, z), id("minecraft:dirt"));
+                }
+            }
+        }
+        let planted = (count(&field, wheat), count(&field, grass));
+        let mut rng = Mix(11);
+        for _ in 0..200 {
+            tick_subchunk(&mut field, IVec3::ZERO, 128, &mut rng);
+        }
+        (planted, (count(&field, wheat), count(&field, grass)))
+    };
+    let (planted, dark) = after(super::CROP_MIN_LIGHT.min(super::GRASS_SPREAD_MIN_LIGHT) - 1);
+    assert_eq!(dark, planted, "nothing grows in the dark");
+    let (planted, lit) = after(super::CROP_MIN_LIGHT.max(super::GRASS_SPREAD_MIN_LIGHT));
+    assert!(lit.0 < planted.0, "wheat grew: {lit:?} of {planted:?}");
+    assert!(lit.1 > planted.1, "grass spread: {lit:?} of {planted:?}");
+}
+
+/// In the live world wheat in a sealed dark room does not grow until a torch
+/// stands beside it.
+#[test]
+fn wheat_in_a_dark_room_grows_by_torchlight() {
+    use crate::server::game::{GameServer, ServerConfig};
+    use crate::storage::ChunkColumn;
+    use crate::world::ecs::manager::chunk_entity_components;
+    use crate::world::ecs::{ChunkManager, ChunkPosition};
+
+    let mut server = GameServer::with_config(ServerConfig {
+        world: crate::world::WorldConfig::void_spawn_platform(0),
+        ..ServerConfig::default()
+    });
+    let crop = IVec3::new(8, 65, 8);
+    let mut chunk = crate::world::Chunk::new(0, 0);
+    for x in 5..=11 {
+        for y in 62..=68 {
+            for z in 5..=11 {
+                chunk.set_block(x, y, z, id("minecraft:stone"));
+            }
+        }
+    }
+    for (x, y, z, name) in [
+        (8, 64, 8, "minecraft:farmland"),
+        (8, 65, 8, "minecraft:wheat"),
+        (9, 65, 8, "minecraft:air"),
+    ] {
+        chunk.set_block(x, y, z, id(name));
+    }
+    let world = server.ecs.world_mut();
+    let position = ChunkPosition::new(0, 0);
+    let (components, _) = chunk_entity_components(position, ChunkColumn::new(chunk), true);
+    let entity = world.spawn(components).id();
+    world
+        .resource_mut::<ChunkManager>()
+        .insert(position, entity);
+
+    let grow = |world: &mut bevy_ecs::prelude::World| {
+        let mut rng = Mix(5);
+        for _ in 0..200 {
+            let state = world.block_at(crop).expect("a loaded chunk");
+            super::random_tick(&mut super::Live(world), crop, state, &mut rng);
+        }
+        world.block_at(crop).expect("a loaded chunk")
+    };
+    assert_eq!(grow(world), id("minecraft:wheat"), "no light, no growth");
+    let torch = state(
+        "torch",
+        &serde_json::json!({"torch_facing_direction": "top"}),
+    );
+    crate::server::game::blocks::write_block(world, crop + IVec3::X, torch, false);
+    assert_eq!(crate::world::light::brightness(world, crop), 13);
+    assert_ne!(grow(world), id("minecraft:wheat"), "grown by torchlight");
 }

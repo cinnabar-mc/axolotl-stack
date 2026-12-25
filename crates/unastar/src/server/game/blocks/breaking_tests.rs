@@ -39,8 +39,9 @@ use tokio::sync::mpsc::Receiver;
 use crate::entity::components::{EffectType, GameMode, HeldSlot, MainInventory};
 use crate::registry::BlockRegistry;
 use crate::server::config::BlockBreaking;
-use crate::server::game::test_support::tick_until_loaded;
+use crate::server::game::test_support::{tick_until_loaded, tick_until_viewed};
 use crate::server::game::{GameServer, PlayerSpawnData, ServerConfig};
+use crate::world::rules::{GameRule, GameRules};
 
 const BDS: &str = include_str!("testdata/bds-breaking.jsonl");
 /// The BDS drop sweep's outcomes for short grass, per held item.
@@ -57,6 +58,13 @@ const OBSERVER_SESSION: u64 = 8;
 const FEET: DVec3 = DVec3::new(0.5, -60.0, 0.5);
 /// Where `breaking-2.txt`'s second player stands: 3 blocks west, facing east.
 const OBSERVER_FEET: DVec3 = DVec3::new(-2.5, -60.0, 0.5);
+/// A block of each column the scenarios touch.
+const AROUND: [IVec3; 4] = [
+    IVec3::new(-1, -61, -1),
+    IVec3::new(-1, -61, 1),
+    IVec3::new(1, -61, -1),
+    IVec3::new(1, -61, 1),
+];
 
 /// A capture record: who sent it (the client, or the server to the player
 /// or to the observer), the client tick of the latest input, when it was
@@ -274,8 +282,7 @@ impl Harness {
             rx,
             observer_rx: None,
         };
-        let around = [(-1, -1), (-1, 1), (1, -1), (1, 1)].map(|(x, z)| IVec3::new(x, -61, z));
-        tick_until_loaded(&mut h.server, &around, GameServer::tick);
+        tick_until_loaded(&mut h.server, &AROUND, GameServer::tick);
         *h.world().get_mut::<GameMode>(player).unwrap() = GameMode::Survival;
         for x in -4..=4 {
             for z in -4..=4 {
@@ -311,6 +318,7 @@ impl Harness {
             .expect("valid observer spawn");
         *self.world().get_mut::<GameMode>(observer).unwrap() = GameMode::Survival;
         self.observer_rx = Some(rx);
+        tick_until_viewed(&mut self.server, observer, &AROUND, GameServer::tick);
         for _ in 0..10 {
             self.tick();
         }
@@ -964,14 +972,28 @@ const LEVEL_EVENT_DESTROY: i32 = 2001;
 
 /// `testdata/bds-breaking-3.jsonl`: whether progress built over the air
 /// breaks a block put there afterwards (BDS counts the inputs over the air
-/// at that block's speed), replayed in the `bds` breaking mode. Tile drops
-/// were off on BDS, so drops are not compared; nor is the update of the put
-/// block, which BDS does not send when the block breaks in the tick it was
-/// put (the harness puts it before the tick, the script's command ran in it).
+/// at that block's speed), replayed in the `bds` breaking mode. `doTileDrops`
+/// was off on BDS and is here: none of the 13 breaks drops anything. The
+/// update of the put block is not compared: BDS does not send it when the
+/// block breaks in the tick it was put (the harness puts it before the tick,
+/// the script's command ran in it).
 #[test]
 fn blocks_put_on_a_break_answer_like_bds() {
     let records = records_of(BDS_3);
+    let sent = |wanted: fn(&McpePacketData) -> bool| {
+        let from_bds = records.iter().filter(|record| !record.from_client);
+        from_bds.filter(|record| wanted(&record.packet)).count()
+    };
+    let breaks = sent(|packet| {
+        matches!(packet, McpePacketData::LevelEventPacket(event)
+            if event.event_id == LEVEL_EVENT_DESTROY)
+    });
+    let drops = sent(|packet| matches!(packet, McpePacketData::AddItemActorPacket(_)));
+    assert_eq!((breaks, drops), (13, 0));
     let mut h = Harness::new();
+    h.world()
+        .resource_mut::<GameRules>()
+        .set(GameRule::DoTileDrops, false);
     let tool = crate::item::test_support::stack("minecraft:diamond_pickaxe", 1)
         .item()
         .unwrap()
@@ -1024,7 +1046,6 @@ fn blocks_put_on_a_break_answer_like_bds() {
                 events
                     .into_iter()
                     .filter(|event| match event {
-                        Event::Drop(..) => false,
                         Event::Block(at, block, _) => !(*at == mined && *block == put),
                         _ => true,
                     })
@@ -1034,7 +1055,7 @@ fn blocks_put_on_a_break_answer_like_bds() {
         let (bds_rest, our_rest) = (compared(bds_rest), compared(our_rest));
         if bds_rest != our_rest {
             failures.push(format!(
-                "{}: block updates and wear\n  BDS  {bds_rest:?}\n  ours {our_rest:?}",
+                "{}: block updates, drops and wear\n  BDS  {bds_rest:?}\n  ours {our_rest:?}",
                 scenario.name
             ));
         }

@@ -58,7 +58,7 @@ use crate::entity::mob::state::AttackTarget;
 use crate::entity::navigation::WalkWaypoint;
 use crate::entity::systems::BlockSource;
 use crate::registry::block::StateValue;
-use crate::registry::collision::{Aabb, block_collision_boxes};
+use crate::registry::collision::{Aabb, block_collision_boxes, collision_state};
 use crate::world::rules::{Difficulty, GameRules};
 
 /// Sides of a block cell, as door panels and path entries name them.
@@ -172,6 +172,14 @@ fn cell_box(cell: IVec3) -> Aabb {
     Aabb::new(cell.as_dvec3(), cell.as_dvec3() + DVec3::ONE)
 }
 
+/// The block at `cell` as it collides: a door half as the whole door.
+fn colliding_block(world: &World, cell: IVec3) -> Option<u32> {
+    let block = world.block_at(cell)?;
+    Some(collision_state(world.registry(), cell, block, |pos| {
+        world.block_at(pos)
+    }))
+}
+
 /// The side of its cell a door state's panel lies on, from its collision
 /// shape.
 fn panel_side(state: u32, boxes: &mut Vec<Aabb>) -> Option<Side> {
@@ -243,8 +251,7 @@ pub(super) fn held_by_breakable_door(
         return false;
     };
     let cell = waypoint_cell(&path[index]);
-    let Some(door) = world
-        .block_at(cell)
+    let Some(door) = colliding_block(world, cell)
         .filter(|&block| table.is_door(block) && !table.is_iron_door(block))
     else {
         return false;
@@ -272,7 +279,7 @@ fn check(
         clean_up(world, mob, state);
         return;
     };
-    let block = world.block_at(cell);
+    let block = colliding_block(world, cell);
     let table = world.resource::<PathBlockTable>();
     let iron = block.is_some_and(|block| table.is_iron_door(block));
     let door = block.filter(|&block| table.is_door(block));

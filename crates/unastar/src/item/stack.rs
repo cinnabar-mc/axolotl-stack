@@ -261,17 +261,24 @@ impl ItemStack {
         (taken, left)
     }
 
+    /// Whether both are the same item with equal aux values and user data,
+    /// whatever their counts; unlike [`Self::comparable`] also for items that
+    /// do not stack.
+    pub fn same_kind(&self, other: &Self) -> bool {
+        !self.is_empty()
+            && !other.is_empty()
+            && self.item == other.item
+            && self.damage == other.damage
+            && self.nbt == other.nbt
+    }
+
     /// Whether `other` can merge into this stack: same item, the item stacks
     /// (max stack size above 1), equal aux values and equal user data.
     ///
     /// Does not check count limits; use `merge` for that.
     #[inline]
     pub fn comparable(&self, other: &Self) -> bool {
-        if self.is_empty() || other.is_empty() || self.item != other.item {
-            return false;
-        }
-        let item = self.item().expect("non-empty stack has an item");
-        item.max_stack_size() > 1 && self.damage == other.damage && self.nbt == other.nbt
+        self.max_stack_size() > 1 && self.same_kind(other)
     }
 
     /// Attempt to merge another stack into this one.

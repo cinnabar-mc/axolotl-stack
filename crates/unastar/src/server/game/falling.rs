@@ -9,6 +9,8 @@
 //! the vanilla behaviour dragonfly implements in `block.gravityAffected` and
 //! `entity.FallingBlockBehaviour`.
 
+use std::collections::HashSet;
+
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
 
@@ -29,9 +31,34 @@ pub const GRAVITY_CHECK_DELAY: u64 = 2;
 pub const MAX_FALL_TICKS: u64 = 600;
 
 /// Positions to check for unsupported falling blocks, with the tick they
-/// are due.
+/// are due. A position waits once, in the order it was first asked for.
 #[derive(Resource, Debug, Default)]
-pub struct GravityChecks(pub Vec<(IVec3, u64)>);
+pub struct GravityChecks {
+    queue: Vec<(IVec3, u64)>,
+    /// The positions of `queue`: every block write asks, and one command can
+    /// write half a million blocks in a tick.
+    waiting: HashSet<IVec3>,
+}
+
+impl GravityChecks {
+    fn schedule(&mut self, pos: IVec3, due: u64) {
+        if self.waiting.insert(pos) {
+            self.queue.push((pos, due));
+        }
+    }
+
+    /// Remove and return the positions due at `now`.
+    fn take_due(&mut self, now: u64) -> Vec<IVec3> {
+        let (due, pending): (Vec<_>, Vec<_>) = self.queue.drain(..).partition(|(_, at)| *at <= now);
+        self.queue = pending;
+        due.into_iter()
+            .map(|(pos, _)| pos)
+            .inspect(|pos| {
+                self.waiting.remove(pos);
+            })
+            .collect()
+    }
+}
 
 /// Schedule gravity checks for `pos` and the block above it.
 pub(super) fn schedule_gravity_checks(world: &mut World, pos: IVec3) {
@@ -41,9 +68,7 @@ pub(super) fn schedule_gravity_checks(world: &mut World, pos: IVec3) {
         + GRAVITY_CHECK_DELAY;
     let mut checks = world.get_resource_or_init::<GravityChecks>();
     for target in [pos, pos + IVec3::Y] {
-        if !checks.0.iter().any(|(p, _)| *p == target) {
-            checks.0.push((target, due));
-        }
+        checks.schedule(target, due);
     }
 }
 
@@ -68,14 +93,10 @@ pub fn process_gravity_checks(world: &mut World) {
     let now = world
         .get_resource::<TickCounter>()
         .map_or(0, |tick| tick.current);
-    let due: Vec<IVec3> = {
-        let Some(mut checks) = world.get_resource_mut::<GravityChecks>() else {
-            return;
-        };
-        let (due, pending): (Vec<_>, Vec<_>) = checks.0.drain(..).partition(|(_, at)| *at <= now);
-        checks.0 = pending;
-        due.into_iter().map(|(pos, _)| pos).collect()
+    let Some(mut checks) = world.get_resource_mut::<GravityChecks>() else {
+        return;
     };
+    let due = checks.take_due(now);
     for pos in due {
         let Some(state) = world.block_at(pos) else {
             continue;
@@ -193,6 +214,19 @@ mod tests {
             .unwrap()
             .inner
             .get_block(8, y, 8)
+    }
+
+    #[test]
+    fn a_position_waits_once_until_its_first_tick() {
+        let mut checks = GravityChecks::default();
+        let [a, b] = [IVec3::ZERO, IVec3::Y];
+        checks.schedule(b, 2);
+        checks.schedule(a, 2);
+        checks.schedule(b, 3);
+        assert!(checks.take_due(1).is_empty());
+        assert_eq!(checks.take_due(2), [b, a]);
+        checks.schedule(b, 4);
+        assert_eq!(checks.take_due(4), [b]);
     }
 
     #[test]

@@ -358,7 +358,7 @@ fn stand(h: &mut Harness, feet: DVec3, flags: Vec<Flag>) -> usize {
 }
 
 /// The feet of the server's copy of the player.
-fn copy_feet(h: &mut Harness) -> DVec3 {
+pub(super) fn copy_feet(h: &mut Harness) -> DVec3 {
     let player = h.player;
     let [x, y, z] = h.world().get::<PlayerMotion>(player).unwrap().body.feet;
     DVec3::new(f64::from(x), f64::from(y), f64::from(z))
@@ -933,13 +933,13 @@ fn situations_the_simulation_does_not_cover_are_trusted() {
     }
 }
 
-/// A bubble column pushes a rider at 0.9 a tick faster than any BDS run
-/// shows, so the copy takes the height it reports, and nothing else: a claim
-/// a block to the side is judged.
+/// A bubble column's push is the simulation's: a rider at the height it gives
+/// is not corrected whatever velocity it reports, and the copy keeps its own;
+/// one a block higher is corrected.
 #[test]
-fn a_bubble_column_ride_past_the_measured_speed_is_taken_by_its_height() {
+fn a_bubble_column_ride_is_judged() {
     use crate::server::game::types::BlockRegistryResource;
-    let ride = |aside: f64| {
+    let ride = |height: f64, rise: f32| {
         let mut h = harness(Difficulty::Easy);
         let start = h.feet();
         h.put(start);
@@ -958,8 +958,7 @@ fn a_bubble_column_ride_past_the_measured_speed_is_taken_by_its_height() {
             .unwrap()
             .body
             .velocity[1] = 0.9;
-        let claim = start + DVec3::new(aside, 1.0, 0.0);
-        let position = reported(claim);
+        let position = reported(start + DVec3::Y * height);
         h.route(PlayerAuthInputPacket {
             position: Vec3 {
                 x: position.x as f32,
@@ -968,23 +967,49 @@ fn a_bubble_column_ride_past_the_measured_speed_is_taken_by_its_height() {
             },
             pos_delta: Vec3 {
                 x: 0.0,
-                y: 1.1,
+                y: rise,
                 z: 0.0,
             },
             ..Default::default()
         });
         h.tick();
         let sent = corrections(h.drain()).len();
-        let rise = h.world().get::<PlayerMotion>(player).unwrap().body.velocity[1];
-        (judgement(&mut h), sent, copy_feet(&mut h) - claim, rise)
+        let velocity = h.world().get::<PlayerMotion>(player).unwrap().body.velocity;
+        (sent, velocity[1])
     };
-    let (judged, sent, apart, rise) = ride(0.0);
-    assert_eq!(judged, Judgement::Trusted(Trust::Height));
-    assert_eq!((sent, rise), (0, 1.1));
-    assert!(apart.length() < 1.0e-4, "{apart} from the claim");
-    let (judged, sent, ..) = ride(1.0);
-    assert_eq!(judged, Judgement::Judged(Verdict::Correct));
-    assert_eq!(sent, 1);
+    let (sent, velocity) = ride(0.9, 0.7);
+    assert!(sent == 0 && velocity < 0.8, "{sent} sent, {velocity}");
+    assert_eq!(ride(0.9, 3.0), (0, velocity));
+    assert_eq!(ride(2.0, 3.0).0, 1);
+}
+
+/// The wire rounds the feet of a player standing at y 255 to 1.5e-5 into the
+/// floor. Next to a block the simulation does not reproduce (powder snow) the
+/// floor does not count as being in the way: the input is still trusted.
+#[test]
+fn a_floor_the_wire_rounds_into_does_not_end_a_near_trust() {
+    use crate::server::game::types::BlockRegistryResource;
+    let mut h = harness(Difficulty::Easy);
+    let snow = h
+        .world()
+        .resource::<BlockRegistryResource>()
+        .0
+        .default_state_id_by_name("minecraft:powder_snow")
+        .unwrap();
+    let feet = DVec3::new(HOME.x, 255.0, HOME.z);
+    let at = feet.floor().as_ivec3();
+    h.set_block(at - IVec3::Y, *blocks::STONE);
+    h.set_block(at + IVec3::X, snow);
+    h.put(feet);
+    for input in 0..5 {
+        let sent = stand(&mut h, feet, vec![Flag::Verticalcollision]);
+        assert_eq!(
+            judgement(&mut h),
+            Judgement::Trusted(Trust::Block),
+            "{input}"
+        );
+        assert_eq!(sent, 0, "{input}");
+    }
 }
 
 /// The copy reads both block layers: the water of a waterlogged block (in

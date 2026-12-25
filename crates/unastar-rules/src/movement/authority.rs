@@ -32,7 +32,7 @@
 //! Positions here are the feet; every pose puts the reported position the
 //! same height above them, so the distances are those of the wire.
 
-use super::{Aabb, Body, Terrain, Unconfirmed};
+use super::{Aabb, Body, Changes, Controls, Terrain, Unconfirmed};
 
 /// Each axis this close to the copy lets the copy take the client's
 /// position.
@@ -249,48 +249,54 @@ fn length(d: [f32; 3]) -> f32 {
     length_sq(d).sqrt()
 }
 
-/// The farthest down one input the simulation cannot confirm may move the
-/// copy, and the fastest it may leave it falling: about a fall's terminal
-/// speed. Not a BDS measurement: the bound of what the server takes unjudged.
-const UNCONFIRMED_FALL: f32 = 4.0;
+/// What a client says of its height and swim with an input.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Reported {
+    /// The feet's height.
+    pub height: f32,
+    /// The vertical velocity it carries into the next input.
+    pub rise: f32,
+    /// Whether it still swims, or swims now.
+    pub swimming: bool,
+}
 
-/// The velocity the copy takes, with the position `claim`, after an input
-/// whose height rests on a rule no BDS run confirms, `why`
-/// ([`super::Changes::unconfirmed`]); `None` when the input must be judged
-/// after all. `start` is the body before the input, `copy` after it, and
-/// `rise` the vertical velocity the client reports.
-///
-/// Only the height is the client's: horizontally the simulation is
-/// confirmed, so the claim may go no farther than the copy did ([`ACCEPT`]
-/// more), and the copy keeps its own velocity. The move may go down
-/// [`UNCONFIRMED_FALL`] and up [`Unconfirmed::highest_rise`], and must pass
-/// through no block.
-pub fn unconfirmed(
-    why: Unconfirmed,
-    start: &Body,
-    copy: &Body,
-    claim: [f32; 3],
-    rise: f32,
+/// Simulate an input on `copy`. Where the simulation is not sure of a swimmer's
+/// height or vertical velocity ([`super::Changes::unconfirmed`]) the copy
+/// follows the client's, but only as far as the rules in question can take it,
+/// so a client gains nothing by repeating a false one. The rest of the input is
+/// the simulation's, and the caller judges it like any other: a height the
+/// rules cannot reach, a sideways move, a knockback refused.
+pub fn follow(
+    copy: &mut Body,
+    controls: &Controls,
+    reported: &Reported,
     terrain: &impl Terrain,
-) -> Option<[f32; 3]> {
-    let moved = sub(claim, start.feet);
-    let simulated = sub(copy.feet, start.feet);
-    let farther = moved[0].hypot(moved[2]) - simulated[0].hypot(simulated[2]);
-    let path = Aabb::from_feet(start.feet, super::WIDTH, start.pose().height())
-        .expand(moved)
-        .inflate([-1.0e-5; 3]);
-    let heights = -UNCONFIRMED_FALL..=why.highest_rise();
-    let taken =
-        farther <= ACCEPT && heights.contains(&moved[1]) && !super::collides(terrain, &path);
-    taken.then(|| {
-        let rise = rise.clamp(*heights.start(), *heights.end());
-        [copy.velocity[0], rise, copy.velocity[2]]
-    })
+) -> Changes {
+    let changes = super::step(copy, controls, terrain);
+    if let Some(Unconfirmed { heights, rises }) = changes.unconfirmed {
+        // A height past the range by no more than a tiny difference is its
+        // end, not beyond it: the range ends where a floor or roof stops the
+        // body.
+        let height = reported.height.clamp(heights[0], heights[1]);
+        let at = [copy.feet[0], height, copy.feet[2]];
+        if (height - reported.height).abs() <= TINY
+            && !inside_blocks(terrain, at, copy.pose().height())
+        {
+            copy.on_ground &= height <= copy.feet[1];
+            copy.feet = at;
+        }
+        copy.velocity[1] = reported.rise.clamp(rises[0], rises[1]);
+        copy.swimming = reported.swimming;
+    }
+    changes
 }
 
 /// Whether a client standing at `feet` in a box `height` tall would be
-/// inside a block (a reported position BDS never takes).
+/// inside a block (a reported position BDS never takes). Not one the wire's
+/// rounding alone puts it in: a body placed there is moved out of it before
+/// its next move ([`super::step`]).
 pub fn inside_blocks(terrain: &impl Terrain, feet: [f32; 3], height: f32) -> bool {
-    let bb = Aabb::from_feet(feet, super::WIDTH, height).inflate([-1.0e-5; 3]);
+    let within = feet.map(|v| -super::slack(v));
+    let bb = Aabb::from_feet(feet, super::WIDTH, height).inflate(within);
     super::collides(terrain, &bb)
 }

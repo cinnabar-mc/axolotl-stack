@@ -25,7 +25,9 @@
 //!   copper that is not younger)^2 (x 0.75 for fresh copper); copper
 //!   younger nearby holds it back.
 //!
-//! Light is not checked (unastar has no block light).
+//! Crops grow and grass spreads only in light ([`CROP_MIN_LIGHT`],
+//! [`GRASS_SPREAD_MIN_LIGHT`]). BDS's fields were measured under the open sky
+//! only, so those two levels are ours, not BDS's.
 
 use std::sync::LazyLock;
 
@@ -46,6 +48,19 @@ pub(crate) const PICKS_PER_SPEED: u32 = 2;
 /// `randomtickspeed` is not measured, and without the cap
 /// `/gamerule randomtickspeed 2147483647` stalls the tick.
 const MAX_PICKS: u32 = 16 * 16 * 16;
+
+/// Least light a crop needs at its own block to grow, and least light a grass
+/// block needs above it to spread. Not measured on BDS 1.26.51: both levels,
+/// where the light is read and that the sky counts undarkened (crops grow at
+/// night under the open sky) are provisional.
+const CROP_MIN_LIGHT: u8 = 9;
+const GRASS_SPREAD_MIN_LIGHT: u8 = 9;
+
+/// A world random ticks run in: one that also knows its light.
+pub(crate) trait LitTarget: UpdateTarget {
+    /// The brighter of the block light and the undarkened sky light at `pos`.
+    fn light_at(&self, pos: IVec3) -> u8;
+}
 
 /// What a block does on a random tick.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -177,12 +192,7 @@ fn set<T: UpdateTarget>(world: &mut T, pos: IVec3, state: u32) {
 }
 
 /// Give the block at `pos` (state `state`) one random tick.
-pub(crate) fn random_tick<T: UpdateTarget>(
-    world: &mut T,
-    pos: IVec3,
-    state: u32,
-    rng: &mut impl Rng,
-) {
+pub(crate) fn random_tick<T: LitTarget>(world: &mut T, pos: IVec3, state: u32, rng: &mut impl Rng) {
     let Some(rules) = rules(world.registry()) else {
         return;
     };
@@ -231,11 +241,11 @@ fn growth_speed(world: &impl BlockSource, pos: IVec3, crop: BlockId) -> f32 {
     f
 }
 
-fn crop<T: UpdateTarget>(world: &mut T, pos: IVec3, state: u32, rng: &mut impl Rng) {
+fn crop<T: LitTarget>(world: &mut T, pos: IVec3, state: u32, rng: &mut impl Rng) {
     let Some(growth) = int(world, state, "growth") else {
         return;
     };
-    if growth >= 7 {
+    if growth >= 7 || world.light_at(pos) < CROP_MIN_LIGHT {
         return;
     }
     let Some(crop) = block_id(world, pos) else {
@@ -328,11 +338,14 @@ fn grass_can_live(world: &impl BlockSource, pos: IVec3) -> bool {
         .is_none_or(|above| above.is_transparent)
 }
 
-fn grass<T: UpdateTarget>(world: &mut T, pos: IVec3, rng: &mut impl Rng) {
+fn grass<T: LitTarget>(world: &mut T, pos: IVec3, rng: &mut impl Rng) {
     if !grass_can_live(world, pos) {
         if let Some(dirt) = default_state(world, "minecraft:dirt") {
             set(world, pos, dirt);
         }
+        return;
+    }
+    if world.light_at(pos + IVec3::Y) < GRASS_SPREAD_MIN_LIGHT {
         return;
     }
     let Some(grass) = default_state(world, "minecraft:grass_block") else {
@@ -463,7 +476,7 @@ fn copper<T: UpdateTarget>(world: &mut T, pos: IVec3, age: u8, next: u32, rng: &
 
 /// Give one sub-chunk (minimum corner `origin`) its random ticks of a game
 /// tick at `speed`.
-pub(crate) fn tick_subchunk<T: UpdateTarget>(
+pub(crate) fn tick_subchunk<T: LitTarget>(
     world: &mut T,
     origin: IVec3,
     speed: u32,
@@ -505,6 +518,12 @@ impl UpdateTarget for Live<'_> {
 
     fn pop(&mut self, pos: IVec3, state: u32) {
         super::blocks::pop_block(self.0, pos, state);
+    }
+}
+
+impl LitTarget for Live<'_> {
+    fn light_at(&self, pos: IVec3) -> u8 {
+        crate::world::light::brightness_with_darken(self.0, pos, 0)
     }
 }
 

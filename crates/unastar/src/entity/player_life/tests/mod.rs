@@ -7,6 +7,7 @@ mod actor_data;
 mod authority;
 mod breath;
 mod death;
+mod doors;
 mod environment;
 mod hurt;
 mod input_tick;
@@ -36,11 +37,13 @@ use crate::entity::mob::{SpawnCause, spawn_mob};
 use crate::entity::systems::BlockSource;
 use crate::entity::xp_orb::XpOrb;
 use crate::entity::{EntityRandom, PLAYER_EYE_HEIGHT};
+use crate::server::game::test_support::tick_until_loaded;
 use crate::server::game::{GameServer, PlayerSpawnData, ServerConfig};
 use crate::storage::{ChunkColumn, PlayerData, StorageError, StorageResult, WorldProvider};
 use crate::world::ChunkManager;
 use crate::world::chunk::blocks;
 use crate::world::ecs::ChunkData;
+use crate::world::ecs::loader::ChunkLoader;
 use crate::world::rules::{Difficulty, GameRules};
 
 /// Session and runtime ID of the player under test.
@@ -192,6 +195,18 @@ fn harness_sized(difficulty: Difficulty, platform: u32, chunks: i32) -> Harness 
         }
         h.server.tick();
     }
+    // On a busy machine the background workers can be slower than those
+    // ticks: wait for every column the player sees.
+    let under = HOME.floor().as_ivec3() - IVec3::Y;
+    let columns: Vec<IVec3> = {
+        let view = h.world().get::<ChunkLoader>(entity).unwrap();
+        (-chunks..=chunks)
+            .flat_map(|x| (-chunks..=chunks).map(move |z| (x, z)))
+            .filter(|&(x, z)| view.in_view(((under.x >> 4) + x, (under.z >> 4) + z)))
+            .map(|(x, z)| under + IVec3::new(16 * x, 0, 16 * z))
+            .collect()
+    };
+    tick_until_loaded(&mut h.server, &columns, GameServer::tick);
     h.drain();
     h
 }

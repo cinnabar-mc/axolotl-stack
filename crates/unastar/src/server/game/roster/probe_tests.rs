@@ -206,13 +206,14 @@ fn game_mode_changes_reach_every_player_like_bds() {
     use jolyne::valentine::types::EnumsGameType;
     use jolyne::valentine::{McpePacketData, UpdatePlayerGameTypePacket};
 
-    for (guest, host) in [
-        (1044, 1395),
-        (1047, 1397),
-        (1051, 1400),
-        (1054, 1404),
-        (1058, 1410),
-        (1060, 1413),
+    // Each with the mode the target was in before it.
+    for (guest, host, before) in [
+        (1044, 1395, GameMode::Survival),
+        (1047, 1397, GameMode::Creative),
+        (1051, 1400, GameMode::Adventure),
+        (1054, 1404, GameMode::Spectator),
+        (1058, 1410, GameMode::Survival),
+        (1060, 1413, GameMode::Creative),
     ] {
         let guest_file = format!("relay/guest/{guest:05}-UpdatePlayerGameTypePacket.bin");
         let host_file = format!("relay/host/{host:05}-UpdatePlayerGameTypePacket.bin");
@@ -234,7 +235,7 @@ fn game_mode_changes_reach_every_player_like_bds() {
                 .spawn((
                     Player,
                     RuntimeEntityId(id),
-                    GameMode::Survival,
+                    before,
                     PlayerSession::new(id as u64, "p".into(), None, None, tx),
                 ))
                 .id();

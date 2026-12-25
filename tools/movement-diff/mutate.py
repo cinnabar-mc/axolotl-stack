@@ -121,7 +121,7 @@ MUTATIONS = [
     ('sprint_wall_angle', 'a wall ends a sprint from 40 degrees, not 45',
      'const SPRINT_WALL_ANGLE: f32 = std::f32::consts::FRAC_PI_4;', 'const SPRINT_WALL_ANGLE: f32 = 0.6981317;'),
     ('sprint_forward', 'a sprint lasts while the move vector is forward at all',
-     'controls.forward >= SPRINT_START_FORWARD && !body.sneak_slowed && !body.sprint_blocked;',
+     'sprints(controls.strafe, controls.forward) && !body.sneak_slowed && !body.sprint_blocked;',
      'controls.forward > 0.0 && !body.sneak_slowed && !body.sprint_blocked;'),
     ('honey_beside', 'the horizontal slowdown beside honey 0.4 one ULP up', 'const HONEY_BESIDE: f32 = 0.4;',
      'const HONEY_BESIDE: f32 = 0.40000004;'),

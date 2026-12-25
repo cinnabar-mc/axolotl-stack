@@ -55,6 +55,7 @@ use crate::entity::mob::combat::{Hit, hurt_mob};
 use crate::entity::mob::components::KnockbackPower;
 use crate::entity::mob::constants::{PLAYER_BOX_HEIGHT, PLAYER_BOX_WIDTH};
 use crate::entity::mob::state::Dead;
+use crate::entity::player_life::sleep::{SLEEP_EYE_HEIGHT, Sleeping};
 use crate::entity::systems::{BlockSource, LayeredBlocks};
 use crate::item::ItemStack;
 use crate::registry::BlockRegistry;
@@ -406,6 +407,11 @@ impl Blast {
     }
 }
 
+/// The width and height of a sleeping player's box (`actor_data`).
+const SLEEPER_BOX: f64 = 0.2;
+/// The height of a bed's collision box.
+const MATTRESS_HEIGHT: f64 = 0.5625;
+
 /// A target of the actor pass: where it stands, its box and the point the
 /// push aims at (a player's eyes, [`PUSH_HEIGHT_RATIO`] of a mob's height).
 pub(crate) struct Target {
@@ -427,6 +433,20 @@ impl Target {
             eyes,
             width: PLAYER_BOX_WIDTH,
             aabb: Aabb::from_feet(feet, PLAYER_BOX_WIDTH, PLAYER_BOX_HEIGHT),
+            player: true,
+        }
+    }
+
+    /// The player `entity` asleep with its `Position` at `eyes`: the box
+    /// its viewers are sent, lying on the mattress. Not measured on BDS.
+    pub(crate) fn sleeper(entity: Entity, eyes: DVec3) -> Self {
+        let feet = eyes - DVec3::Y * (SLEEP_EYE_HEIGHT - MATTRESS_HEIGHT);
+        Self {
+            entity,
+            feet,
+            eyes,
+            width: SLEEPER_BOX,
+            aabb: Aabb::from_feet(feet, SLEEPER_BOX, SLEEPER_BOX),
             player: true,
         }
     }
@@ -457,13 +477,17 @@ impl Target {
 /// Players that take damage and living mobs in reach of `blast`.
 fn targets(world: &mut World, blast: &Blast) -> Vec<Target> {
     let mut out = Vec::new();
-    let mut players =
-        world.query_filtered::<(Entity, &Position, Option<&GameMode>), With<Player>>();
-    for (entity, position, mode) in players.iter(world) {
+    let mut players = world
+        .query_filtered::<(Entity, &Position, Option<&GameMode>, Has<Sleeping>), With<Player>>();
+    for (entity, position, mode, asleep) in players.iter(world) {
         if mode.is_some_and(|mode| !mode.allows_damage()) {
             continue;
         }
-        out.push(Target::player(entity, position.0));
+        out.push(if asleep {
+            Target::sleeper(entity, position.0)
+        } else {
+            Target::player(entity, position.0)
+        });
     }
     let mut mobs =
         world.query_filtered::<(Entity, &Position, &PhysicsBody), (With<MobKind>, Without<Dead>)>();
@@ -690,6 +714,7 @@ fn break_blocks(
                     drops.add(pos, stack);
                 }
             }
+            crate::server::game::blocks::break_other_half(world, pos, state);
         }
         changed.push(pos);
     }

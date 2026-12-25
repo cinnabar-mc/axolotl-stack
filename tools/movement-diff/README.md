@@ -55,6 +55,40 @@ Besides the hand-written situations the corpus holds:
 - mutation catchers (see "Harness validation"): `sprint_jump_yaw_*`, `step_lectern_slab`,
   `dive_90`, `slow_fall_tower`, `web_*`, `slime_web_jump`, `wall_slide_east`.
 
+### The measurement corpus
+
+[`corpus-measure.json`](corpus-measure.json) holds the scenarios that answer one question each about
+BDS: which move vector it reads and when it sprints, tall and side-by-side bubble columns, swimmers
+holding jump or sneak, currents beside dry cells, the surface, falls onto springy blocks, crawling.
+[`measure_corpus.py`](measure_corpus.py) writes it; the answers are in
+[docs/research/player-movement-measurements-bds-1.26.51.md](../../docs/research/player-movement-measurements-bds-1.26.51.md).
+Its traces are `crates/bds-sweep/testdata/bds-1.26.51-movement-measure.json` and a second session's
+digests `…-movement-measure-checks.json`; `crates/bds-sweep/tests/movement_measure.rs` checks that
+both sessions agree. unastar is not held to these scenarios: one it should match moves to
+`corpus.json` with its trace. To play it, pass
+`--corpus tools/movement-diff/corpus-measure.json` to `bds_run.py`, with `--no-regeneration` for the
+falls, and with `--offset=-5,-5,-4` for the fast launches (`column_launch_*`,
+`fall_slime_under_water_*`), where BDS would otherwise take the reported height. Play bubble columns
+that fill different cells in different sessions: the client is not told when a column's water goes,
+and the setup check then sees it still there. [`report-measure.md`](report-measure.md) is
+`compare.py`'s table for this corpus.
+
+It uses scenario fields the main corpus does not need, all optional:
+
+- `top`: the highest block of the area, up to 200 (120 without it); every setup of the run then
+  clears that high;
+- `settle`: inputs to wait for the blocks (20 without it; a column 40 tall needs more);
+- `flags`: where the input flags come from: `simulation`, `keys` (starts and stops with the keys) or
+  `held` (the keys, but no sprint claimed); without it the run's `--flag-source`;
+- `analog` and `raw` on an input segment: the analog and raw move vectors as `[strafe, forward]`,
+  when they differ from the move vector;
+- `press` on an event: input flags added to the next input (`startcrawling`);
+- the effect `absorption`, which takes a fall's damage and shows all of it.
+
+A trace then also carries `harm` (the hurt event, health and absorption) and `poses` (the box's
+height and the sneaking, sprinting, swimming, crawling and gliding flags BDS sent), each by the
+input it changed with and with the state at the start as input 0.
+
 ## Traces
 
 Each implementation writes one JSON file in the same format
@@ -275,6 +309,8 @@ record; `report.md` is the comparison as it was when all four implementations la
 A known gap may not reach a player. `a_player_moving_as_bds_did_is_never_corrected` replays every
 BDS trace, the gaps included, through the server's judge (`movement::authority`), as a client that
 reports exactly BDS's positions, and fails on any correction. Movement the simulation gets too
-far wrong, or that no committed trace shows, is marked `Changes::unconfirmed`: the server takes
-the client's height there. `only_a_swim_after_a_breach_is_unconfirmed` keeps that to the scenario that
-needs it.
+far wrong, or whose rule it does not follow yet, is marked `Changes::unconfirmed`, with the range of
+heights and velocities the rules in question allow: the server's copy follows its client inside it.
+Every such range needs a test with a client that lies for 400 inputs
+(`crates/unastar-rules/src/movement/tests.rs`). `only_a_swim_after_a_breach_is_unconfirmed` keeps that
+to the scenario that needs it.
