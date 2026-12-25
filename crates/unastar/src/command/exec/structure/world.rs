@@ -171,7 +171,7 @@ fn place_blocks(
             }
         }
     }
-    let written = block_actors::paste(world, &blocks, actors);
+    let pasted = block_actors::paste(world, &blocks, actors);
     for (at, block, liquid) in liquids {
         if layer_at(world, at) != Some(liquid)
             && let Some(chunk) = store_layer(world, at, liquid)
@@ -184,7 +184,8 @@ fn place_blocks(
             send_layer(world, &stored, at);
         }
     }
-    for at in written {
+    block_actors::send_pasted(world, &pasted.actors);
+    for at in pasted.written {
         world_changed(world, at, true);
     }
 }

@@ -129,6 +129,14 @@ pub(crate) fn note_change(world: &mut World, pos: IVec3, old: u32, new: u32) {
     }
 }
 
+/// A block actor that keeps whether its block is powered was put at `pos`: the
+/// circuit tells it anew.
+pub(crate) fn look_again(world: &mut World, pos: IVec3) {
+    if let Some(mut redstone) = world.get_resource_mut::<Redstone>() {
+        redstone.look_again(pos);
+    }
+}
+
 /// Step the circuit one game tick (exclusive: edits chunks).
 pub(crate) fn tick_redstone(world: &mut World) {
     let Some(registry) = world

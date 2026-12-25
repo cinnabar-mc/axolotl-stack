@@ -124,21 +124,30 @@ pub(crate) fn take_away(world: &mut World, pos: IVec3) {
     read_again(world, pos);
 }
 
+/// What [`paste`] did.
+#[derive(Debug, Default)]
+pub(crate) struct Pasted {
+    /// Where a block changed: for the caller's block updates.
+    pub written: Vec<IVec3>,
+    /// Where an actor was stored: to be sent once the blocks were.
+    pub actors: Vec<IVec3>,
+}
+
 /// Writes `blocks` and, with them, the `actors` other places had, as `/clone`
 /// and `/structure` do: no block update runs before every block is there, or
-/// a torch whose wall comes later would pop. Returns the changed positions
-/// for the caller's updates.
+/// a torch whose wall comes later would pop. The actors are stored and not
+/// sent: the caller sends them after the blocks ([`send_pasted`]).
 pub(crate) fn paste(
     world: &mut World,
     blocks: &[(IVec3, u32)],
     actors: Vec<(IVec3, tag::Compound)>,
-) -> Vec<IVec3> {
+) -> Pasted {
     let corners = blocks.iter().map(|(pos, _)| *pos);
     let (Some(min), Some(max)) = (
         corners.clone().reduce(IVec3::min),
         corners.reduce(IVec3::max),
     ) else {
-        return Vec::new();
+        return Pasted::default();
     };
     let state_at =
         |world: &World, pos: IVec3| super::blocks::block_at(world, (pos.x, pos.y, pos.z));
@@ -169,19 +178,29 @@ pub(crate) fn paste(
             written.push(pos);
         }
     }
+    let mut stored = Vec::with_capacity(actors.len());
     for (pos, mut actor) in actors {
         for (key, value) in [("x", pos.x), ("y", pos.y), ("z", pos.z)] {
             actor.0.insert(key.into(), int(value));
         }
-        let Some(stored) = write(world, pos, actor) else {
-            continue;
-        };
-        read_again(world, pos);
-        if !super::containers::announce(world, pos) {
-            broadcast(world, pos, &data_packet(pos, &stored), None);
+        if write(world, pos, actor).is_some() {
+            read_again(world, pos);
+            stored.push(pos);
         }
     }
-    written
+    Pasted {
+        written,
+        actors: stored,
+    }
+}
+
+/// Sends the actors [`paste`] stored at `actors` to those who see them.
+pub(crate) fn send_pasted(world: &mut World, actors: &[IVec3]) {
+    for &pos in actors {
+        if !super::containers::announce(world, pos) {
+            resend(world, pos);
+        }
+    }
 }
 
 /// Points the actor of half a double chest at where its other half went, or

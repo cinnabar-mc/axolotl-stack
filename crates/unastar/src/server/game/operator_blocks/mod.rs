@@ -310,15 +310,21 @@ pub(super) fn comparator_signal(world: &mut World, pos: IVec3) -> Option<u8> {
     runner::success_count(world, pos).map(|count| count.clamp(0, 15) as u8)
 }
 
-/// `/clone`, `/structure` or a piston put an actor down at `pos`: what the
-/// server remembers of the block there is read from it again.
+/// `/clone` or `/structure` put an actor down at `pos`: what the server
+/// remembers of the block there is read from it again. Whether it is powered
+/// is the circuit's to say, not the copied actor's: it says so before a
+/// repeating block runs.
 pub(super) fn copied(world: &mut World, pos: IVec3) {
-    let Some((OperatorBlock::Command(mode), _)) = at(world, pos) else {
+    let Some((block, _)) = at(world, pos) else {
+        return;
+    };
+    super::redstone::look_again(world, pos);
+    let OperatorBlock::Command(mode) = block else {
         return;
     };
     let block = block_actors::read(world, pos).map(|actor| CommandBlock::decode(mode, actor));
     if let Some(mut blocks) = world.get_resource_mut::<CommandBlocks>() {
-        blocks.adopt(pos, mode, block.as_ref());
+        blocks.adopt(pos, mode, block.as_ref(), runner::CIRCUIT_TICKS);
     }
 }
 
@@ -355,7 +361,7 @@ fn register_chunk(
             && let Some(Ok(actor)) = actor.bedrock_compound()
         {
             let block = CommandBlock::decode(mode, actor);
-            commands.adopt(IVec3::new(x, y, z), mode, Some(&block));
+            commands.adopt(IVec3::new(x, y, z), mode, Some(&block), 0);
         }
     }
 }

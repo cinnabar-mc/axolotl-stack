@@ -32,6 +32,7 @@
 //! - A comparator reads a container's contents an update later than other
 //!   changes.
 
+mod holds;
 pub(crate) mod kinds;
 mod live;
 pub(crate) mod piston_actors;
@@ -56,7 +57,7 @@ use crate::registry::BlockRegistry;
 use crate::registry::block::StateValue;
 use crate::server::game::block_update::support::Face;
 use kinds::{Consumer, FACES, Kind, Table};
-pub(crate) use live::{note_change, press_plates, push_actors, tick_redstone};
+pub(crate) use live::{look_again, note_change, press_plates, push_actors, tick_redstone};
 use power::View;
 
 /// Turn-offs within [`BURNOUT_TICKS`] that burn a torch out.
@@ -147,6 +148,8 @@ pub(crate) struct Redstone {
     written: Vec<IVec3>,
     /// Whether each block power acts on was powered at the last update.
     powered: HashMap<IVec3, bool>,
+    /// Command and structure blocks whose loss of power is not told ([`holds`]).
+    held: HashMap<IVec3, holds::Hold>,
     lamps_off: BTreeMap<u64, Vec<IVec3>>,
     /// Copper bulbs due a tick after an update: (pos, powered, rising).
     bulbs: BTreeMap<u64, Vec<(IVec3, bool, bool)>>,
@@ -340,6 +343,7 @@ impl Redstone {
         }
         if !matches!(kind, Kind::Consumer(_)) {
             self.powered.remove(&pos);
+            self.held.remove(&pos);
         }
         if !matches!(kind, Kind::Consumer(Consumer::Piston { .. })) {
             self.pistons.removed(pos);
@@ -831,6 +835,7 @@ impl Redstone {
             }
             acts
         };
+        let mut open = None;
         for (pos, consumer, powered) in acts {
             let before = self.powered.insert(pos, powered);
             let was = before.unwrap_or(false);
@@ -900,8 +905,17 @@ impl Redstone {
                     }
                 }
                 Consumer::OperatorBlock => {
-                    if before != Some(powered) {
-                        world.operator_block(pos, powered);
+                    let held = self.held.contains_key(&pos);
+                    if powered {
+                        self.held.remove(&pos);
+                        if before != Some(true) {
+                            world.operator_block(pos, true);
+                        }
+                    } else if (before != Some(false) || held)
+                        && !self.holds(&*world, table, pos, &mut open)
+                    {
+                        self.held.remove(&pos);
+                        world.operator_block(pos, false);
                     }
                 }
                 Consumer::Bell { .. } => {

@@ -15,6 +15,8 @@
 //! `maxCommandChainLength` steps, and a block is reached once a tick at most,
 //! so a chain that bites its own tail ends.
 //!
+//! At most [`MAX_STARTS`] blocks start in a tick; the others wait for the next.
+//!
 //! What the delays mean and that a failed condition passes the chain on follow
 //! minecraft.wiki ("Command Block"). The order of the blocks due in a tick (by
 //! position) and the place a command runs from (the block's centre) are ours:
@@ -39,6 +41,12 @@ use crate::world::rules::GameRules;
 
 /// Ticks between two looks for blocks whose chunk is gone.
 const EVICT_TICKS: u64 = 200;
+/// Ticks in which the circuit has surely looked at a changed block: it works
+/// every other tick.
+pub(super) const CIRCUIT_TICKS: u64 = 2;
+/// The most blocks that start in one tick; the rest go first in the next. Ours,
+/// as many as the commands a function may run (`functionCommandLimit`).
+const MAX_STARTS: usize = 10_000;
 /// The longest text and the most parameters kept of an answer: a selector's
 /// names can be longer than a saved string may be.
 const MAX_OUTPUT_BYTES: usize = 4096;
@@ -91,23 +99,39 @@ impl CommandBlocks {
     }
 
     /// The saved block at `pos` is new to the server: a repeating one that is
-    /// active goes on.
-    pub(super) fn adopt(&mut self, pos: IVec3, mode: Mode, block: Option<&CommandBlock>) {
+    /// active goes on, `wait` ticks from now at the earliest.
+    pub(super) fn adopt(
+        &mut self,
+        pos: IVec3,
+        mode: Mode,
+        block: Option<&CommandBlock>,
+        wait: u64,
+    ) {
         self.forget(pos);
         if let Some(block) = block.filter(|block| mode == Mode::Repeating && block.active()) {
-            self.schedule(pos, block.period() - 1);
+            self.schedule(pos, (block.period() - 1).max(wait));
         }
     }
 
-    /// Takes the blocks due by now, in the order of their ticks.
-    fn take_due(&mut self) -> Vec<IVec3> {
-        let later = self.due.split_off(&(self.now + 1));
-        let due = std::mem::replace(&mut self.due, later);
-        let due: Vec<IVec3> = due.into_values().flatten().map(IVec3::from_array).collect();
-        for pos in &due {
+    /// Takes the blocks due by now, in the order of their ticks, `most` of
+    /// them; the others stay due.
+    fn take_due(&mut self, most: usize) -> Vec<IVec3> {
+        let mut out = Vec::new();
+        while out.len() < most
+            && let Some(mut tick) = self.due.first_entry()
+            && *tick.key() <= self.now
+        {
+            if let Some(pos) = tick.get_mut().pop_first() {
+                out.push(IVec3::from_array(pos));
+            }
+            if tick.get().is_empty() {
+                tick.remove();
+            }
+        }
+        for pos in &out {
             self.waiting.remove(pos);
         }
-        due
+        out
     }
 
     /// Marks the block at `pos` as reached; `false` when it was in this tick
@@ -341,7 +365,7 @@ pub(super) fn tick(world: &mut World) {
     if !enabled(world) {
         return;
     }
-    let due = world.resource_mut::<CommandBlocks>().take_due();
+    let due = world.resource_mut::<CommandBlocks>().take_due(MAX_STARTS);
     if due.is_empty() {
         return;
     }
@@ -467,4 +491,30 @@ fn kept(block: &CommandBlock) -> (bool, i32, Option<Output>) {
         block.success_count,
         block.last_output.clone(),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Blocks over a tick's budget are carried over, run before those due
+    /// later, and none is lost or doubled.
+    #[test]
+    fn blocks_over_the_budget_run_first_in_the_next_tick() {
+        let at = |x| IVec3::new(x, 0, 0);
+        let mut blocks = CommandBlocks::default();
+        for x in 0..5 {
+            blocks.schedule(at(x), 0);
+        }
+        blocks.schedule(at(-1), 1);
+        blocks.now = 1;
+        assert_eq!(blocks.take_due(3), [at(0), at(1), at(2)]);
+        // Repeating ones come after what still waits.
+        blocks.schedule(at(0), 0);
+        blocks.now = 2;
+        assert_eq!(blocks.take_due(3), [at(3), at(4), at(-1)]);
+        assert_eq!(blocks.take_due(3), [at(0)]);
+        assert!(blocks.take_due(3).is_empty());
+        assert!(blocks.due.is_empty() && blocks.waiting.is_empty());
+    }
 }

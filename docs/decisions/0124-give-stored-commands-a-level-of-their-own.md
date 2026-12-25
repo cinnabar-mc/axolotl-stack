@@ -37,7 +37,8 @@ does not say who the writer was.
 3. A stored command comes into the world by an edit, an operator's `/clone` or `/structure`, or the saved world. Never from an
    item: a placed block starts blank, whatever its item carries.
 4. The commands of one tick are bounded: all chains share `maxCommandChainLength` steps (at most BDS's default, 65535), a block
-   runs once a tick, and chains are walked in a loop.
+   runs once a tick, and chains are walked in a loop. At most 10,000
+   blocks start in a tick; the rest go first in the next.
 
 ### Consequences
 

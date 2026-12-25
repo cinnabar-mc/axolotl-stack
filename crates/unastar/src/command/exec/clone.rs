@@ -15,6 +15,7 @@
 //!
 //! Block entity data (container contents, sign text, a command block's
 //! command) goes with its block; `move` leaves none behind and drops nothing.
+//! The liquid layer (a waterlogged block's water) is not cloned.
 //! Unsettled: no capture clones a block that has any, and public references
 //! do not say what Bedrock does; to be asked of BDS.
 
@@ -185,7 +186,9 @@ pub fn run(ctx: &mut CommandContext<'_>, args: CloneArgs) -> CommandResult {
             }
         }
     }
-    written.extend(block_actors::paste(ctx.world, &cloned, actors));
+    let pasted = block_actors::paste(ctx.world, &cloned, actors);
+    written.extend(pasted.written);
+    block_actors::send_pasted(ctx.world, &pasted.actors);
     for pos in written {
         world_changed(ctx.world, pos, true);
     }
