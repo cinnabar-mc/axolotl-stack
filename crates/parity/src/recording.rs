@@ -2,7 +2,7 @@
 //! BDS stands behind it (decision 0138). Each reason claims something this
 //! module can look up; a claim it cannot prove is a problem, not a warning.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::fmt;
 use std::path::Path;
 
@@ -17,6 +17,7 @@ use crate::sources::items::placed_block;
 use crate::status::{Entry, Status, StatusFile};
 
 const DROPS: &str = "crates/unastar-data/data/measured/block_drops";
+const PICKS: &str = "crates/unastar-data/data/measured/block_picks.json";
 
 /// Items a player makes in the world, which no table names: a book and quill
 /// becomes a written book when it is signed.
@@ -47,13 +48,13 @@ impl fmt::Display for NoRecording {
     }
 }
 
-/// Items BDS gives nobody: `/replaceitem` refuses them, they place no block, and
-/// no committed table shows another way to one.
+/// Items BDS gives nobody: `/replaceitem` refuses them and no committed table
+/// shows another way to one.
 ///
-/// An item of a block stays out whatever the tables say: a creative player can
-/// pick any placed block, and nobody has measured what BDS hands out for the
-/// blocks whose item it refuses (session B8 of `tools/parity-backlog`). Once
-/// that sweep is committed, read it here instead.
+/// A creative player can pick any placed block, so an item of a block counts
+/// only when BDS was asked for the pick of that block (`block_picks.json`).
+/// What a block drops or gives to a pick is no way to an item when only a
+/// script can put the block into a world: a script can hand out any item.
 #[derive(Default)]
 pub struct Ungiven(Option<Result<HashSet<String>, String>>);
 
@@ -73,7 +74,9 @@ impl Ungiven {
 }
 
 pub fn unobtainable(root: &Path) -> anyhow::Result<HashSet<String>> {
-    let mut found = dropped(&root.join(DROPS))?;
+    let picks = BlockPicks::read(root)?;
+    let mut found = dropped(&root.join(DROPS), &picks)?;
+    found.extend(picks.given());
     found.extend(MADE_BY_HAND.iter().map(|&item| item.to_owned()));
     found.extend(
         actor_picks::vanilla()
@@ -105,21 +108,78 @@ pub fn unobtainable(root: &Path) -> anyhow::Result<HashSet<String>> {
     let refused = &item_blocks::item_blocks().not_given;
     Ok(refused
         .iter()
-        .filter(|item| !found.contains(*item) && blocks::get(&placed_block(item)).is_none())
+        .filter(|item| {
+            let block = placed_block(item);
+            !found.contains(*item) && (blocks::get(&block).is_none() || picks.asked(&block))
+        })
         .cloned()
         .collect())
 }
 
-/// Every item a block dropped on BDS, from the measured drop tables.
-fn dropped(dir: &Path) -> anyhow::Result<HashSet<String>> {
+/// What a creative player's pick of a placed block gave on BDS.
+#[derive(Deserialize)]
+struct BlockPicks {
+    blocks: BTreeMap<String, Picked>,
+    /// Neither pick gave anything.
+    no_item: Vec<String>,
+    /// Neither a command nor a script keeps the block in a world.
+    not_placed: BTreeMap<String, String>,
+}
+
+#[derive(Deserialize)]
+struct Picked {
+    item: Option<String>,
+    with_data: Option<Box<Picked>>,
+    /// `script` for a block `/setblock` does not know.
+    by: Option<String>,
+}
+
+impl BlockPicks {
+    fn read(root: &Path) -> anyhow::Result<Self> {
+        let path = root.join(PICKS);
+        let text = std::fs::read_to_string(&path)
+            .with_context(|| format!("reading {}", path.display()))?;
+        serde_json::from_str(&text).with_context(|| format!("parsing {}", path.display()))
+    }
+
+    fn asked(&self, block: &str) -> bool {
+        self.blocks.contains_key(block)
+            || self.not_placed.contains_key(block)
+            || self.no_item.iter().any(|name| name == block)
+    }
+
+    fn only_by_script(&self, block: &str) -> bool {
+        self.blocks
+            .get(block)
+            .is_some_and(|picked| picked.by.is_some())
+    }
+
+    /// Every item a pick gave, without and with the block's data, of the blocks
+    /// a player can meet.
+    fn given(&self) -> impl Iterator<Item = String> {
+        self.blocks
+            .values()
+            .filter(|picked| picked.by.is_none())
+            .flat_map(|picked| {
+                let with_data = picked.with_data.as_ref();
+                let with_data = with_data.and_then(|picked| picked.item.clone());
+                picked.item.clone().into_iter().chain(with_data)
+            })
+    }
+}
+
+/// Every item a block a player can meet dropped on BDS, from the measured drop
+/// tables.
+fn dropped(dir: &Path, picks: &BlockPicks) -> anyhow::Result<HashSet<String>> {
     #[derive(Deserialize)]
     struct Table {
+        block: String,
         cases: Vec<Case>,
     }
     #[derive(Deserialize)]
     struct Case {
         /// Per outcome (`item@data x count`, `;` between stacks) how often it came.
-        observed: Option<std::collections::BTreeMap<String, u64>>,
+        observed: Option<BTreeMap<String, u64>>,
     }
     let mut items = HashSet::new();
     let files = std::fs::read_dir(dir).with_context(|| format!("reading {}", dir.display()))?;
@@ -129,6 +189,9 @@ fn dropped(dir: &Path) -> anyhow::Result<HashSet<String>> {
             .with_context(|| format!("reading {}", path.display()))?;
         let table: Table =
             serde_json::from_str(&text).with_context(|| format!("parsing {}", path.display()))?;
+        if picks.only_by_script(&table.block) {
+            continue;
+        }
         for outcome in table
             .cases
             .iter()
@@ -198,9 +261,9 @@ fn proves_ungiven(
         return Ok(());
     }
     Err(format!(
-        "is not proven: `{item}` must be in `not_given` of item_blocks.json and place no block (what \
-         picking one gives is not measured), and neither the creative inventory, a recipe, a \
-         measured block drop, an actor pick nor signing a book may give it"
+        "is not proven: `{item}` must be in `not_given` of item_blocks.json, the pick of its block \
+         must be in block_picks.json, and neither the creative inventory, a recipe, a drop or a \
+         pick of a block players can meet, an actor pick nor signing a book may give it"
     ))
 }
 
@@ -275,14 +338,21 @@ mod tests {
     fn an_item_counts_as_ungiven_only_while_no_table_shows_a_way_to_it() {
         let mut ungiven = Ungiven::default();
         let items = ungiven.items(repository()).unwrap();
-        for item in ["minecraft:portfolio", "minecraft:agent_spawn_egg"] {
+        for item in [
+            "minecraft:portfolio",
+            "minecraft:agent_spawn_egg",
+            // Its block gives the slab.
+            "minecraft:oak_double_slab",
+            // Its block gives the seeds.
+            "minecraft:item.wheat",
+            // Its block gives itself, but only a script places it.
+            "minecraft:element_0",
+        ] {
             assert!(items.contains(item), "{item}");
         }
         for (item, way) in [
             ("minecraft:stone", "/give knows it"),
-            ("minecraft:element_0", "its block drops it"),
-            ("minecraft:oak_double_slab", "its block can be picked"),
-            ("minecraft:item.wheat", "it is the item of a block"),
+            ("minecraft:daylight_detector_inverted", "its block gives it"),
             ("minecraft:npc_spawn_egg", "picking an NPC gives it"),
             ("minecraft:written_book", "signing makes it"),
         ] {

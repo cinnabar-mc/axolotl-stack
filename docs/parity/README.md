@@ -97,12 +97,12 @@ finished, when it is
 
 | `no_recording` | Claims | `parity check` wants |
 |---|---|---|
-| `ungiven` | nobody can get or make the item on BDS | an items row whose item is in `not_given` of the measured `item_blocks.json`, belongs to no block, and which neither the creative inventory, a recipe, a measured block drop, a pick from an actor nor signing a book gives |
+| `ungiven` | nobody can get or make the item on BDS | an items row whose item is in `not_given` of the measured `item_blocks.json`, whose block, if it has one, was picked on BDS (`block_picks.json`), and which neither the creative inventory, a recipe, a measured drop or pick of a block, a pick from an actor nor signing a book gives |
 | `java_edition` | the row is Java Edition's generator, and frames of Java Edition are its recording | a `java/` row of worldgen whose `evidence` is a tracked file of Java Edition 1.21.11 (`1_21_11` in its name) that one of its tests reads |
 
-`parity ungiven` lists the items the first reason holds for. An item of a block is never among them: a creative player can
-pick the placed block, and what BDS hands out then is not measured yet (session B8 of
-[the backlog](../research/verification-backlog.md)).
+`parity ungiven` lists the items the first reason holds for. The drops and picks of a block count as a way to an item only when
+`/setblock` knows the block: elements, hard glass and the like (`by: script` in `block_picks.json`) enter a world only through
+a script, and a script can hand out any item anyway.
 
 A test **reads** the evidence when the file's name stands in a string of the code (no comment, no attribute) of a file
 that `tests` names, or of a module that file uses. A name may be put together from its folder and its stem, as in
