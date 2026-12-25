@@ -191,7 +191,7 @@ def write_fixture(name: str, method: str, sweeps: list[Path], rows: list[dict]) 
 SIGHT_METHOD = (
     'sweep.py melee-sight (tools/bds-sweep/sight.py): a frozen mob (Slowness 255) at `mob_feet` and the survival '
     'player at `player_feet` less than 0.8 blocks apart, put back every 5 and 10 ticks; `put` places the blocks on '
-    'the ticks of `placed` and `take` removes them `held` ticks later. `hits` are the ticks the mob hit the player, '
+    'the ticks of `placed`; they go (air) `held` ticks later. `hits` are the ticks the mob hit the player, '
     'counted from the placing, one list per placing (null: before its first hit of the trial); `open_hits` is the number of hits in the four spells '
     'without the blocks. In `crawl` and `swim` the player lies in a tunnel one block high and the blocks are its '
     'ceiling (BDS makes the body 0.6 tall 5 ticks after they are placed).'
@@ -216,9 +216,8 @@ def sight(sweeps: list[Path]) -> None:
             commands = {action['t']: action['commands'] for action in spec['actions']}
             teleport = ('tp ',)
             put = [c for c in commands[placed[0]] if not c.startswith(teleport)]
-            take = [c for c in commands[placed[0] + held] if not c.startswith(teleport)]
             out = {'mob': mob, 'case': case, 'mob_feet': [round(v, 4) for v in spec['at'][:3]],
-                   'player_feet': spec['player'][:3], 'put': put, 'take': take, 'placed': list(placed),
+                   'player_feet': spec['player'][:3], 'put': put, 'placed': list(placed),
                    'held': held, 'hits': inside,
                    'open_hits': len(hits) - sum(len(spell or ()) for spell in inside)}
             if out['open_hits'] < 1 or inside[-1] is None:

@@ -87,12 +87,17 @@ after as the control. `tools/bds-sweep/sight_fit.py` looks for the eye height th
 
 - **One rule for all four mobs:** a hit needs a clear straight line from the mob's eye to the player's.
   Closed doors, open trapdoors, panes, bars, glass, stone and leaves stop it where the line meets them; a
-  one-block gap lets it through if the line passes the gap. One eye height per mob explains all cases of
-  the zombie (1.44 or more), the wither skeleton (1.43 or more) and the silverfish (0.09 to 0.23).
-- **`track_target` changes nothing here.** The silverfish and the wither skeleton, whose goals set it, do
-  not hit what they cannot see. Ours lets every such goal hit unseen targets.
+  one-block gap lets it through if the line passes the gap. One eye height per mob explains all 18 cases of
+  the zombie (1.44 or more; one exception, below), the wither skeleton (1.43 or more), the spider (0.26 to
+  1.31) and the silverfish (0.09 to 0.23).
+- **A fence is one block tall for sight,** not the 1.5 that stops a body: the spider hits over a single one in
+  every spell, on a line 1.2 to 1.4 up, and no eye height explains its cases with the taller box. Ours tests the
+  collision boxes.
+- **`track_target` changes nothing here.** The spider, the silverfish and the wither skeleton, whose goals set
+  it, do not hit what they cannot see, also not through a closed door. Ours lets every such goal hit unseen
+  targets. The cave spider and the endermite, whose goals set it too, were not tried.
 - **A crawling or swimming player counts with its low eye.** Under a ceiling that starts at its head it is
-  hit in every spell by the zombie, the silverfish and the wither skeleton. A zombie moved from 0.7 to
+  hit in every spell by all four mobs. A zombie moved from 0.7 to
   1.25 blocks away hit a crawling player in 24 of 24 spells; from the nearest spot the ceiling cuts every
   line to an eye above about 0.38. A swimming one was hit in 18 of 24, the misses spread over all
   distances, for a reason not found. Ours uses the standing eye, 1.62, and does not hit either.
