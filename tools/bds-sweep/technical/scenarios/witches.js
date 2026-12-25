@@ -17,7 +17,7 @@ const watch = (c, player, say) => {
     if (one.isValid) c.throws = [...(c.throws ?? []), c.t];
     say('throws', (c.n = (c.n ?? 0) + 1));
   }
-  say('player has', who.getEffects().map((e) => `${e.typeId.replace('minecraft:', '')} ${e.amplifier} ${e.duration > 40 ? '' : 'ending'}`.trim()).filter((e) => !e.startsWith('resistance')).sort());
+  say('player has', who.getEffects().map((e) => `${e.typeId.replace('minecraft:', '')} ${e.amplifier} ${e.duration > 40 ? '' : 'ending'}`.trim()).filter((e) => !/^(resistance|health_boost|instant)/.test(e)).sort());
   const w = c.one;
   if (!w.isValid) return void say('witch', 'gone');
   say('witch', { health: round(w.getComponent('minecraft:health').currentValue), effects: w.getEffects().map((e) => e.typeId.replace('minecraft:', '')).filter((e) => !['slowness', 'weakness'].includes(e)).sort() });
@@ -47,6 +47,8 @@ const scene = (name, far, act, kill) => {
         c.killAt = kill;
         hold(c, p);
         c.run(`effect ${p} clear`, false);
+        // Three potions of harming kill a player.
+        c.run(`effect ${p} health_boost infinite 20 true`, false);
         c.run(`effect ${p} instant_health 1 10 true`, false);
         c.one = spawn(c, 'witch', 0.5, 0.5 + far);
       },

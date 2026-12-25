@@ -1,5 +1,5 @@
 // M8, without players, at night: how long mobs take to stomp turtle eggs and how many break at once; how slimes float; how far a
-// zoglin's hit throws, against a husk's.
+// zoglin's hit throws, and a hoglin's, against a husk's.
 export const options = { settle: 40, areas: [], rules: ['dofiretick false', 'mobgriefing true', 'dodaylightcycle false', 'naturalregeneration false'], time: 'midnight' };
 export const scenarios = {};
 const TICKS = 1100;
@@ -42,7 +42,7 @@ for (const [kind, liquid] of [['slime', 'water'], ['slime', 'lava'], ['magma_cub
     const [one] = c.all;
     if (t < 160 && one.isValid) c.note('at', [r(one.location.y - c.origin.y), r(one.getVelocity().y)]);
   });
-for (const kind of ['zoglin', 'husk'])
+for (const kind of ['zoglin', 'husk', 'hoglin'])
   for (const i of [0, 1, 2])
     cell(`${kind} hits, ${i}`, (c) => {
       const prey = grown(c, 'villager_v2', [2.5, 0, 2.5]);
@@ -50,7 +50,8 @@ for (const kind of ['zoglin', 'husk'])
       prey.addEffect('resistance', 20000, { amplifier: 3, showParticles: false });
       still(prey);
       const one = grown(c, kind, [0.5, 0, 2.5]);
-      still(one);
+      // A hoglin hunts players only, but it strikes back.
+      if (kind === 'hoglin') one.applyDamage(1, { cause: 'entityAttack', damagingEntity: prey });
       c.all = [one, prey];
       c.health = prey.getComponent('minecraft:health').currentValue;
       c.track = undefined;

@@ -1,6 +1,6 @@
 """Tables of the census of the mobs (docs/research/verification-backlog.md, M2) that need more than the script pack's own rows.
 
-    python tools/bds-sweep/census_tables.py cadence | records | drawn | touches | hands | despawns | biomes | crossbows | barter | witches
+    python tools/bds-sweep/census_tables.py cadence | records | drawn | touches | hands | despawns | biomes | crossbows | barter | witches | clutches | shuns | captains | gilded
 
 `cadence` reads the packets of the last two `cadence` runs, `records` and `drawn` the saved actors of the last two `records` runs (labels
 `records` and `records_many`; `technical/scenarios/records.py`). Each writes one file of `crates/unastar-data/data/measured/mobs/`.
@@ -437,8 +437,9 @@ def every_run(name: str, count: int = 2):
     """(run, scene, its rows) of the last runs of `name`."""
     for source in runs(name, count):
         for scene, case in json.loads(source.read_text(encoding='utf-8')).items():
-            if case.get('errors'):
-                raise SystemExit(f'{source.name}, {scene}: {case["errors"][:3]}')
+            # A command that found nothing to do is no failure.
+            if errors := [one for one in case.get('errors') or [] if 'air' not in one.split('no effect: setblock')[-1]]:
+                raise SystemExit(f'{source.name}, {scene}: {errors[:3]}')
             yield source, scene, case['rows']
 
 
@@ -536,5 +537,83 @@ def witches() -> None:
         print(scene, {key: value if key != 'throws' else value[:3] for key, value in row.items()})
 
 
+def clutches() -> None:
+    """How long eggs are stomped, how slimes float and how far a blow throws (M8)."""
+    eggs, floats, blows = defaultdict(list), {}, {}
+    for _, scene, rows in every_run('clutches'):
+        if ' and eggs' in scene:
+            broken = [tick for tick, what, value in rows if what == 'eggs' and value == 'air']
+            # The tick it was within its goal's 1.14 blocks (told in fifths of a block).
+            near = [tick for tick, what, value in rows if what == 'far off' and value <= 1.2]
+            left = [value.split('turtle_egg_count=')[1].split('_')[0] for _, what, value in rows if what == 'eggs' and value != 'air']
+            eggs[scene.split(' and ')[0]].append([broken[0] - near[0] if broken and near else None, left])
+        elif ' in ' in scene:
+            floats[scene] = [value[0] for _, what, value in rows if what == 'at'][::10]
+        elif ' hits' in scene:
+            row = blows.setdefault(scene.split(' hits')[0], {'hits': 0, 'up': Counter()})
+            for _, what, value in rows:
+                if what == 'hit':
+                    row['hits'] += 1
+                    row['up'][json.dumps([up for _, up in value[1][:6]])] += 1
+    for row in blows.values():
+        assert len(row['up']) == 1, row
+        row['up'] = json.loads(next(iter(row['up'])))
+    text = '{\n' + ',\n'.join([lines('eggs', eggs), lines('floats', floats), lines('blows', blows)]) + '\n}\n'
+    commit('mob_clutches', 'mobs/clutches.json', text, len(eggs) + len(floats) + len(blows), runs('clutches'),
+           'mobs in glass pens at night: `eggs` the ticks from within 1.2 blocks of a clutch of four to its end and the counts it had before, for each mob; `floats` how high above the floor a middle slime put a block up '
+           'in a pool of four is, every tenth tick; `blows` how high a villager is above the floor on the tick a blow of the mob hurts it and the five after')
+    print(dict(eggs), floats, blows, sep='\n')
+
+
+def shuns() -> None:
+    """Which blocks hoglins, piglins and brutes keep away from (M8)."""
+    near = defaultdict(lambda: defaultdict(list))
+    for _, scene, rows in every_run('hoglins_apart', 4):
+        kind, block = scene.split(', ')
+        far = [value for _, what, value in rows if what == 'at' and value is not None]
+        # What the first runs called a pot with a fungus was an empty one.
+        near[kind][{'a pot with warped fungus': 'an empty flower pot'}.get(block, block)].append(round(sum(one < 8 for one in far) / len(far), 2))
+    table = {kind: {block: sorted(shares) for block, shares in blocks.items()} for kind, blocks in near.items()}
+    text = '{\n' + lines('near', table) + '\n}\n'
+    commit('mob_shuns', 'mobs/shuns.json', text, sum(map(len, table.values())), runs('hoglins_apart', 4),
+           'one of each two blocks from a block at the end of a lane of 20 in the Nether, for 600 ticks: the share of the time it was less than 8 blocks from it, in each of four sessions')
+    for kind, blocks in table.items():
+        print(kind, blocks)
+
+
+def captains() -> None:
+    """What a captain wears and what illagers leave (M8)."""
+    table: dict[str, dict] = {}
+    for _, scene, rows in every_run('captains'):
+        row = table.setdefault(scene.replace('minecraft:', ''), {'captain': None, 'banner': None, 'killed': 0, 'left': Counter()})
+        row['captain'], row['banner'] = last_of(rows, 'captain'), last_of(rows, 'banner in')
+        for _, what, value in rows:
+            if what == 'leaves':
+                row['killed'] += 1
+                row['left'].update({one.split('*')[0] for one in value})
+    for row in table.values():
+        row['left'] = dict(sorted(row['left'].items()))
+    text = '{\n' + lines('captains', table) + '\n}\n'
+    commit('mob_captains', 'mobs/captains.json', text, len(table), runs('captains'),
+           'illagers brought by an event of their definition and killed by a script, by nobody: whether they are captains, where they wear a banner, how many were killed and how many of those left each item')
+    for scene, row in table.items():
+        print(scene, row)
+
+
+def gilded() -> None:
+    """What turns a piglin on a player (M8)."""
+    table = defaultdict(list)
+    for label in ('gilded_touch', 'gilded_gold', 'gilded_broken'):
+        for _, _, rows in every_run(label):
+            for _, scene, told in rows:
+                if scene != '-' and 'pushed by a piston' not in scene:
+                    table[scene.rsplit(', ', 1)[0]].append(next((tick for tick, what, _ in told if what == 'hurts' and tick > 31), None))
+    text = '{\n' + lines('first_blow', table) + '\n}\n'
+    commit('mob_gilded', 'mobs/gilded.json', text, len(table), [*runs('gilded_touch'), *runs('gilded_gold'), *runs('gilded_broken')],
+           'a grown piglin (or what the name says) four blocks from a survival player who wears a golden helmet unless the name says otherwise, who does what the name says at tick 30: the tick of the first blow after that, null for none in 174')
+    for scene, row in table.items():
+        print(scene.ljust(40), row)
+
+
 if __name__ == '__main__':
-    {'crossbows': crossbows, 'barter': barter, 'witches': witches, 'touches': touches, 'hands': hands, 'despawns': despawns, 'biomes': biomes, 'cadence': cadence, 'records': records, 'drawn': drawn}[sys.argv[1]]()
+    {'shuns': shuns, 'captains': captains, 'gilded': gilded, 'clutches': clutches, 'crossbows': crossbows, 'barter': barter, 'witches': witches, 'touches': touches, 'hands': hands, 'despawns': despawns, 'biomes': biomes, 'cadence': cadence, 'records': records, 'drawn': drawn}[sys.argv[1]]()

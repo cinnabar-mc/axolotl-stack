@@ -1,6 +1,6 @@
 //! The hoglin, the piglin and the piglin brute, each through server ticks
 //! or the packet's own handler: their summons against BDS's, the hoglin's
-//! throw, both mobs' fears, breeding, zombification, the piglin's trades,
+//! blow, both mobs' fears, breeding, zombification, the piglin's trades,
 //! grudges, crossbow and hunts, and the brute's targets and home.
 //!
 //! Outside the nether these mobs turn undead 15 seconds after they spawn.
@@ -82,7 +82,7 @@ fn target(a: &mut Arena, mob: Entity) -> Option<Entity> {
 }
 
 /// An adult that neither wanders nor turns undead.
-fn settled(a: &mut Arena, identifier: &str, feet: DVec3) -> Entity {
+pub(super) fn settled(a: &mut Arena, identifier: &str, feet: DVec3) -> Entity {
     let mob = a.adult(identifier, feet);
     settle(a, mob);
     mob
@@ -212,32 +212,24 @@ fn summons_match_the_native_ones() {
     }
 }
 
-/// An adult hoglin's hit throws its target higher and farther than plain
-/// knockback (0.4 up, 0.4 away); a baby's does not.
+/// A hoglin's hit has plain knockback, 0.4 up and 0.4 away: 42 of hoglins and
+/// 318 of zoglins on BDS 1.26.51 lifted a villager like 316 of husks
+/// (`measured/mobs/clutches.json`).
 #[test]
-fn an_adult_hoglin_throws_what_it_hits() {
+fn a_hoglins_blow_throws_like_any_other() {
     for baby in [false, true] {
         let mut a = floor(202, Difficulty::Normal, GameMode::Survival);
         let hoglin = a.spawn(HOGLIN, at(0.5), baby);
         let cow = a.adult("minecraft:cow", at(2.0));
-        let mut highest = 0.0f64;
-        for _ in 0..40 {
+        for _ in 0..10 {
             let world = a.world();
             world.get_mut::<Health>(cow).unwrap().current = 10.0;
             world.entity_mut(cow).remove::<HurtTimer>();
             world.get_mut::<Velocity>(cow).unwrap().0 = DVec3::ZERO;
             melee_attack(world, hoglin, cow);
             let thrown = world.get::<Velocity>(cow).unwrap().0;
-            let away = thrown.x;
-            if baby {
-                assert!((away - 0.4).abs() < 1e-6 && (thrown.y - 0.4).abs() < 1e-6);
-            } else {
-                assert!((0.6 - 1e-6..1.1 + 1e-6).contains(&away), "{thrown}");
-                assert!((0.4 - 1e-6..0.9 + 1e-6).contains(&thrown.y), "{thrown}");
-            }
-            highest = highest.max(thrown.y);
+            assert!((thrown.x - 0.4).abs() < 1e-6 && (thrown.y - 0.4).abs() < 1e-6);
         }
-        assert_eq!(highest > 0.6, !baby, "baby {baby}: {highest}");
     }
 }
 
@@ -651,7 +643,25 @@ fn piglins_collect_gold() {
 /// opens a chest near it (`has_container_open`).
 #[test]
 fn gold_armour_calms_piglins_until_their_gold_is_touched() {
-    for provocation in ["none", "gold ore", "stone", "chest"] {
+    use crate::block_entity::ContainerKind as Kind;
+    // What was opened near a piglin on BDS 1.26.51 (`technical.py gilded`).
+    let opened = [
+        ("chest", Kind::Chest),
+        ("trapped chest", Kind::TrappedChest),
+        ("ender chest", Kind::EnderChest),
+        ("copper chest", Kind::CopperChest),
+        ("barrel", Kind::Barrel),
+        ("shulker box", Kind::ShulkerBox),
+        ("furnace", Kind::Furnace),
+        ("hopper", Kind::Hopper),
+        ("dispenser", Kind::Dispenser),
+        ("brewing stand", Kind::BrewingStand),
+    ];
+    let guarded = |name: &str| name.contains("chest") || name == "barrel" || name == "shulker box";
+    let provocations = ["none", "gold ore", "stone"]
+        .into_iter()
+        .chain(opened.iter().map(|(name, _)| *name));
+    for provocation in provocations {
         let mut a = floor(211, Difficulty::Normal, GameMode::Survival);
         a.move_player(at(6.5));
         let player = a.player;
@@ -683,20 +693,21 @@ fn gold_armour_calms_piglins_until_their_gold_is_touched() {
                     },
                 );
             }
-            "chest" => {
-                let mut windows = a.world().get_mut::<ContainerWindows>(player).unwrap();
-                windows.open(ScreenKind::Block(BlockScreen {
-                    kind: crate::block_entity::ContainerKind::Chest,
-                    at: ore,
-                    size: 27,
-                }));
+            name => {
+                if let Some(&(_, kind)) = opened.iter().find(|(opened, _)| *opened == name) {
+                    let mut windows = a.world().get_mut::<ContainerWindows>(player).unwrap();
+                    windows.open(ScreenKind::Block(BlockScreen {
+                        kind,
+                        at: ore,
+                        size: 27,
+                    }));
+                }
             }
-            _ => {}
         }
         let angry = until(&mut a, 30, |a| target(a, piglin) == Some(player));
         assert_eq!(
             angry,
-            matches!(provocation, "gold ore" | "chest"),
+            provocation == "gold ore" || guarded(provocation),
             "{provocation}"
         );
     }

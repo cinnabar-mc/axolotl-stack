@@ -7559,6 +7559,29 @@
     }
    ]
   },
+  "mob_captains": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "mobs/captains.json",
+     "rows": 6,
+     "sha256": "b1e54b182368f895def922a2a3069898a5aa9d9911ebb2ef91ff08b787604522"
+    }
+   ],
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at d6666fca691f38a51e9b99d2d1a6070c1c5b6a17",
+   "method": "illagers brought by an event of their definition and killed by a script, by nobody: whether they are captains, where they wear a banner, how many were killed and how many of those left each item",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "captains-20261225T205144Z",
+     "items": 6
+    },
+    {
+     "dir": "captains-20261225T205216Z",
+     "items": 6
+    }
+   ]
+  },
   "mob_census": {
    "bds_version": "1.26.51",
    "files": [
@@ -7595,6 +7618,29 @@
     {
      "dir": "spoils-20261225T111444Z",
      "items": 107
+    }
+   ]
+  },
+  "mob_clutches": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "mobs/clutches.json",
+     "rows": 12,
+     "sha256": "47e1bdc3b1ec0bf953448d691a8b857206a7e781e4dfbcffee9bf9bc9b534bce"
+    }
+   ],
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at d6666fca691f38a51e9b99d2d1a6070c1c5b6a17",
+   "method": "mobs in glass pens at night: `eggs` the ticks from within 1.2 blocks of a clutch of four to its end and the counts it had before, for each mob; `floats` how high above the floor a middle slime put a block up in a pool of four is, every tenth tick; `blows` how high a villager is above the floor on the tick a blow of the mob hurts it and the five after",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "clutches-20261225T210722Z",
+     "items": 12
+    },
+    {
+     "dir": "clutches-20261225T210827Z",
+     "items": 12
     }
    ]
   },
@@ -7820,6 +7866,37 @@
     }
    ]
   },
+  "mob_shuns": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "mobs/shuns.json",
+     "rows": 30,
+     "sha256": "2dd1d0838ca09a3073b86005fae192e886188fa6d5bfb070205b154328f66e16"
+    }
+   ],
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at d6666fca691f38a51e9b99d2d1a6070c1c5b6a17",
+   "method": "one of each two blocks from a block at the end of a lane of 20 in the Nether, for 600 ticks: the share of the time it was less than 8 blocks from it, in each of four sessions",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "hoglins_apart-20261225T203533Z",
+     "items": 30
+    },
+    {
+     "dir": "hoglins_apart-20261225T203623Z",
+     "items": 30
+    },
+    {
+     "dir": "hoglins_apart-20261225T203805Z",
+     "items": 30
+    },
+    {
+     "dir": "hoglins_apart-20261225T203901Z",
+     "items": 30
+    }
+   ]
+  },
   "mob_structure_record": {
    "bds_version": "1.26.51",
    "files": [
@@ -7939,6 +8016,29 @@
     {
      "dir": "touch_lambs-20261225T181703Z",
      "items": 331
+    }
+   ]
+  },
+  "mob_witches": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "mobs/witches.json",
+     "rows": 8,
+     "sha256": "07dd7f70651f9d72abf878a11f7fd2fe5d3eb59024158f310df2f2366a101c5e"
+    }
+   ],
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at d6666fca691f38a51e9b99d2d1a6070c1c5b6a17",
+   "method": "a witch that cannot walk 3 to 10 blocks from a still survival player for 254 ticks: the ticks its potions appeared at, what the player got from them, the ticks it held a potion of its own from and for how long, what that gave it, and what potions lay there afterwards; set alight, hurt to 8 health, or killed as it drinks",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "witches-20261225T210225Z",
+     "items": 8
+    },
+    {
+     "dir": "witches-20261225T210401Z",
+     "items": 8
     }
    ]
   },

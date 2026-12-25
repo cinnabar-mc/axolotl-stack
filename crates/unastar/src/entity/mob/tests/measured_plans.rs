@@ -1,15 +1,18 @@
 //! Monsters with a plan against BDS 1.26.51: how pillagers shoot
-//! (`unastar-data/data/measured/mobs/crossbows.json`) and what piglins do with
-//! gold (`barter.json`), made by `tools/bds-sweep/census_tables.py`.
+//! (`unastar-data/data/measured/mobs/crossbows.json`), what piglins do with
+//! gold (`barter.json`) how long zombies stomp eggs (`clutches.json`) and
+//! which blocks hoglins and piglins keep away from (`shuns.json`), made by `tools/bds-sweep/census_tables.py`.
 
 use std::collections::{BTreeMap, HashSet};
 
 use bevy_ecs::prelude::*;
-use glam::DVec3;
+use glam::{DVec3, IVec3};
 use serde::Deserialize;
 use unastar_rules::ids::Enchantment;
 
+use super::eggs::{clutch, nest};
 use super::facets::{Arena, SURFACE, floor};
+use super::nether::settled;
 use super::raiders::{freeze, plain_weapon};
 use crate::entity::components::{GameMode, Health};
 use crate::entity::mob::MobKind;
@@ -194,4 +197,78 @@ fn a_piglin_looks_at_an_ingot_as_long_as_on_bds() {
         })
         .expect("it gave something");
     assert_eq!(bds.ticks.keys().copied().collect::<Vec<_>>(), [given]);
+}
+
+#[derive(Deserialize)]
+struct Clutches {
+    /// `{mob: [[ticks from its coming within 1.2 blocks to the end of the
+    /// eggs, how many there were before]]}`.
+    eggs: BTreeMap<String, Vec<(Option<i64>, Vec<String>)>>,
+}
+
+/// A zombie on its way over the eggs may tread on some; what is left goes at
+/// once when it has stomped for long enough.
+#[test]
+fn eggs_are_stomped_as_long_as_on_bds() {
+    let bds: Clutches = measured!("clutches.json");
+    let mut wrong = Vec::new();
+    for (kind, rounds) in bds.eggs {
+        let mut ticks: Vec<i64> = rounds.iter().filter_map(|(ticks, _)| *ticks).collect();
+        ticks.sort_unstable();
+        let Some(&usual) = ticks.get(ticks.len() / 2) else {
+            continue;
+        };
+        let mut a = nest("minecraft:sand", "four_egg", 18_000);
+        let mob = a.adult(&format!("minecraft:{kind}"), at(6.5));
+        a.world().entity_mut(mob).remove::<RandomStrollGoal>();
+        let (mut near, mut gone) = (None, None);
+        for tick in 0..1500 {
+            a.ticks(1);
+            let way = (a.feet(mob) - at(0.5)).with_y(0.0).length();
+            // BDS's distances were told in fifths of a block.
+            if near.is_none() && way < 1.3 {
+                near = Some(tick);
+            }
+            if clutch(&mut a).is_none() {
+                gone = Some(tick);
+                break;
+            }
+        }
+        let ours = gone.zip(near).map(|(gone, near)| gone - near);
+        if ours.is_none_or(|ours| (ours - usual).abs() > 3) {
+            wrong.push(format!("{kind}: {ours:?}, BDS {usual}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// One that shuns a block was near it for at most a fifth of the time on BDS,
+/// any other for most of it: here every one that shuns it is soon 8 blocks
+/// off, and the others, which do not stroll, stay.
+#[test]
+fn hoglins_and_piglins_shun_the_blocks_they_shun_on_bds() {
+    type Near = BTreeMap<String, BTreeMap<String, Vec<f64>>>;
+    let mut table: BTreeMap<String, Near> = measured!("shuns.json");
+    let mut wrong = Vec::new();
+    let mut shunned = 0;
+    for (kind, blocks) in table.remove("near").unwrap() {
+        for (block, near) in blocks {
+            let shuns = near.iter().all(|share| *share < 0.2);
+            shunned += usize::from(shuns);
+            let mut a = floor(404, Difficulty::Normal, GameMode::Creative);
+            a.move_player(FAR);
+            let mob = settled(&mut a, &format!("minecraft:{kind}"), at(2.5));
+            let name = block.trim_start_matches("an empty ").replace(' ', "_");
+            a.set_block(IVec3::new(0, 64, 0), &format!("minecraft:{name}"));
+            let fled = (0..200).any(|_| {
+                a.ticks(1);
+                a.feet(mob).distance(at(0.5)) >= 8.0
+            });
+            if fled != shuns {
+                wrong.push(format!("{kind}, {block}: fled {fled}, BDS near {near:?}"));
+            }
+        }
+    }
+    assert_eq!(shunned, 7);
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }

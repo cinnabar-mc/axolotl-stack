@@ -1,0 +1,10 @@
+{
+ "captains": {
+  "evocation_illager, spawn_for_raid": {"captain":false,"banner":[],"killed":42,"left":{"emerald":21,"totem_of_undying":42}},
+  "pillager, spawn_as_illager_captain": {"captain":true,"banner":["armor.chest"],"killed":42,"left":{"banner":42}},
+  "pillager, spawn_as_patrol_follower": {"captain":false,"banner":[],"killed":42,"left":{"arrow":30}},
+  "pillager, spawn_for_raid": {"captain":false,"banner":[],"killed":42,"left":{"arrow":25,"emerald":20,"enchanted_book":5,"iron_axe":2,"iron_chestplate":2,"iron_helmet":3,"iron_leggings":1,"iron_pickaxe":2,"iron_shovel":2,"iron_sword":3}},
+  "vindicator, spawn_as_illager_captain": {"captain":true,"banner":["armor.chest"],"killed":42,"left":{"banner":42}},
+  "vindicator, spawn_for_raid": {"captain":false,"banner":[],"killed":42,"left":{"emerald":21,"enchanted_book":1,"iron_axe":3,"iron_boots":2,"iron_helmet":1,"iron_leggings":3,"iron_pickaxe":3,"iron_shovel":1,"iron_sword":2}}
+ }
+}

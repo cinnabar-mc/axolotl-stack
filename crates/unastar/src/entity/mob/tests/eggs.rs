@@ -28,7 +28,7 @@ const NOON: i64 = 6_000;
 const BEFORE_DAWN: i64 = 21_500;
 
 /// A field of `ground` with a clutch of `eggs` on it at `time`.
-fn nest(ground: &str, eggs: &'static str, time: i64) -> Arena {
+pub(super) fn nest(ground: &str, eggs: &'static str, time: i64) -> Arena {
     let ground = block(ground);
     let mut a = field(1, GameMode::Creative, 1, move |pos| {
         (60..=63).contains(&pos.y).then_some(ground)
@@ -47,7 +47,7 @@ fn nest(ground: &str, eggs: &'static str, time: i64) -> Arena {
 }
 
 /// The stage and the eggs of the clutch, `None` once it is gone.
-fn clutch(a: &mut Arena) -> Option<(&'static str, &'static str)> {
+pub(super) fn clutch(a: &mut Arena) -> Option<(&'static str, &'static str)> {
     let state = a.world().block_at(NEST).unwrap();
     let entry = BlockRegistry::vanilla().get_by_runtime_id(state).unwrap();
     let text = |property| match entry.state_value(state, property) {

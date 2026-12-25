@@ -264,15 +264,6 @@ pub const STRENGTH_DAMAGE_ADD: f32 = 1.0;
 pub const WEAKNESS_DAMAGE_SCALE: f32 = 0.8;
 pub const WEAKNESS_DAMAGE_ADD: f32 = -0.5;
 
-/// The throw of the native classes that have one
-/// (`NativeTraits::throws_target`): blocks per tick away from the attacker,
-/// uniform between these, on top of the knockback; provisional: Java Edition
-/// hoglins, `0.2 + U × 0.5` …
-pub const THROW_AWAY_MIN: f64 = 0.2;
-pub const THROW_AWAY_MAX: f64 = 0.7;
-/// … and up, uniform below this; provisional: Java Edition, `U × 0.5`.
-pub const THROW_UP_MAX: f64 = 0.5;
-
 // --- Hoglins and piglins (`mob::ai::{group, avoid_block, admire, barter, go_home}`)
 
 /// A mob with `minecraft:group_size` counts its group every this many
