@@ -1387,7 +1387,8 @@ fn a_crowd_of_carts_never_runs_faster_than_one() {
             let height = SURFACE - 1e-9..=ON_RAIL + 1e-9;
             assert!(height.contains(&feet.y), "tick {tick}: {feet}");
             let way = (feet - before).with_y(0.0).length();
-            assert!(way <= 0.4 + 1e-9, "tick {tick}: {way}");
+            // The top speed of the definition is a 32-bit number.
+            assert!(way <= f64::from(0.4_f32) + 1e-9, "tick {tick}: {way}");
             let speed = velocity(&mut a, cart).with_y(0.0).length();
             assert!(speed <= 8.0 + 1e-9, "tick {tick}: {speed}");
         }

@@ -106,19 +106,21 @@ fn still(a: &mut Arena, kind: &str, feet: DVec3) -> Option<Entity> {
         let one = spawn_mob(world, &identifier, feet, 0.0, SpawnCause::Spawned).ok()?;
         apply_pending_definitions(world);
         let thrown = world.get::<Projectile>(one).is_some();
-        if !thrown {
+        // A crystal has no families and a tadpole is always a baby: `adult` would wait
+        // for another one for ever.
+        let only = ["ender_crystal", "tadpole"].contains(&kind);
+        if !thrown && !only {
             world.despawn(one);
         }
-        thrown.then_some(one)
+        (thrown || only).then_some((one, thrown))
     };
-    if let Some(thrown) = known {
+    if let Some((thrown, true)) = known {
         let world = a.world();
         world.entity_mut(thrown).insert(Stuck { since: 0 });
         world.get_mut::<Velocity>(thrown)?.0 = DVec3::ZERO;
         return Some(thrown);
     }
-    // A shell or a crystal has no baby to be told from.
-    let one = a.adult(&identifier, feet);
+    let one = known.map_or_else(|| a.adult(&identifier, feet), |(one, _)| one);
     a.world().entity_mut(one).remove::<(
         MobBrain,
         TeleportConfig,
@@ -366,6 +368,8 @@ fn a_cow_and_what_flies_push_each_other_as_on_bds() {
         let mut a = quiet(408);
         let at = |x: f64, y: f64| DVec3::new(8.0 + x, SURFACE + y, 8.5);
         let cow = still(&mut a, "cow", at(0.0, 0.0)).expect("a cow");
+        // It has to know that it stands: in the air it slides farther.
+        a.ticks(2);
         let world = a.world();
         let identifier = format!("minecraft:{kind}");
         let Ok(one) = spawn_mob(world, &identifier, at(0.5, 0.6), 0.0, SpawnCause::Spawned) else {

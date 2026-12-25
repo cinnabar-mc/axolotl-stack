@@ -272,6 +272,8 @@ fn stays_out(world: &World, vehicle: Entity, mob: Entity) -> bool {
         | ActorType::Bat
         | ActorType::Creaking
         | ActorType::Warden
+        | ActorType::Npc
+        | ActorType::Tnt
         | ActorType::Wither
         | ActorType::SulfurCube => true,
         ActorType::Squid

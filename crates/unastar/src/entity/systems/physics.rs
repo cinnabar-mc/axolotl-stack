@@ -28,7 +28,7 @@ use self::contact::BlockContact;
 use crate::entity::components::*;
 use crate::entity::effects::{EffectPhysics, LEVITATION_ACCELERATION, SLOW_FALLING_GRAVITY};
 use crate::entity::riding::Riding;
-use crate::entity::solid::{Obstacle, ObstacleFilter, Obstacles, shortest_way_out};
+use crate::entity::solid::{Obstacle, ObstacleFilter, Obstacles, Stop, shortest_way_out};
 use crate::entity::vehicle::Vehicle;
 use crate::registry::BlockRegistry;
 use crate::registry::block::{BlockId, LiquidKind, LiquidState};
@@ -721,7 +721,7 @@ struct LivingStep<'a> {
     /// How far the body has fallen before this step.
     fallen: f64,
     /// The actors around it that stop it (`entity::solid`).
-    obstacles: &'a [Aabb],
+    obstacles: &'a [Stop],
 }
 
 /// Where a step took a body.
@@ -847,12 +847,12 @@ fn step_living(
     if let Some(hold) = hold {
         *velocity *= hold;
     }
-    // Out of an actor it stands in first; it has no speed that way then.
+    // Out of a shulker it stands in first; it has no speed that way then.
     let mut aabb = aabb;
     let mut freed = DVec3::ZERO;
-    for obstacle in obstacles.iter().filter(|_| living) {
-        if obstacle.intersects(&aabb) {
-            let way = shortest_way_out(&aabb, obstacle);
+    for obstacle in obstacles.iter().filter(|stop| living && stop.expels) {
+        if obstacle.aabb.intersects(&aabb) {
+            let way = shortest_way_out(&aabb, &obstacle.aabb);
             let out = move_aabb(blocks, aabb, way, 0.0, false);
             aabb = out.aabb;
             freed += out.moved;
@@ -870,6 +870,7 @@ fn step_living(
                 boxes.extend(
                     obstacles
                         .iter()
+                        .map(|stop| stop.aabb)
                         .filter(|obstacle| area.intersects(obstacle)),
                 );
             }
@@ -1008,7 +1009,7 @@ pub fn tick_physics(
         >,
     )>,
     mut obstacles: Local<Obstacles>,
-    mut near: Local<Vec<Aabb>>,
+    mut near: Local<Vec<Stop>>,
 ) {
     obstacles.collect(&actors.p0());
     for (
