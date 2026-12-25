@@ -102,7 +102,7 @@ What BDS 1.26.51 really duplicates, so that each one can be left out knowingly o
 | D12 | A player that drops or hands over items and leaves at once, then a kill of the server: who has them after the start | open |
 | D13 | A container window while the player walks away: at which distance it closes, and what a request into it does after the chunk unloaded | open |
 | D14 | A potion of harming that kills its drinker: whether the potion, a bottle or nothing drops | open |
-| D15 | A craft request that takes only a part of what it made, or nothing: refused, or the rest gone | open |
+| D15 | A craft request that takes only a part of what it made, or nothing: refused, or the rest gone | measured: the rest is gone, [D15](technical-bds-1.26.51.md#asking-for-a-craft-d15), `technical/crafts.json` |
 | D16 | What a flower pot, a jukebox, a campfire and a full composter give when a hand, an explosion, water, a piston and `/setblock` in each mode break them | open |
 | D17 | A block with an inventory that a piston moves while the server stops or the chunk unloads | open |
 | D18 | A saddled pig struck by lightning, and a mob with picked-up equipment that turns into another one: what drops, what goes along | open |
