@@ -62,6 +62,9 @@ fn wait(world: &mut World, pos: IVec3, ticks: std::ops::RangeInclusive<u64>) {
     schedule(world, pos, ticks);
 }
 
+/// The ticks after which the frosted ice of a chunk that loaded is looked at.
+pub(crate) const LOADED_LOOK: u64 = *NEXT_LOOK.start();
+
 /// A block was set at `pos`: new frosted ice waits for its first look.
 pub(crate) fn placed(world: &mut World, pos: IVec3) {
     if is_frosted(world, pos) && !is_scheduled(world, pos) {

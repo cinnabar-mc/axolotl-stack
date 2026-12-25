@@ -58,7 +58,7 @@ use super::state::Dead;
 use super::trade::{Customer, Trades};
 use crate::ecs::resources::TickCounter;
 use crate::entity::EntityRandom;
-use crate::entity::components::Position;
+use crate::entity::components::{Player, Position};
 use crate::entity::definition::events::EventHandle;
 use crate::entity::definition::flags::ActorFlags;
 
@@ -68,9 +68,13 @@ pub const PLACE_REACH: (i32, i32) = (16, 4);
 pub const BELL_REACH: (i32, i32) = (32, 12);
 /// Villagers that look around in one tick; the others wait for the next.
 const LOOKS_PER_TICK: usize = 8;
+/// How near a player must be. A guess: BDS's villager took a job with one 128
+/// blocks away and none with one 144 away. That a raid asks for the same distance is
+/// a guess too: it went on with one near and stood still with one 600 blocks off.
+const WATCH_REACH: f64 = 136.0;
 /// Ticks until a look that found the columns around it unread is repeated.
 const LOOK_AGAIN_TICKS: u64 = 5;
-/// How far a village's golem strays before it belongs to it no longer.
+/// How far a village's golem or cat strays before it belongs to it no longer.
 const GOLEM_LEASH: i32 = 16;
 /// The family of villagers that never work.
 const NITWIT: &str = "nitwit";
@@ -107,7 +111,7 @@ pub fn becomes(kind: &MobArchetype, profession: &str) -> Option<EventHandle> {
 }
 
 /// System (exclusive, `EntityLogicSet`): villagers whose time has come look
-/// for a bed, a job site and a bell, and golems for their village.
+/// for a bed, a job site and a bell, and golems and cats for their village.
 #[allow(clippy::type_complexity)]
 pub fn tick_dwellers(
     world: &mut World,
@@ -122,8 +126,8 @@ pub fn tick_dwellers(
     for (mob, config, next) in dwellers.iter(world) {
         let looks = match config.role {
             DwellerRole::Inhabitant => config.can_find_poi,
-            DwellerRole::Defender => true,
-            DwellerRole::Other => false,
+            DwellerRole::Defender | DwellerRole::Passive => true,
+            DwellerRole::Hostile => false,
         };
         if !looks {
             continue;
@@ -147,7 +151,11 @@ pub fn tick_dwellers(
     for (mob, config) in due.drain(..) {
         let done = match config.role {
             DwellerRole::Defender => {
-                stand_guard(world, mob);
+                stay_near(world, mob, Role::Defender);
+                true
+            }
+            DwellerRole::Passive => {
+                stay_near(world, mob, Role::Cat);
                 true
             }
             _ => look_around(world, mob, &config),
@@ -176,6 +184,7 @@ fn look_around(world: &mut World, mob: Entity, config: &DwellerConfig) -> bool {
     // Its profession is settled once someone traded with it.
     let settled = config.profession.as_deref().filter(|_| !novice);
     let before = world.get::<Claims>(mob).copied().unwrap_or_default();
+    let watched = is_watched(world, feet);
     let mut claims = before;
     let mut site = None;
     let read = world.resource_scope(|world, mut points: Mut<PointsOfInterest>| {
@@ -207,7 +216,7 @@ fn look_around(world: &mut World, mob: Entity, config: &DwellerConfig) -> bool {
         if claims.bed.is_none() {
             return true;
         }
-        if works && claims.job.is_none() {
+        if works && claims.job.is_none() && watched {
             match points.nearest(world, feet, PLACE_REACH, |points, place, kind| {
                 matches!(kind, Poi::Job(gives) if settled.is_none_or(|own| own == gives))
                     && points.holder(place).is_none()
@@ -285,6 +294,17 @@ fn look_around(world: &mut World, mob: Entity, config: &DwellerConfig) -> bool {
     read
 }
 
+/// Whether a player is near enough to `block` for a village to live: BDS 1.26.51's
+/// villager takes a job with a player 128 blocks away and none with one 144 away,
+/// in chunks that tick all the same (`measured/technical/village_player.json`).
+/// It walks, finds a bed and sleeps without one.
+pub fn is_watched(world: &mut World, block: IVec3) -> bool {
+    let mut players = world.query_filtered::<&Position, With<Player>>();
+    players
+        .iter(world)
+        .any(|eyes| eyes.0.distance(block.as_dvec3()) <= WATCH_REACH)
+}
+
 /// The village of a villager with `claims` that stands at `feet`.
 fn home(world: &World, claims: Claims, feet: IVec3) -> Option<VillageId> {
     let villages = world.resource::<Villages>();
@@ -292,8 +312,8 @@ fn home(world: &World, claims: Claims, feet: IVec3) -> Option<VillageId> {
     bed.or_else(|| villages.at(feet))
 }
 
-/// The golem `mob` belongs to the village it stands in.
-fn stand_guard(world: &mut World, mob: Entity) {
+/// The golem or cat `mob` belongs to the village it stands in.
+fn stay_near(world: &mut World, mob: Entity, role: Role) {
     let Some(feet) = world.get::<Position>(mob).map(|p| p.0.floor().as_ivec3()) else {
         return;
     };
@@ -307,14 +327,7 @@ fn stand_guard(world: &mut World, mob: Entity) {
         .map(|member| member.village)
         .filter(stays)
         .or_else(|| villages.at(feet));
-    enrol(
-        world,
-        mob,
-        village.map(|village| Member {
-            village,
-            role: Role::Defender,
-        }),
-    );
+    enrol(world, mob, village.map(|village| Member { village, role }));
 }
 
 /// `mob` works at a site of `profession` from now on.

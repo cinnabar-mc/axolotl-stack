@@ -75,6 +75,7 @@ CanPickUpLoot
 CannotBeAttacked
 CaravanHead
 CaravanTail
+CartCommand
 Caught
 CelebrateGoal
 CelebrateHuntConfig
@@ -96,6 +97,7 @@ Claims
 CombatRegenerationConfig
 Courted
 CroakGoal
+Cushion
 CustomHitTest
 CustomName
 Customer
@@ -125,6 +127,7 @@ DragonTakeoff
 DrinkMilkGoal
 DrinkPotionGoal
 Driven
+DropItemForGoal
 DroppedItem
 Drying
 DryingOutConfig
@@ -154,12 +157,15 @@ EvocationFang
 Exchanged
 ExperienceRewardConfig
 Explode
+ExploreOutskirtsGoal
 FallDistance
 FallingBlock
 FertilizeFarmGoal
 FindCoverGoal
 FindMountGoal
+FindTreasureGoal
 FireAtTargetGoal
+FirstHome
 FishingHook
 FleeSunGoal
 FloatGoal
@@ -218,6 +224,7 @@ Impact
 InCaravan
 InLove
 Inactivity
+InspectBookshelfGoal
 InstantDespawn
 InteractConfig
 InteractCooldown
@@ -228,6 +235,7 @@ InvestigateGoal
 ItemEntityStack
 ItemHopper
 ItemOwner
+Joins
 JumpAroundTargetGoal
 JumpConfig
 JumpStrength
@@ -250,6 +258,7 @@ LeashableToConfig
 Leashed
 LeftShoulder
 LevelUpAt
+LiesByOwner
 LightningBolt
 Living
 LookAroundAndSitGoal
@@ -260,6 +269,7 @@ LookAtTradingPlayerGoal
 LookedAtBy
 LookedAtConfig
 LookedAtRest
+LooseWear
 LootConfig
 LostLeashableTo
 MakeLoveGoal
@@ -279,6 +289,9 @@ MobUniqueId
 MotionModifiers
 MountPathingGoal
 MoveAroundTargetGoal
+MoveIndoorsGoal
+MoveOutdoorsGoal
+MoveThroughVillageGoal
 MoveToBlockGoal
 MoveToLandGoal
 MoveToLiquidGoal
@@ -287,6 +300,7 @@ MoveToWaterGoal
 MoveTowardsTargetGoal
 MovementConfig
 MovementSounds
+MovingIn
 NameableConfig
 NapGoal
 NearestAttackableTargetGoal
@@ -316,6 +330,7 @@ OutOfControl
 OwesTrade
 OwnerHurtByTargetGoal
 OwnerHurtTargetGoal
+OwnerKind
 Painting
 PanicGoal
 Pearl
@@ -332,8 +347,10 @@ PickupItemsGoal
 PickupMode
 PlaceBlockGoal
 PlayDeadGoal
+PlayGoal
 PlayerSteeredGoal
 PounceGoal
+PreferredPath
 PrioritizedTargetGoal
 Projectile
 ProjectileConfig
@@ -383,6 +400,7 @@ SchedulerConfig
 SearchAndDigGoal
 SeenGear
 SendEventGoal
+SentByTheWorld
 Settled
 ShareItemsGoal
 ShareablesConfig
@@ -395,6 +413,7 @@ Sitting
 SkeletonTrap
 SkipMovement
 SleepGoal
+SleepWithOwnerGoal
 SlowdownImmunity
 SnackingGoal
 SneezeGoal
@@ -413,6 +432,8 @@ StayWhileSittingGoal
 StaysInDimension
 SteeringItems
 StompTurtleEggGoal
+StoredWaits
+StrollTowardsVillageGoal
 Struck
 Stuck
 SummonEntityGoal
@@ -465,6 +486,7 @@ VerticalMovement
 VibrationDamper
 VibrationListener
 WakeUpFriendsGoal
+WakesWithOwner
 WalkNavigationConfig
 WallClimbing
 WasdControlled

@@ -290,6 +290,25 @@ fn start_engine(world: &mut World) -> bool {
     true
 }
 
+/// The liquids that wait for their tick, and the ticks until it
+/// (`crate::server::game::waits`).
+pub(crate) fn left(world: &World) -> Vec<(IVec3, u64)> {
+    world
+        .get_resource::<Liquids>()
+        .map_or_else(Vec::new, Liquids::left)
+}
+
+/// Have the liquids of a chunk that loaded tick once those ticks are over.
+pub(crate) fn resume(world: &mut World, waiting: &[(IVec3, u64)]) {
+    if waiting.is_empty() || !start_engine(world) {
+        return;
+    }
+    let mut liquids = world.resource_mut::<Liquids>();
+    for &(pos, ticks) in waiting {
+        liquids.schedule(pos, ticks);
+    }
+}
+
 /// Step the liquids one game tick and send what changed (exclusive: edits
 /// chunks).
 pub(crate) fn tick_liquids(world: &mut World) {
@@ -406,6 +425,7 @@ pub(crate) fn place_source(world: &mut World, pos: IVec3, kind: LiquidKind) -> O
         };
         send_layer(world, &stored, pos);
         crate::server::game::block_update::world_changed(world, pos, false);
+        crate::server::game::item_use::on_block::put_out(world, pos);
     } else {
         let replaceable = state == air
             || registry.liquid_state(state).is_some()

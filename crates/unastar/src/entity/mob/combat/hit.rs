@@ -33,6 +33,7 @@ use crate::entity::components::{
     ActorViewers, GameMode, Health, PhysicsBody, Player, PlayerSession, Position, RuntimeId,
     Velocity,
 };
+use crate::entity::cushion;
 use crate::entity::end_crystal;
 use crate::entity::mob::armor_stand::{self, ArmorStand};
 use crate::entity::mob::components::{
@@ -45,7 +46,7 @@ use crate::entity::mob::life::suspicion;
 use crate::entity::mob::state::{Dead, LastHurt, LastPlayerHit};
 use crate::entity::mob::{MobKind, constants};
 use crate::entity::player_life::pvp::Swing;
-use crate::entity::vehicle::{self, Vehicle};
+use crate::entity::vehicle::{self, Vehicle, VehicleClass};
 use crate::item::ItemStack;
 use crate::protection::{Exploit, Protection, report};
 use crate::registry::collision::Aabb;
@@ -259,13 +260,15 @@ pub fn hurt_mob(world: &mut World, target: Entity, hit: Hit) -> f32 {
 }
 
 /// Kill `mob` as `/kill` does ([`Hit::kill`]); returns whether it died. A
-/// boat or minecart has no health: it breaks and leaves its item. An armor
-/// stand is gone within a tick and leaves none, and an end crystal is gone
-/// without an explosion (BDS 1.26.51,
-/// `docs/research/dimensions-bds-1.26.51.md`, Q21).
+/// boat or minecart has no health: it breaks, and a minecart leaves its item.
+/// An armor stand is gone within a tick and leaves none, and an end crystal is
+/// gone without an explosion (BDS 1.26.51,
+/// `docs/research/dimensions-bds-1.26.51.md`, Q21; boats and minecarts:
+/// `unastar-data/data/measured/technical/vehicle_spawns.json`).
 pub(crate) fn kill_mob(world: &mut World, mob: Entity) -> bool {
-    if world.get::<Vehicle>(mob).is_some() {
-        vehicle::damage::shatter(world, mob, true);
+    if let Some(class) = world.get::<Vehicle>(mob).map(|vehicle| vehicle.class) {
+        let leaves_item = class == VehicleClass::Minecart;
+        vehicle::damage::shatter(world, mob, leaves_item);
         return true;
     }
     if world.get::<ArmorStand>(mob).is_some() {
@@ -274,6 +277,10 @@ pub(crate) fn kill_mob(world: &mut World, mob: Entity) -> bool {
     }
     if world.get::<end_crystal::EndCrystal>(mob).is_some() {
         return world.despawn(mob);
+    }
+    if world.get::<cushion::Cushion>(mob).is_some() {
+        cushion::shatter(world, mob, false);
+        return true;
     }
     let Some(health) = world.get::<Health>(mob).map(|health| health.current) else {
         return false;
@@ -307,6 +314,10 @@ fn hurt_mob_with(
     if world.get::<Vehicle>(target).is_some() {
         // It has no health to remove, and nothing to hurt.
         vehicle::damage::hurt(world, target, &hit);
+        return 0.0;
+    }
+    if cushion::strike(world, target, &hit) {
+        // Nor has a cushion.
         return 0.0;
     }
     if world.get::<Health>(target).is_none_or(Health::is_dead) {
@@ -458,6 +469,9 @@ fn hurt_mob_with(
         }
     }
     super::beam::spikes(world, target, &hit);
+    if applied > 0.0 {
+        crate::entity::effects::parting::hurt(world, target);
+    }
     let rises = dead
         && sensor_trigger.is_some()
         && crate::entity::mob::life::transformation::rises(world, target);
@@ -479,6 +493,16 @@ fn native_share(world: &World, target: Entity, cause: ActorDamageCause) -> f32 {
         .get::<MobKind>(target)
         .and_then(|kind| kind.0.native.witch)
         .map_or(1.0, |witch| witch.magic_damage_share)
+}
+
+/// Whether `entity` is a projectile, which has no health for a condition to take:
+/// what would hurt it ends it. Provisional: that lava takes an arrow, the one
+/// projectile with a condition, at once is not measured.
+fn is_arrow_like(world: &World, entity: Entity) -> bool {
+    world
+        .get::<crate::entity::components::Projectile>(entity)
+        .is_some()
+        && world.get::<Health>(entity).is_none()
 }
 
 /// Whether `entity` carries the `FIRE_IMMUNE` flag (`minecraft:fire_immune`).
@@ -583,6 +607,10 @@ pub fn hurt_on_condition(
                 entity,
                 other: None,
             });
+            if passes && is_arrow_like(world, entity) {
+                world.despawn(entity);
+                break;
+            }
             if passes {
                 hurt_mob(
                     world,

@@ -1,8 +1,7 @@
 //! `minecraft:bribeable` (the dolphin): one of its items, given by a player,
 //! is fed to the mob, which is then bribed (`BRIBED`) and takes no other for
-//! `bribe_cooldown`. What a bribed dolphin does, leading to a shipwreck
-//! (`behavior.find_underwater_treasure`), needs structure positions this
-//! server does not keep. Provisional: that the bribe ends with the cooldown.
+//! `bribe_cooldown`. A bribed dolphin leads to a shipwreck or a ruin
+//! (`behavior.find_underwater_treasure`, `mob::ai::dolphin`). Provisional: that the bribe ends with the cooldown.
 
 use bevy_ecs::prelude::*;
 use jolyne::valentine::actor_flags;

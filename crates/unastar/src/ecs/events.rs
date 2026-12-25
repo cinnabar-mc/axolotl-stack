@@ -35,6 +35,11 @@ pub enum PluginAction {
     CloseForms {
         entity: Entity,
     },
+    /// Shown when the plugin's call returned (`server::game::shown`).
+    Show {
+        entity: Entity,
+        packet: crate::server::game::shown::ForClient,
+    },
 }
 
 impl PluginAction {
@@ -46,7 +51,8 @@ impl PluginAction {
             | Self::GiveItem { entity, .. }
             | Self::Kick { entity, .. }
             | Self::ShowForm { entity, .. }
-            | Self::CloseForms { entity } => Some(entity),
+            | Self::CloseForms { entity }
+            | Self::Show { entity, .. } => Some(entity),
             Self::SetBlock { .. } => None,
         }
     }
@@ -73,6 +79,7 @@ pub enum EventKind {
     PlayerItemUse,
     PlayerSwing,
     FormResponse,
+    ClientMessage,
 }
 
 /// Internal event representation carrying Entity references.
@@ -160,6 +167,13 @@ pub enum ServerEvent {
         form_id: u32,
         answer: crate::server::game::forms::Answer,
     },
+    /// A client's answer to something a plugin showed. Delivered to `plugin_id`,
+    /// or to every plugin that listens when there is none.
+    ClientMessage {
+        entity: Entity,
+        plugin_id: Option<crate::plugin::PluginId>,
+        message: crate::server::game::shown::ClientMessage,
+    },
 }
 
 impl ServerEvent {
@@ -182,6 +196,7 @@ impl ServerEvent {
             ServerEvent::PlayerItemUse { .. } => EventKind::PlayerItemUse,
             ServerEvent::PlayerSwing { .. } => EventKind::PlayerSwing,
             ServerEvent::FormResponse { .. } => EventKind::FormResponse,
+            ServerEvent::ClientMessage { .. } => EventKind::ClientMessage,
         }
     }
 }

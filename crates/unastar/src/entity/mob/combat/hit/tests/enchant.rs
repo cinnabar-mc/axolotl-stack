@@ -386,6 +386,32 @@ fn a_smash_pushes_those_around_its_target() {
     assert_eq!(speed(&mut h, far), DVec3::ZERO);
 }
 
+/// A smash raises dust at the feet of a target on the ground, not of one in the
+/// air, and a plain hit none (level event 9815 of Mojang's protocol docs).
+#[test]
+fn a_smash_on_the_ground_raises_dust() {
+    let mut h = harness(47);
+    let cow = h.dummy("minecraft:cow");
+    h.hold_stack(stack("minecraft:mace", 1));
+    for (fall, grounded, raised) in [(0.5, true, 0), (3.0, true, 1), (3.0, false, 0)] {
+        h.world().entity_mut(cow).remove::<HurtTimer>();
+        h.world()
+            .entity_mut(cow)
+            .insert(crate::entity::components::OnGround(grounded));
+        h.falling(fall);
+        h.drain();
+        h.attack(cow);
+        let dust = h
+            .drain()
+            .iter()
+            .filter(|packet| {
+                matches!(packet, McpePacketData::LevelEventPacket(event) if event.event_id == 9815)
+            })
+            .count();
+        assert_eq!(dust, raised, "{fall} blocks, on the ground: {grounded}");
+    }
+}
+
 #[test]
 fn a_mobs_thorns_strike_the_player_back() {
     let mut h = harness(47);

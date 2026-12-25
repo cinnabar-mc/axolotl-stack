@@ -96,6 +96,10 @@ pub fn item_destroy_speed(tool: Option<&ItemStack>, block: &BlockEntry) -> f32 {
                 || matches!(
                     block.block_id(),
                     BlockId::PUMPKIN
+                        | BlockId::CARVED_PUMPKIN
+                        | BlockId::LIT_PUMPKIN
+                        | BlockId::CHORUS_PLANT
+                        | BlockId::CHORUS_FLOWER
                         | BlockId::MELON_BLOCK
                         | BlockId::VINE
                         | BlockId::GLOW_LICHEN
@@ -108,11 +112,15 @@ pub fn item_destroy_speed(tool: Option<&ItemStack>, block: &BlockEntry) -> f32 {
                 1.0
             }
         }
-        // Shears: cobweb and leaves 15, wool 5, vines and glow lichen 2.
+        // Shears: cobweb and leaves 15, wool and what is cut from it 5, vines and
+        // glow lichen 2.
         Some(ToolKind::Shears) => {
             if block.block_id() == BlockId::WEB || block.data.material == 7 {
                 15.0
-            } else if id.ends_with("_wool") {
+            } else if ["_wool", "_wool_stairs", "_wool_slab", "_wool_double_slab"]
+                .iter()
+                .any(|wool| id.ends_with(wool))
+            {
                 5.0
             } else if matches!(block.block_id(), BlockId::VINE | BlockId::GLOW_LICHEN) {
                 2.0
@@ -134,6 +142,15 @@ pub fn item_destroy_speed(tool: Option<&ItemStack>, block: &BlockEntry) -> f32 {
     } else {
         base
     }
+}
+
+/// Whether `tool` breaks `block` at once whatever its hardness: a sword bamboo
+/// and its shoots (`measured/block_breaks.json`). It wears as in any break.
+fn breaks_at_once(tool: Option<&ItemStack>, block: &BlockEntry) -> bool {
+    matches!(block.block_id(), BlockId::BAMBOO | BlockId::BAMBOO_SAPLING)
+        && tool.and_then(ItemStack::item).is_some_and(|item| {
+            item.tool_info().kind == Some(ToolKind::Sword) && item.identifier() != "minecraft:mace"
+        })
 }
 
 /// Player state that changes the break time.
@@ -175,7 +192,7 @@ pub fn destroy_progress(
     if hardness < 0.0 {
         return 0.0;
     }
-    if hardness == 0.0 {
+    if hardness == 0.0 || breaks_at_once(tool, block) {
         return 1.0;
     }
     let mut speed = f64::from(item_destroy_speed(tool, block));

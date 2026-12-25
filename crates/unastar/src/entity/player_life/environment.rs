@@ -74,6 +74,7 @@ use crate::entity::mob::components::KnockbackPower;
 use crate::entity::systems::BlockSource;
 use crate::registry::BlockRegistry;
 use crate::registry::block::{BlockId, LiquidKind, StateValue};
+use crate::server::game::utility::holds_lava;
 use jolyne::valentine::types::{EnumsActorEvent, Vec3};
 use jolyne::valentine::{LevelSoundEventPacket, McpePacket};
 
@@ -253,6 +254,8 @@ impl ContactTable {
                     BlockId::PORTAL => Some(Contact::Portal),
                     BlockId::END_PORTAL => Some(Contact::EndPortal),
                     BlockId::END_GATEWAY => Some(Contact::Gateway),
+                    // As lava itself (Java Edition).
+                    _ if holds_lava(entry, id) => Some(Contact::Lava),
                     _ => None,
                 };
                 if let Some(way) = way {
@@ -591,6 +594,7 @@ pub fn hurt_players_by_environment(
 
 /// Set `player` alight for at least `ticks` from `now`.
 pub fn ignite_player(world: &mut World, player: Entity, now: u64, ticks: u64) {
+    let ticks = crate::entity::mob::combat::enchant_armour::burn_time(world, player, ticks);
     let until_tick = world
         .get::<Burning>(player)
         .map_or(now + ticks, |burning| burning.until_tick.max(now + ticks));

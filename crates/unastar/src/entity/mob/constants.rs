@@ -768,6 +768,8 @@ pub const SPAWN_OPEN_MATERIALS: [u8; 4] = [0, 5, 6, 18];
 /// Material ordinals of water and lava (in-liquid spawn conditions).
 pub const MATERIAL_WATER: u8 = 5;
 pub const MATERIAL_LAVA: u8 = 6;
+/// The bubble column's alone.
+pub const MATERIAL_BUBBLES: u8 = 18;
 /// Material ordinal of ice, which counts as a spawn block although it is not
 /// a solid block.
 pub const MATERIAL_ICE: u8 = 13;
@@ -817,7 +819,6 @@ pub const ANIMAL_WALK_TARGET_OFFSET: f32 = -0.5;
 /// An animal's or monster's walk-target value above a magma block, unless
 /// it is fire immune (a grass block below an animal wins; confirmed).
 pub const MAGMA_WALK_TARGET: f32 = -0.5;
-pub const MAGMA_BLOCK: &str = "minecraft:magma";
 /// A naturally spawned monster needs raw brightness below this at its feet
 /// (confirmed).
 pub const MONSTER_SPAWN_BRIGHTNESS_LIMIT: u8 = 8;
@@ -1722,7 +1723,8 @@ pub const BREEZE_HEAD_TURN: f32 = 30.0;
 pub const BREEZE_INHALE_SOUND: &str = "charge";
 pub const BREEZE_JUMP_SOUND: &str = "jump";
 pub const BREEZE_LAND_SOUND: &str = "land";
-/// The creaking's sound as it hits; provisional like [`MOB_SHOOT_SOUND`].
+/// The sound of a creaking and of a ravager as they hit: measured for the
+/// ravager, provisional like [`MOB_SHOOT_SOUND`] for the creaking.
 pub const MOB_ATTACK_SOUND: &str = "attack";
 
 // --- Foxes, pandas and sniffers (`mob::ai::{fox, pounce, panda, dig}`) -------

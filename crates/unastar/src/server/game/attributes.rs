@@ -20,6 +20,7 @@ use bevy_ecs::prelude::*;
 use jolyne::valentine::types::{ActorRuntimeId, AttributeData};
 use jolyne::valentine::{McpePacket, UpdateAttributesPacket};
 
+use crate::ecs::resources::TickCounter;
 use crate::entity::components::{
     ActorViewers, Experience, Health, Hunger, Player, PlayerInput, PlayerSession, PlayerState,
     RuntimeEntityId,
@@ -197,6 +198,9 @@ pub struct SentAttributes {
     modifiers: EffectModifiers,
     /// The movement attribute: sprinting or not.
     movement: Option<bool>,
+    /// Whether it swam, and the server tick in which it last stopped.
+    swam: bool,
+    swim_ended: Option<u64>,
 }
 
 impl SentAttributes {
@@ -211,6 +215,7 @@ impl SentAttributes {
             exhaustion: Some(hunger.exhaustion),
             modifiers: EffectModifiers::default(),
             movement: Some(false),
+            ..Self::default()
         }
     }
 
@@ -222,6 +227,18 @@ impl SentAttributes {
         self.saturation = Some(hunger.saturation);
         self.exhaustion = Some(hunger.exhaustion);
         self.health = None;
+    }
+
+    /// Notes whether the player swims in the server tick `now`; the attributes are
+    /// looked at twice in a tick. Returns whether a swim ended in the tick before:
+    /// a sprint that ends now has its movement twice in BDS 1.26.51's update
+    /// (`swim` and `swim_exhaustion` of the movement capture).
+    fn swims(&mut self, swimming: bool, now: u64) -> bool {
+        if self.swam && !swimming {
+            self.swim_ended = Some(now);
+        }
+        self.swam = swimming;
+        self.swim_ended.is_some_and(|ended| ended + 1 == now)
     }
 
     /// The attributes that differ from what was sent, in BDS's order
@@ -291,6 +308,7 @@ pub fn sync_player_attributes(
         &mut SentAttributes,
     )>,
     others: Query<&PlayerSession, With<Player>>,
+    ticks: Res<TickCounter>,
 ) {
     let none = EffectModifiers::default();
     for (
@@ -309,7 +327,9 @@ pub fn sync_player_attributes(
         let effects = effects.unwrap_or(&none);
         let chilled = cold.map(|cold| effects.clone().with_cold(Some(*cold)));
         let sprinting = state.is_some_and(|state| state.sprinting);
-        let changed = sent.diff(
+        let stopped = sent.movement == Some(true) && !sprinting;
+        let after_swim = sent.swims(state.is_some_and(|state| state.swimming), ticks.current);
+        let mut changed = sent.diff(
             health,
             hunger,
             absorb.map_or(0.0, |a| a.0),
@@ -318,6 +338,10 @@ pub fn sync_player_attributes(
         );
         if changed.is_empty() {
             continue;
+        }
+        if stopped && after_swim {
+            // The movement comes first.
+            changed.insert(0, changed[0].clone());
         }
         let packet = McpePacket::from(UpdateAttributesPacket {
             target_runtime_id: ActorRuntimeId {

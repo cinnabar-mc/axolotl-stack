@@ -1,32 +1,28 @@
-//! What a player steering a boat reports, and how far it is believed
-//! (decision 0101).
+//! A boat is rowed by the server from its driver's keys, and what the client
+//! reports of it is only compared (decision 0148).
 //!
-//! The client moves the boat itself and reports the boat's position in every
-//! `PlayerAuthInput` (Mojang's protocol notes). The server has no measured
-//! simulation to hold that to, so it takes a report that a boat could have
-//! made, and nothing else:
+//! Measured (BDS 1.26.51, `unastar-data/data/measured/technical/boats.json`
+//! and `boat_reports.json`): one step for every input that arrives
+//! ([`unastar_rules::boat`]). The place the client reports is
 //!
-//! - **speed**: a boat only gains what its paddles give, and loses what the
-//!   surface under it takes, so the bound follows its last accepted speed;
-//! - **height**: off the water it falls as the server's own copy does, and on
-//!   dry ground it lies where that copy lies; on the water it stays within a
-//!   wave of where it was and under the surface, and wholly under water it
-//!   sinks no faster than that copy;
-//! - **walls**: the box goes the whole way there against every block, first
-//!   across and with the server's fall, then up or down to the height the
-//!   report gives. Blocks that are not loaded are solid;
-//! - **time**: one report a server tick, with [`MAX_CREDIT`] in hand after a
-//!   delay, so sending faster moves nobody faster. A tick in which the server
-//!   moved the boat itself is spent.
+//! - taken when it is within [`TRUST`] of the server's own; the boat keeps
+//!   its speed;
+//! - up to [`NEAR`] away, crept towards by a boat nobody rows, and corrected
+//!   after [`PATIENCE`] inputs;
+//! - farther away, corrected at once. After a correction the client has
+//!   [`GRACE`] inputs to go on from it.
 //!
-//! What a report may be off is only ever a distance. Neither the speed the
-//! next bound starts from nor the velocity the server's own step starts from
-//! has any of it, so it does not add up.
+//! Three things keep a client from more than that. **Height** is always the
+//! server's: BDS takes a reported height within the same 0.1, which lets a
+//! client climb with its boat, and that is left out. **Walls**: the box goes
+//! to the reported place against every block, and blocks that are not loaded
+//! are solid. **Time**: every input the player has the time for
+//! (`server::game::movement`'s `InputPace`) is one step, so sending faster moves
+//! nobody faster.
 //!
-//! A report outside that moves the boat by the server's own step instead, and
-//! the client is sent where it is. A driver that reports nothing for
-//! [`SILENCE`] ticks leaves the boat to drift. Minecarts take no position at
-//! all (`super::cart`).
+//! A driver that sends nothing for [`SILENCE`] ticks leaves the boat to
+//! drift; that way is made, and of the inputs it then sends at once so many do
+//! not make it again. Minecarts take no position at all (`super::cart`).
 
 use std::collections::HashMap;
 
@@ -37,24 +33,26 @@ use jolyne::valentine::types::{
     Vec3,
 };
 use jolyne::valentine::{CorrectPlayerMovePredictionPacket, McpePacket, PlayerAuthInputPacket};
+use unastar_rules::boat::{Keys, STROKE};
 
-use super::boat::{Hull, Medium, Motion, Push, THRUST};
+use super::boat::{Hull, Motion};
 use crate::entity::components::PlayerSession;
 use crate::entity::systems::physics::LayeredBlocks;
 
-/// Reports a player may have in hand after a delay.
-const MAX_CREDIT: u32 = 20;
-/// Ticks without a report until a boat drifts by itself.
+/// Ticks without an input until a boat drifts by itself. Provisional: BDS
+/// moves a boat in no tick without an input; for how long is not measured.
 const SILENCE: u32 = 10;
-/// Blocks a tick a report may go beyond the bound on its speed: a current,
-/// rounding, and a client that changes surface in another order.
-const SPEED_SLACK: f64 = 0.05;
-/// How far a report may be beside where the blocks let the box go.
-const WALL_SLACK: f64 = 0.03;
-/// How far a report may be above or below the server's fall.
-const FALL_SLACK: f64 = 0.05;
-/// How far waves may lift or drop a floating boat in a tick.
-const WAVE: f64 = 0.25;
+/// Blocks a reported place may be off to be taken (measured).
+const TRUST: f64 = 0.1;
+/// Blocks a place may be off for the slower of the two corrections. BDS's
+/// limit is between 0.5 and 0.9.
+const NEAR: f64 = 0.6;
+/// Inputs a place that near may be off before it is corrected (measured).
+const PATIENCE: u32 = 10;
+/// Inputs after a correction that are not judged (measured).
+const GRACE: u32 = 5;
+/// Blocks an input a boat at rest gains towards a place that near (measured).
+const CREEP: f64 = 0.005;
 
 /// Which paddles a client says it moves.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -68,7 +66,6 @@ pub struct Paddles {
 pub struct SteerReport {
     /// Where the client says the vehicle is, on the wire.
     position: DVec3,
-    yaw: Option<f32>,
     /// The vehicle it moves by itself.
     vehicle: Option<i64>,
     /// The move vector: x to the left, z ahead.
@@ -88,12 +85,6 @@ impl SteerReport {
                 f64::from(packet.position.y),
                 f64::from(packet.position.z),
             ),
-            yaw: packet
-                .vehicle_rotation
-                .as_ref()
-                .map(|rotation| rotation.y)
-                .filter(|yaw| yaw.is_finite())
-                .map(|yaw| yaw.rem_euclid(360.0)),
             vehicle: packet
                 .client_predicted_vehicle
                 .as_ref()
@@ -114,31 +105,76 @@ impl SteerReport {
 pub struct SteerReports(pub HashMap<Entity, Vec<SteerReport>>);
 
 impl SteerReports {
-    /// Keep `report`, of the latest [`MAX_CREDIT`] of its player: no more
-    /// could be used.
+    /// Keep `report`, whose player had the time for it.
     pub fn push(&mut self, player: Entity, report: SteerReport) {
-        let reports = self.0.entry(player).or_default();
-        if reports.len() >= MAX_CREDIT as usize {
-            reports.remove(0);
-        }
-        reports.push(report);
+        self.0.entry(player).or_default().push(report);
     }
 }
 
-/// What the judge remembers of a boat between two reports.
+/// What is remembered of a rowed boat between two inputs.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub(crate) struct Helm {
-    credit: u32,
     silent: u32,
-    /// The boat's horizontal speed, at most what the bound allowed it.
-    speed: f64,
-    /// The same for a client that feels each surface one report late.
-    late: f64,
-    /// The glide of the surface it was on a report ago, which such a client
-    /// still feels.
-    glide: f64,
+    /// Ticks in which the boat drifted on without its silent driver, whose
+    /// inputs of that time may still come.
+    drifted: u32,
+    /// Inputs since the keys were pressed, up to a stroke.
+    held: u8,
+    /// Degrees an input the boat turns.
+    pub turning: f64,
+    /// Inputs in a row whose place was off, but near.
+    off: u32,
+    /// Inputs left that are not judged, after a correction.
+    grace: u32,
+    /// What a boat at rest gains with the next input.
+    creep: DVec3,
     /// Row times of the left and right paddle.
     pub row: [f32; 2],
+}
+
+/// What becomes of a reported place.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Verdict {
+    Take,
+    Keep,
+    Correct,
+}
+
+impl Helm {
+    /// Whether an input that holds `keys` is a stroke.
+    fn strokes(&mut self, keys: Keys) -> bool {
+        if keys == Keys::NONE {
+            self.held = 0;
+            return false;
+        }
+        let stroke = self.held == 0;
+        self.held = (self.held + 1) % STROKE;
+        stroke
+    }
+
+    /// Judge a place `off` the server's, with no keys held if `resting`.
+    fn judge(&mut self, off: DVec3, resting: bool) -> Verdict {
+        let distance = off.length();
+        if distance <= TRUST {
+            self.off = 0;
+            self.grace = 0;
+            return Verdict::Take;
+        }
+        if self.grace > 0 {
+            self.grace -= 1;
+            return Verdict::Keep;
+        }
+        if distance <= NEAR && self.off < PATIENCE {
+            self.off += 1;
+            if resting {
+                self.creep = off.with_y(0.0).normalize_or_zero() * CREEP;
+            }
+            return Verdict::Keep;
+        }
+        self.off = 0;
+        self.grace = GRACE;
+        Verdict::Correct
+    }
 }
 
 /// The boat a player steers.
@@ -155,6 +191,7 @@ pub(super) struct Steered {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) struct Correction {
     motion: Motion,
+    turning: f64,
     offset: f64,
     tick: u64,
 }
@@ -168,8 +205,8 @@ pub(super) struct Turn {
     pub predicted: bool,
 }
 
-/// One server tick of a boat at `from`: judge what its driver reported, or
-/// let it drift.
+/// One server tick of a boat at `from`: a step for each input of its driver,
+/// or let it drift.
 pub(super) fn take(
     blocks: &impl LayeredBlocks,
     hull: &Hull<'_>,
@@ -184,7 +221,6 @@ pub(super) fn take(
         paddles: Paddles::default(),
         predicted: false,
     };
-    helm.credit = (helm.credit + 1).min(MAX_CREDIT);
     if reports.is_empty() {
         // A new driver has its first ticks to be heard, too.
         helm.silent = if boat.has_driver {
@@ -193,134 +229,60 @@ pub(super) fn take(
             0
         };
         if !boat.has_driver || helm.silent > SILENCE {
-            turn.motion = hull.step(blocks, from, Push::default());
-            remember(blocks, hull, helm, turn.motion);
-            // Its way in this tick is made: no report makes it again.
-            if turn.motion.feet.with_y(0.0) != from.feet.with_y(0.0) {
-                helm.credit -= 1;
-            }
+            turn.motion = hull.drift(blocks, from);
+            let moved = turn.motion.feet.with_y(0.0) != from.feet.with_y(0.0);
+            let drifted = if boat.has_driver {
+                helm.drifted.saturating_add(u32::from(moved))
+            } else {
+                0
+            };
+            *helm = Helm {
+                silent: helm.silent,
+                drifted,
+                row: helm.row,
+                ..Helm::default()
+            };
         } else {
             turn.predicted = true;
         }
         return turn;
     }
     helm.silent = 0;
-    for report in reports {
-        if helm.credit == 0 {
-            break;
-        }
-        helm.credit -= 1;
-        let push = if boat.adrift {
-            Push::default()
-        } else {
-            turn.paddles = report.paddles;
-            Push::of_keys(report.keys[0], report.keys[1])
-        };
-        turn.predicted = report.vehicle == Some(boat.id);
-        if !turn.predicted {
-            turn.motion = hull.step(blocks, turn.motion, push);
-            remember(blocks, hull, helm, turn.motion);
+    for (index, report) in reports.iter().enumerate() {
+        // More than one a tick were kept while the boat drifted.
+        if index > 0 && helm.drifted > 0 {
+            helm.drifted -= 1;
             continue;
         }
-        let claimed = report.position - DVec3::Y * boat.offset;
-        let yaw = report.yaw.unwrap_or(turn.motion.yaw);
-        let at = Motion { yaw, ..turn.motion };
-        match judge(blocks, hull, at, helm, claimed, boat.adrift) {
-            Some(motion) => turn.motion = motion,
-            None => {
-                let push = Push { turn: 0.0, ..push };
-                turn.motion = hull.step(blocks, at, push);
-                remember(blocks, hull, helm, turn.motion);
-                turn.corrections.push(Correction {
-                    motion: turn.motion,
-                    offset: boat.offset,
-                    tick: report.tick,
-                });
+        let keys = if boat.adrift {
+            Keys::NONE
+        } else {
+            turn.paddles = report.paddles;
+            Keys::of_vector(report.keys[0], report.keys[1])
+        };
+        let stroke = helm.strokes(keys);
+        turn.motion.velocity += std::mem::take(&mut helm.creep);
+        (turn.motion, helm.turning) = hull.row(blocks, turn.motion, helm.turning, keys, stroke);
+        turn.predicted = report.vehicle == Some(boat.id);
+        if !turn.predicted {
+            continue;
+        }
+        let off = report.position - DVec3::Y * boat.offset - turn.motion.feet;
+        match helm.judge(off, keys == Keys::NONE) {
+            Verdict::Take => {
+                let (there, _) = hull.slide(blocks, turn.motion, off.with_y(0.0));
+                turn.motion.feet = there.feet;
             }
+            Verdict::Keep => {}
+            Verdict::Correct => turn.corrections.push(Correction {
+                motion: turn.motion,
+                turning: helm.turning,
+                offset: boat.offset,
+                tick: report.tick,
+            }),
         }
     }
     turn
-}
-
-/// The judge goes on from where the server put the boat.
-fn remember(blocks: &impl LayeredBlocks, hull: &Hull<'_>, helm: &mut Helm, motion: Motion) {
-    helm.speed = motion.velocity.with_y(0.0).length();
-    helm.late = helm.speed;
-    helm.glide = hull.medium(blocks, motion.feet, motion.on_ground).glide;
-}
-
-/// The boat at `from` after a report that it is at `claimed`, or `None` when
-/// no boat could have got there in a tick.
-fn judge(
-    blocks: &impl LayeredBlocks,
-    hull: &Hull<'_>,
-    from: Motion,
-    helm: &mut Helm,
-    claimed: DVec3,
-    adrift: bool,
-) -> Option<Motion> {
-    let medium = hull.medium(blocks, from.feet, from.on_ground);
-    let way = claimed - from.feet;
-    let across = way.with_y(0.0).length();
-    let gained = if adrift { 0.0 } else { THRUST };
-    // Two speeds, as the surfaces count one by one for either client. The
-    // better of the two surfaces each time would be a way to skip the slow
-    // ones of a stair or a mixed road.
-    let speed = helm.speed * medium.glide + gained;
-    let late = helm.late * helm.glide + gained;
-    // Written so that a comparison with a value that is no number refuses.
-    let in_bound = across <= speed.max(late) + SPEED_SLACK;
-    if !in_bound {
-        return None;
-    }
-    let by = way.with_y(from.velocity.y);
-    let (mut to, moved) = hull.slide(blocks, from, by);
-    let beside = (moved - by).with_y(0.0).length();
-    let (low, high) = heights(from, to.feet.y, &medium, hull.height);
-    let level = (low - FALL_SLACK..=high + FALL_SLACK).contains(&claimed.y);
-    if beside > WALL_SLACK || !level {
-        return None;
-    }
-    let falls = from.velocity.y.min(claimed.y.max(low) - from.feet.y);
-    // On dry ground its height is the ground's: a client that hovers within
-    // the slack would glide as in the air. Elsewhere it goes on to the height
-    // it reports, as far as the blocks let it.
-    if !to.on_ground || medium.surface.is_some() {
-        let rise = claimed.y - to.feet.y;
-        let (there, went) = hull.slide(blocks, to, DVec3::Y * rise);
-        if (rise - went.y).abs() > FALL_SLACK {
-            return None;
-        }
-        to.feet = there.feet;
-        to.on_ground = there.on_ground || (to.on_ground && went.y <= 0.0);
-    }
-    // Its speed is what the bound allowed, without the slack: the next bound
-    // and the server's own step both go on from it.
-    let went = moved.with_y(0.0);
-    helm.speed = went.length().min(speed);
-    helm.late = went.length().min(late);
-    helm.glide = medium.glide;
-    let falls = if to.on_ground { 0.0 } else { falls };
-    to.velocity = went.clamp_length_max(helm.speed);
-    to.velocity.y = hull.sink(blocks, to.feet, falls);
-    Some(to)
-}
-
-/// The lowest and highest a boat `height` high may be, whose own fall ends at
-/// `fallen`.
-fn heights(from: Motion, fallen: f64, medium: &Medium, height: f64) -> (f64, f64) {
-    let Some(surface) = medium.surface else {
-        return (fallen, fallen);
-    };
-    // Its waves lift it no higher than the surface, and no wave takes a boat
-    // down that is under water already.
-    let lifted = (from.feet.y + WAVE).min(surface);
-    let dip = if surface - from.feet.y < height {
-        from.feet.y - WAVE
-    } else {
-        fallen
-    };
-    (fallen.min(dip), fallen.max(lifted))
 }
 
 /// Tell `player` where the boat it steers is.
@@ -330,6 +292,7 @@ pub(super) fn send_corrections(world: &World, player: Entity, corrections: &[Cor
     };
     for Correction {
         motion,
+        turning,
         offset,
         tick,
     } in corrections
@@ -347,7 +310,7 @@ pub(super) fn send_corrections(world: &World, player: Entity, corrections: &[Cor
                 x: 0.0,
                 y: motion.yaw,
             },
-            vehicle_angular_velocity: Some(0.0),
+            vehicle_angular_velocity: Some(*turning as f32),
             on_ground: motion.on_ground,
             tick: PlayerInputTick { inputtick: *tick },
         }));
@@ -356,8 +319,6 @@ pub(super) fn send_corrections(world: &World, player: Entity, corrections: &[Cor
 
 #[cfg(test)]
 mod tests {
-    use glam::IVec3;
-
     use super::*;
     use crate::entity::systems::physics::tests::TestBlocks;
 
@@ -366,6 +327,13 @@ mod tests {
         height: 0.455,
         buoyant: None,
         others: &[],
+    };
+
+    const BOAT: Steered = Steered {
+        id: 1,
+        offset: 0.375,
+        has_driver: true,
+        adrift: false,
     };
 
     fn lying_at(x: f64) -> Motion {
@@ -377,60 +345,114 @@ mod tests {
         }
     }
 
-    /// A road that is ice and stone by turns: a report may feel each surface
-    /// late, but the stone slows it as often as it comes.
-    #[test]
-    fn a_mixed_road_is_no_faster_than_its_surfaces() {
-        let mut blocks = TestBlocks::floor("minecraft:stone", 64);
-        for x in -4..=-1 {
-            for z in -4..=4 {
-                blocks.set(IVec3::new(x, 64, z), "minecraft:ice");
-            }
+    /// An input without keys that has the boat `off` east of `x`.
+    fn claim(x: f64, off: f64, tick: u64) -> SteerReport {
+        SteerReport {
+            position: DVec3::new(x + off, 65.0 + BOAT.offset, 0.5),
+            vehicle: Some(BOAT.id),
+            keys: [0.0; 2],
+            paddles: Paddles::default(),
+            tick,
         }
-        let [ice, stone] = [lying_at(-2.0), lying_at(2.0)];
-        let mut helm = Helm::default();
-        let mut most = 0.0_f64;
-        for tick in 0..200 {
-            let from = if tick % 2 == 0 { ice } else { stone };
-            // The most of all claims that is taken.
-            let taken = (0..=300_i32).rev().find_map(|cm| {
-                let mut tried = helm;
-                let claim = from.feet + DVec3::Z * f64::from(cm) * 0.01;
-                judge(&blocks, &HULL, from, &mut tried, claim, false).map(|to| (tried, to))
-            });
-            let (after, to) = taken.expect("a boat may stay where it is");
-            helm = after;
-            most = most.max((to.feet - from.feet).length());
-            assert!(to.velocity.with_y(0.0).length() <= helm.speed + 1e-9);
-        }
-        // Ice leaves 0.98 of the speed, stone 0.6, and the paddles give 0.04:
-        // at most 0.193 a tick, and a report may be 0.05 off. Ice alone would
-        // give 2.
-        assert!((0.23..=0.243).contains(&most), "{most}");
     }
 
-    /// A boat the server moves by itself saves up no time; one at rest does.
+    /// A client that reports its boat on stone so far east of where it is, in
+    /// `measured/technical/boat_reports.json`: how BDS moves the boat, and
+    /// how many inputs lie between two corrections.
     #[test]
-    fn a_drifting_boat_leaves_its_driver_no_time_in_hand() {
-        let blocks = TestBlocks::floor("minecraft:ice", 64);
-        let empty = Steered {
-            id: 1,
-            offset: 0.0,
-            has_driver: false,
-            adrift: false,
+    fn a_reported_place_counts_as_on_bds() {
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../unastar-data/data/measured/technical/boat_reports.json"
+        ))
+        .unwrap();
+        let session = |case: &str| -> Vec<serde_json::Value> {
+            let case = &fixture["cases"][case];
+            let mut rows = case["rows"].as_array().unwrap().clone();
+            rows.extend(case["only"][0].as_array().unwrap().iter().cloned());
+            rows.sort_by_key(|row| row[0].as_u64());
+            rows
         };
-        let credit_after = |velocity| {
+        let blocks = TestBlocks::floor("minecraft:stone", 64);
+        for (off, label) in [(0.05, "0.05"), (0.5, "0.5"), (0.9, "0.9"), (2.0, "2")] {
+            let case = format!("stone at rest, {label} east");
+            // The report begins with tick 87 and ends after 116.
+            let speeds: Vec<f64> = session(&case)
+                .iter()
+                .filter(|row| row[1] == "boat" && (87..=116).contains(&row[0].as_u64().unwrap()))
+                .map(|row| row[2][3].as_f64().unwrap())
+                .collect();
+            let corrected: Vec<u64> = session(&format!("corrections: {case}"))
+                .iter()
+                .map(|row| row[1].as_u64().unwrap())
+                .filter(|tick| *tick > 10)
+                .collect();
+
             let mut helm = Helm::default();
-            let mut boat = Motion {
-                velocity,
-                ..lying_at(0.0)
-            };
-            for _ in 0..30 {
-                boat = take(&blocks, &HULL, boat, &mut helm, &[], &empty).motion;
+            let mut boat = lying_at(0.7);
+            // The client knows the boat's place of a tick ago.
+            let mut known = boat.feet.x;
+            let (mut told, mut ways) = (Vec::new(), Vec::new());
+            for tick in 1..=40 {
+                let before = boat;
+                let report = claim(known, off, tick);
+                known = before.feet.x;
+                let turn = take(&blocks, &HULL, before, &mut helm, &[report], &BOAT);
+                told.extend(turn.corrections.iter().map(|correction| correction.tick));
+                boat = turn.motion;
+                let aside = (boat.feet - before.feet).with_x(0.0);
+                assert!(aside.length() < 1.0e-9, "{case}: {aside}");
+                ways.push(boat.feet.x - before.feet.x);
             }
-            helm.credit
+            // Every way BDS's boat went in an input, ours went, and no other.
+            for way in &speeds {
+                let near = ways.iter().any(|ours| (ours - way).abs() < 2.0e-5);
+                assert!(near, "{case}: BDS went {way}, ours {ways:?}");
+            }
+            let most = |ways: &[f64]| ways.iter().copied().fold(0.0, f64::max);
+            assert!((most(&ways) - most(&speeds)).abs() < 2.0e-5, "{case}");
+            let gaps = |ticks: &[u64]| -> Vec<u64> {
+                ticks.windows(2).map(|pair| pair[1] - pair[0]).collect()
+            };
+            let (ours, bds) = (gaps(&told), gaps(&corrected));
+            assert_eq!(told.is_empty(), corrected.is_empty(), "{case}");
+            // The sessions count a late input one gap longer, the next shorter.
+            let mean = |gaps: &[u64]| gaps.iter().sum::<u64>() as f64 / gaps.len() as f64;
+            if !bds.is_empty() {
+                assert!(
+                    (mean(&ours) - mean(&bds)).abs() < 0.5,
+                    "{case}: {ours:?}, {bds:?}"
+                );
+            }
+        }
+    }
+
+    /// A driver that lets its boat glide in silence and then sends what it kept
+    /// has the way of the glide or of the inputs, not both.
+    #[test]
+    fn a_drift_is_not_rowed_again() {
+        let blocks = TestBlocks::floor("minecraft:ice", 64);
+        let mut helm = Helm::default();
+        let mut boat = Motion {
+            velocity: DVec3::X * 0.05,
+            ..lying_at(0.0)
         };
-        assert_eq!(credit_after(DVec3::Z * 0.05), 0);
-        assert_eq!(credit_after(DVec3::ZERO), MAX_CREDIT);
+        for _ in 0..SILENCE + 8 {
+            boat = take(&blocks, &HULL, boat, &mut helm, &[], &BOAT).motion;
+        }
+        assert_eq!(helm.drifted, 8);
+        let mut kept = claim(0.0, 40.0, 1);
+        kept.keys = [0.0, 1.0];
+        let after = take(&blocks, &HULL, boat, &mut helm, &[kept; 9], &BOAT);
+        let once = take(&blocks, &HULL, boat, &mut Helm::default(), &[kept], &BOAT);
+        assert_eq!(after.motion, once.motion);
+        assert_eq!(helm.drifted, 0);
+        // Without a driver nobody has anything to send.
+        let empty = Steered {
+            has_driver: false,
+            ..BOAT
+        };
+        helm.drifted = 3;
+        take(&blocks, &HULL, boat, &mut helm, &[], &empty);
+        assert_eq!(helm.drifted, 0);
     }
 }

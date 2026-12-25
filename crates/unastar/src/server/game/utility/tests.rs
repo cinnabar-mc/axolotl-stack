@@ -24,8 +24,10 @@ use crate::entity::components::{ItemEntityStack, Rotation};
 use crate::entity::{EntityRandom, PLAYER_EYE_HEIGHT};
 use crate::item::enchant::{item_tag, with_item_tag};
 use crate::registry::BlockRegistry;
-use crate::server::game::blocks::{commit_block_event, set_block};
+use crate::registry::block::LiquidKind;
+use crate::server::game::blocks::{commit_block_event, destroy_block, set_block};
 use crate::server::game::capture_replay::Replay;
+use crate::server::game::liquids::place_source;
 use crate::server::game::packet_queues::{BlockAction, BlockPacketQueue};
 use crate::world::ecs::ChunkData;
 
@@ -33,6 +35,7 @@ mod cauldrons;
 mod hives;
 mod keepers;
 mod shelves;
+mod vaults;
 
 const CAPTURE: &str = include_str!("testdata/bds-1.26.51-utility.json");
 /// Where the tests put their block: the player reaches it, but not what drops
@@ -632,6 +635,68 @@ fn a_campfire_cooks_four_items_only_while_it_burns() {
     let cooked: u8 = arena.dropped_names().iter().map(|(_, count)| count).sum();
     assert_eq!(cooked, 4);
     assert_eq!(arena.dropped_names()[0].0, "minecraft:cooked_chicken");
+}
+
+/// Both halves of a placed bed have the colour of its item, and whichever half
+/// is broken, one bed of that colour drops. One without a colour is red.
+#[test]
+fn a_bed_keeps_its_colour() {
+    for (broken, colour) in [(0, 11), (1, 11), (0, 0), (1, 14)] {
+        let mut arena = Arena(Replay::new());
+        let bed = crate::server::game::world_stack(arena.world(), "minecraft:bed", 1).unwrap();
+        arena.hold_stack(bed.with_damage(colour));
+        arena.click(AT - IVec3::Y, TOP);
+        let world = arena.world();
+        let around = (-1..=1).flat_map(|x| (-1..=1).map(move |z| AT + IVec3::new(x, 0, z)));
+        let halves: Vec<IVec3> = around
+            .filter(|pos| at(world, *pos).is_some_and(|(b, _)| b.block_id() == BlockId::BED))
+            .collect();
+        assert_eq!(halves.len(), 2);
+        for half in &halves {
+            let actor = block_actors::read(world, *half).expect("a bed's actor");
+            let expected = block_actors::byte(colour as u8);
+            assert_eq!(actor.0.get("color"), Some(&expected));
+        }
+        destroy_block(world, halves[broken]);
+        arena.ticks(2);
+        let dropped = arena.dropped();
+        assert_eq!(dropped.len(), 1, "{dropped:?}");
+        let (bed, _) = &dropped[0];
+        assert_eq!((bed.item_id(), bed.count), ("minecraft:bed", 1));
+        assert_eq!(bed.damage, colour);
+    }
+    let mut arena = Arena::with("minecraft:bed");
+    let bed = breaking(arena.world(), AT).own.expect("its item");
+    assert_eq!(bed.damage, 14);
+}
+
+/// Water poured into a burning campfire puts it out, what lies on it stays, and
+/// flint and steel do not light it in the water.
+#[test]
+fn water_puts_a_campfire_out() {
+    let mut arena = Arena::with("minecraft:campfire");
+    arena.hold("minecraft:beef", 1);
+    arena.click(AT, TOP);
+    arena.ticks(1);
+    let burns = |arena: &mut Arena| {
+        let state = arena.world().block_at(AT).unwrap();
+        let block = BlockRegistry::vanilla().get_by_runtime_id(state).unwrap();
+        assert_eq!(block.string_id, "minecraft:campfire");
+        block.state_value(state, "extinguished") == Some(StateValue::Byte(0))
+    };
+    assert!(burns(&mut arena));
+    assert!(place_source(arena.world(), AT, LiquidKind::Water).is_some());
+    assert!(!burns(&mut arena));
+    arena.ticks(700);
+    assert!(arena.dropped().is_empty(), "nothing cooks");
+    arena.hold("minecraft:flint_and_steel", 1);
+    arena.click(AT, TOP);
+    assert!(!burns(&mut arena));
+    let above = arena.world().block_at(AT + IVec3::Y);
+    assert_eq!(above, Some(*crate::world::chunk::blocks::AIR));
+    let lying = campfire::take_all(arena.world(), AT);
+    assert_eq!(lying.len(), 1);
+    assert_eq!(lying[0].item_id(), "minecraft:beef");
 }
 
 #[test]
@@ -1291,8 +1356,42 @@ fn powder_snow_fills_a_cauldron_and_mixing_empties_it() {
     assert_eq!(arena.held().unwrap().item_id(), "minecraft:bucket");
 }
 
+/// A click with a block takes the disc out of a jukebox; the empty jukebox then
+/// swallows the next one, and no block is placed either time.
+#[test]
+fn a_jukebox_gives_its_disc_to_a_hand_that_holds_a_block() {
+    use crate::entity::components::ItemEntityStack;
+    let mut arena = Arena::with("minecraft:jukebox");
+    let discs = |arena: &mut Arena| {
+        let world = arena.world();
+        world
+            .query::<&ItemEntityStack>()
+            .iter(world)
+            .filter(|stack| stack.0.item_id() == "minecraft:music_disc_cat")
+            .count()
+    };
+    arena.hold_stack(crate::item::test_support::stack(
+        "minecraft:music_disc_cat",
+        1,
+    ));
+    arena.click(AT, TOP);
+    assert!(arena.held().is_none(), "the disc is in");
+    let cobblestone = |arena: &mut Arena| {
+        crate::server::game::world_stack(arena.world(), "minecraft:cobblestone", 5).unwrap()
+    };
+    let stones = cobblestone(&mut arena);
+    arena.hold_stack(stones);
+    for click in ["with the disc in", "empty"] {
+        arena.click(AT, TOP);
+        assert_eq!(discs(&mut arena), 1, "{click}");
+        assert_eq!(arena.held().unwrap().count, 5, "{click}");
+        let above = at(arena.world(), AT + IVec3::Y).unwrap().0;
+        assert_eq!(above.string_id, "minecraft:air", "{click}");
+    }
+}
+
 /// Water washes the colour off a shulker box, which keeps what it holds, until
-/// none is left; the next box is placed.
+/// none is left; then a click with a box does nothing.
 #[test]
 fn a_cauldron_washes_a_shulker_box() {
     let mut arena = Arena(Replay::new());
@@ -1325,8 +1424,8 @@ fn a_cauldron_washes_a_shulker_box() {
     arena.hold_stack(dyed);
     arena.click(AT, TOP);
     let block = at(arena.world(), AT + IVec3::Y).unwrap().0;
-    assert_eq!(block.string_id, "minecraft:red_shulker_box");
-    assert!(arena.held().is_none());
+    assert_eq!(block.string_id, "minecraft:air");
+    assert_eq!(arena.held().unwrap().item_id(), "minecraft:red_shulker_box");
 }
 
 #[test]

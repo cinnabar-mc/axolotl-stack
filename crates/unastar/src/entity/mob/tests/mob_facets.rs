@@ -9,6 +9,7 @@ use unastar_data::actor_identifiers::ActorType;
 
 use super::facets::{Arena, SURFACE, arena, block, floor};
 use super::raiders::{health, still, target, tough_player, without};
+use super::row_facets::only;
 use crate::entity::components::{GameMode, Health, Position, Rotation, RuntimeId, Velocity};
 use crate::entity::definition::flags::ActorFlags;
 use crate::entity::mob::ai::MobBrain;
@@ -18,6 +19,10 @@ use crate::entity::mob::components::{
 };
 use crate::entity::mob::state::{Dead, Persistent};
 use crate::entity::mob::*;
+use crate::entity::projectile::cloud::{Breath, breathe};
+use crate::entity::projectile::eye;
+use crate::entity::projectile::firework::{Fireworks, launch_free};
+use crate::server::game::world_stack;
 use crate::world::rules::Difficulty;
 
 const GROUND: DVec3 = DVec3::new(0.5, SURFACE, 0.5);
@@ -38,16 +43,16 @@ fn authored_band(identifier: &str, distance: f64) -> u64 {
 }
 
 /// The tick and the `ticks` of every position update of `actor` while it
-/// drifts through the air, level with the player's eyes and `distance` blocks
+/// drifts through the air for `ticks` ticks, level with the player's eyes and `distance` blocks
 /// from them.
-fn updates(a: &mut Arena, actor: Entity, distance: f64) -> Vec<(u64, u64)> {
+fn updates(a: &mut Arena, actor: Entity, distance: f64, ticks: u64) -> Vec<(u64, u64)> {
     let start = DVec3::new(-10.5, SURFACE + 20.0, -3.5);
     let player = a.player;
     let world = a.world();
     world.get_mut::<Position>(player).unwrap().0 = start + DVec3::X * distance;
     let runtime_id = world.get::<RuntimeId>(actor).unwrap().0 as u64;
     let mut updates = Vec::new();
-    for tick in 0..60u64 {
+    for tick in 0..ticks {
         let world = a.world();
         world.get_mut::<Position>(actor).unwrap().0 = start + DVec3::Z * 0.05 * tick as f64;
         if let Some(mut velocity) = world.get_mut::<Velocity>(actor) {
@@ -85,6 +90,8 @@ fn viewers_hear_of_a_moving_actor_as_often_as_its_own_values_say() {
         "minecraft:vindicator",
         "minecraft:pillager",
         "minecraft:witch",
+        "minecraft:ravager",
+        "minecraft:cushion",
         "minecraft:hoglin",
         "minecraft:piglin",
         "minecraft:piglin_brute",
@@ -103,17 +110,65 @@ fn viewers_hear_of_a_moving_actor_as_often_as_its_own_values_say() {
                 .entity_mut(actor)
                 .insert(Persistent)
                 .remove::<(MobBrain, TeleportConfig)>();
-            let band = authored_band(identifier, distance);
-            assert!(band > 0, "{identifier}: every tick proves nothing");
-            let updates = updates(&mut a, actor, distance);
-            // The first ones follow its `AddActor`.
-            let steady: Vec<_> = updates.into_iter().filter(|(tick, _)| *tick > 12).collect();
-            assert!(steady.len() > 5, "{identifier} at {distance}: {steady:?}");
-            assert!(
-                steady.iter().all(|(_, ticks)| *ticks == band)
-                    && steady.windows(2).all(|pair| pair[1].0 - pair[0].0 == band),
-                "{identifier} at {distance}, every {band}: {steady:?}"
-            );
+            assert_cadence(&mut a, identifier, actor, distance, 60);
+        }
+    }
+}
+
+/// `actor` of `identifier`, seen for `ticks` ticks from `distance` blocks away, is
+/// heard of as often as its own values say.
+fn assert_cadence(a: &mut Arena, identifier: &str, actor: Entity, distance: f64, ticks: u64) {
+    let band = authored_band(identifier, distance);
+    assert!(band > 0, "{identifier}: every tick proves nothing");
+    let updates = updates(a, actor, distance, ticks);
+    // The first ones follow its `AddActor`.
+    let steady: Vec<_> = updates.into_iter().filter(|(tick, _)| *tick > 12).collect();
+    assert!(steady.len() > 5, "{identifier} at {distance}: {steady:?}");
+    assert!(
+        steady.iter().all(|(_, ticks)| *ticks == band)
+            && steady.windows(2).all(|pair| pair[1].0 - pair[0].0 == band),
+        "{identifier} at {distance}, every {band}: {steady:?}"
+    );
+}
+
+/// `conditional_bandwidth_optimization` of what only an item or a dragon makes: a
+/// cloud, an eye of ender and a rocket. Each is gone before the 60 ticks of the
+/// others are over, or would be.
+#[test]
+fn viewers_hear_of_clouds_eyes_and_rockets_as_often_as_their_values_say() {
+    for identifier in [
+        "minecraft:area_effect_cloud",
+        "minecraft:eye_of_ender_signal",
+        "minecraft:fireworks_rocket",
+    ] {
+        for distance in [17.0, 33.0] {
+            let mut a = floor(406, Difficulty::Normal, GameMode::Creative);
+            let at = GROUND + DVec3::Y * 20.0;
+            let player = a.player;
+            let world = a.world();
+            match identifier {
+                "minecraft:area_effect_cloud" => {
+                    let breath = Breath {
+                        radius: 3.0,
+                        ticks: 400,
+                        colour: -1,
+                    };
+                    breathe(world, player, at, &breath);
+                }
+                "minecraft:eye_of_ender_signal" => {
+                    let stack = world_stack(world, "minecraft:ender_eye", 1).unwrap();
+                    assert!(eye::throw(world, player, &stack));
+                }
+                _ => {
+                    let fireworks = Fireworks {
+                        flight: 3,
+                        stars: Vec::new(),
+                    };
+                    launch_free(world, fireworks, at);
+                }
+            }
+            let actor = only(&mut a, identifier);
+            assert_cadence(&mut a, identifier, actor, distance, 38);
         }
     }
 }

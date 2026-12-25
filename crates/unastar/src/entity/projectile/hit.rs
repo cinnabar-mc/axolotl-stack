@@ -42,12 +42,14 @@ pub(super) fn on_hit(
     target: Target,
 ) -> bool {
     let mut removed = false;
-    let broke = target == Target::Block && super::breaks::strike(world, projectile, owner, at);
+    let broke = target == Target::Block
+        && (super::breaks::strike(world, projectile, at)
+            || super::breaks::prime(world, projectile, owner, at));
     if target == Target::Block && !broke {
         super::breaks::touch(world, projectile, at, at - origin);
     }
     if let (Target::Block, Some(lights)) = (target, rules.lights_blocks) {
-        super::incendiary::light_block(world, owner, lights, at, at - origin);
+        super::incendiary::light_block(world, projectile, lights, at, at - origin);
     }
     if rules.douse_fire {
         super::potion::douse_fire(world, projectile, at);

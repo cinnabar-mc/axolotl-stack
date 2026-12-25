@@ -19,7 +19,7 @@ use glam::{DVec3, IVec3};
 
 use super::{Click, actor, centre, exchange, level_event, sound, store_actor};
 use crate::item::ItemStack;
-use crate::registry::block::StateValue;
+use crate::registry::block::{BlockEntry, BlockId, StateValue};
 use crate::server::game::blocks::set_block;
 
 const TEMPLATE: &str = "minecraft:cauldron";
@@ -39,6 +39,13 @@ const POTION: &str = "minecraft:potion";
 const EXPLODE: i32 = 3501;
 const FILL_WATER: i32 = 3506;
 const TAKE_WATER: i32 = 3507;
+
+/// Whether the block state is a cauldron with lava in it.
+pub(crate) fn holds_lava(block: &BlockEntry, state: u32) -> bool {
+    block.block_id() == BlockId::CAULDRON
+        && block.state_value(state, LIQUID) == Some(StateValue::Str("lava"))
+        && matches!(block.state_value(state, LEVEL), Some(StateValue::Int(level)) if level > 0)
+}
 
 /// A liquid with its bucket and the events of filling and taking a bucketful.
 struct Liquid {

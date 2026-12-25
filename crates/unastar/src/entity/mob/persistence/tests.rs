@@ -538,7 +538,14 @@ fn an_item_in_a_mobs_care_survives_a_reload() {
     });
     let world = server.ecs.world_mut();
     let cause = SpawnCause::Spawned;
-    let piglin = spawn_mob(world, "minecraft:piglin", COW_FEET, 0.0, cause).unwrap();
+    // A grown one: a young piglin trades nothing.
+    let piglin = loop {
+        let piglin = spawn_mob(world, "minecraft:piglin", COW_FEET, 0.0, cause).unwrap();
+        if !is_baby(world, piglin) {
+            break piglin;
+        }
+        world.despawn(piglin);
+    };
     let helmet = crate::server::game::world_stack(world, "minecraft:golden_helmet", 1).unwrap();
     world
         .entity_mut(piglin)

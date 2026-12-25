@@ -113,8 +113,6 @@ pub struct BlockContainers {
     reaged: Vec<IVec3>,
     /// Dispensers, droppers and crafters to fire, by tick.
     firing: BTreeMap<u64, BTreeSet<[i32; 3]>>,
-    /// Those whose time came while their chunk was not loaded.
-    unfired: BTreeSet<[i32; 3]>,
     /// Crafters that show they crafted, by the tick they are done.
     crafting: BTreeMap<u64, BTreeSet<[i32; 3]>>,
     /// Shulker boxes whose lid is on its way up.
@@ -124,6 +122,13 @@ pub struct BlockContainers {
 }
 
 impl BlockContainers {
+    /// Fire what stands at `pos` in tick `due`, unless it is about to already.
+    fn fire_at(&mut self, due: u64, pos: [i32; 3]) {
+        if !self.firing.values().any(|due| due.contains(&pos)) {
+            self.firing.entry(due).or_default().insert(pos);
+        }
+    }
+
     /// The crafter at `pos` stops showing that it crafted in tick `done`.
     fn show_crafting_until(&mut self, done: u64, pos: [i32; 3]) {
         self.crafting.entry(done).or_default().insert(pos);
@@ -235,6 +240,21 @@ pub(super) fn load(world: &mut World, pos: IVec3) -> Option<ContainerKind> {
     }
     containers.live.insert(pos, container);
     Some(kind)
+}
+
+/// The actor of the container at `pos` as it is saved, with what is in it now;
+/// a new one's where none is stored. `None` when no container stands there.
+pub(super) fn saved_actor(world: &World, pos: IVec3) -> Option<zuri_nbt::tag::Compound> {
+    let (kind, _) = kind_at(world, pos)?;
+    let live = world
+        .get_resource::<BlockContainers>()
+        .and_then(|containers| containers.live.get(&pos))
+        .filter(|container| container.kind == kind);
+    if let Some(container) = live {
+        return Some(container.encode());
+    }
+    let stored = super::block_actors::read(world, pos);
+    Some(stored.unwrap_or_else(|| BlockContainer::new(kind, pos).encode()))
 }
 
 /// Write the cached actor at `pos` back into its chunk.
@@ -424,8 +444,24 @@ pub(super) fn loot_seed(world: &mut World, saved: i64) -> i64 {
 /// Roll the loot table `path` with `seed` for a container at `pos` and spread
 /// what it gives over the empty of `slots`.
 pub(super) fn roll_loot(world: &World, path: &str, seed: i64, pos: IVec3, slots: &mut Inventory) {
-    let name = loot_name(path);
     let mut rng = <rand::rngs::StdRng as rand::SeedableRng>::seed_from_u64(seed as u64);
+    let stacks = roll_stacks(world, path, pos, &mut rng);
+    fill(slots, stacks, &mut rng);
+}
+
+/// What the loot table `path` gives with `seed` at `pos`, as whole stacks.
+pub(super) fn rolled_loot(world: &World, path: &str, seed: i64, pos: IVec3) -> Vec<ItemStack> {
+    let mut rng = <rand::rngs::StdRng as rand::SeedableRng>::seed_from_u64(seed as u64);
+    roll_stacks(world, path, pos, &mut rng)
+}
+
+fn roll_stacks(
+    world: &World,
+    path: &str,
+    pos: IVec3,
+    rng: &mut rand::rngs::StdRng,
+) -> Vec<ItemStack> {
+    let name = loot_name(path);
     let items = world
         .get_resource::<super::types::ItemRegistryResource>()
         .map(|items| items.0.clone());
@@ -435,25 +471,21 @@ pub(super) fn roll_loot(world: &World, path: &str, seed: i64, pos: IVec3, slots:
         biome_tags: super::loot::biome_tags_at(world, pos),
         ..Default::default()
     };
-    let stacks = match unastar_data::loot::get(name) {
-        Some(table) => match unastar_rules::loot::roll(
-            unastar_data::loot::vanilla(),
-            table,
-            &context,
-            &mut rng,
-        ) {
-            Ok(drops) => super::block_drops::loot_stacks(world, drops),
-            Err(error) => {
-                warn!(table = name, %error, "container loot table cannot be evaluated");
-                Vec::new()
+    match unastar_data::loot::get(name) {
+        Some(table) => {
+            match unastar_rules::loot::roll(unastar_data::loot::vanilla(), table, &context, rng) {
+                Ok(drops) => super::block_drops::loot_stacks(world, drops),
+                Err(error) => {
+                    warn!(table = name, %error, "container loot table cannot be evaluated");
+                    Vec::new()
+                }
             }
-        },
+        }
         None => {
             warn!(table = name, ?pos, "container names an unknown loot table");
             Vec::new()
         }
-    };
-    fill(slots, stacks, &mut rng);
+    }
 }
 
 /// Spread `items` over random empty slots of `slots`, splitting stacks in
@@ -1121,13 +1153,19 @@ pub(super) fn grant_experience(world: &mut World, player: Entity, points: i32) {
 
 // ── Placement and breaking ──────────────────────────────────────────────────
 
-/// Cardinal neighbours a chest facing `direction` may pair with: along x for
-/// north/south, along z for east/west.
+/// The neighbours a chest facing `direction` may pair with, the first choice
+/// first: the one clockwise of where it faces. BDS 1.26.51 pairs a chest that
+/// faces north, set between two others, with the one to the east
+/// (`block_surroundings.json`). Provisional: the other three, which follow
+/// Java Edition.
 fn pair_candidates(pos: IVec3, direction: &str) -> [IVec3; 2] {
-    match direction {
-        "east" | "west" => [pos - IVec3::Z, pos + IVec3::Z],
-        _ => [pos - IVec3::X, pos + IVec3::X],
-    }
+    let first = match direction {
+        "east" => IVec3::Z,
+        "south" => IVec3::NEG_X,
+        "west" => IVec3::NEG_Z,
+        _ => IVec3::X,
+    };
+    [pos + first, pos - first]
 }
 
 /// A block was placed at `pos`, from `item` on the clicked face: create its
@@ -1304,6 +1342,10 @@ pub(crate) fn moving(world: &mut World, pos: IVec3) {
         return;
     };
     close_viewers(world, pos, kind);
+    // What was to happen here does not move along.
+    if let Some(mut container) = container_mut(world, pos) {
+        container.fires = false;
+    }
     if let Some((_, Some(_))) = halves(world, pos)
         && let Some(other) = container(world, pos).and_then(pair_pos)
     {
@@ -1409,18 +1451,6 @@ pub fn register_chunk_tickers(
     else {
         return;
     };
-    let (cx, cz) = (chunk.inner.x, chunk.inner.z);
-    let back: BTreeSet<[i32; 3]> = containers
-        .unfired
-        .iter()
-        .filter(|[x, _, z]| (x >> 4, z >> 4) == (cx, cz))
-        .copied()
-        .collect();
-    if !back.is_empty() {
-        containers.unfired.retain(|pos| !back.contains(pos));
-        let next = containers.tick + 1;
-        containers.firing.entry(next).or_default().extend(back);
-    }
     for actor in chunk.inner.block_entities() {
         let [x, y, z] = actor.position();
         let (lx, ly, lz) = world_to_local_coords(x, y, z);
@@ -1437,6 +1467,10 @@ pub fn register_chunk_tickers(
         {
             let done = containers.tick + ticks;
             containers.show_crafting_until(done, [x, y, z]);
+        }
+        if kind.is_some_and(dispenser::fires) && dispenser::is_waiting(actor) {
+            let due = containers.tick + dispenser::LOADED_DELAY;
+            containers.fire_at(due, [x, y, z]);
         }
     }
 }

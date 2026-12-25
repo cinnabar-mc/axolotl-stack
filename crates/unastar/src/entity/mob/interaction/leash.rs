@@ -22,15 +22,14 @@
 
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
+use jolyne::valentine::actor_data_i_ds as ids;
 use jolyne::valentine::types::{
-    ActorUniqueId, EnumsLegacyTelemetryEventPacketPayloadType,
-    EnumsMinecraftEventingInteractionType, LegacyTelemetryEventPacketEventData,
-    LegacyTelemetryEventPacketPayloadInteraction,
+    EnumsLegacyTelemetryEventPacketPayloadType, EnumsMinecraftEventingInteractionType,
+    LegacyTelemetryEventPacketEventData, LegacyTelemetryEventPacketPayloadInteraction,
 };
-use jolyne::valentine::{LegacyTelemetryEventPacket, McpePacket, actor_data_i_ds as ids};
 
 use super::interact::{swing_arm, use_held_item, within_reach};
-use crate::entity::components::{GameMode, PlayerSession, PlayerState, RuntimeEntityId, RuntimeId};
+use crate::entity::components::{GameMode, PlayerState, RuntimeId};
 use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::mob::MobKind;
 use crate::entity::mob::components::variant::appearance_id;
@@ -40,6 +39,7 @@ use crate::entity::mob::net::sound::{body_centre, play_level_sound};
 use crate::entity::systems::BlockSource;
 use crate::item::ItemStack;
 use crate::server::game::client_packets::permissions::{Ability, may};
+use crate::server::game::telemetry;
 
 /// The item that cuts leads.
 const SHEARS: &str = "minecraft:shears";
@@ -70,6 +70,7 @@ pub(super) fn interact(
     }
     let lead = world.get::<Leashed>(target).copied();
     if lead.is_some_and(|lead| lead.holder == Some(player)) {
+        unleash_sound(world, target);
         release(world, target, Some(player));
         return true;
     }
@@ -109,6 +110,15 @@ fn use_lead(world: &mut World, player: Entity, target: Entity, taken: bool) -> b
     true
 }
 
+/// A player takes `mob` off its lead or cuts it. Provisional: the pack has the
+/// sound; that BDS plays it for both, from the middle of the mob as when a lead is
+/// put on, is not measured.
+fn unleash_sound(world: &World, mob: Entity) {
+    if let Some(centre) = body_centre(world, mob) {
+        play_level_sound(world, None, centre, "lead.unleash", -1);
+    }
+}
+
 /// Cut the leads to and from `target`. Whether there was one to cut.
 fn cut(world: &mut World, target: Entity) -> bool {
     let mut leashed = held_by(world, target);
@@ -121,6 +131,7 @@ fn cut(world: &mut World, target: Entity) -> bool {
             .is_some_and(|config| config.can_be_cut)
     });
     for &mob in &leashed {
+        unleash_sound(world, mob);
         release(world, mob, None);
     }
     !leashed.is_empty()
@@ -179,12 +190,9 @@ pub(super) fn interaction_event(
     target: Entity,
     kind: EnumsMinecraftEventingInteractionType,
 ) {
-    let (Some(player_id), Some(session), Some(target_id), Some(mob)) = (
-        world.get::<RuntimeEntityId>(player),
-        world.get::<PlayerSession>(player),
-        world.get::<RuntimeId>(target),
-        world.get::<MobKind>(target),
-    ) else {
+    let (Some(target_id), Some(mob)) =
+        (world.get::<RuntimeId>(target), world.get::<MobKind>(target))
+    else {
         return;
     };
     let actor_type = unastar_data::actor_identifiers::vanilla()
@@ -195,13 +203,11 @@ pub(super) fn interaction_event(
         .get::<EntityMetadata>(target)
         .and_then(|metadata| appearance_id(metadata, ids::VARIANT))
         .unwrap_or(0);
-    let _ = session.send(McpePacket::from(LegacyTelemetryEventPacket {
-        target_actor_id: ActorUniqueId {
-            actor_unique_id: player_id.0,
-        },
-        event_type: EnumsLegacyTelemetryEventPacketPayloadType::Interaction,
-        use_player_id: true,
-        event_data: LegacyTelemetryEventPacketEventData::Interaction(
+    telemetry::send(
+        world,
+        player,
+        EnumsLegacyTelemetryEventPacketPayloadType::Interaction,
+        LegacyTelemetryEventPacketEventData::Interaction(
             LegacyTelemetryEventPacketPayloadInteraction {
                 interacted_entity_id: target_id.0,
                 interaction_type: kind,
@@ -213,5 +219,5 @@ pub(super) fn interaction_event(
                 .unwrap_or(0),
             },
         ),
-    }));
+    );
 }

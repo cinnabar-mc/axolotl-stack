@@ -20,6 +20,7 @@ use jolyne::valentine::types::{
 };
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
+use tokio::sync::oneshot;
 use unastar_data::game_rules::{GameRuleDefault, GameRuleValue};
 
 use crate::entity::components::GameMode;
@@ -464,7 +465,20 @@ impl WorldTime {
 /// tasks that build StartGame off the game thread. The clock systems
 /// publish the live resources into it every tick.
 #[derive(Resource, Debug, Clone, Default)]
-pub struct StartGameWorldState(Arc<Mutex<StartGameSnapshot>>);
+pub struct StartGameWorldState(Arc<Mutex<StartGameSnapshot>>, Arc<Mutex<Vec<FirstJoin>>>);
+
+/// Somebody who joins for the first time and waits to hear where it stands.
+#[derive(Debug)]
+pub struct FirstJoin {
+    /// Takes the place, in the players' `Position` convention. Dropped, it is the
+    /// world spawn itself.
+    pub answer: oneshot::Sender<glam::DVec3>,
+    /// Ticks it has waited for the ground to load.
+    pub waited: u32,
+}
+
+/// How long a first join waits for its place around the world spawn.
+const FIRST_PLACE_WAIT: std::time::Duration = std::time::Duration::from_secs(3);
 
 #[derive(Debug, Clone, Default)]
 struct StartGameSnapshot {
@@ -530,6 +544,31 @@ impl StartGameWorldState {
     /// The world spawn a command set or the level data holds.
     pub fn world_spawn(&self) -> Option<glam::IVec3> {
         self.0.lock().world_spawn
+    }
+
+    /// Asks the game thread for a place around the world spawn
+    /// (`player_life::spread`).
+    pub fn ask_first_place(&self) -> oneshot::Receiver<glam::DVec3> {
+        let (answer, place) = oneshot::channel();
+        self.1.lock().push(FirstJoin { answer, waited: 0 });
+        place
+    }
+
+    /// The answer to [`Self::ask_first_place`]; `None`, the world spawn itself,
+    /// when there is no place or none in time.
+    pub async fn first_place(&self) -> Option<glam::DVec3> {
+        let place = tokio::time::timeout(FIRST_PLACE_WAIT, self.ask_first_place());
+        place.await.ok()?.ok()
+    }
+
+    /// Those who asked for a place.
+    pub fn take_first_joins(&self) -> Vec<FirstJoin> {
+        std::mem::take(&mut *self.1.lock())
+    }
+
+    /// `joins` ask again in the next tick.
+    pub fn keep_first_joins(&self, joins: Vec<FirstJoin>) {
+        self.1.lock().extend(joins);
     }
 
     /// Write the level time, clock, difficulty, game rules and world spawn

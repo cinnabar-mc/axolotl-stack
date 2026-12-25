@@ -14,6 +14,7 @@
 //! Living bodies are also held, slowed and carried by the blocks they are in
 //! or on (cobwebs, powder snow, ladders, honey, ...): see [`contact`].
 
+mod bubbles;
 pub mod contact;
 
 use std::ops::Range;
@@ -750,12 +751,15 @@ fn step_living(
         contact: BlockContact::default(),
     };
     let aabb = Aabb::from_feet(position, body.width, body.height);
-    let flotation = if body.model == PhysicsModel::Item {
+    let item = body.model == PhysicsModel::Item;
+    let flotation = if item || body.model == PhysicsModel::Orb {
         let foot_pos = position.floor().as_ivec3();
         let foot_state = liquid_at(blocks, foot_pos);
         let (current, in_water) = item_current(blocks, aabb, foot_pos, foot_state);
         *velocity += current;
-        let flotation = item_flotation(blocks, body, position, foot_pos, foot_state);
+        // An orb's `liquid_blocks` are water alone.
+        let flotation = item_flotation(blocks, body, position, foot_pos, foot_state)
+            .filter(|kind| item || *kind == LiquidKind::Water);
         if let Some(kind) = flotation {
             velocity.y = (velocity.y + 0.0005) * 0.99 + 0.0006;
             let viscosity = match kind {
@@ -768,7 +772,11 @@ fn step_living(
         // Native wet-ground captures apply current/flotation before this gate.
         // Water contact bypasses it even when the water is too shallow to float.
         // Skipped lava ticks retain those forces, but do not move or apply drag.
-        if *on_ground && velocity.length_squared() <= 0.0001 && !in_water && !age.is_multiple_of(4)
+        if item
+            && *on_ground
+            && velocity.length_squared() <= 0.0001
+            && !in_water
+            && !age.is_multiple_of(4)
         {
             return at(position);
         }
@@ -823,11 +831,7 @@ fn step_living(
         .then(|| contact.hold(body.blocks.slowdown_immunity))
         .flatten();
     // Items hang in cobwebs too (public reference).
-    let hold = hold.or_else(|| {
-        (body.model == PhysicsModel::Item)
-            .then(|| contact::cobweb_hold(blocks, aabb))
-            .flatten()
-    });
+    let hold = hold.or_else(|| item.then(|| contact::cobweb_hold(blocks, aabb)).flatten());
     if let Some(hold) = hold {
         *velocity *= hold;
     }
@@ -896,6 +900,10 @@ fn step_living(
                 velocity.y = CLIMB_SPEED;
             }
             contact::slow_by_sticky_blocks(blocks, body, feet, *on_ground, velocity);
+        } else {
+            // Columns keep water, so a body on land is in none.
+            let reached = Aabb::from_feet(feet, body.width, body.height);
+            bubbles::push(blocks, reached, velocity);
         }
         return Moved {
             feet,
@@ -918,11 +926,14 @@ fn step_living(
         GravityStage::AfterMove => velocity.y = (velocity.y - body.gravity) * body.vertical_drag,
         GravityStage::AfterDrag => velocity.y = velocity.y * body.vertical_drag - body.gravity,
     }
-    if body.model == PhysicsModel::Item && *on_ground && contact::on_honey(blocks, feet) {
+    if item && *on_ground && contact::on_honey(blocks, feet) {
         horizontal *= contact::HONEY_ITEM_KEEP;
     }
     velocity.x *= horizontal;
     velocity.z *= horizontal;
+    if item || body.model == PhysicsModel::Orb {
+        bubbles::push(blocks, result.aabb, velocity);
+    }
     at(feet)
 }
 

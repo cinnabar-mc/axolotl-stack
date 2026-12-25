@@ -43,6 +43,12 @@ format and skip every check.
 - Bad, because kinds of fields we do not know are refused, though a newer client could draw them.
 - `close-forms` closes the forms of all plugins: the packet names none.
 
+### What a plugin shows besides forms
+
+Toasts, data-driven screens, shapes, volumes, sounds, rendering settings and property overrides are typed calls, not JSON: there is
+no text format of Mojang's for them, only packets. The host gives the ids, checks every value and answers with what is wrong. The
+general import that sends any packet stays rejected for the reason above. They belong to `0.3.0`, which no release has.
+
 ### Confirmation
 
 `openspec/specs/plugin-host/spec.md` ("Plugins show forms", "Form answers are checked") and its tests.

@@ -1,6 +1,6 @@
-//! Boats steered by a player: what its client reports is taken where a boat
-//! could be, and nowhere else (decision 0101). Everything goes through the
-//! client's packets.
+//! Boats rowed by a player: the server moves them from its keys, and what its
+//! client reports counts only within a tenth of a block (decision 0148).
+//! Everything goes through the client's packets.
 
 use jolyne::valentine::types::{
     ActorUniqueId, DataItemEntryPayload, EnumsActorLinkType as Link,
@@ -8,10 +8,10 @@ use jolyne::valentine::types::{
     EnumsRewindType, PlayerInputTick, Vec2,
 };
 use jolyne::valentine::{InteractPacket, actor_data_i_ds as ids, actor_flags};
+use unastar_rules::boat::{Course, Keys, STROKE};
 
 use super::riding::{adult_pig, feet_of, id, links, mounted, player_data, sent};
 use super::*;
-use crate::entity::components::Velocity;
 use crate::entity::definition::apply_pending_definitions;
 use crate::entity::definition::flags::ActorFlags;
 use crate::entity::mob::MobKind;
@@ -26,8 +26,51 @@ const BOAT: DVec3 = DVec3::new(HOME.x - 2.0, GROUND, HOME.z);
 const RISE: f64 = 0.375;
 /// The yaw of a boat whose bow points to -z.
 const NORTH: f32 = -90.0;
-/// The top speed of a paddled boat on water: 0.04 gained and a tenth lost.
-const TOP: f64 = 0.4;
+/// A little over the top speed of a rowed boat on water, 0.3807.
+const TOP: f64 = 0.381;
+/// What water and stone leave a boat of its speed.
+const WATER: f64 = 0.9;
+const LAND: f64 = 0.6;
+
+/// An honest client that holds the forward key: its own copy of its boat.
+struct Rower {
+    course: Course,
+    inputs: u64,
+    feet: DVec3,
+}
+
+impl Rower {
+    fn of(h: &mut Harness, boat: Entity) -> Self {
+        Self {
+            course: Course {
+                yaw: f64::from(NORTH),
+                ..Course::default()
+            },
+            inputs: 0,
+            feet: feet_of(h, boat),
+        }
+    }
+
+    /// The next input, which puts the boat at the server's height.
+    fn row(&mut self, h: &mut Harness, boat: Entity, drag: f64) -> PlayerAuthInputPacket {
+        let ahead = Keys { ahead: 1, right: 0 };
+        let stroke = self.inputs.is_multiple_of(u64::from(STROKE));
+        self.course.row(drag, ahead, stroke);
+        self.inputs += 1;
+        self.feet += DVec3::new(self.course.velocity[0], 0.0, self.course.velocity[1]);
+        self.feet.y = feet_of(h, boat).y;
+        rowed(h, boat, self.feet, self.inputs)
+    }
+
+    fn speed(&self) -> f64 {
+        -self.course.velocity[1]
+    }
+}
+
+/// How far apart two places are, seen from above.
+fn across(a: DVec3, b: DVec3) -> f64 {
+    (a - b).with_y(0.0).length()
+}
 
 /// The player on a boat heading -z; `water` puts both on a lake.
 fn aboard(water: bool) -> (Harness, Entity) {
@@ -110,26 +153,22 @@ fn a_rowed_boat_is_where_its_client_says() {
     sent(&mut alex);
 
     let boat_id = id(&mut h, boat);
-    let mut feet = feet_of(&mut h, boat);
-    let mut speed = 0.0;
+    let mut rower = Rower::of(&mut h, boat);
     for tick in 1..=30 {
-        speed = speed * 0.9 + 0.04;
-        feet -= DVec3::Z * speed;
-        feet.y = feet_of(&mut h, boat).y;
-        let input = rowed(&mut h, boat, feet, tick);
+        let input = rower.row(&mut h, boat, WATER);
         h.route(input);
         h.tick();
-        let at = feet_of(&mut h, boat);
-        assert!(at.distance(feet) < 1e-3, "tick {tick}: {at} for {feet}");
+        let (at, feet) = (feet_of(&mut h, boat), rower.feet);
+        assert!(across(at, feet) < 1e-5, "tick {tick}: {at} for {feet}");
     }
-    assert!(speed > 0.9 * TOP);
+    assert!(rower.speed() > 0.95 * TOP);
     // Its own client moves the boat; everyone else is told.
     let own = h.drain();
     assert_eq!(moves(&own, boat_id), 0);
     assert!(corrections(own).is_empty());
     assert!(moves(&sent(&mut alex), boat_id) > 20);
     // The rider goes with it.
-    assert!(h.feet().distance(feet) < 1.0);
+    assert!(h.feet().distance(rower.feet) < 1.0);
 }
 
 #[test]
@@ -173,42 +212,46 @@ fn a_driver_faces_the_bow_and_a_passenger_sits_behind() {
     assert_eq!(feet_of(&mut h, boat).with_y(0.0), boat_at.with_y(0.0));
 }
 
-/// A client that claims what no boat can do is told where the boat is, and
-/// the boat has gone no farther than its paddles could take it.
+/// A client that claims another place is told where the boat is, every sixth
+/// input as on BDS, and the boat goes where its keys take it.
 #[test]
 fn a_lying_driver_gains_nothing() {
-    let (mut h, boat) = aboard(true);
-    let lies = [
+    for lie in [
         DVec3::new(0.0, 0.0, -40.0),
-        DVec3::new(0.0, 0.0, -2.0 * TOP),
+        DVec3::new(0.0, 0.0, -1.5),
         DVec3::new(0.0, 5.0, 0.0),
-        DVec3::new(0.0, 0.6, 0.0),
+        DVec3::new(0.0, 0.9, 0.0),
         DVec3::new(0.0, -1.0, 0.0),
         DVec3::new(1.0e30, 1.0e30, 1.0e30),
-    ];
-    for (tick, lie) in (1..).zip(lies.into_iter().cycle().take(60)) {
-        let before = feet_of(&mut h, boat);
-        let input = rowed(&mut h, boat, before + lie, tick);
-        h.route(input);
-        h.tick();
-        let after = feet_of(&mut h, boat);
-        let went = (after - before).with_y(0.0).length();
-        assert!(went <= TOP + 1e-9, "{lie}: went {went}");
-        assert!((after.y - before.y).abs() < 0.1, "{lie}: {before} {after}");
-        let told = corrections(h.drain());
-        assert_eq!(told.len(), 1, "{lie}");
-        assert_eq!(told[0].prediction_type, EnumsRewindType::Vehicle);
-        assert_eq!(told[0].tick.inputtick, tick);
-        let at = DVec3::new(
-            told[0].pos.x.into(),
-            told[0].pos.y.into(),
-            told[0].pos.z.into(),
-        );
-        assert!(at.distance(after + DVec3::Y * RISE) < 1e-4);
+    ] {
+        let (mut h, boat) = aboard(true);
+        let mut rower = Rower::of(&mut h, boat);
+        let height = rower.feet.y;
+        let mut told = Vec::new();
+        for tick in 1..=14 {
+            rower.row(&mut h, boat, WATER);
+            let input = rowed(&mut h, boat, rower.feet + lie, tick);
+            h.route(input);
+            h.tick();
+            let at = feet_of(&mut h, boat);
+            assert!(across(at, rower.feet) < 1e-5, "{lie}: {at}");
+            assert!((at.y - height).abs() < 0.05, "{lie}: {at}");
+            for correction in corrections(h.drain()) {
+                assert_eq!(correction.prediction_type, EnumsRewindType::Vehicle);
+                assert_eq!(correction.tick.inputtick, tick);
+                let [x, y, z] = [correction.pos.x, correction.pos.y, correction.pos.z];
+                let said = DVec3::new(x.into(), y.into(), z.into());
+                assert!(said.distance(at + DVec3::Y * RISE) < 1e-4);
+                assert!((f64::from(correction.pos_delta.z) + rower.speed()).abs() < 1e-5);
+                told.push(tick);
+            }
+        }
+        assert_eq!(told, [1, 7, 13], "{lie}");
     }
     // One that is no number is refused with its input.
+    let (mut h, boat) = aboard(true);
     let before = feet_of(&mut h, boat);
-    let mut input = rowed(&mut h, boat, before, 100);
+    let mut input = rowed(&mut h, boat, before, 1);
     input.position.x = f32::NAN;
     h.route(input);
     h.tick();
@@ -216,62 +259,58 @@ fn a_lying_driver_gains_nothing() {
     assert!(corrections(h.drain()).is_empty());
 }
 
-/// What a report may be off is a distance, never a speed: a client that
-/// claims the most it may, and has the server move the boat every other tick,
-/// goes no faster than one that only claims.
+/// BDS takes a place within a tenth of a block, every time, so a client may
+/// walk its boat by that much an input. It is a distance and never a speed.
 #[test]
 fn what_a_report_may_be_off_does_not_add_up() {
-    // The server moves the boat for a claim it refuses, and for an input that
-    // names no vehicle.
-    for refused in [true, false] {
-        let (mut h, boat) = aboard(true);
-        let mut last = 0.0;
-        for tick in 1..=30 {
-            let before = feet_of(&mut h, boat);
-            let velocity = h.world().get::<Velocity>(boat).unwrap().0;
-            let claim = velocity.with_y(0.0).length() * 0.9 + 0.04 + 0.049;
-            let mut input = rowed(&mut h, boat, before - DVec3::Z * claim, tick);
-            if tick % 2 == 0 && refused {
-                input.position.z -= 40.0;
-            } else if tick % 2 == 0 {
-                input.client_predicted_vehicle = None;
-            }
-            h.route(input);
-            h.tick();
-            let went = (feet_of(&mut h, boat) - before).with_y(0.0).length();
-            assert!(went <= TOP + 0.05, "tick {tick}: {went}, {refused}");
-            last = went;
-        }
-        assert!(last > 0.8 * TOP, "it is rowed: {last}");
-        // Every other claim was taken.
-        let told = corrections(h.drain()).len();
-        assert_eq!(told, if refused { 15 } else { 0 });
-    }
-}
-
-/// Nor does the fall a report may be off: a client cannot row a boat down.
-#[test]
-fn a_boat_does_not_dive() {
     let (mut h, boat) = aboard(true);
-    let column = BOAT.floor().as_ivec3();
-    for x in -2..=2 {
-        for y in 5..=14 {
-            for z in -2..=2 {
-                let at = IVec3::new(column.x + x, y, column.z + z);
-                h.set_block(at, *blocks::WATER);
-            }
+    let mut rower = Rower::of(&mut h, boat);
+    for tick in 1..=25 {
+        let before = feet_of(&mut h, boat);
+        rower.feet = before;
+        let mut input = rower.row(&mut h, boat, WATER);
+        let more = if tick <= 15 { 0.099 } else { 0.0 };
+        input.position.z -= more as f32;
+        if tick > 20 {
+            // Without a vehicle in it, an input is only its keys.
+            input.position.z -= 40.0;
+            input.client_predicted_vehicle = None;
         }
-    }
-    for tick in 1..=120 {
-        let at = feet_of(&mut h, boat);
-        let falls = h.world().get::<Velocity>(boat).unwrap().0.y;
-        let claim = at + DVec3::Y * (falls - 0.049);
-        let mut input = rowed(&mut h, boat, claim, tick);
-        input.move_vector = Vec2::default();
         h.route(input);
         h.tick();
-        let feet = feet_of(&mut h, boat);
-        assert!(feet.y > 14.5, "tick {tick}: at {feet}");
+        let went = across(feet_of(&mut h, boat), before);
+        let honest = rower.speed() + more;
+        assert!((went - honest).abs() < 1e-5, "tick {tick}: {went}");
+    }
+    assert!(corrections(h.drain()).is_empty());
+}
+
+/// BDS takes a height within the same tenth of a block, so there a client
+/// climbs and dives with its boat. Here the height is the server's.
+#[test]
+fn a_client_neither_lifts_nor_sinks_its_boat() {
+    for (off, water) in [(0.09, true), (-0.09, true), (0.09, false)] {
+        let (mut h, boat) = aboard(water);
+        let column = BOAT.floor().as_ivec3();
+        for y in 5..=14 {
+            for (x, z) in (-2..=2).flat_map(|x| (-2..=2).map(move |z| (x, z))) {
+                if water {
+                    let at = IVec3::new(column.x + x, y, column.z + z);
+                    h.set_block(at, *blocks::WATER);
+                }
+            }
+        }
+        let start = feet_of(&mut h, boat);
+        for tick in 1..=60 {
+            let at = feet_of(&mut h, boat);
+            let mut input = rowed(&mut h, boat, at + DVec3::Y * off, tick);
+            input.move_vector = Vec2::default();
+            h.route(input);
+            h.tick();
+            let feet = feet_of(&mut h, boat);
+            assert!(feet.distance(start) < 0.01, "{off}, tick {tick}: at {feet}");
+        }
+        assert!(corrections(h.drain()).is_empty());
     }
 }
 
@@ -284,14 +323,10 @@ fn a_boat_goes_through_no_wall() {
             h.set_block(IVec3::new(x, y, 1), *blocks::STONE);
         }
     }
-    let mut feet = feet_of(&mut h, boat);
-    let mut speed = 0.0;
+    let mut rower = Rower::of(&mut h, boat);
     for tick in 1..=60 {
-        speed = speed * 0.9 + 0.04;
         // The client goes on as if there were no wall.
-        feet -= DVec3::Z * speed;
-        feet.y = feet_of(&mut h, boat).y;
-        let input = rowed(&mut h, boat, feet, tick);
+        let input = rower.row(&mut h, boat, WATER);
         h.route(input);
         h.tick();
         let at = feet_of(&mut h, boat);
@@ -312,7 +347,10 @@ fn a_boat_goes_through_no_wall() {
 /// More inputs a tick do not make a boat faster.
 #[test]
 fn a_flood_of_inputs_is_no_speed() {
-    let (mut h, boat) = aboard(true);
+    let (mut h, boat) = beside(true);
+    super::authority::use_up_time(&mut h);
+    mounted(&mut h, boat);
+    h.drain();
     let start = feet_of(&mut h, boat);
     let mut feet = start;
     let mut tick = 0;
@@ -326,10 +364,10 @@ fn a_flood_of_inputs_is_no_speed() {
         h.tick();
         feet = feet_of(&mut h, boat);
     }
-    // 20 inputs in hand at most and one more each tick: 40 steps from rest
-    // go 12.5 blocks. The lake is 17 long.
+    // One input a tick: 40 from rest go 13.6 blocks, and these are not many more
+    // than 20, of which a few of the first may be taken.
     let went = start.distance(feet);
-    assert!(went <= 13.0, "{went}");
+    assert!(went <= 9.0, "{went}");
 }
 
 #[test]
@@ -338,7 +376,8 @@ fn a_boat_does_not_hover() {
     let up = BOAT + DVec3::Y * 8.0;
     h.world().get_mut::<Position>(boat).unwrap().0 = up;
     for tick in 1..=60 {
-        let input = rowed(&mut h, boat, up, tick);
+        let mut input = rowed(&mut h, boat, up, tick);
+        input.move_vector = Vec2::default();
         h.route(input);
         h.tick();
     }
@@ -361,16 +400,13 @@ fn a_boat_out_of_control_is_not_rowed() {
     let flags = world.get::<ActorFlags>(boat).unwrap();
     assert!(flags.get(actor_flags::OUT_OF_CONTROL).unwrap());
     let start = feet_of(&mut h, boat);
-    let (mut feet, mut speed) = (start, 0.0);
-    for tick in 1..=40 {
-        speed = speed * 0.9 + 0.04;
-        feet -= DVec3::Z * speed;
-        feet.y = feet_of(&mut h, boat).y;
-        let input = rowed(&mut h, boat, feet, tick);
+    let mut rower = Rower::of(&mut h, boat);
+    for _ in 0..40 {
+        let input = rower.row(&mut h, boat, WATER);
         h.route(input);
         h.tick();
     }
-    // It glides on with what a report may be off; rowed, it goes 12 blocks.
+    // It creeps a little towards what is reported; rowed, it goes 13 blocks.
     let went = (feet_of(&mut h, boat) - start).with_y(0.0).length();
     assert!(went < 1.0, "{went}");
 }
@@ -416,11 +452,9 @@ fn a_boat_drifts_on_when_its_driver_falls_silent() {
 fn a_driver_that_gets_off_is_told_where_its_boat_is() {
     let (mut h, boat) = aboard(true);
     let boat_id = id(&mut h, boat);
-    let mut feet = feet_of(&mut h, boat);
-    for tick in 1..=6 {
-        feet -= DVec3::Z * 0.04;
-        feet.y = feet_of(&mut h, boat).y;
-        let input = rowed(&mut h, boat, feet, tick);
+    let mut rower = Rower::of(&mut h, boat);
+    for _ in 0..6 {
+        let input = rower.row(&mut h, boat, WATER);
         h.route(input);
         h.tick();
     }
@@ -466,76 +500,36 @@ fn a_player_steers_a_boat_a_mob_got_into_first() {
     assert!(told.contains(&(boat_id, SESSION as i64, Link::Riding, true)));
     assert!(told.contains(&(boat_id, pig_id, Link::Passenger, false)));
 
-    let start = feet_of(&mut h, boat);
-    let (mut feet, mut speed) = (start, 0.0);
-    for tick in 1..=20 {
-        speed = speed * 0.9 + 0.04;
-        feet -= DVec3::Z * speed;
-        feet.y = feet_of(&mut h, boat).y;
-        let input = rowed(&mut h, boat, feet, tick);
+    let mut rower = Rower::of(&mut h, boat);
+    for _ in 0..20 {
+        let input = rower.row(&mut h, boat, WATER);
         h.route(input);
         h.tick();
     }
     let at = feet_of(&mut h, boat);
-    assert!(at.distance(feet) < 1e-3, "{at} for {feet}");
+    assert!(across(at, rower.feet) < 1e-5, "{at} for {}", rower.feet);
     assert!(corrections(h.drain()).is_empty());
     // The pig sits behind, as a passenger does.
     let behind = feet_of(&mut h, pig).z - at.z;
     assert!((behind - 0.6).abs() < 1e-6, "{behind}");
 }
 
-/// On land a boat is slow. A client that lifts it a little every other tick,
-/// within what a report may be off, does not make it glide as in the air.
+/// On land a boat is slow, and as slow for a client that lifts it a little
+/// every other tick, within what a report may be off.
 #[test]
 fn a_boat_that_hops_on_land_is_no_faster() {
     let (mut h, boat) = aboard(false);
-    let start = feet_of(&mut h, boat);
-    let mut speed = 0.0;
+    let mut rower = Rower::of(&mut h, boat);
     for tick in 1..=60 {
-        let at = feet_of(&mut h, boat);
-        let claim = speed * 0.9 + 0.04;
-        let hop = if tick % 2 == 0 { 0.045 } else { 0.0 };
-        let input = rowed(&mut h, boat, at + DVec3::new(0.0, hop, -claim), tick);
+        let mut input = rower.row(&mut h, boat, LAND);
+        input.position.y += if tick % 2 == 0 { 0.045 } else { 0.0 };
         h.route(input);
         h.tick();
-        let now = feet_of(&mut h, boat);
+        let (now, feet) = (feet_of(&mut h, boat), rower.feet);
         assert!((now.y - GROUND).abs() < 1e-6, "tick {tick}: at {now}");
-        speed = (now - at).with_y(0.0).length();
+        assert!(across(now, feet) < 1e-5, "tick {tick}: {now} for {feet}");
     }
-    // Stone leaves it 0.6 of its speed, so 0.1 a tick, and a report may be
-    // 0.05 off; in the air it would come to 0.4.
-    let went = (feet_of(&mut h, boat) - start).with_y(0.0).length();
-    assert!(went <= 60.0 * 0.15, "{went}");
-}
-
-/// A boat that fell into the water beside a thin floor may come up again,
-/// but not through the floor.
-#[test]
-fn a_boat_does_not_rise_through_a_trapdoor() {
-    let (mut h, boat) = aboard(true);
-    let trapdoor = BlockRegistry::vanilla()
-        .get_by_name("minecraft:trapdoor")
-        .unwrap();
-    let upper = trapdoor
-        .with_state_value(
-            trapdoor.default_state_id,
-            "upside_down_bit",
-            StateValue::Byte(1),
-        )
-        .unwrap();
-    // Its top is level with the water, the boat a hand's breadth beside it.
-    for x in 1..=3 {
-        h.set_block(IVec3::new(x, 15, 3), upper);
-    }
-    let from = DVec3::new(2.5, 15.9, 4.75);
-    h.world().get_mut::<Position>(boat).unwrap().0 = from;
-    h.world().get_mut::<Velocity>(boat).unwrap().0 = DVec3::Y * -0.7;
-    let input = rowed(&mut h, boat, DVec3::new(2.5, 16.0, 4.67), 1);
-    h.route(input);
-    h.tick();
-    assert_eq!(corrections(h.drain()).len(), 1);
-    let at = feet_of(&mut h, boat);
-    assert!(at.y < 15.8, "through the trapdoor to {at}");
+    assert!((0.0745..0.078).contains(&rower.speed()));
 }
 
 /// The server moves a minecart: its rider's keys push it along its rails,
@@ -597,18 +591,14 @@ fn a_boat_with_a_chest_is_rowed_and_opened_by_its_driver() {
     let (mut h, boat) = beside_a("minecraft:chest_boat", true);
     mounted(&mut h, boat);
     h.drain();
-    let mut feet = feet_of(&mut h, boat);
-    let mut speed = 0.0;
-    for tick in 1..=20 {
-        speed = speed * 0.9 + 0.04;
-        feet -= DVec3::Z * speed;
-        feet.y = feet_of(&mut h, boat).y;
-        let input = rowed(&mut h, boat, feet, tick);
+    let mut rower = Rower::of(&mut h, boat);
+    for _ in 0..20 {
+        let input = rower.row(&mut h, boat, WATER);
         h.route(input);
         h.tick();
     }
     let at = feet_of(&mut h, boat);
-    assert!(at.distance(feet) < 1e-3, "{at} for {feet}");
+    assert!(across(at, rower.feet) < 1e-5, "{at} for {}", rower.feet);
 
     let opened = |h: &mut Harness| {
         h.drain().into_iter().find_map(|packet| match packet {

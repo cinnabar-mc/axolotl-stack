@@ -328,6 +328,7 @@ pub(crate) fn apply_player_hit(
         if crate::server::game::durability::armour_wears_from(hit.cause) {
             crate::server::game::hunger::exhaust_player(world, player, |values| values.damage);
         }
+        crate::entity::effects::parting::hurt(world, player);
     }
     if dead {
         death::die(

@@ -1,0 +1,29 @@
+{
+ "cases": {
+  "boat, hand, every 12 ticks": {"rows":[[0,"there",true],[0,"health",null],[20,"hit",1],[32,"hit",2],[44,"hit",3],[56,"hit",4],[68,"hit",5],[80,"hit",6],[92,"hit",7],[104,"hit",8],[116,"hit",9],[128,"hit",10],[140,"hit",11],[166,"drops",[]],[166,"carried",{}],[167,"there",false]]},
+  "boat, wooden sword, every 12 ticks": {"rows":[[0,"there",true],[0,"health",null],[20,"hit",1]],"only":[[[21,"there",false],[166,"drops",["oak_boat*1"]],[166,"carried",{"0":"wooden_sword*1"}]],[[22,"there",false],[166,"drops",[]],[166,"carried",{"0":"wooden_sword*1","1":"oak_boat*1"}]]]},
+  "boat, diamond sword, every 12 ticks": {"rows":[[0,"there",true],[0,"health",null],[20,"hit",1],[22,"there",false],[166,"drops",["oak_boat*1"]],[166,"carried",{"0":"diamond_sword*1"}]]},
+  "boat, wooden axe, every 12 ticks": {"rows":[[0,"there",true],[0,"health",null],[20,"hit",1],[22,"there",false],[166,"drops",["oak_boat*1"]],[166,"carried",{"0":"wooden_axe*1"}]]},
+  "boat, diamond axe, every 12 ticks": {"rows":[[0,"there",true],[0,"health",null],[20,"hit",1],[22,"there",false],[166,"drops",["oak_boat*1"]],[166,"carried",{"0":"diamond_axe*1"}]]},
+  "minecart, hand, every 12 ticks": {"rows":[[0,"there",true],[0,"health",null],[20,"hit",1],[32,"hit",2],[44,"hit",3],[56,"hit",4],[68,"hit",5],[80,"hit",6],[92,"hit",7],[104,"hit",8],[116,"hit",9],[128,"hit",10],[140,"hit",11],[166,"drops",[]],[166,"carried",{}],[167,"there",false]]},
+  "minecart, wooden sword, every 12 ticks": {"rows":[[0,"there",true],[0,"health",null],[20,"hit",1],[22,"there",false],[166,"drops",["minecart*1"]],[166,"carried",{"0":"wooden_sword*1"}]]},
+  "minecart, diamond sword, every 12 ticks": {"rows":[[0,"there",true],[0,"health",null],[20,"hit",1]],"only":[[[21,"there",false],[166,"drops",["minecart*1"]],[166,"carried",{"0":"diamond_sword*1"}]],[[22,"there",false],[166,"drops",[]],[166,"carried",{"0":"diamond_sword*1","1":"minecart*1"}]]]},
+  "minecart, wooden axe, every 12 ticks": {"rows":[[0,"there",true],[0,"health",null],[20,"hit",1],[32,"hit",2],[166,"drops",["minecart*1"]],[166,"carried",{"0":"wooden_axe*1"}]],"only":[[[35,"there",false]],[[34,"there",false]]]},
+  "minecart, diamond axe, every 12 ticks": {"rows":[[0,"there",true],[0,"health",null],[20,"hit",1],[22,"there",false],[166,"drops",["minecart*1"]],[166,"carried",{"0":"diamond_axe*1"}]]},
+  "boat, hand, every 5 ticks": {"rows":[[0,"there",true],[0,"health",null],[20,"hit",1],[25,"hit",2],[30,"hit",3],[35,"hit",4],[40,"hit",5],[45,"hit",6],[50,"hit",7],[166,"drops",["oak_boat*1"]],[166,"carried",{}]],"only":[[[55,"hit",8],[57,"there",false]],[[52,"there",false]]]},
+  "minecart, hand, every 5 ticks": {"rows":[[0,"there",true],[0,"health",null],[20,"hit",1],[25,"hit",2],[30,"hit",3],[35,"hit",4],[40,"hit",5],[45,"hit",6],[50,"hit",7],[55,"hit",8],[57,"there",false],[166,"drops",["minecart*1"]],[166,"carried",{}]]},
+  "boat, hand, every 20 ticks": {"rows":[[0,"there",true],[0,"health",null],[20,"hit",1],[40,"hit",2],[60,"hit",3],[80,"hit",4],[100,"hit",5],[120,"hit",6],[140,"hit",7],[166,"drops",[]],[166,"carried",{}],[167,"there",false]]},
+  "minecart, hand, every 20 ticks": {"rows":[[0,"there",true],[0,"health",null],[20,"hit",1],[40,"hit",2],[60,"hit",3],[80,"hit",4],[100,"hit",5],[120,"hit",6],[140,"hit",7],[166,"drops",[]],[166,"carried",{}],[167,"there",false]]},
+  "boat, hand, every 30 ticks": {"rows":[[0,"there",true],[0,"health",null],[20,"hit",1],[50,"hit",2],[80,"hit",3],[110,"hit",4],[140,"hit",5],[166,"drops",[]],[166,"carried",{}],[167,"there",false]]},
+  "minecart, hand, every 30 ticks": {"rows":[[0,"there",true],[0,"health",null],[20,"hit",1],[50,"hit",2],[80,"hit",3],[110,"hit",4],[140,"hit",5],[166,"drops",[]],[166,"carried",{}],[167,"there",false]]},
+  "boat, hand, every 45 ticks": {"rows":[[0,"there",true],[0,"health",null],[20,"hit",1],[65,"hit",2],[110,"hit",3],[166,"drops",[]],[166,"carried",{}],[167,"there",false]]},
+  "minecart, hand, every 45 ticks": {"rows":[[0,"there",true],[0,"health",null],[20,"hit",1],[65,"hit",2],[110,"hit",3],[166,"drops",[]],[166,"carried",{}],[167,"there",false]]},
+  "tnt_minecart, hand, every 12 ticks": {"rows":[[0,"there",true],[0,"health",null],[20,"hit",1],[32,"hit",2],[44,"hit",3],[56,"hit",4],[68,"hit",5],[80,"hit",6],[92,"hit",7],[104,"hit",8],[116,"hit",9],[128,"hit",10],[140,"hit",11],[166,"drops",[]],[166,"carried",{}],[167,"there",false]]},
+  "chest_minecart, hand, every 12 ticks": {"rows":[[0,"there",true],[0,"health",null],[20,"hit",1],[32,"hit",2],[44,"hit",3],[56,"hit",4],[68,"hit",5],[80,"hit",6],[92,"hit",7],[104,"hit",8],[116,"hit",9],[128,"hit",10],[140,"hit",11],[166,"drops",[]],[166,"carried",{}],[167,"there",false]]},
+  "hopper_minecart, hand, every 12 ticks": {"rows":[[0,"there",true],[0,"health",null],[20,"hit",1],[32,"hit",2],[44,"hit",3],[56,"hit",4],[68,"hit",5],[80,"hit",6],[92,"hit",7],[104,"hit",8],[116,"hit",9],[128,"hit",10],[140,"hit",11],[166,"drops",[]],[166,"carried",{}],[167,"there",false]]},
+  "chest_boat, hand, every 12 ticks": {"rows":[[0,"there",true],[0,"health",null],[20,"hit",1],[32,"hit",2],[44,"hit",3],[56,"hit",4],[68,"hit",5],[80,"hit",6],[92,"hit",7],[104,"hit",8],[116,"hit",9],[128,"hit",10],[140,"hit",11],[166,"drops",[]],[166,"carried",{}],[167,"there",false]]},
+  "boat, hand, every 12 ticks, creative": {"rows":[[0,"there",true],[0,"health",null],[20,"hit",1],[166,"drops",[]],[166,"carried",{}]],"only":[[[23,"there",false]],[[22,"there",false]]]},
+  "minecart, hand, every 12 ticks, creative": {"rows":[[0,"there",true],[0,"health",null],[20,"hit",1],[166,"drops",[]],[166,"carried",{}]],"only":[[[21,"there",false]],[[22,"there",false]]]},
+  "chest_minecart, hand, every 12 ticks, creative": {"rows":[[0,"there",true],[0,"health",null],[20,"hit",1],[22,"there",false],[166,"drops",[]],[166,"carried",{}]]}
+ }
+}

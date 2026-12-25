@@ -315,7 +315,7 @@ fn replace_entity(
             if world.get::<Player>(target).is_some() {
                 replace_player(world, target, slot, id, mode, &item)
             } else if world.get::<MobKind>(target).is_some() {
-                Ok(replace_mob(world, target, slot, mode, &item))
+                Ok(replace_mob(world, target, slot, id, mode, &item))
             } else {
                 Ok(false)
             }
@@ -461,6 +461,7 @@ fn replace_mob(
     world: &mut World,
     mob: Entity,
     slot: EntitySlot,
+    id: i32,
     mode: ReplaceMode,
     item: &Item,
 ) -> bool {
@@ -471,7 +472,7 @@ fn replace_mob(
         EntitySlot::Chest => GearSlot::Chest,
         EntitySlot::Legs => GearSlot::Legs,
         EntitySlot::Feet => GearSlot::Feet,
-        _ => return false,
+        _ => return replace_carried(world, mob, slot, id, mode, item),
     };
     if world.get::<MobEquipment>(mob).is_none() {
         world.entity_mut(mob).insert(MobEquipment::default());
@@ -488,6 +489,58 @@ fn replace_mob(
     true
 }
 
+/// A slot of what `mob` carries (`minecraft:inventory`): its saddle, its armour,
+/// one of its equipment slots by number, or a slot of its chest. Provisional, by
+/// the slots' published names: an equipment slot takes one of what it accepts,
+/// a chest slot anything; the rest is refused.
+fn replace_carried(
+    world: &mut World,
+    mob: Entity,
+    slot: EntitySlot,
+    id: i32,
+    mode: ReplaceMode,
+    item: &Item,
+) -> bool {
+    use crate::entity::mob::components::EquippableConfig;
+    use crate::entity::mob::gear::inventory::MobInventory;
+    use crate::entity::mob::mounts::{screen::MountSlots, storage};
+    let equipment = world.get::<EquippableConfig>(mob);
+    let numbered = |number: i32| Some(equipment?.numbered(number)?.slot);
+    let place = match slot {
+        EntitySlot::Saddle => numbered(0),
+        EntitySlot::Armor | EntitySlot::Body => numbered(storage::BODY_SLOT as i32),
+        EntitySlot::Equippable => numbered(id),
+        // The chest comes after the equipment.
+        EntitySlot::Inventory => usize::try_from(id)
+            .ok()
+            .and_then(|id| id.checked_add(equipment.map_or(0, |config| config.0.len()))),
+        _ => None,
+    };
+    let Some((place, current)) = place.and_then(|place| {
+        let current = world.get::<MobInventory>(mob)?.slots().get(place)?;
+        Some((place, current.clone()))
+    }) else {
+        return false;
+    };
+    if mode == ReplaceMode::Keep && !current.is_empty() {
+        return false;
+    }
+    let slots = MountSlots::of(world, mob);
+    let mut stack = item.stack.clone();
+    if !stack.is_empty() {
+        if !slots.accepts(place, &stack) {
+            return false;
+        }
+        stack.count = stack.count.min(slots.set_count(place, &stack));
+    }
+    storage::change(world, mob, None, |inventory| {
+        inventory.set(place, stack);
+    });
+    true
+}
+
+#[cfg(test)]
+mod carried_tests;
 #[cfg(test)]
 mod equip_tests;
 

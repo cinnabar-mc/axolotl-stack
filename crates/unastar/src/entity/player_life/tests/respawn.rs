@@ -402,6 +402,86 @@ fn respawns_at_the_world_spawn_spread_by_the_rule() {
     assert!(places.len() > 4, "{places:?}");
 }
 
+/// Who joins for the first time is told of a place around the spawn, once its
+/// columns are loaded; with `spawnRadius` 0 of none, which is the spawn itself.
+#[test]
+fn a_first_join_stands_around_the_world_spawn() {
+    use crate::world::rules::StartGameWorldState;
+    let mut h = harness(Difficulty::Normal);
+    let spawn = IVec3::new(0, 16, 0);
+    let place = super::super::respawn::standing_in(spawn);
+    h.world()
+        .insert_resource(super::super::respawn::WorldSpawn(place));
+    h.rules()
+        .set_value("spawnRadius", GameRuleValue::Int(2))
+        .unwrap();
+    let state = h.world().resource::<StartGameWorldState>().clone();
+    let mut places = std::collections::BTreeSet::new();
+    for _ in 0..24 {
+        let mut answer = state.ask_first_place();
+        let place = (0..1000).find_map(|_| {
+            h.tick();
+            std::thread::sleep(std::time::Duration::from_millis(1));
+            answer.try_recv().ok()
+        });
+        let block = super::super::respawn::feet_block(place.expect("an answer"));
+        assert_eq!(block.y, spawn.y);
+        let away = block - spawn;
+        assert!(away.x.abs() <= 2 && away.z.abs() <= 2, "{away}");
+        places.insert(away.to_array());
+    }
+    assert!(places.len() > 4, "{places:?}");
+    h.rules()
+        .set_value("spawnRadius", GameRuleValue::Int(0))
+        .unwrap();
+    let mut answer = state.ask_first_place();
+    h.tick();
+    assert!(answer.try_recv().is_err(), "the spawn itself");
+    assert!(state.take_first_joins().is_empty());
+}
+
+/// A wall of border blocks, however low, keeps respawning players on the spawn's side,
+/// and a ring of them at the spawn itself.
+#[test]
+fn nobody_respawns_beyond_a_border() {
+    let border = crate::registry::BlockRegistry::vanilla()
+        .default_state_id_by_name("minecraft:border_block")
+        .unwrap();
+    let ring = |x: i32, z: i32| x.abs().max(z.abs()) == 1;
+    let wall = |x: i32, _: i32| x == 1;
+    type Wall<'a> = (&'a str, &'a dyn Fn(i32, i32) -> bool, i32);
+    let walls: [Wall; 2] = [("wall", &wall, 0), ("ring", &ring, 0)];
+    for (name, stands, most_x) in walls {
+        let mut h = harness(Difficulty::Normal);
+        let spawn = IVec3::new(0, 16, 0);
+        let place = super::super::respawn::standing_in(spawn);
+        h.world()
+            .insert_resource(super::super::respawn::WorldSpawn(place));
+        for (x, z) in (-2..=2).flat_map(|x| (-2..=2).map(move |z| (x, z))) {
+            if stands(x, z) {
+                h.set_block(spawn + IVec3::new(x, -9, z), border);
+            }
+        }
+        h.rules()
+            .set_value("spawnRadius", GameRuleValue::Int(2))
+            .unwrap();
+        for _ in 0..24 {
+            let player = h.player;
+            crate::entity::player_life::kill_player(h.world(), player);
+            h.route(RespawnPacket {
+                state: EnumsPlayerRespawnState::Clientreadytospawn,
+                ..Default::default()
+            });
+            h.tick();
+            let away = super::super::respawn::feet_block(eyes(h.feet())) - spawn;
+            assert!(away.x <= most_x, "{name}: {away}");
+            if name == "ring" {
+                assert_eq!((away.x, away.z), (0, 0));
+            }
+        }
+    }
+}
+
 /// The feet of a player in the middle of `block`.
 fn standing(block: IVec3) -> DVec3 {
     super::super::respawn::standing_in(block) - DVec3::Y * PLAYER_EYE_HEIGHT

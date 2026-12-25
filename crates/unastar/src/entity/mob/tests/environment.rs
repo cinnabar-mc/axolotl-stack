@@ -618,6 +618,8 @@ fn mobs_follow_a_player_up_scaffolding() {
     for identifier in [
         "minecraft:endermite",
         "minecraft:silverfish",
+        "minecraft:fox",
+        "minecraft:rabbit",
         "minecraft:zombie",
     ] {
         let mut a = floor(308, Difficulty::Normal, GameMode::Survival);
@@ -631,6 +633,10 @@ fn mobs_follow_a_player_up_scaffolding() {
         a.move_player(DVec3::new(12.5, 67.0, 12.5));
         let player = a.player;
         let mob = a.adult(identifier, DVec3::new(8.5, SURFACE, 12.5));
+        if ["minecraft:fox", "minecraft:rabbit"].contains(&identifier) {
+            // Neither would come by itself.
+            super::row_facets::borrow_hunt(&mut a, mob, "minecraft:zombie");
+        }
         let climbs = identifier != "minecraft:zombie";
         assert_eq!(
             a.world()
@@ -1000,6 +1006,40 @@ fn a_wither_rose_withers_mobs_but_not_on_peaceful() {
         let effects = a.world().get::<Effects>(cow);
         let withered = effects.is_some_and(|effects| effects.has(EffectType::WITHER));
         assert_eq!(withered, withers, "{difficulty:?}");
+    }
+}
+
+/// Lava in a cauldron hurts a mob in it as lava does, unless it is immune to fire.
+#[test]
+fn lava_in_a_cauldron_hurts_mobs() {
+    let cauldron = BlockRegistry::vanilla()
+        .get_by_name("minecraft:cauldron")
+        .unwrap();
+    let holding = |liquid| {
+        let state = cauldron
+            .with_state_value(
+                cauldron.default_state_id,
+                "cauldron_liquid",
+                StateValue::Str(liquid),
+            )
+            .unwrap();
+        cauldron
+            .with_state_value(state, "fill_level", StateValue::Int(6))
+            .unwrap()
+    };
+    for (liquid, identifier, cause) in [
+        ("lava", "minecraft:cow", Some(ActorDamageCause::Lava)),
+        ("lava", "minecraft:blaze", None),
+        ("water", "minecraft:cow", None),
+    ] {
+        let mut a = floor(319, Difficulty::Normal, GameMode::Creative);
+        let state = holding(liquid);
+        crate::server::game::blocks::set_block(a.world(), IVec3::new(0, 64, 0), state, false);
+        let inside = GROUND + DVec3::Y * 0.3125;
+        let mob = still(&mut a, identifier, inside);
+        hold(&mut a, mob, inside, 15);
+        let hurt = a.world().get::<LastHurt>(mob).map(|hurt| hurt.cause);
+        assert_eq!(hurt, cause, "{identifier} in {liquid}");
     }
 }
 

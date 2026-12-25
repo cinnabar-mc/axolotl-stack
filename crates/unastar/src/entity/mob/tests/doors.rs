@@ -426,6 +426,31 @@ struct MeleeAtDoor {
     end_ms: u64,
 }
 
+/// A player who stands in the cell of a closed door, behind its panel, is walked up
+/// to and not hit: the zombie stops as far from the player as BDS's did.
+#[test]
+fn a_zombie_walks_up_to_a_player_in_a_closed_door() {
+    let bds: MeleeDoor =
+        serde_json::from_str(include_str!("../testdata/bds-1.26.51-melee-door.json")).unwrap();
+    let &(_, player_x, ..) = bds.closed.player.last().unwrap();
+    let &(_, zombie_x, ..) = bds.closed.zombie.last().unwrap();
+    let mut h = harness(7, "minecraft:wooden_door", Difficulty::Normal);
+    let zombie = h.zombie(false);
+    h.provoke(zombie);
+    let behind = DOOR.as_dvec3() + DVec3::new(0.5, 0.0, 0.5);
+    let player = h.player;
+    h.world().get_mut::<Position>(player).unwrap().0 =
+        behind + DVec3::Y * crate::entity::PLAYER_EYE_HEIGHT;
+    for tick in 0..400 {
+        h.server.tick();
+        while h.rx.try_recv().is_ok() {}
+        assert!(!h.player_hurt(), "hit through the door at tick {tick}");
+    }
+    let feet = h.world().get::<Position>(zombie).unwrap().0;
+    let (ours, theirs) = (behind.x - feet.x, (player_x - zombie_x).abs());
+    assert!((ours - theirs).abs() < 0.02, "{ours} away, BDS's {theirs}");
+}
+
 /// A zombie pressed against a closed door has the player behind it in reach
 /// and does not hit, as on BDS; it hits as soon as the door is gone. Without
 /// the sight check it hit through the panel.

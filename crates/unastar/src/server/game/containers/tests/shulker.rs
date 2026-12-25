@@ -446,16 +446,31 @@ fn a_survival_client_cannot_fill_a_box_by_itself() {
     });
 }
 
-/// A creative client may make a filled box, but not one of 64 KiB and more;
-/// one the player has can be moved whatever its size.
+/// A creative client gets what the creative inventory lists and copies what it
+/// has, but makes no box with contents and no hidden item; a box the player has
+/// can be moved whatever its size.
 #[test]
-fn a_creative_client_cannot_make_a_huge_box_but_can_move_one() {
+fn a_creative_client_names_only_listed_and_held_items() {
     with_world(GameMode::Creative, |h| {
+        // With its block, as the client names a listed item.
+        let mut listed =
+            |name: &str| crate::server::game::world_stack(h.world(), name, 1).expect("an item");
+        let plain = listed("minecraft:lime_shulker_box");
+        let hidden = [
+            "minecraft:element_1",
+            "minecraft:hard_glass",
+            "minecraft:oak_double_slab",
+            "minecraft:command_block",
+        ]
+        .map(&mut listed);
         let diamonds = made_up(vec![entry(0, 64, "minecraft:diamond")]);
-        assert!(turn_slots(h, &[(0, diamonds)]));
-        assert!(turn_slots(h, &[(0, box_of_books(1))]));
-        assert!(!turn_slots(h, &[(0, box_of_books(2))]));
-        assert!(h.main_slot(0).same_kind(&box_of_books(1)), "unchanged");
+        assert!(turn_slots(h, &[(0, plain.clone())]), "listed");
+        for refused in hidden.into_iter().chain([diamonds.clone()]) {
+            assert!(!turn_slots(h, &[(0, refused)]));
+            assert!(h.main_slot(0).same_kind(&plain), "unchanged");
+        }
+        hold(h, diamonds.clone());
+        assert!(turn_slots(h, &[(1, diamonds)]), "a copy of what it holds");
     });
     for mode in [GameMode::Creative, GameMode::Survival] {
         with_world(mode, |h| {

@@ -55,7 +55,7 @@ pub struct XpOrb {
 /// fed to the wire at its feet; gravity before the move and drag per
 /// [`constants`].
 pub const XP_ORB_BODY: PhysicsBody = PhysicsBody {
-    model: PhysicsModel::Generic,
+    model: PhysicsModel::Orb,
     width: 0.25,
     height: 0.25,
     network_y_offset: 0.0,

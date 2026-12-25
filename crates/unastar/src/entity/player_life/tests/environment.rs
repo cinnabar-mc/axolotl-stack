@@ -121,6 +121,42 @@ fn lava_burns() {
     assert!(h.world().get::<Burning>(player).is_none());
 }
 
+/// Lava in a cauldron burns like any other; water in one, and an empty one, do
+/// nothing.
+#[test]
+fn lava_in_a_cauldron_burns() {
+    use crate::registry::BlockRegistry;
+    use crate::registry::block::StateValue;
+    let cauldron = BlockRegistry::vanilla()
+        .get_by_name("minecraft:cauldron")
+        .unwrap();
+    let holding = |liquid| {
+        let state = cauldron
+            .with_state_value(
+                cauldron.default_state_id,
+                "cauldron_liquid",
+                StateValue::Str(liquid),
+            )
+            .unwrap();
+        cauldron
+            .with_state_value(state, "fill_level", StateValue::Int(6))
+            .unwrap()
+    };
+    let feet = HOME.floor().as_ivec3();
+    for (state, left) in [
+        (cauldron.default_state_id, 20.0),
+        (holding("water"), 20.0),
+        (holding("lava"), 16.0),
+    ] {
+        let mut h = harness(Difficulty::Normal);
+        h.set_block(feet, state);
+        h.tick();
+        assert_eq!(h.health(), left);
+        let player = h.player;
+        assert_eq!(h.world().get::<Burning>(player).is_some(), left < 20.0);
+    }
+}
+
 /// A lit campfire hurts who stands in it, a soul campfire twice as much, and
 /// neither sets the player alight; a put-out one does nothing.
 #[test]

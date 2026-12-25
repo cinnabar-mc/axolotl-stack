@@ -7,9 +7,10 @@
 //! list of a seed to a file, or plays one from a file.
 //!
 //! What the rules let come and go: food that is eaten, fuel that burns, gold a
-//! piglin is paid with (and the potion it may pay back), a blown-up block, a
-//! sword ground into another, lapis for an enchantment, what a villager's trade
-//! takes and gives, a block that needs a better tool than a hand. What the
+//! piglin is paid with (and the potion it may pay back), a blown-up block, what
+//! ends on the ground, a sword ground into another, lapis for an enchantment, what
+//! a villager's trade takes and gives, a block that needs a better tool than a hand, an arrow that
+//! hits somebody, the leads and the drink a wandering trader has. What the
 //! console's commands change is not counted, nor is loot, and the despawn timer
 //! is held back.
 
@@ -33,13 +34,15 @@ use jolyne::valentine::{
 };
 
 use super::census::{Kind, Snapshot, worth};
-use super::steps::{List, SERVER, Shape, Step, generate};
+use super::steps::{LED, List, SERVER, Shape, Step, generate};
 use super::{Room, in_room};
 use crate::command::{CommandSource, Operator, execute};
 use crate::ecs::events::{EventBuffer, ServerEvent};
 use crate::ecs::resources::TickCounter;
-use crate::entity::components::{DespawnTimer, MainInventory, RuntimeId};
+use crate::entity::components::{DespawnTimer, MainInventory, Position, RuntimeId};
+use crate::entity::loose_harm::Destroyed;
 use crate::entity::mob::interaction::naming::CustomName;
+use crate::entity::mob::leash::held_by;
 use crate::entity::player_life::Dead;
 use crate::entity::projectile::Stuck;
 use crate::registry::BlockRegistry;
@@ -94,6 +97,9 @@ fn allowed(facts: &Facts, before: &Snapshot, after: &Snapshot) -> (Amounts, Amou
     // A beacon takes one of either.
     lose("gold", 9 * facts.beacons);
     lose("emerald", facts.beacons);
+    // One that hits somebody is gone.
+    let shot = after.shot.iter().filter(|hit| !before.shot.contains(hit));
+    lose("arrow", shot.count() as i64);
     for (kind, units) in &before.doomed {
         lose(*kind, *units);
     }
@@ -107,6 +113,15 @@ fn allowed(facts: &Facts, before: &Snapshot, after: &Snapshot) -> (Amounts, Amou
     let mut gain = facts.won.clone();
     *gain.entry("bottle").or_default() += before.owed;
     *gain.entry("gold").or_default() += gear as i64;
+    // A piglin may pay with up to 12 arrows.
+    *gain.entry("arrow").or_default() += 12 * before.owed;
+    let brought = after.traders_leads - before.traders_leads;
+    *gain.entry("lead").or_default() += brought.max(0);
+    // A trader that dies as it drinks may drop the drink.
+    let ended = (before.drinks - after.drinks).max(0);
+    for kind in ["bottle", "bucket"] {
+        *gain.entry(kind).or_default() += ended;
+    }
     (loss, gain)
 }
 
@@ -134,7 +149,13 @@ fn play(list: List, finish: impl FnOnce(&mut Room, &Play) + Send + 'static) {
                 play.step(room, &list, step);
             }
             hold_back_despawning(room);
+            room.world().insert_resource(Destroyed::default());
             room.tick();
+            for stack in room.world().resource_mut::<Destroyed>().0.drain(..) {
+                if let Some((kind, units)) = worth(stack.item_id()) {
+                    *play.facts.lost.entry(kind).or_default() += units * i64::from(stack.count);
+                }
+            }
             for seat in std::mem::take(&mut play.leaving) {
                 room.leave(seat);
             }
@@ -249,6 +270,23 @@ fn block_pos(pos: IVec3) -> BlockPos {
     }
 }
 
+/// The mob a step names: one by its name tag, or behind [`LED`] the one on the
+/// lead of the mob so called that is nearest to the player in `seat`.
+fn meant(room: &mut Room, seat: usize, name: &str) -> Option<Entity> {
+    let Some(leader) = name.strip_prefix(LED) else {
+        return named(room, name);
+    };
+    let leader = named(room, leader)?;
+    let player = room.seats[seat].player?;
+    let world = room.world();
+    let at = world.get::<Position>(player)?.0;
+    let led = held_by(world, leader).into_iter();
+    led.filter(|mob| world.get::<Dead>(*mob).is_none())
+        .filter_map(|mob| Some((world.get::<Position>(mob)?.0.distance(at), mob)))
+        .min_by(|a, b| a.0.total_cmp(&b.0))
+        .map(|(_, mob)| mob)
+}
+
 /// The youngest living mob with the name tag `name`.
 fn named(room: &mut Room, name: &str) -> Option<Entity> {
     let world = room.world();
@@ -316,14 +354,20 @@ impl Play {
             }
             "break" => self.break_block(room, player, IVec3::from_array(numbers(rest)))?,
             "use-on" => {
-                let mob = named(room, rest)?;
+                let mob = meant(room, seat, rest)?;
                 room.touch(seat, mob, Touch::Interact);
             }
             "attack" => {
-                let mob = named(room, rest)?;
+                let mob = meant(room, seat, rest)?;
                 room.touch(seat, mob, Touch::Attack);
             }
-            "use" | "finish-use" | "let-go" => use_in_air(room, seat, word),
+            "use" | "finish-use" | "let-go" => {
+                // It may be a piglin's, loaded.
+                if room.held(seat).1.item_id() == "minecraft:crossbow" {
+                    *self.facts.won.entry("arrow").or_default() += 1;
+                }
+                use_in_air(room, seat, word);
+            }
             "select" => {
                 let slot = rest.parse().expect(rest);
                 let select = MobEquipmentPacket {
@@ -516,6 +560,38 @@ fn a_mob_at_a_wall_does_not_leave_through_it() {
 #[test]
 fn a_boat_that_breaks_leaves_its_lead() {
     play_find(include_str!("finds/leashed_boat.steps"));
+}
+
+#[test]
+fn a_trident_that_hits_a_mob_at_a_wall_stays_before_the_wall() {
+    play_find(include_str!("finds/mob_before_a_wall.steps"));
+}
+
+#[test]
+fn who_is_sent_to_somebody_in_a_boat_does_not_stand_in_the_floor() {
+    play_find(include_str!("finds/death_beside_a_rider.steps"));
+}
+
+#[test]
+fn an_ingot_a_piglin_took_off_a_stack_does_not_keep_its_id() {
+    play_find(include_str!("finds/a_piglins_ingot.steps"));
+}
+
+#[test]
+fn a_trader_in_a_boat_brings_its_llamas_above_the_floor() {
+    play_find(include_str!("finds/trader_in_a_boat.steps"));
+}
+
+#[test]
+fn a_trader_that_leaves_lets_a_llama_with_a_chest_go() {
+    let list = include_str!("finds/trader_leaves.steps");
+    play(List::parse(list).unwrap(), |room, _| {
+        let left = room.snapshot().mobs;
+        assert_eq!(left.get("minecraft:wandering_trader"), None, "{left:?}");
+        let end = room.ending();
+        let bread = "item\tminecraft:bread\t8\ton minecraft:trader_llama";
+        assert!(end.contains(bread), "{end}");
+    });
 }
 
 #[test]

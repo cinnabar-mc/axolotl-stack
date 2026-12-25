@@ -99,6 +99,11 @@ fn may_start(world: &World, player: Entity, entry: &ItemEntry, kind: ConsumeKind
     if kind != ConsumeKind::Food {
         return true;
     }
+    if crate::item::cooldown::food_cooldown(entry)
+        .is_some_and(|cooldown| crate::item::cooldown::cooling(world, player, &cooldown.category))
+    {
+        return false;
+    }
     let always = entry
         .components()
         .food
@@ -252,6 +257,9 @@ pub fn finish(world: &mut World, player: Entity, slot: u8, stack: &ItemStack, ki
                 }
                 None => {}
             }
+            if let Some(cooldown) = crate::item::cooldown::food_cooldown(&entry) {
+                crate::item::cooldown::start(world, player, &cooldown);
+            }
         }
         (ConsumeKind::Milk, _) => effects::clear_effects(world, player),
         (ConsumeKind::Potion, _) => {
@@ -376,10 +384,10 @@ pub fn potion_effects(data: i16) -> &'static [(crate::entity::components::Effect
         40 => &[(E::SLOW_FALLING, 0, 1800)],
         41 => &[(E::SLOW_FALLING, 0, 4800)],
         42 => &[(E::SLOWNESS, 3, 400)],
-        43 => &[(E(32), 0, 3600)],
+        43 => &[(E::WIND_CHARGED, 0, 3600)],
         44 => &[(E::WEAVING, 0, 3600)],
-        45 => &[(E(34), 0, 3600)],
-        46 => &[(E(35), 0, 3600)],
+        45 => &[(E::OOZING, 0, 3600)],
+        46 => &[(E::INFESTED, 0, 3600)],
         _ => &[],
     }
 }
@@ -430,6 +438,8 @@ pub fn chorus_teleport(world: &mut World, player: Entity, range: [f32; 3]) {
         if let Some(landing) = landing(world, feet + offset) {
             use crate::entity::mob::net::sound::play_level_sound;
             play_level_sound(world, Some(player), eye, "teleport", -1);
+            // Heard where the player was.
+            by_actor(world, player, GameEvent::Teleport);
             super::teleport(world, player, landing, super::TeleportCause::ChorusFruit);
             play_level_sound(world, Some(player), landing + eye_height, "teleport", -1);
             return;

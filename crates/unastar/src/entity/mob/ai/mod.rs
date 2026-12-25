@@ -63,6 +63,7 @@ mod owner;
 mod panda;
 mod path;
 mod patrol;
+pub(crate) mod pet_night;
 mod pickup;
 pub(crate) mod play_dead;
 mod potion;
@@ -92,6 +93,7 @@ pub(crate) mod targeting;
 mod timer_flags;
 pub(crate) mod transport;
 mod turns;
+mod village_walks;
 mod villager;
 pub(crate) mod warden;
 
@@ -109,7 +111,7 @@ pub use self::climb::sync_wall_climbing;
 pub use self::flight::FlightBudget;
 pub(crate) use self::fly::solid;
 pub use self::melee::{StompClock, StompStep, tick_stomp_attacks};
-pub use self::path::PathBlockTable;
+pub use self::path::{PathBlockTable, WalkBudget};
 pub use self::vex::tick_charge_hits;
 pub(crate) use self::wither::SkullShot;
 
@@ -143,6 +145,7 @@ use crate::entity::components::{
     ActiveEffect, DroppedItem, EffectType, OnGround, PhysicsBody, Player, Position, Rotation,
     Velocity,
 };
+use crate::entity::cushion::Cushion;
 use crate::entity::definition::DefinitionState;
 use crate::entity::definition::attributes::AttributeId;
 use crate::entity::definition::components::MovementConfig;
@@ -198,6 +201,12 @@ impl MobBrain {
     #[cfg(test)]
     pub fn searches(&self) -> u32 {
         self.states.searches
+    }
+
+    /// The walk searches it got of those (tests).
+    #[cfg(test)]
+    pub fn served(&self) -> u32 {
+        self.states.served
     }
 
     /// The float control's state (tests).
@@ -311,6 +320,8 @@ struct Deferred {
     beds: Vec<(Entity, super::village::bed::BedWork)>,
     /// Villagers finding a mate and having children.
     loves: Vec<(Entity, super::village::love::LoveWork)>,
+    /// Presents pets drop `(pet, whom for)`.
+    gifts: Vec<(Entity, Entity)>,
     /// Food thrown to others.
     shares: Vec<(Entity, share::ShareWork)>,
     /// Work on fields and at composters.
@@ -371,6 +382,10 @@ pub fn tick_mob_ai(
         }));
     if scratch.mobs.is_empty() {
         return;
+    }
+    // Who got no path search in the last tick has the first now.
+    if let Some(budget) = world.get_resource::<WalkBudget>() {
+        budget.order(&mut scratch.mobs, |mob| mob.0);
     }
     let tick = world.resource::<TickCounter>().current;
     scratch.nearby.rebuild(
@@ -526,6 +541,9 @@ pub fn tick_mob_ai(
     }
     for (entity, work) in deferred.loves.drain(..) {
         super::village::love::finish(world, entity, work);
+    }
+    for (pet, to) in deferred.gifts.drain(..) {
+        pet_night::give(world, pet, to);
     }
     for (entity, work) in deferred.shares.drain(..) {
         share::finish(world, entity, work);
@@ -1055,8 +1073,12 @@ fn think(
         yaw = rotation.yaw;
     }
     let (jump, jump_power) = match mob.get::<DynamicJump>() {
-        // A skipping mob only moves while it hops (`skip`).
-        Some(skip) if mob.contains::<SkipMovement>() && body.liquid.is_none() => {
+        // A skipping mob only moves while it hops (`skip`), but climbs as any.
+        Some(skip)
+            if mob.contains::<SkipMovement>()
+                && body.liquid.is_none()
+                && body.climb_speed.is_none() =>
+        {
             let hop = states.skip.control(skip, &body, movement);
             (goal_jump || hop.is_some(), hop.unwrap_or(jump_power))
         }
@@ -1422,6 +1444,7 @@ fn apply(world: &mut World, entity: Entity, output: Output, deferred: &mut Defer
     deferred
         .loves
         .extend(effects.love.map(|work| (entity, work)));
+    deferred.gifts.extend(effects.gift.map(|to| (entity, to)));
     deferred
         .shares
         .extend(effects.share.map(|work| (entity, work)));
@@ -1449,6 +1472,13 @@ fn apply(world: &mut World, entity: Entity, output: Output, deferred: &mut Defer
     deferred
         .transport
         .extend(effects.transport.into_iter().map(|work| (entity, work)));
+    if let Some(owner) = effects.lies_by {
+        let mut pet = world.entity_mut(entity);
+        match owner {
+            Some(owner) => pet.insert(pet_night::LiesByOwner(owner)),
+            None => pet.remove::<pet_night::LiesByOwner>(),
+        };
+    }
     if let Some(offers) = effects.offers {
         let mut mob = world.entity_mut(entity);
         match offers {
@@ -1663,7 +1693,7 @@ pub struct Pusher {
 /// velocities change: players are moved by their own client. Riders take no
 /// part: their own mount would push them, and they it. Vehicles push by
 /// their own presets (`entity::vehicle::push`), and an armor stand pushes
-/// nobody (provisional).
+/// nobody (provisional), nor does a cushion.
 #[allow(clippy::type_complexity)]
 pub fn push_mobs(
     mut mobs: Query<
@@ -1681,6 +1711,7 @@ pub fn push_mobs(
             Without<Riding>,
             Without<Vehicle>,
             Without<ArmorStand>,
+            Without<Cushion>,
         ),
     >,
     players: Query<&Position, (With<Player>, Without<Riding>)>,

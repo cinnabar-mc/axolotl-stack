@@ -8,6 +8,8 @@ use crate::entity::mob::ai::MobBrain;
 use crate::entity::mob::combat::fire;
 use crate::entity::projectile::ProjectileFlight;
 use crate::item::enchant::with_enchantments;
+use crate::registry::BlockRegistry;
+use crate::registry::block::StateValue;
 
 fn enchanted(item: &str, enchants: &[(Enchantment, u8)]) -> ItemStack {
     with_enchantments(&stack(item, 1), enchants.iter().copied())
@@ -118,6 +120,54 @@ fn flame_sets_the_target_alight_unless_the_arrow_got_wet() {
         r.shoot(20);
         assert!(r.lost(cow) > 0.0, "wet {wet}: the arrow hits");
         assert_eq!(fire::is_burning(r.world(), cow), !wet, "wet {wet}");
+    }
+}
+
+/// A flaming arrow lights the campfire it hits, an ordinary one does not.
+#[test]
+fn a_flaming_arrow_lights_a_campfire() {
+    let campfire = BlockRegistry::vanilla()
+        .get_by_name("minecraft:campfire")
+        .unwrap();
+    let state = |out: u8| {
+        campfire
+            .with_state_value(
+                campfire.default_state_id,
+                "extinguished",
+                StateValue::Byte(out),
+            )
+            .unwrap()
+    };
+    let (lit, out) = (state(0), state(1));
+    for flame in [true, false] {
+        let mut r = range(&[]);
+        let bow = if flame {
+            enchanted("minecraft:bow", &[(Enchantment::Flame, 1)])
+        } else {
+            stack("minecraft:bow", 1)
+        };
+        r.arm(bow, stack("minecraft:arrow", 1));
+        r.pitch(6.0);
+        let chunk = r
+            .world()
+            .resource::<ChunkManager>()
+            .get_by_coords(0, 0)
+            .unwrap();
+        let cells: Vec<(i16, u8)> = (64..67)
+            .flat_map(|y| (8..12).map(move |z| (y, z)))
+            .collect();
+        let mut data = r.world().get_mut::<ChunkData>(chunk).unwrap();
+        for (y, z) in &cells {
+            data.inner.set_block(4, *y, *z, out);
+        }
+        r.ticks(1);
+        r.shoot(20);
+        r.ticks(10);
+        let data = r.world().get::<ChunkData>(chunk).unwrap();
+        let burning = cells
+            .iter()
+            .filter(|(y, z)| data.inner.get_block(4, *y, *z) == lit);
+        assert_eq!(burning.count(), usize::from(flame), "flame {flame}");
     }
 }
 

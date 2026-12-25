@@ -5,9 +5,10 @@
 //!
 //! A block may wait more than once; each wait counts. What comes due in a chunk
 //! that is not loaded goes on in the tick after the chunk is back
-//! ([`wake_chunk`]). A restart forgets every wait: a block that must not stand
-//! still for good after one also goes on by something else (a random tick, a
-//! change beside it). Whoever schedules without end must bound its work itself,
+//! ([`wake_chunk`]). Waits are saved with their chunk (`super::waits`); a block
+//! of a world saved without them waits anew if its state shows that it does
+//! ([`wait_of`]), or goes on by something else (a random tick, a change beside it).
+//! Whoever schedules without end must bound its work itself,
 //! as scaffolding does; the queue is as long as the blocks that wait.
 //!
 //! Liquids, redstone, fire and falling blocks keep queues of their own: BDS
@@ -18,10 +19,13 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use bevy_ecs::prelude::*;
 use glam::IVec3;
 
-use super::block_use::pop_up_button;
+use super::block_update::frosted_ice::LOADED_LOOK;
+use super::block_update::stepped;
+use super::block_use::{button_wait, pop_up_button};
+use super::redstone::daylight;
 use super::types::BlockRegistryResource;
 use crate::entity::systems::BlockSource;
-use crate::registry::block::BlockId;
+use crate::registry::block::{BlockEntry, BlockId};
 use crate::world::ecs::{ChunkData, world_to_chunk_coords};
 
 /// Most scaffolding checked in one tick. Each may leave an item or a falling
@@ -47,6 +51,22 @@ impl ScheduledBlocks {
     fn add(&mut self, pos: IVec3, ticks: u64) {
         self.due.entry(self.now + ticks).or_default().push(pos);
         *self.waiting.entry(pos).or_default() += 1;
+    }
+
+    /// Look at `pos` in `ticks` ticks unless it waits already.
+    pub(crate) fn add_once(&mut self, pos: IVec3, ticks: u64) {
+        if !self.waiting.contains_key(&pos) {
+            self.add(pos, ticks);
+        }
+    }
+
+    /// Every position that waits and the ticks it still does.
+    pub(crate) fn left(&self) -> impl Iterator<Item = (IVec3, u64)> + '_ {
+        let due = self.due.iter().flat_map(|(at, these)| {
+            let ticks = at.saturating_sub(self.now);
+            these.iter().map(move |pos| (*pos, ticks))
+        });
+        due.chain(self.asleep.values().flatten().map(|pos| (*pos, 1)))
     }
 
     /// Begin the next tick; the positions due in it, the longest waiting first.
@@ -77,6 +97,12 @@ impl ScheduledBlocks {
     }
 }
 
+/// Keep the waits of `world`, over the unloading of chunks too.
+pub(crate) fn install(world: &mut World) {
+    world.init_resource::<ScheduledBlocks>();
+    world.add_observer(wake_chunk);
+}
+
 /// Look at the block at `pos` again in `ticks` ticks.
 pub(crate) fn schedule(world: &mut World, pos: IVec3, ticks: u64) {
     world
@@ -91,13 +117,26 @@ pub(crate) fn is_scheduled(world: &World, pos: IVec3) -> bool {
         .is_some_and(|scheduled| scheduled.waiting.contains_key(&pos))
 }
 
+/// The ticks the block `state` of `entry` waits for at first, as far as its state
+/// shows it: a pressed button, a tilting leaf, frosted ice, a daylight detector, a
+/// vault and a trial spawner.
+pub(super) fn wait_of(entry: &BlockEntry, state: u32) -> Option<u64> {
+    button_wait(entry, state)
+        .or_else(|| stepped::tilt_wait(entry, state))
+        .or_else(|| (entry.block_id() == BlockId::FROSTED_ICE).then_some(LOADED_LOOK))
+        .or_else(|| {
+            matches!(entry.block_id(), BlockId::VAULT | BlockId::TRIAL_SPAWNER).then_some(1)
+        })
+        .or_else(|| daylight::is_detector(entry).then_some(1))
+}
+
 /// Observer: what came due in a chunk while it was away goes on.
 pub(crate) fn wake_chunk(
     added: On<Add, ChunkData>,
     chunks: Query<&ChunkData>,
-    scheduled: Option<ResMut<ScheduledBlocks>>,
+    mut scheduled: ResMut<ScheduledBlocks>,
 ) {
-    let (Ok(chunk), Some(mut scheduled)) = (chunks.get(added.entity), scheduled) else {
+    let Ok(chunk) = chunks.get(added.entity) else {
         return;
     };
     let at = (chunk.inner.x, chunk.inner.z);

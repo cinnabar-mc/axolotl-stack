@@ -6,8 +6,8 @@
 //! [`BOLT_TICKS`] later. Everything else happens the moment it strikes: a
 //! lightning rod under it gives a redstone pulse, copper there and around
 //! loses its oxidation, fires start on normal and hard difficulty
-//! while `doFireTick` is on, and the mobs and players around are hurt with
-//! the bolt as their attacker, whose `lightning` family the damage sensors of
+//! while `doFireTick` is on, items and orbs around are destroyed, and the mobs
+//! and players around are hurt with the bolt as their attacker, whose `lightning` family the damage sensors of
 //! the packs ask for (creepers charge, pigs, mooshrooms and villagers
 //! change).
 //!
@@ -32,6 +32,7 @@ use crate::entity::definition::families::ActorFamilies;
 use crate::entity::definition::flags::ActorFlags;
 use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::item_drop::next_actor_id;
+use crate::entity::loose_harm::{self, Harm};
 use crate::entity::mob::combat::{Hit, fire, hurt_mob};
 use crate::entity::mob::components::KnockbackPower;
 use crate::entity::mob::state::Dead;
@@ -43,10 +44,12 @@ use crate::entity::systems::BlockSource;
 use crate::registry::block::{BlockEntry, StateValue};
 use crate::server::game::block_update::world_changed;
 use crate::server::game::blocks::{set_block, write_block};
-use crate::server::game::client_packets::permissions::{Ability, may, may_hurt};
+use crate::server::game::client_packets::permissions::{Ability, may_hurt};
+use crate::server::game::nature::zones::{Doer, may_change_afar};
+use crate::server::game::types::BlockRegistryResource;
 use crate::server::game::vibration::{GameEvent, Vibration, emit};
 use crate::server::game::{copper, fire as block_fire};
-use crate::world::ecs::ChunkManager;
+use crate::world::ecs::{ChunkData, ChunkManager};
 use crate::world::rules::Difficulty;
 
 /// The bolt actor.
@@ -194,12 +197,17 @@ fn someone_near(world: &mut World, x: i32, z: i32, rng: &mut impl Rng) -> Option
 
 /// A bolt strikes at `at` (feet).
 pub fn strike(world: &mut World, at: DVec3, rng: &mut impl Rng) -> Entity {
-    strike_for(world, at, None, rng)
+    strike_for(world, at, (None, Doer::Nobody), rng)
 }
 
 /// [`strike`], called by the player `caller`: it does nobody and nothing harm that
 /// the caller may not.
-fn strike_for(world: &mut World, at: DVec3, caller: Option<Entity>, rng: &mut impl Rng) -> Entity {
+fn strike_for(
+    world: &mut World,
+    at: DVec3,
+    (caller, doer): (Option<Entity>, Doer),
+    rng: &mut impl Rng,
+) -> Entity {
     let bolt = spawn_bolt(world, at);
     let heard = Vibration {
         event: GameEvent::LightningStrike,
@@ -213,24 +221,27 @@ fn strike_for(world: &mut World, at: DVec3, caller: Option<Entity>, rng: &mut im
     if direction.is_some() {
         power_rod(world, struck);
     }
-    clean_copper(world, struck - direction.unwrap_or(IVec3::ZERO), rng);
-    if caller.is_none_or(|caller| may(world, caller, Ability::Build)) {
-        start_fires(world, at.floor().as_ivec3(), rng);
-    }
+    clean_copper(world, struck - direction.unwrap_or(IVec3::ZERO), doer, rng);
+    start_fires(world, at.floor().as_ivec3(), doer, rng);
     hurt_around(world, at, bolt, caller);
     bolt
 }
 
 /// [`strike`] with the weather's own random source (`/summon`).
 pub fn summon(world: &mut World, at: DVec3) -> Entity {
-    summon_for(world, at, None)
+    summon_for(world, at, None, Doer::Nobody)
 }
 
-/// [`summon`] by a trident of `caller`.
-pub fn summon_for(world: &mut World, at: DVec3, caller: Option<Entity>) -> Entity {
+/// [`summon`] by a trident of `caller`, whose doing the blocks are as `doer`'s.
+pub(crate) fn summon_for(
+    world: &mut World,
+    at: DVec3,
+    caller: Option<Entity>,
+    doer: Doer,
+) -> Entity {
     world.init_resource::<super::cycle::WeatherRandom>();
     world.resource_scope(|world, mut random: Mut<super::cycle::WeatherRandom>| {
-        strike_for(world, at, caller, &mut random.0)
+        strike_for(world, at, (caller, doer), &mut random.0)
     })
 }
 
@@ -301,6 +312,30 @@ fn power_rod(world: &mut World, pos: IVec3) {
         .push((until, pos));
 }
 
+/// Observer: a rod that was powered when its chunk was saved gets a whole pulse
+/// anew, or nothing would end it after a restart.
+pub(crate) fn rods_loaded(
+    added: On<Add, ChunkData>,
+    chunks: Query<&ChunkData>,
+    blocks: Option<Res<BlockRegistryResource>>,
+    tick: Option<Res<TickCounter>>,
+    mut pulses: ResMut<RodPulses>,
+) {
+    let (Ok(chunk), Some(blocks)) = (chunks.get(added.entity), blocks) else {
+        return;
+    };
+    let until = tick.map_or(0, |tick| tick.current) + ROD_TICKS;
+    let powered = |state: u32| {
+        blocks.0.get_by_runtime_id(state).is_some_and(|entry| {
+            entry.string_id.ends_with("lightning_rod")
+                && entry.state_value(state, POWERED) == Some(StateValue::Byte(1))
+        })
+    };
+    chunk
+        .inner
+        .for_each_block(powered, |pos, _| pulses.0.push((until, pos)));
+}
+
 fn set_powered(world: &mut World, pos: IVec3, on: bool) {
     if rod_direction(world, pos).is_none() {
         return;
@@ -316,13 +351,16 @@ fn set_powered(world: &mut World, pos: IVec3, on: bool) {
 /// Copper struck at `pos` loses all its oxidation, and three to five walks
 /// from there through copper take a stage off each block they step on.
 /// Waxed copper is left alone.
-fn clean_copper(world: &mut World, pos: IVec3, rng: &mut impl Rng) {
+fn clean_copper(world: &mut World, pos: IVec3, doer: Doer, rng: &mut impl Rng) {
     let is_copper =
         |world: &World, at| entry_at(world, at).is_some_and(|(b, _)| copper::age(b.id).is_some());
     if !is_copper(world, pos) {
         return;
     }
-    while scrape(world, pos) {}
+    let cleans = |world: &mut World, at| {
+        may_change_afar(world, doer, Ability::Build, at) && scrape(world, at)
+    };
+    while cleans(world, pos) {}
     for _ in 0..rng.gen_range(3..=5) {
         let mut at = pos;
         for _ in 0..rng.gen_range(1..=8) {
@@ -332,7 +370,7 @@ fn clean_copper(world: &mut World, pos: IVec3, rng: &mut impl Rng) {
             let Some(next) = beside else {
                 break;
             };
-            scrape(world, next);
+            cleans(world, next);
             at = next;
         }
     }
@@ -361,8 +399,8 @@ fn scrape(world: &mut World, pos: IVec3) -> bool {
 }
 
 /// Fire where the bolt struck and in a few random blocks around, where it
-/// can burn.
-fn start_fires(world: &mut World, pos: IVec3, rng: &mut impl Rng) {
+/// can burn and `doer` may build.
+fn start_fires(world: &mut World, pos: IVec3, doer: Doer, rng: &mut impl Rng) {
     let difficulty = world
         .get_resource::<Difficulty>()
         .copied()
@@ -371,10 +409,15 @@ fn start_fires(world: &mut World, pos: IVec3, rng: &mut impl Rng) {
     {
         return;
     }
-    block_fire::light(world, pos);
+    let light = |world: &mut World, at| {
+        if may_change_afar(world, doer, Ability::Build, at) {
+            block_fire::light(world, at);
+        }
+    };
+    light(world, pos);
     for _ in 0..MORE_FIRES {
         let beside = IVec3::from_array([0; 3].map(|_: i32| rng.gen_range(-1..=1)));
-        block_fire::light(world, pos + beside);
+        light(world, pos + beside);
     }
 }
 
@@ -391,6 +434,12 @@ fn hurt_around(world: &mut World, at: DVec3, bolt: Entity, caller: Option<Entity
         at - DVec3::splat(REACH),
         at + DVec3::new(REACH, REACH_UP, REACH),
     );
+    // First, so that what the struck drop stays.
+    for actor in loose_harm::within(world, low, high) {
+        if caller.is_none_or(|caller| may_hurt(world, caller, actor)) {
+            loose_harm::hurt(world, actor, DAMAGE, Harm::Other);
+        }
+    }
     let tick = now(world);
     for (entity, feet, player) in living(world) {
         if feet.cmplt(low).any()

@@ -190,19 +190,27 @@ fn shore_animal_add_actors_match_the_native_summons() {
 // ----- the shore -----
 
 /// `move_to_water`, `movement.amphibious`, `navigation.generic`: a dolphin,
-/// an axolotl and a turtle on land look for water and get into it, the wide
-/// turtle over the bank's edge too. Without the goal a turtle stays dry.
+/// an axolotl, a turtle and a pregnant frog on land look for water and get into
+/// it, the wide turtle over the bank's edge too. Without the goal a turtle stays dry.
 #[test]
 fn stranded_animals_go_back_to_the_water() {
     for (identifier, looks) in [
         (DOLPHIN, true),
         (AXOLOTL, true),
         (TURTLE, true),
+        (FROG, true),
         (TURTLE, false),
     ] {
         let mut a = beach(2);
         let mob = a.adult(identifier, ASHORE);
         calm(&mut a, mob);
+        if identifier == FROG {
+            // Only a pregnant one looks for water, beside its spot for the spawn.
+            add_group(&mut a, mob, "pregnant");
+            a.world()
+                .entity_mut(mob)
+                .remove::<(LayEggGoal, CroakGoal)>();
+        }
         if !looks {
             a.world().entity_mut(mob).remove::<MoveToWaterGoal>();
         }
@@ -737,6 +745,60 @@ fn a_dolphin_takes_one_bribe_at_a_time() {
     assert!(!flag(&mut a, dolphin, actor_flags::BRIBED));
     a.interact(dolphin);
     assert_eq!(held(&mut a).1, 1);
+}
+
+/// `find_underwater_treasure`: a dolphin that was given a fish swims toward a
+/// shipwreck its chunk knows; without the fish, or toward a mineshaft, it does
+/// not.
+#[test]
+fn a_bribed_dolphin_leads_to_a_shipwreck() {
+    use crate::world::ChunkPos;
+    use crate::world::ecs::ChunkData;
+    use crate::world::known_structures::{BlockBox, KnownStructure};
+    for (fed, structure, leads) in [
+        (true, "minecraft:shipwreck", true),
+        (true, "minecraft:mineshaft", false),
+        (false, "minecraft:shipwreck", false),
+    ] {
+        let mut a = pool(34, GameMode::Creative, false);
+        let start = DVec3::new(6.5, 66.0, 0.5);
+        let dolphin = a.adult(DOLPHIN, start);
+        calm(&mut a, dolphin);
+        a.world().entity_mut(dolphin).remove::<SwimWithEntityGoal>();
+        let world = a.world();
+        let mut chunks = world.query::<&mut ChunkData>();
+        for mut chunk in chunks.iter_mut(world) {
+            let pos = ChunkPos::new(chunk.inner.x, chunk.inner.z);
+            // Its middle is far to the east.
+            let wreck = BlockBox {
+                min: glam::IVec3::new(100, 60, -5),
+                max: glam::IVec3::new(120, 70, 5),
+            };
+            let here = BlockBox {
+                min: glam::IVec3::new(pos.x * 16, 60, pos.z * 16),
+                max: glam::IVec3::new(pos.x * 16, 60, pos.z * 16),
+            };
+            let known = KnownStructure::of(pos, structure, wreck, [here]).unwrap();
+            chunk.inner.set_known_structures(vec![known].into());
+        }
+        a.move_player(start - DVec3::X * 1.5);
+        a.hold("minecraft:cod", 2);
+        if fed {
+            a.interact(dolphin);
+            assert!(flag(&mut a, dolphin, actor_flags::BRIBED));
+        }
+        a.move_player(ASIDE);
+        let mut farthest = start.x;
+        for _ in 0..200 {
+            a.ticks(1);
+            farthest = farthest.max(a.feet(dolphin).x);
+        }
+        assert_eq!(
+            farthest > start.x + 6.0,
+            leads,
+            "{fed} {structure}: {farthest}"
+        );
+    }
 }
 
 // ----- the frog -----

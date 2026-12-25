@@ -415,6 +415,8 @@ impl ChunkManager {
             let column = block_on_storage(async move { provider.load_column(pos, dim).await })?;
             if let Some(mut column) = column {
                 super::streaming::cut_stored(&mut column.chunk, &self.build);
+                self.pipeline
+                    .complete(self.world_config.bounds, &mut column.chunk);
                 return Ok((column, true));
             }
         }
@@ -478,10 +480,11 @@ impl ChunkManagerWorldExt for bevy_ecs::world::World {
         if let Some(held) = held {
             return Ok(spawn_held_column(self, held));
         }
-        let (column, was_loaded) = self
+        let (mut column, was_loaded) = self
             .get_resource::<ChunkManager>()
             .expect("ChunkManager must exist")
             .load_or_generate_chunk(x, z)?;
+        let inhabitants = column.chunk.take_inhabitants();
         let pos = ChunkPosition::new(x, z);
         let (components, actors) = chunk_entity_components(pos, column, was_loaded);
         let mut spawned = self.spawn(components);
@@ -497,6 +500,9 @@ impl ChunkManagerWorldExt for bevy_ecs::world::World {
         chunk_manager.insert(pos, entity);
 
         crate::entity::mob::persistence::restore_actors_of_chunk(self, entity);
+        if !was_loaded {
+            crate::world::inhabitants::settle(self, entity, inhabitants);
+        }
         Ok(entity)
     }
 }

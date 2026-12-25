@@ -58,7 +58,9 @@ use crate::registry::entity as actors;
 use crate::server::autosave;
 use crate::server::game;
 use crate::server::game::appearance::skin;
-use crate::server::game::{books, forms, hunger, liquids, maps, redstone, roster, types};
+use crate::server::game::{
+    books, forms, hunger, liquids, lodestone, maps, redstone, roster, types,
+};
 use crate::server::timer;
 use crate::world::weather::cycle;
 use crate::world::{clock, ecs as chunks, level_data, rules, scoreboard, weather};
@@ -110,6 +112,7 @@ server_wide! {
     exec::TickingAreas,
     level_data::LevelSpawn,
     maps::Maps,
+    lodestone::Lodestones,
     maps::Budget,
     maps::NewMaps,
     portals::PortalRecords,
@@ -189,7 +192,6 @@ pub(super) const PER_DIMENSION: &[&str] = &[
     "Jukeboxes",
     "Liquids",
     "Loaded",
-    "Lodestones",
     "LostFrames",
     "Moves",
     "PastedActors",
@@ -197,6 +199,7 @@ pub(super) const PER_DIMENSION: &[&str] = &[
     "PowerBlocks",
     "PortalWork",
     "Readings",
+    "Reckoned",
     "Redstone",
     "RodPulses",
     "Sculk",
@@ -221,6 +224,7 @@ pub(super) const PER_DIMENSION: &[&str] = &[
     "CommandOrder",
     "DefinitionApplyQueue",
     "DelayClocks",
+    "Destroyed",
     "DragonFight",
     "DriverInputs",
     "EntityGrid",
@@ -253,6 +257,7 @@ pub(super) const PER_DIMENSION: &[&str] = &[
     "TraderVisits",
     "Villages",
     "WakeQueue",
+    "WalkBudget",
     "Watch",
     "Ways",
     // Random generators and timings: one per dimension is as good as one.

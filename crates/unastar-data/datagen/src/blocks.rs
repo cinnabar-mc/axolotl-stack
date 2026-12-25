@@ -16,6 +16,8 @@ use std::{
 };
 use zuri_nbt::NBTTag;
 
+use crate::shapes::{UNKNOWN_BLOCK, UNKNOWN_BLOCK_HASH};
+
 #[derive(Deserialize, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 struct StateData {
@@ -166,10 +168,16 @@ pub fn write_blocks_kdl(
         node.insert("state_id_count", i128::from(count) - first + 1);
         let mut state = KdlNode::new("state");
         state.push(i128::from(count));
+        // The native table has the hash of its name; BDS sends another.
+        let network_hash = if name.0 == UNKNOWN_BLOCK {
+            UNKNOWN_BLOCK_HASH
+        } else {
+            data.hashed_network_id
+        };
         prop(
             &mut state,
             "network_hash",
-            KdlValue::Integer(data.hashed_network_id.into()),
+            KdlValue::Integer(network_hash.into()),
         );
         let mut values = BTreeMap::new();
         for (key, value) in &states.0 {
@@ -233,6 +241,7 @@ mod tests {
             ("minecraft:stone", 3317, 2150698529i128),
             ("minecraft:wooden_door", 7380, 650702320),
             ("minecraft:air", 17025, 3690217760),
+            ("minecraft:unknown", 9938, 0xffff_fffe),
         ] {
             let row = doc
                 .nodes()

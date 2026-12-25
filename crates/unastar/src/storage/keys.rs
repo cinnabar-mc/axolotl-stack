@@ -15,6 +15,16 @@ pub const KEY_FINALISATION: u8 = b'6'; // 0x36
 pub const KEY_ENTITY_IDS: &[u8] = b"digp";
 pub const KEY_ENTITY_DATA: &[u8] = b"actorprefix";
 
+/// The structures of a chunk as BDS saves them (`super::bds_structures`).
+pub const KEY_BDS_STRUCTURES: u8 = b'w'; // 0x77
+/// The hash of a chunk's metadata, which every chunk saved by BDS has and none of
+/// ours.
+pub const KEY_METADATA_HASH: u8 = b'?'; // 0x3f
+
+/// Ours, which BDS ignores: the structures that reach into a chunk
+/// (`world::known_structures`).
+pub const KEY_STRUCTURES: &[u8] = b"unastar_structures";
+
 /// Chunk version we write.
 pub const CHUNK_VERSION: u8 = 41;
 
@@ -61,6 +71,13 @@ pub fn block_entities_key(pos: ChunkPos, dim: i32) -> Vec<u8> {
 /// Build the finalisation key.
 pub fn finalisation_key(pos: ChunkPos, dim: i32) -> Vec<u8> {
     chunk_key(pos, dim, &[KEY_FINALISATION])
+}
+
+/// Build the key of the structures that reach into a chunk.
+pub fn structures_key(pos: ChunkPos, dim: i32) -> Vec<u8> {
+    let mut key = KEY_STRUCTURES.to_vec();
+    key.extend_from_slice(&chunk_index(pos, dim));
+    key
 }
 
 /// Build the entity IDs key for a chunk (digp prefix).

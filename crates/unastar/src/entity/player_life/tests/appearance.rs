@@ -1569,6 +1569,63 @@ fn a_player_that_loses_its_abilities_stops_what_it_was_doing() {
     assert!(h.world().get::<Sleeping>(player).is_none());
 }
 
+/// Who becomes a spectator drops what it was doing with blocks and items: the
+/// window of a crafting table closes and a drawn bow is let go of.
+#[test]
+fn a_new_spectator_ends_what_it_was_doing() {
+    use crate::server::game::item_use::{ItemUsing, start_using};
+    let mut h = harness(Difficulty::Normal);
+    let player = h.player;
+    for (mode, ends) in [(GameMode::Creative, false), (GameMode::Spectator, true)] {
+        h.world()
+            .get_mut::<ContainerWindows>(player)
+            .unwrap()
+            .open(ScreenKind::Workbench);
+        start_using(h.world(), player, 0, 1);
+        crate::command::exec::set_game_mode(h.world(), player, mode);
+        let screen = h.world().get::<ContainerWindows>(player).unwrap().screen();
+        assert_eq!(screen == ScreenKind::None, ends, "{mode:?}: {screen:?}");
+        let using = h.world().get::<ItemUsing>(player).is_some();
+        assert_eq!(using, !ends, "{mode:?}");
+    }
+}
+
+/// A visitor's splash of water leaves a fire burning, a member's puts it out.
+#[test]
+fn a_visitors_water_puts_out_no_fire() {
+    use crate::registry::block::BlockId;
+    use crate::server::game::blocks::set_block;
+    for (level, goes_out) in [
+        (PermissionLevel::Visitor, false),
+        (PermissionLevel::Member, true),
+    ] {
+        let mut h = harness(Difficulty::Normal);
+        let player = h.player;
+        set_access(h.world(), player, level.into());
+        let fire = h.feet().floor().as_ivec3() + IVec3::X;
+        set_block(h.world(), fire, BlockId::FIRE.0, false);
+        // Down at its own feet, beside the fire.
+        *h.world()
+            .get_mut::<crate::entity::components::Rotation>(player)
+            .unwrap() = crate::entity::components::Rotation::new(0.0, 90.0);
+        let potion = unastar_data::actor_identifiers::ActorType::SplashPotion;
+        let potion = crate::entity::projectile::launch(h.world(), player, potion, None).unwrap();
+        let water = crate::entity::projectile::ProjectilePotion(0);
+        h.world().entity_mut(potion).insert(water);
+        for _ in 0..40 {
+            h.tick();
+            if h.world().get_entity(potion).is_err() {
+                break;
+            }
+        }
+        let world = h.world();
+        let burns = world
+            .block_at(fire)
+            .is_some_and(|state| world.registry().is(state, BlockId::FIRE));
+        assert_eq!(burns, !goes_out, "{level}");
+    }
+}
+
 /// An arrow does not do what its shooter may not, whenever the bow was
 /// drawn: not its hit, nor what a tip of harming adds.
 #[test]

@@ -2,11 +2,11 @@
 //!
 //! Measured (BDS 1.26.51, `mob/net/testdata/bds-1.26.51-replication.json`): a
 //! falling cart gains 0.04 a tick before it moves, with no drag, and stops
-//! dead where it lands. From the definitions: the top speed
-//! (`minecraft:rail_movement`) and what activator rails do
-//! (`minecraft:rail_sensor`). Provisional, after public descriptions of the
-//! older editions: the pull of slopes, what powered rails give and take, the
-//! friction, the rider's push and how high a cart sits.
+//! dead where it lands. On rails and off their end, empty and ridden, it is
+//! followed tick by tick (`unastar-data/data/measured/technical/carts.json`).
+//! From the definitions: the top speed (`minecraft:rail_movement`) and what
+//! activator rails do (`minecraft:rail_sensor`). Provisional: the rider's
+//! push.
 //!
 //! The server moves every cart by itself. A riding player's keys push a slow
 //! cart a little, as they do in the game; no position it reports is read.
@@ -14,8 +14,9 @@
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
 
+use super::damage::{self, Spark};
 use super::push::Nearby;
-use super::{GRAVITY, Vehicle, damage, driver, fire_filtered};
+use super::{GRAVITY, Vehicle, driver, fire_filtered};
 use crate::entity::components::{OnGround, PhysicsBody, PlayerInput, Position, Rotation, Velocity};
 use crate::entity::mob::components::vehicle::{RailMovement, RailSensor, Stackable};
 use crate::entity::riding::place::facing;
@@ -25,39 +26,47 @@ use crate::registry::block::StateValue;
 use crate::registry::collision::Aabb;
 use crate::server::game::block_update::rails::{connections, direction, rail_kind};
 
-/// How far above a rail's block floor a cart stands on it (BDS 1.26.51, as
-/// everything called measured here: `mob/testdata/bds-1.26.51-minecart.json`).
+/// How far above a rail's block floor a cart stands on it.
 const RAIL_TOP: f64 = 0.15;
 /// Blocks a tick a slope adds.
 const SLOPE: f64 = 0.007_812_5;
 /// Speed gained for each block a tick took the cart down.
 const DROP_GAIN: f64 = 0.05;
 /// What a powered rail adds a tick, and the speed it starts a cart at that
-/// stands against a block (measured).
-const BOOST: f64 = 0.06;
-const START: f64 = 0.02;
+/// stands against a block, for an empty and for a ridden cart.
+const EMPTY_BOOST: f64 = 0.06;
+const RIDDEN_BOOST: f64 = 0.045;
+const EMPTY_START: f64 = 0.02;
+const RIDDEN_START: f64 = 0.015;
 /// Below this a powered rail starts a cart rather than speeding it up.
 const STANDING: f64 = 0.01;
 /// What a powered rail without power leaves a cart, and the speed it stops
 /// it below.
 const BRAKE: f64 = 0.5;
 const BRAKED_TO_REST: f64 = 0.03;
-/// The share of its speed a ridden and an empty (measured) cart keep.
+/// The share of its speed a ridden and an empty cart keep.
 const RIDDEN_GLIDE: f64 = 0.997;
 const EMPTY_GLIDE: f64 = 0.96;
-/// A rider pushes a cart slower than this, by so much a tick.
+/// The share of its speed a ridden cart moves by on rails; off them it moves by all
+/// of it (`technical/carts.json`: the last rail of a ridden trial). The ridden boost,
+/// start and limits are of what it moves by.
+const RIDDEN_SHARE: f64 = 0.75;
+/// A rider pushes a cart slower than this, by so much a tick. Provisional.
 const RIDER_PUSHES_BELOW: f64 = 0.1;
 const RIDER_PUSH: f64 = 0.01;
-/// Shares kept off rails, on the ground (measured) and in the air.
+/// The share of its speed a cart off rails keeps on the ground; in the air it
+/// keeps all.
 const GROUND_SLIDE: f64 = 0.5;
-const AIR_SLIDE: f64 = 0.95;
 /// The box that goes round a bend: a whole cart would catch on the block in
 /// the inner corner. At its top speed a cart overshoots the end of a bend by
 /// 0.29 on each axis before the next rail takes it; this box still clears the
 /// outer wall of a tunnel one block wide then.
 const BEND_WIDTH: f64 = 0.4;
-/// Blocks a TNT minecart falls before it goes off as it lands.
-const EXPLOSIVE_FALL: f64 = 3.0;
+/// Blocks a TNT minecart falls before it goes off as it lands: BDS 1.26.51's
+/// lay there from 3 blocks and went off from 4
+/// (`unastar-data/data/measured/technical/tnt_carts.json`). A little less, as
+/// its steps add up with rounding.
+const EXPLOSIVE_FALL: f64 = 4.0 - 1.0e-6;
 
 /// What a rail does beyond guiding a cart.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -203,23 +212,21 @@ pub(super) struct Motion {
 }
 
 impl Cart<'_> {
-    /// One tick on `track`, in the measured order: it moves, no farther than
-    /// its top speed; a powered rail pushes it; it is slowed. The speed an
-    /// empty cart has may be more than it moves by, as measured. A ridden one
-    /// was not measured and keeps so much of its speed that it would store
-    /// fifty times its top speed, so it has no more than that (provisional).
+    /// One tick on `track`, in the measured order: it is slowed; a slope pulls
+    /// it; it moves, no farther than its top speed; a powered rail pushes it.
+    /// The speed it has may be more than it moves by, and is used up later.
     pub fn run(&self, blocks: &impl BlockSource, track: &Track, from: Motion) -> Motion {
         let start = track.point(from.feet);
         let line = track.line();
-        let velocity = from.velocity.with_y(0.0) + track.downhill() * SLOPE;
+        let (share, glide, boost, start_speed) = if self.ridden {
+            (RIDDEN_SHARE, RIDDEN_GLIDE, RIDDEN_BOOST, RIDDEN_START)
+        } else {
+            (1.0, EMPTY_GLIDE, EMPTY_BOOST, EMPTY_START)
+        };
+        let velocity = from.velocity.with_y(0.0) * share * glide + track.downhill() * SLOPE;
         let along = |v: DVec3| if v.dot(line) < 0.0 { -line } else { line };
         let mut ahead = along(velocity);
-        let most = if self.ridden {
-            self.max_speed
-        } else {
-            f64::INFINITY
-        };
-        let mut speed = velocity.length().min(most);
+        let mut speed = velocity.length();
         if let Some(push) = self.push.filter(|_| speed < RIDER_PUSHES_BELOW) {
             let pushed = ahead * speed + push * RIDER_PUSH;
             ahead = along(pushed);
@@ -271,7 +278,8 @@ impl Cart<'_> {
         if step != IVec3::ZERO {
             let (next, height) = track.next(blocks, step);
             on = next;
-            feet = next.map_or(at.with_y(height), |next| next.point(at));
+            // It gets to the middle of a bend with its next step.
+            feet = at.with_y(next.map_or(height, |next| next.point(at).y));
             ahead = step.as_dvec3().normalize();
         }
         if on.is_some() && speed > 0.0 {
@@ -279,25 +287,19 @@ impl Cart<'_> {
         }
         if track.kind == (RailKind::Powered { on: true }) {
             if speed > STANDING {
-                speed += BOOST;
+                speed += boost;
             } else if let Some(away) = track.start(blocks) {
                 ahead = away;
-                speed = START;
+                speed = start_speed;
             }
         }
-        // The track slows and turns what it still carries.
         if let Some(on) = on {
-            speed *= if self.ridden {
-                RIDDEN_GLIDE
-            } else {
-                EMPTY_GLIDE
-            };
             let line = on.line();
             ahead = if ahead.dot(line) < 0.0 { -line } else { line };
         }
         Motion {
             feet,
-            velocity: ahead * speed.min(most),
+            velocity: ahead * speed / share,
             on_ground: on.is_some(),
         }
     }
@@ -305,7 +307,7 @@ impl Cart<'_> {
     /// One tick off the rails.
     pub fn fall(&self, blocks: &impl BlockSource, from: Motion) -> Motion {
         let slide = if from.on_ground { GROUND_SLIDE } else { 1.0 };
-        let across = (from.velocity.with_y(0.0) * slide).clamp_length_max(self.max_speed);
+        let across = from.velocity.with_y(0.0).clamp_length_max(self.max_speed) * slide;
         let way = across.with_y(from.velocity.y - GRAVITY);
         let moved = move_aabb_among(
             blocks,
@@ -318,9 +320,6 @@ impl Cart<'_> {
             if moved.moved[axis] != way[axis] {
                 velocity[axis] = 0.0;
             }
-        }
-        if !moved.on_ground {
-            velocity *= DVec3::new(AIR_SLIDE, 1.0, AIR_SLIDE);
         }
         Motion {
             feet: moved.aabb.feet(),
@@ -365,7 +364,7 @@ pub(super) fn tick(world: &mut World, cart: Entity, nearby: &Nearby) {
         None => shape.fall(&*world, from),
     };
     store(world, cart, from, to);
-    if landed_hard(world, cart, from, to) && damage::prime(world, cart) {
+    if landed_hard(world, cart, from, to) && damage::prime(world, cart, Spark::Fall) {
         return;
     }
     sense(world, cart, track.map(|track| track.kind));
@@ -398,7 +397,8 @@ fn store(world: &mut World, cart: Entity, from: Motion, to: Motion) {
     {
         ground.0 = to.on_ground;
     }
-    let way = to.velocity.with_y(0.0);
+    // It faces the way it went, across the corner of a bend too.
+    let way = (to.feet - from.feet).with_y(0.0);
     if way.length_squared() > 1.0e-6
         && let Some(mut rotation) = cart.get_mut::<Rotation>()
     {
@@ -438,6 +438,12 @@ fn sense(world: &mut World, cart: Entity, rail: Option<RailKind>) {
     let Some(sensor) = world.get::<RailSensor>(cart).cloned() else {
         return;
     };
+    let ticks = match rail {
+        Some(RailKind::Activator { on: true }) => sensor.ticks_command_on_activate,
+        Some(RailKind::Activator { on: false }) => sensor.ticks_command_on_deactivate,
+        _ => false,
+    };
+    crate::server::game::operator_blocks::minecart::on_rail(world, cart, ticks);
     let (event, eject) = match rail {
         Some(RailKind::Activator { on: true }) => (&sensor.on_activate, sensor.eject_on_activate),
         Some(RailKind::Activator { on: false }) => {
@@ -450,4 +456,221 @@ fn sense(world: &mut World, cart: Entity, rail: Option<RailKind>) {
         let_off(world, cart);
     }
     fire_filtered(world, cart, event.as_ref(), "rail_sensor");
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::Value;
+
+    use super::*;
+    use crate::entity::systems::physics::tests::TestBlocks;
+
+    const RAIL: &str = "minecraft:rail";
+    const POWERED: &str = "minecraft:golden_rail";
+    // `rail_direction`s.
+    const NORTH_SOUTH: i32 = 0;
+    const EAST_WEST: i32 = 1;
+    const UP_EAST: i32 = 2;
+    const UP_WEST: i32 = 3;
+    const SOUTH_WEST: i32 = 7;
+
+    fn rail(blocks: &mut TestBlocks, pos: [i32; 3], kind: &str, way: i32, on: bool) {
+        let entry = blocks.registry().get_by_name(kind).unwrap();
+        let mut state = entry
+            .with_state_value(
+                entry.default_state_id,
+                "rail_direction",
+                StateValue::Int(way),
+            )
+            .unwrap();
+        if kind != RAIL {
+            state = entry
+                .with_state_value(state, "rail_data_bit", StateValue::Byte(u8::from(on)))
+                .unwrap();
+        }
+        blocks.set_state(IVec3::from(pos), state);
+    }
+
+    fn flat(blocks: &mut TestBlocks, along: std::ops::RangeInclusive<i32>, y: i32) {
+        for x in along {
+            rail(blocks, [x, y, 0], RAIL, EAST_WEST, false);
+        }
+    }
+
+    fn powered(blocks: &mut TestBlocks, along: std::ops::RangeInclusive<i32>, y: i32) {
+        for x in along {
+            rail(blocks, [x, y, 0], POWERED, EAST_WEST, true);
+        }
+    }
+
+    fn stone(blocks: &mut TestBlocks, x: i32, heights: std::ops::Range<i32>) {
+        for y in heights {
+            blocks.set(IVec3::new(x, y, 0), "minecraft:stone");
+        }
+    }
+
+    /// The track of a trial (`tools/bds-sweep/technical/scenarios/carts.js`),
+    /// where its cart starts, and the push it gets after ten ticks.
+    fn trial(name: &str) -> (TestBlocks, DVec3, f64) {
+        let mut b = TestBlocks::default();
+        for x in -1..=130 {
+            stone(&mut b, x, -1..0);
+        }
+        for (x, z) in (8..=10).flat_map(|x| (1..=6).map(move |z| (x, z))) {
+            b.set(IVec3::new(x, -1, z), "minecraft:stone");
+        }
+        stone(&mut b, 0, 0..1);
+        let mut start = DVec3::new(1.5, 0.0, 0.5);
+        let mut push = 0.0;
+        match name.split(", ").next().unwrap() {
+            "one powered rail" => {
+                flat(&mut b, 1..=60, 0);
+                powered(&mut b, 1..=1, 0);
+            }
+            "six powered rails" => {
+                flat(&mut b, 1..=120, 0);
+                powered(&mut b, 1..=6, 0);
+            }
+            "powered all the way" => powered(&mut b, 1..=50, 0),
+            "unpowered golden rails brake" => {
+                flat(&mut b, 1..=60, 0);
+                powered(&mut b, 1..=4, 0);
+                for x in 12..=16 {
+                    rail(&mut b, [x, 0, 0], POWERED, EAST_WEST, false);
+                }
+            }
+            "up five and down again" => {
+                flat(&mut b, 1..=50, 0);
+                powered(&mut b, 1..=6, 0);
+                for i in 0..5 {
+                    stone(&mut b, 12 + i, 0..i);
+                    rail(&mut b, [12 + i, i, 0], RAIL, UP_EAST, false);
+                    stone(&mut b, 21 + i, 0..4 - i);
+                    rail(&mut b, [21 + i, 4 - i, 0], RAIL, UP_WEST, false);
+                }
+                for x in 17..=20 {
+                    stone(&mut b, x, 0..5);
+                }
+                flat(&mut b, 17..=20, 5);
+            }
+            "down a long slope from rest" => {
+                stone(&mut b, 1, 11..12);
+                flat(&mut b, 1..=1, 12);
+                for i in 0..12 {
+                    stone(&mut b, 2 + i, 0..11 - i);
+                    rail(&mut b, [2 + i, 11 - i, 0], RAIL, UP_WEST, false);
+                }
+                flat(&mut b, 14..=70, 0);
+                start = DVec3::new(4.5, 9.0, 0.5);
+            }
+            "detector rails" => {
+                flat(&mut b, 1..=60, 0);
+                powered(&mut b, 1..=2, 0);
+                for x in 8..=10 {
+                    let kind = "minecraft:detector_rail";
+                    rail(&mut b, [x, 0, 0], kind, EAST_WEST, false);
+                }
+            }
+            "round a curve" => {
+                flat(&mut b, 1..=8, 0);
+                powered(&mut b, 1..=3, 0);
+                rail(&mut b, [9, 0, 0], RAIL, SOUTH_WEST, false);
+                for z in 1..=4 {
+                    rail(&mut b, [9, 0, z], RAIL, NORTH_SOUTH, false);
+                }
+            }
+            "off the end onto grass" => {
+                flat(&mut b, 1..=8, 0);
+                powered(&mut b, 1..=3, 0);
+            }
+            "off the end over an edge" => {
+                for x in 0..=8 {
+                    stone(&mut b, x, 0..4);
+                }
+                stone(&mut b, 0, 4..5);
+                flat(&mut b, 1..=8, 4);
+                powered(&mut b, 1..=3, 4);
+                start.y = 4.0;
+            }
+            "into a stone" => {
+                flat(&mut b, 1..=12, 0);
+                powered(&mut b, 1..=3, 0);
+                stone(&mut b, 13, 0..1);
+            }
+            "a push of 0.1 west onto powered rails" => {
+                flat(&mut b, 1..=30, 0);
+                powered(&mut b, 2..=5, 0);
+                (start.x, push) = (8.5, -0.1);
+            }
+            "a push of 0.5 on grass" => (start.x, push) = (2.5, 0.5),
+            pushed => {
+                flat(&mut b, 1..=60, 0);
+                start.x = 2.5;
+                push = match pushed {
+                    "a push of 0.5 on flat rail" => 0.5,
+                    "a push of 1.5 on flat rail" => 1.5,
+                    _ => panic!("{pushed}"),
+                };
+            }
+        }
+        (b, start, push)
+    }
+
+    /// Every trial of `measured/technical/carts.json`, tick by tick, to within
+    /// 0.0004 blocks: rails under power and without, slopes, a curve, off the
+    /// end and into a wall, empty and with a rider.
+    #[test]
+    fn carts_run_as_on_bds() {
+        let fixture: Value = serde_json::from_str(include_str!(
+            "../../../../unastar-data/data/measured/technical/carts.json"
+        ))
+        .unwrap();
+        let cases = fixture["cases"].as_object().unwrap();
+        assert_eq!(cases.len(), 25);
+        for (name, case) in cases {
+            let (blocks, start, push) = trial(name);
+            let shape = Cart {
+                width: 0.98,
+                height: 0.7,
+                max_speed: 0.4,
+                ridden: name.ends_with(" in it"),
+                push: None,
+                others: &[],
+            };
+            let mut cart = Motion {
+                feet: start,
+                velocity: DVec3::ZERO,
+                on_ground: false,
+            };
+            let mut yaw = 0.0;
+            let mut tick = 0;
+            for row in case["rows"].as_array().unwrap() {
+                while tick < row[0].as_u64().unwrap() {
+                    tick += 1;
+                    if tick == 11 {
+                        cart.velocity.x += push;
+                    }
+                    let before = cart.feet;
+                    cart = match Track::under(&blocks, cart.feet) {
+                        Some(track) => shape.run(&blocks, &track, cart),
+                        None => shape.fall(&blocks, cart),
+                    };
+                    let way = (cart.feet - before).with_y(0.0);
+                    if way.length_squared() > 1.0e-6 {
+                        yaw = turned_to(yaw, way);
+                    }
+                }
+                if row[1] == "cart" {
+                    let bds =
+                        DVec3::from_array(std::array::from_fn(|i| row[2][i].as_f64().unwrap()));
+                    let off = cart.feet.distance(bds);
+                    assert!(off < 4.0e-4, "{name}, tick {tick}: {} for {bds}", cart.feet);
+                } else if name == "round a curve" {
+                    let bds = row[2].as_f64().unwrap();
+                    let off = f64::from(yaw) - bds;
+                    assert!(off.abs() < 0.06, "tick {tick}: yaw {yaw} for {bds}");
+                }
+            }
+        }
+    }
 }

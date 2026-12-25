@@ -40,4 +40,4 @@ its contents. A survival client cannot make items at all.
 ### Confirmation
 
 `containers/tests/shulker.rs::a_box_too_big_for_one_item_spills_the_rest` and
-`a_creative_client_cannot_make_a_huge_box_but_can_move_one`.
+`a_creative_client_names_only_listed_and_held_items`.

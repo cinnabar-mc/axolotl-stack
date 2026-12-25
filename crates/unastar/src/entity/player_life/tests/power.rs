@@ -18,6 +18,7 @@ use super::*;
 use crate::entity::components::{
     EffectType, Effects, MainInventory, PlayerUi, ScreenKind, StationKind,
 };
+use crate::entity::mob::ai::MobBrain;
 use crate::entity::mob::state::LastHurt;
 use crate::item::test_support::stack;
 use crate::registry::BlockRegistry;
@@ -186,11 +187,115 @@ fn a_paid_beacon_gives_its_power_to_who_is_near() {
     assert_eq!(emeralds(&mut h), 0);
     assert_eq!(gets(&mut h, EffectType::SPEED, 81), Some(0));
 
-    // One layer reaches 20 blocks.
-    h.put(DVec3::new(26.9, GROUND, 4.5));
-    assert_eq!(gets(&mut h, EffectType::SPEED, 81), Some(0));
-    h.put(DVec3::new(27.1, GROUND, 4.5));
-    assert_eq!(gets(&mut h, EffectType::SPEED, 81), None);
+    // One layer reaches 21 blocks from its corner to all four sides.
+    let corner = BEACON.as_dvec3();
+    for side in [DVec3::X, DVec3::NEG_X, DVec3::Z, DVec3::NEG_Z] {
+        for (distance, reaches) in [(20.9, true), (21.1, false)] {
+            h.put(corner + side * distance);
+            let power = gets(&mut h, EffectType::SPEED, 81);
+            assert_eq!(power.is_some(), reaches, "{distance} along {side}");
+        }
+    }
+}
+
+/// The powers `name` of the session names, as effect ids.
+fn powers(name: &str) -> [i32; 2] {
+    let id = |power: &str| match power {
+        "no power" => 0,
+        other => {
+            let effect = EffectType::from_name(&other.replace(' ', "_")).unwrap();
+            i32::from(effect.0)
+        }
+    };
+    let (first, second) = name.split_once(" and ").unwrap_or((name, "no power"));
+    [id(first), id(second)]
+}
+
+/// Every payment at a beacon of 1 to 4 layers in `measured/technical/beacons.json`:
+/// what the player has at the next beat, and for how long.
+#[test]
+fn a_beacon_gives_what_bds_gives_for_each_payment() {
+    let fixture: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../unastar-data/data/measured/technical/beacons.json"
+    ))
+    .unwrap();
+    let mut compared = 0;
+    for layers in 1..=4 {
+        let case = &fixture["cases"][&format!("{layers} layers, each power")];
+        let mut payments: Vec<(&str, Vec<String>)> = Vec::new();
+        let mut lasts = 0;
+        for row in case["rows"].as_array().unwrap() {
+            match row[1].as_str().unwrap() {
+                "pays for" => payments.push((row[2].as_str().unwrap(), Vec::new())),
+                "BDSSweep given" => lasts = row[2].as_u64().unwrap() as u32,
+                "BDSSweep has" => {
+                    let has = row[2].as_array().unwrap().iter();
+                    let has = has
+                        .map(|power| power.as_str().unwrap().to_owned())
+                        .collect();
+                    if let Some(payment) = payments.last_mut() {
+                        payment.1 = has;
+                    }
+                }
+                _ => {}
+            }
+        }
+        let mut h = beside_a_beacon(layers);
+        click(&mut h, BEACON);
+        let player = h.player;
+        for (request, (name, bds)) in (0..).zip(payments) {
+            let emerald = stack("minecraft:emerald", 1);
+            let mut main = h.world().get_mut::<MainInventory>(player).unwrap();
+            main.0.set_item(usize::from(PURSE), emerald).unwrap();
+            pay(&mut h, -1 - 2 * request, powers(name), 1);
+            // The beat of the powers before fell into this payment, or it was
+            // not the same in both sessions.
+            let asked = name.split(" and ").count();
+            if bds.is_empty() || bds.len() > asked || name == "speed and haste" {
+                continue;
+            }
+            h.world().get_mut::<Effects>(player).unwrap().active.clear();
+            h.ticks(81);
+            let effects = h.world().get::<Effects>(player).unwrap();
+            let mut ours = Vec::new();
+            for power in [
+                "haste",
+                "jump_boost",
+                "regeneration",
+                "resistance",
+                "speed",
+                "strength",
+            ] {
+                if let Some(active) = effects.get(EffectType::from_name(power).unwrap()) {
+                    ours.push(format!("{power} {}", active.level));
+                }
+            }
+            assert_eq!(ours, bds, "{layers} layers, {name}");
+            compared += 1;
+        }
+        assert_eq!(lasts, 180 + 40 * layers as u32);
+    }
+    assert!(compared > 35, "{compared}");
+}
+
+/// On four layers any second power is taken as paid, and only regeneration and
+/// the first one again are given; regeneration is a first power, too.
+#[test]
+fn a_whole_pyramid_takes_more_powers_than_it_gives() {
+    for (powers, speed, regeneration) in [
+        ([SPEED, REGENERATION], Some(0), Some(0)),
+        ([SPEED, STRENGTH], Some(0), None),
+        ([REGENERATION, 0], None, Some(0)),
+    ] {
+        let mut h = beside_a_beacon(4);
+        click(&mut h, BEACON);
+        assert_eq!(pay(&mut h, -1, powers, 1), Status::Success, "{powers:?}");
+        assert_eq!(emeralds(&mut h), 0);
+        assert_eq!(gets(&mut h, EffectType::SPEED, 81), speed, "{powers:?}");
+        let healed = gets(&mut h, EffectType::REGENERATION, 81);
+        assert_eq!(healed, regeneration, "{powers:?}");
+        assert_eq!(gets(&mut h, EffectType::STRENGTH, 81), None, "{powers:?}");
+    }
 }
 
 /// Requests for powers the pyramid does not give, or without the payment,
@@ -318,11 +423,45 @@ fn a_whole_conduit_hurts_monsters_in_water_only() {
         let feet = CONDUIT.as_dvec3() + DVec3::new(-0.5, -1.0, 0.5);
         let mob = spawn_mob(h.world(), identifier, feet, 0.0, SpawnCause::Spawned)
             .expect("the vanilla mob spawns");
-        h.ticks(45);
+        h.world().entity_mut(mob).remove::<MobBrain>();
+        // It chooses at one look and strikes at the next.
+        h.ticks(85);
         let cause = h.world().get::<LastHurt>(mob).map(|hurt| hurt.cause);
         let magic = cause == Some(ActorDamageCause::Magic);
         assert_eq!(magic, hurt, "{identifier} at {frame}: {cause:?}");
     }
+}
+
+/// It keeps to one monster until that is dead, and strikes the next 80 ticks
+/// after its last blow (`measured/technical/conduits.json`).
+#[test]
+fn a_conduit_kills_one_monster_after_the_other() {
+    let mut h = beside_a_conduit(42);
+    let feet = CONDUIT.as_dvec3() + DVec3::new(-0.5, -1.0, 0.5);
+    let mobs = [DVec3::ZERO, DVec3::X * 0.4].map(|aside| {
+        let name = "minecraft:zombie";
+        let mob = spawn_mob(h.world(), name, feet + aside, 0.0, SpawnCause::Spawned).unwrap();
+        h.world().get_mut::<Health>(mob).unwrap().current = 7.0;
+        h.world().entity_mut(mob).remove::<MobBrain>();
+        mob
+    });
+    let mut blows = Vec::new();
+    let mut last = [7.0; 2];
+    for tick in 0..400 {
+        h.tick();
+        for (index, mob) in mobs.into_iter().enumerate() {
+            let left = h.world().get::<Health>(mob).map_or(0.0, |it| it.current);
+            if left < last[index] {
+                blows.push((tick, index));
+            }
+            last[index] = left;
+        }
+    }
+    let [(a, first), (b, same), (c, second), (d, again)] = blows[..] else {
+        panic!("two blows each: {blows:?}");
+    };
+    assert!(first == same && second == again && first != second);
+    assert_eq!([b - a, c - b, d - c], [40, 80, 40]);
 }
 
 /// Put `actor` in the place of the beacon's.
@@ -393,7 +532,7 @@ fn a_beacon_of_a_bedrock_world_gives_its_powers() {
         (SPEED, SPEED, Some(1), None),
         (SPEED, 0, Some(0), None),
         (0, 0, None, None),
-        (REGENERATION, SPEED, None, None),
+        (REGENERATION, SPEED, None, Some(0)),
         (i32::MAX, -1, None, None),
     ] {
         let mut h = beside_a_beacon(4);

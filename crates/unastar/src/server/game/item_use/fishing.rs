@@ -25,7 +25,7 @@
 //!   the rod 1 and gives 1 to 6 experience; a hook on the ground costs 2, one
 //!   in a mob 3, any other nothing;
 //! - a hooked mob is hit for no damage, as by a snowball, and carries the hook
-//!   at 0.8 of its height.
+//!   at 0.8 of its height, which sounds like a hit every tick.
 //!
 //! What bites is the hook's loot table (its definition picks the jungle's in a
 //! jungle) with the rod's Luck of the Sea as luck. The vanilla table has no
@@ -763,11 +763,13 @@ fn ride(world: &mut World, hook: Entity, target: Entity) -> HookState {
     };
     let middle = (aabb.min + aabb.max) / 2.0;
     let height = aabb.min.y + (aabb.max.y - aabb.min.y) * HOOKED_HEIGHT;
-    world.entity_mut(hook).insert((
-        Position(DVec3::new(middle.x, height, middle.z)),
-        Velocity(DVec3::ZERO),
-        OnGround(false),
-    ));
+    let at = DVec3::new(middle.x, height, middle.z);
+    world
+        .entity_mut(hook)
+        .insert((Position(at), Velocity(DVec3::ZERO), OnGround(false)));
+    // It goes on hitting what it hangs in: BDS plays the unnamed sound of a hit
+    // every tick, where the hook is.
+    queue_synced_sound(world, None, at, "undefined", -1);
     HookState::Hooked(target)
 }
 

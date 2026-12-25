@@ -24,7 +24,6 @@ use crate::entity::mob::constants::{
 use crate::entity::mob::events::held_item;
 use crate::entity::mob::net::sound::play_level_sound;
 use crate::entity::mob::persistence::Exchanged;
-use crate::entity::mob::persistence::loose::remember_owner;
 use crate::entity::mob::{MobSpawnError, SpawnCause, spawn_mob};
 use crate::entity::systems::physics::move_aabb;
 use crate::registry::collision::Aabb;
@@ -485,10 +484,9 @@ pub fn launch_with(
         Rotation::with_head_yaw(yaw, pitch, 0.0),
     ));
     if let Some(mut flight) = entity.get_mut::<ProjectileFlight>() {
-        flight.owner = Some(thrower);
         flight.critical = spec.critical;
     }
-    remember_owner(world, projectile, thrower);
+    super::own(world, projectile, thrower);
     let mut entity = world.entity_mut(projectile);
     if let Some(item) = spec.item {
         entity.insert(super::ProjectileItem(item));
