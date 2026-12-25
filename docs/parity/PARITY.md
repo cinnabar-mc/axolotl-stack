@@ -12,13 +12,13 @@ Each domain's first line is its headline: the rows its family table, gap list an
 
 | Domain | Rows | Missing | Partial | Done | Verified | N/A | Done+verified |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| [Entities](#entities): actor rows (summon and replication) | 137 | 94 | 2 | 3 | 34 | 4 | 27.8% |
-| Entities: behaviour sub-rows (components, spawn rules) | 4082 | 850 | 2354 | 663 | 169 | 46 | 20.6% |
+| [Entities](#entities): actor rows (summon and replication) | 137 | 86 | 6 | 6 | 35 | 4 | 30.8% |
+| Entities: behaviour sub-rows (components, spawn rules) | 4082 | 848 | 2332 | 676 | 180 | 46 | 21.2% |
 | [Blocks](#blocks) | 1477 | 0 | 284 | 594 | 432 | 167 | 78.3% |
-| [Items](#items): behaviour sub-rows (food, durability, placement, ...) | 2347 | 69 | 244 | 1072 | 787 | 175 | 85.6% |
+| [Items](#items): behaviour sub-rows (food, durability, placement, ...) | 2347 | 64 | 244 | 1075 | 789 | 175 | 85.8% |
 | Items: registered (exists in the registry, no behaviour) | 2076 | 0 | 0 | 2076 | 0 | 0 | 100.0% |
 | [Commands](#commands) | 82 | 1 | 36 | 3 | 41 | 1 | 54.3% |
-| [Protocol](#protocol) | 231 | 89 | 39 | 44 | 43 | 16 | 40.5% |
+| [Protocol](#protocol) | 231 | 88 | 40 | 44 | 43 | 16 | 40.5% |
 | [World generation](#world-generation) | 1275 | 87 | 406 | 666 | 9 | 107 | 57.8% |
 | [Gameplay systems](#gameplay-systems) | 72 | 17 | 48 | 6 | 1 | 0 | 9.7% |
 
@@ -30,13 +30,13 @@ Open rows are missing or partial headline rows (the first summary line of each d
 
 Add a `[[claim]]` to [claims.toml](claims.toml) in your first pull request for the area: `area`, `owner` (your `@github-handle`), `since` (the date), `domain`, and the `families`, `ids` or id `prefixes` you are taking, and `change` (the OpenSpec change doing the work, if any); remove it when you stop or when the change is archived. `parity check` rejects unknown families or ids and claims that overlap, so talk to the owner of a claimed area before working inside it. The rest of the workflow is in [CONTRIBUTING.md](../../CONTRIBUTING.md).
 
-**Entities**: 58 open rows free, 38 claimed.
+**Entities**: 54 open rows free, 38 claimed.
 
 | Free family | Open | Missing | Partial |
 |---|---:|---:|---:|
 | passive (part claimed) | 19 | 19 | 0 |
-| object | 16 | 15 | 1 |
-| projectile | 13 | 12 | 1 |
+| object | 14 | 12 | 2 |
+| projectile | 11 | 7 | 4 |
 | built_in | 4 | 4 | 0 |
 | village | 4 | 4 | 0 |
 | boss | 2 | 2 | 0 |
@@ -66,11 +66,11 @@ Add a `[[claim]]` to [claims.toml](claims.toml) in your first pull request for t
 | Liquids: water and lava flow, mixing, the liquid layer | lane LIQUIDS | 2026-11-11 | 5 |
 | Workstation blocks | lane ITEMS | 2026-10-29 | 7 |
 
-**Items**: 0 open rows free, 313 claimed.
+**Items**: 0 open rows free, 308 claimed.
 
 | Claimed area | Claimed by | Since | Open |
 |---|---|---|---:|
-| Item use | lane ITEMS | 2026-10-29 | 313 |
+| Item use | lane ITEMS | 2026-10-29 | 308 |
 
 **Commands**: 0 open rows free, 37 claimed.
 
@@ -82,7 +82,7 @@ Add a `[[claim]]` to [claims.toml](claims.toml) in your first pull request for t
 
 | Free family | Open | Missing | Partial |
 |---|---:|---:|---:|
-| clientbound | 74 | 51 | 23 |
+| clientbound | 74 | 50 | 24 |
 | bidirectional | 54 | 38 | 16 |
 
 Nothing in this domain is claimed.
@@ -125,10 +125,10 @@ One row per vanilla actor (`minecraft:cow`): it can be spawned/summoned and is r
 | boss | 2 | 2 | 0 | 0 | 0 | 0 | 0.0% |
 | built_in | 9 | 4 | 0 | 0 | 2 | 3 | 33.3% |
 | hostile | 38 | 17 | 0 | 0 | 21 | 0 | 55.3% |
-| object | 18 | 15 | 1 | 0 | 1 | 1 | 5.9% |
+| object | 18 | 12 | 2 | 2 | 1 | 1 | 17.6% |
 | passive | 39 | 32 | 0 | 0 | 7 | 0 | 17.9% |
 | player | 1 | 0 | 0 | 1 | 0 | 0 | 100.0% |
-| projectile | 18 | 12 | 1 | 2 | 3 | 0 | 27.8% |
+| projectile | 18 | 7 | 4 | 3 | 4 | 0 | 38.9% |
 | village | 4 | 4 | 0 | 0 | 0 | 0 | 0.0% |
 
 Sub-rows by facet, most incomplete first (30 of 371):
@@ -137,12 +137,12 @@ Sub-rows by facet, most incomplete first (30 of 371):
 |---|---:|---:|---:|---:|---:|---:|---:|
 | pushable_by_block | 117 | 2 | 93 | 21 | 1 | 0 | 18.8% |
 | nameable | 93 | 0 | 93 | 0 | 0 | 0 | 0.0% |
-| physics | 125 | 0 | 89 | 26 | 9 | 1 | 28.2% |
-| type_family | 124 | 1 | 87 | 35 | 0 | 1 | 28.5% |
-| collision_box | 124 | 0 | 87 | 21 | 15 | 1 | 29.3% |
 | pushable_by_entity | 109 | 0 | 85 | 24 | 0 | 0 | 22.0% |
 | breathable | 84 | 1 | 83 | 0 | 0 | 0 | 0.0% |
 | conditional_bandwidth_optimization | 116 | 83 | 0 | 26 | 6 | 1 | 27.8% |
+| type_family | 124 | 1 | 81 | 41 | 0 | 1 | 33.3% |
+| physics | 125 | 0 | 81 | 29 | 14 | 1 | 34.7% |
+| collision_box | 124 | 0 | 80 | 24 | 19 | 1 | 35.0% |
 | health | 94 | 1 | 69 | 12 | 11 | 1 | 24.7% |
 | is_hidden_when_invisible | 92 | 1 | 64 | 0 | 27 | 0 | 29.3% |
 | movement | 92 | 0 | 65 | 11 | 16 | 0 | 29.3% |
@@ -188,8 +188,9 @@ Top-level rows only; sub-row gaps are in the status file and rolled up by facet 
 
 **object**
 
+- `minecraft:eye_of_ender_signal`: worlds have no strongholds, so it points nowhere: it rises over its thrower; no sound when thrown; no BDS capture of an eye exists
 - `minecraft:tnt`: spawned by power and explosions; its block motion is the shared physics, not compared with BDS
-- missing: `minecraft:area_effect_cloud`, `minecraft:armor_stand`, `minecraft:boat`, `minecraft:chest_boat`, `minecraft:chest_minecart`, `minecraft:command_block_minecart`, `minecraft:cushion`, `minecraft:eye_of_ender_signal`, `minecraft:fireworks_rocket`, `minecraft:hopper_minecart`, `minecraft:lightning_bolt`, `minecraft:minecart` and 3 more
+- missing: `minecraft:armor_stand`, `minecraft:boat`, `minecraft:chest_boat`, `minecraft:chest_minecart`, `minecraft:command_block_minecart`, `minecraft:cushion`, `minecraft:hopper_minecart`, `minecraft:lightning_bolt`, `minecraft:minecart`, `minecraft:npc`, `minecraft:ominous_item_spawner`, `minecraft:tnt_minecart`
 
 **passive**
 
@@ -197,8 +198,11 @@ Top-level rows only; sub-row gaps are in the status file and rolled up by facet 
 
 **projectile**
 
+- `minecraft:breeze_wind_charge_projectile`: spawns, flies and bursts like the player's wind charge with its own values, but nothing shoots it (breezes cannot spawn), its burst shows no particles (their event is not known) and hitting it does not turn it back; no BDS capture of it exists
+- `minecraft:llama_spit`: spawns and flies as a projectile, but nothing shoots it (llamas cannot spawn), hitting it does not turn it back, and its damage is untested; no BDS capture of it exists
+- `minecraft:wind_charge_projectile`: hitting one does not turn it back (reflect_on_hurt); one that bursts in the tick it is thrown is never announced, where BDS announces it
 - `minecraft:xp_bottle`: AddActor/RemoveActor timing differs from BDS by a tick (see notes)
-- missing: `minecraft:breeze_wind_charge_projectile`, `minecraft:dragon_fireball`, `minecraft:ender_pearl`, `minecraft:fireball`, `minecraft:fishing_hook`, `minecraft:lingering_potion`, `minecraft:llama_spit`, `minecraft:shulker_bullet`, `minecraft:small_fireball`, `minecraft:wind_charge_projectile`, `minecraft:wither_skull`, `minecraft:wither_skull_dangerous`
+- missing: `minecraft:dragon_fireball`, `minecraft:fireball`, `minecraft:fishing_hook`, `minecraft:shulker_bullet`, `minecraft:small_fireball`, `minecraft:wither_skull`, `minecraft:wither_skull_dangerous`
 
 **village**
 
@@ -208,20 +212,40 @@ Top-level rows only; sub-row gaps are in the status file and rolled up by facet 
 
 Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it and clears the way to `verified`.
 
+- LevelEvent 3614's data (0): `minecraft:wind_charge_projectile/explode`
 - a block overhead keeps the rain off a mob: `minecraft:enderman/hurt_on_condition`
 - a creeper's damage falls off from its middle, as TNT's does; only where it explodes was captured: `minecraft:creeper/explode`
+- a duration that does not divide by 4 is rounded down: `minecraft:area_effect_cloud`
+- a pearl that hits a wall or a ceiling lands its thrower just outside the block (half a body sideways, a body down), and nowhere without room for the player: BDS was only seen landing pearls on open floor: `minecraft:ender_pearl`
+- a pearl thrown before its thrower died does not move the respawned player: `minecraft:ender_pearl`
 - a player's eye counts at its standing height in every pose, so a zombie does not see, and does not hit, one that crawls or swims right under a ceiling: `minecraft:zombie/behavior.melee_box_attack`
+- a potion without effects leaves its cloud's radius alone: `minecraft:area_effect_cloud`
+- a rocket lives 10 x (flight + 1) ticks plus two draws up to 5 and 6 (the three recorded ones, 31, 23 and 25 ticks at flight 1, are inside): `minecraft:fireworks_rocket`
+- a rocket with stars goes off when a block stops it, one without stays under it: `minecraft:fireworks_rocket`
+- an actor is inside when its body reaches within half a block of the cloud's height: `minecraft:area_effect_cloud`
 - an enderman tries 64 places to dodge a projectile (BDS: at least about 5): `minecraft:enderman/teleport`
+- creative players who do not fly are pushed too: `minecraft:wind_charge_projectile/explode`
+- each actor served takes radius_on_use, also several in one look: `minecraft:area_effect_cloud`
 - every projectile is dodged like an arrow: `minecraft:enderman/teleport`
+- instant effects act at half strength: `minecraft:area_effect_cloud`
 - it also hits a target it cannot see, such as one behind a closed door: its goal sets track_target, which BDS was not measured with: `minecraft:cave_spider/behavior.melee_box_attack`, `minecraft:endermite/behavior.melee_box_attack`, `minecraft:silverfish/behavior.melee_box_attack`, `minecraft:spider/behavior.melee_box_attack`, `minecraft:wither_skeleton/behavior.melee_box_attack`, `minecraft:zoglin/behavior.melee_box_attack`
 - it does not rain where it snows or in a biome without rain: `minecraft:enderman/hurt_on_condition`
 - it hits only what it sees, as measured on the zombie, whose goal does not set track_target either: `minecraft:drowned/behavior.melee_box_attack`, `minecraft:enderman/behavior.melee_box_attack`, `minecraft:husk/behavior.melee_box_attack`, `minecraft:zombie_pigman/behavior.melee_box_attack`, `minecraft:zombie_villager_v2/behavior.melee_box_attack`
+- it launches from the middle of the clicked face, just clear of a side or bottom face: `minecraft:fireworks_rocket`
+- its actor data beyond the definition's box and flags: `minecraft:eye_of_ender_signal`
+- its flight (drawn to 8 blocks above the throw), 80 ticks of life, one in five shattering, and LevelEvent 2003 for that: `minecraft:eye_of_ender_signal`
+- its stars hurt within 5 blocks where they see an actor: (5 + 2 a star) x sqrt(1 - distance / 5), the gliding player in full: `minecraft:fireworks_rocket`
 - pistons push every mob, also those without minecraft:pushable_by_block (the vex and the bat); what BDS does with those was not measured: `minecraft:bogged/pushable_by_block`
 - rain ends for mobs with /weather clear when our rain level says so: `minecraft:enderman/hurt_on_condition`
 - sight is a line from eye to eye that no collision box crosses; BDS was measured at a closed door only: `minecraft:zombie/behavior.melee_box_attack`
 - sky light alone decides whether daylight makes an enderman teleport: `minecraft:enderman/teleport`
 - the ambient.in.water name is chosen by the is_underwater rule (the breathing point below the water's surface); when BDS chooses it is not measured: `minecraft:drowned/ambient_sound_interval`
+- the cloud looks for actors every 5 ticks (fits the first use, 6 ticks after the hit): `minecraft:area_effect_cloud`
+- the fall it spares: down to the height the player was thrown from, until it stands again: `minecraft:wind_charge_projectile/explode`
 - the jitter of a teleport toward a far target, and its fallback to a random attempt: `minecraft:enderman/teleport`
+- the sounds of its stars (blast, large.blast, twinkle): `minecraft:fireworks_rocket`
+- the strength of the push: an explosion's impact x knockback_scaling: `minecraft:wind_charge_projectile/explode`
+- which blocks it works: doors, trapdoors, fence gates, buttons, levers and lit candles its rays reach; not bells, chorus flowers or decorated pots: `minecraft:wind_charge_projectile/explode`
 
 ## Blocks
 
@@ -438,7 +462,7 @@ The family table and gaps below count sub-rows; top-level rows are counted in th
 | potions_drinks | 3 | 0 | 0 | 0 | 2 | 1 | 100.0% |
 | ranged_weapons | 8 | 0 | 2 | 2 | 4 | 0 | 75.0% |
 | spawn_eggs | 91 | 0 | 64 | 22 | 4 | 1 | 28.9% |
-| throwables | 16 | 6 | 2 | 0 | 8 | 0 | 50.0% |
+| throwables | 16 | 1 | 2 | 3 | 10 | 0 | 81.2% |
 | tools | 280 | 29 | 24 | 4 | 219 | 4 | 80.8% |
 
 Sub-rows by facet, most incomplete first (25 of 25):
@@ -454,17 +478,17 @@ Sub-rows by facet, most incomplete first (25 of 25):
 | piercing_weapon | 7 | 0 | 7 | 0 | 0 | 0 | 0.0% |
 | repairable | 7 | 7 | 0 | 0 | 0 | 0 | 0.0% |
 | bucket | 8 | 3 | 2 | 0 | 3 | 0 | 37.5% |
-| throwable | 8 | 4 | 1 | 0 | 3 | 0 | 37.5% |
 | compostable | 2 | 2 | 0 | 0 | 0 | 0 | 0.0% |
 | shooter | 2 | 0 | 2 | 0 | 0 | 0 | 0.0% |
+| throwable | 8 | 1 | 1 | 1 | 5 | 0 | 75.0% |
 | brush | 1 | 1 | 0 | 0 | 0 | 0 | 0.0% |
-| cooldown | 8 | 1 | 0 | 0 | 7 | 0 | 87.5% |
-| drink | 5 | 1 | 0 | 0 | 3 | 1 | 75.0% |
 | food | 40 | 0 | 1 | 0 | 39 | 0 | 97.5% |
 | shield | 1 | 0 | 1 | 0 | 0 | 0 | 0.0% |
 | weapon | 44 | 0 | 1 | 0 | 43 | 0 | 97.7% |
 | wearable | 30 | 0 | 1 | 1 | 28 | 0 | 96.7% |
+| cooldown | 8 | 0 | 0 | 1 | 7 | 0 | 100.0% |
 | digger | 141 | 0 | 0 | 0 | 139 | 2 | 100.0% |
+| drink | 5 | 0 | 0 | 1 | 3 | 1 | 100.0% |
 | enchantable | 7 | 0 | 0 | 0 | 7 | 0 | 100.0% |
 | fuel | 277 | 0 | 0 | 0 | 277 | 0 | 100.0% |
 | instrument | 1 | 0 | 0 | 0 | 1 | 0 | 100.0% |
@@ -524,7 +548,7 @@ Sub-rows by facet, most incomplete first (25 of 25):
 
 - `minecraft:arrow/throwable`: tipped arrows (arrow data values above 0) are not used as ammunition or shot with their effects
 - `minecraft:trident/durability`: tridents cannot be thrown, so throws do not wear it
-- missing: `minecraft:ender_pearl/throwable`, `minecraft:lingering_potion/drink`, `minecraft:lingering_potion/throwable`, `minecraft:trident/throwable`, `minecraft:wind_charge/cooldown`, `minecraft:wind_charge/throwable`
+- missing: `minecraft:trident/throwable`
 
 **tools**
 
@@ -541,13 +565,17 @@ Sub-rows by facet, most incomplete first (25 of 25):
 Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it and clears the way to `verified`.
 
 - any survival player may place it; what BDS answers is not captured: `minecraft:structure_block/block_placer`
+- durations that do not divide by 4 are rounded down: `minecraft:lingering_potion/drink`
 - faces the player, as most captured blocks do; no click with a fence gate is captured: `minecraft:acacia_fence_gate/block_placer`, `minecraft:bamboo_fence_gate/block_placer`, `minecraft:birch_fence_gate/block_placer`, `minecraft:cherry_fence_gate/block_placer`, `minecraft:crimson_fence_gate/block_placer`, `minecraft:dark_oak_fence_gate/block_placer`, `minecraft:fence_gate/block_placer`, `minecraft:jungle_fence_gate/block_placer`, `minecraft:mangrove_fence_gate/block_placer`, `minecraft:pale_oak_fence_gate/block_placer`, `minecraft:poplar_fence_gate/block_placer`, `minecraft:spruce_fence_gate/block_placer` and 1 more
 - faces the player, up or down when the player looks steeply; no click with it is captured: `minecraft:barrel/block_placer`, `minecraft:dispenser/block_placer`, `minecraft:dropper/block_placer`
 - faces the player; no click with it is captured: `minecraft:dried_ghast/block_placer`, `minecraft:stonecutter_block/block_placer`, `minecraft:vault/block_placer`
+- instant effects act at half strength: `minecraft:lingering_potion/drink`
 - its arms and post follow the rule measured on walls; the wall sweeps leave the border block out: `minecraft:border_block/block_placer`
 - placed at age 0; BDS gives placed cave vines a random age, and weeping vines were not captured: `minecraft:weeping_vines/block_placer`
 - placed beside solid blocks too; whether BDS refuses that is not measured: `minecraft:cactus/block_placer`
 - stored with `hanging` on, as BDS describes the stack; no click with it is captured: `minecraft:suspicious_gravel/block_placer`, `minecraft:suspicious_sand/block_placer`
+- the throw sound (the other thrown items'): `minecraft:wind_charge/throwable`
+- what the burst does: see minecraft:wind_charge_projectile/explode: `minecraft:wind_charge/throwable`
 - with no rail beside it, it lies north-south whichever way the player looks; no click with a rail is captured: `minecraft:activator_rail/block_placer`, `minecraft:detector_rail/block_placer`, `minecraft:golden_rail/block_placer`, `minecraft:rail/block_placer`
 
 ## Commands
@@ -606,7 +634,7 @@ One row per 1.26.51 packet: inbound packets are handled, outbound packets are se
 | Family | Rows | Missing | Partial | Done | Verified | N/A | Done+verified |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | bidirectional | 80 | 38 | 16 | 14 | 6 | 6 | 27.0% |
-| clientbound | 146 | 51 | 23 | 30 | 32 | 10 | 45.6% |
+| clientbound | 146 | 50 | 24 | 30 | 32 | 10 | 45.6% |
 | serverbound | 5 | 0 | 0 | 0 | 5 | 0 | 100.0% |
 
 ### Protocol gaps
@@ -628,8 +656,8 @@ One row per 1.26.51 packet: inbound packets are handled, outbound packets are se
 - `BlockEventPacket`: chest lid open/close only; note blocks, pistons, bells and other block events missing
 - `CameraAimAssistPacket`: only /aimassist clear sends it: /aimassist set always answers unsupportedCameraType, because unastar does not learn the camera a client uses, so no aim assist is ever set
 - `CameraInstructionPacket`: no spline is ever played: unastar loads no camera splines from packs, so /camera play_spline always fails (as on BDS without any)
-- 17 more partial rows with other gaps (see [protocol.toml](protocol.toml))
-- missing: `AddBehaviorTreePacket`, `AddPaintingPacket`, `AddVolumeEntityPacket`, `AwardAchievementPacket`, `CameraAimAssistActorPriorityPacket`, `ChangeDimensionPacket`, `ChangeMobPropertyPacket`, `ClientboundAttributeLayerSyncPacket`, `ClientboundCloseFormPacket`, `ClientboundDataDrivenUICloseScreenPacket`, `ClientboundDataDrivenUIReloadPacket`, `ClientboundDataDrivenUIShowScreenPacket` and 39 more
+- 18 more partial rows with other gaps (see [protocol.toml](protocol.toml))
+- missing: `AddBehaviorTreePacket`, `AddPaintingPacket`, `AddVolumeEntityPacket`, `AwardAchievementPacket`, `CameraAimAssistActorPriorityPacket`, `ChangeDimensionPacket`, `ChangeMobPropertyPacket`, `ClientboundAttributeLayerSyncPacket`, `ClientboundCloseFormPacket`, `ClientboundDataDrivenUICloseScreenPacket`, `ClientboundDataDrivenUIReloadPacket`, `ClientboundDataDrivenUIShowScreenPacket` and 38 more
 
 ### Protocol provisional values
 

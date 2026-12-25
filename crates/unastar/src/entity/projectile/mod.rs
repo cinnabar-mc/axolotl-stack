@@ -32,26 +32,40 @@
 //!   server and only stop the projectile.
 //! - `particle_on_hit`: level events at the hit.
 //! - `remove_on_hit`.
+//! - `spawn_aoe_cloud` ([`cloud`]).
 //! - `spawn_chance`: one roll for the first group and, only when that
 //!   succeeded, one for the second; the spawns appear at the hit (raised
 //!   out of a block it is inside, turned to its yaw) and get the
 //!   `on_spawn` events whose filters pass, with the projectile as `other`.
 //! - `stick_in_ground`: the projectile stays at the hit.
+//! - `teleport_owner` ([`pearl`]).
 //! - `thrown_potion_effect` ([`potion`]).
+//! - `wind_burst_on_hit` ([`wind`]).
 //!
 //! Then the hit sound plays (on the next tick, attributed to no actor;
 //! `undefined` for a block hit without one) and a removed projectile
 //! despawns.
 //!
+//! The area effect cloud, the firework rocket ([`firework`]) and the thrown
+//! eye of ender ([`eye`]) have no `minecraft:projectile`. They spawn and
+//! replicate as projectiles do, and systems of their own move and end them
+//! (decision 0094).
+//!
 //! Layout: [`config`] compiles the component, [`launch`] throws,
 //! [`flight`] moves and collides, [`hit`] runs the `on_hit` effects.
 
+pub mod cloud;
 pub mod config;
+pub mod eye;
+pub mod firework;
+pub mod firework_boost;
 pub mod flight;
 pub mod hit;
 pub mod launch;
+pub mod pearl;
 pub mod pickup;
 pub mod potion;
+pub mod wind;
 
 use bevy_ecs::prelude::*;
 

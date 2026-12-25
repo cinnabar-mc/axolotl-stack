@@ -678,6 +678,20 @@ impl GameServer {
                 .in_set(PhysicsSet)
                 .after(tick_physics),
         );
+        // The actors without a flight of their own: clouds (after the
+        // potions that leave them), rockets with the glides they push, and
+        // thrown eyes.
+        ecs.schedule_mut().add_systems(
+            (
+                crate::entity::projectile::cloud::tick_clouds,
+                crate::entity::projectile::firework::tick_rockets,
+                crate::entity::projectile::firework_boost::tick_boosts,
+                crate::entity::projectile::eye::tick_eyes,
+            )
+                .chain()
+                .in_set(PhysicsSet)
+                .after(crate::entity::projectile::tick_projectiles),
+        );
         // Stomp goals decide by where the mob stands after its move.
         ecs.schedule_mut().add_systems(
             crate::entity::mob::ai::tick_stomp_attacks
@@ -833,6 +847,7 @@ impl GameServer {
         ecs.schedule_mut().add_systems(
             (
                 crate::entity::player_life::environment::land_players,
+                crate::entity::projectile::wind::settle_thrown,
                 crate::entity::player_life::environment::hurt_players_by_environment,
                 attributes::sync_player_attributes,
                 crate::entity::player_life::breath::breathe,

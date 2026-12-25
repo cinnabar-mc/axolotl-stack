@@ -37,6 +37,8 @@ pub enum ProjectileError {
     OnSpawnTarget(String),
     #[error("filter: {0}")]
     Filter(#[from] FilterError),
+    #[error("spawn_aoe_cloud {0} is not implemented")]
+    Cloud(&'static str),
     #[error("spawn_chance spawns {0}, which is not a spawnable archetype")]
     SpawnDefinition(&'static str),
     #[error("spawn_chance on_spawn event {0} is not defined by {1}")]
@@ -94,6 +96,15 @@ pub struct ProjectileRules {
     pub thrown_potion_effect: bool,
     /// `douse_fire`: a water potion puts out fire around the hit point.
     pub douse_fire: bool,
+    /// `spawn_aoe_cloud`: a cloud of the projectile's potion stays
+    /// ([`super::cloud`]).
+    pub cloud: Option<super::cloud::CloudRules>,
+    /// `teleport_owner`: the player who threw it lands where it hits
+    /// ([`super::pearl`]).
+    pub teleport_owner: bool,
+    /// `wind_burst_on_hit`: its `minecraft:explode` goes off as a burst of
+    /// wind ([`super::wind`]).
+    pub wind_burst: bool,
 }
 
 /// `on_hit.impact_damage`.
@@ -196,7 +207,8 @@ fn compile(b: body::Projectile, items: &ItemRegistry) -> Result<ProjectileRules,
     reject(b.is_dangerous, "is_dangerous")?;
     reject(b.lightning, "lightning")?;
     reject(b.potion_effect != -1, "potion_effect")?;
-    reject(b.reflect_on_hurt, "reflect_on_hurt")?;
+    // `reflect_on_hurt` is accepted without effect: hitting the projectile
+    // does not turn it back yet.
     reject(!b.shoot_sound.is_empty(), "shoot_sound")?;
     reject(
         !matches!(
@@ -241,6 +253,9 @@ fn compile(b: body::Projectile, items: &ItemRegistry) -> Result<ProjectileRules,
         arrow_effect: false,
         thrown_potion_effect: false,
         douse_fire: false,
+        cloud: None,
+        teleport_owner: false,
+        wind_burst: false,
     };
     let Some(on_hit) = b.on_hit else {
         return Ok(rules);
@@ -252,8 +267,6 @@ fn compile(b: body::Projectile, items: &ItemRegistry) -> Result<ProjectileRules,
         (on_hit.hurt_owner.is_some(), "hurt_owner"),
         (on_hit.ignite.is_some(), "ignite"),
         (on_hit.mob_effect.is_some(), "mob_effect"),
-        (on_hit.spawn_aoe_cloud.is_some(), "spawn_aoe_cloud"),
-        (on_hit.teleport_owner.is_some(), "teleport_owner"),
         (
             on_hit
                 .thrown_potion_effect
@@ -261,7 +274,6 @@ fn compile(b: body::Projectile, items: &ItemRegistry) -> Result<ProjectileRules,
                 .is_some_and(|potion| potion.effect != -1),
             "thrown_potion_effect with a fixed effect",
         ),
-        (on_hit.wind_burst_on_hit.is_some(), "wind_burst_on_hit"),
     ] {
         if present {
             return Err(ProjectileError::OnHit(name));
@@ -276,6 +288,12 @@ fn compile(b: body::Projectile, items: &ItemRegistry) -> Result<ProjectileRules,
     rules.remove_on_hit = on_hit.remove_on_hit.is_some();
     rules.thrown_potion_effect = on_hit.thrown_potion_effect.is_some();
     rules.douse_fire = on_hit.douse_fire.is_some();
+    rules.cloud = on_hit
+        .spawn_aoe_cloud
+        .map(super::cloud::compile)
+        .transpose()?;
+    rules.teleport_owner = on_hit.teleport_owner.is_some();
+    rules.wind_burst = on_hit.wind_burst_on_hit.is_some();
     // Players' bows only shoot plain arrows (tipped arrows are not
     // implemented as items); mobs shoot the tipped arrows of their
     // `minecraft:shooter`.

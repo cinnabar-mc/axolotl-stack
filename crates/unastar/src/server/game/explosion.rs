@@ -65,7 +65,8 @@ use crate::world::rules::{Difficulty, GameRules};
 mod cells;
 mod viewers;
 
-use cells::{CellCache, Sight};
+use cells::CellCache;
+pub(crate) use cells::Sight;
 pub(crate) use viewers::fire_charge_lit;
 
 #[cfg(test)]

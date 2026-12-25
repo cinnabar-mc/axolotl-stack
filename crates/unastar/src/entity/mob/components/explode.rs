@@ -20,16 +20,14 @@ const TICKS_PER_SECOND: f32 = 20.0;
 /// Why a `minecraft:explode` body cannot be compiled.
 #[derive(Debug, Error)]
 pub enum ExplodeError {
-    #[error("explode particle_effect {0:?}: only \"explosion\" is implemented")]
+    #[error("explode particle_effect {0:?} is unknown")]
     ParticleEffect(String),
-    #[error("explode toggles_blocks (wind charges) is not implemented")]
-    TogglesBlocks,
-    #[error("explode negates_fall_damage (wind charges) is not implemented")]
-    NegatesFallDamage,
+    /// Only a burst of wind (`particle_effect`) toggles blocks, spares the
+    /// fall and works under water.
+    #[error("explode {0} is implemented for bursts of wind only")]
+    WindOnly(&'static str),
     #[error("explode causes_fire is not implemented (fire does not spread yet)")]
     CausesFire,
-    #[error("explode allow_underwater is not implemented")]
-    AllowUnderwater,
     #[error("explode fuse_length range [{min}, {max}] is reversed")]
     FuseRange { min: f32, max: f32 },
 }
@@ -52,6 +50,28 @@ impl FuseLength {
     }
 }
 
+/// `particle_effect`: what an explosion looks like, and with that what kind
+/// it is (a wind charge bursts, `entity::projectile::wind`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ExplosionLook {
+    Explosion,
+    WindBurst,
+    BreezeWindBurst,
+}
+
+impl std::str::FromStr for ExplosionLook {
+    type Err = ExplodeError;
+
+    fn from_str(name: &str) -> Result<Self, Self::Err> {
+        Ok(match name {
+            "explosion" => Self::Explosion,
+            "wind_burst" => Self::WindBurst,
+            "breeze_wind_burst" => Self::BreezeWindBurst,
+            _ => return Err(ExplodeError::ParticleEffect(name.to_owned())),
+        })
+    }
+}
+
 /// What the explosion does once the fuse burns down.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ExplodeConfig {
@@ -65,6 +85,11 @@ pub struct ExplodeConfig {
     pub knockback_scaling: f32,
     /// The level sound the explosion plays.
     pub sound: Arc<str>,
+    pub look: ExplosionLook,
+    /// It works doors, buttons and the like instead of breaking blocks.
+    pub toggles_blocks: bool,
+    /// A player it throws up does not hurt itself coming down as far.
+    pub negates_fall_damage: bool,
 }
 
 /// The `minecraft:explode` an actor currently has.
@@ -114,20 +139,20 @@ pub fn register_component_kinds(
 }
 
 fn compile(b: body::Explode) -> Result<ExplodeConfig, ExplodeError> {
-    if b.particle_effect != "explosion" {
-        return Err(ExplodeError::ParticleEffect(b.particle_effect));
-    }
-    if b.toggles_blocks {
-        return Err(ExplodeError::TogglesBlocks);
-    }
-    if b.negates_fall_damage {
-        return Err(ExplodeError::NegatesFallDamage);
+    let look: ExplosionLook = b.particle_effect.parse()?;
+    if look == ExplosionLook::Explosion {
+        for (present, name) in [
+            (b.toggles_blocks, "toggles_blocks"),
+            (b.negates_fall_damage, "negates_fall_damage"),
+            (b.allow_underwater, "allow_underwater"),
+        ] {
+            if present {
+                return Err(ExplodeError::WindOnly(name));
+            }
+        }
     }
     if b.causes_fire {
         return Err(ExplodeError::CausesFire);
-    }
-    if b.allow_underwater {
-        return Err(ExplodeError::AllowUnderwater);
     }
     let fuse = match b.fuse_length {
         None => FuseLength { min: 0.0, max: 0.0 },
@@ -156,6 +181,9 @@ fn compile(b: body::Explode) -> Result<ExplodeConfig, ExplodeError> {
         damage_scaling: b.damage_scaling,
         knockback_scaling: b.knockback_scaling,
         sound: Arc::from(b.sound_effect.as_str()),
+        look,
+        toggles_blocks: b.toggles_blocks,
+        negates_fall_damage: b.negates_fall_damage,
     })
 }
 
