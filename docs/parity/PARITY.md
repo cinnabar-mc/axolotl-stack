@@ -1226,6 +1226,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a player's hit brings two or three resin clumps on the logs up to two away, once in 100 ticks: `minecraft:creaking_heart`
 - a portal in the Nether leads to the End as well: `minecraft:end_portal`
 - a portal without room for it is measured in the Nether only; elsewhere its height is held between 70 and 10 below the top: `minecraft:portal`
+- a portal, an End gateway and a pearl put a player beyond it, an enderman and a shulker teleport over it, and a mob mounts beyond it: `minecraft:border_block`
 - a pot from the grid keeps its sherds in the order back, left, right, front, the cells 1, 3, 5 and 7 of the grid: `minecraft:decorated_pot`
 - a potion bottle is two levels, another potion or water on top empties it, a glass bottle takes it out; one, two and three bottles tip 16, 32 and 64 arrows (Minecraft Wiki "Cauldron"): `minecraft:cauldron`
 - a projectile breaks it into four bricks or its sherds, as a pickaxe does (Java Edition): `minecraft:decorated_pot`
@@ -1409,6 +1410,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - needs the room Java Edition's trees check, where logs, leaves and water are no obstacle (public references say that on Bedrock Edition logs overhead stop it and giant trees need more room around them): `minecraft:dark_oak_sapling`, `minecraft:jungle_sapling`, `minecraft:pale_oak_sapling`, `minecraft:spruce_sapling`
 - no ContainerOpen is sent: the client opens the reading screen from the block actor: `minecraft:lectern`
 - nobody comes in on a border block, or beyond a border block in a straight line from the spawn: `minecraft:border_block`
+- nobody gets off a boat, a minecart or a mount over it, nor mounts, lies down in a bed, stands up or lands with a chorus fruit beyond it, by whom it holds: `minecraft:border_block`
 - of several recipes it takes the one that goes first by the documented priority: `minecraft:crafter`
 - of the pages a player asks for in one tick only the last is turned: `minecraft:lectern`
 - on a side face it stands on the floor whatever the pitch, if there is one (one BDS pilot), and hangs from a block clicked from below: `minecraft:pointed_dripstone`, `minecraft:sulfur_spike`
@@ -1544,7 +1546,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - which bookshelf positions count beyond the four captured layouts: `minecraft:enchanting_table`
 - which of the two outer rows of the free place a new frame stands on: `minecraft:portal`
 - which part of the front is which place, and the order of the bits of books_stored (public implementations): `minecraft:chiseled_bookshelf`
-- who is inside its column already can walk out: `minecraft:border_block`
+- who is inside its column with its middle can walk out, one that only reaches into it can go back but no deeper: `minecraft:border_block`
 - who is no player goes when its feet are in the block: `minecraft:end_gateway`
 - who may not run commands neither builds nor breaks anywhere above or below it (the game's own text): `minecraft:border_block`
 - who rides goes nowhere, nor does who is ridden: `minecraft:end_portal`

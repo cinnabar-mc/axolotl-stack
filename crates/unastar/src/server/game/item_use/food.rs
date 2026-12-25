@@ -420,6 +420,7 @@ pub fn stew_effect(data: i16) -> Option<(crate::entity::components::EffectType, 
 /// (up to 16 blocks); it is taken where the player's box fits there. The
 /// player and those near hear `teleport` where it stood, then where it lands
 /// (BDS 1.26.51 food capture: from feet (0.5, -60, 0.5) to (6.88, -60, -1.03)).
+/// Not on or beyond a border block that holds the player (ours).
 pub fn chorus_teleport(world: &mut World, player: Entity, range: [f32; 3]) {
     let Some(eye) = world.get::<Position>(player).map(|p| p.0) else {
         return;
@@ -435,7 +436,10 @@ pub fn chorus_teleport(world: &mut World, player: Entity, range: [f32; 3]) {
                 (rng.r#gen::<f64>() - 0.5) * 2.0 * f64::from(range[2]),
             )
         };
-        if let Some(landing) = landing(world, feet + offset) {
+        let landing = landing(world, feet + offset).filter(|&landing| {
+            !crate::server::game::nature::zones::walled_off(world, player, feet, landing)
+        });
+        if let Some(landing) = landing {
             use crate::entity::mob::net::sound::play_level_sound;
             play_level_sound(world, Some(player), eye, "teleport", -1);
             // Heard where the player was.

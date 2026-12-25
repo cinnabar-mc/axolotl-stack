@@ -229,8 +229,11 @@ impl<T: Bordered> Terrain for Walled<'_, T> {
                     // (`Body::pushed_out`).
                     let levels = wall.min.y.floor() as i32..=wall.max.y.floor() as i32;
                     out.extend(levels.map(|level| {
-                        let min = wall.min.with_y(f64::from(level));
-                        simulated(collision::Aabb::new(min, min + DVec3::ONE))
+                        let (low, high) = (f64::from(level), f64::from(level + 1));
+                        simulated(collision::Aabb::new(
+                            wall.min.with_y(low),
+                            wall.max.with_y(high),
+                        ))
                     }));
                 },
             );
@@ -631,17 +634,25 @@ impl PlayerMotion {
             terrain,
             body: (!self.crosses_borders).then(|| collision_box(&before.aabb())),
         };
-        // Flight is not simulated: it is stopped where it would go through.
-        let by = DVec3::from_array(offset(before.feet, read.feet).map(f64::from));
-        let taken = if situation.flight
-            && let Some(body) = terrain.body
-            && by.length_squared() <= f64::from(MAX_TRUSTED_MOVE * MAX_TRUSTED_MOVE)
-            && border::stops(|chunk| terrain.terrain.borders(chunk), body, by)
-        {
-            self.motion.hold(&read)
-        } else {
-            self.motion.input(&read, &terrain, situation)
-        };
+        // Flight is not simulated, and a client is believed by a little: no input ends
+        // through a border block or deeper in one, whatever it is taken for.
+        let borders = |chunk| terrain.terrain.borders(chunk);
+        let far = DVec3::new(1.0, 0.0, 1.0) * f64::from(MAX_TRUSTED_MOVE);
+        let kept = terrain
+            .body
+            .filter(|body| {
+                let around = collision::Aabb::new(body.min - far, body.max + far);
+                border::near(borders, &around)
+            })
+            .map(|body| (body, self.motion.clone()));
+        let mut taken = self.motion.input(&read, &terrain, situation);
+        if let Some((body, kept)) = kept {
+            let by = DVec3::from_array(offset(before.feet, self.body.feet).map(f64::from));
+            if border::stops(borders, body, by) {
+                self.motion = kept;
+                taken = self.motion.hold(&read);
+            }
+        }
         if taken.not_finite {
             tracing::error!(
                 tick,

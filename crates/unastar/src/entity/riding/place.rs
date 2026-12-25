@@ -4,14 +4,14 @@
 //! around the mount, or the centre of the mount's box when there is none. A
 //! valid position has room for the rider's box, ground at most [`MAX_DROP`]
 //! below, no lava, and a way to it from the mount's own space, so a ride
-//! never carries anyone through a wall or a roof. Which side is tried first
-//! is ours. With `on_top_center` the rider stands on the middle of the mount's
+//! never carries anyone through a wall or a roof, nor over a border block that
+//! holds it. Which side is tried first is ours. With `on_top_center` the rider stands on the middle of the mount's
 //! box, or beside it where a ceiling leaves no room (ours).
 
 use glam::DVec3;
 
 use crate::entity::systems::physics::{
-    LayeredBlocks, collides_with_blocks, living_liquid, move_aabb,
+    LayeredBlocks, border, collides_with_blocks, living_liquid, move_aabb,
 };
 use crate::registry::block::LiquidKind;
 use crate::registry::collision::Aabb;
@@ -57,8 +57,15 @@ pub(crate) fn facing(yaw: f32) -> DVec3 {
     DVec3::new(-radians.sin(), 0.0, radians.cos())
 }
 
-/// Where a rider with a box `width` by `height` that leaves `mount` goes.
-pub fn beside(blocks: &impl LayeredBlocks, mount: &MountPlace, width: f64, height: f64) -> Spot {
+/// Where a rider with a box `width` by `height` that leaves `mount` goes; `crosses` if
+/// border blocks let it through.
+pub fn beside(
+    blocks: &impl LayeredBlocks,
+    mount: &MountPlace,
+    width: f64,
+    height: f64,
+    crosses: bool,
+) -> Spot {
     if mount.top {
         let top = mount.feet + DVec3::Y * mount.height;
         if !collides_with_blocks(blocks, Aabb::from_feet(top, width, height)) {
@@ -81,6 +88,11 @@ pub fn beside(blocks: &impl LayeredBlocks, mount: &MountPlace, width: f64, heigh
                 Aabb::from_feet(mount.feet, width.min(mount.width), height.min(mount.height));
             let up = DVec3::Y * rise;
             let stand = Aabb::from_feet(from + step, width, height);
+            // From the middle of the mount, where a rider has as much room as beside it.
+            let middle = Aabb::from_feet(from, width, height);
+            if !crosses && border::stops(|chunk| blocks.borders(chunk), middle, step) {
+                return None;
+            }
             if collides_with_blocks(blocks, body.expand_towards(up))
                 || collides_with_blocks(blocks, body.offset(up).expand_towards(step))
                 || collides_with_blocks(blocks, stand)
@@ -151,7 +163,7 @@ mod tests {
 
     /// The feet of a player that leaves `mount`.
     fn leave(blocks: &TestBlocks, mount: &MountPlace) -> DVec3 {
-        beside(blocks, mount, 0.6, 1.8).feet
+        beside(blocks, mount, 0.6, 1.8, false).feet
     }
 
     #[test]
