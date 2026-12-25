@@ -89,7 +89,7 @@ pub fn player_interact(
         return;
     }
     if super::handover::interact(world, player, target, held.as_ref()) {
-        world.entity_mut(target).insert(Persistent);
+        world.entity_mut(target).insert((Persistent, Exchanged));
         return;
     }
     // The bucket takes the mob with it.
