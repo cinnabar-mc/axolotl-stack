@@ -1,9 +1,9 @@
 //! `minecraft:boss`: the bar with a boss's name and health that every player
 //! within `hud_range` sees.
 //!
-//! A player who comes into range is sent `BossEvent` `Add`, one who leaves it
-//! or whose boss is gone `Remove`; between them a change of the health or the
-//! name is sent once a tick at most. No capture shows a boss bar. Provisional:
+//! A player in range whose client was sent the boss gets `BossEvent` `Add`, and
+//! `Remove` once they leave, their client loses the boss or it is gone; between
+//! them a change of the health or the name is sent once a tick at most. No capture shows a boss bar. Provisional:
 //! the distance runs from the boss's feet to the player's eyes, the bar is
 //! purple without notches, and a boss without a name shows its translation
 //! key, as death messages name it. `should_darken_sky` is not sent: the
@@ -18,7 +18,7 @@ use jolyne::valentine::types::{
 use jolyne::valentine::{BossEventPacket, McpePacket};
 use unastar_data::actor_components::body;
 
-use crate::entity::components::{Health, Player, PlayerSession, Position, RuntimeId};
+use crate::entity::components::{ActorViewers, Health, Player, PlayerSession, Position, RuntimeId};
 use crate::entity::definition::{ComponentKindsBuilder, DefinitionError};
 use crate::entity::mob::MobKind;
 use crate::entity::mob::components::insert_infallible;
@@ -92,6 +92,7 @@ type Boss = (
     &'static RuntimeId,
     &'static Position,
     &'static Health,
+    &'static ActorViewers,
 );
 
 /// System (exclusive, `NetworkSendSet`): show, change and take away the boss
@@ -105,7 +106,7 @@ pub fn sync_boss_bars(
     let view: &World = world;
     let bars: HashMap<Entity, Bar> = bosses
         .iter(view)
-        .map(|(boss, config, id, feet, health)| {
+        .map(|(boss, config, id, feet, health, seen_by)| {
             let bar = Bar {
                 actor: id.0,
                 name: if config.name.is_empty() {
@@ -116,7 +117,10 @@ pub fn sync_boss_bars(
                 health: (health.current / health.max.max(f32::MIN_POSITIVE)).clamp(0.0, 1.0),
                 viewers: players
                     .iter(view)
-                    .filter(|(_, eyes)| eyes.0.distance(feet.0) <= config.hud_range)
+                    .filter(|(player, eyes)| {
+                        eyes.0.distance(feet.0) <= config.hud_range
+                            && seen_by.viewers.contains(player)
+                    })
                     .map(|(player, _)| player)
                     .collect(),
             };

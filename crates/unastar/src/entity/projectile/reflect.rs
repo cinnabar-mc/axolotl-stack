@@ -78,6 +78,7 @@ pub fn struck_by_player(world: &mut World, player: Entity, projectile: Entity) -
         Rotation::with_head_yaw(yaw, pitch, 0.0),
         ProjectileFlight {
             owner: Some(player),
+            bounced_off: None,
             ..flight
         },
     ));
@@ -95,8 +96,9 @@ fn turned(velocity: DVec3, azimuth: f32, elevation: f32, scale: f32) -> DVec3 {
 
 /// `minecraft:reflect_projectiles`: `projectile`, which met `mob` at `at`,
 /// bounces off it instead of hitting it, if the mob names its type. Whether it
-/// did. That it is the mob's from then on, so that it can hit whoever shot it
-/// and not the mob again, is provisional.
+/// did. It stays its owner's, so a pearl still takes its thrower along and a
+/// kill is the shooter's, but from then on it can hit its owner too, and not the
+/// mob again. Provisional: what BDS makes of the owner is not measured.
 pub(super) fn bounce(world: &mut World, projectile: Entity, mob: Entity, at: DVec3) -> bool {
     let Some(config) = world.get::<ReflectConfig>(mob) else {
         return false;
@@ -140,7 +142,7 @@ pub(super) fn bounce(world: &mut World, projectile: Entity, mob: Entity, at: DVe
         Velocity(velocity),
         Rotation::with_head_yaw(yaw, pitch, 0.0),
         ProjectileFlight {
-            owner: Some(mob),
+            bounced_off: Some(mob),
             ..flight
         },
     ));

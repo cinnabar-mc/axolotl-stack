@@ -10,7 +10,7 @@ use glam::{DVec3, IVec3};
 use super::facets::{Arena, SURFACE, arena_of, block};
 use crate::entity::components::{ArmourInventory, GameMode, Health, Position, Rotation};
 use crate::entity::definition::properties::{ActorProperties, NamedPropertyValue};
-use crate::entity::mob::components::Home;
+use crate::entity::mob::components::{Home, HomeRange};
 use crate::entity::mob::state::{AttackTarget, Dead};
 use crate::entity::mob::*;
 use crate::entity::systems::BlockSource;
@@ -330,6 +330,32 @@ fn a_creaking_ends_with_its_heart_and_far_from_it() {
         .entity_mut(creaking)
         .insert(Position(DVec3::new(30.5, SURFACE, 30.5)));
     assert!(gone(&mut a, creaking, 5).is_some(), "42 blocks away");
+}
+
+/// `home`: a stroller keeps to its home's radius, but only while the block that
+/// makes it one (`home_block_list`) is there.
+#[test]
+fn a_mob_strolls_within_its_homes_radius_while_its_block_stands() {
+    for (home_block, held) in [("minecraft:grass_block", true), ("minecraft:stone", false)] {
+        let mut a = grove(8, GameMode::Creative, false);
+        let start = DVec3::new(0.5, SURFACE, 0.5);
+        let cow = a.adult("minecraft:cow", start);
+        let home = start - DVec3::Y * 0.5;
+        let state = block(home_block);
+        a.world().entity_mut(cow).insert((
+            Home(home),
+            HomeRange {
+                radius: 3.0,
+                blocks: Some([(state, state)].into()),
+                every_walk: false,
+            },
+        ));
+        let left = (0..6000).any(|_| {
+            a.ticks(1);
+            a.feet(cow).distance(home) > 5.0
+        });
+        assert_eq!(left, !held, "{home_block}: {}", a.feet(cow));
+    }
 }
 
 /// `home` is saved: a restored creaking is its heart's again, unless that has

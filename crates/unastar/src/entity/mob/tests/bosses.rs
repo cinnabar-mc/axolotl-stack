@@ -208,8 +208,8 @@ fn a_new_wither_grows_beyond_harm_and_bursts() {
     }
 }
 
-/// `boss`: a player within 55 blocks is sent the bar, its health as it
-/// changes, and its end as the player leaves or the boss goes.
+/// `boss`: a player within 55 blocks whose client has the boss is sent the bar,
+/// its health as it changes, and its end as the player leaves or the boss goes.
 #[test]
 fn players_in_range_see_the_boss_bar() {
     let bars = |a: &mut Arena| -> Vec<(BarEvent, String, f32)> {
@@ -257,6 +257,16 @@ fn players_in_range_see_the_boss_bar() {
         back.iter().map(|bar| bar.0).collect::<Vec<_>>(),
         [BarEvent::Add]
     );
+    // Three chunks off both ways their client is not sent the wither, only 47
+    // blocks away.
+    let corner = DVec3::new(15.5, SURFACE, 15.5);
+    for (at, told) in [(48.5, BarEvent::Remove), (20.5, BarEvent::Add)] {
+        a.world().entity_mut(wither).insert(Position(corner));
+        a.move_player(DVec3::new(at, SURFACE, at));
+        a.ticks(3);
+        let bars = bars(&mut a);
+        assert_eq!(bars.iter().map(|bar| bar.0).collect::<Vec<_>>(), [told]);
+    }
     a.world().despawn(wither);
     a.ticks(1);
     let gone = bars(&mut a);
@@ -329,8 +339,8 @@ fn a_wither_turns_on_whoever_hurt_it_most() {
     assert_eq!(combat::hurt_mob(a.world(), wither, blow), 0.0);
 }
 
-/// A hurt wither breaks the blocks around it a second later, obsidian too and
-/// unbreakable ones not; `mobGriefing` stops it, and one that is not hurt breaks
+/// A hurt wither breaks the blocks around it a second later, obsidian too,
+/// unbreakable ones and those that keep players from building not; `mobGriefing` stops it, and one that is not hurt breaks
 /// nothing.
 #[test]
 fn a_hurt_wither_breaks_out_of_the_blocks_around_it() {
@@ -339,6 +349,9 @@ fn a_hurt_wither_breaks_out_of_the_blocks_around_it() {
         (IVec3::new(-1, 66, 1), "minecraft:obsidian"),
         (IVec3::new(0, 65, 1), "minecraft:bedrock"),
         (IVec3::new(1, 65, 1), "minecraft:reinforced_deepslate"),
+        (IVec3::new(-1, 65, -1), "minecraft:allow"),
+        (IVec3::new(0, 65, -1), "minecraft:deny"),
+        (IVec3::new(1, 65, -1), "minecraft:border_block"),
         (IVec3::new(3, 64, 0), "minecraft:stone"),
     ];
     for (griefing, hurt) in [(true, true), (false, true), (true, false)] {
@@ -502,7 +515,7 @@ fn a_breeze_leaps_around_a_player() {
 }
 
 /// `reflect_projectiles` and `damage_sensor`: an arrow bounces off a breeze at
-/// half its speed, the breeze's now, and hurts it no more than any other
+/// half its speed, still its shooter's, and hurts it no more than any other
 /// projectile does; a wind charge does hurt it.
 #[test]
 fn arrows_bounce_off_a_breeze_and_wind_charges_hurt_it() {
@@ -521,7 +534,9 @@ fn arrows_bounce_off_a_breeze_and_wind_charges_hurt_it() {
     let arrow = shoot(&mut a, "minecraft:arrow");
     let bounced = (0..10).any(|_| {
         a.ticks(1);
-        a.world().get::<ProjectileFlight>(arrow).unwrap().owner == Some(breeze)
+        let flight = *a.world().get::<ProjectileFlight>(arrow).unwrap();
+        assert_eq!(flight.owner, Some(cow));
+        flight.bounced_off == Some(breeze)
     });
     assert!(bounced, "the arrow flew on");
     let velocity = a.world().get::<Velocity>(arrow).unwrap().0;
@@ -537,6 +552,47 @@ fn arrows_bounce_off_a_breeze_and_wind_charges_hurt_it() {
     }
     assert!(a.world().get_entity(charge).is_err(), "it burst");
     assert_eq!(health(&mut a, breeze).current, 9_999.0);
+}
+
+/// A projectile that bounced off a breeze stays its shooter's: a pearl takes its
+/// thrower to where it lands. It can hit its shooter now, as no other can.
+#[test]
+fn a_bounced_projectile_is_still_its_shooters_and_can_hit_them() {
+    let mut a = quiet(13, Difficulty::Normal, GameMode::Creative);
+    let breeze = dummy(&mut a, BREEZE, GROUND);
+    let player = a.player;
+    let world = a.world();
+    let from = GROUND + DVec3::new(4.0, 1.0, 0.0);
+    let pearl = "minecraft:ender_pearl";
+    let pearl = spawn_mob(world, pearl, from, 0.0, SpawnCause::Spawned).unwrap();
+    world.entity_mut(pearl).insert(Velocity(DVec3::NEG_X * 1.6));
+    world.get_mut::<ProjectileFlight>(pearl).unwrap().owner = Some(player);
+    let mut bounced = false;
+    let landed = (0..100).any(|_| {
+        a.ticks(1);
+        let flight = a.world().get::<ProjectileFlight>(pearl);
+        bounced |= flight.is_some_and(|flight| flight.bounced_off == Some(breeze));
+        flight.is_none()
+    });
+    assert!(bounced && landed, "bounced {bounced}, landed {landed}");
+    let feet = a.feet(player) - DVec3::Y * crate::entity::PLAYER_EYE_HEIGHT;
+    // They stood 17 blocks away.
+    assert!(feet.distance(GROUND) < 12.0 && feet.x > 1.0, "{feet}");
+
+    let cow = dummy(&mut a, COW, GROUND + DVec3::Z * 8.0);
+    for bounced_off in [None, Some(breeze)] {
+        let world = a.world();
+        let from = GROUND + DVec3::new(4.0, 1.0, 8.0);
+        let arrow = "minecraft:arrow";
+        let arrow = spawn_mob(world, arrow, from, 0.0, SpawnCause::Spawned).unwrap();
+        world.entity_mut(arrow).insert(Velocity(DVec3::NEG_X * 1.6));
+        let mut flight = world.get_mut::<ProjectileFlight>(arrow).unwrap();
+        flight.owner = Some(cow);
+        flight.bounced_off = bounced_off;
+        a.ticks(10);
+        let hurt = health(&mut a, cow).current < 10_000.0;
+        assert_eq!(hurt, bounced_off.is_some());
+    }
 }
 
 fn head_off(a: &mut Arena, mob: Entity, yaw: f32) -> f32 {

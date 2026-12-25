@@ -528,6 +528,7 @@ fn spawn_unattached(
             crate::entity::components::Projectile,
             crate::entity::projectile::ProjectileFlight {
                 owner: None,
+                bounced_off: None,
                 launched_tick,
                 critical: false,
             },

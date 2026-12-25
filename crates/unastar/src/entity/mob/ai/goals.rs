@@ -45,6 +45,7 @@ use crate::entity::mob::life::pets::sits_out_breeding;
 use crate::entity::mob::state::{InLove, LastHurt, MateRequest};
 use crate::entity::mob::{MobArchetype, MobKind};
 use crate::entity::navigation::{NavigationScratch, WalkMovement, WalkNavigation, WalkWaypoint};
+use crate::entity::systems::BlockSource;
 use crate::registry::block::LiquidKind;
 use crate::registry::collision::Aabb;
 
@@ -906,8 +907,18 @@ impl<'a> GoalContext<'a> {
         let (Some(home), Some(range)) = (self.config::<Home>(), self.config::<HomeRange>()) else {
             return true;
         };
+        // Without the block that makes it one, there is no home to keep to.
+        let homeless = range.blocks.as_ref().is_some_and(|blocks| {
+            let state = self.world.block_at(home.0.floor().as_ivec3());
+            state.is_some_and(|state| {
+                !blocks
+                    .iter()
+                    .any(|&(first, last)| (first..=last).contains(&state))
+            })
+        });
         let far = goal.distance(home.0);
-        (any_walk && !range.every_walk)
+        homeless
+            || (any_walk && !range.every_walk)
             || far <= range.radius
             || far < self.body.feet.distance(home.0)
     }
