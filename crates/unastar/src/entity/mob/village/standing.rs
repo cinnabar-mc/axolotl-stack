@@ -46,7 +46,8 @@ const BEST: i32 = 10;
 const HIGHEST_SAVED: i32 = 30;
 /// Ticks after which a bad and a good standing fade by one.
 const FADES: [u64; 2] = [12_000, 120_000];
-/// BDS looks whether they are due this often.
+/// How often it is looked whether they are due. Provisional: BDS 1.26.51 moved them on
+/// some 25 ticks after it had loaded the village, to a multiple of this.
 const FADE_LOOK_TICKS: u64 = 30;
 /// At this standing and below, golems attack.
 pub const HOSTILE: i32 = -15;
@@ -64,8 +65,9 @@ const HURT_CHILD: i32 = -3;
 const KILLED_VILLAGER: i32 = -2;
 const KILLED_GOLEM: i32 = -10;
 /// What a player gains when a villager reaches its second, third, fourth and
-/// fifth tier by their trades.
-const NEW_TIER: [i32; 4] = [2, 3, 4, 4];
+/// fifth tier by their trades. The first is BDS 1.26.51's
+/// (`measured/technical/village_native.json`), the others are not measured.
+const NEW_TIER: [i32; 4] = [1, 3, 4, 4];
 
 /// A player as a record names it: by the UUID this server knows players by, by the
 /// unique id BDS does, or by both.

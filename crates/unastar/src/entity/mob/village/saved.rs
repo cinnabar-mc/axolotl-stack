@@ -9,8 +9,8 @@
 //! | `POI` | what each villager (`VillagerID`) claims, in three `instances`: bed, bell, job site. One it lacks is `Skip` 1 and nothing more. A bell's `OwnerCount` is how many claim it |
 //!
 //! The fields and their values are those of the villages BDS 1.26.51 saved
-//! (`measured/technical/village_records.json`, `village_world.json`: with the types of the
-//! tags). A record of BDS is changed field by field, each keeping the type it had, and
+//! (`measured/technical/village_records.json`, `village_native.json` and
+//! `village_world.json`: with the types of the tags). A record of BDS is changed field by field, each keeping the type it had, and
 //! what is not known here stays in it.
 //!
 //! Every dweller names its village too, by the id in the keys, in `DwellingUniqueID` of
@@ -29,7 +29,8 @@
 //! are loaded without it ([`drop_missing`]).
 //!
 //! Provisional: `PDTick` is 0, as in a village BDS has not loaded from disk, where it is
-//! some 1,200 ticks ahead; and what is heard at a job site.
+//! some 1,200 ticks ahead; and the weights of the farmer's, librarian's, leatherworker's
+//! and weaponsmith's job sites.
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
@@ -65,7 +66,7 @@ pub const NOWHERE: &str = "00000000-0000-0000-0000-000000000000";
 /// How far a dweller may have walked since its place was noted, sideways: the look
 /// before was some 100 ticks ago.
 const STRAYED: i32 = 16;
-/// A job site as BDS saves the fletcher's.
+/// A job site as BDS saves those of nine trades.
 const SITE_RADIUS: f32 = 2.0;
 const SITE_WEIGHT: i64 = 5;
 const BED_RADIUS: f32 = 0.75;
@@ -206,7 +207,7 @@ fn instance(at: IVec3, place: Place<'_>) -> Tag {
     let (kind, capacity, radius, weight) = match place {
         Place::Bed => (0, 1, BED_RADIUS, 1),
         Place::Bell => (1, BELL_CAPACITY, BELL_RADIUS, 1),
-        Place::Site(_) => (2, 1, SITE_RADIUS, SITE_WEIGHT),
+        Place::Site(trade) => (2, 1, SITE_RADIUS, trade.weight),
     };
     Tag::Compound(compound([
         ("Capacity", Tag::Long(capacity)),
@@ -232,6 +233,17 @@ pub struct Trade {
     pub name: &'static str,
     pub event: String,
     pub sound: &'static str,
+    pub weight: i64,
+}
+
+/// How much BDS weighs the job site of a trade against others; 5 for those not seen.
+pub fn weight_of(trade: &str) -> i64 {
+    match trade {
+        "cleric" => 8,
+        "cartographer" => 6,
+        "fisherman" | "mason" | "shepherd" => 3,
+        _ => SITE_WEIGHT,
+    }
 }
 
 /// A dweller that looked around.
@@ -526,7 +538,11 @@ impl Saved {
 
     /// When its standings fade next.
     fn fades(&self) -> Option<Fades> {
-        let at = |name| u64::try_from(whole(self.parts[0].get(name))?).ok();
+        // 0 while the village has nobody yet.
+        let at = |name| {
+            let tick = u64::try_from(whole(self.parts[0].get(name))?).ok()?;
+            (tick > 0).then_some(tick)
+        };
         Some(Fades([at("BDTime")?, at("GDTime")?]))
     }
 
@@ -620,6 +636,11 @@ impl SavedVillages {
                 claims: saved.claims(id),
                 worked: saved.worked(id),
             })
+    }
+
+    /// The village whose records name `id`.
+    pub fn of(&self, id: i64) -> Option<&str> {
+        self.dwellers.get(&id).map(|village| &**village)
     }
 
     /// The village a dweller names by its id (`DwellingUniqueID`), which does not name it.

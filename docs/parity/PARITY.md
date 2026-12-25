@@ -2346,6 +2346,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a vanilla item without a pack document cannot be replaced: `platform.addons`
 - a view cuts its corners off at its radius and a quarter chunks more: BDS sends 153 to 161 columns at radius 6 and 237 to 257 at 8, differently in each session, and 113 in one at 5, here always 157, 257 and 109: `world.chunk_ticking`
 - a village lives with a player within 136 blocks (villagers take jobs): BDS's took one with a player 128 blocks away and none with one 144 away: `mobs.villages`
+- a villager that was infected and cured is a newcomer again, and brings each known player 5: `mobs.villages`
 - a visitor has none of the six member abilities: `player.abilities_permissions`
 - a visitor picks items up, hatches chicks from the eggs it throws and gets experience from bottles, but its water puts out no fire: `player.abilities_permissions`
 - a wait of 100 to 600 ticks before Lure (the four captured waits with Lure III, 80 and three times 20 ticks, fit it better than 100 to 900): `player.fishing`
@@ -2503,6 +2504,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - the golem rule and what golems and trades do to a standing, as in docs/research/mob-runtime-constants.md: `mobs.villages`
 - the hook is removed more than 32 blocks from its owner and 1,200 ticks after it stuck in a block: `player.fishing`
 - the hook stays out while its owner sleeps: `player.fishing`
+- the job sites of farmers, librarians, leatherworkers and weaponsmiths weigh 5 in the saved village: `mobs.villages`
 - the legacy numbers of new blocks (from 10,000, in the order of their names) and of their items; how states, traits, light, friction and names stand in a definition: `platform.addons`
 - the lift of a catch is measured at one distance (3.4 blocks): `player.fishing`
 - the map recipes of the cartography table (UUIDs and what each makes: public reference): an empty map copies, paper zooms out, a glass pane locks, a compass marks players: `crafting.stonecutter_loom_cartography`
@@ -2524,8 +2526,9 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - the spline instruction repeats the whole spline beside its name, with type 0 for catmullrom and 1 for linear: `interface.camera`
 - the state of loose actors that no BDS record shows is saved under tags of ours: PickupDelay and ThrowDelay (item), FallStart and FallDamage (falling block), FlightTicks, StuckTicks, Critical, enchantPiercing, Item, EyeGoal, Fireworks and ThrownInRun (projectiles): `world.persistence`
 - the statuses of refused trades, but for an offer that is used up and two trades by one click: `crafting.trading`
+- the third, fourth and fifth tier a player brings a villager to give 3, 4 and 4: `mobs.villages`
 - the tridents' enchantments act with the numbers of minecraft:trident/throwable: `crafting.enchantments`
-- the villager tags HasResupplied, Riches and NearbyCuredDiscount are written as of one nothing happened to; IsInRaid and ReactToBell are set while its village is raided and while it hides from a bell: `mobs.villages`
+- the villager tags Riches and NearbyCuredDiscount are written as they were read, or as 0; IsInRaid and ReactToBell are set while its village is raided and while it hides from a bell: `mobs.villages`
 - the walk to the holder ranks after priority 1 (panic), ends 2 blocks from the holder and searches a path every 10 ticks, up to every 160 while it finds none: `mobs.leads`
 - the wither appears 0.55 over the foot's bottom: `mobs.wither_summoning`
 - the wither's boss bar is the ender dragon's but for its name (protocol BossEventPacket): `interface.titles_hud`
@@ -2558,6 +2561,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - where villages overlap a claimed bed counts for its owner's, a free one for the village with the nearer middle: `mobs.villages`
 - whether BDS stops a client that goes on sending more than 20 inputs a second is not measured: unastar plays 20 a second, and up to 100 at once after a silence: `player.movement`
 - whether BDS stops passing on the actions of a client that repeats them, and at what rate, is not measured: `interface.chat`
+- whether standings fade is looked at every 30 ticks: `mobs.villages`
 - which blocks take the biome colour of grass, leaves and water; a log shows its planks from above and its bark lying down: `player.maps`
 - which crystals count for a side of the exit portal: a box around the middle of each side (Java Edition): `mobs.end_fight`
 - which event has which frequency (Minecraft Wiki): `mobs.game_events`

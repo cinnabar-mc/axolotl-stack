@@ -264,16 +264,25 @@ fn a_newcomer_speaks_for_the_players_a_village_knows() {
     assert_eq!(standing(&mut a, id), 10, "it thinks no better of anyone");
 }
 
-/// The people of a world of ours that BDS 1.26.51 opened and saved: each is loaded with
+/// The people of a village BDS 1.26.51 founded, and those of a world of ours that it
+/// opened and saved: each is loaded with
 /// its places, its village, its trade and when it last worked, and is saved with every
 /// tag of its village and trade that BDS writes, in the same types.
 #[test]
 fn the_people_bds_saved_come_back() {
+    let native =
+        include_str!("../../../../../unastar-data/data/measured/technical/village_native.json");
+    let taken_over =
+        include_str!("../../../../../unastar-data/data/measured/technical/village_world.json");
+    come_back(native, 11, [10, 0, 1], true);
+    come_back(taken_over, 13, [10, 1, 11], false);
+}
+
+/// Loads the `people` of a recording, whose first village has so many villagers, golems
+/// and players it knows.
+fn come_back(recording: &str, count: usize, first: [usize; 3], native: bool) {
     use crate::entity::mob::persistence::bds_zombie::nbt;
-    let recording: serde_json::Value = serde_json::from_str(include_str!(
-        "../../../../../unastar-data/data/measured/technical/village_world.json"
-    ))
-    .unwrap();
+    let recording: serde_json::Value = serde_json::from_str(recording).unwrap();
     // `nbt` reads a bare text; the fixture names every type.
     fn bare(value: &serde_json::Value) -> serde_json::Value {
         use serde_json::Value;
@@ -287,6 +296,17 @@ fn the_people_bds_saved_come_back() {
             },
             Value::Array(items) => items.iter().map(bare).collect(),
             other => other.clone(),
+        }
+    }
+    // The block of a block item follows from its name here.
+    fn without_blocks(tag: &mut NBTTag) {
+        match tag {
+            NBTTag::Compound(fields) => {
+                fields.0.remove("Block");
+                fields.0.values_mut().for_each(without_blocks);
+            }
+            NBTTag::List(items) => items.0.iter_mut().for_each(without_blocks),
+            _ => {}
         }
     }
     let bytes = |value: &serde_json::Value| {
@@ -307,7 +327,7 @@ fn the_people_bds_saved_come_back() {
     let known = saved::read(&records).remove(&Dimension::Overworld).unwrap();
     a.world().insert_resource(known);
     let people = recording["people"].as_array().unwrap();
-    assert_eq!(people.len(), 13);
+    assert_eq!(people.len(), count);
     let mut home = std::collections::HashMap::new();
     for person in people {
         let (record, bds) = (bytes(person), decode(&bytes(person)));
@@ -326,7 +346,8 @@ fn the_people_bds_saved_come_back() {
                 .map(|trades| trades.offers.len());
             assert_eq!(trades.is_some(), bds.contains_key("Offers"));
             assert_eq!(claims(&mut a, mob).job.is_some(), trades.is_some());
-            assert_eq!(a.world().get::<LastWorked>(mob).is_some(), trades.is_some());
+            let worked = a.world().get::<LastWorked>(mob).is_some();
+            assert_eq!(worked, bds.contains_key("HasResupplied"));
         }
         let ours = decode(&encode_for_tests(a.world(), mob));
         for (name, theirs) in &bds {
@@ -341,24 +362,29 @@ fn the_people_bds_saved_come_back() {
                 .unwrap_or_else(|| panic!("{name} is missing"));
             let kind = std::mem::discriminant::<NBTTag>;
             assert_eq!(kind(saved), kind(theirs), "{name}");
-            // It has joined a village, and what is not kept.
-            if !["RewardPlayersOnFirstFounding", "HasResupplied", "Offers"].contains(&name.as_str())
-                && (villager || name != "DwellingUniqueID")
-            {
-                assert_eq!(saved, theirs, "{name}");
+            // Those of this world had not been given ours: it has joined a village.
+            if name == "RewardPlayersOnFirstFounding" && !native {
+                continue;
             }
+            let mut theirs = theirs.clone();
+            if name == "Offers" {
+                without_blocks(&mut theirs);
+            }
+            assert_eq!(*saved, theirs, "{name}");
         }
     }
-    assert_eq!(home.len(), 2);
-    let village = home["2c945257-c7b8-4b61-ae6a-5b893ba00dd1"];
-    let village = a.world().resource::<Villages>().get(village).unwrap();
+    assert_eq!(home.len(), villages.len());
+    let (key, parts) = villages.iter().next().unwrap();
+    let id = home[key.rsplit_once('_').unwrap().1];
+    let village = a.world().resource::<Villages>().get(id).unwrap();
     let bounds = village.bounds();
-    assert_eq!((bounds.min.x, bounds.max.x), (-39, 25));
-    assert_eq!(village.villagers().len(), 10);
-    assert_eq!(
-        (village.defenders().len(), village.standings.iter().count()),
-        (1, 11)
-    );
+    let corner = |axis: &str| parts["INFO"][axis]["Int"].as_i64().unwrap() as i32;
+    let min = IVec3::new(corner("X0"), corner("Y0"), corner("Z0"));
+    let max = IVec3::new(corner("X1"), corner("Y1"), corner("Z1"));
+    assert_eq!((bounds.min, bounds.max), (min, max));
+    let known = village.standings.iter().count();
+    let people = [village.villagers().len(), village.defenders().len(), known];
+    assert_eq!(people, first);
 }
 
 /// A villager BDS saved has none of our tags: its bed, its job site, its village and
@@ -504,6 +530,56 @@ fn the_dead_do_not_count_for_ever() {
         a.ticks(2);
         assert!(saved::save(a.world()).unwrap().is_empty());
     }
+}
+
+/// A village stays as large as it was saved whoever of it is loaded first, over any
+/// number of starts, and its golem names it though it unloads after it.
+#[test]
+fn a_village_does_not_grow_with_restarts() {
+    let mut a = village(65, WORK);
+    let beds = [BED, BED + IVec3::X * 12, BED - IVec3::X * 8];
+    let mut people = Vec::new();
+    for (bed, x) in beds.into_iter().zip([-3.0, 7.0, -11.0]) {
+        put_bed(&mut a, bed);
+        let mob = villager(&mut a, UNSKILLED, GROUND + DVec3::X * x);
+        look(&mut a, mob);
+        assert_eq!(claims(&mut a, mob).bed, Some(bed));
+        people.push(mob);
+    }
+    let bounds = |a: &mut Arena, mob: Entity| {
+        let id = village_of(a, mob).unwrap();
+        a.world().resource::<Villages>().get(id).unwrap().bounds()
+    };
+    let first = bounds(&mut a, people[0]);
+    for _ in 0..3 {
+        let records = saved::save(a.world()).unwrap();
+        let bytes: Vec<Vec<u8>> = people
+            .iter()
+            .map(|mob| encode_for_tests(a.world(), *mob))
+            .collect();
+        for mob in people.drain(..) {
+            a.world().despawn(mob);
+        }
+        a.ticks(2);
+        let known = saved::read(&records).remove(&Dimension::Overworld).unwrap();
+        a.world().insert_resource(known);
+        // The one that came last founds it again.
+        for record in bytes.iter().rev() {
+            let mob = restore_mob(a.world(), record).unwrap();
+            assert_eq!(bounds(&mut a, mob), first);
+            people.push(mob);
+        }
+    }
+    let golem = summon(&mut a, GOLEM, FROM_VILLAGE, GROUND + DVec3::Z * 6.0, 0.0);
+    a.world().entity_mut(golem).insert(NextLook(0));
+    a.ticks(2);
+    let named = |a: &mut Arena| {
+        let record = decode(&encode_for_tests(a.world(), golem));
+        record["DwellingUniqueID"].clone()
+    };
+    let village = named(&mut a);
+    a.world().insert_resource(Villages::default());
+    assert_eq!(named(&mut a), village);
 }
 
 /// A cow that a village's records name is no villager for it.

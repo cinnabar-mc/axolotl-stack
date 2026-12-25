@@ -103,6 +103,7 @@ fn a_village_is_saved_as_bds_saves_it() {
                     name: "fletcher",
                     event: "minecraft:become_fletcher".into(),
                     sound: "block.fletching_table.use",
+                    weight: weight_of("fletcher"),
                 });
                 trades += usize::from(trade.is_some());
                 let look = Look {
@@ -157,17 +158,30 @@ fn exact(value: &Value) -> Tag {
     }
 }
 
-/// Two villages with a trade at every job site, a bell, a golem and a cat, as BDS
-/// 1.26.51 saved them: the same people doing the same are saved to the same tags, types
-/// and all.
+/// A village with nine trades, a bell and a cat that BDS 1.26.51 founded, and two of
+/// ours with ten trades, a golem and a cat that it took over: the same people doing the
+/// same are saved to the same tags, types and all.
 #[test]
 fn a_whole_village_is_saved_as_bds_saves_it() {
-    let recording: Value = serde_json::from_str(include_str!(
+    let measured = |text: &str| serde_json::from_str::<Value>(text).unwrap();
+    let native = measured(include_str!(
+        "../../../../../../unastar-data/data/measured/technical/village_native.json"
+    ));
+    let taken_over = measured(include_str!(
         "../../../../../../unastar-data/data/measured/technical/village_world.json"
-    ))
-    .unwrap();
-    let villages = recording["villages"].as_object().unwrap();
-    assert_eq!(villages.len(), 2);
+    ));
+    let villages = |recording: &Value| recording["villages"].as_object().unwrap().clone();
+    assert_eq!(saves_the_same(&villages(&native), true), (9, 10, 1));
+    assert_eq!(saves_the_same(&villages(&taken_over), false), (10, 10, 2));
+}
+
+/// How many job sites, bells and golems and cats there are in `villages`, each of which
+/// is saved again as it is there. The weights of job sites are ours if BDS took none
+/// itself.
+fn saves_the_same(
+    villages: &serde_json::Map<String, Value>,
+    native: bool,
+) -> (usize, usize, usize) {
     let (mut sites, mut bells, mut others) = (0, 0, 0);
     for (key, theirs) in villages {
         let raw: Vec<RawRecord> = PARTS
@@ -199,6 +213,11 @@ fn a_whole_village_is_saved_as_bds_saves_it() {
                     name: Box::leak(text("Name").into_boxed_str()),
                     event: text("InitEvent"),
                     sound: Box::leak(text("SoundEvent").into_boxed_str()),
+                    weight: if native {
+                        weight_of(&text("Name"))
+                    } else {
+                        SITE_WEIGHT
+                    },
                 });
                 sites += usize::from(trade.is_some());
                 bells += usize::from(claims.bell.is_some());
@@ -234,7 +253,7 @@ fn a_whole_village_is_saved_as_bds_saves_it() {
             assert_eq!(ours, theirs, "{part} of {key}");
         }
     }
-    assert_eq!((sites, bells, others), (10, 10, 2));
+    (sites, bells, others)
 }
 
 /// What BDS wrote stays byte for byte until something changes, and then only that

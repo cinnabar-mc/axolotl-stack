@@ -39,7 +39,7 @@ use super::{Settled, home, saved};
 use crate::ecs::resources::TickCounter;
 use crate::entity::components::Position;
 use crate::entity::mob::components::village::{DwellerConfig, DwellerRole};
-use crate::entity::mob::persistence::ActorDecodeError;
+use crate::entity::mob::persistence::{ActorDecodeError, MobUniqueId};
 use crate::entity::mob::raid::Raids;
 
 const BED: &str = "UnastarBed";
@@ -92,6 +92,11 @@ fn dwelling(world: &World, mob: Entity) -> Vec<(&'static str, NBTTag)> {
     let home = world.get::<Member>(mob).map(|member| member.village);
     let villages = world.get_resource::<Villages>();
     let record = home.and_then(|home| villages?.get(home)?.record.as_deref());
+    // Its village may have ended with the last chunk of those that claim a place there.
+    let record = record.or_else(|| {
+        let id = world.get::<MobUniqueId>(mob)?;
+        world.get_resource::<SavedVillages>()?.of(id.0)
+    });
     let mut out = vec![(DWELLING, text(record.map_or(NOWHERE, id_of)))];
     if config.role != DwellerRole::Inhabitant {
         out.push((FIRST_VILLAGE, flag(true)));

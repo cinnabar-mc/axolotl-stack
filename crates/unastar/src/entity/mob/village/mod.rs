@@ -364,6 +364,7 @@ fn trade_at(world: &World, job: IVec3) -> Option<Trade> {
         name,
         event: event_of(name),
         sound: work_sound(name).unwrap_or("undefined"),
+        weight: saved::weight_of(name),
     })
 }
 

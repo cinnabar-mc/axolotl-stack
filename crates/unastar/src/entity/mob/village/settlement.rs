@@ -541,7 +541,10 @@ impl Villages {
         }
         village.record = Some(record.clone());
         village.fades = fades.or(village.fades);
-        let whole = bounds.map(|bounds| bounds.union(village.bounds));
+        // Not with the room around the bed that founded it again: that is another one
+        // every time, and the village would grow with each start.
+        let places = village.places.iter().copied();
+        let whole = bounds.map(|bounds| places.fold(bounds, Bounds::including));
         if let Some(whole) = whole.filter(|whole| whole.plausible()) {
             village.bounds = whole;
         }
