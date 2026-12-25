@@ -1,6 +1,6 @@
 //! What players do with leads (the leads themselves are `mob::leash`).
 //!
-//! On a mob within reach, the first that applies:
+//! On a mob, the first that applies:
 //!
 //! 1. sneaking while leading other mobs: they are tied to this one, when it
 //!    has `minecraft:leashable_to`;
@@ -54,9 +54,6 @@ pub(super) fn interact(
     target: Entity,
     held: Option<&ItemStack>,
 ) -> bool {
-    if !within_reach(world, player, target) {
-        return false;
-    }
     let sneaking = world
         .get::<PlayerState>(player)
         .is_some_and(|state| state.sneaking);
@@ -81,13 +78,16 @@ pub(super) fn interact(
 
 /// A lead used on `target`: whether the player leads it now.
 fn use_lead(world: &mut World, player: Entity, target: Entity, taken: bool) -> bool {
-    let Some(config) = world.get::<LeashableConfig>(target) else {
-        return false;
-    };
-    if taken && !config.can_be_stolen {
+    if leash::lead_rules(world, target, player).is_none() {
         return false;
     }
     if taken {
+        if !world
+            .get::<LeashableConfig>(target)
+            .is_some_and(|config| config.can_be_stolen)
+        {
+            return false;
+        }
         // The lead it was on drops.
         release(world, target, None);
     }

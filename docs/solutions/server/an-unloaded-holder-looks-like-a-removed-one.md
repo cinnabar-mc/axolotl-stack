@@ -22,10 +22,14 @@ every chunk it could be in is loaded, *with* its stored actors restored (`Pendin
 nobody has the id. One path then covers reloads, unloads and removals.
 
 A holder that is never stored (a player) must not wait: nothing will ever come back under its id. Saving the
-player's id anyway is useful: the record loads, finds nobody, and the lead drops instead of vanishing.
+player's id anyway is useful: the record loads, finds nobody, and the lead drops instead of vanishing. Keep
+that id in the relation too, from the moment of tying: the last save of a stopping server runs after its
+players were despawned and before another tick, so asking the player's entity for it then gives 0.
 
 Test it with the holder's chunk taken out of the `ChunkManager`; a test world with everything loaded only
-shows the "gone" half.
+shows the "gone" half. The holders are looked for at multiples of 20 ticks, and the tick a test starts at
+depends on how long its world took to load: tick until the lead is off, never a fixed number of ticks, or the
+player picks the dropped lead up in some runs.
 
 ## Where it lives
 - `crates/unastar/src/entity/mob/leash/mod.rs`: `find_holders`, `surroundings_loaded`

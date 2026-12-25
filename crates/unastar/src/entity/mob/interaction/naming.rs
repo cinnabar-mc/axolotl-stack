@@ -8,8 +8,12 @@
 //! its arm swings. One tag is used up outside creative. A tag without a name
 //! does nothing at all.
 //!
-//! A named mob never despawns naturally (every successful interaction makes
-//! its mob persistent), and the name is saved with it (`CustomName`).
+//! A named mob never despawns naturally, however it got its name
+//! (provisional), and the name is saved with it (`CustomName`).
+//!
+//! Names are kept as they come, format and control codes included: the anvil
+//! takes any character and bounds a client's name to 30 of them
+//! (`stations::anvil`), and signs and books take any character too.
 
 use bevy_ecs::prelude::*;
 use bevy_ecs::world::EntityWorldMut;
@@ -17,11 +21,12 @@ use jolyne::valentine::types::EnumsMinecraftEventingInteractionType;
 use jolyne::valentine::{actor_data_i_ds as ids, actor_flags};
 
 use super::fire_self_event;
-use super::interact::{swing_arm, use_held_item, within_reach};
+use super::interact::{swing_arm, use_held_item};
 use super::leash::interaction_event;
 use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::mob::ai::set_flag;
 use crate::entity::mob::components::NameableConfig;
+use crate::entity::mob::state::Persistent;
 use crate::item::ItemStack;
 use crate::item::enchant::custom_name;
 
@@ -32,7 +37,8 @@ pub const NAME_TAG: &str = "minecraft:name_tag";
 #[derive(Component, Debug, Clone, PartialEq, Eq)]
 pub struct CustomName(pub String);
 
-/// Name the mob `name` and show it. An empty name changes nothing.
+/// Name the mob `name`, show it and keep the mob from despawning. An empty
+/// name changes nothing.
 pub fn set_custom_name(mob: &mut EntityWorldMut<'_>, name: &str) {
     if name.is_empty() {
         return;
@@ -41,7 +47,7 @@ pub fn set_custom_name(mob: &mut EntityWorldMut<'_>, name: &str) {
         metadata.set_string(ids::NAME, name.to_owned());
     }
     set_flag(mob, actor_flags::CAN_SHOW_NAME, true);
-    mob.insert(CustomName(name.to_owned()));
+    mob.insert((CustomName(name.to_owned()), Persistent));
 }
 
 /// A name tag used on `target`: whether it named the mob.
@@ -51,7 +57,7 @@ pub(super) fn apply_name_tag(
     target: Entity,
     held: &ItemStack,
 ) -> bool {
-    if held.item_id() != NAME_TAG || !within_reach(world, player, target) {
+    if held.item_id() != NAME_TAG {
         return false;
     }
     let Some(name) = custom_name(held).filter(|name| !name.is_empty()) else {

@@ -5,8 +5,9 @@
 //! `MobKind`: it stands still in the middle of its fence a quarter block up,
 //! has no attributes and sends only its `AddActor` ([`sync_knot_viewers`])
 //! and `RemoveActor`. Its actor data is the BDS 1.26.51 capture
-//! `operator/summons/leash_knot.bin`. A fence has one knot at most
-//! ([`LeashKnots`]).
+//! `operator/summons/leash_knot.bin`. Players make one knot per fence;
+//! `/summon` and saved worlds can put more on a block, and all of them are
+//! used, hit and broken like the first ([`LeashKnots`]).
 //!
 //! A knot goes when its fence does ([`break_with_fence`]), or when a player
 //! uses or hits it (`mob::interaction::leash`). Every lead it holds then
@@ -52,9 +53,9 @@ pub struct LeashKnot {
     pub block: IVec3,
 }
 
-/// The loaded knots by the block they are on.
+/// The loaded knots by the block they are on, the oldest first.
 #[derive(Resource, Debug, Default)]
-pub struct LeashKnots(HashMap<IVec3, Entity>);
+pub struct LeashKnots(HashMap<IVec3, Vec<Entity>>);
 
 fn knot_inserted(mut world: DeferredWorld<'_>, context: HookContext) {
     let Some(block) = world
@@ -64,7 +65,7 @@ fn knot_inserted(mut world: DeferredWorld<'_>, context: HookContext) {
         return;
     };
     if let Some(mut knots) = world.get_resource_mut::<LeashKnots>() {
-        knots.0.entry(block).or_insert(context.entity);
+        knots.0.entry(block).or_default().push(context.entity);
     }
 }
 
@@ -76,9 +77,12 @@ fn knot_replaced(mut world: DeferredWorld<'_>, context: HookContext) {
         return;
     };
     if let Some(mut knots) = world.get_resource_mut::<LeashKnots>()
-        && knots.0.get(&block) == Some(&context.entity)
+        && let Some(on_block) = knots.0.get_mut(&block)
     {
-        knots.0.remove(&block);
+        on_block.retain(|&knot| knot != context.entity);
+        if on_block.is_empty() {
+            knots.0.remove(&block);
+        }
     }
 }
 
@@ -89,9 +93,10 @@ pub fn is_fence(registry: &BlockRegistry, state: u32) -> bool {
         .is_some_and(|entry| matches!(connectable(entry), Some(Connectable::Fence { .. })))
 }
 
-/// The knot on `block`.
+/// The knot on `block` that a click on the fence ties mobs to.
 pub fn at(world: &World, block: IVec3) -> Option<Entity> {
-    world.get_resource::<LeashKnots>()?.0.get(&block).copied()
+    let knots = world.get_resource::<LeashKnots>()?;
+    knots.0.get(&block)?.first().copied()
 }
 
 /// The knot viewers know by `runtime_id`.
@@ -100,6 +105,7 @@ pub fn by_runtime_id(world: &World, runtime_id: u64) -> Option<Entity> {
         .get_resource::<LeashKnots>()?
         .0
         .values()
+        .flatten()
         .copied()
         .find(|&knot| {
             world
@@ -151,8 +157,8 @@ pub fn break_knot(world: &mut World, knot: Entity) {
     }
 }
 
-/// Observer: a knot whose fence became another kind of block breaks, in the
-/// tick of the change as on BDS 1.26.51.
+/// Observer: the knots of a fence that became another kind of block break,
+/// in the tick of the change as on BDS 1.26.51.
 pub fn break_with_fence(
     changed: On<BlockChanged>,
     knots: Option<Res<LeashKnots>>,
@@ -163,10 +169,12 @@ pub fn break_with_fence(
         return;
     };
     let event = changed.event();
-    if let Some(&knot) = knots.0.get(&event.block_pos)
+    if let Some(on_block) = knots.0.get(&event.block_pos)
         && !is_fence(&blocks.0, event.new_block)
     {
-        commands.queue(move |world: &mut World| break_knot(world, knot));
+        for &knot in on_block {
+            commands.queue(move |world: &mut World| break_knot(world, knot));
+        }
     }
 }
 

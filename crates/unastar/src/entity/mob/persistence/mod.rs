@@ -113,6 +113,13 @@ fn unique_id_replaced(mut world: DeferredWorld<'_>, context: HookContext) {
     }
 }
 
+/// Takes `mob` out of the world together with its chunk, whose stored column
+/// it lives on in (tests).
+#[cfg(test)]
+pub fn unload_mob(world: &mut World, mob: Entity) {
+    world.despawn(mob);
+}
+
 /// The mob's unique ID, assigning a fresh one on first use. IDs are drawn
 /// from the operating system's randomness (not the seeded gameplay RNG), so
 /// they do not collide with actors stored in other, unloaded chunks.

@@ -13,7 +13,7 @@ Each domain's first line is its headline: the rows its family table, gap list an
 | Domain | Rows | Missing | Partial | Done | Verified | N/A | Done+verified |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | [Entities](#entities): actor rows (summon and replication) | 137 | 93 | 2 | 3 | 35 | 4 | 28.6% |
-| Entities: behaviour sub-rows (components, spawn rules) | 4082 | 775 | 2388 | 703 | 170 | 46 | 21.6% |
+| Entities: behaviour sub-rows (components, spawn rules) | 4082 | 775 | 2388 | 704 | 169 | 46 | 21.6% |
 | [Blocks](#blocks) | 1477 | 0 | 284 | 594 | 432 | 167 | 78.3% |
 | [Items](#items): behaviour sub-rows (food, durability, placement, ...) | 2347 | 69 | 244 | 1072 | 787 | 175 | 85.6% |
 | Items: registered (exists in the registry, no behaviour) | 2076 | 0 | 0 | 2076 | 0 | 0 | 100.0% |
@@ -143,7 +143,7 @@ Sub-rows by facet, most incomplete first (30 of 371):
 | breathable | 84 | 1 | 83 | 0 | 0 | 0 | 0.0% |
 | conditional_bandwidth_optimization | 116 | 83 | 0 | 26 | 6 | 1 | 27.8% |
 | health | 94 | 1 | 69 | 12 | 11 | 1 | 24.7% |
-| nameable | 93 | 0 | 66 | 26 | 1 | 0 | 29.0% |
+| nameable | 93 | 0 | 66 | 27 | 0 | 0 | 29.0% |
 | is_hidden_when_invisible | 92 | 1 | 64 | 0 | 27 | 0 | 29.3% |
 | movement | 92 | 0 | 65 | 11 | 16 | 0 | 29.3% |
 | hurt_on_condition | 87 | 0 | 63 | 23 | 0 | 1 | 26.7% |
@@ -210,7 +210,12 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 
 - a block overhead keeps the rain off a mob: `minecraft:enderman/hurt_on_condition`
 - a creeper's damage falls off from its middle, as TNT's does; only where it explodes was captured: `minecraft:creeper/explode`
+- a name keeps every character the anvil takes, control and format codes included: `minecraft:cow/nameable`
+- a name tag reaches a mob 6 blocks from the eye to its box, 12 in creative, walls or not: the reach of BDS hits: `minecraft:bogged/nameable`, `minecraft:cave_spider/nameable`, `minecraft:creeper/nameable`, `minecraft:drowned/nameable`, `minecraft:enderman/nameable`, `minecraft:endermite/nameable`, `minecraft:husk/nameable`, `minecraft:magma_cube/nameable`, `minecraft:parched/nameable`, `minecraft:silverfish/nameable`, `minecraft:skeleton/nameable`, `minecraft:slime/nameable` and 15 more
+- a named mob never despawns, whether a name tag or a command named it: `minecraft:bogged/nameable`, `minecraft:cave_spider/nameable`, `minecraft:creeper/nameable`, `minecraft:drowned/nameable`, `minecraft:enderman/nameable`, `minecraft:endermite/nameable`, `minecraft:husk/nameable`, `minecraft:magma_cube/nameable`, `minecraft:parched/nameable`, `minecraft:silverfish/nameable`, `minecraft:skeleton/nameable`, `minecraft:slime/nameable` and 15 more
+- a named silverfish still goes into stone, and its name is lost: `minecraft:silverfish/nameable`
 - a player ties the mobs it leads to this one by sneaking and using it, as in Java Edition 1.21: `minecraft:zoglin/leashable_to`, `minecraft:chicken/leashable_to`, `minecraft:cow/leashable_to`, `minecraft:mooshroom/leashable_to`, `minecraft:pig/leashable_to`, `minecraft:polar_bear/leashable_to`, `minecraft:sheep/leashable_to`
+- a player uses an item on the mob from 6 blocks, the eye to its box, 12 in creative, walls or not: the reach of BDS hits: `minecraft:bogged/interact`, `minecraft:drowned/spawn_egg_interaction`, `minecraft:husk/spawn_egg_interaction`, `minecraft:zoglin/spawn_egg_interaction`, `minecraft:zombie/spawn_egg_interaction`, `minecraft:zombie_pigman/spawn_egg_interaction`, `minecraft:zombie_villager_v2/spawn_egg_interaction`, `minecraft:chicken/ageable`, `minecraft:chicken/breedable`, `minecraft:chicken/spawn_egg_interaction`, `minecraft:cow/ageable`, `minecraft:cow/breedable` and 16 more
 - a player's eye counts at its standing height in every pose, so a zombie does not see, and does not hit, one that crawls or swims right under a ceiling: `minecraft:zombie/behavior.melee_box_attack`
 - an enderman tries 64 places to dodge a projectile (BDS: at least about 5): `minecraft:enderman/teleport`
 - every projectile is dodged like an arrow: `minecraft:enderman/teleport`
@@ -222,9 +227,15 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - sight is a line from eye to eye that no collision box crosses; BDS was measured at a closed door only: `minecraft:zombie/behavior.melee_box_attack`
 - sky light alone decides whether daylight makes an enderman teleport: `minecraft:enderman/teleport`
 - the ambient.in.water name is chosen by the is_underwater rule (the breathing point below the water's surface); when BDS chooses it is not measured: `minecraft:drowned/ambient_sound_interval`
+- the cow a sheared mooshroom turns into does not keep its name: `minecraft:mooshroom/nameable`
+- the drowned a zombie turns into does not keep its name: `minecraft:zombie/nameable`
 - the jitter of a teleport toward a far target, and its fallback to a random attempt: `minecraft:enderman/teleport`
 - the lead breaks past 12 blocks, the published default; the distances are measured feet to feet: `minecraft:zoglin/leashable`, `minecraft:chicken/leashable`, `minecraft:cow/leashable`, `minecraft:mooshroom/leashable`, `minecraft:pig/leashable`, `minecraft:polar_bear/leashable`, `minecraft:sheep/leashable`
 - the pull past 7 blocks and how the walk to the holder ranks and ends are ours (mobs.leads): `minecraft:zoglin/leashable`, `minecraft:chicken/leashable`, `minecraft:cow/leashable`, `minecraft:mooshroom/leashable`, `minecraft:pig/leashable`, `minecraft:polar_bear/leashable`, `minecraft:sheep/leashable`
+- the skeleton a stray turns into does not keep its name: `minecraft:stray/nameable`
+- the smaller magma cubes a named one splits into have no name: `minecraft:magma_cube/nameable`
+- the smaller slimes a named one splits into have no name: `minecraft:slime/nameable`
+- the zombie a husk turns into does not keep its name: `minecraft:husk/nameable`
 
 ## Blocks
 
@@ -838,6 +849,8 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a current next to a cell without water that would not stop a body follows the water under that cell: no BDS run shows it for a player, and it is judged: `player.movement`
 - a dead or spectating holder, or one that leaves the game, drops the lead: `mobs.leads`
 - a lead breaks past 12 blocks, pulls past 7 and is slack inside 4 without a preset: published defaults, only the 4 is measured (BDS walks a cow tied at 4.48 blocks): `mobs.leads`
+- a lead is not put on, nor handed over, when it would break at once: `mobs.leads`
+- a lead reaches a mob or a knot 6 blocks from the eye to its box, 12 in creative, walls or not: the reach of BDS hits: `mobs.leads`
 - a monster needs a brightness below 8 and no block light at its feet (confirmed on the 26.30 game build, not re-checked on 1.26.51): `mobs.natural_spawning`
 - a recipe taken with /recipe returns when the main inventory gets more of its item, not while the item is only held or moves between the slots, the cursor, the crafting grid, the armour and the off hand; the chest recipe also returns when a tenth slot fills again or any item arrives while ten are full: `crafting.recipe_book`
 - a sleeping player is hit as the 0.2-block box its viewers are sent, lying on the mattress: `world.explosions`
@@ -868,6 +881,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - names over the 30 characters of the vanilla text box are refused: `crafting.anvil`
 - only the iron pickaxe is captured being repaired by its tier's material; the other tools and armour of a tier follow their spear: `crafting.anvil`
 - recipes of several items that arrive in one tick are sorted together in the /recipe syntax order; only lists from one item are captured: `crafting.recipe_book`
+- several knots on one block (/summon) all work and all go with the fence; a click on the fence ties to the oldest: `mobs.leads`
 - shears cut every lead to and from a mob for one wear: `mobs.leads`
 - sneaking and using a mob ties the led mobs to it: `mobs.leads`
 - survival work costing 40 levels or more is refused: BDS did work costing 35, where it stops is not captured: `crafting.anvil`
@@ -875,8 +889,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - the payment slot takes only lapis lazuli: `crafting.enchanting`
 - the pull: 0.8 (0.2 upwards) per block past the hard distance, 0.3 of it unless the mob moves away, plus 0.11 of the speed difference, at most 5 blocks of stretch; the bouncy spring 0.4 times the squared direction: Java Edition 1.21: `mobs.leads`
 - the slots take only items that wear or carry enchantments: `crafting.grindstone`
-- the walk to the holder ranks after priority 1 (panic), searches a path every 10 ticks and ends 2 blocks from the holder: `mobs.leads`
-- using a lead reaches as far as a melee hit, 6 blocks from the eye to the box: `mobs.leads`
+- the walk to the holder ranks after priority 1 (panic), ends 2 blocks from the holder and searches a path every 10 ticks, up to every 160 while it finds none: `mobs.leads`
 - using or hitting a knot without leading a mob breaks it; a knot whose last mob is gone stays: `mobs.leads`
 - with doTileDrops off a block drops no items either when it pops, is washed away, is broken by an explosion or by a mob, or is snow dug with a shovel (BDS: only a survival player's breaks and the destroy mode of /setblock and /fill are measured): `world.game_rules`
 - with doTileDrops off a container that is mined, destroyed, popped or exploded still drops what it holds (BDS: only a chest replaced by /setblock or /fill with air is measured, and nothing falls out of it): `world.game_rules`

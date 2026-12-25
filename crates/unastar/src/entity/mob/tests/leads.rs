@@ -44,8 +44,8 @@ use crate::entity::mob::events::MobFacts;
 use crate::entity::mob::interaction::actions::MobActionQueue;
 use crate::entity::mob::interaction::naming::CustomName;
 use crate::entity::mob::leash::knot::{self, LeashKnot};
-use crate::entity::mob::leash::{self, Leashed, tick_leashes};
-use crate::entity::mob::persistence::{restore_mob, snapshot_chunks};
+use crate::entity::mob::leash::{self, HOLDER_SEARCH_TICKS, Leashed, tick_leashes};
+use crate::entity::mob::persistence::{restore_mob, snapshot_chunks, unload_mob};
 use crate::entity::mob::state::Persistent;
 use crate::entity::mob::{ActorReference, MobRegistry, SpawnCause, spawn_mob};
 use crate::item::ItemStack;
@@ -166,6 +166,13 @@ fn hold(h: &mut Replay, item: &str, count: u8) {
     let stack = world_stack(h.world(), item, count).unwrap();
     h.put(0, stack);
     h.select(0);
+}
+
+/// Run a command as the player, an operator.
+fn command(h: &mut Replay, line: &str) {
+    let player = h.player;
+    let output = crate::command::run_as_player(h.world(), player, line).unwrap();
+    assert!(output.is_success(), "{line}: {output:?}");
 }
 
 /// Select a slot with nothing in it.
@@ -315,6 +322,25 @@ fn pasture() -> (Replay, Entity) {
     (h, cow)
 }
 
+/// Move the player to where nothing dropped in the pasture reaches it.
+fn step_away(h: &mut Replay) {
+    let player = h.player;
+    h.world().get_mut::<Position>(player).unwrap().0.x -= 8.0;
+}
+
+/// Tick until `done`, and not a tick longer. The holders of loaded leads are
+/// looked for at multiples of [`HOLDER_SEARCH_TICKS`], and which tick a test
+/// starts at depends on how long its world took to load.
+fn search_until(h: &mut Replay, mut done: impl FnMut(&mut Replay) -> bool) {
+    for _ in 0..2 * HOLDER_SEARCH_TICKS {
+        if done(h) {
+            return;
+        }
+        h.tick();
+    }
+    panic!("not within two searches for holders");
+}
+
 /// Take the fence away and run what that queued.
 fn break_fence(h: &mut Replay) {
     h.set(FENCE, "minecraft:air");
@@ -435,6 +461,42 @@ fn bds_a_fence_takes_the_led_cow_and_its_knot_goes_with_it() {
     assert!(!flag(h.world(), cow, actor_flags::LEASHED));
     assert!(h.world().get::<Leashed>(cow).is_none());
     assert!(knot::at(h.world(), FENCE).is_none());
+}
+
+/// Whatever takes the fence away takes its knots with it: a plugin too, and
+/// the knots `/summon` put there beside the first.
+#[test]
+fn every_knot_goes_with_a_fence_a_plugin_takes_away() {
+    let (mut h, cow) = pasture();
+    for _ in 0..2 {
+        command(&mut h, "/summon minecraft:leash_knot -2 -60 0");
+    }
+    let world = h.world();
+    let knots: Vec<Entity> = world
+        .query_filtered::<Entity, With<LeashKnot>>()
+        .iter(world)
+        .collect();
+    assert_eq!(knots.len(), 2);
+    for &post in &knots {
+        let id = unique(h.world(), post) as u64;
+        assert_eq!(knot::by_runtime_id(h.world(), id), Some(post));
+        // The cow ends up on the last one.
+        assert!(leash::attach(h.world(), cow, post));
+    }
+    let air = *crate::world::chunk::blocks::AIR;
+    h.world()
+        .resource_mut::<crate::ecs::events::ActionQueue>()
+        .push(crate::ecs::events::PluginAction::SetBlock {
+            position: FENCE.into(),
+            block_id: air,
+        });
+    h.tick();
+    for post in knots {
+        assert!(h.world().get_entity(post).is_err());
+    }
+    assert!(knot::at(h.world(), FENCE).is_none());
+    assert!(h.world().get::<Leashed>(cow).is_none());
+    assert_eq!(dropped_leads(&mut h).len(), 1);
 }
 
 #[test]
@@ -586,6 +648,9 @@ fn a_stretched_lead_pulls_and_then_breaks() {
 fn a_lead_comes_off_by_hand_by_shears_and_when_an_end_of_it_goes() {
     let (mut h, cow) = pasture();
     let player = h.player;
+    // Four blocks from the cow: it reaches the cow, but no lead on the ground.
+    h.world().get_mut::<Position>(player).unwrap().0 =
+        COW_FEET + DVec3::new(-4.0, PLAYER_EYE_HEIGHT, 0.0);
     let lead_again = |h: &mut Replay, cow| {
         hold(h, LEAD, 2);
         interact(h, cow);
@@ -642,8 +707,7 @@ fn a_lead_comes_off_by_hand_by_shears_and_when_an_end_of_it_goes() {
     h.tick();
     assert!(h.world().get::<Leashed>(cow).is_none());
     leads += 1;
-    // The player stands four blocks away, out of pickup reach; leads on one
-    // spot merge into stacks.
+    // Leads on one spot merge into stacks.
     let world = h.world();
     let dropped: usize = world
         .query::<&ItemEntityStack>()
@@ -849,12 +913,18 @@ fn save_and_remove(h: &mut Replay) -> Vec<(Entity, Vec<StoredActor>)> {
     let mut stored = Vec::new();
     for snapshot in snapshots {
         for actor in snapshot.mobs {
-            world.despawn(actor);
+            unload_mob(world, actor);
         }
         let actors = snapshot.column.map(|column| column.actors);
         stored.push((snapshot.chunk, actors.unwrap_or_default()));
     }
     stored
+}
+
+/// Restore a saved mob that stays where it is put.
+fn restore_still(h: &mut Replay, record: &StoredActor) {
+    let mob = restore_mob(h.world(), &record.nbt).unwrap();
+    h.world().entity_mut(mob).remove::<MobBrain>();
 }
 
 fn tied_cow(h: &mut Replay) -> Option<(Entity, Leashed)> {
@@ -884,10 +954,9 @@ fn a_tied_named_cow_and_its_knot_survive_a_reload() {
             .insert(PendingActorRestore(actors));
     }
     assert!(tied_cow(&mut h).is_none());
-    // The holder is looked for once a second.
-    for _ in 0..21 {
-        h.tick();
-    }
+    search_until(&mut h, |h| {
+        tied_cow(h).is_some_and(|(_, lead)| lead.holder.is_some())
+    });
     let post = knot::at(h.world(), FENCE).expect("the knot is back");
     let (cow, lead) = tied_cow(&mut h).expect("the cow is still on its lead");
     assert_eq!(lead.holder, Some(post));
@@ -919,7 +988,7 @@ fn a_lead_waits_for_an_unloaded_knot_and_breaks_when_it_is_gone() {
         .resource_mut::<ChunkManager>()
         .remove_by_coords(-1, 0)
         .unwrap();
-    h.world().despawn(post);
+    unload_mob(h.world(), post);
     h.world().run_system_once(tick_leashes).unwrap();
     let (_, lead) = tied_cow(&mut h).expect("the lead waits");
     assert_eq!(lead.holder, None);
@@ -928,10 +997,8 @@ fn a_lead_waits_for_an_unloaded_knot_and_breaks_when_it_is_gone() {
     h.world()
         .resource_mut::<ChunkManager>()
         .insert(ChunkPosition::new(-1, 0), chunk);
-    for _ in 0..21 {
-        h.tick();
-    }
-    assert!(h.world().get::<Leashed>(cow).is_none());
+    step_away(&mut h);
+    search_until(&mut h, |h| tied_cow(h).is_none());
     assert_eq!(dropped_leads(&mut h).len(), 1);
 }
 
@@ -941,11 +1008,27 @@ fn a_cow_saved_while_led_by_a_player_loads_with_its_lead_on_the_ground() {
     interact(&mut h, cow);
     let stored = save_and_remove(&mut h);
     let record = stored.iter().flat_map(|(_, actors)| actors).next().unwrap();
-    let cow = restore_mob(h.world(), &record.nbt).unwrap();
-    for _ in 0..21 {
-        h.tick();
-    }
-    assert!(h.world().get::<Leashed>(cow).is_none());
+    restore_still(&mut h, record);
+    step_away(&mut h);
+    assert!(tied_cow(&mut h).is_some());
+    search_until(&mut h, |h| tied_cow(h).is_none());
+    assert_eq!(dropped_leads(&mut h).len(), 1);
+}
+
+/// The last save of a stopping server runs after its players left, with no
+/// tick in between.
+#[test]
+fn a_cow_saved_right_after_its_player_left_loads_with_its_lead_on_the_ground() {
+    let (mut h, cow) = pasture();
+    interact(&mut h, cow);
+    h.server.despawn_player(SESSION);
+    let stored = save_and_remove(&mut h);
+    let record = stored.iter().flat_map(|(_, actors)| actors).next().unwrap();
+    let mut h = Replay::new();
+    restore_still(&mut h, record);
+    step_away(&mut h);
+    assert!(tied_cow(&mut h).is_some(), "the lead was saved");
+    search_until(&mut h, |h| tied_cow(h).is_none());
     assert_eq!(dropped_leads(&mut h).len(), 1);
 }
 
@@ -963,6 +1046,27 @@ fn a_named_cow_does_not_despawn_far_from_every_player() {
     h.tick();
     assert!(h.world().get_entity(other).is_err(), "despawned at once");
     assert!(h.world().get_entity(named).is_ok());
+}
+
+#[test]
+fn a_cow_summoned_with_a_name_does_not_despawn_far_from_every_player() {
+    let mut h = Replay::new();
+    let player = h.player;
+    command(&mut h, "/summon minecraft:cow Daisy 2 -60 2");
+    command(&mut h, "/summon minecraft:cow 2 -60 -2");
+    let cows = |h: &mut Replay| -> Vec<Option<CustomName>> {
+        let world = h.world();
+        world
+            .query::<(&crate::entity::mob::MobKind, Option<&CustomName>)>()
+            .iter(world)
+            .filter(|(kind, _)| *kind.0.identifier == *COW)
+            .map(|(_, name)| name.cloned())
+            .collect()
+    };
+    assert_eq!(cows(&mut h).len(), 2);
+    h.world().get_mut::<Position>(player).unwrap().0.x += 200.0;
+    h.tick();
+    assert_eq!(cows(&mut h), [Some(CustomName("Daisy".into()))]);
 }
 
 /// The spawnable mobs with `minecraft:nameable`; each parity row
@@ -1008,7 +1112,8 @@ fn every_spawnable_leashable_mob_is_led_and_let_go() {
     let mobs = definitions_with(&mut h, ActorComponent::Leashable);
     assert!(mobs.len() > 5, "{mobs:?}");
     for id in &mobs {
-        let mob = adult(&mut h, id, DVec3::new(2.5, -60.0, 0.5));
+        // Within the player's reach, but not the lead that drops here.
+        let mob = adult(&mut h, id, DVec3::new(4.5, -60.0, 0.5));
         hold(&mut h, LEAD, 1);
         interact(&mut h, mob);
         assert_eq!(holder(&mut h, mob), Some(player), "{id}");

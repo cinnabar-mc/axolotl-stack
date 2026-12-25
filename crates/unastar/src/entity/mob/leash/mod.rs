@@ -16,7 +16,8 @@
 //! 1.26.51, `testdata/bds-1.26.51-lead-name-tag.jsonl`). It comes off when it
 //! breaks, when a player takes it off or cuts it, when the mob dies or stops
 //! being leashable, and when its holder dies, leaves the game, turns
-//! spectator or is removed.
+//! spectator or is removed. A lead shorter than the way to its holder is not
+//! put on at all.
 //!
 //! A holder in an unloaded chunk is none of these. A lead to a knot or a mob
 //! names its holder by the id it is stored under, waits while the holder is
@@ -81,10 +82,37 @@ const SPRING_DRAG: f64 = 0.11;
 const MAX_STRETCH: f64 = 5.0;
 
 /// Ticks between two searches for the holders of waiting leads.
-const HOLDER_SEARCH_TICKS: u64 = 20;
+pub(super) const HOLDER_SEARCH_TICKS: u64 = 20;
 /// Farthest around the mob, in blocks, that must be loaded before a missing
 /// holder counts as gone.
 const HOLDER_SEARCH_REACH: f64 = 64.0;
+
+/// The id of a lead's holder, which outlives the holder's entity.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HolderId {
+    /// The id a knot or a mob is stored under: the lead waits while its
+    /// holder is not loaded.
+    Stored(i64),
+    /// A player's actor id. Nothing is stored under it: the lead drops when
+    /// the player leaves.
+    Player(i64),
+}
+
+impl HolderId {
+    /// The `LeasherID` a save writes.
+    fn saved(self) -> i64 {
+        match self {
+            Self::Stored(id) | Self::Player(id) => id,
+        }
+    }
+
+    fn stored(self) -> Option<i64> {
+        match self {
+            Self::Stored(id) => Some(id),
+            Self::Player(_) => None,
+        }
+    }
+}
 
 /// The mob is on a lead.
 #[derive(Component, Debug, Clone, Copy, PartialEq)]
@@ -92,28 +120,37 @@ const HOLDER_SEARCH_REACH: f64 = 64.0;
 pub struct Leashed {
     /// The holder, or `None` while it is not loaded.
     pub holder: Option<Entity>,
-    /// The id the holder is stored under (`LeasherID`); `None` for a player,
-    /// whose lead drops when it leaves instead of waiting.
-    pub holder_id: Option<i64>,
+    pub holder_id: HolderId,
     pub rules: LeashRules,
     /// The lead comes off when the mob loses `minecraft:leashable`.
     pub needs_component: bool,
 }
 
-/// Put `mob` on a lead held by `holder`, or hand the lead it is on over to
-/// it. Fires `on_leash` when the mob was on no lead. Whether it is held now.
-pub fn attach(world: &mut World, mob: Entity, holder: Entity) -> bool {
-    if mob == holder || world.get::<Dead>(mob).is_some() || holder_feet(world, holder).is_none() {
-        return false;
+/// The rules of a lead from `mob` to `holder`, if one can be put on now: the
+/// mob lives and is leashable, and the holder can hold it from where it is.
+pub fn lead_rules(world: &World, mob: Entity, holder: Entity) -> Option<LeashRules> {
+    if mob == holder || world.get::<Dead>(mob).is_some() {
+        return None;
     }
-    let Some(config) = world.get::<LeashableConfig>(mob).cloned() else {
-        return false;
-    };
-    let rules = config.rules(&MobFacts {
+    let at = holder_feet(world, holder)?;
+    let feet = world.get::<Position>(mob)?.0;
+    let rules = world.get::<LeashableConfig>(mob)?.rules(&MobFacts {
         world,
         entity: mob,
         other: Some(holder),
     });
+    (feet.distance(at) <= rules.max_distance).then_some(rules)
+}
+
+/// Put `mob` on a lead held by `holder`, or hand the lead it is on over to
+/// it. Fires `on_leash` when the mob was on no lead. Whether it is held now.
+pub fn attach(world: &mut World, mob: Entity, holder: Entity) -> bool {
+    let (Some(rules), Some(config)) = (
+        lead_rules(world, mob, holder),
+        world.get::<LeashableConfig>(mob).cloned(),
+    ) else {
+        return false;
+    };
     let fresh = world.get::<Leashed>(mob).is_none();
     hold(world, mob, holder, rules, config.unleash_on_removal);
     if fresh && let Some(event) = &config.on_leash {
@@ -123,11 +160,12 @@ pub fn attach(world: &mut World, mob: Entity, holder: Entity) -> bool {
 }
 
 fn hold(world: &mut World, mob: Entity, holder: Entity, rules: LeashRules, needs_component: bool) {
-    let holder_id = world
-        .get::<Player>(holder)
-        .is_none()
-        .then(|| unique_id(world, holder));
     let shown = wire_actor_id(world, holder);
+    let holder_id = if world.get::<Player>(holder).is_some() {
+        HolderId::Player(shown)
+    } else {
+        HolderId::Stored(unique_id(world, holder))
+    };
     show(world, mob, shown, true);
     world.entity_mut(mob).insert((
         Leashed {
@@ -190,16 +228,9 @@ pub fn held_by(world: &mut World, holder: Entity) -> Vec<Entity> {
 /// Hand every mob `player` leads over to `holder`, except those too far from
 /// it for their lead. Whether there was one.
 pub fn hand_over(world: &mut World, player: Entity, holder: Entity) -> bool {
-    let Some(at) = holder_feet(world, holder) else {
-        return false;
-    };
     let mut handed = false;
     for mob in held_by(world, player) {
-        let reaches = world
-            .get::<Position>(mob)
-            .zip(world.get::<Leashed>(mob))
-            .is_some_and(|(feet, lead)| feet.0.distance(at) <= lead.rules.max_distance);
-        handed |= reaches && attach(world, mob, holder);
+        handed |= attach(world, mob, holder);
     }
     handed
 }
@@ -281,7 +312,7 @@ pub fn tick_leashes(
             }
             continue;
         };
-        if world.get_entity(holder).is_err() && lead.holder_id.is_some() {
+        if world.get_entity(holder).is_err() && lead.holder_id.stored().is_some() {
             // Unloaded, or removed: the search tells.
             let lead = Leashed {
                 holder: None,
@@ -329,7 +360,7 @@ pub fn tick_leashes(
 fn find_holders(world: &mut World, waiting: &mut Vec<(Entity, Leashed)>) {
     let wanted: HashSet<i64> = waiting
         .iter()
-        .filter_map(|(_, lead)| lead.holder_id)
+        .filter_map(|(_, lead)| lead.holder_id.stored())
         .collect();
     let mut ids = world.query::<(Entity, &MobUniqueId)>();
     let loaded: HashMap<i64, Entity> = ids
@@ -344,6 +375,7 @@ fn find_holders(world: &mut World, waiting: &mut Vec<(Entity, Leashed)>) {
         }
         let holder = lead
             .holder_id
+            .stored()
             .and_then(|id| loaded.get(&id).copied())
             .filter(|&holder| holder != mob && holder_feet(world, holder).is_some());
         if let Some(holder) = holder {
@@ -386,12 +418,11 @@ fn surroundings_loaded(world: &World, mob: Entity, reach: f64) -> bool {
 }
 
 /// The `LeasherID` a save writes for the lead `mob` is on: the id its holder
-/// is stored under, or the actor id of the player leading it. Nothing is
-/// stored under a player's id, so a mob that loads with one drops its lead.
+/// is stored under, or the actor id of the player leading it, who may have
+/// left since the last tick. Nothing is stored under a player's id, so a mob
+/// that loads with one drops its lead.
 pub(super) fn stored_holder(world: &World, mob: Entity) -> Option<i64> {
-    let lead = world.get::<Leashed>(mob)?;
-    lead.holder_id
-        .or_else(|| Some(wire_actor_id(world, lead.holder?)))
+    Some(world.get::<Leashed>(mob)?.holder_id.saved())
 }
 
 /// Put a loaded mob back on the lead its record names; [`tick_leashes`] finds
@@ -405,7 +436,7 @@ pub(super) fn restore(world: &mut World, mob: Entity, holder_id: i64) {
     };
     world.entity_mut(mob).insert(Leashed {
         holder: None,
-        holder_id: Some(holder_id),
+        holder_id: HolderId::Stored(holder_id),
         rules: LeashRules::DEFAULT,
         needs_component: unleash_on_removal,
     });

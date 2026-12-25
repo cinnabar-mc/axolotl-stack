@@ -1335,8 +1335,9 @@ player leads to the fence's leash knot, and sneaking and using a mob with `minec
 to that mob. Past the soft distance the mob walks to its holder, past the hard distance the lead pulls it,
 past the maximum it breaks and drops. Leads and knots are saved; a lead whose holder is in an unloaded chunk
 waits for it (`src/entity/mob/leash/`, `src/entity/mob/ai/leash.rs`). A name tag renamed in an anvil names a
-mob as its `minecraft:nameable` allows; the name is saved and the mob no longer despawns
-(`src/entity/mob/interaction/naming.rs`). The packets are replayed against a BDS 1.26.51 recording
+mob as its `minecraft:nameable` allows; the name is saved and the mob no longer despawns, as one named by
+`/summon` (`src/entity/mob/interaction/naming.rs`). Every use of an item on a mob is refused past 6 blocks, 12
+in creative (`within_reach` in `src/entity/mob/interaction/interact.rs`). The packets are replayed against a BDS 1.26.51 recording
 (`src/entity/mob/tests/leads.rs`); unmeasured rules are listed under `mobs.leads` in
 [docs/parity/systems.toml](../../docs/parity/systems.toml).
 

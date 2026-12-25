@@ -12,7 +12,8 @@
 //! the fence nearest to it.
 //!
 //! Provisional: the goal's place among the authored ones
-//! ([`LEASH_GOAL_PRIORITY`]) and how near it stops ([`STOP_DISTANCE`]).
+//! ([`LEASH_GOAL_PRIORITY`]), how near it stops ([`STOP_DISTANCE`]) and how
+//! often it looks for a way ([`LeashWalk::wait`]).
 
 use bevy_ecs::prelude::Entity;
 use glam::DVec3;
@@ -29,15 +30,59 @@ const SPEED: f32 = 1.0;
 /// The walk ends this close to the holder: Java Edition's distance. The BDS
 /// cow was held up by the player 3.1 blocks from its knot.
 const STOP_DISTANCE: f64 = 2.0;
-/// Ticks between two path searches: to a holder that moves, and after one
-/// that found no way.
+/// Ticks between two path searches to a holder that can be reached.
 const REPATH_TICKS: u64 = 10;
+/// The most often that wait doubles while no way is found: a mob penned up
+/// away from its knot looks every 8 seconds, four searches (one per side of
+/// the fence) each time.
+const MAX_DOUBLINGS: u32 = 4;
+/// A holder that moved farther than this since the last search may be
+/// reachable now.
+const HOLDER_MOVED: f64 = 1.0;
 
 /// Runtime state of the goal.
 #[derive(Debug, Default)]
 pub struct LeashWalk {
-    /// No path is searched before this tick.
-    next_search: u64,
+    last: Option<Search>,
+}
+
+/// A path search, for the wait until the next one.
+#[derive(Debug, Clone, Copy)]
+struct Search {
+    tick: u64,
+    /// Where the holder was.
+    holder: DVec3,
+    /// Searches in a row, this one included, that found no way to it.
+    failures: u32,
+}
+
+impl LeashWalk {
+    /// Ticks from the last search to the next one, to a holder at `at`:
+    /// doubled with every search that found no way to where it still is.
+    fn wait(last: &Search, at: DVec3) -> u64 {
+        if last.holder.distance_squared(at) > HOLDER_MOVED * HOLDER_MOVED {
+            REPATH_TICKS
+        } else {
+            REPATH_TICKS << last.failures.min(MAX_DOUBLINGS)
+        }
+    }
+
+    fn may_search(&self, tick: u64, at: DVec3) -> bool {
+        self.last
+            .is_none_or(|last| tick >= last.tick + Self::wait(&last, at))
+    }
+
+    fn searched(&mut self, tick: u64, at: DVec3, found: bool) {
+        let before = self
+            .last
+            .filter(|last| last.holder.distance_squared(at) <= HOLDER_MOVED * HOLDER_MOVED)
+            .map_or(0, |last| last.failures);
+        self.last = Some(Search {
+            tick,
+            holder: at,
+            failures: if found { 0 } else { before.saturating_add(1) },
+        });
+    }
 }
 
 impl GoalContext<'_> {
@@ -54,14 +99,20 @@ impl GoalContext<'_> {
         })
     }
 
-    /// Search a path to the holder into the staging buffer, at most once in
-    /// [`REPATH_TICKS`]. A knot is inside its fence, so the way leads to the
-    /// side of the fence nearest to the mob that it can reach.
+    /// Search a path to the holder into the staging buffer, unless the last
+    /// search was too short a while ago ([`LeashWalk::wait`]).
     fn path_to_holder(&mut self, holder: Entity, at: DVec3) -> bool {
-        if self.tick < self.states.leash.next_search {
+        if !self.states.leash.may_search(self.tick, at) {
             return false;
         }
-        self.states.leash.next_search = self.tick + REPATH_TICKS;
+        let found = self.search_holder(holder, at);
+        self.states.leash.searched(self.tick, at, found);
+        found
+    }
+
+    /// A knot is inside its fence, so the way leads to the side of the fence
+    /// nearest to the mob that it can reach.
+    fn search_holder(&mut self, holder: Entity, at: DVec3) -> bool {
         if self.world.get::<LeashKnot>(holder).is_none() {
             return self.path_toward(at);
         }
@@ -101,5 +152,39 @@ impl GoalContext<'_> {
         {
             self.follow_staged(SPEED);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The ticks at which a mob looks for a way to `holder`.
+    fn searches(walk: &mut LeashWalk, holder: DVec3, ticks: std::ops::Range<u64>) -> Vec<u64> {
+        ticks
+            .filter(|&tick| {
+                let search = walk.may_search(tick, holder);
+                if search {
+                    walk.searched(tick, holder, false);
+                }
+                search
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_mob_that_finds_no_way_looks_ever_less_often_until_its_holder_moves() {
+        let mut walk = LeashWalk::default();
+        let knot = DVec3::new(0.5, 64.25, 0.5);
+        let tried = searches(&mut walk, knot, 0..1_000);
+        assert_eq!(tried, [0, 20, 60, 140, 300, 460, 620, 780, 940]);
+        assert!(!walk.may_search(1_000, knot));
+        // The holder went somewhere else: a new way may be there.
+        let elsewhere = knot + DVec3::X * 2.0;
+        assert!(walk.may_search(1_000, elsewhere));
+        // A way found starts over.
+        walk.searched(1_000, elsewhere, true);
+        assert!(!walk.may_search(1_009, elsewhere));
+        assert!(walk.may_search(1_010, elsewhere));
     }
 }

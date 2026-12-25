@@ -9,7 +9,8 @@
 //! items on a baby (feed, pause, resume), `minecraft:breedable` items on an
 //! adult (love mode), then the `minecraft:interact` rows. The first that
 //! applies uses the held item (one is consumed outside creative) and makes
-//! the mob [`Persistent`]. [`use_spawn_egg_on_block`] is the block-face
+//! the mob [`Persistent`]. None of them works on a mob out of the player's
+//! reach ([`within_reach`]). [`use_spawn_egg_on_block`] is the block-face
 //! spawn egg path.
 
 use bevy_ecs::prelude::*;
@@ -38,6 +39,7 @@ use crate::entity::mob::events::{MobFacts, held_item};
 use crate::entity::mob::life::ageing::BabyAge;
 use crate::entity::mob::state::{BreedCooldown, Dead, InLove, Persistent};
 use crate::entity::mob::{MobKind, SpawnCause, constants, spawn_mob};
+use crate::entity::player_life::pvp::CREATIVE_REACH;
 use crate::item::ItemStack;
 use crate::registry::collision::Aabb;
 use crate::server::game::types::ItemRegistryResource;
@@ -62,7 +64,7 @@ pub fn player_interact(
     if mode == GameMode::Spectator {
         return;
     }
-    if transaction.slot != i32::from(slot) {
+    if transaction.slot != i32::from(slot) || !within_reach(world, player, target) {
         resend_held(world, player);
         return;
     }
@@ -84,10 +86,13 @@ pub fn player_interact(
     }
 }
 
-/// Whether `player` is alive and its eye within
-/// [`constants::MELEE_REACH`] of `target`'s box (its position, for an actor
-/// without one): how far a lead or a name tag reaches. The client only says
-/// which actor it means.
+/// Whether `player` is alive and `target`'s box (its position, for an actor
+/// without one) within reach of its eye. The client only says which actor it
+/// means.
+///
+/// Provisional, as BDS's reach for interactions is not measured: that of its
+/// hits, [`constants::MELEE_REACH`] on a mob and, for a creative player,
+/// [`CREATIVE_REACH`] on another player. Walls do not count, as for hits.
 pub(super) fn within_reach(world: &World, player: Entity, target: Entity) -> bool {
     let (Some(eye), Some(feet)) = (
         world.get::<Position>(player).map(|position| position.0),
@@ -99,8 +104,13 @@ pub(super) fn within_reach(world: &World, player: Entity, target: Entity) -> boo
         let aabb = Aabb::from_feet(feet, body.width, body.height);
         eye.clamp(aabb.min, aabb.max)
     });
+    let reach = if world.get::<GameMode>(player) == Some(&GameMode::Creative) {
+        CREATIVE_REACH
+    } else {
+        constants::MELEE_REACH
+    };
     !world.get::<Health>(player).is_some_and(Health::is_dead)
-        && eye.distance_squared(nearest) <= constants::MELEE_REACH * constants::MELEE_REACH
+        && eye.distance_squared(nearest) <= reach * reach
 }
 
 /// `minecraft:is_dyeable`: a dye recolours the actor to the dye's colour and
