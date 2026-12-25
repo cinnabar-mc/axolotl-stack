@@ -33,7 +33,8 @@ const GROWN: i32 = 2;
 const GROUND: DVec3 = DVec3::new(0.5, SURFACE, 0.5);
 /// Beside a cube at [`GROUND`], in reach of it.
 const BESIDE: DVec3 = DVec3::new(-1.5, SURFACE, 0.5);
-const FAR: DVec3 = DVec3::new(-24.5, SURFACE, -24.5);
+/// Within the 32 blocks of [`GROUND`] beyond which a mob despawns by chance.
+const FAR: DVec3 = DVec3::new(-20.5, SURFACE, -20.5);
 
 /// A block of each archetype.
 const BLOCKS: [(&str, &str); 12] = [

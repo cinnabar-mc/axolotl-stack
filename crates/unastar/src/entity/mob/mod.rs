@@ -68,8 +68,8 @@ pub use derive::derive_mob_state;
 pub use events::EventError;
 
 use crate::entity::components::{
-    ActorViewers, Age, FallDistance, Living, Mob, OnGround, PhysicsBody, PhysicsModel, Position,
-    Rotation, RuntimeId, Velocity,
+    ActorViewers, Age, FallDistance, Health, Living, Mob, OnGround, PhysicsBody, PhysicsModel,
+    Position, Rotation, RuntimeId, Velocity,
 };
 use crate::entity::definition::attributes::ActorAttributes;
 use crate::entity::definition::flags::ActorFlags;
@@ -457,6 +457,15 @@ fn spawn_unattached(
         archetype.attribute_seed.clone(),
     )
     .expect("an archetype's attribute seed is built with its layout");
+    // The native health, for a definition without `minecraft:health` (the
+    // NPC's); the component replaces it.
+    let native_health = archetype.health_attribute.as_ref().map(|id| {
+        let health = attributes.get(id).expect("archetype attribute layout");
+        Health {
+            current: health.current,
+            max: health.max,
+        }
+    });
     let mut flags = ActorFlags::default();
     if archetype.legacy_friction {
         flags
@@ -601,6 +610,9 @@ fn spawn_unattached(
             crate::entity::components::WallClimbing::default(),
             crate::entity::systems::physics::contact::BlockContact::default(),
         ));
+        if let Some(health) = native_health {
+            entity.insert(health);
+        }
         if stand {
             entity.insert(armor_stand::ArmorStand::default());
         } else if archetype.actor_type != ActorType::EnderDragon {

@@ -401,6 +401,8 @@ fn a_golem_lives_as_its_definition_says() {
     let kind = a.world().get::<MobKind>(golem).unwrap().0.clone();
     let flower = kind.events.event("minecraft:on_take_flower").unwrap();
     events::fire_event(a.world(), golem, &flower, None).unwrap();
+    // Within the hurt timer the lava would only add what it deals over the cow.
+    a.ticks(u64::from(constants::HURT_TICKS));
     let before = health(&mut a, golem);
     a.set_block(IVec3::new(8, 64, 8), "minecraft:lava");
     a.world().get_mut::<Position>(golem).unwrap().0 = DVec3::new(8.5, SURFACE, 8.5);

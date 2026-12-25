@@ -6,9 +6,12 @@
 //! empty hand), handing the mob an item to hold or taking it back
 //! ([`super::handover`], the same), a name tag ([`super::naming`]), a dye on a `minecraft:is_dyeable`
 //! mob of another colour (recolours it), the mob's own spawn egg on a mob
-//! with `minecraft:spawn_egg_interaction` (spawns a baby), `minecraft:ageable`
-//! items on a baby (feed, pause, resume), `minecraft:breedable` items on an
-//! adult (love mode), then the `minecraft:interact` rows. The first that
+//! with `minecraft:spawn_egg_interaction` (spawns a baby), the
+//! `minecraft:interact` rows, `minecraft:ageable` items on a baby (feed, pause,
+//! resume), then `minecraft:breedable` items on an adult (love mode). The rows
+//! go before the food because of the bee's wither rose, the one item both
+//! name: its row would never run otherwise. Provisional: Java Edition poisons
+//! the bee, BDS was not asked. The first that
 //! applies uses the held item (one is consumed outside creative) and makes
 //! the mob [`Persistent`]. None of them works on a mob out of the player's
 //! reach ([`within_reach`]). After the name tag and the dye come the items
@@ -124,11 +127,11 @@ pub fn player_interact(
                 || apply_dye(world, player, target, &held)
                 || super::pets::use_pet_item(world, player, target, &held)
                 || spawn_baby_from_egg(world, player, target, &held)
+                || authored_interaction(world, player, target)
                 || ageable_interaction(world, player, target, &held)
                 || super::bribe::bribe(world, player, target, &held)
                 || fall_in_love(world, player, target, &held)
                 || super::give::give(world, player, target, &held)
-                || authored_interaction(world, player, target)
         }
         None => authored_interaction(world, player, target),
     };
