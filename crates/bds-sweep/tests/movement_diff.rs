@@ -139,19 +139,6 @@ const MEASURED_GAPS: &[(&str, &[&str])] = &[
         ],
     ),
     (
-        "slime under water still bounces",
-        &["column_launch_", "fall_slime_under_water_2"],
-    ),
-    (
-        "a sign or an open fence gate stops a current's pull towards the water under it",
-        &[
-            "current_drop_gate",
-            "current_drop_gate_",
-            "current_drop_sign",
-            "current_drop_sign_last",
-        ],
-    ),
-    (
         "a crawling player moves 0.0648 a tick and stands up by a rule of its own",
         &[
             "crawl_exit_",
@@ -161,10 +148,6 @@ const MEASURED_GAPS: &[(&str, &[&str])] = &[
             "crawl_walk_out",
             "tunnel_",
         ],
-    ),
-    (
-        "falling water beside a wall and flowing lava push",
-        &["falling_", "lava_"],
     ),
 ];
 
@@ -848,18 +831,6 @@ const MEASURED_CORRECTIONS: &[(&str, &[&str])] = &[
             "vector_only_analog",
             "vector_only_analog_claimed",
         ],
-    ),
-    (
-        "slime under water still bounces",
-        &[
-            "column_launch_deep",
-            "column_launch_top",
-            "fall_slime_under_water_2",
-        ],
-    ),
-    (
-        "a sign or an open fence gate stops a current's pull towards the water under it",
-        &["current_drop_gate", "current_drop_sign"],
     ),
     (
         "a crawling player moves 0.0648 a tick and stands up by a rule of its own (the server follows it in a crawl space, not out of one)",

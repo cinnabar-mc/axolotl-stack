@@ -50,6 +50,7 @@ impl Terrain for Flat {
                 friction: self.friction,
                 kind: self.kind,
                 liquid,
+                dams: true,
             }
         } else {
             Block {
@@ -203,7 +204,7 @@ fn a_bounce_takes_only_the_gravity_left_after_the_impact() {
         (0x3eae_8a00, BED_BOUNCE, 0x3e86_f9f8),
         (0x3e1d_1400, 1.0, 0x3ea4_88c2),
     ] {
-        let bounce = Bounce::of(velocity, f32::from_bits(fallen), keep);
+        let bounce = Bounce::of(velocity, f32::from_bits(fallen), keep, GRAVITY);
         let after_tick = (bounce.velocity - bounce.gravity_left) * VERTICAL_DRAG;
         assert_eq!(after_tick.to_bits(), after, "{bounce:?}");
     }
@@ -629,6 +630,7 @@ impl Terrain for Ceiling {
                 friction: 0.6,
                 kind: BlockKind::Plain,
                 liquid: None,
+                dams: true,
             }
         } else {
             Block::AIR
@@ -1918,7 +1920,7 @@ fn every_kind() -> Vec<(Block, Option<[f32; 2]>)> {
             let block = Block {
                 kind,
                 friction,
-                liquid: None,
+                ..Block::AIR
             };
             (block, shape)
         })

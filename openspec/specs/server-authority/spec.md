@@ -146,7 +146,7 @@ The server SHALL take a client's state without judging it where the simulation d
 - **THEN** the flag is ignored and the input is judged and corrected
 
 #### Scenario: Situations the simulation does not cover
-- **WHEN** a standing player sends an input next to falling water, on powder snow in leather boots, under a block at eye height
+- **WHEN** a standing player sends an input on powder snow in leather boots, or under a block at eye height
 - **THEN** the input is trusted and no correction is sent
 
 #### Scenario: Enchanted gear and weaving
@@ -164,7 +164,7 @@ The server SHALL take a client's state without judging it where the simulation d
 - **THEN** the copy gets the push of the trident's level once, on top of its own velocity, and both inputs are judged
 
 #### Scenario: Situations the movement differential confirmed
-- **WHEN** a standing player sends an input under slowness or levitation, next to scaffolding, a lava source or a bubble column, or in flowing water
+- **WHEN** a standing player sends an input under slowness or levitation, next to scaffolding or a bubble column, or in or beside any water or lava
 - **THEN** the input is judged, not trusted
 
 #### Scenario: A swimmer's height the simulation is not sure of
@@ -228,7 +228,7 @@ The server SHALL take a client's state without judging it where the simulation d
 - **WHEN** a client starts sprinting during trusted inputs and keeps sprinting after they end
 - **THEN** the copy follows it exactly, at sprint speed, without a correction
 
-Evidence: crates/unastar/src/entity/player_life/authority.rs (`MotionTable`, `Trust`, `Situation`, `PlayerMotion::input`), crates/unastar/src/server/game/movement.rs (`MAX_AUTH_INPUT_MOVE_DELTA_PER_TICK`, `situation_of`, test `moves_within_the_delta_are_accepted_and_larger_ones_rejected`), crates/unastar/src/entity/player_life/tests/authority.rs (`flight_is_trusted_within_64_blocks`, `a_trusted_velocity_is_bounded`, `a_survival_client_cannot_fly`, `situations_the_simulation_does_not_cover_are_trusted`, `a_slower_client_is_taken`, `a_knockback_must_be_followed`, `near_trusts_do_not_reach_far`, `a_riptide_pushes_the_copy_once`, `a_riptide_started_too_soon_pushes_the_next_input`, `a_worn_out_elytra_glides_nowhere`, `no_word_about_a_glide_spares_a_fall`, `a_push_carries_no_claimed_velocity_along`, `a_sprint_goes_on_after_trusted_inputs`, `waterlogged_blocks_are_water_and_falling_water_is_trusted`), crates/unastar/src/server/game/attributes.rs (`effect_modifiers_are_listed_as_bds_sends_them`), crates/unastar-rules/src/movement/authority.rs (`follow`), crates/unastar-rules/src/movement/tests.rs (`a_dishonest_swimmer_gains_nothing_by_repeating`, `a_dishonest_rider_gains_nothing_by_repeating`, `a_swimmer_cannot_refuse_a_knockback`), crates/bds-sweep/tests/movement_diff.rs (`unastar_moves_like_bds_in_every_scenario`, `a_player_moving_as_bds_did_is_never_corrected`, `a_player_moving_as_bds_measured_is_corrected_only_where_listed`, `an_elytra_opens_and_closes_like_bds`), crates/bds-sweep/tests/movement_server.rs (`honest_players_in_random_worlds_are_corrected_no_more_than_before`), crates/unastar/src/entity/player_life/tests/movement.rs (`assert_corrections_like_bds`), [docs/parity/systems.toml](../../../docs/parity/systems.toml) (`player.movement`)
+Evidence: crates/unastar/src/entity/player_life/authority.rs (`MotionTable`, `Trust`, `Situation`, `PlayerMotion::input`), crates/unastar/src/server/game/movement.rs (`MAX_AUTH_INPUT_MOVE_DELTA_PER_TICK`, `situation_of`, test `moves_within_the_delta_are_accepted_and_larger_ones_rejected`), crates/unastar/src/entity/player_life/tests/authority.rs (`flight_is_trusted_within_64_blocks`, `a_trusted_velocity_is_bounded`, `a_survival_client_cannot_fly`, `situations_the_simulation_does_not_cover_are_trusted`, `a_slower_client_is_taken`, `a_knockback_must_be_followed`, `near_trusts_do_not_reach_far`, `a_riptide_pushes_the_copy_once`, `a_riptide_started_too_soon_pushes_the_next_input`, `a_worn_out_elytra_glides_nowhere`, `no_word_about_a_glide_spares_a_fall`, `a_push_carries_no_claimed_velocity_along`, `a_sprint_goes_on_after_trusted_inputs`, `waterlogged_blocks_are_water_and_every_liquid_is_judged`), crates/unastar/src/server/game/attributes.rs (`effect_modifiers_are_listed_as_bds_sends_them`), crates/unastar-rules/src/movement/authority.rs (`follow`), crates/unastar-rules/src/movement/tests.rs (`a_dishonest_swimmer_gains_nothing_by_repeating`, `a_dishonest_rider_gains_nothing_by_repeating`, `a_swimmer_cannot_refuse_a_knockback`), crates/bds-sweep/tests/movement_diff.rs (`unastar_moves_like_bds_in_every_scenario`, `a_player_moving_as_bds_did_is_never_corrected`, `a_player_moving_as_bds_measured_is_corrected_only_where_listed`, `an_elytra_opens_and_closes_like_bds`), crates/bds-sweep/tests/movement_server.rs (`honest_players_in_random_worlds_are_corrected_no_more_than_before`), crates/unastar/src/entity/player_life/tests/movement.rs (`assert_corrections_like_bds`), [docs/parity/systems.toml](../../../docs/parity/systems.toml) (`player.movement`)
 
 ### Requirement: A trust gives a client nothing it could not do
 For every trust but flight the copy SHALL simulate the input and follow the client no farther than it could have come itself with what the trust is about: in position, along a way the player's box fits through; in velocity; and in ground contact. What is left MUST be judged like any other input. A knockback SHALL keep half of the copy's velocity, never of the reported one.
@@ -243,7 +243,7 @@ For every trust but flight the copy SHALL simulate the input and follow the clie
 - **AND** so does one beside a wall that reports a position up to 0.003 blocks inside it
 
 #### Scenario: A knockback ignored where the client is trusted
-- **WHEN** a client in powder snow in leather boots, falling water or a crawl space is hit 20 times in 200 inputs and stands still, or shows only the height of each knockback
+- **WHEN** a client in powder snow in leather boots or a crawl space is hit 20 times in 200 inputs and stands still, or shows only the height of each knockback
 - **THEN** it is corrected, and its copy moves most of the way an honest player's does
 
 #### Scenario: A knockback turned around by the reported velocity
@@ -279,7 +279,7 @@ For every trust but flight the copy SHALL simulate the input and follow the clie
 - **THEN** the fall hurts it as much as without, as the copy did not glide or came into each tick faster than 0.5 blocks
 
 #### Scenario: A knockback shown late in a fall
-- **WHEN** a client beside falling water is hit at the edge of a cliff 15 blocks high and shows it 5 to 19 inputs later, or never
+- **WHEN** a client beside powder snow is hit at the edge of a cliff 15 blocks high and shows it 5 to 19 inputs later, or never
 - **THEN** the fall counts for 14 blocks or more
 
 #### Scenario: Throws that add up

@@ -101,8 +101,10 @@ const SPRINT_WALL_ANGLE: f32 = std::f32::consts::FRAC_PI_4;
 /// a sprint (BDS 1.26.51, `dt_gap_*`: 5 idle inputs between the presses
 /// sprint, 6 do not).
 const SPRINT_TAP: u8 = 7;
-/// A current's push a tick ([`push_by_current`]).
+/// The push of a water's and a lava's current a tick ([`push_by_current`]). The lava's is
+/// measured in the overworld alone.
 const CURRENT: f32 = 0.014;
+const LAVA_CURRENT: f32 = 0.0035;
 /// Bubble columns' pushes and their limits ([`bubble_columns`]).
 const BUBBLE_UP: f32 = 0.06;
 const BUBBLE_UP_MAX: f32 = 0.7;
@@ -401,6 +403,9 @@ pub struct Block {
     /// The liquid in the block: its own, or the water of a waterlogged
     /// block (the second layer).
     pub liquid: Option<LiquidState>,
+    /// It stops a body, so also a current, though what is there may have no collision box
+    /// (a sign, an open fence gate).
+    pub dams: bool,
 }
 
 impl Block {
@@ -409,6 +414,7 @@ impl Block {
         friction: 0.6,
         kind: BlockKind::Air,
         liquid: None,
+        dams: false,
     };
 
     /// Water in the block: still, flowing or a waterlogged block's.
@@ -421,16 +427,9 @@ impl Block {
     }
 
     /// Whether BDS runs confirmed how this block moves a player, bit for bit
-    /// (the movement differential, `tools/movement-diff`): its family
-    /// ([`BlockKind::confirmed`]) and its liquid: sources of water and lava,
-    /// and flowing water ([`push_by_current`]). Falling water and flowing
-    /// lava push in ways no BDS run has measured yet.
+    /// (the movement differential, `tools/movement-diff`). They did for every liquid.
     pub fn confirmed(&self) -> bool {
         self.kind.confirmed()
-            && self.liquid.is_none_or(|liquid| match liquid.kind {
-                LiquidKind::Water => liquid.depth < 8,
-                LiquidKind::Lava => liquid.depth == 0,
-            })
     }
 }
 
@@ -1556,7 +1555,9 @@ fn advance(body: &mut Body, controls: &Controls, terrain: &impl Terrain) -> Chan
     // Only a body in water is pushed (BDS 1.26.51, `current_diamond_jump`
     // tick 13: a jump that took the box out of the water is not).
     if body.in_water {
-        push_by_current(body, terrain);
+        push_by_current(body, terrain, LiquidKind::Water);
+    } else if body.in_lava {
+        push_by_current(body, terrain, LiquidKind::Lava);
     }
     if body.in_water {
         let swim = Swim {
@@ -1679,7 +1680,8 @@ fn remember(body: &mut Body, controls: &Controls, from: [f32; 3]) {
 /// resting one; `current_stand`: one in a current moves 0.028, two pushes).
 pub fn rest(body: &mut Body, terrain: &impl Terrain) {
     body.velocity = [0.0; 3];
-    push_by_current(body, terrain);
+    push_by_current(body, terrain, LiquidKind::Water);
+    push_by_current(body, terrain, LiquidKind::Lava);
     bubble_columns(body, terrain);
 }
 
@@ -1784,92 +1786,89 @@ fn liquid_height(liquid: LiquidState) -> f64 {
     f64::from(amount) / 9.0
 }
 
-/// The direction water flows in at `pos`: towards the lower neighbours,
+/// The direction a liquid flows in at `pos`: towards the lower neighbours,
 /// each weighted by how much lower it is, normalised. Worked out in `f64`
 /// and rounded once normalised (BDS 1.26.51, `current_diamond_one`,
 /// `current_diamond_walk` and `current_diamond_jump` match only this way; in
 /// `f32` their velocities are an ULP off).
 ///
-/// A neighbour without water that does not stop a body counts by the water
-/// under it (BDS 1.26.51, `current_drop_air*`), but on BDS not if it is a sign
-/// or an open fence gate (`current_drop_sign`, `current_drop_gate`), which this
-/// does not follow yet.
+/// A neighbour without the liquid counts by what of it is under it, unless it stops a
+/// body: a sign and an open fence gate do too (`current_drop_*`). A falling liquid with
+/// anything of that sort beside it, or beside the block over it, flows down
+/// (`falling_water_*`).
 ///
-/// `unastar`'s item physics has the same rule (`liquid_flow`), with two
-/// differences that keep them apart: it asks the block data whether a dry
-/// neighbour blocks a flow, where this asks for its collision boxes
-/// ([`Terrain`] has no such fact, and no run tells the two apart for a
-/// player), and it has the downward pull of falling liquids, near which a
-/// player is not judged ([`Block::confirmed`]).
-fn water_flow(terrain: &impl Terrain, pos: [i32; 3], own: LiquidState) -> [f32; 2] {
+/// `unastar`'s item physics has the same rule (`liquid_flow`).
+fn flow(terrain: &impl Terrain, pos: [i32; 3], own: LiquidState) -> [f32; 3] {
     let height = liquid_height(own);
     let (mut x, mut z) = (0.0f64, 0.0f64);
+    let mut walled = false;
     for (dx, dz) in [(0, -1), (1, 0), (0, 1), (-1, 0)] {
-        let side = [pos[0] + dx, pos[1], pos[2] + dz];
-        let neighbour = terrain.block(side);
-        let step = match neighbour.liquid {
-            Some(liquid) if liquid.kind == LiquidKind::Water => height - liquid_height(liquid),
-            Some(_) => continue,
-            None => {
-                let cell = Aabb {
-                    min: side.map(|v| v as f32),
-                    max: side.map(|v| v as f32 + 1.0),
-                };
-                let below = terrain.block([side[0], side[1] - 1, side[2]]).liquid;
-                match below {
-                    Some(liquid)
-                        if liquid.kind == LiquidKind::Water && !collides(terrain, &cell) =>
-                    {
-                        height - (liquid_height(liquid) - 8.0 / 9.0)
-                    }
-                    _ => 0.0,
-                }
-            }
+        let side = |dy| terrain.block([pos[0] + dx, pos[1] + dy, pos[2] + dz]);
+        let same = |block: Block| block.liquid.filter(|liquid| liquid.kind == own.kind);
+        let neighbour = side(0);
+        let step = if let Some(liquid) = same(neighbour) {
+            height - liquid_height(liquid)
+        } else if neighbour.dams {
+            0.0
+        } else {
+            same(side(-1)).map_or(0.0, |under| height - (liquid_height(under) - 8.0 / 9.0))
         };
         x += f64::from(dx) * step;
         z += f64::from(dz) * step;
+        walled |= own.depth >= 8 && (neighbour.dams || side(1).dams);
     }
     let length = (x * x + z * z).sqrt();
     if length < 1.0e-4 {
-        [0.0, 0.0]
+        (x, z) = (0.0, 0.0);
     } else {
-        [(x / length) as f32, (z / length) as f32]
+        (x, z) = (x / length, z / length);
     }
+    if !walled {
+        return [x as f32, 0.0, z as f32];
+    }
+    let length = (x * x + 36.0 + z * z).sqrt();
+    [
+        (x / length) as f32,
+        (-6.0 / length) as f32,
+        (z / length) as f32,
+    ]
 }
 
-/// A current pushes the velocity 0.014 along the sum of the flows of the
-/// water blocks the box is in, before the move, however low their water:
+/// A current of `kind` pushes the velocity 0.014 (lava: 0.0035) along the sum of the
+/// flows of its blocks the box is in, before the move, however low their liquid:
 /// a box above the surface of a block it reaches into is still pushed by it
 /// (BDS 1.26.51, `current_stand`, `current_walk_up`, `current_source_edge`:
 /// 0.014 a tick along a channel, on its source too; `current_diamond_four`:
 /// 0.014 diagonally across four blocks whose flows differ;
-/// `current_diamond_jump` tick 11: a jumper over the water's surface). The
-/// order the blocks are summed in shows in none of these.
-fn push_by_current(body: &mut Body, terrain: &impl Terrain) {
-    let bb = body.aabb().inflate([-0.001; 3]);
-    let (min, max) = bb.block_range();
-    let mut flow = [0.0f32; 2];
+/// `current_diamond_jump` tick 11: a jumper over the water's surface;
+/// `lava_current_stand`). The order the blocks are summed in shows in none of these.
+fn push_by_current(body: &mut Body, terrain: &impl Terrain, kind: LiquidKind) {
+    let (min, max) = body.water_box().block_range();
+    let mut sum = [0.0f32; 3];
     for x in min[0]..=max[0] {
         for y in min[1]..=max[1] {
             for z in min[2]..=max[2] {
-                let Some(liquid) = terrain.block([x, y, z]).liquid else {
-                    continue;
-                };
-                if liquid.kind != LiquidKind::Water {
-                    continue;
+                let pos = [x, y, z];
+                let liquid = terrain.block(pos).liquid;
+                if let Some(liquid) = liquid.filter(|liquid| liquid.kind == kind) {
+                    for (sum, flow) in sum.iter_mut().zip(flow(terrain, pos, liquid)) {
+                        *sum += flow;
+                    }
                 }
-                let [fx, fz] = water_flow(terrain, [x, y, z], liquid);
-                flow[0] += fx;
-                flow[1] += fz;
             }
         }
     }
-    let length = (flow[0] * flow[0] + flow[1] * flow[1]).sqrt();
+    let length = (sum[0] * sum[0] + sum[1] * sum[1] + sum[2] * sum[2]).sqrt();
     if length < 1.0e-4 {
         return;
     }
-    body.velocity[0] += flow[0] / length * CURRENT;
-    body.velocity[2] += flow[1] / length * CURRENT;
+    let push = match kind {
+        LiquidKind::Water => CURRENT,
+        LiquidKind::Lava => LAVA_CURRENT,
+    };
+    for (velocity, flow) in body.velocity.iter_mut().zip(sum) {
+        *velocity += flow / length * push;
+    }
 }
 
 /// Bubble columns push the velocity at the end of the tick, once for each
@@ -2204,7 +2203,7 @@ fn land_tick(body: &mut Body, controls: &Controls, terrain: &impl Terrain, chang
         let lands = !was_on_ground && -before[1] >= MIN_BOUNCE && !controls.sneak;
         body.velocity[1] = match ground.kind.bounce().filter(|_| lands) {
             Some(keep) => {
-                let bounce = Bounce::of(before[1], fallen, keep);
+                let bounce = Bounce::of(before[1], fallen, keep, GRAVITY);
                 gravity_left = bounce.gravity_left;
                 bounce.velocity
             }
@@ -2274,13 +2273,14 @@ struct Bounce {
 }
 
 impl Bounce {
-    fn of(velocity: f32, fallen: f32, keep: f32) -> Self {
+    /// Under `gravity`: [`GRAVITY`], or in water [`WATER_SINK`].
+    fn of(velocity: f32, fallen: f32, keep: f32, gravity: f32) -> Self {
         let speed = -velocity;
-        let impact = (velocity * velocity + 2.0 * GRAVITY * fallen).sqrt();
-        let t = (impact - speed) / GRAVITY;
+        let impact = (velocity * velocity + 2.0 * gravity * fallen).sqrt();
+        let t = (impact - speed) / gravity;
         Self {
             velocity: keep * speed,
-            gravity_left: GRAVITY * (1.0 - t),
+            gravity_left: gravity * (1.0 - t),
         }
     }
 }
@@ -2389,13 +2389,27 @@ fn water_tick(body: &mut Body, controls: &Controls, terrain: &impl Terrain, swim
     }
     move_relative(body, controls, water_speed(body));
     let y = body.feet[1];
+    let (fall, was_on_ground) = (body.velocity[1], body.on_ground);
     move_and_collide(body, terrain);
     let drag = water_drag(body);
     // A floor or ceiling the move hit stops it (BDS 1.26.51,
     // `water_climb_out` tick 20: a jumper landing on the bottom rises
-    // 0.035 on its next jump, as from rest).
+    // 0.035 on its next jump, as from rest). Slime under water returns the fall, which
+    // sinks only for the part of the tick after it (`fall_slime_under_water_2`,
+    // `column_launch_*`).
+    let mut sink = WATER_SINK;
     if body.vertical_collision {
-        body.velocity[1] = 0.0;
+        let fallen = (-body.velocity[1]).max(0.0);
+        let lands = !was_on_ground && -fall >= MIN_BOUNCE && !controls.sneak;
+        let bounce = landing_block(body, terrain).kind.bounce();
+        body.velocity[1] = match bounce.filter(|_| lands) {
+            Some(keep) => {
+                let bounce = Bounce::of(fall, fallen, keep, WATER_SINK);
+                sink = bounce.gravity_left;
+                bounce.velocity
+            }
+            None => 0.0,
+        };
     }
     body.velocity[0] *= drag;
     body.velocity[1] *= WATER_DRAG;
@@ -2403,7 +2417,7 @@ fn water_tick(body: &mut Body, controls: &Controls, terrain: &impl Terrain, swim
     // A swimmer does not sink; a sprinter at the surface does, and so does a
     // swimmer in the tick its swim stops (BDS 1.26.51 `water_swim_deep`).
     if !swim.steering {
-        body.velocity[1] -= WATER_SINK;
+        body.velocity[1] -= sink;
     }
     climb_out_of_liquid(body, terrain, y);
 }

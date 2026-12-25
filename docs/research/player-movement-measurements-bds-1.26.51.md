@@ -115,7 +115,7 @@ Ours does all of this, bit for bit in every `surface_*` scenario. Where it is no
 With water under it, an empty cell beside a current's water pulls the current towards it as ours does: 45 degrees for
 a source under it (`current_drop_air`), and further for water of depth 3 (`current_drop_air_flowing`). **With a sign
 or an open fence gate in that cell there is no pull**, though neither stops a body (`current_drop_sign`, `_gate`); nor
-with an open trapdoor. Ours asks only for collision boxes, so it is pulled sideways at a sign and a gate.
+with an open trapdoor. As ours, bit for bit.
 
 The block stops the pull, not the depth of the current's water: beside the channel's last water (depth 7), where an
 empty cell pulls, a sign and a gate stop it as they do beside water of depth 3 (`current_drop_sign_last`,
@@ -126,7 +126,8 @@ sideways: in a walled shaft it sinks at 0.095 a tick instead of 0.025, and rises
 jump key (`falling_water_sink`, `_jump`). With no wall beside it the water does not push: there it sinks at 0.025
 (`falling_water_open`, past the glass at its top), as items do (`docs/quirks/bds.md`, "Entities / liquid currents").
 Flowing lava pushes 0.0035 an input along its flow, before its drag, so a player standing in it drifts 0.007 a tick
-(`lava_current_stand`). Ours has neither push.
+(`lava_current_stand`). As ours, bit for bit. `falling_water_open` also shows the box: the push of the block at the
+shaft's top ends with the input the feet are 1.4 under it, so the body's top 0.4 does not count.
 
 ## Bubble columns
 
@@ -146,7 +147,7 @@ The limits also cut a speed that is already higher: a fall into the column at 1.
 and 0.33 in the one after.
 
 The two others are bounces off slime beside a column (`column_launch_*`): the landing input starts with the body in
-the column's water. BDS bounces it all the same, ours stops it.
+the column's water. BDS bounces it all the same, and so does ours.
 
 ## Falls onto beds, slime, hay and honey
 
@@ -159,8 +160,8 @@ the column's water. BDS bounces it all the same, ours stops it.
   softly on slime or the bed, and stops and is hurt on the stone or stonecutter beside it (`mixed_*`). As ours.
 - **Under water the bounce stays.** Where the landing input starts in water, slime returns the speed with the
   water's drag, less the sink for the part of the input after the impact: `0.8 v - 0.005 (1 - t)`, `t` being the
-  share of the input's move made before the slime (1.2040 up after a landing at 1.5061, `fall_slime_under_water_2`).
-  Ours stops there; that is also the difference in `column_launch_*`.
+  share of the input made before the slime (1.2040 up after a landing at 1.5061, `fall_slime_under_water_2`), worked out
+  as on land with the sink for the gravity. As ours, bit for bit.
 
 Damage, in all 26 landings that hurt (`harm` in the traces): **the fall counted is the one up to the
 input before the landing**, times the block's factor, less 3, rounded up. The landing input's own drop does not count,

@@ -6,9 +6,8 @@
 //! the input all the same, and the client's state is taken only as far as the
 //! copy itself could have come with what the trust is about ([`Allowance`]):
 //!
-//! - its position no farther sideways than the copy's own move, or than the
-//!   boots or current in question can carry it; level with the copy, or
-//!   within what the block in question can do to its height;
+//! - its position no farther sideways than the copy's own move; level with the
+//!   copy, or within what the block in question can do to its height;
 //! - along a way the player's box fits through, not only to a free place;
 //! - its velocity no faster than the copy's own after the input, at that
 //!   distance; up no faster than the copy's, down no faster than a fall;
@@ -38,9 +37,9 @@ mod tests;
 use super::authority::{self, Authority, Reported, TINY, Verdict};
 use super::impulse::{self, Impulse};
 use super::{
-    Aabb, BASE_GROUND_FRICTION, BlockKind, Body, CLIMB_SPEED, CURRENT, Changes, Controls,
-    Enchantments, GRAVITY, IMPULSE_SCALE, JUMP_DELAY, JUMP_VELOCITY, LiquidKind, Pose, STEP_HEIGHT,
-    Solid, Terrain, VERTICAL_DRAG, WIDTH, clip_all, collisions, rest, slack,
+    Aabb, BASE_GROUND_FRICTION, BlockKind, Body, CLIMB_SPEED, Changes, Controls, Enchantments,
+    GRAVITY, IMPULSE_SCALE, JUMP_DELAY, JUMP_VELOCITY, LiquidKind, Pose, STEP_HEIGHT, Solid,
+    Terrain, VERTICAL_DRAG, WIDTH, clip_all, collisions, rest, slack,
 };
 
 /// One input as a client sends it.
@@ -507,12 +506,8 @@ pub fn room_at(terrain: &impl Terrain, feet: [f32; 3]) -> Option<Pose> {
 /// taken: what the thing it is trusted for can add.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 struct Allowance {
-    /// What it can add to the copy's sideways move in one input.
-    push: f32,
     /// How far over where it started the input a player can be.
     climb: Option<f32>,
-    /// How much faster than the copy a player can fall.
-    sink: f32,
     /// How fast upwards it carries a player, if it does.
     lift: Option<f32>,
     /// How much farther sideways it may catch up in all, which gives it no
@@ -520,8 +515,6 @@ struct Allowance {
     spare: f32,
     /// Whether powder snow is ground.
     treads_snow: bool,
-    /// How much a current pushes it in one input, any way.
-    current: f32,
 }
 
 /// The higher of what there is.
@@ -533,13 +526,10 @@ impl Allowance {
     /// Both at once.
     fn and(self, other: Self) -> Self {
         Self {
-            push: self.push + other.push,
             climb: higher(self.climb, other.climb),
-            sink: self.sink + other.sink,
             lift: higher(self.lift, other.lift),
             spare: self.spare.max(other.spare),
             treads_snow: self.treads_snow || other.treads_snow,
-            current: self.current + other.current,
         }
     }
 }
@@ -810,7 +800,7 @@ impl Motion {
             });
         };
         if !every_block(&search, 1, |pos| terrain.confirmed(pos)) {
-            add(Trust::Block, unmeasured_blocks(body, input, terrain, gear));
+            add(Trust::Block, powder_snow(body, input, terrain, gear));
         }
         if room_at(terrain, body.feet).is_some_and(|pose| pose != Pose::Standing) {
             add(Trust::Crawl, Allowance::default());
@@ -949,7 +939,7 @@ impl Motion {
             let ways = self.ways(after, &allowance, input, terrain);
             if let Some(taken) = self.nearest(&ways, &allowance, input, terrain) {
                 let way = taken.way;
-                let far = way.far(&allowance);
+                let far = way.far();
                 let went = horizontal(taken.body.feet, way.before.feet);
                 self.spare = (self.spare + far - went).clamp(0.0, SPARE);
                 heard = way.heard;
@@ -1015,7 +1005,7 @@ impl Motion {
             // Where the client is agrees; how fast it says it goes may not.
             let near = (self.pushed > 0).then(|| {
                 let still = Way::of(own.before, let_go(&input.controls), input, terrain);
-                Near::of(&still, &own, allowance)
+                Near::of(&still, &own)
             });
             return vec![Way { near, ..own }];
         }
@@ -1055,7 +1045,7 @@ impl Motion {
                     // Any client may let go of the keys, so it need not brake as
                     // hard as the copy.
                     let still = of(let_go(&input.controls));
-                    let near = |way: &Way| knocked.then(|| Near::of(&still, way, allowance));
+                    let near = |way: &Way| knocked.then(|| Near::of(&still, way));
                     let pressed = keys(&input.controls).then(|| {
                         let way = of(input.controls);
                         Way {
@@ -1401,40 +1391,26 @@ fn slower(velocity: [f32; 3], most: f32) -> [f32; 3] {
     [velocity[0] * share, velocity[1], velocity[2] * share]
 }
 
-/// What the blocks around `body` that no BDS run confirmed can do to it, that
-/// their simulation does not: falling water pulls down as much as a current
-/// pushes (measured, 0.014 an input), flowing lava pushes along its flow
-/// (measured, 0.0035), and powder snow carries a player in leather boots, who
-/// climbs in it with the jump key as on a ladder (not measured).
-fn unmeasured_blocks(
+/// What powder snow can do to `body` that no BDS run confirmed: it carries a player in
+/// leather boots, who climbs in it with the jump key as on a ladder.
+fn powder_snow(
     body: &Body,
     input: &Input,
     terrain: &impl Terrain,
     gear: &MovementGear,
 ) -> Allowance {
-    let mut allowance = Allowance::default();
-    let around = body.aabb();
-    let liquid = |kind| {
-        !every_block(&around, 0, |pos| {
-            terrain.confirmed(pos) || terrain.block(pos).liquid.is_none_or(|l| l.kind != kind)
-        })
-    };
-    if liquid(LiquidKind::Water) || liquid(LiquidKind::Lava) {
-        allowance.push = CURRENT;
-        allowance.current = CURRENT;
-        allowance.sink = CURRENT;
-    }
     let [x, y, z] = body.feet;
     let snow = snow_at(terrain, [x, y - 0.5, z]) || snow_at(terrain, body.feet);
-    if gear.leather_boots && snow {
-        allowance.treads_snow = true;
-        allowance.climb = Some(0.0);
-        if input.controls.jump {
-            allowance.climb = Some(CLIMB_SPEED);
-            allowance.lift = Some((CLIMB_SPEED - GRAVITY) * VERTICAL_DRAG);
-        }
+    if !(gear.leather_boots && snow) {
+        return Allowance::default();
     }
-    allowance
+    let climbs = input.controls.jump;
+    Allowance {
+        treads_snow: true,
+        climb: Some(if climbs { CLIMB_SPEED } else { 0.0 }),
+        lift: climbs.then_some((CLIMB_SPEED - GRAVITY) * VERTICAL_DRAG),
+        ..Allowance::default()
+    }
 }
 
 /// Whether a move key is pressed.
@@ -1479,8 +1455,7 @@ struct Way {
 
 /// The places and velocities, x and z, that one input's keys can bring a body to:
 /// from what it has without them (a slowdown the simulation does not know) to what
-/// it has with them and what it is trusted for. Any of them is one an honest player
-/// gets to with other keys or none.
+/// it has with them. Any of them is one an honest player gets to with other keys or none.
 #[derive(Debug, Clone, Copy)]
 struct Near {
     feet: [[f32; 2]; 2],
@@ -1489,8 +1464,8 @@ struct Near {
 
 impl Near {
     /// Between `still`, without the keys, and `way`, with them pressed.
-    fn of(still: &Way, way: &Way, allowance: &Allowance) -> Self {
-        let range = |a: f32, b: f32| [a.min(b) - allowance.current, a.max(b) + allowance.current];
+    fn of(still: &Way, way: &Way) -> Self {
+        let range = |a: f32, b: f32| [a.min(b), a.max(b)];
         let feet = |axis: usize| range(still.after.feet[axis], way.after.feet[axis]);
         let velocity = |axis: usize| range(still.after.velocity[axis], way.after.velocity[axis]);
         Self {
@@ -1592,9 +1567,9 @@ impl Way {
             // A current pushes before the move: it is in it already.
             kept.velocity = [0.0; 3];
             if after.in_water {
-                super::push_by_current(&mut kept, terrain);
+                super::push_by_current(&mut kept, terrain, LiquidKind::Water);
             }
-            let gone = slower(offset(before.feet, to), self.far(allowance));
+            let gone = slower(offset(before.feet, to), self.far());
             kept.velocity = offset(kept.velocity, gone);
             let still = Controls {
                 sneak: input.controls.sneak,
@@ -1639,7 +1614,7 @@ impl Way {
             up = up.max(RESTING);
             down = down.max(RESTING);
         }
-        let down = down.min(after.velocity[1]) - allowance.sink;
+        let down = down.min(after.velocity[1]);
         body.velocity[1] = velocity[1].clamp(down.min(up), up);
         carry_on(&mut body, input);
         if input.flags.start_swimming && after.in_water {
@@ -1654,12 +1629,12 @@ impl Way {
         // Up and down: level with the copy, also where a slower client is not
         // up the step yet.
         let stepped = self.after.on_ground && after[1] > start[1];
-        let lowest = if stepped { start[1] } else { after[1] } - allowance.sink;
+        let lowest = if stepped { start[1] } else { after[1] };
         let highest = allowance
             .climb
             .map_or(after[1], |climb| after[1].max(start[1] + climb));
         let height = reach([lowest, highest], claim[1]);
-        let far = self.far(allowance) + allowance.spare;
+        let far = self.far() + allowance.spare;
         // The nearest place to `to` no farther than `most` sideways from `from`.
         let towards = |from: [f32; 3], to: [f32; 3], most: f32| {
             let by = horizontal(to, from);
@@ -1681,9 +1656,8 @@ impl Way {
         [reach(x, to[0]), to[1], reach(z, to[2])]
     }
 
-    /// How far sideways this way and `allowance` reach in one input: the copy's
-    /// own move and what is allowed on top.
-    fn far(&self, allowance: &Allowance) -> f32 {
-        horizontal(self.after.feet, self.before.feet) + allowance.push
+    /// How far sideways this way goes in one input.
+    fn far(&self) -> f32 {
+        horizontal(self.after.feet, self.before.feet)
     }
 }

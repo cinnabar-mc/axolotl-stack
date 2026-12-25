@@ -1453,12 +1453,11 @@ fn a_floor_the_wire_rounds_into_does_not_end_a_near_trust() {
     }
 }
 
-/// The copy reads both block layers: the water of a waterlogged block (in
-/// the second layer) is water to it, as to the sweep client; flowing water
-/// and flowing lava are not supported (a current pushes), sources of water
-/// and lava are (the movement differential's `lava_*` scenarios).
+/// The copy reads both block layers: the water of a waterlogged block (in the second
+/// layer) is water to it, as to the sweep client. Every liquid is judged, falling water
+/// and flowing lava too; powder snow is not.
 #[test]
-fn waterlogged_blocks_are_water_and_falling_water_is_trusted() {
+fn waterlogged_blocks_are_water_and_every_liquid_is_judged() {
     use crate::entity::player_life::authority::{MotionTable, WorldTerrain};
     use crate::server::game::types::BlockRegistryResource;
     use unastar_rules::movement::Terrain;
@@ -1467,22 +1466,16 @@ fn waterlogged_blocks_are_water_and_falling_water_is_trusted() {
     let seagrass = registry
         .default_state_id_by_name("minecraft:seagrass")
         .unwrap();
-    let water = registry.get_by_name("minecraft:water").unwrap();
-    let water_at = |depth: std::ops::RangeInclusive<u8>| {
-        (water.min_state_id..=water.max_state_id)
-            .find(|&id| {
-                registry
-                    .liquid_state(id)
-                    .is_some_and(|liquid| depth.contains(&liquid.depth))
-            })
-            .unwrap()
-    };
-    let (flowing, falling) = (water_at(1..=7), water_at(8..=15));
-    let lava = registry.default_state_id_by_name("minecraft:lava").unwrap();
-    let flowing_lava = registry
-        .get_by_name("minecraft:flowing_lava")
-        .map(|lava| lava.max_state_id)
+    let snow = registry
+        .default_state_id_by_name("minecraft:powder_snow")
         .unwrap();
+    let liquids: Vec<u32> = ["water", "flowing_water", "lava", "flowing_lava"]
+        .into_iter()
+        .flat_map(|name| {
+            let liquid = registry.get_by_name(&format!("minecraft:{name}")).unwrap();
+            liquid.min_state_id..=liquid.max_state_id
+        })
+        .collect();
     let pos = HOME.floor().as_ivec3() + IVec3::new(3, 0, 0);
     let chunk = h
         .world()
@@ -1511,12 +1504,9 @@ fn waterlogged_blocks_are_water_and_falling_water_is_trusted() {
         "waterlogged seagrass"
     );
     assert!(!terrain.block((pos + IVec3::X).to_array()).water(), "air");
-    assert!(table.reproduces(*blocks::WATER), "still water");
-    assert!(table.reproduces(flowing), "flowing water");
-    assert!(!table.reproduces(falling), "falling water");
-    assert!(table.reproduces(lava), "a lava source");
-    assert!(!table.reproduces(flowing_lava), "flowing lava");
+    assert!(liquids.into_iter().all(|liquid| table.reproduces(liquid)));
     assert!(table.reproduces(*blocks::STONE), "stone");
+    assert!(!table.reproduces(snow), "powder snow");
 }
 
 /// A position 100 blocks from the copy is not taken: the copy moves as the

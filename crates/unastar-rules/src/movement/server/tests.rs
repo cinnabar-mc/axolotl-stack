@@ -416,18 +416,6 @@ fn trusts() -> Vec<(&'static str, Trust, Field, Situation, Controls, f32)> {
             0.3,
         ),
         (
-            "falling water",
-            Trust::Block,
-            Field(|[_, y, _]| match y {
-                ..0 => STONE,
-                0..9 => liquid(LiquidKind::Water, 8, BlockKind::Plain),
-                _ => Block::AIR,
-            }),
-            Situation::default(),
-            walk(),
-            0.3,
-        ),
-        (
             "crawling",
             Trust::Crawl,
             Field(|[_, y, _]| if y == 0 { Block::AIR } else { STONE }),
@@ -1402,9 +1390,9 @@ fn the_copy_says_what_a_fall_is_counted_by() {
     let (speed, moved) = came[came.len() - 1];
     assert!(speed < -0.5 && moved > -0.5, "{came:?}");
     // A hit where it is trusted, not shown and shown ten inputs later, or never.
-    let falls = Field(|[x, y, _]| match (x, y) {
+    let snow = Field(|[x, y, _]| match (x, y) {
         (_, ..0) => STONE,
-        (1, _) => liquid(LiquidKind::Water, 8, BlockKind::Plain),
+        (1, _) => solid(BlockKind::PowderSnow, 0.6),
         _ => Block::AIR,
     });
     for shows in [true, false] {
@@ -1416,7 +1404,7 @@ fn the_copy_says_what_a_fall_is_counted_by() {
             if shows && input == 10 {
                 client.velocity = [0.0, 0.4, 0.0];
             }
-            step(&mut client, &still, &falls);
+            step(&mut client, &still, &snow);
             let says = Input {
                 feet: client.feet,
                 velocity: client.velocity,
@@ -1426,7 +1414,7 @@ fn the_copy_says_what_a_fall_is_counted_by() {
                     ..Flags::default()
                 },
             };
-            if motion.input(&says, &falls, &Situation::default()).late_push {
+            if motion.input(&says, &snow, &Situation::default()).late_push {
                 late.push(input);
             }
         }
