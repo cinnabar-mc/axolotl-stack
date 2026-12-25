@@ -1873,7 +1873,6 @@ mod regressions {
                 creative_item: &|_| None,
                 crafting: &test_support::CRAFTING.1,
                 station: test_support::station_context(0),
-                locked_recipes: &[],
             };
             let mut trade = Request::new(-1, &stores, &h.cache, &context, &[]);
             trade.crafted = true;
