@@ -892,6 +892,13 @@ with the block's item. The phantom glides instead of pathing (`mob::ai::glide`);
 the player definition gives `minecraft:insomnia`. No capture shows either of them
 flying: only their summons are compared with BDS.
 
+The allay holds one item a player gave it (`mob::interaction::handover`), collects
+the same kind into its one-slot inventory (`mob::ai::pickup`) and throws it to that
+player or to the note block it last heard (`mob::ai::deliver`,
+`mob::life::hearing`). An item is always in exactly one place: the ground, a hand
+or an inventory, and it changes places in the exclusive step after the AI tick, one
+mob after the other. `mob::life::dancing` serves every class with a `DanceClass`.
+
 The enderman (`sweep.py enderman --client-capture`, three rounds, distilled
 by `tools/bds-sweep/mob_fixture.py` into
 `src/entity/mob/ai/testdata/bds-1.26.51-enderman.json`;
