@@ -388,8 +388,18 @@ fn break_out(world: &mut World, wither: Entity, cells: &mut usize) {
     }
 }
 
+/// Blocks a wither leaves standing although a player can break them. That BDS's
+/// does so with the three of the Education Edition, which keep players from
+/// building, is not measured.
+const SPARED: [BlockId; 4] = [
+    BlockId::REINFORCED_DEEPSLATE,
+    BlockId::ALLOW,
+    BlockId::DENY,
+    BlockId::BORDER_BLOCK,
+];
+
 /// Whether a wither breaks the block at `pos`: any but air, liquids, blocks
-/// nobody can break and reinforced deepslate.
+/// nobody can break and the [`SPARED`] ones.
 fn breaks(world: &World, pos: IVec3) -> bool {
     let registry = world.registry();
     world
@@ -398,9 +408,7 @@ fn breaks(world: &World, pos: IVec3) -> bool {
             state != *crate::world::chunk::blocks::AIR && registry.liquid_state(state).is_none()
         })
         .and_then(|state| registry.get_by_runtime_id(state))
-        .is_some_and(|block| {
-            block.hardness >= 0.0 && block.block_id() != BlockId::REINFORCED_DEEPSLATE
-        })
+        .is_some_and(|block| block.hardness >= 0.0 && !SPARED.contains(&block.block_id()))
 }
 
 pub(in crate::entity::mob) mod record {

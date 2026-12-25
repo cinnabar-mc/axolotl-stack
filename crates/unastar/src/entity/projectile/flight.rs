@@ -153,7 +153,8 @@ fn step(
     let pierced = enchanted::pierced(world, projectile);
     let candidate = |entity: Entity, actor: ActorType| {
         entity != projectile
-            && Some(entity) != flight.owner
+            && (Some(entity) != flight.owner || flight.bounced_off.is_some())
+            && Some(entity) != flight.bounced_off
             && !rules.ignored.contains(&actor)
             && !pierced.contains(&entity)
     };

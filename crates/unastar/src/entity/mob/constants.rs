@@ -1520,9 +1520,6 @@ pub const WITHER_GUARD_DISTANCE: f64 = 2.5;
 /// The `creakingcrumble` particle, as the public protocol documentation
 /// numbers it.
 pub const CREAKING_CRUMBLE_PARTICLE: i32 = 94;
-/// Level event of the trail between a creaking heart and its creaking (public
-/// protocol documentation).
-pub const LEVEL_EVENT_CREAKING_HEART_TRAIL: i32 = 9816;
 /// Degrees a breeze turns its head a tick while it aims a jump.
 pub const BREEZE_HEAD_TURN: f32 = 30.0;
 /// The breeze's actor sounds; provisional: the vanilla resource pack defines

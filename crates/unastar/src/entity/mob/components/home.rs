@@ -14,7 +14,7 @@ use thiserror::Error;
 use unastar_data::actor_components::body::{self, RestrictionType};
 
 use super::avoid_block::self_events;
-use super::common::{SelfEvent, SelfEventError, insert};
+use super::common::{SelfEvent, SelfEventError, UnknownBlock, block_entry, insert};
 use super::hostile::controls;
 use crate::entity::components::Position;
 use crate::entity::definition::{ComponentError, ComponentKindsBuilder, DefinitionError};
@@ -23,8 +23,8 @@ use crate::entity::goal_selector::GoalControls;
 /// Why one of these bodies cannot be compiled.
 #[derive(Debug, Error)]
 pub enum HomeError {
-    #[error("home_block_list is not implemented")]
-    Blocks,
+    #[error(transparent)]
+    Block(#[from] UnknownBlock),
     #[error(transparent)]
     Event(#[from] SelfEventError),
 }
@@ -37,9 +37,12 @@ pub struct Home(pub DVec3);
 
 /// How far from its [`Home`] the mob walks: a point farther off is refused
 /// unless it is nearer home than the mob is.
-#[derive(Component, Debug, Clone, Copy, PartialEq)]
+#[derive(Component, Debug, Clone, PartialEq)]
 pub struct HomeRange {
     pub radius: f64,
+    /// `home_block_list`: the first and last state of each block that can be a
+    /// home. The mob is held only while one is at its home.
+    pub blocks: Option<Arc<[(u32, u32)]>>,
     /// Every walk is held (`all_movement`), not only strolls
     /// (`random_movement`).
     pub every_walk: bool,
@@ -62,9 +65,11 @@ pub struct GoHomeGoal {
 }
 
 fn compile(b: &body::Home) -> Result<Option<HomeRange>, HomeError> {
-    if !b.home_block_list.is_empty() {
-        return Err(HomeError::Blocks);
-    }
+    let blocks = b
+        .home_block_list
+        .iter()
+        .map(|name| block_entry(name).map(|block| (block.min_state_id, block.max_state_id)))
+        .collect::<Result<Vec<_>, _>>()?;
     let every_walk = match b.restriction_type {
         RestrictionType::None => return Ok(None),
         RestrictionType::RandomMovement => false,
@@ -72,6 +77,7 @@ fn compile(b: &body::Home) -> Result<Option<HomeRange>, HomeError> {
     };
     Ok(Some(HomeRange {
         radius: f64::from(b.restriction_radius.max(0)),
+        blocks: (!blocks.is_empty()).then(|| blocks.into()),
         every_walk,
     }))
 }
@@ -89,7 +95,7 @@ pub fn register_component_kinds(
                 entity.insert(Home(feet));
             }
             if let Some(range) = range {
-                entity.insert(*range);
+                entity.insert(range.clone());
             }
         },
         |entity| {
