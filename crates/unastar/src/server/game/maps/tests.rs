@@ -1,0 +1,345 @@
+//! Maps through the server's own packets. What BDS gives for an empty map is
+//! captured (`inventory/stations/testdata/bds-cartography.jsonl`); drawing and
+//! sending are not, so these tests hold the server to its own rules.
+
+use bevy_ecs::prelude::*;
+use glam::IVec3;
+use jolyne::valentine::types::{
+    ActorUniqueId, EnumsItemUseInventoryTransactionActionType as UseAction,
+    EnumsMapDecorationType as Icon, InventoryTransactionPacketTransaction,
+    ItemUseInventoryTransaction, MapInfoRequestPacketAnonClientPixelsProxy as ClientPixel,
+};
+use jolyne::valentine::{
+    ClientboundMapItemDataPacket, InventoryTransactionPacket, MapCreateLockedCopyPacket,
+    MapInfoRequestPacket, McpePacket, McpePacketData,
+};
+
+use super::data::{MapData, PIXELS, SIDE, pixel};
+use super::items::{Shown, shown, with_map};
+use super::views::MapViews;
+use super::{Maps, PLAYER_COLUMNS};
+use crate::entity::components::MainInventory;
+use crate::item::ItemStack;
+use crate::item::enchant::item_tag;
+use crate::server::game::capture_replay::{Replay, SESSION, decode};
+use crate::server::game::world_stack;
+
+const CAPTURE: &str = include_str!("../inventory/stations/testdata/bds-cartography.jsonl");
+
+fn stack(h: &mut Replay, item: &str, count: u8) -> ItemStack {
+    world_stack(h.world(), item, count).unwrap()
+}
+
+fn slot(h: &mut Replay, slot: usize) -> ItemStack {
+    let player = h.player;
+    let inventory = h.world().get::<MainInventory>(player).unwrap();
+    inventory.0.item(slot).unwrap().clone()
+}
+
+/// Use what is in the hand, as a click into the air does.
+fn use_held(h: &mut Replay) {
+    h.route(McpePacket::from(InventoryTransactionPacket {
+        transaction: InventoryTransactionPacketTransaction::ItemUseInventoryTransaction(Box::new(
+            ItemUseInventoryTransaction {
+                action_type: UseAction::Use,
+                ..Default::default()
+            },
+        )),
+        ..Default::default()
+    }));
+}
+
+fn ask(h: &mut Replay, id: i64, pixels: Vec<ClientPixel>) {
+    h.route(McpePacket::from(MapInfoRequestPacket {
+        map_unique_id: ActorUniqueId {
+            actor_unique_id: id,
+        },
+        client_pixels_list: pixels,
+    }));
+}
+
+/// The map packets of the next tick.
+fn tick(h: &mut Replay) -> Vec<ClientboundMapItemDataPacket> {
+    h.tick();
+    h.drain()
+        .into_iter()
+        .filter_map(|packet| match packet {
+            McpePacketData::ClientboundMapItemDataPacket(map) => Some(map),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Columns of pixels in `packets`.
+fn columns(packets: &[ClientboundMapItemDataPacket]) -> usize {
+    packets
+        .iter()
+        .map(|packet| packet.width.unwrap_or(0) as usize)
+        .sum()
+}
+
+/// What a client shows of a map.
+struct Screen(Vec<Option<u32>>);
+
+impl Screen {
+    fn new() -> Self {
+        Self(vec![None; PIXELS])
+    }
+
+    fn receive(&mut self, packets: &[ClientboundMapItemDataPacket]) {
+        for packet in packets {
+            let Some(pixels) = &packet.pixels else {
+                continue;
+            };
+            let [width, height, left, top] =
+                [packet.width, packet.height, packet.start_x, packet.start_y]
+                    .map(|value| value.expect("a region") as usize);
+            assert_eq!(pixels.len(), width * height);
+            for (at, color) in pixels.iter().enumerate() {
+                self.0[(top + at / width) * SIDE + left + at % width] = Some(*color);
+            }
+        }
+    }
+
+    fn at(&self, x: usize, z: usize) -> Option<u32> {
+        self.0[z * SIDE + x]
+    }
+}
+
+/// A player with a fresh map of scale 0 around the origin in its hand, its id
+/// and the packets that sent all of it.
+fn with_map_in_hand(locator: bool) -> (Replay, i64, Vec<ClientboundMapItemDataPacket>) {
+    let mut h = Replay::new();
+    let empty = stack(&mut h, "minecraft:empty_map", 1).with_damage(if locator { 2 } else { 0 });
+    h.put(0, empty);
+    h.select(0);
+    h.drain();
+    use_held(&mut h);
+    let mut sent = tick(&mut h);
+    let map = shown(&slot(&mut h, 0)).expect("a filled map took its place");
+    assert_eq!(map.players, locator);
+    // Every column once or twice while the pen crosses the map.
+    for _ in 0..40 {
+        sent.extend(tick(&mut h));
+    }
+    (h, map.id, sent)
+}
+
+#[test]
+fn an_empty_map_becomes_the_filled_map_bds_gives() {
+    let hex = CAPTURE
+        .lines()
+        .map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap())
+        .find(|record| record["seq"] == 375)
+        .map(|record| record["hex"].as_str().unwrap().to_owned())
+        .expect("the inventory after the use");
+    let McpePacketData::InventoryContentPacket(after) = decode(&hex) else {
+        panic!("an inventory");
+    };
+
+    let mut h = Replay::new();
+    for (at, (item, count)) in [
+        ("minecraft:stick", 1),
+        ("minecraft:empty_map", 5),
+        ("minecraft:paper", 4),
+        ("minecraft:glass_pane", 4),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let stack = stack(&mut h, item, count);
+        h.put(at, stack);
+    }
+    h.select(1);
+    use_held(&mut h);
+    h.tick();
+
+    let ids = crate::server::game::types::block_network_ids(h.world());
+    for (at, bds) in after.slots.iter().enumerate().take(36) {
+        let ours = slot(&mut h, at);
+        let wire = crate::server::game::inventory::wire_item(&ours, ids).unwrap_or_default();
+        assert_eq!(
+            (wire.id, wire.stacksize, wire.auxvalue),
+            (bds.id, bds.stacksize, bds.auxvalue),
+            "slot {at}"
+        );
+        let Some(map) = shown(&ours) else {
+            continue;
+        };
+        // The same tags; the id is each server's own.
+        let bds = ours.clone().with_nbt(bds.user_data_buffer.clone());
+        let named = shown(&bds).expect("BDS names a map too");
+        assert_eq!((named.players, map.players), (false, false));
+        assert_eq!(item_tag(&with_map(&ours, named.id)), item_tag(&bds));
+        assert!(h.world().resource::<Maps>().get(map.id).is_some());
+    }
+    assert!(shown(&slot(&mut h, 4)).is_some(), "the first free slot");
+}
+
+#[test]
+fn clicks_do_not_start_maps_faster_than_a_hand() {
+    let mut h = Replay::new();
+    let empty = stack(&mut h, "minecraft:empty_map", 64);
+    h.put(0, empty);
+    h.select(0);
+    for _ in 0..50 {
+        use_held(&mut h);
+    }
+    h.tick();
+    assert_eq!(h.world().resource::<Maps>().count(), 1);
+    assert_eq!(slot(&mut h, 0).count, 63);
+}
+
+#[test]
+fn a_held_map_shows_the_blocks_around_its_holder() {
+    let (mut h, id, sent) = with_map_in_hand(false);
+    let first = &sent[0];
+    assert_eq!(first.map_id.actor_unique_id, id);
+    assert_eq!(first.creation_map_i_ds.as_ref().map(Vec::len), Some(1));
+    assert!(sent[1..].iter().all(|map| map.creation_map_i_ds.is_none()));
+    assert!(sent.iter().all(|map| map.decorations.is_none()));
+
+    let mut screen = Screen::new();
+    screen.receive(&sent);
+    let pixels = h.world().resource::<Maps>().get(id).unwrap();
+    let ours: Vec<_> = pixels.pixels().iter().copied().map(Some).collect();
+    assert!(screen.0 == ours, "the client has the map as it is");
+    // The flat top of the stone platform above the player in the middle shade,
+    // and the void beyond it.
+    assert_eq!(screen.at(64, 64), Some(pixel(0x606060)));
+    assert_eq!(screen.at(100, 64), Some(0));
+
+    // Nothing changes: nothing is sent.
+    for _ in 0..40 {
+        assert_eq!(columns(&tick(&mut h)), 0);
+    }
+    // One block higher than the platform: bright, with the stone south of it in
+    // its shade. Only their column is sent.
+    h.set(IVec3::new(3, 16, 0), "minecraft:red_wool");
+    let mut later = Vec::new();
+    for _ in 0..40 {
+        later.extend(tick(&mut h));
+    }
+    assert_eq!(columns(&later), 1);
+    assert_eq!(later[0].start_x, Some(67));
+    screen.receive(&later);
+    assert_eq!(screen.at(67, 64), Some(pixel(0x993333)));
+    assert_eq!(screen.at(67, 65), Some(pixel(0x4f4f4f)));
+}
+
+#[test]
+fn a_locator_map_marks_its_holder_and_a_plain_one_does_not() {
+    let (_, _, sent) = with_map_in_hand(true);
+    let marked = sent
+        .iter()
+        .find_map(|map| Some((map.decorations.as_ref()?, map.tracked_actor_i_ds.as_ref()?)));
+    let (marks, subjects) = marked.expect("marks");
+    let [mark] = &marks[..] else {
+        panic!("{marks:?}");
+    };
+    // Facing east, half a block from the middle of the map.
+    assert_eq!((mark.image_type, mark.rotation), (Icon::Markerwhite, 12));
+    assert_eq!((mark.x, mark.y), (1, 1));
+    let player = subjects[0].entity_id.as_ref().map(|id| id.actor_unique_id);
+    assert_eq!(player, Some(SESSION as i64));
+}
+
+/// A client may name any map and send any pixels.
+#[test]
+fn only_a_map_the_player_has_in_view_is_answered() {
+    const ID: i64 = 42;
+    let mut h = Replay::new();
+    let mut map = MapData::around(0, 0, 0, 0);
+    map.draw(3, &[Some(pixel(0x123456)); SIDE]);
+    h.world().resource_mut::<Maps>().insert(ID, map);
+    ask(&mut h, ID, Vec::new());
+    ask(&mut h, 43, Vec::new());
+    assert!(tick(&mut h).is_empty());
+
+    // In the inventory, not in the hand: sent when the client asks.
+    let filled = with_map(&stack(&mut h, "minecraft:filled_map", 1), ID);
+    h.put(20, filled);
+    assert!(tick(&mut h).is_empty());
+    let forged = (0..PIXELS as u16)
+        .map(|index| ClientPixel {
+            pixel: 0xffff_ffff,
+            index,
+        })
+        .collect();
+    ask(&mut h, ID, forged);
+    let mut screen = Screen::new();
+    for _ in 0..4 {
+        let sent = tick(&mut h);
+        assert!(columns(&sent) <= PLAYER_COLUMNS);
+        screen.receive(&sent);
+    }
+    let map = h.world().resource::<Maps>().get(ID).unwrap();
+    let ours: Vec<_> = map.pixels().iter().copied().map(Some).collect();
+    assert!(screen.0 == ours, "the server's pixels, not the client's");
+    assert_eq!(screen.at(3, 9), Some(pixel(0x123456)));
+
+    // A copy under an id the client chose is not made.
+    h.route(McpePacket::from(MapCreateLockedCopyPacket {
+        original_map_id: ActorUniqueId {
+            actor_unique_id: ID,
+        },
+        new_map_id: ActorUniqueId {
+            actor_unique_id: 77,
+        },
+    }));
+    h.tick();
+    assert_eq!(h.world().resource::<Maps>().count(), 1);
+}
+
+#[test]
+fn a_flood_of_requests_is_answered_once() {
+    let (mut h, id, _) = with_map_in_hand(false);
+    // The map is not sent in full again soon after it was.
+    for _ in 0..200 {
+        ask(&mut h, id, Vec::new());
+    }
+    assert_eq!(columns(&tick(&mut h)), 0);
+    for _ in 0..100 {
+        tick(&mut h);
+    }
+    let mut sent = 0;
+    for _ in 0..20 {
+        for _ in 0..200 {
+            ask(&mut h, id, Vec::new());
+        }
+        let now = columns(&tick(&mut h));
+        assert!(now <= PLAYER_COLUMNS);
+        sent += now;
+    }
+    assert_eq!(sent, SIDE);
+}
+
+#[test]
+fn a_map_put_away_is_forgotten() {
+    let (mut h, id, _) = with_map_in_hand(false);
+    let player = h.player;
+    let sees = |h: &mut Replay| {
+        let views = h.world().get::<MapViews>(player).unwrap();
+        views.views.contains_key(&id)
+    };
+    assert!(sees(&mut h));
+    h.clear();
+    for _ in 0..41 {
+        h.tick();
+    }
+    assert!(!sees(&mut h));
+}
+
+#[test]
+fn a_given_map_starts_around_the_first_who_holds_it() {
+    let mut h = Replay::new();
+    let given = with_map(&stack(&mut h, "minecraft:filled_map", 1), -9);
+    h.put(0, given);
+    h.select(0);
+    h.tick();
+    let map = h.world().resource::<Maps>().get(-9).expect("started");
+    assert_eq!((map.center, map.scale), ([0, 0], 0));
+    let held = shown(&slot(&mut h, 0));
+    let players = false;
+    assert_eq!(held, Some(Shown { id: -9, players }));
+}

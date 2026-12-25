@@ -936,6 +936,74 @@ fn a_frame_shows_turns_and_gives_back_one_item() {
     }
 }
 
+/// The map id and the pixel columns of the map packets among `packets`.
+fn maps_sent(packets: &[McpePacketData]) -> Vec<(i64, i32)> {
+    packets
+        .iter()
+        .filter_map(|packet| match packet {
+            McpePacketData::ClientboundMapItemDataPacket(map) => {
+                Some((map.map_id.actor_unique_id, map.width.unwrap_or(0)))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_framed_map_is_drawn_whole_and_sent_to_those_around() {
+    use crate::server::game::maps::items::with_map;
+    let ask = |arena: &mut Arena| {
+        arena
+            .0
+            .route(McpePacket::from(jolyne::valentine::MapInfoRequestPacket {
+                map_unique_id: jolyne::valentine::types::ActorUniqueId { actor_unique_id: 5 },
+                ..Default::default()
+            }));
+        arena.0.tick();
+        maps_sent(&arena.0.drain())
+    };
+    let mut arena = Arena(Replay::new());
+    arena.0.set(AT + IVec3::X, "minecraft:stone");
+    arena.put(
+        AT,
+        "minecraft:frame",
+        "facing_direction",
+        StateValue::Int(4),
+    );
+    // In the frame before anyone held it, so that nobody was sent it yet.
+    arena.hold("minecraft:filled_map", 1);
+    let map = with_map(&arena.held().unwrap(), 5);
+    arena.hold_stack(map);
+    arena.click(AT, 4);
+    assert_eq!(
+        arena.state(AT, "item_frame_map_bit"),
+        StateValue::Byte(1),
+        "drawn as a map"
+    );
+    assert!(arena.held().is_none());
+    arena.ticks(100);
+    arena.0.drain();
+    assert_eq!(ask(&mut arena), [(5, 64)]);
+    assert_eq!(ask(&mut arena), [(5, 64)], "the rest of it");
+
+    // Loaded again with its chunk, it is found again.
+    arena.reload_chunk();
+    arena.ticks(100);
+    arena.0.drain();
+    assert_eq!(ask(&mut arena), [(5, 64)]);
+    arena.settle();
+
+    arena.hit(AT);
+    assert_eq!(arena.state(AT, "item_frame_map_bit"), StateValue::Byte(0));
+    assert_eq!(
+        arena.dropped_names(),
+        [("minecraft:filled_map".to_owned(), 1)]
+    );
+    arena.ticks(100);
+    arena.0.drain();
+    assert!(ask(&mut arena).is_empty(), "nobody sees it any more");
+}
+
 #[test]
 fn a_flood_of_clicks_on_a_frame_is_one_update_and_few_items() {
     let mut arena = Arena(Replay::new());

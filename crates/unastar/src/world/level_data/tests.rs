@@ -344,6 +344,40 @@ async fn unreadable_level_data_stops_the_start_and_stays_on_disk() {
     assert!(kept.contains(&(bad, vec![1, 2, 3])));
 }
 
+#[tokio::test]
+async fn maps_survive_a_restart_and_an_unreadable_one_is_left_alone() {
+    use crate::server::game::maps::data::{MapData, SIDE, pixel};
+    let dir = tempfile::tempdir().unwrap();
+    let bad = (b"map_-8".to_vec(), vec![1, 2, 3]);
+    let drawn = {
+        let (mut h, provider) = harness_in(dir.path()).await;
+        provider
+            .save_level_records(vec![bad.clone()], Vec::new())
+            .await
+            .unwrap();
+        let mut map = MapData::around(500, -500, 0, 0);
+        map.draw(3, &[Some(pixel(0x123456)); SIDE]);
+        h.world().resource_mut::<Maps>().insert(7, map.clone());
+        h.world()
+            .resource_mut::<Maps>()
+            .insert(-3, map.locked_copy(7));
+        save(&mut h).await;
+        map
+    };
+    let (mut h, provider) = harness_in(dir.path()).await;
+    let maps = h.world().resource::<Maps>();
+    for (id, locked, parent) in [(7, false, None), (-3, true, Some(7))] {
+        let map = maps.get(id).expect("saved");
+        assert!(map.pixels() == drawn.pixels(), "{id}");
+        assert_eq!((map.center, map.scale), (drawn.center, drawn.scale));
+        assert_eq!((map.locked, map.parent), (locked, parent));
+    }
+    assert!(!maps.is_free(-8), "its id is not given to a new map");
+    assert_eq!(maps.count(), 2);
+    save(&mut h).await;
+    assert!(provider.load_level_records().await.unwrap().contains(&bad));
+}
+
 #[test]
 fn players_and_saved_actors_keep_their_scores_while_away() {
     let mut h = Harness::new();
