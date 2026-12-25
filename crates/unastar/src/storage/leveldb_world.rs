@@ -72,9 +72,10 @@ fn height_of(dim: i32) -> Range<i32> {
     })
 }
 
-/// The structures the chunk at `pos` was saved with: by our record, else, for a
-/// chunk BDS made, by its own. Such a chunk never has them guessed from the seed:
-/// another generator made it. `None` for a chunk of ours from before the record.
+/// The structures the chunk at `pos` was saved with: those of BDS's record, if it has
+/// one, and those that only ours names. BDS's comes first, as ours may be from a time
+/// when BDS's could not be read. A chunk BDS made never has them guessed from the
+/// seed: another generator made it. `None` for a chunk of ours from before the record.
 fn structures(
     db: &DB,
     options: &ReadOptions,
@@ -89,18 +90,28 @@ fn structures(
             "The record of the chunk's structures is unreadable"
         );
     };
-    if let Some(record) = get(keys::structures_key(pos, dim))? {
-        if let Some(known) = known_structures::decode(pos, &record) {
-            return Ok(Some(known));
-        }
-        unreadable("ours");
-    }
-    if let Some(record) = get(keys::chunk_key(pos, dim, &[keys::KEY_BDS_STRUCTURES]))? {
-        let known = bds_structures::decode(pos, &record);
+    let ours = get(keys::structures_key(pos, dim))?.and_then(|record| {
+        let known = known_structures::decode(pos, &record);
         if known.is_none() {
-            unreadable("of BDS");
+            unreadable("ours");
         }
-        return Ok(Some(known.unwrap_or_default().into()));
+        known
+    });
+    if let Some(record) = get(keys::chunk_key(pos, dim, &[keys::KEY_BDS_STRUCTURES]))? {
+        let Some(mut known) = bds_structures::decode(pos, &record) else {
+            unreadable("of BDS");
+            return Ok(Some(ours.unwrap_or_default()));
+        };
+        let of_bds = known.len();
+        for structure in ours.iter().flat_map(|ours| ours.iter()) {
+            if known[..of_bds].iter().all(|it| it.name != structure.name) {
+                known.push(structure.clone());
+            }
+        }
+        return Ok(Some(known.into()));
+    }
+    if ours.is_some() {
+        return Ok(ours);
     }
     let by_bds = get(keys::chunk_key(pos, dim, &[keys::KEY_METADATA_HASH]))?.is_some();
     Ok(by_bds.then(Known::default))
@@ -519,6 +530,43 @@ mod tests {
         put(&provider, &hash, &[0; 8]);
         let by_bds = provider.load_column(pos, 0).await?.unwrap();
         assert_eq!(by_bds.chunk.known_structures(), Some(&[][..]));
+        Ok(())
+    }
+
+    /// A chunk saved while its record of BDS could not be read has the structures once
+    /// it can be, and keeps those only our record names.
+    #[tokio::test]
+    async fn a_record_of_bds_is_not_hidden_by_ours() -> StorageResult<()> {
+        let directory = tempfile::tempdir().unwrap();
+        let provider = LevelDBWorldProvider::open(directory.path())?;
+        let recorded = &bds_structures::tests::recorded()[0];
+        let (pos, dim) = (recorded.pos(), recorded.dimension);
+        let good = recorded.bytes();
+        let written = bds_structures::decode(pos, &good).unwrap();
+        // Of a version we do not know.
+        let mut unknown = good.clone();
+        unknown[0] = 9;
+        let key = keys::chunk_key(pos, dim, &[keys::KEY_BDS_STRUCTURES]);
+        put(&provider, &keys::version_key(pos, dim), &[41]);
+        put(&provider, &key, &unknown);
+        let loaded = provider.load_column(pos, dim).await?.unwrap();
+        assert_eq!(loaded.chunk.known_structures(), Some(&[][..]));
+        provider.save_column(pos, dim, &loaded).await?;
+        assert_eq!(provider.db.get(&key).unwrap(), Some(unknown));
+
+        put(&provider, &key, &good);
+        let mut loaded = provider.load_column(pos, dim).await?.unwrap();
+        assert_eq!(loaded.chunk.known_structures(), Some(&written[..]));
+
+        let mut all = written.clone();
+        all.push(known_structures::KnownStructure {
+            name: "minecraft:mineshaft".into(),
+            ..written[0].clone()
+        });
+        loaded.chunk.set_known_structures(all.clone().into());
+        provider.save_column(pos, dim, &loaded).await?;
+        let loaded = provider.load_column(pos, dim).await?.unwrap();
+        assert_eq!(loaded.chunk.known_structures(), Some(&all[..]));
         Ok(())
     }
 
