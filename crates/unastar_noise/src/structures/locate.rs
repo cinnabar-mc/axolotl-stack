@@ -328,12 +328,20 @@ mod tests {
         ("minecraft:plains", "minecraft:stronghold", 0),
     ];
 
+    /// The Overworld with no structures but `wanted`: the others may need the
+    /// templates.
+    fn only(wanted: &[u16]) -> StructureManager {
+        let mut manager = StructureManager::new(OVERWORLD_BIOMES);
+        manager.possible_sets = manager.sets_with(wanted).collect();
+        manager
+    }
+
     #[test]
     fn a_search_finds_the_nearest_start_there_is() {
         for (biome, name, reach) in CASES {
             let ctx = context(biome);
-            let manager = StructureManager::new(OVERWORLD_BIOMES);
             let wanted = [structure_named(name).unwrap()];
+            let manager = only(&wanted);
             for from in [(0, 0), (-700, 300), (513, -1290)] {
                 let found = manager
                     .nearest(&ctx, &wanted, from, FAR, &mut |_, _| true, &|| true)
