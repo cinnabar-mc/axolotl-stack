@@ -234,6 +234,38 @@ pub const STRENGTH_DAMAGE_ADD: f32 = 1.0;
 pub const WEAKNESS_DAMAGE_SCALE: f32 = 0.8;
 pub const WEAKNESS_DAMAGE_ADD: f32 = -0.5;
 
+/// The throw of the native classes that have one
+/// (`NativeTraits::throws_target`): blocks per tick away from the attacker,
+/// uniform between these, on top of the knockback; provisional: Java Edition
+/// hoglins, `0.2 + U × 0.5` …
+pub const THROW_AWAY_MIN: f64 = 0.2;
+pub const THROW_AWAY_MAX: f64 = 0.7;
+/// … and up, uniform below this; provisional: Java Edition, `U × 0.5`.
+pub const THROW_UP_MAX: f64 = 0.5;
+
+// --- Hoglins and piglins (`mob::ai::{group, avoid_block, admire, barter, go_home}`)
+
+/// A mob with `minecraft:group_size` counts its group every this many
+/// ticks; provisional, unmeasured.
+pub const GROUP_SIZE_INTERVAL_TICKS: u64 = 20;
+/// `behavior.avoid_block` flees to a random position up to this far away
+/// across and up or down; provisional: the published `avoid_target_xz` and
+/// `avoid_target_y` of `behavior.avoid_mob_type`.
+pub const AVOID_BLOCK_FLEE_XZ: i32 = 16;
+pub const AVOID_BLOCK_FLEE_Y: i32 = 7;
+/// ... and runs while the block is closer than this; provisional: the
+/// published `sprint_distance` of `behavior.avoid_mob_type`.
+pub const AVOID_BLOCK_SPRINT_DISTANCE: f64 = 7.0;
+/// One leg of a walk home reaches this far; provisional, below the
+/// [`PATH_MAX_RANGE`] a path search covers.
+pub const GO_HOME_LEG: f64 = 12.0;
+/// A traded item leaves this far below the mob's eyes, at this speed, toward
+/// the nearest player within this range; provisional: Java Edition's item
+/// throw and the piglin's 16-block senses.
+pub const BARTER_THROW_DROP: f64 = 0.3;
+pub const BARTER_THROW_SPEED: f64 = 0.3;
+pub const BARTER_THROW_RANGE: f64 = 16.0;
+
 // --- Fire (`mob::combat::fire`) ---------------------------------------------------
 
 /// `minecraft:burns_in_daylight` is checked on every tick that is a
@@ -473,13 +505,15 @@ pub const LEGACY_BUCKET_ITEMS: [(i16, &str); 11] = [
 /// modern item; matched without regard to case, as item names are.
 /// Provisional: pmmp's BedrockItemUpgradeSchema, which agrees with the identity BDS reports for
 /// its own `muttonRaw` furnace recipe input.
-pub const LEGACY_ITEM_NAMES: [(&str, &str); 3] = [
+pub const LEGACY_ITEM_NAMES: [(&str, &str); 4] = [
     // The pig's `item_controllable` and `boostable`.
     ("minecraft:carrotOnAStick", "minecraft:carrot_on_a_stick"),
     ("minecraft:muttonRaw", "minecraft:mutton"),
     // `entities/wither_boss` (measured: `/loot … loot "entities/wither_boss"`
     // drops a nether star).
     ("minecraft:netherStar", "minecraft:nether_star"),
+    // The wolf's `healable` items.
+    ("minecraft:clownfish", "minecraft:tropical_fish"),
 ];
 /// The legacy loot item name that picks its wool item by data value
 /// (the palette colour): `minecraft:wool` with data 14 is red wool.
@@ -578,13 +612,15 @@ pub const INTERACT_PARTICLE_AIM_LIFT: f64 = 0.1;
 /// Level event the eaten block's destroy particles use (at the block centre,
 /// data = the eaten block's runtime id).
 pub const LEVEL_EVENT_PARTICLES_DESTROY_BLOCK: i32 = 2001;
-/// Legacy block names in `eat_and_replace_block_pairs`, resolved to the
-/// block they name today. Provisional: pmmp's BedrockBlockUpgradeSchema
+/// Legacy block names in `eat_and_replace_block_pairs` and `avoid_block`,
+/// resolved to the block they name today. Provisional: pmmp's BedrockBlockUpgradeSchema
 /// (`grass` was renamed `grass_block`; `tallgrass` split into `short_grass`
 /// and `fern`, its default state being short grass).
-pub const LEGACY_BLOCK_NAMES: [(&str, &str); 2] = [
+pub const LEGACY_BLOCK_NAMES: [(&str, &str); 3] = [
     ("minecraft:grass", "minecraft:grass_block"),
     ("minecraft:tallgrass", "minecraft:short_grass"),
+    // The piglin's `avoid_block` names the block by its block item.
+    ("minecraft:item.soul_campfire", "minecraft:soul_campfire"),
 ];
 /// Controls `behavior.eat_block` holds when it authors no `control_flags`:
 /// move, look and jump.
@@ -1270,6 +1306,40 @@ pub const VEX_CHARGE_STEER_DIST: f64 = 3.0;
 /// A charging vex flies at this far below its target's eyes (BDS 1.26.51:
 /// 1.52 above a player's feet in 33 charges, `sweep.py vex --items charge`).
 pub const VEX_CHARGE_AIM_DROP: f64 = 0.1;
+
+// --- Pets (`mob::life::pets`, `mob::ai::{owner, beg, ocelot_attack}`) -------
+//
+// All provisional: no BDS capture of a tamed mob exists yet.
+
+/// How far from its owner a following pet teleports instead of walking.
+/// Java Edition's distance, and the `owner_distance` the packs write for a
+/// panicking pet's `behavior.teleport_to_owner`.
+pub const PET_TELEPORT_DISTANCE: f64 = 12.0;
+/// Random places beside the owner one teleport tries (Java Edition).
+pub const PET_TELEPORT_ATTEMPTS: u32 = 10;
+/// Upper bound of the authored teleport distance, so a pack cannot make a
+/// pet land in chunks far from its owner.
+pub const PET_TELEPORT_MAX_RING: i32 = 16;
+/// Ticks between two path searches of a pet walking to its owner, or of a
+/// cat to its prey (Java Edition: 10).
+pub const PET_REPATH_TICKS: u32 = 10;
+/// Head turn of a pet looking at its owner or at food, degrees per tick
+/// (Java Edition: 10).
+pub const PET_HEAD_TURN: f32 = 10.0;
+/// The one tamed mob of another player a pet fights for its owner (Java
+/// Edition: a wolf attacks no tamed animal but wolves).
+pub const PET_FAIR_GAME: unastar_data::actor_identifiers::ActorType =
+    unastar_data::actor_identifiers::ActorType::Wolf;
+/// Mobs a pet leaves alone although its owner fights them (Java Edition and
+/// the Minecraft Wiki).
+pub const PET_NEVER_ATTACKS: [unastar_data::actor_identifiers::ActorType; 2] = [
+    unastar_data::actor_identifiers::ActorType::Creeper,
+    unastar_data::actor_identifiers::ActorType::Ghast,
+];
+
+/// The cat and ocelot classes start with this `FALL_DAMAGE_MULTIPLIER` (BDS
+/// 1.26.51: their native summons).
+pub const CAT_FALL_DAMAGE_MULTIPLIER: f32 = 0.0;
 
 /// The bat class starts with this `FALL_DAMAGE_MULTIPLIER` (BDS 1.26.51:
 /// the native bat summon; its definition's fall damage sensor deals none

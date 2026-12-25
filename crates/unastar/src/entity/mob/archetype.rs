@@ -126,8 +126,8 @@ fn supported_test(test: BuiltinTest, subject: Subject) -> bool {
         | BuiltinTest::RiderCount
         | BuiltinTest::OnGround
         | BuiltinTest::IsPanicking
-        | BuiltinTest::IsLeashed
         | BuiltinTest::IsPersistent
+        | BuiltinTest::IsLeashed
         | BuiltinTest::DistanceToNearestPlayer
         | BuiltinTest::InactivityTimer
         | BuiltinTest::InBlock
@@ -135,17 +135,24 @@ fn supported_test(test: BuiltinTest, subject: Subject) -> bool {
         | BuiltinTest::IsBrightness
         | BuiltinTest::IsSnowCovered
         | BuiltinTest::IsTemperatureValue
+        | BuiltinTest::IsTamed
+        | BuiltinTest::IsSitting
+        | BuiltinTest::OwnerDistance
+        | BuiltinTest::InNether
         | BuiltinTest::InContactWithWater => subject == Subject::Self_,
         BuiltinTest::IsSneakHeld
         | BuiltinTest::IsSprinting
         | BuiltinTest::WasLastHurtBy
-        | BuiltinTest::HasAbility => subject == Subject::Other,
+        | BuiltinTest::HasAbility
+        | BuiltinTest::IsLeashedTo
+        | BuiltinTest::IsOwner => subject == Subject::Other,
         // The world's clock and game rules: the same for every subject.
         BuiltinTest::IsDaytime | BuiltinTest::IsGameRule => true,
         BuiltinTest::IsFamily
         | BuiltinTest::HasComponent
         | BuiltinTest::HasEquipment
         | BuiltinTest::HasRangedWeapon
+        | BuiltinTest::HasContainerOpen
         | BuiltinTest::EnumProperty
         | BuiltinTest::InWater
         | BuiltinTest::IsUnderwater

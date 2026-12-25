@@ -25,11 +25,10 @@ use crate::entity::systems::BlockSource;
 /// The tests [`fact`] answers.
 pub(super) fn supports(test: BuiltinTest, subject: Subject) -> bool {
     match test {
-        BuiltinTest::HasNametag | BuiltinTest::HasTarget | BuiltinTest::TargetDistance => {
-            subject == Subject::Self_
-        }
+        BuiltinTest::HasNametag | BuiltinTest::TargetDistance => subject == Subject::Self_,
         BuiltinTest::ActorHealth
         | BuiltinTest::HasMobEffect
+        | BuiltinTest::HasTarget
         | BuiltinTest::IsColor
         | BuiltinTest::IsMissingHealth
         | BuiltinTest::IsRaider

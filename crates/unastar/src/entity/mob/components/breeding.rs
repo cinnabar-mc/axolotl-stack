@@ -8,7 +8,7 @@ use thiserror::Error;
 use unastar_data::actor_components::body::{
     self, BreedItem, BreedsWith, FeedItem, InheritedProperties,
 };
-
+use unastar_data::actor_components::provisional::BREEDABLE_MUTATION_FACTOR;
 use unastar_rules::filter::Filter;
 
 use super::common::{
@@ -30,6 +30,8 @@ pub enum BreedingError {
     BreedResultItem,
     #[error("environment requirements and pregnancy are not implemented")]
     BreedableExtras,
+    #[error(transparent)]
+    Filter(#[from] FilterError),
     #[error(transparent)]
     Item(#[from] ItemNameError),
     #[error(transparent)]
@@ -65,6 +67,9 @@ pub struct AgeableConfig {
 #[derive(Component, Debug, Clone, PartialEq)]
 pub struct BreedableConfig {
     pub require_tame: bool,
+    pub require_full_health: bool,
+    /// A sitting mob may breed.
+    pub allow_sitting: bool,
     pub breed_items: Arc<[ItemMatcher]>,
     /// Actor identifiers this mob may mate with.
     pub breeds_with: Arc<[Arc<str>]>,
@@ -83,8 +88,12 @@ pub struct OffspringConfig {
     /// Properties copied from a parent to the baby.
     pub property_inheritance: Arc<[Arc<str>]>,
     /// `mutation_factor.variant`: the chance that a baby draws its own
-    /// variant instead of a parent's. `None` when none is authored.
-    pub variant_mutation: Option<f32>,
+    /// variant instead of a parent's.
+    pub variant_mutation: f32,
+    /// The baby of a pet belongs to the pet's owner.
+    pub inherit_tamed: bool,
+    /// The baby's `minecraft:color` is its parents' mixed.
+    pub combine_parent_colors: bool,
 }
 
 /// Register the ageing and breeding component kinds.
@@ -126,7 +135,11 @@ pub fn register_component_kinds(
         OffspringConfig {
             pairs: pairs.into(),
             property_inheritance: property_inheritance.into(),
-            variant_mutation: b.mutation_factor.map(|factor| factor.variant),
+            variant_mutation: b
+                .mutation_factor
+                .map_or(BREEDABLE_MUTATION_FACTOR, |factor| factor.variant),
+            inherit_tamed: b.inherit_tamed,
+            combine_parent_colors: b.combine_parent_colors,
         }
     })
 }
@@ -199,6 +212,8 @@ fn compile_breedable(b: body::Breedable) -> Result<BreedableConfig, BreedingErro
     }
     Ok(BreedableConfig {
         require_tame: b.require_tame,
+        require_full_health: b.require_full_health,
+        allow_sitting: b.allow_sitting,
         breed_items: breed_items.into(),
         breeds_with: breeds_with.into(),
         breed_cooldown: b.breed_cooldown,

@@ -17,7 +17,8 @@ use crate::entity::components::{
 use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::mob::ai::MobBrain;
 use crate::entity::mob::components::{
-    KnockbackPower, NearestAttackableTargetGoal, RandomLookAroundGoal, RandomStrollGoal,
+    KnockbackPower, NearestAttackableTargetGoal, PrioritizedTargetGoal, RandomLookAroundGoal,
+    RandomStrollGoal,
 };
 use crate::entity::mob::events::is_family;
 use crate::entity::mob::gear::{GearSlot, MobEquipment};
@@ -240,6 +241,7 @@ fn raiders_turn_on_what_hurt_them_but_illagers_spare_illagers() {
             let mut a = floor(305, Difficulty::Normal, GameMode::Creative);
             let mob = a.adult(identifier, GROUND);
             without::<NearestAttackableTargetGoal>(&mut a, mob);
+            without::<PrioritizedTargetGoal>(&mut a, mob);
             let other = still(&mut a, attacker, GROUND + DVec3::X * 4.0);
             a.ticks(1);
             let blow = hit(1.0, ActorDamageCause::EntityAttack, Some(other));
