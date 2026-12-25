@@ -6,6 +6,7 @@ interface host {
     get-tick-id: func() -> u64;
     get-tps: func() -> f32;
     get-player-count: func() -> u32;
+    /// Where the eyes of a player that spawns are.
     get-spawn: func() -> vec3;
     get-block: func(pos: block-pos) -> u32;
     set-block: func(pos: block-pos, block-id: u32);

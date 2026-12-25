@@ -13,7 +13,7 @@ use wasmtime_wasi::{WasiCtx, WasiCtxView, WasiView};
 use crate::ecs::events::{PluginAction, ServerEvent};
 use crate::plugin::manifest::{PluginId, PluginLimits, PluginManifest};
 use crate::server::game::forms::FormIds;
-use crate::server::game::shown::Show;
+use crate::server::game::shown::{Show, prepare};
 
 mod shown;
 
@@ -39,6 +39,10 @@ use wit_bindings::unastar::plugin::types as wit_types;
 // Host Context
 // ============================================================================
 
+/// The most a plugin shows one player in a tick: an eighth of what a player's
+/// queue holds, which everything else goes through too.
+const MOST_SHOWS: u32 = 128;
+
 /// Per-plugin host state, stored inside `Store<HostContext>`.
 pub struct HostContext {
     wasi_ctx: WasiCtx,
@@ -48,6 +52,8 @@ pub struct HostContext {
     world_ptr: *mut bevy_ecs::world::World,
     /// Actions accumulated during a single WASM call.
     pending_actions: Vec<PluginAction>,
+    /// How much each player, by its dimension, was shown in this tick.
+    shows: HashMap<(i32, Entity), u32>,
     /// Maps resource rep -> ECS Entity for player resources.
     entity_map: HashMap<u32, Entity>,
     next_rep: u32,
@@ -80,6 +86,7 @@ impl HostContext {
             plugin_id,
             world_ptr: std::ptr::null_mut(),
             pending_actions: Vec::new(),
+            shows: HashMap::new(),
             entity_map: HashMap::new(),
             next_rep: 1,
             tps: TARGET_TPS,
@@ -148,21 +155,47 @@ impl HostContext {
             .ok_or(shown::Wrong::UnknownId(id))
     }
 
-    fn show(&mut self, entity: Entity, show: Show) {
-        self.pending_actions
-            .push(PluginAction::Show { entity, show });
+    /// Whether the plugin may show the player `entity` one more thing in this
+    /// tick, which counts then.
+    fn may_show(&mut self, entity: Entity) -> bool {
+        let dimension = crate::dimension::Dimension::of(self.world_mut()).wire();
+        let count = self.shows.entry((dimension, entity)).or_default();
+        let may = *count < MOST_SHOWS;
+        *count += u32::from(may);
+        may
     }
 
-    /// Shows `player` a packet, or tells the plugin what is wrong with it.
+    /// Shows `player` something, or tells the plugin why not. Nothing is sent
+    /// before the call returned.
+    fn show(
+        &mut self,
+        player: &Resource<wit_types::Player>,
+        show: Result<Show, shown::Wrong>,
+    ) -> wasmtime::Result<Result<(), String>> {
+        let entity = self.player_entity(player)?;
+        let show = match show {
+            Ok(show) => show,
+            Err(wrong) => return Ok(Err(wrong.to_string())),
+        };
+        if !self.may_show(entity) {
+            return Ok(Err(shown::Wrong::TooMuch.to_string()));
+        }
+        Ok(match prepare(self.world_mut(), entity, show) {
+            Ok(packet) => {
+                self.pending_actions
+                    .push(PluginAction::Show { entity, packet });
+                Ok(())
+            }
+            Err(refused) => Err(refused.to_string()),
+        })
+    }
+
     fn show_packet(
         &mut self,
         player: &Resource<wit_types::Player>,
         packet: Result<impl Into<McpePacket>, shown::Wrong>,
     ) -> wasmtime::Result<Result<(), String>> {
-        let entity = self.player_entity(player)?;
-        Ok(packet
-            .map(|packet| self.show(entity, Show::packet(packet)))
-            .map_err(|wrong| wrong.to_string()))
+        self.show(player, packet.map(Show::packet))
     }
 }
 
@@ -183,6 +216,24 @@ impl wit_bindings::unastar::plugin::types::HostPlayer for HostContext {
     fn get_uuid(&mut self, self_: Resource<wit_types::Player>) -> wasmtime::Result<String> {
         let entity = self.player_entity(&self_)?;
         Ok(self.player_uuid(entity))
+    }
+
+    fn get_feet(
+        &mut self,
+        self_: Resource<wit_types::Player>,
+    ) -> wasmtime::Result<wit_types::Vec3> {
+        let eyes = self.get_position(self_)?;
+        Ok(wit_types::Vec3 {
+            y: eyes.y - crate::entity::PLAYER_EYE_HEIGHT,
+            ..eyes
+        })
+    }
+
+    fn get_eyes(
+        &mut self,
+        self_: Resource<wit_types::Player>,
+    ) -> wasmtime::Result<wit_types::Vec3> {
+        self.get_position(self_)
     }
 
     fn get_position(
@@ -302,6 +353,9 @@ impl wit_bindings::unastar::plugin::types::HostPlayer for HostContext {
             Ok(form) => form,
             Err(error) => return Ok(Err(error.to_string())),
         };
+        if !self.may_show(entity) {
+            return Ok(Err(shown::Wrong::TooMuch.to_string()));
+        }
         let form_id = self.next_id();
         self.pending_actions.push(PluginAction::ShowForm {
             entity,
@@ -335,40 +389,34 @@ impl wit_bindings::unastar::plugin::types::HostPlayer for HostContext {
         screen: String,
         data_instance: Option<u32>,
     ) -> wasmtime::Result<Result<u32, String>> {
-        let entity = self.player_entity(&self_)?;
-        let screen_id = match shown::screen(&screen) {
-            Ok(screen) => screen,
-            Err(wrong) => return Ok(Err(wrong.to_string())),
-        };
         let form_id = self.next_id();
-        self.show(
-            entity,
-            Show::packet(ClientboundDataDrivenUiShowScreenPacket {
+        let packet =
+            shown::screen(&screen).map(|screen_id| ClientboundDataDrivenUiShowScreenPacket {
                 screen_id,
                 form_id,
                 data_instance_id: data_instance,
-            }),
-        );
-        Ok(Ok(form_id))
+            });
+        Ok(self.show_packet(&self_, packet)?.map(|()| form_id))
     }
 
     fn close_screen(
         &mut self,
         self_: Resource<wit_types::Player>,
         id: Option<u32>,
-    ) -> wasmtime::Result<()> {
-        let entity = self.player_entity(&self_)?;
-        self.show(
-            entity,
-            Show::packet(ClientboundDataDrivenUiCloseScreenPacket { form_id: id }),
-        );
-        Ok(())
+    ) -> wasmtime::Result<Result<(), String>> {
+        let packet = match id {
+            Some(id) => self.given(id.into()),
+            None => Ok(()),
+        }
+        .map(|()| ClientboundDataDrivenUiCloseScreenPacket { form_id: id });
+        self.show_packet(&self_, packet)
     }
 
-    fn reload_screens(&mut self, self_: Resource<wit_types::Player>) -> wasmtime::Result<()> {
-        let entity = self.player_entity(&self_)?;
-        self.show(entity, Show::packet(ClientboundDataDrivenUiReloadPacket {}));
-        Ok(())
+    fn reload_screens(
+        &mut self,
+        self_: Resource<wit_types::Player>,
+    ) -> wasmtime::Result<Result<(), String>> {
+        self.show_packet(&self_, Ok(ClientboundDataDrivenUiReloadPacket {}))
     }
 
     fn update_data(
@@ -376,10 +424,7 @@ impl wit_bindings::unastar::plugin::types::HostPlayer for HostContext {
         self_: Resource<wit_types::Player>,
         changes: Vec<wit_types::DataChange>,
     ) -> wasmtime::Result<Result<(), String>> {
-        let entity = self.player_entity(&self_)?;
-        Ok(shown::data(changes)
-            .map(|changes| self.show(entity, Show::Data(changes)))
-            .map_err(|wrong| wrong.to_string()))
+        self.show(&self_, shown::data(changes).map(Show::Data))
     }
 
     fn draw_shape(
@@ -409,7 +454,11 @@ impl wit_bindings::unastar::plugin::types::HostPlayer for HostContext {
         self_: Resource<wit_types::Player>,
         ids: Vec<u64>,
     ) -> wasmtime::Result<Result<(), String>> {
-        self.show_packet(&self_, shown::no_shapes(&ids))
+        let packet = shown::no_shapes(&ids).and_then(|packet| {
+            ids.iter().try_for_each(|&id| self.given(id))?;
+            Ok(packet)
+        });
+        self.show_packet(&self_, packet)
     }
 
     fn add_volume(
@@ -417,24 +466,22 @@ impl wit_bindings::unastar::plugin::types::HostPlayer for HostContext {
         self_: Resource<wit_types::Player>,
         volume: wit_types::Volume,
     ) -> wasmtime::Result<Result<u32, String>> {
-        let entity = self.player_entity(&self_)?;
         let id = self.next_id();
-        Ok(shown::volume(self.world_mut(), id, &volume)
-            .map(|volume| {
-                self.show(entity, Show::AddVolume(Box::new(volume)));
-                id
-            })
-            .map_err(|wrong| wrong.to_string()))
+        let volume = shown::volume(self.world_mut(), id, &volume);
+        Ok(self
+            .show(
+                &self_,
+                volume.map(|volume| Show::AddVolume(Box::new(volume))),
+            )?
+            .map(|()| id))
     }
 
     fn remove_volume(
         &mut self,
         self_: Resource<wit_types::Player>,
         id: u32,
-    ) -> wasmtime::Result<()> {
-        let entity = self.player_entity(&self_)?;
-        self.show(entity, Show::RemoveVolume(id));
-        Ok(())
+    ) -> wasmtime::Result<Result<(), String>> {
+        self.show(&self_, Ok(Show::RemoveVolume(id)))
     }
 
     fn play_sound(
@@ -731,8 +778,10 @@ fn with_world<R>(
     call(attachment.store)
 }
 
-/// Initialization and each plugin tick batch have one shared instruction budget.
+/// Initialization and each plugin tick batch have one shared instruction budget,
+/// and one budget of what they show.
 fn begin_fuel_budget(store: &mut Store<HostContext>, limits: &PluginLimits) -> anyhow::Result<()> {
+    store.data_mut().shows.clear();
     store.set_fuel(limits.fuel_per_tick)
 }
 

@@ -40,8 +40,8 @@ pub(crate) fn queue_actions(world: &mut World, actions: Vec<PluginAction>) {
                 forms::close(world, entity);
                 continue;
             }
-            PluginAction::Show { entity, show } => {
-                shown::show(world, entity, show);
+            PluginAction::Show { entity, packet } => {
+                shown::send(world, entity, packet);
                 continue;
             }
             _ => {}
