@@ -1744,25 +1744,37 @@ def dragon_far(args: argparse.Namespace) -> None:
 
 def egg(args: argparse.Namespace) -> None:
     """A dragon egg clicked and hit fifty times each, and hit in creative: the
-    marks and the block packets have where it went."""
+    marks and the block packets have where it went. With `--what high` it is
+    clicked eighty times on a block in open air."""
+    high = args.what == 'high'
+    y = -30 if high else -60
+    rows = [('high-click', 'use-on 8 {} 8 1', 'creative', 80)] if high else [
+        ('click', 'use-on 8 {} 8 1', 'survival', 50), ('hit', 'action start 8 {} 8 2', 'survival', 50),
+        ('creative-hit', 'action start 8 {} 8 2', 'creative', 5), ('creative-click', 'use-on 8 {} 8 1', 'creative', 5)]
+    around = ((-10, -10, 7, 26), (8, -10, 26, 26))
     with Session('egg', args.out, difficulty='peaceful') as s:
         s.cmd(*QUIET)
         s.join(PLAYER)
-        s.cmd(f'tp {PLAYER} 8.5 -60 5.5 0 30', f'clear {PLAYER}', 'fill -10 -60 -10 26 -48 26 air')
+        s.cmd(*(f'fill {x0} -60 {z0} {x1} -48 {z1} air' for x0, z0, x1, z1 in around))
+        if high:
+            s.cmd(f'setblock 8 {y - 1} 8 bedrock', f'fill 7 {y - 1} 4 9 {y - 1} 5 bedrock')
+        s.cmd(f'tp {PLAYER} 8.5 {y} 5.5 0 30', f'clear {PLAYER}')
         time.sleep(3)
-        for what, order, mode, times in (('click', 'use-on 8 -60 8 1', 'survival', 50), ('hit', 'action start 8 -60 8 2', 'survival', 50),
-                                         ('creative-hit', 'action start 8 -60 8 2', 'creative', 5), ('creative-click', 'use-on 8 -60 8 1', 'creative', 5)):
+        for what, order, mode, times in rows:
             s.cmd(f'gamemode {mode} {PLAYER}')
             time.sleep(0.5)
             for number in range(times):
-                s.cmd('fill -10 -60 -10 26 -48 26 air replace dragon_egg', 'setblock 8 -60 8 dragon_egg')
+                # The one that moved: where it hangs in the air, or where it fell to.
+                for x0, z0, x1, z1 in around:
+                    s.cmd(*(f'fill {x0} {low} {z0} {x1} {low + 12} {z1} air replace dragon_egg' for low in ((-60, -42, -29) if high else (-60,))))
+                s.cmd(f'setblock 8 {y} 8 dragon_egg')
                 time.sleep(0.25)
                 s.mark(f'{what}-{number}')
-                s.order(PLAYER, order)
+                s.order(PLAYER, order.format(y))
                 time.sleep(0.25)
                 if 'hit' in what:
                     # Let go: BDS takes the next start for the same dig otherwise.
-                    s.order(PLAYER, 'action abort 8 -60 8 2')
+                    s.order(PLAYER, f'action abort 8 {y} 8 2')
                 time.sleep(0.2)
         s.mark('end')
         time.sleep(0.5)
@@ -2163,6 +2175,98 @@ def piglins(args: argparse.Namespace) -> None:
                     time.sleep(1)
 
 
+def probe_pack(world: Path) -> None:
+    """A world folder with a behaviour pack of one actor, `sweep:probe`, that
+    tags itself with what the brightness and daytime filters say to it."""
+    pack, version = world / 'behavior_packs' / 'probe', [1, 0, 0]
+    ids = ['5b0f3c52-3d0c-4f4e-9a51-1d6f6a2f0b01', '5b0f3c52-3d0c-4f4e-9a51-1d6f6a2f0b02']
+    (pack / 'entities').mkdir(parents=True)
+    write = lambda path, value: path.write_text(json.dumps(value), encoding='utf-8')
+    write(pack / 'manifest.json', {'format_version': 2, 'header': {
+        'name': 'probe', 'description': 'probe', 'uuid': ids[0], 'version': version, 'min_engine_version': [1, 21, 0]},
+        'modules': [{'type': 'data', 'uuid': ids[1], 'version': version}]})
+    write(world / 'world_behavior_packs.json', [{'pack_id': ids[0], 'version': version}])
+    # Each step of a hundredth has its own tag: the lowest one missing is the brightness.
+    tests = {f'b{step:03}': {'test': 'is_brightness', 'operator': '>=', 'value': step / 100} for step in range(1, 101)}
+    tests |= {'day': {'test': 'is_daytime', 'value': True}, 'night': {'test': 'is_daytime', 'value': False}}
+    write(pack / 'entities' / 'probe.json', {'format_version': '1.21.0', 'minecraft:entity': {
+        'description': {'identifier': 'sweep:probe', 'is_spawnable': False, 'is_summonable': True},
+        'components': {'minecraft:physics': {'has_gravity': False, 'has_collision': False}, 'minecraft:collision_box': {'width': 0.5, 'height': 0.5},
+                       'minecraft:type_family': {'family': ['probe']}, 'minecraft:health': {'value': 10},
+                       'minecraft:environment_sensor': {'triggers': [{'filters': test, 'event': f'sweep:{tag}'} for tag, test in tests.items()]}},
+        'events': {f'sweep:{tag}': {'queue_command': {'command': f'tag @s add {tag}'}} for tag in tests}}})
+
+
+def filters(args: argparse.Namespace) -> None:
+    """What `is_brightness` and `is_daytime` say in each dimension (Q11): in
+    closed cells of each light level, and in the open at noon and at midnight."""
+    import tempfile
+
+    with tempfile.TemporaryDirectory() as folder:
+        world = Path(folder) / 'world'
+        world.mkdir()
+        probe_pack(world)
+        with Session('filters', args.out, world_from=world, difficulty='easy') as s:
+            s.cmd(*QUIET, 'gamerule dodaylightcycle false', 'time set noon')
+            plates(s, height=16)
+            s.load('overworld', *PLATE['overworld'][::2])
+            names = []
+            for dimension, (x, y, z) in PLATE.items():
+                run = IN[dimension]
+                for level in range(16):
+                    cx, cz = x - 6 + 4 * (level % 4), z - 6 + 4 * (level // 4)
+                    s.cmd(f'{run}fill {cx - 1} {y + 1} {cz - 1} {cx + 1} {y + 3} {cz + 1} stone',
+                          f'{run}setblock {cx} {y + 2} {cz} {f"light_block_{level}" if level else "air"}')
+            time.sleep(3)
+            for when in ('noon', 'midnight'):
+                s.cmd(f'time set {when}')
+                time.sleep(3)
+                for dimension, (x, y, z) in PLATE.items():
+                    run = IN[dimension]
+                    if when == 'noon':
+                        for level in range(16):
+                            cx, cz = x - 6 + 4 * (level % 4), z - 6 + 4 * (level // 4)
+                            names.append(f'{dimension}-{level}')
+                            s.cmd(f'{run}summon sweep:probe {names[-1]} {cx} {y + 2} {cz}')
+                    names.append(f'{dimension}-open-{when}')
+                    s.cmd(f'{run}summon sweep:probe {names[-1]} {x - 6} {y + 12} {z - 6}')
+                time.sleep(4)
+            for name in names:
+                line = s.ask(f'tag @e[name="{name}"] list', r'has .*tags|No targets|ERROR').string.split('] ', 1)[-1]
+                tags = re.findall(r'b\d{3}|day|night', line.replace(name, ''))
+                steps = sorted(int(tag[1:]) for tag in tags if tag.startswith('b'))
+                print(name, 'brightness', steps[-1] / 100 if steps else 0, [t for t in tags if not t.startswith('b')], line[:90] if not tags else '', flush=True)
+
+
+def caps(args: argparse.Namespace) -> None:
+    """Whether monsters of the Overworld take room from the Nether's (Q18): a
+    player in each, the Overworld empty by day, then with 220 husks, then empty."""
+    with Session('caps', args.out, difficulty='normal', gamemode='creative') as s:
+        s.cmd('gamerule domobspawning false', 'gamerule commandblockoutput false', 'gamerule dofiretick false', 'gamerule mobgriefing false',
+              'gamerule domobloot false', 'gamerule dodaylightcycle false', 'time set noon', 'gamerule maxentitycramming 0')
+        s.join(OBSERVER)
+        s.join(PLAYER)
+        s.order(PLAYER, 'subchunks 0 0 0 0 1')
+        x, y, z = next(iter(WATCHTOWERS.values()))
+        s.cmd(f'tp {OBSERVER} 8.5 -60 8.5', f'execute as {PLAYER} in nether run tp @s {x}.5 {y} {z}.5')
+        time.sleep(6)
+        s.cmd(f'execute in nether run fill {x - 1} {y - 1} {z - 1} {x + 1} {y + 2} {z + 1} glass',
+              f'execute in nether run fill {x} {y} {z} {x} {y + 1} {z} air', f'execute as {PLAYER} in nether run tp @s {x}.5 {y} {z}.5')
+        for number, phase in enumerate(('empty', 'full', 'empty-again')):
+            s.cmd('gamerule domobspawning false', 'kill @e[type=!player]')
+            time.sleep(2)
+            s.cmd('kill @e[type=!player]')
+            if phase == 'full':
+                s.cmd(*(f'summon husk {8 + 12 * dx} -60 {30 + 3 * dz}' for dx in range(-3, 4) for dz in range(32)))
+                time.sleep(3)
+            s.mark(phase)
+            s.cmd('gamerule domobspawning true')
+            time.sleep(75)
+            s.mark(f'{phase}-end')
+            s.cmd('testfor @e[type=husk]')
+            time.sleep(1)
+
+
 def locate(args: argparse.Namespace) -> None:
     """Where /locate finds structures and biomes of the Nether and the End
     from a grid of points within 1,000 blocks, and across dimensions (Q23)."""
@@ -2509,7 +2613,7 @@ def main() -> int:
                       'rules': rules, 'water': water,
                       'elsewhere': elsewhere, 'spawning': spawning, 'end': end, 'dragon': dragon, 'perch': perch, 'crystals': crystals, 'crystal-loss': crystal_loss, 'dragon-far': dragon_far, 'egg': egg, 'breeze': breeze,
                       'fight-record': fight_record, 'respawn': respawn, 'gateway': gateway, 'shulker': shulker,
-                      'compass': compass, 'lights': lights, 'buckets': buckets, 'piglins': piglins, 'locate': locate, 'beds': beds, 'deaths': deaths, 'idle': idle}.items():
+                      'compass': compass, 'lights': lights, 'buckets': buckets, 'piglins': piglins, 'filters': filters, 'caps': caps, 'locate': locate, 'beds': beds, 'deaths': deaths, 'idle': idle}.items():
         command = commands.add_parser(name, help=run.__doc__)
         command.add_argument('--out', type=Path)
         if run is builds:
@@ -2524,6 +2628,8 @@ def main() -> int:
             command.add_argument('--wait', type=float, default=8, help='seconds from the last crystal to the stop')
         if run in (end, dragon):
             command.add_argument('--old', action='store_true', help='a client that skips refused sub-chunks')
+        if run is egg:
+            command.add_argument('--what', choices=['ground', 'high'], default='ground')
         if run is perch:
             command.add_argument('--minutes', type=float, default=7)
         if run is spawning:

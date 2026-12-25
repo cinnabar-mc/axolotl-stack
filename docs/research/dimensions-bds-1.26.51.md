@@ -251,7 +251,9 @@ trapdoors close (`/fill`), one run each:
 
 **A pearl ticks with nobody near** (`pearl-chunk`): with every player 700 blocks away for two minutes, and for 90 s more with its thrower
 offline, the pearl went on bobbing, while a cow 7 blocks from it stood still to the thousandth and walked on when a player came back.
-So the pearl moves, and pulls, where nothing else does. Whether its chunk stays loaded because of it: being measured.
+So the pearl moves, and pulls, where nothing else does. **Commands still take its chunk for unloaded**: all that time `/testforblock` in the
+pearl's own chunk answered `Cannot test for block outside of the world`, as it did 80 blocks away and as it does there without a pearl, while
+the bubble column went on carrying the pearl up and down. After the thrower had left the game it bobbed on for the 60 s watched.
 
 (e) is not a matter of ids: the saved pearl's `OwnerNew` and the player's unique id are the same number before and after the restart.
 
@@ -473,11 +475,11 @@ the End. In the Overworld it was at (0, 0) after 35 s and stayed there, landing 
 
 **The dragon egg** (`egg`), on a superflat, at (8, -60, 8):
 
-- A click (survival 50 of 50, creative 5 of 5) moves it at once: up to 14 blocks on x and z (mean 4.3 and 4.7, both ways) and up to 7 up; never down
-  here, as the ground is solid. An egg that comes out in the air falls.
+- A click (survival 100 of 100, creative 10 of 10) moves it at once: up to 15 blocks on x and z, both ways, spread like the difference of two rolls of 0 to 15 (mean
+  distance 6.1 and 5.3 in 50 clicks, 4.3 and 4.7 in 50 more, 4.3 and 5.1 in 50 hits; that difference gives 5.3), and up to 7 up. An egg that comes out in the air falls.
 - One block change each for the new and the old place, and a tick before them `LevelEvent` 2010 at the old block's corner. Its data is
   `signs << 24 | |dx| << 16 | |dy| << 8 | |dz|`, with sign bits 1, 2 and 4 for a positive x, y and z (checked on 55 of 56).
-- A hit in survival moves it too (once; repeated below when measured). **A hit in creative destroys it**: `LevelEvent` 2001, no item.
+- A hit in survival moves it too, at the start of the dig (50 of 50, with the crack's `LevelEvent` 3600 in the same tick). **A hit in creative destroys it** (5 of 5): `LevelEvent` 2001, no item.
 
 ## Q21, Q22: the saved record of the fight (`fight-record`)
 
