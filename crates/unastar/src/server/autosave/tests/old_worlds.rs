@@ -40,11 +40,12 @@ fn actor_records(provider: &LevelDBWorldProvider) -> Records {
 
 /// Turns what the server saved into what older ones did: the one chunk has the version
 /// and its biomes under the old keys and its actors in one record, the actors of the
-/// other are under our former keys.
-fn make_old(directory: &Path) {
+/// other are under our former keys. The IDs of all of them.
+fn make_old(directory: &Path) -> Vec<i64> {
     let provider = when_released(|| LevelDBWorldProvider::open(directory.join("db")));
     let db = provider.database();
     let records: BTreeMap<Vec<u8>, Vec<u8>> = actor_records(&provider).into_iter().collect();
+    let mut ids = Vec::new();
     let mut batch = WriteBatch::new();
     for pos in [OF_BDS, OF_OURS] {
         let list = db.get(&keys::entity_ids_key(pos, 0)).unwrap();
@@ -52,6 +53,7 @@ fn make_old(directory: &Path) {
         let (mut together, mut former) = (Vec::new(), Vec::new());
         for key in list.chunks_exact(8) {
             let id = keys::actor_of_key(key.try_into().unwrap());
+            ids.push(id);
             let record = &records[key];
             together.extend_from_slice(record);
             let key_then = keys::former_actor_key(id);
@@ -76,6 +78,8 @@ fn make_old(directory: &Path) {
         batch.put(&key(keys::KEY_2D_DATA), &flat);
     }
     db.write(&batch).unwrap();
+    ids.sort_unstable();
+    ids
 }
 
 /// Everything but air in both chunks, by place and layer.
@@ -144,10 +148,11 @@ fn worlds_of_before_come_back_whole() {
         }
         live.tick().await;
         let (blocks, actors) = (blocks_of(&mut live), actors_of_blocks(&mut live));
-        let ids = cows(&mut live);
-        assert_eq!((ids.len(), actors.len()), (4, 2));
+        assert_eq!((live.mobs().len(), actors.len()), (4, 2));
+        // The cows get their IDs with their first save.
         stop(live).await;
-        make_old(directory.path());
+        let ids = make_old(directory.path());
+        assert_eq!(ids.len(), 4);
 
         // The first start reads the old forms, the second what the first one saved.
         for start in 1..=2 {
