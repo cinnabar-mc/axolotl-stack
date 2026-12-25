@@ -45,8 +45,8 @@ fn played(biome: &str, ground: &str, time: i64) -> Groups {
 
 /// Every kind has the share of the groups it has on BDS, within 5.5
 /// deviations and three groups (some 400 shares: a right server fails one in
-/// more than 1,000 runs), and no group is more than half as large again as the
-/// largest there where BDS had ten.
+/// more than 1,000 runs), and no more groups are half as large again as the
+/// largest there than BDS's own number of them can hide.
 #[test]
 fn each_biome_brings_what_it_brings_on_bds() {
     let table: BTreeMap<String, BTreeMap<String, Groups>> =
@@ -82,16 +82,19 @@ fn each_biome_brings_what_it_brings_on_bds() {
                     "{place}: {kind} {mine} of {n} groups, BDS {theirs} of {m}"
                 ));
             }
-            let most = |groups: &Groups| {
-                groups
-                    .get(kind)
-                    .and_then(|sizes| sizes.iter().max().copied())
-            };
-            if let (Some(mine), Some(largest)) = (most(&ours), most(bds))
-                && theirs >= 10.0
-                && mine * 2 > largest * 3
-            {
-                found.push(format!("{place}: {mine} {kind} at once, BDS {largest}"));
+            // Of BDS's groups none was larger than its largest: so many of
+            // ours may be half as large again as would have shown there but
+            // once in 1,000.
+            if let (Some(sizes), Some(largest)) = (
+                ours.get(kind),
+                bds.get(kind).and_then(|sizes| sizes.iter().max()),
+            ) {
+                let larger = sizes.iter().filter(|size| *size * 2 > largest * 3).count() as f64;
+                if larger / mine > 1.0 - 0.001f64.powf(1.0 / theirs) {
+                    found.push(format!(
+                        "{place}: {larger} of {mine} {kind} groups above BDS's {largest}, of {theirs}"
+                    ));
+                }
             }
         }
     }

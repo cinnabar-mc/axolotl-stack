@@ -11,7 +11,8 @@
 //! - beyond `min_distance` it despawns at random: once it has been inactive
 //!   (no player within `min_distance`) for `min_range_inactivity_timer`
 //!   seconds, each tick rolls 1 in `min_range_random_chance`. A player within
-//!   `min_distance` resets the inactivity time.
+//!   `min_distance` resets the inactivity time, and so does whatever hurts
+//!   the mob: a squid on dry land stays (measured on BDS 1.26.51).
 //!
 //! A `minecraft:despawn` with `filters` replaces all of this: the mob
 //! despawns on the tick its filters pass ([`despawn_mobs_by_filters`]), and
@@ -38,7 +39,7 @@ use crate::entity::mob::state::{Dead, Persistent};
 use crate::world::ecs::ChunkLoadConfig;
 
 /// The last server tick a player was within the mob's despawn
-/// `min_distance`; the mob has been inactive since. Inserted and removed
+/// `min_distance` or something hurt it; the mob has been inactive since. Inserted and removed
 /// with [`DespawnConfig`].
 #[derive(Component, Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Inactivity {
