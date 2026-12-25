@@ -20,6 +20,7 @@ use jolyne::valentine::{
 };
 use rand::Rng;
 use tracing::warn;
+use unastar_rules::filter::Filter;
 
 use crate::ecs::resources::TickCounter;
 use crate::entity::EntityRandom;
@@ -224,7 +225,8 @@ fn spawn_baby_from_egg(
         return false;
     };
     match spawn_mob(world, &identifier, position, 0.0, SpawnCause::Born) {
-        Ok(_) => {
+        Ok(baby) => {
+            crate::entity::mob::life::genetics::draw_genes(world, baby);
             use_held_item(world, player, None);
             true
         }
@@ -251,6 +253,9 @@ fn ageable_interaction(
     ) else {
         return false;
     };
+    if !accepts(world, target, player, config.interact_filter.as_ref()) {
+        return false;
+    }
     let now = world.resource::<TickCounter>().current;
     let matches = |items: &[ItemMatcher]| {
         items
@@ -299,6 +304,7 @@ fn fall_in_love(world: &mut World, player: Entity, target: Entity, held: &ItemSt
             .get::<BreedCooldown>(target)
             .is_some_and(|cooldown| now < cooldown.until_tick)
         || is_baby(world, target)
+        || !accepts(world, target, player, config.love_filter.as_ref())
     {
         return false;
     }
@@ -310,6 +316,18 @@ fn fall_in_love(world: &mut World, player: Entity, target: Entity, held: &ItemSt
     feed_event(world, target, held);
     use_held_item(world, player, None);
     true
+}
+
+/// Whether `filter`, when there is one, lets `player` feed `mob` (a rolled
+/// up armadillo takes nothing).
+fn accepts(world: &World, mob: Entity, player: Entity, filter: Option<&Filter>) -> bool {
+    filter.is_none_or(|filter| {
+        filter.evaluate(&MobFacts {
+            world,
+            entity: mob,
+            other: Some(player),
+        })
+    })
 }
 
 /// Ticks after which `minecraft:interact` rows with a cooldown run again.

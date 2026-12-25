@@ -1,7 +1,7 @@
 //! Mob combat: hits and the hurt rule ([`hit`]), knockback resistance
 //! ([`knockback`]), damage sensors ([`damage_sensor`]), fall damage
 //! ([`fall`]), fire ([`fire`]), mob melee hits ([`melee`]), contact damage
-//! ([`area_attack`]), death ([`death`]) and fuses ([`explode`]).
+//! ([`area_attack`]), charges ([`ram`]), death ([`death`]) and fuses ([`explode`]).
 //!
 //! Every damage source goes through [`hurt_mob`]; the component
 //! configuration these systems read lives in `mob::components`.
@@ -14,6 +14,7 @@ pub mod fall;
 pub mod fire;
 pub mod hit;
 pub mod melee;
+pub mod ram;
 pub mod ranged;
 
 #[cfg(test)]

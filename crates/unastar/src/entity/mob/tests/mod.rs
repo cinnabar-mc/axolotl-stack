@@ -11,11 +11,13 @@
 //! replayed against BDS sweeps ([`polar_bear`]), the slime and
 //! magma cube replayed against BDS sweeps ([`slime`]), the enderman's
 //! stare, teleports and carried blocks against BDS sweeps ([`enderman`]),
-//! and
+//! the rabbit ([`rabbit`]), the goat ([`goat`]), the armadillo
+//! ([`armadillo`]) and
 //! shared behaviour checked mob by mob for every spawnable mob that uses it
-//! ([`facets`], [`spawnable_facets`]).
+//! ([`facets`], [`spawnable_facets`], [`wild_facets`]).
 
 mod anger;
+mod armadillo;
 mod bat;
 mod bds_mob;
 mod chicken;
@@ -24,11 +26,13 @@ mod doors;
 mod drowned;
 mod enderman;
 mod facets;
+mod goat;
 mod hostile;
 mod interaction;
 mod passive;
 mod polar_bear;
 mod projectiles;
+mod rabbit;
 mod sensors;
 mod silverfish;
 mod slime;
@@ -36,4 +40,5 @@ mod spawn;
 mod spawnable_facets;
 mod spider;
 mod vex;
+mod wild_facets;
 mod zombie;

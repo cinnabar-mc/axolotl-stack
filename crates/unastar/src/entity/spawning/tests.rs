@@ -236,8 +236,9 @@ fn grass_plains_spawn_animal_herds_in_daylight() {
 
 #[test]
 fn animals_never_spawn_on_stone_in_darkness_or_outside_animal_biomes() {
-    let desert = unastar_data::biomes::get("minecraft:desert").expect("desert");
-    assert!(!desert.tags.iter().any(|tag| tag == "animal"));
+    // Not the desert: rabbits spawn there.
+    let beach = unastar_data::biomes::get("minecraft:beach").expect("beach");
+    assert!(!beach.tags.iter().any(|tag| tag == "animal"));
     let cases = [
         Terrain {
             ground: *blocks::STONE,
@@ -248,7 +249,7 @@ fn animals_never_spawn_on_stone_in_darkness_or_outside_animal_biomes() {
             ..Terrain::plains(6)
         },
         Terrain {
-            biome: desert.id,
+            biome: beach.id,
             ..Terrain::plains(6)
         },
     ];
@@ -260,6 +261,81 @@ fn animals_never_spawn_on_stone_in_darkness_or_outside_animal_biomes() {
         tick(&mut server, &mut rx, 1500);
         let spawned = mobs(&mut server);
         assert!(spawned.is_empty(), "case {index}: {spawned:?}");
+    }
+}
+
+/// The rabbit's, goat's and armadillo's own spawn rules: each appears on the
+/// ground and in the biome its rule names, a rabbit in the coat of that
+/// biome (gold in the desert, white or splotched in the snow).
+#[test]
+fn rabbits_goats_and_armadillos_spawn_where_their_rules_say() {
+    let cases: [(&str, &str, &str, &[i32]); 4] = [
+        (
+            "minecraft:rabbit",
+            "minecraft:desert",
+            "minecraft:sand",
+            &[4],
+        ),
+        (
+            "minecraft:rabbit",
+            "minecraft:ice_plains",
+            "minecraft:snow",
+            &[1, 3],
+        ),
+        (
+            "minecraft:goat",
+            "minecraft:jagged_peaks",
+            "minecraft:stone",
+            &[0, 1],
+        ),
+        (
+            "minecraft:armadillo",
+            "minecraft:savanna",
+            "minecraft:grass_block",
+            &[0],
+        ),
+    ];
+    for (mob, biome, ground, variants) in cases {
+        let terrain = Terrain {
+            ground: crate::registry::BlockRegistry::vanilla()
+                .default_state_id_by_name(ground)
+                .expect(ground),
+            biome: biome_id(biome),
+            ..Terrain::plains(6)
+        };
+        let (mut server, mut rx) = build_server(&terrain, 43);
+        *server.ecs.world_mut().resource_mut::<Difficulty>() = Difficulty::Peaceful;
+        let mut found = Vec::new();
+        for _ in 0..6_000 {
+            tick(&mut server, &mut rx, 1);
+            let (ours, others): (Vec<_>, Vec<_>) = mobs(&mut server)
+                .into_iter()
+                .partition(|(_, id, ..)| id == mob);
+            // Other animals would fill the cap.
+            for (entity, ..) in others {
+                server.ecs.world_mut().despawn(entity);
+            }
+            found = ours;
+            if !found.is_empty() {
+                break;
+            }
+        }
+        assert!(!found.is_empty(), "no {mob} in {biome}");
+        for (entity, ..) in found {
+            let metadata = server
+                .ecs
+                .world()
+                .get::<crate::entity::definition::metadata::EntityMetadata>(entity)
+                .unwrap();
+            let variant = crate::entity::mob::components::variant::appearance_id(
+                metadata,
+                jolyne::valentine::actor_data_i_ds::VARIANT,
+            );
+            assert!(
+                variants.contains(&variant.unwrap()),
+                "{mob} of variant {variant:?} in {biome}"
+            );
+        }
     }
 }
 

@@ -23,27 +23,34 @@ pub mod common;
 pub mod damage_sensor;
 pub mod despawn;
 pub mod doors;
+pub mod entity_sensor;
 pub mod equipment;
 pub mod explode;
 pub mod flight;
+pub mod genetics;
 pub mod goals;
 pub mod hostile;
 pub mod hurt_on_condition;
 pub mod interact;
+pub mod jump_to_block;
 pub mod knockback;
 pub mod leap;
 pub mod looked_at;
 pub mod loot;
 pub mod movement;
+pub mod raid_garden;
+pub mod ram;
 pub mod ranged;
 pub mod sensors;
 pub mod shearing;
 pub mod silverfish;
+pub mod skip;
 pub mod slime;
 pub mod spawn_entity;
 pub mod stats;
 pub mod target_triggers;
 pub mod teleport;
+pub mod timer_flags;
 pub mod transformation;
 pub mod variant;
 pub mod vex;
@@ -61,10 +68,12 @@ pub use color::{ActorColor, DyeableConfig};
 pub use common::{ItemMatcher, SelfEvent, insert, insert_infallible};
 pub use damage_sensor::{DamageSensorConfig, DealsDamageRule, SensorTrigger};
 pub use despawn::DespawnConfig;
+pub use entity_sensor::{EntitySensorClock, EntitySensorConfig};
 pub use equipment::{
     EquipItemConfig, EquipItemGoal, EquipmentConfig, PickupItemsGoal, ShareablesConfig,
 };
 pub use flight::{FloatNavigation, FloatWanderGoal};
+pub use genetics::GeneticsConfig;
 pub use goals::{
     BreedGoal, EatBlockGoal, EatBlockPair, FleeSunGoal, FloatGoal, FollowParentGoal, GoalBase,
     LookAtEntityGoal, LookAtPlayerGoal, PanicGoal, RandomLookAroundGoal, RandomStrollGoal,
@@ -78,14 +87,18 @@ pub use hurt_on_condition::{HurtCondition, HurtOnConditionConfig};
 pub use interact::{
     InteractConfig, InteractParticle, Interaction, SpawnEggInteraction, SpawnItems,
 };
+pub use jump_to_block::JumpToBlockGoal;
 pub use knockback::{KnockbackPower, KnockbackRules};
 pub use leap::LeapAtTargetGoal;
 pub use looked_at::LookedAtConfig;
 pub use loot::{ExperienceRewardConfig, LootConfig};
 pub use movement::{AutoStepConfig, BasicMovementConfig, JumpConfig, WalkNavigationConfig};
+pub use raid_garden::RaidGardenGoal;
+pub use ram::{AttackCooldown, RamAttackGoal};
 pub use ranged::{AvoidEntry, AvoidMobTypeGoal, RangedAttackGoal, ShooterConfig};
 pub use sensors::{EnvironmentSensorConfig, TargetNearbySensorConfig, TargetZone, Timer};
 pub use silverfish::{InfestedBlocks, MergeWithStoneGoal, WakeUpFriendsGoal};
+pub use skip::{DynamicJump, SkipMovement};
 pub use slime::{
     AreaAttackConfig, HopAttackGoal, HopFloatGoal, HopKeepJumpingGoal, HopMovementConfig,
     HopRandomDirectionGoal,
@@ -93,6 +106,7 @@ pub use slime::{
 pub use spawn_entity::{SpawnEntityConfig, SpawnEntityTimers, SpawnRule, SpawnTimer, Spawned};
 pub use target_triggers::{OnFriendlyAnger, OnTargetAcquired, OnTargetEscape, TargetTrigger};
 pub use teleport::TeleportConfig;
+pub use timer_flags::{TimerFlagConfig, TimerFlagGoal};
 pub use transformation::{TransformationConfig, TransformationDue};
 pub use vex::{ChargeAttackGoal, DamageOverTime};
 
@@ -260,5 +274,12 @@ pub fn register_component_kinds(
     looked_at::register_component_kinds(builder)?;
     carry::register_component_kinds(builder)?;
     vex::register_component_kinds(builder)?;
+    skip::register_component_kinds(builder)?;
+    raid_garden::register_component_kinds(builder)?;
+    ram::register_component_kinds(builder)?;
+    jump_to_block::register_component_kinds(builder)?;
+    genetics::register_component_kinds(builder)?;
+    entity_sensor::register_component_kinds(builder)?;
+    timer_flags::register_component_kinds(builder)?;
     angry::register_component_kinds(builder)
 }

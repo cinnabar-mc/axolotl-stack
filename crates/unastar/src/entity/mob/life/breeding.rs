@@ -3,7 +3,8 @@
 //! The breed goal raises a [`MateRequest`] when two partners in love touch;
 //! [`tick_breeding`] re-checks the pair, spawns the offspring at the first
 //! parent through the `entity_born` path, copies the inherited properties
-//! from a random parent, clears love mode on both, starts their
+//! from a random parent, passes on a coat and genes ([`genetics`]), clears
+//! love mode on both, starts their
 //! `breed_cooldown` and spawns the `experience_reward.on_bred` experience.
 //! Love mode ends [`constants::LOVE_TICKS`] after feeding. Both timers are
 //! deadlines on `TickCounter::current`; only love expiry has a visible
@@ -13,15 +14,18 @@ use bevy_ecs::message::{MessageCursor, Messages};
 use bevy_ecs::prelude::*;
 use rand::Rng;
 use tracing::warn;
+use unastar_data::actor_components::ActorComponent;
 
 use crate::ecs::resources::TickCounter;
 use crate::entity::EntityRandom;
 use crate::entity::components::Position;
+use crate::entity::definition::DefinitionState;
 use crate::entity::definition::properties::ActorProperties;
 use crate::entity::mob::components::{BreedableConfig, ExperienceRewardConfig, OffspringConfig};
 use crate::entity::mob::interaction::interact::set_love_flag;
+use crate::entity::mob::life::genetics;
 use crate::entity::mob::state::{BreedCooldown, Dead, InLove, MateRequest};
-use crate::entity::mob::{MobKind, SpawnCause, constants, spawn_mob};
+use crate::entity::mob::{MobKind, constants, spawn_offspring};
 
 /// System (exclusive, `EntityLogicSet`): end expired love mode, then mate
 /// the requested pairs. This is the only reader of [`MateRequest`] and
@@ -86,6 +90,7 @@ fn mate(world: &mut World, MateRequest { a, b }: MateRequest, now: u64) {
     let inherited = offspring
         .map(|config| std::sync::Arc::clone(&config.property_inheritance))
         .unwrap_or_default();
+    let variant_mutation = offspring.and_then(|config| config.variant_mutation);
     let extra_baby_chance = config_a.extra_baby_chance;
     let cooldowns = [config_a.breed_cooldown, config_b.breed_cooldown];
     let Some(position) = world.get::<Position>(a).map(|p| p.0) else {
@@ -94,7 +99,8 @@ fn mate(world: &mut World, MateRequest { a, b }: MateRequest, now: u64) {
 
     let extra = world.resource_mut::<EntityRandom>().0.r#gen::<f32>() < extra_baby_chance;
     for _ in 0..1 + usize::from(extra) {
-        let baby = match spawn_mob(world, &baby_id, position, 0.0, SpawnCause::Born) {
+        let coat = variant_mutation.and_then(|mutation| inherited_variant(world, [a, b], mutation));
+        let baby = match spawn_offspring(world, &baby_id, position, coat.as_deref()) {
             Ok(baby) => baby,
             Err(error) => {
                 warn!(baby = %baby_id, %error, "offspring could not be spawned");
@@ -107,6 +113,7 @@ fn mate(world: &mut World, MateRequest { a, b }: MateRequest, now: u64) {
             b
         };
         inherit_properties(world, parent, baby, &inherited);
+        genetics::inherit(world, [a, b], baby);
     }
     for (parent, cooldown) in [a, b].into_iter().zip(cooldowns) {
         world
@@ -124,6 +131,41 @@ fn mate(world: &mut World, MateRequest { a, b }: MateRequest, now: u64) {
         let amount = crate::entity::mob::combat::death::experience_reward(world, a, &expr);
         crate::entity::xp_orb::spawn_experience(world, position, amount);
     }
+}
+
+/// The component group a baby takes its `minecraft:variant` from: the one a
+/// random parent wears, unless the roll falls below `mutation` and the baby
+/// draws its own when it is born. The baby wears it before `entity_born`, as
+/// that event asks whether the rabbit already has a variant.
+fn inherited_variant(
+    world: &mut World,
+    parents: [Entity; 2],
+    mutation: f32,
+) -> Option<std::sync::Arc<str>> {
+    let groups = parents.map(|parent| variant_group(world, parent));
+    if groups.iter().all(Option::is_none) {
+        return None;
+    }
+    let rng = &mut world.resource_mut::<EntityRandom>().0;
+    let [a, b] = groups;
+    let inherited = if rng.gen_bool(0.5) { a } else { b };
+    inherited.filter(|_| rng.r#gen::<f32>() >= mutation)
+}
+
+/// The latest component group `mob` was given that sets its variant.
+fn variant_group(world: &World, mob: Entity) -> Option<std::sync::Arc<str>> {
+    let groups = &world.get::<MobKind>(mob)?.0.source.component_groups;
+    world
+        .get::<DefinitionState>(mob)?
+        .group_history()
+        .filter(|&(group, added)| {
+            added
+                && groups
+                    .get(group)
+                    .is_some_and(|body| body.contains_key(ActorComponent::Variant.name()))
+        })
+        .last()
+        .map(|(group, _)| std::sync::Arc::from(group))
 }
 
 /// Copy the named properties from `parent` to `baby` (both must declare

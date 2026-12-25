@@ -60,7 +60,9 @@ use crate::entity::definition::attributes::ActorAttributes;
 use crate::entity::definition::flags::ActorFlags;
 use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::definition::properties::{ActorProperties, PropertyError};
-use crate::entity::definition::{apply_pending_definitions, attach_definition};
+use crate::entity::definition::{
+    GroupChange, apply_pending_definitions, attach_definition, queue_group_change,
+};
 use crate::entity::item_drop::next_actor_id;
 
 /// Why [`spawn_mob`] could not create a mob.
@@ -192,7 +194,28 @@ pub fn spawn_mob(
     yaw: f32,
     cause: SpawnCause,
 ) -> Result<Entity, MobSpawnError> {
-    spawn_mob_with(world, identifier, position, yaw, cause, None)
+    spawn_mob_with(world, identifier, position, yaw, cause, None, None)
+}
+
+/// [`spawn_mob`] with `SpawnCause::Born` for a baby that inherits: `group`
+/// (a component group of its definition, such as a parent's coat) is on it
+/// before `minecraft:entity_born` fires, whose filters see it. Its genes are
+/// the caller's to give ([`life::genetics`]).
+pub fn spawn_offspring(
+    world: &mut World,
+    identifier: &str,
+    position: DVec3,
+    group: Option<&str>,
+) -> Result<Entity, MobSpawnError> {
+    spawn_mob_with(
+        world,
+        identifier,
+        position,
+        0.0,
+        SpawnCause::Born,
+        None,
+        group,
+    )
 }
 
 /// [`spawn_mob`] with `SpawnCause::Spawned` whose `minecraft:entity_spawned`
@@ -212,6 +235,7 @@ pub fn spawn_mob_by(
         yaw,
         SpawnCause::Spawned,
         Some(other),
+        None,
     )
 }
 
@@ -239,6 +263,7 @@ fn spawn_mob_with(
     yaw: f32,
     cause: SpawnCause,
     other: Option<Entity>,
+    inherited: Option<&str>,
 ) -> Result<Entity, MobSpawnError> {
     let archetype = archetype_of(world, identifier)?;
     let entity = spawn_unattached(world, &archetype, position, yaw)?;
@@ -253,6 +278,10 @@ fn spawn_mob_with(
     }
     attach_definition(world, entity, Arc::clone(&archetype.definition))
         .expect("a freshly spawned mob exists and has no definition stack");
+    if let Some(group) = inherited.and_then(|name| archetype.definition.group(name)) {
+        queue_group_change(world, entity, GroupChange::Add(group))
+            .expect("the group comes from the mob's own definition");
+    }
     apply_pending_definitions(world);
     let event = match cause {
         SpawnCause::Spawned => archetype.lifecycle.spawned.as_ref(),
@@ -265,6 +294,11 @@ fn spawn_mob_with(
     {
         world.despawn(entity);
         return Err(error.into());
+    }
+    // A restored mob keeps the groups its genes gave it; a born one gets its
+    // genes from its parents.
+    if !matches!(cause, SpawnCause::Loaded | SpawnCause::Born) {
+        life::genetics::draw_genes(world, entity);
     }
     apply_pending_definitions(world);
     derive_entity(world, entity);
@@ -366,6 +400,9 @@ fn spawn_unattached(
         }
         if let Some(kind) = archetype.native.variant {
             metadata.set_int(jolyne::valentine::actor_data_i_ds::VARIANT, kind);
+        }
+        if let Some(horns) = archetype.native.horns {
+            metadata.set_int(jolyne::valentine::actor_data_i_ds::GOAT_HORN_COUNT, horns);
         }
         if archetype.native.carried_block_data {
             let air = *crate::world::chunk::blocks::AIR;

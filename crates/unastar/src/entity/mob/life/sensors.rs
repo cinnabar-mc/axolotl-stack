@@ -187,7 +187,8 @@ fn reschedule(world: &mut World, mob: Entity, now: u64) -> Option<SelfEvent> {
     Some(event)
 }
 
-fn fire(world: &mut World, mob: Entity, event: &SelfEvent, source: &'static str) {
+/// Fire a component's event on its mob; `source` names the component.
+pub(crate) fn fire(world: &mut World, mob: Entity, event: &SelfEvent, source: &'static str) {
     let Some(handle) = world
         .get::<MobKind>(mob)
         .and_then(|kind| kind.0.events.event(&event.0))

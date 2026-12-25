@@ -138,7 +138,7 @@ fn after_hurt(
 
 /// The native mob attack damage: the `attack` draw plus the held weapon,
 /// then the attacker's Strength and Weakness levels.
-fn attack_damage(world: &mut World, attacker: Entity, attack: &AttackConfig) -> f32 {
+pub(super) fn attack_damage(world: &mut World, attacker: Entity, attack: &AttackConfig) -> f32 {
     let base = if attack.damage_max > attack.damage_min {
         world
             .resource_mut::<EntityRandom>()

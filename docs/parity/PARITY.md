@@ -12,10 +12,10 @@ Each domain's first line is its headline: the rows its family table, gap list an
 
 | Domain | Rows | Missing | Partial | Done | Verified | N/A | Done+verified |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| [Entities](#entities): actor rows (summon and replication) | 137 | 94 | 2 | 3 | 34 | 4 | 27.8% |
-| Entities: behaviour sub-rows (components, spawn rules) | 4082 | 850 | 2354 | 663 | 169 | 46 | 20.6% |
+| [Entities](#entities): actor rows (summon and replication) | 137 | 91 | 2 | 3 | 37 | 4 | 30.1% |
+| Entities: behaviour sub-rows (components, spawn rules) | 4082 | 820 | 2273 | 770 | 173 | 46 | 23.4% |
 | [Blocks](#blocks) | 1477 | 0 | 296 | 579 | 435 | 167 | 77.4% |
-| [Items](#items): behaviour sub-rows (food, durability, placement, ...) | 2347 | 69 | 244 | 1072 | 787 | 175 | 85.6% |
+| [Items](#items): behaviour sub-rows (food, durability, placement, ...) | 2347 | 68 | 242 | 1075 | 787 | 175 | 85.7% |
 | Items: registered (exists in the registry, no behaviour) | 2076 | 0 | 0 | 2076 | 0 | 0 | 100.0% |
 | [Commands](#commands) | 82 | 1 | 36 | 3 | 41 | 1 | 54.3% |
 | [Protocol](#protocol) | 231 | 89 | 39 | 44 | 43 | 16 | 40.5% |
@@ -30,12 +30,12 @@ Open rows are missing or partial headline rows (the first summary line of each d
 
 Add a `[[claim]]` to [claims.toml](claims.toml) in your first pull request for the area: `area`, `owner` (your `@github-handle`), `since` (the date), `domain`, and the `families`, `ids` or id `prefixes` you are taking, and `change` (the OpenSpec change doing the work, if any); remove it when you stop or when the change is archived. `parity check` rejects unknown families or ids and claims that overlap, so talk to the owner of a claimed area before working inside it. The rest of the workflow is in [CONTRIBUTING.md](../../CONTRIBUTING.md).
 
-**Entities**: 58 open rows free, 38 claimed.
+**Entities**: 55 open rows free, 38 claimed.
 
 | Free family | Open | Missing | Partial |
 |---|---:|---:|---:|
-| passive (part claimed) | 19 | 19 | 0 |
 | object | 16 | 15 | 1 |
+| passive (part claimed) | 16 | 16 | 0 |
 | projectile | 13 | 12 | 1 |
 | built_in | 4 | 4 | 0 |
 | village | 4 | 4 | 0 |
@@ -66,11 +66,11 @@ Add a `[[claim]]` to [claims.toml](claims.toml) in your first pull request for t
 | Liquids: water and lava flow, mixing, the liquid layer | lane LIQUIDS | 2026-11-11 | 5 |
 | Workstation blocks | lane ITEMS | 2026-10-29 | 7 |
 
-**Items**: 0 open rows free, 313 claimed.
+**Items**: 0 open rows free, 310 claimed.
 
 | Claimed area | Claimed by | Since | Open |
 |---|---|---|---:|
-| Item use | lane ITEMS | 2026-10-29 | 313 |
+| Item use | lane ITEMS | 2026-10-29 | 310 |
 
 **Commands**: 0 open rows free, 37 claimed.
 
@@ -126,7 +126,7 @@ One row per vanilla actor (`minecraft:cow`): it can be spawned/summoned and is r
 | built_in | 9 | 4 | 0 | 0 | 2 | 3 | 33.3% |
 | hostile | 38 | 17 | 0 | 0 | 21 | 0 | 55.3% |
 | object | 18 | 15 | 1 | 0 | 1 | 1 | 5.9% |
-| passive | 39 | 32 | 0 | 0 | 7 | 0 | 17.9% |
+| passive | 39 | 29 | 0 | 0 | 10 | 0 | 25.6% |
 | player | 1 | 0 | 0 | 1 | 0 | 0 | 100.0% |
 | projectile | 18 | 12 | 1 | 2 | 3 | 0 | 27.8% |
 | village | 4 | 4 | 0 | 0 | 0 | 0 | 0.0% |
@@ -135,36 +135,36 @@ Sub-rows by facet, most incomplete first (30 of 371):
 
 | Facet | Rows | Missing | Partial | Done | Verified | N/A | Done+verified |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| pushable_by_block | 117 | 2 | 93 | 21 | 1 | 0 | 18.8% |
 | nameable | 93 | 0 | 93 | 0 | 0 | 0 | 0.0% |
-| physics | 125 | 0 | 89 | 26 | 9 | 1 | 28.2% |
-| type_family | 124 | 1 | 87 | 35 | 0 | 1 | 28.5% |
-| collision_box | 124 | 0 | 87 | 21 | 15 | 1 | 29.3% |
-| pushable_by_entity | 109 | 0 | 85 | 24 | 0 | 0 | 22.0% |
+| pushable_by_block | 117 | 2 | 90 | 24 | 1 | 0 | 21.4% |
+| physics | 125 | 0 | 86 | 29 | 9 | 1 | 30.6% |
+| type_family | 124 | 1 | 84 | 38 | 0 | 1 | 30.9% |
 | breathable | 84 | 1 | 83 | 0 | 0 | 0 | 0.0% |
+| collision_box | 124 | 0 | 84 | 24 | 15 | 1 | 31.7% |
 | conditional_bandwidth_optimization | 116 | 83 | 0 | 26 | 6 | 1 | 27.8% |
-| health | 94 | 1 | 69 | 12 | 11 | 1 | 24.7% |
-| is_hidden_when_invisible | 92 | 1 | 64 | 0 | 27 | 0 | 29.3% |
-| movement | 92 | 0 | 65 | 11 | 16 | 0 | 29.3% |
-| hurt_on_condition | 87 | 0 | 63 | 23 | 0 | 1 | 26.7% |
-| jump.static | 79 | 0 | 59 | 18 | 2 | 0 | 25.3% |
+| pushable_by_entity | 109 | 0 | 82 | 27 | 0 | 0 | 24.8% |
+| health | 94 | 1 | 66 | 15 | 11 | 1 | 28.0% |
+| is_hidden_when_invisible | 92 | 1 | 61 | 0 | 30 | 0 | 32.6% |
+| movement | 92 | 0 | 62 | 14 | 16 | 0 | 32.6% |
+| hurt_on_condition | 87 | 0 | 60 | 26 | 0 | 1 | 30.2% |
 | can_climb | 57 | 0 | 57 | 0 | 0 | 0 | 0.0% |
-| loot | 78 | 0 | 55 | 22 | 0 | 1 | 28.6% |
-| spawn_rules | 59 | 5 | 50 | 4 | 0 | 0 | 6.8% |
-| experience_reward | 80 | 0 | 53 | 27 | 0 | 0 | 33.8% |
-| behavior.look_at_player | 69 | 0 | 51 | 18 | 0 | 0 | 26.1% |
-| despawn | 76 | 0 | 49 | 27 | 0 | 0 | 35.5% |
-| navigation.walk | 66 | 0 | 47 | 18 | 1 | 0 | 28.8% |
-| movement.basic | 65 | 0 | 46 | 18 | 1 | 0 | 29.2% |
-| behavior.random_stroll | 64 | 0 | 45 | 19 | 0 | 0 | 29.7% |
-| leashable | 43 | 38 | 5 | 0 | 0 | 0 | 0.0% |
-| leashable_to | 42 | 37 | 5 | 0 | 0 | 0 | 0.0% |
-| behavior.float | 49 | 0 | 40 | 9 | 0 | 0 | 18.4% |
-| behavior.random_look_around | 55 | 0 | 37 | 18 | 0 | 0 | 32.7% |
+| jump.static | 79 | 0 | 57 | 20 | 2 | 0 | 27.8% |
+| loot | 78 | 0 | 53 | 24 | 0 | 1 | 31.2% |
+| spawn_rules | 59 | 5 | 47 | 7 | 0 | 0 | 11.9% |
+| experience_reward | 80 | 0 | 50 | 30 | 0 | 0 | 37.5% |
+| behavior.look_at_player | 69 | 0 | 48 | 21 | 0 | 0 | 30.4% |
+| despawn | 76 | 0 | 46 | 30 | 0 | 0 | 39.5% |
+| movement.basic | 65 | 0 | 44 | 20 | 1 | 0 | 32.3% |
+| navigation.walk | 66 | 0 | 44 | 21 | 1 | 0 | 33.3% |
+| leashable | 43 | 35 | 8 | 0 | 0 | 0 | 0.0% |
+| behavior.random_stroll | 64 | 0 | 42 | 22 | 0 | 0 | 34.4% |
+| leashable_to | 42 | 34 | 8 | 0 | 0 | 0 | 0.0% |
+| behavior.float | 49 | 0 | 37 | 12 | 0 | 0 | 24.5% |
 | rideable | 36 | 26 | 10 | 0 | 0 | 0 | 0.0% |
-| damage_sensor | 39 | 0 | 35 | 3 | 1 | 0 | 10.3% |
-| scale | 47 | 0 | 34 | 8 | 5 | 0 | 27.7% |
-| is_baby | 44 | 0 | 32 | 11 | 1 | 0 | 27.3% |
+| behavior.random_look_around | 55 | 0 | 35 | 20 | 0 | 0 | 36.4% |
+| damage_sensor | 39 | 0 | 33 | 5 | 1 | 0 | 15.4% |
+| scale | 47 | 0 | 31 | 11 | 5 | 0 | 34.0% |
+| attack | 48 | 0 | 30 | 17 | 1 | 0 | 37.5% |
 
 ### Entities gaps
 
@@ -193,7 +193,7 @@ Top-level rows only; sub-row gaps are in the status file and rolled up by facet 
 
 **passive**
 
-- missing: `minecraft:allay`, `minecraft:armadillo`, `minecraft:axolotl`, `minecraft:bee`, `minecraft:camel`, `minecraft:camel_husk`, `minecraft:cat`, `minecraft:copper_golem`, `minecraft:dolphin`, `minecraft:donkey`, `minecraft:ender_crystal`, `minecraft:fox` and 20 more
+- missing: `minecraft:allay`, `minecraft:axolotl`, `minecraft:bee`, `minecraft:camel`, `minecraft:camel_husk`, `minecraft:cat`, `minecraft:copper_golem`, `minecraft:dolphin`, `minecraft:donkey`, `minecraft:ender_crystal`, `minecraft:fox`, `minecraft:frog` and 17 more
 
 **projectile**
 
@@ -208,20 +208,48 @@ Top-level rows only; sub-row gaps are in the status file and rolled up by facet 
 
 Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it and clears the way to `verified`.
 
+- a bite shows the block's destroy particles: `minecraft:rabbit/behavior.raid_garden`
 - a block overhead keeps the rain off a mob: `minecraft:enderman/hurt_on_condition`
 - a creeper's damage falls off from its middle, as TNT's does; only where it explodes was captured: `minecraft:creeper/explode`
+- a goat loaded from disk gets new alleles among those that fire the birth event it shows (BDS saves them; unastar does not yet): `minecraft:goat/genetics`
+- a hop runs at movement x distance_scale x 1.5: `minecraft:rabbit/jump.dynamic`, `minecraft:rabbit/movement.skip`
+- a kit wears a parent's coat before its birth event runs, so the biome's coat wins: `minecraft:rabbit/variant`
 - a player's eye counts at its standing height in every pose, so a zombie does not see, and does not hit, one that crawls or swims right under a ceiling: `minecraft:zombie/behavior.melee_box_attack`
+- a search every 200 to 400 ticks: `minecraft:rabbit/behavior.raid_garden`
+- a waypoint more than a step up takes an ordinary 0.42 jump: `minecraft:rabbit/jump.dynamic`
+- an actor is in range when its box touches the mob's box grown by the range: `minecraft:armadillo/entity_sensor`
 - an enderman tries 64 places to dodge a projectile (BDS: at least about 5): `minecraft:enderman/teleport`
+- every look starts the cooldown, also one that fires nothing: `minecraft:armadillo/entity_sensor`
 - every projectile is dodged like an arrow: `minecraft:enderman/teleport`
+- horn data 0 to 3 from a goat that does not scream, 4 to 7 from one that does, at random each time: `minecraft:goat/behavior.ram_attack`
+- horn_break is played as a horn falls: `minecraft:goat/behavior.ram_attack`
+- is_snow_covered holds in a biome colder than 0.15 (every biome tagged spawns_white_rabbits is): `minecraft:rabbit/variant`
 - it also hits a target it cannot see, such as one behind a closed door: its goal sets track_target, which BDS was not measured with: `minecraft:cave_spider/behavior.melee_box_attack`, `minecraft:endermite/behavior.melee_box_attack`, `minecraft:silverfish/behavior.melee_box_attack`, `minecraft:spider/behavior.melee_box_attack`, `minecraft:wither_skeleton/behavior.melee_box_attack`, `minecraft:zoglin/behavior.melee_box_attack`
 - it does not rain where it snows or in a biome without rain: `minecraft:enderman/hurt_on_condition`
 - it hits only what it sees, as measured on the zombie, whose goal does not set track_target either: `minecraft:drowned/behavior.melee_box_attack`, `minecraft:enderman/behavior.melee_box_attack`, `minecraft:husk/behavior.melee_box_attack`, `minecraft:zombie_pigman/behavior.melee_box_attack`, `minecraft:zombie_villager_v2/behavior.melee_box_attack`
+- jump.dynamic picks the fast hop above a goal speed multiplier of 0.8: `minecraft:rabbit/jump.dynamic`, `minecraft:rabbit/movement.skip`
+- jump_to_block is played at the jump: `minecraft:goat/behavior.jump_to_block`
+- launch angles of 65, 70, 75 or 80 degrees at the slowest speed that lands: `minecraft:goat/behavior.jump_to_block`
+- no wind-up before the jump: `minecraft:goat/behavior.jump_to_block`
+- one bite takes one growth stage off the crop, the last one the crop itself: `minecraft:rabbit/behavior.raid_garden`
+- only a ripe crop (growth 7) is looked for: `minecraft:rabbit/behavior.raid_garden`
+- only the target is hit, not a mob in the way: `minecraft:goat/behavior.ram_attack`
 - pistons push every mob, also those without minecraft:pushable_by_block (the vex and the bat); what BDS does with those was not measured: `minecraft:bogged/pushable_by_block`
 - rain ends for mobs with /weather clear when our rain level says so: `minecraft:enderman/hurt_on_condition`
 - sight is a line from eye to eye that no collision box crosses; BDS was measured at a closed door only: `minecraft:zombie/behavior.melee_box_attack`
 - sky light alone decides whether daylight makes an enderman teleport: `minecraft:enderman/teleport`
+- spectators are not sensed: `minecraft:armadillo/entity_sensor`
 - the ambient.in.water name is chosen by the is_underwater rule (the breathing point below the water's surface); when BDS chooses it is not measured: `minecraft:drowned/ambient_sound_interval`
+- the biome test is_snow_covered holds in a biome colder than 0.15: `minecraft:rabbit/spawn_rules`
+- the blocks that snap a horn off (Java Edition's snaps_goat_horn tag): `minecraft:goat/behavior.ram_attack`
+- the box keeps its size in flight (scale_factor 0.6 is not applied): `minecraft:goat/behavior.jump_to_block`
+- the charge is aimed when the 20 tick wind-up ends and runs 1 block past that spot: `minecraft:goat/behavior.ram_attack`
 - the jitter of a teleport toward a far target, and its fallback to a random attempt: `minecraft:enderman/teleport`
+- the native spawn check of its class is taken to be the animals' (a grass block or raw brightness 12): `minecraft:armadillo/spawn_rules`
+- the rest between hops (jump_delay) counts from the landing: `minecraft:rabbit/jump.dynamic`, `minecraft:rabbit/movement.skip`
+- the target is thrown at 0.8 x knockback_force blocks a tick (2 measured for 2.5); what knockback_height scales is unknown: `minecraft:goat/behavior.ram_attack`
+- was_last_hurt_by forgets a hurt after 100 ticks: `minecraft:armadillo/entity_sensor`
+- which spot of the search box is tried: random ones, 20 a cooldown: `minecraft:goat/behavior.jump_to_block`
 
 ## Blocks
 
@@ -431,19 +459,19 @@ The family table and gaps below count sub-rows; top-level rows are counted in th
 | other_tools | 1 | 0 | 0 | 0 | 1 | 0 | 100.0% |
 | potions_drinks | 3 | 0 | 0 | 0 | 2 | 1 | 100.0% |
 | ranged_weapons | 8 | 0 | 2 | 2 | 4 | 0 | 75.0% |
-| spawn_eggs | 91 | 0 | 64 | 22 | 4 | 1 | 28.9% |
+| spawn_eggs | 91 | 0 | 61 | 25 | 4 | 1 | 32.2% |
 | throwables | 16 | 6 | 2 | 0 | 8 | 0 | 50.0% |
-| tools | 280 | 29 | 24 | 4 | 219 | 4 | 80.8% |
+| tools | 280 | 28 | 25 | 4 | 219 | 4 | 80.8% |
 
 Sub-rows by facet, most incomplete first (25 of 25):
 
 | Facet | Rows | Missing | Partial | Done | Verified | N/A | Done+verified |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | block_placer | 1504 | 0 | 147 | 1047 | 143 | 167 | 89.0% |
-| spawn_egg | 91 | 0 | 64 | 22 | 4 | 1 | 28.9% |
+| spawn_egg | 91 | 0 | 61 | 25 | 4 | 1 | 32.2% |
 | entity_placer | 33 | 31 | 0 | 0 | 0 | 2 | 0.0% |
 | bundle | 17 | 17 | 0 | 0 | 0 | 0 | 0.0% |
-| durability | 83 | 2 | 10 | 2 | 67 | 2 | 85.2% |
+| durability | 83 | 1 | 11 | 2 | 67 | 2 | 85.2% |
 | kinetic_weapon | 7 | 0 | 7 | 0 | 0 | 0 | 0.0% |
 | piercing_weapon | 7 | 0 | 7 | 0 | 0 | 0 | 0.0% |
 | repairable | 7 | 7 | 0 | 0 | 0 | 0 | 0.0% |
@@ -508,11 +536,11 @@ Sub-rows by facet, most incomplete first (25 of 25):
 **spawn_eggs**
 
 - `minecraft:allay_spawn_egg/spawn_egg`: the egg path is generic, but minecraft:allay does not spawn on main (its definition does not compile to an archetype)
-- `minecraft:armadillo_spawn_egg/spawn_egg`: the egg path is generic, but minecraft:armadillo does not spawn on main (its definition does not compile to an archetype)
 - `minecraft:axolotl_spawn_egg/spawn_egg`: the egg path is generic, but minecraft:axolotl does not spawn on main (its definition does not compile to an archetype)
 - `minecraft:bee_spawn_egg/spawn_egg`: the egg path is generic, but minecraft:bee does not spawn on main (its definition does not compile to an archetype)
 - `minecraft:blaze_spawn_egg/spawn_egg`: the egg path is generic, but minecraft:blaze does not spawn on main (its definition does not compile to an archetype)
-- 59 more partial rows with other gaps (see [items.toml](items.toml))
+- `minecraft:breeze_spawn_egg/spawn_egg`: the egg path is generic, but minecraft:breeze does not spawn on main (its definition does not compile to an archetype)
+- 56 more partial rows with other gaps (see [items.toml](items.toml))
 
 **throwables**
 
@@ -525,10 +553,10 @@ Sub-rows by facet, most incomplete first (25 of 25):
 - `minecraft:copper_spear/durability`, `minecraft:diamond_spear/durability`, `minecraft:golden_spear/durability`, `minecraft:iron_spear/durability`, `minecraft:netherite_spear/durability`, `minecraft:stone_spear/durability`, `minecraft:wooden_spear/durability`: the charge attack is not implemented; whether a jab that hits nothing wears the spear is not measured
 - `minecraft:copper_spear/kinetic_weapon`, `minecraft:diamond_spear/kinetic_weapon`, `minecraft:golden_spear/kinetic_weapon`, `minecraft:iron_spear/kinetic_weapon`, `minecraft:netherite_spear/kinetic_weapon`, `minecraft:stone_spear/kinetic_weapon`, `minecraft:wooden_spear/kinetic_weapon`: the charge is not implemented: no kinetic damage, knockback or dismount from the relative speed while the spear is held
 - `minecraft:copper_spear/piercing_weapon`, `minecraft:diamond_spear/piercing_weapon`, `minecraft:golden_spear/piercing_weapon`, `minecraft:iron_spear/piercing_weapon`, `minecraft:netherite_spear/piercing_weapon`, `minecraft:stone_spear/piercing_weapon`, `minecraft:wooden_spear/piercing_weapon`: a jab that hits several entities in a line is not implemented: BDS damaged only the hit target, never the entities behind it, in every form the scripted client sent a jab (UseAsAttack alone or packed into the input, a hit with the camera orientation, three hits in one input); what the vanilla client sends for a piercing jab is not captured
+- `minecraft:brush/durability`: wears by 16 a scute when it brushes an armadillo; suspicious sand and gravel cannot be brushed
 - `minecraft:kelp/block_placer`: refused on dry stone as BDS refuses it, but no click placing it in water is captured, nor the age it gets
-- `minecraft:shield/durability`: Unbreaking on a shield and a shield breaking are not measured on BDS (they follow the other items here: the tool chance, gone past its durability with the break sound)
-- 1 more partial rows with other gaps (see [items.toml](items.toml))
-- missing: `minecraft:black_bundle/bundle`, `minecraft:blue_bundle/bundle`, `minecraft:brown_bundle/bundle`, `minecraft:brush/brush`, `minecraft:brush/durability`, `minecraft:bundle/bundle`, `minecraft:carrot_on_a_stick/durability`, `minecraft:copper_spear/repairable`, `minecraft:cyan_bundle/bundle`, `minecraft:diamond_spear/repairable`, `minecraft:golden_spear/repairable`, `minecraft:gray_bundle/bundle` and 17 more
+- 2 more partial rows with other gaps (see [items.toml](items.toml))
+- missing: `minecraft:black_bundle/bundle`, `minecraft:blue_bundle/bundle`, `minecraft:brown_bundle/bundle`, `minecraft:brush/brush`, `minecraft:bundle/bundle`, `minecraft:carrot_on_a_stick/durability`, `minecraft:copper_spear/repairable`, `minecraft:cyan_bundle/bundle`, `minecraft:diamond_spear/repairable`, `minecraft:golden_spear/repairable`, `minecraft:gray_bundle/bundle`, `minecraft:green_bundle/bundle` and 16 more
 
 ### Items provisional values
 
@@ -780,7 +808,7 @@ Cross-cutting gameplay systems with no data source to enumerate them from; this 
 
 **mobs**
 
-- `mobs.natural_spawning`: caps, herds, brightness and despawning work for implemented mobs; rules with delay_filter, mob_event_filter, player_in_village_filter, spawn_event, is_experimental or non-tag biome filters never spawn; no weather (adjust_for_weather); block identities resolved by name string; sky light does not spread sideways, so covered ground with open sides is dark by day and monsters spawn there
+- `mobs.natural_spawning`: caps, herds, brightness and despawning work for implemented mobs; rules with delay_filter, mob_event_filter, player_in_village_filter, spawn_event, is_experimental or biome filters other than tags and snow cover never spawn; no weather (adjust_for_weather); block identities resolved by name string; sky light does not spread sideways, so covered ground with open sides is dark by day and monsters spawn there
 - `mobs.pathfinding`: ground navigation with diagonals, doors, jumps and drops; a target standing in the cell of a door is not pathed to, so not attacked (BDS's zombie walks up to it, bds-1.26.51-melee-door.json); no swimming, flying, hovering or climbing navigation; block identities resolved by name string
 - missing: `mobs.end_fight`, `mobs.game_events`, `mobs.leads`, `mobs.patrols_and_phantoms`, `mobs.raids`, `mobs.riding`, `mobs.villages`, `mobs.wither_summoning`
 

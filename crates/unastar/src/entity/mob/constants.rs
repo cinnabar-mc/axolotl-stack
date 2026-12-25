@@ -940,10 +940,103 @@ pub const CLIMB_SPEED: f64 = 0.2;
 // --- Filters -----------------------------------------------------------------------
 
 /// `is_snow_covered` holds in a biome colder than this; provisional: the
-/// published Bedrock snowfall temperature (0.15), unmeasured because the
-/// only vanilla use (the spider's jockey events) has no observable effect
-/// until riding exists.
+/// published Bedrock snowfall temperature (0.15), unmeasured. It decides
+/// where white rabbits spawn and which coat a rabbit wears; every biome the
+/// vanilla pack tags `spawns_white_rabbits` is colder.
 pub const SNOW_TEMPERATURE: f32 = 0.15;
+/// `was_last_hurt_by` remembers a hurt this many ticks; provisional: Java
+/// Edition forgets who hurt a mob after 100 ticks.
+pub const LAST_HURT_BY_TICKS: u64 = 100;
+
+// --- Hopping walkers (`mob::ai::skip`, the rabbit) ---------------------------------
+
+/// A goal's speed multiplier above this makes a mob with
+/// `minecraft:jump.dynamic` hop with its fast hop. Provisional: Java Edition
+/// 1.8's rabbit, whose slow and fast hop have the same distance scales (0.8
+/// and 1.75) as the vanilla definition.
+pub const SKIP_FAST_MULTIPLIER: f32 = 0.8;
+/// A hop's speed is the movement speed times its distance scale times this.
+/// Provisional: the same rabbit of Java Edition 1.8.
+pub const SKIP_SPEED_SCALE: f32 = 1.5;
+
+// --- Raiding gardens (`mob::ai::raid_garden`) ---------------------------------------
+
+/// Ticks between two searches for a ripe crop: the base plus a random part
+/// below it. Provisional: Java Edition's move-to-block goals.
+pub const RAID_SEARCH_TICKS: u64 = 200;
+/// How high the eating mob looks above the crop's block.
+pub const RAID_HEAD_TURN: f32 = 10.0;
+
+// --- Ramming (`mob::ai::ram`, `mob::combat::ram`, the goat) --------------------------
+
+/// Ticks a goat stands with its head lowered before it charges. BDS 1.26.51
+/// raised `RAM_ATTACK` 34 ticks before every hit; the walk from the ram
+/// distance (7 blocks) at the ram speed takes the other 14 (research note
+/// `tadpole-and-vex-bds-1.26.51.md`; 20 is also Java Edition's).
+pub const RAM_WINDUP_TICKS: u32 = 20;
+/// A charge runs this far past the point its target stood at when it began.
+/// Provisional: not measured.
+pub const RAM_OVERRUN: f64 = 1.0;
+/// A charge that meets nothing ends after this many ticks. A bound of ours.
+pub const RAM_MAX_CHARGE_TICKS: u32 = 60;
+/// While running closer, a new path every this many ticks.
+pub const RAM_REPATH_TICKS: u32 = 10;
+/// A charging mob looks this far ahead for a wall.
+pub const RAM_WALL_PROBE: f64 = 0.1;
+/// ... and hops a block it will reach within this many ticks.
+pub const RAM_HOP_TICKS: f64 = 4.0;
+/// The horizontal speed a ram gives its target is this times the authored
+/// `knockback_force`: BDS 1.26.51 threw the player about 2 blocks a tick with
+/// force 2.5. Provisional: read off a moving player, and one force only.
+pub const RAM_KNOCKBACK_SPEED: f64 = 0.8;
+/// The horns a goat spawns with (`GOAT_HORN_COUNT` of the BDS 1.26.51
+/// summon).
+pub const GOAT_HORNS: i32 = 2;
+/// The goat's `VARIANT` when it screams (`goat_screamer`).
+pub const SCREAMING_GOAT_VARIANT: i32 = 1;
+/// The goat horn item data a ram drops, for a goat that does not scream and
+/// for one that does. Provisional: Java Edition's regular and screaming
+/// horns, in the order of the horn's data values.
+pub const GOAT_HORN_DATA: std::ops::RangeInclusive<i16> = 0..=3;
+pub const SCREAMING_GOAT_HORN_DATA: std::ops::RangeInclusive<i16> = 4..=7;
+/// Blocks that snap a horn off a goat ramming them. Provisional: Java
+/// Edition's `snaps_goat_horn` block tag.
+pub const HORN_BREAKING_BLOCKS: [&str; 15] = [
+    "minecraft:stone",
+    "minecraft:packed_ice",
+    "minecraft:coal_ore",
+    "minecraft:iron_ore",
+    "minecraft:copper_ore",
+    "minecraft:emerald_ore",
+    "minecraft:oak_log",
+    "minecraft:spruce_log",
+    "minecraft:birch_log",
+    "minecraft:jungle_log",
+    "minecraft:acacia_log",
+    "minecraft:dark_oak_log",
+    "minecraft:mangrove_log",
+    "minecraft:cherry_log",
+    "minecraft:pale_oak_log",
+];
+
+// --- Jumping to blocks (`mob::ai::jump_to_block`, the goat) --------------------------
+
+/// Blocks tried, one a tick, before the goal waits out another cooldown.
+/// Provisional: Java Edition's long jump.
+pub const JUMP_TO_BLOCK_TRIES: u32 = 20;
+/// Random spots looked at to find one block to try.
+pub const JUMP_TO_BLOCK_SAMPLES: u32 = 10;
+/// Launch angles, degrees above the horizon. Provisional: Java Edition's
+/// long jump; they give the 24 and 27 ticks BDS 1.26.51's goats flew.
+pub const JUMP_TO_BLOCK_ANGLES: [f64; 4] = [65.0, 70.0, 75.0, 80.0];
+/// A jump clears its target's height by this much.
+pub const JUMP_TO_BLOCK_CLEARANCE: f64 = 0.1;
+/// The level sounds of a goat's long jump and of a horn breaking off; the
+/// names are the published ones, that BDS sends them is not measured.
+pub const JUMP_TO_BLOCK_SOUND: &str = "jump_to_block";
+pub const HORN_BREAK_SOUND: &str = "horn_break";
+/// A flight is worked out for at most this many ticks.
+pub const JUMP_TO_BLOCK_MAX_TICKS: u32 = 80;
 
 // --- Leaping (`behavior.leap_at_target`, `mob::ai::leap`) --------------------------
 

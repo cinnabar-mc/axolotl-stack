@@ -902,7 +902,9 @@ impl GameServer {
         ecs.schedule_mut().add_systems(
             (
                 crate::entity::mob::life::sensors::tick_environment_sensors,
+                crate::entity::mob::life::entity_sensor::tick_entity_sensors,
                 crate::entity::mob::life::sensors::tick_timers,
+                crate::entity::mob::life::attack_cooldown::tick_attack_cooldowns,
                 crate::entity::mob::life::looked_at::tick_looked_at,
                 crate::entity::mob::life::anger::tick_anger,
                 crate::entity::mob::life::teleport::tick_random_teleports,

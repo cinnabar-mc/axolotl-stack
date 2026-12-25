@@ -125,7 +125,7 @@
 "minecraft:nautilus/type_family" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but nautilus cannot spawn yet" }
 "minecraft:nautilus/underwater_mount_breathing" = { status = "missing", gaps = "component behaviour not implemented" }
 "minecraft:nautilus/underwater_movement" = { status = "missing", gaps = "not implemented: needs swimming and water movement" }
-"minecraft:pufferfish" = { status = "missing", gaps = "not spawnable: needs area_attack, behavior.avoid_mob_type, behavior.random_swim, behavior.swim_wander, entity_sensor, flocking (+4 more)" }
+"minecraft:pufferfish" = { status = "missing", gaps = "not spawnable: needs area_attack, behavior.avoid_mob_type, behavior.random_swim, behavior.swim_wander, flocking (+4 more)" }
 "minecraft:pufferfish/area_attack" = { status = "missing", gaps = "not implemented: needs area and special attacks" }
 "minecraft:pufferfish/behavior.avoid_mob_type" = { status = "partial", owner = "entities", gaps = "implemented (replayed against BDS on the skeleton); pufferfish cannot spawn yet, and goal-level distances, sounds, remove_target, on_escape_event, probability_per_strength and check_if_outnumbered are rejected" }
 "minecraft:pufferfish/behavior.random_swim" = { status = "missing", gaps = "not implemented: needs swimming and water movement" }
@@ -134,7 +134,7 @@
 "minecraft:pufferfish/collision_box" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but pufferfish cannot spawn yet" }
 "minecraft:pufferfish/conditional_bandwidth_optimization" = { status = "missing", gaps = "the send cadence a mob gets from these values (crates/unastar/src/entity/mob/components/bandwidth.rs) is not checked for this actor; it is replayed against BDS only for cows and snowballs" }
 "minecraft:pufferfish/despawn" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but pufferfish cannot spawn yet" }
-"minecraft:pufferfish/entity_sensor" = { status = "missing", gaps = "component behaviour not implemented" }
+"minecraft:pufferfish/entity_sensor" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but pufferfish cannot spawn yet" }
 "minecraft:pufferfish/experience_reward" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but pufferfish cannot spawn yet" }
 "minecraft:pufferfish/flocking" = { status = "missing", gaps = "not implemented: needs swimming and water movement" }
 "minecraft:pufferfish/health" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but pufferfish cannot spawn yet", notes = "Unconfirmed natively: an omitted health.max is taken to equal value (codegen default not yet confirmed natively; see docs/research/mob-runtime-constants.md)." }
@@ -462,7 +462,7 @@
 "minecraft:cave_spider/addrider" = { status = "partial", owner = "entities", gaps = "accepted without behaviour: riding is not implemented, so the one-in-a-hundred jockey spawns without its rider" }
 "minecraft:cave_spider/angry" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/spider.rs::a_hurt_spider_by_day_is_angry_for_whole_seconds_as_on_bds"], notes = "Same anger component as the spider (verified there); BDS cave spiders often lost their targets well before the anger span ran out (5 of 9 runs), which is not explained or modelled." }
 "minecraft:cave_spider/attack" = { status = "verified", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/spider.rs::cave_spider_hits_poison_by_difficulty_as_on_bds"], evidence = "crates/unastar/src/entity/mob/ai/testdata/bds-1.26.51-spider.json", notes = "Poison 0, 7 and 15 s by difficulty (the 0-tick poison added and removed in one batch), as BDS sent it." }
-"minecraft:cave_spider/behavior.avoid_mob_type" = { status = "partial", owner = "entities", gaps = "implemented (replayed against BDS on the skeleton); the armadillo it avoids is not spawnable, so it never runs on the spider" }
+"minecraft:cave_spider/behavior.avoid_mob_type" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/armadillo.rs::spiders_run_from_an_unrolled_armadillo"] }
 "minecraft:cave_spider/behavior.float" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs; not run on the spider" }
 "minecraft:cave_spider/behavior.hurt_by_target" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/spider.rs::a_hurt_spider_by_day_is_angry_for_whole_seconds_as_on_bds"], notes = "Exercised on the spider." }
 "minecraft:cave_spider/behavior.leap_at_target" = { status = "partial", owner = "entities", gaps = "the leap itself (0.4 toward the target, yd up) is replayed against BDS, but the melee goal holds the move control while it chases, so a chasing spider never leaps here; BDS spiders leapt now and then (4 in 100 provoke cycles, 2 in 10 chases, mid-air) and that timing is not modelled; the per-tick roll and the distance bounds are provisional; measured and tested on the spider only" }
@@ -497,14 +497,14 @@
 "minecraft:cave_spider/rideable" = { status = "partial", owner = "entities", gaps = "accepted without behaviour: riding is not implemented; nothing rides the spider" }
 "minecraft:cave_spider/spawn_rules" = { status = "partial", gaps = "no weather, so adjust_for_weather has no effect; a jockey spawns without its rider" }
 "minecraft:cave_spider/type_family" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/facets.rs::listed_mobs_belong_to_their_authored_families"] }
-"minecraft:creaking" = { status = "missing", gaps = "not spawnable: needs behavior.timer_flag_1, body_rotation_blocked, follow_range, freezing_immune, home, instant_despawn (+5 more)" }
+"minecraft:creaking" = { status = "missing", gaps = "not spawnable: needs follow_range, freezing_immune, home, instant_despawn (+5 more)" }
 "minecraft:creaking/ambient_sound_interval" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but creaking cannot spawn yet" }
 "minecraft:creaking/attack" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but creaking cannot spawn yet" }
 "minecraft:creaking/behavior.float" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but creaking cannot spawn yet" }
 "minecraft:creaking/behavior.melee_box_attack" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but creaking cannot spawn yet" }
 "minecraft:creaking/behavior.random_stroll" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but creaking cannot spawn yet" }
-"minecraft:creaking/behavior.timer_flag_1" = { status = "missing", gaps = "not implemented: needs villages and raids" }
-"minecraft:creaking/body_rotation_blocked" = { status = "missing", gaps = "component behaviour not implemented" }
+"minecraft:creaking/behavior.timer_flag_1" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but creaking cannot spawn yet" }
+"minecraft:creaking/body_rotation_blocked" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but creaking cannot spawn yet" }
 "minecraft:creaking/can_climb" = { status = "partial", owner = "entities", gaps = "the CANCLIMB flag is replicated; mobs do not climb ladders, vines or scaffolding; creaking cannot spawn yet" }
 "minecraft:creaking/collision_box" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but creaking cannot spawn yet" }
 "minecraft:creaking/damage_sensor" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but creaking cannot spawn yet", notes = "Unconfirmed natively: deals_damage defaults to yes (codegen default not yet confirmed natively; see docs/research/mob-runtime-constants.md)." }
@@ -970,12 +970,12 @@
 "minecraft:phantom/renders_when_invisible" = { status = "partial", owner = "entities", gaps = "implemented (the RENDERS_WHEN_INVISIBLE flag, verified on the spiders), but phantom cannot spawn yet" }
 "minecraft:phantom/spawn_rules" = { status = "partial", gaps = "phantom cannot spawn yet, so drawn entries spawn nothing; the native spawn check of phantom's class is not modelled; no weather, so adjust_for_weather has no effect" }
 "minecraft:phantom/type_family" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but phantom cannot spawn yet" }
-"minecraft:piglin" = { status = "missing", gaps = "not spawnable: needs admire_item, annotation.open_door, attack_cooldown, barter, behavior.admire_item, behavior.avoid_block (+10 more)" }
+"minecraft:piglin" = { status = "missing", gaps = "not spawnable: needs admire_item, annotation.open_door, barter, behavior.admire_item, behavior.avoid_block (+10 more)" }
 "minecraft:piglin/admire_item" = { status = "missing", gaps = "component behaviour not implemented" }
 "minecraft:piglin/angry" = { status = "partial", owner = "entities", gaps = "implemented and tested on the zombie pigman (spreading, calm, sounds on the zoglin, filters, broadcast targets, spreading on hits and while dying), but piglin cannot spawn yet" }
 "minecraft:piglin/annotation.open_door" = { status = "missing", gaps = "not implemented: needs block interaction" }
 "minecraft:piglin/attack" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but piglin cannot spawn yet" }
-"minecraft:piglin/attack_cooldown" = { status = "missing", gaps = "not implemented: needs area and special attacks" }
+"minecraft:piglin/attack_cooldown" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but piglin cannot spawn yet" }
 "minecraft:piglin/barter" = { status = "missing", gaps = "component behaviour not implemented" }
 "minecraft:piglin/behavior.admire_item" = { status = "missing", gaps = "component behaviour not implemented" }
 "minecraft:piglin/behavior.avoid_block" = { status = "missing", gaps = "not implemented: needs fear and avoidance" }
@@ -1306,7 +1306,7 @@
 "minecraft:spider/addrider" = { status = "partial", owner = "entities", gaps = "accepted without behaviour: riding is not implemented, so the one-in-a-hundred jockey spawns without its rider" }
 "minecraft:spider/angry" = { status = "verified", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/spider.rs::a_hurt_spider_by_day_is_angry_for_whole_seconds_as_on_bds"], evidence = "crates/unastar/src/entity/mob/ai/testdata/bds-1.26.51-spider.json", notes = "10 ± 3 s in whole seconds, ANGRY one tick after the target, compared with BDS spiders that could not reach the player; every swing restarts it (verified on the zombie pigman)." }
 "minecraft:spider/attack" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/facets.rs::listed_hostile_mobs_target_and_hit_a_survival_player"] }
-"minecraft:spider/behavior.avoid_mob_type" = { status = "partial", owner = "entities", gaps = "implemented (replayed against BDS on the skeleton); the armadillo it avoids is not spawnable, so it never runs on the spider" }
+"minecraft:spider/behavior.avoid_mob_type" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/armadillo.rs::spiders_run_from_an_unrolled_armadillo"] }
 "minecraft:spider/behavior.float" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs; not run on the spider" }
 "minecraft:spider/behavior.hurt_by_target" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/spider.rs::a_hurt_spider_by_day_is_angry_for_whole_seconds_as_on_bds"] }
 "minecraft:spider/behavior.leap_at_target" = { status = "partial", owner = "entities", gaps = "the leap itself (0.4 toward the target, yd up) is replayed against BDS, but the melee goal holds the move control while it chases, so a chasing spider never leaps here; BDS spiders leapt now and then (4 in 100 provoke cycles, 2 in 10 chases, mid-air) and that timing is not modelled; the per-tick roll and the distance bounds are provisional" }
@@ -2057,57 +2057,57 @@
 "minecraft:allay/timer" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but allay cannot spawn yet" }
 "minecraft:allay/type_family" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but allay cannot spawn yet" }
 "minecraft:allay/vibration_listener" = { status = "missing", gaps = "not implemented: needs warden behaviour" }
-"minecraft:armadillo" = { status = "missing", gaps = "not spawnable: needs behavior.timer_flag_1, body_rotation_blocked, entity_sensor" }
-"minecraft:armadillo/ageable" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but armadillo cannot spawn yet" }
-"minecraft:armadillo/ambient_sound_interval" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but armadillo cannot spawn yet" }
+"minecraft:armadillo" = { status = "verified", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/armadillo.rs::spawned_armadillo_add_actor_matches_native_summon", "crates/unastar/src/entity/mob/tests/armadillo.rs::an_armadillo_rolls_up_from_a_sprinting_player_and_unrolls_when_it_is_gone"], evidence = "crates/bds-extractor/captures/1.26.51/operator/summons/armadillo.bin", notes = "Sub-row gaps: the state changes of BDS were not captured, leads are not implemented, no drowning. The verified part is what a summon sends." }
+"minecraft:armadillo/ageable" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/wild_facets.rs::wild_animals_have_babies_that_follow_and_grow_up"] }
+"minecraft:armadillo/ambient_sound_interval" = { status = "verified", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/armadillo.rs::spawned_armadillo_add_actor_matches_native_summon"], evidence = "crates/bds-extractor/captures/1.26.51/operator/summons/armadillo.bin" }
 "minecraft:armadillo/balloonable" = { status = "not_applicable", notes = "Balloons are an Education Edition item; vanilla survival servers never attach them." }
-"minecraft:armadillo/behavior.breed" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but armadillo cannot spawn yet" }
-"minecraft:armadillo/behavior.float" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but armadillo cannot spawn yet" }
-"minecraft:armadillo/behavior.follow_parent" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but armadillo cannot spawn yet" }
-"minecraft:armadillo/behavior.look_at_player" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but armadillo cannot spawn yet" }
-"minecraft:armadillo/behavior.panic" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but armadillo cannot spawn yet", notes = "Unconfirmed natively: the default damage_sources list is the 18-cause legacy list (codegen default not yet confirmed natively; see docs/research/mob-runtime-constants.md)." }
-"minecraft:armadillo/behavior.random_look_around" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but armadillo cannot spawn yet" }
-"minecraft:armadillo/behavior.random_stroll" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but armadillo cannot spawn yet" }
-"minecraft:armadillo/behavior.tempt" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but armadillo cannot spawn yet" }
-"minecraft:armadillo/behavior.timer_flag_1" = { status = "missing", gaps = "not implemented: needs villages and raids" }
-"minecraft:armadillo/body_rotation_blocked" = { status = "missing", gaps = "component behaviour not implemented" }
-"minecraft:armadillo/breathable" = { status = "partial", owner = "entities", gaps = "only the air supply pool and air actor data; mobs never drown or suffocate; armadillo cannot spawn yet" }
-"minecraft:armadillo/breedable" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but armadillo cannot spawn yet" }
-"minecraft:armadillo/can_climb" = { status = "partial", owner = "entities", gaps = "the CANCLIMB flag is replicated; mobs do not climb ladders, vines or scaffolding; armadillo cannot spawn yet" }
-"minecraft:armadillo/collision_box" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but armadillo cannot spawn yet" }
+"minecraft:armadillo/behavior.breed" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/wild_facets.rs::wild_animals_breed"] }
+"minecraft:armadillo/behavior.float" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/wild_facets.rs::wild_animals_float"] }
+"minecraft:armadillo/behavior.follow_parent" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/wild_facets.rs::wild_animals_have_babies_that_follow_and_grow_up"] }
+"minecraft:armadillo/behavior.look_at_player" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/wild_facets.rs::wild_animals_look_at_players_and_around"] }
+"minecraft:armadillo/behavior.panic" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/wild_facets.rs::wild_animals_panic_when_hurt"], notes = "Unconfirmed natively: the default damage_sources list is the 18-cause legacy list (codegen default not yet confirmed natively; see docs/research/mob-runtime-constants.md)." }
+"minecraft:armadillo/behavior.random_look_around" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/wild_facets.rs::wild_animals_look_at_players_and_around"] }
+"minecraft:armadillo/behavior.random_stroll" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/wild_facets.rs::wild_animals_land_and_stroll"] }
+"minecraft:armadillo/behavior.tempt" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/wild_facets.rs::wild_animals_follow_their_food"] }
+"minecraft:armadillo/behavior.timer_flag_1" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/armadillo.rs::an_armadillo_rolls_up_from_a_sprinting_player_and_unrolls_when_it_is_gone"] }
+"minecraft:armadillo/body_rotation_blocked" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/armadillo.rs::an_armadillo_rolls_up_from_a_sprinting_player_and_unrolls_when_it_is_gone"] }
+"minecraft:armadillo/breathable" = { status = "partial", owner = "entities", gaps = "only the air supply pool and air actor data; mobs never drown or suffocate" }
+"minecraft:armadillo/breedable" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/wild_facets.rs::wild_animals_breed", "crates/unastar/src/entity/mob/tests/armadillo.rs::a_rolled_up_armadillo_does_not_eat"] }
+"minecraft:armadillo/can_climb" = { status = "partial", owner = "entities", gaps = "the CANCLIMB flag is replicated; mobs do not climb ladders, vines or scaffolding" }
+"minecraft:armadillo/collision_box" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/wild_facets.rs::wild_animals_land_and_stroll"] }
 "minecraft:armadillo/conditional_bandwidth_optimization" = { status = "missing", gaps = "the send cadence a mob gets from these values (crates/unastar/src/entity/mob/components/bandwidth.rs) is not checked for this actor; it is replayed against BDS only for cows and snowballs" }
-"minecraft:armadillo/damage_sensor" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but armadillo cannot spawn yet", notes = "Unconfirmed natively: deals_damage defaults to yes (codegen default not yet confirmed natively; see docs/research/mob-runtime-constants.md)." }
-"minecraft:armadillo/despawn" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but armadillo cannot spawn yet" }
-"minecraft:armadillo/entity_sensor" = { status = "missing", gaps = "component behaviour not implemented" }
-"minecraft:armadillo/environment_sensor" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but armadillo cannot spawn yet" }
-"minecraft:armadillo/experience_reward" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but armadillo cannot spawn yet" }
-"minecraft:armadillo/health" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but armadillo cannot spawn yet", notes = "Unconfirmed natively: an omitted health.max is taken to equal value (codegen default not yet confirmed natively; see docs/research/mob-runtime-constants.md)." }
-"minecraft:armadillo/hurt_on_condition" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but armadillo cannot spawn yet" }
-"minecraft:armadillo/interact" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but armadillo cannot spawn yet" }
-"minecraft:armadillo/is_baby" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but armadillo cannot spawn yet" }
-"minecraft:armadillo/is_hidden_when_invisible" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but armadillo cannot spawn yet" }
-"minecraft:armadillo/jump.static" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but armadillo cannot spawn yet" }
-"minecraft:armadillo/leashable" = { status = "missing", gaps = "leads are not implemented; using a lead on the mob does nothing" }
-"minecraft:armadillo/leashable_to" = { status = "missing", gaps = "leads are not implemented; nothing can be leashed to the mob" }
-"minecraft:armadillo/movement" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but armadillo cannot spawn yet" }
-"minecraft:armadillo/movement.basic" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but armadillo cannot spawn yet" }
-"minecraft:armadillo/nameable" = { status = "partial", owner = "entities", gaps = "compiled only: name tags cannot rename mobs and always_show is not applied; definitions with name_actions are rejected; armadillo cannot spawn yet" }
-"minecraft:armadillo/navigation.walk" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but armadillo cannot spawn yet" }
-"minecraft:armadillo/offspring" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but armadillo cannot spawn yet" }
-"minecraft:armadillo/physics" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but armadillo cannot spawn yet" }
-"minecraft:armadillo/pushable_by_block" = { status = "partial", owner = "entities", gaps = "presence is recorded, but nothing pushes actors (no piston actor pushing); armadillo cannot spawn yet" }
-"minecraft:armadillo/pushable_by_entity" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but armadillo cannot spawn yet" }
-"minecraft:armadillo/scale" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but armadillo cannot spawn yet" }
-"minecraft:armadillo/spawn_egg_interaction" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but armadillo cannot spawn yet" }
-"minecraft:armadillo/spawn_entity" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but armadillo cannot spawn yet" }
-"minecraft:armadillo/spawn_rules" = { status = "partial", gaps = "armadillo cannot spawn yet, so drawn entries spawn nothing; the native spawn check of armadillo's class is not modelled; no weather, so adjust_for_weather has no effect" }
-"minecraft:armadillo/timer" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but armadillo cannot spawn yet" }
-"minecraft:armadillo/type_family" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but armadillo cannot spawn yet" }
-"minecraft:axolotl" = { status = "missing", gaps = "not spawnable: needs attack_cooldown, behavior.move_to_water, behavior.play_dead, behavior.random_swim, behavior.swim_idle, combat_regeneration (+5 more)" }
+"minecraft:armadillo/damage_sensor" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/armadillo.rs::a_rolled_up_armadillo_is_armoured_and_a_hit_shuts_it"], notes = "Unconfirmed natively: deals_damage defaults to yes (codegen default not yet confirmed natively; see docs/research/mob-runtime-constants.md)." }
+"minecraft:armadillo/despawn" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/wild_facets.rs::wild_animals_push_apart_and_despawn_far_from_players"] }
+"minecraft:armadillo/entity_sensor" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/armadillo.rs::an_armadillo_rolls_up_from_a_sprinting_player_and_unrolls_when_it_is_gone", "crates/unastar/src/entity/mob/tests/armadillo.rs::an_armadillo_rolls_up_from_the_undead", "crates/unastar/src/entity/mob/tests/armadillo.rs::a_relaxing_armadillo_shuts_when_the_threat_returns"], provisional = ["an actor is in range when its box touches the mob's box grown by the range", "spectators are not sensed", "every look starts the cooldown, also one that fires nothing", "was_last_hurt_by forgets a hurt after 100 ticks"] }
+"minecraft:armadillo/environment_sensor" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/armadillo.rs::fire_and_water_unroll_an_armadillo"], notes = "Leads and riding, two of its five triggers, are not implemented." }
+"minecraft:armadillo/experience_reward" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/wild_facets.rs::wild_animals_die_as_their_definitions_say"] }
+"minecraft:armadillo/health" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/wild_facets.rs::wild_animals_die_as_their_definitions_say"], notes = "Unconfirmed natively: an omitted health.max is taken to equal value (codegen default not yet confirmed natively; see docs/research/mob-runtime-constants.md)." }
+"minecraft:armadillo/hurt_on_condition" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/wild_facets.rs::wild_animals_die_as_their_definitions_say"] }
+"minecraft:armadillo/interact" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/armadillo.rs::an_armadillo_sheds_scutes_by_itself_and_under_a_brush"] }
+"minecraft:armadillo/is_baby" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/wild_facets.rs::wild_animals_have_babies_that_follow_and_grow_up"] }
+"minecraft:armadillo/is_hidden_when_invisible" = { status = "verified", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/armadillo.rs::spawned_armadillo_add_actor_matches_native_summon"], evidence = "crates/bds-extractor/captures/1.26.51/operator/summons/armadillo.bin" }
+"minecraft:armadillo/jump.static" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/wild_facets.rs::goats_and_armadillos_jump_up_a_block"] }
+"minecraft:armadillo/leashable" = { status = "partial", owner = "entities", gaps = "accepted without behaviour: leads are not implemented; using a lead on the mob does nothing" }
+"minecraft:armadillo/leashable_to" = { status = "partial", owner = "entities", gaps = "accepted without behaviour: leads are not implemented; nothing can be leashed to the mob" }
+"minecraft:armadillo/movement" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/wild_facets.rs::wild_animals_land_and_stroll"] }
+"minecraft:armadillo/movement.basic" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/wild_facets.rs::wild_animals_land_and_stroll"] }
+"minecraft:armadillo/nameable" = { status = "partial", owner = "entities", gaps = "compiled only: name tags cannot rename mobs and always_show is not applied; definitions with name_actions are rejected" }
+"minecraft:armadillo/navigation.walk" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/wild_facets.rs::wild_animals_land_and_stroll"] }
+"minecraft:armadillo/offspring" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/wild_facets.rs::wild_animals_breed"] }
+"minecraft:armadillo/physics" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/wild_facets.rs::wild_animals_land_and_stroll"] }
+"minecraft:armadillo/pushable_by_block" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/spawnable_facets.rs::a_piston_pushes_every_pushable_mob_ahead_of_its_head"] }
+"minecraft:armadillo/pushable_by_entity" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/wild_facets.rs::wild_animals_push_apart_and_despawn_far_from_players"] }
+"minecraft:armadillo/scale" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/wild_facets.rs::wild_animals_have_babies_that_follow_and_grow_up"] }
+"minecraft:armadillo/spawn_egg_interaction" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/wild_facets.rs::wild_animals_have_babies_that_follow_and_grow_up"] }
+"minecraft:armadillo/spawn_entity" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/armadillo.rs::an_armadillo_sheds_scutes_by_itself_and_under_a_brush"] }
+"minecraft:armadillo/spawn_rules" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/spawning/tests.rs::rabbits_goats_and_armadillos_spawn_where_their_rules_say"], provisional = ["the native spawn check of its class is taken to be the animals' (a grass block or raw brightness 12)"], notes = "There is no weather, so adjust_for_weather has no effect." }
+"minecraft:armadillo/timer" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/armadillo.rs::an_armadillo_rolls_up_from_a_sprinting_player_and_unrolls_when_it_is_gone"] }
+"minecraft:armadillo/type_family" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/wild_facets.rs::wild_animals_die_as_their_definitions_say"] }
+"minecraft:axolotl" = { status = "missing", gaps = "not spawnable: needs behavior.move_to_water, behavior.play_dead, behavior.random_swim, behavior.swim_idle, combat_regeneration (+5 more)" }
 "minecraft:axolotl/ageable" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but axolotl cannot spawn yet" }
 "minecraft:axolotl/ambient_sound_interval" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but axolotl cannot spawn yet" }
 "minecraft:axolotl/attack" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but axolotl cannot spawn yet" }
-"minecraft:axolotl/attack_cooldown" = { status = "missing", gaps = "not implemented: needs area and special attacks" }
+"minecraft:axolotl/attack_cooldown" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but axolotl cannot spawn yet" }
 "minecraft:axolotl/behavior.breed" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but axolotl cannot spawn yet" }
 "minecraft:axolotl/behavior.follow_parent" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but axolotl cannot spawn yet" }
 "minecraft:axolotl/behavior.look_at_player" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but axolotl cannot spawn yet" }
@@ -2172,7 +2172,7 @@
 "minecraft:bat/physics" = { status = "verified", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/bat.rs::a_flying_bat_pushes_at_its_point_like_bds", "crates/unastar/src/entity/mob/tests/bat.rs::a_bat_is_born_resting_and_wakes_without_a_roof"], evidence = "crates/unastar/src/entity/mob/ai/testdata/bds-1.26.51-bat.json", notes = "HAS_GRAVITY is replicated, yet the float navigation removes gravity (as BDS)." }
 "minecraft:bat/spawn_rules" = { status = "partial", gaps = "the bat can spawn, but no test replays its natural spawning; no weather, so adjust_for_weather has no effect" }
 "minecraft:bat/type_family" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/spawnable_facets.rs::actors_belong_to_their_authored_families"] }
-"minecraft:bee" = { status = "missing", gaps = "not spawnable: needs behavior.go_home, behavior.move_to_block, behavior.move_towards_home_restriction, behavior.random_hover, behavior.timer_flag_1, block_sensor (+8 more)" }
+"minecraft:bee" = { status = "missing", gaps = "not spawnable: needs behavior.go_home, behavior.move_to_block, behavior.move_towards_home_restriction, behavior.random_hover, block_sensor (+8 more)" }
 "minecraft:bee/ageable" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but bee cannot spawn yet" }
 "minecraft:bee/ambient_sound_interval" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but bee cannot spawn yet" }
 "minecraft:bee/angry" = { status = "partial", owner = "entities", gaps = "implemented and tested on the zombie pigman (spreading, calm, sounds on the zoglin, filters, broadcast targets, spreading on hits and while dying), but bee cannot spawn yet" }
@@ -2190,7 +2190,7 @@
 "minecraft:bee/behavior.panic" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but bee cannot spawn yet", notes = "Unconfirmed natively: the default damage_sources list is the 18-cause legacy list (codegen default not yet confirmed natively; see docs/research/mob-runtime-constants.md)." }
 "minecraft:bee/behavior.random_hover" = { status = "missing", gaps = "not implemented: needs flying and hovering" }
 "minecraft:bee/behavior.tempt" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but bee cannot spawn yet" }
-"minecraft:bee/behavior.timer_flag_1" = { status = "missing", gaps = "not implemented: needs villages and raids" }
+"minecraft:bee/behavior.timer_flag_1" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but bee cannot spawn yet" }
 "minecraft:bee/block_sensor" = { status = "missing", gaps = "component behaviour not implemented" }
 "minecraft:bee/breathable" = { status = "partial", owner = "entities", gaps = "only the air supply pool and air actor data; mobs never drown or suffocate; bee cannot spawn yet" }
 "minecraft:bee/breedable" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but bee cannot spawn yet" }
@@ -2728,52 +2728,52 @@
 "minecraft:frog/underwater_movement" = { status = "missing", gaps = "not implemented: needs swimming and water movement" }
 "minecraft:frog/uses_legacy_friction" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but frog cannot spawn yet" }
 "minecraft:frog/variant" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but frog cannot spawn yet" }
-"minecraft:goat" = { status = "missing", gaps = "not spawnable: needs attack_cooldown, behavior.jump_to_block, behavior.ram_attack, genetics", notes = "Rams, jumps and falls measured on BDS 1.26.51, not modelled: docs/research/tadpole-and-vex-bds-1.26.51.md." }
-"minecraft:goat/ageable" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but goat cannot spawn yet" }
-"minecraft:goat/attack" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but goat cannot spawn yet" }
-"minecraft:goat/attack_cooldown" = { status = "missing", gaps = "not implemented: needs area and special attacks" }
+"minecraft:goat" = { status = "verified", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/goat.rs::spawned_goat_add_actor_matches_native_summon", "crates/unastar/src/entity/mob/tests/goat.rs::a_screaming_goat_rams_a_player_like_bds", "crates/unastar/src/entity/mob/tests/goat.rs::a_goat_takes_ten_less_from_a_fall_like_bds"], evidence = "crates/bds-extractor/captures/1.26.51/operator/summons/goat.bin", notes = "Sub-row gaps: the horn count and the alleles are not saved, leads are not implemented, no drowning. Rams, jumps and falls measured on BDS 1.26.51: docs/research/tadpole-and-vex-bds-1.26.51.md." }
+"minecraft:goat/ageable" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/wild_facets.rs::wild_animals_have_babies_that_follow_and_grow_up"] }
+"minecraft:goat/attack" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/goat.rs::a_screaming_goat_rams_a_player_like_bds"] }
+"minecraft:goat/attack_cooldown" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/goat.rs::a_screaming_goat_rams_a_player_like_bds"] }
 "minecraft:goat/balloonable" = { status = "not_applicable", notes = "Balloons are an Education Edition item; vanilla survival servers never attach them." }
-"minecraft:goat/behavior.breed" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but goat cannot spawn yet" }
-"minecraft:goat/behavior.float" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but goat cannot spawn yet" }
-"minecraft:goat/behavior.follow_parent" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but goat cannot spawn yet" }
-"minecraft:goat/behavior.jump_to_block" = { status = "missing", gaps = "component behaviour not implemented" }
-"minecraft:goat/behavior.look_at_player" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but goat cannot spawn yet" }
-"minecraft:goat/behavior.nearest_attackable_target" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but goat cannot spawn yet" }
-"minecraft:goat/behavior.panic" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but goat cannot spawn yet", notes = "Unconfirmed natively: the default damage_sources list is the 18-cause legacy list (codegen default not yet confirmed natively; see docs/research/mob-runtime-constants.md)." }
-"minecraft:goat/behavior.ram_attack" = { status = "missing", gaps = "not implemented: needs area and special attacks" }
-"minecraft:goat/behavior.random_look_around" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but goat cannot spawn yet" }
-"minecraft:goat/behavior.random_stroll" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but goat cannot spawn yet" }
-"minecraft:goat/behavior.tempt" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but goat cannot spawn yet" }
-"minecraft:goat/breathable" = { status = "partial", owner = "entities", gaps = "only the air supply pool and air actor data; mobs never drown or suffocate; goat cannot spawn yet" }
-"minecraft:goat/breedable" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but goat cannot spawn yet" }
-"minecraft:goat/can_climb" = { status = "partial", owner = "entities", gaps = "the CANCLIMB flag is replicated; mobs do not climb ladders, vines or scaffolding; goat cannot spawn yet" }
-"minecraft:goat/collision_box" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but goat cannot spawn yet" }
-"minecraft:goat/damage_sensor" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but goat cannot spawn yet", notes = "Unconfirmed natively: deals_damage defaults to yes (codegen default not yet confirmed natively; see docs/research/mob-runtime-constants.md)." }
-"minecraft:goat/despawn" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but goat cannot spawn yet" }
-"minecraft:goat/experience_reward" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but goat cannot spawn yet" }
-"minecraft:goat/genetics" = { status = "missing", gaps = "not implemented: needs variants" }
-"minecraft:goat/health" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but goat cannot spawn yet", notes = "Unconfirmed natively: an omitted health.max is taken to equal value (codegen default not yet confirmed natively; see docs/research/mob-runtime-constants.md)." }
-"minecraft:goat/hurt_on_condition" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but goat cannot spawn yet" }
-"minecraft:goat/interact" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but goat cannot spawn yet" }
-"minecraft:goat/is_baby" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but goat cannot spawn yet" }
-"minecraft:goat/is_hidden_when_invisible" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but goat cannot spawn yet" }
-"minecraft:goat/jump.static" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but goat cannot spawn yet" }
-"minecraft:goat/leashable" = { status = "missing", gaps = "leads are not implemented; using a lead on the mob does nothing" }
-"minecraft:goat/leashable_to" = { status = "missing", gaps = "leads are not implemented; nothing can be leashed to the mob" }
-"minecraft:goat/loot" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but goat cannot spawn yet" }
-"minecraft:goat/movement" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but goat cannot spawn yet" }
-"minecraft:goat/movement.basic" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but goat cannot spawn yet" }
-"minecraft:goat/nameable" = { status = "partial", owner = "entities", gaps = "compiled only: name tags cannot rename mobs and always_show is not applied; definitions with name_actions are rejected; goat cannot spawn yet" }
-"minecraft:goat/navigation.walk" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but goat cannot spawn yet" }
-"minecraft:goat/offspring" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but goat cannot spawn yet" }
-"minecraft:goat/physics" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but goat cannot spawn yet" }
-"minecraft:goat/pushable_by_block" = { status = "partial", owner = "entities", gaps = "presence is recorded, but nothing pushes actors (no piston actor pushing); goat cannot spawn yet" }
-"minecraft:goat/pushable_by_entity" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but goat cannot spawn yet" }
-"minecraft:goat/scale" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but goat cannot spawn yet" }
-"minecraft:goat/spawn_egg_interaction" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but goat cannot spawn yet" }
-"minecraft:goat/spawn_rules" = { status = "partial", gaps = "goat cannot spawn yet, so drawn entries spawn nothing; no weather, so adjust_for_weather has no effect" }
-"minecraft:goat/type_family" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but goat cannot spawn yet" }
-"minecraft:goat/variant" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but goat cannot spawn yet" }
+"minecraft:goat/behavior.breed" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/wild_facets.rs::wild_animals_breed"] }
+"minecraft:goat/behavior.float" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/wild_facets.rs::wild_animals_float"] }
+"minecraft:goat/behavior.follow_parent" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/wild_facets.rs::wild_animals_have_babies_that_follow_and_grow_up"] }
+"minecraft:goat/behavior.jump_to_block" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/goat.rs::a_goat_jumps_out_of_a_well", "crates/unastar/src/entity/mob/ai/jump_to_block.rs::a_launch_lands_where_it_was_aimed"], provisional = ["which spot of the search box is tried: random ones, 20 a cooldown", "launch angles of 65, 70, 75 or 80 degrees at the slowest speed that lands", "no wind-up before the jump", "jump_to_block is played at the jump", "the box keeps its size in flight (scale_factor 0.6 is not applied)"], notes = "The first cooldown and the flight time fit the two jumps BDS 1.26.51 made (docs/research/tadpole-and-vex-bds-1.26.51.md)." }
+"minecraft:goat/behavior.look_at_player" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/wild_facets.rs::wild_animals_look_at_players_and_around"] }
+"minecraft:goat/behavior.nearest_attackable_target" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/goat.rs::a_screaming_goat_rams_a_player_like_bds"] }
+"minecraft:goat/behavior.panic" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/wild_facets.rs::wild_animals_panic_when_hurt"], notes = "Unconfirmed natively: the default damage_sources list is the 18-cause legacy list (codegen default not yet confirmed natively; see docs/research/mob-runtime-constants.md)." }
+"minecraft:goat/behavior.ram_attack" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/goat.rs::a_screaming_goat_rams_a_player_like_bds", "crates/unastar/src/entity/mob/tests/goat.rs::a_ramming_goat_hops_a_one_block_wall", "crates/unastar/src/entity/mob/tests/goat.rs::a_ram_into_a_hard_block_costs_a_horn", "crates/unastar/src/entity/mob/tests/goat.rs::every_horn_breaking_block_is_in_the_registry"], provisional = ["the charge is aimed when the 20 tick wind-up ends and runs 1 block past that spot", "only the target is hit, not a mob in the way", "the target is thrown at 0.8 x knockback_force blocks a tick (2 measured for 2.5); what knockback_height scales is unknown", "the blocks that snap a horn off (Java Edition's snaps_goat_horn tag)", "horn data 0 to 3 from a goat that does not scream, 4 to 7 from one that does, at random each time", "horn_break is played as a horn falls"], notes = "Timing, speed, damage and push follow the BDS 1.26.51 sweep described in docs/research/tadpole-and-vex-bds-1.26.51.md; its capture is not committed. The horn count is not saved: a goat loaded from disk has two again." }
+"minecraft:goat/behavior.random_look_around" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/wild_facets.rs::wild_animals_look_at_players_and_around"] }
+"minecraft:goat/behavior.random_stroll" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/wild_facets.rs::wild_animals_land_and_stroll"] }
+"minecraft:goat/behavior.tempt" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/wild_facets.rs::wild_animals_follow_their_food"] }
+"minecraft:goat/breathable" = { status = "partial", owner = "entities", gaps = "only the air supply pool and air actor data; mobs never drown or suffocate" }
+"minecraft:goat/breedable" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/wild_facets.rs::wild_animals_breed"] }
+"minecraft:goat/can_climb" = { status = "partial", owner = "entities", gaps = "the CANCLIMB flag is replicated; mobs do not climb ladders, vines or scaffolding" }
+"minecraft:goat/collision_box" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/wild_facets.rs::wild_animals_land_and_stroll"] }
+"minecraft:goat/damage_sensor" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/goat.rs::a_goat_takes_ten_less_from_a_fall_like_bds"], notes = "Unconfirmed natively: deals_damage defaults to yes (codegen default not yet confirmed natively; see docs/research/mob-runtime-constants.md)." }
+"minecraft:goat/despawn" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/wild_facets.rs::wild_animals_push_apart_and_despawn_far_from_players"] }
+"minecraft:goat/experience_reward" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/wild_facets.rs::wild_animals_die_as_their_definitions_say"] }
+"minecraft:goat/genetics" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/goat.rs::goats_pass_their_scream_on", "crates/unastar/src/entity/mob/life/genetics.rs::simplified_breeding_never_shows_a_hidden_allele", "crates/unastar/src/entity/mob/life/genetics.rs::a_mutated_allele_is_any_of_the_range"], provisional = ["a goat loaded from disk gets new alleles among those that fire the birth event it shows (BDS saves them; unastar does not yet)"] }
+"minecraft:goat/health" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/wild_facets.rs::wild_animals_die_as_their_definitions_say"], notes = "Unconfirmed natively: an omitted health.max is taken to equal value (codegen default not yet confirmed natively; see docs/research/mob-runtime-constants.md)." }
+"minecraft:goat/hurt_on_condition" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/wild_facets.rs::wild_animals_die_as_their_definitions_say"] }
+"minecraft:goat/interact" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/goat.rs::a_goat_gives_milk_with_its_own_sound"] }
+"minecraft:goat/is_baby" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/wild_facets.rs::wild_animals_have_babies_that_follow_and_grow_up"] }
+"minecraft:goat/is_hidden_when_invisible" = { status = "verified", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/goat.rs::spawned_goat_add_actor_matches_native_summon"], evidence = "crates/bds-extractor/captures/1.26.51/operator/summons/goat.bin" }
+"minecraft:goat/jump.static" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/wild_facets.rs::goats_and_armadillos_jump_up_a_block"] }
+"minecraft:goat/leashable" = { status = "partial", owner = "entities", gaps = "accepted without behaviour: leads are not implemented; using a lead on the mob does nothing" }
+"minecraft:goat/leashable_to" = { status = "partial", owner = "entities", gaps = "accepted without behaviour: leads are not implemented; nothing can be leashed to the mob" }
+"minecraft:goat/loot" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/wild_facets.rs::wild_animals_die_as_their_definitions_say"] }
+"minecraft:goat/movement" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/wild_facets.rs::wild_animals_land_and_stroll"] }
+"minecraft:goat/movement.basic" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/wild_facets.rs::wild_animals_land_and_stroll"] }
+"minecraft:goat/nameable" = { status = "partial", owner = "entities", gaps = "compiled only: name tags cannot rename mobs and always_show is not applied; definitions with name_actions are rejected" }
+"minecraft:goat/navigation.walk" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/wild_facets.rs::wild_animals_land_and_stroll"] }
+"minecraft:goat/offspring" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/wild_facets.rs::wild_animals_breed"] }
+"minecraft:goat/physics" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/wild_facets.rs::wild_animals_land_and_stroll"] }
+"minecraft:goat/pushable_by_block" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/spawnable_facets.rs::a_piston_pushes_every_pushable_mob_ahead_of_its_head"] }
+"minecraft:goat/pushable_by_entity" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/wild_facets.rs::wild_animals_push_apart_and_despawn_far_from_players"] }
+"minecraft:goat/scale" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/wild_facets.rs::wild_animals_have_babies_that_follow_and_grow_up"] }
+"minecraft:goat/spawn_egg_interaction" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/wild_facets.rs::wild_animals_have_babies_that_follow_and_grow_up"] }
+"minecraft:goat/spawn_rules" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/spawning/tests.rs::rabbits_goats_and_armadillos_spawn_where_their_rules_say"], notes = "There is no weather, so adjust_for_weather has no effect." }
+"minecraft:goat/type_family" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/wild_facets.rs::wild_animals_die_as_their_definitions_say"] }
+"minecraft:goat/variant" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/goat.rs::goats_pass_their_scream_on"] }
 "minecraft:happy_ghast" = { status = "missing", gaps = "not spawnable: needs behavior.float_tempt, behavior.float_wander, behavior.follow_mob, behavior.player_ride_tamed, behavior.random_hover, body_rotation_always_follows_head (+16 more)" }
 "minecraft:happy_ghast/ageable" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but happy_ghast cannot spawn yet" }
 "minecraft:happy_ghast/ambient_sound_interval" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but happy_ghast cannot spawn yet" }
@@ -2786,14 +2786,14 @@
 "minecraft:happy_ghast/behavior.random_hover" = { status = "missing", gaps = "not implemented: needs flying and hovering" }
 "minecraft:happy_ghast/behavior.tempt" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but happy_ghast cannot spawn yet" }
 "minecraft:happy_ghast/body_rotation_always_follows_head" = { status = "missing", gaps = "component behaviour not implemented" }
-"minecraft:happy_ghast/body_rotation_blocked" = { status = "missing", gaps = "component behaviour not implemented" }
+"minecraft:happy_ghast/body_rotation_blocked" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but happy_ghast cannot spawn yet" }
 "minecraft:happy_ghast/breathable" = { status = "partial", owner = "entities", gaps = "only the air supply pool and air actor data; mobs never drown or suffocate; happy_ghast cannot spawn yet" }
 "minecraft:happy_ghast/can_fly" = { status = "partial", owner = "entities", gaps = "the CANFLY flag is replicated (verified on the bat); the happy ghast cannot spawn yet" }
 "minecraft:happy_ghast/collision_box" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but happy_ghast cannot spawn yet" }
 "minecraft:happy_ghast/conditional_bandwidth_optimization" = { status = "missing", gaps = "the send cadence a mob gets from these values (crates/unastar/src/entity/mob/components/bandwidth.rs) is not checked for this actor; it is replayed against BDS only for cows and snowballs" }
 "minecraft:happy_ghast/damage_sensor" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but happy_ghast cannot spawn yet", notes = "Unconfirmed natively: deals_damage defaults to yes (codegen default not yet confirmed natively; see docs/research/mob-runtime-constants.md)." }
 "minecraft:happy_ghast/despawn" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but happy_ghast cannot spawn yet" }
-"minecraft:happy_ghast/entity_sensor" = { status = "missing", gaps = "component behaviour not implemented" }
+"minecraft:happy_ghast/entity_sensor" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but happy_ghast cannot spawn yet" }
 "minecraft:happy_ghast/experience_reward" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but happy_ghast cannot spawn yet" }
 "minecraft:happy_ghast/flying_speed" = { status = "missing", gaps = "not implemented: needs flying and hovering" }
 "minecraft:happy_ghast/follow_range" = { status = "partial", owner = "entities", gaps = "implemented (the target keep distance) and tested on the zombie pigman, but happy_ghast cannot spawn yet" }
@@ -2826,11 +2826,11 @@
 "minecraft:happy_ghast/spawn_egg_interaction" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but happy_ghast cannot spawn yet" }
 "minecraft:happy_ghast/type_family" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but happy_ghast cannot spawn yet" }
 "minecraft:happy_ghast/vertical_movement_action" = { status = "missing", gaps = "component behaviour not implemented" }
-"minecraft:hoglin" = { status = "missing", gaps = "not spawnable: needs attack_cooldown, behavior.avoid_block, behavior.avoid_mob_type, custom_hit_test, group_size, knockback_resistance" }
+"minecraft:hoglin" = { status = "missing", gaps = "not spawnable: needs behavior.avoid_block, behavior.avoid_mob_type, custom_hit_test, group_size, knockback_resistance" }
 "minecraft:hoglin/ageable" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but hoglin cannot spawn yet" }
 "minecraft:hoglin/angry" = { status = "partial", owner = "entities", gaps = "implemented and tested on the zombie pigman (spreading, calm, sounds on the zoglin, filters, broadcast targets, spreading on hits and while dying), but hoglin cannot spawn yet" }
 "minecraft:hoglin/attack" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but hoglin cannot spawn yet" }
-"minecraft:hoglin/attack_cooldown" = { status = "missing", gaps = "not implemented: needs area and special attacks" }
+"minecraft:hoglin/attack_cooldown" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but hoglin cannot spawn yet" }
 "minecraft:hoglin/balloonable" = { status = "not_applicable", notes = "Balloons are an Education Edition item; vanilla survival servers never attach them." }
 "minecraft:hoglin/behavior.avoid_block" = { status = "missing", gaps = "not implemented: needs fear and avoidance" }
 "minecraft:hoglin/behavior.avoid_mob_type" = { status = "partial", owner = "entities", gaps = "implemented (replayed against BDS on the skeleton); hoglin cannot spawn yet, and goal-level distances, sounds, remove_target, on_escape_event, probability_per_strength and check_if_outnumbered are rejected" }
@@ -3173,7 +3173,7 @@
 "minecraft:panda/conditional_bandwidth_optimization" = { status = "missing", gaps = "the send cadence a mob gets from these values (crates/unastar/src/entity/mob/components/bandwidth.rs) is not checked for this actor; it is replayed against BDS only for cows and snowballs" }
 "minecraft:panda/despawn" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but panda cannot spawn yet" }
 "minecraft:panda/experience_reward" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but panda cannot spawn yet" }
-"minecraft:panda/genetics" = { status = "missing", gaps = "not implemented: needs variants" }
+"minecraft:panda/genetics" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but panda cannot spawn yet" }
 "minecraft:panda/giveable" = { status = "missing", gaps = "component behaviour not implemented" }
 "minecraft:panda/health" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but panda cannot spawn yet", notes = "Unconfirmed natively: an omitted health.max is taken to equal value (codegen default not yet confirmed natively; see docs/research/mob-runtime-constants.md)." }
 "minecraft:panda/hurt_on_condition" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but panda cannot spawn yet" }
@@ -3217,7 +3217,7 @@
 "minecraft:parrot/conditional_bandwidth_optimization" = { status = "missing", gaps = "the send cadence a mob gets from these values (crates/unastar/src/entity/mob/components/bandwidth.rs) is not checked for this actor; it is replayed against BDS only for cows and snowballs" }
 "minecraft:parrot/damage_sensor" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but parrot cannot spawn yet", notes = "Unconfirmed natively: deals_damage defaults to yes (codegen default not yet confirmed natively; see docs/research/mob-runtime-constants.md)." }
 "minecraft:parrot/despawn" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but parrot cannot spawn yet" }
-"minecraft:parrot/entity_sensor" = { status = "missing", gaps = "component behaviour not implemented" }
+"minecraft:parrot/entity_sensor" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but parrot cannot spawn yet" }
 "minecraft:parrot/experience_reward" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but parrot cannot spawn yet" }
 "minecraft:parrot/game_event_movement_tracking" = { status = "missing", gaps = "game events and vibrations are not implemented; no movement vibrations are emitted" }
 "minecraft:parrot/healable" = { status = "missing", gaps = "not implemented: needs taming and owners" }
@@ -3336,48 +3336,48 @@
 "minecraft:polar_bear/type_family" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/spawnable_facets.rs::actors_belong_to_their_authored_families"] }
 "minecraft:polar_bear/uses_legacy_friction" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/polar_bear.rs::spawned_adult_polar_bear_add_actor_matches_native_summon"] }
 "minecraft:polar_bear/water_movement" = { status = "verified", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/polar_bear.rs::a_polar_bear_keeps_bds_horizontal_motion_in_water"], evidence = "crates/unastar/src/entity/mob/ai/testdata/bds-1.26.51-polar_bear.json", notes = "drag_factor is the horizontal drag in water; the vertical drag stays 0.8." }
-"minecraft:rabbit" = { status = "missing", gaps = "not spawnable: needs behavior.avoid_mob_type, behavior.raid_garden, jump.dynamic, movement.skip" }
-"minecraft:rabbit/ageable" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but rabbit cannot spawn yet" }
+"minecraft:rabbit" = { status = "verified", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/rabbit.rs::spawned_rabbit_add_actor_matches_native_summon", "crates/unastar/src/entity/mob/tests/rabbit.rs::a_rabbit_moves_only_by_the_hops_its_definition_gives_it"], evidence = "crates/bds-extractor/captures/1.26.51/operator/summons/rabbit.bin", notes = "Sub-row gaps: how BDS uses the two hops of jump.dynamic is not measured, leads are not implemented, no drowning. The verified part is what a summon sends." }
+"minecraft:rabbit/ageable" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/wild_facets.rs::wild_animals_have_babies_that_follow_and_grow_up"] }
 "minecraft:rabbit/balloonable" = { status = "not_applicable", notes = "Balloons are an Education Edition item; vanilla survival servers never attach them." }
-"minecraft:rabbit/behavior.avoid_mob_type" = { status = "partial", owner = "entities", gaps = "implemented (replayed against BDS on the skeleton); rabbit cannot spawn yet, and goal-level distances, sounds, remove_target, on_escape_event, probability_per_strength and check_if_outnumbered are rejected" }
-"minecraft:rabbit/behavior.breed" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but rabbit cannot spawn yet" }
-"minecraft:rabbit/behavior.float" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but rabbit cannot spawn yet" }
-"minecraft:rabbit/behavior.follow_parent" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but rabbit cannot spawn yet" }
-"minecraft:rabbit/behavior.look_at_player" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but rabbit cannot spawn yet" }
-"minecraft:rabbit/behavior.panic" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but rabbit cannot spawn yet", notes = "Unconfirmed natively: the default damage_sources list is the 18-cause legacy list (codegen default not yet confirmed natively; see docs/research/mob-runtime-constants.md)." }
-"minecraft:rabbit/behavior.raid_garden" = { status = "missing", gaps = "not implemented: needs block interaction" }
-"minecraft:rabbit/behavior.random_stroll" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but rabbit cannot spawn yet" }
-"minecraft:rabbit/behavior.tempt" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but rabbit cannot spawn yet" }
-"minecraft:rabbit/block_climber" = { status = "partial", owner = "entities", gaps = "accepted without behaviour: scaffolding climbing is not implemented for any actor; rabbit cannot spawn yet" }
-"minecraft:rabbit/breathable" = { status = "partial", owner = "entities", gaps = "only the air supply pool and air actor data; mobs never drown or suffocate; rabbit cannot spawn yet" }
-"minecraft:rabbit/breedable" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but rabbit cannot spawn yet" }
-"minecraft:rabbit/can_climb" = { status = "partial", owner = "entities", gaps = "the CANCLIMB flag is replicated; mobs do not climb ladders, vines or scaffolding; rabbit cannot spawn yet" }
-"minecraft:rabbit/can_stand_on_powder_snow" = { status = "partial", owner = "entities", gaps = "accepted without behaviour: powder snow has no sinking or freezing behaviour on the server; rabbit cannot spawn yet" }
-"minecraft:rabbit/collision_box" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but rabbit cannot spawn yet" }
+"minecraft:rabbit/behavior.avoid_mob_type" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/rabbit.rs::a_rabbit_flees_a_player_that_comes_near"] }
+"minecraft:rabbit/behavior.breed" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/wild_facets.rs::wild_animals_breed"] }
+"minecraft:rabbit/behavior.float" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/wild_facets.rs::wild_animals_float"] }
+"minecraft:rabbit/behavior.follow_parent" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/wild_facets.rs::wild_animals_have_babies_that_follow_and_grow_up"] }
+"minecraft:rabbit/behavior.look_at_player" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/wild_facets.rs::wild_animals_look_at_players_and_around"] }
+"minecraft:rabbit/behavior.panic" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/wild_facets.rs::wild_animals_panic_when_hurt"], notes = "Unconfirmed natively: the default damage_sources list is the 18-cause legacy list (codegen default not yet confirmed natively; see docs/research/mob-runtime-constants.md)." }
+"minecraft:rabbit/behavior.raid_garden" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/rabbit.rs::a_rabbit_eats_a_ripe_carrot_until_it_is_full", "crates/unastar/src/entity/mob/tests/rabbit.rs::a_rabbit_leaves_carrots_alone_without_mob_griefing"], provisional = ["one bite takes one growth stage off the crop, the last one the crop itself", "only a ripe crop (growth 7) is looked for", "a search every 200 to 400 ticks", "a bite shows the block's destroy particles"] }
+"minecraft:rabbit/behavior.random_stroll" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/wild_facets.rs::wild_animals_land_and_stroll"] }
+"minecraft:rabbit/behavior.tempt" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/wild_facets.rs::wild_animals_follow_their_food"] }
+"minecraft:rabbit/block_climber" = { status = "partial", owner = "entities", gaps = "accepted without behaviour: scaffolding climbing is not implemented for any actor" }
+"minecraft:rabbit/breathable" = { status = "partial", owner = "entities", gaps = "only the air supply pool and air actor data; mobs never drown or suffocate" }
+"minecraft:rabbit/breedable" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/wild_facets.rs::wild_animals_breed", "crates/unastar/src/entity/mob/tests/rabbit.rs::two_fed_rabbits_make_a_baby"] }
+"minecraft:rabbit/can_climb" = { status = "partial", owner = "entities", gaps = "the CANCLIMB flag is replicated; mobs do not climb ladders, vines or scaffolding" }
+"minecraft:rabbit/can_stand_on_powder_snow" = { status = "partial", owner = "entities", gaps = "accepted without behaviour: powder snow has no sinking or freezing behaviour on the server" }
+"minecraft:rabbit/collision_box" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/wild_facets.rs::wild_animals_land_and_stroll"] }
 "minecraft:rabbit/conditional_bandwidth_optimization" = { status = "missing", gaps = "the send cadence a mob gets from these values (crates/unastar/src/entity/mob/components/bandwidth.rs) is not checked for this actor; it is replayed against BDS only for cows and snowballs" }
-"minecraft:rabbit/despawn" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but rabbit cannot spawn yet" }
-"minecraft:rabbit/experience_reward" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but rabbit cannot spawn yet" }
-"minecraft:rabbit/health" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but rabbit cannot spawn yet", notes = "Unconfirmed natively: an omitted health.max is taken to equal value (codegen default not yet confirmed natively; see docs/research/mob-runtime-constants.md)." }
-"minecraft:rabbit/hurt_on_condition" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but rabbit cannot spawn yet" }
-"minecraft:rabbit/is_baby" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but rabbit cannot spawn yet" }
-"minecraft:rabbit/is_hidden_when_invisible" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but rabbit cannot spawn yet" }
-"minecraft:rabbit/jump.dynamic" = { status = "missing", gaps = "component behaviour not implemented" }
-"minecraft:rabbit/leashable" = { status = "missing", gaps = "leads are not implemented; using a lead on the mob does nothing" }
-"minecraft:rabbit/leashable_to" = { status = "missing", gaps = "leads are not implemented; nothing can be leashed to the mob" }
-"minecraft:rabbit/loot" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but rabbit cannot spawn yet" }
-"minecraft:rabbit/movement" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but rabbit cannot spawn yet" }
-"minecraft:rabbit/movement.skip" = { status = "missing", gaps = "component behaviour not implemented" }
-"minecraft:rabbit/nameable" = { status = "partial", owner = "entities", gaps = "compiled only: name tags cannot rename mobs and always_show is not applied; definitions with name_actions are rejected; rabbit cannot spawn yet" }
-"minecraft:rabbit/navigation.walk" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but rabbit cannot spawn yet" }
-"minecraft:rabbit/offspring" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but rabbit cannot spawn yet" }
-"minecraft:rabbit/physics" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but rabbit cannot spawn yet" }
-"minecraft:rabbit/pushable_by_block" = { status = "partial", owner = "entities", gaps = "presence is recorded, but nothing pushes actors (no piston actor pushing); rabbit cannot spawn yet" }
-"minecraft:rabbit/pushable_by_entity" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but rabbit cannot spawn yet" }
-"minecraft:rabbit/scale" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but rabbit cannot spawn yet" }
-"minecraft:rabbit/spawn_egg_interaction" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but rabbit cannot spawn yet" }
-"minecraft:rabbit/spawn_rules" = { status = "partial", gaps = "conditions not implemented: biome test is_snow_covered (1 of 5 entries left out of every pool); rabbit cannot spawn yet, so drawn entries spawn nothing; no weather, so adjust_for_weather has no effect" }
-"minecraft:rabbit/type_family" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but rabbit cannot spawn yet" }
-"minecraft:rabbit/variant" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but rabbit cannot spawn yet" }
+"minecraft:rabbit/despawn" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/wild_facets.rs::wild_animals_push_apart_and_despawn_far_from_players"] }
+"minecraft:rabbit/experience_reward" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/wild_facets.rs::wild_animals_die_as_their_definitions_say"] }
+"minecraft:rabbit/health" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/wild_facets.rs::wild_animals_die_as_their_definitions_say"], notes = "Unconfirmed natively: an omitted health.max is taken to equal value (codegen default not yet confirmed natively; see docs/research/mob-runtime-constants.md)." }
+"minecraft:rabbit/hurt_on_condition" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/wild_facets.rs::wild_animals_die_as_their_definitions_say"] }
+"minecraft:rabbit/is_baby" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/wild_facets.rs::wild_animals_have_babies_that_follow_and_grow_up"] }
+"minecraft:rabbit/is_hidden_when_invisible" = { status = "verified", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/rabbit.rs::spawned_rabbit_add_actor_matches_native_summon"], evidence = "crates/bds-extractor/captures/1.26.51/operator/summons/rabbit.bin" }
+"minecraft:rabbit/jump.dynamic" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/rabbit.rs::a_rabbit_moves_only_by_the_hops_its_definition_gives_it", "crates/unastar/src/entity/mob/tests/rabbit.rs::a_tempted_rabbit_jumps_up_a_block"], provisional = ["jump.dynamic picks the fast hop above a goal speed multiplier of 0.8", "a hop runs at movement x distance_scale x 1.5", "the rest between hops (jump_delay) counts from the landing", "a waypoint more than a step up takes an ordinary 0.42 jump"], notes = "The hop heights, delays and scales are the definition's; the threshold and the speed rule are Java Edition 1.8's rabbit, whose two hops have the same scales." }
+"minecraft:rabbit/leashable" = { status = "partial", owner = "entities", gaps = "accepted without behaviour: leads are not implemented; using a lead on the mob does nothing" }
+"minecraft:rabbit/leashable_to" = { status = "partial", owner = "entities", gaps = "accepted without behaviour: leads are not implemented; nothing can be leashed to the mob" }
+"minecraft:rabbit/loot" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/wild_facets.rs::wild_animals_die_as_their_definitions_say"] }
+"minecraft:rabbit/movement" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/wild_facets.rs::wild_animals_land_and_stroll"] }
+"minecraft:rabbit/movement.skip" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/rabbit.rs::a_rabbit_moves_only_by_the_hops_its_definition_gives_it"], provisional = ["jump.dynamic picks the fast hop above a goal speed multiplier of 0.8", "a hop runs at movement x distance_scale x 1.5", "the rest between hops (jump_delay) counts from the landing"] }
+"minecraft:rabbit/nameable" = { status = "partial", owner = "entities", gaps = "compiled only: name tags cannot rename mobs and always_show is not applied; definitions with name_actions are rejected" }
+"minecraft:rabbit/navigation.walk" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/wild_facets.rs::wild_animals_land_and_stroll"] }
+"minecraft:rabbit/offspring" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/wild_facets.rs::wild_animals_breed", "crates/unastar/src/entity/mob/tests/rabbit.rs::kits_take_a_parents_coat_four_times_in_five"] }
+"minecraft:rabbit/physics" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/wild_facets.rs::wild_animals_land_and_stroll"] }
+"minecraft:rabbit/pushable_by_block" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/spawnable_facets.rs::a_piston_pushes_every_pushable_mob_ahead_of_its_head"] }
+"minecraft:rabbit/pushable_by_entity" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/wild_facets.rs::wild_animals_push_apart_and_despawn_far_from_players"] }
+"minecraft:rabbit/scale" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/wild_facets.rs::wild_animals_have_babies_that_follow_and_grow_up"] }
+"minecraft:rabbit/spawn_egg_interaction" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/wild_facets.rs::wild_animals_have_babies_that_follow_and_grow_up"] }
+"minecraft:rabbit/spawn_rules" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/spawning/tests.rs::rabbits_goats_and_armadillos_spawn_where_their_rules_say"], provisional = ["the biome test is_snow_covered holds in a biome colder than 0.15"], notes = "There is no weather, so adjust_for_weather has no effect." }
+"minecraft:rabbit/type_family" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/wild_facets.rs::wild_animals_die_as_their_definitions_say"] }
+"minecraft:rabbit/variant" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/rabbit.rs::a_rabbits_coat_follows_its_biome", "crates/unastar/src/entity/mob/tests/rabbit.rs::kits_take_a_parents_coat_four_times_in_five"], provisional = ["is_snow_covered holds in a biome colder than 0.15 (every biome tagged spawns_white_rabbits is)", "a kit wears a parent's coat before its birth event runs, so the biome's coat wins"] }
 "minecraft:sheep" = { status = "verified", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/passive.rs::spawned_adult_sheep_add_actor_matches_native_summon"], evidence = "crates/bds-extractor/captures/1.26.51/operator/summons/sheep.bin", notes = "Sub-row gaps: leads and riding (accepted without behaviour), no drowning. Built-in constants (entity/mob/constants.rs) were confirmed on the 26.30 game build, not yet re-checked on 1.26.51 (see docs/research/mob-runtime-constants.md)." }
 "minecraft:sheep/ageable" = { status = "done", owner = "entities", tests = ["crates/unastar/src/entity/mob/tests/interaction.rs::calf_grows_up_after_its_duration_and_wheat_speeds_it"] }
 "minecraft:sheep/balloonable" = { status = "not_applicable", notes = "Balloons are an Education Edition item; vanilla survival servers never attach them." }
@@ -3464,7 +3464,7 @@
 "minecraft:skeleton_horse/spawn_egg_interaction" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but skeleton_horse cannot spawn yet" }
 "minecraft:skeleton_horse/type_family" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but skeleton_horse cannot spawn yet" }
 "minecraft:skeleton_horse/underwater_movement" = { status = "missing", gaps = "not implemented: needs swimming and water movement" }
-"minecraft:sniffer" = { status = "missing", gaps = "not spawnable: needs behavior.random_search_and_dig, behavior.timer_flag_1, behavior.timer_flag_2, behavior.timer_flag_3, follow_range, healable (+2 more)" }
+"minecraft:sniffer" = { status = "missing", gaps = "not spawnable: needs behavior.random_search_and_dig, follow_range, healable (+2 more)" }
 "minecraft:sniffer/ageable" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but sniffer cannot spawn yet" }
 "minecraft:sniffer/balloonable" = { status = "not_applicable", notes = "Balloons are an Education Edition item; vanilla survival servers never attach them." }
 "minecraft:sniffer/behavior.breed" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but sniffer cannot spawn yet" }
@@ -3475,9 +3475,9 @@
 "minecraft:sniffer/behavior.random_search_and_dig" = { status = "missing", gaps = "component behaviour not implemented" }
 "minecraft:sniffer/behavior.random_stroll" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but sniffer cannot spawn yet" }
 "minecraft:sniffer/behavior.tempt" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but sniffer cannot spawn yet" }
-"minecraft:sniffer/behavior.timer_flag_1" = { status = "missing", gaps = "not implemented: needs villages and raids" }
-"minecraft:sniffer/behavior.timer_flag_2" = { status = "missing", gaps = "not implemented: needs villages and raids" }
-"minecraft:sniffer/behavior.timer_flag_3" = { status = "missing", gaps = "not implemented: needs villages and raids" }
+"minecraft:sniffer/behavior.timer_flag_1" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but sniffer cannot spawn yet" }
+"minecraft:sniffer/behavior.timer_flag_2" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but sniffer cannot spawn yet" }
+"minecraft:sniffer/behavior.timer_flag_3" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but sniffer cannot spawn yet" }
 "minecraft:sniffer/breathable" = { status = "partial", owner = "entities", gaps = "only the air supply pool and air actor data; mobs never drown or suffocate; sniffer cannot spawn yet" }
 "minecraft:sniffer/breedable" = { status = "partial", owner = "entities", gaps = "implemented and tested on other mobs, but sniffer cannot spawn yet" }
 "minecraft:sniffer/can_climb" = { status = "partial", owner = "entities", gaps = "the CANCLIMB flag is replicated; mobs do not climb ladders, vines or scaffolding; sniffer cannot spawn yet" }

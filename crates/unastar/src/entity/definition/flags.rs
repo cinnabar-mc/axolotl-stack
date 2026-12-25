@@ -122,6 +122,8 @@ pub fn register_component_kinds(
     // Fire never ignites the actor and fire causes do not hurt it; both
     // read the flag (`mob::combat::{fire, hit}`).
     register_flag::<body::FireImmune, { actor_flags::FIRE_IMMUNE }>(builder)?;
+    // The body keeps its yaw (`mob::ai`); the client reads the flag too.
+    register_flag::<body::BodyRotationBlocked, { actor_flags::BODY_ROTATION_BLOCKED }>(builder)?;
     // Only acts while riding (not implemented); viewers still see the flag.
     register_flag::<body::RotationLockedToVehicle, { actor_flags::ROTATION_LOCKED_TO_VEHICLE }>(
         builder,

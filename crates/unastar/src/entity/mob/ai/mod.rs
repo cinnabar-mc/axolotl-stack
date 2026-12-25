@@ -19,16 +19,21 @@ mod flee_sun;
 pub mod fly;
 mod goals;
 pub mod hop;
+mod jump_to_block;
 mod leap;
 mod melee;
-mod nearby;
+pub(crate) mod nearby;
 mod path;
 mod pickup;
+mod raid_garden;
+mod ram;
 mod ranged;
 pub mod roost;
 pub mod sensing;
 pub mod silverfish;
+mod skip;
 mod targeting;
+mod timer_flags;
 
 pub(crate) use targeting::{Candidate, untargetable_player};
 
@@ -47,13 +52,13 @@ use glam::DVec3;
 use jolyne::valentine::actor_flags;
 
 use self::control::{Body, LookControl, MoveControl, PathFollower, travel};
-use self::goals::{Effects, GoalContext, GoalStates, goal_specs};
+use self::goals::{Effects, Goal, GoalContext, GoalStates, goal_specs};
 use self::nearby::{ItemView, MobView, Nearby, PlayerView};
 use self::path::WalkPolicy;
 use super::MobKind;
 use super::components::{
-    BasicMovementConfig, FloatNavigation, HopMovementConfig, JumpConfig, Pushable,
-    WalkNavigationConfig,
+    BasicMovementConfig, DynamicJump, FloatNavigation, HopMovementConfig, JumpConfig, Pushable,
+    SelfEvent, SkipMovement, WalkNavigationConfig,
 };
 use super::constants::{
     DEFAULT_JUMP_POWER, DEFAULT_MAX_TURN, ENTITY_PUSH_MIN_DISTANCE, ENTITY_PUSH_REACH,
@@ -91,6 +96,12 @@ impl MobBrain {
     /// Whether the mob currently follows a path.
     pub fn is_navigating(&self) -> bool {
         !self.nav.is_done()
+    }
+
+    /// Whether the mob's `behavior.panic` runs (the `is_panicking` filter).
+    /// Not known while the mob itself thinks.
+    pub fn is_panicking(&self) -> bool {
+        self.selector.is_running(Goal::Panic.id())
     }
 
     /// The float control's state (tests).
@@ -145,6 +156,12 @@ struct Deferred {
     silverfish: Vec<(Entity, silverfish::SilverfishWork)>,
     /// Blocks taken and put down.
     carry: Vec<(Entity, carry::CarryWork)>,
+    /// Charges that hit something.
+    rams: Vec<(Entity, super::combat::ram::RamWork)>,
+    /// Crops bitten.
+    bites: Vec<(Entity, glam::IVec3)>,
+    /// Events goals fire on their mobs.
+    events: Vec<(Entity, SelfEvent)>,
 }
 
 type BrainQuery = (Entity, Ref<'static, DefinitionState>, Has<Dead>);
@@ -254,6 +271,18 @@ pub fn tick_mob_ai(
     }
     for (entity, work) in deferred.carry.drain(..) {
         carry::finish(world, entity, work);
+    }
+    for (entity, work) in deferred.rams.drain(..) {
+        super::combat::ram::finish(world, entity, work);
+    }
+    for (entity, crop) in deferred.bites.drain(..) {
+        raid_garden::bite(world, entity, crop);
+    }
+    for (entity, event) in deferred.events.drain(..) {
+        // A dying mob's goals stop without a word.
+        if world.get::<Dead>(entity).is_none() {
+            super::life::sensors::fire(world, entity, &event, "goal");
+        }
     }
     for change in deferred.target_changes.drain(..) {
         fire_target_trigger(world, change);
@@ -403,6 +432,7 @@ fn think(
             selector
                 .update(specs, &mut ctx)
                 .expect("goal ids are distinct per kind");
+            ctx.forget_timer_flags();
         }
         Turn::Think(false) => {}
     }
@@ -520,13 +550,27 @@ fn think(
     nav.tick(&body, movement, door_hold);
     let mut yaw = rotation.yaw;
     let move_jump = movement.tick(&body, &mut yaw, max_turn);
+    if mob
+        .get::<ActorFlags>()
+        .is_some_and(|f| f.get(actor_flags::BODY_ROTATION_BLOCKED).unwrap_or(false))
+    {
+        yaw = rotation.yaw;
+    }
+    let (jump, jump_power) = match mob.get::<DynamicJump>() {
+        // A skipping mob only moves while it hops (`skip`).
+        Some(skip) if mob.contains::<SkipMovement>() && body.liquid.is_none() => {
+            let hop = states.skip.control(skip, &body, movement);
+            (goal_jump || hop.is_some(), hop.unwrap_or(jump_power))
+        }
+        _ => (goal_jump || move_jump, jump_power),
+    };
     let mut head_yaw = rotation.head_yaw;
     look.tick(feet + DVec3::Y * body.height, yaw, &mut head_yaw);
     let swimming = movement.swimming(&body);
     let velocity = travel(
         &body,
         movement,
-        goal_jump || move_jump,
+        jump,
         control::blocked_ahead(feet, movement.wanted, velocity, yaw, body.width),
         jump_power,
         yaw,
@@ -658,6 +702,9 @@ fn apply(world: &mut World, entity: Entity, output: Output, deferred: &mut Defer
     if let Some(resting) = effects.resting {
         set_flag(&mut mob, actor_flags::RESTING, resting);
     }
+    for &(flag, on) in &effects.flags {
+        set_flag(&mut mob, flag, on);
+    }
     if let Some(request) = effects.mate
         && let Some(mut messages) = world.get_resource_mut::<Messages<MateRequest>>()
     {
@@ -695,6 +742,22 @@ fn apply(world: &mut World, entity: Entity, output: Output, deferred: &mut Defer
     }
     if let Some(work) = effects.carry {
         deferred.carry.push((entity, work));
+    }
+    if let Some(work) = effects.ram {
+        deferred.rams.push((entity, work));
+    }
+    if let Some(crop) = effects.bite {
+        deferred.bites.push((entity, crop));
+    }
+    deferred
+        .events
+        .extend(effects.events.into_iter().map(|event| (entity, event)));
+    if !effects.sounds.is_empty()
+        && let Some(centre) = super::net::sound::body_centre(world, entity)
+    {
+        for sound in &effects.sounds {
+            super::net::sound::play_level_sound(world, Some(entity), centre, sound, -1);
+        }
     }
     if effects.swell_hiss
         && let Some(head) = super::life::anger::head(world, entity)

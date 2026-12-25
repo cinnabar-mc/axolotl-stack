@@ -41,7 +41,7 @@ pub enum CarryWork {
     Place(IVec3),
 }
 
-fn griefing(world: &World) -> bool {
+pub(super) fn griefing(world: &World) -> bool {
     world
         .get_resource::<GameRules>()
         .is_none_or(|rules| rules.mob_griefing)

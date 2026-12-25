@@ -1864,6 +1864,120 @@ defaults! {
     area_attack_play_attack_sound -> bool = p::AREA_ATTACK_PLAY_ATTACK_SOUND;
 }
 
+/// `minecraft:movement.skip`: the hopping move control of a mob that walks
+/// paths in hops (the rabbit); `minecraft:jump.dynamic` shapes the hops.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MovementSkip {
+    /// Maximum turn per tick, in degrees.
+    #[serde(default = "max_turn")]
+    pub max_turn: f32,
+}
+
+/// `minecraft:attack_cooldown`: fires its event once the time runs out;
+/// target filters test for the component to hold off new targets.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AttackCooldown {
+    pub attack_cooldown_complete_event: ActorDefinitionTrigger,
+    /// Seconds: a number or `[min, max]`.
+    pub attack_cooldown_time: FloatRange,
+}
+
+/// `minecraft:entity_sensor`: events fired by how many nearby actors pass a
+/// filter.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EntitySensor {
+    #[serde(default = "entity_sensor_find_players_only")]
+    pub find_players_only: bool,
+    /// The subsensors' ranges are added to the mob's own size.
+    #[serde(default = "entity_sensor_relative_range")]
+    pub relative_range: bool,
+    #[serde(default, deserialize_with = "super::de::one_or_many")]
+    pub subsensors: Vec<EntitySubsensor>,
+}
+
+/// One `subsensors` entry of [`EntitySensor`].
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EntitySubsensor {
+    /// Seconds between two looks, on top of the one-tick delay; negative for
+    /// none.
+    #[serde(default = "entity_sensor_cooldown")]
+    pub cooldown: f32,
+    pub event: EventTrigger,
+    pub event_filters: Option<FilterJson>,
+    /// Negative: no maximum.
+    #[serde(default = "entity_sensor_maximum_count")]
+    pub maximum_count: i32,
+    #[serde(default = "entity_sensor_minimum_count")]
+    pub minimum_count: i32,
+    /// Horizontal and vertical distance in blocks.
+    #[serde(default = "entity_sensor_range")]
+    pub range: [f32; 2],
+    /// Every nearby actor must pass the filter.
+    #[serde(default = "entity_sensor_require_all")]
+    pub require_all: bool,
+    #[serde(default = "entity_sensor_y_offset")]
+    pub y_offset: f32,
+}
+
+/// `minecraft:genetics`: the genes a mob carries, how they pass to its
+/// offspring and the events they fire when it is created.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Genetics {
+    #[serde(default, deserialize_with = "super::de::one_or_many")]
+    pub genes: Vec<Gene>,
+    /// Chance that a bred allele is a random one instead of a parent's.
+    #[serde(default = "genetics_mutation_rate")]
+    pub mutation_rate: f32,
+}
+
+/// One gene of [`Genetics`].
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Gene {
+    pub name: String,
+    pub allele_range: ValueOrRange<i32>,
+    #[serde(default, deserialize_with = "super::de::one_or_many")]
+    pub genetic_variants: Vec<GeneticVariant>,
+    /// Overrides the component's rate when not negative.
+    #[serde(default = "gene_mutation_rate")]
+    pub mutation_rate: f32,
+    /// Main alleles come from the parents' main alleles and hidden ones from
+    /// their hidden ones.
+    #[serde(default = "gene_use_simplified_breeding")]
+    pub use_simplified_breeding: bool,
+}
+
+/// One `genetic_variants` entry: its event fires when every allele condition
+/// it sets holds (a negative number sets none).
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GeneticVariant {
+    pub birth_event: ActorDefinitionTrigger,
+    pub both_allele: Option<ValueOrRange<i32>>,
+    pub either_allele: Option<ValueOrRange<i32>>,
+    pub hidden_allele: Option<ValueOrRange<i32>>,
+    pub main_allele: Option<ValueOrRange<i32>>,
+}
+
+defaults! {
+    entity_sensor_find_players_only -> bool = p::ENTITY_SENSOR_FIND_PLAYERS_ONLY;
+    entity_sensor_relative_range -> bool = p::ENTITY_SENSOR_RELATIVE_RANGE;
+    entity_sensor_cooldown -> f32 = p::ENTITY_SENSOR_COOLDOWN;
+    entity_sensor_maximum_count -> i32 = p::ENTITY_SENSOR_MAXIMUM_COUNT;
+    entity_sensor_minimum_count -> i32 = p::ENTITY_SENSOR_MINIMUM_COUNT;
+    entity_sensor_range -> [f32; 2] = p::ENTITY_SENSOR_RANGE;
+    entity_sensor_require_all -> bool = p::ENTITY_SENSOR_REQUIRE_ALL;
+    entity_sensor_y_offset -> f32 = p::ENTITY_SENSOR_Y_OFFSET;
+    genetics_mutation_rate -> f32 = p::GENETICS_MUTATION_RATE;
+    gene_mutation_rate -> f32 = p::GENE_MUTATION_RATE;
+    gene_use_simplified_breeding -> bool = p::GENE_USE_SIMPLIFIED_BREEDING;
+}
+
 macro_rules! dynamic_bodies {
     ($($name:ident),* $(,)?) => {
         $(impl ComponentBody for $name {
@@ -1893,6 +2007,7 @@ dynamic_bodies!(
     AmbientSoundInterval,
     AreaAttack,
     Attack,
+    AttackCooldown,
     Balloonable,
     BehaviorPanic,
     BehaviorTempt,
@@ -1905,11 +2020,13 @@ dynamic_bodies!(
     CustomHitTest,
     DamageSensor,
     Despawn,
+    EntitySensor,
     EnvironmentSensor,
     EquipItem,
     Equipment,
     Explode,
     FollowRange,
+    Genetics,
     Health,
     HurtOnCondition,
     IsDyeable,
@@ -1925,6 +2042,7 @@ dynamic_bodies!(
     MovementBasic,
     MovementGeneric,
     MovementJump,
+    MovementSkip,
     MovementSway,
     Nameable,
     NavigationClimb,
