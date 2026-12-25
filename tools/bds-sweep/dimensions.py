@@ -1651,8 +1651,8 @@ def perch(args: argparse.Namespace) -> None:
 
 def bottles(args: argparse.Namespace) -> None:
     """Glass bottles used in the cloud a dragon's fireball leaves (Q21): in the
-    air looking down, level and up, on the floor, from the edge and from
-    outside; then ten more looking down, for how much a cloud gives."""
+    air looking down and level, on the floor from outside, then on the floor
+    under the player until the cloud gives no more."""
     here = f'execute as {PLAYER} in the_end run tp @s'
     with Session('bottles', args.out, difficulty='normal') as s:
         s.cmd(*QUIET, 'gamerule naturalregeneration false')
@@ -1675,8 +1675,10 @@ def bottles(args: argparse.Namespace) -> None:
             x, y, z = at[1], 68, at[3]
             block = f'{math.floor(x)} {y - 1} {math.floor(z)}'
             for label, dx, look, order in (
-                    ('down', 0, '0 80', 'use'), ('level', 0, '0 0', 'use'), ('up', 0, '0 -80', 'use'), ('floor', 0, '0 80', f'use-on {block} 1'),
-                    ('edge', 5, '90 10', 'use'), ('outside', 9, '90 10', 'use'), *((f'more-{n}', 0, '0 80', 'use') for n in range(10))):
+                    ('down', 0, '0 80', 'use'), ('level', 0, '0 0', 'use'),
+                    ('outside', 9, '90 40', f'use-on {math.floor(x) + 7} {y - 1} {math.floor(z)} 1'),
+                    ('reach', 9, '90 20', f'use-on {math.floor(x) + 5} {y - 1} {math.floor(z)} 1'),
+                    *((f'floor-{n}', 0, '0 80', f'use-on {block} 1') for n in range(14))):
                 s.cmd(f'clear {PLAYER}', f'give {PLAYER} glass_bottle 3', f'{here} {x + dx} {y} {z} {look}')
                 time.sleep(0.9)
                 s.order(PLAYER, 'select 0')

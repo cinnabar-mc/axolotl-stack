@@ -608,6 +608,11 @@ regions lie on the lane machine in `C:/Users/jvigu/bds/runtime-1.26.51/captures/
 1. **The Nether, seed 12345, chunks -8..7 x -8..7** (256 chunks): `bds_1_26_51_seed_12345_nether_square.json` holds the 176 that
    `bds_1_26_51_seed_12345_nether.json` does not; raw `seed_12345_nether_-8_-8_7_7.json` has all 256. No block entity in them and no
    chunk with a second block layer. One ruined portal stands in it, without a chest, at (28 to 32, 84 to 91, 11 to 16): the one `/locate` names (40, 24), the middle of its chunk. No other structure.
+2. **The Nether, seeds 0 and 1**, the same 16 x 16 chunks: raw `seed_0_nether_-8_-8_7_7.json` and `seed_1_nether_-8_-8_7_7.json`; the 64 chunks -4..3 x -4..3 of each are
+   in the repository, `bds_1_26_51_seed_0_nether.json` and `bds_1_26_51_seed_1_nether.json`. BDS takes a `level-seed` of 0 as 0 (`level.dat` says so). No block entities.
+3. **Positions**: the `/locate` section above.
+5. **The End, seed 12345**, both areas whole in `bds_1_26_51_seed_12345_end_outer.json`: `chorus`, chunks 68..75 x 10..17 (2,129 chorus plants, 273 flowers, all of them `age` 5), and
+   `islands`, chunks 72..79 x -10..-3, where only 3,828 end stone blocks stand; 53 of the 128 chunks are empty.
 
 ## Q21: the dragon summoned again (`respawn`)
 
