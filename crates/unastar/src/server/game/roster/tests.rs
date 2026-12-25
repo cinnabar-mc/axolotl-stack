@@ -419,7 +419,7 @@ mod server {
         );
         let guest_entry = super::super::online(server.ecs.world())
             .into_iter()
-            .map(|(_, entry)| entry.clone())
+            .map(|online| online.entry.clone())
             .find(|entry| entry.0.player_name == "Guest")
             .unwrap();
         assert_eq!(guest_entry.colour(), PLAYER_COLOURS[1]);
