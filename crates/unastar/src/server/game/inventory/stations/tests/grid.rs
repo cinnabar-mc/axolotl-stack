@@ -71,14 +71,12 @@ fn named(name: &str) -> Ingredient {
 #[test]
 fn a_recorded_recipe_book_craft_is_answered_like_bds() {
     let packet = |case: &str| {
-        include_str!(
-            "../../../../../../../valentine/tests/fixtures/conformance/wire_probe.jsonl"
-        )
-        .lines()
-        .map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap())
-        .find(|entry| entry["case"] == case)
-        .map(|entry| decode(entry["hex"].as_str().unwrap()))
-        .unwrap()
+        include_str!("../../../../../../../valentine/tests/fixtures/conformance/wire_probe.jsonl")
+            .lines()
+            .map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap())
+            .find(|entry| entry["case"] == case)
+            .map(|entry| decode(entry["hex"].as_str().unwrap()))
+            .unwrap()
     };
     let McpePacketData::ItemStackRequestPacket(mut request) = packet("craft_recipe_auto_request")
     else {
@@ -110,7 +108,10 @@ fn a_recorded_recipe_book_craft_is_answered_like_bds() {
     let ours = outcome.response.expect("answered");
     assert_response(&response.responses[0], ours, &mut ids, "recipe book");
     let planks = bench.main.item(18).unwrap();
-    assert_eq!((planks.item_id(), planks.count), ("minecraft:oak_planks", 4));
+    assert_eq!(
+        (planks.item_id(), planks.count),
+        ("minecraft:oak_planks", 4)
+    );
 }
 
 /// The refusals BDS 1.26.51 gave the same probe (docs/quirks/bds.md): nothing
@@ -184,7 +185,9 @@ fn a_recipe_book_craft_takes_exactly_its_ingredients() {
     bench.refuse(Status::Expectedanywhereitemnotfullyconsumed, &[], |_| {
         vec![start(), consume(MAIN, 3, coal, 2), consume(MAIN, 4, few, 1)]
     });
-    bench.refuse(Status::Expectedanywhereitemnotfullyconsumed, &[], |_| vec![start()]);
+    bench.refuse(Status::Expectedanywhereitemnotfullyconsumed, &[], |_| {
+        vec![start()]
+    });
     // Too much, another item, more than the stack has, none, a stale ID.
     for (status, wrong) in [
         (unmatched, consume(MAIN, 3, coal, 3)),
@@ -491,7 +494,8 @@ fn simple_fireworks_equal_the_captured_recipes() {
                     .expect("a star of each colour")
             })
             .collect();
-        let made = fireworks(&cells).unwrap_or_else(|status| panic!("{}: {status:?}", recipe.recipe_id));
+        let made =
+            fireworks(&cells).unwrap_or_else(|status| panic!("{}: {status:?}", recipe.recipe_id));
         let bds = &recipe.results[0];
         let context = &recipe.recipe_id;
         assert_eq!(made.item().unwrap().network_id(), bds.id, "{context}");
@@ -507,7 +511,8 @@ fn simple_fireworks_equal_the_captured_recipes() {
 #[test]
 fn fireworks_take_shapes_effects_fades_and_more_gunpowder() {
     let one = |name: &str| stack(name, 1);
-    let [powder, red, blue] = ["gunpowder", "red_dye", "blue_dye"].map(|n| one(&format!("minecraft:{n}")));
+    let [powder, red, blue] =
+        ["gunpowder", "red_dye", "blue_dye"].map(|n| one(&format!("minecraft:{n}")));
     let [dust, diamond, feather] =
         ["glowstone_dust", "diamond", "feather"].map(|n| one(&format!("minecraft:{n}")));
     let mismatch = Err(Status::Mismatchedrecipeforinputgriditems);
@@ -546,7 +551,10 @@ fn fireworks_take_shapes_effects_fades_and_more_gunpowder() {
         powder.clone(),
     ])
     .unwrap();
-    assert_eq!((rocket.item_id(), rocket.count), ("minecraft:firework_rocket", 3));
+    assert_eq!(
+        (rocket.item_id(), rocket.count),
+        ("minecraft:firework_rocket", 3)
+    );
     let carried = Fireworks {
         flight: 3,
         stars: vec![full, fade],
@@ -561,7 +569,12 @@ fn fireworks_take_shapes_effects_fades_and_more_gunpowder() {
         &[paper.clone(), powder.clone(), red.clone()],
         &[powder.clone()],
         &[powder.clone(), powder.clone(), red.clone()],
-        &[powder.clone(), red.clone(), feather.clone(), feather.clone()],
+        &[
+            powder.clone(),
+            red.clone(),
+            feather.clone(),
+            feather.clone(),
+        ],
         &[powder.clone(), red.clone(), one("minecraft:stone")],
         &[star.clone(), powder.clone(), red.clone()],
         &[star.clone(), star.clone(), red.clone()],
@@ -650,17 +663,29 @@ fn no_request_makes_or_loses_an_item() {
                 1 => {
                     let log = bench.main.item(0).unwrap().net_id;
                     let taken = consume(MAIN, 0, log, crafts);
-                    vec![from_book(planks, crafts, Vec::new()), taken, output(rng, 4 * crafts)]
+                    vec![
+                        from_book(planks, crafts, Vec::new()),
+                        taken,
+                        output(rng, 4 * crafts),
+                    ]
                 }
                 2 => {
                     let wood = bench.main.item(1).unwrap().net_id;
                     let taken = consume(MAIN, 1, wood, 4 * crafts);
-                    vec![from_book(table, crafts, Vec::new()), taken, output(rng, crafts)]
+                    vec![
+                        from_book(table, crafts, Vec::new()),
+                        taken,
+                        output(rng, crafts),
+                    ]
                 }
                 _ => {
                     let (from, to) = (cell(rng), cell(rng));
                     let amount = rng.gen_range(0..70);
-                    vec![take(amount, slot(from.0, from.1, from.2), slot(to.0, to.1, to.2))]
+                    vec![take(
+                        amount,
+                        slot(from.0, from.1, from.2),
+                        slot(to.0, to.1, to.2),
+                    )]
                 }
             };
             // Bend it: leave an action out, repeat one, or change an amount.
@@ -696,9 +721,7 @@ fn no_request_makes_or_loses_an_item() {
         let id = -1 - 2 * round;
         let actions = actions(&mut rng, &bench, id);
         let crafts = !matches!(actions[..], [] | [Action::TakeActionData(_)]);
-        let everything = |bench: &Bench| {
-            worth(bench.main.slots().iter().chain(bench.ui.slots()))
-        };
+        let everything = |bench: &Bench| worth(bench.main.slots().iter().chain(bench.ui.slots()));
         let before = everything(&bench);
         let outcome = bench.process(&ItemStackRequestPacketDataRequestData {
             actions: actions.clone(),

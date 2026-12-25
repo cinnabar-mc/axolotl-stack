@@ -98,8 +98,8 @@ impl Fireworks {
                 [Some(a), Some(b)] if b == gunpowder => a,
                 _ => continue,
             };
-            let made = ItemStack::new(star.clone(), 1)
-                .with_raw_nbt(Some(result.user_data_buffer.clone()));
+            let made =
+                ItemStack::new(star.clone(), 1).with_raw_nbt(Some(result.user_data_buffer.clone()));
             let made = item_tag(&made)?;
             let (Some(number), Some(NBTTag::Int(colour))) = (
                 Star::of(&made).and_then(|star| star.dyes.first().copied()),
@@ -160,7 +160,8 @@ impl Fireworks {
 
     fn rockets(&self, grid: &Grid<'_>, crafts: u8) -> Option<ItemStack> {
         let flight = u8::try_from(grid.gunpowder).ok()?;
-        let plain = grid.dyes.is_empty() && grid.shapes.is_empty() && grid.flicker + grid.trail == 0;
+        let plain =
+            grid.dyes.is_empty() && grid.shapes.is_empty() && grid.flicker + grid.trail == 0;
         if grid.paper != 1
             || !(1..=MAX_FLIGHT).contains(&flight)
             || grid.stars.len() > MAX_STARS
@@ -210,8 +211,8 @@ impl Fireworks {
             .collect(),
         );
         // A star of one dye carries its number as data value (captured).
-        let item = ItemStack::new(self.star.clone(), 1)
-            .with_damage(i16::from(grid.dyes.first()?.number));
+        let item =
+            ItemStack::new(self.star.clone(), 1).with_damage(i16::from(grid.dyes.first()?.number));
         try_with_item_tag(&item, &tag).ok()
     }
 }

@@ -168,8 +168,9 @@ impl Advertised {
             ("name", NamedIngredient::Item { name, aux }) => {
                 *self.value == **name && self.aux == *aux
             }
-            ("item_tag", NamedIngredient::Tag(tag))
-            | ("tags", NamedIngredient::Molang(tag)) => *self.value == **tag,
+            ("item_tag", NamedIngredient::Tag(tag)) | ("tags", NamedIngredient::Molang(tag)) => {
+                *self.value == **tag
+            }
             _ => false,
         }
     }
