@@ -42,6 +42,7 @@ use crate::entity::systems::physics::{BlockSource, collect_block_boxes};
 use crate::registry::collision::Aabb;
 use crate::server::game::appearance::equipment::ShownEquipment;
 use crate::server::game::client_packets::permissions::{GivenAccess, access};
+use crate::server::game::roster::RosterEntry;
 
 /// One accepted `PlayerAuthInput`, to relay to the player's viewers.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -131,7 +132,11 @@ pub fn sync_player_viewers(
             &Rotation,
             &GameMode,
             Has<ExplicitGameMode>,
-            (Has<crate::command::Operator>, Option<&GivenAccess>),
+            (
+                Has<crate::command::Operator>,
+                Option<&GivenAccess>,
+                Option<&RosterEntry>,
+            ),
             &PlayerActorData,
             Option<&ShownEquipment>,
             Option<&mut ActorViewers>,
@@ -169,7 +174,7 @@ pub fn sync_player_viewers(
         rotation,
         game_mode,
         explicit_game_mode,
-        (operator, given_access),
+        (operator, given_access, roster),
         actor_data,
         equipment,
         viewers,
@@ -218,6 +223,10 @@ pub fn sync_player_viewers(
                 equipment.map_or_else(Default::default, |worn| worn.held().clone()),
             );
             add.actor_links = links.of(player);
+            // As BDS. It names the device too, which is nobody's business here.
+            if let Some(entry) = roster {
+                add.build_platform = entry.0.build_platform;
+            }
             let add = McpePacket::from(add);
             let worn: Vec<McpePacket> = equipment
                 .into_iter()

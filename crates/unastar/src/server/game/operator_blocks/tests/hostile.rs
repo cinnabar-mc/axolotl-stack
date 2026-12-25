@@ -219,6 +219,105 @@ fn edits_have_a_rate() {
     );
 }
 
+/// Every command a stored command may run, by its canonical name. A command that is not
+/// here gives or takes rights, stops or saves the server, changes its settings or sends
+/// players to another one. `/kick` is here: BDS gives it to operators.
+#[rustfmt::skip]
+const STORED: &[&str] = &[
+    "aimassist",
+    "camera",
+    "camerashake",
+    "clear",
+    "clearspawnpoint",
+    "clone",
+    "controlscheme",
+    "damage",
+    "daylock",
+    "dialogue",
+    "difficulty",
+    "effect",
+    "enchant",
+    "event",
+    "execute",
+    "fill",
+    "fog",
+    "function",
+    "gamemode",
+    "gamerule",
+    "gametest",
+    "give",
+    "hud",
+    "inputpermission",
+    "kick",
+    "kill",
+    "list",
+    "locate",
+    "loot",
+    "me",
+    "mobevent",
+    "music",
+    "packstack",
+    "particle",
+    "playanimation",
+    "playsound",
+    "recipe",
+    "replaceitem",
+    "ride",
+    "say",
+    "schedule",
+    "scoreboard",
+    "scriptevent",
+    "setblock",
+    "setworldspawn",
+    "spawnpoint",
+    "spreadplayers",
+    "stopsound",
+    "structure",
+    "summon",
+    "tag",
+    "teleport",
+    "tell",
+    "tellraw",
+    "testfor",
+    "testforblock",
+    "testforblocks",
+    "tickingarea",
+    "time",
+    "title",
+    "titleraw",
+    "toggledownfall",
+    "weather",
+    "xp",
+];
+
+/// A stored command may run these and no others: a new command, or one whose level is
+/// another, is for somebody to decide on (decision 0111), not to slip in.
+#[test]
+fn a_stored_command_may_run_these_commands_only() {
+    let bench = &mut Bench::new();
+    let source = CommandSource::stored_command(
+        bench.world(),
+        SourceKind::CommandBlock,
+        HERE.as_dvec3(),
+        "!".into(),
+    );
+    let schema = CommandSchema::vanilla();
+    let mut may = std::collections::BTreeSet::new();
+    for overload in every_overload(&schema) {
+        match crate::command::prepare(bench.world(), &schema, &source, &overload.text) {
+            Ok(_) => {
+                may.insert(overload.command.name.as_str());
+            }
+            Err(refused) => {
+                let key = &refused.messages[0].key;
+                let line = &overload.text;
+                assert_eq!(key, "commands.generic.error.permissions", "{line}");
+            }
+        }
+    }
+    assert_eq!(may.into_iter().collect::<Vec<_>>(), STORED);
+}
+
 /// No command above `gamedirectors` runs from a block, whatever source the
 /// runner is given and whoever it runs as: the refusal is all it answers, but
 /// for the `commands.execute.failed` that `/execute` adds to every failure (the

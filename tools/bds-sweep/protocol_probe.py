@@ -66,6 +66,13 @@ Probes:
   entity (a chest with items, an empty chest, a furnace, a barrel, a sign,
   a flower pot), then survival picks of a cow with its egg already in the
   hotbar or the main inventory (`pick_data_script`).
+- `open-rows`: what is still open in `docs/parity/protocol.toml` and for `/ride`,
+  `/replaceitem` and `/wsserver`, about 10 minutes: an operator
+  (`scripts/open-rows-host.txt`) and a member (`open-rows-guest.txt`) beside each
+  other send every packet nobody has sent to BDS yet, one question at a time; then
+  the member leaves and joins again under a scoreboard; the console starts
+  `/wsserver` against a listener of ours (`websocket.json`: who connects, and what
+  it says); at last the member's questions again in a world without cheats.
 - `size`: where BDS refuses a serverbound packet as too large: one
   session per `size_scripts` entry, each sending ever longer packets of
   one kind (commands with a short and a long request id, commands of
@@ -77,10 +84,14 @@ from __future__ import annotations
 
 import base64
 import contextlib
+import hashlib
 import json
+import re
 import shutil
+import socket
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -660,6 +671,116 @@ def abilities(out: Path, extractor: Path) -> int:
     return next((code for code in codes.values() if code), 0)
 
 
+def websocket(log: list[dict[str, object]], stop: threading.Event) -> int:
+    """Listens on a free local port and notes who connects and what comes; answers a WebSocket handshake.
+    Returns the port."""
+    server = socket.create_server(('127.0.0.1', 0))
+    server.settimeout(0.5)
+
+    def serve() -> None:
+        while not stop.is_set():
+            try:
+                client, address = server.accept()
+            except TimeoutError:
+                continue
+            client.settimeout(0.5)
+            log.append({'unix': round(time.time(), 3), 'from': f'{address[0]}:{address[1]}'})
+            with client:
+                until = time.time() + 20
+                while time.time() < until and not stop.is_set():
+                    try:
+                        data = client.recv(65536)
+                    except TimeoutError:
+                        continue
+                    if not data:
+                        break
+                    log.append({'unix': round(time.time(), 3), 'hex': data[:4096].hex()})
+                    key = re.search(rb'(?i)sec-websocket-key: *(\S+)', data)
+                    if key:
+                        digest = hashlib.sha1(key[1] + b'258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest()
+                        client.sendall(b'HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\n'
+                                       b'Connection: Upgrade\r\nSec-WebSocket-Accept: '
+                                       + base64.b64encode(digest) + b'\r\n\r\n')
+        server.close()
+
+    threading.Thread(target=serve, daemon=True).start()
+    return server.getsockname()[1]
+
+
+def open_rows(out: Path, extractor: Path) -> int:
+    """The `open-rows` probe (module docstring)."""
+    scripts = Path(__file__).parent / 'scripts'
+    host, guest = (scripts / f'open-rows-{who}.txt' for who in ('host', 'guest'))
+    codes: dict[str, int] = {}
+    for world, cheats in (('cheats', 'true'), ('no-cheats', 'false')):
+        level = bds_runtime.SERVER / 'worlds' / capture.LEVEL
+        if level.exists():
+            shutil.rmtree(level)
+        properties = bds_runtime.base_properties(
+            capture.LEVEL, default_player_permission_level='operator', max_players=4,
+            **{**capture.WORLD, 'allow-cheats': cheats})
+        (out / world).mkdir()
+        write(out / world / 'commands.txt', host.read_text(encoding='utf-8'))
+        asks = guest.read_text(encoding='utf-8').splitlines()
+        if cheats == 'false':
+            # It is alone there: nobody to ask about, nor to wait for.
+            asks = [line for line in asks if '{peer' not in line and line != '!wait 120000']
+        member_script = write(out / world / 'guest-commands.txt', '\n'.join(asks) + '\n')
+        back = write(out / world / 'guest-back-commands.txt', '!wait 20000\n')
+        console_log: list[dict[str, object]] = []
+        heard: list[dict[str, object]] = []
+        stop = threading.Event()
+        processes: dict[str, subprocess.Popen] = {}
+        with (bds_runtime.Bds(properties, out / world / 'bds.log', endstone=False) as bds,
+              contextlib.ExitStack() as logs):
+            def start(session: str, name: str, script: Path) -> subprocess.Popen:
+                folder = out / world / session
+                folder.mkdir(parents=True)
+                command = capture.extractor_command(extractor, folder, name=name, settle=3,
+                                                    commands=script, player_input=True)
+                capture.describe(folder, properties, command)
+                log = logs.enter_context((folder / 'extractor.log').open('w', encoding='utf-8'))
+                processes[f'{world}/{session}'] = process = subprocess.Popen(
+                    command, cwd=capture.REPO, stdout=log, stderr=subprocess.STDOUT)
+                return process
+
+            def console(line: str) -> None:
+                console_log.append({'unix': round(time.time(), 3), 'command': line})
+                bds.command(line)
+
+            try:
+                first = None
+                if cheats == 'true':
+                    first = start('host', 'BDSExtractor', host)
+                    bds.wait_for(r'Player Spawned: BDSExtractor ', 120)
+                member = start('guest', 'BDSExtractor2', member_script)
+                bds.wait_for(r'Player Spawned: BDSExtractor2 ', 120)
+                console('deop BDSExtractor2')
+                console('permission list')
+                member.wait(timeout=600)
+                if first is not None:
+                    time.sleep(5)
+                    start('guest-back', 'BDSExtractor2', back).wait(timeout=300)
+                    port = websocket(heard, stop)
+                    console(f'wsserver 127.0.0.1:{port}')
+                    time.sleep(10)
+                    console(f'wsserver ws://127.0.0.1:{port}')
+                    time.sleep(10)
+                    console('wsserver out')
+                    first.wait(timeout=900)
+                codes |= {name: process.wait(timeout=60) for name, process in processes.items()}
+            finally:
+                stop.set()
+                for process in processes.values():
+                    if process.poll() is None:
+                        process.kill()
+                write_json(out / world / 'console.json', console_log)
+                write_json(out / world / 'websocket.json', heard)
+    # The last question of the operator may end its session, which is an answer.
+    print(f'extractor exits {codes}')
+    return 0
+
+
 def relay(out: Path, extractor: Path) -> int:
     """The `relay` probe (module docstring)."""
     properties = bds_runtime.base_properties(capture.LEVEL, default_player_permission_level='operator',
@@ -809,7 +930,7 @@ def skins(out: Path, extractor: Path, only: str = '') -> int:
 def main() -> int:
     if len(sys.argv) not in (3, 4) or sys.argv[1] not in ('relay', 'cache', 'skins', 'abilities', 'ddui',
                                                            'book', 'pick', 'pick-actors', 'pick-reach',
-                                                           'size', 'pick-data', 'cache-miss'):
+                                                           'size', 'pick-data', 'cache-miss', 'open-rows'):
         print(__doc__)
         return 2
     probe, out = sys.argv[1], Path(sys.argv[2]).resolve()
@@ -821,6 +942,8 @@ def main() -> int:
     try:
         if probe == 'relay':
             code = relay(out, extractor)
+        elif probe == 'open-rows':
+            code = open_rows(out, extractor)
         elif probe == 'ddui':
             code = ddui(out, extractor)
         elif probe == 'abilities':

@@ -703,8 +703,11 @@ fn spawn_or_reject(
         .world()
         .get_resource::<crate::command::exec::Allowlist>()
         .is_none_or(|list| list.admits(&data.display_name, data.xuid.as_deref()));
+    // Nobody, while the owner keeps the server closed (`allow-player-joining`).
+    let admitted = admitted
+        && crate::server::house_rules::HouseRules::of(server.ecs.world()).allow_player_joining;
     if !admitted {
-        warn!(session_id, name = %data.display_name, "Rejecting player not on the allowlist");
+        warn!(session_id, name = %data.display_name, "Rejecting player who may not join");
         let _ = reject_tx.try_send(McpePacket::from(DisconnectPacket {
             reason: EnumsConnectionDisconnectFailReason::Notallowed,
             messages: DisconnectPacketMessagesUnion::DisconnectPacketMessages(
@@ -1027,6 +1030,25 @@ mod tests {
 
                 let (data, _rx) = join(2, 0);
                 assert!(spawn_or_reject(&mut server, None, data).is_some());
+
+                // A closed server takes nobody.
+                server
+                    .ecs
+                    .world_mut()
+                    .resource_mut::<crate::server::game::types::ServerConfigResource>()
+                    .0
+                    .house
+                    .allow_player_joining = false;
+                let (data, mut rx) = join(3, 0);
+                assert!(spawn_or_reject(&mut server, None, data).is_none());
+                let answer = rx.try_recv().expect("told why");
+                let McpePacketData::DisconnectPacket(told) = &answer.data else {
+                    panic!("expected a Disconnect, got {answer:?}");
+                };
+                assert_eq!(
+                    told.reason,
+                    jolyne::valentine::EnumsConnectionDisconnectFailReason::Notallowed
+                );
             })
             .unwrap()
             .join()

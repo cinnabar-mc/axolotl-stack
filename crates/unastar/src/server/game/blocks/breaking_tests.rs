@@ -669,6 +669,37 @@ fn changes_only(events: Vec<Event>) -> Vec<Event> {
         .collect()
 }
 
+/// A break is told when it is done, before the next inputs are read, to the player and to
+/// who watches. ([`changes_only`] hides when a block is told, so the comparisons with the
+/// recordings do not show it.)
+#[test]
+fn a_break_is_told_before_the_next_input() {
+    let mut h = Harness::new();
+    h.add_observer();
+    let at = IVec3::new(1, -59, 0);
+    h.set(at, "minecraft:stone");
+    h.set_mode(GameMode::Creative);
+    h.tick();
+    h.drain();
+    h.drain_observer();
+    let stone = BlockRegistry::vanilla()
+        .default_state_id_by_name("minecraft:stone")
+        .unwrap();
+    let broken = super::ServerEvent::BlockBreak {
+        entity: h.player,
+        player_id: String::new(),
+        position: (at.x, at.y, at.z),
+        block_id: stone,
+    };
+    let told = |packets: Vec<McpePacketData>| {
+        let mut events = packets.iter().filter_map(|packet| event(packet, None));
+        events.any(|event| matches!(event, Event::Block(position, ..) if position == at.to_array()))
+    };
+    super::commit_block_event(h.world(), &broken);
+    assert!(told(h.drain()), "the player");
+    assert!(told(h.drain_observer()), "who watches");
+}
+
 /// `testdata/bds-creative-break-items.json`: per item, whether a creative
 /// start broke stone on BDS (`tools/bds-sweep/scripts/creative-break-items.txt`).
 #[test]

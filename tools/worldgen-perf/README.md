@@ -131,6 +131,28 @@ are implementation-output goldens, not a claim of perfect
 vanilla parity; the existing Java/Bedrock parity tests remain separate unchanged
 gates. Capture/review the pre-optimization golden before editing behavior.
 
+## A fair comparison with BDS 1.26.51
+
+None is committed. It takes a machine that does nothing else (native lock, no builds, turbo off as above)
+and these rules, or the numbers say something about the set-up instead of the generators:
+
+- **The same chunks, new on both sides:** seed 12345, a square of 30 x 30 chunks far from the spawn, which both
+  servers make at the start anyway. A new world for every run.
+- **The same way in:** no client. Nine areas of 10 x 10 chunks cover the square (`/tickingarea add` takes at most
+  100 chunks an area and 10 areas); the clock runs from the command until the last chunk of the areas
+  is saved, which on both sides a reader of the world's LevelDB sees (the finalization record of the column).
+  Ask with `save hold` / `save query` on both, so that neither autosave decides the end.
+- **The same work:** generation, decoration, light and the write to disk. `worldgen_bench` measures ours without
+  the write and without a tick beside it, so its numbers are not to be put beside those of BDS.
+- **The same threads:** once with both pinned to one P-core (`max-threads=1`, our `generation_threads = 1`),
+  once with both on all cores at their defaults.
+- **Terrain that can be compared:** the Bedrock-style generator is the counterpart. The Java-style one makes other
+  terrain with other caves; report it beside, not as the comparison.
+- Five runs a side in turns (ours, BDS, ours, …), median and spread; say commit, features, power plan.
+
+What is missing is the reader that watches both databases. The rest exists (`tools/bds-sweep` starts BDS on a
+new world, `tools/perf/bds_reference.py` guards its settings).
+
 ## Non-admin Windows CPU profiling
 
 Use [Very Sleepy](https://github.com/VerySleepy/verysleepy), an x64 user-mode sampling

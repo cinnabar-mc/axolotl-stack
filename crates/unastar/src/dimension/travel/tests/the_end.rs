@@ -408,7 +408,8 @@ fn a_gateway_of_the_dragon_has_its_exit_at_once() {
     assert_eq!(room.end(|world| exit(world, GATE)), None);
     room.end(|world| crate::dimension::portal::gateway::opened(world, GATE));
     room.until("the exit", |room| {
-        room.end(|world| exit(world, GATE)).is_some()
+        let end = worlds(room.server.ecs.world()).find(|world| Dimension::of(world) == TheEnd);
+        exit(end.unwrap(), GATE).is_some()
     });
     let age = |room: &mut Room| {
         room.end(|world| {

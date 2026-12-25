@@ -22,6 +22,7 @@ use super::{Hit, hurt_mob, send_actor_event};
 use crate::entity::components::{EffectType, Effects, FallDistance, Position};
 use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::mob::MobKind;
+use crate::entity::mob::armor_stand::ArmorStand;
 use crate::entity::mob::components::KnockbackPower;
 use crate::entity::mob::constants::{
     FALL_BIG_SOUND_DAMAGE, FALL_DUSTLESS_BLOCKS, FALL_LANDING_DISTANCE_SCALES, FALL_LANDING_PROBE,
@@ -34,6 +35,9 @@ use crate::entity::systems::BlockSource;
 use crate::registry::BlockRegistry;
 use crate::registry::block::BlockId;
 use crate::registry::block::StateValue;
+
+/// `LevelEvent` of an armor stand that comes down (BDS 1.26.51, twenty blocks up).
+const STAND_LANDS: i32 = 1062;
 
 /// How a landing block changes a fall.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -127,9 +131,38 @@ pub fn apply_fall_damage(
     for landing in due.drain(..) {
         let (mob, feet) = (landing.mob, landing.feet);
         let fallen = landing.distance;
+        if fallen > 0.0 {
+            touched_down(world, mob, feet);
+        }
         land(world, table, landing);
         crate::server::game::eggs::land(world, mob, feet);
         crate::server::game::nature::farmland::land(world, mob, feet, fallen);
+    }
+}
+
+/// What throws up again who comes down on it. Recorded for beds, which children jump
+/// on; slime is provisional.
+fn throws_up(world: &World, feet: DVec3) -> bool {
+    let probe = (feet - DVec3::Y * FALL_LANDING_PROBE).floor().as_ivec3();
+    world.block_at(probe).is_some_and(|state| {
+        world
+            .registry()
+            .get_by_runtime_id(state)
+            .is_some_and(|block| {
+                matches!(
+                    block.string_id.as_str(),
+                    "minecraft:bed" | "minecraft:slime"
+                )
+            })
+    })
+}
+
+/// `mob` came down from any height at all.
+fn touched_down(world: &World, mob: Entity, feet: DVec3) {
+    if world.get::<ArmorStand>(mob).is_some() {
+        crate::entity::mob::net::sound::level_event(world, feet, STAND_LANDS, 0);
+    } else if throws_up(world, feet) {
+        crate::entity::mob::net::flair::bounced(world, mob);
     }
 }
 

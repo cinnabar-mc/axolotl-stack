@@ -21,8 +21,8 @@ use crate::entity::definition::properties::{ActorProperties, NamedPropertyValue}
 use crate::entity::mob::ai::MobBrain;
 use crate::entity::mob::components::variant::appearance_id;
 use crate::entity::mob::components::{
-    AirNavigation, GoHomeGoal, GrowsCrop, Home, MoveToBlockGoal, RandomFlyGoal, RandomHoverGoal,
-    SelfEvent,
+    AirNavigation, FloatWanderGoal, GoHomeGoal, GrowsCrop, Home, MoveToBlockGoal, RandomFlyGoal,
+    RandomHoverGoal, SelfEvent,
 };
 use crate::entity::mob::events::fire_named;
 use crate::entity::mob::state::{AttackTarget, Dead};
@@ -34,7 +34,7 @@ use crate::entity::xp_orb::XpOrb;
 use crate::registry::BlockRegistry;
 use crate::registry::block::StateValue;
 use crate::registry::collision::Aabb;
-use crate::world::rules::Difficulty;
+use crate::world::rules::{Difficulty, GameRules};
 use crate::world::weather::WeatherLevels;
 
 const BEE: &str = "minecraft:bee";
@@ -421,6 +421,34 @@ fn a_bee_comes_up_from_under_water() {
         .remove::<(RandomHoverGoal, MoveToBlockGoal, GoHomeGoal)>();
     let up = until(&mut a, 200, |a| a.feet(bee).y > 70.0);
     assert!(up, "it is at {}", a.feet(bee));
+}
+
+/// `behavior.float`: what flies by no path is pushed up in water too, though it
+/// has no gravity to sink by.
+#[test]
+fn floating_mobs_rise_in_water() {
+    for (seed, identifier) in ["minecraft:ghast", "minecraft:bat", "minecraft:happy_ghast"]
+        .into_iter()
+        .enumerate()
+    {
+        // Twenty blocks of water from the floor of the arena up.
+        let water = block("minecraft:water");
+        let mut a = arena(
+            430 + seed as u64,
+            Difficulty::Normal,
+            GameMode::Creative,
+            move |pos| (64..=80).contains(&pos.y).then_some(water),
+        );
+        a.world().resource_mut::<GameRules>().do_mob_spawning = false;
+        let mob = a.adult(identifier, DVec3::new(0.5, 66.0, 0.5));
+        a.world()
+            .entity_mut(mob)
+            .remove::<(FloatWanderGoal, RandomHoverGoal)>();
+        let from = a.feet(mob).y;
+        a.ticks(40);
+        let risen = a.feet(mob).y - from;
+        assert!(risen > 3.0, "{identifier} rose {risen}");
+    }
 }
 
 /// `breedable`, `behavior.breed`, `offspring`, `experience_reward`,

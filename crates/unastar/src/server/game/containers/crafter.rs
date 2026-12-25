@@ -12,8 +12,8 @@
 //! reads how many slots are filled or off ([`signal`]); four ticks after power
 //! reached it, a crafter crafts what the crafting table would make of its
 //! slots and puts it into the container in front, or throws out what does not
-//! fit ([`craft`]), repairs, fireworks and copies too: a book or banner that is
-//! copied stays in its slot, as it does in a player's grid.
+//! fit ([`craft`]), repairs, fireworks, copies and maps too: a book or banner
+//! that is copied stays in its slot, as it does in a player's grid.
 
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
@@ -26,6 +26,7 @@ use zuri_nbt::writer::Writer;
 
 use super::super::client_packets::limits;
 use super::super::inventory::stations::StationRules;
+use super::super::maps::{Maps, make_in_crafter};
 use super::super::types::{BlockRegistryResource, CraftingExecutorResource};
 use super::super::utility::reaches;
 use super::dispenser::{Shot, feed, smoke, throw_out};
@@ -220,15 +221,23 @@ pub(super) fn craft(world: &mut World, pos: IVec3) {
     };
     let fixed = executor.craft(cells).map(|made| {
         let filled = (0..SLOTS).filter(|slot| !cells[*slot].is_empty());
-        (made, filled.collect::<Vec<_>>())
+        (made, filled.collect::<Vec<_>>(), None)
     });
     let crafted = fixed.or_else(|| {
-        let repairs = &world.get_resource::<StationRules>()?.repairs;
+        let rules = world.get_resource::<StationRules>()?;
         let mut specials = executor.specials();
-        let made = specials.find_map(|special| special.make(&cells, 1, repairs))?;
-        Some((vec![made.output], made.used))
+        if let Some(made) = specials.find_map(|special| special.make(&cells, 1, &rules.repairs)) {
+            return Some((vec![made.output], made.used, None));
+        }
+        let (map, new) = rules
+            .maps
+            .worked_in_grid(&cells, world.get_resource::<Maps>()?)?;
+        let filled = (0..SLOTS).filter(|slot| !cells[*slot].is_empty());
+        Some((vec![map], filled.collect(), new))
     });
-    let Some((made, used)) = crafted else {
+    // A new map is started before anything is used up: there may be none left to start.
+    let crafted = crafted.filter(|(.., new)| new.is_none_or(|new| make_in_crafter(world, new)));
+    let Some((made, used, _)) = crafted else {
         play_level_sound(world, None, centre(pos), FAIL_SOUND, -1);
         return;
     };

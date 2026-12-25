@@ -1,8 +1,9 @@
 //! The wandering trader's visits.
 //!
-//! Once a day of play one attempt is made: with a chance of 25 percent, 25 more
-//! after each attempt up to 75, and then one time in ten, a trader appears near
-//! a random player. It comes within 48 blocks of a bell that villagers near the
+//! A world counts the days since a trader came: at its first tick, and then every
+//! 24,000 ticks whether somebody plays or not, one more. Each time but the first a
+//! trader may come: with a chance of 25 percent for each day, 75 at most, and then one
+//! time in ten, one appears near a random player. It comes within 48 blocks of a bell that villagers near the
 //! player claimed, or of the player, on the highest block of a random column
 //! with room for it. Its llamas, its goods and when it leaves again are its
 //! definition's (`spawn_entity`, `economy_trade_table`, `timer`, `despawn`); the
@@ -15,9 +16,12 @@
 //! without a name tag, no other comes: ours, so that they do not pile up. A
 //! summoned one does not count.
 //!
-//! Provisional: all numbers are the Minecraft Wiki's, whose chances are Java
-//! Edition's too; no capture has a visit. The clock is not saved: a server that
-//! restarts begins a new day.
+//! The count and the tick of the next look are saved as BDS saves them
+//! (`schedulerWT`, [`TraderVisits::to_record`]): in every one of 60 worlds BDS 1.26.51
+//! saved between tick 84 and 7,841 they are 1 and 24,001.
+//!
+//! Provisional: the chances are the Minecraft Wiki's and Java Edition's; no capture has
+//! a visit.
 
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
@@ -25,6 +29,7 @@ use rand::Rng;
 use tracing::warn;
 
 use crate::command::exec::MobEvents;
+use crate::ecs::resources::TickCounter;
 use crate::entity::components::{GameMode, Player, Position};
 use crate::entity::mob::components::trader::SentByTheWorld;
 use crate::entity::mob::interaction::naming::CustomName;
@@ -35,15 +40,14 @@ use crate::entity::mob::{ActorReference, SpawnCause, spawn_mob_as};
 use crate::entity::systems::physics::{collides_with_blocks, living_liquid};
 use crate::entity::{EntityRandom, PLAYER_EYE_HEIGHT};
 use crate::registry::collision::Aabb;
+use crate::storage::level::nbt::{Compound, Tag, read_record, write_record};
 use crate::world::ecs::ChunkManager;
 use crate::world::weather::rule_on;
 
 /// Ticks between two attempts.
-const ATTEMPT_TICKS: u32 = 24_000;
-/// The chance of the first attempt, what a visit that did not happen adds, and
-/// the highest, in percent.
-const CHANCE: u32 = 25;
-const CHANCE_STEP: u32 = 25;
+const ATTEMPT_TICKS: u64 = 24_000;
+/// The chance for each day without a visit, and the highest, in percent.
+const DAILY_CHANCE: u32 = 25;
 const MAX_CHANCE: u32 = 75;
 /// Of the attempts that pass the chance, one in this many brings a trader.
 const VISIT_ROLL: u32 = 10;
@@ -56,20 +60,46 @@ const ROOM: DVec3 = DVec3::new(0.6, 1.9, 0.6);
 const EVENT: &str = "minecraft:wandering_trader_event";
 const TRADER: (&str, &str) = ("minecraft:wandering_trader", "minecraft:scheduled");
 
+const DAYS: &str = "daysSinceLastWTSpawn";
+const COMING: &str = "isSpawningWT";
+const NEXT: &str = "nextWTSpawnCheckTick";
+
 /// When the next attempt is, and how likely it is.
-#[derive(Resource, Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Resource, Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct TraderVisits {
-    /// Ticks of play until the next attempt.
-    pub next: u32,
-    chance: u32,
+    /// The tick of the world of the next attempt.
+    pub next: u64,
+    /// The days counted since a trader came.
+    days: u32,
+    /// BDS saved that one was on its way: the next attempt brings it.
+    coming: bool,
 }
 
-impl Default for TraderVisits {
-    fn default() -> Self {
-        Self {
-            next: ATTEMPT_TICKS,
-            chance: CHANCE,
-        }
+impl TraderVisits {
+    /// The record `schedulerWT`.
+    pub fn to_record(self) -> Vec<u8> {
+        let days = i32::try_from(self.days).unwrap_or(i32::MAX);
+        let next = i64::try_from(self.next).unwrap_or(i64::MAX);
+        write_record(&Compound::from([
+            (DAYS.to_owned(), Tag::Int(days)),
+            (COMING.to_owned(), Tag::Byte(i8::from(self.coming))),
+            (NEXT.to_owned(), Tag::Long(next)),
+        ]))
+    }
+
+    /// `None` when `record` is not one.
+    pub fn from_record(record: &[u8]) -> Option<Self> {
+        let fields = read_record(record).ok()?;
+        let (Tag::Int(days), Tag::Byte(coming), Tag::Long(next)) =
+            (fields.get(DAYS)?, fields.get(COMING)?, fields.get(NEXT)?)
+        else {
+            return None;
+        };
+        (fields.len() == 3).then_some(Self {
+            next: u64::try_from(*next).ok()?,
+            days: u32::try_from(*days).ok()?,
+            coming: *coming != 0,
+        })
     }
 }
 
@@ -86,31 +116,29 @@ pub fn send_traders(
             .filter(|(_, mode)| *mode != Some(&GameMode::Spectator))
             .map(|(eyes, _)| eyes.0 - DVec3::Y * PLAYER_EYE_HEIGHT),
     );
+    let now = world.resource::<TickCounter>().current;
     let Some(mut visits) = world.get_resource_mut::<TraderVisits>() else {
         return;
     };
-    // The day passes only while somebody plays.
-    if hosts.is_empty() {
+    if now < visits.next {
         return;
     }
-    if visits.next > 0 {
-        visits.next -= 1;
-        return;
-    }
-    visits.next = ATTEMPT_TICKS;
-    if !allowed(world) {
-        return;
-    }
-    let chance = world.resource::<TraderVisits>().chance;
-    let random = &mut world.resource_mut::<EntityRandom>().0;
-    let comes = random.gen_range(0..100) < chance && random.gen_ratio(1, VISIT_ROLL);
-    let host = hosts[random.gen_range(0..hosts.len())];
-    let arrived = comes && !one_is_here(world) && visit(world, host);
-    world.resource_mut::<TraderVisits>().chance = if arrived {
-        CHANCE
-    } else {
-        (chance + CHANCE_STEP).min(MAX_CHANCE)
+    let TraderVisits { days, coming, .. } = *visits;
+    *visits = TraderVisits {
+        next: now.saturating_add(ATTEMPT_TICKS),
+        days: days.saturating_add(1),
+        coming: false,
     };
+    if hosts.is_empty() || !allowed(world) {
+        return;
+    }
+    let chance = days.saturating_mul(DAILY_CHANCE).min(MAX_CHANCE);
+    let random = &mut world.resource_mut::<EntityRandom>().0;
+    let comes = coming || random.gen_range(0..100) < chance && random.gen_ratio(1, VISIT_ROLL);
+    let host = hosts[random.gen_range(0..hosts.len())];
+    if comes && !one_is_here(world) && visit(world, host) {
+        world.resource_mut::<TraderVisits>().days = 0;
+    }
 }
 
 /// Whether a living trader the world sent is loaded that nobody named.

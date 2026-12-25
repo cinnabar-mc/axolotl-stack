@@ -15,15 +15,20 @@ use glam::{DVec3, IVec3};
 use super::NEIGHBOURS;
 use crate::entity::PLAYER_EYE_HEIGHT;
 use crate::entity::components::{GameMode, Health, Player, Position, RuntimeEntityId};
+use crate::entity::mob::net::sound::level_event;
 use crate::entity::systems::BlockSource;
 use crate::registry::block::{BlockEntry, BlockId, StateValue};
 use crate::server::game::blocks::write_block;
 use crate::server::game::scheduled::{is_scheduled, schedule};
-use crate::server::game::utility::{pay_from_vault, rewarded_by_vault, show_vault, turn_vault};
+use crate::server::game::utility::{
+    pay_from_vault, put_vault_to_sleep, rewarded_by_vault, show_vault,
+};
 use crate::world::scoreboard::PlayerUniqueId;
 
 const EVERY: u64 = 20;
 const STATE: &str = "vault_state";
+/// `LevelEvent` of a vault that wakes, at its corner, before the block (BDS 1.26.51).
+const WAKING: i32 = 9811;
 /// From the middle of the block to the feet of the player, in blocks: nearer
 /// than the first wakes it, farther than the second lets it sleep.
 const WAKES: f64 = 4.0;
@@ -67,8 +72,13 @@ pub(super) fn check(world: &mut World, pos: IVec3, entry: &BlockEntry, state: u3
     if near.is_empty() != (turned == "active")
         && let Some(next) = entry.with_state_value(state, STATE, StateValue::Str(turned))
     {
+        if turned == "active" {
+            level_event(world, pos.as_dvec3(), WAKING, 0);
+        }
         write_block(world, pos, next, false);
-        turn_vault(world, pos, turned == "active");
+        if turned == "inactive" {
+            put_vault_to_sleep(world, pos);
+        }
     }
     if !near.is_empty() {
         show_vault(world, pos, entry, state, &near);

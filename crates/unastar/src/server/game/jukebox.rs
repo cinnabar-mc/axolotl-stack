@@ -49,6 +49,7 @@ use rand::Rng;
 use zuri_nbt::{NBTTag, tag};
 
 use super::types::{BlockRegistryResource, ItemRegistryResource};
+use super::vibration::GameEvent;
 use crate::block_entity::{item_from_nbt, item_to_nbt};
 use crate::entity::components::{GameMode, PlayerSession, PlayerState};
 use crate::entity::{EntityRandom, PhysicsBody, spawn_item_drop};
@@ -359,6 +360,7 @@ pub fn use_jukebox(world: &mut World, player: Entity, clicked: IVec3, face: u8) 
     if let Some(record) = jukebox.record.take() {
         empty(world, clicked);
         pop_record(world, clicked, record);
+        super::vibration::at_block(world, clicked, GameEvent::BlockChange, Some(player));
         return true;
     }
     let Some((slot, stack)) = held else {
@@ -399,6 +401,7 @@ pub fn use_jukebox(world: &mut World, player: Entity, clicked: IVec3, face: u8) 
     let mut record = stack.clone();
     record.count = 1;
     fill(world, clicked, record);
+    super::vibration::at_block(world, clicked, GameEvent::BlockChange, Some(player));
     true
 }
 

@@ -486,3 +486,68 @@ fn repairs_fireworks_and_copies_are_crafted_too() {
         assert_eq!(thrown(h).len(), 1);
     });
 }
+
+/// A filled map is copied, shows its players and is zoomed out as in a player's grid; a
+/// zoomed one is a map of its own, and no more of those are started at once than a player
+/// may start.
+#[test]
+fn maps_are_crafted_too() {
+    use crate::server::game::maps::Maps;
+    use crate::server::game::maps::data::MapData;
+    use crate::server::game::maps::items::{shown, with_map};
+    with_world(GameMode::Survival, |h| {
+        crafter(h, &[]);
+        let blank = MapData::around(0, 0, 0, 0);
+        h.world().resource_mut::<Maps>().insert(5, blank, 0);
+        let map = with_map(&stack("minecraft:filled_map", 1), 5);
+        // What the crafter throws out of `map` in the middle and `others` around it.
+        let craft = |h: &mut Harness, others: &[(usize, &str)]| {
+            assert!(command_set_container_slot(
+                h.world(),
+                AT,
+                4,
+                map.clone().into_slot()
+            ));
+            for (slot, item) in others {
+                put(h, *slot, item, 1);
+            }
+            power(h);
+            let world = h.world();
+            let made: Vec<_> = world
+                .query::<(Entity, &ItemEntityStack)>()
+                .iter(world)
+                .map(|(item, stack)| (item, stack.0.clone()))
+                .collect();
+            for (item, _) in &made {
+                world.despawn(*item);
+            }
+            h.tick(10);
+            made.into_iter().map(|(_, stack)| stack).collect::<Vec<_>>()
+        };
+
+        let empty = "minecraft:empty_map";
+        let copies = craft(h, &[(0, empty), (8, empty)]);
+        assert!(copies.iter().all(|copy| shown(copy).unwrap().id == 5));
+        assert_eq!(copies.iter().map(|copy| copy.count).sum::<u8>(), 3);
+        assert_eq!(held(h, AT), []);
+
+        let marked = craft(h, &[(2, "minecraft:compass")]);
+        assert!(shown(&marked[0]).unwrap().players);
+        assert_eq!(held(h, AT), []);
+
+        let paper = [0, 1, 2, 3, 5, 6, 7, 8].map(|slot| (slot, "minecraft:paper"));
+        let mut zoomed = 0;
+        for _ in 0..60 {
+            let made = craft(h, &paper);
+            let [out] = &made[..] else {
+                break;
+            };
+            let id = shown(out).unwrap().id;
+            assert_eq!(h.world().resource::<Maps>().get(id).unwrap().scale, 1);
+            zoomed += 1;
+        }
+        assert!((1..60).contains(&zoomed), "{zoomed}");
+        assert_eq!(h.world().resource::<Maps>().count(), 1 + zoomed);
+        assert_eq!(held(h, AT).len(), 9, "a refused craft uses nothing");
+    });
+}

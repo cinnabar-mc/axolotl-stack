@@ -84,6 +84,10 @@ impl Scene {
         }
     }
 
+    pub(super) fn player(&mut self, name: &str) -> Entity {
+        self.0.player(name, false)
+    }
+
     pub(super) fn world(&mut self) -> &mut World {
         self.0.world()
     }

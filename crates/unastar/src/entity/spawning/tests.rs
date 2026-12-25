@@ -780,11 +780,15 @@ fn in_the_middle(feet: DVec3) -> bool {
     middle(feet.x) && middle(feet.z)
 }
 
-/// With nothing left to the biomes, a swamp hut brings witches one by one, in the
-/// middle of it, and an igloo brings nothing.
+/// With nothing left to the biomes, a swamp hut brings witches and an outpost pillagers,
+/// one by one, in the middle of it, and an igloo brings nothing.
 #[test]
-fn a_swamp_hut_spawns_witches() {
-    for (name, spawns) in [("minecraft:swamp_hut", true), ("minecraft:igloo", false)] {
+fn huts_and_outposts_spawn_their_own() {
+    for (name, kind) in [
+        ("minecraft:swamp_hut", Some("minecraft:witch")),
+        ("minecraft:pillager_outpost", Some("minecraft:pillager")),
+        ("minecraft:igloo", None),
+    ] {
         let (mut server, mut rx) =
             monster_server_seeded(&Terrain::plains(3), MIDNIGHT, Difficulty::Easy, 23);
         let world = server.ecs.world_mut();
@@ -793,9 +797,9 @@ fn a_swamp_hut_spawns_witches() {
         let mut known = std::collections::HashSet::new();
         for _ in 0..3000 {
             tick(&mut server, &mut rx, 1);
-            for (witch, identifier, feet, _) in mobs(&mut server) {
-                if known.insert(witch) {
-                    assert_eq!(identifier, "minecraft:witch");
+            for (mob, identifier, feet, _) in mobs(&mut server) {
+                if known.insert(mob) {
+                    assert_eq!(Some(&*identifier), kind);
                     assert!(in_the_middle(feet), "{feet}");
                 }
             }
@@ -803,7 +807,7 @@ fn a_swamp_hut_spawns_witches() {
                 break;
             }
         }
-        assert_eq!(!known.is_empty(), spawns, "{name}");
+        assert_eq!(!known.is_empty(), kind.is_some(), "{name}");
     }
 }
 

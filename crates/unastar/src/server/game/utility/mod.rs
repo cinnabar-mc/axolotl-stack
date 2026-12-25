@@ -71,7 +71,8 @@ pub(crate) use note_block::play as play_note_block;
 pub(crate) use pot::{dress as dress_pot, shattered};
 pub(crate) use shelf::{is_shelf, powered as shelf_powered, unpowered as shelf_unpowered};
 pub(crate) use vault::{
-    pay as pay_from_vault, rewarded as rewarded_by_vault, show as show_vault, turned as turn_vault,
+    fell_asleep as put_vault_to_sleep, pay as pay_from_vault, rewarded as rewarded_by_vault,
+    show as show_vault,
 };
 
 /// `LevelEvent` of an item put on a campfire (captured) or in a frame.
@@ -101,12 +102,11 @@ pub(crate) fn install(world: &mut World) {
 }
 
 /// Campfires, lecterns, jukeboxes, hives and rotting composters of chunks loaded since
-/// the last tick, and the blocks that became a hive or a campfire in it.
+/// the last tick, and the blocks that became a hive in it.
 #[derive(Resource, Debug, Default)]
 struct Loaded {
     blocks: Vec<IVec3>,
     hives: Vec<IVec3>,
-    campfires: Vec<IVec3>,
 }
 
 /// Whether the block state `state` is a beehive or bee nest.
@@ -117,26 +117,17 @@ fn is_hive(blocks: &BlockRegistry, state: u32) -> bool {
         .any(|hive| (hive.min_state_id..=hive.max_state_id).contains(&state))
 }
 
-/// Whether the block state `state` is a campfire of either kind.
-fn is_campfire(blocks: &BlockRegistry, state: u32) -> bool {
-    [BlockId::CAMPFIRE, BlockId::SOUL_CAMPFIRE]
-        .into_iter()
-        .filter_map(|id| blocks.get(id.0))
-        .any(|fire| (fire.min_state_id..=fire.max_state_id).contains(&state))
-}
-
-/// Whether the block state `state` is a hive, a campfire or a composter that rots.
+/// Whether the block state `state` is a hive or a composter that rots.
 fn waits_without_actor(blocks: &BlockRegistry, state: u32) -> bool {
     is_hive(blocks, state)
-        || is_campfire(blocks, state)
         || blocks
             .get(BlockId::COMPOSTER.0)
             .filter(|block| (block.min_state_id..=block.max_state_id).contains(&state))
             .is_some_and(|block| composter::is_rotting(block, state))
 }
 
-/// Every hive, campfire and rotting composter of `chunk`: the generators leave nests and
-/// campfires without an actor and composters have none, so they are found by their block, in the
+/// Every hive and rotting composter of `chunk`: the generators leave nests without
+/// an actor and composters have none, so they are found by their block, in the
 /// sections whose palette has one.
 fn waiting_of(chunk: &Chunk, blocks: &BlockRegistry, out: &mut Vec<IVec3>) {
     let sections = chunk.block_bounds().step_by(16);
@@ -156,7 +147,7 @@ fn waiting_of(chunk: &Chunk, blocks: &BlockRegistry, out: &mut Vec<IVec3>) {
     }
 }
 
-/// Observer: note a block that became a hive or a campfire.
+/// Observer: note a block that became a hive.
 fn watch_hives(
     changed: On<BlockChanged>,
     blocks: Option<Res<BlockRegistryResource>>,
@@ -171,9 +162,6 @@ fn watch_hives(
     };
     if became(is_hive) {
         loaded.hives.push(change.block_pos);
-    }
-    if became(is_campfire) {
-        loaded.campfires.push(change.block_pos);
     }
 }
 
@@ -194,7 +182,7 @@ fn watch_loaded(
         let state = chunk.inner.get_block(local_x, local_y, local_z);
         let wakes = blocks.0.get_by_runtime_id(state).is_some_and(|block| {
             block.block_id() == BlockId::JUKEBOX
-                || Kind::of(block) == Some(Kind::Lectern)
+                || matches!(Kind::of(block), Some(Kind::Campfire | Kind::Lectern))
                 || is_suspicious(block)
         });
         if wakes {
@@ -724,9 +712,6 @@ pub(crate) fn begin_tick(world: &mut World) {
     for pos in loaded.hives {
         beehive::appeared(world, pos);
     }
-    for pos in loaded.campfires {
-        campfire::appeared(world, pos);
-    }
     for pos in loaded.blocks {
         if super::jukebox::loaded(world, pos) {
             continue;
@@ -745,7 +730,6 @@ pub(crate) fn begin_tick(world: &mut World) {
             Due::LecternOff => lectern::end_pulse(world, pos),
         }
     }
-    campfire::crackle(world);
     lectern::turn_pages(world);
     frame::turn_items(world);
     beehive::tick(world);

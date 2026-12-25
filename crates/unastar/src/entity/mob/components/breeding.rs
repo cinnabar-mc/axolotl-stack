@@ -110,6 +110,9 @@ pub struct OffspringConfig {
     /// `mutation_factor.extra_variant`: the same for the mark variant. Without
     /// it a baby inherits no marks (the mooshroom's say what it was fed).
     pub mark_mutation: Option<f32>,
+    /// `deny_parents_variant`: how often the baby of two of one variant gets
+    /// another one, and the first and last there are.
+    pub denied: Option<(f32, i32, i32)>,
     /// With `mutation_strategy` `random`, a mutated baby's variant and mark
     /// variant are any of these, `[first, last)`; else the baby's own birth
     /// event decides.
@@ -171,6 +174,10 @@ pub fn register_component_kinds(
                 .mutation_factor
                 .as_ref()
                 .and_then(|factor| factor.extra_variant),
+            denied: b
+                .deny_parents_variant
+                .as_ref()
+                .map(|denied| (denied.chance, denied.min_variant, denied.max_variant)),
             random_variants: (b.mutation_strategy == MutationStrategy::Random).then(|| {
                 [
                     interval(&b.random_variant_mutation_interval),

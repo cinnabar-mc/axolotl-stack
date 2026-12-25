@@ -661,6 +661,11 @@ fn ignite(world: &mut World, ctx: &Use) -> bool {
         }
     };
     crate::server::game::blocks::set_block_batched(world, pos, state);
+    if pos != ctx.clicked
+        && let Some(mut portals) = world.get_resource_mut::<crate::dimension::portal::PortalWork>()
+    {
+        portals.lit_by(pos, ctx.player);
+    }
     let heard = if pos == ctx.clicked {
         GameEvent::BlockChange
     } else {

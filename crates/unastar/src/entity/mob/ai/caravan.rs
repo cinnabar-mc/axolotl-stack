@@ -17,11 +17,13 @@
 
 use bevy_ecs::prelude::*;
 use glam::DVec3;
+use jolyne::valentine::types::EnumsActorEvent;
 
 use super::goals::{Goal, GoalContext};
 use super::targeting::Candidate;
 use crate::entity::goal_selector::{GoalKind, GoalSpec};
 use crate::entity::mob::MobKind;
+use crate::entity::mob::combat::send_actor_event;
 use crate::entity::mob::components::{FollowCaravanGoal, SelfEvent};
 use crate::entity::mob::events::MobFacts;
 use crate::entity::mob::interaction::fire_self_event;
@@ -36,6 +38,8 @@ const SEARCH_TICKS: u64 = 10;
 const GAP: f64 = 2.0;
 /// Blocks behind at which it has lost the caravan.
 const LOST: f64 = 26.0;
+/// The most of a row that is counted: a bound on the walk along it.
+const LONGEST: usize = 64;
 
 /// The mob this one walks behind.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
@@ -199,6 +203,19 @@ impl GoalContext<'_> {
     }
 }
 
+/// Tells whoever sees the first of the row `joined` belongs to how long it is now, as
+/// BDS 1.26.51 does for each llama that joins (2 to 10).
+fn grew(world: &World, joined: Entity) {
+    let next = |mob| world.get::<CaravanHead>(mob).map(|head| head.0);
+    let ahead: Vec<Entity> = std::iter::successors(Some(joined), |mob| next(*mob))
+        .take(LONGEST)
+        .collect();
+    let first = ahead.last().copied().unwrap_or(joined);
+    // Whoever is ahead, and the one that joined.
+    let length = ahead.len() as i32 + 1;
+    send_actor_event(world, first, EnumsActorEvent::CaravanUpdated, length);
+}
+
 /// `mob` joins or leaves a caravan.
 pub(super) fn finish(world: &mut World, mob: Entity, work: CaravanWork) {
     let event = match work {
@@ -211,6 +228,7 @@ pub(super) fn finish(world: &mut World, mob: Entity, work: CaravanWork) {
                 return;
             }
             world.entity_mut(mob).insert((CaravanHead(head), InCaravan));
+            grew(world, head);
             JOIN
         }
         CaravanWork::Leave => {

@@ -8,19 +8,27 @@ use zuri_nbt::{NBTTag, tag};
 use super::load::{ActorDecodeError, RestoreError, restore_mob};
 use super::save::{encode_mob, list};
 use crate::entity::mob::MobKind;
+use crate::entity::mob::leash::knot::{self, LeashKnot};
+use crate::entity::painting::{self, Painting};
 use crate::item::nbt::DiskNbt;
 
 /// What ties a record to other actors of the world it was saved in: the one
 /// that holds its lead, and its riders.
 const TIES: [&str; 2] = ["LeasherID", "LinksTag"];
 
-/// The record of `actor`, a mob, a dropped item, an orb or a falling block, without
+/// The record of `actor`, a mob, a dropped item, an orb, a falling block, a painting or
+/// a leash knot, without
 /// what ties it to other actors.
 pub(crate) fn copy_record(world: &World, actor: Entity) -> Option<tag::Compound> {
-    if world.get::<MobKind>(actor).is_none() {
+    let bytes = if world.get::<LeashKnot>(actor).is_some() {
+        knot::encode(world, actor, 0)
+    } else if world.get::<Painting>(actor).is_some() {
+        painting::encode(world, actor, 0)
+    } else if world.get::<MobKind>(actor).is_some() {
+        encode_mob(world, actor, 0)
+    } else {
         return super::loose::copy(world, actor);
-    }
-    let bytes = encode_mob(world, actor, 0);
+    };
     let Ok(NBTTag::Compound(mut record)) = NBTTag::read(&mut &bytes[..], DiskNbt) else {
         return None;
     };
@@ -44,6 +52,18 @@ pub(crate) fn spawn_copy(
         },
         _ => tag::Float(0.0),
     };
+    let is_painting = matches!(
+        record.0.get("identifier"),
+        Some(NBTTag::String(name)) if name.0 == painting::IDENTIFIER
+    );
+    if is_painting {
+        // It looks along its yaw, by a number of its own.
+        let direction = ((yaw / 90.0).round() as i32).rem_euclid(4) as u8;
+        for name in ["Dir", "Direction"] {
+            let direction = NBTTag::Byte(tag::Byte(direction));
+            record.0.insert(name.into(), direction);
+        }
+    }
     let unique_id = super::fresh_unique_id(world);
     record
         .0

@@ -15,12 +15,18 @@
 //! `maxCommandChainLength` steps, and a block is reached once a tick at most,
 //! so a chain that bites its own tail ends.
 //!
+//! **In its chunk's turn** ([`crate::server::game::chunk_work`]), after the random ticks
+//! and before everything that waits there, as BDS 1.26.51 runs repeating blocks
+//! (`measured/technical/order.json`: a block sees what the chunks before its own did in
+//! the tick, and what scheduled ticks did in its own a tick later). A block whose chunk
+//! does not tick runs once it does. The chain goes on at once, whatever chunk it leads to.
+//!
 //! At most [`MAX_STARTS`] blocks start in a tick; the others wait for the next.
 //!
 //! What the delays mean and that a failed condition passes the chain on follow
-//! minecraft.wiki ("Command Block"). The order of the blocks due in a tick (by
-//! position) and the place a command runs from (the block's centre) are ours:
-//! BDS was not measured.
+//! minecraft.wiki ("Command Block"). That impulse and chain blocks run where repeating
+//! ones do, the order of the blocks due in a chunk and tick (by position) and the place
+//! a command runs from (the block's centre) are ours: BDS was not measured.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -34,6 +40,7 @@ use crate::command::{CommandSource, SourceKind, execute, tell_operators};
 use crate::ecs::resources::TickCounter;
 use crate::registry::block::StateValue;
 use crate::server::game::block_update::support::Face;
+use crate::server::game::chunk_work::{Column, column_of};
 use crate::server::game::types::BlockRegistryResource;
 use crate::server::game::{block_actors, block_update, blocks, commands};
 use crate::world::block_entity::BlockEntity;
@@ -41,9 +48,10 @@ use crate::world::rules::GameRules;
 
 /// Ticks between two looks for blocks whose chunk is gone.
 const EVICT_TICKS: u64 = 200;
-/// Ticks in which the circuit has surely looked at a changed block: it works
-/// every other tick.
-pub(super) const CIRCUIT_TICKS: u64 = 2;
+/// Ticks in which the circuit has surely said whether a changed block has power: it
+/// decides at the end of every other tick, and says so in the next, after the block's
+/// turn.
+pub(super) const CIRCUIT_TICKS: u64 = 3;
 /// The most blocks that start in one tick; the rest go first in the next. Ours,
 /// as many as the commands a function may run (`functionCommandLimit`).
 pub(super) const MAX_STARTS: usize = 10_000;
@@ -56,36 +64,51 @@ const MAX_OUTPUT_PARAMS: usize = 16;
 /// Every change is written to the chunk at once ([`save`]).
 #[derive(Resource, Debug, Default)]
 pub(crate) struct CommandBlocks {
-    /// The last tick [`tick`] ran.
+    /// The last tick that began.
     now: u64,
+    /// It is not over: what is asked for counts from it.
+    running: bool,
+    /// The chain blocks and the starts that are left in it.
+    steps: u32,
+    starts: usize,
     live: HashMap<IVec3, CommandBlock>,
-    due: BTreeMap<u64, BTreeSet<[i32; 3]>>,
+    /// By chunk, then by tick.
+    due: HashMap<Column, BTreeMap<u64, BTreeSet<[i32; 3]>>>,
     /// The tick each waiting block is due in: one at most.
     waiting: HashMap<IVec3, u64>,
 }
 
 impl CommandBlocks {
-    /// Run the block at `pos` `after` ticks from the next [`tick`] on, unless
-    /// it waits already.
+    /// Run the block at `pos` `after` ticks from the running tick on, or from the next
+    /// one between two, unless it waits already. In a chunk that had its turn it runs
+    /// in the next at the earliest.
     fn schedule(&mut self, pos: IVec3, after: u64) {
         if self.waiting.contains_key(&pos) {
             return;
         }
-        let due = self.now.saturating_add(1).saturating_add(after);
+        let from = self.now.saturating_add(u64::from(!self.running));
+        let due = from.saturating_add(after);
         self.waiting.insert(pos, due);
-        self.due.entry(due).or_default().insert(pos.to_array());
+        let chunk = self.due.entry(column_of(pos)).or_default();
+        chunk.entry(due).or_default().insert(pos.to_array());
     }
 
     fn cancel(&mut self, pos: IVec3) {
         let Some(due) = self.waiting.remove(&pos) else {
             return;
         };
-        let empty = self.due.get_mut(&due).is_some_and(|positions| {
+        let column = column_of(pos);
+        let Some(chunk) = self.due.get_mut(&column) else {
+            return;
+        };
+        if let Some(positions) = chunk.get_mut(&due) {
             positions.remove(&pos.to_array());
-            positions.is_empty()
-        });
-        if empty {
-            self.due.remove(&due);
+            if positions.is_empty() {
+                chunk.remove(&due);
+            }
+        }
+        if chunk.is_empty() {
+            self.due.remove(&column);
         }
     }
 
@@ -113,12 +136,23 @@ impl CommandBlocks {
         }
     }
 
-    /// Takes the blocks due by now, in the order of their ticks, `most` of
-    /// them; the others stay due.
-    fn take_due(&mut self, most: usize) -> Vec<IVec3> {
+    /// Tick `now` + 1 begins, in which chains have `steps`.
+    fn begin(&mut self, steps: u32) {
+        self.now += 1;
+        self.running = true;
+        self.steps = steps;
+        self.starts = MAX_STARTS;
+    }
+
+    /// Takes the blocks of `chunk` due by now, in the order of their ticks, as many as
+    /// may still start; the others stay due.
+    fn take_due(&mut self, chunk: Column) -> Vec<IVec3> {
         let mut out = Vec::new();
-        while out.len() < most
-            && let Some(mut tick) = self.due.first_entry()
+        let Some(ticks) = self.due.get_mut(&chunk) else {
+            return out;
+        };
+        while out.len() < self.starts
+            && let Some(mut tick) = ticks.first_entry()
             && *tick.key() <= self.now
         {
             if let Some(pos) = tick.get_mut().pop_first() {
@@ -128,6 +162,10 @@ impl CommandBlocks {
                 tick.remove();
             }
         }
+        if ticks.is_empty() {
+            self.due.remove(&chunk);
+        }
+        self.starts -= out.len();
         for pos in &out {
             self.waiting.remove(pos);
         }
@@ -354,27 +392,44 @@ pub(super) fn powered(world: &mut World, pos: IVec3, on: bool) {
     save(world, pos, state);
 }
 
-/// Runs the blocks due this tick. While `commandBlocksEnabled` is off they
-/// wait.
-pub(super) fn tick(world: &mut World) {
-    let mut known = world.resource_mut::<CommandBlocks>();
-    known.now += 1;
+/// A tick begins, before the first chunk's turn.
+pub(super) fn begin(world: &mut World) {
+    let steps = world
+        .get_resource::<GameRules>()
+        .map_or(0, GameRules::max_command_chain_length);
+    let Some(mut known) = world.get_resource_mut::<CommandBlocks>() else {
+        return;
+    };
+    known.begin(steps);
     if known.now.is_multiple_of(EVICT_TICKS) {
         evict_unloaded(world);
     }
-    if !enabled(world) {
+}
+
+/// Runs the blocks of `chunk` due this tick. While `commandBlocksEnabled` is off they
+/// wait.
+///
+/// A command may do anything a tick has to stand: change or replace the blocks that are
+/// still to run, move, kill or kick players, let a chunk go. Every block is looked for
+/// again when its turn comes.
+pub(super) fn tick_chunk(world: &mut World, chunk: Column) {
+    let waits = world
+        .get_resource::<CommandBlocks>()
+        .is_some_and(|known| known.due.contains_key(&chunk));
+    if !waits || !enabled(world) {
         return;
     }
-    let due = world.resource_mut::<CommandBlocks>().take_due(MAX_STARTS);
-    if due.is_empty() {
-        return;
-    }
-    let mut steps = world
-        .get_resource::<GameRules>()
-        .map_or(0, GameRules::max_command_chain_length);
+    let due = world.resource_mut::<CommandBlocks>().take_due(chunk);
     for pos in due {
+        let mut steps = world.resource::<CommandBlocks>().steps;
         run_from(world, pos, &mut steps);
+        world.resource_mut::<CommandBlocks>().steps = steps;
     }
+}
+
+/// The tick is over: what is asked for from here on counts from the next.
+pub(super) fn end(world: &mut World) {
+    world.resource_mut::<CommandBlocks>().running = false;
 }
 
 fn evict_unloaded(world: &mut World) {
@@ -404,7 +459,7 @@ fn run_from(world: &mut World, head: IVec3, steps: &mut u32) {
         let Some(period) = period.map(CommandBlock::period) else {
             return;
         };
-        known.schedule(head, period - 1);
+        known.schedule(head, period);
     }
     if !known.reach(head) {
         return;
@@ -430,7 +485,7 @@ fn run_from(world: &mut World, head: IVec3, steps: &mut u32) {
             return;
         };
         if active && delay > 0 {
-            known.schedule(at, delay - 1);
+            known.schedule(at, delay);
             return;
         }
         next = at + arrow(world, state);
@@ -507,15 +562,24 @@ mod tests {
         for x in 0..5 {
             blocks.schedule(at(x), 0);
         }
-        blocks.schedule(at(-1), 1);
-        blocks.now = 1;
-        assert_eq!(blocks.take_due(3), [at(0), at(1), at(2)]);
+        blocks.schedule(at(5), 1);
+        let (chunk, next) = ((0, 0), (1, 0));
+        blocks.schedule(at(16), 0);
+        let begin = |blocks: &mut CommandBlocks| {
+            blocks.begin(0);
+            blocks.starts = 3;
+        };
+        begin(&mut blocks);
+        assert_eq!(blocks.take_due(chunk), [at(0), at(1), at(2)]);
+        // Nothing is left for another chunk in this tick.
+        assert!(blocks.take_due(next).is_empty());
         // Repeating ones come after what still waits.
-        blocks.schedule(at(0), 0);
-        blocks.now = 2;
-        assert_eq!(blocks.take_due(3), [at(3), at(4), at(-1)]);
-        assert_eq!(blocks.take_due(3), [at(0)]);
-        assert!(blocks.take_due(3).is_empty());
+        blocks.schedule(at(0), 1);
+        begin(&mut blocks);
+        assert_eq!(blocks.take_due(chunk), [at(3), at(4), at(0)]);
+        begin(&mut blocks);
+        assert_eq!(blocks.take_due(chunk), [at(5)]);
+        assert_eq!(blocks.take_due(next), [at(16)]);
         assert!(blocks.due.is_empty() && blocks.waiting.is_empty());
     }
 }

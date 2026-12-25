@@ -24,6 +24,7 @@ use rand::Rng;
 use unastar_data::actor_identifiers::ActorType;
 
 use super::blocks::set_block;
+use super::vibration::{GameEvent, at_block, to_block};
 use crate::entity::EntityRandom;
 use crate::entity::components::{GameMode, Health, OnGround, Player, PlayerState, Position};
 use crate::entity::mob::ai::shore::{EggWork, clutch_at, takes_egg};
@@ -74,6 +75,28 @@ fn play(world: &mut World, pos: IVec3, sound: &str) {
     play_level_sound(world, None, centre, sound, -1);
 }
 
+/// A player set down what is at `pos`: turtle eggs on sand glitter, at the corner of
+/// their block (BDS 1.26.51, `holders`).
+pub(super) fn placed(world: &World, pos: IVec3) {
+    const GLITTER: i32 = 2034;
+    let Some(state) = world.block_at(pos).filter(|_| clutch_at(world, pos)) else {
+        return;
+    };
+    let on_sand = world
+        .block_at(pos - IVec3::Y)
+        .and_then(|below| world.registry().get_by_runtime_id(below))
+        .is_some_and(|block| {
+            matches!(
+                block.string_id.as_str(),
+                "minecraft:sand" | "minecraft:red_sand" | "minecraft:suspicious_sand"
+            )
+        });
+    if on_sand {
+        let data = super::types::block_network_ids(world).to_wire(state) as i32;
+        crate::entity::mob::net::sound::level_event(world, pos.as_dvec3(), GLITTER, data);
+    }
+}
+
 /// The random tick of the turtle eggs or frog spawn `state` at `pos`.
 pub(super) fn random_tick(world: &mut World, pos: IVec3, state: u32, rng: &mut impl Rng) {
     if world.registry().is(state, BlockId::FROG_SPAWN) {
@@ -101,6 +124,7 @@ pub(super) fn random_tick(world: &mut World, pos: IVec3, state: u32, rng: &mut i
     };
     if let Some(cracked) = with(world, state, CRACKS, next) {
         set_block(world, pos, cracked, false);
+        at_block(world, pos, GameEvent::BlockChange, None);
         play(world, pos, "block.turtle_egg.crack");
     }
 }
@@ -122,6 +146,7 @@ fn on_sand(world: &World, pos: IVec3) -> bool {
 
 fn hatch_clutch(world: &mut World, pos: IVec3, eggs: usize, rng: &mut impl Rng) {
     set_block(world, pos, *AIR, false);
+    at_block(world, pos, GameEvent::BlockDestroy, None);
     play(world, pos, "block.turtle_egg.hatch");
     for k in 0..eggs {
         let offset = DVec3::new(0.3 + k as f64 * 0.2, 0.0, 0.3);
@@ -154,6 +179,7 @@ pub(crate) fn finish(world: &mut World, mob: Entity, work: EggWork) {
             // Another zombie may have been faster.
             if clutch_at(world, pos) {
                 set_block(world, pos, *AIR, false);
+                at_block(world, pos, GameEvent::BlockDestroy, Some(mob));
                 play(world, pos, "block.turtle_egg.break");
             }
         }
@@ -179,6 +205,7 @@ fn lay(world: &mut World, mob: Entity, on: IVec3) {
     }
     let nest = on + IVec3::Y;
     set_block(world, nest, egg, false);
+    to_block(world, nest, egg, GameEvent::BlockPlace, Some(mob));
     if let Some(sound) = &goal.sound {
         play(world, nest, sound);
     }

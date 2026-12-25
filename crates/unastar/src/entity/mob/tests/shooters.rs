@@ -620,6 +620,67 @@ fn wither_skulls_wither_by_difficulty() {
     }
 }
 
+/// `explode`: the blue skull's `max_resistance` of 4 lets it break obsidian, which
+/// the black one leaves.
+#[test]
+fn a_blue_wither_skull_breaks_obsidian() {
+    for (skull, breaks) in WITHER_SKULLS.into_iter().zip([false, true]) {
+        let mut a = quiet(15, Difficulty::Normal, GameMode::Creative);
+        let shooter = dummy(&mut a, COW, GROUND);
+        let wall: Vec<IVec3> = (-1..=1)
+            .flat_map(|z| (64..=66).map(move |y| IVec3::new(5, y, z)))
+            .collect();
+        for &pos in &wall {
+            a.set_block(pos, "minecraft:obsidian");
+        }
+        let from = GROUND + DVec3::new(2.0, 1.4, 0.0);
+        let ball = shot(&mut a, skull, shooter, from, DVec3::X * 1.2);
+        land(&mut a, ball);
+        let obsidian = Some(block("minecraft:obsidian"));
+        let left = wall
+            .iter()
+            .filter(|pos| a.world().block_at(**pos) == obsidian)
+            .count();
+        assert_eq!(left < wall.len(), breaks, "{skull}: {left} left");
+    }
+}
+
+/// `pushable`: a projectile that touches a mob or a player, and does not hit it, is
+/// not pushed off its way. BDS 1.26.51's throws begin inside their thrower and go
+/// straight (`bds-throwables.jsonl`).
+#[test]
+fn nobody_pushes_a_projectile() {
+    for actor in [
+        "minecraft:arrow",
+        "minecraft:dragon_fireball",
+        "minecraft:egg",
+        "minecraft:ender_pearl",
+        "minecraft:fireball",
+        "minecraft:fireworks_rocket",
+        "minecraft:lingering_potion",
+        "minecraft:llama_spit",
+        "minecraft:small_fireball",
+        "minecraft:snowball",
+        "minecraft:splash_potion",
+        "minecraft:thrown_trident",
+        "minecraft:wither_skull",
+        "minecraft:wither_skull_dangerous",
+        "minecraft:xp_bottle",
+    ] {
+        let mut a = quiet(16, Difficulty::Normal, GameMode::Creative);
+        let shooter = dummy(&mut a, COW, GROUND);
+        // Inside the cow that shot it, off its middle.
+        let from = GROUND + DVec3::new(0.2, 0.5, 0.2);
+        let flying = shot(&mut a, actor, shooter, from, DVec3::X * 0.05);
+        for _ in 0..3 {
+            a.ticks(1);
+            let velocity = a.world().get::<Velocity>(flying).expect(actor).0;
+            assert!(velocity.z.abs() < 1.0e-9, "{actor}: {velocity}");
+            assert!((0.0..0.2).contains(&velocity.x), "{actor}: {velocity}");
+        }
+    }
+}
+
 /// `reflect_on_hurt`: a player's attack packet sends a fireball back where
 /// the player looks. It then belongs to the player: it kills the ghast that
 /// shot it, for the player's music disc and experience.

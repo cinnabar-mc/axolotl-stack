@@ -58,9 +58,29 @@ fn a_pot_holds_one_kind_and_drops_it() {
     let mut arena = Arena::with("minecraft:decorated_pot");
     arena.hold("minecraft:stone", 2);
     arena.click(AT, TOP);
+    // What BDS sends as a pot takes its first item: the pitch of a pot with one of 64,
+    // and dust over its middle.
+    let packets = arena.0.drain();
+    let heard = sounds(&packets, "block.decorated_pot.insert");
+    assert_eq!(heard.len(), 1);
+    let plume = packets.iter().find_map(|packet| match packet {
+        McpePacketData::LevelEventGenericPacket(event) => Some(event.event_id),
+        McpePacketData::LevelSoundEventPacket(sound)
+            if sound.sound_event == "block.decorated_pot.insert" =>
+        {
+            assert_eq!(sound.data, 707);
+            let at = &sound.position;
+            assert_eq!(
+                DVec3::new(at.x.into(), at.y.into(), at.z.into()),
+                AT.as_dvec3()
+            );
+            None
+        }
+        _ => None,
+    });
+    assert_eq!(plume, Some(2040));
     assert_eq!(arena.held().unwrap().count, 1);
     assert_eq!(arena.signal(AT), Some(1));
-    arena.0.drain();
     arena.hold("minecraft:diamond", 1);
     arena.click(AT, TOP);
     let packets = arena.0.drain();
@@ -70,6 +90,31 @@ fn a_pot_holds_one_kind_and_drops_it() {
     arena.break_block(AT);
     let expected = ["decorated_pot", "stone"].map(|item| (format!("minecraft:{item}"), 1));
     assert_eq!(arena.dropped_names(), expected);
+}
+
+/// A survival player that clicks with a block that rules who builds is told so in red, as
+/// BDS tells it, and the block stays in its hand.
+#[test]
+fn a_block_for_world_builders_is_refused_with_a_word() {
+    use jolyne::valentine::types::TextPacketBody;
+    for (block, line) in [
+        ("minecraft:border_block", true),
+        ("minecraft:deny", true),
+        ("minecraft:command_block", false),
+    ] {
+        let mut arena = Arena::with(AIR);
+        arena.hold(block, 1);
+        arena.0.drain();
+        arena.click(AT - IVec3::Y, TOP);
+        assert_eq!(arena.block(AT), AIR);
+        assert_eq!(arena.held().unwrap().count, 1);
+        let told = arena.0.drain().into_iter().filter(|packet| {
+            matches!(packet, McpePacketData::TextPacket(text)
+                if matches!(&text.body, TextPacketBody::MessageOnly(only)
+                    if *only.message == *"{\"rawtext\":[{\"text\":\"\u{a7}c\"},{\"translate\":\"item.worldbuilder.block.failed\"}]}"))
+        });
+        assert_eq!(told.count(), usize::from(line), "{block}");
+    }
 }
 
 /// A pot keeps its sherds in the world; a pickaxe gives them back, and one that a

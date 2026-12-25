@@ -6,7 +6,9 @@
 //! too little. The villager walks up to it and throws half the stack; an item
 //! with `craft_into` (a farmer's wheat) is baked first. The items leave the
 //! stack before they are thrown, so nothing is ever there twice, and the
-//! thrower leaves them to others for a while.
+//! thrower leaves them to others for a while. A child gets nothing: BDS 1.26.51's
+//! parents kept nine loaves each beside one with none
+//! (`measured/technical/village_children.json`).
 //!
 //! Provisional: half the stack and three wheat a loaf are the Minecraft Wiki's
 //! and the recipe's; how often a villager looks for someone, and how long it
@@ -25,6 +27,7 @@ use crate::entity::mob::constants::{LOOK_AT_PLAYER_HEAD_TURN, MOB_EYE_HEIGHT_RAT
 use crate::entity::mob::events::MobFacts;
 use crate::entity::mob::gear::inventory::MobInventory;
 use crate::entity::mob::state::Dead;
+use crate::entity::mob::village::is_child;
 use crate::item::ItemStack;
 use crate::server::game::world_stack;
 
@@ -114,6 +117,7 @@ impl GoalContext<'_> {
             .nearby
             .mobs_in(reach)
             .filter(|other| other.entity != self.entity && !other.dead)
+            .filter(|other| !is_child(self.world, other.entity))
             .filter(|other| {
                 let facts = MobFacts {
                     world: self.world,

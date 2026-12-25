@@ -28,6 +28,7 @@ mod conservation;
 pub(crate) mod containers;
 mod content;
 pub(crate) mod copper;
+mod crackle;
 pub(crate) mod creaking_heart;
 pub(crate) mod current_structure;
 mod dragon_egg;
@@ -950,6 +951,7 @@ impl GameServer {
                 crate::entity::projectile::cloud::tick_clouds,
                 crate::entity::projectile::firework::tick_rockets,
                 crate::entity::projectile::eye::tick_eyes,
+                crate::entity::projectile::ominous::tick_item_spawners,
             )
                 .chain()
                 .in_set(PhysicsSet)
@@ -1066,6 +1068,7 @@ impl GameServer {
                 utility::begin_tick,
                 chunk_work::tick_chunks,
                 nature::lift_by_geysers,
+                crackle::crackle,
             )
                 .chain()
                 .after(PacketApplySet)
@@ -1144,7 +1147,11 @@ impl GameServer {
         // the sculk blocks change (exclusive: edits chunks), before the
         // circuit sees what the sensors power.
         ecs.schedule_mut().add_systems(
-            (vibration::emit_movement, vibration::tick)
+            (
+                vibration::emit_movement,
+                vibration::emit_worn,
+                vibration::tick,
+            )
                 .chain()
                 .in_set(EntityLogicSet)
                 .after(utility::end_tick)
@@ -1156,6 +1163,13 @@ impl GameServer {
                 .in_set(EntityLogicSet)
                 .after(containers::end_tick)
                 .before(tick_block_breaking),
+        );
+        // Structures that waited for their chunks or are animated (exclusive).
+        ecs.schedule_mut().add_systems(
+            crate::command::exec::structure::tick_builds
+                .in_set(EntityLogicSet)
+                .after(containers::end_tick)
+                .before(block_update::stepped::step_on_blocks),
         );
         // What follows a finished search of the world (exclusive).
         ecs.schedule_mut().add_systems(
@@ -1176,7 +1190,8 @@ impl GameServer {
                 redstone::decide,
                 crate::entity::mob::armor_stand::tick,
                 redstone::push_actors,
-                // Stored commands, after the circuit that sets them off.
+                // Structure blocks, after the circuit that sets them off, and minecarts
+                // with commands. Command blocks run in the turn of their chunk.
                 operator_blocks::tick,
             )
                 .chain()
@@ -1218,9 +1233,13 @@ impl GameServer {
                 .after(despawn_dead)
                 .before(tick_block_breaking),
         );
-        // Evocation fangs bite, then sink away.
+        // Evocation fangs bite, then sink away; ghosts rise out of the world.
         ecs.schedule_mut().add_systems(
-            crate::entity::evocation_fang::tick_fangs
+            (
+                crate::entity::evocation_fang::tick_fangs,
+                crate::entity::guardian_ghost::tick_ghosts,
+            )
+                .chain()
                 .in_set(EntityLogicSet)
                 .after(crate::entity::mob::combat::death::tick_dying)
                 .before(tick_block_breaking),
@@ -1390,6 +1409,7 @@ impl GameServer {
                 crate::entity::mob::life::suspicion::tick_suspicion,
                 crate::entity::mob::life::teleport::tick_random_teleports,
                 crate::entity::mob::life::pets::refresh_owners,
+                crate::entity::mob::ai::spell::find_summoners,
             )
                 .chain()
                 .in_set(EntityLogicSet)
@@ -1430,6 +1450,11 @@ impl GameServer {
             crate::entity::spawning::wanderer::send_traders
                 .in_set(EntityLogicSet)
                 .after(crate::entity::spawning::insomnia::spawn_phantoms),
+        );
+        ecs.schedule_mut().add_systems(
+            crate::entity::mob::net::flair::glitter
+                .in_set(EntityLogicSet)
+                .after(crate::entity::spawning::natural_spawning),
         );
         ecs.schedule_mut().add_systems(
             crate::entity::spawning::spawner::tick_spawners

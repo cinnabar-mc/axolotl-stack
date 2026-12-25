@@ -606,6 +606,15 @@ impl FilterContext for MobFacts<'_> {
                 {
                     return Some(Fact::Matches(true));
                 }
+                // What a wolf has on its body is armour too.
+                if domain == "armor"
+                    && self
+                        .world
+                        .get::<super::gear::body::BodyGear>(entity)
+                        .is_some_and(|gear| want.matches(gear.0.item_id(), gear.0.damage))
+                {
+                    return Some(Fact::Matches(true));
+                }
                 let slots = super::gear::domain_slots(domain)?;
                 Fact::Matches(super::gear::has_equipment(self.world, entity, slots, &want))
             }

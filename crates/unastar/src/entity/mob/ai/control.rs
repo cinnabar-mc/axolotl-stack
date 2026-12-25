@@ -10,11 +10,11 @@
 use glam::DVec3;
 
 use crate::entity::mob::constants::{
-    FLY_END_REACH, JUMP_COOLDOWN_TICKS, LIQUID_JUMP_IMPULSE, LOOK_IDLE_HEAD_TURN,
-    MOB_AIR_ACCELERATION, MOVE_ARRIVAL_FLOOR, MOVE_ARRIVE_DIST_SQ, MOVE_ARRIVE_HEIGHT,
-    MOVE_DESCEND_CAP, MOVE_INPUT_DECAY, MOVE_JUMP_HEIGHT_IN_WATER, MOVE_SPEED_RAMP,
-    NORMAL_GROUND_FRICTION, PATH_STUCK_CHECK_TICKS, PATH_STUCK_DISTANCE_FACTOR,
-    PATH_WAYPOINT_REACH,
+    FLY_END_REACH, JUMP_COOLDOWN_TICKS, LIQUID_JUMP_IMPULSE, LOOK_AIM_DROP, LOOK_ENTITY_PITCH_TURN,
+    LOOK_IDLE_HEAD_TURN, LOOK_IDLE_PITCH_TURN, LOOK_PITCH_TURN, MOB_AIR_ACCELERATION,
+    MOVE_ARRIVAL_FLOOR, MOVE_ARRIVE_DIST_SQ, MOVE_ARRIVE_HEIGHT, MOVE_DESCEND_CAP,
+    MOVE_INPUT_DECAY, MOVE_JUMP_HEIGHT_IN_WATER, MOVE_SPEED_RAMP, NORMAL_GROUND_FRICTION,
+    PATH_STUCK_CHECK_TICKS, PATH_STUCK_DISTANCE_FACTOR, PATH_WAYPOINT_REACH,
 };
 use crate::entity::navigation::{WalkMovement, WalkNavigation, WalkWaypoint};
 use crate::registry::block::LiquidKind;
@@ -233,30 +233,49 @@ impl MoveControl {
 /// without one the head turns back toward the body.
 #[derive(Debug, Default)]
 pub struct LookControl {
-    target: Option<(DVec3, f32)>,
+    /// The point, and how fast the yaw and the pitch turn to it.
+    target: Option<(DVec3, f32, f32)>,
 }
 
 impl LookControl {
     pub fn look_at(&mut self, point: DVec3, yaw_speed: f32) {
-        self.target = Some((point, yaw_speed));
+        self.target = Some((point, yaw_speed, LOOK_PITCH_TURN));
+    }
+
+    /// [`look_at`](Self::look_at) as `behavior.look_at_entity` does, which nods
+    /// more slowly.
+    pub fn glance_at(&mut self, point: DVec3, yaw_speed: f32) {
+        self.target = Some((point, yaw_speed, LOOK_ENTITY_PITCH_TURN));
     }
 
     /// Take the point a goal looked at this tick (the float control turns the
     /// whole mob to it).
     pub fn take_point(&mut self) -> Option<DVec3> {
-        self.target.take().map(|(point, _)| point)
+        self.target.take().map(|(point, ..)| point)
     }
 
-    pub fn tick(&mut self, eye: DVec3, body_yaw: f32, head_yaw: &mut f32) {
-        match self.target.take() {
-            Some((point, speed)) => {
-                let delta = point - eye;
-                if delta.x * delta.x + delta.z * delta.z > 1.0e-7 {
-                    *head_yaw = rotate_towards(*head_yaw, yaw_toward(delta), speed);
-                }
-            }
-            None => *head_yaw = rotate_towards(*head_yaw, body_yaw, LOOK_IDLE_HEAD_TURN),
+    /// Turn the head of a mob with its feet at `feet` and its eyes `eyes` over
+    /// them, whose pitch was `pitch`; its new pitch.
+    pub fn tick(
+        &mut self,
+        feet: DVec3,
+        eyes: f64,
+        body_yaw: f32,
+        head_yaw: &mut f32,
+        pitch: f32,
+    ) -> f32 {
+        let Some((point, speed, nod)) = self.target.take() else {
+            *head_yaw = rotate_towards(*head_yaw, body_yaw, LOOK_IDLE_HEAD_TURN);
+            return rotate_towards(pitch, 0.0, LOOK_IDLE_PITCH_TURN);
+        };
+        let delta = point - feet;
+        let across = delta.x.hypot(delta.z);
+        if across * across > 1.0e-7 {
+            *head_yaw = rotate_towards(*head_yaw, yaw_toward(delta), speed);
         }
+        let down = eyes + LOOK_AIM_DROP - delta.y;
+        let wanted = down.atan2(across).to_degrees() as f32;
+        rotate_towards(pitch, wanted, nod)
     }
 }
 

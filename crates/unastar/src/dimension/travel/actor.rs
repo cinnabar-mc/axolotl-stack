@@ -236,7 +236,7 @@ impl Kind {
     fn id(&self) -> Option<i64> {
         match self {
             Self::Mob { id, .. } => Some(*id),
-            Self::Item { .. } | Self::Orb { .. } => None,
+            Self::Item { .. } | Self::Orb { .. } | Self::Falling(_) => None,
         }
     }
 }

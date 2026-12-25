@@ -33,10 +33,11 @@ use unastar_data::actor_components::body::{
     EffectDuration, ParticleType, SpawnAoECloudSubcomponentDefinition,
 };
 use unastar_data::actor_identifiers::ActorType;
+use zuri_nbt::{NBTTag, tag};
 
 use super::config::ProjectileError;
 use super::potion::{may_give, splash_colour};
-use super::{ProjectileFlight, ProjectilePotion};
+use super::{OwnerKind, ProjectileFlight, ProjectilePotion, own};
 use crate::ecs::resources::TickCounter;
 use crate::entity::PLAYER_EYE_HEIGHT;
 use crate::entity::components::{
@@ -52,6 +53,7 @@ use crate::entity::mob::net::sound::{level_event, play_level_sound};
 use crate::entity::mob::state::Dead;
 use crate::entity::mob::{MobKind, SpawnCause, spawn_mob};
 use crate::server::game::item_use::food::potion_effects;
+use crate::world::rules::GameRules;
 
 /// How far back along its flight a potion looks for the block space in front of
 /// the face it broke on.
@@ -77,6 +79,9 @@ const BREATH_DELAY: u32 = 20;
 const BOTTLE_REACH: f64 = 2.0;
 const BOTTLED: f32 = 0.5;
 const BOTTLE_SOUND: &str = "bottle.dragonbreath";
+
+/// The widest cloud a record may ask for: twice the dragon's.
+const MOST_RADIUS: f32 = 16.0;
 
 /// The most clouds one thrower has at a time; one more ends its oldest. More
 /// than a whole inventory of potions leaves within a cloud's life, so only a
@@ -140,7 +145,8 @@ pub struct AreaEffectCloud {
     rules: CloudRules,
     potion: i16,
     radius: f32,
-    thrower: Option<Entity>,
+    /// ARGB.
+    colour: i32,
     /// Bottles filled from it.
     bottled: i32,
     /// The age each actor inside may be affected again at.
@@ -236,6 +242,23 @@ fn spread(
             return;
         }
     };
+    let state = AreaEffectCloud {
+        rules,
+        potion,
+        radius: rules.radius,
+        colour,
+        bottled: 0,
+        next_use: HashMap::new(),
+    };
+    show(world, cloud, state);
+    if let Some(owner) = owner {
+        own(world, cloud, owner);
+    }
+}
+
+/// `cloud`, which was just made, is what `state` says.
+fn show(world: &mut World, cloud: Entity, state: AreaEffectCloud) {
+    let rules = state.rules;
     let mut entity = world.entity_mut(cloud);
     let mut word = 0;
     if let Some(mut flags) = entity.get_mut::<ActorFlags>() {
@@ -246,12 +269,12 @@ fn spread(
     }
     if let Some(mut metadata) = entity.get_mut::<EntityMetadata>() {
         metadata.set_long(ids::RESERVED_0, word as i64);
-        metadata.set_int(ids::EFFECT_COLOR, colour);
-        metadata.set_short(ids::AUX_VALUE_DATA, potion);
+        metadata.set_int(ids::EFFECT_COLOR, state.colour);
+        metadata.set_short(ids::AUX_VALUE_DATA, state.potion);
         // Its definition has no box: BDS sends an actor's default one.
         metadata.set_float(ids::RESERVED_053, PLAYER_BOX_WIDTH as f32);
         metadata.set_float(ids::RESERVED_054, PLAYER_BOX_HEIGHT as f32);
-        metadata.set_float(ids::DATA_RADIUS, rules.radius);
+        metadata.set_float(ids::DATA_RADIUS, state.radius);
         let particle = if rules.breath {
             BREATH_PARTICLE
         } else {
@@ -273,16 +296,98 @@ fn spread(
             rules.radius_on_use
         };
         metadata.set_float(ids::DATA_CHANGE_ON_PICKUP, on_pickup);
-        metadata.set_int(ids::DATA_PICKUP_COUNT, 0);
+        metadata.set_int(ids::DATA_PICKUP_COUNT, state.bottled);
     }
-    entity.insert(AreaEffectCloud {
-        rules,
-        potion,
-        radius: rules.radius,
-        thrower: owner,
-        bottled: 0,
-        next_use: HashMap::new(),
-    });
+    entity.insert(state);
+}
+
+/// The tags `cloud` is saved with beyond a projectile's; none for any other actor. They
+/// are those minecraft.wiki lists for the actor ("Bedrock Edition level format/Entity
+/// format"), and two of ours: `Radius`, what is left of it, and `AffectOwner`. Whom it
+/// has just affected is not kept.
+pub(crate) fn saved(world: &World, cloud: Entity) -> Vec<(&'static str, NBTTag)> {
+    let Some(state) = world.get::<AreaEffectCloud>(cloud) else {
+        return Vec::new();
+    };
+    let rules = &state.rules;
+    let int = |value: i64| {
+        let value = value.clamp(i64::from(i32::MIN), i64::from(i32::MAX));
+        NBTTag::Int(tag::Int(value as i32))
+    };
+    let float = |value| NBTTag::Float(tag::Float(value));
+    let particle = if rules.breath {
+        BREATH_PARTICLE
+    } else {
+        CLOUD_PARTICLE
+    };
+    vec![
+        ("Duration", int(rules.duration.into())),
+        ("DurationOnUse", int(0)),
+        ("InitialRadius", float(rules.radius)),
+        ("ParticleColor", int(state.colour.into())),
+        ("ParticleId", int(particle.into())),
+        ("PickupCount", int(state.bottled.into())),
+        ("PotionId", NBTTag::Short(tag::Short(state.potion))),
+        ("RadiusOnUse", float(rules.radius_on_use)),
+        ("RadiusPerTick", float(0.0)),
+        ("ReapplicationDelay", int(rules.reapplication_delay.into())),
+        ("Radius", float(state.radius)),
+        (
+            "AffectOwner",
+            NBTTag::Byte(tag::Byte(u8::from(rules.affect_owner))),
+        ),
+    ]
+}
+
+/// A cloud as its record has it.
+pub(crate) struct SavedCloud(AreaEffectCloud);
+
+impl SavedCloud {
+    /// Reads [`saved`] through `int`, `short` and `float`, which find a tag by its name.
+    pub(crate) fn read<E>(
+        int: impl Fn(&'static str) -> Result<Option<i32>, E>,
+        potion: Option<i16>,
+        float: impl Fn(&'static str) -> Result<Option<f32>, E>,
+        affect_owner: Option<bool>,
+    ) -> Result<Self, E> {
+        let count = |name| int(name).map(|n| u32::try_from(n.unwrap_or(0)).unwrap_or(0));
+        // Not a number is no radius.
+        let size = |value: f32| {
+            if value.is_finite() {
+                value.clamp(0.0, MOST_RADIUS)
+            } else {
+                0.0
+            }
+        };
+        let radius = size(float("InitialRadius")?.unwrap_or(0.0));
+        let on_use = float("RadiusOnUse")?.unwrap_or(0.0);
+        let potion = potion.unwrap_or(0);
+        Ok(Self(AreaEffectCloud {
+            rules: CloudRules {
+                affect_owner: affect_owner.unwrap_or(true),
+                duration: count("Duration")?,
+                potion: Some(potion),
+                radius,
+                // One that grew with each use would never end being used.
+                radius_on_use: if on_use.is_finite() {
+                    on_use.min(0.0)
+                } else {
+                    0.0
+                },
+                reapplication_delay: count("ReapplicationDelay")?,
+                breath: int("ParticleId")? == Some(BREATH_PARTICLE),
+            },
+            potion,
+            radius: float("Radius")?.map_or(radius, size),
+            colour: int("ParticleColor")?.unwrap_or_else(|| splash_colour(potion)),
+            bottled: int("PickupCount")?.unwrap_or(0),
+            next_use: HashMap::new(),
+        }))
+    }
+
+    pub(crate) fn apply(self, world: &mut World, cloud: Entity) {
+        show(world, cloud, self.0);
+    }
 }
 
 /// `player` fills an empty bottle: from the dragon's breath nearest to them, if
@@ -335,7 +440,7 @@ fn make_room(world: &mut World, thrower: Option<Entity>) {
     let mut clouds = world.query::<(Entity, &AreaEffectCloud, &ProjectileFlight)>();
     let left: Vec<(u64, Entity)> = clouds
         .iter(world)
-        .filter(|(_, state, _)| state.thrower == Some(thrower))
+        .filter(|(.., flight)| flight.owner == Some(thrower))
         .map(|(cloud, _, flight)| (flight.launched_tick, cloud))
         .collect();
     if left.len() >= MOST_PER_THROWER
@@ -414,16 +519,27 @@ fn look(world: &mut World, cloud: Entity, centre: DVec3, age: u64, bodies: &[Bod
         return;
     };
     let before = state.radius;
+    let thrower = world
+        .get::<ProjectileFlight>(cloud)
+        .and_then(|flight| flight.owner);
+    // A player's whose thrower is not here is still an attack on other players.
+    let pvp = world
+        .get_resource::<GameRules>()
+        .is_none_or(|rules| rules.pvp);
+    let spares_players = !pvp
+        && thrower.is_none_or(|thrower| world.get_entity(thrower).is_err())
+        && world.get::<OwnerKind>(cloud) == Some(&OwnerKind::Player);
     // Only actors still waiting are remembered.
     state.next_use.retain(|_, next| *next > age);
     for &(actor, feet, height) in bodies {
         if !state.usable() {
             break;
         }
-        if (!state.rules.affect_owner && state.thrower == Some(actor))
+        if (!state.rules.affect_owner && thrower == Some(actor))
             || state.next_use.contains_key(&actor)
             || !state.holds(centre, feet, height)
-            || state.thrower.is_some_and(|thrower| {
+            || (spares_players && world.get::<Player>(actor).is_some())
+            || thrower.is_some_and(|thrower| {
                 !may_give(world, thrower, actor, potion_effects(state.potion))
             })
         {

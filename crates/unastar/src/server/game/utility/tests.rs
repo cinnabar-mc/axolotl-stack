@@ -637,37 +637,6 @@ fn a_campfire_cooks_four_items_only_while_it_burns() {
     assert_eq!(arena.dropped_names()[0].0, "minecraft:cooked_chicken");
 }
 
-/// A lit campfire crackles about as often as BDS's, empty and after its chunk came
-/// back; one that is out or gone does not.
-#[test]
-fn a_lit_campfire_crackles_now_and_then() {
-    const TICKS: usize = 6_100;
-    let crackles = |arena: &mut Arena, ticks: usize| -> usize {
-        arena.0.drain();
-        let mut heard = 0;
-        for _ in 0..ticks / 100 {
-            arena.ticks(100);
-            heard += sounds(&arena.0.drain(), CRACKLE).len();
-        }
-        heard
-    };
-    // 160 are to be expected, 12.5 their deviation.
-    let often = 100..=220;
-    for block in ["minecraft:campfire", "minecraft:soul_campfire"] {
-        let mut arena = Arena::with(block);
-        let lit = crackles(&mut arena, TICKS);
-        assert!(often.contains(&lit), "{block}: {lit}");
-        arena.put(AT, block, "extinguished", StateValue::Byte(1));
-        assert_eq!(crackles(&mut arena, 1_000), 0);
-    }
-    let mut arena = Arena::with("minecraft:campfire");
-    arena.reload_chunk();
-    let lit = crackles(&mut arena, TICKS);
-    assert!(often.contains(&lit), "after a reload: {lit}");
-    arena.0.set(AT, "minecraft:air");
-    assert_eq!(crackles(&mut arena, 1_000), 0);
-}
-
 /// Both halves of a placed bed have the colour of its item, and whichever half
 /// is broken, one bed of that colour drops. One without a colour is red.
 #[test]

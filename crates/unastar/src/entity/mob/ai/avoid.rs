@@ -24,11 +24,13 @@
 
 use bevy_ecs::prelude::Entity;
 use glam::DVec3;
+use rand::Rng;
 
 use super::goals::GoalContext;
 use super::sensing::can_see;
 use super::targeting::Candidate;
 use super::turns::next_turn;
+use crate::entity::mob::components::caravan::strength_of;
 use crate::entity::mob::components::{AvoidEntry, AvoidMobTypeGoal};
 use crate::entity::mob::constants::SWIM_SEARCH_TICKS;
 use crate::entity::mob::events::MobFacts;
@@ -115,6 +117,12 @@ impl GoalContext<'_> {
         let Some((avoided, entry)) = found else {
             return false;
         };
+        // `probability_per_strength`, published as the chance it stops minding
+        // the other for each point of that one's strength (a llama's).
+        let strength = strength_of(self.world, avoided.entity).max(0) as f32;
+        if strength > 0.0 && self.rng.r#gen::<f32>() < goal.boldness * strength {
+            return false;
+        }
         let (xz, y) = (goal.avoid_target_xz, goal.avoid_target_y);
         let Some(target) = self.prepare_random_path(xz, y, Some(avoided.pos)) else {
             return false;

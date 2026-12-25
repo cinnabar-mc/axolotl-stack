@@ -8,7 +8,7 @@
 //! - One that is awake shows its clients an item it may give, another each second, and
 //!   whom it sees ([`show`]). The client draws both from the actor's `display_item`,
 //!   `connected_players` and `connected_particle_range`; those names and the
-//!   `LevelEvent`s [`WOKE`], [`SLEPT`] and [`EJECTED`] are what a public translator
+//!   `LevelEvent`s [`SLEPT`] and [`EJECTED`] are what a public translator
 //!   between the editions sends (Geyser).
 //! - It remembers the last [`MOST_REWARDED`] players it paid; they neither open nor
 //!   wake it again.
@@ -58,7 +58,6 @@ const UNLOCKING: u64 = 14;
 const BETWEEN: u64 = 20;
 const MOST_REWARDED: usize = 128;
 
-const WOKE: i32 = 9811;
 const SLEPT: i32 = 9812;
 const EJECTED: i32 = 9813;
 /// How far the particles between it and those it sees reach.
@@ -84,12 +83,11 @@ pub(crate) fn rewarded(world: &World, pos: IVec3) -> Vec<i64> {
     ids.collect()
 }
 
-/// The vault at `pos` woke or fell asleep.
-pub(crate) fn turned(world: &mut World, pos: IVec3, awake: bool) {
-    level_event(world, centre(pos), if awake { WOKE } else { SLEPT }, 0);
-    if !awake {
-        show_to_clients(world, pos, None, &[]);
-    }
+/// The vault at `pos` fell asleep: it shows nothing more. (What a client is told of one
+/// that wakes is recorded, `block_update::vault`; this is its counterpart.)
+pub(crate) fn fell_asleep(world: &mut World, pos: IVec3) {
+    level_event(world, pos.as_dvec3(), SLEPT, 0);
+    show_to_clients(world, pos, None, &[]);
 }
 
 /// The vault at `pos`, `state` of `block`, is awake and sees `players`: its clients are
@@ -261,7 +259,7 @@ pub(crate) fn pay(world: &mut World, pos: IVec3, block: &BlockEntry, state: u32)
         put_items(&mut actor, &items);
         pop_resource(world, pos + IVec3::Y, next);
         sound(world, centre(pos), "vault.eject_item", -1);
-        level_event(world, centre(pos), EJECTED, 0);
+        level_event(world, pos.as_dvec3(), EJECTED, 0);
     }
     wait(world, &mut actor, pos, BETWEEN);
     store_actor(world, pos, actor);

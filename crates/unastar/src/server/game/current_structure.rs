@@ -2,14 +2,19 @@
 //!
 //! BDS 1.26.51 tells a player in its first tick and then every
 //! [`INTERVAL`] ticks, changed or not (the timelines under
-//! `crates/bds-extractor/captures/1.26.51/protocol`; in the recordings with
-//! two players near each other each also got the packets due to the other).
+//! `crates/bds-extractor/captures/1.26.51/protocol`), and whoever sees the player is
+//! sent the same packet: eight players beside each other got 160 packets each where each
+//! was due 20, and one 90 blocks away its own alone (`village_players`, `raid_heroes`).
 //! A player in none is told an empty name (Mojang's protocol docs).
 //!
-//! A player is in a structure while its feet are in a piece of it, as the chunk
-//! knows from its generation (`world::known_structures`). \[INFERENCE\] No recording
-//! has a player in one: that a piece counts and not the whole box, and the name
-//! (the generator's, `minecraft:fortress`), are ours.
+//! A player in a fortress was told `minecraft:fortress`
+//! (`testdata/bds-structure-names.json`). BDS goes by its seed there and not by the record
+//! it saves with the chunk: a record put onto a chunk brought no name, one taken away
+//! took none. Ours goes by what the chunk knows from its generation
+//! (`world::known_structures`), which in a world of BDS is that record.
+//!
+//! Provisional: a player is in a structure while its feet are in a piece of it. Nobody
+//! was recorded in the box around a structure and beside its pieces.
 
 use bevy_ecs::prelude::*;
 use glam::DVec3;
@@ -17,7 +22,7 @@ use jolyne::valentine::{CurrentStructureFeaturePacket, McpePacket};
 
 use crate::ecs::TickCounter;
 use crate::entity::PLAYER_EYE_HEIGHT;
-use crate::entity::components::{Player, PlayerSession, Position};
+use crate::entity::components::{ActorViewers, Player, PlayerSession, Position};
 use crate::world::ecs::{ChunkData, ChunkManager, world_to_chunk_coords};
 
 /// Ticks between two of a player's packets.
@@ -28,16 +33,26 @@ const INTERVAL: u64 = 80;
 #[component(storage = "SparseSet")]
 pub struct NextTold(u64);
 
+/// A player, where it is and who sees it.
+type Told = (
+    Entity,
+    &'static PlayerSession,
+    &'static Position,
+    Option<&'static ActorViewers>,
+    Option<&'static mut NextTold>,
+);
+
 /// System (`NetworkSendSet`): tell the players whose turn it is.
 pub fn tell_players(
     mut commands: Commands,
     ticks: Res<TickCounter>,
     loaded: Res<ChunkManager>,
     chunks: Query<&ChunkData>,
-    mut players: Query<(Entity, &PlayerSession, &Position, Option<&mut NextTold>), With<Player>>,
+    mut players: Query<Told, With<Player>>,
+    sessions: Query<&PlayerSession, With<Player>>,
 ) {
     let next = NextTold(ticks.current + INTERVAL);
-    for (player, session, eyes, told) in &mut players {
+    for (player, session, eyes, viewers, told) in &mut players {
         match told {
             Some(told) if told.0 > ticks.current => continue,
             Some(mut told) => *told = next,
@@ -53,9 +68,15 @@ pub fn tell_players(
             .get_by_coords(x, z)
             .and_then(|chunk| chunks.get(chunk).ok())
             .and_then(|chunk| chunk.inner.structure_at(feet));
-        let _ = session.send(McpePacket::from(CurrentStructureFeaturePacket {
+        let packet = McpePacket::from(CurrentStructureFeaturePacket {
             current_structure_feature: structure.map_or("", |known| &known.name).into(),
-        }));
+        });
+        let _ = session.send(packet.clone());
+        for viewer in viewers.into_iter().flat_map(|seen_by| &seen_by.viewers) {
+            if let Ok(session) = sessions.get(*viewer) {
+                let _ = session.send(packet.clone());
+            }
+        }
     }
 }
 
@@ -148,7 +169,11 @@ mod tests {
                 })
                 .expect("told in its first tick")
         };
-        assert_eq!(told(&mut h, 0), "minecraft:fortress");
+        let recorded: serde_json::Value =
+            serde_json::from_str(include_str!("testdata/bds-structure-names.json")).unwrap();
+        let in_a_piece = &recorded["cases"][0];
+        assert_eq!(in_a_piece["feet in"], "a piece");
+        assert_eq!(in_a_piece["name"], told(&mut h, 0));
         assert_eq!(told(&mut h, 20), "");
     }
 }

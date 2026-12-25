@@ -187,6 +187,18 @@ fn a_strider_walks_across_lava_to_warped_fungus() {
     });
     assert!(arrived, "stopped at {}", a.feet(strider));
     assert!(crossed > 20, "went around: {crossed} ticks on lava");
+    // `tempt_sound` every two to five ticks, as its `sound_interval` is written.
+    a.packets();
+    a.ticks(100);
+    let calls = a
+        .packets()
+        .iter()
+        .filter(|packet| {
+            matches!(packet, McpePacketData::LevelSoundEventPacket(sound)
+                if &*sound.sound_event == "tempt")
+        })
+        .count();
+    assert!((20..=51).contains(&calls), "{calls} calls");
 }
 
 /// Left alone on a lake too deep to see the ground of, it strolls about on

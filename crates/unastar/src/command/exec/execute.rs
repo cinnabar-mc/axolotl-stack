@@ -205,7 +205,7 @@ pub fn run(ctx: &mut CommandContext<'_>, args: ExecuteArgs) -> CommandResult {
                 break ChainEnd::Done(run_result(frame.output));
             };
             frame.executor = context.name.clone();
-            match crate::command::prepare(&ctx.schema, &context, &frame.command) {
+            match crate::command::prepare(ctx.world, &ctx.schema, &context, &frame.command) {
                 Ok(args) if args.command().name == "execute" => {
                     // A nested `/execute` runs as a chain of this loop.
                     frames.push(frame);

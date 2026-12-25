@@ -27,6 +27,7 @@ use super::loot::LootContext;
 use super::mining::can_harvest;
 use super::types::{BlockRegistryResource, ItemRegistryResource};
 use crate::entity::components::PhysicsBody;
+use crate::entity::systems::BlockSource;
 use crate::entity::{EntityRandom, spawn_item_drop};
 use crate::item::ItemStack;
 use crate::registry::BlockRegistry;
@@ -442,9 +443,29 @@ pub(crate) fn drop_block_items_as(
     let drops = block_drops(world, block_runtime_id, tool);
     // A decorated pot shatters into its sherds.
     let sherds = own.and_then(|own| super::utility::shattered(world, &drops, own));
+    let shattered = sherds.is_some();
     for stack in sherds.unwrap_or(drops) {
         pop_resource(world, pos, as_own(stack, own));
     }
+    break_sound(world, pos, block_runtime_id, shattered);
+}
+
+/// What is heard of some blocks as they break and drop, besides the particles that every
+/// block has: recorded from BDS 1.26.51 for a pot that stays whole and for frog spawn.
+/// That a pot in sherds has the other sound of its kind is provisional.
+fn break_sound(world: &World, pos: IVec3, state: u32, shattered: bool) {
+    let Some(block) = world.registry().get_by_runtime_id(state) else {
+        return;
+    };
+    let wire = || crate::server::game::types::block_network_ids(world).to_wire(state) as i32;
+    let (sound, data) = match block.string_id.as_str() {
+        "minecraft:decorated_pot" if shattered => ("shatter_pot", wire()),
+        "minecraft:decorated_pot" => ("break_pot", wire()),
+        "minecraft:frog_spawn" => ("block.frog_spawn.break", -1),
+        _ => return,
+    };
+    let corner = pos.as_dvec3();
+    crate::entity::mob::net::sound::play_level_sound(world, None, corner, sound, data);
 }
 
 /// `drop` as the block's `own` stack when it is that item.

@@ -46,8 +46,26 @@ pub(super) fn trade(world: &mut World, mob: Entity) {
         return;
     };
     let toward = customer(world, feet);
+    tell(world, feet);
     let stacks = roll(world, &table);
     throw(world, mob, toward, stacks);
+}
+
+/// Tells the player nearest to `feet` of the trade. BDS tells the one that gave the gold;
+/// that this is the one it throws to is provisional.
+fn tell(world: &mut World, feet: DVec3) {
+    let gold = world
+        .get_resource::<ItemRegistryResource>()
+        .and_then(|items| items.0.get_by_name("minecraft:gold_ingot"))
+        .map(|item| item.network_id());
+    let mut players = world.query_filtered::<(Entity, &Position), With<Player>>();
+    let nearest = players
+        .iter(world)
+        .map(|(player, eyes)| (player, eyes.0.distance_squared(feet)))
+        .min_by(|a, b| a.1.total_cmp(&b.1));
+    if let (Some(gold), Some((player, _))) = (gold, nearest) {
+        crate::server::game::telemetry::bartered(world, player, gold);
+    }
 }
 
 /// `mob` throws `stacks` toward the feet `toward`, or ahead of itself. The

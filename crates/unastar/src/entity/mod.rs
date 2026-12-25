@@ -27,6 +27,7 @@ pub mod end_crystal;
 pub mod evocation_fang;
 pub mod geometry;
 pub(crate) mod goal_selector;
+pub mod guardian_ghost;
 pub mod item_drop;
 pub mod loose_harm;
 pub mod mob;

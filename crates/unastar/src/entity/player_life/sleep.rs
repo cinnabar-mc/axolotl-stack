@@ -75,8 +75,8 @@
 //! `respawn::apply_respawn_requests`).
 //!
 //! The respawn screen's packets are [`super::respawn`]'s, for a bed's point
-//! as for any other. When the bed is gone BDS first searches at the dead
-//! point's block once more, which is not copied.
+//! as for any other. When the bed is gone it searches at the dead point's block
+//! once more first, as BDS does.
 //!
 //! Not modelled here: phantoms' rest timer (`mobs.patrols_and_phantoms`).
 
@@ -322,7 +322,7 @@ pub fn bed_message(key: &str) -> TextPacket {
     }))
 }
 
-pub(super) fn text_object(rawtext: serde_json::Value) -> TextPacket {
+pub(crate) fn text_object(rawtext: serde_json::Value) -> TextPacket {
     TextPacket {
         localize: false,
         body: TextPacketBody::MessageOnly(TextPacketPayloadMessageOnly {

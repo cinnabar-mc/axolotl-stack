@@ -61,6 +61,10 @@ const MOST_NEARBY: i32 = 64;
 const FARTHEST: i32 = 16;
 /// The block event of a spawner that brought mobs.
 const BROUGHT: i32 = 1;
+/// `LevelEvent` of the flames for each mob, with the data BDS 1.26.51 sends for blazes
+/// (`dimensions-fortress`). That other mobs have the same is provisional.
+const FLAMES: i32 = 2004;
+const FLAMES_DATA: i32 = 513;
 
 /// The spawners in the columns players came near to.
 #[derive(Resource, Debug, Default)]
@@ -332,7 +336,7 @@ fn bring(world: &mut World, cage: &Cage, mobs: &mut Vec<(ActorType, DVec3)>) -> 
         cage.pos.as_dvec3() + 1.0 + around,
     );
     // Whether mobs came, and whether no more are wanted.
-    let (mut came, mut enough) = (false, false);
+    let (mut came, mut enough) = (0, false);
     for _ in 0..cage.count {
         let kin = |(kind, at): &&(ActorType, DVec3)| {
             *kind == actor && at.clamp(area.min, area.max) == *at
@@ -354,7 +358,7 @@ fn bring(world: &mut World, cage: &Cage, mobs: &mut Vec<(ActorType, DVec3)>) -> 
         match put(world, actor, feet) {
             Ok(Some(_)) => {
                 mobs.push((actor, feet));
-                came = true;
+                came += 1;
             }
             Ok(None) => {}
             Err(()) => {
@@ -363,14 +367,19 @@ fn bring(world: &mut World, cage: &Cage, mobs: &mut Vec<(ActorType, DVec3)>) -> 
             }
         }
     }
-    if came {
-        tell(world, cage.pos);
+    if came > 0 {
+        tell(world, cage.pos, came);
     }
-    came || enough
+    came > 0 || enough
 }
 
-/// Tells the clients that see the cage that it brought its mobs.
-fn tell(world: &World, cage: IVec3) {
+/// Tells the clients that see the cage that it brought `mobs` mobs: flames for each,
+/// then the cage.
+fn tell(world: &World, cage: IVec3, mobs: usize) {
+    let corner = cage.as_dvec3();
+    for _ in 0..mobs {
+        crate::entity::mob::net::sound::level_event(world, corner, FLAMES, FLAMES_DATA);
+    }
     let brought = McpePacket::from(BlockEventPacket {
         block_position: block_actors::block_pos(cage),
         event_type: BROUGHT,

@@ -96,6 +96,8 @@ fn portal_state(axis: Axis) -> u32 {
 pub struct PortalWork {
     /// Where a fire came to be.
     lit: Vec<IVec3>,
+    /// The fires a player set, and who.
+    lighters: Vec<(IVec3, Entity)>,
     /// Portal blocks beside which something changed.
     disturbed: Vec<IVec3>,
 }
@@ -103,6 +105,10 @@ pub struct PortalWork {
 impl PortalWork {
     pub fn lit(&mut self, fire: IVec3) {
         self.lit.push(fire);
+    }
+
+    pub fn lit_by(&mut self, fire: IVec3, player: Entity) {
+        self.lighters.push((fire, player));
     }
 
     pub fn disturbed(&mut self, portal: IVec3) {
@@ -128,7 +134,13 @@ pub fn tick(world: &mut World) {
     let work = std::mem::take(&mut *world.resource_mut::<PortalWork>());
     if !work.lit.is_empty() && leads_to(world).is_some() {
         for fire in work.lit {
-            light(world, fire);
+            let by = |(at, player): &(IVec3, Entity)| (*at == fire).then_some(*player);
+            let player = work.lighters.iter().find_map(by);
+            if light(world, fire)
+                && let Some(player) = player
+            {
+                crate::server::game::telemetry::portal_lit(world, player);
+            }
         }
     }
     // The cells of a new portal disturbed each other. They are looked at now that it
@@ -155,13 +167,13 @@ pub(crate) fn random_tick(world: &mut World, pos: IVec3) {
     }
 }
 
-/// The fire at `pos` lights the frame around it, along x before z.
-fn light(world: &mut World, pos: IVec3) {
+/// The fire at `pos` lights the frame around it, along x before z. Whether there was one.
+fn light(world: &mut World, pos: IVec3) -> bool {
     if !world
         .block_at(pos)
         .is_some_and(|state| BLOCKS.fire.contains(&state))
     {
-        return;
+        return false;
     }
     let found =
         [Axis::X, Axis::Z]
@@ -170,9 +182,10 @@ fn light(world: &mut World, pos: IVec3) {
                 Search::Found(frame) if frame.portals == 0 => Some(frame),
                 _ => None,
             });
-    if let Some(frame) = found {
-        fill(world, &frame);
+    if let Some(frame) = &found {
+        fill(world, frame);
     }
+    found.is_some()
 }
 
 /// Fills `frame` with portal blocks and remembers it.

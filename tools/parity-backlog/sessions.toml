@@ -63,7 +63,7 @@ ask = ["^blocks:minecraft:(un)?powered_comparator \\|", "^blocks:minecraft:(deny
 id = "B13"
 title = "Vaults"
 work = 1
-ask = ["^blocks:minecraft:trial_spawner \\|", "^blocks:minecraft:vault \\|", "^systems:player\\.status_effects .*Trial Omen"]
+ask = ["^blocks:minecraft:trial_spawner \\|", "^blocks:minecraft:vault \\|", "^entities:minecraft:ominous_item_spawner \\|", "^systems:player\\.status_effects .*Trial Omen"]
 
 [[session]]
 id = "B12"
@@ -152,7 +152,7 @@ work = 2
 ask = [
   "coral", "liquid layer", "^blocks:.*(lightning_rod|:fire|soul_fire|:lava|:ice|snow_layer|campfire|anvil|dripstone|sulfur_spike) \\|",
   "^blocks:.*frosted_ice \\|", "daylight that comes in from the side", "^systems:world\\.(fire|weather|falling_blocks|lighting|liquids|explosions|game_rules) \\|", "^commands:weather",
-  "lightning_bolt", "SnowGolem|snow_golem/(hurt|trail)", "xp_orb/buoyant", "cooled by height", "blocks to light air", "copper it stands on",
+  "lightning_bolt", "SnowGolem|snow_golem/(hurt|trail)", "xp_orb/buoyant", "^entities:minecraft:tnt \\|", "cooled by height", "blocks to light air", "copper it stands on",
   "^blocks:.*(:cactus|sweet_berry_bush|wither_rose|magma) \\|", "^systems:world\\.difficulty",
 ]
 
@@ -324,25 +324,27 @@ recheck = ["^items:.*/repairable$"]
 id = "C1"
 title = "Commands that were never asked"
 work = 1
-ask = ["^commands:"]
+ask = ["^commands:", "^systems:world\\.structure_blocks \\|"]
 recheck = ["^commands:"]
 gaps = ["^commands:.*not (measured|captured)"]
 
 [[session]]
 id = "N1"
 title = "Packets nobody has triggered"
-work = 3
+work = 1
 ask = [
+  "^protocol:(ActorPickRequest|ClientMovementPredictionSync|CurrentStructureFeature|Interact|MapCreateLockedCopy|PlayerAction|SimpleEvent|UpdateClientOptions)Packet \\|",
+  "^commands:(ride|replaceitem|wsserver) \\|", "stops passing on the actions of a client", "BDS passes on nothing else a client sends", "a client's own sounds are dropped",
   "choice that does not exist", "no recorded client chose", "area with preload loads is told", "waits 200 ticks at most",
   "whose point a bed set gets",
 ]
-gaps = ["^protocol:(SimpleEvent|UpdateClientOptions|ClientMovementPredictionSync|MapCreateLockedCopy)Packet"]
+gaps = ["^protocol:(BookEdit|SetScoreboardIdentity|RecordStarted|AutomationClientConnect)Packet"]
 
 [[session]]
 id = "K1"
 title = "Packs and server.properties"
 work = 1
-ask = ["^systems:platform\\.(addons|resource_packs) \\|", "^systems:platform\\.server_config \\| .*(level-seed|player-idle-timeout|key that is there twice)"]
+ask = ["^systems:platform\\.(addons|resource_packs) \\|", "^systems:platform\\.server_config \\| .*(level-seed|player-idle-timeout|key that is there twice|allow-cheats|chat-restriction|allow-player-joining)"]
 
 [[session]]
 id = "P1"
@@ -386,7 +388,7 @@ ask = [
 id = "X1"
 title = "Redstone, and the order of a tick"
 work = 2
-ask = ["^systems:world\\.chunk_ticking \\| (with players and ticking areas at once|the moves of pistons that end|what the circuit decided|a view cuts its corners)", "^systems:world\\.redstone \\|"]
+ask = ["^systems:world\\.chunk_ticking \\| (with players and ticking areas at once|the moves of pistons that end|what the circuit decided|a view cuts its corners)", "^systems:world\\.redstone \\|", "^blocks:minecraft:\\w*command_block \\| (an impulse block runs in the turn|a chain runs at once behind|of the blocks of a chunk that are due)"]
 
 [[session]]
 id = "X2"

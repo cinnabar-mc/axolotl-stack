@@ -9,10 +9,9 @@
 
 use super::goals::GoalContext;
 use super::targeting::{Candidate, TargetSource, untargetable_player};
-use crate::entity::components::PlayerUuid;
 use crate::entity::mob::components::village_life::DefendVillageGoal;
 use crate::entity::mob::village::settlement::{Member, Villages};
-use crate::entity::mob::village::standing::HOSTILE;
+use crate::entity::mob::village::standing::{HOSTILE, Who};
 use rand::Rng;
 
 impl GoalContext<'_> {
@@ -42,9 +41,8 @@ impl GoalContext<'_> {
             .collect();
         if shunned {
             let players = self.nearby.players_within(feet, range).filter(|player| {
-                world
-                    .get::<PlayerUuid>(player.entity)
-                    .is_some_and(|uuid| village.standings.of(uuid.0) <= HOSTILE)
+                Who::of(world, player.entity)
+                    .is_some_and(|player| village.standings.of(player) <= HOSTILE)
             });
             enemies.extend(
                 players

@@ -6,8 +6,8 @@ use bevy_ecs::schedule::Schedule;
 use glam::{DVec3, IVec3};
 use jolyne::valentine::{
     ContainerClosePacket, EnumsContainerEnumName as Name, EnumsItemStackNetResult as Status,
-    ItemStackRequestCerealCraftRecipeOptionalActionData, ItemStackRequestPacket, McpePacket,
-    McpePacketData, PlayerEnchantOptionsPacket, TypedServerNetIdstructRecipeNetIdTag,
+    ItemEnchantOption, ItemStackRequestCerealCraftRecipeOptionalActionData, ItemStackRequestPacket,
+    McpePacket, McpePacketData, PlayerEnchantOptionsPacket, TypedServerNetIdstructRecipeNetIdTag,
 };
 use rand::SeedableRng;
 use tokio::sync::mpsc::Receiver;
@@ -255,6 +255,52 @@ impl Harness {
     fn ui_is_empty(&mut self) -> bool {
         self.get::<PlayerUi>().0.is_empty()
     }
+}
+
+/// The table is opened again with an item left in it: the offers come after the content
+/// that shows the item, and one can be bought.
+#[test]
+fn an_item_left_in_the_enchanting_table_is_offered_enchants_again() {
+    with_world(GameMode::Survival, |h| {
+        h.open("minecraft:enchanting_table", StationKind::EnchantingTable);
+        let sword = stack("minecraft:iron_sword", 1);
+        let seed = (0..)
+            .find(|seed| !offers(&sword, 0, *seed).unwrap()[0].enchantments.is_empty())
+            .unwrap();
+        let player = h.player;
+        h.world()
+            .entity_mut(player)
+            .insert(PlayerEnchanting::with_seed(seed));
+        let item = h.put_main(0, sword.clone());
+        let lapis = h.put(15, stack("minecraft:lapis_lazuli", 3));
+        let before = h.request(&[], vec![into_table(0, item)]);
+        let before = options(&before).options.clone();
+        h.run(close());
+
+        let opened = h.open("minecraft:enchanting_table", StationKind::EnchantingTable);
+        let [
+            McpePacketData::PlayerEnchantOptionsPacket(none),
+            McpePacketData::ContainerOpenPacket(_),
+            McpePacketData::InventoryContentPacket(_),
+            McpePacketData::PlayerEnchantOptionsPacket(again),
+        ] = &opened[..]
+        else {
+            panic!("{opened:?}");
+        };
+        assert!(none.options.is_empty());
+        let shown = |options: &[ItemEnchantOption]| -> Vec<(u8, String)> {
+            let shown = options.iter();
+            shown
+                .map(|option| (option.cost, option.enchant_name.to_string()))
+                .collect()
+        };
+        assert_eq!(shown(&again.options), shown(&before));
+
+        let item = h.get::<PlayerUi>().0.item(14).unwrap().net_id;
+        let offer = again.options[0].enchant_net_id.raw_id;
+        h.request(&[], vec![first_offer(offer, item, lapis, 1)]);
+        assert!(!enchantment_list(&h.main(1)).is_empty());
+    });
 }
 
 /// The station packets in order, in words.
