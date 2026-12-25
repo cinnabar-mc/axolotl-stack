@@ -1,4 +1,4 @@
-"""The `pushing` group (backlog M3): every actor /summon makes, an item and a painting. `ONLY=cow,arrow` plays those."""
+"""The `pushing` group (backlog M3): every actor /summon makes, and an item (a painting it does not make). `ONLY=cow,arrow` plays those."""
 
 import sys
 from pathlib import Path
@@ -8,4 +8,4 @@ from summons import ALONE, kinds  # noqa: E402
 
 
 def extras() -> dict:
-    return {'shared': {'kinds': [*kinds(ALONE), *([] if len(kinds(ALONE)) < 90 else ['item', 'painting'])]}}
+    return {'shared': {'kinds': [*kinds(ALONE), *([] if len(kinds(ALONE)) < 90 else ['item'])]}}

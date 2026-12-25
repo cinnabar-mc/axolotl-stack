@@ -518,6 +518,8 @@ With the back turned the shield does nothing: 12 damage, the ordinary push of 0.
 - **Old names mean the blocks they once were**: `sapling` neither cherry nor mangrove, `red_flower` neither wither rose nor torchflower nor eyeblossom,
   `double_plant` not the pitcher plant. Nether wart, torchflower and pitcher crops, dry grass, petals, webs and roots are not in the list and stay.
 - A cow, a hoglin and an iron golem break nothing.
+- **With `mobGriefing false` it breaks nothing** [`trample_off`]. (Mushrooms, vines, canes, cacti, hanging roots and small dripleaves fall in both groups: they
+  could not stand where the scene put them.)
 
 ### A raid
 
