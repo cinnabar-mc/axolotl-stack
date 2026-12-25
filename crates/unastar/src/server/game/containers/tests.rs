@@ -26,6 +26,7 @@ mod copper;
 mod crafter;
 mod dispenser;
 mod fuel;
+mod measured;
 mod shulker;
 
 struct Harness {
