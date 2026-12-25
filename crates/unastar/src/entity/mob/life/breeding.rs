@@ -35,6 +35,7 @@ use crate::entity::mob::interaction::interact::set_love_flag;
 use crate::entity::mob::life::{genetics, pets, trust};
 use crate::entity::mob::state::{BreedCooldown, Dead, InLove, MateRequest};
 use crate::entity::mob::{Inherited, MobKind, constants, spawn_offspring};
+use crate::entity::systems::BlockSource;
 
 /// System (exclusive, `EntityLogicSet`): end expired love mode, then mate
 /// the requested pairs. This is the only reader of [`MateRequest`] and
