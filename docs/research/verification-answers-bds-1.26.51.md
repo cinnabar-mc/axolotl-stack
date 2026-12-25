@@ -113,3 +113,8 @@ damped spring. The rule gives all 52 pulls within 0.0005:
 A happy ghast (`hard_distance` 10) that floats still gets 0.3 of it sideways as well (one pull). The stretch was not seen to be capped, up to 4.7. The lead **breaks by another measure, from feet to feet**: at 11.9 blocks it holds and at 12.1 it breaks for 36 kinds, thin or wide (`mobs/touches.json` on `parity/measure-mobs-a`). A mob that walks when it is pulled fits to a few hundredths: its own step is in the same tick.
 
 The scenes "7.5, 10.5 and 11.5 away" stand at 7, 10 and 11: `/tp` takes a whole number for the middle of the block.
+
+## Tempt sounds: seconds
+
+[`technical/tempt_sounds.json`: two striders after a player with warped fungus, two cats after one with raw cod, 95 seconds, two sessions] **`sound_interval` of `minecraft:behavior.tempt` counts seconds, for both ways of writing it.** The strider's 2 to 5 gives 115 gaps of
+41 to 100 ticks, 69.9 on average: an even draw between 40 and 100. The cat's `[0, 100]` gives 4 gaps of 418 to 1,196 ticks. The first sound comes in the tick a mob begins to follow. It goes on while the player stands still and holds the food.

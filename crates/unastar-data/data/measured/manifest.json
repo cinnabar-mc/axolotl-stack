@@ -8884,6 +8884,29 @@
     }
    ]
   },
+  "technical_tempt_sounds": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "technical/tempt_sounds.json",
+     "rows": 8,
+     "sha256": "2aa4f73144239e5d2fd49eceada75873d9bc9581cee4fd32ed93783443334d27"
+    }
+   ],
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at 7382da9ab8d80c086949e393502efd263ddea8e3",
+   "method": "two striders after a player with warped fungus and two cats after one with raw cod, each player walking for 1,000 ticks and then standing for 900: the ticks of every tempt sound, a row a mob and session, from the tick the players began to walk (they took the food in hand about 100 ticks before)",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "tempting-20261225T190710Z",
+     "items": 8
+    },
+    {
+     "dir": "tempting-20261225T190903Z",
+     "items": 8
+    }
+   ]
+  },
   "technical_tnt_race": {
    "bds_version": "1.26.51",
    "files": [

@@ -1,6 +1,6 @@
 """Compact tables out of the runs that answer docs/research/verification-backlog.md, with what our own data says.
 
-    python tools/bds-sweep/backlog_tables.py stack-sizes | clicks | picks | living | meeting | surroundings | mobs | pushed | handled | swimmers | natural | structures | village-records | village-children | few-commands
+    python tools/bds-sweep/backlog_tables.py stack-sizes | clicks | picks | living | meeting | surroundings | mobs | pushed | handled | swimmers | natural | structures | village-records | village-children | few-commands | tempt-sounds
     python tools/bds-sweep/backlog_tables.py lead-pull FILE FILE
 
 Each command takes the last two runs of its group (`technical.py run GROUP --repeat 2`), stops when they differ
@@ -434,6 +434,29 @@ def village_children() -> None:
     print(text)
 
 
+def tempt_sounds() -> None:
+    """The ticks of every `tempt` sound of the striders and cats of `tempting`, from the client's captures (`BDS_SWEEP_BIN`)."""
+    import technical_wire
+    sources, table = sessions('tempting'), {}
+    for path in sources:
+        start, heard = None, {}
+        for line in technical_wire.dump(path, 'LevelSoundEvent,Text', 'Fungus'):
+            tick = int(line.split(' ', 1)[0])
+            if start is None and 'bds-sweep:mark' in line and ' walks' in line:
+                start = tick
+            if 'sound_event: "tempt"' in line:
+                mob = re.search(r'actor_identifier: "minecraft:(\w+)"', line)[1], re.search(r'actor_unique_id: (-?\d+)', line)[1]
+                heard.setdefault(mob, []).append(tick)
+        for (kind, _), ticks in sorted(heard.items()):
+            table.setdefault(kind, []).append([tick - start for tick in ticks])
+    text = '{\n' + lines('tempt at', table) + '\n}\n'
+    commit('technical_tempt_sounds', 'technical/tempt_sounds.json', text, sum(map(len, table.values())), sources,
+           'two striders after a player with warped fungus and two cats after one with raw cod, each player walking for 1,000 ticks and then standing for 900: the ticks of every tempt sound, a row a mob and session, from the tick '
+           'the players began to walk (they took the food in hand about 100 ticks before)')
+    gaps = {kind: sorted(b - a for row in rows for a, b in zip(row, row[1:])) for kind, rows in table.items()}
+    print(text, {kind: (len(all_), all_[0], all_[-1], sum(all_) / len(all_)) for kind, all_ in gaps.items()})
+
+
 def few_commands() -> None:
     """2 to 9 repeating command blocks alone in a chunk: how the order of one tick follows from that of the tick before."""
     sources, table = sessions('order_commands_few'), {}
@@ -768,4 +791,4 @@ def handled() -> None:
 
 
 if __name__ == '__main__':
-    {'stack-sizes': stack_sizes, 'clicks': clicks, 'picks': picks, 'living': living, 'meeting': meeting, 'surroundings': surroundings, 'mobs': mobs, 'pushed': pushed, 'handled': handled, 'swimmers': swimmers, 'natural': natural, 'structures': structures, 'village-records': village_records, 'village-children': village_children, 'lead-pull': lead_pull, 'few-commands': few_commands}[sys.argv[1]]()
+    {'stack-sizes': stack_sizes, 'clicks': clicks, 'picks': picks, 'living': living, 'meeting': meeting, 'surroundings': surroundings, 'mobs': mobs, 'pushed': pushed, 'handled': handled, 'swimmers': swimmers, 'natural': natural, 'structures': structures, 'village-records': village_records, 'village-children': village_children, 'lead-pull': lead_pull, 'few-commands': few_commands, 'tempt-sounds': tempt_sounds}[sys.argv[1]]()
