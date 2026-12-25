@@ -466,9 +466,12 @@ fn a_hold_writes_what_only_time_changed() {
         live.autosave().interval = None;
         let chunk = live.load_chunk(0, 0);
         live.run("gamerule randomtickspeed 0");
-        live.set_block(3, r#"stone_button ["button_pressed_bit"=true]"#);
-        let button = IVec3::new(3, 20, 1);
-        crate::server::game::scheduled::schedule(live.world(), button, 400);
+        live.run("gamerule domobspawning false");
+        // Stone has nothing to do at its look, and drops nothing that would move: only
+        // time passes in the chunk.
+        live.set_block(3, "stone");
+        let waits_here = IVec3::new(3, 20, 1);
+        crate::server::game::scheduled::schedule(live.world(), waits_here, 400);
         live.pass().await;
         let stored = || {
             let stored = store.stored.lock();
@@ -480,7 +483,7 @@ fn a_hold_writes_what_only_time_changed() {
         };
         let first = stored();
         assert!(
-            matches!(first[..], [(pos, 300..=400)] if pos == button),
+            matches!(first[..], [(pos, 300..=400)] if pos == waits_here),
             "{first:?}"
         );
         assert!(!live.is_dirty(chunk));
@@ -498,10 +501,7 @@ fn a_hold_writes_what_only_time_changed() {
         live.run("save resume");
         ticks(&mut live, 420).await;
         live.finish_pass().await;
-        live.world()
-            .get_mut::<ChunkStateFlags>(chunk)
-            .unwrap()
-            .clear_dirty();
+        assert!(!live.is_dirty(chunk));
         live.run("save hold");
         live.tick_until("the files are ready", |live| {
             live.console("save query").is_success()
@@ -525,16 +525,10 @@ fn many_chunks_are_saved_with_one_look_at_what_waits() {
             reckoned.load(Ordering::Relaxed)
         };
         let chunks: Vec<Entity> = (0..12).map(|x| live.load_chunk(x, 0)).collect();
-        let edit = |live: &mut Live| {
-            for x in 0..12 {
-                live.set_block(16 * x + 1, "redstone_block");
-                live.set_block(16 * x + 2, "redstone_lamp");
-            }
-            for &chunk in &chunks {
-                live.touch(chunk);
-            }
-        };
-        edit(&mut live);
+        for x in 0..12 {
+            live.set_block(16 * x + 1, "redstone_block");
+            live.set_block(16 * x + 2, "redstone_lamp");
+        }
         ticks(&mut live, 4).await;
         live.autosave().saves_per_tick = 3;
         live.autosave().wait = Some(0);
@@ -548,7 +542,9 @@ fn many_chunks_are_saved_with_one_look_at_what_waits() {
             assert!(busy < 10_000, "the pass never ends");
         }
         assert!(looks(&mut live) > before);
-        edit(&mut live);
+        for chunk in chunks {
+            live.touch(chunk);
+        }
         before_final_save(live.world()).await;
         let before = looks(&mut live);
         let saved = live.server.save_all_chunks().await;
