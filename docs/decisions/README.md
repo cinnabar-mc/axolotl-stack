@@ -88,5 +88,6 @@ documents and still appear in code comments and research docs; the table maps th
 | [0094](0094-spawn-actors-without-a-living-body-as-projectiles.md) | Spawn actors without a living body the way projectiles are spawned | 2026-12-24 | proposed | |
 | [0096](0096-show-viewers-the-servers-view-of-a-player.md) | Show viewers the server's view of a player, when its client reports a change | 2026-12-24 | accepted | |
 | [0097](0097-compile-every-shipped-bedrock-feature.md) | Compile every shipped Bedrock feature, not only those the overworld reaches | 2026-12-24 | proposed | |
+| [0102](0102-give-every-dimension-its-own-ecs-world.md) | Give every dimension its own ECS world, and carry the server-wide state into the one that runs | 2026-12-24 | proposed | |
 
 Proposed records await the owner's approval; their work is an open OpenSpec change anyone can pick up.
