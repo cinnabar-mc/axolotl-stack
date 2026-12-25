@@ -2,9 +2,10 @@
 // where, and what the victim loses. Its vexes go after 80 ticks, but in the room `keeps its vexes`. Rooms of their own: a vex in water, at a ladder, in air;
 // a lone fang beside a villager and beside a pillager; a blue sheep in sight and behind a wall; a golem with villagers; zombie villager children with chickens.
 import { system, world } from '@minecraft/server';
+import { shared } from './shared.js';
 
 const P = 'BDSSweep';
-export const options = { players: [P], stand: [[70, -60, 60, 0, 0]], spacing: 28, columns: 6, first: [8, 8], settle: 60, time: 'noon', areas: [], rules: ['mobgriefing true'] };
+export const options = { players: [P], stand: [[70, -60, 60, 0, 0]], spacing: 28, columns: 6, first: [8, 8], settle: 60, time: 'noon', areas: [], rules: [`mobgriefing ${shared.griefing}`] };
 export const scenarios = {};
 const born = [];
 world.afterEvents.entitySpawn.subscribe(({ entity }) => ['minecraft:vex', 'minecraft:evocation_fang'].includes(entity.typeId) && born.push([entity, { ...entity.location }]));
@@ -146,3 +147,4 @@ for (const [kind, event] of [['zombie_villager_v2', 'minecraft:as_baby'], ['zomb
       c.change('ridden', all.filter((e) => e.typeId === 'minecraft:chicken' && e.getComponent('minecraft:rideable')?.getRiders().length).length);
     },
   };
+if (shared.griefing === 'false') for (const name of Object.keys(scenarios)) if (!name.includes('sheep')) delete scenarios[name];

@@ -1,7 +1,8 @@
 """The `evokers` group (M13): evokers and their victims at fixed distances, behind doors and on steps; vexes; lone fangs; a golem and its poppy; zombie villager children and chickens.
 
-What the world saved of the vexes and fangs is read in the end; the golem's flower is an `ActorEvent` in the client's capture."""
+What the world saved of the vexes and fangs is read in the end; the golem's flower is an `ActorEvent` in the client's capture. `GRIEFING=false` plays the two sheep rooms alone, without `mobGriefing`."""
 
+import os
 import sys
 from pathlib import Path
 
@@ -25,4 +26,4 @@ def saved(world: Path) -> dict:
 
 
 def extras() -> dict:
-    return {'players': ['BDSSweep'], 'after': saved, 'properties': {'view_distance': 12, 'tick_distance': 10}}
+    return {'players': ['BDSSweep'], 'after': saved, 'shared': {'griefing': os.environ.get('GRIEFING', 'true')}, 'properties': {'view_distance': 12, 'tick_distance': 10}}

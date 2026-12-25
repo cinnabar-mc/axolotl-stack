@@ -1,12 +1,14 @@
-"""Does BDS take a world with the village records our server saves, and what does it change in them? (Session M13, "A world of ours in BDS".)
+"""What does each server make of the villages the other one saved? (Session M13, "A world of ours in BDS", and the way back.)
 
     python tools/bds-sweep/village_world.py make SERVER_EXE FOLDER [--minutes 21]    our server makes the world, no BDS
+    python tools/bds-sweep/village_world.py native FOLDER [--minutes 21]             BDS makes the same one, called `native`
     python tools/bds-sweep/village_world.py bds FOLDER COPY [--ticks 200]            BDS plays a copy of it, called COPY
     python tools/bds-sweep/village_world.py ours SERVER_EXE FOLDER COPY              our server plays that copy again
     python tools/bds-sweep/village_world.py dump WORLD                               every `VILLAGE_` record and every villager, golem and cat, a leaf a line
-    python tools/bds-sweep/village_world.py diff WORLD WORLD
+    python tools/bds-sweep/village_world.py diff WORLD WORLD                         what the second one has of the first: by record, leaf by leaf
+    python tools/bds-sweep/village_world.py sum WORLD WORLD                          the same by kind of record and name of leaf, with how often and one example
 
-`make`: a flat world with 20 beds, 10 villagers, 10 job sites and a bell, and 200 blocks east of it a second village of one villager and one bed. The first
+`FOLDER` is one outside the repository. `make` and `native`: a flat world with 20 beds, 10 villagers, 10 job sites and a bell, and 200 blocks east of it a second village of one villager and one bed. The first
 villager has the only job site for a while and becomes a fletcher; a player sells it sticks up to its second tier, hits another villager three times, and then stands
 between the villages for a day. `FOLDER/console.log` keeps what the server said. Scripted clients come from `BDS_SWEEP_BIN` (`bds-sweep-client.exe`).
 """
@@ -36,8 +38,14 @@ CLIENT = Path(os.environ.get('BDS_SWEEP_BIN', REPO / 'target' / 'release')).reso
 PLAYER = 'BDSSweep'
 PORT = 19260
 LEVEL = 'village-world'
-# The first free block over the ground of our `super_flat` (a flat world of BDS is free from -60 on).
-Y = 4
+NATIVE = 'native'
+
+
+def ground(copy: str) -> int:
+    """The first free block over the ground: our `super_flat` ends at 3, a flat world of BDS at -61."""
+    return -60 if copy.startswith(NATIVE) else 4
+
+
 JOBS = ['fletching_table', 'cartography_table', 'smithing_table', 'stonecutter_block', 'composter', 'barrel', 'smoker', 'blast_furnace', 'loom', 'brewing_stand']
 # The second village, and where the player stands: within 128 blocks of both.
 FAR, BETWEEN = 200, 100
@@ -93,6 +101,10 @@ class Ours:
                 return line
         return None
 
+    def drain(self) -> None:
+        while not self.lines.empty():
+            self.lines.get()
+
     def say(self, *lines: str, pause: float = 0.05) -> None:
         for line in lines:
             self.process.stdin.write(line + '\n')
@@ -110,6 +122,29 @@ class Ours:
                 self.process.wait()
 
 
+class Theirs:
+    """The console of a running BDS, spoken to like ours."""
+
+    def __init__(self, bds) -> None:
+        self.bds = bds
+
+    def drain(self) -> None:
+        while not self.bds.lines.empty():
+            self.bds.lines.get()
+        self.bds.history.clear()
+
+    def wait_for(self, pattern: str, timeout: float) -> str | None:
+        try:
+            return self.bds.wait_for(pattern, timeout).string
+        except TimeoutError:
+            return None
+
+    def say(self, *lines: str, pause: float = 0.05) -> None:
+        for line in lines:
+            self.bds.command(line)
+            time.sleep(pause)
+
+
 def client(address: str, log: Path) -> subprocess.Popen:
     """The player; its packets go into the folder named like its log."""
     out = log.open('w', encoding='utf-8')
@@ -118,8 +153,8 @@ def client(address: str, log: Path) -> subprocess.Popen:
     return subprocess.Popen([str(CLIENT), '--addr', address, '--name', PLAYER, '--capture-dir', str(capture)], stdout=out, stderr=subprocess.STDOUT)
 
 
-def bed(x: int, z: int) -> list[str]:
-    half = lambda x, head: f'setblock {x} {Y} {z} bed ["direction"=3,"head_piece_bit"={head},"occupied_bit"=false]'  # noqa: E731
+def bed(x: int, y: int, z: int) -> list[str]:
+    half = lambda x, head: f'setblock {x} {y} {z} bed ["direction"=3,"head_piece_bit"={head},"occupied_bit"=false]'  # noqa: E731
     return [half(x + 1, 'true'), half(x, 'false'), half(x + 1, 'true')]
 
 
@@ -127,12 +162,11 @@ def order(text: str) -> str:
     return f'tellraw {PLAYER} ' + json.dumps({'rawtext': [{'text': f'bds-sweep:{text} ;'}]})
 
 
-def present(server: Ours, *names: str) -> None:
+def present(server: Ours | Theirs, *names: str) -> None:
     """Every villager of these names is there; `make` takes half an hour and is of no use without one."""
     time.sleep(2)
     for name in names:
-        while not server.lines.empty():
-            server.lines.get()
+        server.drain()
         server.say(f'testfor @e[name={name}]')
         if not server.wait_for(rf'(?i)found.*\b{name}\b', 5):
             raise RuntimeError(f'no villager {name}')
@@ -142,60 +176,85 @@ def make(exe: Path, folder: Path, minutes: float) -> None:
     folder.mkdir(parents=True, exist_ok=True)
     with Ours(exe, folder, LEVEL) as server:
         server.wait_for(r'(?i)listening|started|ready', 60)
-        player = client(f'127.0.0.1:{PORT}', folder / 'client.log')
-        try:
-            time.sleep(12)
-            villager = lambda name, x, z: f'summon villager {x} {Y} {z} 0 0 minecraft:spawn_from_village {name}'  # noqa: E731
-            # `domobspawning` stays on: without it no golem and no cat comes, on BDS as on ours. Peaceful keeps the monsters away.
-            server.say(f'op {PLAYER}', 'gamerule doweathercycle false', 'time set 0', f'gamemode survival {PLAYER}', f'tp {PLAYER} -8.5 {Y} -2.5')
-            time.sleep(8)
-            # The fletcher alone first, so that it takes this table.
-            server.say(*bed(-14, -9), f'setblock 4 {Y} -8 {JOBS[0]}', villager('v0', -12, -6))
-            present(server, 'v0')
-            time.sleep(38)
-            server.say(*[f'replaceitem entity {PLAYER} slot.inventory {n} stick 64' for n in range(4)], order('select 4'), f'tp {PLAYER} @e[name=v0]')
-            time.sleep(2)
-            # Eight trades, one a click: BDS refuses two at once, and so does ours. A trade is worth 2 and the second tier begins at 10.
-            for screen in range(4):
-                server.say(f'tp {PLAYER} @e[name=v0]', order('interact-named v0'))
-                time.sleep(1.5)
-                for _ in range(2):
-                    server.say(order(f'request auto offer:0 1 ; consume 32 inventory:{9 + screen} ; take 1 created:50@self hotbar:8 ;'))
-                    time.sleep(1)
-                server.say(order('close-inventory'))
-                time.sleep(3)
-            answers = [re.search(r'result: (\w+)', line)[1] for line in technical_wire.dump(folder / 'client', 'ItemStackResponse', PLAYER) if 'result: ' in line]
-            print('the trades were answered', answers, flush=True)
-            if answers.count('Success') < 6:
-                raise RuntimeError('too few trades for the second tier')
-            for n in range(1, 20):
-                server.say(*bed(-14 + 3 * (n % 5), -9 + 2 * (n // 5)))
-            for n in range(1, 10):
-                server.say(f'setblock {4 + 2 * (n % 5)} {Y} {-8 + 6 * (n // 5)} {JOBS[n]}', villager(f'v{n}', -13 + 3 * (n % 5), 1 + 2 * (n // 5)))
-            server.say(f'setblock 0 {Y} 6 bell')
-            time.sleep(3)
-            present(server, *[f'v{n}' for n in range(10)])
-            for _ in range(3):
-                server.say(f'tp {PLAYER} @e[name=v5]', order('attack-named v5'))
-                time.sleep(2)
-            # The second village: seen once from near, then from between.
-            server.say(f'tp {PLAYER} {FAR}.5 {Y} 6.5')
-            time.sleep(8)
-            server.say(*bed(FAR, 0), villager('alone', FAR, 3))
-            time.sleep(8)
-            present(server, 'alone')
-            server.say(f'tp {PLAYER} {BETWEEN}.5 {Y} 0.5')
-            until = time.monotonic() + 60 * minutes
-            while time.monotonic() < until:
-                time.sleep(60)
-                server.say('time query daytime', 'testfor @e[type=iron_golem]', 'testfor @e[type=cat]', 'testfor @e[type=villager_v2]')
-                if player.poll() is not None:
-                    raise RuntimeError(f'the client left, see {folder / "client.log"}')
-        finally:
-            player.terminate()
-            player.wait()
-            time.sleep(3)
+        settle(server, f'127.0.0.1:{PORT}', folder / 'client.log', ground(LEVEL), minutes)
     print('made', folder / 'worlds' / LEVEL)
+
+
+def native(folder: Path, minutes: float) -> None:
+    import bds_runtime
+    world = bds_runtime.SERVER / 'worlds' / NATIVE
+    shutil.rmtree(world, ignore_errors=True)
+    try:
+        with bds_runtime.Bds(properties(NATIVE), folder / f'{NATIVE}.log', endstone=False) as bds:
+            settle(Theirs(bds), bds_runtime.ADDR, folder / f'{NATIVE}-client.log', ground(NATIVE), minutes)
+        shutil.rmtree(folder / 'worlds' / NATIVE, ignore_errors=True)
+        shutil.copytree(world, folder / 'worlds' / NATIVE)
+    finally:
+        shutil.rmtree(world, ignore_errors=True)
+    print('made', folder / 'worlds' / NATIVE)
+
+
+def settle(server: Ours | Theirs, address: str, log: Path, y: int, minutes: float) -> None:
+    """Both villages, the trades and the blows, and then a player between them for so many minutes."""
+    player = client(address, log)
+    try:
+        time.sleep(12)
+        villager = lambda name, x, z: f'summon villager {x} {y} {z} 0 0 minecraft:spawn_from_village {name}'  # noqa: E731
+        # `domobspawning` stays on: without it no golem and no cat comes, on BDS as on ours. Peaceful keeps the monsters away.
+        server.say(f'op {PLAYER}', 'gamerule doweathercycle false', 'time set 0', f'gamemode survival {PLAYER}', f'tp {PLAYER} -8.5 {y} -2.5')
+        time.sleep(8)
+        # The fletcher alone first, so that it takes this table.
+        server.say(*bed(-14, y, -9), f'setblock 4 {y} -8 {JOBS[0]}', villager('v0', -12, -6))
+        present(server, 'v0')
+        time.sleep(38)
+        server.say(*[f'replaceitem entity {PLAYER} slot.inventory {n} stick 64' for n in range(4)], order('select 4'), f'tp {PLAYER} @e[name=v0]')
+        time.sleep(2)
+        # Eight trades, one a click: BDS refuses two at once, and so does ours. A trade is worth 2 and the second tier begins at 10.
+        for screen in range(4):
+            server.say(f'tp {PLAYER} @e[name=v0]', order('interact-named v0'))
+            time.sleep(1.5)
+            for _ in range(2):
+                server.say(order(f'request auto offer:0 1 ; consume 32 inventory:{9 + screen} ; take 1 created:50@self hotbar:8 ;'))
+                time.sleep(1)
+            server.say(order('close-inventory'))
+            time.sleep(3)
+        answers = [re.search(r'result: (\w+)', line)[1] for line in technical_wire.dump(log, 'ItemStackResponse', PLAYER) if 'result: ' in line]
+        print('the trades were answered', answers, flush=True)
+        if answers.count('Success') < 6:
+            raise RuntimeError('too few trades for the second tier')
+        for n in range(1, 20):
+            server.say(*bed(-14 + 3 * (n % 5), y, -9 + 2 * (n // 5)))
+        for n in range(1, 10):
+            server.say(f'setblock {4 + 2 * (n % 5)} {y} {-8 + 6 * (n // 5)} {JOBS[n]}', villager(f'v{n}', -13 + 3 * (n % 5), 1 + 2 * (n // 5)))
+        server.say(f'setblock 0 {y} 6 bell')
+        time.sleep(3)
+        present(server, *[f'v{n}' for n in range(10)])
+        for _ in range(3):
+            server.say(f'tp {PLAYER} @e[name=v5]', order('attack-named v5'))
+            time.sleep(2)
+        # The second village: seen once from near, then from between.
+        server.say(f'tp {PLAYER} {FAR}.5 {y} 6.5')
+        time.sleep(8)
+        server.say(*bed(FAR, y, 0), villager('alone', FAR, 3))
+        time.sleep(8)
+        present(server, 'alone')
+        server.say(f'tp {PLAYER} {BETWEEN}.5 {y} 0.5')
+        until = time.monotonic() + 60 * minutes
+        while time.monotonic() < until:
+            time.sleep(60)
+            server.say('time query daytime', 'testfor @e[type=iron_golem]', 'testfor @e[type=cat]', 'testfor @e[type=villager_v2]')
+            if player.poll() is not None:
+                raise RuntimeError(f'the client left, see {log}')
+    finally:
+        player.terminate()
+        player.wait()
+        time.sleep(3)
+
+
+def properties(level: str) -> dict:
+    import bds_runtime
+    return bds_runtime.base_properties(level, level_type='FLAT', gamemode='survival', difficulty='peaceful', view_distance=14, tick_distance=12,
+                                       content_log_console_output_enabled='true', default_player_permission_level='operator', max_players=4)
 
 
 def visit_fletcher(say) -> None:
@@ -213,14 +272,12 @@ def bds(folder: Path, copy: str, ticks: int) -> None:
     shutil.rmtree(world, ignore_errors=True)
     shutil.copytree(folder / 'worlds' / LEVEL, world)
     log = folder / f'{copy}.log'
-    properties = bds_runtime.base_properties(copy, level_type='FLAT', gamemode='survival', difficulty='peaceful', view_distance=14, tick_distance=12,
-                                             content_log_console_output_enabled='true', default_player_permission_level='operator', max_players=4)
     try:
-        with bds_runtime.Bds(properties, log, endstone=False) as server:
+        with bds_runtime.Bds(properties(copy), log, endstone=False) as server:
             player = client(bds_runtime.ADDR, folder / f'{copy}-client.log')
             try:
                 server.wait_for(r'Player Spawned', 60)
-                server.command(f'tp {PLAYER} {BETWEEN}.5 {Y} 0.5')
+                server.command(f'tp {PLAYER} {BETWEEN}.5 {ground(copy)} 0.5')
                 time.sleep(ticks / 20)
                 for line in ('testfor @e[type=iron_golem]', 'testfor @e[type=cat]', 'testfor @e[type=villager_v2]'):
                     server.command(line)
@@ -244,7 +301,7 @@ def ours(exe: Path, folder: Path, copy: str) -> None:
         player = client(f'127.0.0.1:{PORT}', folder / f'{again}-client.log')
         try:
             time.sleep(20)
-            server.say(f'op {PLAYER}', f'tp {PLAYER} {BETWEEN}.5 {Y} 0.5')
+            server.say(f'op {PLAYER}', f'tp {PLAYER} {BETWEEN}.5 {ground(copy)} 0.5')
             time.sleep(20)
             server.say('testfor @e[type=iron_golem]', 'testfor @e[type=cat]', 'testfor @e[type=villager_v2]')
             time.sleep(2)
@@ -281,15 +338,56 @@ def diff(one: Path, two: Path) -> None:
         print(f'{key}: {len(changed)} of {len(a.keys() | b.keys())} leaves differ', *changed, sep='\n')
 
 
+def sum_up(one: Path, two: Path) -> None:
+    """By kind of record (`INFO`, `POI`, `villager_v2`, ...) and leaf without its numbers: how many leaves are the same, changed, gone and new, and an example of each.
+    Lists are compared by what they hold, not by place: POI by its villager and kind, dwellers by their id, offers by what they give."""
+    first, second = (named(dump(side)) for side in (one, two))
+    table: dict[tuple[str, str], dict] = {}
+    for key in dict.fromkeys([*first, *second]):
+        kind = key.rsplit('_', 1)[-1] if key.startswith('VILLAGE_') else key.split()[0]
+        a, b = first.get(key), second.get(key)
+        if a is None or b is None:
+            row = table.setdefault((kind, '(the whole record)'), {})
+            row.setdefault('gone' if b is None else 'new', []).append(key)
+            continue
+        for leaf in dict.fromkeys([*a, *b]):
+            row = table.setdefault((kind, re.sub(r'\[[^\]]*\]', '[]', leaf)), {})
+            what = 'same' if a.get(leaf) == b.get(leaf) else 'gone' if leaf not in b else 'new' if leaf not in a else 'changed'
+            row.setdefault(what, []).append(f'{leaf}: {a.get(leaf, "-")} -> {b.get(leaf, "-")}')
+    for (kind, leaf), row in sorted(table.items()):
+        counts = ', '.join(f'{len(row[what])} {what}' for what in ('same', 'changed', 'gone', 'new') if what in row)
+        example = next((row[what][0] for what in ('changed', 'gone', 'new') if what in row), '')
+        print(f'{kind} | {leaf} | {counts}' + (f' | {example}' if example else ''))
+
+
+def named(records: dict[str, list[str]]) -> dict[str, dict[str, str]]:
+    """The leaves of each record by path, where a list's number gives way to what tells its elements apart."""
+    out = {}
+    for key, lines in records.items():
+        leaves = dict(line.split(': ', 1) for line in lines)
+        names: dict[str, str] = {}
+        for path, value in leaves.items():
+            if found := re.match(r'(.*Dwellers\[\d+\]\.actors\[)\d+(\])\.ID$', path):
+                names[path[:-3]] = f'{found[1]}{value.split()[-1]}{found[2]}'
+            elif found := re.match(r'(POI\[)\d+(\])\.VillagerID$', path):
+                names[path[:-11]] = f'{found[1]}{value.split()[-1]}{found[2]}'
+            elif found := re.match(r'(Players\[)\d+(\])\.ID$', path):
+                names[path[:-3]] = f'{found[1]}{value.split()[-1]}{found[2]}'
+        out[key] = {next((new + path[len(old):] for old, new in names.items() if path.startswith(old + '.')), path): value for path, value in leaves.items()}
+    return out
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument('command', choices=['make', 'bds', 'ours', 'dump', 'diff'])
+    parser.add_argument('command', choices=['make', 'native', 'bds', 'ours', 'dump', 'diff', 'sum'])
     parser.add_argument('what', nargs='+')
     parser.add_argument('--minutes', type=float, default=21)
     parser.add_argument('--ticks', type=int, default=200)
     args = parser.parse_args()
     if args.command == 'make':
         make(Path(args.what[0]).resolve(), Path(args.what[1]).resolve(), args.minutes)
+    elif args.command == 'native':
+        native(Path(args.what[0]).resolve(), args.minutes)
     elif args.command == 'bds':
         bds(Path(args.what[0]).resolve(), args.what[1], args.ticks)
     elif args.command == 'ours':
@@ -298,7 +396,7 @@ def main() -> None:
         for key, leaves in dump(Path(args.what[0])).items():
             print(key, *leaves, sep='\n  ')
     else:
-        diff(Path(args.what[0]), Path(args.what[1]))
+        {'diff': diff, 'sum': sum_up}[args.command](Path(args.what[0]), Path(args.what[1]))
 
 
 if __name__ == '__main__':
