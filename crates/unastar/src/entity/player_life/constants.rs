@@ -29,6 +29,10 @@ pub const CAMPFIRES: [(BlockId, f32, ActorDamageCause); 2] = [
     (BlockId::CAMPFIRE, 1.0, ActorDamageCause::Campfire),
     (BlockId::SOUL_CAMPFIRE, 2.0, ActorDamageCause::SoulCampfire),
 ];
+/// Damage per tick of standing on magma, under the hurt timer; a sneaking
+/// player takes none (provisional: public reference, minecraft.wiki "Magma
+/// Block"; Frost Walker, which protects too, is not modelled).
+pub const MAGMA_DAMAGE: f32 = 1.0;
 /// A glide that descends less than this in a tick restarts the fall from
 /// 1 block (provisional: Java Edition's limit; BDS 1.26.51 confirms that a
 /// 30-block glide slowed to 0.28 a tick lands unhurt).

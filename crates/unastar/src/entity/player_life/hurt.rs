@@ -137,6 +137,8 @@ pub struct PlayerHit {
     pub enchanted: bool,
     /// The fall a landing ends (death messages).
     pub fall_distance: Option<f64>,
+    /// The explosion of a bed or a respawn anchor (death messages).
+    pub by_bed: bool,
     /// A player's melee hit: the victim and its viewers get
     /// `SetLastHurtBy` (player) before the push.
     pub by_player_hit: bool,
@@ -205,7 +207,7 @@ pub(crate) fn apply_player_hit(
     hit: &Hit,
     extras: PlayerHit,
 ) -> Taken {
-    let fall_distance = extras.fall_distance;
+    let (fall_distance, by_bed) = (extras.fall_distance, extras.by_bed);
     let Some(damage) = incoming_damage(world, player, hit) else {
         return Taken::default();
     };
@@ -317,6 +319,7 @@ pub(crate) fn apply_player_hit(
                 cause: hit.cause,
                 attacker: hit.attacker,
                 fall_distance,
+                by_bed,
             },
         );
     } else if dealt > 0.0 {

@@ -125,6 +125,32 @@ fn campfires_hurt_without_setting_alight() {
     }
 }
 
+/// Magma hurts who stands on it, every ten ticks and without setting it
+/// alight; not a player that sneaks or stands beside or above it.
+#[test]
+fn magma_hurts_who_stands_on_it() {
+    use crate::entity::components::PlayerState;
+    use crate::registry::block::BlockId;
+    let mut h = harness(Difficulty::Normal);
+    let under = HOME.floor().as_ivec3() - IVec3::Y;
+    let player = h.player;
+    h.set_block(under + IVec3::X, BlockId::MAGMA.0);
+    h.set_block(under - IVec3::Y, BlockId::MAGMA.0);
+    h.ticks(20);
+    assert_eq!(h.health(), 20.0, "beside and above it");
+    h.set_block(under, BlockId::MAGMA.0);
+    h.world().get_mut::<PlayerState>(player).unwrap().sneaking = true;
+    h.ticks(20);
+    assert_eq!(h.health(), 20.0, "sneaking");
+    h.world().get_mut::<PlayerState>(player).unwrap().sneaking = false;
+    h.tick();
+    assert_eq!(h.health(), 19.0);
+    assert_eq!(last_cause(&mut h), ActorDamageCause::Magma);
+    h.ticks(10);
+    assert_eq!(h.health(), 18.0);
+    assert!(h.world().get::<Burning>(player).is_none());
+}
+
 #[test]
 fn lava_deals_nothing_without_the_fire_damage_rule() {
     let mut h = harness(Difficulty::Normal);

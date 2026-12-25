@@ -615,7 +615,12 @@ fn hurt_actors(world: &mut World, blast: &Blast) {
                 if hit.attacker == Some(target.entity) {
                     hurt::hurt_player_by_own_act(world, target.entity, &hit);
                 } else {
-                    hurt::hurt_player(world, target.entity, &hit);
+                    // Beds and anchors are the only blocks that explode.
+                    let extras = hurt::PlayerHit {
+                        by_bed: blast.source.is_none(),
+                        ..Default::default()
+                    };
+                    hurt::apply_player_hit(world, target.entity, &hit, extras);
                 }
             }
             hurt::worn_knockback_resistance(world, target.entity)

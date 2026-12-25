@@ -9,6 +9,7 @@ use tokio::sync::mpsc;
 
 use super::{NaturalSpawnRules, SurfaceMob};
 use crate::command::{CommandSource, execute};
+use crate::dimension::Dimension;
 use crate::ecs::resources::TickCounter;
 use crate::entity::EntityRandom;
 use crate::entity::components::{
@@ -23,6 +24,8 @@ use crate::world::ecs::manager::chunk_entity_components;
 use crate::world::ecs::{ChunkData, ChunkManager, ChunkPosition, ChunkStateFlags};
 use crate::world::rules::{Difficulty, WorldTime};
 
+mod nether;
+mod spawner;
 mod water;
 
 /// Noon and midnight on the world clock.
@@ -48,6 +51,8 @@ struct Terrain {
     roof: bool,
     /// Chunks arrive fresh from the generator (world-generation pass).
     generated: bool,
+    /// The one dimension of the server.
+    dimension: Dimension,
 }
 
 impl Terrain {
@@ -59,6 +64,7 @@ impl Terrain {
             biome_stripes: Vec::new(),
             roof: false,
             generated: false,
+            dimension: Dimension::Overworld,
         }
     }
 }
@@ -70,7 +76,10 @@ fn build_server(
     seed: u64,
 ) -> (GameServer, mpsc::Receiver<jolyne::valentine::McpePacket>) {
     let mut server = GameServer::with_config(ServerConfig {
-        world: crate::world::WorldConfig::void_spawn_platform(0),
+        world: crate::world::WorldConfig {
+            dimension: terrain.dimension.wire(),
+            ..crate::world::WorldConfig::void_spawn_platform(0)
+        },
         ..ServerConfig::default()
     });
     let world = server.ecs.world_mut();

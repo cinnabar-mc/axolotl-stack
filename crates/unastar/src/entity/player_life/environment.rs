@@ -33,7 +33,8 @@
 //!   (under the hurt timer, so lava's 4 lands every 10 ticks);
 //! - lava sets the player alight for [`LAVA_IGNITE_TICKS`] and fire blocks
 //!   deal their damage and set it alight for [`FIRE_BLOCK_IGNITE_TICKS`];
-//! - a lit campfire deals its damage ([`CAMPFIRES`]) without setting it alight;
+//! - a lit campfire deals its damage ([`CAMPFIRES`]) without setting it alight,
+//!   and so does magma under its feet ([`MAGMA_DAMAGE`]) unless it sneaks;
 //! - a burning player takes [`BURN_DAMAGE`] on every tick its remaining
 //!   fire time is a multiple of [`BURN_INTERVAL_TICKS`] (under the hurt
 //!   timer). In a fire block the remaining time stays at the block's 8 s, so
@@ -53,7 +54,7 @@ use unastar_rules::movement::BlockKind;
 
 use super::constants::{
     BURN_DAMAGE, BURN_INTERVAL_TICKS, BURNING_BLOCKS, CAMPFIRES, FIRE_BLOCK_IGNITE_TICKS,
-    GLIDE_SAFE_DESCENT, LAVA_IGNITE_TICKS, VOID_DAMAGE, VOID_DEPTH,
+    GLIDE_SAFE_DESCENT, LAVA_IGNITE_TICKS, MAGMA_DAMAGE, VOID_DAMAGE, VOID_DEPTH,
 };
 use super::hurt::{apply_hit, send_player_event};
 use super::pvp::InputStart;
@@ -62,7 +63,7 @@ use super::{Dead, hurt_player};
 use crate::ecs::resources::TickCounter;
 use crate::entity::PLAYER_EYE_HEIGHT;
 use crate::entity::components::{
-    FallDistance, GameMode, Player, PlayerSession, Position, RuntimeEntityId,
+    FallDistance, GameMode, Player, PlayerSession, PlayerState, Position, RuntimeEntityId,
 };
 use crate::entity::mob::combat::Hit;
 use crate::entity::mob::combat::fall::{
@@ -71,7 +72,7 @@ use crate::entity::mob::combat::fall::{
 use crate::entity::mob::components::KnockbackPower;
 use crate::entity::systems::BlockSource;
 use crate::registry::BlockRegistry;
-use crate::registry::block::{LiquidKind, StateValue};
+use crate::registry::block::{BlockId, LiquidKind, StateValue};
 use jolyne::valentine::types::{EnumsActorEvent, Vec3};
 use jolyne::valentine::{LevelSoundEventPacket, McpePacket};
 
@@ -269,6 +270,19 @@ fn overlap(world: &World, table: &ContactTable, feet: DVec3, rules: &PlayerRules
         }
     }
     found
+}
+
+/// Whether `player`, its feet at `feet`, stands on magma and does not sneak.
+fn on_magma(world: &World, player: Entity, feet: DVec3) -> bool {
+    const REACH: f64 = 0.01;
+    let below = (feet - DVec3::Y * REACH).floor().as_ivec3();
+    world
+        .block_at(below)
+        .is_some_and(|state| world.registry().is(state, BlockId::MAGMA))
+        && feet.y - f64::from(below.y + 1) < REACH
+        && world
+            .get::<PlayerState>(player)
+            .is_none_or(|state| !state.sneaking)
 }
 
 /// Filter facts about a player for its definition's filters (the tests
@@ -477,6 +491,10 @@ pub fn hurt_players_by_environment(
             && hurtable(world, player)
         {
             hurt_player(world, player, &environment_hit(damage, cause));
+        }
+        if on_magma(world, player, feet) && hurtable(world, player) {
+            let hit = environment_hit(MAGMA_DAMAGE, ActorDamageCause::Magma);
+            hurt_player(world, player, &hit);
         }
         if !overlap.water {
             let ignite = if overlap.lava {

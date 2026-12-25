@@ -1,0 +1,289 @@
+//! Monster spawners: a cage with a player near brings its mob, a few at a time.
+//!
+//! - A spawner counts down while a player that is alive and no spectator is
+//!   within `RequiredPlayerRange` (16) of its middle. At zero it tries
+//!   `SpawnCount` (4) places within `SpawnRange` (4) of itself, one block down
+//!   to one up. A mob comes where it has room and its class's own check
+//!   ([`super::spawn_check`]) passes: a torch keeps zombies away, not blazes.
+//! - With `MaxNearbyEntities` (6) of the kind around it, it stops. After mobs
+//!   came or there were too many, it waits `MinSpawnDelay` to `MaxSpawnDelay`
+//!   (200 to 800) ticks again; when no place was good it tries again soon.
+//! - `doMobSpawning` does not concern it. Peaceful has no monsters from it.
+//!
+//! The block actor holds the mob (`EntityIdentifier`) and may hold the values
+//! above. They are Java Edition's defaults and its rules (Minecraft Wiki,
+//! "Monster Spawner"); BDS 1.26.51 was not measured. The countdown is not saved.
+//!
+//! The columns around players are looked through for spawners every
+//! [`LOOK_TICKS`], each at its own tick; no block is searched for.
+
+use std::collections::{BTreeSet, HashMap};
+
+use bevy_ecs::prelude::*;
+use glam::{DVec3, IVec3};
+use rand::Rng;
+use unastar_data::actor_identifiers::ActorType;
+use zuri_nbt::{NBTTag, tag};
+
+use super::rules::{Category, NaturalSpawnRules, SpawnTarget};
+use crate::ecs::resources::TickCounter;
+use crate::entity::components::{GameMode, PhysicsBody, Player, Position};
+use crate::entity::mob::{MobKind, MobRegistry, SpawnCause, spawn_mob};
+use crate::entity::player_life::Dead;
+use crate::entity::systems::BlockSource;
+use crate::entity::systems::physics::collides_with_blocks;
+use crate::entity::{EntityRandom, PLAYER_EYE_HEIGHT};
+use crate::registry::block::BlockId;
+use crate::registry::collision::Aabb;
+use crate::server::game::block_actors;
+use crate::world::ecs::{ChunkData, ChunkManager, ChunkStateFlags, world_to_chunk_coords};
+use crate::world::rules::Difficulty;
+
+/// How often a column is looked through again.
+const LOOK_TICKS: u64 = 20;
+/// Ticks until a spawner with no good place tries again (ours: Java Edition's
+/// tries every tick).
+const RETRY_TICKS: i32 = 10;
+/// A spawner's first wait when its actor names none.
+const FIRST_DELAY: i32 = 20;
+/// The most a block actor may ask for: mobs at once, how far they come from it
+/// and how far a player wakes it. Nothing farther is looked at.
+const MOST_AT_ONCE: i32 = 16;
+const MOST_NEARBY: i32 = 64;
+const FARTHEST: i32 = 16;
+
+/// The spawners in the columns players came near to.
+#[derive(Resource, Debug, Default)]
+pub struct Spawners(HashMap<(i32, i32), Column>);
+
+#[derive(Debug, Default)]
+struct Column {
+    /// The tick it is looked through next.
+    look_at: u64,
+    cages: Vec<Cage>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+struct Cage {
+    pos: IVec3,
+    actor: ActorType,
+    delay: i32,
+    wait: (i32, i32),
+    count: i32,
+    range: i32,
+    nearby: i32,
+    player_range: i32,
+}
+
+impl Cage {
+    /// The spawner whose block actor is `actor`; `None` while it holds no mob.
+    fn of(pos: IVec3, actor: &tag::Compound) -> Option<Self> {
+        let number = |key: &str, default: i32, most: i32| {
+            let value = match actor.0.get(key) {
+                Some(NBTTag::Short(value)) => i32::from(value.0),
+                Some(NBTTag::Int(value)) => value.0,
+                _ => default,
+            };
+            value.clamp(0, most)
+        };
+        let Some(NBTTag::String(mob)) = actor.0.get("EntityIdentifier") else {
+            return None;
+        };
+        let shortest = number("MinSpawnDelay", 200, i32::MAX - 1);
+        Some(Self {
+            pos,
+            actor: ActorType::from_name(&mob.0)?,
+            delay: number("Delay", FIRST_DELAY, i32::MAX - 1),
+            wait: (
+                shortest,
+                number("MaxSpawnDelay", 800, i32::MAX - 1).max(shortest),
+            ),
+            count: number("SpawnCount", 4, MOST_AT_ONCE),
+            range: number("SpawnRange", 4, FARTHEST),
+            nearby: number("MaxNearbyEntities", 6, MOST_NEARBY),
+            player_range: number("RequiredPlayerRange", 16, FARTHEST),
+        })
+    }
+
+    fn middle(&self) -> DVec3 {
+        self.pos.as_dvec3() + DVec3::splat(0.5)
+    }
+}
+
+/// System (exclusive: spawns mobs): one tick of the spawners near players.
+pub fn tick_spawners(world: &mut World) {
+    if !world.contains_resource::<NaturalSpawnRules>() {
+        return;
+    }
+    let mut players =
+        world.query_filtered::<(&Position, &GameMode), (With<Player>, Without<Dead>)>();
+    let players: Vec<DVec3> = players
+        .iter(world)
+        .filter(|(_, mode)| **mode != GameMode::Spectator)
+        .map(|(eye, _)| eye.0 - DVec3::Y * PLAYER_EYE_HEIGHT)
+        .collect();
+    let mut near = BTreeSet::new();
+    for feet in &players {
+        let feet = feet.floor().as_ivec3();
+        let (x, z) = world_to_chunk_coords(feet.x, feet.z);
+        near.extend((-1..=1).flat_map(|dx| (-1..=1).map(move |dz| (x + dx, z + dz))));
+    }
+    let mut spawners = std::mem::take(&mut *world.get_resource_or_init::<Spawners>());
+    let chunks = world.resource::<ChunkManager>();
+    // Kept while the column is loaded, so nobody starts a countdown anew by
+    // walking away and back.
+    spawners
+        .0
+        .retain(|(x, z), _| chunks.contains_coords(*x, *z));
+    let now = world.resource::<TickCounter>().current;
+    // Every mob's place, once in a tick in which a spawner is due.
+    let mut mobs = None;
+    for column in near {
+        if !ticks(world, column) {
+            continue;
+        }
+        let entry = spawners.0.entry(column).or_default();
+        if now >= entry.look_at {
+            entry.look_at = now + LOOK_TICKS;
+            entry.cages = look(world, column, &entry.cages);
+        }
+        for cage in &mut entry.cages {
+            let reach = f64::from(cage.player_range).powi(2);
+            let middle = cage.middle();
+            if !players
+                .iter()
+                .any(|feet| feet.distance_squared(middle) < reach)
+            {
+                continue;
+            }
+            cage.delay -= 1;
+            if cage.delay > 0 {
+                continue;
+            }
+            let mobs = mobs.get_or_insert_with(|| places(world));
+            cage.delay = if bring(world, cage, mobs) {
+                let (shortest, longest) = cage.wait;
+                let mut random = world.resource_mut::<EntityRandom>();
+                random.0.gen_range(shortest..=longest)
+            } else {
+                RETRY_TICKS
+            };
+        }
+    }
+    *world.resource_mut::<Spawners>() = spawners;
+}
+
+fn ticks(world: &World, (x, z): (i32, i32)) -> bool {
+    let chunk = world.resource::<ChunkManager>().get_by_coords(x, z);
+    chunk
+        .and_then(|chunk| world.get::<ChunkStateFlags>(chunk))
+        .is_some_and(ChunkStateFlags::is_ticking)
+}
+
+/// The spawners in a column; those of `known` that are still the same go on
+/// counting.
+fn look(world: &World, (x, z): (i32, i32), known: &[Cage]) -> Vec<Cage> {
+    let chunk = world.resource::<ChunkManager>().get_by_coords(x, z);
+    let Some(chunk) = chunk.and_then(|chunk| world.get::<ChunkData>(chunk)) else {
+        return Vec::new();
+    };
+    let actors = chunk.inner.block_entities().iter();
+    let is_spawner = |pos: &IVec3| {
+        world
+            .block_at(*pos)
+            .is_some_and(|state| world.registry().is(state, BlockId::MOB_SPAWNER))
+    };
+    actors
+        .map(|actor| IVec3::from_array(actor.position()))
+        .filter(is_spawner)
+        .filter_map(|pos| Cage::of(pos, &block_actors::read(world, pos)?))
+        .map(|found| {
+            let same = |old: &&Cage| old.pos == found.pos && old.actor == found.actor;
+            let delay = known.iter().find(same).map(|old| old.delay);
+            Cage {
+                delay: delay.unwrap_or(found.delay),
+                ..found
+            }
+        })
+        .collect()
+}
+
+/// Somewhere up to `around` blocks away across, more often near, and a block
+/// down to one up; from the corner of a block.
+fn near_by(world: &mut World, around: f64) -> DVec3 {
+    let mut random = world.resource_mut::<EntityRandom>();
+    let mut across = || 0.5 + (random.0.r#gen::<f64>() - random.0.r#gen::<f64>()) * around;
+    let (x, z) = (across(), across());
+    DVec3::new(x, f64::from(random.0.gen_range(-1..=1)), z)
+}
+
+fn places(world: &mut World) -> Vec<(ActorType, DVec3)> {
+    let mut mobs = world.query::<(&MobKind, &Position)>();
+    mobs.iter(world)
+        .map(|(kind, position)| (kind.0.actor_type, position.0))
+        .collect()
+}
+
+/// The spawner `cage` is due: whether it waits its full time now, because mobs
+/// came or enough are around.
+fn bring(world: &mut World, cage: &Cage, mobs: &mut Vec<(ActorType, DVec3)>) -> bool {
+    let target = SpawnTarget::resolve(
+        cage.actor.name(),
+        Some(cage.actor),
+        world.resource::<MobRegistry>(),
+    );
+    let SpawnTarget::Mob {
+        actor,
+        class,
+        immune_to_wither,
+    } = target
+    else {
+        return true;
+    };
+    let rules = world.resource::<NaturalSpawnRules>();
+    let monster = rules.category(actor).is_none_or(|c| c == Category::Monster);
+    if monster && *world.resource::<Difficulty>() == Difficulty::Peaceful {
+        return true;
+    }
+    let around = f64::from(cage.range);
+    let area = Aabb::new(
+        cage.pos.as_dvec3() - around,
+        cage.pos.as_dvec3() + 1.0 + around,
+    );
+    let mut came = false;
+    for _ in 0..cage.count {
+        let kin = |(kind, at): &&(ActorType, DVec3)| {
+            *kind == actor && at.clamp(area.min, area.max) == *at
+        };
+        if mobs.iter().filter(kin).count() >= cage.nearby as usize {
+            return true;
+        }
+        let feet = cage.pos.as_dvec3() + near_by(world, around);
+        let allowed = world.resource::<NaturalSpawnRules>().native_blocks.allows(
+            world,
+            class,
+            immune_to_wither,
+            feet.floor().as_ivec3(),
+        );
+        if !allowed {
+            continue;
+        }
+        let mob = match spawn_mob(world, actor.name(), feet, 0.0, SpawnCause::Spawned) {
+            Ok(mob) => mob,
+            Err(error) => {
+                tracing::warn!(actor = actor.name(), %error, "a spawner's mob cannot spawn");
+                return true;
+            }
+        };
+        let stuck = world.get::<PhysicsBody>(mob).is_some_and(|body| {
+            collides_with_blocks(world, Aabb::from_feet(feet, body.width, body.height))
+        });
+        if stuck {
+            world.despawn(mob);
+            continue;
+        }
+        mobs.push((actor, feet));
+        came = true;
+    }
+    came
+}

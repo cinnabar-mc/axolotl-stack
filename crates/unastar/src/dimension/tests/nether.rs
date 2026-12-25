@@ -4,7 +4,7 @@
 
 use jolyne::valentine::types::{
     ActorRuntimeId, BlockPos, EnumsActorEvent, EnumsPlayerRespawnState,
-    InventoryTransactionPacketTransaction, ItemUseInventoryTransaction, TextPacketBody, Vec3,
+    InventoryTransactionPacketTransaction, ItemUseInventoryTransaction, Vec3,
 };
 use jolyne::valentine::{InventoryTransactionPacket, RespawnPacket};
 
@@ -455,9 +455,14 @@ fn without_a_sky_nothing_burns_by_day_and_no_rain_falls() {
     }
 }
 
-/// Nobody sleeps outside the Overworld: the bed blows up, both halves gone,
-/// and sets no spawn point. With the rule off nothing happens. Not measured
-/// on BDS.
+fn is_text(packet: &McpePacketData, key: &str) -> bool {
+    matches!(packet, McpePacketData::TextPacket(text)
+        if format!("{:?}", text.body).contains(key))
+}
+
+/// Q9: nobody sleeps outside the Overworld. The bed blows up, both halves gone,
+/// kills the player beside it with a text of its own and sets no spawn point.
+/// With the rule off nothing happens.
 #[test]
 fn beds_blow_up_outside_the_overworld() {
     // Three blocks away is too far for a sleeper.
@@ -468,14 +473,16 @@ fn beds_blow_up_outside_the_overworld() {
         arena.run(&format!("gamerule respawnblocksexplode {explodes}"));
         arena.set(foot, "bed [\"direction\"=3,\"head_piece_bit\"=false]");
         arena.set(head, "bed [\"direction\"=3,\"head_piece_bit\"=true]");
-        let full = health(&arena.server, arena.player.actor);
+        arena.player.drain();
         arena.click(foot);
-        let hurt = health(&arena.server, arena.player.actor) < full;
+        let died = health(&arena.server, arena.player.actor) == Some(0.0);
+        let by_bed = |packet: &McpePacketData| is_text(packet, "death.attack.explosion.by.bed");
+        assert_eq!(arena.player.count(by_bed) > 0, died, "{dimension}");
         let beds = [foot, head].map(|half| arena.name(half) == "bed");
         assert_eq!(beds[0], beds[1], "{dimension}: half a bed");
         let asleep = arena.has::<Sleeping>();
         assert_eq!(asleep, arena.has::<PlayerSpawnPoint>(), "{dimension}");
-        (beds[0], hurt, asleep)
+        (beds[0], died, asleep)
     };
     for explodes in [true, false] {
         assert_eq!(clicked(Overworld, explodes), (true, false, true));
@@ -485,7 +492,7 @@ fn beds_blow_up_outside_the_overworld() {
     }
 }
 
-/// A click on a charged anchor explodes but in the Nether (Q10).
+/// A click on a charged anchor explodes but in the Nether (Q9).
 #[test]
 fn an_anchor_explodes_outside_the_nether() {
     for dimension in Dimension::ALL {
@@ -522,9 +529,21 @@ fn an_anchor_brings_a_player_back_once_a_charge() {
             .collect()
     };
     arena.player.drain();
+    let heard = |packets: &[McpePacketData]| {
+        let told = |packet: &&McpePacketData| is_text(packet, "tile.respawn_anchor.respawnSet");
+        let sound = |packet: &&McpePacketData| is_sound(packet, "respawn_anchor.set_spawn", CELL);
+        let count = |is: &dyn Fn(&&McpePacketData) -> bool| packets.iter().filter(is).count();
+        (count(&told), count(&sound))
+    };
     arena.click(CELL);
-    let sent = set(&arena.player.drain());
-    assert_eq!(sent, [(point.to_array(), 1, CELL.to_array())]);
+    let packets = arena.player.drain();
+    assert_eq!(set(&packets), [(point.to_array(), 1, CELL.to_array())]);
+    assert_eq!(heard(&packets), (1, 1));
+    // Another click on the same anchor says nothing.
+    arena.click(CELL);
+    let packets = arena.player.drain();
+    assert!(set(&packets).is_empty());
+    assert_eq!(heard(&packets), (0, 0));
     assert_eq!(
         charge(&mut arena),
         Some(StateValue::Int(1)),
@@ -558,11 +577,7 @@ fn an_anchor_brings_a_player_back_once_a_charge() {
         matches!(packet, McpePacketData::RespawnPacket(respawn)
             if respawn.state == EnumsPlayerRespawnState::Readytospawn)
     };
-    let lost = |packet: &McpePacketData| {
-        matches!(packet, McpePacketData::TextPacket(text)
-            if matches!(&text.body, TextPacketBody::MessageOnly(only)
-                if only.message.to_string().contains("tile.respawn_anchor.notValid")))
-    };
+    let lost = |packet: &McpePacketData| is_text(packet, "tile.respawn_anchor.notValid");
 
     let packets = die(&mut arena);
     let feet = arena.world(|world| world.get::<Position>(player).unwrap().0)

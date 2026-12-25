@@ -5,7 +5,8 @@
 //! biome; [`natural_spawning`] is the spawn cycle (see `cycle.rs` for the
 //! cycle, the world-generation pass and how brightness is derived), and
 //! `spawn_check.rs` the check each mob's native class runs at its spawn
-//! position.
+//! position. Monster spawners ([`spawner`]) and Nether portals ([`portal`])
+//! bring mobs of their own.
 //!
 //! Population caps count the mobs of each `population_control` category in
 //! the 9 × 9 chunks around the spawning chunk, separately for mobs the cycle
@@ -15,10 +16,12 @@
 //! `minecraft:is_persistent`), so they despawn like any other.
 
 mod cycle;
+pub mod portal;
 mod position;
 pub mod rules;
 pub mod slime_chunk;
 pub mod spawn_check;
+pub mod spawner;
 
 #[cfg(test)]
 mod tests;

@@ -13,8 +13,8 @@ Each domain's first line is its headline: the rows its family table, gap list an
 | Domain | Rows | Missing | Partial | Done | Verified | N/A | Done+verified |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | [Entities](#entities): actor rows (summon and replication) | 137 | 54 | 8 | 22 | 49 | 4 | 53.4% |
-| Entities: behaviour sub-rows (components, spawn rules) | 4082 | 547 | 1731 | 1485 | 273 | 46 | 43.6% |
-| [Blocks](#blocks) | 1477 | 0 | 199 | 679 | 432 | 167 | 84.8% |
+| Entities: behaviour sub-rows (components, spawn rules) | 4082 | 546 | 1729 | 1488 | 273 | 46 | 43.6% |
+| [Blocks](#blocks) | 1477 | 0 | 197 | 681 | 432 | 167 | 85.0% |
 | [Items](#items): behaviour sub-rows (food, durability, placement, ...) | 2347 | 61 | 187 | 1135 | 789 | 175 | 88.6% |
 | Items: registered (exists in the registry, no behaviour) | 2076 | 0 | 0 | 2076 | 0 | 0 | 100.0% |
 | [Commands](#commands) | 82 | 0 | 37 | 7 | 37 | 1 | 54.3% |
@@ -45,12 +45,12 @@ Add a `[[claim]]` to [claims.toml](claims.toml) in your first pull request for t
 |---|---|---|---:|
 | Mobs: hostile, tameable and aquatic (with dolphins, turtles, axolotls and bats) | lane ENT | 2026-10-29 | 20 |
 
-**Blocks**: 121 open rows free, 78 claimed.
+**Blocks**: 117 open rows free, 80 claimed.
 
 | Free family | Open | Missing | Partial |
 |---|---:|---:|---:|
-| functional (part claimed) | 52 | 0 | 52 |
-| surface_dynamic (part claimed) | 25 | 0 | 25 |
+| functional (part claimed) | 51 | 0 | 51 |
+| surface_dynamic (part claimed) | 22 | 0 | 22 |
 | building_blocks | 17 | 0 | 17 |
 | plants | 10 | 0 | 10 |
 | technical | 8 | 0 | 8 |
@@ -64,6 +64,7 @@ Add a `[[claim]]` to [claims.toml](claims.toml) in your first pull request for t
 | Respawn anchors and candles | lane BLOCKS | 2026-11-17 | 1 |
 | Liquids: water and lava flow, mixing, the liquid layer | lane LIQUIDS | 2026-11-11 | 5 |
 | Workstation blocks | lane ITEMS | 2026-10-29 | 2 |
+| The Nether in play: ice, sponges, magma, spawners ([`dimensions`](../../openspec/changes/dimensions/proposal.md)) | lane DIM-7 | 2026-12-25 | 2 |
 
 **Items**: 0 open rows free, 248 claimed.
 
@@ -145,9 +146,9 @@ Sub-rows by facet, most incomplete first (30 of 371):
 | type_family | 124 | 1 | 51 | 71 | 0 | 1 | 57.7% |
 | breathable | 84 | 1 | 47 | 36 | 0 | 0 | 42.9% |
 | health | 94 | 1 | 45 | 18 | 29 | 1 | 50.5% |
-| spawn_rules | 59 | 5 | 39 | 15 | 0 | 0 | 25.4% |
 | is_hidden_when_invisible | 92 | 1 | 40 | 0 | 51 | 0 | 55.4% |
 | movement | 92 | 0 | 41 | 24 | 27 | 0 | 55.4% |
+| spawn_rules | 59 | 4 | 37 | 18 | 0 | 0 | 30.5% |
 | hurt_on_condition | 87 | 0 | 40 | 46 | 0 | 1 | 53.5% |
 | behavior.look_at_player | 69 | 0 | 36 | 33 | 0 | 0 | 47.8% |
 | navigation.walk | 66 | 0 | 34 | 31 | 1 | 0 | 48.5% |
@@ -326,6 +327,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - it works blocks behind a wall one block thick, whatever the wall is made of: its rays pay no resistance (max_resistance 0): `minecraft:wind_charge_projectile/explode`
 - its actor data beyond the definition's box and flags: `minecraft:eye_of_ender_signal`
 - its angry filter also refuses a mob in its attack cooldown; here that only keeps the anger from spreading, because ending it would leave every fresh piglin harmless: which of the two BDS does is not measured: `minecraft:piglin/angry`
+- its class asks for no light of its own when it spawns; BDS's check is not measured: `minecraft:ghast/spawn_rules`, `minecraft:magma_cube/spawn_rules`, `minecraft:piglin/spawn_rules`, `minecraft:zombie_pigman/spawn_rules`, `minecraft:hoglin/spawn_rules`
 - its event runs after the impact damage and explodes it where it hit: `minecraft:fireball/explode`, `minecraft:fireball/projectile`, `minecraft:wither_skull/explode`, `minecraft:wither_skull/projectile`
 - its fireball starts 0.5 above its feet (the middle of its box plus the authored offset of -1.5), one block ahead: `minecraft:ghast/shooter`
 - its flight (drawn to 8 blocks above the throw), 80 ticks of life, one in five shattering, and LevelEvent 2003 for that: `minecraft:eye_of_ender_signal`
@@ -477,7 +479,7 @@ One row per vanilla block: it can exist in the world, be placed and broken with 
 | signs | 39 | 0 | 0 | 23 | 16 | 0 | 100.0% |
 | slabs | 202 | 0 | 0 | 136 | 66 | 0 | 100.0% |
 | stairs | 97 | 0 | 0 | 4 | 93 | 0 | 100.0% |
-| surface_dynamic | 62 | 0 | 28 | 33 | 1 | 0 | 54.8% |
+| surface_dynamic | 62 | 0 | 26 | 35 | 1 | 0 | 58.1% |
 | technical | 31 | 0 | 8 | 22 | 0 | 1 | 73.3% |
 | trapdoors | 22 | 0 | 0 | 4 | 18 | 0 | 100.0% |
 | walls | 32 | 0 | 0 | 0 | 32 | 0 | 100.0% |
@@ -490,7 +492,7 @@ One row per vanilla block: it can exist in the world, be placed and broken with 
 
 **beds**
 
-- `minecraft:bed`: sleeping and the spawn point are player.sleeping and player.death_respawn (partial); no explosion outside the Overworld; a placed bed keeps no colour: it shows and drops white
+- `minecraft:bed`: sleeping and the spawn point are player.sleeping and player.death_respawn (partial); a placed bed keeps no colour: it shows and drops white; the LevelEvent (2021) BDS sends before a bed explodes is not sent
 - `minecraft:straw_bed`: no sleeping, spawn point or explosion outside the Overworld; drops the bed when water breaks it, where BDS drops nothing (crates/unastar-data/data/measured/liquids/blocks.json)
 
 **building_blocks**
@@ -540,11 +542,10 @@ One row per vanilla block: it can exist in the world, be placed and broken with 
 
 **liquids**
 
+- `minecraft:lava`, `minecraft:water`: ticks due in the same game tick run in the order scheduled, not in BDS's (see world.liquids)
 - `minecraft:bubble_column`: not formed above soul sand or magma; does not push entities
 - `minecraft:flowing_lava`: BDS never places it (flowing lava is lava with liquid_depth); the engine ticks it like lava when a world holds it, untested
 - `minecraft:flowing_water`: BDS never places it in the block layer (flowing water is water with liquid_depth) but shows it in the liquid layer of seagrass, kelp and coral fans; unastar stores water there
-- `minecraft:lava`: ticks due in the same game tick run in the order scheduled, not in BDS's (see world.liquids)
-- `minecraft:water`: ticks due in the same game tick run in the order scheduled, not in BDS's (see world.liquids); water placed in the nether does not evaporate
 
 **plants**
 
@@ -587,7 +588,7 @@ One row per vanilla block: it can exist in the world, be placed and broken with 
 - `minecraft:coarse_dirt`: hoe turning it into dirt is not covered by a test
 - `minecraft:dragon_egg`: does not teleport when used or attacked
 - `minecraft:end_gateway`: no gateway teleporting; no block actor
-- 22 more partial rows with other gaps (see [blocks.toml](blocks.toml))
+- 20 more partial rows with other gaps (see [blocks.toml](blocks.toml))
 
 **technical**
 
@@ -622,6 +623,8 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a lit campfire deals 1 damage a hit and a soul campfire 2, without setting alight (minecraft.wiki): `minecraft:campfire`, `minecraft:soul_campfire`
 - a mob walking into a wall behind it climbs it at 0.2 a tick, by the rule measured on the player: `minecraft:cave_vines`, `minecraft:twisting_vines`, `minecraft:vine`, `minecraft:weeping_vines`
 - a planted one grows on one random tick in 7, in one step and in any light; 85 in 100 are tall: `minecraft:mangrove_propagule`
+- a player on it takes 1 under the hurt timer unless it sneaks (Minecraft Wiki): `minecraft:magma`
+- a player's bucket in the Nether sounds the fizz alone and is empty afterwards, as a dispenser's does (BDS was measured with dispensers and commands): `minecraft:water`
 - a poisonous potato in 1 of 50 ripe breaks (4 in 448 samples): 1 in 100 fits the drop sweep as well: `minecraft:potatoes`
 - a running brew is saved every 100 ticks, so a reload may take it back by up to 5 seconds: `minecraft:brewing_stand`
 - a sheared lichen is sent with data value 0, as BDS sends /give's: the drop sweep shows the state this stack describes, not its data value on the wire: `minecraft:glow_lichen`
@@ -646,6 +649,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - at most 128 fires tick in one server tick (our safety limit): `minecraft:fire`
 - at most 256 blocks of it are checked in a tick: `minecraft:scaffolding`
 - becomes bamboo on one random tick in 3 at a light of 9 above it, counting the sky as the time of day darkens it (measured for wheat only), or with bone meal: `minecraft:bamboo_sapling`
+- blazes and silverfish come from it in any light, monsters with a natural spawn rule where that spawn's own check passes: `minecraft:mob_spawner`
 - bone meal fills it to four and grows others over the coral within 2 blocks, each spot with chance 1 in 6: `minecraft:sea_pickle`
 - bone meal gives the clicked block berries: `minecraft:cave_vines`, `minecraft:cave_vines_body_with_berries`, `minecraft:cave_vines_head_with_berries`
 - bone meal grows a huge one with chance 0.4 and is used up either way, in the shape of Java Edition 1.21.11: `minecraft:brown_mushroom`, `minecraft:red_mushroom`
@@ -656,6 +660,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - bone meal grows it to three blocks at once: `minecraft:reeds`
 - bone meal grows it with chance 0.45 and is used up either way: `minecraft:mangrove_propagule`
 - bone meal grows the tree with chance 0.45 and is used up either way: `minecraft:azalea`, `minecraft:flowering_azalea`
+- broken ice leaves its water where a block that stops movement or a liquid is under it, and not for silk touch or a creative player (Java Edition; BDS: over stone, by /setblock destroy): `minecraft:ice`
 - budding amethyst starts or grows a bud on a random side on one random tick in 5: `minecraft:amethyst_cluster`, `minecraft:budding_amethyst`, `minecraft:large_amethyst_bud`, `minecraft:medium_amethyst_bud`, `minecraft:small_amethyst_bud`
 - climbs, branches and dies by Java Edition's rule: `minecraft:chorus_flower`
 - cooking stands still over a put-out campfire: `minecraft:campfire`, `minecraft:soul_campfire`
@@ -686,6 +691,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - ice melts to water in a block light over 11 less the 3 it takes itself (Java Edition): `minecraft:ice`
 - it reaches six blocks out, and one set a step farther falls (Java Edition): `minecraft:scaffolding`
 - its light: a level of 9 at its own block, counting the sky as the time of day darkens it (measured for wheat only): `minecraft:beetroot`, `minecraft:carrots`, `minecraft:potatoes`
+- its waits, ranges and numbers are Java Edition's defaults (200 to 800 ticks, 4 at once within 4 blocks, 6 around it, a player within 16) unless its block actor names others: `minecraft:mob_spawner`
 - lava and powder snow buckets sound like the measured water bucket: `minecraft:dispenser`
 - lava climbs up to two blocks to light air beside what it ignites (Java Edition's rule): `minecraft:lava`, `minecraft:fire`
 - lights when a player hits or clicks it, or a mob or a player who does not sneak walks on it (Java Edition): `minecraft:deepslate_redstone_ore`, `minecraft:redstone_ore`
@@ -731,6 +737,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - the odds of a neighbour burning (its burn odds in 300 sideways, 250 up and down), of leaving fire, and of spreading are the wiki's formulas over BDS's measured odds: `minecraft:fire`
 - the other half goes with a broken one and drops nothing, even when shears broke it: `minecraft:small_dripleaf_block`
 - the patch bone meal grows is Java Edition 1.21.11's: `minecraft:moss_block`, `minecraft:pale_moss_block`
+- the place and data of the LevelEvent (3501) of a sponge that dries, and that one set by hand dries too: `minecraft:wet_sponge`
 - the plants bone meal grows and where are Java Edition 1.21.11's: `minecraft:crimson_nylium`, `minecraft:warped_nylium`
 - the sound item.book.put at the centre: `minecraft:lectern`
 - the tree's shape is Java Edition 1.21.11's (decision 0087): `minecraft:azalea`, `minecraft:flowering_azalea`, `minecraft:acacia_sapling`, `minecraft:birch_sapling`, `minecraft:cherry_sapling`, `minecraft:dark_oak_sapling`, `minecraft:jungle_sapling`, `minecraft:mangrove_propagule`, `minecraft:oak_sapling`, `minecraft:pale_oak_sapling`, `minecraft:spruce_sapling`
@@ -1339,6 +1346,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - someone under the open sky within 3 blocks draws a strike: `world.weather`
 - specific_enchants puts every listed enchantment on, also ones that exclude each other: `crafting.loot_tables`
 - survival work costing 40 levels or more is refused: BDS did work costing 35, where it stops is not captured: `crafting.anvil`
+- the Nether's ambient light (0.1), and that monsters which need the dark take any block light there and none in the End (Java Edition): `world.lighting`
 - the autosave budget (4 chunks copied per tick, every player and up to 64 changed chunks in the last tick of a save, 32 writes at once) is ours: `world.persistence`
 - the autosave interval (60 s from the end of one save to the start of the next) is ours: `world.persistence`
 - the chest recipe, taken with /recipe, returns when a tenth slot fills again or any item arrives while ten are full: `crafting.recipe_book`
@@ -1362,5 +1370,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - while it rains monsters and adjust_for_weather entries judge the light under a sky darkened by 10 (26.30 game build, not re-checked on 1.26.51): `mobs.natural_spawning`
 - wind burst throws the attacker up at 1.2, 1.75 and 2.2 blocks a tick (Minecraft Wiki): `crafting.enchantments`
 - with doTileDrops off a block a mob breaks (a door) drops no item: `world.game_rules`
+- without a sky it is never day: `world.lighting`
 - work is free and wears nothing in creative: `crafting.anvil`
+- zombified piglins from portals: Java Edition's odds, in the Overworld alone; no portal asks for them yet: `mobs.natural_spawning`
 

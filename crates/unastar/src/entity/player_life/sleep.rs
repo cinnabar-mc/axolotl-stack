@@ -402,7 +402,7 @@ pub fn used(world: &mut World, player: Entity, pos: IVec3) -> Option<bool> {
         return Some(false);
     }
     if dimension::rules(world).beds == BedRule::Explode {
-        explode(world, bed);
+        explode(world, bed, pos);
         return Some(false);
     }
     if bed.occupied {
@@ -435,10 +435,12 @@ pub fn used(world: &mut World, player: Entity, pos: IVec3) -> Option<bool> {
     Some(false)
 }
 
-/// Nobody sleeps in `bed` here: it blows up like a respawn anchor of the
-/// Overworld, or does nothing while `respawnBlocksExplode` is off.
-/// Provisional: the strength and the fire are Java Edition's.
-fn explode(world: &mut World, bed: Bed) {
+/// Nobody sleeps in `bed` here. Clicked at `pos` it goes and blows up there
+/// like a respawn anchor, or does nothing while `respawnBlocksExplode` is off
+/// (BDS 1.26.51, `docs/research/dimensions-bds-1.26.51.md`, Q9). The
+/// `LevelEvent` (2021) BDS sends first at the half not clicked is left out: what
+/// it carries is not known.
+fn explode(world: &mut World, bed: Bed, pos: IVec3) {
     if !world.resource::<GameRules>().respawn_blocks_explode {
         return;
     }
@@ -451,7 +453,7 @@ fn explode(world: &mut World, bed: Bed) {
     for half in halves {
         world_changed(world, half, false);
     }
-    crate::server::game::explosion::explode(world, &anchor_blast(bed.head));
+    crate::server::game::explosion::explode(world, &anchor_blast(pos));
 }
 
 /// The bed with its head at `head` sets `player`'s respawn point at

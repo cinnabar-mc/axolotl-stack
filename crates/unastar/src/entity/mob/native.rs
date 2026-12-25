@@ -434,13 +434,16 @@ impl SpawnClass {
             | A::Allay
             | A::Bat
             | A::CopperGolem
-            // The mobs of the Nether but for skeletons and endermen: only
-            // their pack rules ask for light (provisional: BDS 1.26.51's own
-            // checks for them are not measured).
+            // The mobs of the Nether but for skeletons and endermen, and the
+            // silverfish: only pack rules ask for light (provisional: BDS
+            // 1.26.51's own checks for them are not measured). Blazes and
+            // silverfish have no pack rule and come from spawners.
+            | A::Blaze
             | A::Ghast
             | A::Hoglin
             | A::MagmaCube
             | A::Piglin
+            | A::Silverfish
             | A::Strider
             | A::ZombiePigman
             | A::Npc

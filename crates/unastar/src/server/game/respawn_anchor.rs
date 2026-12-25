@@ -126,7 +126,7 @@ pub(crate) fn used(world: &mut World, player: Entity, pos: IVec3) -> Option<bool
     }
     if charge > 0 && dimension::rules(world).anchors == AnchorRule::SetSpawn {
         anchor_spawn::set(world, player, pos);
-        return Some(false);
+        return Some(true);
     }
     let explodes = world
         .get_resource::<GameRules>()

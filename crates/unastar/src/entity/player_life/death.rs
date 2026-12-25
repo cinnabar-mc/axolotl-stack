@@ -63,6 +63,8 @@ pub struct DeathCause {
     pub attacker: Option<Entity>,
     /// Blocks fallen, for a landing.
     pub fall_distance: Option<f64>,
+    /// A bed or a respawn anchor exploded.
+    pub by_bed: bool,
 }
 
 /// A death message: its translation key and parameters.
@@ -185,6 +187,9 @@ fn cause_key(cause: DeathCause) -> &'static str {
         ActorDamageCause::FireTick => "death.attack.onFire",
         ActorDamageCause::Lava => "death.attack.lava",
         ActorDamageCause::Drowning => "death.attack.drown",
+        // For an anchor too (BDS 1.26.51,
+        // `docs/research/dimensions-bds-1.26.51.md`, Q9).
+        ActorDamageCause::BlockExplosion if cause.by_bed => "death.attack.explosion.by.bed",
         ActorDamageCause::BlockExplosion | ActorDamageCause::EntityExplosion => {
             "death.attack.explosion"
         }

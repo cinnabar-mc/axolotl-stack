@@ -1,9 +1,10 @@
 //! Respawn points that a respawn anchor set, as BDS 1.26.51 does them
-//! (`docs/research/dimensions-bds-1.26.51.md`, Q10):
+//! (`docs/research/dimensions-bds-1.26.51.md`, Q9 and Q10):
 //!
 //! - a click on a charged anchor where anchors work
 //!   (`DimensionRules::anchors`) makes the block the player's feet are in its
-//!   point, in that dimension, in place of any bed's ([`set`]);
+//!   point, in that dimension, in place of any bed's, with a sound and a grey
+//!   message ([`set`]); another click on the same anchor does nothing;
 //! - a respawn there takes one charge, with `respawn_anchor.deplete` in the
 //!   middle of the anchor ([`deplete`]);
 //! - an anchor that is gone or empty loses the point for good ([`check`]):
@@ -14,9 +15,6 @@
 //! anchor's block; [`AnchorSpawn`] says so and names the dimension. The saved
 //! player has no room for that yet, so an anchor's point is lost with the
 //! session.
-//!
-//! Provisional: the message and the sound of a point that is new. No click on
-//! an anchor in the Nether is captured but for its `SetSpawnPosition`.
 
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
@@ -78,7 +76,9 @@ pub(crate) fn set(world: &mut World, player: Entity, anchor: IVec3) {
         anchor,
         dimension: Dimension::of(world),
     };
-    let new = AnchorSpawn::of(world, player) != Some(spawn);
+    if AnchorSpawn::of(world, player) == Some(spawn) {
+        return;
+    }
     let block = feet_block(position);
     let point = PlayerSpawnPoint {
         position: standing_in(block),
@@ -92,13 +92,11 @@ pub(crate) fn set(world: &mut World, player: Entity, anchor: IVec3) {
         ..spawn_position_packet(EnumsSpawnPositionType::Playerrespawn, block, Some(anchor))
     };
     send(world, player, packet);
-    if new {
-        play_level_sound(world, None, centre(anchor), SET_SOUND, -1);
-        let text = serde_json::json!({
-            "rawtext": [{ "text": "\u{a7}7" }, { "translate": "tile.respawn_anchor.respawnSet" }]
-        });
-        send(world, player, text_object(text));
-    }
+    let text = serde_json::json!({
+        "rawtext": [{ "text": "\u{a7}7" }, { "translate": "tile.respawn_anchor.respawnSet" }]
+    });
+    send(world, player, text_object(text));
+    play_level_sound(world, None, centre(anchor), SET_SOUND, -1);
 }
 
 /// Before `player` respawns: whether its point is an anchor's of this

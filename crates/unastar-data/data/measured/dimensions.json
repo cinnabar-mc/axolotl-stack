@@ -7,14 +7,12 @@
     "water": "Q8: a dispensed bucket leaves water in the Overworld and the End and none in the Nether; ice, broken or melted, is air there and a wet sponge dries.",
     "lava": "Q14: ticks a step and how far it runs on a floor; the Nether's is replayed from liquids/liquids_nether.json.",
     "fire": "Q14: fire on stone, bedrock and end stone was out after 40 s in the Overworld and the Nether and burned on in the End.",
-    "beds": "The Overworld's: crates/unastar/src/entity/player_life/testdata/bds-1.26.51-sleeping.json.",
-    "anchors": "The Overworld's explode (explosions/tnt_anchor.json); Q10: a click in the Nether sets the player's spawn point."
+    "beds": "The Overworld's: crates/unastar/src/entity/player_life/testdata/bds-1.26.51-sleeping.json; Q9: a clicked bed explodes in the Nether and the End.",
+    "anchors": "The Overworld's explode (explosions/tnt_anchor.json); Q9: so do the End's, and a click in the Nether sets the player's spawn point."
   },
   "unmeasured": [
     "ambient_light: the Nether's 0.1 is Java Edition's, and that the other two have none",
-    "monster_block_light of the Nether and the End: Java Edition's (15 and 0)",
-    "beds of the Nether and the End: that they explode is published; nobody clicked one on BDS",
-    "anchors of the End: taken to be as in the Overworld"
+    "monster_block_light of the Nether and the End: Java Edition's (15 and 0)"
   ],
   "dimensions": {
     "overworld": {

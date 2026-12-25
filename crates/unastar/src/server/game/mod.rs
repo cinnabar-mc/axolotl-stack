@@ -1091,6 +1091,12 @@ impl GameServer {
                 .in_set(EntityLogicSet)
                 .after(crate::entity::mob::life::despawn::despawn_mobs_by_filters),
         );
+        ecs.schedule_mut().add_systems(
+            crate::entity::spawning::spawner::tick_spawners
+                .in_set(EntityLogicSet)
+                .after(crate::entity::spawning::natural_spawning)
+                .before(crate::entity::riding::jockeys::spawn_riders),
+        );
         // Riders of this tick's spawns, then the rides that a death (by
         // lightning too), a despawn or a game mode ended.
         ecs.schedule_mut().add_systems(
