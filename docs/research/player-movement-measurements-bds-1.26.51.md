@@ -3,8 +3,9 @@
 Measured on 2026-12-24 with the movement harness ([`tools/movement-diff`](../../tools/movement-diff/README.md),
 "The measurement corpus"): BDS's own copy of a client that reports a position 3 blocks off, read after every
 input. Scenarios: `tools/movement-diff/corpus-measure.json`. Traces:
-`crates/bds-sweep/testdata/bds-1.26.51-movement-measure.json`. Every scenario was played in two BDS sessions
-and is the same in both, bit for bit (`crates/bds-sweep/tests/movement_measure.rs`).
+`crates/bds-sweep/testdata/bds-1.26.51-movement-measure.json`. Every scenario was played in two BDS sessions:
+movement, poses and fall damage are the same in both, bit for bit (`crates/bds-sweep/tests/movement_measure.rs`).
+Only a magma block's burn and natural regeneration come an input or two apart, in five of the columns.
 
 "Ours" is `unastar_rules::movement` on `fix/movement-round-8` (`5b05d679`). Nothing here is implemented yet.
 [`tools/movement-diff/report-measure.md`](../../tools/movement-diff/report-measure.md) lists every scenario with the

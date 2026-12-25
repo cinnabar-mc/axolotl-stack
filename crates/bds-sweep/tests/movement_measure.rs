@@ -2,14 +2,14 @@
 //! (`tools/movement-diff/corpus-measure.json`, played by
 //! `tools/movement-diff/bds_run.py`; the findings are in
 //! `docs/research/player-movement-measurements-bds-1.26.51.md`): every
-//! scenario has its trace, and a second BDS session gave the same one bit
-//! for bit.
+//! scenario has its trace, and a second BDS session gave the same movement,
+//! poses and fall damage bit for bit.
 //!
 //! What unastar makes of these scenarios is not asserted here: they are the
 //! evidence for rules it does not follow yet. A scenario it should match
 //! belongs in `corpus.json` with its trace.
 
-use bds_sweep::scenario::{Corpus, HarnessCheck, HarnessRuns, Traces};
+use bds_sweep::scenario::{Corpus, Harm, HarnessCheck, HarnessRuns, Traces};
 use std::collections::{BTreeMap, BTreeSet};
 
 fn corpus() -> Corpus {
@@ -39,6 +39,20 @@ fn every_measurement_has_its_bds_trace() {
     }
 }
 
+/// The hurt event's data for a fall.
+const FALL: i32 = 5;
+
+/// What falls cost, by input. A magma block's burn and natural regeneration
+/// run on the server's clock, not on the player's inputs, and come an input
+/// or two apart in two sessions.
+fn falls(harm: Option<&BTreeMap<u32, Harm>>) -> BTreeMap<u32, Harm> {
+    harm.into_iter()
+        .flatten()
+        .filter(|(_, harm)| harm.hurt == Some(FALL))
+        .map(|(tick, harm)| (*tick, *harm))
+        .collect()
+}
+
 #[test]
 fn a_second_bds_session_measures_the_same() {
     let bds = traces();
@@ -63,7 +77,7 @@ fn a_second_bds_session_measures_the_same() {
             });
             let same = *digest == trace.digest()
                 && velocities
-                && *run.harm.get(name).unwrap_or(&BTreeMap::new()) == trace.harm
+                && falls(run.harm.get(name)) == falls(Some(&trace.harm))
                 && *run.poses.get(name).unwrap_or(&BTreeMap::new()) == trace.poses;
             if same == run.differs.contains_key(name) {
                 failures.push(format!("{}: {name} (the same: {same})", run.run));
