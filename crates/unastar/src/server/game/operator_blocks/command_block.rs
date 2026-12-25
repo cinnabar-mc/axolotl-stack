@@ -202,11 +202,22 @@ impl CommandBlock {
         u64::try_from(self.tick_delay).unwrap_or(0)
     }
 
-    /// The ticks from the power to an impulse block's run, and between two runs
-    /// of a repeating one: a delay of 0 is the same as 1 for both
-    /// (minecraft.wiki, "Command Block").
+    /// The ticks between two runs of a repeating block: a delay of 0 is the same as 1
+    /// (minecraft.wiki, "Command Block"; 4 is every fourth tick on BDS 1.26.51,
+    /// `technical/order_commands_eight.json`).
     pub(super) fn period(&self) -> u64 {
         self.delay().max(1)
+    }
+
+    /// The ticks from the one in which the circuit gives an impulse block its power to
+    /// its run: the next one, or its delay when it does not "execute on first tick"
+    /// (BDS 1.26.51, `technical/order_commands_shifted.json`: 1 and 4 with a delay of 4).
+    pub(super) fn impulse_wait(&self) -> u64 {
+        if self.execute_on_first_tick {
+            1
+        } else {
+            self.period()
+        }
     }
 
     /// The ticks a repeating block waits for its first run once it is active.

@@ -16,18 +16,21 @@
 //! so a chain that bites its own tail ends.
 //!
 //! **In its chunk's turn** ([`crate::server::game::chunk_work`]), after the random ticks
-//! and before everything that waits there, as BDS 1.26.51 runs repeating blocks
+//! and before everything that waits there, as BDS 1.26.51 runs them
 //! (`measured/technical/order.json`: a block sees what the chunks before its own did in
-//! the tick, and what scheduled ticks did in its own a tick later). A block whose chunk
-//! does not tick runs once it does. The chain goes on at once, whatever chunk it leads to.
+//! the tick, and what scheduled ticks did in its own a tick later). An impulse block does
+//! so a tick after the circuit gave it power (`order_commands_power.json`). A block whose
+//! chunk does not tick runs once it does. The chain goes on at once, whatever chunk it
+//! leads to (`order_commands_border.json`).
 //!
 //! At most [`MAX_STARTS`] blocks start in a tick; the others wait for the next, in
 //! which those that have waited longest go first, whatever chunk they are in.
 //!
-//! What the delays mean and that a failed condition passes the chain on follow
-//! minecraft.wiki ("Command Block"). That impulse and chain blocks run where repeating
-//! ones do, the order of the blocks due in a chunk and tick (by position) and the place
-//! a command runs from (the block's centre) are ours: BDS was not measured.
+//! The delays are measured (`order_commands_shifted.json`, [`CommandBlock`]). That a
+//! failed condition passes the chain on follows minecraft.wiki ("Command Block"). The
+//! order of the blocks due in a chunk and tick (by position) and the place a command
+//! runs from (the block's centre) are ours. BDS has another order in every tick, the same
+//! in two worlds, whose rule is not known (`order_commands_eight.json`).
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -358,7 +361,7 @@ pub(super) fn edit(world: &mut World, pos: IVec3, state: u32, edit: Edit) {
     let mut known = world.resource_mut::<CommandBlocks>();
     known.forget(pos);
     match edit.mode {
-        Mode::Impulse if block.auto && runs => known.schedule(pos, block.period()),
+        Mode::Impulse if block.auto && runs => known.schedule(pos, block.impulse_wait()),
         Mode::Repeating if block.active() => known.schedule(pos, block.first_wait()),
         Mode::Impulse | Mode::Repeating | Mode::Chain => {}
     }
@@ -400,7 +403,7 @@ pub(super) fn powered(world: &mut World, pos: IVec3, on: bool) {
     }
     block.powered = on;
     let wait = match mode {
-        Mode::Impulse => runs.then(|| block.period()),
+        Mode::Impulse => runs.then(|| block.impulse_wait()),
         Mode::Repeating => Some(block.first_wait()),
         Mode::Chain => None,
     };
