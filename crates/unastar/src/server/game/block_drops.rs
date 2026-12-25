@@ -533,14 +533,15 @@ mod tests {
 
     /// Every block that flowing water breaks drops what BDS 1.26.51 dropped
     /// (`liquids/blocks.json`, one break each), or can where drops are
-    /// random. A two-block plant goes with its upper half: the large fern
-    /// gave two seeds, and no half ever gave more than one in the drop sweep.
+    /// random. Of a two-block plant the capture placed the lower half alone.
     #[test]
     fn blocks_water_breaks_drop_like_bds() {
         use unastar_data::liquids::Reaction;
-        // Nothing on BDS, their item here: gaps of their parity rows.
-        const GAPS: [&str; 3] = [
+        // Gaps of their parity rows: nothing on BDS and their item here, but
+        // for the large fern, whose one half gave two seeds.
+        const GAPS: [&str; 4] = [
             "minecraft:chorus_flower",
+            "minecraft:large_fern",
             "minecraft:snow_layer",
             "minecraft:straw_bed",
         ];
@@ -556,14 +557,8 @@ mod tests {
         let mut wrong = Vec::new();
         for (name, bds) in broken {
             let block = BlockRegistry::vanilla().get_by_name(name).unwrap();
-            let lower = block.default_state_id;
-            let upper = block.with_state_value(lower, "upper_block_bit", StateValue::Byte(1));
             let like_bds = (0..2000).any(|_| {
-                let mut stacks = popped_drops(&mut world, lower);
-                if let Some(upper) = upper {
-                    stacks.extend(popped_drops(&mut world, upper));
-                }
-                stacks
+                popped_drops(&mut world, block.default_state_id)
                     .iter()
                     .map(|stack| stack.item_id().trim_start_matches("minecraft:"))
                     .eq(bds)
