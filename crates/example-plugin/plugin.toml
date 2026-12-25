@@ -1,7 +1,7 @@
 id = "axolotl.example"
 name = "Example Plugin"
-version = "0.2.0"
-api_version = "0.2.0"
+version = "0.3.0"
+api_version = "0.3.0"
 subscriptions = [
     "player_chat",
     "tick",
@@ -16,4 +16,5 @@ subscriptions = [
     "player_start_break",
     "player_interact_block",
     "player_item_use",
+    "form_response",
 ]

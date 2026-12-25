@@ -375,6 +375,28 @@ pub(crate) fn placed(world: &mut World, player: Entity, pos: IVec3) {
     }
 }
 
+/// Whether the block `state` may have an actor whose data is sent once it is in
+/// place.
+pub(crate) fn may_have_one(world: &World, state: u32) -> bool {
+    world
+        .get_resource::<super::types::BlockRegistryResource>()
+        .and_then(|registry| registry.0.get_by_runtime_id(state))
+        .is_some_and(|entry| {
+            crate::block_entity::ContainerKind::from_block(&entry.string_id).is_some()
+                || super::signs::actor_id(entry).is_some()
+                || unastar_data::block_updates::block_actor_default(&entry.string_id).is_some()
+                || super::operator_blocks::OperatorBlock::of(entry.block_id()).is_some()
+                || matches!(
+                    entry.block_id(),
+                    BlockId::BEACON
+                        | BlockId::CONDUIT
+                        | BlockId::BEEHIVE
+                        | BlockId::BEE_NEST
+                        | BlockId::JUKEBOX
+                )
+        })
+}
+
 /// Give the block at `pos`, which no player placed, the actor it has when one
 /// does, and show it.
 pub(crate) fn give_default(world: &mut World, pos: IVec3) {

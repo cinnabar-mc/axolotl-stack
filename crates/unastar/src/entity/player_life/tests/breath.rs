@@ -514,3 +514,57 @@ fn breath_updates_carry_the_input_tick() {
         .collect();
     assert_eq!(ticks, [77]);
 }
+
+/// A head that goes under water and comes out is heard by the player and by
+/// those around it, at the player's middle; a teleport out of water is silent.
+#[test]
+fn a_head_going_under_and_coming_out_is_heard() {
+    let water = crate::registry::BlockRegistry::vanilla()
+        .default_state_id_by_name("minecraft:water")
+        .unwrap();
+    let mut h = harness(Difficulty::Peaceful);
+    let mut viewer = h.viewer();
+    h.ticks(3);
+    let heard = |packets: Vec<McpePacketData>| -> Vec<(String, f32)> {
+        packets
+            .into_iter()
+            .filter_map(|packet| match packet {
+                McpePacketData::LevelSoundEventPacket(sound)
+                    if sound.sound_event.starts_with("ambient.underwater") =>
+                {
+                    assert_eq!(&*sound.actor_identifier, "minecraft:player");
+                    Some((sound.sound_event.to_string(), sound.position.y))
+                }
+                _ => None,
+            })
+            .collect()
+    };
+    let head = HOME.floor().as_ivec3() + IVec3::Y;
+    let middle = GROUND as f32 + 0.9;
+    let mut both = |h: &mut Harness| {
+        h.ticks(2);
+        let own = heard(h.drain());
+        assert_eq!(
+            heard(drain(&mut viewer)),
+            own,
+            "whoever is near hears the same"
+        );
+        own
+    };
+    assert!(both(&mut h).is_empty());
+    h.set_block(head, water);
+    assert_eq!(
+        both(&mut h),
+        [("ambient.underwater.enter".to_owned(), middle)]
+    );
+    h.set_block(head, *blocks::AIR);
+    assert_eq!(
+        both(&mut h),
+        [("ambient.underwater.exit".to_owned(), middle)]
+    );
+    h.set_block(head, water);
+    assert_eq!(both(&mut h).len(), 1);
+    let player = h.player;
+    h.world().get_mut::<Position>(player).unwrap().0.y += 20.0;
+    assert!(both(&mut h).is_empty());
+}

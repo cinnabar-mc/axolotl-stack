@@ -188,7 +188,7 @@ Depends on: 1; the anchor's respawn on 2. Needs: Q8 to Q15.
 Files: `crates/unastar-api/`, `crates/unastar-api-macros/`, `crates/example-plugin/`, `plugin/manager.rs`, `server/game/plugins.rs`,
 `ecs/events.rs`, `docs/guides/plugins.md`. Depends on: 2.
 
-- [ ] 12.1 The 0.3.0 WIT with the additions of design.md, 11; a 0.2.0 plugin is refused with a message naming both versions
+- [ ] 12.1 The 0.4.0 WIT with the additions of design.md, 11; a 0.3.0 plugin is refused with a message naming both versions
 - [ ] 12.2 Events and actions per dimension; a real component reads the Nether's block while handling a break there, and the Overworld's in `on-tick`
 - [ ] 12.3 `teleport-to`, `on-player-change-dimension`, `get-block-in`, `set-block-in`; tests with a dimension that is switched off
 - [ ] 12.4 The guide and the example plugin

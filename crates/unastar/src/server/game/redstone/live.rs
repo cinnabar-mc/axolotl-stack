@@ -14,6 +14,7 @@ use crate::entity::systems::BlockSource;
 use crate::registry::BlockRegistry;
 use crate::registry::block::{BlockEntry, BlockId};
 use crate::server::game::block_update::support::Face;
+use crate::server::game::blocks::together::{apart, in_order, tell};
 use crate::server::game::types::BlockRegistryResource;
 use crate::world::ecs::ChunkData;
 
@@ -90,6 +91,10 @@ impl Circuit for Live<'_> {
         crate::server::game::blocks::write_circuit_block(self.0, pos, state);
     }
 
+    fn land(&mut self, pos: IVec3, state: u32) {
+        crate::server::game::blocks::land_circuit_block(self.0, pos, state);
+    }
+
     fn container_signal(&mut self, pos: IVec3) -> Option<u8> {
         crate::server::game::containers::comparator_signal(self.0, pos)
             .or_else(|| crate::server::game::utility::comparator_signal(self.0, pos))
@@ -104,14 +109,17 @@ impl Circuit for Live<'_> {
     }
 
     fn head(&mut self, pos: IVec3, powered: bool) {
+        tell(self.0);
         crate::server::game::block_actors::animate_head(self.0, pos, powered);
     }
 
     fn note_block(&mut self, pos: IVec3) {
+        tell(self.0);
         crate::server::game::utility::play_note_block(self.0, pos);
     }
 
     fn bell(&mut self, pos: IVec3) {
+        tell(self.0);
         crate::server::game::utility::ring_powered_bell(self.0, pos);
     }
 
@@ -125,11 +133,15 @@ impl Circuit for Live<'_> {
     }
 
     fn operator_block(&mut self, pos: IVec3, powered: bool) {
-        crate::server::game::operator_blocks::powered(self.0, pos, powered);
+        apart(self.0, |world| {
+            crate::server::game::operator_blocks::powered(world, pos, powered);
+        });
     }
 
     fn triggered(&mut self, pos: IVec3) {
-        crate::server::game::containers::triggered(self.0, pos);
+        apart(self.0, |world| {
+            crate::server::game::containers::triggered(world, pos);
+        });
     }
 
     fn break_block(&mut self, pos: IVec3) {
@@ -154,6 +166,8 @@ impl Circuit for Live<'_> {
         let Some(stored) = block_actors::write(self.0, pos, actor) else {
             return;
         };
+        // The client needs the block before what it holds.
+        tell(self.0);
         if !containers::announce(self.0, pos) {
             block_actors::broadcast(self.0, pos, &block_actors::data_packet(pos, &stored), None);
         }
@@ -171,6 +185,9 @@ impl Circuit for Live<'_> {
         crate::server::game::explosion::tnt_explodes(self.0)
     }
 
+    /// The fuse is heard before the block goes (BDS 1.26.51,
+    /// `testdata/bds-placements-tnt.json`): that is told when the circuit is
+    /// done, and the actor comes with the tick's new actors.
     fn prime_tnt(&mut self, pos: IVec3) {
         crate::server::game::explosion::prime_tnt(self.0, pos, None);
     }
@@ -178,6 +195,7 @@ impl Circuit for Live<'_> {
     fn sound(&mut self, sound: &str, pos: Vec3) {
         use crate::server::game::vibration::{GameEvent, at_block};
         use jolyne::valentine::{LevelSoundEventPacket, McpePacket};
+        tell(self.0);
         // Only pistons sound here.
         let event = if sound == "piston.out" {
             GameEvent::BlockActivate
@@ -305,6 +323,10 @@ pub(crate) fn give_out(world: &mut World, pos: IVec3, power: u8) {
 
 /// Step the circuit one game tick (exclusive: edits chunks).
 pub(crate) fn tick_redstone(world: &mut World) {
+    in_order(world, step_circuit);
+}
+
+fn step_circuit(world: &mut World) {
     let Some(registry) = world
         .get_resource::<BlockRegistryResource>()
         .map(|registry| registry.0.clone())

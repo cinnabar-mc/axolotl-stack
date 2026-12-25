@@ -26,6 +26,7 @@ use crate::entity::mob::state::Dead;
 use crate::entity::systems::BlockSource;
 use crate::registry::block::{BlockEntry, BlockId, StateValue};
 use crate::server::game::block_use::{is_scheduled, schedule};
+use crate::server::game::blocks::together::{tell, together};
 use crate::server::game::blocks::write_block;
 use crate::server::game::types::BlockRegistryResource;
 
@@ -174,7 +175,11 @@ fn move_leaf(world: &mut World, pos: IVec3, entry: &BlockEntry, state: u32, tilt
     else {
         return;
     };
-    write_block(world, pos, next, false);
+    // Told before the sound.
+    together(world, |world| {
+        write_block(world, pos, next, false);
+        tell(world);
+    });
     let sound = match tilt {
         "unstable" => return,
         "none" => TILT_UP,

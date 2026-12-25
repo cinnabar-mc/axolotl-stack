@@ -64,8 +64,10 @@ fn teleport(world: &mut World, from: IVec3, egg: u32) -> bool {
         TELEPORT_LEVEL_EVENT,
         trail(from - to),
     );
-    set_block(world, from, *AIR, false);
-    set_block(world, to, egg, false);
+    super::blocks::together::together(world, |world| {
+        set_block(world, from, *AIR, false);
+        set_block(world, to, egg, false);
+    });
     true
 }
 

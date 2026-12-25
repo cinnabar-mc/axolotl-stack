@@ -64,6 +64,8 @@ struct Grid {
     washed: Vec<(IVec3, u32, LiquidKind)>,
     /// Where blocks were written while the engine ran, in order.
     written: Vec<IVec3>,
+    /// Where lava hissed.
+    hissed: Vec<IVec3>,
 }
 
 impl Grid {
@@ -74,6 +76,7 @@ impl Grid {
             stone_floor,
             washed: Vec::new(),
             written: Vec::new(),
+            hissed: Vec::new(),
         }
     }
 
@@ -155,6 +158,10 @@ impl LiquidTarget for Grid {
     fn wash(&mut self, pos: IVec3, state: u32, kind: LiquidKind) {
         self.washed.push((pos, state, kind));
         self.blocks.insert(pos, id("minecraft:air"));
+    }
+
+    fn hiss(&mut self, pos: IVec3) {
+        self.hissed.push(pos);
     }
 }
 
@@ -501,6 +508,7 @@ fn liquid_changes_are_batched_per_subchunk() {
         layer: 0,
         state,
         flags: 3,
+        sync: None,
     };
     let changes = vec![
         change(1, water(1)),
@@ -508,7 +516,7 @@ fn liquid_changes_are_batched_per_subchunk() {
         change(17, water(2)),
         change(1, water(2)),
     ];
-    let packets = super::live::batch_packets(&changes, |s| s);
+    let packets = super::live::batch_packets(&changes, super::live::Repeats::Merged, |s| s);
     assert_eq!(packets.len(), 2);
     match &packets[0].1.data {
         McpePacketData::UpdateSubChunkBlocksPacket(p) => {
@@ -918,4 +926,36 @@ fn water_leaves_nothing_of_a_snow_layer() {
         let mut items = world.query::<&ItemEntityStack>();
         assert_eq!(items.iter(world).count(), dropped, "{block} {poured}");
     }
+}
+
+/// A lava source set beside water becomes obsidian with one hiss at its
+/// middle, at a pitch BDS 1.26.51 plays; the water beside it makes none.
+#[test]
+fn lava_that_hardens_hisses_once() {
+    use jolyne::valentine::McpePacketData;
+    let (mut server, mut rx) = running_server();
+    let world = server.ecs.world_mut();
+    let lava = IVec3::new(6, 64, 5);
+    let hisses = |rx: &mut tokio::sync::mpsc::Receiver<_>| -> Vec<(glam::Vec3, i32)> {
+        std::iter::from_fn(|| rx.try_recv().ok())
+            .filter_map(|packet: jolyne::valentine::McpePacket| match packet.data {
+                McpePacketData::LevelEventPacket(event) if event.event_id == 1004 => {
+                    let at = &event.position;
+                    Some((glam::Vec3::new(at.x, at.y, at.z), event.data))
+                }
+                _ => None,
+            })
+            .collect()
+    };
+    assert!(super::place_source(world, lava - IVec3::X, LiquidKind::Water).is_some());
+    assert!(hisses(&mut rx).is_empty());
+    assert!(super::place_source(world, lava, LiquidKind::Lava).is_some());
+    assert_eq!(world.block_at(lava), Some(id("minecraft:obsidian")));
+    let heard = hisses(&mut rx);
+    let [(at, data)] = heard[..] else {
+        panic!("{heard:?}");
+    };
+    assert_eq!(at, glam::Vec3::new(6.5, 64.5, 5.5));
+    // Every pitch the formula gives; the recordings have 1908 to 3336.
+    assert!((1800..=3400).contains(&data), "{data}");
 }

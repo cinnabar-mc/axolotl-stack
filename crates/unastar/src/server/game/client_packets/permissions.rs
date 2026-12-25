@@ -341,10 +341,8 @@ mod tests {
         let [one, other] = [0; 2].map(|_| world.spawn(Player).id());
         let mob = world.spawn_empty().id();
         for pvp in [true, false] {
-            let rules = GameRules {
-                pvp,
-                ..GameRules::default()
-            };
+            let mut rules = GameRules::default();
+            rules.pvp = pvp;
             world.insert_resource(rules);
             assert_eq!(may_hurt(&world, one, other), pvp);
             assert!(may_affect(&world, one, other), "a potion that heals");
