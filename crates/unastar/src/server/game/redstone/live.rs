@@ -5,13 +5,16 @@ use std::collections::HashSet;
 
 use bevy_ecs::prelude::*;
 use glam::{IVec3, Vec3};
+use unastar_data::actor_identifiers::ActorType;
 use zuri_nbt::tag;
 
 use super::kinds::{Kind, Table};
+use super::piston_actors::ActorPush;
 use super::pistons::Unfinished;
 use super::plates::{Plates, Presser};
 use super::power::{self, View};
 use super::{Circuit, PowerSource, Redstone, tripwire};
+use crate::entity::cushion::Cushion;
 use crate::entity::systems::BlockSource;
 use crate::registry::BlockRegistry;
 use crate::registry::block::{BlockEntry, BlockId};
@@ -407,8 +410,25 @@ pub(crate) fn signal_into(world: &mut World, pos: IVec3, from: Face) -> u8 {
     })
 }
 
+/// Have the circuit forget the chunks that were unloaded. Before anything new is said
+/// of them: one may be back within the tick.
+fn forget_gone(world: &mut World) {
+    if !world.contains_resource::<Redstone>() {
+        return;
+    }
+    let Some(mut moves) = world.get_resource_mut::<UnfinishedMoves>() else {
+        return;
+    };
+    if moves.gone.is_empty() {
+        return;
+    }
+    let gone = std::mem::take(&mut moves.gone);
+    world.resource_mut::<Redstone>().forget(&gone);
+}
+
 /// The target, trapped chest or jukebox at `pos` gives `power` from now on.
 pub(crate) fn give_out(world: &mut World, pos: IVec3, power: u8) {
+    forget_gone(world);
     if has_circuit(world) {
         world.resource_mut::<Redstone>().give_out(pos, power);
     } else if let Some(mut deferred) = world.get_resource_mut::<Deferred>() {
@@ -448,20 +468,18 @@ pub(crate) fn begin(world: &mut World) {
     if !world.contains_resource::<BlockRegistryResource>() || !has_circuit(world) {
         return;
     }
+    forget_gone(world);
     if let Some(mut moves) = world.get_resource_mut::<UnfinishedMoves>()
-        && (moves.loaded || !moves.gone.is_empty())
+        && moves.loaded
     {
         let UnfinishedMoves {
             moves,
             mut parts,
             waiting,
             loaded: _,
-            gone,
+            gone: _,
         } = std::mem::take(&mut *moves);
         world.resource_scope(|world, mut redstone: Mut<Redstone>| {
-            if !gone.is_empty() {
-                redstone.forget(&gone);
-            }
             let news = waiting.iter().filter(|(_, wait, _)| *wait == Wait::Power);
             parts.extend(news.map(|(pos, ..)| *pos));
             redstone.finish_moves(moves);
@@ -633,17 +651,21 @@ fn pressers(world: &mut World) -> Vec<Presser> {
 /// (`pistons/pistons_fliers.json`). A projectile has no body of its own and is
 /// pushed by its collision box when its definition says so
 /// (`minecraft:pushable_by_block`). One that stuck in a block comes loose with
-/// the last push of a move: it falls, or sticks again in what it still touches.
+/// the last push of a move: it falls, or sticks again in what it still touches. First it
+/// is moved clear of the block it sticks in, and one that has a block behind it stays
+/// there (`mobs/pushed.json`). A cushion breaks, and shulkers see to themselves
+/// (`mob::life::shulker`).
 ///
-/// Provisional: that BDS moves a projectile by the same rule as the actors it
-/// was measured with, and that a push ends at the blocks in its way, as any
-/// other move does. The sweeps have no actor with a block behind it. Without
-/// this a block coming down on a mob put it under the floor, and it fell out of
-/// the world.
+/// Provisional: that a push ends at the blocks in a mob's way too, as any other move
+/// does. The sweeps have no mob with a block behind it. Without this a block coming down
+/// on a mob put it under the floor, and it fell out of the world. That a cushion leaves
+/// its item.
 pub(crate) fn push_actors(world: &mut World) {
     use crate::entity::components::{OnGround, PhysicsBody, Player, Position, Projectile};
     use crate::entity::definition::components::RawCollisionBox;
+    use crate::entity::mob::MobKind;
     use crate::entity::mob::components::Pushable;
+    use crate::entity::mob::life::shulker::Shell;
     use crate::entity::projectile::Stuck;
     use crate::entity::systems::physics::move_aabb;
     use crate::registry::collision::Aabb;
@@ -654,7 +676,12 @@ pub(crate) fn push_actors(world: &mut World) {
     else {
         return;
     };
-    let mut actors = world.query_filtered::<(Entity, &Position, &PhysicsBody), Without<Player>>();
+    break_cushions(world, &pushes);
+    let mut actors = world.query_filtered::<(Entity, &Position, &PhysicsBody), (
+        Without<Player>,
+        Without<Shell>,
+        Without<Cushion>,
+    )>();
     let bodies =
         actors
             .iter(world)
@@ -680,21 +707,90 @@ pub(crate) fn push_actors(world: &mut World) {
     // `carry_once` marks the second and last tick of a move.
     let last = pushes.iter().any(|push| push.carry_once);
     for (actor, aabb) in boxes {
-        let push = super::piston_actors::moved(&aabb, &pushes);
-        if push == glam::DVec3::ZERO {
+        let slips = world
+            .get::<MobKind>(actor)
+            .is_some_and(|kind| matches!(kind.0.actor_type, Some(ActorType::Bat | ActorType::Npc)));
+        let way = if slips {
+            super::piston_actors::squeezed
+        } else {
+            super::piston_actors::moved
+        };
+        if way(&aabb, &pushes) == glam::DVec3::ZERO {
             continue;
         }
+        let sticks = world.get::<Stuck>(actor).is_some();
+        let out = if sticks {
+            out_of_blocks(world, &aabb, &pushes)
+        } else {
+            glam::DVec3::ZERO
+        };
+        let aabb = aabb.offset(out);
+        let push = way(&aabb, &pushes);
         let moved = move_aabb(&*world, aabb, push, 0.0, false).moved;
         if let Some(mut position) = world.get_mut::<Position>(actor) {
-            position.0 += moved;
+            position.0 += out + moved;
         }
-        if last && world.get::<Stuck>(actor).is_some() {
+        // Held between the pusher and a block it stays where it is.
+        let held = (push - moved).length_squared() > 1e-12;
+        if last && sticks && !held {
             world
                 .entity_mut(actor)
                 .insert(OnGround(false))
                 .remove::<Stuck>();
         }
     }
+}
+
+/// The cushions one of `pushes` pushes at break.
+fn break_cushions(world: &mut World, pushes: &[ActorPush]) {
+    use crate::entity::components::{PhysicsBody, Position};
+    use crate::registry::collision::Aabb;
+    let mut cushions = world.query_filtered::<(Entity, &Position, &PhysicsBody), With<Cushion>>();
+    let broken: Vec<Entity> = cushions
+        .iter(world)
+        .filter(|(_, position, body)| {
+            let aabb = Aabb::from_feet(position.0, body.width, body.height);
+            super::piston_actors::touched(&aabb, pushes)
+        })
+        .map(|(cushion, ..)| cushion)
+        .collect();
+    for cushion in broken {
+        crate::entity::cushion::shatter(world, cushion, true);
+    }
+}
+
+/// The way out of the blocks something with box `aabb` sticks in, but for the piston's
+/// own and those it moves, which push it.
+fn out_of_blocks(
+    world: &World,
+    aabb: &crate::registry::collision::Aabb,
+    pushes: &[ActorPush],
+) -> glam::DVec3 {
+    use crate::registry::collision::{Aabb, block_collision_aabbs};
+    let (min, max) = (
+        aabb.min.floor().as_ivec3(),
+        (aabb.max.ceil() - 1.0).as_ivec3(),
+    );
+    let mut out = glam::DVec3::ZERO;
+    for x in min.x..=max.x {
+        for y in min.y..=max.y {
+            for z in min.z..=max.z {
+                let cell = IVec3::new(x, y, z);
+                let corner = cell.as_dvec3();
+                let whole = Aabb::new(corner, corner + 1.0);
+                let Some(state) = world
+                    .block_at(cell)
+                    .filter(|_| !super::piston_actors::touched(&whole, pushes))
+                else {
+                    continue;
+                };
+                for shape in block_collision_aabbs(state) {
+                    out += super::piston_actors::way_out(&aabb.offset(out), &shape.offset(corner));
+                }
+            }
+        }
+    }
+    out
 }
 
 /// Press and release the pressure plates actors touch (`super::plates`),

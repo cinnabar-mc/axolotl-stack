@@ -72,6 +72,13 @@ pub trait Generator: Send + Sync + 'static {
     /// Bedrock biome id for a generator-native biome.
     fn bedrock_biome(&self, biome: NativeBiome) -> u32;
 
+    /// Bedrock biome ids of a chunk by block column (`z * 16 + x`), from a
+    /// generator whose biomes are finer than the quarts of its protos and the
+    /// same at every height.
+    fn column_biomes(&self, _pos: ChunkPos) -> Option<[u32; 256]> {
+        None
+    }
+
     /// The chunk of the nearest stronghold to a block, if this generator makes
     /// any. Reads thousands of biomes: not for the tick.
     fn nearest_stronghold(&self, _x: i32, _z: i32) -> Option<(i32, i32)> {
@@ -309,6 +316,9 @@ impl ChunkPipeline {
                 generator.bedrock_biome(biome)
             }
         });
+        if let Some(biomes) = generator.column_biomes(pos) {
+            chunk.set_column_biomes(&biomes);
+        }
         chunk.x = pos.x;
         chunk.z = pos.z;
         chunk

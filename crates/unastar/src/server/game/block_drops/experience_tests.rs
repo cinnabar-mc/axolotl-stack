@@ -73,7 +73,7 @@ fn only_a_grown_creaking_heart_gives_experience() {
     let placed = heart.default_state_id;
     let natural = crate::registry::block::StateValue::Byte(1);
     let grown = heart.with_state_value(placed, "natural", natural).unwrap();
-    let axe = tool("minecraft:iron_axe");
+    let axe = tool("iron_axe");
     assert_eq!(experience_drop(heart, placed, axe.as_ref()), None);
     let experience = experience_drop(heart, grown, axe.as_ref()).unwrap();
     assert_eq!((experience.min, experience.max), (20, 24));

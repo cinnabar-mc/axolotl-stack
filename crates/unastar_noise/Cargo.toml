@@ -17,6 +17,11 @@ worldgen-coverage = []
 # read at build time, never committed). Required by the Java-style generator's
 # structures and fossils.
 java-templates = []
+# Embed the bastion, end city and ruined portal templates of the local BDS
+# install named by `UNASTAR_BDS_DIR` (Mojang assets: read at build time, never
+# committed), for the Bedrock-style Nether and End. `java-templates` has them all
+# already and takes their place.
+bds-templates = []
 
 [dependencies]
 smallvec = "1.15"

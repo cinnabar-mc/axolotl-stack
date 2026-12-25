@@ -136,9 +136,7 @@ fn eat_cake(world: &mut World, player: Entity, pos: IVec3, entry: &BlockEntry, s
     super::blocks::set_block(world, pos, next, false);
     if let Some(candle) = entry.string_id.strip_suffix("_cake")
         && entry.block_id() != BlockId::CAKE
-        && let Some(stack) = world
-            .get_resource::<super::types::ItemRegistryResource>()
-            .and_then(|items| items.0.stack(candle, 1))
+        && let Some(stack) = super::items::world_stack(world, candle, 1)
     {
         super::block_drops::pop_resource(world, pos, stack);
     }

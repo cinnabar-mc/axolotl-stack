@@ -17,11 +17,12 @@ use crate::entity::mob::components::{NearestAttackableTargetGoal, PrioritizedTar
 
 impl GoalContext<'_> {
     /// The first tier with a target, and the target.
-    fn select_tier(&mut self, goal: &PrioritizedTargetGoal) -> Option<(usize, Entity)> {
-        goal.tiers
-            .iter()
-            .enumerate()
-            .find_map(|(index, tier)| Some((index, self.select_target(tier, index)?)))
+    /// The tier, the target and the entry of the tier it matched.
+    fn select_tier(&mut self, goal: &PrioritizedTargetGoal) -> Option<(usize, Entity, usize)> {
+        goal.tiers.iter().enumerate().find_map(|(index, tier)| {
+            let (target, entry) = self.select_target(tier, index)?;
+            Some((index, target, entry))
+        })
     }
 
     fn held_tier(&self) -> Option<&NearestAttackableTargetGoal> {
@@ -38,11 +39,11 @@ impl GoalContext<'_> {
         if !goal.tiers.first().is_some_and(|tier| self.scan_due(tier)) {
             return false;
         }
-        let Some((tier, target)) = self.select_tier(goal) else {
+        let Some((tier, target, entry)) = self.select_tier(goal) else {
             return false;
         };
         self.states.targets.tier = tier;
-        self.states.targets.staged = Some(target);
+        self.stage_target(target, entry);
         true
     }
 
@@ -83,11 +84,13 @@ impl GoalContext<'_> {
             return true;
         }
         // As `behavior.nearest_attackable_target` does with its one tier.
-        if let Some((tier, target)) = self.select_tier(goal) {
+        if let Some((tier, target, entry)) = self.select_tier(goal) {
             self.states.targets.tier = tier;
             if Some(target) != self.states.targets.target {
-                self.adopt(&goal.tiers[tier].base, self.states.targets.entry);
+                self.adopt(&goal.tiers[tier].base, Some(entry));
                 self.set_target(Some(target));
+            } else {
+                self.states.targets.entry = Some(entry);
             }
             return true;
         }

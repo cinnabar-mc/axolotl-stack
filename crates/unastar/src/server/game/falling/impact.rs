@@ -64,6 +64,14 @@ impl Impact {
         }
     }
 
+    /// The same fall seen from `up` blocks higher, as on the other side of a portal.
+    pub(crate) fn moved(self, up: f64) -> Self {
+        Self {
+            from: self.from + up,
+            ..self
+        }
+    }
+
     /// The height it began to fall from and what it deals for each block, for
     /// its saved record.
     pub(crate) fn saved(&self) -> (f64, f32) {

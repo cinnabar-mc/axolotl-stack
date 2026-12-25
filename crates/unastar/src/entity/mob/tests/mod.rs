@@ -98,6 +98,7 @@ mod parrot;
 mod passive;
 mod patrols;
 mod pets;
+mod piston_ways;
 mod polar_bear;
 mod projectiles;
 mod rabbit;

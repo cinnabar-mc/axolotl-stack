@@ -189,6 +189,7 @@ fn a_new_unastar_toml_leaves_out_what_the_properties_set() {
             taken: [
                 ("max-players", "max_players", "50"),
                 ("server-port", "bind_address", "127.0.0.1:19140"),
+                ("allow-cheats", "allow_cheats", "true"),
             ]
             .map(|(key, ours, value)| (key.to_owned(), ours.to_owned(), value.to_owned()))
             .to_vec(),

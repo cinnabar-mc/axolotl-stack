@@ -121,11 +121,16 @@ fn rules_tokens(rules: &[ProcessorRule]) -> TokenStream {
     let items = rules.iter().map(|r| {
         let (first, last) = r.input;
         let (probability, output) = (r.probability, r.output);
+        let loot = match &r.loot {
+            Some(table) => quote!(Some(#table)),
+            None => quote!(None),
+        };
         quote!(structures::ProcessorRule {
             input_first: #first,
             input_last: #last,
             probability: #probability,
             output: #output,
+            loot: #loot,
         })
     });
     quote!(&[#(#items),*])
@@ -267,7 +272,9 @@ pub fn emit(em: &mut Emitter<'_>) -> Result<TokenStream> {
             2 * extent
         };
         let reach = (reach_blocks + 15) / 16 + 1;
+        let identifier = &s.identifier;
         structures.push(quote!(structures::Structure {
+            identifier: #identifier,
             start_pool: #start_pool,
             max_depth: #max_depth,
             horizontal: #horizontal,
@@ -310,7 +317,13 @@ pub fn emit(em: &mut Emitter<'_>) -> Result<TokenStream> {
         arms.push(quote!(#i => #call,));
     }
 
-    let identifiers = data.structures.iter().map(|s| s.identifier.as_str());
+    let nether_fossils = data
+        .nether_fossils
+        .iter()
+        .map(|&i| index("structures/nether_fossils", i))
+        .collect::<Result<Vec<_>>>()?;
+    let nether_fossil_count = nether_fossils.len();
+
     let (nt, np, nl, ns, nset) = (
         templates.len(),
         pools.len(),
@@ -322,14 +335,14 @@ pub fn emit(em: &mut Emitter<'_>) -> Result<TokenStream> {
         /// Structure templates: jigsaw pieces, feature-element shapes, fossils
         /// and `structure_template_feature` templates.
         pub static STRUCTURE_TEMPLATES: [structures::Template; #nt] = [#(#templates),*];
+        /// `structures/nether_fossils`, as indices of `STRUCTURE_TEMPLATES`.
+        pub static NETHER_FOSSILS: [u16; #nether_fossil_count] = [#(#nether_fossils),*];
         /// `worldgen/template_pools`.
         pub static TEMPLATE_POOLS: [structures::Pool; #np] = [#(#pools),*];
         /// `worldgen/processors`.
         pub static PROCESSOR_LISTS: [structures::ProcessorList; #nl] = [#(#processors),*];
         /// `worldgen/structures` (jigsaw structures).
         pub static JIGSAW_STRUCTURES: [structures::Structure; #ns] = [#(#structures),*];
-        /// Their identifiers.
-        pub static JIGSAW_STRUCTURE_NAMES: [&str; #ns] = [#(#identifiers),*];
         /// `worldgen/structure_sets`.
         pub static STRUCTURE_SETS: [structures::StructureSet; #nset] = [#(#sets),*];
 

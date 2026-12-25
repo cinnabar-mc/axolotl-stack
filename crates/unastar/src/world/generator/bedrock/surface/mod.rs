@@ -32,6 +32,8 @@ pub struct Materials {
 #[derive(Debug, Clone, Copy)]
 pub struct NoiseGradient {
     pub noise_name: &'static str,
+    /// Halves of the name's MD5, which the noise is seeded with.
+    pub name_hash: (u64, u64),
     pub first_octave: i32,
     pub amplitudes: &'static [f32],
     pub non_replaceable: fn(u32) -> bool,
@@ -223,16 +225,16 @@ pub fn build_range<C: SurfaceColumn>(
 /// Temperature the surface pass uses at a column: the biome temperature,
 /// with vanilla's warm open-water patches (0.2) in frozen-ocean-builder
 /// biomes.
-pub fn local_temperature(noises: &SurfaceNoises, biome: &BiomeData, x: i32, z: i32) -> f32 {
+pub fn local_temperature(biome: &BiomeData, x: i32, z: i32) -> f32 {
     match biome.surface {
-        Some(Builder::FrozenOcean(_)) => noises.frozen_temperature(x, z, biome.temperature),
+        Some(Builder::FrozenOcean(_)) => noises::frozen_temperature(x, z, biome.temperature),
         _ => biome.temperature,
     }
 }
 
 /// Whether the surface pass freezes the top water of a column.
-pub fn freezes(noises: &SurfaceNoises, biome: &BiomeData, x: i32, z: i32) -> bool {
-    biome.frozen && local_temperature(noises, biome, x, z) < FREEZE_TEMPERATURE
+pub fn freezes(biome: &BiomeData, x: i32, z: i32) -> bool {
+    biome.frozen && local_temperature(biome, x, z) < FREEZE_TEMPERATURE
 }
 
 /// Per-column state shared by the builders.
@@ -295,7 +297,7 @@ impl<'a> Column<'a> {
             surface,
             topmost_only: surface && biome.overworld,
             steep,
-            temperature: local_temperature(noises, biome, input.x, input.z),
+            temperature: local_temperature(biome, input.x, input.z),
         }
     }
 

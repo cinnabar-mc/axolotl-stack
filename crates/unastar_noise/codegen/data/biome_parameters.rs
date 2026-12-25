@@ -56,10 +56,10 @@ fn parse_f32(value: &serde_json::Value) -> Result<f32, String> {
 }
 
 impl BiomeParameters {
-    pub fn load(java_data: &Path) -> Result<Self, String> {
-        let path = java_data.join("biome_parameters_overworld.json");
-        let text =
-            std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+    /// The list in `path`, a file with the columns of
+    /// `java_data/biome_parameters_overworld.json`.
+    pub fn load(path: &Path) -> Result<Self, String> {
+        let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
         let file: PointsFile =
             serde_json::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?;
         let mut points = Vec::with_capacity(file.points.len());

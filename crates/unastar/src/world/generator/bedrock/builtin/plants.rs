@@ -217,15 +217,24 @@ const SINGLE_FACE_ORDER: [Direction; 4] = [
     Direction::East,
 ];
 
-/// Azalea root system (vanilla lush caves parameters).
-const ROOT_COLUMN_MAX_HEIGHT: i32 = 100;
+/// Roots of every root system: attempts per layer and their spread.
 const ROOT_RADIUS: i32 = 3;
 const ROOT_PLACEMENT_ATTEMPTS: i32 = 20;
-const HANGING_ROOT_RADIUS: i32 = 3;
-const HANGING_ROOTS_VERTICAL_SPAN: i32 = 2;
-const HANGING_ROOT_PLACEMENT_ATTEMPTS: i32 = 20;
-const TREE_REQUIRED_VERTICAL_SPACE: i32 = 3;
-const TREE_ALLOWED_VERTICAL_WATER: i32 = 2;
+
+/// The azalea's root system (vanilla lush caves parameters).
+const AZALEA_ROOTS: RootSystem = RootSystem {
+    column_max_height: 100,
+    free_above: 3,
+    water_above: 1,
+    may_stand: |here, below| {
+        (bb::air(here) || bb::replaceable_by_trees(here)) && azalea_grows_on(below)
+    },
+    root: bb::ROOTED_DIRT,
+    hanging_root: bb::HANGING_ROOTS,
+    hanging_radius: 3,
+    hanging_span: 2,
+    hanging_attempts: 20,
+};
 
 // ---------------------------------------------------------------------------
 // Pure helpers.
@@ -868,90 +877,111 @@ fn small_dripleaf<W: BlockWorld>(
 }
 
 // ---------------------------------------------------------------------------
-// Azalea root system.
+// Root systems.
 // ---------------------------------------------------------------------------
+
+/// Vanilla's root system: something that stands on the surface, joined by a
+/// column of roots to the cave below it.
+pub(super) struct RootSystem {
+    /// How far above the cave the surface may be.
+    pub column_max_height: i32,
+    /// Blocks over the place that have to be air, and how many of them, from
+    /// below, may be water.
+    pub free_above: i32,
+    pub water_above: i32,
+    /// Whether it may stand in the first block, on the second.
+    pub may_stand: fn(u32, u32) -> bool,
+    pub root: u32,
+    /// What hangs from the cave's ceiling, and where it is tried.
+    pub hanging_root: u32,
+    pub hanging_radius: i32,
+    pub hanging_span: i32,
+    pub hanging_attempts: i32,
+}
+
+impl RootSystem {
+    /// From `pos`, the air block under a cave's ceiling, climb to the first
+    /// place where `grow` succeeds; that place.
+    ///
+    /// The block under a place must be solid and not lava, else the feature
+    /// fails. The roots go from `pos` up to two blocks below the place: attempts
+    /// per layer within +-2 blocks, in stone, soil and terracotta.
+    pub(super) fn place<W: BlockWorld>(
+        &self,
+        ctx: &mut Ctx<'_, W>,
+        pos: BlockPos,
+        grow: impl Fn(&mut Ctx<'_, W>, BlockPos) -> Option<BlockPos>,
+    ) -> Option<BlockPos> {
+        if !bb::air(ctx.get(pos)) {
+            return None;
+        }
+        for climb in 1..=self.column_max_height {
+            let place = pos.offset(0, climb, 0);
+            if !ctx.in_height(place.y) {
+                return None;
+            }
+            if !self.is_place(ctx, place) {
+                continue;
+            }
+            let below = ctx.get(place.below());
+            if bb::lava(below) || !props::is_solid(below) {
+                return None;
+            }
+            if grow(ctx, place).is_some() {
+                for y in pos.y..place.y - 1 {
+                    self.root_layer(ctx, BlockPos::new(pos.x, y, pos.z));
+                }
+                self.hanging_roots(ctx, pos);
+                return Some(place);
+            }
+        }
+        None
+    }
+
+    fn is_place<W: BlockWorld>(&self, ctx: &Ctx<'_, W>, at: BlockPos) -> bool {
+        (self.may_stand)(ctx.get(at), ctx.get(at.below()))
+            && (1..=self.free_above).all(|k| {
+                let id = ctx.get(at.offset(0, k, 0));
+                bb::air(id) || (k <= self.water_above && bb::water(id))
+            })
+    }
+
+    /// Attempts at roots in the layer of `center`.
+    fn root_layer<W: BlockWorld>(&self, ctx: &mut Ctx<'_, W>, center: BlockPos) {
+        for _ in 0..ROOT_PLACEMENT_ATTEMPTS {
+            let dx = ctx.rng.next_int(ROOT_RADIUS) - ctx.rng.next_int(ROOT_RADIUS);
+            let dz = ctx.rng.next_int(ROOT_RADIUS) - ctx.rng.next_int(ROOT_RADIUS);
+            let at = center.offset(dx, 0, dz);
+            if azalea_root_replaceable(ctx.get(at)) {
+                ctx.set(at, self.root);
+            }
+        }
+    }
+
+    /// Hanging roots in air under solid blocks around `origin`.
+    fn hanging_roots<W: BlockWorld>(&self, ctx: &mut Ctx<'_, W>, origin: BlockPos) {
+        for _ in 0..self.hanging_attempts {
+            let mut offset = |spread: i32| ctx.rng.next_int(spread) - ctx.rng.next_int(spread);
+            let dx = offset(self.hanging_radius);
+            let dy = offset(self.hanging_span);
+            let dz = offset(self.hanging_radius);
+            let at = origin.offset(dx, dy, dz);
+            if bb::air(ctx.get(at)) && props::is_solid(ctx.get(at.above())) {
+                ctx.set(at, self.hanging_root);
+            }
+        }
+    }
+}
 
 /// `minecraft:azalea_root_system_feature`, placed by
 /// `azalea_root_system_snap_to_ceiling_feature` at the air block under a
-/// lush cave ceiling (vanilla root system).
-///
-/// From `pos` it climbs up to 100 blocks looking for a tree spot: air or a
-/// tree-replaceable plant, on azalea ground, with 3 blocks of air above
-/// (the first may be water). The block under the spot must be solid and not
-/// lava, else the feature fails. When `azalea_tree_feature` grows there, a
-/// column of rooted dirt joins the cave ceiling to the tree (20 attempts per
-/// layer within +-2 blocks, replacing stone/dirt/sand-like blocks, from `pos`
-/// up to two blocks below the tree), and up to 20 hanging roots are placed
-/// in air under solid blocks within +-2 horizontally and +-1 vertically of
-/// `pos`. Returns the tree position.
+/// lush cave ceiling: an azalea tree over a [`RootSystem`] of rooted dirt.
+/// Returns the tree position.
 pub fn azalea_root_system_feature<W: BlockWorld>(
     ctx: &mut Ctx<'_, W>,
     pos: BlockPos,
 ) -> Option<BlockPos> {
-    if !bb::air(ctx.get(pos)) {
-        return None;
-    }
-    for climb in 1..=ROOT_COLUMN_MAX_HEIGHT {
-        let tree = pos.offset(0, climb, 0);
-        if !ctx.in_height(tree.y) {
-            return None;
-        }
-        if !azalea_tree_position(ctx, tree) {
-            continue;
-        }
-        let below = ctx.get(tree.below());
-        if bb::lava(below) || !props::is_solid(below) {
-            return None;
-        }
-        if generated::f_azalea_tree_feature(ctx, tree).is_some() {
-            for y in pos.y..tree.y - 1 {
-                place_rooted_dirt_layer(ctx, BlockPos::new(pos.x, y, pos.z));
-            }
-            place_hanging_roots(ctx, pos);
-            return Some(tree);
-        }
-    }
-    None
-}
-
-/// Whether an azalea tree may stand at `at` (see
-/// [`azalea_root_system_feature`]).
-fn azalea_tree_position<W: BlockWorld>(ctx: &Ctx<'_, W>, at: BlockPos) -> bool {
-    let here = ctx.get(at);
-    if !(bb::air(here) || bb::replaceable_by_trees(here)) || !azalea_grows_on(ctx.get(at.below())) {
-        return false;
-    }
-    (1..=TREE_REQUIRED_VERTICAL_SPACE).all(|k| {
-        let id = ctx.get(at.offset(0, k, 0));
-        // Vanilla allows water at height k while `k + 1 <= allowed` (only the first block here).
-        bb::air(id) || (k < TREE_ALLOWED_VERTICAL_WATER && bb::water(id))
-    })
-}
-
-/// Rooted dirt attempts in the layer of `center`.
-fn place_rooted_dirt_layer<W: BlockWorld>(ctx: &mut Ctx<'_, W>, center: BlockPos) {
-    for _ in 0..ROOT_PLACEMENT_ATTEMPTS {
-        let dx = ctx.rng.next_int(ROOT_RADIUS) - ctx.rng.next_int(ROOT_RADIUS);
-        let dz = ctx.rng.next_int(ROOT_RADIUS) - ctx.rng.next_int(ROOT_RADIUS);
-        let at = center.offset(dx, 0, dz);
-        if azalea_root_replaceable(ctx.get(at)) {
-            ctx.set(at, bb::ROOTED_DIRT);
-        }
-    }
-}
-
-/// Hanging roots around the root system's ceiling point.
-fn place_hanging_roots<W: BlockWorld>(ctx: &mut Ctx<'_, W>, origin: BlockPos) {
-    for _ in 0..HANGING_ROOT_PLACEMENT_ATTEMPTS {
-        let dx = ctx.rng.next_int(HANGING_ROOT_RADIUS) - ctx.rng.next_int(HANGING_ROOT_RADIUS);
-        let dy = ctx.rng.next_int(HANGING_ROOTS_VERTICAL_SPAN)
-            - ctx.rng.next_int(HANGING_ROOTS_VERTICAL_SPAN);
-        let dz = ctx.rng.next_int(HANGING_ROOT_RADIUS) - ctx.rng.next_int(HANGING_ROOT_RADIUS);
-        let at = origin.offset(dx, dy, dz);
-        if bb::air(ctx.get(at)) && props::is_solid(ctx.get(at.above())) {
-            ctx.set(at, bb::HANGING_ROOTS);
-        }
-    }
+    AZALEA_ROOTS.place(ctx, pos, generated::f_azalea_tree_feature)
 }
 
 #[cfg(test)]

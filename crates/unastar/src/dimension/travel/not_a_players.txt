@@ -195,6 +195,7 @@ GlideMovement
 GoHomeGoal
 GroupSize
 GroupSizeConfig
+Fading
 Growing
 GrowsCrop
 GuardianAttackGoal
@@ -236,6 +237,7 @@ InvestigateGoal
 ItemEntityStack
 ItemHopper
 ItemOwner
+ItemSpawner
 Joins
 JumpAroundTargetGoal
 JumpConfig

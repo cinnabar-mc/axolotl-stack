@@ -54,6 +54,9 @@ parity rows ─► lane + claim ─► measure BDS ─► build ─► independe
   still runs the checks in [AGENTS.md](../../AGENTS.md).
 - **CI runs are shared.** The organisation's repositories draw on one small pool of runners. In a wave, PRs
   target the staging branch, where CI does not run, and CI is spent on the staging branch's own PR.
+  A lane's own type-check runs on GitHub too: push its head to `check/<lane>` and read the one job of
+  `.github/workflows/lane-check.yml`; `check-tests/<lane>` adds the server's library tests, only when the
+  coordinator says so. Delete the branch afterwards.
 - **The parity tool is the exception.** The coordinator builds it once. Builders run that binary on
   their own checkout: `<main-checkout>/target/debug/parity --root . generate`. Rebuild it when
   `crates/parity`, `crates/unastar-data` or the worldgen toolchains change.

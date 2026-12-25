@@ -113,14 +113,12 @@ fn a_block_for_world_builders_is_refused_with_a_word() {
         let told = arena.0.drain().into_iter().filter(|packet| {
             matches!(packet, McpePacketData::TextPacket(text)
                 if matches!(&text.body, TextPacketBody::MessageOnly(only)
-                    if *only.message == *"{\"rawtext\":[{\"text\":\"\u{a7}c\"},{\"translate\":\"item.worldbuilder.block.failed\"}]}"))
+                    if *only.message == *"{\"rawtext\":[{\"text\":\"\u{a7}c\"},{\"translate\":\"item.worldbuilder.block.failed\"}]}\n"))
         });
         assert_eq!(told.count(), usize::from(line), "{block}");
     }
 }
 
-/// A pot keeps its sherds in the world; a pickaxe gives them back, and one that a
-/// client made up of anything else is a plain pot.
 /// A click makes the pot wobble before those who see it, once a tick; what is stored
 /// stands still.
 #[test]
@@ -158,6 +156,8 @@ fn a_clicked_pot_wobbles() {
     assert_eq!(how(&arena.0.drain()), [2]);
 }
 
+/// A pot keeps its sherds in the world; a pickaxe gives them back, and one that a
+/// client made up of anything else is a plain pot.
 #[test]
 fn a_pot_shatters_into_its_sherds() {
     const SHERD: &str = "minecraft:angler_pottery_sherd";
@@ -184,6 +184,41 @@ fn a_pot_shatters_into_its_sherds() {
         }
         assert_eq!(dropped, expected);
     }
+}
+
+/// A plant taken out of a flower pot and the candle of an eaten cake name their block,
+/// as any other stack of theirs.
+#[test]
+fn what_a_pot_and_a_cake_give_back_names_its_block() {
+    let block = |arena: &mut Arena, item: &str| {
+        let stack = crate::server::game::world_stack(arena.world(), item, 1).unwrap();
+        assert_ne!(stack.runtime_id, 0);
+        stack.runtime_id
+    };
+    let mut arena = Arena::with("minecraft:flower_pot");
+    arena.hold("minecraft:poppy", 1);
+    arena.click(AT, TOP);
+    assert!(arena.held().is_none());
+    arena.click(AT, TOP);
+    let poppy = arena.held().unwrap();
+    assert_eq!(poppy.item_id(), "minecraft:poppy");
+    assert_eq!(poppy.runtime_id, block(&mut arena, "minecraft:poppy"));
+
+    let mut arena = Arena::with("minecraft:candle_cake");
+    // A full player eats no cake.
+    let player = arena.0.player;
+    let hungry = crate::entity::components::Hunger {
+        food_level: 10,
+        ..Default::default()
+    };
+    arena.world().entity_mut(player).insert(hungry);
+    arena.click(AT, TOP);
+    let dropped = arena.dropped();
+    let [(candle, _)] = &dropped[..] else {
+        panic!("{dropped:?}");
+    };
+    assert_eq!(candle.item_id(), "minecraft:candle");
+    assert_eq!(candle.runtime_id, block(&mut arena, "minecraft:candle"));
 }
 
 #[test]

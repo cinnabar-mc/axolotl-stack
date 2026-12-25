@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 
-use super::super::generated::{JIGSAW_STRUCTURE_NAMES, JIGSAW_STRUCTURES, STRUCTURE_SETS};
+use super::super::generated::{JIGSAW_STRUCTURES, STRUCTURE_SETS};
 use super::super::structures::{BoundingBox, StructureSet, Tables, generate_start};
 use super::BedrockGenerator;
 use crate::world::ChunkPos;
@@ -40,7 +40,7 @@ impl BedrockGenerator {
             };
             for region_x in regions(pos.x) {
                 for region_z in regions(pos.z) {
-                    let (x, z, _) = set.start_chunk(self.core.seed, region_x, region_z);
+                    let (x, z) = set.start_chunk(self.core.seed, region_x, region_z);
                     if (x - pos.x).abs() <= reach && (z - pos.z).abs() <= reach {
                         starts.insert((x, z));
                     }
@@ -62,7 +62,7 @@ impl BedrockGenerator {
     fn starts_in(&self, at: ChunkPos) -> Vec<Start> {
         let start_of = |set: &StructureSet| {
             let region = |chunk: i32| chunk.div_euclid(set.spacing);
-            let (x, z, mut rng) = set.start_chunk(self.core.seed, region(at.x), region(at.z));
+            let (x, z) = set.start_chunk(self.core.seed, region(at.x), region(at.z));
             if (x, z) != (at.x, at.z) {
                 return None;
             }
@@ -70,7 +70,7 @@ impl BedrockGenerator {
                 Tables::vanilla(),
                 &JIGSAW_STRUCTURES,
                 set,
-                &mut rng,
+                self.core.seed,
                 x,
                 z,
                 &|x, z| self.surface_height(x, z),
@@ -84,7 +84,7 @@ impl BedrockGenerator {
                 max: a.max.max(b.max),
             })?;
             Some(Start {
-                name: JIGSAW_STRUCTURE_NAMES[index],
+                name: JIGSAW_STRUCTURES[index].identifier,
                 bounds,
                 pieces,
             })

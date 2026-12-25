@@ -28,7 +28,7 @@ use crate::entity::mob::components::{
     EnvironmentSensorConfig, HurtOnConditionConfig, RandomLookAroundGoal, RandomStrollGoal,
     SpawnEntityConfig, SpawnEntityTimers, TeleportConfig, TrailConfig,
 };
-use crate::entity::mob::gear::{CanPickUpLoot, GearSlot, MobEquipment, equipment_count};
+use crate::entity::mob::gear::{CanPickUpLoot, GearSlot, MobEquipment};
 use crate::entity::mob::state::{AttackTarget, Dead, Persistent};
 use crate::entity::mob::*;
 use crate::entity::systems::physics::collides_with_blocks;
@@ -344,7 +344,10 @@ impl Arena {
     pub(super) fn last_blow_by_player(&mut self, mob: Entity) -> bool {
         let player = self.player;
         let world = self.world();
-        world.get_mut::<Health>(mob).unwrap().current = 0.1;
+        let Some(mut health) = world.get_mut::<Health>(mob) else {
+            return false;
+        };
+        health.current = 0.1;
         let feet = world.get::<Position>(mob).unwrap().0;
         world.get_mut::<Position>(player).unwrap().0 =
             feet + DVec3::new(-2.0, crate::entity::PLAYER_EYE_HEIGHT, 0.0);
@@ -1278,13 +1281,12 @@ fn listed_mobs_spawn_with_their_equipment_table_gear() {
         let mut equipped = None;
         for _ in 0..600 {
             let mob = a.adult(identifier, feet);
-            if equipment_count(a.world(), mob) > 0
-                && !a
-                    .world()
-                    .get::<MobEquipment>(mob)
-                    .unwrap()
-                    .get(GearSlot::Mainhand)
-                    .is_empty()
+            if !a
+                .world()
+                .get::<MobEquipment>(mob)
+                .unwrap()
+                .get(GearSlot::Mainhand)
+                .is_empty()
             {
                 equipped = Some(mob);
                 break;
