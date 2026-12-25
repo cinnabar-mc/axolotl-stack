@@ -52,6 +52,7 @@ use crate::server::game::vibration::{GameEvent, at_block};
 
 /// The bottom face of a block click (protocol order).
 const DOWN: u8 = 0;
+const UP: u8 = 1;
 
 /// Use the held item on the clicked block. Returns whether the item did
 /// something (then nothing is placed).
@@ -137,6 +138,7 @@ fn apply(world: &mut World, ctx: &Use, entry: &ItemEntry) -> bool {
         crate::entity::mob::armor_stand::place::ITEM => stand_up(world, ctx),
         id if crate::entity::vehicle::place::places(world, id) => set_down(world, ctx, id),
         "minecraft:end_crystal" => place_crystal(world, ctx),
+        id if crate::entity::cushion::places(id) => lay_cushion(world, ctx, id),
         _ if has_fire_aspect(ctx.stack) => kindle(world, ctx),
         _ => false,
     }
@@ -297,6 +299,16 @@ fn place_crystal(world: &mut World, ctx: &Use) -> bool {
     use_one(world, ctx);
     answer(world, ctx);
     crate::entity::dragon::fight::crystal_placed(world);
+    true
+}
+
+/// Cushion: it lies on top of the clicked block (`entity::cushion`).
+fn lay_cushion(world: &mut World, ctx: &Use, item: &str) -> bool {
+    if ctx.face != UP || !crate::entity::cushion::place_on(world, ctx.player, item, ctx.clicked) {
+        return false;
+    }
+    use_one(world, ctx);
+    answer(world, ctx);
     true
 }
 

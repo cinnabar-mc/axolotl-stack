@@ -97,6 +97,7 @@ Claims
 CombatRegenerationConfig
 Courted
 CroakGoal
+Cushion
 CustomHitTest
 CustomName
 Customer

@@ -91,6 +91,7 @@ fn viewers_hear_of_a_moving_actor_as_often_as_its_own_values_say() {
         "minecraft:pillager",
         "minecraft:witch",
         "minecraft:ravager",
+        "minecraft:cushion",
         "minecraft:hoglin",
         "minecraft:piglin",
         "minecraft:piglin_brute",

@@ -19,6 +19,7 @@
 mod bds_send_range;
 pub mod bundles;
 pub mod components;
+pub mod cushion;
 pub mod definition;
 pub mod dragon;
 pub mod effects;

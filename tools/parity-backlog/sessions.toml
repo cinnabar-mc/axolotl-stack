@@ -263,9 +263,9 @@ ask = ["^entities:minecraft:(horse|donkey|mule|camel|camel_husk|llama|trader_lla
 
 [[session]]
 id = "M11"
-title = "Minecarts and armor stands"
+title = "Minecarts, armor stands and cushions"
 work = 2
-ask = ["minecart", "^blocks:.*rail \\|", "armor_stand"]
+ask = ["minecart", "^blocks:.*rail \\|", "armor_stand", "^entities:minecraft:cushion(/| \\|)"]
 
 [[session]]
 id = "M12"

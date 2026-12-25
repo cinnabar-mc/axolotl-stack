@@ -518,6 +518,7 @@ What `feat/blocks-rest` built after public references; every scene settles the `
 
 - **Do:** a cart, empty and with a pig, on slopes up and down, bends, unpowered golden rails, a detector rail with a comparator; two carts meeting at each speed; off the rails on ground and in air. A TNT minecart: lit by rail, fire, fall from 2 to 5 blocks, hit; its power at each speed; unloaded with its fuse lit. A hopper minecart's reach for items. What gets into a cart
   and a boat, what gets out, when (M10 of the technical list). An armor stand: clicks at eight heights with armour, a shield, a block, an empty hand; two hits 1 to 10 ticks apart; an arrow; redstone 0 to 15 for its pose; a dispenser.
+  A cushion of each colour: clicked on top of, on the side of and under a block, on a slab, a fence and water, looking eight ways (yaw, variant, sounds); sat on, by a mob too; its block taken away; hit by a fist, an arrow, an explosion, fire, lava and `/kill` (what falls); fired from a dispenser.
 - **Set up, record:** script pack, each tick. **Client:** `use` on an actor at a height: `interact` sends no click position yet.
 - **Settles:** the minecart, rail and armor stand rows of #172 and #184.
 
