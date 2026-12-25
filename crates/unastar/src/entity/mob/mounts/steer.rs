@@ -163,6 +163,17 @@ pub fn hear_drivers(
         let Some(mount) = mount_of(world, player) else {
             continue;
         };
+        // Only who drives a mount can predict it, and only that one. Any other
+        // claim is ignored, so a pig's or a minecart's rider is told of its
+        // moves whatever it sends.
+        let drives = driver(world, mount) == Some(player);
+        let mount_id = wire_actor_id(world, mount);
+        let input = DriverInput {
+            predicted: input
+                .predicted
+                .filter(|predicted| drives && predicted.vehicle == mount_id),
+            ..input
+        };
         let mut player = world.entity_mut(player);
         match player.get_mut::<Driving>() {
             Some(mut driving) if driving.mount == mount => driving.hear(input, now),
@@ -240,7 +251,6 @@ pub fn correct_predictions(
         let predicted = driving.predicted.filter(|_| driving.heard == now)?;
         let mount = driving.mount;
         if driver(world, mount) != Some(player)
-            || predicted.vehicle != wire_actor_id(world, mount)
             || now.saturating_sub(driving.corrected) < CORRECTION_TICKS
         {
             return None;

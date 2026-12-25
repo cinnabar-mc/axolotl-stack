@@ -50,12 +50,16 @@ fn depth(blocks: &impl LayeredBlocks, config: &BuoyantConfig, feet: DVec3, heigh
 type Floating = (Without<Dead>, Without<Riding>, Without<Vehicle>);
 
 /// System (after the mobs decided where to go, before they move): lift the
-/// floating mobs.
+/// floating mobs. A body with `apply_gravity` is a vehicle (only boats author
+/// it), which floats by its own step.
 pub fn float_mobs(
     blocks: WorldBlocks,
     mut mobs: Query<(&Position, &PhysicsBody, &BuoyantConfig, &mut Velocity), Floating>,
 ) {
     for (position, body, config, mut velocity) in &mut mobs {
+        if config.gravity {
+            continue;
+        }
         let depth = depth(&blocks, config, position.0, body.height);
         if depth > 0.0 && body.height > 0.0 {
             let share = (depth / (body.height * DRAUGHT)).min(MOST_LIFT);

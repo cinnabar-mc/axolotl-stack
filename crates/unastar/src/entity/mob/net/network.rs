@@ -78,6 +78,12 @@ pub struct MobNetState {
     /// It teleported this tick: the next update goes to every viewer at
     /// once, with `force_move`.
     teleported: bool,
+    /// The viewers whose clients predicted it at the last sync, who were not
+    /// told of its moves.
+    predicting: Vec<Entity>,
+    /// One of them stopped: the next update goes to every viewer at once and
+    /// says everything, whatever changed since the last one.
+    whole: bool,
 }
 
 /// What a mob's `AddActor` carries in the tick it spawned.
@@ -141,6 +147,14 @@ impl MobNetState {
     /// at once with `force_move` (BDS 1.26.51 enderman teleports).
     pub fn teleported(&mut self) {
         self.teleported = true;
+    }
+
+    /// `predicting` are the viewers whose clients predict the actor now,
+    /// `told` the others. One that predicted it until now still has it where
+    /// its own prediction left it.
+    fn predicted_by(&mut self, predicting: Vec<Entity>, told: &[Entity]) {
+        self.whole |= self.predicting.iter().any(|viewer| told.contains(viewer));
+        self.predicting = predicting;
     }
 
     /// The spawn tick's sync is done.
@@ -350,13 +364,16 @@ pub fn replicate_movement(
     let settling = moved_sq > 1.0e-6 && movement.velocity.length_squared() < 1.0e-6;
     let ground_changed = movement.on_ground != net.on_ground;
     let teleported = std::mem::take(&mut net.teleported);
+    let whole = std::mem::take(&mut net.whole);
+    let at_once = ground_changed || teleported || whole;
     if teleported
+        || whole
         || turned_degrees > constants::NET_ROTATION_THRESHOLD
         || moved_sq > constants::NET_POSITION_THRESHOLD_SQ
         || settling
     {
-        let axis = |now: f64, then: f64| (now != then).then_some(now as f32);
-        let turned = |i: usize| (bytes[i] != net.rotation[i]).then_some(bytes[i] as i8);
+        let axis = |now: f64, then: f64| (whole || now != then).then_some(now as f32);
+        let turned = |i: usize| (whole || bytes[i] != net.rotation[i]).then_some(bytes[i] as i8);
         let mut move_data = MoveActorDeltaData {
             actor_runtime_id: rid.clone(),
             new_position_x: axis(position.x, net.position.x),
@@ -379,14 +396,10 @@ pub fn replicate_movement(
             let waiting = net
                 .last_delivery(*viewer)
                 .is_some_and(|last| now.saturating_sub(last) < dropped);
-            if waiting && !ground_changed && !teleported {
+            if waiting && !at_once {
                 continue;
             }
-            move_data.ticks = if ground_changed || teleported {
-                0
-            } else {
-                dropped
-            };
+            move_data.ticks = if at_once { 0 } else { dropped };
             send(
                 *viewer,
                 &McpePacket::from(MoveActorDeltaPacket {
@@ -542,14 +555,18 @@ pub fn sync_mob_viewers(
         // New viewers get the full current state, or in the spawn tick the
         // state the mob spawned with followed by this tick's movement.
         let spawn_tick = net.in_spawn_tick();
-        let mut movers = viewers.viewers.clone();
-        // A client that predicts its mount is only told where it is wrong
-        // (`mob::mounts::steer`).
-        movers.retain(|viewer| {
-            !drivers
-                .get(*viewer)
-                .is_ok_and(|driving| driving.predicts(mob))
-        });
+        // A client that predicts its mount or steers its boat is only told
+        // where it is wrong (`mob::mounts::steer`, `entity::vehicle::steer`),
+        // and where the mount is once it stops.
+        let pilot = vehicle.and_then(|vehicle| vehicle.pilot);
+        let (predicting, mut movers): (Vec<Entity>, Vec<Entity>) =
+            viewers.viewers.iter().copied().partition(|viewer| {
+                pilot == Some(*viewer)
+                    || drivers
+                        .get(*viewer)
+                        .is_ok_and(|driving| driving.predicts(mob))
+            });
+        net.predicted_by(predicting, &movers);
         if !changes.fresh.is_empty() {
             let (shown_position, shown_velocity, shown_rotation) =
                 net.shown(position.0 + rise, velocity.0, *rotation);
@@ -589,11 +606,6 @@ pub fn sync_mob_viewers(
         }
         net.end_spawn_tick();
 
-        // Whoever steers a boat moves it on its own client, which hears of a
-        // different position by a correction (`entity::vehicle::steer`).
-        if let Some(pilot) = vehicle.and_then(|vehicle| vehicle.pilot) {
-            movers.retain(|viewer| *viewer != pilot);
-        }
         replicate_movement(
             &mut net,
             &Movement::new(

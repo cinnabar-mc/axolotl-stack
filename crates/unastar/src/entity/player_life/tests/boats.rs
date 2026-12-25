@@ -329,6 +329,46 @@ fn a_boat_drifts_on_when_its_driver_falls_silent() {
     assert_eq!(riders_of(h.world(), boat), [player]);
 }
 
+/// The client of a driver that gets off has the boat where it rowed it; one
+/// update with every axis and the rotation puts that right, although the boat
+/// moved along one axis only.
+#[test]
+fn a_driver_that_gets_off_is_told_where_its_boat_is() {
+    let (mut h, boat) = aboard(true);
+    let boat_id = id(&mut h, boat);
+    let mut feet = feet_of(&mut h, boat);
+    for tick in 1..=6 {
+        feet -= DVec3::Z * 0.04;
+        feet.y = feet_of(&mut h, boat).y;
+        let input = rowed(&mut h, boat, feet, tick);
+        h.route(input);
+        h.tick();
+    }
+    assert_eq!(moves(&h.drain(), boat_id), 0);
+    h.route(InteractPacket {
+        action: EnumsInteractPacketPayloadAction::Stopriding,
+        ..Default::default()
+    });
+    h.ticks(3);
+    assert!(riders_of(h.world(), boat).is_empty());
+    let first = h.drain().into_iter().find_map(|packet| match packet {
+        McpePacketData::MoveActorDeltaPacket(moved)
+            if moved.move_data.actor_runtime_id.actor_runtime_id == boat_id as u64 =>
+        {
+            Some(moved.move_data)
+        }
+        _ => None,
+    });
+    let first = first.expect("the driver is told");
+    let at = feet_of(&mut h, boat);
+    let along = f64::from(first.new_position_z.expect("every axis"));
+    assert!((along - at.z).abs() < 0.5, "{along} is not near {at}");
+    assert_eq!(first.new_position_x, Some(at.x as f32));
+    assert!(first.new_position_y.is_some());
+    let turns = [first.rotation_x, first.rotation_y, first.rotation_y_head];
+    assert!(turns.iter().all(Option::is_some), "{turns:?}");
+}
+
 /// A player that gets into a boat with a mob in it steers it, from the first
 /// seat; the mob moves to the second, and every client is told.
 #[test]
