@@ -69,6 +69,39 @@ pub enum VariantInterval {
     Range([i32; 2]),
 }
 
+/// `minecraft:giveable`: items the mob takes from a player's hand.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Giveable {
+    #[serde(deserialize_with = "super::de::one_or_many")]
+    pub triggers: Vec<GiveTrigger>,
+}
+
+/// One set of items of `minecraft:giveable`.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GiveTrigger {
+    /// Seconds before the mob takes another item.
+    #[serde(default = "giveable_cooldown")]
+    pub cooldown: f32,
+    #[serde(deserialize_with = "super::de::one_or_many")]
+    pub items: Vec<String>,
+    pub on_give: Option<EventTrigger>,
+}
+
+/// `minecraft:scheduler`: events that follow each other as their filters
+/// begin to pass.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Scheduler {
+    #[serde(default = "scheduler_delay")]
+    pub max_delay_secs: f32,
+    #[serde(default = "scheduler_delay")]
+    pub min_delay_secs: f32,
+    #[serde(deserialize_with = "super::de::one_or_many")]
+    pub scheduled_events: Vec<ActorDefinitionTrigger>,
+}
+
 macro_rules! defaults {
     ($($name:ident -> $ty:ty = $value:expr;)*) => {
         $(fn $name() -> $ty { $value })*
@@ -76,6 +109,8 @@ macro_rules! defaults {
 }
 
 defaults! {
+    giveable_cooldown -> f32 = p::GIVEABLE_COOLDOWN;
+    scheduler_delay -> f32 = p::SCHEDULER_DELAY_SECS;
     explode_allow_underwater -> bool = p::EXPLODE_ALLOW_UNDERWATER;
     explode_breaks_blocks -> bool = p::EXPLODE_BREAKS_BLOCKS;
     explode_causes_fire -> bool = p::EXPLODE_CAUSES_FIRE;
@@ -2242,6 +2277,62 @@ pub struct MobEffect {
     pub mob_effect: String,
 }
 
+/// `minecraft:movement.amphibious`: a move control that swims in water and
+/// walks on land.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MovementAmphibious {
+    /// Degrees per tick.
+    #[serde(default = "max_turn")]
+    pub max_turn: f32,
+}
+
+/// `minecraft:drying_out_timer`: how long a water animal lasts out of water
+/// and rain.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DryingOutTimer {
+    /// Seconds.
+    #[serde(default)]
+    pub total_time: f32,
+    /// Seconds a splash water bottle adds.
+    #[serde(default)]
+    pub water_bottle_refill_time: f32,
+    pub dried_out_event: Option<EventTrigger>,
+    pub stopped_drying_out_event: Option<EventTrigger>,
+    pub recover_after_dried_out_event: Option<EventTrigger>,
+}
+
+/// `minecraft:bribeable`.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Bribeable {
+    /// Seconds before the entity can be bribed again.
+    #[serde(default = "bribe_cooldown")]
+    pub bribe_cooldown: f32,
+    #[serde(default, deserialize_with = "super::de::optional_one_or_many")]
+    pub bribe_items: Option<Vec<String>>,
+}
+
+/// `minecraft:combat_regeneration`: whoever kills the mob's target gets
+/// Regeneration I and loses Mining Fatigue.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CombatRegeneration {
+    #[serde(default)]
+    pub apply_to_family: bool,
+    #[serde(default)]
+    pub apply_to_self: bool,
+    #[serde(default = "combat_regeneration_duration")]
+    pub regeneration_duration: MobEffectTime,
+}
+
+defaults! {
+    bribe_cooldown -> f32 = p::BRIBE_COOLDOWN;
+    combat_regeneration_duration -> MobEffectTime =
+        MobEffectTime::Seconds(p::COMBAT_REGENERATION_DURATION);
+}
+
 defaults! {
     entity_sensor_find_players_only -> bool = p::ENTITY_SENSOR_FIND_PLAYERS_ONLY;
     entity_sensor_relative_range -> bool = p::ENTITY_SENSOR_RELATIVE_RANGE;
@@ -2445,14 +2536,17 @@ dynamic_bodies!(
     Boostable,
     Breathable,
     Breedable,
+    Bribeable,
     Buoyant,
     CelebrateHunt,
     Color,
     Color2,
+    CombatRegeneration,
     ConditionalBandwidthOptimization,
     CustomHitTest,
     DamageSensor,
     Despawn,
+    DryingOutTimer,
     Dweller,
     EntitySensor,
     EnvironmentSensor,
@@ -2464,6 +2558,7 @@ dynamic_bodies!(
     FollowRange,
     FreeCameraControlled,
     Genetics,
+    Giveable,
     GroupSize,
     Healable,
     Health,
@@ -2484,6 +2579,7 @@ dynamic_bodies!(
     MobEffect,
     MobEffectImmunity,
     Movement,
+    MovementAmphibious,
     MovementBasic,
     MovementFly,
     MovementGeneric,
@@ -2507,6 +2603,7 @@ dynamic_bodies!(
     ReflectProjectiles,
     Rideable,
     Scale,
+    Scheduler,
     Shareables,
     Shooter,
     Sittable,

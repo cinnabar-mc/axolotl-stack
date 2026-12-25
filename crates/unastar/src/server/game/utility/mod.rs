@@ -289,8 +289,10 @@ impl Broken {
     }
 }
 
-/// Before the block at `pos` and its actor go.
+/// Before the block at `pos` and its actor go. Whatever breaks a block asks
+/// here, so a jukebox and a flower pot give back what they hold too.
 pub(crate) fn breaking(world: &mut World, pos: IVec3) -> Broken {
+    super::jukebox::before_break(world, pos);
     let contents = match at(world, pos).and_then(|(block, _)| Kind::of(&block)) {
         Some(Kind::Campfire) => campfire::take_all(world, pos),
         Some(Kind::Lectern) => lectern::book(world, pos).into_iter().collect(),
@@ -309,7 +311,7 @@ pub(crate) fn breaking(world: &mut World, pos: IVec3) -> Broken {
                 ..Broken::default()
             };
         }
-        _ => Vec::new(),
+        _ => super::flower_pots::plant(world, pos).into_iter().collect(),
     };
     Broken {
         contents,

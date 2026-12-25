@@ -345,8 +345,12 @@ impl GoalContext<'_> {
     }
 }
 
-/// Make the changes the gear goals requested for `mob` this tick.
+/// Make the changes the gear goals requested for `mob` this tick. One that was
+/// killed since takes nothing: it already dropped what it had.
 pub fn finish(world: &mut World, mob: Entity, work: GearWork) {
+    if world.get::<Dead>(mob).is_some() {
+        return;
+    }
     if let Some(pickup) = work.pickup {
         take_item(world, mob, pickup);
     }
@@ -367,23 +371,35 @@ pub fn finish(world: &mut World, mob: Entity, work: GearWork) {
     }
 }
 
-/// Take `pickup.count` of the item actor: into the pending equip stack
-/// unless consumed, telling every player.
+/// Take `pickup.count` of the item actor into the pending equip stack unless
+/// it is consumed.
 fn take_item(world: &mut World, mob: Entity, pickup: Pickup) {
     if pickup.collect {
         collect(world, mob, pickup.item);
         return;
     }
-    let (Some(item_rid), Some(mob_rid)) = (
-        world.get::<RuntimeId>(pickup.item).map(|id| id.0),
-        world.get::<RuntimeId>(mob).map(|id| id.0),
-    ) else {
-        return;
-    };
-    let Some(mut stack) = world.get_mut::<ItemEntityStack>(pickup.item) else {
-        return;
-    };
-    let count = pickup.count.min(stack.0.count);
+    if let Some(taken) = take_from_ground(world, mob, pickup.item, pickup.count)
+        && !taken.is_empty()
+        && !pickup.consume
+        && let Some(taken) = super::admire::receive(world, mob, taken)
+        && world.get::<EquipItemConfig>(mob).is_some()
+    {
+        world.entity_mut(mob).insert(PendingEquip(taken));
+    }
+}
+
+/// `mob` takes up to `count` of the item actor `item`, telling every player;
+/// what it took. `None` when the item is gone.
+pub(super) fn take_from_ground(
+    world: &mut World,
+    mob: Entity,
+    item: Entity,
+    count: u8,
+) -> Option<ItemStack> {
+    let item_rid = world.get::<RuntimeId>(item)?.0;
+    let mob_rid = world.get::<RuntimeId>(mob)?.0;
+    let mut stack = world.get_mut::<ItemEntityStack>(item)?;
+    let count = count.min(stack.0.count);
     let mut taken = stack.0.clone();
     taken.count = count;
     stack.0.count -= count;
@@ -391,17 +407,11 @@ fn take_item(world: &mut World, mob: Entity, pickup: Pickup) {
     if emptied {
         stack.0 = ItemStack::empty();
     }
-    if count > 0
-        && !pickup.consume
-        && let Some(taken) = super::admire::receive(world, mob, taken)
-        && world.get::<EquipItemConfig>(mob).is_some()
-    {
-        world.entity_mut(mob).insert(PendingEquip(taken));
-    }
     announce_pickup(world, item_rid, mob_rid);
     if emptied {
-        world.despawn(pickup.item);
+        world.despawn(item);
     }
+    Some(taken)
 }
 
 /// Put as much of `item` as fits into the inventory of `mob`; what does not fit

@@ -6,13 +6,13 @@ use unastar_data::actor_identifiers::ActorType;
 use super::constants::{
     ALLAY_DANCE, ANIMAL_AMBIENT_SOUND_INTERVAL, BAT_FALL_DAMAGE_MULTIPLIER,
     BAT_FLIGHT_VERTICAL_FACTOR, BAT_REST_CHANCE, BAT_WAKE_RANGE, BLAZE_FALL_DRAG, BLAZE_HOVER,
-    CAT_FALL_DAMAGE_MULTIPLIER, CHICKEN_FALL_DAMAGE_MULTIPLIER, DEFAULT_AMBIENT_SOUND_INTERVAL,
-    GHAST_AMBIENT_SOUND_INTERVAL, GOAT_HORNS, HUSK_ARMOUR_POINTS,
-    MAGMA_CUBE_FALL_DAMAGE_MULTIPLIER, MAGMA_CUBE_JUMP_PER_SIZE, MOB_ATTACK_SOUND,
-    MOB_CHARGE_SOUND, MOB_SHOOT_SOUND, MOB_THROW_SOUND, NO_FALL_DAMAGE_MULTIPLIER, PARROT_DANCE,
-    VEX_ARRIVAL_SLOWDOWN, VEX_PUSH_SCALE, VEX_WANDER_CHANCE, VEX_WANDER_SPEED, VEX_WANDER_XZ,
-    VEX_WANDER_Y, WING_FLAP_VERTICAL_DRAG, WITCH_MAGIC_DAMAGE_SHARE,
-    ZOMBIE_KNOCKBACK_RESISTANCE_BONUS,
+    CAT_FALL_DAMAGE_MULTIPLIER, CHICKEN_FALL_DAMAGE_MULTIPLIER, CRAWLER_EYE_HEIGHT_RATIO,
+    DEFAULT_AMBIENT_SOUND_INTERVAL, FOX_SAFE_FALL_BONUS, GHAST_AMBIENT_SOUND_INTERVAL, GOAT_HORNS,
+    HUSK_ARMOUR_POINTS, MAGMA_CUBE_FALL_DAMAGE_MULTIPLIER, MAGMA_CUBE_JUMP_PER_SIZE,
+    MOB_ATTACK_SOUND, MOB_CHARGE_SOUND, MOB_EYE_HEIGHT_RATIO, MOB_SHOOT_SOUND, MOB_THROW_SOUND,
+    NO_FALL_DAMAGE_MULTIPLIER, PARROT_DANCE, VEX_ARRIVAL_SLOWDOWN, VEX_PUSH_SCALE,
+    VEX_WANDER_CHANCE, VEX_WANDER_SPEED, VEX_WANDER_XZ, VEX_WANDER_Y, WING_FLAP_VERTICAL_DRAG,
+    WITCH_MAGIC_DAMAGE_SHARE, ZOMBIE_KNOCKBACK_RESISTANCE_BONUS,
 };
 
 /// The native traits of one actor class.
@@ -97,6 +97,14 @@ pub struct NativeTraits {
     pub puffs: bool,
     /// The wither (`mob::boss::wither`, `mob::ai::wither`).
     pub wither: bool,
+    /// The class sends how far it sits and lies (`SITTING_AMOUNT`,
+    /// `LAYING_AMOUNT` and what they were), all 0 in its native summon: the
+    /// panda. The client moves them itself, from the actor flags.
+    pub poses: bool,
+    /// Blocks the class falls unhurt beyond the usual three
+    /// (`mob::combat::fall`): two for the fox, which comes down from nearly
+    /// five after every pounce (Minecraft Wiki; not measured).
+    pub safe_fall_bonus: f64,
     /// The witch class: it takes this share of magic damage, and its summon
     /// carries the `USING_ITEM` actor data (0 until it drinks).
     pub witch: Option<WitchClass>,
@@ -111,6 +119,9 @@ pub struct NativeTraits {
     pub imitates: bool,
     /// The happy ghast class heals by itself (`mob::life::happy_ghast`).
     pub happy_ghast: bool,
+    /// Where the class sees from, as a share of its box height
+    /// (`mob::ai::sensing`).
+    pub eye_height_ratio: f64,
 }
 
 /// How a class dances to a jukebox.
@@ -121,6 +132,14 @@ pub struct DanceClass {
     /// It joins a disc that is already playing, not only one put in beside
     /// it.
     pub joins_late: bool,
+}
+
+/// The share of its box height the class's eyes sit at.
+const fn eye_height_ratio(class: ActorType) -> f64 {
+    match class {
+        ActorType::Silverfish | ActorType::Endermite => CRAWLER_EYE_HEIGHT_RATIO,
+        _ => MOB_EYE_HEIGHT_RATIO,
+    }
 }
 
 /// The actor sound events a class makes as it attacks, beyond what its
@@ -282,6 +301,7 @@ impl NativeTraits {
             ActorType::Parrot => Some(PARROT_DANCE),
             _ => None,
         };
+        let eye_height_ratio = eye_height_ratio(actor_type);
         let flight_vertical_factor = match actor_type {
             ActorType::Bat => BAT_FLIGHT_VERTICAL_FACTOR,
             _ => 1.0,
@@ -305,6 +325,11 @@ impl NativeTraits {
         let squid = matches!(actor_type, ActorType::Squid | ActorType::GlowSquid);
         let puffs = matches!(actor_type, ActorType::Pufferfish);
         let wither = matches!(actor_type, ActorType::Wither);
+        let poses = matches!(actor_type, ActorType::Panda);
+        let safe_fall_bonus = match actor_type {
+            ActorType::Fox => FOX_SAFE_FALL_BONUS,
+            _ => 0.0,
+        };
         let slime = match actor_type {
             ActorType::Slime => Some(SlimeClass { jump_per_size: 0.0 }),
             ActorType::MagmaCube => Some(SlimeClass {
@@ -338,12 +363,15 @@ impl NativeTraits {
                 squid,
                 puffs,
                 wither,
+                poses,
+                safe_fall_bonus,
                 witch,
                 throws_target,
                 allay,
                 dance,
                 imitates,
                 happy_ghast,
+                eye_height_ratio,
             },
             _ => Self {
                 wing_flap_drag: match actor_type {
@@ -388,12 +416,15 @@ impl NativeTraits {
                 squid,
                 puffs,
                 wither,
+                poses,
+                safe_fall_bonus,
                 witch,
                 throws_target,
                 allay,
                 dance,
                 imitates,
                 happy_ghast,
+                eye_height_ratio,
             },
         }
     }
@@ -503,10 +534,11 @@ impl SpawnClass {
             | A::SnowGolem
             | A::Villager => Self::Mob,
             A::Bee
-            // The armadillo's and the parrot's checks are not measured: taken
-            // to be the animals' (provisional).
+            // The armadillo's, the parrot's and the turtle's checks are not
+            // measured: taken to be the animals' (provisional).
             | A::Armadillo
             | A::Parrot
+            | A::Turtle
             | A::Cat
             | A::Chicken
             | A::Cow
@@ -546,9 +578,16 @@ impl SpawnClass {
             | A::ZombieVillager
             | A::ZombieVillagerV2 => Self::Monster,
             A::Slime => Self::Slime,
-            A::Cod | A::GlowSquid | A::Pufferfish | A::Salmon | A::Squid | A::Tropicalfish => {
-                Self::Water
-            }
+            // The axolotl's and the dolphin's checks are not measured: taken
+            // to be the fish's (provisional).
+            A::Axolotl
+            | A::Cod
+            | A::Dolphin
+            | A::GlowSquid
+            | A::Pufferfish
+            | A::Salmon
+            | A::Squid
+            | A::Tropicalfish => Self::Water,
             _ => return None,
         })
     }

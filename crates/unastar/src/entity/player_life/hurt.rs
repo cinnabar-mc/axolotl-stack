@@ -148,6 +148,8 @@ pub struct PlayerHit {
     pub breach: u8,
     /// The hit goes through a raised shield (a Piercing arrow).
     pub ignores_shield: bool,
+    /// Nothing worn, no effect and no absorption takes a share ([`Hit::kill`]).
+    pub whole: bool,
 }
 
 /// Whether `player` would block `hit` with its shield
@@ -192,8 +194,10 @@ fn incoming_damage(world: &World, player: Entity, hit: &Hit) -> Option<f32> {
         return None;
     }
     if hit.attacker.is_some() && !hit.by_player {
+        // Peaceful spares the player what a mob deals. A hit that deals nothing
+        // to begin with still lands: a creeper in water knocks back.
         let scaled = scale_for_difficulty(*world.resource::<Difficulty>(), hit.damage);
-        (scaled > 0.0).then_some(scaled)
+        (scaled > 0.0 || hit.damage <= 0.0).then_some(scaled)
     } else {
         Some(hit.damage)
     }
@@ -226,10 +230,14 @@ pub(crate) fn apply_player_hit(
     // window then compares and subtracts what is left (BDS 1.26.51 PvP
     // sweep: against four diamond pieces 4 leaves 0.96 and 7 leaves 1.89,
     // and the 7 two ticks after the 4 deals 0.93).
-    let damage = enchant_armour::reduced(world, player, damage, hit.cause, extras.breach);
-    // Resistance: BDS 1.26.51 PvP sweep, a diamond sword's 8 -> 6.4, 4.8,
-    // 3.2, 1.6, 0 at levels I to V.
-    let damage = crate::entity::effects::resisted(world, player, damage);
+    let damage = if extras.whole {
+        damage
+    } else {
+        let damage = enchant_armour::reduced(world, player, damage, hit.cause, extras.breach);
+        // Resistance: BDS 1.26.51 PvP sweep, a diamond sword's 8 -> 6.4, 4.8,
+        // 3.2, 1.6, 0 at levels I to V.
+        crate::entity::effects::resisted(world, player, damage)
+    };
     let now = world.resource::<TickCounter>().current;
     let at = extras.at_tick.unwrap_or(now);
     // A hit that exceeds the window restarts it (BDS 1.26.51 PvP sweep: 4,
@@ -243,7 +251,11 @@ pub(crate) fn apply_player_hit(
         }
         _ => damage,
     };
-    let to_health = crate::entity::effects::absorbed(world, player, dealt);
+    let to_health = if extras.whole {
+        dealt
+    } else {
+        crate::entity::effects::absorbed(world, player, dealt)
+    };
     // Damage wakes a sleeper before the hurt event (BDS 1.26.51:
     // `sleeping-5.txt`).
     super::sleep::wake(world, player, super::sleep::WakeCause::Woken);

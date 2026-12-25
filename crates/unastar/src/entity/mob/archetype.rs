@@ -144,14 +144,16 @@ fn supported_test(test: BuiltinTest, subject: Subject) -> bool {
         | BuiltinTest::IsSitting
         | BuiltinTest::OwnerDistance
         | BuiltinTest::InNether
-        | BuiltinTest::InContactWithWater => subject == Subject::Self_,
+        | BuiltinTest::InContactWithWater
+        | BuiltinTest::InWaterOrRain => subject == Subject::Self_,
         BuiltinTest::IsSneakHeld
         | BuiltinTest::IsSneaking
         | BuiltinTest::IsSprinting
         | BuiltinTest::WasLastHurtBy
         | BuiltinTest::HasAbility
         | BuiltinTest::IsLeashedTo
-        | BuiltinTest::IsOwner => subject == Subject::Other,
+        | BuiltinTest::IsOwner
+        | BuiltinTest::Trusts => subject == Subject::Other,
         // The world's clock and game rules: the same for every subject.
         BuiltinTest::IsDaytime | BuiltinTest::HourlyClockTime | BuiltinTest::IsGameRule => true,
         BuiltinTest::IsFamily => {

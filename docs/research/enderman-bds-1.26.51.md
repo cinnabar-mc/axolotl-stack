@@ -55,7 +55,8 @@ changes: a block the enderman takes is shown as its main-hand item instead (belo
   (0 to 30 s) and makes an attempt. On every other tick an attempt is rolled at
   `light_teleport_chance` (0.05) in daylight and `dark_teleport_chance` (0.01, the default) in the
   dark. On the platform at midnight: 51 teleports in 4000 ticks (the model gives 0.013 a tick).
-  At noon: 78 in 2229. Under a stone roof at noon: 24 in 2000, the dark rate. The old `random-0`
+  At noon: 78 in 2229. Under a stone roof at noon: 24 in 2000, the dark rate. Block light, and bright
+  spots under a roof, came later: [the enderman](gameplay-values-bds-1.26.51.md#the-enderman). The old `random-0`
   burst was fading rain from the item before it.
 - **Hurts.** A hurt makes two independent attempts in its tick. Of 240 hurts on the superflat, 64
   moved the enderman not at all, 120 once and 54 twice. Water at its feet hurts it by `drowning`

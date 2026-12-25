@@ -6,7 +6,7 @@
 //! water goes where a water bucket's would, the mob spawns at the bottom
 //! centre of that block facing 0, and the sound plays at the player's feet:
 //! `bucket.empty.fish` for the fish, `bucket.empty.water` for the tadpole
-//! (and the axolotl).
+//! and the axolotl.
 //!
 //! Provisional, no capture shows a fish being taken: the filling sounds are
 //! the emptying ones' counterparts, the reach is the melee reach (without a
@@ -27,6 +27,7 @@ use crate::entity::components::{GameMode, PhysicsBody, Position};
 use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::mob::constants::MELEE_REACH;
 use crate::entity::mob::interaction::naming::name_mob;
+use crate::entity::mob::leash;
 use crate::entity::mob::persistence::{Exchanged, bucket_record, release_bucketed};
 use crate::entity::mob::state::Persistent;
 use crate::entity::mob::{MobKind, MobRegistry, SpawnCause, spawn_mob};
@@ -154,6 +155,8 @@ pub fn take(world: &mut World, player: Entity, target: Entity) -> bool {
     }
     hand_over(world, player, slot, &held, stack);
     play(world, player, "fill", bucket);
+    // The lead it is on stays behind, whoever holds it.
+    leash::release(world, target, None);
     world.despawn(target);
     true
 }
