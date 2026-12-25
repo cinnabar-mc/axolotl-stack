@@ -2104,8 +2104,8 @@ Cross-cutting gameplay systems with no data source to enumerate them from; this 
 
 **platform**
 
-- `platform.addons`: behaviour packs replace and add loot tables, trade tables, recipes, entities and items, and replace spawn rules (docs/guides/packs.md); no custom blocks, no `minecraft:player` of packs, no entities without a vanilla `runtime_identifier`, no spawn rules or spawn eggs for new entities, new items are not in the creative menu, no camera presets or splines, no scripts
-- `platform.server_config`: server.properties is read, but these keys have no effect: force-gamemode, allow-cheats (operators always have commands), transport (RakNet only), server-portv6, enable-lan-visibility, content-log-*, chat-restriction, disable-player-interaction, disable-persona, disable-custom-skins, client-side-chunk-generation-enabled, server-build-radius-ratio, the strict and threshold settings of the authority, and those of scripts and diagnostics (docs/guides/server-properties.md); max-threads bounds only the threads that make terrain
+- `platform.addons`: behaviour packs replace and add loot tables, trade tables, recipes, entities and items, and replace spawn rules (docs/guides/packs.md); no custom blocks, no `minecraft:player` of packs, no entities without a vanilla `runtime_identifier`, no spawn rules or spawn eggs for new entities, new items are not in the creative menu, no camera presets or splines, no scripts; of a new item clients are told of block_placer, camera, max_damage, piercing_weapon, projectile and throwable, but the server does nothing with them (the log says so)
+- `platform.server_config`: server.properties is read, but these keys have no effect: force-gamemode, allow-cheats (operators always have commands), transport (RakNet only), server-portv6, enable-lan-visibility, content-log-*, chat-restriction, disable-player-interaction, disable-persona, disable-custom-skins, client-side-chunk-generation-enabled, server-build-radius-ratio, the strict and threshold settings of the authority, and those of scripts and diagnostics (docs/guides/server-properties.md); max-threads bounds only the threads that make terrain; server-port changes only the port, the address stays 127.0.0.1 until unastar.toml names another (BDS listens on every address)
 
 **player**
 
@@ -2250,6 +2250,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - an explorer map leads to the nearest structure in a chunk that is neither loaded nor saved, looked for when a player first sees the map, from where that player is; if there is none it becomes a plain map of that place: `player.maps`
 - an explosion sees the whole collision box of a fence, 1.5 blocks tall, where a mob sees over its first block: `world.explosions`
 - an illager banner from set_banner_details has data value 15, as in the creative inventory: `crafting.loot_tables`
+- an item whose pack is gone is kept with its name, shown as minecraft:unknown, and stacks no higher than it was found; what BDS does with one is not measured: `platform.addons`
 - an item with a curse is refused: `crafting.grindstone`
 - an offer without enchantments is refused: `crafting.enchanting`
 - another rod in the hand keeps the hook out: `player.fishing`
@@ -2426,6 +2427,7 @@ Limits and storage rules of our own server, on purpose. BDS is not asked about t
 
 - 20,000 documents of all packs, 4 MiB for one and 128 MiB for a pack: `platform.addons`
 - 4,096 rolls in one evaluation of a loot table, and 4,096 items for one roll: `platform.addons`
+- 512 KiB of packs on their way to a client unconfirmed; 5 minutes and six times the transfer at full pace for all of them: `platform.resource_packs`
 - 64 packs and 512 MiB for a world; 65,534 files, 256 MiB packed and 1 GiB unpacked for a pack: `platform.resource_packs`
 - `server.default_player_permission_level` takes member and visitor, but not BDS's operator: operators are named: `player.abilities_permissions`
 - a chunk in which something changed hands unloads only after the next save, and more than 256 such chunks or players who left start one at once: ours: `world.persistence`
@@ -2446,6 +2448,7 @@ Limits and storage rules of our own server, on purpose. BDS is not asked about t
 - at most 64 actors change dimension in a tick: `world.dimensions`
 - at most 64 raids at a time and 64 heroes of one: limits of ours: `mobs.raids`
 - how many violations a client may have standing before `on_violation = "kick"` disconnects it, and how fast they are forgiven (docs/guides/protection.md): honest clients on bad connections were not measured: `platform.server_config`
+- numbers of a loot or trade table lie between -1,000,000 and 1,000,000: `platform.addons`
 - of a tick at most 4096 events are kept; for wool a listener looks towards 8 blocks, the listeners of a chunk 64 times and all of them 4096 times: bounds of ours: `mobs.game_events`
 - pixels go out at 64 columns a tick to a player and 1,024 to all; 128 map requests at once and one more a tick, a map in full again after 100 ticks; 8 new maps of an account at once and one more a second, whatever makes them; a command that would make a ninth fails: `player.maps`
 - random ticks try to grow at most 4 trees in a game tick, all chunks together, as a safety limit; the other saplings try again later: `world.random_ticks`

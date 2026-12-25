@@ -412,7 +412,7 @@ When `players.leveldb_enabled` is true, player records SHALL be stored in a Leve
 Evidence: crates/unastar/src/storage/leveldb_player.rs, crates/unastar/src/storage/provider.rs (`PlayerData`, `StoredItemStack::restore`), crates/unastar/src/server/connect.rs (`load_player_data`), crates/unastar/src/server/game/mod.rs (`spawn_player`, `restore_items`, `player_record`), crates/unastar/tests/persistence.rs (`disconnect_reconnect_restores_inventory_and_player_state`), crates/unastar/src/server/game/inventory/stations/tests/world.rs (`a_leaving_player_gets_its_station_items_and_seed_back`), crates/unastar/src/entity/player_life/tests/actor_data.rs (`a_rejoining_player_keeps_its_air`, `the_saved_record_keeps_the_air`)
 
 ### Requirement: Unreadable player records refuse the join and are kept
-A player record that cannot be read, fails to parse or fails `PlayerData::validate` (wrong UUID, unknown game mode, more than 36 inventory slots, held slot above 8, health outside `0..=max`, food outside `0..=20`, negative experience) SHALL refuse the join, transient read errors included, and MUST be left untouched. A record whose items do not resolve against the item registry MUST also refuse the join.
+A player record that cannot be read, fails to parse or fails `PlayerData::validate` (wrong UUID, unknown game mode, more than 36 inventory slots, held slot above 8, health outside `0..=max`, food outside `0..=20`, negative experience) SHALL refuse the join, transient read errors included, and MUST be left untouched. A record with an item whose fields cannot be one (a negative damage) MUST also refuse the join.
 
 #### Scenario: Corrupt JSON
 - **WHEN** the stored value for a UUID is `{not valid json` and that player joins
@@ -422,7 +422,20 @@ A player record that cannot be read, fails to parse or fails `PlayerData::valida
 - **WHEN** a record's air supply is outside `-19..=300` (-20 never stays: the drowning hit resets it to 0)
 - **THEN** `PlayerData::validate` fails
 
-Evidence: crates/unastar/src/storage/provider.rs (`PlayerData::validate`, `StoredItemStack::restore`, test `air_outside_the_supply_is_invalid`), crates/unastar/src/server/connect.rs (`load_player_data`, `accept_join_sequence`, `JoinError::SavedPlayerData`, test `the_unreadable_record_disconnect_points_to_the_operator`), crates/unastar/src/server/runtime.rs (`Rejecting player with invalid saved data`, test `join_with_unresolvable_saved_items_is_rejected`), crates/unastar/tests/persistence.rs (`corrupt_player_record_is_an_error_and_is_kept`)
+Evidence: crates/unastar/src/storage/provider.rs (`PlayerData::validate`, `StoredItemStack::restore`, test `air_outside_the_supply_is_invalid`), crates/unastar/src/server/connect.rs (`load_player_data`, `accept_join_sequence`, `JoinError::SavedPlayerData`, test `the_unreadable_record_disconnect_points_to_the_operator`), crates/unastar/src/server/runtime.rs (`Rejecting player with invalid saved data`, test `join_with_broken_saved_items_is_rejected`), crates/unastar/tests/persistence.rs (`corrupt_player_record_is_an_error_and_is_kept`)
+
+### Requirement: A saved item outlives its pack
+A saved item that no item is registered for, in a container, a block, a mob, an offer, a dropped item or a player record, SHALL stay where it is with its name, count, damage and data, and MUST be written back so. It does nothing and clients are shown `minecraft:unknown`. A stack larger than its item now stacks to MUST stay as large until it is taken from, and what is worn MUST stay worn when it is no armour any more. An entry of a container that is no item MUST be written back as it was read.
+
+#### Scenario: A pack is taken out and put back
+- **WHEN** a player with 40 `addon:gone` joins a server without that pack, leaves, and joins with the pack again
+- **THEN** it has 40 `addon:gone` with their data
+
+#### Scenario: A creative client moves one
+- **WHEN** a client names the item it was shown in an inventory transaction
+- **THEN** the transaction is refused, and the item keeps its name
+
+Evidence: crates/unastar/src/registry/item.rs (`ItemRegistry::saved_type`, test `a_saved_item_nobody_registers_keeps_its_name_and_nothing_else`), crates/unastar/src/block_entity/mod.rs (test `what_a_container_held_is_written_back`), crates/unastar/src/server/game/mod.rs (test `items_of_changed_packs_are_kept`), crates/unastar/src/entity/mob/persistence/tests.rs (`an_item_in_a_mobs_care_survives_a_reload`), crates/unastar/src/entity/mob/tests/villager.rs (`a_villager_keeps_offers_of_items_nobody_registers`)
 
 ### Requirement: A player record holds only finite numbers
 A player record SHALL never be written with a number that is not finite: such a position is left out, and any other such number is written as a new player's, with an error in the log. A record that has one (JSON `null`) MUST load the same way instead of refusing the join, and a player whose record has no position joins at the spawn point, also when the last-position file names a place.

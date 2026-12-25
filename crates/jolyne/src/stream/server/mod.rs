@@ -131,7 +131,10 @@ impl<T: Transport> BedrockStream<Handshake, Server, T> {
     }
 
     pub(crate) fn accepted(transport: T, config: Arc<BedrockListenerConfig>, seat: Seat) -> Self {
-        let conn = Connection::new(T::FRAMING, config.connection.clone());
+        let mut conn = Connection::new(T::FRAMING, config.connection.clone());
+        if let Some(probe) = transport.send_queue_probe() {
+            conn.set_transport_queue(move || probe.queued_bytes());
+        }
         let owner = core::ServerHandshake::new(conn, config, driver::now());
         Self::from_parts(transport, owner, seat)
     }

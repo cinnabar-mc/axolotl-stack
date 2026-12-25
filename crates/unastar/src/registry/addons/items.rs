@@ -281,6 +281,22 @@ fn kinetic_conditions(conditions: &KineticConditions) -> Result<Tag, String> {
     ]))
 }
 
+/// The components of a new item that clients are told of and the server does
+/// nothing with. It throws, shoots and places by the names of vanilla items.
+pub(super) fn ignored(c: &ItemComponents) -> Vec<&'static str> {
+    [
+        ("minecraft:block_placer", c.block_placer.is_some()),
+        ("minecraft:camera", c.camera.is_some()),
+        ("minecraft:max_damage", c.max_damage.is_some()),
+        ("minecraft:piercing_weapon", c.piercing_weapon.is_some()),
+        ("minecraft:projectile", c.projectile.is_some()),
+        ("minecraft:throwable", c.throwable.is_some()),
+    ]
+    .into_iter()
+    .filter_map(|(name, there)| there.then_some(name))
+    .collect()
+}
+
 /// The components as BDS sends them; those it was never seen to send go to
 /// `untold`.
 fn told(c: &ItemComponents, untold: &mut Vec<String>) -> Result<BTreeMap<String, Tag>, String> {

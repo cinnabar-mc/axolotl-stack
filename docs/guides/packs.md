@@ -36,6 +36,9 @@ left out; the server and the other packs go on:
 Of a pack in a folder, files and folders whose name starts with a dot stay on the server. If a pack is there
 twice, the world's own folder counts first, then `development_resource_packs`.
 
+A client gets 128 KiB every 200 ms (5 Mbit/s), and less on a slower line: the next piece waits until at most 512 KiB
+are on their way. It has 5 minutes and six times what the packs take at full speed, enough for 1 Mbit/s.
+
 Change the version in the manifest and in the list when a pack changes: clients keep what they downloaded by
 its id and version.
 
@@ -59,4 +62,14 @@ the log with its path and left out; a vanilla entity whose replacement is broken
 
 Not supported yet: custom blocks, `player.json`, entities without a vanilla class, spawn rules of new entities, new
 items in the creative menu, spawn eggs, camera presets and splines. Scripts are not planned: see [plugins](plugins.md).
-The log says which components of a new item clients are not told about.
+The log says which components of a new item clients are not told about, and which they are told of but the server
+does nothing with: `block_placer`, `camera`, `max_damage`, `piercing_weapon`, `projectile` and `throwable`. An item with
+`minecraft:damage` hits that much harder than a bare hand.
+
+Numbers in loot and trade tables must lie between -1,000,000 and 1,000,000.
+
+## Taking a pack out
+
+Items of a pack that is no longer there stay where they are: in inventories, chests, mobs, offers. They do nothing, look
+like the game's unknown item and are saved with their names, so they work again when the pack is back. Stacks that a
+pack made smaller stay as large as they were until something is taken from them.

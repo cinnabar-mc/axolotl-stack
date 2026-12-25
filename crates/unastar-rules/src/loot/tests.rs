@@ -837,6 +837,45 @@ fn an_unknown_potion_rejects_the_table_naming_it() {
     assert!(error.message.contains("lemonade"), "{error}");
 }
 
+/// What is drawn from a range must be one: a number a pack writes is refused
+/// when the table is read, not when a player breaks the block.
+#[test]
+fn numbers_nothing_can_be_drawn_from_reject_the_table() {
+    let bonus = |parameters: Value, formula: &str| {
+        json!({"function": "apply_bonus", "enchantment": "minecraft:fortune", "formula": formula,
+            "parameters": parameters})
+    };
+    let table = |rolls: Value, function: Value| {
+        let entry = json!({"type": "item", "name": "minecraft:stick", "functions": [function]});
+        decode_table(
+            "test",
+            "test",
+            &json!({"pools": [{"rolls": rolls, "entries": [entry]}]}),
+        )
+    };
+    let one = json!({"function": "set_count", "count": 1});
+    for function in [
+        bonus(json!({"bonusMultiplier": -1}), "uniform_bonus_count"),
+        bonus(json!({"bonusMultiplier": 1e39}), "uniform_bonus_count"),
+        json!({"function": "set_damage", "damage": {"min": 0, "max": 1e39}}),
+        json!({"function": "set_damage", "damage": {"min": -3e38, "max": 3e38}}),
+        json!({"function": "enchant_with_levels", "levels": 2_000_000_000}),
+        json!({"function": "limit_count", "limit": {"min": 1e300}}),
+    ] {
+        assert!(table(json!(1), function.clone()).is_err(), "{function}");
+    }
+    assert!(table(json!({"min": 0, "max": 1e39}), one.clone()).is_err());
+    // Vanilla draws from below zero, and a reversed range is its lower end.
+    let below = json!({"function": "set_count", "count": {"min": -2, "max": -1}});
+    assert!(table(json!(1), below).is_ok());
+    let reversed = table(json!({"min": 3, "max": 1}), one).unwrap();
+    assert_eq!(evaluate(&reversed, &Context::default()).unwrap().len(), 3);
+    // Tiers at the end of their type.
+    let tiers = json!({"initial_range": i32::MAX, "bonus_rolls": 4000, "bonus_chance": 1.0});
+    let tiers = pool_table(json!({"tiers": tiers, "entries": []}));
+    assert!(evaluate(&tiers, &Context::default()).unwrap().is_empty());
+}
+
 /// Pools in pools multiply: three levels of 1,000 rolls are a billion.
 #[test]
 fn a_table_that_multiplies_ends_with_an_error() {
@@ -853,7 +892,7 @@ fn a_table_that_multiplies_ends_with_an_error() {
     // Nor does one roll fill the memory with items.
     let many = pool_table(json!({"rolls": 1, "entries": [{
         "type": "item", "name": "addon:prize",
-        "functions": [{"function": "set_count", "count": 2_000_000_000}]
+        "functions": [{"function": "set_count", "count": 1_000_000}]
     }]}));
     let drops = evaluate(&many, &Context::default()).unwrap();
     assert_eq!(drops[0].count, 4096);

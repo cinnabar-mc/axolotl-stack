@@ -35,7 +35,7 @@ use crate::entity::definition::{
 use crate::entity::mob::MobKind;
 use crate::entity::mob::components::village::{DwellerConfig, EconomyTradeConfig};
 use crate::entity::mob::gear::GearItem;
-use crate::entity::mob::gear::persist::{GearDecodeError, item_nbt, read_item};
+use crate::entity::mob::gear::persist::{item_nbt, read_item};
 use crate::entity::mob::persistence::ActorDecodeError;
 use crate::item::ItemStack;
 use crate::registry::tables::Tables;
@@ -176,8 +176,7 @@ fn count(fields: &Fields, name: &'static str) -> Result<u32, ActorDecodeError> {
     Ok(u32::try_from(number(fields, name)?).unwrap_or(0))
 }
 
-/// An offer of a record; `None` for one that names an item this server does
-/// not know.
+/// An offer of a record; `None` for one that lacks an item.
 fn read_offer(world: &World, recipe: &NBTTag) -> Result<Option<Offer>, ActorDecodeError> {
     let NBTTag::Compound(tag::Compound(fields)) = recipe else {
         return Err(wrong(RECIPES, "a list of Compounds"));
@@ -186,10 +185,6 @@ fn read_offer(world: &World, recipe: &NBTTag) -> Result<Option<Offer>, ActorDeco
         None => Ok(None),
         Some(item) => match read_item(world, item, name) {
             Ok((stack, _)) => Ok((!stack.is_empty()).then_some(stack)),
-            Err(GearDecodeError::UnknownItem(item)) => {
-                warn!(%item, "a saved offer names an unknown item");
-                Ok(None)
-            }
             Err(error) => Err(ActorDecodeError::from(error)),
         },
     };

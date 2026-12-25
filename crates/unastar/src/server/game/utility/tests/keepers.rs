@@ -304,9 +304,9 @@ fn compost_ripens_after_its_chunk_loaded() {
     assert_eq!(arena.state(AT, level), StateValue::Int(8));
 }
 
-/// An item this server does not know is lost with its block, those beside it are not.
+/// An item this server does not know falls out of its block like those beside it.
 #[test]
-fn an_unknown_item_takes_no_other_with_it() {
+fn an_unknown_item_falls_out_with_the_others() {
     for (block, item) in [
         ("minecraft:oak_shelf", "minecraft:diamond"),
         ("minecraft:chiseled_bookshelf", "minecraft:book"),
@@ -324,9 +324,9 @@ fn an_unknown_item_takes_no_other_with_it() {
         block_actors::write(arena.world(), AT, actor).unwrap();
         arena.break_block(AT);
         let dropped = arena.dropped_names();
-        assert!(
-            dropped.contains(&(item.to_owned(), 1)),
-            "{block}: {dropped:?}"
-        );
+        for name in [item, "addon:gem"] {
+            let one = (name.to_owned(), 1);
+            assert!(dropped.contains(&one), "{block}: {dropped:?}");
+        }
     }
 }

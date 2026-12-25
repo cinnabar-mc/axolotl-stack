@@ -114,8 +114,8 @@ pub(super) fn read_list<const N: usize>(
     Some(slots)
 }
 
-/// What can be read of the `Items` of `actor`, a block that goes: an item of an
-/// add-on or another version takes none of the others with it.
+/// What can be read of the `Items` of `actor`, a block that goes: an entry that
+/// is no item takes none of the others with it.
 pub(super) fn readable(world: &World, actor: &tag::Compound) -> Vec<ItemStack> {
     let (Some(NBTTag::List(list)), Some(items), Some(blocks)) = (
         actor.0.get("Items"),
