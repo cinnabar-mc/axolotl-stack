@@ -457,7 +457,7 @@ fn water_breathing_keeps_a_mob_from_drowning() {
     assert!(flag(a.world(), pig, actor_flags::BREATHING));
 }
 
-/// Inside a solid block every mob suffocates from the first breath on, one
+/// Inside a solid block every mob suffocates from the seventh breath on, one
 /// that breathes water too, although BDS 1.26.51's `/damage … suffocation`
 /// fails on those. Glass suffocates nobody, and neither does stone under Water
 /// Breathing.
@@ -473,6 +473,8 @@ fn mobs_suffocate_inside_solid_blocks() {
         let mob = still(&mut a, identifier, GROUND);
         hold(&mut a, mob, GROUND, 1);
         let before = health(a.world(), mob);
+        hold(&mut a, mob, GROUND, 6);
+        assert_eq!(health(a.world(), mob), before, "{identifier}");
         hold(&mut a, mob, GROUND, 1);
         let world = a.world();
         let taken = before - health(world, mob);

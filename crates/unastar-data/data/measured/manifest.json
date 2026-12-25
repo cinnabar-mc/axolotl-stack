@@ -7811,6 +7811,29 @@
     }
    ]
   },
+  "mobs_smother": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "mobs/smother.json",
+     "rows": 144,
+     "sha256": "582970cfa03fd0755fd408794ff5cc412ec01764fbc5927121d31d1eb843ca57"
+    }
+   ],
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at 198a78bda1d0e483aeab7a31265deae785ad179c",
+   "method": "M1: the first six (twelve where the stone goes and comes back) hurts of cows, pigs and zombies made or buried in twelve ticks in a row; what one run showed otherwise is left out",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "smother-20261225T221852Z",
+     "items": 144
+    },
+    {
+     "dir": "smother-20261225T221921Z",
+     "items": 144
+    }
+   ]
+  },
   "mobs_wilds": {
    "bds_version": "1.26.51",
    "files": [

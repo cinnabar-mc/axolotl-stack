@@ -18,8 +18,9 @@
 //!   as suffocation in the air. Vanilla mobs author 0, so out of air they are
 //!   hurt as often as the hurt timer lets.
 //! - a solid block it cannot breathe in: the air drops to `suffocate_time`
-//!   at most, and [`SUFFOCATION_DAMAGE`] lands from the first tick on, under
-//!   the hurt timer, also on a mob that breathes water, although `/damage`
+//!   at most, and [`SUFFOCATION_DAMAGE`] lands from the
+//!   [`SUFFOCATES_AFTER`]th tick in a row on ([`Buried`]), under the hurt timer,
+//!   also on a mob that breathes water, although `/damage`
 //!   refuses the cause for those ([`refuses_suffocation`]).
 //!
 //! A mob's `AddActor` has the flag off, and the first update after it turns
@@ -39,7 +40,7 @@ use crate::entity::mob::MobKind;
 use crate::entity::mob::ai::set_flag;
 use crate::entity::mob::combat::hurt_mob;
 use crate::entity::mob::components::BreathableConfig;
-use crate::entity::mob::constants::SUFFOCATION_DAMAGE;
+use crate::entity::mob::constants::{SUFFOCATES_AFTER, SUFFOCATION_DAMAGE};
 use crate::entity::mob::events::under_surface;
 use crate::entity::mob::net::flair;
 use crate::entity::mob::net::network::MobNetState;
@@ -196,6 +197,21 @@ pub fn ignores_suffocation(world: &World, mob: Entity) -> bool {
         || breathes_anything(world.get::<Effects>(mob))
 }
 
+/// How many ticks in a row a mob has been inside a block it cannot breathe in. Neither
+/// its age nor the world's clock counts, and out of the block it starts anew (BDS
+/// 1.26.51, `unastar-data/data/measured/mobs/smother.json`).
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
+#[component(storage = "SparseSet")]
+pub struct Buried(u32);
+
+#[cfg(test)]
+impl Buried {
+    /// Of a mob the next tick inside a block hurts.
+    pub fn for_long() -> Self {
+        Self(SUFFOCATES_AFTER)
+    }
+}
+
 /// A mob whose air, flag or health this tick changes.
 pub struct Gasp {
     mob: Entity,
@@ -204,6 +220,8 @@ pub struct Gasp {
     /// It holds its breath under water.
     bubbles: bool,
     hurt: Option<(f32, ActorDamageCause)>,
+    /// Ticks inside a block, this one too.
+    buried: Option<Buried>,
 }
 
 type Breather = (
@@ -215,6 +233,7 @@ type Breather = (
     Option<&'static Effects>,
     Option<&'static MobNetState>,
     &'static crate::entity::definition::flags::ActorFlags,
+    Option<&'static Buried>,
 );
 
 /// System (exclusive, with the mobs' other damage): one breath of every
@@ -226,23 +245,30 @@ pub fn breathe(
     mut due: Local<Vec<Gasp>>,
 ) {
     due.extend(mobs.iter(world).filter_map(
-        |(mob, (kind, config), air, position, body, effects, net, flags)| {
+        |(mob, (kind, config), air, position, body, effects, net, flags, was_buried)| {
             if net.is_some_and(MobNetState::in_spawn_tick) {
                 return None;
             }
             let point = position.0 + DVec3::Y * body.height * kind.0.native.breath_height_ratio;
             let (medium, state) = medium_at(world, point)?;
             let breath = breath_in(config, medium, state, breathes_anything(effects));
-            let (next, hurt) = next_air(air.current_ticks, config, breath);
+            let (next, mut hurt) = next_air(air.current_ticks, config, breath);
+            let buried = (breath == Breath::Suffocate)
+                .then(|| Buried(was_buried.map_or(1, |buried| buried.0.saturating_add(1))));
+            if buried.is_some_and(|buried| buried.0 < SUFFOCATES_AFTER) {
+                hurt = None;
+            }
             let gasp = Gasp {
                 mob,
                 air: (next != air.current_ticks).then_some(next),
                 breathing: matches!(breath, Breath::Breathe | Breath::Fill),
                 bubbles: breath == Breath::Hold && matches!(medium, Medium::Water),
                 hurt,
+                buried,
             };
             let flagged = flags.get(actor_flags::BREATHING) == Ok(gasp.breathing);
-            (gasp.air.is_some() || !flagged || gasp.hurt.is_some()).then_some(gasp)
+            let digs = buried.as_ref() != was_buried;
+            (gasp.air.is_some() || !flagged || gasp.hurt.is_some() || digs).then_some(gasp)
         },
     ));
     let bubbling = due.iter().filter(|gasp| gasp.bubbles).count();
@@ -253,6 +279,10 @@ pub fn breathe(
     for gasp in due.drain(..) {
         let mut mob = world.entity_mut(gasp.mob);
         set_flag(&mut mob, actor_flags::BREATHING, gasp.breathing);
+        match gasp.buried {
+            Some(buried) => mob.insert(buried),
+            None => mob.remove::<Buried>(),
+        };
         if let Some(air) = gasp.air {
             if let Some(mut supply) = mob.get_mut::<AirSupply>() {
                 supply.current_ticks = air;
