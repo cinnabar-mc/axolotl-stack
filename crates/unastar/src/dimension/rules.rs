@@ -80,9 +80,7 @@ impl DimensionRules {
 pub fn rules(world: &World) -> &DimensionRules {
     static OVERWORLD: LazyLock<DimensionRules> =
         LazyLock::new(|| DimensionRules::alone(Dimension::Overworld));
-    world
-        .get_resource::<DimensionRules>()
-        .unwrap_or(&OVERWORLD)
+    world.get_resource::<DimensionRules>().unwrap_or(&OVERWORLD)
 }
 
 /// The heights blocks can be at in `world`.

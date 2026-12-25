@@ -451,6 +451,8 @@ fn without_a_sky_nothing_burns_by_day_and_no_rain_falls() {
         let climate = arena.world(|world| sky::climate_at(world, high));
         let rains = arena.world(|world| sky::falling_on(world, high));
         assert_eq!(climate.is_some(), sky, "{dimension}");
+        let open = arena.world(|world| sky::open_to_sky(world, high));
+        assert_eq!(open, sky, "{dimension}");
         assert_eq!(rains, climate, "{dimension}");
     }
 }
