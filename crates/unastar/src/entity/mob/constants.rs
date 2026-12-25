@@ -452,11 +452,13 @@ pub const LEGACY_BUCKET_ITEMS: [(i16, &str); 11] = [
     (12, "minecraft:axolotl_bucket"),
     (13, "minecraft:tadpole_bucket"),
 ];
-/// Legacy loot item names that stand for one modern item; matched without
-/// regard to case, as item names are. Provisional: pmmp's
-/// BedrockItemUpgradeSchema, which agrees with the identity BDS reports for
+/// Legacy item names of loot tables and mob definitions that stand for one
+/// modern item; matched without regard to case, as item names are.
+/// Provisional: pmmp's BedrockItemUpgradeSchema, which agrees with the identity BDS reports for
 /// its own `muttonRaw` furnace recipe input.
-pub const LEGACY_ITEM_NAMES: [(&str, &str); 2] = [
+pub const LEGACY_ITEM_NAMES: [(&str, &str); 3] = [
+    // The pig's `item_controllable` and `boostable`.
+    ("minecraft:carrotOnAStick", "minecraft:carrot_on_a_stick"),
     ("minecraft:muttonRaw", "minecraft:mutton"),
     // `entities/wither_boss` (measured: `/loot … loot "entities/wither_boss"`
     // drops a nether star).
@@ -940,9 +942,8 @@ pub const CLIMB_SPEED: f64 = 0.2;
 // --- Filters -----------------------------------------------------------------------
 
 /// `is_snow_covered` holds in a biome colder than this; provisional: the
-/// published Bedrock snowfall temperature (0.15), unmeasured because the
-/// only vanilla use (the spider's jockey events) has no observable effect
-/// until riding exists.
+/// published Bedrock snowfall temperature (0.15); its only vanilla use is
+/// the rider of a spider jockey (a stray where snow falls).
 pub const SNOW_TEMPERATURE: f32 = 0.15;
 
 // --- Leaping (`behavior.leap_at_target`, `mob::ai::leap`) --------------------------

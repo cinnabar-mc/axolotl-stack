@@ -28,6 +28,7 @@ use crate::entity::definition::flags::ActorFlags;
 use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::definition::properties::{ActorProperties, PropertyError, PropertyValue};
 use crate::entity::definition::{DefinitionState, GroupChange, queue_group_change};
+use crate::entity::riding;
 use crate::entity::systems::BlockSource;
 use crate::world::ecs::{ChunkData, ChunkManager, world_to_chunk_coords, world_to_local_coords};
 
@@ -234,9 +235,8 @@ impl MobFacts<'_> {
 
     /// `is_snow_covered`: snow falls on the biome at the feet (its temperature
     /// is below [`SNOW_TEMPERATURE`](super::constants::SNOW_TEMPERATURE)).
-    /// Provisional and unobservable for now: only the spider's jockey events
-    /// test it, and each of their branches adds the same groups but for the
-    /// rider, which riding (not implemented) would spawn.
+    /// Provisional: only the spider's jockey events test it, where it picks
+    /// a stray as the rider.
     fn snow_covered(&self, entity: Entity) -> Option<bool> {
         let climate = self.biome(entity)?.climate.as_ref()?;
         Some(climate.temperature < super::constants::SNOW_TEMPERATURE)
@@ -333,8 +333,13 @@ impl FilterContext for MobFacts<'_> {
             BuiltinTest::InWater => Fact::Bool(self.in_liquid(entity, false)?),
             BuiltinTest::IsUnderwater => Fact::Bool(self.under_water(entity)?),
             BuiltinTest::InContactWithWater => Fact::Bool(self.touches_water(entity)?),
-            // Riding is not implemented: no actor ever has a vehicle.
-            BuiltinTest::IsVehicleFamily => Fact::Matches(false),
+            BuiltinTest::IsVehicleFamily => {
+                let want = test.value.as_str()?;
+                Fact::Matches(
+                    riding::mount_of(self.world, entity)
+                        .is_some_and(|mount| is_family(self.world, mount, want)),
+                )
+            }
             BuiltinTest::IsBaby => Fact::Bool(
                 self.world
                     .get::<ActorFlags>(entity)
@@ -359,10 +364,10 @@ impl FilterContext for MobFacts<'_> {
                 PropertyValue::Int(value) => Fact::Number(f64::from(value)),
                 _ => return None,
             },
-            // Riding is not implemented: no actor ever has a rider.
-            BuiltinTest::RiderCount => Fact::Number(0.0),
-            // Riding is not implemented: no mob rides anything.
-            BuiltinTest::IsRiding => Fact::Bool(false),
+            BuiltinTest::RiderCount => {
+                Fact::Number(riding::riders_of(self.world, entity).len() as f64)
+            }
+            BuiltinTest::IsRiding => Fact::Bool(riding::mount_of(self.world, entity).is_some()),
             BuiltinTest::HasComponent => {
                 let component = ActorComponent::from_name(test.value.as_str()?)?;
                 Fact::Matches(

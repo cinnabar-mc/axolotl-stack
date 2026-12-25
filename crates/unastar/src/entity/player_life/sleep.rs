@@ -483,7 +483,7 @@ fn lie_down(world: &mut World, player: Entity, bed: Bed) {
 
 /// `player` no longer sprints, sneaks, swims or glides; plugins hear of the
 /// sprint and the sneak that ended.
-fn stop_moving(world: &mut World, player: Entity) {
+pub(crate) fn stop_moving(world: &mut World, player: Entity) {
     let Some(before) = world.get_mut::<PlayerState>(player).map(|mut state| {
         let before = *state;
         *state = PlayerState {
@@ -731,6 +731,11 @@ pub fn tick_sleepers(world: &mut World) {
 fn wake_sleepers(world: &mut World) {
     let queued = std::mem::take(&mut world.get_resource_or_init::<WakeQueue>().0);
     for (player, cause) in queued {
+        if cause == WakeCause::Moved {
+            // A plugin's teleport ends a ride too.
+            use crate::entity::riding::{Leave, dismount};
+            dismount(world, player, Leave::Moved);
+        }
         wake(world, player, cause);
     }
     let mut sleepers = world.query::<(Entity, &Sleeping)>();

@@ -125,8 +125,9 @@ fn drop_loot(world: &mut World, mob: Entity) {
             .get::<ActorFlags>(mob)
             .is_some_and(|flags| flags.get(actor_flags::BABY).unwrap_or(false)),
         mark_variant: crate::entity::mob::components::variant::mark_variant_of(world, mob),
-        // Riding is not implemented: no mob has a vehicle.
-        vehicle: None,
+        vehicle: crate::entity::riding::mount_of(world, mob)
+            .and_then(|mount| world.get::<MobKind>(mount))
+            .map(|kind| kind.0.actor_type),
         killer: killer_type(world, mob),
         level: LootLevel::of(world),
         items: world

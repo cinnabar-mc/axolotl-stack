@@ -126,6 +126,15 @@ pub fn interact_text_packet(
     text: InteractText,
     tick: jolyne::valentine::types::PlayerInputTick,
 ) -> SetActorDataPacket {
+    interact_text_update(runtime_id, text.text(), tick)
+}
+
+/// [`interact_text_packet`] for any text (a mount's, `entity::riding`).
+pub fn interact_text_update(
+    runtime_id: RuntimeEntityId,
+    text: &str,
+    tick: jolyne::valentine::types::PlayerInputTick,
+) -> SetActorDataPacket {
     SetActorDataPacket {
         target_runtime_id: ActorRuntimeId {
             actor_runtime_id: runtime_id.0 as u64,
@@ -135,7 +144,7 @@ pub fn interact_text_packet(
                 id: actor_data_ids::INTERACT_TEXT,
                 payload: DataItemEntryPayload::DataItemStringPayload(DataItemStringPayload {
                     type_: EnumsDataItemType::String,
-                    value: text.text().into(),
+                    value: text.into(),
                 }),
             }],
         },

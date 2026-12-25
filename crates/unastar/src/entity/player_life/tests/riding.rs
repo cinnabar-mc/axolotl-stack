@@ -1,0 +1,485 @@
+//! Players on mobs, from the client's packets to what every client is told.
+
+use jolyne::valentine::types::{
+    ActorLink, DataItemEntryPayload, EnumsActorLinkType as Link,
+    EnumsInteractPacketPayloadAction as Interact,
+    EnumsItemUseOnActorInventoryTransactionActionType as Use,
+    EnumsPlayerAuthInputPacketPayloadInputData as Flag, InventoryTransactionPacketTransaction,
+    ItemUseOnActorInventoryTransaction, SynchedActorDataCopyableDataList, Vec2,
+};
+use jolyne::valentine::{
+    InteractPacket, InventoryTransactionPacket, actor_data_i_ds as ids, actor_flags,
+};
+
+use super::*;
+use crate::entity::components::{MainInventory, PlayerState, RuntimeId};
+use crate::entity::definition::apply_pending_definitions;
+use crate::entity::mob::components::{RandomLookAroundGoal, RandomStrollGoal};
+use crate::entity::mob::events::fire_event;
+use crate::entity::mob::{MobKind, spawn_mob_as};
+use crate::entity::riding::{mount_of, riders_of};
+use crate::server::game::world_stack;
+
+/// Where the pig stands: two blocks from the player, inside its reach.
+const PIG: DVec3 = DVec3::new(HOME.x - 2.0, GROUND, HOME.z);
+/// A saddled pig's seat above its feet (its vanilla definition).
+const SEAT: f64 = 0.63;
+
+fn adult_pig(h: &mut Harness, feet: DVec3) -> Entity {
+    let reference = "minecraft:pig<minecraft:spawn_adult>".parse().unwrap();
+    let world = h.world();
+    let pig = spawn_mob_as(world, &reference, feet, 0.0, SpawnCause::Spawned).unwrap();
+    // It stays where it is unless it is steered.
+    world
+        .entity_mut(pig)
+        .remove::<(RandomStrollGoal, RandomLookAroundGoal)>();
+    pig
+}
+
+fn saddled_pig(h: &mut Harness, feet: DVec3) -> Entity {
+    let pig = adult_pig(h, feet);
+    let world = h.world();
+    let saddle = world
+        .get::<MobKind>(pig)
+        .unwrap()
+        .0
+        .events
+        .event("minecraft:on_saddled")
+        .unwrap();
+    fire_event(world, pig, &saddle, None).unwrap();
+    apply_pending_definitions(world);
+    h.ticks(2);
+    h.drain();
+    pig
+}
+
+fn id(h: &mut Harness, mob: Entity) -> i64 {
+    h.world().get::<RuntimeId>(mob).unwrap().0
+}
+
+fn feet_of(h: &mut Harness, mob: Entity) -> DVec3 {
+    h.world().get::<Position>(mob).unwrap().0
+}
+
+/// The player uses `mob` with whatever it holds.
+fn use_on(h: &mut Harness, mob: Entity) {
+    let runtime_id = ActorRuntimeId {
+        actor_runtime_id: id(h, mob) as u64,
+    };
+    h.route(InventoryTransactionPacket {
+        transaction: InventoryTransactionPacketTransaction::ItemUseOnActorInventoryTransaction(
+            ItemUseOnActorInventoryTransaction {
+                runtime_id,
+                action_type: Use::Interact,
+                ..Default::default()
+            },
+        ),
+        ..Default::default()
+    });
+    h.tick();
+}
+
+fn mounted(h: &mut Harness, mob: Entity) {
+    use_on(h, mob);
+    let player = h.player;
+    assert_eq!(mount_of(h.world(), player), Some(mob), "mounted");
+}
+
+fn interact(h: &mut Harness, action: Interact, target: u64) {
+    h.route(InteractPacket {
+        action,
+        target_runtime_id: ActorRuntimeId {
+            actor_runtime_id: target,
+        },
+        position: None,
+    });
+}
+
+/// One input reporting the player's feet at `at`, looking along `yaw`.
+fn input(at: DVec3, yaw: f32, flags: &[Flag]) -> PlayerAuthInputPacket {
+    let eye = reported(at).as_vec3();
+    PlayerAuthInputPacket {
+        position: Vec3 {
+            x: eye.x,
+            y: eye.y,
+            z: eye.z,
+        },
+        player_rotation: Vec2 { x: 0.0, y: yaw },
+        player_head_rotation: yaw,
+        input_data: flags.to_vec(),
+        ..Default::default()
+    }
+}
+
+fn sent(joined: &mut Joined) -> Vec<McpePacketData> {
+    std::iter::from_fn(|| joined.rx.try_recv().ok().map(|packet| packet.data)).collect()
+}
+
+type Told = (i64, i64, Link, bool);
+
+fn told(link: &ActorLink) -> Told {
+    (
+        link.target_a.actor_unique_id,
+        link.target_b.actor_unique_id,
+        link.type_,
+        link.passenger_initiated,
+    )
+}
+
+/// Every `SetActorLink`, in order.
+fn links(packets: &[McpePacketData]) -> Vec<Told> {
+    packets
+        .iter()
+        .filter_map(|packet| match packet {
+            McpePacketData::SetActorLinkPacket(packet) => Some(told(&packet.link)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The last value `SetActorData` packets gave `key` of the player.
+fn player_data(packets: &[McpePacketData], key: u32) -> Option<DataItemEntryPayload> {
+    let value = |data: &SynchedActorDataCopyableDataList| {
+        data.data
+            .iter()
+            .find(|entry| entry.id == key)
+            .map(|entry| entry.payload.clone())
+    };
+    packets
+        .iter()
+        .filter_map(|packet| match packet {
+            McpePacketData::SetActorDataPacket(packet)
+                if packet.target_runtime_id.actor_runtime_id == SESSION =>
+            {
+                value(&packet.actor_data)
+            }
+            _ => None,
+        })
+        .last()
+}
+
+fn shows_riding(packets: &[McpePacketData]) -> Option<bool> {
+    match player_data(packets, ids::RESERVED_0)? {
+        DataItemEntryPayload::DataItemInt64Payload(flags) => {
+            Some(flags.value & (1 << actor_flags::RIDING) != 0)
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+/// The player sits on `pig`: its feet 0.4 below the seat.
+fn assert_seated(h: &mut Harness, pig: Entity) {
+    let seat = feet_of(h, pig) + DVec3::Y * (SEAT - 0.4);
+    let feet = h.feet();
+    assert!(feet.distance(seat) < 1e-6, "{feet} is not on {seat}");
+}
+
+/// The player stands on the ground beside where `pig` was, not in it.
+fn assert_beside(h: &mut Harness, pig: DVec3) {
+    let feet = h.feet();
+    assert!(
+        (feet.y - GROUND).abs() < 1e-6,
+        "{feet} is not on the ground"
+    );
+    let across = (feet - pig).with_y(0.0).abs().max_element();
+    assert!((0.75..1.0).contains(&across), "{feet} beside {pig}");
+}
+
+#[test]
+fn using_a_saddled_pig_seats_the_player_for_every_viewer() {
+    let mut h = harness(Difficulty::Peaceful);
+    let mut alex = join(&mut h.server, VIEWER, "Alex", HOME + DVec3::Z * 3.0, None);
+    let pig = saddled_pig(&mut h, PIG);
+    let pig_id = id(&mut h, pig);
+    sent(&mut alex);
+
+    mounted(&mut h, pig);
+    assert_seated(&mut h, pig);
+    let steve = SESSION as i64;
+    let ride = (pig_id, steve, Link::Riding, true);
+    let own = h.drain();
+    let seen = sent(&mut alex);
+    for packets in [&own, &seen] {
+        assert_eq!(links(packets), [ride]);
+        assert_eq!(shows_riding(packets), Some(true));
+        let Some(DataItemEntryPayload::DataItemVec3Payload(seat)) =
+            player_data(packets, ids::RESERVED_056)
+        else {
+            panic!("no seat");
+        };
+        // The client places the player's eyes: 1.62001 above its feet.
+        assert!((seat.value.y - 1.85001).abs() < 1e-5, "{seat:?}");
+    }
+
+    // The link is sent once; relayed inputs name the mount.
+    h.route(input(HOME, 0.0, &[]));
+    h.tick();
+    let seen = sent(&mut alex);
+    assert!(links(&seen).is_empty());
+    let relayed = seen.iter().find_map(|packet| match packet {
+        McpePacketData::MovePlayerPacket(moved) => Some(moved.riding_runtime_id.actor_runtime_id),
+        _ => None,
+    });
+    assert_eq!(relayed, Some(pig_id as u64));
+
+    // Someone who arrives later learns it with the actors and by one link.
+    let mut sam = join(
+        &mut h.server,
+        VIEWER + 1,
+        "Sam",
+        HOME + DVec3::Z * 5.0,
+        None,
+    );
+    h.ticks(3);
+    let seen = sent(&mut sam);
+    let steve_added = seen.iter().find_map(|packet| match packet {
+        McpePacketData::AddPlayerPacket(add)
+            if add.target_runtime_id.actor_runtime_id == SESSION =>
+        {
+            Some(add.actor_links.iter().map(told).collect::<Vec<_>>())
+        }
+        _ => None,
+    });
+    let pig_added = seen.iter().find_map(|packet| match packet {
+        McpePacketData::AddActorPacket(add) if add.target_actor_id.actor_unique_id == pig_id => {
+            Some(add.actor_links.iter().map(told).collect::<Vec<_>>())
+        }
+        _ => None,
+    });
+    let known = Some(vec![(pig_id, steve, Link::Riding, false)]);
+    assert_eq!((steve_added, pig_added), (known.clone(), known));
+    assert_eq!(links(&seen), [ride]);
+}
+
+#[test]
+fn a_rider_gets_off_beside_its_mount_by_sneaking_or_by_asking() {
+    let mut h = harness(Difficulty::Peaceful);
+    let mut alex = join(&mut h.server, VIEWER, "Alex", HOME + DVec3::Z * 3.0, None);
+    let pig = saddled_pig(&mut h, PIG);
+    let off = (id(&mut h, pig), SESSION as i64, Link::None, true);
+    for sneak in [true, false] {
+        mounted(&mut h, pig);
+        h.drain();
+        sent(&mut alex);
+        if sneak {
+            h.route(input(HOME, 0.0, &[Flag::Startsneaking, Flag::Sneaking]));
+        } else {
+            // Naming another actor gets nobody else off.
+            interact(&mut h, Interact::Stopriding, VIEWER);
+        }
+        h.tick();
+        let player = h.player;
+        assert_eq!(mount_of(h.world(), player), None);
+        assert!(riders_of(h.world(), pig).is_empty());
+        assert_beside(&mut h, PIG);
+        let own = h.drain();
+        assert_eq!(links(&own), [off]);
+        assert_eq!(links(&sent(&mut alex)), [off]);
+        assert_eq!(shows_riding(&own), Some(false));
+        let at = h.feet();
+        h.route(input(at, 0.0, &[Flag::Stopsneaking]));
+        h.tick();
+    }
+}
+
+/// A rider reports any position, flight and jumps it likes: the server moves
+/// the pig at the pig's own speed, along the view, and the player with it.
+#[test]
+fn a_lying_client_moves_neither_its_mount_nor_itself() {
+    let mut h = harness(Difficulty::Peaceful);
+    h.set_mode(GameMode::Creative);
+    let pig = saddled_pig(&mut h, PIG);
+    let carrot = world_stack(h.world(), "minecraft:carrot_on_a_stick", 1).unwrap();
+    let player = h.player;
+    h.world()
+        .get_mut::<MainInventory>(player)
+        .unwrap()
+        .0
+        .set_item(0, carrot)
+        .unwrap();
+    mounted(&mut h, pig);
+    h.drain();
+    let lies = [
+        Flag::Startflying,
+        Flag::Startjumping,
+        Flag::Jumping,
+        Flag::Startsprinting,
+        Flag::Startgliding,
+        Flag::Startswimming,
+        Flag::Isinclientpredictedvehicle,
+    ];
+    // Steady speed on normal ground at movement 0.25: the push
+    // 0.25 × 0.25 × 0.98 over the friction loss 1 - 0.546.
+    let fastest = 0.25 * 0.25 * 0.98 / (1.0 - 0.546) + 1e-6;
+    for _ in 0..60 {
+        let before = feet_of(&mut h, pig);
+        let far = before + DVec3::new(40.0, 30.0, 40.0);
+        h.route(input(far, 0.0, &lies));
+        h.tick();
+        let moved = feet_of(&mut h, pig) - before;
+        assert!(moved.with_y(0.0).length() <= fastest, "{moved}");
+        assert!(moved.y.abs() < 1e-6, "{moved}");
+        assert_seated(&mut h, pig);
+    }
+    let travelled = feet_of(&mut h, pig) - PIG;
+    assert!(travelled.z > 5.0, "the pig follows the view: {travelled}");
+    assert!(travelled.x.abs() < 0.1, "{travelled}");
+    let state = *h.world().get::<PlayerState>(player).unwrap();
+    assert_eq!(state, PlayerState::default());
+    let corrected = h
+        .drain()
+        .iter()
+        .any(|p| matches!(p, McpePacketData::CorrectPlayerMovePredictionPacket(_)));
+    assert!(!corrected, "a seat is not judged");
+}
+
+#[test]
+fn a_teleport_ends_the_ride_where_it_leads() {
+    use crate::command::exec::move_entity;
+    use crate::ecs::events::{ActionQueue, PluginAction};
+    use crate::server::game::item_use::{TeleportCause, teleport};
+    let mut h = harness(Difficulty::Peaceful);
+    let pig = saddled_pig(&mut h, PIG);
+    let there = HOME + DVec3::new(5.0, 0.0, 5.0);
+    let ways: [fn(&mut World, Entity, DVec3); 3] = [
+        |world, player, to| move_entity(world, player, to, 0.0, 0.0),
+        |world, player, to| teleport(world, player, to, TeleportCause::ChorusFruit),
+        |world, entity, to| {
+            let eye = eyes(to);
+            world
+                .resource_mut::<ActionQueue>()
+                .push(PluginAction::Teleport {
+                    entity,
+                    position: (eye.x, eye.y, eye.z),
+                });
+        },
+    ];
+    for (way, teleport) in ways.into_iter().enumerate() {
+        h.put(HOME);
+        mounted(&mut h, pig);
+        let player = h.player;
+        teleport(h.world(), player, there);
+        h.ticks(2);
+        assert_eq!(mount_of(h.world(), player), None, "way {way}");
+        assert!(h.feet().distance(there) < 1e-6, "way {way}");
+    }
+}
+
+#[test]
+fn a_rider_stands_up_when_its_mount_dies_or_is_gone() {
+    let ends: [fn(&mut World, Entity); 2] = [
+        |world, pig| world.get_mut::<Health>(pig).unwrap().current = 0.0,
+        |world, pig| {
+            world.despawn(pig);
+        },
+    ];
+    for end in ends {
+        let mut h = harness(Difficulty::Peaceful);
+        let pig = saddled_pig(&mut h, PIG);
+        let off = (id(&mut h, pig), SESSION as i64, Link::None, false);
+        mounted(&mut h, pig);
+        h.drain();
+        end(h.world(), pig);
+        h.tick();
+        let player = h.player;
+        assert_eq!(mount_of(h.world(), player), None);
+        assert_beside(&mut h, PIG);
+        assert_eq!(links(&h.drain()), [off]);
+    }
+}
+
+#[test]
+fn a_rider_that_dies_or_spectates_rides_no_more() {
+    let mut h = harness(Difficulty::Peaceful);
+    let pig = saddled_pig(&mut h, PIG);
+    let player = h.player;
+    mounted(&mut h, pig);
+    h.set_mode(GameMode::Spectator);
+    h.tick();
+    assert!(riders_of(h.world(), pig).is_empty());
+    h.set_mode(GameMode::Survival);
+    h.put(HOME);
+    mounted(&mut h, pig);
+    assert!(crate::entity::player_life::kill_player(h.world(), player));
+    h.tick();
+    assert_eq!(mount_of(h.world(), player), None);
+    assert!(riders_of(h.world(), pig).is_empty());
+}
+
+#[test]
+fn a_player_leaving_on_a_pig_is_saved_beside_it() {
+    let mut h = harness(Difficulty::Peaceful);
+    let pig = saddled_pig(&mut h, PIG);
+    mounted(&mut h, pig);
+    let player = h.player;
+    let (_, record) = crate::server::game::player_record(h.world(), player).unwrap();
+    let feet = DVec3::from_array(record.position) - DVec3::Y * PLAYER_EYE_HEIGHT;
+    assert!((feet.y - GROUND).abs() < 1e-6, "{feet}");
+    assert!((feet - PIG).length() > 0.75, "{feet}");
+    h.server.despawn_player(SESSION);
+    h.tick();
+    assert!(riders_of(h.world(), pig).is_empty());
+}
+
+/// A click mounts only what the server says it may.
+#[test]
+fn clicks_the_server_refuses_mount_nothing() {
+    let mut h = harness(Difficulty::Peaceful);
+    let player = h.player;
+    let pig = saddled_pig(&mut h, PIG);
+    let far = HOME + DVec3::Z * 9.0;
+    h.put(far);
+    use_on(&mut h, pig);
+    assert_eq!(mount_of(h.world(), player), None, "out of reach");
+    h.put(HOME);
+    h.route(input(HOME, 0.0, &[Flag::Startsneaking, Flag::Sneaking]));
+    use_on(&mut h, pig);
+    assert_eq!(mount_of(h.world(), player), None, "sneaking");
+    h.route(input(HOME, 0.0, &[Flag::Stopsneaking]));
+    h.set_mode(GameMode::Spectator);
+    use_on(&mut h, pig);
+    assert_eq!(mount_of(h.world(), player), None, "spectating");
+    h.set_mode(GameMode::Survival);
+    let wild = adult_pig(&mut h, HOME + DVec3::X * 2.0);
+    use_on(&mut h, wild);
+    assert_eq!(mount_of(h.world(), player), None, "no saddle");
+    let alex = join(&mut h.server, VIEWER, "Alex", HOME + DVec3::Z, None);
+    crate::entity::riding::mount(
+        h.world(),
+        alex.entity,
+        pig,
+        crate::entity::riding::Boarding::Placed,
+    )
+    .unwrap();
+    use_on(&mut h, pig);
+    assert_eq!(riders_of(h.world(), pig), [alex.entity], "taken");
+}
+
+#[test]
+fn the_ride_button_shows_while_the_player_looks_at_a_mount_in_reach() {
+    let mut h = harness(Difficulty::Peaceful);
+    let pig = saddled_pig(&mut h, PIG);
+    let pig_id = id(&mut h, pig) as u64;
+    let text = |h: &mut Harness| match player_data(&h.drain(), ids::INTERACT_TEXT) {
+        Some(DataItemEntryPayload::DataItemStringPayload(text)) => Some(text.value.to_string()),
+        None => None,
+        other => panic!("{other:?}"),
+    };
+    // However often a client says it, once a tick counts.
+    for _ in 0..100 {
+        interact(&mut h, Interact::Interactupdate, pig_id);
+    }
+    h.tick();
+    assert_eq!(text(&mut h).as_deref(), Some("action.interact.ride.horse"));
+    h.tick();
+    assert_eq!(text(&mut h), None, "sent once");
+    h.put(HOME + DVec3::Z * 9.0);
+    h.tick();
+    assert_eq!(text(&mut h).as_deref(), Some(""), "out of reach");
+    h.put(HOME);
+    h.tick();
+    assert_eq!(text(&mut h).as_deref(), Some("action.interact.ride.horse"));
+    interact(&mut h, Interact::Interactupdate, 0);
+    h.tick();
+    assert_eq!(text(&mut h).as_deref(), Some(""), "looking away");
+}

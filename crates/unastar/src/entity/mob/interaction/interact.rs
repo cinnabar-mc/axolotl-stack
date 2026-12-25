@@ -8,7 +8,8 @@
 //! items on a baby (feed, pause, resume), `minecraft:breedable` items on an
 //! adult (love mode), then the `minecraft:interact` rows. The first that
 //! applies uses the held item (one is consumed outside creative) and makes
-//! the mob [`Persistent`]. [`use_spawn_egg_on_block`] is the block-face
+//! the mob [`Persistent`]; when none does, or with an empty hand, the player
+//! mounts the mob if it can (`entity::riding::requests`). [`use_spawn_egg_on_block`] is the block-face
 //! spawn egg path.
 
 use bevy_ecs::prelude::*;
@@ -65,6 +66,7 @@ pub fn player_interact(
         return;
     }
     let Some(held) = held_item(world, player).cloned() else {
+        crate::entity::riding::requests::use_on(world, player, target);
         return;
     };
     let used = apply_dye(world, player, target, &held)
@@ -74,6 +76,8 @@ pub fn player_interact(
         || authored_interaction(world, player, target);
     if used {
         world.entity_mut(target).insert(Persistent);
+    } else {
+        crate::entity::riding::requests::use_on(world, player, target);
     }
 }
 

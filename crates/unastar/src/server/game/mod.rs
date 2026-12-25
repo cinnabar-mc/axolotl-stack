@@ -189,6 +189,7 @@ pub(crate) fn player_record(world: &World, entity: Entity) -> Option<(uuid::Uuid
         crate::entity::player_life::respawn::respawn_position(world, entity)
     } else {
         crate::entity::player_life::sleep::saved_eye(world, entity)
+            .or_else(|| crate::entity::riding::saved_eye(world, entity))
             .unwrap_or(world.get::<Position>(entity)?.0)
     };
     let rotation = world.get::<Rotation>(entity)?;
@@ -590,6 +591,14 @@ impl GameServer {
                 .in_set(PacketApplySet)
                 .after(movement::apply_movement),
         );
+        // Riders that sneak or ask to leave get off after this tick's input,
+        // before anyone uses a mob.
+        ecs.schedule_mut().add_systems(
+            crate::entity::riding::requests::apply_requests
+                .in_set(PacketApplySet)
+                .after(movement::apply_movement)
+                .before(crate::entity::mob::interaction::actions::apply_mob_actions),
+        );
         // Player attacks/interactions with mobs (exclusive), after inventory
         // so the held item reflects this tick's slot changes.
         ecs.schedule_mut().add_systems(
@@ -666,6 +675,17 @@ impl GameServer {
                 .chain()
                 .in_set(PhysicsSet),
         );
+        // Riders loaded with their mount sit down before anything moves, and
+        // every rider follows its mount's move.
+        ecs.schedule_mut().add_systems((
+            crate::entity::riding::persist::seat_restored_riders
+                .in_set(PhysicsSet)
+                .before(crate::entity::mob::life::sensors::tick_target_nearby_sensors),
+            crate::entity::riding::seat_riders
+                .in_set(PhysicsSet)
+                .after(tick_physics)
+                .before(crate::entity::projectile::tick_projectiles),
+        ));
         // Wall climbers show whether their move climbed.
         ecs.schedule_mut().add_systems(
             crate::entity::mob::ai::sync_wall_climbing
@@ -866,6 +886,7 @@ impl GameServer {
                 crate::entity::player_life::actor_data::sync_players,
                 attributes::sync_player_attributes,
                 books::sync_interact_text,
+                crate::entity::riding::requests::sync_ride_text,
                 // After the attributes were sent: what a player's effect
                 // step changes reaches it the next tick, as BDS sends it.
                 crate::entity::effects::tick_player_effects,
@@ -929,6 +950,20 @@ impl GameServer {
                 .in_set(EntityLogicSet)
                 .after(crate::entity::mob::life::despawn::despawn_mobs_by_filters),
         );
+        // Riders of this tick's spawns, then the rides that a death, a
+        // despawn or a game mode ended.
+        ecs.schedule_mut().add_systems(
+            (
+                crate::entity::riding::jockeys::spawn_riders,
+                crate::entity::riding::end_rides,
+            )
+                .chain()
+                .in_set(EntityLogicSet)
+                .after(crate::entity::spawning::natural_spawning)
+                .after(crate::entity::xp_orb::tick_xp_orbs)
+                .after(crate::entity::player_life::breath::breathe)
+                .after(plugins::process_plugin_actions),
+        );
         // Sleepers: leaving beds, beds gone, the night skip (exclusive: edits
         // chunks), after the clock and this tick's block changes.
         ecs.schedule_mut().add_systems(
@@ -955,6 +990,7 @@ impl GameServer {
                 crate::entity::mob::net::sound::flush_synced_sounds,
                 crate::entity::mob::derive::sync_mob_health,
                 crate::entity::mob::net::network::sync_mob_viewers,
+                crate::entity::riding::links::sync_links,
             )
                 .chain()
                 .in_set(NetworkSendSet),
@@ -1485,7 +1521,12 @@ impl GameServer {
             .resource::<roster::OnlineRoster>()
             .leave(session_id);
         if let Some(entity) = entity {
-            // A sleeper leaving frees its bed.
+            // A rider leaving gets off, a sleeper leaving frees its bed.
+            crate::entity::riding::dismount(
+                self.ecs.world_mut(),
+                entity,
+                crate::entity::riding::Leave::Unseated,
+            );
             crate::entity::player_life::sleep::wake(
                 self.ecs.world_mut(),
                 entity,

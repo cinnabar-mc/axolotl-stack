@@ -122,7 +122,8 @@ pub fn register_component_kinds(
     // Fire never ignites the actor and fire causes do not hurt it; both
     // read the flag (`mob::combat::{fire, hit}`).
     register_flag::<body::FireImmune, { actor_flags::FIRE_IMMUNE }>(builder)?;
-    // Only acts while riding (not implemented); viewers still see the flag.
+    // A rider's turn is limited by its seat (`entity::riding::seats`); what
+    // the flag adds is not measured. Viewers see it.
     register_flag::<body::RotationLockedToVehicle, { actor_flags::ROTATION_LOCKED_TO_VEHICLE }>(
         builder,
     )?;

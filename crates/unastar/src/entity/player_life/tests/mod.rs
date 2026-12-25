@@ -15,6 +15,7 @@ mod movement;
 mod pvp;
 mod respawn;
 mod respawn_screen;
+mod riding;
 mod rules;
 
 use bevy_ecs::prelude::*;

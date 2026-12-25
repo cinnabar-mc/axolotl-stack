@@ -1,0 +1,170 @@
+//! What a client asks about rides.
+//!
+//! A player mounts by using a mob ([`use_on`], after the mob's own
+//! interactions had their turn), and leaves by sneaking or with `Interact`
+//! leave-vehicle. A client names only itself in both: which mob it rides, and
+//! where it ends up, is the server's. `Interact` mouse-over names the actor
+//! the player looks at; while it could ride that actor, the player's own actor
+//! data carries the mount's `interact_text`, which the client shows on its
+//! ride button.
+
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+
+use bevy_ecs::prelude::*;
+use jolyne::valentine::InteractPacket;
+use jolyne::valentine::types::EnumsInteractPacketPayloadAction as Action;
+
+use super::{Boarding, Leave, Riding, can_ride, dismount, mount, mount_of, place_of};
+use crate::entity::components::{
+    GameMode, PlayerSession, PlayerState, Position, RuntimeEntityId, input_tick_of,
+};
+use crate::entity::mob::components::RideableConfig;
+use crate::entity::mob::constants::MELEE_REACH;
+use crate::entity::mob::interaction::actions::mob_by_runtime_id;
+use crate::registry::collision::Aabb;
+use crate::server::game::books::{InteractText, interact_text_update};
+
+/// This tick's requests: one of each kind a player, however often its client
+/// sent it.
+#[derive(Resource, Debug, Default)]
+pub struct RideRequests {
+    leaving: HashSet<Entity>,
+    /// Runtime ids of what players look at now (0 for nothing).
+    looking: HashMap<Entity, u64>,
+}
+
+/// The actor a player's client says it looks at.
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
+#[component(storage = "SparseSet")]
+pub struct LooksAt(Entity);
+
+/// The ride text the player's client shows.
+#[derive(Component, Debug, Clone, PartialEq, Eq)]
+#[component(storage = "SparseSet")]
+pub struct RideText(Arc<str>);
+
+/// Note what an `Interact` packet asks about rides.
+pub fn queue(world: &mut World, player: Entity, packet: &InteractPacket) {
+    let mut requests = world.get_resource_or_init::<RideRequests>();
+    match packet.action {
+        Action::Stopriding => {
+            requests.leaving.insert(player);
+        }
+        Action::Interactupdate => {
+            requests
+                .looking
+                .insert(player, packet.target_runtime_id.actor_runtime_id);
+        }
+        _ => {}
+    }
+}
+
+/// System (exclusive, after this tick's inputs): players that sneak or ask
+/// to leave get off, and [`LooksAt`] follows the clients.
+pub fn apply_requests(
+    world: &mut World,
+    riders: &mut QueryState<(Entity, &PlayerState), With<Riding>>,
+) {
+    let requests = std::mem::take(&mut *world.get_resource_or_init::<RideRequests>());
+    let sneaking = riders
+        .iter(world)
+        .filter(|(_, state)| state.sneaking)
+        .map(|(player, _)| player);
+    let leaving: Vec<Entity> = requests.leaving.into_iter().chain(sneaking).collect();
+    for player in leaving {
+        dismount(world, player, Leave::Asked);
+    }
+    for (player, runtime_id) in requests.looking {
+        let target = match runtime_id {
+            0 => None,
+            id => mob_by_runtime_id(world, id),
+        };
+        let Ok(mut player) = world.get_entity_mut(player) else {
+            continue;
+        };
+        match target {
+            Some(target) => player.insert(LooksAt(target)),
+            None => player.remove::<LooksAt>(),
+        };
+    }
+}
+
+/// Whether using `target` seats `player` on it.
+fn may_mount(world: &World, player: Entity, target: Entity) -> bool {
+    let Some(config) = world.get::<RideableConfig>(target) else {
+        return false;
+    };
+    let sneaking = world
+        .get::<PlayerState>(player)
+        .is_some_and(|state| state.sneaking);
+    !(sneaking && config.crouching_skip_interact)
+        && mount_of(world, player) != Some(target)
+        && in_reach(world, player, target)
+        && can_ride(world, player, target).is_ok()
+}
+
+/// Whether the player's eyes are as near `target`'s box as a hit needs.
+fn in_reach(world: &World, player: Entity, target: Entity) -> bool {
+    let (Some(eye), Some(place)) = (
+        world.get::<Position>(player).map(|position| position.0),
+        place_of(world, target),
+    ) else {
+        return false;
+    };
+    let aabb = Aabb::from_feet(place.feet, place.width, place.height);
+    eye.distance_squared(eye.clamp(aabb.min, aabb.max)) <= MELEE_REACH * MELEE_REACH
+}
+
+/// `player` uses `target`, and nothing else came of it: it mounts.
+pub fn use_on(world: &mut World, player: Entity, target: Entity) {
+    if world.get::<GameMode>(player).is_some() && may_mount(world, player, target) {
+        let _ = mount(world, player, target, Boarding::Asked);
+    }
+}
+
+/// System (exclusive, after the held item's own text was sent): show each
+/// player the ride text of the mob it looks at, unless its held item has a
+/// text, and take it back when it no longer applies.
+pub fn sync_ride_text(
+    world: &mut World,
+    players: &mut QueryState<
+        (
+            Entity,
+            Option<&LooksAt>,
+            Option<&RideText>,
+            Option<&InteractText>,
+        ),
+        Or<(With<LooksAt>, With<RideText>)>,
+    >,
+    mut changes: Local<Vec<(Entity, Option<Arc<str>>, &'static str)>>,
+) {
+    changes.extend(
+        players
+            .iter(world)
+            .filter_map(|(player, looks, shown, held)| {
+                let held = held.copied().unwrap_or_default().text();
+                let text = looks
+                    .filter(|looks| held.is_empty() && may_mount(world, player, looks.0))
+                    .and_then(|looks| world.get::<RideableConfig>(looks.0))
+                    .map(|config| &config.interact_text)
+                    .filter(|text| !text.is_empty());
+                (text != shown.map(|shown| &shown.0)).then(|| (player, text.cloned(), held))
+            }),
+    );
+    for (player, text, held) in changes.drain(..) {
+        if let (Some(id), Some(session)) = (
+            world.get::<RuntimeEntityId>(player),
+            world.get::<PlayerSession>(player),
+        ) {
+            let shown = text.as_deref().unwrap_or(held);
+            let tick = input_tick_of(world, player);
+            let _ = session.send(interact_text_update(*id, shown, tick).into());
+        }
+        let mut player = world.entity_mut(player);
+        match text {
+            Some(text) => player.insert(RideText(text)),
+            None => player.remove::<RideText>(),
+        };
+    }
+}

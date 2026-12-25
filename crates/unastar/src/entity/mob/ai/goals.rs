@@ -19,12 +19,12 @@ use crate::entity::components::PhysicsBody;
 use crate::entity::goal_selector::{GoalCallbacks, GoalControls, GoalId, GoalKind, GoalSpec};
 use crate::entity::mob::components::{
     AvoidMobTypeGoal, BreedGoal, BreedableConfig, ChargeAttackGoal, EatBlockGoal, EquipItemGoal,
-    FleeSunGoal, FloatGoal, FloatWanderGoal, FollowParentGoal, HopAttackGoal, HopFloatGoal,
-    HopKeepJumpingGoal, HopRandomDirectionGoal, HurtByTargetGoal, LeapAtTargetGoal,
-    LookAtEntityGoal, LookAtPlayerGoal, MeleeAttackGoal, MergeWithStoneGoal,
-    NearestAttackableTargetGoal, PanicGoal, PickupItemsGoal, PlaceBlockGoal, RandomLookAroundGoal,
-    RandomStrollGoal, RangedAttackGoal, SwellGoal, TakeBlockGoal, TemptGoal, WakeUpFriendsGoal,
-    WalkNavigationConfig,
+    FindMountGoal, FleeSunGoal, FloatGoal, FloatWanderGoal, FollowParentGoal, HopAttackGoal,
+    HopFloatGoal, HopKeepJumpingGoal, HopRandomDirectionGoal, HurtByTargetGoal, LeapAtTargetGoal,
+    LookAtEntityGoal, LookAtPlayerGoal, MeleeAttackGoal, MergeWithStoneGoal, MountPathingGoal,
+    NearestAttackableTargetGoal, PanicGoal, PickupItemsGoal, PlaceBlockGoal, PlayerSteeredGoal,
+    RandomLookAroundGoal, RandomStrollGoal, RangedAttackGoal, SwellGoal, TakeBlockGoal, TemptGoal,
+    WakeUpFriendsGoal, WalkNavigationConfig,
 };
 use crate::entity::mob::constants::{
     BREED_CHECK_TICKS, BREED_HEAD_TURN, BREED_MAX_PARTNER_DIST, BREED_SEARCH, BREED_TOUCH_DIST,
@@ -74,10 +74,13 @@ pub enum Goal {
     LeapAtTarget,
     TakeBlock,
     PlaceBlock,
+    MountPathing,
+    FindMount,
+    ControlledByPlayer,
 }
 
 impl Goal {
-    const ALL: [Goal; 30] = [
+    const ALL: [Goal; 33] = [
         Goal::Float,
         Goal::Panic,
         Goal::Breed,
@@ -108,6 +111,9 @@ impl Goal {
         Goal::LeapAtTarget,
         Goal::TakeBlock,
         Goal::PlaceBlock,
+        Goal::MountPathing,
+        Goal::FindMount,
+        Goal::ControlledByPlayer,
     ];
 
     pub fn id(self) -> GoalId {
@@ -144,6 +150,8 @@ impl Goal {
             Goal::FloatWander => GoalControls::NONE,
             Goal::ChargeAttack => GoalControls::MOVE | GoalControls::LOOK,
             Goal::LeapAtTarget => GoalControls::MOVE | GoalControls::JUMP,
+            Goal::MountPathing | Goal::FindMount => GoalControls::MOVE,
+            Goal::ControlledByPlayer => GoalControls::MOVE | GoalControls::LOOK,
         }
     }
 }
@@ -327,6 +335,35 @@ pub fn goal_specs(world: &World, entity: Entity, out: &mut Vec<GoalSpec>) {
             controls: goal.controls,
         });
     }
+    let rides = [
+        (
+            Goal::MountPathing,
+            entity
+                .get::<MountPathingGoal>()
+                .map(|g| (g.priority, g.controls)),
+        ),
+        (
+            Goal::FindMount,
+            entity
+                .get::<FindMountGoal>()
+                .map(|g| (g.priority, g.controls)),
+        ),
+        (
+            Goal::ControlledByPlayer,
+            entity
+                .get::<PlayerSteeredGoal>()
+                .map(|g| (g.priority, g.controls)),
+        ),
+    ];
+    out.extend(rides.into_iter().filter_map(|(goal, authored)| {
+        let (priority, controls) = authored?;
+        Some(GoalSpec {
+            id: goal.id(),
+            kind: GoalKind::Normal,
+            priority,
+            controls,
+        })
+    }));
     if let Some(goal) = entity.get::<SwellGoal>() {
         out.push(GoalSpec {
             id: Goal::Swell.id(),
@@ -413,6 +450,8 @@ pub struct Effects {
     pub charging: Option<bool>,
     /// The leap goal started: the mob's velocity after this tick's travel.
     pub leap: Option<DVec3>,
+    /// The find-mount goal reached this mob: ride it.
+    pub mount: Option<Entity>,
 }
 
 #[derive(Debug, Default)]
@@ -463,6 +502,7 @@ pub struct GoalStates {
     pub(super) hop: super::hop::HopState,
     pub(super) fly: super::fly::FlyState,
     pub(super) charge: super::vex::ChargeState,
+    pub(super) mount: super::mount::MountState,
     /// Ticks the swell goal has run.
     swell_ticks: u32,
 }
@@ -513,8 +553,25 @@ impl<'a> GoalContext<'a> {
         self.policy.can_swim && self.body.liquid == Some(LiquidKind::Water)
     }
 
-    /// Search a path to `goal` into the staging buffer.
+    /// Stage the straight line to `point` as a path.
+    fn stage_straight(&mut self, point: DVec3) {
+        let waypoint = |feet| WalkWaypoint {
+            feet,
+            movement: WalkMovement::Walk,
+            lift_height: 0.0,
+        };
+        let staging = &mut self.states.staging.waypoints;
+        staging.clear();
+        staging.extend([waypoint(self.body.feet), waypoint(point)]);
+    }
+
+    /// Search a path to `goal` into the staging buffer. A rider's mount does
+    /// the walking, so its goals only get the direction.
     pub(super) fn path_to(&mut self, goal: DVec3) -> bool {
+        if crate::entity::riding::mount_of(self.world, self.entity).is_some() {
+            self.stage_straight(goal);
+            return true;
+        }
         if self.swimming() {
             return super::path::find_swim(
                 self.world,
@@ -555,7 +612,8 @@ impl<'a> GoalContext<'a> {
     /// [`Self::path_toward`] for a chase: a wall climber with no walk path
     /// heads straight for `point` instead and climbs what stands in the way
     /// (BDS 1.26.51: a spider walks straight at a player on a 3-tall block
-    /// and climbs it; decision 0061). Only the melee chase uses it.
+    /// and climbs it; decision 0061). The melee chase and a mount taking its
+    /// rider to a target use it.
     pub(super) fn chase_path_toward(&mut self, point: DVec3) -> bool {
         if self.path_toward(point) {
             return true;
@@ -563,14 +621,7 @@ impl<'a> GoalContext<'a> {
         if !self.physics.wall_climber {
             return false;
         }
-        let waypoint = |feet| WalkWaypoint {
-            feet,
-            movement: WalkMovement::Walk,
-            lift_height: 0.0,
-        };
-        let staging = &mut self.states.staging.waypoints;
-        staging.clear();
-        staging.extend([waypoint(self.body.feet), waypoint(point)]);
+        self.stage_straight(point);
         true
     }
 
@@ -824,6 +875,11 @@ impl GoalCallbacks for GoalContext<'_> {
                 let Some(goal) = self.config::<TemptGoal>() else {
                     return false;
                 };
+                if !goal.can_tempt_while_ridden
+                    && !crate::entity::riding::riders_of(self.world, self.entity).is_empty()
+                {
+                    return false;
+                }
                 if self.states.tempt.cooldown > 0 {
                     self.states.tempt.cooldown -= 1;
                     return false;
@@ -951,6 +1007,9 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::LeapAtTarget => self.leap_can_start(),
             Goal::TakeBlock => self.take_can_start(),
             Goal::PlaceBlock => self.place_can_start(),
+            Goal::MountPathing => self.mount_pathing_can_start(),
+            Goal::FindMount => self.find_mount_can_start(),
+            Goal::ControlledByPlayer => self.steered_can_start(),
         }
     }
 
@@ -971,6 +1030,9 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::LeapAtTarget => !self.body.on_ground,
             // Taking and placing are done the tick they start.
             Goal::TakeBlock | Goal::PlaceBlock => false,
+            Goal::MountPathing => self.mount_pathing_can_continue(),
+            Goal::FindMount => self.find_mount_can_continue(),
+            Goal::ControlledByPlayer => self.steered_can_start(),
             Goal::Tempt => {
                 let Some(goal) = self.config::<TemptGoal>() else {
                     return false;
@@ -1120,16 +1182,21 @@ impl GoalCallbacks for GoalContext<'_> {
                 self.states.swell_ticks = 0;
             }
             Goal::LeapAtTarget => self.leap_start(),
-            Goal::TakeBlock | Goal::PlaceBlock => {}
+            Goal::TakeBlock | Goal::PlaceBlock | Goal::ControlledByPlayer => {}
+            Goal::MountPathing => self.mount_pathing_start(),
+            Goal::FindMount => self.find_mount_start(),
         }
     }
 
     fn stop(&mut self, id: GoalId) {
         match Goal::from_id(id) {
             Goal::Float => {}
-            Goal::Panic | Goal::RandomStroll | Goal::FleeSun | Goal::MergeWithStone => {
-                self.nav.stop(self.movement)
-            }
+            Goal::Panic
+            | Goal::RandomStroll
+            | Goal::FleeSun
+            | Goal::MergeWithStone
+            | Goal::MountPathing => self.nav.stop(self.movement),
+            Goal::FindMount => self.find_mount_stop(),
             Goal::WakeUpFriends
             | Goal::Swell
             | Goal::HopFloat
@@ -1138,7 +1205,8 @@ impl GoalCallbacks for GoalContext<'_> {
             | Goal::HopKeepJumping
             | Goal::LeapAtTarget
             | Goal::TakeBlock
-            | Goal::PlaceBlock => {}
+            | Goal::PlaceBlock
+            | Goal::ControlledByPlayer => {}
             Goal::FloatWander => self.float_wander_stop(),
             Goal::ChargeAttack => self.charge_stop(),
             Goal::FollowParent => {
@@ -1201,6 +1269,9 @@ impl GoalCallbacks for GoalContext<'_> {
             | Goal::LeapAtTarget
             | Goal::TakeBlock
             | Goal::PlaceBlock => {}
+            Goal::MountPathing => self.mount_pathing_tick(),
+            Goal::FindMount => self.find_mount_tick(),
+            Goal::ControlledByPlayer => self.steered_tick(),
             Goal::WakeUpFriends => self.wake_tick(),
             Goal::Swell => {
                 self.nav.stop(self.movement);

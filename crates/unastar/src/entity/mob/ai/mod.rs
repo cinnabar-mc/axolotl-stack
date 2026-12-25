@@ -21,6 +21,7 @@ mod goals;
 pub mod hop;
 mod leap;
 mod melee;
+mod mount;
 mod nearby;
 mod path;
 mod pickup;
@@ -71,6 +72,7 @@ use crate::entity::definition::flags::ActorFlags;
 use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::goal_selector::{GoalSelector, GoalSpec};
 use crate::entity::item_drop::PLAYER_EYE_HEIGHT;
+use crate::entity::riding::{self, Riding};
 use crate::entity::systems::physics::{Swimming, living_block_friction, living_liquid};
 use crate::registry::collision::Aabb;
 
@@ -145,6 +147,8 @@ struct Deferred {
     silverfish: Vec<(Entity, silverfish::SilverfishWork)>,
     /// Blocks taken and put down.
     carry: Vec<(Entity, carry::CarryWork)>,
+    /// Mobs mounting the mob they walked to `(rider, mount)`.
+    mounts: Vec<(Entity, Entity)>,
 }
 
 type BrainQuery = (Entity, Ref<'static, DefinitionState>, Has<Dead>);
@@ -254,6 +258,10 @@ pub fn tick_mob_ai(
     }
     for (entity, work) in deferred.carry.drain(..) {
         carry::finish(world, entity, work);
+    }
+    for (rider, mount) in deferred.mounts.drain(..) {
+        // Another mob may have taken the seat in this tick.
+        let _ = riding::mount(world, rider, mount, riding::Boarding::Asked);
     }
     for change in deferred.target_changes.drain(..) {
         fire_target_trigger(world, change);
@@ -435,6 +443,24 @@ fn think(
         ctx.vex_wander(class);
     }
     let goal_jump = ctx.jump;
+
+    if let Some(steer) = states.mount.steer.take() {
+        let velocity = steer.travel(
+            &body,
+            movement,
+            goal_jump,
+            jump_power,
+            living_block_friction(world, feet),
+            velocity,
+        );
+        return Some(Output {
+            yaw: steer.yaw,
+            head_yaw: steer.yaw,
+            velocity,
+            swimming: false,
+            effects,
+        });
+    }
 
     if let Some(flight) = vex_flight {
         return Some(Output {
@@ -696,6 +722,9 @@ fn apply(world: &mut World, entity: Entity, output: Output, deferred: &mut Defer
     if let Some(work) = effects.carry {
         deferred.carry.push((entity, work));
     }
+    if let Some(mount) = effects.mount {
+        deferred.mounts.push((entity, mount));
+    }
     if effects.swell_hiss
         && let Some(head) = super::life::anger::head(world, entity)
     {
@@ -897,7 +926,8 @@ pub struct Pusher {
 /// `1 / sqrt(max(|dx|, |dz|))` (capped at 1) and by
 /// [`ENTITY_PUSH_STRENGTH`]; positions closer than
 /// [`ENTITY_PUSH_MIN_DISTANCE`] on both axes do not push. Only mob
-/// velocities change: players are moved by their own client.
+/// velocities change: players are moved by their own client. Riders take no
+/// part: their own mount would push them, and they it.
 #[allow(clippy::type_complexity)]
 pub fn push_mobs(
     mut mobs: Query<
@@ -908,9 +938,9 @@ pub fn push_mobs(
             Option<&Pushable>,
             &mut Velocity,
         ),
-        (With<MobKind>, Without<Dead>),
+        (With<MobKind>, Without<Dead>, Without<Riding>),
     >,
-    players: Query<&Position, With<Player>>,
+    players: Query<&Position, (With<Player>, Without<Riding>)>,
     mut pushers: Local<Vec<Pusher>>,
     mut impulses: Local<Vec<DVec3>>,
 ) {

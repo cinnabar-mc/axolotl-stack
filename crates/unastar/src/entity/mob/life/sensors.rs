@@ -9,8 +9,7 @@
 //!   no "first match" stop. A trigger's filter sees what the earlier
 //!   triggers' events already changed (property assignments apply at once;
 //!   group changes wait for the definition apply barrier). The filter's
-//!   `other` is the mob's vehicle, which never exists (riding is not
-//!   implemented).
+//!   `other` is the mob's vehicle.
 //! - Target-nearby sensor: every tick, for every living mob with a target,
 //!   the target's zone is found from the gap between the two collision
 //!   boxes (and, when the sensor must see, the line from the mob's eye to the
@@ -65,7 +64,7 @@ pub fn tick_environment_sensors(
             let passes = trigger.filter.evaluate(&MobFacts {
                 world,
                 entity: mob,
-                other: None,
+                other: crate::entity::riding::mount_of(world, mob),
             });
             if passes {
                 fire(world, mob, &trigger.event, "environment_sensor");

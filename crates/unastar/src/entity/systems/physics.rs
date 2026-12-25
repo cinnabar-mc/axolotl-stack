@@ -17,6 +17,7 @@ use glam::{DVec3, IVec3};
 
 use crate::entity::components::*;
 use crate::entity::effects::{EffectPhysics, LEVITATION_ACCELERATION, SLOW_FALLING_GRAVITY};
+use crate::entity::riding::Riding;
 use crate::registry::BlockRegistry;
 use crate::registry::block::{LiquidKind, LiquidState};
 use crate::registry::collision::{Aabb, block_collision_aabbs, collision_state};
@@ -702,24 +703,28 @@ pub fn step_body_with_effects(
 
 /// System: move every physics body one tick against block collision.
 ///
-/// Bodies whose own chunk is not loaded are frozen until it loads. Bodies
+/// Bodies whose own chunk is not loaded are frozen until it loads, and a
+/// rider goes where its mount goes (`entity::riding::seats`). Bodies
 /// with a [`FallDistance`] accumulate the distance they fall: while airborne
 /// every downward move adds to it and any other move resets it, travelling
 /// in water resets it, and touching the ground records it as `landed`.
 #[allow(clippy::type_complexity)]
 pub fn tick_physics(
     blocks: WorldBlocks,
-    mut query: Query<(
-        &mut Position,
-        &mut Velocity,
-        &mut OnGround,
-        &PhysicsBody,
-        &Age,
-        Option<&mut FallDistance>,
-        Option<&EffectPhysics>,
-        Option<&mut WallClimbing>,
-        Has<Swimming>,
-    )>,
+    mut query: Query<
+        (
+            &mut Position,
+            &mut Velocity,
+            &mut OnGround,
+            &PhysicsBody,
+            &Age,
+            Option<&mut FallDistance>,
+            Option<&EffectPhysics>,
+            Option<&mut WallClimbing>,
+            Has<Swimming>,
+        ),
+        Without<Riding>,
+    >,
 ) {
     for (mut position, mut velocity, mut on_ground, body, age, fall, effects, climbing, swimming) in
         query.iter_mut()

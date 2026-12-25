@@ -441,6 +441,7 @@ fn restore_state(
         timers.restore(fields.0.get("entries"), legacy, now);
     }
     crate::entity::mob::gear::persist::restore(world, mob, fields.0)?;
+    crate::entity::riding::persist::restore(world, mob, fields.0)?;
     derive_entity(world, mob);
     Ok(())
 }

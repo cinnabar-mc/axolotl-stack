@@ -167,6 +167,7 @@ impl GameServer {
                 }
             }
             McpePacketData::InteractPacket(pk) => {
+                crate::entity::riding::requests::queue(world, entity, &pk);
                 if let Some(mut q) = world.get_resource_mut::<InventoryPacketQueue>() {
                     q.0.push((entity, InventoryAction::Interact(pk)));
                 }
