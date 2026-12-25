@@ -21,7 +21,8 @@ use super::*;
 use crate::dimension::within;
 use crate::entity::EntityRandom;
 use crate::entity::components::{
-    Experience, GameMode, Health, HeldSlot, MainInventory, PlayerSession, Rotation, RuntimeEntityId,
+    Experience, GameMode, Health, HeldSlot, ItemEntityStack, MainInventory, PlayerSession,
+    Rotation, RuntimeEntityId,
 };
 use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::dragon::{Phase, crystal_destroyed};
@@ -33,6 +34,8 @@ use crate::entity::systems::BlockSource;
 use crate::entity::xp_orb::XpOrb;
 use crate::registry::block::StateValue;
 use crate::server::game::blocks::set_block;
+use crate::server::game::containers::command_set_container_slot;
+use crate::server::game::world_stack;
 use crate::server::{GameServer, ServerConfig};
 use crate::storage::level::records::THE_END_KEY;
 use crate::storage::level::{LevelFiles, LevelRecordStore};
@@ -740,7 +743,7 @@ fn a_respawn_starts_over_after_a_stop() {
 
         let mut end = End::open(dir.path());
         end.enter();
-        end.ticks(2);
+        end.ticks(5);
         assert_eq!(end.saved().respawning, standing);
         assert_eq!(end.portal_open(), !standing);
         end.ticks(RETURN);
@@ -807,6 +810,127 @@ fn a_won_fight_whose_chunks_are_older_gets_its_portal_and_egg() {
         assert!(end.is(first, "minecraft:end_gateway"));
         assert_eq!(end.saved().gateways.len(), 19);
     }
+}
+
+/// A crash before the End's first record is written leaves one from before the
+/// arrival beside what was built and saved since: the same portal and dragon go on,
+/// or the fight is won, without a second egg.
+#[test]
+fn a_record_from_before_the_arrival_takes_over_what_is_built() {
+    for won in [false, true] {
+        let dir = TempDir::new().unwrap();
+        let mut end = End::open(dir.path());
+        end.arrive();
+        let id = end.saved().dragon;
+        let egg = ORIGIN + IVec3::Y * 4;
+        if won {
+            end.win();
+            end.world(|world| set_block(world, egg, *AIR, false));
+        }
+        end.stop();
+        rewrite(dir.path(), |end| {
+            *end = StoredEnd {
+                gateways: places::gateways(SEED).to_vec(),
+                ..StoredEnd::default()
+            };
+        });
+
+        let mut end = End::open(dir.path());
+        end.enter();
+        end.ticks(MISSING_TICKS + 20);
+        let saved = end.saved();
+        assert!(saved.spawned);
+        assert_eq!(saved.exit_portal, Some(ORIGIN.to_array()));
+        assert_eq!((saved.killed, saved.killed_before), (won, won));
+        assert_eq!(saved.gateways.len(), places::GATEWAYS - usize::from(won));
+        assert_eq!(end.portal_open(), won);
+        assert!(end.is(egg, "minecraft:air"), "no portal on the portal");
+        assert_eq!(end.crystals().len(), 10);
+        if won {
+            assert!(end.dragons().is_empty());
+        } else {
+            let dragon = end.dragon();
+            let named = end.world(|world| world.get::<MobUniqueId>(dragon).unwrap().0);
+            assert_eq!((named, saved.dragon), (id, id));
+        }
+    }
+}
+
+/// A crash can also leave a record from before a respawn, or even from before the
+/// death it followed, beside the dragon that came: it is the fight's, and its death
+/// opens the second gateway for 500 experience.
+#[test]
+fn a_respawned_dragon_the_record_does_not_know_is_the_fights() {
+    for death_known in [true, false] {
+        let dir = TempDir::new().unwrap();
+        let mut end = End::open(dir.path());
+        end.arrive();
+        let first = end.saved().dragon;
+        end.win();
+        end.place_all();
+        end.ticks(RETURN);
+        let id = end.saved().dragon;
+        assert_ne!(first, id);
+        end.stop();
+        rewrite(dir.path(), |end| {
+            end.dragon = first;
+            end.killed = death_known;
+            end.killed_before = death_known;
+            if !death_known {
+                end.gateways = places::gateways(SEED).to_vec();
+            }
+        });
+
+        let mut end = End::open(dir.path());
+        end.enter();
+        end.ticks(20);
+        let dragon = end.dragon();
+        let saved = end.saved();
+        assert_eq!(saved.dragon, id);
+        assert!(!saved.killed && saved.killed_before && !end.portal_open());
+        assert_eq!(saved.gateways.len(), 19);
+        end.kill(dragon);
+        assert_eq!(end.paid_in(DEATH), LATER_EXPERIENCE);
+        assert!(end.portal_open() && end.dragons().is_empty());
+        assert_eq!(end.saved().gateways.len(), 18);
+    }
+}
+
+/// What stands in the way of the portal or of a tower that comes back goes, but
+/// what it holds falls as items.
+#[test]
+fn a_chest_in_the_way_spills_what_it_holds() {
+    let dir = TempDir::new().unwrap();
+    let mut end = End::open(dir.path());
+    let tower = places::towers(SEED)[0];
+    let chests = [ORIGIN + IVec3::X, tower.at(tower.top() + 5)];
+    end.world(|world| {
+        let registry = world.registry();
+        let chest = registry.default_state_id_by_name("minecraft:chest");
+        let chest = chest.unwrap();
+        for at in chests {
+            set_block(world, at, chest, false);
+            let diamonds = world_stack(world, "minecraft:diamond", 5).unwrap();
+            assert!(command_set_container_slot(world, at, 3, diamonds));
+        }
+    });
+    let diamonds = |end: &mut End| -> u32 {
+        end.world(|world| {
+            let mut items = world.query::<&ItemEntityStack>();
+            items
+                .iter(world)
+                .filter(|stack| stack.0.item_id() == "minecraft:diamond")
+                .map(|stack| u32::from(stack.0.count))
+                .sum()
+        })
+    };
+    end.arrive();
+    assert!(end.is(chests[0], "minecraft:air"));
+    assert_eq!(diamonds(&mut end), 5);
+    assert!(end.is(chests[1], "minecraft:chest"));
+    end.world(|world| build::clear_around(world, tower, 10));
+    assert!(end.is(chests[1], "minecraft:air"));
+    assert_eq!(diamonds(&mut end), 10);
 }
 
 /// A dragon that is lost comes back after a minute under its id, and one that

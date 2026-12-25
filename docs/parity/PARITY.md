@@ -1499,6 +1499,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a blast leaves a block that a piston is moving, which lands with what it holds: `world.explosions`
 - a brew ends without a result when its ingredient is taken out or replaced: `crafting.brewing`
 - a broken stand drops whole stacks, not random parts: `crafting.brewing`
+- a chest in the way of the portal or of a tower that comes back drops what it holds, not itself: not measured: `mobs.end_fight`
 - a chunk that is not loaded gives no light: light that came from it or through it goes when it unloads: `world.lighting`
 - a click with anything in hand ties the led mobs to a fence, unless the player sneaks with an item: `mobs.leads`
 - a client that repeats long messages is not heard until they are paid off (512 bytes a relay, 40 relays a second): `interface.chat`
@@ -1530,7 +1531,6 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a player's feet are 0.4 below its seat (actor data key 56 is the seat + 1.22001), from the boat offset public servers send: `mobs.riding`
 - a pulled actor gets a tenth of the way to its owner and a lift fitted to one captured cow: `player.fishing`
 - a request that leaves some of what it made in the created output is refused: `crafting.crafting_grid`
-- a respawn that starts over after a stop leaves one crystal on each tower, on BDS a second one where the first still stood: `mobs.end_fight`
 - a rider gets off to the mount's right, left, then behind and ahead, onto ground at most 1 up or 3 down, with a teleport of cause 0: `mobs.riding`
 - a running brew is saved every 100 ticks, so a reload may take it back by up to 5 seconds: `crafting.brewing`
 - a running smelt is saved every 80 ticks, so a reload may take it back by up to 4 seconds: `crafting.smelting`
@@ -1543,7 +1543,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a ticking chunk is struck once in 100000 ticks at a lightning level over 0.9, only where it rains: `world.weather`
 - a visitor has none of the six member abilities: `player.abilities_permissions`
 - a wait of 100 to 600 ticks before Lure (the four captured waits with Lure III, 80 and three times 20 ticks, fit it better than 100 to 900): `player.fishing`
-- after a crash the exit portal that is built decides which of record and chunks is right: ours (decision 0132): `mobs.end_fight`
+- after a crash what is built and who is there decides which of record and chunks is right: ours; decision 0132 lists the windows that stay: `mobs.end_fight`
 - an anvil wears at 5 of 33 uses, the count in the captures: `crafting.anvil`
 - an armour trim is stored as Trim with bare Material and Pattern ids (public format): `crafting.loot_tables`
 - an enchanted book becomes a plain book that keeps its name: `crafting.grindstone`

@@ -24,6 +24,10 @@ The state of the dragon fight SHALL be saved in the record `TheEnd` in BDS's for
 - **WHEN** the exit portal is open in the saved chunks and the saved record has the dragon alive
 - **THEN** no dragon comes, the fight counts as won, and there is no second egg
 
+#### Scenario: A record from before the arrival
+- **WHEN** the arena and its dragon were saved and the record that names them was not
+- **THEN** the same portal and the same dragon go on, and nothing is built twice
+
 #### Scenario: Stopped while a dragon is called back
 - **WHEN** the server stops during the respawn, and starts again with the four crystals standing
 - **THEN** the respawn starts over; without them the exit portal opens

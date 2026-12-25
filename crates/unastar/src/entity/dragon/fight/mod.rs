@@ -16,7 +16,7 @@
 //!   the id it had, so the lost one can no more be loaded beside it.
 //! - What a death leaves is written in one tick, the last of the dragon's fading.
 //! - A crash can leave the chunks and the record from two moments. After a start
-//!   the exit portal that is built decides ([`settle`]).
+//!   what is built and who is there decides ([`settle`]).
 
 mod build;
 mod places;
@@ -175,7 +175,7 @@ pub fn tick(
         return;
     }
     keep_arena(world);
-    if !world.resource::<DragonFight>().settled && !(ready(world, SITE) && settle(world)) {
+    if !world.resource::<DragonFight>().settled && !settle(world, dragons) {
         return;
     }
     // In the End a crystal lights the air it stands in, on BDS 1.26.51 too.
@@ -295,61 +295,143 @@ fn here_around(world: &mut World, at: IVec3, reach: i32) -> bool {
     })
 }
 
-/// Compare the record with the exit portal that is built, once after a start;
-/// whether that is done. They differ when a crash fell between the writes of the
-/// chunks and of the record, or a server saved one of them only.
-fn settle(world: &mut World) -> bool {
+/// Compare the record with what is built, once after a start; whether that is done.
+/// They differ when a crash fell between the writes of the chunks and of the record,
+/// or a server saved one of them only. What is built and who is there counts:
+///
+/// - An open exit portal, or a gateway the record does not know, is a dragon's
+///   death. If the fight's dragon is there all the same, or the portal is not, those
+///   columns are older than the death, and nobody can have the egg.
+/// - Beside a closed portal, a dragon the record does not name is the fight's: a
+///   respawn, or the first arrival, that was not recorded.
+/// - Four crystals on a closed portal without a dragon are a respawn.
+///
+/// Where that leaves a doubt the first reward and the egg count as given.
+fn settle(world: &mut World, dragons: &mut QueryState<Dragons, With<Dragon>>) -> bool {
+    if !ready(world, ARENA) {
+        return false;
+    }
+    let opened = strike_off(world);
+    let strangers = strangers(world, dragons);
+    let stranger = strangers.first().copied();
     let fight = world.resource::<DragonFight>();
     let saved = &fight.saved;
-    let (killed, respawning, ghost) = (saved.killed, saved.respawning, fight.ghost);
-    let unopened = saved.gateways.clone();
-    let Some(origin) = fight.origin() else {
+    let (killed, spawned) = (saved.killed, saved.spawned);
+    let first = if killed {
+        saved.gateways.len() + 1 == places::GATEWAYS
+    } else {
+        !saved.killed_before
+    };
+    let named = fight.dragon.is_some() || fight.ghost;
+    let unnamed = saved.dragon == StoredEnd::NO_DRAGON;
+    let origin = fight.origin().or_else(|| build::portal_built(world));
+    let Some(origin) = origin else {
+        if opened > 0 {
+            dismiss(world, &strangers);
+            win(world, first, false);
+        } else if let Some(dragon) = stranger.filter(|_| !spawned) {
+            adopt(world, dragon);
+        }
         world.resource_mut::<DragonFight>().settled = true;
         return true;
     };
-    if !here_around(world, origin, 3) {
-        return false;
-    }
-    match (killed, build::portal_open(world, origin)) {
-        // The dragon died, and the record does not know. Its egg is in the column
-        // of the portal, or somebody has it.
-        (false, true) => {
-            let next = unopened.last().copied().map(places::gateway);
-            if next.is_some_and(|middle| !here_around(world, middle, 1)) {
-                return false;
-            }
-            win(world, false);
+    let open = build::portal_open(world, origin);
+    let egg = build::egg_there(world, origin);
+    let stands = build::portal_stands(world, origin);
+    let crystals = respawn::on_rim(world, origin).is_some();
+    let mut fight = world.resource_mut::<DragonFight>();
+    fight.saved.exit_portal = Some(origin.to_array());
+    fight.saved.spawned = true;
+    if open {
+        if !killed {
+            dismiss(world, &strangers);
+            win(world, false, opened == 0);
             info!("The dragon was dead already: its exit portal is open");
         }
-        // The record knows what the chunks do not. If they still had the dragon,
-        // they never had the egg either.
-        (true, false) if !respawning => {
-            if !ready(world, ARENA) {
-                return false;
-            }
-            let opened: Vec<IVec3> = (0..places::GATEWAYS as i32)
-                .filter(|number| !unopened.contains(number))
-                .map(places::gateway)
-                .collect();
-            let there = opened.iter().fold(true, |ready, &middle| {
-                here_around(world, middle, 1) && ready
-            });
-            if !there {
-                return false;
-            }
-            build::portal(world, origin, true);
-            for &middle in &opened {
-                build::gateway(world, middle);
-            }
-            if ghost && opened.len() == 1 {
-                build::egg(world, origin);
-            }
-            info!("Built the exit portal of a won fight again");
+    } else if crystals && !named && (killed || stranger.is_none()) {
+        fight.saved.killed = true;
+        fight.saved.killed_before = true;
+        fight.saved.respawning = true;
+        if !killed && opened == 0 {
+            open_next(world);
         }
-        _ => {}
+    } else if let Some(dragon) = stranger.filter(|_| !named) {
+        // The one the record names is gone: it died before this one came.
+        let died = opened > 0 || egg || !unnamed;
+        fight.saved.killed_before |= killed || died;
+        adopt(world, dragon);
+        if !killed && died && opened == 0 {
+            open_next(world);
+        }
+        info!("The dragon of the End is one its record does not know");
+    } else if killed || opened > 0 || egg && !named {
+        win(world, first && (named || !stands), !killed && opened == 0);
+        info!("Built the exit portal of a won fight again");
     }
+    restore_gateways(world);
     world.resource_mut::<DragonFight>().settled = true;
     true
+}
+
+/// Strike the next gateways off the record that are open already; how many.
+fn strike_off(world: &mut World) -> usize {
+    let mut opened = 0;
+    while let Some(&next) = world.resource::<DragonFight>().saved.gateways.last()
+        && build::gateway_there(world, places::gateway(next))
+    {
+        world.resource_mut::<DragonFight>().saved.gateways.pop();
+        opened += 1;
+    }
+    opened
+}
+
+/// Open the gateways again that the record has open and the chunks do not.
+fn restore_gateways(world: &mut World) {
+    let unopened = world.resource::<DragonFight>().saved.gateways.clone();
+    for number in (0..places::GATEWAYS as i32).filter(|number| !unopened.contains(number)) {
+        let middle = places::gateway(number);
+        if !build::gateway_there(world, middle) {
+            build::gateway(world, middle);
+        }
+    }
+}
+
+/// The dragons in the End that the record does not name, the nearest to the middle
+/// first.
+fn strangers(
+    world: &mut World,
+    dragons: &mut QueryState<Dragons, With<Dragon>>,
+) -> Vec<(Entity, i64)> {
+    let world: &World = world;
+    let named = world.resource::<DragonFight>().saved.dragon;
+    let mut found: Vec<(f64, (Entity, i64))> = dragons
+        .iter(world)
+        .filter(|(_, id)| id.0 != named)
+        .filter_map(|(dragon, id)| {
+            let at = world.get::<Position>(dragon)?.0;
+            Some((at.with_y(0.0).length_squared(), (dragon, id.0)))
+        })
+        .collect();
+    found.sort_by(|a, b| a.0.total_cmp(&b.0));
+    found.into_iter().map(|(_, dragon)| dragon).collect()
+}
+
+fn dismiss(world: &mut World, dragons: &[(Entity, i64)]) {
+    for &(dragon, _) in dragons {
+        world.despawn(dragon);
+    }
+}
+
+/// `dragon` is the fight's from now on.
+fn adopt(world: &mut World, (dragon, id): (Entity, i64)) {
+    let mut fight = world.resource_mut::<DragonFight>();
+    fight.saved.dragon = id;
+    fight.saved.killed = false;
+    fight.saved.respawning = false;
+    fight.dragon = Some(dragon);
+    if let Some(stage) = fight.stage() {
+        enter(world, dragon, stage);
+    }
 }
 
 /// The first player is in the End. Everything appears in one tick, once towers
@@ -377,7 +459,14 @@ fn arrive(world: &mut World) {
     let mut fight = world.resource_mut::<DragonFight>();
     fight.saved.exit_portal = Some(origin.to_array());
     fight.saved.spawned = true;
-    bring_dragon(world, None);
+    // It may be there already, from before a crash ([`settle`]).
+    match fight.dragon {
+        Some(dragon) => {
+            let id = fight.saved.dragon;
+            adopt(world, (dragon, id));
+        }
+        None => bring_dragon(world, None),
+    }
 }
 
 /// The crystal on `tower`, put there if there is none. On BDS 1.26.51 the game rule
@@ -424,13 +513,7 @@ fn bring_dragon(world: &mut World, id: Option<i64>) {
         world.entity_mut(dragon).insert(MobUniqueId(id));
     }
     let id = unique_id(world, dragon);
-    let mut fight = world.resource_mut::<DragonFight>();
-    fight.saved.dragon = id;
-    fight.saved.killed = false;
-    fight.dragon = Some(dragon);
-    if let Some(stage) = fight.stage() {
-        enter(world, dragon, stage);
-    }
+    adopt(world, (dragon, id));
     let head = heard_ahead(places::DRAGON, 0.0);
     play_level_sound(world, Some(dragon), head, SPAWN_SOUND, -1);
 }
@@ -484,12 +567,12 @@ pub(super) fn slain(world: &mut World, dragon: Entity) {
         .filter(|fight| fight.dragon == Some(dragon));
     if let Some(fight) = ours {
         let first = !fight.saved.killed_before;
-        win(world, first);
+        win(world, first, true);
     }
 }
 
-/// The exit portal and the next gateway open; `egg`: with the egg on the portal.
-fn win(world: &mut World, egg: bool) {
+/// The exit portal opens; `egg`: with the egg on it; `next`: and the next gateway.
+fn win(world: &mut World, egg: bool, next: bool) {
     let mut fight = world.resource_mut::<DragonFight>();
     fight.dragon = None;
     fight.missing = 0;
@@ -497,14 +580,23 @@ fn win(world: &mut World, egg: bool) {
     saved.killed = true;
     saved.killed_before = true;
     saved.respawning = false;
-    let next = saved.gateways.pop();
-    let origin = fight.origin();
+    saved.spawned = true;
+    let origin = fight.origin().or_else(|| build::portal_place(world));
     if let Some(origin) = origin {
+        world.resource_mut::<DragonFight>().saved.exit_portal = Some(origin.to_array());
         build::portal(world, origin, true);
         if egg {
             build::egg(world, origin);
         }
     }
+    if next {
+        open_next(world);
+    }
+}
+
+/// The next gateway opens.
+fn open_next(world: &mut World) {
+    let next = world.resource_mut::<DragonFight>().saved.gateways.pop();
     if let Some(number) = next {
         build::gateway(world, places::gateway(number));
     }

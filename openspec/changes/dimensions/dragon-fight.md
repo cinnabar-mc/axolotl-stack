@@ -106,18 +106,23 @@ there, and a crystal on the portal that is destroyed ends it all. One tower is w
 ## A stop, and a crash
 
 The blocks of the fight are in chunks, its state in the level data. An autosave writes the chunks first and the level data last, so a crash can
-leave a record older than the chunks; a kill during the closing writes can also leave one newer. So the exit portal, which is in the same column
-as the egg, is asked once after a start, and **what is built counts**:
+leave a record older than the chunks, by up to a whole pass, and a write that failed also one newer. So once after a start, when the whole arena is
+loaded, the exit portal (which is in the same column as the egg), the gateways, the crystals on the rim and the dragons are looked at, and **what is
+there counts** (`fight::settle`). "Named" is a dragon with the record's id:
 
 | On disk | After the start |
 |---|---|
-| no record, or `spawned` 0 | step 2; a crystal that stands on its tower already is not doubled |
-| `spawned` 1, `killed` 0, the portal closed | step 3; the dragon goes on by its groups, or on dying from its `DeathTime` |
-| `killed` 0, the portal open | the kill was not recorded: `killed` and `killed_before` are set, the next gateway struck off if it stands, else opened; no second egg, and its dragon is removed |
-| `killed` 1, no respawn, the portal closed | the outcome was not saved: portal and gateways are written again, and the egg if this was the first kill (19 gateways left) |
+| gateways that stand and are still in the list | struck off it: each is a death. Those the record has open and that do not stand are built again |
+| no `ExitPortalLocation`, but a portal in the column of (0, 0) | its origin is taken over and `spawned` set; then as below. No second portal is built on its pillar |
+| neither | step 2; a crystal on its tower is not doubled, and a dragon that is there already is the first one. With a gateway open: won, with the egg, as the portal's column is older than the death |
+| `killed` 0, the portal closed, the named dragon there, no unknown gateway | step 3; the dragon goes on by its groups, or on dying from its `DeathTime` |
+| `killed` 0, the portal open | the kill was not recorded: `killed` and `killed_before` are set, the next gateway opens if none was struck off; no second egg, and every dragon goes |
+| the portal closed, another dragon than the named one | it came by a respawn (or first arrival) that was not recorded: it is the fight's, with 500 experience if the record names a dragon, was `killed`, or an egg or gateway shows a death |
+| the portal closed, `killed` 1 or a gateway struck off, no such dragon | the chunks do not have the outcome: portal and gateways are written again, and the egg if this was the first kill and the named dragon or the missing portal shows that they had nothing of it |
+| the portal closed, a crystal on each side, no dragon | a respawn that was not recorded: it starts over |
 | `respawning` 1 | the respawn starts over from its first tick if its crystals still stand (measured), else the portal opens |
 
-Why the portal and not the record: [decision 0132](../../../docs/decisions/0132-the-built-exit-portal-decides-after-a-crash.md).
+What stays: see the decision. Why what is built and not the record: [decision 0132](../../../docs/decisions/0132-the-built-exit-portal-decides-after-a-crash.md).
 
 ## What it calls
 

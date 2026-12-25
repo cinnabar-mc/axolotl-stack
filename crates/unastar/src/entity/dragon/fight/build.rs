@@ -1,17 +1,20 @@
 //! What the fight builds: towers, the exit portal and gateways, block for block
 //! as BDS 1.26.51 does (`testdata/bds-1.26.51-end-blocks.json`).
 //!
-//! Every write leaves a block that is right already alone, and a tick's writes
-//! reach the viewers together.
+//! Every write leaves a block that is right already alone. The writes of a tick
+//! reach the viewers together, but for those over a block somebody else put there:
+//! what such a block held falls as items first (provisional: what BDS does with a
+//! chest in the way is not measured).
 
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
 
 use super::super::ground;
 use super::places::{self, Tower, square};
+use crate::dimension::build_range;
 use crate::entity::systems::BlockSource;
 use crate::registry::block::{BlockId, SavedStateValue};
-use crate::server::game::blocks::set_block_batched;
+use crate::server::game::blocks::{replace_block, set_block_batched};
 use crate::world::chunk::blocks::AIR;
 
 /// The lowest obsidian of a tower.
@@ -22,6 +25,19 @@ const NO_GROUND: i32 = 64;
 /// torches hang.
 const PILLAR: i32 = 3;
 const TORCHES: i32 = 2;
+
+/// What the fight itself is built of; none of it holds anything.
+const OWN: [BlockId; 9] = [
+    BlockId::BEDROCK,
+    BlockId::DRAGON_EGG,
+    BlockId::END_GATEWAY,
+    BlockId::END_PORTAL,
+    BlockId::END_STONE,
+    BlockId::FIRE,
+    BlockId::IRON_BARS,
+    BlockId::OBSIDIAN,
+    BlockId::TORCH,
+];
 
 type States<'a> = &'a [(&'a str, SavedStateValue<'a>)];
 
@@ -38,8 +54,15 @@ fn bedrock(world: &World) -> u32 {
 }
 
 fn put(world: &mut World, pos: IVec3, state: u32) {
-    if world.block_at(pos) != Some(state) {
+    let Some(there) = world.block_at(pos).filter(|&there| there != state) else {
+        return;
+    };
+    let registry = world.registry();
+    let own = there == *AIR || OWN.iter().any(|&block| registry.is(there, block));
+    if own {
         set_block_batched(world, pos, state);
+    } else {
+        replace_block(world, pos, state);
     }
 }
 
@@ -151,6 +174,35 @@ pub fn portal_place(world: &World) -> Option<IVec3> {
     let top = ground(world, middle)?.floor() as i32;
     let built = world.block_at(IVec3::new(0, top - 1, 0)) != Some(*AIR);
     Some(IVec3::new(0, if built { top } else { NO_GROUND }, 0))
+}
+
+/// The exit portal that is built in the middle, open or closed, whatever the
+/// record says of it.
+pub fn portal_built(world: &World) -> Option<IVec3> {
+    let top = ground(world, DVec3::new(0.5, 0.0, 0.5))?.floor() as i32;
+    (build_range(world).start + 1..=top)
+        .rev()
+        .map(|y| IVec3::new(0, y, 0))
+        .find(|&origin| portal_stands(world, origin))
+}
+
+/// Whether an exit portal is built around `origin`: its pillar and a block of its
+/// rim, all in the column of the middle.
+pub fn portal_stands(world: &World, origin: IVec3) -> bool {
+    (-1..=PILLAR)
+        .map(|y| IVec3::Y * y)
+        .chain([IVec3::X * 3])
+        .all(|cell| is(world, origin + cell, BlockId::BEDROCK))
+}
+
+/// Whether the egg is on the pillar of the exit portal.
+pub fn egg_there(world: &World, origin: IVec3) -> bool {
+    is(world, origin + IVec3::Y * (PILLAR + 1), BlockId::DRAGON_EGG)
+}
+
+/// Whether the gateway in the middle of this frame is open.
+pub fn gateway_there(world: &World, middle: IVec3) -> bool {
+    is(world, middle, BlockId::END_GATEWAY)
 }
 
 /// Whether the exit portal at `origin` is open.

@@ -107,6 +107,17 @@ pub fn crystal_placed(world: &mut World) {
     }
 }
 
+/// A crystal for each side of the exit portal at `origin`, if there are four.
+pub(super) fn on_rim(world: &mut World, origin: IVec3) -> Option<Vec<Entity>> {
+    let mut sides = BTreeSet::new();
+    let crystals: Vec<Entity> = crystals::all(world)
+        .into_iter()
+        .filter(|(_, at)| side_of(origin, *at).is_some_and(|side| sides.insert(side)))
+        .map(|(crystal, _)| crystal)
+        .collect();
+    (sides.len() == 4).then_some(crystals)
+}
+
 /// Start with the crystals that stand on the portal; whether there are enough.
 fn begin(world: &mut World) -> bool {
     let fight = world.resource::<DragonFight>();
@@ -114,15 +125,9 @@ fn begin(world: &mut World) -> bool {
         return false;
     };
     let seed = fight.seed;
-    let mut sides = BTreeSet::new();
-    let crystals: Vec<Entity> = crystals::all(world)
-        .into_iter()
-        .filter(|(_, at)| side_of(origin, *at).is_some_and(|side| sides.insert(side)))
-        .map(|(crystal, _)| crystal)
-        .collect();
-    if sides.len() < 4 {
+    let Some(crystals) = on_rim(world, origin) else {
         return false;
-    }
+    };
     build::portal(world, origin, false);
     aim(world, &crystals, Some(places::DRAGON.as_ivec3()));
     let towers = build::towers(world, seed);

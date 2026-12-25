@@ -1582,6 +1582,18 @@ pub(crate) fn set_block(world: &mut World, pos: IVec3, block_runtime_id: u32, pl
     super::block_update::world_changed(world, pos, true);
 }
 
+/// [`set_block`] over whatever is there: what a block gone this way held (a
+/// chest, a furnace, a lectern) falls as items, the block itself drops nothing.
+pub(crate) fn replace_block(world: &mut World, pos: IVec3, block_runtime_id: u32) {
+    let broken = super::containers::breaking(world, pos);
+    let held = super::utility::breaking(world, pos);
+    set_block(world, pos, block_runtime_id, false);
+    if let Some(broken) = broken {
+        super::containers::drop_contents(world, pos, broken);
+    }
+    held.spill(world, pos);
+}
+
 /// [`set_block`] as a command writes a block (`/setblock`): only the block
 /// layer is sent, even when the liquid layer changed. BDS 1.26.51 sends no
 /// liquid-layer update when a command sets a block that keeps water into
