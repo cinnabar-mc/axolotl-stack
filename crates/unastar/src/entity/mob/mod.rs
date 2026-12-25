@@ -252,8 +252,8 @@ pub fn spawn_mob(
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Inherited<'a> {
     /// Component groups of the baby's definition: a parent's coat and
-    /// markings.
-    pub groups: [Option<&'a str>; 2],
+    /// markings, and a strength.
+    pub groups: [Option<&'a str>; 3],
     /// A pet's baby belongs to the pet's owner, so it is born tame.
     pub owner: Option<life::pets::PetOwner>,
 }

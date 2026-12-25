@@ -387,7 +387,9 @@ impl AttackSounds {
             ActorType::Blaze
                 | ActorType::Breeze
                 | ActorType::Ghast
+                | ActorType::Llama
                 | ActorType::SnowGolem
+                | ActorType::TraderLlama
                 | ActorType::Wither
         );
         Self {
@@ -482,12 +484,18 @@ impl SpawnClass {
             | A::Hoglin
             | A::Npc
             | A::SnowGolem
+            // The strider's check is not measured: taken to be the plain
+            // mob's, its rule asks for lava (provisional). So is the camel
+            // husk's, whose rule asks for the dark.
+            | A::CamelHusk
+            | A::Strider
             | A::Villager => Self::Mob,
             A::Bee
-            // The armadillo's and the turtle's checks are not measured: taken
-            // to be the animals' (provisional).
+            // The armadillo's, the turtle's and the camel's checks are not
+            // measured: taken to be the animals' (provisional).
             | A::Armadillo
             | A::Turtle
+            | A::Camel
             | A::Cat
             | A::Chicken
             | A::Cow

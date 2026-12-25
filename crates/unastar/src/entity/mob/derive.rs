@@ -11,8 +11,9 @@ use jolyne::valentine::actor_flags;
 use super::MobKind;
 use super::archetype::MobArchetype;
 use super::components::{
-    AirNavigation, AutoStepConfig, BlockClimber, FloatNavigation, GlideMovement, SlowdownImmunity,
-    StandsOnPowderSnow, WalkNavigationConfig,
+    AirNavigation, AutoStepConfig, BlockClimber, FloatNavigation, GlideMovement,
+    LavaMovementConfig, RiseToLiquidLevelGoal, SlowdownImmunity, StandsOnPowderSnow,
+    WalkNavigationConfig,
 };
 use super::environment::exposure::{Freezing, walks_on_powder_snow};
 use super::gear::MobEquipment;
@@ -60,6 +61,8 @@ type BlockInputs<'a> = (
     Option<&'a Freezing>,
     Has<AirNavigation>,
     Has<GlideMovement>,
+    Option<&'a RiseToLiquidLevelGoal>,
+    Option<&'a LavaMovementConfig>,
     Option<&'a Driven>,
 );
 
@@ -79,6 +82,8 @@ struct Derived {
     movement: Option<f32>,
     /// The authored underwater speed; `None` keeps the native one.
     underwater: Option<f32>,
+    /// The authored speed in lava, likewise.
+    lava: Option<f32>,
     air: Option<(i16, i16)>,
     /// What the active effects do to the movement and health attributes.
     modifiers: EffectModifiers,
@@ -99,7 +104,7 @@ fn derive(
         water,
         air,
         modifiers,
-        (climber, light, immunity, gear, cold, flies, glides, driven),
+        (climber, light, immunity, gear, cold, flies, glides, rises, lava, driven),
     ): DeriveInputs<'_>,
     flags: &ActorFlags,
 ) -> Derived {
@@ -134,6 +139,9 @@ fn derive(
         climbs_scaffolding: climber.is_some(),
         stands_on_powder_snow: light.is_some() || walks_on_powder_snow(gear),
         slowdown_immunity: immunity.map_or_else(Default::default, |immunity| immunity.0),
+        lava_depth: rises
+            .filter(|_| walk.is_some_and(|w| w.can_walk_in_lava))
+            .map(|goal| goal.depth),
     };
     // The `HAS_COLLISION` flag and the body agree: no collision lets the
     // body through blocks.
@@ -165,6 +173,7 @@ fn derive(
         health: health.map(|h| (h.current, h.max)),
         movement: movement.map(|m| m.value),
         underwater: underwater.map(|u| u.value),
+        lava: lava.map(|l| l.value),
         air: air.map(|a| (a.current_ticks as i16, a.max_ticks as i16)),
         modifiers: modifiers
             .cloned()
@@ -219,13 +228,19 @@ fn store(
             .set_modifiers(id, &derived.modifiers.health_modifiers())
             .expect("archetype attribute layout");
     }
-    if let Some((id, native)) = &archetype.underwater_attribute {
+    for (row, authored) in [
+        (&archetype.underwater_attribute, derived.underwater),
+        (&archetype.lava_attribute, derived.lava),
+    ] {
+        let Some((id, native)) = row else {
+            continue;
+        };
         let value = attributes.get(id).expect("archetype attribute layout");
         attributes
             .update(
                 id,
                 AttributeValue {
-                    current: derived.underwater.unwrap_or(*native),
+                    current: authored.unwrap_or(*native),
                     ..value
                 },
             )

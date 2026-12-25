@@ -636,7 +636,11 @@ impl GameServer {
         ecs.world_mut()
             .init_resource::<crate::entity::mob::mounts::steer::DriverInputs>();
         ecs.schedule_mut().add_systems(
-            crate::entity::mob::mounts::steer::hear_drivers
+            (
+                crate::entity::mob::mounts::steer::hear_drivers,
+                crate::entity::riding::dash::dash_on_release,
+            )
+                .chain()
                 .in_set(PacketApplySet)
                 .after(crate::entity::riding::requests::apply_requests)
                 .before(crate::entity::mob::interaction::actions::apply_mob_actions),
@@ -1043,6 +1047,8 @@ impl GameServer {
                 .after(crate::entity::mob::combat::death::tick_dying)
                 .before(tick_block_breaking),
         );
+        ecs.schedule_mut()
+            .add_systems(crate::entity::riding::dash::end_dash_cooldowns.in_set(EntityLogicSet));
         // Environment sensors, timers, then anger. Their group changes
         // apply at the next tick's definition barrier (`PhysicsSet`), which
         // is when anger that spread this tick starts on its receivers.

@@ -301,7 +301,7 @@ fn spawn_baby_from_egg(
     };
     let coat = crate::entity::mob::life::breeding::egg_coat(world, target);
     let inherited = Inherited {
-        groups: [coat.as_deref(), None],
+        groups: [coat.as_deref(), None, None],
         owner: None,
     };
     match spawn_offspring(world, &identifier, position, inherited) {

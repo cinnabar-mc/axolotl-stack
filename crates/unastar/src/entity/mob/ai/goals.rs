@@ -45,6 +45,7 @@ use crate::entity::mob::life::pets::sits_out_breeding;
 use crate::entity::mob::state::{InLove, LastHurt, MateRequest};
 use crate::entity::mob::{MobArchetype, MobKind};
 use crate::entity::navigation::{NavigationScratch, WalkMovement, WalkNavigation, WalkWaypoint};
+use crate::entity::systems::physics::contact::lava_feet;
 use crate::registry::block::LiquidKind;
 use crate::registry::collision::Aabb;
 
@@ -145,7 +146,6 @@ pub enum Goal {
     FindCover,
     Pounce,
     EatCarriedItem,
-    LookAndSit,
     DefendTrusted,
     LayDown,
     RandomSitting,
@@ -157,10 +157,14 @@ pub enum Goal {
     /// The goals of a mount with a player on it (`super::ride_tamed`).
     RunAround,
     RideTamed,
+    RiseToLiquidLevel,
+    MoveToLiquid,
+    LookAroundAndSit,
+    FollowCaravan,
 }
 
 impl Goal {
-    const ALL: [Goal; 103] = [
+    const ALL: [Goal; 106] = [
         Goal::Float,
         Goal::Panic,
         Goal::Breed,
@@ -253,7 +257,6 @@ impl Goal {
         Goal::FindCover,
         Goal::Pounce,
         Goal::EatCarriedItem,
-        Goal::LookAndSit,
         Goal::DefendTrusted,
         Goal::LayDown,
         Goal::RandomSitting,
@@ -264,6 +267,10 @@ impl Goal {
         Goal::SearchAndDig,
         Goal::RunAround,
         Goal::RideTamed,
+        Goal::RiseToLiquidLevel,
+        Goal::MoveToLiquid,
+        Goal::LookAroundAndSit,
+        Goal::FollowCaravan,
     ];
 
     /// Its number is its place in [`Goal::ALL`] (checked below).
@@ -329,7 +336,6 @@ impl Goal {
             | Goal::FindCover
             | Goal::Pounce
             | Goal::EatCarriedItem
-            | Goal::LookAndSit
             | Goal::LayDown
             | Goal::RandomSitting
             | Goal::Snacking
@@ -371,6 +377,11 @@ impl Goal {
             | Goal::RandomFly
             | Goal::CircleAnchor
             | Goal::Swoop => GoalControls::MOVE,
+            // These carry their controls (`goal_specs` of their modules).
+            Goal::RiseToLiquidLevel
+            | Goal::MoveToLiquid
+            | Goal::LookAroundAndSit
+            | Goal::FollowCaravan => GoalControls::NONE,
         }
     }
 }
@@ -809,6 +820,9 @@ pub fn goal_specs(world: &World, entity: Entity, out: &mut Vec<GoalSpec>) {
     super::flight::goal_specs(entity, out);
     super::glide::goal_specs(entity, out);
     super::land::goal_specs(entity, out);
+    super::liquid::goal_specs(entity, out);
+    super::sit::goal_specs(entity, out);
+    super::caravan::goal_specs(entity, out);
 }
 
 /// A mob's eyes, as the look goals see them.
@@ -861,6 +875,11 @@ pub struct Effects {
     pub teleport: Option<DVec3>,
     /// The leap goal started: the mob's velocity after this tick's travel.
     pub leap: Option<DVec3>,
+    /// The mob joins or leaves a caravan (`super::caravan`).
+    pub caravan: Option<super::caravan::CaravanWork>,
+    /// The mob rises or sinks this much toward its level in a liquid, without
+    /// gravity (`super::liquid`).
+    pub float: Option<f64>,
     /// Actor flags a goal raised or lowered, in order.
     pub flags: Vec<(u32, bool)>,
     /// Level sounds the mob makes at the middle of its body.
@@ -910,6 +929,13 @@ pub struct Effects {
     pub land: Vec<super::land::LandWork>,
 }
 
+impl Effects {
+    /// `velocity`, at the pace the mob rises or sinks to its level.
+    pub(super) fn floating(&self, velocity: DVec3) -> DVec3 {
+        velocity.with_y(self.float.unwrap_or(velocity.y))
+    }
+}
+
 #[derive(Debug, Default)]
 struct TemptState {
     player: Option<Entity>,
@@ -930,6 +956,8 @@ struct BreedState {
 pub struct GoalStates {
     panic_target: DVec3,
     panic_repath: u32,
+    /// The panicking mob is silent until this tick.
+    panic_cry: u64,
     /// The covered block `behavior.flee_sun` walks to.
     pub(super) flee_target: DVec3,
     tempt: TemptState,
@@ -972,6 +1000,9 @@ pub struct GoalStates {
     pub(super) owner: super::owner::OwnerState,
     pub(super) beg: super::beg::BegState,
     pub(super) ocelot: super::ocelot_attack::OcelotAttackState,
+    pub(super) liquid: super::liquid::LiquidState,
+    pub(super) sit: super::sit::SitState,
+    pub(super) caravan: super::caravan::CaravanState,
     /// Ticks the swell goal has run.
     swell_ticks: u32,
     pub(super) skip: super::skip::SkipState,
@@ -1092,13 +1123,17 @@ impl<'a> GoalContext<'a> {
                 &mut self.states.staging,
             );
         }
+        // A mob still rising in lava leaves from where it will float.
+        let feet = self.body.feet;
+        let start = lava_feet(self.world, self.physics, feet.floor().as_ivec3())
+            .map_or(feet, |level| feet.with_y(level));
         find_path(
             self.world,
             self.table,
             self.physics,
             self.policy,
             self.body.liquid == Some(LiquidKind::Water),
-            self.body.feet,
+            start,
             goal,
             &mut self.states.scratch,
             &mut self.states.staging,
@@ -1165,6 +1200,7 @@ impl<'a> GoalContext<'a> {
         random_targets(
             self.world,
             self.table,
+            self.physics,
             self.rng,
             self.body.feet,
             xz,
@@ -1309,6 +1345,23 @@ impl<'a> GoalContext<'a> {
             && self.mob(self.breed_partner()).is_some_and(|partner| {
                 box_gap_sq(&self.aabb(), &partner.aabb()) <= BREED_TOUCH_DIST * BREED_TOUCH_DIST
             })
+    }
+
+    /// `behavior.panic`'s `panic_sound`: as the mob panics, and again after
+    /// each `sound_interval` while it does.
+    fn cry(&mut self) {
+        let Some(cry) = self
+            .config::<PanicGoal>()
+            .and_then(|goal| goal.cry.as_ref())
+        else {
+            return;
+        };
+        if self.tick < self.states.panic_cry {
+            return;
+        }
+        self.effects.sounds.push(cry.sound.clone());
+        let wait = view_range(cry.ticks, self.rng).max(1);
+        self.states.panic_cry = self.tick + u64::from(wait.unsigned_abs());
     }
 
     /// Whether the mob's fuse is lit (`IGNITED`).
@@ -1608,7 +1661,6 @@ impl GoalCallbacks for GoalContext<'_> {
             | Goal::FindCover
             | Goal::Pounce
             | Goal::EatCarriedItem
-            | Goal::LookAndSit
             | Goal::DefendTrusted
             | Goal::LayDown
             | Goal::RandomSitting
@@ -1619,6 +1671,10 @@ impl GoalCallbacks for GoalContext<'_> {
             | Goal::SearchAndDig) => self.land_can_start(goal),
             Goal::RunAround => self.run_around_can_run(),
             Goal::RideTamed => self.ride_tamed_can_run(),
+            Goal::RiseToLiquidLevel => self.rise_can_run(),
+            Goal::MoveToLiquid => self.to_liquid_can_start(),
+            Goal::LookAroundAndSit => self.sit_can_start(),
+            Goal::FollowCaravan => self.caravan_can_start(),
         }
     }
 
@@ -1649,7 +1705,6 @@ impl GoalCallbacks for GoalContext<'_> {
             | Goal::FindCover
             | Goal::Pounce
             | Goal::EatCarriedItem
-            | Goal::LookAndSit
             | Goal::DefendTrusted
             | Goal::LayDown
             | Goal::RandomSitting
@@ -1708,6 +1763,10 @@ impl GoalCallbacks for GoalContext<'_> {
             goal @ (Goal::FireAtTarget | Goal::JumpAroundTarget | Goal::MoveAroundTarget) => {
                 self.breeze_can_continue(goal)
             }
+            Goal::RiseToLiquidLevel => self.rise_can_run(),
+            Goal::MoveToLiquid => self.to_liquid_can_continue(),
+            Goal::LookAroundAndSit => self.sit_can_continue(),
+            Goal::FollowCaravan => self.caravan_can_continue(),
             Goal::Tempt => {
                 let Some(goal) = self.config::<TemptGoal>() else {
                     return false;
@@ -1931,7 +1990,6 @@ impl GoalCallbacks for GoalContext<'_> {
             | Goal::FindCover
             | Goal::Pounce
             | Goal::EatCarriedItem
-            | Goal::LookAndSit
             | Goal::DefendTrusted
             | Goal::LayDown
             | Goal::RandomSitting
@@ -1940,6 +1998,10 @@ impl GoalCallbacks for GoalContext<'_> {
             | Goal::Sneeze
             | Goal::Roll
             | Goal::SearchAndDig) => self.land_start(goal),
+            Goal::RiseToLiquidLevel => {}
+            Goal::MoveToLiquid => self.to_liquid_start(),
+            Goal::LookAroundAndSit => self.sit_start(),
+            Goal::FollowCaravan => self.caravan_start(),
         }
     }
 
@@ -2006,7 +2068,6 @@ impl GoalCallbacks for GoalContext<'_> {
             | Goal::FindCover
             | Goal::Pounce
             | Goal::EatCarriedItem
-            | Goal::LookAndSit
             | Goal::DefendTrusted
             | Goal::LayDown
             | Goal::RandomSitting
@@ -2064,6 +2125,10 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::ChargeHeldItem => self.load_stop(),
             Goal::SummonEntity => self.summon_stop(),
             Goal::SendEvent => self.send_event_stop(),
+            Goal::RiseToLiquidLevel => {}
+            Goal::MoveToLiquid => self.to_liquid_stop(),
+            Goal::LookAroundAndSit => self.sit_stop(),
+            Goal::FollowCaravan => self.caravan_stop(),
         }
     }
 
@@ -2078,6 +2143,7 @@ impl GoalCallbacks for GoalContext<'_> {
                 }
             }
             Goal::Panic => {
+                self.cry();
                 self.states.panic_repath = self.states.panic_repath.saturating_sub(1);
                 if self.states.panic_repath == 0 {
                     self.states.panic_repath = PANIC_REPATH_TICKS;
@@ -2098,11 +2164,15 @@ impl GoalCallbacks for GoalContext<'_> {
             | Goal::PlaceBlock
             | Goal::Barter
             | Goal::MoveTowardsTarget
+            | Goal::MoveToLiquid
             | Goal::TimerFlag1
             | Goal::TimerFlag2
             | Goal::TimerFlag3
             | Goal::StayWhileSitting
             | Goal::TeleportToOwner => {}
+            Goal::RiseToLiquidLevel => self.rise_tick(),
+            Goal::LookAroundAndSit => self.sit_tick(),
+            Goal::FollowCaravan => self.caravan_tick(),
             Goal::RaidGarden => self.raid_tick(),
             Goal::RamAttack => self.ram_tick(),
             Goal::JumpToBlock => self.jump_tick(),
@@ -2125,7 +2195,6 @@ impl GoalCallbacks for GoalContext<'_> {
             | Goal::FindCover
             | Goal::Pounce
             | Goal::EatCarriedItem
-            | Goal::LookAndSit
             | Goal::DefendTrusted
             | Goal::LayDown
             | Goal::RandomSitting

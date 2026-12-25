@@ -16,6 +16,7 @@ pub(crate) mod barter;
 mod beg;
 mod break_door;
 mod breeze;
+pub(crate) mod caravan;
 pub(crate) mod carry;
 mod climb;
 mod control;
@@ -40,6 +41,7 @@ mod jump_to_block;
 pub(crate) mod land;
 mod leap;
 mod leash;
+mod liquid;
 mod melee;
 mod mount;
 mod move_to_block;
@@ -61,6 +63,7 @@ pub mod roost;
 pub mod sensing;
 pub(crate) mod shore;
 pub mod silverfish;
+pub(crate) mod sit;
 mod skip;
 pub(crate) mod spell;
 mod swim;
@@ -116,6 +119,7 @@ use crate::entity::components::{
     Velocity,
 };
 use crate::entity::definition::DefinitionState;
+use crate::entity::definition::attributes::AttributeId;
 use crate::entity::definition::components::MovementConfig;
 use crate::entity::definition::flags::ActorFlags;
 use crate::entity::definition::metadata::EntityMetadata;
@@ -232,6 +236,8 @@ struct Deferred {
     /// that jumped.
     decided: Vec<Entity>,
     leapt: Vec<Entity>,
+    /// Mobs that join or leave a caravan.
+    caravans: Vec<(Entity, caravan::CaravanWork)>,
     /// Potions taken in hand and drunk.
     potions: Vec<(Entity, potion::PotionWork)>,
     /// Crossbows being loaded.
@@ -396,6 +402,9 @@ pub fn tick_mob_ai(
             super::net::sound::play_level_sound(world, Some(mount), centre, "jump", -1);
         }
     }
+    for (entity, work) in deferred.caravans.drain(..) {
+        caravan::finish(world, entity, work);
+    }
     for (entity, work) in deferred.potions.drain(..) {
         potion::finish(world, entity, work);
     }
@@ -488,7 +497,9 @@ fn think(
         on_ground,
         liquid: living_liquid(world, Aabb::from_feet(feet, physics.width, physics.height)),
         movement: (movement_speed(mob, kind) + brain.states.potion.speed_modifier()).max(0.0),
-        underwater: underwater_speed(mob, kind),
+        underwater: liquid_speed(mob, kind.0.underwater_attribute.as_ref()),
+        lava: liquid_speed(mob, kind.0.lava_attribute.as_ref()),
+        lava_walker: physics.blocks.lava_depth.is_some(),
         climb_speed: climb_speed(world, physics, feet),
         jump_scale: jump_scale(world, feet),
     };
@@ -638,6 +649,7 @@ fn think(
     ctx.check_unheld_target();
     ctx.count_group();
     selector.tick(&mut ctx);
+    ctx.sit_or_stand_up();
     if let Some(class) = &vex {
         ctx.vex_wander(class);
     }
@@ -648,8 +660,8 @@ fn think(
         return Some(Output {
             yaw: steer.yaw,
             head_yaw: steer.yaw,
-            velocity,
-            swimming: false,
+            velocity: effects.floating(velocity),
+            swimming: effects.float.is_some(),
             effects,
         });
     }
@@ -914,8 +926,8 @@ fn think(
     Some(Output {
         yaw,
         head_yaw,
-        velocity,
-        swimming,
+        velocity: effects.floating(velocity),
+        swimming: swimming || effects.float.is_some(),
         effects,
     })
 }
@@ -970,18 +982,15 @@ fn climb_speed(world: &World, body: &PhysicsBody, feet: DVec3) -> Option<f64> {
     }
 }
 
-/// The mob's underwater speed: its `minecraft:underwater_movement`
-/// attribute, else the native default.
-fn underwater_speed(mob: EntityRef<'_>, kind: &MobKind) -> f32 {
-    kind.0
-        .underwater_attribute
-        .as_ref()
-        .and_then(|(id, _)| {
-            mob.get::<crate::entity::definition::attributes::ActorAttributes>()?
-                .get(id)
-                .ok()
-        })
-        .map_or(WATER_MOVE_SPEED, |value| value.current)
+/// The mob's speed in a liquid: its `minecraft:underwater_movement` or
+/// `minecraft:lava_movement` attribute `row`, else the native default.
+fn liquid_speed(mob: EntityRef<'_>, row: Option<&(AttributeId, f32)>) -> f32 {
+    row.and_then(|(id, _)| {
+        mob.get::<crate::entity::definition::attributes::ActorAttributes>()?
+            .get(id)
+            .ok()
+    })
+    .map_or(WATER_MOVE_SPEED, |value| value.current)
 }
 
 /// A change of a mob's target this tick.
@@ -1189,6 +1198,9 @@ fn apply(world: &mut World, entity: Entity, output: Output, deferred: &mut Defer
         // At its feet (BDS 1.26.51, the buckets-eggs capture).
         super::net::sound::play_level_sound(world, Some(entity), feet, "flop", -1);
     }
+    deferred
+        .caravans
+        .extend(effects.caravan.map(|work| (entity, work)));
     deferred
         .potions
         .extend(effects.potion.map(|work| (entity, work)));

@@ -13,6 +13,7 @@
 //! - [`falls`]: a fall goes on through a ride.
 //! - [`links`]: `SetActorLink`, `AddActor` and `AddPlayer` links.
 //! - [`requests`]: what clients ask (use, sneak, leave) and the ride button.
+//! - [`dash`]: the camels' leap ahead.
 //! - [`steer`]: the boost item. The goals a mount runs are `mob::ai::mount`.
 //! - [`jockeys`]: riders a mob spawns with.
 //! - [`persist`]: riders saved with their mount.
@@ -22,6 +23,7 @@
 //! it thinks its player is; that is not read (`server::game::movement`), only
 //! its view, keys and item uses are. Why: decision 0086.
 
+pub mod dash;
 pub mod falls;
 pub mod jockeys;
 pub mod links;

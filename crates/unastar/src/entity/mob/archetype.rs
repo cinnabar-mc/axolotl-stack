@@ -120,7 +120,6 @@ fn supported_test(test: BuiltinTest, subject: Subject) -> bool {
     match test {
         BuiltinTest::HasBiomeTag
         | BuiltinTest::IsBiome
-        | BuiltinTest::InLava
         | BuiltinTest::IsBaby
         | BuiltinTest::IsDifficulty
         | BuiltinTest::BoolProperty
@@ -155,14 +154,21 @@ fn supported_test(test: BuiltinTest, subject: Subject) -> bool {
         | BuiltinTest::Trusts => subject == Subject::Other,
         // The world's clock and game rules: the same for every subject.
         BuiltinTest::IsDaytime | BuiltinTest::HourlyClockTime | BuiltinTest::IsGameRule => true,
+        // Also asked of a mob's target (the llamas and their wolf).
         BuiltinTest::IsFamily => {
-            matches!(subject, Subject::Self_ | Subject::Other | Subject::Damager)
+            matches!(
+                subject,
+                Subject::Self_ | Subject::Other | Subject::Target | Subject::Damager
+            )
         }
-        BuiltinTest::HasComponent
-        | BuiltinTest::HasEquipment
+        BuiltinTest::HasComponent => {
+            matches!(subject, Subject::Self_ | Subject::Other | Subject::Target)
+        }
+        BuiltinTest::HasEquipment
         | BuiltinTest::HasRangedWeapon
         | BuiltinTest::HasContainerOpen
         | BuiltinTest::EnumProperty
+        | BuiltinTest::InLava
         | BuiltinTest::InWater
         | BuiltinTest::IsUnderwater
         | BuiltinTest::IsVehicleFamily
@@ -294,6 +300,8 @@ pub struct MobArchetype {
     /// `minecraft:underwater_movement`, with the native class's value
     /// (the summon's row) used when the definition authors none.
     pub underwater_attribute: Option<(AttributeId, f32)>,
+    /// `minecraft:lava_movement`, likewise.
+    pub lava_attribute: Option<(AttributeId, f32)>,
     /// Indexed by [`FilterBinding`].
     pub filters: Box<[Filter]>,
     /// Indexed by [`ActionBinding`].
@@ -392,6 +400,13 @@ impl MobArchetype {
             ));
         }
         let attributes = Arc::new(attributes);
+        let native_row = |name: &str| {
+            let index = attributes
+                .names()
+                .iter()
+                .position(|row| row.as_ref() == name)?;
+            Some((attributes.resolve(name)?, attribute_seed[index].current))
+        };
         Ok(Self {
             identifier: Arc::from(identifier),
             actor_type,
@@ -407,12 +422,8 @@ impl MobArchetype {
             properties: layout,
             health_attribute: attributes.resolve("minecraft:health"),
             movement_attribute: attributes.resolve("minecraft:movement"),
-            underwater_attribute: attributes
-                .names()
-                .iter()
-                .position(|name| name.as_ref() == "minecraft:underwater_movement")
-                .zip(attributes.resolve("minecraft:underwater_movement"))
-                .map(|(index, id)| (id, attribute_seed[index].current)),
+            underwater_attribute: native_row("minecraft:underwater_movement"),
+            lava_attribute: native_row("minecraft:lava_movement"),
             attributes,
             attribute_seed,
             filters: bindings.filters.into_boxed_slice(),

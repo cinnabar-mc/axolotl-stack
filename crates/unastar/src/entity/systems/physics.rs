@@ -977,9 +977,10 @@ pub fn tick_physics(
             let mut next = fall.after_move(feet.y - position.0.y, grounded, liquid);
             // A slow-falling body counts no fall (BDS 1.26.51: a cow slow
             // falling 20 blocks lands unhurt), nor does one in a block that
-            // breaks falls.
+            // breaks falls or on lava that carries it.
             if effects.is_some_and(|effects| effects.slow_falling)
                 || contact.breaks_fall(&body.blocks)
+                || contact::lands_on_lava(&blocks, body, feet)
             {
                 next = FallDistance::default();
             }
