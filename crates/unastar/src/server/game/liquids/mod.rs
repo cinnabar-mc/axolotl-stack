@@ -31,15 +31,16 @@
 //!   layer (water) or stays out (`unastar_data::liquids`). A block that
 //!   holds water keeps the water it is set into in its liquid layer, and that
 //!   water spreads out of it (not through a stair's full side).
-//! - Ticks are kept per chunk. A tick due in the same game tick as another
-//!   runs in the order it was scheduled. BDS has an order of its own that is no
-//!   rule: the same scene repeats it at one place and has another elsewhere
-//!   (`liquids_order2.json`, the entries of its packets).
+//! - Ticks wait in the list of their chunk with everything else that does
+//!   ([`super::chunk_work::events`]), and each time a liquid is woken it waits once more:
+//!   lava told of a change every tick acts every tick, 30 ticks later
+//!   (`technical/event_queue.json`).
 //! - A liquid tick scheduled into a chunk whose turn is still to come lands a tick
 //!   early ([`super::chunk_work`] has the order of the chunks).
 //! - Changes are sent once per tick, batched per subchunk: one change as
 //!   `UpdateBlock`, several as `UpdateSubChunkBlocks` ([`live`]).
 
+#[cfg(test)]
 use std::collections::HashSet;
 
 use bevy_ecs::prelude::Resource;
@@ -49,7 +50,10 @@ use unastar_data::liquids::{Holds, LiquidBlock, Reaction};
 
 use super::block_update::shape::{CORNERABLE_STAIRS, stair_facing};
 use super::block_update::{NEIGHBOURS, Pass, UpdateTarget};
-use super::chunk_work::{ChunkWaits, Clock, Column, Due, column_of};
+use super::chunk_work::events::{Event, Kind};
+use super::chunk_work::{Clock, column_of};
+#[cfg(test)]
+use super::chunk_work::{Column, events::BlockEvents};
 use crate::registry::BlockRegistry;
 use crate::registry::block::{BlockId, LiquidKind, MissingBlock, StateValue};
 use crate::registry::collision::Side;
@@ -245,16 +249,17 @@ impl Work {
     }
 }
 
-/// The liquid engine: pending ticks per chunk and the time in each.
+/// The liquid engine: the time in each chunk and what it asks to wait.
 #[derive(Resource)]
 pub(crate) struct Liquids {
     clock: Clock,
-    pub(super) waits: ChunkWaits,
-    /// Positions with a pending tick.
-    pending: HashSet<IVec3>,
-    /// The chunk order of a test, which has no world to ask.
+    /// What waits from now on and until when, on its way to the lists of the chunks.
+    asked: Vec<(Event, u64)>,
+    /// The chunk order and the lists of a test, which has no world to ask.
     #[cfg(test)]
     order: super::chunk_work::ChunkOrder,
+    #[cfg(test)]
+    events: BlockEvents,
     /// How lava flows in this dimension.
     pub lava: LavaRule,
     states: LiquidStates,
@@ -265,10 +270,11 @@ impl Liquids {
     pub(crate) fn new(states: LiquidStates) -> Self {
         Self {
             clock: Clock::default(),
-            waits: ChunkWaits::default(),
-            pending: HashSet::new(),
+            asked: Vec::new(),
             #[cfg(test)]
             order: super::chunk_work::ChunkOrder::seeded(0),
+            #[cfg(test)]
+            events: BlockEvents::default(),
             lava: unastar_data::dimensions::vanilla().overworld.lava,
             states,
         }
@@ -290,18 +296,25 @@ impl Liquids {
         }
     }
 
-    /// Schedule a tick of the liquid at `pos` `delay` ticks from now, by the clock
-    /// of its chunk ([`Clock`]). A position with a pending tick keeps it.
-    fn schedule(&mut self, pos: IVec3, delay: u64) {
-        if self.pending.insert(pos) {
-            let now = self.clock.of(column_of(pos));
-            self.waits.add(pos, now + delay);
-        }
+    /// The liquid of `kind` at `pos` ticks `delay` ticks from now, by the clock of its
+    /// chunk ([`Clock`]), whether it waits already or not.
+    fn schedule(&mut self, pos: IVec3, kind: LiquidKind, delay: u64) {
+        let due = self.clock.of(column_of(pos)) + delay;
+        let event = Event {
+            pos,
+            kind: Kind::Liquid,
+            block: liquid_number(kind),
+        };
+        self.asked.push((event, due));
     }
 
-    pub(super) fn unloaded(&mut self, chunk: Column) {
-        for pos in self.waits.unloaded(chunk) {
-            self.pending.remove(&pos);
+    /// Concrete powder at `pos` hardens at its look for ground, one tick from now.
+    fn schedule_powder<T: LiquidTarget>(&mut self, target: &T, pos: IVec3) {
+        let block = target.block_at(pos);
+        if let Some(block) = block.and_then(|state| target.registry().block_id(state)) {
+            let due = self.clock.of(column_of(pos)) + POWDER_DELAY;
+            let (kind, block) = (Kind::Fall, block.0);
+            self.asked.push((Event { pos, kind, block }, due));
         }
     }
 
@@ -449,7 +462,7 @@ impl Liquids {
     fn wake<T: LiquidTarget>(&mut self, target: &mut T, pos: IVec3) -> bool {
         let Some(fluid) = Self::fluid(target, pos) else {
             if self.soaked(target, pos).is_some() {
-                self.schedule(pos, POWDER_DELAY);
+                self.schedule_powder(target, pos);
             }
             return false;
         };
@@ -461,7 +474,7 @@ impl Liquids {
             return true;
         }
         let delay = self.delay(fluid.kind);
-        self.schedule(pos, delay);
+        self.schedule(pos, fluid.kind, delay);
         false
     }
 
@@ -726,7 +739,7 @@ impl Liquids {
                 self.put(target, pos, kind, depth, fluid.layer);
                 if depth.is_some() {
                     let delay = self.delay(kind);
-                    self.schedule(pos, delay);
+                    self.schedule(pos, kind, delay);
                 }
                 self.rewrote(target, pos);
             }
@@ -770,13 +783,21 @@ impl Liquids {
         }
     }
 
-    /// The turn of `chunk`: its ticks due before `until`, in the order they were
-    /// scheduled.
-    fn tick_chunk<T: LiquidTarget>(&mut self, target: &mut T, chunk: Column, until: Due) {
-        let now = self.clock.of(chunk);
-        while let Some(pos) = self.waits.pop(chunk, now, until) {
-            self.pending.remove(&pos);
-            self.tick(target, pos);
+    /// The liquids whose turn it is, and the powder of a test. One that became another
+    /// liquid or went waits no more.
+    fn act<T: LiquidTarget>(&mut self, target: &mut T, due: &[Event]) {
+        for event in due {
+            let liquid = Self::fluid(target, event.pos).map(|fluid| liquid_number(fluid.kind));
+            if event.kind == Kind::Fall || liquid == Some(event.block) {
+                self.tick(target, event.pos);
+            }
+        }
+    }
+
+    #[cfg(test)]
+    fn wait(&mut self) {
+        for (event, due) in self.asked.drain(..) {
+            self.events.add(event, due);
         }
     }
 
@@ -784,8 +805,9 @@ impl Liquids {
     /// their turns, in an order of the engine's own.
     #[cfg(test)]
     pub(crate) fn step<T: LiquidTarget>(&mut self, target: &mut T) {
+        self.wait();
         let mut ticking: HashSet<Column> = self.order.order().iter().copied().collect();
-        for (x, z) in self.waits.chunks() {
+        for (x, z) in self.events.chunks() {
             if !ticking.contains(&(x, z)) {
                 ticking.extend((-3..=3).flat_map(|dx| (-3..=3).map(move |dz| (x + dx, z + dz))));
             }
@@ -796,10 +818,20 @@ impl Liquids {
         for (chunk, place) in self.order.order().to_vec().into_iter().zip(0..) {
             self.order.turn(Some(place));
             self.clock = self.order.clock().clone();
-            self.tick_chunk(target, chunk, (u64::MAX, u64::MAX));
+            let due = self.events.take(chunk, self.clock.of(chunk), false);
+            self.act(target, &due);
+            self.wait();
         }
         self.order.turn(None);
         self.clock = self.order.clock().clone();
+    }
+}
+
+/// What a waiting liquid is called in its [`Event`].
+pub(crate) fn liquid_number(kind: LiquidKind) -> u32 {
+    match kind {
+        LiquidKind::Water => BlockId::WATER.0,
+        LiquidKind::Lava => BlockId::LAVA.0,
     }
 }
 

@@ -4,46 +4,50 @@
 //! them passed before the stop), and so do we.
 //!
 //! - Looks, liquids and gravity go into BDS's record 0x33 and fire into 0x3a
-//!   (`world::chunk::pending_ticks`), so a world goes on in either server. A chunk that
-//!   loads gives them up ([`take_up`]); the queues stay the only truth while the server
-//!   runs.
+//!   (`world::chunk::pending_ticks`), in the order of BDS's own heap, so a world goes on in
+//!   either server as if there had been no stop. What waits beyond the room there goes into
+//!   a record of ours, made when the chunk is written and not in the tick. A chunk that
+//!   loads gives them up ([`take_up`]); the lists (`chunk_work::events`) stay the only
+//!   truth while the server runs.
 //! - What BDS's lists were never seen to hold goes into a record of ours, one for each
 //!   block, under the key [`ID`] of the block's actor or of an actor with that id if it
 //!   has none: an observer's pulse, the power a block last acted on, a comparator's
-//!   strength, and what the liquid engine is to do where no liquid is stored (harden
-//!   concrete powder beside water). BDS knows no actor of that id: there such a block waits for a change
+//!   strength. BDS knows no actor of that id: there such a block waits for a change
 //!   beside it. Worlds we saved before had all waits there, and they are still read.
 //! - Waits of BDS that mean nothing here (kelp and vines grow by random ticks) stay with
 //!   their chunk as they are ([`Unused`]).
-//! - Overdue ticks come [`OVERDUE_PER_TICK`] a tick: BDS saved up to 11,000 of them in a
+//! - Overdue ticks come a hundred a tick, as all do: BDS saved up to 11,000 of them in a
 //!   chunk of the Nether.
 //!
 //! Dispensers, droppers and crafters say in their own actor that they are to fire
 //! (`containers::dispenser`).
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use bevy_ecs::prelude::*;
 use glam::IVec3;
 use zuri_nbt::{NBTTag, tag};
 
 use super::block_actors::{header, int};
+use super::chunk_work::events::{BlockEvents, ChunkEvents, Event, KINDS, Kind};
+use super::chunk_work::queue::Queue;
+use super::chunk_work::{self, Column};
+use super::liquids::liquid_number;
 use super::scheduled::wait_of;
 use super::types::BlockRegistryResource;
-use super::{falling, fire, liquids, redstone, scheduled};
+use super::{falling, fire, redstone, scheduled};
 use crate::registry::BlockRegistry;
 use crate::registry::block::{BlockEntry, BlockId};
 use crate::world::block_entity::BlockEntity;
 use crate::world::chunk::Chunk;
-use crate::world::chunk::pending_ticks::{MAX_TICKS, PendingTick, PendingTicks};
+use crate::world::chunk::pending_ticks::{MAX_TICKS, PendingTick, PendingTicks, Rest};
 use crate::world::ecs::{ChunkData, world_to_chunk_coords, world_to_local_coords};
 
 const ID: &str = "unastar:waits";
 /// The most records one chunk is saved with (a safety limit); the blocks beyond it
 /// go on by a random tick or a change beside them.
 const MAX_RECORDS: usize = 4096;
-/// Overdue ticks a chunk that loads does in one tick (a safety limit).
-const OVERDUE_PER_TICK: u64 = 256;
 /// Nothing here waits longer than a day.
 const LONGEST: i64 = 24_000;
 
@@ -80,22 +84,7 @@ const KEYS: [(Wait, &str); 8] = [
 /// Where something waits, for what, and how many ticks more.
 pub(crate) type Waiting = (IVec3, Wait, u64);
 
-fn all(world: &World) -> Vec<Waiting> {
-    let mut all: Vec<Waiting> = Vec::new();
-    all.extend(redstone::left(world));
-    let queues = [
-        (Wait::Look, scheduled::left(world)),
-        (Wait::Liquid, liquids::left(world)),
-        (Wait::Fall, falling::left(world)),
-        (Wait::Fire, fire::left(world)),
-    ];
-    for (wait, left) in queues {
-        all.extend(left.into_iter().map(|(pos, ticks)| (pos, wait, ticks)));
-    }
-    all
-}
-
-/// What waits in a dimension, by chunk. Finding it goes through every queue and the
+/// What waits in the circuit of a dimension, by chunk. Finding it goes through the
 /// whole circuit, so whoever saves many chunks while nothing changes reckons once and
 /// hands it on.
 #[derive(Debug, Default)]
@@ -110,7 +99,7 @@ impl Waits {
                 .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         }
         let mut chunks: HashMap<(i32, i32), Vec<Waiting>> = HashMap::new();
-        for waiting in all(world) {
+        for waiting in redstone::left(world) {
             let chunk = world_to_chunk_coords(waiting.0.x, waiting.0.z);
             chunks.entry(chunk).or_default().push(waiting);
         }
@@ -155,49 +144,154 @@ fn state_at(chunk: &Chunk, pos: IVec3, liquid: bool) -> Option<u32> {
     Some(block)
 }
 
-/// Put `waiting`, and what of `unused` still has its block, into the copy of a chunk that
-/// is about to be written.
-pub(crate) fn store(chunk: &mut Chunk, waiting: &[Waiting], unused: Option<&Unused>) {
-    let mut pending = PendingTicks::default();
-    let mut ours: Vec<Waiting> = Vec::new();
-    for &(pos, wait, ticks) in waiting {
-        let list = match wait {
-            Wait::Look | Wait::Fall | Wait::Liquid => &mut pending.queued,
-            Wait::Fire => &mut pending.random,
-            // BDS's lists have no place for these.
-            Wait::PulseOn | Wait::PulseOff | Wait::Power | Wait::Output => {
-                ours.push((pos, wait, ticks));
-                continue;
-            }
-        };
-        match state_at(chunk, pos, wait == Wait::Liquid) {
-            Some(state) => {
-                let ticks = i64::try_from(ticks).unwrap_or(i64::MAX);
-                list.push(PendingTick { pos, state, ticks });
-            }
-            // No liquid is stored here, and BDS names each wait by its block.
-            None if wait == Wait::Liquid => ours.push((pos, wait, ticks)),
-            None => {}
+/// Whether anything waits in the chunk at `column` but its circuit.
+pub(crate) fn any_events(world: &World, column: Column) -> bool {
+    let events = world.get_resource::<BlockEvents>();
+    events.is_some_and(|events| events.of(column).is_some())
+}
+
+/// The state BDS is to name `event` by: that of its block, or how one usually is when
+/// another block is there by now.
+fn state_of(chunk: &Chunk, registry: &BlockRegistry, event: &Event) -> Option<u32> {
+    let here = state_at(chunk, event.pos, event.kind == Kind::Liquid);
+    here.filter(|here| match event.kind {
+        Kind::Liquid => {
+            let liquid = registry.liquid_state(*here);
+            liquid.is_some_and(|liquid| liquid_number(liquid.kind) == event.block)
         }
+        _ => registry.block_id(*here).map(|block| block.0) == Some(event.block),
+    })
+    .or_else(|| Some(registry.get(event.block)?.default_state_id))
+}
+
+/// Put what waits at `column` into the lists of the copy of a chunk that is about to be
+/// written. Whether anything does.
+pub(crate) fn store_events(world: &World, chunk: &mut Chunk, column: Column) -> bool {
+    let events = world.get_resource::<BlockEvents>();
+    let Some(events) = events.and_then(|events| events.of(column)) else {
+        return false;
+    };
+    let now = chunk_work::time_at(world, IVec3::new(column.0 << 4, 0, column.1 << 4));
+    let registry = BlockRegistry::vanilla();
+    let list = |fire: bool| -> Vec<PendingTick> {
+        let first = events.queue(fire).heap().take(MAX_TICKS);
+        first
+            .filter_map(|(due, what)| {
+                let mut event = events.event(column, what)?;
+                if event.kind == Kind::Fire && !fire::is_own(world, event.pos, due) {
+                    // The turn of a fire that went out: it only takes a place.
+                    (event.kind, event.block) = (Kind::Look, BlockId::AIR.0);
+                }
+                Some(PendingTick {
+                    pos: event.pos,
+                    state: state_of(chunk, registry, &event)?,
+                    ticks: due - now as i64,
+                })
+            })
+            .collect()
+    };
+    let (queued, random) = (list(false), list(true));
+    let more = |fire: bool| events.queue(fire).len() > MAX_TICKS as u64;
+    let rest = (more(false) || more(true)).then(|| {
+        // The lists are shared: the tick goes on with a copy when it changes them.
+        let events = events.clone();
+        Rest::ToStore(Arc::new(move || encode_rest(&events, now)))
+    });
+    chunk.set_pending_ticks(PendingTicks {
+        queued,
+        random,
+        rest,
+    });
+    true
+}
+
+/// The version of our record.
+const REST_VERSION: u8 = 1;
+
+fn put_bytes(out: &mut Vec<u8>, bytes: &[u8]) {
+    out.extend_from_slice(&(bytes.len() as u32).to_le_bytes());
+    out.extend_from_slice(bytes);
+}
+
+fn take_bytes<'a>(bytes: &mut &'a [u8]) -> Option<&'a [u8]> {
+    let (length, rest) = bytes.split_first_chunk::<4>()?;
+    let (taken, rest) = rest.split_at_checked(u32::from_le_bytes(*length) as usize)?;
+    *bytes = rest;
+    Some(taken)
+}
+
+/// What waits beyond BDS's lists: the names of the numbers, then both lists.
+fn encode_rest(events: &ChunkEvents, now: u64) -> Vec<u8> {
+    let registry = BlockRegistry::vanilla();
+    let mut out = vec![REST_VERSION];
+    let mut names = Vec::new();
+    for (kind, block) in events.names() {
+        names.push(KINDS.iter().position(|one| one == kind).unwrap_or(0) as u8);
+        let name = registry.get(*block).map(|block| block.string_id.as_str());
+        put_bytes(&mut names, name.unwrap_or_default().as_bytes());
     }
+    put_bytes(&mut out, &names);
+    for fire in [false, true] {
+        put_bytes(&mut out, &events.queue(fire).encode_rest(MAX_TICKS, now));
+    }
+    out
+}
+
+/// The names and the two lists of [`encode_rest`]. A block nobody knows any more has a
+/// name of its own, and only takes places.
+fn read_rest(mut bytes: &[u8]) -> Option<(Vec<(Kind, u32)>, [&[u8]; 2])> {
+    let registry = BlockRegistry::vanilla();
+    let (version, rest) = bytes.split_first()?;
+    if *version != REST_VERSION {
+        return None;
+    }
+    bytes = rest;
+    let mut list = take_bytes(&mut bytes)?;
+    let mut names = Vec::new();
+    while let Some((kind, rest)) = list.split_first() {
+        list = rest;
+        let name = std::str::from_utf8(take_bytes(&mut list)?).ok()?;
+        let block = registry.get_by_name(name);
+        let block = block.map_or(u32::MAX, |block| block.block_id().0);
+        names.push((*KINDS.get(usize::from(*kind))?, block));
+    }
+    Some((names, [take_bytes(&mut bytes)?, take_bytes(&mut bytes)?]))
+}
+
+/// Put what the circuit is `waiting` for, and what of `unused` still has its block, into
+/// the copy of a chunk that is about to be written.
+pub(crate) fn store(chunk: &mut Chunk, waiting: &[Waiting], unused: Option<&Unused>) {
     if let Some(Unused(unused)) = unused {
         let registry = BlockRegistry::vanilla();
+        let mut pending = chunk.take_pending_ticks();
         let stands = |tick: &&PendingTick| {
             let here = state_at(chunk, tick.pos, false);
             here.is_some_and(|here| registry.block_id(here) == registry.block_id(tick.state))
         };
-        let of = |ticks: &[PendingTick]| ticks.iter().filter(stands).copied().collect::<Vec<_>>();
-        pending.queued.extend(of(&unused.queued));
-        pending.random.extend(of(&unused.random));
+        for (list, unused) in [
+            (&mut pending.queued, &unused.queued),
+            (&mut pending.random, &unused.random),
+        ] {
+            for tick in unused.iter().filter(stands) {
+                if list.len() < MAX_TICKS {
+                    push_heap(list, *tick);
+                }
+            }
+        }
+        chunk.set_pending_ticks(pending);
     }
-    for list in [&mut pending.queued, &mut pending.random] {
-        // The sooner is not lost when there are too many.
-        list.sort_by_key(|tick| tick.ticks);
-        list.truncate(MAX_TICKS);
+    if !waiting.is_empty() {
+        store_ours(chunk, waiting);
     }
-    chunk.set_pending_ticks(pending);
-    if !ours.is_empty() {
-        store_ours(chunk, &ours);
+}
+
+/// Add `tick` to a list in the order of a heap.
+fn push_heap(list: &mut Vec<PendingTick>, tick: PendingTick) {
+    list.push(tick);
+    let mut at = list.len() - 1;
+    while at > 0 && list[(at - 1) / 2].ticks > tick.ticks {
+        list.swap(at, (at - 1) / 2);
+        at = (at - 1) / 2;
     }
 }
 
@@ -289,64 +383,60 @@ fn take_out(chunk: &mut Chunk, waiting: &mut Vec<Waiting>) -> bool {
     true
 }
 
-/// Take BDS's lists out of a chunk that loaded: what this server waits for goes to
-/// `waiting`, the rest is returned. Whether there was any.
-fn take_pending(chunk: &mut Chunk, waiting: &mut Vec<Waiting>) -> Option<Unused> {
+/// Take BDS's lists and ours out of a chunk that loaded: what waits, and what does so for
+/// BDS alone. `None` when there was nothing.
+fn take_pending(chunk: &mut Chunk) -> Option<(ChunkEvents, Unused)> {
     let pending = chunk.take_pending_ticks();
     if pending.is_empty() {
         return None;
     }
     let registry = BlockRegistry::vanilla();
-    let mut overdue: u64 = 0;
+    let rest = pending.rest.as_ref().map(Rest::bytes);
+    let rest = rest.as_deref().and_then(read_rest);
+    if pending.rest.is_some() && rest.is_none() {
+        tracing::warn!(chunk = ?(chunk.x, chunk.z), "unreadable record of waiting blocks; skipping it");
+    }
+    let (names, rests) = rest.map_or((Vec::new(), [None; 2]), |(names, rests)| {
+        (names, rests.map(Some))
+    });
+    let mut events = ChunkEvents::named(names);
     let mut unused = Unused::default();
     let lists = [
-        (pending.queued, &mut unused.0.queued),
-        (pending.random, &mut unused.0.random),
+        (pending.queued, &mut unused.0.queued, rests[0]),
+        (pending.random, &mut unused.0.random, rests[1]),
     ];
-    for (ticks, unused) in lists {
+    let queues = lists.map(|(ticks, unused, rest)| {
+        let mut first = Vec::with_capacity(ticks.len());
         for tick in ticks {
-            let liquid = registry.liquid_state(tick.state);
-            let Some(here) = state_at(chunk, tick.pos, liquid.is_some()) else {
+            let Some(block) = registry.get_by_runtime_id(tick.state) else {
                 continue;
             };
-            // The tick of a block that is gone is over. A liquid may be deeper by now, and
-            // a source called by its other name.
-            let same = match liquid {
-                Some(liquid) => registry
-                    .liquid_state(here)
-                    .is_some_and(|here| here.kind == liquid.kind),
-                None => registry.block_id(here) == registry.block_id(tick.state),
-            };
-            if !same {
+            if grows_by_chance(block) {
+                unused.push(tick);
                 continue;
             }
-            let block = registry.get_by_runtime_id(here);
-            let wait = match block {
-                _ if liquid.is_some() => Wait::Liquid,
-                Some(_) if fire::is_fire(here) => Wait::Fire,
-                Some(block) if falling::falls(block) => Wait::Fall,
-                Some(block) if grows_by_chance(block) => {
-                    unused.push(tick);
-                    continue;
-                }
-                _ => Wait::Look,
+            let (kind, number) = match registry.liquid_state(tick.state) {
+                Some(liquid) => (Kind::Liquid, liquid_number(liquid.kind)),
+                None if fire::is_fire(tick.state) => (Kind::Fire, block.block_id().0),
+                None if falling::falls(block) => (Kind::Fall, block.block_id().0),
+                None => (Kind::Look, block.block_id().0),
             };
-            let ticks = if tick.ticks > 0 {
-                tick.ticks.min(LONGEST) as u64
-            } else {
-                overdue += 1;
-                1 + (overdue - 1) / OVERDUE_PER_TICK
-            };
-            waiting.push((tick.pos, wait, ticks));
-            // Concrete powder has one tick in BDS, whether it is to fall or to harden.
-            if wait == Wait::Fall
-                && block.is_some_and(|block| block.string_id.ends_with("_concrete_powder"))
-            {
-                waiting.push((tick.pos, Wait::Liquid, ticks));
-            }
+            let what = events.number(Event {
+                pos: tick.pos,
+                kind,
+                block: number,
+            });
+            first.extend(what.map(|what| (tick.ticks.min(LONGEST), what)));
         }
-    }
-    Some(unused)
+        Queue::decode(&first, rest)
+            .or_else(|| {
+                tracing::warn!(chunk = ?(chunk.x, chunk.z), "damaged record of waiting blocks; skipping it");
+                Queue::decode(&first, None)
+            })
+            .unwrap_or_default()
+    });
+    let [queued, fires] = queues;
+    Some((events.with(queued, fires), unused))
 }
 
 /// Whether `block` waits in BDS until it grows, which it does here by random ticks.
@@ -360,9 +450,23 @@ fn grows_by_chance(block: &BlockEntry) -> bool {
 /// What waits by the copy of a chunk that was written.
 #[cfg(test)]
 pub(crate) fn records(chunk: &Chunk) -> Vec<Waiting> {
-    let mut waiting = Vec::new();
     let mut chunk = chunk.clone();
-    take_pending(&mut chunk, &mut waiting);
+    let mut waiting = Vec::new();
+    if let Some((mut events, _)) = take_pending(&mut chunk) {
+        for fire in [false, true] {
+            events.begin_at(0);
+            for (due, what) in events.queue(fire).heap() {
+                let event = events.event((chunk.x, chunk.z), what).unwrap();
+                let wait = match event.kind {
+                    Kind::Look => Wait::Look,
+                    Kind::Fall => Wait::Fall,
+                    Kind::Liquid => Wait::Liquid,
+                    Kind::Fire => Wait::Fire,
+                };
+                waiting.push((event.pos, wait, due.max(0) as u64));
+            }
+        }
+    }
     take_out(&mut chunk, &mut waiting);
     waiting
 }
@@ -387,37 +491,88 @@ pub(crate) fn take_up(
         return;
     };
     let mut waiting = Vec::new();
-    let unused = take_pending(&mut chunk.inner, &mut waiting);
-    if take_out(&mut chunk.inner, &mut waiting) || !waiting.is_empty() {
+    let pending = take_pending(&mut chunk.inner);
+    if take_out(&mut chunk.inner, &mut waiting) || pending.is_some() {
         commands.entity(added.entity).insert(StoredWaits);
     }
-    if let Some(unused) = unused.filter(|unused| !unused.0.is_empty()) {
+    let (events, unused) = pending.unwrap_or_default();
+    if !unused.0.is_empty() {
         commands.entity(added.entity).insert(unused);
     }
+    let column = (chunk.inner.x, chunk.inner.z);
     let mut anew = Vec::new();
     let wait = |state: u32| wait_of(blocks.0.get_by_runtime_id(state)?, state);
     chunk.inner.for_each_block(
         |state| wait(state).is_some(),
         |pos, state| anew.extend(wait(state).map(|ticks| (pos, ticks))),
     );
-    if waiting.is_empty() && anew.is_empty() {
+    if waiting.is_empty() && anew.is_empty() && events.is_empty() {
         return;
     }
-    commands.queue(move |world: &mut World| resume(world, waiting, anew));
+    commands.queue(move |world: &mut World| resume(world, column, events, waiting, anew));
 }
 
-fn resume(world: &mut World, waiting: Vec<Waiting>, anew: Vec<(IVec3, u64)>) {
-    let of = |wanted: Wait| {
-        let these = waiting.iter().filter(move |(_, wait, _)| *wait == wanted);
-        these
-            .map(|&(pos, _, ticks)| (pos, ticks.max(1)))
+fn resume(
+    world: &mut World,
+    column: Column,
+    events: ChunkEvents,
+    waiting: Vec<Waiting>,
+    anew: Vec<(IVec3, u64)>,
+) {
+    let now = chunk_work::time_at(world, IVec3::new(column.0 << 4, 0, column.1 << 4));
+    let mut lists = world.get_resource_or_init::<BlockEvents>();
+    // One that was away for a while kept its waits, and they are newer.
+    if lists.of(column).is_none() {
+        lists.resume(column, events, now);
+        let fires = lists.of(column).map(|events| {
+            let list = events.queue(true).heap();
+            list.filter_map(|(due, what)| {
+                let event = events.event(column, what)?;
+                (event.kind == Kind::Fire).then_some((event.pos, u64::try_from(due).unwrap_or(0)))
+            })
             .collect::<Vec<_>>()
-    };
-    scheduled::resume(world, of(Wait::Look), anew);
-    liquids::resume(world, &of(Wait::Liquid));
-    falling::resume(world, &of(Wait::Fall));
-    fire::resume(world, &of(Wait::Fire));
+        });
+        for (pos, wait, ticks) in &waiting {
+            let kind = match wait {
+                Wait::Look => Kind::Look,
+                Wait::Fall => Kind::Fall,
+                Wait::Liquid => Kind::Liquid,
+                Wait::Fire => Kind::Fire,
+                Wait::PulseOn | Wait::PulseOff | Wait::Power | Wait::Output => continue,
+            };
+            wait_as_before(world, *pos, kind, (*ticks).max(1));
+        }
+        fire::resume(world, &fires.unwrap_or_default());
+        scheduled::wait_anew(world, anew);
+    }
     redstone::resume(world, &waiting);
+}
+
+/// A wait out of a record we wrote before BDS's lists had it.
+fn wait_as_before(world: &mut World, pos: IVec3, kind: Kind, ticks: u64) {
+    let Some(state) = crate::entity::systems::BlockSource::block_at(&*world, pos) else {
+        return;
+    };
+    let registry = BlockRegistry::vanilla();
+    let liquid = registry.liquid_state(state);
+    let block = match (kind, liquid) {
+        (Kind::Liquid, Some(liquid)) => Some(liquid_number(liquid.kind)),
+        _ => registry.block_id(state).map(|block| block.0),
+    };
+    // Powder beside water hardens at its look for ground.
+    let kind = match kind {
+        Kind::Liquid if liquid.is_none() => Kind::Fall,
+        kind => kind,
+    };
+    if let Some(block) = block {
+        let due = chunk_work::time_at(world, pos) + ticks;
+        world
+            .resource_mut::<BlockEvents>()
+            .add(Event { pos, kind, block }, due);
+        if kind == Kind::Fire {
+            fire::resume(world, &[(pos, due)]);
+        }
+    }
 }
 
 #[cfg(test)]

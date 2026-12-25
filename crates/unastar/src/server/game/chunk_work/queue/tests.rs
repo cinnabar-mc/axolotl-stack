@@ -67,7 +67,9 @@ fn a_chunk_works_off_its_waits_in_the_very_order_of_bds() {
     let recorded = recorded("event_queue");
     let scene = |name: &str| &recorded["cases"][name];
     let coral = |range: std::ops::Range<u32>, set: u64| {
-        range.map(move |n| (set, set + CORAL, DIED + n)).collect::<Vec<_>>()
+        range
+            .map(move |n| (set, set + CORAL, DIED + n))
+            .collect::<Vec<_>>()
     };
     let sand = |count: u32| (0..count).map(|n| (48, 50, FELL + n)).collect::<Vec<_>>();
     let told = |times: u32| {
@@ -193,6 +195,9 @@ fn waits_over_the_exact_ones_are_packed_and_none_is_lost() {
     }
     assert_eq!(queue.heap().len(), exact as usize);
     assert_eq!(queue.len(), 20_000);
+    let mut tally = BTreeMap::new();
+    queue.tally(|what, times| *tally.entry(what).or_insert(0) += times);
+    assert_eq!(tally.values().sum::<u64>(), 20_000);
     let mut came = BTreeMap::new();
     let mut now = 9;
     let mut last = 0;
@@ -214,9 +219,14 @@ fn waits_over_the_exact_ones_are_packed_and_none_is_lost() {
             assert_eq!(again.heap, {
                 let shift = again.heap[0].0 as i64 - queue.heap[0].0 as i64;
                 let moved = queue.heap.iter();
-                moved.map(|(due, what)| ((*due as i64 + shift) as u32, *what)).collect::<Vec<_>>()
+                moved
+                    .map(|(due, what)| ((*due as i64 + shift) as u32, *what))
+                    .collect::<Vec<_>>()
             });
             assert_eq!(again.bytes, queue.bytes);
+            let mut left = 0;
+            again.tally(|_, times| left += times);
+            assert_eq!(left, before);
             queue.clear(&mut held);
             assert!(again.adopt(&mut held));
             queue = again;
@@ -228,7 +238,11 @@ fn waits_over_the_exact_ones_are_packed_and_none_is_lost() {
             *came.entry(what).or_insert(0) += 1;
         }
         // Never one before its time.
-        let over: u64 = asked.iter().filter(|((due, _), _)| *due <= now).map(|(_, n)| *n).sum();
+        let over: u64 = asked
+            .iter()
+            .filter(|((due, _), _)| *due <= now)
+            .map(|(_, n)| *n)
+            .sum();
         last += PER_TICK as u64;
         assert!(came.values().sum::<u64>() <= over.min(last));
     }

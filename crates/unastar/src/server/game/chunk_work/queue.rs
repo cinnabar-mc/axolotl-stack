@@ -314,7 +314,10 @@ impl Queue {
         if self.cursor.done(&bytes) {
             self.cursor = Cursor::default();
             self.segments.pop_front();
-            self.first += self.segments.front().map_or(0, |next| u32::from(next.after));
+            self.first += self
+                .segments
+                .front()
+                .map_or(0, |next| u32::from(next.after));
             let mut freed = SEGMENT_COST;
             let kept = &mut self.lists[usize::from(list)];
             if let Some(kept) = kept {
@@ -342,7 +345,11 @@ impl Queue {
         self.close(now, held);
         let mut taken = Vec::new();
         while taken.len() < most {
-            let exact = self.heap.first().map(|wait| wait.0).filter(|due| *due <= now);
+            let exact = self
+                .heap
+                .first()
+                .map(|wait| wait.0)
+                .filter(|due| *due <= now);
             let packed = (!self.segments.is_empty()).then_some(self.first);
             let what = match (exact, packed) {
                 (Some(exact), packed) if packed.is_none_or(|packed| exact <= packed) => {
@@ -359,6 +366,38 @@ impl Queue {
             self.reset();
         }
         taken
+    }
+
+    /// Everything that waits, by no order, and how often. Each list is read once, however
+    /// often it is there.
+    pub(crate) fn tally(&self, mut count: impl FnMut(u32, u64)) {
+        for (_, what) in &self.heap {
+            count(*what, 1);
+        }
+        for what in self.later.values().flat_map(|bucket| &bucket.loose) {
+            count(*what, 1);
+        }
+        let mut read = |bytes: &[u8], mut cursor: Cursor, times: u64| {
+            while !cursor.done(bytes) {
+                let Some(what) = cursor.next(bytes) else {
+                    return;
+                };
+                let again = std::mem::take(&mut cursor.again);
+                count(what, times * (1 + u64::from(again)));
+            }
+        };
+        let first = self.segments.front().map(|segment| segment.list);
+        for (number, list) in self.lists.iter().enumerate() {
+            let Some(list) = list else { continue };
+            let started = first.is_some_and(|first| usize::from(first) == number);
+            if started {
+                read(&list.bytes, self.cursor.clone(), 1);
+            }
+            let whole = u64::from(list.segments) - u64::from(started);
+            if whole > 0 {
+                read(&list.bytes, Cursor::default(), whole);
+            }
+        }
     }
 
     /// Whether something is due at `now`.
@@ -532,8 +571,8 @@ impl Queue {
             Some(front) => {
                 let list = &queue.lists[usize::from(front.list)].as_ref()?.bytes;
                 let whole = count(list, Cursor::default())?;
-                let left = count(list, queue.cursor.clone())
-                    .filter(|left| (1..=whole).contains(left))?;
+                let left =
+                    count(list, queue.cursor.clone()).filter(|left| (1..=whole).contains(left))?;
                 queue.packed -= whole - left;
             }
             None => queue.cursor = Cursor::default(),

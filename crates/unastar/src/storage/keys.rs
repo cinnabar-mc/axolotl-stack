@@ -101,6 +101,14 @@ pub fn pending_ticks_keys(pos: ChunkPos, dim: i32) -> [Vec<u8>; 2] {
     [KEY_QUEUED_TICKS, KEY_RANDOM_TICKS].map(|key| chunk_key(pos, dim, &[key]))
 }
 
+/// Build the key of our record of the waiting ticks those two have no room for
+/// ([`crate::world::chunk::pending_ticks::Rest`]). BDS reads no such key.
+pub fn more_ticks_key(pos: ChunkPos, dim: i32) -> Vec<u8> {
+    let mut key = b"unastar:ticks:".to_vec();
+    key.extend(chunk_key(pos, dim, &[]));
+    key
+}
+
 /// Build the finalisation key.
 pub fn finalisation_key(pos: ChunkPos, dim: i32) -> Vec<u8> {
     chunk_key(pos, dim, &[KEY_FINALISATION])

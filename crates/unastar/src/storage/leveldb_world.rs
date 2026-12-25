@@ -363,16 +363,23 @@ impl WorldProvider for LevelDBWorldProvider {
                         chunk.set_known_structures(known);
                     }
 
-                    let mut waits = [Vec::new(), Vec::new()];
-                    for (key, waits) in keys::pending_ticks_keys(pos, dim).iter().zip(&mut waits) {
-                        if let Some(data) =
-                            db.get(key, &read_opts).map_err(StorageError::Database)?
-                        {
-                            *waits = waiting(&data, pos);
-                        }
-                    }
-                    let [queued, random] = waits;
-                    chunk.set_pending_ticks(PendingTicks { queued, random });
+                    let get = |key: &[u8]| {
+                        let found = db.get(key, &read_opts).map_err(StorageError::Database);
+                        found.map(|record| record.map(|record| record.to_vec()))
+                    };
+                    let [queued, random] = keys::pending_ticks_keys(pos, dim);
+                    let (queued, random) = (get(&queued)?, get(&random)?);
+                    let records = [&queued, &random].map(|record| record.as_deref());
+                    let rest = get(&keys::more_ticks_key(pos, dim))?.and_then(|rest| {
+                        pending_ticks::decode_rest(&rest, records.map(Option::unwrap_or_default))
+                    });
+                    let [queued, random] = records
+                        .map(|record| record.map_or_else(Vec::new, |record| waiting(record, pos)));
+                    chunk.set_pending_ticks(PendingTicks {
+                        queued,
+                        random,
+                        rest,
+                    });
 
                     let mut column = ChunkColumn::new(chunk);
                     // Actors live under `actorprefix<id>` records listed by the
@@ -484,8 +491,10 @@ impl WorldProvider for LevelDBWorldProvider {
 
         let known = col.chunk.known_structures().map(<[_]>::to_vec);
         let waits = col.chunk.pending_ticks();
+        let rest = waits.rest.clone();
         let waits = [&waits.queued, &waits.random].map(|ticks| pending_ticks::encode(ticks));
         let waits_keys = keys::pending_ticks_keys(pos, dim);
+        let rest_key = keys::more_ticks_key(pos, dim);
 
         self.blocking(move |db| {
             let mut batch = WriteBatch::new();
@@ -537,6 +546,14 @@ impl WorldProvider for LevelDBWorldProvider {
                     Some(record) => batch.put(key, record),
                     None => batch.delete(key),
                 }
+            }
+            match rest {
+                Some(rest) => {
+                    let beside = [&waits[0], &waits[1]];
+                    let beside = beside.map(|record| record.as_deref().unwrap_or_default());
+                    batch.put(&rest_key, &pending_ticks::encode_rest(&rest, beside));
+                }
+                None => batch.delete(&rest_key),
             }
 
             // The digest replaces the chunk's actor list; records of actors
@@ -965,6 +982,7 @@ mod tests {
             let waits = PendingTicks {
                 queued: vec![tick(5, 3), tick(6, 30)],
                 random: vec![tick(7, 8)],
+                rest: Some(pending_ticks::Rest::Stored([9, 8, 7][..].into())),
             };
             column.chunk.set_pending_ticks(waits.clone());
             provider.save_column(pos, dim, &column).await?;
@@ -976,9 +994,11 @@ mod tests {
             let loaded = provider.load_column(pos, dim).await?.unwrap();
             assert_eq!(loaded.chunk.pending_ticks().random, waits.random);
             assert!(loaded.chunk.pending_ticks().queued.is_empty());
+            // BDS, which knows nothing of the rest, wrote its own since.
+            assert_eq!(loaded.chunk.pending_ticks().rest, None);
             column.chunk.set_pending_ticks(PendingTicks::default());
             provider.save_column(pos, dim, &column).await?;
-            for key in [queued, random] {
+            for key in [queued, random, keys::more_ticks_key(pos, dim)] {
                 assert_eq!(provider.db.get(&key).unwrap(), None);
             }
         }

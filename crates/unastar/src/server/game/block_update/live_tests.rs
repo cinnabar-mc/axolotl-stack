@@ -21,7 +21,7 @@ use crate::server::game::blocks::{
     commit_block_event, destroy_block, layer_at, set_block, set_block_by_command, write_block,
 };
 use crate::server::game::capture_replay::{FEET, Replay};
-use crate::server::game::scheduled::ScheduledBlocks;
+use crate::server::game::chunk_work::events::BlockEvents;
 use crate::world::chunk::blocks::{AIR, STONE, WATER};
 use crate::world::ecs::ChunkData;
 use crate::world::rules::{Difficulty, GameRules};
@@ -73,7 +73,7 @@ fn clear(h: &mut Replay, cell: IVec3) {
     for entity in left {
         world.despawn(entity);
     }
-    world.remove_resource::<ScheduledBlocks>();
+    world.insert_resource(BlockEvents::default());
 }
 
 fn ticks(h: &mut Replay, count: u64) {

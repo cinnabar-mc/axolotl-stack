@@ -85,7 +85,7 @@ fn is(world: &World, pos: IVec3, name: &str) -> bool {
 /// Run the fires for `ticks`, or until `done`; the ticks it took.
 fn burn_until(world: &mut World, ticks: u64, mut done: impl FnMut(&World, u64) -> bool) -> u64 {
     for tick in 1..=ticks {
-        chunk_work::tick_alone(world, tick_chunk);
+        chunk_work::tick_alone(world);
         if done(world, tick) {
             return tick;
         }
@@ -546,34 +546,53 @@ fn lava_lights_what_it_ignites_and_nothing_else() {
     assert!(!lit("hay_block", false));
 }
 
+/// Forget every wait, as a world that did not save them.
+fn forget_waits(world: &mut World) {
+    world.insert_resource(FireTicks::default());
+    world.insert_resource(BlockEvents::default());
+}
+
+/// A thousand fires lit in one tick have their first turn over ten ticks, a hundred each, as
+/// on BDS 1.26.51 (`technical/event_queue_fire.json`), whatever else waits in the chunk. A
+/// fire waits once.
 #[test]
-fn a_burning_forest_is_worked_off_over_several_ticks() {
-    let (chunk, never) = ((0, 0), (u64::MAX, u64::MAX));
-    let mut ticks = FireTicks::default();
+fn a_chunk_runs_a_hundred_fires_a_tick_as_on_bds() {
+    let path = format!(
+        "{}/../unastar-data/data/measured/technical/event_queue_fire.json",
+        env!("CARGO_MANIFEST_DIR"),
+    );
+    let recorded: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    for scene in ["fires 1000, jam", "fires 1000, alone"] {
+        let case = &recorded["cases"][scene];
+        for run in case["only"].as_array().unwrap() {
+            let rows = run.as_array().unwrap().iter();
+            let rows = rows.chain(case["rows"].as_array().unwrap());
+            let aged: Vec<(u64, f64)> = rows
+                .filter(|row| row[1] == "aged" && row[0].as_u64().unwrap() < 70)
+                .map(|row| (row[0].as_u64().unwrap(), row[2].as_f64().unwrap()))
+                .collect();
+            // A turn makes a fire older with a chance of one in three: of a hundred 33 +- 4.7.
+            let mut ticks: Vec<u64> = aged.iter().map(|(tick, _)| *tick).collect();
+            ticks.sort_unstable();
+            assert_eq!(ticks, (49..59).collect::<Vec<_>>(), "{scene}");
+            let all: f64 = aged.iter().map(|(_, aged)| aged).sum();
+            assert!((all - 1000.0 / 3.0).abs() < 60.0, "{scene}: {all}");
+        }
+    }
+    let (mut ticks, mut events) = (FireTicks::default(), BlockEvents::default());
     for i in 0..1000 {
         let pos = IVec3::new(i % 16, i / 16, 0);
-        ticks.schedule(pos, 5);
-        ticks.schedule(pos, 2);
+        ticks.schedule(&mut events, pos, 5);
+        ticks.schedule(&mut events, pos, 2);
     }
-    assert_eq!(ticks.take(chunk, 4, never), None, "a fire waits once");
-    let mut order = Vec::new();
-    for now in 5.. {
-        let mut taken = 0;
-        while let Some(pos) = ticks.take(chunk, now, never) {
-            order.push(pos.y * 16 + pos.x);
-            taken += 1;
-        }
-        assert!(taken <= MAX_TICKS);
-        if taken == 0 {
-            break;
-        }
+    assert!(events.take((0, 0), 4, true).is_empty(), "a fire waits once");
+    for now in 5..15 {
+        let due = events.take((0, 0), now, true);
+        assert_eq!(due.len(), 100);
+        assert!(due.iter().all(|fire| ticks.begin(fire.pos, now)));
     }
-    assert_eq!(
-        order,
-        (0..1000).collect::<Vec<_>>(),
-        "first come, first run"
-    );
-    assert!(ticks.waiting.is_empty() && ticks.waits.chunks().is_empty());
+    assert!(ticks.waiting.is_empty() && events.chunks().is_empty());
 }
 
 /// The space above the build limit reads as air, but nothing burns there.
@@ -632,27 +651,25 @@ fn fire_sleeps_while_its_chunk_does_not_tick() {
     );
 }
 
-/// A fire lit where one went out is saved with its own turn and not with the old one's,
-/// and one that went out with none.
+/// A fire lit where one went out has its own turn and not the old one's; what is left of
+/// that only takes a place.
 #[test]
-fn only_the_turn_of_a_fire_that_burns_is_saved() {
+fn a_fire_lit_again_has_a_turn_of_its_own() {
     let mut h = field(11);
     let world = h.world();
-    let [again, out] = [5, 9].map(|x| IVec3::new(x, FLOOR + 1, 5));
-    *world.resource_mut::<FireTicks>() = FireTicks::default();
-    for pos in [again, out] {
-        put(world, pos, "fire");
-        world.resource_mut::<FireTicks>().put(pos, 7);
-        put(world, pos, "air");
-    }
-    put(world, again, "fire");
+    let again = IVec3::new(5, FLOOR + 1, 5);
+    forget_waits(world);
     let now = chunk_work::time_at(world, again);
-    world.resource_mut::<FireTicks>().put(again, now + 30);
-    assert_eq!(left(world), [(again, 30)]);
-    // It takes that turn after a reload, too.
-    *world.resource_mut::<FireTicks>() = FireTicks::default();
-    resume(world, &[(again, 30)]);
-    assert_eq!(left(world), [(again, 30)]);
+    world.resource_scope(|world, mut ticks: Mut<FireTicks>| {
+        let mut events = world.resource_mut::<BlockEvents>();
+        ticks.put(&mut events, again, now + 7);
+        ticks.put(&mut events, again, now + 30);
+    });
+    assert!(!is_own(world, again, now as i64 + 7));
+    assert!(is_own(world, again, now as i64 + 30));
+    let mut ticks = world.resource_mut::<FireTicks>();
+    assert!(!ticks.begin(again, now + 7));
+    assert!(ticks.begin(again, now + 30));
 }
 
 /// A fire that was loaded from a world that did not save its wait burns on after a
@@ -663,7 +680,7 @@ fn a_random_tick_wakes_a_fire_without_a_tick() {
     let world = h.world();
     let fire = IVec3::new(5, FLOOR + 1, 5);
     put(world, fire, "fire");
-    *world.resource_mut::<FireTicks>() = FireTicks::default();
+    forget_waits(world);
     burn_until(world, 1000, |_, _| false);
     assert_eq!(world.block_at(fire).and_then(age_of), Some(0));
     random_tick(world, fire);
