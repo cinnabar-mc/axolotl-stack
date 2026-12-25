@@ -42,3 +42,5 @@ reads the fixture and passes. "Ours" is the code on `join/wave-3` or the pull re
 | silverfish under water, a nautilus in kelp, seagrass and a wet slab (`measured_breath.rs`) | breathe | drown; suffocate | `mobs/breath.json` |
 | a head of a piston that just touches a mob 0.4 wide at its edge | leaves it | pushes it | `mobs/pushed.json`, `at its edge` |
 | fish on land (`mob/ai`) | hop 0.2, 0.1, 0, -0.1 a tick without drag | lie still without a mind | `mobs/climbs.json` |
+| a cow and one of 21 kinds that push each other (zombies, husks, drowned, skeletons, strays, cats, foxes, horses, ...; `measured_pushes.rs`, `OPEN`) | once a tick when 0.2 blocks or less are left between them; other kinds of the same width twice | all twice | `mobs/pushed.json`, `shoves` |
+| foxes, rabbits, endermites and silverfish that fall onto powder snow from 5 blocks | go through it | stand on it | `mobs/climbs.json`, `powder snow from high` |
