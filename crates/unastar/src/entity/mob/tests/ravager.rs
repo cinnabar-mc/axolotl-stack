@@ -268,6 +268,7 @@ fn a_block_that_stuns_pushes_half_as_far() {
     let mut a = floor(408, Difficulty::Normal, GameMode::Survival);
     let player = tough_player(&mut a);
     a.move_player(GROUND + DVec3::X * 2.2);
+    a.world().entity_mut(player).insert(PlayerInput::default());
     let mut seen = [false; 2];
     for _ in 0..30 {
         let mob = still(&mut a, RAVAGER, GROUND);

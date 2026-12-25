@@ -1298,6 +1298,8 @@ fn nothing_follows_a_hit_that_broke_a_vehicle() {
         for (name, strike) in &strikes {
             let mut a = world_of(40);
             let vehicle = a.adult(identifier, DVec3::new(8.5, SURFACE, 8.5));
+            // Worn, or a minecart bears a shulker bullet: 4 of the 5 it takes.
+            hit(&mut a, vehicle, 1.0, Cause::EntityAttack, false);
             strike(&mut a, vehicle);
             a.ticks(2);
             assert!(!exists(&mut a, vehicle), "{identifier}, {name}");
@@ -1462,7 +1464,8 @@ fn a_tnt_minecart_drops_what_it_breaks_by_the_rule_of_tnt() {
         a.move_player(DVec3::new(-12.5, SURFACE, -12.5));
         let cart = a.adult(TNT_CART, DVec3::new(8.5, SURFACE, 8.5));
         hit(&mut a, cart, 100.0, Cause::EntityExplosion, false);
-        for _ in 0..5 {
+        // An explosion lights a fuse of half a second to two.
+        for _ in 0..45 {
             if !exists(&mut a, cart) {
                 break;
             }
@@ -1518,7 +1521,7 @@ fn a_cart_leaves_itself_only_while_entities_drop() {
     let sticks = world_stack(a.world(), "minecraft:stick", 9).unwrap();
     slots.set_item(4, sticks).unwrap();
     store(a.world(), cart, None, &slots);
-    hit(&mut a, cart, 4.0, Cause::EntityAttack, true);
+    hit(&mut a, cart, 5.0, Cause::EntityAttack, true);
     assert!(!exists(&mut a, cart));
     assert_eq!(a.take_drops(), [("minecraft:stick".to_owned(), 9)]);
 }

@@ -47,6 +47,10 @@ const BRAKED_TO_REST: f64 = 0.03;
 /// The share of its speed a ridden and an empty cart keep.
 const RIDDEN_GLIDE: f64 = 0.997;
 const EMPTY_GLIDE: f64 = 0.96;
+/// The share of its speed a ridden cart moves by on rails; off them it moves by all
+/// of it (`technical/carts.json`: the last rail of a ridden trial). The ridden boost,
+/// start and limits are of what it moves by.
+const RIDDEN_SHARE: f64 = 0.75;
 /// A rider pushes a cart slower than this, by so much a tick. Provisional.
 const RIDER_PUSHES_BELOW: f64 = 0.1;
 const RIDER_PUSH: f64 = 0.01;
@@ -214,12 +218,12 @@ impl Cart<'_> {
     pub fn run(&self, blocks: &impl BlockSource, track: &Track, from: Motion) -> Motion {
         let start = track.point(from.feet);
         let line = track.line();
-        let (glide, boost, start_speed) = if self.ridden {
-            (RIDDEN_GLIDE, RIDDEN_BOOST, RIDDEN_START)
+        let (share, glide, boost, start_speed) = if self.ridden {
+            (RIDDEN_SHARE, RIDDEN_GLIDE, RIDDEN_BOOST, RIDDEN_START)
         } else {
-            (EMPTY_GLIDE, EMPTY_BOOST, EMPTY_START)
+            (1.0, EMPTY_GLIDE, EMPTY_BOOST, EMPTY_START)
         };
-        let velocity = from.velocity.with_y(0.0) * glide + track.downhill() * SLOPE;
+        let velocity = from.velocity.with_y(0.0) * share * glide + track.downhill() * SLOPE;
         let along = |v: DVec3| if v.dot(line) < 0.0 { -line } else { line };
         let mut ahead = along(velocity);
         let mut speed = velocity.length();
@@ -295,7 +299,7 @@ impl Cart<'_> {
         }
         Motion {
             feet,
-            velocity: ahead * speed,
+            velocity: ahead * speed / share,
             on_ground: on.is_some(),
         }
     }
