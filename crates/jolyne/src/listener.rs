@@ -19,7 +19,7 @@ use std::task::{Context, Poll};
 use crate::config::BedrockListenerConfig;
 use crate::error::JolyneError;
 use crate::status::{ServerStatus, StaticStatus, StatusProvider};
-use crate::stream::slots::PlayerSlots;
+pub use crate::stream::slots::PlayerSlots;
 use crate::stream::transport::Transport;
 use crate::stream::{BedrockStream, Handshake, Server};
 
@@ -88,6 +88,12 @@ impl<L: RawListener> BedrockListener<L> {
     /// Players currently counted (from `Login` until the connection drops).
     pub fn player_count(&self) -> usize {
         self.slots.count()
+    }
+
+    /// The player count and limit, for changing the limit while the listener
+    /// runs ([`PlayerSlots::set_max`]).
+    pub fn player_slots(&self) -> PlayerSlots {
+        self.slots.clone()
     }
 
     /// The configuration applied to every accepted connection.

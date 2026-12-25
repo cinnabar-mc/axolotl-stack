@@ -290,10 +290,29 @@ pub fn run_changesetting(ctx: &mut CommandContext<'_>, args: ChangeSettingArgs) 
 /// BDS's bound on `/setmaxplayers` ("maximum allowed connections").
 const MAX_CONNECTIONS: i32 = 40;
 
-/// The connection gate the network accepts players through, resized by
-/// `/setmaxplayers`.
+/// What limits the players online, resized by `/setmaxplayers`.
 #[derive(Resource, Clone)]
-pub struct PlayerLimit(pub Arc<tokio::sync::Semaphore>);
+pub struct PlayerLimit {
+    /// The gate the network accepts connections through.
+    pub gate: Arc<tokio::sync::Semaphore>,
+    /// The listener's player count and limit, which the server list shows.
+    pub slots: jolyne::listener::PlayerSlots,
+}
+
+impl PlayerLimit {
+    /// Lets `value` players in instead of `previous`; the caller keeps
+    /// `value` at or above the players online, so the permits taken away are
+    /// free ones.
+    fn resize(&self, previous: usize, value: usize) {
+        if value > previous {
+            self.gate.add_permits(value - previous);
+        } else {
+            self.gate.forget_permits(previous - value);
+        }
+        // 0 would lift the listener's limit; the empty gate lets nobody in.
+        self.slots.set_max(value.max(1));
+    }
+}
 
 overloads! {
     pub enum SetMaxPlayersArgs for "setmaxplayers" {
@@ -327,13 +346,7 @@ pub fn run_setmaxplayers(ctx: &mut CommandContext<'_>, args: SetMaxPlayersArgs) 
         config.0.max_players = value as u32;
     }
     if let Some(limit) = ctx.world.get_resource::<PlayerLimit>() {
-        let (previous, value) = (previous as usize, value as usize);
-        if value > previous {
-            limit.0.add_permits(value - previous);
-        } else {
-            // Never below the players online, so these permits are free.
-            limit.0.forget_permits(previous - value);
-        }
+        limit.resize(previous as usize, value as usize);
     }
     let mut output =
         CommandOutput::success("commands.setmaxplayers.success", vec![value.to_string()]);
@@ -615,6 +628,30 @@ pub fn run_sendshowstoreoffer(
 mod tests {
     use super::*;
     use crate::command::args::assert_covers;
+
+    /// `/setmaxplayers` moves the listener's limit too, which refuses
+    /// logins and is what the server list shows.
+    #[test]
+    fn a_new_maximum_reaches_the_gate_and_the_listener() {
+        use crate::command::exec::test_support::Harness;
+        use crate::command::{CommandSource, execute};
+        let mut h = Harness::new();
+        h.world()
+            .resource_mut::<ServerConfigResource>()
+            .0
+            .max_players = 2;
+        let limit = PlayerLimit {
+            gate: Arc::new(tokio::sync::Semaphore::new(2)),
+            slots: jolyne::listener::PlayerSlots::new(2),
+        };
+        h.world().insert_resource(limit.clone());
+        for (command, players) in [("setmaxplayers 5", 5), ("setmaxplayers 3", 3)] {
+            let output = execute(h.world(), CommandSource::server(), command);
+            assert!(output.is_success(), "{command}: {output:?}");
+            assert_eq!(limit.gate.available_permits(), players, "{command}");
+            assert_eq!(limit.slots.max(), players, "{command}");
+        }
+    }
 
     #[test]
     fn the_allowlist_file_and_switch_decide_who_joins() {

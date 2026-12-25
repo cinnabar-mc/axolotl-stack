@@ -3,10 +3,10 @@
 //! Measured on BDS 1.26.51: a `gameMode.changed` message to each target, then
 //! its `UpdatePlayerGameType` to everyone; the source gets
 //! `commands.gamemode.success.self` (or `.other`). `default` makes the player
-//! follow the world default again and is sent as the game type `default`. A
-//! command that leaves the player in the mode it plays (`survival` right after
-//! `default` in a survival world) answers and messages as usual but sends no
-//! `UpdatePlayerGameType`.
+//! follow the world default again and is sent as the game type `default`,
+//! every time. Any other command that leaves the player in the mode it plays
+//! (`survival` right after `default` in a survival world) answers and messages
+//! as usual but sends no `UpdatePlayerGameType`.
 
 use crate::command::prelude::*;
 use crate::entity::components::{GameMode, Player, PlayerSession, RuntimeEntityId};
@@ -106,8 +106,8 @@ pub(crate) fn follow_default_game_mode(world: &mut World, player: Entity) {
 }
 
 /// Changes a player's game mode, its own (`explicit`) or the world default:
-/// `UpdatePlayerGameType` to every player when the mode it plays changes, and
-/// no abilities update, as BDS does. BDS's abilities depend on the game mode
+/// `UpdatePlayerGameType` to every player when the mode it plays changes or it
+/// is told to follow the default, and no abilities update, as BDS does. BDS's abilities depend on the game mode
 /// too (creative adds flight, spectator a layer), but a mode change does not
 /// resend them: the client follows the game type, and the next abilities
 /// update (`/op`, `/deop`, a join) carries the new mode (2026-11-11
@@ -126,7 +126,7 @@ fn change_game_mode(world: &mut World, player: Entity, mode: GameMode, explicit:
     } else {
         entity.remove::<ExplicitGameMode>();
     }
-    if !changed {
+    if explicit && !changed {
         return;
     }
     let runtime_id = world.get::<RuntimeEntityId>(player).map_or(0, |id| id.0);
@@ -254,6 +254,46 @@ mod bds_capture {
             compared += theirs.len();
         }
         assert_eq!(compared, 8);
+    }
+
+    /// What every player is sent for each mode after each other one, in a
+    /// world whose default is creative (`testdata/bds-equip-sounds.json`,
+    /// `modes`).
+    #[test]
+    fn every_change_of_mode_sends_what_bds_sends() {
+        #[derive(serde::Deserialize)]
+        struct Change {
+            from: String,
+            to: String,
+            sent: Option<String>,
+        }
+        #[derive(serde::Deserialize)]
+        struct Capture {
+            modes: Vec<Change>,
+        }
+        let capture: Capture = serde_json::from_str(include_str!("testdata/bds-equip-sounds.json"))
+            .expect("the committed capture");
+        assert_eq!(capture.modes.len(), 25);
+        let mut replay = Replay::new();
+        let world = replay.h.world();
+        world
+            .resource_mut::<ServerConfigResource>()
+            .0
+            .default_gamemode = GameMode::Creative;
+        for Change { from, to, sent } in capture.modes {
+            replay.run(&format!("/gamemode {from}"));
+            let (_, packets) = replay.run(&format!("/gamemode {to}"));
+            let ours: Vec<String> = packets
+                .iter()
+                .filter_map(|packet| match packet {
+                    McpePacketData::UpdatePlayerGameTypePacket(update) => {
+                        Some(format!("{:?}", update.player_game_type))
+                    }
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(ours, Vec::from_iter(sent), "{from} to {to}");
+        }
     }
 
     /// `/gamemode default` leaves the player following the world default

@@ -270,11 +270,14 @@ impl UnastarServer {
         let connection_gate = Arc::new(Semaphore::new(
             self.config.server.max_players.max(1) as usize
         ));
-        // `/setmaxplayers` resizes the gate.
+        // `/setmaxplayers` resizes the gate and the listener's own limit.
         self.server
             .ecs
             .world_mut()
-            .insert_resource(crate::command::exec::PlayerLimit(connection_gate.clone()));
+            .insert_resource(crate::command::exec::PlayerLimit {
+                gate: connection_gate.clone(),
+                slots: listener.player_slots(),
+            });
 
         // Spawn accept loop
         spawn_accept_loop(

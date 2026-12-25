@@ -55,24 +55,6 @@ pub fn clear_effects(world: &mut World, player: Entity) {
     crate::entity::effects::clear(world, player);
 }
 
-/// A player's visible-effects actor data (`VISIBLE_MOB_EFFECTS`): the shared
-/// packing of [`crate::entity::effects::pack_visible_effects`] without
-/// invisibility. Measured (`/effect` capture): speed alone packs 2, instant
-/// health 12, effects with hidden particles nothing. Invisibility with
-/// particles packs nothing either (the player actor-data capture's `/effect
-/// invisibility` sends no visible-effects update); [INFERENCE] that is the
-/// effect itself, not every effect while invisible.
-pub fn visible_effects(effects: Option<&Effects>) -> i64 {
-    effects.map_or(0, |effects| {
-        crate::entity::effects::pack_visible_effects(
-            effects
-                .active
-                .iter()
-                .filter(|(effect, _)| **effect != EffectType::INVISIBILITY),
-        )
-    })
-}
-
 /// The visible-effects value a player's viewers last heard of (0 at join).
 #[derive(Component, Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct SentVisibleEffects(pub i64);
@@ -99,7 +81,9 @@ pub fn update_visible_effects(world: &mut World, player: Entity) {
         ActorRuntimeId, DataItemEntry, DataItemEntryPayload, DataItemInt64Payload,
         EnumsDataItemType, PropertySyncData, SynchedActorDataCopyableDataList,
     };
-    let value = visible_effects(world.get::<Effects>(player));
+    let value = world
+        .get::<Effects>(player)
+        .map_or(0, crate::entity::effects::visible_effects);
     if world
         .get::<SentVisibleEffects>(player)
         .map_or(0, |sent| sent.0)
