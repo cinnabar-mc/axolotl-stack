@@ -21,6 +21,7 @@ use crate::entity::components::{PLAYER_UI_SIZE, Position};
 use crate::entity::player_life::motion::{Move, PlayerMoves, Toggles};
 use crate::entity::systems::BlockSource;
 use crate::item::test_support::stack;
+use crate::server::game::test_support::tick_until_loaded;
 use crate::server::game::types::PlayerSpawnData;
 use crate::server::game::{GameServer, ServerConfig, player_record};
 use crate::storage::PlayerData;
@@ -627,12 +628,17 @@ const IN_WATER: [&str; 11] = [
     "minecraft:mangrove_boat",
 ];
 
+/// The block `player`'s feet are in.
+fn feet(world: &World, player: Entity) -> IVec3 {
+    let eyes = world.get::<Position>(player).unwrap().0;
+    (eyes - DVec3::Y * PLAYER_EYE_HEIGHT).floor().as_ivec3()
+}
+
 /// The block at `player`'s feet becomes `block`; then a tick in which the
 /// player sends an input without moving.
 fn stand_in(server: &mut GameServer, player: Entity, block: u32) {
     let world = server.ecs.world_mut();
-    let eyes = world.get::<Position>(player).unwrap().0;
-    let feet: IVec3 = (eyes - DVec3::Y * PLAYER_EYE_HEIGHT).floor().as_ivec3();
+    let feet = feet(world, player);
     let chunk = world
         .resource::<ChunkManager>()
         .get_by_coords(feet.x >> 4, feet.z >> 4)
@@ -661,6 +667,8 @@ fn stand_in(server: &mut GameServer, player: Entity, block: u32) {
 #[test]
 fn getting_into_water_unlocks_the_boats_for_limited_crafting() {
     let (mut server, player, mut rx) = join(None);
+    let at = feet(server.ecs.world(), player);
+    tick_until_loaded(&mut server, &[at], GameServer::tick);
     received(&mut rx);
     let world = server.ecs.world_mut();
     world
