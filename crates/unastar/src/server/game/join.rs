@@ -4,6 +4,7 @@
 
 use super::GameServer;
 use super::client_packets::permissions::{Access, access_of};
+use super::client_packets::screens::ScreenOptions;
 use super::roster;
 use crate::entity::components::{
     ArmourInventory, Experience, GameMode, Health, HeldSlot, Hunger, MainInventory, OffhandSlot,
@@ -11,6 +12,7 @@ use crate::entity::components::{
 };
 use crate::entity::player_life::actor_data::{PlayerActorData, join_actor_data};
 use crate::entity::player_life::attributes::player_attributes;
+use crate::entity::player_life::respawn::{PlayerSpawnPoint, feet_block, spawn_position_packet};
 use crate::world::clock;
 use crate::world::rules::{Difficulty, GameRules, WorldTime};
 use bevy_ecs::prelude::{Entity, World};
@@ -26,6 +28,10 @@ use jolyne::valentine::{
 };
 use jolyne::valentine::{SetActorDataPacket, UpdateAbilitiesPacket, UpdateAttributesPacket};
 use tracing::debug;
+
+pub(crate) mod preload;
+#[cfg(test)]
+mod rejoin_tests;
 
 /// Every ability bit BDS 1.26.51 marks as set in a player's base layer.
 const BASE_ABILITIES_SET: u32 = 0xF_FFFF;
@@ -124,8 +130,15 @@ impl GameServer {
             let _ = session.send(McpePacket::from(packet.clone()));
         }
 
-        // No personal spawn point: every coordinate `i32::MIN`, dimension 3.
-        let _ = session.send(McpePacket::from(join_spawn_position()));
+        // The player's own spawn point, if it has one (`testdata/bds-rejoin.json`).
+        let spawn_point =
+            world
+                .get::<PlayerSpawnPoint>(entity)
+                .map_or_else(join_spawn_position, |point| {
+                    let block = feet_block(point.position);
+                    spawn_position_packet(EnumsSpawnPositionType::Playerrespawn, block, point.bed)
+                });
+        let _ = session.send(McpePacket::from(spawn_point));
         // The world clock registry, then the difficulty (BDS join order).
         let _ = session.send(McpePacket::from(clock::clock_registry_packet(
             *world.resource::<WorldTime>(),
@@ -227,6 +240,12 @@ impl GameServer {
             .packet()
             .clone();
         let _ = session.send(McpePacket::from(commands));
+        // Only a player that played before is told how it left its screens.
+        if let Some(screens) = world.get::<ScreenOptions>(entity) {
+            for packet in screens.packets() {
+                let _ = session.send(packet);
+            }
+        }
         debug!(?game_mode, "Sent join packets");
     }
 
@@ -282,8 +301,7 @@ impl GameServer {
 
 /// The join's `SetSpawnPosition` for a player without a spawn point of its
 /// own: BDS sends `Playerrespawn` with every coordinate `i32::MIN` and
-/// dimension 3, which names no dimension. The join of a player with a saved
-/// `/spawnpoint` is not measured, so every join sends this packet.
+/// dimension 3, which names no dimension.
 pub(crate) fn join_spawn_position() -> SetSpawnPositionPacket {
     let unset = BlockPos {
         x: i32::MIN,

@@ -278,6 +278,12 @@ impl GameServer {
             McpePacketData::SetDefaultGameTypePacket(pk) => {
                 super::client_packets::settings::default_game_type_requested(world, entity, &pk);
             }
+            McpePacketData::SetPlayerInventoryOptionsPacket(pk) => {
+                super::client_packets::screens::inventory_changed(world, entity, &pk);
+            }
+            McpePacketData::SetPlayerFurnaceOptionsPacket(pk) => {
+                super::client_packets::screens::furnace_changed(world, entity, &pk);
+            }
             McpePacketData::SettingsCommandPacket(pk) => {
                 super::commands::settings_command(world, entity, pk);
             }

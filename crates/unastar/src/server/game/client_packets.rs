@@ -29,6 +29,7 @@
 
 pub mod limits;
 pub mod permissions;
+pub mod screens;
 pub mod settings;
 
 use std::time::Instant;
@@ -317,6 +318,7 @@ fn changes_since(world: &World, late: &Late) -> Vec<McpePacket> {
             layer: u32::from(layer),
             state,
             flags: BlockBroadcastEvent::FLAGS,
+            sync: None,
         })
         .collect();
     batch_packets(&blocks, |state| ids.to_wire(state))

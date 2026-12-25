@@ -495,6 +495,7 @@ fn liquid_changes_are_batched_per_subchunk() {
         layer: 0,
         state,
         flags: 3,
+        sync: None,
     };
     let changes = vec![
         change(1, water(1)),

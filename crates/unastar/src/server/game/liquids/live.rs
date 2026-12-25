@@ -18,7 +18,9 @@ use glam::IVec3;
 use jolyne::valentine::types::{
     BlockPos, UpdateSubChunkBlocksChangedInfo, UpdateSubChunkNetworkBlockInfo,
 };
-use jolyne::valentine::{McpePacket, UpdateBlockPacket, UpdateSubChunkBlocksPacket};
+use jolyne::valentine::{
+    McpePacket, UpdateBlockPacket, UpdateBlockSyncedPacket, UpdateSubChunkBlocksPacket,
+};
 
 use super::{LiquidStates, LiquidTarget, Liquids};
 use crate::entity::components::PlayerSession;
@@ -33,9 +35,28 @@ use crate::world::ecs::{BlockBroadcastEvent, ChunkManager, ChunkViewers};
 /// `UpdateBlock` flags BDS sends liquid changes with (neighbours | network).
 const FLAGS: u32 = BlockBroadcastEvent::FLAGS;
 
-/// The `sync_message` id of a change that is not the end of a falling block or
-/// the like: none (all 2047 changes in the committed BDS 1.26.51 batches).
+/// The `sync_message` id of a change that is not the start or the end of a
+/// falling block: none (all 2047 changes in the committed BDS 1.26.51 batches).
 const NO_ACTOR: u64 = u64::MAX;
+
+/// The actor a block became, or that became a block: the client swaps the two
+/// in one frame. BDS 1.26.51 names it with every falling block's start and
+/// landing (`falling/testdata/bds-falling-block.json`), and with nothing else.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct ActorSync {
+    /// The actor's unique id.
+    pub actor: i64,
+    pub message: SyncMessage,
+}
+
+/// What happened between the block and the actor.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SyncMessage {
+    /// The block is gone and the actor is there.
+    BecameActor = 1,
+    /// The actor is gone and the block is there.
+    BecameBlock = 2,
+}
 
 /// One block change: the state stored in `layer` (0: the block, 1: the liquid
 /// layer) at `pos`, and the `UpdateBlock` flags it is sent with.
@@ -45,6 +66,8 @@ pub(crate) struct Change {
     pub layer: u32,
     pub state: u32,
     pub flags: u32,
+    /// The falling block that left or landed with this change.
+    pub sync: Option<ActorSync>,
 }
 
 /// The changes the engine made this tick, in order.
@@ -80,6 +103,16 @@ impl Subchunk {
             z: pos.z,
         };
         if let [only] = self.changes[..] {
+            if let Some(sync) = only.sync {
+                return McpePacket::from(UpdateBlockSyncedPacket {
+                    block_position: position(only.pos),
+                    block_runtime_id: to_wire(only.state),
+                    flags: only.flags,
+                    layer: only.layer,
+                    unique_actor_id: sync.actor as u64,
+                    actor_sync_message: sync.message as u64,
+                });
+            }
             return McpePacket::from(UpdateBlockPacket {
                 block_position: position(only.pos),
                 block_runtime_id: to_wire(only.state),
@@ -95,8 +128,10 @@ impl Subchunk {
                     pos: position(c.pos),
                     runtime_id: to_wire(c.state),
                     update_flags: c.flags,
-                    sync_message_entity_unique_id: NO_ACTOR,
-                    sync_message_message: 0,
+                    sync_message_entity_unique_id: c
+                        .sync
+                        .map_or(NO_ACTOR, |sync| sync.actor as u64),
+                    sync_message_message: c.sync.map_or(0, |sync| sync.message as u32),
                 })
                 .collect()
         };
@@ -139,6 +174,7 @@ impl UpdateTarget for Live<'_> {
             layer: 0,
             state: stored.block,
             flags: FLAGS,
+            sync: None,
         });
         if let Some(state) = stored.layer {
             batch.0.push(Change {
@@ -146,6 +182,7 @@ impl UpdateTarget for Live<'_> {
                 layer: 1,
                 state,
                 flags: FLAGS,
+                sync: None,
             });
         }
         crate::server::game::block_update::coral::changed(self.0, pos, false);
@@ -172,6 +209,7 @@ impl LiquidTarget for Live<'_> {
                     layer: 1,
                     state,
                     flags: FLAGS,
+                    sync: None,
                 });
         }
     }

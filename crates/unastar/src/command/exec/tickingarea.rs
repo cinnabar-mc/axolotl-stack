@@ -257,6 +257,17 @@ impl TickingAreas {
             .flat_map(|a| a.shape.chunks())
     }
 
+    /// [`Self::kept_chunks`] of the areas with `preload`: a player that joins
+    /// while they load is told so.
+    pub fn preloaded_chunks(&self, dimension: i32) -> impl Iterator<Item = (i32, i32)> + '_ {
+        self.areas
+            .iter()
+            .filter(move |a| a.dimension == dimension && a.shape.within_limits())
+            .take(MAX_AREAS)
+            .filter(|a| a.preload)
+            .flat_map(|a| a.shape.chunks())
+    }
+
     /// The chunks of the area called `name` in `dimension`.
     pub(super) fn named(&self, name: &str, dimension: i32) -> Option<&Shape> {
         self.areas
