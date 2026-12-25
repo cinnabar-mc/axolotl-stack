@@ -3,7 +3,7 @@
 //! Contains the handshake logic for new player connections.
 
 use glam::DVec3;
-use jolyne::auth::{ClientData, ValidatedIdentity};
+use jolyne::auth::ValidatedIdentity;
 use jolyne::stream::raknet_types::{ServerHandshakeStream, ServerPlayStream};
 use jolyne::stream::{Failed, RakNetTransport};
 use jolyne::valentine::types::{BlockPos, Vec2, Vec3};
