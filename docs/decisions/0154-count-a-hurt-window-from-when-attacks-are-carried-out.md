@@ -28,8 +28,8 @@ built. Where does the window count from, and what does a hit read?
 ## Decision Outcome
 
 Chosen option: 2, because BDS does it. Two attacks that arrive 9 ticks apart and are carried out 14
-apart both hurt; two that arrive 12 apart and are carried out 6 apart hurt once
-(`docs/research/technical-bds-1.26.51.md`, "The order of one client's packets"). Up to 60 attacks
+apart both hurt (8 of 8 trials in two sessions); two that arrive 12 apart and are carried out 6
+apart hurt once (7 of 7; `pvp-race-silent.jsonl`). Up to 60 attacks
 without an input all come with the next one, and one of them hurts.
 
 0046 rested on 3 of 12 trials with hits 10 ticks apart. The capture `pvp-race-window` has the same

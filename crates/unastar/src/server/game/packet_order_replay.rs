@@ -6,6 +6,8 @@
 //! trials show of them (`testdata/pvp-race-*.jsonl`, see `packet_order_tests.rs`); the
 //! pair races are judged by who dies.
 
+use std::collections::{BTreeMap, BTreeSet};
+
 use bytes::BytesMut;
 use glam::{DVec3, IVec3};
 use jolyne::valentine::{
@@ -395,10 +397,47 @@ fn steps_and_attacks_replay_like_bds() {
     ]);
 }
 
-/// Up to 60 attacks without an input.
+/// The hits and lost health of `seen`, in the words a header's `short` has them in, without
+/// ticks: `B hurt | B loses 1`.
+fn short(seen: &[String]) -> String {
+    let mut health = BTreeMap::from([("cow", 10.0)]);
+    let words = seen.iter().filter_map(|event| {
+        if let Some((_, who)) = event.split_once(" hurt ") {
+            return Some(format!("{who} hurt"));
+        }
+        let (who, now) = event.strip_prefix("health ")?.split_once(' ')?;
+        let now: f32 = now.parse().ok()?;
+        let before = health.insert(who, now).unwrap_or(20.0);
+        (now < before).then(|| format!("{who} loses {}", before - now))
+    });
+    words.collect::<Vec<_>>().join(" | ")
+}
+
+/// Replays every variant of a capture whose header says its outcomes in short, and
+/// compares the hits with those of BDS's trials, which all agree.
+fn assert_replays_in_short(text: &str) {
+    let race = fixture(text);
+    let mut failures = Vec::new();
+    for (variant, sent) in &race.sent {
+        let outcomes = race.header["short"][variant].as_object().unwrap();
+        let bds: BTreeSet<String> = outcomes
+            .keys()
+            .filter(|outcome| *outcome != "STALLED")
+            .map(|outcome| outcome.replace("C: ", ""))
+            .collect();
+        let ours = short(&play(&race, sent).0);
+        if bds != BTreeSet::from([ours.clone()]) {
+            failures.push(format!("{variant}: BDS {bds:?}, ours {ours:?}"));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// Up to 60 attacks without an input: one of them hits. Two attacks hit twice when they
+/// are carried out 14 ticks apart, whenever they came, and once when 6 or 9 apart.
 #[test]
 fn silent_attackers_replay_like_bds() {
-    assert_replays(&[include_str!("testdata/pvp-race-silent.jsonl")]);
+    assert_replays_in_short(include_str!("testdata/pvp-race-silent.jsonl"));
 }
 
 /// Every attack is heard, also one that hurts nobody because the last did.
@@ -410,13 +449,19 @@ fn every_attack_is_heard_like_on_bds() {
         include_str!("testdata/pvp-race-silent.jsonl"),
     ] {
         let race = fixture(text);
-        for (variant, sent) in &race.sent {
-            let bds = race.majority(variant, |events| {
-                let sounds = events
+        // The two hits of an `arrive-` variant are too far apart for its recording.
+        let whole = race
+            .sent
+            .iter()
+            .filter(|(variant, _)| !variant.starts_with("arrive-"));
+        for (variant, sent) in whole {
+            let bds = race.heard.get(variant).map_or(0, |packets| {
+                packets
                     .iter()
-                    .filter(|event| event.contains(" sound attack."));
-                sounds.count()
+                    .filter(|packet| is_attack_sound(packet))
+                    .count()
             });
+            assert!(bds > 0, "{variant}: BDS sent no sound");
             assert_eq!(play(&race, sent).1, bds, "{variant}");
         }
     }

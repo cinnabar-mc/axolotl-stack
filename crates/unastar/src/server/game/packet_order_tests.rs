@@ -41,15 +41,25 @@ pub(super) struct Fixture {
     pub(super) header: serde_json::Value,
     /// Client packets by variant, in the order they were sent.
     pub(super) sent: BTreeMap<String, Vec<Sent>>,
+    /// The sounds the bystander heard from the race tick on, by variant.
+    pub(super) heard: BTreeMap<String, Vec<McpePacketData>>,
 }
 
 pub(super) fn fixture(text: &str) -> Fixture {
     let mut lines = text.lines().filter(|line| !line.trim().is_empty());
     let header: serde_json::Value = serde_json::from_str(lines.next().unwrap()).unwrap();
     let mut sent: BTreeMap<String, Vec<Sent>> = BTreeMap::new();
+    let mut heard: BTreeMap<String, Vec<McpePacketData>> = BTreeMap::new();
     for line in lines {
         let row: serde_json::Value = serde_json::from_str(line).unwrap();
         if row["dir"] != "c2s" {
+            let in_race = (0..=16).contains(&row["rel"].as_i64().unwrap());
+            if in_race && row["player"] == "C" && row["name"] == "LevelSoundEventPacket" {
+                heard
+                    .entry(row["variant"].as_str().unwrap().to_owned())
+                    .or_default()
+                    .push(decode(row["hex"].as_str().unwrap()));
+            }
             continue;
         }
         sent.entry(row["variant"].as_str().unwrap().to_owned())
@@ -60,7 +70,11 @@ pub(super) fn fixture(text: &str) -> Fixture {
                 packet: decode(row["hex"].as_str().unwrap()),
             });
     }
-    Fixture { header, sent }
+    Fixture {
+        header,
+        sent,
+        heard,
+    }
 }
 
 impl Fixture {
