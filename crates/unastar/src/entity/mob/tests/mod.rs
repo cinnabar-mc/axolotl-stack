@@ -34,7 +34,7 @@
 //! llamas do ([`pack_animals`]), the villager ([`villager`]), trading with it
 //! ([`trading`]) and its village ([`village_life`]), the wandering trader
 //! ([`wanderer`]), pillager patrols ([`patrols`]), raids ([`raids`]), the
-//! guardians ([`guardian`]), the nautiluses ([`nautilus`]), the NPC ([`npc`]),
+//! ravager ([`ravager`]), the guardians ([`guardian`]), the nautiluses ([`nautilus`]), the NPC ([`npc`]),
 //! what mobs take and hold while it changes hands ([`items_kept`]), and
 //! shared behaviour checked mob by mob for every spawnable mob that uses it
 //! ([`facets`], [`spawnable_facets`], [`wild_facets`], [`shore_facets`],
@@ -90,6 +90,7 @@ mod projectiles;
 mod rabbit;
 mod raiders;
 mod raids;
+mod ravager;
 mod riding;
 mod sculk;
 mod sensors;

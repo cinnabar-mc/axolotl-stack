@@ -2584,6 +2584,37 @@ pub struct BlockSensorBreak {
     pub on_block_broken: String,
 }
 
+/// `minecraft:break_blocks`: blocks the actor breaks as it moves.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BreakBlocks {
+    #[serde(default, deserialize_with = "super::de::one_or_many")]
+    pub breakable_blocks: Vec<String>,
+}
+
+/// `minecraft:is_stunned`: the actor is stunned.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct IsStunned {}
+
+/// `minecraft:ravager_blocked`: what happens when the actor's hit is blocked.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RavagerBlocked {
+    #[serde(default = "ravager_blocked_knockback_strength")]
+    pub knockback_strength: f32,
+    #[serde(default, deserialize_with = "super::de::one_or_many")]
+    pub reaction_choices: Vec<BlockedReaction>,
+}
+
+/// One `minecraft:ravager_blocked` reaction; without a `value` nothing happens.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BlockedReaction {
+    pub weight: u32,
+    pub value: Option<ActorDefinitionTrigger>,
+}
+
 /// `minecraft:celebrate_hunt`: the actor celebrates a kill.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -2624,6 +2655,7 @@ pub struct Inventory {
 }
 
 defaults! {
+    ravager_blocked_knockback_strength -> f32 = p::RAVAGER_BLOCKED_KNOCKBACK_STRENGTH;
     group_size_radius -> f32 = p::GROUP_SIZE_RADIUS;
     block_sensor_radius -> f32 = p::BLOCK_SENSOR_RADIUS;
     celebrate_hunt_broadcast -> bool = p::CELEBRATE_HUNT_BROADCAST;
@@ -2676,6 +2708,7 @@ dynamic_bodies!(
     Breathable,
     Breedable,
     Bribeable,
+    BreakBlocks,
     Buoyant,
     CelebrateHunt,
     Color,
@@ -2710,6 +2743,7 @@ dynamic_bodies!(
     InsideBlockNotifier,
     Inventory,
     IsCollidable,
+    IsStunned,
     IsDyeable,
     ItemControllable,
     KnockbackResistance,
@@ -2744,6 +2778,7 @@ dynamic_bodies!(
     PushableByBlock,
     RailMovement,
     RailSensor,
+    RavagerBlocked,
     ReflectProjectiles,
     Rideable,
     Scale,

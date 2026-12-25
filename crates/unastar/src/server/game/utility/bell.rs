@@ -6,6 +6,8 @@
 //! face that was hit (0 south, 1 west, 2 north, 3 east). Power rings it in its
 //! own direction; when is the circuit's (`redstone::Consumer::Bell`).
 //!
+//! Villagers that hear it hide (`mob::village::alarm`).
+//!
 //! A bell on a wall rings from its other two sides and a hanging one from all
 //! four (public reference, minecraft.wiki "Bell").
 
@@ -52,7 +54,8 @@ pub(super) fn used(world: &mut World, click: &Click) -> Option<bool> {
 
 /// What a ring of the bell at `pos` shows and plays. The stored actor stays at
 /// rest, so a player who loads the chunk later does not see it swing.
-fn ring(world: &World, pos: IVec3, direction: i32) {
+fn ring(world: &mut World, pos: IVec3, direction: i32) {
+    crate::entity::mob::village::alarm::bell_rang(world, pos);
     sound(world, pos.as_dvec3(), "block.bell.hit", -1);
     let Some(mut actor) = actor(world, pos, TEMPLATE) else {
         return;
@@ -69,8 +72,8 @@ fn ring(world: &World, pos: IVec3, direction: i32) {
     }
 }
 
-/// Power rings the bell at `pos`.
-pub(crate) fn ring_powered(world: &World, pos: IVec3) {
+/// Power, or a raid that begins, rings the bell at `pos`.
+pub(crate) fn ring_powered(world: &mut World, pos: IVec3) {
     if let Some((block, state)) = at(world, pos) {
         ring(world, pos, int(&block, state, DIRECTION));
     }

@@ -313,8 +313,14 @@ pub(crate) fn restore(
     }
 }
 
-/// Launch a rocket of `stack` at `at`, on `rider` or free; the ticks it lives.
-fn launch(world: &mut World, stack: &ItemStack, at: DVec3, rider: Option<Entity>) -> Option<u64> {
+/// Launch a rocket that carries `fireworks` at `at`, on `rider` or free; the
+/// ticks it lives.
+fn launch(
+    world: &mut World,
+    fireworks: Option<&Fireworks>,
+    at: DVec3,
+    rider: Option<Entity>,
+) -> Option<u64> {
     let rocket = match spawn_mob(
         world,
         ActorType::FireworksRocket.name(),
@@ -333,8 +339,7 @@ fn launch(world: &mut World, stack: &ItemStack, at: DVec3, rider: Option<Entity>
     if rider.is_none() {
         velocity.y += THRUST;
     }
-    let fireworks = Fireworks::of(stack);
-    let life = fit(world, rocket, fireworks.as_ref(), rider, velocity);
+    let life = fit(world, rocket, fireworks, rider, velocity);
     let (yaw, pitch) = heading(velocity);
     world
         .entity_mut(rocket)
@@ -357,7 +362,13 @@ pub fn launch_from_block(world: &mut World, stack: &ItemStack, block: IVec3, out
         _ => ROCKET_SIZE / 2.0 + CLEARANCE,
     };
     let middle = block.as_dvec3() + DVec3::splat(0.5);
-    launch(world, stack, middle + out.as_dvec3() * (0.5 + clear), None).is_some()
+    let at = middle + out.as_dvec3() * (0.5 + clear);
+    launch(world, Fireworks::of(stack).as_ref(), at, None).is_some()
+}
+
+/// Let a rocket off at `at` that comes from no item (a villager's).
+pub(crate) fn launch_free(world: &mut World, fireworks: Fireworks, at: DVec3) {
+    launch(world, Some(&fireworks), at, None);
 }
 
 /// Use a rocket of `stack` in the air: a gliding player is pushed by it,
@@ -372,7 +383,7 @@ pub fn launch_from_hand(world: &mut World, player: Entity, stack: &ItemStack) ->
     let Some(eyes) = world.get::<Position>(player).map(|eyes| eyes.0) else {
         return false;
     };
-    let Some(life) = launch(world, stack, eyes, Some(player)) else {
+    let Some(life) = launch(world, Fireworks::of(stack).as_ref(), eyes, Some(player)) else {
         return false;
     };
     super::firework_boost::start(world, player, life);

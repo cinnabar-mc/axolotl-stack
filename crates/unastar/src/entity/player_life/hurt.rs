@@ -524,6 +524,11 @@ fn knock_back(
     set_pushed_velocity(world, player, velocity, count);
 }
 
+/// Push `player` away from `from` with `power`, without hurting it.
+pub(crate) fn knock_player(world: &mut World, player: Entity, from: DVec3, power: KnockbackPower) {
+    knock_back(world, player, from, std::iter::once(power));
+}
+
 /// Add `push` to `player`'s velocity, as an explosion pushes it after its
 /// hurt (`server::game::explosion`): one `SetActorMotion` with the new
 /// velocity.

@@ -12,6 +12,8 @@
 //!   schedule takes the goal away.
 //! - At work it fires `on_arrival` once, which restocks its trades, and stays
 //!   `active_time` ticks. Rain on the site keeps it away.
+//! - An alarmed one (`village::alarm`) goes to its bed, or the nearest place of
+//!   its village, and stays there (`behavior.hide`).
 //! - At the bell it stands with whoever else mingles there and looks at them.
 //!
 //! What it does on the way and how close it goes are choices of ours: no
@@ -25,6 +27,7 @@ use rand::Rng;
 use super::goals::{Goal, GoalContext};
 use super::nearby::PlayerView;
 use crate::entity::goal_selector::{GoalKind, GoalSpec};
+use crate::entity::mob::components::raider::{CheerSurvivalGoal, HideGoal};
 use crate::entity::mob::components::trader::{DrinkMilkGoal, TradeInterestGoal};
 use crate::entity::mob::components::village::{
     DwellingRestrictionGoal, LookAtTradingPlayerGoal, MingleGoal, SleepGoal, TradeWithPlayerGoal,
@@ -37,6 +40,7 @@ use crate::entity::mob::constants::{
     GO_HOME_LEG, LOOK_AT_PLAYER_HEAD_TURN, MOB_EYE_HEIGHT_RATIO, RAID_HEAD_TURN, TICKS_PER_SECOND,
 };
 use crate::entity::mob::trade::Customer;
+use crate::entity::mob::village::alarm::Alarmed;
 use crate::entity::mob::village::bed::{Asleep, BedWork};
 use crate::entity::mob::village::poi::Claims;
 use crate::entity::mob::village::settlement::{Member, Villages};
@@ -75,6 +79,7 @@ pub struct VillagerState {
     sleep: Errand,
     work: Errand,
     mingle: Errand,
+    hide: Errand,
     composter: Composter,
 }
 
@@ -91,6 +96,7 @@ impl VillagerState {
         match goal {
             Goal::Sleep => &mut self.sleep,
             Goal::Mingle => &mut self.mingle,
+            Goal::Hide => &mut self.hide,
             _ => &mut self.work,
         }
     }
@@ -142,6 +148,12 @@ pub(super) fn goal_specs(entity: EntityRef<'_>, out: &mut Vec<GoalSpec>) {
         entity
             .get::<DrinkMilkGoal>()
             .map(|g| (Goal::DrinkMilk, g.priority, g.controls)),
+        entity
+            .get::<HideGoal>()
+            .map(|g| (Goal::Hide, g.priority, g.controls)),
+        entity
+            .get::<CheerSurvivalGoal>()
+            .map(|g| (Goal::CheerSurvival, g.priority, g.controls)),
     ];
     out.extend(
         goals
@@ -175,11 +187,30 @@ impl GoalContext<'_> {
                 let speed = self.config::<MingleGoal>()?.base.speed_multiplier;
                 Some((claims.bell?, BELL_RADIUS, speed))
             }
+            Goal::Hide => {
+                let speed = self.config::<HideGoal>()?.speed_multiplier;
+                let place = claims.bed.or_else(|| self.nearest_place())?;
+                Some((place, BED_RADIUS, speed))
+            }
             _ => {
                 let goal = work_goal(self.world.entity(self.entity))?;
                 Some((claims.job?, SITE_RADIUS, goal.base.speed_multiplier))
             }
         }
+    }
+
+    /// The place of its village nearest to a villager without a bed.
+    fn nearest_place(&self) -> Option<IVec3> {
+        let member = self.config::<Member>()?;
+        let village = self.world.get_resource::<Villages>()?.get(member.village)?;
+        let feet = self.body.feet.floor().as_ivec3();
+        let places = village.places().iter().copied();
+        places.min_by_key(|place| place.distance_squared(feet))
+    }
+
+    fn alarmed(&self) -> bool {
+        self.config::<Alarmed>()
+            .is_some_and(|alarmed| self.tick < alarmed.until)
     }
 
     fn at_place(&self, place: IVec3, radius: f64) -> bool {
@@ -221,7 +252,9 @@ impl GoalContext<'_> {
 
     pub(super) fn errand_can_start(&mut self, goal: Goal) -> bool {
         let tick = self.tick;
-        if tick < self.states.villager.errand(goal).ready_at {
+        if tick < self.states.villager.errand(goal).ready_at
+            || (goal == Goal::Hide && !self.alarmed())
+        {
             return false;
         }
         let Some((place, radius, _)) = self.errand_config(goal) else {
@@ -231,9 +264,15 @@ impl GoalContext<'_> {
         let away = goal == Goal::Work && self.rained_off(place, u32::MAX);
         let ready =
             !away && (self.at_place(place, radius) || self.stage_errand(place, goal != Goal::Work));
+        let wait = match goal {
+            Goal::Hide => self
+                .config::<HideGoal>()
+                .map_or(NO_WAY_TICKS, |goal| goal.timeout_ticks),
+            _ => NO_WAY_TICKS,
+        };
         let errand = self.states.villager.errand(goal);
         *errand = Errand {
-            ready_at: if ready { 0 } else { tick + NO_WAY_TICKS },
+            ready_at: if ready { 0 } else { tick + wait },
             place: ready.then_some(place),
             ..Errand::default()
         };
@@ -253,8 +292,12 @@ impl GoalContext<'_> {
             return false;
         };
         let asleep = self.config::<Asleep>().is_some();
+        let alarmed = self.alarmed();
         let errand = self.states.villager.errand(goal);
         if errand.place != Some(place) {
+            return false;
+        }
+        if goal == Goal::Hide && !alarmed {
             return false;
         }
         let Some(stayed) = errand.stayed else {
@@ -262,6 +305,7 @@ impl GoalContext<'_> {
         };
         match goal {
             Goal::Sleep => asleep || stayed < LIE_DOWN_TICKS,
+            Goal::Hide => alarmed,
             Goal::Mingle => self
                 .config::<MingleGoal>()
                 .is_some_and(|goal| stayed < goal.duration_ticks),
@@ -349,6 +393,7 @@ impl GoalContext<'_> {
             Goal::Mingle => self
                 .config::<MingleGoal>()
                 .map_or(0, |goal| goal.cooldown_ticks),
+            Goal::Hide => 0,
             _ => work_goal(self.world.entity(self.entity)).map_or(0, |goal| goal.cooldown_ticks),
         };
         let tick = self.tick;

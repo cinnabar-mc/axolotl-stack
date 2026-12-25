@@ -27,8 +27,10 @@
 //! without a bed belongs to the village it stands in, and so does an iron
 //! golem a village made, until it strays [`GOLEM_LEASH`] blocks from it. What
 //! villages count is in [`census`], what they think of players in
-//! [`standing`]. Raids do not exist.
+//! [`standing`], and what makes villagers hide in [`alarm`]. Raids on villages are
+//! `mob::raid`.
 
+pub mod alarm;
 pub mod bed;
 pub mod census;
 pub mod love;

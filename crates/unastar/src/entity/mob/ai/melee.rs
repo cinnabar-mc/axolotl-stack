@@ -1,4 +1,5 @@
-//! `minecraft:behavior.melee_box_attack` and `minecraft:behavior.stomp_attack`:
+//! `minecraft:behavior.melee_box_attack`, `minecraft:behavior.stomp_attack` and
+//! `minecraft:behavior.delayed_attack`:
 //! chase the target and hit it when it is within the goal's [`MeleeReach`].
 //!
 //! The goal runs while the mob has a target (set by the target goals) and
@@ -25,8 +26,11 @@
 //! its target's position before it ([`StompClock`]). That a stomp too lands
 //! only on what the mob sees is taken from the other mobs, not measured.
 
+use std::sync::Arc;
+
 use bevy_ecs::prelude::*;
 use glam::DVec3;
+use jolyne::valentine::actor_flags::DELAYED_ATTACK;
 use rand::Rng;
 
 use super::goals::GoalContext;
@@ -49,6 +53,8 @@ pub struct MeleeState {
     /// The target position the current path was computed for (x, box
     /// bottom, z); zero before the first path.
     last_target: DVec3,
+    /// How many ticks ago a delayed attack began, while it lasts.
+    swing: Option<i32>,
     /// The stomp reach's clock while a stomp goal runs.
     pub(super) stomp: Option<StompClock>,
 }
@@ -131,7 +137,7 @@ impl MeleeReach {
     /// `no_damage_range_multiplier`. `None` for the box reach.
     pub fn stomp_ranges(&self, width: f64, target_width: f64) -> Option<(f64, f64)> {
         match *self {
-            MeleeReach::Box { .. } | MeleeReach::Never => None,
+            MeleeReach::Box { .. } | MeleeReach::Delayed { .. } | MeleeReach::Never => None,
             MeleeReach::Stomp {
                 reach_multiplier,
                 no_damage_range_multiplier,
@@ -142,9 +148,27 @@ impl MeleeReach {
             }
         }
     }
+
+    /// The squared distance, feet to feet, within which a delayed attack of a
+    /// mob `width` wide meets a target `target_width` wide.
+    fn delayed_range_sq(&self, width: f64, target_width: f64) -> Option<f64> {
+        let MeleeReach::Delayed {
+            reach_multiplier, ..
+        } = *self
+        else {
+            return None;
+        };
+        let reach = width * reach_multiplier;
+        Some(reach * reach + target_width)
+    }
 }
 
 impl MeleeState {
+    /// Whether a delayed attack is under way.
+    pub fn swinging(&self) -> bool {
+        self.swing.is_some()
+    }
+
     /// The goal was (re)built: the cooldown starts full again, and a
     /// running stomp clock starts over. Returns whether the mob was reared
     /// up, so the caller lowers `STANDING`.
@@ -194,14 +218,53 @@ impl GoalContext<'_> {
     /// (`bds-1.26.51-melee-sight.json`). Stages the empty path.
     fn strikes_from_here(&mut self, goal: &MeleeAttackGoal, target: &Candidate) -> bool {
         self.states.staging.clear();
-        self.attack_box(goal)
-            .is_some_and(|reach| reach.intersects(&target.aabb))
-            && self.notices(target)
+        let near = self
+            .attack_box(goal)
+            .is_some_and(|reach| reach.intersects(&target.aabb));
+        (near || self.delayed_reaches(goal, target)) && self.notices(target)
     }
 
     /// Whether the mob may hit `target`: it sees it, or hunts without sight.
     fn notices(&self, target: &Candidate) -> bool {
         self.hunts_blind() || self.sees(target)
+    }
+
+    /// Whether `target` is in the reach of a delayed attack.
+    fn delayed_reaches(&self, goal: &MeleeAttackGoal, target: &Candidate) -> bool {
+        let width = target.aabb.max.x - target.aabb.min.x;
+        goal.reach
+            .delayed_range_sq(self.body.width, width)
+            .is_some_and(|range| target.feet().distance_squared(self.body.feet) <= range)
+    }
+
+    /// A tick of the delayed attack: it begins with the target in reach, before
+    /// the mob and in sight, and lands [`MeleeReach::Delayed`]'s `hit_ticks`
+    /// later on a target that is still there.
+    fn swing_tick(&mut self, goal: &MeleeAttackGoal, target: &Candidate, distance_sq: f64) {
+        let MeleeReach::Delayed {
+            hit_ticks, sound, ..
+        } = goal.reach
+        else {
+            return;
+        };
+        let in_reach = self.delayed_reaches(goal, target);
+        self.move_toward_target(goal, target, in_reach, distance_sq);
+        let Some(began) = self.states.melee.swing else {
+            if in_reach && self.within_fov(goal, target) && self.notices(target) {
+                self.states.melee.swing = Some(0);
+                self.effects.flags.push((DELAYED_ATTACK, true));
+            }
+            return;
+        };
+        let now = began + 1;
+        if now == hit_ticks && in_reach && self.notices(target) {
+            self.effects.attack = Some(target.entity);
+            self.effects.sounds.extend(sound.map(Arc::from));
+        }
+        self.states.melee.swing = (now < goal.cooldown_ticks).then_some(now);
+        if now >= goal.cooldown_ticks {
+            self.effects.flags.push((DELAYED_ATTACK, false));
+        }
     }
 
     /// What a hit reaches: the mob's box, wider by the goal's reach. `None`
@@ -274,6 +337,9 @@ impl GoalContext<'_> {
     pub(super) fn melee_stop(&mut self) {
         self.nav.stop(self.movement);
         self.states.melee.last_target = DVec3::ZERO;
+        if self.states.melee.swing.take().is_some() {
+            self.effects.flags.push((DELAYED_ATTACK, false));
+        }
         if self
             .states
             .melee
@@ -295,6 +361,10 @@ impl GoalContext<'_> {
         let dx = target.pos.x - self.body.feet.x;
         let dz = target.pos.z - self.body.feet.z;
         let Some(attack_box) = self.attack_box(goal) else {
+            if matches!(goal.reach, MeleeReach::Delayed { .. }) {
+                self.swing_tick(goal, &target, dx * dx + dz * dz);
+                return;
+            }
             // The stomp reach decides after the move (`tick_stomp_attacks`);
             // a goal that never hits only chases.
             self.move_toward_target(goal, &target, false, dx * dx + dz * dz);

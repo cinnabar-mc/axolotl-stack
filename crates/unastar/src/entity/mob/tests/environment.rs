@@ -33,9 +33,10 @@ const GROUND: DVec3 = DVec3::new(0.5, SURFACE, 0.5);
 
 /// Every spawnable mob with `minecraft:breathable`, and whether its vanilla
 /// definition lets it breathe water.
-const BREATHERS: [(&str, bool); 75] = [
+const BREATHERS: [(&str, bool); 76] = [
     ("minecraft:sulfur_cube", false),
     ("minecraft:allay", false),
+    ("minecraft:ravager", false),
     ("minecraft:fox", false),
     ("minecraft:panda", false),
     ("minecraft:sniffer", false),

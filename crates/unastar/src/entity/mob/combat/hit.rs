@@ -468,7 +468,12 @@ pub fn fire_immune(world: &World, entity: Entity) -> bool {
 }
 
 /// Push `target` away from `from` (horizontally).
-fn apply_knockback(world: &mut World, target: Entity, from: DVec3, power: KnockbackPower) {
+pub(super) fn apply_knockback(
+    world: &mut World,
+    target: Entity,
+    from: DVec3,
+    power: KnockbackPower,
+) {
     let Some(feet) = world.get::<Position>(target).map(|p| p.0) else {
         return;
     };

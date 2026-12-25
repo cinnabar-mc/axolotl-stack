@@ -46,6 +46,8 @@ const HALF_SIZE: IVec3 = IVec3::new(32, 12, 32);
 const JOIN: IVec3 = IVec3::new(32, 52, 32);
 /// The widest a village grows.
 const MAX_SPAN: i32 = 256;
+/// No block lies farther out.
+const FARTHEST: i32 = 40_000_000;
 /// The most unloaded golems remembered.
 const MAX_AWAY: usize = 1024;
 
@@ -104,6 +106,20 @@ impl Bounds {
             .max(IVec3::ZERO)
     }
 
+    /// Whether a village can have these bounds (a saved raid's).
+    pub fn plausible(self) -> bool {
+        let span = |min: i32, max: i32, most: i32| {
+            max.checked_sub(min)
+                .is_some_and(|span| (0..=most).contains(&span))
+        };
+        let far = |at: IVec3| at.abs().max_element() > FARTHEST;
+        span(self.min.x, self.max.x, MAX_SPAN)
+            && span(self.min.y, self.max.y, 2 * MAX_SPAN)
+            && span(self.min.z, self.max.z, MAX_SPAN)
+            && !far(self.min)
+            && !far(self.max)
+    }
+
     pub fn overlaps(self, other: Self) -> bool {
         self.gap_to(other) == IVec3::ZERO
     }
@@ -151,9 +167,13 @@ fn left(mut world: DeferredWorld<'_>, context: HookContext) {
     let Some(member) = world.get::<Member>(context.entity).copied() else {
         return;
     };
-    let away = (member.role == Role::Defender)
-        .then(|| unloading(&world, context.entity))
-        .flatten();
+    let unloaded = unloading(&world, context.entity);
+    if member.role == Role::Villager
+        && let Some(id) = unloaded
+    {
+        crate::entity::mob::raid::villager_unloaded(&mut world, member.village, id);
+    }
+    let away = unloaded.filter(|_| member.role == Role::Defender);
     let Some(mut villages) = world.get_resource_mut::<Villages>() else {
         return;
     };

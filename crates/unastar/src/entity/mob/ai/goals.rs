@@ -48,7 +48,7 @@ use crate::entity::mob::constants::{
     TEMPT_COOLDOWN_TICKS, TEMPT_DEFAULT_RADIUS, TEMPT_DEFAULT_STOP_DISTANCE, TEMPT_HEAD_TURN,
     TEMPT_REPATH_TICKS, TEMPT_SCARE_DISTANCE, TEMPT_SCARE_MOVE, TEMPT_SCARE_TURN,
 };
-use crate::entity::mob::events::held_item;
+use crate::entity::mob::events::{MobFacts, held_item};
 use crate::entity::mob::life::pets::sits_out_breeding;
 use crate::entity::mob::state::{InLove, LastHurt, MateRequest};
 use crate::entity::mob::{MobArchetype, MobKind};
@@ -152,6 +152,9 @@ pub enum Goal {
     RandomBlock,
     MoveToVillage,
     Cheer,
+    KnockbackRoar,
+    Hide,
+    CheerSurvival,
     MoveToWater,
     MoveToLand,
     LayEgg,
@@ -206,7 +209,7 @@ pub enum Goal {
 }
 
 impl Goal {
-    const ALL: [Goal; 140] = [
+    const ALL: [Goal; 143] = [
         Goal::Float,
         Goal::Panic,
         Goal::Breed,
@@ -298,6 +301,9 @@ impl Goal {
         Goal::RandomBlock,
         Goal::MoveToVillage,
         Goal::Cheer,
+        Goal::KnockbackRoar,
+        Goal::Hide,
+        Goal::CheerSurvival,
         Goal::MoveToWater,
         Goal::MoveToLand,
         Goal::LayEgg,
@@ -403,7 +409,10 @@ impl Goal {
             | Goal::HoldGround
             | Goal::RandomBlock
             | Goal::MoveToVillage
-            | Goal::Cheer => GoalControls::NONE,
+            | Goal::Cheer
+            | Goal::KnockbackRoar
+            | Goal::Hide
+            | Goal::CheerSurvival => GoalControls::NONE,
             Goal::StayWhileSitting
             | Goal::FollowOwner
             | Goal::TeleportToOwner
@@ -1058,6 +1067,10 @@ pub struct Effects {
     pub potion: Option<super::potion::PotionWork>,
     /// A patrol member's target came near (`super::patrol`).
     pub alarm: Option<super::patrol::Alarm>,
+    /// The blow of its roar goes out (`super::roar`).
+    pub roars: bool,
+    /// A villager lets a firework off (`super::raider`).
+    pub firework: bool,
     /// What a trader shows a player (`super::interest`).
     pub interest: Option<super::interest::InterestWork>,
     /// A crossbow being loaded (`super::crossbow`).
@@ -1174,6 +1187,7 @@ pub struct GoalStates {
     pub(super) interest: super::interest::InterestState,
     pub(super) patrol: super::patrol::PatrolState,
     pub(super) raider: super::raider::RaiderState,
+    pub(super) roar: super::roar::RoarState,
     pub(super) crossbow: super::crossbow::CrossbowState,
     pub(super) summon: super::spell::SpellState,
     pub(super) send_event: super::spell::SpellState,
@@ -1470,7 +1484,7 @@ impl<'a> GoalContext<'a> {
         let Some(goal) = self.config::<LookAtEntityGoal>() else {
             return false;
         };
-        let goal = &goal.0;
+        let LookAtEntityGoal(goal, wanted) = goal;
         if self.rng.r#gen::<f32>() >= goal.probability {
             return false;
         }
@@ -1484,6 +1498,13 @@ impl<'a> GoalContext<'a> {
                     && !m.dead
                     && m.feet.distance_squared(feet) <= range * range
                     && self.eye_in_view(goal, mob_eye(m))
+                    && wanted.as_ref().is_none_or(|wanted| {
+                        wanted.evaluate(&MobFacts {
+                            world: self.world,
+                            entity: self.entity,
+                            other: Some(m.entity),
+                        })
+                    })
             })
             .min_by(|a, b| {
                 a.feet
@@ -1824,6 +1845,8 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::RandomBlock => self.random_block_can_start(),
             Goal::MoveToVillage => self.to_village_can_start(),
             Goal::Cheer => self.config::<CelebrateGoal>().is_some(),
+            Goal::KnockbackRoar => self.roar_can_start(),
+            Goal::CheerSurvival => self.survival_can_start(),
             Goal::ChargeHeldItem => self.load_can_start(),
             Goal::SummonEntity => self.summon_can_start(),
             Goal::SendEvent => self.send_event_can_start(),
@@ -1872,7 +1895,9 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::FollowMob => self.follow_mob_can_start(),
             Goal::NearestPrioritizedTarget => self.prioritized_can_start(),
             Goal::TradeWithPlayer | Goal::LookAtTradingPlayer => self.trading(),
-            goal @ (Goal::Sleep | Goal::Work | Goal::Mingle) => self.errand_can_start(goal),
+            goal @ (Goal::Sleep | Goal::Work | Goal::Mingle | Goal::Hide) => {
+                self.errand_can_start(goal)
+            }
             Goal::ReturnToDwelling => self.return_can_start(),
             Goal::DefendVillage => self.defend_can_start(),
             Goal::MakeLove => self.court_can_start(),
@@ -1941,7 +1966,9 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::FollowMob => self.follow_mob_can_continue(),
             Goal::NearestPrioritizedTarget => self.prioritized_can_continue(),
             Goal::TradeWithPlayer | Goal::LookAtTradingPlayer => self.trading(),
-            goal @ (Goal::Sleep | Goal::Work | Goal::Mingle) => self.errand_can_continue(goal),
+            goal @ (Goal::Sleep | Goal::Work | Goal::Mingle | Goal::Hide) => {
+                self.errand_can_continue(goal)
+            }
             Goal::ReturnToDwelling => !self.nav.is_done(),
             Goal::DefendVillage => self.defend_can_continue(),
             Goal::MakeLove => self.court_can_continue(),
@@ -2006,6 +2033,8 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::RandomBlock => self.random_block_can_continue(),
             Goal::MoveToVillage => self.to_village_can_continue(),
             Goal::Cheer => self.cheer_can_continue(),
+            Goal::KnockbackRoar => self.roar_can_continue(),
+            Goal::CheerSurvival => self.survival_can_continue(),
             Goal::ChargeHeldItem => self.load_can_start(),
             Goal::SummonEntity => self.summon_can_continue(),
             Goal::SendEvent => self.send_event_can_continue(),
@@ -2207,6 +2236,8 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::RandomBlock => self.random_block_start(),
             Goal::MoveToVillage => self.to_village_start(),
             Goal::Cheer => self.cheer_start(),
+            Goal::KnockbackRoar => self.roar_start(),
+            Goal::CheerSurvival => self.survival_start(),
             Goal::ChargeHeldItem => self.load_start(),
             Goal::SummonEntity => self.summon_start(),
             Goal::SendEvent => self.send_event_start(),
@@ -2266,7 +2297,9 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::NearestPrioritizedTarget => self.prioritized_start(),
             Goal::TradeWithPlayer => self.nav.stop(self.movement),
             Goal::LookAtTradingPlayer => {}
-            goal @ (Goal::Sleep | Goal::Work | Goal::Mingle) => self.errand_start(goal),
+            goal @ (Goal::Sleep | Goal::Work | Goal::Mingle | Goal::Hide) => {
+                self.errand_start(goal)
+            }
             Goal::ReturnToDwelling => self.return_start(),
             Goal::DefendVillage => self.defend_start(),
             Goal::MakeLove => self.court_start(),
@@ -2351,7 +2384,7 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::AvoidBlock => self.avoid_block_stop(),
             Goal::GoHome => self.go_home_stop(),
             Goal::TradeWithPlayer | Goal::LookAtTradingPlayer => {}
-            goal @ (Goal::Sleep | Goal::Work | Goal::Mingle) => self.errand_stop(goal),
+            goal @ (Goal::Sleep | Goal::Work | Goal::Mingle | Goal::Hide) => self.errand_stop(goal),
             Goal::ReturnToDwelling => self.nav.stop(self.movement),
             Goal::DefendVillage => self.target_stop(super::targeting::TargetSource::Village),
             Goal::MakeLove => self.court_stop(),
@@ -2446,6 +2479,8 @@ impl GoalCallbacks for GoalContext<'_> {
                 self.nav.stop(self.movement)
             }
             Goal::Cheer => self.cheer_stop(),
+            Goal::KnockbackRoar => self.roar_stop(),
+            Goal::CheerSurvival => self.survival_stop(),
             Goal::ChargeHeldItem => self.load_stop(),
             Goal::SummonEntity => self.summon_stop(),
             Goal::SendEvent => self.send_event_stop(),
@@ -2552,7 +2587,7 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::OcelotAttack => self.ocelot_attack_tick(),
             Goal::TradeWithPlayer => self.nav.stop(self.movement),
             Goal::LookAtTradingPlayer => self.look_at_customer(),
-            goal @ (Goal::Sleep | Goal::Work | Goal::Mingle) => self.errand_tick(goal),
+            goal @ (Goal::Sleep | Goal::Work | Goal::Mingle | Goal::Hide) => self.errand_tick(goal),
             Goal::ReturnToDwelling => {}
             Goal::MakeLove => self.court_tick(),
             Goal::ReceiveLove => self.courted_tick(),
@@ -2608,6 +2643,8 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::HoldGround => self.hold_tick(),
             Goal::RandomBlock | Goal::MoveToVillage => {}
             Goal::Cheer => self.cheer_tick(),
+            Goal::KnockbackRoar => self.roar_tick(),
+            Goal::CheerSurvival => self.survival_tick(),
             Goal::ChargeHeldItem => self.load_tick(),
             Goal::SummonEntity => self.summon_tick(),
             Goal::SendEvent => self.send_event_tick(),
