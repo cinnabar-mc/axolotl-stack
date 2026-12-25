@@ -32,7 +32,7 @@ use crate::entity::systems::BlockSource;
 use crate::registry::block::BlockId;
 use crate::server::game::blocks::set_block;
 use crate::server::game::client_packets::permissions::Ability;
-use crate::server::game::nature::zones::owner_may_change;
+use crate::server::game::nature::zones::{Doer, may_change_afar};
 
 /// The chance a hit lets silverfish out, and how many.
 const INFESTED_CHANCE: f64 = 0.1;
@@ -131,7 +131,12 @@ fn burst(world: &mut World, actor: Entity) {
         toggles_blocks: true,
         negates_fall_damage: false,
     };
-    wind::go_off(world, &config, (actor, Some(actor)), (at, at));
+    wind::go_off(
+        world,
+        &config,
+        (actor, Some(actor), Doer::of(world, actor)),
+        (at, at),
+    );
 }
 
 fn weave(world: &mut World, actor: Entity) {
@@ -139,6 +144,7 @@ fn weave(world: &mut World, actor: Entity) {
         return;
     };
     let feet = feet.floor().as_ivec3();
+    let doer = Doer::of(world, actor);
     let mut left = world
         .get_resource_or_init::<EntityRandom>()
         .0
@@ -152,8 +158,7 @@ fn weave(world: &mut World, actor: Entity) {
                 rng.gen_range(-1..=1),
             )
         };
-        if !holds_cobweb(world, cell) || !owner_may_change(world, Some(actor), Ability::Build, cell)
-        {
+        if !holds_cobweb(world, cell) || !may_change_afar(world, doer, Ability::Build, cell) {
             continue;
         }
         set_block(world, cell, BlockId::WEB.0, false);

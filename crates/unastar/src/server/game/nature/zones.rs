@@ -22,36 +22,56 @@ pub(crate) fn may_change(world: &World, player: Entity, pos: IVec3) -> bool {
     !denied(world, pos) || may(world, player, Ability::OperatorCommands)
 }
 
-/// Whether what `owner` set off elsewhere (its projectile's hit, its potion, its
-/// death, the lightning it called) may change the block at `pos`: a player as if it
-/// broke (`ability` [`Ability::Mine`]) or placed ([`Ability::Build`]) it there
-/// itself, in a game mode that does so freely, a mob where `mobGriefing` lets it. An
-/// owner that is gone changes nothing, because nobody can tell what it might. For
-/// nobody only the path's own game rule counts, which its caller asks.
+/// Who is behind a change to a block that nobody makes by hand there: a projectile's
+/// hit, a potion, a death, lightning.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Doer {
+    /// A dispenser, the weather.
+    Nobody,
+    /// A mob, also one that is gone by now.
+    Mob,
+    /// A player, `None` when it is not here any more.
+    Player(Option<Entity>),
+}
+
+impl Doer {
+    /// `actor`, which is in the world.
+    pub(crate) fn of(world: &World, actor: Entity) -> Self {
+        if world.get::<Player>(actor).is_some() {
+            Self::Player(Some(actor))
+        } else {
+            Self::Mob
+        }
+    }
+}
+
+/// Whether `doer` may change the block at `pos` from afar: a player as if it broke
+/// (`ability` [`Ability::Mine`]) or placed ([`Ability::Build`]) it there itself, in a
+/// game mode that does so freely, a mob where `mobGriefing` lets it, whether it still
+/// lives or not. A player that is gone changes nothing, because nobody can tell what
+/// it might. For nobody only the path's own game rule counts, which its caller asks.
 ///
 /// Every cell is asked for on its own: a deny block guards single columns.
-pub(crate) fn owner_may_change(
-    world: &World,
-    owner: Option<Entity>,
-    ability: Ability,
-    pos: IVec3,
-) -> bool {
-    let Some(owner) = owner else {
-        return true;
-    };
-    if world.get_entity(owner).is_err() {
-        return false;
+pub(crate) fn may_change_afar(world: &World, doer: Doer, ability: Ability, pos: IVec3) -> bool {
+    match doer {
+        Doer::Nobody => true,
+        Doer::Mob => mob_griefing(world),
+        Doer::Player(None) => false,
+        Doer::Player(Some(player)) => {
+            matches!(
+                world.get::<GameMode>(player),
+                Some(GameMode::Survival | GameMode::Creative)
+            ) && may(world, player, ability)
+                && may_change(world, player, pos)
+        }
     }
-    if world.get::<Player>(owner).is_none() {
-        return world
-            .get_resource::<GameRules>()
-            .is_none_or(|rules| rules.mob_griefing);
-    }
-    matches!(
-        world.get::<GameMode>(owner),
-        Some(GameMode::Survival | GameMode::Creative)
-    ) && may(world, owner, ability)
-        && may_change(world, owner, pos)
+}
+
+/// The `mobGriefing` rule.
+pub(crate) fn mob_griefing(world: &World) -> bool {
+    world
+        .get_resource::<GameRules>()
+        .is_none_or(|rules| rules.mob_griefing)
 }
 
 /// Whether the nearest allow or deny block at or below `pos` denies. A deny

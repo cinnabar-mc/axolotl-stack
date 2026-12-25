@@ -23,7 +23,7 @@ use crate::server::game::blocks::destroy_block_by;
 use crate::server::game::client_packets::permissions::Ability;
 use crate::server::game::explosion::light_tnt;
 use crate::server::game::item_use::on_block;
-use crate::server::game::nature::zones::owner_may_change;
+use crate::server::game::nature::zones::may_change_afar;
 use crate::world::weather::rule_on;
 
 /// The projectiles that break flowers and pots.
@@ -45,12 +45,7 @@ const SPIKE_SPEED: f64 = 0.6;
 const PICKAXE: &str = "minecraft:diamond_pickaxe";
 
 /// `projectile` hit a block at `at`. Whether it broke the block.
-pub(super) fn strike(
-    world: &mut World,
-    projectile: Entity,
-    owner: Option<Entity>,
-    at: DVec3,
-) -> bool {
+pub(super) fn strike(world: &mut World, projectile: Entity, at: DVec3) -> bool {
     let flight = world
         .get::<Velocity>(projectile)
         .map_or(DVec3::ZERO, |velocity| velocity.0);
@@ -75,7 +70,7 @@ pub(super) fn strike(
     };
     if !breaks
         || !rule_on(world, "projectilesCanBreakBlocks")
-        || !owner_may_change(world, owner, Ability::Mine, cell)
+        || !may_change_afar(world, super::doer(world, projectile), Ability::Mine, cell)
     {
         return false;
     }
@@ -86,17 +81,11 @@ pub(super) fn strike(
     true
 }
 
-/// `projectile` of `owner`, flying along `flight`, hit a block at `at` that it did
+/// `projectile`, flying along `flight`, hit a block at `at` that it did
 /// not break: a target gives power, a big dripleaf tips over, a fireball lights a
 /// campfire (Java Edition) and a flaming arrow a campfire or candle, where its owner
 /// may build.
-pub(super) fn touch(
-    world: &mut World,
-    projectile: Entity,
-    owner: Option<Entity>,
-    at: DVec3,
-    flight: DVec3,
-) {
+pub(super) fn touch(world: &mut World, projectile: Entity, at: DVec3, flight: DVec3) {
     let Some(kind) = world
         .get::<MobKind>(projectile)
         .map(|kind| kind.0.actor_type)
@@ -112,7 +101,7 @@ pub(super) fn touch(
     let fireball = matches!(kind, ActorType::Fireball | ActorType::SmallFireball);
     // A flaming arrow lights candles too (Minecraft Wiki "Flame").
     let lights = is_flaming(world, projectile) || (fireball && is_campfire(world, cell));
-    if lights && owner_may_change(world, owner, Ability::Build, cell) {
+    if lights && may_change_afar(world, super::doer(world, projectile), Ability::Build, cell) {
         on_block::light_at(world, cell);
     }
 }
@@ -141,5 +130,6 @@ pub(super) fn prime(world: &mut World, arrow: Entity, owner: Option<Entity>, at:
     let cell = (at + flight.normalize_or_zero() * BEFORE_FACE)
         .floor()
         .as_ivec3();
-    owner_may_change(world, owner, Ability::Build, cell) && light_tnt(world, cell, igniter)
+    may_change_afar(world, super::doer(world, arrow), Ability::Build, cell)
+        && light_tnt(world, cell, igniter)
 }

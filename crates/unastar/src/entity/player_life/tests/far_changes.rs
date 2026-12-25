@@ -1,5 +1,5 @@
 //! What a player changes from afar asks what placing or breaking there asks
-//! (`nature::zones::owner_may_change`): its abilities, its game mode and the deny
+//! (`nature::zones::may_change_afar`): its abilities, its game mode and the deny
 //! block below, for every cell. One table of players against every path.
 
 use unastar_data::actor_identifiers::ActorType;
@@ -17,6 +17,7 @@ use crate::item::test_support::stack;
 use crate::registry::block::{BlockId, StateValue};
 use crate::server::game::blocks::set_block;
 use crate::server::game::client_packets::permissions::set_access;
+use crate::server::game::nature::zones::Doer;
 use crate::world::weather::lightning;
 
 /// Who tries, and whether it may.
@@ -195,7 +196,9 @@ fn a_loaded_arrow_whose_shooter_is_away_changes_nothing() {
         let arrow = launch_with(world, player, ActorType::Arrow, None, spec).unwrap();
         assert!(world.get::<SavedOwner>(arrow).is_some());
         if !owned {
-            world.entity_mut(arrow).remove::<SavedOwner>();
+            world
+                .entity_mut(arrow)
+                .remove::<(SavedOwner, crate::entity::projectile::OwnerKind)>();
             world.get_mut::<ProjectileFlight>(arrow).unwrap().owner = None;
         }
         let record = encode_for_tests(world, arrow);
@@ -269,7 +272,8 @@ fn called_lightning_lights_only_where_its_caller_may_build() {
         let mut h = Harness::with(who);
         let player = h.player;
         let at = h.feet() + DVec3::X * 5.0;
-        lightning::summon_for(h.world(), at, Some(player));
+        let doer = Doer::of(h.world(), player);
+        lightning::summon_for(h.world(), at, Some(player), doer);
         let fires = h.near(at.floor().as_ivec3(), BlockId::FIRE);
         assert_eq!(fires > 0, who == Who::Member, "{who:?}: {fires}");
     }

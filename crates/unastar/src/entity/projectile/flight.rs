@@ -263,7 +263,6 @@ fn step(
         emit(world, shot, None);
     }
 
-    let owner = super::answers_for(world, projectile);
     // A painting it meets first comes off its wall and ends the flight; what a
     // player shot or threw falls down there (not measured on BDS).
     let painting = painting::touching(world, &swept)
@@ -279,7 +278,15 @@ fn step(
         // What sticks in blocks has none to stick in there.
         if rules.stick_in_ground.is_none() {
             let at = from + velocity * t;
-            on_hit(world, projectile, owner, rules, from, at, Target::Block);
+            on_hit(
+                world,
+                projectile,
+                flight.owner,
+                rules,
+                from,
+                at,
+                Target::Block,
+            );
         }
         painting::take_down(world, painting, true);
         if world.get_entity(projectile).is_ok() {
@@ -321,7 +328,7 @@ fn step(
             source: Some(projectile),
         };
         emit(world, landed, None);
-        removed |= on_hit(world, projectile, owner, rules, from, at, target);
+        removed |= on_hit(world, projectile, flight.owner, rules, from, at, target);
         // What sticks in blocks and did not stick broke this one (`breaks`): it goes
         // on along the segment, to what is behind.
         if target == Target::Block

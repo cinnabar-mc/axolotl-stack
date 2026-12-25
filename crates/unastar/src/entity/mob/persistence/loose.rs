@@ -52,7 +52,7 @@ use crate::entity::components::{
 use crate::entity::item_drop::next_actor_id;
 use crate::entity::mob::MobKind;
 use crate::entity::mob::net::network::record_spawn_state;
-use crate::entity::projectile::ProjectileFlight;
+use crate::entity::projectile::{ProjectileFlight, own};
 use crate::entity::xp_orb::{XP_ORB_BODY, XpOrb, place_orb};
 use crate::item::ItemStack;
 use crate::item::nbt::write_sorted;
@@ -173,9 +173,7 @@ pub fn reunite_owners(
         let Some(&owner) = here.get(&id) else {
             continue;
         };
-        if let Some(mut flight) = world.get_mut::<ProjectileFlight>(projectile) {
-            flight.owner = Some(owner);
-        }
+        own(world, projectile, owner);
         remember_owner(world, projectile, owner);
     }
 }
