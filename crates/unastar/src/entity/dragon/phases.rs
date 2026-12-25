@@ -24,9 +24,12 @@ use jolyne::valentine::actor_flags;
 use jolyne::valentine::types::EnumsActorEvent;
 
 use super::flight::{self, Pace, Turning, heading, wrap, yaw_along};
-use super::{Dragon, GROWL_SOUND, LATER_EXPERIENCE, Stage, crystals, draw, ground, one_in, perch};
+use super::{
+    Dragon, GROWL_SOUND, LATER_EXPERIENCE, Stage, crystals, draw, facing, fight, ground, one_in,
+    perch,
+};
 use crate::entity::PLAYER_EYE_HEIGHT;
-use crate::entity::components::{Health, Player, Position, Rotation};
+use crate::entity::components::{Health, Player, Position};
 use crate::entity::definition::apply_pending_definition;
 use crate::entity::mob::ai::sensing::can_see;
 use crate::entity::mob::ai::{set_flag, target_centre, untargetable_player};
@@ -87,7 +90,7 @@ const SCAN_TURN: f64 = 100.0;
 const BREATH_DROP: i32 = 32;
 
 /// Ticks it fades for.
-const FADING: u32 = 200;
+pub(super) const FADING: u32 = 200;
 /// After this tick every fifth leaves 8% of its experience, and the last one 20%
 /// more, as orbs of their own.
 const PAID_FROM: u32 = 150;
@@ -181,7 +184,7 @@ pub(super) fn turn_back(state: &mut Dragon) {
 
 /// One tick of the dragon's phase.
 pub(super) fn think(world: &mut World, dragon: Entity, state: &mut Dragon, feet: DVec3) {
-    if state.phase == Phase::Waking {
+    if state.phase == Phase::Waking || state.stage.is_none() {
         wake(world, dragon, state, feet);
     }
     if world.get::<Dead>(dragon).is_some() && !matches!(state.phase, Phase::Fading(_)) {
@@ -209,8 +212,14 @@ pub(super) fn think(world: &mut World, dragon: Entity, state: &mut Dragon, feet:
         Phase::TakingOff { charge } => take_off(world, dragon, state, stage, (feet, charge)),
         Phase::Charging { past } => charge(world, dragon, state, feet, past),
         Phase::Fading(ticks) => {
+            let last = ticks + 1 >= FADING || world.get::<DragonDeath>(dragon).is_none();
+            if last && !fight::may_end(world, dragon) {
+                return;
+            }
             state.phase = Phase::Fading(ticks + 1);
-            if fade(world, dragon, stage, feet, ticks + 1) {
+            fade(world, dragon, stage, feet, ticks + 1);
+            if last {
+                fight::slain(world, dragon);
                 world.despawn(dragon);
             }
         }
@@ -224,14 +233,14 @@ fn wake(world: &mut World, dragon: Entity, state: &mut Dragon, feet: DVec3) {
         centre: perch(world, feet),
         experience: LATER_EXPERIENCE,
     });
-    state.flight.yaw = world
-        .get::<Rotation>(dragon)
-        .map_or(0.0, |rotation| f64::from(rotation.yaw));
-    state.phase = if world.get::<DragonLanding>(dragon).is_some() {
-        Phase::Landing(0)
-    } else {
-        Phase::Circling
-    };
+    state.flight.yaw = facing(world, dragon);
+    if state.phase == Phase::Waking {
+        state.phase = if world.get::<DragonLanding>(dragon).is_some() {
+            Phase::Landing(0)
+        } else {
+            Phase::Circling
+        };
+    }
 }
 
 /// Where the dragon is from its centre.
@@ -650,15 +659,14 @@ fn die(world: &mut World, dragon: Entity, state: &mut Dragon) {
     sit(world, dragon, false);
 }
 
-/// The tick `ticks` of its fading; whether it was the last.
-fn fade(world: &mut World, dragon: Entity, stage: Stage, feet: DVec3, ticks: u32) -> bool {
+/// The tick `ticks` of its fading.
+fn fade(world: &mut World, dragon: Entity, stage: Stage, feet: DVec3, ticks: u32) {
     if ticks == DEATH_HEARD {
         let at = feet + DVec3::Y * DEATH_HEARD_AT;
         play_level_sound(world, Some(dragon), at, DEATH_SOUND, -1);
     }
-    let shown = world.get::<DragonDeath>(dragon).is_some();
-    let shares: &[u32] = if !shown {
-        // Without its goal there is no show.
+    let shares: &[u32] = if world.get::<DragonDeath>(dragon).is_none() {
+        // Without its goal there is no show: this tick is the last.
         &[100]
     } else if ticks >= FADING {
         &[PAID.0, PAID.1]
@@ -675,5 +683,4 @@ fn fade(world: &mut World, dragon: Entity, stage: Stage, feet: DVec3, ticks: u32
             spawn_experience(world, feet, stage.experience * share / 100);
         }
     }
-    !shown || ticks >= FADING
 }

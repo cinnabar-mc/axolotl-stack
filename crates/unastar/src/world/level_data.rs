@@ -17,12 +17,13 @@
 //! | `tickingarea_<uuid>` | [`TickingAreas`] | restored, in key order |
 //! | `structuretemplate_<name>` | [`Structures`] (`disk` saves) | restored |
 //! | `WorldClocks` | [`WorldTime`] | written with the clock; other clocks kept |
+//! | `TheEnd` | [`dragon::fight::DragonFight`] of the End | kept until the End is entered, whose fight takes it over |
 //!
 //! Every other `level.dat` field and every other record is kept as it was,
 //! so a world BDS saved keeps its settings through unastar.
 //!
 //! Corrupt data is never replaced: an unreadable `level.dat`, `scoreboard`,
-//! `mobevents` or `WorldClocks` stops the server before it runs, and an
+//! `mobevents`, `WorldClocks` or `TheEnd` stops the server before it runs, and an
 //! unreadable ticking area or structure record is skipped with a warning
 //! and left on disk (unastar writes and deletes only records it loaded or
 //! made).
@@ -38,12 +39,13 @@ use unastar_data::game_rules::GameRuleValue;
 
 use crate::command::exec::{MobEvents, StructureTemplate, Structures, TickingArea, TickingAreas};
 use crate::ecs::resources::TickCounter;
+use crate::entity::dragon;
 use crate::registry::BlockRegistry;
 use crate::storage::StorageError;
 use crate::storage::level::dat::{LevelDat, LevelDatError, NewWorld, UNSET_SPAWN_Y};
 use crate::storage::level::nbt::Tag;
 use crate::storage::level::records::{
-    self, RecordError, StoredClocks, StoredMobEvents, StoredScoreboard, StoredStructure,
+    self, RecordError, StoredClocks, StoredEnd, StoredMobEvents, StoredScoreboard, StoredStructure,
     StoredTickingArea,
 };
 use crate::storage::level::{LevelFileError, LevelFiles, LevelRecordStore, RawRecord};
@@ -83,11 +85,32 @@ pub struct LevelStorage {
     records: Arc<dyn LevelRecordStore>,
     dat: LevelDat,
     clocks: StoredClocks,
+    /// The dragon fight as it was loaded, or as [`copy_fight`] found it.
+    end: Option<StoredEnd>,
     /// Ticking area and structure records unastar loaded or wrote; one whose
     /// area or structure is gone is deleted at the next save (and again, if
     /// that save fails: [`restore_deletes`]).
     owned: BTreeSet<Vec<u8>>,
     written: WrittenRecords,
+}
+
+impl LevelStorage {
+    /// The dragon fight, if the world has a record of it.
+    pub fn end(&self) -> Option<&StoredEnd> {
+        self.end.as_ref()
+    }
+}
+
+/// Takes over the dragon fight for the next [`capture`]. For the tick in which a
+/// save copies the last chunks: a record from a later one could know of a death
+/// that the chunks, whose blocks it opened, do not.
+pub fn copy_fight(world: &mut World) {
+    let Some(end) = dragon::fight::record(world) else {
+        return;
+    };
+    if let Some(mut storage) = world.get_resource_mut::<LevelStorage>() {
+        storage.end = Some(end);
+    }
 }
 
 /// What this server last wrote of each level record, as a hash: a save
@@ -196,6 +219,7 @@ fn decode(
             records,
             dat,
             clocks: StoredClocks::default(),
+            end: None,
             owned: BTreeSet::new(),
             written: WrittenRecords::default(),
         },
@@ -227,6 +251,9 @@ fn decode(
             records::WORLD_CLOCKS_KEY => {
                 loaded.storage.clocks =
                     StoredClocks::decode(&value).map_err(|e| single(&key, e))?;
+            }
+            records::THE_END_KEY => {
+                loaded.storage.end = Some(StoredEnd::decode(&value).map_err(|e| single(&key, e))?);
             }
             _ if key.starts_with(records::TICKING_AREA_PREFIX) => {
                 let uuid = key_text(&key[records::TICKING_AREA_PREFIX.len()..]);
@@ -507,6 +534,9 @@ pub fn capture(world: &mut World) -> Option<LevelSave> {
     let mut puts = Vec::new();
     storage.clocks.set_overworld(time.wire());
     puts.push((records::WORLD_CLOCKS_KEY.to_vec(), storage.clocks.encode()));
+    if let Some(end) = &storage.end {
+        puts.push((records::THE_END_KEY.to_vec(), end.encode()));
+    }
     if let Some(board) = stored_board {
         puts.push((records::SCOREBOARD_KEY.to_vec(), board.encode()));
     }

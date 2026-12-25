@@ -8,7 +8,8 @@
 //!    actors stored earlier, `saves_per_tick` at a time;
 //! 2. in one tick, every player and the chunks that changed during step 1
 //!    (at most [`MAX_CLOSING_CHUNKS`]): the *closing tick*. An item that moved
-//!    between a player and a chest meanwhile is then stored in one of them;
+//!    between a player and a chest meanwhile is then stored in one of them. How
+//!    the dragon fight stands is copied in the same tick;
 //! 3. the level data, once those writes ended, so every saved mob has the
 //!    unique id its scores are stored under;
 //! 4. a checkpoint of the world provider.
@@ -466,6 +467,7 @@ impl Autosave {
         }
         pass.stage = Stage::Closed;
         self.save_players(world);
+        level_data::copy_fight(world);
         // No write is in flight, so none of these chunks has to wait. One a
         // mob crossed into is copied along; it was not copied this tick yet.
         let mut copied = HashSet::new();

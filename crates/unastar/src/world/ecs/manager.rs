@@ -161,8 +161,11 @@ pub struct ChunkManager {
     /// Runtime that runs background loads (none outside a multi-thread
     /// runtime: tools and tests use a private one).
     runtime: Option<tokio::runtime::Handle>,
-    /// Chunks the world's ticking areas keep loaded and ticking without a
-    /// player.
+    /// The chunks of the world's ticking areas.
+    areas: BTreeSet<(i32, i32)>,
+    /// The chunks the game keeps beside them ([`Self::keep`]).
+    kept: BTreeSet<(i32, i32)>,
+    /// Both: they stay loaded and tick without a player.
     area_chunks: BTreeSet<(i32, i32)>,
 }
 
@@ -194,6 +197,8 @@ impl ChunkManager {
             generation_worker,
             build: Chunk::STORAGE,
             runtime: background_runtime(),
+            areas: BTreeSet::new(),
+            kept: BTreeSet::new(),
             area_chunks: BTreeSet::new(),
         }
     }
@@ -215,6 +220,8 @@ impl ChunkManager {
             generation_worker: world_config.generator.uses_generation_pool().then(pool),
             build: Chunk::STORAGE,
             runtime: self.runtime.clone(),
+            areas: BTreeSet::new(),
+            kept: BTreeSet::new(),
             area_chunks: BTreeSet::new(),
             world_config,
         }
@@ -275,7 +282,8 @@ impl ChunkManager {
         self.world_config.dimension = dimension;
     }
 
-    /// The chunks the world's ticking areas keep loaded and ticking.
+    /// The chunks the world's ticking areas, and what [`Self::keep`] was told,
+    /// keep loaded and ticking.
     pub fn area_chunks(&self) -> &BTreeSet<(i32, i32)> {
         &self.area_chunks
     }
@@ -283,7 +291,19 @@ impl ChunkManager {
     /// Replaces the chunks the ticking areas keep. Chunks no longer among
     /// them unload like any chunk nobody views.
     pub(super) fn set_area_chunks(&mut self, chunks: BTreeSet<(i32, i32)>) {
-        self.area_chunks = chunks;
+        if self.areas != chunks {
+            self.areas = chunks;
+            self.area_chunks = &self.areas | &self.kept;
+        }
+    }
+
+    /// Keeps `chunks` loaded and ticking as a ticking area would, in place of the
+    /// ones of the last call: the arena of the dragon fight, the only caller.
+    pub fn keep(&mut self, chunks: BTreeSet<(i32, i32)>) {
+        if self.kept != chunks {
+            self.kept = chunks;
+            self.area_chunks = &self.areas | &self.kept;
+        }
     }
 
     /// Insert a chunk entity mapping.

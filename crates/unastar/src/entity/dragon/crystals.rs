@@ -3,14 +3,17 @@
 //! explosion are not here; whoever destroys one says so to [`crystal_destroyed`].
 
 use bevy_ecs::prelude::*;
-use glam::DVec3;
+use glam::{DVec3, IVec3};
+use jolyne::valentine::{actor_data_i_ds as ids, actor_flags};
 use unastar_data::actor_components::body::ActorDamageCause;
 
 use super::parts::Part;
 use super::phases::Phase;
-use super::{Dragon, one_in};
+use super::{Dragon, fight, one_in};
 use crate::ecs::TickCounter;
 use crate::entity::components::{Health, Player, Position};
+use crate::entity::definition::metadata::EntityMetadata;
+use crate::entity::mob::ai::set_flag;
 use crate::entity::mob::combat::{Hit, hurt_mob};
 use crate::entity::mob::components::KnockbackPower;
 
@@ -27,6 +30,42 @@ const LOSS: f32 = 10.0;
 /// An actor whose nearness heals dragons. Every end crystal has it.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
 pub struct HealsDragons;
+
+/// Nothing hurts the actor: a crystal that just came back to its tower, until its
+/// dragon is there.
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
+#[component(storage = "SparseSet")]
+pub(super) struct Shielded;
+
+pub(super) fn shield(world: &mut World, crystal: Entity) {
+    world.entity_mut(crystal).insert(Shielded);
+}
+
+/// No crystal is [`Shielded`] any more.
+pub(super) fn unshield(world: &mut World) {
+    let mut shielded = world.query_filtered::<Entity, With<Shielded>>();
+    let shielded: Vec<Entity> = shielded.iter(world).collect();
+    for crystal in shielded {
+        world.entity_mut(crystal).remove::<Shielded>();
+    }
+}
+
+/// Show the bedrock foot of a crystal, as those on the towers have it.
+pub(super) fn show_bottom(world: &mut World, crystal: Entity) {
+    set_flag(
+        &mut world.entity_mut(crystal),
+        actor_flags::SHOW_BOTTOM,
+        true,
+    );
+}
+
+/// Point the beam of `crystal` at `target`, or put it out: it then has the target
+/// a new one has.
+pub(super) fn aim_beam(world: &mut World, crystal: Entity, target: Option<IVec3>) {
+    if let Some(mut metadata) = world.get_mut::<EntityMetadata>(crystal) {
+        metadata.set_block_pos(ids::BLOCK_TARGET, target.unwrap_or(IVec3::ZERO));
+    }
+}
 
 /// Every crystal and where it stands.
 pub(super) fn all(world: &mut World) -> Vec<(Entity, DVec3)> {
@@ -62,8 +101,10 @@ pub(super) fn heal(world: &mut World, dragon: Entity, state: &mut Dragon, feet: 
 
 /// `crystal` is destroyed, by `by` if an actor did it (call it before the crystal
 /// is removed): the dragon it was healing is hurt, on the head, and a dragon
-/// flying its rounds turns on the player who did it.
+/// flying its rounds turns on the player who did it. A dragon it was calling back
+/// does not come.
 pub fn crystal_destroyed(world: &mut World, crystal: Entity, by: Option<Entity>) {
+    fight::crystal_lost(world, crystal);
     let mut dragons = world.query::<(Entity, &mut Dragon)>();
     let player = by.filter(|&by| world.get::<Player>(by).is_some());
     let mut healed = Vec::new();

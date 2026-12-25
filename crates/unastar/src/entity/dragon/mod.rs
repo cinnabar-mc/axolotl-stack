@@ -8,13 +8,14 @@
 //! What hurts it depends on the part that was hit ([`parts`], [`hits`]).
 //!
 //! Every place is relative to a centre: the top of the ground there is where it
-//! perches and dies, and it flies around it. A fight gives its dragon one
-//! ([`enter`]); any other dragon takes the place it appeared at.
+//! perches, and it flies around it. The fight in the End ([`fight`]) gives its
+//! dragon one ([`enter`]); any other dragon takes the place it appeared at.
 //!
 //! The definition's groups follow the phases: `on_start_landing` fires as it
 //! comes down, `on_start_takeoff` as it leaves its perch, `on_death` as it dies.
 //! The phase itself is not saved. A loaded dragon goes on by its groups: one that
-//! was down lands again, any other flies on, around where it was.
+//! was down lands again, any other flies on, around where it was. One that is dying
+//! goes on dying ([`record`]).
 //!
 //! Its death is BDS 1.26.51's (`mob/testdata/bds-1.26.51-dragon-death.json`). The
 //! numbers of its goals are the published ones; they fit Java Edition's dragon
@@ -22,10 +23,12 @@
 
 mod contact;
 mod crystals;
+pub mod fight;
 mod flight;
 mod hits;
 mod parts;
 mod phases;
+pub(in crate::entity) mod record;
 
 use bevy_ecs::prelude::*;
 use glam::DVec3;
@@ -135,14 +138,27 @@ pub(in crate::entity) fn born(world: &mut World, actor: Entity, class: ActorType
     }
 }
 
-/// Give `dragon` its place in a fight. It starts over, flying.
+/// Give `dragon` its place in a fight. It starts over, flying, unless it is dying.
 pub fn enter(world: &mut World, dragon: Entity, stage: Stage) {
+    let yaw = facing(world, dragon);
     if let Some(mut state) = world.get_mut::<Dragon>(dragon) {
+        let phase = Some(state.phase).filter(|phase| matches!(phase, Phase::Fading(_)));
         *state = Dragon {
             stage: Some(stage),
+            phase: phase.unwrap_or_default(),
+            flight: Flight {
+                yaw,
+                ..Flight::default()
+            },
             ..Dragon::default()
         };
     }
+}
+
+fn facing(world: &World, dragon: Entity) -> f64 {
+    world
+        .get::<Rotation>(dragon)
+        .map_or(0.0, |rotation| f64::from(rotation.yaw))
 }
 
 /// The dragon's health is gone. Its body stays for a death of its own

@@ -231,6 +231,7 @@ fn place_crystal(world: &mut World, ctx: &Use) -> bool {
     }
     use_one(world, ctx);
     answer(world, ctx);
+    crate::entity::dragon::fight::crystal_placed(world);
     true
 }
 

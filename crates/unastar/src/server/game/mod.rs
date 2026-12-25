@@ -109,6 +109,7 @@ use crate::entity::components::{
     OffhandSlot, Player, PlayerInput, PlayerName, PlayerSession, PlayerState, PlayerUi, PlayerUuid,
     RuntimeEntityId, SpatialChunk,
 };
+use crate::entity::dragon::fight::DragonFight;
 use crate::entity::mob::persistence::{
     Unsaved, assign_unique_ids, mark_saved, snapshot_chunks, unsaved_chunks,
 };
@@ -578,6 +579,11 @@ impl GameServer {
         mut chunks: ChunkManager,
         config: &ServerConfig,
     ) {
+        if dimension == Dimension::TheEnd
+            && let Some(fight) = DragonFight::of(&chunks.world_config().generator)
+        {
+            ecs.world_mut().insert_resource(fight);
+        }
         chunks.set_build_range(rules.build.clone());
         ecs.world_mut().insert_resource(dimension);
         ecs.world_mut().insert_resource(rules);
@@ -1108,9 +1114,13 @@ impl GameServer {
                 .after(crate::entity::mob::combat::death::tick_dying)
                 .before(tick_block_breaking),
         );
-        // The ender dragon, after this tick's hurts too.
+        // The ender dragon and the fight around it, after this tick's hurts too.
         ecs.schedule_mut().add_systems(
-            crate::entity::dragon::tick_dragons
+            (
+                crate::entity::dragon::fight::tick,
+                crate::entity::dragon::tick_dragons,
+            )
+                .chain()
                 .in_set(EntityLogicSet)
                 .after(crate::entity::mob::boss::wither::tick_withers)
                 .before(tick_block_breaking),
@@ -1433,6 +1443,7 @@ impl GameServer {
         let players = self.save_all_players().await;
         // The mobs' chunks follow, but their scores are stored now.
         assign_unique_ids(self.ecs.world_mut());
+        crate::world::level_data::copy_fight(self.ecs.world_mut());
         let mut level_saved = true;
         if let Some(save) = crate::world::level_data::capture(self.ecs.world_mut()) {
             match save.write().await {

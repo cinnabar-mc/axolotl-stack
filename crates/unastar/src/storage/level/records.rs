@@ -9,6 +9,7 @@
 //! | `tickingarea_<uuid>` | one area: `Dimension`, `IsCircle`, `MinX`/`MinZ`/`MaxX`/`MaxZ` (block coordinates of the first and last chunk), `Name`, `Preload` (written only when set) |
 //! | `structuretemplate_<name>` | a structure saved in `disk` mode: `format_version` 2, `size`, `structure` (`block_indices`, `entities`, `palette.default`), `structure_world_origin` |
 //! | `WorldClocks` | `clocks`: `Name`, `Time` (the clock as an int), `IsPaused` |
+//! | `TheEnd` | `data`: `DragonFight` ([`StoredEnd`]) and `LimboEntities` |
 //!
 //! Decoders accept exactly the fields BDS writes and fail on anything else:
 //! a record unastar does not understand is left alone, never rewritten.
@@ -18,11 +19,17 @@ use super::nbt::{self, Compound, CompoundExt, FieldError, NbtError, Tag};
 pub const SCOREBOARD_KEY: &[u8] = b"scoreboard";
 pub const MOB_EVENTS_KEY: &[u8] = b"mobevents";
 pub const WORLD_CLOCKS_KEY: &[u8] = b"WorldClocks";
+pub const THE_END_KEY: &[u8] = b"TheEnd";
 pub const TICKING_AREA_PREFIX: &[u8] = b"tickingarea_";
 pub const STRUCTURE_PREFIX: &[u8] = b"structuretemplate_";
 
 /// Keys of the single records unastar reads and writes.
-pub const SINGLE_KEYS: [&[u8]; 3] = [SCOREBOARD_KEY, MOB_EVENTS_KEY, WORLD_CLOCKS_KEY];
+pub const SINGLE_KEYS: [&[u8]; 4] = [
+    SCOREBOARD_KEY,
+    MOB_EVENTS_KEY,
+    WORLD_CLOCKS_KEY,
+    THE_END_KEY,
+];
 /// Key prefixes of the record families unastar reads and writes.
 pub const PREFIXES: [&[u8]; 2] = [TICKING_AREA_PREFIX, STRUCTURE_PREFIX];
 
@@ -305,6 +312,142 @@ impl StoredMobEvents {
                 .map(|(name, on)| ((*name).to_owned(), Tag::Byte(i8::from(on))))
                 .collect(),
         )
+    }
+}
+
+// --- the dragon fight ---------------------------------------------------------
+
+/// The `TheEnd` record: how the ender dragon's fight stands
+/// (`crate::entity::dragon::fight`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct StoredEnd {
+    /// `DragonFightVersion`: 0 in a new world, 1 once BDS loaded the record.
+    pub version: i8,
+    /// `DragonUUID`: the unique id of the last dragon, also after its death.
+    pub dragon: i64,
+    /// `DragonSpawned`: somebody has been in the End.
+    pub spawned: bool,
+    /// `DragonKilled`: the exit portal is open.
+    pub killed: bool,
+    /// `PreviouslyKilled`: the egg and the experience of the first dragon are given.
+    pub killed_before: bool,
+    /// `IsRespawning`: four crystals are bringing a dragon back.
+    pub respawning: bool,
+    /// `ExitPortalLocation`; not there before the first arrival.
+    pub exit_portal: Option<[i32; 3]>,
+    /// `Gateways`: the numbers of the unopened ones, the next one last.
+    pub gateways: Vec<i32>,
+    /// `LimboEntities`, kept as they were.
+    pub limbo: Vec<Tag>,
+}
+
+impl Default for StoredEnd {
+    fn default() -> Self {
+        Self {
+            version: 0,
+            dragon: Self::NO_DRAGON,
+            spawned: false,
+            killed: false,
+            killed_before: false,
+            respawning: false,
+            exit_portal: None,
+            gateways: Vec::new(),
+            limbo: Vec::new(),
+        }
+    }
+}
+
+const END_FIELDS: [&str; 8] = [
+    "DragonFightVersion",
+    "DragonKilled",
+    "DragonSpawned",
+    "DragonUUID",
+    "ExitPortalLocation",
+    "Gateways",
+    "IsRespawning",
+    "PreviouslyKilled",
+];
+
+impl StoredEnd {
+    /// `DragonUUID` before the first dragon.
+    pub const NO_DRAGON: i64 = -1;
+    const VERSIONS: std::ops::RangeInclusive<i8> = 0..=1;
+    const GATEWAYS: std::ops::Range<i32> = 0..20;
+
+    pub fn decode(bytes: &[u8]) -> Result<Self, RecordError> {
+        let root = nbt::read_record(bytes)?;
+        only(&root, &["data"])?;
+        let data = root.compound("data")?;
+        only(data, &["DragonFight", "LimboEntities"])?;
+        let fight = data.compound("DragonFight")?;
+        only(fight, &END_FIELDS)?;
+        let version = fight.byte("DragonFightVersion")?;
+        if !Self::VERSIONS.contains(&version) {
+            return Err(invalid(format!("DragonFightVersion is {version}")));
+        }
+        let flag = |name: &str| -> Result<bool, RecordError> {
+            match fight.byte(name)? {
+                0 => Ok(false),
+                1 => Ok(true),
+                other => Err(invalid(format!("{name} is {other}, not 0 or 1"))),
+            }
+        };
+        let ints = |name: &str| -> Result<Vec<i32>, RecordError> {
+            let int = |tag: &Tag| match tag {
+                Tag::Int(value) => Ok(*value),
+                _ => Err(invalid(format!("{name} is not a list of ints"))),
+            };
+            fight.list(name)?.iter().map(int).collect()
+        };
+        let exit_portal = if fight.contains_key("ExitPortalLocation") {
+            let place: [i32; 3] = ints("ExitPortalLocation")?
+                .try_into()
+                .map_err(|_| invalid("ExitPortalLocation is not three ints"))?;
+            Some(place)
+        } else {
+            None
+        };
+        let gateways = ints("Gateways")?;
+        for (index, number) in gateways.iter().enumerate() {
+            if !Self::GATEWAYS.contains(number) || gateways[..index].contains(number) {
+                return Err(invalid(format!(
+                    "gateway {number} is none, or listed twice"
+                )));
+            }
+        }
+        Ok(Self {
+            version,
+            dragon: fight.long("DragonUUID")?,
+            spawned: flag("DragonSpawned")?,
+            killed: flag("DragonKilled")?,
+            killed_before: flag("PreviouslyKilled")?,
+            respawning: flag("IsRespawning")?,
+            exit_portal,
+            gateways,
+            limbo: data.list("LimboEntities")?.to_vec(),
+        })
+    }
+
+    pub fn encode(&self) -> Vec<u8> {
+        let flag = |on: bool| Tag::Byte(i8::from(on));
+        let ints = |values: &[i32]| Tag::list(values.iter().copied().map(Tag::Int).collect());
+        let mut fight = fields(vec![
+            ("DragonFightVersion", Tag::Byte(self.version)),
+            ("DragonKilled", flag(self.killed)),
+            ("DragonSpawned", flag(self.spawned)),
+            ("DragonUUID", Tag::Long(self.dragon)),
+            ("Gateways", ints(&self.gateways)),
+            ("IsRespawning", flag(self.respawning)),
+            ("PreviouslyKilled", flag(self.killed_before)),
+        ]);
+        if let Some(place) = &self.exit_portal {
+            fight.insert("ExitPortalLocation".into(), ints(place));
+        }
+        let data = fields(vec![
+            ("DragonFight", Tag::Compound(fight)),
+            ("LimboEntities", Tag::list(self.limbo.clone())),
+        ]);
+        nbt::write_record(&fields(vec![("data", Tag::Compound(data))]))
     }
 }
 
@@ -676,6 +819,76 @@ mod tests {
         assert_eq!(clocks.overworld(), Some(4321));
     }
 
+    fn hex(text: &str) -> Vec<u8> {
+        (0..text.len())
+            .step_by(2)
+            .map(|at| u8::from_str_radix(&text[at..at + 2], 16).unwrap())
+            .collect()
+    }
+
+    /// The records of four BDS worlds decode to how their fights stood, and encode
+    /// to the same bytes.
+    #[test]
+    fn the_records_of_bds_ends_round_trip() {
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(
+            "../../entity/dragon/testdata/bds-1.26.51-end-records.json"
+        ))
+        .unwrap();
+        let stored = |stage: &str| {
+            let bytes = hex(fixture[stage].as_str().unwrap());
+            let end = StoredEnd::decode(&bytes).unwrap();
+            assert_eq!(end.encode(), bytes, "{stage}");
+            end
+        };
+        let new = stored("new");
+        assert_eq!(new.gateways.len(), 20);
+        let unstarted = StoredEnd {
+            gateways: new.gateways.clone(),
+            ..StoredEnd::default()
+        };
+        assert_eq!(new, unstarted);
+        assert_eq!(stored("restarted"), StoredEnd { version: 1, ..new });
+        let fighting = stored("fighting");
+        assert!(fighting.spawned && !fighting.killed && fighting.dragon != StoredEnd::NO_DRAGON);
+        let won = stored("won");
+        assert!(won.killed && won.killed_before && !won.respawning);
+        assert_eq!(won.exit_portal, Some([0, 66, 0]));
+        assert_eq!(won.gateways[..], fighting.gateways[..19]);
+    }
+
+    #[test]
+    fn an_end_nobody_knows_is_refused() {
+        let good = StoredEnd {
+            gateways: vec![3, 4],
+            exit_portal: Some([0, 66, 0]),
+            ..StoredEnd::default()
+        };
+        assert_eq!(StoredEnd::decode(&good.encode()).unwrap(), good);
+        let bad = [
+            StoredEnd {
+                version: 2,
+                ..good.clone()
+            },
+            StoredEnd {
+                gateways: vec![20],
+                ..good.clone()
+            },
+            StoredEnd {
+                gateways: vec![3, 3],
+                ..good.clone()
+            },
+        ];
+        for end in bad {
+            assert!(StoredEnd::decode(&end.encode()).is_err(), "{end:?}");
+        }
+        let mut root = nbt::read_record(&good.encode()).unwrap();
+        let Some(Tag::Compound(data)) = root.get_mut("data") else {
+            panic!("no data");
+        };
+        data.insert("Portals".into(), Tag::Byte(1));
+        assert!(StoredEnd::decode(&nbt::write_record(&root)).is_err());
+    }
+
     #[test]
     fn scores_must_name_an_entry() {
         let board = StoredScoreboard {
@@ -708,6 +921,7 @@ mod tests {
     #[test]
     fn level_record_keys() {
         assert!(is_level_record(b"scoreboard"));
+        assert!(is_level_record(b"TheEnd"));
         assert!(is_level_record(
             b"tickingarea_3152dda7-059c-4842-a31a-c9ce8ef3a036"
         ));

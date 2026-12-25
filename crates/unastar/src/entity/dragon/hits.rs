@@ -16,6 +16,7 @@ use glam::DVec3;
 use unastar_data::actor_components::body::ActorDamageCause;
 
 use super::Dragon;
+use super::crystals::Shielded;
 use super::parts::{Part, Parts, met, nearest};
 use crate::entity::components::{Health, Player, Position, Rotation};
 use crate::entity::mob::combat::Hit;
@@ -89,9 +90,12 @@ pub(crate) fn aim_blast(world: &mut World, target: Entity, centre: DVec3) {
 }
 
 /// What `hit` comes to on `target`; `None` when it does nothing. Hits on
-/// anything but a dragon pass unchanged.
+/// anything but a dragon and a crystal that nothing can hurt pass unchanged.
 pub(crate) fn taken(world: &mut World, target: Entity, hit: Hit) -> Option<Hit> {
     use ActorDamageCause as Cause;
+    if world.get::<Shielded>(target).is_some() && hit.cause != Cause::Override {
+        return None;
+    }
     let by_player = hit.by_player
         || hit
             .attacker

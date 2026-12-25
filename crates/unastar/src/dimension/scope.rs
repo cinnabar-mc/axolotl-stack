@@ -184,6 +184,7 @@ pub(super) const PER_DIMENSION: &[&str] = &[
     "ChunkPacketQueue",
     "CommandOrder",
     "DefinitionApplyQueue",
+    "DragonFight",
     "EntityGrid",
     "EventBuffer",
     "FlightBudget",
