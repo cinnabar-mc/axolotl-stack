@@ -95,6 +95,8 @@ pub struct TemptGoal {
     pub stop_distance: f32,
     pub on_start: Option<SelfEvent>,
     pub on_end: Option<SelfEvent>,
+    /// `tempt_sound`, heard while it is tempted.
+    pub cry: Option<Cry>,
 }
 
 /// `minecraft:behavior.follow_parent`.
@@ -288,6 +290,14 @@ pub(super) fn compile_tempt(
         items: matchers(&b.items, items)?,
         on_start: event(b.on_tempt_start)?,
         on_end: event(b.on_tempt_end)?,
+        // Seconds, as `panic_sound`'s: the strider's are 2 to 5.
+        cry: b.tempt_sound.sound_name().map(|sound| Cry {
+            sound: Arc::from(sound),
+            ticks: (
+                (b.sound_interval.min * constants::TICKS_PER_SECOND) as i32,
+                (b.sound_interval.max * constants::TICKS_PER_SECOND) as i32,
+            ),
+        }),
         within_radius: if b.within_radius > 0.0 {
             b.within_radius
         } else {

@@ -36,6 +36,7 @@ pub mod census;
 pub mod love;
 pub mod poi;
 pub mod record;
+pub mod saved;
 pub mod settlement;
 pub mod standing;
 
@@ -47,8 +48,10 @@ use rand::Rng;
 use tracing::warn;
 
 use self::poi::{Claims, Poi, PointsOfInterest, Search, set_claims, settle};
+use self::saved::{Look, Trade};
 use self::settlement::{Member, Role, VillageId, Villages, enrol};
 use super::MobKind;
+use super::ai::villager::work_sound;
 use super::archetype::MobArchetype;
 use super::components::SelfEvent;
 use super::components::village::{DwellerConfig, DwellerRole};
@@ -95,7 +98,7 @@ pub struct NextLook(pub u64);
 pub struct Settled;
 
 /// Whether `mob` is a child.
-fn is_child(world: &World, mob: Entity) -> bool {
+pub(in crate::entity::mob) fn is_child(world: &World, mob: Entity) -> bool {
     world
         .get::<ActorFlags>(mob)
         .is_some_and(|flags| flags.get(actor_flags::BABY).unwrap_or(false))
@@ -103,11 +106,15 @@ fn is_child(world: &World, mob: Entity) -> bool {
 
 /// The event that gives a mob of `kind` the profession `profession`.
 pub fn becomes(kind: &MobArchetype, profession: &str) -> Option<EventHandle> {
+    kind.events.event(&event_of(profession))
+}
+
+fn event_of(profession: &str) -> String {
     let (shepherd, event) = SHEPHERD;
     if profession == shepherd {
-        return kind.events.event(event);
+        return event.to_owned();
     }
-    kind.events.event(&format!("minecraft:become_{profession}"))
+    format!("minecraft:become_{profession}")
 }
 
 /// System (exclusive, `EntityLogicSet`): villagers whose time has come look
@@ -277,6 +284,14 @@ fn look_around(world: &mut World, mob: Entity, config: &DwellerConfig) -> bool {
             role: Role::Villager,
         }),
     );
+    let trade = claims.job.and_then(|job| trade_at(world, job));
+    let look = Look {
+        role: Role::Villager,
+        feet,
+        claims,
+        trade: trade.as_ref(),
+    };
+    saved::note(world, mob, village, &look);
     if village.is_some() && world.get::<Settled>(mob).is_none() {
         world.entity_mut(mob).insert(Settled);
     }
@@ -322,6 +337,26 @@ fn stay_near(world: &mut World, mob: Entity, role: Role) {
         .filter(stays)
         .or_else(|| villages.at(feet));
     enrol(world, mob, village.map(|village| Member { village, role }));
+    let look = Look {
+        role,
+        feet,
+        claims: Claims::default(),
+        trade: None,
+    };
+    saved::note(world, mob, village, &look);
+}
+
+/// The trade the job site at `job` gives.
+fn trade_at(world: &World, job: IVec3) -> Option<Trade> {
+    let points = world.resource::<PointsOfInterest>();
+    let Some(Some(Poi::Job(name))) = poi::at(world, points, job) else {
+        return None;
+    };
+    Some(Trade {
+        name,
+        event: event_of(name),
+        sound: work_sound(name).unwrap_or("undefined"),
+    })
 }
 
 /// `mob` works at a site of `profession` from now on.

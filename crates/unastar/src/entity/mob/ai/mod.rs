@@ -94,7 +94,7 @@ mod timer_flags;
 pub(crate) mod transport;
 mod turns;
 mod village_walks;
-mod villager;
+pub(in crate::entity::mob) mod villager;
 pub(crate) mod warden;
 
 pub(crate) use self::control::wrap_degrees;
@@ -844,9 +844,11 @@ fn think(
     }
 
     if let Some(flight) = vex_flight {
+        let mut head_yaw = rotation.head_yaw;
+        look.tick(feet + DVec3::Y * body.height, flight.yaw, &mut head_yaw);
         return Some(Output {
             yaw: flight.yaw,
-            head_yaw: flight.yaw,
+            head_yaw,
             velocity: flight.velocity,
             swimming: false,
             effects,
@@ -1480,6 +1482,11 @@ fn apply(world: &mut World, entity: Entity, output: Output, deferred: &mut Defer
         };
     }
     if let Some(offers) = effects.offers {
+        let event = match offers {
+            Some(_) => jolyne::valentine::types::EnumsActorEvent::StartOfferFlower,
+            None => jolyne::valentine::types::EnumsActorEvent::StopOfferFlower,
+        };
+        super::interaction::interact::broadcast_actor_event(world, entity, event, 0);
         let mut mob = world.entity_mut(entity);
         match offers {
             Some(other) => mob.insert(flower::Offers(other)),
