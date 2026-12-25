@@ -552,3 +552,16 @@ Clicked with an empty hand, night, easy difficulty; the player 3 blocks away.
 - **Glowstone** adds a charge at each click up to 4: `UpdateBlock` (flags 2) and `respawn_anchor.charge`. At 4 charges the click does nothing, not
   even set the spawn point again (it was set already).
 - The player who died in the End came back at the anchor in the Nether, `ChangeDimension` straight to dimension 1, which used one charge (4 to 3).
+
+## Q7b: a pearl and a breeze (`breeze`)
+
+**A pearl a breeze threw back still pulls its thrower.** Thrown at a breeze from 7 blocks away, the thrower moved to (30.5, -60, 30.5) at once:
+
+- The breeze takes no hit; sound `reflect`, and the pearl's motion turns round at half its speed ((0.117, -0.09, -0.743) for one that came in at about 1.5 a tick).
+- **While the breeze stands where it was, the pearl hangs in its edge**, at (8.5, -59.032, 8.1) every time: it does not move, only its motion keeps gaining gravity, and it
+  neither lands nor pulls anybody (12 of 12 with a breeze that cannot move, watched for 4 s).
+- A breeze left its legs let go of it within 4 s in two of seven throws; both pulled the thrower, to (8.4, 7.6) and (8.6, 7.6). The others still hung.
+- With the breeze teleported away after 0.6 s the pearl goes on at once, back towards the thrower's side, lands about 3 blocks from where the breeze stood, and the thrower
+  is pulled to it: 6 of 6, to (7.8 to 8.9, 5.1 to 5.8). Without a breeze the same throw pulls to (8.5, 13.9).
+
+So nothing about its owner changes. The hanging is odd, and is BDS's own: the pearl is caught inside the breeze's box.
