@@ -88,8 +88,8 @@ const SHEPHERD: (&str, &str) = ("shepherd", "minecraft:become_sheperd");
 #[component(storage = "SparseSet")]
 pub struct NextLook(pub u64);
 
-/// The villager has lived in a village: founding another one earns players
-/// nothing (`first_founding_reward`).
+/// The villager has lived in a village: one that is loaded again belongs to it at
+/// once (`record`).
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
 #[component(storage = "SparseSet")]
 pub struct Settled;
@@ -248,16 +248,10 @@ fn look_around(world: &mut World, mob: Entity, config: &DwellerConfig) -> bool {
         // has left since.
         set_claims(world, mob, claims);
     }
-    let founded = if claims == before {
-        settle(world, claims)
+    if claims == before {
+        settle(world, claims);
     } else {
-        set_claims(world, mob, claims)
-    };
-    if let Some(village) = founded
-        && config.first_founding_reward > 0
-        && world.get::<Settled>(mob).is_none()
-    {
-        standing::founded(world, village, config.first_founding_reward);
+        set_claims(world, mob, claims);
     }
     if claims != before {
         let gained = [
