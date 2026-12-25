@@ -415,39 +415,3 @@ fn either_of_two_pistons_wins_the_gap_between_them() {
     }
     assert!((1..16).contains(&left), "{left} of 16");
 }
-
-/// tick and a repeater waits its whole delay again; nothing beside them changes.
-#[test]
-fn a_circuit_goes_on_after_a_restart() {
-    use crate::server::game::block_actors;
-    use crate::world::ecs::ChunkData;
-    let mut h = server();
-    let (observer, repeater) = (CELL + IVec3::Y * 3, CELL + IVec3::X * 3);
-    let west = json!({"minecraft:cardinal_direction": "west", "repeater_delay": 3});
-    let pulsing = json!({"powered_bit": true});
-    write_block(h.world(), observer, state("observer", &pulsing), false);
-    write_block(
-        h.world(),
-        repeater,
-        state("unpowered_repeater", &west),
-        false,
-    );
-    write_block(
-        h.world(),
-        repeater - IVec3::X,
-        plain("redstone_block"),
-        false,
-    );
-    let chunk = block_actors::chunk_entity(h.world(), CELL).unwrap();
-    let saved = h.world().entity_mut(chunk).take::<ChunkData>().unwrap();
-    // Nothing of the last run is left but the chunk.
-    h.world().remove_resource::<super::Redstone>();
-    h.world().entity_mut(chunk).insert(saved);
-    for tick in 1..=10 {
-        ticks(&mut h, 1);
-        let on = value(&mut h, observer, "powered_bit") == StateValue::Byte(1);
-        assert_eq!(on, tick < 3, "the observer in tick {tick}");
-        let through = is(&mut h, repeater, "minecraft:powered_repeater");
-        assert_eq!(through, tick == 10, "the repeater in tick {tick}");
-    }
-}

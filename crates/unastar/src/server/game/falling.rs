@@ -93,13 +93,19 @@ fn now(world: &World) -> u64 {
         .map_or(0, |tick| tick.current)
 }
 
-/// The blocks that wait for their look, and the ticks until it (`super::waits`).
+/// The blocks that wait for their look, and the ticks until it (`super::waits`). Every
+/// block write asks for looks; only those at a block that may fall are worth keeping.
 pub(super) fn left(world: &World) -> Vec<(IVec3, u64)> {
     let now = now(world);
     let checks = world.get_resource::<GravityChecks>();
     let queue = checks.map_or(&[][..], |checks| &checks.queue);
+    let may_fall = |pos: IVec3| {
+        let registry = &world.get_resource::<BlockRegistryResource>()?.0;
+        registry.get_by_runtime_id(world.block_at(pos)?).map(falls)
+    };
     queue
         .iter()
+        .filter(|(pos, _)| may_fall(*pos) == Some(true))
         .map(|&(pos, due)| (pos, due.saturating_sub(now)))
         .collect()
 }

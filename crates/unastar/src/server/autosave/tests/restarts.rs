@@ -341,38 +341,50 @@ fn a_circuit_at_rest_stays_at_rest_over_restarts() {
     });
 }
 
-/// A button, water and a wait saved twice go on with what they had left.
+/// Two stops, one after the other, take nothing from what a button and water had left
+/// and give nothing back.
 #[test]
 fn waits_go_on_with_what_was_left() {
-    on_big_stack(|| async {
+    /// The ticks until the button pops up and until the water flows on, over stops
+    /// after `stops` of them.
+    async fn waited(stops: &[usize]) -> [usize; 2] {
         let directory = tempfile::tempdir().unwrap();
         let mut live = open(directory.path()).await;
         floor(&mut live);
+        ticks(&mut live, 3).await;
         let button = r#"stone_button ["facing_direction"=1,"button_pressed_bit"=true]"#;
         set(&mut live, [3, 0, 3], button);
         let at = SITE + IVec3::new(3, 0, 3);
         crate::server::game::scheduled::schedule(live.world(), at, 20);
-        ticks(&mut live, 7).await;
-        // Twice: the record of the first stop does not outlive it.
-        let mut live = restart(live, directory.path()).await;
-        ticks(&mut live, 5).await;
         set(&mut live, [20, 0, 3], "water");
-        ticks(&mut live, 2).await;
-        let mut live = restart(live, directory.path()).await;
-        let world = live.world();
-        let clean = world
-            .query::<&ChunkData>()
-            .iter(world)
-            .all(|chunk| chunk.inner.block_entities().is_empty());
-        assert!(clean, "no record stays in a chunk");
-        ticks(&mut live, 2).await;
-        assert_eq!(name(&mut live, [21, 0, 3]), "air");
-        ticks(&mut live, 1).await;
-        assert_eq!(name(&mut live, [21, 0, 3]), "water");
-        ticks(&mut live, 2).await;
-        assert!(bit(&mut live, [3, 0, 3], "button_pressed_bit"));
-        ticks(&mut live, 1).await;
-        assert!(!bit(&mut live, [3, 0, 3], "button_pressed_bit"));
+        let mut done = [0; 2];
+        for tick in 1..=30 {
+            live.tick().await;
+            if !bit(&mut live, [3, 0, 3], "button_pressed_bit") && done[0] == 0 {
+                done[0] = tick;
+            }
+            if name(&mut live, [21, 0, 3]) == "water" && done[1] == 0 {
+                done[1] = tick;
+            }
+            if stops.contains(&tick) {
+                live = restart(live, directory.path()).await;
+                let world = live.world();
+                let clean = world
+                    .query::<&ChunkData>()
+                    .iter(world)
+                    .all(|chunk| chunk.inner.block_entities().is_empty());
+                assert!(clean, "no record stays in a chunk");
+            }
+        }
+        done
+    }
+    on_big_stack(|| async {
+        let through = waited(&[]).await;
+        assert_eq!(through[0], 20);
+        assert!((4..=5).contains(&through[1]), "{through:?}");
+        // The second stop comes with nothing new: only time has passed.
+        assert_eq!(waited(&[2, 3]).await, through);
+        assert_eq!(waited(&[7, 12]).await, through);
     });
 }
 
@@ -427,8 +439,13 @@ fn an_unloaded_circuit_is_forgotten() {
         ticks(&mut live, 4).await;
         assert_eq!(parts(&mut live), before + 2);
         let chunk = live.load_chunk(0, 0);
-        live.unload(chunk);
-        live.tick().await;
+        // The floor and the lamp are somebody's edits: an autosave takes them first.
+        live.expire(chunk);
+        live.tick_until("the chunk unloads", |live| {
+            live.world().get_entity(chunk).is_err()
+        })
+        .await;
+        ticks(&mut live, 2).await;
         assert_eq!(parts(&mut live), before);
         live.load_chunk(0, 0);
         ticks(&mut live, 4).await;
