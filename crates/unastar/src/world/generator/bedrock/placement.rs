@@ -76,7 +76,11 @@ impl PieceRandom for Pieces {
     }
 
     fn next_int(&mut self) -> i32 {
-        self.0.next_u32() as i32
+        self.0.next_non_negative_int()
+    }
+
+    fn seeded(&self, seed: i32) -> Box<dyn PieceRandom> {
+        Box::new(Self(BedrockRandom::new(seed as u32)))
     }
 }
 
@@ -84,15 +88,20 @@ impl PieceRandom for Pieces {
 ///
 /// The end city with a ship at (1032, 1400) of seed 12345 is BDS's in every one
 /// of its 39,131 blocks this way. A city's rotation has a random of its own.
-/// Bastions do not use their random yet: how BDS joins their pieces is not known.
+/// The fortress at (288, -240) has BDS's 147 pieces, spawners, chests and rubble.
+/// A bastion's random goes on with its rotation and its kind, so it starts as
+/// BDS's do. How BDS joins the further pieces is not known: they follow Java.
 pub(super) fn structure(seed: i64, set: &str, x: i32, z: i32) -> Option<Placed> {
-    let mut quarter_turns = 0;
+    let (mut quarter_turns, mut first) = (0, 0);
     let (structure, random) = match set {
         "minecraft:nether_complexes" => {
             let mut rng = COMPLEXES.starts(seed, x, z)?;
             if rng.next_int(6) < 2 {
                 ("minecraft:fortress", rng)
             } else {
+                quarter_turns = rng.next_int(4) as usize;
+                // Housing, hoglin stable, treasure, bridge: counted from the end.
+                first = 3 - rng.next_int(4) as usize;
                 ("minecraft:bastion_remnant", rng)
             }
         }
@@ -113,6 +122,7 @@ pub(super) fn structure(seed: i64, set: &str, x: i32, z: i32) -> Option<Placed> 
         structure,
         random: Box::new(Pieces(random)),
         quarter_turns,
+        first,
     })
 }
 
@@ -147,5 +157,21 @@ mod tests {
             }
         }
         assert_eq!(places, 212);
+    }
+
+    /// Rotation and kind of the four bastions in
+    /// `bds_1_26_51_seed_12345_bastion_*.json`.
+    #[test]
+    fn the_captured_bastions_have_their_rotation_and_kind() {
+        for ((x, z), quarter_turns, first) in [
+            ((-35, 1), 3, 0),
+            ((24, 60), 2, 1),
+            ((-20, -27), 2, 2),
+            ((-23, -69), 0, 3),
+        ] {
+            let start = structure(12345, "minecraft:nether_complexes", x, z).unwrap();
+            assert_eq!(start.structure, "minecraft:bastion_remnant");
+            assert_eq!((start.quarter_turns, start.first), (quarter_turns, first));
+        }
     }
 }

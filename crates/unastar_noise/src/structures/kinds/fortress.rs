@@ -23,7 +23,7 @@
 
 use crate::features::eval::BlockEntityData;
 use crate::features::java_blocks::{blocks as b, states};
-use crate::features::random::{FeatureRandom, LegacyRandom, PieceRandom};
+use crate::features::random::{FeatureRandom, PieceRandom};
 use crate::features::{BlockPos, Direction, FeatureWorld, JavaState};
 use crate::structures::context::StructureContext;
 use crate::structures::piece::{PieceBase, StructurePiece};
@@ -128,8 +128,9 @@ const CASTLE_PIECE_WEIGHTS: [PieceWeight; 7] = [
 pub enum FortressPieceKind {
     /// `BridgeStraight`.
     BridgeStraight,
-    /// `BridgeEndFiller`: rubble with its own random seed.
-    BridgeEndFiller { self_seed: i32 },
+    /// `BridgeEndFiller`: how far each row of its rubble reaches, drawn from a
+    /// random of its own.
+    BridgeEndFiller { rubble: [u8; RUBBLE_ROWS] },
     /// `BridgeCrossing` (also the start piece).
     BridgeCrossing,
     /// `RoomCrossing`.
@@ -172,7 +173,11 @@ pub fn find_generation_point<'a>(g: &mut GenContext<'a>) -> Option<GenerationStu
         position,
         build: Box::new(|g: &mut GenContext<'_>| {
             let (x, z) = (g.chunk_x, g.chunk_z);
-            assemble(g.piece_random(), x, z)
+            let edition = match g.placed {
+                Some(_) => Edition::Bedrock,
+                None => Edition::Java,
+            };
+            assemble(g.piece_random(), x, z, edition)
                 .into_iter()
                 .map(|p| Box::new(p) as Box<dyn StructurePiece>)
                 .collect()
@@ -180,11 +185,29 @@ pub fn find_generation_point<'a>(g: &mut GenContext<'a>) -> Option<GenerationStu
     })
 }
 
+/// Whose fortress it is. Bedrock's differs in the direction a draw stands for
+/// and at the rim: where Java stops, BDS still builds an end filler. The 147
+/// pieces of the fortress at (288, -240) of seed 12345 are BDS's this way.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Edition {
+    Java,
+    Bedrock,
+}
+
 /// `NetherFortressStructure.generatePieces`: the start piece, the pending
 /// piece expansion and `moveInsideHeights(random, 48, 70)`. Pieces are in
 /// Java's builder order (start first).
-pub fn assemble(rng: &mut dyn PieceRandom, chunk_x: i32, chunk_z: i32) -> Vec<FortressPiece> {
-    let dir = Direction::HORIZONTAL[rng.next_int_bounded(4) as usize];
+pub fn assemble(
+    rng: &mut dyn PieceRandom,
+    chunk_x: i32,
+    chunk_z: i32,
+    edition: Edition,
+) -> Vec<FortressPiece> {
+    let drawn = rng.next_int_bounded(4) as usize;
+    let dir = match edition {
+        Edition::Java => Direction::HORIZONTAL[drawn],
+        Edition::Bedrock => Direction::HORIZONTAL[drawn].opposite(),
+    };
     let (x, z) = (chunk_x * 16 + 2, chunk_z * 16 + 2);
     let mut base = PieceBase::new(0, make_bounding_box(x, MAGIC_START_Y, z, dir, 19, 10, 19));
     base.set_orientation(Some(dir));
@@ -194,6 +217,7 @@ pub fn assemble(rng: &mut dyn PieceRandom, chunk_x: i32, chunk_z: i32) -> Vec<Fo
     };
     let mut a = Assembly {
         rng,
+        edition,
         pieces: vec![start],
         pending: Vec::new(),
         bridge: BRIDGE_PIECE_WEIGHTS.to_vec(),
@@ -263,6 +287,7 @@ fn is_ok_box(bbox: &BoundingBox) -> bool {
 /// Start piece state (`StartPiece` fields) plus the structure piece builder.
 struct Assembly<'r> {
     rng: &'r mut dyn PieceRandom,
+    edition: Edition,
     pieces: Vec<FortressPiece>,
     /// `pendingChildren` as indices into `pieces`.
     pending: Vec<usize>,
@@ -321,7 +346,7 @@ impl Assembly<'_> {
             Ty::CastleCorridorTBalcony => FortressPieceKind::CastleCorridorTBalcony,
             Ty::CastleStalkRoom => FortressPieceKind::CastleStalkRoom,
             Ty::BridgeEndFiller => FortressPieceKind::BridgeEndFiller {
-                self_seed: self.rng.next_int(),
+                rubble: rubble(&mut *self.rng),
             },
         };
         let mut base = PieceBase::new(depth, bbox);
@@ -407,7 +432,13 @@ impl Assembly<'_> {
             }
         } else {
             // Java builds (and draws the seed of) an end filler it never adds.
-            let _ = self.create(Ty::BridgeEndFiller, x, y, z, dir, depth);
+            let filler = self.create(Ty::BridgeEndFiller, x, y, z, dir, depth);
+            if self.edition == Edition::Bedrock
+                && let Some(filler) = filler
+            {
+                self.pieces.push(filler);
+                self.pending.push(self.pieces.len() - 1);
+            }
         }
     }
 
@@ -501,6 +532,24 @@ impl Assembly<'_> {
     }
 }
 
+/// Rows of rubble in an end filler.
+const RUBBLE_ROWS: usize = 27;
+
+/// The last block of each row of an end filler's rubble, in the order
+/// [`FortressPiece::bridge_end_filler`] places them.
+fn rubble(rng: &mut dyn PieceRandom) -> [u8; RUBBLE_ROWS] {
+    let seed = rng.next_int();
+    let mut own = rng.seeded(seed);
+    std::array::from_fn(|row| {
+        let reach = match row {
+            0..12 => 8,
+            12..17 => 5,
+            _ => 3,
+        };
+        own.next_int_bounded(reach) as u8
+    })
+}
+
 /// Nether brick fence with the given connections set.
 fn fence(north: bool, east: bool, south: bool, west: bool) -> JavaState {
     states::NETHER_BRICK_FENCE
@@ -584,27 +633,19 @@ impl FortressPiece {
         self.fill(w, bb, 4, 1, 17, 4, 4, 17, west);
     }
 
-    fn bridge_end_filler(&self, w: &mut dyn FeatureWorld, bb: &BoundingBox, self_seed: i32) {
-        let mut r = LegacyRandom::new(self_seed as i64);
-        for x in 0..=4 {
-            for y in 3..=4 {
-                let z = r.next_int_bounded(8);
-                self.fill(w, bb, x, y, 0, x, y, z, NB);
-            }
-        }
-        let z = r.next_int_bounded(8);
-        self.fill(w, bb, 0, 5, 0, 0, 5, z, NB);
-        let z = r.next_int_bounded(8);
-        self.fill(w, bb, 4, 5, 0, 4, 5, z, NB);
-        for x in 0..=4 {
-            let z = r.next_int_bounded(5);
-            self.fill(w, bb, x, 2, 0, x, 2, z, NB);
-        }
-        for x in 0..=4 {
-            for y in 0..=1 {
-                let z = r.next_int_bounded(3);
-                self.fill(w, bb, x, y, 0, x, y, z, NB);
-            }
+    fn bridge_end_filler(
+        &self,
+        w: &mut dyn FeatureWorld,
+        bb: &BoundingBox,
+        rubble: [u8; RUBBLE_ROWS],
+    ) {
+        let decks = (0..=4).flat_map(|x| [(x, 3), (x, 4)]);
+        let walls = [(0, 5), (4, 5)];
+        let below = (0..=4).map(|x| (x, 2));
+        let bottom = (0..=4).flat_map(|x| [(x, 0), (x, 1)]);
+        let rows = decks.chain(walls).chain(below).chain(bottom);
+        for ((x, y), reach) in rows.zip(rubble) {
+            self.fill(w, bb, x, y, 0, x, y, i32::from(reach), NB);
         }
     }
 
@@ -1057,8 +1098,8 @@ impl StructurePiece for FortressPiece {
         let bb = chunk_box;
         match self.kind {
             FortressPieceKind::BridgeStraight => self.bridge_straight(world, bb),
-            FortressPieceKind::BridgeEndFiller { self_seed } => {
-                self.bridge_end_filler(world, bb, self_seed)
+            FortressPieceKind::BridgeEndFiller { rubble } => {
+                self.bridge_end_filler(world, bb, rubble)
             }
             FortressPieceKind::BridgeCrossing => self.bridge_crossing(world, bb),
             FortressPieceKind::RoomCrossing => self.room_crossing(world, bb),
@@ -1137,7 +1178,7 @@ mod tests {
         let stub = find_generation_point(&mut g).expect("fortress always has a stub");
         let position = stub.position;
         let mut r = g.random.clone();
-        let pieces = assemble(&mut r, cx, cz);
+        let pieces = assemble(&mut r, cx, cz, Edition::Java);
         (position, pieces)
     }
 

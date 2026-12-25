@@ -235,8 +235,8 @@ pub fn emit(
         None => {
             let e = molang::emit(origin_doc, &s.iterations, &env)?;
             if s.iterations.uses_random() {
-                // A drawn count does not shift the positions: every basalt
-                // pillar of 92 BDS chunks hangs where they start at the first
+                // A drawn count does not shift the positions: BDS's basalt
+                // pillars and glow lichens lie where they start at the first
                 // draw. **unmeasured**: the random the count comes from.
                 // In parentheses: `0..{ }` would take the block for the loop's body.
                 quote!(({

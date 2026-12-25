@@ -189,6 +189,7 @@ impl StructureManager {
             manager: self,
             ctx,
             chunk: (cx, cz),
+            margin: 0,
             refs,
         }
     }
@@ -220,7 +221,19 @@ pub struct StructureStepHook<'a> {
     manager: &'a StructureManager,
     ctx: &'a dyn StructureContext,
     chunk: (i32, i32),
+    /// Blocks around the chunk that are placed too.
+    margin: i32,
     refs: Vec<(ChunkStarts, usize)>,
+}
+
+impl StructureStepHook<'_> {
+    /// Also places what lies up to `margin` blocks around the chunk, for a caller
+    /// that decorates chunks one by one and keeps only the chunk's own blocks: a
+    /// piece settles the shapes at the border as if it stood there whole.
+    pub fn with_margin(mut self, margin: i32) -> Self {
+        self.margin = margin;
+        self
+    }
 }
 
 impl<W: FeatureWorld> StepHook<W> for StructureStepHook<'_> {
@@ -235,12 +248,12 @@ impl<W: FeatureWorld> StepHook<W> for StructureStepHook<'_> {
         let (cx, cz) = self.chunk;
         // `getWritableArea`: the chunk column from min_y + 1.
         let chunk_box = BoundingBox::new(
-            cx * 16,
+            cx * 16 - self.margin,
             world.min_y() + 1,
-            cz * 16,
-            cx * 16 + 15,
+            cz * 16 - self.margin,
+            cx * 16 + 15 + self.margin,
             world.max_y() - 1,
-            cz * 16 + 15,
+            cz * 16 + 15 + self.margin,
         );
         for (m, &structure) in self.manager.step_structures[step].iter().enumerate() {
             rng.set_feature_seed(decoration_seed, m as i32, step as i32);
@@ -537,6 +550,7 @@ mod tests {
                 structure: "minecraft:fortress",
                 random: Box::new(LegacyRandom::new(1)),
                 quarter_turns: 0,
+                first: 0,
             })
         });
         for cx in -40..40 {

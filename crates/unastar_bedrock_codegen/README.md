@@ -597,8 +597,11 @@ measured values (D8): vegetation and ores now draw from the correct streams,
 and what still differs is the feature algorithms themselves. Each generated
 geode is about three times BDS's size (amethyst 477 vs 141 in chunk (-1,1))
 and spills into neighbouring chunks; tree internals are the next suspect for
-the surface metrics. A drawn iteration count (only the Nether's
-basalt pillars have one) does not come from the rule's scatter stream.
+the surface metrics. A drawn iteration count (basalt pillars,
+glow lichen, underwater magma, dripstone, azalea roots, sulfur caves) does not
+come from the rule's scatter stream: in 22 natural chunks of seed 12345, 24
+lichens lie on the first 104 attempts counted from the stream's first draw and
+none on those from the second.
 **Unmeasured:** where it does come from, and Molang `math.random` in
 coordinates, which still draws from the scatter stream.
 

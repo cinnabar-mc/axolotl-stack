@@ -14,6 +14,7 @@
 //!
 //! **unmeasured: to confirm by BDS fixture**: the random behind the gateways.
 
+use std::collections::HashSet;
 use std::ops::Range;
 use std::sync::LazyLock;
 
@@ -29,7 +30,7 @@ use unastar_noise::java_blocks::BEDROCK_STATE_CLASSES;
 use unastar_noise::profile::{self, Stage};
 use unastar_noise::{BlendedNoise, SimplexNoise, end_islands::EndIslands};
 
-use super::adapter::RegionWorld;
+use super::adapter::{OwnChunk, RegionWorld};
 use super::cells::Cells;
 use super::generated::{bb, props};
 use super::java_view::{self, JavaView};
@@ -115,29 +116,68 @@ impl BedrockEnd {
     /// The small island or the chorus plants of a chunk past the void.
     fn grow<W: BlockWorld>(&self, world: &mut W, chunk: ChunkPos) {
         let biome = JavaBiome::from_index(self.java_biome(chunk.x * 4, chunk.z * 4).into());
-        let mut rng = BedrockRandom::new(super::decorate::population_seed(self.seed, chunk));
-        rng.skip(1);
-        let (x0, z0) = (chunk.x * 16 + 8, chunk.z * 16 + 8);
         match biome {
-            Some(JavaBiome::SmallEndIslands) if rng.next_int(14) == 0 => {
-                let x = x0 + rng.next_int(16);
-                let y = 55 + rng.next_int(16);
-                let top = BlockPos::new(x, y, z0 + rng.next_int(16));
-                place_island(world, &mut rng, top);
+            Some(JavaBiome::SmallEndIslands) => {
+                let mut rng = self.population(chunk);
+                if rng.next_int(14) == 0 {
+                    let x = chunk.x * 16 + 8 + rng.next_int(16);
+                    let y = 55 + rng.next_int(16);
+                    let top = BlockPos::new(x, y, chunk.z * 16 + 8 + rng.next_int(16));
+                    place_island(world, &mut rng, top);
+                }
             }
             Some(JavaBiome::EndHighlands) => {
-                for _ in 0..rng.next_int(5) {
-                    let x = x0 + rng.next_int(16);
-                    let z = z0 + rng.next_int(16);
-                    let at = BlockPos::new(x, world.heightmap(x, z), z);
-                    if world.get(at.below()) == bb::END_STONE {
-                        world.set(at, bb::CHORUS_PLANT);
-                        grow_chorus(world, &mut rng, at, at, 0);
+                for (at, block) in self.chorus(chunk) {
+                    if world.get(at) == bb::AIR {
+                        world.set(at, block);
                     }
                 }
             }
             _ => {}
         }
+    }
+
+    /// The chunk's population random, whose first draw nothing uses.
+    fn population(&self, chunk: ChunkPos) -> BedrockRandom {
+        let mut rng = BedrockRandom::new(super::decorate::population_seed(self.seed, chunk));
+        rng.skip(1);
+        rng
+    }
+
+    /// The chorus plants of `chunk`.
+    ///
+    /// A plant gives way to those of the chunks before it, by x and then by z:
+    /// in that order all 2,402 blocks of 64 BDS chunks are alike, in the other
+    /// 81 are not. So those chunks' plants grow here first, two chunks deep; what
+    /// lies further off only counts through a chain of touching plants.
+    fn chorus(&self, chunk: ChunkPos) -> Vec<(BlockPos, u32)> {
+        let mut chorus = Chorus::default();
+        if self.population(chunk).next_int(5) == 0 {
+            return chorus.grown;
+        }
+        let before = (-2..=0).flat_map(|dx| (-2..=2).map(move |dz| (dx, dz)));
+        for (dx, dz) in before.filter(|&offset| offset <= (0, 0)) {
+            let from = ChunkPos::new(chunk.x + dx, chunk.z + dz);
+            if self.java_biome(from.x * 4, from.z * 4) != JavaBiome::EndHighlands as u8 {
+                continue;
+            }
+            chorus.grown.clear();
+            let mut rng = self.population(from);
+            for _ in 0..rng.next_int(5) {
+                let x = from.x * 16 + 8 + rng.next_int(16);
+                let z = from.z * 16 + 8 + rng.next_int(16);
+                let density = CELLS.column(x, z, |x, z| self.corner(x, z));
+                let Some(ground) = density.iter().rposition(|&density| density > 0.0) else {
+                    continue;
+                };
+                let at = BlockPos::new(x, ground as i32 + 1, z);
+                if chorus.is_free(at) {
+                    chorus.put(at, bb::CHORUS_PLANT);
+                    chorus.grow(&mut rng, at, at, 0);
+                }
+            }
+        }
+        chorus.grown
     }
 }
 
@@ -159,51 +199,65 @@ fn place_island<W: BlockWorld>(world: &mut W, rng: &mut BedrockRandom, top: Bloc
     }
 }
 
-/// Java's growth of a whole chorus plant, on BDS's random.
-fn grow_chorus<W: BlockWorld>(
-    world: &mut W,
-    rng: &mut BedrockRandom,
-    from: BlockPos,
-    root: BlockPos,
-    depth: i32,
-) {
-    const SIDES: [Direction; 4] = [
-        Direction::North,
-        Direction::East,
-        Direction::South,
-        Direction::West,
-    ];
-    let free = |world: &W, at: BlockPos, but: Option<Direction>| {
-        (SIDES.iter()).all(|&side| Some(side) == but || world.get(at.side(side)) == bb::AIR)
-    };
-    let height = rng.next_int(4) + 1 + i32::from(depth == 0);
-    for dy in 1..=height {
-        let at = from.offset(0, dy, 0);
-        if !free(world, at, None) {
-            return;
-        }
-        world.set(at, bb::CHORUS_PLANT);
+/// Chorus plants that see each other, but not the ground.
+#[derive(Default)]
+struct Chorus {
+    taken: HashSet<BlockPos>,
+    /// What the last chunk added.
+    grown: Vec<(BlockPos, u32)>,
+}
+
+impl Chorus {
+    fn is_free(&self, at: BlockPos) -> bool {
+        !self.taken.contains(&at)
     }
-    let top = from.offset(0, height, 0);
-    let mut branched = false;
-    if depth < 4 {
-        for _ in 0..rng.next_int(4) + i32::from(depth == 0) {
-            let side = SIDES[rng.next_int(4) as usize];
-            let at = top.side(side);
-            if (at.x - root.x).abs() < 8
-                && (at.z - root.z).abs() < 8
-                && world.get(at) == bb::AIR
-                && world.get(at.below()) == bb::AIR
-                && free(world, at, Some(side.opposite()))
-            {
-                branched = true;
-                world.set(at, bb::CHORUS_PLANT);
-                grow_chorus(world, rng, at, root, depth + 1);
+
+    fn put(&mut self, at: BlockPos, block: u32) {
+        self.taken.insert(at);
+        self.grown.push((at, block));
+    }
+
+    /// Java's growth of a whole plant, on BDS's random.
+    fn grow(&mut self, rng: &mut BedrockRandom, from: BlockPos, root: BlockPos, depth: i32) {
+        const SIDES: [Direction; 4] = [
+            Direction::North,
+            Direction::East,
+            Direction::South,
+            Direction::West,
+        ];
+        let open = |chorus: &Self, at: BlockPos, but: Option<Direction>| {
+            (SIDES.iter()).all(|&side| Some(side) == but || chorus.is_free(at.side(side)))
+        };
+        let height = rng.next_int(4) + 1 + i32::from(depth == 0);
+        for dy in 1..=height {
+            let at = from.offset(0, dy, 0);
+            if !open(self, at, None) {
+                return;
+            }
+            self.put(at, bb::CHORUS_PLANT);
+        }
+        let top = from.offset(0, height, 0);
+        let mut branched = false;
+        if depth < 4 {
+            for _ in 0..rng.next_int(4) + i32::from(depth == 0) {
+                let side = SIDES[rng.next_int(4) as usize];
+                let at = top.side(side);
+                if (at.x - root.x).abs() < 8
+                    && (at.z - root.z).abs() < 8
+                    && self.is_free(at)
+                    && self.is_free(at.below())
+                    && open(self, at, Some(side.opposite()))
+                {
+                    branched = true;
+                    self.put(at, bb::CHORUS_PLANT);
+                    self.grow(rng, at, root, depth + 1);
+                }
             }
         }
-    }
-    if !branched {
-        world.set(top, bb::CHORUS_FLOWER_GROWN);
+        if !branched {
+            self.grown.pop();
+            self.put(top, bb::CHORUS_FLOWER_GROWN);
+        }
     }
 }
 
@@ -291,20 +345,20 @@ impl Generator for BedrockEnd {
         let mut world = RegionWorld::new(region);
         self.grow(&mut world, origin);
         let biome = |_: u16, x: i32, z: i32| self.java_biome(x >> 2, z >> 2);
+        {
+            // A city's ladders and stairs look at the blocks beside them, also
+            // across the border of the chunk.
+            let mut own = OwnChunk::new(&mut world, origin);
+            let mut view = JavaView::new(&mut own, JavaDimension::End, self.seed, origin, &biome);
+            java_view::place_structures(&mut view, &self.structures, self, origin, 1);
+        }
         let mut world = JavaView::new(&mut world, JavaDimension::End, self.seed, origin, &biome);
         for pillar in &self.pillars {
             if (pillar.center_x >> 4, pillar.center_z >> 4) == (origin.x, origin.z) {
                 place_pillar(&mut world, pillar);
             }
         }
-        java_view::decorate(
-            &mut world,
-            &self.structures,
-            self,
-            &FEATURES,
-            origin,
-            around,
-        );
+        java_view::decorate(&mut world, &FEATURES, origin, around);
     }
 
     fn block_classes(&self) -> &'static [u8] {

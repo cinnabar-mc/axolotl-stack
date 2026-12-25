@@ -219,20 +219,15 @@ impl Generator for BedrockNether {
         let population_seed = self.decorator.chunk_seed(origin.x, origin.z);
         nether_ores::place(&mut world, self.seed, corner, population_seed);
         nether_ores::place_debris(&mut world, corner, population_seed);
-        java_view::decorate(
-            &mut JavaView::new(
-                &mut world,
-                JavaDimension::Nether,
-                self.seed,
-                origin,
-                &nether_biome_of,
-            ),
-            &self.structures,
-            self,
-            &JAVAS_FEATURES,
+        let mut view = JavaView::new(
+            &mut world,
+            JavaDimension::Nether,
+            self.seed,
             origin,
-            around,
+            &nether_biome_of,
         );
+        java_view::place_structures(&mut view, &self.structures, self, origin, 0);
+        java_view::decorate(&mut view, &JAVAS_FEATURES, origin, around);
         self.decorator
             .decorate(&mut world, origin.x, origin.z, &own);
     }
