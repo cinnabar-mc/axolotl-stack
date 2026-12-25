@@ -6,7 +6,6 @@ use serde_json::{Value, json};
 use super::*;
 use crate::command::{CommandRegistry, CommandSource, execute};
 use crate::entity::mob::{SpawnCause, spawn_mob};
-use crate::registry::cameras::Cameras;
 use crate::registry::entity::EntityRegistryResource;
 use crate::server::game::test_support::tick_until_loaded;
 use crate::server::game::types::{

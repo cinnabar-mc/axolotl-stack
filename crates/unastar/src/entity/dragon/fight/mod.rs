@@ -37,6 +37,7 @@ use super::{
     heard_ahead,
 };
 use crate::command::exec::MobEvents;
+use crate::dimension::portal::gateway;
 use crate::dimension::{Dimension, worlds};
 use crate::entity::components::{Player, Position};
 use crate::entity::mob::net::sound::play_level_sound;
@@ -608,6 +609,8 @@ fn win(world: &mut World, egg: bool, next: bool) {
 fn open_next(world: &mut World) {
     let next = world.resource_mut::<DragonFight>().saved.gateways.pop();
     if let Some(number) = next {
-        build::gateway(world, places::gateway(number));
+        let middle = places::gateway(number);
+        build::gateway(world, middle);
+        gateway::opened(world, middle);
     }
 }

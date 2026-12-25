@@ -6,7 +6,9 @@
 
 use bevy_ecs::prelude::*;
 use glam::DVec3;
-use jolyne::valentine::types::{DataItemEntryPayload, EnumsPlayerAuthInputPacketPayloadInputData};
+use jolyne::valentine::types::{
+    DataItemEntryPayload, EnumsActorEvent, EnumsPlayerAuthInputPacketPayloadInputData,
+};
 use jolyne::valentine::{
     AddActorPacket, McpePacketData, PlayerAuthInputPacket, actor_data_i_ds as ids, actor_flags,
 };
@@ -18,7 +20,7 @@ use super::hostile::{assert_add_actor_matches, native};
 use super::rabbit::{field, others};
 use crate::entity::components::{
     GameMode, Health, MainInventory, PhysicsBody, Player, PlayerInput, PlayerUuid, Position,
-    Rotation, Velocity,
+    Rotation, RuntimeId, Velocity,
 };
 use crate::entity::definition::flags::ActorFlags;
 use crate::entity::definition::metadata::EntityMetadata;
@@ -34,7 +36,7 @@ use crate::entity::mob::constants::DYE_ITEMS;
 use crate::entity::mob::gear::inventory::MobInventory;
 use crate::entity::mob::leash::{Leashed, attach, release};
 use crate::entity::mob::life::pets;
-use crate::entity::mob::mounts::screen::MountSlots;
+use crate::entity::mob::mounts::screen::{MountSlots, contents};
 use crate::entity::mob::mounts::steer::{DriverInput, DriverInputs, driver};
 use crate::entity::mob::mounts::storage::{body_armour, change, equip};
 use crate::entity::mob::mounts::temper::Temper;
@@ -641,8 +643,15 @@ fn a_llama_is_tamed_by_riding_it() {
     }
 }
 
+/// How many slots a client is shown of `mount`.
+fn shown(a: &mut Arena, mount: Entity) -> usize {
+    contents(a.world(), mount).expect("it has slots").size()
+}
+
 /// `strength`, `is_chested` and `inventory`: a chest gives a tame llama 3
-/// slots a point of strength, behind its carpet's.
+/// slots a point of strength, behind its carpet's, and its screen has one more
+/// that takes nothing (`technical/llama_chest.json`, the packets in the note "A
+/// llama's slots").
 #[test]
 fn a_llama_carries_what_its_strength_allows() {
     let mut a = field(69, GameMode::Survival, 1, |_| None);
@@ -664,11 +673,13 @@ fn a_llama_carries_what_its_strength_allows() {
             };
             assert!(takes(&mut a, &stone).is_empty(), "{actor}: no chest yet");
             assert_eq!(takes(&mut a, &carpet), [0]);
+            assert_eq!(shown(&mut a, mob), 2, "{actor}: the carpet's and one more");
             use_on(&mut a, mob, "minecraft:chest");
             assert_eq!(in_hand(&mut a), 0, "the chest is on the {actor}");
             assert!(flag(&mut a, mob, actor_flags::CHESTED));
             let chest: Vec<usize> = (1..=3 * strength as usize).collect();
             assert_eq!(takes(&mut a, &stone), chest, "{actor} of {strength}");
+            assert_eq!(shown(&mut a, mob), 2 + chest.len(), "{actor} of {strength}");
             a.world().despawn(mob);
         }
     }
@@ -890,9 +901,25 @@ fn a_caravan_forms_behind_a_lead_and_ends_with_it() {
 
     let player = a.player;
     assert!(attach(a.world(), herd[0], player));
-    a.ticks(400);
+    a.packets();
+    let first = a.world().get::<RuntimeId>(herd[0]).unwrap().0 as u64;
+    let mut lengths = Vec::new();
+    for _ in 0..400 {
+        a.ticks(1);
+        lengths.extend(a.packets().into_iter().filter_map(|packet| match packet {
+            McpePacketData::ActorEventPacket(event)
+                if event.event_id == EnumsActorEvent::CaravanUpdated =>
+            {
+                assert_eq!(event.target_runtime_id.actor_runtime_id, first);
+                Some(event.data)
+            }
+            _ => None,
+        }));
+    }
     let caravan = row(&mut a, herd[0], &herd);
     assert_eq!(caravan.len(), 10, "{caravan:?}");
+    // Each that joins is told of, with the length of the row it made.
+    assert_eq!(lengths, (2..=10).collect::<Vec<i32>>());
     assert_eq!(in_caravans(&mut a), 9);
 
     // The player walks off, slowly enough for the lead.

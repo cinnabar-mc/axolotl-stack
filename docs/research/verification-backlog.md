@@ -348,8 +348,18 @@ What `feat/blocks-rest` built after public references; every scene settles the `
   - A cake eaten by a creative, a full and an adventure player, and clicked with flint and steel, a fire charge and a candle.
   - A copper door of each age clicked with an axe and honeycomb at its upper and its lower half: both halves, each `LevelEvent` with its place. A wet sponge set in the Nether: the event with place and data.
   - A player in powder snow bare and in leather, 400 ticks: each hurt with its amount and tick.
+  - A straw bed clicked by day and by night, slept in to the morning, left early by the player, by a hit, by `/tp` and by leaving the server; slept in for 100 ticks with a bed's point set before; clicked in the Nether and the End: the blocks, `SetSpawnPosition`, what drops, each `LevelEvent` with place and data. A bed clicked at either half in the Nether: event 2021 with place and data.
+  - A jukebox beside dust, a lamp and a comparator, a hopper over and under it: each of the 22 discs once to its end by hopper and by hand: the level of both each tick, `toggle_bit` of the hoppers, the tick the disc comes out; a stop of the server halfway.
+  - A creaking heart of a tree and a placed one broken with an axe, by TNT and with silk touch: the orbs. A creaking led 1 to 34 blocks away from its heart beside a comparator, hit there, with water round the logs: the level, `LevelEventGeneric` 9816 with its fields, which cells get resin; the saved `CreakingHeart`.
+  - A pot clicked with a fitting item, another one and an empty hand, a hopper over it: every `BlockActorData` with its `animation`, every `BlockEvent`.
+  - Lit campfires, 20 of each kind with and without food, 2,000 ticks: each crackle. One in rain for 5 minutes, one beside a fire on netherrack for 10; `/setblock` over a filled one.
+  - Fire beside one hay bale, 500 times in plains, jungle, a roofed forest and a swamp: how long until the next one burns.
+  - Arrows, snowballs, tridents, eggs and fire charges in columns over soul sand and magma 10 high: the height each tick; a bucket of water on top of a column.
+  - Full hives and nests over air, a slab and a chest, 2,000 ticks; one with bees blown up and one taken by `/setblock`: what the bees do.
+  - `/setblock` of `flowing_lava`, `deprecated_anvil` (landing on a cow, clicked, used 30 times) and both `deprecated_purpur_block`, a restart after it: the blocks each tick and as they are saved.
+  - `randomtickspeed` 4096, 100,000 and the largest number on grass and wheat: the picks a tick. Leaves cut off from their log by a chunk that is not loaded.
 - **Record:** the blocks each tick, `LevelEvent`, sounds, the players' effects, positions each tick.
-- **Settles:** the `provisional` texts of these blocks and the row of the pitcher crop.
+- **Settles:** the `provisional` texts of these blocks, of the heart, the campfires, the jukebox and the pot, and the row of the pitcher crop.
 - **Client:** can do it but for the third player at the trapped chest (`--also`).
 
 ### P1. Players seen by players
@@ -606,6 +616,7 @@ What `feat/blocks-rest` built after public references; every scene settles the `
 - **Record:** `vault_state` tick by tick with the player's place, `BlockActorData`, sounds, what comes out.
 - **And:** beat the trial spawner alone and with a second player, watching `trial_spawner_state`, every mob with its tick and place, `BlockActorData`, what comes out and when it starts again. Stop the server before the first player comes, in the middle of a fight, while it pays and while it rests, and read each spawner's saved block actor: every tag with its name and type.
 - **Omens:** a player with Bad Omen I and III, and one with Trial Omen, comes to a spawner that waits, fights with two mobs out, rests, and is ominous already: `ominous`, the effect with its time, the mobs that were there, `MobEffect`, `LevelSoundEvent`, and what it is after the next rest. In the ominous fight every ominous item spawner: its `AddActor` and all that is sent of it (how it shows its item), where it hangs, how long, what comes out and how fast, with a roof two and four blocks up.
+- **An ominous fight** of zombies, one of skeletons: what each wears and drops, `LevelEvent` 3611 to 3616 and 9811 to 9813 with place and data.
 - **Settles:** from where and how fast a vault wakes and sleeps (`block_update/vault.rs`: 4 and 4.5 blocks, once a second), what keys do, and under which names BDS keeps a trial spawner's mob, players and rest (`block_update/trial_spawner.rs` leaves such a record alone); the omens of `player.status_effects`.
 - **Client:** can do it.
 

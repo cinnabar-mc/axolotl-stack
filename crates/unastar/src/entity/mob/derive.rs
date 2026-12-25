@@ -144,10 +144,14 @@ fn derive(
         .filter(|_| flags.get(actor_flags::JUMP_GOAL_JUMP) == Ok(true))
         .map_or(1.0, |leaps| leaps.flying_size);
     // Whatever box and scale came together at run time.
+<<<<<<< HEAD
     let sized = |side: f32| {
         let side = f64::from(side * scale) * drawn;
         side.clamp(0.0, f64::from(LARGEST_BODY))
     };
+=======
+    let sized = |side: f32| (f64::from(side * scale) * drawn).clamp(0.0, f64::from(LARGEST_BODY));
+>>>>>>> origin/join/wave-7
     let (body_width, body_height) = (sized(width), sized(height));
     let mut body = PhysicsBody::living(body_width, body_height);
     body.wing_flap_drag = kind.0.native.wing_flap_drag;

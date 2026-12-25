@@ -21,7 +21,8 @@
 //! the tick, and what scheduled ticks did in its own a tick later). A block whose chunk
 //! does not tick runs once it does. The chain goes on at once, whatever chunk it leads to.
 //!
-//! At most [`MAX_STARTS`] blocks start in a tick; the others wait for the next.
+//! At most [`MAX_STARTS`] blocks start in a tick; the others wait for the next, in
+//! which those that have waited longest go first, whatever chunk they are in.
 //!
 //! What the delays mean and that a failed condition passes the chain on follow
 //! minecraft.wiki ("Command Block"). That impulse and chain blocks run where repeating
@@ -68,9 +69,10 @@ pub(crate) struct CommandBlocks {
     now: u64,
     /// It is not over: what is asked for counts from it.
     running: bool,
-    /// The chain blocks and the starts that are left in it.
+    /// The chain blocks that are left in it.
     steps: u32,
-    starts: usize,
+    /// How many blocks may still start in it, by the tick they were due in.
+    starts: BTreeMap<u64, usize>,
     live: HashMap<IVec3, CommandBlock>,
     /// By chunk, then by tick.
     due: HashMap<Column, BTreeMap<u64, BTreeSet<[i32; 3]>>>,
@@ -136,12 +138,28 @@ impl CommandBlocks {
         }
     }
 
-    /// Tick `now` + 1 begins, in which chains have `steps`.
-    fn begin(&mut self, steps: u32) {
+    /// Tick `now` + 1 begins, in which chains have `steps` and `most` blocks start in
+    /// `chunks`, those that have a turn. Who has waited longest has the first claim,
+    /// whatever chunk it is in: no chunk starves another that comes later in the order.
+    fn begin(&mut self, steps: u32, most: usize, chunks: &[Column]) {
         self.now += 1;
         self.running = true;
         self.steps = steps;
-        self.starts = MAX_STARTS;
+        self.starts.clear();
+        if !self.due.is_empty() {
+            for ticks in chunks.iter().filter_map(|chunk| self.due.get(chunk)) {
+                for (&due, positions) in ticks.range(..self.now) {
+                    *self.starts.entry(due).or_default() += positions.len();
+                }
+            }
+        }
+        let mut left = most;
+        for starts in self.starts.values_mut() {
+            *starts = left.min(*starts);
+            left -= *starts;
+        }
+        // Not counted: more may be asked for while the tick runs.
+        self.starts.insert(self.now, left);
     }
 
     /// Takes the blocks of `chunk` due by now, in the order of their ticks, as many as
@@ -151,11 +169,12 @@ impl CommandBlocks {
         let Some(ticks) = self.due.get_mut(&chunk) else {
             return out;
         };
-        while out.len() < self.starts
-            && let Some(mut tick) = ticks.first_entry()
-            && *tick.key() <= self.now
+        while let Some(mut tick) = ticks.first_entry()
+            && let Some(starts) = self.starts.get_mut(tick.key())
+            && *starts > 0
         {
             if let Some(pos) = tick.get_mut().pop_first() {
+                *starts -= 1;
                 out.push(IVec3::from_array(pos));
             }
             if tick.get().is_empty() {
@@ -165,7 +184,6 @@ impl CommandBlocks {
         if ticks.is_empty() {
             self.due.remove(&chunk);
         }
-        self.starts -= out.len();
         for pos in &out {
             self.waiting.remove(pos);
         }
@@ -392,15 +410,15 @@ pub(super) fn powered(world: &mut World, pos: IVec3, on: bool) {
     save(world, pos, state);
 }
 
-/// A tick begins, before the first chunk's turn.
-pub(super) fn begin(world: &mut World) {
+/// A tick begins, before the first turn of `chunks`.
+pub(super) fn begin(world: &mut World, chunks: &[Column]) {
     let steps = world
         .get_resource::<GameRules>()
         .map_or(0, GameRules::max_command_chain_length);
     let Some(mut known) = world.get_resource_mut::<CommandBlocks>() else {
         return;
     };
-    known.begin(steps);
+    known.begin(steps, MAX_STARTS, chunks);
     if known.now.is_multiple_of(EVICT_TICKS) {
         evict_unloaded(world);
     }
@@ -565,21 +583,23 @@ mod tests {
         blocks.schedule(at(5), 1);
         let (chunk, next) = ((0, 0), (1, 0));
         blocks.schedule(at(16), 0);
-        let begin = |blocks: &mut CommandBlocks| {
-            blocks.begin(0);
-            blocks.starts = 3;
-        };
+        // Overdue where nothing ticks: it takes nothing from the others.
+        let away = IVec3::new(160, 0, 0);
+        blocks.schedule(away, 0);
+        let begin = |blocks: &mut CommandBlocks| blocks.begin(0, 3, &[chunk, next]);
         begin(&mut blocks);
         assert_eq!(blocks.take_due(chunk), [at(0), at(1), at(2)]);
         // Nothing is left for another chunk in this tick.
         assert!(blocks.take_due(next).is_empty());
-        // Repeating ones come after what still waits.
+        // Repeating ones come after what still waits, in later chunks too.
         blocks.schedule(at(0), 1);
         begin(&mut blocks);
-        assert_eq!(blocks.take_due(chunk), [at(3), at(4), at(0)]);
-        begin(&mut blocks);
-        assert_eq!(blocks.take_due(chunk), [at(5)]);
+        assert_eq!(blocks.take_due(chunk), [at(3), at(4)]);
         assert_eq!(blocks.take_due(next), [at(16)]);
+        begin(&mut blocks);
+        assert_eq!(blocks.take_due(chunk), [at(0), at(5)]);
+        assert!(blocks.take_due(next).is_empty());
+        blocks.cancel(away);
         assert!(blocks.due.is_empty() && blocks.waiting.is_empty());
     }
 }

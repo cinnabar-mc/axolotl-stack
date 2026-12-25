@@ -248,8 +248,8 @@ fn jump(h: &mut Harness, horse: Entity, ticks: usize, mash: bool) -> f64 {
 }
 
 /// `can_power_jump`, `horse.jump_strength`: the longer the key was held the
-/// higher, up to the strength's own height (5.9 blocks for 1.0), however long
-/// it is held and whatever is pressed in the air.
+/// higher, up to the strength's own height (5.9 blocks for 1.0); held too long
+/// it gives less again. What is pressed in the air changes nothing.
 #[test]
 fn a_horse_jumps_as_high_as_the_key_was_held() {
     let mut h = field();
@@ -261,7 +261,8 @@ fn a_horse_jumps_as_high_as_the_key_was_held() {
     assert!((1.0..2.0).contains(&tap), "{tap}");
     assert!(tap < half && half < full, "{tap} {half} {full}");
     assert!((5.5..6.1).contains(&full), "{full}");
-    assert!((jump(&mut h, horse, 60, false) - full).abs() < 1e-6);
+    let late = jump(&mut h, horse, 60, false);
+    assert!(half < late && late < full, "{late}");
     assert!((jump(&mut h, horse, 12, true) - full).abs() < 1e-6);
 }
 

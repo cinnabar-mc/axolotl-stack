@@ -1,12 +1,12 @@
 {
  "last bed": {
-  "110 from the only bed": [[{"west to east": [-32, 32], "down to up": [-12, 12], "north to south": [-32, 32], "claimed beds at": [0]}, {"west to east": [78, 142], "down to up": [-12, 12], "north to south": [-32, 32], "claimed beds at": [110]}]],
-  "64 from the first of two beds": [[{"west to east": [-32, 64], "down to up": [-12, 12], "north to south": [-32, 32], "claimed beds at": [0, 0, 64]}]],
-  "65 from the first of two beds": [[{"west to east": [-32, 65], "down to up": [-12, 12], "north to south": [-32, 32], "claimed beds at": [0, 0, 65]}]],
-  "65 from the only bed": [[{"west to east": [-32, 65], "down to up": [-12, 12], "north to south": [-32, 32], "claimed beds at": [0, 65]}]],
-  "80 from the only bed": [[{"west to east": [-32, 80], "down to up": [-12, 12], "north to south": [-32, 32], "claimed beds at": [0, 80]}]],
-  "96 from the only bed": [[{"west to east": [-32, 96], "down to up": [-12, 12], "north to south": [-32, 32], "claimed beds at": [0, 96]}]],
-  "97 from the only bed": [[{"west to east": [-32, 32], "down to up": [-12, 12], "north to south": [-32, 32], "claimed beds at": [0]}]],
-  "98 from the only bed": [[{"west to east": [-32, 32], "down to up": [-12, 12], "north to south": [-32, 32], "claimed beds at": [0]}, {"west to east": [66, 130], "down to up": [-12, 12], "north to south": [-32, 32], "claimed beds at": [98]}]]
+  "110 from the only bed": [[{"west to east": [-32, 32], "down to up": [-12, 12], "north to south": [-32, 32], "claimed beds at": [0]}, {"west to east": [78, 142], "down to up": [-12, 12], "north to south": [-32, 32], "claimed beds at": [110]}], [{"west to east": [-32, 32], "down to up": [-12, 12], "north to south": [-32, 32], "claimed beds at": [0]}, {"west to east": [78, 142], "down to up": [-12, 12], "north to south": [-32, 32], "claimed beds at": [110]}]],
+  "64 from the first of two beds": [[{"west to east": [-32, 64], "down to up": [-12, 12], "north to south": [-32, 32], "claimed beds at": [0, 0, 64]}], [{"west to east": [-32, 64], "down to up": [-12, 12], "north to south": [-32, 32], "claimed beds at": [0, 0, 64]}]],
+  "65 from the first of two beds": [[{"west to east": [-32, 65], "down to up": [-12, 12], "north to south": [-32, 32], "claimed beds at": [0, 0, 65]}], [{"west to east": [-32, 65], "down to up": [-12, 12], "north to south": [-32, 32], "claimed beds at": [0, 0, 65]}]],
+  "65 from the only bed": [[{"west to east": [-32, 65], "down to up": [-12, 12], "north to south": [-32, 32], "claimed beds at": [0, 65]}], [{"west to east": [-32, 65], "down to up": [-12, 12], "north to south": [-32, 32], "claimed beds at": [0, 65]}]],
+  "80 from the only bed": [[{"west to east": [-32, 80], "down to up": [-12, 12], "north to south": [-32, 32], "claimed beds at": [0, 80]}], [{"west to east": [-32, 80], "down to up": [-12, 12], "north to south": [-32, 32], "claimed beds at": [0, 80]}]],
+  "96 from the only bed": [[{"west to east": [-32, 96], "down to up": [-12, 12], "north to south": [-32, 32], "claimed beds at": [0, 96]}], [{"west to east": [-32, 96], "down to up": [-12, 12], "north to south": [-32, 32], "claimed beds at": [0, 96]}]],
+  "97 from the only bed": [[{"west to east": [-32, 32], "down to up": [-12, 12], "north to south": [-32, 32], "claimed beds at": [0]}], [{"west to east": [-32, 32], "down to up": [-12, 12], "north to south": [-32, 32], "claimed beds at": [0]}]],
+  "98 from the only bed": [[{"west to east": [-32, 32], "down to up": [-12, 12], "north to south": [-32, 32], "claimed beds at": [0]}, {"west to east": [66, 130], "down to up": [-12, 12], "north to south": [-32, 32], "claimed beds at": [98]}], [{"west to east": [-32, 32], "down to up": [-12, 12], "north to south": [-32, 32], "claimed beds at": [0]}, {"west to east": [66, 130], "down to up": [-12, 12], "north to south": [-32, 32], "claimed beds at": [98]}]]
  }
 }

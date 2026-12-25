@@ -731,6 +731,44 @@ fn a_glide_needs_the_air_and_an_elytra() {
     assert_eq!(harm(&seen, SESSION, start), (vec![], vec![]));
 }
 
+/// A glide that opens and closes within one server tick shows to the player and its
+/// viewer like any other: both with the input that did it, also when that is the last
+/// of the batch (BDS 1.26.51, `corpus-elytra.json`).
+#[test]
+fn a_glide_in_one_batch_is_told_input_by_input() {
+    use unastar_rules::movement::Controls;
+    for last in [112, 114] {
+        let mut h = harness(Difficulty::Easy);
+        wear_elytra(&mut h);
+        let mut viewer = h.viewer();
+        let player = h.player;
+        let start = h.feet();
+        h.put(start + DVec3::Y * 20.0);
+        // Put there at rest, it falls from the second input on.
+        h.idle();
+        h.idle();
+        h.drain();
+        drain(&mut viewer);
+        let mut client = h.world().get::<PlayerMotion>(player).unwrap().body;
+        for tick in 100..=last {
+            let keys = Controls {
+                jump: tick == 101 || tick == 112,
+                ..Controls::default()
+            };
+            let input = h.predict(&mut client, &keys, tick);
+            h.route(input);
+        }
+        h.tick();
+        for (who, packets) in [("player", h.drain()), ("viewer", drain(&mut viewer))] {
+            let glides = flag_edges(
+                &updates(&packets, SESSION, &MOVEMENT_KEYS),
+                actor_flags::GLIDING,
+            );
+            assert_eq!(glides, [(101, true), (112, false)], "{who}, {last}");
+        }
+    }
+}
+
 /// The hurt events of a phase and the health each hurt left, from `start`
 /// down (BDS healed the subject between falls).
 fn harm(packets: &[McpePacketData], runtime_id: u64, start: f32) -> (Vec<i32>, Vec<f32>) {

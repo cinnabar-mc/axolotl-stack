@@ -1,14 +1,17 @@
 //! Frosted ice, the ice Frost Walker leaves on water ([`super::super::boots`]).
 //!
-//! It is looked at every second or two. One look in three, and each one while
+//! It is looked at every second or two, sooner the higher `randomTickSpeed` is
+//! and never at 0. One look in three, and each one while
 //! fewer than four frosted blocks are beside it, cracks it a stage further, and
 //! after the last stage it is water again; but only in light that is bright
 //! enough for its stage, so it stays in the dark. Ice that melts takes along
 //! what is left with fewer than two frosted neighbours, so a path does not end
 //! in single blocks.
 //!
-//! Not measured on BDS 1.26.51: the times and rules are Java Edition's. Ice
-//! whose wait a restart forgot goes on at a random tick.
+//! The times, the light and that lone ice goes faster are BDS 1.26.51's
+//! (`technical/melting_1.json`, `melting_20.json`, `melting_night.json`); the
+//! numbers of neighbours are Java Edition's. Ice whose wait a restart or a
+//! `randomTickSpeed` of 0 ended goes on at a random tick.
 
 use bevy_ecs::prelude::*;
 use glam::IVec3;
@@ -20,13 +23,14 @@ use crate::entity::systems::BlockSource;
 use crate::registry::block::{BlockEntry, BlockId, StateValue};
 use crate::server::game::blocks::{set_block, write_block};
 use crate::server::game::liquids::evaporate::melted_ice;
+use crate::server::game::random_ticks::tick_speed;
 use crate::server::game::scheduled::{is_scheduled, schedule};
 use crate::world::light::brightness;
 
 const AGE: &str = "age";
 const LAST_AGE: i32 = 3;
-/// Ticks until new ice is looked at, and from each look to the next.
-const FIRST_LOOK: std::ops::RangeInclusive<u64> = 60..=120;
+/// Ticks until new ice is looked at and from each look to the next, at a
+/// `randomTickSpeed` of 1; divided by it otherwise, rounded up as a fire's.
 const NEXT_LOOK: std::ops::RangeInclusive<u64> = 20..=40;
 /// One look in this many cracks ice that is held on all sides.
 const CRACKS: u32 = 3;
@@ -54,12 +58,16 @@ fn frosted_beside(world: &World, pos: IVec3) -> usize {
         .count()
 }
 
-fn wait(world: &mut World, pos: IVec3, ticks: std::ops::RangeInclusive<u64>) {
+fn wait(world: &mut World, pos: IVec3) {
+    let speed = u64::from(tick_speed(world));
+    if speed == 0 {
+        return;
+    }
     let ticks = world
         .get_resource_or_init::<EntityRandom>()
         .0
-        .gen_range(ticks);
-    schedule(world, pos, ticks);
+        .gen_range(NEXT_LOOK);
+    schedule(world, pos, ticks.div_ceil(speed));
 }
 
 /// The ticks after which the frosted ice of a chunk that loaded is looked at.
@@ -68,14 +76,14 @@ pub(crate) const LOADED_LOOK: u64 = *NEXT_LOOK.start();
 /// A block was set at `pos`: new frosted ice waits for its first look.
 pub(crate) fn placed(world: &mut World, pos: IVec3) {
     if is_frosted(world, pos) && !is_scheduled(world, pos) {
-        wait(world, pos, FIRST_LOOK);
+        wait(world, pos);
     }
 }
 
 /// A random tick on frosted ice: it goes on if nothing else will look at it.
 pub(crate) fn random_tick(world: &mut World, pos: IVec3) {
     if !is_scheduled(world, pos) {
-        wait(world, pos, NEXT_LOOK);
+        wait(world, pos);
     }
 }
 
@@ -84,6 +92,9 @@ pub(crate) fn random_tick(world: &mut World, pos: IVec3) {
 pub(crate) fn check(world: &mut World, pos: IVec3, entry: &BlockEntry, state: u32) -> bool {
     if entry.block_id() != BlockId::FROSTED_ICE {
         return false;
+    }
+    if tick_speed(world) == 0 {
+        return true;
     }
     let age = match entry.state_value(state, AGE) {
         Some(StateValue::Int(age)) => age,
@@ -101,7 +112,7 @@ pub(crate) fn check(world: &mut World, pos: IVec3, entry: &BlockEntry, state: u3
             write_block(world, pos, next, false);
         }
     }
-    wait(world, pos, NEXT_LOOK);
+    wait(world, pos);
     true
 }
 

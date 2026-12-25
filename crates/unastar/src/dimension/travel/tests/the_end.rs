@@ -396,6 +396,43 @@ fn a_gateway_makes_its_exit_and_the_way_back() {
     assert_eq!(room.found(id).len(), 1, "one cow");
 }
 
+/// A gateway the dragon leaves has its exit and the way back before anybody goes in,
+/// and once its beam is over nobody is shown one again.
+#[test]
+fn a_gateway_of_the_dragon_has_its_exit_at_once() {
+    let mut room = Room::new();
+    room.join(1, "Steve", HOME);
+    room.go(1, TheEnd);
+    room.settle();
+    room.gateway();
+    assert_eq!(room.end(|world| exit(world, GATE)), None);
+    room.end(|world| crate::dimension::portal::gateway::opened(world, GATE));
+    room.until("the exit", |room| {
+        let end = worlds(room.server.ecs.world()).find(|world| Dimension::of(world) == TheEnd);
+        exit(end.unwrap(), GATE).is_some()
+    });
+    let age = |room: &mut Room| {
+        room.end(|world| {
+            let actor = block_actors::read(world, GATE).unwrap();
+            match actor.0.get("Age") {
+                Some(NBTTag::Int(age)) => age.0,
+                other => panic!("{other:?}"),
+            }
+        })
+    };
+    assert_eq!(age(&mut room), 0);
+    for _ in 0..205 {
+        room.turn();
+    }
+    assert_eq!(age(&mut room), 200);
+    let out = room.end(|world| exit(world, GATE)).unwrap();
+    assert!(room.end(|world| {
+        let back = out + IVec3::Y * 9;
+        let state = world.block_at(back).unwrap();
+        world.registry().is(state, BlockId::END_GATEWAY)
+    }));
+}
+
 /// A pearl that hits a gateway does not go through. It pulls its thrower half
 /// into it, and the gateway takes the thrower.
 #[test]

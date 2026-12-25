@@ -229,7 +229,7 @@ pub(in crate::entity::mob::persistence) fn save(
                 out.push((RUN, long(run.0)));
             }
         }
-        ActorType::AreaEffectCloud => out.extend(cloud::saved(world, projectile)),
+        Some(ActorType::AreaEffectCloud) => out.extend(cloud::saved(world, projectile)),
         _ => {}
     }
     out
@@ -404,7 +404,7 @@ impl State {
                 let goal = fields.float(EYE_GOAL)?;
                 Self::Eye(goal.map(|goal| (f64::from(goal), drops)))
             }
-            ActorType::AreaEffectCloud => Self::Cloud(SavedCloud::read(
+            Some(ActorType::AreaEffectCloud) => Self::Cloud(SavedCloud::read(
                 |name| fields.int(name),
                 fields.short(POTION)?,
                 |name| fields.float(name),

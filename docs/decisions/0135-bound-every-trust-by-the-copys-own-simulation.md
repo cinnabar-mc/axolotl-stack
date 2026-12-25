@@ -74,8 +74,11 @@ where it is), to disconnect, and one input a server tick (corrects everybody who
 
 - Good, because in a search over 51 places the best mix of lies, impossible angles, hits, teleports, rockets and throws gets
   no farther with a trust than an honest player gets there or a client gets without one.
-- Good, because honest players are corrected no earlier than before in any of 1,300 runs in random worlds,
-  and less often in made-up play in the 21 places both rules know: 117,729 corrections against 132,526 in
+- Good, because honest players are corrected in no more of 100 random worlds than before, whatever they do of 13
+  things, and one that is hit while it eats 90 times where it was 199. (Measured again on 2026-12-25 with the sprint
+  the server reads; the numbers before that came from inputs no client sends.) Nine of those 1,300 runs are
+  corrected 1 to 27 inputs earlier than before, all of them hit while eating, and 54 later or never; one that hears
+  of a hit late is corrected again a few times more, 511 for 510 and 883 for 879. And less often in made-up play in the 21 places both rules know: 117,729 corrections against 132,526 in
   12 million inputs, most of them knockbacks heard of late.
 - Good, because the decision left `unastar` for `unastar-rules`, where the attacks and honest players run in
   seconds.

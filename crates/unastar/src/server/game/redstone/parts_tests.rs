@@ -4,6 +4,7 @@
 
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
+use jolyne::valentine::McpePacketData;
 use serde_json::json;
 use unastar_data::actor_identifiers::ActorType;
 use unastar_data::game_rules::GameRuleValue;
@@ -200,11 +201,18 @@ fn only_what_lives_presses_a_stone_plate() {
             let on = at.as_dvec3() + DVec3::new(0.5, 0.1, 0.5);
             let pressed = spawn_mob(h.world(), actor, on, 0.0, SpawnCause::Spawned)
                 .expect("the actor spawns");
+            h.drain();
             ticks(&mut h, 2);
             let signal = value(&mut h, at, "redstone_signal");
             let wooden = plate == "minecraft:wooden_pressure_plate";
             let expected = if wooden { 1 } else { stone };
             assert_eq!(signal, StateValue::Int(expected), "{actor} on {plate}");
+            // One that goes down is heard once.
+            let clicks = h.drain().into_iter().filter(|packet| {
+                matches!(packet, McpePacketData::LevelSoundEventPacket(sound)
+                    if sound.sound_event == "pressure_plate.click_on")
+            });
+            assert_eq!(clicks.count(), expected as usize, "{actor} on {plate}");
             h.world().despawn(pressed);
         }
     }

@@ -3,8 +3,8 @@
 //! A mob goes as its saved record, the way BDS's travellers keep what a record
 //! has and lose the rest: the same unique id, name, tags, health, age, gear and
 //! what it carries. With it go the few things that run on and that this
-//! server's record does not have ([`Running`]). An item and an experience orb
-//! have no record; their components go.
+//! server's record does not have ([`Running`]). An item, an experience orb and a
+//! falling block have no record; their components go.
 //!
 //! The old one leaves its world only after the new one stands in the other, so
 //! one that cannot be put there stays. No tick comes in between.
@@ -21,7 +21,7 @@ use crate::dimension::portal::passers::CameThrough;
 use crate::dimension::{ActorRef, Dimension, within};
 use crate::entity::bundles::ItemBundle;
 use crate::entity::components::{
-    ActorViewers, Age, AirSupply, DamageImmunity, DespawnTimer, DroppedItem, Effects,
+    ActorViewers, Age, AirSupply, DamageImmunity, DespawnTimer, DroppedItem, Effects, FallingBlock,
     ItemEntityStack, ItemOwner, OnFire, OnGround, PhysicsBody, PickupDelay, Position, Projectile,
     Rotation, RuntimeId, Tags, Velocity,
 };
@@ -48,7 +48,10 @@ use crate::entity::projectile::{
 };
 use crate::entity::riding::persist::PendingRiders;
 use crate::entity::riding::{Riding, riders_of};
+use crate::entity::systems::BlockSource;
 use crate::entity::xp_orb::{XpOrb, spawn_orb};
+use crate::server::game::falling::impact::Impact;
+use crate::server::game::falling::spawn_falling;
 use crate::world::scoreboard::{ScoreHolder, Scoreboard};
 use unastar_data::actor_identifiers::ActorType;
 
@@ -68,14 +71,15 @@ fn rides_alone(world: &World, actor: Entity) -> bool {
 }
 
 /// Whether a command may send `actor`, which is no player, to another dimension:
-/// a mob, an item or an orb that is not bound to where it is.
+/// a mob, an item, an orb or a falling block that is not bound to where it is.
 pub(super) fn may_be_sent(world: &World, actor: Entity) -> bool {
     let Ok(entity) = world.get_entity(actor) else {
         return false;
     };
     let goes = entity.contains::<MobKind>()
         || entity.contains::<DroppedItem>()
-        || entity.contains::<XpOrb>();
+        || entity.contains::<XpOrb>()
+        || entity.contains::<FallingBlock>();
     goes && !(entity.contains::<Dead>()
         || entity.contains::<StaysInDimension>()
         || entity.contains::<PendingRiders>()
@@ -156,6 +160,9 @@ enum Kind {
         orb: XpOrb,
         age: Age,
     },
+    /// The block that falls. One that lands leaves its component behind at once, so
+    /// none is both on the ground and on its way.
+    Falling(u32),
 }
 
 /// An actor on its way.
@@ -229,7 +236,7 @@ impl Kind {
     fn id(&self) -> Option<i64> {
         match self {
             Self::Mob { id, .. } => Some(*id),
-            Self::Item { .. } | Self::Orb { .. } => None,
+            Self::Item { .. } | Self::Orb { .. } | Self::Falling(_) => None,
         }
     }
 }
@@ -276,6 +283,8 @@ fn pack(world: &mut World, actor: Entity, arrival: Arrival) -> Option<Packed> {
     } else if let Some(orb) = world.get::<XpOrb>(actor).copied() {
         let age = world.get::<Age>(actor).copied().unwrap_or_default();
         Kind::Orb { orb, age }
+    } else if let Some(falling) = world.get::<FallingBlock>(actor) {
+        Kind::Falling(falling.state)
     } else {
         Kind::Item {
             stack: world.get::<ItemEntityStack>(actor)?.clone(),
@@ -377,6 +386,14 @@ fn unpack(world: &mut World, packed: Packed) -> Result<(), Box<Packed>> {
             let actor = spawn_orb(world, feet, orb.value);
             world.entity_mut(actor).insert(age);
             actor
+        }
+        Kind::Falling(state) => {
+            let cell = feet.floor().as_ivec3();
+            let anvil = world
+                .registry()
+                .get_by_runtime_id(state)
+                .and_then(|block| Impact::of_anvil(block, cell));
+            spawn_falling(world, cell, state, anvil)
         }
     };
     let mut placed = world.entity_mut(actor);

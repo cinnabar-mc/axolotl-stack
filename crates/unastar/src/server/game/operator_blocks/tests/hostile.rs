@@ -246,6 +246,7 @@ const STORED: &[&str] = &[
     "gamerule",
     "gametest",
     "give",
+    "help",
     "hud",
     "inputpermission",
     "kick",

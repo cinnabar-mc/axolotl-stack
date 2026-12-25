@@ -126,7 +126,7 @@ pub(crate) enum Kind {
         active: bool,
         input: Option<Face>,
     },
-    /// Target blocks and trapped chests: to every neighbour the power that the
+    /// Target blocks, trapped chests and playing jukeboxes: to every neighbour the power that the
     /// circuit was told of ([`super::Redstone::give_out`]), which is in no block
     /// state; a chest's is strong power for the block below.
     Told {
@@ -450,7 +450,7 @@ fn classify(entry: &BlockEntry, state: u32) -> Kind {
                     .map(Face::opposite),
             };
         }
-        "minecraft:target" => return Kind::Told { chest: false },
+        "minecraft:target" | "minecraft:jukebox" => return Kind::Told { chest: false },
         "minecraft:trapped_chest" => return Kind::Told { chest: true },
         "minecraft:redstone_lamp" => return Kind::Consumer(Consumer::Lamp { lit: false }),
         "minecraft:lit_redstone_lamp" => return Kind::Consumer(Consumer::Lamp { lit: true }),
@@ -585,6 +585,8 @@ fn analog(entry: &BlockEntry, state: u32) -> Analog {
         // The last place a player used decides a bookshelf's, 0 before the first.
         "minecraft:chiseled_bookshelf"
         | "minecraft:decorated_pot"
+        | "minecraft:jukebox"
+        | "minecraft:creaking_heart"
         | "minecraft:chest"
         | "minecraft:trapped_chest"
         | "minecraft:barrel"

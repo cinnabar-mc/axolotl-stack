@@ -315,6 +315,45 @@ fn the_recorded_fires_spread_by_these_rules() {
     }
 }
 
+/// The packs call the roofed forests humid; of the others those are where it rains most.
+/// Fire lights the air around it half as often there.
+#[test]
+fn fire_spreads_half_as_often_in_humid_biomes() {
+    let lit = |biome: &str| {
+        let mut h = field(9);
+        let world = h.world();
+        let id = unastar_data::biomes::get(biome).unwrap().id;
+        let column = chunk(world);
+        (world.get_mut::<ChunkData>(column).unwrap().inner).set_biome(id);
+        let fire = IVec3::new(8, FLOOR + 1, 8);
+        put(world, fire + IVec3::X, "hay_block");
+        put(world, fire, "fire");
+        let around: Vec<IVec3> = (-1..=1)
+            .flat_map(|x| (-1..=4).flat_map(move |y| (-1..=1).map(move |z| (x, y, z))))
+            .map(|(x, y, z)| fire + IVec3::new(x, y, z))
+            .filter(|at| *at != fire)
+            .collect();
+        let mut rng = StdRng::seed_from_u64(9);
+        let mut lit = 0;
+        for _ in 0..5_000 {
+            spread(world, fire, 0, 2, &mut rng);
+            for &at in &around {
+                if is(world, at, "fire") {
+                    lit += 1;
+                    put(world, at, "air");
+                }
+            }
+        }
+        lit
+    };
+    let dry = lit("minecraft:plains");
+    for biome in ["roofed_forest", "jungle", "swampland"] {
+        let humid = lit(&format!("minecraft:{biome}"));
+        let share = f64::from(humid) / f64::from(dry);
+        assert!((0.4..0.6).contains(&share), "{biome}: {humid} of {dry}");
+    }
+}
+
 /// Nine columns of four planks with a fire beside each: as in the recording
 /// the fires climb, burn planks away without drops and go out in the end.
 #[test]

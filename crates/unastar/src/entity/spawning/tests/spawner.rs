@@ -122,15 +122,25 @@ fn a_blaze_spawner_brings_blazes_to_a_player_near() {
     }
 }
 
-/// The clients near hear of the cage each time mobs came out of it, and of
-/// nothing while none come.
+/// The clients near hear of the cage each time mobs came out of it, with flames at its
+/// corner for each mob, and of nothing while none come.
 #[test]
 fn a_spawner_that_brought_mobs_says_so() {
     let (mut server, mut rx) = caged(Dimension::Nether, &holding(BLAZE), 82);
     let (mut told, mut brought) = (0, 0);
     for _ in 0..2000 {
         server.tick();
-        let events = std::iter::from_fn(|| rx.try_recv().ok())
+        let packets: Vec<_> = std::iter::from_fn(|| rx.try_recv().ok()).collect();
+        let flames = packets.iter().filter(|packet| {
+            matches!(&packet.data, McpePacketData::LevelEventPacket(event)
+                if (event.event_id, event.data) == (2004, 513)
+                    && event.position.x == CAGE.x as f32
+                    && event.position.y == CAGE.y as f32
+                    && event.position.z == CAGE.z as f32)
+        });
+        let flames = flames.count();
+        let events = packets
+            .iter()
             .filter(|packet| {
                 matches!(&packet.data, McpePacketData::BlockEventPacket(event)
                     if (event.event_type, event.event_value) == (1, 0)
@@ -144,10 +154,39 @@ fn a_spawner_that_brought_mobs_says_so() {
             server.ecs.world_mut().despawn(*mob);
         }
         assert_eq!(events, usize::from(!came.is_empty()));
+        assert_eq!(flames, came.len());
         told += events;
         brought += came.len();
     }
     assert!(told >= 2, "{told} times, {brought} mobs");
+}
+
+/// The countdown is in the actor, so a restart does not begin it anew.
+#[test]
+fn a_spawner_keeps_its_countdown_in_its_actor() {
+    let delay = |server: &mut TestServer| {
+        let actor = crate::server::game::block_actors::read(server.0.ecs.world_mut(), CAGE);
+        match actor.unwrap().0.get("Delay") {
+            Some(NBTTag::Short(delay)) => i32::from(delay.0),
+            other => panic!("{other:?}"),
+        }
+    };
+    let [mob] = holding(BLAZE);
+    let fields = [mob, ("Delay", NBTTag::Short(tag::Short(350)))];
+    let mut server = caged(Dimension::Nether, &fields, 83);
+    assert!(batches(&mut server, 240).is_empty());
+    let left = delay(&mut server);
+    assert!((100..=200).contains(&left), "{left}");
+    // Another server goes on from there.
+    let fields = [
+        holding(BLAZE)[0].clone(),
+        ("Delay", NBTTag::Short(tag::Short(left as i16))),
+    ];
+    let mut server = caged(Dimension::Nether, &fields, 84);
+    assert!(batches(&mut server, left as usize - 5).is_empty());
+    assert!(!batches(&mut server, 60).is_empty());
+    let next = delay(&mut server);
+    assert!((100..=800).contains(&next), "{next}");
 }
 
 /// It stops at six around it. (The mobs are kept where they are.)
