@@ -361,6 +361,9 @@ The bed's `occupied_bit` never changes, and no bed position is sent.
 blocks from the only bed joined, and the bounds grew by just enough to hold the new bed (32 west of the first one, 96 east), with no margin beyond it. At 98 and 110 the bed began a village of its own, 65 wide around itself. At 97 it did
 neither: one village, and the second bed in none. The second session shows whether that is a rule or chance. A first village of two beds changes nothing at 64 and 65.
 
+**Children** [`village_children`: two villagers with 12 loaves each in a pen and a village of their own, 5,000 ticks; **one session so far**]: none with 2 beds, one with 3, two with 4, none without bread. A child costs each parent 3 loaves, and is
+born with nothing. **There is no long rest**: the second child came 400 ticks after the first. In an earlier session whose four pens BDS had made into two villages a couple with 2 beds of its own had a child too: free beds count for the whole village.
+
 **The trade screen** [`trading`: a fletcher and one customer, twice; `screens` holds every `UpdateTrade` whole, `answers` every
 answer to a request]:
 

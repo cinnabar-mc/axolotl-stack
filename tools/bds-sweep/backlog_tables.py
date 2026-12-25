@@ -1,6 +1,6 @@
 """Compact tables out of the runs that answer docs/research/verification-backlog.md, with what our own data says.
 
-    python tools/bds-sweep/backlog_tables.py stack-sizes | clicks | picks | living | meeting | surroundings | mobs | pushed | handled | swimmers | natural | structures | village-records
+    python tools/bds-sweep/backlog_tables.py stack-sizes | clicks | picks | living | meeting | surroundings | mobs | pushed | handled | swimmers | natural | structures | village-records | village-children
 
 Each command takes the last two runs of its group (`technical.py run GROUP --repeat 2`), stops when they differ
 where nothing is random, writes a file under `crates/unastar-data/data/measured/` with its manifest entry and prints
@@ -410,6 +410,28 @@ def village_records() -> None:
     print(text)
 
 
+def village_children() -> None:
+    """How many children two villagers have by beds and bread, when, and what each costs."""
+    sources, table = sessions('village_children'), {}
+    for path in sources:
+        run = json.loads(path.read_text(encoding='utf-8'))
+        for name, scene in run.items():
+            if name == 'world':
+                continue
+            born, before = [], 0
+            for tick, what, value in scene['rows']:
+                if what == 'villagers, children' and value[1] > before:
+                    born.append(tick)
+                    before = value[1]
+            carried = [sorted(value, reverse=True) for tick, what, value in scene['rows'] if what == 'carry' and tick][-1]
+            table.setdefault(name, []).append({'children at': born, 'loaves left': carried})
+    text = '{\n' + lines('scenes', table) + '\n}\n'
+    commit('technical_village_children', 'technical/village_children.json', text, len(table), sources,
+           'two villagers without a trade in a pen, 12 loaves each at 100, a village of their own; the ticks at which one more child was there and what every villager carried at 4,000, one entry a session '
+           '(the first session looked every 200 ticks, the second every 10)')
+    print(text)
+
+
 def met(path: list, told: list) -> dict:
     """What one mob did beside a player: how far off it was, how fast, its blows."""
     at = lambda tick: next(place for place in reversed(path) if place[0] <= tick)  # noqa: E731
@@ -680,4 +702,4 @@ def handled() -> None:
 
 
 if __name__ == '__main__':
-    {'stack-sizes': stack_sizes, 'clicks': clicks, 'picks': picks, 'living': living, 'meeting': meeting, 'surroundings': surroundings, 'mobs': mobs, 'pushed': pushed, 'handled': handled, 'swimmers': swimmers, 'natural': natural, 'structures': structures, 'village-records': village_records}[sys.argv[1]]()
+    {'stack-sizes': stack_sizes, 'clicks': clicks, 'picks': picks, 'living': living, 'meeting': meeting, 'surroundings': surroundings, 'mobs': mobs, 'pushed': pushed, 'handled': handled, 'swimmers': swimmers, 'natural': natural, 'structures': structures, 'village-records': village_records, 'village-children': village_children}[sys.argv[1]]()

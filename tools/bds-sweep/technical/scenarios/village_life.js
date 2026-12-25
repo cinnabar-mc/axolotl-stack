@@ -32,8 +32,8 @@ const settle = (c, beds, count, jobs) => {
   for (let n = 0; n < jobs; n++) c.set([4 + 2 * (n % 5), 0, -8 + 6 * Math.floor(n / 5)], JOBS[n]);
   for (let n = 0; n < count; n++) villager(c, [-13 + 3 * (n % 5), 0, 1 + 2 * Math.floor(n / 5)]);
 };
-const count = (c, t) => {
-  if (t % 200) return;
+const count = (c, t, every = 200) => {
+  if (t % every) return;
   const all = people(c);
   c.change('villagers, children', [all.length, all.filter((e) => e.getComponent('minecraft:is_baby')).length]);
   c.change('trades', all.map((e) => e.getComponent('minecraft:variant')?.value ?? 0).filter((v) => v).length);
@@ -110,7 +110,7 @@ if (mode === 'children') {
       },
       at: fed ? { 100: (c) => people(c).forEach((e) => { const box = e.getComponent('minecraft:inventory')?.container; if (box) box.addItem(c.item('bread', 12)); else c.note('no inventory', true); }) } : {},
       each(c, t) {
-        count(c, t);
+        count(c, t, 10);
         if (t % 1000 === 0) c.note('carry', people(c).map((e) => { const box = e.getComponent('minecraft:inventory')?.container; let n = 0; for (let i = 0; box && i < box.size; i++) n += box.getItem(i)?.amount ?? 0; return n; }));
       },
     };
