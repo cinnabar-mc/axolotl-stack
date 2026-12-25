@@ -44,7 +44,7 @@ use crate::entity::mob::village::love::Willing;
 use crate::entity::mob::{SpawnCause, spawn_mob};
 use crate::entity::xp_orb::XpOrb;
 use crate::item::ItemStack;
-use crate::protection::{Exploit, Protection, Tier};
+use crate::protection::{Protection, Tier};
 use crate::server::game::capture_replay::{FEET, Replay, SESSION};
 use crate::server::game::maps::{Maps, items::shown};
 use crate::server::game::packet_queues::{InventoryAction, InventoryPacketQueue};

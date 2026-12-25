@@ -1624,9 +1624,11 @@ Using a crafting table (unless sneaking with an item in hand) opens BDS's
 WORKBENCH screen (type 1 at the block, no actor) from the shared window-ID
 counter; ItemStackRequest crafting then uses the 3x3 grid. Crafts from the recipe book
 (`CraftRecipeAuto`) take their ingredients from anywhere in the inventory; the server works
-out the result, creates several results one by one and refuses a request that leaves some. Closing any screen
-returns the cursor, crafting-grid and station items to the inventory and throws what
-does not fit (dragonfly's `MoveItemsToInventory`).
+out the result, creates several results one by one and refuses a request that leaves some. A craft of one
+result in the grid may leave some: the rest is gone, as on BDS. Closing a screen leaves the
+items on the cursor, in both crafting grids and in the slots of a trade where they are, until
+such a screen is opened again; station items return to the inventory, and what does not fit is
+thrown. Leaving the world gives everything back.
 
 Anvils, grindstones, smithing tables, enchanting tables, stonecutters and
 cartography tables open the same way (`server/game/inventory/stations/`; maps in

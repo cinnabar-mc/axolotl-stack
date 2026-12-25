@@ -502,6 +502,11 @@ impl Request<'_, '_> {
         if amount == 0 || (self.crafted && amount > from.count) {
             return Err(Status::Invalidadjustedamount);
         }
+        // Items picked up meanwhile may have left less room than the client saw. What
+        // it asked for and did not get of a craft is no waste it chose: refused, and
+        // it keeps its ingredients. (BDS was asked only for less than was made.)
+        let whole = (self.may_waste() && src.key == Some((Store::Ui, CREATED_OUTPUT_SLOT)))
+            .then_some(amount);
         let amount = amount.min(from.count);
         let dst = self.destination(destination)?;
         let to = self.stack(&dst).clone();
@@ -513,7 +518,7 @@ impl Request<'_, '_> {
             }
             let room = self.set_count(&dst, &from).saturating_sub(to.count);
             let moved = amount.min(room);
-            if moved == 0 {
+            if moved == 0 || whole.is_some_and(|whole| moved < whole) {
                 return Err(Status::Cannotplaceitem);
             }
             let count = to.count + moved;
@@ -523,7 +528,7 @@ impl Request<'_, '_> {
                 return Err(Status::Cannotplaceitem);
             }
             let moved = amount.min(self.set_count(&dst, &from));
-            if moved == 0 {
+            if moved == 0 || whole.is_some_and(|whole| moved < whole) {
                 return Err(Status::Cannotplaceitem);
             }
             if moved == from.count {
@@ -2058,6 +2063,47 @@ mod regressions {
                 let next = h.run(-3, vec![output(9, -1, 6)]);
                 assert_eq!(status(&next), Status::Failedtovalidatesrcslot, "{case}");
                 assert!(h.main.item(6).unwrap().is_empty());
+            }
+        }
+
+        /// A client sees 60 planks and crafts 4 onto them; a pickup has just made it 62,
+        /// which keeps the stack's ID. Two would fit and two would be gone: refused, and
+        /// the log is still there. Onto the 60 it is done.
+        #[test]
+        fn a_craft_onto_a_stack_that_grew_loses_nothing() {
+            for (there, left) in [(60, 0), (62, 1), (64, 1)] {
+                let mut h = Harness::new();
+                let log = seed(&mut h, 28, "minecraft:oak_log", 1);
+                let onto = stack("minecraft:oak_planks", there);
+                h.main.set_item(0, onto).unwrap();
+                let id = h.main.item(0).unwrap().net_id;
+                let craft_onto = |amount, request| {
+                    let made = slot(Name::Createdoutputcontainer, 50, request);
+                    vec![
+                        craft(planks(), 1),
+                        consume(1, 28, log),
+                        take(amount, made, main(0, id)),
+                    ]
+                };
+                let outcome = h.run(-1, craft_onto(4, -1));
+                let expected = if left == 0 {
+                    Status::Success
+                } else {
+                    Status::Cannotplaceitem
+                };
+                assert_eq!(status(&outcome), expected, "{there}");
+                assert!(outcome.wasted.is_none(), "{there}");
+                let logs = h.ui.item(28).unwrap();
+                assert_eq!(if logs.is_empty() { 0 } else { logs.count }, left);
+                let grown = if left == 0 { 64 } else { there };
+                assert_eq!(h.main.item(0).unwrap().count, grown);
+                if there == 62 {
+                    // Who asks for the two that fit gives the others up.
+                    let outcome = h.run(-3, craft_onto(2, -3));
+                    assert_eq!(status(&outcome), Status::Success);
+                    assert_eq!(outcome.wasted.unwrap().count, 2);
+                    assert_eq!(h.main.item(0).unwrap().count, 64);
+                }
             }
         }
 
