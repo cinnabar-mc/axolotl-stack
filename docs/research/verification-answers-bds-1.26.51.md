@@ -209,3 +209,20 @@ nobody has seen, y -60 to 50, every liquid block read every tick for the first 2
   the one the last of the eight neighbours comes in, or up to 5 later (11 of the 12 starts where all eight were watched; the twelfth chunk is flooded from the one beside it after some 60).
   Where water reaches the lava of an aquifer the lava goes; what stands there then was not kept.
 - **Bubble columns** are not there at first: plain water stands over the magma, and the column rises a block a tick from the first tick on.
+
+## Note blocks
+
+`technical.py run note_blocks --repeat 2`, `backlog_tables.py note-blocks`: a note block on every block of the palette, struck by a block of redstone, and by hand on one block of each
+instrument and under heads. Both worlds say the same. Fixture: `note_blocks.json`; tests: `note_blocks_know_every_block` and `note_blocks_play_what_bds_plays`
+(`crates/unastar-data/src/utility_blocks.rs`), `a_note_block_under_a_mob_head_plays_the_mob` (`crates/unastar/src/server/game/utility/tests.rs`).
+
+- **The numbers:** 0 harp, 1 bass drum, 2 snare, 3 hat, 4 bass, **5 flute (clay), 6 bell (gold), 7 guitar (wool), 8 chime (packed ice)**, 9 xylophone, 10 iron xylophone, 11 cow bell,
+  12 didgeridoo, 13 bit, 14 banjo, 15 pling, 16 to 19 the trumpets of plain, exposed, weathered and oxidized copper, waxed or not. Ours had 5 and 6, and 7 and 8, the other way.
+- The client gets a `BlockEvent` (instrument, note) and the level sound `note` (instrument x 256 + note), no pitch and no particle, the same by hand and by power.
+- **Odd ones:** slabs and stairs of concrete play the bass; infested stone, honeycomb and resin blocks the flute; a heavy core the snare; copper bulbs, grates, doors and trapdoors
+  no trumpet.
+- **Under a mob head:** 20 zombie, 21 skeleton, 22 creeper, 23 dragon, 24 wither skeleton, 25 piglin, whatever is below. The event still carries the note, the sound's low byte is always 9.
+  A player's head, stone, glass, a torch and water on top: silence.
+- A note block set on a block of redstone or a redstone torch is powered from the start and makes no sound then; struck by hand it plays the harp
+  (`HAND=redstone_block,redstone_torch ... --label note_blocks_hand`).
+- **Not measured** (no note block stands on them): bubble columns, chalkboards, flowing water and lava, moving blocks, powered repeaters, unlit redstone torches.

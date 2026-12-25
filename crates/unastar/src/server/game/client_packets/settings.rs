@@ -34,17 +34,23 @@ fn may_set(world: &World, player: Entity) -> bool {
     may(world, player, Ability::OperatorCommands) && cheats_allowed(world)
 }
 
-/// An operator's client asks for commands to be switched on or off. It is told whether
-/// they are on now, and nothing changes: that is the owner's setting (decision 0111).
+/// An operator's client asks for commands to be switched on or off. BDS 1.26.51 does it,
+/// for everybody and at once, and says nothing when they are so already (`open-rows`).
+/// Here nothing changes, as that is the owner's setting (decision 0111), and the client
+/// is told so.
 pub fn commands_asked(world: &mut World, player: Entity, request: &SimpleEventPacket) {
-    let asks = matches!(
-        request.type_,
-        SimpleEvent::Enablecommands | SimpleEvent::Disablecommands
-    );
-    if !asks || !may(world, player, Ability::OperatorCommands) || !limits::take(world, player, 0) {
+    let asks = match request.type_ {
+        SimpleEvent::Enablecommands => true,
+        SimpleEvent::Disablecommands => false,
+        _ => return,
+    };
+    let commands_enabled = cheats_allowed(world);
+    if asks == commands_enabled
+        || !may(world, player, Ability::OperatorCommands)
+        || !limits::take(world, player, 0)
+    {
         return;
     }
-    let commands_enabled = cheats_allowed(world);
     if let Some(session) = world.get::<PlayerSession>(player) {
         let _ = session.send(McpePacket::from(SetCommandsEnabledPacket {
             commands_enabled,
@@ -180,8 +186,8 @@ mod tests {
             .collect()
     }
 
-    /// An operator that asks for commands is told whether they are on, and nothing
-    /// changes; nobody else is answered.
+    /// An operator that wants commands otherwise than they are is told how they are, and
+    /// nothing changes; nobody else is answered.
     #[test]
     fn who_asks_for_commands_changes_nothing() {
         use crate::command::exec::ServerSettings;
@@ -194,8 +200,8 @@ mod tests {
                 ..Default::default()
             });
             for (type_, answered) in [
-                (SimpleEvent::Enablecommands, true),
-                (SimpleEvent::Disablecommands, true),
+                (SimpleEvent::Enablecommands, !allowed),
+                (SimpleEvent::Disablecommands, allowed),
                 (SimpleEvent::Unlockworldtemplatesettings, false),
                 (SimpleEvent::Unknown(9), false),
             ] {

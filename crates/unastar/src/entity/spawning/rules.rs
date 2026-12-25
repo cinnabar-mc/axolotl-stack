@@ -9,9 +9,11 @@
 //! - **spawnable**: every condition is implemented and at least one of the
 //!   mobs the entry spawns (its own mob and its `permute_type` targets) can
 //!   be built and has a modelled native spawn check;
-//! - **blocked**: the conditions are evaluated (so the entry keeps its share
-//!   of the weighted draw), but none of its mobs can spawn, so when it is
-//!   drawn nothing spawns;
+//! - **blocked**: none of its mobs can spawn, so when it is drawn nothing spawns. It
+//!   keeps its share of the weighted draw, as the phantom's rule must, whose mobs come
+//!   another way ([`super::insomnia`]). Only a broken rule of a pack
+//!   ([`SpawnEntry::broken`]) is in no biome's pool, where it would take the draws of
+//!   all others;
 //! - **unsupported**: a condition cannot be evaluated, so the entry is left
 //!   out of every pool.
 //!
@@ -28,7 +30,6 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use unastar_data::actor_identifiers::ActorType;
 use unastar_data::spawn_rules::{SpawnRuleFile, body};
 use unastar_rules::filter::{
     BuiltinTest, Fact, Filter, FilterContext, FilterRegistry, FilterTest, Subject,
@@ -154,7 +155,7 @@ pub struct Permutation {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SpawnTarget {
     Mob {
-        actor: ActorType,
+        actor: Arc<str>,
         /// The archetype's native natural-spawn check.
         class: SpawnClass,
         /// The wither effect cannot affect the archetype's native class.
@@ -170,14 +171,11 @@ pub enum SpawnTarget {
 impl SpawnTarget {
     pub(super) fn resolve(name: &str, mobs: &MobRegistry) -> Self {
         let reference = name.parse::<ActorReference>().ok();
-        let actor = reference
-            .as_ref()
-            .and_then(|reference| ActorType::from_name(&reference.identifier));
-        let (Some(actor), Some(ActorReference { event, .. })) = (actor, reference) else {
-            return Self::Blocked(format!("{name} is not an actor type"));
+        let Some(ActorReference { identifier, event }) = reference else {
+            return Self::Blocked(format!("{name} names no actor"));
         };
-        let Some(archetype) = mobs.get(actor.name()) else {
-            return Self::Blocked(match mobs.unsupported_reason(actor.name()) {
+        let Some(archetype) = mobs.get(&identifier) else {
+            return Self::Blocked(match mobs.unsupported_reason(&identifier) {
                 Some(reason) => format!("{name} is not supported yet: {reason}"),
                 None => format!("{name} is not a mob definition"),
             });
@@ -188,16 +186,21 @@ impl SpawnTarget {
             return Self::Blocked(format!("{name}: there is no such event"));
         }
         let native = archetype.native;
-        match native.spawn_class {
+        // A pack's mob without a vanilla class has no check of its own: only its
+        // rule asks for anything (provisional).
+        let without_class = archetype.actor_type.is_none().then_some(SpawnClass::Mob);
+        match native.spawn_class.or(without_class) {
             Some(class) => Self::Mob {
-                actor,
+                actor: Arc::clone(&archetype.identifier),
                 class,
                 immune_to_wither: native.immune_to_wither,
                 event,
             },
             None => Self::Blocked(format!(
                 "the native spawn check of {name}'s class {} is not modelled",
-                archetype.actor_type.map_or("of its own", ActorType::name)
+                archetype
+                    .actor_type
+                    .map_or("of its own", |class| class.name())
             )),
         }
     }
@@ -263,9 +266,6 @@ impl BlockSet {
 pub struct SpawnEntry {
     /// The spawn rule's `description.identifier`.
     pub identifier: Arc<str>,
-    /// The identifier as an actor type (`None` for spawn identifiers that
-    /// name no actor, such as `minecraft:pillager_patrol`).
-    pub actor: Option<ActorType>,
     /// Pack entry and condition index, for reports.
     pub source: String,
     pub category: Option<Category>,
@@ -309,6 +309,9 @@ pub struct SpawnEntry {
     /// Why a drawn entry spawns nothing: none of its targets can spawn
     /// (see the module docs).
     pub blocked: Option<String>,
+    /// It is blocked because it says nothing that could be: it names no category, or an
+    /// entity nobody defines. No vanilla rule does.
+    pub broken: bool,
 }
 
 impl SpawnEntry {
@@ -341,7 +344,7 @@ pub struct NaturalSpawnRules {
     pub delayed: Vec<(usize, HashSet<u32>)>,
     /// Mob type → population category (from its spawn rule, from the rule
     /// whose `permute_type` spawns it, or from its definition).
-    pub categories: HashMap<ActorType, Category>,
+    pub categories: HashMap<Arc<str>, Category>,
     pub unsupported: Vec<UnsupportedEntry>,
     /// The blocks the native spawn checks test.
     pub native_blocks: NativeSpawnBlocks,
@@ -362,6 +365,17 @@ pub enum RuleError {
     BiomeFilterTest(String),
 }
 
+/// The most a weight, a rarity and the seconds of a delay are, and the largest herd
+/// (ours; vanilla ends at 240, 3, 660 and 8).
+const MAX_WEIGHT: u32 = 1_000_000;
+const MAX_HERD: i32 = 100;
+
+/// The weights together, as [`super::cycle::random_int`] takes them.
+pub(super) fn total_weight(weights: impl Iterator<Item = u32>) -> i32 {
+    let total = weights.fold(0, u32::saturating_add);
+    i32::try_from(total).unwrap_or(i32::MAX)
+}
+
 impl NaturalSpawnRules {
     /// Compile `files` against the mob and block registries.
     pub fn compile(files: &[SpawnRuleFile], mobs: &MobRegistry, blocks: &BlockRegistry) -> Self {
@@ -375,13 +389,24 @@ impl NaturalSpawnRules {
             let category = Category::from_population_control(
                 &file.document.spawn_rules.description.population_control,
             );
-            if let (Some(category), Some(actor)) = (category, ActorType::from_name(&identifier)) {
-                rules.categories.insert(actor, category);
+            if let Some(category) = category
+                && mobs.get(&identifier).is_some()
+            {
+                rules.categories.insert(Arc::clone(&identifier), category);
             }
             for (index, condition) in file.document.spawn_rules.conditions.iter().enumerate() {
                 let source = format!("{}#{index}", file.source);
                 match compile_entry(&identifier, &source, category, condition, mobs, blocks) {
-                    Ok((entry, filter)) => {
+                    Ok((mut entry, filter)) => {
+                        if category.is_none() {
+                            entry.blocked = Some(format!(
+                                "population_control {:?} is none of animal, monster, water_animal, villager, ambient, cat and pillager",
+                                file.document.spawn_rules.description.population_control
+                            ));
+                        }
+                        let is_known = mobs.get(&identifier).is_some()
+                            || mobs.unsupported_reason(&identifier).is_some();
+                        entry.broken = category.is_none() || (entry.blocked.is_some() && !is_known);
                         rules.entries.push(entry);
                         filters.push(filter);
                     }
@@ -401,8 +426,11 @@ impl NaturalSpawnRules {
                 continue;
             };
             for permutation in &entry.permutations {
-                if let SpawnTarget::Mob { actor, .. } = permutation.target {
-                    rules.categories.entry(actor).or_insert(category);
+                if let SpawnTarget::Mob { actor, .. } = &permutation.target {
+                    rules
+                        .categories
+                        .entry(Arc::clone(actor))
+                        .or_insert(category);
                 }
             }
         }
@@ -414,8 +442,11 @@ impl NaturalSpawnRules {
                 .get(identifier)
                 .and_then(|mob| mob.source.description.spawn_category.as_deref())
                 .and_then(Category::from_spawn_category);
-            if let (Some(category), Some(actor)) = (category, ActorType::from_name(identifier)) {
-                rules.categories.entry(actor).or_insert(category);
+            if let Some(category) = category {
+                rules
+                    .categories
+                    .entry(Arc::from(identifier))
+                    .or_insert(category);
             }
         }
         rules.delayed = (0..rules.entries.len())
@@ -435,7 +466,10 @@ impl NaturalSpawnRules {
                     biomes.insert(biome.id);
                 }
             }
-            pool.retain(|&index| rules.entries[index].delay.is_none());
+            pool.retain(|&index| {
+                let entry = &rules.entries[index];
+                entry.delay.is_none() && !entry.broken
+            });
             if !pool.is_empty() {
                 rules.pools.insert(biome.id, pool);
             }
@@ -459,8 +493,8 @@ impl NaturalSpawnRules {
     }
 
     /// The population category of a mob type.
-    pub fn category(&self, actor: ActorType) -> Option<Category> {
-        self.categories.get(&actor).copied()
+    pub fn category(&self, actor: &str) -> Option<Category> {
+        self.categories.get(actor).copied()
     }
 
     /// Entries that can spawn a mob.
@@ -502,7 +536,10 @@ fn compile_entry(
         ));
     }
     let delay = condition.delay_filter.as_ref().map(|delay| {
-        let ticks = |seconds: i32| u32::try_from(seconds).unwrap_or(0) * TICKS_PER_SECOND as u32;
+        let ticks = |seconds: i32| {
+            let seconds = u32::try_from(seconds).unwrap_or(0).min(MAX_WEIGHT);
+            seconds * TICKS_PER_SECOND as u32
+        };
         let least = ticks(delay.min);
         Delay {
             ticks: (least, ticks(delay.max).max(least)),
@@ -542,7 +579,6 @@ fn compile_entry(
             vec![permutation(one, mobs)]
         }
     };
-    let actor = ActorType::from_name(identifier);
     let on_blocks = block_set(blocks, on_block_list(&condition.spawns_on_block_filter))?;
     let prevented_blocks = block_set(
         blocks,
@@ -571,13 +607,12 @@ fn compile_entry(
         });
     let mut entry = SpawnEntry {
         identifier: Arc::clone(identifier),
-        actor,
         source: source.to_owned(),
         category,
         weight: weight.map_or(DEFAULT_SPAWN_WEIGHT, |w| {
-            u32::try_from(w.default).unwrap_or(0)
+            u32::try_from(w.default).unwrap_or(0).min(MAX_WEIGHT)
         }),
-        rarity: weight.map_or(0, |w| u32::try_from(w.rarity).unwrap_or(0)),
+        rarity: weight.map_or(0, |w| u32::try_from(w.rarity).unwrap_or(0).min(MAX_WEIGHT)),
         herds,
         surface: condition.spawns_on_surface.is_some(),
         underground: condition.spawns_underground.is_some(),
@@ -628,6 +663,7 @@ fn compile_entry(
         }),
         own: SpawnTarget::resolve(identifier, mobs),
         blocked: None,
+        broken: false,
     };
     entry.blocked = blocked_reason(&entry);
     Ok((entry, filter))
@@ -635,8 +671,7 @@ fn compile_entry(
 
 /// Why none of the targets a drawn entry can spawn spawns, if none does.
 fn blocked_reason(entry: &SpawnEntry) -> Option<String> {
-    let total: u32 = entry.permutations.iter().map(|p| p.weight).sum();
-    let own_drawn = total == 0
+    let own_drawn = entry.permutations.iter().all(|p| p.weight == 0)
         || entry
             .permutations
             .iter()
@@ -689,8 +724,8 @@ fn text(authored: &str) -> Option<String> {
 
 fn herd(herd: &body::SpawnHerd) -> Herd {
     Herd {
-        min_size: herd.min_size,
-        max_size: herd.max_size,
+        min_size: herd.min_size.clamp(0, MAX_HERD),
+        max_size: herd.max_size.clamp(0, MAX_HERD),
         event: text(&herd.event),
         event_skip_count: usize::try_from(herd.event_skip_count).unwrap_or(0),
         initial_event: text(&herd.initial_event),
@@ -703,8 +738,12 @@ fn permutation(permutation: &body::SpawnPermuteType, mobs: &MobRegistry) -> Perm
         (!permutation.entity_type.is_empty()).then(|| Arc::from(permutation.entity_type.as_str()));
     let target = SpawnTarget::resolve(&permutation.entity_type, mobs);
     Permutation {
-        weight: u32::try_from(permutation.weight).unwrap_or(0),
-        min_guaranteed: u32::try_from(permutation.min_guaranteed).unwrap_or(0),
+        weight: u32::try_from(permutation.weight)
+            .unwrap_or(0)
+            .min(MAX_WEIGHT),
+        min_guaranteed: u32::try_from(permutation.min_guaranteed)
+            .unwrap_or(0)
+            .min(MAX_HERD as u32),
         entity_type,
         target,
     }

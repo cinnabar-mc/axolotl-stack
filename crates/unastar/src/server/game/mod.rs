@@ -52,7 +52,7 @@ mod inventory;
 pub mod item_use;
 mod items;
 pub(crate) mod join;
-mod join_data;
+pub(crate) mod join_data;
 pub mod jukebox;
 pub(crate) mod liquids;
 pub(crate) mod locator;
@@ -519,6 +519,12 @@ impl GameServer {
             .start_game_template
             .movement_settings
             .server_authoritative_block_breaking = true;
+        // As BDS: a client told so sends no sound of its own, and one that does is thrown
+        // out (`client_packets::throw_out`).
+        world_template
+            .start_game_template
+            .network_permissions
+            .server_auth_sound_enabled = true;
         content.advertise(&mut world_template);
         world_template
             .start_game_template

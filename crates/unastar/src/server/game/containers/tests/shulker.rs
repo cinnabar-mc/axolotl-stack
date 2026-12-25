@@ -616,6 +616,8 @@ fn an_opening_lid_pushes_what_is_before_it() {
             assert!(far < 1.0e-6, "towards {facing}: {at}");
             h.world().despawn(item);
             h.close();
+            // And as many to shut, before another box takes its place.
+            h.tick(22);
         }
     });
 }

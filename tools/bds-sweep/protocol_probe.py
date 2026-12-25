@@ -73,6 +73,8 @@ Probes:
   the member leaves and joins again under a scoreboard; the console starts
   `/wsserver` against a listener of ours (`websocket.json`: who connects, and what
   it says); at last the member's questions again in a world without cheats.
+  With `last` as a third word only what that left open, in two minutes
+  (`scripts/open-rows-last-host.txt`, `-guest.txt`), without the world without cheats.
 - `size`: where BDS refuses a serverbound packet as too large: one
   session per `size_scripts` entry, each sending ever longer packets of
   one kind (commands with a short and a long request id, commands of
@@ -707,12 +709,13 @@ def websocket(log: list[dict[str, object]], stop: threading.Event) -> int:
     return server.getsockname()[1]
 
 
-def open_rows(out: Path, extractor: Path) -> int:
+def open_rows(out: Path, extractor: Path, last: bool = False) -> int:
     """The `open-rows` probe (module docstring)."""
     scripts = Path(__file__).parent / 'scripts'
-    host, guest = (scripts / f'open-rows-{who}.txt' for who in ('host', 'guest'))
+    kind = 'open-rows-last' if last else 'open-rows'
+    host, guest = (scripts / f'{kind}-{who}.txt' for who in ('host', 'guest'))
     codes: dict[str, int] = {}
-    for world, cheats in (('cheats', 'true'), ('no-cheats', 'false')):
+    for world, cheats in (('cheats', 'true'), ('no-cheats', 'false'))[:1 if last else 2]:
         level = bds_runtime.SERVER / 'worlds' / capture.LEVEL
         if level.exists():
             shutil.rmtree(level)
@@ -761,12 +764,13 @@ def open_rows(out: Path, extractor: Path) -> int:
                 if first is not None:
                     time.sleep(5)
                     start('guest-back', 'BDSExtractor2', back).wait(timeout=300)
-                    port = websocket(heard, stop)
-                    console(f'wsserver 127.0.0.1:{port}')
-                    time.sleep(10)
-                    console(f'wsserver ws://127.0.0.1:{port}')
-                    time.sleep(10)
-                    console('wsserver out')
+                    if not last:
+                        port = websocket(heard, stop)
+                        console(f'wsserver 127.0.0.1:{port}')
+                        time.sleep(10)
+                        console(f'wsserver ws://127.0.0.1:{port}')
+                        time.sleep(10)
+                        console('wsserver out')
                     first.wait(timeout=900)
                 codes |= {name: process.wait(timeout=60) for name, process in processes.items()}
             finally:
@@ -943,7 +947,7 @@ def main() -> int:
         if probe == 'relay':
             code = relay(out, extractor)
         elif probe == 'open-rows':
-            code = open_rows(out, extractor)
+            code = open_rows(out, extractor, last=sys.argv[3:] == ['last'])
         elif probe == 'ddui':
             code = ddui(out, extractor)
         elif probe == 'abilities':
