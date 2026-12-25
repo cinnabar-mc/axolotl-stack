@@ -2,7 +2,7 @@
 //! hand, and what players are sent of the maps they see.
 //!
 //! - [`start`]: an empty map is used and becomes a filled one.
-//! - [`tick`]: held maps are drawn on ([`draw`]), players on them are marked,
+//! - [`tick`]: held maps are drawn on ([`draw`]), players who carry them are marked,
 //!   and everyone who has a map in view gets what changed ([`views`], [`watch`]).
 //! - [`requested`]: a client that lacks a map it shows asks for it.
 //! - [`items`]: the map items and the work of the cartography table.
@@ -56,7 +56,7 @@ use crate::entity::components::{
     Rotation, RuntimeEntityId,
 };
 use crate::item::ItemStack;
-use crate::world::ecs::ChunkManager;
+use crate::world::ecs::{ChunkManager, ChunkViewers, world_to_chunk_coords};
 use data::MapData;
 use draw::Terrain;
 use frames::FramedMaps;
@@ -273,6 +273,25 @@ fn carried(world: &World, player: Entity) -> impl Iterator<Item = Shown> + '_ {
         .filter_map(shown)
 }
 
+/// The maps in the hands of the other players that `player` sees: those in the
+/// chunks it has in view.
+fn in_others_hands(world: &World, player: Entity) -> impl Iterator<Item = Shown> + '_ {
+    let chunks = world.get_resource::<ChunkManager>();
+    let hands = world.get_resource::<Watch>().map(|watch| &watch.hands);
+    hands
+        .into_iter()
+        .flatten()
+        .filter(move |(holder, _, at)| {
+            let (x, z) = world_to_chunk_coords(at.x.floor() as i32, at.z.floor() as i32);
+            *holder != player
+                && chunks
+                    .and_then(|chunks| chunks.get_by_coords(x, z))
+                    .and_then(|chunk| world.get::<ChunkViewers>(chunk))
+                    .is_some_and(|viewers| viewers.contains(player))
+        })
+        .map(|(_, map, _)| *map)
+}
+
 /// Whether `player` sees map `id`, and whether an item it sees it on shows
 /// players.
 fn sight(world: &World, player: Entity, id: i64) -> Option<bool> {
@@ -280,6 +299,7 @@ fn sight(world: &World, player: Entity, id: i64) -> Option<bool> {
         .get_resource::<FramedMaps>()
         .and_then(|frames| frames.seen_by(world, player, id));
     carried(world, player)
+        .chain(in_others_hands(world, player))
         .filter(|map| map.id == id)
         .map(|map| map.players)
         .chain(framed)
@@ -319,7 +339,8 @@ pub(crate) fn requested(world: &mut World, player: Entity, packet: &MapInfoReque
 }
 
 /// Look again at which maps `player` sees: those in the frames around it, which
-/// it may have come back to, and which of the others it still carries.
+/// it may have come back to, and which of the others it still carries or sees in
+/// somebody's hand.
 fn look(world: &mut World, player: Entity, tick: u64) {
     let framed = world
         .get_resource::<FramedMaps>()
@@ -332,7 +353,7 @@ fn look(world: &mut World, player: Entity, tick: u64) {
         see(world, player, *id, *players, tick);
     }
     let mut seen = framed;
-    for map in carried(world, player) {
+    for map in carried(world, player).chain(in_others_hands(world, player)) {
         *seen.entry(map.id).or_default() |= map.players;
     }
     let mut changes = Vec::new();
@@ -358,7 +379,7 @@ fn look(world: &mut World, player: Entity, tick: u64) {
 
 // --- every tick -------------------------------------------------------------------
 
-/// A player with a map in a hand.
+/// A player with a map in a hand, or among its items.
 struct Holder {
     player: Entity,
     map: Shown,
@@ -396,7 +417,8 @@ pub(crate) fn tick(
     let holders = holders(world, players, tick);
     draw(world, &holders, tick);
     if tick.is_multiple_of(MARKER_TICKS) {
-        mark(world, &holders, tick);
+        let bearers = bearers(world, players);
+        mark(world, &bearers, tick);
     }
     send(world, viewers, tick);
     if tick.is_multiple_of(TIDY_TICKS) {
@@ -438,11 +460,29 @@ fn holders(
             tick,
         );
     }
+    world.resource_mut::<Watch>().hands = holders
+        .iter()
+        .map(|holder| (holder.player, holder.map, holder.at))
+        .collect();
     if !holders.is_empty() {
         let first = tick as usize % holders.len();
         holders.rotate_left(first);
     }
     holders
+}
+
+/// Everyone who carries a map that shows players, in a hand or not.
+fn bearers(world: &World, players: &mut QueryState<Carrying, With<PlayerSession>>) -> Vec<Holder> {
+    let mut bearers = Vec::new();
+    for (player, .., at, _) in players.iter(world) {
+        let maps = carried(world, player).filter(|map| map.players);
+        bearers.extend(maps.map(|map| Holder {
+            player,
+            map,
+            at: at.0,
+        }));
+    }
+    bearers
 }
 
 /// Draw on the maps in the players' hands until enough blocks were looked at.
@@ -496,13 +536,9 @@ fn draw(world: &mut World, holders: &[Holder], tick: u64) {
 }
 
 /// Work out the marks that may differ now: on the maps that show players and are
-/// or were held, those whose frames changed, and those someone just saw.
-fn mark(world: &mut World, holders: &[Holder], tick: u64) {
-    let held: HashSet<i64> = holders
-        .iter()
-        .filter(|holder| holder.map.players)
-        .map(|holder| holder.map.id)
-        .collect();
+/// or were carried, those whose frames changed, and those someone just saw.
+fn mark(world: &mut World, bearers: &[Holder], tick: u64) {
+    let held: HashSet<i64> = bearers.iter().map(|bearer| bearer.map.id).collect();
     let moved = std::mem::take(&mut world.resource_mut::<FramedMaps>().moved);
     let stale = {
         let mut markers = world.resource_mut::<Markers>();
@@ -517,7 +553,7 @@ fn mark(world: &mut World, holders: &[Holder], tick: u64) {
             continue;
         }
         let wanted = world.resource_mut::<Maps>().want(id, tick);
-        let Some(marks) = marks(world, holders, id) else {
+        let Some(marks) = marks(world, bearers, id) else {
             if wanted == Wanted::Later {
                 world.resource_mut::<Markers>().stale.insert(id);
             }
@@ -532,9 +568,9 @@ fn mark(world: &mut World, holders: &[Holder], tick: u64) {
     }
 }
 
-/// The marks on map `id`: the players who hold one that shows players, and the
+/// The marks on map `id`: the players who carry one that shows players, and the
 /// frames such a map hangs in. `None` when the map is not in memory.
-fn marks(world: &World, holders: &[Holder], id: i64) -> Option<Vec<Marker>> {
+fn marks(world: &World, bearers: &[Holder], id: i64) -> Option<Vec<Marker>> {
     let map = world.resource::<Maps>().get(id)?;
     let destination = map.destination.as_ref();
     let mut marks: Vec<Marker> = destination
@@ -544,14 +580,12 @@ fn marks(world: &World, holders: &[Holder], id: i64) -> Option<Vec<Marker>> {
     if map.dimension != world.get_resource::<ChunkManager>()?.dimension() {
         return Some(marks);
     }
-    let on_it = holders
-        .iter()
-        .filter(|holder| holder.map.id == id && holder.map.players);
+    let on_it = bearers.iter().filter(|bearer| bearer.map.id == id);
     for holder in on_it.take(MAX_MARKERS - 1) {
         let yaw = world.get::<Rotation>(holder.player).map_or(0.0, |r| r.yaw);
         let actor = world.get::<RuntimeEntityId>(holder.player);
         let marker = actor.and_then(|actor| Marker::player(map, actor.0, holder.at, yaw));
-        // One mark for a player with the map in both hands.
+        // One mark for a player with the map more than once.
         marks.extend(marker.filter(|marker| !marks.contains(marker)));
     }
     let room = MAX_MARKERS - marks.len();

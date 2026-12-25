@@ -25,14 +25,14 @@ fn creative_only_cli_generates_static_consumer_from_artifact() {
 
     let generated = std::fs::read_to_string(output.join("creative.rs"))
         .expect("generated creative.rs should exist");
-    assert!(generated.contains("pub const SOURCE: &str = \"pmmp_bedrock_data\""));
+    assert!(generated.contains("pub const SOURCE: &str = \"bds_creative_inventory_1_26_51\""));
     assert!(generated.contains("pub static CREATIVE_INVENTORY: CreativeInventoryData"));
     assert!(generated.contains("group_name: \"itemGroup.name.arrow\""));
     assert!(generated.contains("group_icon: Some(CreativeEntryData"));
     assert!(generated.contains("name: \"minecraft:arrow\""));
     assert!(generated.contains("block_states: Some(\"CgA=\")"));
     assert!(generated.contains("damage: 6i16"));
-    assert!(generated.contains("nbt: Some(\"CgA=\")"));
+    assert!(generated.contains("user_data: Some(\"CgA=\")"));
 
     for unexpected in [
         "bds_packets.rs",
@@ -76,14 +76,14 @@ fn creative_only_cli_rejects_invalid_artifact_payloads() {
     );
 }
 
-fn write_creative_artifact(input: &Path, block_states: &str, nbt: &str) {
+fn write_creative_artifact(input: &Path, block_states: &str, user_data: &str) {
     std::fs::write(
         input.join("creative.kdl"),
         format!(
             r#"creative_tab construction source_file="creative_construction.json" {{
     group "itemGroup.name.arrow" index=0 {{
         icon "minecraft:arrow"
-        item "minecraft:arrow" meta=6 block_states="{block_states}" nbt="{nbt}"
+        item "minecraft:arrow" damage=6 block_states="{block_states}" user_data="{user_data}"
     }}
 }}
 creative_tab nature source_file="creative_nature.json" {{

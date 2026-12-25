@@ -1,9 +1,11 @@
-//! Villagers hide (`minecraft:behavior.hide`) while they are alarmed: for the
-//! goal's `duration` after a bell rang near them, and as long as raiders are in
-//! their village (`mob::raid`).
+//! Villagers hide (`minecraft:behavior.hide`) while they are alarmed: a rung bell
+//! sends them to their beds, where each stays the goal's `duration` from when it
+//! came, and a raid keeps them there until it is won (`mob::raid`). Raiders alone
+//! do not.
 //!
-//! The pack says how long and where they hide, not what makes them. That it is
-//! a bell within 32 blocks, or a raid, is the Minecraft Wiki's account.
+//! Measured on BDS 1.26.51 (`unastar-data/data/measured/technical/raid_bell.json`,
+//! `raid_normal.json`), also from 32 blocks away. Provisional: [`BELL_REACH`] as
+//! the limit.
 
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
@@ -16,7 +18,7 @@ use crate::entity::mob::state::Dead;
 /// How far a bell is heard.
 const BELL_REACH: f64 = 32.0;
 
-/// The mob hides until this tick.
+/// The mob goes to hide until this tick; one that hides already stays its time.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
 #[component(storage = "SparseSet")]
 pub struct Alarmed {

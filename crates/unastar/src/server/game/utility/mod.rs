@@ -24,7 +24,7 @@
 //! tick at most, within what a chunk may send ([`show_changes`]).
 
 mod banner;
-mod bed;
+pub(crate) mod bed;
 mod beehive;
 mod bell;
 mod bookshelf;

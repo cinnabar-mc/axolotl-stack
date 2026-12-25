@@ -283,7 +283,9 @@ is dropped.
 
 Permission levels are visitor, member, operator and custom (`client_packets/permissions.rs`), given by
 the console's `/op`, `/deop` and `/permission set`; an operator can make others visitors, members or custom
-players in the pause screen's player list, never operators. A level belongs to the XUID the login proved, in
+players in the pause screen's player list, never operators. Who has no level of its own joins as
+`server.default_player_permission_level` says, a member or a visitor (BDS's setting also takes operator; this one does
+not). A level belongs to the XUID the login proved, in
 all its sessions; without one, operator rights end when the player leaves ([decision
 0112](../../docs/decisions/0112-give-operator-rights-to-proven-accounts-only.md), every way in and what
 closes it: [privilege-audit.md](../../docs/research/privilege-audit.md)). The server refuses
@@ -1372,7 +1374,8 @@ and cancelled events produce no default chat delivery.
 
 Inventory transactions compare original slots with server state and validate
 registry IDs, maximum counts, metadata, containers, and item conservation before
-committing atomically. Creative creation requires server Creative mode. Unsupported
+committing atomically. Creative creation requires server Creative mode, and names
+only stacks of the creative inventory or copies of held ones. Unsupported
 stack-request operations return an error and resend inventory instead of reporting
 success or accepting client item grants.
 Creative acquisition retains the advertised damage, block runtime ID, and NBT;
@@ -1590,12 +1593,13 @@ enchanting offers from the player's seed
 reach 14 blocks in Creative and 8.7 otherwise from the eye to the block corner,
 hotbar matches are selected, main-inventory matches swap into the hotbar, only
 Creative creates the item, and an `item_lock` held item is never displaced. The
-picked item is the block's own item when it is in the creative content, or the
-sign item of a standing sign, and `GuiDataPickItem` names it first: a block item
+picked item is the one of the measured table (`unastar_data::block_picks`: a wall
+sign gives its sign, a crop its seeds), otherwise the block's own item when it is in the
+creative content, and `GuiDataPickItem` names it first: a block item
 by its block's measured translation key, another item by its native name key
-when the vanilla language file has it (a bed goes unnamed). Blocks whose pick
-item differs otherwise (wall signs, crops) and picks with block-entity data wait
-for a measured pick-item table and I8 block entities.
+when the vanilla language file has it (a bed goes unnamed). A pick with data
+copies a block actor's data (up to 64 KiB) with the lore `(+DATA)`, never that of a
+command or structure block.
 
 ### Containers
 
@@ -1715,7 +1719,7 @@ scenarios); "public reference" rows are not measured yet and are listed in
 | Ender pearls: cooldown, landing, fall damage, endermites | done | two BDS recordings (`server/game/item_use/thrown_tests/pearl.rs`); landing beside a wall instead of in it is ours |
 | Lingering potions and area effect clouds | done | BDS recording, tick for tick (`thrown_tests/cloud.rs`); instant effects at half strength are a public reference |
 | Wind charges: launch, burst, spared fall, doors and buttons | done | launch from the BDS throwables capture (`thrown_tests/wind.rs`); the burst's push, blocks and fall rule are public references |
-| Firework rockets: from a block, pushing a glide, star damage | done | BDS recording of the climb and of two boosts (`thrown_tests/rocket.rs`); lifetime, star sounds and damage are public references; no crafting or crossbows |
+| Firework rockets: from a block, pushing a glide, star damage | done | BDS recording of the climb and of two boosts (`thrown_tests/rocket.rs`); lifetime, star sounds and damage are public references, and so is all of a rocket a crossbow shoots from the off hand |
 | Eyes of ender: rise, drop or shatter | partial | public reference; they fly to the nearest stronghold of a Java-style Overworld, elsewhere they only rise |
 | Tridents: thrown, picked up, Impaling, Loyalty, Channeling, Riptide; saved with their chunk | done | public references (`entity/projectile/trident.rs`); damage, speed and sounds are the packs' |
 | Potions and ominous bottles: drinking (32 ticks), the effects of all 47 potion data values, instant health and damage, Bad Omen, sounds, glass bottle | done | BDS item-use capture (`server/game/item_use/drink_tests.rs`); tipped arrows give theirs for an eighth of the time |

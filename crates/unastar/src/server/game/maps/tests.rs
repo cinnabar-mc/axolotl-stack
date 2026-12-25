@@ -23,13 +23,16 @@ use super::frames::FramedMaps;
 use super::items::{shown, with_map};
 use super::record::StoredMap;
 use super::views::MapViews;
-use super::{Maps, PLAYER_COLUMNS};
-use crate::entity::components::MainInventory;
+use super::{MARKER_TICKS, Maps, PLAYER_COLUMNS};
+use crate::entity::components::{
+    HeldSlot, MainInventory, OffhandSlot, Player, PlayerSession, Position,
+};
 use crate::entity::systems::BlockSource;
 use crate::item::ItemStack;
 use crate::item::enchant::item_tag;
 use crate::server::game::capture_replay::{Replay, SESSION, decode};
-use crate::server::game::world_stack;
+use crate::server::game::test_support::tick_until_viewed;
+use crate::server::game::{GameServer, world_stack};
 use crate::world::ecs::{ChunkManager, ChunkViewers};
 
 const CAPTURE: &str = include_str!("../inventory/stations/testdata/bds-cartography.jsonl");
@@ -266,6 +269,67 @@ fn a_locator_map_marks_its_holder_and_a_plain_one_does_not() {
     assert_eq!((mark.x, mark.y), (1, 1));
     let player = subjects[0].entity_id.as_ref().map(|id| id.actor_unique_id);
     assert_eq!(player, Some(SESSION as i64));
+}
+
+/// The holder is marked on while the map is only carried, and no more once it is
+/// gone.
+#[test]
+fn a_carried_locator_map_marks_its_bearer() {
+    let marks = |h: &mut Replay, id| {
+        // Marks are worked out every few ticks.
+        for _ in 0..=MARKER_TICKS {
+            tick(h);
+        }
+        let markers = h.world().resource::<super::Markers>();
+        markers.lists.get(&id).map_or(0, |marks| marks.len())
+    };
+    let (mut h, id, _) = with_map_in_hand(true);
+    let map = slot(&mut h, 0);
+    h.put(0, ItemStack::empty());
+    h.put(20, map);
+    assert_eq!(marks(&mut h, id), 1);
+    h.put(20, ItemStack::empty());
+    assert_eq!(marks(&mut h, id), 0);
+}
+
+/// A client asks for the map it sees in somebody's hand and gets it while that
+/// player holds it in its view; one in the other's inventory it does not see.
+#[test]
+fn a_map_in_another_players_hand_is_answered() {
+    const ID: i64 = 42;
+    let mut h = Replay::new();
+    h.world()
+        .resource_mut::<Maps>()
+        .insert(ID, MapData::around(0, 0, 0, 0), 0);
+    let filled = with_map(&stack(&mut h, "minecraft:filled_map", 1), ID);
+    let viewer = h.player;
+    let world = h.world();
+    let at = *world.get::<Position>(viewer).unwrap();
+    let mut main = MainInventory::default();
+    main.0.set_item(3, filled).unwrap();
+    let (tx, _rx) = tokio::sync::mpsc::channel(1 << 12);
+    let holder = world
+        .spawn((
+            Player,
+            at,
+            main,
+            HeldSlot(0),
+            OffhandSlot::default(),
+            PlayerSession::new(77, "holder".into(), None, None, tx),
+        ))
+        .id();
+    let here = [at.0.floor().as_ivec3()];
+    tick_until_viewed(&mut h.server, viewer, &here, GameServer::tick);
+    h.drain();
+    h.tick();
+    ask(&mut h, ID, Vec::new());
+    assert_eq!(columns(&tick(&mut h)), 0, "it is not in a hand");
+
+    h.world().get_mut::<HeldSlot>(holder).unwrap().0 = 3;
+    h.tick();
+    ask(&mut h, ID, Vec::new());
+    let sent: usize = (0..4).map(|_| columns(&tick(&mut h))).sum();
+    assert_eq!(sent, SIDE);
 }
 
 /// A client may name any map and send any pixels.

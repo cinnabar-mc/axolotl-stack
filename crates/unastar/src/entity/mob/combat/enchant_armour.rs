@@ -41,6 +41,10 @@ const THROUGH_A_HELMET: f32 = 0.75;
 /// The share of the damage Breach gives back per level, out of what the
 /// armour points took (Minecraft Wiki "Breach").
 const BREACH_PER_LEVEL: f32 = 0.15;
+/// The share a level of Fire Protection takes off the time its wearer burns, and
+/// one of Blast Protection off the push of an explosion, by the highest level
+/// worn (Minecraft Wiki "Fire Protection", "Blast Protection").
+const SPARED_PER_LEVEL: f64 = 0.15;
 /// The chance per level that a piece with Thorns strikes back, the range of
 /// its damage and the durability it costs (Minecraft Wiki "Thorns").
 const THORNS_CHANCE: f32 = 0.15;
@@ -180,6 +184,30 @@ fn protection_points(stack: &ItemStack, by: Reductions) -> u32 {
         points(enchantment, per_level)
     });
     general + special
+}
+
+/// What the highest level of `enchantment` that `actor` wears leaves of a fire's
+/// time or a blast's push.
+fn left_by(world: &World, actor: Entity, enchantment: Enchantment) -> f64 {
+    let level = worn(world, actor)
+        .into_iter()
+        .flatten()
+        .map(|piece| piece.enchantment_level(enchantment))
+        .max()
+        .unwrap_or(0);
+    (1.0 - SPARED_PER_LEVEL * f64::from(level)).max(0.0)
+}
+
+/// How long a fire of `ticks` burns `actor`, which Fire Protection shortens.
+pub fn burn_time(world: &World, actor: Entity, ticks: u64) -> u64 {
+    let left = left_by(world, actor, Enchantment::FireProtection);
+    (ticks as f64 * left).round() as u64
+}
+
+/// The share of an explosion's push that moves `actor`, which Blast Protection
+/// lowers.
+pub fn blast_push(world: &World, actor: Entity) -> f64 {
+    left_by(world, actor, Enchantment::BlastProtection)
 }
 
 /// `hit` hurt `victim`, which is still alive: every worn piece with Thorns

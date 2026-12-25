@@ -491,8 +491,228 @@ pub(crate) fn can_place(
                 .is_none_or(|below| soil_holds(blocks, plant, below)),
         },
         Needs::Half { .. } => true,
-        _ => stays(blocks, pos, entry, state),
+        _ => {
+            stays(blocks, pos, entry, state)
+                && (!placed_on_floors(entry)
+                    || blocks
+                        .block_at(pos + IVec3::NEG_Y)
+                        .is_none_or(|below| is_floor(blocks, below)))
+        }
     }
+}
+
+/// Blocks a player places only on another, though they stay without one
+/// (`measured/block_clicks.json`: refused on a wall or under a block with air
+/// below).
+fn placed_on_floors(entry: &BlockEntry) -> bool {
+    entry.string_id.ends_with("_coral_block") || entry.block_id() == BlockId::CONDUIT
+}
+
+/// What a click asks of the block it fixes another to.
+struct Hold {
+    face: Face,
+    /// The measured class it takes the holders of.
+    class: &'static str,
+    /// Blocks that hold it besides, and blocks of the class that do not.
+    also: fn(&BlockEntry, u32) -> bool,
+    not: fn(&BlockEntry, u32) -> bool,
+    /// Whether one more goes onto itself.
+    itself: bool,
+}
+
+/// What a button goes on, but no kelp or seagrass.
+fn not_for_weeds(holder: &BlockEntry, _state: u32) -> bool {
+    matches!(holder.block_id(), BlockId::MAGMA | BlockId::SOUL_SAND)
+        || holder.string_id.contains("_leaves")
+}
+
+/// Where a click may put `state` of `entry`, for the kinds that ask for more than
+/// they need to stay. `attach` is the side of the cell the clicked block is on.
+///
+/// `measured/block_surroundings.json`: each kind clicked onto 52 floors, or under
+/// and beside 40 blocks. They take what holds a button, a torch or a lantern,
+/// with a few exceptions of their own.
+fn hold(entry: &BlockEntry, state: u32, attach: Face) -> Option<Hold> {
+    const NONE: fn(&BlockEntry, u32) -> bool = |_, _| false;
+    const LEAVES: fn(&BlockEntry, u32) -> bool =
+        |holder, _| holder.string_id.ends_with("_leaves") || holder.string_id.contains("_leaves_");
+    let like = |other: &'static str, face: Face| {
+        let class = match (other, face) {
+            ("torch", _) => "minecraft:torch/down",
+            ("lantern", _) => "minecraft:lantern/up",
+            (_, Face::Down) => "minecraft:stone_button/down",
+            (_, Face::Up) => "minecraft:stone_button/up",
+            _ => "minecraft:stone_button/east",
+        };
+        Hold {
+            face,
+            class,
+            also: NONE,
+            not: NONE,
+            itself: false,
+        }
+    };
+    let id = entry.string_id.as_str();
+    if entry.state_value(state, "door_hinge_bit").is_some() {
+        return Some(Hold {
+            also: |holder, _| holder.block_id() == BlockId::GRASS_PATH,
+            ..like("button", Face::Down)
+        });
+    }
+    if id.ends_with("candle") {
+        return Some(like("torch", Face::Down));
+    }
+    if entry.state_value(state, "lever_direction").is_some()
+        || entry.state_value(state, "minecraft:block_face").is_some()
+    {
+        return Some(like("button", attach));
+    }
+    if id.ends_with("_hanging_sign") {
+        return (attach != Face::Up).then(|| like("button", attach));
+    }
+    Some(match entry.block_id() {
+        BlockId::SEA_PICKLE => Hold {
+            not: |holder, _| holder.block_id() == BlockId::MAGMA,
+            ..like("button", Face::Down)
+        },
+        _ if id.ends_with("_coral") => like("button", Face::Down),
+        _ if id.ends_with("_coral_fan") => Hold {
+            not: |holder, _| holder.block_id() == BlockId::MAGMA,
+            ..like("button", Face::Down)
+        },
+        BlockId::KELP => Hold {
+            also: |holder, _| holder.block_id() == BlockId::FARMLAND,
+            not: |holder, state| not_for_weeds(holder, state) || holder.string_id.contains("glass"),
+            itself: true,
+            ..like("button", Face::Down)
+        },
+        BlockId::SEAGRASS => Hold {
+            not: not_for_weeds,
+            ..like("button", Face::Down)
+        },
+        BlockId::CACTUS_FLOWER => Hold {
+            also: |holder, _| matches!(holder.block_id(), BlockId::FARMLAND | BlockId::CACTUS),
+            ..like("torch", Face::Down)
+        },
+        BlockId::TURTLE_EGG => Hold {
+            not: |holder, _| {
+                holder.block_id() == BlockId::MAGMA || holder.string_id.ends_with("_fence")
+            },
+            ..like("torch", Face::Down)
+        },
+        BlockId::SNOW_LAYER => Hold {
+            also: |holder, state| {
+                LEAVES(holder, state)
+                    || holder.block_id() == BlockId::SNOW_LAYER
+                        && int(holder, state, "height") == Some(7)
+            },
+            not: |holder, _| holder.block_id() == BlockId::ICE,
+            ..like("button", Face::Down)
+        },
+        BlockId::BELL if attach == Face::Up => like("lantern", attach),
+        BlockId::BELL | BlockId::SHELF_MUSHROOM => like("button", attach),
+        BlockId::GLOW_LICHEN | BlockId::SCULK_VEIN | BlockId::RESIN_CLUMP => Hold {
+            also: LEAVES,
+            ..like("button", attach)
+        },
+        BlockId::VINE => Hold {
+            also: |holder, state| LEAVES(holder, state) || holder.block_id() == BlockId::FARMLAND,
+            ..like("button", attach)
+        },
+        BlockId::CAVE_VINES => Hold {
+            also: |holder, _| {
+                matches!(
+                    holder.block_id(),
+                    BlockId::CAVE_VINES_BODY_WITH_BERRIES | BlockId::CAVE_VINES_HEAD_WITH_BERRIES
+                )
+            },
+            itself: true,
+            ..like("lantern", Face::Up)
+        },
+        BlockId::PALE_HANGING_MOSS => Hold {
+            also: LEAVES,
+            itself: true,
+            ..like("button", Face::Up)
+        },
+        BlockId::WEEPING_VINES => Hold {
+            itself: true,
+            ..like("button", Face::Up)
+        },
+        BlockId::TWISTING_VINES => Hold {
+            also: |holder, state| {
+                LEAVES(holder, state)
+                    || matches!(holder.block_id(), BlockId::FARMLAND | BlockId::GRASS_PATH)
+            },
+            not: |holder, state| {
+                holder.block_id() == BlockId::HONEY_BLOCK
+                    || holder.string_id.ends_with("_stairs")
+                        && byte(holder, state, "upside_down_bit") == Some(true)
+            },
+            itself: true,
+            ..like("button", Face::Down)
+        },
+        BlockId::POINTED_DRIPSTONE | BlockId::SULFUR_SPIKE => Hold {
+            itself: true,
+            ..like(
+                "button",
+                if byte(entry, state, "hanging") == Some(true) {
+                    Face::Up
+                } else {
+                    Face::Down
+                },
+            )
+        },
+        BlockId::SCAFFOLDING => Hold {
+            also: |holder, _| holder.block_id() == BlockId::CAULDRON,
+            itself: true,
+            ..like("button", Face::Down)
+        },
+        _ => return None,
+    })
+}
+
+/// Whether a click may put `state` of `entry` at `pos`, fixed to the block on
+/// `attach`: by [`hold`] where that says so, else wherever it would stay
+/// ([`can_place`]).
+pub(crate) fn may_click(
+    blocks: &impl BlockSource,
+    pos: IVec3,
+    entry: &BlockEntry,
+    state: u32,
+    attach: Face,
+) -> bool {
+    let Some(hold) = hold(entry, state, attach) else {
+        return can_place(blocks, pos, entry, state);
+    };
+    let Some(holder) = blocks.block_at(pos + hold.face.offset()) else {
+        return true;
+    };
+    if entry.block_id() == BlockId::SCAFFOLDING {
+        // It goes up over nothing too, and falls, and out from another.
+        let free = !is_floor(blocks, holder);
+        let beside = [Face::North, Face::South, Face::West, Face::East]
+            .into_iter()
+            .filter_map(|side| blocks.block_at(pos + side.offset()))
+            .any(|block| blocks.registry().is(block, BlockId::SCAFFOLDING));
+        if free || beside {
+            return true;
+        }
+    }
+    let Some(below) = blocks.registry().get_by_runtime_id(holder) else {
+        return false;
+    };
+    if hold.itself && below.string_id == entry.string_id {
+        return true;
+    }
+    !(hold.not)(below, holder)
+        && ((hold.also)(below, holder)
+            || holds(blocks, holder, hold.face.opposite(), Some(hold.class)))
+}
+
+/// Whether `state` can be the block below one of [`placed_on_floors`]. Only
+/// stone and air are measured; taken to be anything but air and liquids.
+fn is_floor(blocks: &impl BlockSource, state: u32) -> bool {
+    !is_air(blocks, state) && blocks.registry().liquid_state(state).is_none()
 }
 
 /// What triggered a support check.
@@ -564,6 +784,7 @@ fn kept_when_placed(entry: &BlockEntry) -> bool {
             | BlockId::POWERED_REPEATER
             | BlockId::UNPOWERED_COMPARATOR
             | BlockId::POWERED_COMPARATOR
+            | BlockId::HANGING_ROOTS
     ) || id.ends_with("_pressure_plate")
 }
 

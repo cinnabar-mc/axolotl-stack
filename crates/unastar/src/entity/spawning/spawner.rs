@@ -8,6 +8,9 @@
 //! - With `MaxNearbyEntities` (6) of the kind around it, it stops. After mobs
 //!   came or there were too many, it waits `MinSpawnDelay` to `MaxSpawnDelay`
 //!   (200 to 800) ticks again; when no place was good it tries again soon.
+//! - When mobs came, BDS 1.26.51 sends the cage's `BlockEvent` 1 with 0
+//!   (`docs/research/unsent-packets-bds-1.26.51.md`); once for all of them is
+//!   ours.
 //! - `doMobSpawning` does not concern it. Peaceful has no monsters from it.
 //!
 //! The block actor holds the mob (`EntityIdentifier`) and may hold the values
@@ -21,6 +24,7 @@ use std::collections::{BTreeSet, HashMap};
 
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
+use jolyne::valentine::{BlockEventPacket, McpePacket};
 use rand::Rng;
 use unastar_data::actor_identifiers::ActorType;
 use zuri_nbt::{NBTTag, tag};
@@ -51,6 +55,8 @@ const FIRST_DELAY: i32 = 20;
 const MOST_AT_ONCE: i32 = 16;
 const MOST_NEARBY: i32 = 64;
 const FARTHEST: i32 = 16;
+/// The block event of a spawner that brought mobs.
+const BROUGHT: i32 = 1;
 
 /// The spawners in the columns players came near to.
 #[derive(Resource, Debug, Default)]
@@ -247,13 +253,15 @@ fn bring(world: &mut World, cage: &Cage, mobs: &mut Vec<(ActorType, DVec3)>) -> 
         cage.pos.as_dvec3() - around,
         cage.pos.as_dvec3() + 1.0 + around,
     );
-    let mut came = false;
+    // Whether mobs came, and whether no more are wanted.
+    let (mut came, mut enough) = (false, false);
     for _ in 0..cage.count {
         let kin = |(kind, at): &&(ActorType, DVec3)| {
             *kind == actor && at.clamp(area.min, area.max) == *at
         };
         if mobs.iter().filter(kin).count() >= cage.nearby as usize {
-            return true;
+            enough = true;
+            break;
         }
         let feet = cage.pos.as_dvec3() + near_by(world, around);
         let allowed = world.resource::<NaturalSpawnRules>().native_blocks.allows(
@@ -269,7 +277,8 @@ fn bring(world: &mut World, cage: &Cage, mobs: &mut Vec<(ActorType, DVec3)>) -> 
             Ok(mob) => mob,
             Err(error) => {
                 tracing::warn!(actor = actor.name(), %error, "a spawner's mob cannot spawn");
-                return true;
+                enough = true;
+                break;
             }
         };
         let stuck = world.get::<PhysicsBody>(mob).is_some_and(|body| {
@@ -282,5 +291,18 @@ fn bring(world: &mut World, cage: &Cage, mobs: &mut Vec<(ActorType, DVec3)>) -> 
         mobs.push((actor, feet));
         came = true;
     }
-    came
+    if came {
+        tell(world, cage.pos);
+    }
+    came || enough
+}
+
+/// Tells the clients that see the cage that it brought its mobs.
+fn tell(world: &World, cage: IVec3) {
+    let brought = McpePacket::from(BlockEventPacket {
+        block_position: block_actors::block_pos(cage),
+        event_type: BROUGHT,
+        event_value: 0,
+    });
+    block_actors::broadcast(world, cage, &brought, None);
 }

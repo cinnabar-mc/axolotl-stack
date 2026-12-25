@@ -4,6 +4,8 @@
 mod leave;
 mod loose;
 
+mod restarts;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::sync::Arc;

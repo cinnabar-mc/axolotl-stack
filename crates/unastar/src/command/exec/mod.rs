@@ -84,6 +84,7 @@ pub use recipe::{
 pub(crate) use replaceitem::play_equip_sound;
 pub use scoreboard::join_packets as scoreboard_join_packets;
 pub(crate) use setblock::box_loaded;
+pub(crate) use sound::play_sound;
 pub use stop::StopRequested;
 pub use structure::{StructureTemplate, Structures};
 pub use teleport::move_entity;

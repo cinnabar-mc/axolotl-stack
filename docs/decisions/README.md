@@ -110,6 +110,7 @@ documents and still appear in code comments and research docs; the table maps th
 | [0132](0132-the-built-exit-portal-decides-after-a-crash.md) | Let the exit portal that is built decide, when the record of the dragon fight and the chunks disagree | 2026-12-25 | proposed | |
 | [0134](0134-keep-block-breaking-as-an-old-name.md) | Keep reading `block_breaking` as an old name of two exceptions | 2026-12-25 | proposed | |
 | [0136](0136-search-for-places-on-a-thread-of-its-own.md) | Search for structures and biomes on a thread of its own | 2026-12-25 | proposed | |
+| [0138](0138-count-a-row-as-finished-only-when-it-was-checked.md) | Count a parity row as finished only when it was checked, and let a row prove that it needs no recording | 2026-12-25 | proposed | |
 | [0145](0145-show-forms-as-the-clients-json-and-check-the-answers.md) | Let plugins show forms as the client's own JSON, and check every answer against the form | 2026-12-25 | accepted | |
 | [0140](0140-search-for-sky-light-from-the-side.md) | Search for sky light from the side when it is read, and store only how low each column is lit | 2026-12-25 | proposed | |
 | [0148](0148-row-a-boat-on-the-server-from-its-drivers-keys.md) | Row a boat on the server from its driver's keys, and take the place its client reports only within a tenth of a block | 2026-12-25 | proposed | |

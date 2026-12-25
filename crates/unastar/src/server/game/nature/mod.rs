@@ -53,6 +53,14 @@ pub(crate) fn changed(world: &mut World, pos: IVec3, placed: bool) {
         Some(BlockId::SEA_PICKLE) => wake(world, pos),
         _ => {}
     }
+    for at in NEIGHBOURS.map(|offset| pos + offset) {
+        if matches!(
+            block(world, at),
+            Some(BlockId::DAYLIGHT_DETECTOR | BlockId::DAYLIGHT_DETECTOR_INVERTED)
+        ) {
+            daylight::wake(world, at);
+        }
+    }
     for at in std::iter::once(pos).chain(NEIGHBOURS.map(|offset| pos + offset)) {
         if matches!(
             block(world, at),

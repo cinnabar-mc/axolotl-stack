@@ -236,4 +236,52 @@ mod tests {
         assert_eq!(crate::storage::default_air(), rules.breath.max_air);
         assert_eq!(crate::storage::LOWEST_AIR, rules.breath.drown_at + 1);
     }
+
+    /// What the server says and does of a player outside these rules, held
+    /// against the definition: its bare hand, its speed, its name and its actor
+    /// flags.
+    #[test]
+    fn what_the_server_says_of_a_player_is_the_definitions() {
+        use crate::entity::player_life::actor_data;
+        use jolyne::valentine::actor_flags;
+
+        let definition = unastar_data::actor_definitions::get(ActorType::Player.name()).unwrap();
+        let field = |component: &str, field: &str| {
+            let body = definition.components.get(component);
+            body.unwrap_or_else(|| panic!("{component}"))[field].clone()
+        };
+        let number = |component, name| field(component, name).as_f64().unwrap() as f32;
+        assert_eq!(
+            unastar_data::melee::attack_damage(None),
+            number("minecraft:attack", "damage")
+        );
+        assert_eq!(
+            crate::server::game::attributes::WALK_SPEED,
+            number("minecraft:movement", "value")
+        );
+        assert_eq!(
+            field("minecraft:nameable", "always_show"),
+            serde_json::json!(true)
+        );
+        assert_eq!(
+            field("minecraft:nameable", "allow_name_tag_renaming"),
+            serde_json::json!(false)
+        );
+        // One flag for each component without a rule of its own.
+        let words = actor_data::first_flags();
+        for (component, flag) in [
+            ("minecraft:can_climb", actor_flags::CANCLIMB),
+            (
+                "minecraft:is_hidden_when_invisible",
+                actor_flags::HIDDEN_WHEN_INVISIBLE,
+            ),
+            ("minecraft:physics", actor_flags::PUSH_TOWARDS_CLOSEST_SPACE),
+            ("minecraft:physics", actor_flags::HAS_GRAVITY),
+            ("minecraft:physics", actor_flags::HAS_COLLISION),
+        ] {
+            assert!(definition.components.contains_key(component), "{component}");
+            let word = words[flag as usize / 64];
+            assert_ne!(word & (1 << (flag % 64)), 0, "{component}: flag {flag}");
+        }
+    }
 }
