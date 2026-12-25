@@ -4,10 +4,12 @@
 //!   adds `missing` entries for new rows to `docs/parity/<domain>.toml`,
 //!   rewrites those files in canonical form and regenerates `PARITY.md`.
 //! - `parity check` fails if a row lacks a status, a status names an unknown
-//!   row, a `done`/`verified` row has no existing test, a status file is not in
+//!   row, a `done`/`verified` row has no existing test, a `no_recording` reason
+//!   does not hold, a status file is not in
 //!   canonical form, `docs/parity/claims.toml` names unknown domains,
 //!   families or rows or has overlapping claims, or `PARITY.md` (or the
 //!   Bedrock worldgen snapshot) is stale.
+//! - `parity ungiven` lists the items a row may call `ungiven`.
 //! - `parity diff <rev>` prints, as Markdown, the rows this branch moved since
 //!   it left `<rev>`, and the ones that lost status, tests or evidence.
 //!
@@ -15,8 +17,10 @@
 
 mod catalog;
 mod check;
+mod citation;
 mod claims;
 mod diff;
+mod recording;
 mod report;
 mod sources;
 mod status;
@@ -48,6 +52,8 @@ enum Command {
     Generate,
     /// Validate status files and fail if anything is stale.
     Check,
+    /// List the items BDS gives nobody, whose rows may say `ungiven`.
+    Ungiven,
     /// List the rows changed since this branch left a revision.
     Diff {
         /// Usually the branch the pull request targets.
@@ -69,6 +75,11 @@ fn main() -> ExitCode {
     let result = match cli.command {
         Command::Generate => generate(&root),
         Command::Check => check(&root),
+        Command::Ungiven => recording::unobtainable(&root).map(|items| {
+            let mut items: Vec<String> = items.into_iter().collect();
+            items.sort_unstable();
+            items.iter().for_each(|item| println!("{item}"));
+        }),
         Command::Diff { rev } => diff::run(&root, &rev),
     };
     match result {
@@ -170,9 +181,10 @@ fn validate_all(
     claims: &[claims::Claim],
 ) -> Vec<String> {
     let mut files = check::TestFiles::default();
+    let mut ungiven = recording::Ungiven::default();
     let mut problems: Vec<String> = domains
         .iter()
-        .flat_map(|(rows, entries)| check::validate(root, rows, entries, &mut files))
+        .flat_map(|(rows, entries)| check::validate(root, rows, entries, &mut files, &mut ungiven))
         .collect();
     let rows: Vec<&DomainRows> = domains.iter().map(|(rows, _)| rows).collect();
     problems.extend(claims::validate(claims, &rows));
@@ -190,23 +202,26 @@ fn report_problems(problems: &[String]) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Done-or-verified over each domain's headline rows (see `Domain::headline`).
+/// Done-or-verified, and of these the checked ones, over each domain's
+/// headline rows (see `Domain::headline`).
 fn print_summary(domains: &[(DomainRows, StatusFile)]) {
     for (rows, entries) in domains {
         let headline = rows.domain.headline();
-        let (total, complete) = rows.rows.iter().filter(|r| headline.includes(r)).fold(
-            (0, 0),
-            |(total, complete), r| {
-                let done = entries[&r.id].status.is_complete();
-                (total + 1, complete + usize::from(done))
-            },
-        );
+        let shown: Vec<&Entry> = rows
+            .rows
+            .iter()
+            .filter(|r| headline.includes(r))
+            .map(|r| &entries[&r.id])
+            .collect();
+        let total = shown.len();
+        let complete = shown.iter().filter(|e| e.status.is_complete()).count();
+        let checked = shown.iter().filter(|e| e.is_checked()).count();
         let kind = match headline {
             catalog::Headline::TopLevel => "rows",
             catalog::Headline::SubRows => "sub-rows",
         };
         println!(
-            "{:<9} {complete:>5} / {total:>5} {kind} done or verified",
+            "{:<9} {complete:>5} / {total:>5} {kind} done or verified, {checked:>5} checked",
             rows.domain.name()
         );
     }
