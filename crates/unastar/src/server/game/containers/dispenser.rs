@@ -301,7 +301,8 @@ fn fire(world: &mut World, pos: IVec3) {
 }
 
 /// A dropper passed `stack` into the container in front. With the duplication of BDS's
-/// open, players who were looking into that bundle can go on taking from it.
+/// open, a player who was looking into that bundle can go on taking from it. One: what BDS
+/// does with two at a dropper is not measured, and no item comes oftener than it was seen to.
 fn leave_bundle(world: &mut World, shot: &Shot, stack: &ItemStack) {
     if !is_bundle(stack)
         || kind_at(world, shot.front).is_none()
@@ -310,7 +311,9 @@ fn leave_bundle(world: &mut World, shot: &Shot, stack: &ItemStack) {
         return;
     }
     for mut ids in world.query::<&mut RequestIdAssignments>().iter_mut(world) {
-        ids.bundles.leave(stack);
+        if ids.bundles.leave(stack) {
+            return;
+        }
     }
 }
 

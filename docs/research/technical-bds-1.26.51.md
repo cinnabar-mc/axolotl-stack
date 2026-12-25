@@ -245,7 +245,7 @@ crafters with a player in their window.
 
 A script that reads `getItem(0).getComponent('minecraft:inventory').container` of a container in one expression stops BDS (exit code 0xC0000409, four times of four); with the stack kept in a variable it does not.
 
-Ours: `bundle_dropper_duplication`, closed but for `protection = "vanilla"` (`inventory/bundles.rs`, `ShownBundles::leave`).
+Ours: `bundle_dropper_duplication`, closed but for `protection = "vanilla"` (`inventory/bundles.rs`, `ShownBundles::leave`). Of several players at the dropper one can go on taking, as two were not tried on BDS.
 
 ## Shears across the border (D28)
 

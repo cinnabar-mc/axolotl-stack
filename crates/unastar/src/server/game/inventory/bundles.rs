@@ -79,15 +79,16 @@ impl ShownBundles {
     }
 
     /// `bundle` goes on into another container, and if the client was looking into it, it
-    /// may still take what was inside: a duplication of BDS's.
-    pub fn leave(&mut self, bundle: &ItemStack) {
+    /// may still take what was inside: a duplication of BDS's. Whether it was.
+    pub fn leave(&mut self, bundle: &ItemStack) -> bool {
         if bundle.net_id == 0 || self.inside(bundle).is_none() {
-            return;
+            return false;
         }
         if self.left.len() == MAX_LEFT {
             self.left.remove(0);
         }
         self.left.push(bundle.clone());
+        true
     }
 
     pub(super) fn take_left(&mut self) -> Vec<ItemStack> {
