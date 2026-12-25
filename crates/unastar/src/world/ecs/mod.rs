@@ -14,6 +14,8 @@
 //!   to players within their send windows (see `streaming`)
 //! - `send_spawn_status` - Sends a joining player's `PlayStatus(PlayerSpawn)` after its first
 //!   view and chunks (jolyne's streamed spawn, BDS order), never waiting for generation
+//! - `update_ticking_areas` - Keeps the chunks of the world's ticking areas loaded and
+//!   ticking without a player
 //! - `schedule_chunk_unloads` - Marks chunks with no viewers for unload
 //! - `process_chunk_unloads` - Saves chunks with their mobs, then despawns both
 //!
@@ -42,13 +44,14 @@ pub mod systems;
 pub use blob_cache::{Blob, BlobCache};
 pub use components::{
     ChunkActorStore, ChunkData, ChunkFlags, ChunkPendingUnload, ChunkPosition, ChunkState,
-    ChunkStateFlags, ChunkTickingState, ChunkViewers, PendingActorRestore,
+    ChunkStateFlags, ChunkTickingState, ChunkViewers, PendingActorRestore, SaveInFlight,
 };
 pub use events::{BlockBroadcastEvent, BlockChanged, PlayerDespawnedEvent, PlayerSpawnedEvent};
 pub use loader::ChunkLoader;
 pub use manager::{ChunkManager, ChunkManagerWorldExt, restore_held_columns};
 pub use streaming::{ChunkNetCache, ColumnLoads, EncodedColumn, SendWindow, StreamStats};
 pub use systems::{
-    AwaitingSpawnStatus, ChunkLoadConfig, ColumnRequest, LastPublisherState, on_block_changed,
-    register_chunk_systems, request_column, world_to_chunk_coords, world_to_local_coords,
+    AwaitingSpawnStatus, ChunkLoadConfig, ColumnRequest, LastPublisherState, UnloadWritesPaused,
+    on_block_changed, register_chunk_systems, request_column, world_to_chunk_coords,
+    world_to_local_coords,
 };

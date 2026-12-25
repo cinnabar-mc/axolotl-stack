@@ -12,12 +12,15 @@ use jolyne::valentine::{InventoryTransactionPacket, McpePacketData};
 use super::*;
 use crate::entity::PLAYER_EYE_HEIGHT;
 use crate::entity::components::{ItemEntityStack, MainInventory};
-use crate::entity::mob::persistence::{RestoreError, restore_mob, snapshot_chunks, unload_mob};
+use crate::entity::mob::persistence::{
+    RestoreError, Unsaved, restore_mob, snapshot_chunks, unload_mob, unsaved_chunks,
+};
 use crate::item::ItemStack;
 use crate::server::game::blocks::write_block;
 use crate::server::game::capture_replay::{FEET, Replay};
 use crate::server::game::explosion::{Blast, explode};
 use crate::server::game::item_use::{ItemUseQueue, UseRequest};
+use crate::world::ecs::{ChunkManager, ChunkStateFlags};
 
 /// The wall's block the player clicks, and its west face.
 const CLICKED: IVec3 = IVec3::new(3, -59, 0);
@@ -365,6 +368,7 @@ fn a_painting_survives_a_reload() {
         .resource::<ChunkManager>()
         .get_by_coords(0, 0)
         .unwrap();
+    // Nothing but the painting changes in the chunk since it was saved.
     world
         .get_mut::<ChunkStateFlags>(chunk)
         .unwrap()
@@ -373,8 +377,8 @@ fn a_painting_survives_a_reload() {
     let (entity, painting, _) = the_painting(&mut h);
     let world = h.world();
     assert!(
-        world.get::<ChunkStateFlags>(chunk).unwrap().is_dirty(),
-        "its chunk is written"
+        unsaved_chunks(world).contains(&(chunk, Unsaved::Edited)),
+        "its chunk is written with the player that used the item up"
     );
     let snapshot = snapshot_chunks(world, &[chunk], false).remove(0);
     assert_eq!(snapshot.mobs, [entity]);

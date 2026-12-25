@@ -11,8 +11,8 @@ supersedes:
 
 A lodestone compass names its lodestone by a number, and the client asks the server where the lodestone
 with that number is. BDS counts the numbers up and keeps the list, with the last number, in the world's
-own records. unastar's world records are being reworked with the autosave, so the list cannot be
-kept there yet. How are lodestones numbered until then?
+own records. unastar's world records were being reworked for the autosave (#145) while lodestones were
+built, so the list is not kept there yet. How are lodestones numbered until it is?
 
 ## Decision Drivers
 

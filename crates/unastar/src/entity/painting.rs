@@ -33,7 +33,7 @@ use jolyne::valentine::{AddPaintingPacket, McpePacket, RemoveActorPacket};
 use rand::seq::SliceRandom;
 use unastar_data::game_rules::GameRuleValue;
 use unastar_data::paintings::{self, Motif};
-use zuri_nbt::{NBTTag, encoding::LittleEndian, tag};
+use zuri_nbt::{NBTTag, tag};
 
 use crate::ecs::TickCounter;
 use crate::entity::components::{
@@ -42,16 +42,17 @@ use crate::entity::components::{
 use crate::entity::item_drop::{EntityRandom, next_actor_id, spawn_item_drop};
 use crate::entity::mob::constants::MELEE_REACH;
 use crate::entity::mob::net::sound::level_event;
-use crate::entity::mob::persistence::MobUniqueId;
+use crate::entity::mob::persistence::{Exchanged, MobUniqueId};
 use crate::entity::player_life::pvp::CREATIVE_REACH;
 use crate::entity::send_range::{Candidates, ViewerChanges};
 use crate::entity::systems::BlockSource;
+use crate::item::nbt::write_sorted;
 use crate::registry::block::BlockId;
 use crate::registry::collision::{Aabb, block_collision_aabbs};
 use crate::server::game::client_packets::permissions::{Ability, may};
 use crate::server::game::placement::{Horizontal, horizontal_of_face};
 use crate::server::game::world_stack;
-use crate::world::ecs::{BlockChanged, ChunkManager, ChunkStateFlags, world_to_chunk_coords};
+use crate::world::ecs::BlockChanged;
 use crate::world::rules::GameRules;
 
 /// The actor's identifier, and its item's.
@@ -326,8 +327,9 @@ pub(crate) fn hang(world: &mut World, clicked: IVec3, face: u8) -> bool {
         return false;
     };
     let spot = Spot::around(cell, facing, (motif.width, motif.height));
-    spawn(world, Painting { motif, spot });
-    save_chunk(world, spot);
+    let painting = spawn(world, Painting { motif, spot });
+    // It is saved in the tick its item was used up.
+    world.entity_mut(painting).insert(Exchanged);
     level_event(world, spot.centre(), LEVEL_EVENT_HUNG, 0);
     true
 }
@@ -343,20 +345,6 @@ fn spawn(world: &mut World, painting: Painting) -> Entity {
             ActorViewers::default(),
         ))
         .id()
-}
-
-/// Have the chunk that `spot`'s painting is saved with written again: no
-/// block of it changed.
-fn save_chunk(world: &mut World, spot: Spot) {
-    let centre = spot.centre().floor().as_ivec3();
-    let (x, z) = world_to_chunk_coords(centre.x, centre.z);
-    if let Some(chunk) = world
-        .get_resource::<ChunkManager>()
-        .and_then(|chunks| chunks.get_by_coords(x, z))
-        && let Some(mut flags) = world.get_mut::<ChunkStateFlags>(chunk)
-    {
-        flags.mark_dirty();
-    }
 }
 
 /// Whether actors that are no mobs drop items: the `doEntityDrops` game rule.
@@ -375,7 +363,6 @@ pub(crate) fn take_down(world: &mut World, painting: Entity, drops: bool) {
         return;
     };
     world.despawn(painting);
-    save_chunk(world, spot);
     let centre = spot.centre();
     level_event(world, centre, LEVEL_EVENT_TAKEN_DOWN, 0);
     if drops
@@ -597,9 +584,9 @@ pub(in crate::entity) fn encode(world: &World, painting: Entity, unique_id: i64)
         .with_string("Motif", motif.name.as_str())
         .build();
     let mut out = Vec::new();
-    NBTTag::Compound(fields)
-        .write(&mut out, LittleEndian)
-        .expect("actor NBT lists are homogeneous and write into a Vec");
+    // Sorted, so that a painting is the same bytes at every save.
+    write_sorted(&mut out, &fields)
+        .expect("actor NBT lists are homogeneous and its strings are short");
     out
 }
 

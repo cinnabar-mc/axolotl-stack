@@ -270,6 +270,10 @@ void leveldb_compact_range(leveldb_t* db, const char* start_key,
       (limit_key ? (b = Slice(limit_key, limit_key_len), &b) : nullptr));
 }
 
+void leveldb_suspend_compaction(leveldb_t* db) { db->rep->SuspendCompaction(); }
+
+void leveldb_resume_compaction(leveldb_t* db) { db->rep->ResumeCompaction(); }
+
 void leveldb_destroy_db(const leveldb_options_t* options, const char* name,
                         char** errptr) {
   SaveError(errptr, DestroyDB(name, options->rep));
