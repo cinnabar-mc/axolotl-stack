@@ -12,15 +12,15 @@ Each domain's first line is its headline: the rows its family table, gap list an
 
 | Domain | Rows | Missing | Partial | Done | Verified | N/A | Done+verified |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| [Entities](#entities): actor rows (summon and replication) | 137 | 94 | 2 | 3 | 34 | 4 | 27.8% |
-| Entities: behaviour sub-rows (components, spawn rules) | 4082 | 850 | 2354 | 663 | 169 | 46 | 20.6% |
+| [Entities](#entities): actor rows (summon and replication) | 137 | 93 | 2 | 3 | 35 | 4 | 28.6% |
+| Entities: behaviour sub-rows (components, spawn rules) | 4082 | 775 | 2388 | 703 | 170 | 46 | 21.6% |
 | [Blocks](#blocks) | 1477 | 0 | 296 | 579 | 435 | 167 | 77.4% |
 | [Items](#items): behaviour sub-rows (food, durability, placement, ...) | 2347 | 69 | 244 | 1072 | 787 | 175 | 85.6% |
 | Items: registered (exists in the registry, no behaviour) | 2076 | 0 | 0 | 2076 | 0 | 0 | 100.0% |
 | [Commands](#commands) | 82 | 1 | 36 | 3 | 41 | 1 | 54.3% |
 | [Protocol](#protocol) | 231 | 89 | 39 | 44 | 43 | 16 | 40.5% |
 | [World generation](#world-generation) | 1275 | 87 | 406 | 666 | 9 | 107 | 57.8% |
-| [Gameplay systems](#gameplay-systems) | 72 | 17 | 48 | 6 | 1 | 0 | 9.7% |
+| [Gameplay systems](#gameplay-systems) | 72 | 16 | 49 | 6 | 1 | 0 | 9.7% |
 
 ## Where to help
 
@@ -30,15 +30,15 @@ Open rows are missing or partial headline rows (the first summary line of each d
 
 Add a `[[claim]]` to [claims.toml](claims.toml) in your first pull request for the area: `area`, `owner` (your `@github-handle`), `since` (the date), `domain`, and the `families`, `ids` or id `prefixes` you are taking, and `change` (the OpenSpec change doing the work, if any); remove it when you stop or when the change is archived. `parity check` rejects unknown families or ids and claims that overlap, so talk to the owner of a claimed area before working inside it. The rest of the workflow is in [CONTRIBUTING.md](../../CONTRIBUTING.md).
 
-**Entities**: 58 open rows free, 38 claimed.
+**Entities**: 57 open rows free, 38 claimed.
 
 | Free family | Open | Missing | Partial |
 |---|---:|---:|---:|
 | passive (part claimed) | 19 | 19 | 0 |
 | object | 16 | 15 | 1 |
 | projectile | 13 | 12 | 1 |
-| built_in | 4 | 4 | 0 |
 | village | 4 | 4 | 0 |
+| built_in | 3 | 3 | 0 |
 | boss | 2 | 2 | 0 |
 
 | Claimed area | Claimed by | Since | Open |
@@ -99,7 +99,7 @@ Nothing in this domain is claimed.
 | Free family | Open | Missing | Partial |
 |---|---:|---:|---:|
 | player (part claimed) | 13 | 3 | 10 |
-| mobs | 10 | 8 | 2 |
+| mobs | 10 | 7 | 3 |
 | world (part claimed) | 10 | 3 | 7 |
 | interface | 6 | 0 | 6 |
 | crafting (part claimed) | 4 | 1 | 3 |
@@ -123,7 +123,7 @@ One row per vanilla actor (`minecraft:cow`): it can be spawned/summoned and is r
 |---|---:|---:|---:|---:|---:|---:|---:|
 | aquatic | 8 | 8 | 0 | 0 | 0 | 0 | 0.0% |
 | boss | 2 | 2 | 0 | 0 | 0 | 0 | 0.0% |
-| built_in | 9 | 4 | 0 | 0 | 2 | 3 | 33.3% |
+| built_in | 9 | 3 | 0 | 0 | 3 | 3 | 50.0% |
 | hostile | 38 | 17 | 0 | 0 | 21 | 0 | 55.3% |
 | object | 18 | 15 | 1 | 0 | 1 | 1 | 5.9% |
 | passive | 39 | 32 | 0 | 0 | 7 | 0 | 17.9% |
@@ -136,7 +136,6 @@ Sub-rows by facet, most incomplete first (30 of 371):
 | Facet | Rows | Missing | Partial | Done | Verified | N/A | Done+verified |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | pushable_by_block | 117 | 2 | 93 | 21 | 1 | 0 | 18.8% |
-| nameable | 93 | 0 | 93 | 0 | 0 | 0 | 0.0% |
 | physics | 125 | 0 | 89 | 26 | 9 | 1 | 28.2% |
 | type_family | 124 | 1 | 87 | 35 | 0 | 1 | 28.5% |
 | collision_box | 124 | 0 | 87 | 21 | 15 | 1 | 29.3% |
@@ -144,6 +143,7 @@ Sub-rows by facet, most incomplete first (30 of 371):
 | breathable | 84 | 1 | 83 | 0 | 0 | 0 | 0.0% |
 | conditional_bandwidth_optimization | 116 | 83 | 0 | 26 | 6 | 1 | 27.8% |
 | health | 94 | 1 | 69 | 12 | 11 | 1 | 24.7% |
+| nameable | 93 | 0 | 66 | 26 | 1 | 0 | 29.0% |
 | is_hidden_when_invisible | 92 | 1 | 64 | 0 | 27 | 0 | 29.3% |
 | movement | 92 | 0 | 65 | 11 | 16 | 0 | 29.3% |
 | hurt_on_condition | 87 | 0 | 63 | 23 | 0 | 1 | 26.7% |
@@ -157,12 +157,12 @@ Sub-rows by facet, most incomplete first (30 of 371):
 | navigation.walk | 66 | 0 | 47 | 18 | 1 | 0 | 28.8% |
 | movement.basic | 65 | 0 | 46 | 18 | 1 | 0 | 29.2% |
 | behavior.random_stroll | 64 | 0 | 45 | 19 | 0 | 0 | 29.7% |
-| leashable | 43 | 38 | 5 | 0 | 0 | 0 | 0.0% |
-| leashable_to | 42 | 37 | 5 | 0 | 0 | 0 | 0.0% |
 | behavior.float | 49 | 0 | 40 | 9 | 0 | 0 | 18.4% |
 | behavior.random_look_around | 55 | 0 | 37 | 18 | 0 | 0 | 32.7% |
+| leashable | 43 | 0 | 36 | 7 | 0 | 0 | 16.3% |
 | rideable | 36 | 26 | 10 | 0 | 0 | 0 | 0.0% |
 | damage_sensor | 39 | 0 | 35 | 3 | 1 | 0 | 10.3% |
+| leashable_to | 42 | 0 | 35 | 7 | 0 | 0 | 16.7% |
 | scale | 47 | 0 | 34 | 8 | 5 | 0 | 27.7% |
 | is_baby | 44 | 0 | 32 | 11 | 1 | 0 | 27.3% |
 
@@ -180,7 +180,7 @@ Top-level rows only; sub-row gaps are in the status file and rolled up by facet 
 
 **built_in**
 
-- missing: `minecraft:elder_guardian_ghost`, `minecraft:evocation_fang`, `minecraft:leash_knot`, `minecraft:painting`
+- missing: `minecraft:elder_guardian_ghost`, `minecraft:evocation_fang`, `minecraft:painting`
 
 **hostile**
 
@@ -210,6 +210,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 
 - a block overhead keeps the rain off a mob: `minecraft:enderman/hurt_on_condition`
 - a creeper's damage falls off from its middle, as TNT's does; only where it explodes was captured: `minecraft:creeper/explode`
+- a player ties the mobs it leads to this one by sneaking and using it, as in Java Edition 1.21: `minecraft:zoglin/leashable_to`, `minecraft:chicken/leashable_to`, `minecraft:cow/leashable_to`, `minecraft:mooshroom/leashable_to`, `minecraft:pig/leashable_to`, `minecraft:polar_bear/leashable_to`, `minecraft:sheep/leashable_to`
 - a player's eye counts at its standing height in every pose, so a zombie does not see, and does not hit, one that crawls or swims right under a ceiling: `minecraft:zombie/behavior.melee_box_attack`
 - an enderman tries 64 places to dodge a projectile (BDS: at least about 5): `minecraft:enderman/teleport`
 - every projectile is dodged like an arrow: `minecraft:enderman/teleport`
@@ -222,6 +223,8 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - sky light alone decides whether daylight makes an enderman teleport: `minecraft:enderman/teleport`
 - the ambient.in.water name is chosen by the is_underwater rule (the breathing point below the water's surface); when BDS chooses it is not measured: `minecraft:drowned/ambient_sound_interval`
 - the jitter of a teleport toward a far target, and its fallback to a random attempt: `minecraft:enderman/teleport`
+- the lead breaks past 12 blocks, the published default; the distances are measured feet to feet: `minecraft:zoglin/leashable`, `minecraft:chicken/leashable`, `minecraft:cow/leashable`, `minecraft:mooshroom/leashable`, `minecraft:pig/leashable`, `minecraft:polar_bear/leashable`, `minecraft:sheep/leashable`
+- the pull past 7 blocks and how the walk to the holder ranks and ends are ours (mobs.leads): `minecraft:zoglin/leashable`, `minecraft:chicken/leashable`, `minecraft:cow/leashable`, `minecraft:mooshroom/leashable`, `minecraft:pig/leashable`, `minecraft:polar_bear/leashable`, `minecraft:sheep/leashable`
 
 ## Blocks
 
@@ -751,7 +754,7 @@ Cross-cutting gameplay systems with no data source to enumerate them from; this 
 |---|---:|---:|---:|---:|---:|---:|---:|
 | crafting | 12 | 2 | 7 | 2 | 1 | 0 | 25.0% |
 | interface | 6 | 0 | 6 | 0 | 0 | 0 | 0.0% |
-| mobs | 10 | 8 | 2 | 0 | 0 | 0 | 0.0% |
+| mobs | 10 | 7 | 3 | 0 | 0 | 0 | 0.0% |
 | performance | 2 | 0 | 2 | 0 | 0 | 0 | 0.0% |
 | platform | 6 | 0 | 3 | 3 | 0 | 0 | 50.0% |
 | player | 17 | 3 | 13 | 1 | 0 | 0 | 5.9% |
@@ -780,9 +783,10 @@ Cross-cutting gameplay systems with no data source to enumerate them from; this 
 
 **mobs**
 
+- `mobs.leads`: the quad_dampened spring pulls like the dampened one and rotation_adjustment is not applied; only walking mobs go after their holder, fliers and swimmers are just pulled; a leashed mob does not leave a vehicle at the hard distance (no riding); no sound or interaction event for a lead taken off or cut
 - `mobs.natural_spawning`: caps, herds, brightness and despawning work for implemented mobs; rules with delay_filter, mob_event_filter, player_in_village_filter, spawn_event, is_experimental or non-tag biome filters never spawn; no weather (adjust_for_weather); block identities resolved by name string; sky light does not spread sideways, so covered ground with open sides is dark by day and monsters spawn there
 - `mobs.pathfinding`: ground navigation with diagonals, doors, jumps and drops; a target standing in the cell of a door is not pathed to, so not attacked (BDS's zombie walks up to it, bds-1.26.51-melee-door.json); no swimming, flying, hovering or climbing navigation; block identities resolved by name string
-- missing: `mobs.end_fight`, `mobs.game_events`, `mobs.leads`, `mobs.patrols_and_phantoms`, `mobs.raids`, `mobs.riding`, `mobs.villages`, `mobs.wither_summoning`
+- missing: `mobs.end_fight`, `mobs.game_events`, `mobs.patrols_and_phantoms`, `mobs.raids`, `mobs.riding`, `mobs.villages`, `mobs.wither_summoning`
 
 **performance**
 
@@ -823,11 +827,15 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a block that is blown up, pops off or is destroyed by a command drops no experience: `player.experience`
 - a bubble column's limits of 0.7 up, 1.8 up in its top block and 0.9 down in its top block: never reached in a BDS run (only the 0.3 down is), so past the speeds the runs show the copy follows its client between a limit just above them and none at all, or 1.8 up: `player.movement`
 - a chunk that is not loaded gives no light: light that came from it or through it goes when it unloads: `world.lighting`
+- a click with anything in hand ties the led mobs to a fence, unless the player sneaks with an item: `mobs.leads`
 - a craft doLimitedCrafting refuses answers status 3 (action request not allowed); BDS's status is not measured: `crafting.recipe_book`
 - a current next to a cell without water that would not stop a body follows the water under that cell: no BDS run shows it for a player, and it is judged: `player.movement`
+- a dead or spectating holder, or one that leaves the game, drops the lead: `mobs.leads`
+- a lead breaks past 12 blocks, pulls past 7 and is slack inside 4 without a preset: published defaults, only the 4 is measured (BDS walks a cow tied at 4.48 blocks): `mobs.leads`
 - a monster needs a brightness below 8 and no block light at its feet (confirmed on the 26.30 game build, not re-checked on 1.26.51): `mobs.natural_spawning`
 - a recipe taken with /recipe returns when the main inventory gets more of its item, not while the item is only held or moves between the slots, the cursor, the crafting grid, the armour and the off hand; the chest recipe also returns when a tenth slot fills again or any item arrives while ten are full: `crafting.recipe_book`
 - a sleeping player is hit as the 0.2-block box its viewers are sent, lying on the mattress: `world.explosions`
+- a stretched lead sends LeashDestroyed with data 1 and plays lead.break at the holder (seen in a BDS run whose recording is not committed): `mobs.leads`
 - a swimmer holding the jump key steers and rises 0.04 more: no BDS run has one, so the copy follows its client with or without the steering: `player.movement`
 - an anvil wears at 5 of 33 uses, the count in the captures: `crafting.anvil`
 - an emitter that lets no light in (glowstone, lava) is as bright inside as it emits: `world.lighting`
@@ -842,19 +850,27 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - combining adds 5 % durability, as in the captured crafting-grid repair: `crafting.grindstone`
 - combining two items adds 5 % durability, as in the captured crafting-grid repair; the anvil captures repair to full either way: `crafting.anvil`
 - crops grow at a light of 9 at their block and grass spreads at 9 above it, both counting the undarkened sky (BDS's fields were measured under the open sky only): `world.random_ticks`
+- distances are measured from the feet of the holder to the feet of the mob: `mobs.leads`
 - doLimitedCrafting also refuses locked stonecutter and cartography table recipes; smithing recipes have no unlock condition: `crafting.recipe_book`
 - doLimitedCrafting applies in every game mode, and recipes without an unlock condition stay craftable under it: `crafting.recipe_book`
 - experience is half the removed enchantments' lowest enchanting costs plus a draw below that half; two captured grinds of Sharpness III paid 16 and 18: `crafting.grindstone`
 - in creative an enchant needs neither levels nor lapis, and lapis a request pays anyway is taken: `crafting.enchanting`
+- interacting with a mob one leads takes the lead off and drops it, but not in creative mode: `mobs.leads`
 - items that arrive while recipesUnlock is off unlock nothing when it is turned on; at the next join everything held counts as arriving: `crafting.recipe_book`
 - light entering a cell loses the cell's dampening, at least 1: `world.lighting`
 - names over the 30 characters of the vanilla text box are refused: `crafting.anvil`
 - only the iron pickaxe is captured being repaired by its tier's material; the other tools and armour of a tier follow their spear: `crafting.anvil`
 - recipes of several items that arrive in one tick are sorted together in the /recipe syntax order; only lists from one item are captured: `crafting.recipe_book`
+- shears cut every lead to and from a mob for one wear: `mobs.leads`
+- sneaking and using a mob ties the led mobs to it: `mobs.leads`
 - survival work costing 40 levels or more is refused: BDS did work costing 35, where it stops is not captured: `crafting.anvil`
 - the boat and raft recipes (their data names only being in water) unlock when the player gets into water, that is when a block its 0.6 x 1.8 box touches holds water, listed before the recipes of that tick's items; one taken with /recipe returns with the next time in; no capture has a player unlock them: `crafting.recipe_book`
 - the payment slot takes only lapis lazuli: `crafting.enchanting`
+- the pull: 0.8 (0.2 upwards) per block past the hard distance, 0.3 of it unless the mob moves away, plus 0.11 of the speed difference, at most 5 blocks of stretch; the bouncy spring 0.4 times the squared direction: Java Edition 1.21: `mobs.leads`
 - the slots take only items that wear or carry enchantments: `crafting.grindstone`
+- the walk to the holder ranks after priority 1 (panic), searches a path every 10 ticks and ends 2 blocks from the holder: `mobs.leads`
+- using a lead reaches as far as a melee hit, 6 blocks from the eye to the box: `mobs.leads`
+- using or hitting a knot without leading a mob breaks it; a knot whose last mob is gone stays: `mobs.leads`
 - with doTileDrops off a block drops no items either when it pops, is washed away, is broken by an explosion or by a mob, or is snow dug with a shovel (BDS: only a survival player's breaks and the destroy mode of /setblock and /fill are measured): `world.game_rules`
 - with doTileDrops off a container that is mined, destroyed, popped or exploded still drops what it holds (BDS: only a chest replaced by /setblock or /fill with air is measured, and nothing falls out of it): `world.game_rules`
 - with doTileDrops off a falling block that cannot land still drops as an item: `world.game_rules`

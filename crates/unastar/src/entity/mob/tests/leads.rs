@@ -655,6 +655,22 @@ fn a_lead_comes_off_by_hand_by_shears_and_when_an_end_of_it_goes() {
 }
 
 #[test]
+fn a_leashed_mooshroom_that_turns_into_a_cow_leaves_its_lead() {
+    let (mut h, _) = pasture();
+    let mooshroom = adult(&mut h, "minecraft:mooshroom", DVec3::new(2.5, -60.0, -1.5));
+    interact(&mut h, mooshroom);
+    let player = h.player;
+    assert_eq!(holder(&mut h, mooshroom), Some(player));
+    let event = crate::entity::mob::components::SelfEvent("become_cow".into());
+    crate::entity::mob::interaction::fire_self_event(h.world(), mooshroom, &event, None);
+    for _ in 0..5 {
+        h.tick();
+    }
+    assert!(h.world().get_entity(mooshroom).is_err(), "it is a cow now");
+    assert_eq!(dropped_leads(&mut h).len(), 1);
+}
+
+#[test]
 fn creative_players_neither_use_up_nor_get_leads_and_tags() {
     let (mut h, cow) = pasture();
     let player = h.player;
@@ -898,11 +914,11 @@ fn a_lead_waits_for_an_unloaded_knot_and_breaks_when_it_is_gone() {
     let post = knot::tie(h.world(), FENCE);
     assert!(leash::attach(h.world(), cow, post));
     // The knot's chunk unloads: its actors go and it is no longer listed.
-    let manager = h
+    let chunk = h
         .world()
         .resource_mut::<ChunkManager>()
-        .remove_by_coords(-1, 0);
-    let chunk = manager.unwrap();
+        .remove_by_coords(-1, 0)
+        .unwrap();
     h.world().despawn(post);
     h.world().run_system_once(tick_leashes).unwrap();
     let (_, lead) = tied_cow(&mut h).expect("the lead waits");

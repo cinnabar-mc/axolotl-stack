@@ -1328,6 +1328,18 @@ The loopback test `tests/item_use_loopback.rs` eats an apple, mines stone
 with an iron pickaxe and shoots a cow with a bow through a real client
 (take the native lock to run it).
 
+### Leads and name tags
+
+A lead on a mob with `minecraft:leashable` ties it to the player; a click on a fence ties every mob the
+player leads to the fence's leash knot, and sneaking and using a mob with `minecraft:leashable_to` ties them
+to that mob. Past the soft distance the mob walks to its holder, past the hard distance the lead pulls it,
+past the maximum it breaks and drops. Leads and knots are saved; a lead whose holder is in an unloaded chunk
+waits for it (`src/entity/mob/leash/`, `src/entity/mob/ai/leash.rs`). A name tag renamed in an anvil names a
+mob as its `minecraft:nameable` allows; the name is saved and the mob no longer despawns
+(`src/entity/mob/interaction/naming.rs`). The packets are replayed against a BDS 1.26.51 recording
+(`src/entity/mob/tests/leads.rs`); unmeasured rules are listed under `mobs.leads` in
+[docs/parity/systems.toml](../../docs/parity/systems.toml).
+
 ### Player-versus-player
 
 `entity/player_life/pvp.rs` is one player's melee hit on another, handled
