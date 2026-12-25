@@ -1,6 +1,6 @@
 """Tables of the census of the mobs (docs/research/verification-backlog.md, M2) that need more than the script pack's own rows.
 
-    python tools/bds-sweep/census_tables.py cadence | records | drawn | touches | hands | despawns
+    python tools/bds-sweep/census_tables.py cadence | records | drawn | touches | hands | despawns | biomes
 
 `cadence` reads the packets of the last two `cadence` runs, `records` and `drawn` the saved actors of the last two `records` runs (labels
 `records` and `records_many`; `technical/scenarios/records.py`). Each writes one file of `crates/unastar-data/data/measured/mobs/`.
@@ -411,5 +411,27 @@ def despawns() -> None:
            'every kind with `minecraft:despawn` (those that leave a pen far off only), spawned by a script in glass pens around a still creative player: by ring of distance in blocks, the tick each was gone, null for one still there after 2,600')
 
 
+def biomes() -> None:
+    """What comes by itself in each biome, by day and by night (M5)."""
+    sources, table = [], defaultdict(lambda: defaultdict(list))
+    for first in (0, 9, 18, 26):
+        source = runs(f'biomes_{first}', 1)[0]
+        sources.append(source)
+        batches: dict[tuple, int] = Counter()
+        for tick, what, away in json.loads(source.read_text(encoding='utf-8'))['biomes']['rows']:
+            biome, time, kind, on, cause = what.split(', ')
+            # Riders and what splits or is laid are no spawns of their own.
+            if cause == 'Spawned' and biome != '?':
+                batches[f'{biome}, {on}, {time}', kind, tick] += len(away)
+        for (where, kind, _), many in batches.items():
+            table[where][kind].append(many)
+    out = {where: {kind: sorted(groups, reverse=True) for kind, groups in sorted(kinds.items())} for where, kinds in table.items() if sum(map(len, kinds.values())) >= 8}
+    text = '{\n' + lines('places', out) + '\n}\n'
+    commit('mob_biomes', 'mobs/biomes.json', text, len(out), sources,
+           'a still creative player on a floor of 113 x 113 blocks at y 150 over the place /locate names, 900 ticks at midnight and 900 at noon; everything that came by itself on the floor, by the biome it '
+           'stood in, the block under it and the time: how many of a kind in each tick any came; taken away at once')
+    print(len(out), 'places,', sum(len(groups) for kinds in out.values() for groups in kinds.values()), 'groups')
+
+
 if __name__ == '__main__':
-    {'touches': touches, 'hands': hands, 'despawns': despawns, 'cadence': cadence, 'records': records, 'drawn': drawn}[sys.argv[1]]()
+    {'touches': touches, 'hands': hands, 'despawns': despawns, 'biomes': biomes, 'cadence': cadence, 'records': records, 'drawn': drawn}[sys.argv[1]]()

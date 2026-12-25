@@ -9,7 +9,9 @@ export const options = { players: [P], stand: [[0.5, -44, 0.5]], settle: 100, ti
 const HALF = 56;
 // A client leaves when a whole floor comes in one tick: 56 strips, one a tick.
 const STRIPS = 56;
-const START = 200;
+const START = 320;
+// The chunks at the edge come after the player.
+const WAIT = 120;
 const strip = (c, block, y, n) => c.fill([-HALF, y, -HALF + 2 * n], [HALF, y, -HALF + 2 * n + 1], block);
 const spawned = [];
 world.afterEvents.entitySpawn.subscribe(({ entity, cause }) => spawned.push([entity, cause]));
@@ -24,9 +26,11 @@ export const scenarios = {
     at: { [START - 2]: (c) => c.dimension.getEntities({ excludeTypes: ['minecraft:player'] }).forEach((e) => e.remove()), [START - 1]: () => (spawned.length = 0) },
     each(c, t) {
       // Nothing may spawn on the flat world's own grass in the dark below.
-      if (t < STRIPS) strip(c, 'glass', -16, t);
-      else if (t < 2 * STRIPS) strip(c, shared.block, 0, t - STRIPS);
-      else if (t < 3 * STRIPS && shared.roof) strip(c, 'stone', 5, t - 2 * STRIPS);
+      const n = t - WAIT;
+      if (n < 0) return;
+      if (n < STRIPS) strip(c, 'glass', -16, n);
+      else if (n < 2 * STRIPS) strip(c, shared.block, 0, n - STRIPS);
+      else if (n < 3 * STRIPS && shared.roof) strip(c, 'stone', 5, n - 2 * STRIPS);
       // The player fell to the ground before there was a floor.
       if (t === START - 20) c.run(`tp ${P} 0.5 -44 0.5`, false);
       if (t < START) return;

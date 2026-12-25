@@ -28,7 +28,6 @@ use crate::world::rules::{Difficulty, WorldTime};
 mod end;
 mod horses;
 mod lava;
-mod measured;
 mod monsters;
 mod nether;
 mod spawner;

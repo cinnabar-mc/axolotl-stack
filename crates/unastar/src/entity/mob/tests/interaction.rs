@@ -14,8 +14,8 @@ use tokio::sync::mpsc;
 
 use crate::entity::EntityRandom;
 use crate::entity::components::{
-    GameMode, Health, HeldSlot, MainInventory, PhysicsBody, Player, PlayerSession, PlayerUuid,
-    Position, Rotation, RuntimeEntityId, RuntimeId,
+    GameMode, Health, HeldSlot, MainInventory, Player, PlayerSession, PlayerUuid, Position,
+    Rotation, RuntimeEntityId, RuntimeId,
 };
 use crate::entity::definition::flags::ActorFlags;
 use crate::entity::mob::components::{AgeableConfig, BreedableConfig};
