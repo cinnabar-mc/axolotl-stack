@@ -39,7 +39,7 @@
 //! what mobs take and hold while it changes hands ([`items_kept`]), and
 //! shared behaviour checked mob by mob for every spawnable mob that uses it
 //! ([`facets`], [`spawnable_facets`], [`wild_facets`], [`shore_facets`],
-//! [`pack_facets`], [`mob_facets`]).
+//! [`pack_facets`], [`mob_facets`], [`shared_facets`]).
 
 mod allay;
 mod anger;
@@ -97,6 +97,7 @@ mod ravager;
 mod riding;
 mod sculk;
 mod sensors;
+mod shared_facets;
 mod shooters;
 mod shore;
 mod shore_facets;

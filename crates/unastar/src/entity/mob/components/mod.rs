@@ -19,6 +19,7 @@ pub mod axolotl;
 pub mod ball;
 pub mod bandwidth;
 pub mod block_filter;
+pub mod block_seat;
 pub mod block_trigger;
 pub mod blocks;
 pub mod body;
@@ -282,10 +283,6 @@ pub const ACCEPTED_WITHOUT_BEHAVIOUR: &[(ActorComponent, &str)] = &[
          the group (on_wake_with_owner)",
     ),
     (
-        ActorComponent::BehaviorOcelotSitOnBlock,
-        "a tamed cat does not look for chests, beds and furnaces to sit on",
-    ),
-    (
         ActorComponent::BehaviorStrollTowardsVillage,
         "a fox does not stroll to a village at night",
     ),
@@ -372,7 +369,7 @@ pub fn register_component_kinds(
     inert::<bodies::BehaviorPetSleepWithOwner>(builder)?;
     inert::<bodies::OnWakeWithOwner>(builder)?;
     inert::<bodies::BehaviorDropItemFor>(builder)?;
-    inert::<bodies::BehaviorOcelotSitOnBlock>(builder)?;
+    block_seat::register_component_kinds(builder)?;
     inert::<bodies::Hide>(builder)?;
     inert::<bodies::BehaviorMoveOutdoors>(builder)?;
     inert::<bodies::BehaviorMoveIndoors>(builder)?;

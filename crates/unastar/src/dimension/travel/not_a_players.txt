@@ -387,6 +387,7 @@ ShareablesConfig
 Shell
 Shielded
 ShooterConfig
+SitOnBlockGoal
 SittableConfig
 Sitting
 SkeletonTrap

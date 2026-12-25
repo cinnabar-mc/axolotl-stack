@@ -13,7 +13,7 @@ Each domain's first line is its headline: the rows its family table, gap list an
 | Domain | Rows | Missing | Partial | Done | Verified | N/A | Done+verified |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | [Entities](#entities): actor rows (summon and replication) | 137 | 2 | 10 | 50 | 71 | 4 | 91.0% |
-| Entities: behaviour sub-rows (components, spawn rules) | 4082 | 59 | 331 | 3167 | 435 | 90 | 90.2% |
+| Entities: behaviour sub-rows (components, spawn rules) | 4082 | 53 | 281 | 3223 | 435 | 90 | 91.6% |
 | [Blocks](#blocks) | 1477 | 0 | 162 | 693 | 455 | 167 | 87.6% |
 | [Items](#items): behaviour sub-rows (food, durability, placement, ...) | 2347 | 30 | 152 | 1201 | 789 | 175 | 91.6% |
 | Items: registered (exists in the registry, no behaviour) | 2076 | 0 | 0 | 2076 | 0 | 0 | 100.0% |
@@ -134,36 +134,36 @@ Sub-rows by facet, most incomplete first (30 of 371):
 
 | Facet | Rows | Missing | Partial | Done | Verified | N/A | Done+verified |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| jump.static | 79 | 0 | 23 | 53 | 2 | 1 | 70.5% |
-| pushable_by_block | 117 | 2 | 21 | 92 | 1 | 1 | 80.2% |
-| pushable_by_entity | 109 | 0 | 20 | 88 | 0 | 1 | 81.5% |
-| follow_range | 27 | 0 | 14 | 13 | 0 | 0 | 48.1% |
+| jump.static | 79 | 0 | 20 | 56 | 2 | 1 | 74.4% |
+| pushable_by_entity | 109 | 0 | 18 | 90 | 0 | 1 | 83.3% |
 | navigation.generic | 14 | 0 | 14 | 0 | 0 | 0 | 0.0% |
-| offspring | 43 | 0 | 12 | 31 | 0 | 0 | 72.1% |
+| follow_range | 27 | 0 | 11 | 16 | 0 | 0 | 59.3% |
 | spawn_rules | 59 | 3 | 8 | 48 | 0 | 0 | 81.4% |
-| conditional_bandwidth_optimization | 116 | 9 | 1 | 96 | 8 | 2 | 91.2% |
 | navigation.walk | 66 | 0 | 10 | 54 | 1 | 1 | 84.6% |
+| pushable_by_block | 117 | 1 | 9 | 105 | 1 | 1 | 91.4% |
+| conditional_bandwidth_optimization | 116 | 7 | 1 | 98 | 8 | 2 | 93.0% |
 | dweller | 8 | 1 | 7 | 0 | 0 | 0 | 0.0% |
 | behavior.float | 49 | 0 | 7 | 42 | 0 | 0 | 85.7% |
 | attack | 48 | 0 | 6 | 40 | 1 | 1 | 87.2% |
 | collision_box | 124 | 0 | 6 | 41 | 75 | 2 | 95.1% |
-| behavior.look_at_player | 69 | 0 | 5 | 63 | 0 | 1 | 92.6% |
 | behavior.use_kinetic_weapon | 5 | 2 | 3 | 0 | 0 | 0 | 0.0% |
 | flocking | 5 | 0 | 5 | 0 | 0 | 0 | 0.0% |
 | knockback_resistance | 13 | 0 | 5 | 5 | 3 | 0 | 61.5% |
 | movement.basic | 65 | 0 | 5 | 57 | 2 | 1 | 92.2% |
-| nameable | 93 | 0 | 5 | 87 | 0 | 1 | 94.6% |
-| behavior.avoid_mob_type | 28 | 0 | 4 | 23 | 1 | 0 | 85.7% |
 | behavior.celebrate | 5 | 0 | 4 | 1 | 0 | 0 | 20.0% |
-| behavior.mount_pathing | 26 | 0 | 4 | 21 | 0 | 1 | 84.0% |
 | can_join_raid | 5 | 0 | 4 | 1 | 0 | 0 | 20.0% |
 | hurt_on_condition | 87 | 0 | 4 | 81 | 0 | 2 | 95.3% |
 | is_collidable | 4 | 0 | 4 | 0 | 0 | 0 | 0.0% |
 | leashable | 43 | 0 | 4 | 39 | 0 | 0 | 90.7% |
+| nameable | 93 | 0 | 4 | 88 | 0 | 1 | 95.7% |
 | rotation_locked_to_vehicle | 4 | 0 | 4 | 0 | 0 | 0 | 0.0% |
 | annotation.open_door | 5 | 1 | 2 | 2 | 0 | 0 | 40.0% |
 | behavior.hurt_by_target | 42 | 0 | 3 | 38 | 0 | 1 | 92.7% |
+| behavior.look_at_player | 69 | 0 | 3 | 65 | 0 | 1 | 95.6% |
+| behavior.mount_pathing | 26 | 0 | 3 | 22 | 0 | 1 | 88.0% |
 | behavior.move_to_village | 5 | 0 | 3 | 2 | 0 | 0 | 40.0% |
+| behavior.swim_idle | 6 | 0 | 3 | 3 | 0 | 0 | 50.0% |
+| behavior.tempt | 31 | 0 | 3 | 28 | 0 | 0 | 90.3% |
 
 ### Entities gaps
 
@@ -766,6 +766,11 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - target_distance is measured to a player's eyes (it explains no weakness potion in 18 throws from 3 blocks): `minecraft:witch/shooter`
 - ten random places within 10 blocks sideways and 3 up or down, at most every 20 ticks: the search of behavior.flee_sun: `minecraft:fox/behavior.find_cover`
 - ten ticks of the held key charge a full jump, a tap gives 0.4 of it, and a key held longer keeps it full (Java Edition): `minecraft:donkey/can_power_jump`, `minecraft:horse/can_power_jump`, `minecraft:mule/can_power_jump`, `minecraft:skeleton_horse/can_power_jump`, `minecraft:zombie_horse/can_power_jump`
+- that BDS moves a projectile by the rule it moves mobs, items and armour stands by, instead of breaking it: `minecraft:arrow/pushable_by_block`, `minecraft:egg/pushable_by_block`, `minecraft:ender_pearl/pushable_by_block`, `minecraft:fireball/pushable_by_block`, `minecraft:lingering_potion/pushable_by_block`, `minecraft:llama_spit/pushable_by_block`, `minecraft:small_fireball/pushable_by_block`, `minecraft:snowball/pushable_by_block`, `minecraft:splash_potion/pushable_by_block`, `minecraft:thrown_trident/pushable_by_block`, `minecraft:wind_charge_projectile/pushable_by_block`, `minecraft:xp_bottle/pushable_by_block`
+- that a player can open the chest under a sitting cat, which then gets up: `minecraft:cat/behavior.ocelot_sit_on_block`
+- that a spawn egg reads the pair a mob has with its own kind, the only use of it for a mob that does not bear young by mating: `minecraft:glow_squid/offspring`, `minecraft:squid/offspring`, `minecraft:dolphin/offspring`, `minecraft:frog/offspring`, `minecraft:mule/offspring`, `minecraft:skeleton_horse/offspring`, `minecraft:sniffer/offspring`, `minecraft:turtle/offspring`, `minecraft:zombie_horse/offspring`
+- that one stuck in a block comes loose when it is pushed and falls, and that one in a wall opposite the piston is pressed an eighth of a block into it: `minecraft:arrow/pushable_by_block`, `minecraft:thrown_trident/pushable_by_block`
+- that the egg used on a frog makes the tadpole its offspring pair names: `minecraft:frog/spawn_egg_interaction`
 - the 1.2 times its own velocity a leap adds is fitted to one leap: `minecraft:spider/behavior.leap_at_target`
 - the 15 job site blocks and their professions (Minecraft Wiki): `minecraft:villager_v2/dweller`
 - the 30 blocks it looks at in a tick go from the nearest columns outwards: `minecraft:strider/behavior.move_to_liquid`
@@ -793,6 +798,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - the biome test is_snow_covered holds in a biome colder than 0.15: `minecraft:fox/spawn_rules`, `minecraft:rabbit/spawn_rules`
 - the biome's temperature, not cooled by height: `minecraft:snow_golem/hurt_on_condition`, `minecraft:snow_golem/trail`
 - the block goes where its feet are, if that is air, whatever is under it: `minecraft:copper_golem/behavior.place_block`
+- the blocks (a chest nobody looks into, a burning furnace, the foot of a bed), 8 blocks of reach, a search every 200 to 400 ticks and 1,200 to 2,400 ticks on the seat are Java Edition's: `minecraft:cat/behavior.ocelot_sit_on_block`
 - the blocks that snap a horn off (Java Edition's snaps_goat_horn tag): `minecraft:goat/behavior.ram_attack`
 - the bone meal pops out as at a click and the farmer picks it up: `minecraft:villager_v2/behavior.work_composter`
 - the bound on a report: 0.04 gained a tick, 0.9 kept on water and in the air, the block's friction on land, 0.05 blocks of slack, 0.25 up or down for waves; on dry ground the server's height counts, and wholly under water the boat sinks no faster than the server's: `minecraft:boat/rideable`, `minecraft:chest_boat/rideable`

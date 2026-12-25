@@ -222,7 +222,7 @@ iron golem adds `behavior.move_through_village` (it does not patrol) and
 `preferred_path` (path searches weigh no block costs). The cat adds
 `behavior.pet_sleep_with_owner`, `on_wake_with_owner` and
 `behavior.drop_item_for` (it does not lie down with a sleeping owner, so it
-brings no gift), and, with the ocelot, `behavior.ocelot_sit_on_block`. The
+brings no gift). The
 wolf's `interact` rows for wolf armour are left out (no body armour slot), and
 the ocelot's `behavior.leap_at_target` `target_dist` and the wolf's
 `behavior.avoid_mob_type` `probability_per_strength` (it runs from every llama,
