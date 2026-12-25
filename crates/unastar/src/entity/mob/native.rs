@@ -439,9 +439,11 @@ impl SpawnClass {
             | A::SnowGolem
             | A::Villager => Self::Mob,
             A::Bee
-            // The armadillo's check is not measured: taken to be the
-            // animals' (provisional).
+            // The armadillo's, mooshroom's and polar bear's checks are not
+            // measured: taken to be the animals' (provisional).
             | A::Armadillo
+            | A::Mooshroom
+            | A::PolarBear
             | A::Cat
             | A::Chicken
             | A::Cow
