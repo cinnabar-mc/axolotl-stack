@@ -44,9 +44,11 @@ use crate::entity::mob::village::love::Willing;
 use crate::entity::mob::{SpawnCause, spawn_mob};
 use crate::entity::xp_orb::XpOrb;
 use crate::item::ItemStack;
+use crate::protection::{Exploit, Protection, Tier};
 use crate::server::game::capture_replay::{FEET, Replay, SESSION};
 use crate::server::game::maps::{Maps, items::shown};
 use crate::server::game::packet_queues::{InventoryAction, InventoryPacketQueue};
+use crate::server::game::types::ServerConfigResource;
 use crate::server::game::{PlayerSpawnData, world_stack};
 
 const VILLAGER: &str = "minecraft:villager_v2";
@@ -604,10 +606,64 @@ fn a_trade_takes_the_price_its_screen_showed() {
     assert_eq!(shop.has(EMERALD) + shop.has("minecraft:gravel"), 0);
 }
 
-/// However a trade ends, the screen closes, what lay on it is back in the
-/// inventory and the trader is free.
+/// `technical/locked_offers.json`: BDS sells a new fletcher's offers of every tier for
+/// their full price. A world does as its protection says; the usual one refuses.
 #[test]
-fn the_items_on_the_screen_go_back_when_a_trade_ends() {
+fn an_offer_of_a_later_tier_is_sold_only_where_bds_rules() {
+    let recorded: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../unastar-data/data/measured/technical/locked_offers.json"
+    ))
+    .unwrap();
+    let screens = recorded["cases"]["screens"]["only"][0].as_array().unwrap();
+    let flint = |label: &str| {
+        let screen = screens.iter().find(|screen| screen[0] == label).unwrap();
+        assert_eq!(screen[2]["data"]["Recipes"][2]["tier"], 1);
+        screen[2]["data"]["Recipes"][2]["uses"].as_u64().unwrap() as u32
+    };
+    assert_eq!((flint("fresh"), flint("after")), (0, 1));
+
+    for (tier, uses) in [
+        (Tier::Vanilla, flint("after")),
+        (Tier::Standard, 0),
+        (Tier::Competitive, 0),
+    ] {
+        let mut shop = Shop::new(ARROW);
+        let mut config = shop.h.world().resource_mut::<ServerConfigResource>();
+        config.0.protection = Protection::of_tier(tier);
+        shop.give(0, FLINT, 26);
+        shop.open();
+        let price: &[(Place, u8)] = &[(hotbar(0), 26)];
+        let craft = craft_auto(FLINT_FOR_EMERALD, 1);
+        let status = shop.buy(craft, price, 1, hotbar(5));
+        assert_eq!(status == Status::Success, uses == 1, "{tier:?}");
+        assert_eq!(shop.trades().offers[2].uses, uses, "{tier:?}");
+        // Paid in full: nothing is made.
+        let had = (shop.has(FLINT), shop.has(EMERALD));
+        assert_eq!(had, (26 * (1 - uses), uses), "{tier:?}");
+    }
+}
+
+/// However a trade ends, the screen closes and the trader is free. What lay on the
+/// screen stays there, out of reach, until the player trades again, with whomever: BDS
+/// 1.26.51 in `technical/trade_left.json`.
+#[test]
+fn the_items_on_the_screen_wait_for_the_next_trade_like_bds() {
+    let recorded: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../unastar-data/data/measured/technical/trade_left.json"
+    ))
+    .unwrap();
+    // The sticks went and came back for every way the screen closed, and never
+    // lay on the ground.
+    let trading = &recorded["cases"]["trading"];
+    for session in trading["only"].as_array().unwrap() {
+        let rows = session.as_array().unwrap();
+        let gone = rows.iter().filter(|row| row[2] == serde_json::json!({}));
+        assert_eq!(gone.count(), 4);
+    }
+    let rows = trading["rows"].as_array().unwrap();
+    let mut lying = rows.iter().filter(|row| row[1] == "items");
+    assert!(lying.all(|row| row[2] == serde_json::json!([])));
+
     let mut shop = Shop::new(ARROW);
     let first = shop.trader;
     shop.h.world().despawn(first);
@@ -647,12 +703,13 @@ fn the_items_on_the_screen_go_back_when_a_trade_ends() {
         shop.ticks(2);
 
         assert_eq!(shop.window(), None, "{why}");
-        assert!(shop.stack(FIRST).is_empty(), "{why}");
-        assert_eq!(shop.has(STICK), 64, "{why}");
+        assert_eq!(shop.stack(hotbar(0)).count, 24, "{why}");
+        assert_eq!(shop.stack(FIRST).count, 40, "{why}");
         assert_eq!(shop.customer(), None, "{why}");
-        let paid = [(hotbar(0), 32)];
+        let paid = [(FIRST, 32)];
         let late = shop.buy(craft(STICKS_FOR_EMERALD, 1), &paid, 1, hotbar(5));
         assert_ne!(late, Status::Success, "{why}");
+        assert_ne!(shop.carry(40, FIRST, hotbar(0)), Status::Success, "{why}");
         assert_eq!((shop.has(STICK), shop.has(EMERALD)), (64, 0), "{why}");
 
         let (player, trader) = (shop.h.player, shop.trader);
@@ -661,6 +718,14 @@ fn the_items_on_the_screen_go_back_when_a_trade_ends() {
         if world.get_entity(trader).is_ok() {
             world.despawn(trader);
         }
+        shop.trader = fletcher(&mut shop.h, ARROW);
+        shop.settle();
+        shop.open();
+        assert_eq!(shop.carry(40, FIRST, hotbar(0)), Status::Success, "{why}");
+        assert_eq!(shop.stack(hotbar(0)).count, 64, "{why}");
+        shop.close();
+        let trader = shop.trader;
+        shop.h.world().despawn(trader);
     }
 }
 

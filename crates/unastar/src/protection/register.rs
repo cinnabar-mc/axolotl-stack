@@ -146,6 +146,16 @@ register! {
         record: player("player.movement"),
         tolerance: tolerance(40, 2000),
     }
+    LockedOffers {
+        name: "locked_offers",
+        kind: Kind::Check,
+        what: "Buy an offer of a level the villager has not reached, for its full price",
+        closed_from: Tier::Standard,
+        state: State::Switch,
+        measured: Some("sells every offer to a client that asks; only the client's screen locks them"),
+        record: player("crafting.trading"),
+        tolerance: None,
+    }
     DistantBlocks {
         name: "distant_blocks",
         kind: Kind::Check,

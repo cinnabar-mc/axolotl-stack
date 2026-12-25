@@ -1044,7 +1044,7 @@ fn an_explosion_breaking_half_a_double_chest_unpairs_the_other() {
 }
 
 #[test]
-fn closing_the_window_ignores_ui_items_only_when_none_and_keeps_cursor_rule() {
+fn closing_the_window_leaves_the_cursor_alone() {
     with_world(GameMode::Survival, |h| {
         let chest = IVec3::new(2, 64, 2);
         h.place(chest, "minecraft:chest", &[north()]);
@@ -1057,11 +1057,9 @@ fn closing_the_window_ignores_ui_items_only_when_none_and_keeps_cursor_rule() {
             .set_item(0, stack("minecraft:stick", 2).into_slot())
             .unwrap();
         h.close();
-        assert_eq!(
-            h.main_slot(0).item_id(),
-            "minecraft:stick",
-            "cursor returns to the inventory"
-        );
+        assert!(h.main_slot(0).is_empty());
+        let ui = &h.world().get::<PlayerUi>(player).unwrap().0;
+        assert_eq!(ui.item(0).unwrap().count, 2);
     });
 }
 

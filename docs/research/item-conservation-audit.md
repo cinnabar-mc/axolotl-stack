@@ -177,7 +177,7 @@ chunk loaded when the set-up fills it.
 | A mob beside a wall that was saved, summoned or teleported there | Its position is a 32-bit float, which can put it further into the wall than the collision tolerated, so it walked through. Found from seed 102 | Unlikely | `a_mob_at_a_wall_does_not_leave_through_it` |
 | A connection task that panics | The player stayed in the world and its account taken until a restart; now its end is reported like any other | No | `a_connection_task_that_panics_still_says_goodbye` |
 | A server that stops before the mobs of a loaded chunk were restored | Their records were deleted, with what they carry. Closed by the autosave, which writes waiting actors back | Unknown | `stored_mobs_waiting_to_be_restored_are_not_deleted` |
-| A request that leaves some of what a craft, a station or a trade made | The rest was gone; now the request is refused and nothing changes | Possible, D15 | `a_craft_that_leaves_some_of_its_output_changes_nothing`, `a_trade_that_leaves_its_output_is_refused` |
+| A request that leaves some of what a craft, a station or a trade made | The rest was gone. For the recipe book, stations and trades the request is refused and nothing changes; for a craft in the grid BDS destroys the rest too, and so does ours: the census counts it as lost | Yes for the grid, D15; the others not measured | `a_craft_in_the_grid_loses_what_is_not_taken_like_bds`, `a_trade_that_leaves_its_output_is_refused` |
 
 ## Open
 

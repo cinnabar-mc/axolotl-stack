@@ -227,6 +227,8 @@ pub struct Outcome {
     pub fatal_invalid_id: bool,
     /// Station work of a successful frame.
     pub station_use: Option<StationUse>,
+    /// What a craft made and the request left behind: it is gone.
+    pub wasted: Option<ItemStack>,
 }
 
 impl Outcome {
@@ -238,6 +240,7 @@ impl Outcome {
             equipment: EquipmentChanges::default(),
             drops: Vec::new(),
             station_use: None,
+            wasted: None,
         }
     }
 }
@@ -300,6 +303,8 @@ struct Request<'s, 'a> {
     /// The craft took an item from the creative inventory: what is left of it
     /// costs nobody anything.
     from_creative: bool,
+    /// The craft took its ingredients from a crafting grid.
+    in_grid: bool,
     results: Results,
     /// The recipe-book craft in progress.
     book: Option<BookCraft<'s>>,
@@ -340,6 +345,7 @@ impl<'s, 'a> Request<'s, 'a> {
             ctx,
             crafted: false,
             from_creative: false,
+            in_grid: false,
             results: Results::new(),
             book: None,
             consumption: std::array::from_fn(|_| None),
@@ -642,6 +648,7 @@ impl Request<'_, '_> {
         if let Some(result) = self.craft_station_recipe(net_id, num_crafts) {
             return result;
         }
+        self.in_grid = true;
         let executor = self.ctx.crafting;
         if executor.is_grid_map_recipe(net_id) {
             return self.craft_map_in_grid(num_crafts);
@@ -766,10 +773,18 @@ impl Request<'_, '_> {
         if !self.book_is_paid() {
             return Err(Status::Expectedanywhereitemnotfullyconsumed);
         }
-        if self.crafted && !self.from_creative && self.results_left() {
+        if self.crafted && !self.from_creative && !self.may_waste() && self.results_left() {
             return Err(Status::Error);
         }
         Ok(())
+    }
+
+    /// Whether what the request leaves of its craft is lost. BDS 1.26.51 answers a
+    /// paid craft in a grid with `Success` however little of the result is taken,
+    /// and the rest is nowhere. It was not asked about the recipe book, stations, trades
+    /// or recipes with several results: ours refuses those and nobody loses anything.
+    fn may_waste(&self) -> bool {
+        self.in_grid && self.results.len() == 1
     }
 
     fn action(&mut self, action: &Action) -> Result<(), Status> {
@@ -953,6 +968,8 @@ pub fn process(
     if let Err(status) = req.store_bundles().and_then(|()| req.finish()) {
         return Outcome::refused(Some(response(status, None)));
     }
+    let output = req.at((Store::Ui, CREATED_OUTPUT_SLOT));
+    let wasted = (req.may_waste() && !output.is_empty()).then(|| output.clone());
     // The created output only lives for the request that filled it.
     req.staging
         .set((Store::Ui, CREATED_OUTPUT_SLOT), ItemStack::empty());
@@ -999,6 +1016,7 @@ pub fn process(
         drops,
         fatal_invalid_id: false,
         station_use,
+        wasted,
     }
 }
 
@@ -1977,18 +1995,69 @@ mod regressions {
             }
         }
 
-        /// The created output lives for one request: what the request leaves
-        /// there would be gone, and the logs with it.
+        /// 18 nuggets of two gold ingots in the grid: a client has as many afterwards
+        /// as on BDS 1.26.51. What it does not take is nowhere, and asking for it next
+        /// gives nothing.
         #[test]
-        fn a_craft_that_leaves_some_of_its_output_changes_nothing() {
-            for taken in [None, Some(3)] {
+        fn a_craft_in_the_grid_loses_what_is_not_taken_like_bds() {
+            let recorded: serde_json::Value = serde_json::from_str(include_str!(
+                "../../../../../unastar-data/data/measured/technical/crafts.json"
+            ))
+            .unwrap();
+            // The nuggets carried at last, if any.
+            let carried = |case: &str| {
+                let case = &recorded["cases"][case];
+                let of = |rows: &serde_json::Value| {
+                    let rows = rows.as_array().unwrap().iter();
+                    rows.filter(|row| row[1] == "carried")
+                        .filter_map(|row| row[2]["5"].as_str())
+                        .next_back()
+                        .map(|stack| stack.strip_prefix("gold_nugget*").unwrap().parse().unwrap())
+                };
+                let only = case["only"].as_array().into_iter().flatten().map(of);
+                only.chain([of(&case["rows"])])
+                    .flatten()
+                    .next_back()
+                    .unwrap_or(0u8)
+            };
+            for (case, paid, taken, expected) in [
+                ("two packets, hotbar", 2, 18, Status::Success),
+                ("two packets, less taken than made", 2, 9, Status::Success),
+                ("the rest of a craft, asked for next", 2, 9, Status::Success),
+                ("two packets, nothing taken", 2, 0, Status::Success),
+                (
+                    "two packets, not paid",
+                    0,
+                    18,
+                    Status::Expecteditemslotnotfullyconsumed,
+                ),
+                (
+                    "two packets, paid half",
+                    1,
+                    18,
+                    Status::Expecteditemslotnotfullyconsumed,
+                ),
+            ] {
                 let mut h = Harness::new();
-                let input = seed(&mut h, 28, "minecraft:oak_log", 1);
-                let mut actions = vec![craft(planks(), 1), consume(1, 28, input)];
-                actions.extend(taken.map(|taken| output(taken, -1, 0)));
-                assert_eq!(status(&h.run(-1, actions)), Status::Error, "{taken:?}");
-                assert_eq!(h.ui.item(28).unwrap().count, 1);
-                assert!(h.main.item(0).unwrap().is_empty());
+                let ingots = seed(&mut h, 28, "minecraft:gold_ingot", 2);
+                let mut actions = vec![craft(test_support::recipe_id("minecraft:gold_nugget"), 2)];
+                if paid > 0 {
+                    actions.push(consume(paid, 28, ingots));
+                }
+                if taken > 0 {
+                    actions.push(output(taken, -1, 5));
+                }
+                let outcome = h.run(-1, actions);
+                assert_eq!(status(&outcome), expected, "{case}");
+                let nuggets = h.main.item(5).unwrap().count;
+                assert_eq!(nuggets, carried(case), "{case}");
+                let done = expected == Status::Success;
+                assert_eq!(h.ui.item(28).unwrap().is_empty(), done, "{case}");
+                let wasted = outcome.wasted.map_or(0, |stack| stack.count);
+                assert_eq!(wasted, if done { 18 - nuggets } else { 0 }, "{case}");
+                let next = h.run(-3, vec![output(9, -1, 6)]);
+                assert_eq!(status(&next), Status::Failedtovalidatesrcslot, "{case}");
+                assert!(h.main.item(6).unwrap().is_empty());
             }
         }
 
