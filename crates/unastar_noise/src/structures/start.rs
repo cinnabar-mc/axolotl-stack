@@ -116,6 +116,17 @@ pub struct StructureDef {
     pub kind: StructureKind,
 }
 
+/// Which biomes have to suit a start another edition placed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BiomeRule {
+    /// The one at the start's generation point, as in Java.
+    Start,
+    /// The one at the corner of its chunk.
+    Corner,
+    /// None: it stands anywhere.
+    Any,
+}
+
 /// A start another edition placed.
 pub struct Placed {
     pub structure: &'static str,
@@ -125,9 +136,7 @@ pub struct Placed {
     pub quarter_turns: usize,
     /// Which element of its start pool a jigsaw structure begins with.
     pub first: usize,
-    /// Whether the biome at the corner of the start's chunk decides, not the one at
-    /// the middle of its first piece.
-    pub biome_at_corner: bool,
+    pub biomes: BiomeRule,
 }
 
 /// Inputs of `Structure.findGenerationPoint` (`Structure.GenerationContext`).

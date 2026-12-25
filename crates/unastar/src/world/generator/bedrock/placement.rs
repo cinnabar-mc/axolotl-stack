@@ -5,7 +5,7 @@
 //! (`tests/fixtures/bds_1_26_51_seed_12345_structures.json`).
 
 use unastar_noise::features::random::PieceRandom;
-use unastar_noise::structures::start::Placed;
+use unastar_noise::structures::start::{BiomeRule, Placed};
 
 use super::JavaDimension;
 use super::rng::BedrockRandom;
@@ -162,7 +162,45 @@ pub(super) fn structure(seed: i64, set: &str, x: i32, z: i32) -> Option<Placed> 
         random: Box::new(Pieces(random)),
         quarter_turns,
         first,
-        biome_at_corner: structure == "minecraft:bastion_remnant",
+        biomes: if structure == "minecraft:bastion_remnant" {
+            BiomeRule::Corner
+        } else {
+            BiomeRule::Start
+        },
+    })
+}
+
+/// The chance of a mineshaft in a chunk, far enough out.
+const MINESHAFTS: f64 = 0.004;
+/// Chunks from the middle of the world from which on every drawn mineshaft is built.
+const MINESHAFTS_THIN_OUT: i32 = 80;
+
+/// What starts in a chunk of the Overworld from Java's structure set `set`.
+///
+/// Mineshafts have no grid: every chunk draws, whatever its biome. All 123 answers
+/// `/locate` gave at seeds 12345, 987654321 and -7 are the first such chunk in square
+/// rings around the place asked from, and all 145 chunks with rails in two saved worlds
+/// lie by one.
+pub(super) fn overworld(seed: i64, set: &str, x: i32, z: i32) -> Option<Placed> {
+    if set != "minecraft:mineshafts" {
+        return None;
+    }
+    let world = super::level_seed(seed);
+    let mut rng = BedrockRandom::new(world);
+    let mut mixed = |chunk: i32| (chunk as u32).wrapping_mul(rng.next_u32() >> 1);
+    let mixed = mixed(x) ^ mixed(z) ^ world;
+    let mut rng = BedrockRandom::new(mixed);
+    rng.skip(1);
+    if rng.next_double() >= MINESHAFTS || rng.next_int(MINESHAFTS_THIN_OUT) >= x.abs().max(z.abs())
+    {
+        return None;
+    }
+    Some(Placed {
+        structure: "minecraft:mineshaft",
+        random: Box::new(Pieces(rng)),
+        quarter_turns: 0,
+        first: 0,
+        biomes: BiomeRule::Any,
     })
 }
 
@@ -197,6 +235,34 @@ mod tests {
             }
         }
         assert_eq!(places, 212);
+    }
+
+    /// Every question for a mineshaft at three seeds: BDS names the first that starts
+    /// in the square rings of chunks around the place, by x and then by z.
+    #[test]
+    fn mineshafts_start_where_bds_names_them() {
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/bds_1_26_51_overworld_structures.json"
+        )))
+        .unwrap();
+        let mut asked = 0;
+        for seed in [12345, 987_654_321, -7] {
+            for row in fixture[seed.to_string()]["mineshaft"].as_array().unwrap() {
+                let at = |i: usize| row[i].as_i64().unwrap() as i32;
+                let (x, z) = (at(0) >> 4, at(1) >> 4);
+                let first = (0..60)
+                    .flat_map(|ring| unastar_noise::structures::locate::ring_around(x, z, ring))
+                    .find(|&(x, z)| overworld(seed, "minecraft:mineshafts", x, z).is_some());
+                assert_eq!(
+                    first,
+                    Some((at(2) >> 4, at(3) >> 4)),
+                    "seed {seed}, from {x}, {z}"
+                );
+                asked += 1;
+            }
+        }
+        assert_eq!(asked, 123);
     }
 
     /// Rotation and kind of the four bastions in

@@ -12,7 +12,7 @@
 use super::context::StructureContext;
 use super::placement::is_structure_chunk;
 use super::rings::RingPositions;
-use super::start::{GenContext, Placed, StructureStart};
+use super::start::{BiomeRule, GenContext, Placed, StructureStart};
 use super::transform::BoundingBox;
 use crate::features::decorate::StepHook;
 use crate::features::random::{FeatureRandom, LegacyRandom};
@@ -234,16 +234,18 @@ fn try_generate(
 ) -> Option<StructureStart> {
     let def = &super::generated::STRUCTURES[structure as usize];
     let mut g = GenContext::new(ctx, def, cx, cz);
-    let at_corner = placed.as_ref().is_some_and(|placed| placed.biome_at_corner);
+    let rule = (placed.as_ref()).map_or(BiomeRule::Start, |placed| placed.biomes);
     g.placed = placed;
     let stub = super::kinds::find_generation_point(&mut g)?;
     let mut p = stub.position;
-    if at_corner {
+    if rule == BiomeRule::Corner {
         (p.x, p.z) = (cx * 16, cz * 16);
     }
-    let biome = ctx.noise_biome(p.x >> 2, p.y >> 2, p.z >> 2);
-    if def.biomes & (1u128 << biome) == 0 {
-        return None;
+    if rule != BiomeRule::Any {
+        let biome = ctx.noise_biome(p.x >> 2, p.y >> 2, p.z >> 2);
+        if def.biomes & (1u128 << biome) == 0 {
+            return None;
+        }
     }
     let pieces = (stub.build)(&mut g);
     StructureStart::new(structure, cx, cz, pieces)
@@ -584,7 +586,7 @@ mod tests {
                 random: Box::new(LegacyRandom::new(1)),
                 quarter_turns: 0,
                 first: 0,
-                biome_at_corner: false,
+                biomes: BiomeRule::Start,
             })
         });
         for cx in -40..40 {

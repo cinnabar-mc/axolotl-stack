@@ -18,6 +18,11 @@
 //! solid blocks, wooden pillars down to sturdy ground or chains up to native
 //! bottom-center support, and the liquid / `#mineshaft_blocking` biome bail-out.
 //!
+//! BDS draws the room's size from the last axis to the first and throws one more draw
+//! away; everything else about the pieces is Java's. So the four mineshafts saved at
+//! seeds 1 and 12345 come out: 183 of their 198 corridors have BDS's wood in them,
+//! and all four the height.
+//!
 //! Runtime boundaries and placement state:
 //! - Chest minecarts are entities: the rail and the minecart's loot seed
 //!   (`nextLong()`) are drawn and placed as in Java, the entity itself is
@@ -33,10 +38,11 @@
 
 use crate::features::eval::BlockEntityData;
 use crate::features::java_blocks::{blocks as b, states};
-use crate::features::random::{FeatureRandom, LegacyRandom};
+use crate::features::random::{FeatureRandom, PieceRandom};
 use crate::features::shape::supports_center;
 use crate::features::{BlockPos, Direction, FeatureWorld, Heightmap, JavaBlock, JavaState};
 use crate::structures::context::StructureContext;
+use crate::structures::kinds::fortress::Edition;
 use crate::structures::piece::{PieceBase, StructurePiece, is_replaceable_by_structures};
 use crate::structures::start::{GenContext, GenerationStub, StructureKind};
 use crate::structures::transform::BoundingBox;
@@ -110,18 +116,31 @@ pub fn find_generation_point<'a>(g: &mut GenContext<'a>) -> Option<GenerationStu
     let StructureKind::Mineshaft { mesa } = g.def.kind else {
         panic!("mineshaft::find_generation_point called for {}", g.def.name);
     };
+    let mesa = mesa || g.placed.is_some() && stands_in_mesa(g);
     let ty = if mesa {
         MineshaftType::Mesa
     } else {
         MineshaftType::Normal
     };
-    g.random.next_double();
+    if g.placed.is_none() {
+        g.random.next_double();
+    }
     let (pieces, dy) = generate_pieces_and_adjust(g, ty);
     let position = BlockPos::new(g.middle_block_x(), START_Y + dy, g.min_block_z());
     Some(GenerationStub {
         position,
         build: Box::new(move |_| pieces),
     })
+}
+
+/// Whether the biome above the middle of the start's chunk is one of the badlands.
+/// A placement of another edition does not say which of the two mineshafts it is.
+fn stands_in_mesa(g: &GenContext<'_>) -> bool {
+    let top = g.ctx.level_min_y() + g.ctx.level_height();
+    let biome = (g.ctx).noise_biome(g.middle_block_x() >> 2, top >> 2, g.middle_block_z() >> 2);
+    (crate::structures::generated::STRUCTURES.iter())
+        .find(|structure| structure.name == "minecraft:mineshaft_mesa")
+        .is_some_and(|mesa| mesa.biomes & (1u128 << biome) != 0)
 }
 
 /// `generatePiecesAndAdjust`: assemble, then move the pieces vertically.
@@ -131,10 +150,16 @@ fn generate_pieces_and_adjust(
     ty: MineshaftType,
 ) -> (Vec<Box<dyn StructurePiece>>, i32) {
     let (x, z) = (g.min_block_x() + 2, g.min_block_z() + 2);
-    let room = MineshaftRoom::new(&mut g.random, x, z, ty);
+    let edition = match g.placed {
+        Some(_) => Edition::Bedrock,
+        None => Edition::Java,
+    };
+    let ctx = g.ctx;
+    let rng = g.piece_random();
+    let room = MineshaftRoom::new(rng, x, z, ty, edition);
     let room_box = room.shaft.base.bbox;
     let mut asm = Assembler {
-        rng: &mut g.random,
+        rng: &mut *rng,
         ty,
         start: room_box,
         pieces: Vec::new(),
@@ -152,7 +177,6 @@ fn generate_pieces_and_adjust(
     for p in &pieces[1..] {
         bounds.encapsulate(&p.bbox());
     }
-    let ctx = g.ctx;
     let sea_level = ctx.sea_level();
     let dy = match ty {
         MineshaftType::Mesa => {
@@ -161,13 +185,11 @@ fn generate_pieces_and_adjust(
             let target = if surface <= sea_level {
                 sea_level
             } else {
-                g.random.next_int_between_inclusive(sea_level, surface)
+                sea_level + rng.next_int_bounded(surface - sea_level + 1)
             };
             target - center.y
         }
-        MineshaftType::Normal => {
-            move_below_sea_level(&bounds, sea_level, ctx.min_y(), &mut g.random, 10)
-        }
+        MineshaftType::Normal => move_below_sea_level(&bounds, sea_level, ctx.min_y(), rng, 10),
     };
     for p in &mut pieces {
         p.translate(0, dy, 0);
@@ -181,7 +203,7 @@ fn move_below_sea_level(
     bounds: &BoundingBox,
     sea_level: i32,
     min_y: i32,
-    rng: &mut LegacyRandom,
+    rng: &mut dyn PieceRandom,
     offset: i32,
 ) -> i32 {
     let limit = sea_level - offset;
@@ -215,7 +237,7 @@ enum Grow {
 
 /// Piece assembly state (Java `StructurePieceAccessor` plus the start piece).
 struct Assembler<'r> {
-    rng: &'r mut LegacyRandom,
+    rng: &'r mut dyn PieceRandom,
     ty: MineshaftType,
     /// The room (start piece); collides like any other piece.
     start: BoundingBox,
@@ -972,10 +994,13 @@ pub struct MineshaftRoom {
 }
 
 impl MineshaftRoom {
-    fn new(rng: &mut LegacyRandom, x: i32, z: i32, ty: MineshaftType) -> Self {
-        let max_x = x + 7 + rng.next_int_bounded(6);
-        let max_y = 54 + rng.next_int_bounded(6);
-        let max_z = z + 7 + rng.next_int_bounded(6);
+    fn new(rng: &mut dyn PieceRandom, x: i32, z: i32, ty: MineshaftType, edition: Edition) -> Self {
+        let mut size = [0; 3].map(|_| rng.next_int_bounded(6));
+        if edition == Edition::Bedrock {
+            size.reverse();
+            rng.next_int();
+        }
+        let (max_x, max_y, max_z) = (x + 7 + size[0], 54 + size[1], z + 7 + size[2]);
         Self {
             shaft: Shaft {
                 base: PieceBase::new(0, BoundingBox::new(x, START_Y, z, max_x, max_y, max_z)),
@@ -1072,7 +1097,7 @@ pub struct MineshaftCorridor {
 impl MineshaftCorridor {
     fn new(
         depth: i32,
-        rng: &mut LegacyRandom,
+        rng: &mut dyn PieceRandom,
         bbox: BoundingBox,
         dir: Direction,
         ty: MineshaftType,
@@ -1688,6 +1713,7 @@ impl StructurePiece for MineshaftStairs {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::features::random::LegacyRandom;
     use crate::features::test_world::TestWorld;
     use crate::structures::generated::STRUCTURES;
     use crate::structures::start::StructureDef;
