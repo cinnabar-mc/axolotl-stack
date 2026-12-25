@@ -119,7 +119,7 @@ mod tests {
     use crate::command::exec::test_support::Harness;
     use crate::entity::definition::flags::ActorFlags;
     use crate::entity::mob::life::happy_ghast::HappyGhast;
-    use crate::server::game::block_use::tick_scheduled_blocks;
+    use crate::server::game::chunk_work::tick_chunks;
     use crate::server::game::random_ticks::{self, Live};
     use crate::world::chunk::blocks::get_block_id;
 
@@ -154,7 +154,7 @@ mod tests {
                 let mut rng = crate::entity::EntityRandom::seeded(1).0;
                 random_ticks::random_tick(&mut Live(world), POS, state, &mut rng);
             }
-            tick_scheduled_blocks(world);
+            tick_chunks(world);
         }
     }
 

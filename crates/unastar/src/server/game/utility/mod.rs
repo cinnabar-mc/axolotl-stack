@@ -29,7 +29,7 @@ mod beehive;
 mod bell;
 mod bookshelf;
 mod brushable;
-mod campfire;
+pub(super) mod campfire;
 mod cauldron;
 mod composter;
 mod frame;
@@ -286,6 +286,17 @@ pub(crate) fn used(
         at_block(world, pos, GameEvent::BlockChange, Some(player));
     }
     used
+}
+
+/// Whether a click may change the block at `pos` for good: it takes an item, turns or
+/// is tuned. A bell only rings, a vault pays who has its key and a lectern with a book
+/// is read.
+pub(crate) fn changed_by_click(world: &World, pos: IVec3) -> bool {
+    match at(world, pos).and_then(|(block, _)| Kind::of(&block)) {
+        None | Some(Kind::Bell | Kind::Vault | Kind::Banner) => false,
+        Some(Kind::Lectern) => lectern::book(world, pos).is_none(),
+        Some(_) => true,
+    }
 }
 
 /// What the item frame at `pos` shows.
@@ -665,9 +676,9 @@ fn schedule(world: &mut World, pos: IVec3, ticks: u64, due: Due) {
     scheduled.due.entry(at).or_default().push((pos, due));
 }
 
-/// System (exclusive: edits chunks), once a server tick: food cooks, waiting
-/// changes happen and viewers see what changed.
-pub(crate) fn tick(world: &mut World) {
+/// System (exclusive: edits chunks), before the chunks do their work: waiting changes
+/// happen. Food cooks in the turn of its chunk ([`campfire::cook`]).
+pub(crate) fn begin_tick(world: &mut World) {
     let due = {
         let mut scheduled = world.get_resource_or_init::<Scheduled>();
         scheduled.now += 1;
@@ -702,9 +713,12 @@ pub(crate) fn tick(world: &mut World) {
     }
     lectern::turn_pages(world);
     frame::turn_items(world);
-    campfire::tick(world);
     beehive::tick(world);
     brushable::tick(world);
+}
+
+/// System (exclusive), after the chunks did their work: viewers see what changed.
+pub(crate) fn end_tick(world: &mut World) {
     show_changes(world);
 }
 

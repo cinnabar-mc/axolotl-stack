@@ -257,10 +257,8 @@ fn a_ravager_breaks_what_bds_breaks_beside_it() {
         }
         let value = |what: &str| {
             let rows = case["rows"].as_array().unwrap().iter();
-            let rows = rows.chain(case["only"][0].as_array().into_iter().flatten());
-            rows.filter(|row| row[1] == what)
-                .next_back()
-                .map(|row| &row[2])
+            let mut rows = rows.chain(case["only"][0].as_array().into_iter().flatten());
+            rows.rfind(|row| row[1] == what).map(|row| &row[2])
         };
         let gone = value("gone").unwrap().as_array().unwrap().len();
         if gone != 0 && gone != 3 {
@@ -358,6 +356,8 @@ fn a_ravager_lives_and_dies_by_its_definition() {
     // The punch would be nothing beside a hit of 99 it was just dealt.
     a.ticks(u64::from(constants::HURT_TICKS));
     a.kill_by_player(mob);
+    // Too far off for the orbs to come to it.
+    a.move_player(GROUND + DVec3::X * 20.0);
     a.ticks(25);
     let drops = a.take_drops();
     assert!(

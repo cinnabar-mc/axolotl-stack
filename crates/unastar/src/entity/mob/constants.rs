@@ -820,7 +820,6 @@ pub const ANIMAL_WALK_TARGET_OFFSET: f32 = -0.5;
 /// An animal's or monster's walk-target value above a magma block, unless
 /// it is fire immune (a grass block below an animal wins; confirmed).
 pub const MAGMA_WALK_TARGET: f32 = -0.5;
-pub const MAGMA_BLOCK: &str = "minecraft:magma";
 /// A naturally spawned monster needs raw brightness below this at its feet
 /// (confirmed).
 pub const MONSTER_SPAWN_BRIGHTNESS_LIMIT: u8 = 8;

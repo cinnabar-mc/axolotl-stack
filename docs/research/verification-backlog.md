@@ -68,6 +68,7 @@ A closed row is not `verified` yet: the recording has to be committed and a test
 | | [B5a](#b5a-blocks-that-act-on-their-own) blocks that act on their own | 31 | 0 | 44 | 2 | yes |
 | | [X2, X5, X7](#sessions-that-settle-contraptions-and-glitches) portals, stops, the End's doors | 4 | 0 | 25 | 2 to 3 | mostly |
 | 35 | [M16](#m16-pistons-with-a-block-in-the-way) pistons with a block in the way | 1 | 0 | 1 | 1 | yes |
+| 36 | [K1](#k1-packs-and-serverproperties) packs and `server.properties` | 0 | 0 | 13 | 1 | yes, scripts and packs are there |
 
 Sessions 1 to 10 close 4,651 rows now and 5,927 with the open branches: about nine in ten of the rows that wait for BDS alone. They are mostly breadth,
 "does what we do for one hold for all", and cheap. Sessions 11 to 29 hold most of the texts: guessed numbers and rules, few rows
@@ -291,7 +292,7 @@ has asked what a creative player gets who picks the placed block. 526 item rows 
 - **Do:** coral plants, fans and blocks with water beside, above, diagonal, in a slab, as ice; 100 blocks losing their water. An anvil, dripstone and a sulfur spike from 2 to 40 blocks onto a cow, a player bare and in iron, 200 anvils for
   wear. Fire on stone, wood, wool and netherrack, 200 each, dry and in rain; between planks at every distance; lava under planks. Rods: distances 0 to 130, blocks above, copper of every age beside.
   `/summon lightning_bolt` on a cow, a pig, a creeper, a villager, a mooshroom, an item, TNT and sand. Ice and snow in light 10 to 13; a snowy biome for an hour at `randomtickspeed 100`. Campfires: food over a put-out one, a cow and a player in one,
-  rain, a snowball. Cactus, thorns, wither rose and magma against a standing, a sneaking and a moving player and a cow, on each difficulty. Starvation on each difficulty. `/weather rain` in a thunderstorm; the weather's own changes over 20
+  rain, a snowball. Cactus, thorns, wither rose and magma against a standing, a sneaking and a moving player and a cow, on each difficulty. Starvation on each difficulty. A stone, a diamond, a netherite ingot, a nether star, a filled shulker box and bundle and an orb in lava, fire, soul fire, beside a cactus and 1 to 10 blocks from TNT: the tick each goes, what spills. An orb under 3 blocks of water, still and flowing. `/weather rain` in a thunderstorm; the weather's own changes over 20
   saved countdowns; a night slept through in rain; a stop while it fades.
   Daylight from the side at noon: a stone roof 40 x 40 and two high, open on one side, wheat at randomtickspeed 1000 at 1 to 16 blocks from the edge, then the same behind leaves and behind glass; a spider there, which attacks where it is dark, and beside a lamp at night.
   Frost Walker I and II boots on a player that walks 20 blocks over water, sneaks, jumps and rides over it, a cow and a boat in the way: which cells freeze in which tick; the ice left at noon, at midnight and under a torch until it is gone, every state with its tick. Soul Speed boots over 1,000 blocks of soul sand and of soul soil: their damage.
@@ -518,6 +519,7 @@ What `feat/blocks-rest` built after public references; every scene settles the `
 
 - **Do:** a cart, empty and with a pig, on slopes up and down, bends, unpowered golden rails, a detector rail with a comparator; two carts meeting at each speed; off the rails on ground and in air. A TNT minecart: lit by rail, fire, fall from 2 to 5 blocks, hit; its power at each speed; unloaded with its fuse lit. A hopper minecart's reach for items. What gets into a cart
   and a boat, what gets out, when (M10 of the technical list). An armor stand: clicks at eight heights with armour, a shield, a block, an empty hand; two hits 1 to 10 ticks apart; an arrow; redstone 0 to 15 for its pose; a dispenser.
+  A cushion of each colour: clicked on top of, on the side of and under a block, on a slab, a fence and water, looking eight ways (yaw, variant, sounds); sat on, by a mob too; its block taken away; hit by a fist, an arrow, an explosion, fire, lava and `/kill` (what falls); fired from a dispenser.
 - **Set up, record:** script pack, each tick. **Client:** `use` on an actor at a height: `interact` sends no click position yet.
 - **Settles:** the minecart, rail and armor stand rows of #172 and #184.
 
@@ -568,20 +570,23 @@ What `feat/blocks-rest` built after public references; every scene settles the `
 - **Settles:** which neighbour it joins. Known for north: the one to the east. Ours takes the one clockwise for the other three, as Java Edition does.
 - **Client:** can do it.
 
-### B14. Repeaters and comparators under a click
+### B14. Clicks: repeaters, comparators, and what deny and border blocks stop
 
 - **Set up:** a repeater and a comparator on stone, each once in the open, once over a deny block and once inside a border; a jukebox with a disc.
-- **Do:** click each with an empty hand, with a stone and sneaking with a stone: in survival, in adventure mode, as a visitor and as an operator in creative. Click the jukebox with a stone.
+  A frame with an item, a composter, a door, a chest and a dragon egg, each once over a deny block and once above a border block; a world spawn with `spawnRadius` 5 and a wall of border blocks two blocks beside it.
+- **Do:** click each with an empty hand, with a stone and sneaking with a stone, the composter with seeds: in survival, in adventure mode, as a visitor and as an operator in creative. Click the jukebox with a stone. Kill the survival player 40 times and join with ten new ones at the walled spawn.
 - **Record:** `repeater_delay` and `output_subtract_bit`, the sounds by name, whether the stone is placed, what the client is sent when it is refused.
-- **Settles:** the comparator's click (ours is the public reference), and who may turn either where nobody may build (`block_use.rs`: ours asks for doors and switches alone).
+- **Settles:** the comparator's click (ours is the public reference), and who may turn either where nobody may build (`block_use.rs`: ours asks for doors and switches alone); which clicks a deny or border block
+  stops at all (`nature/zones.rs`), where the egg goes, and whether anybody spawns beyond a border.
 - **Client:** can do it.
 
 ### B13. Vaults
 
-- **Set up:** a vault and an ominous one on a floor, nobody within 20 blocks.
+- **Set up:** a vault and an ominous one on a floor, nobody within 20 blocks. Beside them a trial spawner with a blaze from a spawn egg, and an ominous one.
 - **Do:** walk a survival player up to each in steps of a quarter block and away again, from the side and from above; the same as spectator, in creative and dead; then use a trial key, a second one, and an
   ominous key on the wrong vault.
 - **Record:** `vault_state` tick by tick with the player's place, `BlockActorData`, sounds, what comes out.
+- **And:** beat the trial spawner alone and with a second player, watching `trial_spawner_state`, every mob with its tick and place, `BlockActorData`, what comes out and when it starts again.
 - **Settles:** from where and how fast a vault wakes and sleeps (`block_update/vault.rs`: 4 and 4.5 blocks, once a second), and what keys do.
 - **Client:** can do it.
 
@@ -638,6 +643,22 @@ What `feat/blocks-rest` built after public references; every scene settles the `
 - **Settles:** the provisional text and the unmeasured directions of `systems:world.pistons`.
 - **Client:** none needed.
 
+### K1. Packs and `server.properties`
+
+- **Set up:** nothing. `tools/bds-sweep/packs/` has the packs and `tools/bds-sweep/scripts/packs-*.txt` the scenes; `player_script.py` puts the packs into a new world, lists them and plays the scene:
+  `python tools/bds-sweep/player_script.py tools/bds-sweep/scripts/packs-order.txt --label packs-order`. Each file's head says what to read.
+- **Do:**
+  1. `packs-order`: two packs with the same loot table, recipe, item and entity, and a third pack for game 1.99.0. Which of the first two counts, and does the third stop the world?
+  2. `packs-new`: a pack with new items, entities and blocks. Their network numbers and the order they are given in, the base identifier and spawn eggs of entities, component data, the names `/give`, `/summon` and `/setblock`
+     take, groups in the creative menu, attributes of an entity without a class, how a block with states, permutations and traits is announced and numbered, a vanilla item replaced with and without a document of its own.
+  3. `packs-version`: the world lists 1.0.0 of a resource pack that is 1.1.0, and 9.0.0 of a behaviour pack that is 1.0.0.
+  4. `packs-seed-hello`, `-glacier`, `-large`: `RandomSeed` in `level.dat`.
+  5. `packs-idle`: seven players, each with one kind of activity, and a timeout of a minute.
+- **Record:** the captures, `bds.log`, `phases.json` and `level.dat` of the output folder.
+- **Settles:** the provisional texts of `systems:platform.addons`, `platform.resource_packs` and three of `platform.server_config`.
+- **Not in the scenes:** the same pack in two folders, files whose name starts with a dot, and a key that is in `server.properties` twice. They are cheap by hand.
+- **Client:** can do it: every order is one it has.
+
 ### N1. Packets nobody has triggered
 
 - **Set up:** plain BDS, a client that can send any packet from JSON (see P1), one operator and one member; a second world with cheats off.
@@ -656,7 +677,7 @@ finish line: every line of the technical list `measured`.
 
 | Session | Questions | Scenes | Harness |
 |---|---|---|---|
-| X1 Redstone | R2, R3, R4, R6, R7, R8 | Pistons with containers, 12 and 13 blocks on slime and honey, pulses of 1 to 4 ticks; observers on portals, water, crops, cauldrons, note blocks; every position beside and above a piston, powered one at a time; a comparator behind every container and block with a level; water, rails, torches and beds pushed | script pack; no client |
+| X1 Redstone | R2, R3, R4, R6, R7, R8 | Pistons with containers, 12 and 13 blocks on slime and honey, pulses of 1 to 4 ticks; observers on portals, water, crops, cauldrons, note blocks; every position beside and above a piston, powered one at a time; a comparator behind every container and block with a level; water, rails, torches and beds pushed; the order of the chunks in a tick with a player and a ticking area at once (sand let go in both in one tick, 200 times: one random order or one after the other) | script pack; no client |
 | X2 Portals | T1 to T4, T8, T9, T11 to T13, P5 | What #168 left of Q7: riders, leads, sitting pets, a crowd of 30, health, effects, name, speed and owner afterwards; each projectile through a Nether portal, an End portal and a gateway; portals of 2 x 3 and 21 x 21 at `randomtickspeed` 1 and 1000 per difficulty; how long an arrival keeps chunks loaded; sand, a dragon egg and concrete powder into an End portal; beds and anchors in each dimension, two players dead at once on an anchor of one charge and one that leaves while dead, with `respawnblocksexplode` on and off; a player's bucket, cauldron and broken ice in the Nether; `is_brightness` and `is_daytime` of a mob in each; spawns in a fortress | `dimensions.py travellers` and the script pack |
 | X7 The End's doors | - | A ring of twelve frames with one, then two, turned away, and one filled last from each side; a frame of an open ring taken away by a player in creative, by `/setblock` and by TNT; a boat with a cow, a ridden pig and a minecart into an End portal and into a gateway; a cow, an item and a minecart into the exit portal; the way home with a bed, with a bed that is gone and with an anchor as the spawn point; the player killed, or walking out of the portal, while the credits run; two cows and five items into one gateway in one tick; arrows, snowballs and tridents at a gateway's side; a cow at the edge of a portal and of a gateway, with its box in and its feet out; the first gateway used, left for a minute and used again on ground that slopes, for the block its exit moves by; a gateway set by a command; a chest with items where the next platform, and where the way back's frame, will be | `dimensions.py end` and `gateway` |
 | X8 Eyes of ender | - | At seed 12345, thrown 1,000, 200, 20 and 5 blocks from a stronghold: `AddActor` and every move, when it ends, how many of 100 shatter, with what event and sound; in the Nether, the End and a flat world | one client |

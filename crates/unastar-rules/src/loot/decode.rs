@@ -7,7 +7,7 @@ type Result<T, E = ParseError> = std::result::Result<T, E>;
 
 fn number(v: &Value, path: &str) -> Result<LootNumber> {
     if let Some(n) = v.as_f64() {
-        return Ok(LootNumber::Constant(n as f32));
+        return Ok(LootNumber::Constant(bounded(n, path)?));
     }
     if v["type"] == "binomial" {
         return Ok(LootNumber::Binomial {
@@ -22,9 +22,23 @@ fn number(v: &Value, path: &str) -> Result<LootNumber> {
 }
 
 fn float(v: &Value, path: &str) -> Result<f32> {
-    v.as_f64()
-        .map(|n| n as f32)
-        .ok_or_else(|| ParseError::new(path, format!("expected a number, got {v}")))
+    let n = v
+        .as_f64()
+        .ok_or_else(|| ParseError::new(path, format!("expected a number, got {v}")))?;
+    bounded(n, path)
+}
+
+/// The largest number of a table, either way (ours; vanilla's is 250). What is
+/// drawn between two and what is counted from them fits every type it is kept in.
+const LARGEST: f64 = 1_000_000.0;
+
+pub(crate) fn bounded(n: f64, path: &str) -> Result<f32> {
+    if n.abs() <= LARGEST {
+        Ok(n as f32)
+    } else {
+        let reason = format!("{n} is not between -{LARGEST} and {LARGEST}");
+        Err(ParseError::new(path, reason))
+    }
 }
 
 /// `object[key]` as a number, `default` when absent.
@@ -339,9 +353,14 @@ pub(crate) fn function(v: &Value, path: &str) -> Result<LootFunction> {
             let parameters = &v["parameters"];
             let formula = match text(&v["formula"], path)? {
                 "ore_drops" => BonusFormula::OreDrops,
-                "uniform_bonus_count" => BonusFormula::UniformBonusCount {
-                    bonus_multiplier: float(&parameters["bonusMultiplier"], path)?,
-                },
+                "uniform_bonus_count" => {
+                    let bonus_multiplier = float(&parameters["bonusMultiplier"], path)?;
+                    if bonus_multiplier < 0.0 {
+                        let reason = format!("bonusMultiplier is {bonus_multiplier}, below 0");
+                        return Err(ParseError::new(path, reason));
+                    }
+                    BonusFormula::UniformBonusCount { bonus_multiplier }
+                }
                 "binomial_with_bonus_count" => BonusFormula::BinomialWithBonusCount {
                     extra: uint(&parameters["extra"], path)?,
                     probability: float(&parameters["probability"], path)?,

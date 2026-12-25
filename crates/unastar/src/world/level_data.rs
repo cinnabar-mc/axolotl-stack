@@ -53,6 +53,7 @@ use crate::entity::mob::raid;
 use crate::registry::BlockRegistry;
 use crate::server::game::lodestone::Lodestones;
 use crate::server::game::maps::{Maps, UnsavedMaps};
+use crate::server::game::types::BlockRegistryResource;
 use crate::storage::StorageError;
 use crate::storage::level::dat::{LevelDat, LevelDatError, NewWorld, UNSET_SPAWN_Y};
 use crate::storage::level::nbt::Tag;
@@ -248,7 +249,7 @@ pub fn new_world(config: &crate::server::ServerConfig) -> NewWorld {
         WorldGenerator::Java { seed } | WorldGenerator::Bedrock { seed } => (1, seed),
     };
     NewWorld {
-        level_name: "default".into(),
+        level_name: config.level_name.clone(),
         seed,
         generator,
         game_type: match config.default_gamemode {
@@ -492,7 +493,10 @@ impl LoadedLevel {
     /// Puts the level data into the world. Fails, before changing anything,
     /// on a structure whose blocks are not in the palette.
     pub fn apply(self, world: &mut World) -> Result<(), LevelDataError> {
-        let blocks = BlockRegistry::vanilla();
+        let blocks = world
+            .get_resource::<BlockRegistryResource>()
+            .map(|blocks| Arc::clone(&blocks.0));
+        let blocks = blocks.as_deref().unwrap_or(BlockRegistry::vanilla());
         let mut structures = BTreeMap::new();
         let mut owned = self.storage.owned;
         for (name, stored) in &self.structures {

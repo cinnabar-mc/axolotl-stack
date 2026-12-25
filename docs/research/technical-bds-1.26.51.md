@@ -14,8 +14,8 @@ the first tick in which each saw a change; a change lies between the last that m
 
 1. The script callback (where the probe reads).
 2. Console commands and what players sent: clicks, breaks, drops [`order_player`].
-3. **The chunks, one after the other.** Each chunk does all of its own work before the next one starts
-   [`order`, `order_redstone`, `order_ticks`]:
+3. **The chunks, one after the other.** Each chunk does all of its own work before the next one starts,
+   as in [`order`, `order_redstone`, `order_ticks`]:
    1. random ticks;
    2. repeating command blocks;
    3. scheduled ticks: sand looking down, water, coral, fire;
@@ -68,11 +68,8 @@ until then [`order_rest`, `jukebox`].
 keeps it. When one leaves the area by `/tp`, the order changes to one grouped by chunk, oldest first within each, and making a
 new entity brings the first order back. Both runs agree tick by tick, but no rule was found that covers all of it.
 
-Ours: entities first, then falling blocks, containers, scheduled ticks, liquids, redstone and random ticks last, each over the
-whole world (`server/game/mod.rs`). Three things a machine notices: a chunk's block work must be complete before the next
-chunk's; scheduled ticks and liquids come before containers and pistons; random ticks come first. The liquids draw a new
-chunk order every tick ([0051](../decisions/0051-tick-liquids-per-chunk-in-a-random-chunk-order.md)); BDS keeps one for 20
-ticks, so whether water crosses a border a tick early is the same for a whole second at a time.
+Ours: the same order (`server/game/chunk_work.rs`, decision 0151). Fire still runs over the whole world after the entities, stored commands
+after the circuit, and the order of the entities is our own.
 
 ## L2. The edge of the simulation distance
 
@@ -142,8 +139,8 @@ Ours: ticking areas load and tick without a player as well; no test compares the
 ## L6. Random ticks
 
 Per chunk and tick BDS picks **`randomtickspeed` × floor(2.5 × (n + 1))** random blocks, where `n` is the index of the highest
-sub-chunk that holds a block (0 is y -64 to -49). The picks spread evenly over the height from the bottom to that sub-chunk
-[`random_ticks`, ten heights, 1,000 ticks at speed 40 on bare farmland, which dries by one a pick]:
+sub-chunk that holds a block (0 is y -64 to -49). The picks spread evenly over the height from the bottom to that sub-chunk,
+as in [`random_ticks`, ten heights, 1,000 ticks at speed 40 on bare farmland, which dries by one a pick]:
 
 | Highest sub-chunk | 0 | 1 | 2 | 3 | 4 | 5 | 7 | 10 | 15 | 22 |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -319,8 +316,8 @@ All from [`hoppers`], every tick read.
 - A **hopper minecart** pulls one item every 2 ticks (four times a hopper's rate) from the chest above, and a hopper below it
   empties it at the usual 8 ticks.
 
-Ours: hoppers with an 8-tick cooldown and one turn for both are there (`containers/tests.rs`). A hopper minecart takes one every other tick, as here. Not compared yet: the even tick, the
-random winner of two hoppers, and a cooldown that runs on under power.
+Ours: the same clock, cooldown and random order (`chunk_work/tests/machines.rs`, four of the scenes). A hopper minecart takes one every
+other tick, as here. Not compared yet: two hoppers under one double chest, and a cooldown that runs on under power.
 
 ## Villagers (for #175)
 

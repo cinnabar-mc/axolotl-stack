@@ -5,7 +5,8 @@
 
 use super::RegistryEntry;
 use std::collections::HashMap;
-use std::sync::{Arc, LazyLock};
+use std::sync::{Arc, LazyLock, OnceLock};
+use unastar_data::added::{self, Added};
 pub use unastar_data::blocks::{BlockId, StateValue};
 
 const MISSING_INDEX: usize = usize::MAX;
@@ -59,7 +60,41 @@ pub struct BlockEntry {
     pub data: &'static unastar_data::blocks::BlockData,
 }
 
+/// The entries of the added blocks, each at its first state's place among them:
+/// read without a lock.
+static ADDED_ENTRIES: LazyLock<Box<[OnceLock<Box<BlockEntry>>]>> =
+    LazyLock::new(|| (0..added::MAX_STATES).map(|_| OnceLock::new()).collect());
+
+/// The block of a state that was added beside the vanilla ones, by whatever
+/// server.
+#[cold]
+fn added_entry(runtime_id: u32) -> Option<&'static BlockEntry> {
+    let block = added::of(runtime_id)?;
+    let place = (block.data.min_state_id - added::FIRST_STATE) as usize;
+    let entry = ADDED_ENTRIES.get(place)?;
+    Some(entry.get_or_init(|| Box::new(BlockEntry::of(&block.data))))
+}
+
 impl BlockEntry {
+    fn of(block: &'static unastar_data::blocks::BlockData) -> Self {
+        Self {
+            id: block.id,
+            string_id: block.identifier.to_string(),
+            name: block.name.to_string(),
+            state_count: block.state_id_count,
+            state_id_count: block.state_id_count,
+            min_state_id: block.min_state_id,
+            max_state_id: block.max_state_id,
+            default_state_id: block.default_state_id,
+            hardness: block.hardness,
+            resistance: block.resistance,
+            is_transparent: block.is_transparent,
+            emit_light: block.emit_light,
+            filter_light: block.filter_light,
+            data: block,
+        }
+    }
+
     /// The block's type.
     #[inline]
     pub fn block_id(&self) -> BlockId {
@@ -127,6 +162,14 @@ pub enum SavedStateValue<'a> {
 }
 
 impl SavedStateValue<'_> {
+    pub(crate) fn owned(self) -> added::OwnedValue {
+        match self {
+            Self::Byte(byte) => added::OwnedValue::Byte(byte),
+            Self::Int(int) => added::OwnedValue::Int(int),
+            Self::Str(text) => added::OwnedValue::Str(text.to_owned()),
+        }
+    }
+
     /// Same value and same NBT type as the registry's `value`.
     fn is(self, value: StateValue) -> bool {
         match (self, value) {
@@ -227,6 +270,9 @@ impl BlockNetworkIds {
     /// always are.
     pub fn to_wire(self, runtime_id: u32) -> u32 {
         match self {
+            // Clients number only what they know. No pack brings blocks to a server
+            // with this numbering, so an added state is one nobody defines.
+            Self::Sequential if added::of(runtime_id).is_some() => BlockId::UNKNOWN.0,
             Self::Sequential => runtime_id,
             Self::Hashed => BlockRegistry::vanilla()
                 .network_hash(runtime_id)
@@ -236,7 +282,9 @@ impl BlockNetworkIds {
         }
     }
 
-    /// Canonical runtime state of a wire id a client sent, if it names one.
+    /// Canonical runtime state of a wire id a client sent, if it names a vanilla
+    /// one. For those of a server's packs ask
+    /// [`ItemRegistry::block_from_wire`](super::ItemRegistry::block_from_wire).
     pub fn from_wire(self, wire_id: u32) -> Option<u32> {
         let registry = BlockRegistry::vanilla();
         match self {
@@ -305,22 +353,7 @@ impl BlockRegistry {
         self.network_hashes = vec![0; self.runtime_id_map.len()];
         self.runtime_by_hash.clear();
         for block in ALL_BLOCKS.iter() {
-            let entry = BlockEntry {
-                id: block.id,
-                string_id: block.identifier.to_string(),
-                name: block.name.to_string(),
-                state_count: block.state_id_count,
-                state_id_count: block.state_id_count,
-                min_state_id: block.min_state_id,
-                max_state_id: block.max_state_id,
-                default_state_id: block.default_state_id,
-                hardness: block.hardness,
-                resistance: block.resistance,
-                is_transparent: block.is_transparent,
-                emit_light: block.emit_light,
-                filter_light: block.filter_light,
-                data: block,
-            };
+            let entry = BlockEntry::of(block);
 
             let entry_index = self.entries.len();
 
@@ -347,14 +380,97 @@ impl BlockRegistry {
         self.connections = Arc::new(super::collision::ConnectionCache::new(self));
     }
 
+    /// Makes a block of a pack known here, by name and network numbers.
+    /// [`Self::connect_added`] follows the last one.
+    pub fn add_block(&mut self, block: &'static Added) -> Result<(), String> {
+        let data = &block.data;
+        if self.name_map.contains_key(data.identifier) {
+            return Err(format!("there is a block {} already", data.identifier));
+        }
+        let taken = |hash: &&u32| self.runtime_by_hash.contains_key(*hash);
+        if let Some(hash) = data.network_hashes.iter().find(taken) {
+            return Err(format!(
+                "another block has the network number {hash} of one of its states"
+            ));
+        }
+        let states = data.min_state_id..=data.max_state_id;
+        self.runtime_by_hash
+            .extend(data.network_hashes.iter().copied().zip(states.clone()));
+        let len = self
+            .runtime_id_map
+            .len()
+            .max(data.max_state_id as usize + 1);
+        self.runtime_id_map.resize(len, MISSING_INDEX);
+        self.liquid_states.resize(len, None);
+        self.network_hashes.resize(len, 0);
+        let index = self.entries.len();
+        for state in states {
+            self.runtime_id_map[state as usize] = index;
+            self.network_hashes[state as usize] = block.network_hash(state);
+        }
+        self.id_map.insert(data.id, index);
+        self.name_map.insert(data.identifier.to_owned(), index);
+        self.entries.push(BlockEntry::of(data));
+        Ok(())
+    }
+
+    /// Works out how fences and walls meet the added blocks.
+    pub fn connect_added(&mut self) {
+        self.connections = Arc::new(super::collision::ConnectionCache::new(self));
+    }
+
+    /// The network number and state of every state of this registry's packs.
+    pub fn added_network_numbers(&self) -> impl Iterator<Item = (u32, u32)> {
+        let added = self
+            .entries
+            .iter()
+            .filter(|entry| entry.id >= added::FIRST_STATE);
+        added.flat_map(|entry| {
+            let states = entry.min_state_id..=entry.max_state_id;
+            entry.data.network_hashes.iter().copied().zip(states)
+        })
+    }
+
+    /// Whether this registry has blocks of packs.
+    pub fn has_added(&self) -> bool {
+        self.runtime_id_map.len() > added::FIRST_STATE as usize
+    }
+
+    /// The state of this registry's own block that `state`, read from a saved
+    /// world, stands for. `None`: `state` stands for none, or for a block that
+    /// is not defined here, and stays as it is.
+    ///
+    /// A pack can change the states of its block between two starts. What the
+    /// saved ones do not say, or say with a value there is no more, is the
+    /// default (provisional).
+    pub fn defined(&self, state: u32) -> Option<u32> {
+        let saved = &added::of(state).filter(|block| block.is_placeholder)?.data;
+        let block = self.get_by_name(saved.identifier)?.data;
+        let states = saved.properties.iter();
+        Some(states.fold(block.default_state_id, |state, property| {
+            let value = property.values[0];
+            let known = block.with_state_value(state, property.name, value);
+            known.unwrap_or(state)
+        }))
+    }
+
+    /// The entry of the block `name`, for as long as the process runs.
+    pub fn lasting_entry(&self, name: &str) -> Option<&'static BlockEntry> {
+        let state = self.default_state_id_by_name(name)?;
+        Self::vanilla().get_by_runtime_id(state)
+    }
+
     /// Get block entry by runtime ID (state ID). O(1).
+    ///
+    /// Every registry answers for the states added beside the vanilla ones
+    /// ([`unastar_data::added`]), which have one meaning in the whole process.
+    /// Only the names and network numbers are this registry's own.
     #[inline]
     pub fn get_by_runtime_id(&self, runtime_id: u32) -> Option<&BlockEntry> {
-        let entry_index = *self.runtime_id_map.get(runtime_id as usize)?;
-        if entry_index == MISSING_INDEX {
-            return None;
+        match self.runtime_id_map.get(runtime_id as usize) {
+            Some(&entry_index) if entry_index != MISSING_INDEX => self.entries.get(entry_index),
+            _ => added_entry(runtime_id),
         }
-        self.entries.get(entry_index)
     }
 
     /// Water/lava state facts; unknown or non-liquid states return `None`.
@@ -369,6 +485,9 @@ impl BlockRegistry {
     /// Hashed network id of a canonical runtime state.
     #[inline]
     pub fn network_hash(&self, runtime_id: u32) -> Option<u32> {
+        if let Some(added) = added::of(runtime_id) {
+            return Some(added.network_hash(runtime_id));
+        }
         self.get_by_runtime_id(runtime_id)?;
         self.network_hashes.get(runtime_id as usize).copied()
     }
@@ -496,7 +615,8 @@ impl BlockRegistry {
     }
 
     /// `StartGame` block definitions: every vanilla data-driven block (behavior
-    /// pack `blocks/`, e.g. concrete and wool slabs/stairs), as BDS sends them.
+    /// pack `blocks/`, e.g. concrete and wool slabs/stairs), as BDS sends them,
+    /// then those of packs.
     ///
     /// With sequential network ids the client numbers its built-in blocks plus
     /// the blocks defined here, sorted by name hash. Runtime ids here are the

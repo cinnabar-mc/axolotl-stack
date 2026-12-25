@@ -11,7 +11,7 @@ mod potion;
 
 use crate::ids::Enchantment;
 pub use decode::decode_table;
-pub(crate) use decode::function as decode_function;
+pub(crate) use decode::{bounded, function as decode_function};
 pub use evaluate::{LootContext, LootDrop, LootError, roll};
 pub(crate) use evaluate::{apply_functions, sample_int};
 use std::collections::{BTreeMap, BTreeSet};

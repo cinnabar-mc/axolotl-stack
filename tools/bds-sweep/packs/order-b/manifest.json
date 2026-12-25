@@ -1,0 +1,29 @@
+{
+  "format_version": 2,
+  "header": {
+    "name": "order-b",
+    "description": "One of two packs that say different things about the same names",
+    "uuid": "b72ab928-fa57-5c84-80a7-afd14fa5159d",
+    "version": [
+      1,
+      0,
+      0
+    ],
+    "min_engine_version": [
+      1,
+      21,
+      100
+    ]
+  },
+  "modules": [
+    {
+      "type": "data",
+      "uuid": "5de2f4f0-20ec-5b73-8921-74fcb894173b",
+      "version": [
+        1,
+        0,
+        0
+      ]
+    }
+  ]
+}

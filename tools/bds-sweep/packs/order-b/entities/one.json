@@ -1,0 +1,22 @@
+{
+  "format_version": "1.21.100",
+  "minecraft:entity": {
+    "description": {
+      "identifier": "order:one",
+      "is_spawnable": true,
+      "is_summonable": true,
+      "runtime_identifier": "minecraft:pig"
+    },
+    "components": {
+      "minecraft:physics": {},
+      "minecraft:collision_box": {
+        "width": 0.6,
+        "height": 0.8
+      },
+      "minecraft:health": {
+        "value": 22,
+        "max": 22
+      }
+    }
+  }
+}

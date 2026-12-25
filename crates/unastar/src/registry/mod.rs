@@ -2,12 +2,14 @@
 //!
 //! Provides extensible registries for items, blocks, entities, and biomes.
 
+pub mod addons;
 pub mod biome;
 pub mod block;
 pub mod collision;
 pub mod creative;
 pub mod entity;
 pub mod item;
+pub mod tables;
 
 pub use biome::BiomeRegistry;
 pub use block::BlockRegistry;

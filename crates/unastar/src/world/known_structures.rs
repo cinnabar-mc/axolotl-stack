@@ -5,10 +5,12 @@
 //! a short list. Who asks: the packet that tells a player which structure it is
 //! in, natural spawning, and mobs that look for one.
 //!
-//! The list is a record of ours, beside the chunk's own (`storage`): BDS keeps no
-//! such list and ignores it. It says where a structure was generated, not that it
-//! still stands. A chunk saved without one is asked of the generator again, which
-//! knows from the seed alone.
+//! The list says where a structure was generated, not that it still stands. It is
+//! saved beside the chunk (`storage`): in a LevelDB world the kinds BDS lists in
+//! BDS's own record (`storage::bds_structures`), by which BDS spawns too, and the
+//! others in the record here, which BDS ignores; in a BlazeDB world all in this one.
+//! A chunk of ours saved without one is asked of the generator again, which knows
+//! from the seed alone. A chunk BDS made has what BDS wrote.
 //!
 //! [`Generator::structures_in`]: super::generator::Generator::structures_in
 
@@ -48,8 +50,18 @@ impl BlockBox {
         self.min.x <= x + 15 && self.max.x >= x && self.min.z <= z + 15 && self.max.z >= z
     }
 
+    /// The part of it in the columns of the chunk `(x, z)`, which it reaches.
+    pub fn cut_to(self, (x, z): (i32, i32)) -> Self {
+        let corner = IVec3::new(x * 16, i32::MIN, z * 16);
+        let end = IVec3::new(corner.x + 15, i32::MAX, corner.z + 15);
+        Self {
+            min: self.min.max(corner),
+            max: self.max.min(end),
+        }
+    }
+
     /// Whether it is a box, and one a structure in the chunk at `pos` can have.
-    fn is_plausible(&self, pos: ChunkPos) -> bool {
+    pub(crate) fn is_plausible(&self, pos: ChunkPos) -> bool {
         let corner = IVec3::new(pos.x.saturating_mul(16), 0, pos.z.saturating_mul(16));
         let near = |place: IVec3| {
             let away = |a: i32, b: i32| i64::from(a).abs_diff(i64::from(b)) <= FARTHEST as u64;

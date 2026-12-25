@@ -18,8 +18,13 @@ use std::collections::HashMap;
 
 use bevy_ecs::prelude::*;
 use glam::DVec3;
-use jolyne::valentine::types::{ActorUniqueId, BlockPos};
-use jolyne::valentine::{CommandBlockUpdatePacket, ContainerOpenPacket, actor_data_i_ds as ids};
+use jolyne::valentine::types::{
+    ActorRuntimeId, ActorUniqueId, BlockPos, DataItemEntry, PlayerInputTick, PropertySyncData,
+    SynchedActorDataCopyableDataList,
+};
+use jolyne::valentine::{
+    CommandBlockUpdatePacket, ContainerOpenPacket, SetActorDataPacket, actor_data_i_ds as ids,
+};
 use unastar_data::actor_identifiers::ActorType;
 use zuri_nbt::{NBTTag, tag};
 
@@ -67,6 +72,15 @@ const TAGS: [&str; 7] = [
     "SuccessCount",
     "LastOutput",
     "LastOutputParams",
+];
+
+/// The actor data the editor reads.
+const SHOWN: [u32; 5] = [
+    ids::COMMAND_NAME,
+    ids::LAST_COMMAND_OUTPUT,
+    ids::TRACK_COMMAND_OUTPUT,
+    ids::COMMAND_BLOCK_TICK_DELAY,
+    ids::COMMAND_BLOCK_EXECUTE_ON_FIRST_TICK,
 ];
 
 fn is_cart(world: &World, actor: Entity) -> bool {
@@ -141,7 +155,6 @@ pub(crate) fn used(world: &mut World, player: Entity, target: Entity) -> bool {
     if !is_cart(world, target) || !may_use(world, player) {
         return false;
     }
-    // What it holds now, before the window that shows it.
     show(world, target);
     let id = wire_actor_id(world, target);
     let at = world
@@ -157,6 +170,7 @@ pub(crate) fn used(world: &mut World, player: Entity, target: Entity) -> bool {
     }
     let editor = EditorKind::CommandBlock;
     let container_id = windows.open(ScreenKind::Editor(editor));
+    tell(world, player, target);
     block_actors::send(
         world,
         player,
@@ -229,6 +243,33 @@ fn show(world: &mut World, cart: Entity) {
         ids::COMMAND_BLOCK_EXECUTE_ON_FIRST_TICK,
         i8::from(block.execute_on_first_tick),
     );
+}
+
+/// Send `player` what the editor shows of `cart` before it opens: the cart's
+/// viewers hear of a change only at the end of the tick.
+fn tell(world: &World, player: Entity, cart: Entity) {
+    let Some(data) = world.get::<EntityMetadata>(cart) else {
+        return;
+    };
+    let rows: Vec<DataItemEntry> = SHOWN
+        .into_iter()
+        .filter_map(|id| {
+            let payload = data.get(id)?.clone();
+            Some(DataItemEntry { id, payload })
+        })
+        .collect();
+    if rows.is_empty() {
+        return;
+    }
+    let packet = SetActorDataPacket {
+        target_runtime_id: ActorRuntimeId {
+            actor_runtime_id: wire_actor_id(world, cart) as u64,
+        },
+        actor_data: SynchedActorDataCopyableDataList { data: rows },
+        synched_properties: PropertySyncData::default(),
+        tick: PlayerInputTick { inputtick: 0 },
+    };
+    block_actors::send(world, player, packet);
 }
 
 /// The tags of `actor`'s record this module writes.

@@ -664,6 +664,29 @@ class PlayerScript(unittest.TestCase):
             with self.assertRaises(ValueError):
                 player_script.parse(text)
 
+    def test_packs_are_installed_in_the_order_they_are_named(self):
+        script = 'pack behavior order-a\npack behavior order-b 9.0.0  # comment\npack resource looks\nwait 1'
+        self.assertEqual(player_script.parse(script)[1], [['wait', '1']])
+        with tempfile.TemporaryDirectory() as folder:
+            world = Path(folder)
+            player_script.install(world, player_script.packs(script))
+            listed = json.loads((world / 'world_behavior_packs.json').read_text(encoding='utf-8'))
+            self.assertEqual([pack['version'] for pack in listed], [[1, 0, 0], [9, 0, 0]])
+            self.assertTrue((world / 'behavior_packs' / 'order-a' / 'manifest.json').is_file())
+            self.assertTrue((world / 'world_resource_packs.json').is_file())
+        for text in ('pack behavior', 'pack data order-a', 'pack behavior nothing'):
+            with self.assertRaises(ValueError):
+                player_script.packs(text)
+
+    def test_every_committed_player_script_parses(self):
+        scripts = sorted((Path(player_script.__file__).parent / 'scripts').glob('packs-*.txt'))
+        self.assertEqual(len(scripts), 7)
+        for script in scripts:
+            text = script.read_text(encoding='utf-8')
+            _, steps = player_script.parse(text)
+            self.assertTrue(steps, script.name)
+            player_script.packs(text)
+
     def test_orders_are_tellraw_to_one_player(self):
         self.assertEqual(player_script.tellraw('Mover', 'jump 3'),
                          'tellraw Mover {"rawtext": [{"text": "bds-sweep:jump 3"}]}')

@@ -7,9 +7,9 @@
 //! list of a seed to a file, or plays one from a file.
 //!
 //! What the rules let come and go: food that is eaten, fuel that burns, gold a
-//! piglin is paid with (and the potion it may pay back), a blown-up block, a
-//! sword ground into another, lapis for an enchantment, what a villager's trade
-//! takes and gives, a block that needs a better tool than a hand, an arrow that
+//! piglin is paid with (and the potion it may pay back), a blown-up block, what
+//! ends on the ground, a sword ground into another, lapis for an enchantment, what
+//! a villager's trade takes and gives, a block that needs a better tool than a hand, an arrow that
 //! hits somebody, the leads and the drink a wandering trader has. What the
 //! console's commands change is not counted, nor is loot, and the despawn timer
 //! is held back.
@@ -40,6 +40,7 @@ use crate::command::{CommandSource, Operator, execute};
 use crate::ecs::events::{EventBuffer, ServerEvent};
 use crate::ecs::resources::TickCounter;
 use crate::entity::components::{DespawnTimer, MainInventory, Position, RuntimeId};
+use crate::entity::loose_harm::Destroyed;
 use crate::entity::mob::interaction::naming::CustomName;
 use crate::entity::mob::leash::held_by;
 use crate::entity::player_life::Dead;
@@ -148,7 +149,13 @@ fn play(list: List, finish: impl FnOnce(&mut Room, &Play) + Send + 'static) {
                 play.step(room, &list, step);
             }
             hold_back_despawning(room);
+            room.world().insert_resource(Destroyed::default());
             room.tick();
+            for stack in room.world().resource_mut::<Destroyed>().0.drain(..) {
+                if let Some((kind, units)) = worth(stack.item_id()) {
+                    *play.facts.lost.entry(kind).or_default() += units * i64::from(stack.count);
+                }
+            }
             for seat in std::mem::take(&mut play.leaving) {
                 room.leave(seat);
             }

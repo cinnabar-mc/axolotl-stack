@@ -22,7 +22,7 @@ use rand::Rng;
 use tracing::warn;
 use unastar_rules::ids::Enchantment;
 
-use super::items::world_stack;
+use super::items::{saved_stack, world_stack};
 use super::loot::LootContext;
 use super::mining::can_harvest;
 use super::types::{BlockRegistryResource, ItemRegistryResource};
@@ -32,6 +32,7 @@ use crate::item::ItemStack;
 use crate::registry::BlockRegistry;
 use crate::registry::block::BlockId;
 use crate::registry::block::StateValue;
+use crate::registry::tables::Tables;
 use crate::world::rules::GameRules;
 use unastar_rules::loot::{LootDrop, roll};
 
@@ -134,15 +135,23 @@ fn resolve_drops(
         .string_id
         .strip_prefix("minecraft:")
         .unwrap_or(&block.string_id);
-    let table = unastar_data::loot::get(&format!("blocks/{name}"));
+    // A block of a pack names its table, or drops itself.
+    let own = unastar_data::added::of(block_runtime_id)
+        .and_then(|block| block.facts(block_runtime_id).loot.as_deref());
+    let tables = Tables::of(world);
+    let table = match own {
+        Some(own) => tables.loot_table(own),
+        None => tables.loot_table(&format!("blocks/{name}")),
+    };
     let upper = block.state_value(block_runtime_id, "upper_block_bit") == Some(StateValue::Byte(1));
     let Some(table) = table else {
         if upper {
             return Vec::new();
         }
-        return world_stack(world, &block.string_id, 1)
-            .into_iter()
-            .collect();
+        // One whose pack is gone leaves its item, which works again with the pack.
+        let gone = unastar_data::added::of(block_runtime_id).is_some_and(|b| b.is_placeholder);
+        let itself = if gone { saved_stack } else { world_stack };
+        return itself(world, &block.string_id, 1).into_iter().collect();
     };
     let ctx = LootContext {
         tool,
@@ -150,8 +159,9 @@ fn resolve_drops(
         ..LootContext::default()
     };
     let rolled = {
+        let tables = Tables::of(world);
         let mut rng = world.get_resource_or_init::<EntityRandom>();
-        roll(unastar_data::loot::vanilla(), table, &ctx, &mut rng.0)
+        roll(tables.loot, table, &ctx, &mut rng.0)
     };
     match rolled {
         Ok(drops) => loot_stacks(world, drops)

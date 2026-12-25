@@ -138,7 +138,8 @@ chunk loaded when the set-up fills it.
 - The servers draw different random numbers: loot, barter, trades, where items fall and who picks them up, where mobs go. So
   one difference is a lead, not a finding. Play a list three times on BDS; what BDS's own runs differ by is noise.
 - `keep` and `unless` commands give more or less depending on what happened: subtract by the `command` lines.
-- BDS may destroy items that lie near an explosion, which our server does not do (D26). That is a question of its own, not a glitch.
+- An explosion, fire, lava or lightning destroys items on the ground. How near is not measured on BDS (D26), so a difference there is
+  a question of its own, not a glitch.
 - More of something on BDS than went in is what we look for, whatever our server says. Shorten the list by hand while it still
   shows, keep it as a file, and give it an entry in the register of
   [decision 0114](../decisions/0114-choose-rules-and-protection-not-single-switches.md). More of something on our server is a

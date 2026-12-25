@@ -395,7 +395,8 @@ mod tests {
     /// weather and the light do to them.
     #[test]
     fn random_ticks_reach_ice_fire_and_farmland() {
-        use crate::server::game::random_ticks::{RandomTickRandom, tick_random_blocks};
+        use crate::server::game::chunk_work::tick_chunks;
+        use crate::server::game::random_ticks::RandomTickRandom;
         let mut h = raining("minecraft:plains", &[(64, "minecraft:farmland")]);
         let op = h.player("Op", true);
         h.run(op, "/gamerule randomtickspeed 2048");
@@ -420,7 +421,7 @@ mod tests {
         let position = crate::world::ecs::ChunkPosition::new(0, 0);
         world.entity_mut(chunk).insert((position, flags));
         for _ in 0..20 {
-            tick_random_blocks(world);
+            tick_chunks(world);
         }
         assert!(
             world

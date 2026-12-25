@@ -32,6 +32,7 @@ pub mod wanderer;
 mod tests;
 
 use bevy_ecs::prelude::*;
+use unastar_data::spawn_rules::SpawnRuleFile;
 
 pub use cycle::natural_spawning;
 pub use rules::{Category, NaturalSpawnRules, SpawnEntry};
@@ -46,17 +47,16 @@ use crate::entity::mob::MobRegistry;
 #[component(storage = "SparseSet")]
 pub struct SurfaceMob;
 
-/// Compile the vanilla spawn rules against the server's mob and block
+/// Compile the spawn rules in `files` against the server's mob and block
 /// registries, log a one-line summary (per-rule reasons at DEBUG), and
 /// install the rules resource.
-pub fn install(world: &mut World) {
+pub fn install(world: &mut World, files: &[SpawnRuleFile]) {
     let rules = {
         let mobs = world.resource::<MobRegistry>();
         let blocks = &world
             .resource::<crate::server::game::types::BlockRegistryResource>()
             .0;
-        let mut rules =
-            NaturalSpawnRules::compile(unastar_data::spawn_rules::vanilla(), mobs, blocks);
+        let mut rules = NaturalSpawnRules::compile(files, mobs, blocks);
         rules.add_structures(unastar_data::structure_spawns::vanilla(), mobs, blocks);
         rules
     };

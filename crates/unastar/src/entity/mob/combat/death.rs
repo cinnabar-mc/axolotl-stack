@@ -37,6 +37,7 @@ use crate::entity::mob::state::{Dead, LastHurt, LastPlayerHit, StruckBy};
 use crate::entity::mob::{MobKind, constants};
 use crate::entity::xp_orb::spawn_experience;
 use crate::entity::{EntityRandom, spawn_item_drop};
+use crate::registry::tables::Tables;
 use crate::server::game::sculk::catalyst;
 use crate::server::game::types::{ItemRegistryResource, RecipeRegistryResource};
 use crate::server::game::vibration::{GameEvent, by_actor};
@@ -173,7 +174,7 @@ fn drop_loot(world: &mut World, mob: Entity) {
     let Some(name) = world.get::<LootConfig>(mob).map(|loot| loot.table.clone()) else {
         return;
     };
-    let Some(table) = unastar_data::loot::get(&name) else {
+    let Some(table) = Tables::of(world).loot_table(&name) else {
         warn!(table = %name, "Mob loot table is not in the loot registry");
         return;
     };
@@ -232,7 +233,7 @@ fn drop_loot(world: &mut World, mob: Entity) {
         ..LootContext::default()
     };
     let drops = match unastar_rules::loot::roll(
-        unastar_data::loot::vanilla(),
+        Tables::of(world).loot,
         table,
         &ctx,
         &mut StdRng::seed_from_u64(seed),

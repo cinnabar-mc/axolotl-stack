@@ -11,7 +11,7 @@ use jolyne::valentine::{McpePacketData, actor_flags};
 use super::drowned::summon;
 use super::facets::{Arena, SURFACE, arena_of};
 use super::pets::{flag, tame, wait, yard};
-use super::raiders::{GROUND, without};
+use super::raiders::{GROUND, tough_player, without};
 use super::villager::{
     UNSKILLED, VILLAGER, WORK, claims, fire, look, put, put_bed, quiet, village, villager,
 };
@@ -436,4 +436,47 @@ fn a_cure_lowers_the_prices_of_neighbours() {
     }
     assert_eq!(gossip(&mut a, neighbour), [-200, 0]);
     assert_eq!(gossip(&mut a, cured), [-25, -20]);
+}
+
+/// Zombies after a player on a pillar nobody can climb: each of their searches
+/// fails and looks everywhere, and one or two fit in a tick here. All that ask get
+/// about as many, and a villager still walks to its bed. (300 mobs without a world
+/// take turns in `ai::path`.)
+#[test]
+fn everybody_gets_a_path_search_in_turn() {
+    let mut a = plain(142, NIGHT);
+    a.world().insert_resource(ai::WalkBudget::of(1_024));
+    let bed = IVec3::new(40, 64, 40);
+    let (mob, _) = founder(&mut a, bed);
+    let player = tough_player(&mut a);
+    for y in 64..70 {
+        put(&mut a, IVec3::new(-20, y, 0), "minecraft:stone");
+    }
+    a.world().entity_mut(player).insert(GameMode::Survival);
+    a.move_player(DVec3::new(-19.5, 70.0, 0.5));
+    // Not at the pillar's foot: from there its top hides the player.
+    let zombies: Vec<Entity> = (0..24)
+        .map(|index| {
+            let (x, z) = (f64::from(index % 8), f64::from(index / 8));
+            let feet = DVec3::new(-26.5 + x * 2.0, SURFACE, 6.5 + z * 2.0);
+            a.adult("minecraft:zombie", feet)
+        })
+        .collect();
+    a.world().get_mut::<Position>(mob).unwrap().0 = DVec3::new(52.5, SURFACE, 52.5);
+    a.ticks(250);
+    let mut times = Vec::new();
+    for zombie in zombies {
+        // One that never asked has no way to miss.
+        if let Some(brain) = a.world().get::<ai::MobBrain>(zombie)
+            && brain.searches() > 0
+        {
+            times.push(brain.served());
+        }
+    }
+    times.sort_unstable();
+    assert!(times.len() >= 20, "{times:?}");
+    let (least, most) = (times[0], times[times.len() - 1]);
+    assert!(least >= 3 && most <= 3 * least, "{times:?}");
+    let left = a.feet(mob).distance(bed.as_dvec3());
+    assert!(left < 12.0, "the villager is {left} from its bed");
 }

@@ -57,11 +57,17 @@ flat world's template spawn) is outside them.
 
 World storage is selected with `world.storage_provider = "level_db"` (default)
 or `"blaze_db"`; `world.blazedb_cache_chunks` defaults to `4096` and applies only
-to BlazeDB. World data currently uses `worlds/default/db` relative to the working
-directory. The old sample's `[world.storage]` table and its `data_dir`,
+to BlazeDB. World data is in `worlds/<server.level_name>/db` (`worlds/default/db` by default) relative to
+the working directory. The old sample's `[world.storage]` table and its `data_dir`,
 `leveldb_enabled`, and `save_on_shutdown` keys were never supported and now cause
 a configuration error: remove that table and use the supported `[world]` keys.
 Player storage remains configured separately under `[players]`.
+
+A `server.properties` of BDS in the working directory sets what `unastar.toml` does not
+([docs/guides/server-properties.md](../../docs/guides/server-properties.md)). The resource packs a world lists in its
+`world_resource_packs.json` are read once at the start and offered at the join
+([docs/guides/packs.md](../../docs/guides/packs.md), `src/server/packs.rs`). Its behaviour packs are laid over the vanilla data
+before the registries freeze (`src/registry/addons`).
 
 ### Rules and protection
 
@@ -1823,7 +1829,7 @@ Trapping plugin callbacks are logged, and cancellable callbacks fail closed.
 
 ## Persistence
 
-The world database opens at `worlds/default/db` (LevelDB by default, or BlazeDB
+The world database opens at `worlds/<server.level_name>/db` (LevelDB by default, or BlazeDB
 with `world.blazedb_cache_chunks` cached columns). If it can't be opened, for
 example because another instance holds it, startup fails rather than running
 without chunk persistence. The same goes for the player database at
@@ -1942,7 +1948,7 @@ Spawn rules retain their ordering, and the player joins in the dimension of its
 saved position; a position in a dimension the server does not run is skipped.
 
 Level data is kept as BDS 1.26.51 keeps it (`src/storage/level/`,
-`src/world/level_data.rs`): `worlds/default/level.dat` (clock, tick count,
+`src/world/level_data.rs`): `worlds/<server.level_name>/level.dat` (clock, tick count,
 game rules, world spawn, weather, difficulty, and every BDS setting unastar
 does not use, written back as read) and the world database's `scoreboard`,
 `mobevents`, `WorldClocks`, `tickingarea_<uuid>` and `structuretemplate_<name>`

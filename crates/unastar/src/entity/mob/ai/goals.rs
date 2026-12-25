@@ -56,6 +56,7 @@ use crate::entity::mob::life::pets::sits_out_breeding;
 use crate::entity::mob::state::{InLove, LastHurt, MateRequest};
 use crate::entity::mob::{MobArchetype, MobKind};
 use crate::entity::navigation::{NavigationScratch, WalkMovement, WalkNavigation, WalkWaypoint};
+use crate::entity::systems::BlockSource;
 use crate::entity::systems::physics::contact::lava_feet;
 use crate::registry::block::LiquidKind;
 use crate::registry::collision::Aabb;
@@ -1290,7 +1291,11 @@ pub struct GoalStates {
     pub(super) follow: super::follow_mob::FollowState,
     pub(super) block_seat: super::block_seat::BlockSeatState,
     pub(super) walks: super::village_walks::VillageWalks,
-    pub(super) walk: super::path::WalkShare,
+    /// The tick the walkers' budget last had no search for it.
+    refused: Option<u64>,
+    /// Walk searches that were made, not refused (tests).
+    #[cfg(test)]
+    pub(super) served: u32,
     pub(super) pet_night: super::pet_night::PetNight,
     /// The next tick a way back into the home restriction is looked for.
     pub(super) home_search: u64,
@@ -1399,8 +1404,8 @@ impl<'a> GoalContext<'a> {
         let start = lava_feet(self.world, self.physics, feet.floor().as_ivec3())
             .map_or(feet, |level| feet.with_y(level));
         let budget = self.world.get_resource::<WalkBudget>();
-        if budget.is_some_and(|budget| !budget.allows(self.tick, self.states.walk.searched)) {
-            self.states.walk.refused = Some(self.tick);
+        if budget.is_some_and(|budget| !budget.allows(self.tick, self.entity)) {
+            self.states.refused = Some(self.tick);
             return false;
         }
         let found = find_path(
@@ -1415,7 +1420,10 @@ impl<'a> GoalContext<'a> {
             &mut self.states.scratch,
             &mut self.states.staging,
         );
-        self.states.walk.searched = Some(self.tick);
+        #[cfg(test)]
+        {
+            self.states.served += 1;
+        }
         if let Some(budget) = budget {
             budget.keep(self.states.scratch.spent);
         }
@@ -1425,7 +1433,7 @@ impl<'a> GoalContext<'a> {
     /// Whether a path was not even looked for in this tick, because the others had
     /// used up its search nodes: that there is no way is not known then.
     pub(super) fn search_refused(&self) -> bool {
-        self.states.walk.refused == Some(self.tick)
+        self.states.refused == Some(self.tick)
     }
 
     /// Search a path onto the ground under `point` into the staging buffer.
@@ -1449,7 +1457,7 @@ impl<'a> GoalContext<'a> {
     /// and climbs it; decision 0061). The melee chase and a mount taking its
     /// rider to a target use it.
     pub(super) fn chase_path_toward(&mut self, point: DVec3) -> bool {
-        if self.path_toward(point) {
+        if self.path_toward(point) || self.path_to_door_of(point) {
             return true;
         }
         if !self.physics.wall_climber {
@@ -1457,6 +1465,31 @@ impl<'a> GoalContext<'a> {
         }
         self.stage_straight(point);
         true
+    }
+
+    /// Search a path to the nearest side it can reach of the door whose cell
+    /// `point` is in: a door cell itself is no place to go to. BDS 1.26.51's
+    /// zombie walks up to the panel its target stands behind
+    /// (`testdata/bds-1.26.51-melee-door.json`).
+    fn path_to_door_of(&mut self, point: DVec3) -> bool {
+        let cell = (point + DVec3::Y * 1.0e-3).floor().as_ivec3();
+        if self.swimming()
+            || self.flies()
+            || !self
+                .world
+                .block_at(cell)
+                .is_some_and(|state| self.table.is_door(state))
+        {
+            return false;
+        }
+        let feet = self.body.feet;
+        let middle = cell.as_dvec3() + DVec3::new(0.5, 0.0, 0.5);
+        let mut sides = [DVec3::X, DVec3::NEG_X, DVec3::Z, DVec3::NEG_Z].map(|side| middle + side);
+        sides.sort_by(|a, b| {
+            a.distance_squared(feet)
+                .total_cmp(&b.distance_squared(feet))
+        });
+        sides.into_iter().any(|side| self.path_toward(side))
     }
 
     pub(super) fn follow_staged(&mut self, speed_multiplier: f32) {

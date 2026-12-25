@@ -518,6 +518,43 @@ fn a_shot_outlives_its_shooter_and_keeps_to_griefing() {
     }
 }
 
+/// A ghast's fireball that a player hit back is the player's for good: when that one is
+/// gone the ghast does not get it back, and it neither breaks nor lights a block.
+#[test]
+fn a_returned_fireball_whose_player_is_gone_spares_the_blocks() {
+    use crate::entity::components::Player;
+    use crate::entity::mob::persistence::encode_for_tests;
+    use crate::entity::mob::persistence::loose::SavedOwner;
+    use crate::world::scoreboard::PlayerUniqueId;
+    let ground = IVec3::new(4, 63, 4);
+    let from = DVec3::new(4.5, SURFACE + 5.0, 4.5);
+    for returned in [true, false] {
+        let mut a = quiet(7, Difficulty::Normal, GameMode::Creative);
+        let ghast = dummy(&mut a, GHAST, DVec3::new(-20.5, 70.0, -20.5));
+        // It is saved under an id, as after an autosave.
+        encode_for_tests(a.world(), ghast);
+        let ball = shot(&mut a, FIREBALL, ghast, from, DVec3::NEG_Y * 0.8);
+        if returned {
+            let world = a.world();
+            let player = world.spawn((Player, PlayerUniqueId(77))).id();
+            own(world, ball, player);
+            assert_eq!(world.get::<SavedOwner>(ball).unwrap().id, 77);
+            world.despawn(player);
+            // Somebody's arrival makes the server look for owners.
+            world.spawn((Player, PlayerUniqueId(78)));
+            a.ticks(1);
+            let flight = a.world().get::<ProjectileFlight>(ball).unwrap();
+            assert_ne!(flight.owner, Some(ghast));
+        }
+        land(&mut a, ball);
+        let whole = a.world().block_at(ground) == Some(block("minecraft:grass_block"));
+        assert_eq!(whole, returned, "returned {returned}");
+        if returned {
+            assert_eq!(count_blocks(&mut a, "minecraft:fire", ground, 3), 0);
+        }
+    }
+}
+
 /// `on_hit.definition_event`, `explode` (`causes_fire`, both `mobGriefing`
 /// options): a fireball explodes where it lands, breaking and lighting blocks
 /// only while `mobGriefing` is on. (Stone around the block it hits stays and

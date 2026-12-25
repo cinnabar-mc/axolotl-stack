@@ -698,7 +698,7 @@ fn creative_stack(
         .item_instance;
     let item = items.item_type_by_network_id(source.id)?;
     // The instance descriptor carries the wire block id as an i32; hashes use all 32 bits.
-    let block = block_ids.item_block_from_wire(source.block_runtime_id as u32)?;
+    let block = items.block_from_wire(block_ids, source.block_runtime_id as u32)?;
     let stack = ItemStack::new(item, 1)
         .with_runtime_id(i32::try_from(block).ok()?)
         .with_damage(i16::try_from(source.auxvalue).ok()?)
@@ -1096,6 +1096,11 @@ pub(crate) fn validated_item(
         .then(ItemStack::empty);
     }
     let item = items.item_type_by_network_id(i32::from(wire.id))?;
+    // Kept items nobody registers are shown as this one. A client that names it
+    // means one of those, whose name only the server has.
+    if item.identifier() == crate::registry::item::SHOWN_AS {
+        return None;
+    }
     if wire.stacksize == 0
         || wire.stacksize > u16::from(item.max_stack_size())
         || !user_data::fits(&wire.user_data_buffer, usize::MAX)
@@ -1104,7 +1109,7 @@ pub(crate) fn validated_item(
     }
     let stack = ItemStack::new(item, u8::try_from(wire.stacksize).ok()?)
         .with_runtime_id(
-            i32::try_from(block_ids.item_block_from_wire(wire.block_runtime_id)?).ok()?,
+            i32::try_from(items.block_from_wire(block_ids, wire.block_runtime_id)?).ok()?,
         )
         .with_damage(i16::try_from(wire.auxvalue).ok()?)
         .with_nbt(wire.user_data_buffer.clone());

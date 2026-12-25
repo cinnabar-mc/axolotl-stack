@@ -145,6 +145,7 @@ use crate::entity::components::{
     ActiveEffect, DroppedItem, EffectType, OnGround, PhysicsBody, Player, Position, Rotation,
     Velocity,
 };
+use crate::entity::cushion::Cushion;
 use crate::entity::definition::DefinitionState;
 use crate::entity::definition::attributes::AttributeId;
 use crate::entity::definition::components::MovementConfig;
@@ -200,6 +201,12 @@ impl MobBrain {
     #[cfg(test)]
     pub fn searches(&self) -> u32 {
         self.states.searches
+    }
+
+    /// The walk searches it got of those (tests).
+    #[cfg(test)]
+    pub fn served(&self) -> u32 {
+        self.states.served
     }
 
     /// The float control's state (tests).
@@ -375,6 +382,10 @@ pub fn tick_mob_ai(
         }));
     if scratch.mobs.is_empty() {
         return;
+    }
+    // Who got no path search in the last tick has the first now.
+    if let Some(budget) = world.get_resource::<WalkBudget>() {
+        budget.order(&mut scratch.mobs, |mob| mob.0);
     }
     let tick = world.resource::<TickCounter>().current;
     scratch.nearby.rebuild(
@@ -1062,8 +1073,12 @@ fn think(
         yaw = rotation.yaw;
     }
     let (jump, jump_power) = match mob.get::<DynamicJump>() {
-        // A skipping mob only moves while it hops (`skip`).
-        Some(skip) if mob.contains::<SkipMovement>() && body.liquid.is_none() => {
+        // A skipping mob only moves while it hops (`skip`), but climbs as any.
+        Some(skip)
+            if mob.contains::<SkipMovement>()
+                && body.liquid.is_none()
+                && body.climb_speed.is_none() =>
+        {
             let hop = states.skip.control(skip, &body, movement);
             (goal_jump || hop.is_some(), hop.unwrap_or(jump_power))
         }
@@ -1678,7 +1693,7 @@ pub struct Pusher {
 /// velocities change: players are moved by their own client. Riders take no
 /// part: their own mount would push them, and they it. Vehicles push by
 /// their own presets (`entity::vehicle::push`), and an armor stand pushes
-/// nobody (provisional).
+/// nobody (provisional), nor does a cushion.
 #[allow(clippy::type_complexity)]
 pub fn push_mobs(
     mut mobs: Query<
@@ -1696,6 +1711,7 @@ pub fn push_mobs(
             Without<Riding>,
             Without<Vehicle>,
             Without<ArmorStand>,
+            Without<Cushion>,
         ),
     >,
     players: Query<&Position, (With<Player>, Without<Riding>)>,

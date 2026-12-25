@@ -57,7 +57,6 @@ use crate::entity::mob::combat::{Hit, hurt_mob, send_actor_event};
 use crate::entity::mob::components::KnockbackPower;
 use crate::entity::mob::net::network::record_spawn_state;
 use crate::entity::mob::net::sound::{play_level_sound, queue_synced_sound};
-use crate::entity::mob::persistence::loose::remember_owner;
 use crate::entity::mob::state::Dead;
 use crate::entity::mob::{MobKind, SpawnCause, spawn_mob};
 use crate::entity::player_life::hurt_player;
@@ -393,7 +392,6 @@ pub(crate) fn shoot(
         return false;
     };
     super::own(world, rocket, shooter);
-    remember_owner(world, rocket, shooter);
     true
 }
 

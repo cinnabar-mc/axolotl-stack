@@ -20,6 +20,7 @@ use crate::entity::definition::flags::ActorFlags;
 use crate::entity::mob::components::EquipmentConfig;
 use crate::entity::mob::constants::PICKUP_LOOT_CHANCE;
 use crate::item::ItemStack;
+use crate::registry::tables::Tables;
 use crate::server::game::types::ItemRegistryResource;
 use crate::server::game::{LootContext, LootLevel, loot_stacks};
 
@@ -61,7 +62,7 @@ pub fn equip_from_table(world: &mut World, mob: Entity, config: &EquipmentConfig
 
 /// Roll the gear table `name` for `mob` with the level's difficulty facts.
 fn roll_table(world: &mut World, mob: Entity, name: &str) -> Vec<ItemStack> {
-    let Some(table) = unastar_data::loot::get(name) else {
+    let Some(table) = Tables::of(world).loot_table(name) else {
         warn!(table = %name, "Gear table is not in the loot registry");
         return Vec::new();
     };
@@ -80,7 +81,7 @@ fn roll_table(world: &mut World, mob: Entity, name: &str) -> Vec<ItemStack> {
         ..LootContext::default()
     };
     match unastar_rules::loot::roll(
-        unastar_data::loot::vanilla(),
+        Tables::of(world).loot,
         table,
         &ctx,
         &mut StdRng::seed_from_u64(seed),

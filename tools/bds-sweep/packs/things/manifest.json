@@ -1,0 +1,29 @@
+{
+  "format_version": 2,
+  "header": {
+    "name": "things",
+    "description": "New items, entities and blocks, to see how BDS numbers and announces them",
+    "uuid": "cfce3034-c1d3-5f40-8af3-45076d2f6fda",
+    "version": [
+      1,
+      0,
+      0
+    ],
+    "min_engine_version": [
+      1,
+      21,
+      100
+    ]
+  },
+  "modules": [
+    {
+      "type": "data",
+      "uuid": "beb6e1e1-4d4b-5452-98ba-d68c41e69fb4",
+      "version": [
+        1,
+        0,
+        0
+      ]
+    }
+  ]
+}

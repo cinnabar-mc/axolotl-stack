@@ -55,15 +55,15 @@ ask = ["^blocks:minecraft:(trapped_)?chest \\| set between two chests"]
 
 [[session]]
 id = "B14"
-title = "Repeaters and comparators under a click"
+title = "Clicks: repeaters, comparators, and what deny and border blocks stop"
 work = 1
-ask = ["^blocks:minecraft:(un)?powered_comparator \\|"]
+ask = ["^blocks:minecraft:(un)?powered_comparator \\|", "^blocks:minecraft:(deny|border_block) \\|", "beyond a border block"]
 
 [[session]]
 id = "B13"
 title = "Vaults"
 work = 1
-ask = ["^blocks:minecraft:vault \\|"]
+ask = ["^blocks:minecraft:trial_spawner \\|", "^blocks:minecraft:vault \\|"]
 
 [[session]]
 id = "B12"
@@ -152,7 +152,7 @@ work = 2
 ask = [
   "coral", "liquid layer", "^blocks:.*(lightning_rod|:fire|soul_fire|:lava|:ice|snow_layer|campfire|anvil|dripstone|sulfur_spike) \\|",
   "^blocks:.*frosted_ice \\|", "daylight that comes in from the side", "^systems:world\\.(fire|weather|falling_blocks|lighting|liquids|explosions|game_rules) \\|", "^commands:weather",
-  "lightning_bolt", "SnowGolem|snow_golem/(hurt|trail)", "cooled by height", "blocks to light air", "copper it stands on",
+  "lightning_bolt", "SnowGolem|snow_golem/(hurt|trail)", "xp_orb/buoyant", "cooled by height", "blocks to light air", "copper it stands on",
   "^blocks:.*(:cactus|sweet_berry_bush|wither_rose|magma) \\|", "^systems:world\\.difficulty",
 ]
 
@@ -269,9 +269,9 @@ ask = ["^entities:minecraft:(horse|donkey|mule|camel|camel_husk|llama|trader_lla
 
 [[session]]
 id = "M11"
-title = "Minecarts and armor stands"
+title = "Minecarts, armor stands and cushions"
 work = 2
-ask = ["minecart", "^blocks:.*rail \\|", "armor_stand"]
+ask = ["minecart", "^blocks:.*rail \\|", "armor_stand", "^entities:minecraft:cushion(/| \\|)"]
 
 [[session]]
 id = "M12"
@@ -339,6 +339,12 @@ ask = [
 gaps = ["^protocol:(SimpleEvent|UpdateClientOptions|ClientMovementPredictionSync|MapCreateLockedCopy)Packet"]
 
 [[session]]
+id = "K1"
+title = "Packs and server.properties"
+work = 1
+ask = ["^systems:platform\\.(addons|resource_packs) \\|", "^systems:platform\\.server_config \\| .*(level-seed|player-idle-timeout|key that is there twice)"]
+
+[[session]]
 id = "P1"
 title = "Two players: skins, hands, abilities, settings screens, chat"
 work = 3
@@ -373,6 +379,12 @@ ask = [
   "^blocks:minecraft:(mob_spawner|bubble_column|structure_void|stonecutter) \\|", "^blocks:minecraft:\\w*copper_door \\|",
   "^blocks:minecraft:(oak|birch|cherry)_sapling \\| .*bee nest",
 ]
+
+[[session]]
+id = "X1"
+title = "Redstone, and the order of a tick"
+work = 2
+ask = ["^systems:world\\.chunk_ticking \\| with players and ticking areas at once"]
 
 [[session]]
 id = "X2"

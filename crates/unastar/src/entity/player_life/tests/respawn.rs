@@ -440,6 +440,48 @@ fn a_first_join_stands_around_the_world_spawn() {
     assert!(state.take_first_joins().is_empty());
 }
 
+/// A wall of border blocks, however low, keeps respawning players on the spawn's side,
+/// and a ring of them at the spawn itself.
+#[test]
+fn nobody_respawns_beyond_a_border() {
+    let border = crate::registry::BlockRegistry::vanilla()
+        .default_state_id_by_name("minecraft:border_block")
+        .unwrap();
+    let ring = |x: i32, z: i32| x.abs().max(z.abs()) == 1;
+    let wall = |x: i32, _: i32| x == 1;
+    type Wall<'a> = (&'a str, &'a dyn Fn(i32, i32) -> bool, i32);
+    let walls: [Wall; 2] = [("wall", &wall, 0), ("ring", &ring, 0)];
+    for (name, stands, most_x) in walls {
+        let mut h = harness(Difficulty::Normal);
+        let spawn = IVec3::new(0, 16, 0);
+        let place = super::super::respawn::standing_in(spawn);
+        h.world()
+            .insert_resource(super::super::respawn::WorldSpawn(place));
+        for (x, z) in (-2..=2).flat_map(|x| (-2..=2).map(move |z| (x, z))) {
+            if stands(x, z) {
+                h.set_block(spawn + IVec3::new(x, -9, z), border);
+            }
+        }
+        h.rules()
+            .set_value("spawnRadius", GameRuleValue::Int(2))
+            .unwrap();
+        for _ in 0..24 {
+            let player = h.player;
+            crate::entity::player_life::kill_player(h.world(), player);
+            h.route(RespawnPacket {
+                state: EnumsPlayerRespawnState::Clientreadytospawn,
+                ..Default::default()
+            });
+            h.tick();
+            let away = super::super::respawn::feet_block(eyes(h.feet())) - spawn;
+            assert!(away.x <= most_x, "{name}: {away}");
+            if name == "ring" {
+                assert_eq!((away.x, away.z), (0, 0));
+            }
+        }
+    }
+}
+
 /// The feet of a player in the middle of `block`.
 fn standing(block: IVec3) -> DVec3 {
     super::super::respawn::standing_in(block) - DVec3::Y * PLAYER_EYE_HEIGHT

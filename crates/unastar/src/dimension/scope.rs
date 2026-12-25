@@ -55,6 +55,7 @@ use crate::entity::mob::{ai, persistence};
 use crate::entity::player_life::{authority, respawn, rules as player_rules, sleep};
 use crate::entity::spawning;
 use crate::registry::entity as actors;
+use crate::registry::tables;
 use crate::server::autosave;
 use crate::server::game;
 use crate::server::game::appearance::skin;
@@ -69,6 +70,7 @@ server_wide! {
     // Registries and what is compiled from them, fixed after the start.
     actors::ActorDefinitionRegistry,
     actors::EntityRegistryResource,
+    tables::Tables,
     ai::PathBlockTable,
     authority::MotionTable,
     scenes::DialogueScenes,
@@ -139,6 +141,7 @@ server_wide! {
     commands::Asker,
     commands::ConsoleNotes,
     dialogue::Initiator,
+    exec::ActivePacks,
     exec::Allowlist,
     exec::OperatorList,
     exec::PlayerLimit,
@@ -176,6 +179,7 @@ pub(super) const PER_DIMENSION: &[&str] = &[
     "Campfires",
     "Changed",
     "ChunkManager",
+    "ChunkOrder",
     "ChunkTickingState",
     "ColumnLoads",
     "CommandBlocks",
@@ -199,8 +203,10 @@ pub(super) const PER_DIMENSION: &[&str] = &[
     "PowerBlocks",
     "PortalWork",
     "Readings",
+    "Reckoned",
     "Redstone",
     "RodPulses",
+    "ScaffoldChecks",
     "Sculk",
     "Scheduled",
     "ScheduledBlocks",

@@ -1,0 +1,15 @@
+# Session K1, question 3: the world lists version 1.0.0 of a pack, installed is 1.1.0. Is it offered?
+#   python tools/bds-sweep/player_script.py tools/bds-sweep/scripts/packs-version.txt --label packs-version
+# Read: ResourcePacksInfo and ResourcePackStack of the join (packs-new.txt lists the same pack rightly: the control),
+# the chunk size in ResourcePackDataInfo, and the console. The behaviour pack is listed as 9.0.0 and is 1.0.0.
+property content-log-console-output-enabled=true
+pack resource looks 1.0.0
+pack behavior order-a 9.0.0
+launch Looker
+wait 2
+cmd loot spawn 3 -60 0 loot "entities/cow"
+wait 2
+cmd packstack client verbose exclude-vanilla
+cmd packstack server verbose exclude-vanilla
+wait 1
+quit Looker

@@ -1,0 +1,32 @@
+{
+  "format_version": "1.21.100",
+  "minecraft:item": {
+    "description": {
+      "identifier": "things:agate",
+      "menu_category": {
+        "category": "equipment"
+      }
+    },
+    "components": {
+      "minecraft:icon": "apple",
+      "minecraft:max_stack_size": 16,
+      "minecraft:wearable": {
+        "slot": "slot.armor.head",
+        "protection": 2
+      },
+      "minecraft:repairable": {
+        "repair_items": [
+          {
+            "items": [
+              "minecraft:stick"
+            ],
+            "repair_amount": 5
+          }
+        ]
+      },
+      "minecraft:durability": {
+        "max_durability": 50
+      }
+    }
+  }
+}

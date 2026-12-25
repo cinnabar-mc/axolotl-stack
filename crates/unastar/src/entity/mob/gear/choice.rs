@@ -165,8 +165,7 @@ pub fn would_equip(world: &World, mob: Entity, item: &ItemStack) -> bool {
         }
         // Only what does damage is worth holding.
         None => {
-            unastar_data::melee::attack_damage(Some(item.item_id()))
-                > unastar_data::melee::attack_damage(None)
+            item.attack_damage() > unastar_data::melee::attack_damage(None)
                 && should_replace(
                     &carried(equipment, held_slot(item.item_id())),
                     item,

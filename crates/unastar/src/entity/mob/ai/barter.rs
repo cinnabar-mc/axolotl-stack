@@ -21,6 +21,7 @@ use crate::entity::mob::constants::{
 };
 use crate::entity::{EntityRandom, PLAYER_EYE_HEIGHT, spawn_item_drop};
 use crate::item::ItemStack;
+use crate::registry::tables::Tables;
 use crate::server::game::types::ItemRegistryResource;
 use crate::server::game::{LootContext, loot_stacks};
 
@@ -98,7 +99,7 @@ fn customer(world: &mut World, feet: DVec3) -> Option<DVec3> {
 
 /// One roll of the barter table `name`.
 pub(crate) fn roll(world: &mut World, name: &str) -> Vec<ItemStack> {
-    let Some(table) = unastar_data::loot::get(name) else {
+    let Some(table) = Tables::of(world).loot_table(name) else {
         warn!(table = %name, "barter table is not in the loot registry");
         return Vec::new();
     };
@@ -114,7 +115,7 @@ pub(crate) fn roll(world: &mut World, name: &str) -> Vec<ItemStack> {
         ..LootContext::default()
     };
     match unastar_rules::loot::roll(
-        unastar_data::loot::vanilla(),
+        Tables::of(world).loot,
         table,
         &ctx,
         &mut StdRng::seed_from_u64(seed),

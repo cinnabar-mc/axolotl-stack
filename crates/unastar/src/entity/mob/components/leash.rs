@@ -29,6 +29,8 @@ use unastar_rules::filter::Filter;
 pub enum LeashError {
     #[error("leash distance {0} is not a finite, non-negative number of blocks")]
     Distance(f32),
+    #[error("leash rotation {0} is not a finite angle")]
+    Angle(f32),
     #[error(transparent)]
     Event(#[from] SelfEventError),
     #[error(transparent)]
@@ -47,6 +49,9 @@ pub struct LeashRules {
     /// Beyond this distance the lead breaks.
     pub max_distance: f64,
     pub spring: LeashSpringType,
+    /// Degrees between the way the mob faces at rest on the lead and its
+    /// holder's (`rotation_adjustment`).
+    pub turned: f32,
 }
 
 impl LeashRules {
@@ -56,6 +61,7 @@ impl LeashRules {
         hard_distance: provisional::LEASH_PRESET_HARD_DISTANCE as f64,
         max_distance: provisional::LEASH_PRESET_MAX_DISTANCE as f64,
         spring: provisional::LEASH_PRESET_SPRING_TYPE,
+        turned: 0.0,
     };
 }
 
@@ -111,6 +117,14 @@ fn distance(blocks: f32) -> Result<f64, LeashError> {
     }
 }
 
+fn angle(degrees: f32) -> Result<f32, LeashError> {
+    if degrees.is_finite() {
+        Ok(degrees)
+    } else {
+        Err(LeashError::Angle(degrees))
+    }
+}
+
 /// The configuration used when no preset passes (see the module docs).
 fn default_rules(b: &body::Leashable) -> Result<LeashRules, LeashError> {
     let authored = (b.soft_distance, b.hard_distance, b.max_distance)
@@ -129,7 +143,7 @@ fn default_rules(b: &body::Leashable) -> Result<LeashRules, LeashError> {
             0.0 => LeashRules::DEFAULT.max_distance,
             blocks => blocks,
         },
-        spring: LeashRules::DEFAULT.spring,
+        ..LeashRules::DEFAULT
     })
 }
 
@@ -147,6 +161,7 @@ fn compile(b: body::Leashable) -> Result<LeashableConfig, LeashError> {
                     hard_distance: distance(preset.hard_distance)?,
                     max_distance: distance(preset.max_distance)?,
                     spring: preset.spring_type,
+                    turned: angle(preset.rotation_adjustment)?,
                 },
             ))
         })

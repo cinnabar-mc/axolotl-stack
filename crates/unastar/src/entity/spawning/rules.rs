@@ -277,6 +277,8 @@ pub struct SpawnEntry {
     pub underground: bool,
     pub underwater: bool,
     pub lava: bool,
+    /// Not in a bubble column (`disallow_spawns_in_bubble`).
+    pub avoids_bubbles: bool,
     pub brightness: (i32, i32),
     /// `adjust_for_weather`: the brightness is judged under a rainy sky.
     pub adjust_for_weather: bool,
@@ -581,6 +583,7 @@ fn compile_entry(
         underground: condition.spawns_underground.is_some(),
         underwater: condition.spawns_underwater.is_some(),
         lava: condition.spawns_lava.is_some(),
+        avoids_bubbles: condition.disallow_spawns_in_bubble.is_some(),
         brightness: condition
             .brightness_filter
             .as_ref()
