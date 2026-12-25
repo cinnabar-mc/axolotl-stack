@@ -2269,21 +2269,19 @@ def caps(args: argparse.Namespace) -> None:
 
 def locate(args: argparse.Namespace) -> None:
     """Where /locate finds structures and biomes of the Nether and the End
-    from a grid of points within 1,000 blocks, and across dimensions (Q23)."""
-    found: dict[tuple[str, str], dict[tuple[int, int], int]] = {}
+    from a grid of points within 1,000 blocks, and across dimensions (Q23).
+    `locate_fixture.py` reads the answers."""
     with Session('locate', args.out, level_type='DEFAULT') as s:
-        for dimension, names in (('nether', ['fortress', 'bastion_remnant', 'ruined_portal']), ('the_end', ['end_city'])):
+        for dimension, names in () if args.what == 'others' else (('nether', ['fortress', 'bastion_remnant', 'ruined_portal']), ('the_end', ['end_city'])):
             for name in names:
-                places_ = found.setdefault((dimension, name), {})
                 for x in range(-1000, 1001, 250):
                     for z in range(-1000, 1001, 250):
                         line = s.ask(f'execute in {dimension} positioned {x} 64 {z} run locate structure {name}', r'nearest|ould not|ERROR|No ').string
-                        if match := re.search(r'(-?\d+)[^-\d]+(?:\(y\?\)|~|-?\d+)?[^-\d]+(-?\d+)', line.split('] ', 1)[-1]):
-                            spot = (int(match[1]), int(match[2]))
-                            places_[spot] = places_.get(spot, 0) + 1
-                print(dimension, name, len(places_), sorted(places_), '|', line.split('] ', 1)[-1], flush=True)
+                print(dimension, name, '|', line.split('] ', 1)[-1], flush=True)
         for line in ('locate structure fortress', 'execute in nether run locate structure village', 'execute in the_end run locate structure fortress',
-                     'execute in nether run locate biome warped_forest', 'locate biome warped_forest', 'execute in the_end run locate biome the_end',
+                     'execute in nether run locate biome minecraft:warped_forest', 'locate biome minecraft:warped_forest',
+                     'execute in the_end run locate biome minecraft:the_end', 'execute in nether run locate biome minecraft:plains',
+                     'execute in nether positioned 1000 64 0 run locate biome minecraft:warped_forest',
                      'execute in nether run locate structure stronghold'):
             print(line, '->', s.ask(line, r'nearest|ould not|ERROR|No |found', 90).string.split('] ', 1)[-1], flush=True)
 
@@ -2628,6 +2626,8 @@ def main() -> int:
             command.add_argument('--wait', type=float, default=8, help='seconds from the last crystal to the stop')
         if run in (end, dragon):
             command.add_argument('--old', action='store_true', help='a client that skips refused sub-chunks')
+        if run is locate:
+            command.add_argument('--what', choices=['all', 'others'], default='all')
         if run is egg:
             command.add_argument('--what', choices=['ground', 'high'], default='ground')
         if run is perch:

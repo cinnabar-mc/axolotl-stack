@@ -565,3 +565,15 @@ Clicked with an empty hand, night, easy difficulty; the player 3 blocks away.
   is pulled to it: 6 of 6, to (7.8 to 8.9, 5.1 to 5.8). Without a breeze the same throw pulls to (8.5, 13.9).
 
 So nothing about its owner changes. The hanging is odd, and is BDS's own: the pearl is caught inside the breeze's box.
+
+## Q23: structures (`locate`)
+
+`/locate structure` asked at y 64 from 81 points, 250 blocks apart, within 1,000 blocks of (0, 0), seed 12345. It named 11 fortresses, 22 bastion remnants, 36 ruined portals of the Nether
+and 15 end cities, up to 1,870 blocks away. Every question with its answer: `crates/unastar/tests/fixtures/bds_1_26_51_seed_12345_structures.json`.
+
+- The answer is a chunk's corner for a fortress ((-480, -864)) and its **middle** for the others ((-1688, -1432) is 8 mod 16 on both axes). The distance is level, cut down to a whole number.
+- **It is not always the nearest one**: for 9, 35, 20 and 44 of the 81 points another of those found was nearer, by up to a few hundred blocks. The list is
+  therefore what the command says, not proof that nothing else stands there.
+- The answer names the place as `is at block -480, (y?), -864 (537 blocks away)`.
+- A structure of another dimension is not looked for: `No valid structure found within a reasonable distance` for a fortress asked for in the Overworld or the End, and
+  for a village or a stronghold in the Nether.
