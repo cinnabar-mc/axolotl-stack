@@ -74,8 +74,10 @@ None of these numbers comes from a measurement. They are a starting point to cor
 - Good, because it stays so until the next pass, whoever leaves, joins again or walks away. Nobody can double an
   item by leaving at the right moment before a crash.
 - Bad, because a crash can still duplicate or lose an item that moved between a player and a chunk, two players or
-  two chunks, in two cases: it comes during a pass, a few ticks in which some of the chunks are newer than the
-  players; or in more than 64 chunks something kept changing hands and the closing tick left that chunk out.
+  two chunks, in two cases: it comes at the end of a pass, when some of the chunks are newer than the players; or in more than 64 chunks something kept changing hands and the closing tick left that chunk out.
+  The first lasts from the first copy of a chunk in which something changed hands to the end of the closing tick's
+  writes. These chunks are copied after all others for that reason, so it is a tick for every 4 of them, plus the
+  writes: 10 of them take a few ticks, 1000 about 13 seconds. On BlazeDB it ends with the pass's checkpoint.
 - Bad, because a player who left loses up to a minute in a crash, as the ones who stayed do. It was saved at once
   before, and only the chests were older.
 - Bad, because a chunk somebody built in and left stays in memory for up to a minute.

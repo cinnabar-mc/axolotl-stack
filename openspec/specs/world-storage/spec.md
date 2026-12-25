@@ -628,6 +628,15 @@ A tick SHALL copy at most `autosave.saves_per_tick` chunks, except for a pass's 
 
 Evidence: crates/unastar/src/server/autosave.rs (`Autosave::save_batch`, `Autosave::run_queued`, `MAX_WRITES_IN_FLIGHT`), crates/unastar/src/server/autosave/tests.rs (`a_tick_copies_no_more_than_the_budget`)
 
+### Requirement: What changed hands is copied right before the players
+A pass SHALL copy the chunks in which something may have changed hands after all others and right before its closing tick, also one in which that happened while it was queued. A chunk that an actor left for one of them MUST wait with it.
+
+#### Scenario: Chest among many chunks with mobs
+- **WHEN** a pass has a chest to save that changed, and many chunks with mobs, and a block is placed in one of those before its turn
+- **THEN** these two are written after all others
+
+Evidence: crates/unastar/src/server/autosave.rs (`Autosave::close`, `Autosave::save_batch`), crates/unastar/src/server/autosave/tests.rs (`what_changed_hands_is_copied_right_before_the_players`, `a_chunk_a_mob_left_waits_for_the_one_it_went_into`)
+
 ### Requirement: A pass encodes a bounded number of actors a tick
 Next to its closing tick, a pass SHALL encode at most 256 actors a tick, or one chunk with more mobs than that. The records of items and orbs MUST stay encoded, so that later copies only write the numbers that change into them, and the ones without such a record MUST be encoded over several ticks before their chunk is copied, also before the closing tick. A pass MAY give that up after 400 ticks.
 

@@ -4,8 +4,11 @@
 //! A *pass* starts `[autosave] interval_seconds` after the previous one ended
 //! and writes, in this order:
 //!
-//! 1. every loaded chunk that changed, then every one holding mobs or with
-//!    actors stored earlier, `saves_per_tick` at a time;
+//! 1. every loaded chunk that changed by itself, then every one holding mobs or
+//!    with actors stored earlier, and last the ones in which something may have
+//!    changed hands, `saves_per_tick` at a time. From the first of those until
+//!    step 2 storage has them newer than the players, so nothing else is copied
+//!    in between;
 //! 2. in one tick, every player, the ones who left since the last pass, and the
 //!    chunks in which something may have changed hands during step 1 (at most
 //!    [`MAX_CLOSING_CHUNKS`]): the *closing tick*. An item that moved between a
@@ -168,6 +171,11 @@ struct Pass {
     stage: Stage,
     /// See [`MAX_CATCH_UPS`].
     catch_ups: u32,
+    /// The chunks in which something may have changed hands have their turn.
+    /// Until then such a chunk is not copied.
+    last: bool,
+    /// Chunks to copy with those, because an actor went from them into one.
+    later: Vec<Entity>,
     /// Ticks spent on [`encode_ahead`].
     ahead: u32,
     /// See [`PASSES_PER_AGE`].
@@ -468,18 +476,16 @@ impl Autosave {
         self.actors
             .retain(|&chunk, _| world.get_entity(chunk).is_ok());
         self.untouched.clear();
-        // Edits first: a crash loses a player's work before a mob's steps.
-        let mut queue = VecDeque::new();
-        let (mut by_itself, mut with_actors) = (Vec::new(), Vec::new());
+        let (mut queue, mut with_actors) = (VecDeque::new(), Vec::new());
         for (chunk, why) in unsaved(world) {
             match why {
-                Unsaved::Exchanged => queue.push_back(chunk),
-                Unsaved::Edited => by_itself.push(chunk),
+                Unsaved::Edited => queue.push_back(chunk),
                 Unsaved::Actors => with_actors.push(chunk),
-                Unsaved::Untouched => {}
+                // Exchanged ones have their turn right before the players
+                // (`close`), whichever they are by then.
+                Unsaved::Exchanged | Unsaved::Untouched => {}
             }
         }
-        queue.extend(by_itself);
         queue.extend(with_actors);
         self.passes += 1;
         // A backup is made of what a hold leaves.
@@ -489,6 +495,8 @@ impl Autosave {
             queue,
             stage: Stage::Chunks,
             catch_ups: 0,
+            last: false,
+            later: Vec::new(),
             ahead: 0,
             ages: if fresh { Ages::Fresh } else { Ages::Kept },
             hold,
@@ -532,8 +540,8 @@ impl Autosave {
         }
     }
 
-    /// The pass has written every chunk it began with. Copies in this one
-    /// tick all players and the chunks in which something may have changed
+    /// The pass has written every chunk it began with. First come the chunks in
+    /// which something may have changed hands, then this copies in one tick all players and the chunks in which something may have changed
     /// hands since they were copied, so that what is stored of both is from one
     /// moment; or, if those are too many for one tick, sends them through the
     /// budget first. What only grew or flowed since is left to the next pass.
@@ -546,6 +554,15 @@ impl Autosave {
             .filter(|&(_, why)| why == Unsaved::Exchanged)
             .map(|(chunk, _)| chunk)
             .collect();
+        if !std::mem::replace(&mut pass.last, true) {
+            let mut later = std::mem::take(&mut pass.later);
+            later.retain(|chunk| !changed.contains(chunk));
+            later.extend(&changed);
+            if !later.is_empty() {
+                pass.queue = later.into();
+                return;
+            }
+        }
         if changed.len() > MAX_CLOSING_CHUNKS {
             // Failed writes left theirs changed; copying them again now would
             // only fail again.
@@ -604,6 +621,10 @@ impl Autosave {
             }
         }
         queue.extend(busy);
+        if self.pass.as_ref().is_some_and(|pass| !pass.last) {
+            let exchanged = chunks_with_exchanges(world, &chunks);
+            chunks.retain(|chunk| !exchanged.contains(chunk));
+        }
         // As many of them as a tick may encode, the first in any case.
         let (mut within, mut to_encode) = (0, 0);
         for actors in actors_to_encode(world, &chunks) {
@@ -699,6 +720,15 @@ impl Autosave {
         let ages = self.pass.as_ref().map_or(Ages::Fresh, |pass| pass.ages);
         let snapshots = snapshot_in_passing(world, chunks, ages);
         let next = crossed_into(world, &snapshots);
+        // One an actor went into would have to be written next, but it waits for
+        // the players. Then the chunk the actor left waits with it.
+        if let Some(pass) = &mut self.pass
+            && !pass.last
+            && !chunks_with_exchanges(world, &next).is_empty()
+        {
+            pass.later.extend(chunks);
+            return Vec::new();
+        }
         for ChunkSnapshot {
             chunk,
             pos,

@@ -1611,9 +1611,14 @@ every player together with up to 64 chunks in which something changed hands
 meanwhile, so an item that moved between a player and a chest is stored once.
 That counts for blocks and containers, for mobs that gave or took an item or
 died, and for things thrown, dropped or picked up. Until a pass has copied such
-a chunk with the players, it doesn't unload, and a player who leaves is written
-by the next pass too: its record waits in memory, also for the player itself if
-it joins again. When more than 256 wait, a pass starts at once. A chunk that
+a chunk with the players, it doesn't unload.
+
+A player who left within the last save interval is written with the next save,
+not when it leaves. If the server crashes before that, the player loses
+everything since the save before, like the players still online: up to
+`autosave.interval_seconds` (60 seconds by default) plus the time the save takes.
+Its record waits in memory until then, also for the player itself if it joins
+again. When more than 256 wait, a pass starts at once. A chunk that
 only changed by itself (plants, water, fire) unloads as before. Then follows the level
 data. The writes run in the background, so slow storage delays the save and not
 the game. Generated chunks nobody touched are written between the passes. A

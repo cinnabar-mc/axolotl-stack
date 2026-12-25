@@ -616,6 +616,7 @@ fn a_chunk_full_of_items_loads_bit_by_bit() {
 #[test]
 fn a_kept_record_is_the_one_encoded_now() {
     type Change = fn(&mut World, Entity);
+    const NEW_GATE: &str = "a gate it did not have";
     let mut server = void_server();
     let world = server.ecs.world_mut();
     let at = DVec3::new(8.5, 20.0, 8.5);
@@ -638,10 +639,16 @@ fn a_kept_record_is_the_one_encoded_now() {
             age.0 += 1000;
         }
     };
-    let changes: [(&str, bool, Change); 5] = [
+    let changes: [(&str, bool, Change); 6] = [
         ("nothing", true, |_, _| {}),
         ("moves", true, moves),
-        ("gates", true, |world, actor| {
+        ("a gate it has", true, |world, actor| {
+            if let Some(mut delay) = world.get_mut::<PickupDelay>(actor) {
+                *delay = PickupDelay::restored(3, 0);
+            }
+        }),
+        // Nobody threw it, so its record had no place for this one.
+        (NEW_GATE, false, |world, actor| {
             if let Some(mut delay) = world.get_mut::<PickupDelay>(actor) {
                 *delay = PickupDelay::restored(3, 7);
             }
@@ -663,6 +670,8 @@ fn a_kept_record_is_the_one_encoded_now() {
         for (what, keeps, change) in changes {
             change(world, actor);
             let id = Some(unique_id(world, actor));
+            // An orb has no gates.
+            let keeps = keeps || what == NEW_GATE && actor == orb;
             assert_eq!(!kept::is_missing(world, actor, id), keeps, "{what}");
             let kept = save(world, actor);
             world.entity_mut(actor).remove::<KeptRecord>();

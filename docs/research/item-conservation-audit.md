@@ -160,7 +160,7 @@ chunk loaded when the set-up fills it.
 
 | Case | What happens | What to do |
 |---|---|---|
-| A kill during a pass or the final save | A few ticks in which chunks and players differ | Accepted and described by decision 0073 (D8) |
+| A kill at the end of a pass or in the final save | Chunks and players differ from the first copy of a chunk in which something changed hands until the players are written: in a pass a tick for every 4 such chunks, plus the writes | Accepted and described by decision 0073 (D8) |
 | A block that a piston moves when the server stops or its chunk unloads | It stays a moving block, and a chest keeps its contents where nobody gets at them | When a chunk loads, turn each `MovingBlock` actor into its `movingBlock` state and put its `movingEntity` there; `Pistons::end_due` already leaves such a cell alone. Needs a block state from its tag, the inverse of `block_actors::block_tag` (D17) |
 | A mob that turns into another one | A saddle is gone, and so is picked-up equipment where the pack does not ask to keep it (stray to skeleton) | Follows the pack as far as it says; measure D18 before changing it |
 | A container window of a player that walks away | It stays open at any distance while the chunk is loaded. Nothing doubles, but items travel | Measure the distance (D13) |
