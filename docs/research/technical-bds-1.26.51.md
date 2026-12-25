@@ -352,6 +352,9 @@ answer to a request]:
 - **Price** = floor(base + base × demand × multiplier): 32 sticks at demand 16 cost 57.
 - **Hero of the Village** at level I to V takes off floor(base × (0.3 + 0.0625 × (level - 1))), at least 1, and leaves at least 1: 32 without demand costs
   23, 21, 19, 17, 15; an offer for 2 or 3 emeralds costs 1 or 2 at every level.
+- **A cured villager** [`cure`: a fletcher killed by a zombie, risen, given Weakness and a golden apple by the player, two sessions] asks 6 less for the first thing of every
+  offer, whatever its price, and at least 1: 32 sticks become 26, 14 string 8, 8 hooks 2, 3 emeralds 1. (6 is the multiplier 0.05 × 125, cut off.) Its trade, tier, offers and uses are those
+  it had. The cure took 4,597 and 5,349 ticks from the apple on.
 - How a trade is asked for: from the slots, `Place` into `trade2_ingredient1` slot 4, then `CraftRecipe` with the offer's `netId`, `Consume`
   from that slot and `Take` from the created output (slot 50); by a click on the offer, `CraftRecipeAuto`, `Consume` from the inventory and
   `Take`. Both `Success`. Two trades in one request work from the slots and not with `CraftRecipeAuto` (`Consumedtoomuchfromslot`).
