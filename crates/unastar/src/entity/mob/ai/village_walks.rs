@@ -367,7 +367,7 @@ impl GoalContext<'_> {
     // ----- behavior.inspect_bookshelf -----
 
     /// The nearest block in reach of `search` whose state is in `states`.
-    fn nearest_block(&mut self, search: SpotSearch, states: (u32, u32)) -> Option<IVec3> {
+    fn nearest_of(&mut self, search: SpotSearch, states: (u32, u32)) -> Option<IVec3> {
         let origin = self.body.feet.floor().as_ivec3();
         let SpotSearch {
             range,
@@ -416,12 +416,10 @@ impl GoalContext<'_> {
         if !self.looks_for(Goal::InspectBookshelf) {
             return false;
         }
-        let shelf = self
-            .nearest_block(goal.search, goal.shelves)
-            .filter(|shelf| {
-                self.states.staging.clear();
-                self.from_block(*shelf) <= goal.radius || self.stage_errand(*shelf, false)
-            });
+        let shelf = self.nearest_of(goal.search, goal.shelves).filter(|shelf| {
+            self.states.staging.clear();
+            self.from_block(*shelf) <= goal.radius || self.stage_errand(*shelf, false)
+        });
         self.set_out(
             Goal::InspectBookshelf,
             shelf.map(|shelf| shelf.as_dvec3() + 0.5),
