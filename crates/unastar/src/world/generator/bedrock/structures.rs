@@ -12,11 +12,10 @@
 //! `spacing` x `spacing` chunks. Each region holds at most one start, in the
 //! chunk `region * spacing + offset` with `offset` in `[0, spacing -
 //! separation)` per axis (uniform for `linear`, the mean of two uniform draws
-//! for `triangular`). The offsets are drawn from a [`BedrockRandom`] seeded
-//! with `fold32(world_seed + region_x * 341873128712 + region_z *
-//! 132897987541 + salt)` ([`region_random`]); BDS's exact salt mixing is not
-//! measured: placement is unmeasured: to confirm by BDS fixture, including
-//! grid offsets and spacing. The same random then picks the
+//! for `triangular`). The offsets are drawn from the region's own random
+//! ([`region_random`]), which fits all 212 places BDS named in the Nether and
+//! the End (see `placement.rs`); no place of an Overworld set was measured
+//! yet. The same random then picks the
 //! set's structures by weight, without replacement, until one passes its
 //! biome filter at the start piece's centre.
 //!
@@ -520,13 +519,17 @@ pub struct StructureSet {
     pub triangular: bool,
 }
 
-/// MT19937 seeded for one placement region (see the module docs).
+/// The random of one placement region, which places its start and is read on for
+/// the structure. Of the region only the low 32 bits count.
 pub fn region_random(world_seed: i64, region_x: i32, region_z: i32, salt: i32) -> BedrockRandom {
-    let s = world_seed
-        .wrapping_add(i64::from(region_x).wrapping_mul(341_873_128_712))
-        .wrapping_add(i64::from(region_z).wrapping_mul(132_897_987_541))
-        .wrapping_add(i64::from(salt));
-    BedrockRandom::new((s as u32) ^ ((s >> 32) as u32))
+    let region = i64::from(region_x)
+        .wrapping_mul(341_873_128_712)
+        .wrapping_add(i64::from(region_z).wrapping_mul(132_897_987_541));
+    BedrockRandom::new(
+        (region as u32)
+            .wrapping_add(super::level_seed(world_seed))
+            .wrapping_add(salt as u32),
+    )
 }
 
 impl StructureSet {

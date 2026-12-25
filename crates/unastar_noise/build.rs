@@ -100,8 +100,14 @@ fn main() {
         .unwrap_or_else(|e| panic!("Failed to load java_data block tables: {e}"));
     let bedrock_biome_ids = codegen::emitter::java_biomes::load_bedrock_ids(&java_data)
         .unwrap_or_else(|e| panic!("Failed to load java_data biome ids: {e}"));
-    let biome_parameters = codegen::data::biome_parameters::BiomeParameters::load(&java_data)
-        .unwrap_or_else(|e| panic!("Failed to load java_data biome parameters: {e}"));
+    let [biome_parameters, bedrock_biome_points] = [
+        "biome_parameters_overworld.json",
+        "biome_parameters_overworld_bedrock.json",
+    ]
+    .map(|file| {
+        codegen::data::biome_parameters::BiomeParameters::load(&java_data.join(file))
+            .unwrap_or_else(|e| panic!("Failed to load java_data biome parameters: {e}"))
+    });
     let nether_biome_parameters = load_nether_biome_parameters(&java_data)
         .unwrap_or_else(|e| panic!("Failed to load Nether biome parameters: {e}"));
     let carvers = codegen::parser::carver::parse_all(&json_root.join("configured_carver"))
@@ -120,6 +126,7 @@ fn main() {
             java_blocks: &java_blocks,
             bedrock_biome_ids: &bedrock_biome_ids,
             biome_parameters: &biome_parameters,
+            bedrock_biome_points: &bedrock_biome_points,
             nether_biome_parameters: &nether_biome_parameters,
             carvers: &carvers,
             block_tags: &block_tags,

@@ -503,3 +503,174 @@ fn underground_open_cells_ratchet_against_bds() {
         "underground open cells regressed to {shared}"
     );
 }
+
+fn biome_id(identifier: &str) -> u16 {
+    use unastar::world::generator::bedrock::generated;
+    let biome = generated::BIOMES
+        .iter()
+        .find(|b| b.identifier == identifier);
+    biome.unwrap_or_else(|| panic!("no biome {identifier}")).id
+}
+
+/// The biome our generator has at a block of a seed-12345 world.
+fn biome_at(generator: &BedrockGenerator, [x, y, z]: [i32; 3]) -> u16 {
+    let proto = generator.generate_proto(ChunkPos::new(x >> 4, z >> 4));
+    proto.biomes.at_block((x & 15) as u8, y, (z & 15) as u8)
+}
+
+/// Seven places `/locate biome` named, and all quarters of 22 saved chunks
+/// (dark forest, lush caves, deep dark, ocean, a rim of frozen peaks). What
+/// differs lies on borders, which BDS makes ragged.
+#[test]
+fn biomes_are_where_bds_has_them() {
+    let fixture: serde_json::Value =
+        serde_json::from_str(include_str!("fixtures/bds_1_26_51_seed_12345_biomes.json")).unwrap();
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(move || {
+            let int = |value: &serde_json::Value| value.as_i64().unwrap() as i32;
+            let generator = BedrockGenerator::new(12345);
+            for (biome, place) in fixture["located"].as_object().unwrap() {
+                let place = std::array::from_fn(|axis| int(&place[axis]));
+                assert_eq!(biome_at(&generator, place), biome_id(biome), "{biome}");
+            }
+            // Per biome the quarters BDS has, and those we have as well.
+            let mut quarters = std::collections::BTreeMap::<i32, (u32, u32)>::new();
+            for chunk in fixture["chunks"].as_array().unwrap() {
+                let pos = ChunkPos::new(int(&chunk["x"]), int(&chunk["z"]));
+                let ours = generator.generate_proto(pos).biomes;
+                for (i, column) in chunk["columns"].as_array().unwrap().iter().enumerate() {
+                    let runs = column.as_array().unwrap().iter();
+                    let biomes = runs
+                        .flat_map(|run| std::iter::repeat_n(int(&run[0]), int(&run[1]) as usize));
+                    for (qy, biome) in biomes.enumerate() {
+                        let (all, same) = quarters.entry(biome).or_default();
+                        *all += 1;
+                        *same += u32::from(i32::from(ours.get(i / 4, qy, i % 4)) == biome);
+                    }
+                }
+            }
+            println!("quarters per biome, BDS's and ours: {quarters:?}");
+            let (all, same) = quarters
+                .values()
+                .fold((0, 0), |sum, of| (sum.0 + of.0, sum.1 + of.1));
+            assert!(same * 1000 >= all * 964, "{same} of {all}");
+            for (biome, &(all, same)) in &quarters {
+                // The frozen peaks are nothing but border here.
+                assert!(
+                    all < 1000 || same * 100 >= all * 96,
+                    "{biome}: {same} of {all}"
+                );
+            }
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+/// The two biomes of BDS that Java 1.21.11 lacks. Where they lie is Java 26.3's
+/// climate and not compared with BDS yet.
+#[test]
+fn the_newest_biomes_generate() {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| {
+            use std::sync::Arc;
+            use unastar::world::generator::ChunkPipeline;
+            let generator = Arc::new(BedrockGenerator::new(12345));
+            let pipeline = ChunkPipeline::new(generator.clone());
+            for (biome, [x, y, z], blocks) in [
+                (
+                    "minecraft:dappled_forest",
+                    [616, 64, -760],
+                    ["minecraft:poplar_log", "minecraft:leaf_litter"],
+                ),
+                (
+                    "minecraft:sulfur_caves",
+                    [1368, -16, 808],
+                    ["minecraft:sulfur", "minecraft:cinnabar"],
+                ),
+            ] {
+                assert_eq!(biome_at(&generator, [x, y, z]), biome_id(biome), "{biome}");
+                let chunk = pipeline.generate(ChunkPos::new(x >> 4, z >> 4)).unwrap();
+                for block in blocks {
+                    let found = blocks_named(&chunk, block, (0, 15), (-64, 319), (0, 15));
+                    println!("{biome}: {} {block}", found.len());
+                    assert!(!found.is_empty(), "{biome} without {block}");
+                }
+            }
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+/// Every Overworld biome where `docs/research/bedrock-overworld-places.json`
+/// says it is, on its own ground: most columns end in a block the biome's pack
+/// file names for the surface or the sea floor, not in the noise's bare stone.
+/// (The badlands' bands have tests of their own; caves have no surface.)
+#[test]
+fn every_biome_has_its_own_ground() {
+    use unastar::world::generator::bedrock::generated;
+    use unastar::world::generator::bedrock::surface::Builder;
+    let places: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../docs/research/bedrock-overworld-places.json"
+    ))
+    .unwrap();
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(move || {
+            let generator = BedrockGenerator::new(12345);
+            let mut wrong = Vec::new();
+            for (name, place) in places["12345"]["biomes"].as_object().unwrap() {
+                let [x, y, z] = ["x", "y", "z"].map(|axis| place[axis].as_i64().unwrap() as i32);
+                let id = biome_id(name);
+                let proto = generator.generate_proto(ChunkPos::new(x >> 4, z >> 4));
+                let here = proto.biomes.at_block((x & 15) as u8, y, (z & 15) as u8);
+                assert_eq!(here, id, "{name} at {x} {y} {z}");
+                let biome = generated::biome(id).unwrap();
+                let (materials, frozen) = match biome.surface {
+                    Some(Builder::Overworld(m) | Builder::Swamp { materials: m, .. }) => (m, false),
+                    Some(Builder::FrozenOcean(m)) => (m, true),
+                    _ => continue,
+                };
+                if y < 60 {
+                    continue;
+                }
+                let mut ground = vec![materials.top, materials.sea_floor];
+                ground.extend(
+                    biome
+                        .adjustments
+                        .iter()
+                        .flat_map(|a| [a.top, a.sea_floor])
+                        .flatten(),
+                );
+                let steep = biome.mountain.and_then(|mountain| mountain.steep_material);
+                ground.extend(steep.map(|(block, _)| block));
+                let covers = |block: u32| {
+                    bb::air(block)
+                        || bb::water(block)
+                        || bb::ice(block)
+                        || (frozen && bb::snow_like(block))
+                };
+                let dressed = (0..256u32)
+                    .filter(|i| {
+                        let (x, z) = ((i % 16) as u8, (i / 16) as u8);
+                        let top = (-64..320i16)
+                            .rev()
+                            .map(|y| proto.chunk.get_block(x, y, z))
+                            .find(|block| ground.contains(block) || !covers(*block));
+                        top.is_some_and(|block| ground.contains(&block))
+                    })
+                    .count();
+                println!("{name}: {dressed} of 256 columns");
+                if dressed < 154 {
+                    wrong.push((name.clone(), dressed));
+                }
+            }
+            assert!(wrong.is_empty(), "{wrong:?}");
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}

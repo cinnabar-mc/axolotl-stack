@@ -130,6 +130,8 @@ pub const BUILTIN_CALLS: &[&str] = &[
     "minecraft:mega_spruce_tree_feature",
     "minecraft:oak_tree_feature",
     "minecraft:pine_tree_feature",
+    // the spring over a sulfur cave (builtin/sulfur.rs)
+    "minecraft:random_sulfur_spring_with_tuff_feature",
     "minecraft:savanna_tree_feature",
     "minecraft:select_birch_tree_feature",
     "minecraft:select_birch_tree_with_leaf_litter_feature",

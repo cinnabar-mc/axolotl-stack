@@ -678,29 +678,17 @@ pub const BUILTIN_BLOCKS: &[(&str, Spec)] = &[
             "minecraft:deepslate",
         ]),
     ),
-    // Rock a sulfur spring trail may run through: the `block_allowlist` of
-    // the shipped `sulfur_spring_*` structure features, minus air and its
-    // dirt/sand/gravel tags (tested in code with `dirt_like`, `sand_like`
-    // and `GRAVEL`).
+    // Java's `features_cannot_replace`.
     (
-        "sulfur_trail_rock",
+        "pool_keeps",
         Blocks(&[
-            "minecraft:stone",
-            "minecraft:granite",
-            "minecraft:diorite",
-            "minecraft:andesite",
-            "minecraft:tuff",
-            "minecraft:deepslate",
-            "minecraft:calcite",
-            "minecraft:sandstone",
-            "minecraft:red_sandstone",
-            "minecraft:hardened_clay",
-            "minecraft:brown_terracotta",
-            "minecraft:orange_terracotta",
-            "minecraft:light_gray_terracotta",
-            "minecraft:red_terracotta",
-            "minecraft:white_terracotta",
-            "minecraft:yellow_terracotta",
+            "minecraft:bedrock",
+            "minecraft:mob_spawner",
+            "minecraft:chest",
+            "minecraft:end_portal_frame",
+            "minecraft:reinforced_deepslate",
+            "minecraft:trial_spawner",
+            "minecraft:vault",
         ]),
     ),
     // Bottom half (the slab's first canonical state).

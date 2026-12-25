@@ -22,6 +22,7 @@ use unastar::world::chunk::{BlockStateSpace, MIN_Y};
 use unastar::world::generator::bedrock::adapter::RegionWorld;
 use unastar::world::generator::bedrock::generated::{self, bb, props};
 use unastar::world::generator::bedrock::rng::BedrockRandom;
+use unastar::world::generator::bedrock::structures::{self, Piece, Structure, Tables};
 use unastar::world::generator::bedrock::world::{BlockPos, BlockWorld, Ctx, NoiseSource};
 use unastar::world::generator::proto::DenseBlocks;
 use unastar::world::generator::region::SLOT_OFFSETS;
@@ -652,10 +653,10 @@ const BUILT_INS: [(&str, &[&str], &[&str]); 84] = [
     ("seagrass_feature", &["seagrass"], &[]),
     ("shorter_seagrass_feature", &["seagrass"], &[]),
     ("shortest_seagrass_feature", &["seagrass"], &[]),
-    ("sulfur_pool", &["water", "sulfur"], &[]),
+    ("sulfur_pool", &["water", "sulfur", "air"], &[]),
     ("sulfur_spike_cluster_feature", &["sulfur", "sulfur_spike"], &[]),
     ("sulfur_spike_feature", &["sulfur", "sulfur_spike"], &[]),
-    ("sulfur_spring_trail_to_surface_feature", &["sulfur"], &[]),
+    ("sulfur_spring_trail_to_surface_feature", &["sulfur"], &["random_sulfur_spring_with_tuff_feature"]),
     ("sweet_berry_bush_feature", &["sweet_berry_bush"], &[]),
     ("taller_seagrass_feature", &["seagrass"], &[]),
     ("vines_feature", &["vine"], &[]),
@@ -971,5 +972,171 @@ fn creaking_hearts_are_enclosed_by_logs() {
         }
         println!("creaking hearts in 256 decorated pale oaks: {hearts}");
         assert!(hearts > 0);
+    });
+}
+
+/// What stands at a place after `run` in `terrain`.
+fn after(terrain: &Terrain, run: &Run, (x, y, z): (i32, i32, i32)) -> u32 {
+    let changed = run.changes.get(&(x, y, z)).copied();
+    changed.unwrap_or_else(|| terrain.get(x, y, z))
+}
+
+/// Over a room under level ground: a spring of the shipped ones, and sulfur in
+/// the rock from the room's ceiling up to it.
+#[test]
+fn sulfur_springs_stand_over_their_roots() {
+    on_a_big_stack(|| {
+        let terrain = terrains().into_iter().find(|t| t.name == "cave").unwrap();
+        let mut springs = BTreeSet::new();
+        for seed in 0..1_000 {
+            let run = terrain
+                .feature(
+                    "minecraft:sulfur_spring_trail_to_surface_feature",
+                    BlockPos::new(5, 39, 8),
+                    seed,
+                )
+                .expect("level ground 24 blocks up");
+            springs.extend(run.placed.iter().copied().filter(|part| {
+                part.starts_with("minecraft:sulfur_spring_") && part.ends_with("_with_tuff_feature")
+            }));
+            assert_eq!(after(&terrain, &run, (5, 39, 8)), bb::SULFUR);
+            for y in 40..56 {
+                let roots = run.changes.iter().filter(|&(at, id)| {
+                    at.1 == y && *id == bb::SULFUR && (at.0 - 5).abs() < 3 && (at.2 - 8).abs() < 3
+                });
+                assert!(roots.count() > 3, "seed {seed} has no roots at {y}");
+            }
+            let top = run.changes.keys().map(|at| at.1).max();
+            assert!(top >= Some(63), "seed {seed} ends at {top:?}");
+        }
+        assert_eq!(springs.len(), 10, "{springs:?}");
+    });
+}
+
+/// Nothing a pool holds can run out, and it is lined with sulfur.
+#[test]
+fn sulfur_pools_hold_their_water() {
+    on_a_big_stack(|| {
+        let terrain = terrains().into_iter().find(|t| t.name == "cave").unwrap();
+        let (mut pools, mut lined) = (0, 0);
+        for seed in 0..4_000 {
+            let pos = BlockPos::new(5, 19, 7);
+            let Some(run) = terrain.feature("minecraft:sulfur_pool", pos, seed) else {
+                continue;
+            };
+            pools += 1;
+            for &(x, y, z) in cells_of(&run, bb::WATER) {
+                assert!(y < pos.y, "seed {seed}: water at {y}");
+                for beside in [
+                    (x, y - 1, z),
+                    (x + 1, y, z),
+                    (x - 1, y, z),
+                    (x, y, z + 1),
+                    (x, y, z - 1),
+                ] {
+                    let id = after(&terrain, &run, beside);
+                    assert!(id == bb::WATER || props::is_solid(id), "{}", name(id));
+                    lined += u32::from(id == bb::SULFUR);
+                }
+            }
+        }
+        println!("{pools} pools");
+        assert!(pools > 0 && lined > 0);
+    });
+}
+
+fn cells_of(run: &Run, id: u32) -> impl Iterator<Item = &(i32, i32, i32)> {
+    let changes = run.changes.iter();
+    changes.filter_map(move |(at, here)| (*here == id).then_some(at))
+}
+
+/// A start of `index` in chunk (0, 0): a seed, a biome it stands in, and its
+/// pieces: more than one, the first of them unturned, so inside the chunk.
+fn start_of(index: usize) -> (i64, u16, Vec<Piece>) {
+    let structure: &Structure = &generated::JIGSAW_STRUCTURES[index];
+    let set = generated::STRUCTURE_SETS
+        .iter()
+        .find(|set| set.structures.iter().any(|&(i, _)| usize::from(i) == index))
+        .expect("a set of every structure");
+    let biomes: Vec<u16> = (0..256).filter(|&id| (structure.biome)(id)).collect();
+    (0..40_000)
+        .filter(|&seed| {
+            let (x, z, _) = set.start_chunk(seed, 0, 0);
+            (x, z) == (0, 0)
+        })
+        .find_map(|seed| {
+            biomes.iter().find_map(|&biome| {
+                let (found, pieces) = structures::generate_start(
+                    Tables::vanilla(),
+                    &generated::JIGSAW_STRUCTURES,
+                    set,
+                    &mut set.start_chunk(seed, 0, 0).2,
+                    0,
+                    0,
+                    &|_, _| 64,
+                    &|_, _, _| biome,
+                    MIN_Y,
+                    320,
+                )?;
+                (found == index && pieces.len() > 1 && pieces[0].rotation == 0)
+                    .then_some((seed, biome, pieces))
+            })
+        })
+        .unwrap_or_else(|| panic!("structure {index} starts nowhere in {biomes:?}"))
+}
+
+/// Every camp and the trail ruins, placed the way chunks are generated: all
+/// blocks of all pieces in the chunk, but for those a processor may change.
+#[test]
+fn every_jigsaw_structure_stands_as_its_templates() {
+    on_a_big_stack(|| {
+        let meadow = meadow();
+        for index in 0..generated::JIGSAW_STRUCTURES.len() {
+            let (seed, biome, pieces) = start_of(index);
+            let run = meadow
+                .run(biome, |world| {
+                    let mut ctx = Ctx {
+                        world,
+                        rng: &mut BedrockRandom::new(1),
+                        noise: &Level(0.0),
+                        seed,
+                    };
+                    structures::place_in_chunk(&mut ctx, &|_, _| 64, &|_, _, _| biome, 0, 0);
+                    Some(BlockPos::new(0, 64, 0))
+                })
+                .unwrap_or_else(|| panic!("structure {index} placed nothing"));
+            let mut expected = Changes::new();
+            for piece in &pieces {
+                let template = &generated::STRUCTURE_TEMPLATES[usize::from(piece.template)];
+                for (_, cell, entry) in template.cells() {
+                    let at = structures::world_pos(piece.origin, cell, piece.rotation);
+                    let id = template.state(entry, piece.rotation)[0];
+                    if (0..16).contains(&at.x) && (0..16).contains(&at.z) {
+                        let known =
+                            piece.processors == structures::NONE && id != structures::KEEP_LAYER;
+                        if known {
+                            expected.insert((at.x, at.y, at.z), id);
+                        } else {
+                            expected.remove(&(at.x, at.y, at.z));
+                        }
+                    }
+                }
+            }
+            for (&at, &id) in &expected {
+                let found = after(&meadow, &run, at);
+                assert!(
+                    found == id,
+                    "structure {index}, seed {seed}: {} for {} at {at:?}",
+                    name(found),
+                    name(id)
+                );
+            }
+            println!(
+                "structure {index}: {} pieces, {} blocks as in the templates, {} changed, seed {seed}",
+                pieces.len(),
+                expected.len(),
+                run.changes.len()
+            );
+        }
     });
 }

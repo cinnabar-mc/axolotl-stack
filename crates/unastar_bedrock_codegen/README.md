@@ -1021,6 +1021,21 @@ chunk moves with them. The nest search does draw once per block it climbs, so tr
 a nest differ. Plant support (`enforce_*_rules`) comes from the soils measured on BDS instead of our
 own lists, which allowed the red shrub on sand and terracotta and Nether plants anywhere.
 
+### Sulfur caves, dappled forests, camps (2026-12-25)
+
+The Overworld's climate table is Java 1.21.11's with the 93 points Java 26.3 has beyond it, so `sulfur_caves` and
+`dappled_forest` generate. The search tree is the old one: 92 leaves have another Bedrock id, one point is compared after
+the search. No other biome moves, and no chunk of the seed-12345 fixture has one of the two.
+
+| | Evidence |
+|---|---|
+| Biomes of the shared table | 96.5 % of the quarters of 22 chunks BDS saved, seven of seven places of `/locate biome` (`biomes_are_where_bds_has_them`); what differs lies on borders, which are ragged to the block in BDS. Neither Java's zoom nor the one of the Nether explains them (seeds tried: the world's, its hashes, 48 layer seeds) |
+| Place of the two new biomes | Java 26.3's data generator; not compared with BDS |
+| `sulfur_pool`, `sulfur_spring_trail_to_surface_feature`, spikes | no definition in the packs. Java 26.3 defines features with the same parts and weights: a lake of water in sulfur, a root system under a weighted spring, spikes from sulfur and cinnabar only. We had guessed other shapes, and no spring. BDS's numbers and draws are not measured |
+| Starts of camps and trail ruins | the region's random now has the seed that fits 212 of 212 places in the Nether and the End; before, the high half of the region's number was mixed in |
+
+`deep_warm_ocean` has no point in either Java list, so nothing places it.
+
 ### The Nether and the End (2026-12-25)
 
 BDS's Nether and End are not on the Overworld's Java-exact noise. The two fixtures hold 100 whole chunks of each

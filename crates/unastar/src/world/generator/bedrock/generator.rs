@@ -20,7 +20,7 @@ use crate::world::generator::{
     WorldGenRegion,
 };
 use std::ops::Range;
-use unastar_noise::java_biomes::JavaBiome;
+use unastar_noise::overworld_biome_source::find_bedrock;
 
 /// BDS-data-driven surfaces/carvers/features over the shared noise terrain.
 pub struct BedrockGenerator {
@@ -44,24 +44,8 @@ impl BedrockGenerator {
         }
     }
 
-    fn bedrock_id(native: NativeBiome) -> u16 {
-        JavaBiome::from_index(native)
-            .expect("shared noise biomes store JavaBiome discriminants")
-            .data()
-            .bedrock_id
-            .try_into()
-            .expect("Bedrock biome id fits u16")
-    }
-
-    // Preserve this edition's current independent-nearest policy. Native Java
-    // retains previous candidates on ties; importing that query history here
-    // would silently change Bedrock output without a BDS reference.
-    fn lookup_climate(target: &[i64; 7]) -> JavaBiome {
-        unastar_noise::overworld_biome_source::Search::new().find(target)
-    }
-
     fn sample_biome(&self, x: i32, y: i32, z: i32) -> u16 {
-        Self::bedrock_id(Self::lookup_climate(&self.core.sample_climate(x, y, z)) as NativeBiome)
+        find_bedrock(&self.core.sample_climate(x, y, z))
     }
 
     fn raw_height(&self, x: i32, z: i32) -> i32 {
@@ -80,7 +64,7 @@ impl BedrockGenerator {
     }
 
     fn surface_blocks(&self, pos: ChunkPos) -> (DenseBlocks, QuartBiomes) {
-        let (mut blocks, mut biomes) =
+        let (mut blocks, biomes) =
             self.core
                 .generate_noise_with(pos, |noises, pos, grid, columns| {
                     let _biomes =
@@ -90,7 +74,7 @@ impl BedrockGenerator {
                         pos,
                         grid,
                         columns,
-                        Self::lookup_climate,
+                        find_bedrock,
                     )
                 });
         {
@@ -98,13 +82,6 @@ impl BedrockGenerator {
             blocks.convert_to_bedrock();
         }
         let _surface = unastar_noise::profile::scope(unastar_noise::profile::Stage::Surface);
-        for qy in 0..QUARTS_Y {
-            for qz in 0..4 {
-                for qx in 0..4 {
-                    biomes.set(qx, qy, qz, Self::bedrock_id(biomes.get(qx, qy, qz)));
-                }
-            }
-        }
         let heights = self
             .noise_heights
             .get_or_compute(pos, || column_heights(&blocks, props::blocks_motion));

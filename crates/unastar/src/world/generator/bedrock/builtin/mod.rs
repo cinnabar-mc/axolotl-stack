@@ -17,6 +17,7 @@ mod aquatic;
 mod legacy;
 mod nether;
 mod plants;
+mod sulfur;
 mod terrain;
 
 pub use aquatic::{
@@ -51,8 +52,9 @@ pub use plants::{
     podzol_area_feature, pumpkin_feature, red_mushroom_feature, reeds_feature,
     sweet_berry_bush_feature, vines_feature, vines_single_face_feature, wildflowers_feature,
 };
+pub use sulfur::{sulfur_pool, sulfur_spring_trail_to_surface_feature};
 pub use terrain::{
     desert_well_feature, dripstone_cluster_feature, huge_mushroom_feature, ice_patch_feature,
-    ice_spike_feature, large_dripstone_feature, pointed_dripstone_feature, sulfur_pool,
-    sulfur_spike_cluster_feature, sulfur_spike_feature, sulfur_spring_trail_to_surface_feature,
+    ice_spike_feature, large_dripstone_feature, pointed_dripstone_feature,
+    sulfur_spike_cluster_feature, sulfur_spike_feature,
 };
