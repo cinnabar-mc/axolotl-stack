@@ -5,7 +5,9 @@ use std::sync::Arc;
 
 use bevy_ecs::prelude::*;
 use thiserror::Error;
-use unastar_data::actor_components::body::{self, CopperEventType, FilterSubject, ParticleType};
+use unastar_data::actor_components::body::{
+    self, CopperEventType, EquipmentSlot, FilterSubject, ParticleType,
+};
 use unastar_rules::filter::Filter;
 
 use super::common::{
@@ -14,16 +16,17 @@ use super::common::{
 };
 use crate::entity::definition::{ComponentError, ComponentKindsBuilder, DefinitionError};
 use crate::entity::mob::constants;
+use crate::entity::mob::gear::GearSlot;
 
 /// Why a `minecraft:interact` body cannot be compiled.
 #[derive(Debug, Error)]
 pub enum InteractError {
     #[error(
-        "interaction effects beyond item use/transform/wear, inventory slots, loot, particles and \
-         events are not implemented"
+        "interaction effects beyond item use/transform/wear, slots, loot, particles and events are \
+         not implemented"
     )]
     UnsupportedEffect,
-    #[error("interaction slot {0:?} is no inventory slot")]
+    #[error("interaction slot {0:?} is neither an equipment nor an inventory slot")]
     Slot(String),
     #[error("particle_on_start particle {0:?} has no measured particle id")]
     UnmeasuredParticle(ParticleType),
@@ -46,6 +49,28 @@ pub enum InteractError {
 
 impl ComponentError for InteractError {}
 
+/// A slot of the mob that a row names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RowSlot {
+    /// Of its equipment (`slot.weapon.mainhand`).
+    Gear(GearSlot),
+    /// Of its inventory, by number (a mount's saddle and armour).
+    Inventory(usize),
+}
+
+impl RowSlot {
+    fn parse(name: &str) -> Result<Self, InteractError> {
+        if let Ok(slot) = name.parse() {
+            return Ok(Self::Inventory(slot));
+        }
+        serde_json::from_value::<EquipmentSlot>(name.into())
+            .ok()
+            .and_then(GearSlot::from_body)
+            .map(Self::Gear)
+            .ok_or_else(|| InteractError::Slot(name.to_owned()))
+    }
+}
+
 /// One `minecraft:interact` entry (the subset vanilla passive mobs use).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Interaction {
@@ -55,11 +80,12 @@ pub struct Interaction {
     pub transform_to_item: Option<ItemMatcher>,
     /// Durability the held item loses.
     pub hurt_item: i32,
-    /// The mob's inventory slot one held item goes into.
-    pub equip_slot: Option<usize>,
-    /// The mob's inventory slot emptied onto the ground, and how far above
-    /// the mob's feet.
-    pub drop_slot: Option<(usize, f32)>,
+    /// The slot one of the held item goes into.
+    pub equip_slot: Option<RowSlot>,
+    /// The slot emptied onto the ground, and how far above the mob's feet.
+    pub drop_slot: Option<(RowSlot, f32)>,
+    /// The level event of waxing, unwaxing or scraping copper.
+    pub copper_event: Option<i32>,
     /// Health the mob gains (the iron golem's repair).
     pub health_amount: f32,
     /// Loot dropped at the mob.
@@ -168,7 +194,6 @@ fn compile_interaction(row: &body::InteractionData) -> Result<Interaction, Inter
         || row.barter && !row.admire
         || !row.spawn_entities.is_empty()
         || row.repair_entity_item.slot.is_some()
-        || row.particle_on_start.copper_event != CopperEventType::None
     {
         return Err(InteractError::UnsupportedEffect);
     }
@@ -199,14 +224,20 @@ fn compile_interaction(row: &body::InteractionData) -> Result<Interaction, Inter
         equip_slot: row
             .equip_item_slot
             .as_deref()
-            .map(inventory_slot)
+            .map(RowSlot::parse)
             .transpose()?,
         drop_slot: row
             .drop_item_slot
             .as_deref()
-            .map(inventory_slot)
+            .map(RowSlot::parse)
             .transpose()?
             .map(|slot| (slot, row.drop_item_y_offset)),
+        copper_event: match row.particle_on_start.copper_event {
+            CopperEventType::None => None,
+            CopperEventType::WaxOn => Some(constants::LEVEL_EVENT_WAX_ON),
+            CopperEventType::WaxOff => Some(constants::LEVEL_EVENT_WAX_OFF),
+            CopperEventType::Scrape => Some(constants::LEVEL_EVENT_COPPER_SCRAPE),
+        },
         health_amount: row.health_amount as f32,
         spawn_items: (!row.spawn_items.table.is_empty())
             .then(|| {
@@ -233,12 +264,6 @@ fn compile_interaction(row: &body::InteractionData) -> Result<Interaction, Inter
         hurt_ticks: (row.cooldown_after_being_attacked.max(0.0) * constants::TICKS_PER_SECOND)
             as u64,
     })
-}
-
-/// An inventory slot a row names by its number.
-fn inventory_slot(slot: &str) -> Result<usize, InteractError> {
-    slot.parse()
-        .map_err(|_| InteractError::Slot(slot.to_owned()))
 }
 
 /// The known particle ids; any other particle rejects the definition.

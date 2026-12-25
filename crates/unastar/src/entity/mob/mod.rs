@@ -36,6 +36,7 @@ pub mod event_actions;
 pub mod events;
 mod facts;
 pub mod gear;
+mod gear_facts;
 pub mod interaction;
 pub mod leash;
 pub mod life;

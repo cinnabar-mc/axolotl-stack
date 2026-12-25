@@ -66,6 +66,7 @@ pub const FANG_BODY: PhysicsBody = PhysicsBody {
     water_drag: None,
     collides: false,
     blocks: crate::entity::components::BlockTraits::NONE,
+    motion: crate::entity::components::MotionModifiers::NONE,
 };
 
 /// Raise a fang with its feet at `position` that lives `life_ticks`.

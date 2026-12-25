@@ -751,3 +751,16 @@ pub const BUOYANT_BASE_BUOYANCY: f32 = 1.0;
 pub const BUOYANT_BIG_WAVE_PROBABILITY: f32 = 0.03;
 /// `big_wave_speed` 10.
 pub const BUOYANT_BIG_WAVE_SPEED: f32 = 10.0;
+
+// minecraft:friction_modifier (Mojang form `minecraft_friction_modifier.form.json`)
+
+/// `value` 1: regular friction.
+pub const FRICTION_MODIFIER_VALUE: f32 = 1.0;
+
+// minecraft:bounciness and minecraft:air_drag_modifier have no published form:
+// the values of their attributes on every BDS 1.26.51 summon.
+
+/// The `minecraft:bounciness` attribute of an actor without the component.
+pub const BOUNCINESS_VALUE: f32 = 0.0;
+/// The `minecraft:air_drag_modifier` attribute, likewise.
+pub const AIR_DRAG_MODIFIER_VALUE: f32 = 1.0;

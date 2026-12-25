@@ -590,16 +590,6 @@ impl FilterContext for MobFacts<'_> {
                 let slots = super::gear::domain_slots(domain)?;
                 Fact::Matches(super::gear::has_equipment(self.world, entity, slots, &want))
             }
-            BuiltinTest::HasEquipmentTag => {
-                let tag = test.value.as_str()?;
-                Fact::Matches(match test.domain_str()? {
-                    "inventory" => super::mounts::storage::carries_tagged(self.world, entity, tag),
-                    "hand" => held_item(self.world, entity)
-                        .or_else(|| super::gear::mainhand(self.world, entity))
-                        .is_some_and(|stack| super::mounts::storage::has_tag(stack, tag)),
-                    _ => return None,
-                })
-            }
             // The first rider is the one that controls.
             BuiltinTest::IsControllingPassengerFamily => {
                 let want = test.value.as_str()?;
@@ -660,7 +650,10 @@ impl FilterContext for MobFacts<'_> {
                     super::constants::RANGED_WEAPONS.contains(&stack.item_id())
                 }))
             }
-            _ => return super::facts::fact(self.world, entity, test),
+            _ => {
+                return super::facts::fact(self.world, entity, test)
+                    .or_else(|| super::gear_facts::fact(self.world, self.entity, entity, test));
+            }
         })
     }
 }
@@ -866,16 +859,21 @@ fn fire_inner(
         for trigger in &outcome.triggers {
             if trigger.passes(&facts)? {
                 match &trigger.event {
-                    TriggerEvent::Internal(handle) => due.push(handle.clone()),
-                    TriggerEvent::External(_) => {
-                        unreachable!("mob archetypes bind no external event triggers")
+                    TriggerEvent::Internal(handle) => due.push(Ok(handle.clone())),
+                    TriggerEvent::External(binding) => {
+                        due.push(Err(archetype.block_events[binding.0 as usize]));
                     }
                 }
             }
         }
     }
-    for handle in due {
-        fire_inner(world, entity, archetype, &handle, other, rng, depth + 1)?;
+    for event in due {
+        match event {
+            Ok(handle) => {
+                fire_inner(world, entity, archetype, &handle, other, rng, depth + 1)?;
+            }
+            Err(block_event) => block_event.fire(world, entity),
+        }
     }
     Ok(())
 }

@@ -21,6 +21,7 @@ pub mod celebrate;
 pub mod despawn;
 pub mod drying;
 pub mod entity_sensor;
+pub mod equipment_events;
 pub mod genetics;
 pub mod grows_crop;
 pub mod home;

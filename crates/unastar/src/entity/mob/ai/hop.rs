@@ -3,8 +3,9 @@
 //! `sweep.py slime` and replayed by `mob::tests::slime` against
 //! `mob/ai/testdata/bds-1.26.51-slime.json`.
 //!
-//! A hopping mob never paths. Its goals only say where to face and whether
-//! to move:
+//! A slime never paths. Its goals only say where to face and whether to move
+//! (the sulfur cube's `tempt` and `pickup_items` do path: the control then
+//! hops from node to node, [`HopState::follow`]):
 //!
 //! - `behavior.slime_random_direction` runs while the mob has no target and
 //!   stands on the ground or in a liquid. Every running tick counts a timer
@@ -28,6 +29,7 @@
 //! ground acceleration on the jump tick and air acceleration after it.
 
 use bevy_ecs::prelude::*;
+use glam::DVec3;
 use rand::Rng;
 
 use super::control::{rotate_towards, wrap_degrees, yaw_toward};
@@ -71,6 +73,16 @@ pub struct Hop {
 }
 
 impl HopState {
+    /// Hop towards `point` this tick: what a goal that follows a path asks
+    /// for. Provisional: that a hopper takes its paths node by node.
+    pub fn follow(&mut self, feet: DVec3, point: DVec3, speed_multiplier: f32) {
+        let way = point - feet;
+        if way.with_y(0.0) != DVec3::ZERO {
+            self.face = Some(yaw_toward(way));
+        }
+        self.speed = Some(speed_multiplier);
+    }
+
     /// Run the control once the goals have ticked. `movement` is the mob's
     /// movement speed; `rng` draws the next delay.
     pub fn control(

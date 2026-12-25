@@ -16,6 +16,7 @@ pub mod ambient;
 pub mod angry;
 pub mod avoid_block;
 pub mod axolotl;
+pub mod ball;
 pub mod bandwidth;
 pub mod block_filter;
 pub mod block_trigger;
@@ -28,6 +29,7 @@ pub mod caravan;
 pub mod carry;
 pub mod color;
 pub mod common;
+pub mod copper_golem;
 pub mod crossbow;
 pub mod damage_sensor;
 pub mod dash;
@@ -38,6 +40,7 @@ pub mod doors;
 pub mod effect_aura;
 pub mod entity_sensor;
 pub mod equipment;
+pub mod equipment_events;
 pub mod explode;
 pub mod flight;
 pub mod fox;
@@ -58,6 +61,7 @@ pub mod leash;
 pub mod liquid;
 pub mod looked_at;
 pub mod loot;
+pub mod motion;
 pub mod mount;
 pub mod move_to_block;
 pub mod movement;
@@ -146,7 +150,7 @@ pub use hostile::{
 };
 pub use hurt_on_condition::{HurtCondition, HurtOnConditionConfig};
 pub use interact::{
-    InteractConfig, InteractParticle, Interaction, SpawnEggInteraction, SpawnItems,
+    InteractConfig, InteractParticle, Interaction, RowSlot, SpawnEggInteraction, SpawnItems,
 };
 pub use jump_to_block::JumpToBlockGoal;
 pub use knockback::{KnockbackPower, KnockbackRules};
@@ -258,10 +262,6 @@ pub const ACCEPTED_WITHOUT_BEHAVIOUR: &[(ActorComponent, &str)] = &[
         "villages are not implemented: no mob has a dwelling to return to",
     ),
     (
-        ActorComponent::BehaviorOfferFlower,
-        "offers a poppy to a village child, and villagers cannot spawn",
-    ),
-    (
         ActorComponent::Dweller,
         "makes the mob part of a village, and villages are not implemented",
     ),
@@ -327,7 +327,7 @@ pub fn register_component_kinds(
     builder: &mut ComponentKindsBuilder,
     items: &Arc<ItemRegistry>,
 ) -> Result<(), DefinitionError> {
-    goals::register_component_kinds(builder)?;
+    goals::register_component_kinds(builder, items)?;
     flight::register_component_kinds(builder)?;
     glide::register_component_kinds(builder)?;
     move_to_block::register_component_kinds(builder)?;
@@ -353,7 +353,6 @@ pub fn register_component_kinds(
     inert::<bodies::BehaviorDefendVillageTarget>(builder)?;
     inert::<bodies::BehaviorMoveThroughVillage>(builder)?;
     inert::<bodies::BehaviorMoveTowardsDwellingRestriction>(builder)?;
-    inert::<bodies::BehaviorOfferFlower>(builder)?;
     inert::<bodies::Dweller>(builder)?;
     inert::<bodies::PreferredPath>(builder)?;
     golem::register_component_kinds(builder)?;
@@ -420,6 +419,10 @@ pub fn register_component_kinds(
     home::register_component_kinds(builder)?;
     piglin::register_component_kinds(builder)?;
     prioritized::register_component_kinds(builder)?;
+    buoyant::register_component_kinds(builder)?;
+    equipment_events::register_component_kinds(builder)?;
+    copper_golem::register_component_kinds(builder)?;
+    motion::register_component_kinds(builder)?;
     shore::register_component_kinds(builder)?;
     dolphin::register_component_kinds(builder)?;
     axolotl::register_component_kinds(builder)?;

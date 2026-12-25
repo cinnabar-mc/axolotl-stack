@@ -390,6 +390,12 @@ fn strip_or_scrape(world: &mut World, ctx: &Use) -> bool {
         wear_and_answer(world, ctx);
         return true;
     }
+    if crate::server::game::golem_statue::revive(world, ctx.clicked) {
+        let at = centre(ctx.clicked);
+        crate::entity::mob::net::sound::level_event(world, at, LEVEL_EVENT_COPPER_SCRAPE, 0);
+        wear_and_answer(world, ctx);
+        return true;
+    }
     let Some(scrape) = copper::scrape(ctx.block.id) else {
         return false;
     };

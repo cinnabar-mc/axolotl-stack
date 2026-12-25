@@ -32,7 +32,8 @@ use unastar_data::actor_identifiers::ActorType;
 
 use crate::ecs::TickCounter;
 use crate::entity::components::{
-    BlockTraits, GravityStage, GroundFriction, PhysicsBody, PhysicsModel, Position, Velocity,
+    BlockTraits, GravityStage, GroundFriction, MotionModifiers, PhysicsBody, PhysicsModel,
+    Position, Velocity,
 };
 use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::mob::MobKind;
@@ -100,6 +101,7 @@ impl VehicleClass {
             water_drag: None,
             collides: true,
             blocks: BlockTraits::NONE,
+            motion: MotionModifiers::NONE,
         }
     }
 

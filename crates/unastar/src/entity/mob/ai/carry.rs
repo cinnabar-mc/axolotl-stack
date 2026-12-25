@@ -16,19 +16,27 @@
 //!   tick; on a hit it picks one offset uniformly in the ranges. An air
 //!   block over a block with a full collision box gets the carried block,
 //!   and the hand empties.
+//!
+//! A goal with `randomly_placeable_blocks` places one of those out of nothing
+//! instead, where there is air, and fires `on_place`: the copper golem turns
+//! into a statue. No capture shows it.
 
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
 use rand::Rng;
+use unastar_rules::filter::Filter;
 
 use super::goals::GoalContext;
 use super::sensing::{Sight, first_hit};
 use crate::entity::mob::components::{OffsetRange, PlaceBlockGoal, TakeBlockGoal};
+use crate::entity::mob::event_actions::EventBlock;
+use crate::entity::mob::events::{MobFacts, fire_named};
 use crate::entity::mob::gear::{GearSlot, MobEquipment};
 use crate::entity::mob::state::Dead;
 use crate::entity::systems::BlockSource;
 use crate::item::ItemStack;
 use crate::registry::collision::block_collision_aabbs;
+use crate::server::game::block_actors;
 use crate::server::game::blocks::set_block;
 use crate::world::chunk::blocks::AIR;
 use crate::world::rules::GameRules;
@@ -40,6 +48,8 @@ pub enum CarryWork {
     Take(IVec3, u32),
     /// Put the carried block down here.
     Place(IVec3),
+    /// Place this block state here out of nothing.
+    PlaceNew(IVec3, u32),
 }
 
 pub(super) fn griefing(world: &World) -> bool {
@@ -109,6 +119,9 @@ impl GoalContext<'_> {
         let Some(goal) = self.config::<PlaceBlockGoal>() else {
             return false;
         };
+        if !goal.random.is_empty() {
+            return self.place_new_can_start(goal);
+        }
         let Some(state) = carried(self.world, self.entity) else {
             return false;
         };
@@ -127,6 +140,39 @@ impl GoalContext<'_> {
         true
     }
 
+    fn place_new_can_start(&mut self, goal: &PlaceBlockGoal) -> bool {
+        if (goal.griefing && !griefing(self.world)) || self.rng.r#gen::<f32>() >= goal.chance {
+            return false;
+        }
+        let facts = MobFacts {
+            world: self.world,
+            entity: self.entity,
+            other: None,
+        };
+        let passes =
+            |filter: &Option<Filter>| filter.as_ref().is_none_or(|filter| filter.evaluate(&facts));
+        if !passes(&goal.can_place) {
+            return false;
+        }
+        let fits: Vec<_> = goal
+            .random
+            .iter()
+            .filter(|block| passes(&block.filter))
+            .collect();
+        let total: i32 = fits.iter().map(|block| block.weight).sum();
+        let pos = self.body.feet.floor().as_ivec3() + offset(self.rng, goal.xz, goal.y);
+        if total <= 0 || self.world.block_at(pos) != Some(*AIR) {
+            return false;
+        }
+        let mut draw = self.rng.gen_range(0..total);
+        let drawn = fits.into_iter().find(|block| {
+            draw -= block.weight;
+            draw < 0
+        });
+        self.effects.carry = drawn.map(|block| CarryWork::PlaceNew(pos, block.state));
+        drawn.is_some()
+    }
+
     /// The mob's eye sees the block at `pos`: the first collision box on
     /// the line to its centre is the block's own (a block without one, a
     /// flower, is never seen).
@@ -141,6 +187,7 @@ pub fn finish(world: &mut World, mob: Entity, work: CarryWork) {
     match work {
         CarryWork::Take(pos, state) => take(world, mob, pos, state),
         CarryWork::Place(pos) => place(world, mob, pos),
+        CarryWork::PlaceNew(pos, state) => place_new(world, mob, pos, state),
     }
 }
 
@@ -173,6 +220,24 @@ fn place(world: &mut World, mob: Entity, pos: IVec3) {
     if let Some(mut gear) = world.get_mut::<MobEquipment>(mob) {
         gear.take(GearSlot::Mainhand);
     }
+}
+
+fn place_new(world: &mut World, mob: Entity, pos: IVec3, state: u32) {
+    // Another mob may have chosen the same cell in this tick.
+    if world.block_at(pos) != Some(*AIR) || world.get::<Dead>(mob).is_some() {
+        return;
+    }
+    set_block(world, pos, state, false);
+    block_actors::give_default(world, pos);
+    let on_place = world
+        .get::<PlaceBlockGoal>(mob)
+        .and_then(|goal| goal.on_place.clone());
+    let Some(event) = on_place else {
+        return;
+    };
+    world.entity_mut(mob).insert(EventBlock(pos));
+    fire_named(world, mob, &event, None, "place_block");
+    world.entity_mut(mob).remove::<EventBlock>();
 }
 
 /// One of the block's item, carrying the block state.

@@ -10,6 +10,7 @@
 
 pub(crate) mod de;
 mod dynamic;
+mod motion;
 mod mounts;
 pub mod provisional;
 mod range;
@@ -42,6 +43,7 @@ pub trait ComponentBody: serde::de::DeserializeOwned + Clone + Send + Sync + 'st
 pub mod body {
     pub use super::dynamic::*;
     pub use super::generated::body::*;
+    pub use super::motion::*;
     pub use super::mounts::*;
     pub use super::taming::*;
 }

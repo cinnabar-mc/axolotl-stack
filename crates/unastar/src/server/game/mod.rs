@@ -22,7 +22,7 @@ mod command_tests;
 pub(crate) mod commands;
 #[cfg(test)]
 mod conservation;
-mod containers;
+pub(crate) mod containers;
 pub(crate) mod copper;
 pub(crate) mod creaking_heart;
 pub mod durability;
@@ -33,6 +33,7 @@ pub(crate) mod explosion;
 mod falling;
 pub(crate) mod fire;
 mod flower_pots;
+pub(crate) mod golem_statue;
 mod golems;
 pub(crate) mod growth;
 pub mod hunger;
@@ -583,6 +584,7 @@ impl GameServer {
         ecs.world_mut()
             .add_observer(jukebox::drop_record_when_replaced);
         utility::install(ecs.world_mut());
+        golem_statue::install(ecs.world_mut());
         creaking_heart::install(ecs.world_mut());
         ecs.world_mut()
             .init_resource::<crate::entity::mob::boss::bar::BossBars>();
@@ -752,17 +754,11 @@ impl GameServer {
                 .after(tick_physics)
                 .before(crate::entity::riding::seat_riders),
         ));
-        // Floating mobs are lifted before they move, and a client that
-        // predicts its mount is corrected after it did.
-        ecs.schedule_mut().add_systems((
-            crate::entity::mob::mounts::buoyancy::float_mobs
+        // A client that predicts its mount is corrected after the mount moved.
+        ecs.schedule_mut()
+            .add_systems((crate::entity::mob::mounts::steer::correct_predictions
                 .in_set(PhysicsSet)
-                .after(crate::entity::mob::ai::push_mobs)
-                .before(tick_physics),
-            crate::entity::mob::mounts::steer::correct_predictions
-                .in_set(PhysicsSet)
-                .after(crate::entity::riding::seat_riders),
-        ));
+                .after(crate::entity::riding::seat_riders),));
         // Wall climbers show whether their move climbed.
         ecs.schedule_mut().add_systems(
             crate::entity::mob::ai::sync_wall_climbing
@@ -831,6 +827,17 @@ impl GameServer {
         // Leads pull and break on top of the motion the AI chose.
         ecs.schedule_mut().add_systems(
             crate::entity::mob::leash::tick_leashes
+                .in_set(PhysicsSet)
+                .after(crate::entity::mob::ai::push_mobs)
+                .before(tick_physics),
+        );
+        // Players kick balls and liquids lift what floats, before they move.
+        ecs.schedule_mut().add_systems(
+            (
+                crate::entity::mob::ai::ball::kick_balls,
+                crate::entity::mob::mounts::buoyancy::float_mobs,
+            )
+                .chain()
                 .in_set(PhysicsSet)
                 .after(crate::entity::mob::ai::push_mobs)
                 .before(tick_physics),
@@ -1031,6 +1038,30 @@ impl GameServer {
                 .after(despawn_dead)
                 .before(tick_block_breaking),
         );
+        // What a mob holds changed (`minecraft:on_equipment_changed`).
+        ecs.schedule_mut().add_systems(
+            crate::entity::mob::life::equipment_events::fire_equipment_events
+                .in_set(EntityLogicSet)
+                .after(despawn_dead)
+                .before(tick_block_breaking),
+        );
+        // Golems finish with their chests; statues whose block changed.
+        ecs.schedule_mut().add_systems(
+            (
+                crate::entity::mob::ai::transport::tick_visits,
+                golem_statue::resend_changed,
+            )
+                .chain()
+                .in_set(EntityLogicSet)
+                .after(despawn_dead)
+                .before(tick_block_breaking),
+        );
+        // Mobs that go at once, once they dropped what they leave.
+        ecs.schedule_mut().add_systems(
+            crate::entity::mob::life::instant_despawn::despawn_instantly
+                .in_set(EntityLogicSet)
+                .after(crate::entity::mob::life::spawn_entity::tick_spawn_entity),
+        );
         // `minecraft:spawn_entity` (egg laying), ambient sound names,
         // transformations and `minecraft:trail` (edits chunks).
         ecs.schedule_mut().add_systems(
@@ -1093,7 +1124,6 @@ impl GameServer {
             (
                 crate::entity::mob::life::despawn::despawn_mobs,
                 crate::entity::mob::life::despawn::despawn_mobs_by_filters,
-                crate::entity::mob::life::instant_despawn::despawn_instantly,
             )
                 .chain()
                 .in_set(EntityLogicSet)

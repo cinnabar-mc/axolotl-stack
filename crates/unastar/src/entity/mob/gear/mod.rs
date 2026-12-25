@@ -22,11 +22,14 @@ pub mod replicate;
 pub mod spawn;
 
 use bevy_ecs::prelude::*;
+use glam::DVec3;
 use unastar_data::actor_components::body::EquipmentSlot;
 use unastar_data::armour::ArmourSlot;
 
+use crate::entity::components::Position;
 use crate::entity::mob::components::ItemMatcher;
 use crate::entity::mob::constants::{BANNER_TAG, SHIELD_ITEM};
+use crate::entity::spawn_item_drop;
 use crate::item::ItemStack;
 use crate::registry::item::ItemEntry;
 
@@ -248,6 +251,7 @@ pub fn domain_slots(domain: &str) -> Option<&'static [GearSlot]> {
     Some(match domain {
         "any" => &GearSlot::ALL,
         "hand" => &[GearSlot::Mainhand, GearSlot::Offhand],
+        "main_hand" => &[GearSlot::Mainhand],
         "armor" => &GearSlot::ARMOUR,
         "head" => &[GearSlot::Head],
         "torso" => &[GearSlot::Chest],
@@ -258,36 +262,59 @@ pub fn domain_slots(domain: &str) -> Option<&'static [GearSlot]> {
     })
 }
 
-/// The `has_equipment` test on a mob or a player: whether an item `want`
-/// matches is in one of `slots` (a player's hands are its held and off-hand
-/// items, its armour slots its armour inventory).
-pub fn has_equipment(world: &World, actor: Entity, slots: &[GearSlot], want: &ItemMatcher) -> bool {
-    let matches = |stack: &crate::item::ItemStack| {
-        !stack.is_empty() && want.matches(stack.item_id(), stack.damage)
+/// What `actor` has in `slot`, if anything: a mob's equipment; a player's held
+/// and off-hand items and its armour inventory.
+pub fn worn(world: &World, actor: Entity, slot: GearSlot) -> Option<&ItemStack> {
+    use crate::entity::components::{ArmourInventory, OffhandSlot, Player};
+    let armour = || world.get::<ArmourInventory>(actor);
+    let stack = if let Some(equipment) = world.get::<MobEquipment>(actor) {
+        equipment.get(slot)
+    } else if world.get::<Player>(actor).is_none() {
+        return None;
+    } else {
+        match slot {
+            GearSlot::Mainhand => crate::entity::mob::events::held_item(world, actor)?,
+            GearSlot::Offhand => &world.get::<OffhandSlot>(actor)?.0,
+            GearSlot::Head => armour()?.helmet(),
+            GearSlot::Chest => armour()?.chestplate(),
+            GearSlot::Legs => armour()?.leggings(),
+            GearSlot::Feet => armour()?.boots(),
+        }
     };
-    if let Some(equipment) = world.get::<MobEquipment>(actor) {
-        return slots.iter().any(|&slot| matches(equipment.get(slot)));
-    }
-    if world
-        .get::<crate::entity::components::Player>(actor)
-        .is_none()
-    {
-        return false;
-    }
-    let armour = world.get::<crate::entity::components::ArmourInventory>(actor);
+    (!stack.is_empty()).then_some(stack)
+}
+
+/// The `has_equipment` test on a mob or a player: whether an item `want`
+/// matches is in one of `slots`.
+pub fn has_equipment(world: &World, actor: Entity, slots: &[GearSlot], want: &ItemMatcher) -> bool {
     slots.iter().any(|&slot| {
-        let stack = match slot {
-            GearSlot::Mainhand => crate::entity::mob::events::held_item(world, actor),
-            GearSlot::Offhand => world
-                .get::<crate::entity::components::OffhandSlot>(actor)
-                .map(|offhand| &offhand.0),
-            GearSlot::Head => armour.map(|a| a.helmet()),
-            GearSlot::Chest => armour.map(|a| a.chestplate()),
-            GearSlot::Legs => armour.map(|a| a.leggings()),
-            GearSlot::Feet => armour.map(|a| a.boots()),
-        };
-        stack.is_some_and(matches)
+        worn(world, actor, slot).is_some_and(|stack| want.matches(stack.item_id(), stack.damage))
     })
+}
+
+/// Drop what `mob` has in `slot`, `rise` blocks above its feet.
+pub fn drop_slot(world: &mut World, mob: Entity, slot: GearSlot, rise: f32) {
+    // Only a filled slot: taking marks it changed.
+    let Some(stack) = world
+        .get_mut::<MobEquipment>(mob)
+        .filter(|equipment| !equipment.get(slot).is_empty())
+        .map(|mut equipment| equipment.take(slot).stack)
+    else {
+        return;
+    };
+    let Some(feet) = world.get::<Position>(mob).map(|position| position.0) else {
+        return;
+    };
+    spawn_item_drop(world, feet + DVec3::Y * f64::from(rise), stack, None);
+}
+
+/// Put `stack` in `mob`'s `slot`, as picked up; what was there drops.
+pub fn put_in_slot(world: &mut World, mob: Entity, slot: GearSlot, stack: ItemStack) {
+    drop_slot(world, mob, slot, 0.0);
+    let mut entity = world.entity_mut(mob);
+    let mut equipment = entity.take::<MobEquipment>().unwrap_or_default();
+    equipment.set(slot, stack.with_net_id(0), true);
+    entity.insert(equipment);
 }
 
 #[cfg(test)]

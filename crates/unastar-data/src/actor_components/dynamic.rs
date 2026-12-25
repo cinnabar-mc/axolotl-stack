@@ -14,6 +14,7 @@ use super::generated::body::{
     ActorDamageCause, ActorDefinitionTrigger, BlockDescriptor, Color255RGBA, EquipmentSlot,
     FloatRange, GoalsControlFlags, ItemDescriptor, LevelSoundEvent, MolangValue, Vec3,
 };
+use super::motion::{AirDragModifier, Bounciness, FrictionModifier};
 use super::mounts::{Buoyant, Equippable, HorseJumpStrength};
 use super::provisional as p;
 use super::taming::{Healable, Sittable, Tameable, Trusting};
@@ -2551,6 +2552,7 @@ macro_rules! dynamic_bodies {
 
 dynamic_bodies!(
     Ageable,
+    AirDragModifier,
     Angry,
     AnnotationBreakDoor,
     AmbientSoundInterval,
@@ -2564,6 +2566,7 @@ dynamic_bodies!(
     BehaviorTempt,
     BlockSensor,
     Boostable,
+    Bounciness,
     Breathable,
     Breedable,
     Bribeable,
@@ -2587,6 +2590,7 @@ dynamic_bodies!(
     Explode,
     FlyingSpeed,
     FollowRange,
+    FrictionModifier,
     Genetics,
     Giveable,
     GroupSize,

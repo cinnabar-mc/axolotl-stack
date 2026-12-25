@@ -191,6 +191,7 @@ pub fn restore_mob(world: &mut World, nbt: &[u8]) -> Result<Entity, RestoreError
             if world.get::<crate::entity::vehicle::Vehicle>(mob).is_some() {
                 world.entity_mut(mob).insert(KeptTags::of(&root.0));
             }
+            crate::entity::mob::ai::transport::restored(world, mob);
             // Viewers first see the restored state, not the spawn defaults.
             crate::entity::mob::net::network::record_spawn_state(world, mob, None);
             Ok(mob)

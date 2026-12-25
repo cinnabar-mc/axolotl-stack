@@ -602,16 +602,17 @@ fn apply_living_drag(
                 velocity.y - SLOW_FALLING_GRAVITY
             }
             None => velocity.y - body.gravity,
-        } * body.vertical_drag;
+        } * body.motion.through_air(body.vertical_drag);
         if let Some(flap) = body.wing_flap_drag
             && velocity.y < 0.0
         {
             velocity.y *= 1.0 - flap;
         }
+        let air = body.motion.through_air(body.horizontal_drag);
         if on_ground {
-            body.horizontal_drag * living_block_friction(blocks, feet)
+            air * body.motion.on_ground(living_block_friction(blocks, feet))
         } else {
-            body.horizontal_drag
+            air
         }
     };
     for axis in [&mut velocity.x, &mut velocity.z] {
@@ -828,13 +829,13 @@ fn step_living(
     contact.pricked = contact.pricks(result.moved);
     let blocked_horizontally = result.moved.x != velocity.x || result.moved.z != velocity.z;
     if result.moved.x != velocity.x {
-        velocity.x = 0.0;
+        velocity.x = body.motion.rebound(velocity.x);
     }
     if result.moved.y != velocity.y {
-        velocity.y = 0.0;
+        velocity.y = body.motion.rebound(velocity.y);
     }
     if result.moved.z != velocity.z {
-        velocity.z = 0.0;
+        velocity.z = body.motion.rebound(velocity.z);
     }
     if hold.is_some() {
         // The block that holds a body stops it after every move.

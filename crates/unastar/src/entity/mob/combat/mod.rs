@@ -17,6 +17,7 @@ pub mod explode;
 pub mod fall;
 pub mod fire;
 pub mod hit;
+mod launch;
 pub mod melee;
 pub mod on_hurt;
 pub mod ram;

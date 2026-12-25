@@ -10,9 +10,9 @@ use super::constants::{
     FOX_SAFE_FALL_BONUS, GHAST_AMBIENT_SOUND_INTERVAL, GOAT_HORNS, HUSK_ARMOUR_POINTS,
     MAGMA_CUBE_FALL_DAMAGE_MULTIPLIER, MAGMA_CUBE_JUMP_PER_SIZE, MOB_ATTACK_SOUND,
     MOB_CHARGE_SOUND, MOB_EYE_HEIGHT_RATIO, MOB_SHOOT_SOUND, MOB_THROW_SOUND,
-    NO_FALL_DAMAGE_MULTIPLIER, VEX_ARRIVAL_SLOWDOWN, VEX_PUSH_SCALE, VEX_WANDER_CHANCE,
-    VEX_WANDER_SPEED, VEX_WANDER_XZ, VEX_WANDER_Y, WING_FLAP_VERTICAL_DRAG,
-    WITCH_MAGIC_DAMAGE_SHARE, ZOMBIE_KNOCKBACK_RESISTANCE_BONUS,
+    NO_FALL_DAMAGE_MULTIPLIER, SPLIT_MAX_CHILDREN, SPLIT_MIN_CHILDREN, VEX_ARRIVAL_SLOWDOWN,
+    VEX_PUSH_SCALE, VEX_WANDER_CHANCE, VEX_WANDER_SPEED, VEX_WANDER_XZ, VEX_WANDER_Y,
+    WING_FLAP_VERTICAL_DRAG, WITCH_MAGIC_DAMAGE_SHARE, ZOMBIE_KNOCKBACK_RESISTANCE_BONUS,
 };
 
 /// The native traits of one actor class.
@@ -187,7 +187,8 @@ pub struct BatClass {
     pub wake_range: f64,
 }
 
-/// What the slime classes do natively: they split into smaller copies when
+/// What the slime classes do natively (the slime, the magma cube and the
+/// sulfur cube): they split into smaller copies when
 /// they die (`mob::life::split`), report leaving the ground and landing in
 /// their `CLIENT_EVENT` actor data (`mob::ai::hop`), and the magma cube
 /// jumps higher the bigger it is.
@@ -197,7 +198,18 @@ pub struct SlimeClass {
     /// magma cubes of size 1, 2 and 4 rose 0.52, 0.62 and 0.82 on the
     /// first tick of a hop, its slimes 0.42 at every size.
     pub jump_per_size: f64,
+    /// How many smaller copies it leaves, at least and at most.
+    pub children: (u32, u32),
+    /// Its name goes to the copies.
+    pub names_children: bool,
 }
+
+/// What the slime does (BDS 1.26.51).
+const SLIME_CLASS: SlimeClass = SlimeClass {
+    jump_per_size: 0.0,
+    children: (SPLIT_MIN_CHILDREN, SPLIT_MAX_CHILDREN),
+    names_children: false,
+};
 
 /// Which native natural-spawn check an actor class runs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -305,9 +317,18 @@ impl NativeTraits {
             _ => 0.0,
         };
         let slime = match actor_type {
-            ActorType::Slime => Some(SlimeClass { jump_per_size: 0.0 }),
+            ActorType::Slime => Some(SLIME_CLASS),
             ActorType::MagmaCube => Some(SlimeClass {
                 jump_per_size: MAGMA_CUBE_JUMP_PER_SIZE,
+                ..SLIME_CLASS
+            }),
+            // Its summon carries the class's `CLIENT_EVENT`. Provisional: it
+            // jumps as the slime does and leaves two copies, named like it
+            // (Minecraft Wiki).
+            ActorType::SulfurCube => Some(SlimeClass {
+                children: (2, 2),
+                names_children: true,
+                ..SLIME_CLASS
             }),
             _ => None,
         };
@@ -356,6 +377,7 @@ impl NativeTraits {
                     ActorType::Bee
                     | ActorType::Blaze
                     | ActorType::Breeze
+                    | ActorType::CopperGolem
                     | ActorType::Ghast
                     | ActorType::IronGolem
                     | ActorType::SnowGolem => NO_FALL_DAMAGE_MULTIPLIER,
@@ -497,6 +519,8 @@ impl SpawnClass {
             | A::CopperGolem
             | A::Hoglin
             | A::Npc
+            // Provisional: it spawns in any light (Minecraft Wiki).
+            | A::SulfurCube
             | A::SnowGolem
             // The strider's check is not measured: taken to be the plain
             // mob's, its rule asks for lava (provisional). So is the camel

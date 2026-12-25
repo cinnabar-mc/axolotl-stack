@@ -10,8 +10,11 @@ use jolyne::valentine::actor_data_i_ds as ids;
 use thiserror::Error;
 use unastar_data::actor_components::body;
 
+use super::ball::{self, BallPresets};
 use super::blocks::NamedBlocks;
-use super::common::{SelfEvent, SelfEventError, UnknownBlock, insert_infallible, self_event};
+use super::common::{
+    FilterError, SelfEvent, SelfEventError, UnknownBlock, insert_infallible, self_event,
+};
 use super::vehicle::{self, PushPresets};
 use crate::entity::components::AirSupply;
 use crate::entity::definition::metadata::EntityMetadata;
@@ -29,6 +32,8 @@ pub enum BodyError {
     Dehydrate,
     #[error(transparent)]
     UnknownBlock(#[from] UnknownBlock),
+    #[error("pushable_by_entity: {0}")]
+    PushFilter(#[from] FilterError),
 }
 
 impl ComponentError for BodyError {}
@@ -118,16 +123,22 @@ pub fn register_component_kinds(
         NotPickableFromInside
     })?;
     builder.register(
-        |b: body::PushableByEntity| vehicle::push_presets(b).map_err(Into::into),
-        |presets: &PushPresets, entity| {
+        |b: body::PushableByEntity| {
+            let balls = ball::presets(&b).map_err(BodyError::from)?;
+            Ok((vehicle::push_presets(b)?, balls))
+        },
+        |(vehicles, balls): &(PushPresets, Option<BallPresets>), entity| {
             set_pushable(entity, |p| p.by_entity = true);
-            if !presets.0.is_empty() {
-                entity.insert(presets.clone());
+            if !vehicles.0.is_empty() {
+                entity.insert(vehicles.clone());
+            }
+            if let Some(balls) = balls {
+                entity.insert(balls.clone());
             }
         },
         |entity| {
             set_pushable(entity, |p| p.by_entity = false);
-            entity.remove::<PushPresets>();
+            entity.remove::<(PushPresets, BallPresets)>();
         },
     )?;
     builder.register(
