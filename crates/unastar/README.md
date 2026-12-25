@@ -911,6 +911,13 @@ player or to the note block it last heard (`mob::ai::deliver`,
 or an inventory, and it changes places in the exclusive step after the AI tick, one
 mob after the other. `mob::life::dancing` serves every class with a `DanceClass`.
 
+The parrot flies with `navigation.fly`, which comes down where a hovering mob would
+stay up. Every player carries the `minecraft:rideable` of its definition as a
+component, so `behavior.find_mount` and `mount` treat its shoulders like any mount;
+`entity::riding::shoulders` says whose they are, pulls a pet up when its owner walks
+into it and shakes it off. `mob::life::imitation` finds the sounds a parrot makes in
+the game's own list.
+
 The enderman (`sweep.py enderman --client-capture`, three rounds, distilled
 by `tools/bds-sweep/mob_fixture.py` into
 `src/entity/mob/ai/testdata/bds-1.26.51-enderman.json`;

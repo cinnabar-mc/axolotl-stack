@@ -17,7 +17,7 @@ use crate::entity::components::{FallDistance, GameMode, Health, Position, Rotati
 use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::mob::ai::MobBrain;
 use crate::entity::mob::components::variant::appearance_id;
-use crate::entity::mob::components::{FollowOwnerGoal, RandomFlyGoal};
+use crate::entity::mob::components::{FollowOwnerGoal, LookAtPlayerGoal, RandomFlyGoal};
 use crate::entity::mob::life::{imitation, pets as owners};
 use crate::entity::mob::persistence::{encode_for_tests, restore_mob};
 use crate::entity::mob::state::Dead;
@@ -257,6 +257,8 @@ fn parrots_sit_on_their_owners_shoulders() {
         let at = a.feet(parrot);
         assert!(at.distance(eye + shoulder) < 1.0e-6, "{at}, eyes at {eye}");
         assert!(flag(&mut a, parrot, actor_flags::RIDING));
+        // `entity_sensor`: it does not look at whom it sits on.
+        assert!(a.world().get::<LookAtPlayerGoal>(parrot).is_none());
     }
 
     // The next player along owns none of them.
@@ -295,6 +297,7 @@ fn a_falling_owner_loses_its_parrot() {
     a.move_player(feet);
     a.ticks(40);
     assert!(!perched(&mut a, parrot), "it is left alone");
+    assert!(a.world().get::<LookAtPlayerGoal>(parrot).is_some());
     // They push each other apart meanwhile.
     wait(&mut a, 40, "it is pulled up again", |a| {
         perched(a, parrot) || {

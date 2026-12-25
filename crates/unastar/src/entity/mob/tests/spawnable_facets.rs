@@ -1340,6 +1340,7 @@ fn mobs_despawn_far_from_players_and_stay_near_them() {
         CAT,
         OCELOT,
         PHANTOM,
+        PARROT,
         HORSE,
         DONKEY,
         MULE,
@@ -1349,6 +1350,7 @@ fn mobs_despawn_far_from_players_and_stay_near_them() {
         let mut a = floor(131, Difficulty::Normal, GameMode::Creative);
         let mob = a.adult(identifier, GROUND);
         without::<RandomStrollGoal>(&mut a, mob);
+        without::<RandomFlyGoal>(&mut a, mob);
         a.move_player(DVec3::new(16.5, SURFACE, 16.5));
         a.ticks(100);
         assert!(a.world().get_entity(mob).is_ok(), "{identifier} near");
