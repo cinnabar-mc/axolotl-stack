@@ -238,3 +238,25 @@ villagers walk, find beds and sleep, but take no job.
 | the clock reaches 24000 | health 20 at once; box 0.6 by 1.9, flag 76 off; it stands 0.5 up beside the pillow, and drops to the floor in four ticks |
 
 The bed's `occupied_bit` never changes, and no bed position is sent.
+
+**The trade screen** [`trading`: a fletcher and one customer, twice; `screens` holds every `UpdateTrade` whole, `answers` every
+answer to a request]:
+
+- `UpdateTrade`: container id counted up, container type 15, size 0, `trader_tier` 0 to 4, both screen flags true, the display name
+  the translation key (`entity.villager.fletcher`), and all ten offers of all five tiers, reached or not. It comes when the screen
+  opens and never while it is open: a sold trade, a used-up offer and a new tier show the next time.
+- An offer holds `buyA`, `buyB`, `sell` (item compounds with `Damage` 32767 for what is bought), `buyCountA` and `buyCountB` (the price
+  of the pack), `demand`, `maxUses`, `netId`, both price multipliers, `rewardExp`, `tier`, `traderExp`, `uses`. `TierExpRequirements`
+  stands beside them. `buyA.Count` is the price now.
+- Uses count up at once (1, 6, 16); at 16 of 16 the offer is refused (`Invalidcraftresult`). The tier the screen shows follows the
+  trader's experience: 0 up to 5 trades of 2, 1 from 10 points on, 2 from 70.
+- **After a restock** uses are 0 and `demand` is the uses less what was left (16 of 16: 16; 2 of 12: 0, never below).
+- **Price** = floor(base + base × demand × multiplier): 32 sticks at demand 16 cost 57.
+- **Hero of the Village** at level I to V takes off floor(base × (0.3 + 0.0625 × (level - 1))), at least 1, and leaves at least 1: 32 without demand costs
+  23, 21, 19, 17, 15; an offer for 2 or 3 emeralds costs 1 or 2 at every level.
+- How a trade is asked for: from the slots, `Place` into `trade2_ingredient1` slot 4, then `CraftRecipe` with the offer's `netId`, `Consume`
+  from that slot and `Take` from the created output (slot 50); by a click on the offer, `CraftRecipeAuto`, `Consume` from the inventory and
+  `Take`. Both `Success`. Two trades in one request work from the slots and not with `CraftRecipeAuto` (`Consumedtoomuchfromslot`).
+- A trade pays 3 to 6 experience as an orb, more when it reaches a tier (19 trades and 2 tiers gave 94 and 104).
+- A price paid with nothing taken is a `Success`: the sticks are gone, the use counts, and nobody has the emerald.
+- An amount above 64 in any action is a malformed packet, and BDS drops the player.

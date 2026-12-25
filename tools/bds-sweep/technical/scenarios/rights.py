@@ -10,5 +10,6 @@ def extras() -> dict:
     return {
         'players': ['RightsA', 'RightsB'],
         'properties': {'default_player_permission_level': 'member', 'max_players': 6},
-        'functions': {f'at_{x}': line(x) for x in range(30, 40)},
+        # `at_39` tries what only the console may.
+        'functions': {f'at_{x}': line(x) for x in range(30, 39)} | {'at_39': [*line(39), 'op RightsB']},
     }

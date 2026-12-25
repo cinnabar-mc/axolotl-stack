@@ -16,7 +16,7 @@ const tried = {};
 const may = (who, label) => {
   const n = spots++;
   tried[label] = [n, 5, 0];
-  later(25, (c) => c.order(who, `command /setblock ${c.text([n, 5, 0])} stone ;`));
+  later(25, (c) => c.order(who, `command /setblock ${c.text([n, 5, 0])} stone`));
 };
 const console = (text, wait = 25) => later(wait, (c) => c.ask('console', text));
 // `RequestPermissions` of `who` for `whom`: 0 visitor, 1 member, 2 operator, 3 custom.
@@ -28,7 +28,7 @@ const request = (who, whom, level, flags) =>
 const scheduled = {};
 const schedule = (who, label, x, ticks) => {
   scheduled[label] = x;
-  later(10, (c) => c.order(who, `command /schedule delay add tech/at_${x} ${ticks}t replace ;`));
+  later(10, (c) => c.order(who, `command /schedule delay add tech/at_${x} ${ticks}t replace`));
 };
 
 may(A, 'A as a member');
@@ -45,7 +45,7 @@ request(A, B, 3, 511);
 may(B, 'B after A asked for custom with everything');
 console(`deop ${B}`);
 may(B, 'B after /deop');
-later(10, (c) => c.order(A, `command /op ${B} ;`));
+later(10, (c) => c.order(A, `command /op ${B}`));
 may(B, 'B after A typed /op');
 console(`deop ${B}`);
 // Scheduled functions.
@@ -67,6 +67,13 @@ later(5, (c) => c.order(A, 'quit'));
 later(300, () => {});
 later(260, (c) => c.ask('join', A, 0));
 may(A, 'A back with its own identity');
+// Whether a function may do what only the console may: `op` in one that an operator schedules, and runs itself.
+console(`op ${A}`);
+schedule(A, 'one that makes B an operator', 39, 20);
+later(40, () => {});
+may(B, 'B after a scheduled function with /op');
+later(30, (c) => c.order(A, 'command /function tech/at_39'));
+may(B, 'B after A ran that function');
 later(30, () => {});
 
 const at = {};
