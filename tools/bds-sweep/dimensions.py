@@ -793,10 +793,16 @@ def bubbles(args: argparse.Namespace) -> None:
         s.cmd(f'gamemode creative {OBSERVER}', f'tp {OBSERVER} 4.5 -60 4.5')
         s.join(PLAYER)
         for x, floor in ((20, 'soul_sand'), (30, 'stone'), (40, 'magma')):
-            s.cmd(f'fill {x} -61 20 {x + 4} -19 24 glass', f'fill {x + 1} -61 21 {x + 3} -61 23 {floor}',
-                  f'fill {x + 1} -60 21 {x + 3} -21 23 water', f'fill {x + 1} -20 21 {x + 3} -19 23 air')
-        time.sleep(3)
-        s.cmd('testforblock 22 -40 22 bubble_column', 'testforblock 42 -40 22 bubble_column')
+            s.cmd(f'fill {x} -61 20 {x + 4} -19 24 glass', f'fill {x + 1} -60 21 {x + 3} -21 23 water',
+                  f'fill {x + 1} -20 21 {x + 3} -19 23 air')
+            # The floor last: soul sand under water that comes later makes no column.
+            for i in range(9):
+                s.cmd(f'setblock {x + 1 + i % 3} -61 {21 + i // 3} {floor}')
+        time.sleep(6)
+        for x, bubbling in ((22, True), (32, False), (42, True)):
+            for y in (-60, -40, -21):
+                if block_is(s, 'overworld', x, y, 22, 'bubble_column') != bubbling:
+                    raise RuntimeError(f'the pool at x {x} is not what it should be at y {y}')
         for x, floor in ((20, 'soul_sand'), (30, 'stone'), (40, 'magma')):
             for lap in range(2):
                 s.mark(f'{floor}-{lap}')
@@ -1069,6 +1075,46 @@ def water(args: argparse.Namespace) -> None:
             time.sleep(1)
 
 
+def elsewhere(args: argparse.Namespace) -> None:
+    """Weather, clock and sleep of the Overworld for a player in the Nether
+    (Q12, Q15), and what the queries answer there."""
+    away = f'execute as {OBSERVER} in nether run tp @s 8 71 8'
+    with Session('elsewhere', args.out, difficulty='peaceful') as s:
+        s.cmd('gamerule domobspawning false', 'gamerule commandblockoutput false', 'gamerule randomtickspeed 0',
+              'gamerule doweathercycle false', 'weather clear', 'time set noon')
+        plates(s)
+        s.join(OBSERVER)
+        s.order(OBSERVER, 'subchunks 0 0 0 0 1')
+        s.join(PLAYER)
+        s.cmd('tp BDSSweep 0.5 -60 0.5 0 0', away)
+        time.sleep(5)
+        for label, line, wait in (('idle', 'say idle', 14), ('rain', 'weather rain 100000', 8), ('thunder', 'weather thunder 100000', 6),
+                                  ('time', 'time set 14000', 4), ('time-add', 'time add 500', 4), ('nocycle', 'gamerule dodaylightcycle false', 4),
+                                  ('cycle', 'gamerule dodaylightcycle true', 4), ('difficulty', 'difficulty easy', 3),
+                                  ('home-in-rain', f'execute as {OBSERVER} in overworld run tp @s 8 -60 8', 5), ('away-in-rain', away, 5),
+                                  ('clear', 'weather clear', 6), ('home-when-clear', f'execute as {OBSERVER} in overworld run tp @s 8 -60 8', 5),
+                                  ('away-when-clear', away, 5), ('difficulty-back', 'difficulty peaceful', 1)):
+            s.mark(label)
+            s.cmd(line)
+            time.sleep(wait)
+        for dimension in PLATE:
+            for query in ('weather query', 'time query daytime', 'time query gametime', 'time query day'):
+                answer = s.ask(f'{IN[dimension]}{query}', r'Weather state|weather|Daytime|daytime|Day is|Time is|Game ?time|ERROR|INFO').string
+                print(f'{IN[dimension] or "(console) "}{query}:', answer.split('] ', 1)[-1], flush=True)
+        # A in bed at night, B in the Nether; then B home and awake; then both.
+        s.cmd('setblock 2 -60 0 bed ["direction"=3,"head_piece_bit"=false]', 'gamerule playerssleepingpercentage 100')
+        for label, who in (('sleep-b-in-nether', away), ('sleep-b-at-home', f'execute as {OBSERVER} in overworld run tp @s 8 -60 8')):
+            s.cmd('time set 14000', who, f'tp {PLAYER} 0.5 -60 0.5 -90 0')
+            time.sleep(3)
+            s.mark(label)
+            s.order(PLAYER, 'use-on 2 -60 0 1')
+            time.sleep(9)
+            print(label, s.ask('time query daytime', r'aytime|Time').string.split('] ', 1)[-1], flush=True)
+            s.mark(f'{label}-up')
+            s.order(PLAYER, 'stop-sleeping')
+            time.sleep(2)
+
+
 def idle(args: argparse.Namespace) -> None:
     """A ticking area in the Nether and the End with nobody there, and after a
     restart with nobody online (Q19): how far a cow walks, and how many of 64
@@ -1173,7 +1219,8 @@ def main() -> int:
                       'travellers': travellers, 'pillars': pillars,
                       'links': links, 'builds': builds, 'places': places,
                       'waits': waits, 'bubbles': bubbles, 'pearl': pearl,
-                      'rules': rules, 'water': water, 'idle': idle}.items():
+                      'rules': rules, 'water': water,
+                      'elsewhere': elsewhere, 'idle': idle}.items():
         command = commands.add_parser(name, help=run.__doc__)
         command.add_argument('--out', type=Path)
         if run is builds:
