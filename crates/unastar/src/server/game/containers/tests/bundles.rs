@@ -854,3 +854,34 @@ fn a_bundle_that_went_on_stays_open_for_long_as_on_bds() {
         }
     });
 }
+
+/// Two players look into the bundle a dropper passes on: with `vanilla` one of them can go
+/// on taking from it, in the other tiers none.
+#[test]
+fn a_bundle_that_went_on_stays_with_one_player() {
+    with_world(GameMode::Survival, |h| {
+        for tier in Tier::ALL {
+            bundle_in_a_dropper(h, tier, Some("minecraft:chest"));
+            let held = container(h.world(), DROPPER).unwrap().items;
+            let bundle = held.item(0).unwrap().clone();
+            let player = h.player;
+            let world = h.world();
+            let views = &world.get::<RequestIdAssignments>(player).unwrap().bundles;
+            let slots = views.inside(&bundle).expect("it is shown").to_vec();
+            let mut other = RequestIdAssignments::default();
+            other.bundles.remember(&bundle, Some(slots));
+            let other = world.spawn(other).id();
+            shoot(h);
+            let world = h.world();
+            let left = [player, other].map(|who| {
+                let ids = world.get::<RequestIdAssignments>(who).unwrap();
+                ids.bundles.left().len()
+            });
+            let expected = usize::from(tier == Tier::Vanilla);
+            assert_eq!(left.iter().sum::<usize>(), expected, "{tier:?}");
+            world.despawn(other);
+            h.close();
+            clear_up(h);
+        }
+    });
+}

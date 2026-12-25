@@ -91,6 +91,11 @@ impl ShownBundles {
         true
     }
 
+    #[cfg(test)]
+    pub(in crate::server::game) fn left(&self) -> &[ItemStack] {
+        &self.left
+    }
+
     pub(super) fn take_left(&mut self) -> Vec<ItemStack> {
         std::mem::take(&mut self.left)
     }
