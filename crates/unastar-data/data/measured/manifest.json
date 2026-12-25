@@ -6900,6 +6900,29 @@
     }
    ]
   },
+  "flat_world": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "flat_world.json",
+     "rows": 7,
+     "sha256": "4aa77979eb3514761be97a4ccc059ef1fcd2be10af9c2e08500ee0715d0df6c1"
+    }
+   ],
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at 248cc7baa766ba68d4774640ab3a7b99d02d8a32",
+   "method": "tools/bds-sweep/flat_world.py: a flat world of plain BDS (`level-type=FLAT`, nothing else set), every saved sub-chunk read block by block but one, in which a sheep had eaten a block of grass; `joins`: where clients that joined fresh flat worlds of many seeds were put, their feet, by how many",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "flat-world",
+     "items": 7
+    },
+    {
+     "dir": "technical",
+     "items": 7
+    }
+   ]
+  },
   "fuel_burn_ticks": {
    "bds_version": "1.26.51",
    "files": [
@@ -9185,6 +9208,25 @@
     }
    ]
   },
+  "technical_village_native": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "technical/village_native.json",
+     "rows": 12,
+     "sha256": "e2adc65970ee006565b1262005be1507ed51ae81ae7aaa606d75975a3f4c44a3"
+    }
+   ],
+   "harness": "tools/bds-sweep (village_world.py) at 23096ad85",
+   "method": "a village of ten villagers BDS 1.26.51 founded and saved by itself, after eight trades with one of them and three blows at another: the village records whole, of each villager and cat the tags of its village and trade, all with their types",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "native-steps-5-blow-3",
+     "items": 12
+    }
+   ]
+  },
   "technical_village_records": {
    "bds_version": "1.26.51",
    "files": [
@@ -9248,6 +9290,25 @@
     {
      "dir": "village_players_2-20261225T163041Z",
      "items": 16
+    }
+   ]
+  },
+  "technical_village_world": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "technical/village_world.json",
+     "rows": 15,
+     "sha256": "329aad6faf1b9e94630804b9d401445a800159549d871bc09a70c4f042bf8765"
+    }
+   ],
+   "harness": "tools/bds-sweep (village_world.py) at ffe4a016d",
+   "method": "two villages and their people as BDS 1.26.51 saved them again 300 ticks after it opened a world of ours in which every dweller named its village and eleven made-up players had standings: the village records whole, of each villager, golem and cat BDS wrote anew the tags of its village and trade, all with their types",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "p_future",
+     "items": 15
     }
    ]
   },
