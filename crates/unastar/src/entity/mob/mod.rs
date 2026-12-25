@@ -165,7 +165,15 @@ fn spawn_mob_as_with(
     other: Option<Entity>,
 ) -> Result<Entity, MobSpawnError> {
     let Some(name) = &reference.event else {
-        return spawn_mob_with(world, &reference.identifier, position, yaw, cause, other);
+        return spawn_mob_with(
+            world,
+            &reference.identifier,
+            position,
+            yaw,
+            cause,
+            other,
+            None,
+        );
     };
     let event = archetype_of(world, &reference.identifier)?
         .events
