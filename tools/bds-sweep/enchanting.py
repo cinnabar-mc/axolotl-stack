@@ -14,7 +14,8 @@ the client's capture; the level and inventory at the end come from the server.
 - `cheap`: survival with no bookshelf, where the third offer often costs less
   than 3: at 2, 3 or 4 levels the client takes the third offer if it costs at
   most 2 and the first otherwise, which draws new offers for the next try;
-  between two tries another first offer draws anew.
+  between two tries another first offer draws anew. `below`: the same with more
+  tries at 2 and 3 levels, and second offers that cost 1 at 1 level.
 """
 
 from __future__ import annotations
@@ -55,6 +56,7 @@ def enchanting_items(player: str) -> list[dict]:
             item(f'creative-lapis-{offer}-paid-{n}', 'creative', 0, 5, f'{offer} {price} 5', True)
             item(f'creative-lapis-{offer}-unpaid-{n}', 'creative', 0, 5, f'{offer} 0 5', True)
             item(f'creative-levels-{offer}-paid-{n}', 'creative', 30, 5, f'{offer} {price} 5', True)
+            item(f'creative-levels-{offer}-unpaid-{n}', 'creative', 30, 5, f'{offer} 0 5', True)
         item(f'survival-proper-{n}', 'survival', 30, 5, '2 3 5', True)
         item(f'survival-no_levels-{n}', 'survival', 0, 5, '2 3 5', True)
         item(f'survival-no_lapis-{n}', 'survival', 30, 0, '2 0 5', True)
@@ -62,4 +64,12 @@ def enchanting_items(player: str) -> list[dict]:
     for n in range(24):
         item(f'cheap-{(2, 3, 4)[n % 3]}-{n}', 'survival', (2, 3, 4)[n % 3], 5, '2 3 5 2 0', False)
         item(f'cheap-reroll-{n}', 'survival', 10, 5, '0 1 5', False)
+    # More tries below the offer's position; a refusal draws nothing new, so
+    # every third item takes a first offer.
+    for n in range(20):
+        item(f'below-2-{2 * n}', 'survival', 2, 5, '2 3 5 2 0', False)
+        third = n % 2 == 0
+        item(f'below-{3 if third else 1}-{2 * n + 1}', 'survival', 3 if third else 1, 5,
+             '2 3 5 2 0' if third else '1 2 5 1 0', False)
+        item(f'below-reroll-{n}', 'survival', 10, 5, '0 1 5', False)
     return items
