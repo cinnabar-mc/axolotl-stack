@@ -604,6 +604,14 @@ pub const LEVEL_EVENT_WAX_ON: i32 = 2030;
 pub const LEVEL_EVENT_WAX_OFF: i32 = 2031;
 pub const LEVEL_EVENT_COPPER_SCRAPE: i32 = 2032;
 
+// --- Growing blocks ---------------------------------------------------------------
+
+/// Level event of a block that grew by hand: BDS 1.26.51 sends it at the
+/// block's corner for a turtle egg added to a clutch (placement captures).
+/// That bone meal sends it too is provisional (public protocol documentation
+/// names it for crop growth).
+pub const LEVEL_EVENT_PARTICLES_CROP_GROWTH: i32 = 2005;
+
 // --- Doors (`minecraft:annotation.break_door`, door path nodes) ------------------
 
 /// A block state with this property is a door half (wooden, copper or iron).

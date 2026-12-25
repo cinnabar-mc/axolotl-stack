@@ -1212,9 +1212,20 @@ chunk gets `2 x randomtickspeed` random positions per game tick (a block is tick
 farmland around them, sugar cane ages and grows to three blocks, farmland dries away from
 water and turns to dirt, grass spreads to dirt, leaves with no log within four steps through
 leaves decay, and copper oxidises (a door's halves together), held back by younger copper
-near it. Crops grow and grass spreads only in light; the levels are ours, not measured. Ice
-and snow layers melt by block light, and lava lights what it ignites. Not modelled: cactus
-flowers, saplings, bamboo, kelp, vines and the other random-tick blocks.
+near it. Crops grow and grass spreads only at a light of 9 (measured); crops by the light of the
+hour, so at night only beside a light. Ice and snow layers melt by block light, and lava lights
+what it ignites.
+
+The other plants grow in `server/game/growth/`, by random ticks and by bone meal: saplings,
+stems and the small crops, cacti with their flowers (measured like the crops), bamboo, kelp,
+the climbing vines, chorus, mushrooms, sea pickles and budding amethyst. Their rates follow public
+references; saplings, stems, berries and bamboo need the light measured for wheat. Trees, huge
+mushrooms and fungi are features of the Java-style generator, run on an overlay of the live blocks:
+they appear whole through the normal block writes, or not at all when they do not fit or reach a
+chunk that is not loaded (decision [0087](../../docs/decisions/0087-grow-saplings-with-the-java-style-tree-features.md)).
+Random ticks try at most four trees in a game tick (`TREES_PER_TICK`); the other saplings try
+again later. Liquids and coral beside a plant react to it as to any other block.
+Not modelled: poplar saplings, bee nests and eggs.
 
 Weather (`world/weather/`): rain and thunder each have a countdown that flips them while
 `doWeatherCycle` is on; `/weather` sets both, `level.dat` keeps both. `weather::sky` answers
@@ -1368,7 +1379,7 @@ scenarios); "public reference" rows are not measured yet and are listed in
 | Fire charges on blocks | done | public reference; not measured |
 | Flint and steel: the click corrections, update, `ignite` position, relit campfire actor data and wear (no slot update) | done | BDS capture (`server/game/item_use/flint_tests.rs`) |
 | Placed containers announced with actor data: chests, ender chests and barrels, not furnaces or hoppers | done | BDS capture (`server/game/containers/tests.rs`) |
-| Bone meal on crops, stems, berry bushes and grass | done | public reference; saplings (tree features) and flowers not done |
+| Bone meal on crops, stems, grass, saplings, mushrooms, fungi, nylium, moss, bamboo, vines, kelp, sugar cane and sea pickles | done | public reference (`server/game/growth/`); flowers, dripleaves, seagrass and glow lichen not done |
 | Buckets: take and place water, lava, powder snow; milk | done | BDS buckets capture (`server/game/item_use/bucket_tests.rs`, sounds at the player's feet); liquids do not flow, no waterlogging, fish/axolotl buckets not done (their mobs cannot spawn) |
 | Fishing: cast, flight, bobbing, bite, catch, pulling mobs, wear | done | BDS fishing recording replayed (`server/game/item_use/fishing/tests.rs`); wait and bite lengths, rain, range and the rod's durability provisional (parity `player.fishing`) |
 | Bow, crossbow, snowball, egg | done | capture (speeds 3.0/3.15/1.5, sounds); throws replayed against the BDS throwables capture (`server/game/item_use/throw_tests.rs`); draw curve and spread are public references |
