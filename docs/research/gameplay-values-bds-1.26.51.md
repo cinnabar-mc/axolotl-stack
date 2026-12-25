@@ -56,6 +56,31 @@ pigs (1 to 6 blocks and two diagonals, 3 each) come out within 0.0005 and all 40
 block, 9.8 instead of 8.6 at four. At 6 blocks a normal creeper does not hurt the player, ours neither.
 The attacker of the damage is the creeper.
 
+## Recipe unlocking and doLimitedCrafting
+
+Data: `crates/unastar/src/crafting/testdata/bds-1.26.51-recipe-unlocks.json`; three runs a case, all alike but for
+a tick here and there.
+
+| Case | BDS | Ours |
+|---|---|---|
+| a locked recipe crafted in the 2 x 2 grid with `doLimitedCrafting` on, in survival, creative or adventure; taken away with `/recipe`; under every pair of the two rules (78 crafts) | crafted, never refused | refused, status 3 |
+| recipes that name no unlock condition, or are always unlocked, under the rule | crafted | crafted |
+| an item arrives with `doLimitedCrafting` on, `recipesUnlock` on or off, in survival or creative | unlocks nothing | unlocks if `recipesUnlock` is on |
+| an item arrives with `doLimitedCrafting` off, `recipesUnlock` on or off | unlocks | nothing if `recipesUnlock` is off |
+| two to five kinds of item in one tick, in either order | one list, sorted together in the `/recipe` order | same |
+| the tenth slot filled in the tick another item unlocks something | one list, the chest first | same |
+| items from before `doLimitedCrafting` went off | unlock nothing when it does; the next new item does | same, for `recipesUnlock` |
+| a recipe taken with `/recipe`, its item held; another item given; more of the item given (or cleared and given) | stays taken; stays taken; comes back alone | same |
+| getting into water (a source, a thin flow, a waterlogged slab at the feet) | the ten boats and the raft one tick later, in a list of their own after the items' of the tick before | in the tick, before the items' |
+| all recipes taken while in water | boats and raft back in that tick | only the next time in |
+
+So on BDS `doLimitedCrafting` is what stops unlocking, and nothing on the server keeps a player from crafting a
+locked recipe this way; that is left to the client. Crafting from the recipe book (its own request) was not
+tried. The saved player our `recipesUnlock` rule came from had `doLimitedCrafting` on as well.
+
+At a join BDS sends the saved list only (`scripts/recipes-join.txt`, one player per case): items held at the
+join unlock nothing new, and recipes unlocked while `recipesUnlock` was off are in the list.
+
 ## Block light
 
 BDS sends no light levels; wheat, grass and monsters are the sensors. Data:

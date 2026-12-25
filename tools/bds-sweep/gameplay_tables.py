@@ -432,20 +432,28 @@ def recipes(sweeps: list[Path]) -> None:
     found: dict[str, list] = {}
     for sweep in sweeps:
         items, events = jobs(sweep), recipe_events(sweep)
-        for row in summarize.results(sweep):
-            case = re.sub(r'-\d+$', '', row['key'].split('|')[1])
+        rows = summarize.results(sweep)
+
+        def case_of(row: dict) -> str:
+            return re.sub(r'-\d+$', '', row['key'].split('|')[1])
+
+        # A later sweep of a case replaces an earlier one.
+        again = {case_of(row) for row in rows}
+        found = {key: entry for key, entry in found.items() if entry[0]['case'] not in again}
+        for row in rows:
+            case = case_of(row)
             commands = [[action['t'], [re.sub(r'^tellraw .*?"text":"([^"]+)".*$', r'\1', c).replace('"BDSSweep"', '{player}')
                                        for c in action['commands']]] for action in items[row['key']]['actions'][1:]]
             out = {'case': case, 'commands': commands, 'packets': events.get(row['key'], [])}
             found.setdefault(json.dumps(out), [out, 0])[1] += 1
-    rows = sorted(({**out, 'runs': runs} for out, runs in found.values()), key=lambda r: (r['case'], -r['runs']))
+    out_rows = sorted(({**out, 'runs': runs} for out, runs in found.values()), key=lambda r: (r['case'], -r['runs']))
     head = {'method': RECIPES_METHOD, 'bds_version': summarize.BDS_VERSION, 'harness': summarize.harness_revision(),
             'sweeps': [sweep.name for sweep in sweeps]}
     path = summarize.REPO / 'crates' / 'unastar' / 'src' / 'crafting' / 'testdata' / 'bds-1.26.51-recipe-unlocks.json'
     path.parent.mkdir(exist_ok=True)
-    lines = ',\n'.join(json.dumps(row, separators=(',', ':')) for row in rows)
+    lines = ',\n'.join(json.dumps(row, separators=(',', ':')) for row in out_rows)
     path.write_bytes((json.dumps(head)[:-1] + f', "rows": [\n{lines}\n]}}\n').encode('utf-8'))
-    print(path.name, len(rows), 'rows', path.stat().st_size, 'bytes')
+    print(path.name, len(out_rows), 'rows', path.stat().st_size, 'bytes')
 
 
 # ----------------------------------------------------------- ambient sounds
