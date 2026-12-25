@@ -6188,6 +6188,11 @@
      "sha256": "c54ef972d29c5ff052519d8b274d65de98d0ef7108786fc4beffc488c7b2348c"
     },
     {
+     "path": "block_updates/tile_drops.json",
+     "rows": 28,
+     "sha256": "622dde012d0b350e7631ff2072cd9084eb56aa621efe1b1e1dd3c355e217fbe2"
+    },
+    {
      "path": "block_updates/wall_above.json",
      "rows": 1396,
      "sha256": "fd2778cfd60318369c6870ebc1a938ada27a378f6c76fdc18ed10f16719e3063"
@@ -6198,8 +6203,8 @@
      "sha256": "21aaf072a371c26edb231ac5dbb4392232450f7d8d6e0f78b7e3a11271b48fb3"
     }
    ],
-   "harness": "tools/bds-sweep (sweep.py scenarios, endstone-sweep plugin) at 343b0c5d60e0b4892db053447ab74c4e1998fba7; tools/bds-sweep (sweep.py scenarios, endstone-sweep plugin) at 343b0c5d60e0b4892db053447ab74c4e1998fba7; tools/bds-sweep (sweep.py scenarios, endstone-sweep plugin) at 343b0c5d60e0b4892db053447ab74c4e1998fba7; tools/bds-sweep (sweep.py scenarios, endstone-sweep plugin) at e19a52c8685d1c2e414471576ab960f421669362; tools/bds-sweep (sweep.py scenarios, endstone-sweep plugin) at 9521761a1a33fb0503921cd310efb2d217484102",
-   "method": "block scenarios (tools/bds-sweep/scenarios.py) run by the endstone-sweep `scenarios` job on a superflat world with random ticks off: blocks set through the Endstone block API with or without the block update a placement triggers, read back after the stated wait; see each file's `method`",
+   "harness": "tools/bds-sweep (sweep.py scenarios, endstone-sweep plugin) at 343b0c5d60e0b4892db053447ab74c4e1998fba7; tools/bds-sweep (sweep.py scenarios, endstone-sweep plugin) at 343b0c5d60e0b4892db053447ab74c4e1998fba7; tools/bds-sweep (sweep.py scenarios, endstone-sweep plugin) at 343b0c5d60e0b4892db053447ab74c4e1998fba7; tools/bds-sweep (sweep.py scenarios, endstone-sweep plugin) at e19a52c8685d1c2e414471576ab960f421669362; tools/bds-sweep (sweep.py scenarios, endstone-sweep plugin) at 9521761a1a33fb0503921cd310efb2d217484102; tools/bds-sweep (sweep.py scenarios, endstone-sweep plugin) at cf58ddceac3f772abb47b91d843f9878250a53a1",
+   "method": "block scenarios (tools/bds-sweep/scenarios.py) run by the endstone-sweep `scenarios` job on a superflat world with random ticks off: blocks set through the Endstone block API with or without the block update a placement triggers, read back after the stated wait; see each file's `method` // sweep.py scenarios --family tile_drops and --family tile_drops_blast (tools/bds-sweep/tile_drops.py): each case with `doTileDrops` on and off, three times. `items` that lay in the cell at the end (the player picks up some of what it mines), `item_actors` the most stacks seen at one time, `orbs` whether an experience orb was seen in it, `silverfish` how many were there at the end, `gone` how many of the watched blocks had changed.",
    "source": "bds_sweep",
    "sweeps": [
     {
@@ -6294,6 +6299,30 @@
        "items": 43,
        "seconds": 70.0,
        "started": "20261111T163851Z",
+       "status": "done"
+      }
+     ]
+    },
+    {
+     "dir": "g-tiledrops-3",
+     "items": 60,
+     "runs": [
+      {
+       "items": 60,
+       "seconds": 122.5,
+       "started": "20261225T034156Z",
+       "status": "done"
+      }
+     ]
+    },
+    {
+     "dir": "g-tiledrops-4",
+     "items": 6,
+     "runs": [
+      {
+       "items": 6,
+       "seconds": 31.8,
+       "started": "20261225T034717Z",
        "status": "done"
       }
      ]

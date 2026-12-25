@@ -803,7 +803,6 @@ Cross-cutting gameplay systems with no data source to enumerate them from; this 
 
 Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it and clears the way to `verified`.
 
-- a block that is blown up, pops off or is destroyed by a command drops no experience: `player.experience`
 - a bubble column's limits of 0.7 up, 1.8 up in its top block and 0.9 down in its top block: never reached in a BDS run (only the 0.3 down is), so past the speeds the runs show the copy follows its client between a limit just above them and none at all, or 1.8 up: `player.movement`
 - a chunk that is not loaded gives no light: light that came from it or through it goes when it unloads: `world.lighting`
 - a current next to a cell without water that would not stop a body follows the water under that cell: no BDS run shows it for a player, and it is judged: `player.movement`
@@ -826,10 +825,6 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - the chest recipe, taken with /recipe, returns when a tenth slot fills again or any item arrives while ten are full: `crafting.recipe_book`
 - the payment slot takes only lapis lazuli: `crafting.enchanting`
 - the slots take only items that wear or carry enchantments: `crafting.grindstone`
-- with doTileDrops off a block drops no items either when it pops, is washed away, is broken by an explosion or by a mob, or is snow dug with a shovel (BDS: only a survival player's breaks and the destroy mode of /setblock and /fill are measured): `world.game_rules`
-- with doTileDrops off a container that is mined, destroyed, popped or exploded still drops what it holds (BDS: only a chest replaced by /setblock or /fill with air is measured, and nothing falls out of it): `world.game_rules`
-- with doTileDrops off a falling block that cannot land still drops as an item: `world.game_rules`
-- with doTileDrops off a hurt silverfish still wakes the ones in infested blocks around it: `world.game_rules`
-- with doTileDrops off a mined ore drops no experience: `world.game_rules`
+- with doTileDrops off a block a mob breaks (a door) drops no item: `world.game_rules`
 - work is free and wears nothing in creative: `crafting.anvil`
 

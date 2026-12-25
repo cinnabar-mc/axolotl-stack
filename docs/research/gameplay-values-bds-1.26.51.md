@@ -44,6 +44,22 @@ Data: `crates/unastar-data/data/measured/liquids/liquids_powder_*.json`; three r
 
 Powder set without a block update beside water hardens two ticks later, with its own check for falling.
 
+## doTileDrops off, and experience from destroyed ore
+
+Data: `crates/unastar-data/data/measured/block_updates/tile_drops.json`; three runs a case, with the rule on as the
+control.
+
+| Case, rule off | BDS | Ours |
+|---|---|---|
+| a torch popped or washed away; stone or diamond ore under `/setblock ... destroy`; dirt, stone, ore and a torch in a TNT blast; snow under a shovel | nothing drops | same |
+| diamond ore mined | no item, no experience | same |
+| a chest with five diamonds mined, destroyed or blown up | the diamonds fall, the chest does not | same |
+| sand landing on a torch | drops as an item | same |
+| a silverfish hurt by the player among six infested blocks | all six blocks break, no silverfish comes out (rule on: six) | silverfish come out |
+
+With the rule **on**, diamond ore gives experience orbs also when a command destroys it (3 of 3) and when a TNT
+blows it up (3 of 3). Ours gives none in either case.
+
 ## Creeper damage
 
 Data: `crates/unastar-data/data/measured/explosions/creeper_hits.json`, `creeper_player.json`.
