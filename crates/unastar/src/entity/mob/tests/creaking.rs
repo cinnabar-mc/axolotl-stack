@@ -181,7 +181,8 @@ fn a_creaking_moves_only_while_nobody_looks_at_it() {
     face(&mut a, 90.0);
     let feet = a.feet(creaking);
     a.move_player(feet + DVec3::X * 6.0);
-    a.ticks(20);
+    // It was running: what is left of its speed fades by the ground's friction.
+    a.ticks(60);
     assert_eq!(mood(&mut a, creaking), "hostile_observed");
     let held = a.feet(creaking);
     a.ticks(20);

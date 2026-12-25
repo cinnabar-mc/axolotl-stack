@@ -21,7 +21,8 @@
 //! - a recipe without an unlock condition is never in a list, nor in the
 //!   `/recipe` syntax: it cannot be unlocked;
 //! - one `UnlockedRecipes` packet carries what the items of a tick unlock, in
-//!   the order of the `/recipe` syntax, the many-items recipe first;
+//!   the order of the `/recipe` syntax, the many-items recipe first; a recipe
+//!   that two of the items unlock is in it twice (coal and sticks: the torch);
 //! - the `doLimitedCrafting` rule turns all of it off, in every game mode, but
 //!   not `/recipe`; `recipesUnlock` changes nothing. What came while it was on
 //!   unlocks nothing later;
@@ -225,15 +226,17 @@ impl RecipeUnlocks {
         flags
     }
 
-    /// Those of `recipes` that `unlocked` lacks, now flagged there, by name.
+    /// Those of `recipes` that `unlocked` lacks, now flagged there, by name. One
+    /// that is among them twice is so in the answer.
     fn unlock(&self, unlocked: &mut [bool], recipes: &[u32]) -> Vec<String> {
-        let mut new = Vec::new();
-        for &recipe in recipes {
-            if !std::mem::replace(&mut unlocked[recipe as usize], true) {
-                new.push(self.names[recipe as usize].clone());
-            }
+        let mut new = recipes.to_vec();
+        new.retain(|&recipe| !unlocked[recipe as usize]);
+        for &recipe in &new {
+            unlocked[recipe as usize] = true;
         }
-        new
+        new.into_iter()
+            .map(|recipe| self.names[recipe as usize].clone())
+            .collect()
     }
 }
 
@@ -406,12 +409,14 @@ fn learn(
     player: Entity,
     session: &PlayerSession,
     book: Option<Mut<'_, UnlockedRecipes>>,
-    new: Vec<String>,
+    mut new: Vec<String>,
 ) {
     if new.is_empty() {
         return;
     }
     session.send(McpePacket::from(newly_unlocked_packet(new.clone())));
+    // The packet's repetitions are side by side; the book has none.
+    new.dedup();
     match book {
         Some(mut book) => book.0.extend(new),
         None => {

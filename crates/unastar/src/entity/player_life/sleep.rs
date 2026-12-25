@@ -454,13 +454,16 @@ fn explode(world: &mut World, bed: Bed, pos: IVec3) {
     }
     let halves = [bed.head, bed.foot()];
     let air = *crate::world::chunk::blocks::AIR;
-    // Both are gone before anything hears of it, so neither half drops.
-    for half in halves {
-        write_block(world, half, air, false);
-    }
-    for half in halves {
-        world_changed(world, half, false);
-    }
+    // Both are gone before anything hears of it, so neither half drops, and the
+    // explosion comes after them.
+    crate::server::game::blocks::together::together(world, |world| {
+        for half in halves {
+            write_block(world, half, air, false);
+        }
+        for half in halves {
+            world_changed(world, half, false);
+        }
+    });
     crate::server::game::explosion::explode(world, &anchor_blast(pos));
 }
 

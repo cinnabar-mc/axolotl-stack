@@ -31,6 +31,7 @@ use crate::entity::systems::BlockSource;
 use crate::registry::BlockRegistry;
 use crate::registry::block::{BlockId, StateValue};
 use crate::server::game::blocks::set_block;
+use crate::server::game::blocks::together::together;
 use frame::{Frame, Search};
 pub use records::Axis;
 use records::{Portal, PortalRecords};
@@ -173,9 +174,11 @@ fn light(world: &mut World, pos: IVec3) {
 
 /// Fills `frame` with portal blocks and remembers it.
 fn fill(world: &mut World, frame: &Frame) {
-    for cell in frame.cells() {
-        set_block(world, cell, portal_state(frame.axis), false);
-    }
+    together(world, |world| {
+        for cell in frame.cells() {
+            set_block(world, cell, portal_state(frame.axis), false);
+        }
+    });
     let portal = Portal {
         dimension: Dimension::of(world),
         corner: frame.corner,
@@ -203,9 +206,11 @@ fn check(world: &mut World, pos: IVec3, whole: &mut HashSet<IVec3>) {
         Search::Found(_) | Search::None => {}
     }
     let gone = frame::connected(&*world, pos, axis);
-    for cell in &gone {
-        set_block(world, *cell, *crate::world::chunk::blocks::AIR, false);
-    }
+    together(world, |world| {
+        for cell in &gone {
+            set_block(world, *cell, *crate::world::chunk::blocks::AIR, false);
+        }
+    });
     let dimension = Dimension::of(world);
     world
         .get_resource_or_init::<PortalRecords>()

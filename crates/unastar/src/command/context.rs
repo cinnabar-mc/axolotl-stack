@@ -12,7 +12,7 @@ use crate::dimension::{self, ActorRef};
 use crate::entity::components::transform::{Position, Rotation};
 use crate::entity::components::{
     ArmourInventory, Experience, GameMode, InputLocks, MainInventory, OffhandSlot, Player,
-    PlayerName, PlayerSession, RuntimeEntityId, Tags,
+    PlayerName, PlayerSession, RuntimeEntityId, RuntimeId, Tags,
 };
 use crate::entity::geometry::feet_position;
 use crate::entity::item_drop::{EntityRandom, PLAYER_EYE_HEIGHT};
@@ -46,7 +46,7 @@ impl SourceKind {
     pub const fn actor(self) -> Option<ActorRef> {
         match self {
             Self::Player(actor) | Self::Actor(actor) => Some(actor),
-            Self::Server => None,
+            Self::CommandBlock | Self::Server => None,
         }
     }
 }
@@ -476,7 +476,8 @@ pub fn game_type_id(mode: GameMode) -> i32 {
 /// Every entity a selector can see, in whatever dimension: the players in the
 /// order they joined, as BDS 1.26.51 lists them (`@a` with a second player
 /// online), whatever components each has; then the other actors, those of the
-/// Overworld first.
+/// Overworld first, in the order they came (BDS 1.26.51 lists a cow and then the
+/// one summoned after it).
 pub fn candidates(world: &World) -> Vec<Candidate> {
     let mut dimensions: Vec<&World> = dimension::worlds(world).collect();
     dimensions.sort_by_key(|world| Dimension::of(world));
@@ -491,11 +492,14 @@ pub fn candidates(world: &World) -> Vec<Candidate> {
                 let joined = here.get::<RuntimeEntityId>(entity).map(|id| id.0);
                 let player = player_candidate(world, here, entity);
                 players.push((joined, entity, player));
-            } else {
-                actors.extend(actor_candidate(world, here, entity, position.0));
+            } else if let Some(actor) = actor_candidate(world, here, entity, position.0) {
+                let came = here.get::<RuntimeId>(entity).map(|id| id.0);
+                actors.push((Dimension::of(here), came, entity, actor));
             }
         }
     }
+    actors.sort_by_key(|&(dimension, came, entity, _)| (dimension, came, entity));
+    let actors = actors.into_iter().map(|(.., actor)| actor);
     players.sort_by_key(|&(joined, entity, _)| (joined, entity));
     let players = players.into_iter().map(|(_, _, player)| player);
     players.chain(actors).collect()

@@ -205,7 +205,7 @@ pub fn driver(world: &World, mount: Entity) -> Option<Entity> {
     riders_of(world, mount)
         .first()
         .copied()
-        .filter(|rider| heeds && world.get::<Player>(*rider).is_some())
+        .filter(|rider| world.get::<Player>(*rider).is_some())
 }
 
 /// Whether `driver` was heard of lately.

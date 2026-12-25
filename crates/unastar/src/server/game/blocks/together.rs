@@ -5,8 +5,10 @@
 //! belongs to them: the blocks an explosion breaks, then the items, then its
 //! sound; the piston's own actor, the blocks it moves, the moved blocks' actors,
 //! then its sound. [`together`] tells what is changed inside it when it ends, or
-//! when something that has to come after the blocks asks for it ([`tell`]).
-//! Other changes go with the tick's batch.
+//! when something that has to come after the blocks asks for it ([`tell`]): in
+//! every recorded click the sound follows the block, and the click corrections
+//! come before it. [`super::set_block`] is such a scope of its own. Other changes
+//! go with the tick's batch.
 
 use bevy_ecs::prelude::{Entity, Resource, World};
 use glam::IVec3;
@@ -145,7 +147,7 @@ mod tests {
     use crate::registry::BlockRegistry;
     use crate::server::game::blocks::write_block;
     use crate::world::chunk::{Chunk, blocks};
-    use crate::world::ecs::{ChunkPosition, ChunkViewers};
+    use crate::world::ecs::{ChunkManager, ChunkPosition, ChunkViewers};
 
     fn watched() -> (World, tokio::sync::mpsc::Receiver<McpePacket>) {
         let mut world = World::new();
@@ -254,6 +256,29 @@ mod tests {
                 .clear();
             assert_eq!(sizes(&mut rx), later);
         }
+    }
+
+    /// [`set_block`](crate::server::game::blocks::set_block) has told its block
+    /// when it returns, for the sound that follows, and not again; inside
+    /// [`together`] it waits.
+    #[test]
+    fn a_block_that_is_set_is_told_before_what_follows() {
+        use crate::server::game::blocks::set_block;
+        let (mut world, mut rx) = watched();
+        set_block(&mut world, IVec3::new(5, 60, 0), *blocks::STONE, false);
+        assert_eq!(sizes(&mut rx), [1]);
+        together(&mut world, |world| {
+            set_block(world, IVec3::new(6, 60, 0), *blocks::STONE, false);
+            assert!(rx.try_recv().is_err());
+            tell(world);
+            assert_eq!(sizes(&mut rx), [1]);
+        });
+        assert!(rx.try_recv().is_err());
+        let left = world
+            .resource_mut::<bevy_ecs::message::Messages<BlockBroadcastEvent>>()
+            .drain()
+            .count();
+        assert_eq!(left, 0);
     }
 
     /// What acts apart finds the blocks told.

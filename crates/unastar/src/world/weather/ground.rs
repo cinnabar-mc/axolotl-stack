@@ -83,9 +83,11 @@ fn weather_the_ground(world: &mut World) {
                 pick(&mut strikes, STRIKE_ROLL);
             }
         }
-        for (x, z) in columns {
-            tick_column(world, x, z, rng);
-        }
+        crate::server::game::blocks::together::together(world, |world| {
+            for (x, z) in columns {
+                tick_column(world, x, z, rng);
+            }
+        });
         for (x, z) in strikes {
             lightning::strike_near(world, x, z, rng);
         }

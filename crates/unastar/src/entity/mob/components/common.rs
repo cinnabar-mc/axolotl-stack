@@ -13,6 +13,7 @@ use unastar_rules::filter::{Filter, FilterRegistry};
 use unastar_rules::molang::{Expr, QueryContext, QueryRegistry, parse};
 
 use super::ACCEPTED_WITHOUT_BEHAVIOUR;
+use crate::entity::definition::error::ComponentError;
 use crate::entity::definition::{ComponentCompileError, ComponentKindsBuilder, DefinitionError};
 use crate::entity::mob::archetype::UnsupportedFilterTest;
 use crate::entity::mob::constants;
@@ -157,6 +158,8 @@ pub(super) fn self_event(trigger: &EventTrigger) -> Result<SelfEvent, SelfEventE
     }
 }
 
+impl ComponentError for SelfEventError {}
+
 /// Why an authored filter cannot be used by a component.
 #[derive(Debug, Error)]
 pub enum FilterError {
@@ -167,6 +170,8 @@ pub enum FilterError {
     #[error(transparent)]
     Unsupported(#[from] UnsupportedFilterTest),
 }
+
+impl ComponentError for FilterError {}
 
 /// Parse a component's filter and check the runtime can answer every test.
 pub fn filter(json: &FilterJson) -> Result<Filter, FilterError> {

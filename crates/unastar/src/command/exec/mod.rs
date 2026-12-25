@@ -88,6 +88,7 @@ pub use stop::StopRequested;
 pub use structure::{StructureTemplate, Structures};
 pub use teleport::move_entity;
 pub use tickingarea::{TickingArea, TickingAreas};
+pub use visuals::FogStack;
 
 use super::registry::CommandRegistry;
 

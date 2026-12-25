@@ -432,7 +432,7 @@ fn multiply(world: &mut World, mob: Entity) {
         return;
     }
     let inherited = Inherited {
-        group: colour.as_deref(),
+        groups: [colour.as_deref(), None, None],
         owner: None,
     };
     if let Err(error) = spawn_offspring(world, &identifier, from, inherited) {

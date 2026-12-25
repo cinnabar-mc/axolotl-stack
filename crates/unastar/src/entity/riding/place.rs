@@ -116,7 +116,7 @@ pub fn ground_below(
     height: f64,
 ) -> Option<DVec3> {
     let mut body = Aabb::from_feet(feet, width, height);
-    while body.min.y >= f64::from(crate::world::chunk::MIN_Y) {
+    while body.min.y >= f64::from(blocks.build_range().start) {
         match living_liquid(blocks, body) {
             Some(LiquidKind::Water) => return Some(body.feet()),
             Some(LiquidKind::Lava) => return None,

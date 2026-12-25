@@ -1645,10 +1645,17 @@ fn placement_upper(
 /// checks for the block and the one above it, and run the block updates the
 /// change causes (neighbour-dependent states, unsupported neighbours; see
 /// [`super::block_update`]).
+///
+/// The viewers are told of all of it when this returns, so what the caller sends
+/// next (a sound, an event) follows the block, as on BDS. Inside
+/// [`together::together`] they are not: there the caller asks for it
+/// ([`together::tell`]).
 pub(crate) fn set_block(world: &mut World, pos: IVec3, block_runtime_id: u32, place_sound: bool) {
     let block_runtime_id = super::liquids::soaked_state(world, pos, block_runtime_id);
-    write_block(world, pos, block_runtime_id, place_sound);
-    super::block_update::world_changed(world, pos, true);
+    together::together(world, |world| {
+        write_block(world, pos, block_runtime_id, place_sound);
+        super::block_update::world_changed(world, pos, true);
+    });
 }
 
 /// [`set_block`] over whatever is there: what a block gone this way held (a
@@ -1742,10 +1749,10 @@ pub(crate) fn write_block(world: &mut World, pos: IVec3, block_runtime_id: u32, 
 /// Tells the viewers of what was stored at `pos`, once: with the tick's batch or
 /// that of [`together`], after the click corrections and ahead of new actors, as
 /// BDS does. A block that has an actor is sent now, for the actor's data follows
-/// it.
+/// it, and so is one with a place sound.
 fn show(world: &mut World, stored: &Stored, pos: IVec3, place_sound: bool) {
     let held = together::holds_back(world);
-    if !held && super::block_actors::may_have_one(world, stored.block) {
+    if !held && (place_sound || super::block_actors::may_have_one(world, stored.block)) {
         send_block(world, stored, pos);
     } else {
         let flags = BlockBroadcastEvent::FLAGS;

@@ -575,9 +575,10 @@ fn string_tag(out: &mut Vec<u8>, name: &str, value: &str) {
     string(out, value);
 }
 
-// zuri_nbt 0.4's network reader loses one on every negative zigzag value.
-// Override signed varints at the persistence boundary, including nested arrays/lists.
-struct NetworkReader;
+/// Reads network NBT. `zuri_nbt` 0.4's own reader (`NetworkLittleEndian`) loses
+/// one on every negative number (-60 comes back as -59), nested arrays and lists
+/// included; what it writes is right.
+pub(crate) struct NetworkReader;
 
 impl NetworkReader {
     fn unsigned(&mut self, input: &mut impl Read, bits: u32) -> zuri_nbt::reader::Res<u64> {

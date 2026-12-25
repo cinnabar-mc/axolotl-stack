@@ -38,7 +38,6 @@ use crate::dimension::portal::PortalWork;
 use crate::entity::systems::BlockSource;
 use crate::registry::BlockRegistry;
 use crate::registry::block::{BlockEntry, BlockId};
-use crate::world::chunk::blocks::AIR;
 
 pub(crate) mod coral;
 pub(crate) mod frosted_ice;
