@@ -16,20 +16,29 @@
 //! so a chain that bites its own tail ends.
 //!
 //! **In its chunk's turn** ([`crate::server::game::chunk_work`]), after the random ticks
-//! and before everything that waits there, as BDS 1.26.51 runs repeating blocks
+//! and before everything that waits there, as BDS 1.26.51 runs them
 //! (`measured/technical/order.json`: a block sees what the chunks before its own did in
-//! the tick, and what scheduled ticks did in its own a tick later). A block whose chunk
-//! does not tick runs once it does. The chain goes on at once, whatever chunk it leads to.
+//! the tick, and what scheduled ticks did in its own a tick later). An impulse block does
+//! so a tick after the circuit gave it power (`order_commands_power.json`). A block whose
+//! chunk does not tick runs once it does. The chain goes on at once, whatever chunk it
+//! leads to (`order_commands_border.json`).
 //!
 //! At most [`MAX_STARTS`] blocks start in a tick; the others wait for the next, in
 //! which those that have waited longest go first, whatever chunk they are in.
 //!
-//! What the delays mean and that a failed condition passes the chain on follow
-//! minecraft.wiki ("Command Block"). That impulse and chain blocks run where repeating
-//! ones do, the order of the blocks due in a chunk and tick (by position) and the place
-//! a command runs from (the block's centre) are ours: BDS was not measured.
+//! The delays are measured (`order_commands_shifted.json`, [`CommandBlock`]). That a
+//! failed condition passes the chain on follows minecraft.wiki ("Command Block"), and
+//! the place a command runs from (the block's centre) is ours.
+//!
+//! Blocks of a chunk that are due in one tick run in the order in which they were asked
+//! for, which for repeating blocks is the one they were set in. So do up to four
+//! repeating blocks without a delay that are alone in a chunk on BDS
+//! (`order_commands_few.json`); more of them BDS reorders in every tick, by a step that
+//! is measured. Of two impulse blocks due together, in a chunk with over 56 command
+//! blocks, now one and now the other comes first there (`order_commands_power.json`,
+//! `order_commands_shifted.json`). The rule is not known, and none of that is copied.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, HashMap};
 
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
@@ -74,10 +83,12 @@ pub(crate) struct CommandBlocks {
     /// How many blocks may still start in it, by the tick they were due in.
     starts: BTreeMap<u64, usize>,
     live: HashMap<IVec3, CommandBlock>,
-    /// By chunk, then by tick.
-    due: HashMap<Column, BTreeMap<u64, BTreeSet<[i32; 3]>>>,
-    /// The tick each waiting block is due in: one at most.
-    waiting: HashMap<IVec3, u64>,
+    /// By chunk, then by tick, then in the order they were asked for.
+    due: HashMap<Column, BTreeMap<u64, BTreeMap<u64, IVec3>>>,
+    /// The tick each waiting block is due in, one at most, and its place there.
+    waiting: HashMap<IVec3, (u64, u64)>,
+    /// How often a block was asked for.
+    asked: u64,
 }
 
 impl CommandBlocks {
@@ -90,13 +101,14 @@ impl CommandBlocks {
         }
         let from = self.now.saturating_add(u64::from(!self.running));
         let due = from.saturating_add(after);
-        self.waiting.insert(pos, due);
+        self.asked += 1;
+        self.waiting.insert(pos, (due, self.asked));
         let chunk = self.due.entry(column_of(pos)).or_default();
-        chunk.entry(due).or_default().insert(pos.to_array());
+        chunk.entry(due).or_default().insert(self.asked, pos);
     }
 
     fn cancel(&mut self, pos: IVec3) {
-        let Some(due) = self.waiting.remove(&pos) else {
+        let Some((due, asked)) = self.waiting.remove(&pos) else {
             return;
         };
         let column = column_of(pos);
@@ -104,7 +116,7 @@ impl CommandBlocks {
             return;
         };
         if let Some(positions) = chunk.get_mut(&due) {
-            positions.remove(&pos.to_array());
+            positions.remove(&asked);
             if positions.is_empty() {
                 chunk.remove(&due);
             }
@@ -162,8 +174,8 @@ impl CommandBlocks {
         self.starts.insert(self.now, left);
     }
 
-    /// Takes the blocks of `chunk` due by now, in the order of their ticks, as many as
-    /// may still start; the others stay due.
+    /// Takes the blocks of `chunk` due by now, in the order of their ticks and in each as
+    /// they were asked for, as many as may still start; the others stay due.
     fn take_due(&mut self, chunk: Column) -> Vec<IVec3> {
         let mut out = Vec::new();
         let Some(ticks) = self.due.get_mut(&chunk) else {
@@ -173,9 +185,9 @@ impl CommandBlocks {
             && let Some(starts) = self.starts.get_mut(tick.key())
             && *starts > 0
         {
-            if let Some(pos) = tick.get_mut().pop_first() {
+            if let Some((_, pos)) = tick.get_mut().pop_first() {
                 *starts -= 1;
-                out.push(IVec3::from_array(pos));
+                out.push(pos);
             }
             if tick.get().is_empty() {
                 tick.remove();
@@ -358,7 +370,7 @@ pub(super) fn edit(world: &mut World, pos: IVec3, state: u32, edit: Edit) {
     let mut known = world.resource_mut::<CommandBlocks>();
     known.forget(pos);
     match edit.mode {
-        Mode::Impulse if block.auto && runs => known.schedule(pos, block.period()),
+        Mode::Impulse if block.auto && runs => known.schedule(pos, block.impulse_wait()),
         Mode::Repeating if block.active() => known.schedule(pos, block.first_wait()),
         Mode::Impulse | Mode::Repeating | Mode::Chain => {}
     }
@@ -400,7 +412,7 @@ pub(super) fn powered(world: &mut World, pos: IVec3, on: bool) {
     }
     block.powered = on;
     let wait = match mode {
-        Mode::Impulse => runs.then(|| block.period()),
+        Mode::Impulse => runs.then(|| block.impulse_wait()),
         Mode::Repeating => Some(block.first_wait()),
         Mode::Chain => None,
     };
@@ -597,7 +609,8 @@ mod tests {
         assert_eq!(blocks.take_due(chunk), [at(3), at(4)]);
         assert_eq!(blocks.take_due(next), [at(16)]);
         begin(&mut blocks);
-        assert_eq!(blocks.take_due(chunk), [at(0), at(5)]);
+        // In one tick, who was asked for first.
+        assert_eq!(blocks.take_due(chunk), [at(5), at(0)]);
         assert!(blocks.take_due(next).is_empty());
         blocks.cancel(away);
         assert!(blocks.due.is_empty() && blocks.waiting.is_empty());

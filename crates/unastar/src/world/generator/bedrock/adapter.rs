@@ -10,6 +10,7 @@ use super::world::{BlockPos, BlockWorld, OUT_OF_BOUNDS};
 use crate::world::ChunkPos;
 use crate::world::block_entity::BlockEntity;
 use crate::world::generator::{ProtoChunk, WorldGenRegion};
+use crate::world::inhabitants::Inhabitant;
 
 const SPAN: usize = 48;
 const UNKNOWN: i16 = i16::MIN;
@@ -155,6 +156,10 @@ impl<R: WorldGenRegion> BlockWorld for RegionWorld<'_, R> {
         self.region.set_block_entity(entity)
     }
 
+    fn add_inhabitant(&mut self, inhabitant: Inhabitant) {
+        self.region.add_inhabitant(inhabitant);
+    }
+
     fn biome(&self, p: BlockPos) -> u16 {
         if self.column(p.x, p.z).is_none() {
             return u16::MAX;
@@ -253,6 +258,13 @@ impl<W: BlockWorld> BlockWorld for OwnChunk<'_, W> {
     fn set_block_entity(&mut self, entity: BlockEntity) -> bool {
         let [x, _, z] = entity.position();
         self.owns(x, z) && self.world.set_block_entity(entity)
+    }
+
+    fn add_inhabitant(&mut self, inhabitant: Inhabitant) {
+        let feet = inhabitant.feet.floor().as_ivec3();
+        if self.owns(feet.x, feet.z) {
+            self.world.add_inhabitant(inhabitant);
+        }
     }
 
     fn biome(&self, p: BlockPos) -> u16 {
