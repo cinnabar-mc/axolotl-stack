@@ -168,6 +168,32 @@ stands up when it goes.
 So one block at head height makes the player crawl, two that fill its whole height push it out. The sessions differ only in the
 input a block arrives at (4 of 31 scenarios, one input).
 
+## A client that lies about its place and its speed (register of glitches, decision 0114)
+
+`technical/scenarios/claims.js`, fixture `technical/claims.json`, played twice. A client walks forward on flat ground for 100
+inputs and reports, instead of what its inputs lead to, a place that is short of it, a `pos_delta` of 4 blocks forward, or both. A
+second client records what it is told. The rows `wire: ...` count from the first input that moves; both sessions gave the same
+places (in one row the first record is a step later).
+
+| The client reports | Where BDS puts it | Corrections | BDS's own speed for it |
+|---|---|---|---|
+| the truth | where its inputs lead | none | 0.2159 |
+| every place 0.01 short | pulled to the reported place: behind the honest walk by 0, 0.005, 0.0127, 0.0142, 0.0108, 0.0081 ..., from about the tenth input by 0.01, and no more to the end | none | 0.2159, at most 0.2163 |
+| the true place, 4 blocks as `pos_delta` | as the honest walk | none | 0.2159 |
+| **both** | as 0.01 short alone, to the last digit | **none** | **0.2159, at most 0.2163** |
+| 0.01 shorter with every input, and the 4 blocks | pulled after the reported place without reaching it | at the 11th input it moves, every 16 inputs from there, every 6 from the 75th | 0.2044 to 0.2156 |
+| standing still, and the 4 blocks | where it stands | none | 0 |
+
+- **The reported `pos_delta` does nothing**: BDS works out every input from its own speed, and only the reported place counts, by
+  the pull of 0.005 an input that is known from offsets (docs/quirks/bds.md, "player movement pull"). The same with the claim and
+  without it.
+- **The others are told no speed at all.** They get one `MovePlayer` (mode normal) an input with the place BDS has, not the reported one, and no
+  `SetActorMotion`, in every row of the table.
+- The lie that grows costs the liar: 0.55 blocks behind the honest walk after 95 inputs.
+- A correction carries BDS's place and speed (`pos_delta` [0, -0.0784, 0.1119], the speed after the ground's drag).
+
+Not tried: a knockback, a jump, a glide or an item thrown while a speed is claimed.
+
 ## How high mobs sit (riders)
 
 A rider's feet stand at the mount's origin plus the seat position of its definition, turned with the mount's body [`riders`:

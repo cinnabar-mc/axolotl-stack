@@ -273,7 +273,21 @@ def claims(run: Path) -> dict:
         None if about not in line.split('position' if 'MovePlayer' in line else 'motion')[0]
         else ('is seen at', [vector('position', line), re.search(r'position_mode: (\w+)', line)[1], 'on_ground: true' in line]) if 'MovePlayerPacket(' in line
         else ('is seen to have the speed', vector('motion', line)) if 'SetActorMotionPacket(' in line else ('is seen to move', line.split('move_data: ')[1][:200])))
-    return {f'wire: {name}': rows for name, rows in out.items()}
+    cases = {}
+    trials = json.loads(run.read_text(encoding='utf-8'))
+    for name, rows in out.items():
+        # Counted from the first input that moves: how the walk went, not when it was told.
+        places = [value[0] for _, what, value in rows if what == 'is seen at' and value[1] == 'Normal']
+        first = next((n for n, place in enumerate(places) if place != places[0]), 1)
+        speeds: list = []
+        for _, what, value in trials[name]['rows']:
+            if what == 'speed' and (not speeds or speeds[-1] != value):
+                speeds.append(value)
+        cases[name] = [[0, 'speeds on BDS, each once', speeds]]
+        cases[f'wire: {name}'] = [[0, 'the other player sees it at z', [round(place[2] - places[0][2], 4) for place in places[first - 1:first + 95]]],
+                                  [0, 'the other player is told', sorted({what for _, what, _ in rows if what.startswith('is seen')})]]
+        cases[f'wire: {name}'] += [[0, what, [round(value[0][2] - places[0][2], 4), value[1]]] for _, what, value in rows if what == 'is corrected to' and value[1] != [0.0, 0.0, 0.0]]
+    return cases
 
 
 def blob(line: str) -> bytes:
