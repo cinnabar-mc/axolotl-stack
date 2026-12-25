@@ -161,14 +161,14 @@ pub(in crate::entity::mob::persistence) fn save(
         .map(|item| &item.0)
         .filter(|item| !item.is_empty());
     let actor = kind.0.actor_type;
-    if matches!(actor, ActorType::Arrow | ActorType::ThrownTrident) {
+    if matches!(actor, Some(ActorType::Arrow | ActorType::ThrownTrident)) {
         // Whoever shot it, a player gets it back.
         let player = item.is_some() || flight.owner.is_some_and(|owner| is_player(world, owner));
         out.push((PLAYER, byte(u8::from(player))));
         out.push((CREATIVE, byte(u8::from(player && item.is_none()))));
     }
     match actor {
-        ActorType::Arrow => {
+        Some(ActorType::Arrow) => {
             let aux = world.get::<ArrowPotion>(projectile).map_or(0, |aux| aux.0);
             let enchants = world.get::<ArrowEnchants>(projectile);
             let level = |level: fn(&ArrowEnchants) -> u8| byte(enchants.map_or(0, level));
@@ -186,7 +186,7 @@ pub(in crate::entity::mob::persistence) fn save(
                 out.push((ITEM, NBTTag::Compound(item_to_nbt(item))));
             }
         }
-        ActorType::ThrownTrident => {
+        Some(ActorType::ThrownTrident) => {
             out.push(("favoredSlot", NBTTag::Int(tag::Int(-1))));
             let thrown = trident::saved(world, projectile);
             if let Some(item) = item.or(thrown.map(|(item, _)| item)) {
@@ -197,12 +197,12 @@ pub(in crate::entity::mob::persistence) fn save(
                 byte(u8::from(thrown.is_some_and(|(_, spent)| spent))),
             ));
         }
-        ActorType::SplashPotion | ActorType::LingeringPotion => {
+        Some(ActorType::SplashPotion | ActorType::LingeringPotion) => {
             let potion = world.get::<ProjectilePotion>(projectile);
             let potion = potion.map_or(0, |potion| potion.0);
             out.push((POTION, NBTTag::Short(tag::Short(potion))));
         }
-        ActorType::FireworksRocket => {
+        Some(ActorType::FireworksRocket) => {
             if let Some((life, fireworks)) = firework::saved(world, projectile) {
                 out.push((LIFE, int(flown)));
                 out.push((LIFE_TIME, int(life)));
@@ -213,7 +213,7 @@ pub(in crate::entity::mob::persistence) fn save(
                 out.push((SHOT_AT_ANGLE, byte(u8::from(shot))));
             }
         }
-        ActorType::EyeOfEnderSignal => {
+        Some(ActorType::EyeOfEnderSignal) => {
             if let Some((goal, drops)) = eye::saved(world, projectile) {
                 out.push((EYE_GOAL, NBTTag::Float(tag::Float(goal as f32))));
                 if let Some(drops) = drops {
@@ -221,7 +221,7 @@ pub(in crate::entity::mob::persistence) fn save(
                 }
             }
         }
-        ActorType::EnderPearl => {
+        Some(ActorType::EnderPearl) => {
             let pulls = world
                 .get::<Pearl>(projectile)
                 .is_some_and(|pearl| pearl.pulls);
@@ -283,7 +283,7 @@ pub(in crate::entity::mob::persistence) fn restore(
         }
     }
     // Players see every wind charge they throw as a critical shot.
-    if critical || actor == ActorType::WindChargeProjectile {
+    if critical || actor == Some(ActorType::WindChargeProjectile) {
         set_flag(&mut entity, actor_flags::CRITICAL, true);
     }
     if let Some(stuck_for) = stuck {
@@ -306,14 +306,21 @@ pub(in crate::entity::mob::persistence) fn restore(
 /// alone, whose `player` is 0 for a mob's. Our own from before `OwnerKind` (they have
 /// `FlightTicks`) wrote 0 also for a player who had left, so theirs stays unknown.
 fn owner_kind(
-    projectile: ActorType,
+    projectile: Option<ActorType>,
     owned: bool,
     fields: &Fields<'_>,
 ) -> Result<Option<OwnerKind>, ActorDecodeError> {
     Ok(match fields.byte(OWNER_KIND)? {
         Some(1) => Some(OwnerKind::Player),
         Some(2) => Some(OwnerKind::Mob),
-        _ if !owned || !matches!(projectile, ActorType::Arrow | ActorType::ThrownTrident) => None,
+        _ if !owned
+            || !matches!(
+                projectile,
+                Some(ActorType::Arrow | ActorType::ThrownTrident)
+            ) =>
+        {
+            None
+        }
         _ if fields.flag(PLAYER)? => Some(OwnerKind::Player),
         _ if fields.int(FLIGHT_TICKS)?.is_some() => None,
         _ => Some(OwnerKind::Mob),
@@ -349,7 +356,7 @@ impl State {
     /// Reads all of it before anything is changed.
     fn read(
         world: &World,
-        actor: ActorType,
+        actor: Option<ActorType>,
         fields: &Fields<'_>,
     ) -> Result<Self, ActorDecodeError> {
         let level = |name| Ok::<u8, ActorDecodeError>(fields.byte(name)?.unwrap_or(0));
@@ -357,7 +364,7 @@ impl State {
         let given_back =
             fields.flag(PLAYER)? && !fields.flag(CREATIVE)? && !fields.flag(INFINITY)?;
         Ok(match actor {
-            ActorType::Arrow => {
+            Some(ActorType::Arrow) => {
                 let aux = level(AUX)?;
                 let item = match read_item(world, fields, ITEM)? {
                     Some(item) => Some(item),
@@ -374,23 +381,23 @@ impl State {
                     item: item.filter(|_| given_back),
                 }
             }
-            ActorType::ThrownTrident => Self::Trident {
+            Some(ActorType::ThrownTrident) => Self::Trident {
                 item: read_item(world, fields, TRIDENT)?,
                 given_back,
                 spent: fields.flag(SPENT)?,
             },
-            ActorType::SplashPotion | ActorType::LingeringPotion => Self::Potion {
+            Some(ActorType::SplashPotion | ActorType::LingeringPotion) => Self::Potion {
                 potion: fields.short(POTION)?.unwrap_or(0),
-                lingering: actor == ActorType::LingeringPotion,
+                lingering: actor == Some(ActorType::LingeringPotion),
             },
-            ActorType::FireworksRocket => Self::Rocket {
+            Some(ActorType::FireworksRocket) => Self::Rocket {
                 life: fields
                     .int(LIFE_TIME)?
                     .and_then(|life| u64::try_from(life).ok()),
                 fireworks: fields.compound(FIREWORKS)?.cloned(),
                 shot: fields.flag(SHOT_AT_ANGLE)?,
             },
-            ActorType::EyeOfEnderSignal => {
+            Some(ActorType::EyeOfEnderSignal) => {
                 let drops = read_item(world, fields, ITEM)?;
                 let goal = fields.float(EYE_GOAL)?;
                 Self::Eye(goal.map(|goal| (f64::from(goal), drops)))

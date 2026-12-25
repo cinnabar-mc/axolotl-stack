@@ -80,7 +80,7 @@ fn vehicle_of(item: &str) -> Option<(ActorType, i32)> {
 /// plain one (BDS 1.26.51,
 /// `unastar-data/data/measured/technical/vehicle_sums.json`).
 pub(super) fn item_of(world: &World, vehicle: Entity) -> Option<&'static str> {
-    let actor = world.get::<MobKind>(vehicle)?.0.actor_type;
+    let actor = world.get::<MobKind>(vehicle)?.0.actor_type?;
     if VehicleClass::of(actor)? == VehicleClass::Minecart {
         let left = match actor {
             ActorType::CommandBlockMinecart => ActorType::Minecart,

@@ -322,7 +322,7 @@ fn drop_everything(world: &mut World, player: Entity) {
         };
         match evaluate_num(&expr, &mut ctx) {
             Ok(amount) => {
-                let amount = amount.round().max(0.0) as u32;
+                let amount = crate::entity::xp_orb::reward(amount);
                 // A sculk catalyst near the player takes it.
                 match catalyst::near(world, feet) {
                     Some(block) => catalyst::feed(world, block, feet, amount),

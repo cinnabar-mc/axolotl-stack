@@ -500,7 +500,7 @@ pub fn sync_mob_viewers(
     {
         // Clients are told of a vehicle's middle, not its feet.
         let rise = DVec3::Y * body.map_or(0.0, |body| body.network_y_offset);
-        let desired = if everywhere(kind.0.actor_type) {
+        let desired = if kind.0.actor_type.is_some_and(everywhere) {
             candidates.all()
         } else {
             candidates.in_range_of(position.0, None)

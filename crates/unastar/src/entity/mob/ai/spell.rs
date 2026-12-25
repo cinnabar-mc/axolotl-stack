@@ -443,7 +443,7 @@ fn due(since: u32, step: &SummonStep) -> std::ops::Range<u32> {
 fn is_actor(world: &World, mob: Entity, actor: ActorType) -> bool {
     world
         .get::<MobKind>(mob)
-        .is_some_and(|kind| kind.0.actor_type == actor)
+        .is_some_and(|kind| kind.0.actor_type == Some(actor))
 }
 
 /// Do a spell goal's `work` for `caster`, after the AI tick that asked for
@@ -526,7 +526,7 @@ fn summon(
             .query_filtered::<(&Position, &MobKind), (With<PhysicsBody>, Without<Dead>)>()
             .iter(world)
             .filter(|(position, kind)| {
-                kind.0.actor_type == actor && position.0.distance(feet) <= radius
+                kind.0.actor_type == Some(actor) && position.0.distance(feet) <= radius
             })
             .take(cap)
             .count();

@@ -89,6 +89,15 @@ pub fn orb_values(mut amount: u32) -> impl Iterator<Item = u32> {
     })
 }
 
+/// The most experience one death gives (ours; the first ender dragon's is
+/// 12,000). A pack writes its rewards as it likes, and each orb is an actor.
+const MAX_REWARD: f32 = 100_000.0;
+
+/// What a definition's reward expression came to, in whole points.
+pub(crate) fn reward(amount: f32) -> u32 {
+    amount.round().clamp(0.0, MAX_REWARD) as u32
+}
+
 /// Spawn `amount` experience as orbs at `position` (feet).
 pub fn spawn_experience(world: &mut World, position: DVec3, amount: u32) {
     for value in orb_values(amount) {
@@ -448,6 +457,17 @@ mod tests {
     use crate::world::ecs::{ChunkData, ChunkPosition, ChunkViewers};
     use jolyne::valentine::McpePacketData;
     use valentine::bedrock::codec::BedrockCodec;
+
+    /// Whatever a pack's expression comes to, a death makes a bounded number of
+    /// orbs.
+    #[test]
+    fn a_reward_is_bounded() {
+        assert_eq!([2.5, -3.0, 12_000.0].map(reward), [3, 0, 12_000]);
+        assert_eq!(reward(f32::NAN), 0);
+        for huge in [1e30, f32::INFINITY] {
+            assert!(orb_values(reward(huge)).count() < 60);
+        }
+    }
 
     #[test]
     fn amounts_split_into_the_largest_native_orb_sizes() {

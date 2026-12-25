@@ -488,7 +488,7 @@ fn lit_tnt(world: &mut World) -> usize {
     use crate::server::game::explosion::PRIMED_TNT;
     let mut mobs = world.query::<&MobKind>();
     mobs.iter(world)
-        .filter(|kind| kind.0.actor_type == PRIMED_TNT)
+        .filter(|kind| kind.0.actor_type == Some(PRIMED_TNT))
         .count()
 }
 

@@ -520,7 +520,7 @@ fn powered_tnt_primes_and_explodes_81_ticks_later_like_bds() {
         world
             .query::<(bevy_ecs::entity::Entity, &MobKind)>()
             .iter(world)
-            .find(|(_, kind)| kind.0.actor_type == super::PRIMED_TNT)
+            .find(|(_, kind)| kind.0.actor_type == Some(super::PRIMED_TNT))
             .map(|(entity, _)| entity)
     };
     let mut lit = None;
