@@ -41,6 +41,9 @@ static TABLE: LazyLock<Vec<Block>> = LazyLock::new(|| {
                 BlockKind::BubbleColumn { .. } => BlockKind::BubbleColumn {
                     down: block.state_value(state, "drag_down") == Some(StateValue::Byte(1)),
                 },
+                BlockKind::PistonHead { .. } => BlockKind::PistonHead {
+                    towards: head_points(block.state_value(state, "facing_direction")),
+                },
                 kind => kind,
             };
             table[state as usize] = Block {
@@ -56,6 +59,18 @@ static TABLE: LazyLock<Vec<Block>> = LazyLock::new(|| {
     }
     table
 });
+
+/// The way a piston with this `facing_direction` pushes: BDS turns the level ones round.
+fn head_points(facing: Option<StateValue>) -> [i8; 3] {
+    match facing {
+        Some(StateValue::Int(1)) => [0, 1, 0],
+        Some(StateValue::Int(2)) => [0, 0, 1],
+        Some(StateValue::Int(3)) => [0, 0, -1],
+        Some(StateValue::Int(4)) => [1, 0, 0],
+        Some(StateValue::Int(5)) => [-1, 0, 0],
+        _ => [0, -1, 0],
+    }
+}
 
 /// The `liquid_depth` of a liquid's state (0..=15).
 fn liquid_depth(block: &BlockData, state: u32) -> Option<u8> {
