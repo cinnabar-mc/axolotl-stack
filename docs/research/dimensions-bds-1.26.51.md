@@ -790,18 +790,23 @@ instead; saving an edited chunk of a flat world deletes that key. The layout is 
 one of about two thousand records fitted it.
 
 - Listed: `minecraft:fortress`, `minecraft:pillager_outpost`, `minecraft:trail_ruins`,
-  `minecraft:trial_chambers` and the abandoned camps. No record names another kind:
-  no mineshaft, shipwreck, ocean ruin, village, monument or swamp hut. Whether the
-  saved chunks had any of those was not checked.
+  `minecraft:trial_chambers` and the abandoned camps; `minecraft:monument` in a later
+  world, in the fortress's form: one piece as large as the whole, 58 x 58 from y 39 to
+  61. A village has none. No record named a mineshaft, shipwreck, ocean ruin or swamp
+  hut; whether the saved chunks had any was not checked.
 - A record has the box around the structure and the boxes of its pieces, all cut to the
   chunk. A chunk that only the box around it reaches has a record without pieces.
 - 24 boxes are inside out (the greatest corner below the least) and hold nothing.
 
 **BDS spawns by the record**, not by the seed (`structure_record` of the technical sweep). A record written by hand onto a
 plain floor of nether brick brought the fortress's five kinds, where there were none before, and BDS kept it. Records deleted
-from a real fortress were there again after the next session. So the server writes the record for its own chunks too. Not
-known: whether BDS adds structures of its own seed to a chunk of ours that has no record, and the form of the kinds never
-seen in one.
+from a real fortress were there again after the next session. So the server writes the record for its own chunks too.
+
+**To a saved chunk without a record BDS adds what its own seed has there**, whoever made the chunk. An empty record is deleted at
+the next save; a name with one box that is inside out stays. So a chunk of ours without any of these kinds gets that record, 88
+bytes, once. It is not left out for the Bedrock-style generator, as its placement was never compared with BDS's. The End gets none:
+no record was seen there. Measured with fortresses only; that it holds back the Overworld's kinds too is expected. BDS turns
+the order of the boxes round at every save, so records are compared by what they say.
 
 ## Where a fortress's mobs come
 

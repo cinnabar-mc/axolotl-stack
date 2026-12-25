@@ -85,7 +85,9 @@ impl UnastarConfig {
         properties: impl AsRef<Path>,
     ) -> Result<Self, ConfigError> {
         let path = path.as_ref().to_path_buf();
-        let properties = Properties::read(properties.as_ref())?;
+        let beside = properties.as_ref();
+        let properties = Properties::read(beside)?;
+        let mut online_mode_from = path.as_path();
 
         let contents = match std::fs::read_to_string(&path) {
             Ok(s) => s,
@@ -114,12 +116,30 @@ impl UnastarConfig {
                 .map_err(|error: toml_edit::TomlError| malformed(error.into()))?;
             let report = properties.apply(&mut document)?;
             report.log();
+            if report.takes("online-mode") {
+                online_mode_from = beside;
+            }
             cfg = toml_edit::de::from_document(document).map_err(malformed)?;
             cfg.level_seed = report.seed;
         }
 
         cfg.validate().map_err(ConfigError::Validation)?;
+        if let Some(warning) = cfg.offline_warning(online_mode_from) {
+            tracing::warn!("{warning}");
+        }
         Ok(cfg)
+    }
+
+    /// What to say at every start that lets anybody in under any name, with the
+    /// file that turned the sign-in off.
+    fn offline_warning(&self, from: &Path) -> Option<String> {
+        (!self.server.online_mode).then(|| {
+            format!(
+                "{} turns `online_mode` off: nobody has to sign in, so anybody can join under \
+                 any player's name and gets what that player has",
+                from.display()
+            )
+        })
     }
 
     pub fn server_config(&self) -> ServerConfig {

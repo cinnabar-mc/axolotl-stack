@@ -18,11 +18,15 @@ At startup the server SHALL lay the entities, loot tables, economy trade tables,
 - **THEN** it is named in the log and left out
 
 ### Requirement: A pack cannot stop or stall the server
-A document of a pack that cannot be used MUST be named in the log with its path and left out, without a panic and without taking other documents with it. A vanilla entity MUST keep its vanilla definition when the one that replaces it cannot be compiled. A loot roll MUST end after a bounded number of rolls and items.
+A document of a pack that cannot be used MUST be named in the log with its path and left out, without a panic and without taking other documents with it. A vanilla entity MUST keep its vanilla definition when the one that replaces it cannot be compiled. A loot roll MUST end after a bounded number of rolls and items. A number of a table that nothing can be drawn from or counted with MUST refuse the table when it is read.
 
 #### Scenario: One broken recipe
 - **WHEN** one of a pack's recipes makes an item nobody has
 - **THEN** that recipe is left out and the pack's others work
+
+#### Scenario: An item that needs a later one
+- **WHEN** a pack's axe is repaired with an ingot of the pack that comes after it, and a third item is broken
+- **THEN** the axe and the ingot are used, and only the third is left out
 
 ### Requirement: New items and entities are told to clients
 An item of a pack SHALL be registered with a network number no vanilla item has and sent in the item registry packet with component data in the form BDS 1.26.51 sends. An entity of a pack that names a vanilla class as `runtime_identifier` SHALL be listed in the actor identifiers and can be summoned. One without such a class MUST be left out.
@@ -30,3 +34,28 @@ An item of a pack SHALL be registered with a network number no vanilla item has 
 #### Scenario: The form of the item data
 - **WHEN** the component data of the vanilla component-based items is made from their pack documents
 - **THEN** it equals what BDS 1.26.51 sends, byte for byte
+
+### Requirement: Blocks of a pack
+A block of a pack outside the `minecraft` namespace SHALL be registered with all its states, and each state MUST have the components its permutations give it. Clients MUST be sent its definition in the form BDS 1.26.51 sends, and the hashed network number of each state. It MUST have an item, unless the pack has one of that name. With sequential network numbers the blocks are left out with a line in the log.
+
+#### Scenario: The form of the definition
+- **WHEN** the definitions of the 98 data-driven vanilla blocks are made from their pack documents
+- **THEN** each equals what BDS 1.26.51 sends, byte for byte
+
+#### Scenario: A lit state
+- **WHEN** a permutation gives light 15 to the states with `ours:lit`, and `/setblock` places one
+- **THEN** that state shines with 15 and the others do not
+
+### Requirement: A saved block outlives its pack
+A saved block outside the `minecraft` namespace that no pack defines SHALL NOT keep its chunk from loading. It MUST be shown as `minecraft:unknown`, and a section that did not change MUST be written back as it was read. When a pack defines the block again, it MUST be that block, with the default of each state the save does not name.
+
+#### Scenario: A pack is taken out and a later version put in
+- **WHEN** a chunk with `ours:marble` is loaded and saved without the pack, then loaded with a version that has a state more
+- **THEN** the block is there with its old values and the default of the new state
+
+### Requirement: What is new is in the creative menu
+New items and the items of new blocks SHALL be listed in the creative inventory, in the group their document names. A new entity that is spawnable and names a vanilla class SHALL have a spawn egg there.
+
+#### Scenario: An egg
+- **WHEN** a pack has a spawnable `ours:cow` with the class `minecraft:cow`
+- **THEN** `ours:cow_spawn_egg` is listed and makes an `ours:cow`

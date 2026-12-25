@@ -1,0 +1,37 @@
+# Session K1, question 1: two packs say different things about the same names. Which counts?
+#   python tools/bds-sweep/player_script.py tools/bds-sweep/scripts/packs-order.txt --label packs-order
+# Read: the AddItemActor after each mark (a: apple, b: bread); the stack size 11 or 22 in InventoryContent; the
+# maximum health 11 or 22 in the AddActor of order:one; what recipe order:one makes in CraftingData.
+property content-log-console-output-enabled=true
+pack behavior order-a
+pack behavior order-b
+# A pack for game 1.99.0: does the world start, and what drops a pig?
+pack behavior newer
+launch Taker
+cmd gamerule domobspawning false
+cmd gamerule dodaylightcycle false
+cmd gamerule doweathercycle false
+cmd tp Taker 0.5 -60 0.5
+wait 2
+mark loot-table
+cmd loot spawn 3 -60 0 loot "entities/cow"
+wait 2
+mark cow-dies
+cmd summon cow 6 -60 0
+wait 1
+cmd kill @e[type=cow]
+wait 3
+mark pig-dies
+cmd summon pig 6 -60 6
+wait 1
+cmd kill @e[type=pig]
+wait 3
+mark item
+cmd give Taker order:one 64
+wait 2
+mark entity
+cmd summon order:one 3 -60 3
+wait 2
+cmd packstack server verbose exclude-vanilla
+wait 1
+quit Taker

@@ -1478,6 +1478,22 @@ impl Chunk {
         Ok(changes)
     }
 
+    /// Puts the blocks of `registry` in the place of the states that stand for
+    /// them in a column that was read from storage.
+    pub fn define(&mut self, registry: &crate::registry::BlockRegistry) {
+        let storages = self.sub_chunks.iter_mut().flat_map(|section| {
+            let second = section.secondary.as_mut().map(|layer| &mut layer.storage);
+            std::iter::once(&mut section.storage).chain(second)
+        });
+        for state in storages.flat_map(|storage| &mut storage.palette) {
+            if *state >= unastar_data::added::FIRST_STATE
+                && let Some(defined) = registry.defined(*state)
+            {
+                *state = defined;
+            }
+        }
+    }
+
     /// The first block state in this chunk's saved storages (both layers of
     /// every section inside its bounds) that is not a canonical state, if any.
     /// The providers refuse to save a column holding one: the persistent form

@@ -42,6 +42,13 @@ pub const DEFAULT_CHUNK_SIZE: u32 = 128 * 1024;
 /// gophertunnel `DefaultResourcePackChunkSendDelay`.
 pub const DEFAULT_CHUNK_INTERVAL: Duration = Duration::from_millis(200);
 
+/// The most a server has on its way to a client that downloads packs, half of what a RakNet
+/// session may queue by default (`max_queued_reliable_bytes`) before it gives the peer up: a
+/// client on a slow link gets the next chunk once it has confirmed enough of the last ones.
+pub const MAX_UNCONFIRMED_BYTES: usize = 512 * 1024;
+/// How long a chunk waits before the server looks again whether there is room for it.
+const ROOM_CHECK_INTERVAL: Duration = Duration::from_millis(20);
+
 /// Largest pack packet a server decodes. An answer names the packs a client wants, about 45
 /// bytes each, so this is room for some 1,400; decoded it takes up to 48 times as much.
 pub const MAX_PACK_ANSWER_BYTES: usize = 64 * 1024;
@@ -396,8 +403,22 @@ impl ServerPackExchange {
             if self.next_chunk_at.is_some_and(|at| now < at) {
                 break;
             }
+            let unconfirmed = conn.unconfirmed_bytes();
+            let with_chunk = |bytes: usize| bytes.saturating_add(self.packs.chunk_size as usize);
+            // One chunk always goes when nothing is on its way, whatever its size.
+            if unconfirmed
+                .is_some_and(|bytes| bytes > 0 && with_chunk(bytes) > MAX_UNCONFIRMED_BYTES)
+            {
+                self.next_chunk_at = Some(deadline_after(now, ROOM_CHECK_INTERVAL));
+                break;
+            }
             self.held.pop_front();
             self.send_chunk(index, conn, now)?;
+            // What was sent just now is not in the transport's count yet.
+            let paced = self.packs.chunk_interval >= ROOM_CHECK_INTERVAL;
+            if unconfirmed.is_some() && !paced {
+                self.next_chunk_at = Some(deadline_after(now, ROOM_CHECK_INTERVAL));
+            }
         }
         Ok(())
     }

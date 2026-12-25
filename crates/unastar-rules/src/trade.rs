@@ -25,7 +25,7 @@ use crate::filter::{Filter, FilterContext, FilterRegistry};
 use crate::ids::Enchantment;
 use crate::loot::{
     LootContext, LootDrop, LootError, LootFunction, LootFunctionKind, LootNumber, apply_functions,
-    decode_function, sample_int,
+    bounded, decode_function, sample_int,
 };
 use crate::{Diagnostics, ParseError};
 
@@ -219,7 +219,7 @@ fn item(value: &Value, path: &str) -> Result<TradeItem> {
         price_multiplier: value
             .get("price_multiplier")
             .and_then(Value::as_f64)
-            .unwrap_or(0.0) as f32,
+            .map_or(Ok(0.0), |n| bounded(n, path))?,
         functions,
         filter,
     })
@@ -442,15 +442,18 @@ fn make(item: &TradeItem, items: &dyn LootContext, rng: &mut impl Rng) -> Result
             } => {
                 let (enchantment, level) = tradeable(rng);
                 let levels = u32::from(level);
-                let spread = base_random_cost + per_level_random_cost * levels;
+                let spread =
+                    base_random_cost.saturating_add(per_level_random_cost.saturating_mul(levels));
                 let random = if spread > 0 {
                     rng.gen_range(0..spread)
                 } else {
                     0
                 };
-                let mut cost = base_cost + random + per_level_cost * levels;
+                let mut cost = base_cost
+                    .saturating_add(random)
+                    .saturating_add(per_level_cost.saturating_mul(levels));
                 if enchantment.definition().treasure_only {
-                    cost *= TREASURE_COST_FACTOR;
+                    cost = cost.saturating_mul(TREASURE_COST_FACTOR);
                 }
                 made.item.enchantments = vec![(enchantment, level).into()];
                 made.price = Price::Fixed(cost.clamp(1, MAX_BOOK_COST));
@@ -667,6 +670,22 @@ mod tests {
         assert!(trade.reward_exp);
     }
 
+    /// No price a table can ask for is too large to add up.
+    #[test]
+    fn a_book_that_costs_more_than_can_be_counted_costs_the_most() {
+        let book = json!({"function": "enchant_book_for_trading",
+            "base_cost": u32::MAX, "base_random_cost": u32::MAX,
+            "per_level_random_cost": u32::MAX, "per_level_cost": u32::MAX});
+        let table = one(
+            json!([{"wants": [{"item": "minecraft:emerald"}],
+                    "gives": [{"item": "minecraft:book", "functions": [book]}]}]),
+            json!(1),
+        );
+        for seed in 0..20 {
+            assert_eq!(drawn(&table, seed)[0].wants[0].item.count, MAX_BOOK_COST);
+        }
+    }
+
     #[test]
     fn malformed_trades_are_refused() {
         let gives = json!([{"item": "a:a"}]);
@@ -676,6 +695,7 @@ mod tests {
             json!({"wants": [{"quantity": 1}], "gives": gives}),
             json!({"wants": gives, "gives": [{"item": "a:a",
                 "functions": [{"function": "make_coffee"}]}]}),
+            json!({"wants": [{"item": "a:a", "price_multiplier": 1e39}], "gives": gives}),
         ] {
             let table = json!({"tiers": [{"trades": [trade]}]});
             assert!(decode_table("test", &table).is_err(), "{table}");

@@ -255,7 +255,7 @@ Saving a column that holds a runtime id which is not a canonical block state SHA
 Evidence: crates/unastar/src/world/chunk.rs (`Chunk::unknown_block_state`), crates/unastar/src/storage/leveldb_world.rs (`save_column`, test `a_column_with_an_unknown_block_state_is_not_saved`), crates/unastar/src/storage/blazedb.rs (`save_column`)
 
 ### Requirement: Unknown saved block states fail to load
-Loading a subchunk whose palette names a block or state set the registry does not know MUST fail that chunk with a typed error naming the entry, and MUST NOT substitute another block.
+Loading a subchunk whose palette names a `minecraft:` block or state set the registry does not know MUST fail that chunk with a typed error naming the entry, and MUST NOT substitute another block.
 
 #### Scenario: Unknown block name
 - **WHEN** a saved palette entry names a block that is not in the registry
@@ -412,7 +412,7 @@ When `players.leveldb_enabled` is true, player records SHALL be stored in a Leve
 Evidence: crates/unastar/src/storage/leveldb_player.rs, crates/unastar/src/storage/provider.rs (`PlayerData`, `StoredItemStack::restore`), crates/unastar/src/server/connect.rs (`load_player_data`), crates/unastar/src/server/game/mod.rs (`spawn_player`, `restore_items`, `player_record`), crates/unastar/tests/persistence.rs (`disconnect_reconnect_restores_inventory_and_player_state`), crates/unastar/src/server/game/inventory/stations/tests/world.rs (`a_leaving_player_gets_its_station_items_and_seed_back`), crates/unastar/src/entity/player_life/tests/actor_data.rs (`a_rejoining_player_keeps_its_air`, `the_saved_record_keeps_the_air`)
 
 ### Requirement: Unreadable player records refuse the join and are kept
-A player record that cannot be read, fails to parse or fails `PlayerData::validate` (wrong UUID, unknown game mode, more than 36 inventory slots, held slot above 8, health outside `0..=max`, food outside `0..=20`, negative experience) SHALL refuse the join, transient read errors included, and MUST be left untouched. A record whose items do not resolve against the item registry MUST also refuse the join.
+A player record that cannot be read, fails to parse or fails `PlayerData::validate` (wrong UUID, unknown game mode, more than 36 inventory slots, held slot above 8, health outside `0..=max`, food outside `0..=20`, negative experience) SHALL refuse the join, transient read errors included, and MUST be left untouched. A record with an item whose fields cannot be one (a negative damage) MUST also refuse the join.
 
 #### Scenario: Corrupt JSON
 - **WHEN** the stored value for a UUID is `{not valid json` and that player joins
@@ -422,7 +422,24 @@ A player record that cannot be read, fails to parse or fails `PlayerData::valida
 - **WHEN** a record's air supply is outside `-19..=300` (-20 never stays: the drowning hit resets it to 0)
 - **THEN** `PlayerData::validate` fails
 
-Evidence: crates/unastar/src/storage/provider.rs (`PlayerData::validate`, `StoredItemStack::restore`, test `air_outside_the_supply_is_invalid`), crates/unastar/src/server/connect.rs (`load_player_data`, `accept_join_sequence`, `JoinError::SavedPlayerData`, test `the_unreadable_record_disconnect_points_to_the_operator`), crates/unastar/src/server/runtime.rs (`Rejecting player with invalid saved data`, test `join_with_unresolvable_saved_items_is_rejected`), crates/unastar/tests/persistence.rs (`corrupt_player_record_is_an_error_and_is_kept`)
+Evidence: crates/unastar/src/storage/provider.rs (`PlayerData::validate`, `StoredItemStack::restore`, test `air_outside_the_supply_is_invalid`), crates/unastar/src/server/connect.rs (`load_player_data`, `accept_join_sequence`, `JoinError::SavedPlayerData`, test `the_unreadable_record_disconnect_points_to_the_operator`), crates/unastar/src/server/runtime.rs (`Rejecting player with invalid saved data`, test `join_with_broken_saved_items_is_rejected`), crates/unastar/tests/persistence.rs (`corrupt_player_record_is_an_error_and_is_kept`)
+
+### Requirement: A saved item outlives its pack
+A saved item that no item is registered for, in a container, a block, a mob, an offer, a dropped item or a player record, SHALL stay where it is with its name, count, damage and data, and MUST be written back so. It does nothing and clients are shown `minecraft:unknown`. A stack larger than its item now stacks to MUST stay as large until it is taken from, and what is worn MUST stay worn when it is no armour any more. An entry of a container that is no item MUST be written back as it was read.
+
+#### Scenario: A pack is taken out and put back
+- **WHEN** a player with 40 `addon:gone` joins a server without that pack, leaves, and joins with the pack again
+- **THEN** it has 40 `addon:gone` with their data
+
+#### Scenario: A carried shulker box
+- **WHEN** a shulker box with 64 ender pearls, which now stack to 16, is placed
+- **THEN** it holds 64
+
+#### Scenario: A creative client moves one
+- **WHEN** a client names the item it was shown in an inventory transaction
+- **THEN** the transaction is refused, and the item keeps its name
+
+Evidence: crates/unastar/src/registry/item.rs (`ItemRegistry::saved_type`, test `a_saved_item_nobody_registers_keeps_its_name_and_nothing_else`), crates/unastar/src/block_entity/mod.rs (test `what_a_container_held_is_written_back`), crates/unastar/src/server/game/mod.rs (test `items_of_changed_packs_are_kept`), crates/unastar/src/server/game/containers/tests/shulker.rs (`a_made_up_box_holds_only_what_a_box_can`, `a_creative_client_names_only_listed_and_held_items`), crates/unastar/src/entity/mob/persistence/tests.rs (`an_item_in_a_mobs_care_survives_a_reload`), crates/unastar/src/entity/mob/tests/villager.rs (`a_villager_keeps_offers_of_items_nobody_registers`)
 
 ### Requirement: A player record holds only finite numbers
 A player record SHALL never be written with a number that is not finite: such a position is left out, and any other such number is written as a new player's, with an error in the log. A record that has one (JSON `null`) MUST load the same way instead of refusing the join, and a player whose record has no position joins at the spawn point, also when the last-position file names a place.
@@ -774,7 +791,7 @@ A chunk SHALL carry the names and boxes of the generated structures that reach i
 Evidence: crates/unastar/src/world/known_structures.rs, crates/unastar/src/storage/leveldb_world.rs, crates/unastar/src/storage/blazedb.rs, crates/unastar/src/world/generator/pipeline.rs (`complete`)
 
 ### Requirement: BDS finds the structures of our chunks
-In LevelDB, the structures of the kinds seen in BDS's own record (tag 119) SHALL be saved in that record as BDS lays it out, cut to the chunk, and the other kinds in a record of ours that BDS ignores. No structure SHALL be written to both; where both name one, BDS's counts. BDS's record MUST keep its bytes when what the chunk knows is what it says. In BlazeDB, all are at the end of the chunk's entry.
+In LevelDB, the structures of the kinds seen in BDS's own record (tag 119) SHALL be saved in that record as BDS lays it out, cut to the chunk, and the other kinds in a record of ours that BDS ignores. No structure SHALL be written to both; where both name one, BDS's counts. BDS's record MUST keep its bytes when what the chunk knows is what it says, in whatever order. In BlazeDB, all are at the end of the chunk's entry.
 
 #### Scenario: A fortress of ours
 - **WHEN** a chunk our generator made with a fortress and a mineshaft is saved in LevelDB
@@ -783,6 +800,15 @@ In LevelDB, the structures of the kinds seen in BDS's own record (tag 119) SHALL
 #### Scenario: BDS changed its record
 - **WHEN** BDS took a structure out of its record
 - **THEN** the chunk does not know it any more
+
+Evidence: crates/unastar/src/storage/bds_structures.rs, crates/unastar/src/storage/leveldb_world.rs
+
+### Requirement: BDS adds no structures to our chunks
+BDS adds the structures of its own seed to a saved chunk without a record. A chunk of the Overworld or the Nether that BDS never saved and that has none of the kinds of BDS's record SHALL be saved with one whose only box is inside out, which BDS keeps. It MUST read as no structure.
+
+#### Scenario: BDS opens a world of ours
+- **WHEN** a chunk our generator made without a fortress is saved, and BDS loads it under a seed that has one there
+- **THEN** the chunk has a record, so that BDS adds no fortress to it
 
 Evidence: crates/unastar/src/storage/bds_structures.rs, crates/unastar/src/storage/leveldb_world.rs
 

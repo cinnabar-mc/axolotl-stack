@@ -36,6 +36,9 @@ left out; the server and the other packs go on:
 Of a pack in a folder, files and folders whose name starts with a dot stay on the server. If a pack is there
 twice, the world's own folder counts first, then `development_resource_packs`.
 
+A client gets 128 KiB every 200 ms (5 Mbit/s), and less on a slower line: the next piece waits until at most 512 KiB
+are on their way. It has 5 minutes and six times what the packs take at full speed, enough for 1 Mbit/s.
+
 Change the version in the manifest and in the list when a pack changes: clients keep what they downloaded by
 its id and version.
 
@@ -52,11 +55,30 @@ hold. Of two packs with a document of one name the upper one's counts, and repla
 | `spawn_rules` | replace those of vanilla entities |
 | `entities` | replace vanilla entities; add entities that name a vanilla class as `runtime_identifier` |
 | `items` | replace vanilla items that have a document in the vanilla pack; add items of `format_version` 1.16.100 or later |
+| `blocks` | add blocks with states, permutations and the `placement_direction` and `placement_position` traits, each with its item |
 | `functions`, `dialogue` | of every pack in the world's own folder, listed or not |
 
 New items and entities work in `/give` and `/summon`, by their full names. A document that cannot be used is named in
 the log with its path and left out; a vanilla entity whose replacement is broken stays as it was.
 
-Not supported yet: custom blocks, `player.json`, entities without a vanilla class, spawn rules of new entities, new
-items in the creative menu, spawn eggs, camera presets and splines. Scripts are not planned: see [plugins](plugins.md).
-The log says which components of a new item clients are not told about.
+New items, blocks and the spawn eggs of new entities with `is_spawnable` stand in the creative menu.
+
+Blocks of packs need `block_network_ids = "hashed"`, the default. The log names the components of a block that have no
+effect. All packs together can have 43,000 block states, one block 4,096.
+
+Not supported yet: `player.json`, entities without a vanilla class, spawn rules of new entities, camera presets and
+splines. Scripts are not planned: see [plugins](plugins.md).
+The log says which components of a new item clients are not told about, and which they are told of but the server
+does nothing with: `block_placer`, `camera`, `max_damage`, `piercing_weapon`, `projectile` and `throwable`. An item with
+`minecraft:damage` hits that much harder than a bare hand.
+
+Numbers in loot and trade tables must lie between -1,000,000 and 1,000,000.
+
+## Taking a pack out
+
+Items of a pack that is no longer there stay where they are: in inventories, chests, mobs, offers. They do nothing, look
+like the game's unknown item and are saved with their names, so they work again when the pack is back. Stacks that a
+pack made smaller stay as large as they were until something is taken from them.
+
+Blocks stay too: they are solid, look like the game's unknown block, and leave their item when they are broken. A block
+whose pack gained a state since has the default value of it.
