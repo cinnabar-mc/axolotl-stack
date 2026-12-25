@@ -287,6 +287,13 @@ pub const KNOCKBACK_RETAIN: f64 = 0.5;
 /// the 1,160 zombies, husks, drowned and zombified piglins of the spawn-bonus
 /// sweep all saved one in `[0.0001, 0.0499]`).
 pub const ZOMBIE_KNOCKBACK_RESISTANCE_BONUS: f64 = 0.05;
+/// A husk's own armour points (BDS 1.26.51
+/// `data/measured/explosions/tnt_knock.json`: a bare husk takes what 2 points
+/// let through, one in two pieces of netherite what 13 do).
+pub const HUSK_ARMOUR_POINTS: f32 = 2.0;
+/// The most armour points that count (the same husks: four pieces of
+/// netherite and the husk's own make 22 and let through what 20 do).
+pub const MAX_ARMOUR_POINTS: f32 = 20.0;
 /// The zombie classes' follow-range bonus draw: uniform below this, kept
 /// only above [`FOLLOW_RANGE_BONUS_THRESHOLD`] (BDS 1.26.51 spawn-bonus
 /// sweep: 403 of 1,160 saved one, amounts 1.0014 to 1.4997;

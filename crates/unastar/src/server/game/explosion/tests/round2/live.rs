@@ -334,8 +334,9 @@ fn drops_decay_only_while_the_rule_is_on() {
     }
 }
 
-/// A husk in 0, 2 or 4 pieces of netherite moves off a TNT as BDS's did
-/// (`tnt_knock.json`): each piece takes 0.1 off the hurt knockback and off
+/// A husk in 0, 2 or 4 pieces of netherite is hurt by a TNT and moves off it
+/// as BDS's was (`tnt_knock.json`): its own 2 armour points and the pieces'
+/// reduce the damage, at most 20 points in all (within 0.01), and each piece takes 0.1 off the hurt knockback and off
 /// the push, over the spawn bonus the husk rolled, which is what is left of
 /// the resistance BDS's knockback shows.
 #[test]
@@ -409,7 +410,14 @@ fn worn_netherite_resists_an_explosion_like_bds() {
             "{:?}: BDS moves {moved}, unastar {ours}",
             row.name
         );
-        assert!(world.get::<Health>(husk).unwrap().current < HEALTH, "hurt");
+        let lost = f64::from(HEALTH - world.get::<Health>(husk).unwrap().current);
+        let event = row.damage_events.iter().find(|e| e.kind == "husk").unwrap();
+        assert!(
+            (lost - event.damage).abs() < 0.01,
+            "{:?}: BDS deals {}, unastar {lost}",
+            row.name,
+            event.damage
+        );
         world.despawn(husk);
         worn.push(pieces);
     }

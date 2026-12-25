@@ -396,11 +396,11 @@ fn hurt_knockback(feet: DVec3, from: DVec3) -> DVec3 {
     knockback_velocity(DVec3::ZERO, away, KnockbackPower::DEFAULT)
 }
 
-/// A husk's own armour points: BDS reports a mob's damage after its armour,
-/// and an unarmoured husk's is what 2 points let through. unastar does not
-/// reduce a mob's damage by armour yet (a gap of `world.explosions`), so the
-/// test does.
-const HUSK_ARMOUR: f32 = 2.0;
+/// BDS reports a mob's damage after its armour, and an unarmoured husk's is
+/// what its own 2 points let through. This test compares the blast's formula
+/// alone; a living husk's armour, worn and its own, is compared in
+/// [`live::worn_netherite_resists_an_explosion_like_bds`].
+const HUSK_ARMOUR: f32 = crate::entity::mob::constants::HUSK_ARMOUR_POINTS;
 
 /// Damage and the first motion of mobs and the player around a TNT: the
 /// damage is the formula's from a mob's distance less half its width and a

@@ -41,16 +41,15 @@ use unastar_data::actor_components::body::ActorDamageCause;
 use unastar_rules::filter::{BuiltinTest, Fact, FilterContext, FilterTest, Subject};
 
 use super::constants::{
-    BURN_DAMAGE, BURN_INTERVAL_TICKS, BURNING_BLOCKS, FEATHER_FALLING_POINTS,
-    FIRE_BLOCK_IGNITE_TICKS, GLIDE_SAFE_DESCENT, LAVA_IGNITE_TICKS, POWDER_SNOW, PROTECTION_POINT,
-    VOID_DAMAGE, VOID_DEPTH,
+    BURN_DAMAGE, BURN_INTERVAL_TICKS, BURNING_BLOCKS, FIRE_BLOCK_IGNITE_TICKS, GLIDE_SAFE_DESCENT,
+    LAVA_IGNITE_TICKS, POWDER_SNOW, VOID_DAMAGE, VOID_DEPTH,
 };
 use super::hurt::{apply_hit, send_player_event};
 use super::rules::PlayerRules;
 use super::{Dead, hurt_player};
 use crate::ecs::resources::TickCounter;
 use crate::entity::PLAYER_EYE_HEIGHT;
-use crate::entity::components::{ArmourInventory, FallDistance, GameMode, Player, Position};
+use crate::entity::components::{FallDistance, GameMode, Player, Position};
 use crate::entity::mob::combat::Hit;
 use crate::entity::mob::combat::fall::{
     LandingTable, play_block_fall_sound, play_landing_sound, resolve_landing,
@@ -60,7 +59,6 @@ use crate::entity::systems::BlockSource;
 use crate::registry::BlockRegistry;
 use crate::registry::block::LiquidKind;
 use jolyne::valentine::types::EnumsActorEvent;
-use unastar_rules::ids::Enchantment;
 
 /// A player's fall, tracked from its movement input.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Default)]
@@ -261,30 +259,15 @@ pub fn land_players(
             continue;
         }
         play_landing_sound(world, player, feet, outcome.damage);
-        let damage = outcome.damage as f32 * feather_falling(world, player);
         apply_hit(
             world,
             player,
-            &environment_hit(damage, outcome.cause),
+            &environment_hit(outcome.damage as f32, outcome.cause),
             Some(distance),
         );
         play_block_fall_sound(world, player, feet, outcome.block);
     }
     super::actor_data::leave_player_tick(world);
-}
-
-/// The share of a landing's damage that Feather Falling on `player`'s boots
-/// lets through: 3 protection points a level, 4 % each (BDS 1.26.51:
-/// level IV took a 10-block fall's 7 down to 3.64). The cap on the points
-/// matters only with other protection enchantments, which the server does
-/// not apply yet.
-fn feather_falling(world: &World, player: Entity) -> f32 {
-    let level = world.get::<ArmourInventory>(player).map_or(0, |armour| {
-        armour
-            .boots()
-            .enchantment_level(Enchantment::FeatherFalling)
-    });
-    1.0 - f32::from(level.min(4)) * FEATHER_FALLING_POINTS * PROTECTION_POINT
 }
 
 /// The players the environment can hurt: alive, with a position.

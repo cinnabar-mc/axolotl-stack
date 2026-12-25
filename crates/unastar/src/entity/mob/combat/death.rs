@@ -28,7 +28,7 @@ use crate::entity::definition::flags::ActorFlags;
 use crate::entity::mob::combat::send_actor_event;
 use crate::entity::mob::components::{ExperienceRewardConfig, LootConfig};
 use crate::entity::mob::events::{held_item, is_family};
-use crate::entity::mob::state::{Dead, LastHurt};
+use crate::entity::mob::state::{Dead, LastHurt, LastPlayerHit};
 use crate::entity::mob::{MobKind, constants};
 use crate::entity::xp_orb::spawn_experience;
 use crate::entity::{EntityRandom, spawn_item_drop};
@@ -43,13 +43,18 @@ pub struct Dying {
     pub remove_at_tick: u64,
 }
 
-/// Whether the last hit on `mob` came from a player recently enough to
-/// count as a player kill ([`constants::LAST_HIT_BY_PLAYER_TICKS`]).
+/// Whether a player hit `mob` recently enough to count as a player kill
+/// ([`constants::LAST_HIT_BY_PLAYER_TICKS`]), whatever hurt it since (its
+/// burning after a Fire Aspect hit).
 pub fn last_hit_by_player(world: &World, mob: Entity) -> bool {
     let now = world.resource::<TickCounter>().current;
-    world.get::<LastHurt>(mob).is_some_and(|hurt| {
-        hurt.by_player && now.saturating_sub(hurt.tick) < constants::LAST_HIT_BY_PLAYER_TICKS
-    })
+    let recent = |tick: u64| now.saturating_sub(tick) < constants::LAST_HIT_BY_PLAYER_TICKS;
+    world
+        .get::<LastHurt>(mob)
+        .is_some_and(|hurt| hurt.by_player && recent(hurt.tick))
+        || world
+            .get::<LastPlayerHit>(mob)
+            .is_some_and(|hit| recent(hit.tick))
 }
 
 /// Start the death of `mob`: mark it, tell viewers and drop its loot.

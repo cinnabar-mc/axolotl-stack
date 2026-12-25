@@ -4,9 +4,10 @@
 //! one orb actor per part. Orbs fall and slide under block physics, fly
 //! towards the nearest collecting player within range, are collected when
 //! they touch the player (without merging into each other) and expire after
-//! [`constants::XP_ORB_LIFETIME_TICKS`]. Collecting adds the orb's value to
-//! the player's [`Experience`] and sends the player its new level and
-//! progress attributes.
+//! [`constants::XP_ORB_LIFETIME_TICKS`]. A collected orb first repairs an item
+//! with Mending (`server::game::mending`); the points left are added to the
+//! player's [`Experience`], and the player gets its new level and progress
+//! attributes ([`collect`]).
 //!
 //! Viewers see an orb through `server::broadcast::sync_actor_viewers`:
 //! its `AddActor` ([`add_actor_packet`]) shows it as it spawned, with its
@@ -21,7 +22,7 @@ use bevy_ecs::prelude::*;
 use glam::DVec3;
 use jolyne::valentine::types::{
     ActorRuntimeId, ActorUniqueId, AttributeData, DataItemEntryPayload, DataItemIntPayload,
-    DataItemStringPayload, EnumsDataItemType, PlayerInputTick, Vec2, Vec3,
+    DataItemStringPayload, EnumsDataItemType, Vec2, Vec3,
 };
 use jolyne::valentine::{
     AddActorPacket, McpePacket, UpdateAttributesPacket, actor_data_i_ds as ids, actor_flags,
@@ -30,8 +31,8 @@ use rand::Rng;
 
 use crate::entity::components::{
     ActorViewers, Age, Experience, GameMode, GravityStage, GroundFriction, Health, OnGround,
-    PhysicsBody, PhysicsModel, Player, PlayerInput, PlayerSession, Position, Rotation,
-    RuntimeEntityId, RuntimeId, Velocity,
+    PhysicsBody, PhysicsModel, Player, PlayerSession, Position, Rotation, RuntimeEntityId,
+    RuntimeId, Velocity, input_tick_of,
 };
 use crate::entity::definition::flags::ActorFlags;
 use crate::entity::definition::metadata::EntityMetadata;
@@ -290,6 +291,34 @@ fn collects(mode: &GameMode, health: Option<&Health>) -> bool {
     *mode != GameMode::Spectator && health.is_none_or(|h| !h.is_dead())
 }
 
+/// `player` collects an orb worth `value`: Mending takes its share, the rest
+/// is experience.
+fn collect(world: &mut World, player: Entity, value: u32) {
+    let points = crate::server::game::mending::mend(world, player, value);
+    if points == 0 {
+        return;
+    }
+    let Some(mut experience) = world.get_mut::<Experience>(player) else {
+        return;
+    };
+    let level = experience.level;
+    add_experience(&mut experience, points);
+    let attribute_list = experience_changes(&experience, experience.level != level);
+    let (Some(runtime_id), Some(session)) = (
+        world.get::<RuntimeEntityId>(player),
+        world.get::<PlayerSession>(player),
+    ) else {
+        return;
+    };
+    let _ = session.send(McpePacket::from(UpdateAttributesPacket {
+        target_runtime_id: ActorRuntimeId {
+            actor_runtime_id: runtime_id.0 as u64,
+        },
+        attribute_list,
+        tick: input_tick_of(world, player),
+    }));
+}
+
 /// System: expire orbs, pull each towards the nearest collecting player in
 /// range and let that player collect it once it touches them.
 ///
@@ -300,18 +329,9 @@ fn collects(mode: &GameMode, health: Option<&Health>) -> bool {
 pub fn tick_xp_orbs(
     mut commands: Commands,
     mut orbs: Query<(Entity, Ref<XpOrb>, &Position, &mut Velocity, &Age)>,
-    mut players: Query<
-        (
-            Entity,
-            &Position,
-            &GameMode,
-            Option<&Health>,
-            &mut Experience,
-            &RuntimeEntityId,
-            Option<&PlayerSession>,
-            Option<&PlayerInput>,
-        ),
-        With<Player>,
+    players: Query<
+        (Entity, &Position, &GameMode, Option<&Health>),
+        (With<Player>, With<Experience>, With<RuntimeEntityId>),
     >,
 ) {
     let range_sq = constants::XP_ORB_FOLLOW_RANGE * constants::XP_ORB_FOLLOW_RANGE;
@@ -322,7 +342,7 @@ pub fn tick_xp_orbs(
         }
         let nearest = players
             .iter()
-            .filter(|(_, _, mode, health, ..)| collects(mode, *health))
+            .filter(|(_, _, mode, health)| collects(mode, *health))
             .map(|(player, eye, ..)| {
                 let aim = eye.0 - DVec3::new(0.0, PLAYER_EYE_HEIGHT / 2.0, 0.0);
                 (player, eye.0, aim, aim.distance_squared(position.0))
@@ -337,22 +357,8 @@ pub fn tick_xp_orbs(
         // anyone collects it (experience bottles thrown at the feet,
         // throwables capture).
         if !xp.is_added() && player_box(eye).inflate(PICKUP_REACH).intersects(&orb_box) {
-            let Ok((_, _, _, _, mut experience, runtime_id, session, input)) =
-                players.get_mut(player)
-            else {
-                continue;
-            };
-            let level = experience.level;
-            add_experience(&mut experience, xp.value);
-            if let Some(session) = session {
-                let _ = session.send(McpePacket::from(UpdateAttributesPacket {
-                    target_runtime_id: ActorRuntimeId {
-                        actor_runtime_id: runtime_id.0 as u64,
-                    },
-                    attribute_list: experience_changes(&experience, experience.level != level),
-                    tick: input.map_or(PlayerInputTick { inputtick: 0 }, PlayerInput::wire_tick),
-                }));
-            }
+            let value = xp.value;
+            commands.queue(move |world: &mut World| collect(world, player, value));
             commands.entity(orb).despawn();
             continue;
         }

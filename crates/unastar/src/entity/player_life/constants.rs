@@ -28,7 +28,7 @@ pub const GLIDE_SAFE_DESCENT: f64 = 0.5;
 /// Protection points per Feather Falling level against fall damage, and
 /// the share of damage one point takes off (confirmed together: BDS
 /// 1.26.51, level IV boots took a 10-block fall from 7 to 3.64).
-pub const FEATHER_FALLING_POINTS: f32 = 3.0;
+pub const FEATHER_FALLING_POINTS: u32 = 3;
 pub const PROTECTION_POINT: f32 = 0.04;
 /// Ticks a fire or soul fire block sets the player alight for, 8 seconds
 /// (confirmed); a longer fire already burning is kept.

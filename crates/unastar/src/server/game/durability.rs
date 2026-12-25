@@ -79,6 +79,7 @@ pub fn armour_wears_from(cause: ActorDamageCause) -> bool {
             | ActorDamageCause::Thorns
             | ActorDamageCause::FallingBlock
             | ActorDamageCause::Anvil
+            | ActorDamageCause::MaceSmash
     )
 }
 
@@ -230,24 +231,54 @@ pub fn wear_armour(world: &mut World, player: Entity, damage: f32, cause: ActorD
         if piece.is_empty() || !gives_armour(piece.item_id()) {
             continue;
         }
-        let Some(worn) = wear(
-            piece,
-            points,
-            &mut world
-                .get_resource_or_init::<crate::entity::EntityRandom>()
-                .0,
-        ) else {
-            continue;
-        };
-        broke |= worn.is_empty();
-        if let Some(mut armour) = world.get_mut::<ArmourInventory>(player) {
-            let _ = armour.set_slot(slot, worn);
-        }
-        super::inventory::send_armour_slot(world, player, slot);
+        broke |= wear_slot(world, player, slot, piece, points);
     }
     if broke {
         item_broke(world, player);
     }
+}
+
+/// One wear event of `points` on the piece in armour `slot` (Thorns).
+/// Creative players' pieces never wear.
+pub fn wear_armour_piece(world: &mut World, player: Entity, slot: usize, points: i32) {
+    if world.get::<GameMode>(player) == Some(&GameMode::Creative) {
+        return;
+    }
+    let Some(piece) = world
+        .get::<ArmourInventory>(player)
+        .and_then(|armour| armour.slots().get(slot))
+        .cloned()
+    else {
+        return;
+    };
+    if wear_slot(world, player, slot, &piece, points) {
+        item_broke(world, player);
+    }
+}
+
+/// Wear `piece` in armour `slot` and tell the player; whether it broke.
+fn wear_slot(
+    world: &mut World,
+    player: Entity,
+    slot: usize,
+    piece: &ItemStack,
+    points: i32,
+) -> bool {
+    let Some(worn) = wear(
+        piece,
+        points,
+        &mut world
+            .get_resource_or_init::<crate::entity::EntityRandom>()
+            .0,
+    ) else {
+        return false;
+    };
+    let broke = worn.is_empty();
+    if let Some(mut armour) = world.get_mut::<ArmourInventory>(player) {
+        let _ = armour.set_slot(slot, worn);
+    }
+    super::inventory::send_armour_slot(world, player, slot);
+    broke
 }
 
 /// The item break sound at the player.

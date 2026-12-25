@@ -11,7 +11,8 @@
 //! `0..max(max, GEAR_DROP_MIN_MAX_DAMAGE) - 3`, `r` uniform in `0..=k`, and
 //! the item drops with wear `max - r`, `max` its durability
 //! ([`max_durability`]: a spear's is its pack component). Drops pop at the
-//! mob's feet like block drops (10-tick pickup delay) and leave the slot.
+//! mob's feet like block drops (10-tick pickup delay) and leave the slot. An
+//! item with Curse of Vanishing leaves its slot without dropping.
 
 use bevy_ecs::prelude::*;
 use rand::Rng;
@@ -20,6 +21,7 @@ use super::{GearSlot, MobEquipment, mainhand};
 use unastar_rules::ids::Enchantment;
 
 use crate::entity::components::Position;
+use crate::entity::mob::combat::enchant::level;
 use crate::entity::mob::constants::{
     GEAR_DEFAULT_DROP_CHANCE, GEAR_DROP_MIN_MAX_DAMAGE, GEAR_LOOTING_DROP_BONUS,
 };
@@ -55,8 +57,7 @@ pub fn drop_equipment(world: &mut World, mob: Entity, killed_by_player: bool) {
     let Some(position) = world.get::<Position>(mob).map(|p| p.0) else {
         return;
     };
-    let looting = killer_weapon(world, mob)
-        .map_or(0, |weapon| weapon.enchantment_level(Enchantment::Looting));
+    let looting = killer_weapon(world, mob).map_or(0, |weapon| level(weapon, Enchantment::Looting));
     let Some(mut equipment) = world.get::<MobEquipment>(mob).cloned() else {
         return;
     };
@@ -90,7 +91,10 @@ pub fn drop_equipment(world: &mut World, mob: Entity, killed_by_player: bool) {
                 continue;
             };
             equipment.take(slot);
-            drops.push(stack);
+            // Curse of Vanishing: the item is gone with the mob.
+            if level(&stack, Enchantment::Vanishing) == 0 {
+                drops.push(stack);
+            }
         }
     });
     world.entity_mut(mob).insert(equipment);
@@ -211,6 +215,20 @@ mod tests {
             "BDS mean {} ours {ours_mean} (error {error})",
             mean(&theirs)
         );
+    }
+
+    #[test]
+    fn an_item_with_curse_of_vanishing_is_gone_with_its_mob() {
+        let mut world = World::new();
+        world.insert_resource(EntityRandom::seeded(1));
+        let cursed = crate::item::enchant::with_enchantments(
+            &stack("minecraft:iron_sword", 1),
+            [(Enchantment::Vanishing, 1)],
+        );
+        let holder = mob(&mut world, GearSlot::Mainhand, cursed, true);
+        drop_equipment(&mut world, holder, true);
+        assert!(drops(&mut world).is_empty());
+        assert_eq!(world.get::<MobEquipment>(holder).unwrap().count(), 0);
     }
 
     #[test]

@@ -38,9 +38,11 @@ use super::containers::{CREATED_OUTPUT_SLOT, ContainerRule, ScreenKind, Store};
 use super::stations::StationUse;
 use crate::crafting::execution::{CraftingExecutor, CraftingGrid, ValidationError};
 use crate::entity::components::{ArmourInventory, Inventory, StationKind};
+use crate::entity::mob::combat::enchant;
 use crate::item::enchant::{custom_name, durability_damage};
 use crate::item::{ItemStack, fresh_net_id};
 use crate::server::game::durability::max_durability;
+use unastar_rules::ids::Enchantment;
 
 mod stations;
 
@@ -327,6 +329,14 @@ impl Request<'_, '_> {
             .map_or(&EMPTY, |key| self.staging.get(self.stores, key))
     }
 
+    /// Whether Curse of Binding keeps the piece in `slot` on: worn armour
+    /// only, and not on a creative player.
+    fn bound(&self, slot: &Slot) -> bool {
+        !self.ctx.creative
+            && slot.rule.store == Store::Armor
+            && enchant::level(self.stack(slot), Enchantment::Binding) > 0
+    }
+
     /// Whether the client's stack ID names the stack in `slot`.
     fn net_id_matches(&self, client: i32, slot: &Slot) -> bool {
         let stack = self.stack(slot);
@@ -376,6 +386,9 @@ impl Request<'_, '_> {
             return Err(Status::Dstcontainerandslotequaltosrccontainerandslot);
         }
         let src = self.source(source)?;
+        if self.bound(&src) {
+            return Err(Status::Cannotremoveitem);
+        }
         let from = self.stack(&src).clone();
         if amount == 0 || (self.crafted && amount > from.count) {
             return Err(Status::Invalidadjustedamount);
@@ -438,6 +451,9 @@ impl Request<'_, '_> {
         if src_key == dst_key {
             return Err(Status::Dstcontainerandslotequaltosrccontainerandslot);
         }
+        if self.bound(&src) || self.bound(&dst) {
+            return Err(Status::Cannotswapitem);
+        }
         let a = self.stack(&src).clone();
         let b = self.stack(&dst).clone();
         let fits = |stack: &ItemStack, slot: &Slot| {
@@ -462,6 +478,9 @@ impl Request<'_, '_> {
             return Err(Status::Cannotdropitem);
         }
         let src = self.source(source).map_err(|_| Status::Cannotdropitem)?;
+        if self.bound(&src) {
+            return Err(Status::Cannotdropitem);
+        }
         let from = self.stack(&src).clone();
         if amount == 0 {
             return Err(Status::Invalidadjustedamount);
@@ -1429,6 +1448,51 @@ mod regressions {
         assert!(h.armor.slot(0).unwrap().is_empty());
         assert_eq!(h.main.item(0).unwrap().item_id(), "minecraft:stone");
         assert_eq!(h.main.item(0).unwrap().net_id, id);
+    }
+
+    /// Worn armour with Curse of Binding stays on: it cannot be taken,
+    /// swapped or thrown, but a creative player takes it off, and the item
+    /// moves freely while nobody wears it.
+    #[test]
+    fn curse_of_binding_keeps_worn_armour_on() {
+        let cursed = crate::item::enchant::with_enchantments(
+            &stack("minecraft:iron_helmet", 1),
+            [(Enchantment::Binding, 1)],
+        );
+        let mut h = Harness::new();
+        h.main.set_item(0, cursed).unwrap();
+        let id = h.main.item(0).unwrap().net_id;
+        let head = |id| slot(Name::Armorcontainer, 0, id);
+        let put_on = h.run(-1, vec![take(1, main(0, id), head(0))]);
+        assert_eq!(status(&put_on), Status::Success);
+
+        h.main
+            .set_item(1, stack("minecraft:diamond_helmet", 1))
+            .unwrap();
+        let other = h.main.item(1).unwrap().net_id;
+        let swap = |source, destination| {
+            Action::SwapActionData(ItemStackRequestCerealSwapActionData {
+                source,
+                destination,
+                ..Default::default()
+            })
+        };
+        for (request, action, refusal) in [
+            (-3, take(1, head(id), main(0, 0)), Status::Cannotremoveitem),
+            (-5, swap(main(1, other), head(id)), Status::Cannotswapitem),
+            (-7, swap(head(id), main(1, other)), Status::Cannotswapitem),
+            (-9, drop_action(1, head(id)), Status::Cannotdropitem),
+        ] {
+            let outcome = h.run(request, vec![action]);
+            assert_eq!(status(&outcome), refusal, "request {request}");
+            assert!(outcome.drops.is_empty());
+            assert_eq!(h.armor.slot(0).unwrap().net_id, id);
+        }
+
+        h.creative = true;
+        let outcome = h.run(-11, vec![take(1, head(id), main(0, 0))]);
+        assert_eq!(status(&outcome), Status::Success);
+        assert!(h.armor.slot(0).unwrap().is_empty());
     }
 
     #[test]

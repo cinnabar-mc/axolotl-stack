@@ -6,9 +6,10 @@ use unastar_data::actor_identifiers::ActorType;
 use super::constants::{
     ANIMAL_AMBIENT_SOUND_INTERVAL, BAT_FALL_DAMAGE_MULTIPLIER, BAT_FLIGHT_VERTICAL_FACTOR,
     BAT_REST_CHANCE, BAT_WAKE_RANGE, CHICKEN_FALL_DAMAGE_MULTIPLIER,
-    DEFAULT_AMBIENT_SOUND_INTERVAL, MAGMA_CUBE_FALL_DAMAGE_MULTIPLIER, MAGMA_CUBE_JUMP_PER_SIZE,
-    VEX_ARRIVAL_SLOWDOWN, VEX_PUSH_SCALE, VEX_WANDER_CHANCE, VEX_WANDER_SPEED, VEX_WANDER_XZ,
-    VEX_WANDER_Y, WING_FLAP_VERTICAL_DRAG, ZOMBIE_KNOCKBACK_RESISTANCE_BONUS,
+    DEFAULT_AMBIENT_SOUND_INTERVAL, HUSK_ARMOUR_POINTS, MAGMA_CUBE_FALL_DAMAGE_MULTIPLIER,
+    MAGMA_CUBE_JUMP_PER_SIZE, VEX_ARRIVAL_SLOWDOWN, VEX_PUSH_SCALE, VEX_WANDER_CHANCE,
+    VEX_WANDER_SPEED, VEX_WANDER_XZ, VEX_WANDER_Y, WING_FLAP_VERTICAL_DRAG,
+    ZOMBIE_KNOCKBACK_RESISTANCE_BONUS,
 };
 
 /// The native traits of one actor class.
@@ -66,6 +67,10 @@ pub struct NativeTraits {
     /// (`server::game::explosion::blast_centre`): BDS 1.26.51's creepers
     /// sent their explosion at their feet (`sweep.py creeper`).
     pub explodes_at_feet: bool,
+    /// The class's own armour points, added to what the mob wears
+    /// (`mob::combat::enchant_armour`): the husk's 2
+    /// ([`HUSK_ARMOUR_POINTS`]). No other class's are measured.
+    pub armour: f32,
 }
 
 /// What the vex class does natively, whatever its definition's walk
@@ -166,6 +171,10 @@ impl NativeTraits {
             _ => None,
         };
         let explodes_at_feet = matches!(actor_type, ActorType::Creeper);
+        let armour = match actor_type {
+            ActorType::Husk => HUSK_ARMOUR_POINTS,
+            _ => 0.0,
+        };
         let flight_vertical_factor = match actor_type {
             ActorType::Bat => BAT_FLIGHT_VERTICAL_FACTOR,
             _ => 1.0,
@@ -194,6 +203,7 @@ impl NativeTraits {
                 bat,
                 vex,
                 explodes_at_feet,
+                armour,
             },
             _ => Self {
                 wing_flap_drag: None,
@@ -215,6 +225,7 @@ impl NativeTraits {
                 bat,
                 vex,
                 explodes_at_feet,
+                armour,
             },
         }
     }

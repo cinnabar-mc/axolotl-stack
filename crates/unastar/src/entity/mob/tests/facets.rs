@@ -297,11 +297,12 @@ impl Arena {
         orbs.into_iter().map(|(_, value)| value).collect()
     }
 
-    /// The player, two blocks west of `mob`, punches it with one health left.
+    /// The player, two blocks west of `mob`, punches it with less health left
+    /// than a punch deals through any armour.
     fn kill_by_player(&mut self, mob: Entity) {
         let player = self.player;
         let world = self.world();
-        world.get_mut::<Health>(mob).unwrap().current = 1.0;
+        world.get_mut::<Health>(mob).unwrap().current = 0.1;
         let feet = world.get::<Position>(mob).unwrap().0;
         world.get_mut::<Position>(player).unwrap().0 =
             feet + DVec3::new(-2.0, crate::entity::PLAYER_EYE_HEIGHT, 0.0);

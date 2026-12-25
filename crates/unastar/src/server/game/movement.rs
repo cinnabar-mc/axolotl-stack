@@ -182,6 +182,7 @@ pub fn apply_movement(
                             on_ground: input.on_ground,
                             falling: fall.is_some_and(|fall| fall.fall.distance > 0.0),
                             sprinting: state.sprinting,
+                            fall_distance: fall.map_or(0.0, |fall| fall.fall.distance),
                         },
                     };
                 }

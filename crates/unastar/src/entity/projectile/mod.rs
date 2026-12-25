@@ -43,10 +43,15 @@
 //! `undefined` for a block hit without one) and a removed projectile
 //! despawns.
 //!
+//! An arrow keeps what its bow or crossbow was enchanted with
+//! ([`enchanted`]): Power and Punch act in `impact_damage`, Flame sets the
+//! hurt target alight, a piercing arrow flies on.
+//!
 //! Layout: [`config`] compiles the component, [`launch`] throws,
 //! [`flight`] moves and collides, [`hit`] runs the `on_hit` effects.
 
 pub mod config;
+pub mod enchanted;
 pub mod flight;
 pub mod hit;
 pub mod launch;
@@ -103,7 +108,7 @@ pub struct ProjectilePotion(pub i16);
 pub struct ThrowQueue(pub Vec<Entity>);
 
 /// A tipped arrow's aux value (its potion id plus one), shot by a mob's
-/// `minecraft:shooter` `aux_val`; the arrow's `arrow_effect` applies the
+/// `minecraft:shooter` `aux_val` or from a player's tipped arrows; the arrow's `arrow_effect` applies the
 /// potion's effect to an actor it hits.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ArrowPotion(pub u8);

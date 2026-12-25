@@ -153,9 +153,10 @@ fn breath_of(world: &World, player: Entity) -> Option<Breath> {
 /// The Respiration level of the helmet `player` wears.
 fn respiration(world: &World, player: Entity) -> u8 {
     world.get::<ArmourInventory>(player).map_or(0, |armour| {
-        armour
-            .helmet()
-            .enchantment_level(unastar_rules::ids::Enchantment::Respiration)
+        crate::entity::mob::combat::enchant::level(
+            armour.helmet(),
+            unastar_rules::ids::Enchantment::Respiration,
+        )
     })
 }
 
@@ -193,6 +194,7 @@ pub fn breathe(world: &mut World, players: &mut Breathers, mut due: Local<Vec<En
     let rules = world.resource::<PlayerRules>().breath;
     super::actor_data::enter_player_tick(world);
     for player in due.drain(..) {
+        super::turtle_helmet::refresh(world, player);
         let Some(mut breath) = breath_of(world, player) else {
             continue;
         };

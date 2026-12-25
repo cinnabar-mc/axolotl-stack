@@ -215,6 +215,12 @@ pub struct LaunchSpec {
     pub critical: bool,
     /// The item a player gets back from the stuck projectile.
     pub item: Option<crate::item::ItemStack>,
+    /// Degrees the shot is turned from the thrower's view (Multishot).
+    pub yaw: f32,
+    /// A tipped arrow's aux value.
+    pub potion: Option<u8>,
+    /// What the weapon's enchantments give the arrow.
+    pub enchants: Option<super::enchanted::ArrowEnchants>,
     /// Play the definition's throw sound (throwables); shooters play their
     /// own.
     pub throw_sound: bool,
@@ -227,6 +233,9 @@ impl Default for LaunchSpec {
             inaccuracy: 0.0,
             critical: false,
             item: None,
+            yaw: 0.0,
+            potion: None,
+            enchants: None,
             throw_sound: true,
         }
     }
@@ -303,7 +312,7 @@ pub fn launch_with(
         feet = moved.aabb.feet();
     }
     let pitch = look.pitch + rules.angle_offset * f64::from(look.pitch).to_radians().cos() as f32;
-    let mut direction = view_direction(look.yaw, pitch);
+    let mut direction = view_direction(look.yaw + spec.yaw, pitch);
     direction /= direction.length().max(0.001);
     if spec.inaccuracy > 0.0 {
         let rng = &mut world
@@ -340,6 +349,20 @@ pub fn launch_with(
     if let Some(item) = spec.item {
         entity.insert(super::ProjectileItem(item));
     }
+    if let Some(potion) = spec.potion {
+        // As a mob's tipped shot carries it (`mob::combat::ranged`).
+        entity.insert(super::ArrowPotion(potion));
+        if let Some(mut metadata) = entity.get_mut::<EntityMetadata>() {
+            metadata.set_byte(ids::CUSTOM_DISPLAY, potion as i8);
+        }
+    }
+    let flaming = spec
+        .enchants
+        .as_ref()
+        .is_some_and(|enchants| enchants.flame);
+    if let Some(enchants) = spec.enchants {
+        entity.insert(enchants);
+    }
     if spec.critical
         && let Some(mut flags) = entity.get_mut::<ActorFlags>()
     {
@@ -350,6 +373,9 @@ pub fn launch_with(
         if let Some(mut metadata) = entity.get_mut::<EntityMetadata>() {
             metadata.set_long(ids::RESERVED_0, words[0] as i64);
         }
+    }
+    if flaming {
+        super::enchanted::show_fire(world, projectile, true);
     }
     if spec.throw_sound {
         let (sin, cos) = f64::from(look.yaw).to_radians().sin_cos();
