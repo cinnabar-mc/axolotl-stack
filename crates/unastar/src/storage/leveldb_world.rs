@@ -23,7 +23,7 @@ use crate::world::block_entity::BlockEntity;
 use crate::world::chunk::DATA3D_HEIGHTMAP_LEN;
 use crate::world::chunk::pending_ticks::{self, PendingTick, PendingTicks};
 use crate::world::known_structures::{Known, KnownStructure};
-use crate::world::{Chunk, ChunkPos, known_structures};
+use crate::world::{Chunk, ChunkPos, WorldBounds, known_structures};
 use zuri_nbt::NBTTag;
 
 /// LevelDB-based world provider.
@@ -550,6 +550,31 @@ impl WorldProvider for LevelDBWorldProvider {
             })
         };
         task::spawn_blocking(move || db.read(read))
+            .await
+            .map_err(|e| StorageError::Database(format!("Join error: {e}")))?
+    }
+
+    async fn some_columns(
+        &self,
+        dim: i32,
+        bounds: WorldBounds,
+        most: usize,
+    ) -> StorageResult<Vec<ChunkPos>> {
+        let find = move |db: &DB| {
+            let read = ReadOptions::new();
+            let mut entries = db.iter(&read);
+            entries.seek_to_first();
+            let mut found = Vec::new();
+            while found.len() < most && entries.valid() {
+                let key = entries.key();
+                let chunk = key.and_then(|key| keys::chunk_of_version_key(&key, dim));
+                found.extend(chunk.filter(|pos| bounds.contains(*pos)));
+                entries.next_native();
+            }
+            Ok(found)
+        };
+        let db = self.db.clone();
+        task::spawn_blocking(move || db.read(find))
             .await
             .map_err(|e| StorageError::Database(format!("Join error: {e}")))?
     }

@@ -7,7 +7,7 @@ use uuid::Uuid;
 
 use crate::server::game::client_packets::screens::ScreenOptions;
 use crate::world::block_entity::BlockEntity;
-use crate::world::{Chunk, ChunkPos};
+use crate::world::{Chunk, ChunkPos, WorldBounds};
 
 /// Result type for storage operations.
 pub type StorageResult<T> = Result<T, StorageError>;
@@ -79,6 +79,19 @@ pub trait WorldProvider: Send + Sync + 'static {
     /// that is generated ([`people`]).
     async fn load_groundless(&self, _pos: ChunkPos, _dim: i32) -> StorageResult<Groundless> {
         Ok(Groundless::default())
+    }
+
+    /// The places of stored columns of `dim` within `bounds`, `most` of them at
+    /// the most, whichever are found first: to see how a world was made. It may
+    /// look through the whole storage, so it is for the start of a server only.
+    async fn some_columns(
+        &self,
+        dim: i32,
+        bounds: WorldBounds,
+        most: usize,
+    ) -> StorageResult<Vec<ChunkPos>> {
+        let _ = (dim, bounds, most);
+        Ok(Vec::new())
     }
 
     /// Save a chunk column to storage.

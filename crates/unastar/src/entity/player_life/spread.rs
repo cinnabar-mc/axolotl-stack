@@ -16,7 +16,8 @@
 //!
 //! Who joins for the first time stands around the spawn too. Its connection asks
 //! before `StartGame` names the place, and [`answer_first_joins`] answers once the
-//! columns are there. That BDS draws both alike is not measured.
+//! columns are there. That BDS draws both alike is not measured; in a flat world it
+//! draws no first place (`server::connect`).
 
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
