@@ -78,7 +78,7 @@ What the script does **not** send to BDS:
 | Class | Rows | What to do |
 |---|---:|---|
 | `java`: the Java-style generator | 444 (444) | Commit frames of Java Edition 1.21.11 and compare. BDS has no answer |
-| `ungiven`: items BDS gives nobody | 0 | 13 rows say so in `no_recording`. The other 525 rows of items `/give` does not know are asked in B11 |
+| `ungiven`: items BDS gives nobody | 0 | 13 rows say so in `no_recording`. The other 526 rows of items `/give` does not know are asked in B11 |
 | `ours`: limits against hostile clients, save intervals | 0 | They stand in `limits` |
 | `answered`: measured, but the text still stands | 3 (13) | Copy the value, see below |
 
@@ -151,7 +151,7 @@ Two kinds of rows need **no session**:
 ### B11. Pick every block BDS refuses to give
 
 BDS refuses 415 items to `/give` and `/replaceitem`. That does not show that nobody has them: 172 drop from their block, and nobody
-has asked what a creative player gets who picks the placed block. 525 item rows wait for it.
+has asked what a creative player gets who picks the placed block. 526 item rows wait for it.
 
 - **Set up:** one creative operator on a flat floor, an empty inventory, 3 blocks from one cell.
 - **Do:** for each block whose name, or whose name after `item.`, is in `not_given` of `item_blocks.json`: `/setblock` it (with `[]` and, for
