@@ -5,6 +5,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use bevy_ecs::prelude::Resource;
+use jolyne::valentine::types::EnumsMapDecorationType;
 use parking_lot::Mutex;
 
 use super::record::StoredMap;
@@ -26,6 +27,14 @@ pub(super) const FURTHEST: i32 = WORLD_EDGE + ((SIDE as i32) << MAX_SCALE);
 /// The colours of one column of pixels; `None` leaves a pixel as it is.
 pub type Column = [Option<u32>; SIDE];
 
+/// The place an explorer map leads to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Destination {
+    pub icon: EnumsMapDecorationType,
+    /// The block column.
+    pub block: [i32; 2],
+}
+
 /// One map.
 #[derive(Debug, Clone)]
 pub struct MapData {
@@ -38,6 +47,8 @@ pub struct MapData {
     pub locked: bool,
     /// The map this one was zoomed out or locked from.
     pub parent: Option<i64>,
+    /// What an explorer map leads to.
+    pub destination: Option<Destination>,
     /// Row by row, as they go to the client and to disk ([`pixel`]); none as
     /// long as nothing was drawn. Shared with a save that is still being
     /// written.
@@ -84,6 +95,7 @@ impl MapData {
             scale,
             locked: false,
             parent: None,
+            destination: None,
             pixels: Arc::new(pixels),
             columns: [1; SIDE],
             revision: 1,
@@ -187,6 +199,8 @@ pub struct Maps {
     /// Ids whose record could not be read. Nothing is drawn or saved under
     /// them, so the record stays as it is.
     unreadable: HashSet<i64>,
+    /// Explorer maps whose destination is being looked for.
+    pub(super) sought: HashSet<i64>,
     written: Written,
 }
 

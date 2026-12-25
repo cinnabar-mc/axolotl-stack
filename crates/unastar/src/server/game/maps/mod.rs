@@ -7,6 +7,7 @@
 //! - [`requested`]: a client that lacks a map it shows asks for it.
 //! - [`items`]: the map items and the work of the cartography table.
 //! - [`frames`]: the item frames that show maps.
+//! - [`explorer`]: maps to a structure.
 //! - [`data`], [`record`]: the maps of the world and how they are saved.
 //!
 //! The server draws every pixel. `MapInfoRequest` carries pixels of the client
@@ -20,6 +21,7 @@
 
 pub mod data;
 mod draw;
+mod explorer;
 mod frames;
 pub mod items;
 mod record;
@@ -35,6 +37,7 @@ use glam::{DVec3, IVec3};
 use jolyne::valentine::MapInfoRequestPacket;
 
 pub use data::{Maps, UnsavedMaps};
+pub(crate) use explorer::explorer_map;
 
 use crate::ecs::resources::TickCounter;
 use crate::entity::components::{
@@ -153,20 +156,24 @@ fn carried(world: &World, player: Entity) -> impl Iterator<Item = Shown> + '_ {
         .filter_map(shown)
 }
 
-/// Whether `player` sees map `id`, and whether an item it sees it on shows
-/// players.
-fn sight(world: &World, player: Entity, id: i64) -> Option<bool> {
+/// Map `id` as `player` sees it on an item: with players when one of the items
+/// shows them.
+fn sight(world: &World, player: Entity, id: i64) -> Option<Shown> {
     let framed = world
         .get_resource::<FramedMaps>()
-        .and_then(|frames| frames.seen_by(world, player, id));
-    let own = carried(world, player)
+        .and_then(|frames| frames.seen_by(world, player, id))
+        .map(|players| Shown {
+            id,
+            players,
+            leads_to: None,
+        });
+    carried(world, player)
         .filter(|map| map.id == id)
-        .map(|map| map.players)
-        .reduce(|one, other| one || other);
-    match (framed, own) {
-        (None, None) => None,
-        (framed, own) => Some(framed == Some(true) || own == Some(true)),
-    }
+        .chain(framed)
+        .reduce(|one, other| Shown {
+            players: one.players || other.players,
+            ..one
+        })
 }
 
 /// A client asks for a map it has an item of but no pixels. The pixels it
@@ -177,26 +184,36 @@ pub(crate) fn requested(world: &mut World, player: Entity, packet: &MapInfoReque
         return;
     }
     let id = packet.map_unique_id.actor_unique_id;
-    let Some(players) = sight(world, player, id) else {
+    let Some(map) = sight(world, player, id) else {
         return;
     };
     let Some(at) = world.get::<Position>(player).map(|position| position.0) else {
         return;
     };
-    if !ensure(world, id, at) {
+    if !ensure(world, player, map, at) {
         return;
     }
     if let Some(mut views) = views_of(world, player) {
-        views.ask(id, players, tick);
+        views.ask(id, map.players, tick);
     }
 }
 
-/// Whether there is a map `id`. An item can name one that was never drawn
-/// (`/give`): it is started around whoever sees it first.
-fn ensure(world: &mut World, id: i64, at: DVec3) -> bool {
+/// Whether there is the map an item shows, or will be soon. An item can name one
+/// that was never drawn (loot, `/give`): it is started around `player`, at `at`,
+/// who sees it first, and an explorer map where it leads.
+fn ensure(world: &mut World, player: Entity, map: Shown, at: DVec3) -> bool {
+    let Shown { id, leads_to, .. } = map;
     let maps = world.get_resource_or_init::<Maps>();
+    if maps.sought.contains(&id) {
+        return true;
+    }
     if !maps.is_free(id) {
         return maps.get(id).is_some();
+    }
+    if let Some(destination) = leads_to
+        && crate::world::search::makes(world, destination)
+    {
+        return explorer::seek(world, player, id, destination, at);
     }
     let map = around(world, at);
     world.resource_mut::<Maps>().insert(id, map);
@@ -242,7 +259,7 @@ pub(crate) fn tick(
         })
         .collect();
     holders.retain(|holder| {
-        ensure(world, holder.map.id, holder.at)
+        ensure(world, holder.player, holder.map, holder.at)
             && views_of(world, holder.player).is_some_and(|mut views| {
                 views.see(holder.map.id, holder.map.players, tick);
                 views.views.contains_key(&holder.map.id)
@@ -278,11 +295,12 @@ fn draw(world: &mut World, holders: &[Holder]) {
             continue;
         };
         let columns = {
+            // An explorer map may still be on its way.
             let (Some(mut terrain), Some(map)) = (
                 Terrain::of(world),
                 world.get_resource::<Maps>().and_then(|maps| maps.get(id)),
             ) else {
-                return;
+                continue;
             };
             if map.locked || map.dimension != terrain.dimension() {
                 continue;
@@ -358,6 +376,13 @@ fn mark(world: &mut World, viewers: &mut QueryState<Viewers>, holders: &[Holder]
         return;
     };
     let mut marks: HashMap<i64, Vec<Marker>> = HashMap::new();
+    for id in &wanted {
+        if let Some(map) = maps.get(*id)
+            && let Some(destination) = &map.destination
+        {
+            marks.insert(*id, vec![Marker::destination(map, destination)]);
+        }
+    }
     for holder in holders.iter().filter(|holder| holder.map.players) {
         let id = holder.map.id;
         let Some(map) = maps

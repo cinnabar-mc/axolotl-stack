@@ -787,10 +787,10 @@ fn luck_weighs_entries_by_their_quality() {
     assert_eq!(treasure(3.0), 4000);
 }
 
-/// A refused map leaves the rest of its pool's rolls alone, and the table says
-/// what it refuses, however deep.
+/// A map says where it leads and keeps its other functions, and a table says what
+/// it refuses, however deep.
 #[test]
-fn a_refused_map_gives_nothing_and_is_listed() {
+fn a_map_names_its_destination_and_unknown_functions_are_listed() {
     let map = json!({"type": "item", "name": "minecraft:map", "functions": [
         {"function": "exploration_map", "destination": "mansion"},
         {"function": "set_count", "count": 3}
@@ -817,12 +817,12 @@ fn a_refused_map_gives_nothing_and_is_listed() {
         },
     )
     .unwrap();
-    assert_eq!(drops.len(), 1);
-    assert_eq!(drops[0].item_id, "minecraft:stick");
-    assert_eq!(
-        Vec::from_iter(table.refused()),
-        ["exploration_map", "made_up"]
-    );
+    assert_eq!(drops.len(), 2);
+    assert_eq!(drops[0].explorer_map.as_deref(), Some("mansion"));
+    assert_eq!(drops[0].count, 3);
+    assert_eq!(drops[1].item_id, "minecraft:stick");
+    assert_eq!(drops[1].explorer_map, None);
+    assert_eq!(Vec::from_iter(table.refused()), ["made_up"]);
 }
 
 #[test]

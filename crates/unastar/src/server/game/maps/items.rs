@@ -5,6 +5,7 @@
 //! bds-cartography.jsonl`), and `/give` only a `map_uuid`
 //! (`command/exec/testdata/bds-give.json`).
 
+use unastar_data::structure_names;
 use zuri_nbt::{NBTTag, tag};
 
 use super::data::{MAX_SCALE, MapData, Maps};
@@ -35,7 +36,10 @@ pub struct MapItems {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Shown {
     pub id: i64,
+    /// Whether it marks where players are.
     pub players: bool,
+    /// The structure an explorer map leads to, by its data value.
+    pub leads_to: Option<&'static str>,
 }
 
 /// What `stack` shows, if it is a filled map with an id.
@@ -47,9 +51,12 @@ pub fn shown(stack: &ItemStack) -> Option<Shown> {
     let Some(NBTTag::Long(id)) = tag.0.get(MAP_ID) else {
         return None;
     };
+    let marked = matches!(tag.0.get(SHOWS_PLAYERS), Some(NBTTag::Byte(on)) if on.0 != 0);
+    let leads_to = structure_names::destination(stack.damage);
     Some(Shown {
         id: id.0,
-        players: matches!(tag.0.get(SHOWS_PLAYERS), Some(NBTTag::Byte(on)) if on.0 != 0),
+        players: marked || leads_to.is_some(),
+        leads_to,
     })
 }
 
@@ -131,14 +138,17 @@ impl MapItems {
     /// - a compass: the same map, showing its players.
     ///
     /// `None` for anything else, for a map that is not there, a locked one
-    /// (which can only be copied) and one that is furthest out already.
+    /// (which can only be copied), and an explorer map or one that is furthest
+    /// out already with paper.
     pub fn worked(
         &self,
         map: &ItemStack,
         material: &ItemStack,
         maps: &Maps,
     ) -> Option<(ItemStack, Option<NewMap>)> {
-        let Shown { id: from, players } = shown(map)?;
+        let Shown {
+            id: from, players, ..
+        } = shown(map)?;
         let data = maps.get(from)?;
         let one = map.clone().with_count(1);
         if self.is_empty_map(material) {
@@ -151,14 +161,15 @@ impl MapItems {
             return (!players).then(|| (showing_players(&one), None));
         }
         let id = maps.free_id();
-        let new = if is(material, &self.paper) && data.scale < MAX_SCALE {
-            NewMap::ZoomedOut { from, id }
-        } else if is(material, &self.pane) {
-            NewMap::Locked { from, id }
-        } else {
-            return None;
-        };
-        Some((with_map(&one, id), Some(new)))
+        let made = with_map(&one, id);
+        if is(material, &self.pane) {
+            let locked = made.with_damage(structure_names::LOCKED_MAP_DATA);
+            return Some((locked, Some(NewMap::Locked { from, id })));
+        }
+        // An explorer map keeps its place.
+        let can_grow = data.scale < MAX_SCALE && data.destination.is_none();
+        (is(material, &self.paper) && can_grow)
+            .then_some((made, Some(NewMap::ZoomedOut { from, id })))
     }
 }
 
@@ -169,4 +180,10 @@ fn is(stack: &ItemStack, item: &ItemType) -> bool {
 /// `map` as the item that shows where players are.
 fn showing_players(map: &ItemStack) -> ItemStack {
     with(map, SHOWS_PLAYERS, byte(1)).with_damage(LOCATOR)
+}
+
+/// `filled`, a fresh filled map, as the explorer map with data value `data` and
+/// the id its map will have.
+pub fn explorer(filled: &ItemStack, data: i16, id: i64) -> ItemStack {
+    with(&with_map(filled, id), SHOWS_PLAYERS, byte(1)).with_damage(data)
 }

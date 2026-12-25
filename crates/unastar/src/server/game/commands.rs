@@ -15,7 +15,7 @@ use std::sync::mpsc::{Receiver, Sender};
 use tracing::{debug, error, info, trace, warn};
 
 use super::packet_queues::{ChatAction, ChatEvents, ChatPacketQueue};
-use crate::command::{CommandSource, execute};
+use crate::command::{Asker, CommandSource, execute};
 use crate::ecs::events::ServerEvent;
 use crate::entity::components::{PlayerName, PlayerSession, PlayerUuid};
 use jolyne::valentine::types::{
@@ -161,22 +161,43 @@ pub fn run_commands(world: &mut World) {
         .map(ConsoleCommands::drain)
         .unwrap_or_default();
     for line in lines {
+        world.insert_resource(Asker::Console);
         let output = execute(world, CommandSource::server(), &line);
+        world.remove_resource::<Asker>();
         print_console_notes(world);
-        // Like BDS: one log record per answer, its messages one per line,
-        // logged as an error when the command failed.
-        if output.messages.is_empty() {
-            continue;
-        }
-        let text = output.to_text().join("\n");
-        if output.is_success() {
-            info!(target: "console", "{text}");
-        } else {
-            error!(target: "console", "{text}");
-        }
+        answer_console(&output);
     }
     // `/schedule`d functions whose time came or whose area loaded.
     crate::command::exec::run_scheduled_functions(world);
+}
+
+/// Prints the answer to a console line. Like BDS: one log record per answer,
+/// its messages one per line, logged as an error when the command failed.
+pub(crate) fn answer_console(output: &crate::command::CommandOutput) {
+    if output.messages.is_empty() {
+        return;
+    }
+    let text = output.to_text().join("\n");
+    if output.is_success() {
+        info!(target: "console", "{text}");
+    } else {
+        error!(target: "console", "{text}");
+    }
+}
+
+/// Sends `player` the answer to the command it asked for with `origin`.
+pub(crate) fn answer_player(
+    world: &World,
+    player: Entity,
+    output: &crate::command::CommandOutput,
+    origin: jolyne::valentine::types::CommandOriginDatajson,
+) {
+    let Some(packet) = player_answer(world, output, origin) else {
+        return;
+    };
+    if let Some(session) = world.get::<PlayerSession>(player) {
+        let _ = session.send(McpePacket::from(packet));
+    }
 }
 
 /// Runs one player request and answers it with a `CommandOutputPacket`. What
@@ -190,16 +211,17 @@ fn run_player_request(world: &mut World, entity: Entity, request: CommandRequest
         return;
     }
     debug!(command = %request.command, "Command");
-    let Some(output) = crate::command::run_as_player(world, entity, &request.command) else {
+    world.insert_resource(Asker::Player {
+        player: entity,
+        origin: request.origin.clone(),
+    });
+    let output = crate::command::run_as_player(world, entity, &request.command);
+    world.remove_resource::<Asker>();
+    let Some(output) = output else {
         return;
     };
     print_console_notes(world);
-    let Some(packet) = player_answer(world, &output, request.origin) else {
-        return;
-    };
-    if let Some(session) = world.get::<PlayerSession>(entity) {
-        let _ = session.send(McpePacket::from(packet));
-    }
+    answer_player(world, entity, &output, request.origin);
 }
 
 /// The `CommandOutput` a player gets for its command, if any. BDS answers

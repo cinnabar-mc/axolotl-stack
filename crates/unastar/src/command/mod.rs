@@ -91,22 +91,58 @@ pub fn run_as_player(world: &mut World, player: Entity, line: &str) -> Option<Co
     let source = CommandSource::player(world, player)?;
     let name = source.name.clone();
     let output = execute(world, source, line);
-    if output.is_success() {
-        let mut operators = world.query_filtered::<
-            (Entity, &crate::entity::components::PlayerSession),
-            (With<Operator>, Without<exec::Kicked>),
-        >();
-        for (operator, session) in operators.iter(world) {
-            if operator == player {
-                continue;
-            }
-            for message in output.messages.iter().filter(|m| m.success) {
-                let _ =
-                    session.send(output::admin_text(&name, &message.key, &message.params).into());
-            }
+    tell_operators(world, player, &name, &output);
+    Some(output)
+}
+
+/// Tells the other operators what a command of `player`, called `name`, did
+/// ([`run_as_player`]).
+fn tell_operators(world: &mut World, player: Entity, name: &str, output: &CommandOutput) {
+    if !output.is_success() {
+        return;
+    }
+    let mut operators = world.query_filtered::<
+        (Entity, &crate::entity::components::PlayerSession),
+        (With<Operator>, Without<exec::Kicked>),
+    >();
+    for (operator, session) in operators.iter(world) {
+        if operator == player {
+            continue;
+        }
+        for message in output.messages.iter().filter(|m| m.success) {
+            let _ = session.send(output::admin_text(name, &message.key, &message.params).into());
         }
     }
-    Some(output)
+}
+
+/// Who waits for the answer of the command that runs. A command whose work goes
+/// on beside the ticks answers with nothing at first, takes this and gives it
+/// its answer later ([`answer_late`]). Nobody waits for the commands of a
+/// function.
+#[derive(Resource, Debug, Clone)]
+pub enum Asker {
+    Player {
+        player: Entity,
+        origin: jolyne::valentine::types::CommandOriginDatajson,
+    },
+    Console,
+}
+
+/// Give `asker` the answer of a command that ran in an earlier tick.
+pub fn answer_late(world: &mut World, asker: Asker, output: &CommandOutput) {
+    match asker {
+        Asker::Player { player, origin } => {
+            let Some(source) = CommandSource::player(world, player) else {
+                return;
+            };
+            if world.get::<exec::Kicked>(player).is_some() {
+                return;
+            }
+            tell_operators(world, player, &source.name, output);
+            crate::server::game::commands::answer_player(world, player, output, origin);
+        }
+        Asker::Console => crate::server::game::commands::answer_console(output),
+    }
 }
 
 fn dispatch(

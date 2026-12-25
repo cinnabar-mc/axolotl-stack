@@ -17,15 +17,19 @@
 //!   blocks away (the horizontal distance, 45.25, cut); any other biome
 //!   answers `commands.locate.biome.fail [biome]`.
 //!
+//! In generated terrain `locate` searches beside the ticks
+//! ([`crate::world::search`]) and answers when it is done, one search per
+//! player. It names the nearest start of a structure and the first place with
+//! the biome in rings of 32 blocks; what BDS does past its first candidate, and
+//! which corner of a structure it names, is not measured.
+//!
 //! unastar does not place jigsaw structures, features or feature rules on
-//! command, does not search for structures in generated terrain, and does
-//! not search biomes in generated terrain (BDS's search order past its first
-//! candidate is not measured); those answer the not-implemented failure.
+//! command; those answer the not-implemented failure.
 
 use crate::command::prelude::*;
-use crate::server::game::ServerConfigResource;
-use crate::world::WorldGenerator;
-use crate::world::generator::FlatGenerator;
+use crate::command::{Asker, Dimension, answer_late};
+use crate::world::ecs::ChunkManager;
+use crate::world::search::{self, Reach, Survey};
 
 overloads! {
     pub enum PlaceArgs for "place" {
@@ -57,14 +61,14 @@ overloads! {
     }
 }
 
+fn with_namespace(name: &str) -> String {
+    unastar_data::item_identity::qualify(name).into_owned()
+}
+
 /// Whether `name` is one of the captured soft enum's values, with or
 /// without the `minecraft:` namespace.
 fn soft_enum_has(soft_enum: &str, name: &str) -> bool {
-    let full = if name.contains(':') {
-        name.to_owned()
-    } else {
-        format!("minecraft:{name}")
-    };
+    let full = with_namespace(name);
     unastar_data::commands::vanilla()
         .soft_enums
         .iter()
@@ -92,55 +96,102 @@ overloads! {
     }
 }
 
-/// Measured: where `locate biome` looks first, from the source's block.
-const FIRST_BIOME_CANDIDATE: IVec3 = IVec3::new(-32, 0, -32);
+/// The answer while a player's last search has not ended (literal, not a key).
+const BUSY: &str = "Wait for the last search to end";
 
 pub fn run_locate(ctx: &mut CommandContext<'_>, args: LocateArgs) -> CommandResult {
-    let generator = ctx
-        .world
-        .get_resource::<ServerConfigResource>()
-        .map(|config| config.0.world.generator);
-    let structureless = matches!(
-        generator,
-        Some(WorldGenerator::SuperFlat | WorldGenerator::VoidSpawnPlatform { .. })
-    );
+    let source = ctx.source.position.floor().as_ivec3();
+    let from = (source.x, source.z);
+    // Only the dimension the world runs has anything in it.
+    let nothing = ctx.source.dimension != Dimension::Overworld;
     match args {
-        LocateArgs::Biome { biome, .. } if generator == Some(WorldGenerator::SuperFlat) => {
-            locate_flat_biome(ctx, &biome)
+        LocateArgs::Structure {
+            structure,
+            use_new_chunks_only,
+            ..
+        } => {
+            let name = with_namespace(&structure);
+            if nothing || !search::makes(ctx.world, &name) {
+                return Err(structure_answer(&name, from, None));
+            }
+            let reach = match use_new_chunks_only {
+                Some(true) => Reach::Unexplored,
+                _ => Reach::Everywhere,
+            };
+            answer_after(ctx, reach, move |survey| {
+                structure_answer(&name, from, survey.structure(&name, from, reach))
+            })
         }
-        LocateArgs::Structure { structure, .. }
-            if structureless && soft_enum_has("StructureFeature", &structure) =>
-        {
-            failure!("commands.locate.structure.fail.nostructurefound")
+        LocateArgs::Biome { biome, .. } => {
+            let name = with_namespace(&biome);
+            let wanted = unastar_data::biomes::get(&name).filter(|_| !nothing);
+            let Some(id) = wanted.map(|biome| biome.id) else {
+                return Err(biome_answer(&name, from, None));
+            };
+            answer_after(ctx, Reach::Everywhere, move |survey| {
+                biome_answer(&name, from, survey.biome(id, from))
+            })
         }
-        _ => Err(CommandOutput::not_implemented("locate")),
     }
 }
 
-/// `locate biome` in the flat world, where every column is
-/// [`FlatGenerator::BIOME`]: its first candidate holds it.
-fn locate_flat_biome(ctx: &mut CommandContext<'_>, biome: &str) -> CommandResult {
-    let wanted = unastar_data::biomes::vanilla()
-        .iter()
-        .find(|b| b.identifier == biome)
-        .map(|b| b.id);
-    if wanted != Some(FlatGenerator::BIOME) {
-        return failure!("commands.locate.biome.fail", biome);
+/// Answer with what `work` finds: at once in a world that is searched at once,
+/// else when the search is done.
+fn answer_after(
+    ctx: &mut CommandContext<'_>,
+    reach: Reach,
+    work: impl FnOnce(&Survey) -> CommandOutput + Send + 'static,
+) -> CommandResult {
+    let asker = ctx.world.get_resource::<Asker>().cloned();
+    let later = ctx
+        .world
+        .get_resource::<ChunkManager>()
+        .is_some_and(ChunkManager::has_generation_pool);
+    if later && asker.is_none() {
+        // Nobody would hear the answer.
+        return Ok(CommandOutput::default());
     }
-    let source = ctx.source.position.floor().as_ivec3();
-    let found = IVec3::new(
-        source.x + FIRST_BIOME_CANDIDATE.x,
-        FlatGenerator::SURFACE_Y,
-        source.z + FIRST_BIOME_CANDIDATE.z,
-    );
-    let distance = f64::from(FIRST_BIOME_CANDIDATE.x).hypot(f64::from(FIRST_BIOME_CANDIDATE.z));
-    success!(
+    let tell = move |world: &mut World, output: CommandOutput| {
+        if let Some(asker) = asker {
+            answer_late(world, asker, &output);
+        }
+    };
+    match search::run(ctx.world, ctx.source.authority, reach, work, tell) {
+        Ok(Some((output, _))) => Ok(output),
+        Ok(None) => Ok(CommandOutput::default()),
+        Err(search::Busy) => failure!(BUSY),
+    }
+}
+
+/// The blocks between two columns, cut.
+fn distance(from: (i32, i32), to: (i32, i32)) -> i32 {
+    (f64::from(to.0) - f64::from(from.0)).hypot(f64::from(to.1) - f64::from(from.1)) as i32
+}
+
+fn structure_answer(name: &str, from: (i32, i32), found: Option<(i32, i32)>) -> CommandOutput {
+    let Some((x, z)) = found else {
+        return CommandOutput::failure("commands.locate.structure.fail.nostructurefound", vec![]);
+    };
+    let params = [x, z, distance(from, (x, z))].map(|value| value.to_string());
+    CommandOutput::success(
+        "commands.locate.structure.success",
+        std::iter::once(name.to_owned()).chain(params).collect(),
+    )
+}
+
+fn biome_answer(
+    name: &str,
+    from: (i32, i32),
+    found: Option<crate::world::generator::locate::Place>,
+) -> CommandOutput {
+    let Some(place) = found else {
+        return CommandOutput::failure("commands.locate.biome.fail", vec![name.to_owned()]);
+    };
+    let away = distance(from, (place.x, place.z));
+    let params = [place.x, place.y, place.z, away].map(|value| value.to_string());
+    CommandOutput::success(
         "commands.locate.biome.success",
-        biome,
-        found.x,
-        found.y,
-        found.z,
-        distance as i32
+        std::iter::once(name.to_owned()).chain(params).collect(),
     )
 }
 
@@ -181,19 +232,13 @@ mod tests {
 
     /// Every `locate biome minecraft:plains` of the probe, from where its
     /// `/tp` (or `/execute positioned`) put the source: the same column and
-    /// distance, at unastar's flat surface (BDS's flat world is lower).
+    /// distance, at the surface of the world that is searched (BDS's flat world
+    /// is lower).
     #[test]
     fn locate_biome_finds_the_flat_worlds_plains_where_bds_does() {
         use crate::command::exec::probe::player_steps;
-        use crate::world::generator::FlatGenerator;
+        use crate::world::generator::VoidGenerator;
         let mut probe = Probe::new();
-        probe
-            .h
-            .world()
-            .resource_mut::<crate::server::game::ServerConfigResource>()
-            .0
-            .world
-            .generator = crate::world::WorldGenerator::SuperFlat;
         let player = probe.player();
         let desert = "/locate biome minecraft:desert";
         assert_eq!(
@@ -205,7 +250,7 @@ mod tests {
             if line.starts_with("/tp @s ") {
                 assert!(probe.h.run(player, &line).is_success(), "{line}");
             } else if line.contains("locate biome minecraft:plains") {
-                bds[0].params[2] = FlatGenerator::SURFACE_Y.to_string();
+                bds[0].params[2] = VoidGenerator::SURFACE_Y.to_string();
                 assert_eq!(probe.h.run(player, &line).messages, bds, "{line}");
                 compared += 1;
             }

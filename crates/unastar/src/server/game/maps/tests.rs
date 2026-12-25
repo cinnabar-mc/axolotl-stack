@@ -356,6 +356,10 @@ fn a_given_map_starts_around_the_first_who_holds_it() {
     let map = h.world().resource::<Maps>().get(-9).expect("started");
     assert_eq!((map.center, map.scale), ([0, 0], 0));
     let held = shown(&slot(&mut h, 0));
-    let players = false;
-    assert_eq!(held, Some(Shown { id: -9, players }));
+    let plain = Shown {
+        id: -9,
+        players: false,
+        leads_to: None,
+    };
+    assert_eq!(held, Some(plain));
 }
