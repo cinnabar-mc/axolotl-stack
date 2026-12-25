@@ -25,6 +25,7 @@ use crate::world::chunk::{Chunk, blocks};
 use crate::world::ecs::manager::chunk_entity_components;
 use crate::world::ecs::{ChunkData, ChunkManager, ChunkPosition, ChunkStateFlags};
 use crate::world::rules::{Difficulty, WorldTime};
+use crate::world::{ChunkPos, WorldGenerator};
 
 mod biomes;
 mod end;
@@ -61,6 +62,8 @@ struct Terrain {
     generated: bool,
     /// The one dimension of the server.
     dimension: Dimension,
+    /// The chunks are those of this generator, with the player on their floor.
+    flat: Option<WorldGenerator>,
 }
 
 impl Terrain {
@@ -73,6 +76,7 @@ impl Terrain {
             roof: false,
             generated: false,
             dimension: Dimension::Overworld,
+            flat: None,
         }
     }
 }
@@ -112,7 +116,12 @@ fn build_server_with(
             Player,
             Position(DVec3::new(
                 8.5,
-                f64::from(GROUND_Y + 1) + crate::entity::PLAYER_EYE_HEIGHT,
+                f64::from(
+                    terrain
+                        .flat
+                        .and_then(|flat| flat.flat_surface())
+                        .unwrap_or(i32::from(GROUND_Y) + 1),
+                ) + crate::entity::PLAYER_EYE_HEIGHT,
                 8.5,
             )),
             Rotation::default(),
@@ -133,7 +142,10 @@ fn build_server_with(
                 terrain.biome_stripes[x.rem_euclid(len) as usize]
             };
             chunk.set_biome(biome);
-            for lx in 0..16 {
+            if let Some(flat) = terrain.flat {
+                chunk = flat.build().generate_proto(ChunkPos::new(x, z)).chunk;
+            }
+            for lx in (0..16).filter(|_| terrain.flat.is_none()) {
                 for lz in 0..16 {
                     chunk.set_block(lx, GROUND_Y - 1, lz, *blocks::STONE);
                     chunk.set_block(lx, GROUND_Y, lz, terrain.ground);
@@ -564,6 +576,58 @@ fn world_generation_places_herds_in_fresh_animal_chunks() {
     let (mut loaded, mut rx) = build_server(&Terrain::plains(4), 3);
     tick(&mut loaded, &mut rx, 2);
     assert!(mobs(&mut loaded).len() < placed.len());
+}
+
+/// A flat world gets its herds as the plains it is, on its floor: at -60, or at
+/// 4 when it is an old one.
+#[test]
+fn herds_come_to_the_floor_of_a_flat_world() {
+    for (flat, floor) in [
+        (WorldGenerator::SuperFlat, -60.0),
+        (WorldGenerator::RaisedFlat, 4.0),
+    ] {
+        let terrain = Terrain {
+            generated: true,
+            flat: Some(flat),
+            ..Terrain::plains(6)
+        };
+        let (mut server, mut rx) = build_server(&terrain, 3);
+        tick(&mut server, &mut rx, 2);
+        let placed = mobs(&mut server);
+        assert!(!placed.is_empty(), "{flat:?}: no herd");
+        for (_, name, at, _) in placed {
+            assert!(
+                (floor..floor + 1.0).contains(&at.y),
+                "{flat:?}: {name} at {at}"
+            );
+        }
+    }
+}
+
+/// A flat world lies below y 40, so slimes come to its slime chunks at night and
+/// to no other chunk, as recorded on the floor of BDS's.
+#[test]
+fn slimes_come_to_the_slime_chunks_of_a_flat_world() {
+    use super::slime_chunk::is_slime_chunk;
+    let terrain = Terrain {
+        flat: Some(WorldGenerator::SuperFlat),
+        ..Terrain::plains(6)
+    };
+    let (mut server, mut rx) = monster_server_seeded(&terrain, MIDNIGHT, Difficulty::Normal, 3);
+    assert!(draw_only(&mut server, "minecraft:slime") > 0);
+    for _ in 0..4000 {
+        tick(&mut server, &mut rx, 1);
+        let slimes = mobs(&mut server);
+        for (_, name, at, _) in &slimes {
+            assert_eq!(name, "minecraft:slime");
+            let block = at.floor().as_ivec3();
+            assert!(is_slime_chunk(block.x >> 4, block.z >> 4), "{at}");
+        }
+        if !slimes.is_empty() {
+            return;
+        }
+    }
+    panic!("no slime in 4000 ticks");
 }
 
 /// A ticking area ticks chunks no player is near, where no mob can spawn:

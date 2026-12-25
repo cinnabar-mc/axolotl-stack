@@ -396,8 +396,12 @@ Bedrock-style ones in a build that has them; one from before the record keeps th
 | `kind` | Terrain | Spawn without a configured location |
 |---|---|---|
 | `java` (default, `seed = 12345`) | Java Edition 1.21.11-style: noise router, aquifers, ore veins, 3D biomes, surface rules, cave and canyon carvers | Java's world-spawn search (climate target, 11x11 chunk spiral, first standable column), computed once per server process |
-| `super_flat` | bedrock, two dirt, grass | template spawn |
+| `super_flat` | BDS's flat world: bedrock at y -64, two dirt, grass at -61, plains, nothing built | on the ground at 0, -60, 0 |
 | `void_spawn_platform` | stone platform of `platform_radius_chunks` | template spawn |
+
+A flat world from when unastar had its bedrock at y 0 goes on at that height: the world's record of its
+generators has it as version 1 of the flat one (`world/made_by.rs`). A flat Nether or End has its bedrock
+at 0, their lowest block.
 
 The default spawn rule keeps returning players at their saved position and otherwise
 uses the generator's spawn; set `location` (with `always_at_location = true`) to pin it.

@@ -10,11 +10,12 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use bevy_ecs::prelude::*;
-use glam::DVec3;
+use glam::{DVec3, IVec3};
 use jolyne::valentine::actor_flags;
 use serde::Deserialize;
 
-use super::leads::{LEAD, NAME_TAG, adult, empty_hand, hold, holder, interact};
+use super::facets::block;
+use super::leads::{LEAD, NAME_TAG, adult, empty_hand, hit, hold, holder, interact};
 use crate::entity::PLAYER_EYE_HEIGHT;
 use crate::entity::components::{
     GameMode, Health, MainInventory, PlayerState, PlayerUuid, Position, Tags, Velocity,
@@ -25,14 +26,17 @@ use crate::entity::mob::ai::MobBrain;
 use crate::entity::mob::components::color::{ActorColor, color_of, set_color};
 use crate::entity::mob::components::tame::TameableConfig;
 use crate::entity::mob::components::{TransformationConfig, TransformationDue};
-use crate::entity::mob::interaction::interact::within_reach;
 use crate::entity::mob::interaction::naming::{CustomName, set_custom_name};
 use crate::entity::mob::leash;
 use crate::entity::mob::life::pets;
+use crate::entity::mob::state::{InLove, LastHurt};
 use crate::entity::mob::{MobKind, SpawnCause, spawn_mob};
+use crate::entity::riding::mount_of;
 use crate::item::enchant::with_custom_name;
+use crate::server::game::blocks::set_block;
 use crate::server::game::capture_replay::{FEET, Replay};
 use crate::server::game::world_stack;
+use crate::world::chunk::blocks::AIR;
 
 /// `<what>: <mob> …` of every difference that waits for its lane; see
 /// `docs/research/differences-found.md`.
@@ -275,14 +279,15 @@ fn spawn_eggs_on_a_mob_bring_what_they_bring_on_bds() {
     settle(found, "egg:");
 }
 
-/// How far a player's eye may be from what it clicks, in survival and
-/// creative (`interact`, `nameable`, `spawn_egg_interaction`, `mobs.leads`):
-/// walls do not count.
+/// How far a player's eye may be from what it clicks or hits, in survival and
+/// creative, in the open and behind glass and stone: each row is the click or
+/// the blow itself, and what came of it.
 #[test]
 fn clicks_reach_as_far_as_on_bds() {
     let mut h = Replay::new();
     let player = h.player;
     let mut found = Vec::new();
+    let mut compared = 0;
     for (name, bds) in hands().reach {
         let parts: Vec<&str> = name.split(", ").collect();
         let by_place = parts.contains(&"its place");
@@ -316,15 +321,88 @@ fn clicks_reach_as_far_as_on_bds() {
             &format!("minecraft:{kind}"),
             FEET + DVec3::Z * level,
         );
+        let wall = parts
+            .iter()
+            .find_map(|part| part.strip_prefix("behind "))
+            .map(|name| block(&format!("minecraft:{name}")));
         let world = h.world();
         world.entity_mut(player).insert(mode);
-        let ours = within_reach(world, player, mob);
+        // A ride moved it.
+        world.get_mut::<Position>(player).expect("a player").0 =
+            FEET + DVec3::Y * PLAYER_EYE_HEIGHT;
+        if kind == "sheep" {
+            set_color(&mut world.entity_mut(mob), ActorColor(0));
+        }
+        let cells = (-1..=1).flat_map(|x| (-60..=-57).map(move |y| IVec3::new(x, y, 2)));
+        for cell in cells.clone().filter(|_| wall.is_some()) {
+            set_block(world, cell, wall.expect("a wall"), false);
+        }
+        let ours = use_reaches(&mut h, parts[0], mob);
+        let world = h.world();
+        for cell in cells.filter(|_| wall.is_some()) {
+            set_block(world, cell, *AIR, false);
+        }
+        compared += 1;
         if ours != bds {
             found.push(format!("reach: {name} {ours}, BDS {bds}"));
         }
         world.despawn(mob);
+        h.tick();
     }
+    assert!(compared > 300, "{compared} clicks");
     settle(found, "reach:");
+}
+
+/// Whether `mob` shows what the click or the blow `what` does to it.
+fn use_reaches(h: &mut Replay, what: &str, mob: Entity) -> bool {
+    let player = h.player;
+    let (tool, _) = what.split_once(" for a ").unwrap_or_else(|| {
+        what.split_once(" on a ")
+            .unwrap_or_else(|| what.split_once(" at a ").expect("a use of something"))
+    });
+    match tool {
+        "a blow" | "a hand" => empty_hand(h),
+        "a name tag" => {
+            let tag = world_stack(h.world(), NAME_TAG, 1).expect("a name tag");
+            h.put(0, with_custom_name(&tag, Some("Reach")));
+            h.select(0);
+        }
+        "a lead" => hold(h, LEAD, 1),
+        "a bucket" => hold(h, "minecraft:bucket", 1),
+        "dye" => hold(h, "minecraft:blue_dye", 1),
+        "shears" => hold(h, "minecraft:shears", 1),
+        "wheat" => hold(h, "minecraft:wheat", 1),
+        other => panic!("{other}"),
+    }
+    if tool == "a blow" {
+        hit(h, mob);
+    } else {
+        interact(h, mob);
+    }
+    let world = h.world();
+    match tool {
+        "a blow" => world
+            .get::<LastHurt>(mob)
+            .is_some_and(|hurt| hurt.by_player),
+        "a hand" => mount_of(world, player) == Some(mob),
+        "a name tag" => world
+            .get::<CustomName>(mob)
+            .is_some_and(|name| name.0 == "Reach"),
+        "a lead" => holder(h, mob) == Some(player),
+        "a bucket" => world
+            .get::<MainInventory>(player)
+            .expect("an inventory")
+            .0
+            .item(0)
+            .is_some_and(|stack| stack.item_id() == "minecraft:milk_bucket"),
+        "dye" => color_of(world, mob) == Some(11),
+        "shears" => world
+            .get::<ActorFlags>(mob)
+            .expect("flags")
+            .get(actor_flags::SHEARED)
+            .expect("a known flag"),
+        _ => world.get::<InLove>(mob).is_some(),
+    }
 }
 
 /// A named, tagged mob that turns into another keeps its name and loses its

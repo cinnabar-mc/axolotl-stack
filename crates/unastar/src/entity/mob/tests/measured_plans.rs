@@ -200,11 +200,13 @@ fn a_piglin_looks_at_an_ingot_as_long_as_on_bds() {
     assert_eq!(bds.ticks.keys().copied().collect::<Vec<_>>(), [given]);
 }
 
+type Stomped = (Option<i64>, Vec<String>);
+
 #[derive(Deserialize)]
 struct Clutches {
     /// `{mob: [[ticks from its coming within 1.2 blocks to the end of the
     /// eggs, how many there were before]]}`.
-    eggs: BTreeMap<String, Vec<(Option<i64>, Vec<String>)>>,
+    eggs: BTreeMap<String, Vec<Stomped>>,
     blows: BTreeMap<String, Blow>,
 }
 

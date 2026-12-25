@@ -47,6 +47,7 @@ use jolyne::valentine::types::EnumsActorEvent;
 use rand::Rng;
 use tracing::warn;
 
+use self::census::LastWorked;
 use self::poi::{Claims, Poi, PointsOfInterest, Search, set_claims, settle};
 use self::saved::{Look, Trade};
 use self::settlement::{Member, Role, VillageId, Villages, enrol};
@@ -290,10 +291,16 @@ fn look_around(world: &mut World, mob: Entity, config: &DwellerConfig) -> bool {
         feet,
         claims,
         trade: trade.as_ref(),
+        worked: world.get::<LastWorked>(mob).map(|worked| worked.0),
     };
     saved::note(world, mob, village, &look);
-    if village.is_some() && world.get::<Settled>(mob).is_none() {
+    if let Some(village) = village
+        && world.get::<Settled>(mob).is_none()
+    {
         world.entity_mut(mob).insert(Settled);
+        if let Some(village) = world.resource_mut::<Villages>().get_mut(village) {
+            village.standings.welcome(config.first_reward);
+        }
     }
     if let Some(profession) = site {
         take_up(world, mob, profession);
@@ -342,6 +349,7 @@ fn stay_near(world: &mut World, mob: Entity, role: Role) {
         feet,
         claims: Claims::default(),
         trade: None,
+        worked: None,
     };
     saved::note(world, mob, village, &look);
 }
@@ -356,6 +364,7 @@ fn trade_at(world: &World, job: IVec3) -> Option<Trade> {
         name,
         event: event_of(name),
         sound: work_sound(name).unwrap_or("undefined"),
+        weight: saved::weight_of(name),
     })
 }
 
