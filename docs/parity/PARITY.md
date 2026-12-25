@@ -13,11 +13,11 @@ Each domain's first line is its headline: the rows its family table, gap list an
 | Domain | Rows | Missing | Partial | Done | Verified | N/A | Done+verified |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | [Entities](#entities): actor rows (summon and replication) | 137 | 42 | 7 | 30 | 54 | 4 | 63.2% |
-| Entities: behaviour sub-rows (components, spawn rules) | 4082 | 462 | 1337 | 1922 | 315 | 46 | 55.4% |
+| Entities: behaviour sub-rows (components, spawn rules) | 4082 | 462 | 1337 | 1926 | 311 | 46 | 55.4% |
 | [Blocks](#blocks) | 1477 | 0 | 189 | 666 | 455 | 167 | 85.6% |
 | [Items](#items): behaviour sub-rows (food, durability, placement, ...) | 2347 | 60 | 175 | 1148 | 789 | 175 | 89.2% |
 | Items: registered (exists in the registry, no behaviour) | 2076 | 0 | 0 | 2076 | 0 | 0 | 100.0% |
-| [Commands](#commands) | 82 | 0 | 37 | 7 | 37 | 1 | 54.3% |
+| [Commands](#commands) | 82 | 0 | 37 | 8 | 36 | 1 | 54.3% |
 | [Protocol](#protocol) | 231 | 82 | 38 | 54 | 41 | 16 | 44.2% |
 | [World generation](#world-generation) | 1275 | 29 | 206 | 924 | 9 | 107 | 79.9% |
 | [Gameplay systems](#gameplay-systems) | 72 | 10 | 52 | 9 | 1 | 0 | 13.9% |
@@ -247,6 +247,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a chew every 5 ticks: the eat sound and the crumbs of ActorEvent Feed: `minecraft:fox/behavior.eat_carried_item`
 - a cooldown runs from the start of a cast: `minecraft:evocation_illager/behavior.summon_entity`
 - a crawling, swimming or gliding player is seen 0.3 above its feet (measured: a crawling one at most 0.38, a gliding one not): `minecraft:zombie/behavior.melee_box_attack`
+- a creeper in water deals 0 damage and knocks a player back at every difficulty, as measured on a TNT in water: `minecraft:creeper/explode`
 - a cub gets a parent's coat with the prey that comes with it, as one component group: `minecraft:fox/offspring`
 - a cub trusts the players who fed its two parents (Minecraft Wiki); nobody else is ever trusted: `minecraft:fox/trust`
 - a dead or spectating owner is not followed: `minecraft:cat/behavior.follow_owner`, `minecraft:wolf/behavior.follow_owner`
@@ -311,6 +312,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a second rocket in a glide starts the boost's count over and does not push harder: `minecraft:fireworks_rocket`
 - a shot plays crossbow.shoot: `minecraft:piglin/shooter`, `minecraft:pillager/shooter`
 - a snack it cannot get to costs it the cooldown: `minecraft:panda/behavior.snacking`
+- a sneaking player is seen at its standing eye, 1.62 above its feet (not measured): `minecraft:zombie/behavior.melee_box_attack`
 - a splash water bottle adds its refill up to the full time, within the reach of a splash potion: `minecraft:axolotl/drying_out_timer`
 - a spot is bright from a light of 12 at its feet on (measured: 12 and 15 are, 0 and 4 are not): `minecraft:enderman/teleport`
 - a steered pig ramps its speed up like a walking mob and jumps at a block it walks into: `minecraft:pig/behavior.controlled_by_player`
@@ -373,7 +375,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - it dives at a target it does not see: whether BDS asks for a clear line is not measured: `minecraft:phantom/behavior.swoop_attack`
 - it does not look for ladders or vines on its paths, it only climbs one it walks into (Minecraft Wiki): `minecraft:bogged/can_climb`, `minecraft:cave_spider/can_climb`, `minecraft:creeper/can_climb`, `minecraft:drowned/can_climb`, `minecraft:enderman/can_climb`, `minecraft:endermite/can_climb`, `minecraft:husk/can_climb`, `minecraft:magma_cube/can_climb`, `minecraft:parched/can_climb`, `minecraft:silverfish/can_climb`, `minecraft:skeleton/can_climb`, `minecraft:slime/can_climb` and 17 more
 - it goes up with less than 140 ticks of air left, as in Java Edition: `minecraft:dolphin/behavior.swim_up_for_breath`
-- it hits only what it sees, as measured on the zombie, the spider, the silverfish and the wither skeleton: `minecraft:bogged/behavior.melee_box_attack`, `minecraft:cave_spider/behavior.melee_box_attack`, `minecraft:creaking/behavior.melee_box_attack`, `minecraft:drowned/behavior.melee_box_attack`, `minecraft:enderman/behavior.melee_box_attack`, `minecraft:endermite/behavior.melee_box_attack`, `minecraft:husk/behavior.melee_box_attack`, `minecraft:parched/behavior.melee_box_attack`, `minecraft:piglin/behavior.melee_box_attack`, `minecraft:piglin_brute/behavior.melee_box_attack`, `minecraft:pillager/behavior.melee_box_attack`, `minecraft:skeleton/behavior.melee_box_attack` and 6 more
+- it hits only what it sees, as measured on the zombie, the spider, the silverfish and the wither skeleton: `minecraft:bogged/behavior.melee_box_attack`, `minecraft:cave_spider/behavior.melee_box_attack`, `minecraft:creaking/behavior.melee_box_attack`, `minecraft:drowned/behavior.melee_box_attack`, `minecraft:enderman/behavior.melee_box_attack`, `minecraft:endermite/behavior.melee_box_attack`, `minecraft:husk/behavior.melee_box_attack`, `minecraft:parched/behavior.melee_box_attack`, `minecraft:piglin/behavior.melee_box_attack`, `minecraft:piglin_brute/behavior.melee_box_attack`, `minecraft:pillager/behavior.melee_box_attack`, `minecraft:skeleton/behavior.melee_box_attack` and 9 more
 - it holds back hunting hoglins and spreading anger, not attacking players: `minecraft:piglin/attack_cooldown`
 - it hovers 5 blocks over its target until it is armoured, then level with it, and comes no nearer than 3 blocks across, at 0.3 blocks a tick: `minecraft:wither`
 - it launches from the middle of the clicked face, just clear of a side or bottom face: `minecraft:fireworks_rocket`
@@ -398,6 +400,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - it spares its evoker, illagers and its evoker's vexes: `minecraft:evocation_fang`
 - it stands at the full height of the block: `minecraft:endermite/can_stand_on_powder_snow`, `minecraft:silverfish/can_stand_on_powder_snow`, `minecraft:fox/can_stand_on_powder_snow`
 - it stomps for 60 ticks and breaks the whole clutch, as in Java Edition: `minecraft:drowned/behavior.stomp_turtle_egg`, `minecraft:husk/behavior.stomp_turtle_egg`, `minecraft:zombie/behavior.stomp_turtle_egg`, `minecraft:zombie_pigman/behavior.stomp_turtle_egg`, `minecraft:zombie_villager_v2/behavior.stomp_turtle_egg`
+- it stomps only what it sees, as measured on the zombie, the spider, the silverfish and the wither skeleton: `minecraft:polar_bear/behavior.stomp_attack`
 - it swims with the control of the fish, as its definition names none and its navigation only swims: `minecraft:dolphin`
 - it takes no suffocation damage because it breathes water (measured on the zombie, skeleton, wither skeleton and zombie pigman): `minecraft:bogged/breathable`, `minecraft:drowned/breathable`, `minecraft:husk/breathable`, `minecraft:parched/breathable`, `minecraft:phantom/breathable`, `minecraft:stray/breathable`, `minecraft:zoglin/breathable`, `minecraft:zombie_villager_v2/breathable`
 - it takes nothing while it holds something: `minecraft:panda/giveable`
@@ -527,6 +530,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - the middle head shoots every 40 ticks at a target within 20 blocks, one skull in a thousand a blue one: `minecraft:wither/behavior.wither_random_attack_pos_goal`
 - the mob forgets its target when it starts and stops fleeing, and on_escape fires when it stops: `minecraft:piglin/behavior.avoid_block`, `minecraft:hoglin/behavior.avoid_block`
 - the name of its ambient sound is looked at every 80 ticks of its life (measured: once, 81 ticks after a drowned's summon): `minecraft:drowned/ambient_sound_interval`
+- the name of its ambient sound is looked at every 80 ticks of its life, as measured on the drowned under water: `minecraft:breeze/ambient_sound_interval`, `minecraft:axolotl/ambient_sound_interval`, `minecraft:dolphin/ambient_sound_interval`
 - the name of its ambient sound is looked at every 80 ticks of its life, so a baby's comes 4 s after its birth, as measured on the drowned under water: `minecraft:cat/ambient_sound_interval`, `minecraft:wolf/ambient_sound_interval`
 - the native spawn check of its class is taken to be the animals' (a grass block or raw brightness 12): `minecraft:armadillo/spawn_rules`
 - the old name minecraft:pig_zombie stands for minecraft:zombie_pigman: `minecraft:pig/transformation`
@@ -574,6 +578,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - weather_at_position follows the biome at the feet and ignores what covers them: `minecraft:fox/environment_sensor`
 - wet means its feet in water, also water a block keeps, or rain on it, as in our in_water_or_rain filter: `minecraft:axolotl/drying_out_timer`, `minecraft:dolphin/drying_out_timer`
 - what hides it from a camera is any collision box: `minecraft:creaking/looked_at`
+- when a baby's ambient.baby is sent: here 80 ticks after its spawn, as the drowned's name under water (measured): `minecraft:chicken/ambient_sound_interval`, `minecraft:frog/ambient_sound_interval`, `minecraft:panda/ambient_sound_interval`, `minecraft:pig/ambient_sound_interval`, `minecraft:polar_bear/ambient_sound_interval`
 - which blocks it works: doors, trapdoors, fence gates, buttons, levers and lit candles its rays reach; not bells, chorus flowers or decorated pots: `minecraft:wind_charge_projectile/explode`
 - which spot of the search box is tried: random ones, 20 a cooldown: `minecraft:goat/behavior.jump_to_block`
 - with no one near a fish looks around every 4 ticks: `minecraft:cod/behavior.avoid_mob_type`, `minecraft:pufferfish/behavior.avoid_mob_type`, `minecraft:salmon/behavior.avoid_mob_type`, `minecraft:tropicalfish/behavior.avoid_mob_type`
@@ -1068,7 +1073,7 @@ One row per command BDS 1.26.51 advertises in `AvailableCommands`: syntax, permi
 |---|---:|---:|---:|---:|---:|---:|---:|
 | admin | 7 | 0 | 4 | 1 | 2 | 0 | 42.9% |
 | any | 4 | 0 | 0 | 2 | 2 | 0 | 100.0% |
-| gamedirectors | 60 | 0 | 30 | 3 | 27 | 0 | 50.0% |
+| gamedirectors | 60 | 0 | 30 | 4 | 26 | 0 | 50.0% |
 | host | 1 | 0 | 1 | 0 | 0 | 0 | 0.0% |
 | owner | 10 | 0 | 2 | 1 | 6 | 1 | 77.8% |
 
@@ -1107,6 +1112,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a scheduled function runs with the rights its player still has when it is due, so not at all once that player has left, was kicked or was deopped (decision 0112): `schedule`
 - a text over 16 selectors or 8 KiB with the names in is refused with commands.generic.invalidMessage: `title`
 - armour and its enchantments reduce a mob's damage as the player's, cause by cause (measured on a mob: a husk's armour against entity_explosion): `damage`
+- armour, Resistance and absorption save nobody from it: BDS was only measured with /damage ... override, which Protection reduces, never with /kill on a protected player or mob: `kill`
 - defaults: teleport_rider, until_full, reassign_rides: `ride`
 - every helmet takes a quarter of anvil, falling_block and stalactite, as measured with a diamond one: `damage`
 - no_ride_change summons the ride and leaves the rider where it is: `ride`
@@ -1323,7 +1329,7 @@ Cross-cutting gameplay systems with no data source to enumerate them from; this 
 
 - `crafting.anvil`: leather, chainmail and turtle armour, elytra, mace, shield and other items without a tier are not repaired by a material, because no pack or capture names it; shears, shields, flint and steel and other items without measured enchantment slots take no enchantments from books
 - `crafting.crafting_grid`: shaped and shapeless 2x2/3x3 recipes work; recipe-book auto-craft, ingredient remainders (buckets, bottles) and special/multi recipes (repair, dyeing, fireworks) are rejected
-- `crafting.enchanting`: BDS left a sword in the table's slot when the window closed (one session: gone from the inventory, and the slot taken for the 54 windows after, `closed` in bds-enchanting-requests.json; whether the lapis stays too was not seen), here both go back to the inventory; what BDS does with it when the player leaves, dies or is saved is not measured
+- `crafting.enchanting`: BDS left a sword in the table's slot when the window closed (one session: gone from the inventory, and the slot taken for the 54 windows after, `closed` in bds-enchanting-requests.json; whether the lapis stays too was not seen), here both go back to the inventory (decision 0115); what BDS does with it when the player leaves, dies or is saved is not measured
 - `crafting.enchantments`: efficiency, unbreaking, respiration, sharpness, knockback and the protection enchantments, cause by cause, follow BDS captures; aqua affinity, silk touch, fortune and looting act; depth strider, soul speed and swift sneak move the player as its client reports: the server trusts the client where they act and simulates none of them; smite, bane of arthropods, fire aspect, impaling (melee), breach, density, wind burst, thorns, power, punch, flame, infinity, multishot, piercing, quick charge, mending, vanishing and binding act with the provisional numbers below, for players and for mobs' melee weapons and armour; a mob's enchanted bow shoots plain arrows (a pillager's crossbow gives them its enchantments) and a mob's armour does not wear from thorns; fire protection does not shorten burning, blast protection does not lessen an explosion's push, a smash does not push the mobs around the target, a killing fire aspect hit does not cook the drop and flame lights no TNT, campfire or candle; missing: frost walker (frosted ice does not melt), lunge, riptide, loyalty and channeling (no thrown trident)
 - `crafting.loot_tables`: every table the pack ships rolls, with every function and condition but one: exploration_map is refused (five chest tables), so its entry gives no item, because the server neither locates structures nor draws maps; a seeded container does not get BDS's contents (its draw order and slot scatter are not reproduced)
 - 2 more partial rows with other gaps (see [systems.toml](systems.toml))
