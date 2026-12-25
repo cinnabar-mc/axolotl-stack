@@ -82,9 +82,10 @@ fn blocks(field: &'static str, list: &[ItemDescriptor]) -> Result<NamedBlocks, J
         .iter()
         .map(|block| match block {
             ItemDescriptor::String(name) => Ok(name.clone()),
-            ItemDescriptor::Map(map) if map.len() == 1 => {
-                map.get("name").cloned().ok_or(JumpToBlockError::Unnamed(field))
-            }
+            ItemDescriptor::Map(map) if map.len() == 1 => map
+                .get("name")
+                .cloned()
+                .ok_or(JumpToBlockError::Unnamed(field)),
             ItemDescriptor::Map(_) => Err(JumpToBlockError::Unnamed(field)),
         })
         .collect::<Result<Vec<_>, _>>()?;
