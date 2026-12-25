@@ -149,14 +149,18 @@ async fn an_old_a_new_and_a_world_of_bds_get_their_generators_also_after_a_resta
 }
 
 /// A flat world from before the record goes on with its grass at y 3, a new one has
-/// it where BDS does, and both stay so, also where only the Nether runs.
+/// it where BDS does, and both stay so. Where only the Nether or the End runs, a new
+/// one has it at y 3 too: they have no blocks below 0.
 #[tokio::test]
 async fn an_old_flat_world_keeps_its_height_and_a_new_one_has_that_of_bds() {
-    for dimension in [0, 1] {
-        for (what, old, version, made, grass) in [
-            ("old", true, 1, FIRST_FLAT, 3),
-            ("new", false, 2, FLAT, -61),
-        ] {
+    for dimension in [0, 1, 2] {
+        let new = match dimension {
+            0 => (2, FLAT, -61),
+            _ => (1, FIRST_FLAT, 3),
+        };
+        for (what, old, (version, made, grass)) in
+            [("old", true, (1, FIRST_FLAT, 3)), ("new", false, new)]
+        {
             let mut world = Saved::new();
             if old {
                 world = world.with_level(FLAT_OF_BDS);
@@ -165,7 +169,7 @@ async fn an_old_flat_world_keeps_its_height_and_a_new_one_has_that_of_bds() {
                 let config = world.settle(FULL, alone(dimension, FLAT)).await.unwrap();
                 assert_eq!(config.generator, made, "{what} world, {start} start");
                 let record = world.record().await.unwrap();
-                let field = ["Overworld", "NetherAlone"][dimension as usize];
+                let field = ["Overworld", "NetherAlone", "TheEndAlone"][dimension as usize];
                 let entry = record.compound(field).unwrap();
                 assert_eq!(entry.int("Version").unwrap(), version);
                 let generator = config.generator.build();
