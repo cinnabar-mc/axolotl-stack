@@ -263,7 +263,7 @@ answer to a request]:
 
 ## Rights (for #180)
 
-Two clients without an XUID on a server with `online-mode=false`; every try is a command of the player's own that sets a block
+Two clients without an XUID on a server with `online-mode=false`, played three times; every try is a command of the player's own that sets a block
 [`rights`]. BDS says "Missing id, won't persist permissions on disk" at every `/op` of such a player.
 
 | Way | BDS |
@@ -277,6 +277,7 @@ Two clients without an XUID on a server with `online-mode=false`; every try is a
 | a scheduled function of an operator that has left | **runs** |
 | a function scheduled by a player that is no operator | not scheduled |
 | whose rights and place it has | nobody's: `execute as @s` and `execute at @s` do nothing in it, also when the player stays |
+| `/op` inside a function, scheduled or run by the operator itself | does nothing |
 | an operator without XUID leaves, another client joins under its name | no operator |
 | the operator itself comes back, same identity | no operator either: the right was only in memory |
 
