@@ -208,7 +208,6 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a baby gets the variant of a random parent: `minecraft:cat/offspring`, `minecraft:wolf/offspring`
 - a baby's colour is the dye its parents' two dyes craft into, else a random parent's: `minecraft:wolf/offspring`
 - a bee that goes into its hive in love comes out without it; the wait until it may breed again stands still indoors: `minecraft:bee/breedable`
-- a bell is found within 32 blocks and 12 up or down (Minecraft Wiki), one less east, south and up as beds and job sites are: `minecraft:villager_v2/dweller`
 - a bell is heard up to 32 blocks away (BDS was seen to send one home from 32; no farther one was tried): `minecraft:villager_v2/behavior.hide`
 - a bite shows the block's destroy particles: `minecraft:rabbit/behavior.raid_garden`
 - a block set around a pearl (the lid of a stasis chamber) lands its thrower on top of it: `minecraft:ender_pearl`
@@ -2490,7 +2489,6 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - the price rules of minecraft:villager_v2/economy_trade_table: `crafting.trading`
 - the pull of the quad_dampened spring is the dampened one's, by the middle of the mob, and rotation_adjustment does nothing on a dampened one: `mobs.leads`
 - the pull: 0.8 (0.2 upwards) per block past the hard distance, 0.3 of it unless the mob moves away, plus 0.11 of the speed difference, at most 5 blocks of stretch; the bouncy spring 0.4 times the squared direction: Java Edition 1.21: `mobs.leads`
-- the reach for bells and which blocks are job sites, as in minecraft:villager_v2/dweller: `mobs.villages`
 - the rod breaks after 384 wear: `player.fishing`
 - the room around the oldest bed left is what a village keeps when a place is given up; BDS's is around the bed of whoever its list begins with (85 of 90 saved villages), which changes as people come and at a start: `mobs.villages`
 - the seat keys 56 to 60 go back to zero after a ride: `mobs.riding`
@@ -2534,6 +2532,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - whether BDS stops a client that goes on sending more than 20 inputs a second is not measured: unastar plays 20 a second, and up to 100 at once after a silence: `player.movement`
 - whether BDS stops passing on the actions of a client that repeats them, and at what rate, is not measured: `interface.chat`
 - whether standings fade is looked at every 30 ticks: `mobs.villages`
+- which blocks are job sites, as in minecraft:villager_v2/dweller: `mobs.villages`
 - which blocks take the biome colour of grass, leaves and water; a log shows its planks from above and its bark lying down: `player.maps`
 - which crystals count for a side of the exit portal: a box around the middle of each side (Java Edition): `mobs.end_fight`
 - which event has which frequency (Minecraft Wiki): `mobs.game_events`

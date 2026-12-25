@@ -66,10 +66,9 @@ use crate::entity::components::{Player, Position};
 use crate::entity::definition::events::EventHandle;
 use crate::entity::definition::flags::ActorFlags;
 
-/// How far (sideways, up and down) a villager looks for a bed or a job site,
-/// and for a bell ([`PointsOfInterest::nearest`]).
+/// How far (sideways, up and down) a villager looks for a bed, a job site and a bell
+/// ([`PointsOfInterest::nearest`]).
 pub const PLACE_REACH: (i32, i32) = (16, 4);
-pub const BELL_REACH: (i32, i32) = (32, 12);
 /// Villagers that look around in one tick; the others wait for the next.
 const LOOKS_PER_TICK: usize = 8;
 /// How near a player must be. A guess: BDS's villager took a job with one 128
@@ -238,7 +237,7 @@ fn look_around(world: &mut World, mob: Entity, config: &DwellerConfig) -> bool {
             }
         }
         if claims.bell.is_none() {
-            match points.nearest(world, feet, BELL_REACH, |_, _, kind| kind == Poi::Bell) {
+            match points.nearest(world, feet, PLACE_REACH, |_, _, kind| kind == Poi::Bell) {
                 Search::Found(place, _) => claims.bell = Some(place),
                 Search::Nothing => {}
                 Search::Later => return false,
