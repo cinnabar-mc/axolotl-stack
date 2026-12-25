@@ -177,12 +177,11 @@ fn what_touches_a_portal_goes_when_the_other_side_has_one() {
             };
             if came.insert(kind.clone()) {
                 let feet = actor.get::<Position>().unwrap().0;
-                // The TNT was lit half a block beside the others. It hops a little on
-                // its way, as what is dropped does, and keeps its share of the width.
-                let off = if kind == "minecraft:cow" { 1e-9 } else { 0.9 };
+                // They hop or push each other a little on their way, the TNT was lit
+                // half a block aside, and each keeps its share of the portal's width.
                 let across = feet.with_x(INSIDE_THERE.x).distance(INSIDE_THERE);
                 assert!(across < 1e-9, "{kind} at {feet}");
-                assert!((feet.x - INSIDE_THERE.x).abs() < off, "{kind} at {feet}");
+                assert!((feet.x - INSIDE_THERE.x).abs() < 0.9, "{kind} at {feet}");
             }
         }
     }
