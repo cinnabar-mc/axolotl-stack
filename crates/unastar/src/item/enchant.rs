@@ -14,6 +14,7 @@
 
 use std::io::Cursor;
 
+use jolyne::valentine::bedrock::codec::Nbt;
 use unastar_rules::enchanting::EnchantmentInstance;
 use unastar_rules::ids::{Enchantment, Enchantments};
 use zuri_nbt::encoding::LittleEndian;
@@ -35,6 +36,9 @@ fn split_user_data(buffer: &[u8]) -> Option<(Option<tag::Compound>, &[u8])> {
     if *buffer.get(2)? != NBT_VERSION {
         return None;
     }
+    // The reader below recurses into nested tags and a client may have made
+    // this buffer: the protocol's own scan refuses one nested too deep.
+    Nbt::decode_little_endian(&mut buffer.get(3..)?).ok()?;
     let mut cursor = Cursor::new(buffer.get(3..)?);
     let NBTTag::Compound(compound) = NBTTag::read(&mut cursor, LittleEndian).ok()? else {
         return None;
@@ -331,6 +335,23 @@ pub fn with_enchantments<E: Into<EnchantmentInstance>>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A client can nest its user data deeper than a recursive reader's stack.
+    #[test]
+    fn user_data_nested_too_deep_is_not_read() {
+        let nested = |depth: usize| {
+            let mut buffer = NBT_PRESENT.to_le_bytes().to_vec();
+            buffer.push(NBT_VERSION);
+            // An unnamed compound in an unnamed compound, `depth` times.
+            for _ in 0..depth {
+                buffer.extend([10, 0, 0]);
+            }
+            buffer.extend(vec![0; depth + 8]);
+            crate::item::test_support::stack("minecraft:stone", 1).with_nbt(buffer)
+        };
+        assert!(item_tag(&nested(100)).is_some());
+        assert!(item_tag(&nested(200_000)).is_none());
+    }
 
     /// Provenance rule: comments name no scope-qualified engine type (an
     /// Outer::Inner pair of type names in backticks), even one that appears

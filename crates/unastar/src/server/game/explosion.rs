@@ -696,13 +696,13 @@ fn break_blocks(
         };
         // A container closes its windows, leaves its double chest and hands
         // its contents over before its actor goes with the block.
-        if let Some(contents) = containers::breaking(world, pos) {
-            spilled.push((pos, contents));
-        }
+        let contents = containers::breaking(world, pos);
+        let whole = containers::BrokenContainer::is_whole(contents.as_ref());
+        spilled.extend(contents.map(|contents| (pos, contents)));
         crate::server::game::blocks::write_block(world, pos, ids.air, false);
         if ids.is_tnt(state) {
             prime_tnt(world, pos, Some(FROM_EXPLOSION));
-        } else {
+        } else if !whole {
             for stack in popped_drops(world, state) {
                 let kept = blast.drop_chance >= 1.0
                     || world

@@ -1,0 +1,469 @@
+//! Dispensers and droppers.
+//!
+//! Recorded on BDS 1.26.51 (`testdata/bds-dispensers.json`, tick by tick):
+//! - Power sets `triggered_bit` (`server::game::redstone`); the block fires 4
+//!   ticks later, once, however long it stays powered.
+//! - Items leave from 0.7 blocks out of the middle, 0.3 above the block's
+//!   bottom. What fires sends `LevelEvent` 2000 there and `block.click`.
+//! - A plain item pops out: a little lower, at 0.2 to 0.3 blocks a tick along
+//!   the facing and 0.2 up, scattered.
+//! - Arrows and thrown items fly ([`launch_dispensed`]) with `LevelEvent` 1002.
+//! - A water bucket empties into the block in front, an empty one takes the
+//!   source back.
+//! - A dropper moves the item into a container in front, without a sound.
+//!
+//! Not recorded, after public references: which slot fires (any filled one,
+//! equally likely), the clicks of a block that has nothing to fire or whose
+//! item cannot act here, and what TNT, flint and steel, bone meal, armour, and
+//! lava and powder snow buckets do.
+
+use bevy_ecs::prelude::*;
+use glam::{DVec3, IVec3};
+use rand::Rng;
+
+use super::super::items::world_stack;
+use super::super::{durability, explosion, item_use, liquids};
+use super::{
+    BlockContainers, insert_one, insert_range, kind_at, load, refresh_viewers, state_value,
+    store_view, view, wire_block,
+};
+use crate::block_entity::ContainerKind;
+use crate::entity::components::{
+    ArmourInventory, GameMode, Health, Inventory, PlayerSession, Position, Velocity,
+};
+use crate::entity::item_drop::EntityRandom;
+use crate::entity::mob::constants::{PLAYER_BOX_HEIGHT, PLAYER_BOX_WIDTH};
+use crate::entity::mob::net::sound::{level_event, play_level_sound};
+use crate::entity::projectile::{gaussian, launch_dispensed};
+use crate::entity::systems::BlockSource;
+use crate::item::ItemStack;
+use crate::registry::block::{BlockId, LiquidKind, StateValue};
+use crate::registry::collision::Aabb;
+
+/// Ticks from power to firing.
+const FIRE_DELAY: u64 = 4;
+/// The smoke of a block that fired; its data tells the direction.
+const SMOKE_EVENT: i32 = 2000;
+/// A launched projectile, and the data BDS sends with it.
+const LAUNCH_EVENT: i32 = 1002;
+const LAUNCH_DATA: i32 = 78_642;
+const CLICK: &str = "block.click";
+const CLICK_FAIL: &str = "block.click.fail";
+/// The data of the click when a bucket was emptied; -1 for the others.
+const EMPTIED: i32 = 1000;
+/// How far below the dispense position a popped item starts, by facing.
+const POP_DROP_SIDE: f64 = 0.156_25;
+const POP_DROP_VERTICAL: f64 = 0.125;
+/// The scatter of a popped item's speed, per axis.
+const POP_SPREAD: f64 = 0.045;
+
+/// Where a dispenser or dropper fires.
+struct Shot {
+    step: IVec3,
+    /// The block in front.
+    front: IVec3,
+    /// The dispense position.
+    at: DVec3,
+}
+
+impl Shot {
+    fn new(world: &World, pos: IVec3) -> Self {
+        let step = match state_value(world, pos, "facing_direction") {
+            Some(StateValue::Int(1)) => IVec3::Y,
+            Some(StateValue::Int(2)) => IVec3::NEG_Z,
+            Some(StateValue::Int(3)) => IVec3::Z,
+            Some(StateValue::Int(4)) => IVec3::NEG_X,
+            Some(StateValue::Int(5)) => IVec3::X,
+            _ => IVec3::NEG_Y,
+        };
+        let middle = pos.as_dvec3() + DVec3::new(0.5, 0.3, 0.5);
+        Self {
+            step,
+            front: pos + step,
+            at: middle + step.as_dvec3() * 0.7,
+        }
+    }
+}
+
+/// What an item did when it was fired.
+enum Fired {
+    /// It acted. The slot keeps `rest`; `extra` goes into the other slots.
+    Used {
+        rest: ItemStack,
+        extra: ItemStack,
+        click: Option<i32>,
+        launched: bool,
+    },
+    /// It cannot act here and stays in its slot.
+    Failed,
+    /// It does nothing of its own and pops out.
+    Popped,
+}
+
+impl Fired {
+    /// One of `stack` was used up.
+    fn one_of(stack: &ItemStack) -> Self {
+        Self::leaving(stack.grow(-1))
+    }
+
+    fn leaving(rest: ItemStack) -> Self {
+        Self::Used {
+            rest,
+            extra: ItemStack::empty(),
+            click: Some(-1),
+            launched: false,
+        }
+    }
+}
+
+/// Power reached the dispenser or dropper at `pos`: it fires in
+/// [`FIRE_DELAY`] ticks. One that is about to fire already is left at that.
+pub(in crate::server::game) fn triggered(world: &mut World, pos: IVec3) {
+    let kind = kind_at(world, pos).map(|(kind, _)| kind);
+    if !matches!(
+        kind,
+        Some(ContainerKind::Dispenser | ContainerKind::Dropper)
+    ) {
+        return;
+    }
+    let Some(mut containers) = world.get_resource_mut::<BlockContainers>() else {
+        return;
+    };
+    let pos = pos.to_array();
+    if containers.firing.values().any(|due| due.contains(&pos)) {
+        return;
+    }
+    let due = containers.tick + FIRE_DELAY;
+    containers.firing.entry(due).or_default().insert(pos);
+}
+
+/// Fire what is due at `tick`.
+pub(super) fn fire_due(world: &mut World, tick: u64) {
+    loop {
+        let mut containers = world.resource_mut::<BlockContainers>();
+        let Some(due) = containers
+            .firing
+            .first_entry()
+            .filter(|due| *due.key() <= tick)
+        else {
+            return;
+        };
+        for pos in due.remove() {
+            fire(world, IVec3::from_array(pos));
+        }
+    }
+}
+
+/// A filled slot of `slots`, each as likely as the others.
+fn pick(world: &mut World, slots: &Inventory) -> Option<usize> {
+    let filled: Vec<usize> = slots
+        .items()
+        .filter(|(_, stack)| !stack.is_empty())
+        .map(|(slot, _)| slot)
+        .collect();
+    if filled.is_empty() {
+        return None;
+    }
+    let rng = &mut world.get_resource_or_init::<EntityRandom>().0;
+    Some(filled[rng.gen_range(0..filled.len())])
+}
+
+fn fire(world: &mut World, pos: IVec3) {
+    let Some((kind @ (ContainerKind::Dispenser | ContainerKind::Dropper), state)) =
+        kind_at(world, pos)
+    else {
+        return;
+    };
+    let Some((_, mut slots)) = load(world, pos).and_then(|_| view(world, pos)) else {
+        return;
+    };
+    let shot = Shot::new(world, pos);
+    let Some((slot, stack)) =
+        pick(world, &slots).and_then(|slot| Some((slot, slots.item(slot)?.clone())))
+    else {
+        let data = wire_block(world, state);
+        play_level_sound(world, None, pos.as_dvec3(), CLICK_FAIL, data);
+        return;
+    };
+    if kind == ContainerKind::Dropper {
+        match feed(world, &shot, &stack) {
+            Some(false) => return,
+            Some(true) => {}
+            None => pop(world, &shot, &stack),
+        }
+        let _ = slots.set_item(slot, stack.grow(-1).into_slot());
+    } else {
+        match act(world, &shot, &stack) {
+            Fired::Failed => {
+                play_level_sound(world, None, shot.at, CLICK_FAIL, -1);
+                return;
+            }
+            Fired::Popped => {
+                pop(world, &shot, &stack);
+                let _ = slots.set_item(slot, stack.grow(-1).into_slot());
+            }
+            Fired::Used {
+                rest,
+                extra,
+                click,
+                launched,
+            } => {
+                if launched {
+                    level_event(world, shot.at, LAUNCH_EVENT, LAUNCH_DATA);
+                }
+                smoke(world, &shot);
+                if let Some(data) = click {
+                    play_level_sound(world, None, shot.at, CLICK, data);
+                }
+                let _ = slots.set_item(slot, rest.into_slot());
+                let (_, left) = slots.add_item(extra.into_slot());
+                if !left.is_empty() {
+                    pop(world, &shot, &left);
+                }
+            }
+        }
+    }
+    store_view(world, pos, &slots);
+    refresh_viewers(world, pos, None);
+}
+
+fn smoke(world: &World, shot: &Shot) {
+    let data = shot.step.x + 4 + shot.step.z * 3;
+    level_event(world, shot.at, SMOKE_EVENT, data);
+}
+
+/// Pop one of `stack` out.
+fn pop(world: &mut World, shot: &Shot, stack: &ItemStack) {
+    let drop = if shot.step.y == 0 {
+        POP_DROP_SIDE
+    } else {
+        POP_DROP_VERTICAL
+    };
+    let one = stack.clone().with_count(1).with_net_id(0).into_slot();
+    let start = shot.at - DVec3::Y * drop;
+    let item = crate::entity::spawn_item_drop(world, start, one, None);
+    let velocity = {
+        let rng = &mut world.get_resource_or_init::<EntityRandom>().0;
+        let speed = rng.gen_range(0.2..0.3);
+        let along = DVec3::new(f64::from(shot.step.x), 0.0, f64::from(shot.step.z)) * speed;
+        let scatter = DVec3::new(gaussian(rng), gaussian(rng), gaussian(rng)) * POP_SPREAD;
+        along + DVec3::Y * 0.2 + scatter
+    };
+    if let Some(mut current) = item.and_then(|item| world.get_mut::<Velocity>(item)) {
+        current.0 = velocity;
+    }
+    smoke(world, shot);
+    // The click names the block in front.
+    let block = world.block_at(shot.front);
+    let data = block.map_or(0, |state| wire_block(world, state));
+    play_level_sound(world, None, shot.at, CLICK, data);
+}
+
+/// A dropper's item into the container in front: `None` without one, else
+/// whether it took one item, as a hopper would put it there.
+fn feed(world: &mut World, shot: &Shot, stack: &ItemStack) -> Option<bool> {
+    let kind = load(world, shot.front).filter(|kind| *kind != ContainerKind::EnderChest)?;
+    let (_, mut slots) = view(world, shot.front)?;
+    let from_above = shot.step == IVec3::NEG_Y;
+    let took = insert_range(world, kind, slots.size(), stack, from_above)
+        .is_some_and(|range| insert_one(&mut slots, range, stack));
+    if took {
+        store_view(world, shot.front, &slots);
+        refresh_viewers(world, shot.front, None);
+    }
+    Some(took)
+}
+
+/// What `stack` does when a dispenser fires it.
+fn act(world: &mut World, shot: &Shot, stack: &ItemStack) -> Fired {
+    match launch_dispensed(world, stack, shot.at, shot.step.as_dvec3()) {
+        Ok(None) => {}
+        Ok(Some(_)) => {
+            return Fired::Used {
+                rest: stack.grow(-1),
+                extra: ItemStack::empty(),
+                click: Some(-1),
+                launched: true,
+            };
+        }
+        Err(error) => {
+            tracing::warn!(%error, item = stack.item_id(), "a dispenser could not launch");
+            return Fired::Popped;
+        }
+    }
+    match stack.item_id() {
+        "minecraft:water_bucket" => empty_bucket(world, shot, Some(LiquidKind::Water)),
+        "minecraft:lava_bucket" => empty_bucket(world, shot, Some(LiquidKind::Lava)),
+        "minecraft:powder_snow_bucket" => empty_bucket(world, shot, None),
+        "minecraft:bucket" => fill_bucket(world, shot, stack),
+        "minecraft:bone_meal" => {
+            if item_use::on_block::grow(world, shot.front) {
+                Fired::one_of(stack)
+            } else {
+                Fired::Failed
+            }
+        }
+        "minecraft:flint_and_steel" => light(world, shot, stack),
+        "minecraft:tnt" => {
+            let primed = explosion::tnt_explodes(world)
+                && explosion::prime_tnt(world, shot.front, None).is_some();
+            if primed {
+                // Its fuse is all there is to hear.
+                Fired::Used {
+                    rest: stack.grow(-1),
+                    extra: ItemStack::empty(),
+                    click: None,
+                    launched: false,
+                }
+            } else {
+                Fired::Popped
+            }
+        }
+        _ if dress(world, shot, stack) => Fired::one_of(stack),
+        _ => Fired::Popped,
+    }
+}
+
+fn is_block(world: &World, pos: IVec3, id: BlockId) -> bool {
+    world
+        .block_at(pos)
+        .and_then(|state| world.registry().get_by_runtime_id(state))
+        .is_some_and(|entry| entry.block_id() == id)
+}
+
+/// Empty a bucket of `liquid` (powder snow without one) into the block in
+/// front; one that cannot be emptied there pops out.
+fn empty_bucket(world: &mut World, shot: &Shot, liquid: Option<LiquidKind>) -> Fired {
+    let Some(bucket) = world_stack(world, "minecraft:bucket", 1) else {
+        return Fired::Popped;
+    };
+    let emptied = match liquid {
+        Some(kind) => liquids::place_source(world, shot.front, kind),
+        None => {
+            let snow = world
+                .registry()
+                .default_state_id_by_name("minecraft:powder_snow")
+                .filter(|_| is_block(world, shot.front, BlockId::AIR));
+            if let Some(snow) = snow {
+                super::super::blocks::set_block(world, shot.front, snow, false);
+            }
+            snow.is_some()
+        }
+    };
+    if !emptied {
+        return Fired::Popped;
+    }
+    Fired::Used {
+        rest: bucket,
+        extra: ItemStack::empty(),
+        click: Some(EMPTIED),
+        launched: false,
+    }
+}
+
+/// Fill one empty bucket of `stack` from the block in front.
+fn fill_bucket(world: &mut World, shot: &Shot, stack: &ItemStack) -> Fired {
+    let snow = world
+        .registry()
+        .default_state_id_by_name("minecraft:powder_snow")
+        .is_some_and(|snow| world.block_at(shot.front) == Some(snow));
+    let filled = if snow {
+        let air = *crate::world::chunk::blocks::AIR;
+        super::super::blocks::set_block(world, shot.front, air, false);
+        "minecraft:powder_snow_bucket"
+    } else {
+        match liquids::take_source(world, shot.front) {
+            Some(LiquidKind::Water) => "minecraft:water_bucket",
+            Some(LiquidKind::Lava) => "minecraft:lava_bucket",
+            None => return Fired::Popped,
+        }
+    };
+    let filled = world_stack(world, filled, 1).unwrap_or_else(ItemStack::empty);
+    let (rest, extra) = if stack.count == 1 {
+        (filled, ItemStack::empty())
+    } else {
+        (stack.grow(-1), filled)
+    };
+    Fired::Used {
+        rest,
+        extra,
+        click: Some(-1),
+        launched: false,
+    }
+}
+
+/// Flint and steel lights TNT in front or sets fire to the air there, and
+/// wears.
+fn light(world: &mut World, shot: &Shot, stack: &ItemStack) -> Fired {
+    let front = shot.front;
+    if is_block(world, front, BlockId::TNT) && explosion::tnt_explodes(world) {
+        let air = *crate::world::chunk::blocks::AIR;
+        super::super::blocks::write_block(world, front, air, false);
+        explosion::prime_tnt(world, front, None);
+        super::super::block_update::world_changed(world, front, false);
+    } else {
+        let registry = world.registry();
+        let on_soul = world
+            .block_at(front - IVec3::Y)
+            .and_then(|state| registry.get_by_runtime_id(state))
+            .is_some_and(|below| {
+                matches!(
+                    below.string_id.as_str(),
+                    "minecraft:soul_sand" | "minecraft:soul_soil"
+                )
+            });
+        let fire = if on_soul {
+            "minecraft:soul_fire"
+        } else {
+            "minecraft:fire"
+        };
+        let Some(fire) = registry
+            .default_state_id_by_name(fire)
+            .filter(|_| is_block(world, front, BlockId::AIR))
+        else {
+            return Fired::Failed;
+        };
+        super::super::blocks::set_block(world, front, fire, false);
+    }
+    let rng = &mut world.get_resource_or_init::<EntityRandom>().0;
+    let worn = durability::wear(stack, 1, rng);
+    Fired::leaving(worn.unwrap_or_else(|| stack.clone()))
+}
+
+/// Put the armour piece `stack` on a player in the block in front whose slot
+/// for it is empty.
+fn dress(world: &mut World, shot: &Shot, stack: &ItemStack) -> bool {
+    let Some(slot) = (0..4).find(|slot| crate::item::equipment::accepts_armour(stack, *slot))
+    else {
+        return false;
+    };
+    let cell = Aabb::new(shot.front.as_dvec3(), (shot.front + IVec3::ONE).as_dvec3());
+    let mut players = world.query_filtered::<(
+        Entity,
+        &Position,
+        &ArmourInventory,
+        Option<&GameMode>,
+        Option<&Health>,
+    ), With<PlayerSession>>();
+    let wearer = players
+        .iter(world)
+        .find(|(_, position, armour, mode, health)| {
+            let feet = position.0 - DVec3::Y * crate::entity::PLAYER_EYE_HEIGHT;
+            Aabb::from_feet(feet, PLAYER_BOX_WIDTH, PLAYER_BOX_HEIGHT).intersects(&cell)
+                && armour.slot(slot).is_some_and(ItemStack::is_empty)
+                && *mode != Some(&GameMode::Spectator)
+                && !health.is_some_and(Health::is_dead)
+        })
+        .map(|(player, ..)| player);
+    let Some(player) = wearer else {
+        return false;
+    };
+    let one = stack.clone().with_count(1).with_net_id(0).into_slot();
+    let worn = world
+        .get_mut::<ArmourInventory>(player)
+        .is_some_and(|mut armour| armour.set_slot(slot, one).is_ok());
+    if worn {
+        super::super::inventory::send_armour_slot(world, player, slot);
+    }
+    worn
+}

@@ -584,11 +584,48 @@ fn bone_meal_growth(rng: &mut impl Rng) -> i32 {
 /// Bone meal: grow a crop or stem by 2-5 stages, a sweet berry bush by one,
 /// or plant grass and flowers around a grass block.
 fn fertilize(world: &mut World, ctx: &Use) -> bool {
-    let grown = if ctx.block.has_tag("minecraft:crop")
+    let grown = grow_clicked(world, ctx);
+    if grown {
+        use_one(world, ctx);
+    }
+    grown
+}
+
+/// Bone meal on the block at `pos` with no player (a dispenser's); whether
+/// something grew.
+pub(crate) fn grow(world: &mut World, pos: IVec3) -> bool {
+    let Some(registry) = world
+        .get_resource::<BlockRegistryResource>()
+        .map(|r| r.0.clone())
+    else {
+        return false;
+    };
+    let Some(state) = block_at(world, (pos.x, pos.y, pos.z)) else {
+        return false;
+    };
+    let Some(block) = registry.get_by_runtime_id(state) else {
+        return false;
+    };
+    let ctx = Use {
+        player: Entity::PLACEHOLDER,
+        slot: 0,
+        stack: &ItemStack::EMPTY,
+        registry: &registry,
+        clicked: pos,
+        face: DOWN,
+        state,
+        block,
+    };
+    grow_clicked(world, &ctx)
+}
+
+fn grow_clicked(world: &mut World, ctx: &Use) -> bool {
+    if ctx.block.has_tag("minecraft:crop")
         || matches!(
             ctx.block_name(),
             "minecraft:melon_stem" | "minecraft:pumpkin_stem"
-        ) {
+        )
+    {
         let Some(StateValue::Int(growth)) = ctx.block.state_value(ctx.state, "growth") else {
             return false;
         };
@@ -627,11 +664,7 @@ fn fertilize(world: &mut World, ctx: &Use) -> bool {
         true
     } else {
         false
-    };
-    if grown {
-        use_one(world, ctx);
     }
-    grown
 }
 
 /// Grass block bone meal: 128 random walks from the block above, each up

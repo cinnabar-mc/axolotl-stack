@@ -498,7 +498,7 @@ fn analog(entry: &BlockEntry, state: u32) -> Analog {
         | "minecraft:smoker"
         | "minecraft:lit_smoker"
         | "minecraft:brewing_stand" => Analog::Container,
-        _ if id.ends_with("shulker_box") => Analog::Container,
+        _ if id.ends_with("shulker_box") || id.ends_with("copper_chest") => Analog::Container,
         _ => Analog::None,
     }
 }

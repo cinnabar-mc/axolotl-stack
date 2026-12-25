@@ -1,6 +1,7 @@
 //! Container blocks in the world (I8/I9): chests (single and double),
 //! trapped chests, barrels, ender chests, furnaces, blast furnaces, smokers
-//! and hoppers.
+//! and hoppers; brewing stands ([`brewing`]), shulker boxes ([`shulker`]),
+//! copper chests ([`copper`]), dispensers and droppers ([`dispenser`]).
 //!
 //! The chunk's block actor NBT stays the source of truth for persistence and
 //! chunk sends: every committed change re-encodes the actor
@@ -35,23 +36,23 @@
 //!   stored XP, rounded up with probability equal to the fraction.
 //!
 //! Not modelled: loot-table unpacking of generated chests (the `LootTable`
-//! keys are preserved), chest obstruction, trapped-chest redstone, copper
-//! chests, hopper redstone power other than an existing `toggle_bit`, and XP
+//! keys are preserved), chest obstruction, trapped-chest redstone, hopper
+//! redstone power other than an existing `toggle_bit`, and XP
 //! orbs (smelting XP goes straight to the taking player).
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
 use jolyne::valentine::{
     ActorUniqueId, BlockActorDataPacket, BlockEventPacket, BlockPos, ContainerClosePacket,
-    ContainerOpenPacket, ContainerSetDataPacket, InventoryContentPacket, LevelSoundEventPacket,
-    McpePacket, Vec3,
+    ContainerOpenPacket, ContainerSetDataPacket, InventoryContentPacket, InventorySlotPacket,
+    LevelSoundEventPacket, McpePacket, Vec3,
 };
 use rand::Rng;
 use tracing::warn;
 
-use crate::block_entity::{BlockContainer, ContainerKind, Pair, burn_ticks};
+use crate::block_entity::{BlockContainer, ContainerKind, Pair, burn_ticks, is_shulker_box};
 use crate::entity::components::{
     BlockScreen, ContainerWindows, DroppedItem, EnderChestInventory, Experience, Inventory,
     ItemEntityStack, PlayerSession, Position, RuntimeEntityId, ScreenKind,
@@ -67,6 +68,15 @@ use crate::world::ecs::{
 
 use super::types::{BlockRegistryResource, ItemRegistryResource, RecipeRegistryResource};
 
+mod brewing;
+mod copper;
+mod dispenser;
+mod shulker;
+
+pub(super) use brewing::{is_bottle, is_fuel};
+pub(super) use dispenser::triggered;
+pub(super) use shulker::dyed;
+
 /// Ticks between hopper transfers.
 const HOPPER_COOLDOWN: i32 = 8;
 /// BDS repeats the open-lid block event this often while viewed.
@@ -80,16 +90,30 @@ pub struct BlockContainers {
     live: HashMap<IVec3, BlockContainer>,
     /// Viewers per lid position (a double chest's lead).
     viewers: HashMap<IVec3, Vec<Viewer>>,
-    /// Furnaces and hoppers to tick, in a stable order.
+    /// Furnaces, hoppers and brewing stands to tick, in a stable order.
     ticking: BTreeSet<[i32; 3]>,
     tick: u64,
+    /// Sounds to play once [`Self::tick`] reaches their tick.
+    sounds: Vec<DueSound>,
+    /// Copper chests that became another block since the last tick.
+    reaged: Vec<IVec3>,
+    /// Dispensers and droppers to fire, by tick.
+    firing: BTreeMap<u64, BTreeSet<[i32; 3]>>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+struct DueSound {
+    due: u64,
+    at: DVec3,
+    name: &'static str,
+    data: i32,
 }
 
 #[derive(Debug, Clone, Copy)]
 struct Viewer {
     player: Entity,
     window: u8,
-    /// Furnace values last sent (`ContainerSetData` ids 0..3).
+    /// Values last sent (`ContainerSetData` ids 0..=3, [`window_data`]).
     sent: [i32; 4],
 }
 
@@ -169,7 +193,7 @@ pub(super) fn load(world: &mut World, pos: IVec3) -> Option<ContainerKind> {
         }
     };
     let mut containers = world.resource_mut::<BlockContainers>();
-    if kind.smelter().is_some() || kind == ContainerKind::Hopper {
+    if kind.ticks() {
         containers.ticking.insert(pos.to_array());
     }
     containers.live.insert(pos, container);
@@ -219,13 +243,17 @@ pub fn command_set_container_slot(
     slot: usize,
     stack: ItemStack,
 ) -> bool {
-    if load(world, pos).is_none() {
+    let Some(kind) = load(world, pos) else {
+        return false;
+    };
+    if kind == ContainerKind::ShulkerBox && is_shulker_box(stack.item_id()) {
         return false;
     }
     let placed =
         container_mut(world, pos).is_some_and(|mut c| c.items.set_item(slot, stack).is_ok());
     if placed {
         save(world, pos);
+        brewing::show_bottles(world, pos);
         refresh_viewers(world, pos, None);
     }
     placed
@@ -256,6 +284,10 @@ fn halves(world: &mut World, pos: IVec3) -> Option<(IVec3, Option<IVec3>)> {
     let Some(other) = container(world, pos).and_then(pair_pos) else {
         return Some((pos, None));
     };
+    // The other half may just not be loaded: the pair stays.
+    if chunk_entity(world, other).is_none() {
+        return Some((pos, None));
+    }
     let valid = kind.pairs()
         && load(world, other) == Some(kind)
         && container(world, other).and_then(pair_pos) == Some(pos);
@@ -311,6 +343,7 @@ fn store_view(world: &mut World, pos: IVec3, slots: &Inventory) {
             }
         }
         save(world, half);
+        brewing::show_bottles(world, half);
     }
 }
 
@@ -453,10 +486,14 @@ fn send_client_state(world: &World, pos: IVec3) {
     );
 }
 
-/// Play `name` at `at` with the container block's wire id as its data (BDS
+/// The wire id of a block state, as sounds about a block carry it.
+fn wire_block(world: &World, state: u32) -> i32 {
+    super::types::block_network_ids(world).to_wire(state) as i32
+}
+
+/// Play `name` at `at`. A container's sound carries its block's wire id (BDS
 /// 1.26.51 sends `chest.open`/`chest.closed` with the chest's hash).
-fn play_sound(world: &World, at: DVec3, name: &str, block: u32) {
-    let block = super::types::block_network_ids(world).to_wire(block);
+fn play_sound(world: &World, at: DVec3, name: &str, data: i32) {
     let pos = at.floor().as_ivec3();
     broadcast(
         world,
@@ -468,7 +505,7 @@ fn play_sound(world: &World, at: DVec3, name: &str, block: u32) {
                 y: at.y as f32,
                 z: at.z as f32,
             },
-            data: block as i32,
+            data,
             actor_identifier: "".into(),
             is_baby: false,
             is_global: false,
@@ -476,6 +513,69 @@ fn play_sound(world: &World, at: DVec3, name: &str, block: u32) {
             fire_at_position: None,
         }),
     );
+}
+
+/// Play a sound `delay` ticks from now; one already waiting is not doubled.
+fn queue_sound(world: &mut World, delay: u64, at: DVec3, name: &'static str, data: i32) {
+    let mut containers = world.resource_mut::<BlockContainers>();
+    let sound = DueSound {
+        due: containers.tick + delay,
+        at,
+        name,
+        data,
+    };
+    if !containers.sounds.contains(&sound) {
+        containers.sounds.push(sound);
+    }
+}
+
+fn play_due_sounds(world: &mut World) {
+    let mut containers = world.resource_mut::<BlockContainers>();
+    if containers.sounds.is_empty() {
+        return;
+    }
+    let now = containers.tick;
+    let (due, later): (Vec<_>, Vec<_>) = std::mem::take(&mut containers.sounds)
+        .into_iter()
+        .partition(|sound| sound.due <= now);
+    containers.sounds = later;
+    for sound in due {
+        play_sound(world, sound.at, sound.name, sound.data);
+    }
+}
+
+/// Send every viewer of the container at `pos` its `slots`, one
+/// `InventorySlot` each, in that order.
+fn send_slots(world: &World, pos: IVec3, slots: &[usize]) {
+    let containers = world.resource::<BlockContainers>();
+    let (Some(viewers), Some(container)) =
+        (containers.viewers.get(&pos), containers.live.get(&pos))
+    else {
+        return;
+    };
+    let ids = super::types::block_network_ids(world);
+    for &slot in slots {
+        let Some(item) = container
+            .items
+            .item(slot)
+            .and_then(|stack| super::inventory::wire_item(stack, ids))
+        else {
+            continue;
+        };
+        for viewer in viewers {
+            send(
+                world,
+                viewer.player,
+                InventorySlotPacket {
+                    container_id: viewer.window,
+                    slot: slot as u32,
+                    full_container_name: None,
+                    storage_item: None,
+                    item: item.clone(),
+                },
+            );
+        }
+    }
 }
 
 /// Lid open/close for the first/last viewer.
@@ -513,12 +613,13 @@ fn set_lid(world: &mut World, kind: ContainerKind, lid: IVec3, open: bool) {
     if let Some(other) = container(world, lid).and_then(pair_pos) {
         centre = (lid.as_dvec3() + other.as_dvec3()) * 0.5 + DVec3::splat(0.5);
     }
-    play_sound(
-        world,
-        centre,
-        if open { open_sound } else { close_sound },
-        runtime_id,
-    );
+    let name = if open { open_sound } else { close_sound };
+    let data = wire_block(world, runtime_id);
+    if kind == ContainerKind::ShulkerBox {
+        queue_sound(world, shulker::lid_sound_delay(open), centre, name, data);
+    } else {
+        play_sound(world, centre, name, data);
+    }
 }
 
 // ── Windows ─────────────────────────────────────────────────────────────────
@@ -558,6 +659,14 @@ pub(super) fn open(world: &mut World, player: Entity, clicked: IVec3) -> bool {
         .get_mut::<ContainerWindows>(player)
         .expect("checked above")
         .open(ScreenKind::Block(screen));
+    let values = container(world, clicked).map_or([0; 4], window_data);
+    // A brewing stand's values come before the window, zeros included; a
+    // furnace's follow its content.
+    if kind == ContainerKind::BrewingStand {
+        for (id, value) in values.into_iter().enumerate().take(brewing::VALUES) {
+            send(world, player, set_data(window, id, value));
+        }
+    }
     send(
         world,
         player,
@@ -576,21 +685,17 @@ pub(super) fn open(world: &mut World, player: Entity, clicked: IVec3) -> bool {
     let Some(lid) = lid(world, clicked) else {
         return true;
     };
-    let mut viewer = Viewer {
+    let viewer = Viewer {
         player,
         window,
-        sent: [0; 4],
+        sent: values,
     };
-    if kind.smelter().is_some()
-        && let Some(container) = container(world, clicked)
-    {
-        let values = furnace_values(container);
+    if kind.smelter().is_some() {
         for (id, value) in values.into_iter().enumerate() {
             if value != 0 {
                 send(world, player, set_data(window, id, value));
             }
         }
-        viewer.sent = values;
     }
     let first = {
         let mut containers = world.resource_mut::<BlockContainers>();
@@ -687,6 +792,9 @@ pub(super) fn commit_window(
         if let Some(taken) = taken {
             pay_smelting_xp(world, player, screen.at, &taken);
         }
+    }
+    if screen.kind == ContainerKind::BrewingStand {
+        brewing::ingredient_changed(world, screen.at, before, &after);
     }
     store_view(world, screen.at, &after);
     refresh_viewers(world, screen.at, Some(player));
@@ -897,8 +1005,10 @@ fn pair_candidates(pos: IVec3, direction: &str) -> [IVec3; 2] {
     }
 }
 
-/// A block was placed at `pos`: create its container actor and pair chests.
-pub(super) fn placed(world: &mut World, pos: IVec3) {
+/// A block was placed at `pos`, from `item` on the clicked face: create its
+/// container actor, pair chests and fill a shulker box with what the item
+/// holds.
+pub(super) fn placed(world: &mut World, pos: IVec3, item: Option<(&ItemStack, u8)>) {
     let Some((kind, _)) = kind_at(world, pos) else {
         return;
     };
@@ -912,10 +1022,17 @@ pub(super) fn placed(world: &mut World, pos: IVec3) {
     if load(world, pos).is_none() {
         return;
     }
+    if let Some((item, face)) = item
+        && kind == ContainerKind::ShulkerBox
+    {
+        shulker::unpack(world, pos, item, face);
+    }
     // BDS announces a new chest, trapped chest, ender chest or barrel with
     // its client-side state (`{BlockEntityVersion, id, x, y, z}`), not a
     // furnace, blast furnace, smoker or hopper (placement capture,
-    // `tools/bds-sweep/scripts/containers-flint.txt`).
+    // `tools/bds-sweep/scripts/containers-flint.txt`), nor a dispenser,
+    // dropper (`testdata/bds-dispensers.jsonl`) or brewing stand
+    // (`testdata/bds-brewing.jsonl`).
     if announced_on_placement(kind) {
         send_client_state(world, pos);
     }
@@ -933,6 +1050,8 @@ pub(super) fn announced_on_placement(kind: ContainerKind) -> bool {
             | ContainerKind::TrappedChest
             | ContainerKind::EnderChest
             | ContainerKind::Barrel
+            | ContainerKind::ShulkerBox
+            | ContainerKind::CopperChest
     )
 }
 
@@ -968,6 +1087,9 @@ fn try_pair(world: &mut World, pos: IVec3, kind: ContainerKind) {
         }
         save(world, other);
         save(world, pos);
+        if kind == ContainerKind::CopperChest {
+            copper::join(world, other, pos);
+        }
         send_client_state(world, other);
         send_client_state(world, pos);
         return;
@@ -979,12 +1101,23 @@ pub(super) struct BrokenContainer {
     /// Stacks to scatter, and whether they split into random 10..30 chunks.
     pub drops: Vec<ItemStack>,
     pub randomize: bool,
+    /// `drops` has the block itself, holding its contents (a filled shulker
+    /// box): the block drops nothing else.
+    pub has_block: bool,
+}
+
+impl BrokenContainer {
+    /// Whether the broken block's own drops are already in the container's.
+    pub(super) fn is_whole(broken: Option<&Self>) -> bool {
+        broken.is_some_and(|broken| broken.has_block)
+    }
 }
 
 /// Before the block at `pos` is removed: close its windows, unpair a double
 /// chest and take its contents out.
 pub(super) fn breaking(world: &mut World, pos: IVec3) -> Option<BrokenContainer> {
     let kind = load(world, pos)?;
+    let state = kind_at(world, pos)?.1;
     unpack_loot(world, pos);
     close_viewers(world, pos, kind);
     if let Some((_, Some(_))) = halves(world, pos) {
@@ -998,6 +1131,9 @@ pub(super) fn breaking(world: &mut World, pos: IVec3) -> Option<BrokenContainer>
     let mut containers = world.resource_mut::<BlockContainers>();
     containers.ticking.remove(&pos.to_array());
     let container = containers.live.remove(&pos)?;
+    if kind == ContainerKind::ShulkerBox {
+        return Some(shulker::pack(world, &container, state));
+    }
     Some(BrokenContainer {
         drops: container
             .items
@@ -1006,7 +1142,8 @@ pub(super) fn breaking(world: &mut World, pos: IVec3) -> Option<BrokenContainer>
             .filter(|stack| !stack.is_empty())
             .cloned()
             .collect(),
-        randomize: kind.smelter().is_none(),
+        randomize: kind.smelter().is_none() && kind != ContainerKind::BrewingStand,
+        has_block: false,
     })
 }
 
@@ -1075,7 +1212,14 @@ pub(super) fn drop_contents(world: &mut World, pos: IVec3, broken: BrokenContain
 
 // ── Ticking ─────────────────────────────────────────────────────────────────
 
-fn furnace_values(container: &BlockContainer) -> [i32; 4] {
+/// The values a window on `container` shows, by `ContainerSetData` id: a
+/// furnace's cook time, burn time, burn duration and stored XP, or a brewing
+/// stand's brew time, fuel left and fuel total.
+fn window_data(container: &BlockContainer) -> [i32; 4] {
+    if container.kind == ContainerKind::BrewingStand {
+        let b = container.brewing;
+        return [b.brew_time, b.fuel_amount, b.fuel_total, 0];
+    }
     let f = container.furnace;
     [f.cook_time, f.lit_time, f.lit_duration, f.stored_xp]
 }
@@ -1088,7 +1232,7 @@ fn set_data(window: u8, id: usize, value: i32) -> ContainerSetDataPacket {
     }
 }
 
-/// Register furnaces and hoppers of a chunk that just loaded.
+/// Register the containers that tick of a chunk that just loaded.
 pub fn register_chunk_tickers(
     add: On<Add, ChunkData>,
     chunks: Query<&ChunkData>,
@@ -1108,19 +1252,23 @@ pub fn register_chunk_tickers(
             .0
             .get_by_runtime_id(runtime_id)
             .and_then(|entry| ContainerKind::from_block(&entry.string_id));
-        if kind.is_some_and(|kind| kind.smelter().is_some() || kind == ContainerKind::Hopper) {
+        if kind.is_some_and(ContainerKind::ticks) {
             containers.ticking.insert([x, y, z]);
         }
     }
 }
 
-/// Exclusive per-tick system: furnaces, hoppers, viewer upkeep.
+/// Exclusive per-tick system: furnaces, hoppers, brewing stands, dispensers,
+/// copper chest halves, viewer upkeep.
 pub fn tick_block_containers(world: &mut World) {
     let tick = {
         let mut containers = world.resource_mut::<BlockContainers>();
         containers.tick += 1;
         containers.tick
     };
+    play_due_sounds(world);
+    copper::match_halves(world);
+    dispenser::fire_due(world, tick);
     let ticking: Vec<IVec3> = world
         .resource::<BlockContainers>()
         .ticking
@@ -1131,6 +1279,7 @@ pub fn tick_block_containers(world: &mut World) {
         match load(world, pos) {
             Some(kind) if kind.smelter().is_some() => tick_furnace(world, pos, kind),
             Some(ContainerKind::Hopper) => tick_hopper(world, pos),
+            Some(ContainerKind::BrewingStand) => brewing::tick(world, pos),
             _ => {
                 let mut containers = world.resource_mut::<BlockContainers>();
                 containers.ticking.remove(&pos.to_array());
@@ -1167,8 +1316,10 @@ fn upkeep_viewers(world: &mut World, tick: u64) {
             if !open {
                 continue;
             }
-            if let Some(container) = container(world, lid).filter(|c| c.kind.smelter().is_some()) {
-                let values = furnace_values(container);
+            if let Some(container) = container(world, lid)
+                .filter(|c| c.kind.smelter().is_some() || c.kind == ContainerKind::BrewingStand)
+            {
+                let values = window_data(container);
                 for (id, (now, sent)) in values.iter().zip(viewer.sent).enumerate() {
                     if *now != sent {
                         send(world, viewer.player, set_data(viewer.window, id, *now));
@@ -1401,6 +1552,7 @@ fn insert_one(slots: &mut Inventory, range: std::ops::Range<usize>, stack: &Item
 /// Slots of a container a hopper may insert `stack` into, entering from
 /// above (`from_above`) or a side.
 fn insert_range(
+    world: &World,
     kind: ContainerKind,
     size: usize,
     stack: &ItemStack,
@@ -1408,6 +1560,8 @@ fn insert_range(
 ) -> Option<std::ops::Range<usize>> {
     match kind {
         ContainerKind::EnderChest => None,
+        ContainerKind::ShulkerBox if is_shulker_box(stack.item_id()) => None,
+        ContainerKind::BrewingStand => brewing::hopper_slots(world, stack, from_above),
         _ if kind.smelter().is_some() => {
             if from_above {
                 Some(0..1)
@@ -1433,6 +1587,7 @@ fn extract_slots(kind: ContainerKind, slots: &Inventory) -> Vec<usize> {
             }
             out
         }
+        ContainerKind::BrewingStand => brewing::BOTTLES.collect(),
         _ => (0..slots.size()).collect(),
     }
 }
@@ -1487,7 +1642,8 @@ fn hopper_push(world: &mut World, pos: IVec3) -> bool {
         if stack.is_empty() {
             continue;
         }
-        let Some(range) = insert_range(target_kind, target_slots.size(), &stack, from_above) else {
+        let Some(range) = insert_range(world, target_kind, target_slots.size(), &stack, from_above)
+        else {
             continue;
         };
         if insert_one(&mut target_slots, range, &stack) {
@@ -1577,16 +1733,49 @@ pub fn forget_replaced(
         return;
     };
     let event = changed.event();
+    let entry = |runtime_id: u32| blocks.0.get_by_runtime_id(runtime_id);
     let kind = |runtime_id: u32| {
-        blocks
-            .0
-            .get_by_runtime_id(runtime_id)
-            .and_then(|entry| ContainerKind::from_block(&entry.string_id))
+        entry(runtime_id).and_then(|entry| ContainerKind::from_block(&entry.string_id))
     };
-    if kind(event.old_block) != kind(event.new_block) {
+    let (old, new) = (kind(event.old_block), kind(event.new_block));
+    if old.is_none() && new.is_none() {
+        return;
+    }
+    let same_block =
+        entry(event.old_block).map(|entry| entry.id) == entry(event.new_block).map(|e| e.id);
+    if old != new || !same_block && !new.is_some_and(ContainerKind::changes_block) {
         containers.live.remove(&event.block_pos);
         containers.ticking.remove(&event.block_pos.to_array());
+    } else if !same_block && new == Some(ContainerKind::CopperChest) {
+        containers.reaged.push(event.block_pos);
     }
+}
+
+/// The actor of the container at `pos` when its block, `old`, is about to
+/// become `new`, another block of the same container (a copper chest ages):
+/// the chunk drops an actor whose block changes, so the caller stores this
+/// one again.
+pub(super) fn actor_kept(
+    world: &World,
+    chunk: Entity,
+    pos: IVec3,
+    old: u32,
+    new: u32,
+) -> Option<BlockEntity> {
+    if old == new {
+        return None;
+    }
+    let blocks = &world.get_resource::<BlockRegistryResource>()?.0;
+    let kind = |state| ContainerKind::from_block(&blocks.get_by_runtime_id(state)?.string_id);
+    let container = kind(old).filter(|kind| kind.changes_block())?;
+    if kind(new) != Some(container) {
+        return None;
+    }
+    let actors = world.get::<ChunkData>(chunk)?.inner.block_entities();
+    actors
+        .iter()
+        .find(|actor| actor.position() == pos.to_array())
+        .cloned()
 }
 
 #[cfg(test)]

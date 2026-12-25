@@ -39,8 +39,8 @@ const CASES: &str = include_str!("testdata/bds-tool-use-cases.json");
 
 /// Cases whose block's own use answers instead of the tool, which belong to
 /// those blocks' rows: only the held stack is compared (the axe must not
-/// wear). BDS opened the door without sending its block, and opened the
-/// copper chest, which this server does not open yet (the axe leaves it).
+/// wear). BDS opened the door without sending its block; the copper chest it
+/// opened is compared in `containers/tests/copper.rs`.
 const BLOCK_USES: [&str; 2] = [
     "axe_weathered_copper_door",
     "axe_waxed_exposed_copper_chest",
