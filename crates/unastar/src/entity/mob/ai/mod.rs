@@ -328,7 +328,12 @@ struct Deferred {
     transport: Vec<(Entity, transport::TransportWork)>,
 }
 
-type BrainQuery = (Entity, Ref<'static, DefinitionState>, Has<Dead>);
+type BrainQuery = (
+    Entity,
+    Ref<'static, DefinitionState>,
+    Ref<'static, MobBrain>,
+    Has<Dead>,
+);
 type ViewQuery = (
     Entity,
     &'static Position,
@@ -342,7 +347,7 @@ type ViewQuery = (
 #[allow(clippy::type_complexity)]
 pub fn tick_mob_ai(
     world: &mut World,
-    brains: &mut QueryState<BrainQuery, (With<MobKind>, With<MobBrain>)>,
+    brains: &mut QueryState<BrainQuery, With<MobKind>>,
     views: &mut QueryState<ViewQuery, With<MobKind>>,
     players: &mut QueryState<(Entity, &Position, &Rotation), With<Player>>,
     items: &mut QueryState<(Entity, &Position), With<DroppedItem>>,
@@ -352,11 +357,12 @@ pub fn tick_mob_ai(
     scratch.mobs.clear();
     scratch
         .mobs
-        .extend(brains.iter(world).map(|(entity, definition, dead)| {
+        .extend(brains.iter(world).map(|(entity, definition, brain, dead)| {
             let turn = if dead {
                 Turn::Die
             } else {
-                Turn::Think(definition.is_changed())
+                // A brain given later knows none of its goals yet either.
+                Turn::Think(definition.is_changed() || brain.is_added())
             };
             (entity, turn)
         }));
