@@ -40,8 +40,9 @@ for (const [who, x] of [['Survivor', 8], ['Creator', 40]]) {
         if (c.try.item === undefined && item) c.try.item = at - 12;
       }
       if (at === 12) by === 'lever' ? c.set([1, 0, 0], 'lever', { lever_direction: 'up_north_south', open_bit: true }) : c.set([1, 0, 0], 'redstone_block');
-      // The key is up long before the next one stands there.
-      if (at === EACH - 14) c.order(who, 'stop');
+      // The key is up: BDS has to be told, or it goes on with whatever stands there next.
+      if (at === EACH - 14) c.order(who, `action abort ${c.text([0, 0, 0])} 2`);
+      if (at === EACH - 12) c.order(who, `action stop ${c.text([0, 0, 0])} 2`);
       // And it is taken away long before it goes off.
       if (at === EACH - 6) {
         c.note('try', [by, offset ?? 'nobody', c.try.gone ?? null, c.try.lit ?? null, c.try.item ?? null]);
