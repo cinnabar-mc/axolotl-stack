@@ -10,6 +10,7 @@ use tracing::{debug, trace};
 
 use super::client_packets::permissions::{Ability, may};
 use super::packet_queues::{BlockAction, BlockPacketQueue};
+use super::vibration::{GameEvent, caused_by, to_block};
 use crate::ecs::events::{EventBuffer, ServerEvent};
 use crate::entity::components::{BreakingState, PlayerSession, PlayerUuid};
 use crate::protection::{Exploit, Protection, report};
@@ -795,6 +796,7 @@ pub(crate) fn commit_block_event(world: &mut World, event: &ServerEvent) {
                 });
             let held_item = held_item(world, *entity).map(|stack| stack.item_id().to_owned());
             set_block(world, pos, *block_id, false);
+            to_block(world, pos, *block_id, GameEvent::BlockPlace, Some(*entity));
             if let Some((above, upper_state)) = upper {
                 set_block(world, above, upper_state, false);
             }
@@ -1115,6 +1117,13 @@ fn apply_break_block(world: &mut World, breaking_player: Entity, x: i32, y: i32,
     }
 
     super::falling::schedule_gravity_checks(world, IVec3::new(x, y, z));
+    to_block(
+        world,
+        IVec3::new(x, y, z),
+        original_block_id,
+        GameEvent::BlockDestroy,
+        Some(breaking_player),
+    );
     crate::entity::mob::life::block_sensor::broken_by_player(
         world,
         breaking_player,
@@ -1505,8 +1514,12 @@ fn interact_with_block(
     super::signs::used(world, entity, clicked, held_id.as_deref())
         .or_else(|| super::flower_pots::used(world, entity, clicked, face))
         .or_else(|| super::operator_blocks::used(world, entity, clicked))
-        .or_else(|| super::block_use::used(world, entity, clicked))
-        .or_else(|| super::utility::used(world, entity, clicked, face))
+        .or_else(|| {
+            caused_by(world, entity, |world| {
+                super::block_use::used(world, entity, clicked)
+                    .or_else(|| super::utility::used(world, entity, clicked, face))
+            })
+        })
         .or_else(|| crate::entity::mob::interaction::leash::use_fence(world, entity, clicked))
         .or_else(|| crate::entity::player_life::sleep::used(world, entity, clicked))
 }
@@ -1973,6 +1986,7 @@ fn break_loose(
     drops: fn(&mut World, u32) -> Vec<crate::item::ItemStack>,
 ) {
     break_particles(world, pos, state);
+    to_block(world, pos, state, GameEvent::BlockDestroy, None);
     let broken = super::containers::breaking(world, pos);
     let held = super::utility::breaking(world, pos);
     write_block(world, pos, *blocks::AIR, false);
@@ -2053,6 +2067,7 @@ pub(crate) fn destroy_block_with(world: &mut World, pos: IVec3, clear: impl FnOn
         return;
     }
     break_particles(world, pos, original);
+    to_block(world, pos, original, GameEvent::BlockDestroy, None);
     let broken = super::containers::breaking(world, pos);
     let held = super::utility::breaking(world, pos);
     clear(world);

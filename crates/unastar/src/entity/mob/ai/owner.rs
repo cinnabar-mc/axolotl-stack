@@ -8,7 +8,9 @@
 //! - A pet at least `start_distance` from its owner walks to the owner until
 //!   it is within `stop_distance`. Beyond [`PET_TELEPORT_DISTANCE`] it
 //!   teleports beside the owner instead, when `can_teleport` allows it. On a
-//!   lead it does neither: it would break the lead.
+//!   lead it does neither: it would break the lead. Without
+//!   `ignore_vibration` (the allay) it stays by the note block it heard
+//!   ([`super::deliver`]).
 //! - `teleport_to_owner` teleports as soon as its filter passes (a fighting
 //!   wolf 24 blocks away, a panicking pet 12 blocks away), at most once per
 //!   cooldown.
@@ -46,6 +48,7 @@ use crate::entity::mob::constants::{
 };
 use crate::entity::mob::events::MobFacts;
 use crate::entity::mob::leash::Leashed;
+use crate::entity::mob::life::hearing::liked_note_block;
 use crate::entity::mob::life::pets::{self, Sitting};
 use crate::entity::mob::net::network::MobNetState;
 use crate::entity::mob::state::{LastAttack, LastHurt};
@@ -188,14 +191,14 @@ impl GoalContext<'_> {
 
     /// Whether the pet sits, is on a lead or rides something, so that it
     /// neither walks nor teleports to its owner.
-    fn held_back(&self) -> bool {
+    pub(super) fn held_back(&self) -> bool {
         self.sitting()
             || self.config::<Leashed>().is_some()
             || crate::entity::riding::mount_of(self.world, self.entity).is_some()
     }
 
     /// The owner's feet and eyes while the owner is there to be followed.
-    fn owner(&self) -> Option<(DVec3, DVec3)> {
+    pub(super) fn owner(&self) -> Option<(DVec3, DVec3)> {
         let owner = pets::present_owner(self.world, self.entity)?;
         let eye = self.world.get::<Position>(owner)?.0;
         Some((eye - DVec3::Y * PLAYER_EYE_HEIGHT, eye))
@@ -237,8 +240,16 @@ impl GoalContext<'_> {
         let Some((feet, _)) = self.owner().filter(|_| !self.held_back()) else {
             return false;
         };
+        if self.heeds_note_block(goal) {
+            return false;
+        }
         let distance = feet.distance(self.body.feet);
         distance >= goal.start_distance && (goal.can_teleport || distance <= goal.max_distance)
+    }
+
+    /// Whether a note block the mob heard keeps it from its owner.
+    fn heeds_note_block(&self, goal: &FollowOwnerGoal) -> bool {
+        !goal.ignore_vibration && liked_note_block(self.world, self.entity).is_some()
     }
 
     pub(super) fn follow_owner_can_continue(&self) -> bool {
@@ -246,6 +257,7 @@ impl GoalContext<'_> {
             return false;
         };
         !self.held_back()
+            && !self.heeds_note_block(goal)
             && self
                 .owner()
                 .is_some_and(|(feet, _)| feet.distance(self.body.feet) > goal.stop_distance)

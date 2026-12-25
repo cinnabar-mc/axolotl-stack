@@ -1635,6 +1635,19 @@ pub const SWOOP_FIRST_TICKS: u32 = 10;
 /// dive passes one unseen (Java Edition looks every 20).
 pub const SWOOP_CAT_TICKS: u64 = 5;
 
+// --- Dancers (`mob::life::dancing`) -----------------------------------------
+
+/// The allay's; provisional: Java Edition's.
+pub const ALLAY_DANCE: super::native::DanceClass = super::native::DanceClass {
+    range: 10.0,
+    joins_late: true,
+};
+/// The parrot's; provisional: the Minecraft Wiki's for both editions.
+pub const PARROT_DANCE: super::native::DanceClass = super::native::DanceClass {
+    range: 3.0,
+    joins_late: false,
+};
+
 // --- The wither, the breeze and the creaking (`mob::boss`, `mob::ai::{wither, breeze}`,
 // `server::game::creaking_heart`) ------------------------------------------------------
 

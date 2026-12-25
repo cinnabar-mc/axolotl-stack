@@ -23,6 +23,7 @@ pub(crate) mod carry;
 mod climb;
 mod control;
 pub(crate) mod crossbow;
+mod deliver;
 mod dig;
 mod dolphin;
 mod eat_block;
@@ -31,6 +32,7 @@ mod flee_sun;
 mod flight;
 pub(crate) mod flower;
 pub mod fly;
+mod follow_mob;
 mod fox;
 mod frog;
 mod glide;
@@ -70,6 +72,7 @@ pub(crate) mod shore;
 pub mod silverfish;
 pub(crate) mod sit;
 mod skip;
+mod soar;
 pub(crate) mod spell;
 mod swim;
 mod swim_flock;
@@ -78,6 +81,7 @@ mod targeting;
 mod timer_flags;
 pub(crate) mod transport;
 mod turns;
+pub(crate) mod warden;
 
 pub(crate) use self::control::wrap_degrees;
 pub(crate) use raid_garden::Appetite;
@@ -276,6 +280,10 @@ struct Deferred {
     beams: Vec<(Entity, super::combat::beam::BeamWork)>,
     /// Charges through the water that hit `(mob, target)`.
     charges: Vec<(Entity, Entity)>,
+    /// Carried items thrown to somebody.
+    throws: Vec<(Entity, deliver::Throw)>,
+    /// Wardens roaring, smelling, striking and gone.
+    wardens: Vec<(Entity, warden::WardenWork)>,
     /// What foxes, pandas and sniffers do to the world.
     land: Vec<(Entity, land::LandWork)>,
     /// Containers looked into and left.
@@ -459,6 +467,12 @@ pub fn tick_mob_ai(
     }
     for (mob, target) in deferred.charges.drain(..) {
         super::combat::charge::hit(world, mob, target);
+    }
+    for (entity, throw) in deferred.throws.drain(..) {
+        deliver::throw_item(world, entity, throw);
+    }
+    for (entity, work) in deferred.wardens.drain(..) {
+        warden::finish(world, entity, work);
     }
     for (entity, work) in deferred.land.drain(..) {
         land::finish(world, entity, work);
@@ -700,6 +714,18 @@ fn think(
         });
     }
 
+    if let Some(soar) = states.mount.soar.take() {
+        effects.pitch = Some(soar.pitch);
+        let (yaw, head_yaw) = soar::settled(mob, rotation.yaw, soar.yaw, soar.yaw);
+        return Some(Output {
+            yaw,
+            head_yaw,
+            velocity: velocity + soar.push,
+            swimming: false,
+            effects,
+        });
+    }
+
     if let Some(drive) = states.mount.drive.take() {
         effects.pitch = Some(drive.pitch);
         return Some(Output {
@@ -819,9 +845,14 @@ fn think(
             effects.resting = Some(true);
             states.fly.reset();
         }
+        if rotation.pitch != 0.0 {
+            // As its last driver left it.
+            effects.pitch = Some(0.0);
+        }
+        let (yaw, head_yaw) = soar::settled(mob, rotation.yaw, flight.yaw, flight.yaw);
         return Some(Output {
-            yaw: flight.yaw,
-            head_yaw: flight.yaw,
+            yaw,
+            head_yaw,
             velocity: flight.velocity,
             swimming: false,
             effects,
@@ -853,6 +884,7 @@ fn think(
         let (yaw, velocity) = flight::steer(&body, movement, motion);
         let mut head_yaw = rotation.head_yaw;
         look.tick(feet + DVec3::Y * body.height, yaw, &mut head_yaw);
+        let (yaw, head_yaw) = soar::settled(mob, rotation.yaw, yaw, head_yaw);
         return Some(Output {
             yaw,
             head_yaw,
@@ -1281,6 +1313,12 @@ fn apply(world: &mut World, entity: Entity, output: Output, deferred: &mut Defer
     if let Some(hive) = effects.hive {
         deferred.hives.push((entity, hive));
     }
+    if let Some(throw) = effects.throw {
+        deferred.throws.push((entity, throw));
+    }
+    deferred
+        .wardens
+        .extend(effects.warden.into_iter().map(|work| (entity, work)));
     deferred
         .beams
         .extend(effects.beam.into_iter().map(|work| (entity, work)));

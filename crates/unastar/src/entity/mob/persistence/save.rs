@@ -245,6 +245,12 @@ pub(super) fn encode_mob(world: &World, mob: Entity, unique_id: i64) -> Vec<u8> 
     if let Some((name, pose)) = crate::entity::mob::armor_stand::save(world, mob) {
         put(name, pose);
     }
+    if let Some((name, cooldown)) = crate::entity::mob::life::allay::save(world, mob) {
+        put(name, cooldown);
+    }
+    if let Some((name, nuisances)) = crate::entity::mob::life::suspicion::save(world, mob) {
+        put(name, nuisances);
+    }
     for (name, value) in crate::entity::mob::life::shore_records::save(world, mob) {
         put(name, value);
     }

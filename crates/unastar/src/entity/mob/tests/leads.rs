@@ -40,7 +40,7 @@ use crate::entity::mob::components::spawn_entity::{
     SpawnEntityConfig, SpawnEntityTimers, SpawnRule, SpawnTimer, Spawned,
 };
 use crate::entity::mob::components::{
-    KnockbackPower, LeashRules, LeashableToConfig, NameableConfig,
+    InteractConfig, KnockbackPower, LeashRules, LeashableToConfig, NameableConfig,
 };
 use crate::entity::mob::events::MobFacts;
 use crate::entity::mob::interaction::actions::MobActionQueue;
@@ -1120,7 +1120,15 @@ fn every_spawnable_nameable_mob_takes_a_name_and_keeps_it_over_a_reload() {
         let mob = adult(&mut h, id, DVec3::new(2.5, -60.0, 0.5));
         h.put(0, tag.clone());
         h.select(0);
+        // The allay takes what it is offered, a name tag too, unless the
+        // player sneaks.
+        let takes_items = h.world().get::<InteractConfig>(mob);
+        let sneaks =
+            takes_items.is_some_and(|rows| rows.interactions.iter().any(|row| row.hands_over()));
+        let player = h.player;
+        h.world().get_mut::<PlayerState>(player).unwrap().sneaking = sneaks;
         interact(&mut h, mob);
+        h.world().get_mut::<PlayerState>(player).unwrap().sneaking = false;
         let config = h.world().get::<NameableConfig>(mob).unwrap();
         if !config.allow_name_tag_renaming {
             assert_eq!(count(&mut h, 0), 1, "{id} takes no name tag");

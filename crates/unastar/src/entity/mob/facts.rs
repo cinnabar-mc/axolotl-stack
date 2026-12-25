@@ -1,6 +1,6 @@
 //! Filter tests about an actor's condition: its health, effects, fire,
-//! target, name tag, colour, sleep and sneaking, and the weather over it
-//! ([`MobFacts`] answers the rest).
+//! target, name tag, colour, sleep and sneaking, empty hands and armour slots,
+//! and the weather over it ([`MobFacts`] answers the rest).
 //!
 //! `target_distance` runs from the mob's feet to its target's position,
 //! which for a player is its eyes, as `max_dist` does
@@ -40,7 +40,9 @@ pub(super) fn supports(test: BuiltinTest, subject: Subject) -> bool {
         BuiltinTest::ActorHealth => {
             matches!(subject, Subject::Self_ | Subject::Other | Subject::Target)
         }
-        BuiltinTest::HasMobEffect
+        BuiltinTest::AllSlotsEmpty
+        | BuiltinTest::AnySlotEmpty
+        | BuiltinTest::HasMobEffect
         | BuiltinTest::HasTarget
         | BuiltinTest::IsColor
         | BuiltinTest::IsMissingHealth
@@ -72,6 +74,14 @@ pub(super) fn fact(world: &World, entity: Entity, test: &FilterTest) -> Option<F
                     .get::<Effects>(entity)
                     .is_some_and(|effects| effects.has(effect)),
             )
+        }
+        BuiltinTest::AllSlotsEmpty => {
+            let slots = super::gear::domain_slots(test.value.as_str()?)?;
+            Fact::Matches(super::gear::empty_slots(world, entity, slots) == slots.len())
+        }
+        BuiltinTest::AnySlotEmpty => {
+            let slots = super::gear::domain_slots(test.value.as_str()?)?;
+            Fact::Matches(super::gear::empty_slots(world, entity, slots) > 0)
         }
         BuiltinTest::OnFire => Fact::Bool(burning(world, entity)),
         BuiltinTest::IsSleeping => Fact::Bool(shows(world, entity, actor_flags::SLEEPING)),

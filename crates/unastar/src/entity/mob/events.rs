@@ -545,7 +545,8 @@ impl FilterContext for MobFacts<'_> {
             BuiltinTest::IsVariant => self.appearance(entity, ids::VARIANT)?,
             BuiltinTest::IsMarkVariant => self.appearance(entity, ids::MARK_VARIANT)?,
             BuiltinTest::IsSkinId => self.appearance(entity, ids::SKIN_ID)?,
-            // Only players hold the key.
+            // Only players hold the key. (`is_sneaking` is one of `super::facts`:
+            // a mob sneaks too.)
             BuiltinTest::IsSneakHeld => Fact::Bool(
                 self.world
                     .get::<PlayerState>(entity)

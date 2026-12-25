@@ -20,7 +20,7 @@ pub(super) fn supports(test: BuiltinTest, subject: Subject) -> bool {
         BuiltinTest::HasEquipmentTag => {
             matches!(subject, Subject::Self_ | Subject::Other | Subject::Player)
         }
-        BuiltinTest::AllSlotsEmpty | BuiltinTest::ActorHasItemWithEnchantmentInSlot => {
+        BuiltinTest::ActorHasItemWithEnchantmentInSlot => {
             matches!(subject, Subject::Self_ | Subject::Other)
         }
         BuiltinTest::HasSameEquipmentInSlotAs => subject == Subject::Other,
@@ -48,11 +48,6 @@ pub(super) fn fact(world: &World, mob: Entity, entity: Entity, test: &FilterTest
                     .any(|item| item.has_tag(tag)),
             )
         }
-        BuiltinTest::AllSlotsEmpty => Fact::Matches(
-            domain_slots(test.value.as_str()?)?
-                .iter()
-                .all(|slot| worn(world, entity, *slot).is_none()),
-        ),
         BuiltinTest::HasSameEquipmentInSlotAs => {
             let same = |slot: &GearSlot| {
                 let (theirs, own) = (worn(world, entity, *slot), worn(world, mob, *slot));

@@ -11,6 +11,7 @@ use super::power::{self, View};
 use super::{Circuit, Redstone};
 use crate::entity::systems::BlockSource;
 use crate::registry::BlockRegistry;
+use crate::server::game::block_update::support::Face;
 use crate::server::game::types::BlockRegistryResource;
 use crate::world::ecs::ChunkData;
 
@@ -84,6 +85,11 @@ impl Circuit for Live<'_> {
             .or_else(|| crate::server::game::utility::comparator_signal(self.0, pos))
             .or_else(|| crate::server::game::operator_blocks::comparator_signal(self.0, pos))
             .or_else(|| crate::server::game::containers::carried_signal(self.0, pos))
+            .or_else(|| crate::server::game::sculk::comparator_signal(self.0, pos))
+    }
+
+    fn sensor_power(&self, pos: IVec3) -> u8 {
+        crate::server::game::sculk::power(self.0, pos)
     }
 
     fn note_block(&mut self, pos: IVec3) {
@@ -138,7 +144,15 @@ impl Circuit for Live<'_> {
     }
 
     fn sound(&mut self, sound: &str, pos: Vec3) {
+        use crate::server::game::vibration::{GameEvent, at_block};
         use jolyne::valentine::{LevelSoundEventPacket, McpePacket};
+        // Only pistons sound here.
+        let event = if sound == "piston.out" {
+            GameEvent::BlockActivate
+        } else {
+            GameEvent::BlockDeactivate
+        };
+        at_block(self.0, pos.floor().as_ivec3(), event, None);
         let packet = McpePacket::from(LevelSoundEventPacket {
             sound_event: sound.into(),
             position: jolyne::valentine::Vec3 {
@@ -184,6 +198,16 @@ pub(crate) fn look_again(world: &mut World, pos: IVec3) {
     if let Some(mut redstone) = world.get_resource_mut::<Redstone>() {
         redstone.look_again(pos);
     }
+}
+
+/// The signal the block on side `from` of `pos` gives it now.
+pub(crate) fn signal_into(world: &mut World, pos: IVec3, from: Face) -> u8 {
+    if !world.contains_resource::<Redstone>() {
+        return 0;
+    }
+    world.resource_scope(|world, redstone: Mut<Redstone>| {
+        redstone.signal_into(&Live(world), pos, from)
+    })
 }
 
 /// Step the circuit one game tick (exclusive: edits chunks).

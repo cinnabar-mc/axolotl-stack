@@ -84,7 +84,24 @@ pub struct PlayerFall {
     pub landing: Option<f64>,
     /// The feet before the input of the unresolved landing.
     pub landed_from: Option<DVec3>,
+    /// It got off onto the top of its mount, where the server's copy of it
+    /// finds no ground: the way down from there does not hurt.
+    pub spared: Option<Spared>,
 }
+
+/// The way down from the top of a mount (`entity::riding`). Provisional, until
+/// the movement judge takes such a mount for ground.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Spared {
+    /// The height of the feet over the place it got off.
+    rise: f64,
+    /// Inputs that rested up there: the first after a teleport do.
+    rests: u8,
+}
+
+/// Inputs a player may rest where it got off before that place counts as
+/// ground like any other.
+const MOST_RESTS: u8 = 20;
 
 /// The shortest fall (as [`FallDistance`] counts it) whose landing sounds.
 /// The falls behind the BDS 1.26.51 race captures' `land` sounds are 0.84
@@ -99,12 +116,25 @@ impl PlayerFall {
     pub fn after_move(&mut self, dy: f64, on_ground: bool, flying: bool, gliding: bool) {
         if flying {
             self.fall = FallDistance::default();
+            self.spared = None;
             return;
+        }
+        if let Some(spared) = &mut self.spared {
+            spared.rise += dy;
         }
         if gliding && dy > -GLIDE_SAFE_DESCENT {
             self.fall.distance = 1.0;
         }
         self.fall = self.fall.after_move(dy, on_ground, None);
+        if on_ground && let Some(mut spared) = self.spared.take() {
+            let below = (-spared.rise).max(0.0);
+            if let Some(distance) = &mut self.fall.landed {
+                *distance = (*distance - below).max(0.0);
+            } else if below < 0.5 && spared.rests < MOST_RESTS {
+                spared.rests += 1;
+                self.spared = Some(spared);
+            }
+        }
         if let Some(distance) = self.fall.landed {
             self.landing = Some(
                 self.landing
@@ -438,6 +468,7 @@ pub fn hurt_players_by_environment(
             && let Some(mut fall) = world.get_mut::<PlayerFall>(player)
         {
             fall.fall = FallDistance::default();
+            fall.spared = None;
         }
         if !hurtable(world, player) {
             continue;

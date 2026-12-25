@@ -22,6 +22,7 @@ use crate::entity::definition::{ComponentError, ComponentKindsBuilder, Definitio
 use crate::entity::mob::MobKind;
 use crate::entity::mob::gear::inventory::MobInventory;
 use crate::entity::spawn_item_drop;
+use crate::entity::vehicle::container_data;
 use crate::item::ItemStack;
 
 /// Why an inventory or its equipment slots cannot be compiled.
@@ -165,7 +166,7 @@ pub fn register_component_kinds(
             // The command block minecart shows its command block's.
             let (container_type, size) = entity
                 .get::<MobKind>()
-                .and_then(|kind| crate::entity::vehicle::container_data(kind.0.actor_type))
+                .and_then(|kind| container_data(kind.0.actor_type))
                 .unwrap_or((config.screen.wire_type(), config.size as i32));
             show_container(entity, container_type, size);
             show_slots_per_strength(entity, config.per_strength);

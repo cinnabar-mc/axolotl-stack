@@ -26,6 +26,7 @@ pub(crate) mod containers;
 pub(crate) mod copper;
 pub(crate) mod creaking_heart;
 mod current_structure;
+pub(crate) mod dried_ghast;
 pub mod durability;
 pub mod effects;
 pub(crate) mod eggs;
@@ -73,11 +74,13 @@ pub(crate) mod random_ticks;
 pub(crate) mod redstone;
 pub(crate) mod respawn_anchor;
 pub(crate) mod roster;
+pub(crate) mod sculk;
 pub(crate) mod signs;
 #[cfg(test)]
 pub(crate) mod test_support;
 pub mod types;
 pub(crate) mod utility;
+pub(crate) mod vibration;
 mod wither;
 
 use bevy_ecs::prelude::*;
@@ -601,6 +604,7 @@ impl GameServer {
             .add_observer(jukebox::drop_record_when_replaced);
         utility::install(ecs.world_mut());
         golem_statue::install(ecs.world_mut());
+        vibration::install(ecs.world_mut());
         creaking_heart::install(ecs.world_mut());
         lodestone::install(ecs.world_mut());
         operator_blocks::install(ecs.world_mut());
@@ -934,6 +938,28 @@ impl GameServer {
         // Jukeboxes: ticks playing and the actor data changed last tick.
         ecs.schedule_mut()
             .add_systems(jukebox::tick_jukeboxes.in_set(EntityLogicSet));
+        // Mobs dancing to them, and allays healing.
+        ecs.schedule_mut().add_systems(
+            (
+                crate::entity::mob::life::dancing::tick_dances,
+                crate::entity::mob::life::allay::tick_allays,
+                crate::entity::mob::life::imitation::imitate,
+                crate::entity::mob::life::happy_ghast::heal_happy_ghasts,
+            )
+                .chain()
+                .in_set(EntityLogicSet)
+                .after(jukebox::tick_jukeboxes),
+        );
+        // What moved is heard; then what happened reaches its listeners and
+        // the sculk blocks change (exclusive: edits chunks), before the
+        // circuit sees what the sensors power.
+        ecs.schedule_mut().add_systems(
+            (vibration::emit_movement, vibration::tick)
+                .chain()
+                .in_set(EntityLogicSet)
+                .after(utility::tick)
+                .before(block_use::tick_scheduled_blocks),
+        );
         // Campfires cooking, composters, lecterns and bells (exclusive: edits
         // chunks), before the circuit sees what they power.
         ecs.schedule_mut().add_systems(
@@ -1157,6 +1183,7 @@ impl GameServer {
                 crate::entity::mob::life::celebrate::tick_celebrations,
                 crate::entity::mob::life::looked_at::tick_looked_at,
                 crate::entity::mob::life::anger::tick_anger,
+                crate::entity::mob::life::suspicion::tick_suspicion,
                 crate::entity::mob::life::teleport::tick_random_teleports,
                 crate::entity::mob::life::pets::refresh_owners,
             )
@@ -1195,6 +1222,7 @@ impl GameServer {
                 crate::entity::mob::mounts::trap::tick_traps,
                 crate::entity::riding::jockeys::spawn_riders,
                 crate::entity::mob::mounts::buoyancy::dismount_sunk,
+                crate::entity::riding::shoulders::tick_shoulders,
                 crate::entity::riding::end_rides,
                 crate::entity::mob::mounts::steer::show_drivers,
                 crate::entity::mob::mounts::end_rearing,
@@ -1693,11 +1721,11 @@ impl GameServer {
         // The streamed spawn still owes `PlayStatus(PlayerSpawn)`; the chunk
         // systems send it after the player's first view and chunks.
         let (health_sent, hunger_sent) = (health.clone(), hunger.clone());
-        let breath_rules = self
+        let player_rules = self
             .ecs
             .world()
-            .resource::<crate::entity::player_life::PlayerRules>()
-            .breath;
+            .resource::<crate::entity::player_life::PlayerRules>();
+        let (breath_rules, shoulders) = (player_rules.breath, player_rules.shoulders.clone());
         let breath = match air {
             Some(air) => {
                 crate::entity::player_life::breath::PlayerBreath::restored(&breath_rules, air)
@@ -1717,6 +1745,7 @@ impl GameServer {
             crate::entity::player_life::motion::InWater::default(),
             crate::entity::player_life::authority::PlayerMotion::spawned(data.position),
             crate::entity::player_life::pvp::InputStart::default(),
+            shoulders,
         ));
         if own_game_mode.is_some() {
             self.ecs

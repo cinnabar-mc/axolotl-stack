@@ -374,14 +374,6 @@ pub const DASH_COOLDOWN_TIME: f32 = 1.0;
 /// `horizontal_momentum` and `vertical_momentum` 1.
 pub const DASH_MOMENTUM: f32 = 1.0;
 
-// minecraft:free_camera_controlled (Mojang form
-// `minecraft_free_camera_controlled.form.json`)
-
-/// `backwards_movement_modifier` 0.5.
-pub const FREE_CAMERA_BACKWARDS: f32 = 0.5;
-/// `strafe_speed_modifier` 0.4.
-pub const FREE_CAMERA_STRAFE: f32 = 0.4;
-
 // minecraft:strength (Mojang form `minecraft_strength.form.json`)
 
 /// `max` 5.
@@ -729,7 +721,6 @@ pub const TAMEABLE_PROBABILITY: f32 = 1.0;
 
 /// `heal_amount` 1.
 pub const HEALABLE_HEAL_AMOUNT: f32 = 1.0;
-
 // minecraft:bribeable (Mojang form `minecraft_bribeable.form.json`)
 
 /// `bribe_cooldown` 2 seconds.
@@ -772,3 +763,15 @@ pub const FRICTION_MODIFIER_VALUE: f32 = 1.0;
 pub const BOUNCINESS_VALUE: f32 = 0.0;
 /// The `minecraft:air_drag_modifier` attribute, likewise.
 pub const AIR_DRAG_MODIFIER_VALUE: f32 = 1.0;
+
+// minecraft:free_camera_controlled (Mojang form `minecraft_free_camera_controlled.form.json`)
+
+/// `backwards_movement_modifier` 0.5.
+pub const FREE_CAMERA_BACKWARDS_MOVEMENT_MODIFIER: f32 = 0.5;
+/// `strafe_speed_modifier` 0.4.
+pub const FREE_CAMERA_STRAFE_SPEED_MODIFIER: f32 = 0.4;
+
+// minecraft:vertical_movement_action (Mojang form `minecraft_vertical_movement_action.form.json`)
+
+/// `vertical_velocity` 0.5.
+pub const VERTICAL_MOVEMENT_ACTION_VERTICAL_VELOCITY: f32 = 0.5;

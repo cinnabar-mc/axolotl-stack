@@ -33,8 +33,9 @@ const GROUND: DVec3 = DVec3::new(0.5, SURFACE, 0.5);
 
 /// Every spawnable mob with `minecraft:breathable`, and whether its vanilla
 /// definition lets it breathe water.
-const BREATHERS: [(&str, bool); 70] = [
+const BREATHERS: [(&str, bool); 73] = [
     ("minecraft:sulfur_cube", false),
+    ("minecraft:allay", false),
     ("minecraft:fox", false),
     ("minecraft:panda", false),
     ("minecraft:sniffer", false),
@@ -48,6 +49,7 @@ const BREATHERS: [(&str, bool); 70] = [
     ("minecraft:husk", true),
     ("minecraft:magma_cube", false),
     ("minecraft:parched", true),
+    ("minecraft:parrot", false),
     ("minecraft:piglin", false),
     ("minecraft:phantom", true),
     ("minecraft:piglin_brute", false),
@@ -56,6 +58,7 @@ const BREATHERS: [(&str, bool); 70] = [
     ("minecraft:slime", false),
     ("minecraft:spider", false),
     ("minecraft:stray", true),
+    ("minecraft:warden", false),
     ("minecraft:wither_skeleton", true),
     ("minecraft:zoglin", true),
     ("minecraft:zombie", true),
@@ -108,7 +111,7 @@ const BREATHERS: [(&str, bool); 70] = [
 
 /// Every spawnable mob with `minecraft:can_climb` that collides with blocks
 /// (the vex flies through them).
-const CLIMBERS: [&str; 50] = [
+const CLIMBERS: [&str; 51] = [
     "minecraft:copper_golem",
     "minecraft:sulfur_cube",
     "minecraft:fox",
@@ -129,6 +132,7 @@ const CLIMBERS: [&str; 50] = [
     "minecraft:slime",
     "minecraft:spider",
     "minecraft:stray",
+    "minecraft:warden",
     "minecraft:wither_skeleton",
     "minecraft:zoglin",
     "minecraft:zombie",

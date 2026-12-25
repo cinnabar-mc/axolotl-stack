@@ -51,6 +51,23 @@ impl MobInventory {
         self.slots.iter().filter(|stack| !stack.is_empty())
     }
 
+    /// Take one item out of the first filled slot.
+    pub fn take_one(&mut self) -> Option<ItemStack> {
+        let slot = self.slots.iter_mut().find(|slot| !slot.is_empty())?;
+        let (one, rest) = slot.split(1);
+        *slot = rest;
+        Some(one)
+    }
+
+    /// Take everything out.
+    pub fn take_all(&mut self) -> Vec<ItemStack> {
+        self.slots
+            .iter_mut()
+            .map(|slot| std::mem::replace(slot, ItemStack::empty()))
+            .filter(|stack| !stack.is_empty())
+            .collect()
+    }
+
     /// Whether at least one of `stack` fits.
     pub fn has_room_for(&self, stack: &ItemStack) -> bool {
         self.slots.iter().any(|slot| {

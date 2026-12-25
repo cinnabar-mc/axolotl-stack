@@ -43,6 +43,7 @@ use crate::entity::systems::BlockSource;
 use crate::registry::block::{BlockEntry, StateValue};
 use crate::server::game::block_update::world_changed;
 use crate::server::game::blocks::{set_block, write_block};
+use crate::server::game::vibration::{GameEvent, Vibration, emit};
 use crate::server::game::{copper, fire as block_fire};
 use crate::world::ecs::ChunkManager;
 use crate::world::rules::Difficulty;
@@ -193,6 +194,12 @@ fn someone_near(world: &mut World, x: i32, z: i32, rng: &mut impl Rng) -> Option
 /// A bolt strikes at `at` (feet).
 pub fn strike(world: &mut World, at: DVec3, rng: &mut impl Rng) -> Entity {
     let bolt = spawn_bolt(world, at);
+    let heard = Vibration {
+        event: GameEvent::LightningStrike,
+        at,
+        source: None,
+    };
+    emit(world, heard, None);
     // What it lands on, also when it stands exactly on top of a block.
     let struck = (at - DVec3::Y * 1.0e-6).floor().as_ivec3();
     let direction = rod_direction(world, struck);

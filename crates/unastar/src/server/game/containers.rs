@@ -70,6 +70,7 @@ use crate::world::ecs::{
 };
 
 use super::types::{BlockRegistryResource, ItemRegistryResource, RecipeRegistryResource};
+use super::vibration::{GameEvent, at_block};
 
 mod actors;
 mod brewing;
@@ -756,6 +757,9 @@ pub(super) fn open(world: &mut World, player: Entity, clicked: IVec3) -> bool {
         viewers.push(viewer);
         viewers.len() == 1 && !containers.lookers.contains_key(&lid)
     };
+    if first {
+        at_block(world, clicked, GameEvent::ContainerOpen, Some(player));
+    }
     if first && kind.viewer_sounds().is_some() {
         set_lid(world, kind, lid, true);
     }
@@ -780,6 +784,9 @@ pub(super) fn stop_viewing(world: &mut World, player: Entity, screen: BlockScree
         }
         last && !containers.lookers.contains_key(&lid)
     };
+    if last {
+        at_block(world, screen.at, GameEvent::ContainerClose, Some(player));
+    }
     if last && screen.kind.viewer_sounds().is_some() {
         set_lid(world, screen.kind, lid, false);
     }

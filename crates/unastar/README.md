@@ -988,6 +988,46 @@ with the block's item. The phantom glides instead of pathing (`mob::ai::glide`);
 the player definition gives `minecraft:insomnia`. No capture shows either of them
 flying: only their summons are compared with BDS.
 
+The allay holds one item a player gave it (`mob::interaction::handover`), collects
+the same kind into its one-slot inventory (`mob::ai::pickup`) and throws it to that
+player or to the note block it last heard (`mob::ai::deliver`,
+`mob::life::hearing`). An item is always in exactly one place: the ground, a hand
+or an inventory, and it changes places in the exclusive step after the AI tick, one
+mob after the other. `mob::life::dancing` serves every class with a `DanceClass`.
+
+The parrot flies with `navigation.fly`, which comes down where a hovering mob would
+stay up. Every player carries the `minecraft:rideable` of its definition as a
+component, so `behavior.find_mount` and `mount` treat its shoulders like any mount;
+`entity::riding::shoulders` says whose they are, pulls a pet up when its owner walks
+into it and shakes it off. `mob::life::imitation` finds the sounds a parrot makes in
+the game's own list.
+
+The happy ghast floats like the ghast (`navigation.float`, `mob::ai::fly`) and is
+ridden like a horse (`mob::mounts::steer`): `mob::ai::soar` turns the driver's keys
+and view into one push a tick, so its speed and height are the server's. Its harness
+is on its body (`mob::gear::body`), which is a slot of its own beside the armour. The
+entity sensor of its definition makes it stand still, solid and squared up under
+players; the server's copy of a player does not know that ground yet
+(`minecraft:happy_ghast/is_collidable` in the catalog). Its young come of a dried
+ghast in water (`server::game::dried_ghast`).
+
+What actors and blocks do can be heard (`server::game::vibration`). A call site says
+so in one line (`by_actor`, `at_block`, `to_block`); the pass after the tick's
+movement gives each vibration to the listeners in the chunks around it, so nobody is
+searched for, and at most 4096 are kept of a tick. A listener takes one at a time, and
+it arrives a tick a block later (BDS redstone sweeps). Wool on the way or underfoot and
+sneaking keep quiet. A new listener adds a line to `mob::life::hearing::{wants, hears}`
+for a mob or to `Ear` for a block.
+
+The sculk blocks are in `server::game::sculk`: sensors and calibrated sensors power
+redstone and comparators, shriekers warn and in the end call a warden, catalysts take
+the experience of what dies near them and grow sculk with it. A death that feeds a
+catalyst pays no orbs. The warden (`mob::ai::warden`, `mob::life::suspicion`) sees
+nobody: it is angry at whom it hears, smells or is hurt by, per suspect, and hunts the
+one it is angriest at. Its anger at players is saved. No capture shows a shrieker, a
+catalyst or a warden at work, only the warden's summon; their parity rows list the
+values taken from Java Edition and the Minecraft Wiki.
+
 The enderman (`sweep.py enderman --client-capture`, three rounds, distilled
 by `tools/bds-sweep/mob_fixture.py` into
 `src/entity/mob/ai/testdata/bds-1.26.51-enderman.json`;
@@ -1370,8 +1410,8 @@ blocks power acts on: lamps, doors, trapdoors, fence gates, copper bulbs, hopper
 dispensers, droppers, crafters and powered and activator rails. Which
 blocks conduct, cut climbing dust and let dust climb are measured per block
 (`unastar_data::redstone`). Levers and buttons switch through `block_use.rs`. Not modelled:
-tripwires pressed by actors, target blocks, daylight measurement, sculk
-sensors and note block sounds; a circuit already in a chunk loaded
+tripwires pressed by actors, target blocks, daylight measurement and note block
+sounds; a circuit already in a chunk loaded
 from disk starts working once a block next to it changes.
 
 Pressure plates (`redstone/plates.rs`) press in the tick an actor touches them and release at a

@@ -13,6 +13,7 @@ use rand::Rng;
 use rand::rngs::StdRng;
 
 use super::control::{Body, LookControl, MoveControl, PathFollower, wrap_degrees, yaw_toward};
+use super::deliver::Recipient;
 use super::nearby::{MobView, Nearby, PlayerView};
 use super::path::{PathBlockTable, WalkPolicy, find_path, ground_below, random_targets};
 use crate::entity::components::PhysicsBody;
@@ -21,6 +22,7 @@ use crate::entity::mob::combat::ram::RamWork;
 use crate::entity::mob::components::copper_golem::{
     OfferFlowerGoal, TakeFlowerGoal, TransportItemsGoal,
 };
+use crate::entity::mob::components::soar::FloatTemptGoal;
 use crate::entity::mob::components::{
     AdmireItemGoal, AquaticChargeGoal, AvoidBlockGoal, AvoidMobTypeGoal, BarterGoal, BreedGoal,
     BreedableConfig, ChargeAttackGoal, ChargeHeldItemGoal, DrinkPotionGoal, EatBlockGoal,
@@ -147,6 +149,16 @@ pub enum Goal {
     Swoop,
     GuardianAttack,
     AquaticCharge,
+    GiveToOwner,
+    GiveToNoteBlock,
+    StayNearNoteBlock,
+    Emerge,
+    Dig,
+    Roar,
+    SonicBoom,
+    Investigate,
+    Sniff,
+    FollowMob,
     // The land animals' (`super::land`).
     Nap,
     FindCover,
@@ -173,7 +185,7 @@ pub enum Goal {
 }
 
 impl Goal {
-    const ALL: [Goal; 111] = [
+    const ALL: [Goal; 121] = [
         Goal::Float,
         Goal::Panic,
         Goal::Breed,
@@ -264,6 +276,16 @@ impl Goal {
         Goal::Swoop,
         Goal::GuardianAttack,
         Goal::AquaticCharge,
+        Goal::GiveToOwner,
+        Goal::GiveToNoteBlock,
+        Goal::StayNearNoteBlock,
+        Goal::Emerge,
+        Goal::Dig,
+        Goal::Roar,
+        Goal::SonicBoom,
+        Goal::Investigate,
+        Goal::Sniff,
+        Goal::FollowMob,
         Goal::Nap,
         Goal::FindCover,
         Goal::Pounce,
@@ -387,8 +409,19 @@ impl Goal {
             | Goal::Croak
             | Goal::EatMob => GoalControls::MOVE,
             // These carry their controls (`flight::goal_specs`,
-            // `glide::goal_specs` and below).
-            Goal::HomeRestriction
+            // `glide::goal_specs`, `deliver::goal_specs`, `warden::goal_specs`
+            // and below).
+            Goal::Emerge
+            | Goal::Dig
+            | Goal::Roar
+            | Goal::SonicBoom
+            | Goal::Investigate
+            | Goal::Sniff
+            | Goal::GiveToOwner
+            | Goal::GiveToNoteBlock
+            | Goal::StayNearNoteBlock
+            | Goal::FollowMob
+            | Goal::HomeRestriction
             | Goal::MoveToBlock
             | Goal::RandomHover
             | Goal::RandomFly
@@ -425,6 +458,9 @@ pub fn goal_specs(world: &World, entity: Entity, out: &mut Vec<GoalSpec>) {
     out.clear();
     let entity = world.entity(entity);
     super::owner::goal_specs(entity, out);
+    super::deliver::goal_specs(entity, out);
+    super::warden::goal_specs(entity, out);
+    super::follow_mob::goal_specs(entity, out);
     super::ride_tamed::goal_specs(entity, out);
     let priorities = [
         (Goal::Float, entity.get::<FloatGoal>().map(|g| g.priority)),
@@ -438,7 +474,10 @@ pub fn goal_specs(world: &World, entity: Entity, out: &mut Vec<GoalSpec>) {
         ),
         (
             Goal::Tempt,
-            entity.get::<TemptGoal>().map(|g| g.base.priority),
+            entity
+                .get::<TemptGoal>()
+                .or_else(|| entity.get::<FloatTemptGoal>().map(|goal| &goal.0))
+                .map(|g| g.base.priority),
         ),
         (
             Goal::FollowParent,
@@ -977,6 +1016,10 @@ pub struct Effects {
     pub beam: Vec<crate::entity::mob::combat::beam::BeamWork>,
     /// The mob's charge through the water hit this actor.
     pub charged_into: Option<Entity>,
+    /// An item it carries is thrown to somebody.
+    pub throw: Option<super::deliver::Throw>,
+    /// What a warden roars at, smells, strikes or is done with.
+    pub warden: Vec<super::warden::WardenWork>,
     /// What a fox, panda or sniffer does to the world (`super::land`).
     pub land: Vec<super::land::LandWork>,
     /// What the mob does at the containers it carries items between.
@@ -1084,6 +1127,9 @@ pub struct GoalStates {
     pub(super) air: super::flight::AirState,
     pub(super) glide: super::glide::GlideState,
     pub(super) to_block: super::move_to_block::ToBlockState,
+    pub(super) deliver: super::deliver::DeliverState,
+    pub(super) warden: super::warden::WardenState,
+    pub(super) follow: super::follow_mob::FollowState,
     /// The next tick a way back into the home restriction is looked for.
     pub(super) home_search: u64,
     pub(super) beam: super::guardian::BeamState,
@@ -1524,7 +1570,7 @@ impl GoalCallbacks for GoalContext<'_> {
                 self.prepare_random_path(xz, y, None).is_some()
             }
             Goal::Tempt => {
-                let Some(goal) = self.config::<TemptGoal>() else {
+                let Some(goal) = self.tempt_goal() else {
                     return false;
                 };
                 if !goal.can_tempt_while_ridden
@@ -1720,6 +1766,16 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::Swoop => self.swoop_can_start(),
             Goal::GuardianAttack => self.beam_can_start(),
             Goal::AquaticCharge => self.aquatic_charge_can_start(),
+            Goal::GiveToOwner => self.give_can_run(Recipient::Owner),
+            Goal::GiveToNoteBlock => self.give_can_run(Recipient::NoteBlock),
+            Goal::StayNearNoteBlock => self.stay_near_can_start(),
+            Goal::Emerge => self.emerge_can_start(),
+            Goal::Dig => self.dig_can_start(),
+            Goal::Roar => self.roar_can_start(),
+            Goal::SonicBoom => self.boom_can_start(),
+            Goal::Investigate => self.investigate_can_start(),
+            Goal::Sniff => self.sniff_can_start(),
+            Goal::FollowMob => self.follow_mob_can_start(),
             Goal::NearestPrioritizedTarget => self.prioritized_can_start(),
             goal @ (Goal::Nap
             | Goal::FindCover
@@ -1769,6 +1825,17 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::Swoop => self.swoop_can_continue(),
             Goal::GuardianAttack => self.beam_can_continue(),
             Goal::AquaticCharge => self.aquatic_charge_can_continue(),
+            Goal::GiveToOwner => self.give_can_run(Recipient::Owner),
+            Goal::GiveToNoteBlock => self.give_can_run(Recipient::NoteBlock),
+            Goal::StayNearNoteBlock => self.stay_near_can_continue(),
+            Goal::Emerge => self.emerge_can_continue(),
+            // Nothing calls it back.
+            Goal::Dig => true,
+            Goal::Roar => self.roar_can_continue(),
+            Goal::SonicBoom => self.boom_can_continue(),
+            Goal::Investigate => self.investigate_can_continue(),
+            Goal::Sniff => self.sniff_can_continue(),
+            Goal::FollowMob => self.follow_mob_can_continue(),
             Goal::NearestPrioritizedTarget => self.prioritized_can_continue(),
             goal @ (Goal::Nap
             | Goal::FindCover
@@ -1840,7 +1907,7 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::LookAroundAndSit => self.sit_can_continue(),
             Goal::FollowCaravan => self.caravan_can_continue(),
             Goal::Tempt => {
-                let Some(goal) = self.config::<TemptGoal>() else {
+                let Some(goal) = self.tempt_goal() else {
                     return false;
                 };
                 let Some(player) = self.player(self.states.tempt.player) else {
@@ -2061,6 +2128,16 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::Swoop => self.swoop_start(),
             Goal::GuardianAttack => self.beam_start(),
             Goal::AquaticCharge => self.aquatic_charge_start(),
+            Goal::GiveToOwner | Goal::GiveToNoteBlock | Goal::StayNearNoteBlock => {
+                self.deliver_start()
+            }
+            Goal::Emerge => self.emerge_start(),
+            Goal::Dig => self.dig_start(),
+            Goal::Roar => self.roar_start(),
+            Goal::SonicBoom => self.boom_start(),
+            Goal::Investigate => self.investigate_start(),
+            Goal::Sniff => self.sniff_start(),
+            Goal::FollowMob => self.follow_mob_start(),
             Goal::NearestPrioritizedTarget => self.prioritized_start(),
             goal @ (Goal::Nap
             | Goal::FindCover
@@ -2098,8 +2175,17 @@ impl GoalCallbacks for GoalContext<'_> {
             | Goal::MountPathing
             | Goal::RunAround
             | Goal::Leash
+            | Goal::GiveToOwner
+            | Goal::GiveToNoteBlock
+            | Goal::StayNearNoteBlock
             | Goal::FollowOwner => self.nav.stop(self.movement),
             Goal::StayWhileSitting | Goal::TeleportToOwner => {}
+            Goal::Emerge => self.emerge_stop(),
+            Goal::Dig => self.dig_stop(),
+            Goal::Roar => self.roar_stop(),
+            Goal::SonicBoom => self.boom_stop(),
+            Goal::Investigate => self.investigate_stop(),
+            Goal::Sniff => self.sniff_stop(),
             Goal::TargetWhenPushed => self.target_stop(super::targeting::TargetSource::Pushed),
             Goal::FindMount => self.find_mount_stop(),
             Goal::OwnerHurtByTarget => {
@@ -2145,6 +2231,7 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::Swoop => self.swoop_stop(),
             Goal::GuardianAttack => self.beam_stop(),
             Goal::AquaticCharge => self.aquatic_charge_stop(),
+            Goal::FollowMob => self.follow_mob_stop(),
             goal @ (Goal::Nap
             | Goal::FindCover
             | Goal::Pounce
@@ -2179,8 +2266,8 @@ impl GoalCallbacks for GoalContext<'_> {
                 self.states.tempt.last_seen = None;
                 self.states.tempt.cooldown = TEMPT_COOLDOWN_TICKS;
                 self.effects.tempted = Some(false);
-                let event = self.config::<TemptGoal>().and_then(|g| g.on_end.clone());
-                self.effects.events.extend(event);
+                let ended = self.tempt_goal().and_then(|goal| goal.on_end.clone());
+                self.effects.events.extend(ended);
             }
             Goal::LookAtPlayer => self.states.look_player = None,
             Goal::LookAtEntity => self.states.look_mob = None,
@@ -2255,7 +2342,13 @@ impl GoalCallbacks for GoalContext<'_> {
             | Goal::TimerFlag2
             | Goal::TimerFlag3
             | Goal::StayWhileSitting
-            | Goal::TeleportToOwner => {}
+            | Goal::TeleportToOwner
+            | Goal::Emerge
+            | Goal::Sniff => {}
+            Goal::Dig => self.dig_tick(),
+            Goal::Roar => self.roar_tick(),
+            Goal::SonicBoom => self.boom_tick(),
+            Goal::Investigate => self.investigate_tick(),
             Goal::RiseToLiquidLevel => self.rise_tick(),
             Goal::LookAroundAndSit => self.sit_tick(),
             Goal::FollowCaravan => self.caravan_tick(),
@@ -2279,6 +2372,10 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::Swoop => self.swoop_tick(),
             Goal::GuardianAttack => self.beam_tick(),
             Goal::AquaticCharge => self.aquatic_charge_tick(),
+            Goal::GiveToOwner => self.give_tick(Recipient::Owner),
+            Goal::GiveToNoteBlock => self.give_tick(Recipient::NoteBlock),
+            Goal::StayNearNoteBlock => self.stay_near_tick(),
+            Goal::FollowMob => self.follow_mob_tick(),
             goal @ (Goal::Nap
             | Goal::FindCover
             | Goal::Pounce
@@ -2349,7 +2446,7 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::SummonEntity => self.summon_tick(),
             Goal::SendEvent => self.send_event_tick(),
             Goal::Tempt => {
-                let Some(goal) = self.config::<TemptGoal>() else {
+                let Some(goal) = self.tempt_goal() else {
                     return;
                 };
                 let Some(player) = self.player(self.states.tempt.player) else {
@@ -2369,6 +2466,9 @@ impl GoalCallbacks for GoalContext<'_> {
                 let close = (PLAYER_BOX_WIDTH + self.body.width) * 0.5 + f64::from(stop);
                 if delta.length_squared() < close * close {
                     self.nav.stop(self.movement);
+                    return;
+                }
+                if self.float_to(player.eye) {
                     return;
                 }
                 if self.states.tempt.repath == 0 || self.nav.is_done() {

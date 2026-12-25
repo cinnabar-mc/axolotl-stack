@@ -33,6 +33,7 @@ pub mod copper_golem;
 pub mod crossbow;
 pub mod damage_sensor;
 pub mod dash;
+pub mod deliver;
 pub mod despawn;
 pub mod dig;
 pub mod dolphin;
@@ -43,6 +44,7 @@ pub mod equipment;
 pub mod equipment_events;
 pub mod explode;
 pub mod flight;
+pub mod follow_mob;
 pub mod fox;
 pub mod frog;
 pub mod genetics;
@@ -84,6 +86,7 @@ pub mod silverfish;
 pub mod sit;
 pub mod skip;
 pub mod slime;
+pub mod soar;
 pub mod spawn_entity;
 pub mod spell;
 pub mod stats;
@@ -97,6 +100,8 @@ pub mod transformation;
 pub mod variant;
 pub mod vehicle;
 pub mod vex;
+pub mod vibration;
+pub mod warden;
 pub mod wither;
 
 use std::sync::Arc;
@@ -135,6 +140,7 @@ pub use equipment::{
 pub use flight::{
     AirNavigation, FloatNavigation, FloatWanderGoal, FlyingSpeed, RandomFlyGoal, RandomHoverGoal,
 };
+pub use follow_mob::FollowMobGoal;
 pub use frog::{CroakGoal, EatMobGoal};
 pub use genetics::GeneticsConfig;
 pub use glide::{CircleAnchorGoal, GlideMovement, SwoopGoal};
@@ -165,7 +171,7 @@ pub use loot::{ExperienceRewardConfig, LootConfig};
 pub use mount::{RideTamedGoal, RunAroundGoal, TamemountConfig, WasdControlled};
 pub use move_to_block::{GrowsCrop, MoveToBlockGoal};
 pub use movement::{AutoStepConfig, BasicMovementConfig, JumpConfig, WalkNavigationConfig};
-pub use nautilus::{AquaticChargeGoal, FreeCameraControlled, UnderwaterMountBreathing};
+pub use nautilus::{AquaticChargeGoal, UnderwaterMountBreathing};
 pub use ocelot::{Gait, OcelotAttackGoal};
 pub use piglin::{
     AdmireItemConfig, AdmireItemGoal, BarterConfig, BarterGoal, BlockSensorConfig,
@@ -191,6 +197,7 @@ pub use slime::{
     AreaAttackConfig, HopAttackGoal, HopFloatGoal, HopKeepJumpingGoal, HopMovementConfig,
     HopRandomDirectionGoal,
 };
+pub use soar::FreeCameraControlled;
 pub use spawn_entity::{SpawnEntityConfig, SpawnEntityTimers, SpawnRule, SpawnTimer, Spawned};
 pub use spell::{SendEventGoal, SummonEntityGoal};
 pub use storage::{EquippableConfig, InventoryConfig, ItemHopper};
@@ -246,11 +253,6 @@ pub const ACCEPTED_WITHOUT_BEHAVIOUR: &[(ActorComponent, &str)] = &[
         ActorComponent::Transient,
         "keeps the actor out of saved worlds, and projectiles, the only \
          actors with it that spawn, are never saved",
-    ),
-    (
-        ActorComponent::GameEventMovementTracking,
-        "emits flap/move/swim game events, which only vibration listeners \
-         (sculk sensors, wardens, allays) consume; vibrations are not implemented",
     ),
     (
         ActorComponent::BehaviorDefendVillageTarget,
@@ -335,6 +337,9 @@ pub fn register_component_kinds(
     flight::register_component_kinds(builder)?;
     glide::register_component_kinds(builder)?;
     move_to_block::register_component_kinds(builder)?;
+    deliver::register_component_kinds(builder)?;
+    follow_mob::register_component_kinds(builder)?;
+    soar::register_component_kinds(builder, items)?;
     movement::register_component_kinds(builder)?;
     body::register_component_kinds(builder)?;
     blocks::register_component_kinds(builder)?;
@@ -349,7 +354,6 @@ pub fn register_component_kinds(
     leash::register_component_kinds(builder)?;
     inert::<bodies::Balloonable>(builder)?;
     transformation::register_component_kinds(builder)?;
-    inert::<bodies::GameEventMovementTracking>(builder)?;
     inert::<bodies::BehaviorFindUnderwaterTreasure>(builder)?;
     inert::<bodies::BehaviorUseKineticWeapon>(builder)?;
     inert::<bodies::DimensionBound>(builder)?;
@@ -401,6 +405,8 @@ pub fn register_component_kinds(
     carry::register_component_kinds(builder)?;
     vehicle::register_component_kinds(builder)?;
     vex::register_component_kinds(builder)?;
+    vibration::register_component_kinds(builder)?;
+    warden::register_component_kinds(builder)?;
     skip::register_component_kinds(builder)?;
     wither::register_component_kinds(builder)?;
     breeze::register_component_kinds(builder)?;

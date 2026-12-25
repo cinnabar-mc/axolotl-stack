@@ -270,7 +270,10 @@ pub fn register_component_kinds(
     insert(builder, compile_eat_block)
 }
 
-fn compile_tempt(b: body::BehaviorTempt, items: &ItemRegistry) -> Result<TemptGoal, GoalError> {
+pub(super) fn compile_tempt(
+    b: body::BehaviorTempt,
+    items: &ItemRegistry,
+) -> Result<TemptGoal, GoalError> {
     let event = |trigger: Option<body::ActorDefinitionTrigger>| {
         trigger
             .filter(|trigger| !trigger.event.is_empty())

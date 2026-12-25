@@ -220,7 +220,7 @@ pub(crate) fn used(world: &mut World, player: Entity, pos: IVec3, face: u8) -> O
         state,
         held: super::item_use::held(world, player).map(|(_, stack)| stack),
     };
-    match kind {
+    let used = match kind {
         Kind::Campfire => campfire::used(world, &click),
         Kind::Lectern => lectern::used(world, &click),
         Kind::Frame => frame::used(world, &click),
@@ -230,7 +230,12 @@ pub(crate) fn used(world: &mut World, player: Entity, pos: IVec3, face: u8) -> O
         Kind::NoteBlock => note_block::used(world, &click),
         Kind::Hive => beehive::used(world, &click),
         Kind::Banner => None,
+    };
+    if used.is_some() && matches!(kind, Kind::Campfire | Kind::Composter | Kind::Cauldron) {
+        use super::vibration::{GameEvent, at_block};
+        at_block(world, pos, GameEvent::BlockChange, Some(player));
     }
+    used
 }
 
 /// What the item frame at `pos` shows.

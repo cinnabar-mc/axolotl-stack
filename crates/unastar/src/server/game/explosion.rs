@@ -61,6 +61,7 @@ use crate::entity::systems::{BlockSource, LayeredBlocks};
 use crate::item::ItemStack;
 use crate::registry::BlockRegistry;
 use crate::registry::collision::Aabb;
+use crate::server::game::vibration::{GameEvent, Vibration, emit};
 use crate::world::rules::{Difficulty, GameRules};
 
 mod cells;
@@ -557,6 +558,12 @@ pub(crate) fn explode(world: &mut World, blast: &Blast) {
     {
         blocks.retain(|&pos| world.block_at(pos).is_none_or(|state| !ids.is_tnt(state)));
     }
+    let heard = Vibration {
+        event: GameEvent::Explode,
+        at: blast.centre,
+        source: None,
+    };
+    emit(world, heard, None);
     hurt_actors(world, blast);
     take_paintings_down(world, blast);
     viewers::explosion(world, blast, &blocks);
@@ -883,6 +890,12 @@ pub(crate) fn prime_tnt(world: &mut World, pos: IVec3, event: Option<&str>) -> O
         SpawnCause::Spawned
     };
     if handle.is_none() {
+        let heard = Vibration {
+            event: GameEvent::PrimeFuse,
+            at: feet,
+            source: None,
+        };
+        emit(world, heard, None);
         viewers::fuse(world, feet);
     }
     let tnt = match spawn_mob(world, PRIMED_TNT.name(), feet, 0.0, cause) {

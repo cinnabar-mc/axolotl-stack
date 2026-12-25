@@ -135,6 +135,13 @@ pub struct PickupItemsGoal {
     pub on_end: Option<SelfEvent>,
 }
 
+impl PickupItemsGoal {
+    /// Whether the mob collects what its hand holds into its inventory.
+    pub fn collects(&self) -> bool {
+        self.same_items_as_in_hand && !self.can_pickup_to_hand_or_equipment
+    }
+}
+
 /// `minecraft:behavior.equip_item`.
 #[derive(Component, Debug, Clone, PartialEq)]
 pub struct EquipItemGoal {

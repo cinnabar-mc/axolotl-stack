@@ -24,12 +24,14 @@
 //! ([`super::banner_slot`]) and keeps its weapon; to any other mob a banner
 //! is a hand item.
 //!
-//! `can_pickup_to_hand_or_equipment` is not read: the only supported mob with
-//! an inventory, the piglin, leaves it at its default.
+//! `can_pickup_to_hand_or_equipment` is read only with
+//! `pickup_same_items_as_in_hand`: the allay's false sends what it collects to
+//! its inventory ([`collects`]). The piglin leaves it at its default.
 
 use bevy_ecs::prelude::*;
 use unastar_rules::ids::Enchantment;
 
+use super::inventory::MobInventory;
 use super::{GearSlot, MobEquipment, banner_slot, held_slot, worn_slot};
 use crate::entity::mob::components::ShareablesConfig;
 use crate::item::ItemStack;
@@ -181,6 +183,18 @@ pub fn would_equip(world: &World, mob: Entity, item: &ItemStack) -> bool {
 pub fn joins_hand(world: &World, mob: Entity, item: &ItemStack) -> bool {
     let hand = carried(world.get::<MobEquipment>(mob), held_slot(item.item_id()));
     stackable(&hand, item) && hand.count < hand.max_stack_size()
+}
+
+/// `pickup_same_items_as_in_hand` of a mob that picks up nothing to its hand:
+/// `item` is the kind the main hand holds, and its inventory has room. The
+/// name, enchantments and contents of an item do not make it another kind, but
+/// what does not stack with what the mob already carries has to wait
+/// (Minecraft Wiki, "Allay", both editions).
+pub fn collects(world: &World, mob: Entity, item: &ItemStack) -> bool {
+    super::mainhand(world, mob).is_some_and(|hand| same_item(hand, item))
+        && world
+            .get::<MobInventory>(mob)
+            .is_some_and(|inventory| inventory.has_room_for(item))
 }
 
 /// The `shareables` entry of `item` uses the item up on pickup.
