@@ -21,7 +21,7 @@ Each domain's first line is its headline: the rows its family table, gap list an
 | Items: registered (exists in the registry, no behaviour) | 2076 | 0 | 0 | 419 | 1657 | 0 | 100.0% | 2069 | 99.7% |
 | [Commands](#commands) | 82 | 0 | 15 | 28 | 38 | 1 | 81.5% | 38 | 46.9% |
 | [Protocol](#protocol) | 231 | 8 | 42 | 100 | 45 | 36 | 74.4% | 45 | 23.1% |
-| [World generation](#world-generation) | 1275 | 26 | 41 | 1014 | 85 | 109 | 94.3% | 85 | 7.3% |
+| [World generation](#world-generation) | 1275 | 26 | 41 | 1015 | 84 | 109 | 94.3% | 84 | 7.2% |
 | [Gameplay systems](#gameplay-systems) | 72 | 1 | 35 | 34 | 1 | 1 | 49.3% | 1 | 1.4% |
 
 ## Where to help
@@ -1968,7 +1968,7 @@ One row per worldgen element (biome, feature, structure, carver, surface rule) p
 | bedrock/overworld/carver | 2 | 0 | 0 | 2 | 0 | 0 | 100.0% | 0 | 0.0% |
 | bedrock/overworld/feature_rule | 179 | 0 | 0 | 178 | 0 | 1 | 100.0% | 0 | 0.0% |
 | bedrock/overworld/surface | 82 | 0 | 2 | 54 | 0 | 26 | 96.4% | 0 | 0.0% |
-| bedrock/structure | 19 | 0 | 0 | 1 | 18 | 0 | 100.0% | 18 | 94.7% |
+| bedrock/structure | 19 | 0 | 0 | 2 | 17 | 0 | 100.0% | 17 | 89.5% |
 | bedrock/structure_set | 2 | 0 | 0 | 0 | 2 | 0 | 100.0% | 2 | 100.0% |
 | bedrock/unmatched/carver | 1 | 0 | 0 | 0 | 0 | 1 | n/a | 0 | n/a |
 | bedrock/unmatched/feature_rule | 54 | 0 | 0 | 0 | 0 | 54 | n/a | 0 | n/a |

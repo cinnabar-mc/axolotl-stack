@@ -648,7 +648,8 @@ fn every_biome_has_its_own_ground() {
                     Some(Builder::FrozenOcean(m)) => (m, true),
                     _ => continue,
                 };
-                let mut ground = vec![materials.top, materials.sea_floor];
+                // The floor of shallow water, as in rivers, is the middle layer.
+                let mut ground = vec![materials.top, materials.mid, materials.sea_floor];
                 ground.extend(
                     biome
                         .adjustments
