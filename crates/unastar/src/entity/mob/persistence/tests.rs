@@ -684,3 +684,135 @@ fn a_piglins_inventory_round_trips_through_leveldb_across_a_restart() {
     let inventory = world.get::<MobInventory>(piglin).unwrap();
     assert_eq!(inventory.slots(), carried);
 }
+
+/// Two chunks of a village as BDS 1.26.51 saved them, after this server had made
+/// it (`testdata/bds-1.26.51-stored-actors.json`): actors with keys that are text and
+/// with keys that are none, and what this server had left of them under its former
+/// keys.
+#[derive(serde::Deserialize)]
+struct StoredByBds {
+    chunks: Vec<ListOfBds>,
+    records: HashMap<String, String>,
+    left_behind: HashMap<String, String>,
+}
+
+#[derive(serde::Deserialize)]
+struct ListOfBds {
+    at: (i32, i32),
+    list: Vec<String>,
+}
+
+fn unhex(text: &str) -> Vec<u8> {
+    (0..text.len())
+        .step_by(2)
+        .map(|at| u8::from_str_radix(&text[at..at + 2], 16).unwrap())
+        .collect()
+}
+
+type Records = HashMap<Vec<u8>, Vec<u8>>;
+
+/// Every actor record and actor list of the world in `dir`.
+fn actors_on_disk(dir: &Path) -> (Records, Records) {
+    use crate::storage::{KEY_ENTITY_DATA, KEY_ENTITY_IDS};
+    let provider = LevelDBWorldProvider::open(dir).unwrap();
+    let read = |prefix: &[u8]| {
+        let mut found = HashMap::new();
+        provider
+            .database()
+            .read(|db| {
+                let options = bleveldb::ReadOptions::new();
+                let mut iter = db.iter(&options);
+                iter.seek(prefix);
+                while let Some(key) = iter.key().filter(|key| key.starts_with(prefix)) {
+                    let rest = key[prefix.len()..].to_vec();
+                    found.insert(rest, iter.value().unwrap_or_default().to_vec());
+                    iter.next_native();
+                }
+                Ok(())
+            })
+            .unwrap();
+        found
+    };
+    (read(KEY_ENTITY_DATA), read(KEY_ENTITY_IDS))
+}
+
+/// A village of BDS comes into the game whole, and goes back to disk with each actor
+/// once, under the key BDS has for it.
+#[test]
+fn a_village_bds_saved_comes_and_goes_whole() {
+    use crate::item::nbt::unique_id_of;
+    use crate::storage::{actor_key, entity_data_key, entity_ids_key};
+    use crate::world::ChunkPos;
+    let bds: StoredByBds =
+        serde_json::from_str(include_str!("testdata/bds-1.26.51-stored-actors.json")).unwrap();
+    let no_text = |key: &&String| std::str::from_utf8(&unhex(key)).is_err();
+    let raw = bds.records.keys().filter(no_text).count();
+    assert!(raw >= 5 && raw < bds.records.len(), "both kinds: {raw}");
+    assert!(!bds.left_behind.is_empty());
+
+    let dir = TempDir::new();
+    let mut server = stored_server(&dir.0);
+    for chunk in &bds.chunks {
+        let world = server.ecs.world_mut();
+        world.get_or_create_chunk(chunk.at.0, chunk.at.1).unwrap();
+    }
+    save_all_chunks(&mut server);
+    drop(server);
+    {
+        let provider = LevelDBWorldProvider::open(&dir.0).unwrap();
+        let mut batch = bleveldb::WriteBatch::new();
+        for (key, record) in bds.records.iter().chain(&bds.left_behind) {
+            let key = unhex(key).try_into().unwrap();
+            batch.put(&entity_data_key(key), &unhex(record));
+        }
+        for chunk in &bds.chunks {
+            let at = ChunkPos::new(chunk.at.0, chunk.at.1);
+            let list = unhex(&chunk.list.concat());
+            batch.put(&entity_ids_key(at, 0), &list);
+        }
+        provider.database().write(&batch).unwrap();
+    }
+
+    let mut ids: Vec<i64> = bds
+        .records
+        .values()
+        .map(|record| unique_id_of(&unhex(record)).expect("a record of BDS has one"))
+        .collect();
+    ids.sort_unstable();
+    // Twice: what the first save wrote is read again.
+    for round in 0..2 {
+        let mut server = stored_server(&dir.0);
+        let world = server.ecs.world_mut();
+        for chunk in &bds.chunks {
+            let chunk = world.get_or_create_chunk(chunk.at.0, chunk.at.1).unwrap();
+            let store = world.get::<ChunkActorStore>(chunk).unwrap();
+            assert!(store.foreign.is_empty(), "round {round}: all can be read");
+        }
+        let mut here: Vec<i64> = world
+            .query::<&MobUniqueId>()
+            .iter(world)
+            .map(|id| id.0)
+            .collect();
+        here.sort_unstable();
+        assert_eq!(here, ids, "round {round}");
+        save_all_chunks(&mut server);
+        drop(server);
+
+        let (records, lists) = actors_on_disk(&dir.0);
+        let mut stored: Vec<i64> = records
+            .iter()
+            .map(|(key, record)| {
+                let id = unique_id_of(record).unwrap();
+                assert_eq!(*key, actor_key(id), "round {round}: {id}");
+                id
+            })
+            .collect();
+        stored.sort_unstable();
+        assert_eq!(stored, ids, "round {round}: each once");
+        let mut listed: Vec<&[u8]> = lists.values().flat_map(|list| list.chunks(8)).collect();
+        let mut keys: Vec<&[u8]> = records.keys().map(Vec::as_slice).collect();
+        listed.sort_unstable();
+        keys.sort_unstable();
+        assert_eq!(listed, keys, "round {round}: the lists name all, once");
+    }
+}

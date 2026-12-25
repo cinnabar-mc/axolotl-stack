@@ -8,7 +8,7 @@
 //! | Tag | Type | Meaning |
 //! |---|---|---|
 //! | `identifier` | String | actor identifier |
-//! | `UniqueID` | Long | unique ID, stable across saves ([`MobUniqueId`]) |
+//! | `UniqueID` | Long | unique ID, stable across saves ([`MobUniqueId`]); the record's key comes of it (`storage::keys::actor_key`). BDS writes the bytes of the key into the record too, as a string that is no text: they are left out as it is read (`item::nbt::without_storage_keys`) |
 //! | `Pos` | List of 3 Float | feet position |
 //! | `Rotation` | List of 2 Float | body yaw, pitch (degrees) |
 //! | `Motion` | List of 3 Float | velocity, blocks per tick |

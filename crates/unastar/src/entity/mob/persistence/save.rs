@@ -68,7 +68,11 @@ impl KeptTags {
     pub(super) fn of(record: &HashMap<String, NBTTag>) -> Self {
         let kept = record
             .iter()
-            .filter(|(name, _)| !OPTIONAL_TAGS.contains(&name.as_str()))
+            .filter(|(name, value)| {
+                // Only the storage key was in it, which is left out as it is read.
+                let empty = matches!(value, NBTTag::Compound(value) if value.0.is_empty());
+                !OPTIONAL_TAGS.contains(&name.as_str()) && !(empty && *name == "internalComponents")
+            })
             .map(|(name, value)| (name.clone(), value.clone()));
         Self(kept.collect())
     }
