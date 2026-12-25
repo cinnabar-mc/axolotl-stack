@@ -20,6 +20,9 @@ of `/locate` are in RUN/sites.json.
   (the format of `region_fixture.py`, from y -64, `liquid` for the second layer);
 * `bds_1_26_51_seed_S_camps.json`: the chunks a structure stands in, from `y0` on, with
   their block entities.
+
+BDS does not build the same world twice: `two_runs_differ` counts, by place, the blocks (`first | second`) that two runs
+of one seed saved differently (glow lichen, sculk, moss, cave vines, dripstone, coral, now and then cinnabar and sulfur).
 """
 
 from __future__ import annotations
@@ -44,7 +47,6 @@ FIXTURES = Path(__file__).resolve().parents[2] / 'crates' / 'unastar' / 'tests' 
 WHOLE = ('minecraft:dappled_forest', 'minecraft:sulfur_caves')
 CAVES = ('minecraft:lush_caves', 'minecraft:dripstone_caves', 'minecraft:deep_dark', 'minecraft:sulfur_caves')
 FROM = [(0, 0), (900, 0), (-900, 0), (0, 900), (0, -900), (2500, 2500), (-2500, 2500), (2500, -2500), (-2500, -2500), (5000, 0)]
-FOUND = r'nearest|losest|ould not|ERROR|No |Failed|failed'
 MIN_Y, HEIGHT = -64, 384
 # What noise, surface rules and ore veins make (`is_terrain_block` of examples/bds_worldgen_reference.rs).
 TERRAIN = {f'minecraft:{name}' for name in (
@@ -84,8 +86,11 @@ def run(args: argparse.Namespace) -> None:
         s.cmd(*dimensions.QUIET, 'gamerule dofiretick false', 'gamerule dodaylightcycle false', 'gamerule doweathercycle false')
         sites = {'seed': args.seed, 'biomes': {name: place for name, place in places['biomes'].items() if wanted(name)}, 'structures': {}, 'answers': []}
 
+        # BDS prints its banner after it says that it started; an answer has to name what was asked.
+        time.sleep(5)
+
         def ask(line: str) -> str:
-            text = s.ask(line, FOUND, 120).string.strip()
+            text = s.ask(line, rf"nearest {re.escape(line.split()[-1])} is|ould not find|Syntax error", 120).string.strip()
             text = re.sub(r'^\[[^\]]*\]\s*', '', text)
             sites['answers'].append([line, text])
             return text
@@ -95,7 +100,7 @@ def run(args: argparse.Namespace) -> None:
                 continue
             start = starts[0]
             text = ask(f"execute positioned {start['x'] + 200} 64 {start['z']} run locate structure {name}")
-            if at := re.search(r'(-?\d+),? *(?:\(y\?\)|~|-?\d+),? *(-?\d+)', text):
+            if at := re.search(r'at block (-?\d+), \S+, (-?\d+)', text):
                 sites['structures'][name] = {'x': int(at[1]), 'z': int(at[2]), 'predicted': starts}
         for name in ('minecraft:deep_warm_ocean', *WHOLE):
             if wanted(name):
@@ -181,8 +186,9 @@ def square(world: saved_world.SavedWorld, x: int, z: int, radius: int) -> list[C
     return [Column(world, cx, cz) for cx in range(x0, x1 + 1) for cz in range(z0, z1 + 1)]
 
 
-def differing(runs: list[Path], places: list[tuple[str, int, int, int]]) -> None:
-    """How many blocks of the kept chunks two runs saved differently."""
+def differing(runs: list[Path], places: list[tuple[str, int, int, int]]) -> dict[str, dict]:
+    """How many blocks of the kept chunks two runs saved differently, by place and pair of blocks."""
+    out = {}
     one, two = (saved_world.SavedWorld(path / 'world') for path in runs)
     for name, x, z, radius in places:
         found = collections.Counter()
@@ -197,15 +203,21 @@ def differing(runs: list[Path], places: list[tuple[str, int, int, int]]) -> None
                         found[f'{p[0]} | {q[0]}'.replace('minecraft:', '')] += 1
         found = +found
         if found:
-            print(f'{name}: {sum(found.values())} blocks differ:', dict(found.most_common(4)))
+            out[name] = dict(found.most_common())
+    return out
 
 
 def fixtures(args: argparse.Namespace) -> None:
     sites = json.loads((args.runs[0] / 'sites.json').read_text(encoding='utf-8'))
+    if args.biomes_only:
+        sites['structures'] = {}
+    if args.structures_only:
+        sites['biomes'] = {}
     seed, world = sites['seed'], saved_world.SavedWorld(args.runs[0] / 'world')
     head = {'source': 'BDS 1.26.51, tools/bds-sweep/overworld.py', 'seed': seed}
+    vary: dict[str, dict] = {}
     if len(args.runs) > 1:
-        differing(args.runs, [(name, p['x'], p['z'], 1) for name, p in sites['biomes'].items()] + [(name, p['x'], p['z'], 2) for name, p in sites['structures'].items()])
+        vary = differing(args.runs, [(name, p['x'], p['z'], 1) for name, p in sites['biomes'].items()] + [(name, p['x'], p['z'], 2) for name, p in sites['structures'].items()])
     groups = sorted(sites['biomes'])
     size = 28
     for number, first in enumerate(range(0, len(groups), size), 1):
@@ -218,14 +230,14 @@ def fixtures(args: argparse.Namespace) -> None:
                 if name in CAVES:
                     ids = [column.biome(x, y, z) for x in range(2, 16, 4) for z in range(2, 16, 4) for y in range(MIN_Y + 2, MIN_Y + HEIGHT, 4)]
                     caves.append({'x': column.cx, 'z': column.cz, 'ids': base64.b64encode(zlib.compress(bytes(ids), 9)).decode()})
-        write(f'bds_1_26_51_seed_{seed}_biomes_{number}.json', {**head, 'palette': list(palette)}, {'chunks': chunks, 'cave_biomes': caves})
+        write(f'bds_1_26_51_seed_{seed}_biomes_{number}.json', {**head, 'palette': list(palette), 'two_runs_differ': {name: vary[name] for name in groups[first:first + size] if name in vary}}, {'chunks': chunks, 'cave_biomes': caves})
     air = subchunk_fixture.cell(saved_world.AIR)
     for name in WHOLE:
         if place := sites['biomes'].get(name):
             palette = {air: 0}
             rows = whole(square(world, place['x'], place['z'], 1), palette, MIN_Y, MIN_Y + HEIGHT)
             write(f"bds_1_26_51_seed_{seed}_{name.removeprefix('minecraft:')}.json",
-                  {**head, 'dimension': 'overworld', 'y0': MIN_Y, 'height': HEIGHT, 'wide': True, 'palette': list(palette)}, {'chunks': rows})
+                  {**head, 'dimension': 'overworld', 'y0': MIN_Y, 'height': HEIGHT, 'wide': True, 'two_runs_differ': vary.get(name, {}), 'palette': list(palette)}, {'chunks': rows})
     palette, camps = {air: 0}, []
     for name, place in sites['structures'].items():
         ruins = 'trail_ruins' in name
@@ -236,7 +248,7 @@ def fixtures(args: argparse.Namespace) -> None:
         rows = [row for row in whole(columns, palette, y0, y1)]
         camps.append({'structure': name, 'at': [place['x'], place['z']], 'predicted': place['predicted'][0], 'y0': y0, 'height': y1 - y0, 'chunks': rows})
     if camps:
-        write(f'bds_1_26_51_seed_{seed}_camps.json', {**head, 'wide': True, 'palette': list(palette), 'locate': sites['answers']}, {'structures': camps})
+        write(f'bds_1_26_51_seed_{seed}_camps.json', {**head, 'wide': True, 'two_runs_differ': {name: vary[name] for name in sites['structures'] if name in vary}, 'palette': list(palette), 'locate': sites['answers']}, {'structures': camps})
 
 
 def main() -> int:
@@ -249,6 +261,8 @@ def main() -> int:
     p.set_defaults(do=run)
     p = sub.add_parser('fixtures')
     p.add_argument('runs', type=Path, nargs='+')
+    p.add_argument('--biomes-only', action='store_true')
+    p.add_argument('--structures-only', action='store_true')
     p.set_defaults(do=fixtures)
     args = parser.parse_args()
     args.do(args)

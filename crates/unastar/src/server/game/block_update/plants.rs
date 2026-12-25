@@ -225,7 +225,12 @@ impl Rule {
             Self::Cocoa { face } => is_one_of(
                 blocks,
                 pos + face.offset(),
-                &[BlockId::JUNGLE_LOG, BlockId::JUNGLE_WOOD],
+                &[
+                    BlockId::JUNGLE_LOG,
+                    BlockId::JUNGLE_WOOD,
+                    BlockId::STRIPPED_JUNGLE_LOG,
+                    BlockId::STRIPPED_JUNGLE_WOOD,
+                ],
             ),
             // BDS 1.26.51: cane on stone, grass and dust without water goes at the
             // next change on any side (`support.json`, `redstone_dust_*.json`),

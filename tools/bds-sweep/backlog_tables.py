@@ -1,6 +1,6 @@
 """Compact tables out of the runs that answer docs/research/verification-backlog.md, with what our own data says.
 
-    python tools/bds-sweep/backlog_tables.py stack-sizes | clicks | block-surroundings | picks | breaks | creative | living | surroundings | mobs | pushed | handled
+    python tools/bds-sweep/backlog_tables.py stack-sizes | clicks | block-surroundings | picks | breaks | holders | creative | living | surroundings | mobs | pushed | handled
 
 Each command takes the last two runs of its group (`technical.py run GROUP --repeat 2`), stops when they differ
 where nothing is random, writes a file under `crates/unastar-data/data/measured/` with its manifest entry and prints
@@ -197,6 +197,8 @@ def block_surroundings() -> None:
     for part, trials in (('scenes', situations.scenes()), ('facing', situations.facing()), ('holders', None), ('hangers', None), ('dark', None)):
         same, more = settled(part, f'{part}_again')
         sources += more
+        # The scripted client's clicks on scaffolding do nothing, not even with scaffolding, which players build with: no answer.
+        same = {name: found for name, found in same.items() if not re.search(r'(clicked )?on (the \w+ of )?scaffolding\b', name)}
         entries += len(same)
         if trials is None:
             # By item and answer: the supports that gave it. `on NAME`, `in water on NAME`, `under NAME`, `beside NAME`, `on NAME, light N`.
@@ -223,8 +225,40 @@ def block_surroundings() -> None:
     text = '{\n' + ',\n'.join(parts) + '\n}\n'
     commit('block_surroundings', 'block_surroundings.json', text, entries, sources,
            'what a survival player places on, under, in and beside other blocks (scenes, holders, hangers, dark, facing). Cells are offsets from the player, who '
-           'stands at 0 0 0 on stone and looks along +z.')
+           'stands at 0 0 0 on stone and looks along +z. Clicks on scaffolding are left out: the scripted client gets no answer to them')
     print(f'{entries} entries, {len(text) // 1024} KB')
+
+
+def holders() -> None:
+    """Puts right what `block_updates/surfaces.json` has from one slipped stretch of its sweep: blocks that hold what is clicked
+    onto them in both runs of `odd`, and derives `support_holders.json` from it again."""
+    sources = runs('odd')
+    one, two = map(all_rows, sources)
+    path = summarize.MEASURED / 'block_updates' / 'surfaces.json'
+    table = json.loads(path.read_text(encoding='utf-8'))
+    side = {'torch': ('torch', 'east'), 'dead_brain_coral_fan': ('dead_brain_coral_wall_fan', 'east'), 'spore_blossom': ('spore_blossom', 'up')}
+    mended = []
+    for name, found in one.items():
+        item, holder = re.match(r'(\S+) (?:beside|under) (\S+)', name).groups()
+        block, where = side[item]
+        if two[name] != found or not str(found.get('0 1 3', '')).startswith(block):
+            continue
+        for row in table['rows']:
+            if row[0] == f'minecraft:{block}' and row[2] == where:
+                for case in row[3]:
+                    if case[0] == f'minecraft:{holder}' and not case[2]:
+                        case[2] = True
+                        mended.append(name)
+    note = '; slips of the sweep put right by clicks (`technical.py run situations`, SITUATIONS=odd): '
+    table['method'] = table['method'].split(note)[0] + note + ', '.join(sorted(set(mended) | set(filter(None, table['method'].partition(note)[2].split(', ')))))
+    files = [summarize.write_rows('block_updates/surfaces.json', {key: table[key] for key in ('family', 'method', 'row')}, table['rows']),
+             summarize.write('block_updates/support_holders.json', summarize.support_holders(table['rows']))]
+    manifest = summarize.MEASURED / 'manifest.json'
+    listed = json.loads(manifest.read_text(encoding='utf-8'))
+    for family in listed['families'].values():
+        family['files'] = [next(({**old, **new} for new in files if new['path'] == old['path']), old) for old in family.get('files', [])]
+    manifest.write_text(json.dumps(listed, indent=1, sort_keys=True) + '\n', encoding='utf-8', newline='\n')
+    print(f'{len(mended)} put right: {mended}')
 
 
 def breaks() -> None:
@@ -627,4 +661,4 @@ def handled() -> None:
 
 
 if __name__ == '__main__':
-    {'stack-sizes': stack_sizes, 'creative': creative, 'clicks': clicks, 'block-surroundings': block_surroundings, 'picks': picks, 'breaks': breaks, 'living': living, 'surroundings': surroundings, 'mobs': mobs, 'pushed': pushed, 'handled': handled}[sys.argv[1]]()
+    {'stack-sizes': stack_sizes, 'creative': creative, 'clicks': clicks, 'block-surroundings': block_surroundings, 'picks': picks, 'breaks': breaks, 'holders': holders, 'living': living, 'surroundings': surroundings, 'mobs': mobs, 'pushed': pushed, 'handled': handled}[sys.argv[1]]()

@@ -176,6 +176,7 @@ pub struct PlacementInput {
     pub pitch: f32,
     /// The placer's eye position.
     pub eye: DVec3,
+    pub sneaking: bool,
 }
 
 /// Where and what to place.
@@ -1004,17 +1005,22 @@ fn placeable_here(
                 .block_at(position - IVec3::Y)
                 .and_then(|id| registry.get_by_runtime_id(id));
             soil.is_some_and(|soil| {
-                matches!(
-                    soil.block_id(),
-                    BlockId::CLAY | BlockId::MOSS_BLOCK | BlockId::PALE_MOSS_BLOCK
-                ) || soil.has_tag("dirt") && is_water(registry, target, target_state)
+                matches!(soil.block_id(), BlockId::CLAY | BlockId::MOSS_BLOCK)
+                    || soil.has_tag("dirt") && is_water(registry, target, target_state)
             })
         }
         "minecraft:pitcher_crop" => name_at(position - IVec3::Y) == "minecraft:farmland",
         "minecraft:cocoa" => matches!(
             name_at(input.clicked),
-            "minecraft:jungle_log" | "minecraft:jungle_wood"
+            "minecraft:jungle_log"
+                | "minecraft:jungle_wood"
+                | "minecraft:stripped_jungle_log"
+                | "minecraft:stripped_jungle_wood"
         ),
+        // Both would stay on pale moss.
+        "minecraft:big_dripleaf" | "minecraft:sweet_berry_bush" => {
+            name_at(position - IVec3::Y) != "minecraft:pale_moss_block"
+        }
         _ => true,
     }
 }
@@ -1144,6 +1150,11 @@ fn stack(
         return Some(grown.and_then(|state| one(target, state)));
     }
     let grown = grown(held, clicked, clicked_state, None)?;
+    // A sneaking player adds no egg to a clutch, though layers, candles, petals
+    // and pickles grow all the same (BDS 1.26.51).
+    if input.sneaking && held.block_id() == BlockId::TURTLE_EGG {
+        return Some(None);
+    }
     Some(grown.and_then(|state| one(input.clicked, state)))
 }
 
@@ -1194,6 +1205,12 @@ pub fn resolve_placement(
         } else {
             (position, target_state, target)
         };
+    // Candles and banners do not go where a snow layer lies (BDS 1.26.51).
+    if target.block_id() == BlockId::SNOW_LAYER
+        && (held.string_id.ends_with("candle") || held.block_id() == BlockId::STANDING_BANNER)
+    {
+        return None;
+    }
     // A candle clicked onto a candle of another colour is refused.
     if held.string_id.ends_with("candle") && clicked.string_id.ends_with("candle") {
         return None;
@@ -1229,10 +1246,23 @@ pub fn resolve_placement(
     // around them, and a dripleaf on another faces the way that one does.
     match held.block_id() {
         BlockId::POINTED_DRIPSTONE | BlockId::SULFUR_SPIKE => {
-            state = spikes::placed(blocks, position, held, state, input.face == 0)?;
+            state = spikes::placed(
+                blocks,
+                position,
+                held,
+                state,
+                input.face == 0,
+                !input.sneaking,
+            )?;
         }
         BlockId::SCAFFOLDING => state = scaffold::set(blocks, position, held, state),
-        _ if input.face == 0 && held.state_value(state, "torch_facing_direction").is_some() => {
+        // One that the clicked face does not hold looks for another hold.
+        _ if held.state_value(state, "torch_facing_direction").is_some()
+            && (input.face == 0
+                || !crate::server::game::block_update::support::can_place(
+                    blocks, position, held, state,
+                )) =>
+        {
             state = torch_beside(blocks, position, held, state)?;
         }
         BlockId::PALE_MOSS_CARPET => state = plants::shaped(blocks, position, held, state),
@@ -1299,7 +1329,9 @@ pub fn resolve_placement(
     }
 
     // BDS refuses a block that could not stay where it would go.
-    if !crate::server::game::block_update::support::can_place(blocks, position, held, state) {
+    let attach = attach_face(input.face)?;
+    if !crate::server::game::block_update::support::may_click(blocks, position, held, state, attach)
+    {
         return None;
     }
     // A tripwire is placed linked to the tripwire beside it (the place sound
@@ -1506,6 +1538,7 @@ mod tests {
             yaw,
             pitch: 0.0,
             eye: DVec3::new(0.5, 66.0, -2.0),
+            sneaking: false,
         }
     }
 

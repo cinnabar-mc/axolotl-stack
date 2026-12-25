@@ -6213,6 +6213,85 @@
     }
    ]
   },
+  "block_surroundings": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "block_surroundings.json",
+     "rows": 8841,
+     "sha256": "660b17f336359bcbe55d24dceb7883b0195d305ec2cf936a44f98c93efaa22d7"
+    }
+   ],
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at 47f2d78c265f8477a74b3c72b33d7ca5022f2880",
+   "method": "what a survival player places on, under, in and beside other blocks (scenes, holders, hangers, dark, facing). Cells are offsets from the player, who stands at 0 0 0 on stone and looks along +z. Clicks on scaffolding are left out: the scripted client gets no answer to them",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "scenes-20261225T083839Z",
+     "items": 8841
+    },
+    {
+     "dir": "scenes-20261225T083935Z",
+     "items": 8841
+    },
+    {
+     "dir": "scenes_again-20261225T085637Z",
+     "items": 8841
+    },
+    {
+     "dir": "scenes_again-20261225T085657Z",
+     "items": 8841
+    },
+    {
+     "dir": "scenes_again-20261225T085717Z",
+     "items": 8841
+    },
+    {
+     "dir": "facing-20261225T083700Z",
+     "items": 8841
+    },
+    {
+     "dir": "facing-20261225T083749Z",
+     "items": 8841
+    },
+    {
+     "dir": "holders-20261225T082338Z",
+     "items": 8841
+    },
+    {
+     "dir": "holders-20261225T082723Z",
+     "items": 8841
+    },
+    {
+     "dir": "holders_again-20261225T085737Z",
+     "items": 8841
+    },
+    {
+     "dir": "holders_again-20261225T085757Z",
+     "items": 8841
+    },
+    {
+     "dir": "holders_again-20261225T085817Z",
+     "items": 8841
+    },
+    {
+     "dir": "hangers-20261225T083127Z",
+     "items": 8841
+    },
+    {
+     "dir": "hangers-20261225T083337Z",
+     "items": 8841
+    },
+    {
+     "dir": "dark-20261225T083543Z",
+     "items": 8841
+    },
+    {
+     "dir": "dark-20261225T083619Z",
+     "items": 8841
+    }
+   ]
+  },
   "block_updates": {
    "bds_version": "1.26.51",
    "files": [
@@ -6301,12 +6380,12 @@
     },
     {
      "path": "block_updates/support_holders.json",
-     "sha256": "301602d80aeb91fd202cdc059f0bb83de8e64423f7cebe93bb855294327e1d71"
+     "sha256": "8f69b77a4d45c7b57760c07aa5204b8bd51647acde4d82e5fd8a65392309d402"
     },
     {
      "path": "block_updates/surfaces.json",
      "rows": 34,
-     "sha256": "c54ef972d29c5ff052519d8b274d65de98d0ef7108786fc4beffc488c7b2348c"
+     "sha256": "f0e0d1b02b3b5178c7b6ea1a5e5a915278c05d90029974ef1297e0948d860166"
     },
     {
      "path": "block_updates/tile_drops.json",

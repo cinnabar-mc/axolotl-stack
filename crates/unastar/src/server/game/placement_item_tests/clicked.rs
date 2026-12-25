@@ -109,7 +109,7 @@ fn around(cell: IVec3) -> impl Iterator<Item = IVec3> {
 
 /// `state` as the fixture writes it: `name[state=value,...]`, sorted, without
 /// the `minecraft:` prefixes.
-fn written(state: u32) -> String {
+pub(super) fn written(state: u32) -> String {
     let block = BlockRegistry::vanilla().get_by_runtime_id(state).unwrap();
     let mut states: Vec<String> = block
         .data

@@ -278,6 +278,14 @@ pub(crate) fn used(
         use super::vibration::{GameEvent, at_block};
         at_block(world, pos, GameEvent::BlockChange, Some(player));
     }
+    // A block is not placed against a cauldron unless the player sneaks
+    // (`measured/block_surroundings.json`).
+    if used.is_none()
+        && kind == Kind::Cauldron
+        && super::blocks::held_block(world, player).is_some()
+    {
+        return Some(false);
+    }
     used
 }
 

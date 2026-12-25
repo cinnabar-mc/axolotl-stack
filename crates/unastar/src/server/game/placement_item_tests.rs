@@ -52,6 +52,7 @@ use crate::registry::block::{BlockEntry, StateValue};
 use crate::world::rules::{Difficulty, GameRules};
 
 mod clicked;
+mod surroundings;
 
 /// Items named like a crop that place nothing: the harvested wheat and
 /// beetroot. The crops are planted from their seeds (captured), and BDS

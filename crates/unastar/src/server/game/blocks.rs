@@ -708,7 +708,10 @@ fn sneaking_with_item(world: &World, entity: Entity) -> bool {
 }
 
 /// Resolve placeable content exclusively from the server's selected stack.
-fn held_block(world: &World, entity: Entity) -> Option<(u32, &crate::item::ItemStack, i32)> {
+pub(super) fn held_block(
+    world: &World,
+    entity: Entity,
+) -> Option<(u32, &crate::item::ItemStack, i32)> {
     use crate::entity::components::{HeldSlot, MainInventory};
     let slot = world.get::<HeldSlot>(entity)?.0;
     if slot > 8 {
@@ -1488,6 +1491,9 @@ fn handle_block_click(
                 eye: world
                     .get::<crate::entity::components::Position>(entity)
                     .map_or(glam::DVec3::ZERO, |position| position.0),
+                sneaking: world
+                    .get::<crate::entity::components::PlayerState>(entity)
+                    .is_some_and(|state| state.sneaking),
             };
             super::placement::resolve_placement(world, held_entry, &input)
         });
