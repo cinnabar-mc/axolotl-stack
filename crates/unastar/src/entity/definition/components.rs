@@ -28,7 +28,7 @@ pub enum CoreComponentError {
     MovementMax,
     #[error("movement requires `value`")]
     MovementValue,
-    #[error("a `{0}` over {} is not possible", LARGEST_BODY)]
+    #[error("a `{0}` over {most} is not possible", most = LARGEST_BODY)]
     TooLarge(&'static str),
 }
 

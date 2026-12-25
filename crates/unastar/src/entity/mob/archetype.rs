@@ -68,7 +68,7 @@ pub enum ArchetypeError {
     #[error(transparent)]
     Definition(#[from] DefinitionError),
     /// The largest box and the largest scale of the definition together.
-    #[error("with its scale it is {0} blocks large, more than {}", LARGEST_BODY)]
+    #[error("with its scale it is {0} blocks large, more than {most}", most = LARGEST_BODY)]
     TooLarge(f64),
     #[error("a projectile component in a component group is not implemented")]
     ProjectileInGroup,
