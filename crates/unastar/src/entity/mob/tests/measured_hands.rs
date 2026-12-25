@@ -361,6 +361,10 @@ fn clicks_reach_as_far_as_on_bds() {
 /// Whether `mob` shows what the click or the blow `what` does to it.
 fn use_reaches(h: &mut Replay, what: &str, mob: Entity) -> bool {
     let player = h.player;
+    // The milk of the click before is not this one's.
+    h.world()
+        .entity_mut(player)
+        .insert(MainInventory::default());
     let (tool, _) = what.split_once(" for a ").unwrap_or_else(|| {
         what.split_once(" on a ")
             .unwrap_or_else(|| what.split_once(" at a ").expect("a use of something"))
@@ -394,12 +398,13 @@ fn use_reaches(h: &mut Replay, what: &str, mob: Entity) -> bool {
             .get::<CustomName>(mob)
             .is_some_and(|name| name.0 == "Reach"),
         "a lead" => holder(h, mob) == Some(player),
-        "a bucket" => world
-            .get::<MainInventory>(player)
-            .expect("an inventory")
-            .0
-            .item(0)
-            .is_some_and(|stack| stack.item_id() == "minecraft:milk_bucket"),
+        // In creative the bucket stays, and the milk lies beside it.
+        "a bucket" => {
+            let carried = &world.get::<MainInventory>(player).expect("one").0;
+            (0..36)
+                .filter_map(|slot| carried.item(slot))
+                .any(|stack| stack.item_id() == "minecraft:milk_bucket")
+        }
         "dye" => color_of(world, mob) == Some(11),
         "shears" => world
             .get::<ActorFlags>(mob)
