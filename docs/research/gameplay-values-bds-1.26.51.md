@@ -78,6 +78,25 @@ So on BDS `doLimitedCrafting` is what stops unlocking, and nothing on the server
 locked recipe this way; that is left to the client. Crafting from the recipe book (its own request) was not
 tried. The saved player our `recipesUnlock` rule came from had `doLimitedCrafting` on as well.
 
+## Enchanting table requests
+
+Data: `crates/unastar/src/server/game/inventory/stations/testdata/bds-enchanting-requests.json`. One request per
+trial: craft an offer, consume the sword, consume lapis or not, take the result.
+
+| Request | BDS | Trials | Ours |
+|---|---|---|---|
+| creative, no lapis in the table, 0 levels, each offer | accepted | 18 | same |
+| creative, 5 lapis in the table, the request names none, 0 or 30 levels | accepted; 5 lapis and all levels left | 18 | same |
+| creative, the request pays 1, 2 or 3 lapis, 0 or 30 levels | refused, status 24; nothing used | 27 | accepted, takes the lapis |
+| survival, third offer costing 1 or 2, at level 2 / 3 / 4 | accepted; 0 / 0 / 1 level and 2 of 5 lapis left | 7 / 3 / 2 | refused below level 3 |
+| survival, third offer (cost 30) at 30 levels, pays 3 | accepted; 27 levels, 2 lapis left | 3 | same |
+| the same with 0 levels / no lapis in the table / lapis not named | refused, status 39 / 40 / 18 | 3 each | 39 / 40 / not compared |
+
+So the level has to reach the offer's cost only; the price is the offer's position in levels, or what the player
+has. What is in the table when its window closes stays in the player's table slots: after a refusal the same
+sword and lapis were there for the rest of a session, over 50 more windows. BDS hands nothing back, a client
+moves its items out before it closes. Ours hands them back. Only the enchanting table was tried.
+
 ## Block light
 
 BDS sends no light levels; wheat, grass and monsters are the sensors. Data:
