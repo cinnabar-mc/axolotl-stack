@@ -499,10 +499,10 @@ fn a_landing_dragon_clears_its_perch_and_hurts_who_stands_there() {
     }
 }
 
-/// `on_death`, `behavior.dragondeath`, `boss`: a dragon dies as on BDS 1.26.51,
-/// in flight and on its perch: it stays where it is for ten seconds, its bar still
-/// shown, and leaves its experience in the orbs and the ticks BDS does; 12,000 for
-/// a world's first, 500 for the others.
+/// `on_death`, `behavior.dragondeath`, `boss`: `/kill` lets a dragon die where it
+/// is, as on BDS 1.26.51, in flight and on its perch: for ten seconds, its bar still
+/// shown, and with its experience in the orbs and the ticks BDS leaves it in; 12,000
+/// for a world's first, 500 for the others.
 #[test]
 fn a_dragon_dies_where_it_is_and_pays_as_on_bds() {
     let native: serde_json::Value =
@@ -618,6 +618,100 @@ fn a_dragon_dies_where_it_is_and_pays_as_on_bds() {
                 "a payment none of which merged"
             );
         }
+    }
+}
+
+/// One that is struck down flies to its centre first, with a last point of health,
+/// and dies there, as on BDS.
+#[test]
+fn a_dragon_struck_down_flies_to_its_centre_to_die() {
+    let native: serde_json::Value =
+        serde_json::from_str(include_str!("../testdata/bds-1.26.51-dragon-death.json")).unwrap();
+    let native = &native["blow"];
+    let mut a = island(16, GameMode::Creative);
+    a.move_player(CENTRE + DVec3::X * 60.0);
+    let player = a.player;
+    let dragon = a.adult(DRAGON, CENTRE + DVec3::new(-38.0, 40.0, 14.0));
+    let stage = Stage {
+        centre: CENTRE,
+        experience: FIRST_EXPERIENCE,
+    };
+    dragon::enter(a.world(), dragon, stage);
+    a.ticks(5);
+    let blow = hit(1000.0, ActorDamageCause::EntityAttack, Some(player));
+    combat::hurt_mob(a.world(), dragon, blow);
+    a.packets();
+
+    let (mut events, mut bars, mut orbs) = (Vec::new(), Vec::new(), Vec::new());
+    let mut known = HashSet::new();
+    let mut lay: Option<DVec3> = None;
+    let gone = (0..600i64).find(|&tick| {
+        a.ticks(1);
+        for packet in a.packets() {
+            match packet {
+                McpePacketData::ActorEventPacket(event) => match event.event_id {
+                    EnumsActorEvent::Death => events.push((tick, 3)),
+                    EnumsActorEvent::DragonStartDeathAnim => events.push((tick, 37)),
+                    _ => {}
+                },
+                McpePacketData::BossEventPacket(bar) => {
+                    let share = f64::from(bar.health_percent);
+                    if bars
+                        .last()
+                        .is_none_or(|last: &f64| (last - share).abs() > 1.0e-4)
+                    {
+                        bars.push(share);
+                    }
+                }
+                _ => {}
+            }
+        }
+        let world = a.world();
+        let mut all = world.query::<(Entity, &XpOrb)>();
+        let fresh = all
+            .iter(world)
+            .filter(|(orb, _)| known.insert(*orb))
+            .count();
+        if fresh > 0 {
+            orbs.push((tick, fresh as i64));
+        }
+        if world.get_entity(dragon).is_err() {
+            return true;
+        }
+        if matches!(phase(&mut a, dragon), Phase::Fading(_)) {
+            let feet = a.feet(dragon);
+            assert_eq!(*lay.get_or_insert(feet), feet, "it stays there");
+        }
+        false
+    });
+    let gone = gone.expect("it dies");
+    let lay = lay.unwrap();
+    assert!(lay.distance(CENTRE) <= 10.0, "{lay}");
+    let [(0, 3), (0, 3), (fades, 37)] = events[..] else {
+        panic!("{events:?}");
+    };
+    let kinds = native["events"].as_array().unwrap().iter();
+    assert!(kinds.map(|event| event[1].as_i64().unwrap()).eq([3, 3, 37]));
+    let shares = native["bars"].as_array().unwrap();
+    assert_eq!(bars.len(), shares.len(), "{bars:?}");
+    for (ours, theirs) in bars.iter().zip(shares) {
+        assert!((ours - theirs.as_f64().unwrap()).abs() < 1.0e-4, "{bars:?}");
+    }
+    // From its last event on, in ticks and orbs.
+    let native_fades = native["events"][2][0].as_i64().unwrap();
+    let near = |ours: i64, theirs: &serde_json::Value| {
+        let theirs = theirs.as_i64().unwrap() - native_fades;
+        assert!(
+            (ours - fades - theirs).abs() <= 1,
+            "{ours} - {fades}, {theirs}"
+        );
+    };
+    near(gone, &native["gone_tick"]);
+    let payments = native["orbs"].as_array().unwrap();
+    assert_eq!(orbs.len(), payments.len(), "{orbs:?}");
+    for ((tick, count), theirs) in orbs.iter().zip(payments) {
+        near(*tick, &theirs[0]);
+        assert_eq!(*count, theirs[1].as_i64().unwrap());
     }
 }
 

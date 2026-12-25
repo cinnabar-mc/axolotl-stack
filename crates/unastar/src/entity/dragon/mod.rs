@@ -8,8 +8,9 @@
 //! What hurts it depends on the part that was hit ([`parts`], [`hits`]).
 //!
 //! Every place is relative to a centre: the top of the ground there is where it
-//! perches, and it flies around it. The fight in the End ([`fight`]) gives its
-//! dragon one ([`enter`]); any other dragon takes the place it appeared at.
+//! perches and dies, and it flies around it. The fight in the End ([`fight`]) gives
+//! its dragon one ([`enter`]); any other makes for (0, 0) of its dimension, wherever
+//! it appears, as on BDS 1.26.51.
 //!
 //! The definition's groups follow the phases: `on_start_landing` fires as it
 //! comes down, `on_start_takeoff` as it leaves its perch, `on_death` as it dies.
@@ -17,7 +18,7 @@
 //! was down lands again, any other flies on, around where it was. One that is dying
 //! goes on dying ([`record`]).
 //!
-//! Its death is BDS 1.26.51's (`mob/testdata/bds-1.26.51-dragon-death.json`). The
+//! Its deaths are BDS 1.26.51's (`mob/testdata/bds-1.26.51-dragon-death.json`). The
 //! numbers of its goals are the published ones; they fit Java Edition's dragon
 //! exactly, so what they leave open is that dragon's, and provisional.
 
@@ -33,6 +34,7 @@ pub(in crate::entity) mod record;
 use bevy_ecs::prelude::*;
 use glam::DVec3;
 use jolyne::valentine::actor_data_i_ds as ids;
+use unastar_data::actor_components::body::ActorDamageCause;
 use unastar_data::actor_identifiers::ActorType;
 
 use self::flight::Flight;
@@ -42,7 +44,7 @@ use crate::entity::components::{Position, Rotation, Velocity};
 use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::mob::net::network::MobNetState;
 use crate::entity::mob::net::sound::play_level_sound;
-use crate::entity::mob::state::Dead;
+use crate::entity::mob::state::{Dead, LastHurt};
 use crate::entity::systems::BlockSource;
 use crate::world::chunk::blocks::AIR;
 use crate::world::ecs::{ChunkData, ChunkManager, world_to_chunk_coords, world_to_local_coords};
@@ -60,7 +62,9 @@ pub const LATER_EXPERIENCE: u32 = 500;
 /// safety cap of ours: one dragon looks at up to 250.
 const CELLS_PER_TICK: usize = 4096;
 
-/// Ticks between two growls in flight, and a draw on top.
+/// Ticks before its first growl (BDS 1.26.51: the 101st is the one), then between
+/// two in flight, with a draw on top.
+const FIRST_GROWL: u32 = 100;
 const GROWL: (u32, u32) = (200, 200);
 /// Wing beats a tick: perched, and in flight at no speed.
 const PERCHED_BEAT: f64 = 0.1;
@@ -95,6 +99,8 @@ pub struct Dragon {
     healer: Option<Entity>,
     /// The part the hit about to hurt it met.
     struck: Option<Part>,
+    /// It was told to die, not struck down: it does not fly to its centre first.
+    killed: bool,
     /// Who destroyed a crystal: it turns on them.
     provoked: Option<Entity>,
     /// It is in something it cannot break.
@@ -129,7 +135,10 @@ pub(in crate::entity) fn actor_data(metadata: &mut EntityMetadata) {
 pub(in crate::entity) fn born(world: &mut World, actor: Entity, class: ActorType) {
     match class {
         ActorType::EnderDragon => {
-            world.entity_mut(actor).insert(Dragon::default());
+            world.entity_mut(actor).insert(Dragon {
+                growl_in: FIRST_GROWL,
+                ..Dragon::default()
+            });
         }
         ActorType::EnderCrystal => {
             world.entity_mut(actor).insert(HealsDragons);
@@ -146,6 +155,8 @@ pub fn enter(world: &mut World, dragon: Entity, stage: Stage) {
         *state = Dragon {
             stage: Some(stage),
             phase: phase.unwrap_or_default(),
+            killed: state.killed,
+            growl_in: FIRST_GROWL,
             flight: Flight {
                 yaw,
                 ..Flight::default()
@@ -164,9 +175,14 @@ fn facing(world: &World, dragon: Entity) -> f64 {
 /// The dragon's health is gone. Its body stays for a death of its own
 /// ([`phases`]): `true` for a dragon, which no other death then takes.
 pub(in crate::entity) fn falls(world: &mut World, mob: Entity) -> bool {
-    if world.get::<Dragon>(mob).is_none() {
+    use ActorDamageCause::{Override, SelfDestruct, Void};
+    let killed = world
+        .get::<LastHurt>(mob)
+        .is_some_and(|hurt| matches!(hurt.cause, Override | SelfDestruct | Void));
+    let Some(mut state) = world.get_mut::<Dragon>(mob) else {
         return false;
-    }
+    };
+    state.killed = killed;
     world.entity_mut(mob).insert(Dead);
     true
 }

@@ -23,12 +23,12 @@ use crate::entity::components::ActorViewers;
 pub const SEND_RANGE_CHUNKS_SQ: i32 = 17;
 
 /// Whether an actor of `class` is sent to every player of its dimension. BDS
-/// 1.26.51 saves the ender dragon and the end crystal with `IsGlobal` 1, the
-/// other kinds in those worlds with 0, and sent a dragon nine chunks away, as its
-/// boss bar needs (`mob/testdata/bds-1.26.51-boss-bar.json`: 124 blocks). That it
-/// has no range at all is provisional.
+/// 1.26.51 sent an ender dragon nine chunks away, as its boss bar needs
+/// (`mob/testdata/bds-1.26.51-boss-bar.json`: 124 blocks). An end crystal, which it
+/// saves as `IsGlobal` like the dragon, went at (4, 2) chunks as any actor does.
+/// That the dragon has no range at all is provisional.
 pub fn everywhere(class: ActorType) -> bool {
-    matches!(class, ActorType::EnderDragon | ActorType::EnderCrystal)
+    matches!(class, ActorType::EnderDragon)
 }
 
 /// The chunk (x, z) a position is in.

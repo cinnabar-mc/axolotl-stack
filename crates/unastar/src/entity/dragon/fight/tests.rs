@@ -8,6 +8,9 @@ use std::sync::Arc;
 
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
+use jolyne::valentine::types::DataItemEntryPayload;
+use jolyne::valentine::{McpePacket, McpePacketData, actor_data_i_ds as ids};
+use serde_json::{Value as Json, json};
 use tempfile::TempDir;
 use tokio::runtime::Runtime;
 use tokio::sync::mpsc;
@@ -20,6 +23,7 @@ use crate::entity::EntityRandom;
 use crate::entity::components::{
     Experience, GameMode, Health, HeldSlot, MainInventory, PlayerSession, Rotation, RuntimeEntityId,
 };
+use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::dragon::{Phase, crystal_destroyed};
 use crate::entity::mob::combat::{Hit, hurt_mob};
 use crate::entity::mob::components::KnockbackPower;
@@ -34,7 +38,7 @@ use crate::storage::level::{LevelFiles, LevelRecordStore};
 use crate::storage::{LevelDBWorldProvider, WorldProvider};
 use crate::world::WorldConfig;
 use crate::world::chunk::blocks::AIR;
-use crate::world::ecs::{ChunkData, ChunkManagerWorldExt, ChunkStateFlags};
+use crate::world::ecs::{ChunkData, ChunkManagerWorldExt, ChunkStateFlags, ChunkViewers};
 use crate::world::level_data;
 use crate::world::rules::Difficulty;
 
@@ -47,14 +51,14 @@ const ARRIVAL: u32 = 12;
 /// Ticks from a death to the open portal, with the tick that sees it.
 const DEATH: u32 = 201;
 /// Ticks of a whole respawn.
-const RETURN: u32 = 602;
+const RETURN: u32 = 604;
 const CRYSTAL: &str = "minecraft:ender_crystal";
 
-fn fixture(text: &str) -> serde_json::Value {
+fn fixture(text: &str) -> Json {
     serde_json::from_str(text).unwrap()
 }
 
-fn blocks() -> serde_json::Value {
+fn blocks() -> Json {
     fixture(include_str!("../testdata/bds-1.26.51-end-blocks.json"))
 }
 
@@ -62,7 +66,7 @@ struct End {
     server: GameServer,
     runtime: Runtime,
     /// Keeps the player's connection open.
-    clients: Vec<mpsc::Receiver<jolyne::valentine::McpePacket>>,
+    clients: Vec<mpsc::Receiver<McpePacket>>,
     orbs: HashSet<Entity>,
 }
 
@@ -137,6 +141,23 @@ impl End {
                 ))
                 .id()
         })
+    }
+
+    /// The first player sees every column of the arena.
+    fn watch(&mut self) {
+        self.world(|world| {
+            let mut players = world.query_filtered::<Entity, With<Player>>();
+            let player = players.single(world).unwrap();
+            let mut columns = world.query::<&mut ChunkViewers>();
+            for mut viewers in columns.iter_mut(world) {
+                viewers.insert(player);
+            }
+        });
+    }
+
+    fn packets(&mut self) -> Vec<McpePacketData> {
+        let client = &mut self.clients[0];
+        std::iter::from_fn(|| client.try_recv().ok().map(|packet| packet.data)).collect()
     }
 
     /// Everything is there for the first player.
@@ -249,7 +270,7 @@ impl End {
     /// Every cell of `cells` (x, y, z, block), moved by `by`, is as there. The
     /// fixture of the dimension measurements is `typed`: it writes a letter for the
     /// type before each value.
-    fn assert_built(&mut self, cells: &serde_json::Value, by: IVec3, typed: bool) {
+    fn assert_built(&mut self, cells: &Json, by: IVec3, typed: bool) {
         let cells = cells.as_array().unwrap();
         assert!(!cells.is_empty());
         for cell in cells {
@@ -280,6 +301,11 @@ impl End {
     }
 }
 
+/// The last of some rows, and the others.
+fn split((last, rest): (&(u32, Json), &[(u32, Json)])) -> ((u32, Json), Vec<(u32, Json)>) {
+    (last.clone(), rest.to_vec())
+}
+
 const SIDES: [IVec3; 4] = [IVec3::X, IVec3::NEG_X, IVec3::Z, IVec3::NEG_Z];
 
 /// The columns of the arena, with a floor two blocks thick where none was saved.
@@ -290,10 +316,11 @@ fn lay_floor(world: &mut World) {
         .unwrap();
     for (x, z) in columns(ARENA) {
         let chunk = world.get_or_create_chunk(x, z).unwrap();
-        let mut data = world.get_mut::<ChunkData>(chunk).unwrap();
-        if data.inner.get_block(0, FLOOR as i16, 0) == end_stone {
+        if !world.get::<ChunkStateFlags>(chunk).unwrap().is_dirty() {
+            // It came from the database.
             continue;
         }
+        let mut data = world.get_mut::<ChunkData>(chunk).unwrap();
         for cell in 0..16 * 16u32 {
             let (lx, lz) = ((cell & 15) as u8, (cell >> 4) as u8);
             for y in FLOOR - 1..=FLOOR {
@@ -496,6 +523,106 @@ fn four_crystals_bring_the_dragon_back_unless_one_is_destroyed() {
     let towers = places::towers(SEED).map(Tower::crystal);
     assert!(crystals.iter().all(|(_, at)| towers.contains(at)));
     assert!(end.is(gateway, "minecraft:end_gateway"));
+}
+
+/// The respawn shows what BDS's did, tick by tick: where the crystals point, when
+/// the dragon is heard, the tower that goes off and the crystals at the end.
+#[test]
+fn a_respawn_shows_what_the_recorded_one_does() {
+    let native = fixture(include_str!("../testdata/bds-1.26.51-end-respawn.json"));
+    let dir = TempDir::new().unwrap();
+    let mut end = End::open(dir.path());
+    end.arrive();
+    end.win();
+    // As in the recording, no tower has one left.
+    for (crystal, _) in end.crystals() {
+        end.world(|world| world.despawn(crystal));
+    }
+    end.watch();
+    let four = end.place_all();
+    end.packets();
+    let beam = |end: &mut End, crystal: Entity| -> Option<Json> {
+        end.world(|world| {
+            let metadata = world.get::<EntityMetadata>(crystal)?;
+            match metadata.get(ids::BLOCK_TARGET)? {
+                DataItemEntryPayload::DataItemPosPayload(at) => {
+                    Some(json!([at.value.x, at.value.y, at.value.z]))
+                }
+                other => panic!("{other:?}"),
+            }
+        })
+    };
+    let mut beams = vec![(0, beam(&mut end, four[0]).unwrap())];
+    let (mut growls, mut explosions) = (Vec::new(), Vec::new());
+    for tick in 1..RETURN {
+        end.ticks(1);
+        if let Some(target) = beam(&mut end, four[0])
+            && beams.last().unwrap().1 != target
+        {
+            beams.push((tick, target));
+        }
+        for packet in end.packets() {
+            match packet {
+                McpePacketData::LevelSoundEventPacket(sound) if &*sound.sound_event == "mad" => {
+                    growls.push(tick);
+                }
+                McpePacketData::LevelEventPacket(event) if event.event_id == 2025 => {
+                    let at = [event.position.x, event.position.y, event.position.z];
+                    explosions.push((tick, json!([at.map(f64::from), event.data])));
+                }
+                _ => {}
+            }
+        }
+    }
+
+    let measured = |what: &str| -> Vec<(u32, Json)> {
+        let rows = native[what].as_array().unwrap().iter();
+        let row = |row: &Json| (row[0].as_u64().unwrap() as u32, row[1].clone());
+        rows.map(row).collect()
+    };
+    // The last beams of the recording are the ones the towers' crystals put out.
+    let (last, native_beams) = measured("beams").split_last().map(split).unwrap();
+    assert_eq!(last, (RETURN - 1, json!([0, 0, 0])));
+    assert_eq!(beams, native_beams);
+    let native_growls: Vec<u32> = serde_json::from_value(native["growls"].clone()).unwrap();
+    let before = native_growls.iter().filter(|&&tick| tick < RETURN);
+    assert!(growls.iter().eq(before), "{growls:?}");
+    let mut native_explosions: Vec<(u32, Json)> = native["explosions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| (row[0].as_u64().unwrap() as u32, json!([row[1], row[2]])))
+        .collect();
+    let order = |row: &(u32, Json)| (row.0, row.1.to_string());
+    native_explosions.sort_by_key(order);
+    explosions.sort_by_key(order);
+    assert_eq!(explosions.len(), native_explosions.len());
+    for (ours, theirs) in explosions.iter().zip(&native_explosions) {
+        assert_eq!(ours.1, theirs.1);
+        // BDS sends the event at the start of its tick, the rest at the end.
+        assert!(
+            (theirs.0..=theirs.0 + 1).contains(&ours.0),
+            "{ours:?}, {theirs:?}"
+        );
+    }
+
+    end.dragon();
+    for (crystal, _) in end.crystals() {
+        assert_eq!(beam(&mut end, crystal), Some(json!([0, 0, 0])));
+    }
+}
+
+/// In the End a crystal lights the air it stands in, as on BDS.
+#[test]
+fn a_crystal_sets_fire_to_the_air_around_it() {
+    let dir = TempDir::new().unwrap();
+    let mut end = End::open(dir.path());
+    end.arrive();
+    let cell = ORIGIN + IVec3::new(3, 1, 0);
+    assert!(end.is(cell, "minecraft:air"));
+    end.place(IVec3::X);
+    end.ticks(1);
+    assert!(end.is(cell, "minecraft:fire"));
 }
 
 /// A stop and a start leave one dragon, the same, with its health; one that was

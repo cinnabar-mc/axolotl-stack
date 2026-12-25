@@ -1,14 +1,16 @@
 //! Bringing the dragon back with a crystal on each side of the open exit portal.
 //!
-//! All of it is Java Edition's, and provisional: nobody has recorded it on BDS.
-//! The portal closes and the crystals point their beams at the place the dragon
-//! will appear. After [`PREPARING`] ticks they point at one tower after the other,
-//! [`TOWER_TICKS`] each; at the end of its turn a tower comes back with its
-//! crystal. [`SUMMONING`] ticks later they explode, and the dragon is there.
+//! It goes tick by tick as recorded on BDS 1.26.51
+//! (`testdata/bds-1.26.51-end-respawn.json`). The portal closes and the crystals
+//! point their beams at the place the dragon will appear. After [`PREPARING`] ticks
+//! they point at one tower after the other around the ring, [`TOWER_TICKS`] each; at
+//! the end of its turn a tower comes back with its crystal. [`SUMMONING`] ticks later
+//! they explode, and the dragon is there.
 //!
-//! It waits while nobody is in the End. A crystal that is destroyed ends it, and
-//! the portal opens again. A stop does not: the record says that it ran, and it
-//! starts over if its crystals still stand.
+//! A stop does not end it: the record says that it ran, and it starts over if its
+//! crystals still stand, as on BDS. Java Edition's, and provisional: it waits while
+//! nobody is in the End, and a crystal that is destroyed ends it and opens the portal
+//! again.
 
 use std::collections::BTreeSet;
 use std::ops::Range;
@@ -44,7 +46,7 @@ pub(super) struct Respawn {
     ticks: u32,
     /// The crystals on the portal.
     crystals: Vec<Entity>,
-    /// The towers, in the order they come back.
+    /// The towers around the ring, as they come back.
     towers: Vec<Tower>,
 }
 
@@ -55,18 +57,22 @@ enum Step {
     /// The tower, and the tick of its turn.
     Tower(usize, u32),
     Summoning(u32),
+    /// The tick in which the preparing or the towers give way to the next step.
+    Between,
 }
 
 impl Step {
     fn at(ticks: u32, towers: usize) -> Self {
-        let Some(ticks) = ticks.checked_sub(PREPARING) else {
-            return Self::Preparing(ticks);
-        };
-        let turn = (ticks / TOWER_TICKS) as usize;
-        if turn < towers {
-            Self::Tower(turn, ticks % TOWER_TICKS)
+        let towers_done = PREPARING + 1 + towers as u32 * TOWER_TICKS;
+        if ticks < PREPARING {
+            Self::Preparing(ticks)
+        } else if ticks == PREPARING || ticks == towers_done {
+            Self::Between
+        } else if ticks < towers_done {
+            let ticks = ticks - PREPARING - 1;
+            Self::Tower((ticks / TOWER_TICKS) as usize, ticks % TOWER_TICKS)
         } else {
-            Self::Summoning(ticks - towers as u32 * TOWER_TICKS)
+            Self::Summoning(ticks - towers_done - 1)
         }
     }
 }
@@ -119,8 +125,7 @@ fn begin(world: &mut World) -> bool {
     }
     build::portal(world, origin, false);
     aim(world, &crystals, Some(places::DRAGON.as_ivec3()));
-    let mut towers = build::towers(world, seed);
-    towers.sort_unstable_by_key(|tower| tower.rank);
+    let towers = build::towers(world, seed);
     let mut fight = world.resource_mut::<DragonFight>();
     fight.saved.respawning = true;
     fight.respawn = Some(Respawn {
@@ -199,12 +204,13 @@ pub(super) fn tick(world: &mut World) {
         Step::Tower(turn, tick) => {
             let tower = respawn.towers[turn];
             if tick == 0 {
-                let top = tower.at(tower.top() + 1);
-                aim(world, &respawn.crystals, Some(top));
+                let place = tower.crystal().floor().as_ivec3();
+                aim(world, &respawn.crystals, Some(place));
             } else if tick == TOWER_TICKS - 1 {
                 raise(world, tower);
             }
         }
+        Step::Between => {}
         Step::Summoning(SUMMONING..) => {
             finish(world, &respawn.crystals);
             return;
@@ -247,6 +253,7 @@ fn raise(world: &mut World, tower: Tower) {
     build::raise(world, tower);
     if let Some(crystal) = crown(world, tower) {
         crystals::shield(world, crystal);
+        aim(world, &[crystal], Some(places::DRAGON.as_ivec3()));
     }
 }
 
@@ -293,16 +300,18 @@ mod tests {
         for (ticks, step) in [
             (0, Step::Preparing(0)),
             (99, Step::Preparing(99)),
-            (100, Step::Tower(0, 0)),
-            (139, Step::Tower(0, 39)),
-            (140, Step::Tower(1, 0)),
-            (499, Step::Tower(9, 39)),
-            (500, Step::Summoning(0)),
-            (600, Step::Summoning(100)),
+            (100, Step::Between),
+            (101, Step::Tower(0, 0)),
+            (140, Step::Tower(0, 39)),
+            (141, Step::Tower(1, 0)),
+            (500, Step::Tower(9, 39)),
+            (501, Step::Between),
+            (502, Step::Summoning(0)),
+            (602, Step::Summoning(100)),
         ] {
             assert_eq!(Step::at(ticks, 10), step);
         }
-        assert_eq!(Step::at(100, 0), Step::Summoning(0), "without a tower");
+        assert_eq!(Step::at(102, 0), Step::Summoning(0), "without a tower");
     }
 
     #[test]

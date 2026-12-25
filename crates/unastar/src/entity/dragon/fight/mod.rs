@@ -4,7 +4,7 @@
 //! The first player in the End finds a dragon, a crystal on each tower and a
 //! closed exit portal. The dragon's death opens the portal and a gateway, and
 //! leaves an egg the first time. Four crystals on the rim of the portal bring a
-//! dragon back ([`respawn`]).
+//! dragon back ([`respawn`]). All of that is measured on BDS 1.26.51.
 //!
 //! [`DragonFight`] is the state, saved as BDS 1.26.51 saves it
 //! ([`StoredEnd`]). Its rules keep anything from happening twice:
@@ -33,7 +33,9 @@ use unastar_data::actor_identifiers::ActorType;
 
 use self::respawn::Respawn;
 use super::flight::heading;
-use super::{Dragon, FIRST_EXPERIENCE, LATER_EXPERIENCE, Stage, crystals, draw, enter, ground};
+use super::{
+    Dragon, FIRST_EXPERIENCE, HealsDragons, LATER_EXPERIENCE, Stage, crystals, draw, enter, ground,
+};
 use crate::command::exec::MobEvents;
 use crate::dimension::{Dimension, worlds};
 use crate::entity::components::{Player, Position};
@@ -155,6 +157,7 @@ fn columns(reach: i32) -> impl Iterator<Item = (i32, i32)> {
 
 /// The dragons, by the ids they are saved under.
 type Dragons = (Entity, &'static MobUniqueId);
+type Crystals = QueryState<&'static Position, With<HealsDragons>>;
 
 /// System (exclusive, `EntityLogicSet`, before [`super::tick_dragons`]): a tick of
 /// the fight.
@@ -162,6 +165,7 @@ pub fn tick(
     world: &mut World,
     players: &mut QueryState<(), With<Player>>,
     dragons: &mut QueryState<Dragons, With<Dragon>>,
+    crystals: &mut Crystals,
 ) {
     if !world.contains_resource::<DragonFight>() {
         return;
@@ -175,6 +179,14 @@ pub fn tick(
     keep_arena(world);
     if !world.resource::<DragonFight>().settled && !(ready(world, SITE) && settle(world)) {
         return;
+    }
+    // In the End a crystal lights the air it stands in, on BDS 1.26.51 too.
+    let burning: Vec<IVec3> = crystals
+        .iter(world)
+        .map(|at| at.0.floor().as_ivec3())
+        .collect();
+    for cell in burning {
+        build::light_air(world, cell);
     }
     let saved = &world.resource::<DragonFight>().saved;
     if !saved.spawned {

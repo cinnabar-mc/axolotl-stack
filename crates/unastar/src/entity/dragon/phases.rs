@@ -13,8 +13,9 @@
 //!   **roars**, breathes ([`Phase::Flaming`]) and looks again; after the breaths
 //!   its goal counts, or a quarter of its health in damage, it **takes off**. If
 //!   nobody comes it takes off and **charges** at the nearest player.
-//! - **Fading**: without health it stays where it is for ten seconds, and leaves
-//!   its experience.
+//! - **Dying**: struck down, it flies to its centre with a last point of health.
+//!   There it **fades** for ten seconds and leaves its experience. `/kill` makes it
+//!   fade where it is.
 
 use std::collections::VecDeque;
 
@@ -70,12 +71,13 @@ const PLAYER_RANGE: f64 = 150.0;
 const MERCY: f64 = 2.0;
 const NEARNESS: f64 = 512.0;
 
-/// The steepest climb as it comes down.
+/// The steepest climb as it comes down, and as it flies to its death.
 const LANDING_CLIMB: f64 = 1.5;
+const DYING_CLIMB: f64 = 3.0;
 /// It has landed this near its perch.
 const LANDED: f64 = 1.0;
-/// It gives up a landing after this many ticks. A bound of ours: none takes half
-/// as long.
+/// It gives up a landing, or the flight to its death, after this many ticks. A
+/// bound of ours: neither takes half as long.
 const LOST: u32 = 600;
 /// On its perch it sees players this near, and no higher or lower than half of
 /// that.
@@ -97,8 +99,9 @@ const PAID_FROM: u32 = 150;
 const PAID_EVERY: u32 = 5;
 const PAID: (u32, u32) = (8, 20);
 
-/// It is heard dying this many ticks after its death began, as far above its
-/// feet.
+/// Its health on the way to its death.
+const LAST_HEALTH: f32 = 1.0;
+/// It is heard dying in this tick of its fading, as many blocks above its feet.
 const DEATH_SOUND: &str = "death";
 const DEATH_HEARD: u32 = 2;
 const DEATH_HEARD_AT: f64 = 2.0;
@@ -127,6 +130,8 @@ pub enum Phase {
         /// Ticks since it was out of the zone it charges in.
         past: u32,
     },
+    /// Flying to its death, for so many ticks.
+    Dying(u32),
     /// Dying, for so many ticks.
     Fading(u32),
 }
@@ -137,6 +142,10 @@ impl Phase {
             self,
             Self::Scanning(_) | Self::Roaring(_) | Self::Flaming(_)
         )
+    }
+
+    fn dying(self) -> bool {
+        matches!(self, Self::Dying(_) | Self::Fading(_))
     }
 }
 
@@ -165,6 +174,7 @@ pub(super) fn pace(world: &World, dragon: Entity, phase: Phase) -> Option<Pace> 
             climb: LANDING_CLIMB,
             turn: Turning::Tight,
         }),
+        Phase::Dying(_) => wide(DYING_CLIMB, TURN),
         _ => None,
     }
 }
@@ -177,7 +187,7 @@ pub(super) fn turn_back(state: &mut Dragon) {
         state.flight.aim = Some(stage.centre + DVec3::Y * LOWEST);
         state.flight.set_off(VecDeque::new());
     }
-    if !matches!(state.phase, Phase::Landing(_)) {
+    if !matches!(state.phase, Phase::Landing(_) | Phase::Dying(_)) {
         state.phase = Phase::Circling;
     }
 }
@@ -187,7 +197,7 @@ pub(super) fn think(world: &mut World, dragon: Entity, state: &mut Dragon, feet:
     if state.phase == Phase::Waking || state.stage.is_none() {
         wake(world, dragon, state, feet);
     }
-    if world.get::<Dead>(dragon).is_some() && !matches!(state.phase, Phase::Fading(_)) {
+    if world.get::<Dead>(dragon).is_some() && !state.phase.dying() {
         die(world, dragon, state);
         return;
     }
@@ -211,12 +221,24 @@ pub(super) fn think(world: &mut World, dragon: Entity, state: &mut Dragon, feet:
         Phase::Flaming(ticks) => flame(world, dragon, state, feet, ticks + 1),
         Phase::TakingOff { charge } => take_off(world, dragon, state, stage, (feet, charge)),
         Phase::Charging { past } => charge(world, dragon, state, feet, past),
+        Phase::Dying(ticks) => {
+            let far = perch(world, stage.centre).distance(feet);
+            if (ZONE.0..=ZONE.1).contains(&far) && ticks < LOST {
+                state.phase = Phase::Dying(ticks + 1);
+            } else {
+                set_health(world, dragon, 0.0);
+                state.phase = Phase::Fading(0);
+            }
+        }
         Phase::Fading(ticks) => {
             let last = ticks + 1 >= FADING || world.get::<DragonDeath>(dragon).is_none();
             if last && !fight::may_end(world, dragon) {
                 return;
             }
             state.phase = Phase::Fading(ticks + 1);
+            if ticks == 0 && !state.killed {
+                send_actor_event(world, dragon, EnumsActorEvent::DragonStartDeathAnim, 0);
+            }
             fade(world, dragon, stage, feet, ticks + 1);
             if last {
                 fight::slain(world, dragon);
@@ -226,11 +248,11 @@ pub(super) fn think(world: &mut World, dragon: Entity, state: &mut Dragon, feet:
     }
 }
 
-/// The first tick: take the place it is at if no fight gave it one, and go on by
-/// the groups it has.
+/// The first tick: (0, 0) is its centre if no fight gave it one. It goes on by the
+/// groups it has.
 fn wake(world: &mut World, dragon: Entity, state: &mut Dragon, feet: DVec3) {
     state.stage.get_or_insert(Stage {
-        centre: perch(world, feet),
+        centre: perch(world, DVec3::new(0.5, feet.y, 0.5)),
         experience: LATER_EXPERIENCE,
     });
     state.flight.yaw = facing(world, dragon);
@@ -646,10 +668,26 @@ fn charge(world: &mut World, dragon: Entity, state: &mut Dragon, feet: DVec3, pa
     };
 }
 
+fn set_health(world: &mut World, dragon: Entity, points: f32) {
+    if let Some(mut health) = world.get_mut::<Health>(dragon) {
+        health.current = points;
+    }
+}
+
 /// Its health is gone.
 fn die(world: &mut World, dragon: Entity, state: &mut Dragon) {
-    state.phase = Phase::Fading(0);
     send_actor_event(world, dragon, EnumsActorEvent::Death, 0);
+    state.phase = if state.killed {
+        Phase::Fading(0)
+    } else {
+        // BDS tells it twice.
+        send_actor_event(world, dragon, EnumsActorEvent::Death, 0);
+        set_health(world, dragon, LAST_HEALTH);
+        if let Some(stage) = state.stage {
+            state.flight.straight_to(perch(world, stage.centre));
+        }
+        Phase::Dying(0)
+    };
     let death = world.get::<OnDeath>(dragon).map(|on| on.0.clone());
     if let Some(death) = death {
         on_hurt::run(world, dragon, &death, None);

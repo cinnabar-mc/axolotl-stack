@@ -17,10 +17,9 @@ use crate::entity::mob::ai::set_flag;
 use crate::entity::mob::combat::{Hit, hurt_mob};
 use crate::entity::mob::components::KnockbackPower;
 
-/// A crystal this near the dragon's box, half of it `HALF_WIDTH` wide, heals it,
-/// one point every so many ticks.
-const HEAL_RANGE: f64 = 32.0;
-const HALF_WIDTH: f64 = 6.5;
+/// A crystal this near the dragon heals it, one point every so many ticks: BDS
+/// 1.26.51 healed one at 24 to 33 blocks and not at 34 to 37.
+const HEAL_RANGE: f64 = 33.5;
 const HEAL_TICKS: u64 = 10;
 /// One tick in this many it looks for the nearest crystal.
 const LOOK: usize = 10;
@@ -41,12 +40,13 @@ pub(super) fn shield(world: &mut World, crystal: Entity) {
     world.entity_mut(crystal).insert(Shielded);
 }
 
-/// No crystal is [`Shielded`] any more.
+/// No crystal is [`Shielded`] any more, nor points at a dragon to come.
 pub(super) fn unshield(world: &mut World) {
     let mut shielded = world.query_filtered::<Entity, With<Shielded>>();
     let shielded: Vec<Entity> = shielded.iter(world).collect();
     for crystal in shielded {
         world.entity_mut(crystal).remove::<Shielded>();
+        aim_beam(world, crystal, None);
     }
 }
 
@@ -93,7 +93,7 @@ pub(super) fn heal(world: &mut World, dragon: Entity, state: &mut Dragon, feet: 
         state.healer = all(world)
             .into_iter()
             .map(|(crystal, at)| (crystal, at.distance(feet)))
-            .filter(|(_, far)| *far <= HEAL_RANGE + HALF_WIDTH)
+            .filter(|(_, far)| *far <= HEAL_RANGE)
             .min_by(|a, b| a.1.total_cmp(&b.1))
             .map(|(crystal, _)| crystal);
     }

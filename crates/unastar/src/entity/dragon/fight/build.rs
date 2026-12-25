@@ -84,13 +84,25 @@ pub fn raise(world: &mut World, tower: Tower) {
     }
     let bedrock = bedrock(world);
     put(world, tower.at(top + 1), bedrock);
-    let fire = [("age", SavedStateValue::Int(0))];
-    let fire = state(world, "minecraft:fire", &fire);
-    put(world, tower.at(top + 2), fire);
+    light(world, tower.at(top + 2));
     if tower.caged() {
         for (cell, bars) in cage(world) {
             put(world, tower.at(top + 1) + cell, bars);
         }
+    }
+}
+
+/// Set fire to `pos`, where a crystal stands.
+fn light(world: &mut World, pos: IVec3) {
+    let fire = [("age", SavedStateValue::Int(0))];
+    let fire = state(world, "minecraft:fire", &fire);
+    put(world, pos, fire);
+}
+
+/// Set fire to `pos` if nothing is there.
+pub fn light_air(world: &mut World, pos: IVec3) {
+    if world.block_at(pos) == Some(*AIR) {
+        light(world, pos);
     }
 }
 

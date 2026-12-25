@@ -826,8 +826,8 @@ mod tests {
             .collect()
     }
 
-    /// The records of four BDS worlds decode to how their fights stood, and encode
-    /// to the same bytes.
+    /// The records of a BDS world at five stages of its fight decode to how it stood,
+    /// and encode to the same bytes.
     #[test]
     fn the_records_of_bds_ends_round_trip() {
         let fixture: serde_json::Value = serde_json::from_str(include_str!(
@@ -840,20 +840,37 @@ mod tests {
             assert_eq!(end.encode(), bytes, "{stage}");
             end
         };
-        let new = stored("new");
-        assert_eq!(new.gateways.len(), 20);
+        let before = stored("before");
+        assert_eq!(before.gateways.len(), 20);
         let unstarted = StoredEnd {
-            gateways: new.gateways.clone(),
+            gateways: before.gateways.clone(),
             ..StoredEnd::default()
         };
-        assert_eq!(new, unstarted);
-        assert_eq!(stored("restarted"), StoredEnd { version: 1, ..new });
-        let fighting = stored("fighting");
-        assert!(fighting.spawned && !fighting.killed && fighting.dragon != StoredEnd::NO_DRAGON);
-        let won = stored("won");
-        assert!(won.killed && won.killed_before && !won.respawning);
-        assert_eq!(won.exit_portal, Some([0, 66, 0]));
-        assert_eq!(won.gateways[..], fighting.gateways[..19]);
+        assert_eq!(before, unstarted);
+        let during = stored("during");
+        assert_ne!(during.dragon, StoredEnd::NO_DRAGON);
+        let begun = StoredEnd {
+            version: 1,
+            dragon: during.dragon,
+            spawned: true,
+            exit_portal: Some([0, 66, 0]),
+            ..before
+        };
+        assert_eq!(during, begun);
+        assert_eq!(stored("dying"), during, "not dead before the end of it");
+        let after = stored("after");
+        let won = StoredEnd {
+            killed: true,
+            killed_before: true,
+            gateways: during.gateways[..19].to_vec(),
+            ..during
+        };
+        assert_eq!(after, won);
+        let respawning = StoredEnd {
+            respawning: true,
+            ..after
+        };
+        assert_eq!(stored("respawn"), respawning);
     }
 
     #[test]
