@@ -8,8 +8,8 @@ use jolyne::valentine::McpePacketData;
 
 use super::machines::{Offset, Scene, cases};
 use super::*;
-use crate::command::Operator;
 use crate::command::exec::{Kicked, ServerSettings, StopRequested};
+use crate::command::{CommandSource, Operator, execute};
 use crate::entity::components::{PlayerSession, Position};
 use crate::entity::player_life::Dead;
 use crate::entity::systems::BlockSource;
@@ -18,7 +18,7 @@ use crate::registry::BlockRegistry;
 use crate::registry::block::{LiquidKind, StateValue};
 use crate::server::game::blocks::set_block;
 use crate::server::game::liquids::{Poured, place_source};
-use crate::server::game::operator_blocks::stored;
+use crate::server::game::operator_blocks::{stored, stored_in};
 use crate::server::game::types::block_network_ids;
 use crate::server::game::{containers, world_stack};
 use crate::world::chunk::Chunk;
@@ -355,4 +355,277 @@ fn water_a_command_took_away_is_not_told_after_it() {
         }
     }
     assert!(told > 0, "the water came and was taken away");
+}
+
+/// The rows of a recording's only case that both runs have, and those the first run alone
+/// has. The second run's are not read: it differs in the places in the turn, which are
+/// not compared.
+fn recorded(file: &str, case: &str) -> Vec<Value> {
+    let case = &cases(file)[case];
+    let only = case["only"].as_array().into_iter().flatten();
+    let first = only.take(1).flat_map(|run| run.as_array().unwrap());
+    let rows = case["rows"].as_array().unwrap().iter().chain(first);
+    rows.cloned().collect()
+}
+
+/// `setblock` of stone at `mark`, and whether a block did so since the last look.
+fn marking(mark: Offset) -> String {
+    let [x, y, z] = at(mark).to_array();
+    format!("setblock {x} {y} {z} stone")
+}
+
+fn marked(world: &mut World, mark: Offset) -> bool {
+    let is = name(world, mark) == "stone";
+    if is {
+        put(world, mark, state("air", &[]));
+    }
+    is
+}
+
+/// An impulse block runs in the tick after the one in which the circuit gives it power,
+/// whichever tick of the circuit's clock the power is set in.
+#[test]
+fn impulse_blocks_run_a_tick_after_their_power_as_on_bds() {
+    let rows = recorded("order_commands_power", "power");
+    let ran = |powered: u64| {
+        let name = format!("impulse powered at {powered}");
+        let row = rows.iter().find(|row| row[1] == name);
+        row.map(|row| row[2][1].as_u64().unwrap())
+    };
+    // Two layers: at the edge of the chunk, the only one there is, a circuit waits for the
+    // next one.
+    let place = |n: i32, y: i32| [1 + 2 * (n % 7), y + 5 * (n / 49), 1 + 2 * (n % 49 / 7)];
+    let powers: Vec<(i32, u64)> = (0..).zip(5..=60).collect();
+    let mut scene = Scene::new(1);
+    for &(n, _) in &powers {
+        let block = state("command_block", &[("facing_direction", StateValue::Int(1))]);
+        let command = marking(place(n, 3));
+        stored_in(
+            scene.world(),
+            at(place(n, 1)),
+            block,
+            &command,
+            (false, 0, true),
+        );
+    }
+    scene.settle();
+    let mut ours = vec![None; powers.len()];
+    for tick in 0..66 {
+        for &(n, _) in powers.iter().filter(|(_, powered)| *powered == tick) {
+            put(scene.world(), place(n, 0), state("redstone_block", &[]));
+        }
+        scene.do_blocks();
+        for (&(n, _), ours) in powers.iter().zip(&mut ours) {
+            if marked(scene.world(), place(n, 3)) {
+                assert_eq!(ours.replace(tick), None, "it runs once");
+            }
+        }
+        scene.decide();
+    }
+    for (&(_, powered), ours) in powers.iter().zip(ours) {
+        assert!(ran(powered).is_some(), "the recording has {powered}");
+        assert_eq!(ours, ran(powered), "powered at {powered}");
+    }
+}
+
+/// Power from a block, a lever and a repeater comes alike. A delay of 4 counts for an
+/// impulse block only when it does not execute on the first tick, for the chain block
+/// behind it always. The chain goes on in the same tick.
+#[test]
+fn command_blocks_wait_their_delays_as_on_bds() {
+    let rows = recorded("order_commands_shifted", "power");
+    let ways = [
+        "block0",
+        "block4",
+        "lever0",
+        "lever4",
+        "repeater0",
+        "repeater4",
+        "block-later0",
+        "block-later4",
+    ];
+    let up = [("facing_direction", StateValue::Int(1))];
+    let mut scene = Scene::new(1);
+    let mut watched: Vec<(String, Offset)> = Vec::new();
+    let spot = |n: usize| [2 + 6 * (n as i32 % 2), 0, 1 + 4 * (n as i32 / 2)];
+    let feed = |world: &mut World, n: usize, on: bool| {
+        let [x, y, z] = spot(n);
+        let source = state(if on { "redstone_block" } else { "air" }, &[]);
+        if ways[n].starts_with("lever") {
+            let lever = [
+                ("lever_direction", StateValue::Str("up_north_south")),
+                ("open_bit", StateValue::Byte(u8::from(on))),
+            ];
+            put(world, [x + 1, y, z], state("lever", &lever));
+        } else if ways[n].starts_with("repeater") {
+            put(world, [x + 2, y, z], source);
+        } else {
+            put(world, [x + 1, y, z], source);
+        }
+    };
+    for (n, way) in ways.iter().enumerate() {
+        let [x, y, z] = spot(n);
+        let world = scene.world();
+        for east in [1, 2] {
+            put(world, [x + east, y - 1, z], state("stone", &[]));
+        }
+        if way.starts_with("repeater") {
+            let west = [("minecraft:cardinal_direction", StateValue::Str("east"))];
+            put(world, [x + 1, y, z], state("unpowered_repeater", &west));
+        }
+        let delay = if way.ends_with('4') { 4 } else { 0 };
+        let blocks = [
+            ("", "command_block", (false, delay, !way.contains("later"))),
+            ("c", "chain_command_block", (true, 0, true)),
+            ("d", "chain_command_block", (true, 4, true)),
+        ];
+        for ((suffix, block, how), above) in blocks.into_iter().zip(0..) {
+            let mark = [x - 1, y + above, z + 1];
+            let block = state(block, &up);
+            stored_in(world, at([x, y + above, z]), block, &marking(mark), how);
+            watched.push((format!("{way}{suffix}"), mark));
+        }
+        feed(world, n, false);
+    }
+    scene.settle();
+    let mut ours = vec![Vec::new(); watched.len()];
+    // As in the recording: power at 80, gone at 96, and at 111 on the other ticks of the
+    // circuit.
+    for tick in 80..126_u64 {
+        for n in 0..ways.len() {
+            match tick {
+                80 | 111 => feed(scene.world(), n, true),
+                96 => feed(scene.world(), n, false),
+                _ => {}
+            }
+        }
+        scene.do_blocks();
+        for ((_, mark), ours) in watched.iter().zip(&mut ours) {
+            if marked(scene.world(), *mark) {
+                ours.push(tick);
+            }
+        }
+        scene.decide();
+    }
+    for ((name, _), ours) in watched.iter().zip(ours) {
+        let runs = rows.iter().filter(|row| row[1] == **name);
+        let bds: Vec<u64> = runs.map(|row| row[2][1].as_u64().unwrap()).collect();
+        assert_eq!(bds.len(), 2, "the recording has {name}");
+        assert_eq!(ours, bds, "{name}");
+    }
+}
+
+/// A chain over a chunk border runs whole in every tick, eastwards and westwards, also in
+/// the ticks in which the chunks have another order; a repeating block with a delay of 4
+/// runs in every fourth.
+#[test]
+fn a_chain_crosses_a_chunk_border_at_once_as_on_bds() {
+    let border = &cases("order_commands_border")["border"];
+    let orders = border["rows"].as_array().unwrap().iter();
+    let other = border["only"].as_array().unwrap().iter();
+    for row in orders.chain(other.flat_map(|run| run.as_array().unwrap())) {
+        let order: Vec<&str> = row[2].as_str().unwrap().split(' ').collect();
+        for way in ["east", "west"] {
+            let first = order.iter().position(|who| *who == format!("{way}0"));
+            let chain = &order[first.unwrap()..][..4];
+            let whole = (0..).zip(chain).all(|(n, who)| *who == format!("{way}{n}"));
+            assert!(whole, "{order:?}");
+        }
+    }
+    let mut scene = Scene::new(3);
+    let world = scene.world();
+    load(world, (1, 0));
+    let mut marks = Vec::new();
+    for (facing, z, xs) in [(5, 4, [14, 15, 16, 17]), (4, 8, [17, 16, 15, 14])] {
+        for (n, x) in xs.into_iter().enumerate() {
+            let kind = if n == 0 { "repeating" } else { "chain" };
+            let facing = [("facing_direction", StateValue::Int(facing))];
+            let block = state(&format!("{kind}_command_block"), &facing);
+            let mark = [x, 2, z];
+            stored_in(world, at([x, 0, z]), block, &marking(mark), (true, 0, true));
+            marks.push(mark);
+        }
+    }
+    let fourth = [4, 2, 12];
+    stored(world, at([4, 0, 12]), &marking(fourth), 4);
+    scene.settle();
+    for mark in &marks {
+        marked(scene.world(), *mark);
+    }
+    marked(scene.world(), fourth);
+    let mut fourths = Vec::new();
+    for tick in 0..45_u64 {
+        scene.do_blocks();
+        for mark in &marks {
+            assert!(marked(scene.world(), *mark), "tick {tick}: {mark:?}");
+        }
+        if marked(scene.world(), fourth) {
+            fourths.push(tick);
+        }
+        scene.decide();
+    }
+    assert!(
+        fourths.windows(2).all(|two| two[1] - two[0] == 4),
+        "{fourths:?}"
+    );
+    assert_eq!(fourths.len(), 11 + usize::from(fourths[0] == 0));
+}
+
+/// Repeating blocks without a delay, alone in a chunk, run in the order they were set in,
+/// wherever they stand: up to four do so on BDS. More of them do here too; BDS reorders
+/// those in every tick, by a rule that is not known. No test reads
+/// `order_commands_eight.json`, eight blocks of each kind in one chunk over a restart: its
+/// orders are not copied.
+#[test]
+fn a_few_repeating_blocks_run_in_the_order_they_were_set_as_on_bds() {
+    let path = format!(
+        "{}/../unastar-data/data/measured/technical/order_commands_few.json",
+        env!("CARGO_MANIFEST_DIR"),
+    );
+    let recorded: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    for count in 2..=9_usize {
+        let set: Vec<usize> = (0..count).collect();
+        let bds = &recorded["order"][format!("{count} blocks")];
+        // The order of a tick, by the places of the tick before.
+        let keeps = bds["next"] == serde_json::json!(set);
+        assert_eq!(keeps, count <= 4, "{count} blocks on BDS");
+        let mut scene = Scene::new(1);
+        let world = scene.world();
+        let run = |world: &mut World, line: &str| {
+            let output = execute(world, CommandSource::server(), line);
+            assert!(output.is_success(), "{line}: {output:?}");
+        };
+        run(world, "scoreboard objectives add t dummy");
+        run(world, "scoreboard players set turn t 0");
+        let up = [("facing_direction", StateValue::Int(1))];
+        for n in &set {
+            // From the far corner on, so that no order by place is this one.
+            let (x, z) = (13 - 4 * (*n as i32 % 4), 13 - 4 * (*n as i32 / 4));
+            for (y, kind, command) in [
+                (0, "repeating", "scoreboard players add turn t 1".to_owned()),
+                (
+                    1,
+                    "chain",
+                    format!("scoreboard players operation b{n} t = turn t"),
+                ),
+            ] {
+                let block = state(&format!("{kind}_command_block"), &up);
+                stored_in(world, at([x, y, z]), block, &command, (true, 0, true));
+            }
+        }
+        scene.settle();
+        for tick in 0..12 {
+            run(scene.world(), "scoreboard players set turn t 0");
+            scene.tick();
+            for n in &set {
+                let turn = n + 1;
+                let line = format!("scoreboard players test b{n} t {turn} {turn}");
+                let output = execute(scene.world(), CommandSource::server(), &line);
+                assert!(
+                    output.is_success(),
+                    "{count} blocks, tick {tick}, {n}: {output:?}"
+                );
+            }
+        }
+    }
 }

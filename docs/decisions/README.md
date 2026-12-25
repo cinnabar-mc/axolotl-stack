@@ -121,5 +121,6 @@ documents and still appear in code comments and research docs; the table maps th
 | [0152](0152-number-the-blocks-of-packs-beside-the-vanilla-palette.md) | Number the blocks of packs beside the vanilla palette, and keep what no pack defines | 2026-12-25 | proposed | |
 | [0153](0153-keep-villages-in-the-records-of-bds-too.md) | Keep villages in the records of BDS too, beside what their villagers carry | 2026-12-25 | proposed | |
 | [0160](0160-keep-the-queue-of-waiting-blocks-as-bds-does-and-bound-its-memory.md) | Keep the queue of waiting blocks as BDS keeps it, and pack what is over a million waits | 2026-12-25 | proposed | |
+| [0154](0154-let-a-world-say-which-generator-made-it.md) | Let a world say which generator made it, and which version of it | 2026-12-25 | proposed | |
 
 Proposed records await the owner's approval; their work is an open OpenSpec change anyone can pick up.

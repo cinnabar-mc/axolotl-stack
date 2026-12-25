@@ -73,6 +73,13 @@ enum Breach {
     Leaping(u32),
 }
 
+impl DolphinState {
+    /// It leapt out of the water by its own goal.
+    pub(super) fn leaping(&self) -> bool {
+        matches!(self.breach, Breach::Leaping(_))
+    }
+}
+
 /// Runtime state of these goals.
 #[derive(Debug, Default)]
 pub struct DolphinState {

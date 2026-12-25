@@ -21,6 +21,7 @@ use tracing::{debug, error, info, warn};
 use super::cache::ShardedCache;
 use super::morton;
 use super::provider::{ChunkColumn, StorageError, StorageResult, StoredActor, WorldProvider};
+use crate::item::nbt::without_storage_keys;
 use crate::world::block_entity::BlockEntity;
 use crate::world::chunk::pending_ticks::{self, PendingTicks, Rest};
 use crate::world::{Chunk, ChunkPos, known_structures};
@@ -757,7 +758,8 @@ impl BlazeDBProvider {
                     "Invalid block-entity length".into(),
                 ));
             }
-            let mut input = &data[cursor..cursor + len];
+            let entities = without_storage_keys(&data[cursor..cursor + len]);
+            let mut input = &entities[..];
             while !input.is_empty() {
                 let entity = BlockEntity::read_disk_nbt(&mut input)
                     .map_err(|e| StorageError::Deserialization(format!("block entity: {e}")))?;
