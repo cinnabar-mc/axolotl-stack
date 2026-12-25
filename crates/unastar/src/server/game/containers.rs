@@ -70,6 +70,7 @@ use super::types::{BlockRegistryResource, ItemRegistryResource, RecipeRegistryRe
 mod brewing;
 mod copper;
 mod dispenser;
+pub(crate) mod golem;
 mod shulker;
 
 pub(super) use brewing::{is_bottle, is_fuel};
@@ -89,6 +90,8 @@ pub struct BlockContainers {
     live: HashMap<IVec3, BlockContainer>,
     /// Viewers per lid position (a double chest's lead).
     viewers: HashMap<IVec3, Vec<Viewer>>,
+    /// Mobs that look in, likewise ([`golem`]).
+    lookers: HashMap<IVec3, Vec<Entity>>,
     /// Furnaces, hoppers and brewing stands to tick, in a stable order.
     ticking: BTreeSet<[i32; 3]>,
     tick: u64,
@@ -710,7 +713,7 @@ pub(super) fn open(world: &mut World, player: Entity, clicked: IVec3) -> bool {
         let viewers = containers.viewers.entry(lid).or_default();
         viewers.retain(|v| v.player != player);
         viewers.push(viewer);
-        viewers.len() == 1
+        viewers.len() == 1 && !containers.lookers.contains_key(&lid)
     };
     if first && kind.viewer_sounds().is_some() {
         set_lid(world, kind, lid, true);
@@ -734,7 +737,7 @@ pub(super) fn stop_viewing(world: &mut World, player: Entity, screen: BlockScree
         if viewers.is_empty() {
             containers.viewers.remove(&lid);
         }
-        last
+        last && !containers.lookers.contains_key(&lid)
     };
     if last && screen.kind.viewer_sounds().is_some() {
         set_lid(world, screen.kind, lid, false);
@@ -1347,7 +1350,12 @@ fn upkeep_viewers(world: &mut World, tick: u64) {
                 .viewers
                 .insert(lid, kept);
         }
+        let looked_into = world
+            .resource::<BlockContainers>()
+            .lookers
+            .contains_key(&lid);
         match kind {
+            Some(_) if closed && looked_into => {}
             Some(kind) if closed && kind.viewer_sounds().is_some() => {
                 set_lid(world, kind, lid, false)
             }

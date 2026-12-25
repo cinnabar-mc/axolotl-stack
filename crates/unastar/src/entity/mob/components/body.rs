@@ -10,8 +10,11 @@ use jolyne::valentine::actor_data_i_ds as ids;
 use thiserror::Error;
 use unastar_data::actor_components::body;
 
+use super::ball::{self, BallPresets};
 use super::blocks::NamedBlocks;
-use super::common::{SelfEvent, SelfEventError, UnknownBlock, insert_infallible, self_event};
+use super::common::{
+    FilterError, SelfEvent, SelfEventError, UnknownBlock, insert_infallible, self_event,
+};
 use crate::entity::components::AirSupply;
 use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::definition::{ComponentError, ComponentKindsBuilder, DefinitionError};
@@ -28,6 +31,8 @@ pub enum BodyError {
     Dehydrate,
     #[error(transparent)]
     UnknownBlock(#[from] UnknownBlock),
+    #[error("pushable_by_entity: {0}")]
+    PushFilter(#[from] FilterError),
 }
 
 impl ComponentError for BodyError {}
@@ -91,6 +96,11 @@ pub struct Pushable {
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CannotBeAttacked;
 
+/// `minecraft:not_pickable_from_inside`: a player whose eyes are inside the
+/// mob's box cannot hit it (`mob::combat::player_attack`).
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NotPickableFromInside;
+
 /// Register the breathing, naming and pushing component kinds.
 pub fn register_component_kinds(
     builder: &mut ComponentKindsBuilder,
@@ -108,10 +118,21 @@ pub fn register_component_kinds(
         remove_nameable,
     )?;
     insert_infallible(builder, |_: body::CannotBeAttacked| CannotBeAttacked)?;
+    insert_infallible(builder, |_: body::NotPickableFromInside| {
+        NotPickableFromInside
+    })?;
     builder.register(
-        |_: body::PushableByEntity| Ok(()),
-        |_, entity| set_pushable(entity, |p| p.by_entity = true),
-        |entity| set_pushable(entity, |p| p.by_entity = false),
+        |b: body::PushableByEntity| Ok(ball::presets(&b).map_err(BodyError::from)?),
+        |presets: &Option<BallPresets>, entity| {
+            set_pushable(entity, |p| p.by_entity = true);
+            if let Some(presets) = presets {
+                entity.insert(presets.clone());
+            }
+        },
+        |entity| {
+            set_pushable(entity, |p| p.by_entity = false);
+            entity.remove::<BallPresets>();
+        },
     )?;
     builder.register(
         |_: body::PushableByBlock| Ok(()),

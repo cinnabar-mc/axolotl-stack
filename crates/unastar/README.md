@@ -822,6 +822,18 @@ Shared parts for later mobs: `giveable`, `scheduler`, `is_pregnant` with `breeda
 `causes_pregnancy` and `environment_requirements`, `raid_garden` on plants with berries, and filters
 that ask about a block (`components::block_filter`).
 
+The sulfur cube and the copper golem (`src/entity/mob/tests/{sulfur_cube,copper_golem}.rs`) equal
+their native summons; no other capture has them, so most numbers are provisional in the parity rows.
+What a cube holds decides what it is: `on_equipment_changed` swaps its component groups
+(`mob::life::equipment_events`), and a cube with a block has no AI but a body that players kick
+(`mob::ai::ball`) and launch (`mob::combat::launch`, the player's own `apply_knockback_rules`), with
+its own friction, air drag, bounciness (`MotionModifiers`) and buoyancy (`mob::mounts::buoyancy`). A
+golem carries items between chests (`mob::ai::transport`): the items move at the end of a look into
+the chest, in one step on the slots as they are then (`server::game::containers::golem`). Its statue
+keeps the golem in the block's actor (`server::game::golem_statue`). Shared parts for later mobs:
+event actions and events on a block (`mob::event_actions`), interaction rows that fill or empty an
+equipment slot, filters about equipment tags, slots, yaw and redstone (`mob::gear_facts`).
+
 The wolf, the cat and the ocelot follow their definitions; only their summons are
 compared with BDS (`src/entity/mob/tests/{pets,cats}.rs`), as no capture has a
 tamed mob. A tamed mob carries `PetOwner` (`mob::life::pets`), which names the

@@ -31,6 +31,8 @@ use crate::registry::block::BlockId;
 pub enum Sensed {
     /// Apply this hit; fire `after` (the matched trigger) once it applied.
     Hurt { hit: Hit, after: Option<usize> },
+    /// Apply this hit without showing it hurt the mob.
+    Unhurt(Hit),
     /// Drop the hit.
     Cancelled,
 }
@@ -75,6 +77,10 @@ pub fn sense(world: &mut World, target: Entity, hit: Hit) -> Sensed {
                 hit: Hit { damage: 0.0, ..hit },
                 after: None,
             }
+        }
+        DealsDamageRule::NoButEntityEffects => {
+            run_trigger(world, target, trigger, hit.attacker);
+            Sensed::Unhurt(Hit { damage: 0.0, ..hit })
         }
     }
 }

@@ -18,6 +18,9 @@ use super::path::{PathBlockTable, WalkPolicy, find_path, ground_below, random_ta
 use crate::entity::components::PhysicsBody;
 use crate::entity::goal_selector::{GoalCallbacks, GoalControls, GoalId, GoalKind, GoalSpec};
 use crate::entity::mob::combat::ram::RamWork;
+use crate::entity::mob::components::copper_golem::{
+    OfferFlowerGoal, TakeFlowerGoal, TransportItemsGoal,
+};
 use crate::entity::mob::components::{
     AdmireItemGoal, AvoidBlockGoal, AvoidMobTypeGoal, BarterGoal, BreedGoal, BreedableConfig,
     ChargeAttackGoal, ChargeHeldItemGoal, DrinkPotionGoal, EatBlockGoal, EquipItemGoal,
@@ -130,10 +133,13 @@ pub enum Goal {
     Sneeze,
     Roll,
     SearchAndDig,
+    TransportItems,
+    TakeFlower,
+    OfferFlower,
 }
 
 impl Goal {
-    const ALL: [Goal; 79] = [
+    const ALL: [Goal; 82] = [
         Goal::Float,
         Goal::Panic,
         Goal::Breed,
@@ -213,6 +219,9 @@ impl Goal {
         Goal::Sneeze,
         Goal::Roll,
         Goal::SearchAndDig,
+        Goal::TransportItems,
+        Goal::TakeFlower,
+        Goal::OfferFlower,
     ];
 
     /// Its number is its place in [`Goal::ALL`] (checked below).
@@ -277,7 +286,10 @@ impl Goal {
             | Goal::Scared
             | Goal::Sneeze
             | Goal::Roll
-            | Goal::SearchAndDig => GoalControls::NONE,
+            | Goal::SearchAndDig
+            | Goal::TransportItems
+            | Goal::TakeFlower
+            | Goal::OfferFlower => GoalControls::NONE,
             Goal::RaidGarden | Goal::RamAttack => GoalControls::MOVE | GoalControls::LOOK,
             Goal::JumpToBlock => GoalControls::MOVE | GoalControls::LOOK | GoalControls::JUMP,
             Goal::TimerFlag1 | Goal::TimerFlag2 | Goal::TimerFlag3 => GoalControls::NONE,
@@ -595,6 +607,24 @@ pub fn goal_specs(world: &World, entity: Entity, out: &mut Vec<GoalSpec>) {
             Goal::GoHome,
             entity.get::<GoHomeGoal>().map(|g| (g.priority, g.controls)),
         ),
+        (
+            Goal::TransportItems,
+            entity
+                .get::<TransportItemsGoal>()
+                .map(|g| (g.priority, g.controls)),
+        ),
+        (
+            Goal::TakeFlower,
+            entity
+                .get::<TakeFlowerGoal>()
+                .map(|g| (g.priority, g.controls)),
+        ),
+        (
+            Goal::OfferFlower,
+            entity
+                .get::<OfferFlowerGoal>()
+                .map(|g| (g.priority, g.controls)),
+        ),
     ];
     let flags = super::timer_flags::authored(entity)
         .map(|flag| flag.map(|config| (config.priority, config.controls)));
@@ -760,6 +790,10 @@ pub struct Effects {
     pub hand: Option<super::HandWork>,
     /// What a fox, panda or sniffer does to the world (`super::land`).
     pub land: Vec<super::land::LandWork>,
+    /// What the mob does at the containers it carries items between.
+    pub transport: Vec<super::transport::TransportWork>,
+    /// Whom the mob holds a flower out to changes.
+    pub offers: Option<Option<Entity>>,
 }
 
 #[derive(Debug, Default)]
@@ -838,6 +872,8 @@ pub struct GoalStates {
     pub(super) flee: super::avoid_block::FleeState,
     /// The tick the admiring mob is next heard.
     pub(super) next_admire_sound: u64,
+    pub(super) transport: super::transport::TransportState,
+    pub(super) flower: super::flower::FlowerState,
 }
 
 /// Everything a goal reads and writes during one mob's tick.
@@ -1417,6 +1453,9 @@ impl GoalCallbacks for GoalContext<'_> {
             | Goal::Sneeze
             | Goal::Roll
             | Goal::SearchAndDig) => self.land_can_start(goal),
+            Goal::TransportItems => self.transport_can_start(),
+            Goal::TakeFlower => self.take_flower_can_start(),
+            Goal::OfferFlower => self.offer_can_start(),
         }
     }
 
@@ -1444,6 +1483,9 @@ impl GoalCallbacks for GoalContext<'_> {
             | Goal::Sneeze
             | Goal::Roll
             | Goal::SearchAndDig) => self.land_can_continue(goal),
+            Goal::TransportItems => self.transport_can_continue(),
+            Goal::TakeFlower => self.take_flower_can_continue(),
+            Goal::OfferFlower => self.offer_can_continue(),
             Goal::WakeUpFriends => self.config::<WakeUpFriendsGoal>().is_some(),
             Goal::Swell => self.lit(),
             Goal::HopFloat => self.hop_float_can_start(),
@@ -1578,6 +1620,8 @@ impl GoalCallbacks for GoalContext<'_> {
                 self.effects.persistent = true;
                 self.effects.tempted = Some(true);
                 self.states.tempt.repath = 0;
+                let event = self.config::<TemptGoal>().and_then(|g| g.on_start.clone());
+                self.effects.events.extend(event);
             }
             Goal::FollowParent => self.states.parent_repath = 0,
             Goal::LookAtPlayer => {
@@ -1683,6 +1727,9 @@ impl GoalCallbacks for GoalContext<'_> {
             | Goal::Sneeze
             | Goal::Roll
             | Goal::SearchAndDig) => self.land_start(goal),
+            Goal::TransportItems => self.transport_start(),
+            Goal::TakeFlower => self.take_flower_start(),
+            Goal::OfferFlower => self.offer_start(),
         }
     }
 
@@ -1736,6 +1783,9 @@ impl GoalCallbacks for GoalContext<'_> {
             | Goal::Sneeze
             | Goal::Roll
             | Goal::SearchAndDig) => self.land_stop(goal),
+            Goal::TransportItems => self.transport_stop(),
+            Goal::TakeFlower => self.take_flower_stop(),
+            Goal::OfferFlower => self.offer_stop(),
             Goal::NearestPrioritizedTarget => {
                 self.target_stop(super::targeting::TargetSource::Prioritized)
             }
@@ -1755,6 +1805,8 @@ impl GoalCallbacks for GoalContext<'_> {
                 self.states.tempt.last_seen = None;
                 self.states.tempt.cooldown = TEMPT_COOLDOWN_TICKS;
                 self.effects.tempted = Some(false);
+                let event = self.config::<TemptGoal>().and_then(|g| g.on_end.clone());
+                self.effects.events.extend(event);
             }
             Goal::LookAtPlayer => self.states.look_player = None,
             Goal::LookAtEntity => self.states.look_mob = None,
@@ -1843,6 +1895,9 @@ impl GoalCallbacks for GoalContext<'_> {
             | Goal::Sneeze
             | Goal::Roll
             | Goal::SearchAndDig) => self.land_tick(goal),
+            Goal::TransportItems => self.transport_tick(),
+            Goal::TakeFlower => self.take_flower_tick(),
+            Goal::OfferFlower => self.offer_tick(),
             Goal::MountPathing => self.mount_pathing_tick(),
             Goal::FindMount => self.find_mount_tick(),
             Goal::ControlledByPlayer => self.steered_tick(),

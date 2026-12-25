@@ -20,7 +20,7 @@ mod command_order_tests;
 #[cfg(test)]
 mod command_tests;
 pub(crate) mod commands;
-mod containers;
+pub(crate) mod containers;
 pub(crate) mod copper;
 pub mod durability;
 pub mod effects;
@@ -29,6 +29,7 @@ pub(crate) mod explosion;
 mod falling;
 pub(crate) mod fire;
 mod flower_pots;
+pub(crate) mod golem_statue;
 mod golems;
 pub(crate) mod growth;
 pub mod hunger;
@@ -554,6 +555,7 @@ impl GameServer {
         ecs.world_mut()
             .add_observer(jukebox::drop_record_when_replaced);
         utility::install(ecs.world_mut());
+        golem_statue::install(ecs.world_mut());
         ecs.world_mut().init_resource::<fire::FireTicks>();
         ecs.world_mut().init_resource::<fire::FireRandom>();
         ecs.world_mut().add_observer(fire::note_fire);
@@ -771,6 +773,17 @@ impl GameServer {
                 .after(crate::entity::mob::ai::push_mobs)
                 .before(tick_physics),
         );
+        // Players kick balls and liquids lift what floats, before they move.
+        ecs.schedule_mut().add_systems(
+            (
+                crate::entity::mob::ai::ball::kick_balls,
+                crate::entity::mob::mounts::buoyancy::float_mobs,
+            )
+                .chain()
+                .in_set(PhysicsSet)
+                .after(crate::entity::mob::ai::push_mobs)
+                .before(tick_physics),
+        );
         // Stage markers inside the physics set (see `TickStages`).
         ecs.schedule_mut().add_systems((
             crate::ecs::stage_marker("physics: mob ai")
@@ -966,6 +979,30 @@ impl GameServer {
                 .in_set(EntityLogicSet)
                 .after(despawn_dead)
                 .before(tick_block_breaking),
+        );
+        // What a mob holds changed (`minecraft:on_equipment_changed`).
+        ecs.schedule_mut().add_systems(
+            crate::entity::mob::life::equipment_events::fire_equipment_events
+                .in_set(EntityLogicSet)
+                .after(despawn_dead)
+                .before(tick_block_breaking),
+        );
+        // Golems finish with their chests; statues whose block changed.
+        ecs.schedule_mut().add_systems(
+            (
+                crate::entity::mob::ai::transport::tick_visits,
+                golem_statue::resend_changed,
+            )
+                .chain()
+                .in_set(EntityLogicSet)
+                .after(despawn_dead)
+                .before(tick_block_breaking),
+        );
+        // Mobs that go at once, once they dropped what they leave.
+        ecs.schedule_mut().add_systems(
+            crate::entity::mob::life::instant_despawn::despawn_instantly
+                .in_set(EntityLogicSet)
+                .after(crate::entity::mob::life::spawn_entity::tick_spawn_entity),
         );
         // `minecraft:spawn_entity` (egg laying), ambient sound names,
         // transformations and `minecraft:trail` (edits chunks).

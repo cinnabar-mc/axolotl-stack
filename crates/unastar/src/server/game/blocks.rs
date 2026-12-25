@@ -1688,8 +1688,10 @@ pub(crate) fn store_block(
         None => (block_runtime_id, *blocks::AIR),
     };
 
-    // A copper chest that ages is still the same chest.
-    let kept = super::containers::actor_kept(world, chunk_entity, pos, old_block_id, block);
+    // A copper chest that ages is still the same chest, a statue the same
+    // statue.
+    let kept = super::containers::actor_kept(world, chunk_entity, pos, old_block_id, block)
+        .or_else(|| super::golem_statue::actor_kept(world, chunk_entity, pos, old_block_id, block));
 
     // Update chunk data
     let mut chunk_data = world.get_mut::<crate::world::ecs::ChunkData>(chunk_entity)?;

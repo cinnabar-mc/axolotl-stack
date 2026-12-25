@@ -15,14 +15,17 @@
 pub mod ambient;
 pub mod angry;
 pub mod avoid_block;
+pub mod ball;
 pub mod bandwidth;
 pub mod block_filter;
 pub mod blocks;
 pub mod body;
 pub mod breeding;
+pub mod buoyant;
 pub mod carry;
 pub mod color;
 pub mod common;
+pub mod copper_golem;
 pub mod crossbow;
 pub mod damage_sensor;
 pub mod despawn;
@@ -31,6 +34,7 @@ pub mod doors;
 pub mod effect_aura;
 pub mod entity_sensor;
 pub mod equipment;
+pub mod equipment_events;
 pub mod explode;
 pub mod flight;
 pub mod fox;
@@ -48,6 +52,7 @@ pub mod leap;
 pub mod leash;
 pub mod looked_at;
 pub mod loot;
+pub mod motion;
 pub mod movement;
 pub mod ocelot;
 pub mod panda;
@@ -87,14 +92,17 @@ pub use blocks::{
     BlockClimber, FreezingImmune, FreezingVulnerable, NamedBlocks, SlowdownImmunity,
     StandsOnPowderSnow,
 };
-pub use body::{BreathableConfig, CannotBeAttacked, NameableConfig, Pushable};
+pub use body::{
+    BreathableConfig, CannotBeAttacked, NameableConfig, NotPickableFromInside, Pushable,
+};
 pub use breeding::{AgeableConfig, BreedableConfig, FeedEntry, OffspringConfig};
+pub use buoyant::BuoyantConfig;
 pub use carry::{CarryBlocks, OffsetRange, PlaceBlockGoal, TakeBlockGoal};
 pub use color::{ActorColor, DyeableConfig};
 pub use common::{ItemMatcher, SelfEvent, insert, insert_infallible};
 pub use crossbow::ChargeHeldItemGoal;
 pub use damage_sensor::{DamageSensorConfig, DealsDamageRule, SensorTrigger};
-pub use despawn::DespawnConfig;
+pub use despawn::{DespawnConfig, InstantDespawn};
 pub use entity_sensor::{EntitySensorClock, EntitySensorConfig};
 pub use equipment::{
     EquipItemConfig, EquipItemGoal, EquipmentConfig, PickupItemsGoal, ShareablesConfig,
@@ -217,10 +225,6 @@ pub const ACCEPTED_WITHOUT_BEHAVIOUR: &[(ActorComponent, &str)] = &[
         "villages are not implemented: no mob has a dwelling to return to",
     ),
     (
-        ActorComponent::BehaviorOfferFlower,
-        "offers a poppy to a village child, and villagers cannot spawn",
-    ),
-    (
         ActorComponent::Dweller,
         "makes the mob part of a village, and villages are not implemented",
     ),
@@ -286,7 +290,7 @@ pub fn register_component_kinds(
     builder: &mut ComponentKindsBuilder,
     items: &Arc<ItemRegistry>,
 ) -> Result<(), DefinitionError> {
-    goals::register_component_kinds(builder)?;
+    goals::register_component_kinds(builder, items)?;
     flight::register_component_kinds(builder)?;
     movement::register_component_kinds(builder)?;
     body::register_component_kinds(builder)?;
@@ -310,7 +314,6 @@ pub fn register_component_kinds(
     inert::<bodies::BehaviorDefendVillageTarget>(builder)?;
     inert::<bodies::BehaviorMoveThroughVillage>(builder)?;
     inert::<bodies::BehaviorMoveTowardsDwellingRestriction>(builder)?;
-    inert::<bodies::BehaviorOfferFlower>(builder)?;
     inert::<bodies::Dweller>(builder)?;
     inert::<bodies::PreferredPath>(builder)?;
     golem::register_component_kinds(builder)?;
@@ -369,5 +372,9 @@ pub fn register_component_kinds(
     home::register_component_kinds(builder)?;
     piglin::register_component_kinds(builder)?;
     prioritized::register_component_kinds(builder)?;
+    buoyant::register_component_kinds(builder)?;
+    equipment_events::register_component_kinds(builder)?;
+    copper_golem::register_component_kinds(builder)?;
+    motion::register_component_kinds(builder)?;
     angry::register_component_kinds(builder)
 }

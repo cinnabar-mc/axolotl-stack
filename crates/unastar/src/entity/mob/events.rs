@@ -12,7 +12,6 @@ use rand::rngs::StdRng;
 use rand::{Rng, SeedableRng};
 use thiserror::Error;
 use unastar_data::actor_components::ActorComponent;
-use unastar_rules::event::EventAction;
 use unastar_rules::filter::{BuiltinTest, Fact, FilterContext, FilterTest, Subject};
 use unastar_rules::molang::QueryId;
 use unastar_rules::molang::eval::{MolangContext, Value as MolangValue};
@@ -98,8 +97,23 @@ impl MobFacts<'_> {
         match subject {
             Subject::Self_ => Some(self.entity),
             Subject::Other => self.other,
+            Subject::Damager => self.damager(),
             _ => None,
         }
+    }
+
+    /// What deals the hit being judged: the projectile that struck this tick,
+    /// else the attacker.
+    fn damager(&self) -> Option<Entity> {
+        let now = self
+            .world
+            .get_resource::<crate::ecs::TickCounter>()?
+            .current;
+        self.world
+            .get::<super::state::StruckBy>(self.entity)
+            .filter(|struck| struck.tick == now)
+            .map(|struck| struck.projectile)
+            .or(self.other)
     }
 
     /// The biome at the actor's feet.
@@ -362,14 +376,22 @@ pub(crate) fn under_water_at(world: &World, point: DVec3) -> Option<bool> {
 /// Whether `point` is below the surface of the `liquid` that fills its
 /// block, by the rule of [`under_water_at`] (measured for water only).
 pub(crate) fn under_surface(point: DVec3, liquid: crate::registry::block::LiquidState) -> bool {
+    point.y < point.y.floor() + 1.0 - surface_drop(liquid)
+}
+
+/// How high above the bottom of its block `liquid` stands, by the same rule.
+pub(crate) fn liquid_height(liquid: crate::registry::block::LiquidState) -> f64 {
+    1.0 - surface_drop(liquid)
+}
+
+/// How far below the top of its block the surface of `liquid` lies.
+fn surface_drop(liquid: crate::registry::block::LiquidState) -> f64 {
     let level = if liquid.depth < 8 {
         liquid.depth + 1
     } else {
         1
     };
-    let surface =
-        point.y.floor() + 1.0 - f64::from(level - 1) / super::constants::UNDERWATER_LEVEL_STEPS;
-    point.y < surface
+    f64::from(level - 1) / super::constants::UNDERWATER_LEVEL_STEPS
 }
 
 /// Whether the `has_ability` filter's ability is one [`has_ability`] knows.
@@ -566,7 +588,10 @@ impl FilterContext for MobFacts<'_> {
                     super::constants::RANGED_WEAPONS.contains(&stack.item_id())
                 }))
             }
-            _ => return super::facts::fact(self.world, entity, test),
+            _ => {
+                return super::facts::fact(self.world, entity, test)
+                    .or_else(|| super::gear_facts::fact(self.world, self.entity, entity, test));
+            }
         })
     }
 }
@@ -726,16 +751,8 @@ fn fire_inner(
                     .expect("every mob carries ActorProperties from spawn_mob")
                     .apply(assignment, &mut PropertyMolang { rng })?;
             }
-            // Heard by nothing yet (`archetype::MobBindings`).
-            EventEffect::Action {
-                kind: EventAction::EmitVibration,
-                ..
-            } => {}
-            EventEffect::Action { kind, .. } => {
-                unreachable!(
-                    "event action {} was bound, but mob archetypes do not bind it",
-                    kind.key()
-                );
+            EventEffect::Action { binding, .. } => {
+                archetype.actions[binding.0 as usize].run(world, entity);
             }
         }
     }
@@ -749,16 +766,21 @@ fn fire_inner(
         for trigger in &outcome.triggers {
             if trigger.passes(&facts)? {
                 match &trigger.event {
-                    TriggerEvent::Internal(handle) => due.push(handle.clone()),
-                    TriggerEvent::External(_) => {
-                        unreachable!("mob archetypes bind no external event triggers")
+                    TriggerEvent::Internal(handle) => due.push(Ok(handle.clone())),
+                    TriggerEvent::External(binding) => {
+                        due.push(Err(archetype.block_events[binding.0 as usize]));
                     }
                 }
             }
         }
     }
-    for handle in due {
-        fire_inner(world, entity, archetype, &handle, other, rng, depth + 1)?;
+    for event in due {
+        match event {
+            Ok(handle) => {
+                fire_inner(world, entity, archetype, &handle, other, rng, depth + 1)?;
+            }
+            Err(block_event) => block_event.fire(world, entity),
+        }
     }
     Ok(())
 }

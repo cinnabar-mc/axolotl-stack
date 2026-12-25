@@ -58,6 +58,15 @@ impl ItemMatcher {
             None => current_item(&identifier).map_or(identifier, Arc::from),
             Some(_) => identifier,
         };
+        // `fireball:0`: the first of a legacy item's variants.
+        if aux == Some(0)
+            && let Some(current) = current_item(&identifier)
+        {
+            return Ok(Self {
+                identifier: Arc::from(current),
+                aux: None,
+            });
+        }
         Ok(Self { identifier, aux })
     }
 

@@ -507,7 +507,7 @@ pub const LEGACY_BUCKET_ITEMS: [(i16, &str); 11] = [
 /// modern item; matched without regard to case, as item names are.
 /// Provisional: pmmp's BedrockItemUpgradeSchema, which agrees with the identity BDS reports for
 /// its own `muttonRaw` furnace recipe input.
-pub const LEGACY_ITEM_NAMES: [(&str, &str); 4] = [
+pub const LEGACY_ITEM_NAMES: [(&str, &str); 5] = [
     // The pig's `item_controllable` and `boostable`.
     ("minecraft:carrotOnAStick", "minecraft:carrot_on_a_stick"),
     ("minecraft:muttonRaw", "minecraft:mutton"),
@@ -516,6 +516,8 @@ pub const LEGACY_ITEM_NAMES: [(&str, &str); 4] = [
     ("minecraft:netherStar", "minecraft:nether_star"),
     // The wolf's `healable` items.
     ("minecraft:clownfish", "minecraft:tropical_fish"),
+    // What lights the sulfur cube.
+    ("minecraft:fireball", "minecraft:fire_charge"),
 ];
 /// The legacy loot item name that picks its wool item by data value
 /// (the palette colour): `minecraft:wool` with data 14 is red wool.

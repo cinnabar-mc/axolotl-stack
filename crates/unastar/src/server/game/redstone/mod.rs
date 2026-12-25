@@ -56,7 +56,7 @@ use crate::registry::BlockRegistry;
 use crate::registry::block::StateValue;
 use crate::server::game::block_update::support::Face;
 use kinds::{Consumer, FACES, Kind, Table};
-pub(crate) use live::{note_change, press_plates, push_actors, tick_redstone};
+pub(crate) use live::{note_change, press_plates, push_actors, strength_at, tick_redstone};
 use power::View;
 
 /// Turn-offs within [`BURNOUT_TICKS`] that burn a torch out.

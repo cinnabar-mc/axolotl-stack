@@ -26,7 +26,7 @@ use unastar_data::actor_components::body::ActorDamageCause;
 
 use super::damage_sensor::{self, Sensed};
 use super::enchant::{Strike, WeaponHit};
-use super::{death, enchant, enchant_armour};
+use super::{death, enchant, enchant_armour, launch};
 use crate::ecs::resources::TickCounter;
 use crate::entity::EntityRandom;
 use crate::entity::components::{
@@ -35,6 +35,7 @@ use crate::entity::components::{
 };
 use crate::entity::mob::components::{
     DamageOverTime, HurtCondition, HurtOnConditionConfig, KnockbackPower, KnockbackRules,
+    NotPickableFromInside,
 };
 use crate::entity::mob::events::{MobFacts, held_item};
 use crate::entity::mob::state::{Dead, LastHurt, LastPlayerHit};
@@ -129,6 +130,10 @@ pub fn player_attack(
     if nearest_sq > constants::MELEE_REACH * constants::MELEE_REACH {
         return;
     }
+    let inside = eye.clamp(mob_box.min, mob_box.max) == eye;
+    if inside && world.get::<NotPickableFromInside>(target).is_some() {
+        return;
+    }
     let held = held_item(world, player).cloned();
     // An item with an attack cooldown (a spear) cannot hit while it runs,
     // and a hit on a living mob starts it (`item::cooldown`).
@@ -149,6 +154,13 @@ pub fn player_attack(
         return;
     };
     let strike = Strike::of(world, player, target, held.as_ref(), swing);
+    let launched = launch::launch(world, player, eye, target, &mob_box, &strike);
+    let weapon = WeaponHit {
+        // A launch has it in it already.
+        extra_knockback: strike.weapon.extra_knockback.filter(|_| launched.is_none()),
+        ..strike.weapon
+    };
+    let (from, power) = launched.unwrap_or((eye, KnockbackPower::DEFAULT));
     let applied = hurt_mob_by(
         world,
         target,
@@ -157,10 +169,10 @@ pub fn player_attack(
             cause: strike.cause,
             attacker: Some(player),
             by_player: true,
-            knockback_from: Some(eye),
-            knockback_power: KnockbackPower::DEFAULT,
+            knockback_from: Some(from),
+            knockback_power: power,
         },
-        strike.weapon,
+        weapon,
     );
     if applied > 0.0 {
         enchant::show_mob_hit(world, target, &strike);
@@ -234,8 +246,13 @@ fn hurt_mob_with(
     {
         return 0.0;
     }
+    let mut shows = true;
     let (hit, sensor_trigger) = match damage_sensor::sense(world, target, hit) {
         Sensed::Hurt { hit, after } => (hit, after),
+        Sensed::Unhurt(hit) => {
+            shows = false;
+            (hit, None)
+        }
         Sensed::Cancelled => return 0.0,
     };
     if hit.damage < 0.0 {
@@ -301,7 +318,7 @@ fn hurt_mob_with(
     if full && animate {
         // A killing hit shows only the death (`ActorEvent` death from
         // `begin_death`), still with its knockback (BDS 1.26.51 spear capture).
-        if !dead {
+        if !dead && shows {
             send_actor_event(
                 world,
                 target,

@@ -11,13 +11,15 @@ use super::save::{encode_mob, list};
 /// The record's tags a bucket keeps: its component groups (size, variant and
 /// colours are groups), health, colour, properties and growth. Reading
 /// back takes these tags only, whatever else the item carries.
-const KEPT: [&str; 6] = [
+const KEPT: [&str; 7] = [
     "definitions",
     "Attributes",
     "Color",
     "properties",
     "Age",
     "GrowthPaused",
+    // The block in a sulfur cube.
+    "Mainhand",
 ];
 
 /// What a bucket keeps of `mob`.

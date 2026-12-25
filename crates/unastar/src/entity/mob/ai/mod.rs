@@ -12,6 +12,7 @@
 pub(crate) mod admire;
 mod avoid;
 mod avoid_block;
+pub(crate) mod ball;
 pub(crate) mod barter;
 mod beg;
 mod break_door;
@@ -23,6 +24,7 @@ mod dig;
 mod eat_block;
 mod effect_aura;
 mod flee_sun;
+pub(crate) mod flower;
 pub mod fly;
 mod fox;
 mod go_home;
@@ -59,8 +61,10 @@ mod swim_flock;
 pub(crate) mod swim_squid;
 mod targeting;
 mod timer_flags;
+pub(crate) mod transport;
 mod turns;
 
+pub(crate) use self::control::wrap_degrees;
 pub(crate) use raid_garden::Appetite;
 pub(crate) use targeting::{Candidate, untargetable_player};
 
@@ -83,6 +87,7 @@ use self::goals::{Effects, Goal, GoalContext, GoalStates, goal_specs};
 use self::nearby::{ItemView, MobView, Nearby, PlayerView};
 use self::path::WalkPolicy;
 use super::MobKind;
+use super::components::ball::BallPresets;
 use super::components::swim::{FlockingConfig, SwimMovement};
 use super::components::{
     BasicMovementConfig, DynamicJump, FloatNavigation, GroupSize, HopMovementConfig, JumpConfig,
@@ -220,6 +225,8 @@ struct Deferred {
     hands: Vec<(Entity, HandWork)>,
     /// What foxes, pandas and sniffers do to the world.
     land: Vec<(Entity, land::LandWork)>,
+    /// Containers looked into and left.
+    transport: Vec<(Entity, transport::TransportWork)>,
 }
 
 type BrainQuery = (Entity, Ref<'static, DefinitionState>, Has<Dead>);
@@ -365,6 +372,9 @@ pub fn tick_mob_ai(
     }
     for (entity, work) in deferred.land.drain(..) {
         land::finish(world, entity, work);
+    }
+    for (entity, work) in deferred.transport.drain(..) {
+        transport::finish(world, entity, work);
     }
     for change in deferred.target_changes.drain(..) {
         fire_target_trigger(world, change);
@@ -600,8 +610,12 @@ fn think(
     }
 
     if let Some(hop) = mob.get::<HopMovementConfig>() {
-        // A hopping mob never paths: its control turns, waits and jumps.
-        // A slime class jumps higher the bigger it is.
+        // Its control turns, waits and jumps, along a path if a goal follows
+        // one. A slime class jumps higher the bigger it is.
+        nav.tick(&body, movement, false);
+        if let Some(wanted) = movement.wanted {
+            states.hop.follow(feet, wanted, movement.speed_multiplier);
+        }
         let jump_power = kind.0.native.slime.map_or(jump_power, |slime| {
             let size = mob
                 .get::<EntityMetadata>()
@@ -1016,6 +1030,16 @@ fn apply(world: &mut World, entity: Entity, output: Output, deferred: &mut Defer
     deferred
         .land
         .extend(effects.land.into_iter().map(|work| (entity, work)));
+    deferred
+        .transport
+        .extend(effects.transport.into_iter().map(|work| (entity, work)));
+    if let Some(offers) = effects.offers {
+        let mut mob = world.entity_mut(entity);
+        match offers {
+            Some(other) => mob.insert(flower::Offers(other)),
+            None => mob.remove::<flower::Offers>(),
+        };
+    }
     if effects.swell_hiss
         && let Some(head) = super::life::anger::head(world, entity)
     {
@@ -1205,6 +1229,8 @@ pub struct Pusher {
     /// Whether pushes move this actor (`pushable_by_entity`; players are
     /// pushable, but their own client moves them).
     pushable: bool,
+    /// Players kick it instead (`ball`).
+    ball: bool,
 }
 
 /// System: actors near each other push each other apart, as BDS does once
@@ -1228,6 +1254,7 @@ pub fn push_mobs(
             &Position,
             &PhysicsBody,
             Option<&Pushable>,
+            Has<BallPresets>,
             &mut Velocity,
         ),
         (With<MobKind>, Without<Dead>, Without<Riding>),
@@ -1237,12 +1264,13 @@ pub fn push_mobs(
     mut impulses: Local<Vec<DVec3>>,
 ) {
     pushers.clear();
-    for (entity, position, body, pushable, _) in &mobs {
+    for (entity, position, body, pushable, ball, _) in &mobs {
         pushers.push(Pusher {
             entity: Some(entity),
             aabb: Aabb::from_feet(position.0, body.width, body.height),
             centre: position.0,
             pushable: pushable.is_some_and(|p| p.by_entity),
+            ball,
         });
     }
     for position in &players {
@@ -1252,6 +1280,7 @@ pub fn push_mobs(
             aabb: Aabb::from_feet(feet, PLAYER_BOX_WIDTH, PLAYER_BOX_HEIGHT),
             centre: feet,
             pushable: true,
+            ball: false,
         });
     }
     if pushers.len() < 2 {
@@ -1272,6 +1301,9 @@ pub fn push_mobs(
             if j == i || !other.pushable || !area.intersects(&other.aabb) {
                 continue;
             }
+            if pusher.ball && other.entity.is_none() || other.ball && pusher.entity.is_none() {
+                continue;
+            }
             let Some(push) = push_impulse(other.centre, pusher.centre) else {
                 continue;
             };
@@ -1285,7 +1317,7 @@ pub fn push_mobs(
         if let Some(entity) = pusher.entity
             && pusher.pushable
             && *impulse != DVec3::ZERO
-            && let Ok((_, _, _, _, mut velocity)) = mobs.get_mut(entity)
+            && let Ok((_, _, _, _, _, mut velocity)) = mobs.get_mut(entity)
         {
             velocity.0 += *impulse;
         }

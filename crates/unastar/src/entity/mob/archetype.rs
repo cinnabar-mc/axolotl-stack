@@ -20,6 +20,7 @@ use unastar_rules::event::EventAction;
 use unastar_rules::filter::{BuiltinTest, Filter, Subject};
 use unastar_rules::molang::QueryRegistry;
 
+use super::event_actions::{ActionError, BlockEvent, MobAction};
 use super::native::NativeTraits;
 use crate::entity::definition::attributes::{
     AttributeError, AttributeId, AttributeLayout, AttributeValue,
@@ -50,8 +51,8 @@ pub struct UnsupportedFilterTest {
 pub enum BindingError {
     #[error(transparent)]
     Filter(#[from] UnsupportedFilterTest),
-    #[error("event action {0} is not implemented")]
-    Action(&'static str),
+    #[error(transparent)]
+    Action(#[from] ActionError),
     #[error("event {event} targeting {target} is not implemented")]
     ExternalEvent { event: String, target: &'static str },
 }
@@ -164,14 +165,16 @@ fn supported_test(test: BuiltinTest, subject: Subject) -> bool {
         | BuiltinTest::IsSkinId => {
             matches!(subject, Subject::Self_ | Subject::Other)
         }
-        _ => super::facts::supports(test, subject),
+        _ => super::facts::supports(test, subject) || super::gear_facts::supports(test, subject),
     }
 }
 
-/// The frozen filter table an archetype's events and components reference.
+/// The frozen filter and action tables an archetype's events reference.
 #[derive(Default)]
 struct MobBindings {
     filters: Vec<Filter>,
+    actions: Vec<MobAction>,
+    block_events: Vec<BlockEvent>,
 }
 
 impl EventBindings for MobBindings {
@@ -183,13 +186,13 @@ impl EventBindings for MobBindings {
         Ok(FilterBinding((self.filters.len() - 1) as u32))
     }
 
-    fn action(&mut self, action: EventAction, _: &Value) -> Result<ActionBinding, BindingError> {
-        match action {
-            // Nothing listens for vibrations (sculk sensors, wardens and
-            // allays are not implemented), so emitting one does nothing.
-            EventAction::EmitVibration => Ok(ActionBinding(0)),
-            _ => Err(BindingError::Action(action.key())),
-        }
+    fn action(
+        &mut self,
+        action: EventAction,
+        value: &Value,
+    ) -> Result<ActionBinding, BindingError> {
+        self.actions.push(MobAction::compile(action, value)?);
+        Ok(ActionBinding((self.actions.len() - 1) as u32))
     }
 
     fn external_event(
@@ -197,10 +200,13 @@ impl EventBindings for MobBindings {
         target: Subject,
         event: &str,
     ) -> Result<ExternalEventBinding, BindingError> {
-        Err(BindingError::ExternalEvent {
-            event: event.to_owned(),
-            target: target.name(),
-        })
+        let known = BlockEvent::from_name(event).filter(|_| target == Subject::Block);
+        self.block_events
+            .push(known.ok_or_else(|| BindingError::ExternalEvent {
+                event: event.to_owned(),
+                target: target.name(),
+            })?);
+        Ok(ExternalEventBinding((self.block_events.len() - 1) as u32))
     }
 }
 
@@ -281,8 +287,15 @@ pub struct MobArchetype {
     /// `minecraft:underwater_movement`, with the native class's value
     /// (the summon's row) used when the definition authors none.
     pub underwater_attribute: Option<(AttributeId, f32)>,
+    /// The attributes of the body's `MotionModifiers`: friction, bounciness
+    /// and air drag.
+    pub motion_attributes: [Option<AttributeId>; 3],
     /// Indexed by [`FilterBinding`].
     pub filters: Box<[Filter]>,
+    /// Indexed by [`ActionBinding`].
+    pub actions: Box<[MobAction]>,
+    /// Indexed by [`ExternalEventBinding`].
+    pub block_events: Box<[BlockEvent]>,
     /// The definition predates the 1.26.20 friction change; BDS marks such
     /// actors with `USES_LEGACY_FRICTION` (observed on the native cow summon,
     /// whose 1.26.10 definition does not declare the component).
@@ -384,6 +397,12 @@ impl MobArchetype {
             events,
             properties: layout,
             health_attribute: attributes.resolve("minecraft:health"),
+            motion_attributes: [
+                "minecraft:friction_modifier",
+                "minecraft:bounciness",
+                "minecraft:air_drag_modifier",
+            ]
+            .map(|name| attributes.resolve(name)),
             movement_attribute: attributes.resolve("minecraft:movement"),
             underwater_attribute: attributes
                 .names()
@@ -394,6 +413,8 @@ impl MobArchetype {
             attributes,
             attribute_seed,
             filters: bindings.filters.into_boxed_slice(),
+            actions: bindings.actions.into_boxed_slice(),
+            block_events: bindings.block_events.into_boxed_slice(),
             legacy_friction: format_before(&source.format_version, [1, 26, 20]),
             projectile,
             base_height: source

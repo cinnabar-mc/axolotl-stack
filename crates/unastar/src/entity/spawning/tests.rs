@@ -315,6 +315,17 @@ fn foxes_and_pandas_spawn_where_their_rules_say() {
     ]);
 }
 
+/// Sulfur cubes, small and grown, on Peaceful too.
+#[test]
+fn sulfur_cubes_spawn_in_sulfur_caves() {
+    spawn_where_ruled(&[(
+        "minecraft:sulfur_cube",
+        "minecraft:sulfur_caves",
+        "minecraft:stone",
+        &[1, 2],
+    )]);
+}
+
 /// Each `(mob, biome, ground, variants)`: the mob appears there by itself, as
 /// one of the variants.
 fn spawn_where_ruled(cases: &[(&str, &str, &str, &[i32])]) {

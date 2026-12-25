@@ -32,8 +32,6 @@ use unastar_data::actor_components::FilterJson;
 pub enum DamageSensorError {
     #[error("component-level deals_damage is not implemented")]
     ComponentDealsDamage,
-    #[error("deals_damage no_but_entity_effects_apply is not implemented")]
-    EntityEffectsMode,
     #[error("on_damage event {0} targets another actor; only self is implemented")]
     OtherTarget(String),
     #[error("a trigger sets both on_damage and the legacy event/filters fields")]
@@ -51,6 +49,9 @@ pub enum DealsDamageRule {
     No,
     /// Zero damage, but the hurt effects (animation, knockback) still apply.
     NoButSideEffects,
+    /// Zero damage and no hurt effects, but what the hit does to the mob
+    /// besides (its knockback) still happens.
+    NoButEntityEffects,
 }
 
 /// One compiled trigger.
@@ -104,7 +105,7 @@ fn compile_trigger(t: body::DamageSensorTrigger) -> Result<SensorTrigger, Damage
             DealsDamageRule::NoButSideEffects
         }
         DealsDamage::Mode(DealsDamageMode::NoButEntityEffectsApply) => {
-            return Err(DamageSensorError::EntityEffectsMode);
+            DealsDamageRule::NoButEntityEffects
         }
     };
     // `on_damage` carries the filters and event; older content writes them

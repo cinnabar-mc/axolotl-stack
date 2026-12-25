@@ -45,7 +45,7 @@ use crate::entity::mob::life::ageing::BabyAge;
 use crate::entity::mob::life::breeding::surroundings_suit;
 use crate::entity::mob::life::pets::is_tamed;
 use crate::entity::mob::state::{BreedCooldown, Dead, InLove, Persistent};
-use crate::entity::mob::{MobKind, SpawnCause, constants, spawn_mob};
+use crate::entity::mob::{MobKind, SpawnCause, constants, gear, spawn_mob};
 use crate::entity::player_life::pvp::CREATIVE_REACH;
 use crate::item::ItemStack;
 use crate::registry::collision::Aabb;
@@ -85,16 +85,20 @@ pub fn player_interact(
     if crate::server::game::item_use::fish_bucket::take(world, player, target) {
         return;
     }
-    let used = held.is_some_and(|held| {
-        super::naming::apply_name_tag(world, player, target, &held)
-            || apply_dye(world, player, target, &held)
-            || super::pets::use_pet_item(world, player, target, &held)
-            || spawn_baby_from_egg(world, player, target, &held)
-            || ageable_interaction(world, player, target, &held)
-            || fall_in_love(world, player, target, &held)
-            || super::give::give(world, player, target, &held)
-            || authored_interaction(world, player, target)
-    });
+    // An empty hand still makes a copper golem let go of what it carries.
+    let used = match held {
+        Some(held) => {
+            super::naming::apply_name_tag(world, player, target, &held)
+                || apply_dye(world, player, target, &held)
+                || super::pets::use_pet_item(world, player, target, &held)
+                || spawn_baby_from_egg(world, player, target, &held)
+                || ageable_interaction(world, player, target, &held)
+                || fall_in_love(world, player, target, &held)
+                || super::give::give(world, player, target, &held)
+                || authored_interaction(world, player, target)
+        }
+        None => authored_interaction(world, player, target),
+    };
     if used {
         world.entity_mut(target).insert(Persistent);
     } else if !super::pets::command_pet(world, player, target) {
@@ -484,6 +488,11 @@ fn authored_interaction(world: &mut World, player: Entity, target: Entity) -> bo
     if let Some(particle) = row.particle {
         interaction_particle(world, player, target, particle);
     }
+    if let Some(event) = row.copper_event
+        && let Some(centre) = crate::entity::mob::net::sound::body_centre(world, target)
+    {
+        crate::entity::mob::net::sound::level_event(world, centre, event, 0);
+    }
     if row.swing {
         swing_arm(world, player, "interact");
     }
@@ -492,6 +501,15 @@ fn authored_interaction(world: &mut World, player: Entity, target: Entity) -> bo
     }
     if row.use_item || !results.is_empty() {
         use_held_item_with(world, player, row.use_item, results);
+    }
+    if let Some((slot, rise)) = row.drop_slot {
+        gear::drop_slot(world, target, slot, rise);
+    }
+    if let Some(slot) = row.equip_slot
+        && let Some(item) = offered.clone()
+    {
+        gear::put_in_slot(world, target, slot, item);
+        use_held_item(world, player, None);
     }
     if row.hurt_item > 0 {
         crate::server::game::durability::wear_held(world, player, row.hurt_item);

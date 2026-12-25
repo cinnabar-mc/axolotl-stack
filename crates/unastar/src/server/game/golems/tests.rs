@@ -199,3 +199,53 @@ fn a_survival_player_builds_golems_with_a_pumpkin_placed_last() {
         }
     }
 }
+
+/// A pumpkin on a copper block, waxed or not: the golem stands in the
+/// pumpkin's place, as oxidised as the block, which is a copper chest as old
+/// now.
+#[test]
+fn a_pumpkin_on_copper_makes_a_copper_golem_and_its_chest() {
+    use crate::entity::definition::properties::ActorProperties;
+    let feet = IVec3::new(2, -60, 0);
+    for (copper, stage, chest) in [
+        ("minecraft:copper_block", "unoxidized", "copper_chest"),
+        (
+            "minecraft:waxed_weathered_copper",
+            "weathered",
+            "weathered_copper_chest",
+        ),
+        (
+            "minecraft:oxidized_copper",
+            "oxidized",
+            "oxidized_copper_chest",
+        ),
+    ] {
+        let mut replay = Replay::new();
+        replay.set(feet, copper);
+        let held = world_stack(replay.world(), CARVED, 1).unwrap();
+        replay.put(0, held);
+        click_top(&mut replay, feet);
+        let world = replay.world();
+        let built = mobs(world);
+        let [(golem, at)] = built.as_slice() else {
+            panic!("{built:?}");
+        };
+        assert_eq!(golem, "minecraft:copper_golem");
+        // On the chest, which is lower than the block was.
+        assert!(at.distance(DVec3::new(2.5, -59.0, 0.5)) < 0.2, "{at}");
+        let properties = world
+            .query_filtered::<&ActorProperties, With<MobKind>>()
+            .single(world)
+            .unwrap();
+        let slot = properties.layout().slot("minecraft:oxidation_level");
+        let slot = slot.unwrap();
+        let value = properties.value(&slot).unwrap();
+        assert_eq!(properties.layout().enum_value(&slot, value), Some(stage));
+        let state = world.block_at(feet).unwrap();
+        let block = world.registry().get_by_runtime_id(state).unwrap();
+        assert_eq!(block.string_id, format!("minecraft:{chest}"));
+        let slots = crate::server::game::containers::command_container_slots(world, feet);
+        assert_eq!(slots.map(|slots| slots.len()), Some(27));
+        assert_eq!(world.block_at(feet + IVec3::Y), Some(ids().air));
+    }
+}

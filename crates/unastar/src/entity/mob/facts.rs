@@ -21,7 +21,9 @@ use super::ai::Candidate;
 use super::components::color::color_of;
 use super::constants::{DYE_ITEMS, FIRE_IMMUNE_CAUSES, HURT_TICKS, MAGMA_BLOCK};
 use super::state::{AttackTarget, LastHurt};
-use crate::entity::components::{EffectType, Effects, Health, Player, PlayerState, Position};
+use crate::entity::components::{
+    EffectType, Effects, Health, Player, PlayerState, Position, Projectile,
+};
 use crate::entity::definition::flags::ActorFlags;
 use crate::entity::systems::BlockSource;
 use crate::world::weather::{self, sky};
@@ -40,9 +42,11 @@ pub(super) fn supports(test: BuiltinTest, subject: Subject) -> bool {
         | BuiltinTest::IsMissingHealth
         | BuiltinTest::IsRaider
         | BuiltinTest::IsSneaking
-        | BuiltinTest::OnFire
         | BuiltinTest::OnHotBlock
         | BuiltinTest::TakingFireDamage => matches!(subject, Subject::Self_ | Subject::Other),
+        BuiltinTest::OnFire => {
+            matches!(subject, Subject::Self_ | Subject::Other | Subject::Damager)
+        }
         _ => false,
     }
 }
@@ -127,6 +131,11 @@ fn burning(world: &World, entity: Entity) -> bool {
         || world
             .get::<crate::entity::player_life::environment::Burning>(entity)
             .is_some()
+        // A flaming projectile only shows it.
+        || world.get::<Projectile>(entity).is_some()
+            && world
+                .get::<ActorFlags>(entity)
+                .is_some_and(|flags| flags.get(actor_flags::ONFIRE) == Ok(true))
 }
 
 /// Whether the block under the actor's feet is magma, the one hot block

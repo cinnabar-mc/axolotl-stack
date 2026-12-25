@@ -16,7 +16,7 @@ use super::components::{
 };
 use super::environment::exposure::{Freezing, walks_on_powder_snow};
 use super::gear::MobEquipment;
-use crate::entity::components::{AirSupply, BlockTraits, Health, PhysicsBody};
+use crate::entity::components::{AirSupply, BlockTraits, Health, MotionModifiers, PhysicsBody};
 use crate::entity::definition::DefinitionState;
 use crate::entity::definition::attributes::{ActorAttributes, AttributeValue};
 use crate::entity::definition::components::{
@@ -47,13 +47,14 @@ type DeriveInputs<'a> = (
     BlockInputs<'a>,
 );
 
-/// What decides how the mob meets blocks, and its cold.
+/// What decides how the mob meets blocks and keeps its speed, and its cold.
 type BlockInputs<'a> = (
     Option<&'a BlockClimber>,
     Option<&'a StandsOnPowderSnow>,
     Option<&'a SlowdownImmunity>,
     Option<&'a MobEquipment>,
     Option<&'a Freezing>,
+    Option<&'a MotionModifiers>,
 );
 
 /// Derived state of one mob from its composition.
@@ -92,7 +93,7 @@ fn derive(
         water,
         air,
         modifiers,
-        (climber, light, immunity, gear, cold),
+        (climber, light, immunity, gear, cold, motion),
     ): DeriveInputs<'_>,
     flags: &ActorFlags,
 ) -> Derived {
@@ -110,6 +111,10 @@ fn derive(
     body.water_drag = water.map(|w| f64::from(w.drag_factor));
     if !gravity {
         body.gravity = 0.0;
+    }
+    body.motion = motion.copied().unwrap_or(MotionModifiers::NONE);
+    if flags.get(actor_flags::USES_UNIFORM_AIR_DRAG) == Ok(true) {
+        body.vertical_drag = LIVING_FRICTION_FACTOR;
     }
     body.blocks = BlockTraits {
         climbs: flags.get(actor_flags::CANCLIMB) == Ok(true),
@@ -195,6 +200,23 @@ fn store(
             .expect("archetype attribute layout");
         attributes
             .set_modifiers(id, &derived.modifiers.health_modifiers())
+            .expect("archetype attribute layout");
+    }
+    let motion = derived.body.motion;
+    let motion = [motion.friction, motion.bounciness, motion.air_drag];
+    for (id, current) in archetype.motion_attributes.iter().zip(motion) {
+        let Some(id) = id else {
+            continue;
+        };
+        let value = attributes.get(id).expect("archetype attribute layout");
+        attributes
+            .update(
+                id,
+                AttributeValue {
+                    current: current as f32,
+                    ..value
+                },
+            )
             .expect("archetype attribute layout");
     }
     if let Some((id, native)) = &archetype.underwater_attribute {
