@@ -92,10 +92,6 @@ impl Circuit for Live<'_> {
             .or_else(|| crate::server::game::containers::carried_signal(self.0, pos))
     }
 
-    fn emitted(&mut self, pos: IVec3) -> u8 {
-        crate::server::game::containers::trapped_signal(self.0, pos)
-    }
-
     fn head(&mut self, pos: IVec3, powered: bool) {
         crate::server::game::block_actors::animate_head(self.0, pos, powered);
     }
@@ -183,7 +179,11 @@ impl Circuit for Live<'_> {
 /// Outside changes made while the circuit steps (block updates its own
 /// changes caused), handed to it when the step ends.
 #[derive(Resource, Default)]
-struct Deferred(Vec<(IVec3, u32)>);
+struct Deferred {
+    changes: Vec<(IVec3, u32)>,
+    /// What [`give_out`] was told meanwhile.
+    told: Vec<(IVec3, u8)>,
+}
 
 /// A block at `pos` changed from `old` outside the circuit (no-op in a world
 /// without one). The circuit's own writes are not noted
@@ -197,7 +197,7 @@ pub(crate) fn note_change(world: &mut World, pos: IVec3, old: u32, new: u32) {
     if let Some(mut redstone) = world.get_resource_mut::<Redstone>() {
         redstone.outside_change(pos, old);
     } else if let Some(mut deferred) = world.get_resource_mut::<Deferred>() {
-        deferred.0.push((pos, old));
+        deferred.changes.push((pos, old));
     }
 }
 
@@ -209,10 +209,12 @@ pub(crate) fn look_again(world: &mut World, pos: IVec3) {
     }
 }
 
-/// The target at `pos` gives `power` from now on.
+/// The target or trapped chest at `pos` gives `power` from now on.
 pub(crate) fn give_out(world: &mut World, pos: IVec3, power: u8) {
     if let Some(mut redstone) = world.get_resource_mut::<Redstone>() {
         redstone.give_out(pos, power);
+    } else if let Some(mut deferred) = world.get_resource_mut::<Deferred>() {
+        deferred.told.push((pos, power));
     }
 }
 
@@ -244,8 +246,11 @@ pub(crate) fn tick_redstone(world: &mut World) {
         // Anything else written during the step is an outside change of
         // this tick.
         if let Some(deferred) = world.remove_resource::<Deferred>() {
-            for (pos, old) in deferred.0 {
+            for (pos, old) in deferred.changes {
                 redstone.outside_change(pos, old);
+            }
+            for (pos, power) in deferred.told {
+                redstone.give_out(pos, power);
             }
         }
     });

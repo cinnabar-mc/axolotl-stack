@@ -87,10 +87,6 @@ pub(crate) trait Circuit: BlockSource {
     /// The comparator reading of the container at `pos` from its contents
     /// ([`container_reading`]).
     fn container_signal(&mut self, pos: IVec3) -> Option<u8>;
-    /// The power the trapped chest at `pos` gives now.
-    fn emitted(&mut self, _pos: IVec3) -> u8 {
-        0
-    }
     /// Power reached or left the dragon or piglin head at `pos`.
     fn head(&mut self, _pos: IVec3, _powered: bool) {}
     /// A note block at `pos` was powered.
@@ -166,7 +162,7 @@ pub(crate) struct Redstone {
     /// Observer outputs as the circuit sees them (taken from the observer's
     /// state with the other outputs of an update).
     observers: HashMap<IVec3, bool>,
-    /// What targets give ([`Self::give_out`]); none that
+    /// What targets and trapped chests give ([`Self::give_out`]); none that
     /// give nothing.
     told: HashMap<IVec3, u8>,
     observer_busy: HashSet<IVec3>,
@@ -303,7 +299,7 @@ impl Redstone {
         self.changed.push((pos, self.now));
     }
 
-    /// The target at `pos` gives `power` from the next update
+    /// The target or trapped chest at `pos` gives `power` from the next update
     /// on.
     pub(crate) fn give_out(&mut self, pos: IVec3, power: u8) {
         if power > 0 {
@@ -383,13 +379,13 @@ impl Redstone {
         } else if self.components.insert(pos) {
             self.frontier.push(pos);
         }
-        if !matches!(kind, Kind::Comparator { .. } | Kind::TrappedChest) {
+        if !matches!(kind, Kind::Comparator { .. }) {
             self.comparators.remove(&pos);
         }
         if !matches!(kind, Kind::Observer { .. }) {
             self.observers.remove(&pos);
         }
-        if !matches!(kind, Kind::Target) {
+        if !matches!(kind, Kind::Told { .. }) {
             self.told.remove(&pos);
         }
         if !matches!(kind, Kind::Repeater { .. }) {
@@ -661,15 +657,6 @@ impl Redstone {
     ) {
         let now = self.now;
         let positions: Vec<IVec3> = self.components.iter().copied().collect();
-        for pos in &positions {
-            let chest = world
-                .block_at(*pos)
-                .is_some_and(|state| table.get(state).kind == Kind::TrappedChest);
-            if chest {
-                let strength = world.emitted(*pos);
-                self.comparators.insert(*pos, strength);
-            }
-        }
         let containers = self.containers.clone();
         let container = |pos: IVec3| containers.get(&pos).map(|(old, _)| *old);
 

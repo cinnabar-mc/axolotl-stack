@@ -595,8 +595,9 @@ fn unmodelled_support(block: &str) -> Option<&'static str> {
         "unlit_redstone_torch" | "lit_redstone_lamp" | "powered_repeater" => "redstone",
         "brown_mushroom" | "red_mushroom" => "the light comes in as the shell opens",
         "cocoa" => "looked at only when its log's side changes (`plants::Rule::watches`)",
-        "reeds" | "frog_spawn" | "pitcher_crop" | "bed" | "straw_bed" | "grindstone"
-        | "wall_banner" | "chalkboard" => "not modelled",
+        "frog_spawn" | "pitcher_crop" | "bed" | "straw_bed" | "wall_banner" | "chalkboard" => {
+            "not modelled"
+        }
         // `live_tests` replays the death of coral.
         _ if name.ends_with("_coral") => "goes or dies five ticks after a change",
         _ => return None,
@@ -628,7 +629,7 @@ fn blocks_fall_off_when_their_support_goes_like_bds() {
         // Bells fixed to one or two walls and the technical `unknown` torch
         // are not modelled.
         let attachment = row[1]["attachment"].as_str();
-        if matches!(attachment, Some("side" | "multiple"))
+        if block == "minecraft:bell" && matches!(attachment, Some("side" | "multiple"))
             || row[1]["torch_facing_direction"] == "unknown"
         {
             *skipped.entry("bell on a wall, unknown torch").or_default() += 1;

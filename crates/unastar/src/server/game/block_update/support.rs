@@ -382,6 +382,23 @@ pub(crate) fn needs(entry: &BlockEntry, state: u32) -> Needs {
             _ => Needs::Nothing,
         };
     }
+    // On a wall it faces away from what holds it, as a hook does; fixed to two
+    // walls (`multiple`, which no click makes) it stays (`support.json`).
+    if entry.block_id() == BlockId::GRINDSTONE {
+        let face = match text(entry, state, "attachment") {
+            Some("standing") => Some(Face::Down),
+            Some("hanging") => Some(Face::Up),
+            Some("side") => usize::try_from(int(entry, state, "direction").unwrap_or(-1))
+                .ok()
+                .and_then(|direction| {
+                    [Face::North, Face::East, Face::South, Face::West]
+                        .get(direction)
+                        .copied()
+                }),
+            _ => None,
+        };
+        return face.map_or(Needs::Nothing, |face| class_on(face, None, None, None));
+    }
     let floor_class = match entry.block_id() {
         BlockId::MOSS_CARPET => Some("minecraft:white_carpet/down"),
         BlockId::REDSTONE_WIRE => Some("minecraft:redstone_wire/down"),

@@ -924,7 +924,7 @@ fn sign_direction(yaw: f32) -> i32 {
 /// Where-it-may-go rules measured in round 2
 /// (`testdata/bds-placements-crops.json`, `-plants_and_stacks.json`): kelp
 /// only into water, and seagrass with it, on a full face; cocoa only on the side of a jungle
-/// log; sugar cane only next to water; a pitcher pod only on farmland, where
+/// log; a pitcher pod only on farmland, where
 /// alone BDS is seen planting it.
 fn placeable_here(
     blocks: &impl BlockSource,
@@ -966,27 +966,6 @@ fn placeable_here(
             name_at(input.clicked),
             "minecraft:jungle_log" | "minecraft:jungle_wood"
         ),
-        "minecraft:reeds" => {
-            let below = position - IVec3::Y;
-            // Its ground is a public reference; the water is measured.
-            let ground = blocks
-                .block_at(below)
-                .and_then(|id| registry.get_by_runtime_id(id))
-                .is_some_and(|soil| {
-                    (soil.has_tag("dirt") || soil.has_tag("sand"))
-                        && soil.block_id() != BlockId::FARMLAND
-                });
-            name_at(below) == "minecraft:reeds"
-                || ground
-                    && [IVec3::X, IVec3::NEG_X, IVec3::Z, IVec3::NEG_Z]
-                        .into_iter()
-                        .any(|side| {
-                            matches!(
-                                name_at(below + side),
-                                "minecraft:water" | "minecraft:flowing_water"
-                            )
-                        })
-        }
         _ => true,
     }
 }

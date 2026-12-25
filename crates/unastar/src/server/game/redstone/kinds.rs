@@ -119,14 +119,12 @@ pub(crate) enum Kind {
     Daylight {
         signal: u8,
     },
-    /// Target blocks: to every neighbour the power that the circuit was told of
-    /// ([`super::Redstone::give_out`]), which is in no block state.
-    Target,
-    /// Trapped chests: as strong as there are players that look into them, to every
-    /// neighbour, strong power into the block below. The strength is not in the
-    /// block: the circuit asks for it with each update
-    /// ([`super::Circuit::emitted`]).
-    TrappedChest,
+    /// Target blocks and trapped chests: to every neighbour the power that the
+    /// circuit was told of ([`super::Redstone::give_out`]), which is in no block
+    /// state; a chest's is strong power for the block below.
+    Told {
+        chest: bool,
+    },
     /// Redstone torches: 15 to every neighbour but the one they hang on,
     /// strong power into the block above; off while that block is powered.
     Torch {
@@ -170,8 +168,7 @@ impl Kind {
             | Kind::Plate { .. }
             | Kind::Hook { .. }
             | Kind::Daylight { .. }
-            | Kind::Target
-            | Kind::TrappedChest
+            | Kind::Told { .. }
             | Kind::Torch { .. }
             | Kind::Comparator { .. }
             // Dust beside a piston powers it whichever way the dust runs
@@ -415,7 +412,8 @@ fn classify(entry: &BlockEntry, state: u32) -> Kind {
                 signal: signal(entry, state),
             };
         }
-        "minecraft:target" => return Kind::Target,
+        "minecraft:target" => return Kind::Told { chest: false },
+        "minecraft:trapped_chest" => return Kind::Told { chest: true },
         "minecraft:redstone_lamp" => return Kind::Consumer(Consumer::Lamp { lit: false }),
         "minecraft:lit_redstone_lamp" => return Kind::Consumer(Consumer::Lamp { lit: true }),
         "minecraft:hopper" => {
@@ -445,7 +443,6 @@ fn classify(entry: &BlockEntry, state: u32) -> Kind {
                 });
         }
         "minecraft:tnt" => return Kind::Consumer(Consumer::Tnt),
-        "minecraft:trapped_chest" => return Kind::TrappedChest,
         "minecraft:dragon_head" | "minecraft:piglin_head" => {
             return Kind::Consumer(Consumer::Head);
         }

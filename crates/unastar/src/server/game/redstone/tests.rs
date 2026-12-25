@@ -605,13 +605,18 @@ fn skip_reason(name: &Value) -> Option<&'static str> {
     let text = name.to_string();
     let has = |part: &str| text.contains(part);
     if has("daylight_detector") {
-        return Some("daylight detectors do not measure daylight yet");
+        return Some("the replay has no sky (BDS: 15 and, inverted, 0 within ten ticks at noon)");
     }
     if has("calibrated_sculk_sensor") || has("\"sculk_sensor\"") {
         return Some("sculk sensors do not react to power or vibrations yet");
     }
     if has("\"composter\"") && has("\"composter_fill_level\":7") {
         return Some("a composter at level 7 turning ready (8) is not modelled");
+    }
+    if has("\"grindstone\"") && has("\"attachment\":\"side\"") && has("\"direction\":1") {
+        return Some(
+            "BDS looks at a grindstone once the whole cell is built, when the dust set beside it holds it",
+        );
     }
     if has("\"cut\",\"bell\"") {
         return Some(

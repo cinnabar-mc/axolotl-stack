@@ -763,10 +763,10 @@ pub(crate) fn commit_block_event(world: &mut World, event: &ServerEvent) {
             face,
             ..
         } => {
-            let upper = if can_interact(world, *entity, *position)
+            let upper = if (can_interact(world, *entity, *position)
+                || extends_scaffold(world, *entity, *clicked, *face, *position))
                 && may(world, *entity, Ability::Build)
                 && adventure::may_use_item_on(world, *entity, *clicked)
-                && zones::may_change(world, *entity, (*position).into())
             {
                 placement_upper(world, *entity, *position, *block_id)
             } else {
@@ -1500,7 +1500,9 @@ fn handle_block_click(
             placement.position.z,
         );
         // BDS places into a clicked air position too.
-        can_interact(world, entity, clicked) && can_interact(world, entity, target)
+        can_interact(world, entity, clicked)
+            && (can_interact(world, entity, target)
+                || extends_scaffold(world, entity, clicked, data.face, target))
     }) else {
         click_corrections(world, entity, clicked_pos, data.face);
         // BDS answers a refused placement with the corrections alone; a click
@@ -1654,7 +1656,42 @@ fn placement_upper(
     if obstructed(world, &boxes) {
         return None;
     }
-    Some(upper)
+    // Both blocks of a bed or door go where the player may build.
+    let second = upper.map(|(at, _)| at);
+    [Some(pos), second]
+        .into_iter()
+        .flatten()
+        .all(|at| zones::may_change(world, entity, at))
+        .then_some(upper)
+}
+
+/// Whether `player` extends the scaffolding it clicked at `clicked` as far as
+/// `position`, which may be out of its reach: only the click has to be in it, as
+/// in Java Edition (BDS is not measured).
+fn extends_scaffold(
+    world: &World,
+    player: Entity,
+    clicked: (i32, i32, i32),
+    face: u8,
+    position: (i32, i32, i32),
+) -> bool {
+    let holds_scaffolding = held_block(world, player).is_some_and(|(state, ..)| {
+        let registry = world.get_resource::<super::types::BlockRegistryResource>();
+        registry.is_some_and(|registry| registry.0.is(state, BlockId::SCAFFOLDING))
+    });
+    let yaw = world
+        .get::<crate::entity::components::Rotation>(player)
+        .map_or(0.0, |rotation| rotation.yaw);
+    holds_scaffolding
+        && can_interact(world, player, clicked)
+        && named(
+            world,
+            block_at(world, clicked).unwrap_or(*blocks::AIR),
+            "minecraft:scaffolding",
+        )
+        && block_at(world, position).is_some()
+        && super::block_update::scaffold::extended(world, clicked.into(), face, yaw)
+            == Some(position.into())
 }
 
 /// Set a block at world coordinates, broadcast the change to the chunk's

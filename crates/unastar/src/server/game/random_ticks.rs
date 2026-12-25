@@ -97,6 +97,9 @@ pub(crate) trait LitTarget: UpdateTarget {
         false
     }
 
+    /// The block at `pos` became a full one under who stands on it.
+    fn raised(&mut self, _pos: IVec3) {}
+
     /// Put `bees` new bees into the nest just hung at `pos`.
     fn house_bees(&mut self, _pos: IVec3, _bees: usize) {}
 
@@ -407,6 +410,7 @@ fn farmland<T: LitTarget>(world: &mut T, pos: IVec3, state: u32) {
         );
     if !planted && let Some(dirt) = default_state(world, "minecraft:dirt") {
         set(world, pos, dirt);
+        world.raised(pos);
     }
 }
 
@@ -637,6 +641,10 @@ impl LitTarget for Live<'_> {
 
     fn rained_on(&self, pos: IVec3) -> bool {
         crate::world::weather::sky::rains_on(self.0, pos)
+    }
+
+    fn raised(&mut self, pos: IVec3) {
+        super::nature::farmland::lift(self.0, pos);
     }
 
     fn house_bees(&mut self, pos: IVec3, bees: usize) {

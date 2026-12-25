@@ -297,6 +297,9 @@ fn stacked_plants_hold_each_other() {
         let cells = [0, 1, 2, 3].map(|i: i32| root + step * i);
         let column = [plant, plant, plant, last];
         put(&mut field, root - step, soil);
+        if plant == "reeds" {
+            put(&mut field, root - step + IVec3::Z, "water");
+        }
         for (at, block) in cells.into_iter().zip(column) {
             put(&mut field, at, block);
         }
@@ -685,6 +688,7 @@ fn bone_meal_extends_climbing_plants() {
 
     // Sugar cane grows to three at once, then takes no more.
     let mut field = Field::new();
+    put(&mut field, SPOT - IVec3::Y + IVec3::X, "water");
     put(&mut field, SPOT, "reeds");
     let full = |field: &Field| find(field, "reeds").len() == 3;
     assert_eq!(feed_until(&mut field, SPOT, full), Some(1));

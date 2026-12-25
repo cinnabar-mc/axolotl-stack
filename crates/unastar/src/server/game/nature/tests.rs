@@ -7,8 +7,9 @@ use unastar_data::game_rules::GameRuleValue;
 
 use super::dripstone;
 use crate::ecs::events::ServerEvent;
-use crate::entity::components::{EffectType, Effects};
+use crate::entity::components::{EffectType, Effects, GameMode, Position};
 use crate::entity::mob::{SpawnCause, spawn_mob};
+use crate::entity::player_life::environment::PlayerFall;
 use crate::entity::systems::BlockSource;
 use crate::registry::BlockRegistry;
 use crate::registry::block::{LiquidKind, StateValue};
@@ -148,10 +149,83 @@ fn a_falling_cow_tramples_farmland() {
         let above = CELL.as_dvec3() + DVec3::new(0.5, 4.0, 0.5);
         let cow =
             spawn_mob(h.world(), "minecraft:cow", above, 0.0, SpawnCause::Spawned).expect("a cow");
-        ticks(&mut h, 30);
+        for _ in 0..30 {
+            if field(&mut h) < 25 {
+                break;
+            }
+            h.tick();
+        }
         assert_eq!(field(&mut h) < 25, griefing, "mobGriefing {griefing}");
+        // Dirt lifts it by the sixteenth that farmland is lower, and holds it.
+        let top = if griefing { -59.0 } else { -59.0625 };
+        for _ in 0..2 {
+            let feet = h.world().get::<Position>(cow).unwrap().0;
+            assert!((feet.y - top).abs() < 1.0e-6, "at {feet}");
+            h.tick();
+        }
         h.world().despawn(cow);
     }
+}
+
+/// A player lands on farmland after `fallen` blocks; whether it tramples it, and
+/// where the player's feet are then.
+fn land_on_farmland(h: &mut Replay, fallen: f64) -> (bool, f64) {
+    let at = FEET.floor().as_ivec3();
+    write_block(h.world(), at, plain("minecraft:farmland"), false);
+    let player = h.player;
+    let eyes = FEET + DVec3::Y * (15.0 / 16.0 + crate::entity::PLAYER_EYE_HEIGHT);
+    h.world().get_mut::<Position>(player).unwrap().0 = eyes;
+    h.world().get_mut::<PlayerFall>(player).unwrap().landing = Some(fallen);
+    h.drain();
+    ticks(h, 1);
+    let feet = h.world().get::<Position>(player).unwrap().0.y - crate::entity::PLAYER_EYE_HEIGHT;
+    (name(h, at) == "minecraft:dirt", feet)
+}
+
+/// A player that tramples farmland is lifted onto the dirt, and its client told;
+/// a creative one tramples too, one that may not build does not.
+#[test]
+fn a_player_is_lifted_by_the_dirt_it_makes() {
+    use jolyne::valentine::McpePacketData;
+    let mut h = server();
+    let (trampled, feet) = land_on_farmland(&mut h, 2.0);
+    assert!(trampled);
+    assert!((feet + 59.0).abs() < 1.0e-6, "{feet}");
+    let mut moves = h.drain().into_iter().filter_map(|packet| match packet {
+        McpePacketData::MovePlayerPacket(told) => Some(told.position.y),
+        _ => None,
+    });
+    let eyes = -59.0 + crate::entity::PLAYER_EYE_HEIGHT as f32;
+    assert!(moves.any(|y| (y - eyes).abs() < 1.0e-3), "it is told");
+
+    let (trampled, feet) = land_on_farmland(&mut h, 0.4);
+    assert!(!trampled && (feet + 59.0625).abs() < 1.0e-6, "{feet}");
+
+    let player = h.player;
+    *h.world().get_mut::<GameMode>(player).unwrap() = GameMode::Creative;
+    assert!(land_on_farmland(&mut h, 2.0).0, "in creative");
+    *h.world().get_mut::<GameMode>(player).unwrap() = GameMode::Survival;
+    set_access(h.world(), player, Access::custom(0));
+    assert!(
+        !land_on_farmland(&mut h, 2.0).0,
+        "without the right to build"
+    );
+}
+
+/// Sugar cane goes once the last water beside its ground is gone, at the next
+/// change beside it.
+#[test]
+fn sugar_cane_needs_its_water() {
+    let mut h = server();
+    let ground = CELL - IVec3::Y;
+    write_block(h.world(), ground, plain("minecraft:sand"), false);
+    write_block(h.world(), ground + IVec3::X, *WATER, false);
+    write_block(h.world(), CELL, plain("minecraft:reeds"), false);
+    set_block(h.world(), CELL + IVec3::Z, *STONE, false);
+    assert_eq!(name(&mut h, CELL), "minecraft:reeds");
+    write_block(h.world(), ground + IVec3::X, *STONE, false);
+    set_block(h.world(), CELL + IVec3::Z, *AIR, false);
+    assert_eq!(name(&mut h, CELL), "minecraft:air");
 }
 
 /// An eyeblossom opens at night at a random tick, the one beside it follows, and
@@ -335,6 +409,74 @@ fn deny_and_allow_blocks_rule_the_column_above_them() {
     let allow = plain("minecraft:allow");
     write_block(h.world(), ground + IVec3::Y, allow, false);
     assert!(breaks(&mut h));
+}
+
+/// Place `item` from the hand by an approved placement of `state` at `at`,
+/// clicked on the top of `clicked`; whether anything was placed.
+fn places(h: &mut Replay, item: &str, state: u32, clicked: IVec3, at: IVec3) -> bool {
+    h.put(0, crate::item::test_support::stack(item, 1));
+    h.select(0);
+    let placed = ServerEvent::BlockPlace {
+        entity: h.player,
+        player_id: String::new(),
+        position: at.into(),
+        block_id: state,
+        clicked: clicked.into(),
+        face: 1,
+    };
+    commit_block_event(h.world(), &placed);
+    h.world().block_at(at) == Some(state)
+}
+
+/// The head of a bed does not go over a deny block either.
+#[test]
+fn a_bed_does_not_reach_into_a_denied_column() {
+    use jolyne::valentine::types::EnumsPlayerPermissionLevel;
+    let mut h = server();
+    let player = h.player;
+    let member = Access {
+        level: EnumsPlayerPermissionLevel::Member,
+        abilities: MEMBER_ABILITIES,
+    };
+    set_access(h.world(), player, member);
+    // `direction` 3: the head lies to the east of the foot.
+    let bed = state("minecraft:bed", &json!({"direction": 3}));
+    let foot = IVec3::new(2, -60, 0);
+    let under_head = foot + IVec3::X - IVec3::Y;
+    write_block(h.world(), under_head, plain("minecraft:deny"), false);
+    assert!(!places(&mut h, "minecraft:bed", bed, foot - IVec3::Y, foot));
+    write_block(h.world(), under_head, *STONE, false);
+    assert!(places(&mut h, "minecraft:bed", bed, foot - IVec3::Y, foot));
+}
+
+/// A tall scaffold is made taller from its foot, however far its top is; other
+/// blocks out of reach are refused.
+#[test]
+fn scaffolding_grows_past_the_reach_of_its_builder() {
+    let mut h = server();
+    let foot = IVec3::new(2, -60, 0);
+    let scaffolding = plain("minecraft:scaffolding");
+    for up in 0..12 {
+        write_block(h.world(), foot + IVec3::Y * up, scaffolding, false);
+    }
+    let item = "minecraft:scaffolding";
+    let top = foot + IVec3::Y * 12;
+    let commit = |h: &mut Replay, face: u8, at: IVec3| {
+        h.put(0, crate::item::test_support::stack(item, 4));
+        h.select(0);
+        let placed = ServerEvent::BlockPlace {
+            entity: h.player,
+            player_id: String::new(),
+            position: at.into(),
+            block_id: scaffolding,
+            clicked: foot.into(),
+            face,
+        };
+        commit_block_event(h.world(), &placed);
+        name(h, at) == item
+    };
+    assert!(!commit(&mut h, 4, top + IVec3::Y), "not at the end of it");
+    assert!(commit(&mut h, 4, top));
 }
 
 /// A pale moss carpet climbs the walls it is set between, two blocks high.

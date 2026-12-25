@@ -333,11 +333,12 @@ pub fn land_players(
     let table = table.get_or_insert_with(|| LandingTable::new(world.registry()));
     super::actor_data::enter_player_tick(world);
     for (player, feet, from, fallen) in due.drain(..) {
-        if !hurtable(world, player) {
-            continue;
-        }
         // A rider lands on what its mount stands on.
         let feet = crate::entity::riding::falls::landing_feet(world, player).unwrap_or(feet);
+        if !hurtable(world, player) {
+            crate::server::game::nature::farmland::land(world, player, feet, fallen);
+            continue;
+        }
         let distance =
             crate::entity::projectile::wind::fall_after_burst(world, player, feet, fallen);
         let outcome = resolve_landing(world, table, player, feet, distance);
