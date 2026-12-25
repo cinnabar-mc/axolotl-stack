@@ -21,7 +21,7 @@ use crate::entity::mob::components::swim::RandomSwimGoal;
 use crate::entity::mob::components::{
     AvoidMobTypeGoal, DespawnConfig, GuardianAttackGoal, Home, HomeRestriction,
     HomeRestrictionGoal, KnockbackPower, LookAtPlayerGoal, NearestAttackableTargetGoal, Pushable,
-    RandomLookAroundGoal,
+    RandomBreachGoal, RandomLookAroundGoal,
 };
 use crate::entity::mob::events::is_family;
 use crate::entity::mob::state::{AttackTarget, Dead};
@@ -251,6 +251,28 @@ fn guardians_attack_squid_and_axolotls_too() {
             target(&mut a, mob) == Some(prey_mob)
         });
         assert_eq!(aimed, attacked, "{prey}");
+    }
+}
+
+/// The dolphin's `avoid_mob_type`: it flees from both kinds of guardian.
+#[test]
+fn dolphins_keep_away_from_guardians() {
+    for (identifier, flees) in [(GUARDIAN, true), (ELDER, true), (GUARDIAN, false)] {
+        let mut a = quiet_pool(18, GameMode::Creative, ASIDE);
+        let guardian = a.adult(identifier, DVec3::new(4.5, 66.0, 0.5));
+        a.world().entity_mut(guardian).remove::<ai::MobBrain>();
+        let start = DVec3::new(7.5, 66.0, 0.5);
+        let dolphin = a.adult("minecraft:dolphin", start);
+        let mut mob = a.world().entity_mut(dolphin);
+        mob.remove::<(RandomSwimGoal, RandomBreachGoal)>();
+        if !flees {
+            mob.remove::<AvoidMobTypeGoal>();
+        }
+        let away = (0..600).any(|_| {
+            a.ticks(1);
+            a.feet(dolphin).distance(start) > 4.0
+        });
+        assert_eq!(away, flees, "{identifier}");
     }
 }
 

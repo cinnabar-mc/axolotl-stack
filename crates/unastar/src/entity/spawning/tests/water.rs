@@ -269,6 +269,27 @@ fn dolphins_spawn_in_the_ocean_and_not_in_the_cold() {
     assert!(cold.is_empty());
 }
 
+/// The guardian's rule asks for water and nothing else: it names neither the
+/// surface nor the underground, so the spawn cycle, which always spawns in one
+/// of the two, never draws it. BDS spawns guardians in ocean monuments only.
+#[test]
+fn no_guardian_spawns_outside_a_monument() {
+    let (mut server, mut rx) = sea("minecraft:deep_ocean", 6, 20, 24);
+    let world = server.ecs.world_mut();
+    *world.resource_mut::<Difficulty>() = Difficulty::Normal;
+    let rules = world.resource::<NaturalSpawnRules>();
+    let own: Vec<_> = rules
+        .entries
+        .iter()
+        .filter(|entry| &*entry.identifier == "minecraft:guardian")
+        .collect();
+    assert_eq!(own.len(), 1);
+    assert!(own[0].underwater && !own[0].surface && !own[0].underground);
+    assert_eq!(own[0].blocked, None, "it can spawn");
+    let found = herds_of(&mut server, &mut rx, "minecraft:guardian", 1, 2_000);
+    assert!(found.is_empty());
+}
+
 /// Axolotls spawn underground in the water of a lush cave, over clay. The
 /// herd's young are born with a coat, so none of them is blue.
 #[test]
