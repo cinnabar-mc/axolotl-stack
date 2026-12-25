@@ -1,13 +1,14 @@
+use crate::command::exec::{Kicked, kick_player};
 use crate::ecs::events::{ActionQueue, PluginAction};
 use crate::entity::components::{PlayerSession, Position, Rotation, RuntimeEntityId};
 use crate::server::game::types::system_text;
 use bevy_ecs::prelude::*;
 use glam::DVec3;
 use jolyne::valentine::{
-    ActorRuntimeId, DisconnectPacket, DisconnectPacketMessages, DisconnectPacketMessagesUnion,
-    EnumsConnectionDisconnectFailReason, EnumsContainerEnumName,
-    EnumsPlayerPositionModeComponentPositionMode, FullContainerName, InventorySlotPacket,
-    McpePacket, MovePlayerPacket, MovePlayerTeleportData, PlayerInputTick, Vec2, Vec3,
+    ActorRuntimeId, DisconnectPacketMessages, EnumsConnectionDisconnectFailReason,
+    EnumsContainerEnumName, EnumsPlayerPositionModeComponentPositionMode, FullContainerName,
+    InventorySlotPacket, McpePacket, MovePlayerPacket, MovePlayerTeleportData, PlayerInputTick,
+    Vec2, Vec3,
 };
 use tracing::{info, warn};
 
@@ -16,6 +17,20 @@ use tracing::{info, warn};
 // previous pre-generated facade.
 const MOVE_PLAYER_TELEPORT_CAUSE_COMMAND: i32 = 3;
 const MOVE_PLAYER_SOURCE_ACTOR_TYPE_PLAYER: i32 = 63;
+
+/// Queues what a plugin call asked for, for [`process_plugin_actions`]. A
+/// player it kicks is [`Kicked`] at once: the next tick runs players'
+/// commands before it gets to these actions, the `Disconnect` among them.
+pub(crate) fn queue_actions(world: &mut World, actions: Vec<PluginAction>) {
+    for action in actions {
+        if let PluginAction::Kick { entity, .. } = &action
+            && let Ok(mut player) = world.get_entity_mut(*entity)
+        {
+            player.insert(Kicked);
+        }
+        world.resource_mut::<ActionQueue>().push(action);
+    }
+}
 
 /// System to handle actions requested by plugins via API.
 ///
@@ -174,23 +189,18 @@ pub fn process_plugin_actions(
                 }
             }
             PluginAction::Kick { entity, reason } => {
-                if let Ok((_, _, _, session, _)) = players.get(entity) {
-                    let wire_reason: jolyne::valentine::bedrock::codec::BedrockString =
-                        reason.as_str().into();
-                    let packet = DisconnectPacket {
-                        reason: EnumsConnectionDisconnectFailReason::Disconnected,
-                        messages: DisconnectPacketMessagesUnion::DisconnectPacketMessages(
-                            DisconnectPacketMessages {
-                                message: wire_reason.clone(),
-                                filtered_message: wire_reason,
-                            },
-                        ),
+                commands.queue(move |world: &mut World| {
+                    let messages = DisconnectPacketMessages {
+                        message: reason.as_str().into(),
+                        filtered_message: reason.as_str().into(),
                     };
-                    let _ = session.send(McpePacket::from(packet));
-                    info!(entity=?entity, reason=%reason, "Plugin kicked player");
-                } else {
-                    warn!(entity=?entity, reason=%reason, "Plugin kick target not found");
-                }
+                    let reason_code = EnumsConnectionDisconnectFailReason::Disconnected;
+                    if kick_player(world, entity, reason_code, messages) {
+                        info!(entity=?entity, reason=%reason, "Plugin kicked player");
+                    } else {
+                        warn!(entity=?entity, reason=%reason, "Plugin kick target not found");
+                    }
+                });
             }
             PluginAction::SetBlock { position, block_id } => {
                 // Through the write every other change goes through, so that

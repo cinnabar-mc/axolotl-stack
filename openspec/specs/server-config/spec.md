@@ -28,7 +28,7 @@ The generated file, the crate sample `crates/unastar/unastar.toml`, the workspac
 Evidence: crates/unastar/src/config/tests.rs (`generated_and_shipped_configs_load_with_the_same_safe_defaults`, runs with `java-worldgen`; `root_sample_is_a_copy_of_the_embedded_template`), unastar.toml, crates/unastar/unastar.toml
 
 ### Requirement: Unknown keys are rejected at every level
-Parsing SHALL reject any key not defined by the schema, in the root and in `[server]`, `[world]`, `[world.bounds]` (for each `mode`), `[world.generator]` (for each `kind`), `[players]`, `[[spawn_rules]]` and spawn `location`, with `ConfigError::Parse`. Unit variants (`mode = "infinite"`, `kind = "super_flat"`) MUST also reject stray options. The unsupported `[world.storage]` table MUST fail to parse.
+Parsing SHALL reject any key not defined by the schema, in the root and in `[server]`, `[world]`, `[world.bounds]` (for each `mode`), `[world.generator]` (for each `kind`), `[gameplay]`, `[autosave]`, `[players]`, `[[spawn_rules]]` and spawn `location`, with `ConfigError::Parse`. Unit variants (`mode = "infinite"`, `kind = "super_flat"`) MUST also reject stray options. The unsupported `[world.storage]` table MUST fail to parse.
 
 #### Scenario: Typos and stray options
 - **WHEN** a config contains `[server] online_mod = false`, `[world.bounds] mode = 'infinite'` with `radius_chunks = 2`, `[world.generator] kind = 'super_flat'` with `seed = 42`, or `[world.storage] data_dir = 'custom-worlds'`
@@ -119,13 +119,17 @@ Evidence: crates/unastar/src/world/mod.rs (`WorldBounds::contains`, `contains_bl
 Evidence: crates/unastar/src/config/mod.rs (`PlayerStorageConfig`, `UnastarConfig::server_config`), crates/unastar/src/world/mod.rs (`WorldConfig::default`), crates/unastar/src/config/tests.rs (`storage_settings_reach_runtime_configuration`)
 
 ### Requirement: Values the file does not expose use fixed defaults
-`UnastarConfig::server_config` SHALL take `simulation_distance` (6 chunks) and `chunk_unload_ticks` (100 ticks) from `ServerConfig::default()`; the file MUST NOT be able to set them. `server.operators` (default empty) MUST be the starting operator list, matched by display name or XUID as specified in `server-authority`; `/op` and `/deop` change only the running server and are not written back to the file.
+`UnastarConfig::server_config` SHALL take `simulation_distance` (6 chunks) and `chunk_unload_ticks` (100 ticks) from `ServerConfig::default()`; the file MUST NOT be able to set them. `server.operators` (default empty) MUST be the starting operator list, matched by proven XUID as specified in `server-authority`, and an entry that is not all digits MUST fail validation; `/op` and `/deop` are not written back to the file.
 
 #### Scenario: Operators from the file
-- **WHEN** `operators = ["MobBot", "2535400000000042"]`
-- **THEN** players named `mobbot` or with that XUID are operators when they join
+- **WHEN** `operators = ["2535400000000042"]`
+- **THEN** a player whose login proved that XUID is an operator when it joins
 
-Evidence: crates/unastar/src/config/mod.rs (`UnastarConfig::server_config`), crates/unastar/src/server/config.rs (`ServerConfig::default`), crates/unastar/src/command/exec/op.rs, crates/unastar/src/server/game/mod.rs (test `configured_operators_are_granted_on_join_by_name_or_xuid`)
+#### Scenario: A name among the operators
+- **WHEN** `operators = ["MobBot"]`
+- **THEN** loading the config fails with an error that names `MobBot` and the console's `op` command
+
+Evidence: crates/unastar/src/config/mod.rs (`UnastarConfig::server_config`, `UnastarConfig::validate`), crates/unastar/src/config/tests.rs (`operators_that_are_not_xuids_are_refused`), crates/unastar/src/server/config.rs (`ServerConfig::default`), crates/unastar/src/command/exec/op.rs, crates/unastar/src/server/game/mod.rs (test `configured_operators_are_granted_on_join_by_proven_xuid`)
 
 ### Requirement: Spawn rules are evaluated in order
 `resolve_spawn_location` SHALL walk `[[spawn_rules]]` top to bottom. A `previous_position` rule MUST use the saved record, then the last-position file, only when its dimension is the world's. A rule with `always_at_location` and a `location` MUST return that location. With no answer, the first rule `location` MUST be used, else the generator's spawn search inside `world.bounds` (pool generators) or the template spawn. Startup MUST fail if the resolved world spawn is outside `world.bounds`.
@@ -139,3 +143,16 @@ Evidence: crates/unastar/src/config/mod.rs (`UnastarConfig::server_config`), cra
 - **THEN** `UnastarServer::run` returns an error saying the world spawn is outside `world.bounds`
 
 Evidence: crates/unastar/src/server/connect.rs (`resolve_spawn_location`, tests `spawn_rules_are_evaluated_top_to_bottom`, `without_an_answering_rule_the_first_location_then_the_template_is_used`, `the_generated_spawn_is_inside_the_world_bounds` with `java-worldgen`), crates/unastar/src/server/runtime.rs (`run`), crates/unastar/src/world/generator/spawn.rs (test `the_spawn_search_stays_inside_the_world_bounds`), crates/unastar/src/config/mod.rs (`SpawnRule`, `SpawnLocation`, `PlayerDataStore`), crates/unastar/tests/spawn_bounds.rs (`startup_fails_when_the_world_spawn_is_outside_the_bounds`), crates/unastar/tests/persistence.rs (`disconnect_reconnect_restores_inventory_and_player_state`)
+
+### Requirement: Autosave settings
+`autosave.interval_seconds` (default 60; 0 turns the periodic save off) and `autosave.saves_per_tick` (default 4) SHALL reach the autosave unchanged. Validation MUST refuse `saves_per_tick = 0` with `ConfigError::Validation` naming the key. What they do is specified in `world-storage`; both values are unastar's, not BDS's.
+
+#### Scenario: Budget of nothing
+- **WHEN** `[autosave] saves_per_tick = 0` is loaded
+- **THEN** loading returns `ConfigError::Validation` naming `autosave.saves_per_tick`
+
+#### Scenario: Periodic save off
+- **WHEN** `[autosave] interval_seconds = 0` is loaded
+- **THEN** no pass starts by itself; `/save hold` and `/save resume` still run theirs
+
+Evidence: crates/unastar/src/config/mod.rs (`AutosaveConfig`, `UnastarConfig::validate`), crates/unastar/src/server/autosave.rs (`Autosave::new`), crates/unastar/src/config/tests.rs (`autosave_settings_load_and_need_a_budget`), crates/unastar/src/server/autosave/tests.rs (`without_an_interval_only_a_hold_and_a_resume_save`)

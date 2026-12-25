@@ -14,6 +14,7 @@ use bytes::Bytes;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 
 use crate::protocol::{reliability::Reliability, state::RakPriority};
+use crate::session::held;
 
 mod handshake;
 pub mod listener;
@@ -75,7 +76,8 @@ pub(crate) fn client_bind_addr(server: SocketAddr, configured: Option<SocketAddr
 
 /// Link state shared between a muxer (writer) and its `RaknetStream` and
 /// [`LinkMonitor`]s (readers): the RTT estimate and the reliable bytes queued
-/// towards the peer.
+/// towards the peer. The other way round, the stream reports what the
+/// application has read of the messages a listener delivered.
 #[derive(Clone, Debug)]
 pub(crate) struct LinkCell(std::sync::Arc<LinkState>);
 
@@ -84,6 +86,8 @@ struct LinkState {
     /// Microseconds; `u64::MAX` means no sample yet.
     rtt_micros: std::sync::atomic::AtomicU64,
     queued_bytes: std::sync::atomic::AtomicUsize,
+    /// Listener sessions: bytes of delivered messages the stream has not read.
+    unread_bytes: std::sync::atomic::AtomicUsize,
 }
 
 impl LinkCell {
@@ -91,7 +95,35 @@ impl LinkCell {
         Self(std::sync::Arc::new(LinkState {
             rtt_micros: std::sync::atomic::AtomicU64::new(u64::MAX),
             queued_bytes: std::sync::atomic::AtomicUsize::new(0),
+            unread_bytes: std::sync::atomic::AtomicUsize::new(0),
         }))
+    }
+
+    /// Counts a message about to be delivered to the stream.
+    pub(crate) fn delivered(&self, message: &ReceivedMessage) {
+        self.0
+            .unread_bytes
+            .fetch_add(message.held_bytes(), std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// Counts a message the stream has read. A client's muxer does not count
+    /// deliveries, so its total stays zero.
+    pub(crate) fn read(&self, message: &ReceivedMessage) {
+        use std::sync::atomic::Ordering::Relaxed;
+        let bytes = message.held_bytes();
+        let _ = self
+            .0
+            .unread_bytes
+            .fetch_update(Relaxed, Relaxed, |unread| {
+                Some(unread.saturating_sub(bytes))
+            });
+    }
+
+    /// Bytes of delivered messages the stream has not read.
+    pub(crate) fn unread_bytes(&self) -> usize {
+        self.0
+            .unread_bytes
+            .load(std::sync::atomic::Ordering::Relaxed)
     }
 
     /// Publishes the session's current RTT and queued reliable bytes.
@@ -294,6 +326,17 @@ pub struct ReceivedMessage {
     pub payload: Bytes,
     pub reliability: Reliability,
     pub channel: u8,
+}
+
+impl ReceivedMessage {
+    /// The most memory the message holds while it waits to be read: its
+    /// payload with the ID byte before it, the shared count of a sliced
+    /// payload, and its place in the queue.
+    pub(crate) fn held_bytes(&self) -> usize {
+        const SHARED: usize = 3 * std::mem::size_of::<usize>();
+        const PLACE: usize = std::mem::size_of::<Result<ReceivedMessage, crate::RaknetError>>() + 8;
+        self.payload.len() + 1 + SHARED + PLACE + 2 * held::ALLOCATION
+    }
 }
 
 /// Message sent from a connection handle to the transport muxer,

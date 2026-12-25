@@ -11,7 +11,8 @@ bitflags! {
     /// Using bitflags instead of marker components avoids archetype thrashing.
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
     pub struct ChunkFlags: u8 {
-        /// Chunk is within simulation distance of at least one player.
+        /// Chunk is within simulation distance of at least one player, or in
+        /// a ticking area.
         /// Receives random ticks and entity updates.
         const TICKING = 1 << 0;
 
@@ -25,8 +26,15 @@ bitflags! {
 
         /// Freshly generated and not yet populated with mobs: natural
         /// spawning runs its world-generation pass the first tick the chunk
-        /// is ticking, then clears the flag (`entity::spawning`).
+        /// is ticking (in a ticking area, once a player is near enough for
+        /// a mob to spawn), then clears the flag (`entity::spawning`).
         const NEEDS_POPULATION = 1 << 3;
+
+        /// The generator made the chunk and nothing changed or saved it
+        /// since. It is dirty, but losing it loses no work: the generator
+        /// makes the same terrain again. Only the world-generation spawn
+        /// pass (`NEEDS_POPULATION`) then runs again as well.
+        const UNTOUCHED = 1 << 4;
     }
 }
 
@@ -51,12 +59,24 @@ impl ChunkStateFlags {
         self.flags.contains(ChunkFlags::DIRTY)
     }
 
+    /// The chunk changed: the next save has to write it.
     pub fn mark_dirty(&mut self) {
         self.flags.insert(ChunkFlags::DIRTY);
+        self.flags.remove(ChunkFlags::UNTOUCHED);
+    }
+
+    /// The chunk is as the generator made it and not saved.
+    pub fn mark_untouched(&mut self) {
+        self.flags.insert(ChunkFlags::DIRTY | ChunkFlags::UNTOUCHED);
+    }
+
+    /// See [`ChunkFlags::UNTOUCHED`].
+    pub fn is_untouched(&self) -> bool {
+        self.flags.contains(ChunkFlags::UNTOUCHED)
     }
 
     pub fn clear_dirty(&mut self) {
-        self.flags.remove(ChunkFlags::DIRTY);
+        self.flags.remove(ChunkFlags::DIRTY | ChunkFlags::UNTOUCHED);
     }
 
     pub fn needs_rebroadcast(&self) -> bool {
@@ -228,6 +248,17 @@ impl ChunkPendingUnload {
     }
 }
 
+/// A copy of this chunk, or of this mob with the chunk it was in, is being
+/// written to storage while the original stays in the world
+/// (`server::autosave`). Until that write ends the chunk neither unloads nor
+/// is written again, and nor does the chunk the mob is in now: so two writes
+/// of one record never race, an older copy never lands last, and a failed
+/// write still finds the chunk to mark unsaved. Transient, so sparse-set
+/// storage.
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
+#[component(storage = "SparseSet")]
+pub struct SaveInFlight;
+
 /// Component tracking player sessions viewing this chunk.
 ///
 /// A viewer is any player whose view radius includes this chunk.
@@ -277,7 +308,7 @@ impl ChunkViewers {
 }
 
 /// Actors read from storage with this chunk, waiting to be restored into the
-/// world by `entity::mob::persistence::restore_chunk_actors`. Transient, so
+/// world by `entity::mob::persistence::restore_actors_of_chunk`. Transient, so
 /// sparse-set storage.
 #[derive(Component, Debug, Default)]
 #[component(storage = "SparseSet")]
@@ -302,11 +333,11 @@ impl ChunkActorStore {
 
 /// Helper struct to create ChunkStateFlags with the appropriate initial state.
 impl ChunkStateFlags {
-    /// Create state flags for a newly generated chunk (dirty, awaiting mob
-    /// population, not ticking).
+    /// Create state flags for a newly generated chunk (dirty but untouched,
+    /// awaiting mob population, not ticking).
     pub fn new_generated() -> Self {
         let mut flags = Self::default();
-        flags.mark_dirty();
+        flags.mark_untouched();
         flags.flags.insert(ChunkFlags::NEEDS_POPULATION);
         flags
     }
