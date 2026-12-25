@@ -2338,6 +2338,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - adventure players count towards the sleepers needed, spectators do not: `player.sleeping`
 - after a restart a clock of observers and a ring of repeaters run on; in which ticks was not compared: `world.redstone`
 - after a snowfall snow in the cold thins to the least its biome has in the packs, one layer at least, by a layer at every look at its column: `world.weather`
+- air as the first of the layers in level.dat raises the others, in BDS too: so an old flat world of ours, with its bedrock at y 0, says where it lies: `world.flat_world`
 - allow-player-joining=false: a joining client is refused as one the allowlist does not list: `platform.server_config`
 - an adventure player breaks and uses items only on the blocks its item names, and uses doors, containers and beds like anyone (Minecraft Wiki): `player.game_modes`
 - an animated load goes from the bottom up, evenly over its time; what holds something and the actors come with its last step, and one that is not done ends with the server: `world.structure_blocks`
@@ -2548,6 +2549,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - which way the placement traits turn a block: `platform.addons`
 - while it rains monsters and adjust_for_weather entries judge the light under a sky darkened by 10 (26.30 game build, not re-checked on 1.26.51): `mobs.natural_spawning`
 - who becomes a spectator loses the window of the block it had open, its break and the item it was using; a spectator still moves the items of its own inventory: `player.game_modes`
+- who joins a flat world for the first time after somebody set its spawn is put around it, as elsewhere: `world.flat_world`
 - who seats itself is heard getting on, who a command or a loaded record seats is not; a teleport is heard where it began, of endermen and chorus fruit only; a bell is heard as a changed block (Java Edition): `mobs.game_events`
 - whoever carries a map that shows players is marked on it, in a hand or not: `player.maps`
 - wind burst throws the attacker up at 1.2, 1.75 and 2.2 blocks a tick (Minecraft Wiki): `crafting.enchantments`

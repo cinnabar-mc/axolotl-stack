@@ -1042,30 +1042,42 @@ fn a_flat_world_has_the_layers_of_bds_at_the_height_of_bds() {
     use crate::world::{ChunkPos, WorldGenerator};
 
     let dat = LevelDat::read(&hex(bds()["saved"]["level.dat"].as_str().unwrap())).unwrap();
-    let Some(crate::storage::level::nbt::Tag::String(text)) = dat.root.get("FlatWorldLayers")
-    else {
-        panic!("no layers");
-    };
-    let layers: serde_json::Value = serde_json::from_str(text).unwrap();
+    let layers = dat.flat_layers().expect("the layers of a flat world");
     let chunk = WorldGenerator::SuperFlat
         .build()
         .generate_proto(ChunkPos::new(3, -5))
         .chunk;
     let mut y = Chunk::STORAGE.start as i16;
-    for layer in layers["block_layers"].as_array().unwrap() {
-        let block = match layer["block_name"].as_str().unwrap() {
+    for (name, count) in layers {
+        let block = match name.as_str() {
             "minecraft:bedrock" => *blocks::BEDROCK,
             "minecraft:dirt" => *blocks::DIRT,
             "minecraft:grass_block" => *blocks::GRASS_BLOCK,
             other => panic!("{other}"),
         };
-        for _ in 0..layer["count"].as_u64().unwrap() {
+        for _ in 0..count {
             assert_eq!(chunk.get_block(7, y, 9), block, "y {y}");
             y += 1;
         }
     }
     assert!((y..320).all(|y| chunk.get_block(7, y, 9) == *blocks::AIR));
-    assert_eq!(layers["biome_id"], DEFAULT_BIOME_ID);
+    let recorded: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../unastar-data/data/measured/flat_world.json"
+    ))
+    .unwrap();
+    assert_eq!(recorded["biome ids"], serde_json::json!([DEFAULT_BIOME_ID]));
+    let registry = crate::registry::BlockRegistry::vanilla();
+    let blocks_of_bds = recorded["layers"].as_object().unwrap();
+    assert_eq!(blocks_of_bds.len(), 4);
+    for (y, block) in blocks_of_bds {
+        let (name, _) = block.as_object().unwrap().iter().next().unwrap();
+        let state = registry.default_state_id_by_name(&format!("minecraft:{name}"));
+        assert_eq!(
+            Some(chunk.get_block(7, y.parse().unwrap(), 9)),
+            state,
+            "y {y}"
+        );
+    }
     assert_eq!(chunk.biome_at(7, y, 9), Some(DEFAULT_BIOME_ID));
     assert_eq!(WorldGenerator::SuperFlat.flat_surface(), Some(i32::from(y)));
 
