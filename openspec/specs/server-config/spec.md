@@ -129,6 +129,18 @@ Each key of a `server.properties` in the working directory that has a meaning he
 - **WHEN** there is no `unastar.toml` and `server.properties` has `max-players=50`
 - **THEN** the new `unastar.toml` has `max_players` as a comment and the limit is 50
 
+#### Scenario: Only the port
+- **WHEN** `unastar.toml` sets no `bind_address` and `server.properties` has `server-port=19140`
+- **THEN** the server listens on `127.0.0.1:19140`, and on no other address of the machine
+
+#### Scenario: Sign-in off
+- **WHEN** `server.properties` turns `online-mode` off, or `unastar.toml` does
+- **THEN** every start warns that anybody can join under any name, and names that file
+
+#### Scenario: A guard is overruled
+- **WHEN** `unastar.toml` overrules `online-mode`, `allow-list` or `default-player-permission-level`
+- **THEN** the log has a warning; other overruled keys and every value taken are told as information
+
 #### Scenario: Everybody an operator
 - **WHEN** `server.properties` has `default-player-permission-level=operator`
 - **THEN** newcomers are members and the log says so

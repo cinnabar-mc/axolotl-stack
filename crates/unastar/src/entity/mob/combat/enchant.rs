@@ -184,7 +184,10 @@ impl Strike {
         let smash = held
             .filter(|held| held.item_id() == MACE_ITEM && !swing.on_ground)
             .and_then(|held| melee::smash_damage(fall, weapon_level(held, Enchantment::Density)));
-        let base = unastar_data::melee::attack_damage(held.map(ItemStack::item_id));
+        let base = held.map_or_else(
+            || unastar_data::melee::attack_damage(None),
+            ItemStack::attack_damage,
+        );
         let damage = melee::melee_damage(base, sharpness) + typed + smash.unwrap_or(0.0);
         let damage = effects::strengthened(world, attacker, damage);
         let critical = pvp::critical(world, attacker, swing);

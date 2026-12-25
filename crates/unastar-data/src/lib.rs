@@ -10,6 +10,7 @@ pub mod actor_definitions;
 pub mod actor_identifiers;
 pub mod actor_picks;
 pub mod actor_wire;
+pub mod added;
 pub mod armour;
 pub mod armour_causes;
 pub mod bds_packets;

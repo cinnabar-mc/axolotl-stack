@@ -114,7 +114,7 @@ pub(crate) use inventory::{
     send_window,
 };
 pub(crate) use items::{PICKUP_REACH, item_descriptor, player_box};
-pub(crate) use items::{send_slot, world_stack};
+pub(crate) use items::{saved_stack, send_slot, world_stack};
 pub(crate) use join::{resend_inventory_contents, send_inventory_contents};
 use jolyne::WorldTemplate;
 use jolyne::valentine::EnumsGameType;
@@ -427,19 +427,12 @@ fn restore_items(
         crate::entity::components::ENDER_CHEST_SIZE,
         crate::item::ItemStack::empty,
     );
-    for (slot, item) in armour_items.iter().enumerate().skip(1) {
-        if item.count > 1 || !crate::item::equipment::accepts_armour(item, slot) {
-            return Err(crate::storage::StorageError::Deserialization(format!(
-                "invalid saved armour item {} in slot {slot}",
-                item.item_id()
-            )));
-        }
-    }
 
     let mut main = MainInventory(Inventory::from_slots(main));
     let mut armour = ArmourInventory::default();
-    // BDS admin commands can seed arbitrary head contents. Chest/legs/feet
-    // were checked above; the trusted restore path does not discard head items.
+    // Only armour goes on by a client's hand, but commands put anything on a
+    // head, and a pack can turn what somebody wears into something else. What
+    // was saved in a slot stays there until it is taken out.
     for (slot, item) in armour_items.into_iter().enumerate() {
         armour
             .inventory_mut()
@@ -491,7 +484,15 @@ impl GameServer {
     /// A server whose data are the vanilla ones with `addons` laid over them.
     pub fn with_addons(config: ServerConfig, mut addons: Addons) -> Self {
         let tables = addons.tables();
-        let items = Arc::new(addons.items(check_station_rules));
+        let blocks = addons.blocks(config.block_network_ids, tables);
+        let mut items = addons.items(check_station_rules);
+        let new_blocks: Vec<String> = blocks
+            .iter()
+            .filter(|block| unastar_data::blocks::get(&block.string_id).is_none())
+            .map(|block| block.string_id.clone())
+            .collect();
+        items.set_added_blocks(blocks.added_network_numbers().collect());
+        let items = Arc::new(items);
         let (definitions, actor_properties, mobs) = addons.mobs(&items, tables);
         let mut entities = EntityRegistry::new();
         entities.load_vanilla(&definitions);
@@ -502,11 +503,10 @@ impl GameServer {
             .filter(|name| unastar_data::items::get(name).is_none())
             .map(str::to_owned)
             .collect();
-        let command_names = crate::command::CommandRegistry::with_names(&new_items, &new_entities);
+        let command_names =
+            crate::command::CommandRegistry::with_names(&new_items, &new_entities, &new_blocks);
         let mut biomes = BiomeRegistry::new();
         biomes.load_vanilla();
-        let mut blocks = BlockRegistry::new();
-        blocks.load_vanilla();
         let (recipes, crafting_catalog, crafting_executor) =
             addons.recipes(&items, &blocks, |catalog| {
                 crate::crafting::unlocks::compile(catalog, &items)
@@ -547,8 +547,9 @@ impl GameServer {
         world_template.available_entities =
             Arc::new(entities.to_available_entity_identifiers_packet());
         let block_ids = config.block_network_ids;
-        world_template.creative_content =
-            Arc::new(Self::build_creative_content(&items, &blocks, block_ids));
+        let mut creative = Self::build_creative_content(&items, &blocks, block_ids);
+        addons.show(&mut creative, &items, &blocks, block_ids);
+        world_template.creative_content = Arc::new(creative);
         world_template.start_game_template.block_properties = blocks.to_block_properties();
         world_template
             .start_game_template
@@ -626,7 +627,11 @@ impl GameServer {
         ecs.world_mut().insert_resource(dimension::Home);
         ecs.world_mut()
             .insert_resource(ParkedWorlds::new(runs, Self::build_world));
-        let chunks = ChunkManager::new(config.world);
+        let mut chunks = ChunkManager::new(config.world);
+        let blocks = &ecs.world().resource::<types::BlockRegistryResource>().0;
+        if blocks.has_added() {
+            chunks.set_added_blocks(Arc::clone(blocks));
+        }
         Self::install_dimension(&mut ecs, home, rules, chunks, &config);
 
         info!("Registries loaded");
@@ -3605,7 +3610,7 @@ mod saved_inventory_validation_tests {
     use crate::storage::{StorageError, StoredItemStack};
 
     #[test]
-    fn unknown_late_saved_slot_cannot_publish_a_reset_or_partial_player() {
+    fn a_broken_late_saved_slot_cannot_publish_a_reset_or_partial_player() {
         let mut server = GameServer::with_config(ServerConfig {
             world: crate::world::WorldConfig::void_spawn_platform(1),
             ..ServerConfig::default()
@@ -3619,8 +3624,9 @@ mod saved_inventory_validation_tests {
                 ..Default::default()
             }],
             cursor: StoredItemStack {
-                item_id: "removed_addon:irreplaceable_item".into(),
+                item_id: "minecraft:diamond_sword".into(),
                 count: 1,
+                damage: -1,
                 ..Default::default()
             },
             ..Default::default()
@@ -3665,6 +3671,77 @@ mod saved_inventory_validation_tests {
                 .any(|event| matches!(event, crate::ecs::events::ServerEvent::PlayerJoin { .. })),
             "a refused join never reaches plugins"
         );
+    }
+
+    /// Packs that changed since a player left cost it nothing: an item of one
+    /// that is gone, a stack larger than the item now stacks to and armour that
+    /// no longer is come back in their slots, and are saved as they were.
+    #[test]
+    fn items_of_changed_packs_are_kept() {
+        let item = |item_id: &str, count, damage, nbt: Option<Vec<u8>>| StoredItemStack {
+            item_id: item_id.into(),
+            count,
+            damage,
+            nbt,
+            ..Default::default()
+        };
+        let gone = || item("addon:gone", 40, 3, Some(vec![1, 2, 3]));
+        let pearls = || item("minecraft:ender_pearl", 64, 0, None);
+        let uuid = uuid::Uuid::from_u128(43).to_string();
+        let mut server = GameServer::with_config(ServerConfig {
+            world: crate::world::WorldConfig::void_spawn_platform(1),
+            ..ServerConfig::default()
+        });
+        let (outbound_tx, _outbound_rx) = tokio::sync::mpsc::channel(1024);
+        let player = server
+            .spawn_player(PlayerSpawnData {
+                session_id: 43,
+                display_name: "kept".into(),
+                xuid: None,
+                uuid: Some(uuid.clone()),
+                runtime_id: 8,
+                position: glam::DVec3::new(0.5, 17.0, 0.5),
+                outbound_tx,
+                saved_data: Some(PlayerData {
+                    uuid,
+                    inventory: vec![gone(), pearls()],
+                    armour: [gone(), pearls(), Default::default(), Default::default()],
+                    offhand: gone(),
+                    cursor: gone(),
+                    ender_chest: vec![pearls(), gone()],
+                    ..Default::default()
+                }),
+                chunk_radius: 0,
+            })
+            .expect("the player joins");
+        let world = server.ecs.world();
+        let held = world.get::<MainInventory>(player).unwrap().0.item(0);
+        let sent = inventory::wire_item(held.unwrap(), types::block_network_ids(world))
+            .expect("clients are shown it");
+        let unknown = world.resource::<types::ItemRegistryResource>().0.clone();
+        let unknown = unknown.get_by_name("minecraft:unknown").unwrap();
+        assert_eq!(
+            (i32::from(sent.id), sent.stacksize),
+            (unknown.network_id(), 40)
+        );
+        // A client cannot turn it into what it is shown as.
+        let ids = types::block_network_ids(world);
+        let items = &world.resource::<types::ItemRegistryResource>().0;
+        assert!(inventory::validated_item(&sent, items, ids).is_none());
+
+        let (_, saved) = player_record(world, player).unwrap();
+        let same = |a: &StoredItemStack, b: &StoredItemStack| {
+            let what = |s: &StoredItemStack| (s.item_id.clone(), s.count, s.damage, s.nbt.clone());
+            assert_eq!(what(a), what(b));
+        };
+        same(&saved.inventory[0], &gone());
+        same(&saved.inventory[1], &pearls());
+        same(&saved.armour[0], &gone());
+        same(&saved.armour[1], &pearls());
+        same(&saved.offhand, &gone());
+        same(&saved.cursor, &gone());
+        same(&saved.ender_chest[0], &pearls());
+        same(&saved.ender_chest[1], &gone());
     }
 
     /// Whether a player follows the world's default game mode survives a

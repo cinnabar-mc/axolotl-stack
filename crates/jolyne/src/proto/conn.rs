@@ -118,7 +118,12 @@ pub struct Connection {
     login_pending: bool,
     /// Reliability of auto-sealed batches (false only inside `send_batch`).
     batch_reliable: bool,
+    /// Reads the bytes the transport has queued towards the peer.
+    transport_queue: Option<TransportQueue>,
 }
+
+/// Bytes a transport has queued towards the peer now.
+type TransportQueue = std::sync::Arc<dyn Fn() -> usize + Send + Sync>;
 
 impl Connection {
     /// Creates a plaintext, uncompressed connection using `framing`.
@@ -145,7 +150,25 @@ impl Connection {
             peer_closed: false,
             login_pending: false,
             batch_reliable: true,
+            transport_queue: None,
         }
+    }
+
+    /// Tells the connection how to read what its transport has queued.
+    #[cfg(any(feature = "server", test))]
+    pub(crate) fn set_transport_queue(
+        &mut self,
+        queued: impl Fn() -> usize + Send + Sync + 'static,
+    ) {
+        self.transport_queue = Some(std::sync::Arc::new(queued));
+    }
+
+    /// The bytes on their way to the peer that it has not confirmed: what waits
+    /// here and what the transport has queued. `None` when the transport does
+    /// not say.
+    pub(crate) fn unconfirmed_bytes(&self) -> Option<usize> {
+        let queued = self.transport_queue.as_ref()?;
+        Some(queued().saturating_add(self.outbound_bytes))
     }
 
     /// Holds inbound batches to [`ConnectionOptions::max_login_decompressed`]

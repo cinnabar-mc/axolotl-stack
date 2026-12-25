@@ -333,6 +333,12 @@ ask = [
 gaps = ["^protocol:(SimpleEvent|UpdateClientOptions|ClientMovementPredictionSync|MapCreateLockedCopy)Packet"]
 
 [[session]]
+id = "K1"
+title = "Packs and server.properties"
+work = 1
+ask = ["^systems:platform\\.(addons|resource_packs) \\|", "^systems:platform\\.server_config \\| .*(level-seed|player-idle-timeout|key that is there twice)"]
+
+[[session]]
 id = "P1"
 title = "Two players: skins, hands, abilities, settings screens, chat"
 work = 3
@@ -367,6 +373,12 @@ ask = [
   "^blocks:minecraft:(mob_spawner|bubble_column|structure_void|stonecutter) \\|", "^blocks:minecraft:\\w*copper_door \\|",
   "^blocks:minecraft:(oak|birch|cherry)_sapling \\| .*bee nest",
 ]
+
+[[session]]
+id = "X1"
+title = "Redstone, and the order of a tick"
+work = 2
+ask = ["^systems:world\\.chunk_ticking \\| with players and ticking areas at once"]
 
 [[session]]
 id = "X2"

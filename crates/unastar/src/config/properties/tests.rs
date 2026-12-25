@@ -60,7 +60,7 @@ fn each_key_sets_ours() {
     assert_eq!(file.compression_threshold, 256);
     assert_eq!(file.compression_algorithm, CompressionAlgorithm::Snappy);
     let server = config.server_config();
-    assert_eq!(server.bind_address, "0.0.0.0:19140");
+    assert_eq!(server.bind_address, "127.0.0.1:19140");
     assert_eq!(server.max_players, 7);
     assert!(server.allow_list && !server.online_mode);
     assert_eq!(
@@ -100,6 +100,54 @@ fn what_unastar_toml_sets_wins() {
     assert!(report(&toml, "max-players=3").overruled.is_empty());
 }
 
+/// `server-port` is a port: it opens the server to no other machine, and says
+/// nothing about an address the owner wrote.
+#[test]
+fn the_port_does_not_change_the_address() {
+    let taken = |toml: &str| {
+        let config = load(&format!("{VOID}{toml}"), "server-port=19140").unwrap();
+        config.server.bind_address
+    };
+    assert_eq!(taken(""), "127.0.0.1:19140");
+    let ours = "[server]\nbind_address = '192.0.2.1:19140'\n";
+    assert_eq!(taken(ours), "192.0.2.1:19140");
+    assert!(report(ours, "server-port=19140").overruled.is_empty());
+    assert_eq!(report(ours, "server-port=1").overruled[0].1, "bind_address");
+}
+
+/// Who gets in is never decided in silence.
+#[test]
+fn what_opens_the_server_is_warned_of() {
+    let files = Files::new("online-mode=false\nallow-list=true\n");
+    let path = files.0.path().join("server.properties");
+    let config = load(VOID, "online-mode=false").unwrap();
+    let warning = config.offline_warning(&path).unwrap();
+    assert!(warning.contains("server.properties") && warning.contains("online_mode"));
+    assert!(load(VOID, "").unwrap().offline_warning(&path).is_none());
+    assert!(report("", "online-mode=false").takes("online-mode"));
+    let ours = "[server]\nonline_mode = false\nallow_list = false\nmax_players = 3\n\
+                default_player_permission_level = 'member'\n";
+    let report = report(
+        ours,
+        "online-mode=true\nallow-list=true\nmax-players=4\n\
+         default-player-permission-level=visitor\ndifficulty=hard\n",
+    );
+    assert!(!report.takes("online-mode"));
+    let lines = report.lines();
+    let alarming = |text: &str| {
+        let mut found = lines.iter().filter(|(_, line)| line.contains(text));
+        found
+            .next()
+            .unwrap_or_else(|| panic!("{text}: {lines:?}"))
+            .0
+    };
+    assert!(alarming("`online-mode` does not count"));
+    assert!(alarming("`allow-list` does not count"));
+    assert!(alarming("`default-player-permission-level` does not count"));
+    assert!(!alarming("`max-players` does not count"));
+    assert!(!alarming("`difficulty` sets `difficulty` to \"hard\""));
+}
+
 /// A new unastar.toml sets every key, and would leave nothing to
 /// `server.properties`.
 #[test]
@@ -122,12 +170,18 @@ fn a_new_unastar_toml_leaves_out_what_the_properties_set() {
         report,
         Report {
             seed: Some(LevelSeed::Given(77)),
+            taken: [
+                ("max-players", "max_players", "50"),
+                ("server-port", "bind_address", "127.0.0.1:19140"),
+            ]
+            .map(|(key, ours, value)| (key.to_owned(), ours.to_owned(), value.to_owned()))
+            .to_vec(),
             ..Report::default()
         }
     );
     let config: UnastarConfig = toml_edit::de::from_document(document).unwrap();
     assert_eq!(config.server.max_players, 50);
-    assert_eq!(config.server.bind_address, "0.0.0.0:19140");
+    assert_eq!(config.server.bind_address, "127.0.0.1:19140");
     // Without the properties again it is a config all the same.
     let alone: UnastarConfig = toml_edit::de::from_str(&new).unwrap();
     assert_eq!(alone.world.generator, WorldGenerator::Java { seed: 12345 });

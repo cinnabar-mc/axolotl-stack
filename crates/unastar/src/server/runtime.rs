@@ -950,10 +950,10 @@ mod tests {
     use crate::storage::{PlayerData, StoredItemStack};
     use jolyne::valentine::{DisconnectPacketMessagesUnion, McpePacketData};
 
-    /// A saved item the registry cannot resolve refuses the join with a `Disconnect`
+    /// A saved item that cannot be one refuses the join with a `Disconnect`
     /// instead of spawning a player with a silently emptied inventory.
     #[test]
-    fn join_with_unresolvable_saved_items_is_rejected() {
+    fn join_with_broken_saved_items_is_rejected() {
         std::thread::Builder::new()
             .stack_size(64 * 1024 * 1024)
             .spawn(|| {
@@ -967,15 +967,16 @@ mod tests {
                     ..Default::default()
                 });
                 let uuid = uuid::Uuid::from_u128(77).to_string();
-                let join = |session_id, item_id: &str| {
+                let join = |session_id, damage: i16| {
                     let (tx, rx) = mpsc::channel(256);
                     let mut saved = PlayerData {
                         uuid: uuid.clone(),
                         ..PlayerData::default()
                     };
                     saved.inventory = vec![StoredItemStack {
-                        item_id: item_id.into(),
+                        item_id: "minecraft:stone".into(),
                         count: 1,
+                        damage,
                         ..StoredItemStack::default()
                     }];
                     let data = PlayerSpawnData {
@@ -992,7 +993,7 @@ mod tests {
                     (data, rx)
                 };
 
-                let (data, mut rx) = join(1, "minecraft:not_a_real_item");
+                let (data, mut rx) = join(1, -1);
                 // The connection task reserved the place before StartGame.
                 let roster = server
                     .ecs
@@ -1024,7 +1025,7 @@ mod tests {
                 };
                 assert_eq!(messages.message, UNRESTORABLE_PLAYER_MESSAGE);
 
-                let (data, _rx) = join(2, "minecraft:stone");
+                let (data, _rx) = join(2, 0);
                 assert!(spawn_or_reject(&mut server, None, data).is_some());
             })
             .unwrap()

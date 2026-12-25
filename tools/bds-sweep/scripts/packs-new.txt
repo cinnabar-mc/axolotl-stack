@@ -1,0 +1,68 @@
+# Session K1, questions 2 and 6: how BDS numbers and announces new items, entities and blocks.
+#   python tools/bds-sweep/player_script.py tools/bds-sweep/scripts/packs-new.txt --label packs-new
+# Read in the join: StartGame.block_properties; ItemRegistry (ids of things:*, component data of all, also of
+# minecraft:apple and minecraft:stick, and which spawn eggs and block items there are); AvailableActorIdentifiers
+# (rid, bid, hasspawnegg of things:zebra, blob, ghost); AvailableCommands (which spellings Item, Block and EntityType
+# list); CreativeContent (group and place of each). Afterwards: AddActor (attributes of an entity without a class),
+# UpdateBlock (network id of each state), the answers on the console, and the content log's complaints.
+property gamemode=creative
+property content-log-console-output-enabled=true
+pack behavior things
+pack resource looks
+launch Maker
+cmd gamerule domobspawning false
+cmd gamerule dodaylightcycle false
+cmd gamerule doweathercycle false
+cmd tp Maker 0.5 -60 0.5
+wait 2
+mark names
+cmd give Maker things:agate
+cmd give Maker agate
+cmd give Maker things:marble
+cmd give Maker marble
+cmd give Maker things:zebra_spawn_egg
+cmd give Maker things:blob_spawn_egg
+cmd give Maker things:ghost_spawn_egg
+cmd give Maker apple 64
+cmd give Maker stick 64
+wait 2
+mark entities
+cmd summon things:zebra 4 -60 0
+wait 1
+cmd summon zebra 4 -60 2
+wait 1
+cmd summon things:blob 4 -60 4
+wait 1
+cmd summon things:ghost 4 -60 6
+wait 3
+cmd testfor @e[type=things:zebra]
+cmd testfor @e[type=cow]
+wait 1
+mark blocks
+cmd setblock 2 -60 0 things:plain
+cmd setblock 2 -60 1 things:marble
+cmd setblock 2 -60 2 things:marble ["things:size"=3,"things:lit"=true,"things:kind"="b"]
+cmd setblock 2 -60 3 things:marble ["things:lit"=true]
+cmd setblock 2 -60 4 marble
+cmd setblock 2 -60 5 things:arrow
+wait 2
+mark placed-by-hand
+cmd clear Maker
+cmd give Maker things:arrow
+wait 1
+order Maker select 0
+order Maker use-on 0 -61 3 1
+wait 1
+cmd tp Maker 0.5 -60 0.5 90 0
+wait 1
+order Maker use-on 0 -61 5 1
+wait 1
+order Maker use-on -3 -61 0 1
+wait 2
+mark broken
+cmd gamemode survival Maker
+cmd setblock 1 -60 0 things:marble
+wait 1
+cmd setblock 1 -60 0 air destroy
+wait 2
+quit Maker

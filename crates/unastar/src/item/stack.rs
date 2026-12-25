@@ -237,10 +237,22 @@ impl ItemStack {
         self.item.as_ref().map_or(0, |item| item.max_stack_size())
     }
 
+    /// What a melee hit with this stack in hand deals, before enchantments.
+    #[inline]
+    pub fn attack_damage(&self) -> f32 {
+        self.item().map_or_else(
+            || unastar_data::melee::attack_damage(None),
+            ItemEntry::attack_damage,
+        )
+    }
+
     /// Grow or shrink the stack by `n` items, clamped to `[0, max_stack_size]`.
+    /// A saved stack that is larger, because a pack lowered what the item stacks
+    /// to, does not grow, and shrinks by `n` alone.
     #[inline]
     pub fn grow(&self, n: i16) -> Self {
-        let new_count = (self.count as i16 + n).clamp(0, self.max_stack_size() as i16) as u8;
+        let most = i16::from(self.max_stack_size().max(self.count));
+        let new_count = i16::from(self.count).saturating_add(n).clamp(0, most) as u8;
         Self {
             count: new_count,
             ..self.clone()
@@ -412,6 +424,16 @@ mod tests {
         let (merged, leftover) = a.merge(&stack("minecraft:diamond", 32)).unwrap();
         assert_eq!((merged.count, leftover.count), (64, 16));
         assert!(a.merge(&stack("minecraft:emerald", 16)).is_none());
+    }
+
+    /// A pack lowered what the item stacks to: using one costs one.
+    #[test]
+    fn a_stack_larger_than_the_item_stacks_to_shrinks_by_what_is_taken() {
+        let pearls = stack("minecraft:ender_pearl", 64);
+        assert_eq!(pearls.grow(-1).count, 63);
+        assert_eq!(pearls.grow(1).count, 64);
+        assert_eq!(stack("minecraft:ender_pearl", 15).grow(5).count, 16);
+        assert!(pearls.grow(-64).is_empty());
     }
 
     /// Stack size comes from item data only: buckets read 64 in the native

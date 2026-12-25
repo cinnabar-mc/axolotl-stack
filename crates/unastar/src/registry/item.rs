@@ -27,7 +27,16 @@ pub struct ItemEntry {
     default_user_data: bytes::Bytes,
     is_air: bool,
     tool_info: ToolInfo,
+    attack_damage: f32,
 }
+
+/// The [`ItemEntry::id`] of an item that is kept without being known
+/// ([`ItemRegistry::saved_type`]); no registered item has it.
+const KEPT: u32 = u32::MAX;
+/// What clients are shown such an item as.
+pub(crate) const SHOWN_AS: &str = "minecraft:unknown";
+/// The most any item stacks to.
+pub(crate) const LARGEST_STACK: u8 = 64;
 
 impl ItemEntry {
     pub fn new(id: u32, data: ItemData, components: ItemComponents) -> Result<Self, RegistryError> {
@@ -53,6 +62,11 @@ impl ItemEntry {
         let default_user_data = crate::item::user_data::network_user_data(&data.identifier, None);
         let is_air = data.identifier == "minecraft:air";
         let tool_info = resolve_tool_info(&data, &components);
+        // The component says how much more than a bare hand the item does.
+        let attack_damage = match components.damage {
+            Some(more) => unastar_data::melee::attack_damage(None) + more as f32,
+            None => unastar_data::melee::attack_damage(Some(&data.identifier)),
+        };
         Ok(Self {
             id,
             data,
@@ -62,6 +76,7 @@ impl ItemEntry {
             default_user_data,
             is_air,
             tool_info,
+            attack_damage,
         })
     }
 
@@ -110,6 +125,18 @@ impl ItemEntry {
     #[inline]
     pub fn tool_info(&self) -> ToolInfo {
         self.tool_info
+    }
+    /// What a melee hit with the item deals: its `minecraft:damage` on top of a
+    /// bare hand's, else what was measured of the vanilla item.
+    #[inline]
+    pub fn attack_damage(&self) -> f32 {
+        self.attack_damage
+    }
+    /// Whether no registered item has this name: it is only kept
+    /// ([`ItemRegistry::saved_type`]).
+    #[inline]
+    pub fn is_only_kept(&self) -> bool {
+        self.id == KEPT
     }
 }
 
@@ -164,6 +191,15 @@ pub struct ItemRegistry {
     inner: Registry<Arc<ItemEntry>>,
     name_map: HashMap<Cow<'static, str>, u32>,
     network_id_map: HashMap<i32, u32>,
+    added_blocks: Arc<AddedBlocks>,
+}
+
+/// The states of the blocks packs bring.
+#[derive(Debug, Default)]
+struct AddedBlocks {
+    by_network_number: HashMap<u32, u32>,
+    /// The state the item of a block describes, by the name of both.
+    by_name: HashMap<&'static str, u32>,
 }
 
 impl ItemRegistry {
@@ -445,6 +481,46 @@ impl ItemRegistry {
             .map(ItemType)
     }
 
+    /// The item a record of `count` names. One that nothing registers, such as
+    /// that of a pack that was taken out, becomes an item that does nothing, is
+    /// shown as `minecraft:unknown` and keeps its name, so that whatever holds
+    /// it holds it still and writes it back. It stacks no higher than it was
+    /// found, because what it stacked to is not known. `None` without a name.
+    pub fn saved_type(&self, name: &str, count: u8) -> Option<ItemType> {
+        if let Some(known) = self.item_type(name) {
+            return Some(known);
+        }
+        if name.is_empty() {
+            return None;
+        }
+        static SHOWN: LazyLock<Option<&'static ItemData>> = LazyLock::new(|| {
+            let mut rows = unastar_data::items::vanilla().iter();
+            rows.find(|row| row.identifier == SHOWN_AS)
+        });
+        let data = ItemData {
+            identifier: name.to_owned(),
+            max_stack_size: count.clamp(1, LARGEST_STACK),
+            tags: Vec::new(),
+            ..(*SHOWN)?.clone()
+        };
+        let entry = ItemEntry::from_data(KEPT, Cow::Owned(data), Arc::default()).ok()?;
+        Some(ItemType(Arc::new(entry)))
+    }
+
+    /// [`Self::stack_with_block`] for a saved stack ([`Self::saved_type`]).
+    pub fn saved_stack(
+        &self,
+        name: &str,
+        count: u8,
+        blocks: &super::BlockRegistry,
+    ) -> Option<crate::item::ItemStack> {
+        let known = self.stack_with_block(name, count, blocks);
+        known.or_else(|| {
+            let item = self.saved_type(name, count)?;
+            Some(crate::item::ItemStack::new(item, count))
+        })
+    }
+
     pub fn item_type_by_id(&self, id: u32) -> Option<ItemType> {
         self.inner.get(id).cloned().map(ItemType)
     }
@@ -483,6 +559,34 @@ impl ItemRegistry {
         self.item_type_by_id(identity.id).map(|item| {
             crate::item::ItemStack::new(item, count).with_damage(identity.data.unwrap_or(0))
         })
+    }
+
+    /// The network numbers of the blocks packs bring, each with its state.
+    pub(crate) fn set_added_blocks(&mut self, by_network_number: HashMap<u32, u32>) {
+        let blocks = by_network_number.values();
+        let blocks = blocks.filter_map(|state| unastar_data::added::of(*state));
+        self.added_blocks = Arc::new(AddedBlocks {
+            by_name: blocks
+                .map(|block| (block.data.identifier, block.data.default_state_id))
+                .collect(),
+            by_network_number,
+        });
+    }
+
+    /// The block state a saved stack of `item` describes. That of a vanilla block
+    /// is saved with it; the blocks of packs are numbered anew at every start.
+    pub(crate) fn saved_block_state(&self, item: &str, saved: i32) -> i32 {
+        let vanilla = i64::from(saved) < i64::from(unastar_data::added::FIRST_STATE);
+        let added = self.added_blocks.by_name.get(item);
+        let added = added.and_then(|state| i32::try_from(*state).ok());
+        added.unwrap_or(if vanilla { saved } else { 0 })
+    }
+
+    /// The block state an item descriptor of a client names: a vanilla one, or
+    /// one of this server's packs.
+    pub fn block_from_wire(&self, ids: super::block::BlockNetworkIds, wire_id: u32) -> Option<u32> {
+        ids.item_block_from_wire(wire_id)
+            .or_else(|| self.added_blocks.by_network_number.get(&wire_id).copied())
     }
 
     /// Look up an item by its protocol network ID.
@@ -772,6 +876,52 @@ mod tests {
                 data: Some(123)
             })
         );
+    }
+
+    /// `minecraft:damage` adds to a bare hand's: that is what every spear dealt
+    /// on BDS 1.26.51 (`attack_damage.json`).
+    #[test]
+    fn the_damage_component_adds_to_the_bare_hand() {
+        let mut items = ItemRegistry::new();
+        items.load_vanilla();
+        let mut with_component = 0;
+        for item in items.iter() {
+            if item.components().damage.is_some() {
+                let measured = unastar_data::melee::attack_damage(Some(item.identifier()));
+                assert_eq!(item.attack_damage(), measured, "{}", item.identifier());
+                with_component += 1;
+            }
+        }
+        assert_eq!(with_component, 7, "the spears");
+        let sword = items.get_by_name("minecraft:diamond_sword").unwrap();
+        assert_eq!(sword.attack_damage(), 8.0);
+    }
+
+    #[test]
+    fn a_saved_item_nobody_registers_keeps_its_name_and_nothing_else() {
+        let mut items = ItemRegistry::new();
+        items.load_vanilla();
+        assert!(items.item_type("addon:gone").is_none());
+        let gone = items.saved_type("addon:gone", 40).unwrap();
+        assert!(gone.is_only_kept() && items.get(gone.id).is_none());
+        assert_eq!(
+            (gone.identifier(), gone.max_stack_size()),
+            ("addon:gone", 40)
+        );
+        assert_eq!(
+            items
+                .saved_type("addon:gone", 255)
+                .unwrap()
+                .max_stack_size(),
+            64
+        );
+        assert_eq!(gone, items.saved_type("addon:gone", 1).unwrap());
+        let shown = items.get_by_name(SHOWN_AS).unwrap();
+        assert_eq!(gone.network_id(), shown.network_id());
+        assert_ne!(&gone, &items.item_type(SHOWN_AS).unwrap());
+        let stone = items.saved_type("minecraft:stone", 1).unwrap();
+        assert!(!stone.is_only_kept());
+        assert!(items.saved_type("", 1).is_none());
     }
 
     #[test]

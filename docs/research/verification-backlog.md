@@ -68,6 +68,7 @@ A closed row is not `verified` yet: the recording has to be committed and a test
 | | [B5a](#b5a-blocks-that-act-on-their-own) blocks that act on their own | 31 | 0 | 44 | 2 | yes |
 | | [X2, X5, X7](#sessions-that-settle-contraptions-and-glitches) portals, stops, the End's doors | 4 | 0 | 25 | 2 to 3 | mostly |
 | 35 | [M16](#m16-pistons-with-a-block-in-the-way) pistons with a block in the way | 1 | 0 | 1 | 1 | yes |
+| 36 | [K1](#k1-packs-and-serverproperties) packs and `server.properties` | 0 | 0 | 13 | 1 | yes, scripts and packs are there |
 
 Sessions 1 to 10 close 4,651 rows now and 5,927 with the open branches: about nine in ten of the rows that wait for BDS alone. They are mostly breadth,
 "does what we do for one hold for all", and cheap. Sessions 11 to 29 hold most of the texts: guessed numbers and rules, few rows
@@ -634,6 +635,22 @@ What `feat/blocks-rest` built after public references; every scene settles the `
 - **Settles:** the provisional text and the unmeasured directions of `systems:world.pistons`.
 - **Client:** none needed.
 
+### K1. Packs and `server.properties`
+
+- **Set up:** nothing. `tools/bds-sweep/packs/` has the packs and `tools/bds-sweep/scripts/packs-*.txt` the scenes; `player_script.py` puts the packs into a new world, lists them and plays the scene:
+  `python tools/bds-sweep/player_script.py tools/bds-sweep/scripts/packs-order.txt --label packs-order`. Each file's head says what to read.
+- **Do:**
+  1. `packs-order`: two packs with the same loot table, recipe, item and entity, and a third pack for game 1.99.0. Which of the first two counts, and does the third stop the world?
+  2. `packs-new`: a pack with new items, entities and blocks. Their network numbers and the order they are given in, the base identifier and spawn eggs of entities, component data, the names `/give`, `/summon` and `/setblock`
+     take, groups in the creative menu, attributes of an entity without a class, how a block with states, permutations and traits is announced and numbered, a vanilla item replaced with and without a document of its own.
+  3. `packs-version`: the world lists 1.0.0 of a resource pack that is 1.1.0, and 9.0.0 of a behaviour pack that is 1.0.0.
+  4. `packs-seed-hello`, `-glacier`, `-large`: `RandomSeed` in `level.dat`.
+  5. `packs-idle`: seven players, each with one kind of activity, and a timeout of a minute.
+- **Record:** the captures, `bds.log`, `phases.json` and `level.dat` of the output folder.
+- **Settles:** the provisional texts of `systems:platform.addons`, `platform.resource_packs` and three of `platform.server_config`.
+- **Not in the scenes:** the same pack in two folders, files whose name starts with a dot, and a key that is in `server.properties` twice. They are cheap by hand.
+- **Client:** can do it: every order is one it has.
+
 ### N1. Packets nobody has triggered
 
 - **Set up:** plain BDS, a client that can send any packet from JSON (see P1), one operator and one member; a second world with cheats off.
@@ -652,7 +669,7 @@ finish line: every line of the technical list `measured`.
 
 | Session | Questions | Scenes | Harness |
 |---|---|---|---|
-| X1 Redstone | R2, R3, R4, R6, R7, R8 | Pistons with containers, 12 and 13 blocks on slime and honey, pulses of 1 to 4 ticks; observers on portals, water, crops, cauldrons, note blocks; every position beside and above a piston, powered one at a time; a comparator behind every container and block with a level; water, rails, torches and beds pushed | script pack; no client |
+| X1 Redstone | R2, R3, R4, R6, R7, R8 | Pistons with containers, 12 and 13 blocks on slime and honey, pulses of 1 to 4 ticks; observers on portals, water, crops, cauldrons, note blocks; every position beside and above a piston, powered one at a time; a comparator behind every container and block with a level; water, rails, torches and beds pushed; the order of the chunks in a tick with a player and a ticking area at once (sand let go in both in one tick, 200 times: one random order or one after the other) | script pack; no client |
 | X2 Portals | T1 to T4, T8, T9, T11 to T13, P5 | What #168 left of Q7: riders, leads, sitting pets, a crowd of 30, health, effects, name, speed and owner afterwards; each projectile through a Nether portal, an End portal and a gateway; portals of 2 x 3 and 21 x 21 at `randomtickspeed` 1 and 1000 per difficulty; how long an arrival keeps chunks loaded; sand, a dragon egg and concrete powder into an End portal; beds and anchors in each dimension, two players dead at once on an anchor of one charge and one that leaves while dead, with `respawnblocksexplode` on and off; a player's bucket, cauldron and broken ice in the Nether; `is_brightness` and `is_daytime` of a mob in each; spawns in a fortress | `dimensions.py travellers` and the script pack |
 | X7 The End's doors | - | A ring of twelve frames with one, then two, turned away, and one filled last from each side; a frame of an open ring taken away by a player in creative, by `/setblock` and by TNT; a boat with a cow, a ridden pig and a minecart into an End portal and into a gateway; a cow, an item and a minecart into the exit portal; the way home with a bed, with a bed that is gone and with an anchor as the spawn point; the player killed, or walking out of the portal, while the credits run; two cows and five items into one gateway in one tick; arrows, snowballs and tridents at a gateway's side; a cow at the edge of a portal and of a gateway, with its box in and its feet out; the first gateway used, left for a minute and used again on ground that slopes, for the block its exit moves by; a gateway set by a command; a chest with items where the next platform, and where the way back's frame, will be | `dimensions.py end` and `gateway` |
 | X8 Eyes of ender | - | At seed 12345, thrown 1,000, 200, 20 and 5 blocks from a stronghold: `AddActor` and every move, when it ends, how many of 100 shatter, with what event and sound; in the Nether, the End and a flat world | one client |

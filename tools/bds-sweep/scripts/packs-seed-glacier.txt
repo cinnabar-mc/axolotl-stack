@@ -1,0 +1,5 @@
+# Session K1, question 4: the seed BDS makes of `level-seed`: another word, whose Java number is over 31 bits (1772835215).
+#   python tools/bds-sweep/player_script.py tools/bds-sweep/scripts/packs-seed-glacier.txt --label packs-seed-glacier
+# Read: RandomSeed in the level.dat of the output folder.
+property level-seed=Glacier
+wait 5

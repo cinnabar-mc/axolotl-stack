@@ -25,6 +25,7 @@
 
 use super::setblock::{BlockSpec, volume};
 use crate::command::prelude::*;
+use crate::entity::systems::BlockSource;
 use crate::server::game::block_actors;
 use crate::server::game::block_update::world_changed;
 use crate::server::game::blocks::{
@@ -111,7 +112,11 @@ pub fn run(ctx: &mut CommandContext<'_>, args: CloneArgs) -> CommandResult {
             begin,
             end,
             destination,
-            Mask::Matching(BlockSpec::resolve(&tile_name, block_states.as_ref())?),
+            Mask::Matching(BlockSpec::resolve(
+                ctx.world.registry(),
+                &tile_name,
+                block_states.as_ref(),
+            )?),
             clone_mode,
         ),
     };

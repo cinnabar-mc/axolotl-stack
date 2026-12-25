@@ -204,6 +204,14 @@ pub(crate) fn world_stack(world: &World, item_id: &str, count: u8) -> Option<Ite
         )
 }
 
+/// [`world_stack`] for a saved stack, which stays what it was when nobody
+/// registers the item ([`crate::registry::ItemRegistry::saved_type`]).
+pub(crate) fn saved_stack(world: &World, item_id: &str, count: u8) -> Option<ItemStack> {
+    let items = &world.get_resource::<ItemRegistryResource>()?.0;
+    let blocks = &world.get_resource::<BlockRegistryResource>()?.0;
+    items.saved_stack(item_id, count, blocks)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

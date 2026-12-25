@@ -82,17 +82,18 @@ impl CommandSchema {
         Self::new(unastar_data::commands::vanilla())
     }
 
-    /// The vanilla syntax, in which commands take these items and entities of
-    /// packs too. Their full names only: whether BDS also lists them without
+    /// The vanilla syntax, in which commands take these items, entities and
+    /// blocks of packs too. Their full names only: whether BDS also lists them without
     /// the namespace is not measured. The syntax is kept for the rest of the
     /// process, as the vanilla one is.
-    pub fn with_names(items: &[String], entities: &[String]) -> Self {
-        if items.is_empty() && entities.is_empty() {
+    pub fn with_names(items: &[String], entities: &[String], blocks: &[String]) -> Self {
+        if items.is_empty() && entities.is_empty() && blocks.is_empty() {
             return Self::vanilla();
         }
         let mut syntax = unastar_data::commands::vanilla().clone();
         for (list, names) in [
             ("Item", items),
+            ("Block", blocks),
             ("EntityType", entities),
             ("EntityTypeSelector", entities),
         ] {
@@ -100,10 +101,11 @@ impl CommandSchema {
             let list = list.expect("a captured enum");
             list.values.extend(names.iter().cloned());
         }
-        syntax.enum_values.extend(items.iter().cloned());
-        // An item and an entity may share a name.
-        let entities = entities.iter().filter(|name| !items.contains(name));
-        syntax.enum_values.extend(entities.cloned());
+        // Each value once: a block's item has the block's name.
+        let mut names: Vec<&String> = items.iter().chain(entities).chain(blocks).collect();
+        names.sort_unstable();
+        names.dedup();
+        syntax.enum_values.extend(names.into_iter().cloned());
         Self::new(Box::leak(Box::new(syntax)))
     }
 

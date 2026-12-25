@@ -1,0 +1,29 @@
+{
+  "format_version": 2,
+  "header": {
+    "name": "newer",
+    "description": "A pack for a game that does not exist yet",
+    "uuid": "77e091cc-4baa-527b-87df-9168dce9067e",
+    "version": [
+      1,
+      0,
+      0
+    ],
+    "min_engine_version": [
+      1,
+      99,
+      0
+    ]
+  },
+  "modules": [
+    {
+      "type": "data",
+      "uuid": "2f54f5d0-3364-5405-9275-b3ae3e03cc19",
+      "version": [
+        1,
+        0,
+        0
+      ]
+    }
+  ]
+}

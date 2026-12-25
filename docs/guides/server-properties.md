@@ -9,7 +9,8 @@ read too, at every start, so an existing server folder works. The rules
 - The first start writes an `unastar.toml`. What `server.properties` sets stands in it as a comment; remove
   the `#` to take the setting over.
 - A value a key cannot have stops the start, with the key and what it may be.
-- Keys with no effect, and keys BDS does not have, are each named once in the log.
+- The log names every value that is taken, keys with no effect and keys BDS does not have. It warns when
+  `unastar.toml` overrules `online-mode`, `allow-list` or `default-player-permission-level`.
 
 | `server.properties` | `unastar.toml` | Remarks |
 |---|---|---|
@@ -17,9 +18,9 @@ read too, at every start, so an existing server folder works. The rules
 | `gamemode` | `server.default_gamemode` | |
 | `difficulty` | `server.difficulty` | |
 | `max-players` | `server.max_players` | |
-| `online-mode` | `server.online_mode` | |
+| `online-mode` | `server.online_mode` | while it is off every start warns, and names the file that turned it off |
 | `allow-list` | `server.allow_list` | |
-| `server-port` | `server.bind_address` | on every IPv4 address of the machine (`0.0.0.0`), as BDS; our own default is only this machine |
+| `server-port` | the port of `server.bind_address` | the address stays ours: `127.0.0.1`, only this machine. BDS listens on every address; for that set `bind_address = "0.0.0.0:19132"` in `unastar.toml` |
 | `view-distance` | `server.max_chunk_radius` | from 5 |
 | `tick-distance` | `server.tick_distance` | 4 to 12; our default is 6, BDS's is 4 |
 | `player-idle-timeout` | `server.player_idle_timeout` | minutes; our default is 0 (never), BDS's file has 30 |
