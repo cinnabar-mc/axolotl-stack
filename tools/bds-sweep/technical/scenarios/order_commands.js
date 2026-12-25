@@ -18,12 +18,12 @@ export const scenarios = {};
 export const options = { settle: 40, rules: ['sendcommandfeedback false'], areas: [[0, 16, 79, 63]] };
 
 if (part === 'power') {
-  const { at, instruments, names, origin, first, last } = shared;
+  const { at, instruments, names, origin, first, last, shift } = shared;
   const ticks = Array.from({ length: last - first + 1 }, (_, i) => first + i);
   // Layers of eight by eight over the machines, two blocks apart.
   const place = (i) => [2 * (i % 8), 14 + 3 * Math.floor(i / 64), 2 * Math.floor((i % 64) / 8)];
-  const WAYS = ['block0', 'block4', 'lever0', 'lever4', 'repeater0', 'repeater4'];
-  const way = (i) => [2 + 6 * (i % 2), 22, 2 + 5 * Math.floor(i / 2)];
+  const WAYS = ['block0', 'block4', 'lever0', 'lever4', 'repeater0', 'repeater4', 'block-later0', 'block-later4'];
+  const way = (i) => [2 + 6 * (i % 2), 22, 1 + 4 * Math.floor(i / 2)];
   scenarios.power = {
     origin,
     ticks: 140,
@@ -61,7 +61,7 @@ if (part === 'power') {
       });
     },
     at: {
-      4(c) {
+      [4 + shift](c) {
         c.run('scoreboard players set armed t 1');
         c.set(at.coral, 'tube_coral_block');
         c.set(at.sand, 'sand');

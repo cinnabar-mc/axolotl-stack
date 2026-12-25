@@ -42,14 +42,16 @@ def extras() -> dict:
             more['functions'][name] = lines
             more['blocks'][name] = [('command_block', f'function tech/{name}', False)]
         # What the way of the power and the delay change.
-        for name, delay in (('block0', 0), ('block4', 4), ('lever0', 0), ('lever4', 4), ('repeater0', 0), ('repeater4', 4)):
+        # `later4`: a delay of 4 without "execute on first tick".
+        for name, delay in (('block0', 0), ('block4', 4), ('lever0', 0), ('lever4', 4), ('repeater0', 0), ('repeater4', 4), ('block-later0', 0), ('block-later4', 4)):
             more['functions'][name] = log(name)
             more['functions'][f'{name}c'] = log(f'{name}c')
             more['functions'][f'{name}d'] = log(f'{name}d')
             # A chain block behind it without a delay, and one more with 4 ticks of its own.
-            more['blocks'][name] = [('command_block', f'function tech/{name}', False, delay), ('chain_command_block', f'function tech/{name}c'),
+            more['blocks'][name] = [('command_block', f'function tech/{name}', False, delay, 1, 'later' not in name), ('chain_command_block', f'function tech/{name}c'),
                                     ('chain_command_block', f'function tech/{name}d', True, 4)]
-        more['shared'] |= {'part': part, 'first': FIRST, 'last': LAST}
+        # `SHIFT=1`: what is watched begins a tick later, so that it falls on the other ticks of the circuit.
+        more['shared'] |= {'part': part, 'first': FIRST, 'last': LAST, 'shift': int(os.environ.get('SHIFT', '0'))}
         return more
     more = {'functions': {}, 'blocks': {}, 'shared': {'part': part, 'spots': SPOTS, 'set': SET}}
     if part == 'eight':

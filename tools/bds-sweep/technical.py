@@ -88,10 +88,11 @@ def structure(size: tuple[int, int, int], blocks: list[tuple], entities: list) -
     return le_nbt.write('', root)
 
 
-def command_block(kind: str, line: str, auto: bool = True, delay: int = 0, facing: int = 1) -> tuple[str, tuple, int]:
-    """A command block, and where it faces (up). Unless `auto` it needs power; `delay` ticks pass before it runs, a repeating one between its runs."""
+def command_block(kind: str, line: str, auto: bool = True, delay: int = 0, facing: int = 1, first: bool = True) -> tuple[str, tuple, int]:
+    """A command block, and where it faces (up). Unless `auto` it needs power; `delay` ticks pass before it runs, a repeating one between its runs;
+    `first`: its "execute on first tick"."""
     mode = {'command_block': 0, 'repeating_command_block': 1, 'chain_command_block': 2}[kind]
-    values = [('Command', STRING, line), ('CustomName', STRING, ''), ('ExecuteOnFirstTick', BYTE, 1),
+    values = [('Command', STRING, line), ('CustomName', STRING, ''), ('ExecuteOnFirstTick', BYTE, int(first)),
               ('LPCommandMode', INT, mode), ('LPCondionalMode', BYTE, 0), ('LPRedstoneMode', BYTE, int(not auto)),
               ('LastExecution', LONG, 0), ('LastOutput', STRING, ''), ('SuccessCount', INT, 0), ('TickDelay', INT, delay),
               ('TrackOutput', BYTE, 0), ('Version', INT, 38), ('auto', BYTE, int(auto)), ('conditionMet', BYTE, 0),
