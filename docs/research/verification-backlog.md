@@ -376,7 +376,8 @@ What `feat/blocks-rest` built after public references; every scene settles the `
   a flower pot, a jukebox, a composter (1,000 of each item class) and a bell from each side. A chest in motion and TNT (D21). Chest boats and minecarts beside hoppers and droppers.
   A furnace that smelted 20 glass into a hopper, and one with 20 glass in its output, broken by hand, by TNT and by `/setblock`: the orbs.
 - **Record:** containers each tick, `BlockEvent`, sounds, `LevelEvent`, items on the ground.
-- **Settles:** shulker boxes, copper chests, brewing, dispensers, droppers, crafters.
+- **Seeded chests:** a pack of our own with small loot tables, each in a chest with `LootTableSeed` 1 to 64, -1 and 0, set by a structure file and opened once: 100 items of weight 1 (the first draws show the generator); 1 to 27 rolls of one item that stacks to 1 (the order of the slots); a stack of 2, 16 and 64 (how it is split); then one table for each function and condition, two pools, and a table in a table. Last the vanilla `simple_dungeon`, `end_city_treasure` and `bastion_other` with seeds that stand in our world recordings. Every slot with item, count and user data.
+- **Settles:** the seeded containers of `crafting.loot_tables`; shulker boxes, copper chests, brewing, dispensers, droppers, crafters.
 - **Client:** clicks yes; taking an item out of an open brewing stand needs the general stack request of I3.
 
 ### M8. Monsters with a plan
@@ -527,7 +528,7 @@ What `feat/blocks-rest` built after public references; every scene settles the `
 ### I1. Thrown things
 
 - **Do:** a lingering cloud with a cow, a player and an undead beside, inside, above; six bottles; with Instant Health; with no effect. Pearls against a wall, a ceiling, into a hole one high. Wind charges at the feet, at a wall, near doors, buttons, candles, bells, a flying creative player; a fall afterwards from 5, 10 and 20 blocks. Rockets of flight 1 to 3, 200 each; with stars beside a
-  cow at 1 to 6 blocks; under a roof; two in a glide. Eyes of ender, 100: way, life, shattering. Bows with every enchantment at three draws; tipped arrows on a player. Fishing: 200 casts with Lure 0 to III, under a roof, in rain; a bite's length; a hook in a cow, an item, a player, four and ten blocks deep, 30 to 40 blocks away, its owner asleep, changing the held item.
+  cow at 1 to 6 blocks; under a roof; two in a glide. Eyes of ender, 100: way, life, shattering. Bows with every enchantment at three draws; tipped arrows on a player. Fishing: 200 casts with Lure 0 to III, under a roof, in rain; a bite's length; a hook in a cow, an item, a player, four and ten blocks deep, 30 to 40 blocks away, its owner asleep, changing the held item; the hook's exact height in every tick for 200 ticks after it lands, in still water one, two and three deep and in flowing water, without its movement thresholds (the scripted world reads it), and the angler's flags in the ticks around a cast.
   Each projectile at a chorus flower, a decorated pot with sherds and a dripstone (tridents at three draws), by a survival, an adventure and no player, with `projectilesCanBreakBlocks` and `mobGriefing` on and off: what breaks, what drops, where the arrow ends.
 - **Set up, client:** `script.py` as in `throwables*.txt` and `fishing_fixture.py`: can do it.
   Each cart and a boat pushed into a cactus, a lit campfire and onto magma for 200 ticks: whether it is hurt or breaks (here none of them does anything to a vehicle).
