@@ -1,0 +1,86 @@
+# Technical behaviours to confirm on BDS
+
+Contraptions players build depend on details no feature list mentions. This is the list of those details, so that each
+one is measured on BDS 1.26.51 and then copied ([decision 0110](../decisions/0110-parity-first-then-speed-then-java-rules.md)).
+
+**Nothing here is a fact.** Each line is a question that players' contraptions raise. Editions differ, versions differ, and
+public descriptions are often about Java or an old release. `Status` is `open`, `measured` (with the fixture), or `ours`
+(measured, and our server does the same, with the test). Add a line whenever a contraption comes up; one line per question.
+
+How to measure: `tools/bds-sweep`, one scenario per question, twice, as in
+[docs/guides/tools.md](../guides/tools.md). A contraption is built from commands, so that its state is known.
+
+## Pearls and projectiles
+
+| # | Question | Used by | Status |
+|---|---|---|---|
+| P1 | A pearl floats in a bubble column: height, period, how long | stasis chambers | open |
+| P2 | A trapdoor or piston ends the float: tick of the teleport, place, damage | stasis chambers | open |
+| P3 | The same with the thrower far away, the chunk unloaded and loaded, after a rejoin, a restart, a death | long-range recall | open |
+| P4 | The same with the thrower in another dimension | recall from the Nether | open |
+| P5 | Which projectiles pass Nether portals, End portals and gateways, with which speed and thrower | pearl cannons, item transport | open |
+| P6 | Several pearls landing in one tick | recall banks | open |
+| P7 | Pearls and arrows pushed by TNT, wind bursts and pistons; speed limit; chunks crossed in one tick | cannons | open |
+| P8 | Arrows on wooden buttons and tripwires, tridents with Loyalty and Channeling through portals | trident killers | open |
+
+## Portals
+
+| # | Question | Used by | Status |
+|---|---|---|---|
+| T1 | Who passes: items, orbs, mobs with riders, on leads, sitting pets, boats and minecarts with cargo, falling blocks, primed TNT, armour stands | sorting, mob and villager transport | open |
+| T2 | The wait of each, the cooldown after arrival, what happens to one that stays inside | portal farms | open |
+| T3 | Two actors entering in one tick, a crowd larger than the portal, pushing out of the portal block | portal farms | open |
+| T4 | Zombified piglins from portal blocks: rate by difficulty and random tick speed, size of the portal, cooldown of the spawned mob | gold farms | open |
+| T5 | Which portal is chosen: search range on both sides, height, equal distance, a broken target, several near each other | portal networks | open |
+| T6 | Where in the target portal one comes out, with which rotation and speed | launchers | open |
+| T7 | What breaks a portal: water, pistons, explosions, a removed frame block; block updates and light it causes | portal switches | open |
+| T8 | Whether an arrival loads chunks and for how long | chunk loaders | open |
+| T9 | Mob caps: per dimension or shared; mobs left behind in the other dimension | farms with a portal floor | open |
+| T10 | The End platform: rebuilt at each arrival, what it deletes, whether its obsidian drops | obsidian farms | open |
+| T11 | Sand, gravel, concrete powder and the dragon egg falling into an End portal | gravity block machines | open |
+| T12 | Withers, wardens and golems at a portal; building a wither at an exit portal | wither cages | open |
+| T13 | A bed or respawn anchor used beside a portal in each dimension | bed mining | open |
+
+## Ticking, loading and saving
+
+| # | Question | Used by | Status |
+|---|---|---|---|
+| L1 | Order of a tick: block ticks, redstone, block actors, mobs, players' inputs | everything timed | open |
+| L2 | What freezes at the edge of the simulation distance and what does not | farms at a distance | open |
+| L3 | A hopper line, a minecart or a flying machine crossing into chunks that do not tick, or unload | transport lines | open |
+| L4 | A clock, a pushed piston and a scheduled tick across save and load | redstone after a restart | open |
+| L5 | What a ticking area keeps alive in each dimension without players | chunk loaders | open |
+| L6 | Random ticks: which chunks, how the random tick speed spreads them | crop farms | open |
+
+## Redstone
+
+| # | Question | Used by | Status |
+|---|---|---|---|
+| R1 | Order in which pistons, observers and dust answer one change in one tick; what is random in it | flying machines, doors | open |
+| R2 | Pistons moving containers, slime and honey with 12 blocks, retracting sticky pistons with short pulses | flying machines | open |
+| R3 | Observers seeing portal, water, crop, cauldron and note block changes | detectors | open |
+| R4 | Quasi-powered positions: none, or which | piston circuits | open |
+| R5 | Hoppers: pull and push order, cooldown, two hoppers on one chest, locked by power, minecarts above | sorters | open |
+| R6 | Comparators on every container and block with a level, their delay and order | storage systems | open |
+| R7 | Water, lava, rails, torches and beds moved or broken by pistons | item elevators, harvesters | open |
+| R8 | Dispenser and dropper order of slots, several fired in one tick | ammo machines | open |
+
+## Mobs and items
+
+| # | Question | Used by | Status |
+|---|---|---|---|
+| M1 | Spawn cycle: where a pack starts, how high a column is tried, spacing, light, caps by surface and cave | mob farms | open |
+| M2 | Despawn distances and times, and what makes a mob stay | mob farms | open |
+| M3 | Cramming: number, damage, which mobs | cramming farms | open |
+| M4 | Fall damage by height for each farm mob, one-hit heights, damage from pointed dripstone and magma | droppers | open |
+| M5 | Mobs and items in bubble columns, water streams and on honey, ice and soul sand; item speed limits | transport | open |
+| M6 | Item merging, pickup by hoppers, mobs and players in one tick; the five-minute life | sorters | open |
+| M7 | Loot and experience by what killed the mob: player, trident, piston, fall, tamed wolf, TNT | experience farms | open |
+| M8 | Iron golems: villagers, beds, work, distance, time between two; several villages near each other | iron farms | open |
+| M9 | Mobs over trapdoors, carpets, buttons, rails and path edges: where they think they can walk | farm floors | open |
+| M10 | Minecarts and boats as cells: who boards, who gets out | mob storage, villager halls | open |
+
+## Known differences that are ours on purpose
+
+Limits against hostile clients (docs in [server-authority](../../openspec/specs/server-authority/spec.md)). If one of them stops
+a contraption that works on BDS, the limit is wrong.
