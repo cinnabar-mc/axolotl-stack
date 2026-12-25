@@ -1603,7 +1603,8 @@ While the server runs, an autosave pass (`src/server/autosave.rs`) starts every
 unastar's own, not BDS's). It writes the loaded chunks that changed, then the
 ones with mobs, `autosave.saves_per_tick` (4) per tick. One last tick copies
 every player together with up to 64 chunks that changed meanwhile, so an item
-that moved between a player and a chest is stored once. Then follows the level
+that moved between a player and a chest is stored once. A mob that gave or took
+an item, or died, counts as a change of its chunk. Then follows the level
 data. The writes run in the background, so slow storage delays the save and not
 the game. Generated chunks nobody touched are written between the passes. A
 crash or a kill loses what changed since the last pass; what a crash can still

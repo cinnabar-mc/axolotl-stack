@@ -52,6 +52,19 @@ A provider read error SHALL stop that chunk from being created; it MUST NOT be t
 
 Evidence: crates/unastar/src/world/ecs/streaming.rs (`LoadFailure`, `ColumnLoads::drain`, test `an_unloadable_column_message_names_it_and_says_it_is_kept`), crates/unastar/src/world/ecs/manager.rs (`load_or_generate_chunk`, `get_or_create_chunk`), crates/unastar/src/server/game/mod.rs (test `a_storage_read_error_drops_the_request`), crates/unastar/tests/persistence.rs (`storage_read_errors_never_generate_replacement_terrain`, `synchronous_storage_read_error_creates_no_chunk_and_does_not_panic`)
 
+### Requirement: A read that failed for a moment is tried again
+A column whose read failed because of the database or the disk SHALL be read again up to 3 times, 2, 4 and 8 seconds after a failure, while a player or a ticking area wants it. A column that is stored and cannot be decoded MUST NOT be read again until nobody wants it any more. The failure MUST be logged once.
+
+#### Scenario: Player who stands still
+- **WHEN** the first read of every column fails and the player does not move
+- **THEN** the player gets its whole view
+
+#### Scenario: Database that stays shut
+- **WHEN** every read of a ticking area's column fails
+- **THEN** it is read 4 times in all
+
+Evidence: crates/unastar/src/world/ecs/streaming.rs (`LOAD_RETRIES`, test `a_failed_read_is_tried_again_a_few_times_unless_the_column_is_damaged`), crates/unastar/src/world/ecs/loader.rs (`requeue`), crates/unastar/src/server/game/mod.rs (test `columns_that_failed_for_a_moment_reach_a_player_who_stands_still`), crates/unastar/src/command/exec/tickingarea/tests.rs (`a_chunk_that_cannot_be_read_is_asked_for_a_few_times`)
+
 ### Requirement: Dirty tracking decides what is saved
 A chunk entity created from a loaded column SHALL start clean, and one created from generated terrain MUST start dirty. Block edits MUST mark the chunk dirty, and so MUST changes to its liquid layer and block entities. A chunk MUST be written only when it is dirty, holds mobs, or had actors stored with it earlier; after a successful write the chunk MUST be clean unless it changed after it was copied for that write.
 
@@ -481,6 +494,23 @@ A pass SHALL end its copying with a closing tick, which copies every player and 
 - **THEN** after the pass storage holds them once, in the chest or with the player
 
 Evidence: crates/unastar/src/server/autosave.rs (`Autosave::close`), crates/unastar/src/server/autosave/tests.rs (`an_item_moved_during_a_pass_is_stored_once`)
+
+### Requirement: Mobs and players are saved together when an item changes hands
+A chunk SHALL count as changed when an actor stored with it died or despawned, when a mob or leash knot in it gave or took an item, a lead or its place in a bucket, spawn egg or built golem, or when what a mob holds, wears or carries changed. It MUST then be copied in the pass's closing tick with the players, and with the changed chunks by the final save. An item a mob took and has not put on yet, and a trade it owes, MUST be saved with it.
+
+#### Scenario: Item passed to a mob during a pass
+- **WHEN** a diamond passes between a player and a cow at any of the first ticks of a pass
+- **THEN** after the pass storage has it once, with the player or with the cow
+
+#### Scenario: Mob killed during a pass
+- **WHEN** a mob is killed after its chunk was copied and before the closing tick
+- **THEN** after the pass storage has no record of it
+
+#### Scenario: Leash knot
+- **WHEN** a knot is tied in a chunk that is saved and holds no mob
+- **THEN** the next pass stores it, and the passes after that do not write the chunk again
+
+Evidence: crates/unastar/src/entity/mob/persistence/mod.rs (`Exchanged`, `note_exchanges`, `unsaved_chunks`), crates/unastar/src/entity/mob/gear/persist.rs, crates/unastar/src/server/autosave/tests.rs (`an_item_passed_between_a_player_and_a_mob_is_stored_once`, `a_mob_killed_during_a_pass_is_not_stored_beside_its_loot`, `a_leash_knot_is_saved_once`), crates/unastar/src/entity/mob/persistence/tests.rs (`an_item_in_a_mobs_care_survives_a_reload`)
 
 ### Requirement: The closing tick is bounded
 The closing tick SHALL copy at most 64 changed chunks, plus the chunks their mobs walked into. While more changed, the pass MUST copy them within the budget first, up to 8 times, and after that it closes without the rest.

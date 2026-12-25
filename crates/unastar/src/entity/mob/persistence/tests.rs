@@ -474,6 +474,32 @@ fn a_mob_that_did_not_change_is_encoded_to_the_same_bytes() {
     }
 }
 
+/// Between taking an item and putting it on or paying for it, a mob has the
+/// item nowhere else.
+#[test]
+fn an_item_in_a_mobs_care_survives_a_reload() {
+    use crate::entity::mob::ai::admire::OwesTrade;
+    use crate::entity::mob::gear::PendingEquip;
+    let mut server = GameServer::with_config(ServerConfig {
+        world: crate::world::WorldConfig::void_spawn_platform(1),
+        ..ServerConfig::default()
+    });
+    let world = server.ecs.world_mut();
+    let cause = SpawnCause::Spawned;
+    let piglin = spawn_mob(world, "minecraft:piglin", COW_FEET, 0.0, cause).unwrap();
+    let helmet = crate::server::game::world_stack(world, "minecraft:golden_helmet", 1).unwrap();
+    world
+        .entity_mut(piglin)
+        .insert((PendingEquip(helmet), OwesTrade));
+    let nbt = encode_for_tests(world, piglin);
+    world.despawn(piglin);
+
+    let piglin = restore_mob(world, &nbt).expect("restores");
+    let PendingEquip(item) = world.get::<PendingEquip>(piglin).expect("the helmet");
+    assert_eq!((item.item_id(), item.count), ("minecraft:golden_helmet", 1));
+    assert!(world.get::<OwesTrade>(piglin).is_some());
+}
+
 #[test]
 fn a_dead_cow_is_deleted_from_storage_on_the_next_save() {
     let dir = TempDir::new();

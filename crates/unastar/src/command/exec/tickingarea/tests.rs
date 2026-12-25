@@ -337,9 +337,10 @@ impl WorldProvider for Unreadable {
 }
 
 /// Failed loads are forgotten every 200 ticks once nothing wants them; an
-/// area goes on wanting its chunks, so it must not read them over and over.
+/// area goes on wanting its chunks, so it must not read them over and over:
+/// only the three retries follow, the last one 280 ticks after the first read.
 #[test]
-fn a_chunk_that_cannot_be_read_is_asked_for_once() {
+fn a_chunk_that_cannot_be_read_is_asked_for_a_few_times() {
     let storage = Arc::new(Unreadable::default());
     let mut server = GameServer::with_config(config());
     server
@@ -351,9 +352,12 @@ fn a_chunk_that_cannot_be_read_is_asked_for_once() {
     let failed =
         |world: &World| world.resource::<ColumnLoads>().state((40, 40)) == Some(LoadState::Failed);
     tick_until(&mut server, "the read fails", failed);
+    let reads = || storage.reads.load(Ordering::SeqCst);
+    tick_until(&mut server, "the retries", |_| reads() == 4);
+    tick_until(&mut server, "the last one fails", failed);
     ticks(&mut server, 450);
     assert!(failed(server.ecs.world()));
-    assert_eq!(storage.reads.load(Ordering::SeqCst), 1);
+    assert_eq!(reads(), 4);
 }
 
 #[test]

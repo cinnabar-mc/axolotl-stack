@@ -37,6 +37,11 @@ that stays loaded, and going on afterwards, broke assumptions that had held by a
   a compound in hash-map order, which differs from map to map. Write sorted (`item::nbt::write_sorted`). The
   ECS is no better: adding a component to one chunk's mobs reorders the others in a query. Test such a skip by
   counting writes over several rounds, with a change elsewhere in between.
+- **An item has two sides.** Chunks were copied again with the players when a block changed, but not when a mob
+  took an item, wore a saddle or died and dropped its loot. Whatever moves an item has to mark the other side as
+  changed too. What a mob holds is found by change detection; the rest marks it where it happens (`Exchanged`).
+- **A new kind of saved actor needs every query.** Leash knots were saved with their chunk, but a chunk with only
+  a knot did not count as unsaved. One type alias (`Savable`) now names what is saved.
 - **A timer is not an edit.** A burning furnace marked its chunk dirty on every tick, so every pass wrote it.
   Save a running time in coarse steps, and at once only with what a reload must not lose.
 - **A rename is not a sync.** Writing a temporary file and renaming it survives a kill. After a power cut the

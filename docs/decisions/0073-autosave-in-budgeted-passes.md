@@ -31,7 +31,8 @@ snapshot and the providers that unloading already uses.
 - A tick copies at most 4 chunks: `autosave.saves_per_tick`. That is 80 a second, so 1000 changed chunks take
   about 13 seconds. At most 32 writes run at once.
 - The copying ends with one closing tick: all players, and the chunks that changed since the pass copied them,
-  at most 64. If more changed, the pass copies those within the budget first, up to 8 times.
+  at most 64. A chunk counts as changed also when an actor stored with it died, or when a mob in it gave or took
+  an item, so that loot, leads, saddles and bartered gold are stored once. If more changed, the pass copies those within the budget first, up to 8 times.
 - Generated chunks nobody touched are written between passes. 100 players far apart load tens of thousands of
   them, which take about 17 minutes. Inside a pass they would delay the next one by that long, and a crash
   loses no work with them: the generator makes the same terrain again. Only the animals it rolls for a chunk
@@ -61,7 +62,8 @@ None of these numbers comes from a measurement. They are a starting point to cor
 - Bad, because the same goes for an item that moved between two players or two chunks. If one player hands
   another a sword and leaves, only the one who left is saved: a crash before the next pass and the sword is
   gone. If the receiver leaves, it is there twice.
-- Bad, because an item a mob picks up is not covered: mobs are copied with their chunk, not in the closing tick.
+- Bad, because only actors with a saved form are covered. Items on the ground, experience orbs, falling blocks and
+  projectiles in flight are not saved at all, so a crash loses what is in them, a thrown trident included.
 - Bad, because a crash can lose a mob that crossed into another chunk, if the chunk it left was written and the
   one it is in was not yet. Within a pass that is a few ticks. If the first chunk unloads, it lasts until the
   next pass.
@@ -90,7 +92,7 @@ order decides what a kill leaves. What belongs together is written together, and
 | 1. the chunks that changed since the last pass | Some of them are newer than the players. An item that moved between a player and one of these chunks, or between two of them, since that pass is there twice or gone |
 | 2. the players | All changed chunks. The same goes for the players not written yet, and for an item that moved between two players |
 | 3. the level data | Players and chunks that agree. Clock, game rules and scores are those of the last pass |
-| 4. the other chunks with mobs | All but the mobs' last steps. A mob killed since the last pass can be alive again, and an item one picked up is gone |
+| 4. the other chunks with mobs | All but the other mobs' last steps. Chunks whose mobs died or exchanged an item went first |
 | 5. the untouched generated chunks | Everything but these |
 
 - Every order leaves a moment between the first changed chunk and the last player, since they are in two

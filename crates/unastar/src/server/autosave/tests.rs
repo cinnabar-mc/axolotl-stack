@@ -19,6 +19,8 @@ use super::*;
 use crate::command::{CommandOutput, CommandSource, execute};
 use crate::entity::EntityRandom;
 use crate::entity::components::{HeldSlot, Tags};
+use crate::entity::mob::gear::{GearSlot, MobEquipment};
+use crate::entity::mob::leash::knot;
 use crate::entity::mob::persistence::unload_mob;
 use crate::entity::mob::state::Dead;
 use crate::entity::mob::{SpawnCause, spawn_mob};
@@ -1586,6 +1588,152 @@ fn an_item_moved_during_a_pass_is_stored_once() {
                 assert_eq!(chest + player, 3, "{ticks} ticks into the pass");
             }
         }
+    });
+}
+
+/// Runs `change` in a pass at each of its first ticks: before the cow's chunk
+/// is copied, after it, and after the players are.
+async fn at_every_tick_of_a_pass(
+    live: &mut Live,
+    mut before: impl FnMut(&mut Live),
+    mut change: impl FnMut(&mut Live),
+    mut check: impl FnMut(&mut Live, usize),
+) {
+    let others = [1, 2].map(|x| live.load_chunk(x, 0));
+    for ticks in 0..6 {
+        before(live);
+        live.pass().await;
+        // These two go first, one a tick.
+        for chunk in others {
+            live.touch(chunk);
+        }
+        live.begin_pass().await;
+        for _ in 0..ticks {
+            live.tick().await;
+        }
+        change(live);
+        live.finish_pass().await;
+        check(live, ticks);
+    }
+}
+
+/// How many of the stored mobs hold a diamond.
+fn diamonds_with_mobs(store: &TestWorld) -> usize {
+    const DIAMOND: &[u8] = b"minecraft:diamond";
+    let stored = store.stored.lock();
+    let holds = |nbt: &&Vec<u8>| nbt.windows(DIAMOND.len()).any(|bytes| bytes == DIAMOND);
+    stored.records.values().filter(holds).count()
+}
+
+/// A mob is copied with its chunk, and players some ticks later. What passes
+/// between them meanwhile has to be stored once.
+#[test]
+fn an_item_passed_between_a_player_and_a_mob_is_stored_once() {
+    on_big_stack(|| async {
+        let store = Arc::new(TestWorld::default());
+        let players = Arc::new(TestPlayers::default());
+        let mut live = Live::new(store.clone());
+        live.world()
+            .insert_resource(PlayerProviderResource(players.clone()));
+        live.load_chunk(0, 0);
+        live.join().await;
+        live.autosave().saves_per_tick = 1;
+        let cow = live.spawn_cow();
+        let give = |live: &mut Live, to_mob: bool| {
+            let (player, mob) = if to_mob {
+                ("stone", "diamond")
+            } else {
+                ("diamond", "stone")
+            };
+            live.run(&format!("replaceitem entity @a slot.hotbar 0 {player} 1"));
+            let item = format!("minecraft:{mob}");
+            let item = crate::server::game::world_stack(live.world(), &item, 1).unwrap();
+            let mut gear = MobEquipment::default();
+            gear.set(GearSlot::Offhand, item, true);
+            live.world().entity_mut(cow).insert(gear);
+        };
+        for to_mob in [true, false] {
+            at_every_tick_of_a_pass(
+                &mut live,
+                |live| give(live, !to_mob),
+                |live| give(live, to_mob),
+                |_, ticks| {
+                    let records = players.records.lock();
+                    let inventory = &records[&player_uuid()].inventory;
+                    let with_player = inventory
+                        .iter()
+                        .filter(|item| item.item_id == "minecraft:diamond")
+                        .count();
+                    assert_eq!(
+                        with_player + diamonds_with_mobs(&store),
+                        1,
+                        "to the mob: {to_mob}, {ticks} ticks into the pass"
+                    );
+                },
+            )
+            .await;
+        }
+    });
+}
+
+/// Its loot may be with a player when the players are saved.
+#[test]
+fn a_mob_killed_during_a_pass_is_not_stored_beside_its_loot() {
+    on_big_stack(|| async {
+        let store = Arc::new(TestWorld::default());
+        let mut live = Live::new(store.clone());
+        live.load_chunk(0, 0);
+        live.autosave().saves_per_tick = 1;
+        let kill = |live: &mut Live| {
+            for cow in live.mobs() {
+                live.world().entity_mut(cow).insert(Dead);
+            }
+        };
+        // A kill after the closing tick is for the next pass.
+        let too_late = std::cell::Cell::new(false);
+        at_every_tick_of_a_pass(
+            &mut live,
+            |live| {
+                kill(live);
+                live.spawn_cow();
+            },
+            |live| {
+                let pass = &live.autosave().pass;
+                let copying = pass
+                    .as_ref()
+                    .is_some_and(|pass| pass.stage == Stage::Chunks);
+                too_late.set(!copying);
+                kill(live);
+            },
+            |_, ticks| {
+                let stored = store.stored.lock().records.len();
+                let expected = usize::from(too_late.get());
+                assert_eq!(stored, expected, "{ticks} ticks into the pass");
+            },
+        )
+        .await;
+    });
+}
+
+/// A knot is no mob, stands still, and is all there is in its chunk.
+#[test]
+fn a_leash_knot_is_saved_once() {
+    on_big_stack(|| async {
+        let store = Arc::new(TestWorld::default());
+        let mut live = Live::new(store.clone());
+        let chunk = live.load_chunk(0, 0);
+        live.touch(chunk);
+        only_autosave(live.world());
+        assert_eq!(store.started(), 1);
+        let knot = knot::tie(live.world(), IVec3::new(1, 20, 1));
+        for _ in 0..3 {
+            only_autosave(live.world());
+            assert_eq!(store.actors((0, 0)).len(), 1);
+            assert_eq!(store.started(), 2, "it did not change");
+        }
+        live.world().despawn(knot);
+        only_autosave(live.world());
+        assert!(store.stored.lock().records.is_empty());
     });
 }
 

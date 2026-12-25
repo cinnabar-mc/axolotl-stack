@@ -55,8 +55,8 @@ use crate::config::AutosaveConfig;
 use crate::entity::components::{PlayerUuid, Position};
 use crate::entity::mob::MobKind;
 use crate::entity::mob::persistence::{
-    ChunkSnapshot, MobUniqueId, Unsaved, chunk_at, chunks_awaiting_mob_writes, snapshot_chunks,
-    unsaved_chunks,
+    ChunkSnapshot, Exchanged, MobUniqueId, Unsaved, chunk_at, chunks_awaiting_mob_writes,
+    note_exchanges, snapshot_chunks, unsaved_chunks,
 };
 use crate::network::SessionId;
 use crate::server::game::types::PlayerStores;
@@ -229,6 +229,7 @@ pub fn install(world: &mut World, config: AutosaveConfig) {
 /// The autosave's share of a tick, after everything that changes the world in
 /// it.
 pub fn tick(world: &mut World) {
+    note_exchanges(world);
     world.try_resource_scope(|world, mut autosave: Mut<Autosave>| autosave.run(world));
 }
 
@@ -247,6 +248,7 @@ pub async fn settle_player(world: &mut World, session_id: SessionId) {
 /// Makes the world ready for the save that ends the server: no older copy is
 /// still being written, and no hold is on.
 pub async fn before_final_save(world: &mut World) {
+    note_exchanges(world);
     let busy = |autosave: &Autosave| autosave.writes > 0;
     settle(world, busy).await;
     world.try_resource_scope(|world, mut autosave: Mut<Autosave>| autosave.release_files(world));
@@ -573,6 +575,9 @@ impl Autosave {
                 continue;
             };
             let fingerprint = actors_fingerprint(&column);
+            for &mob in &mobs {
+                world.entity_mut(mob).remove::<Exchanged>();
+            }
             let mut entity = world.entity_mut(chunk);
             let (mut dirty, mut untouched) = (false, false);
             if let Some(mut flags) = entity.get_mut::<ChunkStateFlags>() {
@@ -701,6 +706,9 @@ impl Autosave {
                 for mob in mobs {
                     if let Ok(mut mob) = world.get_entity_mut(mob) {
                         mob.remove::<SaveInFlight>();
+                        if !saved {
+                            mob.insert(Exchanged);
+                        }
                     }
                 }
                 if let Ok(mut entity) = world.get_entity_mut(chunk) {

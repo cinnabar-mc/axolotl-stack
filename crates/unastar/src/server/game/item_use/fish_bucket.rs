@@ -27,7 +27,7 @@ use crate::entity::components::{GameMode, PhysicsBody, Position};
 use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::mob::constants::MELEE_REACH;
 use crate::entity::mob::interaction::naming::name_mob;
-use crate::entity::mob::persistence::{bucket_record, release_bucketed};
+use crate::entity::mob::persistence::{Exchanged, bucket_record, release_bucketed};
 use crate::entity::mob::state::Persistent;
 use crate::entity::mob::{MobKind, MobRegistry, SpawnCause, spawn_mob};
 use crate::item::ItemStack;
@@ -193,7 +193,7 @@ pub fn empty(
     };
     let feet = cell.as_dvec3() + DVec3::new(0.5, 0.0, 0.5);
     if let Some(mob) = release(world, actor, stack, feet) {
-        world.entity_mut(mob).insert(Persistent);
+        world.entity_mut(mob).insert((Persistent, Exchanged));
         if let Some(name) = custom_name(stack) {
             name_mob(world, mob, &name, None);
         }

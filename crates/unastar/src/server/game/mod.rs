@@ -2022,6 +2022,77 @@ mod tests {
         assert_eq!(level_chunks, 0);
     }
 
+    /// Storage whose first read of each column fails, as while its database is
+    /// opened again.
+    #[derive(Default)]
+    struct ShutForAMoment(std::sync::Mutex<HashSet<(i32, i32)>>);
+
+    #[async_trait::async_trait]
+    impl crate::storage::WorldProvider for ShutForAMoment {
+        async fn load_column(
+            &self,
+            pos: crate::world::ChunkPos,
+            _: i32,
+        ) -> crate::storage::StorageResult<Option<crate::storage::ChunkColumn>> {
+            if self.0.lock().unwrap().insert((pos.x, pos.z)) {
+                return Err(crate::storage::StorageError::Database("shut".into()));
+            }
+            Ok(None)
+        }
+        async fn save_column(
+            &self,
+            _: crate::world::ChunkPos,
+            _: i32,
+            _: &crate::storage::ChunkColumn,
+        ) -> crate::storage::StorageResult<()> {
+            Ok(())
+        }
+        async fn flush(&self) -> crate::storage::StorageResult<()> {
+            Ok(())
+        }
+        async fn close(&self) -> crate::storage::StorageResult<()> {
+            Ok(())
+        }
+    }
+
+    /// A player who does not move gets the columns that failed once.
+    #[test]
+    fn columns_that_failed_for_a_moment_reach_a_player_who_stands_still() {
+        let mut server = void_server();
+        server
+            .ecs
+            .world_mut()
+            .resource_mut::<ChunkManager>()
+            .set_provider(Arc::new(ShutForAMoment::default()));
+        let (outbound_tx, mut rx) = tokio::sync::mpsc::channel(1 << 16);
+        let player = server
+            .spawn_player(PlayerSpawnData {
+                session_id: 1,
+                display_name: "Steve".into(),
+                xuid: None,
+                uuid: Some("00000000-0000-0000-0000-000000000001".into()),
+                runtime_id: 1,
+                position: DVec3::new(0.5, 17.0, 0.5),
+                outbound_tx,
+                saved_data: None,
+                chunk_radius: 1,
+            })
+            .unwrap();
+        let view = |server: &GameServer| {
+            let loader = server.ecs.world().get::<ChunkLoader>(player).unwrap();
+            (loader.queue_len(), loader.loaded_count())
+        };
+        let (queued, _) = view(&server);
+        assert!(queued > 0);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        while view(&server) != (0, queued) {
+            assert!(std::time::Instant::now() < deadline, "{:?}", view(&server));
+            server.tick();
+            while rx.try_recv().is_ok() {}
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+    }
+
     struct RefusingPlayers;
 
     #[async_trait::async_trait]

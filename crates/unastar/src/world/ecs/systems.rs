@@ -382,6 +382,13 @@ pub fn apply_loaded_columns(
             loader.retain_queue(|pos| !drained.failed.contains(pos));
         }
     }
+    if !drained.retry.is_empty() {
+        for mut loader in loaders.iter_mut() {
+            for &pos in &drained.retry {
+                loader.requeue(pos);
+            }
+        }
+    }
     if !drained.held.is_empty() {
         let held = drained.held;
         commands.queue(move |world: &mut World| restore_held_columns(world, held));

@@ -26,6 +26,8 @@
 //! | `Armor` | List of 4 item Compounds | head, chest, legs, feet |
 //! | `SlotDropChances` | List of Compound | authored drop chances: `Slot` (String: `mainhand`, `offhand`, `head`, `chest`, `legs`, `feet`) and `DropChance` (Float) |
 //! | `ChestItems`, `InventoryVersion` | List of item Compounds, String | what the mob carries (`minecraft:inventory`): each filled slot's item with its `Slot` (Byte) |
+//! | `PendingEquip` | List of 1 item Compound | an item it took and has not put on yet. Our name, as the next one: neither is in the public description of BDS's records |
+//! | `OwesTrade` | Byte | it kept a player's currency and has not paid for it yet |
 //! | `canPickupItems`, `hasSetCanPickupItems` | Byte | the `pickup_based_on_chance` roll, once made |
 //! | `LinksTag` | List of Compound | mob riders ([`crate::entity::riding::persist`]): `entityID` (Long, the rider's `UniqueID`) and `LinkID` (Int, its place) |
 //! | `CustomName` | String | the name a name tag or a command gave the mob, when named |
@@ -63,6 +65,8 @@ use save::encode_mob;
 
 use crate::entity::components::Position;
 use crate::entity::mob::MobKind;
+use crate::entity::mob::gear::inventory::MobInventory;
+use crate::entity::mob::gear::{MobEquipment, PendingEquip};
 use crate::entity::mob::leash::knot::LeashKnot;
 use crate::entity::mob::state::Dead;
 use crate::storage::{ChunkColumn, StoredActor};
@@ -100,6 +104,54 @@ pub struct MobUniqueId(pub i64);
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
 #[component(storage = "SparseSet")]
 pub struct Restoring;
+
+/// The mob or knot gave or took something since it was last copied: an item, or
+/// itself in place of one. Its chunk then counts as changed
+/// ([`Unsaved::Edited`]), so that a save copies it in the same tick as the
+/// players. Otherwise a crash could leave the item on both sides, or on none.
+/// Set by [`mark_exchanged`], and by [`note_exchanges`] for what a mob holds,
+/// wears and carries.
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
+#[component(storage = "SparseSet")]
+pub struct Exchanged;
+
+/// `mob` gave or took something (see [`Exchanged`]).
+pub fn mark_exchanged(world: &mut World, mob: Entity) {
+    if let Ok(mut mob) = world.get_entity_mut(mob) {
+        mob.insert(Exchanged);
+    }
+}
+
+/// Marks the mobs whose items changed since the last call ([`Exchanged`]). What
+/// a mob spawns or loads with is no exchange.
+pub fn note_exchanges(world: &mut World) {
+    type ItemsChanged = Or<(
+        Changed<MobEquipment>,
+        Changed<MobInventory>,
+        Changed<PendingEquip>,
+    )>;
+    fn mark(
+        mobs: Query<(Entity, Ref<MobKind>), (ItemsChanged, Without<Exchanged>)>,
+        mut commands: Commands,
+    ) {
+        for (mob, kind) in &mobs {
+            if !kind.is_added() {
+                commands.entity(mob).insert(Exchanged);
+            }
+        }
+    }
+    if let Err(error) = world.run_system_cached(mark) {
+        tracing::error!(?error, "the mobs' exchanges are not noted");
+    }
+}
+
+/// The actors a chunk is saved with. Projectiles in flight are not: their
+/// flight state (owner, ticks in flight) has no saved form here, so they stay in
+/// memory, frozen until their chunk loads again.
+type Savable = (
+    Or<(With<MobKind>, With<LeashKnot>)>,
+    Without<crate::entity::components::Projectile>,
+);
 
 /// What became of the actors with a unique ID.
 #[derive(Resource, Debug, Default)]
@@ -198,11 +250,7 @@ fn fresh_unique_id(world: &mut World) -> i64 {
 /// Gives every mob a save would store its unique ID now, for level data that
 /// is written before the chunks: scores are stored under these IDs.
 pub fn assign_unique_ids(world: &mut World) {
-    let mut mobs = world.query_filtered::<Entity, (
-        With<MobKind>,
-        Without<MobUniqueId>,
-        Without<crate::entity::components::Projectile>,
-    )>();
+    let mut mobs = world.query_filtered::<Entity, (Savable, Without<MobUniqueId>)>();
     let mobs: Vec<Entity> = mobs.iter(world).collect();
     for mob in mobs {
         unique_id(world, mob);
@@ -258,7 +306,8 @@ pub fn restore_actors_of_chunk(world: &mut World, chunk: Entity) {
 /// Why a loaded chunk has something to write.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Unsaved {
-    /// It changed since it was last written.
+    /// It changed since it was last written, an actor stored with it died, or
+    /// one in it exchanged something ([`Exchanged`]).
     Edited,
     /// Mobs stand in it or storage lists actors for it. Only a copy tells
     /// whether they changed.
@@ -270,25 +319,33 @@ pub enum Unsaved {
 /// The loaded chunks a save has something to write for. The others can leave
 /// the world without a write.
 pub fn unsaved_chunks(world: &mut World) -> Vec<(Entity, Unsaved)> {
-    let mut mobs = world.query_filtered::<&Position, (
-        With<MobKind>,
-        Without<crate::entity::components::Projectile>,
-    )>();
-    let with_mobs: HashSet<(i32, i32)> = mobs.iter(world).map(chunk_at).collect();
+    let mut actors = world.query_filtered::<(&Position, Has<Exchanged>), Savable>();
+    let mut dying = world.query_filtered::<&MobUniqueId, With<Dead>>();
     let mut chunks = world.query::<(
         Entity,
         &ChunkPosition,
         &ChunkStateFlags,
         Option<&ChunkActorStore>,
     )>();
+    // The chunks actors are in, and whether one of them exchanged something.
+    let mut occupied = HashMap::new();
+    for (position, exchanged) in actors.iter(world) {
+        *occupied.entry(chunk_at(position)).or_insert(false) |= exchanged;
+    }
+    // What an actor that died dropped may be with a player already.
+    let dying: HashSet<i64> = dying.iter(world).map(|id| id.0).collect();
+    let ids = world.get_resource::<ActorIds>();
+    let died = |id: &i64| dying.contains(id) || ids.is_some_and(|ids| ids.gone.contains(id));
     chunks
         .iter(world)
         .filter_map(|(chunk, pos, flags, store)| {
-            let unsaved = if flags.is_dirty() && !flags.is_untouched() {
-                Unsaved::Edited
-            } else if store.is_some_and(|store| !store.is_empty())
-                || with_mobs.contains(&pos.as_tuple())
+            let inside = occupied.get(&pos.as_tuple());
+            let unsaved = if flags.is_dirty() && !flags.is_untouched()
+                || inside == Some(&true)
+                || store.is_some_and(|store| store.stored.iter().any(died))
             {
+                Unsaved::Edited
+            } else if inside.is_some() || store.is_some_and(|store| !store.is_empty()) {
                 Unsaved::Actors
             } else if flags.is_dirty() {
                 Unsaved::Untouched
@@ -348,13 +405,8 @@ pub fn snapshot_chunks(
     world.resource_scope(|world, mut ids: Mut<ActorIds>| ids.prune(stores.iter(world)));
     let mut mobs_by_chunk = vec![Vec::new(); chunks.len()];
     let mut dying = HashSet::new();
-    // Projectiles in flight are not stored or unloaded with the chunk:
-    // their flight state (owner, ticks in flight) has no saved form here, so
-    // they stay in memory, frozen until their chunk loads again.
-    let mut mobs = world.query_filtered::<(Entity, &Position, Has<Dead>, Option<&MobUniqueId>), (
-        Or<(With<MobKind>, With<LeashKnot>)>,
-        Without<crate::entity::components::Projectile>,
-    )>();
+    let mut mobs =
+        world.query_filtered::<(Entity, &Position, Has<Dead>, Option<&MobUniqueId>), Savable>();
     for (mob, position, dead, id) in mobs.iter(world) {
         if dead && let Some(id) = id {
             dying.insert(id.0);
@@ -454,6 +506,11 @@ pub fn mark_saved(world: &mut World, snapshot: &ChunkSnapshot) {
     }
     if let Some(mut flags) = chunk.get_mut::<ChunkStateFlags>() {
         flags.clear_dirty();
+    }
+    for &mob in &snapshot.mobs {
+        if let Ok(mut mob) = world.get_entity_mut(mob) {
+            mob.remove::<Exchanged>();
+        }
     }
 }
 
