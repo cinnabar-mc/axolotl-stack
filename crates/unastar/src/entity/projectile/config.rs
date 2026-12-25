@@ -238,7 +238,7 @@ pub fn register_component_kinds(
 
 /// A name as the packs write it, with the `minecraft:` it may leave out (the
 /// wind charges' `ignored_entities` do).
-fn namespaced(name: &str) -> Cow<'_, str> {
+pub(crate) fn namespaced(name: &str) -> Cow<'_, str> {
     if name.contains(':') {
         Cow::Borrowed(name)
     } else {
