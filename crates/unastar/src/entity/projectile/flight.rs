@@ -120,7 +120,7 @@ fn step(
     // Frozen until its chunk loads, like every physics body; a stuck
     // projectile no longer flies.
     let loaded = world.block_at(from.floor().as_ivec3()).is_some();
-    if left_the_world(from.y, loaded, rules.gravity) {
+    if left_the_world(from.y, loaded, rules) {
         world.despawn(projectile);
         return;
     }
@@ -236,11 +236,16 @@ fn step(
 /// Whether a projectile at height `y` never comes back: it fell out of the
 /// world like any other actor (`despawn_out_of_world`), or nothing pulls it
 /// down and it flew over the world or out of the loaded chunks. Without this
-/// each would stay in memory for good.
-fn left_the_world(y: f64, loaded: bool, gravity: f64) -> bool {
+/// each would stay in memory for good. A pearl ends where the loaded chunks
+/// do as well: waiting there, it would take its thrower along whenever that
+/// chunk loads (what BDS does with one is not measured).
+fn left_the_world(y: f64, loaded: bool, rules: &ProjectileRules) -> bool {
     let bottom = f64::from(MIN_Y);
     let top = bottom + f64::from(SUBCHUNK_COUNT) * 16.0;
-    y < bottom - OUT_OF_WORLD_DEPTH || (gravity <= 0.0 && (!loaded || y > top + OUT_OF_WORLD_DEPTH))
+    let floats = rules.gravity <= 0.0;
+    y < bottom - OUT_OF_WORLD_DEPTH
+        || (!loaded && (floats || rules.teleport_owner))
+        || (floats && y > top + OUT_OF_WORLD_DEPTH)
 }
 
 /// At the end of every flight tick from [`PROJECTILE_VISIBLE_TICK`] on, the

@@ -192,6 +192,33 @@ fn no_projectile_bds_spawned_has_attributes() {
     }
 }
 
+/// A cloud or an eye no item made, summoned or restored, ends at once, and a
+/// summoned rocket when its time is over: nothing stays for good.
+#[test]
+fn free_actors_no_item_made_end() {
+    use crate::entity::mob::{SpawnCause, spawn_mob};
+    let mut h = server();
+    let kinds = [
+        "minecraft:area_effect_cloud",
+        "minecraft:eye_of_ender_signal",
+        "minecraft:fireworks_rocket",
+    ];
+    for kind in kinds {
+        for cause in [SpawnCause::Spawned, SpawnCause::Loaded] {
+            let at = DVec3::new(2.5, -58.0, 2.5);
+            spawn_mob(h.world(), kind, at, 0.0, cause).unwrap();
+        }
+    }
+    h.tick();
+    assert!(actors(&mut h, kinds[0]).is_empty());
+    assert!(actors(&mut h, kinds[1]).is_empty());
+    assert_eq!(actors(&mut h, kinds[2]).len(), 2);
+    for _ in 0..22 {
+        h.tick();
+    }
+    assert!(actors(&mut h, kinds[2]).is_empty());
+}
+
 /// `collision_box`, `physics` and `type_family` of the actors this change
 /// made spawnable: their actor data has the box and flags of their
 /// definitions, and they belong to its families.

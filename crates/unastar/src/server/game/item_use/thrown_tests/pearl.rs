@@ -233,6 +233,23 @@ fn a_pearl_that_falls_out_of_the_world_is_gone() {
     assert!(feet(&mut h).distance(FEET) < 1.0e-6);
 }
 
+/// A pearl that leaves the loaded chunks ends there: it does not wait to
+/// take its thrower along when somebody loads them.
+#[test]
+fn a_pearl_does_not_wait_in_an_unloaded_chunk() {
+    let mut h = server();
+    let player = h.player;
+    let far = DVec3::new(40_000.5, 0.0, 0.5);
+    let pearl = spawn_mob(h.world(), PEARL, far, 0.0, SpawnCause::Spawned).unwrap();
+    h.world()
+        .get_mut::<crate::entity::projectile::ProjectileFlight>(pearl)
+        .unwrap()
+        .owner = Some(player);
+    h.tick();
+    assert!(actors(&mut h, PEARL).is_empty());
+    assert!(feet(&mut h).distance(FEET) < 1.0e-6);
+}
+
 #[test]
 fn a_pearl_leaves_the_dead_the_respawned_and_the_gone_alone() {
     // Dead, and alive again before it lands.

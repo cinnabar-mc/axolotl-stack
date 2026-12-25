@@ -214,9 +214,7 @@ impl Terrain for Sky {
 }
 
 fn boost_body(body: &mut Body, controls: &Controls) {
-    let [x, y, z] = body.velocity.map(f64::from);
-    let v = boosted(DVec3::new(x, y, z), controls.yaw, controls.pitch);
-    body.velocity = v.as_vec3().to_array();
+    body.velocity = boosted(body.velocity, controls.yaw, controls.pitch);
 }
 
 /// BDS's simulated player in the recorded glide, followed from one of its
@@ -330,8 +328,19 @@ impl Glider {
         }
     }
 
-    /// Send one input, let the server tick, and read its answers.
-    fn input(&mut self, h: &mut Replay, flags: Vec<Flag>) -> Vec<McpePacketData> {
+    /// Gliding: after a short fall, seven inputs in.
+    fn gliding(h: &mut Replay) -> Self {
+        let mut glider = Self::new(h);
+        for input in 0..7 {
+            let start = (input == 3).then_some(Flag::Startgliding);
+            glider.input(h, start.into_iter().collect());
+        }
+        assert_eq!(glider.corrections, 0, "a plain glide");
+        glider
+    }
+
+    /// Simulate one input and send it.
+    fn send(&mut self, h: &mut Replay, flags: Vec<Flag>) {
         let controls = Controls {
             pitch: Self::PITCH,
             ..Controls::default()
@@ -344,13 +353,16 @@ impl Glider {
             boost_body(&mut self.body, &controls);
         }
         sim::step(&mut self.body, &controls, &Sky);
+        self.report(h, self.body.feet, self.body.velocity, flags);
+    }
+
+    /// Send an input that claims the feet at `feet` and `velocity`.
+    fn report(&mut self, h: &mut Replay, feet: [f32; 3], velocity: [f32; 3], flags: Vec<Flag>) {
         self.tick += 1;
-        let [x, y, z] = self.body.feet;
-        let [dx, dy, dz] = self.body.velocity;
-        let wire = |x, y, z| jolyne::valentine::types::Vec3 { x, y, z };
+        let wire = |[x, y, z]: [f32; 3]| jolyne::valentine::types::Vec3 { x, y, z };
         h.route(McpePacket::from(PlayerAuthInputPacket {
-            position: wire(x, y + NETWORK_OFFSET, z),
-            pos_delta: wire(dx, dy, dz),
+            position: wire([feet[0], feet[1] + NETWORK_OFFSET, feet[2]]),
+            pos_delta: wire(velocity),
             player_rotation: Vec2 {
                 x: Self::PITCH,
                 y: 0.0,
@@ -361,8 +373,21 @@ impl Glider {
             },
             ..Default::default()
         }));
+    }
+
+    /// Send one input, let the server tick, and read its answers.
+    fn input(&mut self, h: &mut Replay, flags: Vec<Flag>) -> Vec<McpePacketData> {
+        self.send(h, flags);
         h.tick();
         self.read(h.drain())
+    }
+
+    /// The server's copy of the player is where this client is.
+    fn assert_followed(&self, h: &mut Replay) {
+        assert_eq!(self.corrections, 0);
+        let [x, y, z] = self.body.feet.map(f64::from);
+        let (at, client) = (feet(h), DVec3::new(x, y, z));
+        assert!(at.distance(client) < 0.02, "{at}, client {client}");
     }
 
     fn read(&mut self, packets: Vec<McpePacketData>) -> Vec<McpePacketData> {
@@ -381,28 +406,26 @@ impl Glider {
     }
 }
 
+/// Queue the use of a rocket of `flight` in the player's hand.
+fn use_rocket(h: &mut Replay, count: u8, flight: u8) {
+    let player = h.player;
+    h.put(0, rockets(count, flight, Vec::new()));
+    h.world()
+        .resource_mut::<ItemUseQueue>()
+        .0
+        .push((player, UseRequest::UseAir));
+}
+
 /// A rocket used in a glide: used up, on the player's eyes until it explodes,
 /// and the player flies faster without the server pulling it back.
 #[test]
 fn a_rocket_pushes_a_glide_without_corrections() {
     let mut h = server();
     let player = h.player;
-    let mut glider = Glider::new(&mut h);
-    for _ in 0..3 {
-        glider.input(&mut h, Vec::new());
-    }
-    glider.input(&mut h, vec![Flag::Startgliding]);
-    for _ in 0..3 {
-        glider.input(&mut h, Vec::new());
-    }
-    assert_eq!(glider.corrections, 0, "a plain glide");
+    let mut glider = Glider::gliding(&mut h);
     let plain = glider.body.velocity[2];
 
-    h.put(0, rockets(2, 0, Vec::new()));
-    h.world()
-        .resource_mut::<ItemUseQueue>()
-        .0
-        .push((player, UseRequest::UseAir));
+    use_rocket(&mut h, 2, 0);
     let sent = glider.input(&mut h, Vec::new());
     assert_eq!(held(&mut h), 1);
     let life = glider.boost;
@@ -429,13 +452,67 @@ fn a_rocket_pushes_a_glide_without_corrections() {
     for _ in 0..5 {
         glider.input(&mut h, Vec::new());
     }
-    assert_eq!(glider.corrections, 0);
-    let [_, y, z] = glider.body.feet.map(f64::from);
-    let at = feet(&mut h);
-    assert!(
-        (at.y - y).abs() < 0.02 && (at.z - z).abs() < 0.02,
-        "{at}, client {y} {z}"
-    );
+    glider.assert_followed(&mut h);
+}
+
+/// The boost belongs to inputs, not to ticks: two in one tick are both
+/// boosted and a tick without one costs nothing. A knockback in between
+/// counts as well.
+#[test]
+fn a_boost_counts_inputs_and_keeps_a_knockback() {
+    let mut h = server();
+    let player = h.player;
+    let mut glider = Glider::gliding(&mut h);
+    use_rocket(&mut h, 1, 0);
+    glider.input(&mut h, Vec::new());
+    assert!(glider.boost >= 10);
+    for _ in 0..3 {
+        glider.send(&mut h, Vec::new());
+        glider.input(&mut h, Vec::new());
+        h.tick();
+        let sent = h.drain();
+        glider.read(sent);
+    }
+    crate::entity::player_life::hurt::push_player(h.world(), player, DVec3::new(0.3, 0.4, 0.0));
+    let motion = h
+        .drain()
+        .into_iter()
+        .find_map(|packet| match packet {
+            McpePacketData::SetActorMotionPacket(motion) => Some(motion.motion),
+            _ => None,
+        })
+        .expect("the push is sent");
+    glider.body.velocity = [motion.x, motion.y, motion.z];
+    while glider.boost > 0 {
+        glider.input(&mut h, Vec::new());
+    }
+    glider.input(&mut h, Vec::new());
+    glider.assert_followed(&mut h);
+}
+
+/// A client that uses a rocket every tick and claims to be fast flies as
+/// fast as one honest rocket carries it.
+#[test]
+fn claimed_speed_does_not_ride_a_rocket() {
+    let mut h = server();
+    let mut glider = Glider::gliding(&mut h);
+    let from = feet(&mut h);
+    let ticks = 18;
+    for _ in 0..ticks {
+        use_rocket(&mut h, 1, 3);
+        let at = feet(&mut h).as_vec3().to_array();
+        glider.report(
+            &mut h,
+            [at[0], at[1], at[2] + 3.9],
+            [0.0, 0.0, 64.0],
+            Vec::new(),
+        );
+        h.tick();
+        h.drain();
+    }
+    let speed = (feet(&mut h) - from).with_y(0.0).length() / f64::from(ticks);
+    // Honest: 1.6 blocks a tick at this pitch once it is up to speed.
+    assert!((1.0..1.75).contains(&speed), "{speed} blocks a tick");
 }
 
 /// On the ground a rocket in the hand does nothing and is kept.

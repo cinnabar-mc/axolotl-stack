@@ -82,6 +82,24 @@ pub(crate) use launch::derive_projectile;
 pub use launch::{LaunchError, LaunchSpec, apply_throws, heading, launch, launch_with, thrown_by};
 pub use pickup::pick_up_stuck_projectiles;
 
+/// A cloud, rocket or eye without the state its item gives it.
+type Stray = (
+    With<crate::entity::components::Projectile>,
+    With<crate::entity::mob::MobKind>,
+    Without<ProjectileConfig>,
+    Without<cloud::AreaEffectCloud>,
+    Without<firework::Rocket>,
+    Without<eye::ThrownEye>,
+);
+
+/// System: remove the free actors no item made (a summoned cloud or eye, one
+/// restored from a stored record): nothing would ever end them.
+pub fn end_strays(mut commands: Commands, strays: Query<Entity, Stray>) {
+    for stray in &strays {
+        commands.entity(stray).despawn();
+    }
+}
+
 /// Flight state of a projectile actor.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
 #[component(storage = "SparseSet")]

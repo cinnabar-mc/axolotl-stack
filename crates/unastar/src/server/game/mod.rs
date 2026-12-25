@@ -679,13 +679,13 @@ impl GameServer {
                 .after(tick_physics),
         );
         // The actors without a flight of their own: clouds (after the
-        // potions that leave them), rockets with the glides they push, and
-        // thrown eyes.
+        // potions that leave them), rockets and thrown eyes; those without
+        // any state end at once.
         ecs.schedule_mut().add_systems(
             (
+                crate::entity::projectile::end_strays,
                 crate::entity::projectile::cloud::tick_clouds,
                 crate::entity::projectile::firework::tick_rockets,
-                crate::entity::projectile::firework_boost::tick_boosts,
                 crate::entity::projectile::eye::tick_eyes,
             )
                 .chain()

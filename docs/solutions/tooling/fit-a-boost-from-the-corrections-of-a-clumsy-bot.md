@@ -31,10 +31,13 @@ boosted player nothing, so the rule looked unmeasurable without a new session.
 - **To add a force to a simulation you may not edit, invert its step.** Find the velocity from which
   the plain step ends where the boosted one does; a dozen rounds of `v += wanted - step(v)` reach
   1e-9. An approximation is not enough: the judge corrects lasting errors above 0.005 blocks.
-- **Take the starting velocity from the server's own copy**, not from what the client reports, or a
-  rocket becomes a way to fly at any speed.
+- **Apply the force inside the copy, once per input.** The first version pushed the copy from a system
+  once per tick. It started from the speed the client reported, so a rocket every tick was a way to
+  fly at twice the speed; it left the second input of a tick unboosted; and it overwrote a knockback
+  of the same tick. A count in `PlayerMotion`, spent by each input, has none of these.
 
 ## Where
 
-`crates/unastar/src/entity/projectile/firework_boost.rs`; tests `a_boosted_glide_follows_bds` and
-`a_rocket_pushes_a_glide_without_corrections` in `item_use/thrown_tests/rocket.rs`.
+`crates/unastar/src/entity/projectile/firework_boost.rs`, applied in `player_life/authority.rs`; tests
+`a_boosted_glide_follows_bds`, `a_boost_counts_inputs_and_keeps_a_knockback` and
+`claimed_speed_does_not_ride_a_rocket` in `item_use/thrown_tests/rocket.rs`.

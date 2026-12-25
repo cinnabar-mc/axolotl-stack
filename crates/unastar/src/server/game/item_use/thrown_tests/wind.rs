@@ -4,8 +4,11 @@ use glam::{DVec3, IVec3};
 use jolyne::valentine::McpePacketData;
 
 use super::*;
-use crate::entity::components::{Health, PlayerInput, Velocity};
+use crate::entity::components::{
+    ActiveEffect, ArmourInventory, EffectType, Health, PlayerInput, PlayerState, Velocity,
+};
 use crate::entity::mob::{SpawnCause, spawn_mob};
+use crate::entity::player_life::authority::PlayerMotion;
 use crate::entity::player_life::environment::PlayerFall;
 use crate::entity::systems::BlockSource;
 use crate::item::test_support::stack;
@@ -157,6 +160,54 @@ fn a_burst_spares_the_fall_back_to_where_it_started() {
     assert_eq!(land(&mut h, FEET, 19.0), 8.0);
     settle(&mut h);
     assert_eq!(land(&mut h, FEET, 8.0), 5.0, "the burst is over");
+}
+
+/// A burst spares the fall it caused, not one from wherever a glide, flight,
+/// water, levitation or a ladder took the player afterwards.
+#[test]
+fn a_burst_does_not_spare_a_fall_something_else_caused() {
+    let mut h = server();
+    let player = h.player;
+    let at_feet = FEET.floor().as_ivec3();
+    h.world()
+        .get_mut::<ArmourInventory>(player)
+        .unwrap()
+        .set_chestplate(stack("minecraft:elytra", 1))
+        .unwrap();
+    let (ladder, air) = (state("minecraft:ladder", &[]), state("minecraft:air", &[]));
+    for way in ["glide", "flight", "water", "levitation", "ladder"] {
+        h.world().get_mut::<PlayerInput>(player).unwrap().on_ground = false;
+        burst(&mut h);
+        assert_eq!(land(&mut h, FEET, 8.0), 0.0, "{way}: spared without it");
+        for _ in 0..12 {
+            h.tick();
+        }
+        let carried = |h: &mut Replay, on: bool| match way {
+            "glide" => h.world().get_mut::<PlayerState>(player).unwrap().gliding = on,
+            "flight" => h.world().get_mut::<PlayerState>(player).unwrap().flying = on,
+            "water" => {
+                let mut motion = h.world().get_mut::<PlayerMotion>(player).unwrap();
+                motion.body.in_water = on;
+            }
+            "levitation" if on => {
+                let effect = ActiveEffect::new(0, 100);
+                crate::entity::effects::give(h.world(), player, EffectType::LEVITATION, effect);
+            }
+            "levitation" => {
+                crate::entity::effects::clear(h.world(), player);
+            }
+            // Without block updates: nothing holds the ladder.
+            _ => write_block(h.world(), at_feet, if on { ladder } else { air }, false),
+        };
+        carried(&mut h, true);
+        h.tick();
+        carried(&mut h, false);
+        assert_eq!(land(&mut h, FEET, 8.0), 5.0, "{way}");
+        for _ in 0..12 {
+            h.tick();
+        }
+        h.drain();
+    }
 }
 
 fn state(name: &str, values: &[(&str, StateValue)]) -> u32 {

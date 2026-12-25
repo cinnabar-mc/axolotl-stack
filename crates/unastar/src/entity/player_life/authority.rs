@@ -454,6 +454,8 @@ pub struct PlayerMotion {
     pushed: u8,
     /// Inputs left of a riptide spin.
     spin: u8,
+    /// Inputs left that a firework rocket boosts.
+    boost: u64,
     /// No input since joining or respawning yet.
     settling: bool,
 }
@@ -558,6 +560,7 @@ impl PlayerMotion {
             last: None,
             pushed: 0,
             spin: 0,
+            boost: 0,
             settling: true,
         }
     }
@@ -595,11 +598,18 @@ impl PlayerMotion {
         self.push = None;
         self.pushed = 0;
         self.spin = 0;
+        self.boost = 0;
     }
 
     /// The server pushed the player (a knockback).
     pub fn pushed(&mut self, velocity: DVec3) {
         self.push = Some([velocity.x as f32, velocity.y as f32, velocity.z as f32]);
+    }
+
+    /// A firework rocket boosts the glide of the next `inputs` inputs
+    /// (`entity::projectile::firework_boost`).
+    pub fn boost(&mut self, inputs: u64) {
+        self.boost = inputs;
     }
 
     /// One input, in `situation`. `None` when the input is trusted but
@@ -612,6 +622,8 @@ impl PlayerMotion {
         situation: &Situation,
     ) -> Option<Outcome> {
         let judged = self.judge_input(input, terrain, situation);
+        // The rocket burns on through inputs that are not simulated.
+        self.boost = self.boost.saturating_sub(1);
         let judgement = match &judged {
             Ok(outcome) => outcome.judgement,
             Err(trust) => Judgement::Refused(*trust),
@@ -782,6 +794,13 @@ impl PlayerMotion {
             && !self.body.in_water
         {
             self.body.gliding = true;
+        }
+        if self.boost > 0 && self.body.gliding && !self.body.on_ground && !self.body.in_water {
+            self.body.velocity = crate::entity::projectile::firework_boost::boosted(
+                self.body.velocity,
+                controls.yaw,
+                controls.pitch,
+            );
         }
         let start = self.body.feet;
         let has = |flag| input.input_data.contains(&flag);

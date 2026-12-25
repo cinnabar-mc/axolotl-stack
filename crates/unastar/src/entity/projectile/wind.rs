@@ -20,19 +20,21 @@
 //! (`block_use::blown`: those an explosion's rays reach, their resistance
 //! capped by the actor's `max_resistance`), that it pushes creative players
 //! who do not fly, and the fall it spares: a player it threw up only hurts
-//! itself for what it falls below the height it was thrown from.
+//! itself for what it falls below the height it was thrown from, until it
+//! stands again or something else carries it ([`settle_thrown`]).
 
 use bevy_ecs::prelude::*;
 use glam::DVec3;
 use jolyne::valentine::{actor_data_i_ds as ids, actor_flags};
 use unastar_data::item_components::Throwable;
+use unastar_rules::movement::{BlockKind, Terrain};
 
 use super::ProjectileConfig;
 use super::launch::{gaussian, heading};
 use crate::ecs::resources::TickCounter;
-use crate::entity::EntityRandom;
 use crate::entity::components::{
-    GameMode, PhysicsBody, Player, PlayerInput, PlayerState, Position, Rotation, Velocity,
+    EffectType, Effects, GameMode, PhysicsBody, Player, PlayerInput, PlayerState, Position,
+    Rotation, Velocity,
 };
 use crate::entity::definition::components::RawCollisionBox;
 use crate::entity::definition::flags::ActorFlags;
@@ -44,8 +46,10 @@ use crate::entity::mob::constants::RANGED_SPREAD_SCALE;
 use crate::entity::mob::net::network::record_spawn_state;
 use crate::entity::mob::net::sound::{level_event, move_synced_sounds, play_level_sound};
 use crate::entity::mob::state::Dead;
+use crate::entity::player_life::authority::{MotionTable, PlayerMotion, WorldTerrain};
 use crate::entity::player_life::hurt;
 use crate::entity::player_life::sleep::Sleeping;
+use crate::entity::{EntityRandom, PLAYER_EYE_HEIGHT};
 use crate::server::game::block_use;
 use crate::server::game::explosion::{
     ExplosionBlocks, ExplosionRandom, Sight, Target, blasted_blocks, exposure, impact, push,
@@ -235,19 +239,50 @@ pub(crate) fn fall_after_burst(world: &World, player: Entity, feet: DVec3, dista
     })
 }
 
+/// A player a burst threw up, and what else can carry it.
+type Thrown = (
+    Entity,
+    &'static ThrownUp,
+    &'static PlayerInput,
+    &'static PlayerState,
+    &'static Position,
+    Option<&'static PlayerMotion>,
+    Option<&'static Effects>,
+);
+
 /// System (exclusive, after this tick's landings): the bursts that threw
-/// players up are over once they stand again.
-pub(crate) fn settle_thrown(
-    world: &mut World,
-    thrown: &mut QueryState<(Entity, &ThrownUp, &PlayerInput)>,
-) {
+/// players up are over once they stand again, or once anything else carries
+/// them: a glide, flight, water or lava, something climbable or levitation.
+/// Otherwise a burst would spare a fall from wherever those take a player.
+pub(crate) fn settle_thrown(world: &mut World, thrown: &mut QueryState<Thrown>) {
     let now = world.resource::<TickCounter>().current;
-    let landed: Vec<Entity> = thrown
+    let climbs = |eyes: DVec3| {
+        let Some(table) = world.get_resource::<MotionTable>() else {
+            return false;
+        };
+        let terrain = WorldTerrain {
+            blocks: &*world,
+            table,
+        };
+        // A little up: feet on a block's top must not round into it.
+        let feet = eyes - DVec3::Y * (PLAYER_EYE_HEIGHT - 1.0e-4);
+        let feet = feet.floor().as_ivec3();
+        terrain.block(feet.to_array()).kind == BlockKind::Climbable
+    };
+    let over: Vec<Entity> = thrown
         .iter(world)
-        .filter(|(_, thrown, input)| input.on_ground && now > thrown.tick + LIFT_OFF)
+        .filter(|(_, thrown, input, state, eyes, motion, effects)| {
+            (input.on_ground && now > thrown.tick + LIFT_OFF)
+                || state.gliding
+                || state.flying
+                || state.swimming
+                || motion.is_some_and(|motion| motion.body.in_water || motion.body.in_lava)
+                || effects.is_some_and(|effects| effects.has(EffectType::LEVITATION))
+                || climbs(eyes.0)
+        })
         .map(|(player, ..)| player)
         .collect();
-    for player in landed {
+    for player in over {
         world.entity_mut(player).remove::<ThrownUp>();
     }
 }
