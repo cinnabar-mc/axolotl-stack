@@ -31,6 +31,7 @@ use crate::entity::definition::properties::ActorProperties;
 use crate::entity::mob::combat::send_actor_event;
 use crate::entity::mob::components::{ExperienceRewardConfig, LootConfig};
 use crate::entity::mob::events::{held_item, is_family};
+use crate::entity::mob::life::pets::last_hit_by_pet;
 use crate::entity::mob::state::{Dead, LastHurt, LastPlayerHit, StruckBy};
 use crate::entity::mob::{MobKind, constants};
 use crate::entity::xp_orb::spawn_experience;
@@ -146,8 +147,7 @@ fn drop_loot(world: &mut World, mob: Entity) {
         tool: tool.as_ref(),
         block: None,
         killed_by_player,
-        // No mob can be tamed yet, so no killer is a player's pet.
-        killed_by_pet: false,
+        killed_by_pet: last_hit_by_pet(world, mob),
         looting: tool.as_ref().map_or(0, |tool| {
             super::enchant::weapon_level(tool, Enchantment::Looting)
         }),
@@ -208,7 +208,8 @@ pub fn experience_reward(world: &mut World, mob: Entity, expr: &Expr) -> u32 {
     let mut ctx = RewardMolang {
         world,
         mob,
-        last_hit_by_player: last_hit_by_player(world, mob),
+        // A pet's bite counts for the experience as its owner's hit does.
+        last_hit_by_player: last_hit_by_player(world, mob) || last_hit_by_pet(world, mob),
         rng: StdRng::seed_from_u64(seed),
     };
     match evaluate_num(expr, &mut ctx) {

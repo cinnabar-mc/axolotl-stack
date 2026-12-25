@@ -385,8 +385,6 @@ impl FilterContext for MobFacts<'_> {
                     .get::<super::ai::MobBrain>(entity)
                     .is_some_and(super::ai::MobBrain::is_panicking),
             ),
-            // Leads are not implemented: no mob is on one.
-            BuiltinTest::IsLeashed => Fact::Bool(false),
             // Only players sprint.
             BuiltinTest::IsSprinting => Fact::Bool(
                 self.world
@@ -461,6 +459,15 @@ impl FilterContext for MobFacts<'_> {
             BuiltinTest::IsPersistent => {
                 Fact::Bool(self.world.get::<super::state::Persistent>(entity).is_some())
             }
+            BuiltinTest::IsLeashed => {
+                Fact::Bool(self.world.get::<super::leash::Leashed>(entity).is_some())
+            }
+            // Whether the subject is on a lead this actor holds.
+            BuiltinTest::IsLeashedTo => Fact::Bool(
+                self.world
+                    .get::<super::leash::Leashed>(entity)
+                    .is_some_and(|lead| lead.holder == Some(self.entity)),
+            ),
             BuiltinTest::DistanceToNearestPlayer => {
                 Fact::Number(self.distance_to_nearest_player(entity)?)
             }
@@ -478,6 +485,21 @@ impl FilterContext for MobFacts<'_> {
                 let domain = test.domain_str().unwrap_or("any");
                 let slots = super::gear::domain_slots(domain)?;
                 Fact::Matches(super::gear::has_equipment(self.world, entity, slots, &want))
+            }
+            // A baby born to a pet has its owner before its tamed groups.
+            BuiltinTest::IsTamed => Fact::Bool(super::life::pets::is_tamed(self.world, entity)),
+            BuiltinTest::IsSitting => Fact::Bool(
+                self.world
+                    .get::<super::life::pets::Sitting>(entity)
+                    .is_some(),
+            ),
+            BuiltinTest::IsOwner => {
+                Fact::Bool(super::life::pets::owns(self.world, entity, self.entity))
+            }
+            // Unanswered (false) while the owner is offline or dead.
+            BuiltinTest::OwnerDistance => {
+                let owner = super::life::pets::present_owner(self.world, entity)?;
+                Fact::Number(self.feet(entity)?.distance(self.feet(owner)?))
             }
             BuiltinTest::InBlock => Fact::Matches(self.in_block(entity, test.value.as_str()?)?),
             BuiltinTest::IsUnderground => Fact::Bool(self.underground(entity)?),

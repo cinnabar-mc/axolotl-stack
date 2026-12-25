@@ -342,6 +342,9 @@ fn listed_mobs_fall_and_stay_on_the_ground() {
         SILVERFISH,
         SPIDER,
         CAVE_SPIDER,
+        "minecraft:wolf",
+        "minecraft:cat",
+        "minecraft:ocelot",
     ] {
         let mut a = floor(1, Difficulty::Normal, GameMode::Creative);
         let mob = a.adult(identifier, DVec3::new(0.5, 70.0, 0.5));

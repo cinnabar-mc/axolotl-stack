@@ -50,6 +50,8 @@ pub enum TargetSource {
     Nearest,
     /// `behavior.target_when_pushed` (`super::golem`).
     Pushed,
+    OwnerHurtBy,
+    OwnerHurt,
 }
 
 /// Runtime state of the target goals.
@@ -281,6 +283,9 @@ impl GoalContext<'_> {
             return None;
         }
         if self.world.get::<CannotBeAttacked>(target.entity).is_some() {
+            return None;
+        }
+        if !base.attack_owner && super::owner::spares(self.world, self.entity, target.entity) {
             return None;
         }
         let entry = self.matches(base, target, current)?;
@@ -569,6 +574,19 @@ impl GoalContext<'_> {
         }
         self.states.targets.persisting = true;
         self.states.targets.persist_ticks < base.persist_ticks
+    }
+
+    /// Stage `actor` as the next target when `base` accepts it.
+    pub(super) fn stage_if_accepted(&mut self, base: &TargetGoalBase, actor: Entity) -> bool {
+        let Some(candidate) = Candidate::of(self.world, actor) else {
+            return false;
+        };
+        let current = self.states.targets.target == Some(actor);
+        let Some(entry) = self.can_attack(base, &candidate, current) else {
+            return false;
+        };
+        self.stage_target(actor, entry);
+        true
     }
 
     // ----- behavior.nearest_attackable_target -----

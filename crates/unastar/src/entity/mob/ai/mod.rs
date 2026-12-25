@@ -10,6 +10,7 @@
 //! then integrates. [`push_mobs`] then pushes nearby pushable mobs apart.
 
 mod avoid;
+mod beg;
 mod break_door;
 pub(crate) mod carry;
 mod climb;
@@ -25,9 +26,12 @@ pub mod hop;
 mod hover;
 mod jump_to_block;
 mod leap;
+mod leash;
 mod melee;
 mod mount;
 pub(crate) mod nearby;
+mod ocelot_attack;
+mod owner;
 mod path;
 mod pickup;
 mod potion;
@@ -854,6 +858,17 @@ fn apply(world: &mut World, entity: Entity, output: Output, deferred: &mut Defer
     }
     if let Some(swimming) = effects.swimming {
         set_flag(&mut mob, actor_flags::SWIMMING, swimming);
+    }
+    if let Some(interested) = effects.interested {
+        set_flag(&mut mob, actor_flags::INTERESTED, interested);
+    }
+    if let Some(gait) = effects.gait {
+        use super::components::Gait;
+        set_flag(&mut mob, actor_flags::SNEAKING, gait == Gait::Sneak);
+        set_flag(&mut mob, actor_flags::SPRINTING, gait == Gait::Sprint);
+    }
+    if let Some(place) = effects.teleport {
+        owner::arrive(world, entity, place);
     }
     if let Some(request) = effects.mate
         && let Some(mut messages) = world.get_resource_mut::<Messages<MateRequest>>()

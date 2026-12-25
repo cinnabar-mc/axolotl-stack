@@ -2,7 +2,8 @@
 //! AddActor wire form ([`spawn`]), the chicken and its egg ([`chicken`]),
 //! the bat replayed against BDS sweeps ([`bat`]),
 //! the creeper's fuse sensor replayed against BDS sweeps ([`creeper`]),
-//! player interactions ([`interaction`]), the other passive mobs
+//! player interactions ([`interaction`]), leads and name tags replayed
+//! against a BDS recording ([`leads`]), the other passive mobs
 //! ([`passive`]), the zombie ([`zombie`]), the other hostile mobs
 //! ([`hostile`]), door breaking ([`doors`]), environment sensors and
 //! timers ([`sensors`]), anger replayed against BDS captures ([`anger`]),
@@ -16,7 +17,8 @@
 //! ([`shooters`]), rain and lightning ([`storm`]),
 //! air, climbing and the blocks that act on mobs ([`environment`]),
 //! the rabbit ([`rabbit`]), the goat ([`goat`]), the armadillo
-//! ([`armadillo`]),
+//! ([`armadillo`]), the wolf and the rules of every pet ([`pets`]), the cat
+//! and the ocelot ([`cats`]),
 //! the raiders ([`raiders`]) and what each does alone: the witch against
 //! BDS sweeps ([`witch`]), the vindicator and pillager ([`illagers`]) and
 //! the evoker with its fangs ([`evoker`]), the water mobs ([`aquatic`]), and
@@ -29,6 +31,7 @@ mod aquatic_facets;
 mod armadillo;
 mod bat;
 mod bds_mob;
+mod cats;
 mod chicken;
 mod creeper;
 mod doors;
@@ -42,7 +45,9 @@ mod golems;
 mod hostile;
 mod illagers;
 mod interaction;
+mod leads;
 mod passive;
+mod pets;
 mod polar_bear;
 mod projectiles;
 mod rabbit;

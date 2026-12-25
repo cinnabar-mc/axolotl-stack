@@ -805,6 +805,15 @@ carrot are provisional. Their parts are shared: the skip control (`mob::ai::skip
 Horns, alleles, coats and a full rabbit's appetite are saved in the tags of BDS's records
 (`mob::life::wild_records`).
 
+The wolf, the cat and the ocelot follow their definitions; only their summons are
+compared with BDS (`src/entity/mob/tests/{pets,cats}.rs`), as no capture has a
+tamed mob. A tamed mob carries `PetOwner` (`mob::life::pets`), which names the
+player by UUID and is saved as `OwnerUUID` (decision 0082). Its goals (sitting,
+following, teleporting, the owner's fights, begging) are in `mob::ai::{owner, beg}`,
+the interactions (taming, trust, healing, sit and stand) in
+`mob::interaction::pets`. The rules that come from Java Edition or the Minecraft
+Wiki are listed in `docs/research/mob-runtime-constants.md` (Pets).
+
 The bat (`sweep.py bat --client-capture`: bats under the open sky, resting in
 one-block rooms, hurt, unroofed and approached, distilled by
 `tools/bds-sweep/mob_fixture.py` into
@@ -1435,6 +1444,19 @@ scenarios); "public reference" rows are not measured yet and are listed in
 The loopback test `tests/item_use_loopback.rs` eats an apple, mines stone
 with an iron pickaxe and shoots a cow with a bow through a real client
 (take the native lock to run it).
+
+### Leads and name tags
+
+A lead on a mob with `minecraft:leashable` ties it to the player; a click on a fence ties every mob the
+player leads to the fence's leash knot, and sneaking and using a mob with `minecraft:leashable_to` ties them
+to that mob. Past the soft distance the mob walks to its holder, past the hard distance the lead pulls it,
+past the maximum it breaks and drops. Leads and knots are saved; a lead whose holder is in an unloaded chunk
+waits for it (`src/entity/mob/leash/`, `src/entity/mob/ai/leash.rs`). A name tag renamed in an anvil names a
+mob as its `minecraft:nameable` allows; the name is saved and the mob no longer despawns, as one named by
+`/summon` (`src/entity/mob/interaction/naming.rs`). Every use of an item on a mob is refused past 6 blocks, 12
+in creative (`within_reach` in `src/entity/mob/interaction/interact.rs`). The packets are replayed against a BDS 1.26.51 recording
+(`src/entity/mob/tests/leads.rs`); unmeasured rules are listed under `mobs.leads` in
+[docs/parity/systems.toml](../../docs/parity/systems.toml).
 
 ### Player-versus-player
 

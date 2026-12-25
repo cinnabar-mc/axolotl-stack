@@ -557,6 +557,8 @@ impl GameServer {
         ecs.world_mut().init_resource::<fire::FireTicks>();
         ecs.world_mut().init_resource::<fire::FireRandom>();
         ecs.world_mut().add_observer(fire::note_fire);
+        ecs.world_mut()
+            .add_observer(crate::entity::mob::leash::knot::break_with_fence);
         register_chunk_systems(ecs.schedule_mut());
 
         // Domain systems in PacketApplySet (movement, inventory, chunks run parallel)
@@ -755,6 +757,13 @@ impl GameServer {
                 .chain()
                 .in_set(PhysicsSet)
                 .after(crate::entity::mob::derive_mob_state)
+                .before(tick_physics),
+        );
+        // Leads pull and break on top of the motion the AI chose.
+        ecs.schedule_mut().add_systems(
+            crate::entity::mob::leash::tick_leashes
+                .in_set(PhysicsSet)
+                .after(crate::entity::mob::ai::push_mobs)
                 .before(tick_physics),
         );
         // Stage markers inside the physics set (see `TickStages`).
@@ -979,6 +988,7 @@ impl GameServer {
                 crate::entity::mob::life::looked_at::tick_looked_at,
                 crate::entity::mob::life::anger::tick_anger,
                 crate::entity::mob::life::teleport::tick_random_teleports,
+                crate::entity::mob::life::pets::refresh_owners,
             )
                 .chain()
                 .in_set(EntityLogicSet)
@@ -1064,6 +1074,7 @@ impl GameServer {
                 crate::server::player_view::sync_player_viewers,
                 broadcast_block_updates,
                 sync_actor_viewers,
+                crate::entity::mob::leash::knot::sync_knot_viewers,
                 crate::entity::mob::net::sound::flush_synced_sounds,
                 crate::entity::mob::derive::sync_mob_health,
                 crate::entity::mob::net::network::sync_mob_viewers,

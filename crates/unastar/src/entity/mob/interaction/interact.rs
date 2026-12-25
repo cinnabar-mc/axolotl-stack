@@ -2,14 +2,18 @@
 //! mode and authored `minecraft:interact` rows (milking, shearing, saddling,
 //! feeding a mooshroom flowers).
 //!
-//! [`player_interact`] tries, in order: a dye on a `minecraft:is_dyeable`
+//! [`player_interact`] tries, in order: leads ([`super::leash`], also with an
+//! empty hand), a name tag ([`super::naming`]), a dye on a `minecraft:is_dyeable`
 //! mob of another colour (recolours it), the mob's own spawn egg on a mob
 //! with `minecraft:spawn_egg_interaction` (spawns a baby), `minecraft:ageable`
 //! items on a baby (feed, pause, resume), `minecraft:breedable` items on an
 //! adult (love mode), then the `minecraft:interact` rows. The first that
 //! applies uses the held item (one is consumed outside creative) and makes
-//! the mob [`Persistent`]; when none does, or with an empty hand, the player
-//! mounts the mob if it can (`entity::riding::requests`).
+//! the mob [`Persistent`]. None of them works on a mob out of the player's
+//! reach ([`within_reach`]). After the name tag and the dye come the items
+//! that tame or heal ([`super::pets`]); when nothing applied, with or without
+//! an item, the owner's pet sits down or stands up, and any other mob is
+//! mounted if the player can (`entity::riding::requests`).
 //! [`use_spawn_egg_on_block`] is the block-face spawn egg path.
 
 use bevy_ecs::prelude::*;
@@ -26,7 +30,7 @@ use unastar_rules::filter::Filter;
 use crate::ecs::resources::TickCounter;
 use crate::entity::EntityRandom;
 use crate::entity::components::{
-    ActorViewers, GameMode, Health, HeldSlot, MainInventory, PlayerSession, Position,
+    ActorViewers, GameMode, Health, HeldSlot, MainInventory, PhysicsBody, PlayerSession, Position,
     RuntimeEntityId, RuntimeId,
 };
 use crate::entity::definition::flags::ActorFlags;
@@ -37,9 +41,12 @@ use crate::entity::mob::components::{
 };
 use crate::entity::mob::events::{MobFacts, held_item};
 use crate::entity::mob::life::ageing::BabyAge;
+use crate::entity::mob::life::pets::is_tamed;
 use crate::entity::mob::state::{BreedCooldown, Dead, InLove, Persistent};
 use crate::entity::mob::{MobKind, SpawnCause, constants, spawn_mob};
+use crate::entity::player_life::pvp::CREATIVE_REACH;
 use crate::item::ItemStack;
+use crate::registry::collision::Aabb;
 use crate::server::game::client_packets::permissions::{Ability, may};
 use crate::server::game::types::ItemRegistryResource;
 use crate::server::game::{send_slot, world_stack};
@@ -61,23 +68,25 @@ pub fn player_interact(
     ) else {
         return;
     };
-    if mode == GameMode::Spectator
-        || world.get::<Health>(player).is_some_and(Health::is_dead)
-        || !may(world, player, Ability::DoorsAndSwitches)
-    {
+    if mode == GameMode::Spectator || !may(world, player, Ability::DoorsAndSwitches) {
         return;
     }
-    if transaction.slot != i32::from(slot) {
+    if transaction.slot != i32::from(slot) || !within_reach(world, player, target) {
         resend_held(world, player);
+        return;
+    }
+    let held = held_item(world, player).cloned();
+    if super::leash::interact(world, player, target, held.as_ref()) {
         return;
     }
     // The bucket takes the mob with it.
     if crate::server::game::item_use::fish_bucket::take(world, player, target) {
         return;
     }
-    let held = held_item(world, player).cloned();
     let used = held.is_some_and(|held| {
-        apply_dye(world, player, target, &held)
+        super::naming::apply_name_tag(world, player, target, &held)
+            || apply_dye(world, player, target, &held)
+            || super::pets::use_pet_item(world, player, target, &held)
             || spawn_baby_from_egg(world, player, target, &held)
             || ageable_interaction(world, player, target, &held)
             || fall_in_love(world, player, target, &held)
@@ -85,9 +94,36 @@ pub fn player_interact(
     });
     if used {
         world.entity_mut(target).insert(Persistent);
-    } else {
+    } else if !super::pets::command_pet(world, player, target) {
         crate::entity::riding::requests::use_on(world, player, target);
     }
+}
+
+/// Whether `player` is alive and `target`'s box (its position, for an actor
+/// without one) within reach of its eye. The client only says which actor it
+/// means.
+///
+/// Provisional, as BDS's reach for interactions is not measured: that of its
+/// hits, [`constants::MELEE_REACH`] on a mob and, for a creative player,
+/// [`CREATIVE_REACH`] on another player. Walls do not count, as for hits.
+pub(super) fn within_reach(world: &World, player: Entity, target: Entity) -> bool {
+    let (Some(eye), Some(feet)) = (
+        world.get::<Position>(player).map(|position| position.0),
+        world.get::<Position>(target).map(|position| position.0),
+    ) else {
+        return false;
+    };
+    let nearest = world.get::<PhysicsBody>(target).map_or(feet, |body| {
+        let aabb = Aabb::from_feet(feet, body.width, body.height);
+        eye.clamp(aabb.min, aabb.max)
+    });
+    let reach = if world.get::<GameMode>(player) == Some(&GameMode::Creative) {
+        CREATIVE_REACH
+    } else {
+        constants::MELEE_REACH
+    };
+    !world.get::<Health>(player).is_some_and(Health::is_dead)
+        && eye.distance_squared(nearest) <= reach * reach
 }
 
 /// `minecraft:is_dyeable`: a dye recolours the actor to the dye's colour and
@@ -313,8 +349,11 @@ fn fall_in_love(world: &mut World, player: Entity, target: Entity, held: &ItemSt
         return false;
     };
     let now = world.resource::<TickCounter>().current;
-    // Taming is not implemented, so a mob that must be tamed never breeds.
-    if config.require_tame
+    let at_full_health = world
+        .get::<Health>(target)
+        .is_none_or(|health| health.current >= health.max);
+    if (config.require_tame && !is_tamed(world, target))
+        || (config.require_full_health && !at_full_health)
         || !config
             .breed_items
             .iter()
@@ -605,7 +644,7 @@ fn is_baby(world: &World, entity: Entity) -> bool {
 }
 
 /// Use one of the held item (kept in creative).
-fn use_held_item(world: &mut World, player: Entity, result: Option<ItemStack>) {
+pub(super) fn use_held_item(world: &mut World, player: Entity, result: Option<ItemStack>) {
     use_held_item_with(world, player, true, result.into_iter().collect());
 }
 
@@ -688,7 +727,7 @@ fn resend_held(world: &World, player: Entity) {
 /// network id above [`constants::FEED_EVENT_ITEM_SHIFT`] and its aux value
 /// below. The client spawns the item's crumbs at the mob's mouth and plays
 /// its eating sound.
-fn feed_event(world: &World, mob: Entity, held: &ItemStack) {
+pub(super) fn feed_event(world: &World, mob: Entity, held: &ItemStack) {
     let Some(network_id) = held.item().map(|item| item.network_id()) else {
         return;
     };
