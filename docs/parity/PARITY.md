@@ -998,7 +998,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 
 Limits and storage rules of our own server, on purpose. BDS is not asked about them, and they keep no row from `verified`.
 
-- 512 search nodes with weights, then a search without; all walkers share 8192 nodes a tick: `minecraft:iron_golem/preferred_path`, `minecraft:villager_v2/preferred_path`
+- 512 search nodes with weights, then a search without; all walkers share 8192 nodes a tick and take turns: `minecraft:iron_golem/preferred_path`, `minecraft:villager_v2/preferred_path`
 - a path keeps at most 1024 search nodes, so a bee does not find its way around a wall of about 30 by 10 blocks: `minecraft:bee/navigation.hover`
 - a path keeps at most 1024 search nodes, so a parrot does not find its way around a wall of about 30 by 10 blocks: `minecraft:parrot/navigation.fly`
 - a path keeps at most 1024 search nodes, so an allay does not find its way around a wall of about 30 by 10 blocks: `minecraft:allay/navigation.hover`

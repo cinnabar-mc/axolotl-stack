@@ -93,6 +93,7 @@ use crate::world::ecs::{
     ChunkActorStore, ChunkManager, ChunkPosition, ChunkStateFlags, ColumnLoads, SaveInFlight,
     UnloadWritesPaused,
 };
+use crate::world::inhabitants::FirstHome;
 use crate::world::level_data;
 
 const TICKS_PER_SECOND: u64 = 20;
@@ -611,6 +612,11 @@ impl Autosave {
             let mut later = std::mem::take(&mut pass.later);
             later.retain(|chunk| !changed.contains(chunk));
             later.extend(&changed);
+            // Before the chunks their people walked to.
+            later.sort_by_key(|chunk| {
+                let chunk = chunk.get(world);
+                !chunk.is_some_and(|chunk| chunk.contains::<FirstHome>())
+            });
             if !later.is_empty() {
                 pass.queue = later.into();
                 return;
