@@ -225,6 +225,28 @@ fn actors_at(
     Ok(Some(listed.actors))
 }
 
+/// Adds the actors an old chunk has in a record of its own to those it lists.
+fn add_old_actors(
+    actors: &mut Vec<StoredActor>,
+    get: impl Fn(Vec<u8>) -> StorageResult<Option<Vec<u8>>>,
+    pos: ChunkPos,
+    dim: i32,
+) -> StorageResult<()> {
+    let Some(data) = get(keys::chunk_key(pos, dim, &[keys::KEY_OLD_ACTORS]))? else {
+        return Ok(());
+    };
+    let old = old_actors(&data).map_err(|e| {
+        StorageError::Deserialization(format!("chunk ({}, {}) actors: {e}", pos.x, pos.z))
+    })?;
+    for actor in old {
+        // One in both was saved again since.
+        if actors.iter().all(|a| a.unique_id != actor.unique_id) {
+            actors.push(actor);
+        }
+    }
+    Ok(())
+}
+
 /// The block entities stored for the chunk at `pos`.
 fn block_entities_at(
     get: impl Fn(Vec<u8>) -> StorageResult<Option<Vec<u8>>>,
@@ -492,20 +514,7 @@ impl WorldProvider for LevelDBWorldProvider {
                     // Actors live under `actorprefix<key>` records listed by the
                     // chunk's `digp` digest of concatenated 8-byte keys.
                     column.actors = actors_at(get, &other_keys, pos, dim)?.unwrap_or_default();
-                    if let Some(data) = get(keys::chunk_key(pos, dim, &[keys::KEY_OLD_ACTORS]))? {
-                        let old = old_actors(&data).map_err(|e| {
-                            StorageError::Deserialization(format!(
-                                "chunk ({}, {}) actors: {e}",
-                                pos.x, pos.z
-                            ))
-                        })?;
-                        for actor in old {
-                            // One in both was saved again since.
-                            if column.actors.iter().all(|a| a.unique_id != actor.unique_id) {
-                                column.actors.push(actor);
-                            }
-                        }
-                    }
+                    add_old_actors(&mut column.actors, get, pos, dim)?;
 
                     Ok(Some(column))
                 }
@@ -523,8 +532,13 @@ impl WorldProvider for LevelDBWorldProvider {
         let read = move |db: &DB| {
             let options = ReadOptions::new();
             let get = |key: Vec<u8>| db.get(&key, &options).map_err(StorageError::Database);
+            let listed = actors_at(get, &other_keys, pos, dim)?;
+            let has_list = listed.is_some();
+            let mut actors = listed.unwrap_or_default();
+            add_old_actors(&mut actors, get, pos, dim)?;
+            let actors = (has_list || !actors.is_empty()).then_some(actors);
             Ok(Groundless {
-                actors: actors_at(get, &other_keys, pos, dim)?,
+                actors,
                 block_entities: block_entities_at(get, pos, dim)?,
             })
         };
@@ -1066,6 +1080,26 @@ mod tests {
             assert_eq!(old(key), None, "{key:#x}");
         }
         check(&provider.load_column(pos, 0).await?.expect("saved"));
+        Ok(())
+    }
+
+    /// Without its ground such a chunk keeps the actors it has in a record of its own.
+    #[tokio::test]
+    async fn the_actors_of_an_old_chunk_without_its_ground_are_kept() -> StorageResult<()> {
+        let directory = tempfile::tempdir().unwrap();
+        let provider = LevelDBWorldProvider::open(directory.path())?;
+        let pos = ChunkPos::new(-7, 30);
+        let actors = put_old_chunk(&provider, pos);
+        let mut batch = WriteBatch::new();
+        batch.delete(&keys::chunk_key(pos, 0, &[keys::KEY_OLD_VERSION]));
+        provider.database().write(&batch)?;
+        assert!(provider.load_column(pos, 0).await?.is_none());
+        let kept = provider.load_groundless(pos, 0).await?.actors.expect("two");
+        assert_eq!(
+            kept.iter().map(|a| a.unique_id).collect::<Vec<_>>(),
+            [11, -12]
+        );
+        assert_eq!(kept[1].nbt, actors[1]);
         Ok(())
     }
 

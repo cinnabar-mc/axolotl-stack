@@ -1357,6 +1357,71 @@ fn a_mob_that_crossed_a_border_is_saved_where_it_went_next() {
     });
 }
 
+/// A mob that dies after the chunk it left was written without it, and before the chunk
+/// it went to was: no list names its record, and the next write takes it away. The same
+/// when the chunk it left unloaded. Mobs that cross and live leave nothing to remember.
+#[test]
+fn a_mob_that_dies_between_two_lists_leaves_no_record() {
+    use crate::entity::mob::persistence::unlisted;
+    for unload in [false, true] {
+        on_big_stack(move || async move {
+            let store = Arc::new(TestWorld::default());
+            let mut live = Live::new(store.clone());
+            let [from, to] = [(0, 0), (1, 0)].map(|(x, z)| live.load_chunk(x, z));
+            let cow = live.spawn_cow();
+            live.pass().await;
+            assert_eq!(store.stored.lock().records.len(), 1);
+            live.walk(cow, (1, 0));
+            if unload {
+                live.unload(from);
+                live.tick_until("the unload is written", |_| store.actors((0, 0)).is_empty())
+                    .await;
+                live.tick().await;
+            } else {
+                // The write of `to` waits, and the cow dies before it is copied.
+                let mut autosave = live.autosave();
+                autosave.saves_per_tick = 1;
+                autosave.pass = Some(Pass {
+                    queue: VecDeque::from([at_home(from)]),
+                    stage: Stage::Chunks,
+                    catch_ups: 0,
+                    last: true,
+                    later: Vec::new(),
+                    ahead: 0,
+                    ages: Ages::Kept,
+                    hold: false,
+                    saved: 0,
+                    failed: 0,
+                });
+                live.tick().await;
+            }
+            live.world().despawn(cow);
+            live.touch(to);
+            if live.autosave().pass.is_some() {
+                live.finish_pass().await;
+            }
+            live.touch(to);
+            live.pass().await;
+            assert_eq!(store.stored.lock().records.len(), 0, "unload: {unload}");
+            assert_eq!(unlisted(live.world()), 0, "unload: {unload}");
+
+            // To and fro, saved each time.
+            for (x, z) in [(0, 0), (1, 0)] {
+                live.load_chunk(x, z);
+            }
+            let cow = live.spawn_cow();
+            for step in 0..6 {
+                live.pass().await;
+                live.walk(cow, (step % 2, 0));
+            }
+            live.pass().await;
+            live.pass().await;
+            assert_eq!(unlisted(live.world()), 0, "nothing piles up");
+            assert_eq!(store.stored.lock().records.len(), 1);
+        });
+    }
+}
+
 /// While hundreds of other chunks are copied, a crash must not find a chest newer
 /// than its player. So what changed hands goes last, also in a chunk that was
 /// queued for its mobs.
