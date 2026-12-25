@@ -14,9 +14,8 @@
 //!   picks: an egg in the hotbar is selected, one in the main inventory moves
 //!   to the first empty hotbar slot, and without one there is no answer
 //!   (`pick-data` run, 2026-11-12). Other game modes follow survival, as
-//!   block picks do (not measured), and the survival reach is not measured;
-//!   the creative one is used.
-//! - The actor must be within [`PICK_REACH`] blocks of the player, feet to
+//!   block picks do (not measured), with the reach of [`SURVIVAL_PICK_REACH`].
+//! - In creative the actor must be within [`PICK_REACH`] blocks of the player, feet to
 //!   feet: a cow 14 blocks away was picked, one 16 blocks away was not (the
 //!   same reach as a creative block pick). Mobs that move away right after
 //!   their summon (rabbits, fish) were missed in some runs for this reason.
@@ -43,8 +42,11 @@ use crate::item::enchant::with_item_tag;
 use crate::item::user_data::{MAX_SHOWN_BYTES, fits};
 use crate::registry::{ItemRegistry, item::ItemType};
 
-/// How far from the player an actor can be picked, feet to feet.
+/// How far from the player an actor can be picked in creative mode, feet to feet.
 pub const PICK_REACH: f64 = super::pick::CREATIVE_PICK_DISTANCE;
+/// And otherwise: BDS 1.26.51 answered for a cow 8 blocks away and not for one 8.64 away
+/// (`open-rows`, eleven picks in survival).
+pub const SURVIVAL_PICK_REACH: f64 = 8.0;
 
 /// The lore of an item that carries its actor's data.
 const DATA_LORE: &str = "(+DATA)";
@@ -126,16 +128,20 @@ pub(super) fn with_data(stack: ItemStack, mut tags: HashMap<String, NBTTag>) -> 
 /// Whether the actor at `at` is near enough for a player to pick it; `None` for
 /// one that is not alive.
 fn reaches(world: &World, entity: Entity, at: glam::DVec3) -> Option<bool> {
-    if world.get::<GameMode>(entity).is_none()
-        || !world
-            .get::<Health>(entity)
-            .is_some_and(|health| health.current > 0.0)
+    let mode = world.get::<GameMode>(entity)?;
+    if !world
+        .get::<Health>(entity)
+        .is_some_and(|health| health.current > 0.0)
     {
         return None;
     }
+    let reach = match mode {
+        GameMode::Creative => PICK_REACH,
+        _ => SURVIVAL_PICK_REACH,
+    };
     // A player's position is its eye; the reach is measured feet to feet.
     let feet = world.get::<Position>(entity)?.0 - glam::DVec3::Y * crate::entity::PLAYER_EYE_HEIGHT;
-    Some(feet.is_finite() && feet.distance(at) <= PICK_REACH)
+    Some(feet.is_finite() && feet.distance(at) <= reach)
 }
 
 /// Whether the actor a player picks is near enough; `None` without one.

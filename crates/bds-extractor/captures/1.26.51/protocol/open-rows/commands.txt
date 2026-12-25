@@ -8,9 +8,6 @@
 # SimpleEvent 1: commands on
 !packet 400100
 !wait 1500
-# SimpleEvent 2: commands off
-!packet 400200
-!wait 1500
 # SimpleEvent 3: unlock the template
 !packet 400300
 !wait 1500
@@ -327,6 +324,16 @@
 !wait 9000
 /tp @s 0 -40 0
 !wait 9000
+!wait 1500
+# SimpleEvent 2 of an operator: commands off for everybody in the world, so it comes after all commands
+!packet 400200
+!wait 1500
+/time set 1000
+!wait 1500
+# SimpleEvent 1: on again
+!packet 400100
+!wait 1500
+/time set 1000
 !wait 1500
 # a loading screen nobody asked for: this may end the session, so it is last
 !packet b8020200

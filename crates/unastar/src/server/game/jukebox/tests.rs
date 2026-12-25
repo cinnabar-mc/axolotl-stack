@@ -269,6 +269,81 @@ fn jukeboxes_take_and_give_discs_like_bds() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
+/// A disc that a hopper puts in is heard, and no more once the jukebox is gone, in the
+/// packets BDS sent (`open-rows`): all but the place and the handle, which are ours.
+#[test]
+fn a_disc_is_heard_until_it_goes_like_bds() {
+    use crate::server::game::client_packets::tests::{decode, encode, files};
+    use jolyne::valentine::types::ServerSoundHandle;
+    use jolyne::valentine::{
+        BlockPos, ClientboundUpdateSoundDataPacket, PlaySoundPacket, RecordStartedPacket,
+    };
+    let one = |packet: &str| {
+        let found = files("open-rows/host", packet);
+        assert_eq!(found.len(), 1, "{packet}");
+        found[0].clone()
+    };
+    let mut h = Replay::new();
+    h.set(JUKEBOX, "minecraft:jukebox");
+    h.tick();
+    h.drain();
+    let disc = crate::server::game::world_stack(h.world(), &disc("13"), 1).unwrap();
+    assert_eq!(super::fed(h.world(), JUKEBOX, &disc), Some(true));
+    let heard = h.drain();
+    let [
+        McpePacketData::PlaySoundPacket(sound),
+        McpePacketData::RecordStartedPacket(started),
+        ..,
+    ] = &heard[..]
+    else {
+        panic!("{heard:?}");
+    };
+    let handle: ServerSoundHandle = started.server_sound_handle.clone();
+    assert_eq!(sound.server_sound_handle.as_ref(), Some(&handle));
+    let eighths = |v: i32| v * 8 + 4;
+    assert_eq!(
+        sound.position,
+        BlockPos {
+            x: eighths(JUKEBOX.x),
+            y: eighths(JUKEBOX.y),
+            z: eighths(JUKEBOX.z),
+        }
+    );
+    let bds: PlaySoundPacket = decode(&one("PlaySoundPacket"));
+    let bds = PlaySoundPacket {
+        position: sound.position.clone(),
+        server_sound_handle: Some(handle.clone()),
+        ..bds
+    };
+    assert_eq!(encode(sound), encode(&bds));
+    let bds: RecordStartedPacket = decode(&one("RecordStartedPacket"));
+    let bds = RecordStartedPacket {
+        block_position: started.block_position.clone(),
+        server_sound_handle: handle.clone(),
+        ..bds
+    };
+    assert_eq!(encode(started), encode(&bds));
+    assert_eq!(started.block_position.y, JUKEBOX.y);
+
+    h.set(JUKEBOX, "minecraft:air");
+    h.tick();
+    let stopped: Vec<_> = h
+        .drain()
+        .into_iter()
+        .filter_map(|packet| match packet {
+            McpePacketData::ClientboundUpdateSoundDataPacket(packet) => Some(packet),
+            _ => None,
+        })
+        .collect();
+    let bds: ClientboundUpdateSoundDataPacket = decode(&one("ClientboundUpdateSoundDataPacket"));
+    let bds = ClientboundUpdateSoundDataPacket {
+        server_sound_handle: handle,
+        ..bds
+    };
+    assert_eq!(stopped.len(), 1);
+    assert_eq!(encode(&stopped[0]), encode(&bds));
+}
+
 #[test]
 fn survival_inserts_use_up_the_disc_and_creative_keeps_it() {
     let mut h = Replay::new();

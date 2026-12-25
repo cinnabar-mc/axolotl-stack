@@ -260,9 +260,7 @@ enum Outcome {
     Skipped,
     Full,
     NotRideable,
-    Failed(ActorRef),
-    /// The mount the rider kept: it is on no list.
-    Unchanged,
+    Failed,
 }
 
 fn summon_riders(
@@ -284,15 +282,16 @@ fn summon_riders(
             let rider = summon(world, ride, reference, name.as_ref())?;
             Ok(match riding::mount(world, rider, ride, Boarding::Placed) {
                 Ok(()) => Outcome::Done,
-                Err(_) => Outcome::Failed(ActorRef::of(world, rider)),
+                Err(_) => Outcome::Failed,
             })
         });
         match outcome.transpose()? {
             Some(Outcome::Done) => done.push(ride),
             Some(Outcome::Full) => full.push(ride),
             Some(Outcome::NotRideable) => not_rideable.push(ride),
-            Some(Outcome::Failed(rider)) => failed.push(rider),
-            Some(Outcome::Skipped | Outcome::Unchanged) | None => {}
+            // BDS names the ride; what was summoned stays beside it.
+            Some(Outcome::Failed) => failed.push(ride),
+            Some(Outcome::Skipped) | None => {}
         }
     }
     let mut output = listed(ctx, "commands.ride.summonRider.success", &done);
@@ -320,7 +319,8 @@ fn summon_rides(
     for &rider in riders {
         let outcome = ctx.at(rider, |world, rider| -> Result<Outcome, CommandOutput> {
             let rides_already = riding::mount_of(world, rider).is_some();
-            if rides_already && rules == RideRules::Skip {
+            // BDS summons no ride for one that keeps its own (`open-rows`).
+            if rides_already && rules != RideRules::Reassign {
                 return Ok(Outcome::Skipped);
             }
             let ride = summon(world, rider, reference, name.as_ref())?;
@@ -331,19 +331,16 @@ fn summon_rides(
             if !rideable {
                 return failure!("commands.ride.summonRide.notRideable");
             }
-            if rides_already && rules == RideRules::NoRideChange {
-                return Ok(Outcome::Unchanged);
-            }
             Ok(match riding::mount(world, rider, ride, Boarding::Placed) {
                 Ok(()) => Outcome::Done,
-                Err(_) => Outcome::Failed(ActorRef::of(world, rider)),
+                Err(_) => Outcome::Failed,
             })
         });
         match outcome.transpose()? {
             Some(Outcome::Done) => done.push(rider),
             Some(Outcome::Skipped) => skipped.push(rider),
-            Some(Outcome::Failed(rider)) => failed.push(rider),
-            Some(Outcome::Full | Outcome::NotRideable | Outcome::Unchanged) | None => {}
+            Some(Outcome::Failed) => failed.push(rider),
+            Some(Outcome::Full | Outcome::NotRideable) | None => {}
         }
     }
     let mut output = listed(ctx, "commands.ride.summonRide.success", &done);
@@ -420,6 +417,64 @@ mod tests {
         let output = probe.h.run(player, command);
         assert_eq!(output.messages, captured_player(command));
         assert_eq!(output.success_count, 0);
+    }
+
+    /// The riding of the `open-rows` session, line by line, with BDS's answers.
+    #[test]
+    fn riding_by_command_answers_like_bds() {
+        let mut h = Harness::new();
+        let op = h.player("BDSExtractor", true);
+        let at = DVec3::new(6.5, 64.0, 6.5);
+        let pig = pig(h.world(), at);
+        let cart = spawn(h.world(), "minecraft:minecart", at + DVec3::X * 2.0);
+        // There it got in by itself.
+        riding::mount(h.world(), pig, cart, Boarding::Placed).unwrap();
+        let mut boats_seen = Vec::new();
+        for (line, answer) in [
+            (
+                "start_riding @e[type=pig,c=1] teleport_rider",
+                Some(said("startRiding.failure", &["BDSExtractor"], false)),
+            ),
+            ("stop_riding", None),
+            (
+                "start_riding @e[type=minecart,c=1] teleport_ride",
+                Some(said("startRiding.rideFull", &[], false)),
+            ),
+            ("evict_riders", None),
+            (
+                "summon_ride minecart skip_riders",
+                Some(said("summonRide.success", &["BDSExtractor"], true)),
+            ),
+            (
+                "summon_ride boat no_ride_change",
+                Some(said("summonRide.skipped", &["BDSExtractor"], false)),
+            ),
+            (
+                "summon_ride boat reassign_rides",
+                Some(said("summonRide.success", &["BDSExtractor"], true)),
+            ),
+            (
+                "stop_riding",
+                Some(said("stopRiding.success", &["BDSExtractor"], true)),
+            ),
+        ] {
+            let output = h.run(op, &format!("/ride @s {line}"));
+            assert_eq!(output.messages, Vec::from_iter(answer), "{line}");
+            let world = h.world();
+            let boats = world
+                .query::<&MobKind>()
+                .iter(world)
+                .filter(|kind| &*kind.0.identifier == "minecraft:boat");
+            boats_seen.push(boats.count());
+        }
+        // None is summoned for a rider that keeps its ride.
+        assert_eq!(boats_seen, [0, 0, 0, 0, 0, 0, 1, 1]);
+        let failed = h.run(op, "/ride @e[type=pig,c=1] summon_rider chicken");
+        assert_eq!(
+            failed.messages,
+            [said("summonRider.failed", &["Pig"], false)]
+        );
+        assert!(riders_of(h.world(), pig).is_empty());
     }
 
     #[test]

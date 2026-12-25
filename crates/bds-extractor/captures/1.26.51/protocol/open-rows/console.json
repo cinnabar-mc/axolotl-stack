@@ -1,22 +1,22 @@
 [
  {
-  "unix": 1798223663.397,
+  "unix": 1798224756.307,
   "command": "deop BDSExtractor2"
  },
  {
-  "unix": 1798223663.397,
+  "unix": 1798224756.307,
   "command": "permission list"
  },
  {
-  "unix": 1798223883.97,
-  "command": "wsserver 127.0.0.1:50373"
+  "unix": 1798224977.252,
+  "command": "wsserver 127.0.0.1:63698"
  },
  {
-  "unix": 1798223893.97,
-  "command": "wsserver ws://127.0.0.1:50373"
+  "unix": 1798224987.252,
+  "command": "wsserver ws://127.0.0.1:63698"
  },
  {
-  "unix": 1798223903.97,
+  "unix": 1798224997.252,
   "command": "wsserver out"
  }
 ]
