@@ -556,26 +556,31 @@ pub(super) fn loaded(world: &mut World, pos: IVec3) {
         return;
     };
     let actor = block_actors::read(world, pos).unwrap_or_default();
-    let mut bees = bees_in(&actor);
+    let bees = bees_in(&actor);
     let unpopulated = match actor.0.get(UNPOPULATED) {
         Some(NBTTag::Byte(flag)) => flag.0 != 0,
         _ => block.block_id() == BlockId::BEE_NEST && !actor.0.contains_key(OCCUPANTS),
     };
     if unpopulated && bees.is_empty() {
-        let random = &mut world.get_resource_or_init::<EntityRandom>().0;
-        bees = (0..MOST_BEES)
-            .map(|_| Occupant {
-                actor: FRESH_BEE.to_owned(),
-                record: None,
-                left: random.gen_range(0..STAY),
-            })
-            .collect();
-        house(world, pos, bees);
+        populate(world, pos, MOST_BEES);
     } else if !bees.is_empty() {
         let mut hives = world.get_resource_or_init::<Hives>();
         let bees = Housed::from(bees);
         hives.living.entry(pos.to_array()).or_insert(bees);
     }
+}
+
+/// Put `count` bees that were never outside into the nest at `pos`.
+pub(super) fn populate(world: &mut World, pos: IVec3, count: usize) {
+    let random = &mut world.get_resource_or_init::<EntityRandom>().0;
+    let bees = (0..count.min(MOST_BEES))
+        .map(|_| Occupant {
+            actor: FRESH_BEE.to_owned(),
+            record: None,
+            left: random.gen_range(0..STAY),
+        })
+        .collect();
+    house(world, pos, bees);
 }
 
 /// The block at `pos` became a hive (a command, a piston): it is no fresh nest,

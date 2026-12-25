@@ -57,6 +57,7 @@ pub(crate) mod maps;
 pub(crate) mod mending;
 mod mining;
 mod movement;
+pub(crate) mod nature;
 pub(crate) mod operator_blocks;
 mod packet_domains;
 // The measured BDS packet order; the schedule does not use it until the
@@ -709,6 +710,7 @@ impl GameServer {
         operator_blocks::install(ecs.world_mut());
         maps::install_dimension(ecs.world_mut());
         power::install(ecs.world_mut());
+        redstone::install(ecs.world_mut());
         ecs.world_mut().add_observer(scheduled::wake_chunk);
         ecs.world_mut()
             .init_resource::<crate::entity::mob::ai::FlightBudget>();
@@ -928,6 +930,12 @@ impl GameServer {
             crate::entity::projectile::tick_projectiles
                 .in_set(PhysicsSet)
                 .after(tick_physics),
+        );
+        // Tridents on their way back, and players a trident takes along.
+        ecs.schedule_mut().add_systems(
+            crate::entity::projectile::trident::tick_tridents
+                .in_set(PhysicsSet)
+                .after(crate::entity::projectile::tick_projectiles),
         );
         // The actors without a flight of their own: clouds (after the
         // potions that leave them), rockets and thrown eyes; those without
@@ -1242,6 +1250,7 @@ impl GameServer {
             (
                 hunger::tick_hunger,
                 item_use::tick_using,
+                crate::entity::mob::combat::spear::tick_charges,
                 crate::entity::projectile::pick_up_stuck_projectiles,
             )
                 .chain()

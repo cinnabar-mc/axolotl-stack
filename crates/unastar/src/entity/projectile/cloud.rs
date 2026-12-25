@@ -35,7 +35,7 @@ use unastar_data::actor_components::body::{
 use unastar_data::actor_identifiers::ActorType;
 
 use super::config::ProjectileError;
-use super::potion::splash_colour;
+use super::potion::{may_give, splash_colour};
 use super::{ProjectileFlight, ProjectilePotion};
 use crate::ecs::resources::TickCounter;
 use crate::entity::PLAYER_EYE_HEIGHT;
@@ -51,7 +51,6 @@ use crate::entity::mob::constants::{
 use crate::entity::mob::net::sound::{level_event, play_level_sound};
 use crate::entity::mob::state::Dead;
 use crate::entity::mob::{MobKind, SpawnCause, spawn_mob};
-use crate::server::game::client_packets::permissions::may_hurt;
 use crate::server::game::item_use::food::potion_effects;
 
 /// How far back along its flight a potion looks for the block space in front of
@@ -424,9 +423,9 @@ fn look(world: &mut World, cloud: Entity, centre: DVec3, age: u64, bodies: &[Bod
         if (!state.rules.affect_owner && state.thrower == Some(actor))
             || state.next_use.contains_key(&actor)
             || !state.holds(centre, feet, height)
-            || state
-                .thrower
-                .is_some_and(|thrower| !may_hurt(world, thrower, actor))
+            || state.thrower.is_some_and(|thrower| {
+                !may_give(world, thrower, actor, potion_effects(state.potion))
+            })
         {
             continue;
         }

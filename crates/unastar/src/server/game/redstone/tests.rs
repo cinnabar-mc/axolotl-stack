@@ -250,7 +250,8 @@ type Stored = HashMap<IVec3, (String, Value)>;
 
 /// The state to set for `block` with `states` at `pos`: what BDS stored
 /// there when it is the same block and not part of a circuit (a circuit's
-/// own state settles in the replay).
+/// own state settles in the replay; a structure block's is its mode, which
+/// follows its empty actor to `save`).
 fn placed(stored: &Stored, pos: IVec3, block: &str, states: &Value) -> u32 {
     let requested = state(block, states);
     let Some((stored_block, stored_states)) = stored.get(&pos) else {
@@ -259,10 +260,11 @@ fn placed(stored: &Stored, pos: IVec3, block: &str, states: &Value) -> u32 {
     if full_name(stored_block) != full_name(block) {
         return requested;
     }
-    if table().get(requested).kind != super::kinds::Kind::None {
-        return requested;
+    use super::kinds::{Consumer, Kind};
+    match table().get(requested).kind {
+        Kind::None | Kind::Consumer(Consumer::OperatorBlock) => state(stored_block, stored_states),
+        _ => requested,
     }
-    state(stored_block, stored_states)
 }
 
 /// A world a circuit row replays in: the in-memory [`Cell`] or the live
@@ -605,13 +607,18 @@ fn skip_reason(name: &Value) -> Option<&'static str> {
     let text = name.to_string();
     let has = |part: &str| text.contains(part);
     if has("daylight_detector") {
-        return Some("daylight detectors do not measure daylight yet");
+        return Some("the replay has no sky (BDS: 15 and, inverted, 0 within ten ticks at noon)");
     }
     if has("calibrated_sculk_sensor") || has("\"sculk_sensor\"") {
         return Some(sensor_skip(&has));
     }
     if has("\"composter\"") && has("\"composter_fill_level\":7") {
         return Some("a composter at level 7 turning ready (8) is not modelled");
+    }
+    if has("\"grindstone\"") && has("\"attachment\":\"side\"") && has("\"direction\":1") {
+        return Some(
+            "BDS looks at a grindstone once the whole cell is built, when the dust set beside it holds it",
+        );
     }
     if has("\"cut\",\"bell\"") {
         return Some(
@@ -1011,7 +1018,7 @@ fn actors_at(actors: &[Value], read: u64) -> Vec<(i64, super::plates::Presser)> 
                         a[0].as_i64()?,
                         Presser {
                             aabb: Aabb::from_feet(feet, width, height),
-                            item: a[1] == "item",
+                            lifeless: a[1] == "item",
                             cart: false,
                         },
                     ))

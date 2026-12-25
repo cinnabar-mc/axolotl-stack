@@ -33,7 +33,7 @@ use jolyne::valentine::{
 };
 use rand::Rng;
 use tracing::warn;
-use unastar_rules::filter::Filter;
+use unastar_rules::filter::{BuiltinTest, Fact, Filter, FilterContext, FilterTest, Subject};
 
 use crate::ecs::resources::TickCounter;
 use crate::entity::EntityRandom;
@@ -45,8 +45,8 @@ use crate::entity::definition::flags::ActorFlags;
 use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::mob::ai::admire;
 use crate::entity::mob::components::{
-    AgeableConfig, BreedableConfig, InteractConfig, InteractParticle, ItemMatcher, RowSlot,
-    SpawnEggInteraction,
+    AgeableConfig, BreedableConfig, InteractConfig, InteractParticle, Interaction, ItemMatcher,
+    RowSlot, SpawnEggInteraction,
 };
 use crate::entity::mob::events::{MobFacts, held_item};
 use crate::entity::mob::life::ageing::BabyAge;
@@ -238,16 +238,7 @@ pub fn use_spawn_egg_on_block(world: &mut World, player: Entity, adjacent: IVec3
     );
     // BDS 1.26.51 (capture of tools/bds-sweep/scripts/buckets-eggs.txt): on a
     // peaceful world a monster's egg is used up and nothing spawns.
-    let monster = world
-        .get_resource::<crate::entity::mob::MobRegistry>()
-        .and_then(|registry| registry.get(&actor))
-        .is_some_and(|archetype| {
-            archetype.source.description.spawn_category.as_deref() == Some("monster")
-        });
-    if monster
-        && world.get_resource::<crate::world::rules::Difficulty>()
-            == Some(&crate::world::rules::Difficulty::Peaceful)
-    {
+    if spares_peaceful(world, &actor) {
         use_held_item(world, player, None);
         return true;
     }
@@ -273,6 +264,45 @@ pub fn use_spawn_egg_on_block(world: &mut World, player: Entity, adjacent: IVec3
         }
     }
     true
+}
+
+/// The spawn egg `item` fired by a dispenser into the block at `pos`; whether it
+/// is used up, as a player's is on a peaceful world too.
+pub(crate) fn hatch_dispensed(world: &mut World, item: &str, pos: IVec3) -> bool {
+    let Some(actor) = spawn_egg_actor(item) else {
+        return false;
+    };
+    if spares_peaceful(world, actor) {
+        return true;
+    }
+    let yaw = world
+        .get_resource_or_init::<EntityRandom>()
+        .0
+        .gen_range(0.0f32..360.0);
+    let feet = pos.as_dvec3() + DVec3::new(0.5, 0.0, 0.5);
+    match spawn_mob(world, actor, feet, yaw, SpawnCause::Spawned) {
+        Ok(mob) => {
+            mark_exchanged(world, mob);
+            true
+        }
+        Err(error) => {
+            warn!(%actor, %error, "a dispensed spawn egg could not spawn its actor");
+            false
+        }
+    }
+}
+
+/// Whether `actor` is a monster in a peaceful world, whose egg spawns nothing.
+fn spares_peaceful(world: &World, actor: &str) -> bool {
+    let monster = world
+        .get_resource::<crate::entity::mob::MobRegistry>()
+        .and_then(|registry| registry.get(actor))
+        .is_some_and(|archetype| {
+            archetype.source.description.spawn_category.as_deref() == Some("monster")
+        });
+    monster
+        && world.get_resource::<crate::world::rules::Difficulty>()
+            == Some(&crate::world::rules::Difficulty::Peaceful)
 }
 
 /// `ActorEvent` PlayerSpawnedMob to the player who spawned a mob from an
@@ -628,6 +658,14 @@ fn authored_interaction(world: &mut World, player: Entity, target: Entity) -> bo
     {
         admire::receive(world, target, item);
     }
+    finish_row(world, target, row, Some(player));
+    true
+}
+
+/// What a row does to the mob itself: its loot falls, its sounds play, its
+/// cooldown starts and its event runs.
+fn finish_row(world: &mut World, target: Entity, row: &Interaction, player: Option<Entity>) {
+    let now = world.resource::<TickCounter>().current;
     if let Some(spawn) = &row.spawn_items {
         spawn_interaction_loot(world, target, spawn);
     }
@@ -657,7 +695,7 @@ fn authored_interaction(world: &mut World, player: Entity, target: Entity) -> bo
         match handle {
             Some(handle) => {
                 if let Err(error) =
-                    crate::entity::mob::events::fire_event(world, target, &handle, Some(player))
+                    crate::entity::mob::events::fire_event(world, target, &handle, player)
                 {
                     warn!(event = %event.0, %error, "interaction event failed");
                 }
@@ -665,7 +703,85 @@ fn authored_interaction(world: &mut World, player: Entity, target: Entity) -> bo
             None => warn!(event = %event.0, "interaction event is not defined"),
         }
     }
-    true
+}
+
+/// What a row's filter sees when a dispenser uses `item` on the mob: a player
+/// with the item in its hand, of whom nothing else is known.
+struct Dispensed<'a> {
+    mob: MobFacts<'a>,
+    item: &'a ItemStack,
+}
+
+impl FilterContext for Dispensed<'_> {
+    fn fact(&self, subject: Subject, test: &FilterTest) -> Option<Fact> {
+        if subject != Subject::Other {
+            return self.mob.fact(subject, test);
+        }
+        match test.builtin()? {
+            BuiltinTest::IsFamily => Some(Fact::Matches(test.value.as_str()? == "player")),
+            BuiltinTest::HasEquipment => {
+                let want = ItemMatcher::parse(test.value.as_str()?).ok()?;
+                let hand = matches!(test.domain_str(), None | Some("any" | "hand" | "main_hand"));
+                let matches = want.matches(self.item.item_id(), self.item.damage);
+                Some(Fact::Matches(hand && matches))
+            }
+            _ => None,
+        }
+    }
+}
+
+/// A dispenser uses `shears` on what stands in `cell`: the first mob with a row that
+/// gives loot for them, as a sheep, a mooshroom, a snow golem or a bogged has,
+/// is sheared. Whether there was one.
+pub(crate) fn shear_dispensed(world: &mut World, cell: Aabb, shears: &ItemStack) -> bool {
+    let now = world.resource::<TickCounter>().current;
+    let near: Vec<Entity> = world
+        .query_filtered::<(Entity, &Position, &PhysicsBody), (With<InteractConfig>, Without<Dead>)>(
+        )
+        .iter(world)
+        .filter(|(_, position, body)| {
+            Aabb::from_feet(position.0, body.width, body.height).intersects(&cell)
+        })
+        .map(|(mob, ..)| mob)
+        .collect();
+    for mob in near {
+        if world.get::<InteractedAt>(mob) == Some(&InteractedAt(now))
+            || world
+                .get::<InteractCooldown>(mob)
+                .is_some_and(|cooldown| now < cooldown.until_tick)
+        {
+            continue;
+        }
+        let Some(config) = world.get::<InteractConfig>(mob) else {
+            continue;
+        };
+        let rows = std::sync::Arc::clone(&config.interactions);
+        let view: &World = world;
+        let facts = || MobFacts {
+            world: view,
+            entity: mob,
+            other: None,
+        };
+        let by_shears = Dispensed {
+            mob: facts(),
+            item: shears,
+        };
+        let row = rows.iter().find(|row| {
+            row.spawn_items.is_some()
+                && row
+                    .filter
+                    .as_ref()
+                    .is_some_and(|filter| filter.evaluate(&by_shears) && !filter.evaluate(&facts()))
+        });
+        let Some(row) = row else {
+            continue;
+        };
+        world.entity_mut(mob).insert(InteractedAt(now));
+        finish_row(world, mob, row, None);
+        mark_exchanged(world, mob);
+        return true;
+    }
+    false
 }
 
 /// `particle_on_start`: one particle level event at the middle of `mob`'s

@@ -80,6 +80,8 @@ pub(crate) enum Consumer {
         facing: Face,
         sticky: bool,
     },
+    /// Dragon and piglin heads move while they have power, which their actor says.
+    Head,
     /// Command blocks and structure blocks, which keep whether they are
     /// powered in their actor (`crate::server::game::operator_blocks`).
     OperatorBlock,
@@ -123,6 +125,12 @@ pub(crate) enum Kind {
     Sensor {
         active: bool,
         input: Option<Face>,
+    },
+    /// Target blocks and trapped chests: to every neighbour the power that the
+    /// circuit was told of ([`super::Redstone::give_out`]), which is in no block
+    /// state; a chest's is strong power for the block below.
+    Told {
+        chest: bool,
     },
     /// Redstone torches: 15 to every neighbour but the one they hang on,
     /// strong power into the block above; off while that block is powered.
@@ -168,6 +176,7 @@ impl Kind {
             | Kind::Hook { .. }
             | Kind::Daylight { .. }
             | Kind::Sensor { .. }
+            | Kind::Told { .. }
             | Kind::Torch { .. }
             | Kind::Comparator { .. }
             // Dust beside a piston powers it whichever way the dust runs
@@ -421,6 +430,8 @@ fn classify(entry: &BlockEntry, state: u32) -> Kind {
                     .map(Face::opposite),
             };
         }
+        "minecraft:target" => return Kind::Told { chest: false },
+        "minecraft:trapped_chest" => return Kind::Told { chest: true },
         "minecraft:redstone_lamp" => return Kind::Consumer(Consumer::Lamp { lit: false }),
         "minecraft:lit_redstone_lamp" => return Kind::Consumer(Consumer::Lamp { lit: true }),
         "minecraft:hopper" => {
@@ -450,6 +461,9 @@ fn classify(entry: &BlockEntry, state: u32) -> Kind {
                 });
         }
         "minecraft:tnt" => return Kind::Consumer(Consumer::Tnt),
+        "minecraft:dragon_head" | "minecraft:piglin_head" => {
+            return Kind::Consumer(Consumer::Head);
+        }
         "minecraft:command_block"
         | "minecraft:repeating_command_block"
         | "minecraft:chain_command_block"
@@ -547,6 +561,7 @@ fn analog(entry: &BlockEntry, state: u32) -> Analog {
         "minecraft:beehive" | "minecraft:bee_nest" => {
             Analog::State(level("honey_level").clamp(0, 15) as u8)
         }
+        _ if id.ends_with("copper_golem_statue") => Analog::Container,
         // The last place a player used decides a bookshelf's, 0 before the first.
         "minecraft:chiseled_bookshelf"
         | "minecraft:decorated_pot"

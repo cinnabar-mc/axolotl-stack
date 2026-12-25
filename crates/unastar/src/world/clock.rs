@@ -243,7 +243,7 @@ fn daylight_at(time: WorldTime, cycle: bool) -> f32 {
 
 /// The sun's progress through the day in `0..1`, 0 being noon, eased the
 /// way Bedrock eases it.
-fn time_of_day(time: WorldTime, partial: f32) -> f32 {
+pub(crate) fn time_of_day(time: WorldTime, partial: f32) -> f32 {
     let day_ticks = WorldTime::DAY_TICKS as f32;
     let mut day = (time.time_of_day() as f32 + partial) / day_ticks - 0.25;
     if day < 0.0 {

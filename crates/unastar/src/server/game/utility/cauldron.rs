@@ -7,14 +7,15 @@
 //!
 //! Not captured: powder snow, which goes like the other buckets; a water
 //! bottle adding two levels; and one liquid poured onto another, which
-//! empties the cauldron (public reference, minecraft.wiki "Cauldron"); and a
-//! dyed shulker box losing its colour to as much water as a bottle takes.
-//! Cauldrons of an older world that hold a potion or dyed water are left
-//! alone: potions and dyes are not here yet.
+//! empties the cauldron (public reference, minecraft.wiki "Cauldron").
+//! Potions, dyes and what is dipped into them are in [`mixed`].
+
+mod mixed;
+
+pub(crate) use mixed::is_mixed;
 
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
-use zuri_nbt::{NBTTag, tag};
 
 use super::{Click, actor, centre, exchange, level_event, sound, store_actor};
 use crate::item::ItemStack;
@@ -36,8 +37,6 @@ const GLASS_BOTTLE: &str = "minecraft:glass_bottle";
 const POTION: &str = "minecraft:potion";
 
 const EXPLODE: i32 = 3501;
-/// Mojang's published event for washing armour, for want of one for boxes.
-const CLEAN: i32 = 3503;
 const FILL_WATER: i32 = 3506;
 const TAKE_WATER: i32 = 3507;
 
@@ -70,24 +69,20 @@ static LIQUIDS: [Liquid; 3] = [
     },
 ];
 
-/// Whether the actor says the cauldron holds a potion or dyed water.
-fn is_mixed(actor: &tag::Compound) -> bool {
-    matches!(actor.0.get("PotionId"), Some(NBTTag::Short(id)) if id.0 >= 0)
-        || actor.0.contains_key("CustomColor")
-}
-
 pub(super) fn used(world: &mut World, click: &Click) -> Option<bool> {
     let held = click.held.as_ref()?;
     let level = click.int(LEVEL);
-    if let Some(washed) = crate::server::game::containers::washed(world, held) {
-        return wash(world, click, level, washed);
-    }
     let holds = match click.block.state_value(click.state, LIQUID) {
         Some(StateValue::Str(name)) if level > 0 => {
             LIQUIDS.iter().find(|liquid| liquid.name == name)
         }
         _ => None,
     };
+    let water = &LIQUIDS[0];
+    let in_water = holds.is_none_or(|liquid| liquid.name == water.name);
+    if let Some(answer) = mixed::used(world, click, level, in_water) {
+        return Some(answer);
+    }
     let poured = LIQUIDS
         .iter()
         .find(|liquid| liquid.bucket == held.item_id());
@@ -96,11 +91,6 @@ pub(super) fn used(world: &mut World, click: &Click) -> Option<bool> {
     if poured.is_none() && !water_bottle && !takes {
         return None;
     }
-    if level > 0 && is_mixed(&actor(world, click.pos, TEMPLATE)?) {
-        return Some(false);
-    }
-    let water = &LIQUIDS[0];
-    let in_water = holds.is_none_or(|liquid| liquid.name == water.name);
     // What the cauldron holds next, the event, and what the player gets back.
     let (next, event, back) = if let Some(liquid) = poured {
         if holds.is_some_and(|other| other.name != liquid.name) {
@@ -129,9 +119,7 @@ pub(super) fn used(world: &mut World, click: &Click) -> Option<bool> {
     };
     let back: ItemStack = crate::server::game::world_stack(world, back, 1)?;
     set_contents(world, click, next);
-    let over = 0.375 + 0.125 * f64::from(level.max(next.1));
-    let at = click.pos.as_dvec3() + DVec3::new(0.5, over, 0.5);
-    level_event(world, at, event, PLAIN_COLOUR);
+    announce(world, click.pos, level.max(next.1), event, PLAIN_COLOUR);
     if back.item_id() == POTION {
         sound(world, centre(click.pos), "bottle.fill", -1);
     }
@@ -139,28 +127,14 @@ pub(super) fn used(world: &mut World, click: &Click) -> Option<bool> {
     Some(true)
 }
 
-/// Water washes the colour off a dyed shulker box; `None` without enough of it
-/// (the box is then placed against the cauldron).
-fn wash(world: &mut World, click: &Click, level: i32, washed: ItemStack) -> Option<bool> {
-    let water = &LIQUIDS[0];
-    let holds_water = matches!(
-        click.block.state_value(click.state, LIQUID),
-        Some(StateValue::Str(name)) if name == water.name
-    );
-    if !holds_water || level < BOTTLE {
-        return None;
-    }
-    if is_mixed(&actor(world, click.pos, TEMPLATE)?) {
-        return Some(false);
-    }
-    set_contents(world, click, (water, level - BOTTLE));
+/// Send `event` over the cauldron at `pos`, whose water stood no higher than `level`.
+fn announce(world: &World, pos: IVec3, level: i32, event: i32, colour: i32) {
     let over = 0.375 + 0.125 * f64::from(level);
-    let at = click.pos.as_dvec3() + DVec3::new(0.5, over, 0.5);
-    level_event(world, at, CLEAN, PLAIN_COLOUR);
-    exchange(world, click.player, Some(washed));
-    Some(true)
+    let at = pos.as_dvec3() + DVec3::new(0.5, over, 0.5);
+    level_event(world, at, event, colour);
 }
 
+/// Fill the cauldron with `level` of `liquid`, nothing mixed into it.
 fn set_contents(world: &mut World, click: &Click, (liquid, level): (&Liquid, i32)) {
     let pos: IVec3 = click.pos;
     let next = click
@@ -174,7 +148,8 @@ fn set_contents(world: &mut World, click: &Click, (liquid, level): (&Liquid, i32
     if let Some(next) = next.filter(|next| *next != click.state) {
         set_block(world, pos, next, false);
     }
-    if let Some(actor) = actor(world, pos, TEMPLATE) {
+    if let Some(mut actor) = actor(world, pos, TEMPLATE) {
+        mixed::Mix::Clear.put(&mut actor);
         store_actor(world, pos, actor);
     }
 }

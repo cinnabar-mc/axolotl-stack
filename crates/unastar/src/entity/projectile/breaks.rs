@@ -1,6 +1,7 @@
 //! Blocks a projectile breaks by hitting them: chorus flowers, which drop
 //! themselves, decorated pots, which fall apart into what a pickaxe makes of
-//! them, and pointed dripstone, by tridents only.
+//! them, and pointed dripstone, by tridents only; and those that only feel the
+//! hit ([`touch`]).
 //!
 //! `projectilesCanBreakBlocks` turns it off. A player's projectile breaks what
 //! the player may break, a mob's what `mobGriefing` allows, and nobody's (a
@@ -17,9 +18,8 @@ use crate::entity::components::{GameMode, Player, Velocity};
 use crate::entity::mob::MobKind;
 use crate::entity::systems::BlockSource;
 use crate::registry::block::BlockId;
-use crate::server::game::blocks::{destroy_block_with, write_block};
+use crate::server::game::blocks::destroy_block_by;
 use crate::server::game::client_packets::permissions::{Ability, may};
-use crate::world::chunk::blocks::AIR;
 use crate::world::rules::GameRules;
 use crate::world::weather::rule_on;
 
@@ -76,10 +76,25 @@ pub(super) fn strike(
     let tool = (block == Some(BlockId::DECORATED_POT))
         .then(|| crate::server::game::world_stack(world, PICKAXE, 1))
         .flatten();
-    destroy_block_with(world, cell, tool.as_ref(), |world| {
-        write_block(world, cell, *AIR, false);
-    });
+    destroy_block_by(world, cell, tool.as_ref());
     true
+}
+
+/// `projectile`, flying along `flight`, hit a block at `at` that it did not
+/// break: a target gives power and a big dripleaf tips over.
+pub(super) fn touch(world: &mut World, projectile: Entity, at: DVec3, flight: DVec3) {
+    let Some(kind) = world
+        .get::<MobKind>(projectile)
+        .map(|kind| kind.0.actor_type)
+    else {
+        return;
+    };
+    let cell = (at + flight.normalize_or_zero() * BEFORE_FACE)
+        .floor()
+        .as_ivec3();
+    let arrow = matches!(kind, ActorType::Arrow | ActorType::ThrownTrident);
+    crate::server::game::redstone::target::struck(world, cell, at, arrow);
+    crate::server::game::block_update::stepped::shot(world, cell);
 }
 
 fn allowed(world: &World, owner: Option<Entity>) -> bool {

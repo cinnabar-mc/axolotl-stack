@@ -945,6 +945,12 @@ fn as_described(item: &str) -> Vec<Click> {
         }
         // Where the water plants may go was not measured out of water.
         Stays::OnStone if in_water => Vec::new(),
+        // BDS leaves one on stone that `/setblock` put there, which is no click;
+        // a player needs clay or moss for it (public reference).
+        Stays::OnStone if item == "minecraft:small_dripleaf_block" => {
+            let clay = state("minecraft:clay", &json!({}));
+            vec![click("on clay", (IVec3::ZERO, clay), ON_TOP)]
+        }
         Stays::OnStone => vec![click("on stone", (IVec3::ZERO, stone), ON_TOP)],
     }
 }

@@ -211,3 +211,122 @@ fn items_with_a_compostable_component_compost() {
         assert_eq!(arena.held().unwrap().count, 1);
     }
 }
+
+/// A pot takes one kind from any side and a composter only from above; each gives
+/// what it has to a hopper below, one at a time, and neither when that is full.
+#[test]
+fn hoppers_fill_and_empty_pots_and_composters() {
+    use crate::server::game::utility::{emptied, fed};
+    let one = |arena: &mut Arena, item: &str| {
+        crate::server::game::world_stack(arena.world(), item, 5).unwrap()
+    };
+    let mut arena = Arena::with("minecraft:decorated_pot");
+    let (stone, dirt) = (
+        one(&mut arena, "minecraft:stone"),
+        one(&mut arena, "minecraft:dirt"),
+    );
+    for from_above in [true, false] {
+        assert_eq!(fed(arena.world(), AT, &stone, from_above), Some(true));
+    }
+    assert_eq!(fed(arena.world(), AT, &dirt, true), Some(false));
+    assert_eq!(emptied(arena.world(), AT, |_| false), Some(false));
+    for left in [Some(1), None] {
+        let took = emptied(arena.world(), AT, |held| {
+            held.item_id() == "minecraft:stone"
+        });
+        assert_eq!(took, Some(true));
+        let held = pot::held(arena.world(), AT).map(|held| held.count);
+        assert_eq!(held, left);
+    }
+    assert_eq!(emptied(arena.world(), AT, |_| true), Some(false));
+
+    let mut arena = Arena::with("minecraft:composter");
+    let seeds = one(&mut arena, "minecraft:wheat_seeds");
+    assert_eq!(fed(arena.world(), AT, &stone, true), Some(false));
+    assert_eq!(fed(arena.world(), AT, &seeds, false), Some(false));
+    assert_eq!(emptied(arena.world(), AT, |_| true), Some(false));
+    for _ in 0..1_000 {
+        if fed(arena.world(), AT, &seeds, true) == Some(false) {
+            break;
+        }
+    }
+    let level = |arena: &mut Arena| arena.state(AT, "composter_fill_level");
+    assert_eq!(level(&mut arena), StateValue::Int(7), "it rots first");
+    assert_eq!(emptied(arena.world(), AT, |_| true), Some(false));
+    arena.ticks(21);
+    assert_eq!(level(&mut arena), StateValue::Int(8));
+    assert_eq!(emptied(arena.world(), AT, |_| false), Some(false));
+    let meal = |stack: &ItemStack| stack.item_id() == "minecraft:bone_meal" && stack.count == 1;
+    assert_eq!(emptied(arena.world(), AT, meal), Some(true));
+    assert_eq!(level(&mut arena), StateValue::Int(0));
+
+    let mut arena = Arena::with("minecraft:stone");
+    assert_eq!(fed(arena.world(), AT, &stone, true), None);
+    assert_eq!(emptied(arena.world(), AT, |_| true), None);
+}
+
+/// The dragon's head moves its jaw while it has power.
+#[test]
+fn a_powered_dragon_head_moves() {
+    let mut arena = Arena::with("minecraft:dragon_head");
+    let moves = |arena: &mut Arena| {
+        let actor = block_actors::read(arena.world(), AT)?;
+        match actor.0.get("DoingAnimation") {
+            Some(NBTTag::Byte(moves)) => Some(moves.0),
+            _ => None,
+        }
+    };
+    arena.0.set(AT - IVec3::X, "minecraft:redstone_block");
+    arena.ticks(4);
+    assert_eq!(moves(&mut arena), Some(1));
+    arena.0.set(AT - IVec3::X, AIR);
+    arena.ticks(4);
+    assert_eq!(moves(&mut arena), Some(0));
+}
+
+/// Compost that was saved before it was ready becomes bone meal all the same.
+#[test]
+fn compost_ripens_after_its_chunk_loaded() {
+    let level = "composter_fill_level";
+    let mut arena = Arena::with(AIR);
+    arena.put(AT, "minecraft:composter", level, StateValue::Int(7));
+    arena.reload_chunk();
+    arena.ticks(22);
+    assert_eq!(arena.state(AT, level), StateValue::Int(8));
+
+    // A hopper that finds one waiting starts it too.
+    arena.put(AT, "minecraft:composter", level, StateValue::Int(7));
+    let seeds =
+        crate::server::game::world_stack(arena.world(), "minecraft:wheat_seeds", 1).unwrap();
+    let fed = crate::server::game::utility::fed(arena.world(), AT, &seeds, true);
+    assert_eq!(fed, Some(false));
+    arena.ticks(22);
+    assert_eq!(arena.state(AT, level), StateValue::Int(8));
+}
+
+/// An item this server does not know is lost with its block, those beside it are not.
+#[test]
+fn an_unknown_item_takes_no_other_with_it() {
+    for (block, item) in [
+        ("minecraft:oak_shelf", "minecraft:diamond"),
+        ("minecraft:chiseled_bookshelf", "minecraft:book"),
+    ] {
+        let mut arena = Arena::with(block);
+        let known = crate::server::game::world_stack(arena.world(), item, 1).unwrap();
+        let known = crate::block_entity::item_to_nbt(&known);
+        let mut unknown = known.clone();
+        let name = block_actors::string("addon:gem");
+        unknown.0.insert("Name".to_owned(), name);
+        let mut actor = block_actors::default_compound(block, AT).unwrap();
+        let items = [unknown, known].map(NBTTag::Compound).to_vec();
+        let items = NBTTag::List(tag::List(items));
+        actor.0.insert("Items".to_owned(), items);
+        block_actors::write(arena.world(), AT, actor).unwrap();
+        arena.break_block(AT);
+        let dropped = arena.dropped_names();
+        assert!(
+            dropped.contains(&(item.to_owned(), 1)),
+            "{block}: {dropped:?}"
+        );
+    }
+}

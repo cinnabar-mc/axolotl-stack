@@ -239,6 +239,9 @@ pub(crate) fn used(world: &mut World, player: Entity, pos: IVec3) -> Option<bool
     if let Some(used) = super::growth::harvest::used(world, player, pos, &entry, state) {
         return Some(used);
     }
+    if super::redstone::daylight::turned(world, pos, &entry, state) {
+        return Some(false);
+    }
     let id = entry.string_id.as_str();
     if entry.state_value(state, "door_hinge_bit").is_some() {
         if is_iron(&entry) {

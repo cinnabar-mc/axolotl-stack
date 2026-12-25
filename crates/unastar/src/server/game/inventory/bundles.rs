@@ -127,14 +127,36 @@ pub fn show_bundles(world: &mut World, players: &mut Players) {
 /// The bundles in the slots `player` sees.
 fn in_reach(world: &mut World, player: Entity) -> VecDeque<ItemStack> {
     let mut found = VecDeque::new();
-    let mut add = |stacks: &[ItemStack]| {
-        found.extend(
-            stacks
-                .iter()
-                .filter(|stack| bundle::is_bundle(stack))
-                .cloned(),
-        );
-    };
+    each_seen(world, player, |stacks| {
+        let bundles = stacks.iter().filter(|stack| bundle::is_bundle(stack));
+        found.extend(bundles.cloned());
+    });
+    found
+}
+
+/// Every stack `player` can name by its id: in the slots it sees, and in the bundles
+/// there and in those, as it knows them.
+#[cfg(test)]
+pub(in crate::server::game) fn all_named(world: &mut World, player: Entity) -> Vec<ItemStack> {
+    let mut found = Vec::new();
+    each_seen(world, player, |stacks| found.extend(stacks.iter().cloned()));
+    let ids = world.get::<RequestIdAssignments>(player);
+    let mut next = 0;
+    while let Some(stack) = found.get(next) {
+        assert!(found.len() < 1 << 20, "a bundle is in itself");
+        let inside = ids
+            .filter(|_| bundle::is_bundle(stack) && stack.net_id != 0)
+            .and_then(|ids| ids.bundles.inside(stack));
+        let inside = inside.unwrap_or_default().to_vec();
+        found.extend(inside);
+        next += 1;
+    }
+    found.retain(|stack| !stack.is_empty() && stack.net_id != 0);
+    found
+}
+
+/// The slots `player` sees, a container at a time.
+fn each_seen(world: &mut World, player: Entity, mut add: impl FnMut(&[ItemStack])) {
     if let Some(main) = world.get::<MainInventory>(player) {
         add(main.0.slots());
     }
@@ -155,7 +177,6 @@ fn in_reach(world: &mut World, player: Entity) -> VecDeque<ItemStack> {
     if let Some(window) = window {
         add(window.slots());
     }
-    found
 }
 
 fn show(world: &mut World, player: Entity) {

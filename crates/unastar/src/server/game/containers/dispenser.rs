@@ -23,6 +23,8 @@ use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
 use rand::Rng;
 
+mod acts;
+
 use super::super::item_use::fish_bucket;
 use super::super::items::world_stack;
 use super::super::liquids::Poured;
@@ -163,7 +165,8 @@ pub(in crate::server::game) fn triggered(world: &mut World, pos: IVec3) {
         return;
     };
     let pos = pos.to_array();
-    if containers.firing.values().any(|due| due.contains(&pos)) {
+    if containers.unfired.contains(&pos) || containers.firing.values().any(|due| due.contains(&pos))
+    {
         return;
     }
     let due = containers.tick + FIRE_DELAY;
@@ -183,6 +186,12 @@ pub(super) fn fire_due(world: &mut World, tick: u64) {
         };
         for pos in due.remove() {
             let pos = IVec3::from_array(pos);
+            // Its chunk went away: BDS 1.26.51 fires it when that is back.
+            if world.block_at(pos).is_none() {
+                let mut containers = world.resource_mut::<BlockContainers>();
+                containers.unfired.insert(pos.to_array());
+                continue;
+            }
             match kind_at(world, pos) {
                 Some((ContainerKind::Crafter, _)) => crafter::craft(world, pos),
                 _ => fire(world, pos),
@@ -304,7 +313,9 @@ pub(super) fn throw_out(world: &mut World, shot: &Shot, stack: ItemStack) {
 /// it there.
 pub(super) fn feed(world: &mut World, shot: &Shot, stack: &ItemStack) -> Option<bool> {
     let Some(kind) = load(world, shot.front) else {
-        return super::actors::insert(world, shot.front, stack);
+        let from_above = shot.step == IVec3::NEG_Y;
+        return super::super::utility::fed(world, shot.front, stack, from_above)
+            .or_else(|| super::actors::insert(world, shot.front, stack));
     };
     if kind == ContainerKind::EnderChest {
         return None;
@@ -334,6 +345,9 @@ fn act(world: &mut World, shot: &Shot, stack: &ItemStack) -> Fired {
             tracing::warn!(%error, item = stack.item_id(), "a dispenser could not launch");
             return Fired::Popped;
         }
+    }
+    if let Some(fired) = acts::act(world, shot, stack) {
+        return fired;
     }
     match stack.item_id() {
         "minecraft:water_bucket" => empty_bucket(world, shot, Some(LiquidKind::Water)),
@@ -366,6 +380,18 @@ fn act(world: &mut World, shot: &Shot, stack: &ItemStack) -> Fired {
             if super::super::wither::skull_dispensed(world, shot.front) =>
         {
             Used::one_of(stack).into()
+        }
+        "minecraft:carved_pumpkin"
+            if super::super::golems::pumpkin_dispensed(world, shot.front) =>
+        {
+            Used::one_of(stack).into()
+        }
+        "minecraft:glowstone" => {
+            match super::super::respawn_anchor::charge_dispensed(world, shot.front) {
+                Some(true) => Used::one_of(stack).into(),
+                Some(false) => Fired::Failed,
+                None => Fired::Popped,
+            }
         }
         "minecraft:tnt" => {
             let primed = in_world(world, shot.front)
@@ -511,7 +537,7 @@ fn fill_bucket(world: &mut World, shot: &Shot, stack: &ItemStack) -> Fired {
     .into()
 }
 
-/// Flint and steel lights TNT in front or sets fire to the air there, and
+/// Flint and steel lights TNT, a campfire or a candle in front or sets fire to the air there, and
 /// wears.
 fn light(world: &mut World, shot: &Shot, stack: &ItemStack) -> Fired {
     let front = shot.front;
@@ -523,7 +549,7 @@ fn light(world: &mut World, shot: &Shot, stack: &ItemStack) -> Fired {
         super::super::blocks::write_block(world, front, air, false);
         explosion::prime_tnt(world, front, None);
         super::super::block_update::world_changed(world, front, false);
-    } else {
+    } else if !item_use::on_block::light_at(world, front) {
         let registry = world.registry();
         let on_soul = world
             .block_at(front - IVec3::Y)
@@ -552,10 +578,19 @@ fn light(world: &mut World, shot: &Shot, stack: &ItemStack) -> Fired {
     Used::leaving(worn.unwrap_or_else(|| stack.clone())).into()
 }
 
-/// Shears and a glass bottle take the honey of a full hive in front; anywhere
-/// else they pop out.
+/// Shears and a glass bottle take the honey of a full hive in front, a bottle
+/// also the water of a source; anywhere else they pop out.
 fn harvest(world: &mut World, shot: &Shot, stack: &ItemStack) -> Fired {
-    let Some(honey) = super::super::utility::dispensed_at_hive(world, shot.front, stack) else {
+    let honey = super::super::utility::dispensed_at_hive(world, shot.front, stack).or_else(|| {
+        (stack.item_id() == "minecraft:glass_bottle")
+            .then(|| acts::bottle(world, shot))
+            .flatten()
+    });
+    let cell = Aabb::new(shot.front.as_dvec3(), (shot.front + IVec3::ONE).as_dvec3());
+    let sheared = honey.is_none()
+        && stack.item_id() == "minecraft:shears"
+        && crate::entity::mob::interaction::interact::shear_dispensed(world, cell, stack);
+    let Some(honey) = honey.or_else(|| sheared.then(ItemStack::empty)) else {
         return Fired::Popped;
     };
     if honey.is_empty() {

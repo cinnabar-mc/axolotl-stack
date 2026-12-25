@@ -29,6 +29,7 @@ use crate::server::game::capture_replay::Replay;
 use crate::server::game::packet_queues::{BlockAction, BlockPacketQueue};
 use crate::world::ecs::ChunkData;
 
+mod cauldrons;
 mod hives;
 mod keepers;
 mod shelves;
@@ -1310,7 +1311,7 @@ fn a_cauldron_washes_a_shulker_box() {
         let stack = crate::server::game::world_stack(arena.world(), name, 1).unwrap();
         with_item_tag(&stack, held.clone())
     };
-    for left in [4, 2, 0] {
+    for left in (0..6).rev() {
         let dyed = box_of(&mut arena, "minecraft:red_shulker_box");
         arena.hold_stack(dyed);
         arena.click(AT, TOP);
@@ -1326,23 +1327,6 @@ fn a_cauldron_washes_a_shulker_box() {
     let block = at(arena.world(), AT + IVec3::Y).unwrap().0;
     assert_eq!(block.string_id, "minecraft:red_shulker_box");
     assert!(arena.held().is_none());
-}
-
-#[test]
-fn a_cauldron_with_a_potion_gives_no_water() {
-    let mut arena = Arena(Replay::new());
-    let full = StateValue::Int(6);
-    arena.put(AT, "minecraft:cauldron", "fill_level", full);
-    let mut actor = block_actors::default_compound("minecraft:cauldron", AT).unwrap();
-    let healing = NBTTag::Short(tag::Short(21));
-    actor.0.insert("PotionId".to_owned(), healing);
-    block_actors::write(arena.world(), AT, actor).unwrap();
-    for item in ["minecraft:glass_bottle", "minecraft:bucket"] {
-        arena.hold(item, 1);
-        arena.click(AT, TOP);
-        assert_eq!(arena.held().unwrap().item_id(), item);
-        assert_eq!(arena.state(AT, "fill_level"), StateValue::Int(6));
-    }
 }
 
 #[test]

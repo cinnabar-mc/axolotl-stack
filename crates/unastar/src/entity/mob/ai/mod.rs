@@ -83,11 +83,12 @@ pub mod silverfish;
 pub(crate) mod sit;
 mod skip;
 mod soar;
+mod spear;
 pub(crate) mod spell;
 mod swim;
 mod swim_flock;
 pub(crate) mod swim_squid;
-mod targeting;
+pub(crate) mod targeting;
 mod timer_flags;
 pub(crate) mod transport;
 mod turns;
@@ -291,6 +292,8 @@ struct Deferred {
     interests: Vec<(Entity, interest::InterestWork)>,
     /// Crossbows being loaded.
     crossbows: Vec<(Entity, crossbow::CrossbowWork)>,
+    /// Spears raised and lowered.
+    spears: Vec<(Entity, spear::SpearWork)>,
     /// The skulls of withers and the shots goals aim themselves.
     skulls: Vec<(Entity, wither::SkullShot)>,
     aimed: Vec<(Entity, breeze::AimedShot)>,
@@ -489,6 +492,9 @@ pub fn tick_mob_ai(
     }
     for (entity, work) in deferred.crossbows.drain(..) {
         crossbow::finish(world, entity, work);
+    }
+    for (entity, work) in deferred.spears.drain(..) {
+        spear::finish(world, entity, work);
     }
     for (entity, work) in deferred.spells.drain(..) {
         spell::finish(world, entity, work);
@@ -1378,6 +1384,9 @@ fn apply(world: &mut World, entity: Entity, output: Output, deferred: &mut Defer
     deferred
         .crossbows
         .extend(effects.crossbow.map(|work| (entity, work)));
+    deferred
+        .spears
+        .extend(effects.spear.map(|work| (entity, work)));
     deferred
         .spells
         .extend(effects.spells.into_iter().map(|work| (entity, work)));

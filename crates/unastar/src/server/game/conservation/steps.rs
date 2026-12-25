@@ -368,7 +368,7 @@ static BEASTS: [Beast; 9] = [
 ];
 
 /// What players are given: item, how many, data value.
-static SUPPLIES: [(&str, u8, u8); 29] = [
+static SUPPLIES: [(&str, u8, u8); 30] = [
     ("oak_log", 8, 0),
     ("oak_planks", 16, 0),
     ("stick", 8, 0),
@@ -394,6 +394,7 @@ static SUPPLIES: [(&str, u8, u8); 29] = [
     ("brush", 1, 0),
     ("red_dye", 4, 0),
     ("diamond_sword", 1, 0),
+    ("trident", 1, 0),
     ("lapis_lazuli", 16, 0),
     ("glass_bottle", 2, 0),
     ("emerald", 8, 0),
@@ -418,6 +419,8 @@ const PLACED: [&str; 8] = [
 const MEALS: [&str; 3] = ["bread", "potato", "potion"];
 /// Ticks a meal takes.
 const MEAL_TICKS: u32 = 32;
+/// Ticks a trident is drawn, and a few to spare.
+const DRAW_TICKS: u32 = 14;
 
 /// A grid recipe of one ingredient that keeps its worth.
 struct Recipe {
@@ -911,6 +914,12 @@ impl Writer<'_> {
         }
         if self.rng.chance(20) {
             return self.with(who, &["bundle"], None, "use");
+        }
+        if self.rng.chance(25) {
+            self.with(who, &["trident"], None, "use");
+            let drawn = 2 + DRAW_TICKS / self.shape.pace;
+            self.players[who].busy = self.step + drawn;
+            return self.later(drawn, who, None, "let-go");
         }
         if self.rng.chance(50) {
             let hurt = format!("run /damage {} 12 magic", NAMES[who]);

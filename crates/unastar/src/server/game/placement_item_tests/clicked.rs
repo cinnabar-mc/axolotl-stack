@@ -14,17 +14,7 @@ use super::*;
 /// How ours answers otherwise than BDS, and for which items; their rows name the
 /// same gap.
 /// An item that answers like BDS must leave the list.
-const DIFFERS: &[(&str, &[&str])] = &[
-    // The two of `feat/blocks-rest-2`, which mends both.
-    (
-        "is placed by a survival player; BDS refuses it",
-        &["allow", "border_block", "deny"],
-    ),
-    (
-        "keeps signal 0; BDS sets it from the sky at once",
-        &["daylight_detector"],
-    ),
-];
+const DIFFERS: &[(&str, &[&str])] = &[];
 
 /// States BDS draws at random, `any` in the fixture.
 const RANDOM: &[&str] = &[
