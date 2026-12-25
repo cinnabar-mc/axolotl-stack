@@ -17,6 +17,7 @@ use jolyne::valentine::{
 };
 use unastar_data::recipes::RecipeRegistry;
 
+use super::hunger::ExhaustionValues;
 use super::inventory::actor_pick::ActorPickItems;
 use super::inventory::stations::StationRules;
 use super::{GameServer, books, check_station_rules, join_data, liquids, redstone, types};
@@ -27,6 +28,7 @@ use crate::crafting::unlocks::{self, RecipeUnlocks};
 use crate::entity::definition::properties::ActorPropertyRegistry;
 use crate::entity::mob::MobRegistry;
 use crate::entity::mob::ai::PathBlockTable;
+use crate::entity::player_life::PlayerRules;
 use crate::entity::player_life::authority::MotionTable;
 use crate::entity::spawning::{self, NaturalSpawnRules};
 use crate::registry::addons::Addons;
@@ -49,6 +51,8 @@ pub(super) struct Content {
     catalog: CraftingCatalog,
     executor: Arc<CraftingExecutor>,
     unlocks: RecipeUnlocks,
+    player: PlayerRules,
+    exhaustion: ExhaustionValues,
     books: books::BookItems,
     stations: StationRules,
     actor_picks: ActorPickItems,
@@ -103,6 +107,7 @@ impl Content {
         items.set_added_blocks(blocks.added_network_numbers().collect());
         let items = Arc::new(items);
         let (definitions, actor_properties, mobs) = addons.mobs(&items, tables);
+        let player = addons.player();
         let mut entities = EntityRegistry::new();
         entities.load_vanilla(&definitions);
         let new_entities = Addons::list_actors(&mut entities, &definitions);
@@ -124,6 +129,10 @@ impl Content {
         Self {
             unlocks: unlocks::compile(&catalog, &items)
                 .expect("vanilla unlock conditions compile, and checked ones of packs"),
+            player: PlayerRules::compile(&player)
+                .expect("vanilla player definition, or a checked one"),
+            exhaustion: ExhaustionValues::of(&player)
+                .expect("vanilla player definition, or a checked one"),
             books: books::BookItems::resolve(&items)
                 .expect("vanilla book and quill and written book"),
             stations: StationRules::compile(&items)
@@ -184,6 +193,8 @@ impl Content {
         world.insert_resource(types::RecipeRegistryResource(self.recipes));
         world.insert_resource(types::CraftingCatalogResource(self.catalog));
         world.insert_resource(types::CraftingExecutorResource(self.executor));
+        world.insert_resource(self.player);
+        world.insert_resource(self.exhaustion);
         world.insert_resource(self.books);
         world.insert_resource(self.stations);
         world.insert_resource(self.actor_picks);

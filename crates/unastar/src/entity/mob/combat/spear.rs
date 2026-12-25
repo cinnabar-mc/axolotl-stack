@@ -40,6 +40,7 @@ use crate::entity::mob::gear::mainhand;
 use crate::entity::mob::net::sound::play_level_sound;
 use crate::entity::mob::state::{AttackTarget, Dead};
 use crate::entity::mob::{MobKind, constants::TICKS_PER_SECOND};
+use crate::entity::player_life::PlayerRules;
 use crate::entity::player_life::authority::PlayerMotion;
 use crate::entity::player_life::hurt::push_player;
 use crate::entity::projectile::{segment_entry, view_direction};
@@ -397,7 +398,7 @@ fn stab(world: &mut World, lance: &Lance, target: Entity, along: f64, now: u64) 
         return;
     }
     let bare = if player {
-        unastar_data::melee::attack_damage(None)
+        PlayerRules::hand(world)
     } else {
         let attack = world.get::<AttackConfig>(holder).cloned();
         attack.map_or(0.0, |attack| {

@@ -361,7 +361,7 @@ fn struck_by(world: &World, actor: Entity) -> Option<ActorType> {
     world
         .get::<StruckBy>(actor)
         .filter(|struck| struck.tick == now)
-        .map(|struck| struck.actor_type)
+        .and_then(|struck| struck.actor_type)
 }
 
 /// Whether a hit of `cause` bounces off the shut shell of `mob`: an arrow's or a

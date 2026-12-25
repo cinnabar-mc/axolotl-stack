@@ -791,9 +791,10 @@ pub(crate) fn check_rows(family: &str, all: Vec<Value>, ignored: &[usize]) {
             skipped.push(format!("{name}: {reason}"));
             continue;
         }
+        let written = name.to_string();
         let across = ACROSS_CHUNKS
             .iter()
-            .find(|(of, row, _)| *of == family && *row == name.to_string());
+            .find(|(of, row, _)| *of == family && *row == written);
         let replayed = match across {
             // Read `t + 1` is the first to show what tick `t` does.
             Some((.., reads)) => replay_with(

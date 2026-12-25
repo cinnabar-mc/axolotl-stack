@@ -454,7 +454,7 @@ mod tests {
             encode(&event)
         };
         let ours_blank = blank(ours);
-        recorded(ours.event_type.clone())
+        recorded(ours.event_type)
             .iter()
             .any(|bds| blank(bds) == ours_blank)
     }

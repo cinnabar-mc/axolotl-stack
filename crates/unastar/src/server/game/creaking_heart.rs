@@ -211,7 +211,7 @@ fn watch_chunks(
 fn heart_of(world: &World, creaking: Entity) -> Option<IVec3> {
     let kind = world.get::<MobKind>(creaking)?;
     let home = world.get::<Home>(creaking)?;
-    (kind.0.actor_type == ActorType::Creaking).then(|| home.0.floor().as_ivec3())
+    (kind.0.actor_type == Some(ActorType::Creaking)).then(|| home.0.floor().as_ivec3())
 }
 
 /// `is_bound_to_creaking_heart`: the heart `creaking` came from still stands and
@@ -311,7 +311,7 @@ pub(crate) fn tick_hearts(world: &mut World, creakings: &mut QueryState<Creaking
     }
     let owned: HashMap<Entity, IVec3> = creakings
         .iter(world)
-        .filter(|(_, _, kind)| kind.0.actor_type == ActorType::Creaking)
+        .filter(|(_, _, kind)| kind.0.actor_type == Some(ActorType::Creaking))
         .map(|(creaking, home, _)| (creaking, home.0.floor().as_ivec3()))
         .collect();
     let now = world.resource::<TickCounter>().current;

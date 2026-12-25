@@ -296,7 +296,7 @@ fn unstable_tnt_goes_off_when_it_is_broken() {
         let primed = world
             .query::<&MobKind>()
             .iter(world)
-            .filter(|kind| kind.0.actor_type == ActorType::Tnt)
+            .filter(|kind| kind.0.actor_type == Some(ActorType::Tnt))
             .count();
         assert_eq!(primed, usize::from(unstable));
     }
