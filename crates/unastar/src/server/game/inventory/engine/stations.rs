@@ -59,6 +59,7 @@ impl Request<'_, '_> {
                     ui_slot,
                     stack: self.ui_stack(ui_slot).clone(),
                     remaining,
+                    optional: false,
                 });
         let consumption = std::array::from_fn(|_| expected.next());
         self.consumption = consumption;
@@ -180,7 +181,7 @@ impl Request<'_, '_> {
 
     /// Enchanting table: offer `net_id` of those shown for the stack in the
     /// table. The player needs the offer's levels and pays its position in
-    /// levels and in lapis.
+    /// levels and in lapis; a creative player needs neither.
     fn craft_enchant(&mut self, net_id: u32, num_crafts: u32) -> Result<(), Status> {
         let station = self.ctx.station;
         let input = self.ui_stack(ENCHANTING_INPUT_SLOT);
@@ -199,7 +200,7 @@ impl Request<'_, '_> {
         if !self.ctx.creative && station.levels < needed {
             return Err(Status::Insufficientplayerleveltoenchant);
         }
-        if self.ui_stack(ENCHANTING_MATERIAL_SLOT).count < price {
+        if !self.ctx.creative && self.ui_stack(ENCHANTING_MATERIAL_SLOT).count < price {
             return Err(Status::Missingmaterialitem);
         }
         let output = enchanted(
@@ -218,6 +219,9 @@ impl Request<'_, '_> {
                 levels: i32::from(price),
             },
         );
+        for expected in self.consumption.iter_mut().flatten() {
+            expected.optional = self.ctx.creative && expected.ui_slot == ENCHANTING_MATERIAL_SLOT;
+        }
         Ok(())
     }
 

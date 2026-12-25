@@ -221,6 +221,8 @@ struct ExpectedConsumption {
     ui_slot: u8,
     stack: ItemStack,
     remaining: u8,
+    /// The request may leave it out.
+    optional: bool,
 }
 
 /// Unsupported native contracts stay distinct from a mismatching grid. In
@@ -564,6 +566,7 @@ impl Request<'_, '_> {
                         .get(self.stores, (Store::Ui, usize::from(ui_slot)))
                         .clone(),
                     remaining,
+                    optional: false,
                 }
             })
         });
@@ -626,7 +629,7 @@ impl Request<'_, '_> {
             .consumption
             .iter()
             .flatten()
-            .any(|expected| expected.remaining != 0)
+            .any(|expected| expected.remaining != 0 && !expected.optional)
         {
             return Err(Status::Expecteditemslotnotfullyconsumed);
         }
