@@ -193,7 +193,7 @@ The server SHALL take a client's state without judging it where the simulation d
 - **WHEN** a client starts sprinting during trusted inputs and keeps sprinting after they end
 - **THEN** the copy follows it exactly, at sprint speed, without a correction
 
-Evidence: crates/unastar/src/entity/player_life/authority.rs (`MotionTable`, `Trust`, `Situation`, `PlayerMotion::input`), crates/unastar/src/server/game/movement.rs (`MAX_AUTH_INPUT_MOVE_DELTA_PER_TICK`, `situation_of`, test `moves_within_the_delta_are_accepted_and_larger_ones_rejected`), crates/unastar/src/entity/player_life/tests/authority.rs (`flight_is_trusted_within_64_blocks`, `a_trusted_velocity_is_bounded`, `a_survival_client_cannot_fly`, `situations_the_simulation_does_not_cover_are_trusted`, `a_slower_client_is_taken`, `a_knockback_must_be_followed`, `near_trusts_do_not_reach_far`, `a_riptide_pushes_the_copy_once`, `a_riptide_started_too_soon_pushes_the_next_input`, `a_push_carries_no_claimed_velocity_along`, `a_sprint_goes_on_after_trusted_inputs`, `waterlogged_blocks_are_water_and_falling_water_is_trusted`), crates/unastar/src/server/game/attributes.rs (`effect_modifiers_are_listed_as_bds_sends_them`), crates/unastar-rules/src/movement/authority.rs (`follow`), crates/unastar-rules/src/movement/tests.rs (`a_dishonest_swimmer_gains_nothing_by_repeating`, `a_dishonest_rider_gains_nothing_by_repeating`, `a_swimmer_cannot_refuse_a_knockback`), crates/bds-sweep/tests/movement_diff.rs (`unastar_moves_like_bds_in_every_scenario`, `a_player_moving_as_bds_did_is_never_corrected`, `a_player_moving_as_bds_measured_is_corrected_only_where_listed`), crates/unastar/src/entity/player_life/tests/movement.rs (`assert_corrections_like_bds`), [docs/parity/systems.toml](../../../docs/parity/systems.toml) (`player.movement`)
+Evidence: crates/unastar/src/entity/player_life/authority.rs (`MotionTable`, `Trust`, `Situation`, `PlayerMotion::input`), crates/unastar/src/server/game/movement.rs (`MAX_AUTH_INPUT_MOVE_DELTA_PER_TICK`, `situation_of`, test `moves_within_the_delta_are_accepted_and_larger_ones_rejected`), crates/unastar/src/entity/player_life/tests/authority.rs (`flight_is_trusted_within_64_blocks`, `a_trusted_velocity_is_bounded`, `a_survival_client_cannot_fly`, `situations_the_simulation_does_not_cover_are_trusted`, `a_slower_client_is_taken`, `a_knockback_must_be_followed`, `near_trusts_do_not_reach_far`, `a_riptide_pushes_the_copy_once`, `a_riptide_started_too_soon_pushes_the_next_input`, `a_worn_out_elytra_glides_nowhere`, `no_word_about_a_glide_spares_a_fall`, `a_push_carries_no_claimed_velocity_along`, `a_sprint_goes_on_after_trusted_inputs`, `waterlogged_blocks_are_water_and_falling_water_is_trusted`), crates/unastar/src/server/game/attributes.rs (`effect_modifiers_are_listed_as_bds_sends_them`), crates/unastar-rules/src/movement/authority.rs (`follow`), crates/unastar-rules/src/movement/tests.rs (`a_dishonest_swimmer_gains_nothing_by_repeating`, `a_dishonest_rider_gains_nothing_by_repeating`, `a_swimmer_cannot_refuse_a_knockback`), crates/bds-sweep/tests/movement_diff.rs (`unastar_moves_like_bds_in_every_scenario`, `a_player_moving_as_bds_did_is_never_corrected`, `a_player_moving_as_bds_measured_is_corrected_only_where_listed`), crates/unastar/src/entity/player_life/tests/movement.rs (`assert_corrections_like_bds`), [docs/parity/systems.toml](../../../docs/parity/systems.toml) (`player.movement`)
 
 ### Requirement: A trust gives a client nothing it could not do
 For every trust but flight the copy SHALL simulate the input and follow the client no farther than it could have come itself with what the trust is about: in position, along a way the player's box fits through; in velocity; and in ground contact. What is left MUST be judged like any other input. A knockback SHALL keep half of the copy's velocity, never of the reported one.
@@ -223,6 +223,18 @@ For every trust but flight the copy SHALL simulate the input and follow the clie
 - **WHEN** a client stops its glide, its elytra is taken off or worn out, or it starts and stops the glide in one input
 - **THEN** its copy falls from the next input on
 
+#### Scenario: An elytra that is worn out
+- **WHEN** a client whose elytra has one durability left says with every input that it starts a glide, 60 blocks up
+- **THEN** neither its copy nor the player glides, and it falls as without an elytra
+
+#### Scenario: A glide that saves nobody
+- **WHEN** a client says it starts a glide with its jump, or 1 to 4 inputs above the ground after a fall of 15 to 60 blocks, or reports each height up to 0.099 too high
+- **THEN** the fall hurts it as much as without, as the copy did not glide or came into each tick faster than 0.5 blocks
+
+#### Scenario: A knockback shown late in a fall
+- **WHEN** a client in soul speed boots is hit at the edge of a cliff 15 blocks high and shows it 5 to 19 inputs later, or never
+- **THEN** the fall counts for 14 blocks or more
+
 #### Scenario: Throws that add up
 - **WHEN** the server adds 3 blocks a tick to a gliding player's own velocity every 10 inputs
 - **THEN** the player gets no faster than 4 blocks a tick
@@ -239,7 +251,7 @@ For every trust but flight the copy SHALL simulate the input and follow the clie
 - **WHEN** a player eats, is too hungry to sprint, wears any of the enchanted boots or leggings, or hears of hits, effects and corrections up to 10 inputs late
 - **THEN** it is corrected no more than when its state was taken as reported
 
-Evidence: crates/unastar-rules/src/movement/server.rs (`Motion::input`, `Allowance`, `Way::take`), crates/unastar-rules/src/movement/server/tests.rs (`a_slower_client_gains_no_speed`, `a_slower_client_in_the_air_has_no_ground`, `a_wall_beside_a_slower_client_is_no_ground`, `a_knockback_cannot_be_ignored_where_a_client_is_trusted`, `a_hit_cannot_be_turned_around_by_what_is_said_of_the_velocity`, `a_fall_into_powder_snow_sinks_from_its_top_as_on_bds`, `a_glide_ends_when_anybody_ends_it`, `what_the_server_gives_does_not_add_up`, `no_trust_gains_speed`, `powder_snow_is_ground_only_in_leather_boots`, `a_spawn_gives_no_speed_and_no_ground`, `nothing_is_taken_through_a_wall`), crates/unastar-rules/src/movement/server/attack.rs (`no_hostile_sequence_beats_the_judgement`), crates/bds-sweep/tests/movement_server.rs (`honest_players_in_random_worlds_are_corrected_no_more_than_before`), crates/unastar/src/server/game/movement.rs (`process_auth_input`), [docs/decisions/0135](../../../docs/decisions/0135-bound-every-trust-by-the-copys-own-simulation.md)
+Evidence: crates/unastar-rules/src/movement/server.rs (`Motion::input`, `Allowance`, `Way::take`), crates/unastar-rules/src/movement/server/tests.rs (`a_slower_client_gains_no_speed`, `a_slower_client_in_the_air_has_no_ground`, `a_wall_beside_a_slower_client_is_no_ground`, `a_knockback_cannot_be_ignored_where_a_client_is_trusted`, `a_hit_cannot_be_turned_around_by_what_is_said_of_the_velocity`, `a_fall_into_powder_snow_sinks_from_its_top_as_on_bds`, `a_glide_ends_when_anybody_ends_it`, `a_worn_out_elytra_starts_no_glide`, `the_copy_says_what_a_fall_is_counted_by`, `what_the_server_gives_does_not_add_up`, `no_trust_gains_speed`, `powder_snow_is_ground_only_in_leather_boots`, `a_spawn_gives_no_speed_and_no_ground`, `nothing_is_taken_through_a_wall`), crates/unastar-rules/src/movement/server/attack.rs (`no_hostile_sequence_beats_the_judgement`), crates/bds-sweep/tests/movement_server.rs (`honest_players_in_random_worlds_are_corrected_no_more_than_before`), crates/unastar/src/server/game/movement.rs (`process_auth_input`), [docs/decisions/0135](../../../docs/decisions/0135-bound-every-trust-by-the-copys-own-simulation.md)
 
 ### Requirement: A client's inputs are held to the server's time
 The server SHALL simulate no more movement inputs of a player than 20 for each second of real time. A client that was silent MUST be able to catch up on up to 100 inputs, and on all it played while the server itself stood still. An input past that MUST NOT be played: the copy stays, and a client that says it is elsewhere is corrected, at most every sixth input, never disconnected. Of such an input only rotation, toggles and block actions count.
@@ -255,6 +267,7 @@ The server SHALL simulate no more movement inputs of a player than 20 for each s
 #### Scenario: A server that stood still
 - **WHEN** the server does nothing for ten seconds and 200 inputs of a client wait for it
 - **THEN** all of them are simulated
+- **AND** so are those of a lag of up to five seconds before it
 
 #### Scenario: A slow server
 - **WHEN** a server manages 5 ticks a second and a client stands still for ten minutes, then sends all it can

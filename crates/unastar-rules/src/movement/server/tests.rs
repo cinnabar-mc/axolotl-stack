@@ -382,7 +382,7 @@ fn no_trust_gains_speed() {
 #[test]
 fn a_rocket_drives_the_glide_the_server_counts() {
     let glides = Situation {
-        glide: true,
+        elytra: Elytra::Fit,
         ..Situation::default()
     };
     let level = Controls {
@@ -552,7 +552,7 @@ fn powder_snow_is_ground_only_in_leather_boots() {
 #[test]
 fn a_glide_ends_when_anybody_ends_it() {
     let worn = Situation {
-        glide: true,
+        elytra: Elytra::Fit,
         ..Situation::default()
     };
     let still = Controls::default();
@@ -592,12 +592,134 @@ fn a_glide_ends_when_anybody_ends_it() {
     assert!(!motion.body.gliding, "ended by the server");
 }
 
+/// With an elytra too worn for it no input starts a glide, however often a client
+/// says so: after the server ends the glide the copy falls. (It used to start again
+/// with each input: 460 blocks from 60 up.)
+#[test]
+fn a_worn_out_elytra_starts_no_glide() {
+    let run = |starts: bool| {
+        let mut motion = at_rest([0.5, 60.0, 0.5]);
+        motion.body.on_ground = false;
+        let ahead = Controls {
+            sprint: true,
+            ..walk()
+        };
+        let mut situation = Situation {
+            elytra: Elytra::Fit,
+            ..Situation::default()
+        };
+        for input in 0..400 {
+            // What the server does with one that has a point left, after a second.
+            if input == 20 {
+                assert!(motion.body.gliding);
+                motion.end_glide();
+            }
+            if input == 1 {
+                situation.elytra = Elytra::WornOut;
+            }
+            let mut says = agreeing(&motion, ahead, &FLOOR);
+            says.flags.start_gliding = starts || input == 0;
+            motion.input(&says, &FLOOR, &situation);
+            assert_eq!(motion.body.gliding, input < 20, "input {input}");
+            if motion.body.on_ground {
+                break;
+            }
+        }
+        motion.body.feet[2]
+    };
+    assert_eq!(run(true), run(false));
+}
+
+/// What a fall is counted by. The copy says how fast it came into each input it
+/// glided through: a glide begun a few inputs before the ground came in fast, and
+/// one that was refused on the ground is none. It says when it took a knockback its
+/// client shows late, or never.
+#[test]
+fn the_copy_says_what_a_fall_is_counted_by() {
+    let worn = Situation {
+        elytra: Elytra::Fit,
+        ..Situation::default()
+    };
+    let still = Controls::default();
+    // A start on the ground is no glide, whatever follows.
+    let mut motion = at_rest([0.5, 0.0, 0.5]);
+    for input in 0..5 {
+        let jump = Controls {
+            jump: input == 0,
+            ..still
+        };
+        let mut says = agreeing(&motion, jump, &FLOOR);
+        says.flags.start_gliding = input == 0;
+        let outcome = motion.input(&says, &FLOOR, &worn);
+        assert_eq!(outcome.glide, None, "input {input}");
+    }
+    // A glide begun just above the ground: the landing is short, its speed is not.
+    let mut motion = at_rest([0.5, 40.0, 0.5]);
+    motion.body.on_ground = false;
+    let mut came = Vec::new();
+    while !motion.body.on_ground {
+        let mut says = agreeing(&motion, still, &FLOOR);
+        says.flags.start_gliding = motion.body.feet[1] < 4.0;
+        let from = motion.body;
+        let outcome = motion.input(&says, &FLOOR, &worn);
+        let glides = outcome.glide.is_some();
+        assert_eq!(glides, motion.body.gliding);
+        if let Some(speed) = outcome.glide {
+            // Give or take the judgement's pull.
+            assert!((speed - from.velocity[1]).abs() < 0.006, "{speed}");
+            came.push((speed, motion.body.feet[1] - from.feet[1]));
+        }
+    }
+    let (speed, moved) = came[came.len() - 1];
+    assert!(speed < -0.5 && moved > -0.5, "{came:?}");
+    // A hit where it is trusted, not shown and shown ten inputs later, or never.
+    let soul = Field(|[_, y, _]| under_soul(y));
+    let fast = wearing(MovementGear {
+        soul_speed: true,
+        ..GEAR
+    });
+    for shows in [true, false] {
+        let mut motion = at_rest([0.5, 0.0, 0.5]);
+        motion.give(Impulse::To([0.0, 0.4, 0.0]));
+        let mut client = at_rest([0.5, 0.0, 0.5]).body;
+        let mut late = Vec::new();
+        for input in 0..30 {
+            if shows && input == 10 {
+                client.velocity = [0.0, 0.4, 0.0];
+            }
+            step(&mut client, &still, &soul);
+            let says = Input {
+                feet: client.feet,
+                velocity: client.velocity,
+                controls: still,
+                flags: Flags {
+                    vertical_collision: client.vertical_collision,
+                    ..Flags::default()
+                },
+            };
+            if motion.input(&says, &soul, &fast).late_push {
+                late.push(input);
+            }
+        }
+        assert_eq!(late, [if shows { 10 } else { 20 }]);
+    }
+}
+
+/// Soul soil under y 0.
+fn under_soul(y: i32) -> Block {
+    if y < 0 {
+        solid(BlockKind::SoulSoil, 0.6)
+    } else {
+        Block::AIR
+    }
+}
+
 /// What the server gives a player that it adds to its own velocity every ten inputs
 /// of a glide (a riptide throw) does not add up: 4 blocks a tick is the most.
 #[test]
 fn what_the_server_gives_does_not_add_up() {
     let worn = Situation {
-        glide: true,
+        elytra: Elytra::Fit,
         ..Situation::default()
     };
     let air = Field(|_| Block::AIR);

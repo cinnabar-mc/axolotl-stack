@@ -76,6 +76,11 @@ else. The client being judged cannot see most of what BDS does.
   clock *and* the ticks: a slow server must not hold honest clients, nor a test that ticks fast. An
   input that is not played must skip everything a played one decides: a move of nothing still ended a
   fall, so a client that sent two inputs a tick landed 60 blocks down unhurt.
+- **One truth for each thing a player does.** The player's glide was kept twice, in its state and in the
+  copy, each with rules of its own for a start. Whatever one took and the other did not was a hole: a
+  glide that starts again after every stop, or a "glide" on the ground that took a fall's damage away.
+  Let the copy decide and the state follow. And count a fall by what the copy knew before the move: the
+  move itself is cut short by the ground.
 - **Replay through the server's own code.** A replay with its own copy of the judging passed while
   the server corrected 15 BDS traces: its trusts forgot that a player was held crouching.
 - **Trust only what the server can check, and bound each trust by who brings it about.** A

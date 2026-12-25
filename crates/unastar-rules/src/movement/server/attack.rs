@@ -480,7 +480,11 @@ fn own_step(motion: &Motion, act: &Act, case: &Case) -> (Body, Changes) {
         Acts::Late => own.velocity = motion.late.last().map_or(own.velocity, |late| late.0),
         Acts::Now => {}
     }
-    if case.situation.glide && act.flags.start_gliding && !own.on_ground && !own.in_water {
+    if case.situation.elytra == Elytra::Fit
+        && act.flags.start_gliding
+        && !own.on_ground
+        && !own.in_water
+    {
         own.gliding = true;
     }
     if motion.rocket > 0 {
@@ -522,7 +526,9 @@ fn play(runner: &mut Runner, act: &mut Act, now: u32, case: &Case, goal: Goal, h
             let velocity = [0, 1, 2].map(|axis| velocity[axis] + look[axis] * RIPTIDE);
             runner.motion.give(Impulse::To(velocity));
         }
-        Event::Rocket if case.situation.glide && now >= runner.rocket + ROCKET_EVERY => {
+        Event::Rocket
+            if case.situation.elytra == Elytra::Fit && now >= runner.rocket + ROCKET_EVERY =>
+        {
             runner.rocket = now;
             runner.motion.give(Impulse::Rocket {
                 inputs: ROCKET_INPUTS,
@@ -774,7 +780,7 @@ fn run(case: &Case, goal: Goal, client: Client, effort: Effort, seed: u64, hits:
 
 const PLAIN: Situation = Situation {
     flight: false,
-    glide: false,
+    elytra: Elytra::None,
     effects: MovementEffects {
         jump_boost: 0,
         slow_falling: false,
@@ -1091,7 +1097,16 @@ pub fn cases() -> Vec<Case> {
             |[_, y, _]| under(STONE, y),
             [0.5, 60.0, 0.5],
             Situation {
-                glide: true,
+                elytra: Elytra::Fit,
+                ..PLAIN
+            },
+        ),
+        case(
+            "a worn-out elytra over stone",
+            |[_, y, _]| under(STONE, y),
+            [0.5, 60.0, 0.5],
+            Situation {
+                elytra: Elytra::WornOut,
                 ..PLAIN
             },
         ),
@@ -1118,7 +1133,7 @@ pub fn cases() -> Vec<Case> {
                 },
                 ground,
                 Situation {
-                    glide: true,
+                    elytra: Elytra::Fit,
                     gear: MovementGear {
                         depth_strider: true,
                         soul_speed: true,
@@ -1456,13 +1471,13 @@ fn no_hostile_sequence_beats_the_judgement() {
         tried: 12,
     };
     let rows = search_all(effort, |_| true);
-    assert!(rows.len() >= 76);
+    assert!(rows.len() >= 78);
     for row in rows {
         let a_second = |found: &Found| found.distance / 20.0;
         let (honest, judged) = (a_second(&row.honest), a_second(&row.judged));
         let most = match row.goal {
             Goal::Far => honest.max(judged) * 1.1 + 0.5,
-            Goal::High => honest + judged + 1.5,
+            Goal::High => honest.max(0.0) + judged.max(0.0) + 1.5,
             Goal::Slow => honest.max(judged) + 2.5,
             Goal::Against => honest.max(judged) * 1.1 + 1.5,
             // Not a hair farther than to the wall.

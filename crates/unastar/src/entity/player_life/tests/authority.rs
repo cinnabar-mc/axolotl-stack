@@ -821,6 +821,103 @@ fn the_copy_glides_only_while_the_player_does() {
     assert_eq!(send(&mut h, vec![Flag::Stopgliding]), (false, false));
 }
 
+/// Put an elytra with `left` durability on `h`'s player.
+fn wear_elytra(h: &mut Harness, left: i32) {
+    use crate::entity::components::ArmourInventory;
+    use crate::item::enchant::with_durability_damage;
+    use crate::item::test_support::stack;
+    use crate::server::game::durability::max_durability;
+    let elytra = stack("minecraft:elytra", 1);
+    let most = elytra.item().map(max_durability).unwrap();
+    let elytra = with_durability_damage(&elytra, most - left);
+    let player = h.player;
+    let mut armour = h.world().get_mut::<ArmourInventory>(player).unwrap();
+    armour.set_chestplate(elytra).unwrap();
+}
+
+/// A client whose elytra has one durability left starts no glide, though it says so
+/// with every input: it falls as fast as without, and nobody sees it glide.
+#[test]
+fn a_worn_out_elytra_glides_nowhere() {
+    use unastar_rules::movement::Controls;
+    let ahead = Controls {
+        forward: 1.0,
+        ..Controls::default()
+    };
+    let run = |left: i32| {
+        let mut h = harness_sized(Difficulty::Peaceful, 4, 4);
+        let player = h.player;
+        wear_elytra(&mut h, left);
+        let start = h.feet();
+        h.put(start + DVec3::Y * 20.0);
+        let mut client = h.world().get::<PlayerMotion>(player).unwrap().body;
+        let mut glided = false;
+        for tick in 0..45 {
+            let mut input = h.predict(&mut client, &ahead, tick);
+            input.input_data.push(Flag::Startgliding);
+            h.route(input);
+            h.tick();
+            glided |= h.world().get::<PlayerMotion>(player).unwrap().body.gliding;
+            glided |= h.world().get::<PlayerState>(player).unwrap().gliding;
+        }
+        (h.feet().distance(start), glided)
+    };
+    let (far, glided) = run(1);
+    assert!(!glided && far < 12.0, "{far}");
+    assert!(run(2).1, "one with two left glides");
+}
+
+/// No word about a glide takes the damage of a fall away: not one said with the
+/// jump, which starts none, and not one said just above the ground, which does not
+/// slow the fall down.
+#[test]
+fn no_word_about_a_glide_spares_a_fall() {
+    use unastar_rules::movement::Controls;
+    let still = Controls::default();
+    // The inputs of the fall that say they start a glide, after one on the ground.
+    let run = |on_the_ground: bool, says: std::ops::Range<u64>| {
+        let mut h = harness(Difficulty::Easy);
+        h.rules().natural_regeneration = false;
+        let player = h.player;
+        wear_elytra(&mut h, 400);
+        let start = h.feet();
+        h.put(start);
+        let jump = Controls {
+            jump: on_the_ground,
+            ..still
+        };
+        let mut client = h.world().get::<PlayerMotion>(player).unwrap().body;
+        let mut input = h.predict(&mut client, &jump, 0);
+        if on_the_ground {
+            input.input_data.push(Flag::Startgliding);
+        }
+        h.route(input);
+        h.tick();
+        let glides = h.world().get::<PlayerState>(player).unwrap().gliding;
+        assert!(!glides, "a glide starts in the air");
+        h.put(start + DVec3::Y * 15.0);
+        let mut client = h.world().get::<PlayerMotion>(player).unwrap().body;
+        for tick in 1..80 {
+            if says.contains(&tick) && !client.on_ground {
+                client.gliding = true;
+            }
+            let mut input = h.predict(&mut client, &still, tick);
+            if says.contains(&tick) {
+                input.input_data.push(Flag::Startgliding);
+            }
+            h.route(input);
+            h.tick();
+        }
+        assert!(client.on_ground);
+        20.0 - h.health()
+    };
+    // 15 blocks take 22 inputs.
+    let plain = run(false, 0..0);
+    assert!((10.0..=13.0).contains(&plain), "{plain}");
+    assert_eq!(run(true, 0..0), plain, "said with the jump");
+    assert!(run(false, 19..80) >= plain - 1.0, "said above the ground");
+}
+
 /// Give `h`'s player a riptide trident in hand and still water beside it.
 fn riptide_by_water(h: &mut Harness) {
     use crate::entity::components::{HeldSlot, MainInventory};

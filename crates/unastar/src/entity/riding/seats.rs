@@ -118,6 +118,8 @@ pub fn seated(position: DVec3) -> Outcome {
         velocity: DVec3::ZERO,
         correction: None,
         judgement: Judgement::Trusted(Trust::Unsimulated),
+        glide: None,
+        late_push: false,
     }
 }
 

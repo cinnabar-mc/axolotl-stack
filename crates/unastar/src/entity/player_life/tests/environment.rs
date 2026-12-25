@@ -7,6 +7,42 @@ fn last_cause(h: &mut Harness) -> ActorDamageCause {
     h.world().get::<LastHurt>(player).unwrap().cause
 }
 
+/// A knockback lifts a falling player, and its fall begins anew: unless the server
+/// gave it a while ago and the client shows it only now. Then what it fell since
+/// counts, less the way up. A glide saves by how fast it comes into a tick, not by
+/// how far that takes it.
+#[test]
+fn a_knockback_shown_late_ends_no_fall() {
+    use crate::entity::player_life::environment::{FallStep, PlayerFall};
+    let landed = |late_push: bool, glide: Option<f64>| {
+        let mut fall = PlayerFall::default();
+        let mut go = |dy: f64, on_ground: bool, late_push: bool, glide: Option<f64>| {
+            fall.after_move(FallStep {
+                dy,
+                on_ground,
+                late_push,
+                glide,
+                ..FallStep::default()
+            });
+        };
+        for _ in 0..12 {
+            go(-0.5, false, false, None);
+        }
+        for (input, up) in [0.5, 0.375, 0.25, 0.125].into_iter().enumerate() {
+            go(up, false, late_push && input == 0, None);
+        }
+        for _ in 0..20 {
+            go(-0.5, false, false, None);
+        }
+        go(-0.1, true, false, glide);
+        fall.landing.unwrap()
+    };
+    assert_eq!(landed(false, None), 10.0);
+    assert_eq!(landed(true, None), 6.0 - 1.25 + 10.0);
+    assert_eq!(landed(true, Some(-0.9)), 14.75, "too fast a glide");
+    assert_eq!(landed(true, Some(-0.4)), 1.0);
+}
+
 /// Ten blocks of fall reported by `PlayerAuthInput`: `ceil(10 − 3)` = 7.
 #[test]
 fn a_ten_block_fall_deals_seven_damage() {

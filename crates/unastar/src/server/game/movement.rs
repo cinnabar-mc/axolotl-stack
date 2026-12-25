@@ -43,16 +43,17 @@ use crate::entity::components::{
 };
 use crate::entity::mob::environment::exposure::Freezing;
 use crate::entity::player_life::authority::{
-    LoadedBlocks, MAX_TRUSTED_MOVE, MotionTable, Outcome, PlayerMotion, Situation, WorldTerrain,
-    movement_effects_of, movement_gear_of,
+    Elytra, LoadedBlocks, MAX_TRUSTED_MOVE, MotionTable, Outcome, PlayerMotion, Situation,
+    WorldTerrain, movement_effects_of, movement_gear_of,
 };
-use crate::entity::player_life::environment::PlayerFall;
-use crate::entity::player_life::motion::{Move, PlayerMoves, Toggles, has_elytra};
+use crate::entity::player_life::environment::{FallStep, PlayerFall};
+use crate::entity::player_life::motion::{Move, PlayerMoves, Toggles};
 use crate::entity::player_life::pvp::{InputStart, Swing};
 use crate::entity::riding::Riding;
 use crate::entity::vehicle::steer::{SteerReport, SteerReports};
 use crate::protection::settling::{Moment, Nearby};
 use crate::protection::{Exploit, Guard};
+use crate::server::game::elytra::worn_elytra;
 use crate::server::game::types::BlockRegistryResource;
 use crate::world::ChunkManager;
 use crate::world::ecs::ChunkData;
@@ -484,12 +485,13 @@ fn process_auth_input(
     input.on_ground = outcome.on_ground;
 
     if let Some(mut fall) = fall {
-        fall.after_move(
-            new_pos.y - old_pos.y,
-            input.on_ground,
-            state.flying,
-            state.gliding,
-        );
+        fall.after_move(FallStep {
+            dy: new_pos.y - old_pos.y,
+            on_ground: input.on_ground,
+            flying: state.flying,
+            glide: outcome.glide,
+            late_push: outcome.late_push,
+        });
         // A slow-falling body counts no fall, as a mob's does not (BDS
         // 1.26.51: a cow slow falling 20 blocks lands unhurt).
         if situation.effects.slow_falling {
@@ -601,7 +603,7 @@ fn judge_position(
 fn situation_of(condition: &ConditionItem<'_, '_>, flying: bool) -> Situation {
     Situation {
         flight: flying || *condition.mode == GameMode::Spectator,
-        glide: condition.armour.is_some_and(has_elytra),
+        elytra: condition.armour.map_or(Elytra::None, worn_elytra),
         effects: movement_effects_of(condition.effects, condition.freezing),
         gear: movement_gear_of(condition.armour),
     }

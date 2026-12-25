@@ -18,7 +18,7 @@ use bds_sweep::scenario::{
 use unastar_rules::movement::authority::Verdict;
 use unastar_rules::movement::impulse::Impulse;
 use unastar_rules::movement::server::{
-    Flags, Input, Judgement, Motion, MovementEffects, Situation,
+    Elytra, Flags, Input, Judgement, Motion, MovementEffects, Situation,
 };
 use unastar_rules::movement::{NETWORK_OFFSET, rest, step};
 
@@ -409,13 +409,14 @@ fn first_correction(
 ) -> Option<(u32, f32)> {
     let world = scenario.world().unwrap();
     let situation = Situation {
-        glide: true,
+        elytra: Elytra::Fit,
         effects: MovementEffects {
             jump_boost: scenario.effect_level(Effect::JumpBoost),
             slow_falling: scenario.effect_level(Effect::SlowFalling) > 0,
             speed: scenario.effect_level(Effect::Speed),
             slowness: scenario.effect_level(Effect::Slowness),
             levitation: scenario.effect_level(Effect::Levitation),
+            cold: 0.0,
         },
         ..Situation::default()
     };

@@ -200,14 +200,26 @@ pub struct MovementGear {
     pub leather_boots: bool,
 }
 
+/// The elytra a player wears.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Elytra {
+    /// None: it does not glide.
+    #[default]
+    None,
+    /// One too worn to start a glide with; a glide goes on until the server ends it.
+    WornOut,
+    /// One to glide with.
+    Fit,
+}
+
 /// What the server knows about a player besides its movement, for one
 /// input.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct Situation {
     /// Flying in a game mode that can fly, or a spectator.
     pub flight: bool,
-    /// An elytra is worn: the input may start a glide.
-    pub glide: bool,
+    /// Whether the input may start a glide or go on with one.
+    pub elytra: Elytra,
     pub effects: MovementEffects,
     pub gear: MovementGear,
 }
@@ -229,6 +241,12 @@ pub struct Outcome {
     /// The velocity to send with a correction, if the client gets one.
     pub correction: Option<[f32; 3]>,
     pub judgement: Judgement,
+    /// If the copy glided through the input, up or down how fast it came into it.
+    /// The move itself says less: the ground cuts the last one short.
+    pub glide: Option<f32>,
+    /// The copy took a velocity the server gave it a while ago, as its client had not
+    /// shown it: the player did not stop falling where it was given.
+    pub late_push: bool,
 }
 
 /// The server's copy of a player's movement.
@@ -559,17 +577,17 @@ impl Motion {
 
     /// Start or end the copy's glide before the move, as a client does that says so
     /// with this input or said so with one that was not played.
-    fn follow_glide(&mut self, flags: &Flags, elytra: bool) {
+    fn follow_glide(&mut self, flags: &Flags, elytra: Elytra) {
         let held = self.held_glide.take();
         match wants_glide(flags).or(held) {
-            Some(true) if elytra => {
+            Some(true) if elytra == Elytra::Fit => {
                 let unheard = self.unheard.as_mut().map(|unheard| &mut unheard.body);
                 for body in [Some(&mut self.body), unheard].into_iter().flatten() {
                     body.gliding |= !body.on_ground && !body.in_water;
                 }
             }
             Some(false) => self.end_glide(),
-            _ if !elytra => self.end_glide(),
+            _ if elytra == Elytra::None => self.end_glide(),
             _ => {}
         }
     }
@@ -629,6 +647,8 @@ impl Motion {
             not_finite: false,
             correction: corrected.then_some(self.body.velocity),
             judgement,
+            glide: None,
+            late_push: false,
         }
     }
 
@@ -749,10 +769,12 @@ impl Motion {
                 not_finite: false,
                 correction: (verdict == Verdict::Correct).then_some([0.0; 3]),
                 judgement: Judgement::Judged(verdict),
+                glide: None,
+                late_push: false,
             };
         }
         if situation.flight {
-            return self.fly(input, situation.glide);
+            return self.fly(input, situation.elytra);
         }
         self.simulate(input, terrain, situation)
     }
@@ -769,7 +791,9 @@ impl Motion {
         self.deaf = self.deaf.saturating_sub(1);
         self.pushed = self.pushed.saturating_sub(1);
         self.unheard = self.unheard.and_then(Unheard::later);
+        let mut late_push = false;
         if let Some(push) = self.overdue() {
+            late_push = self.push.is_none();
             // Played now, by a newer one if there is one, and judged.
             self.push = self.push.or(Some(push));
             self.deaf = DEAF;
@@ -797,7 +821,7 @@ impl Motion {
         // Only a move the keys drive can be slowed: a pull, or momentum
         // after the keys are let go, moves the copy as BDS's.
         let driven = pull == [0.0; 3] && keys(&controls);
-        self.follow_glide(&flags, situation.glide);
+        self.follow_glide(&flags, situation.elytra);
         if self.rocket > 0 {
             impulse::drive(&mut self.body, &controls);
             if let Some(unheard) = &mut self.unheard {
@@ -829,7 +853,9 @@ impl Motion {
                 if taken.left <= TINY {
                     self.unheard = None;
                     self.hears(heard, input, terrain);
-                    return self.trusted(taken.body, trust, &way.changes);
+                    let late_push = late_push || matches!(heard, Heard::Now(_));
+                    let outcome = self.trusted(taken.body, trust, &way.changes);
+                    return self.told(outcome, &way.before, late_push);
                 }
                 // As far as the client can have come, and judged for the rest.
                 after = Way {
@@ -855,12 +881,15 @@ impl Motion {
                 if let Some(body) = way.take(input, &Allowance::default(), terrain)
                     && distance(body.feet, claim) <= TINY
                 {
-                    return self.trusted(body, Trust::Slowed, &way.changes);
+                    let outcome = self.trusted(body, Trust::Slowed, &way.changes);
+                    return self.told(outcome, &way.before, late_push);
                 }
             }
         }
         self.hears(heard, input, terrain);
-        self.judged(after, claim, terrain)
+        let late_push = late_push || matches!(heard, Heard::Now(_));
+        let outcome = self.judged(after, claim, terrain);
+        self.told(outcome, &after.before, late_push)
     }
 
     /// Every copy the client can be in this input: `own`, the server's, and
@@ -1063,6 +1092,18 @@ impl Motion {
             not_finite: way.changes.not_finite,
             correction: (verdict == Verdict::Correct).then_some(self.body.velocity),
             judgement: Judgement::Judged(verdict),
+            glide: None,
+            late_push: false,
+        }
+    }
+
+    /// `outcome` of an input the copy came into as `before`, with what a fall is
+    /// counted by.
+    fn told(&self, outcome: Outcome, before: &Body, late_push: bool) -> Outcome {
+        Outcome {
+            glide: self.body.gliding.then_some(before.velocity[1]),
+            late_push,
+            ..outcome
         }
     }
 
@@ -1078,6 +1119,8 @@ impl Motion {
             not_finite: changes.not_finite,
             correction: None,
             judgement: Judgement::Trusted(trust),
+            glide: None,
+            late_push: false,
         }
     }
 
@@ -1139,7 +1182,7 @@ impl Motion {
     /// choose, and the state the simulation carries from one input to the next
     /// as the client's flags report it, so the copy picks up where the client
     /// is when it lands. Too far, the input is rejected whole.
-    fn fly(&mut self, input: &Input, glide: bool) -> Outcome {
+    fn fly(&mut self, input: &Input, elytra: Elytra) -> Outcome {
         let (controls, flags) = (input.controls, input.flags);
         let d = offset(self.body.feet, input.feet);
         if d.iter().map(|v| v * v).sum::<f32>() > MAX_TRUSTED_MOVE * MAX_TRUSTED_MOVE {
@@ -1151,6 +1194,8 @@ impl Motion {
                 not_finite: false,
                 correction: None,
                 judgement: Judgement::Refused(Trust::Flight),
+                glide: None,
+                late_push: false,
             };
         }
         let mut body = self.body;
@@ -1165,7 +1210,7 @@ impl Motion {
         if flags.start_swimming {
             body.swimming = true;
         }
-        if flags.start_gliding && glide {
+        if flags.start_gliding && elytra == Elytra::Fit {
             body.gliding = true;
         }
         // The held jump key's delay as the simulation counts it: a jump
@@ -1184,7 +1229,9 @@ impl Motion {
             jumped: flags.start_jumping,
             ..Changes::default()
         };
-        self.trusted(body, Trust::Flight, &changes)
+        let before = self.body;
+        let outcome = self.trusted(body, Trust::Flight, &changes);
+        self.told(outcome, &before, false)
     }
 }
 

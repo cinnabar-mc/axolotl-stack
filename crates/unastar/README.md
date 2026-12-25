@@ -193,16 +193,21 @@ push of a riptide trident), at most 4 blocks a tick on each axis; what the clien
 it is judged. A trident drawn long enough in water or rain gives one push along the look
 (`entity::projectile::riptide`), in the input that starts the spin; that input is the
 trident's release and wears it. One that starts a spin with nothing drawn goes nowhere.
-The copy glides only while the player
-does: until the client stops, or the server ends the glide with the elytra.
+A knockback that is played on the copy late does not end the fall it finds the player in.
+
+A glide is the copy's: it starts in the air with an elytra that has 2 durability left,
+and ends where the simulation ends one, when the client stops, or when the server does
+with the elytra. The player is shown gliding while the copy glides, whatever its client
+says, and a fall is spared by how fast the copy came into a tick of its glide, not by
+how far that took it.
 
 Each player may send as many inputs as the time that went by has ticks
 (`unastar_rules::movement::pace`, `server/game/movement.rs` `InputPace`): 20 a second of
 real time (`RealTime`), whatever the server's ticks do. It keeps its time when it changes
 dimension or gets on a mount, and a mount hears only of inputs that are played. One that was silent for a
 while (a lag spike) catches up on up to 100, the five seconds after which RakNet gives
-the connection up. If the server itself stood still for longer, the inputs of that time
-count in the next ten ticks. An input past that is not played: the copy stays, the
+the connection up, and on all it played while the server itself stood still, for as long
+as more of it waits to be read. An input past that is not played: the copy stays, the
 client is corrected, never disconnected, and only what it sends once counts (rotation,
 sneak, sprint, swim and glide toggles, block actions). It moves nobody, begins no fall
 anew, costs no food, advances no break and is not relayed. BDS 1.26.51 answers a burst

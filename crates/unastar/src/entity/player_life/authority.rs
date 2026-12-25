@@ -65,7 +65,7 @@ use crate::world::ChunkManager;
 use crate::world::ecs::{ChunkData, world_to_chunk_coords};
 use unastar_rules::ids::Enchantment;
 pub use unastar_rules::movement::server::{
-    Judgement, MAX_TRUSTED_MOVE, MovementEffects, MovementGear, Situation, Trust,
+    Elytra, Judgement, MAX_TRUSTED_MOVE, MovementEffects, MovementGear, Situation, Trust,
 };
 
 /// The loaded chunks' blocks, for the movement system.
@@ -294,6 +294,10 @@ pub struct Outcome {
     /// The correction to send.
     pub correction: Option<CorrectPlayerMovePredictionPacket>,
     pub judgement: Judgement,
+    /// How fast, up or down, the copy came into the input, if it glided through it.
+    pub glide: Option<f64>,
+    /// The copy took a knockback the server gave a while ago.
+    pub late_push: bool,
 }
 
 impl Outcome {
@@ -319,6 +323,8 @@ impl Outcome {
             .clamp(DVec3::splat(-4.0), DVec3::splat(4.0)),
             correction: None,
             judgement: Judgement::Trusted(Trust::Unsimulated),
+            glide: None,
+            late_push: false,
         }
     }
 }
@@ -516,6 +522,8 @@ impl PlayerMotion {
                 .correction
                 .map(|velocity| correction_packet(&self.body, velocity, tick)),
             judgement: taken.judgement,
+            glide: taken.glide.map(f64::from),
+            late_push: taken.late_push,
         }
     }
 }
