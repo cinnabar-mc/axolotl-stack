@@ -23,7 +23,6 @@ use crate::entity::components::{
     ActiveEffect, DroppedItem, EffectType, Effects, GameMode, Health, ItemEntityStack,
     MainInventory, OnGround, PhysicsBody, Position, Rotation, RuntimeId, Velocity,
 };
-use crate::entity::definition::DefinitionState;
 use crate::entity::definition::apply_pending_definitions;
 use crate::entity::definition::families::ActorFamilies;
 use crate::entity::definition::flags::ActorFlags;
@@ -1472,9 +1471,10 @@ fn ambient_sounds_follow_their_conditions() {
     }
 }
 
-/// `timer` of the skeleton in powder snow: it shakes there for the authored
-/// 20 seconds, then its `become_stray_event` fires; one that leaves the snow
-/// first stops shaking and its timer goes.
+/// `timer` and `transformation` of the skeleton in powder snow: it shakes
+/// there for the authored 20 seconds, then its `become_stray_event` fires and
+/// it is a stray holding the skeleton's bow; one that leaves the snow first
+/// stops shaking and its timer goes.
 #[test]
 fn a_skeleton_in_powder_snow_times_out_after_twenty_seconds() {
     for leaves in [false, true] {
@@ -1487,12 +1487,16 @@ fn a_skeleton_in_powder_snow_times_out_after_twenty_seconds() {
         let timer = a.world().get::<Timer>(mob).cloned().expect("a timer");
         assert_eq!(timer.span_ticks, 400);
         assert!(flag(a.world(), mob, actor_flags::SHAKING));
-        let turning = |a: &mut Arena| {
-            a.world()
-                .get::<DefinitionState>(mob)
-                .unwrap()
-                .group_history()
-                .any(|(group, added)| group == "become_stray" && added)
+        let strays = |a: &mut Arena| {
+            let world = a.world();
+            world
+                .query::<(&MobKind, &MobEquipment)>()
+                .iter(world)
+                .filter(|(kind, gear)| {
+                    &*kind.0.identifier == STRAY
+                        && gear.get(GearSlot::Mainhand).item_id() == "minecraft:bow"
+                })
+                .count()
         };
         if leaves {
             for y in 64..66 {
@@ -1504,9 +1508,10 @@ fn a_skeleton_in_powder_snow_times_out_after_twenty_seconds() {
         }
         let now = a.world().resource::<crate::ecs::TickCounter>().current;
         hold(&mut a, mob, GROUND, timer.deadline - now - 2);
-        assert!(!turning(&mut a), "too early");
-        hold(&mut a, mob, GROUND, 5);
-        assert_eq!(turning(&mut a), !leaves, "left the snow: {leaves}");
+        assert_eq!(strays(&mut a), 0, "too early");
+        hold(&mut a, mob, GROUND, 6);
+        assert_eq!(strays(&mut a), usize::from(!leaves), "left: {leaves}");
+        assert_eq!(a.world().get_entity(mob).is_ok(), leaves);
     }
 }
 
@@ -1685,9 +1690,12 @@ fn a_piston_pushes_every_pushable_mob_ahead_of_its_head() {
         BOGGED,
         DROWNED,
         "minecraft:endermite",
+        "minecraft:hoglin",
         "minecraft:husk",
         MAGMA_CUBE,
         PARCHED,
+        "minecraft:piglin",
+        "minecraft:piglin_brute",
         SILVERFISH,
         SKELETON,
         SLIME,
@@ -1929,12 +1937,15 @@ fn spawn_eggs_spawn_their_mob_on_the_clicked_block() {
         "endermite",
         "evoker",
         "ghast",
+        "hoglin",
         "husk",
         "iron_golem",
         "magma_cube",
         "mooshroom",
         "parched",
         "pillager",
+        "piglin",
+        "piglin_brute",
         "polar_bear",
         "silverfish",
         "skeleton",

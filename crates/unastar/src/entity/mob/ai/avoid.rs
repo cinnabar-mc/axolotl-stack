@@ -12,6 +12,11 @@
 //! `sprint_distance`, until the path ends, which may be past `max_flee`
 //! (BDS 1.26.51 skeletons fled a wolf to 14 to 18 blocks; `max_flee` is
 //! 10).
+//!
+//! An entry with `check_if_outnumbered` counts only actors whose group is
+//! larger than the mob's (`super::group`). `remove_target`, the flee sound
+//! and `on_escape_event` are the hoglin's and the piglin's; when BDS clears
+//! the target and fires the event is not measured.
 
 use bevy_ecs::prelude::Entity;
 use glam::DVec3;
@@ -51,7 +56,9 @@ impl GoalContext<'_> {
             .filter_map(|candidate| {
                 let distance = self.body.feet.distance(candidate.pos);
                 let entry = goal.entries.iter().position(|entry| {
-                    distance <= f64::from(entry.max_dist) && self.avoids(entry, candidate.entity)
+                    distance <= f64::from(entry.max_dist)
+                        && self.avoids(entry, candidate.entity)
+                        && (!entry.check_if_outnumbered || self.outnumbered_by(candidate.entity))
                 })?;
                 (goal.ignore_visibility || can_see(self.world, eye, candidate.eye))
                     .then_some((candidate, entry))
@@ -98,6 +105,12 @@ impl GoalContext<'_> {
     pub(super) fn avoid_start(&mut self) {
         let speed = self.avoid_entry().map_or(1.0, |e| e.walk_speed_multiplier);
         self.follow_staged(speed);
+        if self
+            .config::<AvoidMobTypeGoal>()
+            .is_some_and(|goal| goal.remove_target)
+        {
+            self.forget_target();
+        }
     }
 
     fn avoid_entry(&self) -> Option<&AvoidEntry> {
@@ -130,10 +143,23 @@ impl GoalContext<'_> {
             entry.walk_speed_multiplier
         };
         self.nav.set_speed(speed);
+        if let Some(goal) = self.config::<AvoidMobTypeGoal>() {
+            self.flee_sound(&goal.sound);
+        }
     }
 
+    /// The flight ends (its path did, or another goal took over): with
+    /// `remove_target` the mob forgets a target it took on the way, and
+    /// `on_escape_event` fires.
     pub(super) fn avoid_stop(&mut self) {
         self.states.avoid.avoided = None;
         self.nav.stop(self.movement);
+        let Some(goal) = self.config::<AvoidMobTypeGoal>().filter(|_| !self.dying()) else {
+            return;
+        };
+        if goal.remove_target {
+            self.forget_target();
+        }
+        self.effects.events.extend(goal.on_escape.iter().cloned());
     }
 }

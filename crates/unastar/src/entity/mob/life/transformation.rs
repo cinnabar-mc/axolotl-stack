@@ -6,9 +6,10 @@ use glam::DVec3;
 use tracing::warn;
 
 use crate::ecs::resources::TickCounter;
-use crate::entity::components::{Position, Rotation};
+use crate::entity::components::{Position, Rotation, Tags};
 use crate::entity::mob::components::{TransformationConfig, TransformationDue};
 use crate::entity::mob::gear::MobEquipment;
+use crate::entity::mob::gear::inventory::drop_inventory;
 use crate::entity::mob::interaction::naming::set_custom_name;
 use crate::entity::mob::net::sound::{body_centre, play_level_sound};
 use crate::entity::mob::state::{Dead, Persistent};
@@ -31,8 +32,9 @@ type Transforming<'a> = (
 /// it: the target spawns at its feet with its facing, through the target's
 /// event or `minecraft:entity_transformed` (which sees the old mob, so a baby
 /// can stay one), takes its equipment when the transformation preserves it
-/// and what every mob keeps ([`carry_over`]), the transformation sound plays,
-/// and the mob despawns. A target that cannot be spawned leaves the mob as it is (the
+/// and what every mob keeps ([`carry_over`]), the old mob's inventory falls
+/// when the transformation drops it, the transformation sound plays, and the
+/// mob despawns. A target that cannot be spawned leaves the mob as it is (the
 /// transformation is dropped and logged).
 pub fn tick_transformations(
     world: &mut World,
@@ -74,6 +76,9 @@ pub fn tick_transformations(
                 {
                     world.entity_mut(into).insert(equipment);
                 }
+                if config.drop_inventory {
+                    drop_inventory(world, mob, false);
+                }
                 if let Some(sound) = &config.sound
                     && let Some(centre) = body_centre(world, mob)
                 {
@@ -92,13 +97,17 @@ pub fn tick_transformations(
 }
 
 /// What `mob` keeps when it becomes `into`, whatever its transformation asks:
-/// its name, and that it never despawns. Provisional: no captured
-/// transformation is of a named or a persistent mob.
+/// its name, that it never despawns (a piglin wearing what a player dropped),
+/// and its `/tag` tags. Provisional: no captured transformation is of a named,
+/// a persistent or a tagged mob.
 fn carry_over(world: &mut World, mob: Entity, into: Entity) {
     if let Some(name) = crate::command::context::name_tag(world, mob) {
         set_custom_name(&mut world.entity_mut(into), &name);
     }
     if world.get::<Persistent>(mob).is_some() {
         world.entity_mut(into).insert(Persistent);
+    }
+    if let Some(tags) = world.get::<Tags>(mob).cloned() {
+        world.entity_mut(into).insert(tags);
     }
 }

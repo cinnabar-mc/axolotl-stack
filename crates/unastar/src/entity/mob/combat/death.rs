@@ -3,8 +3,9 @@
 //! When a mob's health reaches zero it is marked [`Dead`] (AI, interaction
 //! and despawn skip it), its viewers get `ActorEvent` death and its loot
 //! table is rolled and dropped at once, followed by its equipment
-//! (`mob::gear::drops`). The body stays for the death
-//! animation, [`constants::DEATH_TICKS`] after the death tick (the native
+//! (`mob::gear::drops`) and what it carries (`mob::gear::inventory`); a
+//! hunter that killed it may celebrate (`mob::life::celebrate`). The body
+//! stays for the death animation, [`constants::DEATH_TICKS`] after the death tick (the native
 //! death counter is 1 on the death tick and the body goes once it passes
 //! 20); then the mob's `experience_reward.on_death` is spawned as
 //! experience orbs, a slime splits (`mob::life::split`) and the entity is
@@ -84,6 +85,8 @@ pub fn begin_death(world: &mut World, mob: Entity) {
     send_actor_event(world, mob, EnumsActorEvent::Death, 0);
     drop_loot(world, mob);
     crate::entity::mob::gear::drops::drop_equipment(world, mob, killed_by_player);
+    crate::entity::mob::gear::inventory::drop_inventory(world, mob, true);
+    crate::entity::mob::life::celebrate::hunted(world, mob);
 }
 
 /// The type of the actor that killed `mob` (its last attacker: a player, or

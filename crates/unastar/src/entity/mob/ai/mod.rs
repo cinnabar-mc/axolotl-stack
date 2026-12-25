@@ -9,7 +9,10 @@
 //! yaw, head yaw and velocity (acceleration and jumps) that the physics step
 //! then integrates. [`push_mobs`] then pushes nearby pushable mobs apart.
 
+pub(crate) mod admire;
 mod avoid;
+mod avoid_block;
+pub(crate) mod barter;
 mod break_door;
 pub(crate) mod carry;
 mod climb;
@@ -18,8 +21,10 @@ pub(crate) mod crossbow;
 mod eat_block;
 mod flee_sun;
 pub mod fly;
+mod go_home;
 mod goals;
 mod golem;
+mod group;
 pub mod hop;
 mod hover;
 mod jump_to_block;
@@ -29,6 +34,7 @@ pub(crate) mod nearby;
 mod path;
 mod pickup;
 mod potion;
+mod prioritized;
 mod raid_garden;
 mod ram;
 mod ranged;
@@ -63,8 +69,8 @@ use self::nearby::{ItemView, MobView, Nearby, PlayerView};
 use self::path::WalkPolicy;
 use super::MobKind;
 use super::components::{
-    BasicMovementConfig, DynamicJump, FloatNavigation, HopMovementConfig, JumpConfig, Pushable,
-    SelfEvent, SkipMovement, WalkNavigationConfig,
+    BasicMovementConfig, DynamicJump, FloatNavigation, GroupSize, HopMovementConfig, JumpConfig,
+    Pushable, SelfEvent, SkipMovement, WalkNavigationConfig,
 };
 use super::constants::{
     CLIMB_SPEED, DEFAULT_JUMP_POWER, DEFAULT_MAX_TURN, ENTITY_PUSH_MIN_DISTANCE, ENTITY_PUSH_REACH,
@@ -145,6 +151,15 @@ pub struct AiScratch {
     boxes: Vec<Aabb>,
 }
 
+/// What a mob does with an item it admires this tick.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HandWork {
+    /// It has looked at the item long enough, or was hurt (`admire`).
+    StopAdmiring { finished: bool },
+    /// It gives what its currency buys (`barter`).
+    Trade,
+}
+
 /// World work the goals of this tick asked for, done once the AI's resource
 /// scopes end (it fires events, draws randomness, spawns actors or changes
 /// blocks).
@@ -176,6 +191,8 @@ struct Deferred {
     crossbows: Vec<(Entity, crossbow::CrossbowWork)>,
     /// Spells: poses, sounds, fangs, summoned mobs and events.
     spells: Vec<(Entity, spell::SpellWork)>,
+    /// Items admired and traded.
+    hands: Vec<(Entity, HandWork)>,
 }
 
 type BrainQuery = (Entity, Ref<'static, DefinitionState>, Has<Dead>);
@@ -295,7 +312,7 @@ pub fn tick_mob_ai(
     for (entity, event) in deferred.events.drain(..) {
         // A dying mob's goals stop without a word.
         if world.get::<Dead>(entity).is_none() {
-            super::life::sensors::fire(world, entity, &event, "goal");
+            super::events::fire_named(world, entity, &event, None, "goal");
         }
     }
     for (entity, work) in deferred.potions.drain(..) {
@@ -306,6 +323,12 @@ pub fn tick_mob_ai(
     }
     for (entity, work) in deferred.spells.drain(..) {
         spell::finish(world, entity, work);
+    }
+    for (entity, work) in deferred.hands.drain(..) {
+        match work {
+            HandWork::StopAdmiring { finished } => admire::finish(world, entity, finished),
+            HandWork::Trade => barter::trade(world, entity),
+        }
     }
     for change in deferred.target_changes.drain(..) {
         fire_target_trigger(world, change);
@@ -372,13 +395,21 @@ fn think(
         jump_scale: jump_scale(world, feet),
     };
     let friction = acceleration_friction(world, physics, feet);
-    let policy = WalkPolicy::new(
+    let mut policy = WalkPolicy::new(
         mob.get::<WalkNavigationConfig>(),
         mob.get::<ActorFlags>()
             .is_some_and(|f| f.get(actor_flags::DOOR_BREAKER).unwrap_or(false)),
         jump_power,
         physics.gravity,
     );
+    // Door openers (`minecraft:annotation.open_door`) do not open doors
+    // yet, so a closed one is a wall to them.
+    if mob
+        .get::<ActorFlags>()
+        .is_some_and(|f| f.get(actor_flags::DOOR_OPENER).unwrap_or(false))
+    {
+        policy.can_open_doors = false;
+    }
 
     let MobBrain {
         selector,
@@ -486,6 +517,7 @@ fn think(
         });
     }
     ctx.check_unheld_target();
+    ctx.count_group();
     selector.tick(&mut ctx);
     if let Some(class) = &vex {
         ctx.vex_wander(class);
@@ -839,6 +871,14 @@ fn apply(world: &mut World, entity: Entity, output: Output, deferred: &mut Defer
     deferred
         .spells
         .extend(effects.spells.into_iter().map(|work| (entity, work)));
+    if let Some(size) = effects.group_size
+        && world.get::<GroupSize>(entity) != Some(&size)
+    {
+        world.entity_mut(entity).insert(size);
+    }
+    if let Some(work) = effects.hand {
+        deferred.hands.push((entity, work));
+    }
     if effects.swell_hiss
         && let Some(head) = super::life::anger::head(world, entity)
     {

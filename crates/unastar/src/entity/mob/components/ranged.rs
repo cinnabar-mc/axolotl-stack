@@ -12,7 +12,8 @@ use unastar_data::actor_components::body::{
 use unastar_data::actor_identifiers::ActorType;
 use unastar_rules::filter::Filter;
 
-use super::common::{FilterError, filter, insert};
+use super::avoid_block::{FleeSound, UnnamedSound, self_events};
+use super::common::{FilterError, SelfEvent, SelfEventError, filter, insert};
 use super::hostile::controls;
 use crate::entity::definition::{ComponentError, ComponentKindsBuilder, DefinitionError};
 use crate::entity::goal_selector::GoalControls;
@@ -29,6 +30,10 @@ pub enum RangedError {
     TippedArrow(u8),
     #[error("avoid_mob_type {0} is not implemented")]
     Avoid(&'static str),
+    #[error(transparent)]
+    Sound(#[from] UnnamedSound),
+    #[error(transparent)]
+    Event(#[from] SelfEventError),
     #[error(transparent)]
     Filter(#[from] FilterError),
 }
@@ -118,6 +123,8 @@ pub struct AvoidEntry {
     pub sprint_distance: f32,
     pub walk_speed_multiplier: f32,
     pub sprint_speed_multiplier: f32,
+    /// Only an actor whose group is larger than the mob's is avoided.
+    pub check_if_outnumbered: bool,
 }
 
 /// `minecraft:behavior.avoid_mob_type`: walk away from mobs of the listed
@@ -131,6 +138,11 @@ pub struct AvoidMobTypeGoal {
     pub avoid_target_xz: i32,
     pub avoid_target_y: i32,
     pub ignore_visibility: bool,
+    /// The mob drops its attack target when it flees.
+    pub remove_target: bool,
+    pub sound: FleeSound,
+    /// Fired once the mob stops fleeing.
+    pub on_escape: Arc<[SelfEvent]>,
 }
 
 /// Register the ranged and avoidance component kinds.
@@ -248,16 +260,10 @@ fn shot(def: &str, aux_val: i32) -> Result<(Arc<str>, Option<u8>), RangedError> 
 }
 
 fn compile_avoid_mob_type(b: body::BehaviorAvoidMobType) -> Result<AvoidMobTypeGoal, RangedError> {
-    // Fields only a few vanilla mobs author (the hoglin, piglin, panda,
-    // phantom, wandering trader, wolf and dolphin), whose behaviour is not
-    // measured: rejected rather than guessed.
+    // Fields only a few vanilla mobs author (the panda, phantom, wandering
+    // trader, wolf and dolphin), whose behaviour is not measured: rejected
+    // rather than guessed.
     for (set, name) in [
-        (
-            b.avoid_mob_sound != body::LevelSoundEvent::Undefined,
-            "avoid_mob_sound",
-        ),
-        (b.remove_target, "remove_target"),
-        (!b.on_escape_event.event.is_empty(), "on_escape_event"),
         (
             b.probability_per_strength != 1.0,
             "probability_per_strength",
@@ -276,9 +282,6 @@ fn compile_avoid_mob_type(b: body::BehaviorAvoidMobType) -> Result<AvoidMobTypeG
     let entries = list
         .iter()
         .map(|entry| {
-            if entry.check_if_outnumbered {
-                return Err(RangedError::Avoid("check_if_outnumbered"));
-            }
             // An entry always carries its own distances and speeds (the
             // descriptor's published defaults); only the sprint distance is
             // the goal's.
@@ -292,6 +295,7 @@ fn compile_avoid_mob_type(b: body::BehaviorAvoidMobType) -> Result<AvoidMobTypeG
                 sprint_distance: b.sprint_distance,
                 walk_speed_multiplier: entry.walk_speed_multiplier,
                 sprint_speed_multiplier: entry.sprint_speed_multiplier,
+                check_if_outnumbered: entry.check_if_outnumbered,
             })
         })
         .collect::<Result<Vec<_>, RangedError>>()?;
@@ -302,5 +306,8 @@ fn compile_avoid_mob_type(b: body::BehaviorAvoidMobType) -> Result<AvoidMobTypeG
         avoid_target_xz: b.avoid_target_xz,
         avoid_target_y: b.avoid_target_y,
         ignore_visibility: b.ignore_visibility,
+        remove_target: b.remove_target,
+        sound: FleeSound::compile(b.avoid_mob_sound, &b.sound_interval)?,
+        on_escape: self_events(std::slice::from_ref(&b.on_escape_event))?,
     })
 }

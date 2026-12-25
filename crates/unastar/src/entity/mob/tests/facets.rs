@@ -21,7 +21,9 @@ use crate::entity::definition::apply_pending_definitions;
 use crate::entity::definition::families::ActorFamilies;
 use crate::entity::definition::flags::ActorFlags;
 use crate::entity::mob::ai::MobBrain;
-use crate::entity::mob::components::{RandomLookAroundGoal, RandomStrollGoal};
+use crate::entity::mob::components::{
+    EnvironmentSensorConfig, RandomLookAroundGoal, RandomStrollGoal,
+};
 use crate::entity::mob::gear::{CanPickUpLoot, GearSlot, MobEquipment, equipment_count};
 use crate::entity::mob::state::{AttackTarget, Dead, Persistent};
 use crate::entity::mob::*;
@@ -58,6 +60,9 @@ const CAVE_SPIDER: &str = "minecraft:cave_spider";
 const SLIME: &str = "minecraft:slime";
 const MAGMA_CUBE: &str = "minecraft:magma_cube";
 const CREEPER: &str = "minecraft:creeper";
+const HOGLIN: &str = "minecraft:hoglin";
+const PIGLIN: &str = "minecraft:piglin";
+const BRUTE: &str = "minecraft:piglin_brute";
 
 pub(super) fn block(name: &str) -> u32 {
     BlockRegistry::vanilla()
@@ -222,6 +227,12 @@ impl Arena {
         self.world().entity_mut(mob).remove::<T>();
     }
 
+    /// Keep `mob` from turning undead outside the nether (its sensor starts
+    /// that); no other listed mob's sensor acts on dry land.
+    fn keep_living(&mut self, mob: Entity) {
+        self.without::<EnvironmentSensorConfig>(mob);
+    }
+
     /// The player holds `count` of `item` in its first hotbar slot.
     pub(super) fn hold(&mut self, item: &str, count: u8) {
         let stack = world_stack(self.world(), item, count).expect(item);
@@ -340,6 +351,9 @@ fn listed_mobs_fall_and_stay_on_the_ground() {
         SILVERFISH,
         SPIDER,
         CAVE_SPIDER,
+        HOGLIN,
+        PIGLIN,
+        BRUTE,
     ] {
         let mut a = floor(1, Difficulty::Normal, GameMode::Creative);
         let mob = a.adult(identifier, DVec3::new(0.5, 70.0, 0.5));
@@ -377,12 +391,16 @@ fn listed_mobs_stroll_within_their_range_around_obstacles() {
         ZOMBIE_PIGMAN,
         ZOGLIN,
         ZOMBIE_VILLAGER,
+        HOGLIN,
+        PIGLIN,
+        BRUTE,
     ] {
         let mut a = arena(3, Difficulty::Normal, GameMode::Creative, move |pos| {
             let pillar = matches!((pos.x, pos.z), (3, 1) | (-2, 4) | (1, -3));
             (pillar && (64..=66).contains(&pos.y)).then_some(stone)
         });
         let mob = a.adult(identifier, DVec3::new(0.5, SURFACE, 0.5));
+        a.keep_living(mob);
         a.move_player(DVec3::new(-14.5, SURFACE, -14.5));
         let range = f64::from(a.world().get::<RandomStrollGoal>(mob).unwrap().xz_dist);
         let mut start = None;
@@ -430,6 +448,8 @@ fn listed_mobs_jump_a_block_to_reach_a_stroll_target() {
         ENDERMITE,
         ZOMBIE_PIGMAN,
         ZOMBIE_VILLAGER,
+        PIGLIN,
+        BRUTE,
     ] {
         let mut a = arena(5, Difficulty::Normal, GameMode::Creative, move |pos| {
             let pit = (-1..=1).contains(&pos.x) && (-1..=1).contains(&pos.z);
@@ -437,6 +457,7 @@ fn listed_mobs_jump_a_block_to_reach_a_stroll_target() {
         });
         a.move_player(DVec3::new(-14.5, SURFACE + 1.0, -14.5));
         let mob = a.adult(identifier, DVec3::new(0.5, SURFACE, 0.5));
+        a.keep_living(mob);
         let mut climbed = false;
         for _ in 0..2400 {
             a.ticks(1);
@@ -469,6 +490,9 @@ fn overlapping_listed_mobs_push_each_other_apart() {
         SILVERFISH,
         SPIDER,
         CAVE_SPIDER,
+        HOGLIN,
+        PIGLIN,
+        BRUTE,
     ] {
         let mut a = floor(7, Difficulty::Normal, GameMode::Creative);
         let first = a.adult(identifier, DVec3::new(0.4, SURFACE, 0.5));
@@ -530,11 +554,15 @@ fn listed_mobs_turn_their_heads_toward_a_nearby_player() {
         ZOMBIE_PIGMAN,
         ZOGLIN,
         ZOMBIE_VILLAGER,
+        HOGLIN,
+        PIGLIN,
+        BRUTE,
     ] {
         let mut a = floor(11, Difficulty::Normal, GameMode::Creative);
         let mob = a.adult(identifier, DVec3::new(0.5, SURFACE, 0.5));
         a.without::<RandomStrollGoal>(mob);
         a.without::<RandomLookAroundGoal>(mob);
+        a.keep_living(mob);
         // East of the mob: yaw -90.
         a.move_player(DVec3::new(4.5, SURFACE, 0.5));
         let mut turned = false;
@@ -566,11 +594,15 @@ fn idle_listed_mobs_look_around_within_the_angle_range() {
         ZOMBIE_PIGMAN,
         ZOGLIN,
         ZOMBIE_VILLAGER,
+        HOGLIN,
+        PIGLIN,
+        BRUTE,
     ] {
         let mut a = floor(13, Difficulty::Normal, GameMode::Creative);
         a.move_player(DVec3::new(-14.5, SURFACE, -14.5));
         let mob = a.adult(identifier, DVec3::new(0.5, SURFACE, 0.5));
         a.without::<RandomStrollGoal>(mob);
+        a.keep_living(mob);
         let goal = a
             .world()
             .get::<RandomLookAroundGoal>(mob)
@@ -618,6 +650,9 @@ fn listed_mobs_despawn_far_from_players_and_stay_near_them() {
         ENDERMAN,
         SLIME,
         MAGMA_CUBE,
+        HOGLIN,
+        PIGLIN,
+        BRUTE,
     ] {
         let mut a = floor(15, Difficulty::Normal, GameMode::Creative);
         let near = a.adult(identifier, DVec3::new(0.5, SURFACE, 0.5));
@@ -635,7 +670,22 @@ fn listed_mobs_despawn_far_from_players_and_stay_near_them() {
 /// definition gives it, and not for a family it lacks.
 #[test]
 fn listed_mobs_belong_to_their_authored_families() {
-    let cases: [(&str, &[&str], &str); 17] = [
+    let cases: [(&str, &[&str], &str); 20] = [
+        (
+            HOGLIN,
+            &["hoglin", "hoglin_adult", "hoglin_huntable", "mob"],
+            "hoglin_baby",
+        ),
+        (
+            PIGLIN,
+            &["piglin", "piglin_hunter", "monster", "mob"],
+            "piglin_brute",
+        ),
+        (
+            BRUTE,
+            &["piglin", "adult_piglin", "piglin_brute", "monster"],
+            "mob",
+        ),
         (CREEPER, &["creeper", "monster", "mob"], "undead"),
         (SKELETON, &["skeleton", "undead", "monster", "mob"], "stray"),
         (
@@ -722,7 +772,16 @@ fn listed_mobs_belong_to_their_authored_families() {
 /// kill without equipment.
 #[test]
 fn listed_mobs_drop_their_loot_and_experience_when_killed_by_a_player() {
-    let cases: [(&str, &[&str], Option<&str>, u32); 15] = [
+    let cases: [(&str, &[&str], Option<&str>, u32); 18] = [
+        (
+            HOGLIN,
+            &["minecraft:porkchop", "minecraft:leather"],
+            Some("minecraft:porkchop"),
+            5,
+        ),
+        // The table both piglins name is not in the pack.
+        (PIGLIN, &[], None, 5),
+        (BRUTE, &[], None, 20),
         // The music discs need a skeleton kill (`killed_by_entity`).
         (
             CREEPER,
@@ -868,6 +927,9 @@ fn listed_mobs_standing_in_lava_are_hurt_by_it() {
         SILVERFISH,
         SPIDER,
         CAVE_SPIDER,
+        HOGLIN,
+        PIGLIN,
+        BRUTE,
     ] {
         let mut a = floor(21, Difficulty::Normal, GameMode::Creative);
         let mob = a.adult(identifier, DVec3::new(0.5, SURFACE, 0.5));
@@ -945,6 +1007,8 @@ fn listed_hostile_mobs_target_and_hit_a_survival_player() {
         ZOMBIE_VILLAGER,
         SILVERFISH,
         SPIDER,
+        HOGLIN,
+        BRUTE,
     ] {
         let mut a = floor(23, Difficulty::Normal, GameMode::Survival);
         tough_player(&mut a);
@@ -982,6 +1046,9 @@ fn listed_hostile_mobs_ignore_creative_players() {
         SLIME,
         MAGMA_CUBE,
         CREEPER,
+        HOGLIN,
+        PIGLIN,
+        BRUTE,
     ] {
         let mut a = floor(25, Difficulty::Hard, GameMode::Creative);
         a.move_player(DVec3::new(4.5, SURFACE, 0.5));
@@ -1079,8 +1146,17 @@ fn listed_mobs_pick_up_a_better_sword_and_drop_their_old_one() {
 /// viewer gets the main hand after the AddActor.
 #[test]
 fn listed_mobs_spawn_with_their_equipment_table_gear() {
-    let cases: [(&str, &[&str]); 3] = [
+    let cases: [(&str, &[&str]); 5] = [
         (WITHER_SKELETON, &["minecraft:stone_sword"]),
+        (
+            PIGLIN,
+            &[
+                "minecraft:crossbow",
+                "minecraft:golden_sword",
+                "minecraft:golden_spear",
+            ],
+        ),
+        (BRUTE, &["minecraft:golden_axe"]),
         (
             ZOMBIE_PIGMAN,
             &["minecraft:golden_sword", "minecraft:golden_spear"],
@@ -1154,7 +1230,7 @@ fn listed_babies_are_flagged_half_scale_and_small() {
     use crate::entity::definition::metadata::EntityMetadata;
     use jolyne::valentine::actor_data_i_ds as ids;
     use jolyne::valentine::types::DataItemEntryPayload;
-    for identifier in [HUSK, ZOMBIE_PIGMAN, ZOGLIN, ZOMBIE_VILLAGER] {
+    for identifier in [HUSK, ZOMBIE_PIGMAN, ZOGLIN, ZOMBIE_VILLAGER, HOGLIN, PIGLIN] {
         let mut a = floor(33, Difficulty::Normal, GameMode::Creative);
         let adult = a.adult(identifier, DVec3::new(0.5, SURFACE, 0.5));
         let baby = a.spawn(identifier, DVec3::new(-3.5, SURFACE, 0.5), true);
@@ -1191,7 +1267,7 @@ fn listed_mobs_spawn_a_baby_from_their_own_spawn_egg() {
         ActorRuntimeId, EnumsItemUseOnActorInventoryTransactionActionType as ActionType,
         ItemUseOnActorInventoryTransaction,
     };
-    for identifier in [HUSK, ZOMBIE_PIGMAN, ZOGLIN, ZOMBIE_VILLAGER] {
+    for identifier in [HUSK, ZOMBIE_PIGMAN, ZOGLIN, ZOMBIE_VILLAGER, HOGLIN, PIGLIN] {
         let mut a = floor(35, Difficulty::Normal, GameMode::Survival);
         let mob = a.adult(identifier, DVec3::new(0.5, SURFACE, 0.5));
         a.without::<RandomStrollGoal>(mob);

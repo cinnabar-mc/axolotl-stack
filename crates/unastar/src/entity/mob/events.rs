@@ -21,7 +21,8 @@ use super::MobKind;
 use super::archetype::MobArchetype;
 use crate::entity::EntityRandom;
 use crate::entity::components::{
-    EffectType, Effects, OnGround, PhysicsBody, Player, PlayerState, Position,
+    ContainerWindows, EffectType, Effects, OnGround, PhysicsBody, Player, PlayerState, Position,
+    ScreenKind,
 };
 use crate::entity::definition::events::{
     EventContext, EventEffect, EventEvaluationError, EventHandle, EventOutcome, FilterBinding,
@@ -32,6 +33,9 @@ use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::definition::properties::{ActorProperties, PropertyError, PropertyValue};
 use crate::entity::definition::{DefinitionState, GroupChange, queue_group_change};
 use crate::entity::systems::BlockSource;
+
+/// The dimension id of the nether (`unastar.toml` `[world] dimension`).
+const NETHER_DIMENSION: i32 = 1;
 
 /// Bound on nested `trigger` dispatch. Vanilla chains are at most three deep;
 /// a cycle in addon data stops here instead of hanging the tick.
@@ -57,6 +61,27 @@ pub enum EventError {
     Evaluation(#[from] EventEvaluationError<MobFilterError>),
     #[error(transparent)]
     Property(#[from] PropertyError),
+}
+
+/// Fire the event a component names on `mob`; one the mob does not define,
+/// or that fails, is logged with the component (`source`) that named it.
+pub fn fire_named(
+    world: &mut World,
+    mob: Entity,
+    event: &super::components::SelfEvent,
+    other: Option<Entity>,
+    source: &'static str,
+) {
+    let Some(handle) = world
+        .get::<MobKind>(mob)
+        .and_then(|kind| kind.0.events.event(&event.0))
+    else {
+        tracing::warn!(event = %event.0, source, "a component names an event the mob does not define");
+        return;
+    };
+    if let Err(error) = fire_event(world, mob, &handle, other) {
+        tracing::warn!(event = %event.0, source, %error, "a component's event failed");
+    }
 }
 
 /// Facts about a mob (and optionally the other actor of an interaction) for
@@ -451,6 +476,19 @@ impl FilterContext for MobFacts<'_> {
             }
             BuiltinTest::InBlock => Fact::Matches(self.in_block(entity, test.value.as_str()?)?),
             BuiltinTest::IsUnderground => Fact::Bool(self.underground(entity)?),
+            // A server runs one dimension, the configured one.
+            BuiltinTest::InNether => Fact::Bool(
+                self.world
+                    .get_resource::<ChunkManager>()
+                    .is_some_and(|chunks| chunks.dimension() == NETHER_DIMENSION),
+            ),
+            // A container block's window: the player's own inventory and the
+            // stations do not count. Provisional: which screens BDS counts.
+            BuiltinTest::HasContainerOpen => Fact::Bool(
+                self.world
+                    .get::<ContainerWindows>(entity)
+                    .is_some_and(|windows| matches!(windows.screen(), ScreenKind::Block(_))),
+            ),
             BuiltinTest::IsDaytime => Fact::Bool(crate::world::clock::is_daytime(self.world)),
             // The rule is named by the domain (`domobspawning`), in any case.
             BuiltinTest::IsGameRule => {
