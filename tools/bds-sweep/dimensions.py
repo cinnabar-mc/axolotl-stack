@@ -1726,7 +1726,11 @@ def egg(args: argparse.Namespace) -> None:
                 time.sleep(0.25)
                 s.mark(f'{what}-{number}')
                 s.order(PLAYER, order)
-                time.sleep(0.35)
+                time.sleep(0.25)
+                if 'hit' in what:
+                    # Let go: BDS takes the next start for the same dig otherwise.
+                    s.order(PLAYER, 'action abort 8 -60 8 2')
+                time.sleep(0.2)
         s.mark('end')
         time.sleep(0.5)
 

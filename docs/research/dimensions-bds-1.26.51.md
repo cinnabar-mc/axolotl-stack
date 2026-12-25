@@ -451,7 +451,7 @@ below). For the questions of #188:
   `health_percent` is the health rounded **up** to a whole point, over 200 (197.04 gives 0.99, 194.5 gives 0.975). `ActorEvent` `Hurt` comes in the tick of
   the hit, `UpdateAttributes` with the health a tick later.
 - **`/damage` on the dragon needs a player as its source**: `Could not apply damage to Ender Dragon` without one, for `entity_attack`.
-- **A perch without anybody near** (five, 100 to 102 ticks): actor flag `SITTING` set on landing (body at y 71.2); 25 or 100 ticks on it finds a
+- **A perch without anybody near** (five, 100 to 102 ticks): actor flag `SITTING` set on landing (body at y 71.2); about 100 ticks on it finds a
   target (actor data 6), one tick later `mob.warning` 5 blocks towards it and `mad` at itself, and in the same tick the target and `SITTING`
   are cleared and it takes off.
 - **A perch with its breath** (one): landing at T; target at T+26; `mob.warning` and `mad` at T+27, then `mad` nearly every tick for 40 ticks;
@@ -466,3 +466,15 @@ below). For the questions of #188:
 | radius (61), lifetime (95) | 6.0, 2400 ticks | 5.0, 200 ticks |
 | colour (8) | -5675670 | 14418159 |
 | particle (63); radius per tick (97), on a bottle (98) | 49; -0.0, -0.5 | the same |
+
+**What a dragon circles** (`dragon-far`). Summoned at (400, -20, 400) in the Overworld and at (1008, 110, 1008) in the End it flies **straight to
+(0, 0)** of that dimension, about 17 blocks a second on the level, down to the ground there in the Overworld (y -60), climbing to 250 on the way in
+the End. In the Overworld it was at (0, 0) after 35 s and stayed there, landing and taking off again. So the place it appears at does not matter.
+
+**The dragon egg** (`egg`), on a superflat, at (8, -60, 8):
+
+- A click (survival 50 of 50, creative 5 of 5) moves it at once: up to 14 blocks on x and z (mean 4.3 and 4.7, both ways) and up to 7 up; never down
+  here, as the ground is solid. An egg that comes out in the air falls.
+- One block change each for the new and the old place, and a tick before them `LevelEvent` 2010 at the old block's corner. Its data is
+  `signs << 24 | |dx| << 16 | |dy| << 8 | |dz|`, with sign bits 1, 2 and 4 for a positive x, y and z (checked on 55 of 56).
+- A hit in survival moves it too (once; repeated below when measured). **A hit in creative destroys it**: `LevelEvent` 2001, no item.
