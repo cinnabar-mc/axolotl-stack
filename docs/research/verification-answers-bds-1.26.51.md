@@ -162,3 +162,20 @@ Fixture: `crates/unastar-data/data/measured/mobs/pushed.json`, read by `crates/u
 - **What rests on what.** Boats and carts lie on boats (0.455) and carts (0.7), not on a cart with a command block, a shulker or a mob. Mobs lie on boats and shulkers. Items and TNT fall through all of them.
 - **Crowds.** 50 cows, chickens, villagers or zombies in one block for a minute: nobody is hurt.
 - **Plates.** All 17: stone and blackstone feel what lives and armor stands; wooden and weighted ones everything but experience orbs, which only string feels. End crystals and cushions do not press stone. Mended.
+
+## M1. Every mob in water, blocks, snow, fire and on ladders
+
+`technical.py run breath climbs --repeat 2`, and `surroundings` in eight parts (`PART=0/8` to `7/8 --label surroundings_N`) and at noon (`TIME=noon PLACE=under+the+open+sky --label surroundings_noon`), each twice; then `backlog_tables.py breath`,
+`climbs` and `surroundings`. No client. Fixtures: `crates/unastar-data/data/measured/mobs/breath.json`, `climbs.json`, `surroundings.json` (every mob a minute in 39 surroundings), read by `measured_breath.rs`, `measured_climbs.rs` and
+`measured_surroundings.rs` in `crates/unastar/src/entity/mob/tests`.
+
+- **Where a mob breathes.** For `breath` the mobs get a copy of their definition with no air to lose, so that they are hurt in the tick they cannot breathe while they sink. Animals, villagers and the horses' undead breathe at 0.85 of their height, everybody else at 0.9, but
+  armadillos 0.84, withers 0.77, breezes 0.76, pufferfish 0.5, ghasts and nautiluses 0.2 and endermites at their feet. Ours had 0.85 for all; mended. Water counts to the top of its block.
+- **Suffocation.** In stone, packed ice, soul sand, mud, slime, barriers, spawners, observers, TNT, glowstone: 2 damage every 10 ticks from the first tick on, **also for the mobs that breathe water**, though `/damage ... suffocation` fails on those. Not in ice, glass, leaves,
+  farmland, dirt paths, honey, chests, pistons, slabs. Ours took 1, spared who breathes water, and choked in honey; mended.
+- **Air.** It lasts 300 ticks (a tadpole's 160, a bee's none), then 2 damage every 10. Kelp, sea grass and waterlogged blocks are water. A fish on land takes it as `suffocation`, not `drowning`; mended.
+- **Fire.** Fire and campfires hurt for 1, the soul kinds for 2, lava for 4 (1 as fire, then the 3 it has more as lava), magma for 1, every 10 ticks. A campfire's cause is `fire`, so blazes, magma cubes, striders, wither skeletons, zoglins, zombified piglins, wardens, shulkers and vexes take
+  nothing; ours hurt them. Mended.
+- **Powder snow.** 1 damage from tick 160 on every 40; 5 for blazes, striders and magma cubes; none for polar bears, snow golems, creakings, strays, skeletons and vexes. Endermites, silverfish, foxes and rabbits stand on its full height; all others sink 0.1176 a tick.
+- **Noon.** Bogged, drowned, phantoms, skeletons, strays, zombies, zombie villagers, zombie horses and zombie nautiluses burn at once.
+- **Ladders and vines** carry who has `can_climb` 0.2 a tick against the wall behind them, and hold a fall to 0.2 a tick; the others fall past them.

@@ -1,6 +1,6 @@
 """Compact tables out of the runs that answer docs/research/verification-backlog.md, with what our own data says.
 
-    python tools/bds-sweep/backlog_tables.py stack-sizes | clicks | block-surroundings | picks | breaks | drops-many | holders | creative | living | surroundings | mobs | pushed | handled | meeting | swimmers | natural | structures | village-records | village-children
+    python tools/bds-sweep/backlog_tables.py stack-sizes | clicks | block-surroundings | picks | breaks | drops-many | holders | creative | living | strolls | looks | surroundings | mobs | pushed | breath | climbs | handled | meeting | swimmers | natural | structures | village-records | village-children
 
 Each command takes the last two runs of its group (`technical.py run GROUP --repeat 2`), stops when they differ
 where nothing is random, writes a file under `crates/unastar-data/data/measured/` with its manifest entry and prints
@@ -13,6 +13,7 @@ import ast
 import functools
 import hashlib
 import json
+import math
 import os
 import re
 import subprocess
@@ -495,6 +496,171 @@ def living() -> None:
     print(len(table), 'mobs')
 
 
+def spread(values: list[float]) -> list[float]:
+    """Mean, standard deviation and count."""
+    count = len(values)
+    mean = sum(values) / count if count else 0.0
+    return [round(mean, 3), round((sum((v - mean) ** 2 for v in values) / max(count - 1, 1)) ** 0.5, 3), count]
+
+
+def strolls() -> None:
+    """M6: how often, how far and how fast each mob strolls when it is alone, and how it jumps."""
+    sources = runs('strolls')
+    pens: dict[str, list] = {}
+    jumps: dict[str, list] = {}
+    for path in sources:
+        for name, case in json.loads(path.read_text(encoding='utf-8')).items():
+            if case.get('errors'):
+                raise SystemExit(f'{path.name}: {name}: {case["errors"][:2]}')
+            rows = case['rows']
+            if any(what == 'gone' for _, what, _ in rows):
+                continue
+            kind, pen = name.rsplit(' ', 1)
+            if pen.startswith('hills'):
+                jumps.setdefault(kind, []).extend(tuple(value) for _, what, value in rows if what == 'jump')
+            else:
+                pens.setdefault(kind, []).append([value for _, what, value in rows if what == 'walk'])
+    table = {}
+    for kind, all_pens in pens.items():
+        # A step or two is a push of a wall or a turn of a wide body, not a walk.
+        walks = [[walk for walk in pen if walk[1] > 4] for pen in all_pens]
+        flat = [walk for pen in walks for walk in pen]
+        steps = Counter(walk[4] for walk in flat)
+        table[kind] = {
+            'walks': spread([len(pen) for pen in walks]),
+            'ticks walking': spread([sum(walk[1] for walk in pen) for pen in walks]),
+            'ticks a walk': spread([walk[1] for walk in flat]),
+            'blocks a walk': spread([walk[2] for walk in flat]),
+            'speed': max(sorted(steps), key=steps.get) if steps else 0,
+        }
+        # The jump it makes most: rise in the first and second tick and in all.
+        if jumps.get(kind):
+            jump, times = Counter(jumps[kind]).most_common(1)[0]
+            table[kind]['jump'] = [*jump, times, len(jumps[kind])]
+    text = '{\n' + lines('mobs', table) + '\n}\n'
+    commit('mob_strolls', 'mobs/strolls.json', text, len(table), sources,
+           'eight of each mob a run, each alone for 1,200 ticks in a pen of 14 by 14 at night; mean, standard deviation and count: walks a pen (more than four ticks long, three ticks of rest end one), '
+           'ticks walked a pen, ticks and straight blocks of a walk, the step most ticks of most walks have; `jump` from two more pens with stones a block high: rise in the first tick, in the second and in all of its commonest jump, how often, and all jumps')
+    print(len(table), 'mobs of', sum(map(len, pens.values())), 'pens')
+
+
+MOVED = re.compile(r'actor_runtime_id: (\d+) \}, new_position_x: (\S+), new_position_y: \S+, new_position_z: (\S+), rotation_x: \S+, rotation_y: (\S+), rotation_y_head: (\S+), is_on')
+RING = [(-4, -4), (0, -4), (4, -4), (-4, 0), (4, 0), (-4, 4), (0, 4), (4, 4)]
+
+
+def heads(run: Path, client: int, player: str, mobs: dict) -> dict:
+    """Per phase and kind the diary of each mob's head around one player: `[ticks, ticks at the player, times it turned to it, looks aside]`.
+    `mobs`: kind by (round, pen)."""
+    done = subprocess.run([str(DUMP), str(run.with_suffix('') / player / 'packets.jsonl'), '--input-tick', '--name', 'MoveActorDelta,AddActor,RemoveActor,Text'], capture_output=True, check=True)
+    middle = (8 + (client % 4) * 32 + 0.5, 8 + client // 4 * 32 + 0.5)
+    where: dict[str, list] = {}
+    unique: dict[str, str] = {}
+    out: dict[str, dict[str, list]] = {'seen': {}, 'alone': {}}
+    phase, round_ = None, 0
+    diary: dict[str, list] = {}
+    number = lambda text: None if text == 'None' else float(text[5:-1])  # noqa: E731
+
+    def settle(own: str, tick: int) -> None:
+        """What the head did since it was last told: nothing, but point where it points."""
+        since, at = where[own][4], where[own][5]
+        if own in diary:
+            told = diary[own]
+            told[0] += tick - since
+            told[1] += (tick - since) * at
+        where[own][4] = tick
+
+    def point(own: str, tick: int, moved: bool) -> None:
+        x, z, _, head, _, was, last = where[own][:7]
+        there = math.degrees(math.atan2(-(middle[0] - x), middle[1] - z))
+        off = abs((head - there + 540) % 360 - 180)
+        # A byte is 1.4 degrees; the player stands in the middle of its cell.
+        at = off < 5
+        if own in diary:
+            if at and not was:
+                diary[own][2] += 1
+            # A turn that begins after half a second of rest, on the spot, to somewhere else.
+            if not at and not moved and tick - last > 10:
+                diary[own][3] += 1
+        where[own][5], where[own][6] = at, tick
+
+    for line in done.stdout.decode('utf-8', 'replace').splitlines():
+        tick = int(line.split(' ', 1)[0])
+        if 'TextPacket' in line:
+            mark = re.search(r'bds-sweep:mark looks (\d) (\w+) (\d+)', line)
+            if not mark or int(mark[1]) != client:
+                continue
+            for own in where:
+                settle(own, tick)
+            if mark[2] == 'end':
+                for own, told in diary.items():
+                    out[phase].setdefault(where[own][8], []).append(told)
+                round_ += phase == 'alone'
+                diary, phase = {}, None
+            else:
+                phase = mark[2]
+                diary = {own: [0, 0, 0, 0] for own in where if where[own][9] == int(mark[3])}
+        elif 'AddActorPacket' in line:
+            own = re.search(r'target_runtime_id: ActorRuntimeId \{ actor_runtime_id: (\d+)', line)[1]
+            x, z = (float(n) for n in re.search(r'position: Vec3 \{ x: (\S+), y: \S+, z: (\S+) \}', line).groups())
+            pen = next((n for n, (dx, dz) in enumerate(RING) if abs(x - middle[0] - dx) < 1.6 and abs(z - middle[1] - dz) < 1.6), None)
+            if pen is None:
+                continue
+            kind = re.search(r'actor_type: "minecraft:([^"]+)"', line)[1]
+            if mobs.get((round_, pen)) != kind:
+                continue
+            # A size or a child that was drawn again has gone by the mark.
+            where[own] = [x, z, 0.0, float(re.search(r'y_head_rotation: (\S+),', line)[1]), tick, False, tick, 'rest', kind, round_, pen]
+            unique[re.search(r'actor_unique_id: (-?\d+)', line)[1]] = own
+        elif 'RemoveActorPacket' in line:
+            own = unique.pop(re.search(r'actor_unique_id: (-?\d+)', line)[1], None)
+            if own in where:
+                if own in diary:
+                    diary.pop(own)
+                where.pop(own)
+        elif (told := MOVED.search(line)) and told[1] in where:
+            own = told[1]
+            x, z, body, head = (number(told[n]) for n in (2, 3, 4, 5))
+            settle(own, tick)
+            one = where[own]
+            moved = x is not None or z is not None or body is not None
+            one[0], one[1] = one[0] if x is None else x, one[1] if z is None else z
+            if body is not None:
+                one[2] = body * 360 / 256
+            if head is not None:
+                one[3] = head * 360 / 256
+            if head is not None or moved:
+                point(own, tick, moved)
+    return out
+
+
+def looks() -> None:
+    """M6: how much of its time each mob looks at a player four blocks off, how often it turns to it and how often elsewhere."""
+    sources = runs('looks', 4)
+    told: dict[str, dict[str, list]] = {'seen': {}, 'alone': {}}
+    for path in sources:
+        for name, case in json.loads(path.read_text(encoding='utf-8')).items():
+            client = int(name.split(' ')[1])
+            mobs = {(value[1], value[2]): value[0] for _, what, value in case['rows'] if what == 'mob'}
+            player = 'BDSSweep' if client == 0 else f'Placer{client}'
+            for phase, by_kind in heads(path, client, player, mobs).items():
+                for kind, diaries in by_kind.items():
+                    told[phase].setdefault(kind, []).extend(diaries)
+    table: dict[str, dict] = {}
+    for phase, by_kind in told.items():
+        for kind, diaries in by_kind.items():
+            whole = [one for one in diaries if one[0] > 400]
+            table.setdefault(kind, {})[phase] = {
+                'share at it': spread([one[1] / one[0] for one in whole]),
+                'turns to it': spread([one[2] * 600 / one[0] for one in whole]),
+                'looks aside': spread([one[3] * 600 / one[0] for one in whole]),
+            }
+    text = '{\n' + lines('mobs', table) + '\n}\n'
+    commit('mob_looks', 'mobs/looks.json', text, len(table), sources,
+           'four of each mob a run, four runs, in pens of three by three around a player, read from what its client is told of their heads: 600 ticks with the player in creative mode (`seen`), 600 with it a spectator (`alone`); mean, standard deviation and count of the share of '
+           'the time the head points at the player (within 5 degrees), of the times it turned to it and of its turns elsewhere on the spot after ten ticks of rest, both in 600 ticks')
+    print(len(table), 'mobs of', sum(map(len, told['seen'].values())), 'pens')
+
+
 def swum(rows: list) -> dict | str:
     """What a minute in the pool says of a swimmer: how fast, how much, how deep, how steep, and where it leaves the water."""
     paths: dict[str, dict] = {}
@@ -753,8 +919,10 @@ def surroundings() -> None:
         for n, path in enumerate(both_runs):
             for name, case in json.loads(path.read_text(encoding='utf-8')).items():
                 kind, place = name.split(' ', 1)
+                if part.endswith('_noon'):
+                    place = 'under the sky at noon'
                 hurt: dict[str, list] = {}
-                end, last = None, None
+                end, last, top = None, None, 0
                 for tick, what, value in case['rows']:
                     if what == 'hurt':
                         hurt.setdefault(value[1], []).append((tick, value[0]))
@@ -762,20 +930,34 @@ def surroundings() -> None:
                         end = [tick, value] if what == 'gone' else value
                     elif what == 'state':
                         last = value
-                said = {'end': end, **({'state': last} if last else {})}
+                    elif what == 'top':
+                        top = value
+                said = {'end': end, **({'state': last} if last else {}), **({'top': top} if top > 1.3 else {})}
                 for cause, blows in hurt.items():
                     gaps = sorted(b[0] - a[0] for a, b in zip(blows, blows[1:]))
                     said[cause] = {'first': blows[0][0] - 2, 'times': len(blows), 'damage': sorted({damage for _, damage in blows}), **({'every': gaps[len(gaps) // 2]} if gaps else {})}
                 table.setdefault(place, {}).setdefault(kind, [None, None])[n] = said
-    # Runs that agree say it once.
+    # Runs that agree say it once; a neighbour's boom, a fall and where it stood in the end are the run's own.
+    others = ('fall', 'fallingBlock', 'sonicBoom', 'thorns', 'entityAttack', 'void', 'contact')
+
+    def agreed(one: dict, two: dict) -> dict | list:
+        out = {key: one[key] for key in ('end', 'state', 'top') if key in one and one[key] == two.get(key)}
+        for cause in (one.keys() | two.keys()) - {'end', 'state', 'top'}:
+            a, b = one.get(cause), two.get(cause)
+            if a and b and a['damage'] == b['damage'] and abs(a['first'] - b['first']) <= 1 and a.get('every') == b.get('every'):
+                out[cause] = {**a, 'times': min(a['times'], b['times'])}
+            elif cause not in others:
+                return [one, two]
+        return out
+
     for mobs in table.values():
         for kind, (one, two) in mobs.items():
-            mobs[kind] = one if one == two else [one, two]
+            mobs[kind] = agreed(one, two)
     text = '{\n' + ',\n'.join(lines(place, mobs) for place, mobs in sorted(table.items())) + '\n}\n'
     entries = sum(map(len, table.values()))
-    commit('surroundings', 'surroundings.json', text, entries, sources,
+    commit('surroundings', 'mobs/surroundings.json', text, entries, sources,
            'every mob a minute in each surrounding, without a player: by cause the tick of the first hurt, how many, the usual gap and the damage; '
-           'end is [height, health] or [tick, what is there instead]')
+           'end is [height, health] or [tick, what is there instead], top the highest it got if that is over 1.3')
     print(entries, 'cells in', len(table), 'surroundings;', sum(isinstance(v, list) for mobs in table.values() for v in mobs.values()), 'differ between the runs')
 
 
@@ -996,6 +1178,77 @@ def pushed() -> None:
     print({group: len(run[0]) for group, run in data.items()}, len(text) // 1024, 'KB')
 
 
+def breath() -> None:
+    """M1: at what height each mob breathes, and in which blocks it does not."""
+    sources = runs('breath')
+    first, second = (json.loads(path.read_text(encoding='utf-8')) for path in sources)
+    table: dict[str, dict] = {}
+    for kind in first:
+        said = []
+        for run in (first, second):
+            if run[kind].get('errors'):
+                raise SystemExit(f'{kind}: {run[kind]["errors"][:2]}')
+            seen = {what: value for _, what, value in run[kind]['rows']}
+            width, height, head = seen['box']
+            one = {'box': [width, height], 'head': head}
+            # A hurt is told two steps, of a 200th of the height each, after the point went under.
+            step = min(height, 2.8) / 200
+            for what, top in (('in water at', -1 / 9), ('in stone at', 0.0)):
+                # A fish in stone lacks its water anyway, water itself hurts some (by 1), and an endermite breathes at its feet, which are wet from the start.
+                fish = 'in water at' in seen and seen['in water at'][2] == 'suffocation'
+                if what in seen and not (what == 'in stone at' and fish) and seen[what][1] == 2 and seen[what][2] in ('drowning', 'suffocation') and (kind, what) != ('endermite', 'in water at'):
+                    depth = -seen[what][0] + (0 if what == 'in water at' and seen[what][2] == 'drowning' else top + (1 / 9 if top else 0))
+                    depth += 2 * step if seen[what][2] == 'suffocation' and what == 'in water at' else -2 * step
+                    one[what.removesuffix(' at')] = round(depth, 3)
+            one['hurt in'] = {}
+            for what, value in seen.items():
+                if what.startswith('in ') and not what.endswith(' at') and value[1] in ('drowning', 'suffocation'):
+                    one['hurt in'].setdefault(value[1], []).append(what.removeprefix('in '))
+            said.append(one)
+        one, two = said
+        # What only one run saw is left out: a snow golem or an enderman is hurt by water itself, a shulker peeks, a witch drinks.
+        table[kind] = {key: value for key, value in one.items() if two.get(key) == value}
+    # Many mobs are hurt in the same blocks: name each list once.
+    sets: dict[str, list[str]] = {}
+    for kind, one in table.items():
+        if 'hurt in' in one:
+            sets.setdefault(json.dumps(one.pop('hurt in'), sort_keys=True), []).append(kind)
+    blocks = [{'mobs': sorted(kinds), **json.loads(told)} for told, kinds in sets.items() if told != '{}']
+    text = '{\n' + lines('mobs', table) + ',\n "blocks": [\n' + ',\n'.join('  ' + json.dumps(row) for row in blocks) + '\n ]\n}\n'
+    commit('mob_breath', 'mobs/breath.json', text, len(table), sources,
+           'every mob with a copy of its definition that has no air to lose, so that a hurt tells the tick it cannot breathe: `in water` and `in stone` are how far above its feet the point is that must not be under '
+           'the top of the block (to a 200th of its height); `blocks` which blocks around its head hurt it, by cause (`fence`, `wet fence`: dry and waterlogged; the block of air is what a fish lacks its water in). '
+           'A piglin and a hoglin turn before the stone')
+    print(len(table), 'mobs,', len(blocks), 'sets of blocks')
+
+
+def climbs() -> None:
+    """M1: how every mob goes up and down ladders, vines, scaffolding, cobweb and powder snow."""
+    sources = runs('climbs')
+    first, second = (json.loads(path.read_text(encoding='utf-8')) for path in sources)
+    ways: dict[str, dict[str, list]] = {}
+    for name in first:
+        kind, way = name.split(': ', 1)
+        heights = []
+        for run in (first, second):
+            if run[name].get('errors'):
+                raise SystemExit(f'{name}: {run[name]["errors"][:2]}')
+            heights.append(track(run[name]['rows'], 'y', range(5 if 'high' not in way else 2, 88)))
+        # As long as the runs agree: a flyer or a fish goes its own way.
+        same = []
+        for one, two in zip(*heights):
+            if one is None or (one != two and (isinstance(one, str) or isinstance(two, str) or abs(one - two) > 2e-3)):
+                break
+            same.append(one)
+        if len(same) > 5:
+            ways.setdefault(way, {}).setdefault(json.dumps(same), []).append(kind)
+    text = '{\n' + ',\n'.join(f' {json.dumps(way)}: [\n' + ',\n'.join(f'  {{"mobs": {json.dumps(sorted(kinds))}, "y": {heights}}}' for heights, kinds in groups.items()) + '\n ]' for way, groups in ways.items()) + '\n}\n'
+    commit('mob_climbs', 'mobs/climbs.json', text, sum(map(len, ways.values())), sources,
+           'every mob under Slowness 255, its feet above the floor each tick, by the mobs that move alike; ladders, vines and a bare wall: pushed 0.1 a tick against the wall behind them from tick 6 to 45 (the first height is that of tick 5), then let go; '
+           'the others: let go 8, 7, 5, 2.2 and 7 blocks up (the first height is that of tick 2, as it comes). A track ends where the two runs part')
+    print({way: len(groups) for way, groups in ways.items()}, len(text) // 1024, 'KB')
+
+
 def handled() -> None:
     """M4: reach, leads, hands, names that stay and mobs that go."""
     sources, tables, entries = [], [], 0
@@ -1037,4 +1290,4 @@ def handled() -> None:
 
 
 if __name__ == '__main__':
-    {'stack-sizes': stack_sizes, 'creative': creative, 'clicks': clicks, 'block-surroundings': block_surroundings, 'picks': picks, 'breaks': breaks, 'drops-many': drops_many, 'holders': holders, 'living': living, 'meeting': meeting, 'surroundings': surroundings, 'mobs': mobs, 'pushed': pushed, 'handled': handled, 'swimmers': swimmers, 'natural': natural, 'structures': structures, 'village-records': village_records, 'village-children': village_children}[sys.argv[1]]()
+    {'stack-sizes': stack_sizes, 'creative': creative, 'clicks': clicks, 'block-surroundings': block_surroundings, 'picks': picks, 'breaks': breaks, 'drops-many': drops_many, 'holders': holders, 'living': living, 'strolls': strolls, 'looks': looks, 'meeting': meeting, 'surroundings': surroundings, 'mobs': mobs, 'pushed': pushed, 'breath': breath, 'climbs': climbs, 'handled': handled, 'swimmers': swimmers, 'natural': natural, 'structures': structures, 'village-records': village_records, 'village-children': village_children}[sys.argv[1]]()

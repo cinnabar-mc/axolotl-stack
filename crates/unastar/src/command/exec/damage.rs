@@ -128,7 +128,7 @@ fn can_be_hit(world: &World, target: Entity) -> bool {
 fn never_suffocates(world: &World, target: Entity, cause: ActorDamageCause) -> bool {
     cause == ActorDamageCause::Suffocation
         && (world.get::<Player>(target).is_some()
-            || crate::entity::mob::environment::breath::ignores_suffocation(world, target))
+            || crate::entity::mob::environment::breath::refuses_suffocation(world, target))
 }
 
 /// A captured `DamageCause` value as the actor damage cause it names.

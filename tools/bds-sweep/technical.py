@@ -113,7 +113,7 @@ def command_cart(line: str) -> list:
 def extras(plan: Path) -> dict:
     """What a group brings besides its scenarios (`extras()` of the Python file beside it): `functions`,
     `tick` (functions run every tick), `blocks` and `carts` (structures of command blocks, bottom up, each
-    (kind, line) and more of `command_block`, and of a command block minecart), `summonable` (actors BDS lets nobody summon, which the scenarios may make), `shared` (data for the scenarios), `console` (lines typed some seconds after
+    (kind, line) and more of `command_block`, and of a command block minecart), `summonable` (actors BDS lets nobody summon, which the scenarios may make), `changed` (actors whose definition a function changes), `shared` (data for the scenarios), `console` (lines typed some seconds after
     the cells loaded), `players` (names of scripted clients the scenarios wait for), `properties` and `restart` (the server is
     stopped at the group's `options.stop` tick, and a second session reads on from its first; with `back` its players join again, with `kill` the server is
     killed there instead of stopped)."""
@@ -124,6 +124,16 @@ def extras(plan: Path) -> dict:
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module.extras()
+
+
+def vanilla(kind: str) -> dict:
+    """The game's own definition of an actor, comments left out."""
+    file = VANILLA / f'{kind}.json'
+    if not file.exists():
+        file = next(path for path in VANILLA.glob('*.json') if f'"identifier": "minecraft:{kind}"' in path.read_text(encoding='utf-8'))
+    text = file.read_text(encoding='utf-8')
+    text = re.sub(r'/\*.*?\*/', '', text, flags=re.S)
+    return json.loads(re.sub(r'(?m)(^|[\s,{\[])//[^\n]*$', r'\1', text))
 
 
 def install(world: Path, plan: Path, more: dict) -> None:
@@ -142,9 +152,13 @@ def install(world: Path, plan: Path, more: dict) -> None:
         file.write_text('\n'.join(lines) + '\n', encoding='utf-8')
     for kind in more.get('summonable', []):
         # The game's own definition with nothing changed but that a script may make the actor.
-        text = (VANILLA / f'{kind}.json').read_text(encoding='utf-8')
-        whole = json.loads(re.sub(r'^\s*//.*$', '', text, flags=re.M))
+        whole = vanilla(kind)
         whole['minecraft:entity']['description']['is_summonable'] = True
+        (pack / 'entities').mkdir(exist_ok=True)
+        (pack / 'entities' / f'{kind}.json').write_text(json.dumps(whole), encoding='utf-8')
+    for kind, change in more.get('changed', {}).items():
+        whole = vanilla(kind)
+        change(whole['minecraft:entity'])
         (pack / 'entities').mkdir(exist_ok=True)
         (pack / 'entities' / f'{kind}.json').write_text(json.dumps(whole), encoding='utf-8')
     if more.get('tick'):
@@ -165,7 +179,7 @@ def install(world: Path, plan: Path, more: dict) -> None:
         'modules': [{'type': 'script', 'language': 'javascript', 'uuid': ids[1], 'version': [1, 0, 0],
                      'entry': 'scripts/main.js'},
                     *([{'type': 'data', 'uuid': str(uuid.uuid5(uuid.NAMESPACE_URL, 'technical-data')), 'version': [1, 0, 0]}]
-                      if more.get('summonable') else [])],
+                      if more.get('summonable') or more.get('changed') else [])],
         'dependencies': [{'module_name': '@minecraft/server', 'version': API}],
     }
     (pack / 'manifest.json').write_text(json.dumps(manifest), encoding='utf-8')
