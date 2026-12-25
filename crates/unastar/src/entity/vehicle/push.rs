@@ -240,7 +240,11 @@ fn stays_out(world: &World, vehicle: Entity, mob: Entity) -> bool {
     let cart = world
         .get::<Vehicle>(vehicle)
         .is_some_and(|it| it.class == VehicleClass::Minecart);
-    match kind.0.actor_type {
+    // An actor of a pack is none of the game's own.
+    let Some(actor_type) = kind.0.actor_type else {
+        return false;
+    };
+    match actor_type {
         ActorType::Cod
         | ActorType::Salmon
         | ActorType::Tropicalfish

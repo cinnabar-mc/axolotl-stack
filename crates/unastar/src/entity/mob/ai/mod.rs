@@ -1768,7 +1768,7 @@ pub fn push_mobs(
             aabb: Aabb::from_feet(position.0, body.width, body.height),
             centre: position.0,
             pushable: pushable.is_some_and(|p| p.by_entity)
-                && kind.0.actor_type != ActorType::EnderCrystal,
+                && kind.0.actor_type != Some(ActorType::EnderCrystal),
             ball,
             steady: steady && driven,
         });
