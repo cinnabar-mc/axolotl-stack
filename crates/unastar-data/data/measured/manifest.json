@@ -9120,45 +9120,61 @@
    "files": [
     {
      "path": "technical/village_bounds.json",
-     "rows": 8,
-     "sha256": "60ca31e1e916c0b82853d64ba28a2f45b1c827f76d01c9f51c023d5e20d66dba"
+     "rows": 12,
+     "sha256": "b54a1b2457b7afc25c54bcb2e5379efdcbdd41e375e15c97f51100af943f95d9"
     }
    ],
-   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at 207625bbb17f417c4d213c98852766de010a0d05",
-   "method": "a village of one or two beds, and 1,000 ticks later one more bed with a villager of its own so many blocks east of the first: the villages BDS saved, their bounds and claimed beds as blocks from the head of the first bed; one list a session",
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at a4fd6e3e54c97a3c163fbea8a250036da9b38fc0",
+   "method": "a village of one or two beds, and 1,000 ticks later one more bed with a villager of its own so many blocks east of the first: the villages BDS saved, their bounds, claimed beds and each villager's places (`villager` is its bed) as blocks from the head of the first bed; one list a session",
    "source": "bds_sweep",
    "sweeps": [
     {
      "dir": "village_bounds_0-20261225T144314Z",
-     "items": 8
+     "items": 12
     },
     {
      "dir": "village_bounds_0-20261225T164150Z",
-     "items": 8
+     "items": 12
     },
     {
      "dir": "village_bounds_1-20261225T154332Z",
-     "items": 8
+     "items": 12
     },
     {
      "dir": "village_bounds_1-20261225T164402Z",
-     "items": 8
+     "items": 12
     },
     {
      "dir": "village_bounds_2-20261225T154545Z",
-     "items": 8
+     "items": 12
     },
     {
      "dir": "village_bounds_2-20261225T164619Z",
-     "items": 8
+     "items": 12
     },
     {
      "dir": "village_bounds_3-20261225T154757Z",
-     "items": 8
+     "items": 12
     },
     {
      "dir": "village_bounds_3-20261225T164830Z",
-     "items": 8
+     "items": 12
+    },
+    {
+     "dir": "village_bounds_4-20261225T191803Z",
+     "items": 12
+    },
+    {
+     "dir": "village_bounds_4-20261225T192124Z",
+     "items": 12
+    },
+    {
+     "dir": "village_bounds_5-20261225T213456Z",
+     "items": 12
+    },
+    {
+     "dir": "village_bounds_5-20261225T213909Z",
+     "items": 12
     }
    ]
   },

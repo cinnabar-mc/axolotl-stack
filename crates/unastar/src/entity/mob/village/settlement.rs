@@ -25,7 +25,7 @@
 //! The size, the growth, which of two villages a bed joins and both distances sideways
 //! are those of the villages BDS 1.26.51 saved (`measured/technical/village_bounds.json`).
 //! There the room is around the bed of whoever its list of villagers begins with, which
-//! may be another one when somebody moves in or the server starts: 25 of 26 saved villages
+//! may be another one when somebody moves in or the server starts: 77 of 82 saved villages
 //! fit that. Ours stays with the oldest. The heights are public
 //! accounts of Bedrock (the Minecraft Wiki and the `village_bounding_boxes` pack).
 //! [`MAX_SPAN`] and [`MAX_AWAY`] are ours: they bound what one census reads
@@ -664,82 +664,102 @@ mod tests {
             "../../../../../unastar-data/data/measured/technical/village_bounds.json"
         ))
         .unwrap();
-        let numbers = |value: &Value| -> Vec<i32> {
-            let numbers = value.as_array().unwrap().iter();
-            numbers.map(|n| n.as_i64().unwrap() as i32).collect()
-        };
         let cases = recording["last bed"].as_object().unwrap();
-        assert!(cases.len() >= 8);
+        assert_eq!(cases.len(), 12);
         for (name, sessions) in cases {
+            for session in sessions.as_array().unwrap() {
+                // What each villager owned in the end: its bed first, then its table.
+                let owned: Vec<(IVec3, bool)> = session
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .flat_map(|village| {
+                        let people = village["by villager, in the order of the record"].as_array();
+                        people
+                            .unwrap()
+                            .iter()
+                            .flat_map(|own| own.as_array().unwrap())
+                    })
+                    .map(|place| {
+                        let at = |axis: usize| place[axis].as_i64().unwrap() as i32;
+                        (IVec3::new(at(1), 64, at(2)), place[0] == "villager")
+                    })
+                    .collect();
+                assert_eq!(played(name, &owned), saved(session), "{name}");
+            }
+        }
+
+        /// The bounds of each village and the places its villagers own there.
+        type Village = [Vec<i32>; 4];
+
+        fn sorted(mut villages: Vec<Village>) -> Vec<Village> {
+            villages.sort();
+            villages
+        }
+
+        fn saved(session: &Value) -> Vec<Village> {
+            let numbers = |value: &Value| -> Vec<i32> {
+                let numbers = value.as_array().unwrap().iter();
+                numbers.map(|n| n.as_i64().unwrap() as i32).collect()
+            };
+            let villages = session.as_array().unwrap().iter();
+            let villages = villages.map(|village| {
+                let mut beds = numbers(&village["claimed beds at"]);
+                beds.sort_unstable();
+                [
+                    numbers(&village["west to east"]),
+                    numbers(&village["down to up"]),
+                    numbers(&village["north to south"]),
+                    beds,
+                ]
+            });
+            sorted(villages.collect())
+        }
+
+        /// The scene `name`, whose people have only what they `owned` when it ended.
+        fn played(name: &str, owned: &[(IVec3, bool)]) -> Vec<Village> {
             let (far, first) = name.split_once(" from the ").unwrap();
             let (first, later) = first.split_once(", then ").unwrap_or((first, ""));
             let mut villages = Villages::default();
             settle(&mut villages, bed(0, 64));
-            // The first villager's table; its x is that of the recorded one.
-            let table = IVec3::new(2, 64, 1);
-            villages.claim(table, false);
+            for (table, _) in owned.iter().filter(|(_, bed)| !bed) {
+                villages.claim(*table, false);
+            }
+            let mut beds = vec![bed(0, 64)];
             if first == "first of two beds" {
-                settle(&mut villages, IVec3::new(0, 64, 3));
+                beds.push(IVec3::new(0, 64, 3));
+                settle(&mut villages, beds[1]);
             }
-            let mut beds = vec![0, far.parse().unwrap()];
-            settle(&mut villages, bed(beds[1], 64));
-            for x in later.split(", ").filter(|x| !x.is_empty()) {
-                let x = x.parse().unwrap();
-                beds.push(x);
-                settle(&mut villages, bed(x, 64));
+            let later = later.split(", ").filter(|x| !x.is_empty());
+            for x in [far].into_iter().chain(later) {
+                let place = bed(x.parse().unwrap(), 64);
+                beds.push(place);
+                settle(&mut villages, place);
                 // Whoever lives in none looks again.
-                for x in &beds {
-                    villages.join(bed(*x, 64));
+                for place in &beds {
+                    villages.join(*place);
                 }
             }
-            // A villager may have left its bed for one of those.
-            let owned: Vec<i32> = sessions[0]
-                .as_array()
-                .unwrap()
-                .iter()
-                .flat_map(|village| numbers(&village["claimed beds at"]))
-                .collect();
-            if !later.is_empty() {
-                for x in beds.into_iter().filter(|x| !owned.contains(x)) {
-                    villages.release(bed(x, 64), false);
-                }
+            for left in beds
+                .into_iter()
+                .filter(|bed| !owned.contains(&(*bed, true)))
+            {
+                villages.release(left, false);
             }
-            let mut ours: Vec<[Vec<i32>; 4]> = villages
-                .villages
-                .values()
-                .map(|village| {
-                    let Bounds { min, max } = village.bounds;
-                    let beds = village.places[..village.beds].iter();
-                    let mut beds: Vec<i32> = beds.map(|bed| bed.x).collect();
-                    beds.sort_unstable();
-                    [
-                        vec![min.x, max.x],
-                        vec![min.y - 64, max.y - 64],
-                        vec![min.z, max.z],
-                        beds,
-                    ]
-                })
-                .collect();
-            ours.sort();
-            for session in sessions.as_array().unwrap() {
-                let mut theirs: Vec<[Vec<i32>; 4]> = session
-                    .as_array()
-                    .unwrap()
-                    .iter()
-                    .map(|village| {
-                        let mut beds = numbers(&village["claimed beds at"]);
-                        beds.sort_unstable();
-                        [
-                            numbers(&village["west to east"]),
-                            numbers(&village["down to up"]),
-                            numbers(&village["north to south"]),
-                            beds,
-                        ]
-                    })
-                    .collect();
-                theirs.sort();
-                assert_eq!(ours, theirs, "{name}");
-            }
+            villages.forget_empty();
+            let all = villages.villages.values().map(|village| {
+                let Bounds { min, max } = village.bounds;
+                let beds = village.places[..village.beds].iter();
+                let mut beds: Vec<i32> = beds.map(|bed| bed.x).collect();
+                beds.sort_unstable();
+                [
+                    vec![min.x, max.x],
+                    vec![min.y - 64, max.y - 64],
+                    vec![min.z, max.z],
+                    beds,
+                ]
+            });
+            sorted(all.collect())
         }
     }
 

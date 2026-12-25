@@ -59,7 +59,7 @@ use super::components::village::{DwellerConfig, DwellerRole};
 use super::events::{fire_event, fire_named, is_family};
 use super::interaction::interact::broadcast_actor_event;
 use super::state::Dead;
-use super::trade::{Customer, Trades};
+use super::trade::{self, Customer, Trades};
 use crate::ecs::resources::TickCounter;
 use crate::entity::EntityRandom;
 use crate::entity::components::{Player, Position};
@@ -301,6 +301,11 @@ fn look_around(world: &mut World, mob: Entity, config: &DwellerConfig) -> bool {
         if let Some(village) = world.resource_mut::<Villages>().get_mut(village) {
             village.standings.welcome(config.first_reward);
         }
+    }
+    if claims.job.is_some() {
+        // Those of every tier, whether anybody clicks it or not, as BDS 1.26.51's. The
+        // trade a site gives applies after this look: then with the next one.
+        trade::stock(world, mob);
     }
     if let Some(profession) = site {
         take_up(world, mob, profession);
