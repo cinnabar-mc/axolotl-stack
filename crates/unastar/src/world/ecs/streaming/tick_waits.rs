@@ -105,3 +105,54 @@ impl ColumnLoads {
         self.deferred.push(event);
     }
 }
+
+mod tests {
+    use super::*;
+    use crate::server::game::{GameServer, ServerConfig};
+    use crate::world::ecs::systems::apply_loaded_columns;
+    use crate::world::ecs::{ChunkLoadConfig, ChunkManager, StreamStats};
+
+    fn server() -> GameServer {
+        GameServer::with_config(ServerConfig {
+            world: crate::world::WorldConfig::void_spawn_platform(1),
+            ..ServerConfig::default()
+        })
+    }
+
+    #[test]
+    fn a_tick_has_all_the_terrain_asked_for_before_it() {
+        const COLUMNS: i32 = 144;
+        let mut server = server();
+        let world = server.ecs.world_mut();
+        let ids = world.resource::<ChunkLoadConfig>().block_network_ids;
+        let stats = world.resource::<StreamStats>().clone();
+        world.resource_scope(|world, mut loads: Mut<ColumnLoads>| {
+            let manager = world.resource::<ChunkManager>();
+            for x in 0..COLUMNS {
+                loads.start_read((x, 100), manager, ids, &stats);
+            }
+        });
+        // The system alone: nobody views these, and a whole tick may unload them.
+        world.run_system_cached(apply_loaded_columns).unwrap();
+        let manager = world.resource::<ChunkManager>();
+        let missing: Vec<_> = (0..COLUMNS)
+            .filter(|&x| !manager.contains_coords(x, 100))
+            .collect();
+        assert!(missing.is_empty(), "not there after one tick: {missing:?}");
+    }
+
+    /// Nobody makes this column, so a tick that waited would end in the panic.
+    #[test]
+    fn a_tick_told_not_to_wait_leaves_what_is_not_ready() {
+        let mut server = server();
+        let world = server.ecs.world_mut();
+        do_not_wait(world);
+        let mut loads = world.resource_mut::<ColumnLoads>();
+        loads.state.insert((100, 100), LoadState::Generating);
+        world.run_system_cached(apply_loaded_columns).unwrap();
+        assert_eq!(
+            world.resource::<ColumnLoads>().state((100, 100)),
+            Some(LoadState::Generating)
+        );
+    }
+}
