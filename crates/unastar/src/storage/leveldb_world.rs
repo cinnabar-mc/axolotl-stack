@@ -462,14 +462,14 @@ impl WorldProvider for LevelDBWorldProvider {
                         chunk.set_known_structures(known);
                     }
 
-                    let get = |key: &[u8]| {
+                    let record = |key: &[u8]| {
                         let found = db.get(key, &read_opts).map_err(StorageError::Database);
                         found.map(|record| record.map(|record| record.to_vec()))
                     };
                     let [queued, random] = keys::pending_ticks_keys(pos, dim);
-                    let (queued, random) = (get(&queued)?, get(&random)?);
+                    let (queued, random) = (record(&queued)?, record(&random)?);
                     let records = [&queued, &random].map(|record| record.as_deref());
-                    let rest = get(&keys::more_ticks_key(pos, dim))?.and_then(|rest| {
+                    let rest = record(&keys::more_ticks_key(pos, dim))?.and_then(|rest| {
                         pending_ticks::decode_rest(&rest, records.map(Option::unwrap_or_default))
                     });
                     let [queued, random] = records
