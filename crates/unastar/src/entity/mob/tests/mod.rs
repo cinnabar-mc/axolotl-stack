@@ -24,7 +24,7 @@
 //! BDS sweeps ([`witch`]), the vindicator and pillager ([`illagers`]) and
 //! the evoker with its fangs ([`evoker`]), the water mobs ([`aquatic`]),
 //! the hoglin, piglin and piglin brute ([`nether`]), the bee and the phantom
-//! ([`flyers`]), the allay ([`allay`]), and
+//! ([`flyers`]), the allay ([`allay`]), the horse family ([`horses`]), and
 //! shared behaviour checked mob by mob for every spawnable mob that uses it
 //! ([`facets`], [`spawnable_facets`], [`wild_facets`]).
 
@@ -49,6 +49,7 @@ mod facets;
 mod flyers;
 mod goat;
 mod golems;
+mod horses;
 mod hostile;
 mod illagers;
 mod interaction;

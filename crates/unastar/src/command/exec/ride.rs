@@ -386,13 +386,9 @@ mod tests {
             assert_eq!(output.success_count, 0, "{command}");
         }
         assert!(riders_of(probe.h.world(), unsaddled).is_empty());
-        // The probe summoned a horse, which cannot spawn yet; a pig is not
-        // rideable before its spawn event either.
-        let output = probe.h.run(player, "/ride @s summon_ride pig");
-        assert_eq!(
-            output.messages,
-            captured_player("/ride @s summon_ride horse")
-        );
+        let command = "/ride @s summon_ride horse";
+        let output = probe.h.run(player, command);
+        assert_eq!(output.messages, captured_player(command));
         assert_eq!(output.success_count, 0);
     }
 

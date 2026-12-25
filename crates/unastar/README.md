@@ -833,6 +833,18 @@ the interactions (taming, trust, healing, sit and stand) in
 `mob::interaction::pets`. The rules that come from Java Edition or the Minecraft
 Wiki are listed in `docs/research/mob-runtime-constants.md` (Pets).
 
+Horses, donkeys, mules and the undead horses share one engine, `mob::mounts`, that
+other mounts can use, as it only follows their definitions: taming by riding and
+feeding (`temper`), saddle, armour and chest (`storage`), the screen (`screen`), the
+driver's keys, charged jump and corrections (`steer`, with the goals in
+`mob::ai::ride_tamed`; decision 0104), the stats a mob draws, saves and hands on
+(`stats`), floating (`buoyancy`) and the skeleton trap (`trap`). A mount's items are
+in its `MobInventory` and nowhere else; every change goes through
+`storage::change`. Their summons equal the native ones
+(`src/entity/mob/tests/horses.rs`); what a client is told of the seat and the screen
+follows public BDS captures, and the riding values come from Java Edition
+(`docs/research/mob-runtime-constants.md`, Horses).
+
 The bat (`sweep.py bat --client-capture`: bats under the open sky, resting in
 one-block rooms, hurt, unroofed and approached, distilled by
 `tools/bds-sweep/mob_fixture.py` into

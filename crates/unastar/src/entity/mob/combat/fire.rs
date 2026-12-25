@@ -167,7 +167,7 @@ pub fn burn_in_daylight(
         (Entity, &BurnsInDaylightConfig, &Position, &PhysicsBody),
         (With<MobKind>, Without<Dead>, Without<Burning>),
     >,
-    mut due: Local<Vec<(Entity, GearSlot, Aabb)>>,
+    mut due: Local<Vec<(Entity, Option<GearSlot>, Aabb)>>,
 ) {
     let now = world.resource::<TickCounter>().current;
     if !now.is_multiple_of(DAYLIGHT_BURN_CHECK_TICKS) {
@@ -192,9 +192,12 @@ pub fn burn_in_daylight(
     for (mob, slot, aabb) in due.drain(..) {
         if fire_immune(world, mob)
             || wet(world, aabb)
-            || world
-                .get::<MobEquipment>(mob)
-                .is_some_and(|gear| !gear.get(slot).is_empty())
+            || match slot {
+                Some(slot) => world
+                    .get::<MobEquipment>(mob)
+                    .is_some_and(|gear| !gear.get(slot).is_empty()),
+                None => crate::entity::mob::mounts::storage::body_armour(world, mob).is_some(),
+            }
             || blocker.is_some_and(|blocker| touches_block(world, aabb, blocker))
             || !sees_daylight(world, aabb, darken)
         {

@@ -109,6 +109,7 @@ impl<'a, 'w, 's> MovementWorld<'a, 'w, 's> {
 pub struct RidingInputs<'w, 's> {
     riders: Query<'w, 's, (), With<Riding>>,
     steering: Option<ResMut<'w, SteerReports>>,
+    drivers: Option<ResMut<'w, crate::entity::mob::mounts::steer::DriverInputs>>,
 }
 
 /// ECS system: drain movement packet queue and apply state changes.
@@ -221,11 +222,18 @@ pub fn apply_movement(
                     );
                     let _ = session.send(McpePacket::from(correction));
                 }
-                // What it says of the vehicle it rides, to be judged there.
-                if let Some(steering) = riding.steering.as_mut()
-                    && riding.riders.contains(entity)
-                {
-                    steering.push(entity, SteerReport::of(&pk));
+                // What it says of the vehicle or mount it rides, to be judged
+                // there.
+                if riding.riders.contains(entity) {
+                    if let Some(steering) = riding.steering.as_mut() {
+                        steering.push(entity, SteerReport::of(&pk));
+                    }
+                    if let Some(drivers) = riding.drivers.as_mut() {
+                        drivers.0.push((
+                            entity,
+                            crate::entity::mob::mounts::steer::DriverInput::of(&pk),
+                        ));
+                    }
                 }
                 // Every accepted input is relayed to the player's viewers.
                 if let (Some(relayed), Some((pitch, yaw)), Ok((position, rotation, ..))) =

@@ -81,6 +81,9 @@ pub struct NativeTraits {
     pub hover: Option<HoverClass>,
     /// The sounds the class makes as it attacks.
     pub sounds: AttackSounds,
+    /// The horse classes rear (`mob::mounts::rear`) and walk up a whole block
+    /// while somebody drives them.
+    pub rears: bool,
     /// The class flops about on land (`mob::ai::swim`): BDS 1.26.51 plays
     /// `flop` for each of these once its water is gone (buckets-eggs
     /// capture).
@@ -285,6 +288,14 @@ impl NativeTraits {
                 | ActorType::Tadpole
                 | ActorType::Tropicalfish
         );
+        let rears = matches!(
+            actor_type,
+            ActorType::Horse
+                | ActorType::Donkey
+                | ActorType::Mule
+                | ActorType::SkeletonHorse
+                | ActorType::ZombieHorse
+        );
         let squid = matches!(actor_type, ActorType::Squid | ActorType::GlowSquid);
         let puffs = matches!(actor_type, ActorType::Pufferfish);
         let wither = matches!(actor_type, ActorType::Wither);
@@ -316,6 +327,7 @@ impl NativeTraits {
                 armour,
                 hover,
                 sounds,
+                rears,
                 flops,
                 squid,
                 puffs,
@@ -361,6 +373,7 @@ impl NativeTraits {
                 armour,
                 hover,
                 sounds,
+                rears,
                 flops,
                 squid,
                 puffs,

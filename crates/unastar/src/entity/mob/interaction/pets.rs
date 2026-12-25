@@ -25,6 +25,7 @@ use crate::entity::mob::components::{
 };
 use crate::entity::mob::events::MobFacts;
 use crate::entity::mob::life::pets;
+use crate::entity::mob::mounts::temper;
 use crate::item::ItemStack;
 
 /// Use one `held` item on a mob that `persuasion` may win over: `None` when
@@ -82,7 +83,16 @@ pub(super) fn use_pet_item(
         }
         return true;
     }
-    heal(world, player, mob, held)
+    // What a wild mount eats heals it too.
+    let eaten = temper::eat(world, mob, held);
+    if heal(world, player, mob, held) {
+        return true;
+    }
+    if eaten {
+        feed_event(world, mob, held);
+        use_held_item(world, player, None);
+    }
+    eaten
 }
 
 fn heal(world: &mut World, player: Entity, mob: Entity, held: &ItemStack) -> bool {

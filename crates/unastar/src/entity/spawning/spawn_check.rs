@@ -11,7 +11,9 @@
 //! below, elsewhere the brightness ramp at the feet minus 0.5 (raw
 //! brightness 12 or more passes); for a monster 0.5 minus the ramp (raw
 //! brightness 11 or less passes). A monster must also be dark enough: raw
-//! brightness below 8 at its feet and no block light there. A slime spawns
+//! brightness below 8 at its feet and no block light there. The zombie horse,
+//! a monster by its spawn rule, runs the animals' check: BDS 1.26.51 spawned it
+//! at block light 1 and 7 (`unastar-data/data/measured/light/spawns.json`). A slime spawns
 //! only in a slime chunk (`super::slime_chunk`), below
 //! `SLIME_CHUNK_MAX_FEET_Y`; its swamp-surface spawning is not modelled.
 //! A water mob (the fish, the squids) must have its feet in water and has the

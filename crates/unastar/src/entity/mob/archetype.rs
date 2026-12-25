@@ -130,6 +130,7 @@ fn supported_test(test: BuiltinTest, subject: Subject) -> bool {
         | BuiltinTest::IsPanicking
         | BuiltinTest::IsPersistent
         | BuiltinTest::IsLeashed
+        | BuiltinTest::IsControllingPassengerFamily
         | BuiltinTest::DistanceToNearestPlayer
         | BuiltinTest::HomeDistance
         | BuiltinTest::IsBoundToCreakingHeart
@@ -145,6 +146,7 @@ fn supported_test(test: BuiltinTest, subject: Subject) -> bool {
         | BuiltinTest::InNether
         | BuiltinTest::InContactWithWater => subject == Subject::Self_,
         BuiltinTest::IsSneakHeld
+        | BuiltinTest::IsSneaking
         | BuiltinTest::IsSprinting
         | BuiltinTest::WasLastHurtBy
         | BuiltinTest::HasAbility
@@ -168,6 +170,10 @@ fn supported_test(test: BuiltinTest, subject: Subject) -> bool {
         | BuiltinTest::IsMarkVariant
         | BuiltinTest::IsSkinId => {
             matches!(subject, Subject::Self_ | Subject::Other)
+        }
+        // Asked of the mob and of the player that uses it.
+        BuiltinTest::HasEquipmentTag => {
+            matches!(subject, Subject::Self_ | Subject::Other | Subject::Player)
         }
         _ => super::facts::supports(test, subject),
     }

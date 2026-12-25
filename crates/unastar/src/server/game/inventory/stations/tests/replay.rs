@@ -359,6 +359,7 @@ fn replay_at(capture: &str, table: Option<&Table>) -> Seen {
                     creative_item: &|_| None,
                     crafting: &CRAFTING.1,
                     locked_recipes: &[],
+                    mount: &crate::entity::mob::mounts::screen::NO_MOUNT,
                     station,
                 };
                 pending = Some(process(&request, &mut stores, &mut cache, &context));

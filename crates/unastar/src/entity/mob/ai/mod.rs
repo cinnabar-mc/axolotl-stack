@@ -49,6 +49,7 @@ mod prioritized;
 mod raid_garden;
 mod ram;
 mod ranged;
+mod ride_tamed;
 pub mod roost;
 pub mod sensing;
 pub mod silverfish;
@@ -210,6 +211,10 @@ struct Deferred {
     events: Vec<(Entity, SelfEvent)>,
     /// Mobs mounting the mob they walked to `(rider, mount)`.
     mounts: Vec<(Entity, Entity)>,
+    /// Wild mounts that make up their mind about their rider, and driven ones
+    /// that jumped.
+    decided: Vec<Entity>,
+    leapt: Vec<Entity>,
     /// Potions taken in hand and drunk.
     potions: Vec<(Entity, potion::PotionWork)>,
     /// Crossbows being loaded.
@@ -356,6 +361,15 @@ pub fn tick_mob_ai(
     for (rider, mount) in deferred.mounts.drain(..) {
         // Another mob may have taken the seat in this tick.
         let _ = riding::mount(world, rider, mount, riding::Boarding::Asked);
+    }
+    for mount in deferred.decided.drain(..) {
+        super::mounts::temper::make_up_its_mind(world, mount);
+    }
+    for mount in deferred.leapt.drain(..) {
+        super::mounts::rear(world, mount);
+        if let Some(centre) = super::net::sound::body_centre(world, mount) {
+            super::net::sound::play_level_sound(world, Some(mount), centre, "jump", -1);
+        }
     }
     for (entity, work) in deferred.potions.drain(..) {
         potion::finish(world, entity, work);
@@ -591,6 +605,17 @@ fn think(
             yaw: steer.yaw,
             head_yaw: steer.yaw,
             velocity,
+            swimming: false,
+            effects,
+        });
+    }
+
+    if let Some(drive) = states.mount.drive.take() {
+        effects.pitch = Some(drive.pitch);
+        return Some(Output {
+            yaw: drive.yaw,
+            head_yaw: drive.yaw,
+            velocity: drive.travel(&body, movement, friction, velocity),
             swimming: false,
             effects,
         });
@@ -1083,6 +1108,8 @@ fn apply(world: &mut World, entity: Entity, output: Output, deferred: &mut Defer
     if let Some(mount) = effects.mount {
         deferred.mounts.push((entity, mount));
     }
+    deferred.decided.extend(effects.decided.then_some(entity));
+    deferred.leapt.extend(effects.leapt.then_some(entity));
     if effects.flopped
         && let Some(feet) = world.get::<Position>(entity).map(|p| p.0)
     {

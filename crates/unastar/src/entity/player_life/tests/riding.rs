@@ -1,5 +1,7 @@
 //! Players on mobs, from the client's packets to what every client is told.
 
+mod horses;
+
 use jolyne::valentine::types::{
     ActorLink, DataItemEntryPayload, EnumsActorLinkType as Link,
     EnumsInteractPacketPayloadAction as Interact,
