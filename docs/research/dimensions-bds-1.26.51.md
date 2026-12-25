@@ -591,3 +591,22 @@ regions lie on the lane machine in `C:/Users/jvigu/bds/runtime-1.26.51/captures/
 1. **The Nether, seed 12345, chunks -8..7 x -8..7** (256 chunks): `bds_1_26_51_seed_12345_nether_square.json` holds the 176 that
    `bds_1_26_51_seed_12345_nether.json` does not; raw `seed_12345_nether_-8_-8_7_7.json` has all 256. No block entity in them and no
    chunk with a second block layer. One ruined portal stands in it, without a chest, at (28 to 32, 84 to 91, 11 to 16): the one `/locate` names (40, 24), the middle of its chunk. No other structure.
+
+## Q21: the dragon summoned again (`respawn`)
+
+An end crystal on each side of the exit portal, by a player's click, the world being one with the first dragon dead. Tick 0 is the tick after the fourth crystal's `AddActor`.
+
+| tick | |
+|---|---|
+| -1 | the crystal is there; all four get the beam target (actor data 47) (0, 128, 0); **the exit portal's blocks turn to air** in the same tick, the frame and the egg stay. Fire on each crystal's block one tick later |
+| 0, 50, 51, 52, 95 to 99 | sound `mad` at (0, 128, 0), actor `minecraft:ender_dragon`, once a tick |
+| 101 | the beams turn to the first pillar's crystal, (42, 92, 0) |
+| 139 | that pillar goes up: `LevelEvent` 2025 with data 5 at (42.5, 91, 0.5), `LevelEventGeneric` 2026 with radius 5; its blocks are air a tick later |
+| 140 | a new crystal on it; beams back to (0, 128, 0) |
+| 141 | the pillar's blocks are back, iron bars too; beams to the second pillar, and so on **every 40 ticks**, in the order of the places (i = 0 to 9); the tenth goes up at 499 |
+| 503 to 506 | `mad` again |
+| 582 to 601 | `mad` every tick |
+| 602 | the four crystals blow up, all in one tick (`LevelEvent` 2025, data 6); the dragon at (0, 128, 0) with 200 health and sound `spawn`; `BossEvent` `Add` 3 ticks later |
+
+**The second death** goes like the first one but for: **500 points** (ten times 40, orbs of 37 and 3, then 100), **no egg** (the old one had been taken away),
+and the next gateway of the list, number 11, at (-91, 75, -29), 5 ticks after the dragon was gone (13 the first time).

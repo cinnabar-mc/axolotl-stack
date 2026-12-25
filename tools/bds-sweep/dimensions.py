@@ -2170,29 +2170,40 @@ def buckets(args: argparse.Namespace) -> None:
 
 def piglins(args: argparse.Namespace) -> None:
     """Zombified piglins out of nether portals (Q18): sixteen portals of
-    21 x 21 in the Overworld, a minute for each difficulty and tick speed."""
+    21 x 21 in the Overworld with fast random ticks, then put out and lit again
+    over and over."""
+    spots = [(6 + 28 * (i % 4), -60, 6 + 24 * (i // 4)) for i in range(16)]
     with Session('piglins', args.out, difficulty='hard') as s:
         s.cmd('gamerule commandblockoutput false', 'gamerule domobspawning false', 'gamerule randomtickspeed 0', 'gamerule dofiretick true')
         s.load_chunks('overworld', 0, 0, 7, 7)
         s.await_loaded('overworld', [(x * 16, z * 16) for x in range(8) for z in range(8)])
-        for i in range(16):
-            place(s, 'overworld', (6 + 28 * (i % 4), -60, 6 + 24 * (i // 4)), 'x', 21, 21, {}, (0, 0))
+        for x, y, z in spots:
+            place(s, 'overworld', (x, y, z), 'x', 21, 21, {}, (0, 0))
         time.sleep(3)
+
+        def lit_ones() -> int:
+            return sum(block_is(s, 'overworld', x + 20, y + 20, z, 'portal') for x, y, z in spots)
+
+        print('lit', lit_ones(), 'of', len(spots), flush=True)
         s.join(PLAYER)
-        s.cmd(f'gamemode creative {PLAYER}', f'tp {PLAYER} 56 -30 60')
+        s.cmd(f'gamemode creative {PLAYER}', f'tp {PLAYER} 56 -30 60', 'gamerule domobspawning true')
         time.sleep(3)
-        for spawning in ('true', 'false'):
-            s.cmd(f'gamerule domobspawning {spawning}')
-            for speed in (100, 1000):
-                for difficulty in ('hard', 'normal', 'easy', 'peaceful') if spawning == 'true' else ('hard',):
-                    s.cmd('gamerule randomtickspeed 0', 'kill @e[type=!player]', f'difficulty {difficulty}')
-                    time.sleep(2.5)
-                    s.mark(f'spawning-{spawning}-{difficulty}-{speed}')
-                    s.cmd(f'gamerule randomtickspeed {speed}')
-                    time.sleep(40)
-                    s.mark('stop')
-                    s.cmd('gamerule randomtickspeed 0')
-                    time.sleep(1)
+        for difficulty, speed in (('hard', 1000), ('hard', 1), ('easy', 1000), ('peaceful', 1000)):
+            s.cmd('gamerule randomtickspeed 0', 'kill @e[type=!player]', f'difficulty {difficulty}')
+            time.sleep(2)
+            s.mark(f'ticks-{difficulty}-{speed}')
+            s.cmd(f'gamerule randomtickspeed {speed}')
+            time.sleep(40)
+            s.mark('stop')
+        s.cmd('gamerule randomtickspeed 0', 'difficulty hard', 'kill @e[type=!player]')
+        print('still lit', lit_ones(), flush=True)
+        s.mark('lit-again')
+        for _ in range(25):
+            for x, y, z in spots:
+                s.cmd(f'fill {x} {y} {z} {x + 20} {y + 20} {z} air', f'setblock {x} {y} {z} fire')
+        time.sleep(2)
+        s.mark('stop')
+        print('lit at the end', lit_ones(), flush=True)
 
 
 def probe_pack(world: Path) -> None:
