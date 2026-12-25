@@ -188,6 +188,11 @@ impl WorldGenerator {
     /// Instantiate the generator for the Nether or the End beside an
     /// Overworld. Without the structure templates, which come from the Java
     /// server jar, their terrain has no structures.
+    ///
+    /// The Bedrock-style seed gets Java-style terrain too, until the
+    /// Bedrock-style Nether and End are verified (#198). Then it gets its own
+    /// arm here, `generator::bedrock::for_dimension(seed, dimension.into())`,
+    /// [`Self::of_the_others`] keeps it, and the config allows it.
     pub fn build_in(&self, dimension: Dimension) -> std::sync::Arc<dyn generator::Generator> {
         let (Self::Java { seed } | Self::Bedrock { seed }) = *self else {
             return self.build();

@@ -1005,6 +1005,7 @@ pub(super) mod network_tick_tests {
         BorrowedMcpePacket, McpePacket, McpePacketArgs, PlayerAuthInputPacket,
     };
     use std::collections::HashMap;
+    use std::sync::atomic::{AtomicBool, Ordering};
 
     const SESSION: u64 = 5;
     const START_X: f64 = 0.5;
@@ -1127,7 +1128,10 @@ pub(super) mod network_tick_tests {
                 &mut self.event_rx,
                 &mut self.inbound,
                 true,
-                GameServer::tick,
+                |server| {
+                    server.tick();
+                    server.travel();
+                },
             )
             .await
         }
@@ -1214,6 +1218,96 @@ pub(super) mod network_tick_tests {
                 "the save sees the 64 packets applied this tick and none of the rest"
             );
             assert!(h.inbound.is_empty());
+        });
+    }
+
+    /// A player that leaves on its way to another dimension is saved where it is by
+    /// then, after the older copy an autosave is still writing, and its account is free
+    /// only after that.
+    #[test]
+    fn a_leaver_is_saved_last_and_where_its_journey_brought_it() {
+        /// Holds the first save back until it is let go.
+        struct Slow {
+            gate: Semaphore,
+            began: AtomicBool,
+            /// The dimension of each saved record.
+            saved: parking_lot::Mutex<Vec<i32>>,
+        }
+
+        #[async_trait::async_trait]
+        impl PlayerProvider for Slow {
+            async fn load(&self, _: uuid::Uuid) -> StorageResult<Option<PlayerData>> {
+                Ok(None)
+            }
+            async fn save(&self, _: uuid::Uuid, data: &PlayerData) -> StorageResult<()> {
+                if !self.began.swap(true, Ordering::SeqCst) {
+                    self.gate.acquire().await.expect("never closed").forget();
+                }
+                self.saved.lock().push(data.dimension);
+                Ok(())
+            }
+            async fn close(&self) -> StorageResult<()> {
+                Ok(())
+            }
+        }
+
+        async fn tick_until(h: &mut Harness, mut done: impl FnMut(&Harness) -> bool) {
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+            while !done(h) {
+                assert!(std::time::Instant::now() < deadline, "never happened");
+                h.tick().await;
+                tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+            }
+        }
+
+        on_big_stack(|| async {
+            // It leaves while the Nether still loads, or once it is there.
+            for (arrives, dimension) in [(false, 0), (true, 1)] {
+                let mut h = harness();
+                let slow = Arc::new(Slow {
+                    gate: Semaphore::new(0),
+                    began: Default::default(),
+                    saved: Default::default(),
+                });
+                let world = h.server.ecs.world_mut();
+                let roster = world.resource::<OnlineRoster>().clone();
+                world.insert_resource(crate::server::game::types::PlayerProviderResource(
+                    slow.clone(),
+                ));
+                let every_second = crate::config::AutosaveConfig {
+                    interval_seconds: 1,
+                    ..Default::default()
+                };
+                crate::server::autosave::install(world, every_second);
+                roster.lease(SESSION, uuid()).expect("free").keep();
+                h.tick().await;
+                tick_until(&mut h, |_| slow.began.load(Ordering::SeqCst)).await;
+
+                let output = crate::command::execute(
+                    h.server.ecs.world_mut(),
+                    crate::command::CommandSource::server(),
+                    "execute in nether run tp leaver 1.5 17 2.5",
+                );
+                assert!(output.is_success(), "{output:?}");
+                if arrives {
+                    tick_until(&mut h, |h| {
+                        let online = h.server.ecs.world().resource::<crate::OnlinePlayers>();
+                        let player = online.get(SESSION).expect("it is online");
+                        player.dimension() == crate::dimension::Dimension::Nether
+                    })
+                    .await;
+                }
+                assert!(roster.lease(SESSION + 1, uuid()).is_none(), "it plays");
+
+                h.leave();
+                tokio::join!(h.tick(), async {
+                    assert!(slow.saved.lock().is_empty(), "the older copy is on its way");
+                    slow.gate.add_permits(1);
+                });
+                assert_eq!(*slow.saved.lock(), [0, dimension]);
+                assert!(!h.joined());
+                assert!(roster.lease(SESSION + 1, uuid()).is_some(), "it was saved");
+            }
         });
     }
 

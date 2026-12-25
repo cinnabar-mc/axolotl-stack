@@ -22,7 +22,7 @@ mod command_tests;
 pub(crate) mod commands;
 #[cfg(test)]
 mod conservation;
-mod containers;
+pub(crate) mod containers;
 pub(crate) mod copper;
 pub mod durability;
 pub mod effects;

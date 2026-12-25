@@ -33,8 +33,8 @@ use crate::item::ItemStack;
 use crate::server::connect::resolve_join_place;
 use crate::server::game::blocks::block_at;
 use crate::server::game::capture_replay::decode;
-use crate::server::game::player_record;
 use crate::server::game::types::{ItemRegistryResource, PlayerDataStoreResource};
+use crate::server::game::{command_container_slots, containers, player_record};
 use crate::server::{GameServer, PlayerSpawnData, ServerConfig};
 use crate::storage::{
     ChunkColumn, LevelDBWorldProvider, PlayerData, StorageError, StorageResult, WorldProvider,
@@ -557,6 +557,60 @@ fn a_crossing_neither_loses_nor_doubles_what_a_window_held() {
             .collect();
         assert_eq!(order, ["close", "change"]);
     }
+}
+
+/// A window means a place, and that place is another block in the next
+/// dimension: an open chest closes behind the player, which has no window onto
+/// the chest at the same place there.
+#[test]
+fn an_open_chest_stays_behind() {
+    let at = glam::IVec3::new(5, 16, 8);
+    let mut room = Room::new();
+    room.join(1, "Steve", HOME);
+    room.join(2, "Alex", HOME);
+    room.go(2, Nether);
+    room.settle();
+    for line in [
+        "setblock 5 16 8 chest",
+        "replaceitem block 5 16 8 slot.container 0 diamond 5",
+        "execute in nether run setblock 5 16 8 chest",
+        "execute in nether run replaceitem block 5 16 8 slot.container 0 emerald 7",
+    ] {
+        room.run(line);
+    }
+    assert!(room.with(1, |world, player| containers::open(world, player, at)));
+    let windows = |room: &Room| room.get::<ContainerWindows>(1).expect("a player's windows");
+    assert!(matches!(windows(&room).screen(), ScreenKind::Block(_)));
+    room.got(1);
+
+    room.go(1, Nether);
+    assert_eq!(windows(&room).screen(), ScreenKind::None);
+    let got = room.got(1);
+    let closed = |(_, packet): &(u64, McpePacketData)| {
+        matches!(packet, McpePacketData::ContainerClosePacket(_))
+    };
+    let left = |(_, packet): &(u64, McpePacketData)| {
+        matches!(packet, McpePacketData::ChangeDimensionPacket(_))
+    };
+    let closed = got.iter().position(closed).expect("the chest closes");
+    let left = got.iter().position(left).expect("told to follow");
+    assert!(closed < left);
+    room.settle();
+    assert_eq!(windows(&room).screen(), ScreenKind::None);
+    let first = |room: &mut Room, dimension| {
+        let slots = within(room.server.ecs.world_mut(), dimension, |world| {
+            command_container_slots(world, at).expect("a chest")
+        });
+        let slots = slots.expect("the server runs it");
+        (slots[0].item_id().to_owned(), slots[0].count)
+    };
+    assert_eq!(
+        [Overworld, Nether].map(|dimension| first(&mut room, dimension)),
+        [
+            ("minecraft:diamond".into(), 5),
+            ("minecraft:emerald".into(), 7)
+        ]
+    );
 }
 
 /// A level is on the player and in the operators' list, and a journey changes

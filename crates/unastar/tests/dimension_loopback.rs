@@ -108,14 +108,17 @@ async fn join(
     address: SocketAddr,
     identity: &ClientHandshakeConfig,
 ) -> (Connection, StartGamePacket) {
-    let client = loop {
-        match BedrockStream::<Handshake, Client, RakNetTransport>::connect(address).await {
-            Ok(client) => break client,
-            Err(_) => tokio::time::sleep(Duration::from_millis(100)).await,
+    loop {
+        // Refused while the server starts, and while the account's last session
+        // is not saved.
+        let connected = BedrockStream::<Handshake, Client, RakNetTransport>::connect(address);
+        if let Ok(client) = connected.await
+            && let Ok((client, game)) = client.join(identity.clone()).await
+        {
+            return (client, game.start_game);
         }
-    };
-    let (client, game) = client.join(identity.clone()).await.expect("join");
-    (client, game.start_game)
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
 }
 
 fn dimension_of(game: &StartGamePacket) -> i32 {

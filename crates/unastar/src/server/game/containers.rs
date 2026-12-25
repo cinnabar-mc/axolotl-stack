@@ -635,7 +635,7 @@ fn set_lid(world: &mut World, kind: ContainerKind, lid: IVec3, open: bool) {
 
 /// Open the container block at `clicked` for `player`. Returns whether the
 /// click was a container use (consumed even when nothing could open).
-pub(super) fn open(world: &mut World, player: Entity, clicked: IVec3) -> bool {
+pub(crate) fn open(world: &mut World, player: Entity, clicked: IVec3) -> bool {
     let Some((kind, _)) = kind_at(world, clicked) else {
         return false;
     };
