@@ -14,6 +14,7 @@
 //! Living bodies are also held, slowed and carried by the blocks they are in
 //! or on (cobwebs, powder snow, ladders, honey, ...): see [`contact`].
 
+mod bubbles;
 pub mod contact;
 
 use std::ops::Range;
@@ -896,6 +897,10 @@ fn step_living(
                 velocity.y = CLIMB_SPEED;
             }
             contact::slow_by_sticky_blocks(blocks, body, feet, *on_ground, velocity);
+        } else {
+            // Columns keep water, so a body on land is in none.
+            let reached = Aabb::from_feet(feet, body.width, body.height);
+            bubbles::push(blocks, reached, velocity);
         }
         return Moved {
             feet,
@@ -923,6 +928,9 @@ fn step_living(
     }
     velocity.x *= horizontal;
     velocity.z *= horizontal;
+    if body.model == PhysicsModel::Item {
+        bubbles::push(blocks, result.aabb, velocity);
+    }
     at(feet)
 }
 

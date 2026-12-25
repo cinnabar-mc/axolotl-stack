@@ -37,6 +37,7 @@ export const taken = (c, player) => c.had - (hand(c, player).getItem(0)?.amount 
 export const aim = (c, player, { yaw = 0, pitch = 0 }) => c.order(player, `look ${yaw} ${pitch}`);
 export const click = (c, player, { on, face, point }) =>
   c.order(player, point ? `use-at ${c.text(on)} ${face} ${point.join(' ')}` : `use-on ${c.text(on)} ${face}`);
+const strays = (c) => c.dimension.getEntities({ families: ['mob'], excludeFamilies: ['inanimate'], excludeTypes: ['minecraft:player'] });
 // `items` shared out over the players: `each(cell, item, tick, player)` for `length` ticks an item.
 export const shifts = (name, items, length, build, each) => Object.fromEntries(PLAYERS.map((player, i) => {
   const own = items.filter((_, n) => n % PLAYERS.length === i);
@@ -47,7 +48,11 @@ export const shifts = (name, items, length, build, each) => Object.fromEntries(P
       build(c);
       ready(c, player);
     },
-    each: (c, t) => t < own.length * length && each(c, own[Math.floor(t / length)], t % length, player),
+    each(c, t) {
+      // The animals of a new world walk into the cells, and nothing is placed where one stands.
+      if (i === 0) strays(c).forEach((e) => e.remove());
+      if (t < own.length * length) each(c, own[Math.floor(t / length)], t % length, player);
+    },
   }];
 }));
 export const actors = (c) => c.dimension.getEntities({ location: c.at([0, 0, 0]), maxDistance: 9, excludeTypes: ['minecraft:player'] });

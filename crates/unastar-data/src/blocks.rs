@@ -28444,7 +28444,7 @@ pub static ALL_BLOCKS: [BlockData; 1477usize] = [
         visual_shape: [0f32, 0f32, 0f32, 1f32, 1f32, 1f32],
         properties: &[],
         state_values: b"",
-        network_hashes: &[147887818u32],
+        network_hashes: &[4294967294u32],
         server_definition: None,
     },
     BlockData {

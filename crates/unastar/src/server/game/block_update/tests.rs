@@ -1071,7 +1071,7 @@ fn spikes_take_their_thickness_from_their_column() {
     let thickness = |cell: &Cell, y: i32| value_str(cell.get(IVec3::Y * y), "dripstone_thickness");
     let place = |cell: &mut Cell, y: i32, under: bool| {
         let at = IVec3::Y * y;
-        let placed = spikes::placed(cell, at, entry, entry.default_state_id, under);
+        let placed = spikes::placed(cell, at, entry, entry.default_state_id, under, true);
         cell.set(at, placed.expect("a spike goes there"), true);
     };
     let mut cell = Cell::new();

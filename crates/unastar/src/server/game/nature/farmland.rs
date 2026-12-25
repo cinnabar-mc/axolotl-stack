@@ -43,6 +43,16 @@ fn dirt(blocks: &impl BlockSource) -> Option<u32> {
         .map(|dirt| dirt.default_state_id)
 }
 
+/// The blocks BDS was seen turning a path to dirt with that are not solid all
+/// over; a pressure plate, a door, a turtle egg and a lantern leave it.
+fn covers_path(above: &BlockEntry) -> bool {
+    let id = above.string_id.as_str();
+    matches!(
+        above.block_id(),
+        BlockId::STANDING_BANNER | BlockId::CAKE | BlockId::DRIED_GHAST | BlockId::SNIFFER_EGG
+    ) || id.ends_with("standing_sign")
+}
+
 /// The dirt that the farmland or path `entry` at `pos` becomes at a change
 /// beside it, if a solid block lies on it.
 pub(crate) fn covered(blocks: &impl BlockSource, pos: IVec3, entry: &BlockEntry) -> Option<u32> {
@@ -53,7 +63,13 @@ pub(crate) fn covered(blocks: &impl BlockSource, pos: IVec3, entry: &BlockEntry)
     blocks
         .registry()
         .get_by_runtime_id(above)
-        .is_some_and(|above| above.data.solid && above.data.blocks_motion)
+        .is_some_and(|above| {
+            // A path goes under a sign, a cake or an egg too, farmland does not
+            // (`measured/block_surroundings.json`).
+            above.data.blocks_motion
+                && (above.data.solid
+                    || entry.block_id() == BlockId::GRASS_PATH && covers_path(above))
+        })
         .then(|| dirt(blocks))
         .flatten()
 }

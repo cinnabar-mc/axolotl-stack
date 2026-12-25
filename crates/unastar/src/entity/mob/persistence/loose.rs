@@ -215,6 +215,13 @@ pub(super) fn encode(
     }
 }
 
+/// The record of a dropped item, orb or falling block for a structure: it is none of
+/// the world's, so nothing of it is remembered.
+pub(super) fn copy(world: &World, actor: Entity) -> Option<tag::Compound> {
+    let fields = record_fields(world, actor, 0, &Numbers::of(world, actor))?;
+    Some(tag::Compound(fields))
+}
+
 /// The `Age` of an item or orb.
 fn age_of(world: &World, actor: Entity) -> i16 {
     let age = match world.get::<DespawnTimer>(actor) {

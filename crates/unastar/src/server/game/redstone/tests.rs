@@ -16,7 +16,7 @@ use std::collections::HashMap;
 use glam::{DVec3, IVec3};
 use serde_json::{Map, Value};
 
-use super::{Circuit, Redstone, container_reading};
+use super::{Circuit, PowerSource, Redstone, container_reading};
 use crate::entity::systems::BlockSource;
 use crate::registry::BlockRegistry;
 use crate::registry::block::StateValue;
@@ -132,6 +132,8 @@ impl UpdateTarget for Cell {
         UpdateTarget::write(self, pos, air());
     }
 }
+
+impl PowerSource for Cell {}
 
 impl Circuit for Cell {
     fn write(&mut self, pos: IVec3, state: u32) {

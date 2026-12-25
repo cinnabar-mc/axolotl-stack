@@ -6,8 +6,8 @@
 //! is in no world or in two. What its client is told, in BDS's order, and what
 //! holds until the client has answered, is in [`exchange`].
 //!
-//! Everything but players goes through portals only ([`send_through`],
-//! [`actor`]), by the same wait and the same step.
+//! Everything but players goes through portals ([`send_through`]) or where a
+//! command sends it ([`begin`]), by the same wait and the same step ([`actor`]).
 //!
 //! Everything may still go wrong before that step: the player disconnects,
 //! dies or the terrain cannot be read. Then it simply has not left.
@@ -37,6 +37,7 @@ use crate::entity::components::Player;
 use crate::entity::player_life::anchor_spawn::AnchorSpawn;
 use crate::entity::player_life::respawn::PlayerSpawnPoint;
 use crate::entity::player_life::{Dead, respawn};
+use crate::entity::riding::{Leave, dismount, riders_of};
 use crate::world::ecs::{ColumnRequest, request_column, world_to_chunk_coords};
 
 /// How long a destination may take to load before the player stays after all.
@@ -82,9 +83,9 @@ pub enum Arrival {
 pub enum Refusal {
     #[error("this server does not run that dimension")]
     NotRun,
-    #[error("only players change dimension yet")]
-    NotAPlayer,
-    #[error("the player is changing dimension already")]
+    #[error("it cannot leave its dimension")]
+    Bound,
+    #[error("it is changing dimension already")]
     OnTheWay,
     #[error("a dead player only goes where it respawns")]
     Dead,
@@ -92,6 +93,10 @@ pub enum Refusal {
 
 /// `actor`, of the current dimension, wants to go to `to`. It leaves as soon
 /// as `arrival` is in memory, at the end of this tick at the earliest.
+///
+/// One that is no player goes to a place only ([`Arrival::At`]), as a mob,
+/// item or orb a command names; its ride ends and its riders get off, as the
+/// journey takes it alone.
 pub fn begin(
     world: &mut World,
     actor: Entity,
@@ -102,15 +107,22 @@ pub fn begin(
         return Err(Refusal::NotRun);
     }
     let since = world.resource::<TickCounter>().current;
-    let Ok(mut actor) = world.get_entity_mut(actor) else {
-        return Err(Refusal::NotAPlayer);
+    let Ok(entity) = world.get_entity(actor) else {
+        return Err(Refusal::Bound);
     };
-    if !actor.contains::<Player>() {
-        return Err(Refusal::NotAPlayer);
-    }
-    if actor.contains::<Departing>() {
+    if entity.contains::<Departing>() {
         return Err(Refusal::OnTheWay);
     }
+    if !entity.contains::<Player>() {
+        if !matches!(arrival, Arrival::At { .. }) || !actor::may_be_sent(world, actor) {
+            return Err(Refusal::Bound);
+        }
+        dismount(world, actor, Leave::Moved);
+        for rider in riders_of(world, actor).to_vec() {
+            dismount(world, rider, Leave::Unseated);
+        }
+    }
+    let mut actor = world.entity_mut(actor);
     if actor.contains::<Dead>() != (arrival == Arrival::Respawn) {
         return Err(Refusal::Dead);
     }
@@ -201,7 +213,7 @@ pub fn run(world: &mut World) {
             Verdict::Stay => {
                 if let Some(mut actor) = one.actor.get_mut(world) {
                     actor.remove::<Departing>();
-                    if !one.player {
+                    if !one.player && !matches!(one.arrival, Arrival::At { .. }) {
                         // It asks again, but not in every tick.
                         actor.insert(CameThrough {
                             inside: false,

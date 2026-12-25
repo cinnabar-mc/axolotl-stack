@@ -168,6 +168,41 @@
     }
    ]
   },
+  "block_clicks": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "block_clicks.json",
+     "rows": 1111,
+     "sha256": "8be02feb3e835604b832101e78c72bb22cbf33f2c148d95a19bd8bae4d0553f5"
+    }
+   ],
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at 7feb215588af8978d2450bef4e2bc2da8b9b8083",
+   "method": "what a survival player places: every block item clicked seventeen ways on stone, by cell from the one at the clicked face. Where two runs differ, what most of five say",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "placing-20261225T075244Z",
+     "items": 1111
+    },
+    {
+     "dir": "placing-20261225T080436Z",
+     "items": 1111
+    },
+    {
+     "dir": "again-20261225T081714Z",
+     "items": 1111
+    },
+    {
+     "dir": "again-20261225T081805Z",
+     "items": 1111
+    },
+    {
+     "dir": "again-20261225T081853Z",
+     "items": 1111
+    }
+   ]
+  },
   "block_drops": {
    "bds_version": "1.26.51",
    "files": [
@@ -6160,21 +6195,100 @@
    "files": [
     {
      "path": "block_picks.json",
-     "rows": 381,
-     "sha256": "48c08a790340fdf10a1d8bfffabe093924eebf09b9056202fb0fa1ccd9a9e6d7"
+     "rows": 396,
+     "sha256": "230ede9da56979528acca27b6564777754a39d3375374a9c270cdce400042487"
     }
    ],
-   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at dad9733a39d41dadca5961778658b9bc17f4732c",
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at 7feb215588af8978d2450bef4e2bc2da8b9b8083",
    "method": "every block whose own name /give refuses (and a few it knows), set by /setblock (or by the script API where it does not know the name) with its default states two blocks from a creative player with an empty inventory, and picked (BlockPickRequest) without and then with data: what is in the inventory four ticks later. no_item: nothing came of either pick. not_placed: the name is refused, or the block is another one a tick later, so it could not be picked.",
    "source": "bds_sweep",
    "sweeps": [
     {
-     "dir": "picks-20261225T074329Z",
-     "items": 381
+     "dir": "picks-20261225T081941Z",
+     "items": 396
     },
     {
-     "dir": "picks-20261225T074432Z",
-     "items": 381
+     "dir": "picks-20261225T082046Z",
+     "items": 396
+    }
+   ]
+  },
+  "block_surroundings": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "block_surroundings.json",
+     "rows": 8841,
+     "sha256": "660b17f336359bcbe55d24dceb7883b0195d305ec2cf936a44f98c93efaa22d7"
+    }
+   ],
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at 47f2d78c265f8477a74b3c72b33d7ca5022f2880",
+   "method": "what a survival player places on, under, in and beside other blocks (scenes, holders, hangers, dark, facing). Cells are offsets from the player, who stands at 0 0 0 on stone and looks along +z. Clicks on scaffolding are left out: the scripted client gets no answer to them",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "scenes-20261225T083839Z",
+     "items": 8841
+    },
+    {
+     "dir": "scenes-20261225T083935Z",
+     "items": 8841
+    },
+    {
+     "dir": "scenes_again-20261225T085637Z",
+     "items": 8841
+    },
+    {
+     "dir": "scenes_again-20261225T085657Z",
+     "items": 8841
+    },
+    {
+     "dir": "scenes_again-20261225T085717Z",
+     "items": 8841
+    },
+    {
+     "dir": "facing-20261225T083700Z",
+     "items": 8841
+    },
+    {
+     "dir": "facing-20261225T083749Z",
+     "items": 8841
+    },
+    {
+     "dir": "holders-20261225T082338Z",
+     "items": 8841
+    },
+    {
+     "dir": "holders-20261225T082723Z",
+     "items": 8841
+    },
+    {
+     "dir": "holders_again-20261225T085737Z",
+     "items": 8841
+    },
+    {
+     "dir": "holders_again-20261225T085757Z",
+     "items": 8841
+    },
+    {
+     "dir": "holders_again-20261225T085817Z",
+     "items": 8841
+    },
+    {
+     "dir": "hangers-20261225T083127Z",
+     "items": 8841
+    },
+    {
+     "dir": "hangers-20261225T083337Z",
+     "items": 8841
+    },
+    {
+     "dir": "dark-20261225T083543Z",
+     "items": 8841
+    },
+    {
+     "dir": "dark-20261225T083619Z",
+     "items": 8841
     }
    ]
   },
@@ -6266,12 +6380,12 @@
     },
     {
      "path": "block_updates/support_holders.json",
-     "sha256": "301602d80aeb91fd202cdc059f0bb83de8e64423f7cebe93bb855294327e1d71"
+     "sha256": "8f69b77a4d45c7b57760c07aa5204b8bd51647acde4d82e5fd8a65392309d402"
     },
     {
      "path": "block_updates/surfaces.json",
      "rows": 34,
-     "sha256": "c54ef972d29c5ff052519d8b274d65de98d0ef7108786fc4beffc488c7b2348c"
+     "sha256": "f0e0d1b02b3b5178c7b6ea1a5e5a915278c05d90029974ef1297e0948d860166"
     },
     {
      "path": "block_updates/tile_drops.json",
@@ -6451,6 +6565,29 @@
        "status": "done"
       }
      ]
+    }
+   ]
+  },
+  "creative_inventory": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "creative_inventory.json",
+     "rows": 1980,
+     "sha256": "d0513f3e7fed8cd3a27a646a81eac500f6b39e4e1e946361b1669a244ccf65f9"
+    }
+   ],
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at 7feb215588af8978d2450bef4e2bc2da8b9b8083",
+   "method": "the CreativeContent packet BDS sends a joining player: its groups and its items in order, with the data value, the block state and the user data (hex) where there are any; `icon_data` is the user data of an icon, as in the join capture of crates/bds-extractor/captures/1.26.51/member/join",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "picks-20261225T081941Z",
+     "items": 1980
+    },
+    {
+     "dir": "picks-20261225T082046Z",
+     "items": 1980
     }
    ]
   },
@@ -7865,6 +8002,11 @@
      "path": "technical/entities.json",
      "rows": 1,
      "sha256": "be639f97e0b00c6cbb5840b6f48014c6ac600b71a5f09fd21c1b75ba18f4f720"
+    },
+    {
+     "path": "technical/fire_ages_3.json",
+     "rows": 120,
+     "sha256": "5ccf90255d6cde2da8c55b08aca909184fcb063ffc647195ea9a966dd8a02048"
     },
     {
      "path": "technical/flyers.json",

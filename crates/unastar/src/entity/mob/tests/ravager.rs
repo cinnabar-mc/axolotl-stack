@@ -9,14 +9,17 @@ use jolyne::valentine::{McpePacketData, actor_flags};
 use super::drowned::summon;
 use super::facets::{Arena, floor};
 use super::pets::{flag, wait};
-use super::raiders::{GROUND, PILLAGER, health, hit, still, tough_player};
+use super::raiders::{GROUND, PILLAGER, RAVAGER, health, hit, still, tough_player, without};
 use super::villager::fire;
 use crate::entity::components::{
     GameMode, OffhandSlot, PlayerInput, PlayerState, Rotation, Velocity,
 };
 use crate::entity::definition::components::MovementConfig;
 use crate::entity::mob::components::ravager::{KnockbackRoarGoal, TramplesConfig};
-use crate::entity::mob::components::{MeleeAttackGoal, RandomStrollGoal};
+use crate::entity::mob::components::{
+    HurtByTargetGoal, MeleeAttackGoal, MountPathingGoal, NearestAttackableTargetGoal,
+    RandomStrollGoal,
+};
 use crate::entity::mob::life::trample::reaches;
 use crate::entity::mob::state::Dead;
 use crate::entity::mob::*;
@@ -29,8 +32,6 @@ use crate::server::game::world_stack;
 use crate::world::chunk::blocks::AIR;
 use crate::world::rules::{Difficulty, GameRule, GameRules};
 use unastar_data::actor_components::body::ActorDamageCause;
-
-const RAVAGER: &str = "minecraft:ravager";
 
 fn ravager(a: &mut Arena) -> Entity {
     let mob = a.adult(RAVAGER, GROUND);
@@ -336,4 +337,63 @@ fn a_ravager_lives_and_dies_by_its_definition() {
         "{drops:?}"
     );
     assert_eq!(a.take_orbs().iter().sum::<u32>(), 20);
+}
+
+/// `behavior.look_at_player`, `behavior.look_at_entity`: a ravager turns its head
+/// to a player and to a cow within its 45 degrees of view, not to one beside it.
+#[test]
+fn a_ravager_looks_at_what_is_before_it() {
+    let ahead = 4.0 * DVec3::new(18f64.to_radians().sin(), 0.0, 18f64.to_radians().cos());
+    for (cow, place, looks) in [
+        (false, ahead, true),
+        (false, DVec3::X * 4.0, false),
+        (true, ahead, true),
+        (true, DVec3::X * 4.0, false),
+    ] {
+        let mut a = floor(407, Difficulty::Normal, GameMode::Creative);
+        let mob = ravager(&mut a);
+        if cow {
+            a.move_player(GROUND - DVec3::splat(14.0).with_y(0.0));
+            still(&mut a, "minecraft:cow", GROUND + place);
+        } else {
+            a.move_player(GROUND + place);
+        }
+        let mut farthest = 0.0f32;
+        let looked = (0..2400).any(|_| {
+            a.ticks(1);
+            let yaw = a.world().get::<Rotation>(mob).unwrap().head_yaw;
+            farthest = farthest.max(yaw.abs());
+            (yaw + 18.0).abs() < 1.0
+        });
+        assert_eq!(looked, looks, "a cow: {cow}, at {place}");
+        assert!(looks || farthest < 1.0, "it turned {farthest}");
+    }
+}
+
+/// `behavior.mount_pathing`: a ravager that sees nobody to fight itself takes its
+/// pillager to the player that one is after.
+#[test]
+fn a_ravager_takes_its_rider_to_its_target() {
+    for goal in [true, false] {
+        let mut a = floor(408, Difficulty::Normal, GameMode::Survival);
+        tough_player(&mut a);
+        let player = GROUND + DVec3::X * 11.0;
+        a.move_player(player);
+        let event = "minecraft:spawn_with_pillager_rider";
+        let mob = summon(&mut a, RAVAGER, event, GROUND, 0.0);
+        a.world().entity_mut(mob).remove::<(
+            HurtByTargetGoal,
+            NearestAttackableTargetGoal,
+            RandomStrollGoal,
+        )>();
+        if !goal {
+            without::<MountPathingGoal>(&mut a, mob);
+        }
+        let came = (0..800).any(|_| {
+            a.ticks(1);
+            a.feet(mob).distance(player) < 5.0
+        });
+        assert_eq!(came, goal, "it is at {}", a.feet(mob));
+        assert_eq!(riders_of(a.world(), mob).len(), 1);
+    }
 }

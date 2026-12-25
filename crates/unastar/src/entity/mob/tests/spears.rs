@@ -107,6 +107,11 @@ fn lunge_throws_a_jabbing_player_ahead_for_food_and_wear() {
     let ahead = 2.0 * 0.458 * f64::from(10.0_f32).to_radians().cos();
     assert!((velocity - DVec3::Z * ahead).length() < 1e-3, "{velocity}");
     assert_eq!(wear(&mut a), 1);
+    // The definition's 4 a level, some of it already taken from the food.
+    let hunger = a.world().get::<Hunger>(player).unwrap();
+    let left = hunger.food_level as f32 + hunger.saturation;
+    let paid = hunger.exhaustion + 4.0 * (25.0 - left);
+    assert!((paid - 8.0).abs() < 0.2, "{hunger:?}");
     // Not with an empty stomach.
     a.world().get_mut::<Hunger>(player).unwrap().food_level = 6;
     a.ticks(30);

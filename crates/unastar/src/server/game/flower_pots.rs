@@ -20,12 +20,14 @@ use crate::item::ItemStack;
 use crate::registry::block::BlockId;
 use crate::registry::block::{BlockEntry, StateValue};
 
-/// The items an empty pot takes: 37 of the 80 items tried, each going in as
+/// The items an empty pot takes: 37 of the 80 items tried and the golden
+/// dandelion, each going in as
 /// the default state of the block of the same name (`pot_*` cases of
 /// `testdata/bds-placements-leftovers.json`). Short grass, bushes, tall
 /// plants, petals, seeds and the water and cave plants stay out.
 pub(crate) const PLANTS: &[&str] = &[
     "minecraft:dandelion",
+    "minecraft:golden_dandelion",
     "minecraft:poppy",
     "minecraft:blue_orchid",
     "minecraft:allium",
@@ -190,6 +192,8 @@ mod tests {
             }
         }
         assert_eq!(tried, 80);
+        // Potted in `measured/block_surroundings.json`, not tried here.
+        potted.push("minecraft:golden_dandelion".to_owned());
         let mut expected: Vec<String> = PLANTS.iter().map(|item| (*item).to_owned()).collect();
         expected.sort();
         potted.sort();

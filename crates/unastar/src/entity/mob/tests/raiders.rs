@@ -1,8 +1,8 @@
-//! What the witch, vindicator, pillager and evoker share with every mob,
+//! What the witch, vindicator, pillager, evoker and ravager share with every mob,
 //! checked on each of them: their native `AddActor`, body, idle goals,
 //! retaliation, loot and despawning. What each does alone is in
-//! [`witch`](super::witch), [`illagers`](super::illagers) and
-//! [`evoker`](super::evoker).
+//! [`witch`](super::witch), [`illagers`](super::illagers),
+//! [`evoker`](super::evoker) and [`ravager`](super::ravager).
 
 use bevy_ecs::prelude::*;
 use glam::DVec3;
@@ -12,7 +12,7 @@ use unastar_data::actor_components::body::ActorDamageCause;
 use super::facets::{Arena, SURFACE, arena, arena_of, block, floor};
 use super::hostile::{assert_add_actor_matches, native};
 use crate::entity::components::{
-    ActiveEffect, EffectType, GameMode, Health, Position, Rotation, Velocity,
+    ActiveEffect, EffectType, GameMode, Health, PhysicsBody, Position, Rotation, Velocity,
 };
 use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::mob::ai::MobBrain;
@@ -32,7 +32,8 @@ pub(super) const WITCH: &str = "minecraft:witch";
 pub(super) const VINDICATOR: &str = "minecraft:vindicator";
 pub(super) const PILLAGER: &str = "minecraft:pillager";
 pub(super) const EVOKER: &str = "minecraft:evocation_illager";
-const RAIDERS: [&str; 4] = [WITCH, VINDICATOR, PILLAGER, EVOKER];
+pub(super) const RAVAGER: &str = "minecraft:ravager";
+pub(super) const RAIDERS: [&str; 5] = [WITCH, VINDICATOR, PILLAGER, EVOKER, RAVAGER];
 pub(super) const GROUND: DVec3 = DVec3::new(0.5, SURFACE, 0.5);
 
 pub(super) fn without<T: Component>(a: &mut Arena, mob: Entity) {
@@ -127,7 +128,7 @@ fn spawned_raiders_add_actor_matches_native_summons() {
         (VINDICATOR, summon!("vindicator")),
         (PILLAGER, summon!("pillager")),
         (EVOKER, summon!("evocation_illager")),
-        ("minecraft:ravager", summon!("ravager")),
+        (RAVAGER, summon!("ravager")),
     ] {
         let mut a = floor(300, Difficulty::Normal, GameMode::Creative);
         let native = native(bytes);
@@ -190,7 +191,7 @@ fn raiders_land_and_stroll() {
     }
 }
 
-/// `behavior.float`: each raider under three blocks of water comes up.
+/// `behavior.float`: each raider deep under water comes up.
 #[test]
 fn raiders_float_up_in_water() {
     let (glass, water) = (block("minecraft:glass"), block("minecraft:water"));
@@ -213,10 +214,11 @@ fn raiders_float_up_in_water() {
 }
 
 /// `behavior.look_at_player`: each raider turns its head to a creative
-/// player 2.5 blocks east (the evoker looks no farther than 3).
+/// player 2.5 blocks east (the evoker looks no farther than 3). The ravager only
+/// sees what is before it ([`ravager`](super::ravager)).
 #[test]
 fn raiders_look_at_a_player_beside_them() {
-    for identifier in RAIDERS {
+    for identifier in [WITCH, VINDICATOR, PILLAGER, EVOKER] {
         let mut a = floor(304, Difficulty::Normal, GameMode::Creative);
         let mob = a.adult(identifier, GROUND);
         without::<RandomStrollGoal>(&mut a, mob);
@@ -234,7 +236,7 @@ fn raiders_look_at_a_player_beside_them() {
 }
 
 /// `behavior.hurt_by_target`: each raider turns on the cow that hurt it; an
-/// illager forgives another illager, the witch does not.
+/// illager and a ravager forgive an illager, the witch does not.
 #[test]
 fn raiders_turn_on_what_hurt_them_but_illagers_spare_illagers() {
     for identifier in RAIDERS {
@@ -363,9 +365,11 @@ fn raiders_despawn_far_from_players_unless_persistent() {
         (WITCH, None, false),
         (PILLAGER, None, false),
         (EVOKER, None, true),
+        (RAVAGER, None, false),
         (WITCH, Some(RAID), true),
         (PILLAGER, Some(RAID), true),
         (VINDICATOR, Some(RAID), true),
+        (RAVAGER, Some(RAID), true),
     ] {
         let mut a = floor(309, Difficulty::Normal, GameMode::Creative);
         let mob = match event {
@@ -410,8 +414,8 @@ fn a_raider_goes_when_its_raid_is_over() {
     }
 }
 
-/// `ambient_sound_interval`: a raider in a raid sounds every 2 to 6 seconds
-/// and by another name than one at home.
+/// `ambient_sound_interval`: a raider in a raid sounds every 2 to 6 seconds, a
+/// ravager every 4 to 12, and by another name than one at home.
 #[test]
 fn raiders_sound_like_a_raid_while_they_are_in_one() {
     use DataItemEntryPayload::{DataItemFloatPayload, DataItemStringPayload};
@@ -436,7 +440,12 @@ fn raiders_sound_like_a_raid_while_they_are_in_one() {
         assert_eq!(ambient(&mut a, home).0, "ambient", "{identifier}");
         let mob = raiding(&mut a, identifier);
         a.ticks(2);
-        let raid = ("ambient.in.raid".to_owned(), 2.0, 4.0);
+        let (interval, range) = if identifier == RAVAGER {
+            (4.0, 8.0)
+        } else {
+            (2.0, 4.0)
+        };
+        let raid = ("ambient.in.raid".to_owned(), interval, range);
         assert_eq!(ambient(&mut a, mob), raid, "{identifier}");
     }
 }
@@ -521,9 +530,10 @@ fn overlapping_raiders_push_each_other_apart() {
     for identifier in RAIDERS {
         let mut a = floor(310, Difficulty::Normal, GameMode::Creative);
         let pair = [0.4, 0.6].map(|x| still(&mut a, identifier, DVec3::new(x, SURFACE, 0.5)));
+        let width = a.world().get::<PhysicsBody>(pair[0]).unwrap().width;
         a.ticks(120);
         let gap = (a.feet(pair[1]).x - a.feet(pair[0]).x).abs();
-        assert!(gap >= 0.55, "{identifier}: {gap} apart");
+        assert!(gap >= width - 0.05, "{identifier}: {gap} apart");
     }
 }
 

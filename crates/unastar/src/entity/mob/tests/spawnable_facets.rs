@@ -2053,6 +2053,7 @@ fn a_piston_pushes_every_pushable_mob_ahead_of_its_head() {
         ALLAY,
         WARDEN,
         PARROT,
+        HAPPY_GHAST,
         "minecraft:wither",
         BREEZE,
         "minecraft:creaking",
