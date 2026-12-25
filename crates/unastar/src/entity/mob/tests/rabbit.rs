@@ -17,7 +17,7 @@ use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::mob::components::RandomStrollGoal;
 use crate::entity::mob::components::raid_garden::GROWTH_STATE;
 use crate::entity::mob::components::variant::appearance_id;
-use crate::entity::mob::state::{BreedCooldown, InLove, MateRequest};
+use crate::entity::mob::state::{BreedCooldown, InLove, MateRequest, Persistent};
 use crate::entity::mob::*;
 use crate::entity::systems::BlockSource;
 use crate::registry::BlockRegistry;
@@ -180,6 +180,8 @@ fn a_rabbit_moves_only_by_the_hops_its_definition_gives_it() {
     let mut a = field(5, GameMode::Creative, 2, |_| None);
     a.move_player(DVec3::new(-24.5, SURFACE, -24.5));
     let rabbit = a.adult(RABBIT, GROUND);
+    // More than 32 blocks from the player it may despawn after 30 seconds.
+    a.world().entity_mut(rabbit).insert(Persistent);
     let slow = hops(&mut a, rabbit, 4000);
     assert!(slow.len() > 3, "{} hops", slow.len());
     for hop in &slow {
@@ -266,7 +268,11 @@ fn garden(seed: u64) -> (Arena, Entity) {
         .set_value("randomtickspeed", GameRuleValue::Int(0))
         .expect("a BDS rule");
     let rabbit = a.adult(RABBIT, GROUND);
-    a.world().entity_mut(rabbit).remove::<RandomStrollGoal>();
+    // More than 32 blocks from the player it may despawn after 30 seconds.
+    a.world()
+        .entity_mut(rabbit)
+        .insert(Persistent)
+        .remove::<RandomStrollGoal>();
     (a, rabbit)
 }
 

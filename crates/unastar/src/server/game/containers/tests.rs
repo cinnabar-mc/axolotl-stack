@@ -646,15 +646,56 @@ fn furnace_burns_out_unlit_and_cook_progress_decays_by_two() {
             live.furnace.lit_duration = 1600;
             live.furnace.cook_time = 50;
         }
+        let progress =
+            |h: &mut Harness| container(h.world(), furnace).map(|live| live.furnace.cook_time);
         h.tick(2);
-        assert_eq!(h.saved(furnace).furnace.cook_time, 52);
+        assert_eq!(progress(h), Some(52));
         h.tick(1);
         assert_eq!(h.block_name(furnace), "minecraft:furnace");
         // The tick that burns out does not cook; then progress decays by 2.
         let saved = h.saved(furnace);
         assert_eq!((saved.furnace.lit_time, saved.furnace.cook_time), (0, 50));
         h.tick(1);
-        assert_eq!(h.saved(furnace).furnace.cook_time, 48);
+        assert_eq!(progress(h), Some(48));
+        h.tick(24);
+        assert_eq!(
+            h.saved(furnace).furnace.cook_time,
+            0,
+            "saved once it is gone"
+        );
+    });
+}
+
+/// A burning furnace marks its chunk for saving a few times, not every tick,
+/// and what is saved is never far behind.
+#[test]
+fn a_smelt_is_saved_a_few_times_and_not_every_tick() {
+    with_world(GameMode::Survival, |h| {
+        let furnace = IVec3::new(6, 64, 6);
+        h.place(furnace, "minecraft:furnace", &[north()]);
+        for (slot, name, count) in [(0, "minecraft:raw_iron", 3), (1, "minecraft:coal", 1)] {
+            let mut live = container_mut(h.world(), furnace).unwrap();
+            let _ = live.items.set_item(slot, stack(name, count).into_slot());
+        }
+        let chunk = h.chunk;
+        let mut saves = 0;
+        for _ in 0..400 {
+            let mut flags = h.world().get_mut::<ChunkStateFlags>(chunk).unwrap();
+            flags.clear_dirty();
+            h.tick(1);
+            let flags = h.world().get::<ChunkStateFlags>(chunk).unwrap();
+            saves += u32::from(flags.is_dirty());
+            let live = container(h.world(), furnace).unwrap().clone();
+            let saved = h.saved(furnace);
+            let counts = |of: &BlockContainer| [0, 1, 2].map(|i| of.items.item(i).unwrap().count);
+            assert_eq!(counts(&saved), counts(&live));
+            let behind = saved.furnace.lit_time - live.furnace.lit_time;
+            assert!((0..80).contains(&behind), "{behind} ticks behind");
+            assert_eq!(live.furnace.cook_time - saved.furnace.cook_time, behind);
+        }
+        // Lit, two ingots, and every 80 ticks of burn time.
+        assert_eq!(saves, 7);
+        assert_eq!(h.saved(furnace).items.item(2).unwrap().count, 2);
     });
 }
 

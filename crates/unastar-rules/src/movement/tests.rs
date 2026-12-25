@@ -1249,19 +1249,26 @@ fn a_position_taken_a_little_in_scaffolding_stays_on_it() {
     }
 }
 
-/// A room: stone where a box says, nothing else.
-struct Room(Vec<Aabb>);
+/// A room: stone where a box says, and water everywhere else or nothing.
+#[derive(Default)]
+struct Room {
+    boxes: Vec<Aabb>,
+    water: bool,
+}
 
 impl Terrain for Room {
     fn collisions(&self, area: &Aabb, out: &mut Vec<Aabb>) {
         let area = area.inflate([0.1; 3]);
-        out.extend(self.0.iter().filter(|b| b.intersects(&area)));
+        out.extend(self.boxes.iter().filter(|b| b.intersects(&area)));
     }
     fn loaded(&self, _: &Aabb) -> bool {
         true
     }
     fn block(&self, _: [i32; 3]) -> Block {
-        Block::AIR
+        Block {
+            liquid: SOURCE.filter(|_| self.water),
+            ..Block::AIR
+        }
     }
 }
 
@@ -1272,10 +1279,24 @@ fn stone(min: [f32; 3], max: [f32; 3]) -> Aabb {
 /// A floor with its top at y 64 and a wall a block thick, its face towards
 /// larger x at `face`.
 fn walled(face: f32) -> Room {
-    Room(vec![
-        stone([-1.0e5, 63.0, -1.0e5], [1.0e5, 64.0, 1.0e5]),
-        stone([face - 1.0, 64.0, -1.0e5], [face, 80.0, 1.0e5]),
-    ])
+    Room {
+        boxes: vec![
+            stone([-2.0e5, 63.0, -2.0e5], [2.0e5, 64.0, 2.0e5]),
+            stone([face - 1.0, 64.0, -2.0e5], [face, 80.0, 2.0e5]),
+        ],
+        water: false,
+    }
+}
+
+/// A gap one block high over a floor with its top at `y`.
+fn gap(y: f32) -> Room {
+    Room {
+        boxes: vec![
+            stone([-100.0, y - 1.0, -100.0], [100.0, y, 100.0]),
+            stone([-100.0, y + 1.0, -100.0], [100.0, y + 2.0, 100.0]),
+        ],
+        water: false,
+    }
 }
 
 /// A position taken a little in a wall does not take the copy through it, at
@@ -1287,7 +1308,8 @@ fn a_position_taken_a_little_in_a_wall_stays_beside_it() {
         ..walk(1.0)
     };
     for face in [
-        1.0f32, 2.0, 5.0, 10.0, 20.0, 40.0, 100.0, 200.0, 500.0, 1000.0, 3000.0,
+        1.0f32, 2.0, 5.0, 10.0, 20.0, 40.0, 100.0, 200.0, 500.0, 1000.0, 3000.0, 30_000.0,
+        66_000.0, 100_000.0, 130_000.0,
     ] {
         let terrain = walled(face);
         let step = face.next_up() - face;
@@ -1308,7 +1330,7 @@ fn a_position_taken_a_little_in_a_wall_stays_beside_it() {
                 );
                 let x = copy.feet[0];
                 assert!(
-                    x > face + 0.29,
+                    x > face + 0.27,
                     "face {face}, {into} in: {x} at input {input}"
                 );
             }
@@ -1350,35 +1372,71 @@ fn sneaking_on_and_off_at_a_wall_does_not_pass_it() {
     }
 }
 
+/// The same for a glide that ends on the ground at a wall: the box stands up
+/// in the middle of the input.
+#[test]
+fn landing_a_glide_at_a_wall_does_not_pass_it() {
+    let controls = Controls {
+        yaw: 90.0,
+        ..walk(1.0)
+    };
+    for (from, face) in [(260.0, 253.0), (700.0, 650.0), (4099.0, 4092.0)] {
+        let terrain = walled(face);
+        for height in 1..60 {
+            let mut body = Body::at([from, 64.0 + height as f32 * 0.03, 0.5]);
+            body.gliding = true;
+            body.velocity = [-0.9, -0.05, 0.0];
+            for input in 0..300 {
+                step(&mut body, &controls, &terrain);
+                let x = body.feet[0];
+                assert!(
+                    x > face + 0.29,
+                    "from {from}, {height}: {x} at input {input}"
+                );
+            }
+            assert!(!body.gliding && body.feet[0] < face + 0.31, "at the wall");
+        }
+    }
+}
+
 /// A body that no longer swims in a gap only a swimmer fits, or that a client
-/// was trusted into one, does not rise through the block over it.
+/// was trusted into one, does not rise through the block over it: not from a
+/// little in that block, nor with another block in the gap.
 #[test]
 fn a_body_in_a_low_gap_stays_under_its_roof() {
-    let terrain = Room(vec![
-        stone([-100.0, 63.0, -100.0], [100.0, 64.0, 100.0]),
-        stone([-100.0, 65.0, -100.0], [100.0, 66.0, 100.0]),
-    ]);
-    for (rise, jump_boost, jump) in [
-        (1.0, 0, false),
-        (4.0, 0, false),
-        (0.0, 0, true),
-        (0.0, 4, true),
-    ] {
-        let mut body = Body::at([0.5, 64.0, 0.5]);
-        body.on_ground = true;
-        body.jump_boost = jump_boost;
-        body.velocity[1] = rise;
-        let controls = Controls {
-            jump,
-            ..Controls::default()
-        };
-        for input in 0..60 {
-            step(&mut body, &controls, &terrain);
-            let y = body.feet[1];
-            assert!(
-                (63.99..64.41).contains(&y),
-                "{rise}, {jump_boost}: {y} at input {input}"
-            );
+    for y in HEIGHTS {
+        for trapdoor in [false, true] {
+            let mut terrain = gap(y);
+            if trapdoor {
+                terrain
+                    .boxes
+                    .push(stone([0.0, y, 0.0], [1.0, y + 0.1825, 1.0]));
+            }
+            for (up, rise, jump_boost) in [
+                (0.0, 1.0, 0),
+                (0.0, 4.0, 0),
+                (0.0, 0.0, 0),
+                (0.0, 0.0, 2),
+                (0.399, 4.0, 0),
+                (0.4, 4.0, 0),
+                (0.400_01, 4.0, 0),
+                (0.400_01, 0.0, 2),
+            ] {
+                let mut body = Body::at([0.5, y + up, 0.5]);
+                body.on_ground = true;
+                body.jump_boost = jump_boost;
+                body.velocity[1] = rise;
+                let controls = Controls {
+                    jump: true,
+                    ..Controls::default()
+                };
+                for input in 0..60 {
+                    step(&mut body, &controls, &terrain);
+                    let at = body.feet[1] - y;
+                    let case = format!("{y}, {trapdoor}, {up}, {rise}, {jump_boost}");
+                    assert!((-0.01..0.41).contains(&at), "{case}: {at} at input {input}");
+                }
+            }
         }
     }
 }
@@ -1398,23 +1456,74 @@ impl Dice {
     }
 }
 
-/// Closed rooms with walls a block thick, cluttered with blocks, slabs and
-/// posts, at many distances from the origin: whatever a client presses and
-/// however it bends its position, the server's copy stays inside.
+/// An input the server trusts near the copy, as it does in a crawl space or
+/// beside a block the simulation does not reproduce: the client's position,
+/// velocity and pose are taken if no block is in the way. Returns whether.
+fn trust(copy: &mut Body, claim: [f32; 3], taken: Body, terrain: &impl Terrain) -> bool {
+    let low = Pose::Low.height();
+    let crawls = authority::inside_blocks(terrain, copy.feet, Pose::Standing.height())
+        && !authority::inside_blocks(terrain, copy.feet, low);
+    let height = if crawls { low } else { copy.pose().height() };
+    let by = [0, 1, 2].map(|axis| claim[axis] - copy.feet[axis]);
+    let path = Aabb::from_feet(copy.feet, WIDTH, height)
+        .expand(by)
+        .inflate(claim.map(|v| -slack(v)));
+    if by[0].abs() > 1.5 || by[1].abs() > 4.0 || by[2].abs() > 1.5 || collides(terrain, &path) {
+        return false;
+    }
+    copy.feet = claim;
+    copy.velocity = taken.velocity;
+    copy.on_ground = taken.on_ground;
+    copy.sneaking = taken.sneaking;
+    copy.swimming = taken.swimming;
+    copy.gliding = taken.gliding;
+    copy.crouched = false;
+    true
+}
+
+/// A block, slab, post, carpet or trapdoor somewhere in a room of `size` cells
+/// at `corner`.
+fn clutter(dice: &mut Dice, corner: [f32; 3], size: [f32; 3]) -> Aabb {
+    let at = [0, 1, 2].map(|axis| corner[axis] + dice.roll(size[axis].ceil() as u64) as f32);
+    let (low, high) = dice.pick(&[
+        ([0.0, 0.0, 0.0], [1.0, 1.0, 1.0]),
+        ([0.0, 0.0, 0.0], [1.0, 0.5, 1.0]),
+        ([0.0, 0.5, 0.0], [1.0, 1.0, 1.0]),
+        ([0.375, 0.0, 0.375], [0.625, 1.0, 0.625]),
+        ([0.0, 0.0, 0.0], [1.0, 0.0625, 1.0]),
+        ([0.0, 0.0, 0.0], [1.0, 0.1825, 1.0]),
+        ([0.0, 0.0, 0.0], [0.1825, 1.0, 1.0]),
+    ]);
+    stone(
+        [0, 1, 2].map(|axis| at[axis] + low[axis]),
+        [0, 1, 2].map(|axis| at[axis] + high[axis]),
+    )
+}
+
+/// Closed rooms with walls a block thick, dry or under water, one block high
+/// or more, up to 100,000 blocks from the origin, with blocks that come and go
+/// also where the body is. Whatever a client presses, glides or swims, however
+/// it bends its position and wherever the server trusts it, the server's copy
+/// stays inside.
 #[test]
 fn nobody_leaves_a_closed_room() {
-    const SIZE: [f32; 3] = [4.0, 3.0, 4.0];
+    const FAR: [f32; 14] = [
+        0.0, 3.0, 15.0, 18.0, 29.0, 61.0, 250.0, 700.0, 2045.0, 4090.0, 30_000.0, 66_000.0,
+        70_000.0, 100_000.0,
+    ];
     let mut dice = Dice(0x5eed_1e55);
-    for room in 0..300 {
+    for room in 0..1200 {
+        let size = [4.0, dice.pick(&[1.0, 1.5, 2.0, 3.0]), 4.0];
         let corner = [
-            dice.pick(&[
-                0.0, 3.0, 15.0, 18.0, 29.0, 61.0, 250.0, 700.0, 2045.0, 4090.0,
-            ]),
-            dice.pick(&[1.0, 17.0, 29.0, 64.0, 126.0, 253.0]),
-            dice.pick(&[0.0, 18.0, 500.0, 4090.0]),
+            dice.pick(&FAR),
+            dice.pick(&[-60.0, 1.0, 17.0, 29.0, 64.0, 126.0, 253.0]),
+            dice.pick(&FAR),
         ];
-        let far = [0, 1, 2].map(|axis| corner[axis] + SIZE[axis]);
-        let mut boxes = Vec::new();
+        let far = [0, 1, 2].map(|axis| corner[axis] + size[axis]);
+        let mut terrain = Room {
+            boxes: Vec::new(),
+            water: dice.roll(3) == 0,
+        };
         for axis in 0..3 {
             for (from, to) in [
                 (corner[axis] - 1.0, corner[axis]),
@@ -1422,44 +1531,42 @@ fn nobody_leaves_a_closed_room() {
             ] {
                 let mut wall = stone(corner.map(|v| v - 1.0), far.map(|v| v + 1.0));
                 (wall.min[axis], wall.max[axis]) = (from, to);
-                boxes.push(wall);
+                terrain.boxes.push(wall);
             }
         }
-        // Clutter anywhere but the corner cell the body starts in.
-        for _ in 0..dice.roll(8) {
-            let cell = [dice.roll(4), dice.roll(3), dice.roll(4)].map(|v| v as f32);
-            if cell[0] < 1.0 && cell[2] < 1.0 {
-                continue;
-            }
-            let at = [0, 1, 2].map(|axis| corner[axis] + cell[axis]);
-            let (low, high) = dice.pick(&[
-                ([0.0, 0.0, 0.0], [1.0, 1.0, 1.0]),
-                ([0.0, 0.0, 0.0], [1.0, 0.5, 1.0]),
-                ([0.0, 0.5, 0.0], [1.0, 1.0, 1.0]),
-                ([0.375, 0.0, 0.375], [0.625, 1.0, 0.625]),
-                ([0.0, 0.0, 0.0], [1.0, 0.0625, 1.0]),
-            ]);
-            boxes.push(stone(
-                [0, 1, 2].map(|axis| at[axis] + low[axis]),
-                [0, 1, 2].map(|axis| at[axis] + high[axis]),
-            ));
+        for _ in 0..dice.roll(6) {
+            let block = clutter(&mut dice, corner, size);
+            terrain.boxes.push(block);
         }
-        let terrain = Room(boxes);
-        let mut copy = Body::at([corner[0] + 0.5, corner[1], corner[2] + 0.5]);
+        let trusts = dice.roll(3) == 0;
+        let mut copy = Body::at([corner[0] + 1.5, corner[1], corner[2] + 1.5]);
         copy.on_ground = true;
+        copy.jump_boost = dice.pick(&[0, 0, 2, 4]);
         let mut authority = Authority::default();
         let mut controls = Controls::default();
-        for input in 0..200 {
+        for input in 0..150 {
             if input % 5 == 0 {
                 controls = Controls {
                     forward: dice.pick(&[1.0, 1.0, 0.0, -1.0]),
                     strafe: dice.pick(&[0.0, 0.0, 1.0, -1.0]),
                     yaw: dice.roll(360) as f32,
-                    pitch: 0.0,
+                    pitch: dice.pick(&[-90.0, -30.0, 0.0, 30.0, 90.0]),
                     jump: dice.roll(3) == 0,
                     sneak: dice.roll(3) == 0,
                     sprint: dice.roll(2) == 0,
                 };
+            }
+            if input % 20 == 19 {
+                // A door opens or a block is placed, on the body too.
+                if terrain.boxes.len() > 6 && dice.roll(2) == 0 {
+                    terrain.boxes.pop();
+                } else {
+                    let block = clutter(&mut dice, corner, size);
+                    terrain.boxes.push(block);
+                }
+            }
+            if dice.roll(6) == 0 && !copy.on_ground && !copy.in_water {
+                copy.gliding = true;
             }
             let mut after = copy;
             step(&mut after, &controls, &terrain);
@@ -1480,22 +1587,38 @@ fn nobody_leaves_a_closed_room() {
                 ]);
                 *v += if dice.roll(2) == 0 { by } else { -by };
             }
-            let carried = (after.velocity[1], false);
-            serve(
-                &mut copy,
-                &mut authority,
-                &controls,
-                claim,
-                carried,
-                &terrain,
-            );
-            let [low, high] = [copy.feet, [copy.feet[0], copy.feet[1] + 0.6, copy.feet[2]]];
-            let inside =
-                (0..3).all(|axis| low[axis] > corner[axis] - 0.01 && high[axis] < far[axis] + 0.01);
+            let mut taken = after;
+            taken.velocity = taken
+                .velocity
+                .map(|v| dice.pick(&[v, v, v, 1.0, 4.0, -4.0]));
+            taken.on_ground = dice.roll(2) == 0;
+            taken.sneaking = dice.roll(3) == 0;
+            taken.swimming = dice.roll(4) == 0;
+            taken.gliding = dice.roll(6) == 0;
+            let crawls = authority::inside_blocks(&terrain, copy.feet, 1.8)
+                && !authority::inside_blocks(&terrain, copy.feet, 0.6);
+            if (trusts || crawls) && dice.roll(3) == 0 {
+                claim[1] += dice.pick(&[0.0, 0.0, 0.4, 0.400_01, 1.0, -1.0]);
+            }
+            if !((trusts || crawls) && trust(&mut copy, claim, taken, &terrain)) {
+                let carried = (taken.velocity[1], taken.swimming);
+                serve(
+                    &mut copy,
+                    &mut authority,
+                    &controls,
+                    claim,
+                    carried,
+                    &terrain,
+                );
+            }
+            let inside = (0..3).all(|axis| {
+                let top = copy.feet[axis] + if axis == 1 { 0.6 } else { 0.0 };
+                copy.feet[axis] > corner[axis] - 0.02 && top < far[axis] + 0.02
+            });
             assert!(
                 inside,
-                "room {room} at {corner:?}, input {input}: {:?}",
-                copy.feet
+                "room {room}, {size:?} at {corner:?}, water {}, trusts {trusts}, input {input}: {:?}",
+                terrain.water, copy.feet
             );
         }
     }

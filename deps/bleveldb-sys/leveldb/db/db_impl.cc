@@ -690,6 +690,16 @@ void DBImpl::SuspendCompaction() {
 	Log(options_.info_log, "BG suspend compaction\n");
 	mutex_.Lock();
 	suspending_compaction_.store(true, std::memory_order_release);
+	// axolotl-stack: wait, which the lines above only promised. A full memtable
+	// is written out first: MaybeScheduleCompaction() still schedules that while
+	// suspending, so a read could start it later. No other can fill up until the
+	// resume, because MakeRoomForWrite() keeps using the current one.
+	MaybeScheduleCompaction();
+	while (background_compaction_scheduled_ ||
+	       (imm_ != nullptr && bg_error_.ok())) {
+		background_work_finished_signal_.Wait();
+		MaybeScheduleCompaction();
+	}
 	mutex_.Unlock();
 	Log(options_.info_log, "BG suspended\n");
 }
@@ -698,6 +708,9 @@ void DBImpl::ResumeCompaction() {
 	Log(options_.info_log, "BG resume compaction\n");
 	mutex_.Lock();
 	suspending_compaction_.store(false, std::memory_order_release);
+	// axolotl-stack: start what became due meanwhile. A writer that waits for
+	// room, or a manual compaction, would otherwise wait for work nobody starts.
+	MaybeScheduleCompaction();
 	mutex_.Unlock();
 	Log(options_.info_log, "db BG resumed\n");
 }

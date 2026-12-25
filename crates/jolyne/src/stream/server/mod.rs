@@ -60,8 +60,8 @@ pub(crate) async fn verify_login(
     };
     Ok(crate::auth::authenticate_login_with(
         provider,
-        &auth_info,
-        &client_data,
+        auth_info,
+        client_data,
         config.online_mode,
         config.allow_legacy_auth,
     )

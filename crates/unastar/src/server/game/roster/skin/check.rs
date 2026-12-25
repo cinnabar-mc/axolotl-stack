@@ -17,13 +17,16 @@ use jolyne::valentine::types::{
 use valentine::bedrock::codec::BedrockSized;
 
 use super::{is_json_object, is_known_piece, is_tint_key, written_geometry};
+use crate::network::inbound::{BATCH_BYTES, LARGEST_PACKET_BYTES};
 
 /// The largest skin, in bytes on the wire, as sent and as shown. It admits
-/// every skin a login can carry within the 3 MiB its batch may have
-/// (decision 0078): the skin is base64 twice there, so at most 1.69 MiB, and
+/// every skin a login can carry within the 3.5 MiB its batch may have
+/// (decision 0078): the skin is base64 twice there, so at most 1.97 MiB, and
 /// the rest is room for a geometry that grows when it is written BDS's way.
-/// It is also all a joined client's batch can hold.
+/// It is also the largest packet a joined client may send.
 pub const MAX_SKIN_BYTES: usize = 2 * 1024 * 1024;
+const _: () = assert!(BATCH_BYTES / 16 * 9 <= MAX_SKIN_BYTES);
+const _: () = assert!(LARGEST_PACKET_BYTES == MAX_SKIN_BYTES);
 /// The longest side of a skin's images.
 const MAX_IMAGE_SIDE: u32 = 4096;
 /// A login's limits on the lists of a skin.

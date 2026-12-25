@@ -61,6 +61,29 @@ fn legacy_default_chunk_radius_still_loads() {
     assert_eq!(config.server_config().max_chunk_radius, 12);
 }
 
+/// Operators are listed by XUID: a name stops the start and says what to do,
+/// instead of giving rights to whoever has it.
+#[test]
+fn operators_that_are_not_xuids_are_refused() {
+    let config = |entry: &str| -> UnastarConfig {
+        toml_edit::de::from_str(&format!(
+            "{VOID_WORLD}[server]\noperators = [\"2535400000000000\", \"{entry}\"]\n"
+        ))
+        .unwrap()
+    };
+    config("2535400000000001").validate().unwrap();
+    // Only where logins prove an XUID does the file keep one.
+    let mut offline = config("Steve");
+    assert!(offline.validate().unwrap_err().contains("keeps its XUID"));
+    offline.server.online_mode = false;
+    assert!(offline.validate().unwrap_err().contains("until it leaves"));
+    for entry in ["Steve", "", "2535400000000001 ", "+2535400000000001"] {
+        let error = config(entry).validate().unwrap_err();
+        assert!(error.contains(&format!("`{entry}`")), "{error}");
+        assert!(error.contains("console"), "{error}");
+    }
+}
+
 /// Without `java-worldgen` the default (Java-style) world is refused with an error that
 /// names the feature and the jar, instead of starting a world without structures.
 #[cfg(not(feature = "java-worldgen"))]
@@ -96,6 +119,7 @@ fn unknown_config_keys_are_rejected_instead_of_silently_ignored() {
         "[world.generator]\nkind = 'vanilla'\nseed = 42\nunexpected = true",
         "[world.generator]\nkind = 'super_flat'\nseed = 42",
         "[players]\nsave_on_disconect = false",
+        "[autosave]\ninterval = 30",
         "[[spawn_rules]]\nprevious_postion = true",
         "[[spawn_rules]]\nlocation = { x = 1.0, y = 2.0, z = 3.0, yaaw = 90.0 }",
     ] {
@@ -107,6 +131,33 @@ fn unknown_config_keys_are_rejected_instead_of_silently_ignored() {
             ),
             "accepted unknown config key: {source}",
         );
+    }
+}
+
+#[test]
+fn autosave_settings_load_and_need_a_budget() {
+    let file = ConfigFile::new();
+    let write = |autosave: &str| {
+        std::fs::write(&file.0, format!("{VOID_WORLD}[autosave]\n{autosave}")).unwrap();
+    };
+    let custom = AutosaveConfig {
+        interval_seconds: 0,
+        saves_per_tick: 9,
+    };
+    for (autosave, expected) in [
+        ("", AutosaveConfig::default()),
+        ("interval_seconds = 0\nsaves_per_tick = 9", custom),
+    ] {
+        write(autosave);
+        let config = UnastarConfig::load_or_create(&file.0).unwrap();
+        assert_eq!(config.autosave, expected);
+    }
+    write("saves_per_tick = 0");
+    match UnastarConfig::load_or_create(&file.0) {
+        Err(ConfigError::Validation(message)) => {
+            assert!(message.contains("autosave.saves_per_tick"), "{message}");
+        }
+        other => panic!("a budget of nothing loaded: {other:?}"),
     }
 }
 

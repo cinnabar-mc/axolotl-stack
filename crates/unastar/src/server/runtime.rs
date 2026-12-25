@@ -15,10 +15,11 @@ use tokio_raknet::RaknetListener;
 use tracing::{error, info, trace, warn};
 
 use crate::config::{PlayerDataStore, UnastarConfig};
-use crate::network::inbound::session_inbound;
+use crate::network::inbound::{self, InboundBudget, session_inbound};
 use crate::network::{InboundPacket, InboundQueues, NetworkEvent, run_network_loop};
 use crate::plugin::PluginManager;
 use crate::server::connect::{accept_join_sequence, spawn_to_dvec3};
+use crate::server::stop_signal::StopSignals;
 use crate::server::{GameServer, PlayerSpawnData};
 use crate::storage::LevelDBPlayerProvider;
 
@@ -116,14 +117,22 @@ impl UnastarServer {
             .resource_mut::<crate::world::ecs::ChunkManager>()
             .set_provider(provider);
 
+        crate::server::autosave::install(server.ecs.world_mut(), config.autosave);
+
         // BDS keeps its server files (allowlist, permissions, identity key)
         // next to the executable; unastar keeps them in its working directory.
         let files = crate::command::exec::ServerFiles(std::env::current_dir().ok());
         {
             let world = server.ecs.world_mut();
-            world
-                .resource_mut::<crate::command::exec::OperatorList>()
-                .load_permissions(&files)?;
+            let mut operators = world.resource_mut::<crate::command::exec::OperatorList>();
+            operators.load_permissions(&files)?;
+            for (xuid, level) in operators.overruled() {
+                warn!(
+                    "`server.operators` lists {xuid}, but permissions.json makes it a {level}, \
+                     which counts: `/deop`, `/permission set` or an operator in the pause screen \
+                     did that. Type `op <name>` here while the player is online to undo it"
+                );
+            }
             world.insert_resource(crate::command::exec::Allowlist {
                 enabled: config.server.allow_list,
                 entries: crate::command::exec::Allowlist::load(&files)?,
@@ -161,6 +170,13 @@ impl UnastarServer {
             warn!(error = %e, "Failed to load plugins");
         }
 
+        if !config.server.online_mode && !config.server.operators.is_empty() {
+            warn!(
+                "`operators` give nobody rights while `online_mode` is off: no login proves its \
+                 XUID. Type `op <name>` here once the player is online"
+            );
+        }
+
         info!("Plugin manager initialized, creating server struct");
         Ok(Self {
             config,
@@ -169,6 +185,13 @@ impl UnastarServer {
             server_key,
             plugin_manager,
         })
+    }
+
+    /// Takes the server console's lines from `console` instead of stdin, for
+    /// a program that runs the server itself. They run with the console's
+    /// rights. Call it before [`Self::run`].
+    pub fn set_console(&mut self, console: crate::server::game::ConsoleCommands) {
+        self.server.ecs.world_mut().insert_resource(console);
     }
 
     /// Run the server main loop.
@@ -197,6 +220,7 @@ impl UnastarServer {
                 self.config.server.motd.clone(),
                 "Unastar",
             ))),
+            connection: inbound::connection_options(),
             ..Default::default()
         };
 
@@ -204,6 +228,7 @@ impl UnastarServer {
         let listener = BedrockListener::raknet()
             .addr(&self.config.server.bind_address)
             .config(listener_config)
+            .raknet_config(inbound::raknet_config())
             .bind()
             .await?;
 
@@ -276,6 +301,11 @@ impl UnastarServer {
             .world_mut()
             .insert_resource(crate::command::exec::PlayerLimit(connection_gate.clone()));
 
+        // Before any player can join and before the server is reported ready: a
+        // stop signal nobody listens for would end the process unsaved. Alive
+        // until the shutdown ends (see `StopSignals`).
+        let mut stop_signals = StopSignals::listen()?;
+
         // Spawn accept loop
         spawn_accept_loop(
             listener,
@@ -312,6 +342,7 @@ impl UnastarServer {
                 event_tx,
                 tick_tx: tick_tx.clone(),
                 connection_gate,
+                inbound_budget: InboundBudget::default(),
             },
         );
 
@@ -320,10 +351,14 @@ impl UnastarServer {
         interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
 
         // Server console: stdin lines run as commands with server permission.
-        self.server
+        if !self
+            .server
             .ecs
-            .world_mut()
-            .insert_resource(crate::server::game::ConsoleCommands::stdin());
+            .world()
+            .contains_resource::<crate::server::game::ConsoleCommands>()
+        {
+            self.set_console(crate::server::game::ConsoleCommands::stdin());
+        }
 
         info!("Server ready, entering tick loop");
 
@@ -334,9 +369,6 @@ impl UnastarServer {
         let mut tps_start = std::time::Instant::now();
         let mut last_tps_log = std::time::Instant::now();
         let mut current_tps: f32 = 20.0;
-
-        // Shutdown signal
-        let mut shutdown = Box::pin(tokio::signal::ctrl_c());
 
         loop {
             tokio::select! {
@@ -395,6 +427,8 @@ impl UnastarServer {
                     let events_elapsed = ecs_start.saturating_duration_since(tick_logic_start);
                     let tick_logic_elapsed = tick_logic_start.elapsed();
                     let plugins_elapsed = plugins_end.saturating_duration_since(ecs_end);
+                    // The autosave's copies and the saves of leaving players.
+                    let saving_elapsed = plugins_end.elapsed();
 
                     // Signal all network tasks to flush their buffers
                     let _ = tick_tx.send(());
@@ -423,6 +457,7 @@ impl UnastarServer {
                             total_ms = total_elapsed.as_millis(),
                             network_events_ms = events_elapsed.as_millis(),
                             plugins_ms = plugins_elapsed.as_millis(),
+                            saving_ms = saving_elapsed.as_millis(),
                             slowest_stages_ms = %stages,
                             "SLOW TICK detected"
                         );
@@ -432,8 +467,8 @@ impl UnastarServer {
                         return self.shutdown().await;
                     }
                 }
-                _ = &mut shutdown => {
-                    info!("Shutdown signal received, saving data...");
+                signal = stop_signals.recv() => {
+                    info!(signal, "Shutdown signal received, saving data...");
                     return self.shutdown().await;
                 }
             }
@@ -449,6 +484,7 @@ impl UnastarServer {
         let online = self.server.queue_quit_for_online_players();
         self.plugin_manager.shutdown(self.server.ecs.world_mut());
         info!(players = online, "Plugins unloaded");
+        crate::server::autosave::before_final_save(self.server.ecs.world_mut()).await;
         let result = self.server.save_and_close_storage().await;
         info!(
             players = result.players_saved,
@@ -511,10 +547,10 @@ fn open_world_provider(
 /// One tick of the server loop as far as the network is concerned, in this order:
 /// apply join events, route each session's packets within its per-tick budget, drop
 /// what leaving sessions still had queued, run `game_tick` (which applies the routed
-/// packets), then save and despawn the leaving sessions. Saving after the game tick is
-/// what makes a leaving player's last routed packets part of its saved state. Returns
-/// how many events and packets were taken.
-async fn network_tick(
+/// packets), then the autosave's share of the tick, then save and despawn the leaving
+/// sessions. Saving after the game tick is what makes a leaving player's last routed
+/// packets part of its saved state. Returns how many events and packets were taken.
+pub(super) async fn network_tick(
     server: &mut GameServer,
     event_rx: &mut mpsc::Receiver<NetworkEvent>,
     inbound: &mut InboundQueues,
@@ -566,22 +602,30 @@ async fn network_tick(
                     }
                 }
             }
-            NetworkEvent::Disconnected { session_id } => disconnected.push(session_id),
+            NetworkEvent::Disconnected { session_id, place } => {
+                disconnected.push((session_id, place));
+            }
         }
     }
     let mut route = |session_id, (packet_args, packet): InboundPacket| {
         server.route_packet(session_id, packet_args, *packet);
     };
     events_processed += inbound.drain_tick(&mut route);
-    for &session_id in &disconnected {
-        inbound.close(session_id);
+    for (session_id, _) in &disconnected {
+        inbound.close(*session_id);
     }
     game_tick(server);
-    for session_id in disconnected {
+    inbound.release_routed();
+    crate::server::autosave::tick(server.ecs.world_mut());
+    for (session_id, place) in disconnected {
+        // An older copy still being written must not land after this save.
+        crate::server::autosave::settle_player(server.ecs.world_mut(), session_id).await;
         if save_on_disconnect && server.save_player(session_id).await {
             info!(session_id, "Player data saved on disconnect");
         }
         server.despawn_player(session_id);
+        // Nothing of the session is left: another connection may take its place.
+        drop(place);
     }
     events_processed
 }
@@ -661,6 +705,7 @@ struct AcceptLoopState {
     event_tx: mpsc::Sender<NetworkEvent>,
     tick_tx: broadcast::Sender<()>,
     connection_gate: Arc<Semaphore>,
+    inbound_budget: InboundBudget,
 }
 
 /// Spawn the accept loop as a background task.
@@ -678,6 +723,7 @@ fn spawn_accept_loop(mut listener: BedrockListener<RaknetListener>, state: Accep
             event_tx,
             tick_tx,
             connection_gate,
+            inbound_budget,
         } = state;
 
         loop {
@@ -707,11 +753,11 @@ fn spawn_accept_loop(mut listener: BedrockListener<RaknetListener>, state: Accep
                     let player_provider = player_provider.clone();
                     let event_tx = event_tx.clone();
                     let tick_rx = tick_tx.subscribe();
+                    let budget = inbound_budget.session();
                     let session_id = next_session_id;
                     next_session_id += 1;
 
                     tokio::spawn(async move {
-                        let _connection_permit = permit;
                         match accept_join_sequence(
                             crate::server::connect::JoinWorld {
                                 template: &template,
@@ -792,8 +838,10 @@ fn spawn_accept_loop(mut listener: BedrockListener<RaknetListener>, state: Accep
                                     session_id,
                                     event_tx,
                                     inbound_tx,
+                                    budget,
                                     outbound_rx,
                                     tick_rx,
+                                    Some(permit),
                                 )
                                 .await;
                             }
@@ -937,9 +985,9 @@ mod tests {
 /// The tick loop's handling of joins, packets and leaves, driven through
 /// [`network_tick`] exactly as `run()` drives it.
 #[cfg(test)]
-mod network_tick_tests {
+pub(super) mod network_tick_tests {
     use super::*;
-    use crate::network::inbound::session_inbound;
+    use crate::network::inbound::{Admitted, SessionBudget, admit, session_inbound};
     use crate::storage::{PlayerData, PlayerProvider, StorageResult};
     use bytes::BytesMut;
     use jolyne::valentine::types::Vec3;
@@ -998,7 +1046,8 @@ mod network_tick_tests {
         events: mpsc::Sender<NetworkEvent>,
         event_rx: mpsc::Receiver<NetworkEvent>,
         inbound: InboundQueues,
-        packets: mpsc::Sender<InboundPacket>,
+        packets: mpsc::Sender<Admitted<InboundPacket>>,
+        budget: SessionBudget,
         /// Keeps the session's outbound queue open.
         _outbound: mpsc::Receiver<McpePacket>,
     }
@@ -1047,11 +1096,20 @@ mod network_tick_tests {
             event_rx,
             inbound: InboundQueues::default(),
             packets,
+            budget: InboundBudget::default().session(),
             _outbound: outbound,
         }
     }
 
     impl Harness {
+        /// The network task queues a packet.
+        async fn send(&self, packet: InboundPacket) {
+            admit(self.packets.clone(), self.budget.clone(), 1)
+                .await
+                .expect("the tick loop holds the queue")
+                .queue(packet);
+        }
+
         async fn tick(&mut self) -> usize {
             network_tick(
                 &mut self.server,
@@ -1065,11 +1123,17 @@ mod network_tick_tests {
 
         /// The network task ends: its queue closes, then `Disconnected` follows.
         fn leave(&mut self) {
+            self.leave_place(None);
+        }
+
+        /// [`Self::leave`], handing over the connection's place.
+        fn leave_place(&mut self, place: Option<tokio::sync::OwnedSemaphorePermit>) {
             let (closed, _) = mpsc::channel(1);
             drop(std::mem::replace(&mut self.packets, closed));
             self.events
                 .try_send(NetworkEvent::Disconnected {
                     session_id: SESSION,
+                    place,
                 })
                 .unwrap();
         }
@@ -1094,7 +1158,7 @@ mod network_tick_tests {
 
     /// Runs `test` on a current-thread runtime on a thread with a large stack (the
     /// server's join packets need it in debug builds).
-    fn on_big_stack<F, Fut>(test: F)
+    pub(in crate::server) fn on_big_stack<F, Fut>(test: F)
     where
         F: FnOnce() -> Fut + Send + 'static,
         Fut: std::future::Future<Output = ()>,
@@ -1122,7 +1186,7 @@ mod network_tick_tests {
             let mut h = harness();
             // 100 one-degree turns, all queued before the tick that sees the leave.
             for step in 1..=100 {
-                h.packets.try_send(turn_to(step as f32)).unwrap();
+                h.send(turn_to(step as f32)).await;
             }
             h.leave();
             let taken = h.tick().await;
@@ -1142,16 +1206,43 @@ mod network_tick_tests {
         });
     }
 
+    /// While ticks stall, a connection that ended still counts against the player limit:
+    /// the tick loop holds what it sent until it has despawned the player.
+    #[test]
+    fn a_leaving_session_keeps_its_place_until_it_is_despawned() {
+        on_big_stack(|| async {
+            let mut h = harness();
+            let gate = Arc::new(Semaphore::new(1));
+            h.send(turn_to(3.0)).await;
+            h.leave_place(gate.clone().try_acquire_owned().ok());
+            assert_eq!(gate.available_permits(), 0, "no tick has run");
+
+            let during = gate.clone();
+            network_tick(
+                &mut h.server,
+                &mut h.event_rx,
+                &mut h.inbound,
+                true,
+                move |server| {
+                    server.tick();
+                    assert_eq!(during.available_permits(), 0, "the player is not saved yet");
+                },
+            )
+            .await;
+            assert!(!h.joined());
+            assert_eq!(gate.available_permits(), 1);
+        });
+    }
+
     /// A client that says goodbye with its own `Disconnect` is saved like any other
     /// leaver; the packet used to despawn it at once, so the save found no player.
     #[test]
     fn a_client_disconnect_packet_still_saves_the_player() {
         on_big_stack(|| async {
             let mut h = harness();
-            h.packets.try_send(turn_to(3.0)).unwrap();
-            h.packets
-                .try_send(inbound(jolyne::valentine::DisconnectPacket::default()))
-                .unwrap();
+            h.send(turn_to(3.0)).await;
+            h.send(inbound(jolyne::valentine::DisconnectPacket::default()))
+                .await;
             h.leave();
             h.tick().await;
 

@@ -257,7 +257,8 @@ impl Redstone {
     }
 
     /// A block changed outside the circuit (a player, a command, a block
-    /// update): `old` stays what the update of this tick sees.
+    /// update): `old` stays what the update of this tick sees, a dust that
+    /// went included ([`Self::dust`]).
     pub(crate) fn outside_change(&mut self, pos: IVec3, old: u32) {
         self.pending.entry(pos).or_insert(old);
         self.changed.push((pos, self.now));
@@ -591,6 +592,16 @@ impl Redstone {
         }
     }
 
+    /// The dust of an update that looks through `view` at the components
+    /// `positions`. Dust that went earlier in the tick is no component any
+    /// more but still carries power, so the dust beyond it goes dark an update
+    /// later (BDS 1.26.51: dust that falls off a ringing bell or an amethyst
+    /// bud, `redstone_dust_blocks.json`, all six cells where it goes in the
+    /// tick of an update).
+    fn dust(&self, view: &impl power::View, positions: &[IVec3]) -> power::Dust {
+        power::dust(view, positions.iter().chain(self.pending.keys()).copied())
+    }
+
     /// Remember what each comparator's container reads, so the next updates
     /// see it a step late.
     fn read_containers(&mut self, world: &mut (impl Circuit + ?Sized), table: &Table) {
@@ -636,7 +647,7 @@ impl Redstone {
                 comparators: &self.comparators,
                 observers: &self.observers,
             };
-            let dust = power::dust(&view, positions.iter().copied());
+            let dust = self.dust(&view, &positions);
             let mut changes = Vec::new();
             for &pos in &positions {
                 match view.kind(pos) {
@@ -814,7 +825,7 @@ impl Redstone {
                 comparators: &self.comparators,
                 observers: &self.observers,
             };
-            let dust = power::dust(&view, positions.iter().copied());
+            let dust = self.dust(&view, &positions);
             let mut acts = Vec::new();
             let mut rails = Vec::new();
             for &pos in &positions {
