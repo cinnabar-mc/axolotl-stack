@@ -119,6 +119,7 @@ use bevy_ecs::prelude::*;
 use glam::DVec3;
 use jolyne::valentine::actor_flags;
 use jolyne::valentine::types::EnumsActorEvent;
+use unastar_data::actor_identifiers::ActorType;
 
 use self::control::{Body, LookControl, MoveControl, PathFollower, travel};
 use self::goals::{Effects, Goal, GoalContext, GoalStates, goal_specs};
@@ -147,17 +148,18 @@ use super::state::{AttackTarget, Dead, InLove, MateRequest, Persistent};
 use crate::ecs::TickCounter;
 use crate::entity::EntityRandom;
 use crate::entity::components::{
-    ActiveEffect, DroppedItem, EffectType, OnGround, PhysicsBody, Player, Position, Rotation,
-    Velocity,
+    ActiveEffect, DroppedItem, EffectType, OnGround, PhysicsBody, Player, Position, Projectile,
+    Rotation, Velocity,
 };
 use crate::entity::cushion::Cushion;
 use crate::entity::definition::DefinitionState;
 use crate::entity::definition::attributes::AttributeId;
-use crate::entity::definition::components::MovementConfig;
+use crate::entity::definition::components::{MovementConfig, RawCollisionBox};
 use crate::entity::definition::flags::ActorFlags;
 use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::goal_selector::{GoalSelector, GoalSpec};
 use crate::entity::item_drop::PLAYER_EYE_HEIGHT;
+use crate::entity::projectile::{ProjectileFlight, Stuck};
 use crate::entity::riding::{self, Riding};
 use crate::entity::systems::physics::contact::{BlockContact, acceleration_friction, jump_scale};
 use crate::entity::systems::physics::{Swimming, living_liquid};
@@ -1699,6 +1701,16 @@ pub(crate) fn set_flag(mob: &mut EntityWorldMut<'_>, flag: u32, on: bool) {
     }
 }
 
+/// What flies, for [`push_mobs`]: it has no living body.
+type Thrown = (
+    &'static Position,
+    &'static RawCollisionBox,
+    &'static Pushable,
+    Option<&'static ProjectileFlight>,
+    &'static mut Velocity,
+);
+type ThrownFilter = (With<Projectile>, Without<PhysicsBody>, Without<Stuck>);
+
 /// A pushing actor this tick ([`push_mobs`]).
 #[derive(Debug, Clone, Copy)]
 pub struct Pusher {
@@ -1728,13 +1740,20 @@ pub struct Pusher {
 /// [`ENTITY_PUSH_MIN_DISTANCE`] on both axes do not push. Only mob
 /// velocities change: players are moved by their own client. Riders take no
 /// part: their own mount would push them, and they it. Vehicles push by
-/// their own presets (`entity::vehicle::push`), and an armor stand pushes
-/// nobody (provisional), nor does a cushion.
+/// their own presets (`entity::vehicle::push`). An armor stand, a cushion and a
+/// bat push nobody and nobody pushes them, and an end crystal stays where it is
+/// whoever it pushes (BDS 1.26.51, `data/measured/mobs/pushed.json`).
+///
+/// What flies and is `pushable_by_entity` is pushed by each mob whose box it touches,
+/// by the same push but once a tick, and pushes that mob back (the same recording).
+/// Whoever threw it is left out, since players' throws go straight on BDS, and so is
+/// every other player: neither was measured.
 #[allow(clippy::type_complexity)]
 pub fn push_mobs(
     mut mobs: Query<
         (
             Entity,
+            &MobKind,
             &Position,
             &PhysicsBody,
             Option<&Pushable>,
@@ -1752,16 +1771,21 @@ pub fn push_mobs(
         ),
     >,
     players: Query<&Position, (With<Player>, Without<Riding>)>,
+    mut thrown: Query<Thrown, ThrownFilter>,
     mut pushers: Local<Vec<Pusher>>,
     mut impulses: Local<Vec<DVec3>>,
 ) {
     pushers.clear();
-    for (entity, position, body, pushable, ball, (steady, driven), _) in &mobs {
+    for (entity, kind, position, body, pushable, ball, (steady, driven), _) in &mobs {
+        if kind.0.native.bat.is_some() {
+            continue;
+        }
         pushers.push(Pusher {
             entity: Some(entity),
             aabb: Aabb::from_feet(position.0, body.width, body.height),
             centre: position.0,
-            pushable: pushable.is_some_and(|p| p.by_entity),
+            pushable: pushable.is_some_and(|p| p.by_entity)
+                && kind.0.actor_type != Some(ActorType::EnderCrystal),
             ball,
             steady: steady && driven,
         });
@@ -1777,7 +1801,7 @@ pub fn push_mobs(
             steady: false,
         });
     }
-    if pushers.len() < 2 {
+    if pushers.len() < 2 && thrown.is_empty() {
         return;
     }
     // Sweep along x so only actors within reach on that axis are compared.
@@ -1806,6 +1830,32 @@ pub fn push_mobs(
             }
             if pusher.pushable && !(pusher.steady && other.ball) {
                 impulses[i] -= push;
+            }
+        }
+    }
+    let widest = pushers
+        .iter()
+        .map(|pusher| pusher.aabb.max.x - pusher.aabb.min.x)
+        .fold(0.0, f64::max);
+    for (position, size, pushable, flight, mut velocity) in &mut thrown {
+        if !pushable.by_entity {
+            continue;
+        }
+        let (width, height) = (f64::from(size.width), f64::from(size.height));
+        let aabb = Aabb::from_feet(position.0, width, height);
+        let first = aabb.min.x - widest;
+        let from = pushers.partition_point(|pusher| pusher.aabb.min.x < first);
+        for (pusher, impulse) in pushers.iter().zip(impulses.iter_mut()).skip(from) {
+            if pusher.aabb.min.x >= aabb.max.x {
+                break;
+            }
+            let threw = flight.and_then(|flight| flight.owner) == pusher.entity;
+            if pusher.entity.is_none() || threw || !pusher.aabb.intersects(&aabb) {
+                continue;
+            }
+            if let Some(push) = push_impulse(position.0, pusher.centre) {
+                velocity.0 += push;
+                *impulse -= push;
             }
         }
     }

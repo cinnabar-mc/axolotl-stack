@@ -1,7 +1,7 @@
 // M3: cows and minecarts, more and more of them in one block with glass around, for a minute: who is hurt, and how often.
 export const options = { spacing: 6, columns: 6, settle: 20, first: [8, 8] };
 export const scenarios = {};
-for (const [kind, wide] of [['cow', 1], ['chicken', 1], ['item', 1], ['minecart', 1], ['villager', 1], ['zombie', 1]])
+for (const [kind, wide] of [['cow', 1], ['chicken', 1], ['item', 1], ['minecart', 1], ['villager_v2', 1], ['zombie', 1]])
   for (const count of [10, 23, 24, 25, 30, 50])
     scenarios[`${count} of ${kind}`] = {
       ticks: 1210,

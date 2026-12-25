@@ -51,6 +51,7 @@ use crate::entity::mob::net::sound::play_level_sound;
 use crate::entity::mob::persistence::ActorDecodeError;
 use crate::entity::mob::state::{AttackTarget, Dead, StruckBy};
 use crate::entity::mob::{Inherited, MobKind, spawn_offspring};
+use crate::entity::player_life::authority::push_players_out;
 use crate::entity::riding::{Leave, Riding, dismount};
 use crate::entity::systems::BlockSource;
 use crate::registry::block::BlockId;
@@ -90,7 +91,7 @@ const FACE_TAG: &str = "AttachFace";
 
 /// The shell of a shulker.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct Shell {
+pub struct Shell {
     /// Where the block that holds it is.
     pub(crate) face: Face,
     /// How far it is to be open, in percent.
@@ -102,6 +103,38 @@ pub(crate) struct Shell {
     /// The states of its own cell, its holder and the cell it opens into when it
     /// last was found to fit: while they stay, so does it.
     fits: Option<[u32; 3]>,
+}
+
+/// How wide and high a shut shell is to a player: it lands 0.98 over the floor and stops
+/// 0.4999 before the middle (BDS 1.26.51, `on_shulker` and `into_shulker` of
+/// `corpus-moved.json`).
+const SOLID_WIDTH: f32 = 0.9998;
+const SOLID_HEIGHT: f32 = 0.98;
+
+impl Shell {
+    /// How far the lid stands out: half a block, on Java Edition's curve, by which BDS
+    /// 1.26.51 lifts a player that stands on it (`on_shulker`: 0.0245, 0.03, 0.041).
+    fn stands_out(&self) -> f32 {
+        let turn = (0.5 + f32::from(self.lid) / 100.0) * std::f32::consts::PI;
+        0.5 - turn.sin() * 0.5
+    }
+
+    /// What a player stands on and runs into of a shulker at `feet`: its shell with the
+    /// lid. Measured on one that sits on the floor.
+    pub(crate) fn solid_box(&self, feet: DVec3) -> unastar_rules::movement::Aabb {
+        let feet = feet.as_vec3().to_array();
+        let mut aabb = unastar_rules::movement::Aabb::from_feet(feet, SOLID_WIDTH, SOLID_HEIGHT);
+        let opens = -self.face.offset();
+        for axis in 0..3 {
+            let out = opens[axis] as f32 * self.stands_out();
+            if out > 0.0 {
+                aabb.max[axis] += out;
+            } else {
+                aabb.min[axis] += out;
+            }
+        }
+        aabb
+    }
 }
 
 impl Default for Shell {
@@ -268,11 +301,16 @@ fn tick(world: &mut World, mob: Entity, hunting: bool, rides: bool, heads: &[(IV
         shell.peek = peek;
         turn_lid(world, mob, peek, middle(feet));
     }
+    let was = shell.lid;
     shell.lid = if shell.lid < peek {
         (shell.lid + LID_STEP).min(peek)
     } else {
         shell.lid.saturating_sub(LID_STEP).max(peek)
     };
+    if shell.lid > was {
+        let filled = shell.solid_box(feet);
+        push_players_out(world, &filled, -shell.face.offset().as_dvec3());
+    }
     if let Some(mut stored) = world.get_mut::<Shell>(mob) {
         stored.set_if_neq(shell);
     }

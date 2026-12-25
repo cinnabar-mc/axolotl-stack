@@ -4,13 +4,15 @@
 //! vehicle rests on (`minecraft:is_stackable`).
 //!
 //! Every vehicle looks at each actor around it once a tick, so two boats
-//! push each other twice, as two mobs do (`mob::ai::push_mobs`); two
-//! minecarts meet once ([`meet`]). Players are moved by their own client:
+//! push each other twice, as two mobs do (`mob::ai::push_mobs`), and so do two
+//! minecarts ([`meet`]). A boat and a minecart leave each other alone. Players are
+//! moved by their own client:
 //! they push a vehicle and are not pushed back.
 
 use bevy_ecs::prelude::*;
 use glam::DVec3;
 use unastar_data::actor_components::body::PushMode;
+use unastar_data::actor_identifiers::ActorType;
 
 use super::{Vehicle, VehicleClass, box_of};
 use crate::entity::PLAYER_EYE_HEIGHT;
@@ -19,7 +21,8 @@ use crate::entity::components::{
 };
 use crate::entity::mob::MobKind;
 use crate::entity::mob::ai::MobBrain;
-use crate::entity::mob::components::vehicle::{PushPresets, RailMovement, Stackable};
+use crate::entity::mob::armor_stand::ArmorStand;
+use crate::entity::mob::components::vehicle::{PushPresets, Stackable};
 use crate::entity::mob::components::{Pushable, RideableConfig};
 use crate::entity::mob::constants::{PLAYER_BOX_HEIGHT, PLAYER_BOX_WIDTH};
 use crate::entity::mob::events::MobFacts;
@@ -29,6 +32,8 @@ use crate::registry::collision::Aabb;
 
 /// How far beside its box a vehicle finds what it pushes. Provisional.
 const REACH: f64 = 0.2;
+/// How little lower than a vehicle's top what lies on it may be.
+const ON_TOP: f64 = 1.0e-3;
 /// Actors one vehicle looks at in a tick.
 const MOST_TOUCHED: usize = 32;
 /// Ticks before a mob that left a vehicle is pulled into it again.
@@ -37,9 +42,12 @@ const REBOARD_TICKS: u64 = 60;
 /// Two carts push each other only when one is ahead of the other: the cosine
 /// between the way to the other cart and the way this one faces.
 const IN_LINE: f64 = 0.8;
-/// The share of the difference in their speeds two carts keep as they meet.
-/// Provisional.
+/// The share of its own speed a cart keeps as it meets another (measured).
 const KEPT_IN_LINE: f64 = 0.2;
+/// Blocks a tick two carts that go along together may come to: their speed grows by a
+/// fifth with each push. It is what they store; they move by their top speed. By the
+/// way it went, a cart of the recording had 4.6; BDS has no limit that is known (ours).
+const MOST_MET: f64 = 8.0;
 /// Blocks a tick pushes may bring an actor to, however many push it: a crowd
 /// is no cannon. Provisional.
 const MOST_PUSHED: f64 = 1.0;
@@ -50,7 +58,7 @@ pub(super) type ActorQuery = (
     &'static PhysicsBody,
     Option<&'static Pushable>,
     Option<&'static Vehicle>,
-    Has<MobBrain>,
+    (Has<MobBrain>, Has<ArmorStand>),
     Has<Stackable>,
 );
 pub(super) type ActorFilter = (With<MobKind>, Without<Dead>, Without<Riding>);
@@ -69,9 +77,9 @@ struct Near {
     feet: DVec3,
     aabb: Aabb,
     pushable: bool,
-    cart: bool,
+    class: Option<VehicleClass>,
     stackable: bool,
-    /// A mob with a mind of its own, which a free seat pulls in.
+    /// A mob with a mind of its own or an armor stand, which a free seat pulls in.
     mob: bool,
     sneaking: bool,
 }
@@ -93,14 +101,14 @@ impl Nearby {
     ) {
         self.actors.clear();
         self.actors.extend(actors.iter(world).map(
-            |(entity, position, body, pushable, vehicle, mob, stackable)| Near {
+            |(entity, position, body, pushable, vehicle, (mob, stand), stackable)| Near {
                 entity,
                 feet: position.0,
                 aabb: Aabb::from_feet(position.0, body.width, body.height),
                 pushable: pushable.is_some_and(|pushable| pushable.by_entity),
-                cart: vehicle.is_some_and(|it| it.class == VehicleClass::Minecart),
+                class: vehicle.map(|it| it.class),
                 stackable,
-                mob,
+                mob: mob || stand,
                 sneaking: false,
             },
         ));
@@ -115,7 +123,7 @@ impl Nearby {
                         feet,
                         aabb: Aabb::from_feet(feet, PLAYER_BOX_WIDTH, PLAYER_BOX_HEIGHT),
                         pushable: false,
-                        cart: false,
+                        class: None,
                         stackable: false,
                         mob: false,
                         sneaking: state.is_some_and(|state| state.sneaking),
@@ -196,18 +204,31 @@ pub(super) fn around(world: &mut World, vehicle: Entity, nearby: &Nearby, now: u
         return;
     };
     let area = aabb.inflate(DVec3::new(REACH, 0.0, REACH));
+    // The other vehicles have moved since they were listed. In a heap only as many are
+    // looked up as it takes.
     let touched: Vec<Near> = nearby
-        .touching(area)
+        .touching(area.inflate(DVec3::ONE))
         .filter(|near| near.entity != vehicle)
+        .filter_map(|near| {
+            let mut near = *near;
+            if near.class.is_some()
+                && let Some(now) = box_of(world, near.entity)
+            {
+                near.aabb = now;
+                near.feet = now.feet();
+            }
+            area.intersects(&near.aabb).then_some(near)
+        })
         .take(MOST_TOUCHED)
-        .copied()
         .collect();
     for near in touched {
         // Broken or seated since the actors were listed.
         if world.get_entity(near.entity).is_err() || mount_of(world, near.entity).is_some() {
             continue;
         }
-        if !pull_in(world, vehicle, &near) {
+        // Who came down on a boat lies on it, and is not taken in.
+        let on_top = near.aabb.min.y > aabb.max.y - ON_TOP;
+        if on_top || !pull_in(world, vehicle, &near) {
             push(world, vehicle, &near);
         }
     }
@@ -224,18 +245,53 @@ fn pull_in(world: &mut World, vehicle: Entity, near: &Near) -> bool {
             .is_some_and(|state| !state.boarding.left_lately(near.entity))
         // A mob that carries someone goes on carrying it.
         && riders_of(world, near.entity).is_empty()
-        && !swims(world, near.entity);
+        && !stays_out(world, vehicle, near.entity);
     pulls && mount(world, near.entity, vehicle, Asked::Placed).is_ok()
 }
 
-/// Whether `mob` lives in water: a boat does not fish. Provisional.
-fn swims(world: &World, mob: Entity) -> bool {
-    world
-        .get::<MobKind>(mob)
-        .is_some_and(|kind| kind.0.native.flops || kind.0.native.squid)
+/// Whether `vehicle` leaves `mob` where it is although it touches it and would
+/// fit: which kinds is all that is known, BDS 1.26.51's definitions do not say
+/// it (`data/measured/mobs/pushed.json`, `seats`). A boat does not fish.
+fn stays_out(world: &World, vehicle: Entity, mob: Entity) -> bool {
+    let Some(kind) = world.get::<MobKind>(mob) else {
+        return true;
+    };
+    let cart = world
+        .get::<Vehicle>(vehicle)
+        .is_some_and(|it| it.class == VehicleClass::Minecart);
+    // An actor of a pack is none of the game's own.
+    let Some(actor_type) = kind.0.actor_type else {
+        return false;
+    };
+    match actor_type {
+        ActorType::Cod
+        | ActorType::Salmon
+        | ActorType::Tropicalfish
+        | ActorType::Pufferfish
+        | ActorType::Dolphin
+        | ActorType::Bat
+        | ActorType::Creaking
+        | ActorType::Warden
+        | ActorType::Wither
+        | ActorType::SulfurCube => true,
+        ActorType::Squid
+        | ActorType::GlowSquid
+        | ActorType::Tadpole
+        | ActorType::Guardian
+        | ActorType::Nautilus
+        | ActorType::ZombieNautilus
+        | ActorType::ArmorStand => !cart,
+        ActorType::WanderingTrader => cart,
+        _ => false,
+    }
 }
 
 fn push(world: &mut World, vehicle: Entity, near: &Near) {
+    let own = world.get::<Vehicle>(vehicle).map(|state| state.class);
+    // A cart that ran into a boat stood at it, and neither moved again (measured).
+    if near.class.is_some() && near.class != own {
+        return;
+    }
     let Some(presets) = world.get::<PushPresets>(vehicle).cloned() else {
         return;
     };
@@ -268,12 +324,9 @@ fn push(world: &mut World, vehicle: Entity, near: &Near) {
     }
     let toward = way / distance;
     let force = toward * (1.0 / distance).min(1.0) * preset.strength;
-    if preset.mode == PushMode::LegacyMinecart && near.cart {
-        // Each of the two finds the other; they meet once.
-        if vehicle < near.entity {
-            let part = force * preset.own_share;
-            meet(world, vehicle, near.entity, toward, part);
-        }
+    if preset.mode == PushMode::LegacyMinecart && near.class.is_some() {
+        let part = force * preset.own_share;
+        meet(world, vehicle, near.entity, toward, part);
         return;
     }
     add(world, vehicle, -force * preset.own_share);
@@ -293,11 +346,10 @@ fn add(world: &mut World, actor: Entity, by: DVec3) {
     }
 }
 
-/// Two carts in line share their speed and part; side by side they pass. What
-/// one gains the other loses, and neither gets faster than carts run or one
-/// of the two was, so that carts pushed together come to rest. Provisional: BDS was not measured, and
-/// public descriptions of Java's carts let both keep a fifth of their speed
-/// on top of the shared one, which grows without a bound in a crowd.
+/// Two carts in line: each keeps a fifth of its speed, gets the mean of both, and is
+/// pushed off the other. Measured (BDS 1.26.51, `data/measured/mobs/pushed.json`, `run
+/// into`): each of the two does this to both once a tick. Two at rest part at 0.06; two
+/// that go along together get faster and faster.
 fn meet(world: &mut World, cart: Entity, other: Entity, toward: DVec3, force: DVec3) {
     // Either may still lie as it was set down, across its rails.
     let in_line = [cart, other].into_iter().any(|cart| {
@@ -313,14 +365,10 @@ fn meet(world: &mut World, cart: Entity, other: Entity, toward: DVec3, force: DV
     let (Some(own), Some(theirs)) = (speed(world, cart), speed(world, other)) else {
         return;
     };
-    let shared = ((own + theirs) / 2.0).with_y(0.0);
-    let fastest = own.with_y(0.0).length().max(theirs.with_y(0.0).length());
+    let mean = ((own + theirs) / 2.0).with_y(0.0);
     for (cart, before, part) in [(cart, own, -force), (other, theirs, force)] {
-        let kept = (before.with_y(0.0) - shared) * KEPT_IN_LINE;
-        let top = world
-            .get::<RailMovement>(cart)
-            .map_or(MOST_PUSHED, |rails| rails.max_speed);
-        let after = (shared + kept + part).clamp_length_max(top.max(fastest));
+        let kept = before.with_y(0.0) * KEPT_IN_LINE;
+        let after = (kept + mean + part).clamp_length_max(MOST_MET);
         if let Some(mut velocity) = world.get_mut::<Velocity>(cart) {
             velocity.0 = after.with_y(before.y);
         }

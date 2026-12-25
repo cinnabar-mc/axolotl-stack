@@ -232,6 +232,8 @@ has asked what a creative player gets who picks the placed block. 526 item rows 
 - **Record:** position each tick, damage events.
 - **Also:** the resting projectiles are an arrow and a trident stuck in the block behind the head, and a snowball, egg, potion, small fireball, wind charge and
   llama spit summoned at rest with their lower edge a quarter block over the floor, in front of the head on the tick it moves: is each moved to half a block and then a block, or does it break?
+- **Still open:** does who threw a thing push it, and is pushed by it? A snowball a snow golem throws, a blaze's fireball, a llama's spit and a wither's skull, each owned by the mob it begins in, at rest and
+  at half a block from its middle; then the same with a player as the owner and with another player beside it. And: a loaded chest minecart (27 stacks) beside an empty one, pushed once.
 - **Settles:** `pushable_by_block`, `pushable_by_entity`, `is_stackable`, `is_collidable`; the 17 plates and 18 projectile rows that are `partial` for it.
 - **Client:** none needed.
 
