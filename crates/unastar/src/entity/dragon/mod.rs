@@ -16,9 +16,9 @@
 //! The phase itself is not saved. A loaded dragon goes on by its groups: one that
 //! was down lands again, any other flies on, around where it was.
 //!
-//! No capture shows a dragon do anything. The numbers of its goals are the
-//! published ones; they fit Java Edition's dragon exactly, so what they leave
-//! open is that dragon's, and provisional.
+//! Its death is BDS 1.26.51's (`mob/testdata/bds-1.26.51-dragon-death.json`). The
+//! numbers of its goals are the published ones; they fit Java Edition's dragon
+//! exactly, so what they leave open is that dragon's, and provisional.
 
 mod contact;
 mod crystals;
@@ -40,7 +40,8 @@ use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::mob::net::network::MobNetState;
 use crate::entity::mob::net::sound::play_level_sound;
 use crate::entity::mob::state::Dead;
-use crate::world::chunk::MIN_Y;
+use crate::entity::systems::BlockSource;
+use crate::world::chunk::blocks::AIR;
 use crate::world::ecs::{ChunkData, ChunkManager, world_to_chunk_coords, world_to_local_coords};
 
 pub use crystals::{HealsDragons, crystal_destroyed};
@@ -169,7 +170,10 @@ fn ground(world: &World, at: DVec3) -> Option<f64> {
 /// Where a dragon with this centre perches: on the ground there, or at the
 /// centre over nothing.
 fn perch(world: &World, centre: DVec3) -> DVec3 {
-    let top = ground(world, centre).filter(|&top| top > f64::from(MIN_Y));
+    let top = ground(world, centre).filter(|&top| {
+        let block = centre.with_y(top - 1.0).floor().as_ivec3();
+        world.block_at(block).is_some_and(|state| state != *AIR)
+    });
     centre.with_y(top.unwrap_or(centre.y))
 }
 
@@ -216,6 +220,8 @@ fn tick(world: &mut World, dragon: Entity, cells: &mut usize) -> Option<Parts> {
     // It waits, frozen, for its chunk, as every mob does.
     ground(world, feet)?;
     let mut state = std::mem::take(&mut *world.get_mut::<Dragon>(dragon)?);
+    // What a hit that came to nothing had aimed at.
+    state.struck = None;
     phases::think(world, dragon, &mut state, feet);
     // Its death may be over.
     world.get_entity(dragon).ok()?;
@@ -237,10 +243,16 @@ fn fly(world: &mut World, dragon: Entity, state: &mut Dragon, feet: DVec3) -> DV
         Some(pace) => state.flight.steer(feet, pace, state.braked),
         None => {
             state.flight.motion = DVec3::ZERO;
-            phases::drift(state.phase)
+            DVec3::ZERO
         }
     };
-    let feet = feet + step;
+    let feet = if ground(world, feet + step).is_some() {
+        feet + step
+    } else {
+        // Out there it would be frozen, and saved with no chunk.
+        phases::turn_back(state);
+        feet
+    };
     state.trail.note(state.flight.yaw, feet.y);
     // It moves itself: block physics has nothing to add.
     world.entity_mut(dragon).insert((

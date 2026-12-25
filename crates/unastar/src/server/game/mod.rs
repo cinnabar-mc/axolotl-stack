@@ -581,8 +581,6 @@ impl GameServer {
             .add_observer(jukebox::drop_record_when_replaced);
         utility::install(ecs.world_mut());
         creaking_heart::install(ecs.world_mut());
-        ecs.world_mut()
-            .init_resource::<crate::entity::mob::boss::bar::BossBars>();
         ecs.world_mut().init_resource::<fire::FireTicks>();
         ecs.world_mut().init_resource::<fire::FireRandom>();
         ecs.world_mut().add_observer(fire::note_fire);

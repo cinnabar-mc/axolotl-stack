@@ -182,7 +182,16 @@ fn process_auth_input_block_actions(
             EnumsPlayerActionType::Crackblock | EnumsPlayerActionType::Continuedestroyblock
                 if !creative =>
             {
-                continue_breaking(world, player_entity, position, face);
+                // A break that goes on to an egg begins there.
+                let begins = world
+                    .get::<BreakingState>(player_entity)
+                    .is_none_or(|breaking| breaking.position != Some(position));
+                let hit = IVec3::new(position.0, position.1, position.2);
+                if begins && super::dragon_egg::punched(world, player_entity, hit) {
+                    trace!(pos = ?position, "The break that went on took an egg away");
+                } else {
+                    continue_breaking(world, player_entity, position, face);
+                }
             }
             EnumsPlayerActionType::Abortdestroyblock => {
                 debug!(pos = ?position, "Break aborted");
