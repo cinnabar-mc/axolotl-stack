@@ -87,6 +87,7 @@ use jolyne::valentine::types::{BlockPos, Vec3};
 pub(crate) use loot::{LootContext, LootLevel, biome_tags_at};
 pub(crate) use packet_queues::MovementEvents;
 pub(crate) use plugins::queue_actions;
+use std::collections::HashSet;
 use std::sync::Arc;
 use tracing::{error, info, warn};
 
@@ -103,6 +104,9 @@ use crate::entity::components::{
     OffhandSlot, Player, PlayerInput, PlayerName, PlayerSession, PlayerState, PlayerUi, PlayerUuid,
     RuntimeEntityId, SpatialChunk,
 };
+use crate::entity::mob::persistence::{
+    Unsaved, assign_unique_ids, mark_saved, snapshot_chunks, unsaved_chunks,
+};
 use crate::entity::systems::{
     despawn_dead, despawn_out_of_world, merge_item_entities, tick_age, tick_damage_immunity,
     tick_fire, tick_item_despawn, tick_item_pickup_delay, tick_physics, tick_projectile_lifetime,
@@ -116,9 +120,9 @@ use crate::server::broadcast::{
 use crate::storage::{PlayerData, StoredItemStack};
 use crate::world::ChunkManager;
 use crate::world::ecs::{
-    AwaitingSpawnStatus, BlockBroadcastEvent, ChunkLoadConfig, ChunkLoader, ChunkPosition,
-    ChunkTickingState, ColumnLoads, LastPublisherState, PlayerDespawnedEvent, PlayerSpawnedEvent,
-    StreamStats, on_block_changed, register_chunk_systems,
+    AwaitingSpawnStatus, BlockBroadcastEvent, ChunkLoadConfig, ChunkLoader, ChunkTickingState,
+    ColumnLoads, LastPublisherState, PlayerDespawnedEvent, PlayerSpawnedEvent, StreamStats,
+    on_block_changed, register_chunk_systems,
 };
 
 // Re-export public types
@@ -142,6 +146,15 @@ pub struct GameServer {
 pub struct SaveCounts {
     pub saved: usize,
     pub failed: usize,
+}
+
+/// The loaded chunks a bulk save has to write.
+struct ChunksToSave {
+    /// The ones it did not come to yet.
+    unsaved: Vec<(ActorRef, Unsaved)>,
+    /// The ones it copied; nothing changes them meanwhile, so once is enough.
+    copied: HashSet<ActorRef>,
+    counts: SaveCounts,
 }
 
 /// What [`GameServer::save_and_close_storage`] did.
@@ -1214,15 +1227,17 @@ impl GameServer {
         Some(result)
     }
 
+    /// Saves every player, in whatever dimension.
     pub async fn save_all_players(&mut self) -> SaveCounts {
-        let records = {
-            let world = self.ecs.world_mut();
+        let mut records = Vec::new();
+        self.in_each_dimension(|world| {
             let mut query = world.query_filtered::<Entity, With<PlayerUuid>>();
-            query
-                .iter(world)
-                .filter_map(|entity| player_record(world, entity))
-                .collect::<Vec<_>>()
-        };
+            records.extend(
+                query
+                    .iter(world)
+                    .filter_map(|entity| player_record(world, entity)),
+            );
+        });
         let mut counts = SaveCounts::default();
         for (uuid, data) in records {
             match self.save_player_record(uuid, &data).await {
@@ -1234,69 +1249,159 @@ impl GameServer {
         counts
     }
 
+    /// Writes every loaded chunk with something to write, in the order of
+    /// [`Self::save_and_close_storage`].
     pub async fn save_all_chunks(&mut self) -> SaveCounts {
-        // Unloaded columns still being written finish first; one whose write
-        // failed comes back as a loaded chunk and is saved again below.
-        if let Some(mut loads) = self.ecs.world_mut().remove_resource::<ColumnLoads>() {
-            loads.finish_saves().await;
-            let held = loads.take_held();
-            self.ecs.world_mut().insert_resource(loads);
-            crate::world::ecs::restore_held_columns(self.ecs.world_mut(), held);
+        let mut chunks = self.chunks_to_save().await;
+        for why in [Unsaved::Edited, Unsaved::Actors, Unsaved::Untouched] {
+            self.save_chunks(&mut chunks, why).await;
         }
-        let Some((provider, dimension)) =
-            self.ecs
-                .world()
-                .get_resource::<ChunkManager>()
-                .and_then(|manager| {
-                    manager
-                        .provider()
-                        .map(|provider| (provider, manager.dimension()))
-                })
-        else {
-            return SaveCounts::default();
-        };
+        chunks.counts
+    }
 
-        // Every chunk with something to write: dirty terrain, mobs standing in
-        // it, or actors stored with it earlier.
-        let snapshots = {
-            let world = self.ecs.world_mut();
-            let mut query = world.query_filtered::<Entity, With<ChunkPosition>>();
-            let chunks: Vec<Entity> = query.iter(world).collect();
-            crate::entity::mob::persistence::snapshot_chunks(world, &chunks, false)
-        };
+    /// Runs `f` in each dimension there is a world for by now.
+    fn in_each_dimension(&mut self, mut f: impl FnMut(&mut World)) {
+        let world = self.ecs.world_mut();
+        for dimension in dimension::opened(world) {
+            dimension::within(world, dimension, &mut f);
+        }
+    }
 
-        let mut counts = SaveCounts::default();
-        for snapshot in snapshots {
-            let Some(column) = &snapshot.column else {
+    /// Every loaded chunk with something to write, in every dimension: changed
+    /// terrain, mobs standing in it, or actors stored with it earlier.
+    async fn chunks_to_save(&mut self) -> ChunksToSave {
+        let mut unsaved = Vec::new();
+        for dimension in dimension::opened(self.ecs.world()) {
+            // `within` cannot wait for a write. Nothing else runs meanwhile.
+            let Some(back) = dimension::enter(self.ecs.world_mut(), dimension) else {
                 continue;
             };
-            match provider.save_column(snapshot.pos, dimension, column).await {
-                Ok(()) => {
-                    counts.saved += 1;
-                    crate::entity::mob::persistence::mark_saved(self.ecs.world_mut(), &snapshot);
+            // Unloaded columns still being written finish first; one whose
+            // write failed comes back as a loaded chunk and is among these.
+            if let Some(mut loads) = self.ecs.world_mut().remove_resource::<ColumnLoads>() {
+                loads.finish_saves().await;
+                let held = loads.take_held();
+                self.ecs.world_mut().insert_resource(loads);
+                crate::world::ecs::restore_held_columns(self.ecs.world_mut(), held);
+            }
+            let chunks = unsaved_chunks(self.ecs.world_mut()).into_iter();
+            unsaved.extend(chunks.map(|(chunk, why)| (ActorRef::new(dimension, chunk), why)));
+            dimension::enter(self.ecs.world_mut(), back);
+        }
+        ChunksToSave {
+            unsaved,
+            copied: HashSet::new(),
+            counts: SaveCounts::default(),
+        }
+    }
+
+    /// Writes the chunks that are unsaved for the reason `why`, one after the
+    /// other. A chunk that a mob listed by one of them walked into goes before
+    /// the chunk it left, whatever its own reason: the other way round, a kill
+    /// between the two writes would lose the mob.
+    async fn save_chunks(&mut self, chunks: &mut ChunksToSave, why: Unsaved) {
+        let (now, later): (Vec<_>, Vec<_>) = std::mem::take(&mut chunks.unsaved)
+            .into_iter()
+            .partition(|&(_, reason)| reason == why);
+        chunks.unsaved = later;
+        for dimension in dimension::opened(self.ecs.world()) {
+            let here: Vec<Entity> = now
+                .iter()
+                .filter(|(chunk, _)| chunk.dimension() == dimension)
+                .map(|(chunk, _)| chunk.entity())
+                .collect();
+            if here.is_empty() {
+                continue;
+            }
+            // As in `chunks_to_save`.
+            let Some(back) = dimension::enter(self.ecs.world_mut(), dimension) else {
+                continue;
+            };
+            self.save_chunks_here(chunks, here).await;
+            dimension::enter(self.ecs.world_mut(), back);
+        }
+    }
+
+    /// [`Self::save_chunks`] for `now`, chunks of the current dimension.
+    async fn save_chunks_here(&mut self, chunks: &mut ChunksToSave, now: Vec<Entity>) {
+        let world = self.ecs.world_mut();
+        let here = Dimension::of(world);
+        let manager = world.get_resource::<ChunkManager>();
+        let Some((provider, dimension)) =
+            manager.and_then(|manager| Some((manager.provider()?, manager.dimension())))
+        else {
+            return;
+        };
+        for chunk in now {
+            let mut snapshots = Vec::new();
+            let mut next = vec![chunk];
+            loop {
+                next.retain(|&chunk| chunks.copied.insert(ActorRef::new(here, chunk)));
+                if next.is_empty() {
+                    break;
                 }
-                Err(e) => {
-                    counts.failed += 1;
-                    warn!(chunk = ?snapshot.pos, error = %e, "Failed to save chunk");
+                let copies = snapshot_chunks(world, &next, false);
+                next = crate::server::autosave::crossed_into(world, &copies);
+                snapshots.extend(copies);
+            }
+            for snapshot in snapshots.into_iter().rev() {
+                let Some(column) = &snapshot.column else {
+                    continue;
+                };
+                match provider.save_column(snapshot.pos, dimension, column).await {
+                    Ok(()) => {
+                        chunks.counts.saved += 1;
+                        mark_saved(world, &snapshot);
+                    }
+                    Err(e) => {
+                        chunks.counts.failed += 1;
+                        warn!(chunk = ?snapshot.pos, error = %e, "Failed to save chunk");
+                    }
                 }
             }
         }
-
-        counts
     }
 
-    /// Shutdown persistence, in this order: sleepers wake (a bed saved with
-    /// its sleeper in it would be taken for good), then every player, every
-    /// loaded chunk with something to write, then the world provider and the player
-    /// provider are closed so queued writes (BlazeDB's background writer) reach
-    /// disk before the process exits. Failed saves and a failed close are
-    /// logged and counted; see [`StorageShutdown::is_clean`].
+    /// Makes the chunks written so far survive a kill (see
+    /// [`crate::storage::WorldProvider::checkpoint`]).
+    async fn checkpoint_chunks(&self) {
+        let manager = self.ecs.world().get_resource::<ChunkManager>();
+        // A provider that keeps failing fails to close as well, which counts.
+        if let Some(provider) = manager.and_then(ChunkManager::provider)
+            && let Err(error) = provider.checkpoint().await
+        {
+            warn!(%error, "Failed to checkpoint the world storage");
+        }
+    }
+
+    /// Shutdown persistence, each step in every dimension. The process may be
+    /// killed at any point of it (a closed console, a container's stop
+    /// timeout), so what belongs together is written together, and what can
+    /// best be missed is written last:
+    ///
+    /// 1. Sleepers wake: a bed saved with its sleeper in it would be taken for
+    ///    good.
+    /// 2. The chunks that changed, then every player. An item that moved
+    ///    between the two since the last autosave is lost or doubled by a kill
+    ///    in between, so nothing else is written there.
+    /// 3. The level data.
+    /// 4. The other chunks with mobs or stored actors: they are older by the
+    ///    mobs' last steps until then.
+    /// 5. The generated chunks nobody touched, which can be tens of thousands.
+    /// 6. The world provider and the player provider are closed, so queued
+    ///    writes (BlazeDB's background writer) reach disk.
+    ///
+    /// What each kill leaves is in
+    /// docs/decisions/0073-autosave-in-budgeted-passes.md. Failed saves and a
+    /// failed close are logged and counted; see [`StorageShutdown::is_clean`].
     pub async fn save_and_close_storage(&mut self) -> StorageShutdown {
-        crate::entity::player_life::sleep::wake_all(self.ecs.world_mut());
+        self.in_each_dimension(crate::entity::player_life::sleep::wake_all);
+        let mut chunks = self.chunks_to_save().await;
+        self.save_chunks(&mut chunks, Unsaved::Edited).await;
+        self.checkpoint_chunks().await;
         let players = self.save_all_players().await;
-        let chunks = self.save_all_chunks().await;
-        // After the chunks, so every saved mob has its unique id for the
-        // scoreboard; before the world database closes.
+        // The mobs' chunks follow, but their scores are stored now.
+        self.in_each_dimension(assign_unique_ids);
         let mut level_saved = true;
         if let Some(save) = crate::world::level_data::capture(self.ecs.world_mut()) {
             match save.write().await {
@@ -1307,6 +1412,9 @@ impl GameServer {
                 }
             }
         }
+        self.save_chunks(&mut chunks, Unsaved::Actors).await;
+        self.checkpoint_chunks().await;
+        self.save_chunks(&mut chunks, Unsaved::Untouched).await;
         let mut closed = true;
         let world_provider = self
             .ecs
@@ -1333,8 +1441,8 @@ impl GameServer {
         StorageShutdown {
             players_saved: players.saved,
             players_failed: players.failed,
-            chunks_saved: chunks.saved,
-            chunks_failed: chunks.failed,
+            chunks_saved: chunks.counts.saved,
+            chunks_failed: chunks.counts.failed,
             level_saved,
             closed,
         }
@@ -1354,43 +1462,16 @@ impl GameServer {
     }
 
     async fn save_player_record(&self, uuid: uuid::Uuid, data: &PlayerData) -> PlayerSave {
-        let provider = self
-            .ecs
-            .world()
-            .get_resource::<types::PlayerProviderResource>()
-            .map(|r| r.0.clone());
-        let positions = self
-            .ecs
-            .world()
-            .get_resource::<types::PlayerDataStoreResource>()
-            .map(|r| r.0.clone());
-        if provider.is_none() && positions.is_none() {
+        let Some(stores) = types::PlayerStores::of(self.ecs.world()) else {
             return PlayerSave::NoStore;
-        }
-        let mut saved = PlayerSave::Saved;
-        if let Some(provider) = provider
-            && let Err(error) = provider.save(uuid, data).await
-        {
-            warn!(%uuid, %error, "Failed to save player data");
-            saved = PlayerSave::Failed;
-        }
-        if let Some(positions) = positions {
-            let last = crate::config::PlayerLastPosition {
-                dimension: data.dimension,
-                location: crate::config::SpawnLocation {
-                    x: data.position[0] as f32,
-                    y: data.position[1] as f32,
-                    z: data.position[2] as f32,
-                    yaw: data.rotation[0],
-                    pitch: data.rotation[1],
-                },
-            };
-            if let Err(error) = positions.save_last_position(&uuid.to_string(), &last).await {
-                warn!(%uuid, %error, "Failed to save last player position");
-                saved = PlayerSave::Failed;
+        };
+        match stores.save(uuid, data).await {
+            Ok(()) => PlayerSave::Saved,
+            Err(error) => {
+                warn!(%uuid, %error, "Failed to save player data");
+                PlayerSave::Failed
             }
         }
-        saved
     }
 
     /// Gives a spawned player's session the transport's send queue, which
@@ -1869,7 +1950,7 @@ mod tests {
         let chunk = world.spawn(crate::world::ecs::ChunkData::new(column)).id();
         world
             .resource_mut::<ChunkManager>()
-            .insert(ChunkPosition::new(0, 0), chunk);
+            .insert(crate::world::ecs::ChunkPosition::new(0, 0), chunk);
         let (tx, mut rx) = tokio::sync::mpsc::channel(256);
         let player = world
             .spawn((
@@ -1934,9 +2015,15 @@ mod tests {
 
     /// A server over a void world: no generation pool, so no tokio runtime needed.
     /// Storage calls in the order they happened.
-    type CallLog = Arc<std::sync::Mutex<Vec<&'static str>>>;
+    type CallLog = Arc<std::sync::Mutex<Vec<String>>>;
 
     struct RecordingWorld(CallLog);
+
+    impl RecordingWorld {
+        fn log(&self, call: impl Into<String>) {
+            self.0.lock().unwrap().push(call.into());
+        }
+    }
 
     /// Storage that refuses every write but closes cleanly.
     struct RefusingWorld;
@@ -2077,6 +2164,77 @@ mod tests {
         assert_eq!(level_chunks, 0);
     }
 
+    /// Storage whose first read of each column fails, as while its database is
+    /// opened again.
+    #[derive(Default)]
+    struct ShutForAMoment(std::sync::Mutex<HashSet<(i32, i32)>>);
+
+    #[async_trait::async_trait]
+    impl crate::storage::WorldProvider for ShutForAMoment {
+        async fn load_column(
+            &self,
+            pos: crate::world::ChunkPos,
+            _: i32,
+        ) -> crate::storage::StorageResult<Option<crate::storage::ChunkColumn>> {
+            if self.0.lock().unwrap().insert((pos.x, pos.z)) {
+                return Err(crate::storage::StorageError::Database("shut".into()));
+            }
+            Ok(None)
+        }
+        async fn save_column(
+            &self,
+            _: crate::world::ChunkPos,
+            _: i32,
+            _: &crate::storage::ChunkColumn,
+        ) -> crate::storage::StorageResult<()> {
+            Ok(())
+        }
+        async fn flush(&self) -> crate::storage::StorageResult<()> {
+            Ok(())
+        }
+        async fn close(&self) -> crate::storage::StorageResult<()> {
+            Ok(())
+        }
+    }
+
+    /// A player who does not move gets the columns that failed once.
+    #[test]
+    fn columns_that_failed_for_a_moment_reach_a_player_who_stands_still() {
+        let mut server = void_server();
+        server
+            .ecs
+            .world_mut()
+            .resource_mut::<ChunkManager>()
+            .set_provider(Arc::new(ShutForAMoment::default()));
+        let (outbound_tx, mut rx) = tokio::sync::mpsc::channel(1 << 16);
+        let player = server
+            .spawn_player(PlayerSpawnData {
+                session_id: 1,
+                display_name: "Steve".into(),
+                xuid: None,
+                uuid: Some("00000000-0000-0000-0000-000000000001".into()),
+                runtime_id: 1,
+                position: DVec3::new(0.5, 17.0, 0.5),
+                outbound_tx,
+                saved_data: None,
+                chunk_radius: 1,
+            })
+            .unwrap();
+        let view = |server: &GameServer| {
+            let loader = server.ecs.world().get::<ChunkLoader>(player).unwrap();
+            (loader.queue_len(), loader.loaded_count())
+        };
+        let (queued, _) = view(&server);
+        assert!(queued > 0);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        while view(&server) != (0, queued) {
+            assert!(std::time::Instant::now() < deadline, "{:?}", view(&server));
+            server.tick();
+            while rx.try_recv().is_ok() {}
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+    }
+
     struct RefusingPlayers;
 
     #[async_trait::async_trait]
@@ -2145,19 +2303,44 @@ mod tests {
         }
         async fn save_column(
             &self,
-            _: crate::world::ChunkPos,
+            pos: crate::world::ChunkPos,
             _: i32,
-            _: &crate::storage::ChunkColumn,
+            column: &crate::storage::ChunkColumn,
         ) -> crate::storage::StorageResult<()> {
-            self.0.lock().unwrap().push("save chunk");
+            let mobs = column.actors.len();
+            self.log(format!("save chunk {} with {mobs} mobs", pos.x));
             Ok(())
         }
         async fn flush(&self) -> crate::storage::StorageResult<()> {
-            self.0.lock().unwrap().push("flush world");
+            self.log("flush world");
             Ok(())
         }
         async fn close(&self) -> crate::storage::StorageResult<()> {
-            self.0.lock().unwrap().push("close world");
+            self.log("close world");
+            Ok(())
+        }
+    }
+
+    #[async_trait::async_trait]
+    impl crate::storage::level::LevelRecordStore for RecordingWorld {
+        async fn load_level_records(
+            &self,
+        ) -> crate::storage::StorageResult<Vec<crate::storage::level::RawRecord>> {
+            Ok(Vec::new())
+        }
+        async fn save_level_records(
+            &self,
+            puts: Vec<crate::storage::level::RawRecord>,
+            _: Vec<Vec<u8>>,
+        ) -> crate::storage::StorageResult<()> {
+            use crate::storage::level::records::{
+                SCOREBOARD_KEY, StoredIdentity, StoredScoreboard,
+            };
+            let board = puts.iter().find(|(key, _)| key == SCOREBOARD_KEY);
+            let board = StoredScoreboard::decode(&board.expect("a scoreboard").1).unwrap();
+            let mobs = board.entries.iter();
+            let mobs = mobs.filter(|(_, holder)| matches!(holder, StoredIdentity::Entity(_)));
+            self.log(format!("save level with {} mob scores", mobs.count()));
             Ok(())
         }
     }
@@ -2170,31 +2353,78 @@ mod tests {
             Ok(None)
         }
         async fn save(&self, _: uuid::Uuid, _: &PlayerData) -> crate::storage::StorageResult<()> {
-            self.0.lock().unwrap().push("save player");
+            self.0.lock().unwrap().push("save player".into());
             Ok(())
         }
         async fn close(&self) -> crate::storage::StorageResult<()> {
-            self.0.lock().unwrap().push("close players");
+            self.0.lock().unwrap().push("close players".into());
             Ok(())
         }
     }
 
-    /// Shutdown saves players, then chunks, then closes the world store (so a
-    /// queued BlazeDB write reaches disk) and the player store.
+    /// The process can be killed at any point of the final save. Changed chunks
+    /// and players, between which items move, are written one right after the
+    /// other, a mob's new chunk before the one it left, and what no player
+    /// misses comes last. Closing the world store drains BlazeDB's writes.
     #[tokio::test]
-    async fn shutdown_saves_players_then_chunks_then_closes_storage() {
-        use crate::world::ecs::ChunkManagerWorldExt;
+    async fn the_final_save_writes_what_a_kill_must_not_tear_apart_first() {
+        use crate::entity::mob::{SpawnCause, spawn_mob};
+        use crate::world::ecs::{ChunkManagerWorldExt, ChunkStateFlags};
+        use crate::world::level_data;
+
+        const UNTOUCHED: [i32; 2] = [0, 5];
+        const ANIMALS: i32 = 1;
+        const EDITED: i32 = 2;
+        const WALKED_INTO: i32 = 3;
         let log = CallLog::default();
+        let directory = tempfile::tempdir().unwrap();
+        let storage = Arc::new(RecordingWorld(log.clone()));
         let mut server = void_server();
+        level_data::open(
+            crate::storage::level::LevelFiles::new(directory.path()),
+            storage.clone(),
+            &level_data::new_world(&ServerConfig::default()),
+        )
+        .await
+        .unwrap()
+        .apply(server.ecs.world_mut())
+        .unwrap();
         let world = server.ecs.world_mut();
-        world
-            .resource_mut::<ChunkManager>()
-            .set_provider(Arc::new(RecordingWorld(log.clone())));
+        world.resource_mut::<ChunkManager>().set_provider(storage);
         world.insert_resource(types::PlayerProviderResource(Arc::new(RecordingPlayers(
             log.clone(),
         ))));
-        // A generated chunk is dirty, so it has something to save.
-        world.get_or_create_chunk(0, 0).unwrap();
+        let cow = |world: &mut World, x: i32| {
+            let feet = DVec3::new(f64::from(x * 16) + 8.5, 16.0, 8.5);
+            spawn_mob(world, "minecraft:cow", feet, 0.0, SpawnCause::Spawned).unwrap()
+        };
+        for x in [EDITED, WALKED_INTO] {
+            world.get_or_create_chunk(x, 0).unwrap();
+        }
+        let walker = cow(world, EDITED);
+        server.save_all_chunks().await;
+        log.lock().unwrap().clear();
+
+        let world = server.ecs.world_mut();
+        for x in UNTOUCHED {
+            world.get_or_create_chunk(x, 0).unwrap();
+        }
+        world.get_or_create_chunk(ANIMALS, 0).unwrap();
+        cow(world, ANIMALS);
+        world.get_mut::<Position>(walker).unwrap().0.x += 16.0;
+        let edited = world.get_or_create_chunk(EDITED, 0).unwrap();
+        world
+            .get_mut::<ChunkStateFlags>(edited)
+            .unwrap()
+            .mark_dirty();
+        for line in [
+            "scoreboard objectives add steps dummy",
+            "scoreboard players set @e[type=cow] steps 1",
+        ] {
+            let answer =
+                crate::command::execute(world, crate::command::CommandSource::server(), line);
+            assert!(answer.is_success(), "{line}");
+        }
         let (outbound_tx, _rx) = tokio::sync::mpsc::channel(256);
         server
             .spawn_player(PlayerSpawnData {
@@ -2216,15 +2446,30 @@ mod tests {
             StorageShutdown {
                 players_saved: 1,
                 players_failed: 0,
-                chunks_saved: 1,
+                chunks_saved: 5,
                 chunks_failed: 0,
                 level_saved: true,
                 closed: true,
             }
         );
+        let mut calls = log.lock().unwrap().clone();
+        // The two untouched chunks are equal: which goes first means nothing.
+        calls[7..9].sort();
         assert_eq!(
-            *log.lock().unwrap(),
-            ["save player", "save chunk", "close world", "close players"]
+            calls,
+            [
+                "save chunk 3 with 1 mobs",
+                "save chunk 2 with 0 mobs",
+                "flush world",
+                "save player",
+                "save level with 2 mob scores",
+                "save chunk 1 with 1 mobs",
+                "flush world",
+                "save chunk 0 with 0 mobs",
+                "save chunk 5 with 0 mobs",
+                "close world",
+                "close players",
+            ]
         );
     }
 

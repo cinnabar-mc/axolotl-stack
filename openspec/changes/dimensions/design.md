@@ -151,9 +151,9 @@ trait can replace the test in a small PR of its own.
 | Registries, fixed after the start | `ActorDefinitionRegistry`, `ActorPropertyRegistry`, `MobRegistry`, `EntityRegistryResource`, `ItemRegistryResource`, `BlockRegistryResource`, `RecipeRegistryResource`, `CraftingCatalogResource`, `CraftingExecutorResource`, `RecipeUnlocks`, `PathBlockTable`, `MotionTable`, `LiquidStates`, `CircuitTable`, `NaturalSpawnRules`, `PlayerRules`, `SleepIds`, `ExhaustionValues`, `BookItems`, `StationRules`, `ActorPickItems`, `ServerConfigResource`, `ServerWorldTemplate`, `CommandRegistry` |
 | Files and storage | `PlayerProviderResource`, `PlayerDataStoreResource`, `LevelStorage`, `WorldFiles`, `ServerFiles`, `ServerIdentity`, `StreamStats`, `Autosave` (#145) |
 | The world's state | `TickCounter`, `WorldTime`, `ClockSync`, `Weather`, `WeatherLevels`, `WeatherRandom`, `Difficulty`, `GameRules`, `StartGameWorldState`, `Scoreboard`, `MobEvents`, `TickingAreas`, `Structures`, `LevelSpawn`, `WorldSpawn`, `FunctionRegistry`, `FunctionSchedule`, `RunningFunction`, `PortalRecords`, `DragonFight` |
-| Players and administration | `OnlinePlayers`, `OnlineRoster`, `OperatorList`, `Allowlist`, `ServerSettings`, `PlayerLimit`, `SaveState`, `StopRequested`, `ConsoleCommands`, `ConsoleNotes`, `SkinChecks`, `SkinDeliveries`, `TimerManager`, `ItemEntityIdCounter`, `LoadedActorIds` |
+| Players and administration | `OnlinePlayers`, `OnlineRoster`, `OperatorList`, `Allowlist`, `ServerSettings`, `PlayerLimit`, `SaveState`, `StopRequested`, `ConsoleCommands`, `ConsoleNotes`, `SkinChecks`, `SkinDeliveries`, `TimerManager`, `ItemEntityIdCounter`, `ActorIds`, `Autosave`, `UnloadWritesPaused` |
 
-`ItemEntityIdCounter` and `LoadedActorIds` are on the list so that runtime and unique ids stay unique across
+`ItemEntityIdCounter` and `ActorIds` are on the list so that runtime and unique ids stay unique across
 dimensions. Players' runtime ids come from the session, so they survive a change of world.
 
 Everything else is per dimension: chunks, loads, light, block timers, liquids, redstone, fire, containers, grids,

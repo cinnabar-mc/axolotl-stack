@@ -23,6 +23,7 @@ use glam::{DVec3, IVec3};
 
 use super::blocks::{break_particles, write_block};
 use super::types::BlockRegistryResource;
+use crate::entity::mob::persistence::mark_exchanged;
 use crate::entity::mob::{ActorReference, SpawnCause, spawn_mob_as};
 use crate::entity::systems::BlockSource;
 use crate::registry::BlockRegistry;
@@ -156,9 +157,12 @@ pub(super) fn block_placed(world: &mut World, pos: IVec3) {
         }
     };
     // The golem comes first: if it cannot, its blocks stay.
-    if let Err(error) = spawn_mob_as(world, &reference, feet, 0.0, SpawnCause::Spawned) {
-        tracing::warn!(%error, actor = built.actor, "a built golem could not spawn");
-        return;
+    match spawn_mob_as(world, &reference, feet, 0.0, SpawnCause::Spawned) {
+        Ok(golem) => mark_exchanged(world, golem),
+        Err(error) => {
+            tracing::warn!(%error, actor = built.actor, "a built golem could not spawn");
+            return;
+        }
     }
     for &block in &built.blocks {
         if let Some(state) = world.block_at(block) {
