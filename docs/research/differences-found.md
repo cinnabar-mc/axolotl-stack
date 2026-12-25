@@ -32,4 +32,4 @@ reads the fixture and passes. "Ours" is the code on `join/wave-3` or the pull re
 | small dripleaf | only on clay and moss, or in water on dirt and the like | on anything | `block_surroundings.json` (being measured) |
 | wall torch on the side of a grass block (`support_holders.json`, `torch/east`) | placed | refused: a slip in our table, also for light blue terracotta, light gray wool and concrete (measured again soon) | `block_surroundings.json` (being measured) |
 | cocoa on a stripped jungle log | placed | refused | `block_surroundings.json` (being measured) |
-| a click with a block on a cauldron, standing or sneaking | nothing, whatever the block | to be compared by the test | `block_surroundings.json` (being measured) |
+| a click with a block on a cauldron, standing (sneaking is being measured) | nothing, whatever the block | to be compared by the test | `block_surroundings.json` (being measured) |
