@@ -2375,6 +2375,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - the map recipes of the cartography table (UUIDs and what each makes: public reference): an empty map copies, paper zooms out, a glass pane locks, a compass marks players: `crafting.stonecutter_loom_cartography`
 - the map requests BDS refused in the capture (an empty map as the input) are refused too; what a real client sends for a filled map is not captured: `crafting.stonecutter_loom_cartography`
 - the map_<id> record follows minecraft.wiki; an item whose id has no map stays blank: `player.maps`
+- the moves of pistons that end come before all block actors of their chunk, not in the random order: `world.chunk_ticking`
 - the night skip ends the weather also with doWeatherCycle on: `player.sleeping`
 - the odds of a neighbour burning (its burn odds in 300 sideways, 250 up and down), of leaving fire, and of spreading are the wiki's formulas over BDS's measured odds: `world.fire`
 - the omen sounds were recorded once; a player that rejoins with Raid Omen hears its sound again: `interface.sounds_particles`
@@ -2411,6 +2412,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - what a player sets off from afar (a projectile, a potion, its death by Weaving, lightning it calls) changes a block where it could place or break there itself, in survival or creative; a player that has left the server changes nothing, what a mob shot follows mobGriefing also when the mob is gone: `player.abilities_permissions`
 - what keeps a player from player-idle-timeout: turning, its own movement keys, jumping, sneaking; the message of that kick: `platform.server_config`
 - what shapes, glowstone dust, diamonds, more gunpowder and fade dyes do to fireworks follows minecraft.wiki; a star of several dyes takes the mean of their colours and the data value of the first: `crafting.crafting_grid`
+- what the circuit decided about a block that another took the place of before the next tick is dropped: `world.chunk_ticking`
 - what water unlocks comes after what an item unlocks in the same tick: `crafting.recipe_book`
 - where villages overlap a claimed bed counts for its owner's, a free one for the village with the nearer middle: `mobs.villages`
 - whether BDS stops a client that goes on sending more than 20 inputs a second is not measured: unastar plays 20 a second, and up to 100 at once after a silence: `player.movement`
