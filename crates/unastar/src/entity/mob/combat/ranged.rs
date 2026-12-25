@@ -12,10 +12,9 @@
 //! projectile's `offset`. It aims at the centre of the target's box
 //! along the drag-free parabola of its power and gravity, measured from
 //! the shooter's horizontal position ([`aim_direction`]); each axis of that
-//! unit direction gets a gaussian times
-//! [`RANGED_SPREAD_SCALE`] × the projectile's uncertainty (`uncertainty_base
-//! - difficulty × uncertainty_multiplier`), and the sum times the power is
-//! its velocity. The projectile carries the shooter as its owner and the
+//! unit direction gets a gaussian times [`RANGED_SPREAD_SCALE`] × the
+//! projectile's uncertainty (`uncertainty_base` less `uncertainty_multiplier`
+//! per difficulty level), and the sum times the power is its velocity. The projectile carries the shooter as its owner and the
 //! shooter's `aux_val` (a tipped arrow's potion) as `CUSTOM_DISPLAY`. The
 //! shot sounds the unnamed [`RANGED_SHOT_SOUND`] and then the shooter's own
 //! `sound`, both at the centre of the shooter's box; a shooter that names
