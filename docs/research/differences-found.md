@@ -26,3 +26,8 @@ reads the fixture and passes. "Ours" is the code on `join/wave-3` or the pull re
 | a warden's grudges (`mob/life/suspicion.rs`) | each entry of `Nuisances` has a byte `Priority` beside `ActorId` and `Anger`, and mobs are listed too | no `Priority`, only players | `mobs/records.json` |
 | rabbits (`mob/life/wild_records.rs`, `CarrotsEaten`, `MoreCarrotTicks`) | a rabbit's record says nothing of its appetite | both tags are written | `mobs/records.json` |
 | mobs of every kind, saved (`mob/persistence/save.rs`) | the record says `IsBaby`, `Variant`, `Chested`, `Saddled`, `IsAngry`, `TargetID`, `boundX` and some thirty more, whatever their value | only what our load needs; BDS reads the groups from `definitions` too | `mobs/records.json` (`common`) |
+| camels and foxes (`minecraft:breedable`) | two that were fed eat, and have no young within six seconds (8 of 8 trials each); why is not known | a young one after three | `mobs/touches.json` (`pairs`) |
+| pandas without bamboo about (`mob/interaction`) | eat again and again, each bite takes one | the second is refused | `mobs/hands.json` (`fed`) |
+| a mob named by `/summon`, an NPC (`mob/persistence/save.rs`) | `CustomNameVisible` is 1 | 0 | `mobs/records.json` |
+| an NPC's health (`definition/components.rs`) | 20 of a boundless most | the boundless number | `mobs/records.json` |
+| a small sulfur cube | is saved as a baby (`IsBaby`), without the component | no baby | `mobs/records.json` |

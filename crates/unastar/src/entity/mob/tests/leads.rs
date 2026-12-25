@@ -1123,7 +1123,8 @@ fn a_cow_summoned_with_a_name_does_not_despawn_far_from_every_player() {
     assert_eq!(cows(&mut h).len(), 2);
     h.world().get_mut::<Position>(player).unwrap().0.x += 200.0;
     h.tick();
-    assert_eq!(cows(&mut h), [Some(CustomName("Daisy".into()))]);
+    // Named or not: `/summon` makes mobs that stay (BDS 1.26.51).
+    assert_eq!(cows(&mut h).len(), 2);
 }
 
 /// The spawnable mobs with `minecraft:nameable`; each parity row

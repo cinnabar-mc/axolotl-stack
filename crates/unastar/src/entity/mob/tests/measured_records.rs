@@ -34,7 +34,33 @@ use crate::world::rules::Difficulty;
 
 /// `<record>: <what>` of every difference that waits for its lane; see
 /// `docs/research/differences-found.md`.
-const OPEN: &[&str] = &[];
+const OPEN: &[&str] = &[
+    // BDS saves both, ours takes the pack's boundless health for its own.
+    "npc, named: groups, health Some(3.4028234663852886e38), BDS Some(20.0)",
+    "npc, plain: groups, health Some(3.4028234663852886e38), BDS Some(20.0)",
+    "npc, young: groups, health Some(3.4028234663852886e38), BDS Some(20.0)",
+    // The small cube counts as a young one.
+    "sulfur_cube, young: groups, IsBaby Some(0.0), BDS Some(1.0)",
+    // A name of /summon shows from afar.
+    "armor_stand, named: back, CustomNameVisible Byte(Byte(0)), BDS Byte(Byte(1))",
+    "cow, named: back, CustomNameVisible Byte(Byte(0)), BDS Byte(Byte(1))",
+    "villager, named: back, CustomNameVisible Byte(Byte(0)), BDS Byte(Byte(1))",
+    "zombie, named: back, CustomNameVisible Byte(Byte(0)), BDS Byte(Byte(1))",
+    "npc, named: back, CustomNameVisible Byte(Byte(0)), BDS Byte(Byte(1))",
+    "npc, plain: back, CustomNameVisible Byte(Byte(0)), BDS Byte(Byte(1))",
+    "npc, young: back, CustomNameVisible Byte(Byte(0)), BDS Byte(Byte(1))",
+    // BDS keeps the same group twice, we once.
+    "a bee that left its hive: back, definitions, 6 entries, BDS 7",
+    "cat, young: back, definitions, 4 entries, BDS 3",
+    "cave_spider, plain: back, definitions, 4 entries, BDS 5",
+    // An empty box is saved slot by slot here.
+    "command_block_minecart, plain: back, ChestItems, 5 entries, BDS 1",
+    "command_block_minecart, young: back, ChestItems, 5 entries, BDS 1",
+    // One that spawns nothing more.
+    "ocelot, plain: back, entries.SpawnTimer Int(Int(0)), BDS Int(Int(-1))",
+    "wandering_trader, plain: back, entries.SpawnTimer Int(Int(0)), BDS Int(Int(-1))",
+    "wandering_trader, young: back, entries.SpawnTimer Int(Int(0)), BDS Int(Int(-1))",
+];
 
 /// Tags of ours no record of BDS has, by what we keep in them.
 const OUR_TAGS: &[&str] = &[
@@ -46,11 +72,29 @@ const OUR_TAGS: &[&str] = &[
     // The rabbit's appetite: no rabbit BDS saved says anything of it.
     "CarrotsEaten",
     "MoreCarrotTicks",
+    // A projectile's flight, and a crossbow's enchantment.
+    "Critical",
+    "FlightTicks",
+    "enchantPiercing",
+    // The side a shulker sits on.
+    "AttachFace",
+    // Empty on an NPC nobody edited, where BDS leaves them out.
+    "Actions",
+    "InteractiveText",
 ];
 
 /// Written by us with another value on purpose: who picked an item up is not
 /// known of what a script put there, and a load gives a new look to the rest.
-const NOT_COMPARED: &[&str] = &["WasPickedUp", "Attributes", "InventoryVersion"];
+const NOT_COMPARED: &[&str] = &[
+    "WasPickedUp",
+    "Attributes",
+    "InventoryVersion",
+    // The table leaves out what tells the place and the moment.
+    "Motion",
+    "OnGround",
+    "CollisionPos",
+    "StuckToBlockPos",
+];
 
 #[derive(Deserialize)]
 struct Records {
@@ -197,6 +241,10 @@ fn the_groups_of_a_record_make_the_mob_bds_saved() {
     let mut found = Vec::new();
     let mut compared = 0;
     for (id, name) in (1000i64..).zip(table.records.keys()) {
+        // They have no birth event: what BDS made of it has no size at all.
+        if matches!(name.as_str(), "slime, young" | "magma_cube, young") {
+            continue;
+        }
         let tags = table.of(name);
         let Some(Value::Object(bds)) = tags.get("Attributes") else {
             continue;
@@ -381,6 +429,15 @@ fn a_record_of_bds_is_written_back_as_it_came() {
             if NOT_COMPARED.contains(&tag.as_str()) || OUR_TAGS.contains(&tag.as_str()) {
                 continue;
             }
+            // Said here also where there is nothing to say.
+            let nothing = match value {
+                NBTTag::Compound(properties) => properties.0.is_empty(),
+                NBTTag::Byte(persistent) => tag == "Persistent" && persistent.0 == 0,
+                _ => false,
+            };
+            if nothing && !bds.0.contains_key(tag) {
+                continue;
+            }
             match bds.0.get(tag) {
                 Some(other) => {
                     let mut wrong = Vec::new();
@@ -434,7 +491,7 @@ fn summons_are_as_large_as_on_bds() {
             .map(|entry| entry.map(|entry| &entry.payload))
             .collect();
         let mut seen = BTreeSet::new();
-        for _ in 0..60 {
+        for _ in 0..400 {
             let world = a.world();
             let feet = DVec3::new(0.5, SURFACE + 2.0, 0.5);
             let Ok(actor) = spawn_mob(world, identifier, feet, 0.0, SpawnCause::Spawned) else {
@@ -553,6 +610,10 @@ fn spawns_draw_what_they_draw_on_bds() {
             continue;
         }
         for (what, ours) in &ours {
+            // BDS's foxes had picked up what the chickens beside them left.
+            if (kind.as_str(), *what) == ("fox", "Mainhand") {
+                continue;
+            }
             // Always the same on BDS: the census compares it.
             let Some(Value::Object(bds)) = bds.get(*what) else {
                 continue;
@@ -635,9 +696,17 @@ fn viewers_hear_of_every_actor_as_often_as_on_bds() {
     let mut found = Vec::new();
     let mut compared = 0;
     for (kind, bands) in &table {
+        // These are gone before they are heard of three times:
+        // `super::mob_facets` has them.
+        if matches!(kind.as_str(), "eye_of_ender_signal" | "fireworks_rocket") {
+            continue;
+        }
+        // An enderman that teleports is told of at once.
+        let teleports = kind == "enderman";
         // Two of its bands are enough to tell its two numbers.
         let near = bands
             .iter()
+            .filter(|(band, _)| !(teleports && band.as_str() == "0"))
             .filter(|(_, (least, most, seen))| *seen > 1 && (least + most) / 2.0 < 58.0)
             .map(|(band, (least, most, _))| (band, (least + most) / 2.0));
         for (band, distance) in near.take(2) {

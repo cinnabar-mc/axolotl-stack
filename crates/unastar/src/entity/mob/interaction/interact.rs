@@ -162,9 +162,15 @@ pub(crate) fn within_reach(world: &World, player: Entity, target: Entity) -> boo
     ) else {
         return false;
     };
+    // A minecart's and a boat's place is above its feet, as viewers are told it.
+    let place = feet
+        + DVec3::Y
+            * world
+                .get::<PhysicsBody>(target)
+                .map_or(0.0, |body| body.network_y_offset);
     let reach = reach(world, player);
     !world.get::<Health>(player).is_some_and(Health::is_dead)
-        && eye.distance_squared(feet) <= reach * reach
+        && eye.distance_squared(place) <= reach * reach
 }
 
 /// How far `player`'s eye may be from the place of what it clicks or hits:
