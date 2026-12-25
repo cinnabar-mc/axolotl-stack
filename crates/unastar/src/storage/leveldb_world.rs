@@ -211,7 +211,7 @@ impl WorldProvider for LevelDBWorldProvider {
             .map(|&id| keys::entity_data_key(id))
             .collect();
         let mut block_entities = Vec::new();
-        for entity in col.chunk.block_entities() {
+        for entity in col.chunk.stored_block_entities() {
             let [x, _, z] = entity.position();
             if x.div_euclid(16) != pos.x || z.div_euclid(16) != pos.z {
                 return Err(StorageError::Serialization(format!(
@@ -231,13 +231,8 @@ impl WorldProvider for LevelDBWorldProvider {
         // a section cleared since is deleted).
         let subchunk_entries: Vec<(Vec<u8>, Option<Vec<u8>>)> = col
             .chunk
-            .section_y_indices()
-            .map(|y_index| {
-                (
-                    keys::subchunk_key(pos, dim, y_index),
-                    col.chunk.encode_subchunk_disk(i32::from(y_index)),
-                )
-            })
+            .stored_sections()
+            .map(|(y_index, record)| (keys::subchunk_key(pos, dim, y_index), record))
             .collect();
 
         task::spawn_blocking(move || {
@@ -456,6 +451,50 @@ mod tests {
         );
         drop(provider);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A world that ran the Nether alone has blocks and chests below y 0. Cut to
+    /// the Nether's heights they are out of the game, and still there after the
+    /// column was saved again, twice, by either provider.
+    #[tokio::test]
+    async fn what_is_cut_from_a_column_is_saved_again() {
+        use crate::storage::BlazeDBProvider;
+        use crate::world::chunk::blocks;
+        let folder = tempfile::tempdir().unwrap();
+        let providers: [Arc<dyn WorldProvider>; 2] = [
+            Arc::new(LevelDBWorldProvider::open(folder.path().join("level")).unwrap()),
+            BlazeDBProvider::open(folder.path().join("blaze"), None).unwrap(),
+        ];
+        let pos = ChunkPos::new(-2, 5);
+        let chest = |y| BlockEntity::generated([-31, y, 82], "Chest", &[], None, None);
+        let nether = 0..128;
+        for provider in providers {
+            let mut chunk = Chunk::new(pos.x, pos.z);
+            for y in [-10, 4, 200] {
+                chunk.set_block(3, y, 4, *blocks::STONE).unwrap();
+                assert!(chunk.set_block_entity(chest(i32::from(y))));
+            }
+            let mut column = ChunkColumn::new(chunk);
+            for _ in 0..2 {
+                provider.save_column(pos, 1, &column).await.unwrap();
+                column = provider.load_column(pos, 1).await.unwrap().unwrap();
+                assert!(column.chunk.confine_stored(&nether));
+                assert_eq!(column.chunk.get_block(3, 4, 4), *blocks::STONE);
+                assert_eq!(column.chunk.get_block(3, -10, 4), *blocks::AIR);
+                assert_eq!(column.chunk.block_entities().len(), 1);
+            }
+            provider.save_column(pos, 1, &column).await.unwrap();
+            let whole = provider.load_column(pos, 1).await.unwrap().unwrap().chunk;
+            for y in [-10, 4, 200] {
+                assert_eq!(whole.get_block(3, y, 4), *blocks::STONE, "y {y}");
+                let at = [-31, i32::from(y), 82];
+                let there = whole
+                    .block_entities()
+                    .iter()
+                    .any(|one| one.position() == at);
+                assert!(there, "the chest at y {y}");
+            }
+        }
     }
 
     /// A column unastar saved before it wrote BDS's form (palette entries as
