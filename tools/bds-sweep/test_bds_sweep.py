@@ -1426,6 +1426,14 @@ class GameplayQuestions(unittest.TestCase):
             self.assertTrue(items)
             self.assertEqual(len(items), len({item['key'] for item in items}))
 
+    def test_causes_by_name_leave_a_helmet_alone_and_off(self):
+        items = {item['key']: item for item in armor.cause_items('swap,anvil')}
+        self.assertEqual(set(items['anvil|helmet']['worn']), {'head'})
+        self.assertEqual(set(items['anvil|no_helmet']['worn']), {'chest', 'legs', 'feet'})
+        self.assertEqual({item['cause'] for item in items.values()}, {'anvil'})
+        with self.assertRaises(SystemExit):
+            armor.cause_items('anvill')
+
     def test_the_light_tunnels_end_where_the_next_cell_begins(self):
         spacing = sweep.ARENAS['cells'][0]['spacing']
         for item in light.light_crops():

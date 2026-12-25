@@ -233,3 +233,48 @@ its spot every five ticks.
   All eight together: chi-square 7.4. Ours takes sky light by day alone for the high chance and rolls the low
   one everywhere else (chi-square 210): it teleports too rarely on a torch-lit surface at night and too often
   in lit rooms. Only light 15 and light 0 were tried, so the brightness where it changes is not measured.
+
+## What armour and the Protection enchantments reduce
+
+Data: `crates/unastar-data/data/measured/armor_causes.json`. `/damage <player> 40 <cause>` twice for all 36 causes of
+the command and seven sets; four diamond pieces take a hit of 40 to 24. Armour goes first, the enchantment
+takes its share of what is left.
+
+| Causes | Four diamond pieces | Ours |
+|---|---|---|
+| `block_explosion`, `campfire`, `contact`, `entity_attack`, `entity_explosion`, `fire`, `fireworks`, `lava`, `lightning`, `mace_smash`, `magma`, `piston`, `projectile`, `ram_attack`, `soul_campfire`, `thorns` | 24 | same |
+| `charging`, `none`, `temperature` | 24 | 40 |
+| `anvil`, `falling_block`, `stalactite` | 15 | 24, 24, 40 |
+| `drowning`, `fall`, `fire_tick`, `fly_into_wall`, `freezing`, `magic`, `override`, `stalagmite`, `wither` | 40 | same |
+| `self_destruct`, `sonic_boom`, `starve`, `void` | 40 | same |
+
+- **A helmet first takes a quarter of what falls on the head.** For `anvil`, `falling_block` and `stalactite` a diamond
+  helmet alone leaves 29.28 of 40 (30 after the quarter, then its armour value) where it leaves 39.04 of an
+  `entity_attack`; the other three pieces without it leave 31.086 of both. Only a diamond helmet was tried.
+- **Protection works against every cause but the last row's**, also where armour does nothing: level IV on four pieces
+  leaves 36 % (14.4 of 40). Ours applies it to `entity_attack` only.
+- **The special ones go up to 80 %.** Level IV on four pieces leaves a fifth: Fire Protection of `fire`, `fire_tick`,
+  `lava` and `magma` (not of `campfire` and `soul_campfire`), Blast Protection of `block_explosion` and
+  `entity_explosion`, Projectile Protection of `projectile` only. Feather Falling IV on the boots leaves 52 % of `fall`
+  and `stalagmite`. Ours has Feather Falling in its own falls only, and none of the others.
+- `suffocation` is refused for a player too, as already known for mobs.
+
+A trap for later sweeps, in our plugin and not in BDS: setting a worn slot from an enchanted piece straight to a
+plain one of its kind changes nothing, the slot still holds the enchanted one when read back. The job empties the
+slots first; its first runs did not, and are not in the table.
+
+## Sounds of armour put on, and /gamemode
+
+Data: `crates/unastar/src/command/exec/testdata/bds-equip-sounds.json`, one `/replaceitem` for each item on the player, a cow
+and a zombie, which agree.
+
+- Leather, chain, copper, iron, gold, diamond and netherite sound by their material, the elytra and the shield as
+  known. The turtle helmet plays `armor.equip_leather`, a carved pumpkin and a skeleton skull `armor.equip_generic`:
+  ours is silent for these three. A totem in the off hand and a sword in the main hand make none.
+- On a mob the helmet sounds at its eye height (0.85 of its height), a cow's 0.765 ahead of it, a zombie's right
+  above its feet; chest, legs and off hand at half its height, boots at its feet. Ours is the same but for the
+  cow's 0.765.
+- `/gamemode` to the named mode the player is in sends nothing (7 of 7 for each of four). `/gamemode default` always sends
+  `UpdatePlayerGameType`, also when the player is on the default already (7 of 7) or plays the same mode by name
+  (2 of 2, in a world whose default is creative); from the default to that mode by name it sends nothing (2 of 2).
+  Ours sends it only when the mode played changes.

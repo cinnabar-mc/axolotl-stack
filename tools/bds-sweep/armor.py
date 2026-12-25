@@ -22,6 +22,8 @@ PIECES = {'head': 'helmet', 'chest': 'chestplate', 'legs': 'leggings', 'feet': '
 SETS = {'none': None, 'diamond': {}, 'protection': {'minecraft:protection': 4},
         'fire_protection': {'minecraft:fire_protection': 4}, 'blast_protection': {'minecraft:blast_protection': 4},
         'projectile_protection': {'minecraft:projectile_protection': 4}, 'feather_falling': {'minecraft:feather_falling': 4}}
+# The plain diamond pieces a set leaves off, for causes named one by one.
+WITHOUT = {'helmet': {'chest', 'legs', 'feet'}, 'no_helmet': {'head'}}
 MATERIALS = ('leather', 'chainmail', 'copper', 'iron', 'golden', 'diamond', 'netherite')
 
 
@@ -32,16 +34,27 @@ def causes() -> list[str]:
 
 
 def cause_items(choice: str) -> list[dict]:
-    """`choice`: `slice` for every cause, or a slice of their sorted list as
-    `FROM:TO`. Causes in the outer loop, so an interrupted run holds whole ones."""
-    first, _, last = ('0:' if choice in ('slice', 'all') else choice).partition(':')
+    """`choice`: `slice` for every cause, a slice of their sorted list as
+    `FROM:TO`, or their names, which run with the sets of `WITHOUT` too and in
+    reverse order (what a set leaves behind for the next would show). `swap`
+    among the names puts every set in place of the one before, not into empty
+    slots. Causes in the outer loop, so an interrupted run holds whole ones."""
+    sets = list(SETS.items())
+    if choice in ('slice', 'all') or ':' in choice:
+        first, _, last = choice.partition(':') if ':' in choice else ('0', ':', '')
+        chosen = causes()[int(first):int(last) if last else None]
+    else:
+        chosen = [cause for cause in choice.split(',') if cause != 'swap']
+        sets = [*sets, *((name, {}) for name in WITHOUT)][::-1]
+        if not set(chosen) <= set(causes()):
+            raise SystemExit(f'unknown damage cause: {sorted(set(chosen) - set(causes()))}')
     items = []
-    for cause in causes()[int(first):int(last) if last else None]:
-        for name, enchants in SETS.items():
+    for cause in chosen:
+        for name, enchants in sets:
             worn = None if enchants is None else {
                 slot: {'item': f'minecraft:diamond_{piece}', 'unbreakable': True,
                        'enchants': enchants if slot == 'feet' or 'minecraft:feather_falling' not in enchants else {}}
-                for slot, piece in PIECES.items()}
+                for slot, piece in PIECES.items() if slot not in WITHOUT.get(name, ())}
             items.append({'key': f'{cause}|{name}', 'cause': cause, 'worn': worn or {}, 'amount': 40, 'hits': 2})
     return items
 

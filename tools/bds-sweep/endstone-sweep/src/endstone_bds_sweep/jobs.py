@@ -411,17 +411,26 @@ def armor_causes(ctx: Context, job: dict):
     for item in job['items']:
         if item['key'] in ctx.done:
             continue
+        # Empty slots first: setting a plain piece over an enchanted one of its
+        # kind leaves the enchanted one in the slot (read back in `swap` runs).
+        if job.get('clear_first', True):
+            for attribute in ARMOR_ATTRIBUTES.values():
+                setattr(inventory, attribute, None)
+            yield 2
         for slot, attribute in ARMOR_ATTRIBUTES.items():
             setattr(inventory, attribute, ctx.stack(item['worn'].get(slot)))
         ctx.player.health = ctx.player.max_health
         yield 12
         ctx.plugin.damage.clear()
+        worn = [getattr(inventory, attribute) for attribute in ARMOR_ATTRIBUTES.values()]
         before, refused = ctx.player.health, 0
         for _ in range(int(item['hits'])):
             refused += not ctx.cmd(f'damage "{name}" {item["amount"]} {item["cause"]}')
             yield 12
         ctx.record({'key': item['key'], 'cause': item['cause'], 'amount': item['amount'], 'hits': item['hits'],
                     'health_lost': before - ctx.player.health, 'refused': refused,
+                    'worn_enchants': sorted({f'{enchant} {level}' for stack in worn if stack and stack.item_meta
+                                             for enchant, level in stack.item_meta.enchants.items()}),
                     'event_damage': [[round(d, 4), cause] for _, kind, d, cause in ctx.plugin.damage
                                      if kind == 'minecraft:player']})
     for attribute in ARMOR_ATTRIBUTES.values():

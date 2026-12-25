@@ -577,9 +577,6 @@ One row per command BDS 1.26.51 advertises in `AvailableCommands`: syntax, permi
 
 Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it and clears the way to `verified`.
 
-- a command that gives a player the mode it already plays sends no UpdatePlayerGameType; measured only for survival right after default in a survival world: `gamemode`
-- a mob's chest, leg, foot and offhand pieces sound at the middle of its body or at its feet, as a player's do: `replaceitem`
-- leather, chain, copper, gold and netherite armour make the vanilla equip sound named after the material (diamond, iron, elytra and shield are measured): `replaceitem`
 - which causes worn armour reduces, apart from entity_attack, and which ones Protection does, apart from melee: `damage`
 
 ## Protocol

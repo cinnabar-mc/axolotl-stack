@@ -1914,7 +1914,8 @@ def build_job(args, out: Path) -> dict:
     elif args.kind == 'armor-values':
         job.update(max_health=2000, damage=ARMOR_DAMAGE, items=armor_value_items(args))
     elif args.kind == 'armor-causes':
-        job.update(max_health=2000, items=armor.cause_items(args.items))
+        job.update(max_health=2000, items=armor.cause_items(args.items),
+                   clear_first='swap' not in args.items.split(','))
     elif args.kind == 'armor-wear':
         job.update(max_health=2000, amounts=ARMOR_WEAR_AMOUNTS, items=armor_wear_items(args))
     elif args.kind == 'attack':

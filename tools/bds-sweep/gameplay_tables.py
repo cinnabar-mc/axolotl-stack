@@ -11,6 +11,7 @@
     python tools/bds-sweep/gameplay_tables.py ambient SWEEP_DIR...
     python tools/bds-sweep/gameplay_tables.py enderman SWEEP_DIR...
     python tools/bds-sweep/gameplay_tables.py enchanting SWEEP_DIR...
+    python tools/bds-sweep/gameplay_tables.py equip SWEEP_DIR...
 
 - `infested`: `infested_creative`, `infested_destroy` and `infested_blast`
   (`infested.py`) to `measured/infested/infested_release.json`: per way of
@@ -46,6 +47,9 @@
 - `enchanting`: `enchanting` sweeps (with `--client-capture`) to
   `crates/unastar/src/server/game/inventory/stations/testdata/bds-enchanting-requests.json`:
   each request, the offers shown, BDS's status and what the player had left.
+- `equip`: `equip-sounds` sweeps (with `--client-capture`) to
+  `crates/unastar/src/command/exec/testdata/bds-equip-sounds.json`: the sound of
+  each piece, where it sounds, and which `/gamemode` BDS announces.
 """
 
 from __future__ import annotations
@@ -379,8 +383,10 @@ def tile_drops(sweeps: list[Path]) -> None:
 CAUSES_METHOD = (
     'sweep.py armor-causes (tools/bds-sweep/armor.py): the survival player (2000 health, no regeneration, normal '
     'difficulty) takes `/damage <player> 40 <cause>` twice per set worn: nothing, four unbreakable diamond pieces, '
-    'and the same with a level 4 enchantment on each piece (feather falling on the boots only). `lost` is the '
-    'health one hit cost (whole points over both hits, halved).'
+    'and the same with a level 4 enchantment on each piece (feather falling on the boots only); for some causes also '
+    'the helmet alone and the set without it. The slots are emptied before each set. `dealt` is the damage of the '
+    'server\'s hurt event, the same for both hits and, to a point, the health lost; null: BDS refuses the command '
+    'for this cause.'
 )
 
 
@@ -389,9 +395,14 @@ def causes(sweeps: list[Path]) -> None:
     for sweep in sweeps:
         for row in summarize.results(sweep):
             _, worn = row['key'].split('|')
-            table[row['cause']][worn] = 'refused' if row['refused'] else row['health_lost'] / row['hits']
-    rows = [[cause, lost] for cause, lost in sorted(table.items())]
-    header = {'method': CAUSES_METHOD, 'row': '[cause, {set: lost}]'}
+            hits = {round(damage, 3) for damage, _ in row['event_damage']}
+            if not row['refused'] and (len(hits) != 1 or abs(max(hits) * row['hits'] - row['health_lost']) > 1.01):
+                raise SystemExit(f'{sweep.name} {row["key"]}: hits {hits}, health lost {row["health_lost"]}')
+            dealt = None if row['refused'] else max(hits)
+            if table[row['cause']].setdefault(worn, dealt) != dealt:
+                raise SystemExit(f'{sweep.name} {row["key"]}: {dealt}, earlier {table[row["cause"]][worn]}')
+    rows = [[cause, dealt] for cause, dealt in sorted(table.items())]
+    header = {'method': CAUSES_METHOD, 'row': '[cause, {set: dealt}]'}
     entry = summarize.write_rows('armor_causes.json', header, rows)
     commit('armor_causes', sweeps, [entry], CAUSES_METHOD)
 
@@ -655,9 +666,74 @@ def enchanting(sweeps: list[Path]) -> None:
     print(path.name, len(rows), 'rows', path.stat().st_size, 'bytes')
 
 
+# ------------------------------------------------- sounds of armour put on
+
+EQUIP_METHOD = (
+    'sweep.py equip-sounds --client-capture (tools/bds-sweep/armor.py). `sounds`: the level sound when `/replaceitem '
+    'entity` puts the item on, the same on the player, a cow and a zombie (null: none). `places`: where it sounds, '
+    '`above` the actor\'s feet and `ahead` of it. `modes`: for `/gamemode` `to` right after `/gamemode` `from`, in a '
+    'world whose default mode is creative, the game type BDS sends everyone in UpdatePlayerGameType (null: no '
+    'packet), the same in all `runs`.'
+)
+
+
+def equip(sweeps: list[Path]) -> None:
+    sounds: dict[str, set] = defaultdict(set)
+    places: dict[tuple, set] = defaultdict(set)
+    modes: dict[tuple, list] = defaultdict(list)
+    for sweep in sweeps:
+        heard: dict[tuple, tuple] = {}
+        here = None
+        for line in dumped(sweep / 'client-capture' / 'packets.jsonl', 'LevelSoundEvent,UpdatePlayerGameType,Text'):
+            mark = re.search(r'bds-sweep:mark (\S+) (\d+)', line)
+            if mark:
+                here = (mark[1], int(mark[2]))
+            elif here and 'UpdatePlayerGameTypePacket' in line:
+                heard[here] = (re.search(r'player_game_type: (\w+)', line)[1],)
+            elif here and '"armor.equip' in line:
+                spot = re.search(r'position: Vec3 \{ x: ([-\d.e]+), y: ([-\d.e]+), z: ([-\d.e]+)', line)
+                heard[here] = (re.search(r'sound_event: "([^"]+)"', line)[1], [float(v) for v in spot.groups()])
+        for key, item in jobs(sweep).items():
+            who, before = key.split('|')[1], 'creative'
+            for action in item['actions']:
+                got = heard.get((key, action['t']))
+                words = action['commands'][0].split()
+                if who == 'gamemode':
+                    modes[before, words[1]].append(got and got[0])
+                    before = words[1]
+                    continue
+                slot, name = words[-3].removeprefix('slot.'), words[-1]
+                sounds[name].add(got and got[0])
+                if got:
+                    x, y, z, _ = item['at'] or item['player']
+                    if who == 'player':
+                        x, y, z = item['player'][:3]
+                    places[short(who), slot].add((round(got[1][1] - y, 3),
+                                                  round(((got[1][0] - x) ** 2 + (got[1][2] - z) ** 2) ** 0.5, 3)))
+    for table in (sounds, places, {k: set(v) for k, v in modes.items()}):
+        for key, seen in table.items():
+            if len(seen) != 1:
+                raise SystemExit(f'{key}: {sorted(map(str, seen))}')
+    head = {'method': EQUIP_METHOD, 'bds_version': summarize.BDS_VERSION, 'harness': summarize.harness_revision(),
+            'sweeps': [sweep.name for sweep in sweeps]}
+    tables = {
+        'sounds': [[name, *seen] for name, seen in sounds.items()],
+        'places': [{'who': who, 'slot': slot, 'above': spot[0], 'ahead': spot[1]}
+                   for (who, slot), [spot] in places.items()],
+        'modes': [{'from': before, 'to': to, 'sent': sent[0], 'runs': len(sent)}
+                  for (before, to), sent in sorted(modes.items())]}
+    path = summarize.REPO / 'crates' / 'unastar' / 'src' / 'command' / 'exec' / 'testdata' / 'bds-equip-sounds.json'
+    text = json.dumps(head)[:-1]
+    for name, rows in tables.items():
+        lines = ',\n'.join(json.dumps(row, separators=(',', ':')) for row in rows)
+        text += f', "{name}": [\n{lines}\n]'
+    path.write_bytes((text + '}\n').encode('utf-8'))
+    print(path.name, {name: len(rows) for name, rows in tables.items()}, path.stat().st_size, 'bytes')
+
+
 TABLES = {'infested': infested, 'powder': powder, 'sight': sight, 'doors': doors, 'light': light,
           'tile-drops': tile_drops, 'causes': causes, 'recipes': recipes, 'ambient': ambient,
-          'enderman': enderman, 'enchanting': enchanting}
+          'enderman': enderman, 'enchanting': enchanting, 'equip': equip}
 
 
 def main() -> int:
