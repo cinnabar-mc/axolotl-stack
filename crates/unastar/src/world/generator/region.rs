@@ -102,6 +102,10 @@ pub trait WorldGenRegion {
     ) -> bool;
     /// Retain an actor at an absolute position; reject positions outside the region/height.
     fn set_block_entity(&mut self, entity: BlockEntity) -> bool;
+    /// Somebody who comes with a structure of the origin chunk and stands in it.
+    fn add_inhabitant(&mut self, inhabitant: Inhabitant) {
+        let _ = inhabitant;
+    }
     /// The liquid at an absolute position is to run ([`Chunk::start_liquid`]).
     fn start_liquid(&mut self, _x: i32, _y: i32, _z: i32) {}
     /// First y above the highest block counted by `kind` in the column (`min_y` if none).
@@ -670,6 +674,10 @@ impl<'a> DecorationRegion<'a> {
 }
 
 impl WorldGenRegion for DecorationRegion<'_> {
+    fn add_inhabitant(&mut self, inhabitant: Inhabitant) {
+        DecorationRegion::add_inhabitant(self, inhabitant);
+    }
+
     fn seed(&self) -> i64 {
         self.seed
     }

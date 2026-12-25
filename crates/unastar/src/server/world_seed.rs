@@ -19,7 +19,7 @@ pub(super) fn settle(
     let Some(level_seed) = config.level_seed.take() else {
         return Ok(false);
     };
-    let (WorldGenerator::Java { seed } | WorldGenerator::Bedrock { seed }) =
+    let (WorldGenerator::Java { seed } | WorldGenerator::Bedrock { seed, .. }) =
         &mut config.world.generator
     else {
         return Ok(false);

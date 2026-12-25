@@ -39,6 +39,7 @@ use super::rng::BedrockRandom;
 use super::world::{BlockPos, BlockWorld, Direction};
 use crate::world::chunk::{BlockStateSpace, Chunk};
 use crate::world::generator::biome_source::sample_end_biome;
+use crate::world::generator::pipeline::ChunkCache;
 use crate::world::generator::proto::DenseBlocks;
 use crate::world::generator::spawn::java_spawn;
 use crate::world::generator::structures::{JavaStructures, NativeStructureSource};
@@ -78,6 +79,11 @@ pub struct BedrockEnd {
     islands: EndIslands,
     pillars: [EndSpike; SPIKE_COUNT],
     structures: JavaStructures,
+    /// The four corners of cells in a chunk, by x and then z, and its Java biome. The
+    /// terrain needs those of four chunks, and what grows in the highlands looks at
+    /// the ground of up to 13.
+    corners: ChunkCache<[[f64; LAYERS]; 4]>,
+    biomes: ChunkCache<u8>,
 }
 
 impl BedrockEnd {
@@ -91,11 +97,35 @@ impl BedrockEnd {
             islands: EndIslands::from_noise(SimplexNoise::new(&mut rng)),
             pillars: pillars(seed),
             structures: JavaStructures::new(JavaDimension::End).placed_by(placement::structure),
+            corners: ChunkCache::new(1024),
+            biomes: ChunkCache::new(1024),
         }
     }
 
-    /// The samples above the block column (`x`, `z`), a corner of four cells.
+    pub(super) fn structures(&self) -> &JavaStructures {
+        &self.structures
+    }
+
+    /// [`Self::sample_corner`], kept.
     fn corner(&self, x: i32, z: i32) -> [f64; LAYERS] {
+        let chunk = ChunkPos::new(x >> 4, z >> 4);
+        let of_chunk = self.corners.get_or_compute(chunk, || {
+            std::array::from_fn(|i| {
+                let (i, width) = (i as i32, CELLS.width as i32);
+                self.sample_corner(chunk.x * 16 + i / 2 * width, chunk.z * 16 + i % 2 * width)
+            })
+        });
+        let half = |at: i32| usize::from(at & 15 != 0);
+        of_chunk[half(x) * 2 + half(z)]
+    }
+
+    /// The Java biome at a chunk's corner.
+    fn chunk_biome(&self, chunk: ChunkPos) -> u8 {
+        *(self.biomes).get_or_compute(chunk, || self.java_biome(chunk.x * 4, chunk.z * 4))
+    }
+
+    /// The samples above the block column (`x`, `z`), a corner of four cells.
+    fn sample_corner(&self, x: i32, z: i32) -> [f64; LAYERS] {
         let islands = self.islands.sample(x, z);
         std::array::from_fn(|layer| {
             let y = (layer * CELLS.height) as f64;
@@ -116,7 +146,7 @@ impl BedrockEnd {
 impl BedrockEnd {
     /// The small island or the chorus plants of a chunk past the void.
     fn grow<W: BlockWorld>(&self, world: &mut W, chunk: ChunkPos) {
-        let biome = JavaBiome::from_index(self.java_biome(chunk.x * 4, chunk.z * 4).into());
+        let biome = JavaBiome::from_index(self.chunk_biome(chunk).into());
         match biome {
             Some(JavaBiome::SmallEndIslands) => {
                 let mut rng = self.population(chunk);
@@ -159,7 +189,7 @@ impl BedrockEnd {
         let before = (-2..=0).flat_map(|dx| (-2..=2).map(move |dz| (dx, dz)));
         for (dx, dz) in before.filter(|&offset| offset <= (0, 0)) {
             let from = ChunkPos::new(chunk.x + dx, chunk.z + dz);
-            if self.java_biome(from.x * 4, from.z * 4) != JavaBiome::EndHighlands as u8 {
+            if self.chunk_biome(from) != JavaBiome::EndHighlands as u8 {
                 continue;
             }
             chorus.grown.clear();
@@ -335,6 +365,10 @@ impl Generator for BedrockEnd {
         true
     }
 
+    fn finder(&self) -> Option<&dyn crate::world::generator::Finder> {
+        Some(self)
+    }
+
     fn structures_in(&self, pos: ChunkPos) -> Vec<KnownStructure> {
         self.structures.known_in(self.seed, self, pos)
     }
@@ -344,7 +378,7 @@ impl Generator for BedrockEnd {
         let mut around = JavaBiomeSet::default();
         for dz in -1..=1 {
             for dx in -1..=1 {
-                around.insert(self.java_biome((origin.x + dx) * 4, (origin.z + dz) * 4));
+                around.insert(self.chunk_biome(ChunkPos::new(origin.x + dx, origin.z + dz)));
             }
         }
         let mut world = RegionWorld::new(region);

@@ -10,19 +10,20 @@
 use std::sync::LazyLock;
 
 use unastar_noise::features::decorate::{BiomeSet, NoStructures, StepHook, decorate_chunk};
-use unastar_noise::features::eval::BlockEntityData;
+use unastar_noise::features::eval::{self, BlockEntityData};
 use unastar_noise::features::generated::{
     BIOME_COUNT, DimensionFeatures, NETHER_BIOMES, PLACED_NAMES,
 };
 use unastar_noise::features::java_blocks::states;
 use unastar_noise::features::random::RegionRandom;
 use unastar_noise::features::{
-    BlockPos as JavaPos, FeatureRandom, FeatureWorld, Heightmap, JavaState,
+    BlockPos as JavaPos, Direction, FeatureRandom, FeatureWorld, Heightmap, JavaState,
 };
 use unastar_noise::java_biomes::JavaBiome;
 use unastar_noise::structures::template::is_randomizable_container;
 
 use super::JavaDimension;
+use super::generated::bb;
 use super::rng::BedrockRandom;
 use super::world::{BlockPos, BlockWorld, OUT_OF_BOUNDS};
 use crate::world::ChunkPos;
@@ -31,6 +32,7 @@ use crate::world::generator::features::{
     DimensionDecoration, dimension_decoration, has_native_actor,
 };
 use crate::world::generator::structures::{JavaStructures, NativeStructureSource};
+use crate::world::inhabitants::Inhabitant;
 use crate::world::java_states::{as_bedrock, as_java};
 
 /// The Nether's biomes as `(Bedrock id, Java index)`.
@@ -264,6 +266,27 @@ impl<W: BlockWorld> FeatureWorld for JavaView<'_, W> {
 
     fn gen_depth(&self) -> i32 {
         self.settings.gen_depth
+    }
+
+    fn add_inhabitant(&mut self, inhabitant: eval::Inhabitant) {
+        if let Some(inhabitant) = Inhabitant::from_java(inhabitant) {
+            self.world.add_inhabitant(inhabitant);
+        }
+    }
+
+    /// Bedrock's item frames are blocks.
+    fn hang_elytra(&mut self, pos: JavaPos, facing: Direction) {
+        let frame = match facing {
+            Direction::North => bb::FRAME_NORTH,
+            Direction::South => bb::FRAME_SOUTH,
+            Direction::West => bb::FRAME_WEST,
+            Direction::East => bb::FRAME_EAST,
+            Direction::Down | Direction::Up => return,
+        };
+        if self.world.set(to_bedrock(pos), frame) {
+            let actor = BlockEntity::elytra_frame([pos.x, pos.y, pos.z]);
+            self.world.set_block_entity(actor);
+        }
     }
 
     /// The data of the block just placed at `pos`; each block gets it once.

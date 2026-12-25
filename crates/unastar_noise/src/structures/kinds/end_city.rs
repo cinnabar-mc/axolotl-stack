@@ -13,15 +13,16 @@
 //! bridge's closing-end anchor.
 //!
 //! Data markers: `Chest` sets the `minecraft:chests/end_city_treasure` loot
-//! table (with a fresh seed) on the container below the marker; `Sentry`
-//! (shulker) and `Elytra` (item frame holding elytra) are entities spawned by
-//! the runtime later; Java draws no structure random for them.
+//! table (with a fresh seed) on the container below the marker; `Sentry` is a
+//! shulker and `Elytra` an item frame that holds one, which the runtime puts
+//! there; Java draws no structure random for them.
 //!
 //! Data-marker loot is merged with the template's AOT block-entity fields.
 
+use crate::features::eval::Inhabitant;
 use crate::features::java_blocks::blocks as b;
 use crate::features::random::{FeatureRandom, PieceRandom};
-use crate::features::{BlockPos, FeatureWorld, JavaState};
+use crate::features::{BlockPos, Direction, FeatureWorld, JavaState};
 use crate::structures::piece::StructurePiece;
 use crate::structures::processor::Processor;
 use crate::structures::start::{GenContext, GenerationStub, StructureKind, lowest_y_at};
@@ -559,8 +560,24 @@ fn handle_data_marker(
             world.set_block_entity(chest, piece.loot_data_at(chest, END_CITY_TREASURE, seed));
         }
     }
-    // `Sentry` (shulker) and `Elytra` (item frame) are entities spawned by
-    // the runtime later; Java draws nothing from the structure random here.
+    if !chunk_box.is_inside(pos) {
+        return;
+    }
+    if marker.starts_with("Sentry") {
+        world.add_inhabitant(Inhabitant {
+            id: "minecraft:shulker",
+            pos: [
+                f64::from(pos.x) + 0.5,
+                f64::from(pos.y),
+                f64::from(pos.z) + 0.5,
+            ],
+            yaw: 0.0,
+            baby: false,
+        });
+    } else if marker.starts_with("Elytra") {
+        let facing = piece.placement.rotation.rotate_dir(Direction::South);
+        world.hang_elytra(pos, facing);
+    }
 }
 
 #[cfg(test)]

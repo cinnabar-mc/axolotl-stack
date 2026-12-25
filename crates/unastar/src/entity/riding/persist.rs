@@ -1,7 +1,7 @@
 //! Rides in storage.
 //!
 //! A mount's record lists its mob riders as Bedrock does (`LinksTag`, a list
-//! of compounds with the rider's `entityID` and its place `LinkID`); each
+//! of compounds with the rider's `entityID` and its place `linkID`); each
 //! rider is saved as its own actor. A mount and its riders can be restored in
 //! either order and from two chunks, so a restored mount waits for the riders
 //! it names ([`PendingRiders`]) and keeps naming them until they come. A
@@ -18,7 +18,9 @@ use crate::entity::mob::state::Dead;
 
 const LINKS: &str = "LinksTag";
 const RIDER: &str = "entityID";
-const PLACE: &str = "LinkID";
+const PLACE: &str = "linkID";
+/// How this server wrote [`PLACE`] before a BDS record was read.
+const OLD_PLACE: &str = "LinkID";
 
 /// Unique ids of the riders a restored mount still waits for, in order.
 #[derive(Component, Debug, Clone, PartialEq, Eq)]
@@ -71,9 +73,8 @@ pub fn restore(
         let NBTTag::Compound(link) = link else {
             return Err(malformed());
         };
-        let (Some(NBTTag::Long(id)), Some(NBTTag::Int(place))) =
-            (link.0.get(RIDER), link.0.get(PLACE))
-        else {
+        let place = link.0.get(PLACE).or_else(|| link.0.get(OLD_PLACE));
+        let (Some(NBTTag::Long(id)), Some(NBTTag::Int(place))) = (link.0.get(RIDER), place) else {
             return Err(malformed());
         };
         riders.push((place.0, id.0));

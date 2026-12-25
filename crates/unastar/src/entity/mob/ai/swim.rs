@@ -16,10 +16,10 @@
 //!
 //! Provisional: BDS's vertical push follows its pitch of two ticks before,
 //! which makes a tadpole bob; how that pitch moves is not known, so ours
-//! goes straight for the height. A swimmer out of water falls (the fish
-//! definitions turn gravity off, which only holds in water) and flops with
-//! Java Edition's jump; the `flop` sound at its feet is BDS's (the
-//! buckets-eggs capture).
+//! goes straight for the height. A swimmer out of water falls, the fish too
+//! although their definitions turn gravity off, and hops ([`Beached`]); the
+//! `flop` sound at its feet is BDS's (the buckets-eggs capture). It also hops in
+//! the first tick of its life, in the air as well.
 //!
 //! `sway_amplitude` swings the mob aside and up and down as it goes (the
 //! guardians; every other swimmer authors 0), see `SwimMovement::sway`. A mob
@@ -37,6 +37,7 @@ use super::control::{Body, MoveControl, forward, rotate_towards, yaw_toward};
 use super::goals::{Goal, GoalContext};
 use super::swim_flock::FlockState;
 use super::swim_squid::SquidState;
+use crate::entity::effects::{EffectPhysics, SLOW_FALLING_GRAVITY};
 use crate::entity::goal_selector::{GoalKind, GoalSpec};
 use crate::entity::mob::components::swim::{
     RandomSwimGoal, SquidDiveGoal, SquidFleeGoal, SquidIdleGoal, SquidLeaveGroundGoal,
@@ -46,6 +47,7 @@ use crate::entity::mob::constants::{
     LIVING_GRAVITY, MOVE_ARRIVE_DIST_SQ, MOVE_INPUT_DECAY, RANDOM_POS_ATTEMPTS, SWIM_LIFT_FACTOR,
     SWIM_LIFT_REACH, SWIM_RETRY_TICKS, SWIM_SEARCH_TICKS,
 };
+use crate::entity::mob::native::Beached;
 use crate::entity::systems::physics::cell_liquid;
 use crate::registry::block::LiquidKind;
 
@@ -62,6 +64,8 @@ pub struct SwimState {
     flagged: bool,
     pub(super) flock: FlockState,
     pub(super) squid: SquidState,
+    /// It had a tick already.
+    begun: bool,
 }
 
 /// Whether `cell` is water, also water that its block keeps.
@@ -89,13 +93,57 @@ pub(super) struct Motion {
     pub max_turn: f32,
     /// The gravity its physics body applies in air.
     pub gravity: f64,
-    /// How far aside and up its class flops on land.
-    pub flop: Option<(f64, f64)>,
+    /// What its class does out of water.
+    pub beached: Option<Beached>,
+    /// This is its first tick ([`SwimState::first_tick`]).
+    pub first: bool,
+    /// What slow falling and levitation do to it.
+    pub effects: EffectPhysics,
     /// What its sway adds aside and upward this tick.
     pub sway: (f64, f64),
 }
 
+impl Motion {
+    /// The speed a swimmer that rises or falls at `up` loses out of the water
+    /// on top of what its physics takes. A body without gravity (a fish) has
+    /// nothing else that brings it down, so slow falling lets it down here as
+    /// the physics step does others.
+    fn pull(&self, class: Option<Beached>, up: f64) -> f64 {
+        let weightless = self.gravity == 0.0;
+        let full = match class {
+            Some(class) => class.pull,
+            None if weightless => LIVING_GRAVITY,
+            None => 0.0,
+        };
+        match self.effects {
+            EffectPhysics {
+                levitation: Some(_),
+                ..
+            } => 0.0,
+            EffectPhysics {
+                slow_falling: true, ..
+            } if weightless => {
+                if up <= 0.0 {
+                    SLOW_FALLING_GRAVITY
+                } else {
+                    full
+                }
+            }
+            EffectPhysics {
+                slow_falling: true, ..
+            } => 0.0,
+            _ => full,
+        }
+    }
+}
+
 impl SwimState {
+    /// Whether this is the first tick it is asked in. One loaded from storage in
+    /// the air hops as well.
+    pub(super) fn first_tick(&mut self) -> bool {
+        !std::mem::replace(&mut self.begun, true)
+    }
+
     /// `SWIMMING` when it changed.
     pub fn flag_change(&mut self, swimming: bool) -> Option<bool> {
         (std::mem::replace(&mut self.flagged, swimming) != swimming).then_some(swimming)
@@ -119,19 +167,20 @@ impl SwimState {
         };
         movement.speed = 0.0;
         if !out.in_water {
-            if motion.gravity == 0.0 {
-                out.velocity.y -= LIVING_GRAVITY;
-            }
-            if let Some((aside, up)) = motion.flop
-                && body.on_ground
-                && body.liquid.is_none()
-            {
-                out.velocity = DVec3::new(
-                    out.velocity.x + rng.gen_range(-aside..=aside),
-                    up,
-                    out.velocity.z + rng.gen_range(-aside..=aside),
-                );
-                out.flopped = true;
+            match motion.beached {
+                Some(class) if body.liquid.is_none() && (body.on_ground || motion.first) => {
+                    let Beached { aside, up, .. } = class;
+                    out.velocity = DVec3::new(
+                        out.velocity.x + rng.gen_range(-aside..=aside),
+                        // On top of the speed it rests with: BDS 1.26.51's
+                        // guardians rise 0.4216 from the floor and 0.5 in the
+                        // air (`mobs/census.json`).
+                        out.velocity.y.clamp(-LIVING_GRAVITY, 0.0) + up,
+                        out.velocity.z + rng.gen_range(-aside..=aside),
+                    );
+                    out.flopped = body.on_ground;
+                }
+                class => out.velocity.y -= motion.pull(class, out.velocity.y),
             }
             return out;
         }
@@ -376,7 +425,7 @@ mod tests {
     use rand::SeedableRng;
 
     use super::*;
-    use crate::entity::mob::constants::{FLOP_DRIFT, FLOP_JUMP, WATER_DRAG};
+    use crate::entity::mob::constants::WATER_DRAG;
 
     fn tadpole(feet: DVec3) -> Body {
         Body {
@@ -401,7 +450,9 @@ mod tests {
             velocity,
             max_turn: 30.0,
             gravity: LIVING_GRAVITY,
-            flop: Some((FLOP_DRIFT, FLOP_JUMP)),
+            beached: None,
+            first: false,
+            effects: EffectPhysics::default(),
             sway: (0.0, 0.0),
         };
         let mut rng = StdRng::seed_from_u64(1);
@@ -440,6 +491,58 @@ mod tests {
         assert!((fastest - 0.049).abs() < 1e-4, "{fastest}");
     }
 
+    /// A fish has no gravity: under slow falling it still comes down from its
+    /// hop, and slower than without; levitation alone is left to the physics.
+    #[test]
+    fn slow_falling_lets_a_hopping_fish_down() {
+        let class = Beached {
+            aside: 0.0,
+            up: 0.5,
+            pull: 0.1,
+        };
+        let hop = |effects: EffectPhysics| {
+            let (mut feet, mut velocity) = (DVec3::ZERO, DVec3::ZERO);
+            let mut highest: f64 = 0.0;
+            for tick in 1..=200 {
+                let body = Body {
+                    liquid: None,
+                    on_ground: tick == 1,
+                    ..tadpole(feet)
+                };
+                let motion = Motion {
+                    yaw: 0.0,
+                    velocity,
+                    max_turn: 30.0,
+                    gravity: 0.0,
+                    beached: Some(class),
+                    first: false,
+                    effects,
+                    sway: (0.0, 0.0),
+                };
+                let mut rng = StdRng::seed_from_u64(1);
+                let mut movement = MoveControl::default();
+                velocity = SwimState::stroke(&body, &mut movement, motion, &mut rng, |way, _| way)
+                    .velocity;
+                feet += velocity;
+                highest = highest.max(feet.y);
+                if tick > 1 && feet.y <= 0.0 {
+                    return (tick, highest);
+                }
+            }
+            (u64::MAX, highest)
+        };
+        let (plain, slow) = (
+            hop(EffectPhysics::default()),
+            hop(EffectPhysics {
+                slow_falling: true,
+                ..EffectPhysics::default()
+            }),
+        );
+        assert!((plain.1 - 1.5).abs() < 1e-9, "{plain:?}");
+        assert!((slow.1 - 1.5).abs() < 1e-9, "{slow:?}");
+        assert!(plain.0 < slow.0 && slow.0 < 40, "{plain:?} {slow:?}");
+    }
+
     /// BDS's tadpole turned 30 degrees a tick to a new heading.
     #[test]
     fn a_swimmer_turns_at_most_its_max_turn() {
@@ -470,7 +573,9 @@ mod tests {
                 velocity,
                 max_turn: 0.0,
                 gravity: LIVING_GRAVITY,
-                flop: None,
+                beached: None,
+                first: false,
+                effects: EffectPhysics::default(),
                 sway: sway.sway(tick),
             };
             let mut rng = StdRng::seed_from_u64(1);

@@ -10,6 +10,8 @@
 
 use std::collections::BTreeMap;
 
+use crate::item::nbt::without_storage_keys;
+
 /// Deepest nesting a record may use (BDS's own records nest a few levels).
 pub const MAX_DEPTH: usize = 512;
 
@@ -239,11 +241,18 @@ pub fn read_root(data: &[u8]) -> Result<(String, Compound, usize), NbtError> {
 
 /// Reads a record that is exactly one rooted compound.
 pub fn read_record(data: &[u8]) -> Result<Compound, NbtError> {
-    let (_, compound, used) = read_root(data)?;
-    if used != data.len() {
-        return Err(NbtError::TrailingBytes(data.len() - used));
+    let whole = |data: &[u8]| {
+        let (_, compound, used) = read_root(data)?;
+        if used != data.len() {
+            return Err(NbtError::TrailingBytes(data.len() - used));
+        }
+        Ok(compound)
+    };
+    match whole(data) {
+        // A structure BDS saved has whole actors in it.
+        Err(NbtError::BadString) => whole(&without_storage_keys(data)),
+        read => read,
     }
-    Ok(compound)
 }
 
 fn write_string(out: &mut Vec<u8>, text: &str) {

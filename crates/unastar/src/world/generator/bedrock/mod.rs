@@ -44,6 +44,7 @@ mod generator;
 mod geology;
 mod java_view;
 mod legacy_noise;
+mod locate;
 pub mod molang_noise;
 mod nether;
 mod nether_noise;
@@ -77,6 +78,12 @@ pub fn for_dimension(seed: i64, dimension: JavaDimension) -> Arc<dyn Generator> 
 /// seeds -7 and 8589934597 is BDS's but for 5 of 1.4 million blocks.
 fn level_seed(seed: i64) -> u32 {
     seed as u32
+}
+
+/// What [`level_seed`] was in version 1 of the Bedrock-style Overworld, both halves
+/// mixed. Worlds that began with it go on with it (decision 0154).
+fn mixed_level_seed(seed: i64) -> u32 {
+    seed as u32 ^ (seed >> 32) as u32
 }
 
 /// Output of `unastar_bedrock_codegen` for the local BDS install.
