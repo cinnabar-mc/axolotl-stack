@@ -12,20 +12,14 @@
 //! - a structure is placed also where nothing is loaded. Here its chunks are loaded first
 //!   and it follows when they are there ([`tick`]); those that wait end with the server.
 
+use std::cell::Cell;
 use std::collections::{BTreeSet, HashMap};
 use std::ops::Range;
 
 use bevy_ecs::prelude::*;
 use glam::IVec3;
 use rand::RngCore;
-use unastar_noise::features::random::{FeatureRandom, LegacyRandom};
-use unastar_noise::features::{Heightmap, JavaState};
-use unastar_noise::structures::context::StructureContext;
-use unastar_noise::structures::generated::STRUCTURES;
-use unastar_noise::structures::kinds::jigsaw_place;
-use unastar_noise::structures::manager;
-use unastar_noise::structures::start::{At, GenContext, StructureStart};
-use unastar_noise::structures::transform::BoundingBox as JavaBox;
+use unastar_noise::features::random::LegacyRandom;
 use zuri_nbt::tag;
 
 use super::block_actors;
@@ -34,21 +28,17 @@ use super::blocks::{block_at, layer_at, queue_update, store_layer};
 use super::liquids::holds_water;
 use crate::entity::EntityRandom;
 use crate::registry::BlockRegistry;
-use crate::world::ChunkPos;
 use crate::world::block_entity::BlockEntity;
 use crate::world::chunk::blocks::{AIR, WATER};
 use crate::world::ecs::{
     BlockBroadcastEvent, ChunkData, ChunkLoadConfig, ChunkManager, ColumnLoads, ColumnRequest,
     request_column,
 };
-use crate::world::generator::JavaDimension;
 use crate::world::generator::bedrock::generated;
-use crate::world::generator::bedrock::java_view::JavaView;
 use crate::world::generator::bedrock::molang_noise::MolangNoise;
 use crate::world::generator::bedrock::rng::BedrockRandom;
 use crate::world::generator::bedrock::structures::{
-    Adaptation, Anchor, NONE, NotStarted, Piece, Structure, Tables, is_in_bounds, place_pieces,
-    start_at, top_for_commands,
+    Adaptation, Anchor, NONE, NotStarted, Piece, Structure, Tables, place_pieces, start_at,
 };
 use crate::world::generator::bedrock::world::{BlockPos, BlockWorld, Ctx, OUT_OF_BOUNDS};
 
@@ -93,6 +83,8 @@ struct Overlay<'w> {
     biomes: Option<[u64; 4]>,
     /// Blocks that hold something stay.
     goes_round: bool,
+    /// It looked at a place that is not loaded: BDS builds no feature there.
+    unloaded: Cell<bool>,
 }
 
 /// What an [`Overlay`] has to write.
@@ -112,6 +104,7 @@ impl<'w> Overlay<'w> {
             actors: HashMap::new(),
             biomes: None,
             goes_round: false,
+            unloaded: Cell::new(false),
         }
     }
 
@@ -164,6 +157,7 @@ impl BlockWorld for Overlay<'_> {
             0 => block_at(self.world, (at.x, at.y, at.z)),
             _ => layer_at(self.world, at),
         };
+        self.unloaded.set(self.unloaded.get() || state.is_none());
         state.unwrap_or(OUT_OF_BOUNDS)
     }
 
@@ -286,7 +280,8 @@ pub(crate) fn feature(world: &mut World, name: &str, at: IVec3) -> Result<(), No
         seed: seed as i64,
     };
     let placed = generated::place_feature(name, &mut ctx, BlockPos::new(at.x, at.y, at.z));
-    if placed.map_err(|_| NotPlaced::Unknown)?.is_none() {
+    let placed = placed.map_err(|_| NotPlaced::Unknown)?;
+    if placed.is_none() || overlay.unloaded.get() {
         return Err(NotPlaced::NoRoom);
     }
     let changes = overlay.finish();
@@ -316,7 +311,7 @@ pub(crate) fn rule(world: &mut World, name: &str, at: IVec3) -> Result<(), NotPl
     let origin = BlockPos::new(at.x & !15, 0, at.z & !15);
     let noise = &MolangNoise;
     let placed = generated::run_rule(name, &mut overlay, noise, i64::from(seed), origin, seed);
-    if !matches!(placed, Ok(Some(_))) {
+    if !matches!(placed, Ok(Some(_))) || overlay.unloaded.get() {
         return Err(NotPlaced::NoRoom);
     }
     let changes = overlay.finish();
@@ -334,15 +329,8 @@ pub(crate) struct Asked {
     pub waterlogs: bool,
 }
 
-/// The pieces of a structure that was started.
-enum Built {
-    Packs(Vec<Piece>),
-    /// Java Edition's assembly of trial chambers, which the packs do not define.
-    Java(Box<StructureStart>),
-}
-
 struct Waiting {
-    built: Built,
+    pieces: Vec<Piece>,
     waterlogs: bool,
     seed: u64,
     columns: BTreeSet<(i32, i32)>,
@@ -365,7 +353,8 @@ pub(crate) fn structure(world: &mut World, name: &str, asked: Asked) -> Result<(
     let mut structures = generated::JIGSAW_STRUCTURES.iter();
     match structures.find(|structure| structure.identifier == name) {
         Some(structure) => started(world, structure, None, asked),
-        None => java_structure(world, name, asked),
+        // Trial chambers: the game has their pieces built in, not in its files.
+        None => Err(NotPlaced::Unknown),
     }
 }
 
@@ -461,96 +450,7 @@ fn started(
     place_or_wait(
         world,
         Waiting {
-            built: Built::Packs(pieces),
-            waterlogs: asked.waterlogs,
-            seed,
-            columns,
-            waited: 0,
-        },
-    )
-}
-
-/// What Java's assembly asks of the world. Trial chambers stand at a height of their own
-/// and look at no ground.
-struct NoGround {
-    seed: i64,
-    heights: Range<i32>,
-}
-
-impl StructureContext for NoGround {
-    fn seed(&self) -> i64 {
-        self.seed
-    }
-
-    fn min_y(&self) -> i32 {
-        self.heights.start
-    }
-
-    fn height(&self) -> i32 {
-        self.heights.end - self.heights.start
-    }
-
-    fn level_height(&self) -> i32 {
-        top_for_commands(self.heights.start, self.heights.end) - self.heights.start
-    }
-
-    fn sea_level(&self) -> i32 {
-        63
-    }
-
-    fn noise_biome(&self, _: i32, _: i32, _: i32) -> u8 {
-        0
-    }
-
-    fn base_height(&self, _: i32, _: i32, _: Heightmap) -> i32 {
-        self.heights.start
-    }
-
-    fn base_column(&self, _: i32, _: i32, out: &mut [JavaState]) {
-        out.fill(unastar_noise::features::java_blocks::states::AIR);
-    }
-}
-
-fn java_structure(world: &mut World, name: &str, asked: Asked) -> Result<(), NotPlaced> {
-    let index = STRUCTURES.iter().position(|def| def.name == name);
-    let index = index.filter(|_| name == "minecraft:trial_chambers");
-    let index = index.ok_or(NotPlaced::Unknown)?;
-    let seed = draw(world);
-    let heights = Overlay::new(world).heights;
-    let context = NoGround {
-        seed: seed as i64,
-        heights: heights.clone(),
-    };
-    let IVec3 { x, y, z } = asked.at;
-    let mut start = GenContext::new(&context, &STRUCTURES[index], x >> 4, z >> 4);
-    start.random = LegacyRandom::new(seed as i64);
-    start.at = Some(At {
-        x,
-        z,
-        y: asked.at_height.then_some(y),
-    });
-    let stub = jigsaw_place::find_generation_point(&mut start).ok_or(NotPlaced::NotStarted)?;
-    let pieces = (stub.build)(&mut start);
-    let start = StructureStart::new(index as u16, x >> 4, z >> 4, pieces);
-    let start = start.ok_or(NotPlaced::NotStarted)?;
-    let boxes = || start.pieces.iter().map(|piece| piece.bbox());
-    let lowest = boxes().map(|piece| piece.min_y).min();
-    let highest = boxes().map(|piece| piece.max_y).max();
-    let inside = lowest
-        .zip(highest)
-        .is_some_and(|(low, high)| is_in_bounds(low, high, heights.start, heights.end));
-    if !inside {
-        return Err(NotPlaced::OutOfBounds);
-    }
-    let columns = boxes().flat_map(|piece| {
-        let z = piece.min_z >> 4..=piece.max_z >> 4;
-        (piece.min_x >> 4..=piece.max_x >> 4).flat_map(move |x| z.clone().map(move |z| (x, z)))
-    });
-    let columns = columns.collect();
-    place_or_wait(
-        world,
-        Waiting {
-            built: Built::Java(Box::new(start)),
+            pieces,
             waterlogs: asked.waterlogs,
             seed,
             columns,
@@ -582,39 +482,13 @@ fn place_or_wait(world: &mut World, waiting: Waiting) -> Result<(), NotPlaced> {
 
 fn place(world: &mut World, waiting: Waiting) {
     let mut overlay = Overlay::new(world);
-    let seed = waiting.seed as i64;
-    match waiting.built {
-        Built::Packs(pieces) => {
-            let mut ctx = Ctx {
-                world: &mut overlay,
-                rng: &mut BedrockRandom::new(waiting.seed as u32),
-                noise: &MolangNoise,
-                seed,
-            };
-            place_pieces(&mut ctx, &pieces);
-        }
-        Built::Java(start) => {
-            let context = NoGround {
-                seed,
-                heights: overlay.heights.clone(),
-            };
-            let chunk = (start.chunk_x, start.chunk_z);
-            let everywhere = JavaBox {
-                min_x: i32::MIN / 2,
-                min_y: i32::MIN / 2,
-                min_z: i32::MIN / 2,
-                max_x: i32::MAX / 2,
-                max_y: i32::MAX / 2,
-                max_z: i32::MAX / 2,
-            };
-            let origin = ChunkPos::new(chunk.0, chunk.1);
-            let biome = |_: u16, _: i32, _: i32| 0;
-            let dimension = JavaDimension::Overworld;
-            let mut view = JavaView::new(&mut overlay, dimension, seed, origin, &biome);
-            let mut random = FeatureRandom::new(seed);
-            manager::place_in_chunk(&start, &mut view, &context, &mut random, &everywhere, chunk);
-        }
-    }
+    let mut ctx = Ctx {
+        world: &mut overlay,
+        rng: &mut BedrockRandom::new(waiting.seed as u32),
+        noise: &MolangNoise,
+        seed: waiting.seed as i64,
+    };
+    place_pieces(&mut ctx, &waiting.pieces);
     let changes = overlay.finish();
     commit(world, changes, Some(waiting.waterlogs));
 }

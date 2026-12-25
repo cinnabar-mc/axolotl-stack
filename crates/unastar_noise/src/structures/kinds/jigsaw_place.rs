@@ -676,15 +676,10 @@ pub fn find_generation_point<'a>(g: &mut GenContext<'a>) -> Option<GenerationStu
 /// `JigsawPlacement.addPieces` up to the generation stub.
 fn find_start(g: &mut GenContext<'_>, s: &'static JigsawStructure) -> Option<Start> {
     let ctx = g.ctx;
-    let sampled = s
+    let y = s
         .start_height
         .sample(&mut g.random, ctx.min_y(), ctx.height());
-    let asked = g.at.and_then(|at| at.y);
-    let (x, z) = match g.at {
-        Some(at) => (at.x, at.z),
-        None => (g.min_block_x(), g.min_block_z()),
-    };
-    let pos = BlockPos::new(x, asked.unwrap_or(sampled), z);
+    let pos = BlockPos::new(g.min_block_x(), y, g.min_block_z());
     let aliases = PoolAliasLookup::create(s.pool_aliases, pos, ctx.seed());
     let rotation = match &g.placed {
         Some(placed) => Rotation::ALL[placed.quarter_turns % 4],
@@ -726,8 +721,8 @@ fn find_start(g: &mut GenContext<'_>, s: &'static JigsawStructure) -> Option<Sta
     let cx = (bx.max_x + bx.min_x) / 2;
     let cz = (bx.max_z + bx.min_z) / 2;
     let ground = match s.project_start_to_heightmap {
-        Some(kind) if asked.is_none() => pos.y + ctx.first_free_height(cx, cz, kind),
-        _ => origin.y,
+        None => origin.y,
+        Some(kind) => pos.y + ctx.first_free_height(cx, cz, kind),
     };
     let piece_ground = bx.min_y + piece.ground_level_delta;
     piece.translate(0, ground - piece_ground, 0);
