@@ -6,7 +6,7 @@
 //! is in no world or in two. What its client is told, in BDS's order, and what
 //! holds until the client has answered, is in [`exchange`].
 //!
-//! Everything but players goes through nether portals only ([`send_through`],
+//! Everything but players goes through portals only ([`send_through`],
 //! [`actor`]), by the same wait and the same step.
 //!
 //! Everything may still go wrong before that step: the player disconnects,
@@ -28,6 +28,7 @@ use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
 use jolyne::valentine::McpePacket;
 
+use super::portal::end;
 use super::portal::link::{self, Passage};
 use super::portal::passers::CameThrough;
 use super::{ActorRef, Dimension, home, runs, within, worlds};
@@ -68,6 +69,11 @@ pub enum Arrival {
     Respawn,
     /// Through a nether portal, out of the one it leads to.
     NetherPortal(Passage),
+    /// Through an End portal, onto the platform in the End.
+    EndPlatform,
+    /// Out of the End by its exit portal, to where a player respawns, alive and
+    /// as it is.
+    EndExit,
 }
 
 /// Why somebody stays.
@@ -119,11 +125,11 @@ pub fn begin(
 /// [`begin`] for `actor`, which is no player, stands in a portal and
 /// [`may_go`]. Nothing is built for it: a portal that is gone when it is its
 /// turn keeps it here.
-pub(super) fn send_through(world: &mut World, actor: Entity, to: Dimension, passage: Passage) {
+pub(super) fn send_through(world: &mut World, actor: Entity, to: Dimension, arrival: Arrival) {
     let since = world.resource::<TickCounter>().current;
     world.entity_mut(actor).insert(Departing {
         to,
-        arrival: Arrival::NetherPortal(passage),
+        arrival,
         since,
         afterwards: Vec::new(),
     });
@@ -200,14 +206,14 @@ pub fn run(world: &mut World) {
             }
             Verdict::Go if moves == MOVES_PER_TICK => {}
             Verdict::Go if !one.player => {
-                if let Arrival::NetherPortal(passage) = one.arrival
-                    && !link::builds(world, one.to, &passage)
-                {
+                let builds = matches!(&one.arrival, Arrival::NetherPortal(passage)
+                    if link::builds(world, one.to, passage));
+                if !builds {
                     moves += 1;
                     going.push(actor::Going {
                         actor: one.actor,
                         to: one.to,
-                        passage,
+                        arrival: one.arrival,
                     });
                 } else if let Some(mut actor) = one.actor.get_mut(world) {
                     actor.remove::<Departing>();
@@ -262,6 +268,8 @@ impl Waiting {
             (ColumnRequest::Loading, _) if !self.late => Verdict::Wait,
             // It cannot stay dead: the respawn copes with what is missing.
             (_, Arrival::Respawn) => Verdict::Go,
+            // Nor can a player stay in the End for good.
+            (_, Arrival::EndExit) if self.player => Verdict::Go,
             (_, arrival) => {
                 let (to, player) = (self.to, self.player);
                 tracing::warn!(%to, ?arrival, player, "A destination did not load; who waits stays");
@@ -281,6 +289,12 @@ fn blocks_to_wait_for(world: &World, one: &Waiting) -> Vec<IVec3> {
             .and_then(|player| player.get::<PlayerSpawnPoint>())
             .map_or_else(Vec::new, respawn::point_blocks),
         Arrival::NetherPortal(passage) => link::columns(world, one.to, &passage),
+        Arrival::EndPlatform => end::platform_blocks(),
+        Arrival::EndExit => {
+            let point = one.actor.get(world);
+            let point = point.and_then(|player| player.get::<PlayerSpawnPoint>());
+            end::home_blocks(world, point)
+        }
     }
 }
 

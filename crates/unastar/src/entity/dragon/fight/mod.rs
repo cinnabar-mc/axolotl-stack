@@ -143,6 +143,11 @@ pub fn record(world: &World) -> Option<StoredEnd> {
     fight.read.then(|| fight.saved.clone())
 }
 
+/// Build a gateway in its frame around `middle`; its block actor is the caller's.
+pub(crate) fn raise_gateway(world: &mut World, middle: IVec3) {
+    build::gateway(world, middle);
+}
+
 /// The exit portal and whether it is open, once there is one.
 pub fn exit_portal(world: &World) -> Option<(IVec3, bool)> {
     let origin = world.get_resource::<DragonFight>()?.origin()?;

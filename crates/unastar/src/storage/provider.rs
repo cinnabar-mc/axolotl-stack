@@ -195,6 +195,10 @@ pub struct PlayerData {
     /// saved before it: a rested player.
     #[serde(default)]
     pub time_since_rest: u32,
+    /// The player left the End once and saw the credits. Our name; missing on
+    /// records saved before it.
+    #[serde(default)]
+    pub seen_credits: bool,
 }
 
 impl Default for PlayerData {
@@ -227,6 +231,7 @@ impl Default for PlayerData {
             ui: Vec::new(),
             enchanting_seed: None,
             time_since_rest: 0,
+            seen_credits: false,
         }
     }
 }

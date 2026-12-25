@@ -54,6 +54,7 @@ use crate::world::{ChunkManager, ChunkPos, OtherDimensionConfig, WorldConfig};
 use super::Dimension::{Nether, Overworld, TheEnd};
 
 mod across;
+mod the_end;
 
 struct Client {
     session: u64,

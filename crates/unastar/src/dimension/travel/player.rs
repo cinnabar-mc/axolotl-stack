@@ -18,6 +18,7 @@ use super::{Arrival, Departing};
 use crate::command::Operator;
 use crate::command::exec::{CameraState, FogStack, FunctionSchedule, Kicked, UnlockedRecipes};
 use crate::crafting::unlocks::RecipeWatch;
+use crate::dimension::portal::end::{self, SeenCredits, WatchingCredits};
 use crate::dimension::portal::{contact::PortalWait, link::come_out};
 use crate::dimension::{ActorRef, Dimension, OnlinePlayers, within};
 use crate::ecs::events::{ActionQueue, PluginAction};
@@ -144,6 +145,7 @@ carried! {
     pending_instant: PendingInstant,
     given_by_item: GivenByItem,
     spawn_point: PlayerSpawnPoint,
+    seen_credits: SeenCredits,
     tags: Tags,
     // What it has.
     main_inventory: MainInventory,
@@ -214,6 +216,7 @@ left_behind! {
     LastAttack,
     LastPetHit,
     PortalWait,
+    WatchingCredits,
     // It may go on before its client has acknowledged the last change.
     Arriving,
     Landing,
@@ -305,6 +308,33 @@ fn leave_world(world: &mut World, player: Entity) {
     signs::stop_editing(world, player);
 }
 
+/// Puts a player that left the End, and is in the world it respawns in, where it
+/// comes back.
+fn come_home(world: &mut World, player: Entity) {
+    let eye = end::home_place(world, player);
+    let block = eye.floor().as_ivec3();
+    let position = Position(eye);
+    let radius = world
+        .get::<ChunkRadius>(player)
+        .copied()
+        .unwrap_or_default()
+        .0;
+    let rotation = world.get::<Rotation>(player).copied().unwrap_or_default();
+    world.entity_mut(player).insert((
+        position,
+        SpatialChunk::from_position(&position),
+        LastBroadcastPosition {
+            x: eye.x,
+            y: eye.y,
+            z: eye.z,
+            yaw: rotation.yaw,
+            pitch: rotation.pitch,
+        },
+        ChunkLoader::new_at(radius, world_to_chunk_coords(block.x, block.z)),
+        PlayerMotion::spawned(eye),
+    ));
+}
+
 /// Puts the player into the current world, where `arrival` says.
 fn unpack(world: &mut World, luggage: Luggage, arrival: Arrival) {
     let Luggage {
@@ -325,8 +355,17 @@ fn unpack(world: &mut World, luggage: Luggage, arrival: Arrival) {
             carried.rotation = Some(Rotation::new(exit.yaw, passage.pitch));
             (exit.feet, exit.announced)
         }
-        // Dead at the corner of the block; `respawn` puts it on its feet.
-        Arrival::Respawn => {
+        Arrival::EndPlatform => {
+            let feet = end::platform(world);
+            // It looks on as it did, but level.
+            if let Some(rotation) = &mut carried.rotation {
+                rotation.pitch = 0.0;
+            }
+            (feet, feet)
+        }
+        // At the corner of the block. Dead, `respawn` puts it on its feet; from
+        // the End, `come_home` does.
+        Arrival::Respawn | Arrival::EndExit => {
             let own = carried.spawn_point.map(|point| point.position);
             let point = own.unwrap_or(world.resource::<WorldSpawn>().0);
             let corner = feet_block(point).as_dvec3();
@@ -390,11 +429,18 @@ fn unpack(world: &mut World, luggage: Luggage, arrival: Arrival) {
         }
         world.resource_mut::<ActionQueue>().push(action);
     }
-    let respawns = arrival == Arrival::Respawn;
-    if respawns {
-        world.resource_mut::<RespawnQueue>().0.push(player);
-    }
-    let moved = matches!(arrival, Arrival::NetherPortal(_));
-    exchange::arrive(world, player, announced, Landing { left, moved }, respawns);
+    let way = match arrival {
+        Arrival::Respawn => {
+            world.resource_mut::<RespawnQueue>().0.push(player);
+            exchange::Way::Dead
+        }
+        Arrival::EndExit => {
+            come_home(world, player);
+            exchange::Way::Home
+        }
+        Arrival::NetherPortal(_) | Arrival::EndPlatform => exchange::Way::Portal,
+        Arrival::At { .. } => exchange::Way::Sent,
+    };
+    exchange::arrive(world, player, announced, left, way);
     exchange::tell_everyone(world, player, departing.afterwards);
 }

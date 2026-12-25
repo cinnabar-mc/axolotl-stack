@@ -102,6 +102,7 @@ use std::collections::HashSet;
 use std::sync::Arc;
 use tracing::{error, info, warn};
 
+use crate::dimension::portal::end::SeenCredits;
 use crate::dimension::travel::{self, exchange};
 use crate::dimension::{self, ActorRef, Dimension, DimensionRules, OnlinePlayers, ParkedWorlds};
 use crate::ecs::{
@@ -305,6 +306,7 @@ pub(crate) fn player_record(world: &World, entity: Entity) -> Option<(uuid::Uuid
             .get::<TimeSinceRest>(entity)
             .filter(|_| !dead)
             .map_or(0, |rest| rest.0),
+        seen_credits: world.get::<SeenCredits>(entity).is_some(),
         held_slot: world
             .get::<HeldSlot>(entity)
             .map(|slot| slot.0)
@@ -667,6 +669,12 @@ impl GameServer {
         ecs.world_mut().init_resource::<fire::FireRandom>();
         ecs.world_mut()
             .init_resource::<dimension::portal::PortalWork>();
+        ecs.world_mut()
+            .init_resource::<dimension::portal::end::LostFrames>();
+        ecs.world_mut()
+            .init_resource::<dimension::portal::gateway::Gateways>();
+        ecs.world_mut()
+            .add_observer(dimension::portal::end::note_frame);
         ecs.world_mut().add_observer(fire::note_fire);
         ecs.world_mut()
             .init_resource::<growth::sniffer_egg::EggTicks>();
@@ -1229,6 +1237,9 @@ impl GameServer {
             (
                 dimension::portal::tick,
                 dimension::portal::passers::tick,
+                dimension::portal::end::close,
+                dimension::portal::end::tick,
+                dimension::portal::gateway::search,
                 fire::tick_fires,
                 growth::sniffer_egg::tick_eggs,
                 crate::world::weather::ground::tick_ground,
@@ -1676,6 +1687,7 @@ impl GameServer {
             .and_then(|saved| saved.enchanting_seed)
             .unwrap_or_else(|| crate::item::enchanting::new_seed(&mut rand::thread_rng()));
         let awake = saved_data.as_ref().map_or(0, |saved| saved.time_since_rest);
+        let seen_credits = saved_data.as_ref().is_some_and(|saved| saved.seen_credits);
         let (spawn_point, spawn_bed, tags, unlocked_recipes, unique_id) = saved_data
             .as_mut()
             .map(|saved| {
@@ -1811,6 +1823,9 @@ impl GameServer {
         // and how long it has been awake.
         let mut player = self.ecs.world_mut().entity_mut(entity);
         player.insert(TimeSinceRest(awake));
+        if seen_credits {
+            player.insert(SeenCredits);
+        }
         if let Some(point) = spawn_point {
             player.insert(crate::entity::player_life::respawn::PlayerSpawnPoint {
                 position: glam::DVec3::from_array(point),

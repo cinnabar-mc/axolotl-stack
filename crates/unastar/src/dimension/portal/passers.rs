@@ -13,7 +13,7 @@ use super::contact::passage;
 use super::records::PortalRecords;
 use super::{is_portal, leads_to, link};
 use crate::dimension::Dimension;
-use crate::dimension::travel::{self, Departing};
+use crate::dimension::travel::{self, Arrival, Departing};
 use crate::entity::components::{DroppedItem, PhysicsBody, Player, Position};
 use crate::entity::definition::components::RawCollisionBox;
 use crate::entity::mob::MobKind;
@@ -98,7 +98,7 @@ pub fn tick(
             && let Some(passage) = passage(world, actor, feet, cell)
             && !link::builds(world, to, &passage)
         {
-            travel::send_through(world, actor, to, passage);
+            travel::send_through(world, actor, to, Arrival::NetherPortal(passage));
         }
     }
 }

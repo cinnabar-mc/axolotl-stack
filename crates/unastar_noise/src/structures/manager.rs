@@ -61,6 +61,21 @@ impl StructureManager {
         }
     }
 
+    /// The chunk of the nearest stronghold to a block, by the placement alone;
+    /// `None` in a dimension without any.
+    pub fn nearest_stronghold(
+        &self,
+        ctx: &dyn StructureContext,
+        x: i32,
+        z: i32,
+    ) -> Option<(i32, i32)> {
+        let set =
+            self.possible_sets.iter().copied().find(|&set| {
+                super::generated::STRUCTURE_SETS[set].name == "minecraft:strongholds"
+            })?;
+        self.rings.nearest(set, ctx, x, z)
+    }
+
     /// `createStructures` for one chunk: at most one start per set.
     pub fn starts_in_chunk(&self, ctx: &dyn StructureContext, cx: i32, cz: i32) -> ChunkStarts {
         if let Some(s) = self.cache.lock().expect("structure cache").get(&(cx, cz)) {

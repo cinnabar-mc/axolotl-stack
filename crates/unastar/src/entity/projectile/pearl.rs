@@ -20,6 +20,9 @@
 //! spectator meanwhile is pulled. So a pearl knows its thrower by its unique id
 //! ([`Pearl`]). After a restart it flies on and pulls nobody.
 //!
+//! One that hits an End gateway pulls its thrower half into it, as on BDS, and
+//! the gateway takes the thrower a tick later. The pearl itself goes nowhere.
+//!
 //! A pearl flies where nobody is near: it keeps the chunk it is in in memory
 //! ([`keep_chunks`]) and is saved with it. Water does not slow it, bubbles carry
 //! it ([`lift`]): over soul sand it bobs at the surface for good (a stasis
@@ -31,6 +34,7 @@ use bevy_ecs::prelude::*;
 use glam::DVec3;
 use unastar_data::actor_components::body::ActorDamageCause;
 
+use crate::dimension::portal::gateway;
 use crate::dimension::{OnlinePlayers, worlds};
 use crate::entity::PLAYER_EYE_HEIGHT;
 use crate::entity::components::{Health, PlayerSession, Position};
@@ -200,7 +204,11 @@ pub(super) fn teleport_owner(world: &mut World, pearl: Entity, at: DVec3) {
     };
     let (Some(from), Some(feet)) = (
         world.get::<Position>(player).map(|eyes| eyes.0),
-        standing_room(world, at),
+        if gateway::beside(world, at) {
+            Some(at)
+        } else {
+            standing_room(world, at)
+        },
     ) else {
         return;
     };

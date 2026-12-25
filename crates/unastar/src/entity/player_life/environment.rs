@@ -59,7 +59,7 @@ use super::hurt::{apply_hit, send_player_event};
 use super::pvp::InputStart;
 use super::rules::PlayerRules;
 use super::{Dead, hurt_player};
-use crate::dimension::portal::contact;
+use crate::dimension::portal::{contact, end, gateway};
 use crate::ecs::resources::TickCounter;
 use crate::entity::PLAYER_EYE_HEIGHT;
 use crate::entity::components::{
@@ -165,6 +165,10 @@ enum Contact {
     Campfire(f32, ActorDamageCause),
     /// A nether portal ([`contact`]).
     Portal,
+    /// An End portal ([`end`]).
+    EndPortal,
+    /// An End gateway ([`gateway`]).
+    Gateway,
 }
 
 /// [`Contact`] per block runtime ID.
@@ -190,8 +194,14 @@ impl ContactTable {
                 if contacts.len() <= index {
                     contacts.resize(index + 1, Contact::None);
                 }
-                if entry.block_id() == BlockId::PORTAL {
-                    contacts[index] = Contact::Portal;
+                let way = match entry.block_id() {
+                    BlockId::PORTAL => Some(Contact::Portal),
+                    BlockId::END_PORTAL => Some(Contact::EndPortal),
+                    BlockId::END_GATEWAY => Some(Contact::Gateway),
+                    _ => None,
+                };
+                if let Some(way) = way {
+                    contacts[index] = way;
                     continue;
                 }
                 contacts[index] =
@@ -239,6 +249,10 @@ struct Overlap {
     campfire: Option<(f32, ActorDamageCause)>,
     /// A nether portal block.
     portal: Option<IVec3>,
+    /// An End portal.
+    end_portal: bool,
+    /// An End gateway.
+    gateway: Option<IVec3>,
 }
 
 fn overlap(world: &World, table: &ContactTable, feet: DVec3, rules: &PlayerRules) -> Overlap {
@@ -264,6 +278,8 @@ fn overlap(world: &World, table: &ContactTable, feet: DVec3, rules: &PlayerRules
                     }
                     Contact::Lava => found.lava = true,
                     Contact::Portal => found.portal = Some(IVec3::new(x, y, z)),
+                    Contact::EndPortal => found.end_portal = true,
+                    Contact::Gateway => found.gateway = Some(IVec3::new(x, y, z)),
                     Contact::Holds => found.ends_fall = true,
                     Contact::Climbed => found.ends_fall |= IVec3::new(x, y, z) == foot,
                     Contact::Fire(damage) => {
@@ -449,6 +465,12 @@ pub fn hurt_players_by_environment(
             fall.fall = FallDistance::default();
         }
         contact::tick(world, player, feet, overlap.portal);
+        if overlap.end_portal {
+            end::touched(world, player);
+        }
+        if let Some(gate) = overlap.gateway {
+            gateway::touched(world, player, gate);
+        }
         if !hurtable(world, player) {
             continue;
         }

@@ -171,7 +171,7 @@ pub(super) fn respawn_packet(spawn: DVec3, state: EnumsPlayerRespawnState) -> Mc
 }
 
 /// `Respawn` in `state` with `position` as the wire carries it.
-fn respawn_packet_at(position: Vec3, state: EnumsPlayerRespawnState) -> McpePacket {
+pub(crate) fn respawn_packet_at(position: Vec3, state: EnumsPlayerRespawnState) -> McpePacket {
     McpePacket::from(RespawnPacket {
         position,
         state,

@@ -317,6 +317,9 @@ impl GameServer {
             McpePacketData::LecternUpdatePacket(pk) => {
                 super::utility::turn_page(world, entity, &pk);
             }
+            McpePacketData::ShowCreditsPacket(pk) => {
+                crate::dimension::portal::end::credits_over(world, entity, &pk);
+            }
             McpePacketData::ServerboundLoadingScreenPacket(pk) => {
                 exchange::loading_screen(world, entity, &pk);
             }

@@ -1,0 +1,368 @@
+//! Into the End, out of it and through its gateways
+//! (`docs/research/dimensions-bds-1.26.51.md`, Q20 and Q22).
+
+use glam::IVec3;
+use jolyne::valentine::ShowCreditsPacket;
+use zuri_nbt::{NBTTag, tag};
+
+use super::*;
+use crate::dimension::portal::end::{SeenCredits, WatchingCredits};
+use crate::entity::mob::MobKind;
+use crate::entity::mob::persistence::{MobUniqueId, unique_id};
+use crate::entity::systems::BlockSource;
+use crate::registry::block::BlockId;
+use crate::server::game::block_actors;
+
+/// A place on the platform every dimension of the test has, and where the feet
+/// are in it.
+const DOOR: IVec3 = IVec3::new(4, 16, 4);
+const GATE: IVec3 = IVec3::new(8, 16, 4);
+
+fn feet_in(cell: IVec3) -> DVec3 {
+    cell.as_dvec3() + DVec3::new(0.5, 0.0, 0.5)
+}
+
+fn answer(state: i32) -> ShowCreditsPacket {
+    ShowCreditsPacket {
+        credits_state: state,
+        ..Default::default()
+    }
+}
+
+impl Room {
+    fn set(&mut self, dimension: Dimension, at: IVec3, block: &str) {
+        let IVec3 { x, y, z } = at;
+        self.run(&format!(
+            "execute in {dimension} run setblock {x} {y} {z} {block}"
+        ));
+    }
+
+    /// Puts the player's feet somewhere in its world, without a journey.
+    fn put(&mut self, session: u64, feet: DVec3) {
+        self.with(session, |world, player| {
+            world.get_mut::<Position>(player).unwrap().0 = feet + DVec3::Y * PLAYER_EYE_HEIGHT;
+        });
+    }
+
+    fn end<R>(&mut self, f: impl FnOnce(&mut World) -> R) -> R {
+        within(self.server.ecs.world_mut(), TheEnd, f).expect("the server runs it")
+    }
+
+    /// A cow with its feet at `feet`, and the id it is stored under.
+    fn cow(&mut self, dimension: Dimension, feet: DVec3) -> i64 {
+        let cow = within(self.server.ecs.world_mut(), dimension, |world| {
+            let cow = "minecraft:cow";
+            let cow = spawn_mob(world, cow, feet, 0.0, SpawnCause::Spawned).unwrap();
+            unique_id(world, cow)
+        });
+        cow.expect("the server runs it")
+    }
+
+    /// Where the mobs stored under `id` are.
+    fn found(&self, id: i64) -> Vec<(Dimension, DVec3)> {
+        worlds(self.server.ecs.world())
+            .flat_map(|world| {
+                let here = Dimension::of(world);
+                let mobs = world.try_query_filtered::<(&Position, &MobUniqueId), With<MobKind>>();
+                mobs.map_or_else(Vec::new, |mut mobs| {
+                    mobs.iter(world)
+                        .filter(|(_, stored)| stored.0 == id)
+                        .map(|(at, _)| (here, at.0))
+                        .collect()
+                })
+            })
+            .collect()
+    }
+
+    /// How often the client was shown the credits since the last time.
+    fn credits(&mut self, session: u64) -> usize {
+        let got = self.got(session);
+        let shown = |packet: &McpePacketData| matches!(packet, McpePacketData::ShowCreditsPacket(pk) if pk.credits_state == 0);
+        got.iter().filter(|(_, packet)| shown(packet)).count()
+    }
+}
+
+/// An End portal takes a player at once, to the corner of (100, 50, 0) with its
+/// yaw, onto a platform; and a cow, once. Every arrival makes the platform new,
+/// and what a chest on it held is still there.
+#[test]
+fn an_end_portal_leads_to_a_platform_that_is_made_new() {
+    let mut room = Room::new();
+    room.join(1, "Steve", HOME);
+    room.join(2, "Alex", HOME);
+    room.set(Overworld, DOOR, "end_portal");
+    room.with(1, |world, player| {
+        world.entity_mut(player).insert(Rotation::new(45.0, 20.0));
+    });
+    room.got(1);
+    room.put(1, feet_in(DOOR));
+    room.until("the way into the End", |room| {
+        room.actor(1).dimension() == TheEnd
+    });
+    let arrived = DVec3::new(100.0, 50.0, 0.0);
+    assert!(room.feet(1).distance(arrived) < 1e-9, "{}", room.feet(1));
+    let look: Rotation = room.get(1).unwrap();
+    assert_eq!((look.yaw, look.pitch), (45.0, 0.0));
+    let change = room.change(1).expect("told to follow");
+    let place = &change.position;
+    assert_eq!((place.x, place.y, place.z), (100.0, 50.0, 0.0));
+    assert!(!change.respawn);
+    room.settle();
+
+    // As in the recording: a stone in the obsidian and one over it, a chest, and
+    // dirt below, which stays.
+    room.set(TheEnd, IVec3::new(98, 49, 0), "stone");
+    room.set(TheEnd, IVec3::new(98, 52, 0), "stone");
+    room.set(TheEnd, IVec3::new(102, 48, 2), "dirt");
+    room.set(TheEnd, IVec3::new(99, 49, 2), "chest");
+    room.run("execute in the_end run replaceitem block 99 49 2 slot.container 0 diamond 5");
+    assert_eq!(room.count("minecraft:diamond"), 0, "in the chest");
+    let id = room.cow(Overworld, feet_in(DOOR));
+    room.until("the cow's way", |room| {
+        room.found(id).iter().any(|(there, _)| *there == TheEnd)
+    });
+    assert_eq!(room.found(id).len(), 1, "one cow");
+    assert_eq!(room.count("minecraft:diamond"), 5, "what the chest held");
+    let blocks = room.end(|world| {
+        let name = |x, y, z| {
+            let state = world.block_at(IVec3::new(x, y, z)).unwrap();
+            world.registry().block_id(state).unwrap()
+        };
+        [
+            name(98, 49, 0),
+            name(98, 52, 0),
+            name(99, 49, 2),
+            name(102, 48, 2),
+        ]
+    });
+    let expected = [
+        BlockId::OBSIDIAN,
+        BlockId::AIR,
+        BlockId::OBSIDIAN,
+        BlockId::DIRT,
+    ];
+    assert_eq!(blocks, expected);
+    assert_eq!(
+        room.actor(2).dimension(),
+        Overworld,
+        "who stands beside stays"
+    );
+}
+
+/// What is compared of the way home: the packets that say so, in their order.
+/// Places are the server's own.
+fn way_home(packet: &McpePacketData) -> Option<String> {
+    use McpePacketData as P;
+    Some(match packet {
+        P::ShowCreditsPacket(credits) => format!("credits {}", credits.credits_state),
+        P::RespawnPacket(respawn) => format!("respawn {:?}", respawn.state),
+        P::ChangeDimensionPacket(change) => format!(
+            "change {} {} {}",
+            change.dimension_id.value,
+            change.respawn,
+            change.loading_screen_id.is_some()
+        ),
+        P::PlayerActionPacket(done) => format!("action {:?}", done.action),
+        P::SetHealthPacket(_) => "health".into(),
+        P::MovePlayerPacket(moved) => format!("move {:?}", moved.position_mode),
+        _ => return None,
+    })
+}
+
+/// The exchange of the first way out of the End, from the change on, is BDS's.
+#[test]
+fn the_way_home_is_told_as_on_bds() {
+    let recorded = include_str!("../testdata/bds-end-exit.jsonl")
+        .lines()
+        .map(|line| serde_json::from_str::<Row>(line).unwrap())
+        .filter(|row| row.trip == "first" && row.dir == "s2c")
+        .filter_map(|row| way_home(&decode(row.hex.as_deref()?)));
+    let from_the_change = |lines: Vec<String>| {
+        let start = lines.iter().position(|line| line.starts_with("change"));
+        // `Respawn` comes directly before it.
+        lines[start.expect("a change of dimension") - 1..].to_vec()
+    };
+    let recorded = from_the_change(recorded.collect());
+
+    let mut room = Room::new();
+    room.join(1, "Steve", HOME);
+    room.go(1, TheEnd);
+    room.settle();
+    room.set(TheEnd, DOOR, "end_portal");
+    room.put(1, feet_in(DOOR));
+    room.turn();
+    room.got(1);
+    room.say(1, answer(1));
+    room.until("the way home", |room| {
+        room.actor(1).dimension() == Overworld
+    });
+    room.settle();
+    let ours = room.got(1);
+    let ours = ours.iter().filter_map(|(_, packet)| way_home(packet));
+    let mut ours = from_the_change(ours.collect());
+    ours.truncate(recorded.len());
+    assert_eq!(ours, recorded);
+}
+
+/// Nobody leaves the End before its client is done with the credits, which are
+/// shown once in a life; and what a client says of credits it was not shown
+/// counts for nothing. The player comes home as it is, at its spawn point's corner.
+#[test]
+fn the_credits_are_shown_once_and_waited_for() {
+    let mut room = Room::new();
+    room.join(1, "Steve", HOME);
+    room.run("spawnpoint Steve 6 16 7");
+    // In the Overworld and in the End: said without having been shown any.
+    room.say(1, answer(1));
+    room.go(1, TheEnd);
+    room.settle();
+    room.set(TheEnd, DOOR, "end_portal");
+    room.say(1, answer(1));
+    for _ in 0..5 {
+        room.turn();
+    }
+    assert_eq!(room.actor(1).dimension(), TheEnd);
+    assert!(room.get::<SeenCredits>(1).is_none());
+
+    room.with(1, |world, player| {
+        world.get_mut::<Health>(player).unwrap().current = 13.0;
+    });
+    room.got(1);
+    room.put(1, feet_in(DOOR));
+    for _ in 0..200 {
+        room.turn();
+    }
+    assert_eq!(room.credits(1), 1, "however long it stands there");
+    assert_eq!(room.actor(1).dimension(), TheEnd);
+    // Only "over" is an answer.
+    room.say(1, answer(0));
+    room.turn();
+    assert!(room.get::<WatchingCredits>(1).is_some());
+    room.say(1, answer(1));
+    room.say(1, answer(1));
+    room.until("the way home", |room| {
+        room.actor(1).dimension() == Overworld
+    });
+    room.settle();
+    let corner = DVec3::new(6.0, 16.0, 7.0);
+    assert!(room.feet(1).distance(corner) < 1e-6, "{}", room.feet(1));
+    let health: Health = room.get(1).unwrap();
+    assert!((health.current - 13.0).abs() < f32::EPSILON);
+    let seen = room.with(1, |world, player| {
+        player_record(world, player).unwrap().1.seen_credits
+    });
+    assert!(seen, "it is saved");
+
+    room.go(1, TheEnd);
+    room.settle();
+    room.got(1);
+    room.put(1, feet_in(DOOR));
+    room.until("the second way home", |room| {
+        room.actor(1).dimension() == Overworld
+    });
+    assert_eq!(room.credits(1), 0);
+}
+
+fn exit(world: &World, gate: IVec3) -> Option<IVec3> {
+    let actor = block_actors::read(world, gate)?;
+    let Some(NBTTag::List(place)) = actor.0.get("ExitPortal") else {
+        return None;
+    };
+    let number = |tag: &NBTTag| match tag {
+        NBTTag::Int(value) => value.0,
+        other => panic!("{other:?}"),
+    };
+    let place: Vec<i32> = place.0.iter().map(number).collect();
+    Some(IVec3::new(place[0], place[1], place[2]))
+}
+
+/// A gateway without an exit finds one far out, over nothing on an island of its
+/// own, with a gateway back 10 blocks over the ground. Who goes in comes out
+/// there on its feet, and a cow is one cow afterwards.
+#[test]
+fn a_gateway_makes_its_exit_and_the_way_back() {
+    let mut room = Room::new();
+    room.join(1, "Steve", HOME);
+    room.go(1, TheEnd);
+    room.settle();
+    room.set(TheEnd, GATE, "end_gateway");
+    room.put(1, feet_in(GATE));
+    room.got(1);
+    room.until("the way through the gateway", |room| room.feet(1).x > 500.0);
+    assert_eq!(room.actor(1).dimension(), TheEnd);
+    let feet = room.feet(1);
+    let far = feet.with_y(0.0).length();
+    assert!((1000.0..1400.0).contains(&far), "{feet}");
+    let cell = feet.floor().as_ivec3();
+    let back = cell + IVec3::Y * 9;
+    let (out, home, under, partner) = room.end(|world| {
+        let is = |at, block| {
+            let state = world.block_at(at).unwrap();
+            world.registry().is(state, block)
+        };
+        (
+            exit(world, GATE),
+            exit(world, back),
+            is(cell - IVec3::Y, BlockId::END_STONE),
+            is(back, BlockId::END_GATEWAY),
+        )
+    });
+    assert_eq!(out, Some(cell), "the gateway knows it from now on");
+    assert!(
+        under && partner,
+        "it stands on the island under the way back"
+    );
+    let home = home.expect("the way back leads somewhere");
+    assert!((home - GATE).abs().max_element() <= 6, "{home}");
+    let took = room.got(1).iter().any(|(_, packet)| {
+        matches!(packet, McpePacketData::BlockEventPacket(event)
+            if (event.event_type, event.event_value) == (1, 0))
+    });
+    assert!(took, "those who see the gateway are told");
+
+    // The cow goes in once the gateway has rested, and the way back works.
+    room.put(1, feet_in(back));
+    room.until("the way back", |room| room.feet(1).x < 500.0);
+    room.settle();
+    let id = room.cow(TheEnd, feet_in(GATE));
+    room.until("the cow's way", |room| {
+        room.found(id).iter().any(|(_, at)| at.x > 500.0)
+    });
+    assert_eq!(room.found(id).len(), 1, "one cow");
+}
+
+/// A saved exit that is outside of every world is none, and one over a block
+/// leads on top of it: BDS names the block once a gateway was used.
+#[test]
+fn a_saved_exit_is_read_as_bds_means_it() {
+    let mut room = Room::new();
+    room.join(1, "Steve", HOME);
+    room.go(1, TheEnd);
+    room.settle();
+    room.set(TheEnd, GATE, "end_gateway");
+    let lead = |room: &mut Room, place: [i32; 3]| {
+        room.end(|world| {
+            let mut fields = block_actors::header("EndGateway", GATE);
+            let place = place.map(block_actors::int);
+            fields.insert("ExitPortal".into(), NBTTag::List(tag::List(place.into())));
+            block_actors::write(world, GATE, tag::Compound(fields)).unwrap();
+        });
+    };
+    // The floor of the platform is under y 16.
+    lead(&mut room, [2, 15, 2]);
+    room.put(1, feet_in(GATE));
+    room.until("the way through", |room| room.feet(1).x < 5.0);
+    let there = DVec3::new(2.5, 16.0, 2.5);
+    assert!(room.feet(1).distance(there) < 1e-9, "{}", room.feet(1));
+
+    lead(&mut room, [i32::MIN, 60, i32::MAX]);
+    for _ in 0..50 {
+        room.turn();
+    }
+    room.put(1, feet_in(GATE));
+    room.until("another exit", |room| {
+        room.feet(1).with_y(0.0).length() > 900.0
+    });
+    let far = room.feet(1).with_y(0.0).length();
+    assert!(far < 1400.0, "one of ours: {far}");
+}
