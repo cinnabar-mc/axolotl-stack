@@ -25,13 +25,13 @@ const DEADLINE: Duration = Duration::from_secs(60);
 
 /// What the ticks of one dimension wait for.
 #[derive(Debug, Default)]
-pub(crate) struct Waits {
+pub(crate) struct TickWaits {
     off: bool,
     /// Re-encodings started and not received yet.
     reencoding: usize,
 }
 
-impl Waits {
+impl TickWaits {
     pub(super) fn reencoding(&mut self) {
         self.reencoding += 1;
     }
