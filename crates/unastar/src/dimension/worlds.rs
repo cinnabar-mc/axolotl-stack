@@ -69,6 +69,22 @@ pub fn is_home(world: &World) -> bool {
     world.contains_resource::<Home>() || !world.contains_resource::<ParkedWorlds>()
 }
 
+/// The server's home dimension.
+pub fn home(world: &World) -> Dimension {
+    world
+        .get_resource::<ParkedWorlds>()
+        .and_then(|parked| parked.runs.first().copied())
+        .unwrap_or_else(|| Dimension::of(world))
+}
+
+/// Whether the server runs `dimension`.
+pub fn runs(world: &World, dimension: Dimension) -> bool {
+    world.get_resource::<ParkedWorlds>().map_or_else(
+        || Dimension::of(world) == dimension,
+        |parked| parked.runs.contains(&dimension),
+    )
+}
+
 /// Every world there is: the current one, then the others.
 ///
 /// For reading components. The others hold no server-wide resource.
@@ -109,10 +125,7 @@ fn send_all(world: &World, packet: &McpePacket) {
 /// always and first, another one while it holds a player or a chunk, or loads
 /// or writes one.
 pub fn awake(world: &World) -> Vec<Dimension> {
-    let home = world
-        .get_resource::<ParkedWorlds>()
-        .and_then(|parked| parked.runs.first().copied())
-        .unwrap_or_else(|| Dimension::of(world));
+    let home = home(world);
     let mut others: Vec<Dimension> = worlds(world)
         .filter(|world| stirs(world))
         .map(Dimension::of)
@@ -184,11 +197,7 @@ pub(crate) fn enter(world: &mut World, dimension: Dimension) -> Option<Dimension
     if left == dimension {
         return Some(left);
     }
-    if !world
-        .get_resource::<ParkedWorlds>()?
-        .runs
-        .contains(&dimension)
-    {
+    if !runs(world, dimension) {
         return None;
     }
     // Commands that hooks and observers queued belong to the world they ran in.

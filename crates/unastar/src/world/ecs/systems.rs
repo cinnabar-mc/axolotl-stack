@@ -180,7 +180,12 @@ pub fn send_chunk_publisher_updates(
             &ChunkLoader,
             &mut LastPublisherState,
         ),
-        With<Player>,
+        // One that has just changed dimension is sent its old view once more
+        // instead (`dimension::travel::exchange`).
+        (
+            With<Player>,
+            Without<crate::dimension::travel::exchange::Landing>,
+        ),
     >,
 ) {
     for (player_entity, position, session, loader, mut publisher_state) in players.iter_mut() {

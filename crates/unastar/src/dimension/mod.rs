@@ -12,12 +12,14 @@
 //!   not: two worlds hand out equal ones.
 //! - [`broadcast`] reaches every player, wherever it is. A query reaches the
 //!   players of one dimension.
+//! - [`travel`] takes an actor from one dimension to another.
 //! - Between ticks the *home* world is the current one: the Overworld, or the
 //!   one dimension of a server configured to run only that.
 
 mod online;
 mod rules;
 mod scope;
+pub mod travel;
 mod worlds;
 
 #[cfg(test)]
@@ -32,9 +34,10 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::world::EntityRef;
 
 pub use online::OnlinePlayers;
-pub use rules::{DimensionRules, build_range};
+pub use rules::{DimensionRules, NETHER_SCALE, build_range};
 pub use worlds::{
-    Everyone, ParkedWorlds, at_home, awake, broadcast, each_world, is_home, within, worlds,
+    Everyone, ParkedWorlds, at_home, awake, broadcast, each_world, home, is_home, runs, within,
+    worlds,
 };
 pub(crate) use worlds::{Home, enter};
 

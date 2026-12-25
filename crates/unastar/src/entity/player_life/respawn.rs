@@ -32,6 +32,7 @@ use jolyne::valentine::{McpePacket, MovePlayerPacket, RespawnPacket};
 
 use super::environment::{Burning, PlayerFall};
 use super::{Dead, attributes};
+use crate::dimension::{Dimension, travel};
 use crate::entity::components::{
     Health, Hunger, PlayerSession, Position, Rotation, RuntimeEntityId,
 };
@@ -134,6 +135,20 @@ pub fn respawn_position(world: &World, player: Entity) -> DVec3 {
     point.position + DVec3::Y * f64::from(free.y - feet.y)
 }
 
+/// Where a dead `player` is saved: where it comes back. In another dimension
+/// nobody looks whether its point has room; the respawn there would.
+pub(crate) fn saved_at(world: &World, player: Entity) -> (Dimension, DVec3) {
+    let home = travel::respawn_dimension(world);
+    let position = if home == Dimension::of(world) {
+        respawn_position(world, player)
+    } else {
+        world
+            .get::<PlayerSpawnPoint>(player)
+            .map_or(world.resource::<WorldSpawn>().0, |point| point.position)
+    };
+    (home, position)
+}
+
 /// Players whose client asked to respawn, with `Respawn`
 /// client-ready-to-spawn or `PlayerAction` respawn: this tick's and those
 /// still waiting for their spawn's blocks ([`spawn_blocks`]).
@@ -216,17 +231,24 @@ fn answer_client(world: &World, player: Entity) {
     ));
 }
 
-/// Whether the blocks `player`'s respawn point depends on are in memory: the
-/// bed of a bed's point ([`super::sleep::check_spawn_bed`]) and the column
-/// the player comes back in ([`respawn_position`]). Asks for those that are
-/// not.
+/// The blocks a respawn at `point` depends on: the bed that set it
+/// ([`super::sleep::check_spawn_bed`]) and the place the player comes back in
+/// ([`respawn_position`]).
+pub(crate) fn point_blocks(point: &PlayerSpawnPoint) -> Vec<glam::IVec3> {
+    [Some(feet_block(point.position)), point.bed]
+        .into_iter()
+        .flatten()
+        .collect()
+}
+
+/// Whether the blocks `player`'s respawn point depends on are in memory. Asks
+/// for those that are not.
 fn spawn_blocks(world: &mut World, player: Entity) -> ColumnRequest {
     let Some(point) = world.get::<PlayerSpawnPoint>(player).copied() else {
         return ColumnRequest::Loaded;
     };
-    [Some(feet_block(point.position)), point.bed]
+    point_blocks(&point)
         .into_iter()
-        .flatten()
         .fold(ColumnRequest::Loaded, |worst, block| {
             worst.max(request_column(
                 world,
@@ -244,6 +266,14 @@ pub fn apply_respawn_requests(world: &mut World, mut requests: Local<Vec<Entity>
     std::mem::swap(&mut *requests, &mut world.resource_mut::<RespawnQueue>().0);
     for player in requests.drain(..) {
         if world.get_entity(player).is_err() || world.get::<Dead>(player).is_none() {
+            continue;
+        }
+        // A player that died elsewhere goes home first, still dead, and asks
+        // again there.
+        let home = travel::respawn_dimension(world);
+        if home != Dimension::of(world) {
+            // Refused while it is on the way already.
+            let _ = travel::begin(world, player, home, travel::Arrival::Respawn);
             continue;
         }
         let blocks = spawn_blocks(world, player);

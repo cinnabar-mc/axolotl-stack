@@ -382,11 +382,13 @@ impl UnastarServer {
                         &mut inbound,
                         self.config.players.save_on_disconnect,
                         |server| {
-                            // Game tick (queues packets to broadcast systems), then plugins.
+                            // Game tick (queues packets to broadcast systems), then plugins,
+                            // then whoever changes dimension.
                             let ecs_start = std::time::Instant::now();
                             server.tick();
                             let ecs_end = std::time::Instant::now();
                             plugin_manager.tick(server.ecs.world_mut());
+                            server.travel();
                             stages = (ecs_start, ecs_end, std::time::Instant::now());
                         },
                     )

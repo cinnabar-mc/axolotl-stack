@@ -12,6 +12,8 @@
 //! | `super_flat` | [`FlatGenerator`] | classic superflat layers |
 //! | `void_spawn_platform` | [`VoidGenerator`] | stone platform around the origin |
 
+use crate::dimension::Dimension;
+
 pub mod aquifer;
 #[cfg(feature = "bedrock-worldgen")]
 pub mod bedrock;
@@ -46,6 +48,16 @@ pub enum JavaDimension {
     Overworld,
     Nether,
     End,
+}
+
+impl From<Dimension> for JavaDimension {
+    fn from(dimension: Dimension) -> Self {
+        match dimension {
+            Dimension::Overworld => Self::Overworld,
+            Dimension::Nether => Self::Nether,
+            Dimension::TheEnd => Self::End,
+        }
+    }
 }
 
 impl JavaDimension {

@@ -117,6 +117,7 @@ server_wide! {
     // Ids that no two actors of the server share.
     persistence::LoadedActorIds,
     types::ItemEntityIdCounter,
+    exchange::LoadingScreens,
     // Who is online, and administration.
     commands::ConsoleNotes,
     exec::Allowlist,
@@ -134,6 +135,7 @@ server_wide! {
 }
 
 use super::online;
+use super::travel::exchange;
 
 /// The resources every dimension has for itself. Only for the test: whatever
 /// is not server-wide is per dimension, listed or not.
