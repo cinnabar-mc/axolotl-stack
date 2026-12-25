@@ -434,8 +434,8 @@ fn a_client_that_sends_no_inputs_has_a_limited_number_of_actions_waiting() {
 }
 
 /// What a player does waits for its next input; commands, chat, swings and the opened
-/// inventory do not (`pvp-race-queue`, `-model`, `-switch-attack`). What works on an open
-/// window no capture placed.
+/// inventory do not (`pvp-race-queue`, `-model`, `-switch-attack`), nor do stack requests
+/// (`switch-stack`).
 #[test]
 fn what_a_player_does_waits_and_the_rest_does_not() {
     let transaction = |transaction| {
@@ -478,6 +478,7 @@ fn what_a_player_does_waits_and_the_rest_does_not() {
             vec![
                 McpePacketData::CommandRequestPacket(Default::default()),
                 McpePacketData::TextPacket(Default::default()),
+                McpePacketData::ItemStackRequestPacket(Default::default()),
                 animate(AnimateAction::Swing),
                 interact(InteractAction::Openinventory),
             ],
@@ -506,7 +507,6 @@ fn what_a_player_does_waits_and_the_rest_does_not() {
             vec![
                 interact(InteractAction::Interactupdate),
                 animate(AnimateAction::Criticalhit),
-                McpePacketData::ItemStackRequestPacket(Default::default()),
             ],
         ),
     ] {

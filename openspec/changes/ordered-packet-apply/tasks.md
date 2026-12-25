@@ -32,7 +32,7 @@ alone.
 ## 3. The rest
 
 - [ ] 3.1 The second session of everything, when it is evaluated
-- [ ] 3.2 BDS mines on by itself once a break has begun, a tick at a time, without inputs (`switch-break`); ours goes on by inputs, which the guarded breaking counts. A change of its own
+- [x] 3.2 BDS mines on once a break has begun, keeps the progress when the tool changes and breaks a block set there meanwhile (`switch-break`): built since the breaking capture of 2026-11-10 (`docs/quirks/bds.md`, Blocks / mining). It goes on by inputs, idle ones too, and not in ticks without one; the new sessions send one every tick and cannot tell the two apart
 - [ ] 3.3 Plugin events in the order things happen: `consolidate_domain_events` goes
 
 ## 4. Close the change

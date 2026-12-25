@@ -53,15 +53,16 @@ pub enum Timing {
 }
 
 /// The timing of a packet. Captures placed commands, chat, swings, the opened inventory,
+/// stack requests (a swap overtakes an attack that waits and changes what it hits with),
 /// inputs, attacks, uses in the air, clicks on blocks and hotbar switches. The other
 /// things a player does with what it holds (letting a bow go, using a mob, picking a
 /// block) wait with them, or they would overtake a switch or a use sent before them.
 pub fn timing(packet: &McpePacketData) -> Timing {
     match packet {
         McpePacketData::PlayerAuthInputPacket(_) => Timing::Input,
-        McpePacketData::CommandRequestPacket(_) | McpePacketData::TextPacket(_) => {
-            Timing::OnArrival
-        }
+        McpePacketData::CommandRequestPacket(_)
+        | McpePacketData::TextPacket(_)
+        | McpePacketData::ItemStackRequestPacket(_) => Timing::OnArrival,
         McpePacketData::AnimatePacket(animate) if animate.action == AnimateAction::Swing => {
             Timing::OnArrival
         }
