@@ -355,6 +355,10 @@ fn break_fence(h: &mut Replay) {
 #[test]
 fn bds_a_lead_leashes_the_cow_and_is_used_up() {
     let (mut h, cow) = pasture();
+    // The recorded cow had stood there for a while; a new one starts to
+    // breathe, and shows the flag for it, in the tick after its first.
+    h.tick();
+    h.drain();
     let id = unique(h.world(), cow);
     let before = long(h.world(), cow, ids::RESERVED_0);
     send(&mut h, 376, Some(cow));

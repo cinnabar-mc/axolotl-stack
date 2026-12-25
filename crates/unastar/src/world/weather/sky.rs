@@ -95,6 +95,13 @@ pub fn falling_on(world: &World, pos: IVec3) -> Option<Precipitation> {
     climate_at(world, pos)
 }
 
+/// Whether a thunderstorm is over `pos`, whatever covers it: it thunders, and
+/// the biome there is one it rains or snows in.
+pub fn storm_over(world: &World, pos: IVec3) -> bool {
+    let (levels, now) = super::levels(world);
+    levels.lightning_strikes(now) && climate_at(world, pos).is_some()
+}
+
 /// Whether rain falls on `pos` now.
 pub fn rains_on(world: &World, pos: IVec3) -> bool {
     falling_on(world, pos) == Some(Precipitation::Rain)

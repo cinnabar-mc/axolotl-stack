@@ -170,6 +170,9 @@ pub(crate) fn placed(world: &mut World, player: Entity, pos: IVec3) {
     if crate::block_entity::ContainerKind::from_block(&entry.string_id).is_some() {
         return;
     }
+    if super::utility::placed_hive(world, player, pos, &entry) {
+        return;
+    }
     let Some(mut compound) = default_compound(&entry.string_id, pos) else {
         return;
     };

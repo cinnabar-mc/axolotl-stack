@@ -4,7 +4,7 @@ use std::collections::HashMap;
 
 use bevy_ecs::prelude::*;
 use glam::DVec3;
-use zuri_nbt::{NBTTag, encoding::LittleEndian, tag};
+use zuri_nbt::{NBTTag, tag};
 
 use crate::ecs::resources::TickCounter;
 use crate::entity::components::{Health, OnGround, Position, Rotation, Tags, Velocity};
@@ -16,6 +16,7 @@ use crate::entity::mob::components::{NameableConfig, Timer};
 use crate::entity::mob::interaction::naming::CustomName;
 use crate::entity::mob::life::ageing::BabyAge;
 use crate::entity::mob::state::{BreedCooldown, InLove, Persistent};
+use crate::item::nbt::write_sorted;
 
 use super::{
     FOLLOW_RANGE_ATTRIBUTE, HEALTH_ATTRIBUTE, KNOCKBACK_RESISTANCE_ATTRIBUTE, SPAWN_BONUS_MODIFIER,
@@ -27,7 +28,9 @@ pub(super) fn list<T: Into<NBTTag>>(values: impl IntoIterator<Item = T>) -> NBTT
     NBTTag::List(tag::List(values.into_iter().map(Into::into).collect()))
 }
 
-/// Encode one mob as Bedrock actor NBT. `mob` must be a mob entity.
+/// Encode one mob as Bedrock actor NBT. `mob` must be a mob entity. The same
+/// state always gives the same bytes: the autosave compares them to tell
+/// whether a mob changed.
 pub(super) fn encode_mob(world: &World, mob: Entity, unique_id: i64) -> Vec<u8> {
     let archetype = &world.get::<MobKind>(mob).expect("saved actors are mobs").0;
     let state = world
@@ -174,6 +177,9 @@ pub(super) fn encode_mob(world: &World, mob: Entity, unique_id: i64) -> Vec<u8> 
     for (name, value) in crate::entity::mob::life::wild_records::save(world, mob) {
         put(name, value);
     }
+    for (name, value) in crate::entity::mob::life::shore_records::save(world, mob) {
+        put(name, value);
+    }
     if let Some((name, links)) = crate::entity::riding::persist::save(world, mob) {
         put(name, links);
     }
@@ -204,9 +210,8 @@ pub(super) fn encode_mob(world: &World, mob: Entity, unique_id: i64) -> Vec<u8> 
     }
 
     let mut out = Vec::new();
-    NBTTag::Compound(fields.into())
-        .write(&mut out, LittleEndian)
-        .expect("actor NBT lists are homogeneous and write into a Vec");
+    write_sorted(&mut out, &fields.into())
+        .expect("actor NBT lists are homogeneous and its strings are short");
     out
 }
 

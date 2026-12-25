@@ -23,6 +23,10 @@ const MAX_ENTRIES: usize = MAX_BUTTONS + 2;
 /// measured. Everybody near the NPC gets the list as actor data.
 pub const MAX_ACTIONS_BYTES: usize = 32 * 1024;
 
+/// The longest text a saved record holds, in bytes. Written out, a list says
+/// each command twice, so a client's can grow past it.
+pub const MAX_SAVED_BYTES: usize = u16::MAX as usize;
+
 const COMMANDS: u8 = 1;
 
 /// When an entry's commands run.
@@ -114,7 +118,12 @@ impl NpcActions {
         if buttons > MAX_BUTTONS || actions.len() > MAX_ENTRIES {
             return Err(ActionsError::TooMany);
         }
-        Ok(Self(actions))
+        let actions = Self(actions);
+        let written = actions.to_string().len();
+        if written > MAX_SAVED_BYTES {
+            return Err(ActionsError::TooLong(written));
+        }
+        Ok(actions)
     }
 
     /// The commands of the button a client names by its place in the list.

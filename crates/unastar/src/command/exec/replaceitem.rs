@@ -33,12 +33,15 @@ use super::give::{given_stack, with_components};
 use crate::command::names;
 use crate::command::prelude::*;
 use crate::entity::components::{
-    ArmourInventory, EnderChestInventory, HeldSlot, MainInventory, OffhandSlot, Player,
+    ArmourInventory, EnderChestInventory, HeldSlot, MainInventory, OffhandSlot, PhysicsBody,
+    Player, Rotation,
 };
 use crate::entity::geometry::{eye_position, feet_position};
 use crate::entity::mob::MobKind;
+use crate::entity::mob::constants::MOB_EYE_HEIGHT_RATIO;
 use crate::entity::mob::gear::{GearSlot, MobEquipment};
 use crate::entity::mob::life::anger::head;
+use crate::entity::mob::native::SpawnClass;
 use crate::entity::mob::net::sound::{body_centre, queue_synced_sound};
 use crate::item::ItemStack;
 use glam::DVec3;
@@ -403,20 +406,37 @@ fn replace_player(
     Ok(true)
 }
 
-/// Where BDS plays the sound of an item put on in `slot`. Measured for a
-/// player: 0.1 below the eyes for the head, the feet for the feet and 0.9
-/// above the feet for the others; for a mob's head, at its eye height.
-/// [INFERENCE] A mob's other slots sound where a player's do: its feet, or
-/// the middle of its body.
+/// Where BDS plays the sound of an item put on in `slot`
+/// (`testdata/bds-equip-sounds.json`): for a player 0.1 below the eyes for the
+/// head, the feet for the feet and 0.9 above the feet for the others; for a mob
+/// its head ([`mob_head`]), its feet and the middle of its body.
 fn equip_sound_at(world: &World, actor: Entity, slot: GearSlot) -> Option<DVec3> {
     let player = world.get::<Player>(actor).is_some();
     match slot {
         GearSlot::Head if player => eye_position(world, actor).map(|eye| eye - DVec3::Y * 0.1),
-        GearSlot::Head => head(world, actor),
+        GearSlot::Head => mob_head(world, actor),
         GearSlot::Feet => feet_position(world, actor),
         _ if player => feet_position(world, actor).map(|feet| feet + DVec3::Y * 0.9),
         _ => body_centre(world, actor),
     }
+}
+
+/// Where a mob's helmet sounds: at its eye height, a zombie's above its feet, a
+/// cow's as far ahead of them as 0.85 of its width (BDS 1.26.51: 0.765). That
+/// the other animals' heads are ahead as the cow's is ours.
+fn mob_head(world: &World, mob: Entity) -> Option<DVec3> {
+    let above = head(world, mob)?;
+    let animal = world.get::<MobKind>(mob)?.0.native.spawn_class == Some(SpawnClass::Animal);
+    let (Some(body), Some(rotation), true) = (
+        world.get::<PhysicsBody>(mob),
+        world.get::<Rotation>(mob),
+        animal,
+    ) else {
+        return Some(above);
+    };
+    let yaw = f64::from(rotation.yaw).to_radians();
+    let ahead = DVec3::new(-yaw.sin(), 0.0, yaw.cos());
+    Some(above + ahead * body.width * MOB_EYE_HEIGHT_RATIO)
 }
 
 /// The equip sound of `stack` put on in `slot` of `actor`, on the next tick
@@ -467,6 +487,9 @@ fn replace_mob(
     true
 }
 
+#[cfg(test)]
+mod equip_tests;
+
 /// Replays of the committed BDS 1.26.51 command capture
 /// (`crates/bds-extractor/captures/1.26.51/operator-commands`).
 #[cfg(test)]
@@ -510,7 +533,6 @@ mod bds_capture {
     /// equip sounds, and nothing where BDS sent nothing.
     #[test]
     fn replaceitem_sends_the_slots_and_sounds_bds_sends() {
-        const COW: &str = "/replaceitem entity @e[type=cow,r=16] slot.armor.head 0 diamond_helmet";
         let mut replay = Replay::new();
         let player = replay.player;
         replay.h.view_chunk(player);
@@ -533,18 +555,10 @@ mod bds_capture {
             if !captured.command.starts_with("/replaceitem") {
                 continue;
             }
-            let mut theirs = comparable(&captured.packets);
-            for packet in &mut theirs {
+            let theirs = comparable(&captured.packets);
+            for packet in &theirs {
                 match packet {
-                    McpePacketData::LevelSoundEventPacket(sound) => {
-                        sounds += 1;
-                        // BDS's cow sounds at its snout, 0.765 ahead of the
-                        // body's middle; unastar's above its feet.
-                        if captured.command == COW {
-                            assert_eq!(sound.position.z, 5.265);
-                            sound.position.z = 4.5;
-                        }
-                    }
+                    McpePacketData::LevelSoundEventPacket(_) => sounds += 1,
                     _ => inventories += 1,
                 }
             }

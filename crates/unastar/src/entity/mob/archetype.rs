@@ -16,6 +16,7 @@ use thiserror::Error;
 use unastar_data::actor_components::ActorComponent;
 use unastar_data::actor_definitions::ActorDefinition;
 use unastar_data::actor_identifiers::ActorType;
+use unastar_data::actor_wire::ActorObservation;
 use unastar_rules::event::EventAction;
 use unastar_rules::filter::{BuiltinTest, Filter, Subject};
 use unastar_rules::molang::QueryRegistry;
@@ -142,13 +143,15 @@ fn supported_test(test: BuiltinTest, subject: Subject) -> bool {
         | BuiltinTest::IsSitting
         | BuiltinTest::OwnerDistance
         | BuiltinTest::InNether
-        | BuiltinTest::InContactWithWater => subject == Subject::Self_,
+        | BuiltinTest::InContactWithWater
+        | BuiltinTest::InWaterOrRain => subject == Subject::Self_,
         BuiltinTest::IsSneakHeld
         | BuiltinTest::IsSprinting
         | BuiltinTest::WasLastHurtBy
         | BuiltinTest::HasAbility
         | BuiltinTest::IsLeashedTo
-        | BuiltinTest::IsOwner => subject == Subject::Other,
+        | BuiltinTest::IsOwner
+        | BuiltinTest::Trusts => subject == Subject::Other,
         // The world's clock and game rules: the same for every subject.
         BuiltinTest::IsDaytime | BuiltinTest::HourlyClockTime | BuiltinTest::IsGameRule => true,
         BuiltinTest::IsFamily => {
@@ -214,8 +217,18 @@ pub(super) fn check_filter(filter: &Filter) -> Result<(), UnsupportedFilterTest>
     check_filter_with(filter, &[])
 }
 
-/// [`check_filter`], also accepting `extra` tests on `self`: tests only a
-/// particular evaluator answers (the despawn filters' `random_chance`).
+/// Who a test only a particular evaluator answers is about: `is_block` asks
+/// about the evaluator's block, the others about the mob.
+fn extra_subject(test: BuiltinTest) -> Subject {
+    match test {
+        BuiltinTest::IsBlock => Subject::Block,
+        _ => Subject::Self_,
+    }
+}
+
+/// [`check_filter`], also accepting `extra` tests: tests only a particular
+/// evaluator answers (the despawn filters' `random_chance`), each on its
+/// [`extra_subject`].
 pub(super) fn check_filter_with(
     filter: &Filter,
     extra: &[BuiltinTest],
@@ -233,7 +246,8 @@ pub(super) fn check_filter_with(
                 })
             }
             Some(builtin) if supported_test(builtin, test.subject) => {}
-            Some(builtin) if test.subject == Subject::Self_ && extra.contains(&builtin) => {}
+            Some(builtin) if test.subject == extra_subject(builtin) && extra.contains(&builtin) => {
+            }
             _ => {
                 failure = Some(UnsupportedFilterTest {
                     test: test.name.clone(),
@@ -322,10 +336,18 @@ impl MobArchetype {
             .unwrap_or(identifier);
         let actor_type = ActorType::from_name(runtime_identifier)
             .ok_or_else(|| ArchetypeError::NotNativeActor(runtime_identifier.to_owned()))?;
-        let definition = CompiledDefinition::compile(source, Arc::clone(kinds))?;
         let projectile_name = ActorComponent::Projectile.name();
         let projectile =
             source.components.contains_key(projectile_name) || FREE_ACTORS.contains(&actor_type);
+        // Before its components: no component that is still missing (the
+        // cushion's dismount mode) is what keeps such an actor out.
+        if !projectile
+            && !IMPLEMENTED_NON_LIVING.contains(&actor_type)
+            && observation(identifier).is_some_and(|observed| observed.attributes.is_empty())
+        {
+            return Err(ArchetypeError::NotLiving(identifier.to_owned()));
+        }
+        let definition = CompiledDefinition::compile(source, Arc::clone(kinds))?;
         if !projectile
             && source
                 .component_groups
@@ -355,10 +377,6 @@ impl MobArchetype {
             }
             seed => seed?,
         };
-        if !projectile && attribute_seed.is_empty() && !IMPLEMENTED_NON_LIVING.contains(&actor_type)
-        {
-            return Err(ArchetypeError::NotLiving(identifier.to_owned()));
-        }
         if actor_type == ActorType::ArmorStand {
             return Err(ArchetypeError::NativeClass(
                 identifier.to_owned(),
@@ -403,6 +421,12 @@ impl MobArchetype {
     }
 }
 
+/// What BDS's own summon of the actor showed, or the actor it is emitted as.
+fn observation(identifier: &str) -> Option<&'static ActorObservation> {
+    unastar_data::actor_wire::get(identifier)
+        .or_else(|| unastar_data::actor_wire::get_emitted(identifier))
+}
+
 /// AddActor attribute order and bounds from the native summon of this
 /// identifier. Current values are re-derived from the definition
 /// (`minecraft:health`, `minecraft:movement`) after composition; the other
@@ -411,8 +435,7 @@ impl MobArchetype {
 fn attribute_seed(
     identifier: &str,
 ) -> Result<(AttributeLayout, Box<[AttributeValue]>), ArchetypeError> {
-    let observed = unastar_data::actor_wire::get(identifier)
-        .or_else(|| unastar_data::actor_wire::get_emitted(identifier))
+    let observed = observation(identifier)
         .ok_or_else(|| ArchetypeError::NoAttributeObservation(identifier.to_owned()))?;
     let layout = AttributeLayout::new(
         observed

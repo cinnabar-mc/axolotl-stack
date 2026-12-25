@@ -140,6 +140,9 @@ fn after_hurt(
     }
     if goal.attack_once {
         world.entity_mut(attacker).insert(MeleeAttackedOnce);
+        // One hit is all: the mob lets its target go (its `on_target_escape`
+        // calms a panda), and being hurt again gives it another.
+        crate::entity::mob::ai::drop_target(world, attacker);
     }
 }
 

@@ -13,7 +13,7 @@ use serde::Deserialize;
 use thiserror::Error;
 use tracing::warn;
 
-use super::actions::{ActionsError, CommandLine, NpcAction, NpcActions, Trigger};
+use super::actions::{ActionsError, CommandLine, MAX_SAVED_BYTES, NpcAction, NpcActions, Trigger};
 
 /// One page of a dialogue.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -38,6 +38,8 @@ pub enum SceneError {
     Pack(#[from] unastar_packs::Error),
     #[error("scene {tag:?}: {error}")]
     Actions { tag: String, error: ActionsError },
+    #[error("a tag, name or text is too long to be saved")]
+    TooLong,
 }
 
 #[derive(Deserialize)]
@@ -117,11 +119,22 @@ impl TryFrom<SceneJson> for Scene {
                 actions.push(action(trigger, String::new(), commands));
             }
         }
+        let name = json.npc_name.map(String::from);
+        let text = json.text.map(String::from).unwrap_or_default();
+        let shown = [Some(&json.scene_tag), name.as_ref(), Some(&text)];
+        // An NPC that is given the scene is saved with them.
+        if shown
+            .into_iter()
+            .flatten()
+            .any(|text| text.len() > MAX_SAVED_BYTES)
+        {
+            return Err(SceneError::TooLong);
+        }
         match NpcActions::new(actions) {
             Ok(actions) => Ok(Self {
                 tag: json.scene_tag,
-                name: json.npc_name.map(String::from),
-                text: json.text.map(String::from).unwrap_or_default(),
+                name,
+                text,
                 actions,
             }),
             Err(error) => Err(SceneError::Actions {

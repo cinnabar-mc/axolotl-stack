@@ -58,6 +58,17 @@ impl Harness {
         entity
     }
 
+    /// An adult cow at [`AT`] with `health` left and no brain. It went through
+    /// its spawn event, which a [`Self::dummy`] did not: the adult group pays
+    /// the experience.
+    fn paying_cow(&mut self, health: f32) -> Entity {
+        let cow = self.cow(AT);
+        let mut entity = self.world().entity_mut(cow);
+        entity.remove::<MobBrain>();
+        entity.get_mut::<Health>().unwrap().current = health;
+        cow
+    }
+
     fn hold_stack(&mut self, stack: ItemStack) {
         let player = self.player;
         self.world()
@@ -196,8 +207,7 @@ fn fire_aspect_burns_and_the_kill_stays_the_players() {
         h.world().despawn(cow);
     }
 
-    let cow = h.dummy("minecraft:cow");
-    h.world().get_mut::<Health>(cow).unwrap().current = base(sword) + 2.0;
+    let cow = h.paying_cow(base(sword) + 2.0);
     h.attack(cow);
     assert!(
         h.pays_experience(120),
@@ -213,8 +223,7 @@ fn fire_aspect_burns_and_the_kill_stays_the_players() {
 fn a_late_burns_kill_still_pays_experience() {
     let mut h = harness(48);
     let sword = "minecraft:wooden_sword";
-    let cow = h.dummy("minecraft:cow");
-    h.world().get_mut::<Health>(cow).unwrap().current = base(sword) + 4.0;
+    let cow = h.paying_cow(base(sword) + 4.0);
     h.hold_stack(enchanted(sword, &[(Enchantment::FireAspect, 2)]));
     h.attack(cow);
     let died = (1..=100u64)

@@ -69,9 +69,6 @@ impl ItemMatcher {
 /// The item a legacy `name` stands for; `None` when `name` is a current item
 /// or unknown.
 fn current_item(name: &str) -> Option<&'static str> {
-    if unastar_data::items::get(name).is_some() {
-        return None;
-    }
     unastar_data::item_identity::current_name(name).or_else(|| {
         constants::LEGACY_ITEM_NAMES
             .iter()
@@ -141,17 +138,25 @@ pub fn filter(json: &FilterJson) -> Result<Filter, FilterError> {
     filter_with(json, &[])
 }
 
+/// Parse a filter whose tests the component's own evaluator answers; the
+/// caller checks that it knows them.
+pub(super) fn parse_filter(json: &FilterJson) -> Result<Filter, FilterError> {
+    let mut diagnostics = unastar_rules::Diagnostics::default();
+    let filter = Filter::parse(json, FilterRegistry::vanilla(), "filters", &mut diagnostics)?;
+    if diagnostics.items.is_empty() {
+        Ok(filter)
+    } else {
+        Err(FilterError::Diagnostics(diagnostics.items))
+    }
+}
+
 /// [`filter`], also accepting `extra` tests on `self` that the component's
 /// own evaluator answers.
 pub fn filter_with(
     json: &FilterJson,
     extra: &[unastar_rules::filter::BuiltinTest],
 ) -> Result<Filter, FilterError> {
-    let mut diagnostics = unastar_rules::Diagnostics::default();
-    let filter = Filter::parse(json, FilterRegistry::vanilla(), "filters", &mut diagnostics)?;
-    if !diagnostics.items.is_empty() {
-        return Err(FilterError::Diagnostics(diagnostics.items));
-    }
+    let filter = parse_filter(json)?;
     crate::entity::mob::archetype::check_filter_with(&filter, extra)?;
     Ok(filter)
 }

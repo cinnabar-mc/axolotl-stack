@@ -14,7 +14,7 @@ use crate::entity::definition::{ComponentError, ComponentKindsBuilder, Definitio
 pub struct TeleportConfig {
     /// Teleport at random (the timer and the light and dark rolls).
     pub random_teleports: bool,
-    /// The per-tick roll in daylight.
+    /// The per-tick roll in a bright spot under the open sky.
     pub light_chance: f32,
     /// The per-tick roll in the dark.
     pub dark_chance: f32,

@@ -41,7 +41,6 @@ impl Request<'_, '_> {
             ui_slot: slots[*cell],
             stack: grid[*cell].clone(),
             remaining: crafts,
-            optional: false,
         });
         let consumption = std::array::from_fn(|_| used.next());
         self.consumption = consumption;

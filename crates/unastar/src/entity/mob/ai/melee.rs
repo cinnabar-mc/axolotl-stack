@@ -2,32 +2,41 @@
 //! chase the target and hit it when it is within the goal's [`MeleeReach`].
 //!
 //! The goal runs while the mob has a target (set by the target goals) and
-//! a path to it; no chase starts from mid-air ([`GoalContext::airborne`]).
+//! a path to it, or has it in reach and in sight without one
+//! ([`GoalContext::strikes_from_here`]); no chase starts from mid-air
+//! ([`GoalContext::airborne`]).
 //! Each tick it looks at the target, counts down the attack
 //! cooldown and re-paths when its path timer runs out: a random
 //! `[min_path_time, max_path_time)` plus the boundary increases for far
 //! targets, `path_fail_time_increase` more when no path is found. Without
 //! `track_target` it only re-paths while it sees the target. A hit needs
 //! the target in reach, the cooldown run out, the target inside the
-//! `melee_fov` cone and, without `track_target`, in sight
-//! (`GoalContext::may_hit_unseen`); the hit itself is dealt after the mob's
-//! tick (`mob::combat::melee`). The cooldown starts full when the goal is
-//! built, as the native goal is constructed with it.
+//! `melee_fov` cone and in sight, eye to eye, whatever `track_target` says:
+//! BDS 1.26.51's zombie, spider, silverfish and wither skeleton, the last
+//! three with goals that set it, hit past doors, panes, corners and fences
+//! exactly when that line is free (`bds-1.26.51-melee-sight.json`). The hit
+//! itself is dealt after the mob's tick (`mob::combat::melee`). The cooldown
+//! starts full when the goal is built, as the native goal is constructed
+//! with it.
 //!
 //! The stomp reach decides after the move instead (`tick_stomp_attacks`,
 //! after the physics step): BDS 1.26.51's polar bear hit, reared up and
 //! restarted its cooldown by its own position after that tick's move and
-//! its target's position before it ([`StompClock`]).
+//! its target's position before it ([`StompClock`]). That a stomp too lands
+//! only on what the mob sees is taken from the other mobs, not measured.
 
 use bevy_ecs::prelude::*;
 use glam::DVec3;
 use rand::Rng;
 
 use super::goals::GoalContext;
+use super::sensing::can_see;
 use super::targeting::Candidate;
+use crate::entity::mob::MobKind;
 use crate::entity::mob::components::{AttackConfig, MeleeAttackGoal, MeleeReach};
 use crate::entity::mob::constants::{MELEE_REPATH_CHANCE, STOMP_WARNING_TICKS};
 use crate::entity::mob::state::{Dead, MeleeAttackedOnce};
+use crate::registry::collision::Aabb;
 use crate::world::rules::Difficulty;
 
 /// Runtime state of the melee goal.
@@ -163,8 +172,10 @@ impl GoalContext<'_> {
     }
 
     pub(super) fn melee_can_start(&mut self) -> bool {
-        if self.config::<MeleeAttackGoal>().is_none()
-            || self.config::<AttackConfig>().is_none()
+        let Some(goal) = self.config::<MeleeAttackGoal>() else {
+            return false;
+        };
+        if self.config::<AttackConfig>().is_none()
             || self.world.get::<MeleeAttackedOnce>(self.entity).is_some()
         {
             return false;
@@ -172,7 +183,29 @@ impl GoalContext<'_> {
         let Some(target) = self.melee_target() else {
             return false;
         };
-        !self.airborne() && self.chase_path_toward(Self::target_ground(&target))
+        !self.airborne()
+            && (self.chase_path_toward(Self::target_ground(&target))
+                || self.strikes_from_here(goal, &target))
+    }
+
+    /// Whether the mob, with no path to `target`, attacks it from where it
+    /// stands: the target is in reach and in sight. BDS 1.26.51's zombie hit
+    /// a player crawling in a tunnel too low for it in 24 of 24 spells
+    /// (`bds-1.26.51-melee-sight.json`). Stages the empty path.
+    fn strikes_from_here(&mut self, goal: &MeleeAttackGoal, target: &Candidate) -> bool {
+        self.states.staging.clear();
+        self.attack_box(goal)
+            .is_some_and(|reach| reach.intersects(&target.aabb))
+            && self.sees(target)
+    }
+
+    /// What a hit reaches: the mob's box, wider by the goal's reach. `None`
+    /// for a goal that decides otherwise ([`StompClock`]) or never hits.
+    fn attack_box(&self, goal: &MeleeAttackGoal) -> Option<Aabb> {
+        let MeleeReach::Box { horizontal } = goal.reach else {
+            return None;
+        };
+        Some(self.aabb().inflate(DVec3::new(horizontal, 0.0, horizontal)))
     }
 
     /// The mob is in the air, where no path starts: a walker's search finds
@@ -256,7 +289,7 @@ impl GoalContext<'_> {
         };
         let dx = target.pos.x - self.body.feet.x;
         let dz = target.pos.z - self.body.feet.z;
-        let MeleeReach::Box { horizontal: reach } = goal.reach else {
+        let Some(attack_box) = self.attack_box(goal) else {
             // The stomp reach decides after the move (`tick_stomp_attacks`);
             // a goal that never hits only chases.
             self.move_toward_target(goal, &target, false, dx * dx + dz * dz);
@@ -267,30 +300,12 @@ impl GoalContext<'_> {
         if previous > 0 {
             melee.attack_ticks = Some(previous - 1);
         }
-        let own = self.aabb();
-        let attack_box = crate::registry::collision::Aabb::new(
-            own.min - DVec3::new(reach, 0.0, reach),
-            own.max + DVec3::new(reach, 0.0, reach),
-        );
         let in_reach = previous < 2 && attack_box.intersects(&target.aabb);
         self.move_toward_target(goal, &target, in_reach, dx * dx + dz * dz);
-        if in_reach
-            && self.within_fov(goal, &target)
-            && (Self::may_hit_unseen(goal) || self.sees(&target))
-        {
+        if in_reach && self.within_fov(goal, &target) && self.sees(&target) {
             self.states.melee.attack_ticks = Some(goal.cooldown_ticks);
             self.effects.attack = Some(target.entity);
         }
-    }
-
-    /// Whether the goal hits a target it cannot see. BDS 1.26.51's zombie,
-    /// whose goal does not set `track_target`, stood against a closed door
-    /// for 16.8 s with the player behind it in reach and never hit, and hit
-    /// through the open door (`bds-1.26.51-melee-door.json`). Goals that
-    /// track an unseen target (skeletons, spiders, the stomp) are not
-    /// measured and keep hitting.
-    fn may_hit_unseen(goal: &MeleeAttackGoal) -> bool {
-        goal.track_target
     }
 
     /// Look at the target and count down the path timer. Unless the target
@@ -389,14 +404,16 @@ pub fn tick_stomp_attacks(world: &mut World, mut mobs: Local<Vec<(Entity, Entity
     use crate::entity::components::{PhysicsBody, Position};
     mobs.clear();
     let mut query = world
-        .query_filtered::<(Entity, &super::MobBrain, &Position, &PhysicsBody), Without<Dead>>();
+        .query_filtered::<(Entity, &super::MobBrain, &MobKind, &Position, &PhysicsBody), Without<Dead>>();
     let mut steps = Vec::new();
-    for (entity, brain, position, body) in query.iter(world) {
+    for (entity, brain, kind, position, body) in query.iter(world) {
         if brain.states.melee.stomp.is_some() {
-            steps.push((entity, brain.states.targets.target, position.0, body.width));
+            let target = brain.states.targets.target;
+            let eye = position.0 + DVec3::Y * body.height * kind.0.native.eye_height_ratio;
+            steps.push((entity, target, position.0, eye, body.width));
         }
     }
-    for (entity, target, feet, width) in steps {
+    for (entity, target, feet, eye, width) in steps {
         let Some(target) = target.and_then(|target| Candidate::of(world, target)) else {
             continue;
         };
@@ -409,6 +426,12 @@ pub fn tick_stomp_attacks(world: &mut World, mut mobs: Local<Vec<(Entity, Entity
         };
         let target_feet = DVec3::new(target.pos.x, target.aabb.min.y, target.pos.z);
         let distance_sq = feet.distance_squared(target_feet);
+        // Out of its sight nothing is near enough to hit.
+        let reach_sq = if distance_sq <= reach_sq && !can_see(&*world, eye, target.eye) {
+            f64::NEG_INFINITY
+        } else {
+            reach_sq
+        };
         let Some(mut brain) = world.get_mut::<super::MobBrain>(entity) else {
             continue;
         };

@@ -119,6 +119,7 @@ fn unknown_config_keys_are_rejected_instead_of_silently_ignored() {
         "[world.generator]\nkind = 'vanilla'\nseed = 42\nunexpected = true",
         "[world.generator]\nkind = 'super_flat'\nseed = 42",
         "[players]\nsave_on_disconect = false",
+        "[autosave]\ninterval = 30",
         "[[spawn_rules]]\nprevious_postion = true",
         "[[spawn_rules]]\nlocation = { x = 1.0, y = 2.0, z = 3.0, yaaw = 90.0 }",
     ] {
@@ -130,6 +131,33 @@ fn unknown_config_keys_are_rejected_instead_of_silently_ignored() {
             ),
             "accepted unknown config key: {source}",
         );
+    }
+}
+
+#[test]
+fn autosave_settings_load_and_need_a_budget() {
+    let file = ConfigFile::new();
+    let write = |autosave: &str| {
+        std::fs::write(&file.0, format!("{VOID_WORLD}[autosave]\n{autosave}")).unwrap();
+    };
+    let custom = AutosaveConfig {
+        interval_seconds: 0,
+        saves_per_tick: 9,
+    };
+    for (autosave, expected) in [
+        ("", AutosaveConfig::default()),
+        ("interval_seconds = 0\nsaves_per_tick = 9", custom),
+    ] {
+        write(autosave);
+        let config = UnastarConfig::load_or_create(&file.0).unwrap();
+        assert_eq!(config.autosave, expected);
+    }
+    write("saves_per_tick = 0");
+    match UnastarConfig::load_or_create(&file.0) {
+        Err(ConfigError::Validation(message)) => {
+            assert!(message.contains("autosave.saves_per_tick"), "{message}");
+        }
+        other => panic!("a budget of nothing loaded: {other:?}"),
     }
 }
 

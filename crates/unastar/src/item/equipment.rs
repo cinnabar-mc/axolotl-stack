@@ -42,10 +42,8 @@ pub struct EquipmentPermissions {
     pub equip_sound: Option<&'static str>,
 }
 
-/// The equip sound of each armour material, by the material's item tag.
-/// Diamond and iron are measured (BDS 1.26.51 command capture, segment
-/// `replaceitem`); [INFERENCE] the others are the vanilla level sound named
-/// after the material.
+/// The equip sound of each armour material, by the material's item tag
+/// (BDS 1.26.51, `command/exec/testdata/bds-equip-sounds.json`).
 const MATERIAL_EQUIP_SOUNDS: [(&str, &str); 7] = [
     ("minecraft:leather_tier", "armor.equip_leather"),
     ("minecraft:chainmail_tier", "armor.equip_chain"),
@@ -58,13 +56,16 @@ const MATERIAL_EQUIP_SOUNDS: [(&str, &str); 7] = [
 
 /// The sound of putting an item on. Measured on BDS 1.26.51: armour by its
 /// material, the elytra its own (`server/game/elytra/testdata`), the shield
-/// the generic one, and none for an item that is no armour (a nether star on
-/// the head). The turtle helmet, which has no material, is not measured and
-/// makes none.
+/// and what else is worn on the head (a carved pumpkin, a skeleton skull; the
+/// other mob heads are taken to be alike) the generic one, the turtle helmet,
+/// which has no material, the leather one, and none for an item that is not
+/// worn (a nether star on the head, a totem in the off hand).
 fn equip_sound(data: &ItemData) -> Option<&'static str> {
     match data.identifier.as_str() {
         "minecraft:elytra" => return Some("armor.equip_elytra"),
         "minecraft:shield" => return Some("armor.equip_generic"),
+        "minecraft:turtle_helmet" => return Some("armor.equip_leather"),
+        _ if data.head => return Some("armor.equip_generic"),
         _ => {}
     }
     if !data.has_tag("minecraft:is_armor") {
@@ -301,13 +302,9 @@ mod tests {
         // A tool shares the material's tag but is not put on.
         assert_eq!(sound("minecraft:diamond_sword"), None);
         assert_eq!(sound("minecraft:nether_star"), None);
-        // Every measured armour piece but the turtle helmet has a sound.
+        // Every measured armour piece has a sound.
         for identifier in equipment::vanilla().keys() {
-            assert_eq!(
-                sound(identifier).is_none(),
-                identifier == "minecraft:turtle_helmet",
-                "{identifier}"
-            );
+            assert!(sound(identifier).is_some(), "{identifier}");
         }
     }
 

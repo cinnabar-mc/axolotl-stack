@@ -91,6 +91,21 @@ fn actions_are_written_as_they_were_read() {
     assert_eq!("".parse::<NpcActions>().unwrap().to_string(), "");
 }
 
+/// What an NPC can be given fits its record, or saving it would fail: a list
+/// is written longer than a client may put it, most of all one of lists.
+#[test]
+fn nothing_too_long_for_a_record_is_taken() {
+    let lines = vec![r#"["",1]"#; 4000].join(",");
+    let list = format!(r#"[["",[{lines}],0,"",1]]"#);
+    assert!(list.len() <= MAX_ACTIONS_BYTES);
+    let refused = list.parse::<NpcActions>();
+    assert!(matches!(refused, Err(ActionsError::TooLong(_))));
+    let mut scenes = DialogueScenes::default();
+    let long = scene_file("long", &"x".repeat(70_000));
+    let refused = scenes.add("long", long.as_bytes());
+    assert!(matches!(refused, Err(SceneError::TooLong)));
+}
+
 /// An NPC that was saved with `actions`, and what it is saved with next.
 fn reloaded(actions: &str) -> (World, Entity) {
     let mut world = World::new();

@@ -10,6 +10,8 @@
 //! those cells must show the same changes at most two ticks apart, and
 //! `liquids_chunks` compares how often a crossing lands early.
 
+mod powder;
+
 use std::collections::{HashMap, HashSet};
 
 use glam::IVec3;
@@ -188,7 +190,7 @@ fn apply(grid: &mut Grid, liquids: &mut Liquids, base: IVec3, event: &Value) -> 
             let pos = base + offset(&event[1]);
             grid.set(pos, state(event[2].as_str().unwrap(), &event[3]));
             if event[4].as_bool().unwrap_or(false) {
-                liquids.changed(grid, pos);
+                changed(liquids, grid, pos);
             }
         }
         "build" => {
@@ -204,7 +206,7 @@ fn apply(grid: &mut Grid, liquids: &mut Liquids, base: IVec3, event: &Value) -> 
         "setblock" => {
             let pos = base + offset(&event[1]);
             grid.set(pos, state(event[2].as_str().unwrap(), &event[3]));
-            liquids.changed(grid, pos);
+            changed(liquids, grid, pos);
         }
         // Commands only move or equip the scripted player here (the nether
         // cells' floor is the grid's stone floor).
@@ -665,13 +667,23 @@ fn sheet_under_water(side: i32, block: &str) -> Grid {
     grid
 }
 
-/// Hardens a whole sheet of `block` from the update of its corner, as
-/// `live::note_change` runs it.
+/// The block at `pos` changed, as `live::note_change` tells the engine.
+fn changed(liquids: &mut Liquids, grid: &mut Grid, pos: IVec3) {
+    if !liquids.soak(grid, pos) {
+        liquids.changed(grid, pos);
+    }
+}
+
+/// Hardens a whole sheet of `block` from the update of its corner: lava at
+/// once, powder a block farther each tick.
 fn harden_sheet(side: i32, block: &str, hardened: &str) {
     let mut grid = sheet_under_water(side, block);
     let mut liquids = engine();
-    if !liquids.soak(&mut grid, CORNER) {
-        liquids.changed(&mut grid, CORNER);
+    changed(&mut liquids, &mut grid, CORNER);
+    if block.ends_with("_concrete_powder") {
+        for _ in 0..2 * side {
+            liquids.step(&mut grid);
+        }
     }
     let hardened = id(hardened);
     for x in 0..side {
@@ -684,9 +696,9 @@ fn harden_sheet(side: i32, block: &str, hardened: &str) {
     assert_eq!(grid.written.len(), blocks, "each block hardens once");
 }
 
-/// Every block that hardens wakes the next one: 16,384 in a row here, up to
-/// 32,761 after one `/fill`. Nested calls overflow the 1 MiB stack, which
-/// aborts the process.
+/// Every lava block that hardens wakes the next one: 16,384 in a row here, up
+/// to 32,761 after one `/fill`. Nested calls overflow the 1 MiB stack, which
+/// aborts the process. Powder passes it on tick by tick.
 #[test]
 fn one_update_hardens_a_whole_sheet_without_nesting() {
     for (block, hardened) in [
@@ -712,8 +724,8 @@ fn hardening_goes_on_from_the_block_that_hardened_last() {
         let offsets = grid.written.iter().map(|pos| *pos - CORNER);
         offsets.map(|offset| (offset.x, offset.z)).collect()
     };
-    let mut grid = sheet_under_water(3, "minecraft:red_concrete_powder");
-    assert!(engine().soak(&mut grid, CORNER));
+    let mut grid = sheet_under_water(3, "minecraft:lava");
+    engine().placed(&mut grid, CORNER);
     assert_eq!(
         written(&grid),
         [
@@ -728,14 +740,14 @@ fn hardening_goes_on_from_the_block_that_hardened_last() {
             (2, 2)
         ]
     );
-    // The fence joins the new concrete north of it in a block update.
+    // The fence joins the new obsidian north of it in a block update.
     let mut grid = Grid::new(None);
-    for powder in [CORNER, CORNER + IVec3::Z] {
-        grid.set(powder, id("minecraft:red_concrete_powder"));
-        grid.set(powder + IVec3::Y, id("minecraft:water"));
+    for lava in [CORNER, CORNER + IVec3::Z] {
+        grid.set(lava, id("minecraft:lava"));
+        grid.set(lava + IVec3::Y, id("minecraft:water"));
     }
     grid.set(CORNER + IVec3::NEG_Z, id("minecraft:oak_fence"));
-    assert!(engine().soak(&mut grid, CORNER));
+    engine().placed(&mut grid, CORNER);
     assert_eq!(written(&grid), [(0, 0), (0, 1), (0, -1)]);
 }
 
@@ -810,13 +822,16 @@ fn a_bucket_of_water_beside_powder_hardens_it_and_viewers_are_told() {
         powder + IVec3::X,
         LiquidKind::Water
     ));
-    assert_eq!(block_at(world, (8, 64, 8)), Some(concrete));
+    assert_ne!(block_at(world, (8, 64, 8)), Some(concrete), "a tick later");
     let wire = crate::server::game::types::block_network_ids(world).to_wire(concrete);
+    server.tick();
+    assert_eq!(block_at(server.ecs.world(), (8, 64, 8)), Some(concrete));
     assert_eq!(updates_of(&mut rx, powder), [wire]);
 }
 
-/// Unmeasured on BDS (provisional in the parity rows): powder set beside
-/// still water, or falling to a stop beside it, hardens in that tick.
+/// Powder set beside still water, or falling to a stop beside it, is concrete
+/// from the start: clients never see the powder (BDS 1.26.51,
+/// `liquids_powder_place.json`, `liquids_powder_land.json`).
 #[test]
 fn powder_set_or_landing_beside_water_hardens() {
     use crate::server::game::blocks::{block_at, set_block};
@@ -834,10 +849,7 @@ fn powder_set_or_landing_beside_water_hardens() {
     set_block(world, set, powder, true);
     assert_eq!(block_at(world, (4, 64, 8)), Some(concrete));
     let ids = crate::server::game::types::block_network_ids(world);
-    assert_eq!(
-        updates_of(&mut rx, set),
-        [ids.to_wire(powder), ids.to_wire(concrete)]
-    );
+    assert_eq!(updates_of(&mut rx, set), [ids.to_wire(concrete)]);
     let above = landing + IVec3::Y * 6;
     set_block(world, above, powder, false);
     let landed = (0..60).find_map(|_| {
@@ -847,19 +859,20 @@ fn powder_set_or_landing_beside_water_hardens() {
     assert_eq!(landed, Some(concrete), "never seen as powder");
 }
 
-/// Water flowing or poured onto a snow layer leaves no snowball and of a chorus
-/// flower nothing either, where a torch it breaks drops (BDS 1.26.51
+/// Water flowing onto a snow layer leaves no snowball and of a chorus flower
+/// nothing either, where a torch it breaks drops. Water poured into a snow
+/// layer stays in it, as in any block that holds water (BDS 1.26.51
 /// `liquids/blocks.json`).
 #[test]
 fn water_leaves_nothing_of_a_snow_layer() {
     use crate::entity::components::ItemEntityStack;
     let at = IVec3::new(8, 64, 8);
-    for (block, poured, dropped) in [
-        ("minecraft:snow_layer", false, 0),
-        ("minecraft:snow_layer", true, 0),
-        ("minecraft:chorus_flower", false, 0),
-        ("minecraft:chorus_flower", true, 0),
-        ("minecraft:torch", false, 1),
+    for (block, poured, stays, dropped) in [
+        ("minecraft:snow_layer", false, false, 0),
+        ("minecraft:snow_layer", true, true, 0),
+        ("minecraft:chorus_flower", false, false, 0),
+        ("minecraft:chorus_flower", true, false, 0),
+        ("minecraft:torch", false, false, 1),
     ] {
         let (mut server, _rx) = running_server();
         server.tick();
@@ -868,23 +881,30 @@ fn water_leaves_nothing_of_a_snow_layer() {
         let floor = at - IVec3::Y;
         crate::server::game::blocks::set_block(world, floor, id("minecraft:end_stone"), false);
         crate::server::game::blocks::set_block(world, at, id(block), false);
-        assert_ne!(world.block_at(at), Some(id("minecraft:air")), "{block}");
+        let set = world.block_at(at);
+        assert_ne!(set, Some(id("minecraft:air")), "{block}");
         let source = if poured { at } else { at + IVec3::X };
         assert!(super::place_source(world, source, LiquidKind::Water));
         let mut wet = false;
         for _ in 0..200 {
             server.tick();
             let world = server.ecs.world();
-            wet = world
-                .block_at(at)
-                .and_then(|state| world.registry().liquid_state(state))
-                .is_some_and(|liquid| liquid.kind == LiquidKind::Water);
+            let layers = [
+                world.block_at(at),
+                crate::server::game::blocks::layer_at(world, at),
+            ];
+            wet = layers
+                .into_iter()
+                .flatten()
+                .filter_map(|state| world.registry().liquid_state(state))
+                .any(|liquid| liquid.kind == LiquidKind::Water);
             if wet {
                 break;
             }
         }
         assert!(wet, "water never reached {block}");
         let world = server.ecs.world_mut();
+        assert_eq!(world.block_at(at) == set, stays, "{block} {poured}");
         let mut items = world.query::<&ItemEntityStack>();
         assert_eq!(items.iter(world).count(), dropped, "{block} {poured}");
     }

@@ -28,11 +28,12 @@
 //!   copper that is not younger)^2 (x 0.75 for fresh copper); copper
 //!   younger nearby holds it back.
 //! - Lit redstone ore goes dark (not measured: public references).
+//! - Turtle eggs crack and hatch, frog spawn hatches ([`super::eggs`]).
 //! - Every other plant grows by [`super::growth`].
 //!
 //! Crops grow and grass spreads only in light ([`CROP_MIN_LIGHT`],
-//! [`GRASS_SPREAD_MIN_LIGHT`]): crops by the light of the hour, so not under
-//! the night sky alone.
+//! [`GRASS_SPREAD_MIN_LIGHT`]), by the light of the hour: not under the night
+//! sky alone.
 
 use std::sync::LazyLock;
 
@@ -66,9 +67,9 @@ pub(super) const TREES_PER_TICK: u32 = 4;
 /// (8 of 8 cells) and not at midnight (0 of 8).
 pub(super) const CROP_MIN_LIGHT: u8 = 9;
 /// Least light a grass block needs above it to spread; the dirt it spreads to
-/// needs none (BDS 1.26.51: at a block light of 9 and not at 8, onto dirt with
-/// 0 above it). That the sky counts as by day ([`LitTarget::light_at`]) is not
-/// measured.
+/// needs none (BDS 1.26.51, `measured/light/`: at a block light of 9 and not at
+/// 8, onto dirt with 0 above it; under the open sky until dusk leaves it less
+/// than 9, not at midnight).
 const GRASS_SPREAD_MIN_LIGHT: u8 = 9;
 
 /// A world random ticks run in: one that also knows its light.
@@ -112,7 +113,7 @@ enum Rule {
     },
     /// Oxidised copper: counts as age 3 for its neighbours.
     Oxidised,
-    /// Ice, snow layers, fire and lava ([`LitTarget::world_tick`]).
+    /// Ice, snow layers, fire, lava and eggs ([`LitTarget::world_tick`]).
     World,
     /// Lit redstone ore and the dark ore it goes back to.
     LitOre {
@@ -154,7 +155,9 @@ impl Rules {
                         | "minecraft:snow_layer"
                         | "minecraft:fire"
                         | "minecraft:lava"
-                        | "minecraft:flowing_lava" => Rule::World,
+                        | "minecraft:flowing_lava"
+                        | "minecraft:turtle_egg"
+                        | "minecraft:frog_spawn" => Rule::World,
                         "minecraft:lit_redstone_ore" | "minecraft:lit_deepslate_redstone_ore" => {
                             registry
                                 .default_state_id_by_name(&id.replacen("lit_", "", 1))
@@ -408,7 +411,7 @@ fn grass<T: LitTarget>(world: &mut T, pos: IVec3, rng: &mut impl Rng) {
         }
         return;
     }
-    if world.light_at(pos + IVec3::Y) < GRASS_SPREAD_MIN_LIGHT {
+    if world.light_now(pos + IVec3::Y) < GRASS_SPREAD_MIN_LIGHT {
         return;
     }
     let Some(grass) = world
@@ -622,6 +625,9 @@ impl LitTarget for Live<'_> {
             Some(BlockId::LAVA | BlockId::FLOWING_LAVA) => {
                 super::fire::lava_random_tick(self.0, pos, rng);
             }
+            Some(BlockId::TURTLE_EGG | BlockId::FROG_SPAWN) => {
+                super::eggs::random_tick(self.0, pos, state, rng);
+            }
             _ => crate::world::weather::ground::melt(self.0, pos, state),
         }
     }
@@ -709,5 +715,7 @@ impl Default for RandomTickRandom {
     }
 }
 
+#[cfg(test)]
+mod light_tests;
 #[cfg(test)]
 pub(super) mod tests;

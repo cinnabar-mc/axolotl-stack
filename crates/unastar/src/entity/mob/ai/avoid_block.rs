@@ -36,10 +36,15 @@ pub struct FleeState {
     next_sound: u64,
 }
 
-/// The centre of the block nearest to `feet` that `goal` avoids.
-fn nearest_block(world: &World, feet: DVec3, goal: &AvoidBlockGoal) -> Option<DVec3> {
+/// The centre of the block nearest to `feet`, at most `reach` from its block
+/// on each axis, whose state is `wanted`.
+pub(super) fn nearest_block(
+    world: &World,
+    feet: DVec3,
+    reach: IVec3,
+    wanted: impl Fn(u32) -> bool,
+) -> Option<DVec3> {
     let origin = feet.floor().as_ivec3();
-    let reach = IVec3::new(goal.search_range, goal.search_height, goal.search_range);
     let (min, max) = (origin - reach, origin + reach);
     let chunks = world.get_resource::<ChunkManager>()?;
     let mut nearest: Option<(f64, DVec3)> = None;
@@ -52,10 +57,7 @@ fn nearest_block(world: &World, feet: DVec3, goal: &AvoidBlockGoal) -> Option<DV
                 continue;
             };
             for section in (min.y >> 4)..=(max.y >> 4) {
-                if !chunk
-                    .inner
-                    .section_may_hold(section, |state| goal.avoids(state))
-                {
+                if !chunk.inner.section_may_hold(section, &wanted) {
                     continue;
                 }
                 let low = IVec3::new(cx, section, cz) * 16;
@@ -65,7 +67,7 @@ fn nearest_block(world: &World, feet: DVec3, goal: &AvoidBlockGoal) -> Option<DV
                     for x in from.x..=to.x {
                         for z in from.z..=to.z {
                             let (lx, ly, lz) = world_to_local_coords(x, y, z);
-                            if !goal.avoids(chunk.inner.get_block(lx, ly, lz)) {
+                            if !wanted(chunk.inner.get_block(lx, ly, lz)) {
                                 continue;
                             }
                             let centre = IVec3::new(x, y, z).as_dvec3() + DVec3::splat(0.5);
@@ -127,7 +129,9 @@ impl GoalContext<'_> {
         if !self.on_interval(goal.tick_interval) {
             return false;
         }
-        let Some(block) = nearest_block(self.world, self.body.feet, goal) else {
+        let reach = IVec3::new(goal.search_range, goal.search_height, goal.search_range);
+        let wanted = |state| goal.avoids(state);
+        let Some(block) = nearest_block(self.world, self.body.feet, reach, wanted) else {
             return false;
         };
         let far_enough = self

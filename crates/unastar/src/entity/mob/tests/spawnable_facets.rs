@@ -24,7 +24,6 @@ use crate::entity::components::{
     MainInventory, OnGround, PhysicsBody, Position, Rotation, RuntimeId, Velocity,
 };
 use crate::entity::definition::apply_pending_definitions;
-use crate::entity::definition::families::ActorFamilies;
 use crate::entity::definition::flags::ActorFlags;
 use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::mob::ai::MobBrain;
@@ -63,6 +62,8 @@ const SLIME: &str = "minecraft:slime";
 const MAGMA_CUBE: &str = "minecraft:magma_cube";
 const VEX: &str = "minecraft:vex";
 const BAT: &str = "minecraft:bat";
+const BEE: &str = "minecraft:bee";
+const PHANTOM: &str = "minecraft:phantom";
 const SILVERFISH: &str = "minecraft:silverfish";
 const COW: &str = "minecraft:cow";
 const PIG: &str = "minecraft:pig";
@@ -273,6 +274,8 @@ fn mobs_die_of_exactly_their_authored_health() {
         (IRON_GOLEM, 100.0),
         (BLAZE, 20.0),
         (GHAST, 10.0),
+        (BEE, 10.0),
+        (PHANTOM, 20.0),
         (WOLF, 8.0),
         (CAT, 10.0),
         (OCELOT, 10.0),
@@ -299,7 +302,7 @@ fn mobs_die_of_exactly_their_authored_health() {
 #[test]
 fn mobs_kept_in_lava_die_of_it() {
     for identifier in [
-        DROWNED, SLIME, BAT, POLAR_BEAR, SNOW_GOLEM, WOLF, CAT, OCELOT,
+        DROWNED, SLIME, BAT, POLAR_BEAR, SNOW_GOLEM, WOLF, CAT, OCELOT, BEE, PHANTOM,
     ] {
         let mut a = floor(102, Difficulty::Easy, GameMode::Creative);
         a.set_block(IVec3::new(0, 64, 0), "minecraft:lava");
@@ -359,6 +362,7 @@ fn the_fall_sensor_cancels_only_falls() {
         (IRON_GOLEM, 0.0),
         (BLAZE, 0.0),
         (GHAST, 0.0),
+        (BEE, 0.0),
         (SLIME, 1.0),
     ] {
         for (cause, dealt) in [
@@ -387,6 +391,7 @@ fn undead_with_the_component_burn_at_noon() {
         (STRAY, true),
         (BOGGED, true),
         (DROWNED, true),
+        (PHANTOM, true),
         (PARCHED, false),
         (MAGMA_CUBE, false),
     ] {
@@ -506,6 +511,8 @@ fn mobs_drop_their_loot_and_experience_when_killed_by_a_player() {
         (WOLF, None, &[], 1..=3),
         (CAT, None, &["minecraft:string"], 1..=3),
         (OCELOT, None, &[], 1..=3),
+        (BEE, None, &[], 1..=3),
+        (PHANTOM, None, &["minecraft:phantom_membrane"], 5..=5),
     ];
     for (event, variant) in SIZES {
         // Only the smallest slime and the two larger magma cubes have loot.
@@ -665,8 +672,7 @@ fn a_vex_and_a_polar_bear_cub_target_only_survival_players() {
 }
 
 /// `behavior.nearest_attackable_target` of the adult polar bear: a fox
-/// within 16 blocks, even behind a wall (`must_see: false`). Foxes cannot
-/// spawn yet, so a motionless cow in the `fox` family stands in.
+/// within 16 blocks, even behind a wall (`must_see: false`), and no cow.
 #[test]
 fn an_adult_polar_bear_hunts_foxes_it_cannot_see() {
     let stone = block("minecraft:stone");
@@ -676,18 +682,12 @@ fn an_adult_polar_bear_hunts_foxes_it_cannot_see() {
         });
         let bear = a.adult(POLAR_BEAR, GROUND);
         settle(&mut a, bear);
-        let cow = still(&mut a, COW, GROUND + DVec3::X * distance);
-        if fox {
-            let world = a.world();
-            let registry = world.resource::<MobRegistry>().families().clone();
-            world
-                .entity_mut(cow)
-                .insert(ActorFamilies::of(&registry, &["fox".to_owned()]));
-        }
+        let prey = if fox { "minecraft:fox" } else { COW };
+        let prey = still(&mut a, prey, GROUND + DVec3::X * distance);
         a.ticks(40);
         assert_eq!(
             target(a.world(), bear),
-            hunted.then_some(cow),
+            hunted.then_some(prey),
             "fox {fox} at {distance}"
         );
     }
@@ -1193,6 +1193,8 @@ fn overlapping_mobs_push_each_other_apart() {
         (BLAZE, ""),
         (WOLF, ""),
         (CAT, ""),
+        (BEE, ""),
+        (PHANTOM, ""),
         // A kitten: an adult may bring kittens of its own.
         (OCELOT, "minecraft:entity_born"),
     ];
@@ -1228,7 +1230,7 @@ fn overlapping_mobs_push_each_other_apart() {
 #[test]
 fn mobs_despawn_far_from_players_and_stay_near_them() {
     for identifier in [
-        DROWNED, VEX, BAT, POLAR_BEAR, BLAZE, GHAST, WOLF, CAT, OCELOT,
+        DROWNED, VEX, BAT, POLAR_BEAR, BLAZE, GHAST, WOLF, CAT, OCELOT, PHANTOM,
     ] {
         let mut a = floor(131, Difficulty::Normal, GameMode::Creative);
         let mob = a.adult(identifier, GROUND);
@@ -1248,7 +1250,7 @@ fn mobs_despawn_far_from_players_and_stay_near_them() {
 /// definition gives it, and not for one it lacks.
 #[test]
 fn actors_belong_to_their_authored_families() {
-    let cases: [(&str, &[&str], &str); 18] = [
+    let cases: [(&str, &[&str], &str); 20] = [
         (
             DROWNED,
             &["drowned", "zombie", "undead", "monster", "mob"],
@@ -1256,6 +1258,8 @@ fn actors_belong_to_their_authored_families() {
         ),
         (VEX, &["vex", "monster", "mob"], "undead"),
         (BAT, &["bat", "mob"], "monster"),
+        (BEE, &["bee", "mob", "arthropod"], "pacified"),
+        (PHANTOM, &["phantom", "undead", "monster", "mob"], "bat"),
         (POLAR_BEAR, &["polarbear", "mob"], "monster"),
         (WOLF, &["wolf", "mob"], "monster"),
         (CAT, &["cat", "mob"], "ocelot"),
@@ -1310,7 +1314,7 @@ fn shown_scale(world: &World, mob: Entity) -> f32 {
 /// smaller box.
 #[test]
 fn babies_are_flagged_half_scale_and_small() {
-    for identifier in [DROWNED, POLAR_BEAR, WOLF, OCELOT] {
+    for identifier in [DROWNED, POLAR_BEAR, WOLF, OCELOT, BEE] {
         let mut a = floor(133, Difficulty::Normal, GameMode::Creative);
         let adult = a.adult(identifier, GROUND);
         let baby = a.spawn(identifier, GROUND - DVec3::X * 4.0, true);
@@ -1478,24 +1482,59 @@ fn ambient_sound(world: &World, mob: Entity) -> String {
     }
 }
 
-/// `ambient_sound_interval` with `event_names`: a drowned sounds different
-/// with its head under water, and a polar bear cub from an adult.
+/// A drowned sounds different with its head under water, from as many ticks
+/// after its summon on as on BDS 1.26.51; water at its feet changes nothing
+/// (`testdata/bds-1.26.51-drowned-ambient.json`).
+#[test]
+fn a_drowned_under_water_changes_its_sound_when_bds_does() {
+    #[derive(serde::Deserialize)]
+    struct Fixture {
+        rows: Vec<Row>,
+    }
+    #[derive(serde::Deserialize)]
+    struct Row {
+        depth: i32,
+        /// `[packet, name, tick, how many drowned]`.
+        names: Vec<(String, String, u64, u32)>,
+    }
+    /// The drowned were summoned about this long before the capture's tick 0.
+    const SUMMONED: u64 = 10;
+    let fixture: Fixture =
+        serde_json::from_str(include_str!("../testdata/bds-1.26.51-drowned-ambient.json")).unwrap();
+    assert_eq!(fixture.rows.len(), 8);
+    for row in &fixture.rows {
+        let mut a = floor(138, Difficulty::Normal, GameMode::Creative);
+        for y in 64..64 + row.depth {
+            a.set_block(IVec3::new(0, y, 0), "minecraft:water");
+        }
+        let drowned = a.adult(DROWNED, GROUND);
+        assert_eq!(ambient_sound(a.world(), drowned), "ambient");
+        let ours = (1..=120).find(|_| {
+            hold(&mut a, drowned, GROUND, 1);
+            ambient_sound(a.world(), drowned) == "ambient.in.water"
+        });
+        let bds = row
+            .names
+            .iter()
+            .find(|(_, name, ..)| name == "ambient.in.water")
+            .map(|(_, _, tick, _)| tick + SUMMONED);
+        let same = match (ours, bds) {
+            (Some(ours), Some(bds)) => bds.abs_diff(ours) <= 2,
+            (ours, bds) => ours == bds,
+        };
+        assert!(same, "{} deep: BDS {bds:?}, ours {ours:?}", row.depth);
+    }
+}
+
+/// `ambient_sound_interval` with `event_names`: a cub, a pup and a kitten sound
+/// different from adults.
 #[test]
 fn ambient_sounds_follow_their_conditions() {
     let mut a = floor(138, Difficulty::Normal, GameMode::Creative);
-    let drowned = a.adult(DROWNED, GROUND);
-    hold(&mut a, drowned, GROUND, 2);
-    assert_eq!(ambient_sound(a.world(), drowned), "ambient");
-    // Water at its feet leaves the head dry.
-    for (y, name) in [(64, "ambient"), (65, "ambient.in.water")] {
-        a.set_block(IVec3::new(0, y, 0), "minecraft:water");
-        hold(&mut a, drowned, GROUND, 2);
-        assert_eq!(ambient_sound(a.world(), drowned), name, "water up to {y}");
-    }
     for identifier in [POLAR_BEAR, WOLF, CAT] {
         for (baby, name) in [(false, "ambient"), (true, "ambient.baby")] {
             let mob = a.spawn(identifier, GROUND + DVec3::X * 6.0, baby);
-            a.ticks(2);
+            a.ticks(90);
             assert_eq!(
                 ambient_sound(a.world(), mob),
                 name,
@@ -1751,6 +1790,9 @@ fn a_piston_pushes_every_pushable_mob_ahead_of_its_head() {
         "minecraft:rabbit",
         "minecraft:goat",
         "minecraft:armadillo",
+        "minecraft:fox",
+        "minecraft:panda",
+        "minecraft:sniffer",
         "minecraft:cod",
         "minecraft:salmon",
         "minecraft:tropicalfish",
@@ -1758,12 +1800,18 @@ fn a_piston_pushes_every_pushable_mob_ahead_of_its_head() {
         "minecraft:tadpole",
         "minecraft:squid",
         "minecraft:glow_squid",
+        "minecraft:dolphin",
+        "minecraft:axolotl",
+        "minecraft:turtle",
+        "minecraft:frog",
         WOLF,
         CAT,
         "minecraft:witch",
         "minecraft:vindicator",
         "minecraft:pillager",
         "minecraft:evocation_illager",
+        BEE,
+        PHANTOM,
         "minecraft:wither",
         BREEZE,
         "minecraft:creaking",
@@ -1901,6 +1949,9 @@ fn far_viewers_get_each_actors_moves_at_its_own_cadence() {
         (WOLF, 5),
         (CAT, 5),
         (OCELOT, 5),
+        ("minecraft:fox", 5),
+        ("minecraft:panda", 5),
+        ("minecraft:sniffer", 5),
         (DROWNED, 5),
         (SKELETON, 5),
         (STRAY, 5),
@@ -1910,6 +1961,8 @@ fn far_viewers_get_each_actors_moves_at_its_own_cadence() {
         (MAGMA_CUBE, 5),
         (VEX, 5),
         (BAT, 5),
+        (BEE, 5),
+        (PHANTOM, 5),
         (SILVERFISH, 5),
         (SNOW_GOLEM, 5),
         (IRON_GOLEM, 5),
@@ -1918,6 +1971,8 @@ fn far_viewers_get_each_actors_moves_at_its_own_cadence() {
         ("minecraft:wither", 5),
         (BREEZE, 5),
         (BREEZE_WIND_CHARGE, 3),
+        ("minecraft:dolphin", 5),
+        ("minecraft:turtle", 5),
         (THROWN_TRIDENT, 3),
         (SMALL_FIREBALL, 3),
         (FIREBALL, 3),
@@ -1982,6 +2037,7 @@ fn far_viewers_get_each_actors_moves_at_its_own_cadence() {
 fn spawn_eggs_spawn_their_mob_on_the_clicked_block() {
     for name in [
         "bat",
+        "bee",
         "blaze",
         "bogged",
         "breeze",
@@ -2000,6 +2056,7 @@ fn spawn_eggs_spawn_their_mob_on_the_clicked_block() {
         "mooshroom",
         "npc",
         "parched",
+        "phantom",
         "pillager",
         "piglin",
         "piglin_brute",
