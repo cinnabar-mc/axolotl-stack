@@ -7,7 +7,8 @@
 //! made within `calculate_new_path_radius` of the leg's end. A leg without
 //! a path is tried shorter twice, then the goal fails (`on_failed`; the
 //! piglin brute gives up going home for good). `on_home` fires when it
-//! arrives. BDS's legs are not measured.
+//! arrives, or when a mob that is home already draws its tick. BDS's legs are
+//! not measured.
 
 use glam::DVec3;
 use rand::Rng;
@@ -44,8 +45,14 @@ impl GoalContext<'_> {
         if self.rng.gen_range(0..goal.interval) != 0 {
             return false;
         }
-        self.way_home(goal)
-            .is_some_and(|way| self.stage_leg(goal, way))
+        let Some(way) = self.way_home(goal) else {
+            // There already: a turtle that mated on its own beach.
+            if self.config::<Home>().is_some() {
+                self.effects.events.extend(goal.on_home.iter().cloned());
+            }
+            return false;
+        };
+        self.stage_leg(goal, way)
     }
 
     pub(super) fn go_home_start(&mut self) {

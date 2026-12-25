@@ -139,7 +139,8 @@ fn supported_test(test: BuiltinTest, subject: Subject) -> bool {
         | BuiltinTest::IsSitting
         | BuiltinTest::OwnerDistance
         | BuiltinTest::InNether
-        | BuiltinTest::InContactWithWater => subject == Subject::Self_,
+        | BuiltinTest::InContactWithWater
+        | BuiltinTest::InWaterOrRain => subject == Subject::Self_,
         BuiltinTest::IsSneakHeld
         | BuiltinTest::IsSprinting
         | BuiltinTest::WasLastHurtBy

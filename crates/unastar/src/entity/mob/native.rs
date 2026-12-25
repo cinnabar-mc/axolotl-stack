@@ -439,9 +439,10 @@ impl SpawnClass {
             | A::SnowGolem
             | A::Villager => Self::Mob,
             A::Bee
-            // The armadillo's check is not measured: taken to be the
-            // animals' (provisional).
+            // The armadillo's and the turtle's checks are not measured: taken
+            // to be the animals' (provisional).
             | A::Armadillo
+            | A::Turtle
             | A::Cat
             | A::Chicken
             | A::Cow
@@ -481,9 +482,16 @@ impl SpawnClass {
             | A::ZombieVillager
             | A::ZombieVillagerV2 => Self::Monster,
             A::Slime => Self::Slime,
-            A::Cod | A::GlowSquid | A::Pufferfish | A::Salmon | A::Squid | A::Tropicalfish => {
-                Self::Water
-            }
+            // The axolotl's and the dolphin's checks are not measured: taken
+            // to be the fish's (provisional).
+            A::Axolotl
+            | A::Cod
+            | A::Dolphin
+            | A::GlowSquid
+            | A::Pufferfish
+            | A::Salmon
+            | A::Squid
+            | A::Tropicalfish => Self::Water,
             _ => return None,
         })
     }

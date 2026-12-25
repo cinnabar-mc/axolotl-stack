@@ -24,6 +24,7 @@ mod containers;
 pub(crate) mod copper;
 pub mod durability;
 pub mod effects;
+pub(crate) mod eggs;
 pub mod elytra;
 pub(crate) mod explosion;
 mod falling;
@@ -741,6 +742,9 @@ impl GameServer {
                 .in_set(PhysicsSet)
                 .after(tick_physics),
         );
+        // Whoever stands on turtle eggs may break one.
+        ecs.schedule_mut()
+            .add_systems(eggs::tread.in_set(PhysicsSet).after(tick_physics));
         // The slime classes report leaving the ground and landing.
         ecs.schedule_mut().add_systems(
             crate::entity::mob::ai::hop::report_ground_changes
@@ -985,6 +989,8 @@ impl GameServer {
                 crate::entity::mob::life::entity_sensor::tick_entity_sensors,
                 crate::entity::mob::life::sensors::tick_timers,
                 crate::entity::mob::life::attack_cooldown::tick_attack_cooldowns,
+                crate::entity::mob::life::drying::tick_drying,
+                crate::entity::mob::interaction::bribe::tick_bribes,
                 crate::entity::mob::life::celebrate::tick_celebrations,
                 crate::entity::mob::life::looked_at::tick_looked_at,
                 crate::entity::mob::life::anger::tick_anger,

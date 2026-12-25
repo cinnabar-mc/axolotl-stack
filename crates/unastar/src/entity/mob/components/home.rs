@@ -28,8 +28,8 @@ pub enum HomeError {
 
 impl ComponentError for HomeError {}
 
-/// Where the mob spawned: its feet when it gained `minecraft:home`. It is
-/// not saved, so a mob loaded from storage makes its home where it loads.
+/// Where the mob spawned: its feet when it gained `minecraft:home`. Saved with
+/// the mob (`mob::life::shore_records`).
 #[derive(Component, Debug, Clone, Copy, PartialEq)]
 pub struct Home(pub DVec3);
 

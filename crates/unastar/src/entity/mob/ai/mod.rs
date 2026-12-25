@@ -19,10 +19,12 @@ pub(crate) mod carry;
 mod climb;
 mod control;
 pub(crate) mod crossbow;
+mod dolphin;
 mod eat_block;
 mod effect_aura;
 mod flee_sun;
 pub mod fly;
+mod frog;
 mod go_home;
 mod goals;
 mod golem;
@@ -39,6 +41,7 @@ mod ocelot_attack;
 mod owner;
 mod path;
 mod pickup;
+pub(crate) mod play_dead;
 mod potion;
 mod prioritized;
 mod raid_garden;
@@ -46,6 +49,7 @@ mod ram;
 mod ranged;
 pub mod roost;
 pub mod sensing;
+pub(crate) mod shore;
 pub mod silverfish;
 mod skip;
 pub(crate) mod spell;
@@ -80,8 +84,8 @@ use self::path::WalkPolicy;
 use super::MobKind;
 use super::components::swim::{FlockingConfig, SwimMovement};
 use super::components::{
-    BasicMovementConfig, DynamicJump, FloatNavigation, GroupSize, HopMovementConfig, JumpConfig,
-    Pushable, SelfEvent, SkipMovement, WalkNavigationConfig,
+    AmphibiousMovement, BasicMovementConfig, DynamicJump, FloatNavigation, GroupSize,
+    HopMovementConfig, JumpConfig, Pushable, SelfEvent, SkipMovement, WalkNavigationConfig,
 };
 use super::constants::{
     CLIMB_SPEED, DEFAULT_JUMP_POWER, DEFAULT_MAX_TURN, ENTITY_PUSH_MIN_DISTANCE, ENTITY_PUSH_REACH,
@@ -92,7 +96,8 @@ use super::state::{AttackTarget, Dead, InLove, MateRequest, Persistent};
 use crate::ecs::TickCounter;
 use crate::entity::EntityRandom;
 use crate::entity::components::{
-    DroppedItem, OnGround, PhysicsBody, Player, Position, Rotation, Velocity,
+    ActiveEffect, DroppedItem, EffectType, OnGround, PhysicsBody, Player, Position, Rotation,
+    Velocity,
 };
 use crate::entity::definition::DefinitionState;
 use crate::entity::definition::components::MovementConfig;
@@ -103,6 +108,7 @@ use crate::entity::item_drop::PLAYER_EYE_HEIGHT;
 use crate::entity::riding::{self, Riding};
 use crate::entity::systems::physics::contact::{BlockContact, acceleration_friction, jump_scale};
 use crate::entity::systems::physics::{Swimming, living_liquid};
+use crate::registry::block::LiquidKind;
 use crate::registry::collision::Aabb;
 
 /// Per-mob AI state: the goal selector over the authored goals, their
@@ -203,6 +209,12 @@ struct Deferred {
     potions: Vec<(Entity, potion::PotionWork)>,
     /// Crossbows being loaded.
     crossbows: Vec<(Entity, crossbow::CrossbowWork)>,
+    /// Eggs laid and stomped.
+    eggs: Vec<(Entity, shore::EggWork)>,
+    /// Meals pulled in and swallowed.
+    meals: Vec<(Entity, frog::MealWork)>,
+    /// Mobs that play dead and heal, for so many ticks.
+    healing: Vec<(Entity, u32)>,
     /// Spells: poses, sounds, fangs, summoned mobs and events.
     spells: Vec<(Entity, spell::SpellWork)>,
     /// Items admired and traded.
@@ -342,6 +354,16 @@ pub fn tick_mob_ai(
     for (entity, work) in deferred.spells.drain(..) {
         spell::finish(world, entity, work);
     }
+    for (entity, work) in deferred.eggs.drain(..) {
+        crate::server::game::eggs::finish(world, entity, work);
+    }
+    for (entity, work) in deferred.meals.drain(..) {
+        frog::finish(world, entity, work);
+    }
+    for (entity, ticks) in deferred.healing.drain(..) {
+        let regeneration = ActiveEffect::new(0, ticks);
+        crate::entity::effects::give(world, entity, EffectType::REGENERATION, regeneration);
+    }
     for (entity, work) in deferred.hands.drain(..) {
         match work {
             HandWork::StopAdmiring { finished } => admire::finish(world, entity, finished),
@@ -438,7 +460,15 @@ fn think(
         movement,
         look,
     } = brain;
-    let swims = mob.contains::<SwimMovement>();
+    let in_water = body.liquid == Some(LiquidKind::Water);
+    // A navigation that only swims, without a move control of the
+    // definition's own (the dolphin's), is steered as the fish are.
+    let swims = mob.contains::<SwimMovement>()
+        || (policy.can_swim && !policy.can_walk && !mob.contains::<BasicMovementConfig>());
+    // `movement.amphibious` holds its height in water and swims to whatever
+    // point it goes for (provisional: its sinking is not measured; the
+    // navigations of all its mobs say `can_sink` false).
+    let afloat = in_water && mob.contains::<AmphibiousMovement>();
     let mut effects = Effects::default();
     // The vex's move control steers before its goals think, whatever its
     // navigation says (`vex`): a course a goal sets is first flown on the
@@ -662,6 +692,7 @@ fn think(
         )
     });
     nav.tick(&body, movement, door_hold);
+    movement.swim |= afloat;
     if swims {
         // A swimmer has its own control (`swim`), bent to its school.
         let flocking = mob.get::<FlockingConfig>();
@@ -693,10 +724,12 @@ fn think(
             .flag_change(stroke.in_water && movement.wanted.is_some());
         let mut head_yaw = rotation.head_yaw;
         look.tick(feet + DVec3::Y * body.height, stroke.yaw, &mut head_yaw);
+        // A leap out of the water (`dolphin`).
+        let velocity = effects.leap.take().unwrap_or(stroke.velocity);
         return Some(Output {
             yaw: stroke.yaw,
             head_yaw,
-            velocity: stroke.velocity,
+            velocity,
             swimming: stroke.in_water,
             effects,
         });
@@ -720,11 +753,24 @@ fn think(
     let mut head_yaw = rotation.head_yaw;
     look.tick(feet + DVec3::Y * body.height, yaw, &mut head_yaw);
     let swimming = movement.swimming(&body);
+    if mob.contains::<AmphibiousMovement>() {
+        let pitch = if swimming { movement.swim_pitch } else { 0.0 };
+        effects.pitch = Some(-pitch.clamp(-1.0, 1.0).asin().to_degrees() as f32);
+        effects.swimming = states.swimmer.flag_change(swimming);
+    }
+    let swimming = swimming || afloat;
+    // A bank ahead: a wide body (the turtle's) meets it farther from its
+    // waypoint than the move control looks for a jump.
+    let bank = afloat && movement.wanted.is_some_and(|wanted| wanted.y > feet.y) && {
+        let ahead = feet + control::forward(yaw) * (body.width / 2.0 + 0.2);
+        path::solid(world, ahead.floor().as_ivec3())
+            && !swim::water_at(world, (feet + DVec3::Y).floor().as_ivec3())
+    };
     let velocity = travel(
         &body,
         movement,
-        jump,
-        control::blocked_ahead(feet, movement.wanted, velocity, yaw, body.width),
+        jump || bank,
+        bank || control::blocked_ahead(feet, movement.wanted, velocity, yaw, body.width),
         jump_power,
         yaw,
         friction,
@@ -986,6 +1032,13 @@ fn apply(world: &mut World, entity: Entity, output: Output, deferred: &mut Defer
     deferred
         .spells
         .extend(effects.spells.into_iter().map(|work| (entity, work)));
+    deferred.eggs.extend(effects.egg.map(|work| (entity, work)));
+    deferred
+        .meals
+        .extend(effects.meal.map(|work| (entity, work)));
+    deferred
+        .healing
+        .extend(effects.play_dead.map(|ticks| (entity, ticks)));
     if let Some(size) = effects.group_size
         && world.get::<GroupSize>(entity) != Some(&size)
     {

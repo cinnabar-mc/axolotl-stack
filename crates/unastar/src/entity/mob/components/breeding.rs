@@ -6,7 +6,7 @@ use std::sync::Arc;
 use bevy_ecs::prelude::*;
 use thiserror::Error;
 use unastar_data::actor_components::body::{
-    self, BreedItem, BreedsWith, FeedItem, InheritedProperties,
+    self, BreedItem, BreedsWith, EventTrigger, FeedItem, InheritedProperties,
 };
 use unastar_data::actor_components::provisional::BREEDABLE_MUTATION_FACTOR;
 use unastar_rules::filter::Filter;
@@ -22,13 +22,9 @@ use crate::entity::mob::life::ageing::BabyAge;
 /// Why an ageing or breeding body cannot be compiled.
 #[derive(Debug, Error)]
 pub enum BreedingError {
-    #[error("feed result items are not implemented")]
-    FeedResultItem,
-    #[error("ageable drop/transform items are not implemented")]
+    #[error("ageable transform items are not implemented")]
     AgeableExtras,
-    #[error("breed result items are not implemented")]
-    BreedResultItem,
-    #[error("environment requirements and pregnancy are not implemented")]
+    #[error("environment requirements are not implemented")]
     BreedableExtras,
     #[error(transparent)]
     Item(#[from] ItemNameError),
@@ -46,6 +42,8 @@ pub struct FeedEntry {
     pub item: ItemMatcher,
     /// Fraction of `duration` removed from the remaining growth time.
     pub growth: f32,
+    /// What feeding one leaves in the player's hand (`result_item`).
+    pub result: Option<ItemMatcher>,
 }
 
 /// `minecraft:ageable`.
@@ -57,6 +55,8 @@ pub struct AgeableConfig {
     pub pause_growth_items: Arc<[ItemMatcher]>,
     pub reset_growth_items: Arc<[ItemMatcher]>,
     pub grow_up: Option<SelfEvent>,
+    /// Items a baby drops as it grows up.
+    pub drop_items: Arc<[ItemMatcher]>,
     /// Must pass (the player as `other`) for the baby to take an item.
     pub interact_filter: Option<Filter>,
 }
@@ -69,8 +69,13 @@ pub struct BreedableConfig {
     /// A sitting mob may breed.
     pub allow_sitting: bool,
     pub breed_items: Arc<[ItemMatcher]>,
+    /// The breed items that leave something in the player's hand, and what.
+    pub breed_results: Arc<[(ItemMatcher, ItemMatcher)]>,
     /// Actor identifiers this mob may mate with.
     pub breeds_with: Arc<[Arc<str>]>,
+    /// Mating makes the mob pregnant instead of giving a baby: the event of
+    /// the mate's kind fires on it.
+    pub pregnancy: Option<Arc<[(Arc<str>, SelfEvent)]>>,
     /// Cooldown after mating, seconds.
     pub breed_cooldown: f32,
     pub extra_baby_chance: f32,
@@ -152,20 +157,17 @@ fn compile_ageable(b: body::Ageable) -> Result<AgeableConfig, BreedingError> {
                 FeedItem::Item(name) => FeedEntry {
                     item: ItemMatcher::parse(name)?,
                     growth: constants::AGEABLE_FEED_GROWTH,
+                    result: None,
                 },
-                FeedItem::Entry(entry) => {
-                    if entry.result_item.is_some() {
-                        return Err(BreedingError::FeedResultItem);
-                    }
-                    FeedEntry {
-                        item: ItemMatcher::parse(&entry.item)?,
-                        growth: entry.growth.unwrap_or(constants::AGEABLE_FEED_GROWTH),
-                    }
-                }
+                FeedItem::Entry(entry) => FeedEntry {
+                    item: ItemMatcher::parse(&entry.item)?,
+                    growth: entry.growth.unwrap_or(constants::AGEABLE_FEED_GROWTH),
+                    result: result_item(entry.result_item.as_deref())?,
+                },
             })
         })
         .collect::<Result<Vec<_>, BreedingError>>()?;
-    if b.drop_items.is_some() || b.transform_to_item.is_some() {
+    if b.transform_to_item.is_some() {
         return Err(BreedingError::AgeableExtras);
     }
     Ok(AgeableConfig {
@@ -174,23 +176,32 @@ fn compile_ageable(b: body::Ageable) -> Result<AgeableConfig, BreedingError> {
         pause_growth_items: items(b.pause_growth_items.iter().flatten().map(String::as_str))?,
         reset_growth_items: items(b.reset_growth_items.iter().flatten().map(String::as_str))?,
         grow_up: b.grow_up.as_ref().map(self_event).transpose()?,
+        drop_items: items(b.drop_items.iter().flatten().map(String::as_str))?,
         interact_filter: b.interact_filters.as_ref().map(filter).transpose()?,
     })
 }
 
+fn result_item(name: Option<&str>) -> Result<Option<ItemMatcher>, ItemNameError> {
+    name.map(ItemMatcher::parse).transpose()
+}
+
 fn compile_breedable(b: body::Breedable) -> Result<BreedableConfig, BreedingError> {
-    let breed_items = b
-        .breed_items
-        .unwrap_or_default()
-        .iter()
-        .map(|item| match item {
-            BreedItem::Item(name) => Ok(ItemMatcher::parse(name)?),
-            BreedItem::Entry(entry) if entry.result_item.is_none() => {
-                Ok(ItemMatcher::parse(&entry.item)?)
-            }
-            BreedItem::Entry(_) => Err(BreedingError::BreedResultItem),
-        })
-        .collect::<Result<Vec<_>, BreedingError>>()?;
+    let mut breed_items = Vec::new();
+    let mut breed_results = Vec::new();
+    for item in b.breed_items.unwrap_or_default() {
+        let (name, result) = match &item {
+            BreedItem::Item(name) => (name, None),
+            BreedItem::Entry(entry) => (&entry.item, entry.result_item.as_deref()),
+        };
+        let item = ItemMatcher::parse(name)?;
+        breed_results.extend(result_item(result)?.map(|result| (item.clone(), result)));
+        breed_items.push(item);
+    }
+    let pregnancy = if b.causes_pregnancy {
+        Some(mate_events(b.breeds_with.as_ref())?)
+    } else {
+        None
+    };
     let breeds_with: Vec<Arc<str>> = match b.breeds_with {
         None => Vec::new(),
         Some(BreedsWith::ByMate(mates)) => mates.keys().map(|k| Arc::from(k.as_str())).collect(),
@@ -205,7 +216,7 @@ fn compile_breedable(b: body::Breedable) -> Result<BreedableConfig, BreedingErro
             .map(Arc::from)
             .collect(),
     };
-    if b.environment_requirements.is_some() || b.causes_pregnancy {
+    if b.environment_requirements.is_some() {
         return Err(BreedingError::BreedableExtras);
     }
     Ok(BreedableConfig {
@@ -213,9 +224,40 @@ fn compile_breedable(b: body::Breedable) -> Result<BreedableConfig, BreedingErro
         require_full_health: b.require_full_health,
         allow_sitting: b.allow_sitting,
         breed_items: breed_items.into(),
+        breed_results: breed_results.into(),
         breeds_with: breeds_with.into(),
+        pregnancy,
         breed_cooldown: b.breed_cooldown,
         extra_baby_chance: b.extra_baby_chance,
         love_filter: b.love_filters.as_ref().map(filter).transpose()?,
     })
+}
+
+/// The event each kind of mate brings (`breeds_with`).
+fn mate_events(mates: Option<&BreedsWith>) -> Result<Arc<[(Arc<str>, SelfEvent)]>, SelfEventError> {
+    let trigger =
+        |mate: &str, event: &EventTrigger| -> Result<(Arc<str>, SelfEvent), SelfEventError> {
+            Ok((Arc::from(mate), self_event(event)?))
+        };
+    match mates {
+        None => Ok(Arc::default()),
+        Some(BreedsWith::ByMate(mates)) => mates
+            .iter()
+            .filter(|(_, event)| !event.event.is_empty())
+            .map(|(mate, event)| trigger(mate, &EventTrigger::Trigger(event.clone())))
+            .collect(),
+        Some(BreedsWith::One(entry)) => mate_event_entries(std::slice::from_ref(entry), trigger),
+        Some(BreedsWith::Many(entries)) => mate_event_entries(entries, trigger),
+    }
+}
+
+fn mate_event_entries(
+    entries: &[body::BreedsWithEntry],
+    trigger: impl Fn(&str, &EventTrigger) -> Result<(Arc<str>, SelfEvent), SelfEventError>,
+) -> Result<Arc<[(Arc<str>, SelfEvent)]>, SelfEventError> {
+    entries
+        .iter()
+        .filter_map(|entry| Some((entry.mate_type.as_deref()?, entry.breed_event.as_ref()?)))
+        .map(|(mate, event)| trigger(mate, event))
+        .collect()
 }

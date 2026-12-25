@@ -12,6 +12,9 @@
 //! `max_velocity` without touching a block. The mob is thrown there at once
 //! with `JUMP_GOAL_JUMP` raised until it lands.
 //!
+//! With `preferred_blocks` a try looks only at spots on one of them with
+//! `preferred_blocks_chance`, and none is ever on a `forbidden_blocks` one.
+//!
 //! The choice of the spot and the angles are provisional (Java Edition's
 //! long jump). The box is not shrunk by `scale_factor` in flight.
 
@@ -22,14 +25,18 @@ use rand::seq::SliceRandom;
 
 use super::goals::GoalContext;
 use super::path::ground_below;
-use crate::entity::mob::components::JumpToBlockGoal;
+use crate::entity::mob::components::{JumpToBlockGoal, NamedBlocks};
 use crate::entity::mob::constants::{
     JUMP_TO_BLOCK_ANGLES, JUMP_TO_BLOCK_CLEARANCE, JUMP_TO_BLOCK_MAX_TICKS, JUMP_TO_BLOCK_SAMPLES,
     JUMP_TO_BLOCK_SOUND, JUMP_TO_BLOCK_TRIES, LIVING_FRICTION_FACTOR, LIVING_GRAVITY,
     LIVING_VERTICAL_DRAG,
 };
+use crate::entity::systems::BlockSource;
 use crate::entity::systems::physics::{collides_with_blocks, living_block_friction, living_liquid};
 use crate::registry::collision::Aabb;
+
+/// A try for a preferred block looks at this many times as many spots.
+const JUMP_TO_BLOCK_PICKY_FACTOR: u32 = 8;
 
 /// Launch speeds are tried in steps of one over this, blocks a tick.
 const SPEED_STEPS: f64 = 20.0;
@@ -125,7 +132,14 @@ impl GoalContext<'_> {
     /// is searched for.
     fn jump_spot(&mut self, goal: &JumpToBlockGoal) -> Option<DVec3> {
         let origin = self.body.feet.floor().as_ivec3();
-        for _ in 0..JUMP_TO_BLOCK_SAMPLES {
+        let picky = !goal.preferred.is_empty() && self.rng.r#gen::<f32>() < goal.preferred_chance;
+        // Few blocks are preferred ones, and a look at one block is cheap.
+        let samples = if picky {
+            JUMP_TO_BLOCK_SAMPLES * JUMP_TO_BLOCK_PICKY_FACTOR
+        } else {
+            JUMP_TO_BLOCK_SAMPLES
+        };
+        for _ in 0..samples {
             let offset = IVec3::new(
                 self.rng.gen_range(-goal.reach_xz..=goal.reach_xz),
                 self.rng.gen_range(-goal.reach_y..=goal.reach_y),
@@ -134,7 +148,11 @@ impl GoalContext<'_> {
             if offset.x == 0 && offset.z == 0 {
                 continue;
             }
-            let point = (origin + offset).as_dvec3() + DVec3::new(0.5, 0.0, 0.5);
+            let cell = origin + offset;
+            if picky && !self.holds(&goal.preferred, cell) {
+                continue;
+            }
+            let point = cell.as_dvec3() + DVec3::new(0.5, 0.0, 0.5);
             let Some(spot) =
                 ground_below(self.world, self.physics, point, &mut self.states.jump.boxes)
             else {
@@ -144,6 +162,8 @@ impl GoalContext<'_> {
             if spot.distance(self.body.feet) < goal.minimum_distance
                 || collides_with_blocks(self.world, landed)
                 || living_liquid(self.world, landed).is_some()
+                // The block under its feet: a lily pad, not the water below it.
+                || self.holds(&goal.forbidden, (spot - DVec3::Y * 0.01).floor().as_ivec3())
             {
                 continue;
             }
@@ -153,6 +173,13 @@ impl GoalContext<'_> {
             return (!near).then_some(spot);
         }
         None
+    }
+
+    /// Whether `cell` holds one of `blocks`.
+    fn holds(&self, blocks: &NamedBlocks, cell: IVec3) -> bool {
+        self.world
+            .block_at(cell)
+            .is_some_and(|state| blocks.contains(state))
     }
 
     /// The launch that lands on `spot` with nothing in the way.

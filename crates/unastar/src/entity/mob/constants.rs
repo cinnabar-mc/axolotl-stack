@@ -1464,3 +1464,55 @@ pub const SQUID_TURN_SHARE: f32 = 0.1;
 pub const SQUID_FLEE_TICKS: u64 = 100;
 /// ... while its attacker is within this many blocks.
 pub const SQUID_FLEE_RANGE: f64 = 10.0;
+
+// --- Shore animals (`mob::ai::{shore, dolphin, frog}`, `server::game::eggs`) ----
+
+/// Most random blocks a goal that looks for water, land or a nest looks at in
+/// one tick, whatever `search_count` its definition gives: the frog's 80. A
+/// bound on search work, not a behaviour value.
+pub const SEEK_MAX_BLOCKS_A_TICK: u32 = 80;
+/// A mob that `behavior.move_to_water` or `behavior.move_to_land` brought
+/// across the shore looks for the way back after this many ticks, plus up to
+/// as many again; provisional: Java Edition's pause between two such trips.
+pub const SEEK_REST_TICKS: u64 = 200;
+/// Ticks until a search whose block had no path starts again. A bound on
+/// search work, not a behaviour value.
+pub const SEEK_RETRY_TICKS: u64 = 20;
+/// Ticks a mob with `behavior.stomp_turtle_egg` tramples a clutch until it
+/// breaks, and between two of its sounds; provisional: Java Edition's zombie.
+pub const STOMP_TICKS: u32 = 60;
+pub const STOMP_SOUND_TICKS: u32 = 6;
+/// `behavior.swim_up_for_breath` starts with less air than this left …
+/// provisional: Java Edition's dolphin.
+pub const BREATH_ALARM_TICKS: i32 = 140;
+/// … and gives up after this many ticks, to look for air anew.
+pub const BREATH_MAX_TICKS: u64 = 200;
+/// A dolphin leaves the water at this forward speed; provisional: Java
+/// Edition's. The upward speed is the pack's `jump.static`.
+pub const BREACH_PUSH: f64 = 0.6;
+/// Blocks of open water ahead without which it does not leap; ours, so that a
+/// leap does not end on the beach.
+pub const BREACH_RUN: i32 = 6;
+/// The longest a breach rises and flies, in ticks.
+pub const BREACH_RISE_TICKS: u64 = 200;
+pub const BREACH_MAX_TICKS: u32 = 60;
+/// A frog looks for a new path to its prey every this many ticks.
+pub const EAT_MOB_REPATH_TICKS: u32 = 10;
+/// A panicking mob with `prefer_water` looks this far across and up or down
+/// for water; provisional: Java Edition's panic.
+pub const PANIC_WATER_RANGE: (i32, i32) = (5, 4);
+/// The time of day at which every random tick brings a clutch on sand a stage
+/// further; provisional: Java Edition's turtle egg.
+pub const EGG_HATCH_HOURS: std::ops::RangeInclusive<i64> = 21_062..=21_904;
+/// At any other time one random tick in this many does; provisional: as above.
+pub const EGG_CRACK_ROLL: u32 = 500;
+/// A mob or player standing on turtle eggs breaks one with this 1-in-N chance
+/// a tick, and one landing on them with this one; provisional: Java Edition.
+pub const EGG_STEP_ROLL: u32 = 100;
+pub const EGG_LAND_ROLL: u32 = 3;
+/// One random tick in this many hatches frog spawn: at the default
+/// `randomtickspeed` in 8,192 ticks on average, inside the 3,600 to 12,000
+/// Java Edition waits; provisional.
+pub const FROG_SPAWN_HATCH_ROLL: u32 = 4;
+/// Tadpoles from one block of frog spawn; provisional: Java Edition.
+pub const FROG_SPAWN_TADPOLES: std::ops::RangeInclusive<u32> = 2..=5;

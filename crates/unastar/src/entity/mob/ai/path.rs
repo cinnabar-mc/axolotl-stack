@@ -331,7 +331,7 @@ pub fn find_swim(
     !out.waypoints.is_empty() && outcome != WalkPathOutcome::BudgetExceeded
 }
 
-fn solid(blocks: &impl BlockSource, pos: IVec3) -> bool {
+pub(super) fn solid(blocks: &impl BlockSource, pos: IVec3) -> bool {
     let min = pos.as_dvec3();
     collides_with_blocks(blocks, Aabb::new(min, min + DVec3::ONE))
 }

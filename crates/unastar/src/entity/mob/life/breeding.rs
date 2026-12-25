@@ -94,14 +94,28 @@ fn mate(world: &mut World, MateRequest { a, b }: MateRequest, now: u64) {
         .unwrap_or_default();
     let variant_mutation = offspring.map_or(0.0, |config| config.variant_mutation);
     let extra_baby_chance = config_a.extra_baby_chance;
+    let pregnancy = config_a.pregnancy.as_ref().map(|events| {
+        let event = events.iter().find(|(mate, _)| mate.as_ref() == id_b);
+        event.map(|(_, event)| event.clone())
+    });
     let cooldowns = [config_a.breed_cooldown, config_b.breed_cooldown];
     let Some(position) = world.get::<Position>(a).map(|p| p.0) else {
         return;
     };
 
     let owner = pets::owner_for_baby(world, a, b);
-    let extra = world.resource_mut::<EntityRandom>().0.r#gen::<f32>() < extra_baby_chance;
-    for _ in 0..1 + usize::from(extra) {
+    // A pregnant mob has no baby now: its event does the rest (the turtle and
+    // the frog lay eggs). One of the two parents, as in Java Edition.
+    let babies = if let Some(event) = pregnancy {
+        if let Some(event) = event {
+            crate::entity::mob::events::fire_named(world, a, &event, Some(b), "breedable");
+        }
+        0
+    } else {
+        let extra = world.resource_mut::<EntityRandom>().0.r#gen::<f32>() < extra_baby_chance;
+        1 + usize::from(extra)
+    };
+    for _ in 0..babies {
         let coat = inherited_variant(world, [a, b], variant_mutation);
         let inherited = Inherited {
             group: coat.as_deref(),
@@ -139,6 +153,17 @@ fn mate(world: &mut World, MateRequest { a, b }: MateRequest, now: u64) {
         let amount = crate::entity::mob::combat::death::experience_reward(world, a, &expr);
         crate::entity::xp_orb::spawn_experience(world, position, amount);
     }
+}
+
+/// The coat of a baby from the spawn egg used on `parent`, when the parent's
+/// definition says how often a coat mutates: without one an axolotl's baby
+/// would be the rare blue. Provisional: Java Edition breeds the mob with
+/// itself.
+pub(crate) fn egg_coat(world: &mut World, parent: Entity) -> Option<std::sync::Arc<str>> {
+    let mutation = world.get::<OffspringConfig>(parent)?.variant_mutation;
+    (mutation > 0.0)
+        .then(|| inherited_variant(world, [parent, parent], mutation))
+        .flatten()
 }
 
 /// The component group a baby takes its `minecraft:variant` from: the one a
