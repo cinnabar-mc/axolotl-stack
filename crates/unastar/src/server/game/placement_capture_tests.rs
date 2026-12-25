@@ -534,7 +534,6 @@ struct Skip {
     /// The first read (the later read is compared).
     first_read: bool,
     sounds: bool,
-    actors: bool,
 }
 
 fn skipped(key: &str) -> Skip {
@@ -547,11 +546,6 @@ fn skipped(key: &str) -> Skip {
         // Cave vines get a random age; a campfire crackles at random.
         _ if key.starts_with("look_campfire_") => Skip {
             sounds: true,
-            ..none
-        },
-        // BDS announces a crafter with a partial actor (no id or position).
-        _ if key.starts_with("look_crafter_") => Skip {
-            actors: true,
             ..none
         },
         // Mushrooms stay where light is low; unastar has no light levels.
@@ -720,9 +714,6 @@ fn compare_case(case: &Value) -> Option<String> {
     {
         if skip.sounds {
             answer.sounds.clear();
-        }
-        if skip.actors {
-            answer.actors.clear();
         }
     }
     ours.differences(&bds_clicker, "player", &mut problems);

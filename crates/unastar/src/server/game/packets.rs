@@ -273,6 +273,9 @@ impl GameServer {
             McpePacketData::BookEditPacket(pk) => {
                 super::books::apply_book_edit(world, entity, &pk);
             }
+            McpePacketData::PlayerToggleCrafterSlotRequestPacket(pk) => {
+                super::containers::toggle_slot(world, entity, &pk);
+            }
             McpePacketData::PositionTrackingDbClientRequestPacket(pk) => {
                 super::lodestone::answer(world, entity, &pk);
             }

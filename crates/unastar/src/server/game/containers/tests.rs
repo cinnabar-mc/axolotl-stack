@@ -21,6 +21,7 @@ use tokio::sync::mpsc::Receiver;
 
 mod brewing;
 mod copper;
+mod crafter;
 mod dispenser;
 mod fuel;
 mod shulker;

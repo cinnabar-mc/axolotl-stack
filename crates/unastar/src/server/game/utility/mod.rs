@@ -543,7 +543,7 @@ fn centre(pos: IVec3) -> DVec3 {
 
 /// Whether the eyes of `player`, alive, are within `reach` of the block at
 /// `pos`.
-fn reaches(world: &World, player: Entity, pos: IVec3, reach: f64) -> bool {
+pub(super) fn reaches(world: &World, player: Entity, pos: IVec3, reach: f64) -> bool {
     let Some(eyes) = world.get::<Position>(player).map(|position| position.0) else {
         return false;
     };

@@ -297,6 +297,9 @@ pub struct CraftingExecutor {
     non_grid: HashSet<u32>,
     /// The multi recipes that copy a book or a banner.
     copying: HashMap<u32, Copying>,
+    /// The crafting table's grid recipes by how many cells they fill: their
+    /// priority (lower goes first) and network ID, in that order.
+    by_cells: [Vec<(i32, u32)>; MAX_CELLS + 1],
 }
 
 /// The advertised parts of a grid recipe.
@@ -304,6 +307,7 @@ struct WireGrid<'a> {
     ingredients: &'a [WireIngredient],
     outputs: &'a [WireResult],
     tag: &'a str,
+    priority: i32,
 }
 
 impl CraftingExecutor {
@@ -314,6 +318,7 @@ impl CraftingExecutor {
             smithing: HashMap::new(),
             non_grid: HashSet::new(),
             copying: HashMap::new(),
+            by_cells: Default::default(),
         };
         for recipe in &packet.shaped_recipes {
             let id = recipe.net_id.raw_id;
@@ -338,6 +343,7 @@ impl CraftingExecutor {
                     ingredients: &recipe.ingredients,
                     outputs: &recipe.results,
                     tag: &recipe.tag,
+                    priority: recipe.priority,
                 },
                 Layout::Shaped {
                     width,
@@ -366,6 +372,7 @@ impl CraftingExecutor {
                     ingredients: &recipe.ingredients,
                     outputs: &recipe.results,
                     tag: &recipe.tag,
+                    priority: recipe.priority,
                 },
                 Layout::Shapeless {
                     len: recipe.ingredients.len(),
@@ -401,6 +408,9 @@ impl CraftingExecutor {
             if let Some(copying) = Copying::of(recipe.multi_recipe_uuid, items) {
                 executor.copying.insert(id, copying);
             }
+        }
+        for recipes in &mut executor.by_cells {
+            recipes.sort_unstable();
         }
         Ok(executor)
     }
@@ -439,13 +449,21 @@ impl CraftingExecutor {
             .iter()
             .map(|output| compile_output(id, output, items))
             .collect::<Result<Box<[_]>, _>>()?;
+        let station: Option<StationKind> = wire.tag.parse().ok();
+        if station.is_none() {
+            let filled = compiled
+                .iter()
+                .filter(|ingredient| !matches!(ingredient, Ingredient::Empty))
+                .count();
+            self.by_cells[filled].push((wire.priority, id));
+        }
         self.recipes.insert(
             id,
             Recipe {
                 ingredients: compiled,
                 layout,
                 outputs,
-                station: wire.tag.parse().ok(),
+                station,
             },
         );
         Ok(())
@@ -512,6 +530,22 @@ impl CraftingExecutor {
     /// Dimensional requirement only: station tag is NOT a grid-screen check.
     pub fn requires_3x3(&self, net_id: u32) -> Result<bool, ValidationError> {
         self.recipe(net_id).map(Recipe::requires_3x3)
+    }
+
+    /// What nine cells make when nobody chose the recipe (a crafter): the
+    /// output of the crafting-table recipe that goes first among those they
+    /// match, by its documented priority.
+    pub fn craft(&self, cells: [&ItemStack; MAX_CELLS]) -> Option<&[ItemStack]> {
+        let filled = cells.iter().filter(|stack| !stack.is_empty()).count();
+        if filled == 0 {
+            return None;
+        }
+        let grid = CraftingGrid::Workbench(cells);
+        self.by_cells[filled]
+            .iter()
+            .filter_map(|(_, id)| self.recipes.get(id))
+            .find(|recipe| recipe.matches(&grid))
+            .map(|recipe| &*recipe.outputs)
     }
 
     pub fn validate(
