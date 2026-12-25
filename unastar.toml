@@ -51,13 +51,15 @@ compression_level = 4
 # what BDS advertises) or "sequential" (canonical palette ordinal).
 block_network_ids = "hashed"
 
-# Players granted operator permission (needed for /tp and /summon) when they join.
-# Each entry is a display name (matched case-insensitively) or an XUID. With
-# `online_mode = false` names and XUIDs are self-reported, so anyone can claim them.
+# Players granted operator permission (needed for /tp and /summon) when they join,
+# by XUID. Names are refused: somebody else can take one. With `online_mode = false`
+# no login proves its XUID, so nobody is granted it.
 # Empty by default: nobody is an operator.
-# operators = ["Steve", "2535400000000000"]
+# operators = ["2535400000000000"]
+# Easier: type `op <name>` on the server console while the player is online.
 # `permissions.json` in the working directory (BDS's format) stores levels by
-# XUID; `/op`, `/deop` and `/permission set` write it for signed-in players.
+# XUID; `/op`, `/deop` and `/permission set` write it for signed-in players. Without
+# `online_mode` a player's operator rights end when it leaves.
 operators = []
 
 # Only players listed in `allowlist.json` (BDS's format, in the working
