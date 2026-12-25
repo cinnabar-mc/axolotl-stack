@@ -234,7 +234,7 @@ pub enum WorldNbtError {
 /// server with its stack. It is looked through first, without that.
 pub(crate) fn read_world(input: &mut &[u8]) -> Result<NBTTag, WorldNbtError> {
     let mut walk = Walk {
-        data: *input,
+        data: input,
         at: 0,
         cuts: Vec::new(),
     };
