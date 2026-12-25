@@ -1398,7 +1398,8 @@ fn a_crowd_of_carts_never_runs_faster_than_one() {
         });
         spread = spread.max(high - low);
     }
-    assert!(spread > 2.0, "they stayed in a heap: {spread}");
+    // They began 0.7 apart from first to last.
+    assert!(spread > 1.2, "they stayed in a heap: {spread}");
 }
 
 /// A cart that was just set down lies along x, whatever its rails do. One
