@@ -909,6 +909,14 @@ impl WorldProvider for BlazeDBProvider {
             }
         }
         let raw_data = Self::serialize_chunk(col)?;
+        // Cache what a load returns: the whole column, also when it was cut to the
+        // heights of its dimension, and no removal list, which only a save has.
+        let mut cached = col.clone();
+        cached.removed_actors.clear();
+        cached
+            .chunk
+            .restore_stored()
+            .map_err(StorageError::Serialization)?;
 
         // Compress
         let compressed = if self.config.compression == Compression::Lz4 {
@@ -929,10 +937,6 @@ impl WorldProvider for BlazeDBProvider {
         self.write_tx
             .send(WriteCommand::Save(req))
             .map_err(|_| StorageError::Database("Write channel closed".to_string()))?;
-        // Cache what a load returns: actors live inside the entry, so the
-        // save-only removal list has nothing to address.
-        let mut cached = col.clone();
-        cached.removed_actors.clear();
         self.cache.put(morton, cached);
 
         Ok(())
