@@ -158,15 +158,18 @@ fn bds_documents_make_the_packets_bds_sends() {
     for mut category in sent.camera_aim_assist_presets {
         let ours = all.categories.get_mut(&*category.name).unwrap();
         for table in [&mut category.priorities, &mut ours.priorities] {
-            table.blocks.sort_by(|a, b| (*a.key).cmp(&*b.key));
+            table.blocks.sort_by_key(|block| block.key.to_string());
         }
         assert_eq!(*ours, category);
     }
     assert_eq!(all.aim_presets.len(), 1);
     for mut preset in sent.camera_aim_assist_categories {
         let ours = all.aim_presets.get_mut(&*preset.identifier).unwrap();
-        preset.liquid_targeting_list.sort_by(|a, b| (**a).cmp(&**b));
-        ours.liquid_targeting_list.sort_by(|a, b| (**a).cmp(&**b));
+        preset
+            .liquid_targeting_list
+            .sort_by_key(|item| item.to_string());
+        ours.liquid_targeting_list
+            .sort_by_key(|item| item.to_string());
         assert_eq!(*ours, preset);
     }
 }
@@ -267,7 +270,7 @@ fn a_spline_is_sent_as_its_document_says() {
         vec3([10.0, 90.0, 0.0])
     );
     let (_, _, sent) = cameras.join_packets();
-    assert_eq!(sent.camera_data_splines, [spline.clone()]);
+    assert_eq!(sent.camera_data_splines, std::slice::from_ref(spline));
     let vanilla = Cameras::vanilla();
     assert!(vanilla.join_packets().2.camera_data_splines.is_empty());
 }
@@ -317,7 +320,7 @@ fn documents_a_client_could_not_use_are_refused() {
             "categories": [{"name": "a:b", "priorities": {"blocks": {"c:d": "high"}}}]}}),
         ),
     ] {
-        let (all, said) = read(&[wrong.clone()]);
+        let (all, said) = read(std::slice::from_ref(&wrong));
         assert!(said[0].is_err() && all.is_empty(), "{}", wrong.2);
     }
     // What nobody knows is named, and does not matter.
