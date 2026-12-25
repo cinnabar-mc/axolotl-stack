@@ -49,11 +49,13 @@ use jolyne::valentine::{CorrectPlayerMovePredictionPacket, PlayerAuthInputPacket
 use unastar_rules::movement::authority::{self, Authority, Reported, TINY, Verdict};
 use unastar_rules::movement::{
     self as sim, Aabb, Block, BlockKind, Body, Controls, JUMP_DELAY, NETWORK_OFFSET, Pose, Terrain,
-    WIDTH, walk_speed,
+    WALK_SPEED, WIDTH, walk_speed,
 };
 
 use crate::entity::PLAYER_EYE_HEIGHT;
 use crate::entity::components::{ArmourInventory, EffectType, Effects};
+use crate::entity::mob::constants::FREEZE_SLOWDOWN;
+use crate::entity::mob::environment::exposure::Freezing;
 use crate::entity::projectile::riptide::Riptide;
 use crate::entity::systems::physics::collect_block_boxes;
 use crate::entity::systems::{BlockSource, LayeredBlocks, chunk_layer};
@@ -356,13 +358,15 @@ const PUSH_SETTLE: u8 = 20;
 
 /// A player's movement effects as the simulation reads them: levels are
 /// amplifier + 1, 0 without the effect.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct MovementEffects {
     pub jump_boost: u8,
     pub slow_falling: bool,
     pub speed: u8,
     pub slowness: u8,
     pub levitation: u8,
+    /// How far the player is frozen, from 0 to 1.
+    pub cold: f32,
 }
 
 /// Movement enchantments a player wears.
@@ -378,7 +382,7 @@ pub struct MovementGear {
 
 /// What the server knows about a player besides its movement, for one
 /// input.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct Situation {
     /// Flying in a game mode that can fly, or a spectator.
     pub flight: bool,
@@ -390,9 +394,16 @@ pub struct Situation {
 
 /// A player's movement effects as the simulation reads them (the one place
 /// the authority reads the effect state).
-pub fn movement_effects_of(effects: Option<&Effects>) -> MovementEffects {
+pub fn movement_effects_of(
+    effects: Option<&Effects>,
+    freezing: Option<&Freezing>,
+) -> MovementEffects {
+    let cold = freezing.map_or(0.0, |freezing| freezing.0);
     let Some(effects) = effects else {
-        return MovementEffects::default();
+        return MovementEffects {
+            cold,
+            ..MovementEffects::default()
+        };
     };
     // Levels are amplifiers: 0 is level I.
     let level = |effect| {
@@ -406,6 +417,7 @@ pub fn movement_effects_of(effects: Option<&Effects>) -> MovementEffects {
         speed: level(EffectType::SPEED),
         slowness: level(EffectType::SLOWNESS),
         levitation: level(EffectType::LEVITATION),
+        cold,
     }
 }
 
@@ -685,13 +697,16 @@ impl PlayerMotion {
     }
 
     /// Carry the player's movement effects on the copy: the walk speed of
-    /// speed and slowness, jump boost, slow falling and levitation.
+    /// speed, slowness and the cold, jump boost, slow falling and levitation.
     fn follow_effects(&mut self, effects: &MovementEffects) {
         let body = &mut self.body;
         body.jump_boost = effects.jump_boost;
         body.slow_falling = effects.slow_falling;
         body.levitation = effects.levitation;
-        body.set_walk_speed(walk_speed(effects.speed, effects.slowness));
+        // The cold is taken off before the effects multiply, as in the
+        // attribute the client is sent (`EffectModifiers::movement`).
+        let warm = 1.0 - FREEZE_SLOWDOWN * effects.cold / WALK_SPEED;
+        body.set_walk_speed(walk_speed(effects.speed, effects.slowness) * warm);
     }
 
     /// The input, judged, trusted, or `Err` with the trust it was refused
