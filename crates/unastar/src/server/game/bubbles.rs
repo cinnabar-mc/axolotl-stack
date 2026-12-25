@@ -66,7 +66,10 @@ pub(crate) fn changed(world: &mut World, pos: IVec3) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::server::game::blocks::layer_at;
     use crate::server::game::capture_replay::Replay;
+    use crate::server::game::liquids::take_source;
+    use crate::world::chunk::blocks::AIR;
 
     /// The blocks of the water at x 3 from its floor up, by their first letters.
     fn seen(h: &mut Replay) -> String {
@@ -84,9 +87,8 @@ mod tests {
             .collect()
     }
 
-    /// Soul sand and magma under a pool; the pool's walls hold the water in.
-    #[test]
-    fn columns_form_over_soul_sand_and_magma_placed_under_water() {
+    /// A pool of one block, five deep, with walls that hold the water in.
+    fn pool() -> Replay {
         let mut h = Replay::new();
         for y in -60..=-55 {
             for (x, z) in [(2, 0), (4, 0), (3, -1), (3, 1)] {
@@ -96,13 +98,34 @@ mod tests {
         for y in -60..=-56 {
             h.set(IVec3::new(3, y, 0), "minecraft:water");
         }
-        let floor = IVec3::new(3, -61, 0);
+        h
+    }
+
+    const FLOOR: IVec3 = IVec3::new(3, -61, 0);
+
+    /// An empty bucket takes a block of a column whole, and what is above it is
+    /// water again.
+    #[test]
+    fn a_bucket_takes_the_water_of_a_column() {
+        let mut h = pool();
+        h.set(FLOOR, "minecraft:soul_sand");
+        let at = FLOOR + IVec3::Y * 3;
+        assert_eq!(take_source(h.world(), at), Some(LiquidKind::Water));
+        assert_eq!(seen(&mut h), "^^.~~.");
+        assert_eq!(h.world().block_at(at), Some(*AIR));
+        assert_eq!(layer_at(h.world(), at), Some(*AIR));
+    }
+
+    /// Soul sand and magma under a pool.
+    #[test]
+    fn columns_form_over_soul_sand_and_magma_placed_under_water() {
+        let mut h = pool();
         let mut steps = Vec::new();
         for (at, block) in [
-            (floor, "soul_sand"),
-            (floor, "magma"),
-            (floor, "stone"),
-            (floor, "soul_sand"),
+            (FLOOR, "soul_sand"),
+            (FLOOR, "magma"),
+            (FLOOR, "stone"),
+            (FLOOR, "soul_sand"),
             // Something in the way ends it, and it comes back afterwards.
             (IVec3::new(3, -58, 0), "stone"),
         ] {
@@ -116,9 +139,8 @@ mod tests {
     #[test]
     fn water_over_soul_sand_stays_water() {
         let mut h = Replay::new();
-        let floor = IVec3::new(3, -61, 0);
-        h.set(floor, "minecraft:soul_sand");
-        h.set(floor + IVec3::Y, "minecraft:water");
+        h.set(FLOOR, "minecraft:soul_sand");
+        h.set(FLOOR + IVec3::Y, "minecraft:water");
         assert_eq!(seen(&mut h), "~.....");
     }
 }

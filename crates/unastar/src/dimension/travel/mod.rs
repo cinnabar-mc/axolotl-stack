@@ -158,6 +158,9 @@ pub fn run(world: &mut World) {
     });
     let players = waiting.iter().take_while(|one| one.player).count();
     waiting.truncate(players + ACTORS_ASKED_PER_TICK);
+    for one in &mut waiting {
+        one.blocks = blocks_to_wait_for(world, one);
+    }
     for to in Dimension::ALL {
         if !waiting.iter().any(|one| one.to == to) {
             continue;
@@ -268,7 +271,21 @@ impl Waiting {
     }
 }
 
-/// Everybody who waits, in every dimension.
+/// What has to be in memory where `one` goes.
+fn blocks_to_wait_for(world: &World, one: &Waiting) -> Vec<IVec3> {
+    match one.arrival {
+        Arrival::At { feet, .. } => vec![feet.floor().as_ivec3()],
+        Arrival::Respawn => one
+            .actor
+            .get(world)
+            .and_then(|player| player.get::<PlayerSpawnPoint>())
+            .map_or_else(Vec::new, respawn::point_blocks),
+        Arrival::NetherPortal(passage) => link::columns(world, one.to, &passage),
+    }
+}
+
+/// Everybody who waits, in every dimension. What they wait for is asked later
+/// ([`blocks_to_wait_for`]).
 fn waiting(world: &World) -> Vec<Waiting> {
     let now = world.resource::<TickCounter>().current;
     let mut all = Vec::new();
@@ -281,13 +298,6 @@ fn waiting(world: &World) -> Vec<Waiting> {
         };
         for (actor, departing) in departing.iter(here) {
             let respawns = departing.arrival == Arrival::Respawn;
-            let blocks = match departing.arrival {
-                Arrival::At { feet, .. } => vec![feet.floor().as_ivec3()],
-                Arrival::Respawn => here
-                    .get::<PlayerSpawnPoint>(actor)
-                    .map_or_else(Vec::new, respawn::point_blocks),
-                Arrival::NetherPortal(passage) => link::columns(world, departing.to, &passage),
-            };
             all.push(Waiting {
                 actor: ActorRef::of(here, actor),
                 player: here.get::<Player>(actor).is_some(),
@@ -296,7 +306,7 @@ fn waiting(world: &World) -> Vec<Waiting> {
                 since: departing.since,
                 late: now.saturating_sub(departing.since) >= LOADING_TICKS,
                 died: here.get::<Dead>(actor).is_some() && !respawns,
-                blocks,
+                blocks: Vec::new(),
                 columns: ColumnRequest::Failed,
             });
         }

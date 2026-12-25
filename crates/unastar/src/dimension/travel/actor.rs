@@ -22,7 +22,7 @@ use crate::entity::bundles::ItemBundle;
 use crate::entity::components::{
     ActorViewers, Age, AirSupply, DamageImmunity, DespawnTimer, DroppedItem, Effects,
     ItemEntityStack, ItemOwner, OnFire, OnGround, PhysicsBody, PickupDelay, Position, Projectile,
-    Rotation, RuntimeId, Velocity,
+    Rotation, RuntimeId, Tags, Velocity,
 };
 use crate::entity::definition::flags::ActorFlags;
 use crate::entity::definition::metadata::EntityMetadata;
@@ -150,6 +150,8 @@ struct Packed {
     passage: Passage,
     runtime_id: RuntimeId,
     velocity: Velocity,
+    /// Of `/tag`; a mob's record has them too.
+    tags: Option<Tags>,
     kind: Kind,
 }
 
@@ -269,6 +271,7 @@ fn pack(world: &mut World, actor: Entity, passage: Passage) -> Option<Packed> {
         passage,
         runtime_id,
         velocity,
+        tags: world.get::<Tags>(actor).cloned(),
         kind,
     })
 }
@@ -282,6 +285,7 @@ fn unpack(world: &mut World, packed: Packed) -> Result<(), Box<Packed>> {
         passage,
         runtime_id,
         velocity,
+        tags,
         kind,
     } = packed;
     let actor = match kind {
@@ -312,6 +316,7 @@ fn unpack(world: &mut World, packed: Packed) -> Result<(), Box<Packed>> {
                     passage,
                     runtime_id,
                     velocity,
+                    tags,
                     kind: Kind::Mob {
                         id,
                         record,
@@ -353,6 +358,9 @@ fn unpack(world: &mut World, packed: Packed) -> Result<(), Box<Packed>> {
     world
         .entity_mut(actor)
         .insert((Position(feet), velocity, runtime_id, CameThrough::NOW));
+    if let Some(tags) = tags {
+        world.entity_mut(actor).insert(tags);
+    }
     if world.get::<MobKind>(actor).is_some() || world.get::<XpOrb>(actor).is_some() {
         // Its first viewers see it where it came out.
         record_spawn_state(world, actor, None);
