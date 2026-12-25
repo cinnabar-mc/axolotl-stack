@@ -106,6 +106,12 @@ impl Replay {
             })
             .expect("valid player spawn");
         let mut replay = Self { server, player, rx };
+        // Nothing comes by itself: a wild mob's sounds and records would be
+        // taken for what a test plays.
+        replay
+            .world()
+            .resource_mut::<crate::world::rules::GameRules>()
+            .do_mob_spawning = false;
         let around = [(-1, -1), (-1, 1), (1, -1), (1, 1)].map(|(x, z)| IVec3::new(x, -61, z));
         tick_until_loaded(&mut replay.server, &around, GameServer::tick);
         replay

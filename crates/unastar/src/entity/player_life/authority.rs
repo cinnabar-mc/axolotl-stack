@@ -27,12 +27,12 @@
 //! the input is rejected whole), while the blocks, gear, crawl spaces and
 //! riptide spins a client can seek out only cover about one tick of vanilla
 //! movement (beyond it the copy judges the input). Where the simulation
-//! moves the body by a rule no BDS run confirms (a bubble column faster than
-//! the measured ones, a swimmer at the surface or holding the jump key),
-//! the copy follows the client's height as far as the rules in question can
-//! take it (`authority::follow`) and judges the input as any other. A client
-//! that is only slower than the copy's own simulation of an input (an item in use, a
-//! sprint its food level forbids: slowdowns the simulation does not model)
+//! does not know or follow BDS's rule for a height (a swimmer at the surface
+//! or holding the jump key), the copy follows the client's height as far as
+//! the rules in question can take it (`authority::follow`) and judges the
+//! input as any other. A client that is only slower than the copy's own
+//! simulation of an input (an item in use, a sprint its food level forbids:
+//! slowdowns the simulation does not model)
 //! is taken too, except while a knockback must play out. A teleport is
 //! enforced whatever the trust. A client must never be corrected where BDS
 //! would not correct it. The movement differential (`tools/movement-diff`)
@@ -529,11 +529,10 @@ fn horizontal(a: [f32; 3], b: [f32; 3]) -> f32 {
 }
 
 /// The controls an input reports: move vector as pressed (x strafe, y
-/// forward), rotation, and the jump, sneak and sprint keys. A sprint the
-/// client starts without the sprint key counts as pressed. BDS starts a
-/// double-tap sprint on its own, and the simulation does too; a client's
-/// `StartSprinting` outside a double tap is followed, the lenient way to be
-/// wrong.
+/// forward), rotation, and the jump, sneak and sprint keys. A client that
+/// says it is sprinting counts as pressing the sprint key: BDS starts a sprint
+/// by that flag (`Sprinting`). It does not by the held key or by
+/// `StartSprinting` alone, which count here too, the lenient way to be wrong.
 pub fn controls(input: &PlayerAuthInputPacket) -> Controls {
     let has = |flag| input.input_data.contains(&flag);
     Controls {
@@ -543,7 +542,7 @@ pub fn controls(input: &PlayerAuthInputPacket) -> Controls {
         pitch: input.player_rotation.x,
         jump: has(Flag::Jumping),
         sneak: has(Flag::Sneaking),
-        sprint: has(Flag::Sprintdown) || has(Flag::Startsprinting),
+        sprint: has(Flag::Sprinting) || has(Flag::Sprintdown) || has(Flag::Startsprinting),
     }
 }
 
@@ -589,12 +588,20 @@ impl PlayerMotion {
     }
 
     fn place(&mut self, eye: DVec3) {
+        // As the copy keeps it: a large `f64` is no `f32`.
+        if !eye.as_vec3().is_finite() {
+            tracing::error!(
+                ?eye,
+                "A player was put at no place; its copy stays where it is"
+            );
+            return;
+        }
         self.body.feet = feet_of(eye);
         self.body.velocity = [0.0; 3];
         self.body.on_ground = true;
         self.body.gliding = false;
         self.body.swimming = false;
-        self.body.resume_sprint_inputs(0.0);
+        self.body.resume_sprint_inputs([0.0; 2]);
         self.push = None;
         self.pushed = 0;
         self.spin = 0;
@@ -603,7 +610,12 @@ impl PlayerMotion {
 
     /// The server pushed the player (a knockback).
     pub fn pushed(&mut self, velocity: DVec3) {
-        self.push = Some([velocity.x as f32, velocity.y as f32, velocity.z as f32]);
+        let push = velocity.as_vec3();
+        if !push.is_finite() {
+            tracing::error!(?velocity, "A push that is not finite is ignored");
+            return;
+        }
+        self.push = Some(push.to_array());
     }
 
     /// A firework rocket boosts the glide of the next `inputs` inputs
@@ -809,7 +821,18 @@ impl PlayerMotion {
             rise: input.pos_delta.y,
             swimming: !has(Flag::Stopswimming) && (self.body.swimming || has(Flag::Startswimming)),
         };
+        let before = self.body;
         let changes = authority::follow(&mut self.body, &controls, &reported, terrain);
+        if changes.not_finite {
+            tracing::error!(
+                tick = input.client_tick.inputtick,
+                ?before,
+                ?controls,
+                body = ?self.body,
+                "The movement simulation gave no finite position or velocity; \
+                 the player's copy keeps its last one"
+            );
+        }
         let moved = self.body.feet[0] != start[0] || self.body.feet[2] != start[2];
         let height = self.body.pose().height();
         let free = |feet| !authority::inside_blocks(terrain, feet, height);
@@ -873,7 +896,7 @@ impl PlayerMotion {
         // A sprint with its speed: the simulation sets the speed only when a
         // sprint starts.
         body.sprinting = has(Flag::Sprinting);
-        body.resume_sprint_inputs(input.move_vector.y);
+        body.resume_sprint_inputs([input.move_vector.x, input.move_vector.y]);
         body.set_walk_speed(body.walk_speed);
         if has(Flag::Startswimming) {
             body.swimming = true;

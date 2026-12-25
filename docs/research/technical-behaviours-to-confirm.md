@@ -9,6 +9,7 @@ public descriptions are often about Java or an old release. `Status` is `open`, 
 
 How to measure: `tools/bds-sweep`, one scenario per question, twice, as in
 [docs/guides/tools.md](../guides/tools.md). A contraption is built from commands, so that its state is known.
+Which questions share a world and a run: [verification-backlog.md](verification-backlog.md).
 
 ## Pearls and projectiles
 

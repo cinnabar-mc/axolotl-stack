@@ -312,6 +312,15 @@ pub struct SpawnLocation {
     pub pitch: f32,
 }
 
+impl SpawnLocation {
+    /// Whether every number is one a player can be put at.
+    pub fn is_finite(&self) -> bool {
+        [self.x, self.y, self.z, self.yaw, self.pitch]
+            .iter()
+            .all(|n| n.is_finite())
+    }
+}
+
 impl Default for SpawnLocation {
     fn default() -> Self {
         Self {
