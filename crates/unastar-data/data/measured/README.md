@@ -78,7 +78,11 @@ entry weighted by how often it was seen. Items are treated as independent of
 each other, and the weights are sample frequencies (see `samples`), not
 derived probabilities. Consumers that need the exact random rule (fortune
 formulas, flint chance and similar) derive it from `observed` and record the
-derivation; the measured histogram stays the evidence. `fit: "unstable_block"`
+derivation (`../../tools/block_drop_tables.py` does, for the server's block
+tables); the measured histogram stays the evidence. A block item's `data` is the
+legacy value of the block state the stack describes, not of the broken state: a
+chest reads 2 (facing north) whichever way it faced, and 0 means the block's
+first state (see `item_blocks.json`). `fit: "unstable_block"`
 (buttons, frames, wall banners, tripwire hooks, … without support) means the
 block popped off during sampling, so `observed` is not a drop table and
 `loot_table` is null; `fit: "not_placeable"` means BDS stores another block
