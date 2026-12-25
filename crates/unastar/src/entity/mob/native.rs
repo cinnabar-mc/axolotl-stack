@@ -1,20 +1,40 @@
 //! Behaviour of native actor classes that behaviour-pack definitions do not
 //! describe, keyed by [`ActorType`] and resolved once per archetype.
 
+use crate::entity::components::WingFlap;
 use unastar_data::actor_identifiers::ActorType;
 
 use super::constants::{
     ALLAY_DANCE, ANIMAL_AMBIENT_SOUND_INTERVAL, BAT_FALL_DAMAGE_MULTIPLIER,
-    BAT_FLIGHT_VERTICAL_FACTOR, BAT_REST_CHANCE, BAT_WAKE_RANGE, BEAM_TICKS, BLAZE_FALL_DRAG,
-    BLAZE_HOVER, CAT_FALL_DAMAGE_MULTIPLIER, CHICKEN_FALL_DAMAGE_MULTIPLIER,
-    CRAWLER_EYE_HEIGHT_RATIO, DEFAULT_AMBIENT_SOUND_INTERVAL, ELDER_BEAM_TICKS,
-    GHAST_AMBIENT_SOUND_INTERVAL, GOAT_HORNS, HORSE_FALL_DAMAGE_SHARE, HORSE_SAFE_FALL_BONUS,
-    HUSK_ARMOUR_POINTS, MAGMA_CUBE_FALL_DAMAGE_MULTIPLIER, MAGMA_CUBE_JUMP_PER_SIZE,
-    MOB_ATTACK_SOUND, MOB_CHARGE_SOUND, MOB_EYE_HEIGHT_RATIO, MOB_SHOOT_SOUND, MOB_THROW_SOUND,
+    BAT_FLIGHT_VERTICAL_FACTOR, BAT_REST_CHANCE, BAT_WAKE_RANGE, BEACHED_PULL, BEAM_TICKS,
+    BLAZE_FALL_DRAG, BLAZE_HOVER, CAT_FALL_DAMAGE_MULTIPLIER, CHICKEN_FALL_DAMAGE_MULTIPLIER,
+    CRAWLER_EYE_HEIGHT_RATIO, DEFAULT_AMBIENT_SOUND_INTERVAL, ELDER_BEAM_TICKS, FLOP_DRIFT,
+    FLOP_JUMP, GHAST_AMBIENT_SOUND_INTERVAL, GOAT_HORNS, GUARDIAN_HOP_DRIFT,
+    HORSE_FALL_DAMAGE_SHARE, HORSE_SAFE_FALL_BONUS, HUSK_ARMOUR_POINTS,
+    MAGMA_CUBE_FALL_DAMAGE_MULTIPLIER, MAGMA_CUBE_JUMP_PER_SIZE, MOB_ATTACK_SOUND,
+    MOB_CHARGE_SOUND, MOB_EYE_HEIGHT_RATIO, MOB_SHOOT_SOUND, MOB_THROW_SOUND,
     NO_FALL_DAMAGE_MULTIPLIER, PARROT_DANCE, SPLIT_MAX_CHILDREN, SPLIT_MIN_CHILDREN,
-    VEX_ARRIVAL_SLOWDOWN, VEX_PUSH_SCALE, VEX_WANDER_CHANCE, VEX_WANDER_SPEED, VEX_WANDER_XZ,
-    VEX_WANDER_Y, WING_FLAP_VERTICAL_DRAG, WITCH_MAGIC_DAMAGE_SHARE,
+    TADPOLE_FLOP_JUMP, VEX_ARRIVAL_SLOWDOWN, VEX_PUSH_SCALE, VEX_WANDER_CHANCE, VEX_WANDER_SPEED,
+    VEX_WANDER_XZ, VEX_WANDER_Y, WING_FLAP_VERTICAL_DRAG, WITCH_MAGIC_DAMAGE_SHARE,
     ZOMBIE_KNOCKBACK_RESISTANCE_BONUS,
+};
+
+/// What a class that swims does out of the water. BDS 1.26.51 let each go 20
+/// blocks up (`mobs/census.json`, `falls`): it hops at once, and those with a
+/// `pull` fall faster than their physics has them.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Beached {
+    /// How far aside, at most, and up it hops.
+    pub aside: f64,
+    pub up: f64,
+    /// The speed it loses each tick it does not hop.
+    pub pull: f64,
+}
+
+const FISH_OUT_OF_WATER: Beached = Beached {
+    aside: FLOP_DRIFT,
+    up: FLOP_JUMP,
+    pull: BEACHED_PULL,
 };
 
 /// The native traits of one actor class.
@@ -23,7 +43,7 @@ pub struct NativeTraits {
     /// Wing-flap vertical drag of the living physics step (the chicken
     /// glides down instead of falling); see `PhysicsBody::wing_flap_drag`.
     /// The flap animation is client-side: no actor data carries it.
-    pub wing_flap_drag: Option<f64>,
+    pub wing_flap_drag: Option<WingFlap>,
     /// The `FALL_DAMAGE_MULTIPLIER` actor data the class starts with (the
     /// fall damage formula's multiplier).
     pub fall_damage_multiplier: f32,
@@ -90,6 +110,9 @@ pub struct NativeTraits {
     /// `flop` for each of these once its water is gone (buckets-eggs
     /// capture).
     pub flops: bool,
+    /// What the class does out of the water while it is no walker
+    /// (`mob::ai::swim`).
+    pub beached: Option<Beached>,
     /// The squid classes swim in strokes and squirt ink
     /// (`mob::ai::swim_squid`).
     pub squid: bool,
@@ -376,6 +399,19 @@ impl NativeTraits {
                 | ActorType::SkeletonHorse
                 | ActorType::ZombieHorse
         );
+        let beached = match actor_type {
+            ActorType::Guardian | ActorType::ElderGuardian => Some(Beached {
+                aside: GUARDIAN_HOP_DRIFT,
+                up: FLOP_JUMP,
+                pull: 0.0,
+            }),
+            ActorType::Tadpole => Some(Beached {
+                up: TADPOLE_FLOP_JUMP,
+                ..FISH_OUT_OF_WATER
+            }),
+            ActorType::Dolphin => Some(FISH_OUT_OF_WATER),
+            _ => flops.then_some(FISH_OUT_OF_WATER),
+        };
         let squid = matches!(actor_type, ActorType::Squid | ActorType::GlowSquid);
         let puffs = matches!(actor_type, ActorType::Pufferfish);
         let wither = matches!(actor_type, ActorType::Wither);
@@ -408,7 +444,10 @@ impl NativeTraits {
         };
         match actor_type {
             ActorType::Chicken => Self {
-                wing_flap_drag: Some(WING_FLAP_VERTICAL_DRAG),
+                wing_flap_drag: Some(WingFlap {
+                    drag: WING_FLAP_VERTICAL_DRAG,
+                    once_falling: true,
+                }),
                 fall_damage_multiplier: CHICKEN_FALL_DAMAGE_MULTIPLIER,
                 spawn_class,
                 immune_to_wither,
@@ -429,6 +468,7 @@ impl NativeTraits {
                 sounds,
                 rears,
                 flops,
+                beached,
                 squid,
                 puffs,
                 wither,
@@ -448,7 +488,10 @@ impl NativeTraits {
             },
             _ => Self {
                 wing_flap_drag: match actor_type {
-                    ActorType::Blaze => Some(BLAZE_FALL_DRAG),
+                    ActorType::Blaze => Some(WingFlap {
+                        drag: BLAZE_FALL_DRAG,
+                        once_falling: false,
+                    }),
                     _ => None,
                 },
                 fall_damage_multiplier: match actor_type {
@@ -489,6 +532,7 @@ impl NativeTraits {
                 sounds,
                 rears,
                 flops,
+                beached,
                 squid,
                 puffs,
                 wither,

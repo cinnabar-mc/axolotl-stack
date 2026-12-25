@@ -138,9 +138,8 @@ use super::components::{
 };
 use super::constants::{
     CLIMB_SPEED, DEFAULT_JUMP_POWER, DEFAULT_MAX_TURN, ENTITY_PUSH_MIN_DISTANCE, ENTITY_PUSH_REACH,
-    ENTITY_PUSH_STRENGTH, FLOP_DRIFT, FLOP_JUMP, GUARDIAN_HOP, LIQUID_JUMP_IMPULSE,
-    MOB_EYE_HEIGHT_RATIO, PLAYER_BOX_HEIGHT, PLAYER_BOX_WIDTH, SCAFFOLDING_CLIMB_SPEED,
-    VEX_LOOK_HEIGHT_RATIO, WATER_MOVE_SPEED,
+    ENTITY_PUSH_STRENGTH, LIQUID_JUMP_IMPULSE, MOB_EYE_HEIGHT_RATIO, PLAYER_BOX_HEIGHT,
+    PLAYER_BOX_WIDTH, SCAFFOLDING_CLIMB_SPEED, VEX_LOOK_HEIGHT_RATIO, WATER_MOVE_SPEED,
 };
 use super::mounts::steer::Driven;
 use super::state::{AttackTarget, Dead, InLove, MateRequest, Persistent};
@@ -156,6 +155,7 @@ use crate::entity::definition::attributes::AttributeId;
 use crate::entity::definition::components::MovementConfig;
 use crate::entity::definition::flags::ActorFlags;
 use crate::entity::definition::metadata::EntityMetadata;
+use crate::entity::effects::EffectPhysics;
 use crate::entity::goal_selector::{GoalSelector, GoalSpec};
 use crate::entity::item_drop::PLAYER_EYE_HEIGHT;
 use crate::entity::riding::{self, Riding};
@@ -699,6 +699,9 @@ fn think(
     let amphibious = mob.contains::<AmphibiousMovement>();
     let afloat = in_water && amphibious;
     let mut effects = Effects::default();
+    let eased = mob
+        .get::<EffectPhysics>()
+        .is_some_and(|physics| physics.slow_falling || physics.levitation.is_some());
     // The vex's move control steers before its goals think, whatever its
     // navigation says (`vex`): a course a goal sets is first flown on the
     // next tick.
@@ -882,10 +885,11 @@ fn think(
 
     if kind.0.native.squid {
         // A squid never paths: it swims in strokes along its course.
+        let falls = !states.swimmer.first_tick() && !eased;
         let stroke = states
             .swimmer
             .squid
-            .stroke(&body, rotation.yaw, velocity, &mut rng.0);
+            .stroke(&body, rotation.yaw, velocity, falls, &mut rng.0);
         effects.pitch = Some(stroke.pitch);
         return Some(Output {
             yaw: stroke.yaw,
@@ -1031,11 +1035,8 @@ fn think(
         // A swimmer has its own control (`swim`), bent to its school.
         let flocking = mob.get::<FlockingConfig>();
         let guardian = kind.0.native.guardian.is_some();
-        let flop = if guardian {
-            Some(GUARDIAN_HOP)
-        } else {
-            kind.0.native.flops.then_some((FLOP_DRIFT, FLOP_JUMP))
-        };
+        // Provisional: a dolphin's own leap is not pulled down.
+        let leaping = states.dolphin.leaping();
         let phase = tick.wrapping_add(u64::from(entity.index()));
         let sway = mob
             .get::<SwimMovement>()
@@ -1045,7 +1046,9 @@ fn think(
             velocity,
             max_turn,
             gravity: physics.gravity,
-            flop,
+            beached: kind.0.native.beached.filter(|_| !leaping),
+            first: states.swimmer.first_tick(),
+            eased,
             sway,
         };
         let flock = &mut states.swimmer.flock;
@@ -1063,7 +1066,7 @@ fn think(
                 },
             );
         effects.pitch = Some(stroke.pitch);
-        effects.flopped = stroke.flopped;
+        effects.flopped = stroke.flopped && (guardian || kind.0.native.flops);
         effects.swimming = states
             .swimmer
             .flag_change(stroke.in_water && movement.wanted.is_some());
@@ -1135,6 +1138,18 @@ fn think(
     );
     // A leap replaces the velocity the travel step made.
     let mut velocity = effects.leap.take().unwrap_or(velocity);
+    // A dolphin on its way to the water walks (`swims` is the swimmer's part).
+    if let Some(class) = kind.0.native.beached
+        && body.liquid.is_none()
+        && !body.on_ground
+        && !states.dolphin.leaping()
+    {
+        if states.swimmer.first_tick() {
+            velocity.y = class.up;
+        } else if !eased {
+            velocity.y -= class.pull;
+        }
+    }
     if let Some(class) = &kind.0.native.hover {
         let eye = feet.y + body.height * MOB_EYE_HEIGHT_RATIO;
         let above = states

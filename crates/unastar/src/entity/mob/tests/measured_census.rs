@@ -18,6 +18,7 @@ use serde_json::Value;
 use super::facets::{Arena, SURFACE, arena, floor};
 use crate::entity::components::{GameMode, Health};
 use crate::entity::definition::apply_pending_definitions;
+use crate::entity::definition::attributes::ActorAttributes;
 use crate::entity::definition::components::{MovementConfig, ScaleConfig};
 use crate::entity::definition::families::ActorFamilies;
 use crate::entity::mob::ai::MobBrain;
@@ -28,39 +29,7 @@ use crate::world::rules::Difficulty;
 
 /// `<mob>: <what>` of every difference that waits for its lane; see
 /// `docs/research/differences-found.md`.
-const OPEN: &[&str] = &[
-    "armor_stand: made with movement None, BDS Some(0.7)",
-    "chicken: falls to 19.953 at tick 2, BDS 19.92158",
-    "cod: a fall of 23 costs 0, BDS 21",
-    "cod: a fall of 24 costs 0, BDS 23",
-    "cod: a fall of 4 costs 0, BDS 3",
-    "cod: a fall of 8 costs 0, BDS 7",
-    "dolphin: a fall of 8 costs 5, BDS 6",
-    "elder_guardian: a fall of 23 costs 19, BDS 21",
-    "elder_guardian: a fall of 24 costs 21, BDS 23",
-    "elder_guardian: a fall of 4 costs 1, BDS 2",
-    "elder_guardian: a fall of 8 costs 5, BDS 6",
-    "glow_squid: falls to 19.922 at tick 2, BDS 19.84475",
-    "guardian: a fall of 23 costs 19, BDS 21",
-    "guardian: a fall of 24 costs 21, BDS 23",
-    "guardian: a fall of 4 costs 1, BDS 2",
-    "guardian: a fall of 8 costs 5, BDS 6",
-    "pufferfish: a fall of 23 costs 0, BDS 21",
-    "pufferfish: a fall of 24 costs 0, BDS 23",
-    "pufferfish: a fall of 4 costs 0, BDS 3",
-    "pufferfish: a fall of 8 costs 0, BDS 7",
-    "salmon: a fall of 23 costs 0, BDS 21",
-    "salmon: a fall of 24 costs 0, BDS 23",
-    "salmon: a fall of 4 costs 0, BDS 3",
-    "salmon: a fall of 8 costs 0, BDS 7",
-    "squid: falls to 19.922 at tick 2, BDS 19.84475",
-    "tadpole: a fall of 4 costs 1, BDS 3",
-    "tadpole: a fall of 8 costs 5, BDS 6",
-    "tropicalfish: a fall of 23 costs 0, BDS 21",
-    "tropicalfish: a fall of 24 costs 0, BDS 23",
-    "tropicalfish: a fall of 4 costs 0, BDS 3",
-    "tropicalfish: a fall of 8 costs 0, BDS 7",
-];
+const OPEN: &[&str] = &[];
 
 #[derive(Deserialize)]
 struct Census {
@@ -132,6 +101,24 @@ fn despawn_mobs(a: &mut Arena) {
     }
 }
 
+/// The swimmers whose class hops and falls in a way of its own out of the
+/// water; that is in their AI, which the other mobs lose for these tests.
+fn is_swimmer(kind: &str) -> bool {
+    matches!(
+        kind,
+        "cod"
+            | "dolphin"
+            | "elder_guardian"
+            | "glow_squid"
+            | "guardian"
+            | "pufferfish"
+            | "salmon"
+            | "squid"
+            | "tadpole"
+            | "tropicalfish"
+    )
+}
+
 fn number(value: Option<&Value>) -> Option<f64> {
     value.and_then(Value::as_f64)
 }
@@ -175,7 +162,13 @@ fn mobs_are_made_of_what_bds_says() {
                 "movement",
                 world
                     .get::<MovementConfig>(mob)
-                    .map(|movement| f64::from(movement.value)),
+                    .map(|movement| f64::from(movement.value))
+                    .or_else(|| {
+                        // The class's own: an armor stand's attribute.
+                        let id = world.get::<MobKind>(mob)?.0.movement_attribute.as_ref()?;
+                        let value = world.get::<ActorAttributes>(mob)?.get(id).ok()?;
+                        Some(f64::from(value.current))
+                    }),
                 number(plain.get("movement")),
             );
             check(
@@ -222,12 +215,13 @@ fn mobs_are_made_of_what_bds_says() {
 fn mobs_fall_like_on_bds() {
     let mut found = Vec::new();
     for fall in census().falls {
-        // Those that hover, swim or fly on their own are not falling.
+        // Those that rise on their own are not falling, but for the hop of a
+        // swimmer.
         let steady = fall
             .height
             .windows(2)
             .all(|pair| !matches!(pair, [Some(before), Some(after)] if after > before));
-        if !steady {
+        if !steady && !fall.mobs.iter().any(|kind| is_swimmer(kind)) {
             continue;
         }
         for kind in &fall.mobs {
@@ -239,7 +233,9 @@ fn mobs_fall_like_on_bds() {
             let Some(mob) = summoned(&mut a, &identifier, DVec3::new(0.5, top, 0.5)) else {
                 continue;
             };
-            a.world().entity_mut(mob).remove::<MobBrain>();
+            if !is_swimmer(kind) {
+                a.world().entity_mut(mob).remove::<MobBrain>();
+            }
             // The table's first height is a tick after the summon.
             for (tick, height) in fall.height.iter().enumerate().skip(1) {
                 a.ticks(1);
@@ -278,7 +274,9 @@ fn falls_cost_what_they_cost_on_bds() {
             let Some(mob) = summoned(&mut a, &identifier, feet) else {
                 break;
             };
-            a.world().entity_mut(mob).remove::<MobBrain>();
+            if !is_swimmer(&kind) {
+                a.world().entity_mut(mob).remove::<MobBrain>();
+            }
             let before = a
                 .world()
                 .get::<Health>(mob)
