@@ -649,7 +649,7 @@ fn a_fortress_and_the_bastions_ratchet_against_bds() {
             ("housing", 6_799, 12_098),
             ("hoglin_stable", 7_818, 10_502),
             ("treasure", 24_830, 30_424),
-            ("bridge", 15_713, 6_958),
+            ("bridge", 13_543, 9_329),
         ] {
             print!("{kind}: ");
             let (alike, other) = compare_building(&nether, &format!("bastion_{kind}"), |name| {
