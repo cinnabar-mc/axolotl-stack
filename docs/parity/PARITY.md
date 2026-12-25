@@ -996,9 +996,11 @@ One row per command BDS 1.26.51 advertises in `AvailableCommands`: syntax, permi
 Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it and clears the way to `verified`.
 
 - /weather rain in a thunderstorm also sends 3004: `weather`
+- a scheduled function runs with the rights its player still has when it is due, so not at all once that player has left, was kicked or was deopped (decision 0112): `schedule`
 - a text over 16 selectors or 8 KiB with the names in is refused with commands.generic.invalidMessage: `title`
 - defaults: teleport_rider, until_full, reassign_rides: `ride`
 - no_ride_change summons the ride and leaves the rider where it is: `ride`
+- reload gives every player with an XUID the level it would join with, also one the file no longer lists: `permission`
 - success and refusal messages other than the captured startRiding.failure, summonRide.notRideable and empty answers, their order and success counts: `ride`
 - the abilities of a visitor: none of the six a member has: `permission`
 - what a player says takes from its relay budget by its size with the names in, and is refused with commands.generic.too.many.requests when that is spent; over 16 selectors or 8 KiB of text are refused with commands.generic.invalidMessage: `me`, `tell`, `say`
@@ -1046,17 +1048,20 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a client's bite (event 57) is relayed with the eaten item as data, network id above 16 bits of data value, as public server software does: `ActorEventPacket`
 - a landing sounds from a fall of 0.8 blocks on (the shortest one captured is 0.84): `LevelSoundEventPacket`
 - a list over 64 emotes is dropped: `EmoteListPacket`
+- a login batch over 3.5 MiB, an auth JSON over 64 KiB, a skin geometry over 512 KiB or nested over 64 levels, and any other text field over 64 KiB refuse the login: `LoginPacket`
 - a player gets at most 16384 answers a tick to copies and to sub-chunks outside its view or the world; the rest is dropped, and of each further request that tick only the first 1024 entries are read: `SubChunkRequestPacket`
 - a player has 40 relayed actions at once and 2 more a tick, one more for every 512 bytes; a faster client is not heard: `ActorEventPacket`, `AnimatePacket`, `EmoteListPacket`, `EmotePacket`, `TextPacket`
 - a player's armour is sent whole after AddPlayer when it wears any, and on every change: `MobArmorEquipmentPacket`
 - a player's off hand is sent when it changes, as slot 1 of window 119 like a mob's: `MobEquipmentPacket`
 - a reported hand is shown once a tick, with what the server holds; no capture has a client reporting one: `MobEquipmentPacket`
 - a skin over 128 KiB is plain in the player lists of a join and follows in this packet: `PlayerSkinPacket`
+- a swing whose source is over 64 bytes is ignored: `AnimatePacket`
 - an answer is split at 1024 entries or 128 KiB: `SubChunkRequestPacket`
+- an answer over 64 KiB (about 1,400 pack names) ends the join: `ResourcePackClientResponsePacket`
 - an emote without a UUID, longer than 5 minutes or with more than 256 bytes of texts is dropped, and an XUID in it is the sender's: `EmotePacket`
 - an item that is not a block item (doors, hoppers, cakes, ...) is named by its native name key; measured for the flower pot, the oak sign, five minecarts and the end crystal only: `GuiDataPickItemPacket`
 - at most 16384 first answers a tick; the rest waits: `SubChunkRequestPacket`
-- at most 2 MiB, images at most 4096 a side, 65,536 values in a geometry: over that a change is dropped without an answer, and a player that logs in with such a skin is shown whole in plain grey: `PlayerSkinPacket`
+- at most 2 MiB, images at most 4096 a side, 65,536 values in a geometry: over that a change is dropped without an answer (a packet over 2 MiB ends the connection), and a player that logs in with such a skin is shown whole in plain grey: `PlayerSkinPacket`
 - creative players may switch flying and spectators may start it; every other request is answered with the abilities the player has (BDS's answer is not measured): `RequestAbilityPacket`
 - everyone else online gets the change, with empty skin names: `PlayerSkinPacket`
 - how many are sent and their flags (systems mobs.riding): `SetActorLinkPacket`

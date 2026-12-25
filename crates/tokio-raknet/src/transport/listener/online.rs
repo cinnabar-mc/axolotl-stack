@@ -141,17 +141,51 @@ pub(super) async fn handle_outgoing_msg(
     state.publish_link();
 }
 
+/// The received bytes a session may hold: all it is allowed, or an even share
+/// of `max_total` while all sessions together hold more than that.
+fn inbound_allowance(sessions: &HashMap<SocketAddr, SessionState>, max_total: usize) -> usize {
+    let held: usize = sessions.values().map(SessionState::inbound_bytes).sum();
+    if held <= max_total {
+        return usize::MAX;
+    }
+    tracing::warn!(held, "all sessions together hold too many received bytes");
+    max_total / sessions.len().max(1)
+}
+
+/// Disconnects a session holding more received bytes than `allowance`. The
+/// caller flushes the notification and then drops the session at once: a
+/// closing session still accepts data while it drains, and would keep growing.
+fn refuse_excess_inbound(
+    peer: SocketAddr,
+    state: &mut SessionState,
+    allowance: usize,
+    now: Instant,
+) -> bool {
+    let held = state.inbound_bytes();
+    if held <= allowance {
+        return false;
+    }
+    tracing::debug!(%peer, held, allowance, "session holds too many received bytes");
+    state
+        .managed
+        .disconnect_now(DisconnectReason::QueueTooLong, now);
+    true
+}
+
 #[tracing::instrument(skip(socket, sessions), level = "trace")]
 pub(super) async fn tick_sessions(
     socket: &UdpSocket,
     sessions: &mut HashMap<SocketAddr, SessionState>,
     new_conn_tx: &AcceptSender,
+    max_total_inbound_bytes: usize,
     send_buf: &mut BytesMut,
 ) {
     let now = Instant::now();
     let mut dead = Vec::new();
+    let allowance = inbound_allowance(sessions, max_total_inbound_bytes);
 
     for (&peer, state) in sessions.iter_mut() {
+        let refused = refuse_excess_inbound(peer, state, allowance, now);
         maybe_announce_connection(peer, state, new_conn_tx).await;
         flush_managed(&mut state.managed, socket, peer, now, true, send_buf).await;
         state.publish_link();
@@ -161,7 +195,7 @@ pub(super) async fn tick_sessions(
             deliver_packets_to_app(pending, state, now);
         }
 
-        if matches!(state.managed.state(), ConnectionState::Closed) {
+        if refused || matches!(state.managed.state(), ConnectionState::Closed) {
             // Inform app of disconnection if it was connected/announced
             if state.announced {
                 if let Some(reason) = state.managed.last_disconnect_reason() {
@@ -187,7 +221,7 @@ pub(super) async fn tick_sessions(
 #[allow(clippy::too_many_arguments)]
 async fn handle_incoming_udp(
     socket: &UdpSocket,
-    _config: &RaknetListenerConfig,
+    config: &RaknetListenerConfig,
     bytes: &[u8],
     peer: SocketAddr,
     sessions: &mut HashMap<SocketAddr, SessionState>,
@@ -219,7 +253,7 @@ async fn handle_incoming_udp(
         if state.handshake_confirmed {
             deliver_packets_to_app(pkts, state, now);
         }
-        false
+        refuse_excess_inbound(peer, state, config.max_inbound_bytes, now)
     } else {
         return false;
     };
@@ -304,6 +338,8 @@ fn deliver_packets_to_app(
                 reliability: pkt.reliability,
                 channel: pkt.ordering_channel.unwrap_or(0),
             };
+            // Before the send: the stream may read the message at once.
+            state.link.delivered(&msg);
             match state.to_app.try_send(Ok(msg)) {
                 Ok(()) => {}
                 Err(mpsc::error::TrySendError::Full(_)) => {

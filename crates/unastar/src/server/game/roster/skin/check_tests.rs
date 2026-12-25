@@ -33,12 +33,12 @@ fn a_logins_skin_passes_again_unchanged() {
     }
 }
 
-/// Every skin a login can carry is shown: 3 MiB of login (decision 0078),
-/// base64 twice. A 512 by 512 one is ordinary.
+/// Every skin a login can carry is shown: 3.5 MiB of login (decision 0078),
+/// base64 twice. A 512 by 512 one is ordinary, 718 by 718 the largest.
 #[test]
 fn every_skin_a_login_can_carry_is_shown() {
-    let largest = 3 * 1024 * 1024 / 16 * 9;
-    for side in [512, 665] {
+    let largest = BATCH_BYTES / 16 * 9;
+    for side in [512, 718] {
         let login = login_with_image(side);
         login.validate().unwrap();
         assert!((side * side * 4) as usize <= largest);
