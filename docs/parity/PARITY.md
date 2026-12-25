@@ -297,6 +297,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a targeting goal without a radius of its own uses the 48 blocks of follow_range, as the enderman's does its 64; the BDS bears never had a target beyond 16: `minecraft:polar_bear/follow_range`
 - a thunderstorm scares it under a roof too: `minecraft:panda/behavior.scared`
 - a use while a boost runs does nothing and costs nothing: `minecraft:pig/boostable`
+- a visit does not go on after a reload: `minecraft:copper_golem/behavior.transport_items`
 - a wander keeps its height and turns by 45 degrees at a time from what is look_ahead in front: `minecraft:cod/behavior.swim_wander`, `minecraft:pufferfish/behavior.swim_wander`, `minecraft:salmon/behavior.swim_wander`, `minecraft:tropicalfish/behavior.swim_wander`
 - a waypoint more than a step up takes an ordinary 0.42 jump: `minecraft:rabbit/jump.dynamic`
 - a witch killed as it drinks never drops the potion: `minecraft:witch/behavior.drink_potion`
@@ -366,6 +367,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - its event runs after the impact damage and explodes it where it hit: `minecraft:fireball/explode`, `minecraft:fireball/projectile`, `minecraft:wither_skull/explode`, `minecraft:wither_skull/projectile`
 - its fireball starts 0.5 above its feet (the middle of its box plus the authored offset of -1.5), one block ahead: `minecraft:ghast/shooter`
 - its flight (drawn to 8 blocks above the throw), 80 ticks of life, one in five shattering, and LevelEvent 2003 for that: `minecraft:eye_of_ender_signal`
+- its rests last up to a second longer than authored: golems loaded together take turns: `minecraft:copper_golem/behavior.transport_items`
 - its stars hurt within 5 blocks where they see an actor: (5 + 2 a star) x sqrt(1 - distance / 5), the gliding player in full: `minecraft:fireworks_rocket`
 - jump.dynamic picks the fast hop above a goal speed multiplier of 0.8: `minecraft:rabbit/jump.dynamic`, `minecraft:rabbit/movement.skip`
 - jump_to_block is played at the jump: `minecraft:goat/behavior.jump_to_block`

@@ -192,6 +192,54 @@ fn a_golem_walks_to_a_chest_far_away() {
     }
 }
 
+/// Golems loaded together search for a way in turns, not all in one tick.
+#[test]
+fn golems_loaded_together_search_in_turns() {
+    let mut a = quiet(9, GameMode::Creative);
+    chest(
+        &mut a,
+        IVec3::new(12, 64, 0),
+        "minecraft:copper_chest",
+        STONE,
+        3,
+    );
+    let mut waiting: Vec<Entity> = (0..40)
+        .map(|n| {
+            golem(
+                &mut a,
+                GROUND - DVec3::new(f64::from(n / 8), 0.0, f64::from(n % 8)),
+            )
+        })
+        .collect();
+    for _ in 0..400 {
+        a.ticks(1);
+        let before = waiting.len();
+        waiting.retain(|golem| {
+            let brain = a.world().get::<ai::MobBrain>(*golem).unwrap();
+            brain.searches() == 0
+        });
+        let searched = before - waiting.len();
+        assert!(searched <= 4, "{searched} in one tick");
+    }
+    assert!(waiting.is_empty(), "{} never searched", waiting.len());
+}
+
+/// A golem saved while it looks into a chest does not show it after a reload.
+#[test]
+fn a_reloaded_golem_shows_no_visit() {
+    let mut a = quiet(10, GameMode::Creative);
+    chest(&mut a, SOURCE, "minecraft:copper_chest", STONE, 30);
+    let golem = golem(&mut a, GROUND);
+    wait(&mut a, 1500, "a visit", |a| {
+        property(a, golem, "chest_interaction") == "take"
+    });
+    let record = persistence::encode_for_tests(a.world(), golem);
+    a.world().despawn(golem);
+    let golem = persistence::restore_mob(a.world(), &record).unwrap();
+    assert_eq!(property(&mut a, golem, "chest_interaction"), "none");
+    assert_eq!(carried(&mut a, golem), 0);
+}
+
 /// A golem that dies while it looks into a chest has taken nothing, drops
 /// what it carries once, and the lid closes.
 #[test]
@@ -314,6 +362,8 @@ fn a_copper_golem_has_a_poppy_from_an_iron_golem() {
         a.move_player(feet - DVec3::X * 1.5);
         a.hold("minecraft:shears", 1);
         a.interact(golem);
+        // Out of reach of the poppy on the ground.
+        a.move_player(FAR);
         a.ticks(60);
         assert_eq!(a.take_drops().len(), poppies);
     }

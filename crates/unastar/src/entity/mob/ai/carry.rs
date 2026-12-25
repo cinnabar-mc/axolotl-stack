@@ -213,6 +213,10 @@ fn place(world: &mut World, mob: Entity, pos: IVec3) {
 }
 
 fn place_new(world: &mut World, mob: Entity, pos: IVec3, state: u32) {
+    // Another mob may have chosen the same cell in this tick.
+    if world.block_at(pos) != Some(*AIR) {
+        return;
+    }
     set_block(world, pos, state, false);
     block_actors::give_default(world, pos);
     let on_place = world

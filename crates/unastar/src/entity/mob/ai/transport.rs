@@ -22,7 +22,8 @@
 //! the mob to two below it), that a double chest counts twice, and the bounds.
 //!
 //! **Cost.** A search reads the block actors of the chunks in reach, once a
-//! container; a mob looks for one way every [`SEARCH_TICKS`].
+//! container; a mob looks for one way every [`SEARCH_TICKS`], and mobs loaded
+//! together take turns.
 
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
@@ -30,6 +31,7 @@ use rand::Rng;
 
 use super::goals::GoalContext;
 use super::sensing::{Sight, first_hit};
+use super::turns::next_turn;
 use crate::ecs::TickCounter;
 use crate::entity::mob::components::copper_golem::TransportItemsGoal;
 use crate::entity::mob::components::{SelfEvent, carry::CarryBlocks};
@@ -44,6 +46,9 @@ use crate::server::game::containers::golem as chests;
 
 /// Ticks between two searches for a way: a bound on the work.
 const SEARCH_TICKS: u64 = 5;
+/// The end of a rest is spread over so many ticks, a multiple of
+/// [`SEARCH_TICKS`]: mobs loaded together do not all search at once.
+const SPREAD_TICKS: u64 = 20;
 /// The mob reaches a container from this far along the ground, from its feet
 /// to the container's middle.
 const TOUCH: f64 = 1.6;
@@ -182,15 +187,18 @@ impl GoalContext<'_> {
         let Some(goal) = self.config::<TransportItemsGoal>() else {
             return false;
         };
-        let ready = *self
-            .states
-            .transport
-            .ready
-            .get_or_insert(self.tick + goal.initial_cooldown);
+        let rested = |rest: u64| next_turn(self.world, self.entity, self.tick + rest, SPREAD_TICKS);
+        let (first, again) = (rested(goal.initial_cooldown), rested(goal.idle_cooldown));
+        let ready = *self.states.transport.ready.get_or_insert(first);
         if self.tick < ready || !self.body.on_ground {
             return false;
         }
-        self.states.transport.ready = Some(self.tick + SEARCH_TICKS);
+        self.states.transport.ready = Some(next_turn(
+            self.world,
+            self.entity,
+            self.tick + 1,
+            SEARCH_TICKS,
+        ));
         let tried = self
             .config::<TriedChests>()
             .map_or(0, |tried| tried.0.len());
@@ -207,7 +215,7 @@ impl GoalContext<'_> {
         });
         self.states.transport.chest = next;
         let Some(chest) = next else {
-            self.states.transport.ready = Some(self.tick + goal.idle_cooldown);
+            self.states.transport.ready = Some(again);
             self.effects.transport.push(TransportWork::Forget);
             return false;
         };
@@ -317,6 +325,14 @@ impl GoalContext<'_> {
 fn fire(world: &mut World, mob: Entity, event: &str) {
     let event = SelfEvent(format!("minecraft:transport_items.{event}").into());
     fire_named(world, mob, &event, None, "transport_items");
+}
+
+/// `mob` was restored: a visit it was saved in is over, so it no longer shows
+/// one.
+pub fn restored(world: &mut World, mob: Entity) {
+    if world.get::<TransportItemsGoal>(mob).is_some() {
+        fire(world, mob, "stop_interaction");
+    }
 }
 
 /// Do what a transport goal asked for.

@@ -87,7 +87,7 @@ fn drops(h: &mut Replay) -> Vec<String> {
 
 /// `timer`, `place_block`, `instant_despawn`, `spawn_entity`: three times
 /// seven hours oxidise a golem, then it stands still as a statue facing its
-/// way. It drops what it held and its flower. The statue changes its pose for
+/// way. It drops what it held, its flower and its lead. The statue changes its pose for
 /// an empty hand, waxes and is scraped like copper, and an axe on the clean
 /// statue gives the same golem back, without the flower.
 #[test]
@@ -112,6 +112,8 @@ fn a_golem_turns_into_a_statue_and_back() {
     let mut goal = world.get_mut::<PlaceBlockGoal>(golem).unwrap();
     assert!((goal.chance - 0.0058).abs() < 1.0e-6);
     goal.chance = 1.0;
+    let player = h.player;
+    assert!(crate::entity::mob::leash::attach(h.world(), golem, player));
     for _ in 0..4 {
         h.tick();
     }
@@ -122,7 +124,10 @@ fn a_golem_turns_into_a_statue_and_back() {
         statue.state_value(state, FACING),
         Some(StateValue::Str("east"))
     );
-    assert_eq!(drops(&mut h), ["minecraft:poppy", "minecraft:stone"]);
+    assert_eq!(
+        drops(&mut h),
+        ["minecraft:lead", "minecraft:poppy", "minecraft:stone"]
+    );
 
     let before = pose_at(&mut h);
     assert!((0..POSES).contains(&before));

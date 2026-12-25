@@ -530,6 +530,8 @@ fn a_cube_lives_as_its_definition_says() {
 
     let cube = adult_with_variant(&mut a, CUBE, GROUND, GROWN);
     a.kill_by_player(cube);
+    // Out of reach of the orbs.
+    a.move_player(FAR);
     a.ticks(40);
     let experience: u32 = a.take_orbs().iter().sum();
     assert!((1..=2).contains(&experience), "{experience}");
