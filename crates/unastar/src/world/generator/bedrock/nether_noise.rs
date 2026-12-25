@@ -148,6 +148,12 @@ impl NetherNoise {
             .biome
     }
 
+    /// Biome id of one block column.
+    pub(super) fn block_biome(&self, x: i32, z: i32) -> u16 {
+        let (quart_x, quart_z) = self.zoom.quart(x, z);
+        self.quart_biome(quart_x, quart_z)
+    }
+
     /// Biome id of every block column of a chunk, by `z * 16 + x`. They are the
     /// same at every height.
     pub(super) fn biomes(&self, pos: ChunkPos) -> [u16; 256] {

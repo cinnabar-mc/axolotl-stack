@@ -7,40 +7,78 @@
 use unastar_noise::features::random::PieceRandom;
 use unastar_noise::structures::start::Placed;
 
+use super::JavaDimension;
 use super::rng::BedrockRandom;
+use crate::world::ChunkPos;
 
-struct Grid {
+pub(super) struct Grid {
+    /// Java's set of what starts in it.
+    pub(super) set: &'static str,
     /// Chunks per cell, and how many of them a start may lie in.
-    spacing: i32,
+    pub(super) spacing: i32,
     range: i32,
     salt: u32,
     /// The mean of two draws in place of one.
     triangular: bool,
 }
 
-const COMPLEXES: Grid = Grid {
+static COMPLEXES: Grid = Grid {
+    set: "minecraft:nether_complexes",
     spacing: 30,
     range: 26,
     salt: 30_084_232,
     triangular: false,
 };
-const PORTALS: Grid = Grid {
+static PORTALS: Grid = Grid {
+    set: "minecraft:ruined_portals",
     spacing: 25,
     range: 15,
     salt: 40_552_231,
     triangular: false,
 };
-const CITIES: Grid = Grid {
+static CITIES: Grid = Grid {
+    set: "minecraft:end_cities",
     spacing: 20,
     range: 9,
     salt: 10_387_313,
     triangular: true,
 };
 
+/// The grid of the structure `name` in `dimension`, and its name there.
+pub(super) fn grid_of(
+    dimension: JavaDimension,
+    name: &str,
+) -> Option<(&'static Grid, &'static str)> {
+    match (dimension, name) {
+        (JavaDimension::Nether, "minecraft:fortress") => Some((&COMPLEXES, "minecraft:fortress")),
+        (JavaDimension::Nether, "minecraft:bastion_remnant") => {
+            Some((&COMPLEXES, "minecraft:bastion_remnant"))
+        }
+        (JavaDimension::Nether, "minecraft:ruined_portal_nether") => {
+            Some((&PORTALS, "minecraft:ruined_portal_nether"))
+        }
+        (JavaDimension::End, "minecraft:end_city") => Some((&CITIES, "minecraft:end_city")),
+        _ => None,
+    }
+}
+
 impl Grid {
+    /// The chunk drawn in the cell (`cell_x`, `cell_z`).
+    pub(super) fn start(&self, seed: i64, cell_x: i32, cell_z: i32) -> ChunkPos {
+        let ((x, z), _) = self.draw(seed, cell_x, cell_z);
+        ChunkPos::new(cell_x * self.spacing + x, cell_z * self.spacing + z)
+    }
+
     /// The cell's random after the place was drawn, if that is this chunk.
     fn starts(&self, seed: i64, x: i32, z: i32) -> Option<BedrockRandom> {
         let (cell_x, cell_z) = (x.div_euclid(self.spacing), z.div_euclid(self.spacing));
+        let (place, rng) = self.draw(seed, cell_x, cell_z);
+        let here = (x.rem_euclid(self.spacing), z.rem_euclid(self.spacing));
+        (place == here).then_some(rng)
+    }
+
+    /// The place drawn in a cell, in chunks from its corner, and the random after it.
+    fn draw(&self, seed: i64, cell_x: i32, cell_z: i32) -> ((i32, i32), BedrockRandom) {
         let mixed = i64::from(cell_x)
             .wrapping_mul(341_873_128_712)
             .wrapping_add(i64::from(cell_z).wrapping_mul(132_897_987_541));
@@ -57,8 +95,7 @@ impl Grid {
             }
         };
         let place = (draw(), draw());
-        let here = (x.rem_euclid(self.spacing), z.rem_euclid(self.spacing));
-        (place == here).then_some(rng)
+        (place, rng)
     }
 }
 

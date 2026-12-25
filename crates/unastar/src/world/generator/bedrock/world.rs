@@ -107,6 +107,11 @@ pub trait BlockWorld {
     fn set_layers(&mut self, pos: BlockPos, primary: u32, secondary: Option<u32>) -> bool;
     /// Retain a generated actor at its absolute position; reject unwritable positions.
     fn set_block_entity(&mut self, entity: crate::world::block_entity::BlockEntity) -> bool;
+    /// Somebody who comes with a structure and stands in the chunk that is made. It
+    /// does not affect generation.
+    fn add_inhabitant(&mut self, inhabitant: crate::world::inhabitants::Inhabitant) {
+        let _ = inhabitant;
+    }
     /// Numeric Bedrock biome id at `pos`.
     fn biome(&self, pos: BlockPos) -> u16;
     /// `query.heightmap`: y of the first block above the highest non-air block,

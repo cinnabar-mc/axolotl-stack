@@ -476,9 +476,98 @@ fn an_end_city_with_its_ship_is_that_of_bds() {
     on_a_big_stack(|| {
         let end = pipeline(SEED, JavaDimension::End);
         let (alike, other) = compare_building(&end, "end_city", |name| {
-            !["air", "end_stone", "frame"].contains(&name) && !name.starts_with("chorus_")
+            !["air", "end_stone"].contains(&name) && !name.starts_with("chorus_")
         });
         assert!(alike > 12_000 && other == 0, "{alike} alike, {other} not");
+    });
+}
+
+/// The elytra hangs where BDS has it, in the same actor, and shulkers guard the city.
+#[test]
+fn a_city_has_its_shulkers_and_the_elytra() {
+    on_a_big_stack(|| {
+        let fixture = DimensionFixture::load(SEED, "end_city").unwrap();
+        let end = pipeline(SEED, JavaDimension::End);
+        let (mut shulkers, mut frames) = (0, Vec::new());
+        for reference in &fixture.chunks {
+            let mut chunk = end.generate(reference.pos).unwrap();
+            for guest in chunk.take_inhabitants() {
+                assert_eq!(guest.identifier, "minecraft:shulker");
+                let at = guest.feet.floor().as_ivec3();
+                assert_eq!((at.x >> 4, at.z >> 4), (chunk.x, chunk.z));
+                shulkers += 1;
+            }
+            for entity in chunk.block_entities() {
+                let bytes = entity.network_nbt().0.as_ref().to_vec();
+                let nbt = unastar_packs::nbt::read_compound(
+                    "frame",
+                    &bytes,
+                    unastar_packs::nbt::Encoding::NetworkLittleEndian,
+                )
+                .unwrap();
+                if nbt.get("id").and_then(Tag::as_str) == Some("ItemFrame") {
+                    let item = nbt.get("Item").unwrap();
+                    assert_eq!(
+                        item.get("Name").and_then(Tag::as_str),
+                        Some("minecraft:elytra")
+                    );
+                    assert_eq!(item.get("Count").and_then(Tag::as_int), Some(1));
+                    assert_eq!(nbt.get("ItemDropChance"), Some(&Tag::Float(1.0)));
+                    frames.push(entity.position());
+                }
+            }
+        }
+        println!("{shulkers} shulkers");
+        assert_eq!(frames, [[1063, 149, 1394]]);
+        assert!(shulkers >= 10, "{shulkers} shulkers");
+    });
+}
+
+/// Bastions come with the mobs of BDS's templates, each with its spawn event.
+#[test]
+fn bastions_have_the_mobs_of_the_packs_templates() {
+    on_a_big_stack(|| {
+        let nether = pipeline(SEED, JavaDimension::Nether);
+        let mut mobs = BTreeMap::new();
+        for kind in ["housing", "hoglin_stable", "treasure", "bridge"] {
+            let fixture = DimensionFixture::load(SEED, &format!("bastion_{kind}")).unwrap();
+            let mut here = 0;
+            for reference in &fixture.chunks {
+                for guest in nether.generate(reference.pos).unwrap().take_inhabitants() {
+                    *mobs.entry((guest.identifier, guest.event)).or_insert(0) += 1;
+                    here += 1;
+                }
+            }
+            assert!(here > 0, "nobody lives in the {kind} bastion");
+        }
+        println!("{mobs:?}");
+        for mob in [
+            ("minecraft:piglin", Some("spawn_adult_melee_no_hunting")),
+            ("minecraft:piglin", Some("spawn_adult_ranged_no_hunting")),
+            ("minecraft:piglin_brute", None),
+            ("minecraft:hoglin", Some("spawn_adult_unhuntable")),
+        ] {
+            assert!(mobs.contains_key(&mob), "no {mob:?} in {mobs:?}");
+        }
+        assert_eq!(mobs.len(), 4, "{mobs:?}");
+    });
+}
+
+/// How long a chunk of the End's highlands takes: run it with `--ignored
+/// --nocapture`, optimised.
+#[test]
+#[ignore = "a measurement"]
+fn how_long_the_highlands_take() {
+    on_a_big_stack(|| {
+        for (what, x, z) in [("highlands", 66, 0), ("main island", -4, -4)] {
+            let end = pipeline(SEED, JavaDimension::End);
+            let start = std::time::Instant::now();
+            for i in 0..256 {
+                end.generate(ChunkPos::new(x + i % 16, z + i / 16)).unwrap();
+            }
+            let each = start.elapsed().as_secs_f64() * 1000.0 / 256.0;
+            println!("{what}: {each:.2} ms a chunk");
+        }
     });
 }
 

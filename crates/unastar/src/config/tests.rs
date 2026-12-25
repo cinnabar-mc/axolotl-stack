@@ -411,7 +411,7 @@ fn strict_world_variants_still_load_valid_options() {
                 platform_radius_chunks: 2,
             },
             WorldGenerator::Java { seed: 42 },
-            WorldGenerator::Bedrock { seed: 42 },
+            WorldGenerator::bedrock(42),
         ] {
             let world = WorldConfig {
                 bounds,
@@ -433,7 +433,7 @@ fn bedrock_config_requires_the_build_time_pack_feature() {
     let mut config = UnastarConfig::default();
     config.world.generator = crate::world::WorldGenerator::SuperFlat;
     assert!(config.validate().is_ok());
-    config.world.generator = crate::world::WorldGenerator::Bedrock { seed: 12345 };
+    config.world.generator = crate::world::WorldGenerator::bedrock(12345);
     assert_eq!(
         config.validate().is_ok(),
         cfg!(feature = "bedrock-worldgen")
@@ -591,10 +591,7 @@ fn the_nether_and_the_end_follow_the_overworld() {
     };
     for (generator, others) in [
         (Generator::Java { seed: 42 }, Generator::Java { seed: 42 }),
-        (
-            Generator::Bedrock { seed: 42 },
-            Generator::Java { seed: 42 },
-        ),
+        (Generator::bedrock(42), Generator::Java { seed: 42 }),
         (Generator::SuperFlat, Generator::Java { seed: 0 }),
         (void, void),
     ] {
