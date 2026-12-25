@@ -2231,7 +2231,6 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - hoppers put ingredients in from above and blaze powder and potions in from a side, and take bottles brewed or not from below: `crafting.brewing`
 - how far a frozen player walks: its speed is the attribute BDS sends, but no recording has one walk while frozen: `player.damage_sources`
 - how often BDS saves the world by itself is not measured: `world.persistence`
-- in a chunk and tick sand looks down first, then come scheduled ticks, then liquids: `world.chunk_ticking`
 - interacting with a mob one leads takes the lead off and drops it, but not in creative mode: `mobs.leads`
 - is_brightness reads block light too: `world.lighting`
 - it takes stacks out of the grid too, and crafts only what is advertised for the crafting table: `crafting.recipe_book`

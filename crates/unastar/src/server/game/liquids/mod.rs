@@ -49,7 +49,7 @@ use unastar_data::liquids::{Holds, LiquidBlock, Reaction};
 
 use super::block_update::shape::{CORNERABLE_STAIRS, stair_facing};
 use super::block_update::{NEIGHBOURS, Pass, UpdateTarget};
-use super::chunk_work::{Clock, Column, Waits, column_of};
+use super::chunk_work::{Clock, Column, Due, Waits, column_of};
 use crate::registry::BlockRegistry;
 use crate::registry::block::{BlockId, LiquidKind, MissingBlock, StateValue};
 use crate::registry::collision::Side;
@@ -60,8 +60,8 @@ pub(crate) mod live;
 mod tests;
 
 pub(crate) use live::{
-    Poured, drain, hold, left, note_change, place_source, resume, send, send_layer, soak_powder,
-    soaked_state, stops_falling, take_source, tick_chunk,
+    Poured, drain, first, hold, left, note_change, place_source, resume, send, send_layer,
+    soak_powder, soaked_state, stops_falling, take_source, tick_chunk,
 };
 
 /// Game ticks from a water wake to its tick.
@@ -770,10 +770,11 @@ impl Liquids {
         }
     }
 
-    /// The turn of `chunk`: its due ticks in the order they were scheduled.
-    fn tick_chunk<T: LiquidTarget>(&mut self, target: &mut T, chunk: Column) {
+    /// The turn of `chunk`: its ticks due before `until`, in the order they were
+    /// scheduled.
+    fn tick_chunk<T: LiquidTarget>(&mut self, target: &mut T, chunk: Column, until: Due) {
         let now = self.clock.of(chunk);
-        while let Some(pos) = self.waits.pop(chunk, now) {
+        while let Some(pos) = self.waits.pop(chunk, now, until) {
             self.pending.remove(&pos);
             self.tick(target, pos);
         }
@@ -795,7 +796,7 @@ impl Liquids {
         for (chunk, place) in self.order.order().to_vec().into_iter().zip(0..) {
             self.order.turn(Some(place));
             self.clock = self.order.clock().clone();
-            self.tick_chunk(target, chunk);
+            self.tick_chunk(target, chunk, (u64::MAX, u64::MAX));
         }
         self.order.turn(None);
         self.clock = self.order.clock().clone();

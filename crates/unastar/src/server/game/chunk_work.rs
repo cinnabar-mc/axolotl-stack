@@ -15,11 +15,14 @@
 //!   that is overdue comes in the first tick the chunk is back (L2 there): a chunk
 //!   that stayed loaded and one that was unloaded behave alike.
 //!
-//! How sand, scheduled ticks and liquids of one chunk and tick stand among
-//! themselves is not measured: here sand comes first, liquids last.
+//! - Of the waits that end in one chunk and tick, the one that began earlier comes
+//!   first, whatever it is: coral (45 ticks) dies before the water (5) that comes
+//!   beside it in that tick, and that water still finds the sand (2) that loses its
+//!   ground (`technical/order_rest.json`).
 
-use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use bevy_ecs::prelude::*;
 use glam::IVec3;
@@ -138,10 +141,18 @@ impl ChunkOrder {
     }
 }
 
+/// When a wait ends, and its place among all waits that began: of two that end in one
+/// tick the one that began earlier comes first, whatever waits (BDS 1.26.51,
+/// `technical/order_rest.json`).
+pub(crate) type Due = (u64, u64);
+
+/// Later than every wait.
+const NEVER: Due = (u64::MAX, u64::MAX);
+
 /// Positions waiting for a tick, by the chunk whose turn they come in.
 #[derive(Debug, Default)]
 pub(crate) struct Waits {
-    due: HashMap<Column, BTreeMap<u64, VecDeque<IVec3>>>,
+    due: HashMap<Column, BTreeMap<Due, IVec3>>,
     /// How many wait in each chunk that is not loaded, and in all of them.
     away: HashMap<Column, usize>,
     away_total: usize,
@@ -149,28 +160,34 @@ pub(crate) struct Waits {
 
 impl Waits {
     pub(crate) fn add(&mut self, pos: IVec3, at: u64) {
+        /// How many waits began, of every kind.
+        static BEGAN: AtomicU64 = AtomicU64::new(0);
+        let due = (at, BEGAN.fetch_add(1, Ordering::Relaxed));
         let chunk = self.due.entry(column_of(pos)).or_default();
-        chunk.entry(at).or_default().push_back(pos);
+        chunk.insert(due, pos);
     }
 
-    /// Take the next position of `chunk` due by `now`, the longest due first, in
-    /// the order they were added.
-    pub(crate) fn pop(&mut self, chunk: Column, now: u64) -> Option<IVec3> {
+    /// The first wait in `chunk`, if it is over by `now`.
+    pub(crate) fn first(&self, chunk: Column, now: u64) -> Option<Due> {
+        let (due, _) = self.due.get(&chunk)?.first_key_value()?;
+        (due.0 <= now).then_some(*due)
+    }
+
+    /// Take the first position in `chunk` whose wait is over by `now` and ends before
+    /// `until`.
+    pub(crate) fn pop(&mut self, chunk: Column, now: u64, until: Due) -> Option<IVec3> {
+        self.first(chunk, now).filter(|due| *due < until)?;
         let waits = self.due.get_mut(&chunk)?;
-        let mut first = waits.first_entry().filter(|first| *first.key() <= now)?;
-        let pos = first.get_mut().pop_front();
-        if first.get().is_empty() {
-            first.remove();
-        }
+        let (_, pos) = waits.pop_first()?;
         if waits.is_empty() {
             self.due.remove(&chunk);
         }
-        pos
+        Some(pos)
     }
 
-    /// Take all of `chunk` that is due by `now`.
-    pub(crate) fn take(&mut self, chunk: Column, now: u64) -> Vec<IVec3> {
-        std::iter::from_fn(|| self.pop(chunk, now)).collect()
+    /// Take all of `chunk` that is over by `now` and ends before `until`.
+    pub(crate) fn take(&mut self, chunk: Column, now: u64, until: Due) -> Vec<IVec3> {
+        std::iter::from_fn(|| self.pop(chunk, now, until)).collect()
     }
 
     /// Every position that waits and the ticks it still does.
@@ -182,18 +199,13 @@ impl Waits {
         let mut left = Vec::new();
         for (chunk, waits) in &self.due {
             let now = clock.of(*chunk);
-            for (at, these) in waits {
-                let ticks = at.saturating_sub(now);
-                left.extend(these.iter().map(|pos| (*pos, ticks)));
-            }
+            left.extend(
+                waits
+                    .iter()
+                    .map(|((at, _), pos)| (*pos, at.saturating_sub(now))),
+            );
         }
         left
-    }
-
-    /// Whether something in `chunk` is due by `now`.
-    pub(crate) fn is_due(&self, chunk: Column, now: u64) -> bool {
-        let first = self.due.get(&chunk).and_then(BTreeMap::first_key_value);
-        first.is_some_and(|(at, _)| *at <= now)
     }
 
     /// The chunks something waits in.
@@ -211,10 +223,10 @@ impl Waits {
         let Some(waits) = self.due.get(&chunk) else {
             return Vec::new();
         };
-        let count = waits.values().map(VecDeque::len).sum::<usize>();
+        let count = waits.len();
         if self.away_total + count > MAX_AWAY {
             let forgotten = self.due.remove(&chunk).unwrap_or_default();
-            return forgotten.into_values().flatten().collect();
+            return forgotten.into_values().collect();
         }
         self.away.insert(chunk, count);
         self.away_total += count;
@@ -296,6 +308,38 @@ fn ticking_chunks(world: &World) -> Vec<Column> {
         .collect()
 }
 
+/// What waits in a chunk: sand that looks down, scheduled ticks, liquids. How to
+/// find its first wait that is over, and how to act on those that end before another.
+type Kind = (
+    fn(&World, Column, u64) -> Option<Due>,
+    fn(&mut World, Column, u64, Due),
+);
+const KINDS: [Kind; 3] = [
+    (falling::first, falling::check_chunk),
+    (scheduled::first, scheduled::tick_chunk),
+    (liquids::first, liquids::tick_chunk),
+];
+
+/// Act on every wait of `chunk` that is over, in the order they began.
+fn end_waits(world: &mut World, chunk: Column) {
+    let now = world.resource::<ChunkOrder>().clock.of(chunk);
+    loop {
+        // What begins to wait now ends a tick later at the earliest, so the others'
+        // first waits stay the limit while one kind goes on.
+        let mut firsts: Vec<(Due, usize)> = KINDS
+            .iter()
+            .enumerate()
+            .filter_map(|(kind, (first, _))| Some((first(world, chunk, now)?, kind)))
+            .collect();
+        firsts.sort_unstable();
+        let Some(&(_, kind)) = firsts.first() else {
+            return;
+        };
+        let until = firsts.get(1).map_or(NEVER, |(due, _)| *due);
+        KINDS[kind].1(world, chunk, now, until);
+    }
+}
+
 /// System (exclusive: edits chunks), once a server tick: every chunk that ticks
 /// does its work, one after the other.
 pub(crate) fn tick_chunks(world: &mut World) {
@@ -315,9 +359,7 @@ pub(crate) fn tick_chunks(world: &mut World) {
         if let Some(speed) = random_ticks {
             random_ticks::tick_chunk(world, chunk, speed);
         }
-        falling::check_chunk(world, chunk);
-        scheduled::tick_chunk(world, chunk);
-        liquids::tick_chunk(world, chunk);
+        end_waits(world, chunk);
     }
     world.resource_mut::<ChunkOrder>().turn(None);
     liquids::send(world);

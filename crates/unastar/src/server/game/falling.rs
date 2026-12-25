@@ -1,6 +1,7 @@
 //! Gravity-affected blocks (sand, gravel, concrete powder, ...).
 //!
-//! In the second turn of its chunk after a block changes ([`chunk_work`]), a block with the native `falling` flag
+//! In the second turn of its chunk after a block was set, and in the first after the
+//! block below it changed ([`chunk_work`]), a block with the native `falling` flag
 //! whose block below is free (air, fire, liquids, replaceable plants) turns
 //! into a `minecraft:falling_block` entity. The entity falls under block
 //! physics (gravity 0.04, 0.98 drag) and, on landing, re-places its block if
@@ -24,7 +25,7 @@ use std::collections::HashSet;
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
 
-use super::chunk_work::{self, ChunkOrder, Column, Waits};
+use super::chunk_work::{self, Column, Due, Waits};
 use super::liquids::live::SyncMessage;
 use super::placement::is_replaceable;
 use super::types::BlockRegistryResource;
@@ -39,8 +40,11 @@ use impact::Impact;
 pub(crate) mod impact;
 pub(crate) mod sync;
 
-/// Ticks between a block change and the gravity check.
-pub const GRAVITY_CHECK_DELAY: u64 = 2;
+/// The turn of its chunk in which a block looks down after it was set (BDS 1.26.51,
+/// `technical/order.json`), and after the block below it changed
+/// (`technical/order_rest.json`).
+const LOOK_WHEN_SET: u64 = 2;
+const LOOK_WHEN_GROUND_CHANGED: u64 = 1;
 
 /// Falling blocks still in the air after this many ticks drop as items.
 pub const MAX_FALL_TICKS: u64 = 600;
@@ -62,9 +66,9 @@ impl GravityChecks {
         }
     }
 
-    /// Remove and return the positions of `chunk` due at `now`.
-    fn take_due(&mut self, chunk: Column, now: u64) -> Vec<IVec3> {
-        let due = self.waits.take(chunk, now);
+    /// Remove and return the positions of `chunk` due at `now`, before `until`.
+    fn take_due(&mut self, chunk: Column, now: u64, until: Due) -> Vec<IVec3> {
+        let due = self.waits.take(chunk, now, until);
         for pos in &due {
             self.waiting.remove(pos);
         }
@@ -80,11 +84,10 @@ impl GravityChecks {
 
 /// Schedule gravity checks for `pos` and the block above it.
 pub(super) fn schedule_gravity_checks(world: &mut World, pos: IVec3) {
-    let due = chunk_work::time_at(world, pos) + GRAVITY_CHECK_DELAY;
+    let now = chunk_work::time_at(world, pos);
     let mut checks = world.get_resource_or_init::<GravityChecks>();
-    for target in [pos, pos + IVec3::Y] {
-        checks.schedule(target, due);
-    }
+    checks.schedule(pos, now + LOOK_WHEN_SET);
+    checks.schedule(pos + IVec3::Y, now + LOOK_WHEN_GROUND_CHANGED);
 }
 
 /// The blocks that wait for their look, and the ticks until it (`super::waits`).
@@ -128,13 +131,20 @@ fn falls(entry: &BlockEntry) -> bool {
         )
 }
 
-/// Start the falling blocks of `chunk` whose gravity check is due, in its turn.
-pub(super) fn check_chunk(world: &mut World, chunk: Column) {
-    let now = world.resource::<ChunkOrder>().clock().of(chunk);
+/// The first gravity check of `chunk` that is due.
+pub(super) fn first(world: &World, chunk: Column, now: u64) -> Option<Due> {
+    world
+        .get_resource::<GravityChecks>()?
+        .waits
+        .first(chunk, now)
+}
+
+/// Start the falling blocks of `chunk` whose gravity check is due before `until`.
+pub(super) fn check_chunk(world: &mut World, chunk: Column, now: u64, until: Due) {
     let Some(mut checks) = world.get_resource_mut::<GravityChecks>() else {
         return;
     };
-    let due = checks.take_due(chunk, now);
+    let due = checks.take_due(chunk, now, until);
     for pos in due {
         let Some(state) = world.block_at(pos) else {
             continue;
@@ -365,10 +375,10 @@ mod tests {
         checks.schedule(b, 2);
         checks.schedule(a, 2);
         checks.schedule(b, 3);
-        assert!(checks.take_due((0, 0), 1).is_empty());
-        assert_eq!(checks.take_due((0, 0), 2), [b, a]);
+        assert!(checks.take_due((0, 0), 1, (9, 0)).is_empty());
+        assert_eq!(checks.take_due((0, 0), 2, (9, 0)), [b, a]);
         checks.schedule(b, 4);
-        assert_eq!(checks.take_due((0, 0), 4), [b]);
+        assert_eq!(checks.take_due((0, 0), 4, (9, 0)), [b]);
     }
 
     #[test]

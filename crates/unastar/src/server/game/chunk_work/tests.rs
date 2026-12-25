@@ -156,8 +156,9 @@ fn waits_come_by_time_then_in_the_order_they_were_added() {
     waits.add(b, 4);
     waits.add(c, 4);
     waits.add(IVec3::X * 16, 4);
-    assert!(waits.take((0, 0), 3).is_empty());
-    assert_eq!(waits.take((0, 0), 9), [b, c, a]);
+    assert!(waits.take((0, 0), 3, NEVER).is_empty());
+    assert_eq!(waits.take((0, 0), 9, (4, u64::MAX)), [b, c]);
+    assert_eq!(waits.take((0, 0), 9, NEVER), [a]);
     assert_eq!(waits.chunks(), [(1, 0)]);
 }
 
@@ -174,7 +175,7 @@ fn chunks_that_are_not_loaded_keep_only_so_many_waits() {
     assert_eq!(waits.away_total, 1);
     waits.loaded((1, 0));
     assert_eq!(waits.away_total, 0);
-    assert_eq!(waits.take((1, 0), 1).len(), 1);
+    assert_eq!(waits.take((1, 0), 1, NEVER).len(), 1);
 }
 
 /// Sand that lost its ground in a chunk that does not tick falls in the first tick
@@ -205,4 +206,111 @@ fn what_is_overdue_comes_in_the_first_tick_a_chunk_is_back() {
     world.entity_mut(chunk).insert(ticks(true));
     tick_chunks(world);
     assert_eq!(block(world), Some(*crate::world::chunk::blocks::AIR));
+}
+
+/// Water against coral that dries and against sand that lost its ground, each walked
+/// past the other a tick at a time: `technical/order_rest.json`, whose four repeats
+/// agree in every scene.
+#[test]
+fn of_two_waits_that_end_in_one_tick_the_older_comes_first_as_on_bds() {
+    use crate::entity::systems::BlockSource;
+    use crate::registry::BlockRegistry;
+    use crate::registry::block::StateValue;
+    use crate::server::game::blocks::set_block;
+
+    const ORIGIN: IVec3 = IVec3::new(6, 70, 6);
+    let path = format!(
+        "{}/../unastar-data/data/measured/technical/order_rest.json",
+        env!("CARGO_MANIFEST_DIR"),
+    );
+    let recorded: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let state = |name: &str| {
+        BlockRegistry::vanilla()
+            .default_state_id_by_name(&format!("minecraft:{name}"))
+            .unwrap()
+    };
+    let mut played = 0;
+    for (name, case) in recorded["cases"].as_object().unwrap() {
+        let Some((scene, when)) = ["coral, gate opened ", "sand, water woken "]
+            .into_iter()
+            .find_map(|scene| Some((scene, name.strip_prefix(scene)?)))
+        else {
+            continue;
+        };
+        let coral = scene.starts_with("coral");
+        let when: u64 = when.split(',').next().unwrap().parse().unwrap();
+        let mut h = Harness::new();
+        let world = h.world();
+        let set = |world: &mut World, at: [i32; 3], name: &str| {
+            set_block(world, ORIGIN + IVec3::from_array(at), state(name), false);
+        };
+        let fill = |world: &mut World, from: [i32; 3], to: [i32; 3]| {
+            for x in from[0]..=to[0] {
+                for y in from[1]..=to[1] {
+                    for z in from[2]..=to[2] {
+                        set(world, [x, y, z], "glass");
+                    }
+                }
+            }
+        };
+        // As in `tools/bds-sweep/technical/scenarios/order_rest.js`.
+        let mut events: Vec<(u64, [i32; 3], &str)> = Vec::new();
+        let watched: [(&str, [i32; 3]); 2];
+        if coral {
+            fill(world, [-2, -1, -1], [3, 1, 1]);
+            set(world, [-1, 0, 0], "water");
+            set(world, [1, 0, 0], "air");
+            events.push((10, [2, 0, 0], "tube_coral_block"));
+            events.push((when, [0, 0, 0], "air"));
+            watched = [("coral", [2, 0, 0]), ("cell", [1, 0, 0])];
+        } else {
+            fill(world, [-1, -1, -1], [3, 1, 1]);
+            set(world, [0, 0, 0], "water");
+            fill(world, [0, -3, -1], [2, -2, 1]);
+            set(world, [1, -2, 0], "air");
+            set(world, [1, -1, 0], "stone");
+            set(world, [1, 0, 0], "sand");
+            events.push((20, [1, -1, 0], "air"));
+            events.push((when, [0, 1, 0], "stone"));
+            watched = [("cell", [1, 0, 0]), ("ground", [1, -1, 0])];
+        }
+        for _ in 0..30 {
+            tick_chunks(world);
+        }
+        let describe = |world: &World, at: [i32; 3]| {
+            let state = world.block_at(ORIGIN + IVec3::from_array(at)).unwrap();
+            let entry = world.registry().get_by_runtime_id(state).unwrap();
+            let name = entry.string_id.strip_prefix("minecraft:").unwrap();
+            match entry.state_value(state, "liquid_depth") {
+                Some(StateValue::Int(depth)) => format!("{name}[liquid_depth={depth}]"),
+                _ => name.to_owned(),
+            }
+        };
+        let bds: Vec<(u64, String, String)> = (case["rows"].as_array().unwrap().iter())
+            .map(|row| {
+                let text = |at: usize| row[at].as_str().unwrap_or_default().to_owned();
+                (row[0].as_u64().unwrap(), text(1), text(2))
+            })
+            .filter(|(_, what, _)| watched.iter().any(|(name, _)| name == what))
+            .collect();
+        assert!(!bds.is_empty() && case.get("only").is_none(), "{name}");
+        let mut ours = Vec::new();
+        let mut last = [String::new(), String::new()];
+        for tick in 0..50 + u64::from(coral) * 30 {
+            for (_, at, block) in events.iter().filter(|(when, ..)| *when == tick) {
+                set(world, *at, block);
+            }
+            for ((what, at), last) in watched.iter().zip(&mut last) {
+                let now = describe(world, *at);
+                if now != *last {
+                    ours.push((tick, (*what).to_owned(), now.clone()));
+                    *last = now;
+                }
+            }
+            tick_chunks(world);
+        }
+        assert_eq!(ours, bds, "{name}");
+        played += 1;
+    }
+    assert_eq!(played, 4 * (10 + 9));
 }

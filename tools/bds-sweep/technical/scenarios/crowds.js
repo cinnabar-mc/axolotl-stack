@@ -13,7 +13,7 @@ for (const [kind, wide] of [['cow', 1], ['chicken', 1], ['item', 1], ['minecart'
           c.all = [];
           for (let i = 0; i < count; i++) {
             if (kind === 'item') c.all.push(c.drop([0, 1, 0], 'wooden_sword'));
-            else c.all.push(c.dimension.spawnEntity(`minecraft:${kind}`, c.at([0.5, 0.1, 0.5])));
+            else c.all.push(c.dimension.spawnEntity(`minecraft:${kind}`, c.at([0.5, kind === 'minecart' ? 0.46 : 0.1, 0.5])));
           }
           if (kind === 'zombie') c.all.forEach((e) => e.addEffect('fire_resistance', 20000));
         },

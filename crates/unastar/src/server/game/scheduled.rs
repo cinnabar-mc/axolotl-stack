@@ -11,8 +11,8 @@
 //! Whoever schedules without end must bound its work itself,
 //! as scaffolding does; the queue is as long as the blocks that wait.
 //!
-//! Liquids, redstone, fire and falling blocks keep queues of their own: BDS
-//! orders those differently.
+//! Liquids and falling blocks keep queues of their own, which take turns with this
+//! one ([`chunk_work`]); so do redstone and fire, which run apart.
 
 use std::collections::{HashMap, HashSet};
 
@@ -22,7 +22,7 @@ use glam::IVec3;
 use super::block_update::frosted_ice::LOADED_LOOK;
 use super::block_update::stepped;
 use super::block_use::{button_wait, pop_up_button};
-use super::chunk_work::{self, ChunkOrder, Column, Waits};
+use super::chunk_work::{self, Column, Due, Waits};
 use super::redstone::daylight;
 use super::types::BlockRegistryResource;
 use crate::entity::systems::BlockSource;
@@ -47,9 +47,9 @@ impl ScheduledBlocks {
         *self.waiting.entry(pos).or_default() += 1;
     }
 
-    /// Take what is due in `chunk` at `now`, the longest waiting first.
-    fn take(&mut self, chunk: Column, now: u64) -> Vec<IVec3> {
-        let due = self.waits.take(chunk, now);
+    /// Take what is due in `chunk` at `now`, before `until`.
+    fn take(&mut self, chunk: Column, now: u64, until: Due) -> Vec<IVec3> {
+        let due = self.waits.take(chunk, now, until);
         self.forget(&due);
         due
     }
@@ -78,12 +78,12 @@ struct ScaffoldChecks {
     count: usize,
 }
 
-/// Look at the block at `pos` again in `ticks` ticks.
+/// Look at the block at `pos` again in `ticks` ticks, at least one.
 pub(crate) fn schedule(world: &mut World, pos: IVec3, ticks: u64) {
     let now = chunk_work::time_at(world, pos);
     world
         .get_resource_or_insert_with(ScheduledBlocks::default)
-        .add(pos, now + ticks);
+        .add(pos, now + ticks.max(1));
 }
 
 /// Whether the block at `pos` waits for a tick.
@@ -119,12 +119,19 @@ pub(super) fn resume(world: &mut World, waiting: impl IntoIterator<Item = (IVec3
     }
 }
 
-/// The blocks of `chunk` whose time has come, in its turn.
-pub(super) fn tick_chunk(world: &mut World, chunk: Column) {
-    let now = world.resource::<ChunkOrder>().clock().of(chunk);
+/// The first wait of `chunk` that is over.
+pub(super) fn first(world: &World, chunk: Column, now: u64) -> Option<Due> {
+    world
+        .get_resource::<ScheduledBlocks>()?
+        .waits
+        .first(chunk, now)
+}
+
+/// The blocks of `chunk` whose time has come before `until`.
+pub(super) fn tick_chunk(world: &mut World, chunk: Column, now: u64, until: Due) {
     let due = world
         .get_resource_or_insert_with(ScheduledBlocks::default)
-        .take(chunk, now);
+        .take(chunk, now, until);
     if due.is_empty() {
         return;
     }

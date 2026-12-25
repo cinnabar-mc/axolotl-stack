@@ -30,6 +30,7 @@ Chosen option: one pass over the chunks (`crates/unastar/src/server/game/chunk_w
   alone it goes by z, then x, but for one tick of every 20.
 - **The time.** Each chunk has a clock that goes on when its turn comes. Every wait counts from the clock of the chunk it is in.
   That one rule gives the liquids' early crossings, and it holds for sand and scheduled ticks as well.
+- **Waits that end in one chunk and tick** come in the order they began, whatever waits (`order_rest.json`).
 - **Chunks that do not tick** do no such work. What is overdue comes in their first tick back, whether they stayed loaded or not.
 
 It is built in steps. Random ticks, sand, scheduled ticks and liquids come first. Block actors, pistons and the circuit still
@@ -40,9 +41,9 @@ a chunk stay.
 
 - Good, because `chunks.json` and `chunks_player.json` are now compared, and later steps only move work into the pass.
 - Good, because a quiet chunk costs a few map lookups a tick, and nothing is searched.
-- Bad, because the order of sand, scheduled ticks and liquids among themselves is a guess until it is measured.
+- Bad, because a wait saved with its chunk loses its place among others that end in the same tick.
 - Bad, because waits in unloaded chunks stay in memory; 131,072 of each kind are kept, then further chunks forget theirs.
 
 ### Confirmation
 
-`cargo test -p unastar --lib chunk_work` replays both recordings; the liquid sweeps keep their tests.
+`cargo test -p unastar --lib chunk_work` replays these recordings; the liquid sweeps keep their tests.

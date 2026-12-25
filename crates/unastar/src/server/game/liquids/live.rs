@@ -30,7 +30,7 @@ use crate::registry::BlockRegistry;
 use crate::registry::block::{BlockId, LiquidKind};
 use crate::server::game::block_update::UpdateTarget;
 use crate::server::game::blocks;
-use crate::server::game::chunk_work::{ChunkOrder, Column};
+use crate::server::game::chunk_work::{ChunkOrder, Column, Due};
 use crate::server::game::types::BlockRegistryResource;
 use crate::world::ecs::{BlockBroadcastEvent, ChunkManager, ChunkViewers, by_itself};
 
@@ -329,16 +329,21 @@ pub(crate) fn send(world: &mut World) {
     flush(world);
 }
 
-/// The liquids of `chunk` whose time has come, in its turn.
-pub(crate) fn tick_chunk(world: &mut World, chunk: Column) {
-    let due = with_engine(world, |liquids, _| {
-        liquids.waits.is_due(chunk, liquids.clock.of(chunk))
-    });
-    if due == Some(true) {
-        by_itself(world, |world| {
-            with_engine(world, |liquids, live| liquids.tick_chunk(live, chunk));
-        });
+/// The first liquid of `chunk` whose time has come.
+pub(crate) fn first(world: &World, chunk: Column, now: u64) -> Option<Due> {
+    if !registry_ready(world) {
+        return None;
     }
+    world.get_resource::<Liquids>()?.waits.first(chunk, now)
+}
+
+/// The liquids of `chunk` whose time has come before `until`.
+pub(crate) fn tick_chunk(world: &mut World, chunk: Column, _now: u64, until: Due) {
+    by_itself(world, |world| {
+        with_engine(world, |liquids, live| {
+            liquids.tick_chunk(live, chunk, until)
+        });
+    });
 }
 
 /// A block at `pos` changed outside the engine (a player, a command, block
