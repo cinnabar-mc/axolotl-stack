@@ -231,3 +231,13 @@ Tests: `crates/unastar/src/entity/mob/tests/measured_records.rs`.
 - **Allays** dance up to 9 blocks below a jukebox and not at 10, are duplicated by an amethyst shard only then, heal 1 every 10 ticks, and throw what they bring one item a tick.
 - **Phantoms** (one session) dive some 40 ticks after they came, deal 6, and dive at a player under glass or stone too: then they sit on the roof.
 - **Not asked:** parrots on shoulders, note blocks, how a phantom circles, fire beside a hive (the scene had fire ticks off).
+
+## M14. Golems, fire and wind
+
+`run golems --repeat 2`, then `census_tables.py golems`. Test: `server/game/golems/tests.rs`.
+
+- **Building:** the head may be up, down or to any side, the iron golem's arms along either other axis; carved and lit pumpkins build, plain ones do not; a player, a dispenser and `/setblock` can put the last block (ours refused the
+  command; mended). Nothing may stand in the four corners of the iron golem's T, not even grass, water or a torch.
+- **Where it comes:** as low as the lowest block of the body, at the head: the snow golem in the middle of its cell and 0.05 up, the iron golem on the edge of the cell, a block along z where its arms lie along x, along x where they
+  lie along z, along both where they stand up; the copper golem in the head's cell, facing as the pumpkin did (ours stood at the foot and looked south; mended).
+- **Copper:** the block becomes a chest of its age, waxed or not; cut copper and bulbs build nothing.

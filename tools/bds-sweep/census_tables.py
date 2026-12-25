@@ -1,6 +1,6 @@
 """Tables of the census of the mobs (docs/research/verification-backlog.md, M2) that need more than the script pack's own rows.
 
-    python tools/bds-sweep/census_tables.py cadence | records | drawn | touches | hands | despawns | biomes | rates | spoils | crossbows | barter | witches | clutches | shuns | captains | gilded | flyers
+    python tools/bds-sweep/census_tables.py cadence | records | drawn | touches | hands | despawns | biomes | rates | spoils | crossbows | barter | witches | clutches | shuns | captains | gilded | flyers | golems
 
 `cadence` reads the packets of the last two `cadence` runs, `records` and `drawn` the saved actors of the last two `records` runs (labels
 `records` and `records_many`; `technical/scenarios/records.py`). Each writes one file of `crates/unastar-data/data/measured/mobs/`.
@@ -705,5 +705,16 @@ def flyers() -> None:
         print(scene, row)
 
 
+def golems() -> None:
+    """What golems are built of and where they come (M14)."""
+    said = [{x[1]: x[2] for case in json.loads(source.read_text(encoding='utf-8')).values() for x in case['rows']} for source in runs('golems')]
+    assert said[0] == said[1]
+    text = '{\n' + lines('built', said[0]) + '\n}\n'
+    commit('mob_golems', 'mobs/golems.json', text, len(said[0]), runs('golems'),
+           'a body with the pumpkin put on it last, by a player unless the name says otherwise: which golem came, its place from the corner of the block below the head (the copper block, the middle of the iron T, the upper snow) '
+           'and its yaw; then what stands in that block\'s place and in the head\'s')
+    print(len(said[0]), 'builds')
+
+
 if __name__ == '__main__':
-    {'flyers': flyers, 'rates': rates, 'spoils': spoils, 'shuns': shuns, 'captains': captains, 'gilded': gilded, 'clutches': clutches, 'crossbows': crossbows, 'barter': barter, 'witches': witches, 'touches': touches, 'hands': hands, 'despawns': despawns, 'biomes': biomes, 'cadence': cadence, 'records': records, 'drawn': drawn}[sys.argv[1]]()
+    {'golems': golems, 'flyers': flyers, 'rates': rates, 'spoils': spoils, 'shuns': shuns, 'captains': captains, 'gilded': gilded, 'clutches': clutches, 'crossbows': crossbows, 'barter': barter, 'witches': witches, 'touches': touches, 'hands': hands, 'despawns': despawns, 'biomes': biomes, 'cadence': cadence, 'records': records, 'drawn': drawn}[sys.argv[1]]()

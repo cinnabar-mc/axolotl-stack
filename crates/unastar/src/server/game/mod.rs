@@ -44,7 +44,7 @@ pub(crate) mod fire;
 mod flower_pots;
 pub mod forms;
 pub(crate) mod golem_statue;
-mod golems;
+pub(crate) mod golems;
 pub(crate) mod growth;
 pub mod hunger;
 pub(crate) mod idle;

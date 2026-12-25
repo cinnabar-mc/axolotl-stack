@@ -1368,7 +1368,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - on a side face it stands on the floor whatever the pitch, if there is one (one BDS pilot), and hangs from a block clicked from below: `minecraft:pointed_dripstone`, `minecraft:sulfur_spike`
 - one a player places climbs each wall two blocks high beside it with even chance (Java Edition): `minecraft:pale_moss_carpet`
 - one a world holds runs and burns out like lava: `minecraft:flowing_lava`
-- one bee in a hundred that brings nectar leaves two levels of honey (Java Edition; 24 on BDS left one each), and bees come out by day in dry weather: `minecraft:bee_nest`, `minecraft:beehive`
+- one bee in a hundred that brings nectar leaves two levels of honey (Java Edition; 30 on BDS left one each), and bees come out by day in dry weather: `minecraft:bee_nest`, `minecraft:beehive`
 - one in twenty grown within two blocks of a flower has a bee nest with two or three bees under its leaves, open to the south (Java Edition): `minecraft:birch_sapling`, `minecraft:cherry_sapling`, `minecraft:oak_sapling`
 - one in twenty oaks, birches and cherries grown within two blocks of a flower has one with two or three bees under its leaves, open to the south (Java Edition): `minecraft:bee_nest`
 - one look in three, and every one with fewer than four frosted neighbours, ages it in light over 11 less its age and its own dampening; one that melts takes neighbours with it that have fewer than two left (Java Edition; BDS's fields and single blocks agree in kind): `minecraft:frosted_ice`

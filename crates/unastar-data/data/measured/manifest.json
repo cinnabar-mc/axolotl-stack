@@ -7873,6 +7873,29 @@
     }
    ]
   },
+  "mob_golems": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "mobs/golems.json",
+     "rows": 55,
+     "sha256": "441fd675f1748d51ab0c5d56b7b3a7af255d726512372f3a6dac0476c3a870ce"
+    }
+   ],
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at 8476aa6e90a5d6ced266bae898d92ad6fa2884d6",
+   "method": "a body with the pumpkin put on it last, by a player unless the name says otherwise: which golem came, its place from the corner of the block below the head (the copper block, the middle of the iron T, the upper snow) and its yaw; then what stands in that block's place and in the head's",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "golems-20261225T230639Z",
+     "items": 55
+    },
+    {
+     "dir": "golems-20261225T230706Z",
+     "items": 55
+    }
+   ]
+  },
   "mob_hands": {
    "bds_version": "1.26.51",
    "files": [
