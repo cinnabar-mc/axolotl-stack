@@ -63,3 +63,24 @@ Not known: what BDS does when a layout has no portal room (none of the three), a
 
 Java's assembly on the chunk's random, read on, with two differences: the room's size is drawn z, y, x, and one draw after it is unused. The
 move below sea level is Java's. Four saved shafts: 183 of 198 corridors have BDS's wood in them.
+
+## Village and outpost pieces: how far it is known
+
+From the chunks saved around all 85 villages of the three seeds. The random is the one that drew the start chunk, read on (four draws for
+the place, then number 5 and so on). BDS's templates are those of Java 1.14: a jigsaw has one attachment name and no priorities.
+
+| What | Rule | Match |
+|---|---|---|
+| Rotation, villages and outposts | fifth draw modulo 4, quarter turns; the first piece turns about the corner of the start chunk | 85 of 85 villages, 3 of 3 outposts |
+| Town centre | seventh draw modulo the weights below | plains 46 of 46, snowy 10, taiga 14, savanna 12, desert 3 |
+| Sixth draw | not known; perhaps whether the village is abandoned | |
+
+Weights are Java's divided by 50, without the zombie villages: plains 1, 1, 1, 1 (fountain first), snowy 2, 1, 3, savanna 2, 1, 3, 3, taiga 2, 2. For
+desert 3 villages are too few.
+
+**Not found:** how streets and houses are drawn. The lists of BDS are not Java's: `plains_animal_pen_1`, weight 1 in Java, stands five times in one
+village. Straight streets around one centre nearly always hang on the same end (43 pairs against 8), but which end follows none of about 480 seeds
+tried with three shuffles, neither as a shuffle of the rotations nor of the street's own jigsaws. An order of draws that gave 6 of 7 streets at
+two centres was chance: it needs the sixth draw to be the centre's.
+
+An outpost has no jigsaws in BDS: its tower stands alone, with at most one tent, cage, log pile or target per quarter around it.
