@@ -130,7 +130,7 @@ pub(crate) fn is_free(world: &World, pos: IVec3) -> bool {
 }
 
 /// Whether nothing but the lack of a block below makes `entry` fall.
-fn falls(entry: &BlockEntry) -> bool {
+pub(super) fn falls(entry: &BlockEntry) -> bool {
     entry.data.falling
         && !matches!(
             entry.block_id(),
