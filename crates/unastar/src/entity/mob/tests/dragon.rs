@@ -705,6 +705,31 @@ fn a_dragon_dies_where_it_is_and_pays_as_on_bds() {
     }
 }
 
+/// The client of the player whose blow kills a dragon is told of a killed mob and of a
+/// killed boss, each once and as BDS tells it.
+#[test]
+fn a_dragons_killer_is_told_of_it() {
+    let mut a = island(17, GameMode::Creative);
+    a.move_player(CENTRE + DVec3::X * 60.0);
+    let player = a.player;
+    let dragon = a.adult(DRAGON, CENTRE + DVec3::new(20.0, 25.0, 0.0));
+    let stage = Stage {
+        centre: CENTRE,
+        experience: LATER_EXPERIENCE,
+    };
+    dragon::enter(a.world(), dragon, stage);
+    a.ticks(5);
+    let blow = combat::Hit {
+        by_player: true,
+        ..hit(1000.0, ActorDamageCause::EntityAttack, Some(player))
+    };
+    combat::hurt_mob(a.world(), dragon, blow);
+    assert!(a.world().get::<Dead>(dragon).is_some());
+    a.ticks(5);
+    let told = crate::server::game::telemetry::tests::told_as_bds(&a.packets());
+    assert_eq!(told, ["Mobkilled", "Bosskilled"]);
+}
+
 /// One that is struck down flies to its centre first, with a last point of health,
 /// and dies there, as on BDS.
 #[test]

@@ -423,7 +423,10 @@ pub(crate) fn drop_block_items_as(
     let drops = block_drops(world, block_runtime_id, tool);
     // A decorated pot shatters into its sherds.
     let sherds = own.and_then(|own| super::utility::shattered(world, &drops, own));
-    let shattered = sherds.is_some();
+    // The bricks of a plain pot are its shards.
+    let shattered = drops
+        .first()
+        .is_some_and(|stack| stack.item_id() == crate::item::pottery::BRICK);
     for stack in sherds.unwrap_or(drops) {
         pop_resource(world, pos, as_own(stack, own));
     }

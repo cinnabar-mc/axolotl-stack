@@ -101,6 +101,7 @@ mod tests {
     use crate::registry::BlockRegistry;
     use crate::server::game::blocks::set_block;
     use crate::server::game::chunk_work::tick_chunks;
+    use jolyne::valentine::McpePacketData;
 
     /// A vault sleeps while nobody is near, wakes for a player that comes and
     /// sleeps again when it goes, but not for a spectator.
@@ -108,6 +109,7 @@ mod tests {
     fn a_vault_wakes_for_a_player_near_it() {
         let mut h = Harness::new();
         let player = h.player("Visitor", false);
+        h.view_chunk(player);
         let world = h.world();
         let at = IVec3::new(3, 64, 3);
         let vault = BlockRegistry::vanilla()
@@ -138,5 +140,18 @@ mod tests {
         assert_eq!(state_with(GameMode::Survival, 3.9), awake);
         assert_eq!(state_with(GameMode::Survival, 4.4), awake);
         assert_eq!(state_with(GameMode::Survival, 4.6), asleep);
+        // It woke once, seen at its corner.
+        let woke: Vec<_> = h
+            .sent(player)
+            .into_iter()
+            .filter_map(|packet| match packet {
+                McpePacketData::LevelEventPacket(event) if event.event_id == WAKING => {
+                    let corner = [event.position.x, event.position.y, event.position.z];
+                    Some((corner, event.data))
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(woke, [([3.0, 64.0, 3.0], 0)]);
     }
 }
