@@ -326,6 +326,17 @@ fn check_input(
             ));
         }
     }
+    for name in pressed {
+        let sent = sent
+            .input_data
+            .iter()
+            .any(|flag| name.eq_ignore_ascii_case(&format!("{flag:?}")));
+        if !sent {
+            out.push(format!(
+                "tick {number}: the pressed flag {name} was not sent"
+            ));
+        }
+    }
     if has(Flag::Startgliding) && !expected.glide {
         out.push(format!("tick {number}: StartGliding without the glide key"));
     }
@@ -445,4 +456,36 @@ pub fn validate(
         }
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::physics::Controls;
+    use crate::scenario::TickInput;
+
+    #[test]
+    fn a_pressed_flag_must_be_on_the_wire() {
+        let expected = TickInput {
+            controls: Controls::default(),
+            glide: false,
+            analog: [0.0; 2],
+            raw: [0.0; 2],
+        };
+        let mut sent = PlayerAuthInputPacket::default();
+        let failures = |sent: &PlayerAuthInputPacket, pressed: &[&str]| {
+            check_input(sent, &expected, pressed, 13)
+        };
+        assert_eq!(
+            failures(&sent, &["startcrawling"]),
+            ["tick 13: the pressed flag startcrawling was not sent"]
+        );
+        sent.input_data = vec![Flag::Startcrawling];
+        assert!(failures(&sent, &["startcrawling"]).is_empty());
+        // A direction key counts as held where the corpus presses it, and
+        // only there.
+        sent.input_data = vec![Flag::Up];
+        assert!(failures(&sent, &["up"]).is_empty());
+        assert_eq!(failures(&sent, &[]).len(), 1);
+    }
 }
