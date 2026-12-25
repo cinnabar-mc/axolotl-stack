@@ -16,7 +16,7 @@
 //! nor its movement toggles are read here; what it says of a vehicle is judged
 //! by `entity::vehicle::steer`.
 //! Each input's move (the copy's) and the sprint, swim and glide toggles it
-//! asks for go to [`PlayerMoves`], which `player_life::motion::settle_moves`
+//! asks for go to [`PlayerMoves`], which `player_life::motion::settle`
 //! applies right after (acceptance, `MOVING`, food exhaustion). Forwards
 //! block actions from AuthInput to the block packet queue. (`PlayerAction`
 //! respawn is routed to `player_life::respawn` instead.)

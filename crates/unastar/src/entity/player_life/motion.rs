@@ -25,7 +25,7 @@
 //!   unlocks (`crate::crafting::unlocks`) at the end of the tick.
 //!
 //! The movement system (`server::game::movement`) records each accepted
-//! input in [`PlayerMoves`]; [`settle_moves`] applies them with the world at
+//! input in [`PlayerMoves`]; [`settle`] applies them with the world at
 //! hand, right after it.
 
 use bevy_ecs::prelude::*;
@@ -281,21 +281,13 @@ fn show_glides(world: &mut World, player: Entity, glides: &[(i64, bool)]) {
     }
 }
 
-/// Once a tick after the inputs: settle the moves of every player that has any left.
-pub fn settle_moves(
-    world: &mut World,
-    players: &mut QueryState<(Entity, &PlayerMoves)>,
-    mut due: Local<Vec<Entity>>,
-) {
-    due.extend(
-        players
-            .iter(world)
-            .filter(|(_, moves)| is_unsettled(moves))
-            .map(|(player, _)| player),
-    );
-    for player in due.drain(..) {
-        settle(world, player);
-    }
+/// The players with moves that are not settled, or a sprint that ends a tick after the
+/// swim did.
+pub fn unsettled(world: &mut World) -> Vec<Entity> {
+    let mut players = world.query::<(Entity, &PlayerMoves)>();
+    let players = players.iter(world);
+    let unsettled = players.filter(|(_, moves)| is_unsettled(moves));
+    unsettled.map(|(player, _)| player).collect()
 }
 
 fn is_unsettled(moves: &PlayerMoves) -> bool {

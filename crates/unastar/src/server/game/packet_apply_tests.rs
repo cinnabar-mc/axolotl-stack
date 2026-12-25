@@ -14,11 +14,13 @@ use super::*;
 use crate::entity::PLAYER_EYE_HEIGHT;
 use crate::entity::components::{BreakingState, HeldSlot};
 use crate::item::test_support::stack;
+use crate::protection::{Protection, Tier};
 use crate::registry::BlockRegistry;
 use crate::registry::block::BlockNetworkIds;
 use crate::server::game::capture_replay::{FEET, Replay};
 use crate::server::game::inventory::wire_item;
 use crate::server::game::packet_order::MAX_HELD_ACTIONS;
+use crate::server::game::types::ServerConfigResource;
 
 fn replay() -> Replay {
     let mut h = Replay::new();
@@ -472,6 +474,11 @@ fn what_follows_a_break_keeps_its_slot() {
     let (grass, stone) = (IVec3::new(2, -60, 0), IVec3::new(2, -60, 1));
     let on = IVec3::new(2, -61, -1);
     let mut h = replay();
+    // Every input of a burst is progress, as on BDS.
+    let mut config = h.world().resource_mut::<ServerConfigResource>();
+    config.0.protection = Protection::of_tier(Tier::Vanilla);
+    // On stone it would pop off by itself.
+    h.set(grass - IVec3::Y, "minecraft:grass_block");
     h.set(grass, "minecraft:short_grass");
     h.set(stone, "minecraft:stone");
     h.put(0, stack("minecraft:cobblestone", 16));

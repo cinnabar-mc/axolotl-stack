@@ -162,9 +162,12 @@ fn a_spin_is_the_release() {
     let motion = PlayerMotion::spawned(eye);
     r.world().entity_mut(player).insert(motion);
     crate::server::game::blocks::set_block(r.world(), IVec3::new(4, 64, 2), *blocks::WATER, false);
+    // An input that starts the spin, and what `packet_apply` does right after it.
     let spin = |r: &mut Range| {
         let mut motion = r.world().get_mut::<PlayerMotion>(player).unwrap();
-        motion.riptide.launch(0.0, 0.0).is_some()
+        let spun = motion.riptide.launch(0.0, 0.0).is_some();
+        crate::entity::projectile::trident::pay_for_spin(r.world(), player);
+        spun
     };
     r.send(UseRequest::UseAir);
     r.ticks(5);

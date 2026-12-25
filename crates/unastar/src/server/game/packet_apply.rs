@@ -155,6 +155,8 @@ pub struct PlayerPackets {
     since: u64,
     /// The tick the last input came in.
     heard: u64,
+    /// The tick its moves were last settled in.
+    settled: Option<u64>,
     /// The tick viewers were last told of its hand in, and how often.
     hands: (u64, u8),
     owed: Owed,
@@ -219,6 +221,7 @@ impl PlayerPackets {
             queue: PlayerQueue::default(),
             since: 0,
             heard: 0,
+            settled: None,
             hands: (0, 0),
             owed: Owed::default(),
         }
@@ -313,7 +316,14 @@ pub fn apply_client_packets(world: &mut World) {
         take_turn(world, player);
     }
     apply_moves(world);
-    run(world, motion::settle_moves);
+    // Whose inputs were settled this tick has its next step in the next one.
+    let tick = now(world);
+    for player in motion::unsettled(world) {
+        let packets = world.get::<PlayerPackets>(player);
+        if packets.is_none_or(|packets| packets.settled != Some(tick)) {
+            motion::settle(world, player);
+        }
+    }
     // What was put into a domain's queue by something else than a player's.
     apply_mob_actions(world);
     apply_uses(world);
@@ -480,8 +490,12 @@ fn apply_moves(world: &mut World) {
         moved.sort_unstable();
         moved.dedup();
         run(world, super::movement::apply_movement);
+        let tick = now(world);
         for player in moved {
             motion::settle(world, player);
+            if let Some(mut packets) = world.get_mut::<PlayerPackets>(player) {
+                packets.settled = Some(tick);
+            }
             trident::pay_for_spin(world, player);
         }
     }

@@ -284,9 +284,13 @@ fn meant(room: &mut Room, seat: usize, name: &str) -> Option<Entity> {
     let at = world.get::<Position>(player)?.0;
     let led = held_by(world, leader).into_iter();
     led.filter(|mob| world.get::<Dead>(*mob).is_none())
-        .filter_map(|mob| Some((world.get::<Position>(mob)?.0.distance(at), mob)))
-        .min_by(|a, b| a.0.total_cmp(&b.0))
-        .map(|(_, mob)| mob)
+        .filter_map(|mob| {
+            let far = world.get::<Position>(mob)?.0.distance(at);
+            Some((far, world.get::<RuntimeId>(mob)?.0, mob))
+        })
+        // Two may stand in one place: the older one then, whatever happened to them.
+        .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)))
+        .map(|(.., mob)| mob)
 }
 
 /// The youngest living mob with the name tag `name`.
