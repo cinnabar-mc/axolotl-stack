@@ -138,8 +138,8 @@ async fn main() -> anyhow::Result<()> {
     let (auth_info, client_data) =
         jolyne::auth::decode_login_request(request.connection_request())?;
     let verified = jolyne::auth::authenticate_login(
-        &auth_info,
-        &client_data,
+        auth_info,
+        client_data,
         server_config.online_mode,
         server_config.allow_legacy_auth,
     )

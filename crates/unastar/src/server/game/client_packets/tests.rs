@@ -8,7 +8,7 @@ use crate::entity::components::{Position, SpatialChunk};
 use crate::server::broadcast::EntityGrid;
 use crate::server::game::GameServer;
 use glam::DVec3;
-use jolyne::valentine::types::EnumsAnimatePacketPayloadAction;
+use jolyne::valentine::types::{ActorRuntimeId, EnumsAnimatePacketPayloadAction};
 use jolyne::valentine::{AnimatePacket, McpePacketData};
 use tokio::sync::mpsc;
 use valentine::bedrock::codec::BedrockCodec;
