@@ -37,7 +37,6 @@ use crate::entity::components::{
     ArmourInventory, Effects, GameMode, HeldSlot, MainInventory, PlayerInput, PlayerSession,
     PlayerState,
 };
-use crate::entity::mob::mounts::steer::{DriverInput, DriverInputs};
 use crate::entity::player_life::authority::{
     LoadedBlocks, MAX_TRUSTED_MOVE, MotionTable, Outcome, PlayerMotion, Situation, WorldTerrain,
     movement_effects_of, movement_gear_of,
@@ -109,7 +108,7 @@ impl<'a, 'w, 's> MovementWorld<'a, 'w, 's> {
 #[derive(SystemParam)]
 pub struct RidingInputs<'w, 's> {
     riders: Query<'w, 's, (), With<Riding>>,
-    drivers: Option<ResMut<'w, DriverInputs>>,
+    drivers: Option<ResMut<'w, crate::entity::mob::mounts::steer::DriverInputs>>,
     steering: Option<ResMut<'w, SteerReports>>,
 }
 
@@ -223,14 +222,20 @@ pub fn apply_movement(
                     );
                     let _ = session.send(McpePacket::from(correction));
                 }
-                // What a rider's input says about its mount, or its vehicle.
-                if riding.riders.contains(entity) {
-                    if let Some(drivers) = riding.drivers.as_mut() {
-                        drivers.0.push((entity, DriverInput::of(&pk)));
-                    }
-                    if let Some(steering) = riding.steering.as_mut() {
-                        steering.push(entity, SteerReport::of(&pk));
-                    }
+                // What a rider's input says about its mount.
+                if let Some(drivers) = riding.drivers.as_mut()
+                    && riding.riders.contains(entity)
+                {
+                    drivers.0.push((
+                        entity,
+                        crate::entity::mob::mounts::steer::DriverInput::of(&pk),
+                    ));
+                }
+                // What it says of the vehicle it rides, to be judged there.
+                if let Some(steering) = riding.steering.as_mut()
+                    && riding.riders.contains(entity)
+                {
+                    steering.push(entity, SteerReport::of(&pk));
                 }
                 // Every accepted input is relayed to the player's viewers.
                 if let (Some(relayed), Some((pitch, yaw)), Ok((position, rotation, ..))) =

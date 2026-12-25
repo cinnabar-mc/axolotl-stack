@@ -555,9 +555,9 @@ pub fn sync_mob_viewers(
         // New viewers get the full current state, or in the spawn tick the
         // state the mob spawned with followed by this tick's movement.
         let spawn_tick = net.in_spawn_tick();
-        // A client that predicts its mount or steers its boat is only told
-        // where it is wrong (`mob::mounts::steer`, `entity::vehicle::steer`),
-        // and where the mount is once it stops.
+        // A client that predicts its mount or steers a boat is only told where
+        // it is wrong (`mob::mounts::steer`, `entity::vehicle::steer`), and
+        // where the mount is once it stops.
         let pilot = vehicle.and_then(|vehicle| vehicle.pilot);
         let (predicting, mut movers): (Vec<Entity>, Vec<Entity>) =
             viewers.viewers.iter().copied().partition(|viewer| {
