@@ -1803,7 +1803,7 @@ One row per 1.26.51 packet: inbound packets are handled, outbound packets are se
 - `ActorPickRequestPacket`: the survival reach is not measured (the creative 14 blocks is used)
 - `AnimatePacket`: client swings are relayed to nearby players (other client actions are not, as BDS); the server sends critical hits, waking and the swing of a tool used on a block, of using a mob and of opening a trade; whether somebody watching a rower is sent anything is not measured (the rower is sent nothing)
 - `BlockActorDataPacket`: the actors of jigsaw blocks are neither sent nor edited, nor is an enchanting table's sent; the editors of command and structure blocks have packets of their own, and any other edit of a client than of the sign it has open is ignored (what BDS does with one is not measured)
-- `BookEditPacket`: BDS also sends six block updates, before the attributes, when a book without pages is opened (three of three times; none with a book that has pages); they are not sent, as the committed capture keeps their order and not which blocks they name
+- `BookEditPacket`: when a blank book is opened (recorded twice) and when the book just signed is first read (once), BDS also sends six block updates before the attributes, which are not sent: the committed capture keeps their order and not which blocks they name; in the second case it resends the inventory too, which unastar does not
 - 19 more partial rows with other gaps (see [protocol.toml](protocol.toml))
 - missing: `AutomationClientConnectPacket`, `SubClientLoginPacket`
 

@@ -71,6 +71,8 @@ pub enum UseKind {
     Throw,
     /// Open a book and quill for `BookEdit` ([`super::books::open`]).
     OpenBook,
+    /// A signed book, which the client opens itself ([`super::books::read`]).
+    ReadBook,
     /// Held while the button is down (`minecraft:use_modifiers` on an item
     /// that is not eaten: the spears; the spyglass). BDS 1.26.51 sets the
     /// using flag at the use and clears it at the release (spear and
@@ -97,6 +99,9 @@ pub enum UseKind {
 pub fn use_kind(stack: &ItemStack, books: &super::books::BookItems) -> Option<UseKind> {
     if books.is_writable(stack) {
         return Some(UseKind::OpenBook);
+    }
+    if books.is_written(stack) {
+        return Some(UseKind::ReadBook);
     }
     let entry = stack.item()?;
     if let Some(consumable) = food::consumable(entry) {
@@ -328,6 +333,7 @@ fn handle(world: &mut World, player: Entity, request: UseRequest) {
         (Some(UseKind::EmptyMap), UseRequest::UseAir, _) => {
             super::maps::start(world, player, slot, &stack)
         }
+        (Some(UseKind::ReadBook), UseRequest::UseAir, _) => super::books::read(world, player),
         (Some(UseKind::OpenBook), UseRequest::UseAir, _) => {
             super::books::open(world, player, slot, &stack)
         }
