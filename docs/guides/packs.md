@@ -86,7 +86,7 @@ The log says which components of a new item clients are not told about, and whic
 does nothing with: `camera`, `piercing_weapon`, and `projectile` without `throwable`. An item with `minecraft:damage`
 hits that much harder than a bare hand. One with `block_placer` places that block, on the blocks `use_on` names (by
 name only). One with `throwable` and `projectile` throws that entity at once, however long it says it is drawn. A
-projectile flies at most 100 blocks per tick, and `launch_power_scale` is at most 100.
+projectile flies at most 32 blocks per tick, and `launch_power_scale` is at most 32.
 
 New entities spawn by their `spawn_rules`. With a vanilla class they also need what that class needs in code, such as
 light and grass for a `minecraft:cow`. The log names a condition that can never spawn anything.

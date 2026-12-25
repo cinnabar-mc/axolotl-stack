@@ -32,11 +32,6 @@ pub(super) struct Row {
 
 /// The row of a new item with the number `network_id`.
 pub(super) fn new_row(item: &PackItem, network_id: i32) -> Result<Row, String> {
-    let throwable = item.components.throwable.as_ref();
-    let scale = throwable.and_then(|throwable| throwable.launch_power_scale);
-    if scale.is_some_and(|scale| !(0.0..=MAX_POWER as f32).contains(&scale)) {
-        return Err(format!("launch_power_scale is not 0 to {MAX_POWER}"));
-    }
     let data = ItemData {
         component_based: true,
         version: DATA_DRIVEN,
@@ -150,6 +145,11 @@ fn row(mut data: ItemData, item: &PackItem) -> Result<Row, String> {
 
 /// Refuses numbers the game cannot count with.
 fn check(c: &ItemComponents) -> Result<(), String> {
+    let throwable = c.throwable.as_ref();
+    let scale = throwable.and_then(|throwable| throwable.launch_power_scale);
+    if scale.is_some_and(|scale| !(0.0..=MAX_POWER as f32).contains(&scale)) {
+        return Err(format!("launch_power_scale is not 0 to {MAX_POWER}"));
+    }
     let in_range = |name: &str, number: i64, least: i64, most: i64| {
         (least..=most)
             .contains(&number)

@@ -285,6 +285,11 @@ fn compile(b: body::Projectile, items: &ItemRegistry) -> Result<ProjectileRules,
         body::Vec3::Array([x, y, z]) => DVec3::new(f64::from(x), f64::from(y), f64::from(z)),
         body::Vec3::Vec3Object(v) => DVec3::new(f64::from(v.x), f64::from(v.y), f64::from(v.z)),
     };
+    let offset = offset.clamp(
+        DVec3::splat(-super::MAX_OFFSET),
+        DVec3::splat(super::MAX_OFFSET),
+    );
+    let uncertainty = |value: f32| value.clamp(-super::MAX_UNCERTAINTY, super::MAX_UNCERTAINTY);
     let sound = |name: String| (!name.is_empty()).then(|| Arc::from(name.as_str()));
     let ticks = |seconds: f32| (seconds.max(0.0) * TICKS_PER_SECOND) as u64;
     let on_fire = ticks(b.on_fire_time);
@@ -300,9 +305,10 @@ fn compile(b: body::Projectile, items: &ItemRegistry) -> Result<ProjectileRules,
         hit_event: None,
         effects: Box::default(),
         power: f64::from(b.power).clamp(-super::MAX_POWER, super::MAX_POWER),
-        gravity: f64::from(b.gravity),
-        inertia: f64::from(b.inertia),
-        liquid_inertia: f64::from(b.liquid_inertia),
+        gravity: f64::from(b.gravity).clamp(-super::MAX_POWER, super::MAX_POWER),
+        // The share of its speed it keeps each tick.
+        inertia: f64::from(b.inertia).clamp(0.0, 1.0),
+        liquid_inertia: f64::from(b.liquid_inertia).clamp(0.0, 1.0),
         angle_offset: b.angle_offset,
         offset,
         multiple_targets: b.multiple_targets,
@@ -317,8 +323,8 @@ fn compile(b: body::Projectile, items: &ItemRegistry) -> Result<ProjectileRules,
         bounce_without_damage: b.should_bounce == ShouldBounce::IfNoDamageDealt,
         stop_on_hurt: b.stop_on_hurt,
         grant_xp: None,
-        uncertainty_base: b.uncertainty_base,
-        uncertainty_multiplier: b.uncertainty_multiplier,
+        uncertainty_base: uncertainty(b.uncertainty_base),
+        uncertainty_multiplier: uncertainty(b.uncertainty_multiplier),
         arrow_effect: false,
         thrown_potion_effect: false,
         douse_fire: false,

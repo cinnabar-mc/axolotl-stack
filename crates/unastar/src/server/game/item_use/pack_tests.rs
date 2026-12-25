@@ -18,6 +18,13 @@ use crate::server::game::capture_replay::Replay;
 use crate::server::game::types::{BlockRegistryResource, block_network_ids};
 
 fn server() -> Replay {
+    // All a pack can say to make its projectile fast.
+    let mut bolt = like("minecraft:snowball", "ours:rocket");
+    let flight = &mut bolt["minecraft:entity"]["components"]["minecraft:projectile"];
+    for name in ["power", "inertia", "liquid_inertia", "uncertainty_base"] {
+        flight[name] = json!(1e6);
+    }
+    flight["gravity"] = json!(-1e6);
     let mut soft = marble(false);
     soft["minecraft:block"]["description"]["identifier"] = "ours:soft".into();
     soft["minecraft:block"]["components"]["minecraft:replaceable"] = json!({});
@@ -33,6 +40,11 @@ fn server() -> Replay {
         (
             "entities/bolt.json",
             like("minecraft:snowball", "ours:bolt"),
+        ),
+        ("entities/rocket.json", bolt),
+        (
+            "items/rocket.json",
+            item("ours:rocket_item", throws("ours:rocket", 32.0)),
         ),
         ("items/placer.json", item("ours:placer", placer)),
         (
@@ -159,4 +171,57 @@ fn a_packs_item_throws_its_projectile() {
     assert!(!world.query::<&MobKind>().iter(world).any(cow));
     // One that would fly without a bound is no item at all.
     assert!(crate::server::game::items::world_stack(world, "ours:fast", 1).is_none());
+}
+
+/// However a pack multiplies them, no flight is longer than the server looks along in
+/// a tick.
+#[test]
+fn a_packs_projectile_is_no_faster_than_the_server_can_follow() {
+    use crate::entity::components::Position;
+    use crate::entity::projectile::{MAX_POWER, ProjectileConfig};
+    let mut h = server();
+    let place = |h: &mut Replay| {
+        let world = h.world();
+        let mut all = world.query::<(&MobKind, &Position, &ProjectileConfig)>();
+        let mut rockets = all
+            .iter(world)
+            .filter(|(kind, ..)| &*kind.0.identifier == "ours:rocket");
+        rockets
+            .next()
+            .map(|(_, at, config)| (at.0, config.0.clone()))
+    };
+    assert_eq!(click(&mut h, "ours:rocket_item", 1, None), 0);
+    let (mut last, rules) = place(&mut h).expect("it flies");
+    assert_eq!((rules.power, rules.inertia), (MAX_POWER, 1.0));
+    assert_eq!((rules.liquid_inertia, rules.gravity), (1.0, -MAX_POWER));
+    let mut flown = 0;
+    for _ in 0..5 {
+        h.tick();
+        // It leaves the world soon.
+        let Some((at, _)) = place(&mut h) else { break };
+        assert!(
+            at.distance(last) <= MAX_POWER + 1e-6,
+            "{}",
+            at.distance(last)
+        );
+        last = at;
+        flown += 1;
+    }
+    assert!(flown > 0);
+}
+
+/// An item that takes the place of a vanilla one is held to the same.
+#[test]
+fn a_replaced_wind_charge_is_thrown_no_faster() {
+    let fast = json!({"minecraft:throwable": {"launch_power_scale": 1e9},
+        "minecraft:projectile": {"projectile_entity": "minecraft:wind_charge_projectile"}});
+    let documents = [(
+        "items/wind_charge.json",
+        item("minecraft:wind_charge", fast),
+    )];
+    let mut h = Replay::with_addons(Addons::read(vec![pack("p", &documents)]));
+    let charge = crate::server::game::items::world_stack(h.world(), "minecraft:wind_charge", 1);
+    let charge = charge.unwrap().into_slot();
+    let scale = charge.item().unwrap().components().throwable.as_ref();
+    assert!(scale.unwrap().launch_power_scale.unwrap() < 10.0);
 }
