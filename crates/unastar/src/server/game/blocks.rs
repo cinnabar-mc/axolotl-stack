@@ -1480,6 +1480,15 @@ fn handle_block_click(
         return;
     }
     if main_hand_selected
+        && crate::entity::mob::interaction::interact::use_spawn_egg_on_spawner(
+            world,
+            entity,
+            clicked_pos,
+        )
+    {
+        return;
+    }
+    if main_hand_selected
         && block_at(world, clicked).is_some_and(|block| block != *blocks::AIR)
         && crate::entity::mob::interaction::interact::use_spawn_egg_on_block(
             world,
@@ -1585,19 +1594,33 @@ fn interact_with_block(
     super::block_update::stepped::touched(world, clicked);
     let held = held_item(world, entity).filter(|stack| !stack.is_empty());
     let held_id = held.as_ref().map(|stack| stack.item_id().to_owned());
+    // What a click changes in a column where the player may not build is refused
+    // like a placement there. Doors, containers, bells, vaults and the like stay
+    // open: which BDS leaves so is not measured.
+    if changes_a_block(world, clicked) && !zones::may_change(world, entity, clicked) {
+        return None;
+    }
     super::signs::used(world, entity, clicked, held_id.as_deref())
         .or_else(|| super::flower_pots::used(world, entity, clicked, face))
         .or_else(|| super::operator_blocks::used(world, entity, clicked))
         .or_else(|| {
             caused_by(world, entity, |world| {
                 super::block_use::used(world, entity, clicked)
-                    .or_else(|| super::dragon_egg::used(world, clicked))
+                    .or_else(|| super::dragon_egg::used(world, entity, clicked))
                     .or_else(|| super::utility::used(world, entity, clicked, (face, point)))
             })
         })
         .or_else(|| crate::entity::mob::interaction::leash::use_fence(world, entity, clicked))
         .or_else(|| crate::entity::player_life::sleep::used(world, entity, clicked))
         .or_else(|| takes_no_block(world, entity, clicked))
+}
+
+/// Whether the block at `pos` is one that a click fills, turns or sends away: a flower
+/// pot, the dragon egg and those of [`super::utility::changed_by_click`].
+fn changes_a_block(world: &World, pos: IVec3) -> bool {
+    super::flower_pots::is_pot(world, pos)
+        || super::dragon_egg::is_egg(world, pos)
+        || super::utility::changed_by_click(world, pos)
 }
 
 /// Blocks whose click is used up though nothing happens: no block is placed

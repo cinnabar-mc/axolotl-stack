@@ -138,7 +138,8 @@ chunk loaded when the set-up fills it.
 - The servers draw different random numbers: loot, barter, trades, where items fall and who picks them up, where mobs go. So
   one difference is a lead, not a finding. Play a list three times on BDS; what BDS's own runs differ by is noise.
 - `keep` and `unless` commands give more or less depending on what happened: subtract by the `command` lines.
-- BDS may destroy items that lie near an explosion, which our server does not do. That is a question of its own, not a glitch.
+- An explosion, fire, lava or lightning destroys items on the ground. How near is not measured on BDS (D26), so a difference there is
+  a question of its own, not a glitch.
 - More of something on BDS than went in is what we look for, whatever our server says. Shorten the list by hand while it still
   shows, keep it as a file, and give it an entry in the register of
   [decision 0114](../decisions/0114-choose-rules-and-protection-not-single-switches.md). More of something on our server is a
@@ -169,6 +170,8 @@ chunk loaded when the set-up fills it.
 | A player that dies in a boat or minecart | Its seat has its feet inside the floor. Everything it carried, and its experience, fell from there out of the world. Found from seed 12 of batch 4. A mob sits less deep and lost things only when a piston pushed it further down (seed 3) | Unknown, D22 | `a_player_that_dies_in_a_boat_drops_everything_above_the_floor` |
 | A boat on a lead that breaks | The lead was gone with it. Found from seeds 3, 4, 8, 9 and 13 of batch 4 | Unknown, D22 | `a_boat_that_breaks_leaves_its_lead` |
 | A trident that hits a mob right before a wall | It kept its way and speed for the rest of the tick, up to 4 blocks, whatever was behind the mob, and fell out of the world behind the wall. Found from seeds 4 and 9 of batch 4; 8, 12 and 13 lost a trident too and were not traced. Now the tick ends where it hit, and it falls down there | Unknown, D23 | `a_trident_that_hits_a_mob_at_a_wall_stays_before_the_wall` |
+| One ingot, picked up twice as two stacks | A mob that takes a part of a stack on the ground (a piglin its ingot) kept the id of the stack for it. Who picked up both parts had two stacks with one id, and a request for one could take the other. Found from seed 8 of batch 5, in one run of several. Now a stack from the ground gets a new id | Unknown | `a_stack_picked_up_gets_an_id_of_its_own`, `an_ingot_a_piglin_took_off_a_stack_does_not_keep_its_id` |
+| A player sent by `/tp` to a mob in a boat | It stood where the mob's feet are, up to a block inside the floor. When it died there all it carried fell out of the world. Found from seed 8 of batch 5. Now it stands no lower than the boat | Unknown, D25 | `who_is_sent_to_somebody_in_a_boat_does_not_stand_in_the_floor` |
 | A wandering trader that gets into a boat in the tick it appears | It brought its llamas from the seat, which is lower than the floor: they fell out of the world on their leads. A chicken's egg started there too | Unknown, D24 | `a_trader_in_a_boat_brings_its_llamas_above_the_floor` |
 | A piston lets a block down on a mob | It pushed the mob through the floor, and the mob fell out of the world with what it carried. Found by the long runs from seeds 100, 104, 107, 109 and 110. Now the push ends at the blocks in its way | Unknown | `a_piston_pushes_no_mob_through_the_floor` |
 | A mob beside a wall that was saved, summoned or teleported there | Its position is a 32-bit float, which can put it further into the wall than the collision tolerated, so it walked through. Found from seed 102 | Unlikely | `a_mob_at_a_wall_does_not_leave_through_it` |

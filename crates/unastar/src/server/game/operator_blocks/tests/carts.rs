@@ -1,8 +1,9 @@
 //! Minecarts with a command block: who writes their command, when it runs, and
 //! that it stays with the cart.
 
+use jolyne::valentine::actor_data_i_ds as ids;
 use jolyne::valentine::types::{
-    ActorRuntimeId, CommandBlockUpdatePacketPayloadEntityCommandTarget,
+    ActorRuntimeId, CommandBlockUpdatePacketPayloadEntityCommandTarget, DataItemEntryPayload,
 };
 
 use super::hostile::{answer, outsiders};
@@ -81,6 +82,24 @@ fn a_carts_command_runs_on_a_rail_that_is_on() {
     let runs = bench.score("cart");
     bench.tick(20);
     assert_eq!(bench.score("cart"), runs, "off again");
+
+    // The editor that opens reads what the cart holds now: it is told first.
+    bench.0.drain();
+    let player = bench.0.player;
+    assert!(used(bench.world(), player, cart));
+    let sent = bench.0.drain();
+    let told = sent.iter().position(|packet| {
+        matches!(packet, McpePacketData::SetActorDataPacket(data)
+        if data.actor_data.data.iter().any(|row| {
+            row.id == ids::LAST_COMMAND_OUTPUT
+                && matches!(&row.payload, DataItemEntryPayload::DataItemStringPayload(text)
+                    if !text.value.is_empty())
+        }))
+    });
+    let opened = sent
+        .iter()
+        .position(|packet| matches!(packet, McpePacketData::ContainerOpenPacket(_)));
+    assert!(told.expect("its data") < opened.expect("the editor"));
 }
 
 /// Only an operator in creative, near the cart, opens its editor or writes its
@@ -109,7 +128,7 @@ fn outsiders_write_no_carts_command() {
     assert_eq!(answer(&mut bench, &bad), Err(Refusal::BadValue));
     let long = write(&mut bench, cart, &"x".repeat(40_000));
     assert_eq!(answer(&mut bench, &long), Err(Refusal::BadValue));
-    bench.done("summon command_block_minecart 9 -60 0");
+    bench.done("summon command_block_minecart 15 -60 0");
     let far = carts(&mut bench)
         .into_iter()
         .find(|other| *other != cart)

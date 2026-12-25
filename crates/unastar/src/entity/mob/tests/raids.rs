@@ -646,7 +646,7 @@ fn the_horn_sounds_again_and_a_raid_without_players_waits() {
             .iter()
             .filter(|packet| {
                 matches!(packet, McpePacketData::LevelSoundEventPacket(sound)
-                    if sound.sound_event.to_string() == "raid.horn")
+                    if sound.sound_event == "raid.horn")
             })
             .count()
     };

@@ -19,6 +19,7 @@ use tracing::warn;
 use unastar_noise::features::eval;
 use unastar_noise::structures::kinds::scattered::SWAMP_HUT_CAT;
 
+use crate::entity::mob::persistence::mark_exchanged;
 use crate::entity::mob::state::Persistent;
 use crate::entity::mob::{ActorReference, MobSpawnError, SpawnCause, spawn_mob_as};
 use crate::world::ecs::ChunkStateFlags;
@@ -104,8 +105,16 @@ pub fn move_in(world: &mut World) {
     }
 }
 
+/// Somebody moved into the chunk as it was generated. A save writes it before the
+/// chunks they may have walked to (`server::autosave`): a crash after those alone
+/// were written would bring them a second time.
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
+#[component(storage = "SparseSet")]
+pub struct FirstHome;
+
 /// Spawn `inhabitants` in the freshly generated `chunk`, which from then on is
-/// saved: generated again it would bring them again.
+/// saved: generated again it would bring them again. Whatever chunk they are in is
+/// saved in the last part of a pass, their first home before it.
 pub fn settle(world: &mut World, chunk: Entity, inhabitants: Vec<Inhabitant>) {
     let mut any = false;
     for inhabitant in inhabitants {
@@ -117,6 +126,7 @@ pub fn settle(world: &mut World, chunk: Entity, inhabitants: Vec<Inhabitant>) {
         match spawn_mob_as(world, &reference, feet, yaw, SpawnCause::Spawned) {
             Ok(mob) => {
                 world.entity_mut(mob).insert(Persistent);
+                mark_exchanged(world, mob);
                 any = true;
             }
             // An item frame, an armor stand, a minecart: no mob here.
@@ -129,7 +139,8 @@ pub fn settle(world: &mut World, chunk: Entity, inhabitants: Vec<Inhabitant>) {
         }
     }
     if any && let Some(mut flags) = world.get_mut::<ChunkStateFlags>(chunk) {
-        flags.mark_changed_by_itself();
+        flags.mark_dirty();
+        world.entity_mut(chunk).insert(FirstHome);
     }
 }
 

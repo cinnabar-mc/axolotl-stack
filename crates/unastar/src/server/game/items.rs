@@ -141,7 +141,10 @@ pub fn pickup_items(
                 continue;
             }
             let before = inventory.0.slots().to_vec();
-            let (added, leftover) = inventory.0.add_item(stack.0.clone());
+            // An id names one stack of one player: on the ground it says nothing,
+            // and a part of the stack may be about with the same one.
+            let found = stack.0.clone().with_net_id(0);
+            let (added, leftover) = inventory.0.add_item(found);
             let remaining = if *mode == GameMode::Creative {
                 ItemStack::empty()
             } else {
@@ -359,6 +362,22 @@ mod tests {
         h.world.get_mut::<PickupDelay>(item).unwrap().0 = 0;
         h.schedule.run(&mut h.world);
         assert!(h.world.get_entity(item).is_ok());
+    }
+
+    #[test]
+    fn a_stack_picked_up_gets_an_id_of_its_own() {
+        let mut h = harness(GameMode::Survival);
+        let held = world_stack(&h.world, "minecraft:dirt", 64).unwrap();
+        let mut inventory = h.world.get_mut::<MainInventory>(h.player).unwrap();
+        inventory.0.set_item(0, held.with_net_id(7)).unwrap();
+        let item = drop_at(&mut h, DVec3::new(0.5, 64.0, 0.5), "minecraft:dirt", 1);
+        h.world.get_mut::<ItemEntityStack>(item).unwrap().0.net_id = 7;
+        h.world.get_mut::<PickupDelay>(item).unwrap().0 = 0;
+        h.schedule.run(&mut h.world);
+        let slots = h.world.get::<MainInventory>(h.player).unwrap().0.slots();
+        assert_eq!((slots[0].count, slots[0].net_id), (64, 7));
+        assert_eq!(slots[1].count, 1);
+        assert!(slots[1].net_id != 7 && slots[1].net_id != 0);
     }
 
     #[test]

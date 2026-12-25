@@ -54,7 +54,7 @@ impl Rower {
     /// The next input, which puts the boat at the server's height.
     fn row(&mut self, h: &mut Harness, boat: Entity, drag: f64) -> PlayerAuthInputPacket {
         let ahead = Keys { ahead: 1, right: 0 };
-        let stroke = self.inputs % u64::from(STROKE) == 0;
+        let stroke = self.inputs.is_multiple_of(u64::from(STROKE));
         self.course.row(drag, ahead, stroke);
         self.inputs += 1;
         self.feet += DVec3::new(self.course.velocity[0], 0.0, self.course.velocity[1]);

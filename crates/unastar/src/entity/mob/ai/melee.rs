@@ -427,6 +427,9 @@ impl GoalContext<'_> {
         }
         if self.chase_path_toward(Self::target_ground(target)) {
             self.follow_staged(goal.speed_multiplier);
+        } else if self.search_refused() {
+            // Nobody looked: it asks again at once.
+            timer = 1;
         } else {
             timer += goal.path_fail_ticks;
         }

@@ -11,13 +11,14 @@ use std::sync::Arc;
 use tokio::task;
 
 use crate::dimension::{Dimension, DimensionRules};
-use crate::storage::keys;
 use crate::storage::leveldb::Database;
 use crate::storage::provider::{
     ChunkColumn, StorageError, StorageResult, StoredActor, WorldProvider,
 };
+use crate::storage::{bds_structures, keys};
 use crate::world::block_entity::BlockEntity;
 use crate::world::chunk::DATA3D_HEIGHTMAP_LEN;
+use crate::world::known_structures::Known;
 use crate::world::{Chunk, ChunkPos, known_structures};
 
 /// LevelDB-based world provider.
@@ -69,6 +70,40 @@ fn height_of(dim: i32) -> Range<i32> {
     Dimension::try_from(dim).map_or(Chunk::STORAGE, |dimension| {
         DimensionRules::vanilla(dimension).build
     })
+}
+
+/// The structures the chunk at `pos` was saved with: by our record, else, for a
+/// chunk BDS made, by its own. Such a chunk never has them guessed from the seed:
+/// another generator made it. `None` for a chunk of ours from before the record.
+fn structures(
+    db: &DB,
+    options: &ReadOptions,
+    pos: ChunkPos,
+    dim: i32,
+) -> StorageResult<Option<Known>> {
+    let get = |key: Vec<u8>| db.get(&key, options).map_err(StorageError::Database);
+    let unreadable = |whose: &str| {
+        tracing::warn!(
+            chunk = ?(pos.x, pos.z),
+            whose,
+            "The record of the chunk's structures is unreadable"
+        );
+    };
+    if let Some(record) = get(keys::structures_key(pos, dim))? {
+        if let Some(known) = known_structures::decode(pos, &record) {
+            return Ok(Some(known));
+        }
+        unreadable("ours");
+    }
+    if let Some(record) = get(keys::chunk_key(pos, dim, &[keys::KEY_BDS_STRUCTURES]))? {
+        let known = bds_structures::decode(pos, &record);
+        if known.is_none() {
+            unreadable("of BDS");
+        }
+        return Ok(Some(known.unwrap_or_default().into()));
+    }
+    let by_bds = get(keys::chunk_key(pos, dim, &[keys::KEY_METADATA_HASH]))?.is_some();
+    Ok(by_bds.then(Known::default))
 }
 
 #[async_trait]
@@ -159,18 +194,8 @@ impl WorldProvider for LevelDBWorldProvider {
                         }
                     }
 
-                    if let Some(record) = db
-                        .get(&keys::structures_key(pos, dim), &read_opts)
-                        .map_err(StorageError::Database)?
-                    {
-                        match known_structures::decode(pos, &record) {
-                            Some(known) => chunk.set_known_structures(known),
-                            // The generator is asked again.
-                            None => tracing::warn!(
-                                chunk = ?(pos.x, pos.z),
-                                "The record of the chunk's structures is unreadable"
-                            ),
-                        }
+                    if let Some(known) = structures(db, &read_opts, pos, dim)? {
+                        chunk.set_known_structures(known);
                     }
 
                     let mut column = ChunkColumn::new(chunk);
@@ -465,8 +490,38 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// A stored subchunk the loader can't decode fails the column load, so the
-    /// chunk is never created with that section as air (and then saved over it).
+    /// A chunk BDS made has the structures BDS wrote, or none, never ones to be
+    /// guessed; its record stays when the chunk is saved again.
+    #[tokio::test]
+    async fn a_chunk_of_bds_has_the_structures_bds_wrote() -> StorageResult<()> {
+        let directory = tempfile::tempdir().unwrap();
+        let provider = LevelDBWorldProvider::open(directory.path())?;
+        for recorded in bds_structures::tests::recorded() {
+            let (pos, dim) = (recorded.pos(), recorded.dimension);
+            let bytes = recorded.bytes();
+            let key = keys::chunk_key(pos, dim, &[keys::KEY_BDS_STRUCTURES]);
+            put(&provider, &keys::version_key(pos, dim), &[41]);
+            put(&provider, &key, &bytes);
+            let loaded = provider.load_column(pos, dim).await?.unwrap();
+            let written = bds_structures::decode(pos, &bytes).unwrap();
+            assert!(!written.is_empty());
+            assert_eq!(loaded.chunk.known_structures(), Some(&written[..]));
+            provider.save_column(pos, dim, &loaded).await?;
+            assert_eq!(provider.db.get(&key).unwrap(), Some(bytes));
+            let again = provider.load_column(pos, dim).await?.unwrap();
+            assert_eq!(again.chunk.known_structures(), Some(&written[..]));
+        }
+        let pos = ChunkPos::new(50, 50);
+        put(&provider, &keys::version_key(pos, 0), &[41]);
+        let unknown = provider.load_column(pos, 0).await?.unwrap();
+        assert_eq!(unknown.chunk.known_structures(), None);
+        let hash = keys::chunk_key(pos, 0, &[keys::KEY_METADATA_HASH]);
+        put(&provider, &hash, &[0; 8]);
+        let by_bds = provider.load_column(pos, 0).await?.unwrap();
+        assert_eq!(by_bds.chunk.known_structures(), Some(&[][..]));
+        Ok(())
+    }
+
     /// The structures of a chunk are kept under a key of ours. An unreadable
     /// record is as none, and saving a chunk that knows none leaves it alone.
     #[tokio::test]
@@ -493,6 +548,8 @@ mod tests {
         Ok(())
     }
 
+    /// A stored subchunk the loader can't decode fails the column load, so the
+    /// chunk is never created with that section as air (and then saved over it).
     #[tokio::test]
     async fn undecodable_subchunk_fails_the_column_load() {
         let dir = std::env::temp_dir().join(format!("unastar-leveldb-{}", uuid::Uuid::new_v4()));

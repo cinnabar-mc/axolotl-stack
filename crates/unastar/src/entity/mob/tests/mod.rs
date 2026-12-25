@@ -39,7 +39,8 @@
 //! what mobs take and hold while it changes hands ([`items_kept`]), and
 //! shared behaviour checked mob by mob for every spawnable mob that uses it
 //! ([`facets`], [`spawnable_facets`], [`wild_facets`], [`shore_facets`],
-//! [`pack_facets`], [`mob_facets`], [`shared_facets`], [`row_facets`]).
+//! [`pack_facets`], [`mob_facets`], [`shared_facets`], [`row_facets`]), and cushions
+//! ([`cushions`]).
 
 mod allay;
 mod anger;
@@ -56,6 +57,7 @@ mod copper_golem;
 mod creaking;
 mod creeper;
 mod crystals;
+mod cushions;
 mod doors;
 mod dragon;
 mod drowned;
@@ -77,6 +79,7 @@ mod illagers;
 mod interaction;
 mod items_kept;
 mod leads;
+mod loose;
 mod mob_facets;
 mod nautilus;
 mod nether;

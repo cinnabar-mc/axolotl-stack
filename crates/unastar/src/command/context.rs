@@ -456,6 +456,14 @@ impl<'w> CommandContext<'w> {
         feet_position(world, entity)
     }
 
+    /// Where somebody sent to an entity stands: at its feet, but beside a rider
+    /// not lower than what it rides.
+    pub fn beside(&self, who: impl Who) -> Option<DVec3> {
+        let (world, entity) = who.find(self.world)?;
+        let feet = feet_position(world, entity)?;
+        Some(crate::entity::riding::above_floor(world, entity, feet))
+    }
+
     /// Eye position of an entity.
     pub fn eye(&self, who: impl Who) -> Option<DVec3> {
         let (world, entity) = who.find(self.world)?;

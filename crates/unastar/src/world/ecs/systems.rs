@@ -1293,9 +1293,10 @@ pub fn register_chunk_systems(schedule: &mut bevy_ecs::schedule::Schedule) {
             stage_marker("chunks: stream"),
             stream_chunks,
             stage_marker("chunks: restore actors"),
-            restore_loaded_chunk_actors, // Mobs stored with chunks loaded above
-            move_in,                     // those generated with their structures
-            send_spawn_status,           // after the first view and chunks
+            // The mobs stored with the chunks loaded above, and those generated with
+            // their structures.
+            (restore_loaded_chunk_actors, move_in).chain(),
+            send_spawn_status, // after the first view and chunks
             handle_radius_changes,
             stage_marker("chunks: unloads"),
             schedule_chunk_unloads,

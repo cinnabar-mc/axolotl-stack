@@ -40,12 +40,17 @@ pub fn tick_item_pickup_delay(mut query: Query<&mut PickupDelay, With<DroppedIte
     }
 }
 
-/// System: Tick item despawn timer.
+/// System: Tick item despawn timer. The item registry names what stays for ever
+/// (the nether star).
 pub fn tick_item_despawn(
     mut commands: Commands,
-    mut query: Query<(Entity, &mut DespawnTimer), With<DroppedItem>>,
+    mut query: Query<(Entity, &mut DespawnTimer, Option<&ItemEntityStack>), With<DroppedItem>>,
 ) {
-    for (entity, mut timer) in query.iter_mut() {
+    for (entity, mut timer, stack) in query.iter_mut() {
+        let item = stack.and_then(|stack| stack.0.item());
+        if item.is_some_and(|item| !item.data().should_despawn) {
+            continue;
+        }
         timer.tick();
         if timer.should_despawn() {
             commands.entity(entity).despawn();

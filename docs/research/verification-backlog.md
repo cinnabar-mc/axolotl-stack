@@ -291,7 +291,7 @@ has asked what a creative player gets who picks the placed block. 526 item rows 
 - **Do:** coral plants, fans and blocks with water beside, above, diagonal, in a slab, as ice; 100 blocks losing their water. An anvil, dripstone and a sulfur spike from 2 to 40 blocks onto a cow, a player bare and in iron, 200 anvils for
   wear. Fire on stone, wood, wool and netherrack, 200 each, dry and in rain; between planks at every distance; lava under planks. Rods: distances 0 to 130, blocks above, copper of every age beside.
   `/summon lightning_bolt` on a cow, a pig, a creeper, a villager, a mooshroom, an item, TNT and sand. Ice and snow in light 10 to 13; a snowy biome for an hour at `randomtickspeed 100`. Campfires: food over a put-out one, a cow and a player in one,
-  rain, a snowball. Cactus, thorns, wither rose and magma against a standing, a sneaking and a moving player and a cow, on each difficulty. Starvation on each difficulty. `/weather rain` in a thunderstorm; the weather's own changes over 20
+  rain, a snowball. Cactus, thorns, wither rose and magma against a standing, a sneaking and a moving player and a cow, on each difficulty. Starvation on each difficulty. A stone, a diamond, a netherite ingot, a nether star, a filled shulker box and bundle and an orb in lava, fire, soul fire, beside a cactus and 1 to 10 blocks from TNT: the tick each goes, what spills. An orb under 3 blocks of water, still and flowing. `/weather rain` in a thunderstorm; the weather's own changes over 20
   saved countdowns; a night slept through in rain; a stop while it fades.
   Daylight from the side at noon: a stone roof 40 x 40 and two high, open on one side, wheat at randomtickspeed 1000 at 1 to 16 blocks from the edge, then the same behind leaves and behind glass; a spider there, which attacks where it is dark, and beside a lamp at night.
   Frost Walker I and II boots on a player that walks 20 blocks over water, sneaks, jumps and rides over it, a cow and a boat in the way: which cells freeze in which tick; the ice left at noon, at midnight and under a torch until it is gone, every state with its tick. Soul Speed boots over 1,000 blocks of soul sand and of soul soil: their damage.
@@ -518,6 +518,7 @@ What `feat/blocks-rest` built after public references; every scene settles the `
 
 - **Do:** a cart, empty and with a pig, on slopes up and down, bends, unpowered golden rails, a detector rail with a comparator; two carts meeting at each speed; off the rails on ground and in air. A TNT minecart: lit by rail, fire, fall from 2 to 5 blocks, hit; its power at each speed; unloaded with its fuse lit. A hopper minecart's reach for items. What gets into a cart
   and a boat, what gets out, when (M10 of the technical list). An armor stand: clicks at eight heights with armour, a shield, a block, an empty hand; two hits 1 to 10 ticks apart; an arrow; redstone 0 to 15 for its pose; a dispenser.
+  A cushion of each colour: clicked on top of, on the side of and under a block, on a slab, a fence and water, looking eight ways (yaw, variant, sounds); sat on, by a mob too; its block taken away; hit by a fist, an arrow, an explosion, fire, lava and `/kill` (what falls); fired from a dispenser.
 - **Set up, record:** script pack, each tick. **Client:** `use` on an actor at a height: `interact` sends no click position yet.
 - **Settles:** the minecart, rail and armor stand rows of #172 and #184.
 
@@ -560,20 +561,23 @@ What `feat/blocks-rest` built after public references; every scene settles the `
 - **Settles:** the four guesses in every `*bundle/bundle` row, `ContainerRegistryCleanupPacket`, and [decision 0143](../decisions/0143-name-a-bundles-container-by-its-stack-id.md).
 - **Client:** cannot name a dynamic container yet. The unmodified game through the relay can.
 
-### B14. Repeaters and comparators under a click
+### B14. Clicks: repeaters, comparators, and what deny and border blocks stop
 
 - **Set up:** a repeater and a comparator on stone, each once in the open, once over a deny block and once inside a border; a jukebox with a disc.
-- **Do:** click each with an empty hand, with a stone and sneaking with a stone: in survival, in adventure mode, as a visitor and as an operator in creative. Click the jukebox with a stone.
+  A frame with an item, a composter, a door, a chest and a dragon egg, each once over a deny block and once above a border block; a world spawn with `spawnRadius` 5 and a wall of border blocks two blocks beside it.
+- **Do:** click each with an empty hand, with a stone and sneaking with a stone, the composter with seeds: in survival, in adventure mode, as a visitor and as an operator in creative. Click the jukebox with a stone. Kill the survival player 40 times and join with ten new ones at the walled spawn.
 - **Record:** `repeater_delay` and `output_subtract_bit`, the sounds by name, whether the stone is placed, what the client is sent when it is refused.
-- **Settles:** the comparator's click (ours is the public reference), and who may turn either where nobody may build (`block_use.rs`: ours asks for doors and switches alone).
+- **Settles:** the comparator's click (ours is the public reference), and who may turn either where nobody may build (`block_use.rs`: ours asks for doors and switches alone); which clicks a deny or border block
+  stops at all (`nature/zones.rs`), where the egg goes, and whether anybody spawns beyond a border.
 - **Client:** can do it.
 
 ### B13. Vaults
 
-- **Set up:** a vault and an ominous one on a floor, nobody within 20 blocks.
+- **Set up:** a vault and an ominous one on a floor, nobody within 20 blocks. Beside them a trial spawner with a blaze from a spawn egg, and an ominous one.
 - **Do:** walk a survival player up to each in steps of a quarter block and away again, from the side and from above; the same as spectator, in creative and dead; then use a trial key, a second one, and an
   ominous key on the wrong vault.
 - **Record:** `vault_state` tick by tick with the player's place, `BlockActorData`, sounds, what comes out.
+- **And:** beat the trial spawner alone and with a second player, watching `trial_spawner_state`, every mob with its tick and place, `BlockActorData`, what comes out and when it starts again.
 - **Settles:** from where and how fast a vault wakes and sleeps (`block_update/vault.rs`: 4 and 4.5 blocks, once a second), and what keys do.
 - **Client:** can do it.
 

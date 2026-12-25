@@ -61,12 +61,7 @@ fn every_state_hash_is_fnv1a_of_its_little_endian_state_nbt() {
             } else {
                 fnv1a_32(&nbt)
             };
-            assert_eq!(
-                hash,
-                expected,
-                "{} state {runtime_id}",
-                block.identifier
-            );
+            assert_eq!(hash, expected, "{} state {runtime_id}", block.identifier);
             checked += 1;
         }
     }

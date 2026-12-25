@@ -20,6 +20,7 @@ use bevy_ecs::prelude::*;
 use jolyne::valentine::types::{ActorRuntimeId, AttributeData};
 use jolyne::valentine::{McpePacket, UpdateAttributesPacket};
 
+use crate::ecs::resources::TickCounter;
 use crate::entity::components::{
     ActorViewers, Experience, Health, Hunger, Player, PlayerInput, PlayerSession, PlayerState,
     RuntimeEntityId,
@@ -217,9 +218,11 @@ pub struct SentAttributes {
     /// The movement attribute: sprinting or not, and the level of soul speed in it.
     movement: Option<bool>,
     soul: u8,
-    /// Whether it swam, and whether the swim ended since the last look.
+    /// The input whose walk over soul ground was last looked at.
+    walked: i64,
+    /// Whether it swam, and the server tick in which it last stopped.
     swam: bool,
-    swim_ended: bool,
+    swim_ended: Option<u64>,
 }
 
 impl SentAttributes {
@@ -248,12 +251,16 @@ impl SentAttributes {
         self.health = None;
     }
 
-    /// Looks at whether the player swims, once a tick after [`Self::diff`]. A
-    /// sprint that ends the tick after its swim has its movement twice in BDS
-    /// 1.26.51's update (`swim` and `swim_exhaustion` of the movement capture).
-    fn swims(&mut self, swimming: bool) {
-        self.swim_ended = self.swam && !swimming;
+    /// Notes whether the player swims in the server tick `now`; the attributes are
+    /// looked at twice in a tick. Returns whether a swim ended in the tick before:
+    /// a sprint that ends now has its movement twice in BDS 1.26.51's update
+    /// (`swim` and `swim_exhaustion` of the movement capture).
+    fn swims(&mut self, swimming: bool, now: u64) -> bool {
+        if self.swam && !swimming {
+            self.swim_ended = Some(now);
+        }
         self.swam = swimming;
+        self.swim_ended.is_some_and(|ended| ended + 1 == now)
     }
 
     /// The attributes that differ from what was sent, in BDS's order
@@ -280,8 +287,7 @@ impl SentAttributes {
                 &movement_modifiers(&self.modifiers, self.soul, self.movement == Some(true)),
                 &movement_modifiers(effects, soul, sprinting),
             ) + 2 * usize::from(renewed);
-            let after_swim = self.swim_ended && self.movement == Some(true) && !sprinting;
-            for _ in 0..entries.max(1) + usize::from(after_swim) {
+            for _ in 0..entries.max(1) {
                 out.push(movement(effects, soul, sprinting));
             }
             self.movement = Some(sprinting);
@@ -337,6 +343,7 @@ pub fn sync_player_attributes(
         &mut SentAttributes,
     )>,
     others: Query<&PlayerSession, With<Player>>,
+    ticks: Res<TickCounter>,
 ) {
     let none = EffectModifiers::default();
     for (
@@ -355,10 +362,14 @@ pub fn sync_player_attributes(
         let effects = effects.unwrap_or(&none);
         let chilled = cold.map(|cold| effects.clone().with_cold(Some(*cold)));
         let sprinting = state.is_some_and(|state| state.sprinting);
+        // Once for each input, not again in a tick without one.
+        let walks = std::mem::replace(&mut sent.walked, input.tick) != input.tick;
         let soul = motion.map_or((0, false), |motion| {
-            (motion.body.soul, motion.body.soul_renewed)
+            (motion.body.soul, walks && motion.body.soul_renewed)
         });
-        let changed = sent.diff(
+        let stopped = sent.movement == Some(true) && !sprinting;
+        let after_swim = sent.swims(state.is_some_and(|state| state.swimming), ticks.current);
+        let mut changed = sent.diff(
             health,
             hunger,
             absorb.map_or(0.0, |a| a.0),
@@ -366,9 +377,12 @@ pub fn sync_player_attributes(
             soul,
             sprinting,
         );
-        sent.swims(state.is_some_and(|state| state.swimming));
         if changed.is_empty() {
             continue;
+        }
+        if stopped && after_swim {
+            // The movement comes first.
+            changed.insert(0, changed[0].clone());
         }
         let packet = McpePacket::from(UpdateAttributesPacket {
             target_runtime_id: ActorRuntimeId {

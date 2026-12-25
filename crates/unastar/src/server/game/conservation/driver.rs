@@ -7,10 +7,10 @@
 //! list of a seed to a file, or plays one from a file.
 //!
 //! What the rules let come and go: food that is eaten, fuel that burns, gold a
-//! piglin is paid with (and the potion it may pay back), a blown-up block, a
-//! sword ground into another, lapis for an enchantment, what a villager's trade
-//! takes and gives, a block that needs a better tool than a hand, an arrow that
-//! hits somebody, the leads a wandering trader brings. What the
+//! piglin is paid with (and the potion it may pay back), a blown-up block, what
+//! ends on the ground, a sword ground into another, lapis for an enchantment, what
+//! a villager's trade takes and gives, a block that needs a better tool than a hand, an arrow that
+//! hits somebody, the leads and the drink a wandering trader has. What the
 //! console's commands change is not counted, nor is loot, and the despawn timer
 //! is held back.
 
@@ -40,6 +40,7 @@ use crate::command::{CommandSource, Operator, execute};
 use crate::ecs::events::{EventBuffer, ServerEvent};
 use crate::ecs::resources::TickCounter;
 use crate::entity::components::{DespawnTimer, MainInventory, Position, RuntimeId};
+use crate::entity::loose_harm::Destroyed;
 use crate::entity::mob::interaction::naming::CustomName;
 use crate::entity::mob::leash::held_by;
 use crate::entity::player_life::Dead;
@@ -116,6 +117,11 @@ fn allowed(facts: &Facts, before: &Snapshot, after: &Snapshot) -> (Amounts, Amou
     *gain.entry("arrow").or_default() += 12 * before.owed;
     let brought = after.traders_leads - before.traders_leads;
     *gain.entry("lead").or_default() += brought.max(0);
+    // A trader that dies as it drinks may drop the drink.
+    let ended = (before.drinks - after.drinks).max(0);
+    for kind in ["bottle", "bucket"] {
+        *gain.entry(kind).or_default() += ended;
+    }
     (loss, gain)
 }
 
@@ -143,7 +149,13 @@ fn play(list: List, finish: impl FnOnce(&mut Room, &Play) + Send + 'static) {
                 play.step(room, &list, step);
             }
             hold_back_despawning(room);
+            room.world().insert_resource(Destroyed::default());
             room.tick();
+            for stack in room.world().resource_mut::<Destroyed>().0.drain(..) {
+                if let Some((kind, units)) = worth(stack.item_id()) {
+                    *play.facts.lost.entry(kind).or_default() += units * i64::from(stack.count);
+                }
+            }
             for seat in std::mem::take(&mut play.leaving) {
                 room.leave(seat);
             }
@@ -553,6 +565,16 @@ fn a_boat_that_breaks_leaves_its_lead() {
 #[test]
 fn a_trident_that_hits_a_mob_at_a_wall_stays_before_the_wall() {
     play_find(include_str!("finds/mob_before_a_wall.steps"));
+}
+
+#[test]
+fn who_is_sent_to_somebody_in_a_boat_does_not_stand_in_the_floor() {
+    play_find(include_str!("finds/death_beside_a_rider.steps"));
+}
+
+#[test]
+fn an_ingot_a_piglin_took_off_a_stack_does_not_keep_its_id() {
+    play_find(include_str!("finds/a_piglins_ingot.steps"));
 }
 
 #[test]

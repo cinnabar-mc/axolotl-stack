@@ -15,6 +15,12 @@ pub const KEY_FINALISATION: u8 = b'6'; // 0x36
 pub const KEY_ENTITY_IDS: &[u8] = b"digp";
 pub const KEY_ENTITY_DATA: &[u8] = b"actorprefix";
 
+/// The structures of a chunk as BDS saves them (`super::bds_structures`).
+pub const KEY_BDS_STRUCTURES: u8 = b'w'; // 0x77
+/// The hash of a chunk's metadata, which every chunk saved by BDS has and none of
+/// ours.
+pub const KEY_METADATA_HASH: u8 = b'?'; // 0x3f
+
 /// Ours, which BDS ignores: the structures that reach into a chunk
 /// (`world::known_structures`).
 pub const KEY_STRUCTURES: &[u8] = b"unastar_structures";

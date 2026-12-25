@@ -75,6 +75,7 @@ CanPickUpLoot
 CannotBeAttacked
 CaravanHead
 CaravanTail
+CartCommand
 Caught
 CelebrateGoal
 CelebrateHuntConfig
@@ -96,6 +97,7 @@ Claims
 CombatRegenerationConfig
 Courted
 CroakGoal
+Cushion
 CustomHitTest
 CustomName
 Customer
@@ -161,7 +163,9 @@ FallingBlock
 FertilizeFarmGoal
 FindCoverGoal
 FindMountGoal
+FindTreasureGoal
 FireAtTargetGoal
+FirstHome
 FishingHook
 FleeSunGoal
 FloatGoal
@@ -265,6 +269,7 @@ LookAtTradingPlayerGoal
 LookedAtBy
 LookedAtConfig
 LookedAtRest
+LooseWear
 LootConfig
 LostLeashableTo
 MakeLoveGoal
@@ -325,6 +330,7 @@ OutOfControl
 OwesTrade
 OwnerHurtByTargetGoal
 OwnerHurtTargetGoal
+OwnerKind
 Painting
 PanicGoal
 Pearl
