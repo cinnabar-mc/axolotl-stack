@@ -323,8 +323,8 @@ One row per vanilla block: it can exist in the world, be placed and broken with 
 - `minecraft:black_shulker_box`, `minecraft:blue_shulker_box`, `minecraft:brown_shulker_box`, `minecraft:cyan_shulker_box`, `minecraft:gray_shulker_box`, `minecraft:green_shulker_box`, `minecraft:light_blue_shulker_box`, `minecraft:light_gray_shulker_box`, `minecraft:lime_shulker_box`, `minecraft:magenta_shulker_box`, `minecraft:orange_shulker_box`, `minecraft:pink_shulker_box` and 5 more: not a container (no inventory, lid or kept contents in the dropped item)
 - `minecraft:acacia_shelf`, `minecraft:bamboo_shelf`, `minecraft:birch_shelf`, `minecraft:cherry_shelf`, `minecraft:crimson_shelf`, `minecraft:dark_oak_shelf`, `minecraft:jungle_shelf`, `minecraft:mangrove_shelf`, `minecraft:oak_shelf`, `minecraft:pale_oak_shelf`, `minecraft:poplar_shelf`, `minecraft:spruce_shelf` and 1 more: no shelf storage or hotbar swap; no redstone
 - `minecraft:anvil`, `minecraft:chipped_anvil`, `minecraft:damaged_anvil`: landing does not damage entities or the anvil
-- `minecraft:bee_nest`, `minecraft:beehive`: no bees: none live in it, make honey, get angry at a harvest or keep the block when it is broken; dispensers do not harvest it
-- `minecraft:campfire`, `minecraft:soul_campfire`: does not crackle (BDS played block.campfire.crackle 16 times in about 610 lit ticks); mobs standing in it are not hurt; water, rain and projectiles do not put it out or light it
+- `minecraft:bee_nest`, `minecraft:beehive`: no bees: none live in it, make honey, get angry at a harvest or keep the block when it is broken; dispensers do not harvest it; like every block use here it asks for reach and game mode only, not for a clear line or the visitor permission (player.abilities_permissions)
+- `minecraft:campfire`, `minecraft:soul_campfire`: does not crackle (BDS played block.campfire.crackle 16 times in about 610 lit ticks); mobs standing in it are not hurt; water, rain and projectiles do not put it out or light it; /setblock over a filled one loses what it holds (BDS drops nothing from a chest replaced so; not measured for this block); like every block use here it asks for reach and game mode only, not for a clear line or the visitor permission (player.abilities_permissions)
 - 22 more partial rows with other gaps (see [blocks.toml](blocks.toml))
 
 **liquids**
@@ -407,6 +407,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a water bottle adds two levels with event 3506: `minecraft:cauldron`
 - actor id GlowItemFrame: `minecraft:glow_frame`
 - actor keys Item, ItemRotation (degrees) and ItemDropChance 1: `minecraft:frame`, `minecraft:glow_frame`
+- an item with more than 64 KB of user data, or NBT nested over 32 deep, is refused (a campfire: 16 KB); changed actors leave a chunk at 8 KB a tick: `minecraft:campfire`, `minecraft:frame`, `minecraft:glow_frame`, `minecraft:lectern`, `minecraft:soul_campfire`
 - another liquid poured in empties the cauldron with event 3501: `minecraft:cauldron`
 - apples rise with Fortune (1 in 200, 180, 160 and 120 breaks): a flat 1 in 200 fits the drop sweep as well: `minecraft:dark_oak_leaves`, `minecraft:oak_leaves`
 - cooking stands still over a put-out campfire: `minecraft:campfire`, `minecraft:soul_campfire`
@@ -417,6 +418,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - no ContainerOpen is sent: the client opens the reading screen from the block actor: `minecraft:lectern`
 - no silverfish comes out when a creative player, an explosion or a command's destroy mode breaks an infested block: `minecraft:infested_chiseled_stone_bricks`, `minecraft:infested_cobblestone`, `minecraft:infested_cracked_stone_bricks`, `minecraft:infested_deepslate`, `minecraft:infested_mossy_stone_bricks`, `minecraft:infested_stone`, `minecraft:infested_stone_bricks`
 - nuggets in 1 of 7 breaks with Fortune I (45 in 400 samples): 1 in 8 fits the drop sweep as well: `minecraft:gilded_blackstone`
+- of the pages a player asks for in one tick only the last is turned: `minecraft:lectern`
 - one stick in 40 breaks with Fortune I: 1 in 45 fits the drop sweep as well: `minecraft:acacia_leaves`, `minecraft:azalea_leaves`, `minecraft:azalea_leaves_flowered`, `minecraft:birch_leaves`, `minecraft:cherry_leaves`, `minecraft:dark_oak_leaves`, `minecraft:jungle_leaves`, `minecraft:mangrove_leaves`, `minecraft:oak_leaves`, `minecraft:orange_poplar_leaves`, `minecraft:pale_oak_leaves`, `minecraft:red_poplar_leaves` and 2 more
 - only a pickaxe breaks it into bricks: axes, shovels, hoes and swords were not swept: `minecraft:decorated_pot`
 - pages can be turned from up to 8 blocks away: `minecraft:lectern`
@@ -659,6 +661,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - an item that is not a block item (doors, hoppers, cakes, ...) is named by its native name key; measured for the flower pot, the oak sign, five minecarts and the end crystal only: `GuiDataPickItemPacket`
 - at most 16384 first answers a tick; the rest waits: `SubChunkRequestPacket`
 - standing signs of every wood give their sign item, as the oak one does: `GuiDataPickItemPacket`
+- the last one of a player in a tick counts: `LecternUpdatePacket`
 - the page counts from 0; the total the client sends is ignored: `LecternUpdatePacket`
 
 ## World generation
@@ -823,7 +826,7 @@ Cross-cutting gameplay systems with no data source to enumerate them from; this 
 
 **player**
 
-- `player.abilities_permissions`: abilities follow the game mode; configured operators get operator commands, member/operator command levels answer like BDS and /op, /deop change them until restart (not saved); no visitor or custom permission levels, RequestAbility/RequestPermissions or UpdateAdventureSettings
+- `player.abilities_permissions`: abilities follow the game mode; configured operators get operator commands, member/operator command levels answer like BDS and /op, /deop change them until restart (not saved); no visitor or custom permission levels, RequestAbility/RequestPermissions or UpdateAdventureSettings; block uses (containers, doors, stations and the blocks used in place) check reach and game mode, not the visitor permission or a clear line to the block
 - `player.block_breaking`: in creative, a PredictDestroyBlock without a StartDestroyBlock in its input is refused like one on air, which BDS was not seen doing; of the block action types BDS cannot read in an input only CreativeDestroyBlock was measured; this server sends the block changes of a tick after the next inputs' corrections, BDS before them
 - `player.block_placing`: how each block is placed, connects and is supported is in its own row (blocks) and its item's block_placer row (items), which list what is missing; bone meal follows public references
 - `player.combat`: melee against mobs and mob attacks on players with hurt timer, armour and knockback; bows, crossbows and snowballs; hits wear the weapon. Player-versus-player melee matches the BDS PvP sweep (710 trials, three lockstep clients) when the hits are applied in BDS's order: reach 6.7 / 12 between positions, the claimed position within 6, the held item, the pvp rule, immune modes and dead attackers, weapon damage with Sharpness, Strength and Weakness, critical hits (no Blindness or Slow Falling), armour, Protection and Resistance before the hurt window, the excess hit's push and hurt event, the window counted from packet arrival, the sprint and Knockback second push, knockback resistance, the hit particles, last-hurt-by and sound. unastar applies every input of a tick before every attack, with the attacker's state from before its first input, and attacks in arrival order: an attack sent after its own input, different players' attacks in one tick, and the victim moving between two hits of a tick follow BDS only once packets are applied in BDS's order (decision 0045; ignored tests). The victim's velocity is the one its client reported. Shields and totems have rows of their own (items shield/shield, totem_of_undying). No thrown tridents, mace smash, strict entity-interaction facing check or crits on climbables, in water or riding (unmeasured)
@@ -852,6 +855,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a craft doLimitedCrafting refuses answers status 3 (action request not allowed); BDS's status is not measured: `crafting.recipe_book`
 - a current next to a cell without water that would not stop a body follows the water under that cell: no BDS run shows it for a player, and it is judged: `player.movement`
 - a monster needs a brightness below 8 and no block light at its feet (confirmed on the 26.30 game build, not re-checked on 1.26.51): `mobs.natural_spawning`
+- a photo name over 256 characters and a player id over 64 are refused; BDS's limits are not measured: `player.books`
 - a recipe taken with /recipe returns when the main inventory gets more of its item, not while the item is only held or moves between the slots, the cursor, the crafting grid, the armour and the off hand; the chest recipe also returns when a tenth slot fills again or any item arrives while ten are full: `crafting.recipe_book`
 - a sleeping player is hit as the 0.2-block box its viewers are sent, lying on the mattress: `world.explosions`
 - a swimmer at the surface steers towards its look, drifts or holds its height: no rule fits the BDS runs yet, so the copy follows its client between them: `player.movement`

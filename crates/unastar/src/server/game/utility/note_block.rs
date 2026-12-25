@@ -33,9 +33,10 @@ fn note(world: &World, pos: IVec3) -> u8 {
 
 pub(super) fn used(world: &mut World, click: &Click) -> Option<bool> {
     let next = (note(world, click.pos) + 1) % NOTES;
-    let mut actor = block_actors::header(ACTOR, click.pos);
-    actor.insert("note".to_owned(), block_actors::byte(next));
-    block_actors::write(world, click.pos, tag::Compound(actor));
+    let mut actor = block_actors::read(world, click.pos)
+        .unwrap_or_else(|| tag::Compound(block_actors::header(ACTOR, click.pos)));
+    actor.0.insert("note".to_owned(), block_actors::byte(next));
+    block_actors::write(world, click.pos, actor);
     play(world, click.pos);
     Some(false)
 }

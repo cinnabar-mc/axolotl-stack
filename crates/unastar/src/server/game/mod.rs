@@ -548,11 +548,7 @@ impl GameServer {
         ecs.world_mut().add_observer(containers::forget_replaced);
         ecs.world_mut()
             .add_observer(jukebox::drop_record_when_replaced);
-        ecs.world_mut().init_resource::<utility::Campfires>();
-        ecs.world_mut().init_resource::<utility::Readings>();
-        ecs.world_mut().add_observer(utility::forget_reading);
-        ecs.world_mut()
-            .add_observer(utility::watch_loaded_campfires);
+        utility::install(ecs.world_mut());
         register_chunk_systems(ecs.schedule_mut());
 
         // Domain systems in PacketApplySet (movement, inventory, chunks run parallel)

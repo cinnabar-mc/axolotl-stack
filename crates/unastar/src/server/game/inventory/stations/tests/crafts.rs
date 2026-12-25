@@ -596,10 +596,19 @@ fn a_written_book_is_copied_twice_removed_and_stays_in_the_grid() {
     assert_eq!(bench.held(28), &book(0));
     assert!(bench.held(29).is_empty() && bench.held(31).is_empty());
 
-    // A copy of a copy is the last; so is a grid with anything else in it.
-    bench.put(28, book(2));
+    // Nor is a book copied that carries more than a book can.
+    let load = zuri_nbt::NBTTag::String(zuri_nbt::tag::String("x".repeat(30_000)));
+    let mut heavy = item_tag(&book(0)).unwrap();
+    for key in ["a", "b", "c"] {
+        heavy.0.insert(key.to_owned(), load.clone());
+    }
+    bench.put(28, crate::item::enchant::with_item_tag(&book(0), heavy));
     let quill = bench.put(29, stack("minecraft:writable_book", 1));
     let last = Status::Mismatchedrecipeforinputgriditems;
+    bench.refuse(last, &[], copy(recipe, vec![(29, quill)], 1));
+
+    // A copy of a copy is the last; so is a grid with anything else in it.
+    bench.put(28, book(2));
     bench.refuse(last, &[], copy(recipe, vec![(29, quill)], 1));
     bench.put(28, book(0));
     bench.put(30, stack("minecraft:stick", 1));

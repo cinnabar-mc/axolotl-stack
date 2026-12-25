@@ -11,11 +11,16 @@
 //! readings and where the events play follow public reference (minecraft.wiki
 //! "Item Frame").
 
+use std::collections::BTreeMap;
+
 use bevy_ecs::prelude::*;
 use glam::IVec3;
 use zuri_nbt::{NBTTag, tag};
 
-use super::{Click, actor, at, exchange, level_event, stack_in, store_actor};
+use super::{
+    Click, MAX_SHOWN_BYTES, actor, at, exchange, holds_item, is_oversized, kept, level_event,
+    may_move_item, stack_in, store_actor,
+};
 use crate::block_entity::item_to_nbt;
 use crate::item::ItemStack;
 use crate::registry::block::BlockId;
@@ -63,16 +68,23 @@ pub(super) fn item(world: &World, pos: IVec3) -> Option<ItemStack> {
     stack_in(world, &block_actors::read(world, pos)?, "Item")
 }
 
+/// Clicks on frames that show an item since the last tick.
+#[derive(Resource, Debug, Default)]
+struct Turns(BTreeMap<[i32; 3], i32>);
+
 pub(super) fn used(world: &mut World, click: &Click) -> Option<bool> {
-    let mut actor = frame_actor(world, click.pos)?;
     let corner = click.pos.as_dvec3();
-    if actor.0.contains_key("Item") {
-        let next = (turn(&actor) + 1) % TURNS;
-        store_actor(world, click.pos, with_turn(actor, next));
+    if holds_item(world, click.pos) {
+        let mut turns = world.get_resource_or_init::<Turns>();
+        *turns.0.entry(click.pos.to_array()).or_default() += 1;
         level_event(world, corner, LEVEL_EVENT_ROTATE_ITEM, 0);
         return Some(false);
     }
-    let shown = click.held.clone()?.with_count(1).with_net_id(0);
+    let shown = kept(click.held.as_ref()?, MAX_SHOWN_BYTES);
+    let (Some(shown), true) = (shown, may_move_item(world, click.player)) else {
+        return Some(false);
+    };
+    let mut actor = frame_actor(world, click.pos)?;
     actor
         .0
         .insert("Item".to_owned(), NBTTag::Compound(item_to_nbt(&shown)));
@@ -83,6 +95,21 @@ pub(super) fn used(world: &mut World, click: &Click) -> Option<bool> {
     level_event(world, corner, super::LEVEL_EVENT_ADD_ITEM, 0);
     exchange(world, click.player, None);
     Some(true)
+}
+
+/// Turn the items clicked since the last tick, each once by all its clicks.
+pub(super) fn turn_items(world: &mut World) {
+    let Turns(turns) = std::mem::take(&mut *world.get_resource_or_init::<Turns>());
+    for (key, clicks) in turns {
+        let pos = IVec3::from_array(key);
+        if !holds_item(world, pos) || is_oversized(world, pos) {
+            continue;
+        }
+        if let Some(actor) = frame_actor(world, pos) {
+            let turned = (turn(&actor) + clicks) % TURNS;
+            store_actor(world, pos, with_turn(actor, turned));
+        }
+    }
 }
 
 /// Take the item out of the frame at `pos`; it drops. Whether there was one.

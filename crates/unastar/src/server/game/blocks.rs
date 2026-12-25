@@ -165,7 +165,7 @@ fn process_auth_input_block_actions(
                     });
                 }
                 let hit = IVec3::new(position.0, position.1, position.2);
-                if super::utility::punched(world, hit) {
+                if super::utility::punched(world, player_entity, hit) {
                     trace!(pos = ?position, "The hit took what the block held");
                 } else if !creative {
                     start_breaking(world, player_entity, position, face);

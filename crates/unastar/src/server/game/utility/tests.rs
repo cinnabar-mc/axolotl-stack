@@ -122,6 +122,11 @@ impl Arena {
 
     /// Start to break the block at `pos`.
     fn hit(&mut self, pos: IVec3) {
+        self.send_hit(pos);
+        self.0.tick();
+    }
+
+    fn send_hit(&mut self, pos: IVec3) {
         let player = self.0.player;
         let start = PlayerBlockActionData {
             player_action_type: EnumsPlayerActionType::Startdestroyblock,
@@ -136,7 +141,6 @@ impl Arena {
             .resource_mut::<BlockPacketQueue>()
             .0
             .push((player, BlockAction::AuthInputActions(vec![start])));
-        self.0.tick();
     }
 
     /// Break the block at `pos` as an approved break does.
@@ -190,7 +194,20 @@ impl Arena {
         names
     }
 
+    /// The chunk around [`AT`] unloads and loads again as it was saved.
+    fn reload_chunk(&mut self) {
+        let world = self.world();
+        let chunk = block_actors::chunk_entity(world, AT).unwrap();
+        let data = world.entity_mut(chunk).take::<ChunkData>().unwrap();
+        world.entity_mut(chunk).insert(data);
+    }
+
     fn turn_page(&mut self, page: u8) {
+        self.send_page(page);
+        self.0.tick();
+    }
+
+    fn send_page(&mut self, page: u8) {
         self.0.route(McpePacket::from(LecternUpdatePacket {
             newpagetoshow: page,
             total_pages: u8::MAX,
@@ -200,7 +217,6 @@ impl Arena {
                 z: AT.z,
             },
         }));
-        self.0.tick();
     }
 }
 
@@ -221,6 +237,17 @@ fn sounds(packets: &[McpePacketData], name: &str) -> Vec<i32> {
             McpePacketData::LevelSoundEventPacket(sound) if &*sound.sound_event == name => {
                 Some(sound.data)
             }
+            _ => None,
+        })
+        .collect()
+}
+
+/// The sizes of the block actors sent, in order.
+fn actor_sizes(packets: &[McpePacketData]) -> Vec<usize> {
+    packets
+        .iter()
+        .filter_map(|packet| match packet {
+            McpePacketData::BlockActorDataPacket(data) => Some(data.actor_data_tags.0.len()),
             _ => None,
         })
         .collect()
@@ -610,10 +637,8 @@ fn a_campfire_keeps_its_food_when_its_chunk_reloads_and_drops_it_when_broken() {
 
     // The chunk unloads with its actors and loads again.
     let world = arena.world();
-    world.insert_resource(Campfires::default());
-    let chunk = block_actors::chunk_entity(world, AT).unwrap();
-    let data = world.entity_mut(chunk).take::<ChunkData>().unwrap();
-    world.entity_mut(chunk).insert(data);
+    world.insert_resource(campfire::Campfires::default());
+    arena.reload_chunk();
     arena.ticks(150);
     assert!(arena.dropped().is_empty());
     arena.ticks(75);
@@ -630,12 +655,12 @@ fn a_campfire_keeps_its_food_when_its_chunk_reloads_and_drops_it_when_broken() {
 // ── Lecterns ────────────────────────────────────────────────────────────────
 
 fn written_book(world: &World, pages: usize, generation: i32) -> ItemStack {
-    let page = |index: usize| {
-        NBTTag::Compound(compound(vec![(
-            "text",
-            block_actors::string(&format!("page {index}")),
-        )]))
-    };
+    book_with(world, pages, generation, "page")
+}
+
+/// A written book with `text` on each of its pages.
+fn book_with(world: &World, pages: usize, generation: i32, text: &str) -> ItemStack {
+    let page = |_| NBTTag::Compound(compound(vec![("text", block_actors::string(text))]));
     let book = crate::server::game::world_stack(world, "minecraft:written_book", 1).unwrap();
     with_item_tag(
         &book,
@@ -727,6 +752,137 @@ fn a_page_the_book_does_not_have_or_out_of_reach_is_not_turned() {
     assert_eq!(arena.signal(AT), Some(1));
 }
 
+/// The circuit runs every other tick: a turn on either one powers what is
+/// beside the lectern.
+#[test]
+fn every_page_turn_powers_dust_whichever_tick_it_falls_on() {
+    let mut arena = Arena::with("minecraft:lectern");
+    let dust = AT - IVec3::X;
+    arena.0.set(dust, "minecraft:redstone_wire");
+    let book = written_book(arena.world(), 9, 0);
+    arena.hold_stack(book);
+    arena.click(AT, TOP);
+    arena.ticks(6);
+    // Thirteen ticks a turn, so they alternate.
+    for page in 1..=6 {
+        arena.turn_page(page);
+        let mut signals = Vec::new();
+        for _ in 0..12 {
+            arena.0.tick();
+            signals.push(arena.state(dust, "redstone_signal"));
+        }
+        assert!(signals.contains(&StateValue::Int(15)), "page {page}");
+        assert_eq!(signals.last(), Some(&StateValue::Int(0)), "page {page}");
+    }
+}
+
+#[test]
+fn a_pulse_cut_off_by_an_unload_or_a_stop_ends_later() {
+    let mut arena = Arena::with("minecraft:lectern");
+    let book = written_book(arena.world(), 5, 0);
+    arena.hold_stack(book);
+    arena.click(AT, TOP);
+    let powered = StateValue::Byte(1);
+    // Saved while powered, and loaded again.
+    arena.put(AT, "minecraft:lectern", "powered_bit", powered);
+    assert_eq!(arena.signal(AT), Some(1), "the book is still there");
+    arena.reload_chunk();
+    arena.ticks(1);
+    assert_eq!(arena.state(AT, "powered_bit"), StateValue::Byte(0));
+    // Still powered when a page is turned.
+    arena.put(AT, "minecraft:lectern", "powered_bit", powered);
+    arena.turn_page(2);
+    arena.ticks(3);
+    assert_eq!(arena.state(AT, "powered_bit"), StateValue::Byte(0));
+}
+
+/// A client may ask for as many pages as it likes: the last one of a tick
+/// counts, and viewers get the book once.
+#[test]
+fn a_flood_of_page_turns_is_one_turn_and_one_update() {
+    let mut arena = Arena::with("minecraft:lectern");
+    let book = written_book(arena.world(), 5, 0);
+    arena.hold_stack(book);
+    arena.click(AT, TOP);
+    arena.0.drain();
+    for turn in 0..1600 {
+        arena.send_page((turn % 5) as u8);
+    }
+    arena.0.tick();
+    assert_eq!(arena.signal(AT), Some(15), "the last page asked for");
+    assert_eq!(actor_sizes(&arena.0.drain()).len(), 1);
+}
+
+/// A full book turned every tick goes out no faster than its chunk may send,
+/// and the last page gets there.
+#[test]
+fn a_full_book_is_sent_within_the_chunks_budget() {
+    let mut arena = Arena::with("minecraft:lectern");
+    let book = book_with(arena.world(), 50, 0, &"x".repeat(768));
+    arena.hold_stack(book);
+    arena.click(AT, TOP);
+    arena.ticks(20);
+    let size = actor_sizes(&arena.0.drain())[0];
+    assert!((38_000..MAX_SHOWN_BYTES).contains(&size), "{size}");
+
+    let ticks = 60;
+    for turn in 0..ticks {
+        arena.turn_page((turn % 50) as u8);
+    }
+    let mut packets = arena.0.drain();
+    let sent: usize = actor_sizes(&packets).iter().sum();
+    assert!(sent >= size);
+    assert!(sent <= ticks * CHUNK_BYTES_PER_TICK + size, "{sent}");
+    arena.ticks(20);
+    packets.extend(arena.0.drain());
+    let last = packets.iter().rev().find_map(|packet| match packet {
+        McpePacketData::BlockActorDataPacket(data) => Some(actor_tag(data)),
+        _ => None,
+    });
+    let Some(NBTTag::Compound(last)) = last else {
+        panic!("the last page is still to come");
+    };
+    let page = block_actors::int((ticks as i32 - 1) % 50);
+    assert_eq!(last.0.get("page"), Some(&page));
+}
+
+/// Items a modified client or an old world made: too large, or nested too deep.
+fn hostile_items(world: &World, item: &str) -> [ItemStack; 2] {
+    let photo = block_actors::string(&"x".repeat(30_000));
+    let page = NBTTag::Compound(compound(vec![("photoname", photo)]));
+    let large = NBTTag::List(tag::List(vec![page; 50]));
+    let mut deep = block_actors::int(0);
+    for _ in 0..40 {
+        deep = NBTTag::Compound(compound(vec![("in", deep)]));
+    }
+    let stack = crate::server::game::world_stack(world, item, 1).unwrap();
+    [large, deep].map(|pages| with_item_tag(&stack, compound(vec![("pages", pages)])))
+}
+
+#[test]
+fn huge_and_deep_items_are_not_laid_framed_or_cooked() {
+    for (block, item) in [
+        ("minecraft:lectern", "minecraft:written_book"),
+        ("minecraft:frame", "minecraft:written_book"),
+        ("minecraft:campfire", "minecraft:beef"),
+    ] {
+        let mut arena = Arena(Replay::new());
+        arena.0.set(AT + IVec3::X, "minecraft:stone");
+        match block {
+            "minecraft:frame" => arena.put(AT, block, "facing_direction", StateValue::Int(4)),
+            _ => arena.0.set(AT, block),
+        }
+        for hostile in hostile_items(arena.world(), item) {
+            arena.hold_stack(hostile);
+            arena.0.drain();
+            arena.click(AT, 4);
+            assert!(arena.held().is_some(), "{block}");
+            assert!(actor_sizes(&arena.0.drain()).is_empty(), "{block}");
+            assert!(breaking(arena.world(), AT).contents.is_empty(), "{block}");
+        }
+    }
+}
+
 #[test]
 fn breaking_a_lectern_drops_its_book() {
     let mut arena = Arena::with("minecraft:lectern");
@@ -764,6 +920,44 @@ fn a_frame_shows_turns_and_gives_back_one_item() {
         let diamond = ("minecraft:diamond".to_owned(), 1);
         assert_eq!(arena.dropped_names(), [diamond], "{frame}");
     }
+}
+
+#[test]
+fn a_flood_of_clicks_on_a_frame_is_one_update_and_few_items() {
+    let mut arena = Arena(Replay::new());
+    arena.0.set(AT + IVec3::X, "minecraft:stone");
+    arena.put(
+        AT,
+        "minecraft:frame",
+        "facing_direction",
+        StateValue::Int(4),
+    );
+    arena.hold("minecraft:diamond", 64);
+    arena.click(AT, 4);
+    arena.0.drain();
+    for _ in 0..9 {
+        arena.send_click(AT, 4);
+    }
+    arena.0.tick();
+    assert_eq!(arena.signal(AT), Some(2), "nine eighths");
+    assert_eq!(actor_sizes(&arena.0.drain()).len(), 1);
+
+    // In and out again: each way moves an item, and few move in a tick.
+    let diamonds = |arena: &mut Arena| -> u8 {
+        let names = arena.dropped_names().into_iter();
+        names
+            .filter(|(name, _)| name == "minecraft:diamond")
+            .map(|(_, count)| count)
+            .sum()
+    };
+    arena.hit(AT);
+    assert_eq!(diamonds(&mut arena), 1);
+    for _ in 0..20 {
+        arena.send_click(AT, 4);
+        arena.send_hit(AT);
+    }
+    arena.0.tick();
+    assert_eq!(diamonds(&mut arena), 1 + MOVES_PER_TICK / 2);
 }
 
 #[test]
@@ -825,16 +1019,55 @@ fn a_banner_keeps_its_colour_and_patterns_through_placing_and_breaking() {
 }
 
 #[test]
-fn a_banner_with_too_many_patterns_is_placed_with_what_fits() {
+fn a_banner_on_a_wall_keeps_its_patterns_and_falls_with_the_wall() {
+    let mut arena = Arena(Replay::new());
+    arena.0.set(AT, "minecraft:stone");
+    let woven = banner(arena.world(), 3, 2);
+    arena.hold_stack(woven.clone());
+    arena.click(AT, 4);
+    let at_wall = AT - IVec3::X;
+    let (block, _) = at(arena.world(), at_wall).unwrap();
+    assert_eq!(block.block_id(), BlockId::WALL_BANNER);
+    assert_eq!(arena.state(at_wall, "facing_direction"), StateValue::Int(4));
+    arena.0.set(AT, "minecraft:air");
+    let (dropped, _) = arena.dropped().remove(0);
+    assert_eq!((dropped.item_id(), dropped.damage), ("minecraft:banner", 3));
+    assert_eq!(item_tag(&dropped), item_tag(&woven));
+}
+
+#[test]
+fn a_banner_is_placed_with_what_a_banner_can_have() {
     let mut arena = Arena(Replay::new());
     let crowded = banner(arena.world(), 0, 500);
-    arena.hold_stack(crowded);
+    // Before the good patterns, one with a load of its own and one with a name
+    // no pattern has.
+    let long = block_actors::string(&"x".repeat(30_000));
+    let loaded = compound(vec![
+        ("Color", block_actors::int(1)),
+        ("Pattern", block_actors::string("bs")),
+        ("Load", long.clone()),
+    ]);
+    let named = compound(vec![("Color", block_actors::int(1)), ("Pattern", long)]);
+    let mut design = item_tag(&crowded).unwrap();
+    let Some(NBTTag::List(patterns)) = design.0.get_mut("Patterns") else {
+        panic!("{design:?}");
+    };
+    patterns.0.insert(0, NBTTag::Compound(named));
+    patterns.0.insert(0, NBTTag::Compound(loaded));
+    arena.hold_stack(with_item_tag(&crowded, design));
     arena.click(AT - IVec3::Y, TOP);
+
     let actor = block_actors::read(arena.world(), AT).unwrap();
     let Some(NBTTag::List(patterns)) = actor.0.get("Patterns") else {
         panic!("{actor:?}");
     };
     assert_eq!(patterns.0.len(), 6);
+    let first = compound(vec![
+        ("Color", block_actors::int(1)),
+        ("Pattern", block_actors::string("bs")),
+    ]);
+    assert_eq!(patterns.0[0], NBTTag::Compound(first));
+    assert!(stored(arena.world(), AT).unwrap().network_nbt().0.len() < 1_000);
 }
 
 // ── Note blocks and bells ───────────────────────────────────────────────────
@@ -861,6 +1094,20 @@ fn a_note_block_has_25_notes_and_plays_when_powered_but_not_under_a_block() {
     arena.0.set(power, "minecraft:redstone_block");
     arena.ticks(6);
     assert_eq!(sounds(&arena.0.drain(), "note"), [0i32; 0]);
+}
+
+#[test]
+fn tuning_a_note_block_keeps_what_else_its_actor_holds() {
+    let mut arena = Arena::with("minecraft:noteblock");
+    let mut actor = block_actors::header("Music", AT);
+    actor.insert("note".to_owned(), block_actors::byte(7));
+    actor.insert("CustomName".to_owned(), block_actors::string("Kick"));
+    block_actors::write(arena.world(), AT, tag::Compound(actor)).unwrap();
+    arena.click(AT, EAST);
+    let actor = block_actors::read(arena.world(), AT).unwrap();
+    assert_eq!(actor.0.get("note"), Some(&block_actors::byte(8)));
+    let name = block_actors::string("Kick");
+    assert_eq!(actor.0.get("CustomName"), Some(&name));
 }
 
 #[test]

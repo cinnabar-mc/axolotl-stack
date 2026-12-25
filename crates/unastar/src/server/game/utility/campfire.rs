@@ -21,15 +21,17 @@ use glam::IVec3;
 use unastar_data::recipes::SmeltingStation;
 use zuri_nbt::NBTTag;
 
-use super::{Click, Kind, actor, actor_packet, at, bit, exchange, level_event, stack_in};
+use super::{
+    Click, Kind, MAX_SHOWN_BYTES, actor, at, bit, exchange, kept, level_event, may_move_item,
+    stack_in,
+};
 use crate::block_entity::item_to_nbt;
 use crate::item::ItemStack;
 use crate::registry::block::{BlockEntry, BlockId};
 use crate::server::game::block_actors;
-use crate::server::game::types::{BlockRegistryResource, RecipeRegistryResource};
-use crate::world::ecs::{ChunkData, world_to_local_coords};
+use crate::server::game::types::RecipeRegistryResource;
 
-const TEMPLATE: &str = "minecraft:campfire";
+pub(super) const TEMPLATE: &str = "minecraft:campfire";
 /// Items a campfire holds.
 const PLACES: usize = 4;
 /// Ticks an item cooks.
@@ -42,12 +44,10 @@ type Food = [Option<(ItemStack, i32)>; PLACES];
 
 /// The campfires with food on them.
 #[derive(Resource, Debug, Default)]
-pub(crate) struct Campfires {
+pub(super) struct Campfires {
     cooking: BTreeMap<[i32; 3], Food>,
     /// Those that got food since the last tick: their actor data is due.
     fed: BTreeSet<[i32; 3]>,
-    /// Campfires of newly loaded chunks, their food not read yet.
-    loaded: Vec<[i32; 3]>,
 }
 
 fn keys(place: usize) -> (String, String) {
@@ -132,7 +132,11 @@ pub(super) fn used(world: &mut World, click: &Click) -> Option<bool> {
     let actor = actor(world, click.pos, TEMPLATE)?;
     let free = (0..PLACES)
         .find(|place| food[*place].is_none() && !actor.0.contains_key(&keys(*place).0))?;
-    food[free] = Some((held.clone().with_count(1).with_net_id(0), 0));
+    let raw = kept(held, MAX_SHOWN_BYTES / PLACES);
+    let (Some(raw), true) = (raw, may_move_item(world, click.player)) else {
+        return Some(false);
+    };
+    food[free] = Some((raw, 0));
     store(world, click.pos, &food, false);
     let mut fires = world.get_resource_or_init::<Campfires>();
     fires.cooking.insert(key, food);
@@ -144,17 +148,8 @@ pub(super) fn used(world: &mut World, click: &Click) -> Option<bool> {
 
 /// One tick of cooking.
 pub(super) fn tick(world: &mut World) {
-    let Campfires {
-        mut cooking,
-        fed,
-        loaded,
-    } = std::mem::take(&mut *world.get_resource_or_init::<Campfires>());
-    for key in loaded {
-        let food = stored(world, IVec3::from_array(key));
-        if food.iter().any(Option::is_some) {
-            cooking.entry(key).or_insert(food);
-        }
-    }
+    let Campfires { mut cooking, fed } =
+        std::mem::take(&mut *world.get_resource_or_init::<Campfires>());
     cooking.retain(|key, food| {
         let pos = IVec3::from_array(*key);
         let Some((block, state)) =
@@ -199,35 +194,11 @@ pub(super) fn take_all(world: &mut World, pos: IVec3) -> Vec<ItemStack> {
         .collect()
 }
 
-/// The actor data BDS sends the viewers of a campfire lit or put out: with
-/// what lies on it (`tools/bds-sweep/scripts/containers-flint.txt`,
-/// `tool-use.txt`).
-pub(crate) fn announce(world: &World, pos: IVec3) {
-    if let Some(packet) = actor_packet(world, pos, TEMPLATE) {
-        block_actors::broadcast(world, pos, &packet, None);
-    }
-}
-
-/// Observer: note the campfires of a chunk that loads; the next [`tick`]
-/// reads their food.
-pub(crate) fn watch_loaded(
-    add: On<Add, ChunkData>,
-    chunks: Query<&ChunkData>,
-    blocks: Option<Res<BlockRegistryResource>>,
-    mut fires: ResMut<Campfires>,
-) {
-    let (Ok(chunk), Some(blocks)) = (chunks.get(add.entity), blocks) else {
-        return;
-    };
-    for actor in chunk.inner.block_entities() {
-        let [x, y, z] = actor.position();
-        let (local_x, local_y, local_z) = world_to_local_coords(x, y, z);
-        let is_campfire = blocks
-            .0
-            .get_by_runtime_id(chunk.inner.get_block(local_x, local_y, local_z))
-            .is_some_and(|block| Kind::of(block) == Some(Kind::Campfire));
-        if is_campfire {
-            fires.loaded.push([x, y, z]);
-        }
+/// The campfire at `pos` came with its chunk: cook what lies on it.
+pub(super) fn loaded(world: &mut World, pos: IVec3) {
+    let food = stored(world, pos);
+    if food.iter().any(Option::is_some) {
+        let mut fires = world.get_resource_or_init::<Campfires>();
+        fires.cooking.entry(pos.to_array()).or_insert(food);
     }
 }

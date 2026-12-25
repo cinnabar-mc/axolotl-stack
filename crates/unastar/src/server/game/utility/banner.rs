@@ -10,6 +10,28 @@ use crate::item::ItemStack;
 use crate::item::enchant::{item_tag, try_with_item_tag};
 use crate::server::game::block_actors;
 
+/// The longest pattern id kept, in bytes; the known ones have three.
+const MAX_PATTERN_ID: usize = 32;
+
+/// `pattern` with its colour and id alone; `None` when it is no pattern.
+fn pattern(pattern: &NBTTag) -> Option<NBTTag> {
+    let NBTTag::Compound(pattern) = pattern else {
+        return None;
+    };
+    let (Some(colour @ NBTTag::Int(_)), Some(NBTTag::String(id))) =
+        (pattern.0.get("Color"), pattern.0.get("Pattern"))
+    else {
+        return None;
+    };
+    (id.0.len() <= MAX_PATTERN_ID).then(|| {
+        let entries = [
+            ("Color".to_owned(), colour.clone()),
+            ("Pattern".to_owned(), block_actors::string(&id.0)),
+        ];
+        NBTTag::Compound(tag::Compound(entries.into_iter().collect()))
+    })
+}
+
 /// The patterns in `compound`, a banner's item tag or actor: at most as many
 /// as a banner carries, anything that is no pattern left out.
 fn patterns(compound: &tag::Compound) -> Vec<NBTTag> {
@@ -19,13 +41,8 @@ fn patterns(compound: &tag::Compound) -> Vec<NBTTag> {
     patterns
         .0
         .iter()
-        .filter(|pattern| {
-            matches!(pattern, NBTTag::Compound(pattern)
-                if matches!(pattern.0.get("Color"), Some(NBTTag::Int(_)))
-                    && matches!(pattern.0.get("Pattern"), Some(NBTTag::String(_))))
-        })
+        .filter_map(pattern)
         .take(unastar_data::utility_blocks::max_banner_patterns())
-        .cloned()
         .collect()
 }
 

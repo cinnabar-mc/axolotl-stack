@@ -11,6 +11,7 @@ use zuri_nbt::{NBTTag, tag};
 
 use crate::item::ItemStack;
 use crate::item::enchant::{item_tag, try_with_item_tag};
+use crate::item::user_data::{MAX_SHOWN_BYTES, fits};
 use crate::registry::ItemRegistry;
 use crate::registry::item::ItemType;
 
@@ -78,6 +79,13 @@ impl Copying {
             }
         }
         let original = original?;
+        // A copy multiplies whatever the original carries.
+        if !original
+            .nbt()
+            .is_none_or(|data| fits(data, MAX_SHOWN_BYTES))
+        {
+            return None;
+        }
         let blanks = match self {
             Self::Book { .. } => used.len(),
             // One blank banner of the same colour.
