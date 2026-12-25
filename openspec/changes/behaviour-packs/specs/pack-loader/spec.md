@@ -105,7 +105,7 @@ A pack SHALL NOT add entities to the `minecraft` namespace or take the place of 
 - **THEN** it still holds cows, and the egg is not used up by it
 
 ### Requirement: Cameras of a pack
-Camera presets, aim assist categories and presets, and camera splines of packs SHALL be laid over the vanilla ones and sent in the join. Without packs these packets MUST equal those of BDS 1.26.51. A document out of bounds MUST be named in the log and left out. A client that reports its camera MUST get only the settings of a preset the server has, and nothing when they did not change.
+Camera presets, aim assist categories and presets, and camera splines of packs SHALL be laid over the vanilla ones and sent in the join. Without packs these packets MUST equal those of BDS 1.26.51. A document out of bounds, in another folder, or beyond 128 KiB in one of the packets MUST be named in the log and left out. A client that reports its camera MUST get only the settings of a preset the server has, and nothing when they did not change.
 
 #### Scenario: A camera with aim assist
 - **WHEN** a client reports a preset whose `aim_assist` is of a pack
@@ -116,14 +116,14 @@ Camera presets, aim assist categories and presets, and camera splines of packs S
 - **THEN** it is sent nothing
 
 ### Requirement: Entities of a pack spawn by its rules
-The natural spawn rules of a pack SHALL count for its new entities as for vanilla ones, with the native check of the vanilla class if one is named, and each MUST count toward the cap of its rule's category. A condition of a pack that can never spawn anything MUST be named in the log.
+The natural spawn rules of a pack SHALL count for its new entities as for vanilla ones, with the native check of the vanilla class if one is named, and each MUST count toward the cap of its rule's category. A condition of a pack that can never spawn anything MUST be named in the log and take no draw from the others.
 
 #### Scenario: A herd by day
 - **WHEN** `ours:cow` has a rule for grass in light 7 to 15
 - **THEN** it spawns there in herds by day and not at night
 
 ### Requirement: Items of a pack act by their components
-An item of a pack SHALL place the block of its `block_placer` on the blocks `use_on` names, and throw the entity of its `projectile` if it is `throwable`. The item MUST be kept when nothing is placed or thrown. The speed of a projectile MUST be bounded.
+An item of a pack SHALL place the block of its `block_placer` on the blocks `use_on` names, and throw the entity of its `projectile` if it is `throwable`. The item MUST be kept when nothing is placed or thrown. No projectile MUST fly more than 32 blocks in a tick.
 
 #### Scenario: A cow is no projectile
 - **WHEN** a player throws an item whose `projectile_entity` is `minecraft:cow`

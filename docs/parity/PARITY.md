@@ -1823,6 +1823,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - the server list shows the new maximum at once: `setmaxplayers`
 - useNewChunksOnly takes a chunk that is neither loaded nor saved: `locate`
 - waterlogged keeps the water a block is put into in one that can hold it: `structure`
+- what /aimassist set and a preset leave out: 30 and 45 degrees, 5.7 blocks, by angle, the game's preset: `aimassist`
 - what the console and command blocks scheduled is saved with the world; the record BDS keeps for its own was never read with a function in it: `schedule`
 - when the targets do not fit spreadDistance apart in 10000 tries nobody moves and the answer is commands.spreadplayers.failure.players with twice maxRange over the root of the targets as the spread that fits: `spreadplayers`
 - whether BDS runs a scheduled function whose player has left or lost its rights is not measured: `schedule`
@@ -2002,6 +2003,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - the warning for an amount of 0 or over 64 has only the part of BDS's message that was written down, and a drop is refused like a take and a place, which were measured (0, 152, 168): `ItemStackRequestPacket`
 - those who have its compass, in the inventory or the open container, or asked for its number with one, are told of a lodestone and when it comes or goes; any other number is answered as one that is not there: `PositionTrackingDBClientRequestPacket`, `PositionTrackingDBServerBroadcastPacket`
 - using an NPC sends NPC-open, which opens its dialogue: `InteractPacket`
+- what /aimassist set and a preset leave out: 30 and 45 degrees, 5.7 blocks, by angle, the game's preset: `CameraAimAssistPacket`
 - what changed in a sub-chunk between the offer of its blob and the answer is sent again after the blob: `ClientCacheBlobStatusPacket`, `ClientCacheMissResponsePacket`
 - what the client chose is kept as BDS keeps it in its player record; no recorded client chose anything: `SetPlayerFurnaceOptionsPacket`, `SetPlayerInventoryOptionsPacket`
 - where BDS stops answering a client that asks for many sub-chunks is not measured: `SubChunkRequestPacket`
@@ -2544,6 +2546,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - using or hitting a knot without leading a mob breaks it; a knot whose last mob is gone stays: `mobs.leads`
 - ways over water cells and across the shore are weighed by their length alone: `mobs.pathfinding`
 - wears with a chance of 5 % and 5 % more for each of those blocks (Java Edition): `world.falling_blocks`
+- what /aimassist set and a preset leave out: 30 and 45 degrees, 5.7 blocks, by angle, the game's preset: `interface.camera`
 - what BDS does with a pitch beyond 90 degrees in a throw or for viewers, and with a yaw or head yaw more than a turn off, is not measured: unastar goes by the pitch from -90 to 90 with the same sine and wraps the yaws: `player.movement`
 - what a client sends to copy a banner in the grid: the original is not consumed: `crafting.stonecutter_loom_cartography`
 - what a client sends to copy a book in the grid: the original stays and is not consumed, each book and quill makes one copy of the next generation: `player.books`
@@ -2587,10 +2590,11 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 
 Limits and storage rules of our own server, on purpose. BDS is not asked about them, and they keep no row from `verified`.
 
-- 100 blocks per tick for the power of a projectile, and 100 for launch_power_scale: `platform.addons`
 - 100,000 experience for one death: `platform.addons`
+- 128 KiB for each of the join's three camera packets; what does not fit is left out and named: `interface.camera`
 - 20,000 documents of all packs, 4 MiB for one and 128 MiB for a pack: `platform.addons`
-- 256 camera presets and 256 splines, 1,024 points and key frames of a spline: `interface.camera`
+- 256 camera presets, splines, aim assist categories and aim assist presets each, 1,024 points and key frames of a spline: `interface.camera`
+- 32 blocks per tick for a projectile, and 32 for launch_power_scale; inertia from 0 to 1, uncertainty to 100, an offset to 16 blocks: `platform.addons`
 - 4,096 rolls in one evaluation of a loot table, and 4,096 items for one roll: `platform.addons`
 - 43,000 block states of all packs and 100,000 saved ones that stand for some, 4,096 of a block, 16 values of a state, 200 bytes of a state name or text, 1,024 permutations: `platform.addons`
 - 512 KiB of packs on their way to a client unconfirmed; 5 minutes and six times the transfer at full pace for all of them: `platform.resource_packs`
@@ -2601,6 +2605,7 @@ Limits and storage rules of our own server, on purpose. BDS is not asked about t
 - a chunk is saved with what at most 4,096 of its blocks wait for: `world.block_updates`
 - a client that repeats long messages is not heard until they are paid off (512 bytes a relay, 40 relays a second): `interface.chat`
 - a destination that does not load in 400 ticks keeps the player where it is: `world.dimensions`
+- a herd of 100, and 1,000,000 for a weight, a rarity and the seconds of a delay in a spawn rule: `platform.addons`
 - a player who left within the last save interval is written with the next save, so a crash before it costs that player everything since the save before, up to 60 s plus the length of the save: ours: `world.persistence`
 - a respawn waits for its point's columns, and one that cannot be read sends the player to the world spawn: `player.death_respawn`
 - a running brew is saved every 100 ticks, so a reload may take it back by up to 5 seconds: `crafting.brewing`

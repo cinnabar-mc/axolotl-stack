@@ -510,10 +510,18 @@ fn broken_rules_of_a_pack_leave_the_others_alone() {
         ("spawn_rules/pig.json", rule("ours:pig", "animal")),
     ];
     let mut addons = Addons::read(vec![pack("p", &documents)]);
-    let content = crate::server::game::content::Content::of(
-        &mut addons,
-        crate::registry::block::BlockNetworkIds::Hashed,
+    let (server, _rx) = build_server_with(
+        Addons::read(vec![pack("p", &documents)]),
+        &Terrain::plains(0),
+        5,
     );
+    let mobs = server
+        .ecs
+        .world()
+        .resource::<crate::entity::mob::MobRegistry>();
+    let blocks = BlockRegistry::vanilla();
+    let rules = crate::entity::spawning::compile(&addons.spawn_rules(), mobs, blocks);
+    addons.check_spawn_rules(&rules);
     for (file, reason) in [
         ("p/spawn_rules/nobody.json", "spawns nothing"),
         ("p/spawn_rules/cow.json", "population_control \"animals\""),
@@ -521,7 +529,6 @@ fn broken_rules_of_a_pack_leave_the_others_alone() {
         let named = |line: &String| line.contains(file) && line.contains(reason);
         assert!(addons.problems().iter().any(named), "{file}");
     }
-    let rules = &content.spawn_rules;
     let drawn: std::collections::BTreeSet<&str> = rules
         .pools
         .values()

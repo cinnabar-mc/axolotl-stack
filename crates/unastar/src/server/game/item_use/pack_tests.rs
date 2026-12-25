@@ -21,7 +21,7 @@ fn server() -> Replay {
     // All a pack can say to make its projectile fast.
     let mut bolt = like("minecraft:snowball", "ours:rocket");
     let flight = &mut bolt["minecraft:entity"]["components"]["minecraft:projectile"];
-    for name in ["power", "inertia", "liquid_inertia", "uncertainty_base"] {
+    for name in ["power", "inertia", "liquid_inertia"] {
         flight[name] = json!(1e6);
     }
     flight["gravity"] = json!(-1e6);
@@ -181,10 +181,7 @@ fn a_packs_camera_reaches_a_player_and_its_report_is_answered() {
             .collect::<Vec<_>>()
     };
     let set = Report::Setfromcamerapreset;
-    assert_eq!(
-        report(&mut h, "ours:aiming", set.clone(), true),
-        [(4.0, 15.0)]
-    );
+    assert_eq!(report(&mut h, "ours:aiming", set, true), [(4.0, 15.0)]);
     assert_eq!(report(&mut h, "ours:nobody", set, false).len(), 1);
     assert!(report(&mut h, "", Report::Clear, false).is_empty());
 }
@@ -240,7 +237,7 @@ fn a_packs_item_throws_its_projectile() {
 /// a tick.
 #[test]
 fn a_packs_projectile_is_no_faster_than_the_server_can_follow() {
-    use crate::entity::components::Position;
+    use crate::entity::components::{Position, Rotation};
     use crate::entity::projectile::{MAX_POWER, ProjectileConfig};
     let mut h = server();
     let place = |h: &mut Replay| {
@@ -253,6 +250,10 @@ fn a_packs_projectile_is_no_faster_than_the_server_can_follow() {
             .next()
             .map(|(_, at, config)| (at.0, config.0.clone()))
     };
+    // Straight up, where the world is loaded all the way.
+    let player = h.player;
+    let look = &mut h.world().get_mut::<Rotation>(player).unwrap();
+    look.pitch = -90.0;
     assert_eq!(click(&mut h, "ours:rocket_item", 1, None), 0);
     let (mut last, rules) = place(&mut h).expect("it flies");
     assert_eq!((rules.power, rules.inertia), (MAX_POWER, 1.0));
