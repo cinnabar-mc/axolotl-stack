@@ -288,9 +288,7 @@ fn java_wire_blocks_are_natural_terrain() {
 #[test]
 fn bedrock_wire_blocks_are_natural_terrain() {
     on_large_stack(|| {
-        for wire in
-            WireChunk::generate(WorldGenerator::Bedrock { seed: 12345 }, ChunkPos::new(0, 0))
-        {
+        for wire in WireChunk::generate(WorldGenerator::bedrock(12345), ChunkPos::new(0, 0)) {
             assert_eq!(wire.name(0, -64, 0), "minecraft:bedrock");
             // Deepslate or an ore embedded in it; generator detail is not under test.
             let deep = wire.name(5, -20, 5);

@@ -711,6 +711,31 @@ fn monster_server_with(
 
 type TestServer = (GameServer, mpsc::Receiver<jolyne::valentine::McpePacket>);
 
+/// A biome draws from all of vanilla's rules, also from the phantom's, which spawns none:
+/// without its share all others would come more often.
+#[test]
+fn no_vanilla_rule_is_taken_out_of_a_draw() {
+    let (server, _rx) = build_server(&Terrain::plains(0), 1);
+    let rules = server.ecs.world().resource::<NaturalSpawnRules>();
+    let drawn: std::collections::HashSet<usize> = rules.pools.values().flatten().copied().collect();
+    let mut blocked = std::collections::BTreeSet::new();
+    for (index, entry) in rules.entries.iter().enumerate() {
+        // The patrols of pillagers have a clock of their own.
+        if entry.delay.is_some() {
+            continue;
+        }
+        assert!(!entry.broken, "{}", entry.source);
+        if entry.blocked.is_some() {
+            assert!(drawn.contains(&index), "{}", entry.source);
+            blocked.insert(&*entry.identifier);
+        }
+    }
+    assert_eq!(
+        blocked.into_iter().collect::<Vec<_>>(),
+        ["minecraft:phantom"]
+    );
+}
+
 #[test]
 fn zombies_spawn_in_herds_of_two_to_four_at_night_within_the_caps() {
     // Spiders and witches share the monster cap with zombies: some seeds
@@ -728,7 +753,10 @@ fn zombies_spawn_in_herds_of_two_to_four_at_night_within_the_caps() {
     for herd in &herds {
         // The cap or a refused member can cut a herd short.
         assert!((1..=4).contains(&herd.count), "{herd:?}");
-        assert!(herd.surface, "an open sky column spawns on the surface");
+        assert!(
+            herd.surface,
+            "an open sky column spawns on the surface: {herd:?} of {herds:?}"
+        );
         assert_eq!(herd.pos.y, f64::from(GROUND_Y + 1), "{herd:?}");
     }
     assert!(

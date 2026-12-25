@@ -33,7 +33,7 @@ fn main() {
             break;
         }
         let value = iter.value().unwrap_or_default();
-        let id = i64::from_le_bytes(
+        let id = unastar::storage::actor_of_key(
             key[11..19]
                 .try_into()
                 .expect("actor keys end in an 8-byte id"),

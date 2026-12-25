@@ -23,6 +23,7 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::oneshot;
 use unastar_data::game_rules::{GameRuleDefault, GameRuleValue};
 
+use crate::command::exec::{OperatorList, PermissionLevel};
 use crate::entity::components::GameMode;
 use crate::entity::player_life::sleep::Tally;
 use crate::server::game::roster::SleepingPlayers;
@@ -493,6 +494,8 @@ struct StartGameSnapshot {
     sleepers: Tally,
     /// The default game mode an operator chose since the start.
     default_game_mode: Option<GameMode>,
+    /// Who may do what.
+    operators: OperatorList,
 }
 
 impl StartGameWorldState {
@@ -503,6 +506,19 @@ impl StartGameWorldState {
         if snapshot.rules != *rules {
             snapshot.rules = rules.clone();
         }
+    }
+
+    /// Publish the levels players join with.
+    pub fn set_operators(&self, operators: &OperatorList) {
+        let mut snapshot = self.0.lock();
+        if snapshot.operators != *operators {
+            snapshot.operators = operators.clone();
+        }
+    }
+
+    /// The level a player joins with ([`OperatorList::level`]).
+    pub fn level(&self, name: &str, xuid: Option<&str>) -> PermissionLevel {
+        self.0.lock().operators.level(name, xuid)
     }
 
     /// The world clock as last published.

@@ -68,9 +68,8 @@ fn bedrock_style_vs_bds_reference_ratchets() {
             let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
                 .join("tests/fixtures/bds_1_26_51_seed_12345.json");
             let fixture = Fixture::load(&path).unwrap();
-            let pipeline = ChunkPipeline::new(
-                unastar::world::WorldGenerator::Bedrock { seed: fixture.seed }.build(),
-            );
+            let pipeline =
+                ChunkPipeline::new(unastar::world::WorldGenerator::bedrock(fixture.seed).build());
             let m = measure(&fixture, &pipeline).metrics;
             println!("Bedrock BDS seed12345: {m:#?}");
             // D8 (coordinator-delegated, 2026-10-28): the native-calibrated ore

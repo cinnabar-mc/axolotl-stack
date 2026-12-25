@@ -486,6 +486,52 @@ fn a_portal_without_room_is_forced_as_on_bds() {
     }
 }
 
+/// A new portal in the Bedrock-style Nether: between floor and roof, in the open or
+/// with its room cleared, with all of its cells lit.
+#[cfg(feature = "bedrock-worldgen")]
+#[test]
+fn a_portal_finds_its_place_in_the_bedrock_style_nether() {
+    use crate::world::WorldGenerator;
+    use crate::world::ecs::{ChunkData, ChunkPosition};
+    use crate::world::generator::ChunkPipeline;
+    for (seed, x, z) in [(12345, 0, 0), (12345, -40, 25), (-7, 12, -30), (1, 60, 60)] {
+        let nether = WorldGenerator::bedrock(seed).build_in(Nether);
+        let pipeline = ChunkPipeline::new(nether);
+        let mut server = server();
+        join(&mut server, 1, Nether);
+        let exit = within(server.ecs.world_mut(), Nether, |world| {
+            // The room it looks for reaches 18 blocks from the ideal point.
+            for (dx, dz) in (-2..=2).flat_map(|dx| (-2..=2).map(move |dz| (dx, dz))) {
+                let pos = crate::world::ChunkPos::new(x + dx, z + dz);
+                let chunk = world.spawn(ChunkData::new(pipeline.generate(pos).unwrap()));
+                let chunk = chunk.id();
+                world
+                    .resource_mut::<crate::world::ecs::ChunkManager>()
+                    .insert(ChunkPosition::new(pos.x, pos.z), chunk);
+            }
+            let middle = |chunk: i32| f64::from((chunk * 16 + 8) * 8);
+            come_out(world, &passage(DVec3::new(middle(x), 70.0, middle(z))))
+        });
+        let exit = exit.expect("the server runs it");
+        let [portal] = records(&server)[..] else {
+            panic!("one portal is built");
+        };
+        println!("seed {seed}: {portal:?}, out at {}", exit.feet);
+        assert!((5..=119).contains(&portal.corner.y), "{portal:?}");
+        let away = (portal.corner - IVec3::new(x * 16 + 8, 70, z * 16 + 8)).abs();
+        assert!(away.x <= 17 && away.z <= 17, "{portal:?}");
+        let lit = crate::dimension::within(server.ecs.world_mut(), Nether, |world| {
+            let cells = (0..2).flat_map(|along| (0..3).map(move |up| (along, up)));
+            let cells = cells
+                .map(|(along, up)| portal.corner + portal.axis.along() * along + IVec3::Y * up);
+            cells
+                .filter(|cell| block_at(world, (cell.x, cell.y, cell.z)).is_some_and(is_portal))
+                .count()
+        });
+        assert_eq!(lit, Some(6));
+    }
+}
+
 /// Diamonds and emeralds lying on the ground of the Nether.
 fn lying(server: &mut GameServer) -> (u32, u32) {
     let counted = within(server.ecs.world_mut(), Nether, |world| {

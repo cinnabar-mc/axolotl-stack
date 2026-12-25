@@ -5,10 +5,6 @@ reads the fixture and passes. "Ours" is the code on `join/wave-3` or the pull re
 
 | Row | BDS | Ours | Fixture (`crates/unastar-data/data/measured/`) |
 |---|---|---|---|
-| squid and glow squid out of water (`entity/systems/physics.rs`) | gravity and drag twice a tick: `v = ((v - 0.08) x 0.98 - 0.08) x 0.98` | once, like every mob | `mobs/census.json` (`falls`) |
-| chicken (`wing_flap_drag`) | the wings brake a tick that began falling; the first tick of a fall goes the whole 0.0784 | from the first tick on (0.047) | `mobs/census.json` (`falls`) |
-| cod, salmon, pufferfish, tropical fish, tadpole, dolphin, guardians let go in the air | hop at once: the fish 0.5 up and then 0.1 less each tick without drag, the dolphin and guardians 0.5, the tadpole 0.8; so a fall costs 1 or 2 more | the test takes their AI away: fish then hang in the air (no gravity), the others fall without a hop | `mobs/census.json` (`falls`, `hurt_by_falls`) |
-| `minecraft:armor_stand` (movement) | has a movement component of 0.7 | none; it does not walk on either | `mobs/census.json` |
 | screens that close with something in the grid, in a trade's slots or on the cursor (`inventory/mod.rs`, `return_ui_items`) | it stays in the hidden slots until that screen is opened again; `/clear` empties the cursor, not the grids | goes back to the inventory | `technical/crafts.json`, `trade_left.json` |
 | fall damage of horses, donkeys, mules, llamas, camels, frogs and goats (`mob/native.rs`, `combat/fall.rs`) | from 8 and 24 blocks a horse or llama loses 1 and 9, a camel 1 and 17, a frog 0 and 16, a goat 0 and 11 | 5 and 21 like every other mob (read in the code) | `mobs/census.json` |
 | villagers' trades (#175, `inventory/engine/trade.rs`) | an offer of a tier the villager has not reached is sold to a client that asks for it | refused. A glitch of BDS: whether to copy it is a choice (decision 0111) | `technical/locked_offers.json` |

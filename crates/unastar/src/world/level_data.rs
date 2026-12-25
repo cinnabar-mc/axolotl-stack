@@ -19,6 +19,7 @@
 //! | `VILLAGE_<dimension>_<id>_<part>` | [`SavedVillages`] | restored; each is its village again with the first of its villagers that is loaded |
 //! | `schedulerWT` | [`TraderVisits`] | restored |
 //! | `unastar_schedule` (ours) | [`FunctionSchedule`]: what no player scheduled | restored |
+//! | `unastar_generators` (ours) | — | read before the first chunk manager is made (`world::made_by`) |
 //! | `unastar_lodestones` (ours) | [`Lodestones`] | restored |
 //! | `structuretemplate_<name>` | [`Structures`] (`disk` saves) | restored |
 //! | `portals` | [`PortalRecords`] | restored |
@@ -285,7 +286,7 @@ pub fn new_world(config: &crate::server::ServerConfig) -> NewWorld {
     use crate::world::WorldGenerator;
     let (generator, seed) = match config.world.generator {
         WorldGenerator::SuperFlat | WorldGenerator::VoidSpawnPlatform { .. } => (2, 0),
-        WorldGenerator::Java { seed } | WorldGenerator::Bedrock { seed } => (1, seed),
+        WorldGenerator::Java { seed } | WorldGenerator::Bedrock { seed, .. } => (1, seed),
     };
     NewWorld {
         level_name: config.level_name.clone(),

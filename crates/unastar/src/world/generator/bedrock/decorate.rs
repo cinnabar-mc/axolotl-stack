@@ -45,7 +45,11 @@ impl Decorator {
 
     /// The decorator that runs the feature rules of `dimension`.
     pub fn for_dimension(seed: i64, dimension: JavaDimension) -> Self {
-        let level_seed = super::level_seed(seed);
+        Self::with_level_seed(seed, dimension, super::level_seed(seed))
+    }
+
+    /// The one whose random starts from `level_seed`.
+    pub(super) fn with_level_seed(seed: i64, dimension: JavaDimension, level_seed: u32) -> Self {
         let mut population = BedrockRandom::new(level_seed);
         let population_x = population.next_non_negative_int() as u32 | 1;
         let population_z = population.next_non_negative_int() as u32 | 1;
@@ -91,12 +95,18 @@ impl Decorator {
                 Pass::AfterSurface => Stage::BedrockAfterSurface,
                 Pass::Final => Stage::BedrockFinal,
             });
+            // The carvers make their own random from the seed, of which they take the
+            // low half.
+            let seed = match pass {
+                Pass::Pregeneration => i64::from(self.level_seed),
+                _ => self.seed,
+            };
             generated::run_pass(
                 self.dimension,
                 pass,
                 world,
                 &self.noise,
-                self.seed,
+                seed,
                 origin,
                 biomes,
                 population_seed,

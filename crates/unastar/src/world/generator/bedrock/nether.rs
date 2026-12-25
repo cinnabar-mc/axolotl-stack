@@ -105,6 +105,14 @@ impl BedrockNether {
         }
     }
 
+    pub(super) fn structures(&self) -> &JavaStructures {
+        &self.structures
+    }
+
+    pub(super) fn block_biome(&self, x: i32, z: i32) -> u32 {
+        u32::from(self.noise.block_biome(x, z))
+    }
+
     /// The biomes of a chunk's quarts, for what does not look closer.
     fn quart_biomes(&self, pos: ChunkPos) -> QuartBiomes {
         let mut biomes = QuartBiomes::filled(0);
@@ -198,6 +206,10 @@ impl Generator for BedrockNether {
 
     fn decorates(&self) -> bool {
         true
+    }
+
+    fn finder(&self) -> Option<&dyn crate::world::generator::Finder> {
+        Some(self)
     }
 
     fn structures_in(&self, pos: ChunkPos) -> Vec<KnownStructure> {

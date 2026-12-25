@@ -14,7 +14,7 @@ use crate::network::{InboundPacket, SessionId};
 use bevy_ecs::prelude::Entity;
 use jolyne::valentine::{
     BorrowedMcpePacket, BorrowedMcpePacketData, McpePacket, McpePacketArgs, McpePacketData,
-    McpePacketName,
+    McpePacketName, PlayerAuthInputPacketView,
 };
 use valentine::bedrock::codec::BedrockSized;
 
@@ -88,6 +88,16 @@ impl GameServer {
             return;
         }
         if exchange::drops(world, entity, packet.packet_id()) {
+            return;
+        }
+        // Before it counts as an input for anything.
+        if let BorrowedMcpePacketData::PlayerAuthInputPacket(input) = &packet.data
+            && has_no_number(input)
+        {
+            debug!(
+                session_id,
+                "Dropped a PlayerAuthInput with a number that is none"
+            );
             return;
         }
 
@@ -338,7 +348,9 @@ impl GameServer {
             }
             // The server plays the sounds itself; a client's would let it
             // play any sound anywhere (`client_packets`).
-            McpePacketData::LevelSoundEventPacket(_) => {}
+            McpePacketData::LevelSoundEventPacket(_) => {
+                super::client_packets::throw_out(world, entity);
+            }
             // Relayed or answered as BDS does (`client_packets`).
             McpePacketData::EmotePacket(pk) => {
                 super::client_packets::relay_emote(world, entity, &pk);
@@ -366,7 +378,9 @@ impl GameServer {
             }
             // The server makes the locked map when the table is used, under an
             // id of its own (`maps`).
-            McpePacketData::MapCreateLockedCopyPacket(_) => {}
+            McpePacketData::MapCreateLockedCopyPacket(pk) => {
+                super::maps::locked_copy_asked(world, entity, &pk);
+            }
             McpePacketData::ShowCreditsPacket(pk) => {
                 crate::dimension::portal::end::credits_over(world, entity, &pk);
             }
@@ -472,6 +486,29 @@ fn air_use(
         },
         _ => None,
     }
+}
+
+/// Whether a number of `input` is NaN or infinite. BDS 1.26.51 throws such an input away
+/// whole, without an answer: the player neither moves nor turns, and goes on with its old
+/// speed with the next good one (`tools/movement-diff/corpus-nan.json` for the pitch, and
+/// for the others `odd_numbers.json` of the technical measurements), also for what this
+/// server does not read. Only the rotation of a vehicle may be any number there, asked of a
+/// player that rides nothing.
+fn has_no_number(input: &PlayerAuthInputPacketView) -> bool {
+    let vectors = [&input.position, &input.pos_delta, &input.camera_orientation];
+    let pairs = [
+        &input.player_rotation,
+        &input.interact_rotation,
+        &input.move_vector,
+        &input.analog_move_vector,
+        &input.raw_move_vector,
+    ];
+    let vectors = vectors.iter().flat_map(|of| [of.x, of.y, of.z]);
+    let pairs = pairs.iter().flat_map(|of| [of.x, of.y]);
+    vectors
+        .chain(pairs)
+        .chain([input.player_head_rotation])
+        .any(|number| !number.is_finite())
 }
 
 /// A client whose input was malformed: its later packets are ignored.

@@ -94,6 +94,7 @@ ChunkStateFlags
 ChunkViewers
 CircleAnchorGoal
 Claims
+Collidable
 CombatRegenerationConfig
 Courted
 CroakGoal
@@ -485,6 +486,7 @@ TrustingConfig
 TrustsPlayers
 UnderwaterMountBreathing
 UnderwaterMovementConfig
+Unused
 UseKineticWeaponGoal
 Vehicle
 Velocity
