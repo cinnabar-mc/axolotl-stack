@@ -77,6 +77,7 @@ pub mod raid_garden;
 pub mod raider;
 pub mod ram;
 pub mod ranged;
+pub mod ravager;
 pub mod riding;
 pub mod scheduler;
 pub mod sensors;
@@ -287,20 +288,8 @@ pub const ACCEPTED_WITHOUT_BEHAVIOUR: &[(ActorComponent, &str)] = &[
         "a fox does not stroll to a village at night",
     ),
     (
-        ActorComponent::CanJoinRaid,
-        "only the mobs a wave brings are in a raid; others near it do not join",
-    ),
-    (
-        ActorComponent::BehaviorHide,
-        "villagers do not hide in a house when a bell rings or a raid comes",
-    ),
-    (
         ActorComponent::Hide,
-        "marks a mob that hides (behavior.hide)",
-    ),
-    (
-        ActorComponent::BehaviorCelebrateSurvive,
-        "villagers do not celebrate a raid they survived",
+        "marks a mob that hides; behavior.hide does it",
     ),
     (
         ActorComponent::BehaviorMoveOutdoors,
@@ -368,10 +357,7 @@ pub fn register_component_kinds(
     inert::<bodies::OnWakeWithOwner>(builder)?;
     inert::<bodies::BehaviorDropItemFor>(builder)?;
     inert::<bodies::BehaviorOcelotSitOnBlock>(builder)?;
-    inert::<bodies::CanJoinRaid>(builder)?;
-    inert::<bodies::BehaviorHide>(builder)?;
     inert::<bodies::Hide>(builder)?;
-    inert::<bodies::BehaviorCelebrateSurvive>(builder)?;
     inert::<bodies::BehaviorMoveOutdoors>(builder)?;
     inert::<bodies::BehaviorMoveIndoors>(builder)?;
     inert::<bodies::BehaviorExploreOutskirts>(builder)?;
@@ -386,6 +372,7 @@ pub fn register_component_kinds(
     panda::register_component_kinds(builder)?;
     patrol::register_component_kinds(builder)?;
     raider::register_component_kinds(builder)?;
+    ravager::register_component_kinds(builder)?;
     dig::register_component_kinds(builder)?;
     scheduler::register_component_kinds(builder)?;
     ranged::register_component_kinds(builder)?;

@@ -29,6 +29,7 @@
 //! villages count is in [`census`], what they think of players in
 //! [`standing`]. Raids do not exist.
 
+pub mod alarm;
 pub mod bed;
 pub mod census;
 pub mod love;

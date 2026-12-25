@@ -71,6 +71,7 @@ mod raider;
 mod ram;
 mod ranged;
 mod ride_tamed;
+mod roar;
 pub mod roost;
 pub mod sensing;
 mod share;
@@ -271,6 +272,9 @@ struct Deferred {
     potions: Vec<(Entity, potion::PotionWork)>,
     /// Members of a patrol whose target came near.
     alarms: Vec<(Entity, patrol::Alarm)>,
+    /// Mobs whose roar goes out, and villagers that let a firework off.
+    roars: Vec<Entity>,
+    fireworks: Vec<Entity>,
     /// What traders hold up.
     interests: Vec<(Entity, interest::InterestWork)>,
     /// Crossbows being loaded.
@@ -457,6 +461,12 @@ pub fn tick_mob_ai(
     }
     for (entity, alarm) in deferred.alarms.drain(..) {
         patrol::alert(world, entity, &alarm);
+    }
+    for entity in deferred.roars.drain(..) {
+        super::combat::roar::roar(world, entity);
+    }
+    for entity in deferred.fireworks.drain(..) {
+        raider::let_off(world, entity);
     }
     for (entity, work) in deferred.interests.drain(..) {
         interest::finish(world, entity, work);
@@ -649,6 +659,9 @@ fn think(
     });
     if turn == Turn::Think(true) {
         // A rebuilt composition rebuilds the native goals.
+        if states.melee.swinging() {
+            effects.flags.push((actor_flags::DELAYED_ATTACK, false));
+        }
         if states.melee.reset() {
             effects.standing = Some(false);
         }
@@ -1315,6 +1328,10 @@ fn apply(world: &mut World, entity: Entity, output: Output, deferred: &mut Defer
     deferred
         .alarms
         .extend(effects.alarm.map(|alarm| (entity, alarm)));
+    deferred.roars.extend(effects.roars.then_some(entity));
+    deferred
+        .fireworks
+        .extend(effects.firework.then_some(entity));
     deferred
         .interests
         .extend(effects.interest.map(|work| (entity, work)));

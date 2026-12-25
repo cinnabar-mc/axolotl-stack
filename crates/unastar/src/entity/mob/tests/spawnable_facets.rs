@@ -1954,6 +1954,7 @@ fn a_piston_pushes_every_pushable_mob_ahead_of_its_head() {
         "minecraft:witch",
         "minecraft:vindicator",
         "minecraft:pillager",
+        "minecraft:ravager",
         "minecraft:evocation_illager",
         VILLAGER,
         WANDERING_TRADER,

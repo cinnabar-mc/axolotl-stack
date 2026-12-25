@@ -691,6 +691,11 @@ pub const GROUP_SIZE_RADIUS: f32 = 16.0;
 /// `sensor_radius` 16 blocks.
 pub const BLOCK_SENSOR_RADIUS: f32 = 16.0;
 
+// minecraft:ravager_blocked (Mojang form `minecraft_ravager_blocked.form.json`)
+
+/// `knockback_strength` 3.
+pub const RAVAGER_BLOCKED_KNOCKBACK_STRENGTH: f32 = 3.0;
+
 // minecraft:celebrate_hunt (Mojang form `minecraft_celebrate_hunt.form.json`)
 
 /// `broadcast` true.

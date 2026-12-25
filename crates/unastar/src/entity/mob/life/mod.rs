@@ -36,6 +36,7 @@ pub mod spawn_entity;
 pub mod split;
 pub mod teleport;
 pub mod trail;
+pub mod trample;
 pub mod transformation;
 pub mod trust;
 pub mod wild_records;

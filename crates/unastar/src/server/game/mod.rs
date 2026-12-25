@@ -1132,6 +1132,13 @@ impl GameServer {
                 .after(despawn_dead)
                 .before(crate::entity::mob::life::sensors::tick_environment_sensors),
         );
+        // Ravagers break the plants in their way.
+        ecs.schedule_mut().add_systems(
+            crate::entity::mob::life::trample::trample
+                .in_set(EntityLogicSet)
+                .after(crate::entity::mob::combat::death::tick_dying)
+                .before(tick_block_breaking),
+        );
         // Withers grow, break out of blocks and take up their armour after this
         // tick's hurts.
         ecs.schedule_mut().add_systems(

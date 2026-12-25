@@ -10,6 +10,8 @@
 //! | `structuretemplate_<name>` | a structure saved in `disk` mode: `format_version` 2, `size`, `structure` (`block_indices`, `entities`, `palette.default`), `structure_world_origin` |
 //! | `WorldClocks` | `clocks`: `Name`, `Time` (the clock as an int), `IsPaused` |
 //!
+//! `unastar_raids` is ours (`entity::mob::raid::record`).
+//!
 //! Decoders accept exactly the fields BDS writes and fail on anything else:
 //! a record unastar does not understand is left alone, never rewritten.
 
@@ -18,11 +20,13 @@ use super::nbt::{self, Compound, CompoundExt, FieldError, NbtError, Tag};
 pub const SCOREBOARD_KEY: &[u8] = b"scoreboard";
 pub const MOB_EVENTS_KEY: &[u8] = b"mobevents";
 pub const WORLD_CLOCKS_KEY: &[u8] = b"WorldClocks";
+/// Ours, not one of BDS: `entity::mob::raid::record`.
+pub const RAIDS_KEY: &[u8] = b"unastar_raids";
 pub const TICKING_AREA_PREFIX: &[u8] = b"tickingarea_";
 pub const STRUCTURE_PREFIX: &[u8] = b"structuretemplate_";
 
 /// Keys of the single records unastar reads and writes.
-pub const SINGLE_KEYS: [&[u8]; 3] = [SCOREBOARD_KEY, MOB_EVENTS_KEY, WORLD_CLOCKS_KEY];
+pub const SINGLE_KEYS: [&[u8]; 4] = [SCOREBOARD_KEY, MOB_EVENTS_KEY, WORLD_CLOCKS_KEY, RAIDS_KEY];
 /// Key prefixes of the record families unastar reads and writes.
 pub const PREFIXES: [&[u8]; 2] = [TICKING_AREA_PREFIX, STRUCTURE_PREFIX];
 

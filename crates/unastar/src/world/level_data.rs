@@ -15,6 +15,7 @@
 //! | `scoreboard` | [`Scoreboard`] | restored |
 //! | `mobevents` | [`MobEvents`] | restored |
 //! | `tickingarea_<uuid>` | [`TickingAreas`] | restored, in key order |
+//! | `unastar_raids` (ours) | [`Raids`](crate::entity::mob::raid::Raids) | restored; each waits until its village is loaded |
 //! | `structuretemplate_<name>` | [`Structures`] (`disk` saves) | restored |
 //! | `WorldClocks` | [`WorldTime`] | written with the clock; other clocks kept |
 //!
@@ -38,6 +39,7 @@ use unastar_data::game_rules::GameRuleValue;
 
 use crate::command::exec::{MobEvents, StructureTemplate, Structures, TickingArea, TickingAreas};
 use crate::ecs::resources::TickCounter;
+use crate::entity::mob::raid;
 use crate::registry::BlockRegistry;
 use crate::storage::StorageError;
 use crate::storage::level::dat::{LevelDat, LevelDatError, NewWorld, UNSET_SPAWN_Y};
@@ -83,8 +85,8 @@ pub struct LevelStorage {
     records: Arc<dyn LevelRecordStore>,
     dat: LevelDat,
     clocks: StoredClocks,
-    /// Ticking area and structure records unastar loaded or wrote; one whose
-    /// area or structure is gone is deleted at the next save (and again, if
+    /// Ticking area, structure and raid records unastar loaded or wrote; one
+    /// whose area, structure or last raid is gone is deleted at the next save (and again, if
     /// that save fails: [`restore_deletes`]).
     owned: BTreeSet<Vec<u8>>,
     written: WrittenRecords,
@@ -108,6 +110,7 @@ pub struct LoadedLevel {
     mob_events: Option<StoredMobEvents>,
     areas: Vec<(String, StoredTickingArea)>,
     structures: Vec<(String, StoredStructure)>,
+    raids: Option<Vec<u8>>,
 }
 
 /// What a new world's level.dat says, from the configuration: BDS's flat
@@ -209,6 +212,7 @@ fn decode(
         mob_events: None,
         areas: Vec::new(),
         structures: Vec::new(),
+        raids: None,
     };
     let single = |key: &[u8], error: RecordError| LevelDataError::Record {
         key: key_text(key),
@@ -223,6 +227,10 @@ fn decode(
             records::MOB_EVENTS_KEY => {
                 loaded.mob_events =
                     Some(StoredMobEvents::decode(&value).map_err(|e| single(&key, e))?);
+            }
+            records::RAIDS_KEY => {
+                loaded.storage.owned.insert(key);
+                loaded.raids = Some(value);
             }
             records::WORLD_CLOCKS_KEY => {
                 loaded.storage.clocks =
@@ -371,6 +379,9 @@ impl LoadedLevel {
                 ender_dragon: events.ender_dragon,
             });
         }
+        if let Some(raids) = &self.raids {
+            world.insert_resource(raid::record::load(raids));
+        }
         world.insert_resource(TickingAreas::from_stored(
             self.areas
                 .iter()
@@ -462,6 +473,7 @@ pub fn capture(world: &mut World) -> Option<LevelSave> {
                 .map(|id| records::StoredIdentity::Entity(id.0))
         })
     });
+    let raids = raid::record::save(world);
     let mut storage = world.get_resource_mut::<LevelStorage>()?;
 
     let dat = &mut storage.dat;
@@ -520,6 +532,10 @@ pub fn capture(world: &mut World) -> Option<LevelSave> {
         .encode(),
     ));
     let mut owned = BTreeSet::new();
+    if let Some(raids) = raids {
+        owned.insert(records::RAIDS_KEY.to_vec());
+        puts.push((records::RAIDS_KEY.to_vec(), raids));
+    }
     for area in areas.areas() {
         let (uuid, stored) = area.to_stored();
         let key = StoredTickingArea::key(&uuid);

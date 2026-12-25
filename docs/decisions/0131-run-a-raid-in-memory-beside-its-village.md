@@ -17,7 +17,7 @@ or when the raid is over. Where does a raid live, and who knows about it?
 
 - One raid a village, bounded in size and time, whatever players do.
 - The village of decision 0129 lasts only while its villagers are loaded.
-- No new kind of record in the world save while autosave (PR #145) is in review.
+- A raid must not be lost with a restart, nor leave raiders behind that never despawn.
 
 ## Considered Options
 
@@ -36,8 +36,11 @@ own actor id, because a raid is no actor.
 
 - Good, because the village knows nothing of raids, and a raid leaves nothing behind.
 - Good, because each limit is one constant: 7 waves, 14 raiders at a time, 48,000 ticks, 64 raids.
-- Bad, because a restart, or unloading the village, ends a raid. Its raiders are let go when they load
-  (`minecraft:raid_expired`), so they may despawn.
+- Good, because a raid is small enough to save whole with the level data, in the same autosave pass as its
+  raiders. While its village is not loaded it stands still, and it goes on with the village that lies there
+  afterwards: a village has no name that outlives it (decision 0129).
+- Bad, because the record (`unastar_raids`) is ours. BDS keeps raids in its village records, whose form nobody
+  measured, so a world moved between the two loses its raids.
 - A raider that is unloaded still counts, by its unique id, until it is back or the raid is over.
 
 ### Confirmation
