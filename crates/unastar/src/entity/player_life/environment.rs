@@ -56,11 +56,14 @@ use super::constants::{
     GLIDE_SAFE_DESCENT, LAVA_IGNITE_TICKS, VOID_DAMAGE, VOID_DEPTH,
 };
 use super::hurt::{apply_hit, send_player_event};
+use super::pvp::InputStart;
 use super::rules::PlayerRules;
 use super::{Dead, hurt_player};
 use crate::ecs::resources::TickCounter;
 use crate::entity::PLAYER_EYE_HEIGHT;
-use crate::entity::components::{FallDistance, GameMode, Player, Position};
+use crate::entity::components::{
+    FallDistance, GameMode, Player, PlayerSession, Position, RuntimeEntityId,
+};
 use crate::entity::mob::combat::Hit;
 use crate::entity::mob::combat::fall::{
     LandingTable, play_block_fall_sound, play_landing_sound, resolve_landing,
@@ -69,7 +72,8 @@ use crate::entity::mob::components::KnockbackPower;
 use crate::entity::systems::BlockSource;
 use crate::registry::BlockRegistry;
 use crate::registry::block::{LiquidKind, StateValue};
-use jolyne::valentine::types::EnumsActorEvent;
+use jolyne::valentine::types::{EnumsActorEvent, Vec3};
+use jolyne::valentine::{LevelSoundEventPacket, McpePacket};
 
 /// A player's fall, tracked from its movement input.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Default)]
@@ -78,7 +82,15 @@ pub struct PlayerFall {
     /// The distance of a landing the server has not resolved yet (several
     /// inputs can arrive in one tick).
     pub landing: Option<f64>,
+    /// The feet before the input of the unresolved landing.
+    pub landed_from: Option<DVec3>,
 }
+
+/// The shortest fall (as [`FallDistance`] counts it) whose landing sounds.
+/// The falls behind the BDS 1.26.51 race captures' `land` sounds are 0.84
+/// and longer; a one-block step down counts 0.77 and is in no capture. Where
+/// below 0.84 the sound stops is not measured.
+const LAND_SOUND_FALL: f64 = 0.8;
 
 impl PlayerFall {
     /// Track one move of `dy` blocks that ended `on_ground`. A flying
@@ -102,11 +114,29 @@ impl PlayerFall {
     }
 }
 
-/// End `player`'s fall where it is: it was teleported, or its mace turned the
-/// fall into damage.
+/// End `player`'s fall where it is: it was teleported, sat down on a mount,
+/// or its mace turned the fall into damage. Its other actions of this tick (a
+/// critical hit, a second smash) see no fall either.
 pub fn end_fall(world: &mut World, player: Entity) {
     if let Some(mut fall) = world.get_mut::<PlayerFall>(player) {
         *fall = PlayerFall::default();
+    }
+    if let Some(mut start) = world.get_mut::<InputStart>(player) {
+        start.swing.falling = false;
+        start.swing.fall_distance = 0.0;
+    }
+}
+
+/// `player`'s fall ends on something that is no block (a mount it sits down
+/// on): it lands there, after what it fell.
+pub fn land_fall(world: &mut World, player: Entity) {
+    let Some(PlayerFall { fall, landing }) = world.get::<PlayerFall>(player).copied() else {
+        return;
+    };
+    end_fall(world, player);
+    let now = (fall.distance > 0.0).then_some(fall.distance);
+    if let Some(mut fall) = world.get_mut::<PlayerFall>(player) {
+        fall.landing = landing.into_iter().chain(now).reduce(f64::max);
     }
 }
 
@@ -284,14 +314,16 @@ pub fn land_players(
     world: &mut World,
     players: &mut QueryState<(Entity, &Position, &mut PlayerFall), With<Player>>,
     mut table: Local<Option<LandingTable>>,
-    mut due: Local<Vec<(Entity, DVec3, f64)>>,
+    mut due: Local<Vec<(Entity, DVec3, DVec3, f64)>>,
 ) {
     due.extend(
         players
             .iter_mut(world)
             .filter_map(|(player, position, mut fall)| {
                 let distance = fall.landing.take()?;
-                Some((player, position.0 - DVec3::Y * PLAYER_EYE_HEIGHT, distance))
+                let feet = position.0 - DVec3::Y * PLAYER_EYE_HEIGHT;
+                let from = fall.landed_from.take().unwrap_or(feet);
+                Some((player, feet, from, distance))
             }),
     );
     if due.is_empty() {
@@ -299,12 +331,14 @@ pub fn land_players(
     }
     let table = table.get_or_insert_with(|| LandingTable::new(world.registry()));
     super::actor_data::enter_player_tick(world);
-    for (player, feet, distance) in due.drain(..) {
+    for (player, feet, from, fallen) in due.drain(..) {
         if !hurtable(world, player) {
             continue;
         }
+        // A rider lands on what its mount stands on.
+        let feet = crate::entity::riding::falls::landing_feet(world, player).unwrap_or(feet);
         let distance =
-            crate::entity::projectile::wind::fall_after_burst(world, player, feet, distance);
+            crate::entity::projectile::wind::fall_after_burst(world, player, feet, fallen);
         let Some(outcome) = resolve_landing(world, table, player, feet, distance) else {
             continue;
         };
@@ -312,6 +346,10 @@ pub fn land_players(
             send_player_event(world, player, EnumsActorEvent::GroundDust);
         }
         if outcome.damage <= 0.0 {
+            // Heard however much of the fall a burst spares.
+            if fallen >= LAND_SOUND_FALL {
+                play_harmless_landing(world, player, from, outcome.block);
+            }
             continue;
         }
         play_landing_sound(world, player, feet, outcome.damage);
@@ -324,6 +362,37 @@ pub fn land_players(
         play_block_fall_sound(world, player, feet, outcome.block);
     }
     super::actor_data::leave_player_tick(world);
+}
+
+/// The `land` sound of a landing that hurts nobody, to the players that see
+/// the player but not to itself: at its feet before the input that landed,
+/// its data the block it landed on (BDS 1.26.51: other players hear it in
+/// `server/game/testdata/pvp-race-*.jsonl`, the player that lands nine times
+/// in `item_use/testdata/bds-shield.jsonl` never does).
+fn play_harmless_landing(world: &World, player: Entity, from: DVec3, block: Option<u32>) {
+    let (Some(block), Some(runtime_id)) = (block, world.get::<RuntimeEntityId>(player)) else {
+        return;
+    };
+    let wire = crate::server::game::types::block_network_ids(world).to_wire(block);
+    let packet = McpePacket::from(LevelSoundEventPacket {
+        sound_event: "land".into(),
+        position: Vec3 {
+            x: from.x as f32,
+            y: from.y as f32,
+            z: from.z as f32,
+        },
+        data: wire as i32,
+        actor_identifier: "minecraft:player".into(),
+        is_baby: false,
+        is_global: false,
+        actor_unique_id: runtime_id.0,
+        fire_at_position: None,
+    });
+    for viewer in super::player_viewers(world, player) {
+        if let Some(session) = world.get::<PlayerSession>(*viewer) {
+            let _ = session.send(packet.clone());
+        }
+    }
 }
 
 /// The players the environment can hurt: alive, with a position.

@@ -42,6 +42,7 @@ use crate::entity::mob::{MobKind, constants};
 use crate::entity::player_life::pvp::Swing;
 use crate::item::ItemStack;
 use crate::registry::collision::Aabb;
+use crate::server::game::client_packets::permissions::{Ability, may};
 
 /// The hurt timer of a mob: the server tick it runs out at and the damage
 /// of the hit that started it.
@@ -182,6 +183,7 @@ pub fn player_attack(
 fn attacker_eye(world: &World, player: Entity) -> Option<DVec3> {
     world.get::<Player>(player)?;
     if *world.get::<GameMode>(player)? == GameMode::Spectator
+        || !may(world, player, Ability::AttackMobs)
         || world.get::<Health>(player).is_some_and(Health::is_dead)
     {
         return None;
@@ -290,6 +292,7 @@ fn hurt_mob_with(
         health.is_dead()
     };
     crate::entity::mob::ai::roost::wake_hurt(world, target);
+    crate::entity::mob::ai::swim_squid::ink(world, target, hit.attacker);
     // BDS sends the teleport before the hurt animation, in the same batch.
     if !dead {
         crate::entity::mob::life::teleport::teleport_on_hurt(world, target);

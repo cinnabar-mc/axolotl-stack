@@ -26,6 +26,7 @@ pub mod crossbow;
 pub mod damage_sensor;
 pub mod despawn;
 pub mod doors;
+pub mod effect_aura;
 pub mod entity_sensor;
 pub mod equipment;
 pub mod explode;
@@ -50,6 +51,7 @@ pub mod prioritized;
 pub mod raid_garden;
 pub mod ram;
 pub mod ranged;
+pub mod riding;
 pub mod sensors;
 pub mod shearing;
 pub mod silverfish;
@@ -58,6 +60,7 @@ pub mod slime;
 pub mod spawn_entity;
 pub mod spell;
 pub mod stats;
+pub mod swim;
 pub mod target_triggers;
 pub mod teleport;
 pub mod timer_flags;
@@ -123,6 +126,7 @@ pub use ram::{AttackCooldown, RamAttackGoal};
 pub use ranged::{
     AvoidEntry, AvoidMobTypeGoal, ChargedAttack, RangedAttackGoal, ShooterChoice, ShooterConfig,
 };
+pub use riding::{FindMountGoal, MountPathingGoal, PlayerSteeredGoal, RideableConfig};
 pub use sensors::{EnvironmentSensorConfig, TargetNearbySensorConfig, TargetZone, Timer};
 pub use silverfish::{InfestedBlocks, MergeWithStoneGoal, WakeUpFriendsGoal};
 pub use skip::{DynamicJump, SkipMovement};
@@ -161,26 +165,6 @@ pub const ACCEPTED_WITHOUT_BEHAVIOUR: &[(ActorComponent, &str)] = &[
         "balloons are an Education Edition item absent from vanilla survival",
     ),
     (
-        ActorComponent::Rideable,
-        "riding is not implemented; baby undead never mount the mob",
-    ),
-    (
-        ActorComponent::BehaviorMountPathing,
-        "only runs while ridden, and riding is not implemented",
-    ),
-    (
-        ActorComponent::Boostable,
-        "boosting speeds up a ridden mob, and riding is not implemented",
-    ),
-    (
-        ActorComponent::ItemControllable,
-        "steering items only act on a ridden mob, and riding is not implemented",
-    ),
-    (
-        ActorComponent::BehaviorControlledByPlayer,
-        "only runs while a player rides the mob, and riding is not implemented",
-    ),
-    (
         ActorComponent::Transformation,
         "a transformation with added component groups, a delay nearby blocks \
          shorten (zombie villager curing), a starting sound, dropped equipment \
@@ -191,11 +175,6 @@ pub const ACCEPTED_WITHOUT_BEHAVIOUR: &[(ActorComponent, &str)] = &[
         ActorComponent::BehaviorStompTurtleEgg,
         "turtle eggs are not implemented: no block in the world is a turtle \
          egg for the goal to find",
-    ),
-    (
-        ActorComponent::BehaviorFindMount,
-        "riding is not implemented: baby zombie and piglin jockeys have nothing \
-         to mount",
     ),
     (
         ActorComponent::BehaviorUseKineticWeapon,
@@ -212,11 +191,6 @@ pub const ACCEPTED_WITHOUT_BEHAVIOUR: &[(ActorComponent, &str)] = &[
         ActorComponent::Transient,
         "keeps the actor out of saved worlds, and projectiles, the only \
          actors with it that spawn, are never saved",
-    ),
-    (
-        ActorComponent::Addrider,
-        "riding is not implemented: a spider jockey (one spider in a hundred, \
-         at night or underground) spawns without its skeleton rider",
     ),
     (
         ActorComponent::GameEventMovementTracking,
@@ -300,19 +274,12 @@ pub fn register_component_kinds(
     inert::<bodies::Leashable>(builder)?;
     inert::<bodies::LeashableTo>(builder)?;
     inert::<bodies::Balloonable>(builder)?;
-    inert::<bodies::Rideable>(builder)?;
-    inert::<bodies::BehaviorMountPathing>(builder)?;
-    inert::<bodies::Boostable>(builder)?;
-    inert::<bodies::ItemControllable>(builder)?;
-    inert::<bodies::BehaviorControlledByPlayer>(builder)?;
     transformation::register_component_kinds(builder)?;
     inert::<bodies::GameEventMovementTracking>(builder)?;
     inert::<bodies::BehaviorStompTurtleEgg>(builder)?;
-    inert::<bodies::BehaviorFindMount>(builder)?;
     inert::<bodies::BehaviorUseKineticWeapon>(builder)?;
     inert::<bodies::DimensionBound>(builder)?;
     inert::<bodies::Transient>(builder)?;
-    inert::<bodies::Addrider>(builder)?;
     inert::<bodies::BehaviorDefendVillageTarget>(builder)?;
     inert::<bodies::BehaviorMoveThroughVillage>(builder)?;
     inert::<bodies::BehaviorMoveTowardsDwellingRestriction>(builder)?;
@@ -327,6 +294,7 @@ pub fn register_component_kinds(
     inert::<bodies::BehaviorMoveToVillage>(builder)?;
     inert::<bodies::CanJoinRaid>(builder)?;
     ranged::register_component_kinds(builder)?;
+    riding::register_component_kinds(builder)?;
     hostile::register_component_kinds(builder)?;
     sensors::register_component_kinds(builder)?;
     color::register_component_kinds(builder)?;
@@ -353,6 +321,8 @@ pub fn register_component_kinds(
     genetics::register_component_kinds(builder)?;
     entity_sensor::register_component_kinds(builder)?;
     timer_flags::register_component_kinds(builder)?;
+    effect_aura::register_component_kinds(builder)?;
+    swim::register_component_kinds(builder)?;
     potion::register_component_kinds(builder)?;
     crossbow::register_component_kinds(builder)?;
     spell::register_component_kinds(builder)?;

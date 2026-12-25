@@ -30,6 +30,7 @@ use crate::entity::mob::constants::{
     COBWEB_HOLD, FRICTION_SAMPLE_DEPTH, HONEY_JUMP, HONEY_SIDE_KEEP, HONEY_SLIDE_SPEED,
     POWDER_SNOW_HOLD, POWDER_SNOW_LANDING_FALL, POWDER_SNOW_LANDING_TOP, SOUL_SAND_ACCELERATION,
     STICKY_GROUND_KEEP, STICKY_GROUND_MAX_VERTICAL, STICKY_GROUND_VERTICAL, SWEET_BERRY_HOLD,
+    SWEET_BERRY_MIN_MOVE,
 };
 use crate::registry::block::StateValue;
 use crate::registry::collision::Aabb;
@@ -43,7 +44,8 @@ const TOUCH: f64 = 1.0e-7;
 const BUSH_GROWTH: &str = "growth";
 
 /// The blocks a mob's body was in when its last move started. The physics
-/// step writes it; `mob::environment` hurts and freezes by it.
+/// step writes it, for a rider the step onto its seat
+/// (`entity::riding::seats`); `mob::environment` hurts and freezes by it.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct BlockContact {
     pub cobweb: bool,
@@ -128,6 +130,11 @@ impl BlockContact {
         .into_iter()
         .find(|&(inside, kind, _)| inside && !immunity.contains(kind))
         .map(|(_, _, hold)| DVec3::from_array(hold))
+    }
+
+    /// Whether a body that moves by `moved` in these blocks is hurt by thorns.
+    pub fn pricks(&self, moved: DVec3) -> bool {
+        self.thorns && moved.x.abs().max(moved.z.abs()) >= SWEET_BERRY_MIN_MOVE
     }
 
     /// Whether these blocks break a fall: those that hold the body, and the

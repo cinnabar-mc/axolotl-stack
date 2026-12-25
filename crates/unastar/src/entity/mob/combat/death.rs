@@ -25,6 +25,7 @@ use unastar_rules::ids::Enchantment;
 
 use crate::ecs::resources::TickCounter;
 use crate::entity::components::{Health, OnGround, Player, Position};
+use crate::entity::definition::apply_pending_definition;
 use crate::entity::definition::flags::ActorFlags;
 use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::definition::properties::ActorProperties;
@@ -83,6 +84,9 @@ pub fn begin_death(world: &mut World, mob: Entity) {
         },
     ));
     send_actor_event(world, mob, EnumsActorEvent::Death, 0);
+    // What an event of this tick changed counts: a pig or sheep sheared right
+    // before the blow already gave its saddle or wool.
+    apply_pending_definition(world, mob);
     drop_loot(world, mob);
     crate::entity::mob::gear::drops::drop_equipment(world, mob, killed_by_player);
     crate::entity::mob::gear::inventory::drop_inventory(world, mob, true);
@@ -157,8 +161,9 @@ fn drop_loot(world: &mut World, mob: Entity) {
             .get::<ActorFlags>(mob)
             .is_some_and(|flags| flags.get(actor_flags::BABY).unwrap_or(false)),
         mark_variant: crate::entity::mob::components::variant::mark_variant_of(world, mob),
-        // Riding is not implemented: no mob has a vehicle.
-        vehicle: None,
+        vehicle: crate::entity::riding::mount_of(world, mob)
+            .and_then(|mount| world.get::<MobKind>(mount))
+            .map(|kind| kind.0.actor_type),
         // Burnt to death after a player's hit, the mob has no last attacker.
         killer: killer_type(world, mob).or_else(|| killed_by_player.then_some(ActorType::Player)),
         damager: damager_type(world, mob),

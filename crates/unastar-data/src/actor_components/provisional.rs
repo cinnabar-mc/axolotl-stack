@@ -655,3 +655,10 @@ pub const CELEBRATE_HUNT_RADIUS: f32 = 16.0;
 pub const INVENTORY_CONTAINER_TYPE: &str = "none";
 /// `inventory_size` 5 slots.
 pub const INVENTORY_SIZE: i32 = 5;
+
+// minecraft:mob_effect (Mojang form `minecraft_mob_effect.form.json`)
+
+/// `effect_range` 0.2.
+pub const MOB_EFFECT_RANGE: f32 = 0.2;
+/// `effect_time` 10 seconds.
+pub const MOB_EFFECT_TIME: f32 = 10.0;

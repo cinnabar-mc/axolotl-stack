@@ -8,8 +8,9 @@
 //! items on a baby (feed, pause, resume), `minecraft:breedable` items on an
 //! adult (love mode), then the `minecraft:interact` rows. The first that
 //! applies uses the held item (one is consumed outside creative) and makes
-//! the mob [`Persistent`]. [`use_spawn_egg_on_block`] is the block-face
-//! spawn egg path.
+//! the mob [`Persistent`]; when none does, or with an empty hand, the player
+//! mounts the mob if it can (`entity::riding::requests`).
+//! [`use_spawn_egg_on_block`] is the block-face spawn egg path.
 
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
@@ -40,10 +41,12 @@ use crate::entity::mob::life::ageing::BabyAge;
 use crate::entity::mob::state::{BreedCooldown, Dead, InLove, Persistent};
 use crate::entity::mob::{MobKind, SpawnCause, constants, spawn_mob};
 use crate::item::ItemStack;
+use crate::server::game::client_packets::permissions::{Ability, may};
 use crate::server::game::types::ItemRegistryResource;
 use crate::server::game::{send_slot, world_stack};
 
-/// A player uses their held item on `target`.
+/// A player uses their held item on `target`. Spectators and dead players
+/// use nothing.
 pub fn player_interact(
     world: &mut World,
     player: Entity,
@@ -59,23 +62,32 @@ pub fn player_interact(
     ) else {
         return;
     };
-    if mode == GameMode::Spectator {
+    if mode == GameMode::Spectator
+        || world.get::<Health>(player).is_some_and(Health::is_dead)
+        || !may(world, player, Ability::DoorsAndSwitches)
+    {
         return;
     }
     if transaction.slot != i32::from(slot) {
         resend_held(world, player);
         return;
     }
-    let Some(held) = held_item(world, player).cloned() else {
+    // The bucket takes the mob with it.
+    if crate::server::game::item_use::fish_bucket::take(world, player, target) {
         return;
-    };
-    let used = apply_dye(world, player, target, &held)
-        || spawn_baby_from_egg(world, player, target, &held)
-        || ageable_interaction(world, player, target, &held)
-        || fall_in_love(world, player, target, &held)
-        || authored_interaction(world, player, target);
+    }
+    let held = held_item(world, player).cloned();
+    let used = held.is_some_and(|held| {
+        apply_dye(world, player, target, &held)
+            || spawn_baby_from_egg(world, player, target, &held)
+            || ageable_interaction(world, player, target, &held)
+            || fall_in_love(world, player, target, &held)
+            || authored_interaction(world, player, target)
+    });
     if used {
         world.entity_mut(target).insert(Persistent);
+    } else {
+        crate::entity::riding::requests::use_on(world, player, target);
     }
 }
 
@@ -348,13 +360,22 @@ pub struct InteractCooldown {
     pub until_tick: u64,
 }
 
+/// The tick a `minecraft:interact` row last ran on the mob. What a row takes
+/// from it (its saddle, its wool, the mooshroom itself) goes when the event's
+/// component groups apply, later in the tick, so a second click of the tick
+/// would take it again.
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
+#[component(storage = "SparseSet")]
+struct InteractedAt(u64);
+
 /// The first `minecraft:interact` row whose filter passes (other = the
 /// player) and whose cooldown is not running: shows its particle, swings the
 /// player's arm, uses or wears the held item, heals the mob by
 /// `health_amount`, hands out `transform_to_item` and `add_items` loot, drops
 /// `spawn_items` loot, plays the row's sounds, hands an admired item to the
 /// mob (`mob::ai::admire`), starts the cooldown and fires the row's event on
-/// the mob.
+/// the mob. One row a mob and tick ([`InteractedAt`]), whoever clicks: a later
+/// click only gets its slot corrected.
 ///
 /// BDS 1.26.51 sends the particle, the swing and the inventory change while
 /// it handles the player's packet and the sounds (at the middle of the mob's
@@ -403,6 +424,11 @@ fn authored_interaction(world: &mut World, player: Entity, target: Entity) -> bo
     }) else {
         return false;
     };
+    if world.get::<InteractedAt>(target) == Some(&InteractedAt(now)) {
+        resend_held(world, player);
+        return true;
+    }
+    world.entity_mut(target).insert(InteractedAt(now));
     let mut results = Vec::new();
     if let Some(matcher) = &row.transform_to_item {
         let Some(stack) = modern_item(matcher).and_then(|id| world_stack(world, id, 1)) else {

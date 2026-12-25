@@ -40,7 +40,7 @@ use jolyne::valentine::{
 };
 use parking_lot::Mutex;
 use uuid::Uuid;
-use valentine::bedrock::codec::{BedrockCodec, NbtCompoundBody};
+use valentine::bedrock::codec::{BedrockCodec, BedrockSized, NbtCompoundBody};
 
 /// Player colours (ARGB) in the order BDS 1.26.51 hands them out (21 players
 /// online at once in the `twenty-one-players` roster fixture).
@@ -60,6 +60,10 @@ pub const PLAYER_COLOURS: [u32; 13] = [
     0xFF19_BD9F,
 ];
 
+/// The largest skin a join's player lists carry, in bytes on the wire: twice
+/// a 128 by 128 one. With 100 players online that is 12.5 MiB in one tick.
+const MAX_LISTED_SKIN_BYTES: usize = 128 * 1024;
+
 /// `LevelEventGeneric` id of the sleeping-player count.
 pub const LEVEL_EVENT_SLEEPING_PLAYERS: i32 = 9801;
 
@@ -68,7 +72,9 @@ pub const LEVEL_EVENT_SLEEPING_PLAYERS: i32 = 9801;
 pub struct RosterEntry(pub Box<PlayerListPacketPayloadAddEntry>);
 
 impl RosterEntry {
-    /// The entry of a player from its identity and login client data.
+    /// The entry of a player from its identity and login client data. It
+    /// checks and writes the skin, which can take a tenth of a second: the
+    /// connection task builds it, never the game loop.
     pub fn new(
         uuid: Uuid,
         unique_id: i64,
@@ -87,7 +93,7 @@ impl RosterEntry {
             xblxuid: xuid.unwrap_or_default().into(),
             platform_online_id: client.platform_online_id.as_str().into(),
             build_platform: build_platform(client.device_os),
-            serialized_skin: skin(client),
+            serialized_skin: login_skin(client),
             is_teacher: false,
             is_host: false,
             is_sub_client: false,
@@ -103,6 +109,36 @@ impl RosterEntry {
 
     pub fn unique_id(&self) -> i64 {
         self.0.actor_unique_id.actor_unique_id
+    }
+
+    /// Whether the skin is too large to be copied into the player lists of a
+    /// join, which are built in one tick.
+    pub fn has_large_skin(&self) -> bool {
+        self.0.serialized_skin.encoded_size() > MAX_LISTED_SKIN_BYTES
+    }
+
+    /// The entry as a joining player and the ones online are sent it: with a
+    /// plain skin instead of a large one, which follows in a `PlayerSkin`
+    /// (`appearance::skin::owe_large_skins`).
+    fn listed(&self) -> Box<PlayerListPacketPayloadAddEntry> {
+        if !self.has_large_skin() {
+            return self.0.clone();
+        }
+        let entry = &*self.0;
+        Box::new(PlayerListPacketPayloadAddEntry {
+            action: PlayerListPacketPayloadAddEntryAction::Add,
+            uuid: entry.uuid,
+            actor_unique_id: entry.actor_unique_id.clone(),
+            player_name: entry.player_name.clone(),
+            xblxuid: entry.xblxuid.clone(),
+            platform_online_id: entry.platform_online_id.clone(),
+            build_platform: entry.build_platform,
+            serialized_skin: plain(),
+            is_teacher: entry.is_teacher,
+            is_host: entry.is_host,
+            is_sub_client: entry.is_sub_client,
+            player_color: entry.player_color.clone(),
+        })
     }
 
     #[cfg(test)]
@@ -248,6 +284,28 @@ pub fn add_packet<'a>(entries: impl IntoIterator<Item = &'a RosterEntry>) -> Pla
     }
 }
 
+/// The `PlayerList` of a join adding `entries`, in the given order, without
+/// the large skins of anyone but `own` ([`RosterEntry::listed`]): its client
+/// would show itself plain.
+pub fn join_list<'a>(
+    entries: impl IntoIterator<Item = &'a RosterEntry>,
+    own: Option<Uuid>,
+) -> PlayerListPacket {
+    let listed = |entry: &RosterEntry| {
+        if Some(entry.uuid()) == own {
+            entry.0.clone()
+        } else {
+            entry.listed()
+        }
+    };
+    PlayerListPacket {
+        entries: entries
+            .into_iter()
+            .map(|entry| PlayerListPacketEntriesItem::AddEntry(listed(entry)))
+            .collect(),
+    }
+}
+
 /// A `PlayerList` removing the player `uuid`.
 pub fn remove_packet(uuid: Uuid) -> PlayerListPacket {
     PlayerListPacket {
@@ -378,7 +436,7 @@ pub fn build_platform(device_os: i32) -> EnumsBuildPlatform {
 }
 
 mod skin;
-pub use skin::skin;
+pub use skin::{MAX_SKIN_BYTES, SkinRefusal, checked, login_skin, plain};
 
 #[cfg(test)]
 mod probe_tests;

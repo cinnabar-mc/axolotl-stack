@@ -19,6 +19,7 @@ use crate::entity::mob::combat::{explode, fire};
 use crate::entity::mob::components::explode::Fuse;
 use crate::entity::mob::events::{MobFacts, fire_event};
 use crate::entity::player_life::environment::ignite_player;
+use crate::server::game::client_packets::permissions::{Ability, may};
 use crate::world::rules::{Difficulty, GameRules};
 
 /// How far back along its flight a projectile looks for the cell in front of
@@ -45,6 +46,10 @@ pub(super) fn light_block(
     flight: DVec3,
 ) {
     let by_mob = owner.is_none_or(|owner| world.get::<Player>(owner).is_none());
+    // A player that hit it back answers for it.
+    if owner.is_some_and(|owner| !by_mob && !may(world, owner, Ability::Build)) {
+        return;
+    }
     let griefing = world
         .get_resource::<GameRules>()
         .is_none_or(|rules| rules.mob_griefing);

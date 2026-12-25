@@ -137,26 +137,35 @@ pub fn run(ctx: &mut CommandContext<'_>, args: SummonArgs) -> CommandResult {
     {
         return failure!("commands.summon.failed");
     }
-    let entity =
-        spawn_mob(ctx.world, &identifier, position, yaw, cause).map_err(|error| match error {
-            MobSpawnError::Unsupported { identifier, reason } => {
-                CommandOutput::failure(format!("Unable to summon {identifier}: {reason}"), vec![])
-            }
-            _ => CommandOutput::failure("commands.summon.failed", vec![]),
-        })?;
+    let entity = spawn_mob(ctx.world, &identifier, position, yaw, cause).map_err(refused)?;
     if let Some(event) = event {
         crate::entity::mob::events::fire_event(ctx.world, entity, &event, None)
             .map_err(|_| CommandOutput::failure("commands.summon.failed", vec![]))?;
         crate::entity::definition::apply_pending_definitions(ctx.world);
     }
-    if let Some(name) = name
-        && let Some(mut metadata) = ctx.world.get_mut::<EntityMetadata>(entity)
-    {
-        let tagged = std::mem::take(&mut *metadata).with_nametag(&name);
-        *metadata = tagged;
-        crate::entity::mob::life::naming::named(ctx.world, entity, &name);
+    if let Some(name) = name {
+        name_mob(ctx.world, entity, &name);
     }
     success!("commands.summon.success")
+}
+
+/// The answer for an actor that could not be spawned.
+pub(super) fn refused(error: MobSpawnError) -> CommandOutput {
+    match error {
+        MobSpawnError::Unsupported { identifier, reason } => {
+            CommandOutput::failure(format!("Unable to summon {identifier}: {reason}"), vec![])
+        }
+        _ => CommandOutput::failure("commands.summon.failed", vec![]),
+    }
+}
+
+/// Give a summoned mob its name tag.
+pub(super) fn name_mob(world: &mut World, mob: Entity, name: &str) {
+    if let Some(mut metadata) = world.get_mut::<EntityMetadata>(mob) {
+        let tagged = std::mem::take(&mut *metadata).with_nametag(name);
+        *metadata = tagged;
+        crate::entity::mob::life::naming::named(world, mob, name);
+    }
 }
 
 /// Replays of the committed BDS 1.26.51 command capture

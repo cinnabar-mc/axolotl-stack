@@ -169,7 +169,8 @@ impl Arena {
 
     /// A mob of `identifier` with its feet at `feet`, a baby exactly when
     /// `baby`, that drew a spawn branch with component groups (the zombie
-    /// pigman can draw an undeclared one and spawn without any).
+    /// pigman can draw an undeclared one and spawn without any) and brings no
+    /// rider (one spider in a hundred does at night).
     pub(super) fn spawn(&mut self, identifier: &str, feet: DVec3, baby: bool) -> Entity {
         let world = self.world();
         for _ in 0..2000 {
@@ -178,6 +179,7 @@ impl Arena {
             apply_pending_definitions(world);
             if flag(world, mob, actor_flags::BABY) == baby
                 && world.get::<ActorFamilies>(mob).is_some()
+                && world.get::<components::riding::RidersDue>(mob).is_none()
             {
                 return mob;
             }

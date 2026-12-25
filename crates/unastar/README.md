@@ -226,6 +226,23 @@ nearby players and the client packets BDS ignores are ignored
 (`server/game/client_packets.rs`); evidence in
 `crates/bds-extractor/captures/1.26.51/protocol/`.
 
+Other players see what the server says a player holds and wears (`server/game/appearance/`,
+decision 0096): the held item in `AddPlayer`, off hand and armour right after it. A change of the held
+item is shown when its client reports it, as on BDS, off hand and armour when they change, each at most
+once a tick. A skin changed during play (`PlayerSkin`) passes the same check as a login's
+(`roster::checked`: 2 MiB, 65,536 values in its geometry), on a thread of its own, once every ten seconds
+for each 64 KiB of it, and stays for later joiners. Skins go out one receiver after the other, 1 MiB a tick;
+one over 128 KiB is plain in the player lists of a join and follows. What one client can have relayed to
+others (chat, `/me`, `/say`, `/tell`, swings, emotes, bites) comes out of a budget of 40 packets that refills
+by 2 a tick and also pays for every 512 bytes (`client_packets/limits.rs`). A client's own `LevelSoundEvent`
+is dropped.
+
+Permission levels are visitor, member, operator and custom (`client_packets/permissions.rs`), given by
+`/op`, `/deop`, `/permission set` or an operator in the pause screen's player list. The server refuses
+breaking, placing, using blocks, opening containers and hurting that a player's abilities do not
+include, and ends what a player was doing with one it loses. Difficulty and game mode can be changed from
+the settings screen by players who may run `/difficulty` and `/gamemode`.
+
 ## World Generation
 
 `[world.generator]` selects the generator; new configs default to Java-style terrain:
@@ -824,6 +841,19 @@ match BDS, but how they fight was never swept: the provisional values are in the
 parity rows. Raids, patrols and villages are not implemented, so nobody leads,
 celebrates or heals a raider.
 
+The fish, the tadpole and the squids live in water. A mob with
+`minecraft:movement.sway` swims with the control of `mob::ai::swim` (turning and
+pushing as BDS's tadpole was measured to), along the swim paths of
+`entity::navigation::swim`; `random_swim`, `swim_wander` and `swim_idle` give it
+its goals, and `minecraft:flocking` (`mob::ai::swim_flock`) bends its course to
+its school. Kelp, seagrass and waterlogged blocks count as water for it. The
+squid classes swim in strokes instead (`mob::ai::swim_squid`). The pufferfish
+puffs up through `minecraft:entity_sensor` (`mob::life::entity_sensor`) and
+poisons through `minecraft:mob_effect` (`mob::ai::effect_aura`). A water bucket
+used on a fish keeps its saved record in the item and gives the same fish back
+(`item_use::fish_bucket`). Schools, squids and flopping are not measured on BDS;
+`docs/research/mob-runtime-constants.md` lists the provisional values.
+
 The enderman (`sweep.py enderman --client-capture`, three rounds, distilled
 by `tools/bds-sweep/mob_fixture.py` into
 `src/entity/mob/ai/testdata/bds-1.26.51-enderman.json`;
@@ -1219,9 +1249,20 @@ chunk gets `2 x randomtickspeed` random positions per game tick (a block is tick
 farmland around them, sugar cane ages and grows to three blocks, farmland dries away from
 water and turns to dirt, grass spreads to dirt, leaves with no log within four steps through
 leaves decay, and copper oxidises (a door's halves together), held back by younger copper
-near it. Crops grow and grass spreads only in light; the levels are ours, not measured. Ice
-and snow layers melt by block light, and lava lights what it ignites. Not modelled: cactus
-flowers, saplings, bamboo, kelp, vines and the other random-tick blocks.
+near it. Crops grow and grass spreads only at a light of 9 (measured); crops by the light of the
+hour, so at night only beside a light. Ice and snow layers melt by block light, and lava lights
+what it ignites.
+
+The other plants grow in `server/game/growth/`, by random ticks and by bone meal: saplings,
+stems and the small crops, cacti with their flowers (measured like the crops), bamboo, kelp,
+the climbing vines, chorus, mushrooms, sea pickles and budding amethyst. Their rates follow public
+references; saplings, stems, berries and bamboo need the light measured for wheat. Trees, huge
+mushrooms and fungi are features of the Java-style generator, run on an overlay of the live blocks:
+they appear whole through the normal block writes, or not at all when they do not fit or reach a
+chunk that is not loaded (decision [0087](../../docs/decisions/0087-grow-saplings-with-the-java-style-tree-features.md)).
+Random ticks try at most four trees in a game tick (`TREES_PER_TICK`); the other saplings try
+again later. Liquids and coral beside a plant react to it as to any other block.
+Not modelled: poplar saplings, bee nests and eggs.
 
 Weather (`world/weather/`): rain and thunder each have a countdown that flips them while
 `doWeatherCycle` is on; `/weather` sets both, `level.dat` keeps both. `weather::sky` answers
@@ -1375,8 +1416,8 @@ scenarios); "public reference" rows are not measured yet and are listed in
 | Fire charges on blocks | done | public reference; not measured |
 | Flint and steel: the click corrections, update, `ignite` position, relit campfire actor data and wear (no slot update) | done | BDS capture (`server/game/item_use/flint_tests.rs`) |
 | Placed containers announced with actor data: chests, ender chests and barrels, not furnaces or hoppers | done | BDS capture (`server/game/containers/tests.rs`) |
-| Bone meal on crops, stems, berry bushes and grass | done | public reference; saplings (tree features) and flowers not done |
-| Buckets: take and place water, lava, powder snow; milk | done | BDS buckets capture (`server/game/item_use/bucket_tests.rs`, sounds at the player's feet); liquids do not flow, no waterlogging, fish/axolotl buckets not done (their mobs cannot spawn) |
+| Bone meal on crops, stems, grass, saplings, mushrooms, fungi, nylium, moss, bamboo, vines, kelp, sugar cane and sea pickles | done | public reference (`server/game/growth/`); flowers, dripleaves, seagrass and glow lichen not done |
+| Buckets: take and place water, lava, powder snow; milk | done | BDS buckets capture (`server/game/item_use/bucket_tests.rs`, sounds at the player's feet); liquids do not flow, no waterlogging, fish and tadpole buckets keep their mob (`server/game/item_use/fish_bucket.rs`), the axolotl's is not done (it cannot spawn) |
 | Fishing: cast, flight, bobbing, bite, catch, pulling mobs, wear | done | BDS fishing recording replayed (`server/game/item_use/fishing/tests.rs`); wait and bite lengths, rain, range and the rod's durability provisional (parity `player.fishing`) |
 | Bow, crossbow, snowball, egg | done | capture (speeds 3.0/3.15/1.5, sounds); throws replayed against the BDS throwables capture (`server/game/item_use/throw_tests.rs`); draw curve and spread are public references |
 | Splash potions and experience bottles: splash colours, effects by distance, fire put out, orbs | done | BDS throwables captures (`server/game/item_use/throw_tests.rs`); the splash reaches players only |

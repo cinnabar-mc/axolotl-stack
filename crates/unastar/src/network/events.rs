@@ -28,8 +28,10 @@ pub enum NetworkEvent {
         saved_data: Option<Box<crate::storage::PlayerData>>,
         /// The enchanting seed the player's `StartGame` carried.
         enchanting_seed: u32,
-        /// The validated login client data (skin, platform); `None` in tests.
-        client_data: Option<Box<jolyne::auth::ClientData>>,
+        /// The player's list entry, built from its validated login by the
+        /// connection task: checking a skin is too slow for the game loop.
+        /// `None` in tests.
+        roster_entry: Option<Box<crate::server::game::roster::RosterEntry>>,
         /// The chunk radius granted to the client (`ChunkRadiusUpdated`).
         chunk_radius: i32,
         /// Bounded channel to send packets to this player.

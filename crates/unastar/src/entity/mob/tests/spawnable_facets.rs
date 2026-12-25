@@ -1395,6 +1395,7 @@ fn a_bogged_is_sheared_once_for_two_mushrooms() {
     assert!(flag(a.world(), bogged, actor_flags::SHEARED));
     let wear = |a: &mut Arena| crate::item::enchant::durability_damage(&held_item(a));
     assert_eq!(wear(&mut a), 1);
+    a.ticks(1);
     interact(&mut a, bogged);
     assert_eq!(take_drops(&mut a), Vec::<String>::new());
     assert_eq!(wear(&mut a), 1, "a sheared bogged does not wear the shears");
@@ -1716,6 +1717,13 @@ fn a_piston_pushes_every_pushable_mob_ahead_of_its_head() {
         "minecraft:rabbit",
         "minecraft:goat",
         "minecraft:armadillo",
+        "minecraft:cod",
+        "minecraft:salmon",
+        "minecraft:tropicalfish",
+        "minecraft:pufferfish",
+        "minecraft:tadpole",
+        "minecraft:squid",
+        "minecraft:glow_squid",
         "minecraft:witch",
         "minecraft:vindicator",
         "minecraft:pillager",

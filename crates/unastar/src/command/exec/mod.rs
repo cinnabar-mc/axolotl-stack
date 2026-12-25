@@ -38,6 +38,7 @@ mod place;
 pub(crate) mod probe;
 mod recipe;
 mod replaceitem;
+mod ride;
 mod scoreboard;
 mod scriptevent;
 mod server_tools;
@@ -65,15 +66,19 @@ pub use admin::{
     Allowlist, PlayerLimit, SaveState, ServerFiles, ServerIdentity, WorldFiles, load_identity,
 };
 pub use camera::{CameraState, join_packets as camera_join_packets};
+pub(crate) use difficulty::set_difficulty;
 pub use function::{FunctionRegistry, run_due as run_scheduled_functions};
+pub(crate) use gamemode::follow_default_game_mode;
 pub use gamemode::set_game_mode;
 pub use kick::Kicked;
 pub use mobevent::MobEvents;
+pub(crate) use op::give_level;
 pub use op::{OperatorList, PermissionLevel, UnknownPermissionLevel};
 pub use recipe::{
     INITIAL_RECIPES, UnlockedRecipes, join_packet as recipes_join_packet, newly_unlocked_packet,
     unlockable_recipes,
 };
+pub(crate) use replaceitem::play_equip_sound;
 pub use scoreboard::join_packets as scoreboard_join_packets;
 pub(crate) use setblock::box_loaded;
 pub use stop::StopRequested;
@@ -137,6 +142,7 @@ pub fn register_vanilla(registry: &mut CommandRegistry) {
         .register(sound::run_playsound)
         .register(recipe::run)
         .register(replaceitem::run)
+        .register(ride::run)
         .register(chat::run_say)
         .register(admin::run_save)
         .register(function::run_schedule)

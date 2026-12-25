@@ -39,6 +39,7 @@ use crate::entity::mob::gear::{GearSlot, MobEquipment, PendingEquip};
 use crate::entity::mob::life::celebrate::Celebrating;
 use crate::entity::mob::state::{AttackTarget, Dead, InLove, LastHurt, LastPlayerHit, Persistent};
 use crate::entity::mob::*;
+use crate::entity::riding::{Boarding, Refusal, can_ride, mount};
 use crate::entity::spawn_item_drop;
 use crate::item::ItemStack;
 use crate::item::enchant::with_enchantments;
@@ -879,6 +880,27 @@ fn a_baby_hoglin_follows_an_adult_and_grows_up_on_fungus() {
     a.ticks(3);
     assert!(!flag(&mut a, baby, actor_flags::BABY));
     assert!(events::is_family(a.world(), baby, "hoglin_huntable"));
+}
+
+/// `rideable`: a baby hoglin seats three baby piglins and no player; an adult
+/// seats no one.
+#[test]
+fn a_baby_hoglin_seats_three_baby_piglins() {
+    let mut a = floor(225, Difficulty::Normal, GameMode::Creative);
+    let hoglin = a.spawn(HOGLIN, at(0.5), true);
+    let adult = a.adult(HOGLIN, at(4.5));
+    let piglins = [(); 4].map(|()| a.spawn(PIGLIN, at(0.5), true));
+    let player = a.player;
+    let world = a.world();
+    assert_eq!(can_ride(world, player, hoglin), Err(Refusal::Family));
+    assert_eq!(
+        can_ride(world, piglins[0], adult),
+        Err(Refusal::NotRideable)
+    );
+    for piglin in &piglins[..3] {
+        assert_eq!(mount(world, *piglin, hoglin, Boarding::Placed), Ok(()));
+    }
+    assert_eq!(can_ride(world, piglins[3], hoglin), Err(Refusal::Full));
 }
 
 /// `behavior.nearest_prioritized_attackable_target` with entries like the

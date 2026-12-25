@@ -51,6 +51,7 @@ use crate::entity::player_life::hurt;
 use crate::entity::player_life::sleep::Sleeping;
 use crate::entity::{EntityRandom, PLAYER_EYE_HEIGHT};
 use crate::server::game::block_use;
+use crate::server::game::client_packets::permissions::{Ability, may, may_hurt};
 use crate::server::game::explosion::{
     ExplosionBlocks, ExplosionRandom, Sight, Target, blasted_blocks, exposure, impact, push,
 };
@@ -131,20 +132,22 @@ pub(super) fn burst(world: &mut World, projectile: Entity, owner: Option<Entity>
         level_event(world, at, WIND_BURST_LEVEL_EVENT, 0);
     }
     play_level_sound(world, None, at, &config.sound, -1);
-    push_actors(world, &config, centre);
-    let by_player = owner.is_some_and(|owner| world.get::<Player>(owner).is_some());
-    let allowed = by_player
-        || world
+    push_actors(world, owner, &config, centre);
+    let thrower = owner.filter(|owner| world.get::<Player>(*owner).is_some());
+    let allowed = match thrower {
+        Some(player) => may(world, player, Ability::DoorsAndSwitches),
+        None => world
             .get_resource::<GameRules>()
-            .is_none_or(|rules| rules.mob_griefing);
+            .is_none_or(|rules| rules.mob_griefing),
+    };
     if config.toggles_blocks && allowed {
         work_blocks(world, &config, projectile, centre);
     }
 }
 
 /// Push the actors within twice the burst's power, as far as the burst sees
-/// them.
-fn push_actors(world: &mut World, config: &ExplodeConfig, centre: DVec3) {
+/// them, but nobody its thrower may not hurt.
+fn push_actors(world: &mut World, owner: Option<Entity>, config: &ExplodeConfig, centre: DVec3) {
     let reach = 2.0 * f64::from(config.power);
     let mut targets: Vec<(Target, bool)> = Vec::new();
     let mut players = world.query_filtered::<(
@@ -164,7 +167,10 @@ fn push_actors(world: &mut World, config: &ExplodeConfig, centre: DVec3) {
     for (mob, feet, body) in mobs.iter(world) {
         targets.push((Target::mob(mob, feet.0, body), false));
     }
-    targets.retain(|(target, _)| target.distance(centre) <= reach);
+    targets.retain(|(target, _)| {
+        target.distance(centre) <= reach
+            && owner.is_none_or(|owner| may_hurt(world, owner, target.entity))
+    });
     if targets.is_empty() {
         return;
     }

@@ -1,14 +1,17 @@
 # The tadpole, the vex and the goat on BDS 1.26.51
 
 Findings from sweeps of entities rounds 9 and 10. The vex is modelled (round 10, decision 0070);
-the goat's ram, falls and long jump are modelled from the notes below; the tadpole is measured but not modelled. Only the vex runs are committed
+the goat's ram, falls and long jump are modelled from the notes below. The tadpole swims since
+`mob::ai::swim`, which takes its horizontal motion from the findings below but not its bobbing.
+Only the vex runs are committed
 (`crates/unastar/src/entity/mob/ai/testdata/bds-1.26.51-vex.json`). Re-run them with
 `tools/bds-sweep/sweep.py tadpole|vex|goat --items all --client-capture --difficulty normal`,
 and distil them with `mob_fixture.py`.
 
 ## Tadpole
 
-Blockers (full dump): `behavior.random_swim` and `movement.sway`.
+Modelled in `mob::ai::swim` for every mob with `movement.sway`, except the vertical motion: ours
+pushes straight toward the height of its point.
 
 `sweep.py tadpole --items swim` ran four tadpoles in the glass pool for 600 ticks. They moved
 on 268 to 533 of the ticks.

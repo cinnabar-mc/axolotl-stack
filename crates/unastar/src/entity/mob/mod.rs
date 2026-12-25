@@ -455,6 +455,9 @@ fn spawn_unattached(
                 hash as i32,
             );
         }
+        if archetype.native.puffs {
+            metadata.set_byte(jolyne::valentine::actor_data_i_ds::PUFFED_STATE, 0);
+        }
         if archetype.native.witch.is_some() {
             metadata.set_byte(jolyne::valentine::actor_data_i_ds::USING_ITEM, 0);
         }

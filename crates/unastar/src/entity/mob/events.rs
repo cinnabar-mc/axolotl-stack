@@ -21,8 +21,8 @@ use super::MobKind;
 use super::archetype::MobArchetype;
 use crate::entity::EntityRandom;
 use crate::entity::components::{
-    ContainerWindows, EffectType, Effects, OnGround, PhysicsBody, Player, PlayerState, Position,
-    ScreenKind,
+    ContainerWindows, EffectType, Effects, GameMode, OnGround, PhysicsBody, Player, PlayerState,
+    Position, ScreenKind,
 };
 use crate::entity::definition::events::{
     EventContext, EventEffect, EventEvaluationError, EventHandle, EventOutcome, FilterBinding,
@@ -32,6 +32,7 @@ use crate::entity::definition::flags::ActorFlags;
 use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::definition::properties::{ActorProperties, PropertyError, PropertyValue};
 use crate::entity::definition::{DefinitionState, GroupChange, queue_group_change};
+use crate::entity::riding;
 use crate::entity::systems::BlockSource;
 
 /// The dimension id of the nether (`unastar.toml` `[world] dimension`).
@@ -243,8 +244,9 @@ impl MobFacts<'_> {
 
     /// `is_snow_covered`: snow falls on the biome at the feet (its temperature
     /// is below [`SNOW_TEMPERATURE`](super::constants::SNOW_TEMPERATURE)).
-    /// Provisional: it decides the coat of a rabbit, which nobody has
-    /// compared with BDS at the edge of the snow.
+    /// Provisional: it decides the coat of a rabbit and the rider of a spider
+    /// jockey (a stray), which nobody has compared with BDS at the edge of
+    /// the snow.
     fn snow_covered(&self, entity: Entity) -> Option<bool> {
         let climate = self.biome(entity)?.climate.as_ref()?;
         Some(climate.temperature < super::constants::SNOW_TEMPERATURE)
@@ -370,6 +372,26 @@ pub(crate) fn under_surface(point: DVec3, liquid: crate::registry::block::Liquid
     point.y < surface
 }
 
+/// Whether the `has_ability` filter's ability is one [`has_ability`] knows.
+pub(super) fn known_ability(test: &FilterTest) -> bool {
+    matches!(test.value.as_str(), Some("instabuild" | "invulnerable"))
+}
+
+/// `has_ability`: whether `actor` is a player with `ability`. Its game mode
+/// decides: creative players build instantly, and neither they nor
+/// spectators can be hurt.
+fn has_ability(world: &World, actor: Entity, ability: &str) -> Option<bool> {
+    let mode = world.get::<GameMode>(actor).copied();
+    match ability {
+        "instabuild" => Some(mode == Some(GameMode::Creative)),
+        "invulnerable" => Some(matches!(
+            mode,
+            Some(GameMode::Creative | GameMode::Spectator)
+        )),
+        _ => None,
+    }
+}
+
 impl FilterContext for MobFacts<'_> {
     fn fact(&self, subject: Subject, test: &FilterTest) -> Option<Fact> {
         let entity = self.subject(subject)?;
@@ -403,8 +425,13 @@ impl FilterContext for MobFacts<'_> {
             BuiltinTest::InWater => Fact::Bool(self.in_liquid(entity, false)?),
             BuiltinTest::IsUnderwater => Fact::Bool(self.under_water(entity)?),
             BuiltinTest::InContactWithWater => Fact::Bool(self.touches_water(entity)?),
-            // Riding is not implemented: no actor ever has a vehicle.
-            BuiltinTest::IsVehicleFamily => Fact::Matches(false),
+            BuiltinTest::IsVehicleFamily => {
+                let want = test.value.as_str()?;
+                Fact::Matches(
+                    riding::mount_of(self.world, entity)
+                        .is_some_and(|mount| is_family(self.world, mount, want)),
+                )
+            }
             BuiltinTest::IsBaby => Fact::Bool(
                 self.world
                     .get::<ActorFlags>(entity)
@@ -429,10 +456,10 @@ impl FilterContext for MobFacts<'_> {
                 PropertyValue::Int(value) => Fact::Number(f64::from(value)),
                 _ => return None,
             },
-            // Riding is not implemented: no actor ever has a rider.
-            BuiltinTest::RiderCount => Fact::Number(0.0),
-            // Riding is not implemented: nothing rides anything.
-            BuiltinTest::IsRiding => Fact::Bool(false),
+            BuiltinTest::RiderCount => {
+                Fact::Number(riding::riders_of(self.world, entity).len() as f64)
+            }
+            BuiltinTest::IsRiding => Fact::Bool(riding::mount_of(self.world, entity).is_some()),
             BuiltinTest::HasComponent => {
                 Fact::Matches(self.has_component(entity, test.value.as_str()?)?)
             }
@@ -449,6 +476,9 @@ impl FilterContext for MobFacts<'_> {
                     .get::<PlayerState>(entity)
                     .is_some_and(|state| state.sneaking),
             ),
+            BuiltinTest::HasAbility => {
+                Fact::Matches(has_ability(self.world, entity, test.value.as_str()?)?)
+            }
             BuiltinTest::IsDifficulty => {
                 let want = test.value.as_str()?;
                 Fact::Matches(world_difficulty(self.world)? == want)

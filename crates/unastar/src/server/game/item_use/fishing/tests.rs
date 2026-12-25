@@ -417,6 +417,36 @@ fn a_hooked_cow_is_hit_and_carries_the_hook() {
     );
 }
 
+/// A visitor's hook catches nobody, and one that caught while its owner still
+/// might pulls nobody any more.
+#[test]
+fn a_visitors_line_moves_nobody() {
+    use crate::command::exec::PermissionLevel;
+    use crate::server::game::client_packets::permissions::set_access;
+    let cast = cast_named("cow");
+    for demoted_first in [true, false] {
+        let mut pond = Pond::new();
+        let player = pond.0.player;
+        let cow = pond.cow();
+        if demoted_first {
+            set_access(pond.world(), player, PermissionLevel::Visitor.into());
+        }
+        let hook = pond.cast(&cast);
+        pond.0.tick();
+        let hooked = pond.state(hook).state == HookState::Hooked(cow);
+        assert_eq!(hooked, !demoted_first);
+        set_access(pond.world(), player, PermissionLevel::Visitor.into());
+        for _ in 0..4 {
+            pond.0.tick();
+        }
+        let before = pond.velocity(cow);
+        pond.click(cast.reel.as_ref().expect("the cow was reeled in"));
+        let after = pond.velocity(cow);
+        assert!(after.z <= before.z + 0.1, "{before} {after}");
+        assert!(pond.hook().is_none());
+    }
+}
+
 /// Reeling in costs the rod what it cost BDS's (a catch, too early, off the
 /// ground, a cow), and the hook is gone.
 #[test]

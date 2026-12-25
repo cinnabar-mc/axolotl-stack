@@ -59,6 +59,7 @@ use crate::entity::systems::physics::move_aabb;
 use crate::item::ItemStack;
 use crate::item::enchant::item_tag;
 use crate::registry::collision::Aabb;
+use crate::server::game::client_packets::permissions::may_hurt;
 
 /// A free rocket's upward gain per tick, and its velocity's growth.
 const THRUST: f64 = 0.03;
@@ -484,6 +485,8 @@ fn hurt_around(world: &mut World, at: DVec3, rider: Option<Entity>, damage: f32)
     for (mob, feet, body) in mobs.iter(world_ref) {
         reached(world_ref, mob, false, feet.0, body.height);
     }
+    // The rider answers for the rocket it rides.
+    hurt.retain(|(actor, ..)| rider.is_none_or(|rider| may_hurt(world, rider, *actor)));
     for (actor, player, damage) in hurt {
         let hit = Hit {
             damage,

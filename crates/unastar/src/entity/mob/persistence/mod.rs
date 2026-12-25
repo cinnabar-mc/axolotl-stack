@@ -27,6 +27,7 @@
 //! | `SlotDropChances` | List of Compound | authored drop chances: `Slot` (String: `mainhand`, `offhand`, `head`, `chest`, `legs`, `feet`) and `DropChance` (Float) |
 //! | `ChestItems`, `InventoryVersion` | List of item Compounds, String | what the mob carries (`minecraft:inventory`): each filled slot's item with its `Slot` (Byte) |
 //! | `canPickupItems`, `hasSetCanPickupItems` | Byte | the `pickup_based_on_chance` roll, once made |
+//! | `LinksTag` | List of Compound | mob riders ([`crate::entity::riding::persist`]): `entityID` (Long, the rider's `UniqueID`) and `LinkID` (Int, its place) |
 //! | `Tags` | List of String | the `/tag` tags in the order they were added, when any |
 //!
 //! Restoring spawns the mob without its lifecycle event, replays the saved
@@ -41,6 +42,7 @@
 
 #[cfg(test)]
 mod bds_zombie;
+mod bucketed;
 mod load;
 mod save;
 
@@ -50,6 +52,7 @@ use bevy_ecs::lifecycle::HookContext;
 use bevy_ecs::prelude::*;
 use bevy_ecs::world::DeferredWorld;
 
+pub(crate) use bucketed::{bucket_record, release_bucketed};
 pub use load::{ActorDecodeError, RestoreError, restore_mob};
 use save::encode_mob;
 
@@ -118,20 +121,25 @@ fn unique_id_replaced(mut world: DeferredWorld<'_>, context: HookContext) {
 /// The mob's unique ID, assigning a fresh one on first use. IDs are drawn
 /// from the operating system's randomness (not the seeded gameplay RNG), so
 /// they do not collide with actors stored in other, unloaded chunks.
-fn unique_id(world: &mut World, mob: Entity) -> i64 {
+pub(crate) fn unique_id(world: &mut World, mob: Entity) -> i64 {
     if let Some(id) = world.get::<MobUniqueId>(mob) {
         return id.0;
     }
+    let id = fresh_unique_id(world);
+    world.entity_mut(mob).insert(MobUniqueId(id));
+    id
+}
+
+/// A unique ID no loaded mob has.
+fn fresh_unique_id(world: &mut World) -> i64 {
     world.init_resource::<LoadedActorIds>();
-    let id = loop {
+    loop {
         let id: i64 = rand::random();
         // -1 is the invalid actor ID.
         if id != -1 && id != 0 && !world.resource::<LoadedActorIds>().0.contains(&id) {
-            break id;
+            return id;
         }
-    };
-    world.entity_mut(mob).insert(MobUniqueId(id));
-    id
+    }
 }
 
 /// The NBT a save writes for `mob` (tests).

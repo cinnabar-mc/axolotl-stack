@@ -15,6 +15,7 @@ use crate::entity::components::{GameMode, Health, Player, Position, Rotation, Ve
 use crate::entity::definition::components::RawCollisionBox;
 use crate::entity::mob::constants::MELEE_REACH;
 use crate::registry::collision::Aabb;
+use crate::server::game::client_packets::permissions::{Ability, may};
 
 /// `player` attacks `projectile`; returns whether it was reflected. The
 /// server's own positions decide the reach, as for a hit on a mob
@@ -24,7 +25,8 @@ pub fn struck_by_player(world: &mut World, player: Entity, projectile: Entity) -
         && world
             .get::<GameMode>(player)
             .is_some_and(|mode| *mode != GameMode::Spectator)
-        && !world.get::<Health>(player).is_some_and(Health::is_dead);
+        && !world.get::<Health>(player).is_some_and(Health::is_dead)
+        && may(world, player, Ability::AttackMobs);
     let (Some(eye), Some(look), Some(feet), Some(velocity), Some(flight), Some(rules)) = (
         world.get::<Position>(player).map(|p| p.0),
         world.get::<Rotation>(player).copied(),

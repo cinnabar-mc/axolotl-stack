@@ -40,6 +40,8 @@ use crate::entity::player_life::actor_data::{ExplicitGameMode, PlayerActorData};
 use crate::entity::send_range::{Candidates, ViewerChanges};
 use crate::entity::systems::physics::{BlockSource, collect_block_boxes};
 use crate::registry::collision::Aabb;
+use crate::server::game::appearance::equipment::ShownEquipment;
+use crate::server::game::client_packets::permissions::{GivenAccess, access};
 
 /// One accepted `PlayerAuthInput`, to relay to the player's viewers.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -81,7 +83,13 @@ fn wrap_degrees(degrees: f32) -> f32 {
     (degrees + 180.0).rem_euclid(360.0) - 180.0
 }
 
-fn move_player_packet(runtime_id: i64, relayed: &RelayedMove, on_ground: bool) -> MovePlayerPacket {
+/// `ridden` is the runtime id of what the player rides, 0 on foot.
+fn move_player_packet(
+    runtime_id: i64,
+    relayed: &RelayedMove,
+    on_ground: bool,
+    ridden: u64,
+) -> MovePlayerPacket {
     MovePlayerPacket {
         player_runtime_id: ActorRuntimeId {
             actor_runtime_id: runtime_id as u64,
@@ -99,7 +107,7 @@ fn move_player_packet(runtime_id: i64, relayed: &RelayedMove, on_ground: bool) -
         position_mode: EnumsPlayerPositionModeComponentPositionMode::Normal,
         on_ground,
         riding_runtime_id: ActorRuntimeId {
-            actor_runtime_id: 0,
+            actor_runtime_id: ridden,
         },
         teleport_data: None,
         tick: PlayerInputTick {
@@ -123,14 +131,16 @@ pub fn sync_player_viewers(
             &Rotation,
             &GameMode,
             Has<ExplicitGameMode>,
-            Has<crate::command::Operator>,
+            (Has<crate::command::Operator>, Option<&GivenAccess>),
             &PlayerActorData,
+            Option<&ShownEquipment>,
             Option<&mut ActorViewers>,
         ),
         With<Player>,
     >,
     sessions: Query<(Entity, &PlayerSession, Option<&Position>), With<Player>>,
     relayed: Option<ResMut<RelayedMoves>>,
+    links: crate::entity::riding::links::Links,
     blocks: crate::entity::systems::physics::WorldBlocks,
     mut boxes: Local<Vec<Aabb>>,
 ) {
@@ -159,8 +169,9 @@ pub fn sync_player_viewers(
         rotation,
         game_mode,
         explicit_game_mode,
-        operator,
+        (operator, given_access),
         actor_data,
+        equipment,
         viewers,
     ) in &mut players
     {
@@ -171,7 +182,12 @@ pub fn sync_player_viewers(
         // Inputs reach the viewers that already see the player.
         for relayed in moves.get(&player).into_iter().flatten() {
             let on_ground = standing(&blocks, relayed.position, &mut boxes);
-            let packet = McpePacket::from(move_player_packet(runtime_id.0, relayed, on_ground));
+            let packet = McpePacket::from(move_player_packet(
+                runtime_id.0,
+                relayed,
+                on_ground,
+                links.ridden(player),
+            ));
             for viewer in &viewers.viewers {
                 send(*viewer, &packet);
             }
@@ -189,7 +205,7 @@ pub fn sync_player_viewers(
             }
         }
         if !changes.fresh.is_empty() {
-            let add = McpePacket::from(super::broadcast::build_add_player_packet(
+            let mut add = super::broadcast::build_add_player_packet(
                 runtime_id.0,
                 uuid.0,
                 &name.0,
@@ -198,13 +214,23 @@ pub fn sync_player_viewers(
                 super::broadcast::add_player_game_type(*game_mode, explicit_game_mode),
                 actor_data,
                 *game_mode,
-                operator,
-            ));
+                access(given_access, operator),
+                equipment.map_or_else(Default::default, |worn| worn.held().clone()),
+            );
+            add.actor_links = links.of(player);
+            let add = McpePacket::from(add);
+            let worn: Vec<McpePacket> = equipment
+                .into_iter()
+                .flat_map(|worn| worn.after_add_player(runtime_id.0))
+                .collect();
             for viewer in changes.fresh {
                 if let Ok((_, session, _)) = sessions.get(viewer)
                     && session.send(add.clone())
                 {
                     viewers.viewers.push(viewer);
+                    for packet in &worn {
+                        let _ = session.send(packet.clone());
+                    }
                 }
             }
         }

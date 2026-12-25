@@ -501,11 +501,13 @@ pub const LEGACY_BUCKET_ITEMS: [(i16, &str); 11] = [
     (12, "minecraft:axolotl_bucket"),
     (13, "minecraft:tadpole_bucket"),
 ];
-/// Legacy loot item names that stand for one modern item; matched without
-/// regard to case, as item names are. Provisional: pmmp's
-/// BedrockItemUpgradeSchema, which agrees with the identity BDS reports for
+/// Legacy item names of loot tables and mob definitions that stand for one
+/// modern item; matched without regard to case, as item names are.
+/// Provisional: pmmp's BedrockItemUpgradeSchema, which agrees with the identity BDS reports for
 /// its own `muttonRaw` furnace recipe input.
-pub const LEGACY_ITEM_NAMES: [(&str, &str); 2] = [
+pub const LEGACY_ITEM_NAMES: [(&str, &str); 3] = [
+    // The pig's `item_controllable` and `boostable`.
+    ("minecraft:carrotOnAStick", "minecraft:carrot_on_a_stick"),
     ("minecraft:muttonRaw", "minecraft:mutton"),
     // `entities/wither_boss` (measured: `/loot … loot "entities/wither_boss"`
     // drops a nether star).
@@ -635,6 +637,14 @@ pub(crate) const EAT_BLOCK_DEFAULT_CONTROLS: crate::entity::goal_selector::GoalC
 pub const LEVEL_EVENT_WAX_ON: i32 = 2030;
 pub const LEVEL_EVENT_WAX_OFF: i32 = 2031;
 pub const LEVEL_EVENT_COPPER_SCRAPE: i32 = 2032;
+
+// --- Growing blocks ---------------------------------------------------------------
+
+/// Level event of a block that grew by hand: BDS 1.26.51 sends it at the
+/// block's corner for a turtle egg added to a clutch (placement captures).
+/// That bone meal sends it too is provisional (public protocol documentation
+/// names it for crop growth).
+pub const LEVEL_EVENT_PARTICLES_CROP_GROWTH: i32 = 2005;
 
 // --- Doors (`minecraft:annotation.break_door`, door path nodes) ------------------
 
@@ -1052,8 +1062,9 @@ pub const CLIMB_SPEED: f64 = 0.2;
 
 /// `is_snow_covered` holds in a biome colder than this: where the weather's
 /// snow falls ([`crate::world::weather::sky`]). It also decides where white
-/// rabbits spawn and which coat a rabbit wears; every biome the vanilla pack
-/// tags `spawns_white_rabbits` is colder.
+/// rabbits spawn, which coat a rabbit wears and the rider of a spider jockey
+/// (a stray where snow falls); every biome the vanilla pack tags
+/// `spawns_white_rabbits` is colder.
 pub const SNOW_TEMPERATURE: f32 = crate::world::weather::sky::FREEZE_TEMPERATURE;
 /// `was_last_hurt_by` remembers a hurt this many ticks; provisional: Java
 /// Edition forgets who hurt a mob after 100 ticks.
@@ -1369,3 +1380,51 @@ pub const SWEET_BERRY_DAMAGE: f32 = 1.0;
 /// A mob moves in the bush when a move takes it at least this far on x or z;
 /// provisional: Java Edition.
 pub const SWEET_BERRY_MIN_MOVE: f64 = 0.003;
+
+// --- Swimmers (`mob::ai::swim`) ---------------------------------------------
+
+/// A swimmer's push up or down is its forward push x this x the height left
+/// to its point (at most [`SWIM_LIFT_REACH`]). BDS 1.26.51's tadpole pushed
+/// 0.049 per block with a forward push of 0.0098
+/// (`docs/research/tadpole-and-vex-bds-1.26.51.md`); that the factor follows
+/// the forward push for faster fish is provisional.
+pub const SWIM_LIFT_FACTOR: f64 = 5.0;
+/// The height difference past which that push no longer grows (same runs).
+pub const SWIM_LIFT_REACH: f64 = 0.25;
+/// A swimmer searches at most one path in this many ticks and, with no one
+/// near, looks for actors to avoid once in as many. A bound on search work, not
+/// a behaviour value.
+pub const SWIM_SEARCH_TICKS: u64 = 4;
+/// ... and waits this long after a search that found nothing.
+pub const SWIM_RETRY_TICKS: u64 = 20;
+/// Upward speed of a fish flopping on land; provisional: Java Edition's fish.
+pub const FLOP_JUMP: f64 = 0.4;
+/// Largest sideways speed a flop adds on each axis; provisional: as above.
+pub const FLOP_DRIFT: f64 = 0.05;
+/// A swimmer looks for its school again every this many ticks, on its own turn.
+/// A bound on search work, not a behaviour value.
+pub const FLOCK_SENSE_TICKS: u64 = 10;
+/// An effect aura (`minecraft:mob_effect`) renews an effect that has lost
+/// this many ticks; provisional: how often BDS renews it is not measured.
+pub const AURA_RENEW_TICKS: u32 = 20;
+
+// --- Squids (`mob::ai::swim_squid`) -----------------------------------------
+// Provisional throughout: BDS's squids are not measured; the values are Java
+// Edition's squid.
+
+/// Chance per tick that a drifting squid picks a new course.
+pub const SQUID_TURN_CHANCE: f32 = 1.0 / 50.0;
+/// Chance that a squid's stroke rate changes after a full stroke.
+pub const SQUID_RATE_CHANGE_CHANCE: f32 = 0.1;
+/// The fastest stroke, radians a tick (drawn between half of it and this).
+pub const SQUID_STROKE_RATE: f32 = 0.2;
+/// The share of the closing half stroke after which the squid shoots off.
+pub const SQUID_THRUST_POINT: f32 = 0.75;
+/// The thrust kept per tick while the tentacles open.
+pub const SQUID_THRUST_DECAY: f64 = 0.9;
+/// The share of the way to its course a squid's body turns per tick.
+pub const SQUID_TURN_SHARE: f32 = 0.1;
+/// A hurt squid flees for this many ticks after the hit...
+pub const SQUID_FLEE_TICKS: u64 = 100;
+/// ... while its attacker is within this many blocks.
+pub const SQUID_FLEE_RANGE: f64 = 10.0;

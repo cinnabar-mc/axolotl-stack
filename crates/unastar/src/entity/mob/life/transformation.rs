@@ -14,6 +14,7 @@ use crate::entity::mob::interaction::naming::set_custom_name;
 use crate::entity::mob::net::sound::{body_centre, play_level_sound};
 use crate::entity::mob::state::{Dead, Persistent};
 use crate::entity::mob::{MobKind, spawn_transformed};
+use crate::entity::riding::{self, Leave};
 
 /// A mob due to transform: itself, its transformation, feet and facing.
 type Due = (Entity, TransformationConfig, DVec3, f32);
@@ -34,8 +35,10 @@ type Transforming<'a> = (
 /// can stay one), takes its equipment when the transformation preserves it
 /// and what every mob keeps ([`carry_over`]), the old mob's inventory falls
 /// when the transformation drops it, the transformation sound plays, and the
-/// mob despawns. A target that cannot be spawned leaves the mob as it is (the
-/// transformation is dropped and logged).
+/// mob despawns. A mob that rides gets off first, and its own riders get off
+/// beside the new mob, which takes neither them nor a saddle (provisional: no
+/// transformation of a ridden mob is captured). A target that cannot be
+/// spawned leaves the mob as it is (the transformation is dropped and logged).
 pub fn tick_transformations(
     world: &mut World,
     mobs: &mut QueryState<Transforming<'static>, (With<MobKind>, Without<Dead>)>,
@@ -67,7 +70,11 @@ pub fn tick_transformations(
             world.entity_mut(mob).insert(TransformationDue(tick));
         }
     }
-    for (mob, config, feet, yaw) in due.drain(..) {
+    for (mob, config, mut feet, yaw) in due.drain(..) {
+        if riding::dismount(world, mob, Leave::Unseated) {
+            // It changes where it got off its mount.
+            feet = world.get::<Position>(mob).map_or(feet, |p| p.0);
+        }
         match spawn_transformed(world, &config.into, feet, yaw, mob) {
             Ok(into) => {
                 carry_over(world, mob, into);
@@ -84,6 +91,7 @@ pub fn tick_transformations(
                 {
                     play_level_sound(world, Some(into), centre, sound, -1);
                 }
+                riding::let_off(world, mob);
                 world.despawn(mob);
             }
             Err(error) => {

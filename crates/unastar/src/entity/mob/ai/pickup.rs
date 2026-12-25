@@ -33,8 +33,8 @@
 //! item is not in `excluded_items`, else to its hand (the shield to the
 //! off hand); an item it displaces there drops too. Equipped items count
 //! as picked up (they always drop on death) and the mob becomes
-//! persistent. Riding is not implemented, so the zombie's refusal to pick
-//! eggs up while riding a chicken never applies.
+//! persistent. A zombie riding a chicken still picks eggs up (vanilla's
+//! refuses).
 
 use bevy_ecs::prelude::*;
 use glam::DVec3;

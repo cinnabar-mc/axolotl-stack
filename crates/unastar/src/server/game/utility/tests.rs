@@ -746,6 +746,20 @@ fn a_page_the_book_does_not_have_or_out_of_reach_is_not_turned() {
     assert!(answered, "the client is shown the real page");
 
     let player = arena.0.player;
+    for (level, signal) in [
+        (crate::command::exec::PermissionLevel::Visitor, 1),
+        (crate::command::exec::PermissionLevel::Member, 8),
+    ] {
+        crate::server::game::client_packets::permissions::set_access(
+            arena.world(),
+            player,
+            level.into(),
+        );
+        arena.turn_page(1);
+        assert_eq!(arena.signal(AT), Some(signal), "{level}");
+    }
+    arena.turn_page(0);
+    arena.ticks(10);
     let far = AT.as_dvec3() + DVec3::new(READING_REACH + 2.0, 0.0, 0.0);
     *arena.world().get_mut::<Position>(player).unwrap() = Position(far);
     arena.turn_page(2);

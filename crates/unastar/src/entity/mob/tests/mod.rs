@@ -6,7 +6,8 @@
 //! ([`passive`]), the zombie ([`zombie`]), the other hostile mobs
 //! ([`hostile`]), door breaking ([`doors`]), environment sensors and
 //! timers ([`sensors`]), anger replayed against BDS captures ([`anger`]),
-//! projectile actors replayed against BDS captures ([`projectiles`]), the
+//! projectile actors replayed against BDS captures ([`projectiles`]), mobs
+//! and players riding mobs ([`riding`]), the
 //! silverfish replayed against BDS sweeps ([`silverfish`]), the polar bear
 //! replayed against BDS sweeps ([`polar_bear`]), the slime and
 //! magma cube replayed against BDS sweeps ([`slime`]), the enderman's
@@ -18,12 +19,14 @@
 //! ([`armadillo`]),
 //! the raiders ([`raiders`]) and what each does alone: the witch against
 //! BDS sweeps ([`witch`]), the vindicator and pillager ([`illagers`]) and
-//! the evoker with its fangs ([`evoker`]),
+//! the evoker with its fangs ([`evoker`]), the water mobs ([`aquatic`]),
 //! the hoglin, piglin and piglin brute ([`nether`]), and
 //! shared behaviour checked mob by mob for every spawnable mob that uses it
 //! ([`facets`], [`spawnable_facets`], [`wild_facets`]).
 
 mod anger;
+mod aquatic;
+mod aquatic_facets;
 mod armadillo;
 mod bat;
 mod bds_mob;
@@ -46,6 +49,7 @@ mod polar_bear;
 mod projectiles;
 mod rabbit;
 mod raiders;
+mod riding;
 mod sensors;
 mod shooters;
 mod silverfish;
