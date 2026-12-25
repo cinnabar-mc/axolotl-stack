@@ -42,7 +42,7 @@ use jolyne::valentine::{
 
 use crate::ecs::resources::TickCounter;
 use crate::entity::components::{
-    ActorViewers, OnGround, PlayerSession, Position, Rotation, RuntimeId, Velocity,
+    ActorViewers, OnGround, PhysicsBody, PlayerSession, Position, Rotation, RuntimeId, Velocity,
 };
 use crate::entity::definition::attributes::ActorAttributes;
 use crate::entity::definition::metadata::EntityMetadata;
@@ -51,6 +51,7 @@ use crate::entity::mob::components::{BandwidthOptimization, BandwidthValues};
 use crate::entity::mob::gear::{MobEquipment, replicate};
 use crate::entity::mob::{MobKind, constants};
 use crate::entity::send_range::{Candidates, ViewerChanges};
+use crate::entity::vehicle::Vehicle;
 use crate::server::game::types::{ItemRegistryResource, ServerConfigResource};
 
 /// The movement state last sent to at least one viewer, shared by all of
@@ -201,9 +202,13 @@ impl MobNetState {
 /// state (see [`MobNetState::spawned`]), with `reported_on_ground` as its
 /// ground contact, or its own when `None`.
 pub fn record_spawn_state(world: &mut World, mob: Entity, reported_on_ground: Option<bool>) {
+    // As clients see it: a vehicle's middle, not its feet.
+    let rise = world
+        .get::<PhysicsBody>(mob)
+        .map_or(0.0, |body| body.network_y_offset);
     let Some(state) = (|| {
         Some(MobNetState::spawned(
-            world.get::<Position>(mob)?.0,
+            world.get::<Position>(mob)?.0 + DVec3::Y * rise,
             world.get::<Velocity>(mob)?.0,
             *world.get::<Rotation>(mob)?,
             reported_on_ground.or_else(|| world.get::<OnGround>(mob).map(|ground| ground.0))?,
@@ -452,6 +457,7 @@ pub fn sync_mob_viewers(
         &mut MobNetState,
         Option<&mut MobEquipment>,
         Option<&BandwidthOptimization>,
+        (Option<&PhysicsBody>, Option<&Vehicle>),
     )>,
 ) {
     let block_ids = config
@@ -489,8 +495,11 @@ pub fn sync_mob_viewers(
         mut net,
         mut gear,
         bandwidth,
+        (body, vehicle),
     ) in &mut mobs
     {
+        // Clients are told of a vehicle's middle, not its feet.
+        let rise = DVec3::Y * body.map_or(0.0, |body| body.network_y_offset);
         let desired = candidates.in_range_of(position.0, None);
         let rid = ActorRuntimeId {
             actor_runtime_id: runtime_id.0 as u64,
@@ -546,25 +555,28 @@ pub fn sync_mob_viewers(
         // New viewers get the full current state, or in the spawn tick the
         // state the mob spawned with followed by this tick's movement.
         let spawn_tick = net.in_spawn_tick();
-        // A client that predicts its mount is only told where it is wrong
-        // (`mob::mounts::steer`), and where the mount is once it stops.
+        // A client that predicts its mount or steers a boat is only told where
+        // it is wrong (`mob::mounts::steer`, `entity::vehicle::steer`), and
+        // where the mount is once it stops.
+        let pilot = vehicle.and_then(|vehicle| vehicle.pilot);
         let (predicting, mut movers): (Vec<Entity>, Vec<Entity>) =
             viewers.viewers.iter().copied().partition(|viewer| {
-                drivers
-                    .get(*viewer)
-                    .is_ok_and(|driving| driving.predicts(mob))
+                pilot == Some(*viewer)
+                    || drivers
+                        .get(*viewer)
+                        .is_ok_and(|driving| driving.predicts(mob))
             });
         net.predicted_by(predicting, &movers);
         if !changes.fresh.is_empty() {
             let (shown_position, shown_velocity, shown_rotation) =
-                net.shown(position.0, velocity.0, *rotation);
+                net.shown(position.0 + rise, velocity.0, *rotation);
             let mut spawn = add_actor_packet(
                 &kind.0.identifier,
                 runtime_id.0,
                 shown_position,
                 shown_velocity,
                 &shown_rotation,
-                !kind.0.projectile,
+                !kind.0.projectile && vehicle.is_none(),
                 &metadata,
                 properties,
                 &attributes,
@@ -596,7 +608,13 @@ pub fn sync_mob_viewers(
 
         replicate_movement(
             &mut net,
-            &Movement::new(runtime_id.0, position.0, rotation, on_ground.0, velocity.0),
+            &Movement::new(
+                runtime_id.0,
+                position.0 + rise,
+                rotation,
+                on_ground.0,
+                velocity.0,
+            ),
             bandwidth,
             &movers,
             now,

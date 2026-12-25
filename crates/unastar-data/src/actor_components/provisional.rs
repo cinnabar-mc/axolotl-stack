@@ -663,6 +663,18 @@ pub const MOB_EFFECT_RANGE: f32 = 0.2;
 /// `effect_time` 10 seconds.
 pub const MOB_EFFECT_TIME: f32 = 10.0;
 
+// minecraft:rail_movement (Mojang form `minecraft_rail_movement.form.json`)
+
+/// `max_speed` 0.4 blocks a tick.
+pub const RAIL_MOVEMENT_MAX_SPEED: f32 = 0.4;
+
+// minecraft:rail_sensor (Mojang form `minecraft_rail_sensor.form.json`)
+
+/// `eject_on_activate` true.
+pub const RAIL_SENSOR_EJECT_ON_ACTIVATE: bool = true;
+/// `tick_command_block_on_activate` true.
+pub const RAIL_SENSOR_TICK_COMMAND_BLOCK_ON_ACTIVATE: bool = true;
+
 // minecraft:tameable and minecraft:trusting (Mojang forms
 // `minecraft_tameable.form.json` and `minecraft_trusting.form.json`)
 

@@ -985,6 +985,22 @@ of the complete timing/motion matrix.
 
 
 
+### Boats and minecarts
+
+`src/entity/vehicle/` runs the boat, the minecart, the TNT minecart and the command block minecart (which
+runs no command yet). They come from their definitions as mobs do, but have no health, AI or living physics.
+
+- A boat floats, sinks over a downward bubble column by its definition's own events, carries two, and is
+  steered by the first player in it, who takes the first seat from a mob. That client reports where the boat is; the server takes the report only where a
+  boat could be, and otherwise corrects it ([decision 0101](../../docs/decisions/0101-bound-what-a-steering-client-reports-of-its-boat.md)).
+- Minecarts are moved by the server alone, on every rail shape. Powered rails drive and brake them, activator
+  rails throw riders out and light TNT, detector rails feel them.
+- A vehicle has structural integrity instead of health and breaks into its item.
+
+BDS 1.26.51 was measured for their spawn packets and for how they fall
+(`src/entity/mob/tests/vehicles.rs`). The other numbers are provisional and listed in the parity rows. Chest
+boats and chest and hopper minecarts are refused until actors can open an inventory.
+
 ### Mob movement replication
 
 **Who sees what.** Every actor, players included, is sent to the players in its

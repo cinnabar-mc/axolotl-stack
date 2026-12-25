@@ -16,6 +16,7 @@ use crate::entity::components::Position;
 use crate::entity::definition::flags::register_flag;
 use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::definition::{ComponentError, ComponentKindsBuilder, DefinitionError};
+use crate::entity::mob::MobKind;
 use crate::entity::mob::gear::inventory::MobInventory;
 use crate::entity::spawn_item_drop;
 use crate::item::ItemStack;
@@ -116,7 +117,12 @@ pub fn register_component_kinds(
                 entity.insert(MobInventory::new(config.size, config.private));
             }
             entity.insert(*config);
-            show_container(entity, config.screen.wire_type(), config.size);
+            // The command block minecart's class shows its own.
+            let (container_type, size) = entity
+                .get::<MobKind>()
+                .and_then(|kind| crate::entity::vehicle::container_data(kind.0.actor_type))
+                .unwrap_or((config.screen.wire_type(), config.size as i32));
+            show_container(entity, container_type, size);
         },
         |entity| {
             entity.remove::<InventoryConfig>();
@@ -127,10 +133,10 @@ pub fn register_component_kinds(
     insert(builder, compile_equippable)
 }
 
-fn show_container(entity: &mut EntityWorldMut<'_>, container_type: i8, size: usize) {
+fn show_container(entity: &mut EntityWorldMut<'_>, container_type: i8, size: i32) {
     if let Some(mut metadata) = entity.get_mut::<EntityMetadata>() {
         metadata.set_byte(ids::CONTAINER_TYPE, container_type);
-        metadata.set_int(ids::CONTAINER_SIZE, size as i32);
+        metadata.set_int(ids::CONTAINER_SIZE, size);
     }
 }
 

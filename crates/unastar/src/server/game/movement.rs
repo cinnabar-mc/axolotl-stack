@@ -9,7 +9,8 @@
 //! not cover are trusted within [`MAX_AUTH_INPUT_MOVE_DELTA_PER_TICK`].
 //! A client's flight toggles count only in a game mode that can fly. A
 //! player that rides stays on its seat (`entity::riding`): neither its position
-//! nor its movement toggles are read.
+//! nor its movement toggles are read here; what it says of a vehicle is judged
+//! by `entity::vehicle::steer`.
 //! Each input's move (the copy's) and the sprint, swim and glide toggles it
 //! asks for go to [`PlayerMoves`], which `player_life::motion::settle_moves`
 //! applies right after (acceptance, `MOVING`, food exhaustion). Forwards
@@ -44,6 +45,7 @@ use crate::entity::player_life::environment::PlayerFall;
 use crate::entity::player_life::motion::{Move, PlayerMoves, Toggles, has_elytra};
 use crate::entity::player_life::pvp::{InputStart, Swing};
 use crate::entity::riding::Riding;
+use crate::entity::vehicle::steer::{SteerReport, SteerReports};
 use crate::server::game::types::BlockRegistryResource;
 use crate::world::ChunkManager;
 use crate::world::ecs::ChunkData;
@@ -107,6 +109,7 @@ impl<'a, 'w, 's> MovementWorld<'a, 'w, 's> {
 pub struct RidingInputs<'w, 's> {
     riders: Query<'w, 's, (), With<Riding>>,
     drivers: Option<ResMut<'w, crate::entity::mob::mounts::steer::DriverInputs>>,
+    steering: Option<ResMut<'w, SteerReports>>,
 }
 
 /// ECS system: drain movement packet queue and apply state changes.
@@ -227,6 +230,12 @@ pub fn apply_movement(
                         entity,
                         crate::entity::mob::mounts::steer::DriverInput::of(&pk),
                     ));
+                }
+                // What it says of the vehicle it rides, to be judged there.
+                if let Some(steering) = riding.steering.as_mut()
+                    && riding.riders.contains(entity)
+                {
+                    steering.push(entity, SteerReport::of(&pk));
                 }
                 // Every accepted input is relayed to the player's viewers.
                 if let (Some(relayed), Some((pitch, yaw)), Ok((position, rotation, ..))) =

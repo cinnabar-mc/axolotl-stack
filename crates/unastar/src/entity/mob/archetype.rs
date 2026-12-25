@@ -34,6 +34,7 @@ use crate::entity::definition::{
     CompiledDefinition, ComponentKinds, ComponentKindsBuilder, DefinitionError,
 };
 use crate::entity::projectile::{self, ProjectileError};
+use crate::entity::vehicle::VehicleClass;
 use crate::registry::ItemRegistry;
 use crate::registry::entity::ActorDefinitionRegistry;
 
@@ -72,8 +73,8 @@ pub enum ArchetypeError {
     #[error("{0}: no native AddActor attribute observation")]
     NoAttributeObservation(String),
     /// The native summon carries no attributes: the class is not a living
-    /// mob (boats, minecarts, the cushion, lightning, fireworks, ...), and
-    /// only living mobs, projectiles and primed TNT are implemented.
+    /// mob (the cushion, lightning, ...), and of those only projectiles,
+    /// vehicles and primed TNT are implemented.
     #[error("{0} is not a living mob, and non-living actors are not implemented")]
     NotLiving(String),
     /// A living class whose native behaviour makes it something else than
@@ -297,6 +298,9 @@ pub struct MobArchetype {
     /// the actor is one of [`FREE_ACTORS`]: it has no living body, AI or
     /// saved form, and `entity::projectile` moves it.
     pub projectile: bool,
+    /// The boat or minecart this is (`entity::vehicle` moves it, and it has
+    /// no living body, health or AI).
+    pub vehicle: Option<VehicleClass>,
     /// The height of the base `minecraft:collision_box` (0 without one):
     /// where a shot places its projectile before the projectile exists.
     pub base_height: f64,
@@ -365,7 +369,11 @@ impl MobArchetype {
             }
             seed => seed?,
         };
-        if !projectile && attribute_seed.is_empty() && !IMPLEMENTED_NON_LIVING.contains(&actor_type)
+        let vehicle = VehicleClass::of(actor_type);
+        if !projectile
+            && attribute_seed.is_empty()
+            && vehicle.is_none()
+            && !IMPLEMENTED_NON_LIVING.contains(&actor_type)
         {
             return Err(ArchetypeError::NotLiving(identifier.to_owned()));
         }
@@ -403,6 +411,7 @@ impl MobArchetype {
             event_sounds: bindings.sounds.into_boxed_slice(),
             legacy_friction: format_before(&source.format_version, [1, 26, 20]),
             projectile,
+            vehicle,
             base_height: source
                 .components
                 .get(ActorComponent::CollisionBox.name())
