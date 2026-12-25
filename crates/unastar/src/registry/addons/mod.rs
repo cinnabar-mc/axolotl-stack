@@ -202,6 +202,33 @@ impl Addons {
         Ok(())
     }
 
+    /// Whether the packs leave everything as vanilla has it. They may still
+    /// have [`Self::problems`].
+    pub fn is_vanilla(&self) -> bool {
+        // By name, so that a new field has to be thought of here.
+        let Self {
+            actors,
+            loot,
+            trades,
+            spawn_rules,
+            recipes,
+            items,
+            blocks,
+            shown,
+            plain_items,
+            problems: _,
+        } = self;
+        actors.is_empty()
+            && loot.is_empty()
+            && trades.is_empty()
+            && spawn_rules.is_empty()
+            && recipes.is_empty()
+            && items.is_empty()
+            && blocks.is_empty()
+            && shown.is_empty()
+            && plain_items.is_empty()
+    }
+
     /// The loot and trade tables with those of the packs.
     pub fn tables(&mut self) -> Tables {
         if self.loot.is_empty() && self.trades.is_empty() {
@@ -222,18 +249,17 @@ impl Addons {
 
     /// The blocks with those of the packs. Clients number the states of blocks
     /// they learn of only by hash, so another numbering has none.
-    pub fn blocks(&mut self, ids: BlockNetworkIds, tables: Tables) -> BlockRegistry {
-        let mut registry = BlockRegistry::new();
-        registry.load_vanilla();
+    pub fn blocks(&mut self, ids: BlockNetworkIds, tables: Tables) -> Arc<BlockRegistry> {
         let packs = std::mem::take(&mut self.blocks);
         if packs.is_empty() {
-            return registry;
+            return BlockRegistry::shared_vanilla();
         }
         if !ids.is_hashed() {
             let problem = "blocks of packs need `server.block_network_ids = \"hashed\"`";
             self.problems.push(problem.into());
-            return registry;
+            return BlockRegistry::shared_vanilla();
         }
+        let mut registry = BlockRegistry::vanilla().clone();
         for (place, (identifier, block)) in packs.into_iter().enumerate() {
             let number = FIRST_BLOCK_NUMBER + place as i32;
             let added = block
@@ -292,7 +318,7 @@ impl Addons {
             }
         }
         registry.connect_added();
-        registry
+        Arc::new(registry)
     }
 
     /// The items with those of the packs. `usable` is what the server compiles

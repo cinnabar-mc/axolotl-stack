@@ -1,0 +1,203 @@
+//! What a server compiles from data when it starts: its registries, the
+//! tables looked up from them and the join packets that advertise them.
+//!
+//! None of it changes afterwards, and without behaviour packs it is the same
+//! for every server, so those servers hold one value compiled once in the
+//! process ([`Content::of`]). A server with packs compiles its own, in the same
+//! way, and no other server sees it. Everything here is therefore a handle
+//! ([`Arc`]) that nothing can write through, or a small copy.
+
+use std::sync::{Arc, LazyLock};
+
+use bevy_ecs::prelude::World;
+use jolyne::WorldTemplate;
+use jolyne::valentine::{
+    AvailableActorIdentifiersPacket, BiomeDefinitionListPacket, CreativeContentPacket,
+    ItemRegistryPacket, ServerBlockProperty, VoxelShapesPacket,
+};
+use unastar_data::recipes::RecipeRegistry;
+
+use super::inventory::actor_pick::ActorPickItems;
+use super::inventory::stations::StationRules;
+use super::{GameServer, books, check_station_rules, join_data, liquids, redstone, types};
+use crate::command::CommandRegistry;
+use crate::crafting::CraftingCatalog;
+use crate::crafting::execution::CraftingExecutor;
+use crate::crafting::unlocks::{self, RecipeUnlocks};
+use crate::entity::definition::properties::ActorPropertyRegistry;
+use crate::entity::mob::MobRegistry;
+use crate::entity::mob::ai::PathBlockTable;
+use crate::entity::player_life::authority::MotionTable;
+use crate::entity::spawning::{self, NaturalSpawnRules};
+use crate::registry::addons::Addons;
+use crate::registry::block::BlockNetworkIds;
+use crate::registry::entity::{ActorDefinitionRegistry, EntityRegistryResource};
+use crate::registry::tables::Tables;
+use crate::registry::{BiomeRegistry, BlockRegistry, EntityRegistry, ItemRegistry};
+
+#[derive(Clone)]
+pub(super) struct Content {
+    tables: Tables,
+    definitions: ActorDefinitionRegistry,
+    actor_properties: ActorPropertyRegistry,
+    mobs: MobRegistry,
+    entities: Arc<EntityRegistry>,
+    items: Arc<ItemRegistry>,
+    blocks: Arc<BlockRegistry>,
+    commands: CommandRegistry,
+    recipes: Arc<RecipeRegistry>,
+    catalog: CraftingCatalog,
+    executor: Arc<CraftingExecutor>,
+    unlocks: RecipeUnlocks,
+    books: books::BookItems,
+    stations: StationRules,
+    actor_picks: ActorPickItems,
+    path_blocks: PathBlockTable,
+    motion: MotionTable,
+    liquids: liquids::LiquidStates,
+    circuits: redstone::CircuitTable,
+    /// Compiled, and a copy per server: tests narrow them.
+    spawn_rules: NaturalSpawnRules,
+    packets: Packets,
+}
+
+/// The parts of the join sequence that follow from the registries.
+#[derive(Clone)]
+struct Packets {
+    items: Arc<ItemRegistryPacket>,
+    biomes: Arc<BiomeDefinitionListPacket>,
+    entities: Arc<AvailableActorIdentifiersPacket>,
+    creative: Arc<CreativeContentPacket>,
+    block_properties: Arc<[ServerBlockProperty]>,
+    voxel_shapes: Arc<VoxelShapesPacket>,
+}
+
+/// The vanilla content for each numbering of blocks, which the creative
+/// inventory is written in.
+static HASHED: LazyLock<Content> =
+    LazyLock::new(|| Content::compile(&mut Addons::default(), BlockNetworkIds::Hashed));
+static SEQUENTIAL: LazyLock<Content> =
+    LazyLock::new(|| Content::compile(&mut Addons::default(), BlockNetworkIds::Sequential));
+
+impl Content {
+    /// The vanilla data with `addons` laid over them.
+    pub fn of(addons: &mut Addons, ids: BlockNetworkIds) -> Self {
+        if !addons.is_vanilla() {
+            return Self::compile(addons, ids);
+        }
+        match ids {
+            BlockNetworkIds::Hashed => HASHED.clone(),
+            BlockNetworkIds::Sequential => SEQUENTIAL.clone(),
+        }
+    }
+
+    fn compile(addons: &mut Addons, ids: BlockNetworkIds) -> Self {
+        let tables = addons.tables();
+        let blocks = addons.blocks(ids, tables);
+        let mut items = addons.items(check_station_rules);
+        let new_blocks: Vec<String> = blocks
+            .iter()
+            .filter(|block| unastar_data::blocks::get(&block.string_id).is_none())
+            .map(|block| block.string_id.clone())
+            .collect();
+        items.set_added_blocks(blocks.added_network_numbers().collect());
+        let items = Arc::new(items);
+        let (definitions, actor_properties, mobs) = addons.mobs(&items, tables);
+        let mut entities = EntityRegistry::new();
+        entities.load_vanilla(&definitions);
+        let new_entities = Addons::list_actors(&mut entities, &definitions);
+        let new_items: Vec<String> = items
+            .iter()
+            .filter(|item| item.is_new())
+            .map(|item| item.identifier().to_owned())
+            .collect();
+        let commands = CommandRegistry::with_names(&new_items, &new_entities, &new_blocks);
+        let mut biomes = BiomeRegistry::new();
+        biomes.load_vanilla();
+        let (recipes, catalog, executor) = addons.recipes(&items, &blocks, |catalog| {
+            unlocks::compile(catalog, &items)
+                .map(|_| ())
+                .map_err(|error| error.to_string())
+        });
+        let mut creative = GameServer::build_creative_content(&items, &blocks, ids);
+        addons.show(&mut creative, &items, &blocks, ids);
+        Self {
+            unlocks: unlocks::compile(&catalog, &items)
+                .expect("vanilla unlock conditions compile, and checked ones of packs"),
+            books: books::BookItems::resolve(&items)
+                .expect("vanilla book and quill and written book"),
+            stations: StationRules::compile(&items)
+                .expect("vanilla repair rules and armour trims name registered items"),
+            actor_picks: ActorPickItems::resolve(unastar_data::actor_picks::vanilla(), &items)
+                .expect("measured actor pick items are registered"),
+            path_blocks: PathBlockTable::new(&blocks),
+            motion: MotionTable::new(&blocks),
+            liquids: liquids::LiquidStates::resolve(&blocks)
+                .expect("the vanilla registry has every block the liquids write"),
+            circuits: redstone::CircuitTable(Arc::new(
+                redstone::kinds::Table::build(&blocks)
+                    .expect("the vanilla registry has every block a circuit writes"),
+            )),
+            spawn_rules: spawning::compile(&addons.spawn_rules(), &mobs, &blocks),
+            packets: Packets {
+                items: Arc::new(items.to_packet()),
+                biomes: Arc::new(biomes.to_packet()),
+                entities: Arc::new(entities.to_available_entity_identifiers_packet()),
+                creative: Arc::new(creative),
+                block_properties: blocks.to_block_properties().into(),
+                voxel_shapes: Arc::new(join_data::voxel_shapes()),
+            },
+            tables,
+            definitions,
+            actor_properties,
+            mobs,
+            entities: Arc::new(entities),
+            items,
+            blocks,
+            commands,
+            recipes: Arc::new(recipes),
+            catalog,
+            executor: Arc::new(executor),
+        }
+    }
+
+    /// Fills in what players are told of the content when they join.
+    pub fn advertise(&self, template: &mut WorldTemplate) {
+        let packets = &self.packets;
+        template.item_registry = Arc::clone(&packets.items);
+        template.biome_definitions = Arc::clone(&packets.biomes);
+        template.available_entities = Arc::clone(&packets.entities);
+        template.creative_content = Arc::clone(&packets.creative);
+        template.voxel_shapes = Arc::clone(&packets.voxel_shapes);
+        template.start_game_template.block_properties = packets.block_properties.to_vec();
+    }
+
+    /// Puts the registries and tables into the world, as resources of the
+    /// server and not of one dimension.
+    pub fn install(self, world: &mut World) {
+        world.insert_resource(self.tables);
+        world.insert_resource(self.definitions);
+        world.insert_resource(self.actor_properties);
+        world.insert_resource(self.mobs);
+        world.insert_resource(EntityRegistryResource(self.entities));
+        world.insert_resource(self.commands);
+        world.insert_resource(types::RecipeRegistryResource(self.recipes));
+        world.insert_resource(types::CraftingCatalogResource(self.catalog));
+        world.insert_resource(types::CraftingExecutorResource(self.executor));
+        world.insert_resource(self.books);
+        world.insert_resource(self.stations);
+        world.insert_resource(self.actor_picks);
+        world.insert_resource(types::ItemRegistryResource(self.items));
+        world.insert_resource(self.path_blocks);
+        world.insert_resource(self.motion);
+        world.insert_resource(self.liquids);
+        world.insert_resource(self.circuits);
+        world.insert_resource(types::BlockRegistryResource(self.blocks));
+        spawning::install(world, self.spawn_rules);
+        unlocks::install(world, self.unlocks);
+        crate::entity::player_life::sleep::install(world).expect("vanilla beds and monster family");
+    }
+}
+
+#[cfg(test)]
+mod tests;

@@ -2,7 +2,7 @@
 //!
 //! A standing runs from -30 to 30 and starts at 0. Hurting and killing
 //! villagers and the village's golems lowers it, villagers that reach a new
-//! tier by the player's trades and founding a village raise it. At -15 and
+//! tier by the player's trades raise it. It does not fade. At -15 and
 //! below the village's golems attack the player on sight
 //! (`behavior.defend_village_target`). Golems also turn on whoever hurt a
 //! villager in the last [`AGGRESSOR_TICKS`].
@@ -11,9 +11,10 @@
 //! as a village lasts only while one of them is loaded. Two that come back
 //! with different memories agree on the one that changed more often.
 //!
-//! What a blow at a villager and its death cost, and that -30 is the least, was
-//! seen on BDS 1.26.51 in one session. A golem somebody summoned or built is no
-//! member of the village: its death costs nothing there either.
+//! What a blow at a villager and its death cost, that -30 is the least, and that
+//! who only stands by as a village is founded has no standing is BDS 1.26.51's
+//! (`measured/technical/village_standings.json`). A golem somebody summoned or built
+//! is no member of the village: its death costs nothing there either.
 //!
 //! Provisional: the other values are those of the Minecraft Wiki and its archives,
 //! which do not agree whether they are Bedrock's; the published components
@@ -26,8 +27,7 @@ use uuid::Uuid;
 use super::is_child;
 use super::settlement::{Member, Role, VillageId, Villages};
 use crate::ecs::resources::TickCounter;
-use crate::entity::PLAYER_EYE_HEIGHT;
-use crate::entity::components::{Player, PlayerUuid, Position};
+use crate::entity::components::PlayerUuid;
 use crate::entity::mob::combat::Hit;
 
 /// How well and how badly a village can think of a player.
@@ -193,29 +193,6 @@ fn reward_player(world: &mut World, village: VillageId, player: Entity, reward: 
         && let Some(village) = villages.get_mut(village)
     {
         village.standings.change(uuid, reward);
-    }
-}
-
-/// `first_founding_reward`: the players in a village that was just founded.
-pub fn founded(world: &mut World, village: VillageId, reward: i32) {
-    let Some(bounds) = world
-        .get_resource::<Villages>()
-        .and_then(|villages| villages.get(village))
-        .map(|village| village.bounds())
-    else {
-        return;
-    };
-    let mut players = world.query_filtered::<(Entity, &Position), With<Player>>();
-    let there: Vec<Entity> = players
-        .iter(world)
-        .filter(|(_, position)| {
-            let feet = position.0 - glam::DVec3::Y * PLAYER_EYE_HEIGHT;
-            bounds.contains(feet.floor().as_ivec3())
-        })
-        .map(|(player, _)| player)
-        .collect();
-    for player in there {
-        reward_player(world, village, player, reward);
     }
 }
 

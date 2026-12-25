@@ -12,6 +12,7 @@
 //! closed doors. Everything else meets a door's collision shape as it is:
 //! a closed door is a wall, an open one leaves its doorway free.
 
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
 use bevy_ecs::prelude::*;
@@ -66,9 +67,9 @@ const IRON_DOOR: u8 = 16;
 const OPEN: u8 = 32;
 
 /// Navigation facts per block runtime state, built once from the registry.
-#[derive(Resource, Debug, Default)]
+#[derive(Resource, Debug, Clone, Default)]
 pub struct PathBlockTable {
-    flags: Vec<u8>,
+    flags: Arc<[u8]>,
 }
 
 impl PathBlockTable {
@@ -111,7 +112,9 @@ impl PathBlockTable {
                 flags[index] = base | liquid | open;
             }
         }
-        Self { flags }
+        Self {
+            flags: flags.into(),
+        }
     }
 
     fn get(&self, runtime_id: u32) -> u8 {

@@ -19,7 +19,7 @@ use super::output::CommandResult;
 use super::schema::CommandSchema;
 use bevy_ecs::prelude::Resource;
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 use unastar_data::commands::CommandDefinition;
 
 /// Runs one parsed command. Plain `fn(&mut CommandContext, &Args) -> CommandResult`
@@ -71,12 +71,20 @@ impl CommandRegistry {
     }
 
     /// The BDS 1.26.51 syntax with every vanilla executor unastar has.
+    ///
+    /// Each call gives a registry of its own to add to; the syntax behind it is
+    /// the same for the whole process.
     pub fn vanilla() -> Self {
-        Self::over(CommandSchema::vanilla())
+        static VANILLA: LazyLock<CommandRegistry> =
+            LazyLock::new(|| CommandRegistry::over(CommandSchema::vanilla()));
+        VANILLA.clone()
     }
 
     /// [`Self::vanilla`] with the items, entities and blocks of packs as arguments.
     pub fn with_names(items: &[String], entities: &[String], blocks: &[String]) -> Self {
+        if items.is_empty() && entities.is_empty() && blocks.is_empty() {
+            return Self::vanilla();
+        }
         Self::over(CommandSchema::with_names(items, entities, blocks))
     }
 

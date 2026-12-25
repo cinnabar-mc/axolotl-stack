@@ -596,7 +596,7 @@ fn a_new_entity_has_a_spawn_egg() {
 #[test]
 fn what_needs_a_later_document_is_taken_beside_a_broken_one() {
     let repaired = |with: &str| {
-        let rows = json!({"repair_items": [{"items": [with], "repair_amount": 10}]});
+        let rows = json!({"repair_items": [{"items": [with], "repair_amount": "10"}]});
         json!({"minecraft:repairable": rows, "minecraft:durability": {"max_durability": 100}})
     };
     let mut addons = Addons::read(vec![pack(
