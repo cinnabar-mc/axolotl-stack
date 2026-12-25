@@ -19,7 +19,7 @@ use crate::entity::components::*;
 use crate::entity::effects::{EffectPhysics, LEVITATION_ACCELERATION, SLOW_FALLING_GRAVITY};
 use crate::registry::BlockRegistry;
 use crate::registry::block::{LiquidKind, LiquidState};
-use crate::registry::collision::{Aabb, block_collision_aabbs, connected_state};
+use crate::registry::collision::{Aabb, block_collision_aabbs, collision_state};
 use crate::server::game::types::BlockRegistryResource;
 use crate::world::chunk::{MIN_Y, SUBCHUNK_COUNT};
 use crate::world::ecs::{ChunkData, ChunkManager, world_to_chunk_coords, world_to_local_coords};
@@ -103,8 +103,8 @@ impl LayeredBlocks for World {
 
 /// Append the world-space collision boxes of every block overlapping `area`.
 /// Unloaded chunks contribute full cubes. Fences, walls, panes and bars use
-/// the connections their neighbours give them
-/// ([`crate::registry::collision::connected_state`]).
+/// the connections their neighbours give them, and a door half is part of the
+/// whole door ([`crate::registry::collision::collision_state`]).
 pub fn collect_block_boxes(blocks: &impl BlockSource, area: Aabb, out: &mut Vec<Aabb>) {
     any_block_box(blocks, area, |aabb| {
         out.push(aabb);
@@ -138,7 +138,7 @@ fn any_block_box(
                     Some(runtime_id) => {
                         if registry.get_by_runtime_id(runtime_id).is_some() {
                             let state =
-                                connected_state(registry, pos, runtime_id, |p| blocks.block_at(p));
+                                collision_state(registry, pos, runtime_id, |p| blocks.block_at(p));
                             for aabb in block_collision_aabbs(state).map(|b| b.offset(origin)) {
                                 if aabb.intersects(&area) && accept(aabb) {
                                     return true;
@@ -268,6 +268,9 @@ fn blocks_liquid_flow(blocks: &impl BlockSource, pos: IVec3) -> bool {
 
 /// Flow is applied before item flotation. The native controls distinguish an
 /// open falling liquid from one beside a wall, and cardinal/diagonal currents.
+/// A player's current has its own copy of the horizontal rule, in the
+/// Bevy-free movement simulation (`unastar_rules::movement`, `water_flow`,
+/// which says where the two differ and why).
 fn liquid_flow(blocks: &impl BlockSource, pos: IVec3, state: LiquidState) -> DVec3 {
     let effective_depth = |depth: u8| if depth >= 8 { 0 } else { i32::from(depth) };
     let depth = effective_depth(state.depth);

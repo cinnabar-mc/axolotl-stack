@@ -367,6 +367,7 @@ impl Live {
                 runtime_id: SESSION as i64,
                 initial_position: DVec3::new(0.5, 17.7, 0.5),
                 saved_data: None,
+                enchanting_seed: 7,
                 client_data: None,
                 chunk_radius: 0,
                 outbound_tx,

@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, HashMap};
 
 use bevy_ecs::prelude::*;
-use glam::DVec3;
+use glam::{DVec3, IVec3};
 use tokio::sync::mpsc;
 
 use super::{NaturalSpawnRules, SurfaceMob};
@@ -14,11 +14,12 @@ use crate::entity::components::{
     GameMode, HeldSlot, MainInventory, Player, PlayerSession, Position, Rotation, RuntimeEntityId,
 };
 use crate::entity::mob::{MobKind, SpawnCause, spawn_mob};
+use crate::registry::BlockRegistry;
 use crate::server::game::{GameServer, ServerConfig};
 use crate::storage::ChunkColumn;
 use crate::world::chunk::{Chunk, blocks};
 use crate::world::ecs::manager::chunk_entity_components;
-use crate::world::ecs::{ChunkManager, ChunkPosition, ChunkStateFlags};
+use crate::world::ecs::{ChunkData, ChunkManager, ChunkPosition, ChunkStateFlags};
 use crate::world::rules::{Difficulty, WorldTime};
 
 /// Noon and midnight on the world clock.
@@ -461,6 +462,31 @@ fn zombies_spawn_under_cover_in_daylight() {
         assert_eq!(herd.pos.y, f64::from(GROUND_Y + 1), "{herd:?}");
         assert!(!herd.surface, "{herd:?}");
     }
+}
+
+/// The same roofed dark as above with a torch every eight blocks: every floor
+/// block has block light, and no monster spawns.
+#[test]
+fn torches_keep_zombies_from_spawning_in_the_dark() {
+    let terrain = Terrain {
+        roof: true,
+        ..Terrain::plains(2)
+    };
+    let (mut server, mut rx) = monster_server(&terrain, NOON, Difficulty::Easy);
+    let world = server.ecs.world_mut();
+    let torch = BlockRegistry::vanilla()
+        .default_state_id_by_name("minecraft:torch")
+        .expect("torch");
+    let mut chunks = world.query::<&mut ChunkData>();
+    for mut chunk in chunks.iter_mut(world) {
+        for (x, z) in [(4, 4), (4, 12), (12, 4), (12, 12)] {
+            chunk.inner.set_block(x, GROUND_Y + 1, z, torch);
+        }
+    }
+    let floor = IVec3::new(0, i32::from(GROUND_Y) + 1, 0);
+    assert_eq!(crate::world::light::block_light(world, floor), 6);
+    let herds = watch_zombies(&mut server, &mut rx, 4000);
+    assert!(herds.is_empty(), "{herds:?}");
 }
 
 #[test]

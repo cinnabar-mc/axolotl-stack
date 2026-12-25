@@ -38,6 +38,42 @@ pub struct EquipmentPermissions {
     /// Preserve non-player slot kinds instead of silently treating them as head.
     pub wearable_slot: Option<WearableSlot>,
     pub allow_offhand: bool,
+    /// The level sound BDS plays when the item is put on ([`equip_sound`]).
+    pub equip_sound: Option<&'static str>,
+}
+
+/// The equip sound of each armour material, by the material's item tag.
+/// Diamond and iron are measured (BDS 1.26.51 command capture, segment
+/// `replaceitem`); [INFERENCE] the others are the vanilla level sound named
+/// after the material.
+const MATERIAL_EQUIP_SOUNDS: [(&str, &str); 7] = [
+    ("minecraft:leather_tier", "armor.equip_leather"),
+    ("minecraft:chainmail_tier", "armor.equip_chain"),
+    ("minecraft:copper_tier", "armor.equip_copper"),
+    ("minecraft:golden_tier", "armor.equip_gold"),
+    ("minecraft:iron_tier", "armor.equip_iron"),
+    ("minecraft:diamond_tier", "armor.equip_diamond"),
+    ("minecraft:netherite_tier", "armor.equip_netherite"),
+];
+
+/// The sound of putting an item on. Measured on BDS 1.26.51: armour by its
+/// material, the elytra its own (`server/game/elytra/testdata`), the shield
+/// the generic one, and none for an item that is no armour (a nether star on
+/// the head). The turtle helmet, which has no material, is not measured and
+/// makes none.
+fn equip_sound(data: &ItemData) -> Option<&'static str> {
+    match data.identifier.as_str() {
+        "minecraft:elytra" => return Some("armor.equip_elytra"),
+        "minecraft:shield" => return Some("armor.equip_generic"),
+        _ => {}
+    }
+    if !data.has_tag("minecraft:is_armor") {
+        return None;
+    }
+    MATERIAL_EQUIP_SOUNDS
+        .iter()
+        .find(|(material, _)| data.has_tag(material))
+        .map(|(_, sound)| *sound)
 }
 
 /// Unsupported or contradictory startup equipment facts.
@@ -170,6 +206,7 @@ pub fn compile(
         allow_offhand: data.allow_offhand
             || components.allow_off_hand == Some(true)
             || wearable_slot == Some(WearableSlot::Offhand),
+        equip_sound: equip_sound(data),
     })
 }
 
@@ -244,6 +281,33 @@ mod tests {
             assert!(!accepts_armour(&stack, 4));
             assert!(!accepts_armour(&stack, usize::MAX));
             assert!(!allows_offhand(&stack));
+        }
+    }
+
+    #[test]
+    fn armour_sounds_follow_the_material() {
+        let sound = |identifier: &str| {
+            compile(&vanilla_row(identifier), &ItemComponents::default())
+                .expect("vanilla equipment")
+                .equip_sound
+        };
+        assert_eq!(
+            sound("minecraft:diamond_helmet"),
+            Some("armor.equip_diamond")
+        );
+        assert_eq!(sound("minecraft:iron_boots"), Some("armor.equip_iron"));
+        assert_eq!(sound("minecraft:elytra"), Some("armor.equip_elytra"));
+        assert_eq!(sound("minecraft:shield"), Some("armor.equip_generic"));
+        // A tool shares the material's tag but is not put on.
+        assert_eq!(sound("minecraft:diamond_sword"), None);
+        assert_eq!(sound("minecraft:nether_star"), None);
+        // Every measured armour piece but the turtle helmet has a sound.
+        for identifier in equipment::vanilla().keys() {
+            assert_eq!(
+                sound(identifier).is_none(),
+                identifier == "minecraft:turtle_helmet",
+                "{identifier}"
+            );
         }
     }
 

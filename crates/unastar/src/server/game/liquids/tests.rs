@@ -15,6 +15,8 @@ use std::collections::{HashMap, HashSet};
 use glam::IVec3;
 use serde_json::Value;
 
+use unastar_data::liquids::Reaction;
+
 use super::{LiquidTarget, Liquids, stored};
 use crate::entity::systems::BlockSource;
 use crate::registry::BlockRegistry;
@@ -58,6 +60,8 @@ struct Grid {
     layers: HashMap<IVec3, u32>,
     stone_floor: Option<i32>,
     washed: Vec<(IVec3, u32, LiquidKind)>,
+    /// Where blocks were written while the engine ran, in order.
+    written: Vec<IVec3>,
 }
 
 impl Grid {
@@ -67,6 +71,7 @@ impl Grid {
             layers: HashMap::new(),
             stone_floor,
             washed: Vec::new(),
+            written: Vec::new(),
         }
     }
 
@@ -122,6 +127,7 @@ impl BlockSource for Grid {
 
 impl UpdateTarget for Grid {
     fn write(&mut self, pos: IVec3, state: u32) {
+        self.written.push(pos);
         self.set(pos, state);
     }
 
@@ -514,6 +520,319 @@ fn a_registry_without_the_liquid_states_fails_when_they_are_resolved() {
     use crate::registry::block::{BlockId, MissingBlock};
     assert_eq!(
         super::LiquidStates::resolve(&BlockRegistry::new()).unwrap_err(),
-        MissingBlock::Block(BlockId::AIR)
+        super::LiquidStatesError::Missing(MissingBlock::Block(BlockId::AIR))
     );
+}
+
+fn engine() -> Liquids {
+    Liquids::seeded(1, super::LiquidStates::resolve(registry()).unwrap())
+}
+
+/// A cell of the BDS sweeps behind `liquids/blocks.json` (`liquid_blocks_items`
+/// in `tools/bds-sweep/liquids.py`): `block` set without a block update east
+/// of a still source, both walled in with stone, and a stone set on the
+/// source to wake it. What stands at the block and at the source after
+/// `ticks` ticks.
+fn walled_cell(block: &str, liquid: &str, ticks: u32) -> (String, String) {
+    let source = IVec3::new(8, -60, 8);
+    let beside = source + IVec3::X;
+    let mut grid = Grid::new(None);
+    for wall in [
+        IVec3::NEG_X,
+        IVec3::NEG_Z,
+        IVec3::Z,
+        IVec3::new(1, 0, -1),
+        IVec3::new(1, 0, 1),
+        IVec3::new(2, 0, 0),
+    ] {
+        grid.set(source + wall, id("minecraft:stone"));
+    }
+    grid.set(beside, id(block));
+    grid.set(source, id(liquid));
+    grid.set(source + IVec3::Y, id("minecraft:stone"));
+    let mut liquids = engine();
+    liquids.changed(&mut grid, source + IVec3::Y);
+    for _ in 0..ticks {
+        liquids.step(&mut grid);
+    }
+    (grid.read(beside).0, grid.read(source).0)
+}
+
+/// The measured concrete powders and what water turned each into.
+fn powders() -> Vec<(&'static str, &'static str)> {
+    let powders: Vec<_> = unastar_data::liquids::blocks()
+        .iter()
+        .filter(|(name, _)| name.ends_with("_concrete_powder"))
+        .map(|(name, facts)| match &facts.water {
+            Reaction::Becomes(concrete) => (name.as_str(), concrete.as_str()),
+            other => panic!("{name}: water {other:?}"),
+        })
+        .collect();
+    assert_eq!(powders.len(), 16);
+    powders
+}
+
+#[test]
+fn every_concrete_powder_hardens_beside_water_and_not_beside_lava_like_bds() {
+    for (powder, concrete) in powders() {
+        assert_eq!(
+            walled_cell(powder, "minecraft:water", 12),
+            (concrete.to_owned(), "water".to_owned()),
+            "{powder}"
+        );
+        assert_eq!(
+            unastar_data::liquids::blocks()[powder].lava,
+            Reaction::Blocks,
+            "{powder}"
+        );
+        assert_eq!(
+            walled_cell(powder, "minecraft:lava", 40),
+            (
+                powder.trim_start_matches("minecraft:").to_owned(),
+                "lava".to_owned()
+            ),
+            "{powder}"
+        );
+    }
+}
+
+/// The table has a lit lamp going dark beside both liquids: it was set
+/// without power. Whether a lamp is lit is the redstone circuit's to say, so
+/// the liquids leave a lit one alone.
+#[test]
+fn a_lit_lamp_beside_water_is_left_to_the_circuit() {
+    let lamp = "minecraft:lit_redstone_lamp";
+    let facts = &unastar_data::liquids::blocks()[lamp];
+    assert_eq!(facts.water, Reaction::Becomes("redstone_lamp".into()));
+    assert_eq!(facts.lava, facts.water);
+    assert_eq!(
+        walled_cell(lamp, "minecraft:water", 12).0,
+        "lit_redstone_lamp"
+    );
+}
+
+#[test]
+fn water_flowing_beside_or_onto_powder_hardens_it() {
+    // Beside: the source is three blocks away. Onto: it falls from above.
+    for source in [IVec3::new(5, -60, 8), IVec3::new(8, -57, 8)] {
+        let powder = IVec3::new(8, -60, 8);
+        let mut grid = Grid::new(None);
+        grid.set(powder, id("minecraft:red_concrete_powder"));
+        grid.set(source, id("minecraft:water"));
+        let mut liquids = engine();
+        liquids.placed(&mut grid, source);
+        for _ in 0..4 {
+            liquids.step(&mut grid);
+        }
+        assert_eq!(
+            grid.read(powder).0,
+            "red_concrete_powder",
+            "water from {source} is not there yet"
+        );
+        for _ in 0..36 {
+            liquids.step(&mut grid);
+        }
+        assert_eq!(grid.read(powder).0, "red_concrete", "water from {source}");
+    }
+}
+
+/// The corner of the sheets below.
+const CORNER: IVec3 = IVec3::new(0, -60, 0);
+
+/// A square sheet of `block`, `side` blocks wide, under a sheet of still
+/// water: every block set and none updated yet, as `/fill` leaves them before
+/// its block updates.
+fn sheet_under_water(side: i32, block: &str) -> Grid {
+    let (block, water) = (id(block), id("minecraft:water"));
+    let mut grid = Grid::new(None);
+    for x in 0..side {
+        for z in 0..side {
+            let pos = CORNER + IVec3::new(x, 0, z);
+            grid.set(pos, block);
+            grid.set(pos + IVec3::Y, water);
+        }
+    }
+    grid
+}
+
+/// Hardens a whole sheet of `block` from the update of its corner, as
+/// `live::note_change` runs it.
+fn harden_sheet(side: i32, block: &str, hardened: &str) {
+    let mut grid = sheet_under_water(side, block);
+    let mut liquids = engine();
+    if !liquids.soak(&mut grid, CORNER) {
+        liquids.changed(&mut grid, CORNER);
+    }
+    let hardened = id(hardened);
+    for x in 0..side {
+        for z in 0..side {
+            let pos = CORNER + IVec3::new(x, 0, z);
+            assert_eq!(grid.block_at(pos), Some(hardened), "{block} at {pos}");
+        }
+    }
+    let blocks = usize::try_from(side * side).unwrap();
+    assert_eq!(grid.written.len(), blocks, "each block hardens once");
+}
+
+/// Every block that hardens wakes the next one: 16,384 in a row here, up to
+/// 32,761 after one `/fill`. Nested calls overflow the 1 MiB stack, which
+/// aborts the process.
+#[test]
+fn one_update_hardens_a_whole_sheet_without_nesting() {
+    for (block, hardened) in [
+        ("minecraft:red_concrete_powder", "minecraft:red_concrete"),
+        ("minecraft:lava", "minecraft:obsidian"),
+    ] {
+        // Loads the block tables on this thread's stack.
+        harden_sheet(2, block, hardened);
+        std::thread::Builder::new()
+            .stack_size(1 << 20)
+            .spawn(move || harden_sheet(128, block, hardened))
+            .unwrap()
+            .join()
+            .unwrap();
+    }
+}
+
+/// What a hardening block causes is done before the next of its neighbours is
+/// woken, and all its neighbours are woken before its block updates run.
+#[test]
+fn hardening_goes_on_from_the_block_that_hardened_last() {
+    let written = |grid: &Grid| -> Vec<(i32, i32)> {
+        let offsets = grid.written.iter().map(|pos| *pos - CORNER);
+        offsets.map(|offset| (offset.x, offset.z)).collect()
+    };
+    let mut grid = sheet_under_water(3, "minecraft:red_concrete_powder");
+    assert!(engine().soak(&mut grid, CORNER));
+    assert_eq!(
+        written(&grid),
+        [
+            (0, 0),
+            (0, 1),
+            (0, 2),
+            (1, 2),
+            (1, 1),
+            (1, 0),
+            (2, 0),
+            (2, 1),
+            (2, 2)
+        ]
+    );
+    // The fence joins the new concrete north of it in a block update.
+    let mut grid = Grid::new(None);
+    for powder in [CORNER, CORNER + IVec3::Z] {
+        grid.set(powder, id("minecraft:red_concrete_powder"));
+        grid.set(powder + IVec3::Y, id("minecraft:water"));
+    }
+    grid.set(CORNER + IVec3::NEG_Z, id("minecraft:oak_fence"));
+    assert!(engine().soak(&mut grid, CORNER));
+    assert_eq!(written(&grid), [(0, 0), (0, 1), (0, -1)]);
+}
+
+/// A running server over a stone floor (its top at y = 64) with a watcher
+/// who views the chunk, and what the watcher is sent.
+fn running_server() -> (
+    crate::GameServer,
+    tokio::sync::mpsc::Receiver<jolyne::valentine::McpePacket>,
+) {
+    use crate::entity::components::{GameMode, Player, PlayerSession, Position};
+    use crate::world::ecs::{ChunkData, ChunkManager, ChunkPosition, ChunkViewers};
+    let mut server = crate::GameServer::with_config(crate::ServerConfig {
+        world: crate::world::WorldConfig::void_spawn_platform(1),
+        ..crate::ServerConfig::default()
+    });
+    let (tx, rx) = tokio::sync::mpsc::channel(1 << 16);
+    let world = server.ecs.world_mut();
+    let watcher = world
+        .spawn((
+            Player,
+            Position(glam::DVec3::new(2.5, 65.62, 2.5)),
+            GameMode::Creative,
+            PlayerSession::new(1, "watcher".into(), None, None, tx),
+        ))
+        .id();
+    let mut column = crate::world::chunk::Chunk::new(0, 0);
+    for x in 0..16 {
+        for z in 0..16 {
+            column.set_block(x, 63, z, id("minecraft:stone"));
+        }
+    }
+    let mut viewers = ChunkViewers::default();
+    viewers.insert(watcher);
+    let chunk = world.spawn((ChunkData::new(column), viewers)).id();
+    world
+        .resource_mut::<ChunkManager>()
+        .insert(ChunkPosition::new(0, 0), chunk);
+    (server, rx)
+}
+
+/// The states of the `UpdateBlock`s for `at` among the packets sent so far,
+/// all with the flags of a block change.
+fn updates_of(
+    rx: &mut tokio::sync::mpsc::Receiver<jolyne::valentine::McpePacket>,
+    at: IVec3,
+) -> Vec<u32> {
+    let mut states = Vec::new();
+    while let Ok(packet) = rx.try_recv() {
+        if let jolyne::valentine::McpePacketData::UpdateBlockPacket(update) = packet.data {
+            let pos = &update.block_position;
+            if (pos.x, pos.y, pos.z) == (at.x, at.y, at.z) {
+                assert_eq!((update.flags, update.layer), (3, 0));
+                states.push(update.block_runtime_id);
+            }
+        }
+    }
+    states
+}
+
+#[test]
+fn a_bucket_of_water_beside_powder_hardens_it_and_viewers_are_told() {
+    use crate::server::game::blocks::{block_at, set_block};
+    let (mut server, mut rx) = running_server();
+    server.tick();
+    let world = server.ecs.world_mut();
+    let powder = IVec3::new(8, 64, 8);
+    let concrete = id("minecraft:blue_concrete");
+    set_block(world, powder, id("minecraft:blue_concrete_powder"), false);
+    updates_of(&mut rx, powder);
+    assert!(super::place_source(
+        world,
+        powder + IVec3::X,
+        LiquidKind::Water
+    ));
+    assert_eq!(block_at(world, (8, 64, 8)), Some(concrete));
+    let wire = crate::server::game::types::block_network_ids(world).to_wire(concrete);
+    assert_eq!(updates_of(&mut rx, powder), [wire]);
+}
+
+/// Unmeasured on BDS (provisional in the parity rows): powder set beside
+/// still water, or falling to a stop beside it, hardens in that tick.
+#[test]
+fn powder_set_or_landing_beside_water_hardens() {
+    use crate::server::game::blocks::{block_at, set_block};
+    let (mut server, mut rx) = running_server();
+    server.tick();
+    let (set, landing) = (IVec3::new(4, 64, 8), IVec3::new(12, 64, 8));
+    let powder = id("minecraft:lime_concrete_powder");
+    let concrete = id("minecraft:lime_concrete");
+    let world = server.ecs.world_mut();
+    for beside in [set, landing] {
+        // Still water: nothing beside it has changed since it was set.
+        set_block(world, beside + IVec3::Z, id("minecraft:water"), false);
+    }
+    updates_of(&mut rx, set);
+    set_block(world, set, powder, true);
+    assert_eq!(block_at(world, (4, 64, 8)), Some(concrete));
+    let ids = crate::server::game::types::block_network_ids(world);
+    assert_eq!(
+        updates_of(&mut rx, set),
+        [ids.to_wire(powder), ids.to_wire(concrete)]
+    );
+    let above = landing + IVec3::Y * 6;
+    set_block(world, above, powder, false);
+    let landed = (0..60).find_map(|_| {
+        server.tick();
+        block_at(server.ecs.world(), (12, 64, 8)).filter(|state| *state != id("minecraft:air"))
+    });
+    assert_eq!(landed, Some(concrete), "never seen as powder");
 }
