@@ -17,7 +17,9 @@ pub enum GameEvent {
     /// An item is used up on a block that has no event of its own: bone meal.
     ItemUsed,
     EntityAct,
+    EntityDismount,
     EntityInteract,
+    EntityMount,
     Shear,
     EntityDamage,
     Eat,
@@ -37,6 +39,7 @@ pub enum GameEvent {
     FluidPlace,
     EntityPlace,
     LightningStrike,
+    Teleport,
     EntityDie,
     Explode,
     /// Amethyst beside a sensor that went off, at the frequency it took: other
@@ -67,7 +70,8 @@ impl GameEvent {
             Self::HitGround | Self::Splash | Self::ProjectileLand => 2,
             Self::ProjectileShoot | Self::ItemUsed => 3,
             Self::EntityAct => 4,
-            Self::EntityInteract | Self::Shear => 6,
+            Self::EntityDismount => 5,
+            Self::EntityInteract | Self::EntityMount | Self::Shear => 6,
             Self::EntityDamage => 7,
             Self::Eat | Self::Drink => 8,
             Self::BlockClose | Self::BlockDeactivate | Self::ContainerClose => 9,
@@ -79,7 +83,7 @@ impl GameEvent {
             Self::BlockChange => 11,
             Self::BlockDestroy | Self::FluidPickup => 12,
             Self::BlockPlace | Self::FluidPlace => 13,
-            Self::EntityPlace | Self::LightningStrike => 14,
+            Self::EntityPlace | Self::LightningStrike | Self::Teleport => 14,
             Self::EntityDie | Self::Explode => 15,
         }
     }

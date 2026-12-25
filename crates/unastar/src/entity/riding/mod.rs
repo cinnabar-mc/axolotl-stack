@@ -55,6 +55,7 @@ use crate::entity::player_life::authority::PlayerMotion;
 use crate::entity::player_life::environment::{PlayerFall, Spared, land_fall};
 use crate::entity::player_life::motion::PlayerMoves;
 use crate::entity::player_life::sleep;
+use crate::server::game::vibration::{GameEvent, by_actor};
 
 /// Most seats a mob may have (vanilla's happy ghast has four).
 pub const MAX_SEATS: usize = 16;
@@ -312,6 +313,10 @@ pub fn mount(
     seats::seat_riders_of(world, mount);
     seats::show_seats(world, mount);
     fire(world, mount, rider, |config| config.on_enter.clone());
+    // Who is put there (a loaded or summoned rider) is not heard getting on.
+    if boarding == Boarding::Asked {
+        by_actor(world, rider, GameEvent::EntityMount);
+    }
     Ok(())
 }
 
@@ -367,6 +372,7 @@ pub fn dismount(world: &mut World, rider: Entity, leave: Leave) -> bool {
         fire(world, mount, rider, |config| config.on_exit.clone());
     }
     if matches!(leave, Leave::Asked | Leave::Unseated) {
+        by_actor(world, rider, GameEvent::EntityDismount);
         stand_beside(world, rider, &place, seated.falling);
         // Off onto the top of a living mount: the server's copy falls through
         // it, which must not hurt.

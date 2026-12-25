@@ -57,6 +57,7 @@ use crate::entity::mob::state::{AttackTarget, Dead};
 use crate::entity::systems::physics::{collides_with_blocks, living_liquid};
 use crate::entity::systems::{BlockSource, LayeredBlocks};
 use crate::registry::collision::{Aabb, block_collision_aabbs};
+use crate::server::game::vibration::{GameEvent, Vibration, emit};
 use crate::world::{clock, light};
 
 /// When a mob's random teleport timer runs out (absent: it has run out).
@@ -257,6 +258,12 @@ pub(crate) fn teleport_to(world: &mut World, mob: Entity, target: DVec3) -> bool
     if let Some(mut net) = entity.get_mut::<MobNetState>() {
         net.teleported();
     }
+    let left = Vibration {
+        event: GameEvent::Teleport,
+        at: from,
+        source: Some(mob),
+    };
+    emit(world, left, None);
     let end = to.floor() + DVec3::splat(0.5);
     sound::level_event_generic(world, from, TELEPORT_TRAIL_EVENT, trail(from, end, &body));
     sound::level_event(world, from, TELEPORT_LEVEL_EVENT, 0);

@@ -350,6 +350,7 @@ fn restore_in(
                 world.entity_mut(mob).insert(kept);
             }
             crate::entity::mob::ai::transport::restored(world, mob);
+            crate::server::game::operator_blocks::minecart::restored(world, mob, &root.0);
             crate::entity::mob::raid::returned(world, mob, unique_id);
             // Viewers first see the restored state, not the spawn defaults.
             crate::entity::mob::net::network::record_spawn_state(world, mob, None);
