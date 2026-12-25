@@ -14,6 +14,7 @@
 //! Living bodies are also held, slowed and carried by the blocks they are in
 //! or on (cobwebs, powder snow, ladders, honey, ...): see [`contact`].
 
+pub(crate) mod border;
 mod bubbles;
 pub mod contact;
 
@@ -34,6 +35,7 @@ use crate::registry::block::{BlockId, LiquidKind, LiquidState};
 use crate::registry::collision::{Aabb, block_collision_aabbs, collision_state};
 use crate::server::game::types::BlockRegistryResource;
 use crate::world::Chunk;
+use crate::world::chunk::Borders;
 use crate::world::ecs::{ChunkData, ChunkManager, world_to_chunk_coords, world_to_local_coords};
 
 /// Read access to block states in loaded chunks.
@@ -48,6 +50,12 @@ pub trait BlockSource {
     /// The light at `pos` by day: the brighter of the block light and the
     /// undarkened sky light. `None` for a source that has no light.
     fn brightness_at(&self, _pos: IVec3) -> Option<u8> {
+        None
+    }
+
+    /// The columns of `chunk` with a border block ([`border`]). None for a source in
+    /// which nothing moves.
+    fn borders(&self, _chunk: (i32, i32)) -> Option<&Borders> {
         None
     }
 
@@ -100,6 +108,11 @@ impl BlockSource for WorldBlocks<'_, '_> {
         &self.registry.0
     }
 
+    fn borders(&self, (cx, cz): (i32, i32)) -> Option<&Borders> {
+        let chunk = self.manager.get_by_coords(cx, cz)?;
+        self.chunks.get(chunk).ok()?.inner.borders()
+    }
+
     fn build_range(&self) -> Range<i32> {
         self.manager.build_range()
     }
@@ -127,6 +140,11 @@ impl BlockSource for World {
 
     fn registry(&self) -> &BlockRegistry {
         &self.resource::<BlockRegistryResource>().0
+    }
+
+    fn borders(&self, (cx, cz): (i32, i32)) -> Option<&Borders> {
+        let chunk = self.get_resource::<ChunkManager>()?.get_by_coords(cx, cz)?;
+        self.get::<ChunkData>(chunk)?.inner.borders()
     }
 
     fn brightness_at(&self, pos: IVec3) -> Option<u8> {
@@ -233,9 +251,10 @@ fn clip_sequence(boxes: &[Aabb], mut aabb: Aabb, delta: DVec3) -> (Aabb, DVec3) 
     (aabb, DVec3::new(dx, dy, dz))
 }
 
-/// Move `aabb` by `delta`, stopping at block collision boxes, with a step-up
-/// of at most `step_height` when the entity was on the ground and walked into
-/// an obstacle (kept only if it travels further horizontally).
+/// Move `aabb` by `delta`, stopping at block collision boxes and at the walls of
+/// border blocks ([`border`]), with a step-up of at most `step_height` when the entity
+/// was on the ground and walked into an obstacle (kept only if it travels further
+/// horizontally).
 pub fn move_aabb(
     blocks: &impl BlockSource,
     aabb: Aabb,
@@ -244,6 +263,19 @@ pub fn move_aabb(
     was_on_ground: bool,
 ) -> MoveResult {
     move_aabb_with(blocks, aabb, delta, step_height, was_on_ground, |_, _| {})
+}
+
+/// [`move_aabb`] of what border blocks let through above and below them: something
+/// thrown or shot, an operator in creative mode.
+pub(crate) fn fly_aabb(
+    blocks: &impl BlockSource,
+    aabb: Aabb,
+    delta: DVec3,
+    others: &[Aabb],
+) -> MoveResult {
+    let mut boxes = others.to_vec();
+    collect_block_boxes(blocks, aabb.expand_towards(delta), &mut boxes);
+    move_among(&boxes, aabb, delta, 0.0, false)
 }
 
 /// [`move_aabb`] without a step up, also stopping at the boxes `others`.
@@ -273,17 +305,35 @@ fn move_aabb_with(
         .expand_towards(delta)
         .expand_towards(DVec3::new(0.0, step_height, 0.0));
     collect_block_boxes(blocks, swept, &mut boxes);
+    border::walls(
+        |chunk| blocks.borders(chunk),
+        &aabb,
+        &swept,
+        |wall| {
+            boxes.push(wall);
+        },
+    );
     carry(swept, &mut boxes);
+    move_among(&boxes, aabb, delta, step_height, was_on_ground)
+}
 
-    let (mut moved_box, mut moved) = clip_sequence(&boxes, aabb, delta);
+/// Move `aabb` by `delta` among `boxes`.
+fn move_among(
+    boxes: &[Aabb],
+    aabb: Aabb,
+    delta: DVec3,
+    step_height: f64,
+    was_on_ground: bool,
+) -> MoveResult {
+    let (mut moved_box, mut moved) = clip_sequence(boxes, aabb, delta);
     let stopped_falling = delta.y < 0.0 && moved.y != delta.y;
     let blocked_horizontally = moved.x != delta.x || moved.z != delta.z;
 
     if step_height > 0.0 && (was_on_ground || stopped_falling) && blocked_horizontally {
-        let (up_box, up) = clip_sequence(&boxes, aabb, DVec3::new(delta.x, step_height, delta.z));
+        let (up_box, up) = clip_sequence(boxes, aabb, DVec3::new(delta.x, step_height, delta.z));
         // Settle back down onto whatever the stepped box now stands on.
         let mut down = -up.y;
-        for b in &boxes {
+        for b in boxes {
             down = b.clip_y(&up_box, down);
         }
         let stepped_box = up_box.offset(DVec3::new(0.0, down, 0.0));
