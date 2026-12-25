@@ -796,5 +796,7 @@ whatever stands between them, it is the same.
 | the right slot with another slot's item, or the other way round | no hit |
 
 - So an attack must name the slot **and** the item the player holds when its turn comes. The input may stand anywhere between them: only the order of the switch and the attack counts. A cow is the same as a player.
+- **Steps in and out of reach** [`step`: the attacker claims a step of 0.1 over the edge of its reach, which is at 6.70 blocks from feet to feet for a player and at 6.50 for a cow]: an attack is judged from where the attacker is after every
+  input sent **before** it. Step in, then attack: a hit; attack, then step in: none; step out, then attack: none; attack, then step out: a hit. In one tick or a tick apart, twelve variants each for a player and a cow, all the same.
 - **Attacks without inputs** [`silent`]: 6 attacks 10, 11 or 20 ticks apart, 12 attacks 5 apart, 60 attacks in 60 ticks and 40 attacks 11 apart, then one input: all come at once, each makes its sound, and **exactly one hits**. Chat in between changes nothing.
 - **The hurt time counts from the tick in which an attack is carried out, not from the one in which it arrived**: two attacks that arrive 9 ticks apart and are carried out 14 apart both hit; arriving 12 apart and carried out 6 apart, only the first does.
