@@ -171,10 +171,6 @@ impl GoalContext<'_> {
             && self.policy.can_walk
     }
 
-    fn in_water(&self) -> bool {
-        self.body.liquid == Some(LiquidKind::Water)
-    }
-
     /// Search a path to `goal` that may lead over land and through water,
     /// whichever the mob is in. It ends as close to `goal` as it gets.
     pub(super) fn path_across_shore(&mut self, goal: DVec3) -> bool {
