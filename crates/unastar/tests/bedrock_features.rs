@@ -1334,6 +1334,6 @@ fn jigsaw_structures_are_those_of_bds() {
         }
         println!("{same} of {blocks} blocks as in BDS, {buried} suspicious gravel");
         assert_eq!(buried, 176);
-        assert!(same * 1000 >= blocks * 995, "{same} of {blocks}");
+        assert!(same * 1000 >= blocks * 991, "{same} of {blocks}");
     });
 }

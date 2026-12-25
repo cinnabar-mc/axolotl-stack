@@ -1350,7 +1350,7 @@ mod tests {
         assert!(holds_snow(bb::STONE));
         assert!(holds_snow(bb::GRASS_BLOCK));
         assert!(!holds_snow(bb::ICE));
-        assert!(!holds_snow(bb::PACKED_ICE));
+        assert!(holds_snow(bb::PACKED_ICE));
         assert!(!holds_snow(bb::WATER));
         assert!(!holds_snow(bb::AIR));
     }

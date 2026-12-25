@@ -101,17 +101,19 @@ fn bedrock_style_vs_bds_reference_ratchets() {
             // then lifts tunnels one block: see "Carve height". Java-exact
             // terrain arithmetic then raised the terrain floors sharply and
             // cost surface blocks a fraction: see "Java-exact Bedrock terrain".
+            // BDS's icebergs and generated snow raised all of them: see "Snow,
+            // icebergs and pillars".
             for (name, value, floor) in [
-                ("terrain_exact", m.terrain_exact, 0.9265),
-                ("terrain_within_2", m.terrain_within_2, 0.9347),
-                ("surface_exact", m.surface_exact, 0.8513),
-                ("surface_block", m.surface_block, 0.8465),
+                ("terrain_exact", m.terrain_exact, 0.9664),
+                ("terrain_within_2", m.terrain_within_2, 0.9758),
+                ("surface_exact", m.surface_exact, 0.8937),
+                ("surface_block", m.surface_block, 0.8899),
                 ("surface_biome", m.surface_biome, 0.9950),
             ] {
                 assert!(value >= floor, "{name} {value:.6} fell below {floor:.6}");
             }
             assert!(
-                m.terrain_mean_abs_error <= 1.0648,
+                m.terrain_mean_abs_error <= 0.3153,
                 "terrain error rose: {}",
                 m.terrain_mean_abs_error
             );
@@ -125,7 +127,7 @@ fn bedrock_style_vs_bds_reference_ratchets() {
             // native dripleaf draws then cost the terrain error a fraction of
             // a column (D8): see "Dripleaf draws".
             assert!(
-                m.histogram_l1 <= 0.02679,
+                m.histogram_l1 <= 0.02618,
                 "histogram error rose: {}",
                 m.histogram_l1
             );
@@ -625,23 +627,27 @@ fn every_biome_has_its_own_ground() {
                 let [x, y, z] = ["x", "y", "z"].map(|axis| place[axis].as_i64().unwrap() as i32);
                 let id = biome_id(name);
                 let proto = generator.generate_proto(ChunkPos::new(x >> 4, z >> 4));
-                let (lx, lz) = ((x & 15) as u8, (z & 15) as u8);
-                // Of a biome above ground the list only knows the column.
-                let ground = (60..320)
-                    .rev()
-                    .find(|&y| proto.chunk.get_block(lx, y as i16, lz) != bb::AIR);
-                let at = if y < 60 { y } else { ground.unwrap_or(y) };
-                let here = proto.biomes.at_block(lx, at, lz);
-                assert_eq!(here, id, "{name} at {x} {at} {z}");
+                if y < 60 {
+                    let here = proto.biomes.at_block((x & 15) as u8, y, (z & 15) as u8);
+                    assert_eq!(here, id, "{name} at {x} {y} {z}");
+                    continue;
+                }
+                // Of a biome above ground the list only knows the place.
+                let columns = (0..256).filter(|i| {
+                    let (x, z) = ((i % 16) as u8, (i / 16) as u8);
+                    let ground = (-64..320i16)
+                        .rev()
+                        .find(|&y| proto.chunk.get_block(x, y, z) != bb::AIR);
+                    ground.is_some_and(|y| proto.biomes.at_block(x, y.into(), z) == id)
+                });
+                let columns = columns.count();
+                assert!(columns >= 128, "{name} on {columns} columns at {x} {z}");
                 let biome = generated::biome(id).unwrap();
                 let (materials, frozen) = match biome.surface {
                     Some(Builder::Overworld(m) | Builder::Swamp { materials: m, .. }) => (m, false),
                     Some(Builder::FrozenOcean(m)) => (m, true),
                     _ => continue,
                 };
-                if y < 60 {
-                    continue;
-                }
                 let mut ground = vec![materials.top, materials.sea_floor];
                 ground.extend(
                     biome
@@ -691,8 +697,11 @@ fn chunks_of_every_biome_ratchet_against_bds() {
     };
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
     let mut places = Vec::new();
-    for part in 1..=2 {
-        let path = root.join(format!("bds_1_26_51_seed_12345_biomes_{part}.json"));
+    for part in [
+        "bds_1_26_51_seed_12345_biomes_1.json",
+        "bds_1_26_51_seed_12345_biomes_2.json",
+    ] {
+        let path = root.join(part);
         let raw: serde_json::Value =
             serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
         let fixture = Fixture::load(&path).unwrap();
@@ -730,11 +739,17 @@ fn chunks_of_every_biome_ratchet_against_bds() {
                 confused.sort_unstable_by(|a, b| b.cmp(a));
                 confused.truncate(3);
                 println!("{biome}: {of:.3?} {confused:?}");
+                // The least are the places next to another biome.
+                assert!(m.surface_biome >= 0.74, "{biome}: {of:.3?}");
                 for (sum, value) in sum.iter_mut().zip(of) {
                     *sum += value / places.len() as f64;
                 }
             }
             println!("terrain exact, within 2, surface block, biome, histogram: {sum:.4?}");
+            for (value, floor) in sum.iter().zip([0.9410, 0.9776, 0.7135, 0.9910]) {
+                assert!(*value >= floor, "{sum:.4?}");
+            }
+            assert!(sum[4] <= 0.0738, "{sum:.4?}");
         })
         .unwrap()
         .join()
@@ -751,7 +766,7 @@ impl Whole {
     fn load(name: &str) -> Self {
         use base64::Engine;
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
-        let bytes = std::fs::read(root.join(format!("bds_1_26_51_seed_{name}.json"))).unwrap();
+        let bytes = std::fs::read(root.join(name)).unwrap();
         let raw: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
         assert_eq!((&raw["y0"], &raw["height"]), (&(-64).into(), &384.into()));
         let states = raw["palette"].as_array().unwrap().iter();
@@ -821,16 +836,61 @@ fn compare_whole(name: &'static str) -> std::collections::BTreeMap<String, [u32;
         .unwrap()
 }
 
+/// Of `blocks` together: BDS's amount, ours, and how many are at the same places.
+fn total(amounts: &std::collections::BTreeMap<String, [u32; 3]>, blocks: &[&str]) -> [f64; 3] {
+    let of = blocks
+        .iter()
+        .filter_map(|block| amounts.get(&format!("minecraft:{block}")));
+    of.fold([0.0; 3], |sum, amount| {
+        std::array::from_fn(|i| sum[i] + f64::from(amount[i]))
+    })
+}
+
+/// The bands at their places; spikes, which two runs of BDS place differently, by
+/// their number.
 #[test]
 fn sulfur_caves_ratchet_against_bds() {
-    for name in ["12345_sulfur_caves", "1_sulfur_caves"] {
-        compare_whole(name);
+    for (name, bands) in [
+        ("bds_1_26_51_seed_12345_sulfur_caves.json", 0.886),
+        ("bds_1_26_51_seed_1_sulfur_caves.json", 0.952),
+    ] {
+        let amounts = compare_whole(name);
+        let [bds, ours, same] = total(&amounts, &["sulfur", "cinnabar"]);
+        assert!(same >= bds * bands, "{name}: {same} of {bds}");
+        assert!((ours - bds).abs() < bds * 0.05, "{name}: {ours} for {bds}");
+        let [bds, ours, _] = total(&amounts, &["sulfur_spike"]);
+        assert!(
+            ours < 100.0 || (ours - bds).abs() < bds * 0.25,
+            "{ours} for {bds}"
+        );
     }
 }
 
+/// Poplars by their number: beyond the first of a chunk ours are other trees.
 #[test]
 fn dappled_forests_ratchet_against_bds() {
-    for name in ["12345_dappled_forest", "1_dappled_forest"] {
-        compare_whole(name);
+    let leaves = [
+        "orange_poplar_leaves",
+        "red_poplar_leaves",
+        "yellow_poplar_leaves",
+    ];
+    for name in [
+        "bds_1_26_51_seed_12345_dappled_forest.json",
+        "bds_1_26_51_seed_1_dappled_forest.json",
+    ] {
+        let amounts = compare_whole(name);
+        for (blocks, share) in [
+            (&leaves[..], 0.18),
+            (&["poplar_log"], 0.25),
+            (&["leaf_litter"], 0.1),
+        ] {
+            let [bds, ours, _] = total(&amounts, blocks);
+            assert!(
+                (ours - bds).abs() < bds * share,
+                "{name}: {ours} for {bds} of {blocks:?}"
+            );
+        }
+        let [bds, _, same] = total(&amounts, &["stone", "deepslate", "tuff", "granite"]);
+        assert!(same >= bds * 0.96, "{name}: {same} of {bds}");
     }
 }

@@ -1040,6 +1040,28 @@ the search. No other biome moves, and no chunk of the seed-12345 fixture has one
 
 `deep_warm_ocean` has no point in either Java list and BDS's `/locate biome` does not know it, so nothing places it.
 
+**Snow, icebergs and pillars.** Three faults showed when the 56 biomes were first compared with BDS chunk by chunk
+(`chunks_of_every_biome_ratchet_against_bds`):
+
+| | We did | BDS |
+|---|---|---|
+| Snow | only in frozen oceans, where the packs place it | one layer on every exposed solid block, leaf and packed ice where it is colder than 0.15, over short grass, ferns, bushes, dandelions and poppies as well, which stay in the second layer; none on ice and powder snow (112,000 cold columns) |
+| Icebergs | noises seeded by our own hash | Java's formula on Java's noises: 1,999 of 2,025 columns |
+| Pillars of the eroded badlands | the same | Java's noises, from sea level, cut off at `ceil(50 roof) + 24`: 101 of 216 tall ones exact, 189 within three blocks |
+
+| | Before | After |
+| --- | ---: | ---: |
+| terrain exact (68 chunks around the spawn) | 0.92659 | 0.96645 |
+| terrain mean abs error | 1.06480 | 0.31526 |
+| surface block | 0.84656 | 0.88994 |
+| terrain exact (56 biomes) | 0.8921 | 0.9411 |
+| surface block (56 biomes) | 0.5217 | 0.7136 |
+
+Of the output hashes the 8 fixture chunks with a cold biome moved with this; the others moved with the attempts of rules that draw
+their count (see "The Nether and the End"). Still unlike BDS: the colour bands of the badlands (neither Java's sequence nor the classic
+one from 29,000 places in the world seed's Mersenne Twister), the soil's depth and with it coarse dirt and podzol, and the ground at the
+one place of taiga and of warm ocean.
+
 **Sulfur pools** are BDS's draw for draw: the rule's attempts (x, z, y) of chunk (86, 50) at seed 12345 give two of its pools at the
 right places, from draws 0 and 878 of the feature's stream (98 % and 96 % of the water), and the rock above the water that did
 not become sulfur is the one whose draw says so (11 of 11). The box is centred on the attempt.
