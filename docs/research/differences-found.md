@@ -101,7 +101,8 @@ an experience orb and an arrow, whose time was up, and what is said of effects b
 | its Speed effect | not in our record | **lost**: ours neither reads nor writes `ActiveEffects` of a mob, so our own restart loses it too |
 | a mob's `CustomNameVisible` | 0 | BDS has 1 in every mob `/summon` named; ours makes it 0 |
 | armor stand with armour, sword, pose | whole | whole |
-| chest and hopper minecart with items | whole | whole |
+| chest and hopper minecart with items | what is in them is whole, but see the next row | whole |
+| how high a vehicle stands | **every minecart sinks a block into the ground**: BDS saves a vehicle's origin, 0.35 above the feet of a minecart of any kind and 0.375 of a boat, ours the feet. A pig in such a cart was gone after 20 seconds, twice of two; it probably suffocated. A boat BDS pushes up by itself | a cart starts 0.35 too high and drops; ours then saves it at its feet |
 | pig in a boat | still in it. Ours writes `LinkID`, BDS `linkID` | **the boat is not in the game**, the pig stands there alone: ours reads `LinkID` only (`riding/persist.rs`, `PLACE`) and refuses an actor whose links have none ("LinksTag is not a short list of links"). So it goes with every boat, minecart and mount that has a rider |
 | copper golem | its time to the next stage is lost (`TimerRemaining`, `TimerSpan` are names of ours) | whole but for that time |
 | end crystal, arrow, dropped stack | whole | whole |
