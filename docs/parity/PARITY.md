@@ -1743,7 +1743,7 @@ One row per command BDS 1.26.51 advertises in `AvailableCommands`: syntax, permi
 
 **admin**
 
-- `place`: 63 of the 286 features are placed; jigsaw structures, jigsaw pools, feature rules and the other features answer a not-implemented failure; no bee nests. The rest takes a runner for the packs' feature and feature-rule files that works on loaded chunks (the Bedrock-style generator's needs its own chunk region and a build with BDS's files) and the jigsaw assembler with the command's own start, depth and height: a lane of its own
+- `place`: a build without bedrock-worldgen has 63 of the 286 features and answers a not-implemented failure for the other features, the rules, structures and pools; keepJigsaws true is not implemented; the actors of a template are not placed (includeEntities); a camp or trail ruins at their own height where the ground is not loaded answer that it is not loaded, where BDS places them; structures that wait for their chunks end with the server
 
 **gamedirectors**
 
@@ -1765,7 +1765,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a circle covers the chunks at most its radius from its centre chunk (dx² + dz² <= r²): `tickingarea`
 - a circle covers the chunks at most its radius from its centre chunk, and a negative radius answers commands.generic.num.tooSmall [radius, 0]: `schedule`
 - a data value that names nothing answers commands.give.item.invalid: `give`
-- a feature is the Java-style generator's of the same kind, matched by name; block by block it is not BDS's: `place`
+- a feature goes round every block that holds something; measured are chests: `place`
 - a found block no command can name is called tile.<name>.name: `testforblock`
 - a mob that dies keeps its scores, listed by its unique id: `scoreboard`
 - a mob's saddle, armour and numbered equipment slots take one of what they accept, its inventory slots anything, and anything else is refused: `replaceitem`
@@ -1798,6 +1798,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - every helmet takes a quarter of anvil, falling_block and stalactite, as measured with a diamond one: `damage`
 - filtered copies a liquid layer only when it is not empty, as masked does: `clone`
 - forceProvidedPositionOnDimensionChange is not read: `teleport`
+- ignore_waterlogging leaves the blocks of a structure dry, the default keeps the water they are put into: `place`
 - integrity leaves blocks out with a random of our own; seed 0 or none draws one (minecraft.wiki): `structure`
 - kinds that were not recorded are named by the corner block of their chunk or, where the generator knows it, the place Java names: `locate`
 - natural spawning and despawning treat an area as any ticking chunk: mobs spawn there only within spawning distance of a player and despawn by their distance to the players online: `tickingarea`
@@ -1818,7 +1819,6 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - the abilities of a visitor: none of the six a member has: `permission`
 - the answer of a run is commands.function.success with the number of its lines that ran, a nested /function counting as one: `function`
 - the answer of queuing a function (the captured world has none), commands.schedule.delay.functionQueued with the tick it is due: `schedule`
-- the answers for a feature that does not fit, reaches chunks that are not loaded or lies outside the world height are chosen from BDS's language file by their text; a feature is placed whole or not at all, and not at all where a block with an actor (a chest, a sign) is in its way: `place`
 - the client's allowaimassist flag is what /aimassist set asks for: `aimassist`
 - the console's line is taken without an answer and nothing connects: `wsserver`
 - the largest area is 524288 blocks: `testforblocks`
@@ -1826,7 +1826,9 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - the order of the answers when several apply: `dialogue`
 - the other animals' helmets sound 0.85 of their width ahead of them, as the cow's: `replaceitem`
 - the other mob heads sound as the skeleton skull: `replaceitem`
+- the pieces of /place jigsaw go up to 128 blocks from the first: `place`
 - the server list shows the new maximum at once: `setmaxplayers`
+- trial chambers are Java Edition's assembly from BDS's templates: `place`
 - useNewChunksOnly takes a chunk that is neither loaded nor saved: `locate`
 - waterlogged keeps the water a block is put into in one that can hold it: `structure`
 - what /aimassist set and a preset leave out: 30 and 45 degrees, 5.7 blocks, by angle, the game's preset: `aimassist`
@@ -1838,6 +1840,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - while held nothing is written to the world's files; query answers as when nothing is held until the save of the hold is done, and resume ends the hold before that too: `save`
 - who is sent to a rider arrives no lower than the feet of what it rides (question D25): `teleport`
 - without a duration the weather lasts 6000 to 18000 ticks: `weather`
+- without bedrock-worldgen a feature is the Java-style generator's of the same kind, matched by name; block by block it is not BDS's: `place`
 
 ### Commands limits of ours
 
