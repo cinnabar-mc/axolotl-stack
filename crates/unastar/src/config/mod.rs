@@ -11,6 +11,7 @@
 use crate::command::exec::PermissionLevel;
 use crate::protection::GameplayConfig;
 use crate::server::ServerConfig;
+use crate::server::house_rules::{ChatRestriction, HouseRules};
 use crate::world::{WorldBounds, WorldConfig, WorldGenerator};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -160,6 +161,15 @@ impl UnastarConfig {
             allow_list: self.server.allow_list,
             level_name: self.server.level_name.clone(),
             player_idle_timeout: self.server.player_idle_timeout,
+            house: HouseRules {
+                force_gamemode: self.server.force_gamemode,
+                allow_cheats: self.server.allow_cheats,
+                chat_restriction: self.server.chat_restriction,
+                disable_player_interaction: self.server.disable_player_interaction,
+                disable_custom_skins: self.server.disable_custom_skins,
+                disable_persona: self.server.disable_persona,
+                allow_player_joining: self.server.allow_player_joining,
+            },
             simulation_distance: self.server.tick_distance,
             // Use defaults for new fields not in config file yet
             chunk_unload_ticks: defaults.chunk_unload_ticks,
@@ -388,6 +398,25 @@ pub struct ServerConfigFile {
     /// Only players in `allowlist.json` may join (BDS `allow-list`);
     /// `/allowlist on|off` changes it while the server runs.
     pub allow_list: bool,
+    /// Everybody joins in `default_gamemode`, whatever mode it left in (BDS
+    /// `force-gamemode`).
+    pub force_gamemode: bool,
+    /// Operators may use commands that cheat (BDS `allow-cheats`). Those of the console
+    /// always work; `/changesetting` changes it while the server runs.
+    pub allow_cheats: bool,
+    /// "none", "dropped" (nobody's chat reaches anybody) or "disabled" (only operators
+    /// chat) (BDS `chat-restriction`).
+    pub chat_restriction: ChatRestriction,
+    /// Clients are told to ignore other players when they touch the world (BDS
+    /// `disable-player-interaction`; as there, only the client keeps to it).
+    pub disable_player_interaction: bool,
+    /// Clients are told to show no skins made outside of the game (BDS
+    /// `disable-custom-skins`).
+    pub disable_custom_skins: bool,
+    /// The same for character creator skins (BDS `disable-persona`).
+    pub disable_persona: bool,
+    /// Whether anybody may join at all (BDS `allow-player-joining`).
+    pub allow_player_joining: bool,
 }
 
 impl Default for ServerConfigFile {
@@ -415,6 +444,13 @@ impl Default for ServerConfigFile {
             operators: Vec::new(),
             default_player_permission_level: PermissionLevel::Member,
             allow_list: false,
+            force_gamemode: false,
+            allow_cheats: true,
+            chat_restriction: ChatRestriction::None,
+            disable_player_interaction: false,
+            disable_custom_skins: false,
+            disable_persona: false,
+            allow_player_joining: true,
         }
     }
 }

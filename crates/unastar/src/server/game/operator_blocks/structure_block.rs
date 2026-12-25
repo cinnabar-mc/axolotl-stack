@@ -9,14 +9,17 @@
 
 use bevy_ecs::prelude::*;
 use glam::IVec3;
+use jolyne::valentine::StructureBlockUpdatePacket;
 use jolyne::valentine::types::{
     EnumsAnimationMode, EnumsMirror, EnumsRotation, EnumsStructureBlockType,
-    EnumsStructureRedstoneSaveMode, StructureEditorData,
+    EnumsStructureRedstoneSaveMode,
 };
 use zuri_nbt::{NBTTag, tag};
 
 use super::{Fields, MAX_NAME_CHARS, OperatorBlock, Refusal, at, bounded};
-use crate::command::exec::structure::{self, Contents, MAX_SIZE, Placement, Turn};
+use crate::command::exec::structure::{
+    self, Animation, Contents, MAX_ANIMATION_SECONDS, MAX_SIZE, Placement, Steps, Turn,
+};
 use crate::registry::block::StateValue;
 use crate::server::game::block_actors::{byte, header, int, long, string};
 use crate::server::game::types::BlockRegistryResource;
@@ -27,8 +30,6 @@ const ACTOR_ID: &str = "StructureBlock";
 /// How far from its block a structure may start along each axis (ours: the
 /// largest structure's height; the editor's own limit is not measured).
 const MAX_OFFSET: i32 = 384;
-/// The longest animation, in seconds (ours).
-const MAX_ANIMATION_SECONDS: f32 = 3600.0;
 const MODE: &str = "structure_block_type";
 
 /// Structure blocks power has reached since the last tick. They run after the
@@ -55,6 +56,8 @@ struct Settings {
     mirror: u8,
     animation_mode: u8,
     animation_seconds: f32,
+    /// A loaded block that can hold water does if it is put into some.
+    waterlogged: bool,
     /// Percent of the blocks a load places.
     integrity: f32,
     seed: u32,
@@ -76,6 +79,7 @@ impl Default for Settings {
             mirror: 0,
             animation_mode: 0,
             animation_seconds: 0.0,
+            waterlogged: false,
             integrity: 100.0,
             seed: 0,
             save_to_disk: false,
@@ -91,7 +95,8 @@ pub(super) struct Edit {
 }
 
 /// Reads the editor's settings, or refuses them.
-pub(super) fn read_edit(data: &StructureEditorData) -> Result<Edit, Refusal> {
+pub(super) fn read_edit(packet: &StructureBlockUpdatePacket) -> Result<Edit, Refusal> {
+    let data = &packet.structure_data;
     let mode = match data.structure_block_type {
         EnumsStructureBlockType::Data => "data",
         EnumsStructureBlockType::Save => "save",
@@ -154,6 +159,7 @@ pub(super) fn read_edit(data: &StructureEditorData) -> Result<Edit, Refusal> {
             EnumsAnimationMode::Unknown(_) => return Err(Refusal::BadValue),
         },
         animation_seconds: set.animation_seconds,
+        waterlogged: packet.is_waterlogged,
         integrity: set.integrity_value,
         seed: set.integrity_seed,
         save_to_disk: match data.redstone_save_mode {
@@ -174,6 +180,9 @@ struct StructureBlock {
 }
 
 /// The fields read and written here.
+/// Whether loaded blocks are waterlogged. Our name: BDS's is not known.
+const WATERLOGGED: &str = "waterlogged";
+
 const KNOWN: &[&str] = &[
     "id",
     "x",
@@ -196,6 +205,7 @@ const KNOWN: &[&str] = &[
     "mirror",
     "animationMode",
     "animationSeconds",
+    WATERLOGGED,
     "integrity",
     "seed",
     "redstoneSaveMode",
@@ -240,6 +250,7 @@ impl StructureBlock {
                 .float("animationSeconds")
                 .unwrap_or(0.0)
                 .clamp(0.0, MAX_ANIMATION_SECONDS),
+            waterlogged: flag(WATERLOGGED, new.waterlogged),
             integrity: fields
                 .float("integrity")
                 .unwrap_or(new.integrity)
@@ -287,6 +298,7 @@ impl StructureBlock {
             ("mirror", byte(set.mirror)),
             ("animationMode", byte(set.animation_mode)),
             ("animationSeconds", float(set.animation_seconds)),
+            (WATERLOGGED, byte(u8::from(set.waterlogged))),
             ("integrity", float(set.integrity)),
             ("seed", long(i64::from(set.seed))),
             ("redstoneSaveMode", int(i32::from(set.save_to_disk))),
@@ -391,6 +403,16 @@ fn run(world: &mut World, pos: IVec3, to_disk: bool) {
                 contents,
                 integrity: set.integrity,
                 seed: u64::from(set.seed),
+                waterlogged: set.waterlogged,
+                animation: match set.animation_mode {
+                    1 => Some(Steps::Layers),
+                    2 => Some(Steps::Blocks),
+                    _ => None,
+                }
+                .map(|steps| Animation {
+                    steps,
+                    ticks: structure::animation_ticks(set.animation_seconds),
+                }),
             };
             structure::load_at(world, &set.name, start, &placement);
         }

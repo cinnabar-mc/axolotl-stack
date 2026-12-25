@@ -109,7 +109,8 @@ impl Survey {
             accept: &mut accept,
             go_on: &|| self.go_on(),
         };
-        self.finder()?.nearest_structure(name, from, conditions)
+        let found = self.finder()?.nearest_structure(name, from, conditions)?;
+        Some(named_at(name, found))
     }
 
     /// The biome of a block column at its surface.
@@ -123,6 +124,19 @@ impl Survey {
     pub fn biome(&self, id: u32, from: (i32, i32)) -> Option<Place> {
         let world = (self.pipeline.generator().world_bounds(), self.bounds);
         locate::nearest_biome(self.finder()?, id, from, world, &|| self.go_on())
+    }
+}
+
+/// Where BDS says a structure stands that starts at the block column `start`: these in the
+/// middle of their chunk, a fortress at its corner (every answer of
+/// `bds_1_26_51_seed_12345_structures.json`). The others are named where the generator
+/// has them.
+fn named_at(name: &str, (x, z): (i32, i32)) -> (i32, i32) {
+    let corner = |at: i32| at & !15;
+    match name.strip_prefix("minecraft:").unwrap_or(name) {
+        "bastion_remnant" | "ruined_portal" | "end_city" => (corner(x) + 8, corner(z) + 8),
+        "fortress" => (corner(x), corner(z)),
+        _ => (x, z),
     }
 }
 

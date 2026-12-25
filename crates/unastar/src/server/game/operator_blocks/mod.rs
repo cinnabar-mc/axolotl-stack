@@ -216,7 +216,7 @@ pub(crate) fn structure_block_update(
     else {
         return Err(Refusal::WrongBlock);
     };
-    let edit = structure_block::read_edit(&packet.structure_data)?;
+    let edit = structure_block::read_edit(packet)?;
     structure_block::edit(world, pos, state, edit);
     if packet.trigger {
         structure_block::press(world, pos);

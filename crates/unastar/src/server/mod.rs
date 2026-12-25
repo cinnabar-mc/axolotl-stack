@@ -7,6 +7,7 @@ pub mod broadcast;
 pub mod config;
 pub mod connect;
 pub mod game;
+pub mod house_rules;
 mod packs;
 pub mod player_view;
 pub mod runtime;

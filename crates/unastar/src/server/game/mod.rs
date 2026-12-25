@@ -1153,6 +1153,13 @@ impl GameServer {
                 .after(containers::end_tick)
                 .before(tick_block_breaking),
         );
+        // Structures that waited for their chunks or are animated (exclusive).
+        ecs.schedule_mut().add_systems(
+            crate::command::exec::structure::tick_builds
+                .in_set(EntityLogicSet)
+                .after(containers::end_tick)
+                .before(block_update::stepped::step_on_blocks),
+        );
         // What follows a finished search of the world (exclusive).
         ecs.schedule_mut().add_systems(
             crate::world::search::finish

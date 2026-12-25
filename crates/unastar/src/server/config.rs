@@ -3,6 +3,7 @@
 use crate::command::exec::PermissionLevel;
 use crate::entity::components::GameMode;
 use crate::protection::Protection;
+use crate::server::house_rules::HouseRules;
 use crate::world::WorldConfig;
 
 /// Server configuration options.
@@ -39,6 +40,8 @@ pub struct ServerConfig {
     pub level_name: String,
     /// Minutes after which a player who does nothing is kicked; 0 never.
     pub player_idle_timeout: u32,
+    /// What the owner forbids or forces.
+    pub house: HouseRules,
     /// Simulation distance in chunks (BDS `tick-distance`).
     /// Chunks within this range of ANY player get random ticks and entity updates.
     /// Independent of the view distance a client is granted.
@@ -67,6 +70,7 @@ impl Default for ServerConfig {
             allow_list: false,
             level_name: "default".into(),
             player_idle_timeout: 0,
+            house: HouseRules::default(),
             simulation_distance: 6,  // 2 more than default view
             chunk_unload_ticks: 100, // 5 second grace period
             world: WorldConfig::default(),

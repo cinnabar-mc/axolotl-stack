@@ -467,6 +467,12 @@ What `feat/blocks-rest` built after public references; every scene settles the `
   in all rotations and mirrors, with a cow and a chest, integrity 50 with a seed twice; `/damage` in each piece of armour is measured, `/kill` on a player and a mob with Protection IV, Resistance V and absorption is not; `/mobevent`, `/changesetting`, `/save hold`, `query`
   and `resume` before the hold's save is done; `/gamemode default Alice`, a changed default, a rejoin; `permission set` of a signed-in player; five players without a spawn point after `/setworldspawn` with `spawnradius` 10; `/dialogue` on an
   NPC out of range.
+  - `/gametest create demo:room 5 5 5` with and without a creator name.
+  - `/changesetting allow-cheats false` from the console, then `/give` and `/list` as Alice; `/changesetting difficulty peaceful` with a zombie beside her: does it go, and does a new client hear of the difficulty?
+  - `/summon evocation_fang` with a pig on it, and `/summon elder_guardian_ghost`: what each does and when it is gone.
+  - `/structure load` of a tower `layer_by_layer` and `block_by_block` over 5 seconds, with a chest, a torch on a wall and a cow in it: which block comes when; one into chunks nobody loads, with `/tickingarea` there afterwards and with a restart before; a fence into water with `waterlogged` true and false.
+  - `/loot give Alice loot` of a table with an explorer map in a flat world.
+  - A ticking area over new chunks of a natural world, nobody within 200 blocks, a restart, then a visit: are the mobs of world generation there?
 - **Record:** `CommandOutput` with keys and parameters, blocks, the player's packets.
 - **Settles:** the provisional texts of `commands`, and 16 `partial` commands.
 - **Client:** can do it, but for the signed-in player, which needs an online server.
@@ -654,8 +660,10 @@ What `feat/blocks-rest` built after public references; every scene settles the `
   3. `packs-version`: the world lists 1.0.0 of a resource pack that is 1.1.0, and 9.0.0 of a behaviour pack that is 1.0.0.
   4. `packs-seed-hello`, `-glacier`, `-large`: `RandomSeed` in `level.dat`.
   5. `packs-idle`: seven players, each with one kind of activity, and a timeout of a minute.
+  6. Without packs, one start each: `allow-cheats=false` (an operator's `/give`, `/list` and `/kick`, a command block with `/say`), `chat-restriction=Dropped` and `=Disabled` (chat, `/me`, `/tell` and `/say` of an operator and of a member),
+     `force-gamemode=true` (a rejoin after `/gamemode`), `allow-player-joining=false` (the packet the client gets).
 - **Record:** the captures, `bds.log`, `phases.json` and `level.dat` of the output folder.
-- **Settles:** the provisional texts of `systems:platform.addons`, `platform.resource_packs` and three of `platform.server_config`.
+- **Settles:** the provisional texts of `systems:platform.addons`, `platform.resource_packs` and those of `platform.server_config`.
 - **Not in the scenes:** the same pack in two folders, files whose name starts with a dot, and a key that is in `server.properties` twice. They are cheap by hand.
 - **Client:** can do it: every order is one it has.
 

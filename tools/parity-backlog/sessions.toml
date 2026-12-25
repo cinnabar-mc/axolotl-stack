@@ -324,7 +324,7 @@ recheck = ["^items:.*/repairable$"]
 id = "C1"
 title = "Commands that were never asked"
 work = 1
-ask = ["^commands:"]
+ask = ["^commands:", "^systems:world\\.structure_blocks \\|"]
 recheck = ["^commands:"]
 gaps = ["^commands:.*not (measured|captured)"]
 
@@ -342,7 +342,7 @@ gaps = ["^protocol:(SimpleEvent|UpdateClientOptions|ClientMovementPredictionSync
 id = "K1"
 title = "Packs and server.properties"
 work = 1
-ask = ["^systems:platform\\.(addons|resource_packs) \\|", "^systems:platform\\.server_config \\| .*(level-seed|player-idle-timeout|key that is there twice)"]
+ask = ["^systems:platform\\.(addons|resource_packs) \\|", "^systems:platform\\.server_config \\| .*(level-seed|player-idle-timeout|key that is there twice|allow-cheats|chat-restriction|allow-player-joining)"]
 
 [[session]]
 id = "P1"

@@ -143,6 +143,37 @@ fn a_village_lives_as_long_as_somebody_claims_a_place_in_it() {
     assert_eq!(village_of(&mut a, golem), None);
 }
 
+/// A villager by a composter takes the job only while a player is near, also in chunks
+/// that tick without one: as in each of BDS 1.26.51's recorded rooms.
+#[test]
+fn a_villager_takes_a_job_only_near_a_player_as_on_bds() {
+    let recorded: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../unastar-data/data/measured/technical/village_player.json"
+    ))
+    .unwrap();
+    let mut rooms = [0, 0];
+    for (room, seen) in recorded["cases"].as_object().unwrap() {
+        let away = room.split(' ').nth(1).unwrap().parse::<f64>().unwrap();
+        let took = |entry: &serde_json::Value| {
+            entry[1] == "profession 0" && entry[2].as_i64().is_some_and(|job| job != 0)
+        };
+        let runs = seen["only"].as_array().unwrap();
+        let on_bds = runs
+            .iter()
+            .all(|run| run.as_array().unwrap().iter().any(took));
+        let mut a = village(43, WORK);
+        a.move_player(GROUND + DVec3::X * away);
+        let site = IVec3::new(4, 64, 0);
+        put(&mut a, site, "minecraft:composter");
+        let mob = villager(&mut a, UNSKILLED, GROUND);
+        look(&mut a, mob);
+        let ours = claims(&mut a, mob).job;
+        assert_eq!(ours, on_bds.then_some(site), "{room}");
+        rooms[usize::from(on_bds)] += 1;
+    }
+    assert_eq!(rooms, [5, 7]);
+}
+
 /// Hurting and killing villagers costs a player its standing, which one of the
 /// villagers takes along when it unloads and gives back when it returns.
 #[test]

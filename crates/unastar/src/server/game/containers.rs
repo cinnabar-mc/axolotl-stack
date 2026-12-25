@@ -1691,6 +1691,25 @@ fn can_burn(world: &World, container: &BlockContainer) -> bool {
 /// saved at the same steps, at the latest when none is left.
 const FURNACE_SAVE_EVERY: i32 = 80;
 
+/// The furnaces of a box are about to be copied from their block actors: brings those up
+/// to this tick.
+pub(crate) fn settle_furnaces(world: &mut World, min: IVec3, max: IVec3) {
+    let Some(containers) = world.get_resource::<BlockContainers>() else {
+        return;
+    };
+    let furnaces: Vec<IVec3> = containers
+        .live
+        .iter()
+        .filter(|(pos, container)| {
+            pos.cmpge(min).all() && pos.cmple(max).all() && container.kind.smelter().is_some()
+        })
+        .map(|(pos, _)| *pos)
+        .collect();
+    for pos in furnaces {
+        save(world, pos);
+    }
+}
+
 fn tick_furnace(world: &mut World, pos: IVec3, kind: ContainerKind) {
     let smelter = kind.smelter().expect("furnace kinds smelt");
     let cook = i32::from(smelter.cook_ticks);

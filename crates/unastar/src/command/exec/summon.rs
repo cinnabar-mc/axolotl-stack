@@ -5,12 +5,15 @@
 
 use crate::command::prelude::*;
 use crate::command::selector::normalize_type;
+use crate::entity::evocation_fang::summon_fang;
 use crate::entity::geometry::yaw_towards;
 use crate::entity::mob::interaction::naming::name_mob;
 use crate::entity::mob::leash::knot;
 use crate::entity::mob::{MobRegistry, MobSpawnError, SpawnCause, spawn_mob};
 use crate::entity::vehicle;
+use crate::entity::xp_orb::spawn_orb;
 use crate::world::weather::lightning;
+use unastar_data::actor_identifiers::ActorType;
 
 overloads! {
     pub enum SummonArgs for "summon" {
@@ -131,6 +134,15 @@ pub fn run(ctx: &mut CommandContext<'_>, args: SummonArgs) -> CommandResult {
         knot::spawn(ctx.world, position);
         return success!("commands.summon.success");
     }
+    // Two that are no mobs. BDS's summoned orb is worth 1 (its captured actor data).
+    if identifier == ActorType::XpOrb.name() {
+        spawn_orb(ctx.world, position, 1);
+        return success!("commands.summon.success");
+    }
+    if identifier == ActorType::EvocationFang.name() {
+        summon_fang(ctx.world, position, yaw);
+        return success!("commands.summon.success");
+    }
     // The fireballs and other actors their definition does not let be
     // summoned (what BDS answers for one is not measured).
     if ctx
@@ -181,7 +193,29 @@ mod tests {
     use std::sync::Arc;
 
     use super::*;
+    use crate::entity::EntityMetadata;
     use crate::entity::mob::ArchetypeError;
+    use jolyne::valentine::actor_data_i_ds as ids;
+
+    /// BDS lets both be summoned; an orb is worth 1.
+    #[test]
+    fn orbs_and_fangs_are_summoned() {
+        use crate::command::exec::test_support::Harness;
+        use crate::entity::evocation_fang::EvocationFang;
+        use crate::entity::xp_orb::XpOrb;
+        let mut h = Harness::new();
+        let op = h.player("Op", true);
+        assert!(h.run(op, "/summon xp_orb 1 70 2").is_success());
+        assert!(h.run(op, "/summon evocation_fang 3 70 4").is_success());
+        let world = h.world();
+        let mut orbs = world.query::<&XpOrb>();
+        assert!(orbs.iter(world).map(|orb| orb.value).eq([1]));
+        let mut fangs = world.query::<(&EvocationFang, &EntityMetadata)>();
+        let (fang, data) = fangs.single(world).unwrap();
+        assert_eq!(fang.owner, None);
+        let life = data.get(ids::DATA_LIFETIME_TICKS);
+        assert!(format!("{life:?}").contains("-1"), "{life:?}");
+    }
 
     #[test]
     fn an_actor_the_server_does_not_run_says_why() {
