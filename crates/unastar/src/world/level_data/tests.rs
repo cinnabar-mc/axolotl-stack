@@ -1042,7 +1042,8 @@ fn a_flat_world_has_the_layers_of_bds_at_the_height_of_bds() {
     use crate::world::{ChunkPos, WorldGenerator};
 
     let dat = LevelDat::read(&hex(bds()["saved"]["level.dat"].as_str().unwrap())).unwrap();
-    let Some(crate::storage::level::nbt::Tag::String(text)) = dat.root.get("FlatWorldLayers") else {
+    let Some(crate::storage::level::nbt::Tag::String(text)) = dat.root.get("FlatWorldLayers")
+    else {
         panic!("no layers");
     };
     let layers: serde_json::Value = serde_json::from_str(text).unwrap();
