@@ -222,7 +222,8 @@ jobs:
           cache-key: mutation-test
 
       - name: Install cargo-mutants
-        run: cargo install cargo-mutants
+        # Pinned with its own lock file: newer dependencies need a newer Rust than rust-toolchain.toml.
+        run: cargo install cargo-mutants --version 27.1.0 --locked
 
       - name: Run mutation tests on diff
         run: |
