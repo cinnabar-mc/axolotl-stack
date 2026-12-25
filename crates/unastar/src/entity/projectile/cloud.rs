@@ -241,6 +241,7 @@ type Players = (
     Option<&'static GameMode>,
 );
 type Mobs = (Entity, &'static Position, &'static PhysicsBody);
+type LivingMobs = (With<MobKind>, With<Health>, Without<Dead>);
 
 /// System (exclusive, after the projectiles flew): remove the clouds whose
 /// duration is over and let the others affect the actors inside. The actors
@@ -249,7 +250,7 @@ pub fn tick_clouds(
     world: &mut World,
     clouds: &mut QueryState<(Entity, &AreaEffectCloud, &ProjectileFlight, &Position)>,
     players: &mut QueryState<Players, (With<Player>, Without<Dead>)>,
-    mobs: &mut QueryState<Mobs, (With<MobKind>, With<Health>, Without<Dead>)>,
+    mobs: &mut QueryState<Mobs, LivingMobs>,
     mut due: Local<Vec<(Entity, DVec3, u64)>>,
     mut over: Local<Vec<Entity>>,
     mut bodies: Local<Vec<Body>>,

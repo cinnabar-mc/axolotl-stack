@@ -335,12 +335,16 @@ pub fn launch_from_hand(world: &mut World, player: Entity, stack: &ItemStack) ->
     true
 }
 
+/// A rocket this tick: the player it is on, its age, and whether its time is
+/// over.
+type Flown = (Entity, Option<Entity>, u64, bool);
+
 /// System (exclusive): fly every rocket one tick and explode those whose
 /// time is over.
 pub fn tick_rockets(
     world: &mut World,
     rockets: &mut QueryState<(Entity, &Rocket, &ProjectileFlight)>,
-    mut due: Local<Vec<(Entity, Option<Entity>, u64, bool)>>,
+    mut due: Local<Vec<Flown>>,
 ) {
     let now = world.resource::<TickCounter>().current;
     due.extend(rockets.iter(world).map(|(rocket, state, flight)| {
