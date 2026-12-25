@@ -19,13 +19,14 @@
 //!   `commands.generic.player.notFound`.
 //!
 //! Every player starts with [`INITIAL_RECIPES`]; the list is saved with the
-//! player record. Items reaching an inventory do not unlock recipes yet (BDS
-//! does, with the `recipesUnlock` rule).
+//! player record. Items reaching an inventory unlock more
+//! (`crate::crafting::unlocks`).
 
 use crate::command::prelude::*;
 use crate::entity::components::Player;
 use jolyne::valentine::UnlockedRecipesPacket;
 use jolyne::valentine::types::EnumsUnlockedRecipesPacketPayloadPacketType as UnlockType;
+use unastar_data::commands::CommandsArtifact;
 
 /// The recipes every player has from the start, in the order BDS lists them
 /// (measured: its join and `/recipe take @s *`). They are the recipes the
@@ -70,6 +71,22 @@ pub fn join_packet(unlocked: &UnlockedRecipes) -> UnlockedRecipesPacket {
     packet(UnlockType::Initiallyunlockedrecipes, unlocked.0.clone())
 }
 
+/// Recipes a player just unlocked.
+pub fn newly_unlocked_packet(recipes: Vec<String>) -> UnlockedRecipesPacket {
+    packet(UnlockType::Newlyunlockedrecipes, recipes)
+}
+
+/// The recipes a player can unlock, as the command syntax lists them (a
+/// recipe several stations share once per station).
+pub fn unlockable_recipes(syntax: &CommandsArtifact) -> impl Iterator<Item = &str> {
+    syntax
+        .soft_enum_named("UnlockableRecipeValues")
+        .into_iter()
+        .flat_map(|recipes| &recipes.values)
+        .map(String::as_str)
+        .filter(|recipe| *recipe != "*")
+}
+
 fn packet(kind: UnlockType, recipes: Vec<String>) -> UnlockedRecipesPacket {
     UnlockedRecipesPacket {
         packet_type: kind,
@@ -102,14 +119,9 @@ pub fn run(ctx: &mut CommandContext<'_>, args: RecipeArgs) -> CommandResult {
             return Err(output);
         }
     };
-    let all: Vec<String> = ctx
-        .schema
-        .syntax()
-        .soft_enums
-        .iter()
-        .find(|e| e.name == "UnlockableRecipeValues")
-        .map(|e| e.values.iter().filter(|v| *v != "*").cloned().collect())
-        .unwrap_or_default();
+    let all: Vec<String> = unlockable_recipes(ctx.schema.syntax())
+        .map(str::to_owned)
+        .collect();
     let wildcard = &*recipe == "*";
     if !wildcard && !all.iter().any(|r| *r == *recipe) {
         return failure!("commands.recipes.notFound");
@@ -138,7 +150,7 @@ pub fn run(ctx: &mut CommandContext<'_>, args: RecipeArgs) -> CommandResult {
                 }
                 if !new.is_empty() {
                     unlocked.0.extend(new.iter().cloned());
-                    ctx.send(player, packet(UnlockType::Newlyunlockedrecipes, new));
+                    ctx.send(player, newly_unlocked_packet(new));
                 }
                 output.add_success("commands.recipes.unlockedAllRecipes", vec![name]);
             }
@@ -150,10 +162,7 @@ pub fn run(ctx: &mut CommandContext<'_>, args: RecipeArgs) -> CommandResult {
                     );
                 } else {
                     unlocked.0.push(recipe.0.clone());
-                    ctx.send(
-                        player,
-                        packet(UnlockType::Newlyunlockedrecipes, vec![recipe.0.clone()]),
-                    );
+                    ctx.send(player, newly_unlocked_packet(vec![recipe.0.clone()]));
                     output.add_success(
                         "commands.recipes.unlockedRecipe",
                         vec![name, recipe.0.clone()],

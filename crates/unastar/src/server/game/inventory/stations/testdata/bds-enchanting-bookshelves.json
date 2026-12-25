@@ -1,0 +1,8 @@
+{"source": "The bookshelves the BDS 1.26.51 `enchanting` run (2026-10-30) set around its table, as inclusive boxes relative to the table, with the blocks set between them, and the number of bookshelves its captured offers were drawn with (bds-enchanting.jsonl: the only counts that reproduce them).",
+ "layouts": [
+  {"bookshelves": [], "stone": [], "count": 0},
+  {"bookshelves": [[[-2, 0, -2], [-1, 0, -2]], [[1, 0, -2], [2, 0, -2]], [[-2, 0, 2], [2, 0, 2]], [[-2, 0, -1], [-2, 0, 1]], [[2, 0, -1], [2, 0, 1]]], "stone": [], "count": 15},
+  {"bookshelves": [[[-2, 0, -2], [-1, 0, -2]], [[1, 0, -2], [2, 0, -2]], [[-2, 0, -1], [-2, 0, 1]]], "stone": [], "count": 7},
+  {"bookshelves": [[[-2, 0, -2], [-1, 0, -2]], [[1, 0, -2], [2, 0, -2]], [[-2, 0, -1], [-2, 0, 1]]], "stone": [[[-1, 0, 0], [-1, 0, 0]]], "count": 6},
+  {"bookshelves": [[[-2, 1, -2], [-1, 1, -2]], [[1, 1, -2], [2, 1, -2]], [[-2, 1, 2], [2, 1, 2]], [[-2, 1, -1], [-2, 1, 1]], [[2, 1, -1], [2, 1, 1]]], "stone": [], "count": 15}
+]}

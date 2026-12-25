@@ -583,10 +583,11 @@ fn can_interact(world: &World, entity: Entity, position: (i32, i32, i32)) -> boo
 enum BlockUse {
     Workbench,
     Container,
+    Station(crate::entity::components::StationKind),
 }
 
-/// An interactive block's `use` (crafting table, container) runs before item
-/// placement unless the player is sneaking with an item in hand.
+/// An interactive block's `use` (crafting table, container, station) runs
+/// before item placement unless the player is sneaking with an item in hand.
 fn block_use(world: &World, entity: Entity, clicked: (i32, i32, i32)) -> Option<BlockUse> {
     let block_use = block_at(world, clicked).and_then(|runtime_id| {
         let entry = world
@@ -595,6 +596,8 @@ fn block_use(world: &World, entity: Entity, clicked: (i32, i32, i32)) -> Option<
             .get_by_runtime_id(runtime_id)?;
         if entry.block_id() == BlockId::CRAFTING_TABLE {
             Some(BlockUse::Workbench)
+        } else if let Some(kind) = unastar_data::stations::of_block(&entry.string_id) {
+            Some(BlockUse::Station(kind))
         } else {
             crate::block_entity::ContainerKind::from_block(&entry.string_id)
                 .map(|_| BlockUse::Container)
@@ -1053,6 +1056,12 @@ fn apply_break_block(world: &mut World, breaking_player: Entity, x: i32, y: i32,
             original_block_id,
             tool.as_ref(),
         );
+        crate::entity::mob::life::infested::broken_by_player(
+            world,
+            IVec3::new(x, y, z),
+            original_block_id,
+            tool.as_ref(),
+        );
         wear_held_tool(world, breaking_player, original_block_id);
         super::hunger::exhaust_player(world, breaking_player, |values| values.mine);
     }
@@ -1231,6 +1240,10 @@ fn handle_block_click(
         }
         Some(BlockUse::Container) => {
             super::containers::open(world, entity, IVec3::new(clicked.0, clicked.1, clicked.2));
+            return;
+        }
+        Some(BlockUse::Station(kind)) => {
+            super::inventory::stations::open(world, entity, clicked_pos, kind);
             return;
         }
         None => {}
@@ -1794,6 +1807,10 @@ pub(crate) fn destroy_block(world: &mut World, pos: IVec3) {
 
 #[cfg(test)]
 mod breaking_tests;
+#[cfg(test)]
+mod infested_tests;
+#[cfg(test)]
+mod tile_drops_tests;
 
 #[cfg(test)]
 mod tests {
@@ -1830,6 +1847,41 @@ mod tests {
             ))
             .id();
         (world, player, chunk)
+    }
+
+    #[test]
+    fn stations_open_when_used_unless_sneaking_with_an_item() {
+        use crate::entity::components::{PlayerState, StationKind};
+        let (mut world, player, chunk) =
+            block_world(GameMode::Survival, DVec3::new(1.5, 65.62, 1.5));
+        world.entity_mut(player).insert(PlayerState::default());
+        for (block, kind) in [
+            ("minecraft:damaged_anvil", StationKind::Anvil),
+            ("minecraft:grindstone", StationKind::Grindstone),
+            ("minecraft:enchanting_table", StationKind::EnchantingTable),
+        ] {
+            let state = crate::registry::BlockRegistry::vanilla()
+                .default_state_id_by_name(block)
+                .unwrap();
+            world
+                .get_mut::<ChunkData>(chunk)
+                .unwrap()
+                .inner
+                .set_block(1, 64, 1, state);
+            assert_eq!(
+                block_use(&world, player, (1, 64, 1)),
+                Some(BlockUse::Station(kind)),
+                "{block}"
+            );
+        }
+        world.get_mut::<PlayerState>(player).unwrap().sneaking = true;
+        world
+            .get_mut::<MainInventory>(player)
+            .unwrap()
+            .0
+            .set_item(0, crate::item::test_support::stack("minecraft:stone", 1))
+            .unwrap();
+        assert_eq!(block_use(&world, player, (1, 64, 1)), None);
     }
 
     #[test]

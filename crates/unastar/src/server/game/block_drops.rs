@@ -32,6 +32,7 @@ use crate::item::ItemStack;
 use crate::registry::BlockRegistry;
 use crate::registry::block::BlockId;
 use crate::registry::block::StateValue;
+use crate::world::rules::GameRules;
 use unastar_rules::loot::{LootDrop, roll};
 
 /// Spawn `stack` as an item popping out of the block at `pos`: the item's
@@ -51,6 +52,15 @@ pub(crate) fn pop_resource(world: &mut World, pos: IVec3, stack: ItemStack) -> O
     spawn_item_drop(world, feet, stack, None)
 }
 
+/// Whether blocks that break drop anything: the `doTileDrops` game rule.
+/// `/loot … mine` rolls [`block_drops`] with the rule off too, as on BDS, and
+/// a container's contents are no drops of its block.
+pub(crate) fn tile_drops(world: &World) -> bool {
+    world
+        .get_resource::<GameRules>()
+        .is_none_or(|rules| rules.do_tile_drops)
+}
+
 /// Item stacks breaking `block_runtime_id` with `tool` yields.
 pub(crate) fn block_drops(
     world: &mut World,
@@ -63,17 +73,19 @@ pub(crate) fn block_drops(
 /// What a block that can no longer stay drops when a block update pops it:
 /// its drops by hand, without the correct-tool requirement (BDS 1.26.51: a
 /// popped grindstone, which needs a pickaxe when mined, drops itself;
-/// `measured/block_updates/support.json`).
+/// `measured/block_updates/support.json`). Nothing without [`tile_drops`].
 pub(crate) fn popped_drops(world: &mut World, block_runtime_id: u32) -> Vec<ItemStack> {
+    if !tile_drops(world) {
+        return Vec::new();
+    }
     resolve_drops(world, block_runtime_id, None, false)
 }
 
-/// `mined`: with a tool that must fit the block, rather than popped.
 fn resolve_drops(
     world: &mut World,
     block_runtime_id: u32,
     tool: Option<&ItemStack>,
-    mined: bool,
+    needs_correct_tool: bool,
 ) -> Vec<ItemStack> {
     let Some(registry) = world
         .get_resource::<BlockRegistryResource>()
@@ -84,7 +96,7 @@ fn resolve_drops(
     let Some(block) = registry.get_by_runtime_id(block_runtime_id) else {
         return Vec::new();
     };
-    if mined && !can_harvest(block, tool) {
+    if needs_correct_tool && !can_harvest(block, tool) {
         return Vec::new();
     }
     let name = block
@@ -267,13 +279,17 @@ pub(crate) fn experience_drop(
 /// cannot harvest the block (a wooden pickaxe on diamond ore, the hand on
 /// coal ore). As BDS 1.26.51 drops them: split into the native
 /// orb sizes, every orb added at the block's corner moved 0.125 toward -x,
-/// with no x velocity, y uniform in [0, 0.4) and z in [-0.2, 0.2).
+/// with no x velocity, y uniform in [0, 0.4) and z in [-0.2, 0.2). Nothing
+/// without [`tile_drops`].
 pub(crate) fn drop_block_experience(
     world: &mut World,
     pos: IVec3,
     block_runtime_id: u32,
     tool: Option<&ItemStack>,
 ) {
+    if !tile_drops(world) {
+        return;
+    }
     let Some(registry) = world
         .get_resource::<BlockRegistryResource>()
         .map(|r| r.0.clone())
@@ -311,13 +327,17 @@ pub(crate) fn drop_block_experience(
     }
 }
 
-/// Drop what breaking `block_runtime_id` at `pos` with `tool` yields.
+/// Drop what breaking `block_runtime_id` at `pos` with `tool` yields: nothing
+/// without [`tile_drops`].
 pub(crate) fn drop_block_items(
     world: &mut World,
     pos: IVec3,
     block_runtime_id: u32,
     tool: Option<&ItemStack>,
 ) {
+    if !tile_drops(world) {
+        return;
+    }
     for stack in block_drops(world, block_runtime_id, tool) {
         pop_resource(world, pos, stack);
     }

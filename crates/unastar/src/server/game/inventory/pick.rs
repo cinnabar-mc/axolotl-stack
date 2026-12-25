@@ -3,10 +3,11 @@
 //! - The packet's hotbar-slot field is ignored. Dead players, air and
 //!   blocks farther than 14 blocks (creative) or 8.7 (otherwise) from the
 //!   eye position to the block's integer corner are ignored silently.
-//! - The picked item is the block's own item. Only items in the advertised
-//!   creative content are pickable, so internal block items (wall signs,
-//!   crops) are never handed out; picking those blocks does nothing until a
-//!   measured pick-item table exists.
+//! - The picked item is the block's own item, or for a standing sign the
+//!   sign item that places it (measured for the oak sign). Only items in the
+//!   advertised creative content are pickable, so other internal block items
+//!   (wall signs, crops) are never handed out; picking those blocks does
+//!   nothing until a measured pick-item table exists.
 //! - A pick with block data of a block that has a block entity does nothing:
 //!   the block-entity user data BDS copies needs I8 block entities.
 //! - Found in the hotbar: select it. Found in the main inventory: swap it
@@ -15,9 +16,9 @@
 //!   hotbar slot, else moves the held item to the first empty main slot (or
 //!   overwrites it when the inventory is full) and places it there. A held
 //!   item with `minecraft:item_lock` 1 is never displaced.
-//! - On success the player gets the whole inventory and `PlayerHotbar`
-//!   selecting the slot. `GuiDataPickItem` (the HUD name popup) is not sent:
-//!   its name fields have not been captured from BDS yet.
+//! - On success the player gets `GuiDataPickItem` (the HUD name popup,
+//!   [`item_name`]), the whole inventory and `PlayerHotbar` selecting the
+//!   slot (`crates/bds-extractor/captures/1.26.51/protocol/pick`).
 
 use bevy_ecs::prelude::*;
 use jolyne::valentine::{
@@ -75,7 +76,11 @@ pub(super) fn picked_item(
     let items = &world
         .get_resource::<super::super::types::ItemRegistryResource>()?
         .0;
-    let network_id = items.get_by_name(&block.string_id)?.network_id();
+    let item = match super::super::placement::standing_sign_item(&block.string_id) {
+        Some(sign) => items.get_by_name(&sign)?,
+        None => items.get_by_name(&block.string_id)?,
+    };
+    let network_id = item.network_id();
     let template = world.get_resource::<super::super::types::ServerWorldTemplate>()?;
     let creative_net_id = template
         .0
@@ -91,6 +96,22 @@ pub(super) fn picked_item(
         creative_net_id,
         super::super::types::block_network_ids(world),
     )
+}
+
+/// The `GuiDataPickItem` name of a picked block's `item`. A block item has
+/// the measured translation key of its block (`tile.log.oak.name`; seven
+/// blocks of the `pick` and `pick-data` runs, stone among them). An item of
+/// its own has its native name key (`item.flower_pot.name`, `item.sign.name`,
+/// and the minecarts and the end crystal of the actor picks) when the vanilla
+/// language file knows it. `None` when it does not: BDS names those by a key
+/// no data gives (`item.bed.red.name`), so no name is sent for them.
+pub(super) fn item_name(item: &ItemStack) -> Option<String> {
+    let entry = item.item()?;
+    if let Some(Some(block)) = unastar_data::item_blocks::item_blocks().get(entry.identifier()) {
+        return unastar_data::block_names::name_key(&block.block).map(str::to_owned);
+    }
+    let key = format!("{}.name", entry.data().description_id);
+    unastar_data::lang::en_us().get(&key).map(|_| key)
 }
 
 fn has_block_entity(world: &World, (x, y, z): (i32, i32, i32)) -> bool {
@@ -126,7 +147,7 @@ fn item_locked(stack: &ItemStack) -> bool {
 /// Put a picked `item` in the player's hand under the module rules (select,
 /// swap or, in Creative, create); nothing is sent when it fails. With a
 /// `name`, `GuiDataPickItem` announces it first (BDS order: the name, the
-/// inventory, the hotbar; measured for actor picks).
+/// inventory, the hotbar).
 pub(super) fn select_item(
     entity: Entity,
     item: ItemStack,
@@ -207,6 +228,7 @@ mod tests {
     use crate::item::user_data::stored_user_data;
     use jolyne::valentine::McpePacketData;
 
+    use super::super::actor_pick::tests::Pick;
     use super::super::{PlayerInventory, RequestIdAssignments};
 
     struct Picker {
@@ -411,6 +433,89 @@ mod tests {
         assert_eq!(picker.sent(), Some(1));
     }
 
+    const RUN: &str = "pick/pick";
+
+    /// The name, inventory and hotbar packets a pick sent, checked against
+    /// the BDS `GuiDataPickItem` and `PlayerHotbar` recorded as `gui` and
+    /// `hotbar`; the item in the selected slot.
+    fn named_like_bds(sent: &[McpePacketData], gui: u32, hotbar: u32) -> i16 {
+        use crate::server::game::client_packets::tests::{encode, payload};
+        let [
+            McpePacketData::GuiDataPickItemPacket(name),
+            McpePacketData::InventoryContentPacket(inventory),
+            McpePacketData::PlayerHotbarPacket(selected),
+        ] = sent
+        else {
+            panic!("{gui}: {sent:?}");
+        };
+        let file = format!("{RUN}/{gui:05}-GuiDataPickItemPacket.bin");
+        assert_eq!(encode(name), payload(&file), "{file}");
+        let file = format!("{RUN}/{hotbar:05}-PlayerHotbarPacket.bin");
+        assert_eq!(encode(selected), payload(&file), "{file}");
+        inventory.slots[selected.selected_slot as usize].id
+    }
+
+    /// Creative block picks on an empty inventory (`pick` run): each block's
+    /// item in slot 0 under the name BDS shows, byte for byte. The sign and
+    /// the flower pot give the item IDs of the `pick-data` run.
+    #[test]
+    fn creative_block_picks_are_named_like_bds() {
+        use crate::server::game::client_packets::tests::decode;
+        use jolyne::valentine::InventoryContentPacket;
+        let mut pick = Pick::new(GameMode::Creative);
+        for (block, gui, hotbar, inventory) in [
+            ("minecraft:chest", 11109, 11111, None),
+            ("minecraft:oak_log", 11218, 11220, None),
+            ("minecraft:red_wool", 11329, 11331, None),
+            ("minecraft:furnace", 11440, 11442, None),
+            ("minecraft:oak_stairs", 11550, 11552, None),
+            ("minecraft:flower_pot", 11771, 11773, Some(2873)),
+            ("minecraft:standing_sign", 11883, 11885, Some(2761)),
+            ("minecraft:stone", 12128, 12130, None),
+        ] {
+            pick.set_inventory(&[]);
+            let at = pick.place(block);
+            let sent = pick.block(at, false);
+            let item = named_like_bds(&sent, gui, hotbar);
+            if let Some(seq) = inventory {
+                let bds: InventoryContentPacket = decode(&format!(
+                    "pick-data/pick-data/{seq:05}-InventoryContentPacket.bin"
+                ));
+                assert_eq!(item, bds.slots[0].id, "{block}");
+            }
+        }
+    }
+
+    /// Survival picks (`pick` run, stone in slot 0, a chest in the first main
+    /// slot, red wool in slot 6): the chest moves to slot 1, the wool is
+    /// selected, and a log the player does not have gets no answer.
+    #[test]
+    fn survival_block_picks_are_named_like_bds() {
+        let mut pick = Pick::new(GameMode::Survival);
+        pick.set_inventory(&[
+            (0, stack("minecraft:stone", 1)),
+            (6, stack("minecraft:red_wool", 1)),
+            (9, stack("minecraft:chest", 1)),
+        ]);
+        let at = pick.place("minecraft:chest");
+        named_like_bds(&pick.block(at, false), 12370, 12372);
+        let at = pick.place("minecraft:red_wool");
+        named_like_bds(&pick.block(at, false), 12452, 12454);
+        let at = pick.place("minecraft:oak_log");
+        assert!(pick.block(at, false).is_empty());
+    }
+
+    /// Items BDS names by a key no data gives get no name rather than a
+    /// guessed one.
+    #[test]
+    fn items_without_a_known_name_are_not_named() {
+        assert_eq!(item_name(&stack("minecraft:bed", 1)), None);
+        assert_eq!(
+            item_name(&stack("minecraft:barrel", 1)).as_deref(),
+            Some("tile.barrel.name")
+        );
+    }
+
     /// The block side of a pick against the real server resources (item
     /// registry, advertised creative content) and a loaded chunk.
     #[test]
@@ -470,10 +575,9 @@ mod tests {
                     picked_item(world, player, &request(1, 65, 1, false)).is_none(),
                     "air"
                 );
-                assert!(
-                    picked_item(world, player, &request(2, 64, 1, false)).is_none(),
-                    "the internal standing_sign item is not handed out"
-                );
+                // The internal standing_sign item is not handed out.
+                let sign = picked_item(world, player, &request(2, 64, 1, false)).unwrap();
+                assert_eq!(sign.item_id(), "minecraft:oak_sign");
 
                 // 8.7 blocks outside creative, 14 in creative, to the corner.
                 world.get_mut::<Position>(player).unwrap().0 = glam::DVec3::new(1.0, 64.0, 14.9);

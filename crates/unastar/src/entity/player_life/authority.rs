@@ -26,8 +26,12 @@
 //! server grants flight (up to [`MAX_TRUSTED_MOVE`], beyond it
 //! the input is rejected whole), while the blocks, gear, crawl spaces and
 //! riptide spins a client can seek out only cover about one tick of vanilla
-//! movement (beyond it the copy judges the input). A client that is only
-//! slower than the copy's own simulation of an input (an item in use, a
+//! movement (beyond it the copy judges the input). Where the simulation
+//! moves the body by a rule no BDS run confirms (a bubble column faster than
+//! the measured ones, a swimmer at the surface or holding the jump key),
+//! the copy follows the client's height as far as the rules in question can
+//! take it (`authority::follow`) and judges the input as any other. A client
+//! that is only slower than the copy's own simulation of an input (an item in use, a
 //! sprint its food level forbids: slowdowns the simulation does not model)
 //! is taken too, except while a knockback must play out. A teleport is
 //! enforced whatever the trust. A client must never be corrected where BDS
@@ -42,7 +46,7 @@ use jolyne::valentine::types::{
     Vec3,
 };
 use jolyne::valentine::{CorrectPlayerMovePredictionPacket, PlayerAuthInputPacket};
-use unastar_rules::movement::authority::{self, Authority, TINY, Verdict};
+use unastar_rules::movement::authority::{self, Authority, Reported, TINY, Verdict};
 use unastar_rules::movement::{
     self as sim, Aabb, Block, BlockKind, Body, Controls, JUMP_DELAY, NETWORK_OFFSET, Pose, Terrain,
     WIDTH, walk_speed,
@@ -623,15 +627,6 @@ impl PlayerMotion {
         judged.ok()
     }
 
-    /// The blocks this input's move can reach: the copy's box stretched by
-    /// its velocity and grown by a block.
-    fn search_box(&self) -> Aabb {
-        self.body
-            .aabb()
-            .expand(self.body.velocity)
-            .inflate([1.0, 1.0, 1.0])
-    }
-
     /// Why `input` is trusted, if it is: the player's `situation`, the
     /// blocks around the copy, a riptide spin or a crawl space.
     fn trust(
@@ -640,7 +635,7 @@ impl PlayerMotion {
         terrain: &WorldTerrain<'_, impl LayeredBlocks>,
         situation: &Situation,
     ) -> Option<Trust> {
-        let search = self.search_box();
+        let search = self.body.reach();
         let gear = situation.gear;
         let sneaking = input.input_data.contains(&Flag::Sneaking) || self.body.sneaking;
         if situation.flight {
@@ -676,7 +671,7 @@ impl PlayerMotion {
         let has = |flag| input.input_data.contains(&flag);
         self.spin = if !situation.gear.riptide || has(Flag::Stopspinattack) {
             0
-        } else if has(Flag::Startspinattack) && terrain.water_near(&self.search_box()) {
+        } else if has(Flag::Startspinattack) && terrain.water_near(&self.body.reach()) {
             RIPTIDE_INPUTS
         } else {
             self.spin.saturating_sub(1)
@@ -720,6 +715,7 @@ impl PlayerMotion {
             // The first input after a teleport: the copy stays at rest at
             // the destination, whatever the input says.
             let verdict = self.authority.judge_rest(self.body.feet, claim);
+            sim::rest(&mut self.body, terrain);
             let correction = (verdict == Verdict::Correct).then(|| {
                 self.corrections += 1;
                 correction_packet(&self.body, [0.0; 3], tick)
@@ -788,7 +784,13 @@ impl PlayerMotion {
             self.body.gliding = true;
         }
         let start = self.body.feet;
-        let changes = sim::step(&mut self.body, &controls, terrain);
+        let has = |flag| input.input_data.contains(&flag);
+        let reported = Reported {
+            height: claim[1],
+            rise: input.pos_delta.y,
+            swimming: !has(Flag::Stopswimming) && (self.body.swimming || has(Flag::Startswimming)),
+        };
+        let changes = authority::follow(&mut self.body, &controls, &reported, terrain);
         let moved = self.body.feet[0] != start[0] || self.body.feet[2] != start[2];
         let height = self.body.pose().height();
         let free = |feet| !authority::inside_blocks(terrain, feet, height);
@@ -846,6 +848,9 @@ impl PlayerMotion {
         body.vertical_collision = has(Flag::Verticalcollision);
         body.horizontal_collision = has(Flag::Horizontalcollision);
         body.sneaking = has(Flag::Sneaking);
+        // A client that reports no sneak is taken as standing (a crouch under
+        // a ceiling is a crawl space, trusted on its own).
+        body.crouched = false;
         // A sprint with its speed: the simulation sets the speed only when a
         // sprint starts.
         body.sprinting = has(Flag::Sprinting);

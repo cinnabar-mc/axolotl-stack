@@ -87,6 +87,19 @@ impl Harness {
         entity
     }
 
+    /// Makes `player` the viewer of the loaded chunk, so that what its
+    /// viewers are sent (level sounds) reaches it.
+    pub fn view_chunk(&mut self, player: Entity) {
+        let world = self.world();
+        let chunk = world
+            .resource::<crate::world::ecs::ChunkManager>()
+            .get_by_coords(0, 0)
+            .expect("the harness chunk");
+        let mut viewers = crate::world::ecs::ChunkViewers::default();
+        viewers.insert(player);
+        world.entity_mut(chunk).insert(viewers);
+    }
+
     /// Runs a command as `player`, as the server does for a typed command
     /// (with the operators' broadcast).
     pub fn run(&mut self, player: Entity, line: &str) -> CommandOutput {

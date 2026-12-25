@@ -11,6 +11,8 @@ mod persistent;
 use crate::registry::BlockRegistry;
 use crate::world::block_entity::BlockEntity;
 use crate::world::generator::{NativeBiome, QuartBiomes};
+use crate::world::light::LightLog;
+use unastar_data::light::BlockLight;
 
 /// Legacy sub-chunk request-mode sentinels retained for callers targeting
 /// older Valentine protocol versions. Protocol 2168 no longer encodes these
@@ -455,6 +457,9 @@ pub struct Chunk {
     recalculate_height_map: bool,
     /// Changes on every mutation; see [`ChunkRevision`].
     revision: RevisionCounter,
+    /// Cells whose light changed, for `world::light`; off until the chunk is
+    /// loaded into the world.
+    light_log: LightLog,
 }
 
 /// A section's liquid storage (Bedrock's second block layer).
@@ -667,6 +672,7 @@ impl Chunk {
             block_entities: Vec::new(),
             recalculate_height_map: false,
             revision: RevisionCounter::new(),
+            light_log: LightLog::default(),
         }
     }
 
@@ -735,6 +741,7 @@ impl Chunk {
             height_map,
             recalculate_height_map: false,
             revision: RevisionCounter::new(),
+            light_log: LightLog::default(),
         }
     }
 
@@ -746,6 +753,16 @@ impl Chunk {
     /// The current contents' revision (changes on every mutation).
     pub fn revision(&self) -> ChunkRevision {
         self.revision.0
+    }
+
+    /// Record which cells change what they do to light, from now on.
+    pub(crate) fn start_light_log(&mut self) {
+        self.light_log.start();
+    }
+
+    /// The cells that changed what they do to light since the chunk loaded.
+    pub(crate) fn light_log(&self) -> &LightLog {
+        &self.light_log
     }
 
     /// Actual legal build/storage blocks; physical padding is not world content.
@@ -780,6 +797,7 @@ impl Chunk {
             return;
         }
         self.bounds = bounds;
+        self.light_log.restart();
         for (index, section) in self.sub_chunks.iter_mut().enumerate() {
             if !self.bounds.contains(&(MIN_Y + index as i32 * 16)) {
                 section.fill_solid(self.state_space.air(), self.state_space);
@@ -815,6 +833,7 @@ impl Chunk {
         if self.state_space == BlockStateSpace::Bedrock {
             return Ok(());
         }
+        self.light_log.restart();
         // Validate/adapt every actor before mutating any source-world state.
         // An unrepresentable actor must not leave mixed Java/Bedrock identities.
         let mut actors = Vec::with_capacity(self.block_entities.len());
@@ -902,6 +921,7 @@ impl Chunk {
     /// * `layers` - Number of Y layers to fill (from world Y=0 upward).
     pub fn fill_floor(&mut self, layers: u32, block_id: u32) {
         self.revision.touch();
+        self.light_log.restart();
         let layers = layers.min(self.bounds.end.max(0) as u32);
         self.retain_block_entities_for_fill(0, layers.min(320) as i32, block_id);
         // Y=0 is at subchunk index 4 (since MIN_Y=-64, so subchunk 0 covers Y=-64 to -48)
@@ -953,6 +973,7 @@ impl Chunk {
         if self.bounds.contains(&min_y) {
             self.retain_block_entities_for_fill(min_y, min_y + 16, block_id);
             self.sub_chunks[subchunk_idx].fill_solid(block_id, self.state_space);
+            self.light_log.restart();
 
             // Update height map if this is a non-air block
             if !self.state_space.is_air(block_id) {
@@ -1464,14 +1485,12 @@ impl Chunk {
         let subchunk_idx = (adjusted_y / 16) as usize;
         let local_y = (adjusted_y % 16) as u8;
 
-        let old = self.sub_chunks[subchunk_idx].set_block_layers(
-            x,
-            local_y,
-            z,
-            block_id,
-            secondary,
-            self.state_space,
-        );
+        let section = &mut self.sub_chunks[subchunk_idx];
+        let light = self.light_log.is_on().then(|| section.light(x, local_y, z));
+        let old = section.set_block_layers(x, local_y, z, block_id, secondary, self.state_space);
+        if light.is_some_and(|light| light != section.light(x, local_y, z)) {
+            self.light_log.record(x, adjusted_y as u32, z);
+        }
         if old != block_id && !self.block_entities.is_empty() {
             let position = [(self.x << 4) | x as i32, y as i32, (self.z << 4) | z as i32];
             if let Some(index) = self
@@ -1583,6 +1602,7 @@ impl Chunk {
         // replaces, rather than accidentally retaining, an older liquid layer.
         self.sub_chunks[array_idx] =
             SubChunk::with_storage(storage, secondary, BlockStateSpace::Bedrock);
+        self.light_log.restart();
         self.refresh_subchunk_heightmap(y_index);
 
         Ok(())
@@ -1764,6 +1784,32 @@ impl SubChunk {
         self.secondary
             .as_ref()
             .map(|layer| layer.storage.get_block(x as usize, y as usize, z as usize))
+    }
+
+    /// What the cell does to light: its primary block and the liquid under it.
+    /// Bedrock sections only.
+    pub(crate) fn light(&self, x: u8, y: u8, z: u8) -> BlockLight {
+        let primary = unastar_data::light::of(self.get_block(x, y, z, BlockStateSpace::Bedrock));
+        match self.secondary_block(x, y, z) {
+            Some(under) => primary.with(unastar_data::light::of(under)),
+            None => primary,
+        }
+    }
+
+    /// Whether a cell may give off light, from the palettes alone (they can
+    /// list states no cell holds any more). Bedrock sections only.
+    pub(crate) fn may_emit_light(&self) -> bool {
+        let emits = |storage: &PalettedStorage| {
+            storage
+                .palette
+                .iter()
+                .any(|&state| unastar_data::light::of(state).emission > 0)
+        };
+        emits(&self.storage)
+            || self
+                .secondary
+                .as_ref()
+                .is_some_and(|layer| emits(&layer.storage))
     }
 
     fn set_secondary(&mut self, x: u8, y: u8, z: u8, block: u32) {

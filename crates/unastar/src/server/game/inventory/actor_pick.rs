@@ -132,4 +132,4 @@ pub(super) fn picked_item(
 }
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;

@@ -654,8 +654,8 @@ mod bds_capture {
 
     /// Every answer and `MobEffect`, and the visible-effects actor data BDS
     /// follows them with (`SetActorData` row 131, sent when it changes).
-    /// Movement attributes are not compared: unastar sends none (see the
-    /// parity row's gaps).
+    /// The movement attribute of speed and slowness is compared by the effect
+    /// sweep's replay instead (`entity/effects/tests.rs`).
     #[test]
     fn effect_matches_the_bds_capture() {
         let steps = Replay::new().assert_segment("effect", &[]);

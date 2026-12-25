@@ -150,6 +150,31 @@ impl BedrockRandom {
     }
 }
 
+/// The generator as a `rand` source, for rules that draw one 32-bit output
+/// per value (`unastar_rules::enchanting`).
+impl rand::RngCore for BedrockRandom {
+    fn next_u32(&mut self) -> u32 {
+        Self::next_u32(self)
+    }
+
+    fn next_u64(&mut self) -> u64 {
+        let low = u64::from(Self::next_u32(self));
+        u64::from(Self::next_u32(self)) << 32 | low
+    }
+
+    fn fill_bytes(&mut self, dest: &mut [u8]) {
+        for chunk in dest.chunks_mut(4) {
+            let bytes = Self::next_u32(self).to_le_bytes();
+            chunk.copy_from_slice(&bytes[..chunk.len()]);
+        }
+    }
+
+    fn try_fill_bytes(&mut self, dest: &mut [u8]) -> Result<(), rand::Error> {
+        self.fill_bytes(dest);
+        Ok(())
+    }
+}
+
 /// Seed of one feature rule's random stream in one chunk.
 ///
 /// BDS gives every feature rule its own stream: the chunk's population seed
@@ -206,5 +231,13 @@ mod tests {
         }
         assert_eq!(r.next_int(0), 0);
         assert_eq!(r.next_int_inclusive(4, 4), 4);
+    }
+
+    #[test]
+    fn the_rand_source_is_the_same_stream() {
+        let (mut a, mut b) = (BedrockRandom::new(7), BedrockRandom::new(7));
+        for _ in 0..1000 {
+            assert_eq!(rand::RngCore::next_u32(&mut a), b.next_u32());
+        }
     }
 }

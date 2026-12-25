@@ -295,11 +295,8 @@ fn dig_snow(world: &mut World, ctx: &Use) -> bool {
     let Some(air) = ctx.default_state("minecraft:air") else {
         return false;
     };
-    let drops = crate::server::game::block_drops::block_drops(world, ctx.state, Some(ctx.stack));
     set_block(world, ctx.clicked, air, false);
-    for drop in drops {
-        crate::server::game::block_drops::pop_resource(world, ctx.clicked, drop);
-    }
+    crate::server::game::drop_block_items(world, ctx.clicked, ctx.state, Some(ctx.stack));
     let wire = crate::server::game::types::block_network_ids(world).to_wire(ctx.state);
     sound(
         world,
