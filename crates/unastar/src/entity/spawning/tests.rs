@@ -18,6 +18,7 @@ use crate::entity::components::{
 use crate::entity::mob::{MobKind, SpawnCause, spawn_mob};
 use crate::entity::riding::Riding;
 use crate::registry::BlockRegistry;
+use crate::registry::addons::Addons;
 use crate::server::game::{GameServer, ServerConfig};
 use crate::storage::ChunkColumn;
 use crate::world::chunk::{Chunk, blocks};
@@ -81,13 +82,23 @@ fn build_server(
     terrain: &Terrain,
     seed: u64,
 ) -> (GameServer, mpsc::Receiver<jolyne::valentine::McpePacket>) {
-    let mut server = GameServer::with_config(ServerConfig {
+    build_server_with(Addons::default(), terrain, seed)
+}
+
+/// [`build_server`] with packs.
+fn build_server_with(
+    addons: Addons,
+    terrain: &Terrain,
+    seed: u64,
+) -> (GameServer, mpsc::Receiver<jolyne::valentine::McpePacket>) {
+    let config = ServerConfig {
         world: crate::world::WorldConfig {
             dimension: terrain.dimension.wire(),
             ..crate::world::WorldConfig::void_spawn_platform(0)
         },
         ..ServerConfig::default()
-    });
+    };
+    let mut server = GameServer::with_addons(config, addons);
     let world = server.ecs.world_mut();
     world.insert_resource(EntityRandom::seeded(seed));
     // Natural spawns need a world age above 0.
@@ -671,7 +682,17 @@ fn monster_server_seeded(
     difficulty: Difficulty,
     seed: u64,
 ) -> TestServer {
-    let (mut server, rx) = build_server(terrain, seed);
+    monster_server_with(Addons::default(), terrain, time, difficulty, seed)
+}
+
+fn monster_server_with(
+    addons: Addons,
+    terrain: &Terrain,
+    time: i64,
+    difficulty: Difficulty,
+    seed: u64,
+) -> TestServer {
+    let (mut server, rx) = build_server_with(addons, terrain, seed);
     let registry = server
         .ecs
         .world()

@@ -5,6 +5,7 @@
 pub mod addons;
 pub mod biome;
 pub mod block;
+pub mod cameras;
 pub mod collision;
 pub mod creative;
 pub mod entity;

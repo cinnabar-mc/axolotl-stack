@@ -746,14 +746,20 @@ impl Table {
                         })
                     })
                     .unwrap_or_else(|| unmeasured_climb(entry, state));
-                let movement = unastar_data::added::of(state)
-                    .map_or(measured_movement, |added| added.facts(state).movement);
+                let added = unastar_data::added::of(state).map(|added| added.facts(state));
+                let movement = added.map_or(measured_movement, |added| added.movement);
+                // A pack's block that conducts also cuts the dust below it, as nearly
+                // all measured ones do (provisional).
+                let redstone = added.map(|added| added.redstone);
+                let conductor = redstone.map_or(conductor, |redstone| redstone.conductor);
+                let cuts = redstone.map_or(cuts, |redstone| redstone.conductor);
+                let climb_down = redstone.map_or(climb.1, |redstone| redstone.steps_down);
                 facts[index] = Facts {
                     kind: classify(entry, state),
                     conductor,
                     cuts,
                     climb_up: climb.0,
-                    climb_down: climb.1,
+                    climb_down,
                     analog: analog(entry, state),
                     movement,
                     glue,
