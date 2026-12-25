@@ -126,6 +126,69 @@ fn bolts(h: &mut Replay) -> (usize, f64) {
     })
 }
 
+/// A camera of a pack from the join to the client that uses it.
+#[test]
+fn a_packs_camera_reaches_a_player_and_its_report_is_answered() {
+    use crate::entity::components::PlayerSession;
+    use jolyne::valentine::types::EnumsClientCameraAimAssistPacketAction as Report;
+    use jolyne::valentine::{ClientCameraAimAssistPacket, McpePacketData};
+    let camera = json!({"minecraft:camera_preset": {"identifier": "ours:aiming",
+        "inherit_from": "minecraft:follow_orbit",
+        "aim_assist": {"angle": [15, 20], "distance": 4}}});
+    let spline = json!({"minecraft:camera_spline": {"identifier": "ours:path", "total_time": 3,
+        "control_points": [[0, 70, 0], [5, 71, 0]]}});
+    let documents = [
+        ("cameras/presets/aiming.json", camera),
+        ("cameras/splines/path.json", spline),
+    ];
+    let mut h = Replay::with_addons(Addons::read(vec![pack("p", &documents)]));
+
+    // What the server sent this player when it joined was read off by the replay: it
+    // is sent once more.
+    let player = h.player;
+    assert!(h.world().get::<PlayerSession>(player).is_some());
+    h.drain();
+    h.server.send_join_packets(player);
+    let (mut presets, mut splines) = (Vec::new(), Vec::new());
+    for packet in h.drain() {
+        match packet {
+            McpePacketData::CameraPresetsPacket(packet) => {
+                let names = packet.camera_presets.presets.into_iter();
+                presets.extend(names.map(|preset| preset.name.to_string()));
+            }
+            McpePacketData::CameraSplinePacket(packet) => {
+                let names = packet.camera_data_splines.into_iter();
+                splines.extend(names.map(|spline| spline.name.to_string()));
+            }
+            _ => {}
+        }
+    }
+    assert_eq!((presets.len(), &*presets[6]), (7, "ours:aiming"));
+    assert_eq!(splines, ["ours:path"]);
+
+    let report = |h: &mut Replay, camera: &str, action, allow| {
+        h.route(McpePacket::from(ClientCameraAimAssistPacket {
+            camera_preset_id: camera.into(),
+            action,
+            allowaimassist: allow,
+        }));
+        h.tick();
+        let sent = h.drain().into_iter().filter_map(|packet| match packet {
+            McpePacketData::CameraAimAssistPacket(packet) => Some(packet),
+            _ => None,
+        });
+        sent.map(|packet| (packet.distance, packet.view_angle.x))
+            .collect::<Vec<_>>()
+    };
+    let set = Report::Setfromcamerapreset;
+    assert_eq!(
+        report(&mut h, "ours:aiming", set.clone(), true),
+        [(4.0, 15.0)]
+    );
+    assert_eq!(report(&mut h, "ours:nobody", set, false).len(), 1);
+    assert!(report(&mut h, "", Report::Clear, false).is_empty());
+}
+
 #[test]
 fn a_packs_item_places_its_block_on_what_it_names() {
     let mut h = server();
