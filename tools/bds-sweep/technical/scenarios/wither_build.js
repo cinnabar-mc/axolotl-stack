@@ -21,15 +21,24 @@ const POSES = {
   'on its side': { foot: [1, 1, 3], beam: [[0, 0, 3], [0, 1, 3], [0, 2, 3]], skulls: [[-1, 0, 3], [-1, 1, 3], [-1, 2, 3]], beside: [[1, 0, 3], [1, 2, 3]] },
   'standing along': { foot: [0, 0, 3], beam: [[0, 1, 2], [0, 1, 3], [0, 1, 4]], skulls: [[0, 2, 2], [0, 2, 3], [0, 2, 4]], beside: [[0, 0, 2], [0, 0, 4]] },
 };
+// The other ways round, which only a player's hand can finish.
+const MORE = {
+  'hanging along': { foot: [0, 2, 3], beam: [[0, 1, 2], [0, 1, 3], [0, 1, 4]], skulls: [[0, 0, 2], [0, 0, 3], [0, 0, 4]], beside: [[0, 2, 2], [0, 2, 4]] },
+  'lying away': { foot: [0, 0, 2], beam: [[-1, 0, 3], [0, 0, 3], [1, 0, 3]], skulls: [[-1, 0, 4], [0, 0, 4], [1, 0, 4]], beside: [[-1, 0, 2], [1, 0, 2]] },
+  'lying across, the other way': { foot: [-1, 0, 3], beam: [[0, 0, 2], [0, 0, 3], [0, 0, 4]], skulls: [[1, 0, 2], [1, 0, 3], [1, 0, 4]], beside: [[-1, 0, 2], [-1, 0, 4]] },
+  'on its side, the other way': { foot: [-1, 1, 3], beam: [[0, 0, 3], [0, 1, 3], [0, 2, 3]], skulls: [[1, 0, 3], [1, 1, 3], [1, 2, 3]], beside: [[-1, 0, 3], [-1, 2, 3]] },
+  'on its side, away': { foot: [0, 1, 2], beam: [[0, 0, 3], [0, 1, 3], [0, 2, 3]], skulls: [[0, 0, 4], [0, 1, 4], [0, 2, 4]], beside: [[0, 0, 2], [0, 2, 2]] },
+  'on its side, near': { foot: [0, 1, 4], beam: [[0, 0, 3], [0, 1, 3], [0, 2, 3]], skulls: [[0, 0, 2], [0, 1, 2], [0, 2, 2]], beside: [[0, 0, 4], [0, 2, 4]] },
+};
+Object.assign(POSES, MORE);
 const cases = [];
 const add = (name, pose, more = {}) => cases.push({ name, pose, last: 2, by: 'setblock', sand: 'soul_sand', ...more });
-for (const pose of Object.keys(POSES)) {
+for (const pose of Object.keys(POSES).filter((pose) => !(pose in MORE))) {
   for (const last of [0, 1, 2]) add(`${pose}, skull ${last} last, by a dispenser`, pose, { by: 'dispenser', last });
   for (const side of [0, 1]) for (const block of ['stone', 'glass', 'short_grass', 'water']) add(`${pose}, ${block} beside the foot (${side})`, pose, { by: 'dispenser', beside: [side, block] });
 }
 for (const last of [0, 1, 2]) add(`standing, skull ${last} last, by a player`, 'standing', { by: 'player', last });
-add('lying, by a player', 'lying', { by: 'player' });
-add('hanging, by a player', 'hanging', { by: 'player' });
+for (const pose of Object.keys(POSES).filter((pose) => pose !== 'standing')) for (const last of [0, 2]) add(`${pose}, skull ${last} last, by a player`, pose, { by: 'player', last });
 add('standing, by /setblock', 'standing');
 add('lying, by /setblock', 'lying');
 add('standing, soul soil', 'standing', { by: 'dispenser', sand: 'soul_soil' });

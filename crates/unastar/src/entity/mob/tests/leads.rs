@@ -772,7 +772,7 @@ fn a_leashed_mooshroom_that_turns_into_a_cow_leaves_its_lead() {
 }
 
 #[test]
-fn creative_players_neither_use_up_nor_get_leads_and_tags() {
+fn creative_players_use_up_no_leads_and_tags_but_drop_the_lead_they_take_off() {
     let (mut h, cow) = pasture();
     let player = h.player;
     *h.world().get_mut::<GameMode>(player).unwrap() = GameMode::Creative;
@@ -781,7 +781,7 @@ fn creative_players_neither_use_up_nor_get_leads_and_tags() {
     assert_eq!(count(&mut h, 0), 2);
     interact(&mut h, cow);
     assert!(h.world().get::<Leashed>(cow).is_none());
-    assert!(dropped_leads(&mut h).is_empty());
+    assert_eq!(dropped_leads(&mut h).len(), 1);
     let tag = world_stack(h.world(), NAME_TAG, 1).unwrap();
     h.put(0, with_custom_name(&tag, Some("Daisy")));
     interact(&mut h, cow);

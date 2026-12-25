@@ -66,6 +66,8 @@ $py = 'C:/Users/jvigu/orca/bds-runtime/venv/Scripts/python.exe'
 | `mobs/records.json` | `{common, records: {actor: {is, lacks, varies}}}`: the records BDS saves, tag by tag as `[type, value]` |
 | `mobs/draws.json` | `{mobs: {kind: {many, tag or attribute: {value: how many}}}}`: what a spawn draws by lot |
 | `mobs/cadence.json` | `{mobs: {kind: {ticks: [least, greatest distance, updates]}}}`: how often a viewer hears of a moving actor |
+| `mobs/touches.json` | `{names, leads, ties, eggs, breaks, pairs, lambs}`, each by kind: what one click of a player does |
+| `mobs/hands.json` | `{reach, conversions, leftovers, kept, withers, pounces, fed, collars, taming}`: how far a click reaches and what comes of it |
 | `mobs/structure_record.json` | `{edits: {case: {ticks, floor, fortress, …}}}`: what came by itself on a plain floor of nether brick and in a real fortress after the structure records of tag 119 were changed while the server was down, and what became of the records | `structure_record` of the technical sweep, `backlog_tables.py structures` |
 | `technical/nan_pitch.json` | `{scenario: [feet after each input, or null]}`: a player whose inputs carry a pitch that is no number for a while, as a viewer is told of it | `tools/movement-diff/relays.py` over two runs of `corpus-nan.json` |
 | `structure_seeds.json` | `{places: {dimension/kind: {at, after 1, after 2: {nothing, inside out: {what became of the record: chunks}}}}}`: whether BDS adds structures of its own seed to chunks made under another one | `structure_seeds.py` |

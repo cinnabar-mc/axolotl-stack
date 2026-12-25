@@ -22,10 +22,11 @@ const WHO = {
   'cow, fed': ['cow', (c) => hold(c, 'wheat'), click],
   'sheep, sheared': ['sheep', (c) => hold(c, 'shears'), click],
   'sheep, dyed': ['sheep', (c) => hold(c, 'blue_dye'), click],
-  'cow, led and let go': ['cow', (c, e) => (hold(c), e.getComponent('minecraft:leashable').leashTo(c.player(P))), (c, e) => e.getComponent('minecraft:leashable').unleash()],
+  'cow, led by hand and let go': ['cow', (c) => hold(c, 'lead'), click, (c, e) => e.getComponent('minecraft:leashable').unleash()],
+  'cow, milked': ['cow', (c) => hold(c, 'bucket'), click],
+  'cow, led and let go by a script': ['cow', (c, e) => (hold(c), e.getComponent('minecraft:leashable').leashTo(c.player(P))), (c, e) => e.getComponent('minecraft:leashable').unleash()],
   'zombie, picked up a sword': ['zombie', (c, e) => c.dimension.spawnItem(new ItemStack('minecraft:iron_sword', 1), e.location)],
   'wolf, tamed': ['wolf', (c, e) => e.getComponent('minecraft:tameable').tame(c.player(P))],
-  'horse, tamed': ['horse', (c, e) => e.getComponent('minecraft:tamemount').setTamed(false)],
   'pig, saddled': ['pig', (c, e) => e.triggerEvent('minecraft:on_saddled')],
 };
 const FAR = [60, 80, 100, 134];
@@ -44,7 +45,7 @@ export const scenarios = {
       const now = all[Math.floor(t / EACH)];
       const k = t % EACH;
       if (now) {
-        const [name, far, [kind, first, second]] = now;
+        const [name, far, [kind, first, second, third]] = now;
         const n = Math.floor(t / EACH);
         if (k === 0) {
           c.fill([-1, 0, 2], [1, 2, 4], 'air');
@@ -58,6 +59,10 @@ export const scenarios = {
         }
         if (k === 4) first?.(c, c.one);
         if (k === 10) second?.(c, c.one);
+        if (k === 20) {
+          third?.(c, c.one);
+          hold(c);
+        }
         if (k === 34) {
           // Each on a ray of its own.
           const turn = (2 * Math.PI * n) / all.length;

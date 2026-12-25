@@ -16,13 +16,19 @@ use serde::Deserialize;
 
 use super::leads::{LEAD, NAME_TAG, adult, empty_hand, hold, holder, interact};
 use crate::entity::PLAYER_EYE_HEIGHT;
-use crate::entity::components::{GameMode, PlayerState, Position, Tags, Velocity};
+use crate::entity::components::{
+    GameMode, Health, MainInventory, PlayerState, PlayerUuid, Position, Tags, Velocity,
+};
 use crate::entity::definition::flags::ActorFlags;
 use crate::entity::definition::{GroupChange, apply_pending_definitions, queue_group_change};
+use crate::entity::mob::ai::MobBrain;
+use crate::entity::mob::components::color::{ActorColor, color_of, set_color};
+use crate::entity::mob::components::tame::TameableConfig;
 use crate::entity::mob::components::{TransformationConfig, TransformationDue};
 use crate::entity::mob::interaction::interact::within_reach;
 use crate::entity::mob::interaction::naming::CustomName;
 use crate::entity::mob::leash;
+use crate::entity::mob::life::pets;
 use crate::entity::mob::{MobKind, SpawnCause, spawn_mob};
 use crate::item::enchant::with_custom_name;
 use crate::server::game::capture_replay::{FEET, Replay};
@@ -149,7 +155,13 @@ fn leads_take_and_tie_whom_they_do_on_bds() {
     let player = h.player;
     let mut found = Vec::new();
     let table = touches();
+    // BDS's cube held no block, ours does: only such a one takes a lead.
+    let blockless = |kind: &str| kind == "sulfur_cube";
     for (kind, bds) in table.leads {
+        if blockless(&kind) {
+            assert!(!bds, "a cube without a block");
+            continue;
+        }
         let mob = adult(&mut h, &format!("minecraft:{kind}"), BESIDE);
         hold(&mut h, LEAD, 2);
         interact(&mut h, mob);
@@ -160,6 +172,10 @@ fn leads_take_and_tie_whom_they_do_on_bds() {
         h.world().despawn(mob);
     }
     for (kind, bds) in table.ties {
+        if blockless(&kind) {
+            assert!(!bds, "a cube without a block");
+            continue;
+        }
         let cow = adult(&mut h, "minecraft:cow", DVec3::new(-1.5, -60.0, 1.5));
         let mob = adult(&mut h, &format!("minecraft:{kind}"), BESIDE);
         assert!(leash::attach(h.world(), cow, player));
@@ -371,4 +387,340 @@ fn a_mob_that_turns_into_another_keeps_what_it_keeps_on_bds() {
     }
     assert!(compared > 12, "{compared} changes");
     settle(found, "turn:");
+}
+
+#[derive(Deserialize)]
+struct Meals {
+    food: String,
+    #[serde(rename = "grown and hurt")]
+    grown: Option<Meal>,
+    young: Option<Meal>,
+}
+
+/// Before the first click and after each: its health and what is in the hand.
+#[derive(Deserialize)]
+struct Meal {
+    health: Vec<Option<f32>>,
+    left: Vec<String>,
+}
+
+/// Food for a hurt grown mob and a young one, ten ticks apart (`healable`,
+/// `breedable`, `ageable`): what heals, by how much, and what is taken.
+#[test]
+fn food_heals_and_is_taken_as_on_bds() {
+    #[derive(Deserialize)]
+    struct Fed {
+        fed: BTreeMap<String, Meals>,
+    }
+    let table: Fed = serde_json::from_str(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../unastar-data/data/measured/mobs/hands.json"
+    )))
+    .expect("the meals read");
+    let mut h = Replay::new();
+    let player = h.player;
+    let mut found = Vec::new();
+    for (kind, meals) in table.fed {
+        for (age, meal) in [("hurt", meals.grown), ("young", meals.young)] {
+            let Some(meal) = meal else { continue };
+            let identifier = format!("minecraft:{kind}");
+            let mob = if age == "young" {
+                let world = h.world();
+                let born = spawn_mob(world, &identifier, BESIDE, 0.0, SpawnCause::Born);
+                let mob = born.unwrap_or_else(|error| panic!("{kind}: {error}"));
+                apply_pending_definitions(world);
+                world.entity_mut(mob).remove::<MobBrain>();
+                mob
+            } else {
+                adult(&mut h, &identifier, BESIDE)
+            };
+            // What it has before the first meal it has here too.
+            if let Some(Some(health)) = meal.health.first()
+                && let Some(mut own) = h.world().get_mut::<Health>(mob)
+            {
+                own.max = own.max.max(*health);
+                own.current = *health;
+            }
+            let amount = if meals.food.contains("bucket") { 1 } else { 8 };
+            hold(&mut h, &format!("minecraft:{}", meals.food), amount);
+            for (n, (health, left)) in meal.health.iter().zip(&meal.left).enumerate().skip(1) {
+                if h.world().get_entity(mob).is_err() {
+                    break;
+                }
+                interact(&mut h, mob);
+                for _ in 0..10 {
+                    h.tick();
+                }
+                let world = h.world();
+                let ours = world.get::<Health>(mob).map(|health| health.current);
+                let stack = world
+                    .get::<MainInventory>(player)
+                    .and_then(|inventory| inventory.0.item(0))
+                    .filter(|stack| !stack.is_empty())
+                    .map_or("nothing".to_owned(), |stack| {
+                        let item = stack.item_id().trim_start_matches("minecraft:");
+                        format!("{item}*{}", stack.count)
+                    });
+                let same = match (ours, health) {
+                    (Some(ours), Some(bds)) => (ours - bds).abs() < 0.5,
+                    (ours, bds) => ours.is_none() == bds.is_none(),
+                };
+                if !same || stack != *left {
+                    found.push(format!(
+                        "food: {kind} {age}, meal {n}: {ours:?} and {stack}, BDS {health:?} and {left}"
+                    ));
+                    break;
+                }
+            }
+            let world = h.world();
+            for mob in mobs(world) {
+                world.despawn(mob);
+            }
+        }
+    }
+    settle(found, "food:");
+}
+
+/// A blue dye on the collar of the player's own pet and of another player's
+/// (`is_dyeable`).
+#[test]
+fn collars_take_a_dye_from_whom_they_do_on_bds() {
+    #[derive(Deserialize)]
+    struct Collars {
+        collars: BTreeMap<String, bool>,
+    }
+    let table: Collars = serde_json::from_str(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../unastar-data/data/measured/mobs/hands.json"
+    )))
+    .expect("the collars read");
+    assert_eq!(table.collars.len(), 4);
+    let mut h = Replay::new();
+    let player = h.player;
+    let own = uuid::Uuid::from_u128(1);
+    h.world().entity_mut(player).insert(PlayerUuid(own));
+    let stranger = h.world().spawn(PlayerUuid(uuid::Uuid::from_u128(2))).id();
+    let mut found = Vec::new();
+    for (whose, bds) in table.collars {
+        let kind = whose.rsplit(' ').next().expect("a pet");
+        let pet = adult(&mut h, &format!("minecraft:{kind}"), BESIDE);
+        let owner = if whose.starts_with("its own") {
+            player
+        } else {
+            stranger
+        };
+        let world = h.world();
+        let event = world
+            .get::<TameableConfig>(pet)
+            .and_then(|config| config.0.event.clone());
+        assert!(pets::own(world, pet, owner, event.as_ref()), "{whose}");
+        apply_pending_definitions(world);
+        hold(&mut h, "minecraft:blue_dye", 2);
+        interact(&mut h, pet);
+        let world = h.world();
+        let dyed = color_of(world, pet) == Some(11);
+        if dyed != bds {
+            found.push(format!("collar: {whose} {dyed}, BDS {bds}"));
+        }
+        world.despawn(pet);
+    }
+    settle(found, "collar:");
+}
+
+/// Two grown mobs of a kind, a block apart, fed one after the other
+/// (`breedable`, `behavior.breed`, `offspring`): what is born within six
+/// seconds, as in most of BDS's trials.
+#[test]
+fn fed_pairs_bring_forth_what_they_do_on_bds() {
+    #[derive(Deserialize)]
+    struct Pairs {
+        pairs: BTreeMap<String, BTreeMap<String, u32>>,
+    }
+    let table: Pairs = serde_json::from_str(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../unastar-data/data/measured/mobs/touches.json"
+    )))
+    .expect("the pairs read");
+    let mut found = Vec::new();
+    for (kind, trials) in table.pairs {
+        // BDS's were spawned tame: `super::horses` and `super::pack_animals`.
+        if matches!(kind.as_str(), "horse" | "donkey" | "llama" | "nautilus") {
+            continue;
+        }
+        let all: u32 = trials.values().sum();
+        let Some((bds, _)) = trials.iter().find(|(_, times)| **times * 4 >= all * 3) else {
+            // BDS's own trials differ (one ocelot in seven comes with kittens).
+            continue;
+        };
+        let mut h = Replay::new();
+        let player = h.player;
+        h.world()
+            .entity_mut(player)
+            .insert(PlayerUuid(uuid::Uuid::from_u128(1)));
+        let identifier = format!("minecraft:{kind}");
+        let food = meal_of(&kind);
+        let mut parents = Vec::new();
+        for z in [-0.6, 0.6] {
+            let world = h.world();
+            let mut parent = None;
+            for _ in 0..400 {
+                let feet = BESIDE + DVec3::Z * z;
+                let mob = spawn_mob(world, &identifier, feet, 0.0, SpawnCause::Spawned)
+                    .unwrap_or_else(|error| panic!("{kind}: {error}"));
+                apply_pending_definitions(world);
+                let flags = world.get::<ActorFlags>(mob).expect("flags");
+                if !flags.get(actor_flags::BABY).expect("a known flag") {
+                    parent = Some(mob);
+                    break;
+                }
+                world.despawn(mob);
+            }
+            let mob = parent.expect("a grown one in 400");
+            let event = world
+                .get::<TameableConfig>(mob)
+                .and_then(|config| config.0.event.clone());
+            if world.get::<TameableConfig>(mob).is_some() {
+                // It sits down, as on BDS.
+                pets::tame(world, mob, player, event.as_ref());
+                apply_pending_definitions(world);
+            }
+            parents.push(mob);
+        }
+        for parent in &parents {
+            hold(&mut h, &format!("minecraft:{food}"), 1);
+            interact(&mut h, *parent);
+            for _ in 0..5 {
+                h.tick();
+            }
+        }
+        for _ in 0..115 {
+            h.tick();
+        }
+        let world = h.world();
+        let mut ours: Vec<String> = Vec::new();
+        for mob in mobs(world) {
+            if parents.contains(&mob) {
+                continue;
+            }
+            let flags = world.get::<ActorFlags>(mob).expect("flags");
+            let baby = flags.get(actor_flags::BABY).expect("a known flag");
+            let age = if baby { "baby" } else { "grown" };
+            ours.push(format!("{} {age}", kind_of(world, mob)));
+        }
+        ours.sort();
+        let ours = if ours.is_empty() {
+            "nothing".to_owned()
+        } else {
+            ours.join(" and ")
+        };
+        if ours != *bds {
+            found.push(format!("pair: {kind} brings {ours}, BDS {bds}"));
+        }
+    }
+    settle(found, "pair:");
+}
+
+/// What `technical/scenarios/touch.py` fed them.
+fn meal_of(kind: &str) -> &'static str {
+    match kind {
+        "pig" | "rabbit" => "carrot",
+        "chicken" => "wheat_seeds",
+        "turtle" => "seagrass",
+        "hoglin" => "crimson_fungus",
+        "strider" => "warped_fungus",
+        "camel" => "cactus",
+        "fox" => "sweet_berries",
+        "bee" => "poppy",
+        "axolotl" => "tropical_fish_bucket",
+        "frog" => "slime_ball",
+        "sniffer" => "torchflower_seeds",
+        "armadillo" => "spider_eye",
+        "wolf" => "beef",
+        "cat" | "ocelot" => "cod",
+        "llama" => "hay_block",
+        "horse" | "donkey" => "golden_carrot",
+        "panda" => "bamboo",
+        "nautilus" => "pufferfish_bucket",
+        _ => "wheat",
+    }
+}
+
+/// A lamb of two sheep the player dyed (`offspring`): the colour the two dyes
+/// mix into where BDS's lambs always had one that is neither parent's, else one
+/// of the parents', and never one BDS did not show.
+#[test]
+fn lambs_have_the_colours_they_have_on_bds() {
+    const DYES: [&str; 16] = [
+        "white",
+        "orange",
+        "magenta",
+        "light_blue",
+        "yellow",
+        "lime",
+        "pink",
+        "gray",
+        "light_gray",
+        "cyan",
+        "purple",
+        "blue",
+        "brown",
+        "green",
+        "red",
+        "black",
+    ];
+    #[derive(Deserialize)]
+    struct Lambs {
+        lambs: BTreeMap<String, BTreeMap<String, u32>>,
+    }
+    let table: Lambs = serde_json::from_str(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../unastar-data/data/measured/mobs/touches.json"
+    )))
+    .expect("the lambs read");
+    let mut found = Vec::new();
+    for (dyes, bds) in table.lambs {
+        let colours: Vec<u8> = dyes
+            .split(" and ")
+            .map(|dye| DYES.iter().position(|name| *name == dye).expect("a dye") as u8)
+            .collect();
+        let mut allowed: BTreeSet<u8> = bds.keys().map(|n| n.parse().expect("a colour")).collect();
+        // Seven or eight lambs do not always show both parents.
+        if allowed.iter().all(|colour| colours.contains(colour)) {
+            allowed.extend(&colours);
+        }
+        for _ in 0..4 {
+            let mut h = Replay::new();
+            let mut parents = Vec::new();
+            for (colour, z) in colours.iter().zip([-0.6, 0.6]) {
+                let world = h.world();
+                let feet = BESIDE + DVec3::Z * z;
+                let sheep = loop {
+                    let sheep = spawn_mob(world, "minecraft:sheep", feet, 0.0, SpawnCause::Spawned)
+                        .unwrap();
+                    apply_pending_definitions(world);
+                    let flags = world.get::<ActorFlags>(sheep).expect("flags");
+                    if !flags.get(actor_flags::BABY).expect("a known flag") {
+                        break sheep;
+                    }
+                    world.despawn(sheep);
+                };
+                set_color(&mut world.entity_mut(sheep), ActorColor(*colour));
+                parents.push(sheep);
+            }
+            for parent in &parents {
+                hold(&mut h, "minecraft:wheat", 1);
+                interact(&mut h, *parent);
+            }
+            for _ in 0..120 {
+                h.tick();
+            }
+            let world = h.world();
+            let lamb = mobs(world).into_iter().find(|mob| !parents.contains(mob));
+            let colour = lamb.and_then(|lamb| color_of(world, lamb));
+            if colour.is_none_or(|colour| !allowed.contains(&colour)) {
+                found.push(format!("lamb: {dyes} have {colour:?}, BDS {bds:?}"));
+            }
+        }
+    }
+    settle(found, "lamb:");
 }

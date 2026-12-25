@@ -7559,6 +7559,73 @@
     }
    ]
   },
+  "mob_hands": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "mobs/hands.json",
+     "rows": 610,
+     "sha256": "fce439ac56bae7e0127c84ff7be097748eae56d6059b47bb9316a91236a13614"
+    }
+   ],
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at 12704d9b3ef02adf3132afcf9ccf583ef766661c",
+   "method": "reach: whether a click or a blow counted, by the distance from the eye to the box, or (its place) to the feet; conversions: [kind, name, command tags, worn helmet and sword] before and after a mob turns into another; leftovers: what lies there 30 ticks after one that carries a thing died, both sessions; kept: the ticks until a mob 60 to 134 blocks from the only player was gone, or stays (2,400 ticks); pounces: how high foxes rose at chickens and what hurt them; withers: where one came after the last skull, from the corner of the foot of the T, and what is then in the cell of that skull; fed: the health of a mob before and after two or three meals ten ticks apart, and what is left of eight; collars: whether a blue dye coloured the collar of the pet of the player and of another one; taming: bones fed to wild wolves",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "reach-20261225T180822Z",
+     "items": 610
+    },
+    {
+     "dir": "reach-20261225T180915Z",
+     "items": 610
+    },
+    {
+     "dir": "conversions-20261225T174749Z",
+     "items": 610
+    },
+    {
+     "dir": "conversions-20261225T174850Z",
+     "items": 610
+    },
+    {
+     "dir": "leftovers-20261225T174540Z",
+     "items": 610
+    },
+    {
+     "dir": "leftovers-20261225T174600Z",
+     "items": 610
+    },
+    {
+     "dir": "kept-20261225T181748Z",
+     "items": 610
+    },
+    {
+     "dir": "wither_build-20261225T175913Z",
+     "items": 610
+    },
+    {
+     "dir": "wither_build-20261225T175948Z",
+     "items": 610
+    },
+    {
+     "dir": "wither_peaceful-20261225T175841Z",
+     "items": 610
+    },
+    {
+     "dir": "pounce-20261225T174644Z",
+     "items": 610
+    },
+    {
+     "dir": "hands-20261225T173349Z",
+     "items": 610
+    },
+    {
+     "dir": "hands-20261225T173727Z",
+     "items": 610
+    }
+   ]
+  },
   "mob_records": {
    "bds_version": "1.26.51",
    "files": [
@@ -7630,6 +7697,77 @@
     {
      "dir": "record_kinds-20261225T135724Z",
      "items": 9
+    }
+   ]
+  },
+  "mob_touches": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "mobs/touches.json",
+     "rows": 331,
+     "sha256": "a57f16c633e6fe9f586083d2efdf8609cc6428b5afac480404bbe6a016d82d6e"
+    }
+   ],
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at 12704d9b3ef02adf3132afcf9ccf583ef766661c",
+   "method": "one click of a survival player on a grown mob of each kind that has the rule: names, a renamed name tag (whether it took the name); leads, a lead (whether the player leads it then); ties, an empty hand, sneaking, with a led cow (whether the cow hangs on it then); eggs, its own spawn egg (what came); breaks, the player put so far from the feet of a mob it leads (whether the lead holds); pairs, two of a kind fed one after the other, 120 ticks (what was there then, in how many trials); lambs, the same of sheep whose colours the player dyed (the colour of the lamb)",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "touch_names-20261225T180619Z",
+     "items": 331
+    },
+    {
+     "dir": "touch_names-20261225T180651Z",
+     "items": 331
+    },
+    {
+     "dir": "touch_leads-20261225T180724Z",
+     "items": 331
+    },
+    {
+     "dir": "touch_leads-20261225T180750Z",
+     "items": 331
+    },
+    {
+     "dir": "touch_ties-20261225T175517Z",
+     "items": 331
+    },
+    {
+     "dir": "touch_ties-20261225T175544Z",
+     "items": 331
+    },
+    {
+     "dir": "touch_eggs-20261225T175610Z",
+     "items": 331
+    },
+    {
+     "dir": "touch_eggs-20261225T175642Z",
+     "items": 331
+    },
+    {
+     "dir": "touch_breaks-20261225T181009Z",
+     "items": 331
+    },
+    {
+     "dir": "touch_breaks-20261225T181111Z",
+     "items": 331
+    },
+    {
+     "dir": "touch_pairs-20261225T181218Z",
+     "items": 331
+    },
+    {
+     "dir": "touch_pairs-20261225T181425Z",
+     "items": 331
+    },
+    {
+     "dir": "touch_lambs-20261225T181618Z",
+     "items": 331
+    },
+    {
+     "dir": "touch_lambs-20261225T181703Z",
+     "items": 331
     }
    ]
   },

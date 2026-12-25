@@ -1,4 +1,4 @@
-"""The `gone` group (backlog M5): every actor with `minecraft:despawn`. `RANGE=4` (chance from 32 blocks, gone from 54) or `RANGE=12` (gone from 128)."""
+"""The `gone` group (backlog M5): every actor with `minecraft:despawn`. `RANGE=4` (chance from 32 blocks, gone from 44, two kinds from 54) or `RANGE=12` (gone from 128)."""
 
 import json
 import os
@@ -22,7 +22,8 @@ def kinds() -> list[str]:
 
 def extras() -> dict:
     far = int(os.environ.get('RANGE', '4'))
+    others = [kind for kind in kinds() if kind not in FISH]
     # [from, to, of each kind, only these]
-    rings = [[20, 30.5, 1, None], [33, 39, 1, FISH], [40.5, 51, 3, None], [55, 63, 1, None]] if far == 4 else [[56, 100, 3, None], [130, 175, 1, None]]
+    rings = [[20, 30.5, 1, None], [33, 36.9, 1, FISH], [37, 43.3, 1, others], [44.8, 53, 1, None], [55, 63, 1, None]] if far == 4 else [[56, 100, 3, None], [130, 175, 1, None]]
     return {'players': ['BDSSweep'], 'shared': {'kinds': kinds(), 'rings': rings, 'ticks': int(os.environ.get('TICKS', '2600'))},
             'properties': {'tick_distance': far, 'view_distance': 6 if far == 4 else 14}}

@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import math
 import re
+import struct
 import sys
 from collections import Counter, defaultdict
 from pathlib import Path
@@ -209,14 +210,47 @@ def last_of(rows: list, what: str) -> object:
     return next((value for _, name, value in reversed(rows) if name == what), None)
 
 
+def lambs(source: Path) -> dict[str, Counter]:
+    """The colours of the lambs of a `touch_lambs` run by their parents' dyes. A script sees no colour on a lamb: they are in
+    each player's `AddActor` packets, whose scenes of 130 ticks follow each other from its first sheep on."""
+    found: dict[str, Counter] = defaultdict(Counter)
+    run = json.loads(source.read_text(encoding='utf-8'))
+    for i, case in enumerate(run.values()):
+        name = 'BDSSweep' if i == 0 else f'Placer{i}'
+        scenes = [what for _, what, _ in case['rows']]
+        began = None
+        for line in (source.with_suffix('') / name / 'packets.jsonl').read_text(encoding='utf-8').splitlines():
+            record = json.loads(line)
+            packet = bytes.fromhex(record['hex']) if record['dir'] == 's2c' and record['id'] == 13 else b''
+            if b'minecraft:sheep' not in packet:
+                continue
+            reader = Reader(packet)
+            reader.varint(), reader.zigzag(), reader.varint(), reader.string()
+            x, _, z = (reader.f32() for _ in range(3))
+            # Beside its own player only.
+            if abs(x - (8 + 20 * (i % 4))) > 6 or abs(z - (10 + 20 * (i // 4))) > 6:
+                continue
+            began = began or record['t_ms']
+            # Actor data: 2 the variant (int), 3 the colour (byte), 38 the scale (float).
+            colour = re.search(rb'\x02\x02\x02.\x03\x00\x00(.)', packet, re.S)
+            scale = re.search(rb'\x26\x03\x03(....)', packet, re.S)
+            n = int((record['t_ms'] - began) / 6500)
+            if colour and scale and struct.unpack('<f', scale[1])[0] < 0.9 and n < len(scenes):
+                found[scenes[n].rsplit(', ', 1)[0]][str(colour[1][0])] += 1
+    return found
+
+
 def touches() -> None:
     """What a click did to each kind (the `touch` group), and what the two sessions of each part share."""
     sources, tables, unsure = [], [], []
 
+    # /summon and a script know these by an old name and make the new one: that is what came, not a baby. A trader brings its llamas.
+    aliases = ('villager', 'zombie_villager', 'wandering_trader')
+
     def part(name: str, read, times: int = 2) -> None:
         pair = runs(f'touch_{name}', times)
         sources.extend(pair)
-        answers = [{key: read(rows) for key, rows in notes(source).items()} for source in pair]
+        answers = [{key: read(rows) for key, rows in notes(source).items() if name not in ('eggs', 'names') or key not in aliases} for source in pair]
         table = {}
         for key, value in answers[0].items():
             if any(other.get(key) != value for other in answers[1:]):
@@ -240,7 +274,7 @@ def touches() -> None:
                 held.setdefault(kind, {}).setdefault(far, []).append(last_of(rows, 'held by') == 'player')
     tables.append(lines('breaks', {kind: {far: answers[0] for far, answers in fars.items() if len(set(answers)) == 1} for kind, fars in held.items()}))
     unsure.extend(f'breaks: {kind} {far}' for kind, fars in held.items() for far, answers in fars.items() if len(set(answers)) > 1)
-    for name in ('pairs', 'lambs'):
+    for name in ('pairs',):
         pair = runs(f'touch_{name}')
         sources.extend(pair)
         born: dict[str, Counter] = {}
@@ -248,8 +282,15 @@ def touches() -> None:
             for key, rows in notes(source).items():
                 what = born.setdefault(key.rsplit(', ', 1)[0], Counter())
                 young = last_of(rows, 'born') or []
-                what['nothing' if not young else ' and '.join(sorted(f'{kind} {age}' if name == 'pairs' else str(colour) for kind, age, colour, *_ in young))] += 1
+                what['nothing' if not young else ' and '.join(sorted(f'{kind} {age}' for kind, age, *_ in young))] += 1
         tables.append(lines(name, {key: dict(what.most_common()) for key, what in born.items()}))
+    pair = runs('touch_lambs')
+    sources.extend(pair)
+    colours: dict[str, Counter] = defaultdict(Counter)
+    for source in pair:
+        for dyes, counts in lambs(source).items():
+            colours[dyes].update(counts)
+    tables.append(lines('lambs', {dyes: dict(counts.most_common()) for dyes, counts in colours.items()}))
     text = '{\n' + ',\n'.join(tables) + '\n}\n'
     commit('mob_touches', 'mobs/touches.json', text, text.count('\n') - 14, sources,
            'one click of a survival player on a grown mob of each kind that has the rule: names, a renamed name tag (whether it took the name); leads, a lead (whether the player leads it then); ties, an empty '
@@ -287,18 +328,55 @@ def hands() -> None:
     sources.extend(runs('leftovers'))
     # Leather and the like are drawn: what every session shows.
     tables.append(lines('leftovers', {name: sorted(set(ways[0]).intersection(*ways[1:])) for name, ways in left.items()}))
-    kept = notes(runs('kept', 1)[0])
+    # A script tames no horse; and one zombie in ten picks a thing up at all.
+    kept = {key: value for key, value in notes(runs('kept', 1)[0]).items() if not key.startswith(('horse', 'zombie, picked'))}
     sources.extend(runs('kept', 1))
     tables.append(lines('kept', kept))
+    built = both('wither_build', notes)
+    tables.append(lines('withers', {key: {'at': value[0][0] if value[0] else None, 'last skull': value[2]} for key, value in built.items()}))
+    peace = notes(runs('wither_peaceful', 1)[0])
+    sources.extend(runs('wither_peaceful', 1))
+    tables.append(lines('withers on peaceful', {key: {'at': value[0][0] if value[0] else None, 'last skull': value[2]} for key, value in peace.items() if key.startswith('standing, skull') and 'dispenser' in key}))
     foxes = json.loads(runs('pounce', 1)[0].read_text(encoding='utf-8'))
     sources.extend(runs('pounce', 1))
     leaps = [leap for case in foxes.values() for _, what, value in case['rows'] if what == 'leaps' for leap in value]
     hurt = [one for case in foxes.values() for _, what, value in case['rows'] if what == 'hurt' for one in value or []]
     tables.append(lines('pounces', {'highest': max(leaps), 'least': min(leaps), 'leaps': len(leaps), 'hurt': hurt}))
+    pair = runs('hands')
+    sources.extend(pair)
+    meals: list[dict] = []
+    for source in pair:
+        table: dict[str, dict] = {}
+        for name, rows in notes(source).items():
+            if not (found := re.fullmatch(r'(\w+), (grown and hurt|young), fed (\w+) (?:three times|twice)', name)):
+                continue
+            kind, age, food = found.groups()
+            at = lambda what, tick: next((value for when, name, value in reversed(rows) if name == what and when <= tick), None)  # noqa: E731
+            mob = f'{kind} 0'
+            # Before the first click and well after each: its health, and what is left in the hand.
+            ticks = [5, 13, 23, 34][:4 if age != 'young' else 3]
+            health = [value['health'] if isinstance(value := at(mob, tick), dict) else None for tick in ticks]
+            left = [(at('carried', tick) or {}).get('0', 'nothing') for tick in ticks]
+            table.setdefault(kind, {'food': food})[age] = {'health': health, 'left': left}
+        meals.append(table)
+    tables.append(lines('fed', {kind: {**{'food': one['food']}, **{age: one[age] for age in ('grown and hurt', 'young') if one.get(age) == meals[1].get(kind, {}).get(age)}} for kind, one in meals[0].items()}))
+    collars = {}
+    for name, rows in notes(pair[0]).items():
+        if re.fullmatch(r"(its own|another's) (wolf|cat), dyed", name):
+            collars[name.removesuffix(', dyed')] = any(isinstance(value, dict) and value.get('color') == 11 for _, _, value in rows)
+    tables.append(lines('collars', collars))
+    bones = tamed = 0
+    for source in pair:
+        for name, rows in notes(source).items():
+            if name.startswith('taming a wolf'):
+                left = [value.get('0', 'bone*0') for _, what, value in rows if what == 'carried']
+                bones += 16 - min(int(one.split('*')[1]) for one in left)
+                tamed += any(value.get('tamed') for _, what, value in rows if what.startswith('wolf') and isinstance(value, dict))
+    tables.append(lines('taming', {'wolf, bone': {'fed': bones, 'tamed': tamed}}))
     text = '{\n' + ',\n'.join(tables) + '\n}\n'
     commit('mob_hands', 'mobs/hands.json', text, text.count('\n') - 8, sources,
            'reach: whether a click or a blow counted, by the distance from the eye to the box, or (its place) to the feet; conversions: [kind, name, command tags, worn helmet and sword] before and after a mob '
-           'turns into another; leftovers: what lies there 30 ticks after one that carries a thing died, both sessions; kept: the ticks until a mob 60 to 134 blocks from the only player was gone, or stays (2,400 ticks); pounces: how high foxes rose at chickens and what hurt them')
+           'turns into another; leftovers: what lies there 30 ticks after one that carries a thing died, both sessions; kept: the ticks until a mob 60 to 134 blocks from the only player was gone, or stays (2,400 ticks); pounces: how high foxes rose at chickens and what hurt them; withers: where one came after the last skull, from the corner of the foot of the T, and what is then in the cell of that skull; fed: the health of a mob before and after two or three meals ten ticks apart, and what is left of eight; collars: whether a blue dye coloured the collar of the pet of the player and of another one; taming: bones fed to wild wolves')
     print(len(changes), 'changes;', len(kept), 'kept')
 
 
