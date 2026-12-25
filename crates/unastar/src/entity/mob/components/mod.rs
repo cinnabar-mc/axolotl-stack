@@ -17,6 +17,8 @@ pub mod angry;
 pub mod avoid_block;
 pub mod axolotl;
 pub mod bandwidth;
+pub mod block_filter;
+pub mod block_trigger;
 pub mod blocks;
 pub mod body;
 pub mod breeding;
@@ -35,6 +37,7 @@ pub mod explode;
 pub mod flight;
 pub mod frog;
 pub mod genetics;
+pub mod glide;
 pub mod goals;
 pub mod golem;
 pub mod group;
@@ -48,6 +51,7 @@ pub mod leap;
 pub mod leash;
 pub mod looked_at;
 pub mod loot;
+pub mod move_to_block;
 pub mod movement;
 pub mod ocelot;
 pub mod piglin;
@@ -100,9 +104,12 @@ pub use entity_sensor::{EntitySensorClock, EntitySensorConfig};
 pub use equipment::{
     EquipItemConfig, EquipItemGoal, EquipmentConfig, PickupItemsGoal, ShareablesConfig,
 };
-pub use flight::{FloatNavigation, FloatWanderGoal};
+pub use flight::{
+    AirNavigation, FloatNavigation, FloatWanderGoal, FlyingSpeed, RandomFlyGoal, RandomHoverGoal,
+};
 pub use frog::{CroakGoal, EatMobGoal};
 pub use genetics::GeneticsConfig;
+pub use glide::{CircleAnchorGoal, GlideMovement, SwoopGoal};
 pub use goals::{
     BreedGoal, EatBlockGoal, EatBlockPair, FleeSunGoal, FloatGoal, FollowParentGoal, GoalBase,
     LookAtEntityGoal, LookAtPlayerGoal, PanicGoal, RandomLookAroundGoal, RandomStrollGoal,
@@ -110,7 +117,7 @@ pub use goals::{
 };
 pub use golem::{MoveTowardsTargetGoal, TargetWhenPushedGoal, TrailConfig};
 pub use group::{GroupSize, GroupSizeConfig};
-pub use home::{GoHomeGoal, Home};
+pub use home::{GoHomeGoal, Home, HomeRestriction, HomeRestrictionGoal};
 pub use hostile::{
     AttackConfig, BurnsInDaylightConfig, HurtByTargetGoal, MeleeAttackGoal, MeleeReach,
     NearestAttackableTargetGoal, SwellGoal,
@@ -125,6 +132,7 @@ pub use leap::LeapAtTargetGoal;
 pub use leash::{LeashRules, LeashableConfig, LeashableToConfig};
 pub use looked_at::LookedAtConfig;
 pub use loot::{ExperienceRewardConfig, LootConfig};
+pub use move_to_block::{GrowsCrop, MoveToBlockGoal};
 pub use movement::{AutoStepConfig, BasicMovementConfig, JumpConfig, WalkNavigationConfig};
 pub use ocelot::{Gait, OcelotAttackGoal};
 pub use piglin::{
@@ -290,6 +298,8 @@ pub fn register_component_kinds(
 ) -> Result<(), DefinitionError> {
     goals::register_component_kinds(builder)?;
     flight::register_component_kinds(builder)?;
+    glide::register_component_kinds(builder)?;
+    move_to_block::register_component_kinds(builder)?;
     movement::register_component_kinds(builder)?;
     body::register_component_kinds(builder)?;
     blocks::register_component_kinds(builder)?;

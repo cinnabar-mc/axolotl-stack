@@ -23,8 +23,10 @@ mod dolphin;
 mod eat_block;
 mod effect_aura;
 mod flee_sun;
+mod flight;
 pub mod fly;
 mod frog;
+mod glide;
 mod go_home;
 mod goals;
 mod golem;
@@ -36,6 +38,7 @@ mod leap;
 mod leash;
 mod melee;
 mod mount;
+mod move_to_block;
 pub(crate) mod nearby;
 mod ocelot_attack;
 mod owner;
@@ -69,6 +72,8 @@ pub mod vex;
 
 pub(crate) use self::break_door::stop_breaking_doors;
 pub use self::climb::sync_wall_climbing;
+pub use self::flight::FlightBudget;
+pub(crate) use self::fly::solid;
 pub use self::melee::{StompClock, StompStep, tick_stomp_attacks};
 pub use self::path::PathBlockTable;
 pub use self::vex::tick_charge_hits;
@@ -84,8 +89,8 @@ use self::path::WalkPolicy;
 use super::MobKind;
 use super::components::swim::{FlockingConfig, SwimMovement};
 use super::components::{
-    AmphibiousMovement, BasicMovementConfig, DynamicJump, FloatNavigation, GroupSize,
-    HopMovementConfig, JumpConfig, Pushable, SelfEvent, SkipMovement, WalkNavigationConfig,
+    AirNavigation, AmphibiousMovement, BasicMovementConfig, DynamicJump, FloatNavigation,
+    GlideMovement, GroupSize, HopMovementConfig, JumpConfig, Pushable, SelfEvent, SkipMovement, WalkNavigationConfig,
 };
 use super::constants::{
     CLIMB_SPEED, DEFAULT_JUMP_POWER, DEFAULT_MAX_TURN, ENTITY_PUSH_MIN_DISTANCE, ENTITY_PUSH_REACH,
@@ -219,6 +224,8 @@ struct Deferred {
     spells: Vec<(Entity, spell::SpellWork)>,
     /// Items admired and traded.
     hands: Vec<(Entity, HandWork)>,
+    /// Bees going into the hive at a block.
+    hives: Vec<(Entity, glam::IVec3)>,
 }
 
 type BrainQuery = (Entity, Ref<'static, DefinitionState>, Has<Dead>);
@@ -370,6 +377,9 @@ pub fn tick_mob_ai(
             HandWork::Trade => barter::trade(world, entity),
         }
     }
+    for (bee, hive) in deferred.hives.drain(..) {
+        crate::server::game::utility::bee_returned(world, bee, hive);
+    }
     for change in deferred.target_changes.drain(..) {
         fire_target_trigger(world, change);
     }
@@ -508,6 +518,7 @@ fn think(
         body,
         physics,
         policy,
+        velocity,
         yaw: rotation.yaw,
         head_yaw: rotation.head_yaw,
         baby,
@@ -651,6 +662,23 @@ fn think(
         });
     }
 
+    if let Some(glide) = mob.get::<GlideMovement>() {
+        // A glider never paths either (`glide`).
+        movement.wanted = None;
+        let top = f64::from(body.movement);
+        let glide = states
+            .glide
+            .control(glide, top, feet, rotation.yaw, velocity);
+        effects.pitch = Some(glide.pitch);
+        return Some(Output {
+            yaw: glide.yaw,
+            head_yaw: glide.yaw,
+            velocity: glide.velocity,
+            swimming: false,
+            effects,
+        });
+    }
+
     if mob.contains::<FloatNavigation>() {
         // A float-navigating mob never paths: its control pushes it at the
         // point its goal wants.
@@ -694,6 +722,27 @@ fn think(
     });
     nav.tick(&body, movement, door_hold);
     movement.swim |= afloat;
+    if let Some(&navigation) = mob.get::<AirNavigation>() {
+        // A flyer has its own control (`flight`).
+        let motion = flight::Motion {
+            yaw: rotation.yaw,
+            velocity,
+            max_turn,
+            flying_speed: flight::flying_speed(mob),
+            navigation,
+            jump: goal_jump,
+        };
+        let (yaw, velocity) = flight::steer(&body, movement, motion);
+        let mut head_yaw = rotation.head_yaw;
+        look.tick(feet + DVec3::Y * body.height, yaw, &mut head_yaw);
+        return Some(Output {
+            yaw,
+            head_yaw,
+            velocity,
+            swimming: false,
+            effects,
+        });
+    }
     if swims {
         // A swimmer has its own control (`swim`), bent to its school.
         let flocking = mob.get::<FlockingConfig>();
@@ -1059,6 +1108,9 @@ fn apply(world: &mut World, entity: Entity, output: Output, deferred: &mut Defer
     }
     if let Some(work) = effects.hand {
         deferred.hands.push((entity, work));
+    }
+    if let Some(hive) = effects.hive {
+        deferred.hives.push((entity, hive));
     }
     if effects.swell_hiss
         && let Some(head) = super::life::anger::head(world, entity)

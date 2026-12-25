@@ -119,6 +119,13 @@ pub(crate) struct SwimScratch {
     route: Vec<usize>,
 }
 
+impl SwimScratch {
+    /// The nodes the last search kept.
+    pub(crate) fn nodes_kept(&self) -> usize {
+        self.nodes.len()
+    }
+}
+
 /// The body cells of a node at `cell`: (x/z offsets from, to; rows).
 fn footprint(width: f64, height: f64) -> (i32, i32, i32) {
     let half = width / 2.0;

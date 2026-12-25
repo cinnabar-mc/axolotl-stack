@@ -43,6 +43,7 @@ mod enderman;
 mod environment;
 mod evoker;
 mod facets;
+mod flyers;
 mod goat;
 mod golems;
 mod hostile;
