@@ -44,7 +44,7 @@ pub struct AvoidState {
 
 impl GoalContext<'_> {
     /// The nearest actor the goal avoids, with the entry it matches.
-    fn avoid_candidate(&self, goal: &AvoidMobTypeGoal) -> Option<(Candidate, usize)> {
+    pub(super) fn avoid_candidate(&self, goal: &AvoidMobTypeGoal) -> Option<(Candidate, usize)> {
         let reach = goal
             .entries
             .iter()
@@ -102,6 +102,10 @@ impl GoalContext<'_> {
             return false;
         };
         if self.swims_only() && !self.swimmer_looks_out() {
+            return false;
+        }
+        // A glider has no path to flee on (`glide`): it only stops diving.
+        if self.glides() || !self.may_search() {
             return false;
         }
         let found = self.avoid_candidate(goal);

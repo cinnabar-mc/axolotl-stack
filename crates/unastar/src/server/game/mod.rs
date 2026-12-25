@@ -72,6 +72,7 @@ pub(crate) use block_drops::{block_drops, drop_block_items, loot_stacks, tile_dr
 pub(crate) use blocks::{commit_block_event, reject_block_event};
 pub use commands::ConsoleCommands;
 pub use containers::{command_container_slots, command_set_container_slot};
+pub(crate) use growth::pollinate;
 pub use inventory::RequestIdAssignments;
 pub(crate) use inventory::{send_armour_slot, send_offhand};
 pub(crate) use items::{PICKUP_REACH, item_descriptor, player_box};
@@ -970,6 +971,7 @@ impl GameServer {
                 crate::entity::mob::net::ambient::update_ambient_sound_names,
                 crate::entity::mob::life::transformation::tick_transformations,
                 crate::entity::mob::life::trail::tick_trails,
+                crate::entity::mob::life::grows_crop::grow_crops,
             )
                 .chain()
                 .in_set(EntityLogicSet)
@@ -1107,6 +1109,8 @@ impl GameServer {
             .insert_resource(types::ItemRegistryResource(items));
         ecs.world_mut()
             .insert_resource(crate::entity::mob::ai::PathBlockTable::new(&blocks));
+        ecs.world_mut()
+            .init_resource::<crate::entity::mob::ai::FlightBudget>();
         ecs.world_mut()
             .insert_resource(crate::entity::player_life::authority::MotionTable::new(
                 &blocks,

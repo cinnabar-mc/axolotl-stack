@@ -7,8 +7,8 @@
 //! teleports ([`teleport`]), genes ([`genetics`]), sensing nearby actors
 //! ([`entity_sensor`]), the pause between attacks ([`attack_cooldown`]), the
 //! piglin's guarded blocks ([`block_sensor`]) and hunt celebrations
-//! ([`celebrate`]), what the wild animals save ([`wild_records`]) and who owns
-//! a tamed mob ([`pets`]).
+//! ([`celebrate`]), what the wild animals save ([`wild_records`]), who owns
+//! a tamed mob ([`pets`]) and the bee's pollination ([`grows_crop`]).
 
 pub mod ageing;
 pub mod anger;
@@ -19,6 +19,7 @@ pub mod celebrate;
 pub mod despawn;
 pub mod entity_sensor;
 pub mod genetics;
+pub mod grows_crop;
 pub mod infested;
 pub mod looked_at;
 pub mod pets;
