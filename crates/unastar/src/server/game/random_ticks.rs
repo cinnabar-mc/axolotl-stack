@@ -205,7 +205,9 @@ impl Rules {
                                     age,
                                     next: older.state_like(entry, state),
                                 }),
-                            None => super::growth::kind(entry).map_or(Rule::None, Rule::Growth),
+                            None => super::growth::kind(entry)
+                                .filter(|kind| kind.has_random_ticks())
+                                .map_or(Rule::None, Rule::Growth),
                         },
                     }
                 };

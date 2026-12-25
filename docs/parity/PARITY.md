@@ -16,7 +16,7 @@ Each domain's first line is its headline: the rows its family table, gap list an
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | [Entities](#entities): actor rows (summon and replication) | 137 | 0 | 2 | 60 | 71 | 4 | 98.5% | 71 | 53.4% |
 | Entities: behaviour sub-rows (components, spawn rules) | 4082 | 0 | 19 | 3471 | 447 | 145 | 99.5% | 447 | 11.4% |
-| [Blocks](#blocks) | 1477 | 0 | 5 | 564 | 741 | 167 | 99.6% | 741 | 56.6% |
+| [Blocks](#blocks) | 1477 | 0 | 5 | 566 | 739 | 167 | 99.6% | 739 | 56.4% |
 | [Items](#items): behaviour sub-rows (food, durability, placement, ...) | 2347 | 0 | 0 | 453 | 1718 | 176 | 100.0% | 1943 | 89.5% |
 | Items: registered (exists in the registry, no behaviour) | 2076 | 0 | 0 | 419 | 1657 | 0 | 100.0% | 2069 | 99.7% |
 | [Commands](#commands) | 82 | 0 | 4 | 39 | 38 | 1 | 95.1% | 38 | 46.9% |
@@ -1109,7 +1109,7 @@ One row per vanilla block: it can exist in the world, be placed and broken with 
 | logs_stems | 51 | 0 | 0 | 49 | 2 | 0 | 100.0% | 2 | 3.9% |
 | ores | 19 | 0 | 0 | 4 | 15 | 0 | 100.0% | 15 | 78.9% |
 | panes_bars | 26 | 0 | 0 | 4 | 22 | 0 | 100.0% | 22 | 84.6% |
-| plants | 54 | 0 | 0 | 36 | 18 | 0 | 100.0% | 18 | 33.3% |
+| plants | 54 | 0 | 0 | 38 | 16 | 0 | 100.0% | 16 | 29.6% |
 | pressure_plates | 17 | 0 | 0 | 17 | 0 | 0 | 100.0% | 0 | 0.0% |
 | rails | 4 | 0 | 0 | 3 | 1 | 0 | 100.0% | 1 | 25.0% |
 | redstone | 39 | 0 | 2 | 20 | 17 | 0 | 94.9% | 17 | 43.6% |
@@ -1143,6 +1143,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - 15 in the middle of the face, one less for each fifteenth of the way to its edge, at least 1; 20 ticks for an arrow or trident, 8 for any other projectile; a second hit meanwhile changes nothing (Java Edition): `minecraft:target`
 - 20 minutes in three equal cracks, 10 on moss and pale moss, plus up to 15 seconds a crack (Minecraft Wiki and Java Edition; no time is published for Bedrock Edition): `minecraft:sniffer_egg`
 - 260 ticks of darkness within 40 blocks (Java Edition): `minecraft:sculk_shrieker`
+- 85 in 100 of its trees are tall: `minecraft:mangrove_propagule`
 - 90 ticks of shriek, warnings at least 200 ticks apart that fade by one in 12,000, shared within 16 blocks; no warning with a warden within 24 (Java Edition): `minecraft:sculk_shrieker`
 - LecternUpdate names a page from 0 and pages the book lacks are refused: `minecraft:lectern`
 - LevelEvent 2028 at the tip for each drop that falls by a random tick (the public protocol's number, sent when Java Edition sends its own); the drops seen in between are the client's: `minecraft:pointed_dripstone`
@@ -1214,12 +1215,12 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a mob walking into a wall behind it climbs it at 0.2 a tick, by the rule measured on the player: `minecraft:cave_vines`, `minecraft:twisting_vines`, `minecraft:vine`, `minecraft:weeping_vines`
 - a mob, an item or a projectile goes again when 300 ticks have passed and it has been outside (BDS saves the 300 and sends nothing back by itself; how the two work together is not measured): `minecraft:portal`
 - a nest the world generator left has three bees: `minecraft:bee_nest`
+- a new block has berries with chance 0.11: `minecraft:cave_vines`
 - a new block saves 5 x 5 x 5 blocks from the block below it: `minecraft:structure_block`
 - a new block saves no Version, and a delay that is running is lost when the chunk unloads: `minecraft:chain_command_block`, `minecraft:command_block`, `minecraft:repeating_command_block`
 - a new chain block is always active; all chains of a tick share maxCommandChainLength steps, and a block is reached once a tick: `minecraft:chain_command_block`
 - a new portal takes the nearest free place by the rule that gives BDS's in 46 of 81 cases; what decides the others is not known: `minecraft:portal`
 - a place that is not air is drawn again, 1000 times at most (Java Edition): `minecraft:dragon_egg`
-- a planted one grows on one random tick in 7, in one step and in any light; 85 in 100 are tall: `minecraft:mangrove_propagule`
 - a player cannot hang one under leaves (Java Edition): `minecraft:mangrove_propagule`
 - a player places it on clay or moss, and in water on any dirt (Java Edition): `minecraft:small_dripleaf_block`
 - a player that joins inside a portal has to step out of it before it works: `minecraft:portal`
@@ -1285,23 +1286,24 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - arrows, minecarts, boats and other actors press it with the box of their body (Minecraft Wiki; BDS is measured with mobs, armor stands and items): `minecraft:acacia_pressure_plate`, `minecraft:bamboo_pressure_plate`, `minecraft:birch_pressure_plate`, `minecraft:cherry_pressure_plate`, `minecraft:crimson_pressure_plate`, `minecraft:dark_oak_pressure_plate`, `minecraft:heavy_weighted_pressure_plate`, `minecraft:jungle_pressure_plate`, `minecraft:light_weighted_pressure_plate`, `minecraft:mangrove_pressure_plate`, `minecraft:pale_oak_pressure_plate`, `minecraft:poplar_pressure_plate` and 3 more
 - becomes bamboo on one random tick in 3 at a light of 9 above it, counting the sky as the time of day darkens it (measured for wheat only), or with bone meal: `minecraft:bamboo_sapling`
 - blazes and silverfish come from it in any light, monsters with a natural spawn rule where that spawn's own check passes: `minecraft:mob_spawner`
-- bone meal fills it to four and grows others over the coral within 2 blocks, each spot with chance 1 in 6: `minecraft:sea_pickle`
+- bone meal gives one of itself, as the public reference says of tall flowers: `minecraft:lilac`, `minecraft:peony`
 - bone meal gives the clicked block berries: `minecraft:cave_vines`, `minecraft:cave_vines_body_with_berries`, `minecraft:cave_vines_head_with_berries`
 - bone meal grows a huge one with chance 0.4 and is used up either way, in the shape of Java Edition 1.21.11: `minecraft:brown_mushroom`, `minecraft:red_mushroom`
 - bone meal grows a huge one with chance 0.4 on the nylium of its forest and is used up either way: `minecraft:crimson_fungus`, `minecraft:warped_fungus`
-- bone meal grows it 2 to 5 stages: `minecraft:beetroot`, `minecraft:carrots`, `minecraft:melon_stem`, `minecraft:potatoes`, `minecraft:pumpkin_stem`, `minecraft:wheat`
 - bone meal grows it a step with chance 0.45 and is used up either way: `minecraft:acacia_sapling`, `minecraft:birch_sapling`, `minecraft:cherry_sapling`, `minecraft:dark_oak_sapling`, `minecraft:jungle_sapling`, `minecraft:oak_sapling`, `minecraft:pale_oak_sapling`, `minecraft:spruce_sapling`
-- bone meal grows it by one or two blocks: `minecraft:bamboo`
+- bone meal grows it by one block, as on BDS where it is one block tall: `minecraft:bamboo`
 - bone meal grows it to three blocks at once: `minecraft:reeds`
-- bone meal grows it with chance 0.45 and is used up either way: `minecraft:mangrove_propagule`
+- bone meal grows several blocks, each less likely by 0.826: `minecraft:twisting_vines`, `minecraft:weeping_vines`
 - bone meal grows the tree with chance 0.45 and is used up either way: `minecraft:azalea`, `minecraft:flowering_azalea`
+- bone meal is used up and the flower stays, as on BDS; that it gives one of itself is the public reference: `minecraft:rose_bush`, `minecraft:sunflower`
 - bone meal makes it one block longer (Java Edition): `minecraft:pale_hanging_moss`
 - bone meal makes it one block taller, into air or a water source: `minecraft:big_dripleaf`
 - bone meal makes short seagrass tall where a water source is above it: `minecraft:seagrass`
 - bone meal on mangrove leaves hangs one under them (Java Edition): `minecraft:mangrove_propagule`
-- bone meal plants short grass, one in eight a dandelion or poppy, along 128 walks of up to 7 steps: `minecraft:grass_block`
+- bone meal plants the flowers of the plains in every biome: `minecraft:grass_block`
 - bone meal spreads it to one more face, in its block, beside it or around the corner, each spot as likely (Java Edition): `minecraft:glow_lichen`
 - bone meal turns it into a big dripleaf of 2 to 5 blocks, less where there is no room: `minecraft:small_dripleaf_block`
+- bone meal turns it into a nylium beside it, as on BDS; that a corner counts, and either where both are, is Java Edition: `minecraft:netherrack`
 - both halves give as much power as players look in, up to 15, strong power to the block below (public references): `minecraft:trapped_chest`
 - breaking a hook lets go of the string and of the hook at the other end at once: `minecraft:tripwire_hook`
 - broken ice leaves its water where a block that stops movement or a liquid is under it, and not for silk touch or a creative player (Java Edition; BDS: over stone, by /setblock destroy and by a survival pickaxe): `minecraft:ice`
@@ -1327,19 +1329,16 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - fire beside it does not burn it away (Minecraft Wiki), though BDS gives it burn odds: `minecraft:campfire`, `minecraft:soul_campfire`
 - fire leaves a campfire alone (Minecraft Wiki), though BDS gives it burn odds: `minecraft:fire`
 - fire spreads half as often in a humid biome (Minecraft Wiki): one the packs call so (`minecraft:humidity`) or with a downfall over 0.85 (Java Edition): `minecraft:fire`
+- four together grow by bone meal as often as one: BDS made the giant tree in 25 of 468 clicks, why so rarely is not known: `minecraft:jungle_sapling`, `minecraft:spruce_sapling`
 - frames that do not all face the middle open nothing; BDS was asked with all twelve turned outwards only: `minecraft:end_portal_frame`
 - gas gets through one to four sources with air above, and gives 4 seconds of nausea to players and mobs in water within 3 blocks of the one straight above: `minecraft:potent_sulfur`
 - glowstone from a dispenser charges it: `minecraft:respawn_anchor`
 - goes dark at its first random tick (Java Edition): `minecraft:lit_deepslate_redstone_ore`, `minecraft:lit_redstone_ore`
 - grown, it puts a fruit on a random side with the same chance, on any dirt-like block or farmland with room above: `minecraft:melon_stem`, `minecraft:pumpkin_stem`
-- grows on one random tick in 10, in any light: `minecraft:nether_wart`
 - grows on one random tick in 3 at a light of 9 above it, counting the sky as the time of day darkens it (measured for wheat only), to between 12 and 16 blocks: `minecraft:bamboo`
-- grows on one random tick in 5 at a light of 9, counting the sky as the time of day darkens it (measured for wheat only); bone meal grows it a stage: `minecraft:sweet_berry_bush`
-- grows on one random tick in 5; bone meal grows it a stage: `minecraft:cocoa`
 - grows on one random tick in 7, in two steps, at a light of 9, read at the sapling itself, counting the sky as the time of day darkens it (measured for wheat only): `minecraft:acacia_sapling`, `minecraft:birch_sapling`, `minecraft:cherry_sapling`, `minecraft:dark_oak_sapling`, `minecraft:jungle_sapling`, `minecraft:oak_sapling`, `minecraft:pale_oak_sapling`, `minecraft:spruce_sapling`
-- grows with chance 0.1 a random tick up to age 25; a new block has berries with chance 0.11: `minecraft:cave_vines`, `minecraft:cave_vines_body_with_berries`, `minecraft:cave_vines_head_with_berries`
-- grows with chance 0.1 a random tick up to age 25; bone meal grows several blocks, each less likely by 0.826: `minecraft:twisting_vines`, `minecraft:weeping_vines`
-- grows with chance 0.14 a random tick up to age 25, also into flowing or falling water, which it makes a source; bone meal grows it a block: `minecraft:kelp`
+- grows up to age 25, also into flowing or falling water, which it makes a source: `minecraft:kelp`
+- grows with chance 0.1 a random tick up to age 25; a new block has berries with chance 0.11: `minecraft:cave_vines_body_with_berries`, `minecraft:cave_vines_head_with_berries`
 - grows with the chance measured for wheat, at a light of 9, counting the sky as the time of day darkens it (measured for wheat only): `minecraft:melon_stem`, `minecraft:pumpkin_stem`
 - grows with the chance measured for wheat, at a light of 9, counting the sky as the time of day darkens it (measured for wheat only); bone meal grows it a stage: `minecraft:pitcher_crop`, `minecraft:torchflower_crop`
 - half of the giant trees have the short crown: `minecraft:spruce_sapling`
@@ -1415,6 +1414,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - of the blocks of a chunk that are due in one tick the one due earlier runs first, then the one of the lower position: `minecraft:repeating_command_block`
 - of the pages a player asks for in one tick only the last is turned: `minecraft:lectern`
 - on a side face it stands on the floor whatever the pitch, if there is one (one BDS pilot), and hangs from a block clicked from below: `minecraft:pointed_dripstone`, `minecraft:sulfur_spike`
+- on open grass one random tick in 26, in any light, and one bone meal in five grow it, as on BDS; ours draws that before it looks for room, so it grows more rarely where there is little: `minecraft:mangrove_propagule`
 - one a player places climbs each wall two blocks high beside it with even chance (Java Edition): `minecraft:pale_moss_carpet`
 - one a world holds runs and burns out like lava: `minecraft:flowing_lava`
 - one in twenty grown within two blocks of a flower has a bee nest with two or three bees under its leaves, open to the south (Java Edition): `minecraft:birch_sapling`, `minecraft:cherry_sapling`, `minecraft:oak_sapling`
@@ -1511,6 +1511,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - the tree's shape is Java Edition 1.21.11's (decision 0087): `minecraft:azalea`, `minecraft:flowering_azalea`, `minecraft:acacia_sapling`, `minecraft:birch_sapling`, `minecraft:cherry_sapling`, `minecraft:dark_oak_sapling`, `minecraft:jungle_sapling`, `minecraft:mangrove_propagule`, `minecraft:oak_sapling`, `minecraft:pale_oak_sapling`, `minecraft:spruce_sapling`
 - the trip is decided when the wait is over: a player that walks out while the other side loads still goes: `minecraft:portal`
 - the wait goes on while the chunk is not loaded, and a crack that came meanwhile shows when it is back; whether BDS stops the wait, goes on with it or starts it again, over an unload and over a restart, is not measured: `minecraft:sniffer_egg`
+- the walks bone meal plants along are fitted to what 237 clicks on a flat plain gave: `minecraft:grass_block`
 - the warden comes at the fourth, within 5 blocks across and 6 up or down, in 20 tries (Java Edition): `minecraft:sculk_shrieker`
 - the way back leads to the highest block within 5 of the first gateway: `minecraft:end_gateway`
 - the whole block takes a player who reaches into it: `minecraft:end_portal`
@@ -2377,6 +2378,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - breeding gives the amount of the vanilla definition, a trade 3 to 6 (crafting.trading) and a catch 1 to 6, where BDS's appears: `player.experience`
 - brushes and what grows are not heard: no public list has them: `mobs.game_events`
 - chat-restriction: who may not chat is told permissions.chatmute, and the commands that show others a text are refused with it: `platform.server_config`
+- chorus and mushrooms grow at the rates of public references, listed in their rows: `world.random_ticks`
 - chunks of 128 KiB, one every 200 ms per client: `platform.resource_packs`
 - clear skies last 12000 to 180000 ticks, rain 12000 to 24000 and thunder 3600 to 15600 (Java Edition; the two countdowns of a new BDS world fit): `world.weather`
 - combining adds 5 % durability, as in the captured crafting-grid repair: `crafting.grindstone`
@@ -2460,8 +2462,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - repairing in the grid drops enchantments, names and other data, and takes undamaged items too (Minecraft Wiki): `crafting.crafting_grid`
 - riders are saved as LinksTag (entityID, LinkID), as published descriptions of the format say: `mobs.riding`
 - riders of a mount do not push and are not pushed: `mobs.riding`
-- saplings, stems, cocoa, berries, bamboo, kelp, vines, chorus, mushrooms and amethyst grow at the rates of public references, listed in their rows: `world.random_ticks`
-- saplings, stems, sweet berries, bamboo, torchflowers and pitcher crops need the light measured for wheat: `world.random_ticks`
+- saplings, stems, bamboo, torchflowers and pitcher crops need the light measured for wheat; that they grow at noon and not at midnight is measured: `world.random_ticks`
 - set_damage leaves the given part of the durability, rounded in favour of the item: `crafting.loot_tables`
 - several knots on one block (/summon) all work and all go with the fence; a click on the fence ties to the oldest: `mobs.leads`
 - shades: 255, 220 or 180 of 255 by the slope to the north, water by its depth, every other pixel offset (minecraft.wiki, Java rules): `player.maps`

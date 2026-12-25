@@ -32,6 +32,7 @@ use crate::registry::block::{BlockEntry, BlockId, StateValue};
 
 mod columns;
 mod crops;
+mod flowers;
 pub(crate) mod harvest;
 mod placed;
 mod poplar;
@@ -80,6 +81,39 @@ pub(super) enum Kind {
     ShortGrass,
     GlowLichen,
     Petals,
+    DryGrass,
+    Bush,
+    Flower,
+    /// Two blocks high: it gives its item and stays.
+    TallFlower,
+    Netherrack,
+}
+
+impl Kind {
+    /// Whether its random ticks are here; the others only take bone meal.
+    pub(super) fn has_random_ticks(self) -> bool {
+        !matches!(
+            self,
+            Self::Azalea
+                | Self::Fungus
+                | Self::Moss
+                | Self::SugarCane
+                | Self::SeaPickle
+                | Self::BigDripleaf
+                | Self::SmallDripleaf
+                | Self::HangingMoss
+                | Self::Seagrass
+                | Self::MangroveLeaves
+                | Self::ShortGrass
+                | Self::GlowLichen
+                | Self::Petals
+                | Self::DryGrass
+                | Self::Bush
+                | Self::Flower
+                | Self::TallFlower
+                | Self::Netherrack
+        )
+    }
 }
 
 /// The kind of `entry`, if it grows by this module.
@@ -130,6 +164,13 @@ pub(super) fn kind(entry: &BlockEntry) -> Option<Kind> {
         BlockId::SHORT_GRASS | BlockId::FERN => Kind::ShortGrass,
         BlockId::GLOW_LICHEN => Kind::GlowLichen,
         BlockId::PINK_PETALS | BlockId::WILDFLOWERS => Kind::Petals,
+        BlockId::SHORT_DRY_GRASS => Kind::DryGrass,
+        BlockId::BUSH | BlockId::FIREFLY_BUSH => Kind::Bush,
+        BlockId::DANDELION | BlockId::CLOSED_EYEBLOSSOM => Kind::Flower,
+        BlockId::ROSE_BUSH | BlockId::SUNFLOWER | BlockId::LILAC | BlockId::PEONY => {
+            Kind::TallFlower
+        }
+        BlockId::NETHERRACK => Kind::Netherrack,
         _ => return None,
     })
 }
@@ -172,7 +213,12 @@ pub(super) fn tick<T: LitTarget>(
         | Kind::MangroveLeaves
         | Kind::ShortGrass
         | Kind::GlowLichen
-        | Kind::Petals => {}
+        | Kind::Petals
+        | Kind::DryGrass
+        | Kind::Bush
+        | Kind::Flower
+        | Kind::TallFlower
+        | Kind::Netherrack => {}
     }
 }
 
@@ -189,7 +235,11 @@ pub(super) fn bone_meal(world: &mut World, pos: IVec3, state: u32) -> Option<boo
     let used = crate::server::game::blocks::together::together(world, |world| {
         feed(&mut Live(world), pos, state, kind, &mut rng)
     })?;
-    if used {
+    if used && kind == Kind::TallFlower {
+        drop_flower(world, pos, state);
+    }
+    // Short grass grows also where it does not use the bone meal up.
+    if used || world.block_at(pos) != Some(state) {
         // Inside a tool's use nothing has been told yet.
         crate::server::game::blocks::together::tell(world);
         crate::entity::mob::net::sound::level_event(
@@ -207,6 +257,21 @@ pub(super) fn bone_meal(world: &mut World, pos: IVec3, state: u32) -> Option<boo
         );
     }
     Some(used)
+}
+
+/// The item of the tall flower `state` at `pos`, which stays (the public reference;
+/// recorded was that the bone meal is used and the flower stands).
+fn drop_flower(world: &mut World, pos: IVec3, state: u32) {
+    let drops = world
+        .get_resource::<crate::world::rules::GameRules>()
+        .is_none_or(|rules| rules.do_tile_drops);
+    let name = world
+        .registry()
+        .get_by_runtime_id(state)
+        .map(|entry| entry.string_id.clone());
+    if drops && let Some(flower) = name.and_then(|name| super::world_stack(world, &name, 1)) {
+        super::block_drops::pop_resource(world, pos, flower);
+    }
 }
 
 /// A mob with pollen passes over the block at `pos`: a crop, stem, berry bush
@@ -292,9 +357,15 @@ fn feed<T: LitTarget>(
         Kind::HangingMoss => shade::feed_hanging_moss(world, pos),
         Kind::Seagrass => shade::feed_seagrass(world, pos, state),
         Kind::MangroveLeaves => shade::feed_mangrove_leaves(world, pos),
-        Kind::ShortGrass => shade::feed_short_grass(world, pos),
+        Kind::ShortGrass => shade::feed_short_grass(world, pos, rng),
         Kind::GlowLichen => shade::feed_glow_lichen(world, pos, state, rng),
         Kind::Petals => shade::feed_petals(world, pos, state),
+        Kind::DryGrass => flowers::feed_dry_grass(world, pos),
+        Kind::Bush => flowers::feed_bush(world, pos, rng),
+        Kind::Flower => flowers::feed_flower(world, pos, rng),
+        // Its item comes in [`bone_meal`].
+        Kind::TallFlower => true,
+        Kind::Netherrack => flowers::feed_netherrack(world, pos, rng),
         Kind::NetherWart
         | Kind::Cactus
         | Kind::Vine

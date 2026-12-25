@@ -118,4 +118,53 @@ mod tests {
             assert_eq!(cells(7, 6), 17);
         }
     }
+
+    /// Each of the 96 poplars of `plants/poplars.json` has the leaves of a crown, but for
+    /// some at its outside, its arms and its stubs.
+    #[test]
+    fn the_recorded_poplars_have_these_crowns() {
+        let trees: serde_json::Value = serde_json::from_str(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../unastar-data/data/measured/plants/poplars.json"
+        )))
+        .unwrap();
+        let int = |value: &serde_json::Value| value.as_i64().unwrap() as i32;
+        let trees = trees.as_array().unwrap();
+        assert_eq!(trees.len(), 96);
+        for tree in trees {
+            let trunk = int(&tree["trunk"]);
+            assert!((7..=10).contains(&trunk));
+            let layers = tree["layers"].as_object().unwrap();
+            let heights = layers.keys().map(|y| y.parse::<i32>().unwrap());
+            let top = heights.max().unwrap();
+            let crown = Crown {
+                height: top - trunk + Crown::BELOW,
+                widest: int(&tree["reach"]),
+                lean: 1,
+            };
+            assert!((5..=6).contains(&crown.height), "{tree}");
+            assert_eq!(layers.len() as i32, crown.height + 1);
+            let logs: Vec<[i32; 3]> = tree["branches"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|at| [0, 1, 2].map(|axis| int(&at[axis])))
+                .collect();
+            let arms = logs.iter().filter(|at| at[1] == top - Crown::ARMS_DEPTH);
+            assert_eq!(arms.count() as i32, 4 * crown.arms(), "{tree}");
+            for depth in 0..=crown.height {
+                let y = top - depth;
+                let wood = logs.iter().filter(|at| at[1] == y).count() + usize::from(y < trunk);
+                let most = crown.layer(depth).count() - wood;
+                let edge = crown
+                    .layer(depth)
+                    .filter(|&(dx, dz)| crown.is_outside(dx, depth, dz));
+                let leaves = int(&layers[&y.to_string()]) as usize;
+                assert!(
+                    (most - edge.count()..=most).contains(&leaves),
+                    "{leaves} of {most} at {y}: {tree}"
+                );
+            }
+        }
+    }
 }

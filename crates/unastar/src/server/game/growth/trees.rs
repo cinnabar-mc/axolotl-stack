@@ -26,8 +26,11 @@ use crate::world::java_states::{as_bedrock, as_java};
 
 /// A sapling grows on one random tick in this many.
 const SAPLING_ONE_IN: u32 = 7;
-/// Chance that bone meal grows a sapling, propagule or azalea.
+/// Chance that bone meal grows a sapling or azalea.
 const BONE_MEAL_TREE_CHANCE: f64 = 0.45;
+/// Chances that a random tick and bone meal grow a propagule on open grass into its tree
+/// (BDS 1.26.51, `plants/growth.json` and `bone_meal.json`: 36 of 940, 48 of 235).
+const PROPAGULE_CHANCES: [f64; 2] = [0.038, 0.204];
 /// Chance that bone meal grows a huge mushroom or fungus.
 const BONE_MEAL_FUNGUS_CHANCE: f64 = 0.4;
 /// Stage of a hanging propagule that is ready to be picked.
@@ -101,7 +104,6 @@ enum Feature {
     CrimsonVegetation,
     WarpedVegetation,
     NetherSprouts,
-    TwistingVines,
     Moss,
     PaleMoss,
 }
@@ -134,7 +136,6 @@ impl Feature {
             }
             Self::WarpedVegetation => features::cf_warped_forest_vegetation_bonemeal(plot, rng, at),
             Self::NetherSprouts => features::cf_nether_sprouts_bonemeal(plot, rng, at),
-            Self::TwistingVines => features::cf_twisting_vines_bonemeal(plot, rng, at),
             Self::Moss => features::cf_moss_patch_bonemeal(plot, rng, at),
             Self::PaleMoss => features::cf_pale_moss_patch_bonemeal(plot, rng, at),
         }
@@ -536,8 +537,7 @@ fn grow_mangrove<T: LitTarget>(world: &mut T, pos: IVec3, rng: &mut impl Rng) {
     grow(world, tree, pos, &[pos], rng);
 }
 
-/// A hanging propagule ripens with every random tick; a planted one grows
-/// like a sapling, in any light.
+/// A hanging propagule ripens with every random tick; a planted one grows in any light.
 pub(super) fn tick_propagule<T: LitTarget>(
     world: &mut T,
     pos: IVec3,
@@ -546,7 +546,7 @@ pub(super) fn tick_propagule<T: LitTarget>(
 ) {
     if byte(world, state, "hanging") == Some(true) {
         advance(world, pos, state, "propagule_stage", LAST_PROPAGULE_STAGE);
-    } else if one_in(rng, SAPLING_ONE_IN) && world.try_tree() {
+    } else if roll(rng, PROPAGULE_CHANCES[0]) && world.try_tree() {
         grow_mangrove(world, pos, rng);
     }
 }
@@ -560,7 +560,7 @@ pub(super) fn feed_propagule<T: LitTarget>(
     if byte(world, state, "hanging") == Some(true) {
         return advance(world, pos, state, "propagule_stage", LAST_PROPAGULE_STAGE);
     }
-    if roll(rng, BONE_MEAL_TREE_CHANCE) {
+    if roll(rng, PROPAGULE_CHANCES[1]) {
         grow_mangrove(world, pos, rng);
     }
     true
@@ -611,9 +611,6 @@ pub(super) fn feed_nylium<T: LitTarget>(world: &mut T, pos: IVec3, rng: &mut imp
     } else {
         grow(world, Feature::WarpedVegetation, above, &[], rng);
         grow(world, Feature::NetherSprouts, above, &[], rng);
-        if one_in(rng, 8) {
-            grow(world, Feature::TwistingVines, above, &[], rng);
-        }
     }
     true
 }

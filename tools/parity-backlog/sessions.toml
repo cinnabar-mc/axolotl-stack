@@ -141,7 +141,7 @@ title = "A garden: growth, bone meal and what holds a plant"
 work = 2
 ask = [
   "random tick", "bone meal", "level of 9", "light of 9", "puts a fruit", "rule measured for grass", "tree's shape", "needs the room", "one oak in ten", "short crown", "fungus' shape",
-  "light measured for wheat", "rates of public references", "^blocks:.*(dripleaf|sweet_berry|vines?|chorus_flower|sniffer_egg|dried_ghast) \\|",
+  "light measured for wheat", "rates of public references", "^blocks:.*(dripleaf|sweet_berry|kelp|vines?|chorus_flower|sniffer_egg|dried_ghast) \\|",
   "^blocks:.*(frog_spawn|turtle_egg|farmland|lightless|amethyst) \\|", "redstone_ore",
 ]
 
