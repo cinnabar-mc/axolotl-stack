@@ -48,6 +48,7 @@ use jolyne::valentine::types::{
 };
 use jolyne::valentine::{CorrectPlayerMovePredictionPacket, PlayerAuthInputPacket};
 use std::ops::{Deref, DerefMut};
+use std::sync::Arc;
 use unastar_rules::movement::impulse::Impulse;
 use unastar_rules::movement::server::{self, Flags, Input, Motion};
 use unastar_rules::movement::{Aabb, Block, Body, Controls, Enchantments, NETWORK_OFFSET, Terrain};
@@ -101,9 +102,9 @@ impl LayeredBlocks for LoadedBlocks<'_, '_, '_> {
 
 /// What a block is to the simulation, per runtime id, and whether the
 /// simulation reproduces it.
-#[derive(Resource)]
+#[derive(Resource, Clone)]
 pub struct MotionTable {
-    blocks: Vec<(Block, bool)>,
+    blocks: Arc<[(Block, bool)]>,
 }
 
 impl MotionTable {
@@ -120,7 +121,9 @@ impl MotionTable {
                 blocks[index] = (block, block.confirmed());
             }
         }
-        Self { blocks }
+        Self {
+            blocks: blocks.into(),
+        }
     }
 
     /// Whether the simulation reproduces the block `runtime_id`.

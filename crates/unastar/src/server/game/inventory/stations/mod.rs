@@ -21,6 +21,8 @@
 //! file names the values no capture settles (decision 0074). The replays in
 //! `tests/replay.rs` run the captures in `testdata/` through the engine.
 
+use std::sync::Arc;
+
 use bevy_ecs::prelude::Resource;
 
 use crate::registry::ItemRegistry;
@@ -41,10 +43,10 @@ mod tests;
 pub(in crate::server::game) use window::{close_lost_stations, open};
 
 /// Station data compiled against the frozen item registry.
-#[derive(Resource, Debug)]
+#[derive(Resource, Debug, Clone)]
 pub struct StationRules {
-    pub repairs: repair::Repairs,
-    pub trims: smithing::Trims,
+    pub repairs: Arc<repair::Repairs>,
+    pub trims: Arc<smithing::Trims>,
     pub maps: MapItems,
 }
 
@@ -62,8 +64,11 @@ pub enum RuleError {
 impl StationRules {
     pub fn compile(items: &ItemRegistry) -> Result<Self, RuleError> {
         Ok(Self {
-            repairs: repair::Repairs::compile(items)?,
-            trims: smithing::Trims::compile(&super::super::join_data::trim_data(), items)?,
+            repairs: Arc::new(repair::Repairs::compile(items)?),
+            trims: Arc::new(smithing::Trims::compile(
+                &super::super::join_data::trim_data(),
+                items,
+            )?),
             maps: MapItems::resolve(items).map_err(RuleError::MapItem)?,
         })
     }

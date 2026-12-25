@@ -1002,7 +1002,7 @@ mod tests {
     fn catalog(packet: CraftingDataPacket, origins: Vec<RecipeOrigin>) -> CraftingCatalog {
         CraftingCatalog {
             packet: Arc::new(packet),
-            origins,
+            origins: origins.into(),
         }
     }
 
