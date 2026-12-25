@@ -11,10 +11,10 @@ const Y = shared.high;
 const spawned = [];
 world.afterEvents.entitySpawn.subscribe(({ entity, cause }) => spawned.push([entity, cause]));
 const LONG = shared.ticks;
-const LOAD = 200;
-const fill = (c, x, z, y, block) => {
-  for (let at = -HALF; at < HALF; at += 28) c.run(`fill ${x + at} ${y} ${z - HALF} ${x + at + 27} ${y} ${z + HALF} ${block}`, false);
-};
+const LOAD = 340;
+// The `n`th of a floor's 56 strips: a client leaves when a whole floor comes in one tick.
+const STRIPS = 56;
+const strip = (c, x, z, y, block, n) => c.run(`fill ${x - HALF} ${y} ${z - HALF + 2 * n} ${x + HALF} ${y} ${z - HALF + 2 * n + 1} ${block}`, false);
 export const scenarios = {
   biomes: {
     origin: [0, 0, 0],
@@ -30,9 +30,9 @@ export const scenarios = {
         c.run(`tp ${P} ${x + 0.5} ${Y + 1} ${z + 0.5}`, false);
         c.run('time set midnight', false);
       }
-      if (k === 120) fill(c, x, z, Y - 12, 'glass');
-      if (k === 130) fill(c, x, z, Y, block);
-      if (k === 135) c.run(`tp ${P} ${x + 0.5} ${Y + 1} ${z + 0.5}`, false);
+      if (k >= 140 && k < 140 + STRIPS) strip(c, x, z, Y - 1, 'glass', k - 140);
+      if (k >= 200 && k < 200 + STRIPS) strip(c, x, z, Y, block, k - 200);
+      if (k === 260) c.run(`tp ${P} ${x + 0.5} ${Y + 1} ${z + 0.5}`, false);
       if (k < LOAD) return void (spawned.length = 0);
       if (k === LOAD) c.dimension.getEntities({ excludeTypes: ['minecraft:player'] }).forEach((e) => e.remove());
       if (k === LOAD + LONG) c.run('time set noon', false);
@@ -40,6 +40,11 @@ export const scenarios = {
       for (const [entity, cause] of spawned.splice(0)) {
         if (!entity.isValid || ['minecraft:item', 'minecraft:xp_orb'].includes(entity.typeId)) continue;
         const { x: ex, y, z: ez } = entity.location;
+        // What comes on the land and in the caves below is only taken away.
+        if (y < Y) {
+          entity.remove();
+          continue;
+        }
         let here = biome;
         try {
           here = c.dimension.getBiome(entity.location).id.slice(10);

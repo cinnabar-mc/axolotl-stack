@@ -7536,6 +7536,37 @@
     }
    ]
   },
+  "mob_despawns": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "mobs/despawns.json",
+     "rows": 144,
+     "sha256": "a0b143fa01d7e545714248f4d8326fbc2b562f2569a65771fecb69f5eaf12dfe"
+    }
+   ],
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at 416a9b4475ede3b70b3fea8672f9e8d7acc504b8",
+   "method": "every kind with `minecraft:despawn` (those that leave a pen far off only), spawned by a script in glass pens around a still creative player: by ring of distance in blocks, the tick each was gone, null for one still there after 2,600",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "gone_4-20261225T182152Z",
+     "items": 144
+    },
+    {
+     "dir": "gone_4-20261225T182550Z",
+     "items": 144
+    },
+    {
+     "dir": "gone_12-20261225T182956Z",
+     "items": 144
+    },
+    {
+     "dir": "gone_12-20261225T183227Z",
+     "items": 144
+    }
+   ]
+  },
   "mob_draws": {
    "bds_version": "1.26.51",
    "files": [

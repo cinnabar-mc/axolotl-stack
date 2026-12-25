@@ -392,6 +392,9 @@ def despawns() -> None:
                 if kind == 'places not loaded':
                     continue
                 ring, _, gone, *how = value
+                # These teleport, fly or hop out of their pens: where they were is not known. An endermite dies of its age.
+                if kind in ('enderman', 'vex', 'ghast', 'happy_ghast', 'blaze', 'magma_cube', 'slime', 'endermite') and ring in ('20 to 30.5', '37 to 43.3', '56 to 100'):
+                    continue
                 # One that died or turned into another was not taken away.
                 if not how:
                     table.setdefault(kind, {}).setdefault(ring, []).append(gone)
@@ -405,7 +408,7 @@ def despawns() -> None:
             print('  ', ring, len(every), 'gone', sum(tick is not None for tick in every), 'first', min((tick for tick in every if tick is not None), default=None))
     text = '{\n' + ',\n'.join(tables) + '\n}\n'
     commit('mob_despawns', 'mobs/despawns.json', text, text.count('\n') - 5, sources,
-           'every kind with `minecraft:despawn`, spawned by a script in glass pens around a still creative player: by ring of distance in blocks, the tick each was gone, null for one still there after 2,600')
+           'every kind with `minecraft:despawn` (those that leave a pen far off only), spawned by a script in glass pens around a still creative player: by ring of distance in blocks, the tick each was gone, null for one still there after 2,600')
 
 
 if __name__ == '__main__':
