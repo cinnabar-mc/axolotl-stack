@@ -16,9 +16,11 @@
 //! **What a stored command may do.** It runs from a source of its own at the
 //! level `gamedirectors` ([`runner::run_stored`]).
 //!
-//! No BDS capture has these blocks but for when in a tick a repeating one runs.
-//! The packets are the published protocol's, the actors' fields those of public
-//! descriptions of saved worlds; what is ours is listed in the blocks' parity rows.
+//! When in a tick command blocks run, their delays and the way of a chain are measured
+//! on BDS 1.26.51 (`unastar-data/data/measured/technical/order_commands_*.json`). No
+//! capture has their packets or structure blocks: the packets are the published
+//! protocol's, the actors' fields those of public descriptions of saved worlds; what is
+//! ours is listed in the blocks' parity rows.
 
 mod command_block;
 pub(crate) mod minecart;

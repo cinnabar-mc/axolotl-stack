@@ -388,7 +388,7 @@ ask = [
 id = "X1"
 title = "Redstone, and the order of a tick"
 work = 2
-ask = ["^systems:world\\.chunk_ticking \\| (with players and ticking areas at once|the moves of pistons that end|what the circuit decided|a view cuts its corners)", "^systems:world\\.redstone \\|"]
+ask = ["^systems:world\\.chunk_ticking \\| (with players and ticking areas at once|the moves of pistons that end|what the circuit decided|a view cuts its corners)", "^systems:world\\.redstone \\|", "^blocks:minecraft:\\w*command_block \\| blocks of a chunk that are due"]
 
 [[session]]
 id = "X2"

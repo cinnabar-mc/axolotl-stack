@@ -31,9 +31,12 @@
 //! the place a command runs from (the block's centre) is ours.
 //!
 //! Blocks of a chunk that are due in one tick run in the order in which they were asked
-//! for, which for repeating blocks is the one they were set in: so do two to four on BDS
-//! (`order_commands_few.json`). From five on BDS has another order in every tick, by a
-//! step that is measured and a rule that is not known; that is not copied.
+//! for, which for repeating blocks is the one they were set in. So do up to four
+//! repeating blocks without a delay that are alone in a chunk on BDS
+//! (`order_commands_few.json`); more of them BDS reorders in every tick, by a step that
+//! is measured. Of two impulse blocks due together, in a chunk with over 56 command
+//! blocks, now one and now the other comes first there (`order_commands_power.json`,
+//! `order_commands_shifted.json`). The rule is not known, and none of that is copied.
 
 use std::collections::{BTreeMap, HashMap};
 

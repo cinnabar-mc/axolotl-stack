@@ -357,11 +357,12 @@ fn water_a_command_took_away_is_not_told_after_it() {
     assert!(told > 0, "the water came and was taken away");
 }
 
-/// The rows of a recording's only case.
+/// The rows of a recording's only case that both runs have, and those the first run alone
+/// has. The second run's are not read: it differs in the places in the turn, which are
+/// not compared.
 fn recorded(file: &str, case: &str) -> Vec<Value> {
     let case = &cases(file)[case];
     let only = case["only"].as_array().into_iter().flatten();
-    // What differs from run to run is the place in the turn: the first run's will do.
     let first = only.take(1).flat_map(|run| run.as_array().unwrap());
     let rows = case["rows"].as_array().unwrap().iter().chain(first);
     rows.cloned().collect()
@@ -568,9 +569,11 @@ fn a_chain_crosses_a_chunk_border_at_once_as_on_bds() {
     assert_eq!(fourths.len(), 11 + usize::from(fourths[0] == 0));
 }
 
-/// Repeating blocks alone in a chunk run in the order they were set in, wherever they
-/// stand: up to four do so on BDS. More of them do here too; BDS reorders those in every
-/// tick, by a rule that is not known.
+/// Repeating blocks without a delay, alone in a chunk, run in the order they were set in,
+/// wherever they stand: up to four do so on BDS. More of them do here too; BDS reorders
+/// those in every tick, by a rule that is not known. No test reads
+/// `order_commands_eight.json`, eight blocks of each kind in one chunk over a restart: its
+/// orders are not copied.
 #[test]
 fn a_few_repeating_blocks_run_in_the_order_they_were_set_as_on_bds() {
     let path = format!(
