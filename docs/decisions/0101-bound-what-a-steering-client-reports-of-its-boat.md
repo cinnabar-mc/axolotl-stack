@@ -38,14 +38,18 @@ A report is taken when all of this holds, and is otherwise answered with `Correc
 type vehicle, carrying the position the server's own step gave the boat:
 
 - **Speed:** it went no farther than the last accepted speed, less what the surface takes, plus what the
-  paddles give, plus 0.05 blocks. The slack is never carried into the next bound, so it does not add up.
+  paddles give, plus 0.05 blocks. The slack is a distance: neither the speed the next bound starts from nor
+  the velocity the server's own step starts from has any of it, so it does not add up. A client may feel each
+  surface one report late, but not the faster of two every time.
 - **Height:** off the water, within 0.05 of the server's own fall (measured on BDS). On water, within 0.25
-  of where it was and not above the surface. A waterfall counts as no surface. On dry ground the boat stays at
+  of where it was and not above the surface, and wholly under water no lower than the server's own copy. A
+  waterfall counts as no surface. On dry ground the boat stays at
   the server's height, so a client cannot hop within the 0.05 to glide as in the air.
 - **Walls:** the whole box is swept to the reported place against every block: across together with the
   server's fall, then up or down to the reported height. The boat is put where the sweep ends, so rounding cannot
   be used to creep into a wall. Blocks not loaded are solid.
-- **Time:** one report a server tick, at most 20 in hand after a delay.
+- **Time:** one report a server tick, at most 20 in hand after a delay. A tick in which the server moved the
+  boat across by itself is spent.
 
 One player steers: the first to get in. It takes the first seat even from a mob that was there before it, because
 clients let only the first rider predict a vehicle (provisional: not tried on BDS). A boat with `out_of_control` gains nothing from its paddles. After 10 ticks
