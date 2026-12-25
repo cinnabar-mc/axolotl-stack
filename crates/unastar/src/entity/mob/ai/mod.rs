@@ -15,6 +15,7 @@ mod avoid_block;
 pub(crate) mod barter;
 mod beg;
 mod break_door;
+mod breeze;
 pub(crate) mod carry;
 mod climb;
 mod control;
@@ -62,12 +63,14 @@ pub(crate) use targeting::{Candidate, untargetable_player};
 #[cfg(test)]
 mod tests;
 pub mod vex;
+mod wither;
 
 pub(crate) use self::break_door::stop_breaking_doors;
 pub use self::climb::sync_wall_climbing;
 pub use self::melee::{StompClock, StompStep, tick_stomp_attacks};
 pub use self::path::PathBlockTable;
 pub use self::vex::tick_charge_hits;
+pub(crate) use self::wither::SkullShot;
 
 use bevy_ecs::prelude::*;
 use glam::DVec3;
@@ -78,6 +81,7 @@ use self::goals::{Effects, Goal, GoalContext, GoalStates, goal_specs};
 use self::nearby::{ItemView, MobView, Nearby, PlayerView};
 use self::path::WalkPolicy;
 use super::MobKind;
+use super::boss::wither::{Growing, Wither};
 use super::components::swim::{FlockingConfig, SwimMovement};
 use super::components::{
     BasicMovementConfig, DynamicJump, FloatNavigation, GroupSize, HopMovementConfig, JumpConfig,
@@ -204,6 +208,9 @@ struct Deferred {
     potions: Vec<(Entity, potion::PotionWork)>,
     /// Crossbows being loaded.
     crossbows: Vec<(Entity, crossbow::CrossbowWork)>,
+    /// The skulls of withers and the shots goals aim themselves.
+    skulls: Vec<(Entity, wither::SkullShot)>,
+    aimed: Vec<(Entity, breeze::AimedShot)>,
     /// Spells: poses, sounds, fangs, summoned mobs and events.
     spells: Vec<(Entity, spell::SpellWork)>,
     /// Items admired and traded.
@@ -308,6 +315,12 @@ pub fn tick_mob_ai(
     }
     for (shooter, target) in deferred.shots.drain(..) {
         super::combat::ranged::shoot(world, shooter, target);
+    }
+    for (shooter, skull) in deferred.skulls.drain(..) {
+        super::combat::ranged::shoot_skull(world, shooter, &skull);
+    }
+    for (shooter, shot) in deferred.aimed.drain(..) {
+        super::combat::ranged::shoot_from(world, shooter, &shot.projectile, shot.from, shot.at);
     }
     for (entity, work) in deferred.gear.drain(..) {
         pickup::finish(world, entity, work);
@@ -537,6 +550,16 @@ fn think(
             effects,
         });
     }
+    if ctx.config::<Growing>().is_some() {
+        // A growing wither neither thinks nor moves; it only falls.
+        return Some(Output {
+            yaw: rotation.yaw,
+            head_yaw: rotation.head_yaw,
+            velocity: wither::fly(velocity, feet, None, false),
+            swimming: false,
+            effects,
+        });
+    }
     ctx.check_unheld_target();
     ctx.count_group();
     selector.tick(&mut ctx);
@@ -702,6 +725,15 @@ fn think(
             effects,
         });
     }
+    // A wither pushes itself at what it chases before it moves.
+    let flier = mob.get::<Wither>();
+    let chased = flier
+        .and(states.targets.target)
+        .and_then(|target| targeting::Candidate::of(world, target))
+        .map(|target| target.feet());
+    let velocity = flier.map_or(velocity, |wither| {
+        wither::fly(velocity, feet, chased, wither.armoured)
+    });
     let mut yaw = rotation.yaw;
     let move_jump = movement.tick(&body, &mut yaw, max_turn);
     if mob
@@ -742,6 +774,9 @@ fn think(
             .map(|target| target.eye.y - eye);
         velocity.y = states.hover.lift(class, above, velocity.y, &mut rng.0);
     }
+    if chased.is_some() && velocity.with_y(0.0).length_squared() > WITHER_TURN_SPEED_SQ {
+        yaw = control::yaw_toward(velocity);
+    }
     Some(Output {
         yaw,
         head_yaw,
@@ -750,6 +785,10 @@ fn think(
         effects,
     })
 }
+
+/// A flying wither faces the way it flies when it is faster than this
+/// (squared, blocks a tick; Java Edition's).
+const WITHER_TURN_SPEED_SQ: f64 = 0.05;
 
 /// The mob's movement speed: its movement attribute (`minecraft:movement`
 /// with the speed and slowness effects' modifiers, clamped at 0) when it has
@@ -943,6 +982,23 @@ fn apply(world: &mut World, entity: Entity, output: Output, deferred: &mut Defer
     }
     if let Some(target) = effects.shoot {
         deferred.shots.push((entity, target));
+    }
+    let skulls = effects.skulls.into_iter().map(|skull| (entity, skull));
+    deferred.skulls.extend(skulls);
+    deferred
+        .aimed
+        .extend(effects.aimed.map(|shot| (entity, shot)));
+    if let Some(heads) = effects.heads {
+        use jolyne::valentine::actor_data_i_ds as ids;
+        let shown = heads.map(|head| head.map_or(-1, |target| wire_actor_id(world, target)));
+        if let Some(mut metadata) = world.get_mut::<EntityMetadata>(entity) {
+            for (id, target) in [ids::TARGET_A, ids::TARGET_B, ids::TARGET_C]
+                .into_iter()
+                .zip(shown)
+            {
+                metadata.set_long(id, target);
+            }
+        }
     }
     if !effects.gear.is_empty() {
         deferred.gear.push((entity, effects.gear));

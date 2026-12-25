@@ -484,6 +484,10 @@ fn restore_state(
     crate::entity::mob::life::shulker::restore(world, mob, fields.0)?;
     crate::entity::riding::persist::restore(world, mob, fields.0)?;
     crate::entity::mob::life::pets::restore(world, mob, fields.0)?;
+    if let Some(home) = fields.floats::<3>(crate::entity::mob::life::home::HOME)? {
+        crate::entity::mob::life::home::restore(world, mob, home);
+    }
+    crate::entity::mob::boss::wither::record::restore(world, mob, fields.0)?;
     derive_entity(world, mob);
     Ok(())
 }

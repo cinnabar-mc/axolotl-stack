@@ -171,6 +171,7 @@ defaults! {
     sway_amplitude -> f32 = p::MOVEMENT_SWAY_AMPLITUDE;
     sway_frequency -> f32 = p::MOVEMENT_SWAY_FREQUENCY;
     drag_factor -> f32 = p::WATER_MOVEMENT_DRAG_FACTOR;
+    flying_speed -> f32 = p::FLYING_SPEED;
     allow_name_tag_renaming -> bool = p::NAMEABLE_ALLOW_NAME_TAG_RENAMING;
     always_show -> bool = p::NAMEABLE_ALWAYS_SHOW;
     avoid_damage_blocks -> bool = p::NAVIGATION_AVOID_DAMAGE_BLOCKS;
@@ -885,6 +886,14 @@ pub struct MovementSway {
     pub sway_amplitude: f32,
     #[serde(default = "sway_frequency")]
     pub sway_frequency: f32,
+}
+
+/// `minecraft:flying_speed`, in blocks per tick.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FlyingSpeed {
+    #[serde(default = "flying_speed")]
+    pub value: f32,
 }
 
 /// `minecraft:nameable`.
@@ -1892,6 +1901,31 @@ defaults! {
     looked_at_set_target -> LookedAtSetTarget = LookedAtSetTarget::Never;
 }
 
+/// `minecraft:reflect_projectiles`: projectiles that hit the owner bounce off
+/// it (the breeze). Fields after the published form
+/// (`minecraft_reflect_projectiles.form.json`).
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReflectProjectiles {
+    /// Degrees added to the projectile's heading around the y axis.
+    #[serde(default)]
+    pub azimuth_angle: Option<MolangValue>,
+    /// Degrees added to its pitch.
+    #[serde(default)]
+    pub elevation_angle: Option<MolangValue>,
+    /// The projectile types that bounce, without their namespace.
+    pub reflected_projectiles: Vec<String>,
+    /// Scales the projectile's speed.
+    #[serde(default)]
+    pub reflection_scale: Option<MolangValue>,
+    #[serde(default = "reflection_sound")]
+    pub reflection_sound: String,
+}
+
+defaults! {
+    reflection_sound -> String = "reflect".to_owned();
+}
+
 /// `minecraft:teleport`: random teleports, and teleports toward a target.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -2350,6 +2384,7 @@ dynamic_bodies!(
     Equipment,
     Equippable,
     Explode,
+    FlyingSpeed,
     FollowRange,
     Genetics,
     GroupSize,
@@ -2386,6 +2421,7 @@ dynamic_bodies!(
     PushableByBlock,
     RailMovement,
     RailSensor,
+    ReflectProjectiles,
     Rideable,
     Scale,
     Shareables,

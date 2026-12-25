@@ -8,8 +8,8 @@
 //! most [`BLASTS_PER_TICK`] in a tick, the oldest first; those an explosion marks
 //! wait for the next tick.
 //!
-//! Where one can be placed is Java Edition's rule ([`place_on`]). The beam to the
-//! dragon it heals and the fight are the dragon's.
+//! Where one can be placed is Java Edition's rule ([`place_on`]). What it does to
+//! dragons is theirs (`entity::dragon`).
 
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
@@ -17,9 +17,10 @@ use jolyne::valentine::actor_data_i_ds as ids;
 use tracing::warn;
 use unastar_data::actor_identifiers::ActorType;
 
-use crate::entity::components::{Position, RuntimeId};
+use crate::entity::components::RuntimeId;
 use crate::entity::definition::apply_pending_definitions;
 use crate::entity::definition::metadata::EntityMetadata;
+use crate::entity::dragon;
 use crate::entity::mob::combat::explode::explode_actor;
 use crate::entity::mob::combat::{Hit, on_hurt};
 use crate::entity::mob::components::explode::Fuse;
@@ -56,16 +57,6 @@ pub(crate) fn actor_data() -> EntityMetadata {
     metadata.set_block_pos(ids::BLOCK_TARGET, IVec3::ZERO);
     metadata.mark_clean();
     metadata
-}
-
-/// The crystals within `range` of `centre`, with their distances.
-pub fn within(world: &mut World, centre: DVec3, range: f64) -> Vec<(Entity, f64)> {
-    world
-        .query_filtered::<(Entity, &Position), With<EndCrystal>>()
-        .iter(world)
-        .map(|(crystal, position)| (crystal, position.0.distance(centre)))
-        .filter(|(_, distance)| *distance <= range)
-        .collect()
 }
 
 /// `hit` lands on `actor`: `true` for a crystal, which goes off for it. One that
@@ -109,7 +100,7 @@ fn burst(world: &mut World, crystal: Entity, hit: &Hit) {
     if let Some(player) = hit.attacker.filter(|_| hit.by_player) {
         entity.insert(Igniter(player));
     }
-    // A dragon this crystal heals learns of its end here (its own lane).
+    dragon::crystal_destroyed(world, crystal, hit.attacker);
     on_hurt::fire(world, crystal, hit);
     apply_pending_definitions(world);
     match world.get::<Fuse>(crystal).map(|fuse| fuse.remaining) {

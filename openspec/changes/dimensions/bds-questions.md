@@ -141,6 +141,9 @@ exit portal: credits packet the first and the second time, where the player come
 heals, damage by arrow, sword and bed, each phase with its actor data, breath and fireball clouds, the death (ticks,
 XP orbs and their sizes), exit portal, egg, gateway. The world database after a stop in the middle of the fight and after
 the death. Four crystals on the exit portal: the respawn, tick by tick.
+What the dragon of `entity/dragon/` assumes and this run can settle: its yaw against its course; `SITTING` and the actor events
+(`Puke`, `DragonStartDeathAnim`) with their ticks; the sounds; the cloud's actor data; the same arrow on its head, body and wing;
+arrows while it perches; what a dragon summoned in the Overworld flies around; `BossEvent` when its health changes.
 
 **Q22. Gateways and shulkers.** Walk into a gateway, throw a pearl through; where one comes out the first and the second time.
 A shulker: peek, bullet path and hit, teleport when hurt at half health, colour, the box it drops.

@@ -179,8 +179,12 @@ pub fn run_commands(world: &mut World) {
     crate::command::exec::run_scheduled_functions(world);
 }
 
-/// Runs one player request and answers it with a `CommandOutputPacket`.
+/// Runs one player request and answers it with a `CommandOutputPacket`. What
+/// a kicked player still had queued does not run.
 fn run_player_request(world: &mut World, entity: Entity, request: CommandRequestPacket) {
+    if world.get::<crate::command::exec::Kicked>(entity).is_some() {
+        return;
+    }
     if request.is_internal {
         trace!("Ignoring internal CommandRequest");
         return;
@@ -466,10 +470,10 @@ mod tests {
             .ecs
             .world()
             .resource::<crate::entity::mob::MobRegistry>()
-            .unsupported_reason("minecraft:ender_dragon")
-            .expect("the ender dragon is not spawnable yet")
+            .unsupported_reason("minecraft:armor_stand")
+            .expect("the armor stand is not spawnable yet")
             .to_owned();
-        command(&mut server, player, "/summon ender_dragon");
+        command(&mut server, player, "/summon armor_stand");
         assert!(mob_positions(&mut server).is_empty());
         let outputs = outputs(&mut rx);
         assert_eq!(outputs.len(), 1);

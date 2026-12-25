@@ -1,67 +1,87 @@
-//! The dragon egg teleports when a player uses it or begins to break it.
+//! The dragon egg: a click or a survival player's hit makes it teleport.
 //!
-//! What BDS does is not measured: the reach and the number of tries are Java
-//! Edition's, and the fields of the particle event are those public Bedrock
-//! servers send with it. In creative it breaks like any other block, as in Java.
-//! It falls like sand (`server::game::falling`), also where it lands.
+//! It goes to a random air block up to 15 blocks away across and 7 up or down
+//! (nearer ones are likelier), and falls from there if nothing holds it. The
+//! places are Java Edition's; that a hit in creative breaks it instead, and what
+//! the level event says, are public references for Bedrock. Not measured.
 
 use bevy_ecs::prelude::*;
 use glam::IVec3;
 use rand::Rng;
 
 use super::blocks::{block_at, set_block};
+use super::types::BlockRegistryResource;
 use crate::entity::EntityRandom;
+use crate::entity::components::GameMode;
 use crate::entity::mob::net::sound::level_event;
-use crate::entity::systems::BlockSource;
-use crate::world::chunk::blocks;
+use crate::registry::block::BlockId;
+use crate::world::chunk::blocks::AIR;
 
-const DRAGON_EGG: &str = "minecraft:dragon_egg";
-/// How far it goes at most, in blocks on each axis.
-const REACH: IVec3 = IVec3::new(15, 7, 15);
-/// Random cells it looks at for air.
-const TRIES: usize = 1000;
-/// `ParticlesDragonEgg` (Mojang's published level events): the trail to where
-/// the egg went.
-const PARTICLES_DRAGON_EGG: i32 = 2010;
+/// Places it tries.
+const TRIES: u32 = 1000;
+/// How far it goes: less than this across, and up or down.
+const ACROSS: i32 = 16;
+const UP: i32 = 8;
+/// `LevelEvent` of its particles, with how far it went as [`trail`] packs it.
+const TELEPORT_LEVEL_EVENT: i32 = 2010;
 
-/// `player`'s click or hit on the block at `pos`: whether it was an egg that
-/// teleported.
-pub(super) fn touched(world: &mut World, pos: IVec3) -> bool {
-    let is_egg = |world: &World, state: u32| {
-        world
-            .registry()
-            .get_by_runtime_id(state)
-            .is_some_and(|block| block.string_id == DRAGON_EGG)
-    };
-    let Some(egg) = block_at(world, pos.into()).filter(|&state| is_egg(world, state)) else {
-        return false;
-    };
-    for _ in 0..TRIES {
-        let step = {
-            let rng = &mut world.get_resource_or_init::<EntityRandom>().0;
-            // The difference of two draws: near cells are likelier.
-            let mut axis = |reach: i32| rng.gen_range(0..=reach) - rng.gen_range(0..=reach);
-            IVec3::new(axis(REACH.x), axis(REACH.y), axis(REACH.z))
-        };
-        let to = pos + step;
-        if block_at(world, to.into()) != Some(*blocks::AIR) {
-            continue;
-        }
-        set_block(world, pos, *blocks::AIR, false);
-        set_block(world, to, egg, false);
-        level_event(world, pos.as_dvec3(), PARTICLES_DRAGON_EGG, trail(step));
-        return true;
-    }
-    false
+fn egg_at(world: &World, pos: IVec3) -> Option<u32> {
+    let state = block_at(world, (pos.x, pos.y, pos.z))?;
+    let registry = world.get_resource::<BlockRegistryResource>()?;
+    (registry.0.block_id(state) == Some(BlockId::DRAGON_EGG)).then_some(state)
 }
 
-/// The way of the egg as the particle event has it: a byte per axis (z, y, x from
-/// the lowest) and a bit each for the way down the axis.
-fn trail(step: IVec3) -> i32 {
-    let size = step.abs();
-    let sign = |way: i32, bit: i32| i32::from(way < 0) << bit;
-    size.z | (size.y << 8) | (size.x << 16) | sign(step.x, 24) | sign(step.y, 25) | sign(step.z, 26)
+/// A click on the block at `pos`: `None` when it is no egg.
+pub(super) fn used(world: &mut World, pos: IVec3) -> Option<bool> {
+    let egg = egg_at(world, pos)?;
+    Some(teleport(world, pos, egg))
+}
+
+/// `player` hits the block at `pos`; whether an egg went away.
+pub(super) fn punched(world: &mut World, player: Entity, pos: IVec3) -> bool {
+    if world.get::<GameMode>(player) == Some(&GameMode::Creative) {
+        return false;
+    }
+    egg_at(world, pos).is_some_and(|egg| teleport(world, pos, egg))
+}
+
+/// Move the `egg` at `from`; whether it found a place.
+fn teleport(world: &mut World, from: IVec3, egg: u32) -> bool {
+    let to = (0..TRIES).find_map(|_| {
+        let rng = &mut world.get_resource_or_init::<EntityRandom>().0;
+        let mut far = |most: i32| rng.gen_range(0..most) - rng.gen_range(0..most);
+        let to = from + IVec3::new(far(ACROSS), far(UP), far(ACROSS));
+        (block_at(world, (to.x, to.y, to.z)) == Some(*AIR)).then_some(to)
+    });
+    let Some(to) = to else {
+        return false;
+    };
+    level_event(
+        world,
+        from.as_dvec3(),
+        TELEPORT_LEVEL_EVENT,
+        trail(from - to),
+    );
+    set_block(world, from, *AIR, false);
+    set_block(world, to, egg, false);
+    true
+}
+
+/// How far the egg went, as the level event carries it: a byte for each of x, y
+/// and z, and above them a bit for each that is negative.
+fn trail(gone: IVec3) -> i32 {
+    let size = gone.abs().min(IVec3::splat(255));
+    let sign = |axis: i32, bit: u32| i32::from(axis < 0) << bit;
+    sign(gone.x, 24) | sign(gone.y, 25) | sign(gone.z, 26) | (size.x << 16) | (size.y << 8) | size.z
 }
 
 #[cfg(test)]
-mod tests;
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_trail_carries_each_axis_and_its_sign() {
+        assert_eq!(trail(IVec3::new(3, -2, 5)), (1 << 25) | 0x03_02_05);
+        assert_eq!(trail(IVec3::new(-15, 7, -15)), (5 << 24) | 0x0f_07_0f);
+    }
+}

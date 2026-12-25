@@ -26,7 +26,7 @@ use crate::entity::definition::components::{
 use crate::entity::definition::flags::ActorFlags;
 use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::effects::EffectModifiers;
-use crate::entity::mob::constants::LIVING_FRICTION_FACTOR;
+use crate::entity::mob::constants::{LIVING_FRICTION_FACTOR, WITHER_EXTRA_HEIGHT};
 
 /// The box in a shulker's actor data.
 const SHELL_DATA_BOX: (f32, f32) = (0.6, 1.8);
@@ -101,7 +101,11 @@ fn derive(
 ) -> Derived {
     let scale = scale.map_or(1.0, |s| s.value);
     // Published rule: negative collision dimensions count as zero.
-    let (width, height) = collision.map_or((0.0, 0.0), |b| (b.width.max(0.0), b.height.max(0.0)));
+    let (width, mut height) =
+        collision.map_or((0.0, 0.0), |b| (b.width.max(0.0), b.height.max(0.0)));
+    if kind.0.native.wither {
+        height += WITHER_EXTRA_HEIGHT;
+    }
     let (gravity, has_collision) =
         physics.map_or((false, false), |p| (p.has_gravity, p.has_collision));
     let (body_width, body_height) = (f64::from(width * scale), f64::from(height * scale));

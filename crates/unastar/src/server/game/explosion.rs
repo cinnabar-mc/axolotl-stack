@@ -620,6 +620,7 @@ fn hurt_actors(world: &mut World, blast: &Blast) {
             }
             hurt::worn_knockback_resistance(world, target.entity)
         } else {
+            crate::entity::dragon::aim_blast(world, target.entity, blast.centre);
             hurt_mob(world, target.entity, hit);
             worn_knockback_resistance(world, target.entity)
         };

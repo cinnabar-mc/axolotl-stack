@@ -1,4 +1,5 @@
-//! Area effect clouds (`on_hit.spawn_aoe_cloud`), left by lingering potions.
+//! Area effect clouds (`on_hit.spawn_aoe_cloud`), left by lingering potions, and
+//! by the ender dragon's fireballs and breath.
 //!
 //! Measured on BDS 1.26.51 (a lingering potion thrown at the thrower's feet,
 //! `item_use/testdata/bds-lingering-cloud.jsonl`, and the clouds of
@@ -16,6 +17,10 @@
 //! [`CHECK_INTERVAL`] ticks fits the first use), how high it reaches
 //! ([`CLOUD_REACH`]), what an instant effect does ([`INSTANT_SHARE`]) and
 //! whether several actors in one look shrink it once each.
+//!
+//! No capture shows a dragon's cloud. It is taken to be the same actor with
+//! another particle, without the splash of a potion, and an empty bottle used near
+//! it takes some of its breath ([`bottle`]).
 
 use std::collections::HashMap;
 
@@ -42,7 +47,7 @@ use crate::entity::effects::{act_instant_splash, give_from_item};
 use crate::entity::mob::constants::{
     PLAYER_BOX_HEIGHT, PLAYER_BOX_WIDTH, POTION_SPLASH_LEVEL_EVENT,
 };
-use crate::entity::mob::net::sound::level_event;
+use crate::entity::mob::net::sound::{level_event, play_level_sound};
 use crate::entity::mob::state::Dead;
 use crate::entity::mob::{MobKind, SpawnCause, spawn_mob};
 use crate::server::game::client_packets::permissions::may_hurt;
@@ -58,8 +63,19 @@ const DURATION_DIVISOR: u32 = 4;
 const INSTANT_SHARE: f64 = 0.5;
 /// An actor is inside when its body reaches this close to the cloud's height.
 const CLOUD_REACH: f64 = 0.5;
-/// The particle (`mobspellambient`, the component's default) on the wire.
+/// The particles `mobspellambient`, the component's default, and `dragonbreath` as
+/// the public protocol documentation numbers them; BDS was seen to send the first.
 const CLOUD_PARTICLE: i32 = 35;
+const BREATH_PARTICLE: i32 = 49;
+/// The potion of a dragon's breath: harming, as its fireball's cloud names it.
+const BREATH_POTION: i16 = 23;
+/// Ticks until its breath hurts an actor inside again (the fireball's cloud's).
+const BREATH_DELAY: u32 = 20;
+/// How far from a player a cloud may be for their bottle, and what a bottle takes
+/// off its radius. Provisional: Java Edition's.
+const BOTTLE_REACH: f64 = 2.0;
+const BOTTLED: f32 = 0.5;
+const BOTTLE_SOUND: &str = "bottle.dragonbreath";
 
 /// The most clouds one thrower has at a time; one more ends its oldest. More
 /// than a whole inventory of potions leaves within a cloud's life, so only a
@@ -77,6 +93,17 @@ pub struct CloudRules {
     /// Added to the radius by each use.
     pub radius_on_use: f32,
     pub reapplication_delay: u32,
+    /// A dragon's breath, by its particle: it shows no potion and can be bottled.
+    pub breath: bool,
+}
+
+/// The cloud a perched dragon breathes.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Breath {
+    pub radius: f32,
+    pub ticks: u32,
+    /// ARGB.
+    pub colour: i32,
 }
 
 pub(super) fn compile(
@@ -85,11 +112,15 @@ pub(super) fn compile(
     let EffectDuration::Int(seconds) = b.duration else {
         return Err(ProjectileError::Cloud("duration as text"));
     };
-    if !matches!(b.particle, ParticleType::Mobspellambient) {
-        return Err(ProjectileError::Cloud(
-            "particle (only the lingering potion's was seen on the wire)",
-        ));
-    }
+    let breath = match b.particle {
+        ParticleType::Mobspellambient => false,
+        ParticleType::Dragonbreath => true,
+        _ => {
+            return Err(ProjectileError::Cloud(
+                "particle other than mobspellambient and dragonbreath",
+            ));
+        }
+    };
     Ok(CloudRules {
         affect_owner: b.affect_owner,
         duration: u32::try_from(seconds).unwrap_or(0).saturating_mul(20),
@@ -97,6 +128,7 @@ pub(super) fn compile(
         radius: b.radius,
         radius_on_use: b.radius_on_use,
         reapplication_delay: u32::try_from(b.reapplication_delay).unwrap_or(0),
+        breath,
     })
 }
 
@@ -108,6 +140,8 @@ pub struct AreaEffectCloud {
     potion: i16,
     radius: f32,
     thrower: Option<Entity>,
+    /// Bottles filled from it.
+    bottled: i32,
     /// The age each actor inside may be affected again at.
     next_use: HashMap<Entity, u64>,
 }
@@ -158,20 +192,45 @@ pub(super) fn leave(
             .map_or(0, |potion| potion.0)
     });
     let colour = splash_colour(potion);
-    level_event(world, at, POTION_SPLASH_LEVEL_EVENT, colour);
-    make_room(world, owner);
+    if !rules.breath {
+        level_event(world, at, POTION_SPLASH_LEVEL_EVENT, colour);
+    }
     // It faces the way the potion flew.
     let yaw = world.get::<Rotation>(projectile).map_or(0.0, |r| r.yaw);
-    let cloud = match spawn_mob(
-        world,
-        ActorType::AreaEffectCloud.name(),
-        at + DVec3::Y * CLOUD_LIFT,
-        yaw,
-        SpawnCause::Spawned,
-    ) {
+    let at = at + DVec3::Y * CLOUD_LIFT;
+    spread(world, owner, rules, (potion, colour), at, yaw);
+}
+
+/// A perched `dragon` breathes a cloud onto the ground at `at`.
+pub(crate) fn breathe(world: &mut World, dragon: Entity, at: DVec3, breath: &Breath) {
+    let rules = CloudRules {
+        affect_owner: false,
+        duration: breath.ticks,
+        potion: Some(BREATH_POTION),
+        radius: breath.radius,
+        radius_on_use: 0.0,
+        reapplication_delay: BREATH_DELAY,
+        breath: true,
+    };
+    let looks = (BREATH_POTION, breath.colour);
+    spread(world, Some(dragon), rules, looks, at, 0.0);
+}
+
+/// A new cloud of `owner`'s at `at`.
+fn spread(
+    world: &mut World,
+    owner: Option<Entity>,
+    rules: CloudRules,
+    (potion, colour): (i16, i32),
+    at: DVec3,
+    yaw: f32,
+) {
+    make_room(world, owner);
+    let name = ActorType::AreaEffectCloud.name();
+    let cloud = match spawn_mob(world, name, at, yaw, SpawnCause::Spawned) {
         Ok(cloud) => cloud,
         Err(error) => {
-            warn!(%error, "A lingering potion could not leave its cloud");
+            warn!(%error, "A cloud could not appear");
             return;
         }
     };
@@ -191,7 +250,12 @@ pub(super) fn leave(
         metadata.set_float(ids::RESERVED_053, PLAYER_BOX_WIDTH as f32);
         metadata.set_float(ids::RESERVED_054, PLAYER_BOX_HEIGHT as f32);
         metadata.set_float(ids::DATA_RADIUS, rules.radius);
-        metadata.set_int(ids::DATA_PARTICLE, CLOUD_PARTICLE);
+        let particle = if rules.breath {
+            BREATH_PARTICLE
+        } else {
+            CLOUD_PARTICLE
+        };
+        metadata.set_int(ids::DATA_PARTICLE, particle);
         metadata.set_int(
             ids::DATA_DURATION,
             i32::try_from(rules.duration).unwrap_or(i32::MAX),
@@ -201,7 +265,12 @@ pub(super) fn leave(
             ids::DATA_CHANGE_RATE,
             -rules.radius_on_use / rules.duration.max(1) as f32,
         );
-        metadata.set_float(ids::DATA_CHANGE_ON_PICKUP, rules.radius_on_use);
+        let on_pickup = if rules.breath {
+            -BOTTLED
+        } else {
+            rules.radius_on_use
+        };
+        metadata.set_float(ids::DATA_CHANGE_ON_PICKUP, on_pickup);
         metadata.set_int(ids::DATA_PICKUP_COUNT, 0);
     }
     entity.insert(AreaEffectCloud {
@@ -209,8 +278,51 @@ pub(super) fn leave(
         potion,
         radius: rules.radius,
         thrower: owner,
+        bottled: 0,
         next_use: HashMap::new(),
     });
+}
+
+/// `player` fills an empty bottle: from the dragon's breath nearest to them, if
+/// their box is within [`BOTTLE_REACH`] of it. Whether there was some.
+pub(crate) fn bottle(world: &mut World, player: Entity) -> bool {
+    let Some(eyes) = world.get::<Position>(player).map(|eyes| eyes.0) else {
+        return false;
+    };
+    let feet = eyes - DVec3::Y * PLAYER_EYE_HEIGHT;
+    let mut clouds = world.query::<(Entity, &AreaEffectCloud, &Position)>();
+    let cloud = clouds
+        .iter(world)
+        .filter(|(_, state, centre)| {
+            let across = (centre.0 - feet).with_y(0.0).length();
+            let reach = BOTTLE_REACH + PLAYER_BOX_WIDTH / 2.0;
+            let below = feet.y - BOTTLE_REACH;
+            let above = feet.y + PLAYER_BOX_HEIGHT + BOTTLE_REACH;
+            state.rules.breath
+                && across <= f64::from(state.radius) + reach
+                && (below..=above).contains(&centre.0.y)
+        })
+        .map(|(cloud, _, centre)| (cloud, centre.0.distance_squared(feet)))
+        .min_by(|a, b| a.1.total_cmp(&b.1));
+    let Some((cloud, _)) = cloud else {
+        return false;
+    };
+    let mut entity = world.entity_mut(cloud);
+    let Some((radius, bottled)) = entity.get_mut::<AreaEffectCloud>().map(|mut state| {
+        state.radius -= BOTTLED;
+        state.bottled += 1;
+        (state.radius, state.bottled)
+    }) else {
+        return false;
+    };
+    if radius < BOTTLED {
+        entity.despawn();
+    } else if let Some(mut metadata) = entity.get_mut::<EntityMetadata>() {
+        metadata.set_float(ids::DATA_RADIUS, radius);
+        metadata.set_int(ids::DATA_PICKUP_COUNT, bottled);
+    }
+    play_level_sound(world, Some(player), eyes, BOTTLE_SOUND, -1);
+    true
 }
 
 /// End `thrower`'s oldest cloud if it has [`MOST_PER_THROWER`].

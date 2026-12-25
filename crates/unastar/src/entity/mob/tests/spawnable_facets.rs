@@ -78,8 +78,11 @@ const SMALL_FIREBALL: &str = "minecraft:small_fireball";
 const FIREBALL: &str = "minecraft:fireball";
 const WITHER_SKULL: &str = "minecraft:wither_skull";
 const WITHER_SKULL_DANGEROUS: &str = "minecraft:wither_skull_dangerous";
+const DRAGON_FIREBALL: &str = "minecraft:dragon_fireball";
 const SPLASH_POTION: &str = "minecraft:splash_potion";
 const THROWN_TRIDENT: &str = "minecraft:thrown_trident";
+const BREEZE: &str = "minecraft:breeze";
+const BREEZE_WIND_CHARGE: &str = "minecraft:breeze_wind_charge_projectile";
 
 /// The spawn events of the slime and magma cube sizes, with their `VARIANT`.
 const SIZES: [(&str, u32); 3] = [("spawn_small", 1), ("spawn_medium", 2), ("spawn_large", 4)];
@@ -274,6 +277,7 @@ fn mobs_die_of_exactly_their_authored_health() {
         (WOLF, 8.0),
         (CAT, 10.0),
         (OCELOT, 10.0),
+        (BREEZE, 30.0),
     ] {
         let mut a = floor(101, Difficulty::Easy, GameMode::Creative);
         let mob = a.adult(identifier, GROUND);
@@ -622,6 +626,7 @@ fn a_burning_polar_bear_drops_cooked_fish() {
 fn hurt_mobs_turn_on_the_cow_that_hurt_them() {
     for identifier in [
         SKELETON, STRAY, BOGGED, PARCHED, DROWNED, VEX, POLAR_BEAR, IRON_GOLEM, BLAZE, GHAST, WOLF,
+        BREEZE,
     ] {
         let mut a = floor(112, Difficulty::Normal, GameMode::Creative);
         let mob = a.adult(identifier, GROUND);
@@ -1244,7 +1249,7 @@ fn mobs_despawn_far_from_players_and_stay_near_them() {
 /// definition gives it, and not for one it lacks.
 #[test]
 fn actors_belong_to_their_authored_families() {
-    let cases: [(&str, &[&str], &str); 18] = [
+    let cases: [(&str, &[&str], &str); 20] = [
         (
             DROWNED,
             &["drowned", "zombie", "undead", "monster", "mob"],
@@ -1271,6 +1276,8 @@ fn actors_belong_to_their_authored_families() {
             &["projectile", "wither_skull_dangerous"],
             "mob",
         ),
+        (DRAGON_FIREBALL, &["projectile", "dragon_fireball"], "mob"),
+        ("minecraft:ender_dragon", &["dragon", "mob"], "monster"),
     ];
     let mut a = floor(132, Difficulty::Normal, GameMode::Creative);
     for (identifier, families, absent) in cases {
@@ -1760,6 +1767,9 @@ fn a_piston_pushes_every_pushable_mob_ahead_of_its_head() {
         "minecraft:vindicator",
         "minecraft:pillager",
         "minecraft:evocation_illager",
+        "minecraft:wither",
+        BREEZE,
+        "minecraft:creaking",
         TNT,
         "minecraft:boat",
         "minecraft:minecart",
@@ -1912,11 +1922,15 @@ fn far_viewers_get_each_actors_moves_at_its_own_cadence() {
         (IRON_GOLEM, 5),
         (BLAZE, 5),
         (GHAST, 5),
+        ("minecraft:wither", 5),
+        (BREEZE, 5),
+        (BREEZE_WIND_CHARGE, 3),
         (THROWN_TRIDENT, 3),
         (SMALL_FIREBALL, 3),
         (FIREBALL, 3),
         (WITHER_SKULL, 3),
         (WITHER_SKULL_DANGEROUS, 3),
+        (DRAGON_FIREBALL, 3),
         (SPLASH_POTION, 2),
         ("minecraft:xp_bottle", 2),
         (TNT, 2),
@@ -1978,10 +1992,13 @@ fn spawn_eggs_spawn_their_mob_on_the_clicked_block() {
         "bat",
         "blaze",
         "bogged",
+        "breeze",
         "cat",
         "cave_spider",
+        "creaking",
         "creeper",
         "drowned",
+        "ender_dragon",
         "endermite",
         "evoker",
         "ghast",
@@ -2004,6 +2021,7 @@ fn spawn_eggs_spawn_their_mob_on_the_clicked_block() {
         "vex",
         "vindicator",
         "witch",
+        "wither",
         "wither_skeleton",
         "wolf",
         "zoglin",

@@ -19,6 +19,7 @@ pub mod bandwidth;
 pub mod blocks;
 pub mod body;
 pub mod breeding;
+pub mod breeze;
 pub mod buoyant;
 pub mod carry;
 pub mod color;
@@ -27,6 +28,7 @@ pub mod crossbow;
 pub mod damage_sensor;
 pub mod despawn;
 pub mod doors;
+pub mod dragon;
 pub mod effect_aura;
 pub mod entity_sensor;
 pub mod equipment;
@@ -73,6 +75,7 @@ pub mod transformation;
 pub mod variant;
 pub mod vehicle;
 pub mod vex;
+pub mod wither;
 
 use std::sync::Arc;
 
@@ -85,20 +88,25 @@ pub use blocks::{
     BlockClimber, FreezingImmune, FreezingVulnerable, NamedBlocks, SlowdownImmunity,
     StandsOnPowderSnow,
 };
-pub use body::{BreathableConfig, CannotBeAttacked, NameableConfig, Pushable};
+pub use body::{
+    BreathableConfig, CannotBeAttacked, NameableConfig, NotPickableFromInside, Pushable,
+};
 pub use breeding::{AgeableConfig, BreedableConfig, FeedEntry, OffspringConfig};
+pub use breeze::{
+    FireAtTargetGoal, JumpAroundTargetGoal, MoveAroundTargetGoal, ReflectConfig, ShotPoint,
+};
 pub use buoyant::BuoyantConfig;
 pub use carry::{CarryBlocks, OffsetRange, PlaceBlockGoal, TakeBlockGoal};
 pub use color::{ActorColor, DyeableConfig};
 pub use common::{ItemMatcher, SelfEvent, insert, insert_infallible};
 pub use crossbow::ChargeHeldItemGoal;
 pub use damage_sensor::{DamageSensorConfig, DealsDamageRule, SensorTrigger};
-pub use despawn::DespawnConfig;
+pub use despawn::{DespawnConfig, InstantDespawn};
 pub use entity_sensor::{EntitySensorClock, EntitySensorConfig};
 pub use equipment::{
     EquipItemConfig, EquipItemGoal, EquipmentConfig, PickupItemsGoal, ShareablesConfig,
 };
-pub use flight::{FloatNavigation, FloatWanderGoal};
+pub use flight::{FloatNavigation, FloatWanderGoal, FlyingSpeed};
 pub use genetics::GeneticsConfig;
 pub use goals::{
     BreedGoal, EatBlockGoal, EatBlockPair, FleeSunGoal, FloatGoal, FollowParentGoal, GoalBase,
@@ -107,7 +115,7 @@ pub use goals::{
 };
 pub use golem::{MoveTowardsTargetGoal, TargetWhenPushedGoal, TrailConfig};
 pub use group::{GroupSize, GroupSizeConfig};
-pub use home::{GoHomeGoal, Home};
+pub use home::{GoHomeGoal, Home, HomeRange};
 pub use hostile::{
     AttackConfig, BurnsInDaylightConfig, HurtByTargetGoal, MeleeAttackGoal, MeleeReach,
     NearestAttackableTargetGoal, SwellGoal,
@@ -151,12 +159,14 @@ pub use tame::{
     SittableConfig, StayWhileSittingGoal, TameableConfig, TeleportToOwnerGoal, TrustingConfig,
 };
 pub use target_triggers::{
-    OnFriendlyAnger, OnHurt, OnHurtByPlayer, OnTargetAcquired, OnTargetEscape, TargetTrigger,
+    OnDeath, OnFriendlyAnger, OnHurt, OnHurtByPlayer, OnStartLanding, OnStartTakeoff,
+    OnTargetAcquired, OnTargetEscape, TargetTrigger,
 };
 pub use teleport::TeleportConfig;
 pub use timer_flags::{TimerFlagConfig, TimerFlagGoal};
 pub use transformation::{TransformationConfig, TransformationDue};
 pub use vex::{ChargeAttackGoal, DamageOverTime};
+pub use wither::{HighestDamageGoal, LookAtTargetGoal, WitherSkullsGoal};
 
 use crate::entity::definition::{ComponentKindsBuilder, DefinitionError};
 use crate::registry::ItemRegistry;
@@ -343,6 +353,10 @@ pub fn register_component_kinds(
     vehicle::register_component_kinds(builder)?;
     vex::register_component_kinds(builder)?;
     skip::register_component_kinds(builder)?;
+    wither::register_component_kinds(builder)?;
+    breeze::register_component_kinds(builder)?;
+    super::boss::bar::register_component_kinds(builder)?;
+    dragon::register_component_kinds(builder)?;
     raid_garden::register_component_kinds(builder)?;
     ram::register_component_kinds(builder)?;
     jump_to_block::register_component_kinds(builder)?;

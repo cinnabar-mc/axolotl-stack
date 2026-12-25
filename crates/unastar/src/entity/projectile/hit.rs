@@ -280,7 +280,11 @@ fn impact_damage(
             .current;
         world
             .entity_mut(actor)
-            .insert(crate::entity::mob::state::StruckBy { tick, actor_type });
+            .insert(crate::entity::mob::state::StruckBy {
+                tick,
+                actor_type,
+                projectile,
+            });
     }
     let names_attacker = damage > 0.0 || !impact.last_hurt_requires_damage;
     let attacker = owner.filter(|_| names_attacker);

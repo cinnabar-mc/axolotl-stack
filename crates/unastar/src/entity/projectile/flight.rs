@@ -159,7 +159,8 @@ fn step(
     let hits_shooter = super::homing::hits_shooter(world, projectile);
     let candidate = |entity: Entity, actor: ActorType| {
         entity != projectile
-            && (Some(entity) != flight.owner || hits_shooter)
+            && (Some(entity) != flight.owner || flight.bounced_off.is_some() || hits_shooter)
+            && Some(entity) != flight.bounced_off
             && !rules.ignored.contains(&actor)
             && !pierced.contains(&entity)
     };
@@ -168,7 +169,12 @@ fn step(
             continue;
         }
         let aabb = Aabb::from_feet(position.0, body.width, body.height).inflate(DVec3::splat(grow));
-        if let Some(t) = segment_entry(&aabb, from, velocity) {
+        let met = if kind.0.actor_type == ActorType::EnderDragon {
+            crate::entity::dragon::meets(world, entity, from, velocity, grow)
+        } else {
+            segment_entry(&aabb, from, velocity)
+        };
+        if let Some(t) = met {
             hits.push((t, Target::Actor(entity)));
         }
     }
@@ -199,6 +205,14 @@ fn step(
         // 1.26.51 sends an xp bottle's splash event, orbs and hit sound at
         // the top of the block it fell on.
         let at = from + velocity * t;
+        if let Target::Actor(actor) = target
+            && super::reflect::bounce(world, projectile, actor, at)
+        {
+            return;
+        }
+        if let Target::Actor(actor) = target {
+            crate::entity::dragon::aim_shot(world, actor, at);
+        }
         removed |= on_hit(world, projectile, flight.owner, rules, from, at, target);
         // A piercing arrow flies on through an actor it hurt.
         let through = matches!(target, Target::Actor(actor)

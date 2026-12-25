@@ -75,6 +75,9 @@ pub fn begin_death(world: &mut World, mob: Entity) {
     if world.get::<Dead>(mob).is_some() || world.get::<MobKind>(mob).is_none() {
         return;
     }
+    if crate::entity::dragon::falls(world, mob) {
+        return;
+    }
     let now = world.resource::<TickCounter>().current;
     let killed_by_player = last_hit_by_player(world, mob);
     world.entity_mut(mob).insert((

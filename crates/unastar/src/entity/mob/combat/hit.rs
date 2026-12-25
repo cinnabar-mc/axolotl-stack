@@ -36,6 +36,7 @@ use crate::entity::components::{
 use crate::entity::end_crystal;
 use crate::entity::mob::components::{
     DamageOverTime, HurtCondition, HurtOnConditionConfig, KnockbackPower, KnockbackRules,
+    NotPickableFromInside,
 };
 use crate::entity::mob::events::{MobFacts, held_item};
 use crate::entity::mob::life::shulker;
@@ -129,7 +130,14 @@ pub fn player_attack(
                 .map(|hitbox| distance_sq(&hitbox.at(feet)))
                 .fold(distance_sq(&mob_box), f64::min)
         });
+    // A dragon is struck on one of its parts, not anywhere in its box.
+    let nearest_sq =
+        crate::entity::dragon::aim_blow(world, target, player, eye).unwrap_or(nearest_sq);
     if nearest_sq > constants::MELEE_REACH * constants::MELEE_REACH {
+        return;
+    }
+    let inside = eye.clamp(mob_box.min, mob_box.max) == eye;
+    if inside && world.get::<NotPickableFromInside>(target).is_some() {
         return;
     }
     let held = held_item(world, player).cloned();
@@ -242,6 +250,12 @@ fn hurt_mob_with(
     {
         return 0.0;
     }
+    if crate::entity::mob::boss::wither::shrugs_off(world, target, &hit) {
+        return 0.0;
+    }
+    let Some(hit) = crate::entity::dragon::taken(world, target, hit) else {
+        return 0.0;
+    };
     if shulker::deflects(world, target, hit.cause) {
         return 0.0;
     }
@@ -306,6 +320,8 @@ fn hurt_mob_with(
         health.damage(to_health);
         health.is_dead()
     };
+    crate::entity::mob::boss::wither::hurt_by(world, target, hit.attacker, to_health);
+    crate::entity::dragon::wounded(world, target, to_health);
     crate::entity::mob::ai::roost::wake_hurt(world, target);
     crate::entity::mob::ai::swim_squid::ink(world, target, hit.attacker);
     crate::entity::mob::life::pets::after_hit(world, target, &hit);

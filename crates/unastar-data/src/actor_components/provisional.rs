@@ -351,6 +351,11 @@ pub const MOVEMENT_SWAY_AMPLITUDE: f32 = 0.05;
 /// ML `minecraftcomponent_movement.sway`: `sway_frequency` 0.5.
 pub const MOVEMENT_SWAY_FREQUENCY: f32 = 0.5;
 
+// minecraft:flying_speed (Mojang form `minecraft_flying_speed.form.json`)
+
+/// `value` 0.02 blocks per tick.
+pub const FLYING_SPEED: f32 = 0.02;
+
 // minecraft:water_movement
 
 /// ML `minecraftcomponent_water_movement`: `drag_factor` 0.8.

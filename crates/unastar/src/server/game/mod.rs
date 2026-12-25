@@ -22,6 +22,7 @@ mod command_tests;
 pub(crate) mod commands;
 mod containers;
 pub(crate) mod copper;
+pub(crate) mod creaking_heart;
 mod dragon_egg;
 pub mod durability;
 pub mod effects;
@@ -58,6 +59,8 @@ mod placement_capture_tests;
 #[cfg(test)]
 mod placement_item_tests;
 mod plugins;
+#[cfg(test)]
+mod privilege_tests;
 pub(crate) mod random_ticks;
 pub(crate) mod redstone;
 pub(crate) mod respawn_anchor;
@@ -67,6 +70,7 @@ pub(crate) mod signs;
 pub(crate) mod test_support;
 pub mod types;
 pub(crate) mod utility;
+mod wither;
 
 use bevy_ecs::prelude::*;
 pub(crate) use block_drops::{block_drops, drop_block_items, loot_stacks, tile_drops};
@@ -83,6 +87,7 @@ use jolyne::valentine::EnumsGameType;
 use jolyne::valentine::types::{BlockPos, Vec3};
 pub(crate) use loot::{LootContext, LootLevel, biome_tags_at};
 pub(crate) use packet_queues::MovementEvents;
+pub(crate) use plugins::queue_actions;
 use std::sync::Arc;
 use tracing::{error, info, warn};
 
@@ -557,6 +562,9 @@ impl GameServer {
         ecs.world_mut()
             .add_observer(jukebox::drop_record_when_replaced);
         utility::install(ecs.world_mut());
+        creaking_heart::install(ecs.world_mut());
+        ecs.world_mut()
+            .init_resource::<crate::entity::mob::boss::bar::BossBars>();
         ecs.world_mut().init_resource::<fire::FireTicks>();
         ecs.world_mut().init_resource::<fire::FireRandom>();
         ecs.world_mut().add_observer(fire::note_fire);
@@ -993,6 +1001,29 @@ impl GameServer {
                 .after(despawn_dead)
                 .before(tick_block_breaking),
         );
+        // Creaking hearts, before their creakings ask whether they are bound.
+        ecs.schedule_mut().add_systems(
+            creaking_heart::tick_hearts
+                .in_set(EntityLogicSet)
+                .after(crate::world::clock::tick_world_clock)
+                .after(despawn_dead)
+                .before(crate::entity::mob::life::sensors::tick_environment_sensors),
+        );
+        // Withers grow, break out of blocks and take up their armour after this
+        // tick's hurts.
+        ecs.schedule_mut().add_systems(
+            crate::entity::mob::boss::wither::tick_withers
+                .in_set(EntityLogicSet)
+                .after(crate::entity::mob::combat::death::tick_dying)
+                .before(tick_block_breaking),
+        );
+        // The ender dragon, after this tick's hurts too.
+        ecs.schedule_mut().add_systems(
+            crate::entity::dragon::tick_dragons
+                .in_set(EntityLogicSet)
+                .after(crate::entity::mob::boss::wither::tick_withers)
+                .before(tick_block_breaking),
+        );
         // Environment sensors, timers, then anger. Their group changes
         // apply at the next tick's definition barrier (`PhysicsSet`), which
         // is when anger that spread this tick starts on its receivers.
@@ -1019,6 +1050,7 @@ impl GameServer {
             (
                 crate::entity::mob::life::despawn::despawn_mobs,
                 crate::entity::mob::life::despawn::despawn_mobs_by_filters,
+                crate::entity::mob::life::instant_despawn::despawn_instantly,
             )
                 .chain()
                 .in_set(EntityLogicSet)
@@ -1096,6 +1128,7 @@ impl GameServer {
                 crate::entity::mob::net::sound::flush_synced_sounds,
                 crate::entity::mob::derive::sync_mob_health,
                 crate::entity::mob::net::network::sync_mob_viewers,
+                crate::entity::mob::boss::bar::sync_boss_bars,
                 crate::entity::riding::links::sync_links,
             )
                 .chain()
@@ -2288,7 +2321,7 @@ mod tests {
     }
 
     #[test]
-    fn configured_operators_are_granted_on_join_by_name_or_xuid() {
+    fn configured_operators_are_granted_on_join_by_proven_xuid() {
         let mut server = GameServer::with_config(ServerConfig {
             world: crate::world::WorldConfig::void_spawn_platform(1),
             operators: vec!["MobBot".into(), "2535400000000042".into()],
@@ -2315,10 +2348,12 @@ mod tests {
                 .get::<crate::command::Operator>(entity)
                 .is_some()
         };
-        assert!(join(1, "mobbot", None), "names match case-insensitively");
-        assert!(join(2, "Someone", Some("2535400000000042")));
-        assert!(!join(3, "Someone", Some("2535400000000043")));
-        assert!(!join(4, "MobBot2", None));
+        assert!(join(1, "Someone", Some("2535400000000042")));
+        assert!(!join(2, "Someone", Some("2535400000000043")));
+        // A name is nobody's, listed or not, and neither is an XUID as one.
+        assert!(!join(3, "MobBot", None));
+        assert!(!join(4, "MobBot", Some("2535400000000044")));
+        assert!(!join(5, "2535400000000042", None));
     }
 
     fn join_for_events(server: &mut GameServer, session_id: u64) -> Entity {

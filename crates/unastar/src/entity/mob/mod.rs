@@ -14,8 +14,9 @@
 //!   not describe; [`persistence`]: saving and restoring mobs.
 //! - [`components`]: the behaviour-pack component kinds, one file per family.
 //! - [`ai`], [`combat`], [`life`] (ageing, breeding, egg laying, despawn),
-//!   [`environment`] (air, freezing, thorns), [`interaction`] and [`net`]
-//!   (replication and sounds): the systems.
+//!   [`environment`] (air, freezing, thorns), [`boss`] (boss bars, the
+//!   wither), [`interaction`] and [`net`] (replication and sounds): the
+//!   systems.
 //!
 //! Tick order (see `server::game`): the definition apply barrier, then
 //! [`derive_mob_state`] (re-derives body/flags/metadata/attributes when the
@@ -25,11 +26,13 @@
 pub mod ai;
 pub mod archetype;
 pub mod attributes;
+pub mod boss;
 pub mod combat;
 pub mod components;
 pub mod constants;
 pub mod derive;
 pub mod environment;
+pub mod event_actions;
 pub mod events;
 mod facts;
 pub mod gear;
@@ -50,6 +53,7 @@ use bevy_ecs::prelude::*;
 use glam::DVec3;
 use jolyne::valentine::actor_flags;
 use thiserror::Error;
+use unastar_data::actor_identifiers::ActorType;
 
 pub use archetype::{ArchetypeError, MobArchetype, MobRegistry, MobRegistryError};
 pub(crate) use derive::derive_entity;
@@ -367,6 +371,10 @@ fn spawn_mob_with(
         life::genetics::draw_genes(world, entity);
     }
     apply_pending_definitions(world);
+    if archetype.native.wither {
+        boss::wither::born(world, entity, cause == SpawnCause::Loaded);
+    }
+    crate::entity::dragon::born(world, entity, archetype.actor_type);
     derive_entity(world, entity);
     // What the mob spawned with is what `UpdateAttributes` reports as the
     // defaults; its viewers get every attribute once more after the
@@ -493,6 +501,12 @@ fn spawn_unattached(
         if archetype.native.shell {
             life::shulker::actor_data(&mut metadata, position);
         }
+        if archetype.native.wither {
+            boss::wither::actor_data(&mut metadata);
+        }
+        if archetype.actor_type == ActorType::EnderDragon {
+            crate::entity::dragon::actor_data(&mut metadata);
+        }
         if archetype.native.slime.is_some() {
             // The slime classes' summons carry it at 0 (nothing yet).
             metadata.set_byte(jolyne::valentine::actor_data_i_ds::CLIENT_EVENT, 0);
@@ -529,6 +543,7 @@ fn spawn_unattached(
             crate::entity::components::Projectile,
             crate::entity::projectile::ProjectileFlight {
                 owner: None,
+                bounced_off: None,
                 launched_tick,
                 critical: false,
             },
@@ -545,8 +560,11 @@ fn spawn_unattached(
             FallDistance::default(),
             crate::entity::components::WallClimbing::default(),
             crate::entity::systems::physics::contact::BlockContact::default(),
-            ai::MobBrain::default(),
         ));
+        // The dragon thinks for itself (`entity::dragon`).
+        if archetype.actor_type != ActorType::EnderDragon {
+            entity.insert(ai::MobBrain::default());
+        }
         if let Some(resistance) = knockback_resistance {
             entity.insert(resistance);
         }
