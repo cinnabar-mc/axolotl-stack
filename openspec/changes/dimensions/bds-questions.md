@@ -147,6 +147,11 @@ arrows while it perches; what a dragon summoned in the Overworld flies around; `
 
 **Q22. Gateways and shulkers.** Walk into a gateway, throw a pearl through; where one comes out the first and the second time.
 A shulker: peek, bullet path and hit, teleport when hurt at half health, colour, the box it drops.
+Also, each as a scene with a control: a shulker on a slab, a fence, glass and mud; its holder broken; a block put in front
+of its lid; its health after an arrow and a punch while shut and while open; another shulker's bullet on an open one, 50
+times, alone and with five around. An end crystal: placed under a block one and two above, beside another, on crying
+obsidian; its block mined; walked into; hit by a snowball, an arrow, TNT, another crystal and `/kill` (which explode, and in
+which tick); 20 in a row.
 
 ## Terrain (lane 8)
 

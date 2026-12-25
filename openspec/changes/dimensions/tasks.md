@@ -151,9 +151,9 @@ Files: `entity/mob/` (shulker, in new files), `entity/projectile/` (bullet), `se
 the shulker itself can start now. Needs: Q22.
 
 - [ ] 9.1 Claims for the lane's rows
-- [ ] 9.2 The shulker: peek, bullets, levitation, teleport, colours, shells; its rows
+- [x] 9.2 The shulker: peek, bullets, levitation, teleport, colours, shells; its rows (`entity/mob/life/shulker.rs`, `entity/projectile/homing.rs`; Q22 is still to be compared)
 - [ ] 9.3 End cities from the generator arrive with their shulkers, chests and the elytra in its frame
-- [ ] 9.4 Endermen spawn over the End, none on the main island during the fight if Q21 says so; a projectile breaks a chorus flower
+- [ ] 9.4 Endermen spawn over the End (at night, by the pack's rule; by day once 11.4 is in), none on the main island during the fight if Q21 says so; a projectile breaks a chorus flower (done)
 
 ## 10. Dragon fight
 
@@ -161,7 +161,7 @@ Files: `entity/dragon/` (new), `entity/end_crystal.rs` (new), `server/game/boss_
 5 for the exit portal and gateways; the actors can start now. Needs: Q21.
 
 - [ ] 10.1 Claims for the lane's rows
-- [ ] 10.2 End crystals: placing, exploding, beams (`feat/end-in-play`); healing (done, `entity/dragon/crystals.rs`); the pillars' crystals with 10.4
+- [ ] 10.2 End crystals: placing, exploding (done, `entity/end_crystal.rs`), beams; healing (done, `entity/dragon/crystals.rs`); the pillars' crystals with 10.4
 - [ ] 10.3 The dragon: parts, phases, flight, breath and fireball, damage by part, healing (done, `entity/dragon/`); compared with Q21's timeline (open)
 - [ ] 10.4 As [dragon-fight.md](dragon-fight.md) says: `DragonFight` (server-wide, holds `ActorRef`): first arrival, boss bar for players in range, death, experience, egg, exit portal, gateways, respawn by four crystals; survives a restart in any phase
 - [ ] 10.5 The egg teleports (done, `server/game/dragon_egg.rs`); the bed kills (explosions hurt it by part; beds with 11); a player that disconnects or dies in the fight gets the bar back (done, `entity/mob/boss/bar.rs`)
