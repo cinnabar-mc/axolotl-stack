@@ -42,6 +42,10 @@ pub const DEFAULT_CHUNK_SIZE: u32 = 128 * 1024;
 /// gophertunnel `DefaultResourcePackChunkSendDelay`.
 pub const DEFAULT_CHUNK_INTERVAL: Duration = Duration::from_millis(200);
 
+/// Largest pack packet a server decodes. An answer names the packs a client wants, about 45
+/// bytes each, so this is room for some 1,400; decoded it takes up to 48 times as much.
+pub const MAX_PACK_ANSWER_BYTES: usize = 64 * 1024;
+
 /// `ResourcePacksInfo` world template version for a world not created from a
 /// template, as BDS 1.26.51 sends it (with the nil UUID).
 ///

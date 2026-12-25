@@ -385,10 +385,9 @@ mod client_server {
         )
         .unwrap();
         let (auth, client) = decode_login_request(&request).unwrap();
-        let accepted =
-            authenticate_login_with(&provider(&provider_key), &auth, &client, true, false)
-                .await
-                .unwrap();
+        let accepted = authenticate_login_with(&provider(&provider_key), auth, client, true, false)
+            .await
+            .unwrap();
         assert_eq!(accepted.identity.trust(), Trust::AwaitingKeyProof);
         assert_eq!(accepted.identity.claimed_xuid(), Some("2535428123456789"));
         assert_eq!(
