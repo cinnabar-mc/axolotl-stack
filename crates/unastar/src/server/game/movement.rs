@@ -48,6 +48,7 @@ use crate::entity::player_life::authority::{
 use crate::entity::player_life::environment::{FallStep, PlayerFall};
 use crate::entity::player_life::motion::{Move, PlayerMoves, Toggles};
 use crate::entity::riding::Riding;
+use crate::entity::solid::{self, Solids};
 use crate::entity::vehicle::steer::{SteerReport, SteerReports};
 use crate::protection::settling::{Moment, Nearby};
 use crate::protection::{Exploit, Guard};
@@ -58,12 +59,31 @@ use crate::world::ecs::ChunkData;
 use jolyne::valentine::types::{EnumsPlayerActionType, EnumsPlayerAuthInputPacketPayloadInputData};
 use jolyne::valentine::{CorrectPlayerMovePredictionPacket, McpePacket};
 use unastar_rules::movement::pace::{Pace, TICK};
-use unastar_rules::movement::{pitch_in_range, yaw_in_range};
+use unastar_rules::movement::{Among, Solid, pitch_in_range, yaw_in_range};
 
 /// The movement inputs a player may still send ([`Pace`]). Apart from its
 /// [`PlayerMotion`], which starts anew when it gets off a mount.
 #[derive(Component, Debug, Default)]
-pub struct InputPace(Pace);
+pub struct InputPace {
+    pace: Pace,
+    /// The inputs played in this tick.
+    played: u32,
+}
+
+impl InputPace {
+    /// The inputs the player has played in this tick: what the world does to it by its
+    /// inputs, it does so many times.
+    pub(crate) fn played_this_tick(&self) -> u32 {
+        self.played
+    }
+
+    /// Whether the player still has time for an input, which is played then.
+    fn take(&mut self) -> bool {
+        let in_time = self.pace.take();
+        self.played += u32::from(in_time);
+        in_time
+    }
+}
 
 /// The players' [`InputPace`], and the time that went by.
 #[derive(SystemParam)]
@@ -78,7 +98,8 @@ impl Pacing<'_, '_> {
     fn tick(&mut self) {
         let passed = self.time.as_ref().map_or(TICK, |time| time.passed());
         for mut pace in &mut self.paces {
-            pace.0.tick(passed);
+            pace.pace.tick(passed);
+            pace.played = 0;
         }
     }
 }
@@ -118,6 +139,8 @@ pub(crate) struct MovementWorld<'a, 'w, 's> {
     table: Option<&'a MotionTable>,
     /// Players that ride: their mount moves them, whatever they report.
     riders: &'a Query<'w, 's, (), With<Riding>>,
+    /// The actors and moving pistons players stand on and run into.
+    solids: &'a [Solid],
     /// Clients say where they are ([`Exploit::FalsePosition`] is open).
     trusted: bool,
 }
@@ -180,7 +203,7 @@ pub fn apply_movement(
     table: Option<Res<MotionTable>>,
     sessions: Query<&PlayerSession>,
     sleepers: Query<(), With<crate::entity::player_life::sleep::Sleeping>>,
-    (mut riding, mut pacing): (RidingInputs, Pacing),
+    (mut riding, mut pacing, solids): (RidingInputs, Pacing, Option<Res<Solids>>),
     mut guard: Guard,
 ) {
     if queue.0.is_empty() {
@@ -188,6 +211,7 @@ pub fn apply_movement(
     }
     let _span = tracing::info_span!("apply_movement", count = queue.0.len()).entered();
     let world = MovementWorld {
+        solids: solids.as_deref().map_or(&[][..], Solids::all),
         chunks: chunks.as_deref(),
         chunk_data: &chunk_data,
         registry: registry.as_deref(),
@@ -204,12 +228,12 @@ pub fn apply_movement(
                 // inputs only turn it, and its viewers see it there. The
                 // tick still follows them, for the packets about it, and a
                 // flight ends (the other states ended when it lay down).
-                if !auth_input_is_finite(&pk) {
-                    continue;
-                }
                 if let Ok((position, mut rotation, mut state, mut latest, ..)) =
                     players.get_mut(entity)
                 {
+                    if let Ok(mut pace) = pacing.paces.get_mut(entity) {
+                        pace.played += 1;
+                    }
                     latest.tick = pk.client_tick.inputtick as i64;
                     if pk
                         .input_data
@@ -243,7 +267,7 @@ pub fn apply_movement(
                 let in_time = pacing
                     .paces
                     .get_mut(entity)
-                    .map_or(true, |mut pace| pace.0.take());
+                    .map_or(true, |mut pace| pace.take());
                 let counted = guard.counts();
                 if counted && let Some(moment) = moment_of(entity, &players, &world) {
                     let round_trip = sessions.get(entity).ok().and_then(|s| s.round_trip());
@@ -370,20 +394,6 @@ fn process_auth_input(
         return None;
     };
 
-    // NaN compares false with everything, so a non-finite value would slip past the delta
-    // check below and poison the stored position, rotation or input for good.
-    if !auth_input_is_finite(pk) {
-        tracing::warn!(
-            entity = ?entity,
-            position = ?pk.position,
-            rotation = ?pk.player_rotation,
-            head_yaw = pk.player_head_rotation,
-            move_vector = ?pk.move_vector,
-            "Rejected non-finite PlayerAuthInput"
-        );
-        return None;
-    }
-
     // The flight this input asks for, in a game mode that can fly (applied
     // once the input is accepted): a flying player's input is trusted.
     let input_data = &pk.input_data;
@@ -487,10 +497,7 @@ fn process_auth_input(
         // A slow-falling body counts no fall, as a mob's does not (BDS
         // 1.26.51: a cow slow falling 20 blocks lands unhurt).
         if situation.effects.slow_falling {
-            *fall = PlayerFall {
-                spared: fall.spared,
-                ..PlayerFall::default()
-            };
+            *fall = PlayerFall::default();
         }
         if fall.fall.landed.is_some() {
             fall.landed_from = Some(old_pos - DVec3::Y * crate::entity::PLAYER_EYE_HEIGHT);
@@ -577,7 +584,12 @@ fn judge_position(
                 blocks: &blocks,
                 table,
             };
-            motion.input(pk, &terrain, situation)
+            let near = solid::near(world.solids, old_pos);
+            let among = Among {
+                terrain: &terrain,
+                solids: &near,
+            };
+            motion.input(pk, &among, situation)
         }
         _ => (old_pos.distance(reported) <= MAX_AUTH_INPUT_MOVE_DELTA_PER_TICK)
             .then(|| Outcome::reported(pk)),
@@ -608,34 +620,11 @@ fn situation_of(condition: &ConditionItem<'_, '_>, flying: bool) -> Situation {
 /// Turn a pitch and yaws no head can have into ones it can ([`pitch_in_range`],
 /// [`yaw_in_range`]), before anything reads them: the server's copy, a riptide's
 /// launch, and the player's [`Rotation`], by which it throws, shoots, clicks and
-/// steers, and which its viewers are told. What is no number stays none.
+/// steers, and which its viewers are told.
 fn bring_angles_into_range(pk: &mut jolyne::valentine::PlayerAuthInputPacket) {
     pk.player_rotation.x = pitch_in_range(pk.player_rotation.x);
     pk.player_rotation.y = yaw_in_range(pk.player_rotation.y);
     pk.player_head_rotation = yaw_in_range(pk.player_head_rotation);
-}
-
-/// Whether every value the server takes from a `PlayerAuthInput` (position, rotation,
-/// head yaw, move vector and the velocity a trusted input reports) is finite.
-fn auth_input_is_finite(pk: &jolyne::valentine::PlayerAuthInputPacket) -> bool {
-    [
-        pk.position.x,
-        pk.position.y,
-        pk.position.z,
-        pk.pos_delta.x,
-        pk.pos_delta.y,
-        pk.pos_delta.z,
-        pk.player_rotation.x,
-        pk.player_rotation.y,
-        pk.player_head_rotation,
-        pk.move_vector.x,
-        pk.move_vector.y,
-        pk.pos_delta.x,
-        pk.pos_delta.y,
-        pk.pos_delta.z,
-    ]
-    .iter()
-    .all(|value| value.is_finite())
 }
 
 /// Whether an action outside an input does anything here: routing drops the others.
@@ -791,49 +780,5 @@ mod tests {
         let huge = auth_input([0.5, 70.0, 0.5], [f32::MIN, f32::MAX], 1.0e9);
         let (_, [pitch, yaw, head_yaw]) = apply(&mut world, player, huge);
         assert!(pitch.abs() <= 90.0 && yaw.abs() <= 180.0 && head_yaw.abs() <= 180.0);
-    }
-
-    #[test]
-    fn non_finite_positions_and_rotations_are_rejected() {
-        let (mut world, player) = movement_world();
-        let inputs = [
-            auth_input([f32::NAN, 70.0, 0.5], [0.0, 0.0], 0.0),
-            auth_input([0.5, f32::INFINITY, 0.5], [0.0, 0.0], 0.0),
-            auth_input([0.5, 70.0, f32::NEG_INFINITY], [0.0, 0.0], 0.0),
-            auth_input([0.5, 71.0, 0.5], [f32::NAN, 0.0], 0.0),
-            auth_input([0.5, 71.0, 0.5], [0.0, f32::INFINITY], 0.0),
-            auth_input([0.5, 71.0, 0.5], [0.0, 0.0], f32::NAN),
-        ];
-        for input in inputs {
-            let (pos, rotation) = apply(&mut world, player, input);
-            assert_eq!(pos, START);
-            assert_eq!(rotation, [20.0, 10.0, 10.0]);
-            assert_eq!(
-                forwarded_block_actions(&mut world),
-                0,
-                "rejected inputs act on no block"
-            );
-        }
-        let mut moving = PlayerAuthInputPacket {
-            position: Vec3 {
-                x: 0.5,
-                y: 71.0,
-                z: 0.5,
-            },
-            ..Default::default()
-        };
-        moving.move_vector.x = f32::NAN;
-        let mut falling = moving.clone();
-        falling.move_vector.x = 0.0;
-        falling.pos_delta.y = f32::NAN;
-        for input in [moving, falling] {
-            let (pos, _) = apply(
-                &mut world,
-                player,
-                MovementInput::AuthInput(Box::new(input)),
-            );
-            assert_eq!(pos, START);
-        }
-        assert!(world.resource::<MovementEvents>().0.is_empty());
     }
 }

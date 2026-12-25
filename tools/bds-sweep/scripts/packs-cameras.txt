@@ -1,0 +1,54 @@
+# Session K1, question 6: cameras of a pack, and what its items and blocks do.
+#   python tools/bds-sweep/player_script.py tools/bds-sweep/scripts/packs-cameras.txt --label packs-cameras
+# Read in the join: CameraPresets, CameraAimAssistPresets and CameraSpline (which of things:in_cameras and
+# things:in_camera is there), and the content log's complaints. Afterwards: the CameraInstruction of play_spline, the
+# answers of /aimassist, UpdateBlock (what things:placer places on stone and on dirt, whether stone takes the place of
+# things:soft, whether the lamp beside things:wire is lit) and AddActor with SetActorMotion (how things:ball flies).
+property gamemode=creative
+property content-log-console-output-enabled=true
+pack behavior cameras
+launch Maker
+cmd gamerule domobspawning false
+cmd gamerule dodaylightcycle false
+cmd tp Maker 0.5 -60 0.5
+wait 2
+mark cameras
+cmd camera Maker set things:aiming
+cmd aimassist Maker set
+cmd camera Maker play_spline things:in_cameras
+cmd camera Maker set things:drone
+cmd camera Maker play_spline things:in_cameras
+wait 4
+cmd camera Maker play_spline things:in_camera
+wait 4
+cmd aimassist Maker set 60 20 12 distance things:aim
+cmd camera Maker clear
+wait 1
+mark placer
+cmd setblock 2 -61 0 stone
+cmd setblock 2 -61 2 dirt
+cmd clear Maker
+cmd give Maker things:placer 4
+wait 1
+order Maker select 0
+order Maker use-on 2 -61 0 1
+wait 1
+order Maker use-on 2 -61 2 1
+wait 1
+cmd clear Maker
+cmd give Maker stone
+wait 1
+order Maker use-on 2 -60 0 1
+wait 1
+mark redstone
+cmd setblock 5 -60 5 redstone_torch
+cmd setblock 5 -59 5 things:wire
+cmd setblock 6 -59 5 redstone_lamp
+wait 1
+mark thrown
+cmd clear Maker
+cmd give Maker things:ball 4
+wait 1
+order Maker use
+wait 3
+quit Maker

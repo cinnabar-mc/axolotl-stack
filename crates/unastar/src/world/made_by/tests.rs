@@ -1,0 +1,428 @@
+use super::*;
+use crate::storage::blazedb::BlazeDBProvider;
+use crate::storage::level::dat::NewWorld;
+use crate::storage::level::records::BDS_KEY;
+use crate::storage::{ChunkColumn, LevelDBWorldProvider};
+use crate::world::ChunkPos;
+
+/// Below 0: the versions of the Bedrock-style Overworld differ in it.
+const SEED: i64 = -7;
+const JAVA: WorldGenerator = WorldGenerator::Java { seed: SEED };
+const OTHER: WorldGenerator = WorldGenerator::Java { seed: 12345 };
+const BEDROCK: WorldGenerator = WorldGenerator::bedrock(SEED);
+const FIRST_BEDROCK: WorldGenerator = WorldGenerator::Bedrock {
+    seed: SEED,
+    version: 1,
+};
+const FLAT: WorldGenerator = WorldGenerator::SuperFlat;
+const FIRST_FLAT: WorldGenerator = WorldGenerator::RaisedFlat;
+
+const FULL: Build = Build {
+    java_templates: true,
+    bedrock: true,
+};
+const DEFAULT: Build = Build {
+    java_templates: false,
+    bedrock: false,
+};
+
+/// A world's folder with its database open.
+struct Saved {
+    _directory: tempfile::TempDir,
+    files: LevelFiles,
+    records: LevelDBWorldProvider,
+}
+
+impl Saved {
+    fn new() -> Self {
+        let directory = tempfile::tempdir().unwrap();
+        Self {
+            files: LevelFiles::new(directory.path().join("world")),
+            records: LevelDBWorldProvider::open(directory.path().join("db")).unwrap(),
+            _directory: directory,
+        }
+    }
+
+    /// As it is after a save: with a `level.dat` of [`SEED`].
+    fn with_level(self, generator: i32) -> Self {
+        let dat = LevelDat::fresh(&NewWorld {
+            level_name: "world".into(),
+            seed: SEED,
+            generator,
+            game_type: 0,
+            difficulty: 1,
+            raised: false,
+        });
+        self.files.write(&dat, "world").unwrap();
+        self
+    }
+
+    async fn saved_by_bds(self) -> Self {
+        let record = (BDS_KEY.to_vec(), b"any".to_vec());
+        let put = self.records.save_level_records(vec![record], Vec::new());
+        put.await.unwrap();
+        self
+    }
+
+    /// With a chunk `generator` made at `at`.
+    async fn with_chunk(self, generator: WorldGenerator, at: ChunkPos, dimension: i32) -> Self {
+        save(&self.records, generator, at, dimension).await;
+        self
+    }
+
+    async fn settle(
+        &self,
+        build: Build,
+        mut world: WorldConfig,
+    ) -> Result<WorldConfig, LevelDataError> {
+        settle_in(build, &mut world, &self.files, &self.records, &self.records).await?;
+        Ok(world)
+    }
+
+    /// The generators of the three dimensions when a server with `config` starts.
+    async fn start(&self, config: WorldConfig) -> [WorldGenerator; 3] {
+        let world = self.settle(FULL, config).await.unwrap();
+        Dimension::ALL.map(|dimension| world.beside(dimension).unwrap().generator)
+    }
+
+    async fn record(&self) -> Option<Compound> {
+        let stored = self.records.load_level_records().await.unwrap();
+        let record = stored.iter().find(|(key, _)| key == GENERATORS_KEY)?;
+        Some(read_record(&record.1).unwrap())
+    }
+}
+
+async fn save(chunks: &dyn WorldProvider, generator: WorldGenerator, at: ChunkPos, of: i32) {
+    let column = ChunkColumn::new(generator.build().generate_proto(at).chunk);
+    chunks.save_column(at, of, &column).await.unwrap();
+    chunks.flush().await.unwrap();
+}
+
+fn asking(generator: WorldGenerator) -> WorldConfig {
+    WorldConfig {
+        generator,
+        ..WorldConfig::default()
+    }
+}
+
+/// A server that runs only `dimension`.
+fn alone(dimension: i32, generator: WorldGenerator) -> WorldConfig {
+    WorldConfig {
+        dimension,
+        ..asking(generator)
+    }
+}
+
+#[tokio::test]
+async fn a_new_world_keeps_what_its_first_start_chose() {
+    let world = Saved::new();
+    assert_eq!(world.start(asking(JAVA)).await, [JAVA; 3]);
+    let world = world.with_level(1);
+    // Neither another seed nor another generator in the config changes it.
+    for asked in [JAVA, OTHER, FLAT, BEDROCK] {
+        assert_eq!(world.start(asking(asked)).await, [JAVA; 3]);
+    }
+}
+
+#[tokio::test]
+async fn an_old_a_new_and_a_world_of_bds_get_their_generators_also_after_a_restart() {
+    let of_bds = Saved::new().with_level(1).saved_by_bds();
+    let flat_of_bds = || Saved::new().with_level(FLAT_OF_BDS).saved_by_bds();
+    let flat = [FLAT, BEDROCK, BEDROCK];
+    for (what, world, config, expected) in [
+        ("new", Saved::new(), BEDROCK, [BEDROCK; 3]),
+        (
+            "old",
+            Saved::new().with_level(1),
+            BEDROCK,
+            [FIRST_BEDROCK, JAVA, JAVA],
+        ),
+        ("BDS's", of_bds.await, OTHER, [BEDROCK; 3]),
+        ("BDS's flat", flat_of_bds().await, OTHER, flat),
+        ("BDS's flat, asked flat", flat_of_bds().await, FLAT, flat),
+    ] {
+        for start in ["first", "second"] {
+            let made = world.start(asking(config)).await;
+            assert_eq!(made, expected, "{what} world, {start} start");
+        }
+    }
+}
+
+/// A flat world from before the record goes on with its grass at y 3, a new one has
+/// it where BDS does, and both stay so. Where only the Nether or the End runs, a new
+/// one has it at y 3 too: they have no blocks below 0.
+#[tokio::test]
+async fn an_old_flat_world_keeps_its_height_and_a_new_one_has_that_of_bds() {
+    for dimension in [0, 1, 2] {
+        let new = match dimension {
+            0 => (2, FLAT, -61),
+            _ => (1, FIRST_FLAT, 3),
+        };
+        for (what, old, (version, made, grass)) in
+            [("old", true, (1, FIRST_FLAT, 3)), ("new", false, new)]
+        {
+            let mut world = Saved::new();
+            if old {
+                world = world.with_level(FLAT_OF_BDS);
+            }
+            for start in ["first", "second"] {
+                let config = world.settle(FULL, alone(dimension, FLAT)).await.unwrap();
+                assert_eq!(config.generator, made, "{what} world, {start} start");
+                let record = world.record().await.unwrap();
+                let field = ["Overworld", "NetherAlone", "TheEndAlone"][dimension as usize];
+                let entry = record.compound(field).unwrap();
+                assert_eq!(entry.int("Version").unwrap(), version);
+                let generator = config.generator.build();
+                let chunk = generator.generate_proto(ChunkPos::new(7, -7)).chunk;
+                assert_eq!(chunk.get_block(0, grass, 0), *blocks::GRASS_BLOCK);
+                assert_eq!(chunk.get_block(0, grass + 1, 0), *blocks::AIR);
+                // Saved by a running server.
+                world = world.with_level(FLAT_OF_BDS);
+            }
+        }
+    }
+}
+
+/// A platform in the void is no world to go on with, whoever saved it.
+#[tokio::test]
+async fn a_void_stays_as_the_config_says() {
+    let void = WorldGenerator::VoidSpawnPlatform {
+        platform_radius_chunks: 2,
+    };
+    let world = Saved::new().with_level(1).saved_by_bds().await;
+    assert_eq!(world.start(asking(void)).await, [void; 3]);
+    assert_eq!(world.record().await, None);
+}
+
+/// The Nether or the End alone: an old one keeps the first version, and the record
+/// has it apart from the one beside an Overworld.
+#[tokio::test]
+async fn a_dimension_that_runs_alone_keeps_its_generator_too() {
+    for (dimension, field) in [(1, "NetherAlone"), (2, "TheEndAlone")] {
+        let old = Saved::new().with_level(1);
+        for start in ["first", "second"] {
+            let world = old.settle(FULL, alone(dimension, BEDROCK)).await.unwrap();
+            assert_eq!(world.generator, FIRST_BEDROCK, "{field}, {start} start");
+            assert_eq!((world.nether, world.the_end), (None, None));
+        }
+        let record = old.record().await.unwrap();
+        assert_eq!(record.keys().collect::<Vec<_>>(), [field]);
+        // Beside an Overworld afterwards: still an old world.
+        assert_eq!(
+            old.start(asking(BEDROCK)).await,
+            [FIRST_BEDROCK, JAVA, JAVA]
+        );
+        assert_eq!(old.record().await.unwrap().len(), 4);
+
+        let new = Saved::new();
+        let world = new.settle(FULL, alone(dimension, BEDROCK)).await.unwrap();
+        assert_eq!(world.generator, BEDROCK);
+    }
+}
+
+/// A world whose generator the build lacks stops the start; nothing is written.
+#[tokio::test]
+async fn a_build_without_the_worlds_generator_says_what_it_needs() {
+    for (generator, dimension, needs) in [
+        (JAVA, 0, "java-worldgen"),
+        (JAVA, 1, "java-worldgen"),
+        (BEDROCK, 0, "bedrock-worldgen"),
+        (BEDROCK, 2, "bedrock-worldgen"),
+    ] {
+        let config = alone(dimension, generator);
+        let world = Saved::new();
+        for recorded in [false, true] {
+            if recorded {
+                world.settle(FULL, config).await.unwrap();
+            }
+            // Whatever the config asks for now, the record counts.
+            let asked = if recorded {
+                alone(dimension, FLAT)
+            } else {
+                config
+            };
+            let error = world.settle(DEFAULT, asked).await.unwrap_err().to_string();
+            assert!(error.contains(needs), "{generator:?}: {error}");
+            assert_eq!(world.record().await.is_some(), recorded);
+        }
+    }
+    // The Java-style Nether and End of a flat world only lack their structures.
+    let flat = Saved::new();
+    flat.settle(DEFAULT, asking(FLAT)).await.unwrap();
+    assert_eq!(flat.start(asking(FLAT)).await[0], FLAT);
+}
+
+/// A build without the Bedrock-style generators leaves the choice in a world of BDS
+/// to one that has them.
+#[tokio::test]
+async fn a_world_of_bds_waits_for_the_build_that_can_go_on_with_it() {
+    let world = Saved::new().with_level(1).saved_by_bds().await;
+    let java_only = Build {
+        bedrock: false,
+        ..FULL
+    };
+    let made = world.settle(java_only, asking(OTHER)).await.unwrap();
+    assert_eq!(made.generator, OTHER);
+    assert_eq!(world.record().await, None);
+    assert_eq!(world.start(asking(OTHER)).await, [BEDROCK; 3]);
+}
+
+#[tokio::test]
+async fn a_generator_from_the_future_stops_the_start() {
+    let world = Saved::new();
+    let mut entry = entry(JAVA).unwrap();
+    let Tag::Compound(fields) = &mut entry else {
+        unreachable!()
+    };
+    fields.insert("Version".into(), Tag::Int(JAVA_VERSION as i32 + 1));
+    let record = write_record(&[("Nether".to_owned(), entry)].into());
+    let put = world
+        .records
+        .save_level_records(vec![(GENERATORS_KEY.to_vec(), record)], Vec::new());
+    put.await.unwrap();
+    let result = world.settle(FULL, asking(JAVA)).await;
+    assert!(matches!(result, Err(LevelDataError::Record { .. })));
+}
+
+/// The record stays when the level data around it is saved.
+#[tokio::test]
+async fn a_save_of_the_level_data_leaves_the_record() {
+    use crate::world::level_data;
+    let world = Saved::new();
+    world.start(asking(JAVA)).await;
+    let mut h = crate::command::exec::test_support::Harness::new();
+    let records = std::sync::Arc::new(world.records);
+    level_data::open(
+        world.files.clone(),
+        records.clone(),
+        &level_data::new_world(&Default::default()),
+    )
+    .await
+    .unwrap()
+    .apply(h.world())
+    .unwrap();
+    level_data::capture(h.world())
+        .unwrap()
+        .write()
+        .await
+        .unwrap();
+    let stored = records.load_level_records().await.unwrap();
+    assert!(stored.iter().any(|(key, _)| key == GENERATORS_KEY));
+}
+
+/// A flat world of ours without a record whose chunks have their floor at y 0 goes on
+/// there: saved before there was a level.dat, opened by BDS since, or with a config that
+/// asks for something else by now. It is recorded, so nobody looks again.
+#[tokio::test]
+async fn an_old_flat_world_is_known_by_its_chunks() {
+    async fn ours() -> Saved {
+        let at = ChunkPos::new(-3, 700);
+        Saved::new().with_chunk(FIRST_FLAT, at, 0).await
+    }
+    async fn by_bds() -> Saved {
+        let ours = ours().await.with_level(FLAT_OF_BDS);
+        ours.saved_by_bds().await
+    }
+    for (what, world, build) in [
+        ("no level.dat", ours().await, FULL),
+        ("ours", ours().await.with_level(FLAT_OF_BDS), FULL),
+        ("opened by BDS", by_bds().await, FULL),
+        ("opened by BDS, small build", by_bds().await, DEFAULT),
+    ] {
+        for asked in [FLAT, JAVA] {
+            let settled = world.settle(build, asking(asked)).await.unwrap();
+            assert_eq!(settled.generator, FIRST_FLAT, "{what}, asked {asked:?}");
+        }
+        let record = world.record().await.unwrap();
+        let entry = record.compound("Overworld").unwrap();
+        assert_eq!(entry.int("Version").unwrap(), 1, "{what}");
+    }
+    // Asked for something else at once.
+    for world in [ours().await, by_bds().await] {
+        assert_eq!(world.start(asking(OTHER)).await[0], FIRST_FLAT);
+    }
+}
+
+/// Chunks of other worlds, of BDS's flat ones, of the void and of other dimensions make
+/// no old flat world.
+#[tokio::test]
+async fn other_chunks_make_no_old_flat_world() {
+    let at = ChunkPos::new(0, 0);
+    let void = WorldGenerator::VoidSpawnPlatform {
+        platform_radius_chunks: 0,
+    };
+    for (what, generator, dimension) in [
+        ("the height of BDS", FLAT, 0),
+        ("the void", void, 0),
+        ("the Nether", FIRST_FLAT, 1),
+    ] {
+        let world = Saved::new().with_chunk(generator, at, dimension).await;
+        assert_eq!(world.start(asking(FLAT)).await[0], FLAT, "{what}");
+    }
+    let bds = Saved::new().with_chunk(FLAT, at, 0).await;
+    let bds = bds.with_level(FLAT_OF_BDS).saved_by_bds().await;
+    assert_eq!(bds.start(asking(OTHER)).await, [FLAT, BEDROCK, BEDROCK]);
+
+    // Terrain with bedrock at the floors but no dirt on it, and bedrock somebody placed.
+    let mut chunk = Chunk::new(0, 0);
+    chunk.fill_layers(-64..-63, *blocks::BEDROCK);
+    chunk.fill_layers(-63..60, *blocks::STONE);
+    assert_eq!(flat_floor(&chunk), None);
+    chunk.fill_layers(0..1, *blocks::BEDROCK);
+    assert_eq!(flat_floor(&chunk), None);
+    let mut chunk = FLAT.build().generate_proto(at).chunk;
+    chunk.fill_layers(0..1, *blocks::BEDROCK);
+    chunk.fill_layers(1..3, *blocks::DIRT);
+    assert_eq!(flat_floor(&chunk), Some(FLAT));
+}
+
+#[tokio::test]
+async fn an_old_flat_world_in_blazedb_is_known_by_its_chunks_too() {
+    let directory = tempfile::tempdir().unwrap();
+    let chunks = BlazeDBProvider::open(directory.path().join("db"), None).unwrap();
+    let files = LevelFiles::new(directory.path().join("world"));
+    save(&*chunks, FIRST_FLAT, ChunkPos::new(5, -6), 0).await;
+    let mut world = asking(FLAT);
+    settle_in(FULL, &mut world, &files, &*chunks, &*chunks)
+        .await
+        .unwrap();
+    assert_eq!(world.generator, FIRST_FLAT);
+    chunks.close().await.unwrap();
+}
+
+/// The level.dat of an old flat world has air below the layers, so that BDS may go on
+/// where the world lies; a new one has BDS's own text.
+#[tokio::test]
+async fn the_level_dat_says_where_a_flat_world_lies() {
+    use crate::server::ServerConfig;
+    use crate::world::level_data;
+    for (generator, below) in [(FIRST_FLAT, Some(64)), (FLAT, None)] {
+        for saved_before in [false, true] {
+            let mut world = Saved::new();
+            if saved_before {
+                world = world.with_level(FLAT_OF_BDS);
+            }
+            let config = ServerConfig {
+                world: asking(generator),
+                ..ServerConfig::default()
+            };
+            let mut h = crate::command::exec::test_support::Harness::new();
+            let new_world = level_data::new_world(&config);
+            level_data::open(
+                world.files.clone(),
+                std::sync::Arc::new(world.records),
+                &new_world,
+            )
+            .await
+            .unwrap()
+            .apply(h.world())
+            .unwrap();
+            let save = level_data::capture(h.world()).unwrap();
+            save.write().await.unwrap();
+            let layers = world.files.read().unwrap().unwrap().flat_layers().unwrap();
+            let air = layers.iter().find(|(block, _)| block == "minecraft:air");
+            assert_eq!(air.map(|(_, count)| *count), below);
+            assert_eq!(layers.len(), if below.is_some() { 4 } else { 3 });
+        }
+    }
+}

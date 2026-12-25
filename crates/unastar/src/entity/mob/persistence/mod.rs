@@ -8,7 +8,7 @@
 //! | Tag | Type | Meaning |
 //! |---|---|---|
 //! | `identifier` | String | actor identifier |
-//! | `UniqueID` | Long | unique ID, stable across saves ([`MobUniqueId`]) |
+//! | `UniqueID` | Long | unique ID, stable across saves ([`MobUniqueId`]); the record's key comes of it (`storage::keys::actor_key`). BDS writes the bytes of the key into the record too, as a string that is no text: they are left out as it is read (`item::nbt::without_storage_keys`) |
 //! | `Pos` | List of 3 Float | feet position |
 //! | `Rotation` | List of 2 Float | body yaw, pitch (degrees) |
 //! | `Motion` | List of 3 Float | velocity, blocks per tick |
@@ -35,7 +35,7 @@
 //! | `OwesTrade` | Byte | it kept a player's currency and has not paid for it yet |
 //! | `canPickupItems`, `hasSetCanPickupItems` | Byte | the `pickup_based_on_chance` roll, once made |
 //! | `Pose` | Compound | an armor stand's ([`super::armor_stand`]): `PoseIndex` (Int, 0 to 12) and `LastSignal` (Int, the redstone signal it last saw) |
-//! | `LinksTag` | List of Compound | mob riders ([`crate::entity::riding::persist`]): `entityID` (Long, the rider's `UniqueID`) and `LinkID` (Int, its place) |
+//! | `LinksTag` | List of Compound | mob riders ([`crate::entity::riding::persist`]): `entityID` (Long, the rider's `UniqueID`) and `linkID` (Int, its place) |
 //! | `CustomName` | String | the name a name tag or a command gave the mob, when named |
 //! | `CustomNameVisible` | Byte | the name shows from afar (`minecraft:nameable` `always_show`), with `CustomName` |
 //! | `LeasherID` | Long | the `UniqueID` of the holder of the lead it is on ([`super::leash`]), when leashed |
@@ -43,7 +43,7 @@
 //! | `Invul`, `AirAttack` | Int, Byte | a wither's ticks left to grow, and whether it is not armoured yet ([`super::boss::wither`]) |
 //! | `Temper` | Int | how near a wild mount is to being tamed ([`super::mounts::temper`]) |
 //! | `RawtextName`, `InteractiveText`, `Actions`, `Variant`, `PlayerSceneMapping` | | what an NPC is called, says, runs and looks like ([`super::npc`]) |
-//! | `Dead`, `DeathTime` | Byte, Short | an ender dragon is dying, for so many ticks ([`crate::entity::dragon`]); no other mob is saved dead |
+//! | `Dead`, `DeathTime` | Byte, Short | an ender dragon or a wither is dying, for so many ticks ([`crate::entity::dragon`], [`crate::entity::mob::boss::wither`]); no other mob is saved dead |
 //! | `ShowBottom` | Byte | the foot of an end crystal shows |
 //! | `Tags` | List of String | the `/tag` tags in the order they were added, when any |
 //! | `Offers`, `TradeTier`, `TradeExperience`, ... | | a trader's offers and level ([`crate::entity::mob::trade::record`]) |
@@ -71,7 +71,7 @@
 //! list names the same record.
 
 #[cfg(test)]
-mod bds_zombie;
+pub(in crate::entity::mob) mod bds_zombie;
 mod bucketed;
 mod copied;
 mod load;
@@ -94,6 +94,7 @@ use save::encode_mob;
 use crate::entity::components::{DroppedItem, FallingBlock, ItemEntityStack, Position, Projectile};
 use crate::entity::dragon::Dragon;
 use crate::entity::mob::MobKind;
+use crate::entity::mob::boss::wither::Fading;
 use crate::entity::mob::gear::inventory::MobInventory;
 use crate::entity::mob::gear::{MobEquipment, PendingEquip};
 use crate::entity::mob::leash::knot::LeashKnot;
@@ -102,7 +103,7 @@ use crate::entity::mob::village::saved::SavedVillages;
 use crate::entity::painting::{self, Painting};
 use crate::entity::xp_orb::XpOrb;
 use crate::server::game::item_use::fishing::FishingHook;
-use crate::server::game::waits::{self, StoredWaits, Waits};
+use crate::server::game::waits::{self, StoredWaits, Unused, Waits};
 use crate::storage::{ChunkColumn, StoredActor};
 use crate::world::ChunkPos;
 use crate::world::ecs::{
@@ -300,10 +301,12 @@ pub fn unload_mob(world: &mut World, mob: Entity) {
     world.despawn(mob);
 }
 
-/// Whether `mob` is dying and not saved any more. A dragon is until its death is
-/// over: it pays only then.
+/// Whether `mob` is dying and not saved any more. A dragon and a wither are until their
+/// death is over: they pay only then.
 fn gone_with_its_death(world: &World, mob: Entity) -> bool {
-    world.get::<Dead>(mob).is_some() && world.get::<Dragon>(mob).is_none()
+    world.get::<Dead>(mob).is_some()
+        && world.get::<Dragon>(mob).is_none()
+        && world.get::<Fading>(mob).is_none()
 }
 
 /// The record of `mob`, which leaves for another dimension, and its unique ID,
@@ -474,7 +477,8 @@ pub enum Unsaved {
 /// the world without a write.
 pub(crate) fn unsaved_chunks(world: &mut World, waits: &Waits) -> Vec<(Entity, Unsaved)> {
     let occupied = occupied_chunks(world);
-    let mut dying = world.query_filtered::<&MobUniqueId, (With<Dead>, Without<Dragon>)>();
+    let mut dying =
+        world.query_filtered::<&MobUniqueId, (With<Dead>, Without<Dragon>, Without<Fading>)>();
     let mut chunks = world.query::<(
         Entity,
         &ChunkPosition,
@@ -767,12 +771,14 @@ fn snapshot(
         &Position,
         Has<Dead>,
         Has<Dragon>,
+        Has<Fading>,
         Option<&MobUniqueId>,
     ), Savable>();
     let manager = world.get_resource::<ChunkManager>();
-    for (mob, position, dead, dragon, id) in mobs.iter(world) {
+    for (mob, position, dead, dragon, fading, id) in mobs.iter(world) {
         if dead
             && !dragon
+            && !fading
             && let Some(id) = id
         {
             dying.insert(id.0);
@@ -823,6 +829,7 @@ fn snapshot(
             .get::<ChunkStateFlags>(chunk)
             .is_some_and(ChunkStateFlags::is_untouched);
         let aged = world.get::<StoredWaits>(chunk).is_some() || !untouched && !waiting.is_empty();
+        let unused = world.get::<Unused>(chunk).cloned();
         let column = if dirty || aged || !actors.is_empty() || !stored.is_empty() {
             let terrain = if take_terrain {
                 world
@@ -833,8 +840,8 @@ fn snapshot(
                 world.get::<ChunkData>(chunk).map(|data| data.inner.clone())
             };
             terrain.map(|mut chunk| {
-                if !waiting.is_empty() {
-                    waits::store(&mut chunk, waiting);
+                if !waiting.is_empty() || unused.is_some() {
+                    waits::store(&mut chunk, waiting, unused.as_ref());
                 }
                 let gone = &world.resource::<ActorIds>().gone;
                 let removed_actors = stored

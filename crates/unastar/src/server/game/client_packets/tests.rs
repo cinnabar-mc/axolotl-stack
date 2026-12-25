@@ -809,6 +809,70 @@ fn packets_bds_ignores_get_no_answer() {
     assert!(checked >= 12, "{checked}");
 }
 
+/// What ended the sessions of BDS 1.26.51's clients at once ends ours, with the same
+/// `Disconnect` and nothing for the others.
+#[test]
+fn what_no_client_may_send_ends_its_session_like_bds() {
+    use jolyne::valentine::{LevelSoundEventPacket, MapCreateLockedCopyPacket};
+    let one = |directory: &str, packet: &str| {
+        let found = files(directory, packet);
+        assert_eq!(found.len(), 1, "{directory}: {packet}");
+        found[0].clone()
+    };
+    let sound: LevelSoundEventPacket =
+        decode(&one("open-rows-sound/guest/sent", "LevelSoundEventPacket"));
+    let copy: MapCreateLockedCopyPacket = decode(&one(
+        "open-rows-map/round0/sent",
+        "MapCreateLockedCopyPacket",
+    ));
+    for (packet, run) in [
+        (McpePacket::from(sound), "open-rows-sound/guest"),
+        (copy.into(), "open-rows-map/round0"),
+    ] {
+        let (mut world, sender, mut own, mut other) = pair(1);
+        GameServer::route_owned_packet(&mut world, sender, 1, packet);
+        let McpePacketData::DisconnectPacket(ours) = own.try_recv().unwrap().data else {
+            panic!("{run}: no Disconnect");
+        };
+        assert_eq!(encode(&ours), payload(&one(run, "DisconnectPacket")));
+        assert!(own.try_recv().is_err() && other.try_recv().is_err());
+        let kicked = world.get::<crate::command::exec::Kicked>(sender);
+        assert!(kicked.is_some(), "{run}");
+    }
+}
+
+/// What a guest of BDS 1.26.51 sent of its own without an answer has none here.
+#[test]
+fn a_guests_questions_get_no_answer_like_bds() {
+    let sent = "open-rows-no-cheats/guest/sent";
+    let mut packets: Vec<McpePacket> = Vec::new();
+    for file in files(sent, "SimpleEventPacket") {
+        packets.push(decode::<jolyne::valentine::SimpleEventPacket>(&file).into());
+    }
+    for file in files(sent, "UpdateClientOptionsPacket") {
+        packets.push(decode::<jolyne::valentine::UpdateClientOptionsPacket>(&file).into());
+    }
+    for file in files(sent, "ServerboundPackSettingChangePacket") {
+        let packet: jolyne::valentine::ServerboundPackSettingChangePacket = decode(&file);
+        packets.push(packet.into());
+    }
+    for file in files(sent, "SetPlayerInventoryOptionsPacket") {
+        let packet: jolyne::valentine::SetPlayerInventoryOptionsPacket = decode(&file);
+        packets.push(packet.into());
+    }
+    for file in files(sent, "PlayerActionPacket") {
+        packets.push(decode::<jolyne::valentine::PlayerActionPacket>(&file).into());
+    }
+    assert_eq!(packets.len(), 13);
+    let (mut world, sender, mut own, mut other) = pair(1);
+    for packet in packets {
+        let id = packet.data.packet_id();
+        GameServer::route_owned_packet(&mut world, sender, 1, packet);
+        assert!(own.try_recv().is_err(), "{id:?}");
+        assert!(other.try_recv().is_err(), "{id:?}");
+    }
+}
+
 /// The loading screen of a join opens and closes without an answer, and so
 /// does whatever a client reports without being asked.
 #[test]

@@ -11,6 +11,8 @@ pub(crate) mod java_states;
 pub mod known_structures;
 pub mod level_data;
 pub mod light;
+pub mod made_by;
+pub(crate) mod poplar;
 pub mod regional_difficulty;
 pub mod rules;
 pub mod scoreboard;
@@ -138,9 +140,14 @@ impl WorldBounds {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum WorldGenerator {
-    /// Superflat world: classic Minecraft superflat (1 bedrock, 2 dirt, 1 grass at Y=0-3).
+    /// The flat world of BDS: 1 bedrock, 2 dirt, 1 grass from Y=-64, so one stands
+    /// at -60.
     #[serde(deserialize_with = "crate::config::deserialize_empty_variant")]
     SuperFlat,
+    /// The first version of it, from Y=0. No config names it: a world made with it
+    /// keeps it ([`made_by`]).
+    #[serde(skip)]
+    RaisedFlat,
     /// A 3x3 (or larger) stone platform in an otherwise-void world.
     VoidSpawnPlatform { platform_radius_chunks: u32 },
     /// Java-style terrain (Java Edition 1.21.11 parity target).
@@ -152,6 +159,10 @@ pub enum WorldGenerator {
     Bedrock {
         #[serde(default = "default_seed")]
         seed: i64,
+        /// Not in the config: the world says which version it began with
+        /// ([`made_by`]).
+        #[serde(skip, default = "made_by::newest_bedrock")]
+        version: u32,
     },
 }
 
@@ -162,24 +173,35 @@ const fn default_seed() -> i64 {
 }
 
 impl WorldGenerator {
+    /// The Bedrock-style generator as it is now.
+    pub const fn bedrock(seed: i64) -> Self {
+        Self::Bedrock {
+            seed,
+            version: made_by::BEDROCK_VERSION,
+        }
+    }
+
     /// Instantiate the generator this config selects.
     pub fn build(&self) -> std::sync::Arc<dyn generator::Generator> {
         match *self {
-            Self::SuperFlat => std::sync::Arc::new(generator::FlatGenerator),
+            Self::SuperFlat => std::sync::Arc::new(generator::FlatGenerator::BDS),
+            Self::RaisedFlat => std::sync::Arc::new(generator::FlatGenerator::RAISED),
             Self::VoidSpawnPlatform {
                 platform_radius_chunks,
             } => std::sync::Arc::new(generator::VoidGenerator {
                 platform_radius_chunks,
             }),
             Self::Java { seed } => std::sync::Arc::new(generator::JavaGenerator::new(seed)),
-            Self::Bedrock { seed } => {
+            Self::Bedrock { seed, version } => {
                 #[cfg(feature = "bedrock-worldgen")]
                 {
-                    std::sync::Arc::new(generator::bedrock::BedrockGenerator::new(seed))
+                    std::sync::Arc::new(generator::bedrock::BedrockGenerator::of_version(
+                        seed, version,
+                    ))
                 }
                 #[cfg(not(feature = "bedrock-worldgen"))]
                 {
-                    let _ = seed;
+                    let _ = (seed, version);
                     panic!("{BEDROCK_BUILD_REQUIREMENT}")
                 }
             }
@@ -191,26 +213,28 @@ impl WorldGenerator {
     ///
     /// A flat world of BDS 1.26.51 has the Nether of a default world with its
     /// seed (`docs/research/dimensions-bds-1.26.51.md`, Q17); a flat world here
-    /// has no seed, so it gets that of seed 0. The Bedrock-style generator has
-    /// no Nether and End yet.
+    /// has no seed, so it gets that of seed 0. The Bedrock-style ones are BDS's own;
+    /// a world from before them keeps the Java-style ones ([`made_by`]).
     pub fn of_the_others(self) -> Self {
         match self {
-            Self::SuperFlat => Self::Java { seed: 0 },
-            Self::Bedrock { seed } => Self::Java { seed },
-            Self::VoidSpawnPlatform { .. } | Self::Java { .. } => self,
+            Self::SuperFlat | Self::RaisedFlat => Self::Java { seed: 0 },
+            Self::VoidSpawnPlatform { .. } | Self::Java { .. } | Self::Bedrock { .. } => self,
         }
     }
 
     /// Instantiate the generator for the Nether or the End beside an
     /// Overworld. Without the structure templates, which come from the Java
-    /// server jar, their terrain has no structures.
-    ///
-    /// The Bedrock-style seed gets Java-style terrain too, until the
-    /// Bedrock-style Nether and End are verified (#198). Then it gets its own
-    /// arm here, `generator::bedrock::for_dimension(seed, dimension.into())`,
-    /// [`Self::of_the_others`] keeps it, and the config allows it.
+    /// server jar, their terrain has no structures. A flat one lies on the
+    /// lowest blocks of these two, at 0.
     pub fn build_in(&self, dimension: Dimension) -> std::sync::Arc<dyn generator::Generator> {
-        let (Self::Java { seed } | Self::Bedrock { seed }) = *self else {
+        #[cfg(feature = "bedrock-worldgen")]
+        if let Self::Bedrock { seed, .. } = *self {
+            return generator::bedrock::for_dimension(seed, dimension.into());
+        }
+        if *self == Self::SuperFlat {
+            return Self::RaisedFlat.build();
+        }
+        let Self::Java { seed } = *self else {
             return self.build();
         };
         let options = generator::JavaGenerationOptions {
@@ -225,8 +249,17 @@ impl WorldGenerator {
     /// inline on the ECS thread.
     pub fn uses_generation_pool(&self) -> bool {
         match self {
-            Self::SuperFlat | Self::VoidSpawnPlatform { .. } => false,
+            Self::SuperFlat | Self::RaisedFlat | Self::VoidSpawnPlatform { .. } => false,
             Self::Java { .. } | Self::Bedrock { .. } => true,
+        }
+    }
+
+    /// Where one stands in a flat world, in every column; `None` in the others.
+    pub fn flat_surface(&self) -> Option<i32> {
+        match self {
+            Self::SuperFlat => Some(generator::FlatGenerator::BDS.surface_y()),
+            Self::RaisedFlat => Some(generator::FlatGenerator::RAISED.surface_y()),
+            Self::VoidSpawnPlatform { .. } | Self::Java { .. } | Self::Bedrock { .. } => None,
         }
     }
 
@@ -249,7 +282,6 @@ impl WorldGenerator {
     }
 }
 
-#[cfg(not(feature = "bedrock-worldgen"))]
 pub(crate) const BEDROCK_BUILD_REQUIREMENT: &str = "the Bedrock-style generator needs vanilla packs from a local BDS 1.26.51 install: \
      build with --features bedrock-worldgen and UNASTAR_BDS_DIR=<server directory>";
 

@@ -32,16 +32,10 @@
 # PlayerAction 37, start of an item use, and 29 to 36
 !packet 24{me}4a00000000000000
 !wait 1500
-# a sound of the client's own
-!packet 7b0661747461636b{eyes}01106d696e6563726166743a706c617965720000ffffffffffffffff00
-!wait 1500
 # ActorEvents of its own: bites with nothing in hand, hearts, death
 !packet 1b{me}390000
 !packet 1b{me}150000
 !packet 1b{me}030000
-!wait 1500
-# MapCreateLockedCopy of a map nobody has
-!packet 8301a342a542
 !wait 1500
 # a pack's setting changed, of no pack
 !packet c902010101010101010101010101010101010a6e6f3a73657474696e670101

@@ -862,8 +862,11 @@ fn held_block(world: &World, entity: Entity) -> Option<(u32, &crate::item::ItemS
     if super::placement::places_nothing(stack.item_id()) {
         return None;
     }
-    let block = super::placement::item_block_override(stack.item_id())
-        .and_then(|name| registry.get_by_name(name))
+    let block = super::placement::placed_by_pack_item(registry, item)
+        .or_else(|| {
+            let name = super::placement::item_block_override(stack.item_id())?;
+            registry.get_by_name(name)
+        })
         .or_else(|| registry.get_by_name(stack.item_id()))
         .or_else(|| super::placement::item_placed_block(registry, stack.item_id()))?;
     Some((block.default_state_id, stack, item.network_id()))
@@ -1644,10 +1647,16 @@ fn handle_block_click(
     let placement = held
         .as_ref()
         .filter(|_| matches_held)
-        .and_then(|(held_state, _, _)| {
+        .and_then(|(held_state, stack, _)| {
             let registry = &world
                 .get_resource::<super::types::BlockRegistryResource>()?
                 .0;
+            let against = block_at(world, clicked)
+                .and_then(|state| registry.get_by_runtime_id(state))
+                .map(|block| block.string_id.as_str());
+            if !super::placement::may_be_used_on(stack.item()?, against) {
+                return None;
+            }
             let held_entry = registry.get_by_runtime_id(*held_state)?;
             let rotation = world
                 .get::<crate::entity::components::Rotation>(entity)

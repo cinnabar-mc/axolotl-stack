@@ -248,11 +248,10 @@ fn on_large_stack(f: impl FnOnce() + Send + 'static) {
 #[test]
 fn super_flat_wire_column_is_bedrock_dirt_grass() {
     for wire in WireChunk::generate(WorldGenerator::SuperFlat, ChunkPos::new(0, 0)) {
-        let column: Vec<_> = (-1..5).map(|y| wire.name(3, y, 7)).collect();
+        let column: Vec<_> = (-64..-59).map(|y| wire.name(3, y, 7)).collect();
         assert_eq!(
             column,
             [
-                "minecraft:air",
                 "minecraft:bedrock",
                 "minecraft:dirt",
                 "minecraft:dirt",
@@ -288,9 +287,7 @@ fn java_wire_blocks_are_natural_terrain() {
 #[test]
 fn bedrock_wire_blocks_are_natural_terrain() {
     on_large_stack(|| {
-        for wire in
-            WireChunk::generate(WorldGenerator::Bedrock { seed: 12345 }, ChunkPos::new(0, 0))
-        {
+        for wire in WireChunk::generate(WorldGenerator::bedrock(12345), ChunkPos::new(0, 0)) {
             assert_eq!(wire.name(0, -64, 0), "minecraft:bedrock");
             // Deepslate or an ore embedded in it; generator detail is not under test.
             let deep = wire.name(5, -20, 5);

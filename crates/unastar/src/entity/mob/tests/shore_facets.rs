@@ -116,7 +116,17 @@ fn shore_animals_land_and_stroll() {
         let mob = calm_adult(&mut a, identifier, GROUND + DVec3::Y * 3.0);
         a.ticks(40);
         let feet = a.feet(mob);
-        assert!((feet - GROUND).length() < 0.01, "{identifier} at {feet}");
+        // The dolphin hops aside in its first tick.
+        let off = feet - GROUND;
+        let aside = if identifier == "minecraft:dolphin" {
+            0.5
+        } else {
+            0.01
+        };
+        assert!(
+            off.y.abs() < 0.01 && off.with_y(0.0).length() < aside,
+            "{identifier} at {feet}"
+        );
     }
     for ((identifier, _), strolls) in WALKERS.into_iter().flat_map(|w| [(w, true), (w, false)]) {
         let mut a = dry_field(2, GameMode::Creative);

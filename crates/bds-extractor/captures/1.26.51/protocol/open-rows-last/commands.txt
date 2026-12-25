@@ -1,0 +1,52 @@
+# What open-rows left open. The guest is a member and leaves after 30 seconds, then comes back for 20.
+/gamerule domobspawning false
+/gamerule dodaylightcycle false
+/fill ~-6 ~-1 ~-6 ~6 ~-1 ~6 stone
+/scoreboard objectives add o dummy
+/scoreboard objectives setdisplay sidebar o
+!wait 18000
+# bread for the guest's hand; both have a score, then the guest leaves and comes back
+/give @a bread
+/scoreboard players set @a o 3
+!wait 1000
+/scoreboard players list
+!wait 75000
+/scoreboard players list
+/scoreboard players add @a o 1
+!wait 1000
+# what a mob's slots take, in other words
+/summon horse ~2 ~ ~
+/summon donkey ~3 ~ ~
+/summon zombie ~4 ~ ~
+!wait 1500
+/replaceitem entity @e[type=horse,c=1] slot.saddle 0 saddle 1
+/replaceitem entity @e[type=horse,c=1] slot.saddle 0 saddle 1 0
+/replaceitem entity @e[type=horse,c=1] slot.saddle 0 keep saddle
+/replaceitem entity @e[type=horse,c=1] slot.saddle 0 destroy saddle
+/replaceitem entity @e[type=horse,c=1] slot.armor 0 leather_horse_armor 1 0
+/replaceitem entity @e[type=horse,c=1] slot.armor.body 0 iron_horse_armor
+/replaceitem entity @e[type=horse,c=1] slot.weapon.mainhand 0 stone
+/replaceitem entity @e[type=horse,c=1] slot.inventory 0 saddle
+/replaceitem entity @e[type=donkey,c=1] slot.chest 0 chest 1 0
+/replaceitem entity @e[type=donkey,c=1] slot.inventory 0 saddle
+/replaceitem entity @e[type=zombie,c=1] slot.weapon.mainhand 0 iron_sword
+/replaceitem entity @e[type=zombie,c=1] slot.armor.head 0 iron_helmet
+/replaceitem entity @e[type=zombie,c=1] slot.saddle 0 saddle
+/execute as @e[type=horse,c=1] run replaceitem entity @s slot.saddle 0 saddle
+/kill @e[type=!player]
+!wait 1500
+# over a trial chamber of seed 12345 (24, -30, 205), at the surface and high above, then 30 and 60 blocks beside it
+/gamemode spectator @s
+/tp @s 24 -30 205
+!wait 9000
+/tp @s 24 90 205
+!wait 9000
+/tp @s 24 250 205
+!wait 9000
+# beside the outpost of (536, 100), higher and lower than it
+/tp @s 536 300 100
+!wait 9000
+/tp @s 536 -50 100
+!wait 9000
+/tp @s 566 100 100
+!wait 9000

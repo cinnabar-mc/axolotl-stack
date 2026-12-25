@@ -18,12 +18,14 @@ use crate::entity::components::{
 use crate::entity::mob::{MobKind, SpawnCause, spawn_mob};
 use crate::entity::riding::Riding;
 use crate::registry::BlockRegistry;
+use crate::registry::addons::Addons;
 use crate::server::game::{GameServer, ServerConfig};
 use crate::storage::ChunkColumn;
 use crate::world::chunk::{Chunk, blocks};
 use crate::world::ecs::manager::chunk_entity_components;
 use crate::world::ecs::{ChunkData, ChunkManager, ChunkPosition, ChunkStateFlags};
 use crate::world::rules::{Difficulty, WorldTime};
+use crate::world::{ChunkPos, WorldGenerator};
 
 mod end;
 mod horses;
@@ -59,6 +61,8 @@ struct Terrain {
     generated: bool,
     /// The one dimension of the server.
     dimension: Dimension,
+    /// The chunks are those of this generator, with the player on their floor.
+    flat: Option<WorldGenerator>,
 }
 
 impl Terrain {
@@ -71,6 +75,7 @@ impl Terrain {
             roof: false,
             generated: false,
             dimension: Dimension::Overworld,
+            flat: None,
         }
     }
 }
@@ -81,13 +86,23 @@ fn build_server(
     terrain: &Terrain,
     seed: u64,
 ) -> (GameServer, mpsc::Receiver<jolyne::valentine::McpePacket>) {
-    let mut server = GameServer::with_config(ServerConfig {
+    build_server_with(Addons::default(), terrain, seed)
+}
+
+/// [`build_server`] with packs.
+fn build_server_with(
+    addons: Addons,
+    terrain: &Terrain,
+    seed: u64,
+) -> (GameServer, mpsc::Receiver<jolyne::valentine::McpePacket>) {
+    let config = ServerConfig {
         world: crate::world::WorldConfig {
             dimension: terrain.dimension.wire(),
             ..crate::world::WorldConfig::void_spawn_platform(0)
         },
         ..ServerConfig::default()
-    });
+    };
+    let mut server = GameServer::with_addons(config, addons);
     let world = server.ecs.world_mut();
     world.insert_resource(EntityRandom::seeded(seed));
     // Natural spawns need a world age above 0.
@@ -100,7 +115,12 @@ fn build_server(
             Player,
             Position(DVec3::new(
                 8.5,
-                f64::from(GROUND_Y + 1) + crate::entity::PLAYER_EYE_HEIGHT,
+                f64::from(
+                    terrain
+                        .flat
+                        .and_then(|flat| flat.flat_surface())
+                        .unwrap_or(i32::from(GROUND_Y) + 1),
+                ) + crate::entity::PLAYER_EYE_HEIGHT,
                 8.5,
             )),
             Rotation::default(),
@@ -121,7 +141,10 @@ fn build_server(
                 terrain.biome_stripes[x.rem_euclid(len) as usize]
             };
             chunk.set_biome(biome);
-            for lx in 0..16 {
+            if let Some(flat) = terrain.flat {
+                chunk = flat.build().generate_proto(ChunkPos::new(x, z)).chunk;
+            }
+            for lx in (0..16).filter(|_| terrain.flat.is_none()) {
                 for lz in 0..16 {
                     chunk.set_block(lx, GROUND_Y - 1, lz, *blocks::STONE);
                     chunk.set_block(lx, GROUND_Y, lz, terrain.ground);
@@ -554,6 +577,58 @@ fn world_generation_places_herds_in_fresh_animal_chunks() {
     assert!(mobs(&mut loaded).len() < placed.len());
 }
 
+/// A flat world gets its herds as the plains it is, on its floor: at -60, or at
+/// 4 when it is an old one.
+#[test]
+fn herds_come_to_the_floor_of_a_flat_world() {
+    for (flat, floor) in [
+        (WorldGenerator::SuperFlat, -60.0),
+        (WorldGenerator::RaisedFlat, 4.0),
+    ] {
+        let terrain = Terrain {
+            generated: true,
+            flat: Some(flat),
+            ..Terrain::plains(6)
+        };
+        let (mut server, mut rx) = build_server(&terrain, 3);
+        tick(&mut server, &mut rx, 2);
+        let placed = mobs(&mut server);
+        assert!(!placed.is_empty(), "{flat:?}: no herd");
+        for (_, name, at, _) in placed {
+            assert!(
+                (floor..floor + 1.0).contains(&at.y),
+                "{flat:?}: {name} at {at}"
+            );
+        }
+    }
+}
+
+/// A flat world lies below y 40, so slimes come to its slime chunks at night and
+/// to no other chunk, as recorded on the floor of BDS's.
+#[test]
+fn slimes_come_to_the_slime_chunks_of_a_flat_world() {
+    use super::slime_chunk::is_slime_chunk;
+    let terrain = Terrain {
+        flat: Some(WorldGenerator::SuperFlat),
+        ..Terrain::plains(6)
+    };
+    let (mut server, mut rx) = monster_server_seeded(&terrain, MIDNIGHT, Difficulty::Normal, 3);
+    assert!(draw_only(&mut server, "minecraft:slime") > 0);
+    for _ in 0..4000 {
+        tick(&mut server, &mut rx, 1);
+        let slimes = mobs(&mut server);
+        for (_, name, at, _) in &slimes {
+            assert_eq!(name, "minecraft:slime");
+            let block = at.floor().as_ivec3();
+            assert!(is_slime_chunk(block.x >> 4, block.z >> 4), "{at}");
+        }
+        if !slimes.is_empty() {
+            return;
+        }
+    }
+    panic!("no slime in 4000 ticks");
+}
+
 /// A ticking area ticks chunks no player is near, where no mob can spawn:
 /// they keep their world-generation pass until one is.
 #[test]
@@ -671,7 +746,17 @@ fn monster_server_seeded(
     difficulty: Difficulty,
     seed: u64,
 ) -> TestServer {
-    let (mut server, rx) = build_server(terrain, seed);
+    monster_server_with(Addons::default(), terrain, time, difficulty, seed)
+}
+
+fn monster_server_with(
+    addons: Addons,
+    terrain: &Terrain,
+    time: i64,
+    difficulty: Difficulty,
+    seed: u64,
+) -> TestServer {
+    let (mut server, rx) = build_server_with(addons, terrain, seed);
     let registry = server
         .ecs
         .world()
@@ -688,6 +773,31 @@ fn monster_server_seeded(
 }
 
 type TestServer = (GameServer, mpsc::Receiver<jolyne::valentine::McpePacket>);
+
+/// A biome draws from all of vanilla's rules, also from the phantom's, which spawns none:
+/// without its share all others would come more often.
+#[test]
+fn no_vanilla_rule_is_taken_out_of_a_draw() {
+    let (server, _rx) = build_server(&Terrain::plains(0), 1);
+    let rules = server.ecs.world().resource::<NaturalSpawnRules>();
+    let drawn: std::collections::HashSet<usize> = rules.pools.values().flatten().copied().collect();
+    let mut blocked = std::collections::BTreeSet::new();
+    for (index, entry) in rules.entries.iter().enumerate() {
+        // The patrols of pillagers have a clock of their own.
+        if entry.delay.is_some() {
+            continue;
+        }
+        assert!(!entry.broken, "{}", entry.source);
+        if entry.blocked.is_some() {
+            assert!(drawn.contains(&index), "{}", entry.source);
+            blocked.insert(&*entry.identifier);
+        }
+    }
+    assert_eq!(
+        blocked.into_iter().collect::<Vec<_>>(),
+        ["minecraft:phantom"]
+    );
+}
 
 #[test]
 fn zombies_spawn_in_herds_of_two_to_four_at_night_within_the_caps() {
@@ -706,7 +816,10 @@ fn zombies_spawn_in_herds_of_two_to_four_at_night_within_the_caps() {
     for herd in &herds {
         // The cap or a refused member can cut a herd short.
         assert!((1..=4).contains(&herd.count), "{herd:?}");
-        assert!(herd.surface, "an open sky column spawns on the surface");
+        assert!(
+            herd.surface,
+            "an open sky column spawns on the surface: {herd:?} of {herds:?}"
+        );
         assert_eq!(herd.pos.y, f64::from(GROUND_Y + 1), "{herd:?}");
     }
     assert!(

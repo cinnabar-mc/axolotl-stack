@@ -36,6 +36,8 @@ const DRAGON_BREATH: &str = "minecraft:dragon_breath";
 pub enum UseRequest {
     /// `ItemUse` action `Use`: start using, or finish eating.
     UseAir,
+    /// The same with the block place and face its packet names, as every client's does.
+    UseAirNaming { place: glam::IVec3, face: u8 },
     /// `ItemRelease` action `Release`: let go of a drawn bow or trident.
     Release,
     /// `ItemRelease` action `Use` (consume).
@@ -110,7 +112,9 @@ pub fn use_kind(stack: &ItemStack, books: &super::books::BookItems) -> Option<Us
     if let Some(drawn) = ranged::drawn(entry.identifier()) {
         return Some(UseKind::Draw(drawn));
     }
-    if ranged::thrown(entry.identifier()).is_some() {
+    if ranged::thrown(entry.identifier()).is_some()
+        || crate::entity::projectile::thrown_by_pack_item(entry).is_some()
+    {
         return Some(UseKind::Throw);
     }
     match entry.identifier() {
@@ -277,16 +281,25 @@ pub fn apply_item_use(world: &mut World) {
             stop_using(world, player);
             continue;
         }
+        let (request, named) = match request {
+            UseRequest::UseAirNaming { place, face } => (UseRequest::UseAir, Some((place, face))),
+            other => (other, None),
+        };
         if let Some(mut events) = world.get_resource_mut::<EventBuffer>()
             && request == UseRequest::UseAir
         {
             events.push(ServerEvent::PlayerItemUse { entity: player });
         }
-        handle(world, player, request);
+        handle(world, player, request, named);
     }
 }
 
-fn handle(world: &mut World, player: Entity, request: UseRequest) {
+fn handle(
+    world: &mut World,
+    player: Entity,
+    request: UseRequest,
+    named: Option<(glam::IVec3, u8)>,
+) {
     let held = held(world, player);
     match request {
         UseRequest::AttackAir => return attack_air(world, player, held.map(|(_, stack)| stack)),
@@ -335,7 +348,7 @@ fn handle(world: &mut World, player: Entity, request: UseRequest) {
         }
         (Some(UseKind::ReadBook), UseRequest::UseAir, _) => super::books::read(world, player),
         (Some(UseKind::OpenBook), UseRequest::UseAir, _) => {
-            super::books::open(world, player, slot, &stack)
+            super::books::open(world, player, slot, &stack, named)
         }
         (Some(UseKind::Hold), UseRequest::UseAir, None) => {
             if let Some(entry) = stack.item() {
@@ -368,7 +381,12 @@ fn handle(world: &mut World, player: Entity, request: UseRequest) {
         (_, UseRequest::Release | UseRequest::Consume, _) => stop_using(world, player),
         // The carrot on a stick does nothing but boost a mount.
         (None, UseRequest::UseAir, _) => crate::entity::riding::steer::boost(world, player),
-        (_, UseRequest::AttackAir | UseRequest::MissedSwing, _) => {}
+        // Answered above, and the place taken off in `apply_item_use`.
+        (
+            _,
+            UseRequest::AttackAir | UseRequest::MissedSwing | UseRequest::UseAirNaming { .. },
+            _,
+        ) => {}
     }
 }
 
@@ -605,6 +623,8 @@ mod drink_tests;
 mod flint_tests;
 #[cfg(test)]
 mod food_tests;
+#[cfg(test)]
+mod pack_tests;
 #[cfg(test)]
 mod shield_totem_tests;
 #[cfg(test)]

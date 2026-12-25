@@ -28,7 +28,7 @@ use crate::entity::mob::components::{
     EnvironmentSensorConfig, HurtOnConditionConfig, RandomLookAroundGoal, RandomStrollGoal,
     SpawnEntityConfig, SpawnEntityTimers, TeleportConfig, TrailConfig,
 };
-use crate::entity::mob::gear::{CanPickUpLoot, GearSlot, MobEquipment, equipment_count};
+use crate::entity::mob::gear::{CanPickUpLoot, GearSlot, MobEquipment};
 use crate::entity::mob::state::{AttackTarget, Dead, Persistent};
 use crate::entity::mob::*;
 use crate::entity::systems::physics::collides_with_blocks;
@@ -1281,13 +1281,12 @@ fn listed_mobs_spawn_with_their_equipment_table_gear() {
         let mut equipped = None;
         for _ in 0..600 {
             let mob = a.adult(identifier, feet);
-            if equipment_count(a.world(), mob) > 0
-                && !a
-                    .world()
-                    .get::<MobEquipment>(mob)
-                    .unwrap()
-                    .get(GearSlot::Mainhand)
-                    .is_empty()
+            if !a
+                .world()
+                .get::<MobEquipment>(mob)
+                .unwrap()
+                .get(GearSlot::Mainhand)
+                .is_empty()
             {
                 equipped = Some(mob);
                 break;

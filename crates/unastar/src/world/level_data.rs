@@ -19,6 +19,7 @@
 //! | `VILLAGE_<dimension>_<id>_<part>` | [`SavedVillages`] | restored; each is its village again with the first of its villagers that is loaded |
 //! | `schedulerWT` | [`TraderVisits`] | restored |
 //! | `unastar_schedule` (ours) | [`FunctionSchedule`]: what no player scheduled | restored |
+//! | `unastar_generators` (ours) | — | read before the first chunk manager is made (`world::made_by`) |
 //! | `unastar_lodestones` (ours) | [`Lodestones`] | restored |
 //! | `structuretemplate_<name>` | [`Structures`] (`disk` saves) | restored |
 //! | `portals` | [`PortalRecords`] | restored |
@@ -284,8 +285,10 @@ pub fn new_world(config: &crate::server::ServerConfig) -> NewWorld {
     use crate::entity::components::GameMode;
     use crate::world::WorldGenerator;
     let (generator, seed) = match config.world.generator {
-        WorldGenerator::SuperFlat | WorldGenerator::VoidSpawnPlatform { .. } => (2, 0),
-        WorldGenerator::Java { seed } | WorldGenerator::Bedrock { seed } => (1, seed),
+        WorldGenerator::SuperFlat
+        | WorldGenerator::RaisedFlat
+        | WorldGenerator::VoidSpawnPlatform { .. } => (2, 0),
+        WorldGenerator::Java { seed } | WorldGenerator::Bedrock { seed, .. } => (1, seed),
     };
     NewWorld {
         level_name: config.level_name.clone(),
@@ -298,6 +301,7 @@ pub fn new_world(config: &crate::server::ServerConfig) -> NewWorld {
             GameMode::Spectator => 6,
         },
         difficulty: config.difficulty.wire() as i32,
+        raised: config.world.generator == WorldGenerator::RaisedFlat,
     }
 }
 
@@ -322,6 +326,9 @@ fn decode(
 ) -> Result<LoadedLevel, LevelDataError> {
     let new = dat.is_none();
     let mut dat = dat.unwrap_or_else(|| LevelDat::fresh(new_world));
+    if new_world.raised {
+        dat.raise_flat_layers();
+    }
     let time = dat.long("Time")?.unwrap_or(0);
     if !(WorldTime::MIN..=WorldTime::MAX).contains(&time) {
         return Err(LevelDataError::Invalid(format!(

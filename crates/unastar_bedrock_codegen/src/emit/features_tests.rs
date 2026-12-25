@@ -87,7 +87,10 @@ fn execute(model: &Model, body: TokenStream) {
         #[path = #rng] mod rng;
         #[path = #scatter] mod scatter;
         #[path = #block_world] mod block_world;
-        mod world { pub mod block_entity { pub struct BlockEntity; } }
+        mod world {
+            pub mod block_entity { pub struct BlockEntity; }
+            pub mod inhabitants { pub struct Inhabitant; }
+        }
         use block_world::{BlockPos, BlockWorld, Ctx, NoiseSource};
         #[derive(Debug)]
         struct UnknownIdentifier;
