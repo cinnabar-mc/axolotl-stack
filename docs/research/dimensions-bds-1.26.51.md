@@ -485,6 +485,21 @@ one lies at y 66 and 67. The fortress's blaze spawner was 70 blocks away and pla
 portal blocks) and 40 s at 1, the same on easy and peaceful at 1000, then every portal put out and lit again 25 times. Farm animals and slimes appeared, not one piglin; all
 sixteen were still lit at the end. So a random tick of a portal block does nothing here. What makes them come on Bedrock, if anything does on BDS, is not known.
 
+## Q18: one spawn limit for all dimensions (`caps`)
+
+A creative player on a superflat Overworld at noon, another in a glass cell in the soul sand valley; husks summoned round the first, then 75 s with spawning on. Before and after each, with no husks, the Nether filled up
+to its usual 13 or 14 skeletons and 4 striders.
+
+| Husks in the Overworld | New mobs |
+|---|---|
+| 104 (crimson forest instead) | striders and piglins in the Nether as before |
+| 180 | from the first second on, in both dimensions, up to 207 mobs in all: 180 and the usual 27 |
+| 200, and 7 slimes | **none in either dimension for 43 s**, then 4 striders, 2 pigs, a cow and a sheep, up to 214 |
+| 224 | **none in either dimension**, animals included |
+
+**So mobs of one dimension do take room from the others**, and the limit is one for the whole server, somewhere about 200. It is not a plain count of every mob there is: spawning went on at 200 to 207 in the second run. What it
+leaves out was not found.
+
 ## Q19: dimensions without players (`idle`)
 
 A ticking area in each dimension with a cow and two hoppers over a chest, 64 dirt in the upper one, the only player in the
