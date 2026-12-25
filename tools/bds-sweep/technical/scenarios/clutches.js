@@ -33,11 +33,12 @@ for (const kind of ['zombie', 'husk', 'zombie_pigman', 'zombie_villager_v2', 'sk
       c.change('eggs', c.describe([7, 0, 2]));
       if (one.isValid && c.describe([7, 0, 2]).startsWith('turtle')) c.change('far off', Math.round(Math.hypot(one.location.x - c.origin.x - 7.5, one.location.z - c.origin.z - 2.5) * 5) / 5);
     });
-for (const [kind, liquid] of [['slime', 'water'], ['slime', 'lava'], ['magma_cube', 'water'], ['magma_cube', 'lava']])
-  cell(`${kind} in ${liquid}`, (c) => {
+for (const [kind, liquid, immune] of [['slime', 'water'], ['slime', 'lava'], ['magma_cube', 'water'], ['magma_cube', 'lava'], ['slime', 'lava', true]])
+  cell(`${kind}${immune ? ' that fire does not hurt' : ''} in ${liquid}`, (c) => {
     c.fill([0, 0, 0], [9, 3, 4], liquid);
     c.all = [c.dimension.spawnEntity(`minecraft:${kind}`, c.at([4.5, 1, 2.5]), { spawnEvent: 'spawn_medium' })];
     c.all[0].addEffect('resistance', 20000, { amplifier: 255, showParticles: false });
+    if (immune) c.all[0].addEffect('fire_resistance', 20000, { showParticles: false });
   }, (c, t) => {
     const [one] = c.all;
     if (t < 160 && one.isValid) c.note('at', [r(one.location.y - c.origin.y), r(one.getVelocity().y)]);

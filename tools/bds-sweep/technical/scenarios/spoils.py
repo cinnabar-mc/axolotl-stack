@@ -1,4 +1,5 @@
-"""The `spoils` group (backlog M2): every mob killed `TIMES` times (12) by a player, twice by a fall and twice by /kill."""
+"""The `spoils` group (backlog M2): every mob killed `TIMES` times (12) by a player, twice by a fall and twice by /kill.
+`ORBS=1`: by a player only, for the whole of the experience."""
 
 import os
 from pathlib import Path
@@ -14,6 +15,7 @@ def extras() -> dict:
     only = os.environ.get('ONLY')
     kinds = only.split(',') if only else sorted({path.stem for path in SUMMONS.glob('*.bin')} - LEFT_OUT)
     times = int(os.environ.get('TIMES', '12'))
-    rounds = [[kind, way, ''] for kind in kinds for way in ['player'] * times + ['fall', 'fall', 'kill', 'kill']]
+    orbs = bool(os.environ.get('ORBS'))
+    rounds = [[kind, way, ''] for kind in kinds for way in ['player'] * times + ([] if orbs else ['fall', 'fall', 'kill', 'kill'])]
     rounds += [[kind, 'player', 'minecraft:entity_born'] for kind in YOUNG if kind in kinds for _ in range(4)]
-    return {'players': ['BDSSweep', *(f'Placer{n}' for n in range(1, 8))], 'shared': {'rounds': rounds}}
+    return {'players': ['BDSSweep', *(f'Placer{n}' for n in range(1, 8))], 'shared': {'rounds': rounds, 'orbs': orbs}}

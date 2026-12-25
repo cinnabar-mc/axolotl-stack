@@ -4,7 +4,8 @@ import { PLACES, PLAYERS, options as eight, ready } from './clicks.js';
 import { shared } from './shared.js';
 
 export const options = { ...eight, time: 'midnight', rules: ['keepinventory true', 'naturalregeneration false'] };
-const LENGTH = 34;
+// A player takes one orb after the other: a round that is about them waits until none is left.
+const LENGTH = shared.orbs ? 62 : 34;
 const own = PLAYERS.map((_, i) => shared.rounds.filter((_, n) => n % PLAYERS.length === i));
 const near = (c, type) => c.dimension.getEntities({ location: c.at([0.5, 0, 0.5]), maxDistance: 8, ...(type ? { type } : { excludeTypes: ['minecraft:player'] }) });
 export const scenarios = Object.fromEntries(PLAYERS.map((player, i) => [`spoils ${i}`, {
@@ -41,6 +42,8 @@ export const scenarios = Object.fromEntries(PLAYERS.map((player, i) => [`spoils 
       near(c, 'minecraft:item').forEach((e) => e.remove());
       c.orbs.forEach((e) => e.teleport(who.location));
     }
-    if (k === LENGTH - 1) c.note(`${kind}${event ? ' young' : ''}, ${way}`, [c.spoils, who.getTotalXp(), c.many, ...(c.others.length ? [c.others] : [])]);
+    if (shared.orbs && k > 26 && k < LENGTH - 2) near(c, 'minecraft:xp_orb').forEach((e) => e.teleport(who.location));
+    if (shared.orbs && k === LENGTH - 1) c.note(`${kind}${event ? ' young' : ''}`, [who.getTotalXp(), c.many, near(c, 'minecraft:xp_orb').length]);
+    else if (k === LENGTH - 1) c.note(`${kind}${event ? ' young' : ''}, ${way}`, [c.spoils, who.getTotalXp(), c.many, ...(c.others.length ? [c.others] : [])]);
   },
 }]));

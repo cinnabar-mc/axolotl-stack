@@ -1,4 +1,5 @@
 """The `gone` group (backlog M5): every actor with `minecraft:despawn`. `RANGE=4` (chance from 32 blocks, gone from 44, two kinds from 54) or `RANGE=12` (gone from 128).
+`EACH=18` with `RANGE=12`: so many of each kind where chance decides, for its rate.
 `HURT=1`: creepers only, left alone, hurt every five seconds under full resistance, and hurt."""
 
 import json
@@ -26,6 +27,8 @@ def extras() -> dict:
     others = [kind for kind in kinds() if kind not in FISH]
     # [from, to, of each kind, only these]
     rings = [[20, 30.5, 1, None], [33, 36.9, 1, FISH], [37, 43.3, 1, others], [44.8, 53, 1, None], [55, 63, 1, None]] if far == 4 else [[56, 100, 3, None], [130, 175, 1, None]]
+    if each := int(os.environ.get('EACH', '0')):
+        rings = [[56, 100, each, None]]
     hurt = bool(os.environ.get('HURT'))
     if hurt:
         far, rings = 12, [[56, 100, 16, None]]
