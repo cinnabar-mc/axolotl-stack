@@ -440,12 +440,12 @@ struct Waiting {
 
 /// Where connections come from; a listening socket outside tests.
 #[async_trait]
-trait Incoming: Send + 'static {
+trait Accepting: Send + 'static {
     async fn accept(&mut self) -> std::io::Result<(TcpStream, SocketAddr)>;
 }
 
 #[async_trait]
-impl Incoming for TcpListener {
+impl Accepting for TcpListener {
     async fn accept(&mut self) -> std::io::Result<(TcpStream, SocketAddr)> {
         TcpListener::accept(self).await
     }
@@ -453,7 +453,7 @@ impl Incoming for TcpListener {
 
 /// The next connection. A failure is one connection that ended before it was taken, or a
 /// shortage (no file descriptors) that passes: the socket still listens, so this goes on.
-async fn next_connection(listener: &mut impl Incoming) -> (TcpStream, SocketAddr) {
+async fn next_connection(listener: &mut impl Accepting) -> (TcpStream, SocketAddr) {
     use std::io::ErrorKind;
     let mut backoff = ACCEPT_INITIAL_BACKOFF;
     loop {
@@ -550,7 +550,7 @@ impl Handler {
         Ok(())
     }
 
-    fn serve_incoming(self: &Arc<Self>, mut listener: impl Incoming, tls: Option<TlsAcceptor>) {
+    fn serve_incoming(self: &Arc<Self>, mut listener: impl Accepting, tls: Option<TlsAcceptor>) {
         let weak = Arc::downgrade(self);
         let peers = Peers::new(self.config.max_offers_per_address);
         let task = tokio::spawn(async move {
@@ -1166,7 +1166,7 @@ mod tests {
     struct Failing(TcpListener, Vec<std::io::ErrorKind>);
 
     #[async_trait]
-    impl Incoming for Failing {
+    impl Accepting for Failing {
         async fn accept(&mut self) -> std::io::Result<(TcpStream, SocketAddr)> {
             match self.1.pop() {
                 Some(kind) => Err(kind.into()),
