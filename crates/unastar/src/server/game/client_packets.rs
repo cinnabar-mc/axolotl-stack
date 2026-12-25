@@ -48,14 +48,6 @@ use crate::server::broadcast::players_seeing;
 /// The `Emote` flag BDS adds to every emote it relays (server side).
 pub const EMOTE_FLAG_SERVER: u8 = 1;
 
-/// The longest an emote relayed to others may last (five minutes) and the
-/// most emotes an emote list may name. Ours: a client's real ones are a few
-/// seconds and a handful.
-const MAX_EMOTE_TICKS: u32 = 6000;
-const MAX_LISTED_EMOTES: usize = 64;
-/// The longest platform id relayed with an emote, in bytes.
-const MAX_PLATFORM_ID_BYTES: usize = 64;
-
 /// Close reasons BDS accepts in `ServerboundDataDrivenScreenClosed`, in any
 /// ASCII case (`ProgrammaticClose` is accepted); the first three are the
 /// ones its violation message names (2026-11-11 `ddui` run, 15 reasons).
@@ -80,6 +72,14 @@ fn send_to_viewers(world: &World, player: Entity, packet: McpePacket) {
     }
 }
 
+/// The longest texts of an emote together, the longest it may last (five
+/// minutes) and the most emotes of a list, that are relayed. Ours: an emote
+/// names a UUID and two account ids and takes a few seconds, a list a handful
+/// of UUIDs.
+const MAX_EMOTE_TEXT_BYTES: usize = 256;
+const MAX_EMOTE_TICKS: u32 = 6000;
+const MAX_LISTED_EMOTES: usize = 64;
+
 /// Relays a player's own emote to the players who see it, with the
 /// server-side flag added. Emotes for another actor, without an emote id or
 /// over the limits are ignored; an XUID in it is the sender's.
@@ -88,9 +88,9 @@ pub fn relay_emote(world: &mut World, player: Entity, emote: &EmotePacket) {
         tracing::debug!(?player, "Ignoring Emote for another actor");
         return;
     }
-    if uuid::Uuid::try_parse(&emote.emote_id).is_err()
+    if emote.emote_id.len() + emote.xuid.len() + emote.platform_id.len() > MAX_EMOTE_TEXT_BYTES
+        || uuid::Uuid::try_parse(&emote.emote_id).is_err()
         || emote.emote_length_ticks > MAX_EMOTE_TICKS
-        || emote.platform_id.len() > MAX_PLATFORM_ID_BYTES
     {
         tracing::debug!(?player, "Ignoring a malformed Emote");
         return;

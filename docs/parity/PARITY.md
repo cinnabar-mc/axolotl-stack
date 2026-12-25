@@ -647,7 +647,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a player's off hand is sent when it changes, as slot 1 of window 119 like a mob's: `MobEquipmentPacket`
 - a reported hand is shown once a tick, with what the server holds; no capture has a client reporting one: `MobEquipmentPacket`
 - an answer is split at 1024 entries or 128 KiB: `SubChunkRequestPacket`
-- an emote without a UUID, longer than 5 minutes or with a platform id over 64 bytes is dropped, and an XUID in it is the sender's: `EmotePacket`
+- an emote without a UUID, longer than 5 minutes or with more than 256 bytes of texts is dropped, and an XUID in it is the sender's: `EmotePacket`
 - an item that is not a block item (doors, hoppers, cakes, ...) is named by its native name key; measured for the flower pot, the oak sign, five minecarts and the end crystal only: `GuiDataPickItemPacket`
 - at most 16384 first answers a tick; the rest waits: `SubChunkRequestPacket`
 - at most 2 MiB, images at most 4096 a side, 65,536 values in the geometry; one change every 10 seconds, the newest; 20 MiB of changed skins a second for the server: `PlayerSkinPacket`
