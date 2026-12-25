@@ -655,9 +655,9 @@ fn pressers(world: &mut World) -> Vec<Presser> {
 const FLING: f64 = 1.0;
 
 /// Move the actors the circuit's piston moves of this tick push or carry
-/// (`super::piston_actors`). Players move themselves (their client is
-/// authoritative) and are left alone, and so is a body that passes through
-/// blocks: on BDS 1.26.51 no head moves a vex, but a bat like a pig
+/// (`super::piston_actors`), players too: BDS 1.26.51 moves its own copy of one, whatever
+/// its client says (`corpus-moved.json`). A body that passes through blocks is left
+/// alone: on BDS 1.26.51 no head moves a vex, but a bat like a pig
 /// (`pistons/pistons_fliers.json`). A slime block that lands in an actor moves
 /// even that one, and flings each away with a speed of 1
 /// (`mobs/pushed.json`). A projectile has no body of its own and is
@@ -680,8 +680,9 @@ pub(crate) fn push_actors(world: &mut World) {
     use crate::entity::mob::MobKind;
     use crate::entity::mob::components::Pushable;
     use crate::entity::mob::life::shulker::Shell;
+    use crate::entity::player_life::authority::{movable_players, move_player};
     use crate::entity::projectile::Stuck;
-    use crate::entity::systems::physics::move_aabb;
+    use crate::entity::solid;
     use crate::registry::collision::Aabb;
     let Some(pushes) = world
         .get_resource::<Redstone>()
@@ -690,6 +691,12 @@ pub(crate) fn push_actors(world: &mut World) {
     else {
         return;
     };
+    for (player, aabb) in movable_players(world) {
+        let (push, thrown) = super::piston_actors::player_moved(&aabb, &pushes);
+        if push != glam::DVec3::ZERO {
+            move_player(world, player, push, thrown);
+        }
+    }
     break_cushions(world, &pushes);
     let mut actors = world.query_filtered::<(Entity, &Position, &PhysicsBody), (
         Without<Player>,
@@ -742,7 +749,7 @@ pub(crate) fn push_actors(world: &mut World) {
         };
         let aabb = aabb.offset(out);
         let push = way(&aabb, &pushes);
-        let moved = move_aabb(&*world, aabb, push, 0.0, false).moved;
+        let moved = solid::room(world, aabb, push, &[]);
         if let Some(mut position) = world.get_mut::<Position>(actor) {
             position.0 += out + moved;
         }

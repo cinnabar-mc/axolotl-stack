@@ -76,6 +76,13 @@ $py = 'C:/Users/jvigu/orca/bds-runtime/venv/Scripts/python.exe'
 | `mobs/structure_record.json` | `{edits: {case: {ticks, floor, fortress, …}}}`: what came by itself on a plain floor of nether brick and in a real fortress after the structure records of tag 119 were changed while the server was down, and what became of the records | `structure_record` of the technical sweep, `backlog_tables.py structures` |
 | `technical/nan_pitch.json` | `{scenario: [feet after each input, or null]}`: a player whose inputs carry a pitch that is no number for a while, as a viewer is told of it | `tools/movement-diff/relays.py` over two runs of `corpus-nan.json` |
 | `structure_seeds.json` | `{places: {dimension/kind: {at, after 1, after 2: {nothing, inside out: {what became of the record: chunks}}}}}`: whether BDS adds structures of its own seed to chunks made under another one | `structure_seeds.py` |
+| `mobs/records.json` | `{common, records: {actor: {is, lacks, varies}}}`: the records BDS saves, tag by tag as `[type, value]` |
+| `mobs/draws.json` | `{mobs: {kind: {many, tag or attribute: {value: how many}}}}`: what a spawn draws by lot |
+| `mobs/cadence.json` | `{mobs: {kind: {ticks: [least, greatest distance, updates]}}}`: how often a viewer hears of a moving actor |
+| `mobs/touches.json` | `{names, leads, ties, eggs, breaks, pairs, lambs}`, each by kind: what one click of a player does |
+| `mobs/hands.json` | `{reach, conversions, leftovers, kept, withers, pounces, fed, collars, taming}`: how far a click reaches and what comes of it |
+| `mobs/despawns.json` | `{simulation distance: {kind: {"from to": [tick it was gone, or null]}}}`: who is taken away how far from the player, and when |
+| `mobs/biomes.json` | `{places: {"biome, block, time": {kind: [how many came in a tick]}}}`: what comes by itself |
 | `structure_records.json` | `{structures: {dimension/kind: {dimension, at, chunks with it, records: {"cx,cz": hex}, blocks seen}}}`: the raw records of tag 119 of every kind that has one, and the kinds that have none | `structure_records.py`, `structure_records.py fixture` |
 | `fuel_burn_ticks.json` | `{item: ticks}` for every item that lights a furnace | furnace with one cobblestone input and the item as fuel; server ticks from lit to unlit (±1) |
 | `armor_values.json` | `{item: {slot, defense, toughness_range, per_hit}}`: health lost per hit for each damage amount; `defense` exact (from a 1000-point hit); `toughness_range` = interval per damage amount where the 1/hits read-out resolves it, else null (formula in `summarize.py`) | wearing only that (unbreakable) item, `/damage <player> D entity_attack` repeated past the hurt cooldown, max health 2000, natural regeneration off |

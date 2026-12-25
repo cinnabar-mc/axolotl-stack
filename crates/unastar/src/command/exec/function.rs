@@ -11,7 +11,9 @@
 //! `commands.function.functionNameNotFound [name]`, clearing a ticking
 //! area's schedule that has none `commands.schedule.tickingarea.clear.failure
 //! [name]`, and `/reload` (admin level) answers
-//! `commands.reload.success` on the console.
+//! `commands.reload.success` on the console. `reload` and `reload all` do the same, and
+//! nobody joins again for either: every player is sent what takes away the markers, the
+//! screens and the tests of scripts ([`scripts_begin_anew`], `protocol/rows-3`).
 //!
 //! [INFERENCE] from the lang: a run answers `commands.function.success
 //! [entries]` (its commands run, a nested `/function` counting as one,
@@ -37,6 +39,11 @@ use crate::dimension::{self, Dimension};
 use crate::ecs::resources::TickCounter;
 use crate::world::ecs::{ChunkManager, PendingActorRestore};
 use bevy_ecs::prelude::Resource;
+use jolyne::valentine::types::EnumsSoftEnumUpdateType;
+use jolyne::valentine::{
+    ClientboundDataDrivenUiCloseScreenPacket, ClientboundDebugRendererPacket, McpePacket,
+    UpdateSoftEnumPacket,
+};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -550,7 +557,34 @@ pub fn run_reload(ctx: &mut CommandContext<'_>, _args: ReloadArgs) -> CommandRes
     ctx.world
         .get_resource_or_insert_with(FunctionRegistry::default)
         .reload();
+    for packet in scripts_begin_anew() {
+        ctx.broadcast(packet);
+    }
     success!("commands.reload.success")
+}
+
+/// What BDS 1.26.51 sends everybody when scripts are loaded again, in its order: no debug
+/// markers, every data-driven screen closed, and no tests, the last twice.
+fn scripts_begin_anew() -> impl Iterator<Item = McpePacket> {
+    let no = |tests: &str| {
+        McpePacket::from(UpdateSoftEnumPacket {
+            enum_name: tests.into(),
+            values: Vec::new(),
+            update_type: EnumsSoftEnumUpdateType::Replace,
+        })
+    };
+    [
+        McpePacket::from(ClientboundDebugRendererPacket {
+            type_: "cleardebugmarkers".into(),
+            debug_marker_data: None,
+        }),
+        McpePacket::from(ClientboundDataDrivenUiCloseScreenPacket { form_id: None }),
+        no("GameTestName"),
+        no("GameTestTag"),
+        no("GameTestName"),
+        no("GameTestTag"),
+    ]
+    .into_iter()
 }
 
 /// Runs the scheduled functions that are due (delays that ran out, areas
@@ -592,6 +626,7 @@ mod tests {
     use crate::command::exec::test_support::Harness;
     use crate::command::execute;
     use crate::world::scoreboard::{ScoreHolder, Scoreboard};
+    use jolyne::valentine::McpePacketData;
     use std::time::{Duration, Instant};
 
     /// Functions waiting for an area run once, with nobody online: at once
@@ -678,6 +713,53 @@ mod tests {
             h.server.tick();
         }
         assert_eq!(runs(&mut h, "named"), Some(2));
+    }
+
+    /// Every player is sent, byte for byte, what BDS sent its two for `reload` and again for
+    /// `reload all`.
+    #[test]
+    fn a_reload_tells_everybody_what_bds_tells() {
+        use crate::server::game::client_packets::tests::{PROTOCOL, encode, payload};
+        const RUN: &str = "rows-3/reload";
+        let recorded = |reload: std::ops::RangeInclusive<u32>| -> Vec<Vec<u8>> {
+            let folder = std::fs::read_dir(format!("{PROTOCOL}/{RUN}")).unwrap();
+            let mut files: Vec<String> = folder
+                .map(|file| file.unwrap().file_name().into_string().unwrap())
+                .filter(|name| {
+                    let seq = name.split('-').next().unwrap().parse::<u32>();
+                    seq.is_ok_and(|seq| reload.contains(&seq))
+                })
+                .collect();
+            files.sort();
+            let read = |name: &String| payload(&format!("{RUN}/{name}"));
+            files.iter().map(read).collect()
+        };
+        let mut h = Harness::new();
+        let players = [h.player("Op", true), h.player("Watcher", false)];
+        for (line, bds) in [("reload", 1741..=1746), ("reload all", 2049..=2054)] {
+            let bds = recorded(bds);
+            assert_eq!(bds.len(), 6);
+            for player in players {
+                h.sent(player);
+            }
+            let output = execute(h.world(), CommandSource::server(), line);
+            assert_eq!(output.messages[0].key, "commands.reload.success", "{line}");
+            for player in players {
+                let sent: Vec<Vec<u8>> = h
+                    .sent(player)
+                    .iter()
+                    .map(|packet| match packet {
+                        McpePacketData::ClientboundDebugRendererPacket(packet) => encode(packet),
+                        McpePacketData::ClientboundDataDrivenUiCloseScreenPacket(packet) => {
+                            encode(packet)
+                        }
+                        McpePacketData::UpdateSoftEnumPacket(packet) => encode(packet),
+                        other => panic!("{line}: {other:?}"),
+                    })
+                    .collect();
+                assert_eq!(sent, bds, "{line}");
+            }
+        }
     }
 
     #[test]

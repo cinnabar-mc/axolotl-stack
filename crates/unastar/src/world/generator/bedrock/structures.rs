@@ -843,6 +843,114 @@ pub fn assemble(
     }
 }
 
+/// Why no structure starts at a block.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NotStarted {
+    /// The piece it starts with has no connector of the name asked for, there is no such
+    /// piece, or the ground under it is not known.
+    NoStart,
+    /// The piece lies in the structure's distance to the ends of the world.
+    TooNear,
+    /// All of it would lie outside the world.
+    OutOfBounds,
+}
+
+/// The highest y a command measures a structure's distance to the top of the world from:
+/// the height of the world, not its top (BDS 1.26.51 starts a camp up to y 367 in a world
+/// that ends at 320, and then finds that it lies outside).
+pub fn top_for_commands(min_y: i32, max_y: i32) -> i32 {
+    max_y - min_y
+}
+
+/// Whether BDS builds pieces between `lowest` and `highest`: a block of them has to lie
+/// under the topmost layer of the world (a camp with its floor at 318 is built, at 319 not).
+pub fn is_in_bounds(lowest: i32, highest: i32, min_y: i32, max_y: i32) -> bool {
+    lowest < max_y - 1 && highest >= min_y
+}
+
+/// The pieces of `structure` started at the block `(x, z)` by a command: with the corner of
+/// its first piece there, or, if `anchor` names one, that connector. `ground(x, z)` is the
+/// height it stands at.
+#[allow(clippy::too_many_arguments)]
+pub fn start_at(
+    t: Tables<'_>,
+    structure: &Structure,
+    anchor: Option<u16>,
+    rng: &mut LegacyRandom,
+    (x, z): (i32, i32),
+    ground: &dyn Fn(i32, i32) -> Option<i32>,
+    min_y: i32,
+    max_y: i32,
+) -> Result<Vec<Piece>, NotStarted> {
+    let rotation = rng.next_int_bounded(4) as u8;
+    let pool = t.pools.get(structure.start_pool as usize);
+    let pool = pool.ok_or(NotStarted::NoStart)?;
+    let element = pick_weighted(rng, pool.elements).ok_or(NotStarted::NoStart)?;
+    let element = pool.elements[element];
+    let template = t.templates.get(element.template as usize);
+    let template = template.ok_or(NotStarted::NoStart)?;
+    let offset = match anchor {
+        None => BlockPos::new(0, 0, 0),
+        Some(name) => {
+            let mut order = ConnectorOrder::new();
+            ordered_connectors(rng, template, &mut order);
+            let mut connectors = order.iter().map(|&c| &template.connectors[c as usize]);
+            let anchor = connectors.find(|connector| connector.name == name);
+            let anchor = anchor.ok_or(NotStarted::NoStart)?;
+            world_pos(BlockPos::new(0, 0, 0), anchor.pos, rotation)
+        }
+    };
+    let flat = BlockPos::new(x - offset.x, 0, z - offset.z);
+    let (cx, cz) = template.bounding_box(flat, rotation).jigsaw_center_xz();
+    // As in `start_piece`, the bottom layer lies one block below the ground.
+    let y = ground(cx, cz).ok_or(NotStarted::NoStart)? - offset.y - 1;
+    let origin = flat.offset(0, y, 0);
+    let bbox = template.bounding_box(origin, rotation);
+    let top = top_for_commands(min_y, max_y);
+    let (below, above) = (structure.padding_bottom, structure.padding_top);
+    let near = bbox.min.y < min_y + below || bbox.max.y > top - 1 - above;
+    if (below, above) != (0, 0) && near {
+        return Err(NotStarted::TooNear);
+    }
+    let start = Piece {
+        template: element.template,
+        processors: element.processors,
+        feature: element.feature,
+        origin,
+        rotation,
+        bbox,
+        depth: 0,
+    };
+    let mut pieces = Vec::new();
+    assemble(t, structure, rng, start, min_y, top, &mut pieces);
+    let lowest = pieces.iter().map(|piece| piece.bbox.min.y).min();
+    let highest = pieces.iter().map(|piece| piece.bbox.max.y).max();
+    match lowest.zip(highest) {
+        Some((lowest, highest)) if is_in_bounds(lowest, highest, min_y, max_y) => Ok(pieces),
+        _ => Err(NotStarted::OutOfBounds),
+    }
+}
+
+/// Write all of `pieces`, wherever `ctx.world` can be written. The ground is not shaped
+/// for them: that is part of generating it.
+pub fn place_pieces<W: BlockWorld>(ctx: &mut Ctx<'_, W>, pieces: &[Piece]) {
+    let t = Tables::vanilla();
+    for piece in pieces {
+        if piece.feature != NONE {
+            if ctx.in_height(piece.origin.y) {
+                let _ = generated::place_pool_feature(ctx, piece.feature, piece.origin);
+            }
+            continue;
+        }
+        let (min, max) = (piece.bbox.min, piece.bbox.max);
+        for x in min.x >> 4..=max.x >> 4 {
+            for z in min.z >> 4..=max.z >> 4 {
+                place_piece(ctx, t, piece, ChunkColumns::new(x, z));
+            }
+        }
+    }
+}
+
 /// Pick, check and assemble the structure of one start of `set`; `None` when
 /// no structure of the set passes its biome filter there.
 #[allow(clippy::too_many_arguments)]

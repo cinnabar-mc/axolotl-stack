@@ -57,8 +57,7 @@ pub struct EconomyTradeConfig {
     pub persist_trades: bool,
 }
 
-/// `minecraft:dweller`: the mob belongs to a village. `first_founding_reward` is not
-/// read: BDS 1.26.51 gives the players in a new village no standing for it.
+/// `minecraft:dweller`: the mob belongs to a village.
 #[derive(Component, Debug, Clone, PartialEq, Eq)]
 pub struct DwellerConfig {
     pub role: DwellerRole,
@@ -70,6 +69,9 @@ pub struct DwellerConfig {
     /// more.
     pub interval: u64,
     pub interval_spread: u64,
+    /// `first_founding_reward`: what every player the village has an opinion of gains
+    /// when the mob joins its first village. Who only stands by gets nothing.
+    pub first_reward: i32,
 }
 
 /// `dweller_role`.
@@ -233,6 +235,7 @@ pub fn register_component_kinds(
         profession: b.preferred_profession.as_deref().map(Arc::from),
         interval: u64::try_from(b.update_interval_base).unwrap_or(0).max(1),
         interval_spread: u64::try_from(b.update_interval_variant).unwrap_or(0),
+        first_reward: b.first_founding_reward,
     })?;
     insert(builder, |b: body::BehaviorTradeWithPlayer| {
         Ok::<_, VillageError>(TradeWithPlayerGoal {

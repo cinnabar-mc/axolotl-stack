@@ -24,7 +24,7 @@ fn fixture() -> Value {
 
 /// The fixture's typed NBT (`{"Float": x}`, `{"Int": n}`, `{"Long": n}`,
 /// strings, lists, compounds) as a tag.
-pub(super) fn nbt(value: &Value) -> NBTTag {
+pub(in crate::entity::mob) fn nbt(value: &Value) -> NBTTag {
     match value {
         Value::String(text) => NBTTag::String(tag::String(text.clone())),
         Value::Array(items) => NBTTag::List(tag::List(items.iter().map(nbt).collect())),

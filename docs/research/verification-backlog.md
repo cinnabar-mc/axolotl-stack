@@ -534,11 +534,10 @@ What `feat/blocks-rest` built after public references; every scene settles the `
 - **Do too:** a wandering trader (`minecraft:scheduled`) whose first llama a player tamed by riding it on its lead and gave a chest with 10 stone, the second as it came; `minecraft:start_despawn`, the player 30 blocks away: is the tamed one still there, on a lead or off it, does its chest or a lead drop; then the player 60 blocks away.
 - **Raid records:** `raid_restart` with a `between` and an `after` hook that print every record whose key begins with `VILLAGE_`, key and all, through `le_nbt.flat` (which names the tag types; `village_life.villages` drops both): the server stopped while the first wave gathers, during wave 2 and 100 ticks after the victory. The same hook for a village with a golem
   it made, a cat and a claimed bell: in which list each is, and what the bell's instance holds.
-- **A world of ours in BDS:** nobody has seen BDS open a village record we wrote. Make a flat world with our server (`generator` superflat, saved as LevelDB): 20 beds and 10 villagers beside 10 job sites, a player near for a day, until all have worked and a golem and two cats have come; one trade up to the second tier with one villager; three blows at another by a player whose `UniqueID` is known;
-  a claimed bell. A second village 200 blocks off with one villager, one bed and a record that nothing else changes. Stop, and dump every key that begins with `VILLAGE_` with `le_nbt.flat`. Copy the world and start BDS 1.26.51 on the copy with one client between the two villages; stop after 200 ticks, and another copy after 6,000. Look for: the content log (does it complain of a record or an actor); the same dump:
-  are our ids **accepted** and their records **rewritten** in place (which fields differ, and in which tag types), or **deleted** with new ids beside them; `X0` to `Z1`, the beds, the job sites (above all those that are not a fletcher's) and the bell in `POI`; in which list of `DWELLERS` the golem and the cats are then; `S` of the player and its golem's mood; whether a second golem or a third cat comes; the villagers' professions, offers, tier and
-  uses in `UpdateTrade`. Last, start our server on BDS's copy again and compare the same things.
-- **Standings over time:** `village_players` with 13,000 ticks instead of 6,200, and once after `/time add` past the village's `BDTime` (12,000 ticks after it began): do they fade then, by how much, and what do `BDTime` and `GDTime` hold afterwards.
+- **A world of ours in BDS:** played once with `village_world.py`: BDS keeps a village whose people name it in `DwellingUniqueID`, and takes one apart whose people do not. Both are written since. Again with a world of ours made after that: do both villages, every bed, job site, the bell, `last_worked`, the standings and the offers stay as they are without a patch?
+  (Its cats go when the only player is 105 blocks away, as those BDS made itself do, and the village makes another.) Then `ours` on BDS's copy. Open: what the third, fourth and fifth trade tier give (the second gives 1), what the librarian's, leatherworker's and weaponsmith's job site weigh in `POI`, what the death of a golem of the village costs, and by which rule BDS moves the bounds of a village it has loaded.
+- **The same villager twice:** a player with a standing of -5 in a village; one of its villagers is infected by a zombie and cured, twice: `S`, and the villager's `DwellingUniqueID` and `RewardPlayersOnFirstFounding`, after each turn. Ours counts the cured one as a newcomer (5 more each time, 10 at most).
+- **An old flat world of ours in BDS:** a flat world whose saved chunks have their bedrock at y 0 and whose `FlatWorldLayers` begins with 64 layers of `minecraft:air` (ours writes it so, `LevelDat::raise_flat_layers`): start BDS on it, walk to new chunks and read their blocks from y -64 to 4 with `/testforblock`; the text again after the stop. Does the air raise the others, and does BDS keep it?
 - **Sent by the world:** a world whose `schedulerWT` is written with a tick just ahead and 3 days, 40 times over: how often a trader comes, where, and what the record holds after each look; again with nobody online. A world older than 100 minutes (`currentTick` 130,000): when a patrol comes, how many it has, how it moves in its first five minutes, and whether one comes on Peaceful.
 - **Around them:** an evoker behind a closed door; a vex in water, on a ladder and beside a player it does not fight (its head); an evoker's vex saved and loaded (whose it is in its record); a golem and its poppy (the actor events); a cat and a fish (how often `tempt` is heard); an outpost and a swamp hut at night for 20 minutes: what spawns, where, in which
   groups; zombie villager children with `find_mount` beside a chicken.
@@ -736,11 +735,8 @@ What `feat/blocks-rest` built after public references; every scene settles the `
 
 None of 1,622 recordings has a `Transfer` but `/transfer`'s, or a `MovementEffect` but a firework's.
 
-- **Play it** (four minutes, one slot): `python tools/bds-sweep/protocol_probe.py rows-3 OUT`. The console says `reload` and `reload all` with two players on; then a player
-  with a score in the sidebar leaves and comes back twice as the same account. Good output: `OUT/reload` and `OUT/score/{host,guest,guest-2,guest-3}`, each with
-  `packets.jsonl`; `reload` may end with 1, as BDS may send its players away. Commit with `commit_protocol_fixtures.py --no-client-data --answers rows-3=OUT/reload
-  rows-3-score=OUT/score`.
-- **Reads:** a `Transfer` with `reload_world` or none, and what follows it (`TransferPacket`); a `SetScoreboardIdentity`, when and with which ids (`SetScoreboardIdentityPacket`).
+- **Answered** (`protocol/rows-3`, `rows-3-score`, `rows-3-renamed`): `reload` and `reload all` make nobody join again; a player with a score who comes back, under its old name or a
+  new one, keeps the score and its entry number, and nobody is sent a `SetScoreboardIdentity`.
 - **Dolphins** (`MovementEffectPacket`, needs `tools/movement-diff`, as a player that stands is not pushed): a pool 8 deep and 40 long, a player that sprint-swims straight on for
   200 inputs, once alone, once with a dolphin summoned 2 blocks beside it, once 9 and once 12 blocks away, once with depth strider III; then one that only walks through the water
   beside it. Read: the packet with its duration and tick, the speed each input, how long it goes on after the dolphin is gone.
@@ -748,7 +744,7 @@ None of 1,622 recordings has a `Transfer` but `/transfer`'s, or a `MovementEffec
   packet, its duration, the height each input. Beside the cow, the item and the boat of B5a.
 - **Cauldrons** (`LegacyTelemetryEventPacket`): one use at a time with a second between: water in and out by bucket and by bottle, lava, powder snow, each of three dyes, a leather
   piece dyed and washed, a banner washed, a potion in and out, an arrow tipped. Read: the event of each, whose numbers are not understood.
-- **Settles:** the four rows named, but for the achievements (P1).
+- **Settles:** the rows named, but for the achievements (P1).
 - **Client:** can do the first; the pool and the geyser through the movement tool.
 
 ## Sessions that settle contraptions and glitches

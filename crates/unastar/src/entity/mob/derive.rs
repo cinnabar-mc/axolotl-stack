@@ -161,6 +161,10 @@ fn derive(
     body.water_drag = water.map(|w| f64::from(w.drag_factor));
     if !gravity {
         body.gravity = 0.0;
+        if kind.0.native.flops {
+            // A fish out of the water has no drag up and down either.
+            body.vertical_drag = 1.0;
+        }
     }
     body.motion = motion.copied().unwrap_or(MotionModifiers::NONE);
     if flags.get(actor_flags::USES_UNIFORM_AIR_DRAG) == Ok(true) {

@@ -17,8 +17,9 @@
 //! - A piston's head that comes into its cell makes it jump one cell ahead, and one that
 //!   comes up from below one cell down, into the piston, where it stays (BDS 1.26.51,
 //!   `data/measured/mobs/pushed.json`). A head beside it and the blocks a piston moves
-//!   do not move it. Provisional: that a head from above sends it ahead too, and that it
-//!   does not jump into a cell that is taken.
+//!   do not move it; one that lands in its cell hurts it, and then it teleports (BDS: 1
+//!   and 5 ticks after the first hurt, here 1). Provisional: that a head from above sends
+//!   it ahead too, and that it does not jump into a cell that is taken.
 //! - Teleporting tries [`TELEPORT_TRIES`] random cells near it. A hit that leaves
 //!   it under half its health makes it try one time in four.
 //! - A shulker's bullet that hits an open one makes it teleport and leave another
@@ -51,6 +52,7 @@ use crate::entity::mob::net::sound::play_level_sound;
 use crate::entity::mob::persistence::ActorDecodeError;
 use crate::entity::mob::state::{AttackTarget, Dead, StruckBy};
 use crate::entity::mob::{Inherited, MobKind, spawn_offspring};
+use crate::entity::player_life::authority::push_players_out;
 use crate::entity::riding::{Leave, Riding, dismount};
 use crate::entity::systems::BlockSource;
 use crate::registry::block::BlockId;
@@ -102,6 +104,40 @@ pub(crate) struct Shell {
     /// The states of its own cell, its holder and the cell it opens into when it
     /// last was found to fit: while they stay, so does it.
     fits: Option<[u32; 3]>,
+    /// The tick from which on it teleports, because a block choked it.
+    leaves: Option<u64>,
+}
+
+/// How wide and high a shut shell is to a player: it lands 0.98 over the floor and stops
+/// 0.4999 before the middle (BDS 1.26.51, `on_shulker` and `into_shulker` of
+/// `corpus-moved.json`).
+const SOLID_WIDTH: f32 = 0.9998;
+const SOLID_HEIGHT: f32 = 0.98;
+
+impl Shell {
+    /// How far the lid stands out: half a block, on Java Edition's curve, by which BDS
+    /// 1.26.51 lifts a player that stands on it (`on_shulker`: 0.0245, 0.03, 0.041).
+    fn stands_out(&self) -> f32 {
+        let turn = (0.5 + f32::from(self.lid) / 100.0) * std::f32::consts::PI;
+        0.5 - turn.sin() * 0.5
+    }
+
+    /// What a player stands on and runs into of a shulker at `feet`: its shell with the
+    /// lid. Measured on one that sits on the floor.
+    pub(crate) fn solid_box(&self, feet: DVec3) -> unastar_rules::movement::Aabb {
+        let feet = feet.as_vec3().to_array();
+        let mut aabb = unastar_rules::movement::Aabb::from_feet(feet, SOLID_WIDTH, SOLID_HEIGHT);
+        let opens = -self.face.offset();
+        for axis in 0..3 {
+            let out = opens[axis] as f32 * self.stands_out();
+            if out > 0.0 {
+                aabb.max[axis] += out;
+            } else {
+                aabb.min[axis] += out;
+            }
+        }
+        aabb
+    }
 }
 
 impl Default for Shell {
@@ -112,6 +148,7 @@ impl Default for Shell {
             lid: 0,
             idle: 0,
             fits: None,
+            leaves: None,
         }
     }
 }
@@ -226,13 +263,15 @@ fn is_piston(world: &World, state: u32) -> bool {
     blocks.is(state, BlockId::PISTON) || blocks.is(state, BlockId::STICKY_PISTON)
 }
 
-/// Whether a shell held at `face` stays in the piston its cell is, whatever is over it.
-fn stays_in_piston(world: &World, [own, holder, _]: [u32; 3], face: Face) -> bool {
-    is_piston(world, own) && face_covered(holder, face.opposite(), [0.0, 1.0, 0.0, 1.0])
+/// Whether a shell held at `face` stays where it is. What came into its own cell does not
+/// move it, only hurt it ([`after_hurt`]); in a piston it stays whatever is over it.
+fn stays(world: &World, [own, holder, opens_into]: [u32; 3], face: Face) -> bool {
+    face_covered(holder, face.opposite(), [0.0, 1.0, 0.0, 1.0])
+        && (is_piston(world, own) || block_collision_aabbs(opens_into).next().is_none())
 }
 
 fn tick(world: &mut World, mob: Entity, hunting: bool, rides: bool, heads: &[(IVec3, IVec3)]) {
-    let (Some(feet), Some(mut shell)) = (
+    let (Some(mut feet), Some(mut shell)) = (
         world.get::<Position>(mob).map(|position| position.0),
         world.get::<Shell>(mob).copied(),
     ) else {
@@ -243,12 +282,19 @@ fn tick(world: &mut World, mob: Entity, hunting: bool, rides: bool, heads: &[(IV
     if world.block_at(cell).is_none() {
         return;
     }
+    let now = world.resource::<TickCounter>().current;
+    if shell.leaves.is_some_and(|from| now >= from) {
+        if teleport(world, mob) {
+            return;
+        }
+        shell.leaves = None;
+    }
     if !rides {
         cell = after_pistons(world, cell, heads);
         if let Some(around) = surroundings(world, cell, shell.face)
             && shell.fits != Some(around)
         {
-            if fits(around, shell.face) || stays_in_piston(world, around, shell.face) {
+            if stays(world, around, shell.face) {
                 shell.fits = Some(around);
             } else if let Some(face) = side_to_hold(world, cell) {
                 shell = Shell {
@@ -260,7 +306,8 @@ fn tick(world: &mut World, mob: Entity, hunting: bool, rides: bool, heads: &[(IV
                 return;
             }
         }
-        hold_still(world, mob, feet_in(cell));
+        feet = feet_in(cell);
+        hold_still(world, mob, feet);
     }
 
     let peek = next_peek(world, &mut shell, hunting);
@@ -268,11 +315,16 @@ fn tick(world: &mut World, mob: Entity, hunting: bool, rides: bool, heads: &[(IV
         shell.peek = peek;
         turn_lid(world, mob, peek, middle(feet));
     }
+    let was = shell.lid;
     shell.lid = if shell.lid < peek {
         (shell.lid + LID_STEP).min(peek)
     } else {
         shell.lid.saturating_sub(LID_STEP).max(peek)
     };
+    if shell.lid > was {
+        let filled = shell.solid_box(feet);
+        push_players_out(world, &filled, -shell.face.offset().as_dvec3());
+    }
     if let Some(mut stored) = world.get_mut::<Shell>(mob) {
         stored.set_if_neq(shell);
     }
@@ -436,6 +488,12 @@ pub(crate) fn after_hurt(world: &mut World, mob: Entity, hit: &Hit) {
             == 0;
     if flees {
         teleport(world, mob);
+    } else if hit.cause == ActorDamageCause::Suffocation {
+        // A block in its cell chokes it.
+        let next = world.resource::<TickCounter>().current + 1;
+        if let Some(mut shell) = world.get_mut::<Shell>(mob) {
+            shell.leaves.get_or_insert(next);
+        }
     } else if hit.cause == ActorDamageCause::Projectile
         && struck_by(world, mob) == Some(ActorType::ShulkerBullet)
     {

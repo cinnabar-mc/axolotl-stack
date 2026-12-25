@@ -37,10 +37,12 @@
 //! ([`wanderer`]), pillager patrols ([`patrols`]), raids ([`raids`]), the
 //! ravager ([`ravager`]), the guardians ([`guardian`]), the nautiluses ([`nautilus`]), the NPC ([`npc`]),
 //! what mobs take and hold while it changes hands ([`items_kept`]), every mob against
-//! the census of BDS ([`measured_census`]), what pushes it ([`measured_pushes`]) and where it
-//! breathes ([`measured_breath`]), climbs ([`measured_climbs`]) and is hurt
-//! ([`measured_surroundings`]), how it strolls ([`measured_strolls`]) and looks
-//! ([`measured_looks`]), what it does to a player ([`measured_meetings`]) and to
+//! the census of BDS ([`measured_census`]) and its saved records
+//! ([`measured_records`]), what a hand does to them ([`measured_hands`]) and when they go
+//! ([`measured_despawns`]), what pushes them ([`measured_pushes`]) and where they
+//! breathe ([`measured_breath`], [`measured_smother`]), climb ([`measured_climbs`]) and are hurt
+//! ([`measured_surroundings`]), how they stroll ([`measured_strolls`]) and look
+//! ([`measured_looks`]), what they do to a player ([`measured_meetings`]) and to
 //! another mob ([`measured_pairs`]), and
 //! shared behaviour checked mob by mob for every spawnable mob that uses it
 //! ([`facets`], [`spawnable_facets`], [`wild_facets`], [`shore_facets`],
@@ -88,10 +90,13 @@ mod loose;
 mod measured_breath;
 mod measured_census;
 mod measured_climbs;
+mod measured_despawns;
+mod measured_hands;
 mod measured_looks;
 mod measured_meetings;
 mod measured_pairs;
 mod measured_pushes;
+mod measured_records;
 mod measured_smother;
 mod measured_strolls;
 mod measured_surroundings;

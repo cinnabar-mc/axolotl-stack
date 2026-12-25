@@ -19,8 +19,7 @@
 //!
 //! These are the Minecraft Wiki's numbers for Bedrock; none is measured, and how
 //! often a cat is tried is not even there: as often as a golem.
-//! Provisional too: a villager's work is forgotten when its chunk unloads, and
-//! `doMobSpawning` keeps golems from appearing.
+//! Provisional too: `doMobSpawning` keeps golems from appearing.
 
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
@@ -29,7 +28,7 @@ use tracing::warn;
 
 use super::poi::{self, Claims, Poi, PointsOfInterest};
 use super::settlement::{Member, Role, VillageId, Villages, enrol};
-use super::{NITWIT, is_child};
+use super::{NITWIT, is_child, standing};
 use crate::ecs::resources::TickCounter;
 use crate::entity::EntityRandom;
 use crate::entity::mob::events::is_family;
@@ -109,6 +108,7 @@ pub fn tick_villages(
     villages.forget_empty();
     for (id, village) in villages.iter_mut() {
         village.aggressors.retain(|aggressor| aggressor.until > now);
+        standing::fade(&mut village.standings, &mut village.fades, now);
         if village.census.next <= now && due.len() < CENSUSES_PER_TICK {
             due.push(id);
         }
