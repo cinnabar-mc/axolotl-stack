@@ -289,6 +289,25 @@ fn nautiluses_spawn_deep_in_the_ocean() {
     assert!(shallow.is_empty());
 }
 
+/// A mob without a spawn rule counts toward the cap its definition's
+/// `spawn_category` names; a rule goes before the definition.
+#[test]
+fn a_zombie_nautilus_counts_as_a_monster() {
+    use unastar_data::actor_identifiers::ActorType;
+
+    use crate::entity::spawning::Category;
+    let (server, _rx) = sea("minecraft:deep_ocean", 6, 0, 27);
+    let rules = server.ecs.world().resource::<NaturalSpawnRules>();
+    for (mob, category) in [
+        (ActorType::ZombieNautilus, Some(Category::Monster)),
+        // `water_creature` in its definition, `animal` in its rule.
+        (ActorType::Nautilus, Some(Category::Animal)),
+        (ActorType::IronGolem, None),
+    ] {
+        assert_eq!(rules.category(mob), category, "{mob:?}");
+    }
+}
+
 /// The guardian's rule asks for water and nothing else: it names neither the
 /// surface nor the underground, so the spawn cycle, which always spawns in one
 /// of the two, never draws it. BDS spawns guardians in ocean monuments only.

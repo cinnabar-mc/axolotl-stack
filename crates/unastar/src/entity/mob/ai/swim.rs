@@ -338,6 +338,7 @@ impl GoalContext<'_> {
                 };
                 let state = &mut self.states.swimmer;
                 state.wander_ticks = state.wander_ticks.saturating_sub(1);
+                let from = state.wander_yaw;
                 let ahead = |yaw: f32| self.body.feet + forward(yaw) * goal.look_ahead;
                 let clear = |yaw: f32| {
                     let half = self.body.feet + forward(yaw) * (goal.look_ahead / 2.0);
@@ -346,16 +347,16 @@ impl GoalContext<'_> {
                         .all(|point| water_at(self.world, point.floor().as_ivec3()))
                         && self.home_allows(ahead(yaw))
                 };
-                let from = state.wander_yaw;
-                match WANDER_TURNS
+                let way = WANDER_TURNS
                     .iter()
                     .map(|turn| from + turn)
                     .find(|yaw| clear(*yaw))
-                {
-                    Some(yaw) => {
-                        state.wander_yaw = yaw;
+                    .map(|yaw| (yaw, ahead(yaw)));
+                match way {
+                    Some((yaw, point)) => {
+                        self.states.swimmer.wander_yaw = yaw;
                         self.movement
-                            .set_swim_wanted(ahead(yaw), goal.speed_multiplier, false);
+                            .set_swim_wanted(point, goal.speed_multiplier, false);
                     }
                     // Walled in: stay.
                     None => self.movement.wanted = None,

@@ -23,7 +23,8 @@ use crate::entity::definition::flags::ActorFlags;
 use crate::entity::mob::components::swim::{RandomSwimGoal, SwimIdleGoal, SwimWanderGoal};
 use crate::entity::mob::components::{
     AquaticChargeGoal, DashConfig, FreeCameraControlled, Home, HomeRestriction, KnockbackPower,
-    MountPathingGoal, NearestAttackableTargetGoal, RideableConfig, TameableConfig, TemptGoal,
+    MountPathingGoal, NearestAttackableTargetGoal, Pushable, RideableConfig, TameableConfig,
+    TemptGoal,
 };
 use crate::entity::mob::events::is_family;
 use crate::entity::mob::gear::inventory::MobInventory;
@@ -608,6 +609,8 @@ fn a_hurt_nautilus_charges_at_who_hurt_it() {
         let player = a.player;
         a.move_player(DEEP + DVec3::X * 8.0);
         let mob = calm(&mut a, reference, DEEP);
+        // The player it passes would push it on.
+        a.world().entity_mut(mob).remove::<Pushable>();
         a.ticks(2);
         assert!(combat::hurt_mob(a.world(), mob, hit(1.0, Some(player))) > 0.0);
         let (mut fastest, mut struck) = (0.0f64, None);

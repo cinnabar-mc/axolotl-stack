@@ -80,6 +80,20 @@ impl Category {
         })
     }
 
+    /// The category a definition's `spawn_category` stands for. The names are
+    /// not those of `population_control`; `misc` has no cap.
+    fn from_spawn_category(name: &str) -> Option<Self> {
+        Some(match name {
+            "creature" => Self::Animal,
+            "monster" => Self::Monster,
+            "water_creature" | "underground_water_creature" | "water_ambient" | "axolotls" => {
+                Self::WaterAnimal
+            }
+            "ambient" => Self::Ambient,
+            _ => return None,
+        })
+    }
+
     pub fn index(self) -> usize {
         self as usize
     }
@@ -284,8 +298,8 @@ pub struct NaturalSpawnRules {
     pub entries: Vec<SpawnEntry>,
     /// Bedrock biome id → indices into `entries`, in rule order.
     pub pools: HashMap<u32, Vec<usize>>,
-    /// Mob type → population category (from its spawn rule, or from the
-    /// rule whose `permute_type` spawns it).
+    /// Mob type → population category (from its spawn rule, from the rule
+    /// whose `permute_type` spawns it, or from its definition).
     pub categories: HashMap<ActorType, Category>,
     pub unsupported: Vec<UnsupportedEntry>,
     /// The blocks the native spawn checks test.
@@ -347,6 +361,18 @@ impl NaturalSpawnRules {
                 if let SpawnTarget::Mob { actor, .. } = permutation.target {
                     rules.categories.entry(actor).or_insert(category);
                 }
+            }
+        }
+        // A mob no rule spawns (the zombie nautilus a drowned brings) counts by
+        // the `spawn_category` of its definition. Provisional: which cap BDS
+        // counts such a mob toward is not measured.
+        for identifier in mobs.identifiers() {
+            let category = mobs
+                .get(identifier)
+                .and_then(|mob| mob.source.description.spawn_category.as_deref())
+                .and_then(Category::from_spawn_category);
+            if let (Some(category), Some(actor)) = (category, ActorType::from_name(identifier)) {
+                rules.categories.entry(actor).or_insert(category);
             }
         }
         for biome in unastar_data::biomes::iter() {
