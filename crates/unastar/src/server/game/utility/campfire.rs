@@ -14,7 +14,7 @@
 //! (`item_use/on_block.rs`), and players standing in it are hurt
 //! (`entity/player_life/environment.rs`).
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use bevy_ecs::prelude::*;
 use glam::IVec3;
@@ -29,6 +29,7 @@ use crate::block_entity::item_to_nbt;
 use crate::item::ItemStack;
 use crate::registry::block::{BlockEntry, BlockId};
 use crate::server::game::block_actors;
+use crate::server::game::chunk_work::{Column, column_of};
 use crate::server::game::types::RecipeRegistryResource;
 
 pub(super) const TEMPLATE: &str = "minecraft:campfire";
@@ -146,40 +147,55 @@ pub(super) fn used(world: &mut World, click: &Click) -> Option<bool> {
     Some(true)
 }
 
-/// One tick of cooking.
-pub(super) fn tick(world: &mut World) {
-    let Campfires { mut cooking, fed } =
-        std::mem::take(&mut *world.get_resource_or_init::<Campfires>());
-    cooking.retain(|key, food| {
-        let pos = IVec3::from_array(*key);
-        let Some((block, state)) =
-            at(world, pos).filter(|(block, _)| Kind::of(block) == Some(Kind::Campfire))
-        else {
-            return false;
-        };
-        let mut announce = fed.contains(key);
-        let mut save = false;
-        if !bit(&block, state, "extinguished") {
-            for place in food.iter_mut() {
-                let Some((stack, ticks)) = place else {
-                    continue;
-                };
-                *ticks += 1;
-                save |= *ticks % SAVE_TICKS == 0;
-                if *ticks >= COOK_TICKS {
-                    let result = cooked(world, &block, stack).unwrap_or_else(|| stack.clone());
-                    crate::entity::spawn_item_drop(world, super::centre(pos), result, None);
-                    *place = None;
-                    announce = true;
-                }
+/// The campfires with food on them, by chunk.
+pub(in crate::server::game) fn cooking_by_chunk(world: &World) -> HashMap<Column, Vec<IVec3>> {
+    let mut out: HashMap<Column, Vec<IVec3>> = HashMap::new();
+    if let Some(fires) = world.get_resource::<Campfires>() {
+        for pos in fires.cooking.keys() {
+            let pos = IVec3::from_array(*pos);
+            out.entry(column_of(pos)).or_default().push(pos);
+        }
+    }
+    out
+}
+
+/// One tick of cooking on the campfire at `pos`.
+pub(in crate::server::game) fn cook(world: &mut World, pos: IVec3) {
+    let key = pos.to_array();
+    let mut fires = world.get_resource_or_init::<Campfires>();
+    let fed = fires.fed.remove(&key);
+    let Some(mut food) = fires.cooking.remove(&key) else {
+        return;
+    };
+    let Some((block, state)) =
+        at(world, pos).filter(|(block, _)| Kind::of(block) == Some(Kind::Campfire))
+    else {
+        return;
+    };
+    let mut announce = fed;
+    let mut save = false;
+    if !bit(&block, state, "extinguished") {
+        for place in &mut food {
+            let Some((stack, ticks)) = place else {
+                continue;
+            };
+            *ticks += 1;
+            save |= *ticks % SAVE_TICKS == 0;
+            if *ticks >= COOK_TICKS {
+                let result = cooked(world, &block, stack).unwrap_or_else(|| stack.clone());
+                crate::entity::spawn_item_drop(world, super::centre(pos), result, None);
+                *place = None;
+                announce = true;
             }
         }
-        if announce || save {
-            store(world, pos, food, announce);
-        }
-        food.iter().any(Option::is_some)
-    });
-    world.get_resource_or_init::<Campfires>().cooking = cooking;
+    }
+    if announce || save {
+        store(world, pos, &food, announce);
+    }
+    if food.iter().any(Option::is_some) {
+        let mut fires = world.get_resource_or_init::<Campfires>();
+        fires.cooking.insert(key, food);
+    }
 }
 
 /// Take everything off the campfire at `pos`, which is about to go.

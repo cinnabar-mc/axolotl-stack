@@ -28,7 +28,7 @@ mod beehive;
 mod bell;
 mod bookshelf;
 mod brushable;
-mod campfire;
+pub(super) mod campfire;
 mod cauldron;
 mod composter;
 mod frame;
@@ -656,9 +656,9 @@ fn schedule(world: &mut World, pos: IVec3, ticks: u64, due: Due) {
     scheduled.due.entry(at).or_default().push((pos, due));
 }
 
-/// System (exclusive: edits chunks), once a server tick: food cooks, waiting
-/// changes happen and viewers see what changed.
-pub(crate) fn tick(world: &mut World) {
+/// System (exclusive: edits chunks), before the chunks do their work: waiting changes
+/// happen. Food cooks in the turn of its chunk ([`campfire::cook`]).
+pub(crate) fn begin_tick(world: &mut World) {
     let due = {
         let mut scheduled = world.get_resource_or_init::<Scheduled>();
         scheduled.now += 1;
@@ -693,10 +693,23 @@ pub(crate) fn tick(world: &mut World) {
     }
     lectern::turn_pages(world);
     frame::turn_items(world);
-    campfire::tick(world);
     beehive::tick(world);
     brushable::tick(world);
+}
+
+/// System (exclusive), after the chunks did their work: viewers see what changed.
+pub(crate) fn end_tick(world: &mut World) {
     show_changes(world);
+}
+
+/// A tick of these blocks alone.
+#[cfg(test)]
+pub(crate) fn tick(world: &mut World) {
+    begin_tick(world);
+    for pos in campfire::cooking_by_chunk(world).into_values().flatten() {
+        campfire::cook(world, pos);
+    }
+    end_tick(world);
 }
 
 fn at(world: &World, pos: IVec3) -> Option<(BlockEntry, u32)> {

@@ -9,6 +9,8 @@ use serde_json::Value;
 use super::*;
 use crate::command::exec::test_support::Harness;
 
+mod machines;
+
 /// The runs of a recording: in which ticks another order began, and that order.
 type Run = Vec<(u64, Vec<Column>)>;
 

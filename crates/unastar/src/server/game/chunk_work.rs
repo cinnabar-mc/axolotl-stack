@@ -1,11 +1,15 @@
 //! The work of the blocks, one chunk after the other (BDS 1.26.51,
 //! `docs/research/technical-bds-1.26.51.md`, L1).
 //!
-//! A chunk does all of its work before the next one starts: its random ticks,
-//! then what waits for this tick (scheduled ticks, sand looking down, liquids).
-//! Block actors, pistons and the circuit still run over the whole world, after
-//! all chunks (decision 0151).
+//! A chunk does all of its work before the next one starts: its random ticks, then
+//! what waits for this tick (scheduled ticks, sand looking down, liquids), then its
+//! block actors, then what the last update of the circuit decided
+//! ([`super::redstone`]). Entities follow, then the circuit decides again.
 //!
+//! - Furnaces, hoppers, brewing stands, campfires and pistons share one random order,
+//!   drawn anew every tick (`technical/order_rest.json`, `order_campfire.json`,
+//!   `races.json`). Moves of pistons that end come before all of them: whether BDS
+//!   draws those too is not measured.
 //! - Around a player the chunks take their turns in a random order, drawn anew
 //!   every [`ORDER_KEPT`] ticks and whenever another set of chunks ticks
 //!   (`technical/chunks_player.json`).
@@ -30,7 +34,8 @@ use rand::SeedableRng;
 use rand::rngs::StdRng;
 use rand::seq::SliceRandom;
 
-use super::{falling, liquids, random_ticks, scheduled};
+use super::utility::campfire;
+use super::{containers, falling, liquids, random_ticks, redstone, scheduled};
 use crate::entity::components::Player;
 use crate::world::ecs::{ChunkData, ChunkManager, ChunkStateFlags};
 
@@ -340,6 +345,43 @@ fn end_waits(world: &mut World, chunk: Column) {
     }
 }
 
+/// The block actors of a chunk that do something by themselves.
+#[derive(Default)]
+struct Actors {
+    /// Furnaces, hoppers and brewing stands.
+    containers: Vec<IVec3>,
+    campfires: Vec<IVec3>,
+}
+
+enum Actor {
+    Container(IVec3),
+    Campfire(IVec3),
+    /// A piston that starts to move, and whether out.
+    Piston((IVec3, bool)),
+}
+
+/// The block actors of `chunk` have their turns, in an order drawn anew each time.
+fn act(world: &mut World, chunk: Column, actors: Actors, hoppers_move: bool) {
+    let mut all: Vec<Actor> = (actors.containers.into_iter().map(Actor::Container))
+        .chain(actors.campfires.into_iter().map(Actor::Campfire))
+        .chain(
+            redstone::starting_pistons(world, chunk)
+                .into_iter()
+                .map(Actor::Piston),
+        )
+        .collect();
+    if all.len() > 1 {
+        all.shuffle(&mut world.resource_mut::<ChunkOrder>().rng);
+    }
+    for actor in all {
+        match actor {
+            Actor::Container(pos) => containers::tick_one(world, pos, hoppers_move),
+            Actor::Campfire(pos) => campfire::cook(world, pos),
+            Actor::Piston(piston) => redstone::start_piston(world, piston),
+        }
+    }
+}
+
 /// System (exclusive: edits chunks), once a server tick: every chunk that ticks
 /// does its work, one after the other.
 pub(crate) fn tick_chunks(world: &mut World) {
@@ -353,6 +395,10 @@ pub(crate) fn tick_chunks(world: &mut World) {
     order.next(ticking, beside_players);
     let chunks = order.order().to_vec();
     let random_ticks = random_ticks::begin(world);
+    redstone::begin(world);
+    let hoppers_move = redstone::hopper_tick(world);
+    let mut containers = containers::ticking_by_chunk(world);
+    let mut campfires = campfire::cooking_by_chunk(world);
     liquids::hold(world);
     for (chunk, place) in chunks.into_iter().zip(0..) {
         world.resource_mut::<ChunkOrder>().turn(Some(place));
@@ -360,7 +406,22 @@ pub(crate) fn tick_chunks(world: &mut World) {
             random_ticks::tick_chunk(world, chunk, speed);
         }
         end_waits(world, chunk);
+        let actors = Actors {
+            containers: containers.remove(&chunk).unwrap_or_default(),
+            campfires: campfires.remove(&chunk).unwrap_or_default(),
+        };
+        if redstone::is_busy(world, chunk) {
+            // The circuit's changes of a chunk are told together, in order.
+            super::blocks::together::in_order(world, |world| {
+                redstone::land_pistons(world, chunk);
+                act(world, chunk, actors, hoppers_move);
+                redstone::carry_out(world, chunk);
+            });
+        } else {
+            act(world, chunk, actors, hoppers_move);
+        }
     }
+    redstone::finish(world);
     world.resource_mut::<ChunkOrder>().turn(None);
     liquids::send(world);
 }
