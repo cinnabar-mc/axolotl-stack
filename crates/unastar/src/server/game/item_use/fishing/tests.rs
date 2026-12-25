@@ -823,7 +823,7 @@ fn luck_of_the_sea_brings_treasure() {
             .count() as f64
     };
     // A shell is 5 of the 31 parts of a treasure.
-    for (luck, treasure) in [(0, 5.0 / 100.0), (3, 11.0 / 97.0)] {
+    for (luck, treasure) in [(0, 5.0f64 / 100.0), (3, 11.0 / 97.0)] {
         let chance = treasure * 5.0 / 31.0;
         let expected = 20_000.0 * chance;
         let deviation = (expected * (1.0 - chance)).sqrt();
