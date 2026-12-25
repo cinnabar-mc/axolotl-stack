@@ -2261,6 +2261,8 @@ fn far_viewers_get_each_actors_moves_at_its_own_cadence() {
         a.move_player(DVec3::new(-20.5, SURFACE, 0.5));
         let base = DVec3::new(23.5, SURFACE, 0.5);
         let actor = still(&mut a, identifier, base);
+        // The nautiluses despawn past 40 blocks.
+        a.world().entity_mut(actor).insert(Persistent);
         // A projectile would break on the floor.
         let lift = if a.world().get::<PhysicsBody>(actor).is_some() {
             0.0
