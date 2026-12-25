@@ -1309,6 +1309,7 @@ scenarios); "public reference" rows are not measured yet and are listed in
 | Placed containers announced with actor data: chests, ender chests and barrels, not furnaces or hoppers | done | BDS capture (`server/game/containers/tests.rs`) |
 | Bone meal on crops, stems, berry bushes and grass | done | public reference; saplings (tree features) and flowers not done |
 | Buckets: take and place water, lava, powder snow; milk | done | BDS buckets capture (`server/game/item_use/bucket_tests.rs`, sounds at the player's feet); liquids do not flow, no waterlogging, fish/axolotl buckets not done (their mobs cannot spawn) |
+| Fishing: cast, flight, bobbing, bite, catch, pulling mobs, wear | done | BDS fishing recording replayed (`server/game/item_use/fishing/tests.rs`); wait and bite lengths, rain, range and the rod's durability provisional (parity `player.fishing`) |
 | Bow, crossbow, snowball, egg | done | capture (speeds 3.0/3.15/1.5, sounds); throws replayed against the BDS throwables capture (`server/game/item_use/throw_tests.rs`); draw curve and spread are public references |
 | Splash potions and experience bottles: splash colours, effects by distance, fire put out, orbs | done | BDS throwables captures (`server/game/item_use/throw_tests.rs`); the splash reaches players only |
 | Spawn eggs on blocks: survival use, peaceful monsters, the PlayerSpawnedMob event | done | BDS buckets-eggs capture; a spawner set by an egg not done |

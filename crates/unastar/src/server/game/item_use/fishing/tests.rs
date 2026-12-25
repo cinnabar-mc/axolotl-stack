@@ -307,6 +307,57 @@ fn hooks_fly_land_and_bob_like_bds() {
     assert!(heights > 100, "{heights} heights compared");
 }
 
+/// The hook is announced with the flags BDS announces it with (gravity and
+/// collision of its `physics`, invisible at first) and its owner, and is the
+/// family and size of its definition.
+#[test]
+fn the_hook_is_announced_like_bds() {
+    let cast = cast_named("water 1");
+    let flags = |packet: &McpePacketData| {
+        let McpePacketData::AddActorPacket(add) = packet else {
+            return None;
+        };
+        let long = |key: u32| {
+            add.actor_data
+                .data
+                .iter()
+                .find_map(|row| match &row.payload {
+                    DataItemEntryPayload::DataItemInt64Payload(v) if row.id == key => Some(v.value),
+                    _ => None,
+                })
+        };
+        (&*add.actor_type == "minecraft:fishing_hook")
+            .then(|| (long(ids::RESERVED_0), long(ids::OWNER)))
+    };
+    let (bds, bds_owner) = flags(&cast.packets()[0].1).expect("BDS announces the hook");
+    assert!(bds.is_some() && bds_owner.is_some());
+    let mut pond = Pond::new();
+    let hook = pond.cast(&cast);
+    let (ours, owner) = pond
+        .0
+        .drain()
+        .iter()
+        .find_map(flags)
+        .expect("we announce it");
+    assert_eq!(ours, bds);
+    let player = pond.0.player;
+    assert_eq!(owner, drop_thrower_id(pond.world(), player));
+    for family in ["projectile", "fishing_hook"] {
+        assert!(crate::entity::mob::events::is_family(
+            pond.world(),
+            hook,
+            family
+        ));
+    }
+    let metadata = pond.world().get::<EntityMetadata>(hook).unwrap();
+    for key in [ids::RESERVED_053, ids::RESERVED_054] {
+        assert!(matches!(
+            metadata.get(key),
+            Some(DataItemEntryPayload::DataItemFloatPayload(size)) if size.value == 0.15
+        ));
+    }
+}
+
 /// The hook that catches on a cow hits it as BDS's did and hangs at 0.8 of its
 /// height, named as its target.
 #[test]
@@ -817,8 +868,9 @@ fn the_hook_is_gone_when_the_line_is() {
     }
 }
 
-/// A client that floods uses never has more than one hook out, and only a rod
-/// in the server's hand casts one, whatever the packet says it held.
+/// A client that floods uses gets one cast per tick and never a second hook,
+/// and only a rod in the server's hand casts one, whatever the packet says it
+/// held.
 #[test]
 fn a_player_has_one_hook_at_most() {
     let cast = cast_named("water 1");
@@ -829,7 +881,8 @@ fn a_player_has_one_hook_at_most() {
             pond.0.route(McpePacket::from(decode(&cast.cast)));
         }
         pond.0.tick();
-        assert!(pond.hooks() <= 1, "{uses} uses");
+        // Reeled in and cast once more, however many uses follow.
+        assert_eq!(pond.hooks(), 1, "{uses} uses");
     }
     pond.0.clear();
     pond.0.tick();

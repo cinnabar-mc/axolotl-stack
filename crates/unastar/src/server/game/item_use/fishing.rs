@@ -300,14 +300,19 @@ fn splash_chance(left: i32) -> f32 {
 
 /// Use a rod: reel the player's hook in, or cast one.
 pub fn use_rod(world: &mut World, player: Entity, rod: &ItemStack) {
+    let out = world.get::<CastHook>(player).and_then(|cast| {
+        let hook = world.get::<FishingHook>(cast.0)?;
+        Some((cast.0, hook.age))
+    });
+    // A cast costs nothing, so a flood of uses gets one hook per tick: one that
+    // has not flown yet stays out.
+    if matches!(out, Some((_, 0))) {
+        return;
+    }
     if let Some(item) = rod.item() {
         completed(world, player, item.network_id(), UseMethod::None);
     }
-    let out = world
-        .get::<CastHook>(player)
-        .map(|cast| cast.0)
-        .filter(|hook| world.get::<FishingHook>(*hook).is_some());
-    let Some(hook) = out else {
+    let Some((hook, _)) = out else {
         cast(world, player, rod);
         return;
     };
