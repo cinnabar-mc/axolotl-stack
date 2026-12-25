@@ -63,8 +63,8 @@ use crate::world::ecs::{ChunkPosition, PendingActorRestore};
 const BDS: &str = include_str!("../testdata/bds-1.26.51-lead-name-tag.jsonl");
 const COW: &str = "minecraft:cow";
 const SULFUR_CUBE: &str = "minecraft:sulfur_cube";
-const LEAD: &str = "minecraft:lead";
-const NAME_TAG: &str = "minecraft:name_tag";
+pub(super) const LEAD: &str = "minecraft:lead";
+pub(super) const NAME_TAG: &str = "minecraft:name_tag";
 const FENCE: IVec3 = IVec3::new(-2, -60, 0);
 const COW_FEET: DVec3 = DVec3::new(2.5, -60.0, 2.5);
 
@@ -119,13 +119,13 @@ fn act(h: &mut Replay, target: Entity, action_type: ActionType) {
     h.tick();
 }
 
-fn interact(h: &mut Replay, target: Entity) {
+pub(super) fn interact(h: &mut Replay, target: Entity) {
     act(h, target, ActionType::Interact);
 }
 
 /// An adult of `identifier` that stays where it is put and brings no young
 /// (one ocelot in seven has two kittens).
-fn adult(h: &mut Replay, identifier: &str, feet: DVec3) -> Entity {
+pub(super) fn adult(h: &mut Replay, identifier: &str, feet: DVec3) -> Entity {
     let mob = thinking_adult(h, identifier, feet);
     h.world()
         .entity_mut(mob)
@@ -195,7 +195,7 @@ fn definitions_with(h: &mut Replay, component: ActorComponent) -> Vec<String> {
         .collect()
 }
 
-fn hold(h: &mut Replay, item: &str, count: u8) {
+pub(super) fn hold(h: &mut Replay, item: &str, count: u8) {
     let stack = world_stack(h.world(), item, count).unwrap();
     h.put(0, stack);
     h.select(0);
@@ -209,7 +209,7 @@ fn command(h: &mut Replay, line: &str) {
 }
 
 /// Select a slot with nothing in it.
-fn empty_hand(h: &mut Replay) {
+pub(super) fn empty_hand(h: &mut Replay) {
     h.put(8, ItemStack::empty());
     h.select(8);
 }
@@ -246,7 +246,7 @@ fn flag(world: &World, actor: Entity, flag: u32) -> bool {
     world.get::<ActorFlags>(actor).unwrap().get(flag).unwrap()
 }
 
-fn holder(h: &mut Replay, mob: Entity) -> Option<Entity> {
+pub(super) fn holder(h: &mut Replay, mob: Entity) -> Option<Entity> {
     h.world().get::<Leashed>(mob).and_then(|lead| lead.holder)
 }
 

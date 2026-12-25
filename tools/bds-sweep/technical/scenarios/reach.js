@@ -22,6 +22,15 @@ for (const [use, facts] of Object.entries(USES))
   for (const [mode, distances] of [['survival', [3, 4, 5, 5.5, 5.9, 5.95, 6.05, 6.1, 6.5, 7]], ...(use.startsWith('wheat') ? [] : [['creative', [6.5, 10, 11, 11.2, 11.4, 11.5, 11.6, 11.7, 11.8, 11.9, 12.1, 13]]])])
     for (const wall of ['', 'glass', 'stone'])
       for (const distance of wall ? [distances[1], distances[4], distances[7]] : distances) trials.push({ use, facts, mode, wall, distance });
+// Is it the box or the place that counts? Mobs of every size, by the distance from the eye to their feet.
+const named = (c) => c.one.nameTag === 'Reach';
+const hurt = (c) => c.one.getComponent('minecraft:health').currentValue < c.one.getComponent('minecraft:health').effectiveMax;
+for (const [use, facts] of Object.entries({
+  'a name tag on a ravager, its place': ['ravager', 1.95, 2.2, 'name_tag', named], 'a name tag on a happy ghast, its place': ['happy_ghast', 4, 4, 'name_tag', named],
+  'a name tag on a rabbit, its place': ['rabbit', 0.49, 0.6, 'name_tag', named], 'a blow at a warden, its place': ['warden', 0.9, 2.9, undefined, hurt], 'a blow at a cow, its place': ['cow', 0.9, 1.3, undefined, hurt],
+}))
+  for (const [mode, distances] of [['survival', [5, 6, 6.4, 6.6, 6.68, 6.7, 6.705, 6.71, 6.715, 6.72, 6.74, 6.8, 7, 7.5, 8.5]], ['creative', [11, 11.9, 11.98, 11.99, 12.01, 12.02, 12.1, 13, 14]]])
+    for (const distance of distances) trials.push({ use, facts, mode, wall: '', distance });
 export const scenarios = shifts('reach', trials, LENGTH, () => {}, (c, { use, facts: [kind, wide, high, item, worked], mode, wall, distance }, k, player) => {
   // The two rows of players look away from each other, or one's far mobs stand in the other's place.
   const way = PLAYERS.indexOf(player) < 4 ? -1 : 1;
@@ -39,7 +48,7 @@ export const scenarios = shifts('reach', trials, LENGTH, () => {}, (c, { use, fa
       box.setItem(0, tag);
     }
     const down = Math.max(EYE - high, 0);
-    c.far = Math.sqrt(distance ** 2 - down ** 2) + wide / 2;
+    c.far = use.endsWith('its place') ? Math.sqrt(distance ** 2 - EYE ** 2) : Math.sqrt(distance ** 2 - down ** 2) + wide / 2;
     c.one = spawnGrown(c, kind, [0.5, kind === 'minecart' ? 0.36 : 0, 0.5 + way * c.far]);
     if (kind !== 'minecart') c.one.addEffect('slowness', 20000, { amplifier: 255, showParticles: false });
     aim(c, player, { yaw: way > 0 ? 0 : 180, pitch: Math.round((Math.atan2(EYE - high / 2, c.far) * 180) / Math.PI) });

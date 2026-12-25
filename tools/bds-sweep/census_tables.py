@@ -1,6 +1,6 @@
 """Tables of the census of the mobs (docs/research/verification-backlog.md, M2) that need more than the script pack's own rows.
 
-    python tools/bds-sweep/census_tables.py cadence | records | drawn
+    python tools/bds-sweep/census_tables.py cadence | records | drawn | touches | hands | despawns
 
 `cadence` reads the packets of the last two `cadence` runs, `records` and `drawn` the saved actors of the last two `records` runs (labels
 `records` and `records_many`; `technical/scenarios/records.py`). Each writes one file of `crates/unastar-data/data/measured/mobs/`.
@@ -200,5 +200,135 @@ def drawn() -> None:
     print(len(table), 'kinds,', len(text) // 1024, 'KB; spawned', dict(many))
 
 
+def notes(source: Path) -> dict:
+    """The rows of a run by name, whichever player played them."""
+    return {what: value for case in json.loads(source.read_text(encoding='utf-8')).values() for _, what, value in case['rows']}
+
+
+def last_of(rows: list, what: str) -> object:
+    return next((value for _, name, value in reversed(rows) if name == what), None)
+
+
+def touches() -> None:
+    """What a click did to each kind (the `touch` group), and what the two sessions of each part share."""
+    sources, tables, unsure = [], [], []
+
+    def part(name: str, read, times: int = 2) -> None:
+        pair = runs(f'touch_{name}', times)
+        sources.extend(pair)
+        answers = [{key: read(rows) for key, rows in notes(source).items()} for source in pair]
+        table = {}
+        for key, value in answers[0].items():
+            if any(other.get(key) != value for other in answers[1:]):
+                unsure.append(f'{name}: {key} {[one.get(key) for one in answers]}')
+            else:
+                table[key] = value
+        tables.append(lines(name, table))
+        print(name, len(table))
+
+    part('names', lambda rows: last_of(rows, 'name') == 'Tagged')
+    part('leads', lambda rows: last_of(rows, 'held by') == 'player')
+    part('ties', lambda rows: last_of(rows, 'the cow is held by') not in ('player', 'nothing', None))
+    part('eggs', lambda rows: [one[:2] for one in last_of(rows, 'born') or []] or None)
+    pair = runs('touch_breaks')
+    sources.extend(pair)
+    held: dict[str, dict] = {}
+    for source in pair:
+        for key, rows in notes(source).items():
+            kind, far = key.split(', ')
+            if last_of([row for row in rows if row[0] < 6], 'held by') == 'player' or any(row[2] == 'player' for row in rows if row[1] == 'held by'):
+                held.setdefault(kind, {}).setdefault(far, []).append(last_of(rows, 'held by') == 'player')
+    tables.append(lines('breaks', {kind: {far: answers[0] for far, answers in fars.items() if len(set(answers)) == 1} for kind, fars in held.items()}))
+    unsure.extend(f'breaks: {kind} {far}' for kind, fars in held.items() for far, answers in fars.items() if len(set(answers)) > 1)
+    for name in ('pairs', 'lambs'):
+        pair = runs(f'touch_{name}')
+        sources.extend(pair)
+        born: dict[str, Counter] = {}
+        for source in pair:
+            for key, rows in notes(source).items():
+                what = born.setdefault(key.rsplit(', ', 1)[0], Counter())
+                young = last_of(rows, 'born') or []
+                what['nothing' if not young else ' and '.join(sorted(f'{kind} {age}' if name == 'pairs' else str(colour) for kind, age, colour, *_ in young))] += 1
+        tables.append(lines(name, {key: dict(what.most_common()) for key, what in born.items()}))
+    text = '{\n' + ',\n'.join(tables) + '\n}\n'
+    commit('mob_touches', 'mobs/touches.json', text, text.count('\n') - 14, sources,
+           'one click of a survival player on a grown mob of each kind that has the rule: names, a renamed name tag (whether it took the name); leads, a lead (whether the player leads it then); ties, an empty '
+           'hand, sneaking, with a led cow (whether the cow hangs on it then); eggs, its own spawn egg (what came); breaks, the player put so far from the feet of a mob it leads (whether the lead holds); '
+           'pairs, two of a kind fed one after the other, 120 ticks (what was there then, in how many trials); lambs, the same of sheep whose colours the player dyed (the colour of the lamb)')
+    print('not the same twice:', *unsure, sep='\n  ')
+
+
+def hands() -> None:
+    """How far a click reaches, what mobs keep when they turn into others, what keeps them and what the dead leave (M4)."""
+    sources, tables = [], []
+
+    def both(group: str, read) -> dict:
+        pair = runs(group)
+        sources.extend(pair)
+        first, second = (read(source) for source in pair)
+        return {key: value for key, value in first.items() if second.get(key) == value}
+
+    tables.append(lines('reach', {key: value for key, value in both('reach', notes).items() if isinstance(value, bool)}))
+    changes = {}
+    for source in runs('conversions'):
+        for name, case in json.loads(source.read_text(encoding='utf-8')).items():
+            before, *after = [value for _, what, value in case['rows'] if what == 'here' and value]
+            was = before[0].split(' | ')
+            become = sorted({one for state in after for one in state if not one.startswith(('zombie |  |  | ',)) and one != before[0]})
+            if become:
+                changes[name] = {'from': was, 'into': [one.split(' | ') for one in become]}
+    sources.extend(runs('conversions'))
+    tables.append(lines('conversions', changes))
+    left = {}
+    for source in runs('leftovers'):
+        for name, case in json.loads(source.read_text(encoding='utf-8')).items():
+            if (what := last_of(case['rows'], 'left')) is not None and not case.get('errors'):
+                left.setdefault(name, []).append(what)
+    sources.extend(runs('leftovers'))
+    # Leather and the like are drawn: what every session shows.
+    tables.append(lines('leftovers', {name: sorted(set(ways[0]).intersection(*ways[1:])) for name, ways in left.items()}))
+    kept = notes(runs('kept', 1)[0])
+    sources.extend(runs('kept', 1))
+    tables.append(lines('kept', kept))
+    foxes = json.loads(runs('pounce', 1)[0].read_text(encoding='utf-8'))
+    sources.extend(runs('pounce', 1))
+    leaps = [leap for case in foxes.values() for _, what, value in case['rows'] if what == 'leaps' for leap in value]
+    hurt = [one for case in foxes.values() for _, what, value in case['rows'] if what == 'hurt' for one in value or []]
+    tables.append(lines('pounces', {'highest': max(leaps), 'least': min(leaps), 'leaps': len(leaps), 'hurt': hurt}))
+    text = '{\n' + ',\n'.join(tables) + '\n}\n'
+    commit('mob_hands', 'mobs/hands.json', text, text.count('\n') - 8, sources,
+           'reach: whether a click or a blow counted, by the distance from the eye to the box, or (its place) to the feet; conversions: [kind, name, command tags, worn helmet and sword] before and after a mob '
+           'turns into another; leftovers: what lies there 30 ticks after one that carries a thing died, both sessions; kept: the ticks until a mob 60 to 134 blocks from the only player was gone, or stays (2,400 ticks); pounces: how high foxes rose at chickens and what hurt them')
+    print(len(changes), 'changes;', len(kept), 'kept')
+
+
+def despawns() -> None:
+    """When mobs of each kind were taken away, by their distance from the only player (M5)."""
+    sources, tables = [], []
+    for label, name in (('gone_4', 'simulation distance 4'), ('gone_12', 'simulation distance 12')):
+        pair = runs(label)
+        sources.extend(pair)
+        table: dict[str, dict[str, list]] = {}
+        for source in pair:
+            for _, kind, value in json.loads(source.read_text(encoding='utf-8'))['gone']['rows']:
+                if kind == 'places not loaded':
+                    continue
+                ring, _, gone, *how = value
+                # One that died or turned into another was not taken away.
+                if not how:
+                    table.setdefault(kind, {}).setdefault(ring, []).append(gone)
+        for rings in table.values():
+            for ring, ticks in rings.items():
+                rings[ring] = sorted(ticks, key=lambda tick: (tick is None, tick))
+        tables.append(lines(name, table))
+        print(name, len(table), 'kinds')
+        for ring in sorted({ring for rings in table.values() for ring in rings}):
+            every = [tick for rings in table.values() for tick in rings.get(ring, [])]
+            print('  ', ring, len(every), 'gone', sum(tick is not None for tick in every), 'first', min((tick for tick in every if tick is not None), default=None))
+    text = '{\n' + ',\n'.join(tables) + '\n}\n'
+    commit('mob_despawns', 'mobs/despawns.json', text, text.count('\n') - 5, sources,
+           'every kind with `minecraft:despawn`, spawned by a script in glass pens around a still creative player: by ring of distance in blocks, the tick each was gone, null for one still there after 2,600')
+
+
 if __name__ == '__main__':
-    {'cadence': cadence, 'records': records, 'drawn': drawn}[sys.argv[1]]()
+    {'touches': touches, 'hands': hands, 'despawns': despawns, 'cadence': cadence, 'records': records, 'drawn': drawn}[sys.argv[1]]()

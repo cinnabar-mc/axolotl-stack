@@ -44,7 +44,7 @@ export const scenarios = shifts('wither', cases, LENGTH, () => {}, (c, one, k, p
   const down = one.down ?? 0;
   const at = ([x, y, z]) => [x, y - down, z];
   if (k === 0) {
-    c.fill([-3, -5, 1], [3, 6, 7], 'air').fill([-3, -4, 1], [3, -1, 7], 'stone');
+    c.fill([-3, -4, 1], [3, 6, 7], 'air').fill([-3, -4, 1], [3, -1, 7], 'stone');
     if (down) c.fill([-3, -down, 1], [3, -1, 7], 'air');
     c.run(`tp ${player} ${c.at([0, 0, 0]).x + 0.5} ${c.origin.y} ${c.origin.z + 0.5}`, false);
     if (one.by === 'player') give(c, player, 'minecraft:wither_skeleton_skull');
