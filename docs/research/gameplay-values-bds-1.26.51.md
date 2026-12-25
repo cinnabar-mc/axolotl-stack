@@ -125,7 +125,7 @@ BDS's delay counts from (the summon, a fixed period) was not measured.
 
 ## The enderman
 
-`sweep.py enderman-more` (`tools/bds-sweep/hazards.py`), a frozen enderman at midnight on normal, put back to
+Data: `crates/unastar/src/entity/mob/testdata/bds-1.26.51-enderman-more.json`. A frozen enderman at midnight on normal, put back to
 its spot every five ticks.
 
 - **Any block overhead keeps the rain off.** Under a roof of stone, glass, leaves or slabs 20 blocks up it was
@@ -135,5 +135,10 @@ its spot every five ticks.
   other fell on a run's last tick, where the next position is not known. As ours.
 - **It dodges every projectile like an arrow.** A dispenser two blocks away on the open floor: arrows 20 of 20,
   snowballs 20 of 20, eggs 20 of 20, tridents 8 of 8, fire charges 19 of 19, wind charges 19 of 19,
-  experience bottles 18 of 18 and splash potions 9 of 9, with no hit among them (shots at a spot it had
+  experience bottles 17 of 17 and splash potions 9 of 9, with no hit among them (shots at a spot it had
   already left are not counted). As ours.
+- **It tries 64 places to dodge a projectile.** With water over the floor but for a few dry posts, one try
+  lands with a known small chance (from the measured rule that it draws a point in its cube and drops it),
+  so the share of dodged arrows gives the number of tries: 24 posts, 166 of 300 dodged, 63 tries (95 %
+  range 54 to 74); 96 posts, 171 of 179, 63 (50 to 77). 32 would dodge 33 % and 79 %, 128 would dodge
+  80 % and over 99 %. As ours.

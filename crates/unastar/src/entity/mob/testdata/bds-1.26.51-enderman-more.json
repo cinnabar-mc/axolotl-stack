@@ -1,0 +1,20 @@
+{"method": "sweep.py enderman-more (tools/bds-sweep/hazards.py): a frozen enderman at midnight on normal, put back to its spot every few ticks. `cover`: rain under a roof 20 blocks up or one block two over its head; `hurts`, and how many of them came in the tick a teleport took it away (`leaving`), over the `ticks` it stood on its spot. `shot`: a dispenser two blocks away; shots at a spot it had left and shots of an empty dispenser are not counted. `tries`: arrows while water covers the floor but for `posts` posts one block wide in its teleport cube (32 blocks a side): one try lands with the chance `landing`, from the measured rule that it draws a point in the cube and drops it. `lit`: random teleports in 2000 quiet ticks with a light block of 15 three over every cell of its platform, at midnight and under a roof at noon. `climate`: rain in natural biomes.", "bds_version": "1.26.51", "harness": "18ca12c767b5eebf54955f6a7b31c55659a76298", "sweeps": ["g-ender-cover", "g-ender-shot", "g-ender-tries"], "rows": [
+{"kind":"cover","case":"block_glass","runs":3,"ticks":589,"hurts":4,"leaving":4},
+{"kind":"cover","case":"block_leaves","runs":3,"ticks":554,"hurts":6,"leaving":6},
+{"kind":"cover","case":"block_stone","runs":3,"ticks":867,"hurts":9,"leaving":8},
+{"kind":"cover","case":"roof_glass","runs":3,"ticks":886,"hurts":0,"leaving":0},
+{"kind":"cover","case":"roof_leaves","runs":3,"ticks":881,"hurts":0,"leaving":0},
+{"kind":"cover","case":"roof_none","runs":3,"ticks":12,"hurts":7,"leaving":6},
+{"kind":"cover","case":"roof_slab","runs":3,"ticks":886,"hurts":0,"leaving":0},
+{"kind":"cover","case":"roof_stone","runs":3,"ticks":880,"hurts":0,"leaving":0},
+{"kind":"shot","projectile":"arrow","shots":20,"dodged":20,"hit":0},
+{"kind":"shot","projectile":"egg","shots":20,"dodged":20,"hit":0},
+{"kind":"shot","projectile":"experience_bottle","shots":17,"dodged":17,"hit":0},
+{"kind":"shot","projectile":"fire_charge","shots":19,"dodged":19,"hit":0},
+{"kind":"shot","projectile":"snowball","shots":20,"dodged":20,"hit":0},
+{"kind":"shot","projectile":"splash_potion","shots":9,"dodged":9,"hit":0},
+{"kind":"shot","projectile":"trident","shots":8,"dodged":8,"hit":0},
+{"kind":"shot","projectile":"wind_charge","shots":19,"dodged":19,"hit":0},
+{"kind":"tries","posts":24,"landing":0.01263,"shots":300,"dodged":166,"hit":134},
+{"kind":"tries","posts":96,"landing":0.04779,"shots":179,"dodged":171,"hit":8}
+]}

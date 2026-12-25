@@ -9,6 +9,7 @@
     python tools/bds-sweep/gameplay_tables.py causes SWEEP_DIR...
     python tools/bds-sweep/gameplay_tables.py recipes SWEEP_DIR...
     python tools/bds-sweep/gameplay_tables.py ambient SWEEP_DIR...
+    python tools/bds-sweep/gameplay_tables.py enderman SWEEP_DIR...
 
 - `infested`: `infested_creative`, `infested_destroy` and `infested_blast`
   (`infested.py`) to `measured/infested/infested_release.json`: per way of
@@ -38,6 +39,9 @@
 - `ambient`: `drowned-ambient` sweeps (with `--client-capture`) to
   `bds-1.26.51-drowned-ambient.json` beside the sight fixture: per run the
   water's depth and the ambient sound names in the actor data, with their ticks.
+- `enderman`: `enderman-more` sweeps to `bds-1.26.51-enderman-more.json`
+  there: hurts under each roof, shots dodged by projectile, shots dodged with
+  few places to land, and random teleports under block light.
 """
 
 from __future__ import annotations
@@ -487,8 +491,81 @@ def ambient(sweeps: list[Path]) -> None:
     write_fixture('bds-1.26.51-drowned-ambient.json', AMBIENT_METHOD, sweeps, rows)
 
 
+# --------------------------------------------------------------- enderman
+
+ENDERMAN_METHOD = (
+    'sweep.py enderman-more (tools/bds-sweep/hazards.py): a frozen enderman at midnight on normal, put back to its '
+    'spot every few ticks. `cover`: rain under a roof 20 blocks up or one block two over its head; `hurts`, and how '
+    'many of them came in the tick a teleport took it away (`leaving`), over the `ticks` it stood on its spot. '
+    '`shot`: a dispenser two blocks away; shots at a spot it had left and shots of an empty dispenser are not '
+    'counted. `tries`: arrows while water covers the floor but for `posts` posts one block wide in its teleport '
+    'cube (32 blocks a side): one try lands with the chance `landing`, from the measured rule that it draws a point '
+    'in the cube and drops it. `lit`: random teleports in 2000 quiet ticks with a light block of 15 three over '
+    'every cell of its platform, at midnight and under a roof at noon. `climate`: rain in natural biomes.'
+)
+SHOT_AFTER, SHOT_WINDOW = 5, 10
+
+
+def moved(a: dict | None, b: dict | None) -> bool:
+    return bool(a and b) and max(abs(x - y) for x, y in zip(a['pos'], b['pos'])) > 0.6
+
+
+def enderman(sweeps: list[Path]) -> None:
+    from hazards import PROJECTILES
+    rows: dict[str, dict] = {}
+    for sweep in sweeps:
+        for row in summarize.results(sweep):
+            key = row['key'].split('|')[1]
+            if row['mob'] is None:
+                continue
+            mob = {s['t']: s['mob'] for s in row['samples']}
+            hurts = [(d[0] - row['first_tick'], d[3]) for d in row['damage'] if d[1] == 'minecraft:enderman']
+            home = row['spec']['at']
+            there = [t for t, m in mob.items() if m and max(abs(m['pos'][k] - home[k]) for k in (0, 2)) < 0.05]
+            kind, _, rest = key.partition('-')
+            actions = {a['t']: a['commands'] for a in row['spec']['actions']}
+            back = {t for t, commands in actions.items() if any(c.startswith('tp @e') for c in commands)}
+            if kind in ('cover', 'climate'):
+                name = rest.rsplit('-', 1)[0]
+                out = rows.setdefault(f'{kind}|{name}', {'kind': kind, 'case': name, 'runs': 0, 'ticks': 0, 'hurts': 0,
+                                                         'leaving': 0})
+                out['runs'] += 1
+                out['ticks'] += len(there)
+                out['hurts'] += len(hurts)
+                out['leaving'] += sum(moved(mob.get(t), mob.get(t + 1)) for t, _ in hurts)
+            elif kind in ('shot', 'tries'):
+                fires = [t for t, commands in actions.items() if any('redstone_block' in c for c in commands)]
+                if kind == 'shot':
+                    # Slots hold one trident or potion each, nine in all.
+                    assert rest in PROJECTILES
+                    fires = fires[:9] if rest in ('trident', 'splash_potion') else fires
+                    out = rows.setdefault(key, {'kind': kind, 'projectile': rest, 'shots': 0, 'dodged': 0, 'hit': 0})
+                else:
+                    posts = int(rest.split('-')[0])
+                    # The posts and its own from half the cube's heights, the
+                    # dispenser's column from 14 of 32.
+                    landing = round(((posts + 1) * 0.5 + 14 / 32) / 1024, 5)
+                    out = rows.setdefault(f'tries|{posts:03}', {'kind': kind, 'posts': posts, 'landing': landing,
+                                                                'shots': 0, 'dodged': 0, 'hit': 0})
+                for fire in fires:
+                    window = range(fire, fire + SHOT_WINDOW)
+                    if fire + 1 not in there:
+                        continue
+                    hit = any(t in window and cause == 'projectile' for t, cause in hurts)
+                    out['shots'] += 1
+                    out['hit'] += hit
+                    out['dodged'] += not hit and (kind == 'tries' or any(moved(mob.get(t), mob.get(t + 1)) for t in window))
+            elif kind == 'lit':
+                name = rest.rsplit('-', 1)[0]
+                out = rows.setdefault(f'lit|{name}', {'kind': 'lit', 'case': name, 'ticks': 0, 'teleports': 0})
+                out['ticks'] += len(mob) - 1
+                out['teleports'] += sum(moved(mob.get(t), mob.get(t + 1)) for t in mob if t not in back)
+    write_fixture('bds-1.26.51-enderman-more.json', ENDERMAN_METHOD, sweeps, [rows[key] for key in sorted(rows)])
+
+
 TABLES = {'infested': infested, 'powder': powder, 'sight': sight, 'doors': doors, 'light': light,
-          'tile-drops': tile_drops, 'causes': causes, 'recipes': recipes, 'ambient': ambient}
+          'tile-drops': tile_drops, 'causes': causes, 'recipes': recipes, 'ambient': ambient,
+          'enderman': enderman}
 
 
 def main() -> int:
