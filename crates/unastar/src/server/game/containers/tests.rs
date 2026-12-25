@@ -1009,6 +1009,32 @@ fn an_explosion_drops_only_what_containers_hold_without_tile_drops() {
     });
 }
 
+/// Between two chests that both face its way a chest joins the one clockwise of
+/// where it faces: to the east when it faces north, as in BDS's
+/// `block_surroundings.json`; the other three are Java Edition's.
+#[test]
+fn a_chest_between_two_chooses_the_one_clockwise() {
+    with_world(GameMode::Creative, |h| {
+        let sides = [
+            ("north", IVec3::X),
+            ("east", IVec3::Z),
+            ("south", IVec3::NEG_X),
+            ("west", IVec3::NEG_Z),
+        ];
+        for (row, (facing, chosen)) in (2..).step_by(4).zip(sides) {
+            let middle = IVec3::new(5, 64 + row, 5);
+            let states = [("minecraft:cardinal_direction", StateValue::Str(facing))];
+            h.place(middle - chosen, "minecraft:chest", &states);
+            h.place(middle + chosen, "minecraft:chest", &states);
+            h.place(middle, "minecraft:chest", &states);
+            let pair = h.saved(middle).pair.expect("it joins one");
+            let other = middle + chosen;
+            assert_eq!((pair.x, pair.z), (other.x, other.z), "{facing}");
+            assert!(h.saved(middle - chosen).pair.is_none(), "{facing}");
+        }
+    });
+}
+
 #[test]
 fn an_explosion_breaking_half_a_double_chest_unpairs_the_other() {
     with_world(GameMode::Creative, |h| {

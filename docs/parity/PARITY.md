@@ -16,7 +16,7 @@ Each domain's first line is its headline: the rows its family table, gap list an
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | [Entities](#entities): actor rows (summon and replication) | 137 | 1 | 9 | 52 | 71 | 4 | 92.5% | 71 | 53.4% |
 | Entities: behaviour sub-rows (components, spawn rules) | 4082 | 3 | 131 | 3363 | 443 | 142 | 96.6% | 443 | 11.2% |
-| [Blocks](#blocks) | 1477 | 0 | 41 | 815 | 454 | 167 | 96.9% | 454 | 34.7% |
+| [Blocks](#blocks) | 1477 | 0 | 41 | 816 | 453 | 167 | 96.9% | 453 | 34.6% |
 | [Items](#items): behaviour sub-rows (food, durability, placement, ...) | 2347 | 0 | 12 | 442 | 1718 | 175 | 99.4% | 1943 | 89.5% |
 | Items: registered (exists in the registry, no behaviour) | 2076 | 0 | 0 | 419 | 1657 | 0 | 100.0% | 2069 | 99.7% |
 | [Commands](#commands) | 82 | 0 | 15 | 28 | 38 | 1 | 81.5% | 38 | 46.9% |
@@ -1042,7 +1042,7 @@ One row per vanilla block: it can exist in the world, be placed and broken with 
 | falling | 5 | 0 | 2 | 3 | 0 | 0 | 60.0% | 0 | 0.0% |
 | fence_gates | 13 | 0 | 0 | 0 | 13 | 0 | 100.0% | 13 | 100.0% |
 | fences | 14 | 0 | 0 | 0 | 14 | 0 | 100.0% | 14 | 100.0% |
-| functional | 83 | 0 | 10 | 66 | 7 | 0 | 88.0% | 7 | 8.4% |
+| functional | 83 | 0 | 10 | 67 | 6 | 0 | 88.0% | 6 | 7.2% |
 | leaves | 14 | 0 | 0 | 14 | 0 | 0 | 100.0% | 0 | 0.0% |
 | liquids | 5 | 0 | 4 | 1 | 0 | 0 | 20.0% | 0 | 0.0% |
 | logs_stems | 51 | 0 | 0 | 49 | 2 | 0 | 100.0% | 2 | 3.9% |
@@ -1400,6 +1400,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - rain on it makes farmland fully moist at its random tick: `minecraft:farmland`
 - rain puts fire out with a chance of 0.2 + 0.03 per age at each of its ticks (Java Edition): `minecraft:fire`
 - refused where the clicked face does not hold it: that BDS tries no other face is measured for the underside of a block only: `minecraft:copper_torch`, `minecraft:soul_torch`
+- set between two chests that face its way it joins the one clockwise of where it faces: measured on BDS for north, the other three are Java Edition's: `minecraft:chest`, `minecraft:trapped_chest`
 - set on the floor, a wall or the ceiling by the clicked face, like the measured bell (BDS is clicked on a floor only): `minecraft:grindstone`
 - shakes 10 ticks, tilts 10, lies flat 100 (Java Edition): `minecraft:big_dripleaf`
 - shears work on the first mob in front with loot for them (sheep, mooshroom, snow golem, bogged) as a player would, glowstone charges an anchor and stays at a full one, a carved pumpkin finishes a golem (public references): `minecraft:dispenser`

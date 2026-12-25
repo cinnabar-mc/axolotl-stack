@@ -19,6 +19,7 @@ use serde::Deserialize;
 use super::*;
 use crate::item::enchant::with_enchantments;
 use crate::registry::BlockRegistry;
+use crate::server::game::operator_blocks::is_for_operators;
 
 const MEASURED: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -226,7 +227,11 @@ fn every_block_breaks_as_fast_and_wears_as_much_as_on_bds() {
         }
     }
     for name in &bds.stands {
-        if break_ticks(block(name), None, MiningConditions::default()) != u32::MAX && !known(name) {
+        // Allow, deny and border blocks have a hardness, but `may_break` keeps
+        // them from everybody but operators.
+        let breaks = break_ticks(block(name), None, MiningConditions::default()) != u32::MAX
+            && !is_for_operators(block(name).block_id());
+        if breaks && !known(name) {
             wrong.push(format!("{name} breaks; on BDS it stands"));
         }
     }

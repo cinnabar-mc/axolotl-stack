@@ -48,6 +48,12 @@ work = 5
 ask = ["^items:.*bundle/bundle \\|", "ContainerRegistryCleanupPacket"]
 
 [[session]]
+id = "B15"
+title = "A chest set between two others"
+work = 1
+ask = ["^blocks:minecraft:(trapped_)?chest \\| set between two chests"]
+
+[[session]]
 id = "B14"
 title = "Clicks: repeaters, comparators, and what deny and border blocks stop"
 work = 1
