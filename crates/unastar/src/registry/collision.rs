@@ -3,7 +3,7 @@
 //! Collision boxes come per block state from [`unastar_data::shapes`]: BDS
 //! 1.26.51 geometry from CloudburstMC/Data (Apache-2.0), projected by
 //! protocolgen and checked against the native palette for all 22,091 states.
-//! Nothing is modelled by hand: slabs, stairs (including the
+//! Only a piston's head is modelled by hand ([`piston_head`]): slabs, stairs (including the
 //! `minecraft:corner` state), doors, trapdoors, snow layers (`height` h
 //! collides at h/8), fence gates, carpets, beds etc. read the table.
 //!
@@ -33,7 +33,7 @@ use glam::{DVec3, IVec3};
 use unastar_data::shapes::{self, ShapeBox, ShapeRef};
 
 use super::BlockRegistry;
-use super::block::{BlockEntry, StateValue};
+use super::block::{BlockEntry, BlockId, StateValue};
 
 /// Axis-aligned bounding box in world (or block-local) coordinates.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -179,6 +179,9 @@ fn to_aabb(b: &ShapeBox) -> Aabb {
 /// unavailable. Neither happens for registry states: every one of the 22,091
 /// vanilla states has collision geometry (`unastar-data`'s `tests/shapes.rs`).
 fn collision_shape(runtime_id: u32) -> &'static [ShapeBox] {
+    if let Some(plate) = piston_head(runtime_id) {
+        return plate;
+    }
     match shapes::collision(runtime_id) {
         Some(ShapeRef::Available(boxes)) => boxes,
         Some(ShapeRef::Unavailable) => {
@@ -186,6 +189,30 @@ fn collision_shape(runtime_id: u32) -> &'static [ShapeBox] {
         }
         None => panic!("block state {runtime_id} is outside the vanilla shape table"),
     }
+}
+
+/// The plate at the front of a piston's head, by its `facing_direction`: 0 down, 1 up,
+/// 2 south, 3 north, 4 east, 5 west. The table has no box for a head, but what BDS
+/// 1.26.51 lifts stands on it until it goes back
+/// (`data/measured/pistons/pistons_riding.json`, `up_head`). How thick the plate is, and
+/// that nothing stops at the rod behind it, was not measured.
+fn piston_head(runtime_id: u32) -> Option<&'static [ShapeBox]> {
+    const PLATES: [[ShapeBox; 1]; 6] = [
+        [[0.0, 0.0, 0.0, 1.0, 0.25, 1.0]],
+        [[0.0, 0.75, 0.0, 1.0, 1.0, 1.0]],
+        [[0.0, 0.0, 0.75, 1.0, 1.0, 1.0]],
+        [[0.0, 0.0, 0.0, 1.0, 1.0, 0.25]],
+        [[0.75, 0.0, 0.0, 1.0, 1.0, 1.0]],
+        [[0.0, 0.0, 0.0, 0.25, 1.0, 1.0]],
+    ];
+    // A block's id is that of its first state, and this one has no other property.
+    let heads = [
+        BlockId::PISTON_ARM_COLLISION,
+        BlockId::STICKY_PISTON_ARM_COLLISION,
+    ];
+    let mut facings = heads.iter().map(|head| runtime_id.wrapping_sub(head.0));
+    let facing = facings.find(|facing| *facing < 6)?;
+    Some(&PLATES[facing as usize])
 }
 
 /// Append the block-local collision boxes of state `runtime_id`.
@@ -891,6 +918,36 @@ mod tests {
     /// A table value: `f32` data widened to `f64`.
     fn f(v: f32) -> f64 {
         f64::from(v)
+    }
+
+    /// Its front face is where a push ends, whichever way it looks.
+    #[test]
+    fn a_piston_head_is_a_plate_at_its_front() {
+        for name in ["piston_arm_collision", "sticky_piston_arm_collision"] {
+            let name = format!("minecraft:{name}");
+            let entry = BlockRegistry::vanilla().get_by_name(&name).unwrap();
+            for (facing, way) in [
+                (0, DVec3::NEG_Y),
+                (1, DVec3::Y),
+                (2, DVec3::Z),
+                (3, DVec3::NEG_Z),
+                (4, DVec3::X),
+                (5, DVec3::NEG_X),
+            ] {
+                let first = entry.default_state_id;
+                let state = entry
+                    .with_state_value(first, "facing_direction", StateValue::Int(facing))
+                    .unwrap();
+                let boxes: Vec<Aabb> = block_collision_aabbs(state).collect();
+                let [plate] = boxes[..] else {
+                    panic!("{name} {facing}: {boxes:?}");
+                };
+                let middle = (plate.min + plate.max) / 2.0;
+                assert_eq!(middle, DVec3::splat(0.5) + way * 0.375, "{name} {facing}");
+                let size = plate.max - plate.min;
+                assert_eq!(size, DVec3::ONE - way.abs() * 0.75, "{name} {facing}");
+            }
+        }
     }
 
     #[test]

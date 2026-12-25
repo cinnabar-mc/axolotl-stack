@@ -202,19 +202,24 @@ fn a_shulker_leaves_the_slime_in_its_cell_once_it_hurts() {
     let head = slime(&mut a);
     let power = piston(&mut a, head, IVec3::X);
     change(&mut a, power, "minecraft:redstone_block");
-    let lands = (0..12).find(|_| {
+    let mut lands = None;
+    let mut hurts = None;
+    let leaves = (0..2000).find(|tick| {
         a.ticks(1);
-        a.world().block_at(HEAD) == Some(block("minecraft:slime"))
-    });
-    assert!(lands.is_some(), "the slime comes");
-    assert_eq!(a.feet(shulker), feet, "it is still there");
-    let goes = (0..2000).any(|_| {
-        a.ticks(1);
+        if a.world().block_at(HEAD) == Some(block("minecraft:slime")) {
+            lands.get_or_insert(*tick);
+        }
+        if a.world().get::<Health>(shulker).unwrap().current < health {
+            hurts.get_or_insert(*tick);
+        }
         a.feet(shulker) != feet
     });
-    assert!(goes, "it leaves");
-    let left = a.world().get::<Health>(shulker).unwrap().current;
-    assert!(left < health, "hurt first: {left}");
+    let (lands, hurts) = (lands.expect("the slime comes"), hurts.expect("it hurts"));
+    let leaves = leaves.expect("it leaves");
+    assert!(
+        lands <= hurts && hurts < leaves,
+        "comes {lands}, hurts {hurts}, leaves {leaves}"
+    );
 }
 
 /// The first push that touches it breaks it: the head's, or that of the block before it.

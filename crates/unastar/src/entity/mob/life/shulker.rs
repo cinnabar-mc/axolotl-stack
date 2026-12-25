@@ -18,8 +18,8 @@
 //!   comes up from below one cell down, into the piston, where it stays (BDS 1.26.51,
 //!   `data/measured/mobs/pushed.json`). A head beside it and the blocks a piston moves
 //!   do not move it; one that lands in its cell hurts it, and then it teleports (BDS: 1
-//!   and 5 ticks after the first hurt, here with a hurt). Provisional: that a head from above sends it ahead too, and that it
-//!   does not jump into a cell that is taken.
+//!   and 5 ticks after the first hurt, here 1). Provisional: that a head from above sends
+//!   it ahead too, and that it does not jump into a cell that is taken.
 //! - Teleporting tries [`TELEPORT_TRIES`] random cells near it. A hit that leaves
 //!   it under half its health makes it try one time in four.
 //! - A shulker's bullet that hits an open one makes it teleport and leave another
@@ -103,6 +103,8 @@ pub(crate) struct Shell {
     /// The states of its own cell, its holder and the cell it opens into when it
     /// last was found to fit: while they stay, so does it.
     fits: Option<[u32; 3]>,
+    /// The tick from which on it teleports, because a block choked it.
+    leaves: Option<u64>,
 }
 
 impl Default for Shell {
@@ -113,6 +115,7 @@ impl Default for Shell {
             lid: 0,
             idle: 0,
             fits: None,
+            leaves: None,
         }
     }
 }
@@ -245,6 +248,13 @@ fn tick(world: &mut World, mob: Entity, hunting: bool, rides: bool, heads: &[(IV
     // Frozen until its chunk loads, as every mob is.
     if world.block_at(cell).is_none() {
         return;
+    }
+    let now = world.resource::<TickCounter>().current;
+    if shell.leaves.is_some_and(|from| now >= from) {
+        if teleport(world, mob) {
+            return;
+        }
+        shell.leaves = None;
     }
     if !rides {
         cell = after_pistons(world, cell, heads);
@@ -437,10 +447,14 @@ pub(crate) fn after_hurt(world: &mut World, mob: Entity, hit: &Hit) {
             .0
             .gen_range(0..FLEE_CHANCE)
             == 0;
-    // A block in its cell chokes it.
-    let choked = hit.cause == ActorDamageCause::Suffocation;
-    if flees || choked {
+    if flees {
         teleport(world, mob);
+    } else if hit.cause == ActorDamageCause::Suffocation {
+        // A block in its cell chokes it.
+        let next = world.resource::<TickCounter>().current + 1;
+        if let Some(mut shell) = world.get_mut::<Shell>(mob) {
+            shell.leaves.get_or_insert(next);
+        }
     } else if hit.cause == ActorDamageCause::Projectile
         && struck_by(world, mob) == Some(ActorType::ShulkerBullet)
     {
