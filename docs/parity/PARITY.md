@@ -488,7 +488,7 @@ One row per vanilla block: it can exist in the world, be placed and broken with 
 - `minecraft:flowing_lava`: BDS never places it (flowing lava is lava with liquid_depth); the engine ticks it like lava when a world holds it, untested
 - `minecraft:flowing_water`: BDS never places it in the block layer (flowing water is water with liquid_depth) but shows it in the liquid layer of seagrass, kelp and coral fans; unastar stores water there
 - `minecraft:lava`: ticks due in the same game tick run in the order scheduled, not in BDS's (see world.liquids)
-- `minecraft:water`: ticks due in the same game tick run in the order scheduled, not in BDS's (see world.liquids); water placed in the nether does not evaporate
+- `minecraft:water`: ticks due in the same game tick run in the order scheduled, not in BDS's (see world.liquids); water from a dispenser does not evaporate in the Nether (on BDS it does, with a fizz; water set by /setblock stays there: docs/research/dimensions-bds-1.26.51.md, Q8)
 
 **plants**
 
@@ -764,7 +764,7 @@ Sub-rows by facet, most incomplete first (25 of 25):
 **buckets**
 
 - `minecraft:bucket/bucket`: cannot catch axolotls or sulfur cubes (they cannot spawn); lava and powder snow pickup are not covered by a test
-- `minecraft:water_bucket/bucket`: water placed in the Nether does not evaporate
+- `minecraft:water_bucket/bucket`: water placed in the Nether does not evaporate (measured on BDS for a dispenser, not yet for a player's bucket)
 - missing: `minecraft:axolotl_bucket/bucket`, `minecraft:sulfur_cube_bucket/bucket`
 
 **entity_placers**
