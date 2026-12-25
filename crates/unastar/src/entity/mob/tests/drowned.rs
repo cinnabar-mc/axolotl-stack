@@ -280,10 +280,8 @@ fn a_hunting_drowned_swims_straight_at_a_target_above_it() {
             "{}: swim {swim} vs BDS {bds_swim}",
             item.key
         );
-        // BDS climbs onto the pillar top (y -54) within the trace; unastar's
-        // drowned reaches the player at the surface beside the pillar (it
-        // counts the last waypoint reached within a block and stops there:
-        // an open item).
+        // Both come to the pillar's side under the surface, jump out of the water
+        // there and stand on its top (y -54) within the trace.
         let top = -54.0 + DY;
         let on_pillar = |f: &DVec3| (f.y - top).abs() < 1e-3 && f.x < 5.3;
         assert!(
@@ -291,13 +289,12 @@ fn a_hunting_drowned_swims_straight_at_a_target_above_it() {
             "{}: BDS never climbs",
             item.key
         );
-        let player = raised(item.player);
+        let stands = |(f, ground): &(DVec3, bool)| *ground && on_pillar(f);
         assert!(
-            feet.iter()
-                .any(|f| f.y >= top && (f.x - player.x).abs() < 1.0),
-            "{}: never reached the player: {:?}",
+            ours.iter().any(stands),
+            "{}: never stood on the pillar: {:?}",
             item.key,
-            feet.last()
+            ours.iter().step_by(10).collect::<Vec<_>>()
         );
     }
 }
