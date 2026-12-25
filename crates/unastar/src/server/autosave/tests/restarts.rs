@@ -363,7 +363,9 @@ fn waits_go_on_with_what_was_left() {
         set(&mut live, [3, 0, 3], button);
         let at = SITE + IVec3::new(3, 0, 3);
         crate::server::game::scheduled::schedule(live.world(), at, 20);
+        // Water a command sets stays still until something beside it changes.
         set(&mut live, [20, 0, 15], "water");
+        set(&mut live, [20, 1, 15], "stone");
         let mut done = [0; 2];
         for tick in 1..=30 {
             live.tick().await;
@@ -449,6 +451,7 @@ fn an_unloaded_circuit_is_forgotten() {
         set(&mut live, [6, 0, 5], "redstone_lamp");
         ticks(&mut live, 4).await;
         assert_eq!(parts(&mut live), before + 2);
+        live.run("tickingarea remove site");
         let chunk = live.load_chunk(0, 0);
         // The floor and the lamp are somebody's edits: an autosave takes them first.
         live.expire(chunk);

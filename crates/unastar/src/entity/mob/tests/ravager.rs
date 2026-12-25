@@ -331,6 +331,8 @@ fn a_ravager_lives_and_dies_by_its_definition() {
     // The punch would be nothing beside a hit of 99 it was just dealt.
     a.ticks(u64::from(constants::HURT_TICKS));
     a.kill_by_player(mob);
+    // Too far off for the orbs to come to it.
+    a.move_player(GROUND + DVec3::X * 20.0);
     a.ticks(25);
     let drops = a.take_drops();
     assert!(
