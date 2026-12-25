@@ -258,6 +258,19 @@ With both chunks ticking the first shot shears it and the next five do nothing.
 Ours: chunks between the simulation and the view distance are loaded and do not tick, as on BDS; which others BDS keeps loaded is measured elsewhere. `border_shearing`, closed but for `protection = "vanilla"`:
 the first shot shears the mob at once, whether its chunk ticks or not.
 
+## Moving what holds something (D29)
+
+[`dupes_clone`: six blocks, moved with `masked` and `replace`, copied, and left alone; two sessions, alike]
+
+| `/clone ... move` of | On the ground at once | Both places broken after it |
+|---|---|---|
+| a campfire with one beef | 1 | 2: **doubled** |
+| a decorated pot with one item, `masked` | 1 | 2: **doubled** |
+| the same, `replace` | 1 | 1: the copy is empty |
+| a chest, jukebox or chiseled bookshelf | 0 | as many as before |
+
+A shulker box keeps its items inside, so the scene says nothing about it. Only operators run `/clone`. Ours: `clone_duplication`, closed but for `protection = "vanilla"`: then nothing drops and the copy has it.
+
 ## Asking for a craft (D15)
 
 [`crafts`: one player asks for the same craft, two gold ingots into 18 nuggets, in 28 ways; two sessions, alike in every answer]

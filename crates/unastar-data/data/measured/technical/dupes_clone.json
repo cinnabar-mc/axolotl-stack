@@ -1,0 +1,28 @@
+{
+ "cases": {
+  "campfire, masked move": {"rows":[[0,"from","campfire"],[0,"to","air"],[22,"before",0],[24,"from","air"],[24,"to","campfire"],[28,"on the ground",1],[30,"to","air"],[36,"all in the end",2]]},
+  "campfire, replace move": {"rows":[[0,"from","campfire"],[0,"to","air"],[22,"before",0],[24,"from","air"],[24,"to","campfire"],[28,"on the ground",1],[30,"to","air"],[36,"all in the end",2]]},
+  "campfire, replace normal": {"rows":[[0,"from","campfire"],[0,"to","air"],[22,"before",0],[24,"to","campfire"],[28,"on the ground",0],[30,"from","air"],[30,"to","air"],[36,"all in the end",2]]},
+  "campfire, nothing": {"rows":[[0,"from","campfire"],[0,"to","air"],[22,"before",0],[28,"on the ground",0],[30,"from","air"],[36,"all in the end",1]]},
+  "decorated pot, masked move": {"rows":[[0,"from","decorated_pot"],[0,"to","air"],[22,"before",0],[24,"from","air"],[24,"to","decorated_pot"],[28,"on the ground",1],[30,"to","air"],[36,"all in the end",2]]},
+  "decorated pot, replace move": {"rows":[[0,"from","decorated_pot"],[0,"to","air"],[22,"before",0],[24,"from","air"],[24,"to","decorated_pot"],[28,"on the ground",1],[30,"to","air"],[36,"all in the end",1]]},
+  "decorated pot, replace normal": {"rows":[[0,"from","decorated_pot"],[0,"to","air"],[22,"before",0],[24,"to","decorated_pot"],[28,"on the ground",0],[30,"from","air"],[30,"to","air"],[36,"all in the end",2]]},
+  "decorated pot, nothing": {"rows":[[0,"from","decorated_pot"],[0,"to","air"],[22,"before",0],[28,"on the ground",0],[30,"from","air"],[36,"all in the end",1]]},
+  "chest, masked move": {"rows":[[0,"from","chest"],[0,"to","air"],[22,"before",0],[24,"from","air"],[24,"to","chest"],[28,"on the ground",0],[30,"to","air"],[36,"all in the end",5]]},
+  "chest, replace move": {"rows":[[0,"from","chest"],[0,"to","air"],[22,"before",0],[24,"from","air"],[24,"to","chest"],[28,"on the ground",0],[30,"to","air"],[36,"all in the end",5]]},
+  "chest, replace normal": {"rows":[[0,"from","chest"],[0,"to","air"],[22,"before",0],[24,"to","chest"],[28,"on the ground",0],[30,"from","air"],[30,"to","air"],[36,"all in the end",10]]},
+  "chest, nothing": {"rows":[[0,"from","chest"],[0,"to","air"],[22,"before",0],[28,"on the ground",0],[30,"from","air"],[36,"all in the end",5]]},
+  "jukebox, masked move": {"rows":[[0,"from","jukebox"],[0,"to","air"],[22,"before",0],[24,"from","air"],[24,"to","jukebox"],[28,"on the ground",0],[30,"to","air"],[36,"all in the end",1]]},
+  "jukebox, replace move": {"rows":[[0,"from","jukebox"],[0,"to","air"],[22,"before",0],[24,"from","air"],[24,"to","jukebox"],[28,"on the ground",0],[30,"to","air"],[36,"all in the end",1]]},
+  "jukebox, replace normal": {"rows":[[0,"from","jukebox"],[0,"to","air"],[22,"before",0],[24,"to","jukebox"],[28,"on the ground",0],[30,"from","air"],[30,"to","air"],[36,"all in the end",2]]},
+  "jukebox, nothing": {"rows":[[0,"from","jukebox"],[0,"to","air"],[22,"before",0],[28,"on the ground",0],[30,"from","air"],[36,"all in the end",1]]},
+  "chiseled bookshelf, masked move": {"rows":[[0,"from","chiseled_bookshelf"],[0,"to","air"],[22,"before",0],[24,"from","air"],[24,"to","chiseled_bookshelf"],[28,"on the ground",0],[30,"to","air"],[36,"all in the end",1]]},
+  "chiseled bookshelf, replace move": {"rows":[[0,"from","chiseled_bookshelf"],[0,"to","air"],[22,"before",0],[24,"from","air"],[24,"to","chiseled_bookshelf"],[28,"on the ground",0],[30,"to","air"],[36,"all in the end",1]]},
+  "chiseled bookshelf, replace normal": {"rows":[[0,"from","chiseled_bookshelf"],[0,"to","air"],[22,"before",0],[24,"to","chiseled_bookshelf"],[28,"on the ground",0],[30,"from","air"],[30,"to","air"],[36,"all in the end",2]]},
+  "chiseled bookshelf, nothing": {"rows":[[0,"from","chiseled_bookshelf"],[0,"to","air"],[22,"before",0],[28,"on the ground",0],[30,"from","air"],[36,"all in the end",1]]},
+  "shulker box, masked move": {"rows":[[0,"from","undyed_shulker_box"],[0,"to","air"],[22,"before",0],[24,"from","air"],[24,"to","undyed_shulker_box"],[28,"on the ground",0],[30,"to","air"],[36,"all in the end",0]]},
+  "shulker box, replace move": {"rows":[[0,"from","undyed_shulker_box"],[0,"to","air"],[22,"before",0],[24,"from","air"],[24,"to","undyed_shulker_box"],[28,"on the ground",0],[30,"to","air"],[36,"all in the end",0]]},
+  "shulker box, replace normal": {"rows":[[0,"from","undyed_shulker_box"],[0,"to","air"],[22,"before",0],[24,"to","undyed_shulker_box"],[28,"on the ground",0],[30,"from","air"],[30,"to","air"],[36,"all in the end",0]]},
+  "shulker box, nothing": {"rows":[[0,"from","undyed_shulker_box"],[0,"to","air"],[22,"before",0],[28,"on the ground",0],[30,"from","air"],[36,"all in the end",0]]}
+ }
+}

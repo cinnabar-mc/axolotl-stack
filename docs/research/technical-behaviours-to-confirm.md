@@ -117,6 +117,7 @@ What BDS 1.26.51 really duplicates, so that each one can be left out knowingly o
 | D26 | Items on the ground beside TNT, a creeper and a TNT minecart that explode: which are gone, at which distance, and whether the drops of the same explosion are spared. Our server destroys what takes 5 damage and spares the drops of the same explosion | open |
 | D27 | Bundles and droppers: a duplication players know, which nobody here could describe | measured: [a dropper that passes a bundle on](technical-bds-1.26.51.md#bundles-and-droppers-d27), `bundle_dropper_duplication`; open: what the screen of the real client lets a player do after the shot |
 | D28 | A dispenser with shears at the border of the chunks that tick (reported by the Helix project's public issues, measured here on 1.26.51) | measured: [shears across the border](technical-bds-1.26.51.md#shears-across-the-border-d28), `border_shearing`; open: milk, honey, brushes, food and dye by a player's hand there |
+| D29 | `/clone ... move` of a campfire or decorated pot that holds something (reported by the Helix project's public issues, measured here on 1.26.51) | measured: [it drops and stays](technical-bds-1.26.51.md#moving-what-holds-something-d29), `clone_duplication` |
 
 ## Finding and placing generated things
 

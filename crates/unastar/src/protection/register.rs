@@ -261,6 +261,17 @@ register! {
         tolerance: None,
     }
 
+    CloneDuplication {
+        name: "clone_duplication",
+        kind: Kind::Glitch,
+        what: "Move a campfire or decorated pot that holds something with `/clone ... move` (operators only)",
+        closed_from: Tier::Standard,
+        state: State::Switch,
+        measured: Some("drops what it holds and keeps it in the copy too; a pot's copy is empty with `replace`"),
+        record: Record::Parity { domain: "commands", row: "clone" },
+        tolerance: None,
+    }
+
     // Glitches somebody asked about. None was seen on BDS yet.
     PistonDuplication {
         name: "piston_duplication",
