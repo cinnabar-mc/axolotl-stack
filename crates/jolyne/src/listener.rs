@@ -168,6 +168,12 @@ impl<L: RawListener> BedrockListener<L> {
         self.inner.local_addr()
     }
 
+    /// Where a NetherNet listener answers discovery on the local network.
+    #[cfg(feature = "discovery")]
+    pub fn lan_addr(&self) -> Option<SocketAddr> {
+        self.lan.as_ref()?.local_addr().ok()
+    }
+
     /// The wrapped raw listener.
     pub fn inner(&self) -> &L {
         &self.inner
@@ -287,6 +293,7 @@ enum NetherNetSignaling {
     #[cfg(feature = "discovery")]
     Lan {
         addr: String,
+        discovery: tokio_nethernet::discovery::DiscoveryListenerConfig,
         config: tokio_nethernet::NetherNetListenerConfig,
     },
     #[cfg(feature = "endpoint")]
@@ -309,18 +316,21 @@ impl NetherNetBuilder {
     /// allowed; Bedrock login still authenticates them.
     #[cfg(feature = "discovery")]
     pub fn lan(self, addr: impl Into<String>) -> Self {
-        self.lan_with(addr, tokio_nethernet::NetherNetListenerConfig::default())
+        self.lan_with(addr, Default::default(), Default::default())
     }
 
-    /// [`lan`](Self::lan) with the limits and addresses of `config`.
+    /// [`lan`](Self::lan), listening to whom `discovery` says, with the limits and
+    /// addresses of `config`.
     #[cfg(feature = "discovery")]
     pub fn lan_with(
         mut self,
         addr: impl Into<String>,
+        discovery: tokio_nethernet::discovery::DiscoveryListenerConfig,
         config: tokio_nethernet::NetherNetListenerConfig,
     ) -> Self {
         self.signaling = NetherNetSignaling::Lan {
             addr: addr.into(),
+            discovery,
             config,
         };
         self
@@ -394,10 +404,14 @@ impl NetherNetBuilder {
                 )));
             }
             #[cfg(feature = "discovery")]
-            NetherNetSignaling::Lan { addr, config } => {
-                use tokio_nethernet::discovery::{DiscoveryListener, DiscoveryListenerConfig};
+            NetherNetSignaling::Lan {
+                addr,
+                discovery,
+                config,
+            } => {
+                use tokio_nethernet::discovery::DiscoveryListener;
                 use tokio_nethernet::{NetherNetListener, NetherNetListenerConfig};
-                let discovery = DiscoveryListener::bind(&addr, DiscoveryListenerConfig::default())
+                let discovery = DiscoveryListener::bind(&addr, discovery)
                     .await
                     .map_err(JolyneError::Io)?;
                 lan = Some(discovery.clone());
