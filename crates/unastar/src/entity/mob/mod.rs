@@ -345,7 +345,12 @@ fn spawn_mob_with(
     let event = match cause {
         SpawnCause::Spawned => archetype.lifecycle.spawned.as_ref(),
         SpawnCause::Born => archetype.lifecycle.born.as_ref(),
-        SpawnCause::Transformed => archetype.lifecycle.transformed.as_ref(),
+        // Provisional: an actor without the transformed event (the stray)
+        // runs its spawn event, or it would have nothing to attack with.
+        SpawnCause::Transformed => {
+            let events = &archetype.lifecycle;
+            events.transformed.as_ref().or(events.spawned.as_ref())
+        }
         SpawnCause::Loaded | SpawnCause::Event => None,
     };
     if let Some(event) = event
