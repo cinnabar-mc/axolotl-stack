@@ -1,0 +1,331 @@
+[
+  {
+    "index": 0,
+    "kind": "player",
+    "line": "/gamerule domobspawning false",
+    "seq": 1068,
+    "t_ms": 5437.0
+  },
+  {
+    "index": 1,
+    "kind": "player",
+    "line": "/gamerule dodaylightcycle false",
+    "seq": 1326,
+    "t_ms": 6948.0
+  },
+  {
+    "index": 2,
+    "kind": "player",
+    "line": "/fill ~-6 ~-1 ~-6 ~6 ~-1 ~6 stone",
+    "seq": 1405,
+    "t_ms": 8460.0
+  },
+  {
+    "index": 3,
+    "kind": "player",
+    "line": "/scoreboard objectives add o dummy",
+    "seq": 1502,
+    "t_ms": 9975.0
+  },
+  {
+    "index": 4,
+    "kind": "player",
+    "line": "/scoreboard objectives setdisplay sidebar o",
+    "seq": 1570,
+    "t_ms": 11488.0
+  },
+  {
+    "index": 5,
+    "kind": "action",
+    "line": "!wait 18000",
+    "seq": 1648,
+    "t_ms": 12993.0
+  },
+  {
+    "index": 6,
+    "kind": "player",
+    "line": "/give @a bread",
+    "seq": 2636,
+    "t_ms": 30994.0
+  },
+  {
+    "index": 7,
+    "kind": "player",
+    "line": "/scoreboard players set @a o 3",
+    "seq": 2730,
+    "t_ms": 32498.0
+  },
+  {
+    "index": 8,
+    "kind": "action",
+    "line": "!wait 1000",
+    "seq": 2816,
+    "t_ms": 34003.0
+  },
+  {
+    "index": 9,
+    "kind": "player",
+    "line": "/scoreboard players list",
+    "seq": 2878,
+    "t_ms": 35017.0
+  },
+  {
+    "index": 10,
+    "kind": "action",
+    "line": "!wait 75000",
+    "seq": 2976,
+    "t_ms": 36522.0
+  },
+  {
+    "index": 11,
+    "kind": "player",
+    "line": "/scoreboard players list",
+    "seq": 6182,
+    "t_ms": 111538.0
+  },
+  {
+    "index": 12,
+    "kind": "player",
+    "line": "/scoreboard players add @a o 1",
+    "seq": 6252,
+    "t_ms": 113045.0
+  },
+  {
+    "index": 13,
+    "kind": "action",
+    "line": "!wait 1000",
+    "seq": 6301,
+    "t_ms": 114559.0
+  },
+  {
+    "index": 14,
+    "kind": "player",
+    "line": "/summon horse ~2 ~ ~",
+    "seq": 6322,
+    "t_ms": 115568.0
+  },
+  {
+    "index": 15,
+    "kind": "player",
+    "line": "/summon donkey ~3 ~ ~",
+    "seq": 6374,
+    "t_ms": 117084.0
+  },
+  {
+    "index": 16,
+    "kind": "player",
+    "line": "/summon zombie ~4 ~ ~",
+    "seq": 6439,
+    "t_ms": 118593.0
+  },
+  {
+    "index": 17,
+    "kind": "action",
+    "line": "!wait 1500",
+    "seq": 6573,
+    "t_ms": 120099.0
+  },
+  {
+    "index": 18,
+    "kind": "player",
+    "line": "/replaceitem entity @e[type=horse,c=1] slot.saddle 0 saddle 1",
+    "seq": 6700,
+    "t_ms": 121610.0
+  },
+  {
+    "index": 19,
+    "kind": "player",
+    "line": "/replaceitem entity @e[type=horse,c=1] slot.saddle 0 saddle 1 0",
+    "seq": 6859,
+    "t_ms": 123123.0
+  },
+  {
+    "index": 20,
+    "kind": "player",
+    "line": "/replaceitem entity @e[type=horse,c=1] slot.saddle 0 keep saddle",
+    "seq": 7032,
+    "t_ms": 124638.0
+  },
+  {
+    "index": 21,
+    "kind": "player",
+    "line": "/replaceitem entity @e[type=horse,c=1] slot.saddle 0 destroy saddle",
+    "seq": 7190,
+    "t_ms": 126140.0
+  },
+  {
+    "index": 22,
+    "kind": "player",
+    "line": "/replaceitem entity @e[type=horse,c=1] slot.armor 0 leather_horse_armor 1 0",
+    "seq": 7350,
+    "t_ms": 127648.0
+  },
+  {
+    "index": 23,
+    "kind": "player",
+    "line": "/replaceitem entity @e[type=horse,c=1] slot.armor.body 0 iron_horse_armor",
+    "seq": 7551,
+    "t_ms": 129161.0
+  },
+  {
+    "index": 24,
+    "kind": "player",
+    "line": "/replaceitem entity @e[type=horse,c=1] slot.weapon.mainhand 0 stone",
+    "seq": 7697,
+    "t_ms": 130674.0
+  },
+  {
+    "index": 25,
+    "kind": "player",
+    "line": "/replaceitem entity @e[type=horse,c=1] slot.inventory 0 saddle",
+    "seq": 7888,
+    "t_ms": 132181.0
+  },
+  {
+    "index": 26,
+    "kind": "player",
+    "line": "/replaceitem entity @e[type=donkey,c=1] slot.chest 0 chest 1 0",
+    "seq": 7996,
+    "t_ms": 133689.0
+  },
+  {
+    "index": 27,
+    "kind": "player",
+    "line": "/replaceitem entity @e[type=donkey,c=1] slot.inventory 0 saddle",
+    "seq": 8077,
+    "t_ms": 135201.0
+  },
+  {
+    "index": 28,
+    "kind": "player",
+    "line": "/replaceitem entity @e[type=zombie,c=1] slot.weapon.mainhand 0 iron_sword",
+    "seq": 8123,
+    "t_ms": 136715.0
+  },
+  {
+    "index": 29,
+    "kind": "player",
+    "line": "/replaceitem entity @e[type=zombie,c=1] slot.armor.head 0 iron_helmet",
+    "seq": 8184,
+    "t_ms": 138221.0
+  },
+  {
+    "index": 30,
+    "kind": "player",
+    "line": "/replaceitem entity @e[type=zombie,c=1] slot.saddle 0 saddle",
+    "seq": 8233,
+    "t_ms": 139724.0
+  },
+  {
+    "index": 31,
+    "kind": "player",
+    "line": "/execute as @e[type=horse,c=1] run replaceitem entity @s slot.saddle 0 saddle",
+    "seq": 8317,
+    "t_ms": 141226.0
+  },
+  {
+    "index": 32,
+    "kind": "player",
+    "line": "/kill @e[type=!player]",
+    "seq": 8419,
+    "t_ms": 142737.0
+  },
+  {
+    "index": 33,
+    "kind": "action",
+    "line": "!wait 1500",
+    "seq": 8569,
+    "t_ms": 144239.0
+  },
+  {
+    "index": 34,
+    "kind": "player",
+    "line": "/gamemode spectator @s",
+    "seq": 8606,
+    "t_ms": 145747.0
+  },
+  {
+    "index": 35,
+    "kind": "player",
+    "line": "/tp @s 24 -30 205",
+    "seq": 8647,
+    "t_ms": 147263.0
+  },
+  {
+    "index": 36,
+    "kind": "action",
+    "line": "!wait 9000",
+    "seq": 8915,
+    "t_ms": 148765.0
+  },
+  {
+    "index": 37,
+    "kind": "player",
+    "line": "/tp @s 24 90 205",
+    "seq": 9439,
+    "t_ms": 157779.0
+  },
+  {
+    "index": 38,
+    "kind": "action",
+    "line": "!wait 9000",
+    "seq": 9478,
+    "t_ms": 159293.0
+  },
+  {
+    "index": 39,
+    "kind": "player",
+    "line": "/tp @s 24 250 205",
+    "seq": 9675,
+    "t_ms": 168298.0
+  },
+  {
+    "index": 40,
+    "kind": "action",
+    "line": "!wait 9000",
+    "seq": 9715,
+    "t_ms": 169807.0
+  },
+  {
+    "index": 41,
+    "kind": "player",
+    "line": "/tp @s 536 300 100",
+    "seq": 9911,
+    "t_ms": 178822.0
+  },
+  {
+    "index": 42,
+    "kind": "action",
+    "line": "!wait 9000",
+    "seq": 10011,
+    "t_ms": 180337.0
+  },
+  {
+    "index": 43,
+    "kind": "player",
+    "line": "/tp @s 536 -50 100",
+    "seq": 11077,
+    "t_ms": 189337.0
+  },
+  {
+    "index": 44,
+    "kind": "action",
+    "line": "!wait 9000",
+    "seq": 11116,
+    "t_ms": 190843.0
+  },
+  {
+    "index": 45,
+    "kind": "player",
+    "line": "/tp @s 566 100 100",
+    "seq": 11312,
+    "t_ms": 199852.0
+  },
+  {
+    "index": 46,
+    "kind": "action",
+    "line": "!wait 9000",
+    "seq": 11420,
+    "t_ms": 201361.0
+  }
+]

@@ -28,6 +28,7 @@ use zuri_nbt::NBTTag;
 use crate::entity::components::{DroppedItem, GameMode};
 use crate::server::game::capture_replay::{Replay, records};
 use crate::world::block_entity::BlockEntity;
+use crate::world::ecs::ChunkViewers;
 
 const BDS: &str = include_str!("testdata/bds-jukebox.jsonl");
 const JUKEBOX: IVec3 = IVec3::new(2, -60, 0);
@@ -267,6 +268,117 @@ fn jukeboxes_take_and_give_discs_like_bds() {
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// A disc that a hopper puts in is heard, and no more once the jukebox is gone, in the
+/// packets BDS sent (`open-rows`): all but the place and the handle, which are ours.
+#[test]
+fn a_disc_is_heard_until_it_goes_like_bds() {
+    use crate::server::game::client_packets::tests::{decode, encode, files};
+    use jolyne::valentine::types::ServerSoundHandle;
+    use jolyne::valentine::{
+        BlockPos, ClientboundUpdateSoundDataPacket, PlaySoundPacket, RecordStartedPacket,
+    };
+    let one = |packet: &str| {
+        let found = files("open-rows/host", packet);
+        assert_eq!(found.len(), 1, "{packet}");
+        found[0].clone()
+    };
+    let mut h = Replay::new();
+    h.set(JUKEBOX, "minecraft:jukebox");
+    h.tick();
+    h.drain();
+    let disc = crate::server::game::world_stack(h.world(), &disc("13"), 1).unwrap();
+    assert_eq!(super::fed(h.world(), JUKEBOX, &disc), Some(true));
+    let heard = h.drain();
+    let [
+        McpePacketData::PlaySoundPacket(sound),
+        McpePacketData::RecordStartedPacket(started),
+        ..,
+    ] = &heard[..]
+    else {
+        panic!("{heard:?}");
+    };
+    let handle: ServerSoundHandle = started.server_sound_handle.clone();
+    assert_eq!(sound.server_sound_handle.as_ref(), Some(&handle));
+    let eighths = |v: i32| v * 8 + 4;
+    assert_eq!(
+        sound.position,
+        BlockPos {
+            x: eighths(JUKEBOX.x),
+            y: eighths(JUKEBOX.y),
+            z: eighths(JUKEBOX.z),
+        }
+    );
+    let mut bds: PlaySoundPacket = decode(&one("PlaySoundPacket"));
+    let record: RecordStartedPacket = decode(&one("RecordStartedPacket"));
+    // One handle for both, as ours.
+    assert_eq!(bds.server_sound_handle, Some(record.server_sound_handle));
+    let middle = |block: &BlockPos| [block.x, block.y, block.z].map(eighths);
+    let at = &bds.position;
+    assert_eq!([at.x, at.y, at.z], middle(&record.block_position));
+    bds.position = sound.position.clone();
+    bds.server_sound_handle = Some(handle.clone());
+    assert_eq!(encode(sound), encode(&bds));
+    let at = &started.block_position;
+    assert_eq!(IVec3::new(at.x, at.y, at.z), JUKEBOX);
+
+    h.set(JUKEBOX, "minecraft:air");
+    h.tick();
+    let stopped: Vec<_> = h
+        .drain()
+        .into_iter()
+        .filter_map(|packet| match packet {
+            McpePacketData::ClientboundUpdateSoundDataPacket(packet) => Some(packet),
+            _ => None,
+        })
+        .collect();
+    let bds: ClientboundUpdateSoundDataPacket = decode(&one("ClientboundUpdateSoundDataPacket"));
+    let bds = ClientboundUpdateSoundDataPacket {
+        server_sound_handle: handle,
+        ..bds
+    };
+    assert_eq!(stopped.len(), 1);
+    assert_eq!(encode(&stopped[0]), encode(&bds));
+}
+
+/// Who heard a disc start is told when it stops, though its chunk was unloaded meanwhile and
+/// it sees the jukebox no more; once, and nobody after the sound is over by itself.
+#[test]
+fn a_disc_stops_for_who_left_and_after_an_unload() {
+    let stops = |h: &mut Replay| {
+        let sent = h.drain();
+        let is_stop = |packet: &&McpePacketData| {
+            matches!(packet, McpePacketData::ClientboundUpdateSoundDataPacket(_))
+        };
+        sent.iter().filter(is_stop).count()
+    };
+    let mut h = Replay::new();
+    h.set(JUKEBOX, "minecraft:jukebox");
+    h.tick();
+    let player = h.player;
+    let cat = crate::server::game::world_stack(h.world(), &disc("cat"), 1).unwrap();
+    let chunk = super::chunk_entity(h.world(), JUKEBOX).unwrap();
+    for over in [false, true] {
+        assert_eq!(super::fed(h.world(), JUKEBOX, &cat), Some(true));
+        let world = h.world();
+        // As when its chunk goes and comes back.
+        world.resource_mut::<super::Jukeboxes>().live.clear();
+        let mut viewers = world.get_mut::<ChunkViewers>(chunk).unwrap();
+        assert!(viewers.remove(player));
+        if over {
+            let mut jukeboxes = world.resource_mut::<super::Jukeboxes>();
+            jukeboxes.heard.get_mut(&JUKEBOX).unwrap().ends = 0;
+            super::tick_jukeboxes(world);
+        }
+        h.drain();
+        assert!(super::use_jukebox(h.world(), player, JUKEBOX, 4));
+        assert_eq!(stops(&mut h), usize::from(!over), "over: {over}");
+        super::silence(h.world(), JUKEBOX);
+        assert_eq!(stops(&mut h), 0);
+        let world = h.world();
+        world.get_mut::<ChunkViewers>(chunk).unwrap().insert(player);
+    }
 }
 
 #[test]
