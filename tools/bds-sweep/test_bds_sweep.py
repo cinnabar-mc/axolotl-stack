@@ -23,6 +23,7 @@ import combat_fixture  # noqa: E402
 import experience_table  # noqa: E402
 import items6_table  # noqa: E402
 import food_table  # noqa: E402
+import gameplay_tables  # noqa: E402
 import capture  # noqa: E402
 import commit_fixtures  # noqa: E402
 import commit_protocol_fixtures  # noqa: E402
@@ -1425,6 +1426,24 @@ class GameplayQuestions(unittest.TestCase):
                       hazards.enderman_more(self.PLAYER, {'desert': [0, 80, 0]}), hazards.drowned_ambient(self.PLAYER)):
             self.assertTrue(items)
             self.assertEqual(len(items), len({item['key'] for item in items}))
+
+    def test_a_run_with_a_refused_command_is_no_result(self):
+        sweep = Path('sweep')
+        gameplay_tables.refuse_spoiled(sweep, {'key': 'a', 'command_failures': []})
+        gameplay_tables.refuse_spoiled(sweep, {'key': 'a', 'failed_commands': [{'t': 0, 'command': 'clear "P"'}]},
+                                       r'clear "P"')
+        with self.assertRaises(SystemExit):
+            gameplay_tables.refuse_spoiled(sweep, {'key': 'a', 'command_failures': ['clear "P"', 'fill 0 stone']},
+                                           r'clear "P"')
+        with self.assertRaises(KeyError):
+            gameplay_tables.refuse_spoiled(sweep, {'key': 'a'})
+
+    def test_a_spawn_item_fills_the_layers_the_one_before_did_not(self):
+        items = {item['key']: item for item in light.spawn_items(800)}
+        roofed = {key: item for key, item in items.items() if '|roof-' in key}
+        self.assertEqual(gameplay_tables.new_layers(roofed), dict.fromkeys(roofed, 1))
+        self.assertEqual(gameplay_tables.new_layers({key: items[key] for key in ('light|open-none', 'light|open-0')}),
+                         {'light|open-none': 0, 'light|open-0': 1})
 
     def test_causes_by_name_leave_a_helmet_alone_and_off(self):
         items = {item['key']: item for item in armor.cause_items('swap,anvil')}

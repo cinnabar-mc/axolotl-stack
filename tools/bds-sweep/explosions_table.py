@@ -50,6 +50,11 @@ CREEPER_NOTE = (
     'first), held still the same way and set off by its `start_exploding_forced` event; `tnt` rows are the control. '
     'Four pigs are babies (half the width), which their damage shows.'
 )
+HITS_NOTE = (
+    ' Three `charged` rows (at 4, 5 and 6 blocks) hold two hits in one tick: first the charged creeper of the next cell, 16 '
+    'blocks from this one\'s, reached the pig (2.2279, 6.1767 and 10.6881, what the same falloff gives at that distance), '
+    'then this cell\'s dealt what its own exceeds that by. The two add up to the single hit of the other two runs.'
+)
 
 
 def items_of(sweep: Path) -> dict:
@@ -230,6 +235,7 @@ def main() -> int:
     for family, rows in sorted(by_family.items()):
         rows.sort(key=lambda r: json.dumps(r['name'], sort_keys=True))
         method = METHOD.format(family=family) + (CREEPER_NOTE if family.startswith('creeper_') else '')
+        method += HITS_NOTE if family == 'creeper_hits' else ''
         header = {'family': family, 'method': method,
                   'row': '{name, explosions, tnt, targets, damage_events, knockbacks, ...}'}
         files.append(summarize.write_rows(f'explosions/{family}.json', header, rows))

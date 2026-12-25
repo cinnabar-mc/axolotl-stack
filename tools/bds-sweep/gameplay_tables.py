@@ -46,7 +46,8 @@
   few places to land, and random teleports under block light.
 - `enchanting`: `enchanting` sweeps (with `--client-capture`) to
   `crates/unastar/src/server/game/inventory/stations/testdata/bds-enchanting-requests.json`:
-  each request, the offers shown, BDS's status and what the player had left.
+  each request, the offers shown, BDS's status and what the player had left;
+  `closed` from a sweep made before the client took its items back.
 - `equip`: `equip-sounds` sweeps (with `--client-capture`) to
   `crates/unastar/src/command/exec/testdata/bds-equip-sounds.json`: the sound of
   each piece, where it sounds, and which `/gamemode` BDS announces.
@@ -75,10 +76,23 @@ def names(row: dict) -> tuple[str, list]:
     return family, [json.loads(part) for part in parts]
 
 
+def refuse_spoiled(sweep: Path, row: dict, *expected: str) -> None:
+    """Stops at a run in which BDS refused a command: its cell was not built, or
+    its players not equipped, as the item says. `expected` are patterns of
+    refusals that belong to the item (each caller says why)."""
+    refused = [c if isinstance(c, str) else c['command']
+               for c in (row['command_failures'] if 'command_failures' in row else row['failed_commands'])]
+    spoiled = [c for c in refused if not any(re.fullmatch(pattern, c) for pattern in expected)]
+    if spoiled:
+        raise SystemExit(f'{sweep.name} {row["key"]}: BDS refused {spoiled}')
+
+
 def commit(family: str, sweeps: list[Path], files: list[dict], method: str, kind: str = 'scenarios') -> None:
     """Adds `files` to the manifest entry of `family` and prints them."""
     old = json.loads((summarize.MEASURED / 'manifest.json').read_text(encoding='utf-8'))['families'].get(family, {})
-    kept = [text for text in old.get('method', '').split(' // ') if text and text != method]
+    # The method of an earlier build of the same table goes: it starts alike.
+    kept = [text for text in old.get('method', '').split(' // ')
+            if text and text.partition(' (')[0] != method.partition(' (')[0]]
     entry = {**summarize.provenance(kind, sweeps), 'files': files, 'method': ' // '.join([*kept, method])}
     summarize.update_manifest(family, summarize.merge_manifest_files(family, entry))
     for f in files:
@@ -130,6 +144,8 @@ def infested(sweeps: list[Path]) -> None:
             line = next(step for step in items[row['key']]['steps'] if step[0] == 'timeline')
             block = 'minecraft:' + case['block']
             gone = {k: t for t, k, b, _ in row['traces']['trace'] if t and b != block}
+            # `/fill ... air destroy` answers "0 blocks filled", but the block goes.
+            refuse_spoiled(sweep, row, *([r'fill .* air destroy'] if gone else []))
             fish = {}
             for t, actors in row.get('actor_traces', []):
                 for actor in actors:
@@ -166,6 +182,7 @@ def powder(sweeps: list[Path]) -> None:
         items = jobs(sweep)
         packets = summarize.tick_packets(sweep / 'client-capture' / 'packets.jsonl', hashes)
         for row in summarize.results(sweep):
+            refuse_spoiled(sweep, row)
             family, name = names(row)
             steps = items[row['key']]['steps']
             ticks = next(step[1] for step in steps if step[0] == 'timeline')
@@ -211,6 +228,8 @@ def sight(sweeps: list[Path]) -> None:
     for sweep in sweeps:
         items = jobs(sweep)
         for row in summarize.results(sweep):
+            # A door's lower half brings the upper one: nothing left to fill.
+            refuse_spoiled(sweep, row, r'fill .* wooden_door \[.*"upper_block_bit"=true.*\]')
             mob, case = row['key'].split('|')
             spec = items[row['key']]
             first = row['first_tick']
@@ -250,8 +269,8 @@ def doors(sweeps: list[Path]) -> None:
     rows = []
     for sweep in sweeps:
         for row in summarize.results(sweep):
-            if row['failed_commands']:
-                raise SystemExit(f'{row["key"]}: the stored halves are not as wanted: {row["failed_commands"]}')
+            # Also when the stored halves are not as wanted (`testforblock`).
+            refuse_spoiled(sweep, row)
             body, name = row['key'].split('|')
             placed, clicked = HALVES[name.rsplit('-', 1)[0]]
             path = [(s['t'], s['mob' if body == 'zombie' else 'player']) for s in row['samples']]
@@ -267,15 +286,35 @@ def doors(sweeps: list[Path]) -> None:
 
 LIGHT_METHOD = (
     'sweep.py scenarios --family {family} (tools/bds-sweep/light.py) at midnight, `randomtickspeed` 128 for 1200 '
-    'ticks, every cell sealed in stone (`open`: under the sky), four cells a case (`open`: eight)'
+    'ticks, every cell sealed in stone, four cells a case'
+)
+OPEN_METHOD = (
+    'sweep.py scenarios --family light_open (tools/bds-sweep/light.py): `randomtickspeed` 128 for 1200 ticks under the '
+    'open sky with the time of day held at the one each row names, eight cells a case'
 )
 SPAWN_METHOD = (
     'sweep.py light-spawn (tools/bds-sweep/light.py): the creative player stands still at the origin of the '
     'superflat world at midnight on normal; a layer of light blocks three blocks over the floor of every loaded chunk '
     'gives every floor cell the block light `feet` (null: no light blocks; 0: the layer at level 3, its light ending '
     'above the floor), `roof` covers it all with stone seven blocks up; every monster is recorded and removed the '
-    'moment it appears.'
+    'moment it appears. `monsters` and `kinds` count those on the floor; `on_roof` those that spawned on top of the '
+    'roof, under the night sky, where the light blocks do not reach.'
 )
+SPAWN_ROOF = -54
+# The chunks loaded round the still player: a layer is one `/fill` a chunk.
+SPAWN_CHUNKS = 57
+
+
+def new_layers(items: dict) -> dict[str, int]:
+    """Per spawn item how many of its layers are not there already, from the
+    items before it (the world starts with air in both)."""
+    held: dict[str, str] = {}
+    new = {}
+    for key, item in items.items():
+        layers = {words[2]: words[-1] for words in map(str.split, item['fills'])}
+        new[key] = sum(held.get(y, 'air') != block for y, block in layers.items())
+        held.update(layers)
+    return new
 
 
 def light(sweeps: list[Path]) -> None:
@@ -284,6 +323,7 @@ def light(sweeps: list[Path]) -> None:
     for sweep in sweeps:
         items = jobs(sweep)
         rows = summarize.results(sweep)
+        layers = new_layers(items) if any('fills' in item for item in items.values()) else {}
         # A later sweep of a family replaces an earlier one.
         for family in {row['key'].split('|')[0] for row in rows} & set(families):
             families[family].clear()
@@ -291,22 +331,31 @@ def light(sweeps: list[Path]) -> None:
             family, _, rest = row['key'].partition('|')
             name = rest if family == 'light' else json.loads(rest)
             if family == 'light':
+                if row['filled'] != layers[row['key']] * SPAWN_CHUNKS:
+                    raise SystemExit(f'{sweep.name} {row["key"]}: {row["filled"]} chunk layers filled, not '
+                                     f'{layers[row["key"]]} in each of {SPAWN_CHUNKS} chunks')
                 cover, feet = name.split('-')
-                kinds = defaultdict(int)
+                kinds, on_roof = defaultdict(int), defaultdict(int)
                 for spawn in row['spawns']:
                     mount = ''.join(f' on {short(other)}' for other in spawn.get('beside', []) if 'horse' in other)
-                    kinds[short(spawn['type']) + mount] += 1
+                    above = cover == 'roof' and spawn['pos'][1] > SPAWN_ROOF
+                    (on_roof if above else kinds)[short(spawn['type']) + mount] += 1
                 spawns.append({'roof': cover == 'roof', 'feet': None if feet == 'none' else int(feet),
                                'ticks': items[row['key']]['ticks'], 'monsters': sum(kinds.values()),
-                               'kinds': dict(sorted(kinds.items()))})
+                               'kinds': dict(sorted(kinds.items())),
+                               **({'on_roof': dict(sorted(on_roof.items()))} if cover == 'roof' else {})})
                 continue
+            # `light_crops` sets the light block of its build step once more, only
+            # to give every item the same steps: BDS will not place it twice.
+            refuse_spoiled(sweep, row, *([r'setblock .* minecraft:light_block_\d+ \[\] replace']
+                                         if family == 'light_crops' else []))
             families[family][tuple(name[:2])].append([[short(b), s] for b, s in row['reads']['r4']])
     files = []
 
     def put(file: str, family: str, row: str, rows: list) -> None:
         if rows:
-            files.append(summarize.write_rows(f'light/{file}.json', {
-                'method': LIGHT_METHOD.format(family=family) + '.', 'row': row}, rows))
+            method = OPEN_METHOD if family == 'light_open' else LIGHT_METHOD.format(family=family)
+            files.append(summarize.write_rows(f'light/{file}.json', {'method': method + '.', 'row': row}, rows))
 
     put('crops', 'light_crops',
         '[between the light block and the wheat, its level, growth of each wheat at the end (or the block there '
@@ -337,8 +386,8 @@ def light(sweeps: list[Path]) -> None:
     if spawns:
         spawns.sort(key=lambda s: (s['roof'], -1 if s['feet'] is None else s['feet']))
         files.append(summarize.write_rows('light/spawns.json', {
-            'method': SPAWN_METHOD, 'row': '{roof, feet, ticks, monsters, kinds}'}, spawns))
-    commit('light', sweeps, files, LIGHT_METHOD.format(family='light_*') + '; ' + SPAWN_METHOD)
+            'method': SPAWN_METHOD, 'row': '{roof, feet, ticks, monsters, kinds, on_roof?}'}, spawns))
+    commit('light', sweeps, files, '; '.join((LIGHT_METHOD.format(family='light_*'), OPEN_METHOD, SPAWN_METHOD)))
 
 
 # -------------------------------------------------------------- tile drops
@@ -347,7 +396,9 @@ DROPS_METHOD = (
     'sweep.py scenarios --family tile_drops and --family tile_drops_blast (tools/bds-sweep/tile_drops.py): each '
     'case with `doTileDrops` on and off, three times. `items` that lay in the cell at the end (the player picks '
     'up some of what it mines), `item_actors` the most stacks seen at one time, `orbs` whether an experience orb was seen in it, `silverfish` how '
-    'many were there at the end, `gone` how many of the watched blocks had changed.'
+    'many were there at the end, `gone` how many of the watched blocks had changed. The '
+    'orb of the one `control_break` that has one is not the stone\'s: it is an actor of the ore a command destroyed six '
+    'blocks away in the same wave, and rolled over.'
 )
 
 
@@ -357,8 +408,7 @@ def tile_drops(sweeps: list[Path]) -> None:
         items = jobs(sweep)
         for row in summarize.results(sweep):
             family, [name] = names(row)
-            if row['command_failures']:
-                raise SystemExit(f'{row["key"]}: {row["command_failures"]}')
+            refuse_spoiled(sweep, row)
             traces = row.get('actor_traces', [])
             last = traces[-1][1] if traces else []
             stacks: dict[str, int] = defaultdict(int)
@@ -461,8 +511,15 @@ def recipes(sweeps: list[Path]) -> None:
             commands = [[action['t'], [re.sub(r'^tellraw .*?"text":"([^"]+)".*$', r'\1', c).replace('"BDSSweep"', '{player}')
                                        for c in action['commands']]] for action in items[row['key']]['actions'][1:]]
             out = {'case': case, 'commands': commands, 'packets': events.get(row['key'], [])}
-            found.setdefault(json.dumps(out), [out, 0])[1] += 1
-    out_rows = sorted(({**out, 'runs': runs} for out, runs in found.values()), key=lambda r: (r['case'], -r['runs']))
+            entry = found.setdefault(json.dumps(out), [out, 0, []])
+            entry[1] += 1
+            entry[2].append((sweep, row))
+    for _, _, runs in found.values():
+        for sweep, row in runs:
+            # Nothing to clear, and a recipe that is locked (or known) already:
+            # both belong to the case.
+            refuse_spoiled(sweep, row, r'clear "BDSSweep"', r'recipe (take|give) "BDSSweep" minecraft:\w+')
+    out_rows = sorted(({**out, 'runs': runs} for out, runs, _ in found.values()), key=lambda r: (r['case'], -r['runs']))
     head = {'method': RECIPES_METHOD, 'bds_version': summarize.BDS_VERSION, 'harness': summarize.harness_revision(),
             'sweeps': [sweep.name for sweep in sweeps]}
     path = summarize.REPO / 'crates' / 'unastar' / 'src' / 'crafting' / 'testdata' / 'bds-1.26.51-recipe-unlocks.json'
@@ -507,6 +564,7 @@ def ambient(sweeps: list[Path]) -> None:
                 packet = 'AddActor' if 'AddActorPacket' in line else 'SetActorData'
                 waiting += [(packet, name) for name in re.findall(r'value: "(ambient[^"]*)"', line)]
         for row in summarize.results(sweep):
+            refuse_spoiled(sweep, row)
             case = row['key'].split('|')[1]
             rows.append({'depth': DEPTHS[case.split('-')[0]], 'drowned': len(row['samples'][0]['tracked']),
                          'names': [[*key, count] for key, count in sorted(names_of[case].items(), key=lambda i: i[0][2])]})
@@ -553,6 +611,12 @@ def enderman(sweeps: list[Path]) -> None:
             home = row['spec']['at']
             there = [t for t, m in mob.items() if m and max(abs(m['pos'][k] - home[k]) for k in (0, 2)) < 0.05]
             kind, _, rest = key.partition('-')
+            if kind == 'falling':
+                # Shots from above, dropped as a trial: they never reached it.
+                continue
+            # An enderman that has died is no target; clearing air fills nothing.
+            refuse_spoiled(sweep, row, r'tp @e\[type=minecraft:enderman\] .*',
+                           r'effect @e\[type=minecraft:enderman\] instant_health .*', r'fill .* air')
             actions = {a['t']: a['commands'] for a in row['spec']['actions']}
             back = {t for t, commands in actions.items() if any(c.startswith('tp @e') for c in commands)}
             if kind in ('cover', 'climate'):
@@ -613,10 +677,50 @@ ENCHANT_METHOD = (
 )
 
 
+CLOSED_METHOD = (
+    'one session whose client closed every window without taking out what was left, `windows` in their order: '
+    '`answers` to its requests (fill the table, then the offer), and what it has in its inventory after the close. Every '
+    'window starts with `/clear` and a new sword, and BDS confirmed every close.'
+)
+
+
+def closed_windows(sweep: Path) -> list[dict]:
+    """What the windows after a refused request met, of a sweep without
+    `enchant-take`; equal neighbours in one row."""
+    answers: dict[str, list] = defaultdict(list)
+    closes, here = 0, None
+    for line in dumped(sweep / 'client-capture' / 'packets.jsonl', 'ItemStackResponse,ContainerClose,Text'):
+        mark = re.search(r'bds-sweep:mark (\S+) (\d+)', line)
+        if mark:
+            here = mark[1]
+        elif here and 'ContainerClosePacket' in line:
+            closes += 1
+        elif here and 'ItemStackResponsePacket' in line:
+            answers[here] += re.findall(r'result: (\w+)', line)
+    out: list[dict] = []
+    rows = summarize.results(sweep)
+    if closes != len(rows):
+        raise SystemExit(f'{sweep.name}: {closes} windows closed for {len(rows)} items')
+    for row in rows:
+        refuse_spoiled(sweep, row, r'clear "BDSSweep"')
+        swords = sum(stack[2] for stack in row['report']['inventory'] if 'sword' in stack[1])
+        same = {'answers': answers[row['key']], 'swords_in_inventory': swords}
+        if out and {key: out[-1][key] for key in same} == same:
+            out[-1]['windows'] += 1
+        else:
+            out.append({'windows': 1, **same})
+    return out
+
+
 def enchanting(sweeps: list[Path]) -> None:
     found: dict[str, list] = {}
+    closed: list[dict] = []
     for sweep in sweeps:
         items = jobs(sweep)
+        if not any('enchant-take' in command for item in items.values() for action in item['actions']
+                   for command in action['commands']):
+            closed += closed_windows(sweep)
+            continue
         # What the client asked for, in order (it may take another offer than
         # the script's when that costs too much).
         log = (sweep / 'client.log').read_text(encoding='utf-8', errors='replace')
@@ -639,6 +743,8 @@ def enchanting(sweeps: list[Path]) -> None:
         if len(asked) != len(rows):
             raise SystemExit(f'{sweep}: {len(asked)} requests for {len(rows)} items')
         for row, (position, cost, pays) in zip(rows, asked):
+            # The inventory is often empty already.
+            refuse_spoiled(sweep, row, r'clear "BDSSweep"')
             start = items[row['key']]['actions'][0]['commands']
             levels = next((int(m[1]) for m in (re.match(r'xp (\d+)L', c) for c in start) if m), 0)
             lapis = next((int(m[1]) for m in (re.search(r'lapis_lazuli (\d+)', c) for c in start) if m), 0)
@@ -657,12 +763,15 @@ def enchanting(sweeps: list[Path]) -> None:
             entry[2].append(offers[row['key']])
     rows = [{**out, 'offers': sorted({tuple(o) for o in shown}), 'runs': runs} for out, runs, shown in found.values()]
     rows.sort(key=lambda r: (r['mode'], r['levels'], r['lapis'], r['offer'], r['pays'], r['cost']))
-    head = {'method': ENCHANT_METHOD, 'bds_version': summarize.BDS_VERSION, 'harness': summarize.harness_revision(),
-            'sweeps': [sweep.name for sweep in sweeps]}
+    head = {'method': f'{ENCHANT_METHOD} `closed`: {CLOSED_METHOD}', 'bds_version': summarize.BDS_VERSION,
+            'harness': summarize.harness_revision(), 'sweeps': [sweep.name for sweep in sweeps]}
     path = (summarize.REPO / 'crates' / 'unastar' / 'src' / 'server' / 'game' / 'inventory' / 'stations' / 'testdata'
             / 'bds-enchanting-requests.json')
-    lines = ',\n'.join(json.dumps(row, separators=(',', ':')) for row in rows)
-    path.write_bytes((json.dumps(head)[:-1] + f', "rows": [\n{lines}\n]}}\n').encode('utf-8'))
+    text = json.dumps(head)[:-1]
+    for name, table in (('rows', rows), ('closed', closed)):
+        lines = ',\n'.join(json.dumps(row, separators=(',', ':')) for row in table)
+        text += f', "{name}": [\n{lines}\n]'
+    path.write_bytes((text + '}\n').encode('utf-8'))
     print(path.name, len(rows), 'rows', path.stat().st_size, 'bytes')
 
 
@@ -682,6 +791,8 @@ def equip(sweeps: list[Path]) -> None:
     places: dict[tuple, set] = defaultdict(set)
     modes: dict[tuple, list] = defaultdict(list)
     for sweep in sweeps:
+        for row in summarize.results(sweep):
+            refuse_spoiled(sweep, row)
         heard: dict[tuple, tuple] = {}
         here = None
         for line in dumped(sweep / 'client-capture' / 'packets.jsonl', 'LevelSoundEvent,UpdatePlayerGameType,Text'):
