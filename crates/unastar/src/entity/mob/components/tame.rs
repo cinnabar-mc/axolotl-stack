@@ -20,6 +20,7 @@ use super::common::{
     insert, items, self_event,
 };
 use super::hostile::{HostileError, TargetGoalBase, controls, owner_target_base};
+use crate::entity::components::EffectType;
 use crate::entity::definition::flags::register_flag;
 use crate::entity::definition::{ComponentError, ComponentKindsBuilder, DefinitionError};
 use crate::entity::goal_selector::GoalControls;
@@ -28,8 +29,8 @@ use crate::entity::mob::constants::{PET_TELEPORT_MAX_RING, TICKS_PER_SECOND};
 /// Why a pet component body cannot be compiled.
 #[derive(Debug, Error)]
 pub enum TameError {
-    #[error("healing items with effects are not implemented")]
-    HealEffects,
+    #[error("healing item effect {0:?} is no effect")]
+    HealEffect(String),
     #[error("behavior.beg item {0} is not a name")]
     BegItem(String),
     #[error(transparent)]
@@ -78,6 +79,18 @@ pub struct HealItem {
     pub amount: f32,
     /// What one leaves in the player's hand.
     pub result: Option<ItemMatcher>,
+    /// What else it does to the mob (the parrot's cookie poisons it).
+    pub effects: Arc<[ItemEffect]>,
+}
+
+/// One effect of a [`HealItem`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ItemEffect {
+    pub effect: EffectType,
+    pub level: u8,
+    pub ticks: u32,
+    /// Chance of each use, 0 to 1.
+    pub chance: f32,
 }
 
 /// `minecraft:healable`.
@@ -112,6 +125,8 @@ pub struct FollowOwnerGoal {
     pub max_distance: f64,
     /// How far from the owner a teleport lands, in blocks.
     pub teleport_ring: i32,
+    /// The mob follows whatever it heard.
+    pub ignore_vibration: bool,
 }
 
 /// `minecraft:behavior.teleport_to_owner`.
@@ -192,6 +207,7 @@ pub fn register_component_kinds(
             can_teleport: b.can_teleport,
             max_distance: f64::from(b.max_distance),
             teleport_ring: ring.clamp(1, PET_TELEPORT_MAX_RING),
+            ignore_vibration: b.ignore_vibration,
         })
     })?;
     insert(builder, |b: body::BehaviorTeleportToOwner| {
@@ -241,14 +257,24 @@ fn compile_tameable(b: body::Tameable) -> Result<TameableConfig, TameError> {
     }))
 }
 
+/// The duration is taken to be seconds, as in `minecraft:spell_effects`; no
+/// source says. The one vanilla item with an effect kills long before it ends.
+fn compile_item_effect(b: &body::HealEffect) -> Result<ItemEffect, TameError> {
+    let effect =
+        EffectType::from_name(&b.name).ok_or_else(|| TameError::HealEffect(b.name.clone()))?;
+    Ok(ItemEffect {
+        effect,
+        level: b.amplifier.clamp(0, 255) as u8,
+        ticks: b.duration.max(0).unsigned_abs().saturating_mul(20),
+        chance: b.chance,
+    })
+}
+
 fn compile_healable(b: body::Healable) -> Result<HealableConfig, TameError> {
     let items = b
         .items
         .iter()
         .map(|item| {
-            if !item.effects.is_empty() {
-                return Err(TameError::HealEffects);
-            }
             Ok(HealItem {
                 item: ItemMatcher::parse(&item.item)?,
                 amount: item.heal_amount,
@@ -257,6 +283,11 @@ fn compile_healable(b: body::Healable) -> Result<HealableConfig, TameError> {
                     .as_deref()
                     .map(ItemMatcher::parse)
                     .transpose()?,
+                effects: item
+                    .effects
+                    .iter()
+                    .map(compile_item_effect)
+                    .collect::<Result<_, _>>()?,
             })
         })
         .collect::<Result<Vec<_>, _>>()?;

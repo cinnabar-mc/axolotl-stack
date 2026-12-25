@@ -95,7 +95,7 @@ still had queued beyond that tick's budget is dropped (the count is logged at de
 since the client has gone and there is no prediction left to keep in step.
 
 An account plays in one session at a time. A join leases the account before it reads the player's record, and the
-tick loop gives it back once the leaving player is saved and despawned. Until then another login with that account
+tick loop gives it back once the leaving player is despawned and its record kept for the next save. Until then another login with that account
 is refused with a `Disconnect` (reason `Loggedinotherlocation`), also right after a lost connection
 ([decision 0113](../../docs/decisions/0113-lease-an-account-to-one-session.md)).
 
@@ -928,8 +928,17 @@ sweep measured (`docs/research/witch-bds-1.26.51.md`, `src/entity/mob/tests/witc
 The vindicator, the pillager (`mob::ai::crossbow`) and the evoker (`mob::ai::spell`,
 its fangs in `entity::evocation_fang`) follow their vanilla definitions; their summons
 match BDS, but how they fight was never swept: the provisional values are in their
-parity rows. Raids, patrols and villages are not implemented, so nobody leads,
-celebrates or heals a raider.
+parity rows. A player with Bad Omen in a village brings a raid on it (`mob::raid`,
+decision 0131); ravagers do not come yet.
+Pillager patrols follow their vanilla spawn rule (`spawning::delayed`): a captain
+walks across the land and its followers with it (`mob::ai::patrol`).
+
+Villagers trade, claim beds, job sites and bells (`mob::village`,
+`mob::trade`), and the places they claim make their village, with golems,
+children and a memory of players (decisions 0103 and 0129). The wandering
+trader visits the players of the overworld (`spawning::wanderer`), unless
+`/mobevent` or `doMobSpawning` turns it off, and leaves with the llamas it
+leads. No village and no visit of BDS is captured.
 
 The fish, the tadpole and the squids live in water. A mob with
 `minecraft:movement.sway` swims with the control of `mob::ai::swim` (turning and
@@ -987,6 +996,46 @@ with the block's item. The phantom glides instead of pathing (`mob::ai::glide`);
 `entity::spawning::insomnia` sends it to players who have not slept for the days
 the player definition gives `minecraft:insomnia`. No capture shows either of them
 flying: only their summons are compared with BDS.
+
+The allay holds one item a player gave it (`mob::interaction::handover`), collects
+the same kind into its one-slot inventory (`mob::ai::pickup`) and throws it to that
+player or to the note block it last heard (`mob::ai::deliver`,
+`mob::life::hearing`). An item is always in exactly one place: the ground, a hand
+or an inventory, and it changes places in the exclusive step after the AI tick, one
+mob after the other. `mob::life::dancing` serves every class with a `DanceClass`.
+
+The parrot flies with `navigation.fly`, which comes down where a hovering mob would
+stay up. Every player carries the `minecraft:rideable` of its definition as a
+component, so `behavior.find_mount` and `mount` treat its shoulders like any mount;
+`entity::riding::shoulders` says whose they are, pulls a pet up when its owner walks
+into it and shakes it off. `mob::life::imitation` finds the sounds a parrot makes in
+the game's own list.
+
+The happy ghast floats like the ghast (`navigation.float`, `mob::ai::fly`) and is
+ridden like a horse (`mob::mounts::steer`): `mob::ai::soar` turns the driver's keys
+and view into one push a tick, so its speed and height are the server's. Its harness
+is on its body (`mob::gear::body`), which is a slot of its own beside the armour. The
+entity sensor of its definition makes it stand still, solid and squared up under
+players; the server's copy of a player does not know that ground yet
+(`minecraft:happy_ghast/is_collidable` in the catalog). Its young come of a dried
+ghast in water (`server::game::dried_ghast`).
+
+What actors and blocks do can be heard (`server::game::vibration`). A call site says
+so in one line (`by_actor`, `at_block`, `to_block`); the pass after the tick's
+movement gives each vibration to the listeners in the chunks around it, so nobody is
+searched for, and at most 4096 are kept of a tick. A listener takes one at a time, and
+it arrives a tick a block later (BDS redstone sweeps). Wool on the way or underfoot and
+sneaking keep quiet. A new listener adds a line to `mob::life::hearing::{wants, hears}`
+for a mob or to `Ear` for a block.
+
+The sculk blocks are in `server::game::sculk`: sensors and calibrated sensors power
+redstone and comparators, shriekers warn and in the end call a warden, catalysts take
+the experience of what dies near them and grow sculk with it. A death that feeds a
+catalyst pays no orbs. The warden (`mob::ai::warden`, `mob::life::suspicion`) sees
+nobody: it is angry at whom it hears, smells or is hurt by, per suspect, and hunts the
+one it is angriest at. Its anger at players is saved. No capture shows a shrieker, a
+catalyst or a warden at work, only the warden's summon; their parity rows list the
+values taken from Java Edition and the Minecraft Wiki.
 
 The enderman (`sweep.py enderman --client-capture`, three rounds, distilled
 by `tools/bds-sweep/mob_fixture.py` into
@@ -1370,8 +1419,8 @@ blocks power acts on: lamps, doors, trapdoors, fence gates, copper bulbs, hopper
 dispensers, droppers, crafters and powered and activator rails. Which
 blocks conduct, cut climbing dust and let dust climb are measured per block
 (`unastar_data::redstone`). Levers and buttons switch through `block_use.rs`. Not modelled:
-tripwires pressed by actors, target blocks, daylight measurement, sculk
-sensors and note block sounds; a circuit already in a chunk loaded
+tripwires pressed by actors, target blocks, daylight measurement and note block
+sounds; a circuit already in a chunk loaded
 from disk starts working once a block next to it changes.
 
 Pressure plates (`redstone/plates.rs`) press in the tick an actor touches them and release at a
@@ -1452,7 +1501,8 @@ darkened sky light and the block light) or `block_light`. Block light is worked 
 it lights the sub-chunks around the position the first time, and follows the writes chunks logged
 since. Writes, loads and idle ticks cost nothing, and nothing is sent to clients, which light
 their own world (decision 0076). `examples/light_bench.rs` times it. Rain and thunder darken
-the sky for every daylight check. Not modelled: sky light spreading sideways. The `is_brightness` filter
+the sky for every daylight check. Sky light that comes in from the side is searched for by the read
+(`world::light::sky`, decision 0140). The `is_brightness` filter
 and the enderman's teleport still read the sky light alone.
 
 Using a crafting table (unless sneaking with an item in hand) opens BDS's
@@ -1764,9 +1814,19 @@ While the server runs, an autosave pass (`src/server/autosave.rs`) starts every
 `autosave.interval_seconds` (60 by default, 0 turns it off; both settings are
 unastar's own, not BDS's). It writes the loaded chunks that changed, then the
 ones with mobs, `autosave.saves_per_tick` (4) per tick. One last tick copies
-every player together with up to 64 chunks that changed meanwhile, so an item
-that moved between a player and a chest is stored once. A mob that gave or took
-an item, or died, counts as a change of its chunk. Then follows the level
+every player together with up to 64 chunks in which something changed hands
+meanwhile, so an item that moved between a player and a chest is stored once.
+That counts for blocks and containers, for mobs that gave or took an item or
+died, and for things thrown, dropped or picked up. Until a pass has copied such
+a chunk with the players, it doesn't unload.
+
+A player who left within the last save interval is written with the next save,
+not when it leaves. If the server crashes before that, the player loses
+everything since the save before, like the players still online: up to
+`autosave.interval_seconds` (60 seconds by default) plus the time the save takes.
+Its record waits in memory until then, also for the player itself if it joins
+again. When more than 256 wait, a pass starts at once. A chunk that
+only changed by itself (plants, water, fire) unloads as before. Then follows the level
 data. The writes run in the background, so slow storage delays the save and not
 the game. Generated chunks nobody touched are written between the passes. A
 crash or a kill loses what changed since the last pass; what a crash can still
@@ -1776,15 +1836,15 @@ is retried on the next pass; each cause is logged once until a pass succeeds.
 is done, and nothing changes them until `/save resume`, not even LevelDB's own
 background work, which is suspended meanwhile. Until then chunks with
 changes or mobs don't unload, and generated chunks nobody touched unload
-unsaved; players who leave are saved, to their own database. A
+unsaved; players who leave wait in memory as well. A
 warning every 5 minutes reminds of a hold, and it ends by itself, with an error
-in the log, once 4096 chunks wait in memory to be written: a copy of the files
+in the log, once 4096 chunks and players wait in memory to be written: a copy of the files
 that is still running may then be damaged.
 
 Shutdown (`/stop`, Ctrl+C; SIGTERM and SIGHUP on Unix, the latter unless the
 server runs under `nohup`; Ctrl+Break, closing the console and system shutdown
-on Windows) saves the chunks that changed, then every player, the level data,
-the other chunks with mobs and last the generated chunks nobody touched, then
+on Windows) saves the chunks in which something changed hands, then every player
+(those who just left included), the level data, the other chunks and last the generated chunks nobody touched, then
 closes the world and player databases so queued writes reach
 disk. Windows ends the process a few seconds after the console closes or the
 system shuts down, and `docker stop` after 10 seconds: in a large world that
@@ -1795,7 +1855,7 @@ naming how many saves failed.
 
 Player state is loaded through the configured player provider before StartGame
 and restored before initial inventory, abilities, and attributes are sent.
-The autosave, disconnect and shutdown use the same snapshot: position/rotation, dimension,
+The autosave and shutdown use the same snapshot, also for players who left: position/rotation, dimension,
 gamemode, main inventory, armour, offhand, cursor, the stacks in an open
 crafting grid or station (given back at the next join), held slot, health, hunger,
 experience and air supply (BDS keeps it across a rejoin; the join packet still
@@ -1830,6 +1890,12 @@ saved opens with its settings, and BDS opens one unastar saved
 `tests/fixtures/bds_1_26_51_level_data.json`, from
 `tools/bds-sweep/level_data.py`).
 
+
+Dropped items, experience orbs, falling blocks and projectiles in flight or stuck are saved with their
+chunk too (`src/entity/mob/persistence/loose.rs` lists the tags and which are unastar's own). Items,
+orbs, arrows and pearls load from the records BDS 1.26.51 saves. Their time counts only while the
+chunk is loaded. After a crash an item can be younger than it was: its age is not saved by every pass. Not saved: fishing hooks, and area effect clouds. A record that can't be read stays in
+storage as it is, and at most 128 actors of a chunk come into the world per tick.
 
 Mobs are saved as Bedrock actor records with their chunk (`src/entity/mob/persistence`); the zombie
 classes' random spawn bonuses (a knockback resistance, and for about a third of them a raised follow

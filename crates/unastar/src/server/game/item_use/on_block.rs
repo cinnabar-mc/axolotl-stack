@@ -40,6 +40,7 @@ use crate::server::game::lodestone;
 use crate::server::game::placement::is_replaceable;
 use crate::server::game::types::BlockRegistryResource;
 use crate::server::game::utility::announce_campfire;
+use crate::server::game::vibration::{GameEvent, at_block};
 
 /// The bottom face of a block click (protocol order).
 const DOWN: u8 = 0;
@@ -160,6 +161,7 @@ fn centre(pos: IVec3) -> DVec3 {
 /// block, as tilling, flattening and stripping do.
 fn convert(world: &mut World, ctx: &Use, new_state: u32) {
     set_block(world, ctx.clicked, new_state, false);
+    at_block(world, ctx.clicked, GameEvent::BlockChange, Some(ctx.player));
     let wire = crate::server::game::types::block_network_ids(world).to_wire(new_state);
     sound(
         world,
@@ -321,6 +323,7 @@ fn flatten(world: &mut World, ctx: &Use) -> bool {
         // BDS sends the campfire's actor data after its block and plays the
         // sound at the block's corner (tool-use capture).
         set_block(world, ctx.clicked, out, false);
+        at_block(world, ctx.clicked, GameEvent::BlockChange, Some(ctx.player));
         announce_campfire(world, ctx.clicked);
         sound(
             world,
@@ -369,6 +372,12 @@ fn dig_snow(world: &mut World, ctx: &Use) -> bool {
         return false;
     };
     set_block(world, ctx.clicked, air, false);
+    at_block(
+        world,
+        ctx.clicked,
+        GameEvent::BlockDestroy,
+        Some(ctx.player),
+    );
     crate::server::game::drop_block_items(world, ctx.clicked, ctx.state, Some(ctx.stack));
     let wire = crate::server::game::types::block_network_ids(world).to_wire(ctx.state);
     sound(
@@ -401,6 +410,7 @@ fn change_copper(world: &mut World, ctx: &Use, into: u32, event: i32) -> bool {
         world_changed(world, at, true);
     }
     world_changed(world, ctx.clicked, true);
+    at_block(world, ctx.clicked, GameEvent::BlockChange, Some(ctx.player));
     crate::entity::mob::net::sound::level_event(world, centre(ctx.clicked), event, 0);
     true
 }
@@ -479,6 +489,7 @@ fn carve(world: &mut World, ctx: &Use) -> bool {
         return false;
     };
     set_block(world, ctx.clicked, carved, false);
+    at_block(world, ctx.clicked, GameEvent::Shear, Some(ctx.player));
     if let Some(seeds) = crate::server::game::world_stack(world, "minecraft:pumpkin_seeds", 1) {
         crate::server::game::block_drops::pop_resource(world, ctx.target(), seeds);
     }
@@ -575,6 +586,12 @@ fn ignite(world: &mut World, ctx: &Use) -> bool {
         }
     };
     crate::server::game::blocks::set_block_batched(world, pos, state);
+    let heard = if pos == ctx.clicked {
+        GameEvent::BlockChange
+    } else {
+        GameEvent::BlockPlace
+    };
+    at_block(world, pos, heard, Some(ctx.player));
     if lightable == Some(Lightable::Campfire) && pos == ctx.clicked {
         announce_campfire(world, pos);
     }
@@ -617,6 +634,8 @@ fn fertilize(world: &mut World, ctx: &Use) -> bool {
     let grown = grow_clicked(world, ctx);
     if grown {
         use_one(world, ctx);
+        let used = GameEvent::ItemUsed;
+        crate::server::game::vibration::by_actor(world, ctx.player, used);
     }
     grown
 }
@@ -763,6 +782,7 @@ fn fill_bucket(world: &mut World, ctx: &Use) -> bool {
         set_block(world, ctx.clicked, air, false);
     }
     sound(world, ctx.player, feet(world, ctx.player), filled.1, -1);
+    at_block(world, ctx.clicked, GameEvent::FluidPickup, Some(ctx.player));
     if world.get::<GameMode>(ctx.player) != Some(&GameMode::Creative) {
         let rest = ctx.stack.grow(-1);
         if rest.is_empty() {
@@ -791,10 +811,15 @@ fn empty_bucket(world: &mut World, ctx: &Use) -> bool {
         };
         let place = crate::server::game::liquids::place_source;
         // The clicked block takes the liquid (waterlogging) before the face.
-        if !place(world, ctx.clicked, kind) && !place(world, ctx.target(), kind) {
+        let filled = if place(world, ctx.clicked, kind) {
+            ctx.clicked
+        } else if place(world, ctx.target(), kind) {
+            ctx.target()
+        } else {
             return false;
-        }
+        };
         sound(world, ctx.player, feet(world, ctx.player), sound_name, -1);
+        at_block(world, filled, GameEvent::FluidPlace, Some(ctx.player));
         if world.get::<GameMode>(ctx.player) != Some(&GameMode::Creative) {
             set_slot(world, ctx.player, ctx.slot, empty);
         }
@@ -821,6 +846,7 @@ fn empty_bucket(world: &mut World, ctx: &Use) -> bool {
         return false;
     };
     set_block(world, pos, state, false);
+    at_block(world, pos, GameEvent::FluidPlace, Some(ctx.player));
     sound(world, ctx.player, feet(world, ctx.player), sound_name, -1);
     if world.get::<GameMode>(ctx.player) != Some(&GameMode::Creative) {
         set_slot(world, ctx.player, ctx.slot, empty);

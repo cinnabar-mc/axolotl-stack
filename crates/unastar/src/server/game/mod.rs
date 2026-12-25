@@ -11,6 +11,7 @@ pub(crate) mod block_update;
 pub(crate) mod block_use;
 pub(crate) mod blocks;
 pub(crate) mod books;
+mod boots;
 #[cfg(test)]
 pub(crate) mod capture_replay;
 mod chunks;
@@ -26,12 +27,14 @@ pub(crate) mod containers;
 pub(crate) mod copper;
 pub(crate) mod creaking_heart;
 mod current_structure;
+pub(crate) mod dried_ghast;
 pub mod durability;
 pub mod effects;
 pub(crate) mod eggs;
 pub mod elytra;
 pub(crate) mod explosion;
 pub(crate) mod falling;
+pub(crate) mod farming;
 pub(crate) mod fire;
 mod flower_pots;
 pub mod forms;
@@ -68,17 +71,22 @@ mod placement_capture_tests;
 #[cfg(test)]
 mod placement_item_tests;
 mod plugins;
+pub(crate) mod power;
 #[cfg(test)]
 mod privilege_tests;
 pub(crate) mod random_ticks;
 pub(crate) mod redstone;
 pub(crate) mod respawn_anchor;
 pub(crate) mod roster;
+pub(crate) mod scheduled;
+pub(crate) mod sculk;
 pub(crate) mod signs;
 #[cfg(test)]
 pub(crate) mod test_support;
+pub(crate) mod trading;
 pub mod types;
 pub(crate) mod utility;
+pub(crate) mod vibration;
 mod wither;
 
 use bevy_ecs::prelude::*;
@@ -606,11 +614,14 @@ impl GameServer {
             .add_observer(jukebox::drop_record_when_replaced);
         utility::install(ecs.world_mut());
         golem_statue::install(ecs.world_mut());
+        vibration::install(ecs.world_mut());
         creaking_heart::install(ecs.world_mut());
         lodestone::install(ecs.world_mut());
         operator_blocks::install(ecs.world_mut());
         maps::install(ecs.world_mut());
         maps::install_dimension(ecs.world_mut());
+        power::install(ecs.world_mut());
+        ecs.world_mut().add_observer(scheduled::wake_chunk);
         ecs.world_mut().init_resource::<fire::FireTicks>();
         ecs.world_mut().init_resource::<fire::FireRandom>();
         ecs.world_mut().add_observer(fire::note_fire);
@@ -623,6 +634,14 @@ impl GameServer {
             .add_observer(crate::entity::mob::leash::knot::break_with_fence);
         ecs.world_mut()
             .add_observer(crate::entity::painting::watch_walls);
+        ecs.world_mut()
+            .insert_resource(crate::entity::mob::village::poi::PointsOfInterest::new(
+                &blocks,
+            ));
+        ecs.world_mut()
+            .add_observer(crate::entity::mob::village::poi::note_change);
+        ecs.world_mut()
+            .init_resource::<crate::entity::mob::village::settlement::Villages>();
         register_chunk_systems(ecs.schedule_mut());
 
         // Domain systems in PacketApplySet (movement, inventory, chunks run parallel)
@@ -776,6 +795,10 @@ impl GameServer {
             crate::entity::riding::persist::seat_restored_riders
                 .in_set(PhysicsSet)
                 .before(crate::entity::mob::life::sensors::tick_target_nearby_sensors),
+            // So do projectiles find who threw them.
+            crate::entity::mob::persistence::loose::reunite_owners
+                .in_set(PhysicsSet)
+                .before(crate::entity::projectile::tick_projectiles),
             crate::entity::riding::seat_riders
                 .in_set(PhysicsSet)
                 .after(tick_physics)
@@ -930,6 +953,36 @@ impl GameServer {
                 .after(falling::process_gravity_checks)
                 .before(tick_block_breaking),
         );
+        // Trades that cannot go on, and traders that earned their next tier
+        // (exclusive: moves the items of a trade screen).
+        ecs.schedule_mut().add_systems(
+            (
+                trading::close_ended_trades,
+                crate::entity::mob::trade::tick_level_ups,
+            )
+                .chain()
+                .in_set(EntityLogicSet)
+                .after(crate::entity::mob::combat::death::tick_dying)
+                .after(crate::entity::mob::life::transformation::tick_transformations)
+                .before(tick_block_breaking),
+        );
+        // Villagers: disturbed sleepers, then beds, job sites and bells, and
+        // their villages (exclusive: a freed bed edits its chunk).
+        ecs.schedule_mut().add_systems(
+            (
+                crate::entity::mob::village::bed::tick_asleep,
+                crate::entity::mob::village::tick_dwellers,
+                crate::entity::mob::village::census::tick_villages,
+                // Bad Omen in a village, and the raids that follow.
+                crate::entity::mob::raid::omen::tick_omens,
+                crate::entity::mob::raid::tick_raids,
+            )
+                .chain()
+                .in_set(EntityLogicSet)
+                .after(crate::world::clock::tick_world_clock)
+                .after(crate::entity::mob::combat::death::tick_dying)
+                .before(tick_block_breaking),
+        );
         // Station windows whose block is gone (exclusive: moves their items).
         ecs.schedule_mut().add_systems(
             inventory::stations::close_lost_stations
@@ -939,6 +992,28 @@ impl GameServer {
         // Jukeboxes: ticks playing and the actor data changed last tick.
         ecs.schedule_mut()
             .add_systems(jukebox::tick_jukeboxes.in_set(EntityLogicSet));
+        // Mobs dancing to them, and allays healing.
+        ecs.schedule_mut().add_systems(
+            (
+                crate::entity::mob::life::dancing::tick_dances,
+                crate::entity::mob::life::allay::tick_allays,
+                crate::entity::mob::life::imitation::imitate,
+                crate::entity::mob::life::happy_ghast::heal_happy_ghasts,
+            )
+                .chain()
+                .in_set(EntityLogicSet)
+                .after(jukebox::tick_jukeboxes),
+        );
+        // What moved is heard; then what happened reaches its listeners and
+        // the sculk blocks change (exclusive: edits chunks), before the
+        // circuit sees what the sensors power.
+        ecs.schedule_mut().add_systems(
+            (vibration::emit_movement, vibration::tick)
+                .chain()
+                .in_set(EntityLogicSet)
+                .after(utility::tick)
+                .before(block_use::tick_scheduled_blocks),
+        );
         // Campfires cooking, composters, lecterns and bells (exclusive: edits
         // chunks), before the circuit sees what they power.
         ecs.schedule_mut().add_systems(
@@ -975,6 +1050,7 @@ impl GameServer {
         ecs.schedule_mut().add_systems(
             (
                 block_update::stepped::step_on_blocks,
+                boots::walk,
                 redstone::press_plates,
                 redstone::tick_redstone,
                 crate::entity::mob::armor_stand::tick,
@@ -1137,6 +1213,13 @@ impl GameServer {
                 .after(despawn_dead)
                 .before(crate::entity::mob::life::sensors::tick_environment_sensors),
         );
+        // Beacons and conduits, after this tick's block changes.
+        ecs.schedule_mut().add_systems(
+            power::tick_power_blocks
+                .in_set(EntityLogicSet)
+                .after(random_ticks::tick_random_blocks)
+                .before(tick_block_breaking),
+        );
         // Withers grow, break out of blocks and take up their armour after this
         // tick's hurts.
         ecs.schedule_mut().add_systems(
@@ -1162,6 +1245,7 @@ impl GameServer {
                 crate::entity::mob::life::celebrate::tick_celebrations,
                 crate::entity::mob::life::looked_at::tick_looked_at,
                 crate::entity::mob::life::anger::tick_anger,
+                crate::entity::mob::life::suspicion::tick_suspicion,
                 crate::entity::mob::life::teleport::tick_random_teleports,
                 crate::entity::mob::life::pets::refresh_owners,
             )
@@ -1193,6 +1277,18 @@ impl GameServer {
                 .in_set(EntityLogicSet)
                 .after(crate::entity::spawning::natural_spawning),
         );
+        // Pillager patrols.
+        ecs.schedule_mut().add_systems(
+            crate::entity::spawning::delayed::spawn_delayed
+                .in_set(EntityLogicSet)
+                .after(crate::entity::spawning::natural_spawning),
+        );
+        // The wandering trader's visits.
+        ecs.schedule_mut().add_systems(
+            crate::entity::spawning::wanderer::send_traders
+                .in_set(EntityLogicSet)
+                .after(crate::entity::spawning::insomnia::spawn_phantoms),
+        );
         // Riders of this tick's spawns, then the rides that a death (by
         // lightning too), a despawn or a game mode ended.
         ecs.schedule_mut().add_systems(
@@ -1200,6 +1296,7 @@ impl GameServer {
                 crate::entity::mob::mounts::trap::tick_traps,
                 crate::entity::riding::jockeys::spawn_riders,
                 crate::entity::mob::mounts::buoyancy::dismount_sunk,
+                crate::entity::riding::shoulders::tick_shoulders,
                 crate::entity::riding::end_rides,
                 crate::entity::mob::mounts::steer::show_drivers,
                 crate::entity::mob::mounts::end_rearing,
@@ -1286,6 +1383,9 @@ impl GameServer {
             .add_systems(cleanup_despawned_entities.in_set(CleanupSet));
         ecs.schedule_mut()
             .add_systems(crate::world::light::forget_unloaded_columns.in_set(CleanupSet));
+        ecs.schedule_mut().add_systems(
+            crate::entity::mob::village::poi::forget_unloaded_columns.in_set(CleanupSet),
+        );
 
         ecs.world_mut().insert_resource(
             books::BookItems::resolve(&items).expect("vanilla book and quill and written book"),
@@ -1331,6 +1431,8 @@ impl GameServer {
         Self { ecs }
     }
 
+    /// Saves the players in the world and those who left since the last
+    /// autosave pass.
     pub async fn save_all_players(&mut self) -> SaveCounts {
         let records = {
             let world = self.ecs.world_mut();
@@ -1340,7 +1442,18 @@ impl GameServer {
                 .filter_map(|entity| player_record(world, entity))
                 .collect::<Vec<_>>()
         };
+        let roster = self.ecs.world().resource::<roster::OnlineRoster>().clone();
         let mut counts = SaveCounts::default();
+        for (uuid, record) in roster.left_behind() {
+            match self.save_player_record(uuid, &record).await {
+                PlayerSave::Saved => {
+                    roster.written(uuid, &record);
+                    counts.saved += 1;
+                }
+                PlayerSave::Failed => counts.failed += 1,
+                PlayerSave::NoStore => {}
+            }
+        }
         for (uuid, data) in records {
             match self.save_player_record(uuid, &data).await {
                 PlayerSave::Saved => counts.saved += 1,
@@ -1355,7 +1468,12 @@ impl GameServer {
     /// [`Self::save_and_close_storage`].
     pub async fn save_all_chunks(&mut self) -> SaveCounts {
         let mut chunks = self.chunks_to_save().await;
-        for why in [Unsaved::Edited, Unsaved::Actors, Unsaved::Untouched] {
+        for why in [
+            Unsaved::Exchanged,
+            Unsaved::Edited,
+            Unsaved::Actors,
+            Unsaved::Untouched,
+        ] {
             self.save_chunks(&mut chunks, why).await;
         }
         chunks.counts
@@ -1444,12 +1562,13 @@ impl GameServer {
     ///
     /// 1. Sleepers wake: a bed saved with its sleeper in it would be taken for
     ///    good.
-    /// 2. The chunks that changed, then every player. An item that moved
-    ///    between the two since the last autosave is lost or doubled by a kill
-    ///    in between, so nothing else is written there.
+    /// 2. The chunks in which something may have changed hands, then every
+    ///    player, also those who left. An item that moved between the two since
+    ///    the last autosave is lost or doubled by a kill in between, so nothing
+    ///    else is written there.
     /// 3. The level data.
-    /// 4. The other chunks with mobs or stored actors: they are older by the
-    ///    mobs' last steps until then.
+    /// 4. The chunks that only changed by themselves, and the others with mobs
+    ///    or stored actors: they are older by the mobs' last steps until then.
     /// 5. The generated chunks nobody touched, which can be tens of thousands.
     /// 6. The world provider and the player provider are closed, so queued
     ///    writes (BlazeDB's background writer) reach disk.
@@ -1460,7 +1579,7 @@ impl GameServer {
     pub async fn save_and_close_storage(&mut self) -> StorageShutdown {
         crate::entity::player_life::sleep::wake_all(self.ecs.world_mut());
         let mut chunks = self.chunks_to_save().await;
-        self.save_chunks(&mut chunks, Unsaved::Edited).await;
+        self.save_chunks(&mut chunks, Unsaved::Exchanged).await;
         self.checkpoint_chunks().await;
         let players = self.save_all_players().await;
         // The mobs' chunks follow, but their scores are stored now.
@@ -1475,6 +1594,7 @@ impl GameServer {
                 }
             }
         }
+        self.save_chunks(&mut chunks, Unsaved::Edited).await;
         self.save_chunks(&mut chunks, Unsaved::Actors).await;
         self.checkpoint_chunks().await;
         self.save_chunks(&mut chunks, Unsaved::Untouched).await;
@@ -1511,15 +1631,28 @@ impl GameServer {
         }
     }
 
+    /// The player of `session_id` leaves. Its record waits for the next autosave
+    /// pass, which writes it in one tick with the chunks that have what it gave
+    /// or took ([`crate::server::autosave::player_left`]). A server without an
+    /// autosave has no such tick and writes it at once.
+    pub async fn player_leaves(&mut self, session_id: SessionId) {
+        if !crate::server::autosave::saves_players(self.ecs.world()) {
+            self.save_player(session_id).await;
+        } else if let Some((uuid, record)) = self.record_of(session_id) {
+            crate::server::autosave::player_left(self.ecs.world_mut(), uuid, record);
+        }
+        // From here on the account may join again.
+        self.despawn_player(session_id);
+    }
+
+    fn record_of(&self, session_id: SessionId) -> Option<(uuid::Uuid, PlayerData)> {
+        let world = self.ecs.world();
+        let player = world.resource::<SessionEntityMap>().get(session_id)?;
+        player_record(world, player)
+    }
+
     pub async fn save_player(&mut self, session_id: SessionId) -> bool {
-        let record = {
-            let world = self.ecs.world();
-            world
-                .resource::<SessionEntityMap>()
-                .get(session_id)
-                .and_then(|entity| player_record(world, entity))
-        };
-        let Some((uuid, data)) = record else {
+        let Some((uuid, data)) = self.record_of(session_id) else {
             return false;
         };
         self.save_player_record(uuid, &data).await == PlayerSave::Saved
@@ -1701,11 +1834,11 @@ impl GameServer {
         // The streamed spawn still owes `PlayStatus(PlayerSpawn)`; the chunk
         // systems send it after the player's first view and chunks.
         let (health_sent, hunger_sent) = (health.clone(), hunger.clone());
-        let breath_rules = self
+        let player_rules = self
             .ecs
             .world()
-            .resource::<crate::entity::player_life::PlayerRules>()
-            .breath;
+            .resource::<crate::entity::player_life::PlayerRules>();
+        let (breath_rules, shoulders) = (player_rules.breath, player_rules.shoulders.clone());
         let breath = match air {
             Some(air) => {
                 crate::entity::player_life::breath::PlayerBreath::restored(&breath_rules, air)
@@ -1725,6 +1858,7 @@ impl GameServer {
             crate::entity::player_life::motion::InWater::default(),
             crate::entity::player_life::authority::PlayerMotion::spawned(data.position),
             crate::entity::player_life::pvp::InputStart::default(),
+            shoulders,
         ));
         if own_game_mode.is_some() {
             self.ecs
@@ -1791,6 +1925,10 @@ impl GameServer {
             .world()
             .resource::<roster::OnlineRoster>()
             .join(data.session_id);
+        self.ecs
+            .world()
+            .resource::<roster::OnlineRoster>()
+            .take_up(player_uuid);
         let roster_entry = roster_entry.unwrap_or_else(|| {
             roster::RosterEntry::new(
                 player_uuid,

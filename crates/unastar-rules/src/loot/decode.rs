@@ -273,7 +273,7 @@ fn condition(v: &Value, path: &str) -> Result<LootCondition> {
     })
 }
 
-fn function(v: &Value, path: &str) -> Result<LootFunction> {
+pub(crate) fn function(v: &Value, path: &str) -> Result<LootFunction> {
     let name = text(&v["function"], path)?;
     let kind = match bare(name) {
         "set_count" => LootFunctionKind::SetCount {

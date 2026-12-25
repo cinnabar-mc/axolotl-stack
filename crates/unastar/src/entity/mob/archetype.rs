@@ -116,13 +116,13 @@ fn supported_test(test: BuiltinTest, subject: Subject) -> bool {
     match test {
         BuiltinTest::HasBiomeTag
         | BuiltinTest::IsBiome
-        | BuiltinTest::IsBaby
         | BuiltinTest::IsDifficulty
         | BuiltinTest::BoolProperty
         | BuiltinTest::IntProperty
         | BuiltinTest::RiderCount
         | BuiltinTest::OnGround
         | BuiltinTest::IsPanicking
+        | BuiltinTest::IsAvoidingMobs
         | BuiltinTest::IsPersistent
         | BuiltinTest::IsLeashed
         | BuiltinTest::IsControllingPassengerFamily
@@ -161,7 +161,8 @@ fn supported_test(test: BuiltinTest, subject: Subject) -> bool {
         BuiltinTest::HasComponent => {
             matches!(subject, Subject::Self_ | Subject::Other | Subject::Target)
         }
-        BuiltinTest::HasEquipment
+        BuiltinTest::IsBaby
+        | BuiltinTest::HasEquipment
         | BuiltinTest::HasRangedWeapon
         | BuiltinTest::HasContainerOpen
         | BuiltinTest::EnumProperty
@@ -360,6 +361,7 @@ impl MobArchetype {
         let vehicle = VehicleClass::of(actor_type);
         // Before its components: no component that is still missing (the
         // cushion's dismount mode) is what keeps such an actor out.
+        let vehicle = VehicleClass::of(actor_type);
         if !projectile
             && vehicle.is_none()
             && !IMPLEMENTED_NON_LIVING.contains(&actor_type)

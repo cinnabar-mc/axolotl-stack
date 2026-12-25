@@ -15,7 +15,9 @@ use super::generated::body::{
     FloatRange, GoalsControlFlags, ItemDescriptor, LevelSoundEvent, MolangValue, Vec3,
 };
 use super::motion::{AirDragModifier, Bounciness, FrictionModifier};
-use super::mounts::{Buoyant, Equippable, HorseJumpStrength};
+use super::mounts::{
+    Buoyant, Equippable, FreeCameraControlled, HorseJumpStrength, VerticalMovementAction,
+};
 use super::provisional as p;
 use super::taming::{Healable, Sittable, Tameable, Trusting};
 use super::{ActorComponent, ComponentBody, FilterJson, decode};
@@ -69,17 +71,6 @@ pub struct DashAction {
     pub horizontal_momentum: f32,
     #[serde(default = "dash_momentum")]
     pub vertical_momentum: f32,
-}
-
-/// `minecraft:free_camera_controlled`: a rideable actor that goes where its
-/// driver looks, up and down too.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct FreeCameraControlled {
-    #[serde(default = "free_camera_backwards")]
-    pub backwards_movement_modifier: f32,
-    #[serde(default = "free_camera_strafe")]
-    pub strafe_speed_modifier: f32,
 }
 
 /// `minecraft:underwater_mount_breathing`.
@@ -281,8 +272,6 @@ defaults! {
     flying_speed -> f32 = p::FLYING_SPEED;
     drag_factor -> f32 = p::WATER_MOVEMENT_DRAG_FACTOR;
     dash_can_dash_underwater -> bool = p::DASH_CAN_DASH_UNDERWATER;
-    free_camera_backwards -> f32 = p::FREE_CAMERA_BACKWARDS;
-    free_camera_strafe -> f32 = p::FREE_CAMERA_STRAFE;
     dash_cooldown_time -> f32 = p::DASH_COOLDOWN_TIME;
     dash_direction -> DashDirection = DashDirection::Entity;
     dash_momentum -> f32 = p::DASH_MOMENTUM;
@@ -523,6 +512,13 @@ pub struct BehaviorTempt {
     #[serde(default = "tempt_within_radius")]
     pub within_radius: f32,
 }
+
+/// `minecraft:behavior.float_tempt`: the fields of `minecraft:behavior.tempt`,
+/// for a mob that floats straight to the player. The published form has the same
+/// defaults; it leaves out `on_tempt_end`, which the happy ghast authors.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(transparent)]
+pub struct BehaviorFloatTempt(pub BehaviorTempt);
 
 /// `minecraft:breathable`.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -1179,6 +1175,19 @@ pub struct Offspring {
     pub random_extra_variant_mutation_interval: VariantInterval,
     #[serde(default = "variant_mutation_interval")]
     pub random_variant_mutation_interval: VariantInterval,
+}
+
+/// `minecraft:heartbeat`: the heart the client lets the player hear. Fields
+/// after the published form (`minecraft_heartbeat.form.json`).
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Heartbeat {
+    /// Seconds between two beats; without one, a second.
+    #[serde(default)]
+    pub interval: Option<MolangValue>,
+    /// Level sound event of a beat; without one, `heartbeat`.
+    #[serde(default)]
+    pub sound_event: Option<String>,
 }
 
 /// `minecraft:pushable_by_block` (1.26.10+, replaces `pushable`): a marker.
@@ -1921,6 +1930,74 @@ pub struct Dweller {
     pub dwelling_bounds_tolerance: Option<f32>,
 }
 
+/// `minecraft:economy_trade_table`: the actor trades with players. Fields and
+/// defaults: the published form `minecraft_economy_trade_table.form.json`.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EconomyTradeTable {
+    #[serde(default)]
+    pub convert_trades_economy: bool,
+    /// The minor and the major positive gossip a cure gives, as negative
+    /// numbers.
+    #[serde(default)]
+    pub cured_discount: CuredDiscount,
+    #[serde(default)]
+    pub display_name: String,
+    #[serde(default = "economy_trade_hero_demand_discount")]
+    pub hero_demand_discount: i32,
+    /// The lowest [`Self::cured_discount`] adds up to.
+    #[serde(default)]
+    pub max_cured_discount: CuredDiscount,
+    #[serde(default = "economy_trade_max_nearby_cured_discount")]
+    pub max_nearby_cured_discount: i32,
+    #[serde(default = "economy_trade_nearby_cured_discount")]
+    pub nearby_cured_discount: i32,
+    #[serde(default)]
+    pub new_screen: bool,
+    /// The trades stay with the actor when it transforms.
+    #[serde(default)]
+    pub persist_trades: bool,
+    #[serde(default = "economy_trade_show_trade_screen")]
+    pub show_trade_screen: bool,
+    /// Path of the trade table in the behaviour pack. Absent in the groups
+    /// that only exist to take the component away.
+    #[serde(default)]
+    pub table: Option<String>,
+    #[serde(default)]
+    pub use_legacy_price_formula: bool,
+}
+
+/// One discount for both kinds, or `[minor, major]`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(untagged)]
+pub enum CuredDiscount {
+    Both(i32),
+    Pair([i32; 2]),
+}
+
+impl Default for CuredDiscount {
+    fn default() -> Self {
+        Self::Both(0)
+    }
+}
+
+impl CuredDiscount {
+    /// `[minor, major]`.
+    pub fn pair(self) -> [i32; 2] {
+        match self {
+            Self::Both(discount) => [discount; 2],
+            Self::Pair(pair) => pair,
+        }
+    }
+}
+
+defaults! {
+    economy_trade_hero_demand_discount -> i32 = p::ECONOMY_TRADE_HERO_DEMAND_DISCOUNT;
+    economy_trade_max_nearby_cured_discount -> i32 = p::ECONOMY_TRADE_MAX_NEARBY_CURED_DISCOUNT;
+    economy_trade_nearby_cured_discount -> i32 = p::ECONOMY_TRADE_NEARBY_CURED_DISCOUNT;
+    economy_trade_show_trade_screen -> bool = p::ECONOMY_TRADE_SHOW_TRADE_SCREEN;
+}
+
 /// `minecraft:target_nearby_sensor`: events fired as the mob's target comes
 /// within `inside_range`, leaves past `outside_range`, or drops out of
 /// sight inside the range.
@@ -2588,6 +2665,7 @@ dynamic_bodies!(
     Attack,
     AttackCooldown,
     Balloonable,
+    BehaviorFloatTempt,
     BehaviorFollowTargetCaptain,
     BehaviorPanic,
     BehaviorSendEvent,
@@ -2610,6 +2688,7 @@ dynamic_bodies!(
     Despawn,
     DryingOutTimer,
     Dweller,
+    EconomyTradeTable,
     EntitySensor,
     EnvironmentSensor,
     EquipItem,
@@ -2625,6 +2704,7 @@ dynamic_bodies!(
     GroupSize,
     Healable,
     Health,
+    Heartbeat,
     HorseJumpStrength,
     HurtOnCondition,
     InsideBlockNotifier,
@@ -2662,9 +2742,9 @@ dynamic_bodies!(
     Npc,
     Offspring,
     PushableByBlock,
-    ReflectProjectiles,
     RailMovement,
     RailSensor,
+    ReflectProjectiles,
     Rideable,
     Scale,
     Scheduler,
@@ -2688,5 +2768,6 @@ dynamic_bodies!(
     UnderwaterMovement,
     VariableMaxAutoStep,
     Variant,
+    VerticalMovementAction,
     WaterMovement,
 );

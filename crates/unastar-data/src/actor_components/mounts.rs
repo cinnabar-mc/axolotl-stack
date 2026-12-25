@@ -1,7 +1,9 @@
 //! Hand-written bodies of the mount components the pinned registry lists
 //! only as "Dynamic value": `minecraft:equippable`,
-//! `minecraft:horse.jump_strength` and `minecraft:buoyant`. Conventions as in
-//! [`super::dynamic`]; the fields and defaults are Mojang's published forms.
+//! `minecraft:horse.jump_strength`, `minecraft:buoyant`,
+//! `minecraft:free_camera_controlled` and `minecraft:vertical_movement_action`.
+//! Conventions as in [`super::dynamic`]; the fields and defaults are Mojang's
+//! published forms.
 
 use serde::Deserialize;
 
@@ -18,6 +20,18 @@ fn big_wave_probability() -> f32 {
 
 fn big_wave_speed() -> f32 {
     p::BUOYANT_BIG_WAVE_SPEED
+}
+
+fn backwards_movement_modifier() -> f32 {
+    p::FREE_CAMERA_BACKWARDS_MOVEMENT_MODIFIER
+}
+
+fn strafe_speed_modifier() -> f32 {
+    p::FREE_CAMERA_STRAFE_SPEED_MODIFIER
+}
+
+fn vertical_velocity() -> f32 {
+    p::VERTICAL_MOVEMENT_ACTION_VERTICAL_VELOCITY
 }
 
 fn yes() -> bool {
@@ -57,6 +71,28 @@ pub struct EquippableSlot {
 #[serde(deny_unknown_fields)]
 pub struct HorseJumpStrength {
     pub value: ValueOrRange<f32>,
+}
+
+/// `minecraft:free_camera_controlled`: the driver's keys and view move the
+/// mount in all three dimensions.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FreeCameraControlled {
+    /// What the backward key counts for.
+    #[serde(default = "backwards_movement_modifier")]
+    pub backwards_movement_modifier: f32,
+    /// What the sideways keys count for.
+    #[serde(default = "strafe_speed_modifier")]
+    pub strafe_speed_modifier: f32,
+}
+
+/// `minecraft:vertical_movement_action`: the driver's jump key moves the mount
+/// up.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct VerticalMovementAction {
+    #[serde(default = "vertical_velocity")]
+    pub vertical_velocity: f32,
 }
 
 /// `minecraft:buoyant`: the actor floats on liquids.

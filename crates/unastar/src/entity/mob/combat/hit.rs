@@ -39,6 +39,7 @@ use crate::entity::mob::components::{
     NotPickableFromInside,
 };
 use crate::entity::mob::events::{MobFacts, held_item};
+use crate::entity::mob::life::suspicion;
 use crate::entity::mob::state::{Dead, LastHurt, LastPlayerHit};
 use crate::entity::mob::{MobKind, constants};
 use crate::entity::player_life::pvp::Swing;
@@ -47,6 +48,7 @@ use crate::item::ItemStack;
 use crate::protection::{Exploit, Protection, report};
 use crate::registry::collision::Aabb;
 use crate::server::game::client_packets::permissions::{Ability, may};
+use crate::server::game::vibration::{GameEvent, by_actor};
 
 /// The hurt timer of a mob: the server tick it runs out at and the damage
 /// of the hit that started it.
@@ -309,7 +311,10 @@ fn hurt_mob_with(
         return 0.0;
     }
     let mut shows = true;
-    if crate::entity::mob::boss::wither::shrugs_off(world, target, &hit) {
+    if crate::entity::mob::boss::wither::shrugs_off(world, target, &hit)
+        || crate::entity::riding::shoulders::keeps_from_harm(world, target, hit.cause)
+        || suspicion::shrugs_off(world, target, hit.cause)
+    {
         return 0.0;
     }
     let (hit, sensor_trigger) = match damage_sensor::sense(world, target, hit) {
@@ -388,6 +393,10 @@ fn hurt_mob_with(
         crate::entity::mob::ai::play_dead::hurt(world, target, hit.damage, hit.cause);
     }
     crate::entity::mob::life::pets::after_hit(world, target, &hit);
+    suspicion::hurt(world, target, &hit);
+    by_actor(world, target, GameEvent::EntityDamage);
+    crate::entity::mob::village::standing::after_hit(world, target, &hit, dead);
+    crate::entity::mob::raid::after_hit(world, target, &hit, dead);
     // BDS sends the teleport before the hurt animation, in the same batch.
     if !dead {
         crate::entity::mob::life::teleport::teleport_on_hurt(world, target);
@@ -424,7 +433,10 @@ fn hurt_mob_with(
         }
     }
     super::beam::spikes(world, target, &hit);
-    if dead {
+    let rises = dead
+        && sensor_trigger.is_some()
+        && crate::entity::mob::life::transformation::rises(world, target);
+    if dead && !rises {
         death::begin_death(world, target);
     } else if applied > 0.0 {
         enchant_armour::thorns(world, target, &hit);

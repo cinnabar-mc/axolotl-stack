@@ -38,6 +38,8 @@ pub struct DespawnConfig {
     /// despawns on the tick they pass (with `random_chance` answered by the
     /// despawn check itself).
     pub filter: Option<Arc<Filter>>,
+    /// `remove_child_entities`: the mobs it leads go with it.
+    pub with_led: bool,
 }
 
 /// `minecraft:instant_despawn`: the mob goes at once
@@ -79,6 +81,7 @@ pub fn register_component_kinds(
                 inactivity_seconds: b.min_range_inactivity_timer,
                 random_chance: b.min_range_random_chance,
                 filter,
+                with_led: b.remove_child_entities,
             })
         },
         |config: &DespawnConfig, entity| {

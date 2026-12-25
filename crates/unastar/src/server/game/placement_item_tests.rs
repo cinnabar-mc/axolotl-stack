@@ -1300,7 +1300,7 @@ impl Arena {
         for entity in left {
             world.despawn(entity);
         }
-        world.remove_resource::<super::block_use::ScheduledBlocks>();
+        world.remove_resource::<super::scheduled::ScheduledBlocks>();
         self.0.clear();
     }
 

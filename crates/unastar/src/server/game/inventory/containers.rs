@@ -32,6 +32,8 @@ pub enum SlotKind {
     EnchantingInput,
     /// Enchanting table payment slot: accepts only its material.
     EnchantingMaterial,
+    /// Beacon payment slot: one ingot or gem.
+    BeaconPayment,
     /// Brewing stand bottle slot: one potion.
     BrewingBottle,
     /// Brewing stand fuel slot: blaze powder.
@@ -82,6 +84,7 @@ impl ContainerRule {
             SlotKind::EnchantingMaterial => {
                 stack.item_id() == unastar_data::stations::enchanting().material
             }
+            SlotKind::BeaconPayment => crate::server::game::power::beacon::takes(stack.item_id()),
             SlotKind::BrewingBottle => super::super::containers::is_bottle(stack),
             SlotKind::BrewingFuel => super::super::containers::is_fuel(stack),
             SlotKind::ShulkerBox => !crate::block_entity::is_shulker_box(stack.item_id()),
@@ -90,7 +93,10 @@ impl ContainerRule {
 
     pub fn set_count(self, stack: &ItemStack) -> u8 {
         match self.kind {
-            SlotKind::Armor | SlotKind::EnchantingInput | SlotKind::BrewingBottle => 1,
+            SlotKind::Armor
+            | SlotKind::EnchantingInput
+            | SlotKind::BeaconPayment
+            | SlotKind::BrewingBottle => 1,
             SlotKind::FurnaceFuel
                 if matches!(
                     stack.item_id(),
@@ -267,6 +273,10 @@ fn mount_rule(screen: MountScreen, name: Name) -> Option<ContainerRule> {
 pub const ANVIL_INPUT_SLOT: u8 = 1;
 pub const ANVIL_MATERIAL_SLOT: u8 = 2;
 pub const STONECUTTER_INPUT_SLOT: u8 = 3;
+/// The two items a trade takes: public servers' numbers (PocketMine, Geyser);
+/// no capture has a trade.
+pub const TRADE_FIRST_SLOT: u8 = 4;
+pub const TRADE_SECOND_SLOT: u8 = 5;
 pub const LOOM_BANNER_SLOT: u8 = 9;
 pub const LOOM_DYE_SLOT: u8 = 10;
 pub const LOOM_PATTERN_SLOT: u8 = 11;
@@ -276,6 +286,8 @@ pub const ENCHANTING_INPUT_SLOT: u8 = 14;
 pub const ENCHANTING_MATERIAL_SLOT: u8 = 15;
 pub const GRINDSTONE_INPUT_SLOT: u8 = 16;
 pub const GRINDSTONE_ADDITIONAL_SLOT: u8 = 17;
+/// Not captured: the slot other servers read the payment from.
+pub const BEACON_PAYMENT_SLOT: u8 = 27;
 pub const SMITHING_INPUT_SLOT: u8 = 51;
 pub const SMITHING_MATERIAL_SLOT: u8 = 52;
 pub const SMITHING_TEMPLATE_SLOT: u8 = 53;
@@ -283,7 +295,7 @@ pub const SMITHING_TEMPLATE_SLOT: u8 = 53;
 /// The container each input slot of a station is addressed by, its UI slot and
 /// what it takes, in window order.
 const fn station_slots(kind: StationKind) -> &'static [(Name, u8, SlotKind)] {
-    use SlotKind::{EnchantingInput, EnchantingMaterial, Grindstone, Plain};
+    use SlotKind::{BeaconPayment, EnchantingInput, EnchantingMaterial, Grindstone, Plain};
     match kind {
         StationKind::Anvil => &[
             (Name::Anvilinputcontainer, ANVIL_INPUT_SLOT, Plain),
@@ -352,6 +364,11 @@ const fn station_slots(kind: StationKind) -> &'static [(Name, u8, SlotKind)] {
             (Name::Loomdyecontainer, LOOM_DYE_SLOT, Plain),
             (Name::Loommaterialcontainer, LOOM_PATTERN_SLOT, Plain),
         ],
+        StationKind::Beacon => &[(
+            Name::Beaconpaymentcontainer,
+            BEACON_PAYMENT_SLOT,
+            BeaconPayment,
+        )],
     }
 }
 
@@ -374,6 +391,17 @@ fn station_rule(kind: StationKind, name: Name) -> Option<ContainerRule> {
         .map(|&(_, slot, accepts)| rule(Store::Ui, slot, 1, accepts))
 }
 
+/// The trade screen's own containers: the two slots and the created output.
+fn trade_rule(name: Name) -> Option<ContainerRule> {
+    let slot = match name {
+        Name::Createdoutputcontainer => return player_rule(name),
+        Name::Trade2Ingredient1Container => TRADE_FIRST_SLOT,
+        Name::Trade2Ingredient2Container => TRADE_SECOND_SLOT,
+        _ => return None,
+    };
+    Some(rule(Store::Ui, slot, 1, SlotKind::Plain))
+}
+
 /// The rule of one of the player's own containers.
 fn player_rule(name: Name) -> Option<ContainerRule> {
     VALIDATORS
@@ -391,11 +419,7 @@ impl ScreenKind {
     }
 
     pub fn rule(self, name: Name) -> Option<ContainerRule> {
-        if matches!(
-            self,
-            ScreenKind::Block(_) | ScreenKind::Station(_) | ScreenKind::Mount(_)
-        ) && BLOCK_SCREEN_STANDARD.contains(&name)
-        {
+        if self.has_own_slots() && BLOCK_SCREEN_STANDARD.contains(&name) {
             return player_rule(name);
         }
         match self {
@@ -403,6 +427,7 @@ impl ScreenKind {
             ScreenKind::Station(screen) => return station_rule(screen.kind, name),
             ScreenKind::Mount(screen) => return mount_rule(screen, name),
             ScreenKind::Editor(_) => return None,
+            ScreenKind::Trade(_) => return trade_rule(name),
             ScreenKind::None | ScreenKind::Inventory | ScreenKind::Workbench => {}
         }
         let screen = self.policy();
@@ -417,15 +442,20 @@ impl ScreenKind {
         Some(rule)
     }
 
-    /// Destroy is only legal on the inventory and crafting-table screens.
-    pub fn allows_destroy(self) -> bool {
-        !matches!(
+    /// The screen of a block or a trader, with slots of its own.
+    fn has_own_slots(self) -> bool {
+        matches!(
             self,
             ScreenKind::Block(_)
                 | ScreenKind::Station(_)
                 | ScreenKind::Mount(_)
-                | ScreenKind::Editor(_)
-        ) && self.policy().destroy
+                | ScreenKind::Trade(_)
+        )
+    }
+
+    /// Destroy is only legal on the inventory and crafting-table screens.
+    pub fn allows_destroy(self) -> bool {
+        !self.has_own_slots() && !matches!(self, ScreenKind::Editor(_)) && self.policy().destroy
     }
 }
 

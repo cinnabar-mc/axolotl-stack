@@ -125,8 +125,8 @@ pub async fn accept_join_sequence(
     // 4. Resource packs (from the listener config)
     let start_game_state = reasoned(packs.negotiate_packs()).await?;
 
-    // 5. The account first: until the session that has it was saved, its
-    // record is not what the player carries.
+    // 5. The account first: while another session has it, no record is what
+    // the player carries.
     let Some(lease) = world.roster.lease(session_id, identity.uuid()) else {
         let _ = start_game_state
             .disconnect(
@@ -138,7 +138,9 @@ pub async fn accept_join_sequence(
     };
     // Then the spawn, before StartGame.
     let uuid = identity.uuid().to_string();
-    let mut saved_data = match load_player_data(player_provider, Some(&uuid)).await {
+    let left = lease.left_behind();
+    let mut saved_data = match player_data(left.as_deref(), player_provider, identity.uuid()).await
+    {
         Ok(saved) => saved,
         Err(error) => {
             tracing::warn!(
@@ -163,7 +165,8 @@ pub async fn accept_join_sequence(
         Some(&uuid),
         world.template,
         player_data_store,
-        saved_data.as_ref(),
+        // Without a player database it still comes back where it left.
+        saved_data.as_ref().or(left.as_deref()),
         world.state.world_spawn(),
     )
     .await;
@@ -274,6 +277,23 @@ pub async fn accept_join_sequence(
         reservation,
         lease,
     })
+}
+
+/// What a joining player carries: what its account `left` with while no save has
+/// written that yet, else its stored record ([`load_player_data`]). Without a
+/// player database everybody starts afresh.
+pub async fn player_data(
+    left: Option<&PlayerData>,
+    provider: Option<&dyn PlayerProvider>,
+    uuid: uuid::Uuid,
+) -> StorageResult<Option<PlayerData>> {
+    match left {
+        Some(left) if provider.is_some() => {
+            left.validate(uuid)?;
+            Ok(Some(left.clone()))
+        }
+        _ => load_player_data(provider, Some(&uuid.to_string())).await,
+    }
 }
 
 /// Load validated player state once, before StartGame and ECS spawning.

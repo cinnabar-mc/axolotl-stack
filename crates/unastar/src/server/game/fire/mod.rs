@@ -47,7 +47,7 @@ use crate::registry::BlockRegistry;
 use crate::registry::block::{BlockId, StateValue};
 use crate::world::chunk::{MIN_Y, SUBCHUNK_COUNT};
 use crate::world::ecs::{
-    BlockChanged, ChunkData, ChunkManager, ChunkStateFlags, world_to_chunk_coords,
+    BlockChanged, ChunkData, ChunkManager, ChunkStateFlags, by_itself, world_to_chunk_coords,
     world_to_local_coords,
 };
 use crate::world::weather::{rule_on, sky};
@@ -315,6 +315,10 @@ pub(crate) fn punch(world: &mut World, pos: IVec3, face: i32) {
 
 /// System (exclusive: edits chunks): run the fires whose tick has come.
 pub(crate) fn tick_fires(world: &mut World) {
+    by_itself(world, run_due_fires);
+}
+
+fn run_due_fires(world: &mut World) {
     let now = world.resource::<TickCounter>().current;
     if now.is_multiple_of(WAKE_INTERVAL) {
         wake_sleepers(world);
@@ -423,7 +427,7 @@ fn store_age(world: &mut World, pos: IVec3, state: u32) {
         data.inner.set_block(x, y, z, state);
     }
     if let Some(mut flags) = world.get_mut::<ChunkStateFlags>(chunk) {
-        flags.mark_dirty();
+        flags.mark_changed_by_itself();
         flags.mark_needs_rebroadcast();
     }
 }

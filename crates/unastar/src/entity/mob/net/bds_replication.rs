@@ -537,6 +537,7 @@ const EMPTY_COMPONENT_MOBS: [(&str, &[&str]); 11] = [
     ("minecraft:endermite", &COW_FALLS),
     ("minecraft:zoglin", &["cow|fall-40|frozen"]),
     ("minecraft:armor_stand", &COW_FALLS),
+    ("minecraft:villager_v2", &COW_FALLS),
 ];
 
 /// Each of those mobs, frozen in the BDS frozen-cow falls, sends every

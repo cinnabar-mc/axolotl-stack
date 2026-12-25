@@ -656,6 +656,7 @@ fn a_mob_killed_since_it_chose_an_item_leaves_it() {
             item,
             count: 1,
             consume: false,
+            collect: false,
         }),
         ..GearWork::default()
     };

@@ -1,6 +1,6 @@
 //! Rules of the blocks whose window works on the player's own items: anvil,
-//! grindstone, smithing table, enchanting table, stonecutter, cartography table
-//! and loom.
+//! grindstone, smithing table, enchanting table, stonecutter, cartography table,
+//! loom and beacon.
 //!
 //! `data/measured/stations.json` holds what the BDS 1.26.51 captures show and,
 //! under `unmeasured`, which values stand in for ones nobody has captured
@@ -26,6 +26,7 @@ pub enum StationKind {
     Stonecutter,
     CartographyTable,
     Loom,
+    Beacon,
 }
 
 /// The window a station opens.
@@ -170,7 +171,7 @@ impl FromStr for StationKind {
 }
 
 impl StationKind {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::Anvil,
         Self::Grindstone,
         Self::SmithingTable,
@@ -178,6 +179,7 @@ impl StationKind {
         Self::Stonecutter,
         Self::CartographyTable,
         Self::Loom,
+        Self::Beacon,
     ];
 
     pub fn window(self) -> Window {
@@ -205,7 +207,7 @@ mod tests {
     fn every_station_has_a_window_and_registered_blocks() {
         for kind in StationKind::ALL {
             let station = &TABLE.stations[&kind];
-            assert!(station.window.slots >= 2, "{kind:?}");
+            assert!(station.window.slots >= 1, "{kind:?}");
             assert!(!station.blocks.is_empty(), "{kind:?}");
             for block in &station.blocks {
                 assert!(crate::blocks::get(block).is_some(), "{block}");

@@ -50,6 +50,10 @@ const SIDES: [IVec3; 4] = [IVec3::X, IVec3::NEG_X, IVec3::Z, IVec3::NEG_Z];
 
 /// System (exclusive: edits chunks): the weather's work on the ground.
 pub fn tick_ground(world: &mut World) {
+    crate::world::ecs::by_itself(world, weather_the_ground);
+}
+
+fn weather_the_ground(world: &mut World) {
     let (levels, now) = super::levels(world);
     let storm = levels.lightning_strikes(now);
     world.init_resource::<WeatherRandom>();

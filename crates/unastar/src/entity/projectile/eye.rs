@@ -43,6 +43,17 @@ pub struct ThrownEye {
     drops: Option<ItemStack>,
 }
 
+/// The height `eye` rises to and what it drops, for its saved record.
+pub(crate) fn saved(world: &World, eye: Entity) -> Option<(f64, Option<&ItemStack>)> {
+    let eye = world.get::<ThrownEye>(eye)?;
+    Some((eye.goal, eye.drops.as_ref()))
+}
+
+/// Make a loaded `eye` fly on as it was saved.
+pub(crate) fn restore(world: &mut World, eye: Entity, goal: f64, drops: Option<ItemStack>) {
+    world.entity_mut(eye).insert(ThrownEye { goal, drops });
+}
+
 /// Throw one eye of `stack` from `player`; whether it flew.
 pub fn throw(world: &mut World, player: Entity, stack: &ItemStack) -> bool {
     let Some(eyes) = world.get::<Position>(player).map(|eyes| eyes.0) else {

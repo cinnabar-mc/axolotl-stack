@@ -145,7 +145,10 @@ pub fn process_gravity_checks(world: &mut World) {
 /// The block `state` leaves `pos` as a falling block, which does `impact`
 /// where it lands.
 pub(crate) fn start_falling(world: &mut World, pos: IVec3, state: u32, impact: Option<Impact>) {
-    let actor = spawn_falling(world, pos, state, impact);
+    let falling = spawn_falling(world, pos, state, impact);
+    let Some(actor) = world.get::<RuntimeId>(falling).map(|id| id.0) else {
+        return;
+    };
     let sync = ActorSync {
         actor,
         message: SyncMessage::BecameActor,
@@ -153,13 +156,13 @@ pub(crate) fn start_falling(world: &mut World, pos: IVec3, state: u32, impact: O
     set_block_synced(world, pos, *crate::world::chunk::blocks::AIR, sync);
 }
 
-/// [`start_falling`] for a block that is gone already: the actor's id.
+/// [`start_falling`] for a block that is gone already.
 pub(crate) fn spawn_falling(
     world: &mut World,
     pos: IVec3,
     state: u32,
     impact: Option<Impact>,
-) -> i64 {
+) -> Entity {
     let runtime_id = next_actor_id(world);
     let mut falling = world.spawn((
         FallingBlock { state },
@@ -179,7 +182,7 @@ pub(crate) fn spawn_falling(
     if let Some(impact) = impact {
         falling.insert(impact);
     }
-    runtime_id
+    falling.id()
 }
 
 /// What a falling block does where it stops.

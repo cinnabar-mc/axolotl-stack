@@ -24,7 +24,7 @@ use tracing::{debug, error, trace, warn};
 use crate::command::exec::TickingAreas;
 use crate::entity::components::{ChunkRadius, Player, PlayerSession, Position};
 use crate::entity::mob::persistence::{
-    Unsaved, chunks_awaiting_mob_writes, restore_actors_of_chunk, snapshot_chunks, unload_mob,
+    Unsaved, chunks_awaiting_mob_writes, restore_some_actors, snapshot_chunks, unload_mob,
     unsaved_chunks,
 };
 use crate::registry::block::BlockNetworkIds;
@@ -900,7 +900,9 @@ const MAX_SAVES_IN_FLIGHT: usize = 64;
 /// and the chunk are removed from the world; the column is not read again
 /// until the write finished. Unloading stops for the tick after
 /// [`UNLOAD_BUDGET`], or while [`MAX_SAVES_IN_FLIGHT`] writes are pending;
-/// [`UnloadWritesPaused`] keeps the chunks that changed. If a write fails
+/// [`UnloadWritesPaused`] keeps the chunks that changed, and a chunk in which
+/// something may have changed hands waits for the next autosave
+/// ([`crate::server::autosave::wait_for_pass`]). If a write fails
 /// the column comes back with its edits and mobs (see
 /// [`ColumnLoads::take_held`]) and its unload is retried with an exponential
 /// backoff per chunk (see [`ChunkPendingUnload::after_failed_save`]); one
@@ -935,6 +937,9 @@ pub fn process_chunk_unloads(world: &mut World) {
         expired.retain(|chunk| !unsaved.contains(chunk));
         let waiting = before - expired.len();
         world.insert_resource(UnloadWritesPaused { waiting });
+    } else if !expired.is_empty() {
+        let waiting = crate::server::autosave::wait_for_pass(world, &expired);
+        expired.retain(|chunk| !waiting.contains(chunk));
     }
     for batch in expired.chunks(UNLOAD_BATCH) {
         if started.elapsed() >= UNLOAD_BUDGET
@@ -1021,11 +1026,15 @@ fn unload_expired_chunks(world: &mut World, expired: &[Entity]) {
     }
 }
 
-/// Tick time spent restoring the stored mobs of loaded chunks at most.
+/// Tick time spent restoring the stored actors of loaded chunks at most.
 const RESTORE_BUDGET: Duration = Duration::from_millis(4);
+/// Stored actors of one chunk restored in a tick at most. A farm can leave
+/// thousands of items in one.
+const MAX_RESTORED_PER_CHUNK: usize = 128;
 
-/// System: restores the mobs stored with chunks that loaded, chunk by chunk,
-/// until [`RESTORE_BUDGET`] is spent; the rest follow on the next ticks.
+/// System: restores the actors stored with chunks that loaded, chunk by chunk
+/// and at most [`MAX_RESTORED_PER_CHUNK`] of each, until [`RESTORE_BUDGET`] is
+/// spent; the rest follow on the next ticks.
 pub fn restore_loaded_chunk_actors(world: &mut World) {
     let started = Instant::now();
     let mut pending = world.query_filtered::<Entity, With<PendingActorRestore>>();
@@ -1034,7 +1043,7 @@ pub fn restore_loaded_chunk_actors(world: &mut World) {
         if started.elapsed() >= RESTORE_BUDGET {
             break;
         }
-        restore_actors_of_chunk(world, chunk);
+        restore_some_actors(world, chunk, MAX_RESTORED_PER_CHUNK);
     }
 }
 
@@ -1161,6 +1170,22 @@ pub fn world_to_local_coords(world_x: i32, world_y: i32, world_z: i32) -> (u8, i
 
 use super::events::BlockChanged;
 
+/// There while blocks change by themselves ([`by_itself`]).
+#[derive(Resource)]
+pub struct ByItself;
+
+/// Runs `change`, whose block changes are nobody's doing: random ticks, flowing
+/// liquids, fire, the weather. Chunks that only change so can be saved at any
+/// time ([`ChunkStateFlags::mark_changed_by_itself`]). There are too many of them
+/// for each to wait for the save that has the players in it: they are all around
+/// every player who travels. What drops from such a change marks its chunk
+/// (`entity::spawn_item_drop`), and so do containers.
+pub(crate) fn by_itself(world: &mut World, change: impl FnOnce(&mut World)) {
+    world.insert_resource(ByItself);
+    change(world);
+    world.remove_resource::<ByItself>();
+}
+
 /// Observer for immediate reaction to block changes.
 ///
 /// This observer fires synchronously within the same tick as the block change,
@@ -1171,12 +1196,20 @@ use super::events::BlockChanged;
 /// - TODO: Trigger redstone updates
 ///
 /// Register with: `world.add_observer(on_block_changed)`
-pub fn on_block_changed(trigger: On<BlockChanged>, mut chunks: Query<&mut ChunkStateFlags>) {
+pub fn on_block_changed(
+    trigger: On<BlockChanged>,
+    mut chunks: Query<&mut ChunkStateFlags>,
+    by_itself: Option<Res<ByItself>>,
+) {
     let event = trigger.event();
 
     // Mark chunk dirty for persistence
     if let Ok(mut state) = chunks.get_mut(event.chunk_entity) {
-        state.mark_dirty();
+        if by_itself.is_some() {
+            state.mark_changed_by_itself();
+        } else {
+            state.mark_dirty();
+        }
     }
 
     trace!(

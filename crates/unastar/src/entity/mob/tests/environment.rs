@@ -33,8 +33,9 @@ const GROUND: DVec3 = DVec3::new(0.5, SURFACE, 0.5);
 
 /// Every spawnable mob with `minecraft:breathable`, and whether its vanilla
 /// definition lets it breathe water.
-const BREATHERS: [(&str, bool); 70] = [
+const BREATHERS: [(&str, bool); 75] = [
     ("minecraft:sulfur_cube", false),
+    ("minecraft:allay", false),
     ("minecraft:fox", false),
     ("minecraft:panda", false),
     ("minecraft:sniffer", false),
@@ -48,6 +49,7 @@ const BREATHERS: [(&str, bool); 70] = [
     ("minecraft:husk", true),
     ("minecraft:magma_cube", false),
     ("minecraft:parched", true),
+    ("minecraft:parrot", false),
     ("minecraft:piglin", false),
     ("minecraft:phantom", true),
     ("minecraft:piglin_brute", false),
@@ -56,6 +58,7 @@ const BREATHERS: [(&str, bool); 70] = [
     ("minecraft:slime", false),
     ("minecraft:spider", false),
     ("minecraft:stray", true),
+    ("minecraft:warden", false),
     ("minecraft:wither_skeleton", true),
     ("minecraft:zoglin", true),
     ("minecraft:zombie", true),
@@ -68,6 +71,8 @@ const BREATHERS: [(&str, bool); 70] = [
     ("minecraft:pig", false),
     ("minecraft:polar_bear", false),
     ("minecraft:sheep", false),
+    ("minecraft:villager_v2", false),
+    ("minecraft:wandering_trader", false),
     ("minecraft:cod", true),
     ("minecraft:salmon", true),
     ("minecraft:tropicalfish", true),
@@ -108,7 +113,7 @@ const BREATHERS: [(&str, bool); 70] = [
 
 /// Every spawnable mob with `minecraft:can_climb` that collides with blocks
 /// (the vex flies through them).
-const CLIMBERS: [&str; 50] = [
+const CLIMBERS: [&str; 53] = [
     "minecraft:copper_golem",
     "minecraft:sulfur_cube",
     "minecraft:fox",
@@ -129,6 +134,7 @@ const CLIMBERS: [&str; 50] = [
     "minecraft:slime",
     "minecraft:spider",
     "minecraft:stray",
+    "minecraft:warden",
     "minecraft:wither_skeleton",
     "minecraft:zoglin",
     "minecraft:zombie",
@@ -153,6 +159,8 @@ const CLIMBERS: [&str; 50] = [
     "minecraft:blaze",
     "minecraft:snow_golem",
     "minecraft:iron_golem",
+    "minecraft:villager_v2",
+    "minecraft:wandering_trader",
     "minecraft:wither",
     "minecraft:breeze",
     "minecraft:creaking",
@@ -920,6 +928,103 @@ fn a_mob_moving_in_a_sweet_berry_bush_is_pricked() {
         world.get::<LastHurt>(cow).map(|hurt| hurt.cause),
         Some(ActorDamageCause::Contact)
     );
+}
+
+/// Cacti, burning campfires, wither roses and magma act on a mob as on a
+/// player; magma spares what is immune to fire, campfires do not.
+#[test]
+fn blocks_that_hurt_players_hurt_mobs() {
+    use ActorDamageCause as Cause;
+    let feet = IVec3::new(0, 64, 0);
+    for (name, at, identifier, cause) in [
+        (
+            "minecraft:cactus",
+            feet,
+            "minecraft:cow",
+            Some(Cause::Contact),
+        ),
+        (
+            "minecraft:campfire",
+            feet,
+            "minecraft:cow",
+            Some(Cause::Campfire),
+        ),
+        (
+            "minecraft:soul_campfire",
+            feet,
+            "minecraft:cow",
+            Some(Cause::SoulCampfire),
+        ),
+        (
+            "minecraft:campfire",
+            feet,
+            "minecraft:blaze",
+            Some(Cause::Campfire),
+        ),
+        (
+            "minecraft:magma",
+            feet - IVec3::Y,
+            "minecraft:cow",
+            Some(Cause::Magma),
+        ),
+        ("minecraft:magma", feet - IVec3::Y, "minecraft:blaze", None),
+        ("minecraft:stone", feet - IVec3::Y, "minecraft:cow", None),
+    ] {
+        let mut a = floor(315, Difficulty::Normal, GameMode::Creative);
+        a.set_block(at, name);
+        // Beside the middle, where the cactus leaves a sixteenth of its cell.
+        let beside = match name {
+            "minecraft:cactus" => DVec3::new(-0.41, 64.0, 0.5),
+            _ => GROUND,
+        };
+        let mob = still(&mut a, identifier, beside);
+        hold(&mut a, mob, beside, 45);
+        let hurt = a.world().get::<LastHurt>(mob).map(|hurt| hurt.cause);
+        assert_eq!(hurt, cause, "{identifier} and {name}");
+    }
+}
+
+#[test]
+fn a_wither_rose_withers_mobs_but_not_on_peaceful() {
+    for (difficulty, withers) in [(Difficulty::Easy, true), (Difficulty::Peaceful, false)] {
+        let mut a = floor(317, difficulty, GameMode::Creative);
+        a.set_block(IVec3::new(0, 64, 0), "minecraft:wither_rose");
+        let cow = still(&mut a, "minecraft:cow", GROUND);
+        hold(&mut a, cow, GROUND, 3);
+        let effects = a.world().get::<Effects>(cow);
+        let withered = effects.is_some_and(|effects| effects.has(EffectType::WITHER));
+        assert_eq!(withered, withers, "{difficulty:?}");
+    }
+}
+
+/// A campfire that was put out hurts nobody.
+#[test]
+fn a_campfire_that_does_not_burn_spares_mobs() {
+    let campfire = BlockRegistry::vanilla()
+        .get_by_name("minecraft:campfire")
+        .unwrap();
+    let out = campfire
+        .with_state_value(
+            campfire.default_state_id,
+            "extinguished",
+            StateValue::Byte(1),
+        )
+        .unwrap();
+    let grass = block("minecraft:grass_block");
+    let mut a = arena(
+        316,
+        Difficulty::Normal,
+        GameMode::Creative,
+        move |pos| match pos.y {
+            63 => Some(grass),
+            64 => Some(out),
+            _ => None,
+        },
+    );
+    let cow = still(&mut a, "minecraft:cow", GROUND);
+    let before = health(a.world(), cow);
+    hold(&mut a, cow, GROUND, 20);
+    assert_eq!(health(a.world(), cow), before);
 }
 
 /// The ground steps a tempted `identifier` makes toward a player holding

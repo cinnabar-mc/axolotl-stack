@@ -196,7 +196,12 @@ impl GoalContext<'_> {
         self.states.staging.clear();
         self.attack_box(goal)
             .is_some_and(|reach| reach.intersects(&target.aabb))
-            && self.sees(target)
+            && self.notices(target)
+    }
+
+    /// Whether the mob may hit `target`: it sees it, or hunts without sight.
+    fn notices(&self, target: &Candidate) -> bool {
+        self.hunts_blind() || self.sees(target)
     }
 
     /// What a hit reaches: the mob's box, wider by the goal's reach. `None`
@@ -302,9 +307,10 @@ impl GoalContext<'_> {
         }
         let in_reach = previous < 2 && attack_box.intersects(&target.aabb);
         self.move_toward_target(goal, &target, in_reach, dx * dx + dz * dz);
-        if in_reach && self.within_fov(goal, &target) && self.sees(&target) {
+        if in_reach && self.within_fov(goal, &target) && self.notices(&target) {
             self.states.melee.attack_ticks = Some(goal.cooldown_ticks);
             self.effects.attack = Some(target.entity);
+            self.postpone_boom();
         }
     }
 
@@ -323,7 +329,7 @@ impl GoalContext<'_> {
     ) {
         self.look.look_at(target.eye, goal.y_max_head_rotation);
         self.states.melee.path_timer -= 1;
-        if !goal.track_target && !self.sees(target) {
+        if !goal.track_target && !self.hunts_blind() && !self.sees(target) {
             return;
         }
         let previous = self.states.melee.last_target;

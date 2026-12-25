@@ -6,23 +6,24 @@ use std::sync::Arc;
 use bevy_ecs::prelude::*;
 use glam::DVec3;
 use zuri_nbt::err::{NBTError, ReadError};
-use zuri_nbt::{NBTTag, encoding::LittleEndian};
+use zuri_nbt::{NBTTag, encoding::LittleEndian, tag};
 
-use crate::entity::components::{Health, OnGround, Rotation, Tags, Velocity};
+use crate::entity::components::{Health, OnGround, Projectile, Rotation, Tags, Velocity};
 use crate::entity::definition::properties::{ActorProperties, NamedPropertyValue, PropertyError};
 use crate::entity::definition::{GroupChange, apply_pending_definitions, queue_group_change};
-use crate::entity::mob::components::Timer;
 use crate::entity::mob::components::spawn_entity::SpawnEntityTimers;
+use crate::entity::mob::components::{Timer, TransformationConfig, TransformationDue};
 use crate::entity::mob::life::ageing::BabyAge;
 use crate::entity::mob::state::{BreedCooldown, InLove, Persistent};
 use crate::entity::mob::{MobKind, MobSpawnError, SpawnCause, derive_entity, spawn_mob};
 use crate::entity::painting;
 use crate::server::game::unpack_carried;
 
+use super::loose::kept::Ages;
 use super::save::{KeptTags, current_tick};
 use super::{
     ActorIds, FOLLOW_RANGE_ATTRIBUTE, HEALTH_ATTRIBUTE, KNOCKBACK_RESISTANCE_ATTRIBUTE,
-    MobUniqueId, SPAWN_BONUS_MODIFIER, TIMER_FIRED, TIMER_REMAINING, TIMER_SPAN,
+    MobUniqueId, SPAWN_BONUS_MODIFIER, TIMER_FIRED, TIMER_REMAINING, TIMER_SPAN, TRANSFORMATION,
 };
 use crate::entity::mob::attributes::{FollowRange, KnockbackResistance};
 
@@ -63,12 +64,103 @@ pub enum ActorDecodeError {
     Painting(String),
     #[error("cannot spawn the actor: {0}")]
     Spawn(#[source] MobSpawnError),
+    #[error("actor {0} is not finite")]
+    NotFinite(&'static str),
+    #[error("actor {0} is out of range")]
+    OutOfRange(&'static str),
+    #[error("actor {0} is no item this server knows")]
+    UnknownItem(&'static str),
+    #[error(transparent)]
+    UnknownBlock(#[from] crate::registry::block::UnknownBlockState),
 }
 
 /// Read access to a decoded actor compound.
-struct Fields<'a>(&'a HashMap<String, NBTTag>);
+pub(super) struct Fields<'a>(pub(super) &'a HashMap<String, NBTTag>);
 
 impl Fields<'_> {
+    /// The tag `name` as `read` takes it, `None` without the tag.
+    fn optional<'f, T>(
+        &'f self,
+        name: &'static str,
+        kind: &'static str,
+        read: impl FnOnce(&'f NBTTag) -> Option<T>,
+    ) -> Result<Option<T>, ActorDecodeError> {
+        let Some(value) = self.0.get(name) else {
+            return Ok(None);
+        };
+        read(value)
+            .map(Some)
+            .ok_or(ActorDecodeError::WrongType { name, kind })
+    }
+
+    pub(super) fn byte(&self, name: &'static str) -> Result<Option<u8>, ActorDecodeError> {
+        self.optional(name, "a Byte", |value| match value {
+            NBTTag::Byte(value) => Some(value.0),
+            _ => None,
+        })
+    }
+
+    pub(super) fn short(&self, name: &'static str) -> Result<Option<i16>, ActorDecodeError> {
+        self.optional(name, "a Short", |value| match value {
+            NBTTag::Short(value) => Some(value.0),
+            _ => None,
+        })
+    }
+
+    pub(super) fn optional_long(
+        &self,
+        name: &'static str,
+    ) -> Result<Option<i64>, ActorDecodeError> {
+        self.optional(name, "a Long", |value| match value {
+            NBTTag::Long(value) => Some(value.0),
+            _ => None,
+        })
+    }
+
+    pub(super) fn required_int(&self, name: &'static str) -> Result<i32, ActorDecodeError> {
+        self.int(name)?
+            .ok_or(ActorDecodeError::MissingField { name, kind: "Int" })
+    }
+
+    pub(super) fn float(&self, name: &'static str) -> Result<Option<f32>, ActorDecodeError> {
+        let value = self.optional(name, "a Float", |value| match value {
+            NBTTag::Float(value) => Some(value.0),
+            _ => None,
+        })?;
+        match value {
+            Some(value) if !value.is_finite() => Err(ActorDecodeError::NotFinite(name)),
+            value => Ok(value),
+        }
+    }
+
+    pub(super) fn compound(
+        &self,
+        name: &'static str,
+    ) -> Result<Option<&tag::Compound>, ActorDecodeError> {
+        self.optional(name, "a compound", |value| match value {
+            NBTTag::Compound(value) => Some(value),
+            _ => None,
+        })
+    }
+
+    /// The `/tag` tags, in the order they were added.
+    pub(super) fn tags(&self) -> Result<Vec<String>, ActorDecodeError> {
+        let tags = self.optional("Tags", "a list", |value| match value {
+            NBTTag::List(tags) => Some(&tags.0),
+            _ => None,
+        })?;
+        tags.into_iter()
+            .flatten()
+            .map(|tag| match tag {
+                NBTTag::String(tag) => Ok(tag.0.clone()),
+                _ => Err(ActorDecodeError::WrongType {
+                    name: "Tags",
+                    kind: "a list of Strings",
+                }),
+            })
+            .collect()
+    }
+
     fn string(&self, name: &'static str) -> Result<&str, ActorDecodeError> {
         match self.0.get(name) {
             Some(NBTTag::String(value)) => Ok(&value.0),
@@ -94,7 +186,7 @@ impl Fields<'_> {
         }
     }
 
-    fn int(&self, name: &'static str) -> Result<Option<i32>, ActorDecodeError> {
+    pub(super) fn int(&self, name: &'static str) -> Result<Option<i32>, ActorDecodeError> {
         match self.0.get(name) {
             None => Ok(None),
             Some(NBTTag::Int(value)) => Ok(Some(value.0)),
@@ -105,21 +197,10 @@ impl Fields<'_> {
         }
     }
 
-    fn flag(&self, name: &'static str) -> Result<bool, ActorDecodeError> {
+    pub(super) fn flag(&self, name: &'static str) -> Result<bool, ActorDecodeError> {
         match self.0.get(name) {
             None => Ok(false),
             Some(NBTTag::Byte(value)) => Ok(value.0 != 0),
-            Some(_) => Err(ActorDecodeError::WrongType {
-                name,
-                kind: "a Byte",
-            }),
-        }
-    }
-
-    fn byte(&self, name: &'static str) -> Result<Option<u8>, ActorDecodeError> {
-        match self.0.get(name) {
-            None => Ok(None),
-            Some(NBTTag::Byte(value)) => Ok(Some(value.0)),
             Some(_) => Err(ActorDecodeError::WrongType {
                 name,
                 kind: "a Byte",
@@ -147,6 +228,9 @@ impl Fields<'_> {
                 return Err(invalid());
             };
             *slot = value.0;
+        }
+        if !out.iter().all(|value: &f32| value.is_finite()) {
+            return Err(ActorDecodeError::NotFinite(name));
         }
         Ok(Some(out))
     }
@@ -209,6 +293,17 @@ pub fn restore_mob(world: &mut World, nbt: &[u8]) -> Result<Entity, RestoreError
         return painting::restore(world, position, direction, motif, unique_id)
             .ok_or_else(|| ActorDecodeError::Painting(motif.to_owned()).into());
     }
+    let placed = super::loose::Placed {
+        position,
+        velocity: DVec3::from_array(motion.map(f64::from)),
+        rotation: Rotation::new(yaw, pitch),
+    };
+    if let Some(actor) = super::loose::restore(world, identifier, &placed, &fields)? {
+        world.entity_mut(actor).insert(MobUniqueId(unique_id));
+        // Now, a few a tick: they may all have to be saved in one.
+        super::loose::encode(world, actor, unique_id, Ages::Fresh);
+        return Ok(actor);
+    }
     let mob = spawn_mob(world, identifier, position, yaw, SpawnCause::Loaded)
         .map_err(ActorDecodeError::Spawn)?;
     match restore_state(world, mob, &fields, pitch, motion) {
@@ -227,6 +322,7 @@ pub fn restore_mob(world: &mut World, nbt: &[u8]) -> Result<Entity, RestoreError
                 world.entity_mut(mob).insert(kept);
             }
             crate::entity::mob::ai::transport::restored(world, mob);
+            crate::entity::mob::raid::returned(world, mob, unique_id);
             // Viewers first see the restored state, not the spawn defaults.
             crate::entity::mob::net::network::record_spawn_state(world, mob, None);
             Ok(mob)
@@ -355,26 +451,7 @@ fn restore_state(
         }
     };
     let persistent = fields.flag("Persistent")?;
-    let tags = match fields.0.get("Tags") {
-        None => Vec::new(),
-        Some(NBTTag::List(tags)) => tags
-            .0
-            .iter()
-            .map(|tag| match tag {
-                NBTTag::String(tag) => Ok(tag.0.clone()),
-                _ => Err(ActorDecodeError::WrongType {
-                    name: "Tags",
-                    kind: "a list of Strings",
-                }),
-            })
-            .collect::<Result<_, _>>()?,
-        Some(_) => {
-            return Err(ActorDecodeError::WrongType {
-                name: "Tags",
-                kind: "a list",
-            });
-        }
-    };
+    let tags = fields.tags()?;
     let custom_name = match fields.0.get("CustomName") {
         None => None,
         Some(_) => Some(fields.string("CustomName")?),
@@ -394,6 +471,7 @@ fn restore_state(
         .zip(fields.int(TIMER_SPAN)?)
         .filter(|(remaining, _)| *remaining >= 0);
     let timer_fired = fields.flag(TIMER_FIRED)?;
+    let transformation = fields.int(TRANSFORMATION)?;
     let color = match fields.0.get("Color") {
         None => None,
         Some(NBTTag::Byte(value)) => Some((i32::from(value.0) & 0xf) as u8),
@@ -508,6 +586,12 @@ fn restore_state(
         timer.span_ticks = span_ticks;
         timer.fired = timer_fired;
     }
+    if let Some(remaining) = transformation
+        && world.get::<TransformationConfig>(mob).is_some()
+    {
+        let due = now + u64::try_from(remaining).unwrap_or(0);
+        world.entity_mut(mob).insert(TransformationDue(due));
+    }
     if let Some(mut timers) = world.get_mut::<SpawnEntityTimers>(mob) {
         let legacy = match fields.0.get("SpawnTimer") {
             Some(NBTTag::Int(value)) => Some(value.0),
@@ -518,9 +602,17 @@ fn restore_state(
     crate::entity::mob::gear::persist::restore(world, mob, fields.0)?;
     crate::entity::mob::life::wild_records::restore(world, mob, fields.0)?;
     crate::entity::mob::armor_stand::restore(world, mob, fields.0)?;
+    crate::entity::mob::life::allay::restore(world, mob, fields.0)?;
+    crate::entity::mob::life::suspicion::restore(world, mob, fields.0)?;
+    crate::entity::mob::trade::record::restore(world, mob, fields.0)?;
+    crate::entity::mob::village::record::restore(world, mob, fields.0)?;
     crate::entity::mob::life::shore_records::restore(world, mob, fields.0)?;
     crate::entity::riding::persist::restore(world, mob, fields.0)?;
-    crate::entity::mob::life::pets::restore(world, mob, fields.0)?;
+    // A projectile's owner is who threw it.
+    let projectile = world.get::<Projectile>(mob).is_some();
+    if !projectile {
+        crate::entity::mob::life::pets::restore(world, mob, fields.0)?;
+    }
     if let Some(home) = fields.floats::<3>(crate::entity::mob::life::home::HOME)? {
         crate::entity::mob::life::home::restore(world, mob, home);
     }
@@ -529,5 +621,8 @@ fn restore_state(
     crate::entity::mob::mounts::temper::restore(world, mob, fields.0);
     crate::entity::mob::npc::restore(world, mob, fields.0)?;
     derive_entity(world, mob);
+    if projectile {
+        super::loose::projectile::restore(world, mob, fields)?;
+    }
     Ok(())
 }

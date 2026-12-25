@@ -37,7 +37,9 @@ use crate::entity::mob::state::{Dead, LastHurt, LastPlayerHit, StruckBy};
 use crate::entity::mob::{MobKind, constants};
 use crate::entity::xp_orb::spawn_experience;
 use crate::entity::{EntityRandom, spawn_item_drop};
+use crate::server::game::sculk::catalyst;
 use crate::server::game::types::{ItemRegistryResource, RecipeRegistryResource};
+use crate::server::game::vibration::{GameEvent, by_actor};
 use crate::server::game::{LootContext, LootLevel, loot_stacks};
 
 /// The death animation of a [`Dead`] mob: the server tick its body is
@@ -50,6 +52,8 @@ pub struct Dying {
     /// experience comes at the end of the animation, when the player's hit
     /// may be too long ago to count.
     pub killed_by_player: bool,
+    /// A sculk catalyst took the experience: none is left to drop.
+    pub absorbed: bool,
 }
 
 /// Whether a player hit `mob` recently enough to count as a player kill
@@ -77,13 +81,16 @@ pub fn begin_death(world: &mut World, mob: Entity) {
     }
     let now = world.resource::<TickCounter>().current;
     let killed_by_player = last_hit_by_player(world, mob);
+    let absorbed = feed_catalyst(world, mob);
     world.entity_mut(mob).insert((
         Dead,
         Dying {
             remove_at_tick: now + u64::from(constants::DEATH_TICKS),
             killed_by_player,
+            absorbed,
         },
     ));
+    by_actor(world, mob, GameEvent::EntityDie);
     send_actor_event(world, mob, EnumsActorEvent::Death, 0);
     // What an event of this tick changed counts: a pig or sheep sheared right
     // before the blow already gave its saddle or wool.
@@ -95,6 +102,7 @@ pub fn begin_death(world: &mut World, mob: Entity) {
     }
     crate::entity::mob::gear::inventory::drop_inventory(world, mob, true);
     crate::entity::mob::mounts::storage::drop_chest(world, mob);
+    crate::entity::mob::gear::body::drop_on_death(world, mob);
     crate::entity::mob::life::celebrate::hunted(world, mob);
 }
 
@@ -105,6 +113,24 @@ fn mob_loot(world: &World) -> bool {
     world
         .get_resource::<crate::world::rules::GameRules>()
         .is_none_or(|rules| rules.do_mob_loot)
+}
+
+/// Give the sculk catalyst near `mob`, if there is one, the experience a
+/// player's kill would drop; whether it took it. Whoever killed the mob does
+/// not matter (the Minecraft Wiki's rule for both editions).
+fn feed_catalyst(world: &mut World, mob: Entity) -> bool {
+    let Some(at) = world.get::<Position>(mob).map(|position| position.0) else {
+        return false;
+    };
+    let Some(block) = catalyst::near(world, at) else {
+        return false;
+    };
+    let reward = world
+        .get::<ExperienceRewardConfig>(mob)
+        .and_then(|config| config.on_death.clone());
+    let experience = reward.map_or(0, |expr| reward_for(world, mob, &expr, true));
+    catalyst::feed(world, block, at, experience);
+    true
 }
 
 /// The type of the actor that killed `mob` (its last attacker: a player, or
@@ -217,6 +243,13 @@ fn drop_loot(world: &mut World, mob: Entity) {
 /// the cow's `Math.Random(1,3)` must reach the 1–3 experience the Minecraft
 /// Wiki lists for cows); negative results give none.
 pub fn experience_reward(world: &mut World, mob: Entity, expr: &Expr) -> u32 {
+    // A pet's bite counts for the experience as its owner's hit does.
+    let by_player = last_hit_by_player(world, mob) || last_hit_by_pet(world, mob);
+    reward_for(world, mob, expr, by_player)
+}
+
+/// [`experience_reward`] of a mob that a player killed, or did not.
+fn reward_for(world: &mut World, mob: Entity, expr: &Expr, by_player: bool) -> u32 {
     let seed = world
         .get_resource_or_init::<EntityRandom>()
         .0
@@ -224,8 +257,7 @@ pub fn experience_reward(world: &mut World, mob: Entity, expr: &Expr) -> u32 {
     let mut ctx = RewardMolang {
         world,
         mob,
-        // A pet's bite counts for the experience as its owner's hit does.
-        last_hit_by_player: last_hit_by_player(world, mob) || last_hit_by_pet(world, mob),
+        last_hit_by_player: by_player,
         rng: StdRng::seed_from_u64(seed),
     };
     match evaluate_num(expr, &mut ctx) {
@@ -258,6 +290,11 @@ impl MolangContext for RewardMolang<'_> {
                     .get::<ActorFlags>(self.mob)
                     .is_some_and(|flags| flags.get(actor_flags::BABY).unwrap_or(false)),
             ),
+            BuiltinQuery::IsUsingItem => molang_bool(
+                self.world
+                    .get::<ActorFlags>(self.mob)
+                    .is_some_and(|flags| flags.get(actor_flags::USINGITEM).unwrap_or(false)),
+            ),
             BuiltinQuery::IsOnGround => {
                 molang_bool(self.world.get::<OnGround>(self.mob).is_some_and(|g| g.0))
             }
@@ -282,6 +319,9 @@ impl MolangContext for RewardMolang<'_> {
                 };
                 molang_bool(facts.under_water(self.mob).unwrap_or(false))
             }
+            BuiltinQuery::AngerLevel => MolangValue::Num(
+                crate::entity::mob::life::suspicion::level(self.world, self.mob) as f32,
+            ),
             BuiltinQuery::EquipmentCount => MolangValue::Num(
                 crate::entity::mob::gear::equipment_count(self.world, self.mob) as f32,
             ),
@@ -334,19 +374,20 @@ pub fn die_at_zero_health(
 pub fn tick_dying(
     world: &mut World,
     dying: &mut QueryState<(Entity, &Dying)>,
-    mut finished: Local<Vec<Entity>>,
+    mut finished: Local<Vec<(Entity, bool)>>,
 ) {
     let now = world.resource::<TickCounter>().current;
     finished.extend(
         dying
             .iter(world)
             .filter(|(_, death)| now >= death.remove_at_tick)
-            .map(|(entity, _)| entity),
+            .map(|(entity, death)| (entity, death.absorbed)),
     );
-    for mob in finished.drain(..) {
+    for (mob, absorbed) in finished.drain(..) {
         let reward = world
             .get::<ExperienceRewardConfig>(mob)
-            .and_then(|config| config.on_death.clone());
+            .and_then(|config| config.on_death.clone())
+            .filter(|_| !absorbed);
         let position = world.get::<Position>(mob).map(|p| p.0);
         if let (Some(expr), Some(position)) = (reward, position)
             && mob_loot(world)

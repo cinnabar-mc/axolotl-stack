@@ -25,6 +25,8 @@ mod loot;
 mod map_colors;
 #[path = "build/spawn_rules.rs"]
 mod spawn_rules;
+#[path = "build/trades.rs"]
+mod trades;
 
 use std::path::PathBuf;
 
@@ -61,4 +63,5 @@ fn main() {
         &out,
     );
     spawn_rules::write(&pack, &out);
+    trades::write(&pack, &out);
 }

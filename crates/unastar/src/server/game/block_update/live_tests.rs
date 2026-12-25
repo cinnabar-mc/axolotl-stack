@@ -17,11 +17,11 @@ use crate::entity::components::{
     Position,
 };
 use crate::entity::systems::BlockSource;
-use crate::server::game::block_use::ScheduledBlocks;
 use crate::server::game::blocks::{
     commit_block_event, destroy_block, layer_at, set_block, set_block_by_command, write_block,
 };
 use crate::server::game::capture_replay::{FEET, Replay};
+use crate::server::game::scheduled::ScheduledBlocks;
 use crate::world::chunk::blocks::{AIR, STONE, WATER};
 use crate::world::ecs::ChunkData;
 use crate::world::rules::{Difficulty, GameRules};

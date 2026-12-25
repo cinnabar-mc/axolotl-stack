@@ -4,7 +4,8 @@
 //!   try and works with the authored probability. Viewers see `ActorEvent`
 //!   TamingSucceeded (hearts) or TamingFailed (smoke); a tamed mob belongs to
 //!   the player ([`pets::tame`]), a trusting one to nobody.
-//! - A `minecraft:healable` item heals a hurt mob by its `heal_amount`.
+//! - A `minecraft:healable` item heals a hurt mob by its `heal_amount` and
+//!   gives it the item's effects (a cookie kills a parrot).
 //! - An interaction by the owner that did nothing else makes a
 //!   `minecraft:sittable` pet sit down or stand up.
 //!
@@ -18,7 +19,8 @@ use rand::Rng;
 use super::fire_self_event;
 use super::interact::{broadcast_actor_event, feed_event, left_over, use_held_item};
 use crate::entity::EntityRandom;
-use crate::entity::components::Health;
+use crate::entity::components::{ActiveEffect, Health};
+use crate::entity::effects::give_from_item;
 use crate::entity::mob::components::tame::Persuasion;
 use crate::entity::mob::components::{
     HealableConfig, SittableConfig, TameableConfig, TrustingConfig,
@@ -127,6 +129,12 @@ fn heal(world: &mut World, player: Entity, mob: Entity, held: &ItemStack) -> boo
     }
     if let Some(mut health) = world.get_mut::<Health>(mob) {
         health.heal(food.amount);
+    }
+    for given in food.effects.iter() {
+        if world.resource_mut::<EntityRandom>().0.r#gen::<f32>() < given.chance {
+            let active = ActiveEffect::new(given.level, given.ticks);
+            give_from_item(world, mob, given.effect, active);
+        }
     }
     feed_event(world, mob, held);
     let result = food.result.and_then(|result| left_over(world, &result));

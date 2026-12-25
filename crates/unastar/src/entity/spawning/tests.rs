@@ -914,9 +914,9 @@ fn plains_get_bees() {
     assert!(surface, "at {feet}");
 }
 
-/// The spawn rules of the wolf and the ocelot: fresh forests get wolves in
-/// the woods coat, fresh jungles ocelots, both on the grass, and fresh
-/// plains neither. A herd is a rare draw, so worlds are made until one has
+/// The spawn rules of the wolf, the ocelot and the parrot: fresh forests get
+/// wolves in the woods coat, fresh jungles ocelots and parrots, all on the
+/// grass, and fresh plains none of them. A herd is a rare draw, so worlds are made until one has
 /// its mob.
 #[test]
 fn forests_get_wolves_and_jungles_ocelots() {
@@ -937,6 +937,7 @@ fn forests_get_wolves_and_jungles_ocelots() {
     for (biome, animal) in [
         ("minecraft:forest", "minecraft:wolf"),
         ("minecraft:jungle", "minecraft:ocelot"),
+        ("minecraft:jungle", "minecraft:parrot"),
     ] {
         let (server, herd) = (0..40)
             .find_map(|seed| {
@@ -961,9 +962,12 @@ fn forests_get_wolves_and_jungles_ocelots() {
     for seed in 0..5 {
         let (_, found) = animals("minecraft:plains", seed);
         assert!(
-            found
-                .iter()
-                .all(|(_, id, _, _)| id != "minecraft:wolf" && id != "minecraft:ocelot"),
+            found.iter().all(|(_, id, _, _)| ![
+                "minecraft:wolf",
+                "minecraft:ocelot",
+                "minecraft:parrot"
+            ]
+            .contains(&id.as_str())),
             "{found:?}"
         );
     }

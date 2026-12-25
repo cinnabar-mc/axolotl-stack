@@ -33,6 +33,7 @@ pub mod copper_golem;
 pub mod crossbow;
 pub mod damage_sensor;
 pub mod dash;
+pub mod deliver;
 pub mod despawn;
 pub mod dig;
 pub mod dolphin;
@@ -43,6 +44,7 @@ pub mod equipment;
 pub mod equipment_events;
 pub mod explode;
 pub mod flight;
+pub mod follow_mob;
 pub mod fox;
 pub mod frog;
 pub mod genetics;
@@ -69,10 +71,12 @@ pub mod movement;
 pub mod nautilus;
 pub mod ocelot;
 pub mod panda;
+pub mod patrol;
 pub mod piglin;
 pub mod potion;
 pub mod prioritized;
 pub mod raid_garden;
+pub mod raider;
 pub mod ram;
 pub mod ranged;
 pub mod riding;
@@ -84,6 +88,7 @@ pub mod silverfish;
 pub mod sit;
 pub mod skip;
 pub mod slime;
+pub mod soar;
 pub mod spawn_entity;
 pub mod spell;
 pub mod stats;
@@ -93,10 +98,15 @@ pub mod tame;
 pub mod target_triggers;
 pub mod teleport;
 pub mod timer_flags;
+pub mod trader;
 pub mod transformation;
 pub mod variant;
 pub mod vehicle;
 pub mod vex;
+pub mod vibration;
+pub mod village;
+pub mod village_life;
+pub mod warden;
 pub mod wither;
 
 use std::sync::Arc;
@@ -135,6 +145,7 @@ pub use equipment::{
 pub use flight::{
     AirNavigation, FloatNavigation, FloatWanderGoal, FlyingSpeed, RandomFlyGoal, RandomHoverGoal,
 };
+pub use follow_mob::FollowMobGoal;
 pub use frog::{CroakGoal, EatMobGoal};
 pub use genetics::GeneticsConfig;
 pub use glide::{CircleAnchorGoal, GlideMovement, SwoopGoal};
@@ -165,7 +176,7 @@ pub use loot::{ExperienceRewardConfig, LootConfig};
 pub use mount::{RideTamedGoal, RunAroundGoal, TamemountConfig, WasdControlled};
 pub use move_to_block::{GrowsCrop, MoveToBlockGoal};
 pub use movement::{AutoStepConfig, BasicMovementConfig, JumpConfig, WalkNavigationConfig};
-pub use nautilus::{AquaticChargeGoal, FreeCameraControlled, UnderwaterMountBreathing};
+pub use nautilus::{AquaticChargeGoal, UnderwaterMountBreathing};
 pub use ocelot::{Gait, OcelotAttackGoal};
 pub use piglin::{
     AdmireItemConfig, AdmireItemGoal, BarterConfig, BarterGoal, BlockSensorConfig,
@@ -191,6 +202,7 @@ pub use slime::{
     AreaAttackConfig, HopAttackGoal, HopFloatGoal, HopKeepJumpingGoal, HopMovementConfig,
     HopRandomDirectionGoal,
 };
+pub use soar::FreeCameraControlled;
 pub use spawn_entity::{SpawnEntityConfig, SpawnEntityTimers, SpawnRule, SpawnTimer, Spawned};
 pub use spell::{SendEventGoal, SummonEntityGoal};
 pub use storage::{EquippableConfig, InventoryConfig, ItemHopper};
@@ -221,10 +233,8 @@ pub const ACCEPTED_WITHOUT_BEHAVIOUR: &[(ActorComponent, &str)] = &[
     ),
     (
         ActorComponent::Transformation,
-        "a transformation with added component groups, a delay nearby blocks \
-         shorten (zombie villager curing), a starting sound, dropped equipment \
-         or a kept owner has no behaviour: what BDS keeps across those is \
-         not measured",
+        "a transformation with added component groups or a kept owner has no \
+         behaviour: what BDS keeps across those is not measured",
     ),
     (
         ActorComponent::BehaviorFindUnderwaterTreasure,
@@ -248,26 +258,8 @@ pub const ACCEPTED_WITHOUT_BEHAVIOUR: &[(ActorComponent, &str)] = &[
          actors with it that spawn, are never saved",
     ),
     (
-        ActorComponent::GameEventMovementTracking,
-        "emits flap/move/swim game events, which only vibration listeners \
-         (sculk sensors, wardens, allays) consume; vibrations are not implemented",
-    ),
-    (
-        ActorComponent::BehaviorDefendVillageTarget,
-        "villages are not implemented: no iron golem is created by one, and \
-         no village has attackers to defend it from",
-    ),
-    (
         ActorComponent::BehaviorMoveThroughVillage,
-        "villages are not implemented: there is none to walk through",
-    ),
-    (
-        ActorComponent::BehaviorMoveTowardsDwellingRestriction,
-        "villages are not implemented: no mob has a dwelling to return to",
-    ),
-    (
-        ActorComponent::Dweller,
-        "makes the mob part of a village, and villages are not implemented",
+        "a golem does not patrol its village at night",
     ),
     (
         ActorComponent::PreferredPath,
@@ -293,34 +285,51 @@ pub const ACCEPTED_WITHOUT_BEHAVIOUR: &[(ActorComponent, &str)] = &[
         "a tamed cat does not look for chests, beds and furnaces to sit on",
     ),
     (
-        ActorComponent::BehaviorCelebrate,
-        "raiders celebrate a lost raid, and raids are not implemented; \
-         `start_celebrating` alone changes nothing",
-    ),
-    (
-        ActorComponent::BehaviorFollowTargetCaptain,
-        "patrols are not implemented: a follower has no captain",
-    ),
-    (
-        ActorComponent::BehaviorHoldGround,
-        "patrols are not implemented: a patrolling pillager does not wait \
-         for its target to come near",
-    ),
-    (
-        ActorComponent::BehaviorMoveToRandomBlock,
-        "patrols are not implemented: a captain leads nobody anywhere",
-    ),
-    (
-        ActorComponent::BehaviorMoveToVillage,
-        "villages are not implemented; only raiders use the goal",
-    ),
-    (
         ActorComponent::BehaviorStrollTowardsVillage,
-        "villages are not implemented: a fox has none to stroll to at night",
+        "a fox does not stroll to a village at night",
     ),
     (
         ActorComponent::CanJoinRaid,
-        "raids are not implemented; there is none to join",
+        "only the mobs a wave brings are in a raid; others near it do not join",
+    ),
+    (
+        ActorComponent::BehaviorHide,
+        "villagers do not hide in a house when a bell rings or a raid comes",
+    ),
+    (
+        ActorComponent::Hide,
+        "marks a mob that hides (behavior.hide)",
+    ),
+    (
+        ActorComponent::BehaviorCelebrateSurvive,
+        "villagers do not celebrate a raid they survived",
+    ),
+    (
+        ActorComponent::BehaviorMoveOutdoors,
+        "only a villager celebrating a survived raid gets the goal",
+    ),
+    (
+        ActorComponent::BehaviorMoveIndoors,
+        "a villager does not look for a roof in the evening; it goes to its bed \
+         at night",
+    ),
+    (
+        ActorComponent::BehaviorExploreOutskirts,
+        "a villager without work strolls instead of walking to the edge of its \
+         village",
+    ),
+    (
+        ActorComponent::ManagedWanderingTrader,
+        "marks the wandering trader the world sent (minecraft:scheduled); what \
+         BDS does with the mark is not known",
+    ),
+    (
+        ActorComponent::BehaviorInspectBookshelf,
+        "librarians do not walk to bookshelves",
+    ),
+    (
+        ActorComponent::BehaviorPlay,
+        "village children do not play tag",
     ),
 ];
 
@@ -335,6 +344,9 @@ pub fn register_component_kinds(
     flight::register_component_kinds(builder)?;
     glide::register_component_kinds(builder)?;
     move_to_block::register_component_kinds(builder)?;
+    deliver::register_component_kinds(builder)?;
+    follow_mob::register_component_kinds(builder)?;
+    soar::register_component_kinds(builder, items)?;
     movement::register_component_kinds(builder)?;
     body::register_component_kinds(builder)?;
     blocks::register_component_kinds(builder)?;
@@ -349,30 +361,35 @@ pub fn register_component_kinds(
     leash::register_component_kinds(builder)?;
     inert::<bodies::Balloonable>(builder)?;
     transformation::register_component_kinds(builder)?;
-    inert::<bodies::GameEventMovementTracking>(builder)?;
     inert::<bodies::BehaviorFindUnderwaterTreasure>(builder)?;
     inert::<bodies::BehaviorUseKineticWeapon>(builder)?;
     inert::<bodies::DimensionBound>(builder)?;
     inert::<bodies::Transient>(builder)?;
-    inert::<bodies::BehaviorDefendVillageTarget>(builder)?;
     inert::<bodies::BehaviorMoveThroughVillage>(builder)?;
-    inert::<bodies::BehaviorMoveTowardsDwellingRestriction>(builder)?;
-    inert::<bodies::Dweller>(builder)?;
     inert::<bodies::PreferredPath>(builder)?;
     golem::register_component_kinds(builder)?;
     inert::<bodies::BehaviorPetSleepWithOwner>(builder)?;
     inert::<bodies::OnWakeWithOwner>(builder)?;
     inert::<bodies::BehaviorDropItemFor>(builder)?;
     inert::<bodies::BehaviorOcelotSitOnBlock>(builder)?;
-    inert::<bodies::BehaviorCelebrate>(builder)?;
-    inert::<bodies::BehaviorFollowTargetCaptain>(builder)?;
-    inert::<bodies::BehaviorHoldGround>(builder)?;
-    inert::<bodies::BehaviorMoveToRandomBlock>(builder)?;
-    inert::<bodies::BehaviorMoveToVillage>(builder)?;
     inert::<bodies::CanJoinRaid>(builder)?;
+    inert::<bodies::BehaviorHide>(builder)?;
+    inert::<bodies::Hide>(builder)?;
+    inert::<bodies::BehaviorCelebrateSurvive>(builder)?;
+    inert::<bodies::BehaviorMoveOutdoors>(builder)?;
+    inert::<bodies::BehaviorMoveIndoors>(builder)?;
+    inert::<bodies::BehaviorExploreOutskirts>(builder)?;
+    inert::<bodies::ManagedWanderingTrader>(builder)?;
+    trader::register_component_kinds(builder)?;
+    inert::<bodies::BehaviorInspectBookshelf>(builder)?;
+    inert::<bodies::BehaviorPlay>(builder)?;
+    village::register_component_kinds(builder)?;
+    village_life::register_component_kinds(builder)?;
     inert::<bodies::BehaviorStrollTowardsVillage>(builder)?;
     fox::register_component_kinds(builder)?;
     panda::register_component_kinds(builder)?;
+    patrol::register_component_kinds(builder)?;
+    raider::register_component_kinds(builder)?;
     dig::register_component_kinds(builder)?;
     scheduler::register_component_kinds(builder)?;
     ranged::register_component_kinds(builder)?;
@@ -401,6 +418,8 @@ pub fn register_component_kinds(
     carry::register_component_kinds(builder)?;
     vehicle::register_component_kinds(builder)?;
     vex::register_component_kinds(builder)?;
+    vibration::register_component_kinds(builder)?;
+    warden::register_component_kinds(builder)?;
     skip::register_component_kinds(builder)?;
     wither::register_component_kinds(builder)?;
     breeze::register_component_kinds(builder)?;

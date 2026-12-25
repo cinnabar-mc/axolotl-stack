@@ -622,8 +622,8 @@ fn hits_that_may_not_reflect_leave_the_projectile_alone() {
 
 /// A fireball that hits nothing is removed once it leaves the loaded chunks
 /// or the sky; one still over them flies on. An arrow, which gravity brings
-/// down, waits for its chunk however long that takes
-/// (`mob::persistence::snapshot_chunks`).
+/// down, waits for its chunk however long that takes; with a loaded chunk
+/// beside it, it is saved with that one (`mob::persistence::home_chunk`).
 #[test]
 fn a_fireball_that_misses_does_not_fly_for_ever() {
     let over = DVec3::new(0.5, 90.0, 0.5);
