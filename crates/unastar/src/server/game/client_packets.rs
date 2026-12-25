@@ -21,10 +21,13 @@
 //!   run); `Interact` mouse-over, leave-vehicle while not riding and NPC-open
 //!   on a player get none either.
 //!
+//! - A `LevelSoundEvent` of a client's own ends its connection, without a warning
+//!   (`open-rows-sound`, three of three; [`throw_out`]).
+//! - A bite (`ActorEvent` 57) of a player with nothing in its hand reaches the others and
+//!   the player itself, with the data 0; hearts and a death do not (`open-rows`).
+//!
 //! Every relay takes from its sender's budget ([`limits`]) by its size, and
-//! has a longest size. A client's `LevelSoundEvent` is not relayed: no capture shows BDS
-//! doing it, the server plays the sounds of what it applies itself, and the
-//! packet names any sound at any place. What a client asks of the world's
+//! has a longest size. What a client asks of the world's
 //! settings and permissions is in [`settings`] and [`permissions`].
 
 pub mod limits;
@@ -37,7 +40,8 @@ use std::time::Instant;
 use bevy_ecs::prelude::{Entity, QueryState, World};
 use glam::IVec3;
 use jolyne::valentine::types::{
-    EnumsActorEvent, EnumsPacketViolationSeverity, EnumsPacketViolationType,
+    DisconnectPacketMessages, EnumsActorEvent, EnumsConnectionDisconnectFailReason,
+    EnumsPacketViolationSeverity, EnumsPacketViolationType,
 };
 use jolyne::valentine::{
     ActorEventPacket, ClientCacheBlobStatusPacket, ClientCacheMissResponsePacket,
@@ -50,8 +54,9 @@ use super::block_actors::data_packet;
 use super::item_use::{self, ItemUsing, UseKind};
 use super::liquids::live::{Change, Repeats, batch_packets};
 use super::types::block_network_ids;
+use crate::command::exec::kick_player;
 use crate::entity::components::{PlayerSession, RuntimeEntityId};
-use crate::entity::player_life::player_viewers;
+use crate::entity::player_life::send_to_player_and_viewers;
 use crate::server::broadcast::players_seeing;
 use crate::world::ecs::blob_cache::Late;
 use crate::world::ecs::{BlobCache, BlockBroadcastEvent, ChunkData, ChunkManager, ChunkNetCache};
@@ -141,43 +146,57 @@ pub fn relay_emote_list(world: &mut World, player: Entity, list: &EmoteListPacke
 /// player using up the item in its hand, and it names that item (its network
 /// id above 16 bits of data value).
 ///
-/// Every other `ActorEvent` a client sends is ignored. BDS itself sends an
-/// eating player no such event (`item_use/testdata/bds-use-items.jsonl`);
-/// that it passes a client's on is not measured, and the form of the data is
-/// that of public server software.
+/// With nothing in its hand the data is 0. The player gets its own event back, as from
+/// BDS 1.26.51 (`open-rows`). Every other `ActorEvent` a client sends is ignored there
+/// and here. What BDS makes of a bite with an item in the hand is not measured: the
+/// form of the data is that of public server software.
 pub fn relay_eating(world: &mut World, player: Entity, event: &ActorEventPacket) {
     if event.event_id != EnumsActorEvent::Feed
         || own_runtime_id(world, player, event.target_runtime_id.actor_runtime_id).is_none()
     {
         return;
     }
-    let Some((slot, stack)) = item_use::held(world, player) else {
-        return;
+    let data = match item_use::held(world, player) {
+        None => 0,
+        Some((slot, stack)) => {
+            let Some(item) = stack.item() else {
+                return;
+            };
+            let eating = world
+                .get::<ItemUsing>(player)
+                .is_some_and(|using| using.slot == slot && using.item == item.id)
+                && matches!(
+                    item_use::use_kind(&stack, world.resource::<super::books::BookItems>()),
+                    Some(UseKind::Consume(_))
+                );
+            if !eating {
+                return;
+            }
+            (item.network_id() << 16) | i32::from(stack.damage as u16)
+        }
     };
-    let Some(item) = stack.item() else {
-        return;
-    };
-    let eating = world
-        .get::<ItemUsing>(player)
-        .is_some_and(|using| using.slot == slot && using.item == item.id)
-        && matches!(
-            item_use::use_kind(&stack, world.resource::<super::books::BookItems>()),
-            Some(UseKind::Consume(_))
-        );
-    if !eating || !limits::take(world, player, event.encoded_size()) {
+    if !limits::take(world, player, event.encoded_size()) {
         return;
     }
     let relayed = McpePacket::from(ActorEventPacket {
         target_runtime_id: event.target_runtime_id.clone(),
         event_id: EnumsActorEvent::Feed,
-        data: (item.network_id() << 16) | i32::from(stack.damage as u16),
+        data,
         fire_at_position: None,
     });
-    for viewer in player_viewers(world, player) {
-        if let Some(session) = world.get::<PlayerSession>(*viewer) {
-            let _ = session.send(relayed.clone());
-        }
-    }
+    send_to_player_and_viewers(world, player, &relayed);
+}
+
+/// Ends the session of `player`, which sent what no client may, without a word: BDS
+/// 1.26.51's `Disconnect` for it has the reason and no message.
+pub fn throw_out(world: &mut World, player: Entity) {
+    tracing::debug!(?player, "A client sent what ends its session");
+    kick_player(
+        world,
+        player,
+        EnumsConnectionDisconnectFailReason::Kickedforexploit,
+        DisconnectPacketMessages::default(),
+    );
 }
 
 /// A client says whether it keeps a blob cache: from then on it is sent

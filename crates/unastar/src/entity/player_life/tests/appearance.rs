@@ -1059,15 +1059,29 @@ fn bites(packets: &[McpePacketData]) -> Vec<(u64, i32)> {
         .collect()
 }
 
-/// Bites reach the viewers only while the server has the player eating, and
-/// name the item it eats; a client that repeats them runs out of relays.
+/// Bites reach the viewers and the player itself, as from BDS: with nothing in the hand
+/// without an item, else only while the server has the player eating, and naming what it
+/// eats. A client that repeats them runs out of relays.
 #[test]
 fn bites_are_relayed_only_while_eating_and_bounded() {
     let mut h = harness(Difficulty::Normal);
+    let mut watcher = h.viewer();
+    h.drain();
+    h.route(bite(SESSION, 123));
+    for event_id in [EnumsActorEvent::Death, EnumsActorEvent::LoveHearts] {
+        h.route(ActorEventPacket {
+            event_id,
+            ..bite(SESSION, 0)
+        });
+    }
+    for packets in [h.drain(), drain(&mut watcher)] {
+        assert_eq!(bites(&packets), [(SESSION, 0)]);
+        assert_eq!(actor_events(&packets, SESSION), [EnumsActorEvent::Feed]);
+    }
     h.hold(0, stack("minecraft:bread", 3));
     let player = h.player;
     h.world().get_mut::<Hunger>(player).unwrap().food_level = 5;
-    let mut viewer = h.viewer();
+    let mut viewer = watcher;
 
     h.route(bite(SESSION, 123));
     h.tick();
@@ -1094,7 +1108,7 @@ fn bites_are_relayed_only_while_eating_and_bounded() {
     let packets = drain(&mut viewer);
     assert_eq!(bites(&packets), [(SESSION, bread)]);
     assert_eq!(actor_events(&packets, SESSION), [EnumsActorEvent::Feed]);
-    assert!(bites(&h.drain()).is_empty());
+    assert_eq!(bites(&h.drain()), [(SESSION, bread)]);
 
     for _ in 0..10 * RELAY_BURST {
         h.route(bite(SESSION, 123));
