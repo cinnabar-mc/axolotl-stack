@@ -321,15 +321,15 @@ Played again with repaired scenes: slime and honey pushed sideways and carried (
 
 ## Blocks that close on a player
 
-Measured on 2026-12-25 with `tools/movement-diff/corpus-closing.json` (47 scenarios of the movement lane), **one session so far**. Blocks are set by command after input 10; the client reports 3 blocks off.
+Measured on 2026-12-25 with `tools/movement-diff/corpus-closing.json` (47 scenarios of the movement lane), traces in `bds-1.26.51-movement-closing.json`. Blocks are set by command after input 10; the client reports 3 blocks off.
 
 **A block set into a standing player pushes it out at 0.1 an input, from the first input on, until the boxes only touch.** Then the 0.1 runs out as any speed on the ground does (0.0546, 0.0298 and so on; in water times 0.8). Each input anew:
 
-1. The direction is from the block's middle to the player's, on x and z, made 1 long. On the middle itself it is +x +z, 0.0707 each.
-2. A side with a block beside the pushing one is closed: that part of the direction turns round. With both sides closed it is 0, so in a well nothing moves.
-3. The speed is set to 0.1 along it, not added.
+1. Take the blocks at the player's feet whose own shape its box is in. The direction is from the mean of their middles (of the cells, not of the shapes) to the player's, on x and z, made 1 long. On that middle itself it is +x +z, 0.0707 each.
+2. A side with a block beside one of them, that the player is not in, is closed: that part of the direction turns round. With both sides closed it is 0, so in a well nothing moves.
+3. The speed on x and on z becomes 0.1 along it, unless it is higher the same way already. It is not added.
 
-Played by this rule outside BDS, 30 of the 33 scenarios of a standing player on dry land come out within 0.00005 at every input. The other three: two where the boxes touch to the last bit, where BDS pushes once more, and one of 0.001 deep, which is set to touching and not pushed. 0.01 deep is pushed.
+Played by this rule outside BDS, all 32 scenarios of a standing player on dry land that are pushed or left alone at a depth of 0.01 and more come out within 0.00005 at every input. A depth of 0.001 is no push: the player is set to touching at once.
 
 | What closes | Answer |
 |---|---|
@@ -338,9 +338,9 @@ Played by this rule outside BDS, 30 of the 33 scenarios of a standing player on 
 | a stone or a top slab at the head only | nothing |
 | a door, an open or shut trapdoor, a shut fence gate | nothing, at the middle or the edge |
 | a stone in a crawling player's gap | pushes the same |
-| gone again after one input | one push of 0.1, which runs out |
+| gone again after one input | one push of 0.1, which runs out; none when both commands fall into one tick |
 
-**A walking player is not pushed, and the block does not hold it.** With forward, back, strafe or sprint held, it walks as if the two stones were not there, also straight through the metre of stone it stands 0.18 deep in; through a closed door it was shut in as well. Sneaking without a direction is standing: it is pushed.
+**A walking player** is not answered yet: in `pushed_away`, `pushed_across`, `pushed_sprint_away` and `door_walk_through` it had left the cell before the block came, and in `pushed_against` it went on out of the block at its own speed, faster than the push and the same way. The scenarios `walking_*` and `keys_with_*` have it inside. Sneaking without a direction is standing: it is pushed.
 
 ## Not measured
 
