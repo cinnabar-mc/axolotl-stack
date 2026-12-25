@@ -91,6 +91,7 @@ sweep harness (T2). Everything here needs a BDS runtime: the shared one
 | `tile_drops.py` | What `doTileDrops` off keeps from dropping: `tile_drops` (popped, washed away, landed on, destroyed, mined, a hurt silverfish waking infested blocks), `tile_drops_blast` (round a TNT), each with the rule on as the control |
 | `light.py` | Block light read from what depends on it: `light_crops` (wheat in sealed tunnels behind air, glass, leaves, ice, slime, water, ...), `light_grass`, `light_open`, and the `light-spawn` job's fields of one block light level |
 | `sight.py` | The `melee-sight` and `door-halves` jobs' items |
+| `sight_fit.py` | The eye heights of a mob that explain which cases of a `melee-sight` sweep it hit in |
 | `recipes.py` | The `recipes` job's items; recipes are named by their network id in the 1.26.51 `CraftingData` |
 | `enchanting.py` | The `enchanting` job's items |
 | `hazards.py` | The `enderman-more` and `drowned-ambient` jobs' items |
