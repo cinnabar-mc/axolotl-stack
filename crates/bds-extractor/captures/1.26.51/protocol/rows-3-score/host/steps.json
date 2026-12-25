@@ -1,0 +1,72 @@
+[
+  {
+    "index": 0,
+    "kind": "player",
+    "line": "/scoreboard objectives add n dummy",
+    "seq": 1039,
+    "t_ms": 4933.0
+  },
+  {
+    "index": 1,
+    "kind": "player",
+    "line": "/scoreboard objectives setdisplay sidebar n",
+    "seq": 1322,
+    "t_ms": 6444.0
+  },
+  {
+    "index": 2,
+    "kind": "player",
+    "line": "/scoreboard players set someone n 3",
+    "seq": 1420,
+    "t_ms": 7960.0
+  },
+  {
+    "index": 3,
+    "kind": "action",
+    "line": "!wait 8000",
+    "seq": 1531,
+    "t_ms": 9462.0
+  },
+  {
+    "index": 4,
+    "kind": "player",
+    "line": "/scoreboard players set @a[name=BDSExtractor2] n 5",
+    "seq": 2039,
+    "t_ms": 17473.0
+  },
+  {
+    "index": 5,
+    "kind": "action",
+    "line": "!wait 35000",
+    "seq": 2151,
+    "t_ms": 18987.0
+  },
+  {
+    "index": 6,
+    "kind": "player",
+    "line": "/scoreboard players set @a[name=BDSExtractor2] n 7",
+    "seq": 4652,
+    "t_ms": 53998.0
+  },
+  {
+    "index": 7,
+    "kind": "action",
+    "line": "!wait 65000",
+    "seq": 4808,
+    "t_ms": 55511.0
+  },
+  {
+    "index": 8,
+    "kind": "player",
+    "line": "/scoreboard players list",
+    "seq": 10455,
+    "t_ms": 120525.0
+  },
+  {
+    "index": 9,
+    "kind": "action",
+    "line": "!wait 2000",
+    "seq": 10533,
+    "t_ms": 122029.0
+  }
+]
