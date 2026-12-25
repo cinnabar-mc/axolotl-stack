@@ -20,6 +20,10 @@ use glam::IVec3;
 
 use super::ChunkPos;
 
+/// The one structure that counts all over the box around it, not only in its pieces
+/// (`server::game::current_structure`).
+pub const OUTPOST: &str = "minecraft:pillager_outpost";
+
 /// The first byte of a record.
 const VERSION: u8 = 1;
 /// The most structures of a chunk and pieces of one in it that are kept. A
@@ -84,7 +88,8 @@ pub struct KnownStructure {
 
 impl KnownStructure {
     /// The structure `name` with `pieces`, as the chunk at `pos` knows it; `None`
-    /// when no piece reaches into the chunk.
+    /// when no piece reaches into the chunk. An outpost is known wherever the box around
+    /// it reaches, as in BDS's own records (`structure_records.json`, chunk 32, 8).
     pub fn of(
         pos: ChunkPos,
         name: &str,
@@ -96,7 +101,8 @@ impl KnownStructure {
             .filter(|piece| piece.reaches(pos))
             .take(MOST_PIECES)
             .collect();
-        (!pieces.is_empty()).then(|| Self {
+        let reaches = !pieces.is_empty() || (name == OUTPOST && bounds.reaches(pos));
+        reaches.then(|| Self {
             name: name.into(),
             bounds,
             pieces,
@@ -237,6 +243,15 @@ pub(crate) mod tests {
         assert!(known.bounds.contains(IVec3::new(0, 65, 85)));
         let elsewhere = cube([0, 0, 0], [1, 1, 1]);
         assert_eq!(KnownStructure::of(POS, "a:b", elsewhere, [elsewhere]), None);
+        // The box around it reaches the chunk, its piece does not.
+        let around = cube([-50, 60, 80], [1, 70, 90]);
+        assert_eq!(KnownStructure::of(POS, "a:b", around, [elsewhere]), None);
+        let outpost = KnownStructure::of(POS, OUTPOST, around, [elsewhere]).unwrap();
+        assert_eq!((outpost.bounds, outpost.pieces.len()), (around, 0));
+        assert_eq!(
+            KnownStructure::of(POS, OUTPOST, elsewhere, [elsewhere]),
+            None
+        );
     }
 
     #[test]

@@ -1,0 +1,69 @@
+[
+  {
+    "index": 0,
+    "kind": "action",
+    "line": "!wait 35000",
+    "seq": 971,
+    "t_ms": 4158.0
+  },
+  {
+    "index": 1,
+    "kind": "action",
+    "line": "!equip 0",
+    "seq": 3227,
+    "t_ms": 39166.0,
+    "packet": "MobEquipmentPacket"
+  },
+  {
+    "index": 2,
+    "kind": "action",
+    "line": "!wait 1000",
+    "seq": 3293,
+    "t_ms": 40676.0
+  },
+  {
+    "index": 3,
+    "kind": "action",
+    "line": "!packet 1b{me}39f60100",
+    "seq": 3336,
+    "t_ms": 41677.0,
+    "packet": "ActorEventPacket"
+  },
+  {
+    "index": 4,
+    "kind": "action",
+    "line": "!wait 1500",
+    "seq": 3410,
+    "t_ms": 43187.0
+  },
+  {
+    "index": 5,
+    "kind": "action",
+    "line": "!use-item 0",
+    "seq": 3482,
+    "t_ms": 44696.0,
+    "packet": "InventoryTransactionPacket"
+  },
+  {
+    "index": 6,
+    "kind": "action",
+    "line": "!wait 300",
+    "seq": 3556,
+    "t_ms": 46207.0
+  },
+  {
+    "index": 7,
+    "kind": "action",
+    "line": "!packet 1b{me}39f60100",
+    "seq": 3568,
+    "t_ms": 46516.0,
+    "packet": "ActorEventPacket"
+  },
+  {
+    "index": 8,
+    "kind": "action",
+    "line": "!wait 3000",
+    "seq": 3640,
+    "t_ms": 48031.0
+  }
+]

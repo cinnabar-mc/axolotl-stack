@@ -248,6 +248,11 @@ const DISTANCES: &[(&str, &str, Option<Exploit>)] = &[
         Some(Exploit::DistantUse),
     ),
     (
+        "server/game/inventory/actor_pick.rs",
+        "SURVIVAL_PICK_REACH",
+        Some(Exploit::DistantUse),
+    ),
+    (
         "server/game/inventory/pick.rs",
         "CREATIVE_PICK_DISTANCE",
         Some(Exploit::DistantUse),

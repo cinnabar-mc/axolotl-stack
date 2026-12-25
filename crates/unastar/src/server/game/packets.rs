@@ -348,7 +348,9 @@ impl GameServer {
             }
             // The server plays the sounds itself; a client's would let it
             // play any sound anywhere (`client_packets`).
-            McpePacketData::LevelSoundEventPacket(_) => {}
+            McpePacketData::LevelSoundEventPacket(_) => {
+                super::client_packets::throw_out(world, entity);
+            }
             // Relayed or answered as BDS does (`client_packets`).
             McpePacketData::EmotePacket(pk) => {
                 super::client_packets::relay_emote(world, entity, &pk);
@@ -376,7 +378,9 @@ impl GameServer {
             }
             // The server makes the locked map when the table is used, under an
             // id of its own (`maps`).
-            McpePacketData::MapCreateLockedCopyPacket(_) => {}
+            McpePacketData::MapCreateLockedCopyPacket(pk) => {
+                super::maps::locked_copy_asked(world, entity, &pk);
+            }
             McpePacketData::ShowCreditsPacket(pk) => {
                 crate::dimension::portal::end::credits_over(world, entity, &pk);
             }
