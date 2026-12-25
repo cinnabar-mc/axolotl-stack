@@ -62,9 +62,14 @@ pub struct ShownEquipment {
     armour: [WireItem; 4],
 }
 
-fn shown(stack: &ItemStack, items: &ItemRegistry, block_ids: BlockNetworkIds) -> WireItem {
+/// `stack` as those around whoever wears or holds it are shown it, a player or a mob.
+pub(crate) fn shown(
+    stack: &ItemStack,
+    items: &ItemRegistry,
+    block_ids: BlockNetworkIds,
+) -> WireItem {
     let Some(mut item) = item_descriptor(stack, items, block_ids) else {
-        tracing::warn!(item = %stack.item_id(), "Player equipment has no network form");
+        tracing::warn!(item = %stack.item_id(), "Equipment item has no network form");
         return WireItem::default();
     };
     if item.user_data_buffer.len() > MAX_SHOWN_USER_DATA {

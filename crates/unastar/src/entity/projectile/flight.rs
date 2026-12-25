@@ -263,8 +263,8 @@ fn step(
         emit(world, shot, None);
     }
 
-    // A painting it meets first comes off its wall and ends the flight (not
-    // measured on BDS).
+    // A painting it meets first comes off its wall and ends the flight; what a
+    // player shot or threw falls down there (not measured on BDS).
     let painting = painting::touching(world, &swept)
         .into_iter()
         .filter_map(|(painting, aabb)| Some((segment_entry(&aabb, from, velocity)?, painting)))
@@ -290,7 +290,7 @@ fn step(
         }
         painting::take_down(world, painting, true);
         if world.get_entity(projectile).is_ok() {
-            world.despawn(projectile);
+            super::pickup::leave(world, projectile, from + velocity * t);
         }
         return;
     }

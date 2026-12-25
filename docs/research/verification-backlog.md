@@ -460,6 +460,7 @@ the script counts them once this is run again.
   A beacon on 1 to 4 layers, one corner missing, under glass, leaves, a slab, water, bedrock and stone: open it (`ContainerOpen`, the slots), pay with each item for each power, without destroying the item, with two, for a power the level has not; the player 19 to 52 blocks away on each side, below and 100 blocks above: every
   `MobEffect` with its duration, each sound, the block actor before and after, then take a layer, and break it. A conduit in water with 15, 16, 21, 28, 41 and 42 ring blocks: players in the water, in rain and dry at every 16 blocks, a zombie, a drowned and a cow within 8 and 9 blocks: `MobEffect`, hurts, sounds, the block actor.
 - **Set up:** plain BDS, two players, one of them an operator.
+- **Do too:** a plain trident, one with Loyalty III and an arrow at a painting: does the painting fall, and where is the trident or the arrow after 100 ticks.
 - **Record:** `BlockActorData`, `LevelEvent`, sounds, the answers, the saved blocks.
 - **Settles:** the rows of these blocks and their packets.
 - **Client:** clicks yes; **lacks** `LecternUpdate`, `CommandBlockUpdate`, `StructureBlockUpdate`, `PositionTrackingDBClientRequest`, `PlayerToggleCrafterSlotRequest`: see the one order proposed in P1.
@@ -470,6 +471,7 @@ the script counts them once this is run again.
 - **Do:** a villager with a bed and a job site 15, 16, 17, 33 and 49 blocks away and 3 to 6 up or down; a job site without a bed; two villagers and one bed; a bed behind a wall. A village of two beds, then a third 32 and 33 blocks outside its bounds, and beds at 65, 80, 96 and 97: the saved `VILLAGE` records after each. 20 beds and 10 villagers: when and where golems come, with 7 and 8 working, one homeless.
   A player who hits a villager 14 and 15 times. Two villagers with bread and 2, 3, 4 beds. A farmer's day. `UpdateTrade` when fresh, after 1, 8 and 16 uses, a restock, a cure, with Hero of the Village I and V; each refused trade. Generated villages: who lives there; cats; a trader and its llamas.
 - **Record:** entities each tick, `UpdateTrade`, the village records.
+- **Do too:** a wandering trader (`minecraft:scheduled`) whose first llama a player tamed by riding it on its lead and gave a chest with 10 stone, the second as it came; `minecraft:start_despawn`, the player 30 blocks away: is the tamed one still there, on a lead or off it, does its chest or a lead drop; then the player 60 blocks away.
 - **Settles:** `villager_v2`, `iron_golem`, `mobs.villages`, `crafting.trading`; M8 of the technical list.
 - **Client:** watches and hits; taking a trade needs the stack request of I3.
 
