@@ -1,0 +1,58 @@
+[
+  {
+    "index": 0,
+    "kind": "join",
+    "line": "!join Watcher",
+    "seq": 1281,
+    "t_ms": 7240.0
+  },
+  {
+    "index": 1,
+    "kind": "action",
+    "line": "!wait 3000",
+    "seq": 1559,
+    "t_ms": 11596.0
+  },
+  {
+    "index": 2,
+    "kind": "console",
+    "line": "!console reload",
+    "seq": 1739,
+    "t_ms": 14611.0
+  },
+  {
+    "index": 3,
+    "kind": "action",
+    "line": "!wait 5000",
+    "seq": 1828,
+    "t_ms": 16116.0
+  },
+  {
+    "index": 4,
+    "kind": "console",
+    "line": "!console reload all",
+    "seq": 2046,
+    "t_ms": 21127.0
+  },
+  {
+    "index": 5,
+    "kind": "action",
+    "line": "!wait 20000",
+    "seq": 2108,
+    "t_ms": 22643.0
+  },
+  {
+    "index": 6,
+    "kind": "player",
+    "line": "/list",
+    "seq": 3202,
+    "t_ms": 42651.0
+  },
+  {
+    "index": 7,
+    "kind": "action",
+    "line": "!wait 2000",
+    "seq": 3279,
+    "t_ms": 44161.0
+  }
+]

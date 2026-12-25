@@ -20,7 +20,7 @@ Each domain's first line is its headline: the rows its family table, gap list an
 | [Items](#items): behaviour sub-rows (food, durability, placement, ...) | 2347 | 0 | 0 | 453 | 1718 | 176 | 100.0% | 1943 | 89.5% |
 | Items: registered (exists in the registry, no behaviour) | 2076 | 0 | 0 | 419 | 1657 | 0 | 100.0% | 2069 | 99.7% |
 | [Commands](#commands) | 82 | 0 | 3 | 40 | 38 | 1 | 96.3% | 38 | 46.9% |
-| [Protocol](#protocol) | 231 | 4 | 6 | 138 | 44 | 39 | 94.8% | 44 | 22.9% |
+| [Protocol](#protocol) | 231 | 3 | 6 | 139 | 44 | 39 | 95.3% | 44 | 22.9% |
 | [World generation](#world-generation) | 1275 | 0 | 31 | 1065 | 70 | 109 | 97.3% | 70 | 6.0% |
 | [Gameplay systems](#gameplay-systems) | 73 | 0 | 15 | 56 | 1 | 1 | 79.2% | 1 | 1.4% |
 
@@ -69,11 +69,11 @@ Add a `[[claim]]` to [claims.toml](claims.toml) in your first pull request for t
 |---|---|---|---:|
 | Commands | lane COMMANDS | 2026-10-29 | 3 |
 
-**Protocol**: 10 open rows free, 0 claimed.
+**Protocol**: 9 open rows free, 0 claimed.
 
 | Free family | Open | Missing | Partial |
 |---|---:|---:|---:|
-| clientbound | 7 | 3 | 4 |
+| clientbound | 6 | 2 | 4 |
 | bidirectional | 3 | 1 | 2 |
 
 Nothing in this domain is claimed.
@@ -1819,24 +1819,24 @@ One row per 1.26.51 packet: inbound packets are handled, outbound packets are se
 | Family | Rows | Missing | Partial | Done | Verified | N/A | Done+verified | Checked | Checked % |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | bidirectional | 80 | 1 | 2 | 58 | 4 | 15 | 95.4% | 4 | 6.2% |
-| clientbound | 146 | 3 | 4 | 80 | 35 | 24 | 94.3% | 35 | 28.7% |
+| clientbound | 146 | 2 | 4 | 81 | 35 | 24 | 95.1% | 35 | 28.7% |
 | serverbound | 5 | 0 | 0 | 0 | 5 | 0 | 100.0% | 5 | 100.0% |
 
 ### Protocol gaps
 
 **bidirectional**
 
-- `BookEditPacket`: when a blank book is opened BDS also corrects the six blocks around the place the use names, (0, 0, 0) for one on air (protocol/book-blocks): not sent, as nothing changed there. It did so too for a use whose client named the blank book where the server had the signed one (protocol/book-held): a correction of that client, not of reading
 - `PlayerAuthInputPacket`: the keys and rotation are simulated and the position judged as BDS judges it (BDS authority capture), and the sneak, sprint, swim and glide toggles and the jump are read and answered as in the BDS movement capture; where the simulation does not reproduce vanilla yet the position is trusted (systems player.movement); item interactions in the input are ignored
+- `SubChunkRequestPacket`: a copy of a sub-chunk that is still waiting (the player's send window full, the column being encoded again) or that does not fit the terrain budget gets no answer of its own, where BDS answered every copy
 - missing: `SubClientLoginPacket`
 
 **clientbound**
 
 - `LegacyTelemetryEventPacket`: no achievement is told: BDS sent 580 for four of the 82 the protocol names, and what earns the others is not recorded; nor is the use of a cauldron (303 events whose content is not understood: contents -8192; session N2)
 - `MovementEffectPacket`: sent for the push a firework rocket gives a glide (its lifetime and the player's input tick, as BDS 1.26.51 sends it); the dolphin and geyser boosts are not: neither is in 1,622 recordings (session N2), and the server's own simulation would have to know them (systems:player.movement)
-- `TransferPacket`: sent for /transfer only; vanilla also uses it to make players leave a world and rejoin (Mojang's protocol docs): whether /reload all does is not recorded (session N2), and here that does not reload the world
+- `StartGamePacket`: the block registry checksum is 0 where BDS sends one: Mojang's docs say it is for "detecting mismatches in block types between server and client", not what it is computed over, and a wrong one is worse than none (BDS sent the same in 1,377 joins)
 - `UpdateAttributesPacket`: BDS lists the movement once for every time the sprint's modifier goes on or off within an input: once when the client asks for the sprint or its end, twice when the server ends or renews it (a sneak begins or ends, a hop takes the player into or out of the water), three times for every input in which a sprint held in shallow water starts and is ended at once (crates/bds-sweep/testdata/bds-1.26.51-movement-sprint-attributes.json); unastar lists it once, but after a swim, for effects and for the cold. It is built after ordered packets (#307), which moves where the keys of an input are read
-- missing: `AwardAchievementPacket`, `CameraAimAssistActorPriorityPacket`, `SetScoreboardIdentityPacket`
+- missing: `AwardAchievementPacket`, `CameraAimAssistActorPriorityPacket`
 
 ### Protocol provisional values
 
@@ -1869,6 +1869,8 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a player that leaves the game is removed for whoever saw it: `RemoveActorPacket`
 - a player waits 200 ticks at most: `TickingAreasLoadStatusPacket`
 - a player's armour is sent whole after AddPlayer when it wears any, and on every change: `MobArmorEquipmentPacket`
+- a player's fog stack is forgotten when it leaves, so its return always gets the empty stack: `PlayerFogPacket`
+- a player's locked inputs are forgotten when it leaves, and none are sent on its return: `UpdateClientInputLocksPacket`
 - a player's off hand is sent when it changes, as slot 1 of window 119 like a mob's: `MobEquipmentPacket`
 - a position is sent again past 4 degrees as the viewer sees it (recorded between 3.945 and 4.118); that walking straight towards or away sends nothing follows from that and is not recorded: `LocatorBarPacket`
 - a pot that a tool breaks, into sherds or plain bricks, has the other sound of its kind (shatter_pot); recorded is one that stays whole (break_pot): `LevelSoundEventPacket`
@@ -1904,6 +1906,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - every spawner's flames have the data of the blazes': `LevelEventPacket`
 - everyone else online gets the change, with empty skin names: `PlayerSkinPacket`
 - explosions, random ticks and fire list a block that changed twice once, with what it became, as /fill and liquids do; pistons list every change: `UpdateSubChunkBlocksPacket`
+- heights outside the world are answered IndexOutOfBounds, not compared with BDS: `SubChunkRequestPacket`
 - horse armour is sent in the body field, to viewers that do not know it yet and on every change: `MobArmorEquipmentPacket`
 - how many are sent and their flags (systems mobs.riding): `SetActorLinkPacket`
 - how often BDS lets a player change its skin, and what it answers a faster client, is not measured: `PlayerSkinPacket`
@@ -1948,8 +1951,11 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - the motif names (public server software; the resource pack has the newer ones): `AddPaintingPacket`
 - the name beside an override's number is the one of public server software: `PlayerUpdateEntityOverridesPacket`
 - the omen sounds were recorded once; a player that rejoins with Raid Omen hears its sound again: `LevelSoundEventPacket`
+- the packet as a whole: none of BDS's was compared: `ClientboundMapItemDataPacket`
 - the page counts from 0; the total the client sends is ignored: `LecternUpdatePacket`
 - the reach in survival is 8 blocks: BDS answered at 8.00 and not at 8.64 (protocol/open-rows): `ActorPickRequestPacket`
+- the removals other players get when a score is reset are ours, not compared: `SetScorePacket`
+- the score of an actor that dies is not removed for the players who see it: `SetScorePacket`
 - the server closes a screen it sent once a button was pressed: `NpcDialoguePacket`
 - the skin is written as BDS writes a login's (never trusted, no PlayFab id, geometry rewritten): `PlayerSkinPacket`
 - the slot of a piece that wore without breaking is not sent beside it: `PlayerArmorDamagePacket`
@@ -1960,12 +1966,15 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - using an NPC sends NPC-open, which opens its dialogue: `InteractPacket`
 - what /aimassist set and a preset leave out: 30 and 45 degrees, 5.7 blocks, by angle, the game's preset: `CameraAimAssistPacket`
 - what changed in a sub-chunk between the offer of its blob and the answer is sent again after the blob: `ClientCacheBlobStatusPacket`, `ClientCacheMissResponsePacket`
+- what the answer to a request looks like: no BDS answer was compared: `MapInfoRequestPacket`
 - what the client chose is kept as BDS keeps it in its player record; BDS answered neither a choice nor one that does not exist, what it wrote is not known: `SetPlayerInventoryOptionsPacket`
 - what the client chose is kept as BDS keeps it in its player record; no recorded client chose anything: `SetPlayerFurnaceOptionsPacket`
+- when a tag's last holder dies, leaves or unloads, nothing is sent: `UpdateSoftEnumPacket`
 - where BDS stops answering a client that asks for many sub-chunks is not measured: `SubChunkRequestPacket`
 - where a painting hangs around the clicked block and its place and direction on the wire are those of public server software (two agree): `AddPaintingPacket`
 - whether BDS passes on an emote without a UUID, and which XUID viewers get when the packet names a foreign one, is not measured: `EmotePacket`
 - whether BDS stops passing on the actions of a client that repeats them, and at what rate, is not measured: `ActorEventPacket`, `AnimatePacket`, `EmoteListPacket`, `EmotePacket`, `TextPacket`
+- xbox_live_broadcast_setting and platform_broadcast_setting are always 'no multiplay' (BDS says 'friends of friends' in 48 of the 1,377 joins, seen in worlds opened again; the cause is not measured): `StartGamePacket`
 
 ### Protocol limits of ours
 

@@ -937,10 +937,18 @@ fn a_menagerie_of_bds_is_written_back_as_it_came() {
             "TimeStamp",
             "Variant",
         ] {
-            // A name that is not there does not show on BDS either.
+            // BDS says of a painting that it is not shorn, and no variant.
+            let nothing = [NBTTag::Byte(0.into()), NBTTag::Int(0.into())];
+            if came.contains_key("Motif")
+                && ["Sheared", "Variant"].contains(&tag)
+                && !went.contains_key(tag)
+                && came.get(tag).is_some_and(|value| nothing.contains(value))
+            {
+                continue;
+            }
             if came.contains_key(tag) && came.get(tag) != went.get(tag) {
                 wrong.push(format!(
-                    "{name}: {:?}, BDS {:?}",
+                    "{name}: {tag} {:?}, BDS {:?}",
                     went.get(tag),
                     came.get(tag)
                 ));
@@ -1265,7 +1273,18 @@ fn a_bribe_goes_on_after_a_reload() {
     let mut server = void_server();
     let world = server.ecs.world_mut();
     let cause = SpawnCause::Spawned;
-    let dolphin = spawn_mob(world, "minecraft:dolphin", COW_FEET, 0.0, cause).unwrap();
+    // Only a grown one takes a bribe.
+    let dolphin = (0..200)
+        .find_map(|_| {
+            let mob = spawn_mob(world, "minecraft:dolphin", COW_FEET, 0.0, cause).unwrap();
+            crate::entity::definition::apply_pending_definitions(world);
+            if world.get::<BribeableConfig>(mob).is_some() {
+                return Some(mob);
+            }
+            world.despawn(mob);
+            None
+        })
+        .expect("a grown dolphin in 200");
     let whole = world
         .get::<BribeableConfig>(dolphin)
         .unwrap()

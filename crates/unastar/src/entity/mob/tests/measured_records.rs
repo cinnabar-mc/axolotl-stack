@@ -49,6 +49,12 @@ const OPEN: &[&str] = &[
     // An empty box is saved slot by slot here.
     "command_block_minecart, plain: back, ChestItems, 5 entries, BDS 1",
     "command_block_minecart, young: back, ChestItems, 5 entries, BDS 1",
+    // BDS gives it a size by itself when no group does. None is without one in a world:
+    // these were summoned with an event they do not have.
+    "magma_cube, young: back, Size Byte(Byte(0)), BDS Byte(Byte(1))",
+    "magma_cube, young: back, Variant Int(Int(0)), BDS Int(Int(1))",
+    "slime, young: back, Size Byte(Byte(0)), BDS Byte(Byte(1))",
+    "slime, young: back, Variant Int(Int(0)), BDS Int(Int(1))",
     // One that spawns nothing more.
     "ocelot, plain: back, entries.SpawnTimer Int(Int(0)), BDS Int(Int(-1))",
     "wandering_trader, plain: back, entries.SpawnTimer Int(Int(0)), BDS Int(Int(-1))",
@@ -89,6 +95,7 @@ const EMPTY: &[&str] = &[
     "Color2",
     "Command",
     "CurrentTickCount",
+    "CustomName",
     "Dead",
     "DeathTime",
     "ExecuteOnFirstTick",
@@ -134,6 +141,7 @@ const EMPTY: &[&str] = &[
     "ShowBottom",
     "Sitting",
     "SkinID",
+    "SlotDropChances",
     "SpawnedByNight",
     "SpawnedFromVillage",
     "State",
@@ -336,6 +344,9 @@ fn bytes(tags: &Map<String, Value>, id: i64) -> Vec<u8> {
         NBTTag::List(tag::List(list.collect()))
     };
     fields.insert("Pos".to_owned(), floats(&[0.5, SURFACE, 0.5]));
+    // The table leaves it out too; it tells whose record a vehicle's is.
+    let fallen = NBTTag::Float(tag::Float(0.0));
+    fields.insert("FallDistance".to_owned(), fallen);
     fields.insert("Rotation".to_owned(), floats(&[0.0, 0.0]));
     fields.insert("UniqueID".to_owned(), NBTTag::Long(tag::Long(id)));
     let mut out = Vec::new();
