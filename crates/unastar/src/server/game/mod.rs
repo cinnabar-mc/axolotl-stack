@@ -526,6 +526,8 @@ impl GameServer {
         ecs.world_mut()
             .init_resource::<crate::server::player_view::RelayedMoves>();
         ecs.world_mut()
+            .init_resource::<crate::entity::vehicle::steer::SteerReports>();
+        ecs.world_mut()
             .init_resource::<packet_queues::InventoryEvents>();
         ecs.world_mut().init_resource::<packet_queues::ChatEvents>();
         ecs.world_mut()
@@ -694,6 +696,11 @@ impl GameServer {
                 .in_set(PhysicsSet)
                 .after(tick_physics)
                 .before(crate::entity::projectile::tick_projectiles),
+            // Boats and minecarts move by their own rules, then seat riders.
+            crate::entity::vehicle::tick_vehicles
+                .in_set(PhysicsSet)
+                .after(tick_physics)
+                .before(crate::entity::riding::seat_riders),
         ));
         // Wall climbers show whether their move climbed.
         ecs.schedule_mut().add_systems(

@@ -40,6 +40,7 @@ use crate::entity::mob::events::{MobFacts, held_item};
 use crate::entity::mob::state::{Dead, LastHurt, LastPlayerHit};
 use crate::entity::mob::{MobKind, constants};
 use crate::entity::player_life::pvp::Swing;
+use crate::entity::vehicle::{self, Vehicle};
 use crate::item::ItemStack;
 use crate::registry::collision::Aabb;
 use crate::server::game::client_packets::permissions::{Ability, may};
@@ -221,6 +222,11 @@ fn hurt_mob_with(
     animate: bool,
 ) -> f32 {
     if hit.damage < 0.0 || world.get::<Dead>(target).is_some() {
+        return 0.0;
+    }
+    if world.get::<Vehicle>(target).is_some() {
+        // It has no health to remove, and nothing to hurt.
+        vehicle::damage::hurt(world, target, &hit);
         return 0.0;
     }
     if world.get::<Health>(target).is_none_or(Health::is_dead) {

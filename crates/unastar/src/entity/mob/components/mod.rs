@@ -61,6 +61,7 @@ pub mod teleport;
 pub mod timer_flags;
 pub mod transformation;
 pub mod variant;
+pub mod vehicle;
 pub mod vex;
 
 use std::sync::Arc;
@@ -301,6 +302,7 @@ pub fn register_component_kinds(
     teleport::register_component_kinds(builder)?;
     looked_at::register_component_kinds(builder)?;
     carry::register_component_kinds(builder)?;
+    vehicle::register_component_kinds(builder)?;
     vex::register_component_kinds(builder)?;
     skip::register_component_kinds(builder)?;
     raid_garden::register_component_kinds(builder)?;

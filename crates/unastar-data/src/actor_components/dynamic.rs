@@ -2138,6 +2138,110 @@ defaults! {
     mob_effect_time -> MobEffectTime = MobEffectTime::Seconds(p::MOB_EFFECT_TIME);
 }
 
+/// How a `minecraft:buoyant` actor moves on its liquid.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BuoyantMovement {
+    Waves,
+    Bobbing,
+    None,
+}
+
+/// `minecraft:buoyant`: the actor floats on the listed liquids.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Buoyant {
+    #[serde(default = "buoyant_apply_gravity")]
+    pub apply_gravity: bool,
+    #[serde(default = "buoyant_base_buoyancy")]
+    pub base_buoyancy: f32,
+    #[serde(default = "buoyant_big_wave_probability")]
+    pub big_wave_probability: f32,
+    #[serde(default = "buoyant_big_wave_speed")]
+    pub big_wave_speed: f32,
+    #[serde(default)]
+    pub can_auto_step_from_liquid: bool,
+    /// The pull downward when the component goes.
+    #[serde(default)]
+    pub drag_down_on_buoyancy_removed: f32,
+    #[serde(default, deserialize_with = "super::de::one_or_many")]
+    pub liquid_blocks: Vec<String>,
+    #[serde(default = "buoyant_movement_type")]
+    pub movement_type: BuoyantMovement,
+}
+
+/// `minecraft:inside_block_notifier`: events as the actor enters and leaves
+/// blocks.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct InsideBlockNotifier {
+    #[serde(default, deserialize_with = "super::de::one_or_many")]
+    pub block_list: Vec<WatchedBlock>,
+}
+
+/// One `block_list` entry.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WatchedBlock {
+    pub block: WatchedBlockStates,
+    pub entered_block_event: Option<ActorDefinitionTrigger>,
+    pub exited_block_event: Option<ActorDefinitionTrigger>,
+}
+
+/// A block, and the values some of its states must have.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WatchedBlockStates {
+    pub name: String,
+    #[serde(default)]
+    pub states: BTreeMap<String, serde_json::Value>,
+}
+
+/// `minecraft:is_collidable`: other actors collide with this one.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct IsCollidable {}
+
+/// `minecraft:rail_movement`: the actor runs on rails.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RailMovement {
+    /// Blocks a tick.
+    #[serde(default = "rail_movement_max_speed")]
+    pub max_speed: f32,
+}
+
+/// `minecraft:rail_sensor`: what happens as the actor passes an activator
+/// rail.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RailSensor {
+    #[serde(default)]
+    pub check_block_types: bool,
+    #[serde(default = "rail_sensor_eject_on_activate")]
+    pub eject_on_activate: bool,
+    #[serde(default)]
+    pub eject_on_deactivate: bool,
+    pub on_activate: Option<ActorDefinitionTrigger>,
+    pub on_deactivate: Option<ActorDefinitionTrigger>,
+    #[serde(default = "rail_sensor_tick_command_block_on_activate")]
+    pub tick_command_block_on_activate: bool,
+    #[serde(default)]
+    pub tick_command_block_on_deactivate: bool,
+}
+
+defaults! {
+    buoyant_apply_gravity -> bool = p::BUOYANT_APPLY_GRAVITY;
+    buoyant_base_buoyancy -> f32 = p::BUOYANT_BASE_BUOYANCY;
+    buoyant_big_wave_probability -> f32 = p::BUOYANT_BIG_WAVE_PROBABILITY;
+    buoyant_big_wave_speed -> f32 = p::BUOYANT_BIG_WAVE_SPEED;
+    buoyant_movement_type -> BuoyantMovement = BuoyantMovement::Waves;
+    rail_movement_max_speed -> f32 = p::RAIL_MOVEMENT_MAX_SPEED;
+    rail_sensor_eject_on_activate -> bool = p::RAIL_SENSOR_EJECT_ON_ACTIVATE;
+    rail_sensor_tick_command_block_on_activate -> bool =
+        p::RAIL_SENSOR_TICK_COMMAND_BLOCK_ON_ACTIVATE;
+}
+
 macro_rules! dynamic_bodies {
     ($($name:ident),* $(,)?) => {
         $(impl ComponentBody for $name {
@@ -2176,6 +2280,7 @@ dynamic_bodies!(
     Boostable,
     Breathable,
     Breedable,
+    Buoyant,
     Color,
     Color2,
     ConditionalBandwidthOptimization,
@@ -2192,6 +2297,8 @@ dynamic_bodies!(
     Genetics,
     Health,
     HurtOnCondition,
+    InsideBlockNotifier,
+    IsCollidable,
     IsDyeable,
     ItemControllable,
     KnockbackResistance,
@@ -2215,6 +2322,8 @@ dynamic_bodies!(
     NavigationWalk,
     Offspring,
     PushableByBlock,
+    RailMovement,
+    RailSensor,
     Rideable,
     Scale,
     Shareables,

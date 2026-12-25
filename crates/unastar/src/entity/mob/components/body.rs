@@ -13,6 +13,7 @@ use super::blocks::NamedBlocks;
 use super::common::{
     SelfEvent, SelfEventError, UnknownBlock, insert, insert_infallible, self_event,
 };
+use super::vehicle::{self, PushPresets};
 use crate::entity::components::AirSupply;
 use crate::entity::definition::{ComponentError, ComponentKindsBuilder, DefinitionError};
 use crate::entity::mob::constants::TICKS_PER_SECOND;
@@ -116,9 +117,17 @@ pub fn register_component_kinds(
     })?;
     insert_infallible(builder, |_: body::CannotBeAttacked| CannotBeAttacked)?;
     builder.register(
-        |_: body::PushableByEntity| Ok(()),
-        |_, entity| set_pushable(entity, |p| p.by_entity = true),
-        |entity| set_pushable(entity, |p| p.by_entity = false),
+        |b: body::PushableByEntity| vehicle::push_presets(b).map_err(Into::into),
+        |presets: &PushPresets, entity| {
+            set_pushable(entity, |p| p.by_entity = true);
+            if !presets.0.is_empty() {
+                entity.insert(presets.clone());
+            }
+        },
+        |entity| {
+            set_pushable(entity, |p| p.by_entity = false);
+            entity.remove::<PushPresets>();
+        },
     )?;
     builder.register(
         |_: body::PushableByBlock| Ok(()),

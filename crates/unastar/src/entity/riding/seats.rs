@@ -8,12 +8,15 @@ use jolyne::valentine::types::{
     DataItemEntryPayload, DataItemVec3Payload, EnumsDataItemType, Vec3,
 };
 use jolyne::valentine::{actor_data_i_ds as ids, actor_flags};
+use rand::SeedableRng;
+use unastar_rules::molang::eval::evaluate_num;
 
 use super::{MountPlace, Riders, Riding, Seated, falls, mount_of, place_of, riders_of};
 use crate::ecs::events::{EventBuffer, ServerEvent};
 use crate::entity::PLAYER_EYE_HEIGHT;
 use crate::entity::components::{OnGround, PhysicsBody, Player, Position, Rotation, Velocity};
 use crate::entity::definition::metadata::EntityMetadata;
+use crate::entity::mob::combat::death::RewardMolang;
 use crate::entity::mob::components::RideableConfig;
 use crate::entity::mob::components::riding::Seat;
 use crate::entity::player_life::authority::{Judgement, Outcome, Trust};
@@ -27,11 +30,13 @@ use crate::registry::collision::Aabb;
 const PLAYER_SINK: f64 = 0.4;
 
 /// A rider's seat as actor data carries it (keys 56 to 58): its offset from
-/// the mount, to the eyes for a player, and how far it may turn.
+/// the mount, to the eyes for a player, how far it may turn, and (keys 59 and
+/// 60) how it is turned from the mount's yaw.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct SeatData {
     pub offset: [f32; 3],
     pub lock_degrees: Option<f32>,
+    pub turn: Option<f32>,
 }
 
 impl SeatData {
@@ -56,6 +61,26 @@ fn seat_of(world: &World, rider: Entity) -> Option<Seat> {
         .copied()
 }
 
+/// How `seat` of `mount` turns `rider`, in degrees.
+fn turn_of(world: &World, mount: Entity, rider: Entity, seat: &Seat) -> Option<f32> {
+    let config = world.get::<RideableConfig>(mount)?;
+    let expr = config.turns.get(seat.turn?)?;
+    let mut facts = RewardMolang {
+        world,
+        mob: rider,
+        last_hit_by_player: false,
+        // No seat turns at random.
+        rng: SeedableRng::seed_from_u64(0),
+    };
+    match evaluate_num(expr, &mut facts) {
+        Ok(degrees) => Some(degrees).filter(|degrees| *degrees != 0.0 && degrees.is_finite()),
+        Err(error) => {
+            tracing::warn!(%error, "a seat's rotate_rider_by cannot be evaluated");
+            None
+        }
+    }
+}
+
 /// What `rider`'s actor data says about its seat; all zero on foot.
 pub fn seat_data(world: &World, rider: Entity) -> SeatData {
     let Some(seat) = seat_of(world, rider) else {
@@ -69,6 +94,7 @@ pub fn seat_data(world: &World, rider: Entity) -> SeatData {
     SeatData {
         offset: (seat.position + DVec3::Y * rise).as_vec3().to_array(),
         lock_degrees: seat.lock_degrees,
+        turn: mount_of(world, rider).and_then(|mount| turn_of(world, mount, rider, &seat)),
     }
 }
 
@@ -121,8 +147,11 @@ pub(super) fn seat_riders_of(world: &mut World, mount: Entity) {
     };
     for rider in riders_of(world, mount).to_vec() {
         let seat = seat_of(world, rider);
+        let turn = seat
+            .and_then(|seat| turn_of(world, mount, rider, &seat))
+            .unwrap_or(0.0);
         let before = world.get::<Position>(rider).map(|position| position.0);
-        let announced = sit(world, rider, seat, &place);
+        let announced = sit(world, rider, seat, turn, &place);
         if let Some(before) = before {
             touch_blocks(world, rider, before);
         }
@@ -177,6 +206,7 @@ fn sit(
     world: &mut World,
     rider: Entity,
     seat: Option<Seat>,
+    turn: f32,
     place: &MountPlace,
 ) -> Option<(DVec3, DVec3)> {
     let mut rider = world.entity_mut(rider);
@@ -205,9 +235,10 @@ fn sit(
         && let Some(lock) = seat.and_then(|seat| seat.lock_degrees)
         && let Some(mut rotation) = rider.get_mut::<Rotation>()
     {
-        let off = (rotation.yaw - place.yaw + 180.0).rem_euclid(360.0) - 180.0;
+        let ahead = place.yaw + turn;
+        let off = (rotation.yaw - ahead + 180.0).rem_euclid(360.0) - 180.0;
         if off.abs() > lock {
-            rotation.yaw = place.yaw + off.clamp(-lock, lock);
+            rotation.yaw = ahead + off.clamp(-lock, lock);
         }
     }
     let mut seated = rider.get_mut::<Seated>()?;
@@ -248,5 +279,7 @@ pub(super) fn show_seat(world: &mut World, rider: Entity) {
             ids::SEAT_LOCK_PASSENGER_ROTATION_DEGREES,
             seat.lock_degrees.unwrap_or(0.0),
         );
+        metadata.set_byte(ids::SEAT_ROTATION_OFFSET, i8::from(seat.turn.is_some()));
+        metadata.set_float(ids::SEAT_ROTATION_OFFSET_DEGREES, seat.turn.unwrap_or(0.0));
     }
 }
