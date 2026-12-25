@@ -177,8 +177,7 @@ pub(super) fn attack_damage(
 /// they do in a player's hand (unmeasured for mobs).
 fn weapon_damage(world: &World, attacker: Entity, target: Entity) -> f32 {
     gear::mainhand(world, attacker).map_or(0.0, |stack| {
-        let item = unastar_data::melee::attack_damage(Some(stack.item_id()))
-            - unastar_data::melee::attack_damage(None);
+        let item = stack.attack_damage() - unastar_data::melee::attack_damage(None);
         let sharpness = enchant::weapon_level(stack, Enchantment::Sharpness);
         unastar_rules::melee::melee_damage(item, sharpness)
             + enchant::typed_bonus(world, stack, target)

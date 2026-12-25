@@ -18,11 +18,15 @@ At startup the server SHALL lay the entities, loot tables, economy trade tables,
 - **THEN** it is named in the log and left out
 
 ### Requirement: A pack cannot stop or stall the server
-A document of a pack that cannot be used MUST be named in the log with its path and left out, without a panic and without taking other documents with it. A vanilla entity MUST keep its vanilla definition when the one that replaces it cannot be compiled. A loot roll MUST end after a bounded number of rolls and items.
+A document of a pack that cannot be used MUST be named in the log with its path and left out, without a panic and without taking other documents with it. A vanilla entity MUST keep its vanilla definition when the one that replaces it cannot be compiled. A loot roll MUST end after a bounded number of rolls and items. A number of a table that nothing can be drawn from or counted with MUST refuse the table when it is read.
 
 #### Scenario: One broken recipe
 - **WHEN** one of a pack's recipes makes an item nobody has
 - **THEN** that recipe is left out and the pack's others work
+
+#### Scenario: An item that needs a later one
+- **WHEN** a pack's axe is repaired with an ingot of the pack that comes after it, and a third item is broken
+- **THEN** the axe and the ingot are used, and only the third is left out
 
 ### Requirement: New items and entities are told to clients
 An item of a pack SHALL be registered with a network number no vanilla item has and sent in the item registry packet with component data in the form BDS 1.26.51 sends. An entity of a pack that names a vanilla class as `runtime_identifier` SHALL be listed in the actor identifiers and can be summoned. One without such a class MUST be left out.

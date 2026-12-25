@@ -4,8 +4,8 @@
 //! sets the key of `unastar.toml` with the same meaning ([`KEYS`]), unless
 //! `unastar.toml` sets that itself: ours wins. A `unastar.toml` that is
 //! written on the first start leaves out what `server.properties` says
-//! ([`Properties::yield_to`]). Whatever has no effect here is named in the log,
-//! once per start.
+//! ([`Properties::yield_to`]). What is taken and whatever has no effect here is
+//! named in the log, once per start.
 //!
 //! The keys and their values are those of the file BDS 1.26.51 ships.
 
@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use toml_edit::{DocumentMut, Item, Value};
 use tracing::{info, warn};
 
-use super::ConfigError;
+use super::{ConfigError, ServerConfigFile};
 use crate::world::ecs::generation_worker::generation_threads;
 
 /// The most `server.properties` may be. The one BDS ships has 13 KB.
@@ -40,6 +40,8 @@ type Read = fn(&str) -> Result<Taken, &'static str>;
 enum Meaning {
     /// The key `.1` of the table `.0` of `unastar.toml`.
     Sets(&'static str, &'static str, Read),
+    /// The port of `server.bind_address`.
+    Port,
     /// The seed of a new world.
     Seed,
     /// The server always does what this value says; another one has no effect.
@@ -48,7 +50,15 @@ enum Meaning {
     Nothing,
 }
 
-use Meaning::{Always, Nothing, Seed, Sets};
+use Meaning::{Always, Nothing, Port, Seed, Sets};
+
+/// Who may come in, and with which rights: losing one of these is not told in
+/// passing.
+const GUARDS: [&str; 3] = [
+    "online-mode",
+    "allow-list",
+    "default-player-permission-level",
+];
 
 /// Every key of the `server.properties` of BDS 1.26.51, in its order.
 const KEYS: &[(&str, Meaning)] = &[
@@ -60,7 +70,7 @@ const KEYS: &[(&str, Meaning)] = &[
     ("max-players", Sets("server", "max_players", max_players)),
     ("online-mode", Sets("server", "online_mode", boolean)),
     ("allow-list", Sets("server", "allow_list", boolean)),
-    ("server-port", Sets("server", "bind_address", port)),
+    ("server-port", Port),
     ("server-portv6", Nothing),
     ("server-ip", Nothing),
     ("server-udp-ports", Nothing),
@@ -214,10 +224,18 @@ fn max_players(text: &str) -> Result<Taken, &'static str> {
     value(number(text, 1, u32::MAX.into(), "a positive whole number")?)
 }
 
-/// BDS listens on every address of the machine.
+/// The default address at another port. BDS listens on every address of the
+/// machine; whether this server does is for `unastar.toml` alone to say.
 fn port(text: &str) -> Result<Taken, &'static str> {
     let port = number(text, 1, u16::MAX.into(), "a whole number from 1 to 65535")?;
-    value(format!("0.0.0.0:{port}"))
+    let ours = ServerConfigFile::default().bind_address;
+    let host = ours.rsplit_once(':').map_or(&*ours, |(host, _)| host);
+    value(format!("{host}:{port}"))
+}
+
+/// The port of an address with one.
+fn port_of(address: Option<&str>) -> Option<&str> {
+    address?.rsplit_once(':').map(|(_, port)| port)
 }
 
 fn view_distance(text: &str) -> Result<Taken, &'static str> {
@@ -308,6 +326,8 @@ pub(super) struct Properties {
 /// What became of it.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(super) struct Report {
+    /// What `unastar.toml` did not say: the key there and here, and its value.
+    pub taken: Vec<(String, String, String)>,
     pub seed: Option<LevelSeed>,
     /// `unastar.toml` says something else: the key there and here.
     pub overruled: Vec<(String, String)>,
@@ -387,6 +407,27 @@ impl Properties {
         let mut report = Report::default();
         for (key, value, meaning) in self.meanings() {
             match meaning {
+                Some(Port) => {
+                    let Taken::Value(address) = self.take(key, value, port)? else {
+                        continue;
+                    };
+                    let server = config.entry("server").or_insert(toml_edit::table());
+                    let Some(server) = server.as_table_like_mut() else {
+                        continue;
+                    };
+                    let ours = "bind_address".to_owned();
+                    match server.get(&ours) {
+                        None => {
+                            let shown = address.as_str().unwrap_or_default().to_owned();
+                            server.insert(&ours, Item::Value(address));
+                            report.taken.push((key.to_owned(), ours, shown));
+                        }
+                        Some(set) if port_of(set.as_str()) != port_of(address.as_str()) => {
+                            report.overruled.push((key.to_owned(), ours));
+                        }
+                        Some(_) => {}
+                    }
+                }
                 Some(Sets(table, ours, read)) => match self.take(key, value, *read)? {
                     Taken::Value(value) => {
                         let table = config.entry(table).or_insert(toml_edit::table());
@@ -396,7 +437,10 @@ impl Properties {
                         };
                         match table.get(ours) {
                             None => {
+                                let shown = named(&value.to_string());
                                 table.insert(ours, Item::Value(value));
+                                let ours = (*ours).to_owned();
+                                report.taken.push((key.to_owned(), ours, shown));
                             }
                             Some(set) if !same(set, &value) => {
                                 report.overruled.push((key.to_owned(), (*ours).to_owned()));
@@ -441,6 +485,10 @@ impl Properties {
                     if let Taken::Value(_) = self.take(key, value, *read)? {
                         yielding.push((*table, *ours, key));
                     }
+                }
+                Some(Port) => {
+                    self.take(key, value, port)?;
+                    yielding.push(("server", "bind_address", key));
                 }
                 Some(Seed) => yielding.push(("world.generator", "seed", key)),
                 Some(Always(_) | Nothing) | None => {}
@@ -493,23 +541,46 @@ fn list(names: &[String]) -> String {
 }
 
 impl Report {
-    /// Says it, one line for each kind.
+    /// Says it.
     pub(super) fn log(&self) {
         info!("Read server.properties; what unastar.toml sets itself counts instead");
+        for (alarming, line) in self.lines() {
+            if alarming {
+                warn!("server.properties: {line}");
+            } else {
+                info!("server.properties: {line}");
+            }
+        }
+    }
+
+    /// What there is to say, and whether the owner has to look at it.
+    fn lines(&self) -> Vec<(bool, String)> {
+        let mut lines = Vec::new();
+        for (key, ours, value) in &self.taken {
+            lines.push((false, format!("`{key}` sets `{ours}` to {value}")));
+        }
         for (key, ours) in &self.overruled {
-            info!("server.properties: `{key}` does not count, unastar.toml sets `{ours}`");
+            let line = format!("`{key}` does not count, unastar.toml sets `{ours}`");
+            lines.push((GUARDS.contains(&key.as_str()), line));
         }
         for (key, why) in &self.refused {
-            warn!("server.properties: `{key}` is not followed: {why}");
+            lines.push((true, format!("`{key}` is not followed: {why}")));
         }
         if !self.without_effect.is_empty() {
             let keys = list(&self.without_effect);
-            warn!("server.properties: these settings have no effect on this server: {keys}");
+            let line = format!("these settings have no effect on this server: {keys}");
+            lines.push((true, line));
         }
         if !self.unknown.is_empty() {
-            let keys = list(&self.unknown);
-            warn!("server.properties: BDS 1.26.51 has no such settings: {keys}");
+            let line = format!("BDS 1.26.51 has no such settings: {}", list(&self.unknown));
+            lines.push((true, line));
         }
+        lines
+    }
+
+    /// Whether `key` of `server.properties` counts.
+    pub(super) fn takes(&self, key: &str) -> bool {
+        self.taken.iter().any(|(taken, ..)| taken == key)
     }
 }
 

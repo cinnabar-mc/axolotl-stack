@@ -343,7 +343,9 @@ mod tests {
         };
         let name = |name: &str| NBTTag::String(tag::String(name.into()));
         assert!(changed(&|_| {}).is_some());
-        assert!(set("Name", name("addon:gone")).is_none());
+        // One nobody registers is kept, and can be taken out.
+        let gone = set("Name", name("addon:gone")).unwrap();
+        assert_eq!((gone[0].item_id(), gone[0].count), ("addon:gone", 3));
         assert!(set("Count", NBTTag::Byte(tag::Byte(200))).is_none());
         assert!(set("Slot", NBTTag::Byte(tag::Byte(64))).is_none());
         // An empty slot, which BDS may name too.

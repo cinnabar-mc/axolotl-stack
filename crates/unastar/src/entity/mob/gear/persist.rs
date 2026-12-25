@@ -38,7 +38,7 @@ use crate::entity::mob::ai::admire::OwesTrade;
 use crate::entity::mob::components::{BarterConfig, PickupItemsGoal};
 use crate::item::ItemStack;
 use crate::item::enchant::{item_tag, with_item_tag};
-use crate::server::game::world_stack;
+use crate::server::game::saved_stack;
 
 /// Why the saved equipment of a mob cannot be restored.
 #[derive(Debug, thiserror::Error)]
@@ -266,7 +266,7 @@ pub(in crate::entity::mob) fn read_item(
         None => false,
         Some(_) => return Err(wrong("an item with a Byte WasPickedUp")),
     };
-    let mut stack = world_stack(world, item_id, count)
+    let mut stack = saved_stack(world, item_id, count)
         .ok_or_else(|| GearDecodeError::UnknownItem(item_id.to_owned()))?;
     stack.damage = damage;
     match fields.get("tag") {

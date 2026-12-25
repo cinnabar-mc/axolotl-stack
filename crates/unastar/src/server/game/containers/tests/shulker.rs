@@ -354,6 +354,8 @@ fn a_made_up_box_holds_only_what_a_box_can() {
             [
                 (0, "minecraft:stone", 64),
                 (2, "minecraft:diamond_sword", 1),
+                // As of a pack that was taken out: it is kept, and does nothing.
+                (3, "addon:gone", 1),
                 (4, "minecraft:dirt", 1),
             ]
         );
