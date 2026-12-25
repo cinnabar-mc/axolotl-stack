@@ -4,6 +4,7 @@ use std::collections::HashMap;
 
 use bevy_ecs::prelude::*;
 use glam::DVec3;
+use jolyne::valentine::{actor_data_i_ds as ids, actor_flags};
 use zuri_nbt::{NBTTag, tag};
 
 use crate::dimension::Dimension;
@@ -11,19 +12,22 @@ use crate::dimension::portal::passers::CameThrough;
 use crate::ecs::resources::TickCounter;
 use crate::entity::components::{Health, OnGround, Position, Rotation, Tags, Velocity};
 use crate::entity::definition::DefinitionState;
+use crate::entity::definition::flags::ActorFlags;
+use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::definition::properties::{ActorProperties, NamedPropertyValue};
 use crate::entity::mob::MobKind;
 use crate::entity::mob::components::spawn_entity::SpawnEntityTimers;
+use crate::entity::mob::components::variant::appearance_id;
 use crate::entity::mob::components::{NameableConfig, Timer, TransformationDue};
-use crate::entity::mob::interaction::naming::CustomName;
+use crate::entity::mob::interaction::naming::{CustomName, NameShown};
 use crate::entity::mob::life::ageing::BabyAge;
 use crate::entity::mob::state::{BreedCooldown, InLove, Persistent};
 use crate::item::nbt::write_sorted;
 
 use super::{
     DIMENSION, FOLLOW_RANGE_ATTRIBUTE, HEALTH_ATTRIBUTE, KNOCKBACK_RESISTANCE_ATTRIBUTE,
-    PORTAL_COOLDOWN, SPAWN_BONUS_MODIFIER, SPAWN_BONUS_UUID, TIMER_FIRED, TIMER_REMAINING,
-    TIMER_SPAN, TRANSFORMATION,
+    PORTAL_COOLDOWN, SPAWN_BONUS_MODIFIER, SPAWN_BONUS_UUID, TIMER_AT, TIMER_FIRED,
+    TIMER_REMAINING, TIMER_SPAN, TRANSFORMATION,
 };
 use crate::entity::mob::attributes::{FollowRange, KnockbackResistance};
 
@@ -33,7 +37,8 @@ pub(super) fn list<T: Into<NBTTag>>(values: impl IntoIterator<Item = T>) -> NBTT
 
 /// Tags a record goes without when the actor has nothing to put there: one
 /// that is missing was dropped, not forgotten, so [`KeptTags`] leaves it out.
-const OPTIONAL_TAGS: [&str; 17] = [
+const OPTIONAL_TAGS: [&str; 19] = [
+    "ActiveEffects",
     "Age",
     "BreedCooldown",
     "ChestItems",
@@ -48,6 +53,7 @@ const OPTIONAL_TAGS: [&str; 17] = [
     PORTAL_COOLDOWN,
     "Tags",
     "entries",
+    TIMER_AT,
     TIMER_FIRED,
     TIMER_REMAINING,
     TIMER_SPAN,
@@ -239,11 +245,8 @@ pub(super) fn encode_mob(world: &World, mob: Entity, unique_id: i64) -> Vec<u8> 
         put("entries", timers.to_nbt(now));
     }
     if let Some(timer) = world.get::<Timer>(mob) {
-        put(
-            TIMER_REMAINING,
-            NBTTag::Int(remaining_ticks(timer.deadline, now).into()),
-        );
-        put(TIMER_SPAN, NBTTag::Int(timer.span_ticks.into()));
+        let at = i64::try_from(timer.deadline).unwrap_or(i64::MAX);
+        put(TIMER_AT, NBTTag::Long(at.into()));
         put(TIMER_FIRED, NBTTag::Byte(u8::from(timer.fired).into()));
     }
     if let Some(due) = world.get::<TransformationDue>(mob) {
@@ -254,6 +257,21 @@ pub(super) fn encode_mob(world: &World, mob: Entity, unique_id: i64) -> Vec<u8> 
     }
     for (name, value) in crate::entity::mob::gear::persist::save(world, mob) {
         put(name, value);
+    }
+    if let Some((name, value)) = super::effects::save(world, mob) {
+        put(name, value);
+    }
+    let shorn = world
+        .get::<ActorFlags>(mob)
+        .is_some_and(|flags| flags.get(actor_flags::SHEARED).unwrap_or(false));
+    put("Sheared", NBTTag::Byte(u8::from(shorn).into()));
+    if archetype.native.slime.is_some()
+        && let Some(size) = world
+            .get::<EntityMetadata>(mob)
+            .and_then(|metadata| appearance_id(metadata, ids::VARIANT))
+    {
+        let size = u8::try_from(size).unwrap_or(u8::MAX);
+        put("Size", NBTTag::Byte(size.into()));
     }
     for (name, value) in crate::entity::mob::life::wild_records::save(world, mob) {
         put(name, value);
@@ -288,7 +306,8 @@ pub(super) fn encode_mob(world: &World, mob: Entity, unique_id: i64) -> Vec<u8> 
     if let Some(name) = world.get::<CustomName>(mob) {
         let shown = world
             .get::<NameableConfig>(mob)
-            .is_some_and(|config| config.always_show);
+            .is_some_and(|config| config.always_show)
+            || world.get::<NameShown>(mob).is_some();
         put("CustomName", NBTTag::String(name.0.as_str().into()));
         put("CustomNameVisible", NBTTag::Byte(u8::from(shown).into()));
     }

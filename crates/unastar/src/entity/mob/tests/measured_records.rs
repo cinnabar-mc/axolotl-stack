@@ -40,9 +40,6 @@ const OPEN: &[&str] = &[];
 const OUR_TAGS: &[&str] = &[
     // The dimension of the world the record is in.
     "DimensionId",
-    // What BDS keeps as the tick a timer runs out in, `TimeStamp`.
-    "TimerRemaining",
-    "TimerSpan",
     // The rabbit's appetite: no rabbit BDS saved says anything of it.
     "CarrotsEaten",
     "MoreCarrotTicks",

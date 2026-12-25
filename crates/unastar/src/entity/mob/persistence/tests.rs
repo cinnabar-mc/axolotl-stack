@@ -887,3 +887,61 @@ fn leads_and_riders_bds_saved_hold_again() {
         save_all_chunks(&mut server);
     }
 }
+
+/// Actors of the menagerie BDS 1.26.51 saved come in as they were and go back with
+/// the same tags: a painting that looks north, slimes of three sizes, a zombie with
+/// Speed, a shorn sheep, the timer of a copper golem, names that show from afar.
+#[test]
+fn a_menagerie_of_bds_is_written_back_as_it_came() {
+    use crate::item::nbt::{DiskNbt, without_storage_keys};
+    #[derive(serde::Deserialize)]
+    struct Menagerie {
+        records: HashMap<String, String>,
+    }
+    let bds: Menagerie =
+        serde_json::from_str(include_str!("testdata/bds-1.26.51-menagerie.json")).unwrap();
+    let read = |record: &[u8]| {
+        let record = without_storage_keys(record);
+        match NBTTag::read(&mut &record[..], DiskNbt).unwrap() {
+            NBTTag::Compound(fields) => fields.0,
+            other => panic!("no compound: {other:?}"),
+        }
+    };
+    let mut server = GameServer::with_config(ServerConfig {
+        world: crate::world::WorldConfig::void_spawn_platform(1),
+        ..ServerConfig::default()
+    });
+    let world = server.ecs.world_mut();
+    let mut wrong = Vec::new();
+    for (name, record) in &bds.records {
+        let record = unhex(record);
+        let actor = restore_mob(world, &record).unwrap_or_else(|error| panic!("{name}: {error}"));
+        let (came, went) = (read(&record), read(&encode_for_tests(world, actor)));
+        for tag in [
+            "ActiveEffects",
+            "CustomName",
+            "CustomNameVisible",
+            "Direction",
+            "HasExecuted",
+            "Motif",
+            "Sheared",
+            "Size",
+            "TimeStamp",
+            "Variant",
+        ] {
+            // A name that is not there does not show on BDS either.
+            if came.contains_key(tag) && came.get(tag) != went.get(tag) {
+                wrong.push(format!("{name}: {:?}, BDS {:?}", went.get(tag), came[tag]));
+            }
+        }
+        if name.starts_with("zombie") {
+            let speed = world
+                .get::<crate::entity::components::Effects>(actor)
+                .unwrap();
+            let speed = speed.get(crate::entity::components::EffectType::SPEED);
+            assert_eq!(speed.expect("it runs").level, 1);
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+    assert_eq!(bds.records.len(), 7);
+}

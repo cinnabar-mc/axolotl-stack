@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use bevy_ecs::prelude::*;
 use glam::DVec3;
+use jolyne::valentine::actor_flags;
 use zuri_nbt::err::{NBTError, ReadError};
 use zuri_nbt::{NBTTag, tag};
 
@@ -13,8 +14,10 @@ use crate::dimension::portal::passers::{self, CameThrough};
 use crate::entity::components::{Health, OnGround, Projectile, Rotation, Tags, Velocity};
 use crate::entity::definition::properties::{ActorProperties, NamedPropertyValue, PropertyError};
 use crate::entity::definition::{GroupChange, apply_pending_definitions, queue_group_change};
+use crate::entity::mob::ai::set_flag;
 use crate::entity::mob::components::spawn_entity::SpawnEntityTimers;
 use crate::entity::mob::components::{Timer, TransformationConfig, TransformationDue};
+use crate::entity::mob::interaction::naming::NameShown;
 use crate::entity::mob::life::ageing::BabyAge;
 use crate::entity::mob::state::{BreedCooldown, InLove, Persistent};
 use crate::entity::mob::{MobKind, MobSpawnError, SpawnCause, derive_entity, spawn_mob};
@@ -26,8 +29,8 @@ use super::loose::kept::Ages;
 use super::save::{KeptTags, current_tick};
 use super::{
     ActorIds, DIMENSION, FOLLOW_RANGE_ATTRIBUTE, HEALTH_ATTRIBUTE, KNOCKBACK_RESISTANCE_ATTRIBUTE,
-    MobUniqueId, PORTAL_COOLDOWN, SPAWN_BONUS_MODIFIER, TIMER_FIRED, TIMER_REMAINING, TIMER_SPAN,
-    TRANSFORMATION,
+    MobUniqueId, PORTAL_COOLDOWN, SPAWN_BONUS_MODIFIER, TIMER_AT, TIMER_FIRED, TIMER_REMAINING,
+    TIMER_SPAN, TRANSFORMATION,
 };
 use crate::entity::mob::attributes::{FollowRange, KnockbackResistance};
 
@@ -309,14 +312,14 @@ fn restore_in(
     }
     if identifier == painting::IDENTIFIER {
         let motif = fields.string("Motif")?;
-        let direction = match fields.byte("Dir")? {
+        // BDS wrote `Dir` 0 for paintings that look north and hangs one by
+        // `Direction`.
+        let direction = match fields.byte("Direction")? {
             Some(direction) => direction,
-            None => fields
-                .byte("Direction")?
-                .ok_or(ActorDecodeError::MissingField {
-                    name: "Dir",
-                    kind: "Byte",
-                })?,
+            None => fields.byte("Dir")?.ok_or(ActorDecodeError::MissingField {
+                name: "Direction",
+                kind: "Byte",
+            })?,
         };
         return painting::restore(world, position, direction, motif, unique_id)
             .ok_or_else(|| ActorDecodeError::Painting(motif.to_owned()).into());
@@ -512,7 +515,12 @@ fn restore_state(
         .int(TIMER_REMAINING)?
         .zip(fields.int(TIMER_SPAN)?)
         .filter(|(remaining, _)| *remaining >= 0);
+    let timer_at = fields
+        .optional_long(TIMER_AT)?
+        .and_then(|at| u64::try_from(at).ok());
     let timer_fired = fields.flag(TIMER_FIRED)?;
+    let shorn = fields.flag("Sheared")?;
+    let name_shown = fields.flag("CustomNameVisible")?;
     let transformation = fields.int(TRANSFORMATION)?;
     let color = match fields.0.get("Color") {
         None => None,
@@ -621,7 +629,12 @@ fn restore_state(
         crate::entity::mob::leash::restore(world, mob, holder);
     }
     // The composition started its timer afresh; go on with the saved one.
-    if let Some((remaining, span_ticks)) = timer
+    if let Some(at) = timer_at
+        && let Some(mut timer) = world.get_mut::<Timer>(mob)
+    {
+        timer.deadline = at;
+        timer.fired = timer_fired;
+    } else if let Some((remaining, span_ticks)) = timer
         && let Some(mut timer) = world.get_mut::<Timer>(mob)
     {
         timer.deadline = now + u64::from(remaining.unsigned_abs());
@@ -642,6 +655,13 @@ fn restore_state(
         timers.restore(fields.0.get("entries"), legacy, now);
     }
     crate::entity::mob::gear::persist::restore(world, mob, fields.0)?;
+    super::effects::restore(world, mob, fields.0)?;
+    if shorn {
+        set_flag(&mut world.entity_mut(mob), actor_flags::SHEARED, true);
+    }
+    if name_shown {
+        world.entity_mut(mob).insert(NameShown);
+    }
     crate::entity::mob::life::wild_records::restore(world, mob, fields.0)?;
     crate::entity::mob::armor_stand::restore(world, mob, fields.0)?;
     crate::entity::mob::life::allay::restore(world, mob, fields.0)?;
