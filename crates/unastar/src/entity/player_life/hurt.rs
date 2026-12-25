@@ -484,10 +484,10 @@ fn send_hurt_event(world: &World, player: Entity, cause: ActorDamageCause) {
 
 /// Push `player` away from `from` (horizontally) with each of `pushes` in
 /// turn, the native knockback ([`knockback_velocity`]) scaled by the
-/// knockback resistance of its armour. The push keeps half the player's velocity: the one its last
-/// input reported, which is what BDS simulates for it (at rest 0.0784
-/// down, so a netherite-clad victim leaves at 0.6 x 0.48 - 0.0392), or an
-/// earlier push of this tick. It goes to the player and its viewers as
+/// knockback resistance of its armour. The push keeps half the player's
+/// velocity: that of the server's copy after its last input, as BDS keeps its
+/// own (at rest 0.0784 down, so a netherite-clad victim leaves at 0.6 x 0.48 -
+/// 0.0392), or an earlier push of this tick. It goes to the player and its viewers as
 /// `SetActorMotion`, counts as the player's next move (`super::motion`) and
 /// is the velocity of the server's copy from the next input on
 /// (`super::authority`).
@@ -541,10 +541,7 @@ pub(crate) fn knock_player(world: &mut World, player: Entity, from: DVec3, power
 /// claims: a push the server gives must not carry a made-up one along.
 pub(crate) fn push_player(world: &mut World, player: Entity, push: DVec3) {
     let own = match world.get::<super::authority::PlayerMotion>(player) {
-        Some(motion) => {
-            let velocity = motion.push.unwrap_or(motion.body.velocity);
-            DVec3::from_array(velocity.map(f64::from))
-        }
+        Some(motion) => DVec3::from_array(motion.next_velocity().map(f64::from)),
         // No world to simulate in.
         None => world
             .get::<PlayerInput>(player)
@@ -619,10 +616,9 @@ fn set_pushed_velocity(world: &mut World, player: Entity, velocity: DVec3, count
 
 /// The largest speed on any axis a knockback keeps or gives: a living body's
 /// terminal fall speed (0.08 x 0.98 / 0.02 = 3.92 blocks a tick). This is
-/// a server bound, not a BDS measurement: the velocity a knockback keeps is
-/// the client's reported `pos_delta`, so a crafted one (or pushes stacked in
-/// one tick) must not launch the player. Every push of the BDS 1.26.51 PvP
-/// sweep stays far below it.
+/// a server bound, not a BDS measurement: pushes stacked in one tick must not
+/// launch the player. Every push of the BDS 1.26.51 PvP sweep stays far below
+/// it.
 const MAX_KNOCKBACK_SPEED: f64 =
     LIVING_GRAVITY * LIVING_VERTICAL_DRAG / (1.0 - LIVING_VERTICAL_DRAG);
 

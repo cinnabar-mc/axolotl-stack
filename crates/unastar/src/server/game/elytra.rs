@@ -20,6 +20,7 @@
 use bevy_ecs::prelude::*;
 
 use crate::entity::components::{ArmourInventory, GameMode, PlayerState};
+use crate::entity::player_life::authority::{Elytra, PlayerMotion};
 use crate::item::ItemStack;
 use crate::server::game::durability::{max_durability, send_armour_damage, wear};
 
@@ -46,6 +47,18 @@ fn elytra_left(stack: &ItemStack) -> Option<i32> {
 /// Whether `stack` lets its wearer glide.
 pub fn can_glide_with(stack: &ItemStack) -> bool {
     elytra_left(stack).is_some_and(|left| left > 1)
+}
+
+/// The elytra in the chest slot of `armour`, as the movement simulation asks for it.
+pub fn worn_elytra(armour: &ArmourInventory) -> Elytra {
+    let chest = armour.chestplate();
+    if can_glide_with(chest) {
+        Elytra::Fit
+    } else if chest.item_id() == ELYTRA {
+        Elytra::WornOut
+    } else {
+        Elytra::None
+    }
 }
 
 /// Exclusive system, after movement: gliding players without a usable
@@ -104,7 +117,12 @@ fn glide_ticks(world: &World, player: Entity) -> u32 {
     world.get::<GlideTicks>(player).map_or(0, |ticks| ticks.0)
 }
 
+/// The player glides no more, and neither does the server's copy of it, which would
+/// say otherwise at the next input.
 fn stop(world: &mut World, player: Entity) {
+    if let Some(mut motion) = world.get_mut::<PlayerMotion>(player) {
+        motion.end_glide();
+    }
     if let Some(mut state) = world.get_mut::<PlayerState>(player) {
         state.gliding = false;
     }

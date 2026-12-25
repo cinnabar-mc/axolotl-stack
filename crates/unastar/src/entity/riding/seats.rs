@@ -115,8 +115,11 @@ pub fn seated(position: DVec3) -> Outcome {
         position,
         on_ground: true,
         jumped: false,
+        velocity: DVec3::ZERO,
         correction: None,
         judgement: Judgement::Trusted(Trust::Unsimulated),
+        glide: None,
+        late_push: false,
     }
 }
 

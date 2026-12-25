@@ -7,6 +7,10 @@
 //! judged against it, as BDS 1.26.51 does (`player_life::authority`, which
 //! answers with `CorrectPlayerMovePrediction`); inputs the simulation does
 //! not cover are trusted within [`MAX_AUTH_INPUT_MOVE_DELTA_PER_TICK`].
+//! An input past what the player's time allows ([`InputPace`]) is not played: it
+//! turns the player, and what it starts or stops counts, but it moves nobody, ends
+//! or begins no fall, advances no break and is not relayed; a client that says it
+//! is elsewhere is corrected.
 //! A client's flight toggles count only in a game mode that can fly. A
 //! player that rides stays on its seat (`entity::riding`): neither its position
 //! nor its movement toggles are read here; what it says of a vehicle is judged
@@ -32,27 +36,54 @@ use super::packet_queues::{
     BlockAction, BlockPacketQueue, MovementEvents, MovementInput, MovementPacketQueue,
 };
 use crate::ecs::events::ServerEvent;
+use crate::ecs::resources::RealTime;
 use crate::entity::components::transform::{Position, Rotation};
 use crate::entity::components::{
     ArmourInventory, Effects, GameMode, PlayerInput, PlayerSession, PlayerState,
 };
 use crate::entity::mob::environment::exposure::Freezing;
 use crate::entity::player_life::authority::{
-    LoadedBlocks, MAX_TRUSTED_MOVE, MotionTable, Outcome, PlayerMotion, Situation, WorldTerrain,
-    movement_effects_of, movement_gear_of,
+    Elytra, LoadedBlocks, MAX_TRUSTED_MOVE, MotionTable, Outcome, PlayerMotion, Situation,
+    WorldTerrain, movement_effects_of, movement_gear_of,
 };
-use crate::entity::player_life::environment::PlayerFall;
-use crate::entity::player_life::motion::{Move, PlayerMoves, Toggles, has_elytra};
+use crate::entity::player_life::environment::{FallStep, PlayerFall};
+use crate::entity::player_life::motion::{Move, PlayerMoves, Toggles};
 use crate::entity::player_life::pvp::{InputStart, Swing};
 use crate::entity::riding::Riding;
 use crate::entity::vehicle::steer::{SteerReport, SteerReports};
 use crate::protection::settling::{Moment, Nearby};
 use crate::protection::{Exploit, Guard};
+use crate::server::game::elytra::worn_elytra;
 use crate::server::game::types::BlockRegistryResource;
 use crate::world::ChunkManager;
 use crate::world::ecs::ChunkData;
 use jolyne::valentine::types::{EnumsPlayerActionType, EnumsPlayerAuthInputPacketPayloadInputData};
 use jolyne::valentine::{CorrectPlayerMovePredictionPacket, McpePacket};
+use unastar_rules::movement::pace::{Pace, TICK};
+use unastar_rules::movement::{pitch_in_range, yaw_in_range};
+
+/// The movement inputs a player may still send ([`Pace`]). Apart from its
+/// [`PlayerMotion`], which starts anew when it gets off a mount.
+#[derive(Component, Debug, Default)]
+pub struct InputPace(Pace);
+
+/// The players' [`InputPace`], and the time that went by.
+#[derive(SystemParam)]
+pub struct Pacing<'w, 's> {
+    paces: Query<'w, 's, &'static mut InputPace>,
+    time: Option<Res<'w, RealTime>>,
+}
+
+impl Pacing<'_, '_> {
+    /// A server tick went by: the time since the last one, also for a player that
+    /// came from another dimension, whose own ticks do not count.
+    fn tick(&mut self) {
+        let passed = self.time.as_ref().map_or(TICK, |time| time.passed());
+        for mut pace in &mut self.paces {
+            pace.0.tick(passed);
+        }
+    }
+}
 
 /// What the simulation reads about a player besides its movement.
 #[derive(QueryData)]
@@ -61,7 +92,7 @@ pub(crate) struct Condition {
     effects: Option<&'static Effects>,
     /// The cold of powder snow slows it.
     freezing: Option<&'static Freezing>,
-    /// An elytra, movement enchantments.
+    /// An elytra, movement enchantments, leather boots.
     armour: Option<&'static ArmourInventory>,
 }
 
@@ -138,7 +169,7 @@ pub fn apply_movement(
     mut starts: Query<&mut InputStart>,
     tick: Option<Res<crate::ecs::resources::TickCounter>>,
     sleepers: Query<(), With<crate::entity::player_life::sleep::Sleeping>>,
-    mut riding: RidingInputs,
+    (mut riding, mut pacing): (RidingInputs, Pacing),
     mut guard: Guard,
 ) {
     let now = tick.map_or(0, |tick| tick.current);
@@ -151,7 +182,20 @@ pub fn apply_movement(
         riders: &riding.riders,
         trusted: guard.allows(Exploit::FalsePosition),
     };
-    for (entity, input) in queue.0.drain(..) {
+    pacing.tick();
+    // The copy glides only while the player does: the server may have refused the
+    // glide since, or ended it with its elytra.
+    for (_, _, state, .., motion, _) in &mut players {
+        if let Some(mut motion) = motion.filter(|motion| motion.body.gliding)
+            && !state.gliding
+        {
+            motion.end_glide();
+        }
+    }
+    for (entity, mut input) in queue.0.drain(..) {
+        if let MovementInput::AuthInput(pk) = &mut input {
+            bring_angles_into_range(pk);
+        }
         match input {
             MovementInput::AuthInput(pk) if sleepers.contains(entity) => {
                 // A sleeper stays in its bed (`player_life::sleep`): its
@@ -211,6 +255,10 @@ pub fn apply_movement(
                         },
                     };
                 }
+                let in_time = pacing
+                    .paces
+                    .get_mut(entity)
+                    .map_or(true, |mut pace| pace.0.take());
                 let counted = guard.counts();
                 if counted && let Some(moment) = moment_of(entity, &players, &world) {
                     let round_trip = sessions.get(entity).ok().and_then(|s| s.round_trip());
@@ -218,7 +266,7 @@ pub fn apply_movement(
                 }
                 // A rejected input is rejected whole, block actions included.
                 let Some(correction) =
-                    process_auth_input(entity, &pk, &mut players, &mut events, &world)
+                    process_auth_input(entity, &pk, in_time, &mut players, &mut events, &world)
                 else {
                     guard.report_false_position(entity);
                     continue;
@@ -226,7 +274,9 @@ pub fn apply_movement(
                 if counted && let Ok((position, ..)) = players.get(entity) {
                     guard.after_input(entity, position.0);
                 }
-                if correction.is_some() {
+                // One that is not played is corrected for coming too soon, as an
+                // honest client's are after a long lag.
+                if in_time && correction.is_some() {
                     guard.report_false_position(entity);
                 }
                 if let Some(correction) = correction
@@ -241,8 +291,8 @@ pub fn apply_movement(
                     let _ = session.send(McpePacket::from(correction));
                 }
                 // What it says of the vehicle or mount it rides, to be judged
-                // there.
-                if riding.riders.contains(entity) {
+                // there: a mount goes no faster for more inputs either.
+                if in_time && riding.riders.contains(entity) {
                     if let Some(steering) = riding.steering.as_mut() {
                         steering.push(entity, SteerReport::of(&pk));
                     }
@@ -253,9 +303,10 @@ pub fn apply_movement(
                         ));
                     }
                 }
-                // Every accepted input is relayed to the player's viewers.
-                if let (Some(relayed), Some((pitch, yaw)), Ok((position, rotation, ..))) =
-                    (relayed.as_mut(), before, players.get(entity))
+                // Every played input is relayed to the player's viewers.
+                if in_time
+                    && let (Some(relayed), Some((pitch, yaw)), Ok((position, rotation, ..))) =
+                        (relayed.as_mut(), before, players.get(entity))
                 {
                     relayed.0.push(crate::server::player_view::RelayedMove {
                         player: entity,
@@ -275,12 +326,18 @@ pub fn apply_movement(
                         .extend(item_requests(&pk).map(|request| (entity, request)));
                 }
 
-                // Every accepted input goes to the block system, with or
+                // Every played input goes to the block system, with or
                 // without block actions: a break advances once per input.
-                block_queue.0.push((
-                    entity,
-                    BlockAction::AuthInputActions(pk.player_block_actions.unwrap_or_default()),
-                ));
+                let actions = pk.player_block_actions.unwrap_or_default();
+                if in_time {
+                    block_queue
+                        .0
+                        .push((entity, BlockAction::AuthInputActions(actions)));
+                } else {
+                    block_queue
+                        .0
+                        .push((entity, BlockAction::HeldInputActions(actions)));
+                }
             }
             MovementInput::PlayerAction(pk) => {
                 process_player_action(entity, &pk, &mut players, &mut events);
@@ -314,11 +371,13 @@ fn item_requests(
 
 /// Process a PlayerAuthInput packet: position, rotation, input flags, the
 /// sneak and flight toggles; the move and the other toggles go to
-/// [`PlayerMoves`]. Returns the correction to send, if any, or `None` for
-/// an input rejected whole.
+/// [`PlayerMoves`]. Of one that is not `in_time` ([`InputPace`]) only the
+/// rotation and the toggles count, which a client sends once and goes by.
+/// Returns the correction to send, if any, or `None` for an input rejected whole.
 fn process_auth_input(
     entity: Entity,
     pk: &jolyne::valentine::PlayerAuthInputPacket,
+    in_time: bool,
     players: &mut MovingPlayers,
     events: &mut ResMut<MovementEvents>,
     world: &MovementWorld<'_, '_, '_>,
@@ -364,7 +423,7 @@ fn process_auth_input(
     let outcome = if riding {
         crate::entity::riding::seats::seated(old_pos)
     } else {
-        judge_position(entity, pk, old_pos, motion, &situation, world)?
+        judge_position(entity, pk, in_time, old_pos, motion, &situation, world)?
     };
     let new_pos = outcome.position;
     pos.0 = new_pos;
@@ -375,29 +434,7 @@ fn process_auth_input(
     rot.yaw = pk.player_rotation.y;
     rot.head_yaw = pk.player_head_rotation;
 
-    // Update input
-    let was_jumping = input.jumping;
-    input.move_x = pk.move_vector.x;
-    input.move_z = pk.move_vector.y;
-    input.jumping = input_data.contains(&EnumsPlayerAuthInputPacketPayloadInputData::Jumping)
-        || input_data.contains(&EnumsPlayerAuthInputPacketPayloadInputData::Startjumping);
-    let jumped = input.jumping && !was_jumping;
-    input.sneaking = input_data.contains(&EnumsPlayerAuthInputPacketPayloadInputData::Sneaking);
-    input.sprinting = input_data.contains(&EnumsPlayerAuthInputPacketPayloadInputData::Sprinting);
     input.tick = pk.client_tick.inputtick as i64;
-    // Kept by a knockback (`player_life::hurt`); bounded like a move.
-    input.velocity = DVec3::new(
-        f64::from(pk.pos_delta.x),
-        f64::from(pk.pos_delta.y),
-        f64::from(pk.pos_delta.z),
-    )
-    .clamp(
-        DVec3::splat(-MAX_AUTH_INPUT_MOVE_DELTA_PER_TICK),
-        DVec3::splat(MAX_AUTH_INPUT_MOVE_DELTA_PER_TICK),
-    );
-    // The ground contact after the move: the copy's (a trusted input's
-    // vertical collision).
-    input.on_ground = outcome.on_ground;
 
     // The sneak toggles apply here; sprint, swim and glide are settled with
     // the world at hand (`player_life::motion`).
@@ -410,14 +447,55 @@ fn process_auth_input(
         state.sneaking = false;
         toggle_sneak = Some(false);
     }
+    let sneak_event = toggle_sneak.map(|is_sneaking| ServerEvent::PlayerToggleSneak {
+        entity,
+        is_sneaking,
+    });
+    let toggles = if riding {
+        Toggles::default()
+    } else {
+        Toggles {
+            start_sprint: has(Flag::Startsprinting),
+            stop_sprint: has(Flag::Stopsprinting),
+            start_swim: has(Flag::Startswimming),
+            stop_swim: has(Flag::Stopswimming),
+            start_glide: has(Flag::Startgliding),
+            stop_glide: has(Flag::Stopgliding),
+        }
+    };
+    if !in_time {
+        // Nothing else: no move, so no landing, no fall that begins anew, no jump,
+        // no exhaustion and no end of `MOVING` or of a push.
+        if let Some(mut moves) = moves {
+            moves.ask(toggles);
+        }
+        events.0.extend(sneak_event);
+        return Some(outcome.correction);
+    }
+
+    // Update input
+    let was_jumping = input.jumping;
+    input.move_x = pk.move_vector.x;
+    input.move_z = pk.move_vector.y;
+    input.jumping = input_data.contains(&EnumsPlayerAuthInputPacketPayloadInputData::Jumping)
+        || input_data.contains(&EnumsPlayerAuthInputPacketPayloadInputData::Startjumping);
+    let jumped = input.jumping && !was_jumping;
+    input.sneaking = input_data.contains(&EnumsPlayerAuthInputPacketPayloadInputData::Sneaking);
+    input.sprinting = input_data.contains(&EnumsPlayerAuthInputPacketPayloadInputData::Sprinting);
+    // Kept by a knockback (`player_life::hurt`): the copy's, never what the
+    // client says, which the push would hand back to the copy as its own.
+    input.velocity = outcome.velocity;
+    // The ground contact after the move: the copy's.
+    input.on_ground = outcome.on_ground;
 
     if let Some(mut fall) = fall {
-        fall.after_move(
-            new_pos.y - old_pos.y,
-            input.on_ground,
-            state.flying,
-            state.gliding,
-        );
+        fall.after_move(FallStep {
+            dy: new_pos.y - old_pos.y,
+            on_ground: input.on_ground,
+            flying: state.flying,
+            glide: outcome.glide,
+            late_push: outcome.late_push,
+        });
         // A slow-falling body counts no fall, as a mob's does not (BDS
         // 1.26.51: a cow slow falling 20 blocks lands unhurt).
         if situation.effects.slow_falling {
@@ -438,18 +516,7 @@ fn process_auth_input(
                 on_ground: input.on_ground,
             },
             pk.move_vector.y > 0.0,
-            if riding {
-                Toggles::default()
-            } else {
-                Toggles {
-                    start_sprint: has(Flag::Startsprinting),
-                    stop_sprint: has(Flag::Stopsprinting),
-                    start_swim: has(Flag::Startswimming),
-                    stop_swim: has(Flag::Stopswimming),
-                    start_glide: has(Flag::Startgliding),
-                    stop_glide: has(Flag::Stopgliding),
-                }
-            },
+            toggles,
         );
     }
 
@@ -464,12 +531,7 @@ fn process_auth_input(
     if jumped {
         events.0.push(ServerEvent::PlayerJump { entity });
     }
-    if let Some(is_sneaking) = toggle_sneak {
-        events.0.push(ServerEvent::PlayerToggleSneak {
-            entity,
-            is_sneaking,
-        });
-    }
+    events.0.extend(sneak_event);
     Some(outcome.correction)
 }
 
@@ -482,9 +544,7 @@ fn moment_of(
     let (position, _, _, _, _, _, motion, condition) = players.get(entity).ok()?;
     Some(Moment {
         eye: position.0,
-        pushed: motion.is_some_and(|motion| {
-            motion.push.is_some() || motion.just_pushed() || motion.authority.resting()
-        }),
+        pushed: motion.is_some_and(|motion| motion.just_pushed() || motion.authority.resting()),
         riding: world.riders.contains(entity),
         // Not the cold, which changes with every tick and only a little.
         effects: movement_effects_of(condition.and_then(|condition| condition.effects), None),
@@ -498,11 +558,12 @@ fn moment_of(
 
 /// The input's outcome: the server's copy judges it, or, for a player
 /// without one (no world to simulate in), the reported position is taken
-/// within [`MAX_AUTH_INPUT_MOVE_DELTA_PER_TICK`] of `old_pos`. `None`
-/// rejects the input whole.
+/// within [`MAX_AUTH_INPUT_MOVE_DELTA_PER_TICK`] of `old_pos`. One that is not
+/// `in_time` leaves the copy where it is. `None` rejects the input whole.
 fn judge_position(
     entity: Entity,
     pk: &jolyne::valentine::PlayerAuthInputPacket,
+    in_time: bool,
     old_pos: DVec3,
     motion: Option<Mut<PlayerMotion>>,
     situation: &Situation,
@@ -514,6 +575,11 @@ fn judge_position(
         f64::from(pk.position.z),
     );
     let outcome = match (motion, world.terrain_parts()) {
+        (Some(mut motion), _) if !in_time => Some(motion.hold(pk)),
+        (None, _) if !in_time => Some(Outcome {
+            position: old_pos,
+            ..Outcome::reported(pk)
+        }),
         (Some(mut motion), Some((blocks, table))) => {
             let terrain = WorldTerrain {
                 blocks: &blocks,
@@ -541,10 +607,20 @@ fn judge_position(
 fn situation_of(condition: &ConditionItem<'_, '_>, flying: bool) -> Situation {
     Situation {
         flight: flying || *condition.mode == GameMode::Spectator,
-        glide: condition.armour.is_some_and(has_elytra),
+        elytra: condition.armour.map_or(Elytra::None, worn_elytra),
         effects: movement_effects_of(condition.effects, condition.freezing),
         gear: movement_gear_of(condition.armour),
     }
+}
+
+/// Turn a pitch and yaws no head can have into ones it can ([`pitch_in_range`],
+/// [`yaw_in_range`]), before anything reads them: the server's copy, a riptide's
+/// launch, and the player's [`Rotation`], by which it throws, shoots, clicks and
+/// steers, and which its viewers are told. What is no number stays none.
+fn bring_angles_into_range(pk: &mut jolyne::valentine::PlayerAuthInputPacket) {
+    pk.player_rotation.x = pitch_in_range(pk.player_rotation.x);
+    pk.player_rotation.y = yaw_in_range(pk.player_rotation.y);
+    pk.player_head_rotation = yaw_in_range(pk.player_head_rotation);
 }
 
 /// Whether every value the server takes from a `PlayerAuthInput` (position, rotation,
@@ -710,6 +786,28 @@ mod tests {
             0,
             "rejected inputs act on no block"
         );
+    }
+
+    /// What a client sends as its pitch and yaws is any number; the player looks a way
+    /// a head can. A yaw within a turn stays as sent, a head's too, as BDS passes them
+    /// on, and a pitch keeps its sine, as BDS steers a swimmer by it.
+    #[test]
+    fn angles_no_head_can_have_are_brought_into_range() {
+        let (mut world, player) = movement_world();
+        for (sent, looks) in [
+            ([-90.0, 360.0, -210.0], [-90.0, 360.0, -210.0]),
+            ([120.0, 0.0, 0.0], [60.0, 0.0, 0.0]),
+            ([-120.0, 0.0, 0.0], [-60.0, 0.0, 0.0]),
+            ([-320.0, 1000.0, 5000.0], [40.0, -80.0, -40.0]),
+        ] {
+            let [pitch, yaw, head_yaw] = sent;
+            let input = auth_input([0.5, 70.0, 0.5], [pitch, yaw], head_yaw);
+            let (_, rotation) = apply(&mut world, player, input);
+            assert_eq!(rotation, looks, "{sent:?}");
+        }
+        let huge = auth_input([0.5, 70.0, 0.5], [f32::MIN, f32::MAX], 1.0e9);
+        let (_, [pitch, yaw, head_yaw]) = apply(&mut world, player, huge);
+        assert!(pitch.abs() <= 90.0 && yaw.abs() <= 180.0 && head_yaw.abs() <= 180.0);
     }
 
     #[test]

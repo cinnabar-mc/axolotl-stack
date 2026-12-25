@@ -375,6 +375,27 @@ fn a_boat_out_of_control_is_not_rowed() {
     assert!(went < 1.0, "{went}");
 }
 
+/// Who has used up its time on foot has none left in a boat, though the boat would
+/// take 20 reports at once of a driver that was silent.
+#[test]
+fn a_driver_has_no_more_time_than_on_foot() {
+    let (mut h, boat) = beside(true);
+    super::authority::use_up_time(&mut h);
+    mounted(&mut h, boat);
+    h.drain();
+    let start = feet_of(&mut h, boat);
+    let (mut feet, mut speed) = (start, 0.0);
+    for tick in 1000..1020 {
+        speed = speed * 0.9 + 0.04;
+        feet -= DVec3::Z * speed;
+        let input = rowed(&mut h, boat, feet, tick);
+        h.route(input);
+    }
+    h.tick();
+    let went = start.distance(feet_of(&mut h, boat));
+    assert!(went < 1.0 && start.distance(feet) > 4.0, "{went}");
+}
+
 #[test]
 fn a_boat_drifts_on_when_its_driver_falls_silent() {
     let (mut h, boat) = aboard(true);
