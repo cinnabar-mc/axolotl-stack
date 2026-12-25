@@ -178,9 +178,23 @@ fn stirs(world: &World) -> bool {
         || world
             .get_resource::<Builds>()
             .is_some_and(|builds| !builds.is_idle())
+        || is_placing(world)
         || world
             .try_query_filtered::<(), With<Player>>()
             .is_some_and(|mut players| players.iter(world).next().is_some())
+}
+
+/// Whether a structure of `/place` waits for its chunks in `world`.
+#[cfg(feature = "bedrock-worldgen")]
+fn is_placing(world: &World) -> bool {
+    world
+        .get_resource::<crate::server::game::placing::Placings>()
+        .is_some_and(|placings| !placings.is_idle())
+}
+
+#[cfg(not(feature = "bedrock-worldgen"))]
+fn is_placing(_: &World) -> bool {
+    false
 }
 
 /// Runs `f` in `dimension`'s world, with the server-wide state there;

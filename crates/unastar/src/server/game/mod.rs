@@ -77,6 +77,8 @@ pub(crate) mod placement;
 mod placement_capture_tests;
 #[cfg(test)]
 mod placement_item_tests;
+#[cfg(feature = "bedrock-worldgen")]
+pub(crate) mod placing;
 mod plugins;
 pub(crate) mod power;
 #[cfg(test)]
@@ -1202,6 +1204,14 @@ impl GameServer {
         // Structures that waited for their chunks or are animated (exclusive).
         ecs.schedule_mut().add_systems(
             crate::command::exec::structure::tick_builds
+                .in_set(EntityLogicSet)
+                .after(containers::end_tick)
+                .before(block_update::stepped::step_on_blocks),
+        );
+        // `/place` structures that waited for their chunks (exclusive).
+        #[cfg(feature = "bedrock-worldgen")]
+        ecs.schedule_mut().add_systems(
+            placing::tick
                 .in_set(EntityLogicSet)
                 .after(containers::end_tick)
                 .before(block_update::stepped::step_on_blocks),
