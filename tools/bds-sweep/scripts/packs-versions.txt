@@ -1,0 +1,8 @@
+# Session K1: how a block document's format version changes what clients are told.
+#   python tools/bds-sweep/player_script.py tools/bds-sweep/scripts/packs-versions.txt --label packs-versions
+# Read: StartGame.block_properties, `minecraft:geometry` and `minecraft:material_instances` of each version's block.
+property content-log-console-output-enabled=true
+pack behavior versions
+launch Maker
+wait 1
+quit Maker

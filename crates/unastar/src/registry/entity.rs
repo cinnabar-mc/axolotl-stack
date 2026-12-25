@@ -86,12 +86,24 @@ impl EntityRegistry {
     /// Measured: the number, the base identifier, which without a class is a bare
     /// `minecraft:`, and that a spawnable one has a spawn egg.
     pub(super) fn register_addon(&mut self, definition: &ActorDefinition) {
+        // Measured: the player keeps the last number, whatever packs add.
         let last = self.iter().map(|entity| entity.runtime_id).max();
+        let player = self
+            .get_by_name("minecraft:player")
+            .filter(|player| Some(player.runtime_id) == last)
+            .map(|player| player.id);
+        if let Some(player) = player.and_then(|id| self.get_mut(id)) {
+            player.runtime_id += 1;
+        }
+        let next = match player {
+            Some(_) => last,
+            None => last.map(|last| last + 1),
+        };
         let collision = definition.components.get("minecraft:collision_box");
         let size = |name: &str| Some(collision?.get(name)?.as_f64()? as f32);
         let entry = EntityEntry {
             id: self.len() as u32,
-            runtime_id: last.map_or(1, |last| last + 1),
+            runtime_id: next.unwrap_or(1),
             string_id: definition.identifier().to_owned(),
             base_identifier: definition
                 .description

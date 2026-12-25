@@ -172,8 +172,10 @@ fn a_new_entity_with_a_vanilla_class_is_listed_and_summoned() {
         .iter()
         .map(|vanilla| vanilla.rid)
         .max();
-    // After `ours:classless`, by name.
-    assert_eq!(Some(listed.runtime_id - 2), highest);
+    // After `ours:classless`, by name; the player moves up behind them.
+    assert_eq!(Some(listed.runtime_id - 1), highest);
+    let player = entities.get_by_name("minecraft:player").unwrap();
+    assert_eq!(player.runtime_id, listed.runtime_id + 1);
     assert!(listed.is_summonable);
     assert!(entities.get_by_name("ours:classless").is_some());
     let sent = &world.resource::<ServerWorldTemplate>().0.available_entities;

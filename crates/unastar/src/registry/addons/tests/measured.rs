@@ -11,14 +11,18 @@ use super::*;
 use crate::entity::mob::MobKind;
 use crate::server::game::placement::{PlacementInput, turned_by_traits};
 
-/// What BDS answered under `new`.
-fn table() -> Value {
+/// What BDS answered under `part`.
+fn part(part: &str) -> Value {
     let text = include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../unastar-data/data/measured/packs.json"
     ));
     let table: Value = serde_json::from_str(text).expect("a table");
-    table["new"].clone()
+    table[part].clone()
+}
+
+fn table() -> Value {
+    part("new")
 }
 
 /// The pack's documents in the order of their files, as the server reads them.
@@ -199,5 +203,33 @@ fn new_entities_are_listed_and_equipped_as_on_bds() {
             .map(|name| format!("minecraft:{name}"))
             .collect();
         assert!(ours.iter().copied().eq(theirs.iter()), "{name}: {ours:?}");
+    }
+}
+
+/// A full block in documents of thirteen format versions: which geometry clients are
+/// told, and with which defaults.
+#[test]
+fn a_blocks_format_version_changes_what_bds_changes() {
+    for (version, bds) in part("versions").as_object().unwrap() {
+        let block = json!({"format_version": version, "minecraft:block": {
+            "description": {"identifier": "ours:block"},
+            "components": {
+                "minecraft:geometry": "minecraft:geometry.full_block",
+                "minecraft:material_instances": {"*": {"texture": "stone"}}}}});
+        let addons = Addons::read(vec![pack("p", &[("blocks/a.json", block)])]);
+        assert_eq!(addons.problems(), Vec::<String>::new(), "{version}");
+        let told = blocks_of(&server(addons)).to_block_properties();
+        let told = told.iter().find(|told| *told.block_name == *"ours:block");
+        let definition = told.unwrap().block_definition.0.to_vec();
+        let after = |key: &[u8]| {
+            let at = definition.windows(key.len()).position(|part| part == key);
+            definition[at.unwrap() + key.len()]
+        };
+        let ours = json!([
+            after(b"isV1Fullblock") != 0,
+            after(b"ignoreGeometryForIsSolid") != 0,
+            after(b"packed_bools"),
+        ]);
+        assert_eq!(&ours, bds, "{version}");
     }
 }

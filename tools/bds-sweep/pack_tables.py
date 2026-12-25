@@ -3,7 +3,7 @@
     python tools/bds-sweep/pack_tables.py
 
 Reads the last capture of `packs-new`, `packs-cameras`, `packs-nocheats`, `packs-chat-dropped`, `packs-chat-disabled`,
-`packs-closed` and `packs-seed-*` (each made by `player_script.py scripts/NAME.txt --label NAME`) and writes
+`packs-closed` and `packs-seed-*`, `packs-versions` (each made by `player_script.py scripts/NAME.txt --label NAME`) and writes
 `crates/unastar-data/data/measured/packs.json` with its manifest entry.
 """
 
@@ -200,6 +200,17 @@ def cameras(session: Path) -> dict:
     }
 
 
+def versions(session: Path) -> dict:
+    """Of the full block in a document of each format version: `[its geometry is the old one, ignoreGeometryForIsSolid, packed_bools]`."""
+    start = raw(session, 'Maker', 'StartGamePacket')
+    out = {}
+    for name in sorted(set(re.findall(rb'things:v[0-9_]+', start))):
+        told = bytes.fromhex(definition(start, name.decode()))
+        value = lambda key: told[told.index(key) + len(key)]  # noqa: E731
+        out[name.decode()[8:].replace('_', '.')] = [bool(value(b'isV1Fullblock')), bool(value(b'ignoreGeometryForIsSolid')), value(b'packed_bools')]
+    return out
+
+
 def seed(name: str) -> int:
     """`RandomSeed` of the world `packs-seed-NAME` made."""
     level = (last(f'packs-seed-{name}') / 'level.dat').read_bytes()
@@ -216,6 +227,7 @@ def main() -> None:
         'commands': {name.removeprefix('packs-'): answers(session[name]) for name in SESSIONS[2:5]},
         # As text: the last is more than a JSON number holds everywhere.
         'seeds': {text: str(seed(name)) for name, text in SEEDS.items()},
+        'versions': versions(last('packs-versions')),
         'closed': list(re.search(r'reason: (\w+),.*?message: "([^"]*)"', told).group(1, 2)),
     }
     text = json.dumps(table, indent=1) + '\n'

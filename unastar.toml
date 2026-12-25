@@ -100,7 +100,7 @@ force_gamemode = false
 # console always may; `changesetting allow-cheats` changes it while the server runs.
 allow_cheats = true
 
-# "none", "dropped" (nobody's chat reaches anybody) or "disabled" (only operators chat)
+# "none", "dropped" (nobody's chat reaches anybody) or "disabled" (clients offer no chat either)
 # (BDS `chat-restriction`).
 chat_restriction = "none"
 

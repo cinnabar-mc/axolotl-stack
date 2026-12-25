@@ -15,6 +15,7 @@ use unastar_data::added::{
     Conductivity, MAX_BLOCK_STATES, NewBlock, OwnedValue, PlacementTraits, StateFacts,
 };
 use unastar_data::fire::Flammability;
+use unastar_data::item_components::FormatVersion;
 use unastar_data::light::BlockLight;
 use unastar_data::map_colors::Paint;
 use unastar_data::pistons::Movement;
@@ -24,6 +25,14 @@ use unastar_rules::molang::eval::{self, MolangContext, Value as Answer};
 use unastar_rules::molang::{self, BuiltinQuery, Expr, QueryContext, QueryId, QueryRegistry};
 
 use super::items::{compound, creative_category, flag, text, texts};
+
+/// The geometry of a full block, and the format versions from which on it is the new
+/// one, a block's shape counts for whether it is solid, and a material has its third
+/// bit.
+const FULL_BLOCK: &str = "minecraft:geometry.full_block";
+const FULL_BLOCK_CHANGED: FormatVersion = FormatVersion([1, 26, 0]);
+const SOLID_BY_GEOMETRY: FormatVersion = FormatVersion([1, 21, 90]);
+const ISOTROPIC_SINCE: FormatVersion = FormatVersion([1, 21, 110]);
 
 /// The Molang of the definitions BDS 1.26.51 sends.
 const MOLANG_VERSION: i32 = 13;
@@ -68,6 +77,8 @@ const WITHOUT_EFFECT: [&str; 6] = [
 #[derive(Debug, Clone)]
 pub(super) struct PackBlock {
     pub origin: String,
+    /// Of its document: some defaults changed.
+    version: FormatVersion,
     pub identifier: String,
     /// Its place in the creative inventory, and the group there.
     pub category: i32,
@@ -125,8 +136,12 @@ pub(super) fn parse(origin: &str, document: &Value) -> Result<PackBlock, String>
             })
         })
         .collect::<Result<_, String>>()?;
+    let version = document.get("format_version").and_then(Value::as_str);
+    let version = version.ok_or("no format_version")?;
     Ok(PackBlock {
         origin: origin.to_owned(),
+        version: FormatVersion::parse(version)
+            .ok_or_else(|| format!("format_version is {version:?}"))?,
         identifier,
         category: creative_category(word("category").unwrap_or("none"))?,
         group: word("group").unwrap_or_default().to_owned(),
@@ -313,7 +328,7 @@ impl PackBlock {
             |name: &str, unset: &str| text(menu.get(name).and_then(Value::as_str).unwrap_or(unset));
         let hidden = menu.get("is_hidden_in_commands") == Some(&Value::Bool(true));
         let mut fields = BTreeMap::from([
-            ("components".into(), told(&self.components)?),
+            ("components".into(), told(&self.components, self.version)?),
             (
                 "menu_category".into(),
                 compound([
@@ -331,7 +346,7 @@ impl PackBlock {
         }
         let mut permutations = Vec::new();
         for permutation in &self.permutations {
-            let components = told(&permutation.components)?;
+            let components = told(&permutation.components, self.version)?;
             // One that only the server needs is not sent.
             if components
                 .as_compound()
@@ -681,12 +696,13 @@ const TOLD: [&str; 18] = [
     "unit_cube",
 ];
 
-fn told(components: &Map<String, Value>) -> Result<Tag, String> {
+fn told(components: &Map<String, Value>, version: FormatVersion) -> Result<Tag, String> {
     let mut told = BTreeMap::new();
     for (name, value) in components {
         let short = name.trim_start_matches("minecraft:");
         if TOLD.contains(&short)
-            && let Some(tag) = tell(short, value).map_err(|error| format!("{name}: {error}"))?
+            && let Some(tag) =
+                tell(short, value, version).map_err(|error| format!("{name}: {error}"))?
         {
             told.insert(format!("minecraft:{short}"), tag);
         }
@@ -707,7 +723,7 @@ fn floats(numbers: [f32; 3]) -> Tag {
 }
 
 /// One component as BDS sends it.
-fn tell(name: &str, value: &Value) -> Result<Option<Tag>, String> {
+fn tell(name: &str, value: &Value, version: FormatVersion) -> Result<Option<Tag>, String> {
     let list = |member: &str| value.get(member).and_then(Value::as_array);
     Ok(Some(match name {
         "collision_box" => {
@@ -768,6 +784,14 @@ fn tell(name: &str, value: &Value) -> Result<Option<Tag>, String> {
         "geometry" => {
             let identifier = value.as_str().map(text);
             let identifier = identifier.unwrap_or_else(|| word(value, "identifier", ""));
+            // Measured (`data/measured/packs.json`, `versions`): the game's
+            // full block changed in 1.26, and older documents keep the old one.
+            let old = version < FULL_BLOCK_CHANGED && identifier == text(FULL_BLOCK);
+            let identifier = if old {
+                text(&format!("{FULL_BLOCK}_v1"))
+            } else {
+                identifier
+            };
             let bones = object(value.get("bone_visibility"));
             let bones = bones.into_iter().map(|(bone, shown)| {
                 let shown = match shown {
@@ -785,8 +809,11 @@ fn tell(name: &str, value: &Value) -> Result<Option<Tag>, String> {
                 ),
                 ("culling_shape", word(value, "culling_shape", "")),
                 ("identifier", identifier),
-                ("ignoreGeometryForIsSolid", flag(false)),
-                ("isV1Fullblock", flag(false)),
+                (
+                    "ignoreGeometryForIsSolid",
+                    flag(version < SOLID_BY_GEOMETRY),
+                ),
+                ("isV1Fullblock", flag(old)),
                 ("needsLegacyTopRotation", flag(false)),
                 ("useBlockTypeLightAbsorption", flag(false)),
                 ("uv_lock", truth(value, "uv_lock", false)),
@@ -794,6 +821,7 @@ fn tell(name: &str, value: &Value) -> Result<Option<Tag>, String> {
         }
         "material_instances" => {
             let instances = value.as_object().ok_or("not an object")?;
+            let bools = if version < ISOTROPIC_SINCE { 1 } else { 5 };
             let mut materials = BTreeMap::new();
             let mut mappings = BTreeMap::new();
             for (face, material) in instances {
@@ -812,7 +840,7 @@ fn tell(name: &str, value: &Value) -> Result<Option<Tag>, String> {
                     compound([
                         ("ambient_occlusion", Tag::Float(shade)),
                         // Only seen with the defaults of `face_dimming` and `isotropic`.
-                        ("packed_bools", Tag::Byte(5)),
+                        ("packed_bools", Tag::Byte(bools)),
                         ("render_method", word(material, "render_method", "opaque")),
                         ("texture", word(material, "texture", "")),
                         ("tint_method", word(material, "tint_method", "none")),

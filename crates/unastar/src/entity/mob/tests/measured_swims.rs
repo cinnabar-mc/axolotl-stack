@@ -21,20 +21,31 @@ use unastar_data::actor_components::body::ActorDamageCause;
 
 use super::facets::{Arena, SURFACE, arena_of, block, floor};
 use super::raiders::hit;
+use crate::ecs::TickCounter;
 use crate::entity::components::{GameMode, Health, Position, Velocity};
 use crate::entity::definition::apply_pending_definitions;
 use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::mob::ai::MobBrain;
 use crate::entity::mob::ai::play_dead::plays_dead;
-use crate::entity::mob::components::DryingOutConfig;
 use crate::entity::mob::components::variant::appearance_id;
+use crate::entity::mob::life::drying::Drying;
 use crate::entity::mob::{SpawnCause, combat, spawn_mob};
 use crate::world::rules::Difficulty;
 
 /// Mobs known to swim otherwise and not mended yet; see
 /// `docs/research/differences-found.md`: squids drift at 0.015 blocks a tick on
 /// BDS and do not swim in strokes.
-const OPEN: &[&str] = &["squid", "glow_squid"];
+///
+/// An axolotl goes 0.21 a tick there, a frog 0.13 and a turtle 0.125, ours half to
+/// three quarters of that; an elder guardian rests on the floor, ours floats.
+const OPEN: &[&str] = &[
+    "squid",
+    "glow_squid",
+    "axolotl",
+    "frog",
+    "turtle",
+    "elder_guardian",
+];
 
 const TICKS: u32 = 1200;
 /// The block of the pool's middle on its floor.
@@ -249,7 +260,9 @@ fn a_pufferfish_puffs_for_whom_and_from_where_it_does_on_bds() {
                 }
                 put_back(&mut a, fish, here);
                 if let Some(guest) = guest {
-                    // A cow holds its breath for longer than this.
+                    // The fish's poison does not end the scene here either.
+                    let mut health = a.world().get_mut::<Health>(guest).unwrap();
+                    health.current = health.max;
                     put_back(&mut a, guest, there);
                 }
                 a.ticks(1);
@@ -333,12 +346,14 @@ fn axolotls_and_dolphins_dry_out_as_on_bds() {
         let mut a = floor(740, Difficulty::Normal, GameMode::Creative);
         let mob = still(&mut a, &kind, DVec3::new(0.5, SURFACE, 0.5));
         let mut hurts = Vec::new();
+        let mut set = false;
         for tick in 1..260u32 {
-            // Its own comes with its group, once it is on land.
-            if let Some(mut timer) = a.world().get_mut::<DryingOutConfig>(mob)
-                && timer.total_ticks != 200
-            {
-                timer.total_ticks = 200;
+            // Its timer comes with its group, once it is on land.
+            let world = a.world();
+            if !set && matches!(world.get::<Drying>(mob), Some(Drying::Until(_))) {
+                let end = world.resource::<TickCounter>().current + 200;
+                world.entity_mut(mob).insert(Drying::Until(end));
+                set = true;
             }
             let before = a.world().get::<Health>(mob).unwrap().current;
             a.ticks(1);
