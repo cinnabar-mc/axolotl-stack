@@ -5339,6 +5339,7 @@ dependencies = [
  "async-trait",
  "base64 0.22.1",
  "bevy_ecs",
+ "bevy_utils",
  "bevy_tasks",
  "bitflags 2.10.0",
  "bleveldb",

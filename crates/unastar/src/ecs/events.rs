@@ -27,6 +27,19 @@ pub enum PluginAction {
     },
 }
 
+impl PluginAction {
+    /// The player it is about, if it is about one.
+    pub fn player_mut(&mut self) -> Option<&mut Entity> {
+        match self {
+            Self::SendMessage { entity, .. }
+            | Self::Teleport { entity, .. }
+            | Self::GiveItem { entity, .. }
+            | Self::Kick { entity, .. } => Some(entity),
+            Self::SetBlock { .. } => None,
+        }
+    }
+}
+
 /// Event kind for subscription filtering (host-side only).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -186,5 +199,14 @@ impl ActionQueue {
 
     pub fn drain(&mut self) -> Vec<PluginAction> {
         std::mem::take(&mut self.actions)
+    }
+
+    /// Takes the actions about `player` out, in order.
+    pub fn take_of(&mut self, player: Entity) -> Vec<PluginAction> {
+        self.actions
+            .extract_if(.., |action| {
+                action.player_mut().is_some_and(|named| *named == player)
+            })
+            .collect()
     }
 }

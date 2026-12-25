@@ -340,7 +340,8 @@ fn ice_a_player_breaks_leaves_its_water() {
     assert_eq!(broken(Nether, GameMode::Survival, false), "air");
 }
 
-/// Q8: a wet sponge dries the moment it is set, by a command or by hand.
+/// Q8: a wet sponge dries the moment it is set, by a command or by hand, and no
+/// client hears of the wet one.
 #[test]
 fn a_wet_sponge_dries_in_the_nether() {
     for dimension in Dimension::ALL {
@@ -353,7 +354,14 @@ fn a_wet_sponge_dries_in_the_nether() {
         arena.set(CELL, "wet_sponge");
         assert_eq!(arena.name(CELL), left, "{dimension}");
         let dried = |packet: &McpePacketData| is_event(packet, 3501);
-        assert_eq!(arena.player.count(dried), dry, "{dimension}");
+        let packets = arena.player.drain();
+        let events = packets.iter().filter(|packet| dried(packet)).count();
+        assert_eq!(events, dry, "{dimension}");
+        let shown = packets.iter().filter(|packet| {
+            matches!(packet, McpePacketData::UpdateBlockPacket(update)
+                if update.block_position.x == CELL.x && update.block_position.z == CELL.z)
+        });
+        assert_eq!(shown.count(), 1, "{dimension}");
 
         arena.set(CELL, "air");
         arena.hold("minecraft:wet_sponge");
@@ -507,10 +515,10 @@ fn an_anchor_explodes_outside_the_nether() {
     }
 }
 
-/// Q10: an anchor's charge brings its player back where it clicked it, and the
-/// next death finds the anchor empty.
+/// Q10: an anchor's charge brings its player back where it clicked it. What an
+/// empty one does is in `dimension/travel/tests.rs`.
 #[test]
-fn an_anchor_brings_a_player_back_once_a_charge() {
+fn an_anchor_brings_a_player_back_for_a_charge() {
     let mut arena = Arena::new(Nether);
     let player = arena.player.actor.entity();
     let point = HOME.floor().as_ivec3();
@@ -579,7 +587,6 @@ fn an_anchor_brings_a_player_back_once_a_charge() {
         matches!(packet, McpePacketData::RespawnPacket(respawn)
             if respawn.state == EnumsPlayerRespawnState::Readytospawn)
     };
-    let lost = |packet: &McpePacketData| is_text(packet, "tile.respawn_anchor.notValid");
 
     let packets = die(&mut arena);
     let feet = arena.world(|world| world.get::<Position>(player).unwrap().0)
@@ -597,15 +604,5 @@ fn an_anchor_brings_a_player_back_once_a_charge() {
         place(&packets, alive),
     ];
     assert!(order.is_sorted(), "{order:?}");
-    assert!(set(&packets).is_empty() && !packets.iter().any(lost));
-
-    // The anchor is empty now: the point is lost, once.
-    let packets = die(&mut arena);
-    let none = [i32::MIN; 3];
-    assert_eq!(set(&packets), [(none, 3, none)]);
-    assert!(place(&packets, ready) < place(&packets, lost));
-    assert!(place(&packets, alive) < place(&packets, lost));
-    assert!(!arena.has::<PlayerSpawnPoint>());
-    let packets = die(&mut arena);
-    assert!(set(&packets).is_empty() && !packets.iter().any(lost));
+    assert!(set(&packets).is_empty());
 }

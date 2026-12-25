@@ -739,7 +739,7 @@ fn empty_bucket(world: &mut World, ctx: &Use) -> bool {
         };
         match poured {
             Poured::Placed => sound(world, ctx.player, feet(world, ctx.player), sound_name, -1),
-            // Provisional: BDS was measured with dispensers only.
+            // Nothing but the fizz (BDS 1.26.51, `evaporate`).
             Poured::Evaporated => evaporate::fizz(world, cell),
         }
         if world.get::<GameMode>(ctx.player) != Some(&GameMode::Creative) {

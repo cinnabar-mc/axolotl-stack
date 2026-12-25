@@ -101,17 +101,15 @@ pub fn run(ctx: &mut CommandContext<'_>, args: InputPermissionArgs) -> CommandRe
             let input = permission.permission();
             let enabled = state == PermissionState::Enabled;
             for &player in &players {
-                let mut locks = ctx
-                    .world
-                    .get::<InputLocks>(player)
-                    .copied()
-                    .unwrap_or_default();
+                let mut locks = ctx.get::<InputLocks>(player).copied().unwrap_or_default();
                 if enabled {
                     locks.0 &= !input.bit();
                 } else {
                     locks.0 |= input.bit();
                 }
-                ctx.world.entity_mut(player).insert(locks);
+                ctx.at(player, |world, player| {
+                    world.entity_mut(player).insert(locks);
+                });
                 ctx.send(
                     player,
                     UpdateClientInputLocksPacket {
@@ -143,9 +141,9 @@ pub fn run(ctx: &mut CommandContext<'_>, args: InputPermissionArgs) -> CommandRe
         } => {
             let players = ctx.players(Some(&targets))?;
             let input = permission.permission();
-            let (enabled, disabled): (Vec<Entity>, Vec<Entity>) = players.iter().partition(|&&p| {
-                ctx.world
-                    .get::<InputLocks>(p)
+            type Players = Vec<ActorRef>;
+            let (enabled, disabled): (Players, Players) = players.iter().partition(|&&p| {
+                ctx.get::<InputLocks>(p)
                     .copied()
                     .unwrap_or_default()
                     .enabled(input)

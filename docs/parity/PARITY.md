@@ -18,9 +18,9 @@ Each domain's first line is its headline: the rows its family table, gap list an
 | [Items](#items): behaviour sub-rows (food, durability, placement, ...) | 2347 | 61 | 187 | 1135 | 789 | 175 | 88.6% |
 | Items: registered (exists in the registry, no behaviour) | 2076 | 0 | 0 | 2076 | 0 | 0 | 100.0% |
 | [Commands](#commands) | 82 | 0 | 37 | 7 | 37 | 1 | 54.3% |
-| [Protocol](#protocol) | 231 | 83 | 37 | 54 | 41 | 16 | 44.2% |
+| [Protocol](#protocol) | 231 | 81 | 38 | 55 | 41 | 16 | 44.7% |
 | [World generation](#world-generation) | 1275 | 29 | 206 | 924 | 9 | 107 | 79.9% |
-| [Gameplay systems](#gameplay-systems) | 72 | 12 | 50 | 9 | 1 | 0 | 13.9% |
+| [Gameplay systems](#gameplay-systems) | 72 | 11 | 51 | 9 | 1 | 0 | 13.9% |
 
 ## Where to help
 
@@ -78,12 +78,12 @@ Add a `[[claim]]` to [claims.toml](claims.toml) in your first pull request for t
 |---|---|---|---:|
 | Commands | lane COMMANDS | 2026-10-29 | 37 |
 
-**Protocol**: 120 open rows free, 0 claimed.
+**Protocol**: 119 open rows free, 0 claimed.
 
 | Free family | Open | Missing | Partial |
 |---|---:|---:|---:|
-| clientbound | 73 | 50 | 23 |
-| bidirectional | 47 | 33 | 14 |
+| clientbound | 72 | 49 | 23 |
+| bidirectional | 47 | 32 | 15 |
 
 Nothing in this domain is claimed.
 
@@ -626,7 +626,6 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a mob walking into a wall behind it climbs it at 0.2 a tick, by the rule measured on the player: `minecraft:cave_vines`, `minecraft:twisting_vines`, `minecraft:vine`, `minecraft:weeping_vines`
 - a planted one grows on one random tick in 7, in one step and in any light; 85 in 100 are tall: `minecraft:mangrove_propagule`
 - a player on it takes 1 under the hurt timer unless it sneaks (Minecraft Wiki): `minecraft:magma`
-- a player's bucket in the Nether sounds the fizz alone and is empty afterwards, as a dispenser's does (BDS was measured with dispensers and commands): `minecraft:water`
 - a poisonous potato in 1 of 50 ripe breaks (4 in 448 samples): 1 in 100 fits the drop sweep as well: `minecraft:potatoes`
 - a running brew is saved every 100 ticks, so a reload may take it back by up to 5 seconds: `minecraft:brewing_stand`
 - a sheared lichen is sent with data value 0, as BDS sends /give's: the drop sweep shows the state this stack describes, not its data value on the wire: `minecraft:glow_lichen`
@@ -641,6 +640,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a wind charge flies with the speed, spread and CRITICAL flag it has from a hand: `minecraft:dispenser`
 - actor id GlowItemFrame: `minecraft:glow_frame`
 - actor keys Item, ItemRotation (degrees) and ItemDropChance 1: `minecraft:frame`, `minecraft:glow_frame`
+- an anchor whose column cannot be read counts as gone; the first of two players gets the last charge; who leaves the server dead pays its charge then: `minecraft:respawn_anchor`
 - an empty block, or an item that cannot act where it points, only plays block.click.fail: `minecraft:dispenser`
 - an item the container in front does not take stays in the dropper: `minecraft:dropper`
 - an item with more than 64 KB of user data, or NBT nested over 32 deep, is refused (a campfire: 16 KB); changed actors leave a chunk at 8 KB a tick: `minecraft:campfire`, `minecraft:frame`, `minecraft:glow_frame`, `minecraft:lectern`, `minecraft:soul_campfire`
@@ -662,7 +662,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - bone meal grows it to three blocks at once: `minecraft:reeds`
 - bone meal grows it with chance 0.45 and is used up either way: `minecraft:mangrove_propagule`
 - bone meal grows the tree with chance 0.45 and is used up either way: `minecraft:azalea`, `minecraft:flowering_azalea`
-- broken ice leaves its water where a block that stops movement or a liquid is under it, and not for silk touch or a creative player (Java Edition; BDS: over stone, by /setblock destroy): `minecraft:ice`
+- broken ice leaves its water where a block that stops movement or a liquid is under it, and not for silk touch or a creative player (Java Edition; BDS: over stone, by /setblock destroy and by a survival pickaxe): `minecraft:ice`
 - budding amethyst starts or grows a bud on a random side on one random tick in 5: `minecraft:amethyst_cluster`, `minecraft:budding_amethyst`, `minecraft:large_amethyst_bud`, `minecraft:medium_amethyst_bud`, `minecraft:small_amethyst_bud`
 - climbs, branches and dies by Java Edition's rule: `minecraft:chorus_flower`
 - cooking stands still over a put-out campfire: `minecraft:campfire`, `minecraft:soul_campfire`
@@ -739,7 +739,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - the odds of a neighbour burning (its burn odds in 300 sideways, 250 up and down), of leaving fire, and of spreading are the wiki's formulas over BDS's measured odds: `minecraft:fire`
 - the other half goes with a broken one and drops nothing, even when shears broke it: `minecraft:small_dripleaf_block`
 - the patch bone meal grows is Java Edition 1.21.11's: `minecraft:moss_block`, `minecraft:pale_moss_block`
-- the place and data of the LevelEvent (3501) of a sponge that dries, and that one set by hand dries too: `minecraft:wet_sponge`
+- the place and data of the LevelEvent (3501) of a sponge that dries: `minecraft:wet_sponge`
 - the plant falls beside the pot when anything breaks it (Minecraft Wiki): `minecraft:flower_pot`
 - the plants bone meal grows and where are Java Edition 1.21.11's: `minecraft:crimson_nylium`, `minecraft:warped_nylium`
 - the sound item.book.put at the centre: `minecraft:lectern`
@@ -824,7 +824,7 @@ Sub-rows by facet, most incomplete first (25 of 25):
 **buckets**
 
 - `minecraft:bucket/bucket`: cannot catch axolotls or sulfur cubes (they cannot spawn); lava and powder snow pickup are not covered by a test
-- `minecraft:water_bucket/bucket`: water placed in the Nether does not evaporate
+- `minecraft:water_bucket/bucket`: water placed in the Nether does not evaporate (measured on BDS for a dispenser, not yet for a player's bucket)
 - missing: `minecraft:axolotl_bucket/bucket`, `minecraft:sulfur_cube_bucket/bucket`
 
 **entity_placers**
@@ -962,13 +962,16 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a chunk an area generates gets its mobs of world generation once a player is within 128 blocks (44 at simulation distance 4) and, from simulation distance 5, the chunks around it tick; it asks once a second: `tickingarea`
 - a circle covers the chunks at most its radius from its centre chunk (dx² + dz² <= r²): `tickingarea`
 - a circle covers the chunks at most its radius from its centre chunk, and a negative radius answers commands.generic.num.tooSmall [radius, 0]: `schedule`
+- a dimension the server does not run (switched off, or world.dimension is not 0) is refused with a literal failure: `execute`
 - a negative circle radius answers commands.generic.num.tooSmall [radius, 0]: `tickingarea`
+- a player whose destination cannot be read or takes longer than 400 ticks stays, without a message: `teleport`
 - a saved area beyond the command's limits is kept and listed but loads nothing: `tickingarea`
 - a scheduled function runs with the rights its player still has when it is due, so not at all once that player has left, was kicked or was deopped (decision 0112): `schedule`
 - a text over 16 selectors or 8 KiB with the names in is refused with commands.generic.invalidMessage: `title`
 - a ticking area that does not exist yet is waited for: `schedule`
 - defaults: teleport_rider, until_full, reassign_rides: `ride`
 - every area loads as soon as it exists or the world starts, with the loading budget players leave; when and in which order BDS loads areas is not measured: `tickingarea`
+- forceProvidedPositionOnDimensionChange is not read: `teleport`
 - natural spawning and despawning treat an area as any ticking chunk: mobs spawn there only within spawning distance of a player and despawn by their distance to the players online: `tickingarea`
 - no_ride_change summons the ride and leaves the rider where it is: `ride`
 - on_area_loaded runs the function once, in the first tick that finds every chunk of the area in the world with its stored mobs, and does not load the area itself: `schedule`
@@ -986,8 +989,8 @@ One row per 1.26.51 packet: inbound packets are handled, outbound packets are se
 
 | Family | Rows | Missing | Partial | Done | Verified | N/A | Done+verified |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| bidirectional | 80 | 33 | 14 | 23 | 4 | 6 | 36.5% |
-| clientbound | 146 | 50 | 23 | 31 | 32 | 10 | 46.3% |
+| bidirectional | 80 | 32 | 15 | 23 | 4 | 6 | 36.5% |
+| clientbound | 146 | 49 | 23 | 32 | 32 | 10 | 47.1% |
 | serverbound | 5 | 0 | 0 | 0 | 5 | 0 | 100.0% |
 
 ### Protocol gaps
@@ -999,8 +1002,8 @@ One row per 1.26.51 packet: inbound packets are handled, outbound packets are se
 - `AnimatePacket`: client swings are relayed to nearby players (other client actions are not, as BDS); the server sends critical hits, waking and the swing of a tool used on a block, but not rowing
 - `BlockActorDataPacket`: sent for containers and jukeboxes (matching the BDS chest and jukebox captures); client edits such as signs are not handled
 - `BookEditPacket`: the attribute and full actor-data resend BDS sends on every use of a book on air is not sent (unastar's player actor data does not match BDS's whole list)
-- 9 more partial rows with other gaps (see [protocol.toml](protocol.toml))
-- missing: `AnvilDamagePacket`, `AutomationClientConnectPacket`, `BossEventPacket`, `ClientCacheStatusPacket`, `ClientCameraAimAssistPacket`, `ClientMovementPredictionSyncPacket`, `CommandBlockUpdatePacket`, `DebugInfoPacket`, `MapCreateLockedCopyPacket`, `MapInfoRequestPacket`, `ModalFormResponsePacket`, `NetworkStackLatencyPacket` and 21 more
+- 10 more partial rows with other gaps (see [protocol.toml](protocol.toml))
+- missing: `AnvilDamagePacket`, `AutomationClientConnectPacket`, `BossEventPacket`, `ClientCacheStatusPacket`, `ClientCameraAimAssistPacket`, `ClientMovementPredictionSyncPacket`, `CommandBlockUpdatePacket`, `DebugInfoPacket`, `MapCreateLockedCopyPacket`, `MapInfoRequestPacket`, `ModalFormResponsePacket`, `NetworkStackLatencyPacket` and 20 more
 
 **clientbound**
 
@@ -1010,7 +1013,7 @@ One row per 1.26.51 packet: inbound packets are handled, outbound packets are se
 - `CameraAimAssistPacket`: only /aimassist clear sends it: /aimassist set always answers unsupportedCameraType, because unastar does not learn the camera a client uses, so no aim assist is ever set
 - `CameraInstructionPacket`: no spline is ever played: unastar loads no camera splines from packs, so /camera play_spline always fails (as on BDS without any)
 - 17 more partial rows with other gaps (see [protocol.toml](protocol.toml))
-- missing: `AddBehaviorTreePacket`, `AddPaintingPacket`, `AddVolumeEntityPacket`, `AwardAchievementPacket`, `CameraAimAssistActorPriorityPacket`, `ChangeDimensionPacket`, `ChangeMobPropertyPacket`, `ClientboundAttributeLayerSyncPacket`, `ClientboundCloseFormPacket`, `ClientboundDataDrivenUICloseScreenPacket`, `ClientboundDataDrivenUIReloadPacket`, `ClientboundDataDrivenUIShowScreenPacket` and 38 more
+- missing: `AddBehaviorTreePacket`, `AddPaintingPacket`, `AddVolumeEntityPacket`, `AwardAchievementPacket`, `CameraAimAssistActorPriorityPacket`, `ChangeMobPropertyPacket`, `ClientboundAttributeLayerSyncPacket`, `ClientboundCloseFormPacket`, `ClientboundDataDrivenUICloseScreenPacket`, `ClientboundDataDrivenUIReloadPacket`, `ClientboundDataDrivenUIShowScreenPacket`, `ClientboundDataStorePacket` and 37 more
 
 ### Protocol provisional values
 
@@ -1175,7 +1178,7 @@ Cross-cutting gameplay systems with no data source to enumerate them from; this 
 | performance | 2 | 0 | 2 | 0 | 0 | 0 | 0.0% |
 | platform | 6 | 0 | 3 | 3 | 0 | 0 | 50.0% |
 | player | 17 | 2 | 13 | 2 | 0 | 0 | 11.8% |
-| world | 19 | 3 | 16 | 0 | 0 | 0 | 0.0% |
+| world | 19 | 2 | 17 | 0 | 0 | 0 | 0.0% |
 
 ### Gameplay systems gaps
 
@@ -1233,9 +1236,9 @@ Cross-cutting gameplay systems with no data source to enumerate them from; this 
 - `world.chunk_ticking`: chunks load around players in a view disk (nearest first with look-ahead; storage reads, generation and network encoding off the tick; spawning loaded columns, restoring their actors and unloading take at most 4 ms of a tick each; sending paced by acknowledgements and the transport's queue; timings in tools/perf/README.md) and entities tick in loaded chunks; the disk is centred on the player's chunk, BDS appears to centre it on the block position (153 columns at radius 6 against our 149); the chunks of ticking areas load, stay loaded and tick without a player (what is not measured: the tickingarea command row), and ticking chunks get random block ticks (which blocks: world.random_ticks)
 - `world.day_cycle`: the darkening at night and what the moon phase changes are tested against hand-written values only, not against BDS
 - `world.difficulty`: mob damage scaling, peaceful monsters, regional difficulty and hard-only door breaking; no hunger effects (starvation floors, peaceful regeneration) and effects of unimplemented mobs
-- `world.explosions`: the blast pattern, block resistance, waterlogged blocks, drops (by hand, gathered into stacks, one in the power for non-TNT explosions), damage with exposure (from the exploding actor's middle; mobs less half their width, players the plain distance; also on blocks, slabs and ledges), the hurt knockback and the push towards the eyes, both less worn armour's knockback resistance, water, peaceful, the igniter as attacker, fire and the TNT fuse follow BDS (water and drop decay measured with TNT only; other exploding actors share them unmeasured); missing: beds and exploding actors other than TNT and creepers (their components are not implemented), the exploding actor as the attacker of an explosion nobody lit (BDS names it, tnt_player.json), the max_resistance of other sources and knockback_scaling (no vanilla source measured), a source inside a solid block; only the husk has armour points of its own (2; no other mob's are measured); block changes are sent at once, not with the next tick; not measured on BDS: what a broken container drops (its whole contents, undecayed, as when mined), tntExplodes off (TNT blocks stay, a primed TNT still explodes), respawnBlocksExplode off, a player's own TNT inside the hurt window (pushed, not lifted)
-- 11 more partial rows with other gaps (see [systems.toml](systems.toml))
-- missing: `world.dimensions`, `world.structures_hardcoded`, `world.world_border`
+- `world.dimensions`: no portals, gateways or End platform; only players change dimension; LocatorBar and PlayerLocation are not sent; biome records are written as for the Overworld
+- 12 more partial rows with other gaps (see [systems.toml](systems.toml))
+- missing: `world.structures_hardcoded`, `world.world_border`
 
 ### Gameplay systems provisional values
 
@@ -1254,6 +1257,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a cobweb, a sweet berry bush, a bubble column, the side of honey, climbing and a teleport end a fall, and a slow-falling player counts none: measured are water and powder snow, and Slow Falling on a cow: `player.damage_sources`
 - a current next to a cell without water that would not stop a body follows the water under that cell: no BDS run shows it for a player, and it is judged: `player.movement`
 - a dead or spectating holder, or one that leaves the game, drops the lead: `mobs.leads`
+- a destination that does not load in 400 ticks keeps the player where it is: `world.dimensions`
 - a fire's tick comes 30 to 39 ticks after the last, the first one too (Minecraft Wiki; eight recorded lifetimes agree): `world.fire`
 - a hanging column falls when it loses its hold; its tip deals 6 a block after the first, or its length if longer, at most 40 (Java Edition): `world.falling_blocks`
 - a hit that absorption takes whole hurt all the same: its sound, its enchantments and the wear of weapon and armour follow, and it costs the victim food, and an arrow is used up instead of bouncing: `player.combat`
@@ -1299,6 +1303,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - armour and shields put on in the inventory screen sound as with /replaceitem: `interface.sounds_particles`
 - armour reduces a falling spike's damage and wears from it, as an anvil's (public references): `world.falling_blocks`
 - at most 128 fires tick in one server tick (our safety limit): `world.fire`
+- at most 64 actors change dimension in a tick: `world.dimensions`
 - bane of arthropods slows for 20 ticks and a draw below 10 more a level, with slowness IV (Minecraft Wiki): `crafting.enchantments`
 - banner patterns, their items and dye colours follow minecraft.wiki: `crafting.stonecutter_loom_cartography`
 - bookshelves count two blocks out on the table's level and the one above unless a block stands between; four layouts are captured, other positions and blockers are not: `crafting.enchanting`
@@ -1367,6 +1372,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - the slots take only items that wear or carry enchantments: `crafting.grindstone`
 - the walk to the holder ranks after priority 1 (panic), ends 2 blocks from the holder and searches a path every 10 ticks, up to every 160 while it finds none: `mobs.leads`
 - thorns answers a melee or projectile hit with 15 % a level for each piece, the strongest of draws of 1 to 5, pushes the attacker and wears a player's piece by 2 (Minecraft Wiki): `crafting.enchantments`
+- until the client acknowledges, what else it does to blocks and actors is dropped like its inputs, while its own inventory works (BDS was asked about inputs only): `world.dimensions`
 - using an item on an actor needs the doors-and-switches ability, and a crafting table or another station the open-containers one: `player.abilities_permissions`
 - using or hitting a knot without leading a mob breaks it; a knot whose last mob is gone stays: `mobs.leads`
 - wears with a chance of 5 % and 5 % more for each of those blocks (Java Edition): `world.falling_blocks`

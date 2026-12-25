@@ -122,6 +122,18 @@ pub struct FunctionSchedule {
     on_area: Vec<OnArea>,
 }
 
+impl FunctionSchedule {
+    /// `old` changed dimension and is `new` now: what it scheduled is still
+    /// its own, with the rights it has when that runs.
+    pub(crate) fn follow(&mut self, old: ActorRef, new: ActorRef) {
+        let delayed = self.delayed.iter_mut().map(|queued| &mut queued.source);
+        let on_area = self.on_area.iter_mut().map(|queued| &mut queued.source);
+        for source in delayed.chain(on_area) {
+            source.follow(old, new);
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 struct Delayed {
     function: String,

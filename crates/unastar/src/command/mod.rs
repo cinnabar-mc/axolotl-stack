@@ -58,6 +58,7 @@ pub mod prelude {
     pub(crate) use super::output::{failure, success};
     pub use super::parser::{CommandPosition, IntRange, Target};
     pub use super::{ArgEnum, CommandContext, CommandOutput, CommandResult, RelativeFloat};
+    pub use crate::dimension::ActorRef;
     pub use bevy_ecs::prelude::{Entity, World};
     pub use glam::{DVec3, IVec3};
 }
@@ -75,22 +76,18 @@ pub const FLAG_NOT_CHEAT: u16 = 0x80;
 /// source's permission level answer `commands.generic.error.permissions`, as
 /// BDS does. An output without messages (`/say`, `/me`) is not sent.
 ///
-/// It runs in the dimension the source's actor is in; the console's runs in
-/// `world`.
-pub fn execute(world: &mut World, source: CommandSource, line: &str) -> CommandOutput {
-    let dimension = source
-        .kind
-        .actor()
-        .map_or_else(|| Dimension::of(world), ActorRef::dimension);
-    dimension::within(world, dimension, |world| {
-        if !world.contains_resource::<CommandRegistry>() {
-            world.insert_resource(CommandRegistry::vanilla());
-        }
-        world.resource_scope(|world, registry: Mut<CommandRegistry>| {
-            dispatch(world, &registry, source, line)
-        })
+/// It runs in the source's dimension, whichever `world` is. The console's is
+/// the Overworld, or the one dimension the server runs.
+pub fn execute(world: &mut World, mut source: CommandSource, line: &str) -> CommandOutput {
+    if !dimension::runs(world, source.dimension) {
+        source.dimension = dimension::home(world);
+    }
+    if !world.contains_resource::<CommandRegistry>() {
+        world.insert_resource(CommandRegistry::vanilla());
+    }
+    world.resource_scope(|world, registry: Mut<CommandRegistry>| {
+        dispatch(world, &registry, source, line)
     })
-    .expect("actors are in dimensions the server runs")
 }
 
 /// Runs a line a player typed: [`execute`] as the player, then BDS's admin
@@ -178,8 +175,13 @@ fn run_args(
     let Some(handler) = registry.handler(&definition.name) else {
         return CommandOutput::not_implemented(&definition.name);
     };
-    let mut context = CommandContext::new(world, source, registry);
-    handler
-        .run(&mut context, args)
-        .unwrap_or_else(|failure| failure)
+    // The registry is taken out of the world here, which `within` allows only
+    // because no command asks a world for it.
+    dimension::within(world, source.dimension, |world| {
+        let mut context = CommandContext::new(world, source, registry);
+        handler
+            .run(&mut context, args)
+            .unwrap_or_else(|failure| failure)
+    })
+    .expect("`execute` and `/execute in` refuse a dimension the server does not run")
 }

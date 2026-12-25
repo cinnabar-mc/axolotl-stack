@@ -351,9 +351,6 @@ pub(crate) fn settle(world: &mut World, pos: IVec3, placed: bool) {
     scaffold::changed(world, pos);
     stepped::changed(world, pos);
     super::liquids::note_change(world, pos);
-    if placed {
-        super::liquids::evaporate::dry(world, pos);
-    }
 }
 
 /// The check planned for `pos`, where `state` of `entry` stands, is due

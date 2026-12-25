@@ -352,13 +352,20 @@ pub struct Tally {
 }
 
 impl Tally {
-    /// The players of every dimension. Whether those outside the Overworld
-    /// count is not measured (question Q15 of the change `dimensions`).
+    /// The players of every dimension. Only those in the Overworld count
+    /// (BDS 1.26.51 with one player there and one in the Nether:
+    /// `docs/research/dimensions-bds-1.26.51.md`, Q15).
     fn of(world: &World, leaving: Option<Entity>) -> Self {
+        let home = crate::dimension::home(world);
         crate::dimension::worlds(world)
             .enumerate()
             // `leaving` is a player of the current world, the first one.
-            .flat_map(|(index, world)| players(world, leaving.filter(|_| index == 0)))
+            .flat_map(|(index, world)| {
+                let at_home = crate::dimension::Dimension::of(world) == home;
+                players(world, leaving.filter(|_| index == 0))
+                    .into_iter()
+                    .map(move |(player, counts, sleeping)| (player, counts && at_home, sleeping))
+            })
             .fold(Self::default(), |tally, (_, counts, sleeping)| Self {
                 uncounted: tally.uncounted + usize::from(!counts),
                 sleeping: tally.sleeping + usize::from(sleeping),
@@ -760,10 +767,13 @@ pub fn saved_eye(world: &World, player: Entity) -> Option<DVec3> {
 /// System (exclusive, after the clock and this tick's block changes):
 /// players leaving their bed, sleepers whose bed is gone, the day come
 /// (BDS 1.26.51: `/time set 1000` woke a sleeper in that tick), and the
-/// night skip; then the counts the next joins announce.
+/// night skip, which only sleepers at home bring; then the counts the next
+/// joins announce.
 pub fn tick_sleepers(world: &mut World) {
     wake_sleepers(world);
-    pass_the_night(world);
+    if crate::dimension::is_home(world) {
+        pass_the_night(world);
+    }
     let sleepers = Tally::of(world, None);
     world
         .resource::<StartGameWorldState>()
@@ -847,9 +857,9 @@ pub fn player_died(world: &mut World, player: Entity) {
 /// column has to be in memory (`respawn::apply_respawn_requests` waits for
 /// it): a bed that cannot be looked at counts as there.
 ///
-/// An anchor's point is [`super::anchor_spawn::check`]'s.
+/// An anchor's point is looked after in [`super::anchor_spawn`].
 pub fn check_spawn_bed(world: &mut World, player: Entity) {
-    if super::anchor_spawn::check(world, player) {
+    if AnchorSpawn::of(world, player).is_some() {
         return;
     }
     let Some(head) = world

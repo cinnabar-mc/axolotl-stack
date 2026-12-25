@@ -7,27 +7,36 @@
 //!   message ([`set`]); another click on the same anchor does nothing;
 //! - a respawn there takes one charge, with `respawn_anchor.deplete` in the
 //!   middle of the anchor ([`deplete`]);
-//! - an anchor that is gone or empty loses the point for good ([`check`]):
-//!   `SetSpawnPosition` with nothing in it, and
-//!   `tile.respawn_anchor.notValid` once the player is back ([`tell_lost`]).
+//! - an anchor that is gone or empty loses the point for good, before the
+//!   player is sent anywhere ([`look_after`]): `SetSpawnPosition` with nothing
+//!   in it, and `tile.respawn_anchor.notValid` once the player is back
+//!   ([`tell_lost`]).
 //!
 //! The point itself is the player's [`PlayerSpawnPoint`], whose `bed` is the
-//! anchor's block; [`AnchorSpawn`] says so and names the dimension. The saved
-//! player has no room for that yet, so an anchor's point is lost with the
-//! session.
+//! anchor's block; [`AnchorSpawn`] says so and names the dimension, which is
+//! where the player comes back wherever it died
+//! (`dimension::travel::respawn_dimension`).
+//!
+//! Ours, not measured: an anchor whose column cannot be read counts as gone;
+//! of two players the first gets the last charge; and one that leaves the
+//! server dead pays its charge as it leaves, if the anchor is in memory
+//! ([`leaves`]).
 
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
 use jolyne::valentine::types::{DimensionType, EnumsSpawnPositionType};
 use jolyne::valentine::{McpePacket, SetSpawnPositionPacket};
 
-use super::respawn::{PlayerSpawnPoint, feet_block, spawn_position_packet, standing_in};
+use super::Dead;
+use super::respawn::{
+    PlayerSpawnPoint, feet_block, point_blocks, spawn_position_packet, standing_in,
+};
 use super::sleep::{send, text_object};
-use crate::dimension::Dimension;
+use crate::dimension::{Dimension, within};
 use crate::entity::components::Position;
 use crate::entity::mob::net::sound::play_level_sound;
-use crate::entity::systems::BlockSource;
 use crate::server::game::respawn_anchor::{charge_at, spend_charge};
+use crate::world::ecs::{ColumnRequest, request_column, world_to_chunk_coords};
 
 const SET_SOUND: &str = "respawn_anchor.set_spawn";
 const DEPLETE_SOUND: &str = "respawn_anchor.deplete";
@@ -99,17 +108,82 @@ pub(crate) fn set(world: &mut World, player: Entity, anchor: IVec3) {
     play_level_sound(world, None, centre(anchor), SET_SOUND, -1);
 }
 
-/// Before `player` respawns: whether its point is an anchor's of this
-/// dimension. One that is gone or empty takes the point with it. The anchor's
-/// column has to be in memory (`respawn::apply_respawn_requests` waits for
-/// it): an anchor that cannot be looked at counts as there.
-pub(super) fn check(world: &mut World, player: Entity) -> bool {
+/// What is known of the anchor that set a point.
+enum Anchor {
+    Loading,
+    Holds,
+    Gone,
+}
+
+/// The anchor at `anchor` of the current dimension, which set `point`. Asks
+/// for the columns of both.
+fn state(world: &mut World, point: &PlayerSpawnPoint, anchor: IVec3) -> Anchor {
+    let columns = point_blocks(point)
+        .into_iter()
+        .map(|block| request_column(world, world_to_chunk_coords(block.x, block.z)))
+        .fold(ColumnRequest::Loaded, Ord::max);
+    match columns {
+        ColumnRequest::Loading => Anchor::Loading,
+        ColumnRequest::Loaded if charge_at(world, anchor).is_some_and(|left| left > 0) => {
+            Anchor::Holds
+        }
+        ColumnRequest::Loaded | ColumnRequest::Failed => Anchor::Gone,
+    }
+}
+
+/// Looks at the anchors the dead among `players` want to come back at, in
+/// whichever dimension they are, and takes the points of those that are gone.
+/// Returns the players whose anchor is not in memory yet.
+pub(super) fn look_after(world: &mut World, players: &[Entity]) -> Vec<Entity> {
+    let anchored: Vec<(Entity, PlayerSpawnPoint, AnchorSpawn)> = players
+        .iter()
+        .filter(|player| world.get::<Dead>(**player).is_some())
+        .filter_map(|&player| {
+            let point = *world.get::<PlayerSpawnPoint>(player)?;
+            Some((player, point, AnchorSpawn::of(world, player)?))
+        })
+        .collect();
+    let mut loading = Vec::new();
+    for dimension in Dimension::ALL {
+        let there: Vec<_> = anchored
+            .iter()
+            .filter(|(.., spawn)| spawn.dimension == dimension)
+            .collect();
+        if there.is_empty() {
+            continue;
+        }
+        let states = within(world, dimension, |world| {
+            let states = there
+                .iter()
+                .map(|(_, point, spawn)| state(world, point, spawn.anchor));
+            states.collect::<Vec<_>>()
+        });
+        for ((player, ..), state) in there.into_iter().zip(states.unwrap_or_default()) {
+            match state {
+                Anchor::Loading => loading.push(*player),
+                Anchor::Holds => {}
+                Anchor::Gone => lose(world, *player),
+            }
+        }
+    }
+    loading
+}
+
+/// Whether the anchor `player` came back to in this dimension is spent by now
+/// (someone else took the last charge); the point is gone then.
+pub(super) fn spent(world: &mut World, player: Entity) -> bool {
     let Some(anchor) = AnchorSpawn::here(world, player) else {
         return false;
     };
-    if world.block_at(anchor).is_none() || charge_at(world, anchor).is_some_and(|left| left > 0) {
-        return true;
+    let spent = charge_at(world, anchor).is_none_or(|left| left <= 0);
+    if spent {
+        lose(world, player);
     }
+    spent
+}
+
+/// `player`'s point is gone with its anchor.
+fn lose(world: &mut World, player: Entity) {
     let mut entity = world.entity_mut(player);
     entity.remove::<(PlayerSpawnPoint, AnchorSpawn)>();
     entity.insert(AnchorLost);
@@ -119,7 +193,23 @@ pub(super) fn check(world: &mut World, player: Entity) -> bool {
         ..spawn_position_packet(EnumsSpawnPositionType::Playerrespawn, nowhere, None)
     };
     send(world, player, packet);
-    true
+}
+
+/// `player` leaves the server. A dead one is saved as it will come back, so it
+/// pays its anchor now, or loses it.
+pub(crate) fn leaves(world: &mut World, player: Entity) {
+    if !look_after(world, &[player]).is_empty() || world.get::<Dead>(player).is_none() {
+        return;
+    }
+    if let Some(spawn) = AnchorSpawn::of(world, player) {
+        within(world, spawn.dimension, |world| pay(world, spawn.anchor));
+    }
+}
+
+fn pay(world: &mut World, anchor: IVec3) {
+    if spend_charge(world, anchor) {
+        play_level_sound(world, None, centre(anchor), DEPLETE_SOUND, -1);
+    }
 }
 
 /// `player` comes back at its anchor, which has one charge less for it.
@@ -127,9 +217,7 @@ pub(super) fn deplete(world: &mut World, player: Entity) {
     let Some(anchor) = AnchorSpawn::here(world, player) else {
         return;
     };
-    if spend_charge(world, anchor) {
-        play_level_sound(world, None, centre(anchor), DEPLETE_SOUND, -1);
-    }
+    pay(world, anchor);
 }
 
 /// `player` is back: tell it that its anchor was not there.

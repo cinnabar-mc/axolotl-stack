@@ -12,16 +12,20 @@
 //!   not: two worlds hand out equal ones.
 //! - [`broadcast`] reaches every player, wherever it is. A query reaches the
 //!   players of one dimension.
+//! - [`travel`] takes an actor from one dimension to another.
 //! - Between ticks the *home* world is the current one: the Overworld, or the
 //!   one dimension of a server configured to run only that.
 
 mod online;
 mod rules;
 mod scope;
+pub mod travel;
 mod worlds;
 
 #[cfg(test)]
 mod bench;
+#[cfg(test)]
+mod command_tests;
 #[cfg(test)]
 mod scope_tests;
 #[cfg(test)]
@@ -35,10 +39,12 @@ use bevy_ecs::world::EntityRef;
 
 pub use online::OnlinePlayers;
 pub use rules::{
-    AnchorRule, BedRule, DimensionRules, FireRule, LavaRule, WaterRule, build_range, rules,
+    AnchorRule, BedRule, DimensionRules, FireRule, LavaRule, NETHER_SCALE, WaterRule, build_range,
+    rules,
 };
 pub use worlds::{
-    Everyone, ParkedWorlds, at_home, awake, broadcast, each_world, is_home, opened, within, worlds,
+    Everyone, ParkedWorlds, at_home, awake, broadcast, each_world, home, is_home, opened, runs,
+    within, worlds,
 };
 pub(crate) use worlds::{Home, enter};
 
@@ -66,6 +72,14 @@ impl Dimension {
             Self::Overworld => 0,
             Self::Nether => 1,
             Self::TheEnd => 2,
+        }
+    }
+
+    /// Blocks of the Overworld to one of this dimension, on x and z.
+    pub const fn scale(self) -> f64 {
+        match self {
+            Self::Nether => NETHER_SCALE as f64,
+            Self::Overworld | Self::TheEnd => 1.0,
         }
     }
 

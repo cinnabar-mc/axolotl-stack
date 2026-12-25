@@ -397,15 +397,12 @@ fn holders(
             ctx.entities(Some(&Target::Name(name.clone())))
                 .ok()
                 .and_then(|found| found.first().copied())
-                .map_or_else(
-                    || ScoreHolder::Fake(name.clone()),
-                    |entity| ScoreHolder::of(ctx.world, entity),
-                ),
+                .map_or_else(|| ScoreHolder::Fake(name.clone()), ScoreHolder::Entity),
         ]),
         Some(selector) => Ok(ctx
             .entities(Some(selector))?
             .into_iter()
-            .map(|entity| ScoreHolder::of(ctx.world, entity))
+            .map(ScoreHolder::Entity)
             .collect()),
     }
 }

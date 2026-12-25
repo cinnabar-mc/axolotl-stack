@@ -35,7 +35,9 @@ blocks up to the top, and of an empty End column.
   lowest requested sub-chunk, height maps of the lowest and highest section.
 - Goes to `world/ecs/streaming.rs`, `world/chunk.rs`.
 
-**Q3. Clients that answer badly.** As Q1, but `A` (a) never answers, (b) answers after 200 ticks, (c) sends the
+**Q3. Clients that answer badly.** *Answered*, and built in `dimension/travel/exchange.rs`; left over: what a vanilla client
+itself sends around its loading screens (at the join, a travel and a respawn), and whether BDS drops more than inputs
+before the acknowledgement. As Q1, but `A` (a) never answers, (b) answers after 200 ticks, (c) sends the
 acknowledgement but no loading screen, (d) the other way round, (e) keeps sending inputs with its old position. And
 without any travel: (f) an acknowledgement, (g) a loading screen start.
 - Does BDS move `A` by its inputs, let mobs and `/damage` hurt it, show it to `B2`, or disconnect it? When does it give up?

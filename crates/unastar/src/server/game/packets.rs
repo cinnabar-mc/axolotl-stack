@@ -8,6 +8,7 @@ use tracing::{debug, info, warn};
 
 use super::GameServer;
 use super::packet_queues::*;
+use crate::dimension::travel::exchange;
 use crate::dimension::{ActorRef, Dimension, OnlinePlayers, enter};
 use crate::network::{InboundPacket, SessionId};
 use bevy_ecs::prelude::Entity;
@@ -86,6 +87,9 @@ impl GameServer {
         if world.get::<MalformedInput>(entity).is_some() {
             return;
         }
+        if exchange::drops(world, entity, packet.packet_id()) {
+            return;
+        }
 
         if applied_before_commands(packet.packet_id())
             && let Some(mut order) = world.get_resource_mut::<super::commands::CommandOrder>()
@@ -111,7 +115,13 @@ impl GameServer {
                         .get_resource_or_init::<crate::entity::player_life::sleep::WakeQueue>()
                         .0
                         .push((entity, crate::entity::player_life::sleep::WakeCause::Woken));
-                } else if let Some(mut q) = world.get_resource_mut::<MovementPacketQueue>() {
+                } else if pk.action
+                    == jolyne::valentine::types::EnumsPlayerActionType::Changedimensionack
+                {
+                    exchange::acknowledged(world, entity);
+                } else if !exchange::arriving(world, entity)
+                    && let Some(mut q) = world.get_resource_mut::<MovementPacketQueue>()
+                {
                     q.0.push((entity, MovementInput::PlayerAction(pk.into())));
                 }
             }
@@ -307,6 +317,9 @@ impl GameServer {
             McpePacketData::LecternUpdatePacket(pk) => {
                 super::utility::turn_page(world, entity, &pk);
             }
+            McpePacketData::ServerboundLoadingScreenPacket(pk) => {
+                exchange::loading_screen(world, entity, &pk);
+            }
             McpePacketData::ClientCacheBlobStatusPacket(pk) => {
                 super::client_packets::answer_blob_status(world, entity, &pk);
             }
@@ -386,7 +399,7 @@ fn air_use(
 
 /// A client whose input was malformed: its later packets are ignored.
 #[derive(bevy_ecs::prelude::Component)]
-struct MalformedInput;
+pub(crate) struct MalformedInput;
 
 /// Whether an input carries a `CreativeDestroyBlock` block action, which BDS
 /// cannot read in a `PlayerAuthInput` (captured with

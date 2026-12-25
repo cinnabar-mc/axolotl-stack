@@ -197,13 +197,13 @@ fn targets(
     ctx: &mut CommandContext<'_>,
     target: &Target,
     level: Option<PermissionLevel>,
-) -> Result<Vec<Entity>, CommandOutput> {
+) -> Result<Vec<ActorRef>, CommandOutput> {
     let players = ctx.players(Some(target))?;
     if level == Some(PermissionLevel::Operator)
         && by_name(target)
         && players
             .iter()
-            .any(|&player| has_namesake(ctx.world, ActorRef::of(ctx.world, player)))
+            .any(|&player| has_namesake(ctx.world, player))
     {
         return failure!("commands.generic.tooManyTargets");
     }
@@ -244,7 +244,9 @@ fn change(ctx: &mut CommandContext<'_>, target: &Target, grant: bool) -> Command
         let name = ctx.name(player);
         // A custom player who may run operator commands is no operator yet, and
         // has something to lose.
-        let access = access_of(ctx.world, player);
+        let Some(access) = ctx.at(player, |world, player| access_of(world, player)) else {
+            continue;
+        };
         let nothing_to_do = if grant {
             access.level == EnumsPlayerPermissionLevel::Operator
         } else {
@@ -259,7 +261,7 @@ fn change(ctx: &mut CommandContext<'_>, target: &Target, grant: bool) -> Command
         // lang's line to the target, sent as BDS sends its other target
         // messages; BDS sends it before the abilities.
         ctx.notify(player, &format!("{key_prefix}.message"), vec![]);
-        announce_abilities(ctx.world, player);
+        ctx.at(player, |world, player| announce_abilities(world, player));
         output.add_success(format!("{key_prefix}.success"), vec![name]);
         if let Some(lost) = lost {
             output.add_failure(lost, vec![]);
@@ -277,10 +279,10 @@ fn change(ctx: &mut CommandContext<'_>, target: &Target, grant: bool) -> Command
 /// say about it.
 fn set_level(
     ctx: &mut CommandContext<'_>,
-    player: Entity,
+    player: ActorRef,
     level: PermissionLevel,
 ) -> Option<String> {
-    match give_level(ctx.world, player, level) {
+    match ctx.at(player, |world, player| give_level(world, player, level))? {
         Kept::InFile => None,
         Kept::NoXuid => {
             ctx.console_note(true, NOT_PERSISTED);
@@ -507,7 +509,7 @@ pub fn run_permission(ctx: &mut CommandContext<'_>, args: PermissionArgs) -> Com
                     if let Some(lost) = set_level(ctx, player, level) {
                         output.add_failure(lost, vec![]);
                     }
-                    announce_abilities(ctx.world, player);
+                    ctx.at(player, |world, player| announce_abilities(world, player));
                 }
             }
             // Measured: without an XUID only the not-persisted line prints;

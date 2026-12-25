@@ -426,6 +426,7 @@ impl Live {
                 xuid: None,
                 uuid: Some(player_uuid().to_string()),
                 runtime_id: SESSION as i64,
+                dimension: Dimension::Overworld,
                 initial_position: DVec3::new(0.5, 17.7, 0.5),
                 saved_data: None,
                 enchanting_seed: 7,

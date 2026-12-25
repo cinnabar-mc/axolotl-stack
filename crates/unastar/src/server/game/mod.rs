@@ -22,7 +22,7 @@ mod command_tests;
 pub(crate) mod commands;
 #[cfg(test)]
 mod conservation;
-mod containers;
+pub(crate) mod containers;
 pub(crate) mod copper;
 pub mod durability;
 pub mod effects;
@@ -79,7 +79,9 @@ pub use containers::{command_container_slots, command_set_container_slot};
 pub use inventory::RequestIdAssignments;
 pub(crate) use inventory::actor_pick::ActorPickItems;
 pub(crate) use inventory::stations::StationRules;
-pub(crate) use inventory::{send_armour_slot, send_offhand};
+pub(crate) use inventory::{
+    FatalInventoryRequest, close_every_window, send_armour_slot, send_offhand,
+};
 pub(crate) use items::{PICKUP_REACH, item_descriptor, player_box};
 pub(crate) use items::{send_slot, world_stack};
 pub(crate) use join::{resend_inventory_contents, send_inventory_contents};
@@ -88,11 +90,13 @@ use jolyne::valentine::EnumsGameType;
 use jolyne::valentine::types::{BlockPos, Vec3};
 pub(crate) use loot::{LootContext, LootLevel, biome_tags_at};
 pub(crate) use packet_queues::MovementEvents;
+pub(crate) use packets::MalformedInput;
 pub(crate) use plugins::queue_actions;
 use std::collections::HashSet;
 use std::sync::Arc;
 use tracing::{error, info, warn};
 
+use crate::dimension::travel::{self, exchange};
 use crate::dimension::{self, ActorRef, Dimension, DimensionRules, OnlinePlayers, ParkedWorlds};
 use crate::ecs::{
     CleanupSet, DimensionTick, EntityLogicSet, NetworkSendSet, PacketApplySet, PhysicsSet,
@@ -133,7 +137,7 @@ pub use types::{
     ItemEntityIdCounter, PlayerPersistenceData, PlayerSpawnData, ServerConfigResource,
 };
 
-use inventory::stations::enchanting::PlayerEnchanting;
+pub(crate) use inventory::stations::enchanting::PlayerEnchanting;
 
 /// The ECS-based game server.
 ///
@@ -211,12 +215,13 @@ pub(crate) fn player_record(world: &World, entity: Entity) -> Option<(uuid::Uuid
     let dead = world
         .get::<crate::entity::player_life::Dead>(entity)
         .is_some();
-    let position = if dead {
-        crate::entity::player_life::respawn::respawn_position(world, entity)
+    let (dimension, position) = if dead {
+        crate::entity::player_life::respawn::saved_at(world, entity)
     } else {
-        crate::entity::player_life::sleep::saved_eye(world, entity)
+        let position = crate::entity::player_life::sleep::saved_eye(world, entity)
             .or_else(|| crate::entity::riding::saved_eye(world, entity))
-            .unwrap_or(world.get::<Position>(entity)?.0)
+            .unwrap_or(world.get::<Position>(entity)?.0);
+        (Dimension::of(world), position)
     };
     let rotation = world.get::<Rotation>(entity)?;
     let mut health = world.get::<Health>(entity).cloned().unwrap_or_default();
@@ -229,6 +234,7 @@ pub(crate) fn player_record(world: &World, entity: Entity) -> Option<(uuid::Uuid
         health.current = health.max;
     }
     let experience = world.get::<Experience>(entity).cloned().unwrap_or_default();
+    let anchor = crate::entity::player_life::anchor_spawn::AnchorSpawn::of(world, entity);
     let inventory = world.get::<MainInventory>(entity);
     let armour = world.get::<ArmourInventory>(entity);
     Some((
@@ -237,7 +243,7 @@ pub(crate) fn player_record(world: &World, entity: Entity) -> Option<(uuid::Uuid
             uuid: uuid.to_string(),
             position: position.to_array(),
             rotation: [rotation.yaw, rotation.pitch],
-            dimension: Dimension::of(world).wire(),
+            dimension: dimension.wire(),
             game_mode: game_mode_to_storage_id(*world.get::<GameMode>(entity)?),
             health: health.current,
             max_health: health.max,
@@ -252,7 +258,10 @@ pub(crate) fn player_record(world: &World, entity: Entity) -> Option<(uuid::Uuid
             spawn_bed: world
                 .get::<crate::entity::player_life::respawn::PlayerSpawnPoint>(entity)
                 .and_then(|point| point.bed)
+                .filter(|_| anchor.is_none())
                 .map(|bed| bed.to_array()),
+            spawn_anchor: anchor.map(|spawn| spawn.anchor.to_array()),
+            spawn_dimension: anchor.map_or(0, |spawn| spawn.dimension.wire()),
             tags: world
                 .get::<crate::entity::components::Tags>(entity)
                 .map(|tags| tags.0.clone())
@@ -472,8 +481,8 @@ impl GameServer {
         start_game_state.apply(&mut world_template.start_game_template);
 
         let world_template = Arc::new(world_template);
-        let home = Dimension::try_from(config.world.dimension)
-            .expect("`world.dimension` is checked when the config is loaded");
+        let runs = config.world.runs();
+        let home = runs[0];
         let mut ecs = UnastarEcs::new();
 
         // What belongs to the server and not to one dimension
@@ -523,10 +532,10 @@ impl GameServer {
         Self::install_rules(&mut ecs, items, blocks);
 
         // A server configured to run another dimension runs only that one.
-        let (runs, rules) = if home == Dimension::Overworld {
-            (Dimension::ALL.to_vec(), DimensionRules::vanilla(home))
+        let rules = if home == Dimension::Overworld {
+            DimensionRules::vanilla(home)
         } else {
-            (vec![home], DimensionRules::alone(home))
+            DimensionRules::alone(home)
         };
         ecs.world_mut().insert_resource(dimension::Home);
         ecs.world_mut()
@@ -541,12 +550,12 @@ impl GameServer {
     /// The world of `dimension`, for a server whose current world is `current`.
     fn build_world(current: &World, dimension: Dimension) -> World {
         let config = &current.resource::<ServerConfigResource>().0;
-        let chunks = current
-            .resource::<ChunkManager>()
-            .sibling(crate::world::WorldConfig {
-                dimension: dimension.wire(),
-                ..config.world
-            });
+        let own = config
+            .world
+            .beside(dimension)
+            .expect("only dimensions that are switched on are entered");
+        info!(%dimension, generator = ?own.generator, bounds = ?own.bounds, "Dimension opened");
+        let chunks = current.resource::<ChunkManager>().sibling(dimension, own);
         let mut ecs = UnastarEcs::new();
         let rules = DimensionRules::vanilla(dimension);
         Self::install_dimension(&mut ecs, dimension, rules, chunks, config);
@@ -640,6 +649,11 @@ impl GameServer {
         ecs.world_mut()
             .add_observer(crate::entity::mob::leash::knot::break_with_fence);
         register_chunk_systems(ecs.schedule_mut());
+        ecs.schedule_mut().add_systems(
+            (exchange::repeat_old_view, exchange::repeat_view)
+                .in_set(crate::ecs::ChunkSet)
+                .before(crate::world::ecs::systems::send_chunk_publisher_updates),
+        );
 
         // Domain systems in PacketApplySet (movement, inventory, chunks run parallel)
         ecs.schedule_mut().add_systems(
@@ -1161,6 +1175,7 @@ impl GameServer {
                 appearance::skin::change_skins,
                 appearance::equipment::sync_player_equipment,
                 appearance::equipment::show_reported_hands,
+                exchange::fade_afterimages,
                 crate::server::player_view::sync_player_viewers,
                 broadcast_block_updates,
                 sync_actor_viewers,
@@ -1169,6 +1184,7 @@ impl GameServer {
                 crate::entity::mob::derive::sync_mob_health,
                 crate::entity::mob::net::network::sync_mob_viewers,
                 crate::entity::riding::links::sync_links,
+                exchange::land,
             )
                 .chain()
                 .in_set(NetworkSendSet),
@@ -1456,10 +1472,12 @@ impl GameServer {
         }
     }
 
+    /// Saves the player of `session_id`, which is leaving.
     pub async fn save_player(&mut self, session_id: SessionId) -> bool {
         let player = self.ecs.world().resource::<OnlinePlayers>().get(session_id);
         let record = player.and_then(|player| {
             player.within(self.ecs.world_mut(), |world, entity| {
+                crate::entity::player_life::anchor_spawn::leaves(world, entity);
                 player_record(world, entity)
             })
         });
@@ -1566,12 +1584,15 @@ impl GameServer {
             .as_ref()
             .and_then(|saved| saved.enchanting_seed)
             .unwrap_or_else(|| crate::item::enchanting::new_seed(&mut rand::thread_rng()));
-        let (spawn_point, spawn_bed, tags, unlocked_recipes, unique_id) = saved_data
+        let (spawn_point, spawn_bed, spawn_anchor, tags, unlocked_recipes, unique_id) = saved_data
             .as_mut()
             .map(|saved| {
                 (
                     saved.spawn_point,
                     saved.spawn_bed,
+                    saved
+                        .spawn_anchor
+                        .map(|anchor| (anchor, saved.spawn_dimension)),
                     std::mem::take(&mut saved.tags),
                     saved.unlocked_recipes.take(),
                     saved.unique_id,
@@ -1698,12 +1719,29 @@ impl GameServer {
             permission_level.into(),
         );
         // The `/spawnpoint`, `/tag` and `/recipe` state saved with the player.
+        // An anchor of a dimension this server does not run sets no point: its
+        // coordinates mean nothing elsewhere.
+        let anchor = spawn_anchor.map(|(anchor, dimension)| {
+            let dimension = Dimension::try_from(dimension)
+                .ok()
+                .filter(|dimension| dimension::runs(self.ecs.world(), *dimension))?;
+            Some(crate::entity::player_life::anchor_spawn::AnchorSpawn {
+                anchor: glam::IVec3::from_array(anchor),
+                dimension,
+            })
+        });
         let mut player = self.ecs.world_mut().entity_mut(entity);
-        if let Some(point) = spawn_point {
+        if let Some(point) = spawn_point.filter(|_| anchor != Some(None)) {
+            let anchor = anchor.flatten();
             player.insert(crate::entity::player_life::respawn::PlayerSpawnPoint {
                 position: glam::DVec3::from_array(point),
-                bed: spawn_bed.map(glam::IVec3::from_array),
+                bed: anchor
+                    .map(|spawn| spawn.anchor)
+                    .or(spawn_bed.map(glam::IVec3::from_array)),
             });
+            if let Some(anchor) = anchor {
+                player.insert(anchor);
+            }
         }
         if !tags.is_empty() {
             player.insert(crate::entity::components::Tags(tags));
@@ -1833,6 +1871,12 @@ impl GameServer {
             dimension::within(world, dimension, |world| world.run_schedule(DimensionTick));
         }
         world.resource_mut::<TickCounter>().increment();
+    }
+
+    /// Moves the players that change dimension. Once a tick after the plugins
+    /// had its events, which still name the players in their old worlds.
+    pub fn travel(&mut self) {
+        travel::run(self.ecs.world_mut());
     }
 
     fn build_creative_content(

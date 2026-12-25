@@ -101,6 +101,17 @@ seed = 12345
 # coords [-r..r]:
 # platform_radius_chunks = 1
 
+# The Nether and the End beside the Overworld (only with dimension = 0). Everything
+# is optional: they are on, "java" and "bedrock" worlds get the Java-style Nether and
+# End of their seed, "super_flat" ones those of seed 0 and void ones a platform. The
+# bounds of the End are [world.bounds], those of the Nether an eighth of them.
+# [world.nether]
+# enabled = true
+# generator = { kind = "java", seed = 12345 }
+# bounds = { mode = "radius", radius_chunks = 32 }
+# [world.the_end]
+# enabled = true
+
 [gameplay]
 # Survival block breaking:
 # - "guarded" (default): BDS's per-input breaking, but a client gets at most one

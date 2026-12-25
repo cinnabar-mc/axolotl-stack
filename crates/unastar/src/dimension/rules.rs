@@ -11,6 +11,11 @@ use super::Dimension;
 use crate::entity::mob::constants::OVERWORLD_BRIGHTNESS_RAMP;
 use crate::world::Chunk;
 
+/// Blocks of the Overworld to a block of the Nether, on x and z (BDS 1.26.51:
+/// portals and `/execute in`, `docs/research/dimensions-bds-1.26.51.md`, Q5 and
+/// Q16).
+pub const NETHER_SCALE: i32 = 8;
+
 /// The rules of a world's dimension.
 ///
 /// They are BDS 1.26.51's (`crates/unastar-data/data/measured/dimensions.json`,

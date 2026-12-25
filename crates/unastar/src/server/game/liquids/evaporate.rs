@@ -7,8 +7,9 @@
 //! - a wet sponge set there is a dry one at once;
 //! - water a command sets stays and flows as it does elsewhere.
 //!
-//! Measured with commands and dispensers. That a player's buckets, ice and
-//! sponges do the same is provisional.
+//! Commands, dispensers and a survival player's buckets, sponge and pickaxe do
+//! the same. A creative player's bucket stays full. Cauldrons fill as elsewhere.
+//! Not measured: ice broken with silk touch.
 
 use bevy_ecs::prelude::World;
 use glam::{DVec3, IVec3};
@@ -69,16 +70,12 @@ pub(crate) fn ice_broke(world: &mut World, pos: IVec3, broken: u32) {
     }
 }
 
-/// A block was set at `pos`: a wet sponge dries where water does not last.
-pub(crate) fn dry(world: &mut World, pos: IVec3) {
-    if !evaporates(world) {
-        return;
+/// What `state` is once it is set at `pos`: a wet sponge is a dry one from the
+/// start where water does not last, and clients never hear of the wet one.
+pub(crate) fn dried(world: &World, pos: IVec3, state: u32) -> u32 {
+    if !evaporates(world) || !world.registry().is(state, BlockId::WET_SPONGE) {
+        return state;
     }
-    let wet = world
-        .block_at(pos)
-        .is_some_and(|state| world.registry().is(state, BlockId::WET_SPONGE));
-    if wet {
-        set_block(world, pos, BlockId::SPONGE.0, false);
-        level_event(world, centre(pos), DRIED, 0);
-    }
+    level_event(world, centre(pos), DRIED, 0);
+    BlockId::SPONGE.0
 }

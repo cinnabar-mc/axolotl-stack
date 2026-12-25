@@ -66,11 +66,11 @@ pub fn run(ctx: &mut CommandContext<'_>, args: GameModeArgs) -> CommandResult {
     let mut output = CommandOutput::default();
     for &player in &players {
         ctx.notify(player, "gameMode.changed", vec![mode_name.clone()]);
-        match mode {
-            Some(mode) => set_game_mode(ctx.world, player, mode),
-            None => follow_default_game_mode(ctx.world, player),
-        }
-        if Some(player) == ctx.source.entity() {
+        ctx.at(player, |world, player| match mode {
+            Some(mode) => set_game_mode(world, player, mode),
+            None => follow_default_game_mode(world, player),
+        });
+        if Some(player) == ctx.source.actor() {
             output.add_success("commands.gamemode.success.self", vec![mode_name.clone()]);
         } else {
             output.add_success(
