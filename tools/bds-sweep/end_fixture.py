@@ -1,6 +1,6 @@
 """The End fight's fixed parts on BDS 1.26.51, as a fixture:
 
-    python tools/bds-sweep/end_fixture.py END_CAPTURE PILLARS_CAPTURE...
+    python tools/bds-sweep/end_fixture.py END_CAPTURE CRYSTALS_CAPTURE PILLARS_CAPTURE...
 
 from a run of `dimensions.py end` (seed 12345, its saved world and the
 console log) and the saved worlds of `dimensions.py pillars` (named by
@@ -8,7 +8,7 @@ seed) writes `crates/unastar/tests/fixtures/bds_1_26_51_end_fight.json`:
 
 * `pillars`: per seed, for the ten places in order, the y of the top obsidian
   and whether iron bars stand on it (read before a player was there);
-* `crystals`: where the crystals stand, at the seed of the end run, asked from the console;
+* `crystals`: where the crystals stand, at the same seed, asked from the console in a run of `dimensions.py crystals`;
 * `exit_portal`: the blocks other than air and end stone within 4 of x 0, z 0
   after the dragon died, as x, y, z, `name|states`;
 * `record_hex`: the world database's `TheEnd` value then;
@@ -52,7 +52,7 @@ def crystals(log: Path) -> list[list[float]]:
 
 
 def main() -> int:
-    end, *others = map(Path, sys.argv[1:])
+    end, crystal_run, *others = map(Path, sys.argv[1:])
     world = saved_world.SavedWorld(end / 'world')
     portal = [[x, y, z, subchunk_fixture.cell(world.block(2, x, y, z))]
               for y in range(55, 80) for x in range(-4, 5) for z in range(-4, 5)
@@ -64,7 +64,7 @@ def main() -> int:
         name = re.search(r'pillars(-?\d+)-|terrain', path.name)
         seeds[name[1] or str(dimensions.SEED)] = pillars(saved_world.SavedWorld(path / 'world'))
     fixture = {'source': 'BDS 1.26.51, tools/bds-sweep/dimensions.py end, pillars and terrain', 'seed': dimensions.SEED,
-               'pillar_places': PLACES, 'pillars': seeds, 'crystals': crystals(end / 'bds.log'),
+               'pillar_places': PLACES, 'pillars': seeds, 'crystals': crystals(crystal_run / 'bds.log'),
                'exit_portal': portal, 'record_key': 'TheEnd', 'record_hex': world.db[b'TheEnd'].hex(), 'gateways': gateways}
     lines = [f'{json.dumps(key)}: {json.dumps(value)}' for key, value in fixture.items()]
     OUT.write_text('{\n' + ',\n'.join(lines) + '\n}\n', encoding='utf-8', newline='\n')

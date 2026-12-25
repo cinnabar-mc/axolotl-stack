@@ -949,10 +949,9 @@ def stasis(args: argparse.Namespace) -> None:
 
 
 def pearl_chunk(args: argparse.Namespace) -> None:
-    """Whether a floating ender pearl keeps its chunk running when nobody is
-    near (Q7b c): two minutes with everybody 700 blocks away, first with a cow alone
-    beside the chamber as the control, then with cow and pearl, then with the
-    thrower offline."""
+    """Whether a floating ender pearl keeps its chunk loaded when nobody is near
+    (Q7b c): everybody goes 700 blocks away, and the console asks for a block
+    in the pearl's chunk and in one 80 blocks from it. First without a pearl."""
     with Session('pearl-chunk', args.out, difficulty='peaceful') as s:
         s.cmd(*QUIET, 'gamerule falldamage false', 'gamerule doimmediaterespawn true')
         s.join(OBSERVER)
@@ -960,27 +959,29 @@ def pearl_chunk(args: argparse.Namespace) -> None:
         s.join(PLAYER)
         time.sleep(1)
         chamber(s)
-        s.cmd('summon cow control 16 -60 4')
 
-        def leave(label: str, minutes: float) -> None:
+        def loaded(x: int, z: int) -> str:
+            return 'no' if 'outside of the world' in s.ask(f'testforblock {x} -62 {z} dirt', ANSWERED).string else 'yes'
+
+        def leave(label: str, seconds: float) -> None:
             s.cmd(f'tp {OBSERVER} 720.5 -60 8.5', *([f'tp {PLAYER} 700.5 -60 8.5'] if PLAYER in s.clients else []))
             start = time.monotonic()
-            while time.monotonic() - start < minutes * 60:
-                time.sleep(10)
-                print(f'{label:14} {time.monotonic() - start:4.0f} s: cow {where(s, "@e[name=control]")} pearl {where(s, PEARL)}', flush=True)
+            while time.monotonic() - start < seconds:
+                time.sleep(5)
+                print(f'{label:14} {time.monotonic() - start:4.0f} s: loaded here {loaded(8, 8)}, 80 blocks away {loaded(8, 88)}; '
+                      f'pearl {where(s, PEARL)}', flush=True)
             s.cmd(f'tp {OBSERVER} 14.5 -60 14.5')
             time.sleep(4)
-            print(f'{label:14} back: cow {where(s, "@e[name=control]")} pearl {where(s, PEARL)}', flush=True)
 
-        leave('cow alone', 1.5)
+        leave('no pearl', 45)
         s.cmd(LID.format('true'))
         up(s, 'overworld 9.85 -19 8.5', '90 90')
         time.sleep(7)
         print('floats at', where(s, PEARL), flush=True)
-        leave('cow and pearl', 2)
+        leave('pearl', 60)
         s.step(['quit', PLAYER])
         shutil.move(s.out / PLAYER, s.out / f'{PLAYER}-1')
-        leave('thrower gone', 1.5)
+        leave('thrower gone', 60)
 
 
 def pearl(args: argparse.Namespace) -> None:
@@ -1561,6 +1562,52 @@ def dragon(args: argparse.Namespace) -> None:
         time.sleep(5)
 
 
+def crystals(args: argparse.Namespace) -> None:
+    """The End's crystals (Q21): whether they come with doMobSpawning on while
+    the island is generated, where they stand, how fast they heal the dragon, and
+    what it loses with one."""
+    run = IN['the_end']
+    with Session('crystals', args.out, snapshot=True, difficulty='normal') as s:
+        s.cmd('gamerule commandblockoutput false', 'gamerule randomtickspeed 0', 'gamerule naturalregeneration false')
+        s.load('the_end', 0, 0, 4)
+        time.sleep(2)
+        print('before a player came:', where(s, '@e[type=ender_crystal]'), flush=True)
+        s.join(PLAYER)
+        s.order(PLAYER, 'loading-screen off')
+        s.cmd(f'effect {PLAYER} resistance 100000 4 true', f'effect {PLAYER} slow_falling 100000 0 true')
+        here = f'execute as {PLAYER} in the_end run tp @s'
+        s.mark('arrive')
+        s.cmd(f'{here} 30.5 80 0.5 90 0')
+        time.sleep(1)
+        s.cmd(f'{run}fill 28 79 -2 32 79 2 glass', f'{here} 30.5 80 0.5 90 0')
+        time.sleep(4)
+        s.cmd('gamerule domobspawning false', 'kill @e[type=enderman]')
+        s.ask('querytarget @e[type=ender_crystal]', TARGETS)
+        time.sleep(2)
+        for number, hurt in enumerate((60, 100)):
+            s.mark(f'heals-{number}')
+            s.cmd(f'damage {BOSS} {hurt} entity_attack')
+            time.sleep(45)
+        # One crystal after the other, from the nearest to the middle on.
+        for number in range(4):
+            s.cmd(f'damage {BOSS} 5 entity_attack')
+            s.mark(f'crystal-{number}')
+            s.cmd('execute in the_end positioned 0 90 0 run kill @e[type=ender_crystal,c=1]')
+            time.sleep(6)
+        # One broken by the dragon's enemies: a blow from the player's side.
+        s.mark('crystal-hit')
+        s.cmd('execute in the_end positioned 0 90 0 run damage @e[type=ender_crystal,c=1] 1 entity_attack entity @a[c=1]')
+        time.sleep(6)
+        s.mark('crystal-blast')
+        s.cmd('execute in the_end positioned 0 90 0 at @e[type=ender_crystal,c=1] run summon tnt ~ ~1 ~')
+        time.sleep(8)
+        s.cmd('kill @e[type=ender_crystal]')
+        s.mark('no-crystals')
+        s.cmd(f'damage {BOSS} 10 entity_attack')
+        time.sleep(15)
+        s.mark('end')
+
+
 def dragon_far(args: argparse.Namespace) -> None:
     """What a dragon summoned away from 0, 0 flies around: in the End and in
     the Overworld, a minute each, from the packets of a player below it."""
@@ -1935,6 +1982,134 @@ def kept_table(args: argparse.Namespace) -> None:
             if go.get(key) != stay.get(key) and key not in ('internalComponents', 'CustomName', 'Pos', 'UniqueID')})
 
 
+# Places without any natural spot for a portal: the height of the Overworld
+# portal, and what fills the Nether 21 blocks around from y 1 to 121 (block, from, to).
+FORCED = {
+    'rock-70': (70, [('netherrack', 1, 121)]),
+    'rock-low': (-60, [('netherrack', 1, 121)]),
+    'rock-high': (200, [('netherrack', 1, 121)]),
+    'lava-70': (70, [('lava', 1, 40), ('air', 41, 121)]),
+    'lava-low': (-60, [('lava', 1, 40), ('air', 41, 121)]),
+    'air-110': (110, [('air', 1, 121)]),
+    'ledge': (70, [('lava', 1, 40), ('air', 41, 121)]),
+}
+
+
+def forced(args: argparse.Namespace) -> None:
+    """The portal BDS builds where the Nether has no room for one (Q5): in
+    rock, over lava, in open air, over a ledge one block wide."""
+    with Session('forced', args.out, snapshot=True, gamemode='creative') as s:
+        s.cmd(*QUIET, 'gamerule dofiretick true')
+        s.join(PLAYER)
+        for i, (name, (height, fill)) in enumerate(FORCED.items()):
+            x, z = 1000 + 100 * i, 1000
+            s.load('nether', x, z, 3)
+            for block, low, high in fill:
+                for y in range(low, high + 1, 16):
+                    s.cmd(f'execute in nether run fill {x - 21} {y} {z - 21} {x + 21} {min(y + 15, high)} {z + 21} {block}')
+            if name == 'ledge':
+                s.cmd(f'execute in nether run fill {x - 21} 70 {z + 5} {x + 21} 70 {z + 5} netherrack')
+            s.cmd(f'execute as {PLAYER} in overworld run tp @s {8 * x + 20} -60 {8 * z}')
+            s.await_loaded('overworld', [(8 * x, 8 * z)])
+            time.sleep(1)
+            lit(s, 'overworld', (8 * x, height, 8 * z))
+            time.sleep(1)
+            out = enter(s, f'forced-{name}', 'overworld', f'{8 * x + 1} {height} {8 * z + 0.5}', 25)
+            print(name, 'ideal', (x, height, z), '->', out and tuple(round(a, 2) for a in out), flush=True)
+            time.sleep(1.5)
+            s.cmd(f'execute as {PLAYER} in overworld run tp @s {8 * x + 20} -60 {8 * z}', 'execute in nether run tickingarea remove_all')
+            time.sleep(1)
+
+
+def gateway(args: argparse.Namespace) -> None:
+    """Through the End gateways (Q22), on a copy of the world a run of `end`
+    left: the player twice, back again, a cow, an ender pearl."""
+    gate = (91, 75, -29)
+    here = f'execute as {PLAYER} in the_end run tp @s'
+    with Session('gateway', args.out, world_from=args.world, snapshot=True, difficulty='peaceful') as s:
+        s.join(PLAYER)
+        s.cmd(f'gamemode creative {PLAYER}', f'{here} 86.5 80 -28.5 -90 0')
+        time.sleep(1)
+        # A floor beside the gateway, level with it.
+        s.cmd('execute in the_end run fill 84 74 -31 89 74 -26 glass')
+
+        def beside(yaw: str = '-90 0') -> None:
+            s.cmd(f'{here} 86.5 75 -28.5 {yaw}')
+            time.sleep(4)
+
+        for label, yaw in (('player-1', '-90 0'), ('player-2', '30 20')):
+            beside(yaw)
+            s.mark(label)
+            s.cmd(f'{here} 91.5 75 -28.5')
+            time.sleep(8)
+            print(label, pose(s, f'@a[name={PLAYER}]'), flush=True)
+            s.mark(f'{label}-stay')
+            time.sleep(6)
+        out = pose(s, f'@a[name={PLAYER}]')
+        partner = next((actor for actor in args.partner), None)
+        s.mark('back')
+        s.cmd(f'{here} {partner}')
+        time.sleep(8)
+        print('from the partner', partner, 'to', pose(s, f'@a[name={PLAYER}]'), 'was at', out, flush=True)
+        beside()
+        s.mark('cow')
+        s.cmd(f'execute in the_end run summon cow gatecow {gate[0]} {gate[1]} {gate[2]}')
+        time.sleep(4)
+        print('cow', where(s, '@e[name=gatecow]'), flush=True)
+        for number in range(3):
+            beside()
+            s.cmd(f'clear {PLAYER}', f'give {PLAYER} ender_pearl 16')
+            time.sleep(0.7)
+            s.order(PLAYER, 'select 0')
+            s.order(PLAYER, 'look -90 3')
+            time.sleep(0.2)
+            s.mark(f'pearl-{number}')
+            s.order(PLAYER, 'use')
+            time.sleep(5)
+            print('pearl', number, 'thrower', pose(s, f'@a[name={PLAYER}]'), 'pearl', where(s, PEARL), flush=True)
+        s.mark('end')
+
+
+def shulker(args: argparse.Namespace) -> None:
+    """A shulker (Q22): peeking, its bullets and their hits, teleports when it
+    is hurt below half health, its colour, what it drops."""
+    x, y, z = PLATE['the_end']
+    run = IN['the_end']
+    with Session('shulker', args.out, difficulty='normal') as s:
+        s.cmd(*QUIET, 'gamerule naturalregeneration false')
+        plates(s, height=16)
+        s.join(PLAYER)
+        s.cmd(f'effect {PLAYER} resistance 100000 4 true', f'effect {PLAYER} health_boost 100000 20 true', f'effect {PLAYER} instant_health 1 20 true')
+        s.cmd(f'execute as {PLAYER} in the_end run tp @s {x - 5}.5 {y + 1} {z}.5 -90 0')
+        time.sleep(4)
+        s.mark('shoots')
+        s.cmd(f'{run}summon shulker box {x + 3} {y + 1} {z}')
+        time.sleep(70)
+        s.mark('hurt')
+        for number in range(14):
+            s.cmd('damage @e[type=shulker] 1 entity_attack')
+            time.sleep(1.2)
+        print('after 14 hits', where(s, '@e[type=shulker]'), flush=True)
+        for number in range(12):
+            s.mark(f'low-{number}')
+            before = where(s, '@e[type=shulker]')
+            s.cmd('damage @e[type=shulker] 1 entity_attack')
+            time.sleep(1.2)
+            print('hurt at', before, 'then', where(s, '@e[type=shulker]'), flush=True)
+        s.cmd('kill @e[type=shulker]')
+        time.sleep(2)
+        s.mark('drops')
+        for number in range(40):
+            s.cmd(f'{run}loot spawn {x} {y + 1} {z + 4} loot "entities/shulker"')
+        time.sleep(3)
+        s.cmd('testfor @e[type=item]')
+        s.mark('colours')
+        for number in range(6):
+            s.cmd(f'{run}summon shulker c{number} {x - 6 + 2 * number} {y + 1} {z + 6} minecraft:turn_{["white", "red", "black", "purple", "lime", "blue"][number]}')
+        time.sleep(4)
+        s.mark('end')
+
+
 def pillars(args: argparse.Namespace) -> None:
     """The obsidian pillars of the End island for other seeds, saved."""
     for seed in args.seeds.split(','):
@@ -2006,17 +2181,20 @@ def main() -> int:
     commands = parser.add_subparsers(dest='command', required=True)
     for name, run in {'travel': travel, 'answers': answers, 'terrain': terrain, 'frames': frames,
                       'travellers': travellers, 'pillars': pillars,
-                      'links': links, 'kept': kept, 'builds': builds, 'places': places,
+                      'links': links, 'kept': kept, 'builds': builds, 'forced': forced, 'places': places,
                       'waits': waits, 'bubbles': bubbles, 'stasis': stasis, 'pearl-chunk': pearl_chunk, 'pearl': pearl,
                       'rules': rules, 'water': water,
-                      'elsewhere': elsewhere, 'spawning': spawning, 'end': end, 'dragon': dragon, 'dragon-far': dragon_far, 'egg': egg, 'breeze': breeze,
-                      'fight-record': fight_record,
+                      'elsewhere': elsewhere, 'spawning': spawning, 'end': end, 'dragon': dragon, 'crystals': crystals, 'dragon-far': dragon_far, 'egg': egg, 'breeze': breeze,
+                      'fight-record': fight_record, 'gateway': gateway, 'shulker': shulker,
                       'compass': compass, 'beds': beds, 'deaths': deaths, 'idle': idle}.items():
         command = commands.add_parser(name, help=run.__doc__)
         command.add_argument('--out', type=Path)
         if run is builds:
             command.add_argument('--part', type=lambda text: tuple(map(int, text.split(':'))), default=(0, len(BUILDS)),
                                  help='FIRST:COUNT of the spots')
+        if run is gateway:
+            command.add_argument('--world', type=Path, required=True, help='the saved world of a run of `end`')
+            command.add_argument('--partner', action='append', default=[], help='x y z of the first gateway\'s partner')
         if run is fight_record:
             command.add_argument('--wait', type=float, default=8, help='seconds from the last crystal to the stop')
         if run in (end, dragon):

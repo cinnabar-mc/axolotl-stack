@@ -249,6 +249,10 @@ trapdoors close (`/fill`), one run each:
 | (g) in the Nether | gone | stays in the Nether |
 | (h) in the Nether and back | gone | on the trapdoor |
 
+**A pearl ticks with nobody near** (`pearl-chunk`): with every player 700 blocks away for two minutes, and for 90 s more with its thrower
+offline, the pearl went on bobbing, while a cow 7 blocks from it stood still to the thousandth and walked on when a player came back.
+So the pearl moves, and pulls, where nothing else does. Whether its chunk stays loaded because of it: being measured.
+
 (e) is not a matter of ids: the saved pearl's `OwnerNew` and the player's unique id are the same number before and after the restart.
 
 ## Q8: water in the Nether, without a player (`rules`, `water`)
