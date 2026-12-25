@@ -758,6 +758,18 @@ water cells while the mob is in water (`entity::navigation::swim`), and the
 swimmer has no gravity (decision 0065). Transformations run with a delay, a
 sound, a spawn event (`ActorReference`) and kept equipment.
 
+The world acts on every mob through `src/entity/mob/environment/` and
+`src/entity/systems/physics/contact.rs`, driven by its definition: `breathable` (air,
+drowning, suffocating inside solid blocks, the `BREATHING` flag), `can_climb` and
+`block_climber` (ladders, vines, scaffolding), `block_movement_slowdown_immunity`
+(cobwebs, berry bushes, powder snow, honey, slime, soul sand), `freezing_immune` /
+`freezing_vulnerable` and `can_stand_on_powder_snow`. No capture has a mob in these
+blocks or out of air, so the rules are the ones measured on the player, whose
+definition has the same components (`src/entity/systems/physics/contact/tests.rs`
+moves both side by side); what else is provisional is listed in the parity rows and
+in `docs/research/mob-runtime-constants.md`. `src/entity/mob/tests/environment.rs`
+runs each rule on every spawnable mob that has the component.
+
 The polar bear (`sweep.py polar-bear --client-capture`: hostile bears chasing the
 player, a baby's anger reaching an adult, bears knocked across a pool, distilled
 by `tools/bds-sweep/mob_fixture.py` into
