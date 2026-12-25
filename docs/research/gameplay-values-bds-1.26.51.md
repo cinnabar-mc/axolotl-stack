@@ -206,6 +206,11 @@ its spot every five ticks.
   of stone, glass or leaves two blocks over its head does the same for its own column: in nine such runs
   (about 2,000 ticks under it) 18 of 19 hurts came in the very tick a teleport took it out into the rain; the
   other fell on a run's last tick, where the next position is not known. As ours.
+- **Snowfall hurts it like rain, a desert keeps it dry.** On a stone platform at y 110 in a natural world (seed
+  12345), `/weather rain`: on plains hurt in its first tick and gone within 8, in 3 of 3 runs; on an ice plain
+  the same, gone within 11, in 3 of 3; in a desert never hurt in 3 runs of 300 ticks. The ice plain's platform was
+  cold enough to snow: 21 of 49 water blocks in it froze within 490 ticks, none on the others (no snow had
+  settled by then, so the snowfall itself is inferred). Ours takes no harm from snow; the desert is as ours.
 - **It dodges every projectile like an arrow.** A dispenser two blocks away on the open floor: arrows 20 of 20,
   snowballs 20 of 20, eggs 20 of 20, tridents 8 of 8, fire charges 19 of 19, wind charges 19 of 19,
   experience bottles 17 of 17 and splash potions 9 of 9, with no hit among them (shots at a spot it had
