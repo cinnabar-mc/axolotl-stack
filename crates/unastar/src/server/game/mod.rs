@@ -951,6 +951,7 @@ impl GameServer {
                 crate::entity::projectile::cloud::tick_clouds,
                 crate::entity::projectile::firework::tick_rockets,
                 crate::entity::projectile::eye::tick_eyes,
+                crate::entity::projectile::ominous::tick_item_spawners,
             )
                 .chain()
                 .in_set(PhysicsSet)
