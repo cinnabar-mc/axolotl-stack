@@ -1157,6 +1157,15 @@ fn advance(body: &mut Body, controls: &Controls, terrain: &impl Terrain) -> Chan
             body.velocity[axis] = 0.0;
         }
     }
+    if let Some(Unconfirmed { rises, .. }) = &mut changes.unconfirmed {
+        // The columns push whatever the rules in question gave it.
+        for rise in rises {
+            let mut pushed = *body;
+            pushed.velocity[1] = *rise;
+            bubble_columns(&mut pushed, terrain);
+            *rise = pushed.velocity[1];
+        }
+    }
     bubble_columns(body, terrain);
     if !controls.jump {
         body.jump_delay = 0;
