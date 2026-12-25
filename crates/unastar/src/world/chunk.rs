@@ -6,8 +6,10 @@
 use bytes::{BufMut, BytesMut};
 use std::ops::Range;
 
+pub mod pending_ticks;
 mod persistent;
 
+use self::pending_ticks::PendingTicks;
 use crate::registry::BlockRegistry;
 use crate::world::block_entity::BlockEntity;
 use crate::world::generator::{NativeBiome, QuartBiomes};
@@ -98,6 +100,8 @@ pub mod blocks {
 
     // Water and sand
     pub static WATER: LazyLock<u32> = LazyLock::new(|| lookup("minecraft:water"));
+    /// The water a plant brings itself (`server::game::liquids::stored`).
+    pub static FLOWING_WATER: LazyLock<u32> = LazyLock::new(|| lookup("minecraft:flowing_water"));
     pub static LAVA: LazyLock<u32> = LazyLock::new(|| lookup("minecraft:lava"));
     pub static SAND: LazyLock<u32> = LazyLock::new(|| lookup("minecraft:sand"));
     pub static GRAVEL: LazyLock<u32> = LazyLock::new(|| lookup("minecraft:gravel"));
@@ -472,6 +476,9 @@ pub struct Chunk {
     inhabitants: Vec<Inhabitant>,
     /// See [`Self::set_populated`]. Never saved.
     populated: bool,
+    /// What its blocks wait for, on the way from storage or to it
+    /// (`server::game::waits`); a chunk of the world keeps none here.
+    pending: PendingTicks,
 }
 
 /// What a column was stored with outside the heights its dimension has blocks
@@ -716,6 +723,7 @@ impl Chunk {
             structures: None,
             inhabitants: Vec::new(),
             populated: false,
+            pending: PendingTicks::default(),
         }
     }
 
@@ -789,6 +797,7 @@ impl Chunk {
             structures: None,
             inhabitants: Vec::new(),
             populated: false,
+            pending: PendingTicks::default(),
         }
     }
 
@@ -811,6 +820,21 @@ impl Chunk {
     /// Who came with its structures; nobody the next time.
     pub fn take_inhabitants(&mut self) -> Vec<Inhabitant> {
         std::mem::take(&mut self.inhabitants)
+    }
+
+    /// What its blocks waited for when it was stored, or will be stored with.
+    pub fn pending_ticks(&self) -> &PendingTicks {
+        &self.pending
+    }
+
+    /// They are no change of the chunk.
+    pub fn set_pending_ticks(&mut self, pending: PendingTicks) {
+        self.pending = pending;
+    }
+
+    /// What its blocks waited for when it was stored; nothing the next time.
+    pub fn take_pending_ticks(&mut self) -> PendingTicks {
+        std::mem::take(&mut self.pending)
     }
 
     /// The identity domain of every block id returned by this chunk.

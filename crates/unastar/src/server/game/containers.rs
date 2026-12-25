@@ -117,13 +117,21 @@ pub struct BlockContainers {
     firing: BTreeMap<u64, BTreeSet<[i32; 3]>>,
     /// Crafters that show they crafted, by the tick they are done.
     crafting: BTreeMap<u64, BTreeSet<[i32; 3]>>,
-    /// Shulker boxes whose lid is on its way up.
-    opening: lid::Opening,
+    /// The lids of shulker boxes that are not shut.
+    lids: lid::Lids,
     /// The actors and items hoppers reach.
     nearby: actors::Nearby,
 }
 
 impl BlockContainers {
+    /// What the lids of shulker boxes that are not shut fill: ground and wall to a
+    /// player.
+    pub(crate) fn open_lids(&self) -> Vec<crate::registry::collision::Aabb> {
+        let facing =
+            |pos: IVec3| crate::server::game::placement::face_offset(self.live.get(&pos)?.facing);
+        self.lids.solids(facing)
+    }
+
     /// Fire what stands at `pos` in tick `due`, unless it is about to already.
     fn fire_at(&mut self, due: u64, pos: [i32; 3]) {
         if !self.firing.values().any(|due| due.contains(&pos)) {
@@ -725,11 +733,7 @@ fn set_lid(world: &mut World, kind: ContainerKind, lid: IVec3, open: bool) {
     if kind == ContainerKind::ShulkerBox {
         queue_sound(world, shulker::lid_sound_delay(open), centre, name, data);
         let mut containers = world.resource_mut::<BlockContainers>();
-        if open {
-            containers.opening.insert(lid, 0);
-        } else {
-            containers.opening.remove(&lid);
-        }
+        containers.lids.turn(lid, open);
     } else {
         play_sound(world, centre, name, data);
     }

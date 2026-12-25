@@ -9,9 +9,11 @@
 //! - **spawnable**: every condition is implemented and at least one of the
 //!   mobs the entry spawns (its own mob and its `permute_type` targets) can
 //!   be built and has a modelled native spawn check;
-//! - **blocked**: none of its mobs can spawn, or no cap counts them. It is in no
-//!   biome's pool, where a broken rule of a pack would take the draws of all others.
-//!   No vanilla rule of a biome is blocked. One of a structure keeps its share there;
+//! - **blocked**: none of its mobs can spawn, so when it is drawn nothing spawns. It
+//!   keeps its share of the weighted draw, as the phantom's rule must, whose mobs come
+//!   another way ([`super::insomnia`]). Only a broken rule of a pack
+//!   ([`SpawnEntry::broken`]) is in no biome's pool, where it would take the draws of
+//!   all others;
 //! - **unsupported**: a condition cannot be evaluated, so the entry is left
 //!   out of every pool.
 //!
@@ -307,6 +309,9 @@ pub struct SpawnEntry {
     /// Why a drawn entry spawns nothing: none of its targets can spawn
     /// (see the module docs).
     pub blocked: Option<String>,
+    /// It is blocked because it says nothing that could be: it names no category, or an
+    /// entity nobody defines. No vanilla rule does.
+    pub broken: bool,
 }
 
 impl SpawnEntry {
@@ -399,6 +404,9 @@ impl NaturalSpawnRules {
                                 file.document.spawn_rules.description.population_control
                             ));
                         }
+                        let is_known = mobs.get(&identifier).is_some()
+                            || mobs.unsupported_reason(&identifier).is_some();
+                        entry.broken = category.is_none() || (entry.blocked.is_some() && !is_known);
                         rules.entries.push(entry);
                         filters.push(filter);
                     }
@@ -460,7 +468,7 @@ impl NaturalSpawnRules {
             }
             pool.retain(|&index| {
                 let entry = &rules.entries[index];
-                entry.delay.is_none() && entry.blocked.is_none()
+                entry.delay.is_none() && !entry.broken
             });
             if !pool.is_empty() {
                 rules.pools.insert(biome.id, pool);
@@ -655,6 +663,7 @@ fn compile_entry(
         }),
         own: SpawnTarget::resolve(identifier, mobs),
         blocked: None,
+        broken: false,
     };
     entry.blocked = blocked_reason(&entry);
     Ok((entry, filter))

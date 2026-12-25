@@ -10,7 +10,8 @@
 //!
 //! A hurt squid squirts ink ([`ink`]).
 //!
-//! Provisional throughout: no BDS squid is measured. The strokes, courses
+//! How a squid falls out of the water is BDS 1.26.51's (`mobs/census.json`).
+//! Provisional: the rest, for none is measured in the water. The strokes, courses
 //! and chances are Java Edition's squid, with the pack's movement speed as
 //! the length of a course; the ink is the protocol's `SquidFleeing` actor
 //! event, sent on the tick of the hit.
@@ -29,8 +30,9 @@ use super::swim::{Stroke, water_at};
 use crate::entity::components::Position;
 use crate::entity::mob::MobKind;
 use crate::entity::mob::constants::{
-    SQUID_FLEE_RANGE, SQUID_FLEE_TICKS, SQUID_RATE_CHANGE_CHANCE, SQUID_STROKE_RATE,
-    SQUID_THRUST_DECAY, SQUID_THRUST_POINT, SQUID_TURN_CHANCE, SQUID_TURN_SHARE,
+    LIVING_GRAVITY, LIVING_VERTICAL_DRAG, SQUID_FLEE_RANGE, SQUID_FLEE_TICKS,
+    SQUID_RATE_CHANGE_CHANCE, SQUID_STROKE_RATE, SQUID_THRUST_DECAY, SQUID_THRUST_POINT,
+    SQUID_TURN_CHANCE, SQUID_TURN_SHARE,
 };
 use crate::entity::mob::state::LastHurt;
 
@@ -58,16 +60,23 @@ impl SquidState {
         body: &Body,
         yaw: f32,
         velocity: DVec3,
+        extra_fall: bool,
         rng: &mut StdRng,
     ) -> Stroke {
         let in_water = body.liquid == Some(crate::registry::block::LiquidKind::Water);
         if !in_water {
-            // It falls and lies still.
+            // It falls and lies still. Gravity and drag take it twice a tick,
+            // here and in its physics (BDS 1.26.51, `mobs/census.json`).
             self.thrust = 0.0;
+            let fall = if extra_fall && body.liquid.is_none() {
+                (velocity.y - LIVING_GRAVITY) * LIVING_VERTICAL_DRAG
+            } else {
+                velocity.y
+            };
             return Stroke {
                 yaw,
                 pitch: 0.0,
-                velocity: DVec3::new(0.0, velocity.y, 0.0),
+                velocity: DVec3::new(0.0, fall, 0.0),
                 in_water,
                 flopped: false,
             };

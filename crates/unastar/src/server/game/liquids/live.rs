@@ -721,6 +721,36 @@ mod tests {
         assert_eq!(runs("minecraft:flowing_lava"), lava);
     }
 
+    /// The players around are told of a plant's own water by that name, as BDS tells them
+    /// (`liquids_logged.json`, `self_watered`).
+    #[test]
+    fn clients_hear_the_name_of_a_plants_own_water() {
+        use jolyne::valentine::McpePacketData;
+        for plant in ["minecraft:kelp", "minecraft:seagrass"] {
+            let mut h = Replay::new();
+            h.drain();
+            h.set(IVec3::new(3, -60, 0), plant);
+            h.tick();
+            let told: Vec<u32> = h
+                .drain()
+                .into_iter()
+                .flat_map(|packet| match packet {
+                    McpePacketData::UpdateBlockPacket(update) if update.layer == 1 => {
+                        vec![update.block_runtime_id]
+                    }
+                    McpePacketData::UpdateSubChunkBlocksPacket(update) => {
+                        let extras = &update.blocks_changed.blocks_changed_extras;
+                        extras.iter().map(|change| change.runtime_id).collect()
+                    }
+                    _ => Vec::new(),
+                })
+                .collect();
+            let own = *crate::world::chunk::blocks::FLOWING_WATER;
+            let own = crate::server::game::types::block_network_ids(h.world()).to_wire(own);
+            assert_eq!(told.last(), Some(&own), "{plant}");
+        }
+    }
+
     /// What the engine puts into a bubble column (lava that hardened) ends the
     /// bubbles above it, as any other block does.
     #[test]

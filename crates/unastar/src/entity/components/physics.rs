@@ -153,6 +153,16 @@ fn scaled_loss(kept: f64, modifier: f64) -> f64 {
     }
 }
 
+/// See [`PhysicsBody::wing_flap_drag`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct WingFlap {
+    pub drag: f64,
+    /// Only a body that already fell as the tick began is slowed: a chicken let
+    /// go in the air falls its first tick like others, a blaze does not (BDS
+    /// 1.26.51, `mobs/census.json`).
+    pub once_falling: bool,
+}
+
 /// Physics body: collision box, gravity, drag and step-up for an entity.
 ///
 /// Entities with `Position`, `Velocity`, `OnGround` and a `PhysicsBody` are
@@ -185,7 +195,7 @@ pub struct PhysicsBody {
     /// Native wing-flap vertical drag of a living body: while it travels
     /// through air (not water or lava) and its vertical velocity is negative
     /// after gravity and drag, that velocity is multiplied by `1 - drag`.
-    pub wing_flap_drag: Option<f64>,
+    pub wing_flap_drag: Option<WingFlap>,
     /// A living body that climbs the walls it walks into
     /// (`minecraft:navigation.climb`; see [`WallClimbing`]).
     pub wall_climber: bool,

@@ -1045,7 +1045,8 @@ fn hurts(packets: &[McpePacketData], runtime_id: u64) -> Vec<(u64, i32, f32)> {
 }
 
 /// A fire block at the feet for 4 s, then gone: a hurt every 10 ticks in
-/// it (the hurt timer), then a 1-point `fire_tick` burn 20, 40, ... ticks
+/// it (the hurt timer), the first the fire's own and with an input a tick the
+/// others the burning's, then a 1-point `fire_tick` burn 20, 40, ... ticks
 /// before the fire's 8 s run out, and `ONFIRE` off when they have.
 #[test]
 fn a_fire_block_hurts_then_burns_out_like_bds() {
@@ -1061,11 +1062,11 @@ fn a_fire_block_hurts_then_burns_out_like_bds() {
         block("minecraft:netherrack"),
     );
     // BDS's commands placed the fire in the tick of input 711 and took it
-    // away after input 790.
+    // away before input 790: ten ticks after the hurt of 780 nothing hurt.
     let fire = at.block(IVec3::new(40, -60, 0));
     let (seen, _) = replay_with(&mut h, "fire", at, None, |h, tick| match tick {
         710 => h.set_block(fire, block("minecraft:fire")),
-        790 => h.set_block(fire, block("minecraft:air")),
+        789 => h.set_block(fire, block("minecraft:air")),
         _ => {}
     });
     let (ours, theirs) = (hurts(&seen, SESSION), hurts(&bds, BDS_SUBJECT));
@@ -1077,18 +1078,14 @@ fn a_fire_block_hurts_then_burns_out_like_bds() {
     for ((tick, cause, health), (bds_tick, bds_cause, bds_health)) in ours.iter().zip(&theirs) {
         assert_eq!(health, bds_health, "at {bds_tick}");
         assert!(tick.abs_diff(*bds_tick) <= 3, "{tick} vs {bds_tick}");
-        if *bds_tick > 790 {
-            // Out of the fire only the burn hurts. In it, BDS's causes
-            // alternate between the block's `fire` and the burn's
-            // `fire_tick` with its input timing; ours are the block's but
-            // the last.
-            assert_eq!(
-                (cause, bds_cause),
-                (&FIRE_TICK, &FIRE_TICK),
-                "at {bds_tick}"
-            );
+        if *bds_tick == 711 || *bds_tick > 790 {
+            // Out of the fire only the burn hurts.
+            assert_eq!(cause, bds_cause, "at {bds_tick}");
         } else {
-            assert!([FIRE, FIRE_TICK].contains(cause), "at {tick}");
+            // In it BDS's causes go by the ticks that had no input or two, which
+            // are not on the wire (`fire_hurts_with_the_inputs_like_bds` has them).
+            assert!([FIRE, FIRE_TICK].contains(bds_cause), "at {bds_tick}");
+            assert_eq!(*cause, FIRE_TICK, "at {tick}");
         }
     }
     let onfire = |packets: &[McpePacketData], runtime_id| {
