@@ -137,7 +137,8 @@ fn a_copper_chest_opens_with_the_sound_bds_played() {
         })
         .expect("BDS opened the chest");
     with_world(GameMode::Survival, move |h| {
-        h.place(CHEST, "minecraft:waxed_exposed_copper_chest", &[]);
+        // The script's `/setblock` put it facing north.
+        h.place(CHEST, "minecraft:waxed_exposed_copper_chest", &[north()]);
         h.packets();
         h.open(CHEST);
         let ours = h.packets().into_iter().find_map(|packet| match packet {
