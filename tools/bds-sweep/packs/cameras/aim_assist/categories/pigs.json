@@ -1,0 +1,17 @@
+{
+  "format_version": "1.21.50",
+  "minecraft:aim_assist_categories": {
+    "categories": [
+      {
+        "name": "things:pigs",
+        "priorities": {
+          "entity_default": 10,
+          "block_default": 10,
+          "entities": {
+            "minecraft:pig": 90
+          }
+        }
+      }
+    ]
+  }
+}

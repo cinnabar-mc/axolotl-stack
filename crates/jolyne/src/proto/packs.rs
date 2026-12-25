@@ -661,6 +661,9 @@ pub struct ClientPackExchange {
     finished_sent: bool,
 }
 
+/// The most a client sets aside for a pack before any of it arrived.
+const FIRST_BUFFER: u64 = 1 << 20;
+
 impl ClientPackExchange {
     /// Creates an exchange that waits for the server's `ResourcePacksInfo`.
     pub fn new(policy: ClientPackPolicy) -> Self {
@@ -845,9 +848,34 @@ impl ClientPackExchange {
             }
             .into());
         }
-        // The advertised size already passed the per-pack and total caps.
-        if info.file_size != self.awaiting[position].size {
-            return Err(PackError::Invalid(name, "size differs from ResourcePacksInfo").into());
+        // This size is not the one of `ResourcePacksInfo`: for a pack in a folder BDS
+        // 1.26.51 tells the size of its files there and that of the zip it made of
+        // them here (534 and 705 bytes). So the caps hold for this one too.
+        if info.file_size > self.policy.max_pack_size {
+            return Err(PackError::PackTooLarge {
+                pack: name,
+                size: info.file_size,
+                max: self.policy.max_pack_size,
+            }
+            .into());
+        }
+        let others = self
+            .downloaded
+            .iter()
+            .map(|pack| pack.content.len() as u64)
+            .chain(
+                self.awaiting
+                    .iter()
+                    .enumerate()
+                    .filter(|(at, _)| *at != position)
+                    .map(|(_, offer)| offer.size),
+            )
+            .fold(0u64, u64::saturating_add);
+        if others.saturating_add(info.file_size) > self.policy.max_total_size {
+            return Err(PackError::TotalTooLarge {
+                max: self.policy.max_total_size,
+            }
+            .into());
         }
         // Like gophertunnel, derive the chunk count from the size rather than
         // trusting `numberof_chunks`.
@@ -860,7 +888,9 @@ impl ClientPackExchange {
             })?;
         let offer = self.awaiting.remove(position);
         let initial = (u64::from(info.chunk_size) * u64::from(self.policy.window.max(1)))
-            .min(info.file_size) as usize;
+            .min(info.file_size)
+            // Nothing has come yet: a large pack grows its buffer as it does.
+            .min(FIRST_BUFFER) as usize;
         let download = Download {
             offer,
             name,

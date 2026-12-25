@@ -1,0 +1,18 @@
+# Session K1, question 7: force-gamemode=true: the mode a player has when it comes back after /gamemode.
+#   python tools/bds-sweep/player_script.py tools/bds-sweep/scripts/packs-force-true.txt --label packs-force-true
+# Read: each answer (CommandOutput, Text) after its mark; the member and the operator of each pair ask the same.
+property force-gamemode=true
+property gamemode=survival
+launch Mover 11111111-2222-4333-8444-777777777701
+wait 1
+cmd gamemode creative Mover
+wait 1
+quit Mover
+wait 8
+mark back
+launch Mover 11111111-2222-4333-8444-777777777701
+wait 2
+cmd testfor @a[m=creative]
+cmd testfor @a[m=survival]
+wait 1
+quit Mover

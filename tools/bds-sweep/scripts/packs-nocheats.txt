@@ -1,0 +1,65 @@
+# Session K1, question 7: allow-cheats=false: which commands an operator, a member, the console and a function are refused.
+#   python tools/bds-sweep/player_script.py tools/bds-sweep/scripts/packs-nocheats.txt --label packs-nocheats
+# Read: each answer (CommandOutput, Text) after its mark; the member and the operator of each pair ask the same.
+property allow-cheats=false
+property default-player-permission-level=member
+launch Boss
+launch Guest
+cmd op Boss
+cmd tp Boss 0.5 -60 0.5
+cmd tp Guest 4.5 -60 0.5
+wait 2
+mark Boss-0
+order Boss command /give @s stone ;
+wait 1
+mark Boss-1
+order Boss command /list ;
+wait 1
+mark Boss-2
+order Boss command /kick Nobody ;
+wait 1
+mark Boss-3
+order Boss command /say hello ;
+wait 1
+mark Boss-4
+order Boss command /me waves ;
+wait 1
+mark Boss-5
+order Boss command /help 1 ;
+wait 1
+mark Boss-6
+order Boss command /gamemode creative ;
+wait 1
+mark Boss-7
+order Boss command /tp ~ ~ ~ ;
+wait 1
+mark Boss-8
+order Boss command /setworldspawn 0 -60 0 ;
+wait 1
+mark Boss-9
+order Boss command /op Guest ;
+wait 1
+mark Boss-10
+order Boss command /stop ;
+wait 1
+mark Boss-11
+order Boss command /allowlist list ;
+wait 1
+mark Boss-12
+order Boss command /reload ;
+wait 1
+mark Guest-0
+order Guest command /give @s stone ;
+wait 1
+mark Guest-1
+order Guest command /list ;
+wait 1
+mark Guest-2
+order Guest command /say hello ;
+wait 1
+mark console
+cmd give Boss stone
+cmd list
+wait 1
+quit Boss
+quit Guest

@@ -1,0 +1,43 @@
+# Session K1, question 7: chat-restriction=Dropped: what an operator and a member may still say, and who hears it.
+#   python tools/bds-sweep/player_script.py tools/bds-sweep/scripts/packs-chat-dropped.txt --label packs-chat-dropped
+# Read: each answer (CommandOutput, Text) after its mark; the member and the operator of each pair ask the same.
+property chat-restriction=Dropped
+property default-player-permission-level=member
+launch Boss
+launch Guest
+cmd op Boss
+cmd tp Boss 0.5 -60 0.5
+cmd tp Guest 4.5 -60 0.5
+wait 2
+mark Boss-chat
+order Boss chat hello all ;
+wait 1
+mark Boss-0
+order Boss command /me waves ;
+wait 1
+mark Boss-1
+order Boss command /tell Guest psst ;
+wait 1
+mark Boss-2
+order Boss command /say hello ;
+wait 1
+mark Boss-3
+order Boss command /tellraw @a {"rawtext":[{"text":"raw"}]} ;
+wait 1
+mark Guest-chat
+order Guest chat hello all ;
+wait 1
+mark Guest-0
+order Guest command /me waves ;
+wait 1
+mark Guest-1
+order Guest command /tell Boss psst ;
+wait 1
+mark Guest-2
+order Guest command /say hello ;
+wait 1
+mark console
+cmd say from the console
+wait 1
+quit Boss
+quit Guest

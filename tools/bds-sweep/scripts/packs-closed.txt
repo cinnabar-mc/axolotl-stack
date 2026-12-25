@@ -1,0 +1,6 @@
+# Session K1, question 7: allow-player-joining=false: the packet a client gets that joins.
+#   python tools/bds-sweep/player_script.py tools/bds-sweep/scripts/packs-closed.txt --label packs-closed
+# Read: each answer (CommandOutput, Text) after its mark; the member and the operator of each pair ask the same.
+property allow-player-joining=false
+launch Late
+wait 3

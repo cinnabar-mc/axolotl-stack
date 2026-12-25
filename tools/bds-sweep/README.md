@@ -180,6 +180,7 @@ send the same text with `tellraw <player> {"rawtext":[{"text":"bds-sweep:..."}]}
 | `bds-sweep:ride server DX DY DZ` / `step DX DY DZ` / `model GAIN KEEP HEADING` / `hold` | What the inputs of a client that sits in a vehicle report as its position: where the server last put it and this many thousandths off (the start: 0 0 0), a step further every input, a glide with this gain and share kept (thousandths) along HEADING while forward is held, or the last one again. BDS's own copy, its tolerance and its corrections are read from the answers |
 | `bds-sweep:ride yaw YAW TURN` / `silent` / `names` | The vehicle's rotation and its turn an input (thousandths of a degree); leave the vehicle out of the inputs, or name it (`IsInClientPredictedVehicle`, the start) |
 | `bds-sweep:dismount` | Get off (`Interact` StopRiding) |
+| `bds-sweep:chat TEXT ;` | A line of chat (`Text`) |
 | `bds-sweep:command /LINE ;` | A slash command of the player's own (`CommandRequest`) |
 | `bds-sweep:permissions ACTOR LEVEL FLAGS` | `RequestPermissions` for the player with this actor id |
 | `bds-sweep:drop inventory SLOT COUNT` | Open the inventory, wait for its server-allocated window ID, then Drop from native inventory index 0..35 |

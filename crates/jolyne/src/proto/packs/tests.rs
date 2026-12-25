@@ -343,12 +343,16 @@ fn client_bounds_offers_chunk_size_and_hash() {
 }
 
 /// Regression: the client trusted `ResourcePackDataInfo.file_size` and
-/// allocated it up front, bypassing the advertised-size caps.
+/// allocated it up front, bypassing the caps. It may differ from the size in
+/// `ResourcePacksInfo`, as it does for BDS's packs in folders, but not exceed them.
 #[test]
-fn data_info_must_match_the_advertised_size() {
+fn data_info_may_differ_from_the_advertised_size_within_the_caps() {
     let now = Instant::now();
     let mut client_conn = conn();
-    let mut client = ClientPackExchange::new(ClientPackPolicy::default());
+    let mut client = ClientPackExchange::new(ClientPackPolicy {
+        max_pack_size: 1_000,
+        ..Default::default()
+    });
     let mut info = pack(10).info();
     info.pack_size = 10;
     client
@@ -361,21 +365,26 @@ fn data_info_must_match_the_advertised_size() {
             now,
         )
         .unwrap();
-    let inflated = McpePacket::from(ResourcePackDataInfoPacket {
-        resource_name: format!("{}_1.2.3", Uuid::from_u128(7)).into(),
-        chunk_size: 1024,
-        numberof_chunks: 512 * 1024,
-        file_size: 512 * 1024 * 1024,
-        file_hash: Bytes::copy_from_slice(&[0; 32]),
-        is_premium_pack: false,
-        pack_type: PackType::Resources as u8,
-    });
+    let of_size = |file_size: u64| {
+        McpePacket::from(ResourcePackDataInfoPacket {
+            resource_name: format!("{}_1.2.3", Uuid::from_u128(7)).into(),
+            chunk_size: 1024,
+            numberof_chunks: 1,
+            file_size,
+            file_hash: Bytes::copy_from_slice(&[0; 32]),
+            is_premium_pack: false,
+            pack_type: PackType::Resources as u8,
+        })
+    };
     assert!(matches!(
-        client.on_packet(&inflated, &mut client_conn, now),
+        client.on_packet(&of_size(1_001), &mut client_conn, now),
         Err(JolyneError::Protocol(ProtocolError::Pack(
-            PackError::Invalid(_, _)
+            PackError::PackTooLarge { .. }
         )))
     ));
+    client
+        .on_packet(&of_size(705), &mut client_conn, now)
+        .expect("BDS's zip of a folder is larger than its files");
 }
 
 #[test]

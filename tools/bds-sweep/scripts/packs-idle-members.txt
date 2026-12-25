@@ -1,0 +1,119 @@
+# As packs-idle.txt with members instead of operators, of whom BDS kicked none.what keeps a player from `player-idle-timeout`, and what the kick says.
+#   python tools/bds-sweep/player_script.py tools/bds-sweep/scripts/packs-idle.txt --label packs-idle
+# Seven players each do one thing every 20 seconds for three minutes; the timeout is one minute. Still does nothing and
+# is the control: when is it kicked? Turner looks around, Talker sends /me, Asker sends /list, Miner starts to break
+# a block, Walker walks a block, Rider sits in a minecart that drives round.
+# Read: "Player disconnected" in bds.log beside the marks in phases.json, and the Disconnect each capture ends with
+# (reason and message). None of the orders is a packet of its own from the player besides what it does.
+property player-idle-timeout=1
+property max-players=10
+property default-player-permission-level=member
+launch Still
+launch Turner
+launch Talker
+launch Miner
+launch Rider
+launch Asker
+launch Walker
+cmd gamerule domobspawning false
+cmd gamerule dodaylightcycle false
+cmd gamerule doweathercycle false
+cmd tp Still 0.5 -60 0.5
+cmd tp Turner 20.5 -60 0.5
+cmd tp Talker 30.5 -60 0.5
+cmd tp Miner 40.5 -60 0.5
+cmd tp Asker 50.5 -60 0.5
+cmd tp Walker 60.5 -60 0.5
+cmd tp Rider 10.5 -60 0.5
+# A ring of rails, four of them powered.
+cmd fill 9 -61 0 13 -61 4 redstone_block
+cmd fill 9 -60 0 13 -60 4 golden_rail
+cmd fill 10 -60 1 12 -60 3 air
+cmd setblock 9 -60 0 rail
+cmd setblock 13 -60 0 rail
+cmd setblock 9 -60 4 rail
+cmd setblock 13 -60 4 rail
+cmd summon minecart 11 -60 0
+wait 1
+cmd ride Rider start_riding @e[type=minecart,c=1]
+mark after-0
+order Turner walk 0 0 0 -5000 1 2
+order Talker command /me waits ;
+order Asker command /list ;
+order Walker walk -200 0 0 0 5 3
+order Miner action start 40 -61 1 1
+wait 1
+order Miner action abort 40 -61 1 1
+wait 19
+mark after-20
+order Turner walk 0 0 0 5000 1 2
+order Talker command /me waits ;
+order Asker command /list ;
+order Walker walk 200 0 0 0 5 3
+order Miner action start 40 -61 1 1
+wait 1
+order Miner action abort 40 -61 1 1
+wait 19
+mark after-40
+order Turner walk 0 0 0 -5000 1 2
+order Talker command /me waits ;
+order Asker command /list ;
+order Walker walk -200 0 0 0 5 3
+order Miner action start 40 -61 1 1
+wait 1
+order Miner action abort 40 -61 1 1
+wait 19
+mark after-60
+order Turner walk 0 0 0 5000 1 2
+order Talker command /me waits ;
+order Asker command /list ;
+order Walker walk 200 0 0 0 5 3
+order Miner action start 40 -61 1 1
+wait 1
+order Miner action abort 40 -61 1 1
+wait 19
+mark after-80
+order Turner walk 0 0 0 -5000 1 2
+order Talker command /me waits ;
+order Asker command /list ;
+order Walker walk -200 0 0 0 5 3
+order Miner action start 40 -61 1 1
+wait 1
+order Miner action abort 40 -61 1 1
+wait 19
+mark after-100
+order Turner walk 0 0 0 5000 1 2
+order Talker command /me waits ;
+order Asker command /list ;
+order Walker walk 200 0 0 0 5 3
+order Miner action start 40 -61 1 1
+wait 1
+order Miner action abort 40 -61 1 1
+wait 19
+mark after-120
+order Turner walk 0 0 0 -5000 1 2
+order Talker command /me waits ;
+order Asker command /list ;
+order Walker walk -200 0 0 0 5 3
+order Miner action start 40 -61 1 1
+wait 1
+order Miner action abort 40 -61 1 1
+wait 19
+mark after-140
+order Turner walk 0 0 0 5000 1 2
+order Talker command /me waits ;
+order Asker command /list ;
+order Walker walk 200 0 0 0 5 3
+order Miner action start 40 -61 1 1
+wait 1
+order Miner action abort 40 -61 1 1
+wait 19
+mark after-160
+order Turner walk 0 0 0 -5000 1 2
+order Talker command /me waits ;
+order Asker command /list ;
+order Walker walk -200 0 0 0 5 3
+order Miner action start 40 -61 1 1
+wait 1
+order Miner action abort 40 -61 1 1
+wait 19

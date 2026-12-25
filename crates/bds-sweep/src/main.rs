@@ -327,6 +327,8 @@ enum Order {
     InteractNamed(String),
     /// Item stack requests spelled out ([`requests`]).
     Request(requests::RequestOrder),
+    /// A line of chat (`Text`), with an empty name: the server fills in its own.
+    Chat(String),
     /// A slash command of the player's own (`CommandRequest`).
     Command(String),
     /// Ask for the own inventory window.
@@ -942,6 +944,10 @@ fn parse_order(text: &str) -> Option<Order> {
                 .starts_with('/')
                 .then(|| Order::Command(text.replace("\\\"", "\"")));
         }
+        "chat" => {
+            let text = rest[first.len()..].rsplit_once(" ;")?.0.trim();
+            return (!text.is_empty()).then(|| Order::Chat(text.to_owned()));
+        }
         "open-inventory" => return Some(Order::OpenInventory),
         "old-swap" | "old-claim" => {
             let slots = numbers(words, 2)?;
@@ -1214,6 +1220,23 @@ fn parse_script(text: &str) -> Result<Vec<(u64, Step)>> {
     }
     steps.sort_by_key(|(tick, _)| *tick);
     Ok(steps)
+}
+
+/// A line of chat. The name is the server's to know.
+fn chat(text: &str) -> McpePacket {
+    use jolyne::valentine::{
+        TextPacket, TextPacketBody, TextPacketPayloadAuthorAndMessage,
+        TextPacketPayloadAuthorAndMessageMessageType,
+    };
+    McpePacket::from(TextPacket {
+        localize: false,
+        body: TextPacketBody::AuthorAndMessage(TextPacketPayloadAuthorAndMessage {
+            message_type: TextPacketPayloadAuthorAndMessageMessageType::Chat,
+            player_name: "".into(),
+            message: text.into(),
+        }),
+        ..Default::default()
+    })
 }
 
 /// A slash command from the player, as bds-extractor sends them.
@@ -1859,6 +1882,7 @@ impl Player {
                 return Ok(vec![McpePacket::from(ItemStackRequestPacket { requests })]);
             }
             Order::Command(command) => return Ok(vec![command_request(&command)]),
+            Order::Chat(text) => return Ok(vec![chat(&text)]),
             Order::OpenInventory => return Ok(vec![self.open_inventory()]),
             Order::OldSwap { slots, honest } => {
                 return Ok(vec![McpePacket::from(self.old_swap(slots, honest))]);
