@@ -106,7 +106,7 @@ pub enum AddError {
         MAX_STATES
     )]
     Full,
-    #[error("{0} states, at most {} are possible", MAX_BLOCK_STATES)]
+    #[error("{0} states, at most {most} are possible", most = MAX_BLOCK_STATES)]
     TooManyStates(usize),
 }
 
