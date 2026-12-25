@@ -607,7 +607,8 @@ mod tests {
     fn a_village_ends_with_its_last_claim_and_leaves_nothing() {
         let mut villages = Villages::default();
         let id = settle(&mut villages, bed(0, 64)).unwrap();
-        villages.away.insert(7, id);
+        let role = Role::Defender;
+        villages.away.insert(7, Member { village: id, role });
         assert_eq!(villages.golems(id), 1);
         // A bell two villagers claim.
         villages.claim(bed(5, 64));

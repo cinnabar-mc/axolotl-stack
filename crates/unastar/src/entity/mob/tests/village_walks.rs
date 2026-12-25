@@ -27,7 +27,6 @@ use crate::entity::mob::components::village_walks::{
 use crate::entity::mob::components::{AvoidMobTypeGoal, RandomStrollGoal};
 use crate::entity::mob::life::pets;
 use crate::entity::mob::trade::{Trades, carry_over, stock};
-use crate::entity::mob::village::NextLook;
 use crate::entity::mob::village::census::tick_villages;
 use crate::entity::mob::village::settlement::{Bounds, Member, Role, VillageId, Villages};
 use crate::entity::mob::*;

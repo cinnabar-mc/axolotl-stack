@@ -267,7 +267,7 @@ mod tests {
             beat: 0,
             toll: 0,
             quiet: 0,
-            horn: super::HORN_TICKS,
+            horn: crate::entity::mob::raid::HORN_TICKS,
             watched: true,
         };
         let Some(Tag::Compound(fields)) = encode(&raid, &[(9, 24.0)], vec![5]) else {
