@@ -10,6 +10,7 @@ use crate::entity::player_life::authority::PlayerMotion;
 use crate::item::enchant::{durability_damage, with_enchantments};
 use crate::item::test_support::stack;
 use crate::registry::BlockRegistry;
+use crate::server::game::blocks::set_block;
 use crate::server::game::boots::LastStep;
 use crate::world::clock::set_time;
 
@@ -252,7 +253,7 @@ fn frosted_ice_melts_at_the_pace_of_bds() {
         set_time(h.world(), NOON);
         h.idle();
         for cell in &cells {
-            h.set_block(*cell, whole);
+            set_block(h.world(), *cell, whole, false);
         }
         h
     };

@@ -407,7 +407,7 @@ pub(crate) fn used(world: &mut World, player: Entity, pos: IVec3) -> Option<bool
     if entry.block_id() == BlockId::LEVER {
         let on = byte(&entry, state, "open_bit") == Some(true);
         let next = with_byte(&entry, state, "open_bit", !on);
-        super::blocks::set_block(world, pos, next, false);
+        super::blocks::switch_block(world, pos, next);
         sound(
             world,
             pos,

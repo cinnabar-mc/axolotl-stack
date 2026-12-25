@@ -213,19 +213,20 @@ fn equip_data(config: Option<&EquippableConfig>) -> bytes::Bytes {
 
 /// The slots `mount`'s screen shows.
 pub(crate) fn contents(world: &World, mount: Entity) -> Option<Inventory> {
-    let slots = world.get::<MobInventory>(mount)?.slots();
-    let shown = shown_slots(world, mount).min(slots.len());
-    Some(Inventory::from_slots(slots[..shown].to_vec()))
+    let mut slots = world.get::<MobInventory>(mount)?.slots().to_vec();
+    if let Some(shown) = shown_slots(world, mount) {
+        // The strongest llama's screen has a slot more than the llama itself.
+        slots.resize(shown, ItemStack::empty());
+    }
+    Some(Inventory::from_slots(slots))
 }
 
 /// How many slots BDS 1.26.51 sends of `mount`: of a llama 2 without a chest
 /// and 2 + 3 x strength with one, the last of which takes nothing
-/// (`technical/llama_chest.json`); all of any other's.
-fn shown_slots(world: &World, mount: Entity) -> usize {
-    match world.get::<InventoryConfig>(mount) {
-        Some(config) if config.per_strength > 0 => 2 + chest_slots(world, mount, config),
-        _ => usize::MAX,
-    }
+/// (`technical/llama_chest.json`). `None` for any other's: all.
+fn shown_slots(world: &World, mount: Entity) -> Option<usize> {
+    let config = world.get::<InventoryConfig>(mount)?;
+    (config.per_strength > 0).then(|| 2 + chest_slots(world, mount, config))
 }
 
 /// The slots a chest gives `mount` by its strength, 0 without one.
