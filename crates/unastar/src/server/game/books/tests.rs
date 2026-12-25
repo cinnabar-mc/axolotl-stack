@@ -187,6 +187,55 @@ fn opening_a_book_stores_an_empty_page_list_like_bds() {
     );
 }
 
+/// The use that opens a blank book, as recorded, has the six blocks around the place it
+/// names sent again before all else, in BDS's order and with its flags; the next use has not.
+#[test]
+fn opening_a_blank_book_corrects_the_blocks_like_bds() {
+    use crate::server::game::capture_replay::Replay;
+    use jolyne::valentine::UpdateBlockPacket;
+    const BOOK: &str = "book-blocks/book";
+    let bds: Vec<UpdateBlockPacket> = files(BOOK, "UpdateBlockPacket")
+        .iter()
+        .filter(|file| (1946..=1954).contains(&seq(file)))
+        .map(|file| decode(file))
+        .collect();
+    assert_eq!(bds.len(), 6);
+    let mut h = Replay::new();
+    h.put(0, crate::item::test_support::stack(WRITABLE_BOOK, 1));
+    h.tick();
+    h.drain();
+    for first in [true, false] {
+        let used: InventoryTransactionPacket =
+            decode(&format!("{BOOK}/sent/01946-InventoryTransactionPacket.bin"));
+        h.route(used.into());
+        h.tick();
+        let sent = h.drain();
+        let place = |packet: &UpdateBlockPacket| {
+            let at = &packet.block_position;
+            (at.x, at.y, at.z, packet.flags, packet.layer)
+        };
+        let told: Vec<_> = sent
+            .iter()
+            .take_while(|packet| !matches!(packet, McpePacketData::UpdateAttributesPacket(_)))
+            .filter_map(|packet| match packet {
+                McpePacketData::UpdateBlockPacket(packet) => Some(place(packet)),
+                _ => None,
+            })
+            .collect();
+        let expected: Vec<_> = bds.iter().filter(|_| first).map(place).collect();
+        assert_eq!(told, expected, "first: {first}");
+        let again =
+            |packet: &McpePacketData| matches!(packet, McpePacketData::UpdateAttributesPacket(_));
+        assert!(sent.iter().any(again), "the use was taken");
+    }
+    // A place nobody can see tells nothing, however far.
+    let player = h.player;
+    for place in [IVec3::MIN, IVec3::MAX, IVec3::new(100_000, 0, 0)] {
+        correct_blocks(h.world(), player, place, 1);
+        assert!(h.drain().is_empty(), "{place}");
+    }
+}
+
 /// Every use tells the player itself again, as BDS does, of the blank book and of
 /// the signed one it became (`book-held` session): the same attributes
 /// with the same values and the same actor data keys, its interact text included.
