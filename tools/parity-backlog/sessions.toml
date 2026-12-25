@@ -73,6 +73,7 @@ id = "B9"
 title = "Bookshelves, pots and brushes"
 work = 2
 ask = ["^blocks:.*(chiseled_bookshelf|decorated_pot|suspicious_sand|suspicious_gravel) \\|", "^items:minecraft:brush/"]
+recheck = ["^items:.*/compostable$"]
 
 [[session]]
 id = "B2"
@@ -288,6 +289,7 @@ id = "I3"
 title = "Anvils, grindstones, looms, maps and the crafting grid"
 work = 3
 ask = ["^systems:crafting\\.", "^systems:player\\.maps", "Map\\w*Packet", "^items:"]
+recheck = ["^items:.*/repairable$"]
 
 [[session]]
 id = "C1"

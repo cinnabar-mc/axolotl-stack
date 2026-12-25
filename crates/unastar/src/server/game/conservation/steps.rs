@@ -192,6 +192,8 @@ struct Fixture {
     pos: [i32; 3],
     block: &'static str,
     states: &'static str,
+    /// The face that is clicked.
+    face: u8,
     /// What a click on it opens.
     window: Window,
     /// What it takes from the hand.
@@ -203,6 +205,7 @@ const fn fixture(x: i32, y: i32, z: i32, block: &'static str, window: Window) ->
         pos: [x, GROUND + y, z],
         block,
         states: "",
+        face: 1,
         window,
         takes: &[],
     }
@@ -213,12 +216,16 @@ impl Fixture {
         Self { states, ..self }
     }
 
+    const fn front(self, face: u8) -> Self {
+        Self { face, ..self }
+    }
+
     const fn takes(self, takes: &'static [&'static str]) -> Self {
         Self { takes, ..self }
     }
 }
 
-static FIXTURES: [Fixture; 23] = [
+static FIXTURES: [Fixture; 26] = [
     fixture(3, 0, 3, "chest", CHEST),
     fixture(3, 0, 6, "barrel", BARREL),
     fixture(
@@ -271,11 +278,26 @@ static FIXTURES: [Fixture; 23] = [
     fixture(13, 0, 1, HIVE, NONE)
         .states(r#"["honey_level"=5]"#)
         .takes(&["glass_bottle", "shears"]),
+    // Now and then under power, when it swaps with the hotbar.
+    fixture(6, 0, 1, "oak_shelf", NONE)
+        .states(r#"["minecraft:cardinal_direction"="south"]"#)
+        .front(3)
+        .takes(&["gold_ingot", "potato", "bundle", "diamond_sword"]),
+    fixture(3, 0, 14, "chiseled_bookshelf", NONE)
+        .states(r#"["direction"=2]"#)
+        .front(2)
+        .takes(&["writable_book"]),
+    fixture(6, 0, 14, "decorated_pot", NONE).takes(&["gold_ingot", "potato"]),
 ];
 
 const HIVE: &str = "beehive";
-/// Where power reaches the dropper, the dispenser and the piston.
-const POWER: [[i32; 3]; 3] = [[12, GROUND + 1, 6], [12, GROUND + 1, 9], [10, GROUND, 14]];
+/// Where power reaches the dropper, the dispenser, the piston and the shelf.
+const POWER: [[i32; 3]; 4] = [
+    [12, GROUND + 1, 6],
+    [12, GROUND + 1, 9],
+    [10, GROUND, 14],
+    [6, GROUND + 1, 1],
+];
 
 /// A mob or vehicle the room is kept with, by its name tag.
 struct Beast {
@@ -828,7 +850,7 @@ impl Writer<'_> {
             return self.with(who, &PLACED, Some(near), click);
         }
         let near = self.beside(fixture.pos);
-        let click = format!("click {} 1", block(fixture.pos));
+        let click = format!("click {} {}", block(fixture.pos), fixture.face);
         if !fixture.takes.is_empty() && self.rng.chance(70) {
             return self.with(who, fixture.takes, Some(near), click);
         }

@@ -385,6 +385,16 @@ impl Room {
             face,
             slot: i32::from(slot),
             item: super::inventory::wire_item(&held, ids).unwrap_or_default(),
+            // The middle of a side: where a shelf's front is clicked matters.
+            click_position: if face < 2 {
+                Default::default()
+            } else {
+                jolyne::valentine::Vec3 {
+                    x: 0.5,
+                    y: 0.5,
+                    z: 0.5,
+                }
+            },
             ..Default::default()
         };
         self.transact(
