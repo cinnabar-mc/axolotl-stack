@@ -176,6 +176,58 @@ fn arrows_break_only_what_their_shooter_may() {
     }
 }
 
+/// A pot in the way of an arrow that was saved: its shooter is not here after the
+/// restart and is gone, not nobody, so the pot stays. A dispenser's, which has no
+/// owner, breaks it as before.
+#[test]
+fn a_loaded_arrow_whose_shooter_is_away_changes_nothing() {
+    use crate::entity::components::Velocity;
+    use crate::entity::mob::persistence::loose::SavedOwner;
+    use crate::entity::mob::persistence::{encode_for_tests, restore_mob};
+    use crate::entity::projectile::ProjectileFlight;
+    use crate::world::scoreboard::PlayerUniqueId;
+    for owned in [true, false] {
+        let mut h = Harness::with(Who::Member);
+        let pot = h.target(BlockId::DECORATED_POT);
+        let player = h.player;
+        let world = h.world();
+        let spec = LaunchSpec::default();
+        let arrow = launch_with(world, player, ActorType::Arrow, None, spec).unwrap();
+        assert!(world.get::<SavedOwner>(arrow).is_some());
+        if !owned {
+            world.entity_mut(arrow).remove::<SavedOwner>();
+            world.get_mut::<ProjectileFlight>(arrow).unwrap().owner = None;
+        }
+        let record = encode_for_tests(world, arrow);
+        world.despawn(arrow);
+        // Somebody else is on the server now.
+        world.entity_mut(player).insert(PlayerUniqueId(987_654_321));
+        let arrow = restore_mob(world, &record).unwrap();
+        world.entity_mut(arrow).insert((
+            Position(pot.as_dvec3() + DVec3::new(-0.4, 0.5, 0.5)),
+            Velocity(DVec3::X),
+        ));
+        let owner = |h: &mut Harness| h.world().get::<ProjectileFlight>(arrow).map(|f| f.owner);
+        assert_eq!(owner(&mut h), Some(None));
+        for _ in 0..40 {
+            h.tick();
+            let world = h.world();
+            if world.get::<Position>(arrow).is_none()
+                || world
+                    .get::<crate::entity::projectile::Stuck>(arrow)
+                    .is_some()
+            {
+                break;
+            }
+        }
+        assert_eq!(
+            h.holds(pot, BlockId::DECORATED_POT),
+            owned,
+            "owned: {owned}"
+        );
+    }
+}
+
 #[test]
 fn water_potions_put_out_only_where_their_thrower_may_build() {
     for who in EVERYONE {

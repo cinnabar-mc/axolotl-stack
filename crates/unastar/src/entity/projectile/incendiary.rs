@@ -46,7 +46,9 @@ pub(super) fn light_block(
     at: DVec3,
     flight: DVec3,
 ) {
-    let by_mob = owner.is_none_or(|owner| world.get::<Player>(owner).is_none());
+    let by_mob = owner.is_none_or(|owner| {
+        world.get_entity(owner).is_ok() && world.get::<Player>(owner).is_none()
+    });
     let griefing = world
         .get_resource::<GameRules>()
         .is_none_or(|rules| rules.mob_griefing);
@@ -56,7 +58,7 @@ pub(super) fn light_block(
     let cell = (at - flight.normalize_or_zero() * BEFORE_FACE)
         .floor()
         .as_ivec3();
-    // A player that hit it back answers for it.
+    // A player that hit it back answers for it, and one that is gone lights nothing.
     if !by_mob && !owner_may_change(world, owner, Ability::Build, cell) {
         return;
     }
