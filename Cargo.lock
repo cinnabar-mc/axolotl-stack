@@ -5364,6 +5364,7 @@ dependencies = [
  "toml_edit 0.22.27",
  "tracing",
  "tracing-subscriber",
+ "twox-hash",
  "unastar-data",
  "unastar-packs",
  "unastar-rules",
@@ -5382,6 +5383,7 @@ version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
  "bytes",
+ "flate2",
  "prettyplease",
  "proc-macro2",
  "quote",

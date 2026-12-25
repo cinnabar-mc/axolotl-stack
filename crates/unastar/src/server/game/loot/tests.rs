@@ -6,7 +6,7 @@ use crate::registry::BlockRegistry;
 use crate::server::game::loot_stacks;
 use rand::SeedableRng;
 use rand::rngs::StdRng;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use unastar_rules::loot::{LootDrop, LootError, LootTable};
 
 fn roll(
@@ -300,8 +300,8 @@ fn a_ghast_drops_its_music_disc_when_killed_with_a_players_fireball() {
 /// Every table the vanilla pack ships evaluates, on a player's kill with every
 /// fact set and in a container, and every item it rolls exists under its name of
 /// today, not a legacy one the registry still holds (`minecraft:dye`, which no
-/// ink sac joins). The functions still refused are listed here: a map's entry
-/// gives nothing.
+/// ink sac joins). No function is unknown; only the maps give nothing here, in a
+/// world without structures.
 #[test]
 fn every_shipped_table_rolls_and_only_maps_are_refused() {
     let world = crate::server::game::test_support::drops_world(1);
@@ -326,13 +326,11 @@ fn every_shipped_table_rolls_and_only_maps_are_refused() {
         items: Some(&VANILLA),
         ..LootContext::default()
     };
-    let mut refused = BTreeMap::<&str, Vec<&str>>::new();
+    let mut maps = BTreeSet::new();
     let mut rolled = 0;
     let mut ink = BTreeSet::new();
     for table in unastar_data::loot::vanilla().iter() {
-        for name in table.refused() {
-            refused.entry(name).or_default().push(&table.name);
-        }
+        assert!(table.refused().is_empty(), "{}", table.name);
         // `block_tables_only_use_supported_features` rolls the blocks'.
         if table.name.starts_with("blocks/") {
             continue;
@@ -346,6 +344,11 @@ fn every_shipped_table_rolls_and_only_maps_are_refused() {
                 for drop in drops {
                     let stacks = loot_stacks(&world, vec![drop.clone()]);
                     let count: u32 = stacks.iter().map(|stack| u32::from(stack.count)).sum();
+                    if drop.explorer_map.is_some() {
+                        maps.insert(table.name.as_str());
+                        assert_eq!(count, 0, "{}: {drop:?}", table.name);
+                        continue;
+                    }
                     assert_eq!(count, drop.count, "{}: {drop:?}", table.name);
                     for stack in &stacks {
                         let name = stack.item_id();
@@ -367,17 +370,14 @@ fn every_shipped_table_rolls_and_only_maps_are_refused() {
     assert!(rolled > 200, "{rolled} tables");
     assert!(ink.contains("entities/squid"), "{ink:?}");
     assert_eq!(
-        Vec::from_iter(refused),
-        [(
-            "exploration_map",
-            vec![
-                "chests/abandoned_camp_common_chest",
-                "chests/abandoned_camp_secret_chest",
-                "chests/shipwreck",
-                "chests/underwater_ruin_big",
-                "chests/underwater_ruin_small",
-            ]
-        )]
+        Vec::from_iter(maps),
+        [
+            "chests/abandoned_camp_common_chest",
+            "chests/abandoned_camp_secret_chest",
+            "chests/shipwreck",
+            "chests/underwater_ruin_big",
+            "chests/underwater_ruin_small",
+        ]
     );
 }
 

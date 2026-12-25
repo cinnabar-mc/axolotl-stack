@@ -1,5 +1,5 @@
 //! The fox's components: `minecraft:trust` and the goals that make a fox
-//! sleep, hide, pounce, eat what it carries, sit and defend the players it
+//! sleep, hide, pounce, eat what it carries and defend the players it
 //! trusts (run by `mob::ai::{fox, pounce}` and `mob::life::trust`).
 
 use std::sync::Arc;
@@ -24,8 +24,6 @@ use crate::entity::mob::constants::TICKS_PER_SECOND;
 /// Why one of the fox's bodies cannot be compiled.
 #[derive(Debug, Error)]
 pub enum FoxError {
-    #[error("random_look_around_and_sit {0} is not implemented")]
-    Sit(&'static str),
     #[error(transparent)]
     Filter(#[from] FilterError),
     #[error(transparent)]
@@ -88,20 +86,6 @@ pub struct EatCarriedGoal {
     pub delay_ticks: u64,
 }
 
-/// `minecraft:behavior.random_look_around_and_sit`.
-#[derive(Component, Debug, Clone, PartialEq)]
-pub struct LookAndSitGoal {
-    pub priority: i32,
-    pub(crate) controls: GoalControls,
-    pub probability: f32,
-    pub looks: (i32, i32),
-    /// Ticks of one look.
-    pub look_ticks: (i32, i32),
-    /// Degrees from the body's direction.
-    pub angles: (f32, f32),
-    pub cooldown_ticks: u64,
-}
-
 /// `minecraft:behavior.defend_trusted_target`.
 #[derive(Component, Debug, Clone, PartialEq)]
 pub struct DefendTrustedGoal {
@@ -131,7 +115,6 @@ pub fn register_component_kinds(
         controls: controls(&b.control_flags, GoalControls::NONE),
         delay_ticks: ticks(b.delay_before_eating),
     })?;
-    insert(builder, compile_look_and_sit)?;
     insert(builder, compile_defend)
 }
 
@@ -177,32 +160,6 @@ fn compile_pounce(b: body::BehaviorStalkAndPounceOnTarget) -> Result<PounceGoal,
         stuck_ticks: ticks(b.stuck_time),
         stuck_blocks: b.stuck_blocks.as_ref().map(block_filter).transpose()?,
         set_persistent: b.set_persistent,
-    })
-}
-
-fn compile_look_and_sit(
-    b: body::BehaviorRandomLookAroundAndSit,
-) -> Result<LookAndSitGoal, FoxError> {
-    // No vanilla mob authors these.
-    for (set, field) in [
-        (b.continue_if_leashed, "continue_if_leashed"),
-        (b.continue_sitting_on_reload, "continue_sitting_on_reload"),
-    ] {
-        if set {
-            return Err(FoxError::Sit(field));
-        }
-    }
-    Ok(LookAndSitGoal {
-        priority: b.priority,
-        controls: controls(&b.control_flags, GoalControls::MOVE | GoalControls::LOOK),
-        probability: b.probability,
-        looks: (b.min_look_count, b.max_look_count),
-        look_ticks: (b.min_look_time, b.max_look_time),
-        angles: (
-            b.min_angle_of_view_horizontal,
-            b.max_angle_of_view_horizontal,
-        ),
-        cooldown_ticks: ticks(b.random_look_around_cooldown as f32),
     })
 }
 

@@ -37,10 +37,11 @@ impl MobInventory {
         &self.slots
     }
 
-    /// Put `stack` in `slot`; `false` when the inventory has no such slot.
+    /// Put `stack` in `slot`; `false` when the inventory has no such slot. It
+    /// keeps its stack id or gets one, by which a mount's screen names it.
     pub fn set(&mut self, slot: usize, stack: ItemStack) -> bool {
         self.slots.get_mut(slot).is_some_and(|held| {
-            *held = stack;
+            *held = stack.into_slot();
             true
         })
     }

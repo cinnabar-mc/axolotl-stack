@@ -365,6 +365,36 @@ pub const MOVEMENT_GLIDE_SPEED_WHEN_TURNING: f32 = 0.2;
 /// `value` 0.02 blocks per tick.
 pub const FLYING_SPEED: f32 = 0.02;
 
+// minecraft:dash_action (Mojang form `minecraft_dash_action.form.json`)
+
+/// `can_dash_underwater` false.
+pub const DASH_CAN_DASH_UNDERWATER: bool = false;
+/// `cooldown_time` 1 second.
+pub const DASH_COOLDOWN_TIME: f32 = 1.0;
+/// `horizontal_momentum` and `vertical_momentum` 1.
+pub const DASH_MOMENTUM: f32 = 1.0;
+
+// minecraft:free_camera_controlled (Mojang form
+// `minecraft_free_camera_controlled.form.json`)
+
+/// `backwards_movement_modifier` 0.5.
+pub const FREE_CAMERA_BACKWARDS: f32 = 0.5;
+/// `strafe_speed_modifier` 0.4.
+pub const FREE_CAMERA_STRAFE: f32 = 0.4;
+
+// minecraft:strength (Mojang form `minecraft_strength.form.json`)
+
+/// `max` 5.
+pub const STRENGTH_MAX: i32 = 5;
+/// `value` 1.
+pub const STRENGTH_VALUE: i32 = 1;
+
+// minecraft:movement_sound_distance_offset
+
+/// Mojang form `minecraft_movement_sound_distance_offset.form.json`: `value`
+/// 1, which every other mob's native summon carries too.
+pub const MOVEMENT_SOUND_DISTANCE_OFFSET: f32 = 1.0;
+
 // minecraft:water_movement
 
 /// ML `minecraftcomponent_water_movement`: `drag_factor` 0.8.
@@ -677,6 +707,18 @@ pub const MOB_EFFECT_RANGE: f32 = 0.2;
 /// `effect_time` 10 seconds.
 pub const MOB_EFFECT_TIME: f32 = 10.0;
 
+// minecraft:rail_movement (Mojang form `minecraft_rail_movement.form.json`)
+
+/// `max_speed` 0.4 blocks a tick.
+pub const RAIL_MOVEMENT_MAX_SPEED: f32 = 0.4;
+
+// minecraft:rail_sensor (Mojang form `minecraft_rail_sensor.form.json`)
+
+/// `eject_on_activate` true.
+pub const RAIL_SENSOR_EJECT_ON_ACTIVATE: bool = true;
+/// `tick_command_block_on_activate` true.
+pub const RAIL_SENSOR_TICK_COMMAND_BLOCK_ON_ACTIVATE: bool = true;
+
 // minecraft:tameable and minecraft:trusting (Mojang forms
 // `minecraft_tameable.form.json` and `minecraft_trusting.form.json`)
 
@@ -687,6 +729,7 @@ pub const TAMEABLE_PROBABILITY: f32 = 1.0;
 
 /// `heal_amount` 1.
 pub const HEALABLE_HEAL_AMOUNT: f32 = 1.0;
+
 // minecraft:bribeable (Mojang form `minecraft_bribeable.form.json`)
 
 /// `bribe_cooldown` 2 seconds.
@@ -707,3 +750,25 @@ pub const GIVEABLE_COOLDOWN: f32 = 0.0;
 
 /// `min_delay_secs` and `max_delay_secs` 0.
 pub const SCHEDULER_DELAY_SECS: f32 = 0.0;
+
+// minecraft:buoyant (Mojang form `minecraft_buoyant.form.json`)
+
+/// `base_buoyancy` 1.
+pub const BUOYANT_BASE_BUOYANCY: f32 = 1.0;
+/// `big_wave_probability` 0.03.
+pub const BUOYANT_BIG_WAVE_PROBABILITY: f32 = 0.03;
+/// `big_wave_speed` 10.
+pub const BUOYANT_BIG_WAVE_SPEED: f32 = 10.0;
+
+// minecraft:friction_modifier (Mojang form `minecraft_friction_modifier.form.json`)
+
+/// `value` 1: regular friction.
+pub const FRICTION_MODIFIER_VALUE: f32 = 1.0;
+
+// minecraft:bounciness and minecraft:air_drag_modifier have no published form:
+// the values of their attributes on every BDS 1.26.51 summon.
+
+/// The `minecraft:bounciness` attribute of an actor without the component.
+pub const BOUNCINESS_VALUE: f32 = 0.0;
+/// The `minecraft:air_drag_modifier` attribute, likewise.
+pub const AIR_DRAG_MODIFIER_VALUE: f32 = 1.0;

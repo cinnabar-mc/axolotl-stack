@@ -28,6 +28,7 @@ use crate::command::parser::Cursor;
 use crate::command::prelude::*;
 use crate::command::selector::parse_selector;
 use crate::entity::components::{Player, PlayerSession};
+use crate::protection::{Exploit, report};
 use crate::server::game::ServerConfigResource;
 use crate::server::game::client_packets::limits;
 use bevy_ecs::prelude::With;
@@ -148,7 +149,10 @@ fn spoken(
         .entity()
         .filter(|speaker| ctx.world.get::<Player>(*speaker).is_some());
     // Before the selectors are looked up: they cost the server, not the others.
-    if speaker.is_some_and(|speaker| !limits::any_left(ctx.world, speaker)) {
+    if let Some(speaker) = speaker
+        && !limits::any_left(ctx.world, speaker)
+    {
+        report(ctx.world, speaker, Exploit::RelayFlood);
         return failure!("commands.generic.too.many.requests");
     }
     let message = expand(ctx, message)?;

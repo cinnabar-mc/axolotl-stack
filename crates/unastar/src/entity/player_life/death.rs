@@ -67,7 +67,7 @@ pub struct DeathCause {
 /// A death message: its translation key and parameters.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DeathMessage {
-    pub key: &'static str,
+    pub key: std::borrow::Cow<'static, str>,
     pub parameters: Vec<String>,
 }
 
@@ -110,7 +110,7 @@ pub(super) fn die(world: &mut World, player: Entity, cause: DeathCause) {
     let message = death_message(world, player, cause);
     if let Some(session) = world.get::<PlayerSession>(player) {
         let _ = session.send(McpePacket::from(DeathInfoPacket {
-            death_cause_attack_name: message.key.into(),
+            death_cause_attack_name: message.key.as_ref().into(),
             death_cause_message_list: message
                 .parameters
                 .iter()
@@ -133,12 +133,24 @@ pub(super) fn die(world: &mut World, player: Entity, cause: DeathCause) {
     respawn::open_respawn_screen(world, player);
 }
 
+/// What the death of a player says while the hit that sets this is dealt
+/// (`minecraft:area_attack` `death_message_override`).
+#[derive(Component, Debug, Clone, PartialEq, Eq)]
+#[component(storage = "SparseSet")]
+pub struct DeathMessageOverride(pub std::sync::Arc<str>);
+
 /// The death message for `player` killed by `cause`.
 pub fn death_message(world: &World, player: Entity, cause: DeathCause) -> DeathMessage {
     let victim = world
         .get::<PlayerName>(player)
         .map(|name| name.0.clone())
         .unwrap_or_default();
+    if let Some(DeathMessageOverride(key)) = world.get::<DeathMessageOverride>(player) {
+        return DeathMessage {
+            key: key.to_string().into(),
+            parameters: vec![victim],
+        };
+    }
     let killer = cause
         .attacker
         .filter(|attacker| world.get_entity(*attacker).is_ok());
@@ -158,13 +170,13 @@ pub fn death_message(world: &World, player: Entity, cause: DeathCause) -> DeathM
         };
         if let Some(key) = key {
             return DeathMessage {
-                key,
+                key: key.into(),
                 parameters: vec![victim, actor_name(world, attacker)],
             };
         }
     }
     DeathMessage {
-        key: cause_key(cause),
+        key: cause_key(cause).into(),
         parameters: vec![victim],
     }
 }
@@ -237,7 +249,7 @@ fn broadcast_death_message(world: &mut World, message: &DeathMessage) {
         localize: true,
         body: TextPacketBody::MessageAndParams(TextPacketPayloadMessageAndParams {
             message_type: TextPacketPayloadMessageAndParamsMessageType::Translate,
-            message: message.key.into(),
+            message: message.key.as_ref().into(),
             parameter_list: message
                 .parameters
                 .iter()

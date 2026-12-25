@@ -494,6 +494,7 @@ fn liquid_changes_are_batched_per_subchunk() {
         pos: IVec3::new(x, -60, 1),
         layer: 0,
         state,
+        flags: 3,
     };
     let changes = vec![
         change(1, water(1)),

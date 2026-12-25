@@ -410,6 +410,14 @@ fn packets_that_can_never_fit_are_refused_with_a_reason() {
                     message.to_owned()
                 )
             );
+            // The client hears of it before the server's task is done with the
+            // packet.
+            timeout(TIMEOUT, &mut session.task)
+                .await
+                .expect("the session's task ends")
+                .unwrap();
+            // What the client sent at the end of its join may still wait for a tick.
+            drop(std::mem::take(&mut session.queues));
             assert_eq!(session.budget.held(), 0);
         }
     });

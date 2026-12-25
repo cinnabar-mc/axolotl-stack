@@ -30,11 +30,6 @@ const WAXED: &str = "waxed_";
 const COPPER_BLOCK: &str = "copper_block";
 /// What `COPPER_BLOCK` is called after a stage or wax prefix.
 const COPPER_BLOCK_PREFIXED: &str = "copper";
-/// Families an axe and honeycomb leave alone: copper golem statues, which were
-/// not measured. They age like the others (BDS random tick fields). A copper
-/// chest opens instead, unless the player sneaks.
-const LEFT_ALONE: [&str; 1] = ["copper_golem_statue"];
-
 /// What an axe does to a copper block.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Scrape {
@@ -114,9 +109,8 @@ fn relations(registry: &BlockRegistry) -> Relations {
         if name(&base, stage, waxed) != entry.string_id {
             continue;
         }
-        let left_alone = LEFT_ALONE.contains(&base.as_str());
         if waxed {
-            if !left_alone && let Some(unwaxed) = id(&name(&base, stage, false)) {
+            if let Some(unwaxed) = id(&name(&base, stage, false)) {
                 out.scrape.insert(entry.id, Scrape::WaxOff(unwaxed));
             }
             continue;
@@ -132,9 +126,6 @@ fn relations(registry: &BlockRegistry) -> Relations {
         }
         if let Some(older) = older {
             out.older.insert(entry.id, older);
-        }
-        if left_alone {
-            continue;
         }
         if let Some(waxed) = id(&name(&base, stage, true)) {
             out.wax.insert(entry.id, waxed);
@@ -210,6 +201,10 @@ mod tests {
             ("minecraft:exposed_lightning_rod", "minecraft:lightning_rod"),
             ("minecraft:exposed_copper_bulb", "minecraft:copper_bulb"),
             ("minecraft:exposed_copper_chest", "minecraft:copper_chest"),
+            (
+                "minecraft:exposed_copper_golem_statue",
+                "minecraft:copper_golem_statue",
+            ),
         ] {
             assert_eq!(scrape(id(from)), Some(Scrape::Deoxidize(id(to))), "{from}");
         }
@@ -227,7 +222,7 @@ mod tests {
             "minecraft:copper_ore",
             "minecraft:stone",
             "minecraft:copper_chest",
-            "minecraft:exposed_copper_golem_statue",
+            "minecraft:copper_golem_statue",
         ] {
             assert_eq!(scrape(id(name)), None, "{name}");
         }
@@ -256,7 +251,6 @@ mod tests {
                 1,
                 Some("minecraft:weathered_copper_chest"),
             ),
-            // Left alone by axes and honeycomb, but aged by random ticks.
             ("minecraft:oxidized_copper_golem_statue", OXIDISED, None),
         ] {
             assert_eq!(age(id(block)), Some(stage), "{block}");
@@ -290,17 +284,10 @@ mod tests {
             wax(id("minecraft:copper_chest")),
             Some(id("minecraft:waxed_copper_chest"))
         );
-        assert_eq!(wax(id("minecraft:copper_golem_statue")), None);
-        // Every waxed block in the registry but the families left alone is
-        // reached from its unwaxed one.
+        // Every waxed block in the registry is reached from its unwaxed one.
         let waxed = BlockRegistry::vanilla()
             .iter()
             .filter(|entry| entry.string_id.starts_with("minecraft:waxed_"))
-            .filter(|entry| {
-                !LEFT_ALONE
-                    .iter()
-                    .any(|base| entry.string_id.ends_with(base))
-            })
             .count();
         assert_eq!(VANILLA.wax.len(), waxed);
         assert!(waxed > 50, "{waxed}");

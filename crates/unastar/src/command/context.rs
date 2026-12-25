@@ -6,7 +6,7 @@ use super::output::CommandOutput;
 use super::parser::{CommandPosition, Coordinate, Target};
 use super::registry::CommandRegistry;
 use super::schema::CommandSchema;
-use super::selector::{Candidate, CarriedItem, Selector};
+use super::selector::{Candidate, CarriedItem, Selector, SelectorKind};
 use crate::entity::components::transform::{Position, Rotation};
 use crate::entity::components::{
     ArmourInventory, Experience, GameMode, InputLocks, MainInventory, OffhandSlot, Player,
@@ -14,6 +14,7 @@ use crate::entity::components::{
 };
 use crate::entity::geometry::feet_position;
 use crate::entity::item_drop::{EntityRandom, PLAYER_EYE_HEIGHT};
+use crate::entity::mob::npc::dialogue::Initiator;
 use crate::item::ItemStack;
 use crate::world::scoreboard::{ScoreHolder, Scoreboard};
 use bevy_ecs::prelude::*;
@@ -33,6 +34,8 @@ pub enum SourceKind {
     Player(Entity),
     /// Another actor, as `/execute as @e[type=cow]` makes the source.
     Actor(Entity),
+    /// A command block, which is no actor: `@s` finds nothing.
+    CommandBlock,
     /// The server console (dedicated-server origin).
     Server,
 }
@@ -56,7 +59,8 @@ pub struct CommandSource {
     /// `gamedirectors` (as BDS's `UpdateAbilities` reports), the console `owner`.
     pub permission: CommandPermission,
     /// The player whose rights `permission` is, whoever `/execute as` makes
-    /// the source; `None` for the console.
+    /// the source; `None` for the console and for stored commands, which
+    /// have the rights of [`Self::stored_command`].
     pub authority: Option<Entity>,
     /// Feet position (the console is at the origin).
     pub position: DVec3,
@@ -118,6 +122,25 @@ impl CommandSource {
         }
     }
 
+    /// The source of a command kept in the world: a command block at
+    /// `position`, or the minecart (`SourceKind::Actor`) that carries one.
+    /// It has a level of its own, `gamedirectors`: what an operator may
+    /// type, and never the console's commands, whoever wrote it.
+    pub fn stored_command(kind: SourceKind, position: DVec3, name: String) -> Self {
+        Self {
+            kind,
+            permission: CommandPermission::GameDirectors,
+            authority: None,
+            position,
+            yaw: 0.0,
+            pitch: 0.0,
+            name,
+            anchor: 0.0,
+            dimension: Dimension::Overworld,
+            depth: 0,
+        }
+    }
+
     /// This source for a command that runs later than it was given
     /// (`/schedule`): with the rights its player still has, none once that
     /// player is gone, and never more than it had. A source whose own actor
@@ -142,7 +165,7 @@ impl CommandSource {
     pub fn entity(&self) -> Option<Entity> {
         match self.kind {
             SourceKind::Player(entity) | SourceKind::Actor(entity) => Some(entity),
-            SourceKind::Server => None,
+            SourceKind::CommandBlock | SourceKind::Server => None,
         }
     }
 }
@@ -245,6 +268,17 @@ impl<'w> CommandContext<'w> {
         selector: &Selector,
         candidates: &[Candidate],
     ) -> Result<Vec<Entity>, CommandOutput> {
+        // `@initiator` is `@s` of the player an NPC runs this command for.
+        if selector.kind() == SelectorKind::Initiator {
+            let initiator = self.world.get_resource::<Initiator>().map(|who| who.0);
+            let alone = Selector {
+                kind: Some(SelectorKind::Executor),
+                ..selector.clone()
+            };
+            return alone
+                .resolve(candidates, self.source.position, initiator, &mut |_| 0)
+                .map_err(|error| CommandOutput::failure(error.key(), vec![]));
+        }
         let mut random = self
             .world
             .get_resource_or_insert_with(EntityRandom::default);
@@ -492,6 +526,12 @@ pub fn actor_type(world: &World, entity: Entity) -> Option<String> {
         .is_some()
     {
         return Some(crate::entity::mob::leash::knot::IDENTIFIER.into());
+    }
+    if world
+        .get::<crate::entity::painting::Painting>(entity)
+        .is_some()
+    {
+        return Some(crate::entity::painting::IDENTIFIER.into());
     }
     if world
         .get::<crate::entity::evocation_fang::EvocationFang>(entity)

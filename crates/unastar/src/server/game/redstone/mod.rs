@@ -34,6 +34,7 @@
 
 #[cfg(test)]
 mod fliers_tests;
+mod holds;
 pub(crate) mod kinds;
 mod live;
 pub(crate) mod piston_actors;
@@ -58,7 +59,9 @@ use crate::registry::BlockRegistry;
 use crate::registry::block::StateValue;
 use crate::server::game::block_update::support::Face;
 use kinds::{Consumer, FACES, Kind, Table};
-pub(crate) use live::{note_change, press_plates, push_actors, tick_redstone};
+pub(crate) use live::{
+    look_again, note_change, press_plates, push_actors, signal_at, strength_at, tick_redstone,
+};
 use power::View;
 
 /// Turn-offs within [`BURNOUT_TICKS`] that burn a torch out.
@@ -83,6 +86,9 @@ pub(crate) trait Circuit: BlockSource {
     fn note_block(&mut self, _pos: IVec3) {}
     /// Power rings the bell at `pos` (its `toggle_bit` was just written).
     fn bell(&mut self, _pos: IVec3) {}
+    /// Power reached or left the command or structure block at `pos`, or the
+    /// circuit has just found it so.
+    fn operator_block(&mut self, _pos: IVec3, _powered: bool) {}
     /// The `triggered_bit` of the block at `pos` was set.
     fn triggered(&mut self, _pos: IVec3) {}
     /// Break the block at `pos` as a piston does: its drops fall and it
@@ -146,6 +152,10 @@ pub(crate) struct Redstone {
     written: Vec<IVec3>,
     /// Whether each block power acts on was powered at the last update.
     powered: HashMap<IVec3, bool>,
+    /// Command and structure blocks whose loss of power is not told ([`holds`]).
+    held: HashMap<IVec3, holds::Hold>,
+    /// Command and structure blocks that got power since they are known.
+    lit: HashSet<IVec3>,
     lamps_off: BTreeMap<u64, Vec<IVec3>>,
     /// Copper bulbs due a tick after an update: (pos, powered, rising).
     bulbs: BTreeMap<u64, Vec<(IVec3, bool, bool)>>,
@@ -339,6 +349,8 @@ impl Redstone {
         }
         if !matches!(kind, Kind::Consumer(_)) {
             self.powered.remove(&pos);
+            self.held.remove(&pos);
+            self.lit.remove(&pos);
         }
         if !matches!(kind, Kind::Consumer(Consumer::Piston { .. })) {
             self.pistons.removed(pos);
@@ -830,8 +842,10 @@ impl Redstone {
             }
             acts
         };
+        let mut open = holds::Open::default();
         for (pos, consumer, powered) in acts {
-            let was = self.powered.insert(pos, powered).unwrap_or(false);
+            let before = self.powered.insert(pos, powered);
+            let was = before.unwrap_or(false);
             let Some(state) = world.block_at(pos) else {
                 continue;
             };
@@ -895,6 +909,21 @@ impl Redstone {
                 Consumer::NoteBlock => {
                     if powered && !was {
                         world.note_block(pos);
+                    }
+                }
+                Consumer::OperatorBlock => {
+                    let held = self.held.contains_key(&pos);
+                    if powered {
+                        self.lit.insert(pos);
+                        self.held.remove(&pos);
+                        if before != Some(true) {
+                            world.operator_block(pos, true);
+                        }
+                    } else if (before != Some(false) || held)
+                        && !self.holds(&*world, table, pos, &mut open)
+                    {
+                        self.held.remove(&pos);
+                        world.operator_block(pos, false);
                     }
                 }
                 Consumer::Bell { .. } => {

@@ -89,10 +89,22 @@ pub fn begin_death(world: &mut World, mob: Entity) {
     // before the blow already gave its saddle or wool.
     apply_pending_definition(world, mob);
     super::regeneration::reward_killer(world, mob);
-    drop_loot(world, mob);
-    crate::entity::mob::gear::drops::drop_equipment(world, mob, killed_by_player);
+    if mob_loot(world) {
+        drop_loot(world, mob);
+        crate::entity::mob::gear::drops::drop_equipment(world, mob, killed_by_player);
+    }
     crate::entity::mob::gear::inventory::drop_inventory(world, mob, true);
+    crate::entity::mob::mounts::storage::drop_chest(world, mob);
     crate::entity::mob::life::celebrate::hunted(world, mob);
+}
+
+/// Whether dying mobs drop loot, equipment and experience: the `doMobLoot`
+/// rule (public reference: which of the three it stops is not measured; what a
+/// mob carries for a player, a chest's contents, drops all the same).
+fn mob_loot(world: &World) -> bool {
+    world
+        .get_resource::<crate::world::rules::GameRules>()
+        .is_none_or(|rules| rules.do_mob_loot)
 }
 
 /// The type of the actor that killed `mob` (its last attacker: a player, or
@@ -336,7 +348,9 @@ pub fn tick_dying(
             .get::<ExperienceRewardConfig>(mob)
             .and_then(|config| config.on_death.clone());
         let position = world.get::<Position>(mob).map(|p| p.0);
-        if let (Some(expr), Some(position)) = (reward, position) {
+        if let (Some(expr), Some(position)) = (reward, position)
+            && mob_loot(world)
+        {
             let amount = experience_reward(world, mob, &expr);
             spawn_experience(world, position, amount);
         }

@@ -200,6 +200,10 @@ fn describe_state(registry: &BlockRegistry, stack: ItemStack) -> ItemStack {
 pub(crate) fn loot_stacks(world: &World, drops: Vec<LootDrop>) -> Vec<ItemStack> {
     let mut stacks = Vec::new();
     for drop in drops {
+        if let Some(destination) = &drop.explorer_map {
+            stacks.extend(super::maps::explorer_map(world, destination));
+            continue;
+        }
         let (item_id, data) =
             match unastar_data::item_identity::input_alias(&drop.item_id, Some(drop.data)) {
                 Some(alias) => (alias.name.to_owned(), alias.data.unwrap_or(0)),

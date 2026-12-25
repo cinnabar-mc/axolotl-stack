@@ -40,6 +40,7 @@ toml_edit = { workspace = true, features = ["serde"] }
 glam.workspace = true
 uuid.workspace = true
 base64.workspace = true
+twox-hash = { version = "2.1", default-features = false, features = ["xxhash64"] }
 bevy_ecs.workspace = true
 bevy_tasks.workspace = true
 async-trait.workspace = true

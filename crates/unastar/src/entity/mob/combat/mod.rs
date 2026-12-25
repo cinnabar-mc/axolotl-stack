@@ -1,7 +1,8 @@
 //! Mob combat: hits and the hurt rule ([`hit`]), knockback resistance
 //! ([`knockback`]), damage sensors ([`damage_sensor`]), fall damage
 //! ([`fall`]), fire ([`fire`]), mob melee hits ([`melee`]), contact damage
-//! ([`area_attack`]), charges ([`ram`]), the hoglin's throw ([`throw`]),
+//! ([`area_attack`]), the guardians' beam and spikes ([`beam`]), the nautilus'
+//! dash ([`charge`]), charges ([`ram`]), the hoglin's throw ([`throw`]),
 //! weapon and armour enchantments ([`enchant`], [`enchant_armour`]), death
 //! ([`death`]) and fuses ([`explode`]).
 //!
@@ -9,6 +10,8 @@
 //! configuration these systems read lives in `mob::components`.
 
 pub mod area_attack;
+pub mod beam;
+pub mod charge;
 pub mod damage_sensor;
 pub mod death;
 pub mod enchant;
@@ -17,6 +20,7 @@ pub mod explode;
 pub mod fall;
 pub mod fire;
 pub mod hit;
+mod launch;
 pub mod melee;
 pub mod on_hurt;
 pub mod ram;

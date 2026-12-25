@@ -80,6 +80,20 @@ impl Category {
         })
     }
 
+    /// The category a definition's `spawn_category` stands for. The names are
+    /// not those of `population_control`; `misc` has no cap.
+    fn from_spawn_category(name: &str) -> Option<Self> {
+        Some(match name {
+            "creature" => Self::Animal,
+            "monster" => Self::Monster,
+            "water_creature" | "underground_water_creature" | "water_ambient" | "axolotls" => {
+                Self::WaterAnimal
+            }
+            "ambient" => Self::Ambient,
+            _ => return None,
+        })
+    }
+
     pub fn index(self) -> usize {
         self as usize
     }
@@ -251,6 +265,11 @@ pub struct SpawnEntry {
     pub above_blocks: Option<(BlockSet, i32)>,
     pub permutations: Vec<Permutation>,
     pub persistent: bool,
+    /// `minecraft:spawn_event`: fired on every member after the herd's own
+    /// events (the stray's turns one in five back into a skeleton).
+    /// Provisional: that it comes on top of `minecraft:entity_spawned`,
+    /// without which a stray would have no bow attack.
+    pub spawn_event: Option<String>,
     /// What the rule's own mob spawns as (permutations without an
     /// `entity_type`, or every member when there are no permutations).
     pub own: SpawnTarget,
@@ -284,8 +303,8 @@ pub struct NaturalSpawnRules {
     pub entries: Vec<SpawnEntry>,
     /// Bedrock biome id → indices into `entries`, in rule order.
     pub pools: HashMap<u32, Vec<usize>>,
-    /// Mob type → population category (from its spawn rule, or from the
-    /// rule whose `permute_type` spawns it).
+    /// Mob type → population category (from its spawn rule, from the rule
+    /// whose `permute_type` spawns it, or from its definition).
     pub categories: HashMap<ActorType, Category>,
     pub unsupported: Vec<UnsupportedEntry>,
     /// The blocks the native spawn checks test.
@@ -347,6 +366,18 @@ impl NaturalSpawnRules {
                 if let SpawnTarget::Mob { actor, .. } = permutation.target {
                     rules.categories.entry(actor).or_insert(category);
                 }
+            }
+        }
+        // A mob no rule spawns (the zombie nautilus a drowned brings) counts by
+        // the `spawn_category` of its definition. Provisional: which cap BDS
+        // counts such a mob toward is not measured.
+        for identifier in mobs.identifiers() {
+            let category = mobs
+                .get(identifier)
+                .and_then(|mob| mob.source.description.spawn_category.as_deref())
+                .and_then(Category::from_spawn_category);
+            if let (Some(category), Some(actor)) = (category, ActorType::from_name(identifier)) {
+                rules.categories.entry(actor).or_insert(category);
             }
         }
         for biome in unastar_data::biomes::iter() {
@@ -416,10 +447,6 @@ fn compile_entry(
         (
             condition.player_in_village_filter.is_some(),
             "minecraft:player_in_village_filter",
-        ),
-        (
-            !condition.spawn_event.event.is_empty(),
-            "minecraft:spawn_event",
         ),
     ] {
         if present {
@@ -514,6 +541,7 @@ fn compile_entry(
         above_blocks: (!above_set.is_empty()).then_some((above_set, above.distance)),
         permutations,
         persistent: condition.is_persistent.is_some(),
+        spawn_event: text(&condition.spawn_event.event),
         own: SpawnTarget::resolve(identifier, actor, mobs),
         blocked: None,
     };
@@ -571,8 +599,11 @@ fn compile_biome_filter(json: &serde_json::Value) -> Result<Filter, RuleError> {
     }
 }
 
+fn text(authored: &str) -> Option<String> {
+    (!authored.is_empty()).then(|| authored.to_owned())
+}
+
 fn herd(herd: &body::SpawnHerd) -> Herd {
-    let text = |s: &str| (!s.is_empty()).then(|| s.to_owned());
     Herd {
         min_size: herd.min_size,
         max_size: herd.max_size,

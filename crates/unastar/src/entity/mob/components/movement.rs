@@ -39,6 +39,9 @@ pub struct WalkNavigationConfig {
     pub can_swim: bool,
     /// A swimming body may rise out of the water up to its lowest row.
     pub can_breach: bool,
+    /// Lava carries the mob where its `behavior.rise_to_liquid_level` keeps
+    /// it (`mob::derive`).
+    pub can_walk_in_lava: bool,
 }
 
 impl From<&body::NavigationWalk> for WalkNavigationConfig {
@@ -56,6 +59,7 @@ impl From<&body::NavigationWalk> for WalkNavigationConfig {
             climbs_walls: false,
             can_swim: b.can_swim,
             can_breach: b.can_breach,
+            can_walk_in_lava: b.can_walk_in_lava,
         }
     }
 }
@@ -79,6 +83,8 @@ pub struct JumpConfig {
 pub struct AutoStepConfig {
     /// Blocks, on any block that lets it jump.
     pub base: f32,
+    /// While a player drives the mob.
+    pub controlled: f32,
 }
 
 /// Register the movement and navigation component kinds.
@@ -99,6 +105,7 @@ pub fn register_component_kinds(
     // that prevents jumping (honey); neither exists on the server.
     insert_infallible(builder, |b: body::VariableMaxAutoStep| AutoStepConfig {
         base: b.base_value,
+        controlled: b.controlled_value,
     })?;
     insert_infallible(builder, |b: body::MovementBasic| BasicMovementConfig {
         max_turn: b.max_turn,

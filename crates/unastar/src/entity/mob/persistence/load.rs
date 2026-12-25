@@ -16,8 +16,10 @@ use crate::entity::mob::components::spawn_entity::SpawnEntityTimers;
 use crate::entity::mob::life::ageing::BabyAge;
 use crate::entity::mob::state::{BreedCooldown, InLove, Persistent};
 use crate::entity::mob::{MobKind, MobSpawnError, SpawnCause, derive_entity, spawn_mob};
+use crate::entity::painting;
+use crate::server::game::unpack_carried;
 
-use super::save::current_tick;
+use super::save::{KeptTags, current_tick};
 use super::{
     ActorIds, FOLLOW_RANGE_ATTRIBUTE, HEALTH_ATTRIBUTE, KNOCKBACK_RESISTANCE_ATTRIBUTE,
     MobUniqueId, SPAWN_BONUS_MODIFIER, TIMER_FIRED, TIMER_REMAINING, TIMER_SPAN,
@@ -57,6 +59,8 @@ pub enum ActorDecodeError {
     Gear(#[from] crate::entity::mob::gear::persist::GearDecodeError),
     #[error(transparent)]
     Pet(#[from] crate::entity::mob::life::pets::PetDecodeError),
+    #[error("no painting {0:?} can hang there")]
+    Painting(String),
     #[error("cannot spawn the actor: {0}")]
     Spawn(#[source] MobSpawnError),
 }
@@ -105,6 +109,17 @@ impl Fields<'_> {
         match self.0.get(name) {
             None => Ok(false),
             Some(NBTTag::Byte(value)) => Ok(value.0 != 0),
+            Some(_) => Err(ActorDecodeError::WrongType {
+                name,
+                kind: "a Byte",
+            }),
+        }
+    }
+
+    fn byte(&self, name: &'static str) -> Result<Option<u8>, ActorDecodeError> {
+        match self.0.get(name) {
+            None => Ok(None),
+            Some(NBTTag::Byte(value)) => Ok(Some(value.0)),
             Some(_) => Err(ActorDecodeError::WrongType {
                 name,
                 kind: "a Byte",
@@ -180,6 +195,20 @@ pub fn restore_mob(world: &mut World, nbt: &[u8]) -> Result<Entity, RestoreError
             world, position, unique_id,
         ));
     }
+    if identifier == painting::IDENTIFIER {
+        let motif = fields.string("Motif")?;
+        let direction = match fields.byte("Dir")? {
+            Some(direction) => direction,
+            None => fields
+                .byte("Direction")?
+                .ok_or(ActorDecodeError::MissingField {
+                    name: "Dir",
+                    kind: "Byte",
+                })?,
+        };
+        return painting::restore(world, position, direction, motif, unique_id)
+            .ok_or_else(|| ActorDecodeError::Painting(motif.to_owned()).into());
+    }
     let mob = spawn_mob(world, identifier, position, yaw, SpawnCause::Loaded)
         .map_err(ActorDecodeError::Spawn)?;
     match restore_state(world, mob, &fields, pitch, motion) {
@@ -188,6 +217,16 @@ pub fn restore_mob(world: &mut World, nbt: &[u8]) -> Result<Entity, RestoreError
                 .entity_mut(mob)
                 .remove::<super::Restoring>()
                 .insert(MobUniqueId(unique_id));
+            if world.get::<crate::entity::vehicle::Vehicle>(mob).is_some() {
+                let mut kept = KeptTags::of(&root.0);
+                if let Some((table, seed)) = kept.loot()
+                    && unpack_carried(world, mob, &table, seed)
+                {
+                    kept.forget_loot();
+                }
+                world.entity_mut(mob).insert(kept);
+            }
+            crate::entity::mob::ai::transport::restored(world, mob);
             // Viewers first see the restored state, not the spawn defaults.
             crate::entity::mob::net::network::record_spawn_state(world, mob, None);
             Ok(mob)
@@ -478,6 +517,7 @@ fn restore_state(
     }
     crate::entity::mob::gear::persist::restore(world, mob, fields.0)?;
     crate::entity::mob::life::wild_records::restore(world, mob, fields.0)?;
+    crate::entity::mob::armor_stand::restore(world, mob, fields.0)?;
     crate::entity::mob::life::shore_records::restore(world, mob, fields.0)?;
     crate::entity::riding::persist::restore(world, mob, fields.0)?;
     crate::entity::mob::life::pets::restore(world, mob, fields.0)?;
@@ -485,6 +525,9 @@ fn restore_state(
         crate::entity::mob::life::home::restore(world, mob, home);
     }
     crate::entity::mob::boss::wither::record::restore(world, mob, fields.0)?;
+    crate::entity::mob::mounts::stats::restore(world, mob, fields.0);
+    crate::entity::mob::mounts::temper::restore(world, mob, fields.0);
+    crate::entity::mob::npc::restore(world, mob, fields.0)?;
     derive_entity(world, mob);
     Ok(())
 }

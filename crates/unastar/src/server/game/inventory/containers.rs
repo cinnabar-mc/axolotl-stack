@@ -3,7 +3,7 @@
 
 use crate::block_entity::ContainerKind;
 pub use crate::entity::components::ScreenKind;
-use crate::entity::components::{BlockScreen, StationKind};
+use crate::entity::components::{BlockScreen, MountScreen, StationKind};
 use crate::item::{ItemStack, equipment};
 use jolyne::valentine::EnumsContainerEnumName as Name;
 
@@ -14,7 +14,7 @@ pub enum Store {
     Offhand,
     Ui,
     /// The open container block's slots (both halves of a double chest, or
-    /// the player's ender chest).
+    /// the player's ender chest), or the open mount's.
     Block,
 }
 
@@ -38,6 +38,11 @@ pub enum SlotKind {
     BrewingFuel,
     /// Shulker box slot: anything but a shulker box.
     ShulkerBox,
+    /// A mount's slot, of this many: what it takes, the mount decides
+    /// (`mob::mounts::screen::MountSlots`, asked by the engine).
+    Mount {
+        slots: u8,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -49,13 +54,16 @@ pub struct ContainerRule {
 }
 
 impl ContainerRule {
-    /// Offhand slot zero is addressable but has no backing storage.
+    /// Offhand slot zero is addressable but has no backing storage, and so
+    /// is every slot past a mount's last: BDS 1.26.51 answers an item put
+    /// there like one the slot does not take.
     pub fn index(self, requested: u8) -> Option<Option<usize>> {
         if requested < self.first || requested >= self.first.saturating_add(self.len) {
             return None;
         }
         Some(match self.kind {
             SlotKind::Offhand => (requested == 1).then_some(0),
+            SlotKind::Mount { slots } => (requested < slots).then_some(usize::from(requested)),
             _ => Some(usize::from(requested)),
         })
     }
@@ -65,7 +73,7 @@ impl ContainerRule {
             SlotKind::Plain => true,
             SlotKind::Armor => equipment::accepts_armour(stack, usize::from(requested)),
             SlotKind::Offhand => requested == 1 && equipment::allows_offhand(stack),
-            SlotKind::CreatedOutput => false,
+            SlotKind::CreatedOutput | SlotKind::Mount { .. } => false,
             // An empty bucket has no burn time; a furnace leaves it behind
             // after lava, from where it can only be taken.
             SlotKind::FurnaceFuel => crate::block_entity::burn_ticks(stack, 200) > 0,
@@ -191,8 +199,9 @@ const BLOCK_SCREEN_STANDARD: &[Name] = &[
 ];
 
 /// The block's own containers on its screen: chest, ender chest, hopper,
-/// dispenser and dropper windows address `LevelEntityContainer`, the barrel
-/// `BarrelContainer`, a shulker box `ShulkerBoxContainer`, furnaces their
+/// dispenser and dropper windows address `LevelEntityContainer`, the crafter
+/// that (as public server software reads it) or `CrafterLevelEntityContainer`,
+/// the barrel `BarrelContainer`, a shulker box `ShulkerBoxContainer`, furnaces their
 /// ingredient (by block), fuel and result containers and a brewing stand its
 /// input, result (bottles) and fuel containers.
 fn block_rule(screen: BlockScreen, name: Name) -> Option<ContainerRule> {
@@ -206,6 +215,14 @@ fn block_rule(screen: BlockScreen, name: Name) -> Option<ContainerRule> {
         | ContainerKind::Dispenser
         | ContainerKind::Dropper => {
             (name == Name::Levelentitycontainer).then_some(())?;
+            block(0, screen.size, SlotKind::Plain)
+        }
+        ContainerKind::Crafter => {
+            matches!(
+                name,
+                Name::Levelentitycontainer | Name::Crafterlevelentitycontainer
+            )
+            .then_some(())?;
             block(0, screen.size, SlotKind::Plain)
         }
         ContainerKind::Barrel => {
@@ -233,6 +250,16 @@ fn block_rule(screen: BlockScreen, name: Name) -> Option<ContainerRule> {
             }
         }
     }
+}
+
+/// A mount's own containers on its screen: the client names its slots
+/// `HorseEquipContainer` (saddle, armour) and `LevelEntityContainer` (the
+/// chest), both by the mount's numbering.
+fn mount_rule(screen: MountScreen, name: Name) -> Option<ContainerRule> {
+    matches!(name, Name::Horseequipcontainer | Name::Levelentitycontainer).then(|| {
+        let slots = screen.slots;
+        rule(Store::Block, 0, u8::MAX, SlotKind::Mount { slots })
+    })
 }
 
 /// UI slots of the stations' inputs, as the BDS 1.26.51 captures address them
@@ -364,14 +391,18 @@ impl ScreenKind {
     }
 
     pub fn rule(self, name: Name) -> Option<ContainerRule> {
-        if matches!(self, ScreenKind::Block(_) | ScreenKind::Station(_))
-            && BLOCK_SCREEN_STANDARD.contains(&name)
+        if matches!(
+            self,
+            ScreenKind::Block(_) | ScreenKind::Station(_) | ScreenKind::Mount(_)
+        ) && BLOCK_SCREEN_STANDARD.contains(&name)
         {
             return player_rule(name);
         }
         match self {
             ScreenKind::Block(screen) => return block_rule(screen, name),
             ScreenKind::Station(screen) => return station_rule(screen.kind, name),
+            ScreenKind::Mount(screen) => return mount_rule(screen, name),
+            ScreenKind::Editor(_) => return None,
             ScreenKind::None | ScreenKind::Inventory | ScreenKind::Workbench => {}
         }
         let screen = self.policy();
@@ -388,7 +419,13 @@ impl ScreenKind {
 
     /// Destroy is only legal on the inventory and crafting-table screens.
     pub fn allows_destroy(self) -> bool {
-        !matches!(self, ScreenKind::Block(_) | ScreenKind::Station(_)) && self.policy().destroy
+        !matches!(
+            self,
+            ScreenKind::Block(_)
+                | ScreenKind::Station(_)
+                | ScreenKind::Mount(_)
+                | ScreenKind::Editor(_)
+        ) && self.policy().destroy
     }
 }
 

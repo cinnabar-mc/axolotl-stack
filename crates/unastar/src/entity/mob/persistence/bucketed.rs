@@ -13,13 +13,15 @@ use super::save::{encode_mob, list};
 /// colours are groups), health, colour, properties, growth and the pause after
 /// breeding. Reading back takes these tags only, whatever else the item
 /// carries.
-const KEPT: [&str; 7] = [
+const KEPT: [&str; 8] = [
     "definitions",
     "Attributes",
     "Color",
     "properties",
     "Age",
     "GrowthPaused",
+    // The block in a sulfur cube.
+    "Mainhand",
     "BreedCooldown",
 ];
 

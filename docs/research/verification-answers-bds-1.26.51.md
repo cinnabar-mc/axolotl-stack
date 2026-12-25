@@ -1,0 +1,132 @@
+# What BDS 1.26.51 answered to the verification backlog
+
+Answers to [verification-backlog.md](verification-backlog.md), session by session, measured black-box on plain BDS 1.26.51,
+every session on two fresh worlds. "As ours" compares BDS's answer with our data or, where the code decides, with what the code
+says when read; where a test reads the fixture, the section names it. Contraptions, vehicles, villagers' trades and rights are in
+[technical-bds-1.26.51.md](technical-bds-1.26.51.md).
+
+## B1. Stack sizes
+
+`/give @s <item> 65` to an empty inventory for each of the 1,660 items BDS gives (`tools/bds-sweep/technical.py run stack_sizes`), and
+the slots afterwards. Both runs agree on all. Fixture: `crates/unastar-data/data/measured/stack_sizes.json`, compared with our items by
+`every_item_stacks_as_bds_gives_it` (`crates/unastar-data/tests/native_registries.rs`).
+
+| | Items |
+|---|---:|
+| stack to 64 / 16 / 1 | 1,376 / 51 / 233 |
+| as our item table (`crates/unastar-data/output/items.kdl`) | 1,660 |
+
+36 names are those of an old group and give another item (`gives_instead`: `dye` an ink sac, `log` an oak log, `monster_egg` an infested
+stone, ...). The size measured for them is that item's. Our table says 64 for the group's own entry where the item handed out stacks to 1
+(`boat`, `chest_boat`, `shulker_box`, `banner_pattern`); nobody holds that entry, so it is no difference a player could see.
+`/give` of 65 items that do not stack fills all 36 slots with one each; where the other 29 go was not looked at.
+
+## Creative block picks
+
+`tools/bds-sweep/technical.py run picks --repeat 2`, then `backlog_tables.py picks`: a creative player with an empty inventory picks every block whose own name
+`/give` refuses (376 of them, two of which `/give` spells otherwise), the 15 behind the hidden items `item.<block>`, and five it knows, two blocks away, without the block's data and with it. Fixture:
+`crates/unastar-data/data/measured/block_picks.json`. Both runs agree on all.
+
+| Blocks | |
+|---|---|
+| give an item | 383 |
+| give nothing | 8: air, water, fire, soul fire, lava, both portals, the end gateway |
+| cannot be there | 5: a bubble column alone, moving blocks and chalkboards are air a tick later, flowing water and lava are still ones |
+
+- **Of the blocks `/setblock` can place, one gives an item `/give` refuses**, all others an ordinary one: a wall sign gives its sign, a double slab its slab, a lit furnace the furnace, a crop its
+  seeds, and so on. The one is `daylight_detector_inverted`, which gives itself.
+- 212 of the refused blocks are unknown to `/setblock` as well (elements, hard glass, coloured torches, concrete and wool double slabs, the chemistry
+  tables): only the script API places them. **Picked, 177 of them give themselves**, items `/give` refuses, the camera an
+  `item.camera`, and the concrete and wool double slabs their slabs. In the table they carry `by: script`. A script can hand out any item anyway, so `parity ungiven` does not count them:
+  412 of the 415 refused items are out of every player's reach. The other three are the inverted daylight detector, the NPC spawn egg (picked from an NPC) and the written book.
+- With data, a block with a block actor gives its item with the lore line `(+DATA)`; for one that has none the data makes no difference.
+- `minecraft:unknown` is sent to clients under the network hash `0xfffffffe`, which is not the hash of its name (147887818 in our table).
+
+Ours (`inventory/pick.rs`) hands out only items of the creative inventory, so wall signs other than through their standing sign, double slabs, crops and lit
+blocks give nothing, and a pick with data of a block with a block actor gives nothing either.
+
+## The creative inventory
+
+`backlog_tables.py creative` cuts it out of the logins of the pick runs: 1,980 items in 124 groups, the same both times (`creative_inventory.json`).
+None of the items `/give` refuses is among them. Ours, from PMMP's data, lacks 137 of the 1,980 (everything of poplar, cinnabar and sulfur, the wool and
+concrete stairs and slabs, ...) and offers 241 others.
+
+## B2. Block items clicked on stone
+
+`run placing --repeat 2`: 1,111 items a survival player can hold, clicked 17 ways. The two worlds agree on all but 79 of 18,887 clicks; those items were
+clicked three times more, and three of the five runs always agree. Fixture: `block_clicks.json`; test:
+`every_block_item_clicked_on_stone_places_what_bds_places` (`crates/unastar/src/server/game/placement_item_tests/clicked.rs`).
+
+1,063 items come out as our code says, 48 do not: they stand in [differences-found.md](differences-found.md) and in the test's `DIFFERS`. A live coral
+block out of water dies after a random time; the table has them alive.
+
+## B2. Block items and what is around them
+
+`SITUATIONS=... run situations --repeat 2`, `backlog_tables.py block-surroundings`: 8,841 clicks of a survival player, each in blocks of its own. Eleven that
+the two worlds answered otherwise were clicked three times more. Fixture: `block_surroundings.json`; test: `block_items_answer_what_is_around_them_like_bds`
+(`crates/unastar/src/server/game/placement_item_tests/surroundings.rs`).
+
+| Part | Clicks | |
+|---|---:|---|
+| `holders` | 4,614 | 89 plants and small things on top of 51 blocks, 15 of them in water too |
+| `hangers` | 2,400 | 30 things under and beside 40 blocks |
+| `dark` | 384 | eight plants on six soils in light 0 to 15 |
+| `facing` | 675 | five blocks that face up and down, near and far, at three pitches |
+| `scenes` | 768 | rails, slabs, stacks, what gives way, water, pairs, spikes, torches, pots, blocks with a screen, sneaking and not |
+
+- **Which way it faces:** pistons, dispensers, droppers, barrels, observers and jigsaws never look at the pitch. Only when the middle of the block is less than two blocks from the
+  player along x and along z can it face up or down: when it stands higher than the eyes, or its bottom more than two blocks lower. Else the yaw decides. The distance was asked in whole blocks.
+- **A mushroom** off its own soils is placed below a light of 13 and not from 13 on. Crops, saplings and flowers are placed in any light.
+- **A small dripleaf** goes on clay and moss, and in water on dirt and its like.
+- **A lone rail** lies north to south for any yaw.
+- The scripted client gets no answer to a click on scaffolding, not even with scaffolding, which players build with. Those clicks are left out.
+- **Slips of an older sweep:** `surfaces.json` had grass blocks, light gray wool and others hold no wall torch, coral fan or spore blossom. Clicked, they hold them. `backlog_tables.py holders`
+  puts them right in the table and in `support_holders.json`.
+
+## W2. Overworld chunks
+
+`tools/bds-sweep/overworld.py`, two worlds a seed, with the places of #227. At seed 12345 the 3 x 3 chunks around one place of each of the 56 biomes
+(`crates/unastar/tests/fixtures/bds_1_26_51_seed_12345_biomes_{1,2}.json`), at seeds 12345 and 1 every block of a dappled forest and of sulfur caves.
+
+- Both kinds of place hold what was predicted: the dappled forests are biome 195 throughout, under both other places lies biome 194.
+- **BDS does not build a world twice alike.** Two runs of a seed agree on the terrain, but glow lichen differs almost everywhere, and in places sculk, moss, cave vines, dripstone, coral
+  colours, coal, cinnabar and sulfur. `two_runs_differ` in each fixture counts them by place. A test can ask of those kinds only how many there are.
+- `/locate biome` does not know `deep_warm_ocean`.
+- **Camps and trail ruins:** `/locate structure` from beside the predicted starts, the same in both worlds of a seed. All 32 places it names hold the structure, whose blocks and
+  block entities are in `bds_1_26_51_seed_{12345,1}_camps.json` (5 x 5 chunks, 9 x 9 for the ruins, some 40 blocks high), with the answers under `locate`. Only two of the 32 are
+  within 40 blocks of the first predicted start, so the grid of `overworld_sites.py` is not BDS's for them.
+
+## W1. Every Bedrock feature on a ground of its own
+
+`run features`, `backlog_tables.py feature-plan` and `features`. A trial put each of our 366 feature names three times on each of 48 spots of 19 grounds; the main run put each on
+the spot where it was built most, 200 times in each of two worlds. Of 1,016 figures the worlds disagree on one. Fixture: `bedrock_features.json`; test:
+`features_build_what_bds_builds` (`crates/unastar/tests/bedrock_features.rs`).
+
+- **`/place feature` knows 286 names.** It refuses the 80 others, our built-in features among them: they can only be compared in natural chunks.
+- 254 features are measured. 32 built nothing in the trial: nests and cocoa that want a tree just so, carvers, what is built once in dozens of tries.
+- **Only the console may use `/place`**: a script and a function may not, whatever `function-permission-level` says.
+- BDS's console takes one line a tick.
+- The script API's block filter takes `stone` for granite, diorite and andesite as well.
+
+## B3. Break every block
+
+`run breaking --repeat 2`, `backlog_tables.py breaks`: 1,249 blocks by hand and with the diamond tool of their kind, soft ones also with shears and a sword, 2,526 breaks.
+What took over 600 ticks was dug under Haste V. Blocks `/setblock` does not know, redstone ore, coral blocks and one sample that lagged were played three times more. Fixture:
+`block_breaks.json`; test: `every_block_breaks_as_fast_and_wears_as_much_as_on_bds` (`crates/unastar/src/server/game/mining/measured_tests.rs`).
+
+- 2,472 breaks take our ticks, give or take one, and wear the tool as ours. The other 54: shears on wool stairs and slabs, a sword on pumpkins with a face, chorus and bamboo.
+- Haste V follows the formula measured for Haste I to III: obsidian by hand takes 703 ticks, ours too.
+- Eleven blocks no survival player breaks: bedrock, barrier, the command and structure blocks, jigsaw, allow, deny, border block and the end portal frame.
+
+`run drops_many --repeat 2`, `backlog_tables.py drops-many`: 193 pairs of block and tool, 20,000 times each through `/loot insert ... mine`. Fixture: `block_drops_many.json`, which
+`crates/unastar-data/tools/block_drop_tables.py` weighs with the drop sweep. No law is left that another fits as well:
+
+| Drop | Law |
+|---|---|
+| **carrots, potatoes** | 1 + binomial(3 + Fortune, 8/15) + uniform 0..Fortune. Ours had 3 + 2 x Fortune tries: the same mean, too little spread |
+| **twisting, weeping vines** | 33, 55, 77 and 100 %, not 3, 5, 7 and 9 of 9 |
+| sticks of leaves | 1 in 50, 40, 30 and 10, all fourteen kinds, 280,000 samples each |
+| apples | 1 in 200, 180, 160 and 120 |
+| flint, gold nuggets of gilded blackstone | 1 in 10, 1 in 7, 1 in 4, always |
+| poisonous potato | 1 in 50 ripe ones |
+| **decorated pot** | bricks for an axe, a shovel, a hoe and a sword as for a pickaxe; by hand and with shears the pot |

@@ -24,28 +24,55 @@ impl RingPositions {
     }
 
     pub fn contains(&self, set: usize, ctx: &dyn StructureContext, x: i32, z: i32) -> bool {
-        self.cells[set]
-            .get_or_init(
-                || match super::generated::STRUCTURE_SETS[set].placement.kind {
-                    PlacementKind::ConcentricRings {
-                        distance,
-                        spread,
-                        count,
-                        preferred_biomes,
-                    } => SetRings::new(ctx.seed(), distance, spread, count, preferred_biomes),
-                    PlacementKind::RandomSpread { .. } => {
-                        panic!("ring query for random-spread set")
-                    }
-                },
-            )
-            .contains(ctx, x, z)
+        self.set(set, ctx).contains(ctx, x, z)
+    }
+
+    /// Where the points of a ring set lie before each moves to a fitting
+    /// biome, by at most [`MOVED`] chunks along each axis.
+    pub fn unmoved(&self, set: usize, ctx: &dyn StructureContext) -> Vec<(i32, i32)> {
+        let rings = self.set(set, ctx);
+        rings.points.iter().map(|point| point.chunk).collect()
+    }
+
+    /// Where the `index`th point of a ring set lies.
+    pub fn position(&self, set: usize, ctx: &dyn StructureContext, index: usize) -> (i32, i32) {
+        let rings = self.set(set, ctx);
+        rings.points[index].position(ctx, rings.preferred)
+    }
+
+    fn set(&self, set: usize, ctx: &dyn StructureContext) -> &SetRings {
+        self.cells[set].get_or_init(
+            || match super::generated::STRUCTURE_SETS[set].placement.kind {
+                PlacementKind::ConcentricRings {
+                    distance,
+                    spread,
+                    count,
+                    preferred_biomes,
+                } => SetRings::new(ctx.seed(), distance, spread, count, preferred_biomes),
+                PlacementKind::RandomSpread { .. } => {
+                    panic!("ring query for random-spread set")
+                }
+            },
+        )
     }
 }
+
+/// How far a point moves to a fitting biome, in chunks along each axis (see
+/// the module docs).
+pub const MOVED: i32 = 7;
 
 struct RingPoint {
     chunk: (i32, i32),
     random: LegacyRandom,
     relocated: OnceLock<(i32, i32)>,
+}
+
+impl RingPoint {
+    fn position(&self, ctx: &dyn StructureContext, preferred: u128) -> (i32, i32) {
+        *self
+            .relocated
+            .get_or_init(|| relocate(ctx, self.chunk, preferred, &mut self.random.clone()))
+    }
 }
 
 struct SetRings {
@@ -87,11 +114,9 @@ impl SetRings {
 
     fn contains(&self, ctx: &dyn StructureContext, x: i32, z: i32) -> bool {
         self.points.iter().any(|point| {
-            x.abs_diff(point.chunk.0) <= 7
-                && z.abs_diff(point.chunk.1) <= 7
-                && *point.relocated.get_or_init(|| {
-                    relocate(ctx, point.chunk, self.preferred, &mut point.random.clone())
-                }) == (x, z)
+            x.abs_diff(point.chunk.0) <= MOVED as u32
+                && z.abs_diff(point.chunk.1) <= MOVED as u32
+                && point.position(ctx, self.preferred) == (x, z)
         })
     }
 }

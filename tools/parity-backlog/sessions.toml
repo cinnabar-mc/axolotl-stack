@@ -1,0 +1,292 @@
+# Which BDS session answers which open question of docs/parity. Read by backlog.py; the scenes of each
+# session are in docs/research/verification-backlog.md under the same id.
+#
+# ask      patterns for "domain:row | provisional text"
+# recheck  patterns for "domain:row" of a `done` row without provisional values and without a recording
+# gaps     patterns for "domain:row | gap" of a `partial` row that lacks a measurement
+# work     1 the harness plays it, only its items are new; 2 a new scenario file; 3 a new order of the
+#          client or a new reader; 5 several of those
+#
+# The first entry with a matching pattern takes a question; the entries without `work`, which are no sessions, go first.
+
+[[session]]
+id = "ours"
+title = "Limits of ours that still stand in provisional: a text that is word for word in some row's limits; settle.py moves them"
+
+[[session]]
+id = "answered"
+title = "Measured on a branch, not yet copied or not yet in the row"
+ask = [
+  # parity/measure-movement
+  "systems:player\\.movement \\|",
+  # parity/measure-technical: seats, hoppers, a villager's night, borders, random ticks, ticking areas
+  "hopper_minecart/item_hopper", "lies in the middle of the head of its bed",
+  "comes to blocks that are not loaded", "commands:tickingarea \\| natural spawning",
+  # parity/measure-dimensions: pearls, the dragon, its bar and egg, the End's way in and out
+  "pearl that leaves the loaded chunks", "pearl thrown before its thrower died",
+  "ender_dragon(/boss|/behavior\\.dragonflaming)? \\| .*(yaw|bar |cloud is an area|`flap` and `mad`)",
+  "BossEventPacket \\| .*(every 20 ticks|notches)", "dragon_egg \\|", "breath is ActorEvent Puke",
+]
+
+[[session]]
+id = "java"
+title = "Java Edition's generator: compare with Java Edition 1.21.11, not with BDS"
+ask = []
+recheck = ["^worldgen:java/"]
+
+[[session]]
+id = "B1"
+title = "Stack sizes: give more than fits"
+work = 1
+ask = []
+recheck = ["^items:minecraft:[^/]+$"]
+
+[[session]]
+id = "B8"
+title = "Pick every block whose item BDS refuses to give (backlog.py finds the rows)"
+work = 2
+
+[[session]]
+id = "B2"
+title = "Click every block item"
+work = 1
+ask = [
+  "^items:.*/block_placer \\|", "^items:.*/entity_placer \\|", "Edition holds it by a full face", "stands on the soils measured",
+  "^blocks:.*(chorus_plant|chorus_flower) \\| stands on", "side face it points the way", "two tips that meet",
+  "^blocks:.*scaffolding \\|", "short, tall below", "stays on anything solid", "off its own soils",
+  "a bucket takes no water out of it", "silk-touched cap", "sheared lichen", "GuiDataPickItemPacket",
+]
+recheck = ["^items:.*/(block_placer|entity_placer|spawn_egg|wearable)$"]
+gaps = ["only clicks on stone are captured", "which way a click turns it", "placement not compared", "placement refusal",
+  "how a click on BDS"]
+
+[[session]]
+id = "B3"
+title = "Break every block"
+work = 1
+ask = ["drop sweep", "only a pickaxe breaks it into bricks", "the other half goes with a broken one", "gives a pickaxe experience"]
+recheck = ["^blocks:", "^items:.*/(durability|cooldown)$"]
+
+[[session]]
+id = "B4"
+title = "Boxes, chests, dispensers and what feeds them"
+work = 2
+ask = [
+  "shulker_box \\|", "copper_chest", "brewing", "^blocks:.*(dispenser|dropper|crafter|noteblock|cauldron|composter) \\|",
+  "^blocks:.*(decorated_pot|jukebox|flower_pot|bell) \\|", "beside the pot", "leaves a block that a piston",
+  "^entities:.*(chest|hopper)_(minecart|boat)/(inventory|item_hopper|can_be_siphoned)", "chest_boat/inventory",
+]
+
+[[session]]
+id = "B5"
+title = "A garden: growth, bone meal and what holds a plant"
+work = 2
+ask = [
+  "random tick", "bone meal", "level of 9", "light of 9", "puts a fruit", "rule measured for grass", "tree's shape", "needs the room", "one oak in ten", "short crown", "fungus' shape",
+  "light measured for wheat", "rates of public references", "^blocks:.*(dripleaf|sweet_berry|vines?|chorus_flower|sniffer_egg|dried_ghast) \\|",
+  "^blocks:.*(frog_spawn|turtle_egg|farmland|lightless|amethyst) \\|", "redstone_ore",
+]
+
+[[session]]
+id = "B6"
+title = "Coral, falling blocks, fire, lightning and the sky"
+work = 2
+ask = [
+  "coral", "liquid layer", "^blocks:.*(lightning_rod|:fire|soul_fire|:lava|:ice|snow_layer|campfire|anvil|dripstone|sulfur_spike) \\|",
+  "^systems:world\\.(fire|weather|falling_blocks|lighting|liquids|explosions|game_rules) \\|", "^commands:weather",
+  "lightning_bolt", "SnowGolem|snow_golem/(hurt|trail)", "cooled by height", "blocks to light air", "copper it stands on",
+  "^blocks:.*(:cactus|sweet_berry_bush|wither_rose|magma) \\|", "^systems:world\\.difficulty",
+]
+
+[[session]]
+id = "B7"
+title = "Lecterns, frames, paintings, statues, command and structure blocks"
+work = 3
+ask = [
+  "^blocks:.*(lectern|:frame|glow_frame|banner|loom|copper_golem_statue|command_block|structure_block|lodestone|creaking_heart) \\|",
+  "^blocks:.*(sculk|crafter|enchanting_table|minecraft:grindstone) ?", "painting", "LecternUpdate", "Lodestone|lodestone",
+  "CommandBlockUpdate|StructureBlock|StructureTemplate", "^protocol:(PlayerToggleCrafter|SettingsCommand|PositionTracking)",
+  "^systems:player\\.books",
+]
+gaps = ["^blocks:.*(copper_golem_statue|lodestone)\\b.*not measured", "used on it while sneaking"]
+
+[[session]]
+id = "M1"
+title = "Every mob in what surrounds it: air, water, ladders, powder snow"
+work = 2
+ask = [
+  "/(breathable|can_climb|block_climber|can_stand_on_powder_snow|freezing_vulnerable|underwater_mount_breathing) \\|",
+  "climbs? (it at|a ladder)", "head it breathes with", "^systems:mobs\\.pathfinding", "turtle_helmet/wearable",
+  "falls out of water although", "/(drying_out_timer|damage_over_time|hurt_on_condition) \\|",
+]
+recheck = [
+  "/(breathable|can_climb|hurt_on_condition|freezing_immune|fire_immune|burns_in_daylight|block_movement_slowdown_immunity)$",
+  "/(environment_sensor|uses_legacy_friction|water_movement|underwater_movement)$",
+]
+
+[[session]]
+id = "M2"
+title = "Census: every mob summoned, saved, killed and looted"
+work = 2
+ask = [
+  "/(health|loot|experience_reward|scale|collision_box|custom_hit_test|follow_range|equipment|spawn_entity) \\|",
+  "saved (as|tags)", "public level format", "ChestItems", "no BDS .* record", "of ours$", "of ours[ ;:(]", "^(entities|commands):.*/kill", "^commands:kill", "/(is_chested|genetics|unique) \\|",
+  "although its summon", "spawn_event",
+]
+recheck = [
+  "/(type_family|physics|collision_box|health|scale|movement|is_baby|experience_reward|loot|equipment|equip_item)$",
+  "/(conditional_bandwidth_optimization|variant|color|is_\\w+|persistent|attack|attack_damage|follow_range|ambient_sound_interval)$",
+  "/(mob_effect_immunity|spawn_entity|projectile|shareables|custom_hit_test|spawn_rules|timer|addrider|rideable|shooter)$",
+  "^entities:minecraft:[^/]+$", "/(flying_speed|lava_movement|knockback_resistance|floats_in_liquid|on_death|transformation)$",
+  "/(body_rotation_blocked|instant_despawn|trusting|player\\.\\w+|item_controllable|barter|inventory|economy_trade_table|dweller)$",
+]
+gaps = ["send cadence a mob gets", "omitted health\\.max", "no capture shows it"]
+
+[[session]]
+id = "M3"
+title = "Pushing: pistons, crowds, carts"
+work = 1
+ask = ["/(pushable_by_entity|pushable_by_block|is_stackable|is_collidable) \\|", "finds what it pushes", "piston pushes an actor"]
+recheck = ["/(pushable_by_block|pushable_by_entity|pushable|is_stackable|is_collidable)$"]
+gaps = ["other non-mob actors are not measured", "what BDS does with (a projectile|one) is not measured"]
+
+[[session]]
+id = "M4"
+title = "Names, leads and hands on a mob"
+work = 2
+ask = [
+  "/(nameable|leashable|leashable_to|interact|spawn_egg_interaction|is_dyeable|healable|giveable|tameable|sittable|tamemount) \\|",
+  "^systems:mobs\\.leads", "/(tempt|bucket|bribeable|equippable|offspring|breedable|boostable|behavior\\.breed) ?\\|",
+  "a player uses an item on the mob", "when it transforms", "^items:.*bucket/", "/variant \\|",
+]
+recheck = ["/(interact|spawn_egg_interaction|breedable|offspring|ageable|healable|nameable|leashable|leashable_to|tameable|bribeable|equippable)$",
+  "/(behavior\\.(breed|tempt|follow_parent|beg|stay_while_sitting)|boostable|giveable|is_dyeable|sittable)$"]
+
+[[session]]
+id = "M5"
+title = "Despawning, natural spawning and building a wither"
+work = 2
+ask = ["/(spawn_rules|despawn) \\|", "^systems:mobs\\.(natural_spawning|patrols_and_phantoms|wither_summoning)", "never despawns",
+  "phantoms? come to a player"]
+recheck = ["/(despawn)$"]
+
+[[session]]
+id = "M6"
+title = "Every mob left alone, then beside a player: how it walks, looks, hunts"
+work = 2
+ask = ["behavior\\.(random_stroll|look_at|leap_at_target|melee_box_attack|mount_pathing|find_mount|move_towards|target_when|avoid)",
+  "ocelotattack", "/(entity_sensor|on_hurt\\w*|scheduler|environment_sensor|damage_sensor|navigation\\.walk|looked_at) \\|"]
+recheck = ["/(behavior\\.\\w+|navigation\\.\\w+|movement\\.\\w+|jump\\.\\w+|damage_sensor|entity_sensor|on_\\w+|angry|annotation\\.\\w+)$",
+  "^entities:"]
+gaps = ["which path BDS takes", "goal-level distances", "track_target", "no test checks", "not replayed against BDS", "what the flag adds"]
+
+[[session]]
+id = "M7"
+title = "Fish, squids, guardians and other swimmers in a pool"
+work = 2
+ask = ["^entities:minecraft:(cod|salmon|tropicalfish|pufferfish|squid|glow_squid|tadpole|dolphin|axolotl|turtle|frog)(/|  ?\\|)",
+  "^entities:minecraft:(guardian|elder_guardian|elder_guardian_ghost|nautilus|zombie_nautilus|drowned)(/| \\|)"]
+
+[[session]]
+id = "M8"
+title = "Hoglins, piglins, illagers and witches"
+work = 2
+ask = ["^entities:minecraft:(piglin|piglin_brute|hoglin|zoglin|pillager|vindicator|evocation_illager|evocation_fang|vex|witch|ravager)(/| \\|)",
+  "^entities:minecraft:(spider|cave_spider|zombie|husk|stray|skeleton|bogged|parched|enderman|endermite|silverfish|creeper|slime|magma_cube)(/| \\|)",
+  "^entities:minecraft:(wither_skeleton|zombie_pigman|zombie_villager|zombie_villager_v2)(/| \\|)"]
+
+[[session]]
+id = "M9"
+title = "Pets and wild animals"
+work = 2
+ask = ["^entities:minecraft:(wolf|cat|ocelot|rabbit|goat|armadillo|fox|panda|sniffer|polar_bear|sheep|cow|mooshroom|pig|chicken)(/| \\|)"]
+
+[[session]]
+id = "M10"
+title = "Mounts and boats, ridden by a client that steers"
+work = 5
+ask = ["^entities:minecraft:(horse|donkey|mule|camel|camel_husk|llama|trader_llama|strider|skeleton_horse|zombie_horse|happy_ghast)(/| \\|)",
+  "^entities:minecraft:(boat|chest_boat)(/| \\|)", "^systems:mobs\\.riding", "SetActorLink", "^commands:ride", "MobArmorEquipmentPacket \\| horse",
+  "llama_spit"]
+
+[[session]]
+id = "M11"
+title = "Minecarts and armor stands"
+work = 2
+ask = ["minecart", "^blocks:.*rail \\|", "armor_stand"]
+
+[[session]]
+id = "M12"
+title = "Bees, phantoms, allays and parrots"
+work = 2
+ask = ["^entities:minecraft:(bee|phantom|allay|parrot|bat)(/| \\|)", "bee_nest|beehive", "^entities:minecraft:player/rideable"]
+
+[[session]]
+id = "M13"
+title = "Villages and their villagers"
+work = 3
+ask = ["villager", "wandering_trader", "iron_golem", "^systems:(mobs\\.villages|crafting\\.trading)", "gossip", "UpdateTrade"]
+
+[[session]]
+id = "M14"
+title = "Golems, blazes, ghasts, breezes, creakings, sulfur cubes, copper golems"
+work = 2
+ask = ["^entities:minecraft:(blaze|ghast|snow_golem|breeze|creaking|sulfur_cube|copper_golem|fireball|small_fireball|breeze_wind\\w*)(/| \\|)",
+  "carved_pumpkin|lit_pumpkin", "apply_knockback_rules"]
+
+[[session]]
+id = "M15"
+title = "Withers, wardens, sculk, shulkers and the dragon's fight"
+work = 3
+ask = ["^entities:minecraft:(wither|warden|shulker|shulker_bullet|ender_crystal|ender_dragon|dragon_fireball|wither_skull\\w*)(/| \\|)",
+  "^systems:mobs\\.game_events", "dragon"]
+
+[[session]]
+id = "I1"
+title = "Thrown things: potions, clouds, wind charges, fireworks, fishing"
+work = 2
+ask = ["^entities:minecraft:(area_effect_cloud|ender_pearl|eye_of_ender_signal|fireworks_rocket|splash_potion|lingering_potion)(/| \\|)",
+  "^entities:minecraft:(wind_charge_projectile|arrow|thrown_trident|fishing_hook|snowball|egg|xp_bottle)(/| \\|)",
+  "^items:.*(potion|arrow|wind_charge|fishing_rod|firework|bow|crossbow)", "^systems:player\\.fishing"]
+
+[[session]]
+id = "I2"
+title = "Blows: enchantments, maces, armour, criticals"
+work = 2
+ask = ["^systems:(crafting\\.enchantments|player\\.combat|player\\.damage_sources)", "^items:.*mace", "^commands:damage", "SetLastHurtBy"]
+
+[[session]]
+id = "I3"
+title = "Anvils, grindstones, looms, maps and the crafting grid"
+work = 3
+ask = ["^systems:crafting\\.", "^systems:player\\.maps", "Map\\w*Packet", "^items:"]
+
+[[session]]
+id = "C1"
+title = "Commands that were never asked"
+work = 1
+ask = ["^commands:", "BDS saves the world by itself"]
+recheck = ["^commands:"]
+gaps = ["^commands:.*not (measured|captured)"]
+
+[[session]]
+id = "P1"
+title = "Two players: skins, hands, abilities, settings screens, chat"
+work = 3
+ask = ["^protocol:", "^systems:(interface|player|platform|world\\.dimensions)", "^entities:minecraft:(npc|player)(/| \\|)"]
+recheck = ["^protocol:", "^systems:(interface|player|platform|crafting|world|mobs|performance)"]
+
+[[session]]
+id = "W1"
+title = "Every Bedrock feature on a prepared floor"
+work = 3
+ask = ["^worldgen:bedrock/(feature|builtin_feature)"]
+recheck = ["^worldgen:bedrock/(feature|builtin_feature|unmatched|feature_rule)"]
+
+[[session]]
+id = "W2"
+title = "Biomes, surfaces, structures and rules in natural chunks"
+work = 2
+ask = ["^worldgen:"]
+recheck = ["^worldgen:bedrock/"]
+gaps = ["absent from the BDS", "unmeasured against BDS"]

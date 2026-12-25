@@ -26,7 +26,7 @@ Common server needs are configuration, not a tier change:
 | Need | Where |
 |---|---|
 | Resource packs for everyone | `BedrockListenerConfig::resource_packs` |
-| Player cap | `BedrockListenerConfig::max_players` |
+| Player cap | `BedrockListenerConfig::max_players`; while running, `BedrockListener::player_slots()` and `PlayerSlots::set_max` |
 | Allow/deny list, bans | `BedrockListenerConfig::admission` (`AdmissionHook`, closures work) |
 | MOTD / player counts | `BedrockListenerConfig::status` (`status::StaticStatus` or your `StatusProvider`) |
 | Online (Xbox) / offline auth | `BedrockListenerConfig::{online_mode, allow_legacy_auth}` |

@@ -233,6 +233,11 @@ pub(crate) fn used(world: &mut World, player: Entity, pos: IVec3, face: u8) -> O
     }
 }
 
+/// What the item frame at `pos` shows.
+pub(crate) fn framed_item(world: &World, pos: IVec3) -> Option<ItemStack> {
+    frame::item(world, pos)
+}
+
 /// `player` starts to break the block at `pos`: whether something came off it
 /// instead (that hit does not begin to break the block).
 pub(crate) fn punched(world: &mut World, player: Entity, pos: IVec3) -> bool {
@@ -362,6 +367,13 @@ const READINGS_KEPT: u64 = 200;
 /// Observer: a changed block is read again.
 fn forget_reading(changed: On<BlockChanged>, mut readings: ResMut<Readings>) {
     readings.0.remove(&changed.event().block_pos);
+}
+
+/// Another actor was put at `pos`: its reading is taken again.
+pub(crate) fn forget(world: &mut World, pos: IVec3) {
+    if let Some(mut readings) = world.get_resource_mut::<Readings>() {
+        readings.0.remove(&pos);
+    }
 }
 
 /// What a comparator reads from the actor of the block at `pos`; `None` for a
@@ -659,7 +671,7 @@ fn centre(pos: IVec3) -> DVec3 {
 
 /// Whether the eyes of `player`, alive, are within `reach` of the block at
 /// `pos`.
-fn reaches(world: &World, player: Entity, pos: IVec3, reach: f64) -> bool {
+pub(super) fn reaches(world: &World, player: Entity, pos: IVec3, reach: f64) -> bool {
     let Some(eyes) = world.get::<Position>(player).map(|position| position.0) else {
         return false;
     };

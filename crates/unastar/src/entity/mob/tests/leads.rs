@@ -39,7 +39,9 @@ use crate::entity::mob::combat::{Hit, hurt_mob};
 use crate::entity::mob::components::spawn_entity::{
     SpawnEntityConfig, SpawnEntityTimers, SpawnRule, SpawnTimer, Spawned,
 };
-use crate::entity::mob::components::{KnockbackPower, LeashRules, LeashableToConfig};
+use crate::entity::mob::components::{
+    KnockbackPower, LeashRules, LeashableToConfig, NameableConfig,
+};
 use crate::entity::mob::events::MobFacts;
 use crate::entity::mob::interaction::actions::MobActionQueue;
 use crate::entity::mob::interaction::naming::CustomName;
@@ -1119,12 +1121,20 @@ fn every_spawnable_nameable_mob_takes_a_name_and_keeps_it_over_a_reload() {
         h.put(0, tag.clone());
         h.select(0);
         interact(&mut h, mob);
+        let config = h.world().get::<NameableConfig>(mob).unwrap();
+        if !config.allow_name_tag_renaming {
+            assert_eq!(count(&mut h, 0), 1, "{id} takes no name tag");
+            assert!(h.world().get::<CustomName>(mob).is_none(), "{id}");
+            h.world().despawn(mob);
+            continue;
+        }
         assert_eq!(count(&mut h, 0), 0, "{id} used the tag");
         named(&mut h, mob, id);
         let stored = save_and_remove(&mut h);
-        let record = stored.iter().flat_map(|(_, actors)| actors).next();
-        let mob = restore_mob(h.world(), &record.unwrap().nbt)
-            .unwrap_or_else(|error| panic!("{id}: {error}"));
+        let records: Vec<_> = stored.iter().flat_map(|(_, actors)| actors).collect();
+        assert_eq!(records.len(), 1, "{id} alone is there");
+        let mob =
+            restore_mob(h.world(), &records[0].nbt).unwrap_or_else(|error| panic!("{id}: {error}"));
         named(&mut h, mob, id);
         h.world().despawn(mob);
     }

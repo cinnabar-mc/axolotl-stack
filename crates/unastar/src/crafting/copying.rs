@@ -9,6 +9,7 @@
 use uuid::{Uuid, uuid};
 use zuri_nbt::{NBTTag, tag};
 
+use super::special::Made;
 use crate::item::ItemStack;
 use crate::item::enchant::{item_tag, try_with_item_tag};
 use crate::item::user_data::{MAX_SHOWN_BYTES, fits};
@@ -33,14 +34,6 @@ pub enum Copying {
     },
 }
 
-/// What a grid copies.
-#[derive(Debug)]
-pub struct Copies {
-    pub output: ItemStack,
-    /// The grid cells each craft takes one item from.
-    pub used: Vec<usize>,
-}
-
 impl Copying {
     /// The copying recipe with the multi-recipe `uuid`; `None` for the other
     /// ones, and in a registry without its items.
@@ -61,7 +54,7 @@ impl Copying {
 
     /// What `crafts` crafts make of `grid`; `None` when it holds anything but
     /// one original and enough to copy it onto.
-    pub fn copies(&self, grid: &[&ItemStack], crafts: u8) -> Option<Copies> {
+    pub fn copies(&self, grid: &[&ItemStack], crafts: u8) -> Option<Made> {
         let mut original = None;
         let mut used = Vec::new();
         for (cell, stack) in grid.iter().enumerate() {
@@ -109,7 +102,7 @@ impl Copying {
             }
             Self::Banner { .. } => copy,
         };
-        Some(Copies { output, used })
+        Some(Made { output, used })
     }
 
     fn is_original(&self, stack: &ItemStack) -> bool {

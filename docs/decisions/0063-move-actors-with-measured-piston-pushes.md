@@ -39,7 +39,8 @@ and the replay compares them with every measured actor.
   packet, not measured).
 - Bad, because cases the sweep did not try (several pistons moving one actor in one tick, pushes
   along other axes than east and up, pushes down into blocks) follow the rules as written,
-  unmeasured; pushed actors are not checked against the blocks they are pushed into.
+  unmeasured; a push ends at the blocks in its way, which is unmeasured too: without that, a
+  block lowered onto a mob put it under the floor and out of the world.
 
 ### Confirmation
 

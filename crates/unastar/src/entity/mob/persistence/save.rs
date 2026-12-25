@@ -28,6 +28,69 @@ pub(super) fn list<T: Into<NBTTag>>(values: impl IntoIterator<Item = T>) -> NBTT
     NBTTag::List(tag::List(values.into_iter().map(Into::into).collect()))
 }
 
+/// Tags a record goes without when the actor has nothing to put there: one
+/// that is missing was dropped, not forgotten, so [`KeptTags`] leaves it out.
+const OPTIONAL_TAGS: [&str; 15] = [
+    "Age",
+    "BreedCooldown",
+    "ChestItems",
+    "CustomName",
+    "CustomNameVisible",
+    "GrowthPaused",
+    "InLove",
+    "InventoryVersion",
+    "LeasherID",
+    "LinksTag",
+    "Tags",
+    "entries",
+    TIMER_FIRED,
+    TIMER_REMAINING,
+    TIMER_SPAN,
+];
+
+/// What a vehicle's record says that this server does not run: the command of
+/// a command block minecart, the block a minecart shows, a loot table no
+/// pack here has. It is written back as it came, so that a world made on BDS
+/// loses none of it by being loaded here.
+#[derive(Component, Debug, Clone)]
+#[component(storage = "SparseSet")]
+pub(super) struct KeptTags(HashMap<String, NBTTag>);
+
+impl KeptTags {
+    /// Everything of `record` that [`encode_mob`] may not write itself.
+    /// (What it always writes takes the place of the kept.)
+    pub(super) fn of(record: &HashMap<String, NBTTag>) -> Self {
+        let kept = record
+            .iter()
+            .filter(|(name, _)| !OPTIONAL_TAGS.contains(&name.as_str()))
+            .map(|(name, value)| (name.clone(), value.clone()));
+        Self(kept.collect())
+    }
+
+    /// The loot table a container was generated with and its seed.
+    pub(super) fn loot(&self) -> Option<(String, i64)> {
+        let path = match self.0.get(LOOT_TABLE)? {
+            NBTTag::String(path) if !path.0.is_empty() => path.0.clone(),
+            _ => return None,
+        };
+        let seed = match self.0.get(LOOT_SEED) {
+            Some(NBTTag::Int(seed)) => i64::from(seed.0),
+            Some(NBTTag::Long(seed)) => seed.0,
+            _ => 0,
+        };
+        Some((path, seed))
+    }
+
+    /// The loot was rolled: it is not to be rolled again.
+    pub(super) fn forget_loot(&mut self) {
+        self.0.remove(LOOT_TABLE);
+        self.0.remove(LOOT_SEED);
+    }
+}
+
+const LOOT_TABLE: &str = "LootTable";
+const LOOT_SEED: &str = "LootTableSeed";
+
 /// Encode one mob as Bedrock actor NBT. `mob` must be a mob entity. The same
 /// state always gives the same bytes: the autosave compares them to tell
 /// whether a mob changed.
@@ -110,6 +173,8 @@ pub(super) fn encode_mob(world: &World, mob: Entity, unique_id: i64) -> Vec<u8> 
             .unwrap_or(FollowRange::DEFAULT);
         attributes.push(follow_range(range));
     }
+    // What a horse drew for itself.
+    attributes.extend(crate::entity::mob::mounts::stats::save(world, mob));
     if !attributes.is_empty() {
         put("Attributes", list(attributes));
     }
@@ -177,6 +242,9 @@ pub(super) fn encode_mob(world: &World, mob: Entity, unique_id: i64) -> Vec<u8> 
     for (name, value) in crate::entity::mob::life::wild_records::save(world, mob) {
         put(name, value);
     }
+    if let Some((name, pose)) = crate::entity::mob::armor_stand::save(world, mob) {
+        put(name, pose);
+    }
     for (name, value) in crate::entity::mob::life::shore_records::save(world, mob) {
         put(name, value);
     }
@@ -202,8 +270,19 @@ pub(super) fn encode_mob(world: &World, mob: Entity, unique_id: i64) -> Vec<u8> 
     for (name, value) in crate::entity::mob::boss::wither::record::save(world, mob) {
         put(name, value);
     }
+    if let Some((name, temper)) = crate::entity::mob::mounts::temper::save(world, mob) {
+        put(name, temper);
+    }
+    for (name, value) in crate::entity::mob::npc::save(world, mob) {
+        put(name, value);
+    }
     if let Some(tags) = world.get::<Tags>(mob).filter(|tags| !tags.0.is_empty()) {
         put("Tags", list(tags.0.iter().cloned().map(tag::String)));
+    }
+    if let Some(KeptTags(kept)) = world.get::<KeptTags>(mob) {
+        for (name, value) in kept {
+            fields.entry(name.clone()).or_insert_with(|| value.clone());
+        }
     }
 
     let mut out = Vec::new();

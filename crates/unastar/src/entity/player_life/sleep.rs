@@ -95,6 +95,7 @@ use crate::entity::definition::families::{ActorFamilies, FamilyId};
 use crate::entity::item_drop::PLAYER_REPORTED_EYE_HEIGHT;
 use crate::entity::mob::{MobKind, MobRegistry};
 use crate::entity::systems::BlockSource;
+use crate::protection::{Exploit, report};
 use crate::registry::block::StateValue;
 use crate::registry::collision::Aabb;
 use crate::server::game::MovementEvents;
@@ -291,14 +292,13 @@ fn monster_near(world: &mut World, head: IVec3) -> bool {
 }
 
 /// Whether a player counts for the night skip: it is alive, and sleeps or
-/// has a game mode whose clicks reach a bed (survival, creative).
+/// has a game mode whose clicks reach a bed (all but spectator).
 ///
 /// [INFERENCE] BDS 1.26.51 was measured with survival and creative players
-/// only. Here an adventure player's clicks on blocks are refused
-/// (`server::game::blocks`) and a spectator has none, so counting either
-/// would keep the night from ever passing at 100 percent.
+/// only. A spectator cannot use a bed, so counting it would keep the night
+/// from ever passing at 100 percent.
 fn counts(mode: Option<&GameMode>, dead: bool, sleeping: bool) -> bool {
-    !dead && (sleeping || mode.is_none_or(GameMode::can_break_blocks))
+    !dead && (sleeping || mode.is_none_or(GameMode::uses_blocks))
 }
 
 /// Every player in the world but `leaving` (a player on its way out),
@@ -402,6 +402,7 @@ pub fn used(world: &mut World, player: Entity, pos: IVec3) -> Option<bool> {
     let position = world.get::<Position>(player)?.0;
     if !in_reach(position - DVec3::Y * PLAYER_EYE_HEIGHT, bed) {
         send(world, player, bed_message("tooFar"));
+        report(world, player, Exploit::DistantUse);
         return Some(false);
     }
     set_spawn(world, player, feet_block(position), bed.head);

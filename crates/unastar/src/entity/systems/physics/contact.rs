@@ -15,7 +15,8 @@
 //!   (`step_living`).
 //! - Scaffolding carries a body standing on it, and powder snow one that
 //!   stands on it by its traits or lands on it after a long fall
-//!   ([`standing_boxes`]).
+//!   ([`standing_boxes`]). So does lava a body that walks on it, with the feet
+//!   a little below the surface ([`BlockTraits::lava_depth`]).
 //! - Slime and honey underfoot and a honey block's side slow the horizontal
 //!   motion ([`slow_by_sticky_blocks`]); soul sand gives less grip
 //!   ([`acceleration_friction`]) and honey a lower jump ([`jump_scale`]).
@@ -24,7 +25,7 @@ use bevy_ecs::prelude::Component;
 use glam::{DVec3, IVec3};
 use unastar_rules::movement::BlockKind;
 
-use super::{BlockSource, living_block_friction};
+use super::{BlockSource, liquid_at, living_block_friction};
 use crate::entity::components::{BlockTraits, PhysicsBody, SlowingBlocks};
 use crate::entity::mob::constants::{
     COBWEB_HOLD, FRICTION_SAMPLE_DEPTH, HONEY_JUMP, HONEY_SIDE_KEEP, HONEY_SLIDE_SPEED,
@@ -32,7 +33,7 @@ use crate::entity::mob::constants::{
     STICKY_GROUND_KEEP, STICKY_GROUND_MAX_VERTICAL, STICKY_GROUND_VERTICAL, SWEET_BERRY_HOLD,
     SWEET_BERRY_MIN_MOVE,
 };
-use crate::registry::block::StateValue;
+use crate::registry::block::{LiquidKind, StateValue};
 use crate::registry::collision::Aabb;
 
 /// How far a body's feet may be below a top it still stands on.
@@ -152,15 +153,91 @@ pub(super) fn feet_in_climbable(blocks: &impl BlockSource, feet: DVec3) -> bool 
     kind_at(blocks, feet.floor().as_ivec3()) == BlockKind::Climbable
 }
 
-/// The height in its cell at which block state `state` carries `body`
+/// Cells looked at above one of a liquid's for its surface: a limit on work.
+const LIQUID_COLUMN: i32 = 16;
+
+/// The open surface of a liquid.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Surface {
+    pub kind: LiquidKind,
+    /// The topmost cell of the liquid.
+    pub cell: IVec3,
+    /// From the floor of that cell up to the surface.
+    pub height: f64,
+}
+
+impl Surface {
+    /// Where the feet of a body `depth` below the surface are; `None` when
+    /// the liquid is too shallow for that.
+    pub fn feet(&self, depth: f64) -> Option<f64> {
+        (self.height > depth).then(|| f64::from(self.cell.y) + self.height - depth)
+    }
+}
+
+/// The surface of the liquid in `cell` when nothing of it is in the cell
+/// above.
+fn open_surface(blocks: &impl BlockSource, cell: IVec3) -> Option<Surface> {
+    let liquid = liquid_at(blocks, cell)?;
+    let above = liquid_at(blocks, cell + IVec3::Y);
+    if above.is_some_and(|above| above.kind == liquid.kind) {
+        return None;
+    }
+    Some(Surface {
+        kind: liquid.kind,
+        cell,
+        height: if liquid.depth >= 8 {
+            1.0
+        } else {
+            1.0 - f64::from(liquid.depth) / 9.0
+        },
+    })
+}
+
+/// The surface above `cell`, a cell of that liquid.
+pub(crate) fn surface_above(blocks: &impl BlockSource, cell: IVec3) -> Option<Surface> {
+    let kind = liquid_at(blocks, cell)?.kind;
+    (0..=LIQUID_COLUMN)
+        .find_map(|up| open_surface(blocks, cell + IVec3::Y * up))
+        .filter(|surface| surface.kind == kind)
+}
+
+/// Where lava carries the feet of `body` in the column of `cell`, a cell of
+/// that lava.
+pub(crate) fn lava_feet(blocks: &impl BlockSource, body: &PhysicsBody, cell: IVec3) -> Option<f64> {
+    let depth = body.blocks.lava_depth?;
+    surface_above(blocks, cell)
+        .filter(|surface| surface.kind == LiquidKind::Lava)?
+        .feet(depth)
+}
+
+/// The height in its cell `pos` at which block state `state` carries `body`
 /// although it has no collision shape: scaffolding every body, powder snow
-/// one that stands on it.
-pub(crate) fn standing_top(state: u32, body: &PhysicsBody) -> Option<f64> {
+/// one that stands on it, lava one that walks on it.
+pub(crate) fn standing_top(
+    blocks: &impl BlockSource,
+    pos: IVec3,
+    state: u32,
+    body: &PhysicsBody,
+) -> Option<f64> {
     match unastar_data::motion::block(state).kind {
         BlockKind::Scaffolding => Some(1.0),
         BlockKind::PowderSnow if body.blocks.stands_on_powder_snow => Some(1.0),
-        _ => None,
+        _ => {
+            let depth = body.blocks.lava_depth?;
+            open_surface(blocks, pos)
+                .filter(|surface| surface.kind == LiquidKind::Lava)?
+                .feet(depth)
+                .map(|feet| feet - f64::from(pos.y))
+        }
     }
+}
+
+/// Whether lava carries `body` at `feet`: it breaks the body's fall.
+/// Provisional: that a strider dropped on lava is unhurt.
+pub(super) fn lands_on_lava(blocks: &impl BlockSource, body: &PhysicsBody, feet: DVec3) -> bool {
+    body.blocks.lava_depth.is_some()
+        && liquid_at(blocks, feet.floor().as_ivec3())
+            .is_some_and(|liquid| liquid.kind == LiquidKind::Lava)
 }
 
 /// The boxes that carry a body whose feet are above their top at `feet_y`,
@@ -184,7 +261,7 @@ pub(super) fn standing_boxes(
                 && unastar_data::motion::block(state).kind == BlockKind::PowderSnow)
                 .then_some(POWDER_SNOW_LANDING_TOP)
         };
-        let Some(top) = standing_top(state, body).or_else(landing) else {
+        let Some(top) = standing_top(blocks, pos, state, body).or_else(landing) else {
             continue;
         };
         let origin = pos.as_dvec3();

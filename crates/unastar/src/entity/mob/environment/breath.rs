@@ -83,7 +83,7 @@ fn medium_at(world: &World, point: DVec3) -> Option<(Medium, u32)> {
 }
 
 /// Whether `point` is inside the collision shape of a solid block `state`.
-fn in_solid(world: &World, point: DVec3, state: u32) -> bool {
+pub fn in_solid(world: &World, point: DVec3, state: u32) -> bool {
     let registry = world.registry();
     if !registry
         .get_by_runtime_id(state)

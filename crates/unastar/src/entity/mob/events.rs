@@ -102,8 +102,19 @@ impl MobFacts<'_> {
         match subject {
             Subject::Self_ => Some(self.entity),
             Subject::Other => self.other,
-            Subject::Target => Some(self.world.get::<super::state::AttackTarget>(self.entity)?.0),
+            // A target trigger names its target as `other`, also the one the
+            // mob just dropped.
+            Subject::Target => self
+                .world
+                .get::<super::state::AttackTarget>(self.entity)
+                .map(|target| target.0)
+                .or(self.other),
             Subject::Damager => self.damager(),
+            // The player of an interaction, whom the horse armour's rows ask
+            // for by this name.
+            Subject::Player => self
+                .other
+                .filter(|other| self.world.get::<Player>(*other).is_some()),
             _ => None,
         }
     }
@@ -416,14 +427,22 @@ pub(crate) fn under_water_at(world: &World, point: DVec3) -> Option<bool> {
 /// Whether `point` is below the surface of the `liquid` that fills its
 /// block, by the rule of [`under_water_at`] (measured for water only).
 pub(crate) fn under_surface(point: DVec3, liquid: crate::registry::block::LiquidState) -> bool {
+    point.y < point.y.floor() + 1.0 - surface_drop(liquid)
+}
+
+/// How high above the bottom of its block `liquid` stands, by the same rule.
+pub(crate) fn liquid_height(liquid: crate::registry::block::LiquidState) -> f64 {
+    1.0 - surface_drop(liquid)
+}
+
+/// How far below the top of its block the surface of `liquid` lies.
+fn surface_drop(liquid: crate::registry::block::LiquidState) -> f64 {
     let level = if liquid.depth < 8 {
         liquid.depth + 1
     } else {
         1
     };
-    let surface =
-        point.y.floor() + 1.0 - f64::from(level - 1) / super::constants::UNDERWATER_LEVEL_STEPS;
-    point.y < surface
+    f64::from(level - 1) / super::constants::UNDERWATER_LEVEL_STEPS
 }
 
 /// Whether the `has_ability` filter's ability is one [`has_ability`] knows.
@@ -478,6 +497,9 @@ impl FilterContext for MobFacts<'_> {
             BuiltinTest::IsUnderwater => Fact::Bool(self.under_water(entity)?),
             BuiltinTest::InContactWithWater => Fact::Bool(self.touches_water(entity)?),
             BuiltinTest::InWaterOrRain => Fact::Bool(self.soaked(entity)?),
+            BuiltinTest::IsRidingSelf => {
+                Fact::Bool(riding::mount_of(self.world, entity) == Some(self.entity))
+            }
             BuiltinTest::IsVehicleFamily => {
                 let want = test.value.as_str()?;
                 Fact::Matches(
@@ -523,7 +545,7 @@ impl FilterContext for MobFacts<'_> {
             BuiltinTest::IsVariant => self.appearance(entity, ids::VARIANT)?,
             BuiltinTest::IsMarkVariant => self.appearance(entity, ids::MARK_VARIANT)?,
             BuiltinTest::IsSkinId => self.appearance(entity, ids::SKIN_ID)?,
-            // Only players sneak.
+            // Only players hold the key.
             BuiltinTest::IsSneakHeld => Fact::Bool(
                 self.world
                     .get::<PlayerState>(entity)
@@ -563,16 +585,26 @@ impl FilterContext for MobFacts<'_> {
             BuiltinTest::HasEquipment => {
                 let want = super::components::ItemMatcher::parse(test.value.as_str()?).ok()?;
                 let domain = test.domain_str().unwrap_or("any");
+                if domain == "inventory"
+                    && super::mounts::storage::carries(self.world, entity, &want)
+                {
+                    return Some(Fact::Matches(true));
+                }
                 let slots = super::gear::domain_slots(domain)?;
                 Fact::Matches(super::gear::has_equipment(self.world, entity, slots, &want))
             }
+            // The first rider is the one that controls.
+            BuiltinTest::IsControllingPassengerFamily => {
+                let want = test.value.as_str()?;
+                Fact::Matches(
+                    riding::riders_of(self.world, entity)
+                        .first()
+                        .is_some_and(|rider| is_family(self.world, *rider, want)),
+                )
+            }
             // A baby born to a pet has its owner before its tamed groups.
             BuiltinTest::IsTamed => Fact::Bool(super::life::pets::is_tamed(self.world, entity)),
-            BuiltinTest::IsSitting => Fact::Bool(
-                self.world
-                    .get::<super::life::pets::Sitting>(entity)
-                    .is_some(),
-            ),
+            BuiltinTest::IsSitting => Fact::Bool(super::ai::sit::is_sitting(self.world, entity)),
             BuiltinTest::IsOwner => {
                 Fact::Bool(super::life::pets::owns(self.world, entity, self.entity))
             }
@@ -621,7 +653,10 @@ impl FilterContext for MobFacts<'_> {
                     super::constants::RANGED_WEAPONS.contains(&stack.item_id())
                 }))
             }
-            _ => return super::facts::fact(self.world, entity, test),
+            _ => {
+                return super::facts::fact(self.world, entity, test)
+                    .or_else(|| super::gear_facts::fact(self.world, self.entity, entity, test));
+            }
         })
     }
 }
@@ -827,16 +862,21 @@ fn fire_inner(
         for trigger in &outcome.triggers {
             if trigger.passes(&facts)? {
                 match &trigger.event {
-                    TriggerEvent::Internal(handle) => due.push(handle.clone()),
-                    TriggerEvent::External(_) => {
-                        unreachable!("mob archetypes bind no external event triggers")
+                    TriggerEvent::Internal(handle) => due.push(Ok(handle.clone())),
+                    TriggerEvent::External(binding) => {
+                        due.push(Err(archetype.block_events[binding.0 as usize]));
                     }
                 }
             }
         }
     }
-    for handle in due {
-        fire_inner(world, entity, archetype, &handle, other, rng, depth + 1)?;
+    for event in due {
+        match event {
+            Ok(handle) => {
+                fire_inner(world, entity, archetype, &handle, other, rng, depth + 1)?;
+            }
+            Err(block_event) => block_event.fire(world, entity),
+        }
     }
     Ok(())
 }

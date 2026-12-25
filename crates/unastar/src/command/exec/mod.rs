@@ -11,6 +11,7 @@ mod clear;
 mod clone;
 mod damage;
 mod daylock;
+mod dialogue;
 mod difficulty;
 mod effect;
 mod enchant;
@@ -47,7 +48,7 @@ mod sound;
 mod spawnpoint;
 mod spreadplayers;
 mod stop;
-mod structure;
+pub(crate) mod structure;
 mod summon;
 mod tag;
 mod teleport;
@@ -68,8 +69,8 @@ pub use admin::{
 pub use camera::{CameraState, join_packets as camera_join_packets};
 pub(crate) use difficulty::set_difficulty;
 pub use function::{FunctionRegistry, run_due as run_scheduled_functions};
-pub(crate) use gamemode::follow_default_game_mode;
 pub use gamemode::set_game_mode;
+pub(crate) use gamemode::{default_game_mode, follow_default_game_mode, set_default_game_mode};
 pub use kick::Kicked;
 pub(crate) use kick::kick_player;
 pub use mobevent::MobEvents;
@@ -104,7 +105,7 @@ pub fn register_vanilla(registry: &mut CommandRegistry) {
         .register(damage::run)
         .register(daylock::run)
         .register(op::run_deop)
-        .register(gametest::run_dialogue)
+        .register(dialogue::run)
         .register(difficulty::run)
         .register(effect::run)
         .register(enchant::run)

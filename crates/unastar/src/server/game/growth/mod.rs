@@ -34,6 +34,7 @@ use crate::world::chunk::{MIN_Y, SUBCHUNK_COUNT};
 mod columns;
 mod crops;
 pub(crate) mod harvest;
+mod placed;
 pub(super) mod sniffer_egg;
 mod spread;
 #[cfg(test)]
@@ -41,6 +42,8 @@ mod tests;
 mod trees;
 
 pub(super) use crops::stem_after;
+pub(crate) use placed::place_feature;
+pub(crate) use trees::NotBuilt;
 
 /// What a block that grows by this module is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

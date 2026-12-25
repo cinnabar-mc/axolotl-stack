@@ -166,6 +166,7 @@ impl EffectType {
     pub const RESISTANCE: Self = Self(11);
     pub const FIRE_RESISTANCE: Self = Self(12);
     pub const WATER_BREATHING: Self = Self(13);
+    pub const BREATH_OF_THE_NAUTILUS: Self = Self(37);
     pub const INVISIBILITY: Self = Self(14);
     pub const BLINDNESS: Self = Self(15);
     pub const NIGHT_VISION: Self = Self(16);

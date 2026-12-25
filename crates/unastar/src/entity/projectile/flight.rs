@@ -19,6 +19,7 @@ use crate::entity::definition::components::RawCollisionBox;
 use crate::entity::definition::flags::ActorFlags;
 use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::mob::MobKind;
+use crate::entity::mob::components::stats::CustomHitTest;
 use crate::entity::mob::constants::{
     DISAPPEARED_SOUND, PROJECTILE_HIT_INFLATE_DELAY, PROJECTILE_HIT_INFLATE_MAX,
     PROJECTILE_HIT_INFLATE_STEP, PROJECTILE_ROTATION_SMOOTHING, PROJECTILE_VISIBLE_TICK,
@@ -26,10 +27,12 @@ use crate::entity::mob::constants::{
 };
 use crate::entity::mob::net::sound::queue_synced_sound;
 use crate::entity::mob::state::Dead;
+use crate::entity::painting;
 use crate::entity::systems::OUT_OF_WORLD_DEPTH;
 use crate::entity::systems::physics::{collect_block_boxes, living_liquid};
 use crate::registry::block::LiquidKind;
 use crate::registry::collision::Aabb;
+use crate::server::game::client_packets::permissions::may_hurt;
 use crate::server::game::player_box;
 use crate::world::chunk::{MIN_Y, SUBCHUNK_COUNT};
 
@@ -71,6 +74,15 @@ pub(super) enum Target {
     Actor(Entity),
 }
 
+/// A mob a projectile may hit.
+type MobTarget = (
+    Entity,
+    &'static Position,
+    &'static PhysicsBody,
+    &'static MobKind,
+    Option<&'static CustomHitTest>,
+);
+
 /// Reused per-tick buffers.
 #[derive(Default)]
 pub struct ProjectileScratch {
@@ -85,10 +97,7 @@ pub struct ProjectileScratch {
 pub fn tick_projectiles(
     world: &mut World,
     projectiles: &mut QueryState<(Entity, &ProjectileConfig), With<Projectile>>,
-    mobs: &mut QueryState<
-        (Entity, &Position, &PhysicsBody, &MobKind),
-        (Without<Dead>, Without<Projectile>),
-    >,
+    mobs: &mut QueryState<MobTarget, (Without<Dead>, Without<Projectile>)>,
     players: &mut QueryState<(Entity, &Position, Option<&GameMode>, Option<&Health>), With<Player>>,
     mut scratch: Local<ProjectileScratch>,
 ) {
@@ -108,10 +117,7 @@ fn step(
     world: &mut World,
     projectile: Entity,
     rules: &ProjectileRules,
-    mobs: &mut QueryState<
-        (Entity, &Position, &PhysicsBody, &MobKind),
-        (Without<Dead>, Without<Projectile>),
-    >,
+    mobs: &mut QueryState<MobTarget, (Without<Dead>, Without<Projectile>)>,
     players: &mut QueryState<(Entity, &Position, Option<&GameMode>, Option<&Health>), With<Player>>,
     boxes: &mut Vec<Aabb>,
     hits: &mut Vec<(f64, Target)>,
@@ -158,12 +164,19 @@ fn step(
             && !rules.ignored.contains(&actor)
             && !pierced.contains(&entity)
     };
-    for (entity, position, body, kind) in mobs.iter(world) {
+    let entry = |aabb: Aabb| segment_entry(&aabb.inflate(DVec3::splat(grow)), from, velocity);
+    for (entity, position, body, kind, hit_test) in mobs.iter(world) {
         if !candidate(entity, kind.0.actor_type) {
             continue;
         }
-        let aabb = Aabb::from_feet(position.0, body.width, body.height).inflate(DVec3::splat(grow));
-        if let Some(t) = segment_entry(&aabb, from, velocity) {
+        // The boxes of `minecraft:custom_hit_test` count beside the collision
+        // box, as for a player's hit.
+        let own = entry(Aabb::from_feet(position.0, body.width, body.height));
+        let wider = hit_test
+            .iter()
+            .flat_map(|hit_test| hit_test.0.iter())
+            .filter_map(|hitbox| entry(hitbox.at(position.0)));
+        if let Some(t) = own.into_iter().chain(wider).min_by(f64::total_cmp) {
             hits.push((t, Target::Actor(entity)));
         }
     }
@@ -174,13 +187,44 @@ fn step(
         {
             continue;
         }
-        let aabb = player_box(eye.0).inflate(DVec3::splat(grow));
-        if let Some(t) = segment_entry(&aabb, from, velocity) {
+        if let Some(t) = entry(player_box(eye.0)) {
             hits.push((t, Target::Actor(entity)));
         }
     }
     // Fractions of one segment order like distances from its start.
     hits.sort_by(|a, b| a.0.total_cmp(&b.0));
+
+    // A painting it meets first comes off its wall and ends the flight (not
+    // measured on BDS).
+    let painting = painting::touching(world, &swept)
+        .into_iter()
+        .filter_map(|(painting, aabb)| Some((segment_entry(&aabb, from, velocity)?, painting)))
+        .min_by(|a, b| a.0.total_cmp(&b.0))
+        .filter(|&(t, _)| hits.first().is_none_or(|&(first, _)| t <= first));
+    if let Some((t, painting)) = painting
+        && flight
+            .owner
+            .is_none_or(|owner| may_hurt(world, owner, painting))
+    {
+        // What sticks in blocks has none to stick in there.
+        if rules.stick_in_ground.is_none() {
+            let at = from + velocity * t;
+            on_hit(
+                world,
+                projectile,
+                flight.owner,
+                rules,
+                from,
+                at,
+                Target::Block,
+            );
+        }
+        painting::take_down(world, painting, true);
+        if world.get_entity(projectile).is_ok() {
+            world.despawn(projectile);
+        }
+        return;
+    }
 
     let mut removed = false;
     for &(t, target) in hits.iter() {

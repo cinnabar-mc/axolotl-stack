@@ -40,7 +40,7 @@
     ]
   },
   "blocks/acacia_leaves": {
-    "//source": "BDS 1.26.51 drop sweep (data/measured/block_drops/acacia_leaves.json): sapling 5%/6.25%/8.333%/10%, one stick 2%/2.5%/3.333%/10%, apple 0.5%/0.5556%/0.625%/0.8333% at Fortune 0-III (p = 0.56 over 116032 samples); also fits: sapling 5%/6.25%/8.333%/10%, one stick 2%/2.222%/3.333%/10%, apple 0.5%/0.5556%/0.625%/0.8333% at Fortune 0-III; also fits: sapling 5%/6.25%/8.333%/10%, one stick 2%/2.222%/3.333%/10%, apple 0.5%/0.5%/0.5%/0.5% at Fortune 0-III",
+    "//source": "BDS 1.26.51 drop sweep (data/measured/block_drops/acacia_leaves.json) and 20000 samples more (block_drops_many.json): sapling 5%/6.25%/8.333%/10%, one stick 2%/2.5%/3.333%/10%, apple 0.5%/0.5556%/0.625%/0.8333% at Fortune 0-III (p = 0.56 over 1236032 samples)",
     "pools": [
       {
         "rolls": 1,
@@ -174,7 +174,7 @@
     "pools": []
   },
   "blocks/amethyst_cluster": {
-    "//source": "BDS 1.26.51 drop sweep (data/measured/block_drops/amethyst_cluster.json): 4 shards x max(1, uniform 0..Fortune+1) with a pickaxe, else 2 (p = 0.35 over 10080 samples)",
+    "//source": "BDS 1.26.51 drop sweep (data/measured/block_drops/amethyst_cluster.json) and 20000 samples more (block_drops_many.json): 4 shards x max(1, uniform 0..Fortune+1) with a pickaxe, else 2 (p = 0.45 over 90080 samples)",
     "pools": [
       {
         "rolls": 1,
@@ -383,7 +383,7 @@
     ]
   },
   "blocks/azalea_leaves": {
-    "//source": "BDS 1.26.51 drop sweep (data/measured/block_drops/azalea_leaves.json): sapling 5%/6.25%/8.333%/10%, one stick 2%/2.5%/3.333%/10%, apple 0.5%/0.5556%/0.625%/0.8333% at Fortune 0-III (p = 0.56 over 116032 samples); also fits: sapling 5%/6.25%/8.333%/10%, one stick 2%/2.222%/3.333%/10%, apple 0.5%/0.5556%/0.625%/0.8333% at Fortune 0-III; also fits: sapling 5%/6.25%/8.333%/10%, one stick 2%/2.222%/3.333%/10%, apple 0.5%/0.5%/0.5%/0.5% at Fortune 0-III",
+    "//source": "BDS 1.26.51 drop sweep (data/measured/block_drops/azalea_leaves.json) and 20000 samples more (block_drops_many.json): sapling 5%/6.25%/8.333%/10%, one stick 2%/2.5%/3.333%/10%, apple 0.5%/0.5556%/0.625%/0.8333% at Fortune 0-III (p = 0.56 over 1236032 samples)",
     "pools": [
       {
         "rolls": 1,
@@ -485,7 +485,7 @@
     ]
   },
   "blocks/azalea_leaves_flowered": {
-    "//source": "BDS 1.26.51 drop sweep (data/measured/block_drops/azalea_leaves_flowered.json): sapling 5%/6.25%/8.333%/10%, one stick 2%/2.5%/3.333%/10%, apple 0.5%/0.5556%/0.625%/0.8333% at Fortune 0-III (p = 0.56 over 116032 samples); also fits: sapling 5%/6.25%/8.333%/10%, one stick 2%/2.222%/3.333%/10%, apple 0.5%/0.5556%/0.625%/0.8333% at Fortune 0-III; also fits: sapling 5%/6.25%/8.333%/10%, one stick 2%/2.222%/3.333%/10%, apple 0.5%/0.5%/0.5%/0.5% at Fortune 0-III",
+    "//source": "BDS 1.26.51 drop sweep (data/measured/block_drops/azalea_leaves_flowered.json) and 20000 samples more (block_drops_many.json): sapling 5%/6.25%/8.333%/10%, one stick 2%/2.5%/3.333%/10%, apple 0.5%/0.5556%/0.625%/0.8333% at Fortune 0-III (p = 0.56 over 1236032 samples)",
     "pools": [
       {
         "rolls": 1,
@@ -700,7 +700,7 @@
     ]
   },
   "blocks/beetroot": {
-    "//source": "BDS 1.26.51 drop sweep (data/measured/block_drops/beetroot.json): seeds binomial(3 + 1 x Fortune, 8/15) when ripe (p = 1 over 11872 samples)",
+    "//source": "BDS 1.26.51 drop sweep (data/measured/block_drops/beetroot.json) and 20000 samples more (block_drops_many.json): seeds binomial(3 + 1 x Fortune, 8/15) when ripe (p = 0.62 over 171872 samples)",
     "pools": [
       {
         "rolls": 1,
@@ -792,7 +792,7 @@
     ]
   },
   "blocks/birch_leaves": {
-    "//source": "BDS 1.26.51 drop sweep (data/measured/block_drops/birch_leaves.json): sapling 5%/6.25%/8.333%/10%, one stick 2%/2.5%/3.333%/10%, apple 0.5%/0.5556%/0.625%/0.8333% at Fortune 0-III (p = 0.56 over 116032 samples); also fits: sapling 5%/6.25%/8.333%/10%, one stick 2%/2.222%/3.333%/10%, apple 0.5%/0.5556%/0.625%/0.8333% at Fortune 0-III; also fits: sapling 5%/6.25%/8.333%/10%, one stick 2%/2.222%/3.333%/10%, apple 0.5%/0.5%/0.5%/0.5% at Fortune 0-III",
+    "//source": "BDS 1.26.51 drop sweep (data/measured/block_drops/birch_leaves.json) and 20000 samples more (block_drops_many.json): sapling 5%/6.25%/8.333%/10%, one stick 2%/2.5%/3.333%/10%, apple 0.5%/0.5556%/0.625%/0.8333% at Fortune 0-III (p = 0.56 over 1236032 samples)",
     "pools": [
       {
         "rolls": 1,
@@ -1963,7 +1963,7 @@
     ]
   },
   "blocks/carrots": {
-    "//source": "BDS 1.26.51 drop sweep (data/measured/block_drops/carrots.json): 1 + binomial(3 + 2 x Fortune, 8/15) when ripe, poisonous potato 2% (p = 1 over 11872 samples)",
+    "//source": "BDS 1.26.51 drop sweep (data/measured/block_drops/carrots.json) and 20000 samples more (block_drops_many.json): 1 + binomial(3 + Fortune, 8/15) + uniform 0..Fortune when ripe, poisonous potato 2% (p = 1 over 171872 samples)",
     "pools": [
       {
         "rolls": 1,
@@ -1987,10 +1987,9 @@
                   {
                     "function": "apply_bonus",
                     "enchantment": "fortune",
-                    "formula": "binomial_with_bonus_count",
+                    "formula": "uniform_bonus_count",
                     "parameters": {
-                      "extra": 0,
-                      "probability": 0.53333333
+                      "bonusMultiplier": 1
                     }
                   }
                 ],
@@ -2070,7 +2069,7 @@
     ]
   },
   "blocks/cherry_leaves": {
-    "//source": "BDS 1.26.51 drop sweep (data/measured/block_drops/cherry_leaves.json): sapling 5%/6.25%/8.333%/10%, one stick 2%/2.5%/3.333%/10%, apple 0.5%/0.5556%/0.625%/0.8333% at Fortune 0-III (p = 0.56 over 116032 samples); also fits: sapling 5%/6.25%/8.333%/10%, one stick 2%/2.222%/3.333%/10%, apple 0.5%/0.5556%/0.625%/0.8333% at Fortune 0-III; also fits: sapling 5%/6.25%/8.333%/10%, one stick 2%/2.222%/3.333%/10%, apple 0.5%/0.5%/0.5%/0.5% at Fortune 0-III",
+    "//source": "BDS 1.26.51 drop sweep (data/measured/block_drops/cherry_leaves.json) and 20000 samples more (block_drops_many.json): sapling 5%/6.25%/8.333%/10%, one stick 2%/2.5%/3.333%/10%, apple 0.5%/0.5556%/0.625%/0.8333% at Fortune 0-III (p = 0.56 over 1236032 samples)",
     "pools": [
       {
         "rolls": 1,
@@ -2336,7 +2335,7 @@
     "pools": []
   },
   "blocks/coal_ore": {
-    "//source": "BDS 1.26.51 drop sweep (data/measured/block_drops/coal_ore.json): 1 x max(1, uniform 0..Fortune+1) (p = 0.34 over 8800 samples)",
+    "//source": "BDS 1.26.51 drop sweep (data/measured/block_drops/coal_ore.json) and 20000 samples more (block_drops_many.json): 1 x max(1, uniform 0..Fortune+1) (p = 0.34 over 88800 samples)",
     "pools": [
       {
         "rolls": 1,
@@ -2456,7 +2455,7 @@
     ]
   },
   "blocks/copper_ore": {
-    "//source": "BDS 1.26.51 drop sweep (data/measured/block_drops/copper_ore.json): 2-5 x max(1, uniform 0..Fortune+1) (p = 0.57 over 7200 samples)",
+    "//source": "BDS 1.26.51 drop sweep (data/measured/block_drops/copper_ore.json) and 20000 samples more (block_drops_many.json): 2-5 x max(1, uniform 0..Fortune+1) (p = 0.57 over 87200 samples)",
     "pools": [
       {
         "rolls": 1,
@@ -2844,7 +2843,7 @@
     ]
   },
   "blocks/dark_oak_leaves": {
-    "//source": "BDS 1.26.51 drop sweep (data/measured/block_drops/dark_oak_leaves.json): sapling 5%/6.25%/8.333%/10%, one stick 2%/2.5%/3.333%/10%, apple 0.5%/0.5556%/0.625%/0.8333% at Fortune 0-III (p = 0.56 over 116032 samples); also fits: sapling 5%/6.25%/8.333%/10%, one stick 2%/2.5%/3.333%/10%, apple 0.5%/0.5%/0.5%/0.5% at Fortune 0-III; also fits: sapling 5%/6.25%/8.333%/10%, one stick 2%/2.222%/3.333%/10%, apple 0.5%/0.5556%/0.625%/0.8333% at Fortune 0-III; also fits: sapling 5%/6.25%/8.333%/10%, one stick 2%/2.222%/3.333%/10%, apple 0.5%/0.5%/0.5%/0.5% at Fortune 0-III",
+    "//source": "BDS 1.26.51 drop sweep (data/measured/block_drops/dark_oak_leaves.json) and 20000 samples more (block_drops_many.json): sapling 5%/6.25%/8.333%/10%, one stick 2%/2.5%/3.333%/10%, apple 0.5%/0.5556%/0.625%/0.8333% at Fortune 0-III (p = 0.56 over 1236032 samples)",
     "pools": [
       {
         "rolls": 1,
@@ -3532,6 +3531,230 @@
                 "conditions": [
                   {
                     "condition": "match_tool",
+                    "item": "minecraft:wooden_axe"
+                  }
+                ]
+              },
+              {
+                "type": "item",
+                "name": "minecraft:brick",
+                "functions": [
+                  {
+                    "function": "set_count",
+                    "count": 4
+                  }
+                ],
+                "conditions": [
+                  {
+                    "condition": "match_tool",
+                    "item": "minecraft:golden_axe"
+                  }
+                ]
+              },
+              {
+                "type": "item",
+                "name": "minecraft:brick",
+                "functions": [
+                  {
+                    "function": "set_count",
+                    "count": 4
+                  }
+                ],
+                "conditions": [
+                  {
+                    "condition": "match_tool",
+                    "item": "minecraft:stone_axe"
+                  }
+                ]
+              },
+              {
+                "type": "item",
+                "name": "minecraft:brick",
+                "functions": [
+                  {
+                    "function": "set_count",
+                    "count": 4
+                  }
+                ],
+                "conditions": [
+                  {
+                    "condition": "match_tool",
+                    "item": "minecraft:copper_axe"
+                  }
+                ]
+              },
+              {
+                "type": "item",
+                "name": "minecraft:brick",
+                "functions": [
+                  {
+                    "function": "set_count",
+                    "count": 4
+                  }
+                ],
+                "conditions": [
+                  {
+                    "condition": "match_tool",
+                    "item": "minecraft:iron_axe"
+                  }
+                ]
+              },
+              {
+                "type": "item",
+                "name": "minecraft:brick",
+                "functions": [
+                  {
+                    "function": "set_count",
+                    "count": 4
+                  }
+                ],
+                "conditions": [
+                  {
+                    "condition": "match_tool",
+                    "item": "minecraft:diamond_axe"
+                  }
+                ]
+              },
+              {
+                "type": "item",
+                "name": "minecraft:brick",
+                "functions": [
+                  {
+                    "function": "set_count",
+                    "count": 4
+                  }
+                ],
+                "conditions": [
+                  {
+                    "condition": "match_tool",
+                    "item": "minecraft:netherite_axe"
+                  }
+                ]
+              },
+              {
+                "type": "item",
+                "name": "minecraft:brick",
+                "functions": [
+                  {
+                    "function": "set_count",
+                    "count": 4
+                  }
+                ],
+                "conditions": [
+                  {
+                    "condition": "match_tool",
+                    "item": "minecraft:wooden_hoe"
+                  }
+                ]
+              },
+              {
+                "type": "item",
+                "name": "minecraft:brick",
+                "functions": [
+                  {
+                    "function": "set_count",
+                    "count": 4
+                  }
+                ],
+                "conditions": [
+                  {
+                    "condition": "match_tool",
+                    "item": "minecraft:golden_hoe"
+                  }
+                ]
+              },
+              {
+                "type": "item",
+                "name": "minecraft:brick",
+                "functions": [
+                  {
+                    "function": "set_count",
+                    "count": 4
+                  }
+                ],
+                "conditions": [
+                  {
+                    "condition": "match_tool",
+                    "item": "minecraft:stone_hoe"
+                  }
+                ]
+              },
+              {
+                "type": "item",
+                "name": "minecraft:brick",
+                "functions": [
+                  {
+                    "function": "set_count",
+                    "count": 4
+                  }
+                ],
+                "conditions": [
+                  {
+                    "condition": "match_tool",
+                    "item": "minecraft:copper_hoe"
+                  }
+                ]
+              },
+              {
+                "type": "item",
+                "name": "minecraft:brick",
+                "functions": [
+                  {
+                    "function": "set_count",
+                    "count": 4
+                  }
+                ],
+                "conditions": [
+                  {
+                    "condition": "match_tool",
+                    "item": "minecraft:iron_hoe"
+                  }
+                ]
+              },
+              {
+                "type": "item",
+                "name": "minecraft:brick",
+                "functions": [
+                  {
+                    "function": "set_count",
+                    "count": 4
+                  }
+                ],
+                "conditions": [
+                  {
+                    "condition": "match_tool",
+                    "item": "minecraft:diamond_hoe"
+                  }
+                ]
+              },
+              {
+                "type": "item",
+                "name": "minecraft:brick",
+                "functions": [
+                  {
+                    "function": "set_count",
+                    "count": 4
+                  }
+                ],
+                "conditions": [
+                  {
+                    "condition": "match_tool",
+                    "item": "minecraft:netherite_hoe"
+                  }
+                ]
+              },
+              {
+                "type": "item",
+                "name": "minecraft:brick",
+                "functions": [
+                  {
+                    "function": "set_count",
+                    "count": 4
+                  }
+                ],
+                "conditions": [
+                  {
+                    "condition": "match_tool",
                     "item": "minecraft:wooden_pickaxe"
                   }
                 ]
@@ -3634,6 +3857,230 @@
               },
               {
                 "type": "item",
+                "name": "minecraft:brick",
+                "functions": [
+                  {
+                    "function": "set_count",
+                    "count": 4
+                  }
+                ],
+                "conditions": [
+                  {
+                    "condition": "match_tool",
+                    "item": "minecraft:wooden_shovel"
+                  }
+                ]
+              },
+              {
+                "type": "item",
+                "name": "minecraft:brick",
+                "functions": [
+                  {
+                    "function": "set_count",
+                    "count": 4
+                  }
+                ],
+                "conditions": [
+                  {
+                    "condition": "match_tool",
+                    "item": "minecraft:golden_shovel"
+                  }
+                ]
+              },
+              {
+                "type": "item",
+                "name": "minecraft:brick",
+                "functions": [
+                  {
+                    "function": "set_count",
+                    "count": 4
+                  }
+                ],
+                "conditions": [
+                  {
+                    "condition": "match_tool",
+                    "item": "minecraft:stone_shovel"
+                  }
+                ]
+              },
+              {
+                "type": "item",
+                "name": "minecraft:brick",
+                "functions": [
+                  {
+                    "function": "set_count",
+                    "count": 4
+                  }
+                ],
+                "conditions": [
+                  {
+                    "condition": "match_tool",
+                    "item": "minecraft:copper_shovel"
+                  }
+                ]
+              },
+              {
+                "type": "item",
+                "name": "minecraft:brick",
+                "functions": [
+                  {
+                    "function": "set_count",
+                    "count": 4
+                  }
+                ],
+                "conditions": [
+                  {
+                    "condition": "match_tool",
+                    "item": "minecraft:iron_shovel"
+                  }
+                ]
+              },
+              {
+                "type": "item",
+                "name": "minecraft:brick",
+                "functions": [
+                  {
+                    "function": "set_count",
+                    "count": 4
+                  }
+                ],
+                "conditions": [
+                  {
+                    "condition": "match_tool",
+                    "item": "minecraft:diamond_shovel"
+                  }
+                ]
+              },
+              {
+                "type": "item",
+                "name": "minecraft:brick",
+                "functions": [
+                  {
+                    "function": "set_count",
+                    "count": 4
+                  }
+                ],
+                "conditions": [
+                  {
+                    "condition": "match_tool",
+                    "item": "minecraft:netherite_shovel"
+                  }
+                ]
+              },
+              {
+                "type": "item",
+                "name": "minecraft:brick",
+                "functions": [
+                  {
+                    "function": "set_count",
+                    "count": 4
+                  }
+                ],
+                "conditions": [
+                  {
+                    "condition": "match_tool",
+                    "item": "minecraft:wooden_sword"
+                  }
+                ]
+              },
+              {
+                "type": "item",
+                "name": "minecraft:brick",
+                "functions": [
+                  {
+                    "function": "set_count",
+                    "count": 4
+                  }
+                ],
+                "conditions": [
+                  {
+                    "condition": "match_tool",
+                    "item": "minecraft:golden_sword"
+                  }
+                ]
+              },
+              {
+                "type": "item",
+                "name": "minecraft:brick",
+                "functions": [
+                  {
+                    "function": "set_count",
+                    "count": 4
+                  }
+                ],
+                "conditions": [
+                  {
+                    "condition": "match_tool",
+                    "item": "minecraft:stone_sword"
+                  }
+                ]
+              },
+              {
+                "type": "item",
+                "name": "minecraft:brick",
+                "functions": [
+                  {
+                    "function": "set_count",
+                    "count": 4
+                  }
+                ],
+                "conditions": [
+                  {
+                    "condition": "match_tool",
+                    "item": "minecraft:copper_sword"
+                  }
+                ]
+              },
+              {
+                "type": "item",
+                "name": "minecraft:brick",
+                "functions": [
+                  {
+                    "function": "set_count",
+                    "count": 4
+                  }
+                ],
+                "conditions": [
+                  {
+                    "condition": "match_tool",
+                    "item": "minecraft:iron_sword"
+                  }
+                ]
+              },
+              {
+                "type": "item",
+                "name": "minecraft:brick",
+                "functions": [
+                  {
+                    "function": "set_count",
+                    "count": 4
+                  }
+                ],
+                "conditions": [
+                  {
+                    "condition": "match_tool",
+                    "item": "minecraft:diamond_sword"
+                  }
+                ]
+              },
+              {
+                "type": "item",
+                "name": "minecraft:brick",
+                "functions": [
+                  {
+                    "function": "set_count",
+                    "count": 4
+                  }
+                ],
+                "conditions": [
+                  {
+                    "condition": "match_tool",
+                    "item": "minecraft:netherite_sword"
+                  }
+                ]
+              },
+              {
+                "type": "item",
                 "name": "minecraft:decorated_pot"
               }
             ]
@@ -3699,7 +4146,7 @@
     ]
   },
   "blocks/deepslate_coal_ore": {
-    "//source": "BDS 1.26.51 drop sweep (data/measured/block_drops/deepslate_coal_ore.json): 1 x max(1, uniform 0..Fortune+1) (p = 0.34 over 8800 samples)",
+    "//source": "BDS 1.26.51 drop sweep (data/measured/block_drops/deepslate_coal_ore.json): 1 x max(1, uniform 0..Fortune+1) (p = 0.34 over 88800 samples)",
     "pools": [
       {
         "rolls": 1,
@@ -3742,7 +4189,7 @@
     ]
   },
   "blocks/deepslate_copper_ore": {
-    "//source": "BDS 1.26.51 drop sweep (data/measured/block_drops/deepslate_copper_ore.json): 2-5 x max(1, uniform 0..Fortune+1) (p = 0.57 over 7200 samples)",
+    "//source": "BDS 1.26.51 drop sweep (data/measured/block_drops/deepslate_copper_ore.json): 2-5 x max(1, uniform 0..Fortune+1) (p = 0.57 over 87200 samples)",
     "pools": [
       {
         "rolls": 1,
@@ -3792,7 +4239,7 @@
     ]
   },
   "blocks/deepslate_diamond_ore": {
-    "//source": "BDS 1.26.51 drop sweep (data/measured/block_drops/deepslate_diamond_ore.json): 1 x max(1, uniform 0..Fortune+1) (p = 1 over 5600 samples)",
+    "//source": "BDS 1.26.51 drop sweep (data/measured/block_drops/deepslate_diamond_ore.json): 1 x max(1, uniform 0..Fortune+1) (p = 1 over 85600 samples)",
     "pools": [
       {
         "rolls": 1,
@@ -3921,7 +4368,7 @@
     ]
   },
   "blocks/deepslate_iron_ore": {
-    "//source": "BDS 1.26.51 drop sweep (data/measured/block_drops/deepslate_iron_ore.json): 1 x max(1, uniform 0..Fortune+1) (p = 0.44 over 7200 samples)",
+    "//source": "BDS 1.26.51 drop sweep (data/measured/block_drops/deepslate_iron_ore.json): 1 x max(1, uniform 0..Fortune+1) (p = 0.066 over 87200 samples)",
     "pools": [
       {
         "rolls": 1,
@@ -3964,7 +4411,7 @@
     ]
   },
   "blocks/deepslate_lapis_ore": {
-    "//source": "BDS 1.26.51 drop sweep (data/measured/block_drops/deepslate_lapis_ore.json): 4-9 x max(1, uniform 0..Fortune+1) (p = 0.42 over 7200 samples)",
+    "//source": "BDS 1.26.51 drop sweep (data/measured/block_drops/deepslate_lapis_ore.json): 4-9 x max(1, uniform 0..Fortune+1) (p = 1 over 87200 samples)",
     "pools": [
       {
         "rolls": 1,
@@ -4014,7 +4461,7 @@
     ]
   },
   "blocks/deepslate_redstone_ore": {
-    "//source": "BDS 1.26.51 drop sweep (data/measured/block_drops/deepslate_redstone_ore.json): 4-5 + uniform 0..Fortune (p = 1 over 11200 samples)",
+    "//source": "BDS 1.26.51 drop sweep (data/measured/block_drops/deepslate_redstone_ore.json): 4-5 + uniform 0..Fortune (p = 1 over 91200 samples)",
     "pools": [
       {
         "rolls": 1,
@@ -4091,7 +4538,7 @@
     "pools": []
   },
   "blocks/diamond_ore": {
-    "//source": "BDS 1.26.51 drop sweep (data/measured/block_drops/diamond_ore.json): 1 x max(1, uniform 0..Fortune+1) (p = 1 over 5600 samples)",
+    "//source": "BDS 1.26.51 drop sweep (data/measured/block_drops/diamond_ore.json) and 20000 samples more (block_drops_many.json): 1 x max(1, uniform 0..Fortune+1) (p = 1 over 85600 samples)",
     "pools": [
       {
         "rolls": 1,
@@ -4321,7 +4768,7 @@
     ]
   },
   "blocks/fern": {
-    "//source": "BDS 1.26.51 drop sweep (data/measured/block_drops/fern.json) and its 20000-sample grass sweep: a wheat seed at 12.5% whatever the tool, Fortune included (p = 0.57 over 571296 samples)",
+    "//source": "BDS 1.26.51 drop sweep (data/measured/block_drops/fern.json) and 20000 samples more (block_drops_many.json) and its 20000-sample grass sweep: a wheat seed at 12.5% whatever the tool, Fortune included (p = 0.85 over 971296 samples)",
     "pools": [
       {
         "rolls": 1,
@@ -4493,7 +4940,7 @@
     "pools": []
   },
   "blocks/gilded_blackstone": {
-    "//source": "BDS 1.26.51 drop sweep (data/measured/block_drops/gilded_blackstone.json): 2-5 gold nuggets 10%/14.29%/25%/100% at Fortune 0-III, else the block (p = 1 over 4400 samples); also fits: 2-5 gold nuggets 10%/12.5%/25%/100% at Fortune 0-III, else the block",
+    "//source": "BDS 1.26.51 drop sweep (data/measured/block_drops/gilded_blackstone.json) and 20000 samples more (block_drops_many.json): 2-5 gold nuggets 10%/14.29%/25%/100% at Fortune 0-III, else the block (p = 1 over 84400 samples)",
     "pools": [
       {
         "rolls": 1,
@@ -5752,7 +6199,7 @@
     ]
   },
   "blocks/glowstone": {
-    "//source": "BDS 1.26.51 drop sweep (data/measured/block_drops/glowstone.json): 2-4 + uniform 0..Fortune, at most 4 (p = 0.47 over 2800 samples)",
+    "//source": "BDS 1.26.51 drop sweep (data/measured/block_drops/glowstone.json) and 20000 samples more (block_drops_many.json): 2-4 + uniform 0..Fortune, at most 4 (p = 0.89 over 82800 samples)",
     "pools": [
       {
         "rolls": 1,
@@ -5946,7 +6393,7 @@
     ]
   },
   "blocks/gravel": {
-    "//source": "BDS 1.26.51 drop sweep (data/measured/block_drops/gravel.json): flint 10%/14.29%/25%/100% at Fortune 0-III, else gravel (p = 0.45 over 5600 samples); also fits: flint 10%/12.5%/25%/100% at Fortune 0-III, else gravel",
+    "//source": "BDS 1.26.51 drop sweep (data/measured/block_drops/gravel.json) and 20000 samples more (block_drops_many.json): flint 10%/14.29%/25%/100% at Fortune 0-III, else gravel (p = 0.11 over 85600 samples)",
     "pools": [
       {
         "rolls": 1,
@@ -6655,7 +7102,7 @@
     ]
   },
   "blocks/iron_ore": {
-    "//source": "BDS 1.26.51 drop sweep (data/measured/block_drops/iron_ore.json): 1 x max(1, uniform 0..Fortune+1) (p = 0.44 over 7200 samples)",
+    "//source": "BDS 1.26.51 drop sweep (data/measured/block_drops/iron_ore.json) and 20000 samples more (block_drops_many.json): 1 x max(1, uniform 0..Fortune+1) (p = 0.066 over 87200 samples)",
     "pools": [
       {
         "rolls": 1,
@@ -6718,7 +7165,7 @@
     ]
   },
   "blocks/jungle_leaves": {
-    "//source": "BDS 1.26.51 drop sweep (data/measured/block_drops/jungle_leaves.json): sapling 5%/6.25%/8.333%/10%, one stick 2%/2.5%/3.333%/10%, apple 0.5%/0.5556%/0.625%/0.8333% at Fortune 0-III (p = 0.56 over 116032 samples); also fits: sapling 5%/6.25%/8.333%/10%, one stick 2%/2.222%/3.333%/10%, apple 0.5%/0.5556%/0.625%/0.8333% at Fortune 0-III; also fits: sapling 5%/6.25%/8.333%/10%, one stick 2%/2.222%/3.333%/10%, apple 0.5%/0.5%/0.5%/0.5% at Fortune 0-III",
+    "//source": "BDS 1.26.51 drop sweep (data/measured/block_drops/jungle_leaves.json) and 20000 samples more (block_drops_many.json): sapling 5%/6.25%/8.333%/10%, one stick 2%/2.5%/3.333%/10%, apple 0.5%/0.5556%/0.625%/0.8333% at Fortune 0-III (p = 0.56 over 1236032 samples)",
     "pools": [
       {
         "rolls": 1,
@@ -6848,7 +7295,7 @@
     ]
   },
   "blocks/lapis_ore": {
-    "//source": "BDS 1.26.51 drop sweep (data/measured/block_drops/lapis_ore.json): 4-9 x max(1, uniform 0..Fortune+1) (p = 0.42 over 7200 samples)",
+    "//source": "BDS 1.26.51 drop sweep (data/measured/block_drops/lapis_ore.json) and 20000 samples more (block_drops_many.json): 4-9 x max(1, uniform 0..Fortune+1) (p = 1 over 87200 samples)",
     "pools": [
       {
         "rolls": 1,
@@ -6925,7 +7372,7 @@
     ]
   },
   "blocks/large_fern": {
-    "//source": "BDS 1.26.51 drop sweep (data/measured/block_drops/large_fern.json) and its 20000-sample grass sweep: a wheat seed at 12.5% whatever the tool, Fortune included (p = 0.57 over 571296 samples)",
+    "//source": "BDS 1.26.51 drop sweep (data/measured/block_drops/large_fern.json) and 20000 samples more (block_drops_many.json) and its 20000-sample grass sweep: a wheat seed at 12.5% whatever the tool, Fortune included (p = 0.85 over 971296 samples)",
     "pools": [
       {
         "rolls": 1,
@@ -7625,7 +8072,7 @@
     ]
   },
   "blocks/lit_deepslate_redstone_ore": {
-    "//source": "BDS 1.26.51 drop sweep (data/measured/block_drops/lit_deepslate_redstone_ore.json): 4-5 + uniform 0..Fortune (p = 1 over 11200 samples)",
+    "//source": "BDS 1.26.51 drop sweep (data/measured/block_drops/lit_deepslate_redstone_ore.json): 4-5 + uniform 0..Fortune (p = 1 over 91200 samples)",
     "pools": [
       {
         "rolls": 1,
@@ -7706,7 +8153,7 @@
     ]
   },
   "blocks/lit_redstone_ore": {
-    "//source": "BDS 1.26.51 drop sweep (data/measured/block_drops/lit_redstone_ore.json): 4-5 + uniform 0..Fortune (p = 1 over 11200 samples)",
+    "//source": "BDS 1.26.51 drop sweep (data/measured/block_drops/lit_redstone_ore.json): 4-5 + uniform 0..Fortune (p = 1 over 91200 samples)",
     "pools": [
       {
         "rolls": 1,
@@ -7934,7 +8381,7 @@
     ]
   },
   "blocks/mangrove_leaves": {
-    "//source": "BDS 1.26.51 drop sweep (data/measured/block_drops/mangrove_leaves.json): sapling 5%/6.25%/8.333%/10%, one stick 2%/2.5%/3.333%/10%, apple 0.5%/0.5556%/0.625%/0.8333% at Fortune 0-III (p = 0.56 over 116032 samples); also fits: sapling 5%/6.25%/8.333%/10%, one stick 2%/2.222%/3.333%/10%, apple 0.5%/0.5556%/0.625%/0.8333% at Fortune 0-III; also fits: sapling 5%/6.25%/8.333%/10%, one stick 2%/2.222%/3.333%/10%, apple 0.5%/0.5%/0.5%/0.5% at Fortune 0-III",
+    "//source": "BDS 1.26.51 drop sweep (data/measured/block_drops/mangrove_leaves.json) and 20000 samples more (block_drops_many.json): sapling 5%/6.25%/8.333%/10%, one stick 2%/2.5%/3.333%/10%, apple 0.5%/0.5556%/0.625%/0.8333% at Fortune 0-III (p = 0.56 over 1236032 samples)",
     "pools": [
       {
         "rolls": 1,
@@ -8142,7 +8589,7 @@
     ]
   },
   "blocks/melon_block": {
-    "//source": "BDS 1.26.51 drop sweep (data/measured/block_drops/melon_block.json): 3-7 + uniform 0..Fortune, at most 9 (p = 0.11 over 5600 samples)",
+    "//source": "BDS 1.26.51 drop sweep (data/measured/block_drops/melon_block.json) and 20000 samples more (block_drops_many.json): 3-7 + uniform 0..Fortune, at most 9 (p = 0.11 over 85600 samples)",
     "pools": [
       {
         "rolls": 1,
@@ -8543,7 +8990,7 @@
     ]
   },
   "blocks/nether_gold_ore": {
-    "//source": "BDS 1.26.51 drop sweep (data/measured/block_drops/nether_gold_ore.json): 2-6 x max(1, uniform 0..Fortune+1) (p = 0.058 over 4400 samples)",
+    "//source": "BDS 1.26.51 drop sweep (data/measured/block_drops/nether_gold_ore.json) and 20000 samples more (block_drops_many.json): 2-6 x max(1, uniform 0..Fortune+1) (p = 0.058 over 84400 samples)",
     "pools": [
       {
         "rolls": 1,
@@ -8613,7 +9060,7 @@
     ]
   },
   "blocks/nether_wart": {
-    "//source": "BDS 1.26.51 drop sweep (data/measured/block_drops/nether_wart.json): 2-4 + uniform 0..Fortune at age 3, 1 before (p = 1 over 4144 samples)",
+    "//source": "BDS 1.26.51 drop sweep (data/measured/block_drops/nether_wart.json) and 20000 samples more (block_drops_many.json): 2-4 + uniform 0..Fortune at age 3, 1 before (p = 1 over 84144 samples)",
     "pools": [
       {
         "rolls": 1,
@@ -8736,7 +9183,7 @@
     ]
   },
   "blocks/oak_leaves": {
-    "//source": "BDS 1.26.51 drop sweep (data/measured/block_drops/oak_leaves.json): sapling 5%/6.25%/8.333%/10%, one stick 2%/2.5%/3.333%/10%, apple 0.5%/0.5556%/0.625%/0.8333% at Fortune 0-III (p = 0.56 over 116032 samples); also fits: sapling 5%/6.25%/8.333%/10%, one stick 2%/2.5%/3.333%/10%, apple 0.5%/0.5%/0.5%/0.5% at Fortune 0-III; also fits: sapling 5%/6.25%/8.333%/10%, one stick 2%/2.222%/3.333%/10%, apple 0.5%/0.5556%/0.625%/0.8333% at Fortune 0-III; also fits: sapling 5%/6.25%/8.333%/10%, one stick 2%/2.222%/3.333%/10%, apple 0.5%/0.5%/0.5%/0.5% at Fortune 0-III",
+    "//source": "BDS 1.26.51 drop sweep (data/measured/block_drops/oak_leaves.json) and 20000 samples more (block_drops_many.json): sapling 5%/6.25%/8.333%/10%, one stick 2%/2.5%/3.333%/10%, apple 0.5%/0.5556%/0.625%/0.8333% at Fortune 0-III (p = 0.56 over 1236032 samples)",
     "pools": [
       {
         "rolls": 1,
@@ -8969,7 +9416,7 @@
     ]
   },
   "blocks/orange_poplar_leaves": {
-    "//source": "BDS 1.26.51 drop sweep (data/measured/block_drops/orange_poplar_leaves.json): sapling 5%/6.25%/8.333%/10%, one stick 2%/2.5%/3.333%/10%, apple 0.5%/0.5556%/0.625%/0.8333% at Fortune 0-III (p = 0.56 over 116032 samples); also fits: sapling 5%/6.25%/8.333%/10%, one stick 2%/2.222%/3.333%/10%, apple 0.5%/0.5556%/0.625%/0.8333% at Fortune 0-III; also fits: sapling 5%/6.25%/8.333%/10%, one stick 2%/2.222%/3.333%/10%, apple 0.5%/0.5%/0.5%/0.5% at Fortune 0-III",
+    "//source": "BDS 1.26.51 drop sweep (data/measured/block_drops/orange_poplar_leaves.json) and 20000 samples more (block_drops_many.json): sapling 5%/6.25%/8.333%/10%, one stick 2%/2.5%/3.333%/10%, apple 0.5%/0.5556%/0.625%/0.8333% at Fortune 0-III (p = 0.56 over 1236032 samples)",
     "pools": [
       {
         "rolls": 1,
@@ -9234,7 +9681,7 @@
     ]
   },
   "blocks/pale_oak_leaves": {
-    "//source": "BDS 1.26.51 drop sweep (data/measured/block_drops/pale_oak_leaves.json): sapling 5%/6.25%/8.333%/10%, one stick 2%/2.5%/3.333%/10%, apple 0.5%/0.5556%/0.625%/0.8333% at Fortune 0-III (p = 0.56 over 116032 samples); also fits: sapling 5%/6.25%/8.333%/10%, one stick 2%/2.222%/3.333%/10%, apple 0.5%/0.5556%/0.625%/0.8333% at Fortune 0-III; also fits: sapling 5%/6.25%/8.333%/10%, one stick 2%/2.222%/3.333%/10%, apple 0.5%/0.5%/0.5%/0.5% at Fortune 0-III",
+    "//source": "BDS 1.26.51 drop sweep (data/measured/block_drops/pale_oak_leaves.json) and 20000 samples more (block_drops_many.json): sapling 5%/6.25%/8.333%/10%, one stick 2%/2.5%/3.333%/10%, apple 0.5%/0.5556%/0.625%/0.8333% at Fortune 0-III (p = 0.56 over 1236032 samples)",
     "pools": [
       {
         "rolls": 1,
@@ -10075,7 +10522,7 @@
     "pools": []
   },
   "blocks/potatoes": {
-    "//source": "BDS 1.26.51 drop sweep (data/measured/block_drops/potatoes.json): 1 + binomial(3 + 2 x Fortune, 8/15) when ripe, poisonous potato 2% (p = 1 over 11872 samples); also fits: 1 + binomial(3 + 2 x Fortune, 8/15) when ripe, poisonous potato 1%",
+    "//source": "BDS 1.26.51 drop sweep (data/measured/block_drops/potatoes.json) and 20000 samples more (block_drops_many.json): 1 + binomial(3 + Fortune, 8/15) + uniform 0..Fortune when ripe, poisonous potato 2% (p = 1 over 171872 samples)",
     "pools": [
       {
         "rolls": 1,
@@ -10099,10 +10546,9 @@
                   {
                     "function": "apply_bonus",
                     "enchantment": "fortune",
-                    "formula": "binomial_with_bonus_count",
+                    "formula": "uniform_bonus_count",
                     "parameters": {
-                      "extra": 0,
-                      "probability": 0.53333333
+                      "bonusMultiplier": 1
                     }
                   }
                 ],
@@ -10591,7 +11037,7 @@
     ]
   },
   "blocks/quartz_ore": {
-    "//source": "BDS 1.26.51 drop sweep (data/measured/block_drops/quartz_ore.json): 1 x max(1, uniform 0..Fortune+1) (p = 1 over 4400 samples)",
+    "//source": "BDS 1.26.51 drop sweep (data/measured/block_drops/quartz_ore.json) and 20000 samples more (block_drops_many.json): 1 x max(1, uniform 0..Fortune+1) (p = 1 over 84400 samples)",
     "pools": [
       {
         "rolls": 1,
@@ -10798,7 +11244,7 @@
     ]
   },
   "blocks/red_poplar_leaves": {
-    "//source": "BDS 1.26.51 drop sweep (data/measured/block_drops/red_poplar_leaves.json): sapling 5%/6.25%/8.333%/10%, one stick 2%/2.5%/3.333%/10%, apple 0.5%/0.5556%/0.625%/0.8333% at Fortune 0-III (p = 0.56 over 116032 samples); also fits: sapling 5%/6.25%/8.333%/10%, one stick 2%/2.222%/3.333%/10%, apple 0.5%/0.5556%/0.625%/0.8333% at Fortune 0-III; also fits: sapling 5%/6.25%/8.333%/10%, one stick 2%/2.222%/3.333%/10%, apple 0.5%/0.5%/0.5%/0.5% at Fortune 0-III",
+    "//source": "BDS 1.26.51 drop sweep (data/measured/block_drops/red_poplar_leaves.json) and 20000 samples more (block_drops_many.json): sapling 5%/6.25%/8.333%/10%, one stick 2%/2.5%/3.333%/10%, apple 0.5%/0.5556%/0.625%/0.8333% at Fortune 0-III (p = 0.56 over 1236032 samples)",
     "pools": [
       {
         "rolls": 1,
@@ -10974,7 +11420,7 @@
     ]
   },
   "blocks/redstone_ore": {
-    "//source": "BDS 1.26.51 drop sweep (data/measured/block_drops/redstone_ore.json): 4-5 + uniform 0..Fortune (p = 1 over 11200 samples)",
+    "//source": "BDS 1.26.51 drop sweep (data/measured/block_drops/redstone_ore.json) and 20000 samples more (block_drops_many.json): 4-5 + uniform 0..Fortune (p = 1 over 91200 samples)",
     "pools": [
       {
         "rolls": 1,
@@ -13252,7 +13698,7 @@
     ]
   },
   "blocks/sea_lantern": {
-    "//source": "BDS 1.26.51 drop sweep (data/measured/block_drops/sea_lantern.json): 2-3, Fortune adds nothing (p = 0.24 over 2800 samples)",
+    "//source": "BDS 1.26.51 drop sweep (data/measured/block_drops/sea_lantern.json) and 20000 samples more (block_drops_many.json): 2-3, Fortune adds nothing (p = 1 over 82800 samples)",
     "pools": [
       {
         "rolls": 1,
@@ -13481,7 +13927,7 @@
     ]
   },
   "blocks/short_grass": {
-    "//source": "BDS 1.26.51 drop sweep (data/measured/block_drops/short_grass.json) and its 20000-sample grass sweep: a wheat seed at 12.5% whatever the tool, Fortune included (p = 0.57 over 571296 samples)",
+    "//source": "BDS 1.26.51 drop sweep (data/measured/block_drops/short_grass.json) and 20000 samples more (block_drops_many.json) and its 20000-sample grass sweep: a wheat seed at 12.5% whatever the tool, Fortune included (p = 0.85 over 971296 samples)",
     "pools": [
       {
         "rolls": 1,
@@ -14068,7 +14514,7 @@
     ]
   },
   "blocks/spruce_leaves": {
-    "//source": "BDS 1.26.51 drop sweep (data/measured/block_drops/spruce_leaves.json): sapling 5%/6.25%/8.333%/10%, one stick 2%/2.5%/3.333%/10%, apple 0.5%/0.5556%/0.625%/0.8333% at Fortune 0-III (p = 0.56 over 116032 samples); also fits: sapling 5%/6.25%/8.333%/10%, one stick 2%/2.222%/3.333%/10%, apple 0.5%/0.5556%/0.625%/0.8333% at Fortune 0-III; also fits: sapling 5%/6.25%/8.333%/10%, one stick 2%/2.222%/3.333%/10%, apple 0.5%/0.5%/0.5%/0.5% at Fortune 0-III",
+    "//source": "BDS 1.26.51 drop sweep (data/measured/block_drops/spruce_leaves.json) and 20000 samples more (block_drops_many.json): sapling 5%/6.25%/8.333%/10%, one stick 2%/2.5%/3.333%/10%, apple 0.5%/0.5556%/0.625%/0.8333% at Fortune 0-III (p = 0.56 over 1236032 samples)",
     "pools": [
       {
         "rolls": 1,
@@ -14334,7 +14780,7 @@
     "pools": []
   },
   "blocks/sweet_berry_bush": {
-    "//source": "BDS 1.26.51 drop sweep (data/measured/block_drops/sweet_berry_bush.json): 1-2 berries at growth 2, 2-3 from growth 3, + uniform 0..Fortune (p = 1 over 5936 samples)",
+    "//source": "BDS 1.26.51 drop sweep (data/measured/block_drops/sweet_berry_bush.json) and 20000 samples more (block_drops_many.json): 1-2 berries at growth 2, 2-3 from growth 3, + uniform 0..Fortune (p = 1 over 85936 samples)",
     "pools": [
       {
         "rolls": 1,
@@ -14565,7 +15011,7 @@
     ]
   },
   "blocks/tall_grass": {
-    "//source": "BDS 1.26.51 drop sweep (data/measured/block_drops/tall_grass.json) and its 20000-sample grass sweep: a wheat seed at 12.5% whatever the tool, Fortune included (p = 0.57 over 571296 samples)",
+    "//source": "BDS 1.26.51 drop sweep (data/measured/block_drops/tall_grass.json) and 20000 samples more (block_drops_many.json) and its 20000-sample grass sweep: a wheat seed at 12.5% whatever the tool, Fortune included (p = 0.85 over 971296 samples)",
     "pools": [
       {
         "rolls": 1,
@@ -14831,7 +15277,7 @@
     ]
   },
   "blocks/twisting_vines": {
-    "//source": "BDS 1.26.51 drop sweep (data/measured/block_drops/twisting_vines.json): one at 33.33%/55.56%/77.78%/100% at Fortune 0-III, always with silk touch (p = 0.37 over 28000 samples); also fits: one at 33%/55%/77%/100% at Fortune 0-III, always with silk touch",
+    "//source": "BDS 1.26.51 drop sweep (data/measured/block_drops/twisting_vines.json) and 20000 samples more (block_drops_many.json): one at 33%/55%/77%/100% at Fortune 0-III, always with silk touch (p = 0.51 over 188000 samples)",
     "pools": [
       {
         "rolls": 1,
@@ -14864,9 +15310,9 @@
                     "condition": "table_bonus",
                     "enchantment": "fortune",
                     "chances": [
-                      0.33333333,
-                      0.55555556,
-                      0.77777778,
+                      0.33,
+                      0.55,
+                      0.77,
                       1.0
                     ]
                   }
@@ -15221,7 +15667,7 @@
     ]
   },
   "blocks/weeping_vines": {
-    "//source": "BDS 1.26.51 drop sweep (data/measured/block_drops/weeping_vines.json): one at 33.33%/55.56%/77.78%/100% at Fortune 0-III, always with silk touch (p = 0.37 over 28000 samples); also fits: one at 33%/55%/77%/100% at Fortune 0-III, always with silk touch",
+    "//source": "BDS 1.26.51 drop sweep (data/measured/block_drops/weeping_vines.json) and 20000 samples more (block_drops_many.json): one at 33%/55%/77%/100% at Fortune 0-III, always with silk touch (p = 0.51 over 188000 samples)",
     "pools": [
       {
         "rolls": 1,
@@ -15254,9 +15700,9 @@
                     "condition": "table_bonus",
                     "enchantment": "fortune",
                     "chances": [
-                      0.33333333,
-                      0.55555556,
-                      0.77777778,
+                      0.33,
+                      0.55,
+                      0.77,
                       1.0
                     ]
                   }
@@ -15269,7 +15715,7 @@
     ]
   },
   "blocks/wheat": {
-    "//source": "BDS 1.26.51 drop sweep (data/measured/block_drops/wheat.json): seeds binomial(3 + 1 x Fortune, 8/15) when ripe (p = 1 over 11872 samples)",
+    "//source": "BDS 1.26.51 drop sweep (data/measured/block_drops/wheat.json) and 20000 samples more (block_drops_many.json): seeds binomial(3 + 1 x Fortune, 8/15) when ripe (p = 0.62 over 171872 samples)",
     "pools": [
       {
         "rolls": 1,
@@ -15705,7 +16151,7 @@
     ]
   },
   "blocks/yellow_poplar_leaves": {
-    "//source": "BDS 1.26.51 drop sweep (data/measured/block_drops/yellow_poplar_leaves.json): sapling 5%/6.25%/8.333%/10%, one stick 2%/2.5%/3.333%/10%, apple 0.5%/0.5556%/0.625%/0.8333% at Fortune 0-III (p = 0.56 over 116032 samples); also fits: sapling 5%/6.25%/8.333%/10%, one stick 2%/2.222%/3.333%/10%, apple 0.5%/0.5556%/0.625%/0.8333% at Fortune 0-III; also fits: sapling 5%/6.25%/8.333%/10%, one stick 2%/2.222%/3.333%/10%, apple 0.5%/0.5%/0.5%/0.5% at Fortune 0-III",
+    "//source": "BDS 1.26.51 drop sweep (data/measured/block_drops/yellow_poplar_leaves.json) and 20000 samples more (block_drops_many.json): sapling 5%/6.25%/8.333%/10%, one stick 2%/2.5%/3.333%/10%, apple 0.5%/0.5556%/0.625%/0.8333% at Fortune 0-III (p = 0.56 over 1236032 samples)",
     "pools": [
       {
         "rolls": 1,

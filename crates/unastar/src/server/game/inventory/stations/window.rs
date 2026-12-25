@@ -162,6 +162,8 @@ pub(in crate::server::game::inventory) enum AfterResponse {
     Orbs {
         experience: u32,
     },
+    /// Send the inventory: the client cannot know which map it was given.
+    ShowInventory,
     Nothing,
 }
 
@@ -176,6 +178,12 @@ pub(in crate::server::game::inventory) fn before_response(
     let levels = if creative { 0 } else { used.levels() };
     match used {
         StationUse::Smithing | StationUse::Crafted => AfterResponse::Nothing,
+        StationUse::Map(new) => {
+            if let Some(new) = new {
+                crate::server::game::maps::make(world, player, new);
+            }
+            AfterResponse::ShowInventory
+        }
         StationUse::Grindstone { value } => {
             let rng = &mut world.get_resource_or_init::<EntityRandom>().0;
             AfterResponse::Orbs {
@@ -251,6 +259,9 @@ pub(in crate::server::game::inventory) fn after_response(
 ) {
     match after {
         AfterResponse::Nothing => {}
+        AfterResponse::ShowInventory => {
+            crate::server::game::send_inventory_contents(world, player);
+        }
         AfterResponse::Orbs { experience } => {
             if let Some(position) = world.get::<Position>(player).map(|position| position.0) {
                 crate::entity::xp_orb::spawn_experience(world, position, experience);

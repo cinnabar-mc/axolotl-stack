@@ -360,10 +360,23 @@ impl Replay {
 
     /// Replays a captured segment.
     pub fn segment(&mut self, name: &str) -> Vec<Step> {
+        self.replay(name, |_| {})
+    }
+
+    /// [`Self::segment`] with the block updates each command's tick ends
+    /// with ([`Harness::end_tick`]).
+    pub fn segment_in_ticks(&mut self, name: &str) -> Vec<Step> {
+        self.h.end_tick();
+        self.h.sent(self.player);
+        self.replay(name, Harness::end_tick)
+    }
+
+    fn replay(&mut self, name: &str, after: impl Fn(&mut Harness)) -> Vec<Step> {
         segment(name)
             .into_iter()
             .map(|captured| {
                 let (ours, console) = self.step(&captured.command);
+                after(&mut self.h);
                 let sent = self.h.sent(self.player);
                 let client_sent = self
                     .others

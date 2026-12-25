@@ -89,13 +89,23 @@ documents and still appear in code comments and research docs; the table maps th
 | [0089](0089-bound-what-a-dropped-shulker-box-carries.md) | Bound what a dropped shulker box carries, and spill the rest | 2026-12-24 | proposed | |
 | [0094](0094-spawn-actors-without-a-living-body-as-projectiles.md) | Spawn actors without a living body the way projectiles are spawned | 2026-12-24 | proposed | |
 | [0096](0096-show-viewers-the-servers-view-of-a-player.md) | Show viewers the server's view of a player, when its client reports a change | 2026-12-24 | accepted | |
+| [0104](0104-step-a-driven-mount-once-a-server-tick.md) | A driven mount is stepped once a server tick, and a client that predicts it is corrected | 2026-12-24 | proposed | |
 | [0097](0097-compile-every-shipped-bedrock-feature.md) | Compile every shipped Bedrock feature, not only those the overworld reaches | 2026-12-24 | proposed | |
+| [0101](0101-bound-what-a-steering-client-reports-of-its-boat.md) | Bound what a steering client reports of its boat, and move minecarts on the server alone | 2026-12-24 | proposed | |
 | [0102](0102-give-every-dimension-its-own-ecs-world.md) | Give every dimension its own ECS world, and carry the server-wide state into the one that runs | 2026-12-24 | proposed | |
+| [0109](0109-a-mounts-equipment-takes-its-first-slots.md) | A mount's equipment takes the first slots of its inventory, whatever its slots are numbered | 2026-12-24 | proposed | |
 | [0110](0110-parity-first-then-speed-then-java-rules.md) | Reach BDS parity first, then optimise without changing behaviour, then add Java rules behind flags | 2026-12-24 | accepted | |
 | [0111](0111-switch-exploits-off-by-default-never-allow-force-op.md) | Put each BDS exploit behind a switch that is off by default, and never offer one that gives permissions | 2026-12-24 | accepted | |
 | [0112](0112-give-operator-rights-to-proven-accounts-only.md) | Give operator rights to proven accounts only, and only from the console | 2026-12-24 | proposed | |
 | [0113](0113-lease-an-account-to-one-session.md) | Lease an account to one session, from before its record is read until its last save is written | 2026-12-24 | proposed | |
 | [0114](0114-choose-rules-and-protection-not-single-switches.md) | Let a server choose its rules and its protection tier, not one switch per glitch | 2026-12-24 | accepted | |
 | [0115](0115-hand-back-what-lies-in-a-closed-enchanting-table.md) | Hand back what lies in an enchanting table when its window closes, although BDS kept the sword | 2026-12-25 | proposed | |
+| [0123](0123-draw-maps-on-the-server-from-native-colours.md) | Draw maps on the server, from the native colours of blocks | 2026-12-25 | proposed | |
+| [0124](0124-give-stored-commands-a-level-of-their-own.md) | Give stored commands a level of their own, and let only operators in creative write them | 2026-12-25 | proposed | |
+| [0125](0125-draw-lodestone-numbers-at-random.md) | Draw lodestone numbers at random until the world records hold the list | 2026-12-25 | proposed | |
+| [0126](0126-take-old-names-from-dumps-of-the-game-upgrades.md) | Take old block and item names from dumps of the game's own upgrades | 2026-12-25 | proposed | |
+| [0134](0134-keep-block-breaking-as-an-old-name.md) | Keep reading `block_breaking` as an old name of two exceptions | 2026-12-25 | proposed | |
+| [0136](0136-search-for-places-on-a-thread-of-its-own.md) | Search for structures and biomes on a thread of its own | 2026-12-25 | proposed | |
+| [0138](0138-count-a-row-as-finished-only-when-it-was-checked.md) | Count a parity row as finished only when it was checked, and let a row prove that it needs no recording | 2026-12-25 | proposed | |
 
 Proposed records await the owner's approval; their work is an open OpenSpec change anyone can pick up.

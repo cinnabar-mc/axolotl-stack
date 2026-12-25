@@ -34,9 +34,9 @@
 //! viewers. A killing hit sends neither: the death event is all the
 //! clients see of it (BDS 1.26.51: the drowning death of
 //! `testdata/bds-1.26.51-breath.json` and the slime kill of
-//! `testdata/bds-1.26.51-player-data.json`). A player's melee hit also sends
-//! `SetLastHurtBy` first and its particles last, a killing one too
-//! ([`super::pvp`]).
+//! `testdata/bds-1.26.51-player-data.json`). Before the push `SetLastHurtBy`
+//! names the type of the attacker, if there is one; a player's melee hit sends
+//! its particles last. A killing hit sends both too ([`super::pvp`]).
 //! The health change reaches the client through
 //! `server::game::attributes::sync_player_attributes`; at zero health the player dies
 //! (`death`).
@@ -62,11 +62,13 @@ use crate::entity::EntityRandom;
 use crate::entity::components::{
     ArmourInventory, GameMode, Health, Player, PlayerInput, Position, RuntimeEntityId,
 };
+use crate::entity::mob::MobKind;
 use crate::entity::mob::attributes::KnockbackResistance;
 use crate::entity::mob::combat::{Hit, HurtTimer, enchant_armour, knockback_velocity};
 use crate::entity::mob::components::KnockbackPower;
 use crate::entity::mob::constants::{HURT_TICKS, LIVING_GRAVITY, LIVING_VERTICAL_DRAG};
 use crate::entity::mob::state::LastHurt;
+use crate::entity::wire_type::wire_type;
 use crate::world::rules::{Difficulty, GameRules};
 
 /// Apply `hit` to `player`; returns the health actually removed (0 when the
@@ -289,14 +291,13 @@ pub(crate) fn apply_player_hit(
     // later pushes twice and sends two hurt events; a burst of rising hits
     // pushes once per hit).
     // A player's hit tells the victim and its viewers who hurt it, a
-    // killing one too (BDS 1.26.51 PvP sweep).
-    if extras.by_player_hit {
+    // killing one too (BDS 1.26.51 PvP sweep); that a mob's hit and a shot do
+    // is in Mojang's protocol docs.
+    if let Some(last_hurt_by) = hurt_by(world, player, hit, &extras) {
         send_to_player_and_viewers(
             world,
             player,
-            &McpePacket::from(SetLastHurtByPacket {
-                last_hurt_by: EnumsActorType::Player,
-            }),
+            &McpePacket::from(SetLastHurtByPacket { last_hurt_by }),
         );
     }
     if !dead {
@@ -338,6 +339,18 @@ pub(crate) fn apply_player_hit(
         health: applied,
         damage: dealt,
     }
+}
+
+/// The type of the actor that `hit` comes from, other than `player` itself.
+fn hurt_by(world: &World, player: Entity, hit: &Hit, extras: &PlayerHit) -> Option<EnumsActorType> {
+    if extras.by_player_hit {
+        return Some(EnumsActorType::Player);
+    }
+    let attacker = hit.attacker.filter(|attacker| *attacker != player)?;
+    if world.get::<Player>(attacker).is_some() {
+        return Some(EnumsActorType::Player);
+    }
+    wire_type(&world.get::<MobKind>(attacker)?.0.identifier)
 }
 
 /// The particles of a player's melee hit on the actor `runtime_id`: a weapon

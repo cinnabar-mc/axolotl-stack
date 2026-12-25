@@ -21,8 +21,8 @@ use crate::entity::mob::MobKind;
 use crate::item::ItemStack;
 use crate::item::enchant::with_enchantments;
 use crate::item::test_support::stack;
+use crate::protection::{Protection, Tier};
 use crate::registry::BlockRegistry;
-use crate::server::config::BlockBreaking;
 use crate::server::game::{GameServer, ServerConfig};
 use crate::world::ecs::{ChunkData, ChunkPosition};
 use crate::world::rules::{Difficulty, GameRule, GameRules};
@@ -94,7 +94,7 @@ fn bds_released(trace: &[Change], actors: &[(u64, Vec<Actor>)]) -> Vec<DVec3> {
 pub(super) fn server() -> (GameServer, Entity) {
     let mut server = GameServer::with_config(ServerConfig {
         world: crate::world::WorldConfig::void_spawn_platform(1),
-        block_breaking: BlockBreaking::Bds,
+        protection: Protection::of_tier(Tier::Vanilla),
         ..ServerConfig::default()
     });
     let world = server.ecs.world_mut();

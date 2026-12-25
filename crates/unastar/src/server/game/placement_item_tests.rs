@@ -41,6 +41,7 @@ use unastar_data::{blocks, item_components, items};
 
 use super::block_update::tests::{describe, rows, state};
 use super::capture_replay::Replay;
+use super::operator_blocks::OperatorBlock;
 use crate::entity::PLAYER_EYE_HEIGHT;
 use crate::entity::components::{
     DroppedItem, FallingBlock, GameMode, HeldSlot, MainInventory, Position, Rotation,
@@ -49,6 +50,9 @@ use crate::entity::systems::BlockSource;
 use crate::registry::BlockRegistry;
 use crate::registry::block::{BlockEntry, StateValue};
 use crate::world::rules::{Difficulty, GameRules};
+
+mod clicked;
+mod surroundings;
 
 /// Items named like a crop that place nothing: the harvested wheat and
 /// beetroot. The crops are planted from their seeds (captured), and BDS
@@ -1305,6 +1309,24 @@ impl Arena {
 
     /// Click with `item` and say what differs from the evidence.
     fn click(&mut self, item: &str, click: &Click) -> Option<String> {
+        // Only an operator in creative may place these, and creative uses up
+        // nothing.
+        let creative = BlockRegistry::vanilla()
+            .get_by_name(item)
+            .is_some_and(|block| OperatorBlock::of(block.block_id()).is_some());
+        let left = self.act(item, click, creative);
+        let mut problems = self.compare(item, click);
+        let want = click.count - u8::from(click.used && !creative);
+        if left != want {
+            problems.push(format!("{left} left in the hand, want {want}"));
+        }
+        (!problems.is_empty())
+            .then(|| format!("{} {}: {}", bare(item), click.name, problems.join("; ")))
+    }
+
+    /// Set the click's blocks up, send it and let [`TICKS`] pass; how many of
+    /// the stack are left in the hand.
+    fn act(&mut self, item: &str, click: &Click, creative: bool) -> u8 {
         self.clear();
         let player = self.0.player;
         let spot = click.spot;
@@ -1319,7 +1341,11 @@ impl Arena {
         *world.get_mut::<Position>(player).unwrap() = Position(eye);
         *world.get_mut::<Rotation>(player).unwrap() = Rotation::new(spot.yaw, spot.pitch);
         *world.get_mut::<HeldSlot>(player).unwrap() = HeldSlot(0);
-        *world.get_mut::<GameMode>(player).unwrap() = GameMode::Survival;
+        *world.get_mut::<GameMode>(player).unwrap() = if creative {
+            GameMode::Creative
+        } else {
+            GameMode::Survival
+        };
         self.0.put(0, stack);
 
         let vec3 = |v: DVec3| Vec3 {
@@ -1352,21 +1378,13 @@ impl Arena {
         }
         self.0.drain();
 
-        let mut problems = self.compare(item, click);
-        let left = self
-            .0
+        self.0
             .world()
             .get::<MainInventory>(player)
             .unwrap()
             .0
             .item(0)
-            .map_or(0, |stack| stack.count);
-        let want = click.count - u8::from(click.used);
-        if left != want {
-            problems.push(format!("{left} left in the hand, want {want}"));
-        }
-        (!problems.is_empty())
-            .then(|| format!("{} {}: {}", bare(item), click.name, problems.join("; ")))
+            .map_or(0, |stack| stack.count)
     }
 
     fn compare(&mut self, item: &str, click: &Click) -> Vec<String> {

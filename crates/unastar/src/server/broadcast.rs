@@ -187,9 +187,6 @@ pub fn cleanup_despawned_entities(
 
 use crate::world::ecs::ChunkViewers;
 
-const BLOCK_UPDATE_NEIGHBOURS: u32 = 1;
-const BLOCK_UPDATE_NETWORK: u32 = 1 << 1;
-
 /// Schedule anchor for the entity logic that has to run before plugin
 /// actions; it has no work of its own. Survival breaking advances once per
 /// player input in `blocks::apply_block_actions`, and nothing about a break
@@ -201,77 +198,61 @@ pub fn tick_block_breaking() {}
 // Batched Block Update Broadcasting
 // =============================================================================
 
+use crate::server::game::liquids::live::{Change, batch_packets};
 use crate::world::ecs::BlockBroadcastEvent;
-use jolyne::valentine::UpdateBlockPacket;
 
-/// System: Batch block updates and broadcast to chunk viewers.
+/// System: tell the chunk viewers the tick's block changes.
 ///
-/// Reads all `BlockBroadcastEvent` events from the current tick, groups them
-/// by chunk entity, and sends batched `UpdateBlockPacket`s to viewers.
-/// This reduces network overhead when multiple blocks change in the same tick.
+/// BDS 1.26.51 sends the changes of a sub-chunk in a tick together: one as an
+/// `UpdateBlock`, several as an `UpdateSubChunkBlocks`, in the order they
+/// happened, a block that changed twice once with what it became (the liquid
+/// sweeps and the command capture's `/fill`). Most changes were sent when they
+/// were made as well (`blocks::send_block`).
 ///
-/// Note: This system focuses on `UpdateBlockPacket` only. Particles and sounds
-/// are still sent directly by `break_block`/`place_block` for now.
+/// What goes out is what the chunk holds now: a later write of the same tick
+/// may have been sent on its own, and an older block after it would stay on
+/// the clients.
 pub fn broadcast_block_updates(
     mut events: MessageReader<BlockBroadcastEvent>,
-    chunks: Query<&ChunkViewers>,
+    chunks: Query<(&ChunkViewers, &crate::world::ecs::ChunkData)>,
     sessions: Query<&PlayerSession>,
     config: Res<crate::server::game::types::ServerConfigResource>,
 ) {
-    // Group events by chunk for efficient packet bundling
-    let mut updates_by_chunk: HashMap<Entity, Vec<BlockBroadcastEvent>> = HashMap::new();
-
+    let mut events_by_chunk: HashMap<Entity, Vec<&BlockBroadcastEvent>> = HashMap::new();
     for event in events.read() {
-        updates_by_chunk
+        events_by_chunk
             .entry(event.chunk_entity)
             .or_default()
-            .push(event.clone());
+            .push(event);
     }
-
-    // No events this tick
-    if updates_by_chunk.is_empty() {
-        return;
-    }
-
-    let mut total_packets_sent = 0usize;
-
-    // Send batched updates to viewers
-    for (chunk_entity, updates) in updates_by_chunk {
-        let Ok(viewers) = chunks.get(chunk_entity) else {
+    let ids = config.0.block_network_ids;
+    for (chunk, events) in events_by_chunk {
+        let Ok((viewers, chunk)) = chunks.get(chunk) else {
             continue;
         };
-
-        // Build packets for all updates in this chunk
-        let packets: Vec<UpdateBlockPacket> = updates
-            .iter()
-            .map(|update| UpdateBlockPacket {
-                block_position: jolyne::valentine::types::BlockPos {
-                    x: update.block_pos.x,
-                    y: update.block_pos.y,
-                    z: update.block_pos.z,
-                },
-                block_runtime_id: config.0.block_network_ids.to_wire(update.new_block),
-                flags: BLOCK_UPDATE_NEIGHBOURS | BLOCK_UPDATE_NETWORK,
-                layer: 0,
+        if viewers.iter().next().is_none() {
+            continue;
+        }
+        let changes: Vec<Change> = events
+            .into_iter()
+            .map(|event| {
+                let pos = event.block_pos;
+                let (x, y, z) = crate::world::ecs::world_to_local_coords(pos.x, pos.y, pos.z);
+                Change {
+                    pos,
+                    layer: u32::from(event.layer),
+                    state: chunk.inner.get_block_layer(x, y, z, event.layer),
+                    flags: event.flags,
+                }
             })
             .collect();
-
-        // Send all packets to each viewer
-        for viewer in viewers.iter() {
-            if let Ok(session) = sessions.get(viewer) {
-                for packet in &packets {
-                    let _ = session.send(McpePacket::from(packet.clone()));
-                    total_packets_sent += 1;
+        for (_, packet) in batch_packets(&changes, |state| ids.to_wire(state)) {
+            for viewer in viewers.iter() {
+                if let Ok(session) = sessions.get(viewer) {
+                    let _ = session.send(packet.clone());
                 }
             }
         }
-    }
-
-    if total_packets_sent > 0 {
-        tracing::trace!(
-            packets = total_packets_sent,
-            "Broadcast block updates (batched)"
-        );
     }
 }
 

@@ -57,6 +57,10 @@ impl Generator for FlatGenerator {
             z: 0,
         }
     }
+
+    fn finder(&self) -> Option<&dyn super::Finder> {
+        Some(self)
+    }
 }
 
 /// A stone platform (sub-chunk y=0..16) within `platform_radius_chunks` of the origin
@@ -65,6 +69,11 @@ impl Generator for FlatGenerator {
 pub struct VoidGenerator {
     /// Platform radius in chunks (Chebyshev distance from chunk 0,0).
     pub platform_radius_chunks: u32,
+}
+
+impl VoidGenerator {
+    /// The first air above the platform.
+    pub const SURFACE_Y: i32 = 16;
 }
 
 impl Generator for VoidGenerator {
@@ -101,6 +110,14 @@ impl Generator for VoidGenerator {
         _chunk_at: &dyn Fn(ChunkPos) -> Chunk,
         _bounds: WorldBounds,
     ) -> SpawnPoint {
-        SpawnPoint { x: 0, y: 16, z: 0 }
+        SpawnPoint {
+            x: 0,
+            y: Self::SURFACE_Y,
+            z: 0,
+        }
+    }
+
+    fn finder(&self) -> Option<&dyn super::Finder> {
+        Some(self)
     }
 }

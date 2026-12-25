@@ -13,6 +13,8 @@ use std::sync::LazyLock;
 use serde::Deserialize;
 use serde::de::IntoDeserializer;
 
+use crate::item_components::RepairItem;
+
 /// A block whose window works on items in the player's UI container.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -77,16 +79,26 @@ pub struct AnvilRules {
     pub wear: Wear,
 }
 
+/// What repairs items the packs carry no `minecraft:repairable` for and whose
+/// tier says nothing.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MaterialRule {
+    pub items: Vec<String>,
+    /// Written as the component's rows are.
+    pub with: RepairItem,
+}
+
 /// How two items, or an item and a material, repair.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RepairRules {
     /// Durability added when two items combine, in percent of the maximum.
     pub combine_bonus_percent: i32,
     /// Item tags whose items share the repair material of their tier's spear.
     pub tiers: Vec<String>,
-    /// Items of those tiers whose material is not known to be the tier's.
-    pub no_known_material: Vec<String>,
+    /// Goes before the tier's material.
+    pub materials: Vec<MaterialRule>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -224,7 +236,7 @@ mod tests {
         let rules = enchanting();
         assert!(crate::items::get(&rules.material).is_some());
         assert!(crate::blocks::get(&rules.bookshelf).is_some());
-        for item in &repair().no_known_material {
+        for item in repair().materials.iter().flat_map(|rule| &rule.items) {
             assert!(crate::items::get(item).is_some(), "{item}");
         }
         assert!(anvil().wear.worn < anvil().wear.uses);

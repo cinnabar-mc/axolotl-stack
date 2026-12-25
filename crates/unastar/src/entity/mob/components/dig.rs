@@ -72,9 +72,8 @@ pub struct SearchAndDigGoal {
     pub digging: TickRange,
     pub table: Arc<str>,
     pub item_after_ticks: u64,
-    /// How far in front of the feet the item appears, and the dug block is.
+    /// How far in front of the feet the item appears.
     pub item_offset: f64,
-    pub dig_offset: f64,
     pub events: DigEvents,
 }
 
@@ -132,7 +131,6 @@ fn compile(b: body::BehaviorRandomSearchAndDig) -> Result<SearchAndDigGoal, DigE
         table: loot_table(&b.item_table)?,
         item_after_ticks: (b.spawn_item_after_seconds.max(0.0) * TICKS_PER_SECOND) as u64,
         item_offset: f64::from(b.spawn_item_pos_offset),
-        dig_offset: f64::from(b.target_dig_position_offset),
         events: DigEvents {
             searching_start: event(b.on_searching_start)?,
             fail_searching: event(b.on_fail_during_searching)?,

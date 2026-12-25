@@ -16,7 +16,7 @@ use jolyne::valentine::types::EnumsActorEvent;
 use rand::Rng;
 
 use super::fire_self_event;
-use super::interact::{broadcast_actor_event, feed_event, use_held_item};
+use super::interact::{broadcast_actor_event, feed_event, left_over, use_held_item};
 use crate::entity::EntityRandom;
 use crate::entity::components::Health;
 use crate::entity::mob::components::tame::Persuasion;
@@ -25,6 +25,7 @@ use crate::entity::mob::components::{
 };
 use crate::entity::mob::events::MobFacts;
 use crate::entity::mob::life::pets;
+use crate::entity::mob::mounts::temper;
 use crate::item::ItemStack;
 
 /// Use one `held` item on a mob that `persuasion` may win over: `None` when
@@ -42,7 +43,12 @@ fn persuade(
         .iter()
         .any(|item| item.matches(held.item_id(), held.damage))
         .then_some(())?;
-    use_held_item(world, player, None);
+    let result = persuasion
+        .results
+        .iter()
+        .find(|(item, _)| item.matches(held.item_id(), held.damage))
+        .and_then(|(_, result)| left_over(world, result));
+    use_held_item(world, player, result);
     let worked = world.resource_mut::<EntityRandom>().0.r#gen::<f32>() < persuasion.probability;
     let event = if worked {
         EnumsActorEvent::TamingSucceeded
@@ -82,18 +88,27 @@ pub(super) fn use_pet_item(
         }
         return true;
     }
-    heal(world, player, mob, held)
+    // What a wild mount eats heals it too.
+    let eaten = temper::eat(world, mob, held);
+    if heal(world, player, mob, held) {
+        return true;
+    }
+    if eaten {
+        feed_event(world, mob, held);
+        use_held_item(world, player, None);
+    }
+    eaten
 }
 
 fn heal(world: &mut World, player: Entity, mob: Entity, held: &ItemStack) -> bool {
     let Some(config) = world.get::<HealableConfig>(mob) else {
         return false;
     };
-    let Some(amount) = config
+    let Some(food) = config
         .items
         .iter()
         .find(|entry| entry.item.matches(held.item_id(), held.damage))
-        .map(|entry| entry.amount)
+        .cloned()
     else {
         return false;
     };
@@ -111,10 +126,11 @@ fn heal(world: &mut World, player: Entity, mob: Entity, held: &ItemStack) -> boo
         return false;
     }
     if let Some(mut health) = world.get_mut::<Health>(mob) {
-        health.heal(amount);
+        health.heal(food.amount);
     }
     feed_event(world, mob, held);
-    use_held_item(world, player, None);
+    let result = food.result.and_then(|result| left_over(world, &result));
+    use_held_item(world, player, result);
     true
 }
 

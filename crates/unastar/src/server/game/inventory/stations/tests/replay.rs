@@ -109,6 +109,10 @@ const BDS_RECIPES: &[(u32, BdsRecipe)] = &[
         4765,
         BdsRecipe::Multi("98c84b38-1085-46bd-b1ce-dd38c159e6cc"),
     ),
+    (
+        4766,
+        BdsRecipe::Multi("00000000-0000-0000-0000-000000000001"),
+    ),
 ];
 
 /// Our network ID of the advertised recipe `identifier` with station `tag`.
@@ -242,6 +246,11 @@ fn replay_at(capture: &str, table: Option<&Table>) -> Seen {
         match decode(entry["hex"].as_str().unwrap()) {
             McpePacketData::ContainerOpenPacket(open) => {
                 let container_type = open.container_type as i8;
+                // The player's own inventory with its 2 x 2 grid.
+                if container_type == -1 {
+                    screen = ScreenKind::Inventory;
+                    continue;
+                }
                 let kind = StationKind::ALL
                     .into_iter()
                     .find(|kind| kind.window().container_type == container_type)
@@ -358,6 +367,7 @@ fn replay_at(capture: &str, table: Option<&Table>) -> Seen {
                     now: Instant::now(),
                     creative_item: &|_| None,
                     crafting: &CRAFTING.1,
+                    mount: &crate::entity::mob::mounts::screen::NO_MOUNT,
                     station,
                 };
                 pending = Some(process(&request, &mut stores, &mut cache, &context));
@@ -570,6 +580,14 @@ fn bookshelves_count_like_the_captured_layouts() {
         let count = count_bookshelves(shelf, |at| !shelf(at) && !within(&layout.stone, at));
         assert_eq!(count, layout.count);
     }
+}
+
+/// Two wooden pickaxes put into the grid and made one: responses, stack IDs and
+/// the wear left.
+#[test]
+fn a_grid_repair_is_answered_like_bds() {
+    let seen = replay(GRID_REPAIR);
+    assert_eq!(seen.statuses, [Status::Success; 3]);
 }
 
 /// The durability bonus of combining two items is the one BDS gave in the

@@ -21,18 +21,22 @@ use crate::entity::EntityRandom;
 use crate::entity::components::{HeldSlot, Tags};
 use crate::entity::mob::gear::{GearSlot, MobEquipment};
 use crate::entity::mob::leash::knot;
+use crate::entity::mob::npc::Npc;
 use crate::entity::mob::persistence::unload_mob;
 use crate::entity::mob::state::Dead;
 use crate::entity::mob::{SpawnCause, spawn_mob};
 use crate::network::inbound::session_inbound;
 use crate::network::{InboundQueues, NetworkEvent};
 use crate::registry::BlockRegistry;
+use crate::server::game::maps::Maps;
+use crate::server::game::maps::data::MapData;
 use crate::server::game::types::PlayerProviderResource;
 use crate::server::game::{blocks, command_container_slots};
 use crate::server::runtime::network_tick;
 use crate::server::runtime::network_tick_tests::on_big_stack;
 use crate::server::{GameServer, ServerConfig};
 use crate::storage::level::LevelFiles;
+use crate::storage::maps::MapStore;
 use crate::storage::{
     BlazeDBProvider, LevelDBPlayerProvider, LevelDBWorldProvider, PlayerData, PlayerProvider,
     StorageError, StorageResult, StoredActor,
@@ -548,6 +552,35 @@ fn a_crash_after_an_autosave_loses_nothing_on_blazedb() {
     });
 }
 
+/// An NPC with what an operator made of it: the first edit, and one that
+/// changes nothing else in the chunk.
+#[test]
+fn a_crash_after_an_autosave_keeps_an_npc_and_its_actions() {
+    const ACTIONS: &str = r#"[{"button_name":"Go","data":[{"cmd_line":"say hi","cmd_ver":1}],"mode":0,"text":"say hi","type":1}]"#;
+    on_big_stack(|| async {
+        let directory = tempfile::tempdir().unwrap();
+        let mut live = Live::on_disk(directory.path()).await;
+        live.load_chunk(0, 0);
+        let world = live.world();
+        let at = middle((0, 0));
+        let npc = spawn_mob(world, "minecraft:npc", at, 0.0, SpawnCause::Spawned).unwrap();
+        world.get_mut::<Npc>(npc).unwrap().name = "Guide".to_owned();
+        live.pass().await;
+        let mut state = live.world().get_mut::<Npc>(npc).unwrap();
+        state.set_actions(ACTIONS.parse().unwrap());
+        let edited = state.clone();
+        live.pass().await;
+        drop(live);
+
+        let mut live = Live::on_disk(directory.path()).await;
+        live.load_chunk(0, 0);
+        live.tick_until("the NPC is back", |live| !live.mobs().is_empty())
+            .await;
+        let npc = live.mobs()[0];
+        assert_eq!(live.world().get::<Npc>(npc), Some(&edited));
+    });
+}
+
 /// The chunks of a ticking area never unload, and no player looks at them: the
 /// autosave alone keeps what happens there.
 #[test]
@@ -909,6 +942,80 @@ fn a_leaving_players_last_state_is_what_storage_keeps() {
         std::thread::sleep(SLOW_SAVE * 3);
         let records = players.records.lock();
         assert_eq!(records[&player_uuid()].held_slot, 5);
+    });
+}
+
+/// Ids of the maps written; a write takes a while.
+#[derive(Default)]
+struct TestMaps(Mutex<HashSet<i64>>);
+
+#[async_trait::async_trait]
+impl MapStore for TestMaps {
+    async fn load_map(&self, _: i64) -> StorageResult<Option<Vec<u8>>> {
+        Ok(None)
+    }
+
+    async fn save_maps(&self, maps: Vec<(i64, Vec<u8>)>) -> StorageResult<()> {
+        tokio::time::sleep(SLOW_SAVE).await;
+        self.0.lock().extend(maps.into_iter().map(|(id, _)| id));
+        Ok(())
+    }
+}
+
+/// A crash must leave no item whose map has no record: it would stay blank.
+#[test]
+fn a_new_map_is_stored_before_the_chunks_and_players_that_may_hold_it() {
+    on_big_stack(|| async {
+        let store = Arc::new(TestWorld::default());
+        let players = Arc::new(TestPlayers::default());
+        let maps = Arc::new(TestMaps::default());
+        let mut live = Live::new(store.clone());
+        // No pass but the one below.
+        live.autosave().wait = None;
+        live.world()
+            .insert_resource(PlayerProviderResource(players.clone()));
+        live.world().resource_mut::<Maps>().keep_in(maps.clone());
+        let start = |live: &mut Live, id| {
+            let map = MapData::around(0, 0, 0, 0);
+            live.world().resource_mut::<Maps>().insert(id, map, 0);
+        };
+        let chunk = live.load_chunk(2, 0);
+        live.join().await;
+
+        start(&mut live, 1);
+        live.touch(chunk);
+        live.unload(chunk);
+        live.tick_until("the chunk is written", |_| {
+            store.stored.lock().chunks.contains_key(&(2, 0))
+        })
+        .await;
+        assert!(maps.0.lock().contains(&1), "an unloading chunk");
+
+        start(&mut live, 2);
+        live.begin_pass().await;
+        live.tick_until("the player is written", |_| {
+            players.records.lock().contains_key(&player_uuid())
+        })
+        .await;
+        assert!(maps.0.lock().contains(&2), "a pass");
+        live.finish_pass().await;
+
+        players.records.lock().clear();
+        live.autosave().wait = None;
+        start(&mut live, 3);
+        live.events
+            .try_send(NetworkEvent::Disconnected {
+                session_id: SESSION,
+                place: None,
+            })
+            .unwrap();
+        live.tick().await;
+        if players.records.lock().is_empty() {
+            // Left to the next pass.
+            live.pass().await;
+        }
+        assert!(players.records.lock().contains_key(&player_uuid()));
+        assert!(maps.0.lock().contains(&3), "a leaving player");
     });
 }
 

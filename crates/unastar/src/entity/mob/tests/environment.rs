@@ -33,7 +33,8 @@ const GROUND: DVec3 = DVec3::new(0.5, SURFACE, 0.5);
 
 /// Every spawnable mob with `minecraft:breathable`, and whether its vanilla
 /// definition lets it breathe water.
-const BREATHERS: [(&str, bool); 44] = [
+const BREATHERS: [(&str, bool); 70] = [
+    ("minecraft:sulfur_cube", false),
     ("minecraft:fox", false),
     ("minecraft:panda", false),
     ("minecraft:sniffer", false),
@@ -73,16 +74,43 @@ const BREATHERS: [(&str, bool); 44] = [
     ("minecraft:pufferfish", true),
     ("minecraft:squid", true),
     ("minecraft:glow_squid", true),
+    ("minecraft:evocation_illager", false),
+    ("minecraft:pillager", false),
+    ("minecraft:vindicator", false),
+    ("minecraft:witch", false),
+    ("minecraft:armadillo", false),
+    ("minecraft:cat", false),
+    ("minecraft:goat", false),
+    ("minecraft:ocelot", false),
+    ("minecraft:rabbit", false),
+    ("minecraft:wolf", false),
+    ("minecraft:ghast", false),
+    ("minecraft:snow_golem", false),
     ("minecraft:wither", true),
     ("minecraft:breeze", false),
     ("minecraft:axolotl", true),
     ("minecraft:turtle", true),
     ("minecraft:frog", true),
+    ("minecraft:guardian", true),
+    ("minecraft:elder_guardian", true),
+    ("minecraft:nautilus", true),
+    ("minecraft:zombie_nautilus", true),
+    ("minecraft:camel", false),
+    ("minecraft:camel_husk", true),
+    ("minecraft:llama", false),
+    ("minecraft:trader_llama", false),
+    ("minecraft:horse", false),
+    ("minecraft:donkey", false),
+    ("minecraft:mule", false),
+    ("minecraft:zombie_horse", true),
+    ("minecraft:skeleton_horse", true),
 ];
 
 /// Every spawnable mob with `minecraft:can_climb` that collides with blocks
 /// (the vex flies through them).
-const CLIMBERS: [&str; 33] = [
+const CLIMBERS: [&str; 50] = [
+    "minecraft:copper_golem",
+    "minecraft:sulfur_cube",
     "minecraft:fox",
     "minecraft:panda",
     "minecraft:sniffer",
@@ -112,10 +140,25 @@ const CLIMBERS: [&str; 33] = [
     "minecraft:pig",
     "minecraft:polar_bear",
     "minecraft:sheep",
+    "minecraft:squid",
+    "minecraft:glow_squid",
+    "minecraft:evocation_illager",
+    "minecraft:witch",
+    "minecraft:armadillo",
+    "minecraft:cat",
+    "minecraft:goat",
+    "minecraft:ocelot",
+    "minecraft:rabbit",
+    "minecraft:wolf",
+    "minecraft:blaze",
+    "minecraft:snow_golem",
+    "minecraft:iron_golem",
     "minecraft:wither",
     "minecraft:breeze",
     "minecraft:creaking",
     "minecraft:dolphin",
+    "minecraft:camel",
+    "minecraft:camel_husk",
 ];
 
 /// An adult of `identifier` that neither thinks nor teleports.
@@ -161,9 +204,9 @@ fn pool(seed: u64) -> Arena {
     })
 }
 
-/// The column of `name` at the mob's place, y 64 to 66.
+/// The column of `name` at the mob's place, up over the ghast's eyes.
 fn bury(a: &mut Arena, name: &str) {
-    for y in 64..=66 {
+    for y in 64..=67 {
         a.set_block(IVec3::new(0, y, 0), name);
     }
 }
@@ -230,8 +273,8 @@ fn every_mob_breathes_or_drowns_under_water_by_its_definition() {
             Some(ActorDamageCause::Drowning),
             "{identifier}"
         );
-        // Water itself hurts the enderman, under the same hurt timer.
-        if identifier != "minecraft:enderman" {
+        // Water itself hurts these two, under the same hurt timer.
+        if !["minecraft:enderman", "minecraft:snow_golem"].contains(&identifier) {
             let taken = before - health(world, mob);
             assert_eq!(taken, 2.0f32.min(before), "{identifier}");
         }
@@ -644,6 +687,7 @@ fn only_light_and_booted_mobs_stand_on_powder_snow() {
     for (identifier, boots, stands) in [
         ("minecraft:endermite", None, true),
         ("minecraft:silverfish", None, true),
+        ("minecraft:rabbit", None, true),
         ("minecraft:fox", None, true),
         ("minecraft:cow", None, false),
         ("minecraft:zombie", Some("minecraft:iron_boots"), false),
@@ -785,6 +829,9 @@ fn frozen_mobs_are_hurt_unless_immune_or_in_leather() {
     for (identifier, chest, damage) in [
         ("minecraft:pig", None, Some(1.0)),
         ("minecraft:magma_cube", None, Some(5.0)),
+        ("minecraft:strider", None, Some(5.0)),
+        ("minecraft:blaze", None, Some(5.0)),
+        ("minecraft:snow_golem", None, None),
         ("minecraft:skeleton", None, None),
         ("minecraft:stray", None, None),
         ("minecraft:polar_bear", None, None),

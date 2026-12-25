@@ -56,6 +56,15 @@
 //! * `bds-sweep:enchant-put ITEM LAPIS COUNT`: with an enchanting table open
 //!   (`use-on` it), put one item of hotbar index ITEM in it and COUNT of
 //!   hotbar index LAPIS beside it (0: none);
+//! * `bds-sweep:request ACTION ; ACTION ; | ACTION ;`: item stack requests
+//!   spelled out ([`requests`]), against whatever window is open;
+//! * `bds-sweep:open-inventory`: open the own inventory window;
+//! * `bds-sweep:ride ...`: what the inputs report of the vehicle the client
+//!   sits in ([`vehicle`]); `bds-sweep:dismount`: get off;
+//! * `bds-sweep:command /LINE ;`: a slash command of the player's own
+//!   (`CommandRequest`);
+//! * `bds-sweep:permissions ACTOR LEVEL FLAGS`: `RequestPermissions` for the
+//!   player with this actor id;
 //! * `bds-sweep:enchant-take ITEM LAPIS`: take what is left in the table back
 //!   to hotbar indices ITEM and LAPIS (both empty), as a client does before it
 //!   closes the window: BDS leaves it in the table otherwise;
@@ -79,8 +88,10 @@
 //! the selected hotbar slot as last sent by the server):
 //!
 //! * `attack-named NAME`: `attack` the actor whose `AddActor` carried the
-//!   name tag `NAME` (`/summon ... <nameTag>`); `interact-named NAME`
-//!   `interact`s with it the same way;
+//!   name tag `NAME` (`/summon ... <nameTag>`), or has this unique id
+//!   (`Entity.id` in a script), or was the last added of this type
+//!   (`minecraft:boat`); `interact-named NAME` `interact`s with it the same
+//!   way;
 //! * `jab`: `InventoryTransaction` item use with the action `UseAsAttack`
 //!   (an attack made by the item itself, no target); `jab-input` packs the
 //!   same transaction into the next `PlayerAuthInput`
@@ -89,8 +100,11 @@
 //!   flagged `MissedSwing`; `animate` and `missed-swing` send only one of
 //!   the two;
 //! * `use-on X Y Z FACE`: `use X Y Z ...` clicking the centre of the face,
-//!   with the block's network id as last sent by the server;
+//!   with the block's network id as last sent by the server; `use-at X Y Z
+//!   FACE CX CY CZ` clicks that point of the block (thousandths);
 //! * `release-item` / `consume`: item release `Release` / `Use`;
+//! * `pick X Y Z DATA`: `BlockPickRequest` for the block there, with its
+//!   block actor's data when DATA is 1;
 //! * `select SLOT`: `MobEquipment` selecting hotbar index 0..8;
 //! * `flags A,B` / `held-flags A,B`: input flags by any name (`Jumpdown`,
 //!   `Startgliding`, ...) on the next input only (`press`), or on every
@@ -101,7 +115,21 @@
 //! * `subchunks CX CY CZ COPIES ENTRIES`: `COPIES` identical
 //!   `SubChunkRequest`s centred on sub-chunk (CX, CY, CZ), each naming
 //!   `ENTRIES` offsets: columns -8..7 in x, then in z, then the next sub-chunk
-//!   up (a flooding client).
+//!   up (a flooding client). They name the player's dimension;
+//!   `subchunks-in DIMENSION CX ...` names another.
+//!
+//! Dimension orders ([`dimension`]):
+//!
+//! * `dimension-ack now|loaded|never|INPUTS`: when the client answers the next
+//!   `ChangeDimension`s with `ChangeDimensionAck` (`now` by default);
+//! * `loading-screen on|off`: whether it reports its loading screen around the
+//!   answer (`ServerboundLoadingScreen`, on by default);
+//! * `dimension-done`: answer now, whether a change is pending or not;
+//! * `screen-start` / `screen-done`: only the start or the end of a loading
+//!   screen, with the pending change's id;
+//! * `dimension-stay on|off`: keep the old position through the next changes and
+//!   teleports;
+//! * `credits-done`: say the end credits are over (`ShowCredits`).
 //!
 //! `--script FILE` drives the client without the plugin, against any
 //! server: one `TICK ORDER` line per step, run when the client's input tick
@@ -121,9 +149,11 @@
 //!
 //! Exits successfully when the server closes the session.
 
+use bds_sweep::scenario::FlagSource;
 use bds_sweep::{physics, scenario, world};
 use unastar_rules::math;
 
+mod dimension;
 mod lockstep;
 
 use anyhow::{Context, Result, bail, ensure};
@@ -134,11 +164,11 @@ use jolyne::{
     BedrockStream, Client, ClientConfig, GameData, JolyneError, Play,
     stream::{Handshake, transport::Transport},
     valentine::{
-        ActorRuntimeId, AnimatePacket, BlockActorDataPacket, BlockPos,
-        CerealizerNetworkItemStackDescriptorSerializedData, CommandOriginDatajson,
-        CommandRequestPacket, ContainerClosePacket, DataItemEntryPayload,
+        ActorRuntimeId, ActorUniqueId, AnimatePacket, BlockActorDataPacket, BlockPickRequestPacket,
+        BlockPos, CerealizerNetworkItemStackDescriptorSerializedData, CommandOriginDatajson,
+        CommandRequestPacket, ContainerClosePacket, DataItemEntryPayload, DimensionType,
         EnumsAnimatePacketPayloadAction, EnumsClientPlayMode, EnumsContainerEnumName,
-        EnumsHandSlot, EnumsInputMode, EnumsInteractPacketPayloadAction,
+        EnumsHandSlot, EnumsInputMode, EnumsInteractPacketPayloadAction, EnumsInventorySourceType,
         EnumsItemReleaseInventoryTransactionActionType, EnumsItemStackRequestActionType,
         EnumsItemUseInventoryTransactionActionType,
         EnumsItemUseInventoryTransactionClientCooldownState,
@@ -147,17 +177,18 @@ use jolyne::{
         EnumsItemUseOnActorInventoryTransactionActionType, EnumsMobEffectPacketPayloadEvent,
         EnumsNewInteractionModel, EnumsPlayerActionType,
         EnumsPlayerAuthInputPacketPayloadInputData, EnumsPlayerRespawnState, FullContainerName,
-        InteractPacket, InventoryTransactionPacket, InventoryTransactionPacketTransaction,
-        ItemReleaseInventoryTransaction, ItemStackRequestCerealConsumeActionData,
-        ItemStackRequestCerealCraftRecipeActionData, ItemStackRequestCerealDropActionData,
-        ItemStackRequestCerealPlaceActionData, ItemStackRequestCerealSlotInfoData,
-        ItemStackRequestPacket, ItemStackRequestPacketDataRequestData,
-        ItemStackRequestPacketDataRequestDataActionsItem, ItemUseInventoryTransaction,
-        ItemUseOnActorInventoryTransaction, McpePacket, McpePacketData, McpePacketName,
-        MobEquipmentPacket, PackedItemUseLegacyInventoryTransaction, PlayerActionPacket,
-        PlayerAuthInputPacket, PlayerBlockActionData, PlayerInputTick, RespawnPacket,
-        TypedClientNetIdstructItemStackRequestIdTagint32T0, TypedServerNetIdstructRecipeNetIdTag,
-        Vec2, Vec3, actor_flags,
+        InteractPacket, InventorySlotPacket, InventoryTransactionPacket,
+        InventoryTransactionPacketTransaction, ItemReleaseInventoryTransaction,
+        ItemStackRequestCerealConsumeActionData, ItemStackRequestCerealCraftRecipeActionData,
+        ItemStackRequestCerealDropActionData, ItemStackRequestCerealPlaceActionData,
+        ItemStackRequestCerealSlotInfoData, ItemStackRequestPacket,
+        ItemStackRequestPacketDataRequestData, ItemStackRequestPacketDataRequestDataActionsItem,
+        ItemUseInventoryTransaction, ItemUseOnActorInventoryTransaction, McpePacket,
+        McpePacketData, McpePacketName, MobEquipmentPacket,
+        PackedItemUseLegacyInventoryTransaction, PlayerActionPacket, PlayerAuthInputPacket,
+        PlayerBlockActionData, PlayerInputTick, RequestPermissionsPacket, RespawnPacket,
+        ShowCreditsPacket, TypedClientNetIdstructItemStackRequestIdTagint32T0,
+        TypedServerNetIdstructRecipeNetIdTag, Vec2, Vec3, actor_flags,
     },
 };
 use physics::{Body, Changes, Controls};
@@ -169,6 +200,8 @@ use std::time::Duration;
 use tracing::{info, warn};
 
 mod nbt;
+mod requests;
+mod vehicle;
 
 #[derive(Parser, Debug)]
 #[command(about = "Idle scripted player for BDS sweeps")]
@@ -183,6 +216,11 @@ struct Args {
     /// Record both packet directions (login included) to DIR/packets.jsonl.
     #[arg(long)]
     capture_dir: Option<PathBuf>,
+    /// Connect from this local address. BDS holds back a second login from
+    /// one address; on Windows and Linux all of 127.0.0.0/8 is the machine
+    /// itself.
+    #[arg(long, requires = "capture_dir")]
+    from: Option<std::net::IpAddr>,
     /// Log in with this identity UUID (a random one otherwise), so a
     /// rejoining player keeps its saved data.
     #[arg(long)]
@@ -218,19 +256,6 @@ struct Args {
     /// are sent (see the `lockstep` module).
     #[arg(long, default_value = "0")]
     lockstep_delay_ms: u64,
-}
-
-/// How a scenario input's derived flags (`StartSprinting`, `StartJumping`,
-/// the collisions...) are chosen.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
-enum FlagSource {
-    /// From the client's own simulation, as a vanilla client derives them
-    /// from its prediction.
-    Simulation,
-    /// From the keys alone, with no simulation: starts and stops on the
-    /// key edges, no collision or swim flags (harness validation: BDS's
-    /// copy must not depend on them).
-    Keys,
 }
 
 /// A mining order in progress.
@@ -296,6 +321,23 @@ enum Order {
     AttackNamed(String),
     /// Interact with the actor added with this name tag.
     InteractNamed(String),
+    /// Item stack requests spelled out ([`requests`]).
+    Request(requests::RequestOrder),
+    /// A slash command of the player's own (`CommandRequest`).
+    Command(String),
+    /// Ask for the own inventory window.
+    OpenInventory,
+    /// What the inputs say about the vehicle the client sits in ([`vehicle`]).
+    Ride(vehicle::RideOrder),
+    /// `Interact` `StopRiding`: get off, as the client's button does.
+    Dismount,
+    /// `RequestPermissions` for the player with this actor id: level and
+    /// custom ability flags, as the pause screen sends them.
+    Permissions {
+        target: i64,
+        level: i32,
+        flags: u16,
+    },
     /// Item use `UseAsAttack`: the held item attacks by itself.
     Jab,
     /// [`Order::Jab`] packed into the next `PlayerAuthInput`
@@ -310,10 +352,24 @@ enum Order {
     MissedSwing,
     /// `copies` identical `SubChunkRequest`s ([`subchunk_flood`]).
     SubChunks {
+        /// The dimension named; `None`: the player's.
+        dimension: Option<i32>,
         center: [i32; 3],
         copies: u32,
         entries: u32,
     },
+    /// When a `ChangeDimension` is answered.
+    DimensionAck(dimension::Answer),
+    /// Whether the loading screen is reported around that answer.
+    LoadingScreen(bool),
+    /// Answer a `ChangeDimension` now.
+    DimensionDone,
+    /// Only the start (or end) of a loading screen.
+    Screen(bool),
+    /// Keep the old position through dimension changes and teleports.
+    DimensionStay(bool),
+    /// The end credits are over.
+    CreditsDone,
     /// Item release `Release`.
     ReleaseItem,
     /// Item release `Use` (finish eating or drinking).
@@ -331,6 +387,8 @@ enum Order {
     Action(EnumsPlayerActionType, [i32; 3], i32),
     Drop(DropOrder),
     CloseInventory,
+    /// Pick the block there (with its block actor's data, or without).
+    Pick([i32; 3], bool),
     Walk(Walk),
     /// Input flags for the next `PlayerAuthInput` only.
     Press(Vec<EnumsPlayerAuthInputPacketPayloadInputData>),
@@ -390,6 +448,8 @@ enum Order {
     Offset([i64; 3]),
     /// Grow the offset by this much (thousandths of a block) every input.
     Drift([i64; 3]),
+    /// Claim this speed in every input, whatever the body does; `None` ends it.
+    ClaimSpeed(Option<[i64; 3]>),
     /// Play the movement corpus given with `--scenarios`.
     Scenarios,
 }
@@ -590,7 +650,11 @@ fn face_centre(face: u8) -> [i32; 3] {
 
 /// A `SubChunkRequest` centred on sub-chunk `center` naming `entries`
 /// offsets: columns -8..7 in x, then in z, then the next sub-chunk up.
-fn subchunk_flood(center: [i32; 3], entries: u32) -> jolyne::valentine::SubChunkRequestPacket {
+fn subchunk_flood(
+    dimension: i32,
+    center: [i32; 3],
+    entries: u32,
+) -> jolyne::valentine::SubChunkRequestPacket {
     use jolyne::valentine::types::{SubChunkPacketPayloadSubChunkPosOffset, SubChunkPos};
     let offset = |i: u32| SubChunkPacketPayloadSubChunkPosOffset {
         subchunk_offset_x: (i % 16) as i8 - 8,
@@ -598,7 +662,7 @@ fn subchunk_flood(center: [i32; 3], entries: u32) -> jolyne::valentine::SubChunk
         subchunk_offset_z: ((i / 16) % 16) as i8 - 8,
     };
     jolyne::valentine::SubChunkRequestPacket {
-        dimension_type: Default::default(),
+        dimension_type: DimensionType { value: dimension },
         center_pos: SubChunkPos {
             subchunk_position_x: center[0],
             subchunk_position_y: center[1],
@@ -620,7 +684,9 @@ fn player_reads(name: McpePacketName) -> bool {
             | McpePacketName::TextPacket
             | McpePacketName::InventoryContentPacket
             | McpePacketName::InventorySlotPacket
+            | McpePacketName::InventoryTransactionPacket
             | McpePacketName::ItemStackResponsePacket
+            | McpePacketName::UpdateTradePacket
             | McpePacketName::PlayerEnchantOptionsPacket
             | McpePacketName::ContainerOpenPacket
             | McpePacketName::ContainerClosePacket
@@ -634,6 +700,9 @@ fn player_reads(name: McpePacketName) -> bool {
             | McpePacketName::UpdateSubChunkBlocksPacket
             | McpePacketName::BlockActorDataPacket
             | McpePacketName::AddActorPacket
+            | McpePacketName::SetActorLinkPacket
+            | McpePacketName::MoveActorDeltaPacket
+            | McpePacketName::MoveActorAbsolutePacket
     )
 }
 
@@ -791,6 +860,10 @@ fn parse_order(text: &str) -> Option<Order> {
         "release-item" => return Some(Order::ReleaseItem),
         "resync" => return Some(Order::Resync),
         "stop-sleeping" => return Some(Order::StopSleeping),
+        "dimension-done" => return Some(Order::DimensionDone),
+        "screen-start" => return Some(Order::Screen(true)),
+        "screen-done" => return Some(Order::Screen(false)),
+        "credits-done" => return Some(Order::CreditsDone),
         "claim" => {
             let values = decimals(words, 3)?;
             return Some(Order::Claim([values[0], values[1], values[2]]));
@@ -804,11 +877,16 @@ fn parse_order(text: &str) -> Option<Order> {
             return (slot < 9).then_some(Order::ClaimSlot(Some(slot)));
         }
         "consume" => return Some(Order::Consume),
-        "subchunks" => {
+        word @ ("subchunks" | "subchunks-in") => {
+            let dimension = match word {
+                "subchunks" => None,
+                _ => Some(i32::try_from(numbers(words.by_ref(), 1)?[0]).ok()?),
+            };
             let values = numbers(words, 5)?;
             let copies = u32::try_from(values[3]).ok()?;
             let entries = u32::try_from(values[4]).ok()?;
             return Some(Order::SubChunks {
+                dimension,
                 center: [values[0] as i32, values[1] as i32, values[2] as i32],
                 copies,
                 entries,
@@ -844,13 +922,44 @@ fn parse_order(text: &str) -> Option<Order> {
                 }
             });
         }
-        "use-on" => {
+        "request" => return requests::RequestOrder::parse(words).map(Order::Request),
+        "command" => {
+            // Up to the last ` ;`: the chat line goes on after it.
+            let text = rest[first.len()..].rsplit_once(" ;")?.0.trim();
+            return text
+                .starts_with('/')
+                .then(|| Order::Command(text.replace("\\\"", "\"")));
+        }
+        "open-inventory" => return Some(Order::OpenInventory),
+        "ride" => return vehicle::RideOrder::parse(words).map(Order::Ride),
+        "dismount" => return Some(Order::Dismount),
+        "pick" => {
             let values = numbers(words, 4)?;
+            return Some(Order::Pick(
+                [values[0] as i32, values[1] as i32, values[2] as i32],
+                values[3] != 0,
+            ));
+        }
+        "permissions" => {
+            let values = numbers(words, 3)?;
+            return Some(Order::Permissions {
+                target: values[0],
+                level: i32::try_from(values[1]).ok()?,
+                flags: u16::try_from(values[2]).ok()?,
+            });
+        }
+        keyword @ ("use-on" | "use-at") => {
+            let centre = keyword == "use-on";
+            let values = numbers(words, if centre { 4 } else { 7 })?;
             let face = u8::try_from(values[3]).ok().filter(|face| *face <= 5)?;
             return Some(Order::Use(UseOrder {
                 pos: [values[0] as i32, values[1] as i32, values[2] as i32],
                 face,
-                click: face_centre(face),
+                click: if centre {
+                    face_centre(face)
+                } else {
+                    [values[4] as i32, values[5] as i32, values[6] as i32]
+                },
                 target: None,
             }));
         }
@@ -955,6 +1064,14 @@ fn parse_order(text: &str) -> Option<Order> {
             let values = numbers(words, 3)?;
             Some(Order::Drift([values[0], values[1], values[2]]))
         }
+        "claim-speed" => {
+            let mut words = words.peekable();
+            if words.peek().is_some_and(|word| word.starts_with("off")) {
+                return Some(Order::ClaimSpeed(None));
+            }
+            let values = numbers(words, 3)?;
+            Some(Order::ClaimSpeed(Some([values[0], values[1], values[2]])))
+        }
         "walk" => {
             let values = numbers(words.by_ref(), 6)?;
             // The optional pitch step; whatever follows the order otherwise.
@@ -1018,6 +1135,9 @@ fn parse_order(text: &str) -> Option<Order> {
         word if word.starts_with("quit") && !word[4..].starts_with(char::is_alphanumeric) => {
             Some(Order::Quit)
         }
+        "dimension-ack" => dimension::Answer::parse(words.next()?).map(Order::DimensionAck),
+        "loading-screen" => switch(words.next()).map(Order::LoadingScreen),
+        "dimension-stay" => switch(words.next()).map(Order::DimensionStay),
         "craft" => Some(Order::Craft(CraftOrder::parse(words)?)),
         "enchant" => Some(Order::Enchant(EnchantOrder::parse(words)?)),
         "enchant-take" => {
@@ -1121,6 +1241,8 @@ struct Player {
     /// The next input does not move the body (the first after a teleport).
     rest: bool,
     world: world::World,
+    /// How dimension changes are answered, and one not answered yet.
+    travel: dimension::Travel,
     history: VecDeque<Frame>,
     tick: u64,
     /// Ticks left without input (`Order::Pause`).
@@ -1139,6 +1261,10 @@ struct Player {
     inventory_window: Option<(u8, u8)>,
     pending_drop: Option<DropOrder>,
     next_request_id: i32,
+    /// The network ids of every stack the server named, for `request` orders.
+    stacks: requests::Stacks,
+    /// The seat the client has, and what it reports of the vehicle.
+    riding: vehicle::Riding,
     walk: Option<Walk>,
     /// The block-actor data the server last sent per position.
     actors: HashMap<[i32; 3], Vec<u8>>,
@@ -1172,6 +1298,8 @@ struct Player {
     /// per input.
     offset: [f32; 3],
     drift: [f32; 3],
+    /// The `pos_delta` of every input, instead of the body's.
+    claimed_speed: Option<[f32; 3]>,
     /// The movement corpus being played (`--scenarios`).
     scenarios: Option<ScenarioScript>,
     /// The controls of the last input.
@@ -1249,6 +1377,8 @@ const LOBBY: &str = "/tp @s -14.5 100 10.5 0 0";
 /// second input after the teleport (BDS rests the first) play its inputs.
 struct ScenarioScript {
     scenarios: Vec<scenario::Scenario>,
+    /// The highest block of any scenario's area.
+    top: i32,
     /// The reported position's offset while a scenario plays.
     offset: [f32; 3],
     flags: FlagSource,
@@ -1289,8 +1419,12 @@ enum Stage {
 struct ScenarioTick {
     /// A scenario input: play it, reporting the far position.
     input: Option<scenario::TickInput>,
+    /// Where its derived flags come from.
+    flags: Option<FlagSource>,
     /// Commands to send after the input.
     commands: Vec<String>,
+    /// Input flags to add to the input.
+    press: Vec<EnumsPlayerAuthInputPacketPayloadInputData>,
     /// Turn to this yaw and pitch from the next input on.
     look: Option<(f32, f32)>,
 }
@@ -1304,8 +1438,10 @@ impl ScenarioScript {
     ) -> Result<Self> {
         let text =
             std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
+        let corpus = scenario::Corpus::parse(&text)?;
         Ok(Self {
-            scenarios: scenario::Corpus::parse(&text)?.scenarios,
+            top: corpus.top(),
+            scenarios: corpus.scenarios,
             offset,
             flags,
             next: 0,
@@ -1335,12 +1471,12 @@ impl ScenarioScript {
             return Ok(());
         };
         let mut commands = VecDeque::from([LOBBY.to_owned()]);
-        commands.extend(scenario.setup_commands()?);
+        commands.extend(scenario.setup_commands(self.top)?);
         info!(scenario = scenario.name, "setting up");
         self.stage = Stage::Setup {
             lead: SCENARIO_LEAD,
             commands,
-            settle: SCENARIO_SETTLE,
+            settle: scenario.settle.unwrap_or(SCENARIO_SETTLE),
         };
         Ok(())
     }
@@ -1413,8 +1549,14 @@ impl ScenarioScript {
                 let number = u32::try_from(index + 1)?;
                 let last = index + 1 == inputs.len();
                 let scenario = &self.scenarios[self.next];
+                out.flags = Some(scenario.flags.unwrap_or(self.flags));
                 out.commands
                     .extend(scenario.commands_after(number).map(str::to_owned));
+                for name in scenario.pressed_after(number - 1) {
+                    out.press.push(
+                        input_flag(name).with_context(|| format!("unknown input flag {name}"))?,
+                    );
+                }
                 if last {
                     self.next += 1;
                     self.setup_next()?;
@@ -1505,6 +1647,7 @@ impl Player {
             teleported: false,
             rest: false,
             world: world::World::default(),
+            travel: dimension::Travel::default(),
             history: VecDeque::new(),
             tick: 0,
             paused: 0,
@@ -1520,6 +1663,8 @@ impl Player {
             walk: None,
             actors: HashMap::new(),
             named: HashMap::new(),
+            stacks: requests::Stacks::default(),
+            riding: vehicle::Riding::new(0),
             packed_use: None,
             held: Vec::new(),
             pressed: Vec::new(),
@@ -1534,6 +1679,7 @@ impl Player {
             follow_corrections: true,
             offset: [0.0; 3],
             drift: [0.0; 3],
+            claimed_speed: None,
             scenarios: None,
             previous_controls: Controls::default(),
             uuid,
@@ -1647,6 +1793,57 @@ impl Player {
                     EnumsItemUseOnActorInventoryTransactionActionType::Interact,
                 )]);
             }
+            Order::Request(order) => {
+                let mut next = self.next_request_id;
+                let built = order.build(&self.stacks, || {
+                    let id = next;
+                    next = id.checked_sub(2).context("stack request ID exhausted")?;
+                    Ok(id)
+                })?;
+                self.next_request_id = next;
+                info!(ids = ?built.iter().map(|(id, _)| *id).collect::<Vec<_>>(), "stack requests");
+                let requests = built
+                    .into_iter()
+                    .map(|(id, actions)| ItemStackRequestPacketDataRequestData {
+                        client_request_id: TypedClientNetIdstructItemStackRequestIdTagint32T0 {
+                            id,
+                        },
+                        actions,
+                        ..Default::default()
+                    })
+                    .collect();
+                return Ok(vec![McpePacket::from(ItemStackRequestPacket { requests })]);
+            }
+            Order::Command(command) => return Ok(vec![command_request(&command)]),
+            Order::OpenInventory => return Ok(vec![self.open_inventory()]),
+            Order::Ride(order) => self.riding.order(order),
+            Order::Pick([x, y, z], with_data) => {
+                return Ok(vec![McpePacket::from(BlockPickRequestPacket {
+                    position: BlockPos { x, y, z },
+                    with_data,
+                    max_slots: 9,
+                })]);
+            }
+            Order::Dismount => {
+                return Ok(vec![McpePacket::from(InteractPacket {
+                    action: EnumsInteractPacketPayloadAction::Stopriding,
+                    target_runtime_id: ActorRuntimeId {
+                        actor_runtime_id: self.runtime_id,
+                    },
+                    position: None,
+                })]);
+            }
+            Order::Permissions {
+                target,
+                level,
+                flags,
+            } => {
+                return Ok(vec![McpePacket::from(RequestPermissionsPacket {
+                    target_player_ids_raw_id: target,
+                    player_permission_level: level,
+                    custom_permission_flags: flags,
+                })]);
+            }
             Order::Jab => {
                 return Ok(vec![self.use_item(
                     EnumsItemUseInventoryTransactionActionType::Useasattack,
@@ -1663,13 +1860,41 @@ impl Player {
             }
             Order::Animate => return Ok(vec![self.animate_swing()]),
             Order::SubChunks {
+                dimension,
                 center,
                 copies,
                 entries,
             } => {
                 self.world.expect_refusals();
-                let request = McpePacket::from(subchunk_flood(center, entries));
+                let dimension = dimension.unwrap_or(self.world.dimension());
+                let request = McpePacket::from(subchunk_flood(dimension, center, entries));
                 return Ok(vec![request; copies as usize]);
+            }
+            Order::DimensionAck(answer) => self.travel.answer = answer,
+            Order::LoadingScreen(on) => self.travel.screens = on,
+            Order::Screen(start) => {
+                return Ok(vec![dimension::screen(start, self.travel.pending_screen())]);
+            }
+            Order::DimensionStay(on) => {
+                self.travel.stay = on;
+                self.teleport_mode = if on {
+                    TeleportMode::Ignore
+                } else {
+                    TeleportMode::Follow
+                };
+            }
+            Order::DimensionDone => {
+                let ack = self.action(EnumsPlayerActionType::Changedimensionack);
+                return Ok(self.travel.finish(ack));
+            }
+            Order::CreditsDone => {
+                return Ok(vec![McpePacket::from(ShowCreditsPacket {
+                    player_runtime_id: ActorRuntimeId {
+                        actor_runtime_id: self.runtime_id,
+                    },
+                    // Finished; the server's own packet says 0, start.
+                    credits_state: 1,
+                })]);
             }
             Order::MissedSwing => self
                 .pressed
@@ -1720,6 +1945,9 @@ impl Player {
                 self.drift = [0.0; 3];
             }
             Order::Drift(drift) => self.drift = drift.map(|v| v as f32 / 1000.0),
+            Order::ClaimSpeed(claimed) => {
+                self.claimed_speed = claimed.map(|speed| speed.map(|v| v as f32 / 1000.0));
+            }
             Order::Scenarios => {
                 let script = self
                     .scenarios
@@ -2194,6 +2422,17 @@ impl Player {
         }))
     }
 
+    /// The client opens its own inventory.
+    fn open_inventory(&self) -> McpePacket {
+        McpePacket::from(InteractPacket {
+            action: EnumsInteractPacketPayloadAction::Openinventory,
+            target_runtime_id: ActorRuntimeId {
+                actor_runtime_id: self.runtime_id,
+            },
+            position: None,
+        })
+    }
+
     /// The next request id (negative and odd, as a client's).
     fn request_id(&mut self) -> Result<i32> {
         let id = self.next_request_id;
@@ -2498,6 +2737,7 @@ impl Player {
                     self.controls = input.controls;
                     self.jump_ticks = u32::from(input.controls.jump);
                     self.glide |= input.glide;
+                    self.pressed.extend(script.press.iter().copied());
                     if let Some(script) = &self.scenarios {
                         self.offset = script.offset;
                     }
@@ -2516,11 +2756,8 @@ impl Player {
         let walk = self.walk_input();
         let controls = self.tick_controls();
         let previous = std::mem::replace(&mut self.previous_controls, controls);
-        let key_derived = script.as_ref().is_some_and(|tick| tick.input.is_some())
-            && self
-                .scenarios
-                .as_ref()
-                .is_some_and(|script| script.flags == FlagSource::Keys);
+        let flags = script.as_ref().and_then(|tick| tick.flags);
+        let key_derived = flags.is_some_and(FlagSource::from_keys);
         let glide_key = self.glide;
         let started_gliding = std::mem::take(&mut self.glide)
             && !self.body.on_ground
@@ -2537,7 +2774,7 @@ impl Player {
             self.body.velocity = [0.0; 3];
             self.rest = false;
             physics::Changes::default()
-        } else if std::mem::take(&mut self.rest) {
+        } else if std::mem::take(&mut self.rest) || self.riding.seated() {
             physics::Changes::default()
         } else {
             physics::step(&mut self.body, &controls, &self.world)
@@ -2578,6 +2815,14 @@ impl Player {
             ),
         };
         for flag in self.pressed.drain(..).chain(derived) {
+            if flags == Some(FlagSource::Held)
+                && matches!(
+                    flag,
+                    Flag::Sprinting | Flag::Startsprinting | Flag::Stopsprinting
+                )
+            {
+                continue;
+            }
             if !input_data.contains(&flag) {
                 input_data.push(flag);
             }
@@ -2614,16 +2859,44 @@ impl Player {
                 y: controls.forward,
             },
         };
-        let [vx, vy, vz] = self.body.velocity;
+        // A scenario may send other analog and raw vectors.
+        let sent = |vector: fn(&scenario::TickInput) -> [f32; 2]| {
+            script
+                .as_ref()
+                .and_then(|tick| tick.input.as_ref())
+                .map(vector)
+                .map_or_else(|| move_vector.clone(), |[x, y]| Vec2 { x, y })
+        };
+        let (analog_move_vector, raw_move_vector) = (sent(|i| i.analog), sent(|i| i.raw));
+        // A steering client's inputs name its vehicle, and their position is the vehicle's.
+        let claim = self.riding.next(controls.forward > 0.0);
+        let mut position = self.position();
+        let [mut vx, mut vy, mut vz] = self.body.velocity;
+        if let Some(claim) = &claim {
+            input_data.push(Flag::Isinclientpredictedvehicle);
+            let [x, y, z] = claim.position;
+            position = Vec3 { x, y, z };
+            [vx, vy, vz] = claim.moved;
+        }
+        if let Some(claimed) = self.claimed_speed {
+            [vx, vy, vz] = claimed;
+        }
         let (yaw, pitch) = (controls.yaw.to_radians(), controls.pitch.to_radians());
         let mut packets = vec![McpePacket::from(PlayerAuthInputPacket {
             player_rotation: rotation.clone(),
             player_head_rotation: controls.yaw,
             interact_rotation: rotation,
-            position: self.position(),
-            move_vector: move_vector.clone(),
-            analog_move_vector: move_vector.clone(),
-            raw_move_vector: move_vector,
+            position,
+            vehicle_rotation: claim.map(|claim| Vec2 {
+                x: 0.0,
+                y: claim.yaw,
+            }),
+            client_predicted_vehicle: claim.map(|claim| ActorUniqueId {
+                actor_unique_id: claim.vehicle,
+            }),
+            move_vector,
+            analog_move_vector,
+            raw_move_vector,
             pos_delta: Vec3 {
                 x: vx,
                 y: vy,
@@ -2651,6 +2924,10 @@ impl Player {
                 .into_iter()
                 .map(McpePacket::from),
         );
+        let around = physics::Aabb::from_feet(self.body.feet, 0.6, 1.8).expand([0.0, -1.0, 0.0]);
+        let loaded = self.world.loaded(&around);
+        let ack = self.action(EnumsPlayerActionType::Changedimensionack);
+        packets.extend(self.travel.input(loaded, || ack));
         for command in script.into_iter().flat_map(|s| s.commands) {
             packets.push(self.command(command));
         }
@@ -2721,7 +2998,9 @@ impl Player {
     ) -> Result<()> {
         use jolyne::valentine::EnumsRewindType;
         if packet.prediction_type != EnumsRewindType::Player {
-            warn!(?packet, "vehicle correction ignored");
+            info!(?packet, "BDS corrected the vehicle");
+            let pos = &packet.pos;
+            self.riding.corrected([pos.x, pos.y, pos.z]);
             return Ok(());
         }
         let tick = packet.tick.inputtick;
@@ -2881,7 +3160,36 @@ impl Player {
                     .collect());
             }
             McpePacketData::SubChunkPacket(packet) => self.world.sub_chunk(&packet)?,
+            McpePacketData::SetActorLinkPacket(packet) => {
+                let changed = self.riding.link(&packet.link);
+                if changed {
+                    info!(link = ?packet.link, tick = self.tick, "the seat changed");
+                }
+            }
+            McpePacketData::MoveActorDeltaPacket(packet) => {
+                let data = packet.move_data;
+                self.riding.moved(
+                    data.actor_runtime_id.actor_runtime_id,
+                    [
+                        data.new_position_x,
+                        data.new_position_y,
+                        data.new_position_z,
+                    ],
+                );
+            }
+            McpePacketData::MoveActorAbsolutePacket(packet) => {
+                let data = packet.move_data;
+                let Vec3 { x, y, z } = data.position;
+                self.riding
+                    .moved(data.actor_runtime_id.actor_runtime_id, [x, y, z].map(Some));
+            }
             McpePacketData::AddActorPacket(actor) => {
+                let Vec3 { x, y, z } = actor.position;
+                self.riding.added(
+                    actor.target_actor_id.actor_unique_id,
+                    actor.target_runtime_id.actor_runtime_id,
+                    [x, y, z],
+                );
                 let name = actor.actor_data.data.iter().find_map(|entry| {
                     match (&entry.id, &entry.payload) {
                         (4, DataItemEntryPayload::DataItemStringPayload(name)) => {
@@ -2890,7 +3198,14 @@ impl Player {
                         _ => None,
                     }
                 });
-                if let Some(name) = name.filter(|name| !name.is_empty()) {
+                for name in [
+                    name.filter(|name| !name.is_empty()),
+                    Some(actor.actor_type.to_string()),
+                    Some(actor.target_actor_id.actor_unique_id.to_string()),
+                ]
+                .into_iter()
+                .flatten()
+                {
                     self.named
                         .insert(name, actor.target_runtime_id.actor_runtime_id);
                 }
@@ -2924,16 +3239,42 @@ impl Player {
                     return self.order(order);
                 }
             }
-            McpePacketData::InventoryContentPacket(content) if content.container_id == 0 => {
-                self.inventory = std::array::from_fn(|_| None);
-                for (slot, item) in content.slots.into_iter().take(36).enumerate() {
-                    self.inventory[slot] = Some(item);
+            McpePacketData::InventoryContentPacket(content) => {
+                self.stacks.content(&content);
+                if content.container_id == 0 {
+                    self.inventory = std::array::from_fn(|_| None);
+                    for (slot, item) in content.slots.into_iter().take(36).enumerate() {
+                        self.inventory[slot] = Some(item);
+                    }
                 }
             }
-            McpePacketData::InventorySlotPacket(slot)
-                if slot.container_id == 0 && slot.slot < 36 =>
-            {
-                self.inventory[slot.slot as usize] = Some(slot.item);
+            McpePacketData::InventorySlotPacket(slot) => {
+                self.stacks.slot(&slot);
+                if slot.container_id == 0 && slot.slot < 36 {
+                    self.inventory[slot.slot as usize] = Some(slot.item);
+                }
+            }
+            // How BDS tells of a stack a command or a script put in a slot.
+            McpePacketData::InventoryTransactionPacket(packet) => {
+                let InventoryTransactionPacketTransaction::NormalTransactionData(moved) =
+                    packet.transaction
+                else {
+                    return Ok(Vec::new());
+                };
+                for action in moved.actions.actions {
+                    if action.source.source_type == EnumsInventorySourceType::Containerinventory
+                        && action.source.container_id == Some(0)
+                        && action.slot < 36
+                    {
+                        self.stacks.slot(&InventorySlotPacket {
+                            container_id: 0,
+                            slot: action.slot,
+                            item: action.to_item.clone(),
+                            ..Default::default()
+                        });
+                        self.inventory[action.slot as usize] = Some(action.to_item);
+                    }
+                }
             }
             McpePacketData::PlayerEnchantOptionsPacket(offered) => {
                 self.offers = offered
@@ -2943,7 +3284,13 @@ impl Player {
                     .collect();
                 info!(offers = ?self.offers, "enchanting offers");
             }
+            // A trade screen has no ContainerOpen.
+            McpePacketData::UpdateTradePacket(trade) => {
+                self.inventory_window = Some((trade.container_id, trade.type_));
+                self.stacks.trade(&trade.data.0)?;
+            }
             McpePacketData::ItemStackResponsePacket(answer) => {
+                self.stacks.answer(&answer);
                 for response in &answer.responses {
                     info!(result = ?response.result, id = response.client_request_id.id, "item stack response");
                     for container in response.containers.iter().flatten() {
@@ -2997,8 +3344,19 @@ impl Player {
                     .insert([pos.x, pos.y, pos.z], data.actor_data_tags.0.to_vec());
             }
             McpePacketData::ChangeDimensionPacket(packet) => {
-                self.place(&packet.position, false);
-                return Ok(vec![self.action(EnumsPlayerActionType::Changedimensionack)]);
+                info!(
+                    dimension = packet.dimension_id.value,
+                    position = ?packet.position,
+                    respawn = packet.respawn,
+                    screen = ?packet.loading_screen_id,
+                    "dimension change"
+                );
+                self.world.enter(packet.dimension_id.value)?;
+                if !self.travel.stay {
+                    self.place(&packet.position, false);
+                }
+                let ack = self.action(EnumsPlayerActionType::Changedimensionack);
+                return Ok(self.travel.begin(packet.loading_screen_id, ack));
             }
             McpePacketData::RespawnPacket(packet) => match packet.state {
                 EnumsPlayerRespawnState::Searchingforspawn => {
@@ -3197,7 +3555,8 @@ async fn connect_and_play(
     let session = async {
         if let Some(recorder) = &recorder {
             let (play, game) = tokio::time::timeout(Duration::from_secs(args.timeout), async {
-                let transport = recording::connect(args.addr, recorder.clone()).await?;
+                let local = args.from.map(|ip| SocketAddr::new(ip, 0));
+                let transport = recording::connect_from(args.addr, local, recorder.clone()).await?;
                 let stream = BedrockStream::<Handshake, Client, _>::from_transport(
                     transport,
                     ClientConfig::default(),
@@ -3265,7 +3624,12 @@ async fn run_session<T: Transport>(
         game.start_game.rotation.clone(),
         uuid,
     );
+    player.riding.own = game.start_game.entity_id.actor_unique_id;
     player.scenarios = scenarios;
+    // A player saved in the Nether or the End joins there.
+    player
+        .world
+        .enter(game.start_game.settings.spawn_settings.dimension)?;
     if let Some(link) = &link {
         link.runtime_ids
             .lock()
@@ -3386,7 +3750,8 @@ async fn run_session<T: Transport>(
 mod tests {
     use super::*;
     use jolyne::valentine::{
-        ContainerOpenPacket, InventoryContentPacket, InventorySlotPacket, McpePacketArgs,
+        ContainerOpenPacket, InventoryAction, InventoryContentPacket, InventorySource,
+        InventoryTransaction, McpePacketArgs, NormalTransactionData,
     };
 
     fn player() -> Player {
@@ -3429,6 +3794,14 @@ mod tests {
         assert_eq!(
             parse_order("bds-sweep:offset 0 -450 300"),
             Some(Order::Offset([0, -450, 300]))
+        );
+        assert_eq!(
+            parse_order("bds-sweep:claim-speed 0 0 4000 ;"),
+            Some(Order::ClaimSpeed(Some([0, 0, 4000])))
+        );
+        assert_eq!(
+            parse_order("bds-sweep:claim-speed off ;"),
+            Some(Order::ClaimSpeed(None))
         );
         assert_eq!(parse_order("bds-sweep:teleports sometimes"), None);
     }
@@ -3629,6 +4002,41 @@ there"
     }
 
     #[test]
+    fn dimension_orders_parse_from_tellraw_text() {
+        let order = |text: &str| {
+            let message = format!(r#"{{"rawtext":[{{"text":"bds-sweep:{text}"}}]}}"#) + "\n";
+            parse_order(&format!("{message:?}"))
+        };
+        for (text, expected) in [
+            (
+                "dimension-ack never",
+                Order::DimensionAck(dimension::Answer::Never),
+            ),
+            (
+                "dimension-ack 200",
+                Order::DimensionAck(dimension::Answer::After(200)),
+            ),
+            ("dimension-done", Order::DimensionDone),
+            ("dimension-stay on", Order::DimensionStay(true)),
+            ("loading-screen off", Order::LoadingScreen(false)),
+            ("screen-start", Order::Screen(true)),
+            ("screen-done", Order::Screen(false)),
+            ("credits-done", Order::CreditsDone),
+            (
+                "subchunks-in 2 1 -1 3 4 5",
+                Order::SubChunks {
+                    dimension: Some(2),
+                    center: [1, -1, 3],
+                    copies: 4,
+                    entries: 5,
+                },
+            ),
+        ] {
+            assert_eq!(order(text), Some(expected), "{text}");
+        }
+    }
+
+    #[test]
     fn a_pause_holds_inputs_without_advancing_the_tick() {
         let mut p = player();
         p.order(Order::Pause(2)).unwrap();
@@ -3671,6 +4079,56 @@ there"
         assert_eq!(p.block_actions(), [], "the mining ended");
         p.order(Order::Burst(3)).unwrap();
         assert_eq!(p.burst, 3);
+    }
+
+    /// A stack a script puts in a slot arrives as a transaction of the server.
+    #[test]
+    fn a_stack_the_server_moves_is_held() {
+        let mut p = player();
+        synchronize(&mut p, 0, 1, Some(6));
+        let stack = |count, id| CerealizerNetworkItemStackDescriptorSerializedData {
+            id: 1,
+            stacksize: count,
+            net_id_variant: Some(id),
+            ..Default::default()
+        };
+        p.handle(McpePacketData::InventoryTransactionPacket(
+            InventoryTransactionPacket {
+                transaction: InventoryTransactionPacketTransaction::NormalTransactionData(
+                    NormalTransactionData {
+                        actions: InventoryTransaction {
+                            actions: vec![InventoryAction {
+                                source: InventorySource {
+                                    source_type: EnumsInventorySourceType::Containerinventory,
+                                    container_id: Some(0),
+                                    bit_flags: None,
+                                },
+                                slot: 0,
+                                from_item: stack(1, 6),
+                                to_item: stack(2, 8),
+                            }],
+                        },
+                    },
+                ),
+                ..Default::default()
+            },
+        ))
+        .unwrap();
+        let held = p.inventory[0].as_ref().unwrap();
+        assert_eq!((held.stacksize, held.net_id_variant), (2, Some(8)));
+    }
+
+    #[test]
+    fn a_claimed_speed_is_reported_and_moves_nothing() {
+        let mut p = standing_player();
+        let before = p.position();
+        p.order(Order::ClaimSpeed(Some([0, 0, 4000]))).unwrap();
+        let packets = p.auth_input().unwrap();
+        let McpePacketData::PlayerAuthInputPacket(input) = &packets[0].data else {
+            panic!("expected an input");
+        };
+        assert_eq!(input.pos_delta.z, 4.0);
+        assert_eq!(p.position().z, before.z);
     }
 
     fn synchronize(player: &mut Player, slot: u32, count: u16, net_id: Option<i32>) {
@@ -4440,6 +4898,14 @@ there"
         }
         assert_eq!(parse_order("bds-sweep:select 9"), None);
         assert_eq!(parse_order("bds-sweep:use-on 1 2 3 6"), None);
+        let Some(Order::Use(at)) = parse_order("bds-sweep:use-at 1 -59 0 3 500 250 1000 ;") else {
+            panic!("a click at a point");
+        };
+        assert_eq!((at.click, at.target), ([500, 250, 1000], None));
+        assert_eq!(
+            parse_order("bds-sweep:pick 1 -59 -3 1 ;"),
+            Some(Order::Pick([1, -59, -3], true))
+        );
     }
 
     #[test]

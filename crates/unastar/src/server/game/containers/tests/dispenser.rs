@@ -7,7 +7,7 @@ use serde::Deserialize;
 
 use super::*;
 use crate::entity::EntityRandom;
-use crate::entity::components::{ArmourInventory, Velocity};
+use crate::entity::components::{ArmourInventory, Position, Velocity};
 use crate::entity::projectile::ProjectileConfig;
 use crate::server::game::blocks::{block_at, set_block};
 use crate::server::game::liquids::place_source;
@@ -668,5 +668,93 @@ fn a_dispenser_puts_skulls_on_a_withers_body() {
         let world = h.world();
         let withers = world.query::<&Growing>().iter(world).count();
         assert_eq!(withers, 1);
+    });
+}
+
+/// Every actor that came from a definition: its type and where it is.
+fn spawned(h: &mut Harness) -> Vec<(String, DVec3)> {
+    let world = h.world();
+    world
+        .query::<(&crate::entity::mob::MobKind, &Position)>()
+        .iter(world)
+        .map(|(kind, position)| (kind.0.identifier.to_string(), position.0))
+        .collect()
+}
+
+/// A minecart goes on a rail and a boat on water; anywhere else they pop out
+/// as the item they are. Either way one is used and one is there.
+#[test]
+fn a_dispenser_sets_vehicles_down_or_drops_them() {
+    let lying_item = |h: &mut Harness, item: &str| lying(h.world(), item);
+    for (item, actor) in [
+        ("minecraft:minecart", "minecraft:minecart"),
+        ("minecraft:chest_minecart", "minecraft:chest_minecart"),
+        ("minecraft:hopper_minecart", "minecraft:hopper_minecart"),
+        ("minecraft:spruce_boat", "minecraft:boat"),
+        ("minecraft:birch_chest_boat", "minecraft:chest_boat"),
+    ] {
+        with_world(GameMode::Survival, move |h| {
+            loaded(h, "minecraft:dispenser", &[(item, 1)]);
+            fire(h);
+            assert!(spawned(h).is_empty(), "{item} on nothing");
+            assert_eq!(lying_item(h, item), 1);
+            assert_eq!(count(h, AT, item), 0);
+        });
+        with_world(GameMode::Survival, move |h| {
+            if actor.ends_with("boat") {
+                assert!(place_source(
+                    h.world(),
+                    FRONT,
+                    crate::registry::block::LiquidKind::Water
+                ));
+            } else {
+                let east_west = [("rail_direction", StateValue::Int(1))];
+                h.place(FRONT, "minecraft:rail", &east_west);
+            }
+            loaded(h, "minecraft:dispenser", &[(item, 1)]);
+            fire(h);
+            let there = spawned(h);
+            assert_eq!(there.len(), 1, "{item}: {there:?}");
+            assert_eq!(there[0].0, actor);
+            let off = there[0].1 - (FRONT.as_dvec3() + DVec3::splat(0.5));
+            assert!(off.abs().max_element() < 1.0, "{item} at {}", there[0].1);
+            assert_eq!(lying_item(h, item), 0);
+            assert_eq!(count(h, AT, item), 0);
+        });
+    }
+}
+
+/// A dispenser sets an armor stand down, puts armour on it, one piece, and
+/// drops what has no place there.
+#[test]
+fn a_dispenser_sets_an_armor_stand_down_and_dresses_it() {
+    use crate::entity::mob::gear::{GearSlot, MobEquipment};
+    const STAND: &str = "minecraft:armor_stand";
+    const HELMET: &str = "minecraft:iron_helmet";
+    with_world(GameMode::Survival, |h| {
+        loaded(h, "minecraft:dispenser", &[(STAND, 1)]);
+        fire(h);
+        let there = spawned(h);
+        assert_eq!(there.len(), 1);
+        assert_eq!(there[0].0, STAND);
+        let middle = FRONT.as_dvec3() + DVec3::new(0.5, 0.0, 0.5);
+        assert!(there[0].1.distance(middle) < 1e-6, "{}", there[0].1);
+        assert_eq!(lying(h.world(), STAND), 0);
+        // The second helmet and the second stand find no room.
+        for (item, on_the_ground) in [(HELMET, 0), (HELMET, 1), (STAND, 1)] {
+            let one = stack(item, 1).into_slot();
+            assert!(command_set_container_slot(h.world(), AT, 0, one));
+            fire(h);
+            assert_eq!(lying(h.world(), item), on_the_ground, "{item}");
+            assert_eq!(count(h, AT, item), 0);
+        }
+        assert_eq!(spawned(h).len(), 1);
+        let world = h.world();
+        let mut worn = world.query::<&MobEquipment>();
+        let helmets: Vec<&str> = worn
+            .iter(world)
+            .map(|equipment| equipment.get(GearSlot::Head).item_id())
+            .collect();
+        assert_eq!(helmets, [HELMET]);
     });
 }

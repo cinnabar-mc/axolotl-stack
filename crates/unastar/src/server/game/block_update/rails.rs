@@ -67,14 +67,16 @@ struct Rail {
     connections: Vec<IVec3>,
 }
 
-fn direction(entry: &BlockEntry, state: u32) -> i32 {
+pub(crate) fn direction(entry: &BlockEntry, state: u32) -> i32 {
     match entry.state_value(state, "rail_direction") {
         Some(StateValue::Int(value)) => value,
         _ => NORTH_SOUTH,
     }
 }
 
-fn connections(pos: IVec3, shape: i32) -> Vec<IVec3> {
+/// The blocks the two ends of a rail of `shape` at `pos` lead to; the upper
+/// end of a slope leads a block up.
+pub(crate) fn connections(pos: IVec3, shape: i32) -> Vec<IVec3> {
     match shape {
         NORTH_SOUTH => vec![pos + NORTH, pos + SOUTH],
         EAST_WEST => vec![pos + WEST, pos + EAST],

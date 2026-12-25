@@ -134,6 +134,12 @@ impl GameServer {
                     q.0.push((entity, InventoryAction::ContainerClose(pk.into())));
                 }
             }
+            // A client's performance numbers, for creators' tools: dropped
+            // before their lists are copied.
+            BorrowedMcpePacket {
+                data: BorrowedMcpePacketData::ServerboundDiagnosticsPacket(_),
+                ..
+            } => {}
             other => match other.into_owned(packet_args) {
                 Ok(packet) => Self::route_owned_packet(world, entity, session_id, packet),
                 Err(error) => {
@@ -176,9 +182,13 @@ impl GameServer {
             }
             McpePacketData::InteractPacket(pk) => {
                 crate::entity::riding::requests::queue(world, entity, &pk);
+                crate::entity::mob::npc::dialogue::queue_open(world, entity, &pk);
                 if let Some(mut q) = world.get_resource_mut::<InventoryPacketQueue>() {
                     q.0.push((entity, InventoryAction::Interact(pk)));
                 }
+            }
+            McpePacketData::NpcRequestPacket(pk) => {
+                crate::entity::mob::npc::dialogue::queue_request(world, entity, pk);
             }
             McpePacketData::BlockPickRequestPacket(pk) => {
                 if let Some(mut q) = world.get_resource_mut::<InventoryPacketQueue>() {
@@ -265,6 +275,21 @@ impl GameServer {
             McpePacketData::SetPlayerGameTypePacket(pk) => {
                 super::client_packets::settings::game_type_requested(world, entity, &pk);
             }
+            McpePacketData::SetDefaultGameTypePacket(pk) => {
+                super::client_packets::settings::default_game_type_requested(world, entity, &pk);
+            }
+            McpePacketData::SettingsCommandPacket(pk) => {
+                super::commands::settings_command(world, entity, pk);
+            }
+            McpePacketData::CommandBlockUpdatePacket(pk) => {
+                super::operator_blocks::command_block_requested(world, entity, &pk);
+            }
+            McpePacketData::StructureBlockUpdatePacket(pk) => {
+                super::operator_blocks::structure_block_requested(world, entity, &pk);
+            }
+            McpePacketData::StructureTemplateDataRequestPacket(pk) => {
+                super::operator_blocks::structure_data_requested(world, entity, &pk);
+            }
             // The server plays the sounds itself; a client's would let it
             // play any sound anywhere (`client_packets`).
             McpePacketData::LevelSoundEventPacket(_) => {}
@@ -278,15 +303,33 @@ impl GameServer {
             McpePacketData::BookEditPacket(pk) => {
                 super::books::apply_book_edit(world, entity, &pk);
             }
+            McpePacketData::PlayerToggleCrafterSlotRequestPacket(pk) => {
+                super::containers::toggle_slot(world, entity, &pk);
+            }
+            McpePacketData::PositionTrackingDbClientRequestPacket(pk) => {
+                super::lodestone::answer(world, entity, &pk);
+            }
             McpePacketData::LecternUpdatePacket(pk) => {
                 super::utility::turn_page(world, entity, &pk);
             }
+            McpePacketData::ClientCacheStatusPacket(pk) => {
+                super::client_packets::blob_cache_claimed(world, entity, &pk);
+            }
+            McpePacketData::MapInfoRequestPacket(pk) => {
+                super::maps::requested(world, entity, &pk);
+            }
+            // The server makes the locked map when the table is used, under an
+            // id of its own (`maps`).
+            McpePacketData::MapCreateLockedCopyPacket(_) => {}
             McpePacketData::ClientCacheBlobStatusPacket(pk) => {
                 super::client_packets::answer_blob_status(world, entity, &pk);
             }
             McpePacketData::ServerboundDataDrivenScreenClosedPacket(pk) => {
                 super::client_packets::screen_closed(world, entity, &pk);
             }
+            // Both reports of a join's loading screen get no answer. One with
+            // an id belongs to a dimension change, which the server cannot do.
+            McpePacketData::ServerboundLoadingScreenPacket(_) => {}
             // BDS 1.26.51 answers none of these (`client_packets`).
             McpePacketData::PartyChangedPacket(_)
             | McpePacketData::ResourcePacksReadyForValidationPacket(_)

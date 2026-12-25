@@ -8,6 +8,8 @@
 //! immunity still applies. Players in creative or spectator are never hurt
 //! (`hurt_player` refuses them).
 
+use std::sync::Arc;
+
 use bevy_ecs::prelude::*;
 
 use super::{Hit, hurt_mob, knockback_power_of};
@@ -19,6 +21,7 @@ use crate::entity::mob::components::AreaAttackConfig;
 use crate::entity::mob::constants::{PLAYER_BOX_HEIGHT, PLAYER_BOX_WIDTH};
 use crate::entity::mob::events::MobFacts;
 use crate::entity::mob::state::Dead;
+use crate::entity::player_life::death::DeathMessageOverride;
 use crate::entity::player_life::hurt_player;
 use crate::registry::collision::Aabb;
 
@@ -86,13 +89,19 @@ pub fn area_attacks(
             let hit = Hit {
                 damage: config.damage,
                 cause: config.cause,
-                attacker: Some(attacker),
+                attacker: config.blames_mob.then_some(attacker),
                 by_player: false,
-                knockback_from: Some(feet),
+                knockback_from: config.blames_mob.then_some(feet),
                 knockback_power: knockback_power_of(world, attacker, target),
             };
             let dealt = if player {
-                hurt_player(world, target, &hit)
+                if let Some(key) = &config.death_message {
+                    let message = DeathMessageOverride(Arc::clone(key));
+                    world.entity_mut(target).insert(message);
+                }
+                let dealt = hurt_player(world, target, &hit);
+                world.entity_mut(target).remove::<DeathMessageOverride>();
+                dealt
             } else {
                 hurt_mob(world, target, hit)
             };

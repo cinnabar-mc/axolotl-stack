@@ -6,11 +6,16 @@ use std::sync::Arc;
 
 use bevy_ecs::prelude::*;
 use thiserror::Error;
-use unastar_data::actor_components::body::{self, BlockDescriptor, IntRange};
+use unastar_data::actor_components::body::{
+    self, BlockDescriptor, CompoundProxy, EventTrigger, IntRange,
+};
+use unastar_rules::filter::Filter;
 
-use super::common::{UnknownBlock, block_entry, insert};
+use super::common::{
+    FilterError, SelfEvent, SelfEventError, UnknownBlock, block_entry, filter, insert, self_event,
+};
 use crate::entity::definition::{ComponentError, ComponentKindsBuilder, DefinitionError};
-use crate::registry::block::BlockEntry;
+use crate::registry::block::{BlockEntry, StateValue};
 
 /// The blocks a carry goal accepts, as the state ranges of the blocks it
 /// names; empty accepts every block.
@@ -72,6 +77,21 @@ pub struct PlaceBlockGoal {
     pub xz: OffsetRange,
     pub y: OffsetRange,
     pub griefing: bool,
+    /// Asked before it places.
+    pub can_place: Option<Filter>,
+    /// The blocks it places out of nothing, one of those that fit by weight;
+    /// without any it places what it carries.
+    pub random: Arc<[RandomBlock]>,
+    /// Fired once a block out of nothing stands.
+    pub on_place: Option<SelfEvent>,
+}
+
+/// One of `randomly_placeable_blocks`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RandomBlock {
+    pub state: u32,
+    pub filter: Option<Filter>,
+    pub weight: i32,
 }
 
 /// A carry goal authoring what the runtime does not implement.
@@ -81,13 +101,22 @@ pub enum CarryError {
     Block(#[from] UnknownBlock),
     #[error("{0}: block descriptors with states or tags are not supported")]
     DescriptorStates(&'static str),
+    #[error("no state of {0} fits its descriptor")]
+    NoSuchState(String),
+    #[error(transparent)]
+    Filter(#[from] FilterError),
+    #[error(transparent)]
+    Event(#[from] SelfEventError),
     #[error("{0}: {1} is not supported")]
     Unsupported(&'static str, &'static str),
 }
 
 impl ComponentError for CarryError {}
 
-fn blocks(goal: &'static str, list: &[BlockDescriptor]) -> Result<CarryBlocks, CarryError> {
+pub(super) fn blocks(
+    goal: &'static str,
+    list: &[BlockDescriptor],
+) -> Result<CarryBlocks, CarryError> {
     list.iter()
         .map(|descriptor| match descriptor {
             BlockDescriptor::String(name) => Ok(states(block_entry(name)?)),
@@ -100,6 +129,37 @@ fn blocks(goal: &'static str, list: &[BlockDescriptor]) -> Result<CarryBlocks, C
         })
         .collect::<Result<Vec<_>, _>>()
         .map(|ranges| CarryBlocks(ranges.into()))
+}
+
+/// Whether a block state's value is the one a descriptor names.
+fn is_value(found: Option<StateValue>, want: &CompoundProxy) -> bool {
+    match (found, want) {
+        (Some(StateValue::Byte(byte)), CompoundProxy::Bool(want)) => (byte != 0) == *want,
+        (Some(StateValue::Byte(byte)), CompoundProxy::Int(want)) => i32::from(byte) == *want,
+        (Some(StateValue::Int(int)), CompoundProxy::Int(want)) => int == *want,
+        (Some(StateValue::Str(text)), CompoundProxy::String(want)) => text == want.as_str(),
+        _ => false,
+    }
+}
+
+/// The state a descriptor names: the block's first with its values.
+fn state_of(descriptor: &BlockDescriptor) -> Result<u32, CarryError> {
+    let proxy = match descriptor {
+        BlockDescriptor::String(name) => return Ok(block_entry(name)?.default_state_id),
+        BlockDescriptor::BlockDescriptorProxy(proxy) if proxy.tags.is_empty() => proxy,
+        BlockDescriptor::BlockDescriptorProxy(proxy) => {
+            return Err(CarryError::NoSuchState(proxy.tags.clone()));
+        }
+    };
+    let entry = block_entry(&proxy.name)?;
+    (entry.min_state_id..=entry.max_state_id)
+        .find(|state| {
+            proxy
+                .states
+                .iter()
+                .all(|(name, want)| is_value(entry.state_value(*state, name), want))
+        })
+        .ok_or_else(|| CarryError::NoSuchState(proxy.name.clone()))
 }
 
 /// Register the carry goal kinds.
@@ -129,14 +189,22 @@ pub fn register_component_kinds(
         })
     })?;
     insert(builder, |b: body::BehaviorPlaceBlock| {
-        if b.can_place.is_some() {
-            return Err(CarryError::Unsupported(PLACE, "can_place"));
-        }
-        if !b.on_place.event.is_empty() {
-            return Err(CarryError::Unsupported(PLACE, "on_place"));
-        }
-        if !b.randomly_placeable_blocks.is_empty() {
-            return Err(CarryError::Unsupported(PLACE, "randomly_placeable_blocks"));
+        let random = b
+            .randomly_placeable_blocks
+            .iter()
+            .map(|entry| {
+                Ok(RandomBlock {
+                    state: state_of(&entry.block)?,
+                    filter: entry.filter.as_ref().map(filter).transpose()?,
+                    weight: entry.weight.max(0),
+                })
+            })
+            .collect::<Result<Vec<_>, CarryError>>()?;
+        if random.is_empty() && (b.can_place.is_some() || !b.on_place.event.is_empty()) {
+            return Err(CarryError::Unsupported(
+                PLACE,
+                "can_place or on_place of a carried block",
+            ));
         }
         if !b.control_flags.is_empty() {
             return Err(CarryError::Unsupported(PLACE, "control_flags"));
@@ -148,6 +216,11 @@ pub fn register_component_kinds(
             xz: b.xz_range.into(),
             y: b.y_range.into(),
             griefing: b.affected_by_griefing_rule,
+            can_place: b.can_place.as_ref().map(filter).transpose()?,
+            random: random.into(),
+            on_place: (!b.on_place.event.is_empty())
+                .then(|| self_event(&EventTrigger::Trigger(b.on_place.clone())))
+                .transpose()?,
         })
     })
 }

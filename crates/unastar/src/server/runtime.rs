@@ -54,6 +54,10 @@ impl UnastarServer {
                 "`server.default_chunk_radius` is ignored: each player gets the view distance it requests, up to `server.max_chunk_radius`"
             );
         }
+        info!("{}", config.gameplay.summary());
+        for notice in config.gameplay.notices() {
+            warn!("{notice}");
+        }
 
         // Create ECS-based game server
         let mut server = GameServer::with_config(config.server_config());
@@ -143,6 +147,11 @@ impl UnastarServer {
             });
             // `/function` files of the world's behaviour packs (BDS's layout).
             world.insert_resource(crate::command::exec::FunctionRegistry::load(
+                &std::path::Path::new("worlds")
+                    .join("default")
+                    .join("behavior_packs"),
+            ));
+            world.insert_resource(crate::entity::mob::npc::scenes::DialogueScenes::load(
                 &std::path::Path::new("worlds")
                     .join("default")
                     .join("behavior_packs"),
@@ -295,11 +304,14 @@ impl UnastarServer {
         let connection_gate = Arc::new(Semaphore::new(
             self.config.server.max_players.max(1) as usize
         ));
-        // `/setmaxplayers` resizes the gate.
+        // `/setmaxplayers` resizes the gate and the listener's own limit.
         self.server
             .ecs
             .world_mut()
-            .insert_resource(crate::command::exec::PlayerLimit(connection_gate.clone()));
+            .insert_resource(crate::command::exec::PlayerLimit::new(
+                connection_gate.clone(),
+                listener.player_slots(),
+            ));
 
         // Before any player can join and before the server is reported ready: a
         // stop signal nobody listens for would end the process unsaved. Alive
@@ -363,6 +375,7 @@ impl UnastarServer {
         info!("Server ready, entering tick loop");
 
         let mut tick_count: u64 = 0;
+        let started = std::time::Instant::now();
 
         // TPS tracking
         let mut tps_tick_count: u32 = 0;
@@ -408,6 +421,11 @@ impl UnastarServer {
                     let plugin_manager = &mut self.plugin_manager;
                     // When the game tick started and ended, and the plugins ended.
                     let mut stages = (tick_logic_start, tick_logic_start, tick_logic_start);
+                    self.server
+                        .ecs
+                        .world_mut()
+                        .resource_mut::<crate::ecs::resources::RealTime>()
+                        .measure(started.elapsed());
                     let events_processed = network_tick(
                         &mut self.server,
                         &mut event_rx,

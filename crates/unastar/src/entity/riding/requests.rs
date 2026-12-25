@@ -6,10 +6,11 @@
 //! rides, and where it ends up, is the server's. `Interact` mouse-over names
 //! the actor the player looks at; while it could ride that actor, the player's
 //! own actor data carries the mount's `interact_text`, which the client shows
-//! on its ride button.
+//! on its ride button. A minecart or boat whose chest a use would open has
+//! [`OPEN_TEXT`] instead.
 
 use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 
 use bevy_ecs::prelude::*;
 use glam::DVec3;
@@ -25,6 +26,7 @@ use crate::entity::mob::ai::sensing::can_see;
 use crate::entity::mob::components::RideableConfig;
 use crate::entity::mob::constants::MELEE_REACH;
 use crate::entity::mob::interaction::actions::mob_by_runtime_id;
+use crate::entity::mob::mounts::screen;
 use crate::entity::player_life::actor_data::LOW_EYE_HEIGHT;
 use crate::registry::collision::Aabb;
 use crate::server::game::books::{InteractText, interact_text_update};
@@ -43,6 +45,10 @@ pub struct RideRequests {
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
 #[component(storage = "SparseSet")]
 pub struct LooksAt(Entity);
+
+/// What the button to open an actor's container says. Provisional: the
+/// client has this text, and BDS's use of it is not captured.
+static OPEN_TEXT: LazyLock<Arc<str>> = LazyLock::new(|| Arc::from("action.interact.opencontainer"));
 
 /// The ride text the player's client shows.
 #[derive(Component, Debug, Clone, PartialEq, Eq)]
@@ -174,11 +180,12 @@ fn in_reach(world: &World, player: Entity, target: Entity) -> bool {
     eye.distance_squared(eye.clamp(aabb.min, aabb.max)) <= MELEE_REACH * MELEE_REACH
 }
 
-/// `player` uses `target`, and nothing else came of it: it mounts.
-pub fn use_on(world: &mut World, player: Entity, target: Entity) {
-    if world.get::<GameMode>(player).is_some() && may_mount(world, player, target) {
-        let _ = mount(world, player, target, Boarding::Asked);
-    }
+/// `player` uses `target`, and nothing else came of it: it mounts. Returns
+/// whether it did.
+pub fn use_on(world: &mut World, player: Entity, target: Entity) -> bool {
+    world.get::<GameMode>(player).is_some()
+        && may_mount(world, player, target)
+        && mount(world, player, target, Boarding::Asked).is_ok()
 }
 
 /// A player with a ride text to show or to take back.
@@ -190,6 +197,18 @@ type TextQuery = (
 );
 /// Who may need another ride text: whoever looks at a mob or shows a text.
 type TextDue = Or<(With<LooksAt>, With<RideText>)>;
+
+/// What the button to use `target` says to `player`, if using it does
+/// something.
+fn text_of<'w>(world: &'w World, player: Entity, target: Entity) -> Option<&'w Arc<str>> {
+    if may_mount(world, player, target) {
+        return world
+            .get::<RideableConfig>(target)
+            .map(|config| &config.interact_text);
+    }
+    (mount_of(world, player) != Some(target) && screen::opens_unridden(world, player, target))
+        .then(|| &*OPEN_TEXT)
+}
 
 /// A player's new ride text, and its held item's own one for when there is
 /// none.
@@ -214,9 +233,8 @@ pub fn sync_ride_text(
             .filter_map(|(player, looks, shown, held)| {
                 let held = held.copied().unwrap_or_default().text();
                 let text = looks
-                    .filter(|looks| held.is_empty() && may_mount(world, player, looks.0))
-                    .and_then(|looks| world.get::<RideableConfig>(looks.0))
-                    .map(|config| &config.interact_text)
+                    .filter(|_| held.is_empty())
+                    .and_then(|looks| text_of(world, player, looks.0))
                     .filter(|text| !text.is_empty());
                 (text != shown.map(|shown| &shown.0)).then(|| TextChange {
                     player,

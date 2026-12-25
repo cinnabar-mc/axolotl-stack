@@ -1,6 +1,7 @@
 //! Provider traits for world and player persistence.
 
 use async_trait::async_trait;
+use serde::{Deserialize, Deserializer};
 use std::io;
 use uuid::Uuid;
 
@@ -103,19 +104,31 @@ pub trait WorldProvider: Send + Sync + 'static {
 }
 
 /// Player data for persistence.
+///
+/// JSON has no NaN or infinity: `serde_json` writes one as `null`. A record
+/// never gets one written ([`PlayerData::mend`]), and one that has a `null`
+/// reads it as NaN, for `mend` to replace, instead of failing to load.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct PlayerData {
     /// Player UUID.
     pub uuid: String,
-    /// Last position.
+    /// Last position. Not finite, or missing in the record: none, and the
+    /// player joins at the spawn point ([`PlayerData::place`]).
+    #[serde(
+        default = "nowhere",
+        deserialize_with = "numbers",
+        skip_serializing_if = "is_nowhere"
+    )]
     pub position: [f64; 3],
     /// Last rotation (yaw, pitch).
+    #[serde(deserialize_with = "numbers")]
     pub rotation: [f32; 2],
     /// Dimension ID.
     pub dimension: i32,
-    /// Game mode.
+    /// Game mode (0, 1, 2 or 6; 5: the world's default).
     pub game_mode: u8,
     /// Health.
+    #[serde(deserialize_with = "number")]
     pub health: f32,
     /// Hunger.
     pub food: i32,
@@ -135,17 +148,17 @@ pub struct PlayerData {
     /// Ender chest slots in order. Missing on records saved before ender chests.
     #[serde(default)]
     pub ender_chest: Vec<StoredItemStack>,
-    #[serde(default = "default_max_health")]
+    #[serde(default = "default_max_health", deserialize_with = "number")]
     pub max_health: f32,
-    #[serde(default = "default_saturation")]
+    #[serde(default = "default_saturation", deserialize_with = "number")]
     pub saturation: f32,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "number")]
     pub exhaustion: f32,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "number")]
     pub experience_progress: f32,
     /// The player's own respawn point (`/spawnpoint`) in the `Position`
     /// convention (eyes above the feet). Missing: the world spawn.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "maybe_numbers")]
     pub spawn_point: Option<[f64; 3]>,
     /// The head of the bed that set `spawn_point`, if a bed did. Missing
     /// on points set by `/spawnpoint` and on records saved before beds.
@@ -218,6 +231,40 @@ impl Default for PlayerData {
     }
 }
 
+/// A record's numbers, `null` (what JSON makes of one that is not finite) as
+/// NaN.
+fn numbers<'de, D, T, const N: usize>(from: D) -> Result<[T; N], D::Error>
+where
+    D: Deserializer<'de>,
+    T: From<f32>,
+    [Option<T>; N]: Deserialize<'de>,
+{
+    let numbers = <[Option<T>; N]>::deserialize(from)?;
+    Ok(numbers.map(|number| number.unwrap_or_else(|| f32::NAN.into())))
+}
+
+/// [`numbers`], one.
+fn number<'de, D: Deserializer<'de>>(from: D) -> Result<f32, D::Error> {
+    Ok(Option::deserialize(from)?.unwrap_or(f32::NAN))
+}
+
+/// [`numbers`], or none at all.
+fn maybe_numbers<'de, D: Deserializer<'de>>(from: D) -> Result<Option<[f64; 3]>, D::Error> {
+    let numbers = Option::<[Option<f64>; 3]>::deserialize(from)?;
+    Ok(numbers.map(|numbers| numbers.map(|number| number.unwrap_or(f64::NAN))))
+}
+
+/// The position of a record that has none.
+fn nowhere() -> [f64; 3] {
+    [f64::NAN; 3]
+}
+
+/// Whether `position` is none a player can be put at: the wire and the
+/// simulation keep it as `f32`, which a large `f64` is infinite in.
+fn is_nowhere(position: &[f64; 3]) -> bool {
+    !position.iter().all(|n| (*n as f32).is_finite())
+}
+
 fn default_max_health() -> f32 {
     20.0
 }
@@ -287,12 +334,53 @@ impl StoredItemStack {
 }
 
 impl PlayerData {
+    /// Where the player was, if the record says.
+    pub fn place(&self) -> Option<[f64; 3]> {
+        Some(self.position).filter(|position| !is_nowhere(position))
+    }
+
+    /// Replaces every number that is not finite by what a new player has, and
+    /// names the fields. No position is not replaced: it is not written, and
+    /// the player joins at the spawn point. Applied to every record made and
+    /// loaded, so one bad number neither gets stored nor keeps a player out.
+    pub fn mend(&mut self) -> Vec<&'static str> {
+        let mut mended = Vec::new();
+        if self.place().is_none() {
+            mended.push("position");
+        }
+        if !self.rotation.iter().all(|n| n.is_finite()) {
+            self.rotation = [0.0; 2];
+            mended.push("rotation");
+        }
+        let max_health = Some(self.max_health)
+            .filter(|max| max.is_finite())
+            .unwrap_or_else(default_max_health);
+        for (field, number, new) in [
+            ("max_health", &mut self.max_health, max_health),
+            ("health", &mut self.health, max_health),
+            ("saturation", &mut self.saturation, default_saturation()),
+            ("exhaustion", &mut self.exhaustion, 0.0),
+            ("experience_progress", &mut self.experience_progress, 0.0),
+        ] {
+            if !number.is_finite() {
+                *number = new;
+                mended.push(field);
+            }
+        }
+        if self.spawn_point.as_ref().is_some_and(is_nowhere) {
+            self.spawn_point = None;
+            self.spawn_bed = None;
+            mended.push("spawn_point");
+        }
+        mended
+    }
+
     /// Validate structural state; typed item resolution occurs atomically at spawn.
+    /// A record without a position is valid ([`PlayerData::place`]).
     pub fn validate(&self, uuid: Uuid) -> StorageResult<()> {
         if self.uuid != uuid.to_string()
-            || !self.position.iter().all(|n| n.is_finite())
             || !self.rotation.iter().all(|n| n.is_finite())
-            || !matches!(self.game_mode, 0 | 1 | 2 | 6)
+            || !matches!(self.game_mode, 0 | 1 | 2 | 5 | 6)
             || self.inventory.len() > 36
             || self.ender_chest.len() > crate::entity::components::ENDER_CHEST_SIZE
             || self.ui.len() > crate::entity::components::PLAYER_UI_SIZE
@@ -338,6 +426,85 @@ pub trait PlayerProvider: Send + Sync + 'static {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A copy at no number once saved its player as `null`, and the player
+    /// could not join again.
+    #[test]
+    fn a_number_that_is_not_finite_is_never_stored() {
+        let uuid = Uuid::from_u128(7);
+        let bad = PlayerData {
+            uuid: uuid.to_string(),
+            position: [0.5, f64::NAN, 0.5],
+            rotation: [f32::NAN, 10.0],
+            health: f32::INFINITY,
+            max_health: f32::NAN,
+            saturation: f32::NAN,
+            exhaustion: f32::NEG_INFINITY,
+            experience_progress: f32::NAN,
+            spawn_point: Some([f64::NAN, 70.0, 0.0]),
+            spawn_bed: Some([0, 70, 0]),
+            ..PlayerData::default()
+        };
+        // As a server that did not mend it stored it, and loaded again.
+        let stored = serde_json::to_string(&bad).unwrap();
+        assert!(stored.contains("null"), "{stored}");
+        let mut loaded: PlayerData = serde_json::from_str(&stored).unwrap();
+        let fields = [
+            "position",
+            "rotation",
+            "max_health",
+            "health",
+            "saturation",
+            "exhaustion",
+            "experience_progress",
+            "spawn_point",
+        ];
+        assert_eq!(loaded.mend(), fields);
+        loaded.validate(uuid).unwrap();
+        assert_eq!(loaded.place(), None);
+        assert_eq!((loaded.health, loaded.max_health), (20.0, 20.0));
+        assert_eq!((loaded.spawn_point, loaded.spawn_bed), (None, None));
+
+        // Mended, the record has no number to lose, and no position.
+        let mut made = bad;
+        assert_eq!(made.mend(), fields);
+        let stored: serde_json::Value = serde_json::to_value(&made).unwrap();
+        for field in fields {
+            assert!(
+                !stored[field].is_array() || !stored[field].to_string().contains("null"),
+                "{field}: {stored}"
+            );
+        }
+        assert!(stored.get("position").is_none(), "{stored}");
+        let again: PlayerData = serde_json::from_value(stored).unwrap();
+        assert_eq!(again.place(), None);
+        again.validate(uuid).unwrap();
+    }
+
+    /// Records with a null where a position's number was load without one; a
+    /// whole record stays as it is.
+    #[test]
+    fn a_record_with_no_number_for_a_position_loads_without_one() {
+        let uuid = Uuid::from_u128(7);
+        let record = |position: &str| {
+            let record = format!(
+                r#"{{"uuid":"{uuid}","position":{position},"rotation":[0.0,0.0],"dimension":0,"game_mode":0,"health":20.0,"food":20,"experience":0}}"#
+            );
+            serde_json::from_str::<PlayerData>(&record)
+        };
+        for position in ["[null,null,null]", "[0.5,null,0.5]", "[0.5,1e300,0.5]"] {
+            let mut data = record(position).unwrap();
+            assert_eq!(data.mend(), ["position"]);
+            assert_eq!(data.place(), None);
+            data.validate(uuid).unwrap();
+        }
+        let mut whole = record("[0.5,17.0,0.5]").unwrap();
+        assert!(whole.mend().is_empty());
+        assert_eq!(whole.place(), Some([0.5, 17.0, 0.5]));
+        // Still an error: not numbers at all.
+        assert!(record(r#"["a","b","c"]"#).is_err());
+        assert!(record("[0.5,17.0]").is_err());
+    }
 
     #[test]
     fn air_outside_the_supply_is_invalid() {

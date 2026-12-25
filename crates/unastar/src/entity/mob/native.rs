@@ -5,14 +5,15 @@ use unastar_data::actor_identifiers::ActorType;
 
 use super::constants::{
     ANIMAL_AMBIENT_SOUND_INTERVAL, BAT_FALL_DAMAGE_MULTIPLIER, BAT_FLIGHT_VERTICAL_FACTOR,
-    BAT_REST_CHANCE, BAT_WAKE_RANGE, BLAZE_FALL_DRAG, BLAZE_HOVER, CAT_FALL_DAMAGE_MULTIPLIER,
-    CHICKEN_FALL_DAMAGE_MULTIPLIER, CRAWLER_EYE_HEIGHT_RATIO, DEFAULT_AMBIENT_SOUND_INTERVAL,
-    FOX_SAFE_FALL_BONUS, GHAST_AMBIENT_SOUND_INTERVAL, GOAT_HORNS, HUSK_ARMOUR_POINTS,
+    BAT_REST_CHANCE, BAT_WAKE_RANGE, BEAM_TICKS, BLAZE_FALL_DRAG, BLAZE_HOVER,
+    CAT_FALL_DAMAGE_MULTIPLIER, CHICKEN_FALL_DAMAGE_MULTIPLIER, CRAWLER_EYE_HEIGHT_RATIO,
+    DEFAULT_AMBIENT_SOUND_INTERVAL, ELDER_BEAM_TICKS, FOX_SAFE_FALL_BONUS,
+    GHAST_AMBIENT_SOUND_INTERVAL, GOAT_HORNS, HUSK_ARMOUR_POINTS,
     MAGMA_CUBE_FALL_DAMAGE_MULTIPLIER, MAGMA_CUBE_JUMP_PER_SIZE, MOB_ATTACK_SOUND,
     MOB_CHARGE_SOUND, MOB_EYE_HEIGHT_RATIO, MOB_SHOOT_SOUND, MOB_THROW_SOUND,
-    NO_FALL_DAMAGE_MULTIPLIER, VEX_ARRIVAL_SLOWDOWN, VEX_PUSH_SCALE, VEX_WANDER_CHANCE,
-    VEX_WANDER_SPEED, VEX_WANDER_XZ, VEX_WANDER_Y, WING_FLAP_VERTICAL_DRAG,
-    WITCH_MAGIC_DAMAGE_SHARE, ZOMBIE_KNOCKBACK_RESISTANCE_BONUS,
+    NO_FALL_DAMAGE_MULTIPLIER, SPLIT_MAX_CHILDREN, SPLIT_MIN_CHILDREN, VEX_ARRIVAL_SLOWDOWN,
+    VEX_PUSH_SCALE, VEX_WANDER_CHANCE, VEX_WANDER_SPEED, VEX_WANDER_XZ, VEX_WANDER_Y,
+    WING_FLAP_VERTICAL_DRAG, WITCH_MAGIC_DAMAGE_SHARE, ZOMBIE_KNOCKBACK_RESISTANCE_BONUS,
 };
 
 /// The native traits of one actor class.
@@ -81,6 +82,9 @@ pub struct NativeTraits {
     pub hover: Option<HoverClass>,
     /// The sounds the class makes as it attacks.
     pub sounds: AttackSounds,
+    /// The horse classes rear (`mob::mounts::rear`) and walk up a whole block
+    /// while somebody drives them.
+    pub rears: bool,
     /// The class flops about on land (`mob::ai::swim`): BDS 1.26.51 plays
     /// `flop` for each of these once its water is gone (buckets-eggs
     /// capture).
@@ -108,6 +112,8 @@ pub struct NativeTraits {
     /// An adult's melee hit throws its target up and away on top of the
     /// knockback (`mob::combat::throw`): the hoglin and the zoglin.
     pub throws_target: bool,
+    /// The guardian classes: see [`GuardianClass`].
+    pub guardian: Option<GuardianClass>,
     /// Where the class sees from, as a share of its box height
     /// (`mob::ai::sensing`).
     pub eye_height_ratio: f64,
@@ -119,6 +125,18 @@ const fn eye_height_ratio(class: ActorType) -> f64 {
         ActorType::Silverfish | ActorType::Endermite => CRAWLER_EYE_HEIGHT_RATIO,
         _ => MOB_EYE_HEIGHT_RATIO,
     }
+}
+
+/// What the guardian classes do natively: only they use
+/// `behavior.guardian_attack` (`mob::ai::guardian`), they have spikes
+/// (`mob::combat::beam`), and they hop about on land.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GuardianClass {
+    /// The elder guardian: it shows `ELDER` (its BDS 1.26.51 summon), curses
+    /// players and hurts more.
+    pub elder: bool,
+    /// Ticks its beam burns until it hurts.
+    pub beam_ticks: u32,
 }
 
 /// The actor sound events a class makes as it attacks, beyond what its
@@ -184,7 +202,8 @@ pub struct BatClass {
     pub wake_range: f64,
 }
 
-/// What the slime classes do natively: they split into smaller copies when
+/// What the slime classes do natively (the slime, the magma cube and the
+/// sulfur cube): they split into smaller copies when
 /// they die (`mob::life::split`), report leaving the ground and landing in
 /// their `CLIENT_EVENT` actor data (`mob::ai::hop`), and the magma cube
 /// jumps higher the bigger it is.
@@ -194,7 +213,18 @@ pub struct SlimeClass {
     /// magma cubes of size 1, 2 and 4 rose 0.52, 0.62 and 0.82 on the
     /// first tick of a hop, its slimes 0.42 at every size.
     pub jump_per_size: f64,
+    /// How many smaller copies it leaves, at least and at most.
+    pub children: (u32, u32),
+    /// Its name goes to the copies.
+    pub names_children: bool,
 }
+
+/// What the slime does (BDS 1.26.51).
+const SLIME_CLASS: SlimeClass = SlimeClass {
+    jump_per_size: 0.0,
+    children: (SPLIT_MIN_CHILDREN, SPLIT_MAX_CHILDREN),
+    names_children: false,
+};
 
 /// Which native natural-spawn check an actor class runs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -271,6 +301,17 @@ impl NativeTraits {
             }),
             _ => None,
         };
+        let guardian = match actor_type {
+            ActorType::Guardian => Some(GuardianClass {
+                elder: false,
+                beam_ticks: BEAM_TICKS,
+            }),
+            ActorType::ElderGuardian => Some(GuardianClass {
+                elder: true,
+                beam_ticks: ELDER_BEAM_TICKS,
+            }),
+            _ => None,
+        };
         let throws_target = matches!(actor_type, ActorType::Hoglin | ActorType::Zoglin);
         let eye_height_ratio = eye_height_ratio(actor_type);
         let flight_vertical_factor = match actor_type {
@@ -285,6 +326,14 @@ impl NativeTraits {
                 | ActorType::Tadpole
                 | ActorType::Tropicalfish
         );
+        let rears = matches!(
+            actor_type,
+            ActorType::Horse
+                | ActorType::Donkey
+                | ActorType::Mule
+                | ActorType::SkeletonHorse
+                | ActorType::ZombieHorse
+        );
         let squid = matches!(actor_type, ActorType::Squid | ActorType::GlowSquid);
         let puffs = matches!(actor_type, ActorType::Pufferfish);
         let wither = matches!(actor_type, ActorType::Wither);
@@ -294,9 +343,18 @@ impl NativeTraits {
             _ => 0.0,
         };
         let slime = match actor_type {
-            ActorType::Slime => Some(SlimeClass { jump_per_size: 0.0 }),
+            ActorType::Slime => Some(SLIME_CLASS),
             ActorType::MagmaCube => Some(SlimeClass {
                 jump_per_size: MAGMA_CUBE_JUMP_PER_SIZE,
+                ..SLIME_CLASS
+            }),
+            // Its summon carries the class's `CLIENT_EVENT`. Provisional: it
+            // jumps as the slime does and leaves two copies, named like it
+            // (Minecraft Wiki).
+            ActorType::SulfurCube => Some(SlimeClass {
+                children: (2, 2),
+                names_children: true,
+                ..SLIME_CLASS
             }),
             _ => None,
         };
@@ -321,6 +379,7 @@ impl NativeTraits {
                 armour,
                 hover,
                 sounds,
+                rears,
                 flops,
                 squid,
                 puffs,
@@ -329,6 +388,7 @@ impl NativeTraits {
                 safe_fall_bonus,
                 witch,
                 throws_target,
+                guardian,
                 eye_height_ratio,
             },
             _ => Self {
@@ -344,6 +404,7 @@ impl NativeTraits {
                     ActorType::Bee
                     | ActorType::Blaze
                     | ActorType::Breeze
+                    | ActorType::CopperGolem
                     | ActorType::Ghast
                     | ActorType::IronGolem
                     | ActorType::SnowGolem => NO_FALL_DAMAGE_MULTIPLIER,
@@ -367,6 +428,7 @@ impl NativeTraits {
                 armour,
                 hover,
                 sounds,
+                rears,
                 flops,
                 squid,
                 puffs,
@@ -375,6 +437,7 @@ impl NativeTraits {
                 safe_fall_bonus,
                 witch,
                 throws_target,
+                guardian,
                 eye_height_ratio,
             },
         }
@@ -388,7 +451,9 @@ impl AttackSounds {
             ActorType::Blaze
                 | ActorType::Breeze
                 | ActorType::Ghast
+                | ActorType::Llama
                 | ActorType::SnowGolem
+                | ActorType::TraderLlama
                 | ActorType::Wither
         );
         Self {
@@ -482,13 +547,23 @@ impl SpawnClass {
             | A::CopperGolem
             | A::Hoglin
             | A::Npc
+            // Provisional: it spawns in any light (Minecraft Wiki).
+            | A::SulfurCube
             | A::SnowGolem
+            // The strider's check is not measured: taken to be the plain
+            // mob's, its rule asks for lava (provisional). So is the camel
+            // husk's, whose rule asks for the dark.
+            | A::CamelHusk
+            | A::Strider
             | A::Villager => Self::Mob,
             A::Bee
-            // The armadillo's and the turtle's checks are not measured: taken
-            // to be the animals' (provisional).
+            // The armadillo's, camel's, mooshroom's, polar bear's and turtle's
+            // checks are not measured: taken to be the animals' (provisional).
             | A::Armadillo
+            | A::Mooshroom
+            | A::PolarBear
             | A::Turtle
+            | A::Camel
             | A::Cat
             | A::Chicken
             | A::Cow
@@ -528,12 +603,13 @@ impl SpawnClass {
             | A::ZombieVillager
             | A::ZombieVillagerV2 => Self::Monster,
             A::Slime => Self::Slime,
-            // The axolotl's and the dolphin's checks are not measured: taken
-            // to be the fish's (provisional).
+            // The axolotl's, the dolphin's and the nautilus' checks are not
+            // measured: taken to be the fish's (provisional).
             A::Axolotl
             | A::Cod
             | A::Dolphin
             | A::GlowSquid
+            | A::Nautilus
             | A::Pufferfish
             | A::Salmon
             | A::Squid

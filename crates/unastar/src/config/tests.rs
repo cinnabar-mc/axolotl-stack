@@ -119,6 +119,7 @@ fn unknown_config_keys_are_rejected_instead_of_silently_ignored() {
         "[world.generator]\nkind = 'vanilla'\nseed = 42\nunexpected = true",
         "[world.generator]\nkind = 'super_flat'\nseed = 42",
         "[players]\nsave_on_disconect = false",
+        "[gameplay]\nprotecton = 'vanilla'",
         "[autosave]\ninterval = 30",
         "[[spawn_rules]]\nprevious_postion = true",
         "[[spawn_rules]]\nlocation = { x = 1.0, y = 2.0, z = 3.0, yaaw = 90.0 }",
@@ -231,36 +232,137 @@ fn difficulty_defaults_to_easy_and_reaches_runtime_configuration() {
     ));
 }
 
-/// Survival breaking is guarded unless `[gameplay] block_breaking = "bds"`
-/// (decision 0056); other values fail to load.
-#[test]
-fn block_breaking_defaults_to_guarded_and_reaches_runtime_configuration() {
-    use crate::server::config::BlockBreaking;
+/// Loads a config with this `[gameplay]` table.
+fn gameplay(table: &str) -> Result<UnastarConfig, ConfigError> {
     let file = ConfigFile::new();
-    std::fs::write(&file.0, VOID_WORLD).unwrap();
-    let config = UnastarConfig::load_or_create(&file.0).unwrap();
-    assert_eq!(
-        config.server_config().block_breaking,
-        BlockBreaking::Guarded
-    );
+    std::fs::write(&file.0, format!("{VOID_WORLD}[gameplay]\n{table}")).unwrap();
+    UnastarConfig::load_or_create(&file.0)
+}
 
-    std::fs::write(
-        &file.0,
-        format!("{VOID_WORLD}[gameplay]\nblock_breaking = 'bds'"),
-    )
-    .unwrap();
-    let config = UnastarConfig::load_or_create(&file.0).unwrap();
-    assert_eq!(config.server_config().block_breaking, BlockBreaking::Bds);
+/// `[gameplay]` reaches the runtime as one answer per entry of the register;
+/// without the table it is the standard tier, with every glitch closed.
+#[test]
+fn the_protection_reaches_runtime_configuration() {
+    use crate::protection::{Exploit, Protection, Tier};
+    let protection = |table: &str| gameplay(table).unwrap().server_config().protection;
+    assert_eq!(protection(""), Protection::of_tier(Tier::Standard));
+    assert_eq!(protection(""), Protection::default());
+    for tier in Tier::ALL {
+        assert_eq!(
+            protection(&format!("rules = 'bedrock'\nprotection = '{tier}'")),
+            Protection::of_tier(tier)
+        );
+    }
+    let mixed = protection("protection = 'vanilla'\nexceptions = ['block:fast_breaking']");
+    assert!(!mixed.allows(Exploit::FastBreaking));
+    assert!(mixed.allows(Exploit::AirBreaking));
+}
 
-    std::fs::write(
-        &file.0,
-        format!("{VOID_WORLD}[gameplay]\nblock_breaking = 'lenient'"),
-    )
-    .unwrap();
-    assert!(matches!(
-        UnastarConfig::load_or_create(&file.0),
-        Err(ConfigError::Parse { .. })
-    ));
+/// What cannot be meant stops the start, and says what to write.
+#[test]
+fn mistakes_in_the_protection_stop_the_start() {
+    let mistakes: &[(&str, &[&str])] = &[
+        // Unknown names list the nearest ones.
+        (
+            "exceptions = ['allow:piston_dupe']",
+            &["piston_dupe", "\"piston_duplication\"", "protection.md"],
+        ),
+        (
+            "exceptions = ['block:fast_braking']",
+            &["\"fast_breaking\""],
+        ),
+        ("exceptions = ['fast_breaking']", &["allow:", "block:"]),
+        ("exceptions = ['java:attack_cooldown']", &["not built yet"]),
+        // The limits have no switch.
+        (
+            "exceptions = ['allow:false_item_requests']",
+            &["closed in every tier"],
+        ),
+        (
+            "exceptions = ['allow:relay_flood']",
+            &["closed in every tier"],
+        ),
+        ("exceptions = ['allow:force_op']", &["does not exist"]),
+        (
+            "exceptions = ['allow:fast_breaking', 'block:fast_breaking']",
+            &["both allows and blocks", "fast_breaking"],
+        ),
+        (
+            "block_breaking = 'guarded'\nexceptions = ['allow:air_breaking']",
+            &["both allows and blocks", "old name", "remove it"],
+        ),
+        ("rules = 'java'", &["not built yet", "bedrock"]),
+        ("rules = 'bedrok'", &["bedrok", "\"bedrock\""]),
+        (
+            "protection = 'none'",
+            &["vanilla", "standard", "competitive"],
+        ),
+        ("on_violation = 'ban'", &["correct", "log", "kick"]),
+        ("block_breaking = 'lenient'", &["guarded", "bds"]),
+    ];
+    for (table, hints) in mistakes {
+        let error = gameplay(table).expect_err(table).to_string();
+        for hint in *hints {
+            assert!(error.contains(hint), "{table}: no {hint:?} in: {error}");
+        }
+    }
+}
+
+/// `block_breaking` (decision 0056) still means what it meant, and the notice
+/// names what to write instead.
+#[test]
+fn the_old_block_breaking_key_still_works() {
+    use crate::protection::{Protection, Tier};
+    for (tier, old, same_as) in [
+        ("standard", "guarded", Tier::Standard),
+        ("standard", "bds", Tier::Vanilla),
+        ("vanilla", "bds", Tier::Vanilla),
+        ("vanilla", "guarded", Tier::Standard),
+    ] {
+        let config = gameplay(&format!("protection = '{tier}'\nblock_breaking = '{old}'")).unwrap();
+        let resolved = config.server_config().protection;
+        for exploit in [
+            crate::protection::Exploit::FastBreaking,
+            crate::protection::Exploit::AirBreaking,
+        ] {
+            assert_eq!(
+                resolved.allows(exploit),
+                Protection::of_tier(same_as).allows(exploit),
+                "{old} in {tier}: {exploit:?}"
+            );
+        }
+        let notices = config.gameplay.notices();
+        assert_eq!(notices.len(), 1, "{notices:?}");
+        assert!(notices[0].contains("`gameplay.block_breaking`"));
+        let needless = tier == "standard" && old == "guarded" || tier == "vanilla" && old == "bds";
+        assert_eq!(notices[0].contains("remove the line"), needless);
+        assert_eq!(notices[0].contains(":fast_breaking"), !needless);
+    }
+}
+
+/// The line at the start names the tier and the exceptions; an exception
+/// that changes nothing is pointed out.
+#[test]
+fn the_start_says_what_is_protected() {
+    let quiet = gameplay("").unwrap().gameplay;
+    assert_eq!(quiet.notices(), Vec::<String>::new());
+    let summary = quiet.summary();
+    assert!(summary.contains("standard"), "{summary}");
+    assert!(summary.contains("Exceptions: none"), "{summary}");
+
+    let table = "protection = 'competitive'\non_violation = 'kick'\n\
+                 exceptions = ['allow:fast_breaking', 'block:air_breaking', 'block:zero_tick_farm']";
+    let config = gameplay(table).unwrap().gameplay;
+    let summary = config.summary();
+    for part in ["bedrock", "competitive", "\"allow:fast_breaking\"", "kick"] {
+        assert!(summary.contains(part), "{summary}");
+    }
+    let notices = config.notices();
+    assert_eq!(notices.len(), 4, "{notices:?}");
+    assert!(notices[0].contains("competitive") && notices[0].contains("not built"));
+    assert!(notices[1].contains("kick") && notices[1].contains("honest"));
+    assert!(notices[2].contains("block:air_breaking") && notices[2].contains("already"));
+    assert!(notices[3].contains("block:zero_tick_farm") && notices[3].contains("no code"));
 }
 
 #[test]

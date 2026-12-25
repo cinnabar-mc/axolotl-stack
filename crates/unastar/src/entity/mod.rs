@@ -8,9 +8,11 @@
 //!   kinds, the definition stack, bound events, families, flags, properties,
 //!   attributes and actor metadata).
 //! - [`mob`]: behaviour-pack driven living mobs built on that layer.
+//! - [`painting`]: pictures on walls.
 //! - [`player_life`]: player damage, death and respawn.
 //! - [`projectile`]: thrown projectile actors (the egg).
 //! - [`riding`]: actors sitting on mobs.
+//! - [`vehicle`]: boats and minecarts.
 
 #[cfg(test)]
 mod bds_send_range;
@@ -24,12 +26,15 @@ pub(crate) mod goal_selector;
 pub mod item_drop;
 pub mod mob;
 pub(crate) mod navigation;
+pub mod painting;
 pub mod player_life;
 pub mod projectile;
 pub mod riding;
 pub mod send_range;
 pub mod spawning;
 pub mod systems;
+pub mod vehicle;
+pub mod wire_type;
 pub mod xp_orb;
 
 pub use bundles::*;

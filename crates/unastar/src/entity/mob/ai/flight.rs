@@ -251,9 +251,9 @@ impl GoalContext<'_> {
                 movement: WalkMovement::Fly,
                 lift_height: 0.0,
             };
-            let staging = &mut self.states.staging.waypoints;
+            let staging = &mut self.states.staging;
             staging.clear();
-            staging.extend([waypoint(feet), waypoint(goal)]);
+            staging.waypoints.extend([waypoint(feet), waypoint(goal)]);
             true
         } else {
             let (world, table, policy) = (self.world, self.table, self.policy);
@@ -395,6 +395,8 @@ mod tests {
             liquid: None,
             movement: 0.3,
             underwater: 0.02,
+            lava: 0.02,
+            lava_walker: false,
             climb_speed: None,
             jump_scale: 1.0,
         }

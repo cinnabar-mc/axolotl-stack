@@ -103,6 +103,10 @@ pub const LIVING_GRAVITY: f64 = 0.08;
 pub const LIVING_VERTICAL_DRAG: f64 = 0.98;
 /// Horizontal multiplier per tick: block friction × this (air: this alone).
 pub const LIVING_FRICTION_FACTOR: f64 = 0.91;
+/// How high a step a driven horse walks up (Minecraft Wiki "Horse": one
+/// block). Mojang's note on `minecraft:input_ground_controlled` says half a
+/// block for ridden mobs in general: provisional.
+pub const HORSE_DRIVEN_STEP: f64 = 1.0;
 /// Block friction used when the sampled support block is air.
 pub const DEFAULT_BLOCK_FRICTION: f64 = 0.6;
 /// Ground acceleration is `speed × (NORMAL_GROUND_FRICTION / friction)³`.
@@ -517,7 +521,7 @@ pub const LEGACY_BUCKET_ITEMS: [(i16, &str); 11] = [
 /// modern item; matched without regard to case, as item names are.
 /// Provisional: pmmp's BedrockItemUpgradeSchema, which agrees with the identity BDS reports for
 /// its own `muttonRaw` furnace recipe input.
-pub const LEGACY_ITEM_NAMES: [(&str, &str); 4] = [
+pub const LEGACY_ITEM_NAMES: [(&str, &str); 6] = [
     // The pig's `item_controllable` and `boostable`.
     ("minecraft:carrotOnAStick", "minecraft:carrot_on_a_stick"),
     ("minecraft:muttonRaw", "minecraft:mutton"),
@@ -526,7 +530,17 @@ pub const LEGACY_ITEM_NAMES: [(&str, &str); 4] = [
     ("minecraft:netherStar", "minecraft:nether_star"),
     // The wolf's `healable` items.
     ("minecraft:clownfish", "minecraft:tropical_fish"),
+    // The horse's `equippable` slot (the item's own description id names it).
+    (
+        "minecraft:horsearmordiamond",
+        "minecraft:diamond_horse_armor",
+    ),
+    // What lights the sulfur cube.
+    ("minecraft:fireball", "minecraft:fire_charge"),
 ];
+/// Items that were one item in sixteen colours and that the packs still name
+/// so (the llama's carpet).
+pub const DYED_FAMILIES: [&str; 1] = ["minecraft:carpet"];
 /// The legacy loot item name that picks its wool item by data value
 /// (the palette colour): `minecraft:wool` with data 14 is red wool.
 pub const LEGACY_WOOL: &str = "minecraft:wool";
@@ -1479,6 +1493,34 @@ pub const SQUID_TURN_SHARE: f32 = 0.1;
 pub const SQUID_FLEE_TICKS: u64 = 100;
 /// ... while its attacker is within this many blocks.
 pub const SQUID_FLEE_RANGE: f64 = 10.0;
+
+// --- Guardians (`mob::ai::guardian`, `mob::combat::beam`) --------------------
+// Provisional throughout: no capture shows a guardian do any of it.
+
+/// Ticks a guardian's beam burns until it hurts, and an elder's: the Minecraft
+/// Wiki's 4 and 3 seconds.
+pub const BEAM_TICKS: u32 = 80;
+pub const ELDER_BEAM_TICKS: u32 = 60;
+/// Ticks after a beam in which a guardian takes no new target. With the
+/// one-in-20 draw a tick its definition gives the target goal, about the 3
+/// seconds the wiki gives between two beams.
+pub const BEAM_REST_TICKS: u64 = 40;
+/// What the spikes of a guardian do to whoever hits it by hand; the wiki's.
+pub const SPIKES_DAMAGE: f32 = 2.0;
+/// The sideways and the upward speed of a guardian's hop on land; Java
+/// Edition's.
+pub const GUARDIAN_HOP: (f64, f64) = (0.4, 0.5);
+/// The elder's curse: Mining Fatigue III for five minutes, on every player
+/// within this many blocks that does not have it, looked for this often (the
+/// wiki: at once, for players that lost it too).
+pub const CURSE_RANGE: f64 = 50.0;
+pub const CURSE_CHECK_TICKS: u64 = 20;
+pub const CURSE_LEVEL: u8 = 2;
+pub const CURSE_TICKS: u32 = 6_000;
+/// `movement.sway` also sways up and down: this many times as fast as sideways,
+/// with this share of its strength; Java Edition's guardian.
+pub const SWAY_LIFT_FREQUENCY: f64 = 1.5;
+pub const SWAY_LIFT_SHARE: f64 = 0.25;
 
 // --- Shore animals (`mob::ai::{shore, dolphin, frog}`, `server::game::eggs`) ----
 

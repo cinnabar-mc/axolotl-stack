@@ -426,6 +426,35 @@ async fn unreadable_level_data_stops_the_start_and_stays_on_disk() {
     assert!(kept.contains(&(bad, vec![1, 2, 3])));
 }
 
+#[tokio::test]
+async fn maps_survive_a_restart_and_are_read_when_someone_wants_them() {
+    use crate::server::game::maps::Wanted;
+    use crate::server::game::maps::data::{MapData, SIDE, pixel};
+    let dir = tempfile::tempdir().unwrap();
+    let drawn = {
+        let (mut h, _provider) = harness_in(dir.path()).await;
+        let mut map = MapData::around(500, -500, 0, 0);
+        map.draw(3, &[Some(pixel(0x123456)); SIDE]);
+        let mut maps = h.world().resource_mut::<Maps>();
+        maps.insert(7, map.clone(), 0);
+        maps.insert(-3, map.locked_copy(7), 0);
+        save(&mut h).await;
+        assert_eq!(h.world().resource::<Maps>().unsaved().len(), 0);
+        map
+    };
+    let (mut h, _provider) = harness_in(dir.path()).await;
+    let mut maps = h.world().resource_mut::<Maps>();
+    assert_eq!(maps.count(), 0, "none is read before it is wanted");
+    for (id, locked, parent) in [(7, false, None), (-3, true, Some(7))] {
+        assert_eq!(maps.want(id, 0), Wanted::Later);
+        maps.arrive(0);
+        let map = maps.get(id).expect("saved");
+        assert!(map.pixels() == drawn.pixels(), "{id}");
+        assert_eq!((map.center, map.scale), (drawn.center, drawn.scale));
+        assert_eq!((map.locked, map.parent), (locked, parent));
+    }
+}
+
 #[test]
 fn players_and_saved_actors_keep_their_scores_while_away() {
     let mut h = Harness::new();

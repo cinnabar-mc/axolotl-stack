@@ -29,7 +29,8 @@ pub enum SelectorKind {
     AllEntities,
     /// `@s`
     Executor,
-    /// `@initiator`: the player who talked to an NPC; never set by chat commands.
+    /// `@initiator`: the player who talked to an NPC; never set by chat
+    /// commands (`CommandContext` puts it in the place of `@s`).
     Initiator,
 }
 

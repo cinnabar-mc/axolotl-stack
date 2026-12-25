@@ -195,17 +195,14 @@ pub async fn accept_join_sequence(
     world.state.apply(&mut join_params.start_game);
     // The player's game mode travels in StartGame only: BDS sends no
     // SetPlayerGameType during the join.
-    join_params.start_game.game_type =
-        crate::server::game::join::game_type(config.server.default_gamemode);
-    if let Some(saved) = &saved_data {
-        join_params.start_game.game_type = match saved.game_mode {
-            0 => jolyne::valentine::EnumsGameType::Survival,
-            1 => jolyne::valentine::EnumsGameType::Creative,
-            2 => jolyne::valentine::EnumsGameType::Adventure,
-            6 => jolyne::valentine::EnumsGameType::Spectator,
-            _ => unreachable!("player state validated on load"),
-        };
-    }
+    // Their own, then the default an operator chose, then the configured one.
+    join_params.start_game.game_type = crate::server::game::join::game_type(
+        saved_data
+            .as_ref()
+            .and_then(|saved| crate::server::game::join::own_game_mode(saved.game_mode))
+            .or_else(|| world.state.default_game_mode())
+            .unwrap_or(config.server.default_gamemode),
+    );
     // The world spawn when one is set (BDS sends it even to a player who
     // spawns elsewhere), else where this player spawns.
     join_params.start_game.settings.default_spawn_block_position = match world.state.world_spawn() {
@@ -284,6 +281,8 @@ pub async fn accept_join_sequence(
 /// `Ok(None)` means first join (no provider, no UUID, or no record). A record
 /// that can't be read, parsed or validated is an error and is left untouched:
 /// joining with defaults instead would let that session's save overwrite it.
+/// Only a number that is not finite is replaced ([`PlayerData::mend`]): the
+/// rest of the record is whole.
 pub async fn load_player_data(
     provider: Option<&dyn PlayerProvider>,
     uuid: Option<&str>,
@@ -295,7 +294,15 @@ pub async fn load_player_data(
         return Ok(None);
     };
     match provider.load(uuid).await? {
-        Some(data) => {
+        Some(mut data) => {
+            let mended = data.mend();
+            if !mended.is_empty() {
+                tracing::error!(
+                    %uuid,
+                    fields = ?mended,
+                    "Saved player data has numbers that are not finite; using a new player's"
+                );
+            }
             data.validate(uuid)?;
             Ok(Some(data))
         }
@@ -353,17 +360,22 @@ pub async fn resolve_spawn_in_world(
         if rule.previous_position {
             if let Some(saved) = saved_data
                 && saved.dimension == world_dimension
+                && let Some([x, y, z]) = saved.place()
             {
                 return SpawnLocation {
-                    x: saved.position[0] as f32,
-                    y: saved.position[1] as f32,
-                    z: saved.position[2] as f32,
+                    x: x as f32,
+                    y: y as f32,
+                    z: z as f32,
                     yaw: saved.rotation[0],
                     pitch: saved.rotation[1],
                 };
             }
+            // A record that lost its position answers for the file too: the
+            // two are saved together.
             if let Some(last) = &last_position
                 && last.dimension == world_dimension
+                && saved_data.is_none_or(|saved| saved.place().is_some())
+                && last.location.is_finite()
             {
                 return last.location;
             }
@@ -554,6 +566,28 @@ mod tests {
             resolve(vec![previous(), fixed(1.0)], &store.0, Some(&in_world)).await,
             33.25
         );
+    }
+
+    /// A record whose position is no number, and the last-position file saved
+    /// with it, place nobody: the player joins at the spawn.
+    #[tokio::test]
+    async fn a_position_that_is_no_number_joins_at_the_spawn() {
+        let store = Store::new("nowhere");
+        let nowhere = saved(f64::NAN, 0);
+        assert_eq!(
+            resolve(vec![previous(), fallback(3.0)], &store.0, Some(&nowhere)).await,
+            3.0
+        );
+        for (x, spawn) in [(f32::NAN, 3.0), (55.0, 55.0)] {
+            let last = PlayerLastPosition {
+                dimension: 0,
+                location: at(x),
+            };
+            store.0.save_last_position(UUID, &last).await.unwrap();
+            let rules = || vec![previous(), fallback(3.0)];
+            assert_eq!(resolve(rules(), &store.0, None).await, spawn);
+            assert_eq!(resolve(rules(), &store.0, Some(&nowhere)).await, 3.0);
+        }
     }
 
     #[tokio::test]

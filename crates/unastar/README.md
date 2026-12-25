@@ -63,6 +63,26 @@ directory. The old sample's `[world.storage]` table and its `data_dir`,
 a configuration error: remove that table and use the supported `[world]` keys.
 Player storage remains configured separately under `[players]`.
 
+### Rules and protection
+
+`[gameplay]` says whose game a world plays and how much of what players can get away with is closed
+([decision 0114](../../docs/decisions/0114-choose-rules-and-protection-not-single-switches.md)):
+
+| Key | Values |
+|---|---|
+| `rules` | `"bedrock"` (BDS 1.26.51); `"java"` is planned |
+| `protection` | `"vanilla"`: BDS with its confirmed glitches. `"standard"` (default): without duplications and what only a modified client can do. `"competitive"`: also without glitches that give an edge, and judged tighter |
+| `exceptions` | single entries otherwise than the tier: `["allow:fast_breaking", "block:air_breaking"]`. An unknown name stops the start and lists the nearest ones |
+| `on_violation` | besides the right result, which a client always gets: `"correct"` nothing, `"log"` a line, `"kick"` also a kick for a client that goes on |
+
+[docs/guides/protection.md](../../docs/guides/protection.md) lists every glitch and check with its tier and its
+evidence. It is made from the register in `src/protection/register.rs`, the only place that knows them; code asks
+`Protection::of(world).allows(Exploit::…)`, or a `Guard` in a system. Today `competitive` closes nothing more than
+`standard`, because what only it closes is not built yet. The server logs the tier and the exceptions when it starts.
+`block_breaking`, the setting before this one, still works and logs what to write instead.
+
+No setting gives anybody rights or lifts the limits below.
+
 ## Client input limits
 
 Each joined session has its own bounded queue of decoded packets (512 packets). The
@@ -141,10 +161,10 @@ A client can seek these out, so they cover about one tick of movement (1.5
 blocks horizontally, 4 vertically) and never pass through a block the
 simulation reproduces; beyond that the copy judges the input:
 - inputs near blocks with movement rules the simulation does not reproduce
-  yet: falling water, flowing lava, beds and powder snow (`MotionTable`, both
+  yet: falling water, flowing lava and powder snow (`MotionTable`, both
   block layers; `Block::confirmed`). Water sources and flowing water, bubble
   columns, ladders, vines and the climbing plants, scaffolding, sweet berry
-  bushes, honey, soul sand, slime, cobwebs, ice and lava sources are judged:
+  bushes, honey, soul sand, slime, beds, cobwebs, ice and lava sources are judged:
   the movement differential (`tools/movement-diff`) matches BDS on them;
 - depth strider near water, swift sneak while sneaking, soul speed near soul
   sand or soil;
@@ -160,18 +180,23 @@ Two more cases are covered:
 - The first input after joining or respawning is trusted when it is within 2
   blocks of the spawn point.
 
-Where the simulation moves the copy by a rule no BDS run confirms
+Where the simulation does not know or not yet follow BDS's rule for a height
 (`Changes::unconfirmed`), the input is judged all the same, but the copy first
 follows the client's height and vertical speed as far as the rules in question
 can take them (`movement::authority::follow`). A client gains nothing by
 repeating a false one: `a_dishonest_swimmer_gains_nothing_by_repeating` and its
 neighbours in `unastar-rules` try 400 inputs each. The cases:
 - a swimmer holding the jump key;
-- a swimmer in the water at the surface, from the input its head leaves it
-  until it sprints no more, stands or dives;
-- a body in a bubble column faster than the BDS runs show (0.638 a tick up,
-  0.674 in the top block, 0.3 down, 0.275 in the top block), in two columns
-  side by side, or in one with neither a column nor air above it.
+- a swimmer that has come up to the surface, until it stops swimming there, and
+  again once its eyes are under: BDS goes by the look two inputs earlier, which
+  the simulation does not know.
+
+Whatever the blocks around it, the copy's position and velocity stay numbers: a
+tick that works out anything else is a bug, logged as an error, and the copy
+keeps its last ones (`movement::step`, `Changes::not_finite`). A player's saved
+record never holds a number that is not finite either, and one that does (saved
+by an older server) loads with a new player's number there, or without a
+position, which puts the player at the spawn point (`PlayerData::mend`).
 
 A situation leaves the trusted list only with a BDS run of the sweep client that
 covers it without corrections. The movement replays in `entity/player_life/tests/` assert
@@ -839,10 +864,22 @@ their native summons; nothing else of them is captured, so the parity rows list 
 as provisional. A fox carries one item in its main hand and trusts the players who fed its parents,
 saved by UUID (`mob::life::trust`); a panda's food is in its hand too. A sniffer lays its egg as an
 item, and the placed egg keeps its cracks in the block and its time in memory
-(`server::game::growth::sniffer_egg`): one whose chunk was unloaded waits its current crack out again.
+(`server::game::growth::sniffer_egg`): after a restart it waits its current crack out again.
 Shared parts for later mobs: `giveable`, `scheduler`, `is_pregnant` with `breedable`'s
 `causes_pregnancy` and `environment_requirements`, `raid_garden` on plants with berries, and filters
 that ask about a block (`components::block_filter`).
+
+The sulfur cube and the copper golem (`src/entity/mob/tests/{sulfur_cube,copper_golem}.rs`) equal
+their native summons; no other capture has them, so most numbers are provisional in the parity rows.
+What a cube holds decides what it is: `on_equipment_changed` swaps its component groups
+(`mob::life::equipment_events`), and a cube with a block has no AI but a body that players kick
+(`mob::ai::ball`) and launch (`mob::combat::launch`, the player's own `apply_knockback_rules`), with
+its own friction, air drag, bounciness (`MotionModifiers`) and buoyancy (`mob::mounts::buoyancy`). A
+golem carries items between chests (`mob::ai::transport`): the items move at the end of a look into
+the chest, in one step on the slots as they are then (`server::game::containers::golem`). Its statue
+keeps the golem in the block's actor (`server::game::golem_statue`). Shared parts for later mobs:
+event actions and events on a block (`mob::event_actions`), interaction rows that fill or empty an
+equipment slot, filters about equipment tags, slots, yaw and redstone (`mob::gear_facts`).
 
 The wolf, the cat and the ocelot follow their definitions; only their summons are
 compared with BDS (`src/entity/mob/tests/{pets,cats}.rs`), as no capture has a
@@ -852,6 +889,18 @@ following, teleporting, the owner's fights, begging) are in `mob::ai::{owner, be
 the interactions (taming, trust, healing, sit and stand) in
 `mob::interaction::pets`. The rules that come from Java Edition or the Minecraft
 Wiki are listed in `docs/research/mob-runtime-constants.md` (Pets).
+
+Horses, donkeys, mules and the undead horses share one engine, `mob::mounts`, that
+other mounts can use, as it only follows their definitions: taming by riding and
+feeding (`temper`), saddle, armour and chest (`storage`), the screen (`screen`), the
+driver's keys, charged jump and corrections (`steer`, with the goals in
+`mob::ai::ride_tamed`; decision 0104), the stats a mob draws, saves and hands on
+(`stats`), floating (`buoyancy`) and the skeleton trap (`trap`). A mount's items are
+in its `MobInventory` and nowhere else; every change goes through
+`storage::change`. Their summons equal the native ones
+(`src/entity/mob/tests/horses.rs`); what a client is told of the seat and the screen
+follows public BDS captures, and the riding values come from Java Edition
+(`docs/research/mob-runtime-constants.md`, Horses).
 
 The bat (`sweep.py bat --client-capture`: bats under the open sky, resting in
 one-block rooms, hurt, unroofed and approached, distilled by
@@ -905,6 +954,22 @@ zombies seek turtle eggs out. The axolotl plays dead (`mob::ai::play_dead`), the
 frog eats small slimes and magma cubes (`mob::ai::frog`), the dolphin comes up
 for air, leaps and swims with players (`mob::ai::dolphin`). Their summons match
 BDS; none of what they do was swept, so their parity rows list it as provisional.
+
+Guardians swim with the control of the fish, which `sway_amplitude` swings about,
+and stay within the restriction of their `minecraft:home`. `mob::ai::guardian`
+runs their beam: the server looks along it on every tick and `mob::combat::beam`
+deals its damage. A guardian that does not swim has its spikes out. The elder
+curses the players around it. Only their summons are compared with BDS; ocean
+monuments spawn neither of them yet.
+
+Nautiluses are mounts like the horses, with the control of the fish. Under water
+`minecraft:free_camera_controlled` lets a ridden one go where its rider looks
+(`mob::ai::ride_tamed`), at the speed and with the dash the server works out from
+the keys; a position the client sends moves neither. The air of its rider pauses
+(`player_life::breath`). A wild one that is hurt dashes at its attacker
+(`mob::ai::aquatic_charge`, `mob::combat::charge`), and a drowned that touches a
+wild zombie nautilus gets on it (`mob::ai::pull_in`). Only their summons are
+compared with BDS.
 
 Flyers with a path carry `minecraft:navigation.hover` (they stay up) or
 `minecraft:navigation.fly` (they come down when they have nowhere to go). Every
@@ -1033,6 +1098,32 @@ of the complete timing/motion matrix.
 
 
 
+### Boats and minecarts
+
+`src/entity/vehicle/` runs the boats and minecarts, with a chest or hopper and without; the command block
+minecart runs no command yet. They come from their definitions as mobs do, but have no health, AI or living
+physics.
+
+- A boat floats, sinks over a downward bubble column by its definition's own events, carries two, and is
+  steered by the first player in it, who takes the first seat from a mob. That client reports where the boat is; the server takes the report only where a
+  boat could be, and otherwise corrects it ([decision 0101](../../docs/decisions/0101-bound-what-a-steering-client-reports-of-its-boat.md)).
+- Minecarts are moved by the server alone, on every rail shape. Powered rails drive and brake them, activator
+  rails throw riders out and light TNT, detector rails feel them.
+- A vehicle has structural integrity instead of health and breaks into its item and what it holds.
+- The chest of a minecart or boat is the inventory of a mount (`src/entity/mob/mounts/{storage,screen}.rs`),
+  opened as a plain container. Hoppers, droppers and comparators reach it, and a hopper minecart fills itself
+  (`src/server/game/containers/actors.rs`).
+
+BDS 1.26.51 was measured for their spawn packets, how they fall and how a minecart runs on straight rails
+(`src/entity/mob/tests/vehicles.rs`). The other numbers are provisional and listed in the parity rows.
+
+### Armor stands
+
+`src/entity/mob/armor_stand/` is what an armor stand's definition does not say. It spawns, falls and is saved
+as a mob, but has no AI. A player gives it one item at a time and takes one back, by where it looks; sneaking,
+or a redstone signal, changes its pose. Two quick hits break it into its item, an explosion, `/kill` or fire
+leave only what it wore. Every item is in one place at any time: a use moves it in one step.
+
 ### Mob movement replication
 
 **Who sees what.** Every actor, players included, is sent to the players in its
@@ -1086,6 +1177,12 @@ Commands follow BDS 1.26.51 (`src/command/`):
   Feedback is BDS's `CommandOutputPacket`: the same translation keys,
   parameters, success flags and counts, plus the side packets BDS sends
   (rawtext target messages, `UpdatePlayerGameType`, `MovePlayer`, …).
+- **Command and structure blocks** (`src/server/game/operator_blocks/`) can be
+  placed, opened, edited and broken by operators in creative only. A stored
+  command runs from a source of its own at the level `gamedirectors`, never as
+  the console or as a player; `commandBlocksEnabled`, `commandBlockOutput` and
+  `maxCommandChainLength` are read
+  ([decision 0124](../../docs/decisions/0124-give-stored-commands-a-level-of-their-own.md)).
 - **Evidence is a replayed capture.** `tools/bds-sweep/command-script.txt`
   (908 steps in segments, including server-console lines and a second player
   who joins, watches and leaves) was run on BDS 1.26.51 and its answers
@@ -1126,21 +1223,19 @@ copied on purpose are in `docs/quirks/bds.md`. Known differences from BDS:
 
 | Command | Difference | Why |
 |---|---|---|
-| `/give`, `/clear`, `/setblock`, `/fill`, `/clone` | Legacy names with old block states map only for the colour families (and `/give`'s data values also for log, log2 and planks); other legacy names fail with "not implemented" | No full legacy item/block upgrade table yet |
+| Old block and item names (`unastar_data::legacy_names`) | A data value no item has answers `commands.give.item.invalid` | Not measured |
 | `/give` | `PlayerHotbar` sent with `shouldselectslot=true` | Shared inventory resync |
-| `/gamemode` | `default` puts the player in the configured mode instead of keeping it on `default` | No `default` player mode |
 | `/weather` without a duration | Lasts 6000 to 18000 ticks | Not measured |
 | `/setworldspawn` | New players stand in the world spawn block; BDS's `spawnRadius` spread is not applied | Not measured |
-| `/scoreboard` | `belowname` sends no score actor data | Not built |
 | `/tickingarea` | Only areas of the world's own dimension load; preloaded areas load like any other, at once and after what players need, and mobs spawn in an area only near a player | One dimension per world; when BDS loads areas is not measured |
-| `/fill`, `/clone`, `/structure` | One `UpdateBlock` per block instead of `UpdateSubChunkBlocks`; `/clone` copies no block-entity data; `/structure` neither turns block states with the box nor saves block entities or entities | Block update path |
+| `/clone`, `/structure` | Whether BDS's `/clone` copies block-entity data, as ours does, is not measured; `/structure` saves no dropped items, plays no animation and leaves out what is not loaded | Not built |
 | `/execute` | `in nether` and `in the_end` answer as BDS does where nothing is loaded for `testfor`, `setblock`, `testforblock`, `fill`, `clone`, `summon` and `if block`; any other command there (and `if blocks`) fails with "not implemented" | One dimension per world |
-| `/replaceitem` | The turtle helmet makes no equip sound; a mob's sounds above its feet, not at its snout | Not measured; no head offset per mob |
+| `/replaceitem` | What a mob puts on its head sounds above its feet, not at its snout | No head offset per mob |
 | `/mobevent`, `/scriptevent` | Switches and events are kept or acknowledged but nothing acts on them | No mob events or behaviour-pack scripts |
 | `/aimassist` | `set` always answers that the camera type is unsupported | The client's camera type is not tracked |
-| `/place`, `/locate` | `/place` answers only an unknown structure name; `/locate` finds no structure in flat and void worlds; placing, structure search in generated terrain and biome search answer "not implemented" | No command-driven placement; BDS's search order is not measured |
+| `/place`, `/locate` | `/place feature` builds the 63 features the Java-style generator has too; jigsaw structures, feature rules and other features answer "not implemented". `/locate` answers when its search is done, one search a player ([0136](../../docs/decisions/0136-search-for-places-on-a-thread-of-its-own.md)) | BDS's search order and its answers to `/place` are not measured |
 | `/script`, `/wsserver`, `/reloadconfig`, `/reloadpacketlimitconfig` | Answer as BDS without script packs; `script diagnostics stopcapture` answers "not implemented"; no websocket connection is made | No script runtime or websocket client |
-| `/dialogue`, `/gametest` | Answer as BDS does for a world without NPC dialogue or GameTests | No NPC dialogue; no behaviour-pack scripts |
+| `/gametest` | Answers as BDS does for a world without GameTests | No behaviour-pack scripts |
 | `/tellraw`, `/titleraw` | A malformed JSON message's syntax error names another token | Unastar parses JSON in one piece |
 | `/help` | Lists the operator listing for the console too | Owner-only usage lines were not captured |
 | Item names in feedback | Flattened block items without their own language key use the title-cased identifier ("Red Wool") | Block names are measured as translation keys only |
@@ -1216,16 +1311,18 @@ Survival breaking follows BDS input by input:
   at once if it is no slower than the progress built over the air.
 
 `server/game/blocks/breaking_tests.rs` replays BDS captures of all of this, one with a second
-player watching, with `[gameplay] block_breaking = "bds"`. The default, `"guarded"`
-([decision 0056](../../docs/decisions/0056-guarded-block-breaking.md)), changes two things a
-modified client could use: at most one input of progress counts per server tick since the
+player watching, in the `vanilla` protection tier. The default tier, `standard`, guards breaking
+([decision 0056](../../docs/decisions/0056-guarded-block-breaking.md)): it closes two things a
+modified client could use (`fast_breaking` and `air_breaking` in the
+[register](../../docs/guides/protection.md)). At most one input of progress counts per server tick since the
 progress began (a lagging client may catch up, never get ahead), and the progress begins again
 when the block at the position is no longer the one being broken.
 Block break/place intents dispatch before mutation; cancellation sends authoritative
 corrections. Allowed intents revalidate current state before committing, and
-Survival placement consumes one server-owned selected item. Placement does not
-replace occupied blocks. Item-specific replacement, adventure CanPlaceOn/CanDestroy
-rules, and unsupported inventory operations are not implemented.
+Survival and adventure placement consumes one server-owned selected item. Placement
+does not replace occupied blocks. An adventure player breaks and uses items only on the
+blocks its item's `can_destroy` and `can_place_on` lists name (`blocks/adventure.rs`).
+Item-specific replacement and unsupported inventory operations are not implemented.
 
 Survival block clicks answer like BDS 1.26.51 click by click
 (`server/game/placement_capture_tests.rs` replays the 780 captured clicks of
@@ -1270,7 +1367,7 @@ later tick. An update takes each dust's level from the outputs as they stand (an
 the dust), then the new outputs of repeaters (delay, pulse stretching, locking), comparators
 (compare, subtract, block and container readings), torches (burnout) and observers, then the
 blocks power acts on: lamps, doors, trapdoors, fence gates, copper bulbs, hoppers (locked),
-dispensers, droppers, crafters (`triggered_bit` only) and powered and activator rails. Which
+dispensers, droppers, crafters and powered and activator rails. Which
 blocks conduct, cut climbing dust and let dust climb are measured per block
 (`unastar_data::redstone`). Levers and buttons switch through `block_use.rs`. Not modelled:
 tripwires pressed by actors, target blocks, daylight measurement, sculk
@@ -1360,12 +1457,15 @@ and the enderman's teleport still read the sky light alone.
 
 Using a crafting table (unless sneaking with an item in hand) opens BDS's
 WORKBENCH screen (type 1 at the block, no actor) from the shared window-ID
-counter; ItemStackRequest crafting then uses the 3x3 grid. Closing any screen
+counter; ItemStackRequest crafting then uses the 3x3 grid. Crafts from the recipe book
+(`CraftRecipeAuto`) take their ingredients from anywhere in the inventory; the server works
+out the result, creates several results one by one and refuses a request that leaves some. Closing any screen
 returns the cursor, crafting-grid and station items to the inventory and throws what
 does not fit (dragonfly's `MoveItemsToInventory`).
 
 Anvils, grindstones, smithing tables, enchanting tables, stonecutters and
-cartography tables open the same way (`server/game/inventory/stations/`); the loom
+cartography tables open the same way (`server/game/inventory/stations/`; maps in
+`server/game/maps/`); the loom
 does not open yet. Their inputs are slots of the player's UI container. The server
 works every result, price and offer out from those slots and refuses a request that
 does not take exactly them. Rules come from the BDS captures and the packs
@@ -1507,6 +1607,7 @@ scenarios); "public reference" rows are not measured yet and are listed in
 | Goat horns (`horn_call<data>`, 140-tick cooldown, using flag) and the spyglass (using flag) | done | BDS item-use capture |
 | Jukeboxes: music discs in and out, popup, actor data, drops, breaking a playing jukebox | done | BDS jukebox capture (`server/game/jukebox/tests.rs`); no redstone signal |
 | Blocks used in place: campfires, composters, cauldrons (buckets and water bottles), bells, note blocks, hives; lecterns, item frames, banners | done, with gaps | BDS utility capture for the first six (`server/game/utility/tests.rs`); lecterns and frames follow public reference; gaps per block in `docs/parity/blocks.toml` |
+| Maps: started from empty and locator maps, drawn while held, saved with the world, sent to players who hold or see them, in item frames; copied, zoomed out, marked and (at the table) locked and named; explorer maps from chests | partial | The item an empty map becomes and `/give` follow BDS captures, block colours the native table; how BDS shades, sends and crafts them is not captured (`server/game/maps/`) |
 | Elytra: a glide needs one with more than 1 durability left, wears it every 20 ticks, ends at 1 left | done | BDS elytra captures (`server/game/elytra/tests.rs`); the glide's movement is the client's |
 | Experience from breaking ores, sculk blocks and the spawner (ranges, orb sizes, Silk Touch, harvesting tool, hoe for sculk) | done | BDS ore captures (`server/game/block_drops/experience_tests.rs`) |
 | Player death from starvation or arrows | not done | entity lane (player death and respawn) |
@@ -1527,6 +1628,21 @@ mob as its `minecraft:nameable` allows; the name is saved and the mob no longer 
 in creative (`within_reach` in `src/entity/mob/interaction/interact.rs`). The packets are replayed against a BDS 1.26.51 recording
 (`src/entity/mob/tests/leads.rs`); unmeasured rules are listed under `mobs.leads` in
 [docs/parity/systems.toml](../../docs/parity/systems.toml).
+
+### NPCs
+
+`/summon npc` or its spawn egg makes an NPC (`src/entity/mob/npc/`). An operator in creative names it and
+gives it a look, a text and buttons in the client's own screen; dialogue files (`dialogue/*.json`) of the
+world's behaviour packs hold scenes that `/dialogue` shows a player or puts on the NPC. A button's commands
+run as the NPC at the level operators have, with `@initiator` for the player, and a client's answer counts
+once and only for a dialogue it has open. The tests send the packets a hostile client would
+(`src/server/game/privilege_tests/npc.rs`).
+
+### What a player sees of others
+
+Every player's locator bar has the other players on it (`src/server/game/locator.rs`), and a boss sends its
+bar once a second to the players in its `hud_range` (`src/entity/mob/boss/bar.rs`). Both are replayed
+against BDS 1.26.51 recordings.
 
 ### Player-versus-player
 

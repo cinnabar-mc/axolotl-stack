@@ -26,18 +26,20 @@ use rand::Rng;
 use super::super::items::world_stack;
 use super::super::{durability, explosion, item_use, liquids};
 use super::{
-    BlockContainers, insert_one, insert_range, kind_at, load, refresh_viewers, state_value,
-    store_view, view, wire_block,
+    BlockContainers, crafter, insert_into, kind_at, load, refresh_viewers, state_value, store_view,
+    view, wire_block,
 };
 use crate::block_entity::ContainerKind;
 use crate::entity::components::{
     ArmourInventory, GameMode, Health, Inventory, PlayerSession, Position, Velocity,
 };
 use crate::entity::item_drop::EntityRandom;
+use crate::entity::mob::armor_stand;
 use crate::entity::mob::constants::{PLAYER_BOX_HEIGHT, PLAYER_BOX_WIDTH};
 use crate::entity::mob::net::sound::{level_event, play_level_sound};
 use crate::entity::projectile::{gaussian, launch_dispensed};
 use crate::entity::systems::BlockSource;
+use crate::entity::vehicle;
 use crate::item::ItemStack;
 use crate::registry::block::{BlockId, LiquidKind, StateValue};
 use crate::registry::collision::Aabb;
@@ -59,8 +61,8 @@ const POP_DROP_VERTICAL: f64 = 0.125;
 /// The scatter of a popped item's speed, per axis.
 const POP_SPREAD: f64 = 0.045;
 
-/// Where a dispenser or dropper fires.
-struct Shot {
+/// Where a dispenser, dropper or crafter fires.
+pub(super) struct Shot {
     step: IVec3,
     /// The block in front.
     front: IVec3,
@@ -69,13 +71,24 @@ struct Shot {
 }
 
 impl Shot {
-    fn new(world: &World, pos: IVec3) -> Self {
-        let step = match state_value(world, pos, "facing_direction") {
+    pub(super) fn new(world: &World, pos: IVec3) -> Self {
+        let facing = state_value(world, pos, "facing_direction")
+            .or_else(|| state_value(world, pos, "orientation"));
+        let step = match facing {
             Some(StateValue::Int(1)) => IVec3::Y,
             Some(StateValue::Int(2)) => IVec3::NEG_Z,
             Some(StateValue::Int(3)) => IVec3::Z,
             Some(StateValue::Int(4)) => IVec3::NEG_X,
             Some(StateValue::Int(5)) => IVec3::X,
+            // A crafter's front, then its top.
+            Some(StateValue::Str(orientation)) => match orientation.split('_').next() {
+                Some("up") => IVec3::Y,
+                Some("north") => IVec3::NEG_Z,
+                Some("south") => IVec3::Z,
+                Some("west") => IVec3::NEG_X,
+                Some("east") => IVec3::X,
+                _ => IVec3::NEG_Y,
+            },
             _ => IVec3::NEG_Y,
         };
         let middle = pos.as_dvec3() + DVec3::new(0.5, 0.3, 0.5);
@@ -131,13 +144,13 @@ impl From<Used> for Fired {
     }
 }
 
-/// Power reached the dispenser or dropper at `pos`: it fires in
+/// Power reached the dispenser, dropper or crafter at `pos`: it fires in
 /// [`FIRE_DELAY`] ticks. One that is about to fire already is left at that.
 pub(in crate::server::game) fn triggered(world: &mut World, pos: IVec3) {
     let kind = kind_at(world, pos).map(|(kind, _)| kind);
     if !matches!(
         kind,
-        Some(ContainerKind::Dispenser | ContainerKind::Dropper)
+        Some(ContainerKind::Dispenser | ContainerKind::Dropper | ContainerKind::Crafter)
     ) {
         return;
     }
@@ -164,7 +177,11 @@ pub(super) fn fire_due(world: &mut World, tick: u64) {
             return;
         };
         for pos in due.remove() {
-            fire(world, IVec3::from_array(pos));
+            let pos = IVec3::from_array(pos);
+            match kind_at(world, pos) {
+                Some((ContainerKind::Crafter, _)) => crafter::craft(world, pos),
+                _ => fire(world, pos),
+            }
         }
     }
 }
@@ -237,21 +254,31 @@ fn fire(world: &mut World, pos: IVec3) {
     refresh_viewers(world, pos, None);
 }
 
-fn smoke(world: &World, shot: &Shot) {
+pub(super) fn smoke(world: &World, shot: &Shot) {
     let data = shot.step.x + 4 + shot.step.z * 3;
     level_event(world, shot.at, SMOKE_EVENT, data);
 }
 
 /// Pop one of `stack` out.
 fn pop(world: &mut World, shot: &Shot, stack: &ItemStack) {
+    throw_out(world, shot, stack.clone().with_count(1));
+    smoke(world, shot);
+    // The click names the block in front.
+    let block = world.block_at(shot.front);
+    let data = block.map_or(0, |state| wire_block(world, state));
+    play_level_sound(world, None, shot.at, CLICK, data);
+}
+
+/// Throw all of `stack` out in front.
+pub(super) fn throw_out(world: &mut World, shot: &Shot, stack: ItemStack) {
     let drop = if shot.step.y == 0 {
         POP_DROP_SIDE
     } else {
         POP_DROP_VERTICAL
     };
-    let one = stack.clone().with_count(1).with_net_id(0).into_slot();
+    let thrown = stack.with_net_id(0).into_slot();
     let start = shot.at - DVec3::Y * drop;
-    let item = crate::entity::spawn_item_drop(world, start, one, None);
+    let item = crate::entity::spawn_item_drop(world, start, thrown, None);
     let velocity = {
         let rng = &mut world.get_resource_or_init::<EntityRandom>().0;
         let speed = rng.gen_range(0.2..0.3);
@@ -262,21 +289,21 @@ fn pop(world: &mut World, shot: &Shot, stack: &ItemStack) {
     if let Some(mut current) = item.and_then(|item| world.get_mut::<Velocity>(item)) {
         current.0 = velocity;
     }
-    smoke(world, shot);
-    // The click names the block in front.
-    let block = world.block_at(shot.front);
-    let data = block.map_or(0, |state| wire_block(world, state));
-    play_level_sound(world, None, shot.at, CLICK, data);
 }
 
-/// A dropper's item into the container in front: `None` without one, else
-/// whether it took one item, as a hopper would put it there.
-fn feed(world: &mut World, shot: &Shot, stack: &ItemStack) -> Option<bool> {
-    let kind = load(world, shot.front).filter(|kind| *kind != ContainerKind::EnderChest)?;
+/// An item into the container in front, a block's or an actor's:
+/// `None` without one, else whether it took one item, as a hopper would put
+/// it there.
+pub(super) fn feed(world: &mut World, shot: &Shot, stack: &ItemStack) -> Option<bool> {
+    let Some(kind) = load(world, shot.front) else {
+        return super::actors::insert(world, shot.front, stack);
+    };
+    if kind == ContainerKind::EnderChest {
+        return None;
+    }
     let (_, mut slots) = view(world, shot.front)?;
     let from_above = shot.step == IVec3::NEG_Y;
-    let took = insert_range(world, kind, slots.size(), stack, from_above)
-        .is_some_and(|range| insert_one(&mut slots, range, stack));
+    let took = insert_into(world, (shot.front, kind), &mut slots, stack, from_above);
     if took {
         store_view(world, shot.front, &slots);
         refresh_viewers(world, shot.front, None);
@@ -342,6 +369,20 @@ fn act(world: &mut World, shot: &Shot, stack: &ItemStack) -> Fired {
                     ..Used::one_of(stack)
                 }
                 .into()
+            } else {
+                Fired::Popped
+            }
+        }
+        item if vehicle::place::places(world, item) => {
+            if vehicle::place::dispense(world, item, shot.front, shot.step) {
+                Used::one_of(stack).into()
+            } else {
+                Fired::Popped
+            }
+        }
+        armor_stand::place::ITEM => {
+            if armor_stand::place::dispense(world, shot.front, shot.step) {
+                Used::one_of(stack).into()
             } else {
                 Fired::Popped
             }
@@ -494,7 +535,7 @@ fn harvest(world: &mut World, shot: &Shot, stack: &ItemStack) -> Fired {
 }
 
 /// Put the armour piece `stack` on a player in the block in front whose slot
-/// for it is empty.
+/// for it is empty, else on an armor stand there.
 fn dress(world: &mut World, shot: &Shot, stack: &ItemStack) -> bool {
     let Some(slot) = (0..4).find(|slot| crate::item::equipment::accepts_armour(stack, *slot))
     else {
@@ -519,7 +560,7 @@ fn dress(world: &mut World, shot: &Shot, stack: &ItemStack) -> bool {
         })
         .map(|(player, ..)| player);
     let Some(player) = wearer else {
-        return false;
+        return armor_stand::hands::dress(world, &cell, stack);
     };
     let one = stack.clone().with_count(1).with_net_id(0).into_slot();
     let worn = world

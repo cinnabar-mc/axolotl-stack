@@ -68,7 +68,7 @@ impl SlowingBlocks {
 
 /// How a living body meets the blocks that carry, hold or slow it
 /// (`entity::systems::physics::contact`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct BlockTraits {
     /// `minecraft:can_climb`: it climbs ladders and vines.
     pub climbs: bool,
@@ -79,6 +79,10 @@ pub struct BlockTraits {
     pub stands_on_powder_snow: bool,
     /// `minecraft:block_movement_slowdown_immunity`.
     pub slowdown_immunity: SlowingBlocks,
+    /// Lava carries it with its feet this far below the surface: a mob whose
+    /// navigation walks in lava and whose `behavior.rise_to_liquid_level`
+    /// keeps it there (the strider).
+    pub lava_depth: Option<f64>,
 }
 
 impl BlockTraits {
@@ -87,7 +91,63 @@ impl BlockTraits {
         climbs_scaffolding: false,
         stands_on_powder_snow: false,
         slowdown_immunity: SlowingBlocks(0),
+        lava_depth: None,
     };
+}
+
+/// How a living body keeps its speed besides its drags (the sulfur cube's
+/// `bounciness`, `friction_modifier` and `air_drag_modifier`).
+///
+/// Provisional: the published description only says that a friction of 2 is
+/// twice as much. Here each modifier multiplies the share of its speed the
+/// body loses a tick, and a body comes off a block it hits with
+/// `bounciness` of its speed.
+#[derive(Component, Debug, Clone, Copy, PartialEq)]
+pub struct MotionModifiers {
+    pub friction: f64,
+    pub air_drag: f64,
+    pub bounciness: f64,
+}
+
+/// A body that would come off a block slower than this, in blocks a tick,
+/// stops: more than the pull of one tick, or a body at rest would hop.
+const LEAST_REBOUND: f64 = 0.1;
+
+impl MotionModifiers {
+    pub const NONE: Self = Self {
+        friction: 1.0,
+        air_drag: 1.0,
+        bounciness: 0.0,
+    };
+
+    /// The share of its speed the body keeps where air leaves others `kept`.
+    pub fn through_air(&self, kept: f64) -> f64 {
+        scaled_loss(kept, self.air_drag)
+    }
+
+    /// The share of its speed the body keeps where ground leaves others
+    /// `kept`.
+    pub fn on_ground(&self, kept: f64) -> f64 {
+        scaled_loss(kept, self.friction)
+    }
+
+    /// The speed after a block stopped a body that moved at `speed`.
+    pub fn rebound(&self, speed: f64) -> f64 {
+        let back = speed * self.bounciness;
+        if back.abs() < LEAST_REBOUND {
+            0.0
+        } else {
+            -back
+        }
+    }
+}
+
+fn scaled_loss(kept: f64, modifier: f64) -> f64 {
+    if modifier == 1.0 {
+        kept
+    } else {
+        (1.0 - (1.0 - kept) * modifier).clamp(0.0, 1.0)
+    }
 }
 
 /// Physics body: collision box, gravity, drag and step-up for an entity.
@@ -139,6 +199,8 @@ pub struct PhysicsBody {
     pub collides: bool,
     /// How a living body meets the blocks that carry, hold or slow it.
     pub blocks: BlockTraits,
+    /// How it keeps its speed besides the drags above.
+    pub motion: MotionModifiers,
 }
 
 impl PhysicsBody {
@@ -162,6 +224,7 @@ impl PhysicsBody {
         water_drag: None,
         collides: true,
         blocks: BlockTraits::NONE,
+        motion: MotionModifiers::NONE,
     };
 
     /// Falling block: measured 0.98 box, 0.49 wire offset, 0.04 pre-move
@@ -183,6 +246,7 @@ impl PhysicsBody {
         water_drag: None,
         collides: true,
         blocks: BlockTraits::NONE,
+        motion: MotionModifiers::NONE,
     };
 
     /// Living mob: gravity 0.08 after the move, 0.98 vertical drag, 0.91
@@ -208,6 +272,7 @@ impl PhysicsBody {
             water_drag: None,
             collides: true,
             blocks: BlockTraits::NONE,
+            motion: MotionModifiers::NONE,
         }
     }
 
@@ -229,6 +294,7 @@ impl PhysicsBody {
             water_drag: None,
             collides: true,
             blocks: BlockTraits::NONE,
+            motion: MotionModifiers::NONE,
         }
     }
 }

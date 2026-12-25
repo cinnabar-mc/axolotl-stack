@@ -14,6 +14,8 @@ use crate::entity::components::{GameMode, Player, PlayerSession, RuntimeEntityId
 use crate::entity::player_life::actor_data::{self, ExplicitGameMode};
 use crate::server::broadcast::add_player_game_type;
 use crate::server::game::ServerConfigResource;
+use crate::world::rules::StartGameWorldState;
+use bevy_ecs::prelude::{With, Without};
 use jolyne::valentine::UpdatePlayerGameTypePacket;
 use jolyne::valentine::types::ActorUniqueId;
 
@@ -97,18 +99,42 @@ pub fn set_game_mode(world: &mut World, player: Entity, mode: GameMode) {
     change_game_mode(world, player, mode, true);
 }
 
+/// The world's default game mode.
+pub(crate) fn default_game_mode(world: &World) -> GameMode {
+    world
+        .get_resource::<ServerConfigResource>()
+        .map_or(GameMode::Survival, |config| config.0.default_gamemode)
+}
+
 /// Makes a player follow the world's default game mode (`/gamemode default`,
 /// [`change_game_mode`]).
 pub(crate) fn follow_default_game_mode(world: &mut World, player: Entity) {
-    let mode = world
-        .get_resource::<ServerConfigResource>()
-        .map_or(GameMode::Survival, |config| config.0.default_gamemode);
+    let mode = default_game_mode(world);
     change_game_mode(world, player, mode, false);
 }
 
+/// Changes the world's default game mode until the server stops (the
+/// configuration decides at every start, as for the difficulty), for the
+/// players who follow it and those who join.
+pub(crate) fn set_default_game_mode(world: &mut World, mode: GameMode) {
+    if let Some(mut config) = world.get_resource_mut::<ServerConfigResource>() {
+        config.0.default_gamemode = mode;
+    }
+    if let Some(state) = world.get_resource::<StartGameWorldState>() {
+        state.set_default_game_mode(mode);
+    }
+    let followers: Vec<Entity> = world
+        .query_filtered::<Entity, (With<Player>, Without<ExplicitGameMode>)>()
+        .iter(world)
+        .collect();
+    for player in followers {
+        change_game_mode(world, player, mode, false);
+    }
+}
+
 /// Changes a player's game mode, its own (`explicit`) or the world default:
-/// `UpdatePlayerGameType` to every player, unless it plays the mode it is given
-/// by name already, and no abilities update, as BDS does. BDS's abilities depend on the game mode
+/// `UpdatePlayerGameType` to every player when the mode it plays changes or it
+/// is told to follow the default, and no abilities update, as BDS does. BDS's abilities depend on the game mode
 /// too (creative adds flight, spectator a layer), but a mode change does not
 /// resend them: the client follows the game type, and the next abilities
 /// update (`/op`, `/deop`, a join) carries the new mode (2026-11-11
@@ -295,6 +321,46 @@ mod bds_capture {
             compared += theirs.len();
         }
         assert_eq!(compared, 8);
+    }
+
+    /// What every player is sent for each mode after each other one, in a
+    /// world whose default is creative (`testdata/bds-equip-sounds.json`,
+    /// `modes`).
+    #[test]
+    fn every_change_of_mode_sends_what_bds_sends() {
+        #[derive(serde::Deserialize)]
+        struct Change {
+            from: String,
+            to: String,
+            sent: Option<String>,
+        }
+        #[derive(serde::Deserialize)]
+        struct Capture {
+            modes: Vec<Change>,
+        }
+        let capture: Capture = serde_json::from_str(include_str!("testdata/bds-equip-sounds.json"))
+            .expect("the committed capture");
+        assert_eq!(capture.modes.len(), 25);
+        let mut replay = Replay::new();
+        let world = replay.h.world();
+        world
+            .resource_mut::<ServerConfigResource>()
+            .0
+            .default_gamemode = GameMode::Creative;
+        for Change { from, to, sent } in capture.modes {
+            replay.run(&format!("/gamemode {from}"));
+            let (_, packets) = replay.run(&format!("/gamemode {to}"));
+            let ours: Vec<String> = packets
+                .iter()
+                .filter_map(|packet| match packet {
+                    McpePacketData::UpdatePlayerGameTypePacket(update) => {
+                        Some(format!("{:?}", update.player_game_type))
+                    }
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(ours, Vec::from_iter(sent), "{from} to {to}");
+        }
     }
 
     /// `/gamemode default` leaves the player following the world default
