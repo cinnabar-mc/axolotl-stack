@@ -128,8 +128,7 @@ fn process_auth_input_block_actions(
             debug!(pos = ?position, face, action = ?action_item.player_action_type, "Ignored a block action with no valid face");
             continue;
         }
-        if !(can_interact(world, player_entity, position)
-            && may(world, player_entity, Ability::Mine))
+        if !can_mine(world, player_entity, position)
             && !matches!(
                 action_item.player_action_type,
                 EnumsPlayerActionType::Abortdestroyblock | EnumsPlayerActionType::Stopdestroyblock
@@ -580,6 +579,11 @@ fn can_interact(world: &World, entity: Entity, position: (i32, i32, i32)) -> boo
     origin.distance_squared(nearest) <= reach * reach
 }
 
+/// [`can_interact`] for breaking, which the player's permissions must allow.
+fn can_mine(world: &World, player: Entity, position: (i32, i32, i32)) -> bool {
+    can_interact(world, player, position) && may(world, player, Ability::Mine)
+}
+
 /// What `use` does on an interactive block.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum BlockUse {
@@ -940,10 +944,7 @@ fn break_block(
     let instant = world
         .get::<crate::entity::components::GameMode>(player)
         .is_some_and(|mode| mode.instant_break());
-    if !can_interact(world, player, position)
-        || !may(world, player, Ability::Mine)
-        || creative != instant
-    {
+    if !can_mine(world, player, position) || creative != instant {
         correct_block(world, player, position);
         return false;
     }
