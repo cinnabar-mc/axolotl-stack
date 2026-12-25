@@ -6,7 +6,7 @@ How `unastar` persists worlds and players today: the `WorldProvider` and `Player
 ## Requirements
 
 ### Requirement: Provider selection and location
-At startup the server SHALL open exactly one world provider chosen by `world.storage_provider` (`level_db` by default, or `blaze_db` with `world.blazedb_cache_chunks`) at `worlds/default/db` relative to the working directory, for the single configured `world.dimension`. When the world database, or the player database while `players.leveldb_enabled` is true, cannot be opened, startup MUST fail with an error naming the path; the server MUST NOT run without persistence.
+At startup the server SHALL open exactly one world provider chosen by `world.storage_provider` (`level_db` by default, or `blaze_db` with `world.blazedb_cache_chunks`) at `worlds/<server.level_name>/db` for the single configured `world.dimension`. When the world database, or the player database while `players.leveldb_enabled` is true, cannot be opened, startup MUST fail with an error naming the path; the server MUST NOT run without persistence.
 
 #### Scenario: Default provider
 - **WHEN** the server starts with the default configuration

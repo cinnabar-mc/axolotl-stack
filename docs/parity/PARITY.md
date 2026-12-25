@@ -22,7 +22,7 @@ Each domain's first line is its headline: the rows its family table, gap list an
 | [Commands](#commands) | 82 | 0 | 15 | 28 | 38 | 1 | 81.5% | 38 | 46.9% |
 | [Protocol](#protocol) | 231 | 8 | 42 | 100 | 45 | 36 | 74.4% | 45 | 23.1% |
 | [World generation](#world-generation) | 1275 | 29 | 206 | 924 | 9 | 107 | 79.9% | 9 | 0.8% |
-| [Gameplay systems](#gameplay-systems) | 72 | 1 | 39 | 30 | 1 | 1 | 43.7% | 1 | 1.4% |
+| [Gameplay systems](#gameplay-systems) | 72 | 1 | 38 | 31 | 1 | 1 | 45.1% | 1 | 1.4% |
 
 ## Where to help
 
@@ -92,7 +92,7 @@ Nothing in this domain is claimed.
 | Bedrock world generation | lane BED | 2026-10-29 | 233 |
 | Java world generation | lane JAVA | 2026-10-29 | 2 |
 
-**Gameplay systems**: 28 open rows free, 12 claimed.
+**Gameplay systems**: 27 open rows free, 12 claimed.
 
 | Free family | Open | Missing | Partial |
 |---|---:|---:|---:|
@@ -100,8 +100,8 @@ Nothing in this domain is claimed.
 | player (part claimed) | 7 | 0 | 7 |
 | world (part claimed) | 5 | 1 | 4 |
 | crafting (part claimed) | 3 | 0 | 3 |
-| platform | 3 | 0 | 3 |
 | interface | 2 | 0 | 2 |
+| platform | 2 | 0 | 2 |
 
 | Claimed area | Claimed by | Since | Open |
 |---|---|---|---:|
@@ -2063,7 +2063,7 @@ Cross-cutting gameplay systems with no data source to enumerate them from; this 
 | interface | 6 | 0 | 2 | 4 | 0 | 0 | 66.7% | 0 | 0.0% |
 | mobs | 10 | 0 | 8 | 2 | 0 | 0 | 20.0% | 0 | 0.0% |
 | performance | 2 | 0 | 2 | 0 | 0 | 0 | 0.0% | 0 | 0.0% |
-| platform | 6 | 0 | 3 | 3 | 0 | 0 | 50.0% | 0 | 0.0% |
+| platform | 6 | 0 | 2 | 4 | 0 | 0 | 66.7% | 0 | 0.0% |
 | player | 17 | 0 | 9 | 8 | 0 | 0 | 47.1% | 0 | 0.0% |
 | world | 19 | 1 | 11 | 6 | 0 | 1 | 33.3% | 0 | 0.0% |
 
@@ -2097,9 +2097,8 @@ Cross-cutting gameplay systems with no data source to enumerate them from; this 
 
 **platform**
 
-- `platform.addons`: actor and item registries accept addon definitions in code; no custom behaviour packs are loaded from disk and custom blocks/recipes are not supported
-- `platform.resource_packs`: jolyne negotiates and serves packs, but unastar always offers an empty pack list (no packs configured or loaded from disk)
-- `platform.server_config`: own config file with operators, max players, difficulty and world settings, and allowlist.json and permissions.json in BDS's format; no server.properties keys like level-seed/tick-distance parity
+- `platform.addons`: actor and item registries accept addon definitions in code; of behaviour packs on disk only the functions and dialogues in the world's folder are read, and custom blocks and recipes are not supported
+- `platform.server_config`: server.properties is read, but these keys have no effect: force-gamemode, allow-cheats (operators always have commands), transport (RakNet only), server-portv6, enable-lan-visibility, content-log-*, chat-restriction, disable-player-interaction, disable-persona, disable-custom-skins, client-side-chunk-generation-enabled, server-build-radius-ratio, the strict and threshold settings of the authority, and those of scripts and diagnostics (docs/guides/server-properties.md); max-threads bounds only the threads that make terrain
 
 **player**
 
@@ -2124,6 +2123,7 @@ Cross-cutting gameplay systems with no data source to enumerate them from; this 
 
 Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it and clears the way to `verified`.
 
+- /packstack client lists the world's packs above the vanilla ones: `platform.resource_packs`
 - /weather without a duration lasts 6000 to 18000 ticks: `world.weather`
 - 48,000 ticks at most, and that a raid is lost with the last villager (Minecraft Wiki): `mobs.raids`
 - Fire Protection shortens burning and Blast Protection lessens an explosion's push by 15 % a level of the highest piece worn (Minecraft Wiki): `crafting.enchantments`
@@ -2166,6 +2166,8 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a lead is not put on, nor handed over, when it would break at once: `mobs.leads`
 - a lead reaches a mob or a knot 6 blocks from the eye to its box, 12 in creative, walls or not: the reach of BDS hits: `mobs.leads`
 - a level above the highest vanilla one counts as that one: `crafting.enchantments`
+- a level-seed that is text becomes Java Edition's hash of it: `platform.server_config`
+- a listed pack is offered only in exactly the listed version: `platform.resource_packs`
 - a listener takes the nearest vibration of a tick, the higher frequency of two as near, and none until it arrived (Java Edition): `mobs.game_events`
 - a live coral plant or small dripleaf with an empty liquid layer, under a water source or between two, counts as standing in water (worlds of the Bedrock-style generator): `world.liquids`
 - a locator map has data value 2 and map_display_players 1; without it no player is marked: `player.maps`
@@ -2247,6 +2249,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - breach takes 15 points a level off the share armour points stop (Minecraft Wiki): `crafting.enchantments`
 - breeding gives the amount of the vanilla definition, a trade 3 to 6 (crafting.trading) and a catch 1 to 6, where BDS's appears: `player.experience`
 - chunks keep the random order they tick in for 20 ticks (measured on BDS, not committed): `world.liquids`
+- chunks of 128 KiB, one every 200 ms per client: `platform.resource_packs`
 - clear skies last 12000 to 180000 ticks, rain 12000 to 24000 and thunder 3600 to 15600 (Java Edition; the two countdowns of a new BDS world fit): `world.weather`
 - combining adds 5 % durability, as in the captured crafting-grid repair: `crafting.grindstone`
 - combining two items adds 5 % durability, as in the captured crafting-grid repair; the anvil captures repair to full either way: `crafting.anvil`
@@ -2268,6 +2271,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - experience is half the removed enchantments' lowest enchanting costs plus a draw below that half; two captured grinds of Sharpness III paid 16 and 18: `crafting.grindstone`
 - explorer maps come from loot tables and cartographers and lead only to structures the world's generator makes; none was compared with a map of a BDS chest: `player.maps`
 - falls: mounting lands the rider on the mount; a mount's landing hurts its riders by their own rule on the block the mount stands on, unless falls do nothing to the mount (the chicken); a rider that gets off a falling mount falls on, counting what it fell with the mount: `mobs.riding`
+- files whose name starts with a dot are left out of a pack in a folder: `platform.resource_packs`
 - fire aspect burns 80 ticks a level, flame 100 (Minecraft Wiki): `crafting.enchantments`
 - fire in a chunk that does not tick sleeps and has its next turn 30 to 39 ticks (by the random tick speed) after the chunk ticks again, looked for every 20 ticks: `world.fire`
 - fire, blast and projectile protection take 8 % a level (measured at the cap of 80 % only: level IV on four pieces): `crafting.enchantments`
@@ -2297,6 +2301,8 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - no patrol comes on Peaceful (Minecraft Wiki), though the rule for easy worlds has no lower bound: `mobs.patrols_and_phantoms`
 - no trader comes while one without a name is loaded: a rule of ours: `mobs.patrols_and_phantoms`
 - none is built on peaceful or in the lowest two layers of the world: `mobs.wither_summoning`
+- of a key that is there twice the last line counts: `platform.server_config`
+- of a pack that is there twice the world's own folder counts, then development_resource_packs: `platform.resource_packs`
 - once in 24,000 ticks of play the wandering trader may come, with a chance of 25, 50, then 75 percent and then one time in ten, within 48 blocks of a claimed bell near a random player or of the player (Minecraft Wiki): `mobs.patrols_and_phantoms`
 - only a new village keeps that distance: villages that grow, or lose places and shrink, may come nearer and overlap: `mobs.villages`
 - only the iron pickaxe is captured being repaired by its tier's material; the other tools and armour of a tier follow their spear: `crafting.anvil`
@@ -2376,6 +2382,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - what a join or leave announces with a sleeper or another percentage: `player.sleeping`
 - what a player drops that dies on a mount falls no lower than from the feet of the mount: `player.death_respawn`
 - what a player sets off from afar (a projectile, a potion, its death by Weaving, lightning it calls) changes a block where it could place or break there itself, in survival or creative; a player that has left the server changes nothing, what a mob shot follows mobGriefing also when the mob is gone: `player.abilities_permissions`
+- what keeps a player from player-idle-timeout: turning, its own movement keys, jumping, sneaking; the message of that kick: `platform.server_config`
 - what shapes, glowstone dust, diamonds, more gunpowder and fade dyes do to fireworks follows minecraft.wiki; a star of several dyes takes the mean of their colours and the data value of the first: `crafting.crafting_grid`
 - what water unlocks comes after what an item unlocks in the same tick: `crafting.recipe_book`
 - where villages overlap a claimed bed counts for its owner's, a free one for the village with the nearer middle: `mobs.villages`
@@ -2400,6 +2407,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 
 Limits and storage rules of our own server, on purpose. BDS is not asked about them, and they keep no row from `verified`.
 
+- 64 packs and 512 MiB for a world; 65,534 files, 256 MiB packed and 1 GiB unpacked for a pack: `platform.resource_packs`
 - `server.default_player_permission_level` takes member and visitor, but not BDS's operator: operators are named: `player.abilities_permissions`
 - a chunk in which something changed hands unloads only after the next save, and more than 256 such chunks or players who left start one at once: ours: `world.persistence`
 - a chunk is saved with what at most 4,096 of its blocks wait for: `world.block_updates`

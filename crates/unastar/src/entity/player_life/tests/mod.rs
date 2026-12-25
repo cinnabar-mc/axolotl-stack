@@ -16,6 +16,7 @@ mod environment;
 mod far_changes;
 mod hazards;
 mod hurt;
+mod idle;
 mod input_tick;
 mod movement;
 mod parting;

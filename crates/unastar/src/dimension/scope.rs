@@ -139,6 +139,7 @@ server_wide! {
     commands::Asker,
     commands::ConsoleNotes,
     dialogue::Initiator,
+    exec::ActivePacks,
     exec::Allowlist,
     exec::OperatorList,
     exec::PlayerLimit,

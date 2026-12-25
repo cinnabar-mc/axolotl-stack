@@ -13,7 +13,7 @@ using it are in [AGENTS.md](../AGENTS.md).
 | [`solutions/`](solutions/) | What did we learn the hard way? | after non-trivial work | `capture-solution` skill |
 | [`research/`](research/) | Long-form background (algorithms, data surveys) | rarely; dated files | by hand / `bedrock-research` skill |
 | [`audits/`](audits/) | Point-in-time reviews and their remediation | dated files, historical once superseded | by hand |
-| [`guides/`](guides/) | How to do something: [plugins](guides/plugins.md), [protection tiers and the register of glitches](guides/protection.md), [measurement and verification tools](guides/tools.md), [working with several agents](guides/agent-workflow.md) | when the workflow changes | by hand |
+| [`guides/`](guides/) | How to do something: [plugins](guides/plugins.md), [resource packs](guides/packs.md), [`server.properties` of BDS](guides/server-properties.md), [protection tiers and the register of glitches](guides/protection.md), [measurement and verification tools](guides/tools.md), [working with several agents](guides/agent-workflow.md) | when the workflow changes | by hand |
 
 ## Specs by crate
 
