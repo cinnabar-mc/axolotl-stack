@@ -1395,9 +1395,11 @@ fn click_names_held_stack(
         .is_some_and(|item| i32::from(data.item.id) == item.network_id())
         && data.item.stacksize == u16::from(stack.count)
         && u32::try_from(stack.damage).ok() == Some(data.item.auxvalue)
-        && crate::item::user_data::stored_user_data(stack.item_id(), &data.item.user_data_buffer)
-            .as_ref()
-            == stack.nbt()
+        && crate::item::user_data::is_stored(
+            stack.item_id(),
+            stack.nbt(),
+            &data.item.user_data_buffer,
+        )
         && u32::try_from(stack.runtime_id)
             .ok()
             .map(|id| block_ids.item_block_to_wire(i32::from(data.item.id), id))

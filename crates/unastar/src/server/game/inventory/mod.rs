@@ -724,7 +724,7 @@ pub(crate) fn validated_item(
 
 /// Whether `wire` has exactly the user data of `stack`, compared undecoded.
 fn carries(stack: &ItemStack, wire: &WireItem) -> bool {
-    user_data::stored_user_data(stack.item_id(), &wire.user_data_buffer).as_ref() == stack.nbt()
+    user_data::is_stored(stack.item_id(), stack.nbt(), &wire.user_data_buffer)
 }
 
 /// Validate against the original inventory, then commit all slots together.
