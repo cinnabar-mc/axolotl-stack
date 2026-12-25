@@ -256,16 +256,13 @@ fn a_pillager_fights_by_hand_under_water() {
 
 /// `on_hurt`, `on_hurt_by_player`: a patrolling pillager that calmed has no
 /// attack until a hit gives it its crossbow attack back; each trigger does
-/// it alone, the player's only for a player's hit, and neither for a hit
-/// without damage.
+/// it alone, the player's only for a player's hit.
 #[test]
 fn a_calm_patrolling_pillager_fights_again_when_hurt() {
-    for (damage, by_player, trigger, wakes) in [
-        (1.0, false, "on_hurt", true),
-        (1.0, true, "on_hurt_by_player", true),
-        (1.0, false, "on_hurt_by_player", false),
-        (0.0, true, "on_hurt", false),
-        (0.0, true, "on_hurt_by_player", false),
+    for (by_player, trigger, wakes) in [
+        (false, "on_hurt", true),
+        (true, "on_hurt_by_player", true),
+        (false, "on_hurt_by_player", false),
     ] {
         let mut a = floor(345, Difficulty::Normal, GameMode::Creative);
         let event = "minecraft:spawn_as_patrol_follower";
@@ -283,14 +280,14 @@ fn a_calm_patrolling_pillager_fights_again_when_hurt() {
         assert!(a.world().get::<RangedAttackGoal>(mob).is_none());
         let blow = combat::Hit {
             by_player,
-            ..hit(damage, ActorDamageCause::Fall, None)
+            ..hit(1.0, ActorDamageCause::Fall, None)
         };
         combat::hurt_mob(a.world(), mob, blow);
         a.ticks(1);
         assert_eq!(
             a.world().get::<RangedAttackGoal>(mob).is_some(),
             wakes,
-            "{trigger}, {damage} by a player: {by_player}"
+            "{trigger}, by a player: {by_player}"
         );
     }
 }

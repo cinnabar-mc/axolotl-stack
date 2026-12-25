@@ -36,9 +36,9 @@ kept alive by Health Boost X and Regeneration V (no Resistance).
 - The splash hits the player 2 to 10 ticks after the throw; poison then does 1 magic damage every
   25 ticks, harming 6.
 - Counted the same way, from the tick the potion is there to the tick it breaks, ours takes 2, 6 and
-  10 ticks over 3, 6 and 9 blocks (`a_witchs_throw_flies_as_long_as_on_bds`). The 10 need a player's
-  box grown by more than 0.32 on the potion's eleventh flight. BDS's arrows fix when a box starts to
-  grow but not how far, so the cap of 0.4 is ours.
+  11 ticks over 3, 6 and 9 blocks, aimed like an arrow at the middle of the player's box. An aim 0.3
+  to 0.75 above the feet would take 10 over 9 blocks. How high BDS aims a potion is not measured: it
+  needs the thrown potion's first velocity.
 
 ## Drinking
 

@@ -215,11 +215,10 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a cooldown runs from the start of a cast: `minecraft:evocation_illager/behavior.summon_entity`
 - a creeper's damage falls off from its middle, as TNT's does; only where it explodes was captured: `minecraft:creeper/explode`
 - a fang bites once, 8 ticks after it rose, for 6 magic damage without knockback (Java Edition's, whose jaws the client animation shares): `minecraft:evocation_fang`
-- a hit without damage (a snowball) does not fire it: `minecraft:pillager/on_hurt`, `minecraft:pillager/on_hurt_by_player`
+- a hit without damage (a snowball) fires it too: `minecraft:pillager/on_hurt`, `minecraft:pillager/on_hurt_by_player`
 - a line's fangs stand at equal steps, the last one `size` away; both rings start at the target's side: `minecraft:evocation_illager/behavior.summon_entity`
 - a player's eye counts at its standing height in every pose, so a zombie does not see, and does not hit, one that crawls or swims right under a ceiling: `minecraft:zombie/behavior.melee_box_attack`
 - a shot plays crossbow.shoot: `minecraft:pillager/shooter`
-- a target's box grows to at most 0.4 for a projectile (more than 0.32 is needed for the 10 ticks BDS took over 9 blocks): `minecraft:witch/shooter`
 - a targeting goal without a radius of its own uses the 48 blocks of follow_range, as the enderman's does its 64; the BDS bears never had a target beyond 16: `minecraft:polar_bear/follow_range`
 - a witch killed as it drinks never drops the potion: `minecraft:witch/behavior.drink_potion`
 - activation ranges are measured to a player's eyes: `minecraft:evocation_illager/behavior.summon_entity`
@@ -249,8 +248,8 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - the jitter of a teleport toward a far target, and its fallback to a random attempt: `minecraft:enderman/teleport`
 - the reload starts once the crossbow is loaded, so it shoots every 49 ticks: `minecraft:pillager/behavior.ranged_attack`
 - the target is dropped beyond the authored 64 blocks (BDS was seen up to 39.5): `minecraft:enderman/follow_range`
-- the throw aims like a skeleton's shot, without spread: `minecraft:witch/shooter`
-- the time left, span and fired state are saved under names of ours (BDS's are not measured): `minecraft:vex/timer`
+- the throw aims like a skeleton's shot, at the middle of the target's box and without spread: over 9 blocks it takes 11 ticks, BDS's slowest took 10: `minecraft:witch/shooter`
+- the time left and the span are saved under names of ours (BDS's TimeStamp is not understood): `minecraft:vex/timer`
 - vexes appear at its feet's height, name it in OWNER, and are not bound to it otherwise: `minecraft:evocation_illager/behavior.summon_entity`
 
 ## Blocks

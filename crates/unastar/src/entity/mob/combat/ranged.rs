@@ -14,7 +14,10 @@
 //! unit direction gets a gaussian times
 //! [`RANGED_SPREAD_SCALE`] × the projectile's uncertainty (`uncertainty_base
 //! - difficulty × uncertainty_multiplier`), and the sum times the power is
-//! its velocity. The projectile carries the shooter as its owner and the
+//! its velocity. (Fitted to arrows. That a witch's potion is aimed at the
+//! same height is provisional: over 9 blocks ours lands after 11 ticks, the
+//! slowest BDS throw after 10, as one aimed 0.3 to 0.75 above the target's
+//! feet would.) The projectile carries the shooter as its owner and the
 //! shooter's `aux_val` (a tipped arrow's potion) as `CUSTOM_DISPLAY`. The
 //! shot sounds the unnamed [`RANGED_SHOT_SOUND`] and then the shooter's own
 //! `sound`, both at the centre of the shooter's box.

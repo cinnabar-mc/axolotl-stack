@@ -353,11 +353,7 @@ pub const PROJECTILE_ROTATION_SMOOTHING: f32 = 0.2;
 /// BDS's tick; with 2 it hits 20 a tick early.
 pub const PROJECTILE_HIT_INFLATE_DELAY: f64 = 3.0;
 pub const PROJECTILE_HIT_INFLATE_STEP: f64 = 0.05;
-/// Provisional: those arrows fit any cap from 0.25 up. A witch's potion
-/// reaches a player 9 blocks away in the 10 ticks BDS took only if the box
-/// has grown by more than 0.32 on its eleventh flight, where uncapped growth
-/// is 0.4 (`docs/research/witch-bds-1.26.51.md`).
-pub const PROJECTILE_HIT_INFLATE_MAX: f64 = 0.4;
+pub const PROJECTILE_HIT_INFLATE_MAX: f64 = 0.3;
 /// A projectile is spawned invisible and becomes visible at the end of this
 /// tick of its flight (the first being 1).
 pub const PROJECTILE_VISIBLE_TICK: u64 = 2;
