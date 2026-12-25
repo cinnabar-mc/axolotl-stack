@@ -410,8 +410,8 @@ fn nature(world: &World, mob: Entity, archetype: &MobArchetype) -> Vec<(&'static
     if let Some(left) = bribe::time_left(world, mob) {
         out.push((bribe::BRIBE_TIME, int(left)));
     }
-    if archetype.native.elder || &*archetype.identifier == "minecraft:guardian" {
-        out.push(("Elder", byte(archetype.native.elder)));
+    if let Some(class) = archetype.native.guardian {
+        out.push(("Elder", byte(class.elder)));
     }
     out
 }
