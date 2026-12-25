@@ -126,6 +126,10 @@ fn drops_of_part(part: usize) {
         let mut ours: BTreeMap<String, BTreeMap<u32, u32>> = BTreeMap::new();
         for _ in 0..KILLS {
             let mob = summoned(&mut a, &kind, DVec3::new(0.5, SURFACE, 0.5));
+            if kind == "wandering_trader" {
+                // Its llamas, whose leads it leaves, come after it.
+                a.ticks(3);
+            }
             kill(&mut a, mob);
             let mut left: BTreeMap<String, u32> = BTreeMap::new();
             for (item, count) in a.take_drops() {
@@ -216,7 +220,7 @@ fn kills_leave_what_they_leave_on_bds_4_of_4() {
 /// `experience_reward`: 24 kills of every kind, all of whose orbs are counted.
 /// They pay as much on average (a doubled or halved reward is found for every
 /// kind, one more or less in 5 is not always), a fixed reward exactly as much,
-/// and nothing where BDS mostly pays nothing.
+/// and nothing about as often (from 1 in 25 to 16 in 25 is found).
 fn pay_of_part(part: usize) {
     const KILLS: usize = 24;
     const PARTS: usize = 6;
@@ -240,18 +244,17 @@ fn pay_of_part(part: usize) {
         if let Some((ours, bds)) = apart(&ours, &bds) {
             found.push(format!("{kind}: pays {ours:.2}, BDS {bds:.2}"));
         }
-        // Not the least: one of 24 cows paid BDS's player nothing, which no
-        // draw of 1 to 3 gives; an orb got lost.
-        let middle = |of: &[f64]| {
-            let mut of = of.to_vec();
-            of.sort_by(f64::total_cmp);
-            of[of.len() / 2]
-        };
-        if (middle(&ours) > 0.0) != (middle(&bds) > 0.0) {
+        // How many pay nothing, the young for one. One of 24 cows paid BDS's
+        // player nothing too, which no draw of 1 to 3 gives: an orb got lost.
+        let nothing = |of: &[f64]| of.iter().filter(|pay| **pay == 0.0).count() as f64;
+        let (n, m) = (ours.len() as f64, bds.len() as f64);
+        let whole = (nothing(&ours) + nothing(&bds)) / (n + m);
+        let deviation = (whole * (1.0 - whole) * (1.0 / n + 1.0 / m)).sqrt();
+        if (nothing(&ours) / n - nothing(&bds) / m).abs() > DEVIATIONS * deviation + 1e-9 {
             found.push(format!(
-                "{kind}: pays mostly {}, BDS {}",
-                middle(&ours),
-                middle(&bds)
+                "{kind}: pays nothing {} of {n} times, BDS {} of {m}",
+                nothing(&ours),
+                nothing(&bds)
             ));
         }
     }

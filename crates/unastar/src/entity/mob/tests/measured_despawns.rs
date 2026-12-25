@@ -104,9 +104,14 @@ fn despawns_in_ring(nth: usize) {
     for (n, (kind, bds)) in (0i32..).zip(several) {
         let z = f64::from(n % 200 - 100) * 0.12;
         let feet = player + DVec3::new((far * far - z * z).sqrt(), 0.0, z);
-        let mob = still(&mut a, kind, feet)
-            .unwrap_or_else(|| panic!("{kind} spawns persistent, which none did on BDS"));
-        here.push((kind, bds, mob, feet, None::<u32>));
+        match still(&mut a, kind, feet) {
+            Some(mob) => here.push((kind, bds, mob, feet, None::<u32>)),
+            // One that spawns persistent stays, as these do on BDS.
+            None => {
+                assert!(PERSISTENT.contains(&kind.as_str()), "{kind} is persistent");
+                assert!(bds.iter().all(Option::is_none), "{kind} goes on BDS");
+            }
+        }
     }
     assert!(here.len() >= 4, "{name}, {ring}: {} mobs", here.len());
     for tick in 1..=TICKS {
@@ -179,6 +184,9 @@ fn every_kind_despawns_as_on_bds_ring_7_of_7() {
     despawns_in_ring(6);
 }
 
+/// Who spawns persistent here.
+const PERSISTENT: [&str; 2] = ["evocation_illager", "vindicator"];
+
 /// Those that chance never takes on BDS: illagers outside a raid have no rule,
 /// and what suffocates on land is hurt, which starts its idle time anew.
 const SPARED: [&str; 5] = [
@@ -224,6 +232,12 @@ fn each_kind_goes_by_chance_as_often_as_on_bds() {
     let mut wrong = Vec::new();
     let mut compared = 0;
     for (kind, bds) in &table {
+        // Some magma cubes were gone before their 30 seconds were over, which
+        // chance cannot do: the recording tells nothing of their rate.
+        if kind == "magma_cube" {
+            assert!(bds.iter().flatten().any(|tick| *tick < IDLE));
+            continue;
+        }
         // The fish go at once from 40 blocks on.
         if SPARED.contains(&kind.as_str()) || bds.iter().all(|gone| *gone == Some(1)) {
             continue;

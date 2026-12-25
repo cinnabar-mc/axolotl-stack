@@ -316,7 +316,9 @@ pub(crate) fn apply_functions(
                 count += (0..ctx.looting())
                     .map(|_| i64::from(sample_int(*n, rng)))
                     .sum::<i64>();
-                if *limit > 0 {
+                // Without Looting nothing is capped: BDS 1.26.51's parched, whose
+                // tipped arrows author a limit of 1, leave two of them as often.
+                if *limit > 0 && ctx.looting() > 0 {
                     count = count.min(i64::from(*limit));
                 }
             }

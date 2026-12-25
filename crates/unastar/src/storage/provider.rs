@@ -6,6 +6,7 @@ use std::io;
 use uuid::Uuid;
 
 use crate::server::game::client_packets::screens::ScreenOptions;
+use crate::world::block_entity::BlockEntity;
 use crate::world::{Chunk, ChunkPos, WorldBounds};
 
 /// Result type for storage operations.
@@ -74,6 +75,12 @@ pub trait WorldProvider: Send + Sync + 'static {
     /// Returns `Ok(None)` if the chunk doesn't exist (needs generation).
     async fn load_column(&self, pos: ChunkPos, dim: i32) -> StorageResult<Option<ChunkColumn>>;
 
+    /// What storage has of a chunk whose ground it does not have. Asked for each chunk
+    /// that is generated ([`people`]).
+    async fn load_groundless(&self, _pos: ChunkPos, _dim: i32) -> StorageResult<Groundless> {
+        Ok(Groundless::default())
+    }
+
     /// The places of stored columns of `dim` within `bounds`, `most` of them at
     /// the most, whichever are found first: to see how a world was made. It may
     /// look through the whole storage, so it is for the start of a server only.
@@ -115,6 +122,56 @@ pub trait WorldProvider: Send + Sync + 'static {
 
     /// Close the provider, flushing all data. Ends a [`Self::hold_files`].
     async fn close(&self) -> StorageResult<()>;
+}
+
+/// What BDS 1.26.51 saves of a chunk nobody changed, without its ground: that it makes
+/// anew. Of its other records the waiting ticks were never seen alone, and those of
+/// structures follow the ground (`put_structures` of the LevelDB provider).
+#[derive(Debug, Default)]
+pub struct Groundless {
+    /// The actors it lists, `None` without a list.
+    pub actors: Option<Vec<StoredActor>>,
+    /// The chests and spawners of its structures, with their loot tables and seeds.
+    pub block_entities: Vec<BlockEntity>,
+}
+
+/// What a block entity is, by its `id`.
+fn kind(entity: &BlockEntity) -> Option<String> {
+    let mut fields = entity.bedrock_compound()?.ok()?;
+    match fields.0.remove("id") {
+        Some(zuri_nbt::NBTTag::String(id)) => Some(id.0),
+        _ => None,
+    }
+}
+
+/// Gives `column`, which was generated because storage does not have it, what storage has
+/// of it. The actors are those it has, instead of the ones it would get as a new chunk. A
+/// block entity needs its block: this server may have made other ground there. When they
+/// cannot be read the chunk cannot be had, or its first save would lose them.
+pub(crate) async fn people(
+    column: &mut ChunkColumn,
+    provider: &dyn WorldProvider,
+    dim: i32,
+) -> StorageResult<()> {
+    let pos = ChunkPos::new(column.chunk.x, column.chunk.z);
+    let Groundless {
+        actors,
+        block_entities,
+    } = provider.load_groundless(pos, dim).await?;
+    if let Some(actors) = actors {
+        column.actors = actors;
+        column.chunk.set_populated();
+    }
+    for entity in block_entities {
+        let of_its_kind = |made: &BlockEntity| {
+            made.position() == entity.position()
+                && kind(made).is_some_and(|id| kind(&entity) == Some(id))
+        };
+        if column.chunk.block_entities().iter().any(of_its_kind) {
+            column.chunk.set_block_entity(entity);
+        }
+    }
+    Ok(())
 }
 
 /// Player data for persistence.

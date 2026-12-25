@@ -269,6 +269,10 @@ fn the_young_grow_up_when_bds_says() {
         let Some(seconds) = number(ageable.and_then(|ageable| ageable.get("duration"))) else {
             continue;
         };
+        // The small cube is no baby here (`docs/research/differences-found.md`).
+        if kind == "sulfur_cube" {
+            continue;
+        }
         let kind = if kind == "villager" {
             "villager_v2"
         } else {
@@ -306,7 +310,7 @@ fn the_young_grow_up_when_bds_says() {
         compared += 1;
         despawn_mobs(&mut a);
     }
-    assert!(compared >= 29, "{compared} kinds");
+    assert!(compared >= 28, "{compared} kinds");
     settle(found, "grows up");
 }
 

@@ -190,6 +190,8 @@ Tests: `crates/unastar/src/entity/mob/tests/measured_records.rs`.
 
 - **Despawning** is ours: nothing goes within 32 blocks of the player; beyond, by chance, never before 30 seconds (first at tick 603); at once from 128 blocks, from 44 at simulation distance 4, fish and nautiluses from 40, zoglins
   and brutes from 54. Evokers and vindicators outside a raid stay. What a player touched stays (M4).
+- **Kills** (the review's second look: `run drops_kinds | spoils --label spoils_orbs --repeat 2`, `spoils.json`): of 87 kinds, 480 kills each, 84 leave what ours leave. Young squids leave no ink, and a looting limit caps nothing without
+  Looting, so a parched leaves up to four arrows (both mended). Every kind pays as ours does, once the player is given time for all the orbs.
 - **A hurt mob is not idle:** of 32 creepers 56 to 100 blocks off 29 went within 2,600 ticks; of 64 that were hurt every five seconds, half of them under full resistance, none (`HURT=1 run gone`). So squids and
   tadpoles that suffocate on land stay (ours went; mended).
 - **Biomes:** 1,455 groups on floors of the biome's own block, by biome, block and time in `mobs/biomes.json`.
