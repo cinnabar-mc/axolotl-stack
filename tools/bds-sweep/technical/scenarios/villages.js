@@ -16,15 +16,38 @@ for (const h of [3, 4, 5, 6]) cases.push([`${what} ${h} up`, { far: [h + 3, h, 0
 cases.push(DAY ? ['a job, no bed', { far: [3, 0, 0], from: [0, 0, 0], h: 0, alone: true }] : ['a bed, no job', { far: [3, 0, 0], from: [0, 0, 0], h: 0, alone: true }]);
 cases.push([DAY ? 'two villagers, one table' : 'two villagers, one bed', { far: [3, 0, 0], from: [0, 0, 0], h: 0, two: true }]);
 
+// Part 4: the other three sides, whose limit need not be the east one's: 16 and 17 to the west, 16 to the north and to the south.
+if (part === 4) {
+  cases.length = 16;
+  for (const [side, far] of [['16 west', [-16, 0, 0]], ['17 west', [-17, 0, 0]], ['16 north', [0, 0, -16]], ['16 south', [0, 0, 16]]]) cases.push([`${what} ${side}`, { far, from: [0, 0, 0], h: 0 }]);
+}
+// `claim`: the villager is held still from its first tick, and the village record says whether it has the bed (`villages.py`): at night it walks, and finds a bed from wherever it is then.
+// The places are those of the bed's head, which the record names.
+if (what === 'claim') {
+  cases.length = 0;
+  for (const [side, far] of [['15 east', [15, 0, 0]], ['16 east', [16, 0, 0]], ['16 west', [-16, 0, 0]], ['17 west', [-17, 0, 0]], ['15 south', [0, 0, 15]], ['16 south', [0, 0, 16]], ['16 north', [0, 0, -16]], ['17 north', [0, 0, -17]]]) cases.push([`claim ${side}`, { far, from: [0, 0, 0], h: 0 }]);
+  for (const h of [3, 4, 5]) cases.push([`claim ${h} up`, { far: [h + 3, h, 0], from: [0, 0, 0], h }]);
+  for (const h of [4, 5]) cases.push([`claim ${h} down`, { far: [-3, 0, 0], from: [h + 2, h, 0], h }]);
+}
+// `bell`: the same for the bell, with a bed beside the villager.
+if (what === 'bell') {
+  cases.length = 0;
+  for (const [side, far] of [['31 east', [31, 0, 0]], ['32 east', [32, 0, 0]], ['32 west', [-32, 0, 0]], ['33 west', [-33, 0, 0]]]) cases.push([`bell ${side}`, { far, from: [0, 0, 0], h: 0 }]);
+  for (const h of [11, 12]) cases.push([`bell ${h} up`, { far: [h + 3, h, 0], from: [0, 0, 0], h }]);
+  for (const h of [12, 13]) cases.push([`bell ${h} down`, { far: [-3, 0, 0], from: [h + 2, h, 0], h }]);
+}
+const HELD = DAY || what === 'claim' || what === 'bell';
 cases.slice(part * 4, part * 4 + 4).forEach(([name, { far, from, h, two, alone }], i) => {
   const [dx, dz] = [[40, 60], [-110, 60], [40, -60], [-110, -60]][i];
   scenarios[name] = {
     origin: [8 + dx, -60, 8 + dz],
-    ticks: DAY ? 700 : Math.max(...far.map(Math.abs)) > 20 ? 1600 : 800,
+    ticks: HELD ? 700 : Math.max(...far.map(Math.abs)) > 20 ? 1600 : 800,
     build(c) {
       if (h) stair(c, h);
       const beside = [from[0], from[1], from[2] + 2];
-      if (DAY) {
+      if (what === 'claim') bed(c, [far[0] - 1, far[1], far[2]]);
+      else if (what === 'bell') (bed(c, beside), c.set(far, 'bell'));
+      else if (DAY) {
         c.set(far, 'fletching_table');
         if (!alone) bed(c, beside);
       } else {
@@ -36,9 +59,9 @@ cases.slice(part * 4, part * 4 + 4).forEach(([name, { far, from, h, two, alone }
     },
     at: {
       0(c) {
-        c.all = villagers(c, [[-6, 0, -6], [14, 12, 6]]);
+        c.all = villagers(c, [[-6, 0, -6], [16, 16, 6]]);
         c.note('villagers', c.all.length);
-        if (DAY) c.all.forEach((e) => e.addEffect('slowness', 2000, { amplifier: 254, showParticles: false }));
+        if (HELD) c.all.forEach((e) => e.addEffect('slowness', 2000, { amplifier: 254, showParticles: false }));
       },
     },
     each: report,

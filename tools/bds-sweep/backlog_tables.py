@@ -1,6 +1,6 @@
 """Compact tables out of the runs that answer docs/research/verification-backlog.md, with what our own data says.
 
-    python tools/bds-sweep/backlog_tables.py stack-sizes | clicks | picks | living | meeting | surroundings | mobs | pushed | handled | swimmers | natural | structures | village-records | village-children | few-commands | tempt-sounds
+    python tools/bds-sweep/backlog_tables.py stack-sizes | clicks | picks | living | meeting | surroundings | mobs | pushed | handled | swimmers | natural | structures | village-records | village-children | village-reach | few-commands | tempt-sounds
     python tools/bds-sweep/backlog_tables.py lead-pull FILE FILE
 
 Each command takes the last two runs of its group (`technical.py run GROUP --repeat 2`), stops when they differ
@@ -413,6 +413,32 @@ def village_records() -> None:
     print(text)
 
 
+def village_reach() -> None:
+    """How far a villager that stands still takes work, a bed and a bell, one answer a session (`villages`)."""
+    folder = bds_runtime.RUNTIME / 'captures' / 'technical'
+    cells = [(48, -60, 68), (-102, -60, 68), (48, -60, -52), (-102, -60, -52)]
+    sources, table = [], {'work': {}, 'bed': {}, 'bell': {}}
+    for what, parts in {'job': 5, 'claim': 4, 'bell': 2}.items():
+        for part in range(parts):
+            for path in [file for file in sorted(folder.glob(f'villages_{what}{part}-2*Z.json'))][-2:]:
+                sources.append(path)
+                run = json.loads(path.read_text(encoding='utf-8'))
+                world = {name.split(' taken')[0]: value for _, name, value in run.get('world', {'rows': []})['rows'] if ' taken' in name}
+                for (name, scene), (x, _, z) in zip([one for one in run.items() if one[0] != 'world'], cells):
+                    if what == 'job':
+                        # The tick at which it had its work; a nitwit (14) never takes any.
+                        answer = next((tick for tick, row, value in scene['rows'] if row.startswith('profession') and value not in (0, 14)), None)
+                    else:
+                        near = [at for _, at in world['beds' if what == 'claim' else 'bells'] if abs(at[0] - x) < 40 and abs(at[2] - z) < 40]
+                        answer = bool(near)
+                    table[{'job': 'work', 'claim': 'bed'}.get(what, what)].setdefault(re.sub(r'^(job|claim|bell) ', '', name), []).append(answer)
+    text = '{\n' + ',\n'.join(lines(name, rows) for name, rows in table.items() if rows) + '\n}\n'
+    commit('technical_village_reach', 'technical/village_reach.json', text, sum(map(len, table.values())), sources,
+           'a villager held still from its first tick, and a fletching table, a bed (its head) or a bell so many blocks from it (`... away`: to the east) or higher or lower, one answer a session: `work`: the tick at which it had its profession, null within 700 ticks; '
+           '`bed` and `bell`: whether it had taken it after 700 ticks, by the saved village record. With the table there is a bed two blocks beside it, but for `a job, no bed`; with the bell as well')
+    print(text)
+
+
 def village_children() -> None:
     """How many children two villagers have by beds and bread, when, and what each costs."""
     sources, table = sessions('village_children'), {}
@@ -792,4 +818,4 @@ def handled() -> None:
 
 
 if __name__ == '__main__':
-    {'stack-sizes': stack_sizes, 'clicks': clicks, 'picks': picks, 'living': living, 'meeting': meeting, 'surroundings': surroundings, 'mobs': mobs, 'pushed': pushed, 'handled': handled, 'swimmers': swimmers, 'natural': natural, 'structures': structures, 'village-records': village_records, 'village-children': village_children, 'lead-pull': lead_pull, 'few-commands': few_commands, 'tempt-sounds': tempt_sounds}[sys.argv[1]]()
+    {'stack-sizes': stack_sizes, 'clicks': clicks, 'picks': picks, 'living': living, 'meeting': meeting, 'surroundings': surroundings, 'mobs': mobs, 'pushed': pushed, 'handled': handled, 'swimmers': swimmers, 'natural': natural, 'structures': structures, 'village-records': village_records, 'village-children': village_children, 'village-reach': village_reach, 'lead-pull': lead_pull, 'few-commands': few_commands, 'tempt-sounds': tempt_sounds}[sys.argv[1]]()

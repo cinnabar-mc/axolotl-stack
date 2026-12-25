@@ -176,3 +176,7 @@ BDS: [technical-bds-1.26.51.md](technical-bds-1.26.51.md), last section. Ours: `
 | announced and arrived | two steps: the announcement stays (`isSpawningWT`) until a village is near; looks wait meanwhile | one step; one that finds no place is forgotten |
 | the days | back to 0 with the announcement | back to 0 with the arrival |
 | the record | a fourth field `existingWT` once one came | `from_record` takes exactly three fields and leaves the record of such a world unread, so the count starts anew |
+
+## How far a villager looks
+
+BDS [`village_reach`]: for work and for a bed 16 blocks to the west and north and 15 to the east and south, 4 down and 3 up. Ours (`PLACE_REACH` in `entity/mob/village/mod.rs`, fix/village-records at 0e2d720cf, read, not run): 16 and 4 on every side, so a place 16 east or south or 4 up is taken where BDS leaves it.

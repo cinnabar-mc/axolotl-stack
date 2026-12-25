@@ -357,6 +357,13 @@ stands up to 128 blocks away, and never within 900 ticks when it stands 144 or m
 [`village_player`, eleven distances; one of 14 villagers inside that range did not take it]. In a ticking area without a player
 villagers walk, find beds and sleep, but take no job.
 
+**How far a villager looks for work and a bed** [`village_reach`: a villager held still from its first tick, one place each, two sessions, every answer the same]: for both, counted in blocks from its own, **from 16 west and north to 15 east and south, and from 4 below to 3 above**. A place at 16 east or south, 17 west or
+north, 4 up or 5 down is not taken in 700 ticks. For a bed its head counts. It takes the table 65 to 111 ticks after it came.
+
+- **No bed, no work**: a villager with a table 3 blocks away and no bed took none in 700 ticks (twice), where one with a bed had it after 111 at the latest.
+- One table serves one villager, and one bed one sleeper (two of each, twice); the other walks about all night. One without work takes a bed and sleeps, a nitwit too.
+- At night a villager walks and looks from wherever it is: one slept in a bed 17 blocks from where it had started.
+
 **A villager has all its offers as soon as it has its work**, those of every tier, 7 to 10 of them, and before anybody clicks at it (read from the saved records of a village BDS made, `village_world.py native`: 6 of 6 with work that nobody had clicked).
 
 **One evening, night and morning** [`night`, a villager with 14 of 20 health and a bed 6 blocks away, the clock from 11600 on]:
