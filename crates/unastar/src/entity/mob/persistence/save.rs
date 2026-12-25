@@ -27,6 +27,46 @@ pub(super) fn list<T: Into<NBTTag>>(values: impl IntoIterator<Item = T>) -> NBTT
     NBTTag::List(tag::List(values.into_iter().map(Into::into).collect()))
 }
 
+/// Tags a record goes without when the actor has nothing to put there: one
+/// that is missing was dropped, not forgotten, so [`KeptTags`] leaves it out.
+const OPTIONAL_TAGS: [&str; 15] = [
+    "Age",
+    "BreedCooldown",
+    "ChestItems",
+    "CustomName",
+    "CustomNameVisible",
+    "GrowthPaused",
+    "InLove",
+    "InventoryVersion",
+    "LeasherID",
+    "LinksTag",
+    "Tags",
+    "entries",
+    TIMER_FIRED,
+    TIMER_REMAINING,
+    TIMER_SPAN,
+];
+
+/// What a vehicle's record says that this server does not run: the command of
+/// a command block minecart, the block a minecart shows, a chest's loot
+/// table. It is written back as it came, so that a world made on BDS loses
+/// none of it by being loaded here.
+#[derive(Component, Debug, Clone)]
+#[component(storage = "SparseSet")]
+pub(super) struct KeptTags(HashMap<String, NBTTag>);
+
+impl KeptTags {
+    /// Everything of `record` that [`encode_mob`] may not write itself.
+    /// (What it always writes takes the place of the kept.)
+    pub(super) fn of(record: &HashMap<String, NBTTag>) -> Self {
+        let kept = record
+            .iter()
+            .filter(|(name, _)| !OPTIONAL_TAGS.contains(&name.as_str()))
+            .map(|(name, value)| (name.clone(), value.clone()));
+        Self(kept.collect())
+    }
+}
+
 /// Encode one mob as Bedrock actor NBT. `mob` must be a mob entity.
 pub(super) fn encode_mob(world: &World, mob: Entity, unique_id: i64) -> Vec<u8> {
     let archetype = &world.get::<MobKind>(mob).expect("saved actors are mobs").0;
@@ -197,6 +237,11 @@ pub(super) fn encode_mob(world: &World, mob: Entity, unique_id: i64) -> Vec<u8> 
     }
     if let Some(tags) = world.get::<Tags>(mob).filter(|tags| !tags.0.is_empty()) {
         put("Tags", list(tags.0.iter().cloned().map(tag::String)));
+    }
+    if let Some(KeptTags(kept)) = world.get::<KeptTags>(mob) {
+        for (name, value) in kept {
+            fields.entry(name.clone()).or_insert_with(|| value.clone());
+        }
     }
 
     let mut out = Vec::new();

@@ -8,10 +8,12 @@
 //!
 //! - **speed**: a boat only gains what its paddles give, and loses what the
 //!   surface under it takes, so the bound follows its last accepted speed;
-//! - **height**: off the water it falls as the server's own copy does; on it,
-//!   it stays within a wave of where it was and under the surface;
-//! - **walls**: the box goes the whole way there against every block, and
-//!   ends in none. Blocks that are not loaded are solid;
+//! - **height**: off the water it falls as the server's own copy does, and on
+//!   dry ground it lies where that copy lies; on the water it stays within a
+//!   wave of where it was and under the surface;
+//! - **walls**: the box goes the whole way there against every block, first
+//!   across and with the server's fall, then up or down to the height the
+//!   report gives. Blocks that are not loaded are solid;
 //! - **time**: one report a server tick, with [`MAX_CREDIT`] in hand after a
 //!   delay, so sending faster moves nobody faster.
 //!
@@ -32,7 +34,7 @@ use jolyne::valentine::{CorrectPlayerMovePredictionPacket, McpePacket, PlayerAut
 
 use super::boat::{Hull, Medium, Motion, Push, THRUST};
 use crate::entity::components::PlayerSession;
-use crate::entity::systems::physics::{LayeredBlocks, collides_with_blocks};
+use crate::entity::systems::physics::LayeredBlocks;
 
 /// Reports a player may have in hand after a delay.
 const MAX_CREDIT: u32 = 20;
@@ -47,8 +49,6 @@ const WALL_SLACK: f64 = 0.03;
 const FALL_SLACK: f64 = 0.05;
 /// How far waves may lift or drop a floating boat in a tick.
 const WAVE: f64 = 0.25;
-/// Between the box and the blocks it touches.
-const SKIN: f64 = 1.0e-4;
 
 /// Which paddles a client says it moves.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -264,16 +264,20 @@ fn judge(
     if beside > WALL_SLACK || !level {
         return None;
     }
-    // Where the blocks let it go, at the height it reports if that is free.
     let falls = from.velocity.y.min(way.y);
-    let claimed = to.feet.with_y(claimed.y);
-    let free = !collides_with_blocks(blocks, hull.aabb(claimed).inflate(DVec3::splat(-SKIN)));
-    if free {
-        to.feet = claimed;
-    } else if (to.feet.y - claimed.y).abs() > FALL_SLACK {
-        return None;
-    }
     to.velocity = moved;
+    // On dry ground its height is the ground's: a client that hovers within
+    // the slack would glide as in the air. Elsewhere it goes on to the height
+    // it reports, as far as the blocks let it.
+    if !to.on_ground || medium.surface.is_some() {
+        let rise = claimed.y - to.feet.y;
+        let (there, went) = hull.slide(blocks, to, DVec3::Y * rise);
+        if (rise - went.y).abs() > FALL_SLACK {
+            return None;
+        }
+        to.feet = there.feet;
+        to.on_ground = there.on_ground || (to.on_ground && went.y <= 0.0);
+    }
     let speed = if to.on_ground { 0.0 } else { falls };
     to.velocity.y = hull.sink(blocks, to.feet, speed);
     helm.speed = across.min(bound);

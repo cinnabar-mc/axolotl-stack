@@ -24,11 +24,14 @@ use crate::entity::systems::physics::contact::BlockContact;
 use crate::registry::collision::Aabb;
 
 /// How far a seated player's feet are below its seat. Public BDS 1.26.51
-/// captures (JSPrismarine's `ride-pig`, `ride-horse` and `chest-donkey`
-/// exchanges) send a player's seat 1.22001 above the authored one, which is
-/// its eyes at the wire's 1.62001 above feet 0.4 below the seat.
+/// captures (JSPrismarine's `ride-horse` and `chest-donkey` exchanges) send a
+/// player's seat 1.22001 above the authored one, which is its eyes at the
+/// wire's 1.62001 above feet 0.4 below the seat.
 const PLAYER_SINK: f64 = 0.4;
-/// The turn a seat that locks nothing is sent with (the same captures).
+/// The turn a seat that locks nothing is sent with: the default of a seat's
+/// `lock_rider_rotation`. The same captures show it for a horse and a donkey,
+/// which author none; for every other mount it is provisional, as no capture
+/// of ours has a player on a seat.
 const NO_LOCK_DEGREES: f32 = 181.0;
 
 /// A rider's seat as actor data carries it (keys 56 to 58): its offset from
@@ -38,9 +41,9 @@ const NO_LOCK_DEGREES: f32 = 181.0;
 pub struct SeatData {
     pub offset: [f32; 3],
     pub lock_degrees: Option<f32>,
-    pub turn: Option<f32>,
     /// Key 58: the lock, [`NO_LOCK_DEGREES`] on a seat without one.
     pub shown_degrees: f32,
+    pub turn: Option<f32>,
 }
 
 impl SeatData {
@@ -100,8 +103,8 @@ pub fn seat_data(world: &World, rider: Entity) -> SeatData {
     SeatData {
         offset: [x, y + rise as f32, z],
         lock_degrees: seat.lock_degrees,
-        turn: mount_of(world, rider).and_then(|mount| turn_of(world, mount, rider, &seat)),
         shown_degrees: seat.lock_degrees.unwrap_or(NO_LOCK_DEGREES),
+        turn: mount_of(world, rider).and_then(|mount| turn_of(world, mount, rider, &seat)),
     }
 }
 

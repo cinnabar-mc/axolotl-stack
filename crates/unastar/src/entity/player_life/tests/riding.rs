@@ -29,7 +29,7 @@ const PIG: DVec3 = DVec3::new(HOME.x - 2.0, GROUND, HOME.z);
 /// A saddled pig's seat above its feet (its vanilla definition).
 const SEAT: f64 = 0.63;
 
-fn adult_pig(h: &mut Harness, feet: DVec3) -> Entity {
+pub(super) fn adult_pig(h: &mut Harness, feet: DVec3) -> Entity {
     let reference = "minecraft:pig<minecraft:spawn_adult>".parse().unwrap();
     let world = h.world();
     let pig = spawn_mob_as(world, &reference, feet, 0.0, SpawnCause::Spawned).unwrap();
@@ -119,7 +119,7 @@ pub(super) fn sent(joined: &mut Joined) -> Vec<McpePacketData> {
     std::iter::from_fn(|| joined.rx.try_recv().ok().map(|packet| packet.data)).collect()
 }
 
-type Told = (i64, i64, Link, bool);
+pub(super) type Told = (i64, i64, Link, bool);
 
 fn told(link: &ActorLink) -> Told {
     (
@@ -131,7 +131,7 @@ fn told(link: &ActorLink) -> Told {
 }
 
 /// Every `SetActorLink`, in order.
-fn links(packets: &[McpePacketData]) -> Vec<Told> {
+pub(super) fn links(packets: &[McpePacketData]) -> Vec<Told> {
     packets
         .iter()
         .filter_map(|packet| match packet {
@@ -213,6 +213,13 @@ fn using_a_saddled_pig_seats_the_player_for_every_viewer() {
         };
         // The client places the player's eyes: 1.62001 above its feet.
         assert!((seat.value.y - 1.85001).abs() < 1e-5, "{seat:?}");
+        // A seat without a lock is sent with the default turn, not with none.
+        let Some(DataItemEntryPayload::DataItemFloatPayload(turn)) =
+            player_data(packets, ids::SEAT_LOCK_PASSENGER_ROTATION_DEGREES)
+        else {
+            panic!("no turn");
+        };
+        assert_eq!(turn.value, 181.0);
     }
 
     // The link is sent once; relayed inputs name the mount.

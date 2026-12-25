@@ -17,7 +17,6 @@ use super::{GRAVITY, Vehicle, driver};
 use crate::entity::components::{OnGround, PhysicsBody, Position, Rotation, Velocity};
 use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::mob::components::BuoyantConfig;
-use crate::entity::mob::components::buoyant::BuoyancyLost;
 use crate::entity::mob::components::vehicle::{OutOfControl, Stackable};
 use crate::entity::riding::place::facing;
 use crate::entity::systems::physics::{LayeredBlocks, cell_liquid, move_aabb_among};
@@ -236,18 +235,17 @@ pub(super) fn tick(world: &mut World, boat: Entity, reports: &mut SteerReports, 
         return;
     };
     let mut helm = state.helm;
+    let drag_down = state.drag_down;
     let mut from = Motion {
         feet,
         velocity,
         yaw,
         on_ground,
     };
-    let lost = world.entity_mut(boat).take::<BuoyancyLost>();
     let buoyant = world.get::<BuoyantConfig>(boat).cloned();
-    if let Some(BuoyancyLost(pull)) = lost
-        && buoyant.is_none()
-    {
-        from.velocity.y -= pull;
+    if buoyant.is_none() {
+        // Once: it is noted again only with a new component.
+        from.velocity.y -= drag_down;
     }
     let others = if world.get::<Stackable>(boat).is_some() {
         nearby.stackable(world, boat, &Aabb::from_feet(feet, body.width, body.height))
@@ -301,6 +299,7 @@ pub(super) fn tick(world: &mut World, boat: Entity, reports: &mut SteerReports, 
     }
     if let Some(mut state) = boat.get_mut::<Vehicle>() {
         state.helm = helm;
+        state.drag_down = buoyant.as_ref().map_or(0.0, |buoyant| buoyant.drag_down);
         state.pilot = driver.filter(|_| turn.predicted);
     }
 }

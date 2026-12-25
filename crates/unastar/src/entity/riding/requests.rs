@@ -195,6 +195,8 @@ type TextQuery = (
     Option<&'static RideText>,
     Option<&'static InteractText>,
 );
+/// Who may need another ride text: whoever looks at a mob or shows a text.
+type TextDue = Or<(With<LooksAt>, With<RideText>)>;
 
 /// What the button to use `target` says to `player`, if using it does
 /// something.
@@ -222,7 +224,7 @@ pub struct TextChange {
 /// text, and take it back when it no longer applies.
 pub fn sync_ride_text(
     world: &mut World,
-    players: &mut QueryState<TextQuery, Or<(With<LooksAt>, With<RideText>)>>,
+    players: &mut QueryState<TextQuery, TextDue>,
     mut changes: Local<Vec<TextChange>>,
 ) {
     changes.extend(

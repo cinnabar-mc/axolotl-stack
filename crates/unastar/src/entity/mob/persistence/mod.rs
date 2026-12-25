@@ -34,6 +34,10 @@
 //! | `Temper` | Int | how near a wild mount is to being tamed ([`super::mounts::temper`]) |
 //! | `Tags` | List of String | the `/tag` tags in the order they were added, when any |
 //!
+//! A boat's or minecart's record keeps every other tag it was loaded with
+//! ([`save::KeptTags`]), such as a command block minecart's `Command`: BDS
+//! writes them, and this server does not act on them yet.
+//!
 //! Restoring spawns the mob without its lifecycle event, replays the saved
 //! groups (so a baby stays a baby and an adult keeps its adult components)
 //! and then applies the saved runtime state.

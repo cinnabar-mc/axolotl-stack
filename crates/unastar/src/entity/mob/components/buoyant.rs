@@ -23,10 +23,11 @@ pub struct BuoyantConfig {
     pub on_lava: bool,
     /// How strongly the liquid lifts the mob.
     pub base_buoyancy: f64,
-    /// `apply_gravity`: it is pulled down on the liquid, too.
+    /// Gravity pulls while it floats (boats; the mobs author `false`).
     pub gravity: bool,
-    /// `drag_down_on_buoyancy_removed`.
-    drag_down: f64,
+    /// Blocks a tick it is pulled down by when it loses the component (a boat
+    /// over a bubble column).
+    pub drag_down: f64,
     /// The `BUOYANCY_DATA` clients get.
     data: Arc<str>,
 }
@@ -40,13 +41,6 @@ impl BuoyantConfig {
     }
 }
 
-/// The actor lost its [`BuoyantConfig`] this tick; unless it has a new one,
-/// it is pulled down by this many blocks a tick (`entity::vehicle::boat`; no
-/// vanilla mob authors a pull).
-#[derive(Component, Debug, Clone, Copy, PartialEq)]
-#[component(storage = "SparseSet")]
-pub struct BuoyancyLost(pub f64);
-
 /// Register the buoyancy component kind.
 pub fn register_component_kinds(
     builder: &mut ComponentKindsBuilder,
@@ -58,18 +52,13 @@ pub fn register_component_kinds(
                 metadata.set_byte(ids::IS_BUOYANT, 1);
                 metadata.set_string(ids::BUOYANCY_DATA, &*config.data);
             }
-            entity.remove::<BuoyancyLost>();
             entity.insert(config.clone());
         },
         |entity| {
             if let Some(mut metadata) = entity.get_mut::<EntityMetadata>() {
                 metadata.set_byte(ids::IS_BUOYANT, 0);
             }
-            if let Some(lost) = entity.take::<BuoyantConfig>()
-                && lost.drag_down > 0.0
-            {
-                entity.insert(BuoyancyLost(lost.drag_down));
-            }
+            entity.remove::<BuoyantConfig>();
         },
     )
 }
@@ -134,21 +123,56 @@ fn buoyancy_data(b: &body::Buoyant) -> String {
 mod tests {
     use super::*;
 
-    /// The actor data of `crates/bds-extractor/captures/1.26.51/operator/summons/horse.bin`.
-    const BDS_HORSE: &str = concat!(
-        "{\"apply_gravity\":false,\"base_buoyancy\":1.0,",
-        "\"big_wave_probability\":0.02999999932944775,\"big_wave_speed\":10.0,",
-        "\"can_auto_step_from_liquid\":true,\"drag_down_on_buoyancy_removed\":0.0,",
-        "\"liquid_blocks\":[\"minecraft:water\",\"minecraft:flowing_water\",",
-        "\"minecraft:lava\",\"minecraft:flowing_lava\"],\"movement_type\":\"bobbing\"}\n"
-    );
+    const COMPONENT: &str = "minecraft:buoyant";
 
+    fn compiled(body: &serde_json::Value) -> BuoyantConfig {
+        compile_buoyant(&serde_json::from_value(body.clone()).unwrap()).unwrap()
+    }
+
+    /// The horse and the boat carry the text their native summons carry, and
+    /// float on what they name.
     #[test]
-    fn the_horses_buoyancy_text_is_the_captured_one() {
-        let horse = unastar_data::actor_definitions::get("minecraft:horse").unwrap();
-        let body = horse.components["minecraft:buoyant"].clone();
-        let config = compile_buoyant(&serde_json::from_value(body).unwrap()).unwrap();
-        assert_eq!(&*config.data, BDS_HORSE);
-        assert!(config.floats_on(LiquidKind::Water) && config.floats_on(LiquidKind::Lava));
+    fn the_buoyancy_text_is_the_captured_one() {
+        let horse: &[u8] = include_bytes!(
+            "../../../../../bds-extractor/captures/1.26.51/operator/summons/horse.bin"
+        );
+        let boat: &[u8] = include_bytes!(
+            "../../../../../bds-extractor/captures/1.26.51/operator/summons/boat.bin"
+        );
+        for (identifier, capture, on_lava, gravity) in [
+            ("minecraft:horse", horse, true, false),
+            ("minecraft:boat", boat, false, true),
+        ] {
+            let actor = unastar_data::actor_definitions::get(identifier).unwrap();
+            let config = compiled(&actor.components[COMPONENT]);
+            let text = config.data.as_bytes();
+            let sent = capture.windows(text.len()).any(|part| part == text);
+            assert!(sent, "{identifier}: {}", config.data);
+            assert!(config.floats_on(LiquidKind::Water));
+            assert_eq!(config.floats_on(LiquidKind::Lava), on_lava);
+            assert_eq!(config.gravity, gravity);
+        }
+    }
+
+    /// Every body the packs ship compiles: the mobs', the boats' (also over a
+    /// bubble column, which pulls them down), the sulfur cubes' and the
+    /// experience orb's.
+    #[test]
+    fn every_shipped_body_compiles() {
+        let mut dragged = 0;
+        let mut seen = 0;
+        for actor in unastar_data::actor_definitions::vanilla() {
+            let groups = actor.component_groups.values();
+            let bodies = groups.filter_map(|group| group.get(COMPONENT));
+            for body in bodies.chain(actor.components.get(COMPONENT)) {
+                seen += 1;
+                dragged += usize::from(compiled(body).drag_down > 0.0);
+            }
+        }
+        assert!(seen > 10, "{seen}");
+        assert_eq!(
+            dragged, 4,
+            "two columns each for the boat and the chest boat"
+        );
     }
 }

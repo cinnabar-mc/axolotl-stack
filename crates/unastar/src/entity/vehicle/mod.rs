@@ -32,13 +32,12 @@ use unastar_data::actor_identifiers::ActorType;
 
 use crate::ecs::TickCounter;
 use crate::entity::components::{
-    BlockTraits, GravityStage, GroundFriction, PhysicsBody, PhysicsModel, Position,
+    BlockTraits, GravityStage, GroundFriction, PhysicsBody, PhysicsModel, Position, Velocity,
 };
 use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::mob::MobKind;
 use crate::entity::mob::components::vehicle::{FilteredEvent, WatchedBlocks};
-use crate::entity::mob::events::MobFacts;
-use crate::entity::mob::life::sensors::fire;
+use crate::entity::mob::events::{MobFacts, fire_named};
 use crate::entity::riding::{Riding, riders_of};
 use crate::entity::systems::BlockSource;
 use crate::registry::BlockRegistry;
@@ -151,6 +150,9 @@ pub struct Vehicle {
     pub(crate) helm: steer::Helm,
     /// Blocks it has fallen since it last stood on something.
     pub(crate) fallen: f64,
+    /// Blocks a tick it is pulled down by once it loses its
+    /// `minecraft:buoyant` (that component's `drag_down_on_buoyancy_removed`).
+    pub(crate) drag_down: f64,
     /// Which [`WatchedBlocks`] it is in.
     inside: Vec<bool>,
     pub(crate) boarding: push::Boarding,
@@ -164,6 +166,7 @@ impl Vehicle {
             wear: damage::Wear::default(),
             helm: steer::Helm::default(),
             fallen: 0.0,
+            drag_down: 0.0,
             inside: Vec::new(),
             boarding: push::Boarding::default(),
         }
@@ -198,10 +201,7 @@ pub fn tick_vehicles(
     let now = world.resource::<TickCounter>().current;
     nearby.collect(world, actors, players);
     for (vehicle, class) in due.drain(..) {
-        let loaded = world
-            .get::<Position>(vehicle)
-            .is_some_and(|at| world.block_at(at.0.floor().as_ivec3()).is_some());
-        if !loaded {
+        if !way_is_loaded(world, vehicle, class) {
             continue;
         }
         damage::recover(world, vehicle);
@@ -215,9 +215,39 @@ pub fn tick_vehicles(
     }
 }
 
-/// The player that steers `vehicle`: its first rider, if that is a player.
+/// The farthest a vehicle is looked ahead for in a tick; with its box it
+/// spans less than a chunk.
+const LOOK_AHEAD: f64 = 8.0;
+
+/// Whether the blocks are loaded that `vehicle` may touch this tick. Those
+/// that are not are solid, and would take its speed for good, so a vehicle
+/// that comes to them waits as it is until they are there. A boat that is
+/// steered does not wait: its driver's reports are judged, and end there.
+fn way_is_loaded(world: &World, vehicle: Entity, class: VehicleClass) -> bool {
+    let (Some(feet), Some(aabb)) = (world.get::<Position>(vehicle), box_of(world, vehicle)) else {
+        return false;
+    };
+    let loaded = |x: f64, z: f64| {
+        let pos = glam::DVec3::new(x, feet.0.y, z).floor().as_ivec3();
+        world.block_at(pos).is_some()
+    };
+    if class == VehicleClass::Boat && driver(world, vehicle).is_some() {
+        return loaded(feet.0.x, feet.0.z);
+    }
+    let way = world
+        .get::<Velocity>(vehicle)
+        .map_or(glam::DVec3::ZERO, |velocity| velocity.0)
+        .clamp_length_max(LOOK_AHEAD);
+    let swept = aabb.expand_towards(way);
+    [swept.min.x, swept.max.x]
+        .into_iter()
+        .all(|x| loaded(x, swept.min.z) && loaded(x, swept.max.z))
+}
+
+/// The player that steers `vehicle`: the first on it, whatever its seat. A
+/// player that boards takes the first seat from a mob (`riding::mount`).
 pub(crate) fn driver(world: &World, vehicle: Entity) -> Option<Entity> {
-    riders_of(world, vehicle).first().copied().filter(|rider| {
+    riders_of(world, vehicle).iter().copied().find(|rider| {
         world
             .get::<crate::entity::components::Player>(*rider)
             .is_some()
@@ -250,7 +280,7 @@ pub(crate) fn fire_filtered(
         })
     });
     if passes {
-        fire(world, vehicle, &event.event, source);
+        fire_named(world, vehicle, &event.event, None, source);
     }
     passes
 }
