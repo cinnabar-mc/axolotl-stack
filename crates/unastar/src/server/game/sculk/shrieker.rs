@@ -86,9 +86,12 @@ impl WardenWarning {
     }
 }
 
-pub(super) fn wants(world: &World, block: &Block, vibration: &Vibration) -> bool {
+pub(super) fn is_still(block: &Block) -> bool {
+    !block.bit(SHRIEKING)
+}
+
+pub(super) fn wants(world: &World, vibration: &Vibration) -> bool {
     vibration.event == GameEvent::TendrilsClick
-        && !block.bit(SHRIEKING)
         && vibration
             .source
             .is_some_and(|source| super::player_behind(world, source).is_some())

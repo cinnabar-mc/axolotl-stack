@@ -608,7 +608,7 @@ fn skip_reason(name: &Value) -> Option<&'static str> {
         return Some("daylight detectors do not measure daylight yet");
     }
     if has("calibrated_sculk_sensor") || has("\"sculk_sensor\"") {
-        return Some("the sensor hears the neighbouring cells (`mob/tests/sculk.rs` replays them)");
+        return Some(sensor_skip(&has));
     }
     if has("\"composter\"") && has("\"composter_fill_level\":7") {
         return Some("a composter at level 7 turning ready (8) is not modelled");
@@ -642,6 +642,21 @@ fn skip_reason(name: &Value) -> Option<&'static str> {
         return Some("BDS turns a torch set with the unknown facing into a standing one");
     }
     None
+}
+
+/// Why a row with a sculk sensor in it is not replayed here: it hears the cells
+/// around it, and this replay runs one cell at a time.
+fn sensor_skip(has: &impl Fn(&str) -> bool) -> &'static str {
+    if has("\"climb\"") {
+        "no row beside it changes when the sensor heard something, so what it heard is unknown"
+    } else if has("\"calibrated_sculk_sensor\"") || !has("\"block\"") {
+        "`mob/tests/sculk.rs` replays the sensor with the cell it heard (not the calibrated one of \
+         `redstone_conductors`, which goes off 5 ticks after repeaters and lamps switched: what it \
+         heard is unknown)"
+    } else {
+        "`mob/tests/sculk.rs` replays the sensor: the piston of the next cell sets it off, and \
+         beside a repeater and a lamp it stays at rest"
+    }
 }
 
 const SUPPORT_SKIP: &str = "unastar's support rules treat this default state differently when it is set (not a piston rule)";

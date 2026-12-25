@@ -19,7 +19,7 @@ use bevy_ecs::prelude::*;
 use glam::IVec3;
 
 use super::types::BlockRegistryResource;
-use super::vibration::{Heard, Vibration};
+use super::vibration::{Attention, Heard, Vibration};
 use crate::entity::components::{GameMode, Player};
 use crate::entity::player_life;
 use crate::entity::projectile::ProjectileFlight;
@@ -83,6 +83,17 @@ impl Sculk {
         self.woken.push(pos);
     }
 
+    /// The sensors and catalysts at the places `gone` says are there no more:
+    /// what they took and what was due. A shriek is still answered
+    /// ([`shrieker::answer_broken`]).
+    pub(super) fn forget(&mut self, gone: impl Fn(IVec3) -> bool) {
+        self.signals.retain(|pos, _| !gone(*pos));
+        self.due.retain(|_, places| {
+            places.retain(|pos| !gone(*pos));
+            !places.is_empty()
+        });
+    }
+
     fn schedule(&mut self, pos: IVec3, tick: u64) {
         self.due.entry(tick).or_default().push(pos);
     }
@@ -91,35 +102,40 @@ impl Sculk {
 /// A sculk block as it stands.
 struct Block {
     kind: SculkKind,
-    entry: BlockEntry,
+    registry: std::sync::Arc<BlockRegistry>,
     state: u32,
 }
 
 impl Block {
     fn at(world: &World, pos: IVec3) -> Option<Self> {
         let state = world.block_at(pos)?;
-        let entry = world.registry().get_by_runtime_id(state)?;
         Some(Self {
-            kind: SculkKind::of(entry.block_id())?,
-            entry: entry.clone(),
+            kind: SculkKind::of(world.registry().block_id(state)?)?,
+            registry: registry(world)?,
             state,
         })
     }
 
+    fn entry(&self) -> &BlockEntry {
+        self.registry
+            .get_by_runtime_id(self.state)
+            .expect("the registry named this state's block")
+    }
+
     fn int(&self, property: &str) -> i32 {
-        match self.entry.state_value(self.state, property) {
+        match self.entry().state_value(self.state, property) {
             Some(StateValue::Int(value)) => value,
             _ => 0,
         }
     }
 
     fn bit(&self, property: &str) -> bool {
-        self.entry.state_value(self.state, property) == Some(StateValue::Byte(1))
+        self.entry().state_value(self.state, property) == Some(StateValue::Byte(1))
     }
 
     /// Set `property` of this block, which stands at `pos`.
     fn set(&self, world: &mut World, pos: IVec3, property: &str, value: StateValue) {
-        if let Some(next) = self.entry.with_state_value(self.state, property, value) {
+        if let Some(next) = self.entry().with_state_value(self.state, property, value) {
             super::blocks::set_block(world, pos, next, false);
         }
     }
@@ -145,15 +161,38 @@ fn player_behind(world: &World, source: Entity) -> Option<Entity> {
         })
 }
 
-/// Whether the block at `pos` takes `vibration` when it is free to.
-pub(super) fn wants(world: &mut World, pos: IVec3, vibration: &Vibration) -> bool {
-    let Some(block) = Block::at(world, pos) else {
-        return false;
-    };
-    match block.kind {
-        SculkKind::Sensor | SculkKind::Calibrated => sensor::wants(world, pos, &block, vibration),
-        SculkKind::Shrieker => shrieker::wants(world, &block, vibration),
+/// Whether the block at `pos` listens now.
+pub(super) fn is_free(world: &World, pos: IVec3) -> bool {
+    Block::at(world, pos).is_some_and(|block| match block.kind {
+        SculkKind::Sensor | SculkKind::Calibrated => sensor::rests(&block),
+        SculkKind::Shrieker => shrieker::is_still(&block),
         SculkKind::Catalyst => false,
+    })
+}
+
+/// What the block at `pos` listens for; `None` when it does not.
+pub(super) fn attention(world: &mut World, pos: IVec3) -> Option<Attention> {
+    let block = Block::at(world, pos)?;
+    match block.kind {
+        SculkKind::Sensor | SculkKind::Calibrated => {
+            sensor::rests(&block).then(|| Attention::Sensor(sensor::filter(world, pos, &block)))
+        }
+        SculkKind::Shrieker => shrieker::is_still(&block).then_some(Attention::Shrieker),
+        SculkKind::Catalyst => None,
+    }
+}
+
+/// Whether the block at `pos`, which pays `attention`, takes `vibration`.
+pub(super) fn wants(
+    world: &World,
+    pos: IVec3,
+    attention: Attention,
+    vibration: &Vibration,
+) -> bool {
+    match attention {
+        Attention::Sensor(filter) => sensor::wants(pos, filter, vibration),
+        Attention::Shrieker => shrieker::wants(world, vibration),
+        Attention::Mob => false,
     }
 }
 

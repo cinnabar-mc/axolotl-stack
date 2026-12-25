@@ -12,9 +12,11 @@
 //! off resonates: other sensors hear that, at the same frequency.
 //!
 //! The power falls from 15 to 1 over the sensor's range as in Java Edition.
-//! The two strengths BDS left in the sweeps, 10 from a calibrated and 6 from a
-//! plain sensor, are both on that line for a vibration 5 to 6 blocks away, but
-//! nothing in the sweeps says what they heard. That the block under a sensor
+//! BDS left two strengths in the sweeps (`redstone_dust_blocks.json`, the
+//! `climb` rows), and nothing there says what the sensors heard. The 10 of the
+//! calibrated one is on that line for 5.3 to 6.4 blocks. The 6 of the plain one
+//! needs 4.8 to 5.3 blocks, and the cells were 6 apart, which gives 4 at most:
+//! the line of a plain sensor is unsettled. That the block under a sensor
 //! is powered strongly, and that neither range nor frequency table differ from
 //! Java Edition, is the Minecraft Wiki's.
 
@@ -50,7 +52,7 @@ pub(super) struct Signal {
 /// The side a calibrated sensor of `block` has its input on.
 fn input(block: &Block) -> Option<Face> {
     match block
-        .entry
+        .entry()
         .state_value(block.state, "minecraft:cardinal_direction")?
     {
         StateValue::Str(front) => Face::from_name(front).map(Face::opposite),
@@ -58,21 +60,26 @@ fn input(block: &Block) -> Option<Face> {
     }
 }
 
-pub(super) fn wants(world: &mut World, pos: IVec3, block: &Block, vibration: &Vibration) -> bool {
+pub(super) fn rests(block: &Block) -> bool {
+    block.int(PHASE) == RESTING
+}
+
+/// The one frequency the sensor `block` at `pos` takes, if its input names one.
+pub(super) fn filter(world: &mut World, pos: IVec3, block: &Block) -> Option<u8> {
+    let input = input(block).filter(|_| block.kind == SculkKind::Calibrated)?;
+    Some(signal_into(world, pos, input)).filter(|wanted| *wanted != 0)
+}
+
+/// Whether a resting sensor at `pos` that takes only `filter` takes
+/// `vibration`.
+pub(super) fn wants(pos: IVec3, filter: Option<u8>, vibration: &Vibration) -> bool {
     let frequency = vibration.event.frequency();
     // Nor does it hear itself being placed or broken.
     let own = matches!(
         vibration.event,
         GameEvent::BlockPlace | GameEvent::BlockDestroy
     ) && vibration.at.floor().as_ivec3() == pos;
-    if frequency == 0 || own || block.int(PHASE) != RESTING {
-        return false;
-    }
-    let Some(input) = input(block).filter(|_| block.kind == SculkKind::Calibrated) else {
-        return true;
-    };
-    let wanted = signal_into(world, pos, input);
-    wanted == 0 || wanted == frequency
+    frequency != 0 && !own && filter.is_none_or(|wanted| wanted == frequency)
 }
 
 /// The power of a sensor of `kind` for a vibration that began `distance`
@@ -142,7 +149,11 @@ pub(super) fn stepped_on(world: &mut World, pos: IVec3, block: &Block, actor: En
         at: vibration::centre(pos),
         source: Some(actor),
     };
-    if vibration::is_audible(world, actor, GameEvent::Step) && wants(world, pos, block, &step) {
+    if !vibration::is_audible(world, actor, GameEvent::Step) || !rests(block) {
+        return;
+    }
+    let filter = filter(world, pos, block);
+    if wants(pos, filter, &step) {
         activate(world, pos, block, 0.0, GameEvent::Step, Some(actor));
     }
 }

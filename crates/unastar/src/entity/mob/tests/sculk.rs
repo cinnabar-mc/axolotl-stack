@@ -3,7 +3,7 @@
 //!
 //! [`sensors_go_off_when_bds_ones_did`] replays what the redstone and piston
 //! sweeps of BDS 1.26.51 recorded by the way: their cells stand 6 blocks
-//! apart, so a sensor in one heard a block break in the next. Everything else
+//! apart, so a sensor in one heard a block break or a piston in the next. Everything else
 //! holds the blocks to the rules in `server::game::{vibration, sculk}`.
 
 use bevy_ecs::prelude::*;
@@ -26,6 +26,8 @@ use crate::entity::xp_orb::XpOrb;
 use crate::registry::BlockRegistry;
 use crate::registry::block::StateValue;
 use crate::server::game::blocks::{pop_block, set_block};
+use crate::server::game::item_use::on_block::use_on_block;
+use crate::server::game::vibration::{GameEvent, at_block};
 use crate::server::game::{commit_block_event, sculk};
 use crate::world::rules::Difficulty;
 
@@ -175,6 +177,130 @@ fn sensors_go_off_when_bds_ones_did() {
         }
         assert_eq!(ours, expected, "{case}");
     }
+}
+
+/// A piston that extends beside the next cell, 6.08 blocks away, sets a sensor
+/// off 7 ticks later: a block begun counts whole (`pistons_blocks`, the sensor
+/// in the cell beside the one of the sandstone wall).
+#[test]
+fn a_piston_is_heard_when_bds_heard_it() {
+    let pistons = "pistons/pistons_blocks";
+    let extended = trace(pistons, "block", "sandstone_wall")
+        .iter()
+        .find(|change| change[0] != 0 && change[1] == 2)
+        .and_then(|change| change[0].as_u64())
+        .unwrap();
+    let phases: Vec<(u64, i64)> = trace(pistons, "block", "sculk_sensor")
+        .iter()
+        .filter(|change| change[0] != 0 && change[1] == 2)
+        .map(|change| {
+            let phase = change[3]["sculk_sensor_phase"].as_i64().unwrap();
+            (change[0].as_u64().unwrap() - extended, phase)
+        })
+        .collect();
+    assert_eq!(phases, [(7, 1), (37, 2)]);
+
+    let mut a = with_sensor(713, block("minecraft:sculk_sensor"));
+    // The sensor stands where the piston's head goes, a cell further on.
+    let piston = SENSOR - IVec3::X + IVec3::Z * -6;
+    let facing = [("facing_direction", StateValue::Int(4))];
+    put(&mut a, piston, state("minecraft:sticky_piston", &facing));
+    a.ticks(4);
+    put(&mut a, piston - IVec3::X, block("minecraft:redstone_block"));
+    let resting = a.world().block_at(piston + IVec3::X);
+    wait(&mut a, 10, "it extends", |a| {
+        a.world().block_at(piston + IVec3::X) != resting
+    });
+    let mut ours = Vec::new();
+    let mut last = 0;
+    for tick in 1..=phases[1].0 {
+        a.ticks(1);
+        let phase = phase(&mut a);
+        if phase != last {
+            ours.push((tick, i64::from(phase)));
+            last = phase;
+        }
+    }
+    assert_eq!(ours, phases);
+}
+
+/// Sensors shut in behind wool use up the looks for wool of their own chunk,
+/// not those of a sensor in the next one.
+#[test]
+fn listeners_behind_wool_do_not_deafen_the_others() {
+    let mut a = with_sensor(714, block("minecraft:sculk_sensor"));
+    let wool = block("minecraft:white_wool");
+    let sensor = block("minecraft:sculk_sensor");
+    for x in -10..=2 {
+        for z in -7..=6 {
+            put(&mut a, IVec3::new(x, 66, z), wool);
+        }
+    }
+    for x in -8..0 {
+        for z in -4..4 {
+            put(&mut a, IVec3::new(x, 67, z), sensor);
+            put(&mut a, IVec3::new(x, 68, z), sensor);
+        }
+    }
+    a.ticks(2);
+    for z in -4..4 {
+        at_block(
+            a.world(),
+            IVec3::new(-4, 64, z),
+            GameEvent::BlockChange,
+            None,
+        );
+    }
+    assert!(goes_off(&mut a, 10), "the sensor in the open hears it");
+    for x in -8..0 {
+        let shut_in = sculk::comparator_signal(a.world(), IVec3::new(x, 67, 0));
+        assert_eq!(shut_in, Some(0), "wool is under it");
+    }
+}
+
+/// What items do to blocks is heard where it happens.
+#[test]
+fn items_used_on_blocks_are_heard() {
+    let ground = SENSOR + IVec3::new(3, -1, 0);
+    for (on, item) in [
+        ("grass_block", "iron_hoe"),
+        ("grass_block", "iron_shovel"),
+        ("oak_log", "iron_axe"),
+        ("copper_block", "honeycomb"),
+        ("exposed_copper", "iron_axe"),
+        ("pumpkin", "shears"),
+        ("stone", "flint_and_steel"),
+        ("grass_block", "bone_meal"),
+        ("stone", "powder_snow_bucket"),
+    ] {
+        let mut a = with_sensor(715, block("minecraft:sculk_sensor"));
+        put(&mut a, ground, block(&format!("minecraft:{on}")));
+        a.hold(&format!("minecraft:{item}"), 1);
+        a.ticks(2);
+        let player = a.player;
+        assert!(
+            use_on_block(a.world(), player, ground, 1),
+            "{item} on {on} does something"
+        );
+        assert!(goes_off(&mut a, 10), "{item} on {on}");
+    }
+}
+
+/// A sensor broken while it is active leaves nothing behind: a new one in its
+/// place is at rest and has its whole time.
+#[test]
+fn a_broken_sensor_leaves_no_power_and_no_deadline() {
+    let mut a = with_sensor(716, block("minecraft:sculk_sensor"));
+    break_by_player(&mut a, SENSOR + IVec3::Z * 4, "minecraft:stone");
+    wait(&mut a, 10, "it goes off", |a| phase(a) == 1);
+    a.ticks(20);
+    put(&mut a, SENSOR, block("minecraft:air"));
+    assert_eq!(sculk::power(a.world(), SENSOR), 0);
+    put(&mut a, SENSOR, block("minecraft:sculk_sensor"));
+    break_by_player(&mut a, SENSOR + IVec3::Z * 4, "minecraft:stone");
+    wait(&mut a, 10, "the new one goes off", |a| phase(a) == 1);
+    a.ticks(28);
+    assert_eq!(phase(&mut a), 1, "the old deadline is gone");
 }
 
 /// A repeater that switches, a lamp that lights and blocks a plugin sets right
@@ -547,7 +673,6 @@ fn a_catalyst_takes_the_experience_and_grows_sculk() {
 /// the 40 ticks it needs to rest again.
 #[test]
 fn a_flood_of_vibrations_sets_a_sensor_off_once() {
-    use crate::server::game::vibration::{GameEvent, at_block};
     let mut a = with_sensor(710, block("minecraft:sculk_sensor"));
     let mut went_off = 0;
     let mut last = 0;

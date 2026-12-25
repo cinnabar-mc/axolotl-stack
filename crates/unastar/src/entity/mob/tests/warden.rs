@@ -15,7 +15,8 @@ use super::facets::{Arena, floor};
 use super::hostile::{assert_add_actor_matches, native};
 use super::pets::{GROUND, flag, target, wait};
 use crate::entity::components::{
-    ArmourInventory, EffectType, Effects, GameMode, Health, PlayerInput, PlayerState, Velocity,
+    ArmourInventory, EffectType, Effects, GameMode, Health, Player, PlayerInput, PlayerState,
+    Velocity,
 };
 use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::mob::components::warden::{InvestigateGoal, SniffGoal, SonicBoomGoal};
@@ -400,6 +401,26 @@ fn a_warden_remembers_its_grudge_over_a_save() {
     a.world().entity_mut(player).insert(id);
     a.ticks(25);
     let grudge = anger(&mut a, loaded);
+    assert!((50..=60).contains(&grudge), "{grudge}");
+}
+
+/// Logging out does not calm it: it knows the player again.
+#[test]
+fn a_warden_remembers_who_logged_out() {
+    let mut a = deep_dark(762, GameMode::Survival, 12.0);
+    let player = a.player;
+    let warden = listening_warden(&mut a);
+    a.world()
+        .entity_mut(warden)
+        .remove::<(SniffGoal, RandomStrollGoal, InvestigateGoal)>();
+    provoke(a.world(), warden, player, 60, false);
+    // To the server's mobs somebody who left is no player any more.
+    a.world().entity_mut(player).remove::<Player>();
+    a.ticks(45);
+    assert_eq!(anger(&mut a, warden), 0, "nobody is here");
+    a.world().entity_mut(player).insert(Player);
+    a.ticks(25);
+    let grudge = anger(&mut a, warden);
     assert!((50..=60).contains(&grudge), "{grudge}");
 }
 

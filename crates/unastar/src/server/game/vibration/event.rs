@@ -14,6 +14,8 @@ pub enum GameEvent {
     Splash,
     ProjectileLand,
     ProjectileShoot,
+    /// An item is used up on a block that has no event of its own: bone meal.
+    ItemUsed,
     EntityAct,
     EntityInteract,
     Shear,
@@ -63,7 +65,7 @@ impl GameEvent {
             Self::Resonate(frequency) => frequency,
             Self::Step | Self::Swim | Self::Flap => 1,
             Self::HitGround | Self::Splash | Self::ProjectileLand => 2,
-            Self::ProjectileShoot => 3,
+            Self::ProjectileShoot | Self::ItemUsed => 3,
             Self::EntityAct => 4,
             Self::EntityInteract | Self::Shear => 6,
             Self::EntityDamage => 7,
@@ -86,7 +88,7 @@ impl GameEvent {
     pub(super) fn is_hushed_by_sneaking(self) -> bool {
         matches!(
             self,
-            Self::Step | Self::Swim | Self::HitGround | Self::ProjectileShoot
+            Self::Step | Self::Swim | Self::HitGround | Self::ProjectileShoot | Self::ItemUsed
         )
     }
 

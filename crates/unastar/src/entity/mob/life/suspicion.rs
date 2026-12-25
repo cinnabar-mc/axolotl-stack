@@ -70,10 +70,19 @@ const NUISANCES: &str = "Nuisances";
 const ACTOR: &str = "ActorId";
 const ANGER: &str = "Anger";
 
+/// Somebody the mob is angry at.
+#[derive(Debug, Clone, Copy)]
+struct Suspect {
+    actor: Entity,
+    /// A player's unique id, by which it is known when it comes back.
+    id: Option<i64>,
+    anger: i32,
+}
+
 /// What the mob holds against others.
 #[derive(Component, Debug, Clone, Default)]
 pub struct Suspicion {
-    suspects: Vec<(Entity, i32)>,
+    suspects: Vec<Suspect>,
     /// Players who are not here, by their unique id.
     absent: Vec<(i64, i32)>,
     next_decrement: u64,
@@ -92,24 +101,40 @@ impl Suspicion {
     fn anger_at(&self, actor: Entity) -> i32 {
         self.suspects
             .iter()
-            .find(|(suspect, _)| *suspect == actor)
-            .map_or(0, |(_, anger)| *anger)
+            .find(|suspect| suspect.actor == actor)
+            .map_or(0, |suspect| suspect.anger)
     }
 
-    /// Raise its anger at `actor` by `amount`; what it is then.
-    fn raise(&mut self, actor: Entity, amount: i32, max: i32) -> i32 {
+    /// Raise its anger at `actor`, the player `id` if it is one, by `amount`;
+    /// what it is then.
+    fn raise(&mut self, actor: Entity, id: Option<i64>, amount: i32, max: i32) -> i32 {
         let raised = |anger: i32| anger.saturating_add(amount).clamp(0, max.max(0));
-        if let Some((_, anger)) = self.suspects.iter_mut().find(|(known, _)| *known == actor) {
-            *anger = raised(*anger);
-            return *anger;
+        if let Some(known) = self.suspects.iter_mut().find(|known| known.actor == actor) {
+            known.anger = raised(known.anger);
+            return known.anger;
         }
         if self.suspects.len() == MOST_SUSPECTS
-            && let Some(least) = (0..MOST_SUSPECTS).min_by_key(|&at| self.suspects[at].1)
+            && let Some(least) = (0..MOST_SUSPECTS).min_by_key(|&at| self.suspects[at].anger)
         {
             self.suspects.swap_remove(least);
         }
-        self.suspects.push((actor, raised(0)));
+        self.suspects.push(Suspect {
+            actor,
+            id,
+            anger: raised(0),
+        });
         raised(0)
+    }
+
+    /// Remember `anger` at the player `id`, who is not here; the least annoying
+    /// one makes room.
+    fn miss(&mut self, id: i64, anger: i32) {
+        if self.absent.len() >= MOST_SUSPECTS
+            && let Some(least) = (0..self.absent.len()).min_by_key(|&at| self.absent[at].1)
+        {
+            self.absent.swap_remove(least);
+        }
+        self.absent.push((id, anger));
     }
 
     /// Where it was disturbed, while it remembers.
@@ -173,7 +198,7 @@ pub(crate) fn angriest(world: &World, mob: Entity) -> Option<(Entity, i32)> {
         .get::<Suspicion>(mob)?
         .suspects
         .iter()
-        .copied()
+        .map(|suspect| (suspect.actor, suspect.anger))
         .filter(|&(suspect, _)| can_suspect(world, mob, suspect))
         .max_by_key(|&(suspect, anger)| {
             let player = world.get::<Player>(suspect).is_some();
@@ -215,11 +240,12 @@ pub(crate) fn provoke(world: &mut World, mob: Entity, actor: Entity, amount: i32
         return;
     };
     let tick = now(world);
+    let id = world.get::<PlayerUniqueId>(actor).map(|id| id.0);
     let Some(mut suspicion) = world.get_mut::<Suspicion>(mob) else {
         return;
     };
     let before = suspicion.anger_at(actor);
-    let anger = suspicion.raise(actor, amount, config.max_anger);
+    let anger = suspicion.raise(actor, id, amount, config.max_anger);
     suspicion.disturbed_at = Some(tick);
     // A player it turns on is worth more than the mob it hunts.
     let turns = before < config.angry_threshold && anger >= config.angry_threshold;
@@ -394,8 +420,9 @@ pub fn tick_suspicion(
     }
 }
 
-/// A point of anger is forgotten when it is time; whoever is gone or can no
-/// longer be hurt is forgiven, and players who came back are known again.
+/// A point of anger is forgotten when it is time; a mob that is gone and
+/// whoever can no longer be hurt is forgiven. A player who left is remembered
+/// by its id and known again when it comes back.
 fn forget(
     world: &mut World,
     mob: Entity,
@@ -415,18 +442,27 @@ fn forget(
     }
     held.next_decrement = tick + config.decrement_ticks;
     let fades = i32::from(!first);
-    held.absent.retain_mut(|(id, anger)| {
-        *anger -= fades;
-        let back = present.iter().find(|(_, known)| *known == Some(*id));
-        if let Some((player, _)) = back {
-            held.suspects.push((*player, *anger));
+    for (id, anger) in std::mem::take(&mut held.absent) {
+        match present.iter().find(|(_, known)| *known == Some(id)) {
+            Some((player, _)) => {
+                held.raise(*player, Some(id), anger, config.max_anger);
+            }
+            None if anger > fades => held.absent.push((id, anger - fades)),
+            None => {}
         }
-        *anger > 0 && back.is_none()
-    });
-    held.suspects.retain_mut(|(suspect, anger)| {
-        *anger -= fades;
-        *anger > 0 && can_suspect(world, mob, *suspect)
-    });
+    }
+    for mut suspect in std::mem::take(&mut held.suspects) {
+        suspect.anger -= fades;
+        if suspect.anger <= 0 {
+            continue;
+        }
+        let here = present.iter().any(|(player, _)| *player == suspect.actor);
+        match suspect.id {
+            Some(id) if !here => held.miss(id, suspect.anger),
+            _ if can_suspect(world, mob, suspect.actor) => held.suspects.push(suspect),
+            _ => {}
+        }
+    }
     if let Some(mut suspicion) = world.get_mut::<Suspicion>(mob) {
         *suspicion = held;
     }
@@ -487,10 +523,10 @@ fn beat(world: &mut World, mob: Entity) {
 /// The tag of what `mob` holds against players, if anything.
 pub fn save(world: &World, mob: Entity) -> Option<(&'static str, NBTTag)> {
     let held = world.get::<Suspicion>(mob)?;
-    let here = held.suspects.iter().filter_map(|&(suspect, anger)| {
-        let id = world.get::<PlayerUniqueId>(suspect)?.0;
-        Some((id, anger))
-    });
+    let here = held
+        .suspects
+        .iter()
+        .filter_map(|suspect| Some((suspect.id?, suspect.anger)));
     let nuisances: Vec<NBTTag> = here
         .chain(held.absent.iter().copied())
         .map(|(id, anger)| {

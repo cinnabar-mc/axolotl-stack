@@ -6,6 +6,7 @@ use glam::{DVec3, IVec3};
 use serde_json::Value;
 
 use super::muffle::{dampens, is_wool};
+use super::{Budget, MOST_LINES, MOST_LINES_IN_CHUNK, first_served, travel_ticks};
 use super::{GameEvent, MOST_EVENTS, SculkKind, Vibration, Vibrations, emit};
 use crate::registry::BlockRegistry;
 use crate::server::game::types::BlockRegistryResource;
@@ -94,4 +95,30 @@ fn what_is_kept_for_the_listeners_is_bounded() {
         emit(&mut world, step(1, y), None);
     }
     assert_eq!(world.resource::<Vibrations>().emitted.len(), MOST_EVENTS);
+}
+
+/// A chunk's listeners share a part of the looks for wool; of more listeners
+/// than there are looks for, everyone is served first some time.
+#[test]
+fn no_chunk_uses_up_the_looks_of_the_others() {
+    let mut budget = Budget::default();
+    let here = DVec3::new(0.5, 64.5, 0.5);
+    let looks = (0..MOST_LINES).filter(|_| budget.spend(here)).count();
+    assert_eq!(looks, MOST_LINES_IN_CHUNK);
+    assert!(budget.spend(here + DVec3::X * 16.0));
+
+    let listeners = 100;
+    let first: std::collections::HashSet<usize> = (0..2_000)
+        .map(|tick| first_served(tick, listeners))
+        .collect();
+    assert_eq!(first.len(), listeners);
+    assert_eq!(first_served(7, 0), 0);
+}
+
+/// Both travel times measured on BDS 1.26.51.
+#[test]
+fn a_block_begun_takes_a_whole_tick() {
+    assert_eq!(travel_ticks(6.0), 6);
+    assert_eq!(travel_ticks(37f64.sqrt()), 7);
+    assert_eq!(travel_ticks(0.0), 1);
 }

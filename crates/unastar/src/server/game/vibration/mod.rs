@@ -18,12 +18,12 @@
 //! **Travelling**: [`tick`] hands the events of the last tick to the listeners
 //! that are free. Each takes the nearest one that no wool stops ([`muffle`]);
 //! of two as near, the higher frequency. It reaches the listener a tick for
-//! every whole block after it happened, one at least, and until then the
-//! listener hears nothing else.
+//! every block of the way after it happened, the last one begun counting whole,
+//! and until then the listener hears nothing else.
 //!
 //! The travel time is measured: in three circuits of the BDS 1.26.51 sweeps a
-//! block that broke 6 blocks from a sensor set it off 6 ticks later, and
-//! a repeater, a lamp and blocks set by a plugin beside one did not
+//! block that broke 6 blocks from a sensor set it off 6 ticks later, in a
+//! fourth a piston 6.08 blocks away did after 7, and a repeater, a lamp and blocks set by a plugin beside one did not
 //! (`mob/tests/sculk.rs`). The rest is Java Edition's.
 
 mod event;
@@ -59,10 +59,13 @@ const FARTHEST: i32 = 16;
 /// Events kept in a tick; more go unheard. A bound of ours: 100 players and
 /// 1,000 mobs that all step in one tick stay below it.
 const MOST_EVENTS: usize = 4096;
-/// Of the events in reach a listener looks for wool on the way to this many,
-/// nearest first, and all listeners together in a tick. Bounds of ours.
+/// Bounds of ours on looking for wool in a tick: a listener looks towards this
+/// many blocks, nearest first, the listeners of a chunk column together this
+/// often, and all of them this often. The one of a chunk keeps many listeners
+/// behind wool in one place from making the others deaf.
 const MOST_TRIED: usize = 8;
-const MOST_LINES: usize = 1024;
+const MOST_LINES_IN_CHUNK: usize = 64;
+const MOST_LINES: usize = 4096;
 /// `LevelEventGeneric` of a vibration on its way (public protocol
 /// documentation: `ParticlesVibrationSignal`). What it carries is not captured.
 const VIBRATION_SIGNAL: i32 = 2027;
@@ -93,6 +96,16 @@ struct Emitted {
     shooter: Option<Entity>,
 }
 
+/// What a listener listens for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Attention {
+    /// A sensor: everything, or one frequency.
+    Sensor(Option<u8>),
+    Shrieker,
+    /// A mob decides by itself (`mob::life::hearing`).
+    Mob,
+}
+
 /// Who listens. Ordered, so that a tick has one order of events.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Ear {
@@ -101,11 +114,29 @@ enum Ear {
 }
 
 impl Ear {
-    /// Whether it takes `vibration` now.
-    fn wants(self, world: &mut World, vibration: &Vibration) -> bool {
+    /// Whether it listens at all: a sensor at rest, a shrieker that is still.
+    fn is_free(self, world: &World) -> bool {
         match self {
-            Self::Block(pos) => sculk::wants(world, IVec3::from_array(pos), vibration),
-            Self::Mob(mob) => hearing::wants(world, mob, vibration),
+            Self::Block(pos) => sculk::is_free(world, IVec3::from_array(pos)),
+            Self::Mob(_) => true,
+        }
+    }
+
+    /// What it listens for now, worked out once for all it could hear.
+    fn attention(self, world: &mut World) -> Option<Attention> {
+        match self {
+            Self::Block(pos) => sculk::attention(world, IVec3::from_array(pos)),
+            Self::Mob(_) => Some(Attention::Mob),
+        }
+    }
+
+    /// Whether it takes `vibration`, paying `attention`.
+    fn wants(self, world: &World, attention: Attention, vibration: &Vibration) -> bool {
+        match (self, attention) {
+            (Self::Mob(mob), _) => hearing::wants(world, mob, vibration),
+            (Self::Block(pos), attention) => {
+                sculk::wants(world, IVec3::from_array(pos), attention, vibration)
+            }
         }
     }
 
@@ -347,6 +378,7 @@ fn watch_blocks(
     registry: Option<Res<BlockRegistryResource>>,
     tick: Option<Res<TickCounter>>,
     mut ears: ResMut<Vibrations>,
+    mut sculk: ResMut<Sculk>,
 ) {
     let Some(registry) = registry else {
         return;
@@ -360,6 +392,7 @@ fn watch_blocks(
     let column = world_to_chunk_coords(pos.x, pos.z);
     let kind = SculkKind::of(new.block_id());
     if kind != SculkKind::of(old.block_id()) {
+        sculk.forget(|other| other == pos);
         if let Some(kind) = kind {
             ears.blocks.entry(column).or_default().insert(pos, kind);
         } else if let Some(blocks) = ears.blocks.get_mut(&column) {
@@ -422,9 +455,13 @@ fn forget_chunks(
     removed: On<Remove, ChunkData>,
     chunks: Query<&ChunkData>,
     mut ears: ResMut<Vibrations>,
+    mut sculk: ResMut<Sculk>,
 ) {
     if let Ok(chunk) = chunks.get(removed.entity) {
-        ears.blocks.remove(&(chunk.inner.x, chunk.inner.z));
+        let column = (chunk.inner.x, chunk.inner.z);
+        if ears.blocks.remove(&column).is_some() {
+            sculk.forget(|pos| world_to_chunk_coords(pos.x, pos.z) == column);
+        }
     }
 }
 
@@ -486,10 +523,18 @@ pub(crate) fn tick(
     sculk::tick(world);
 }
 
+/// A listener in reach of something, and what it could take.
+struct Listener {
+    at: DVec3,
+    /// Whether it takes anything at all now.
+    free: bool,
+    candidates: Vec<Candidate>,
+}
+
 /// Every free listener takes the event it wants most of `events`.
 fn send_off(world: &mut World, events: &[Emitted]) {
     // Who could hear what, before anybody is asked.
-    let mut reached: BTreeMap<Ear, (DVec3, Vec<Candidate>)> = BTreeMap::new();
+    let mut reached: BTreeMap<Ear, Listener> = BTreeMap::new();
     {
         let ears = world.resource::<Vibrations>();
         for &emitted in events {
@@ -497,14 +542,20 @@ fn send_off(world: &mut World, events: &[Emitted]) {
             let from = vibration.at.floor().as_ivec3();
             let mut reach = |ear: Ear, at: DVec3, range: i32| {
                 let apart = at.floor().as_ivec3() - from;
-                if ears.travelling.contains_key(&ear) || apart.length_squared() > range * range {
+                if apart.length_squared() > range * range {
                     return;
                 }
-                let (_, candidates) = reached.entry(ear).or_insert_with(|| (at, Vec::new()));
-                candidates.push(Candidate {
-                    distance: vibration.at.distance(at),
-                    emitted,
+                let listener = reached.entry(ear).or_insert_with(|| Listener {
+                    at,
+                    free: !ears.travelling.contains_key(&ear) && ear.is_free(world),
+                    candidates: Vec::new(),
                 });
+                if listener.free {
+                    listener.candidates.push(Candidate {
+                        distance: vibration.at.distance(at),
+                        emitted,
+                    });
+                }
             };
             for column in columns(vibration.at, FARTHEST) {
                 for (pos, kind) in ears.blocks.get(&column).into_iter().flatten() {
@@ -518,40 +569,105 @@ fn send_off(world: &mut World, events: &[Emitted]) {
             }
         }
     }
-    let mut lines = 0;
-    for (ear, (at, mut candidates)) in reached {
-        candidates.sort_by(|a, b| {
-            let frequency = |candidate: &Candidate| candidate.emitted.vibration.event.frequency();
-            a.distance
-                .total_cmp(&b.distance)
-                .then_with(|| frequency(b).cmp(&frequency(a)))
-        });
-        let mut tried = 0;
-        let taken = candidates.into_iter().find(|candidate| {
-            let vibration = &candidate.emitted.vibration;
-            if tried == MOST_TRIED || lines == MOST_LINES || !ear.wants(world, vibration) {
-                return false;
-            }
-            tried += 1;
-            lines += 1;
-            !muffle::muffled(world, vibration.at, at)
-        });
-        let Some(Candidate { distance, emitted }) = taken else {
-            continue;
-        };
-        let ticks = (distance.floor() as u64).max(1);
-        show(world, emitted.vibration.at, at, ticks);
-        let travelling = Travelling {
-            due: emitted.tick + ticks,
-            heard: Heard {
-                vibration: emitted.vibration,
-                shooter: emitted.shooter,
-                distance,
-            },
-        };
-        let mut ears = world.resource_mut::<Vibrations>();
-        ears.travelling.insert(ear, travelling);
+    let mut listeners: Vec<(Ear, Listener)> = reached
+        .into_iter()
+        .filter(|(_, listener)| listener.free)
+        .collect();
+    let first = first_served(now(world), listeners.len());
+    listeners.rotate_left(first);
+    let mut budget = Budget::default();
+    for (ear, listener) in listeners {
+        take(world, ear, listener, &mut budget);
     }
+}
+
+/// Which of `listeners` listeners is served first at `tick`: another one every
+/// tick, spread over all of them, so that whoever the bounds leave out has its
+/// turn soon.
+fn first_served(tick: u64, listeners: usize) -> usize {
+    let spread = tick.wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 32;
+    (spread % listeners.max(1) as u64) as usize
+}
+
+/// The looks for wool of a tick.
+#[derive(Default)]
+struct Budget {
+    all: usize,
+    columns: HashMap<Column, usize>,
+}
+
+impl Budget {
+    /// Whether a listener at `at` may look once more.
+    fn spend(&mut self, at: DVec3) -> bool {
+        let cell = at.floor().as_ivec3();
+        let column = self
+            .columns
+            .entry(world_to_chunk_coords(cell.x, cell.z))
+            .or_default();
+        if self.all == MOST_LINES || *column == MOST_LINES_IN_CHUNK {
+            return false;
+        }
+        self.all += 1;
+        *column += 1;
+        true
+    }
+}
+
+/// `ear` takes the event it wants most of those that reach it.
+fn take(world: &mut World, ear: Ear, listener: Listener, budget: &mut Budget) {
+    let Listener {
+        at, mut candidates, ..
+    } = listener;
+    let Some(attention) = ear.attention(world) else {
+        return;
+    };
+    candidates.retain(|candidate| ear.wants(world, attention, &candidate.emitted.vibration));
+    candidates.sort_by(|a, b| {
+        let frequency = |candidate: &Candidate| candidate.emitted.vibration.event.frequency();
+        a.distance
+            .total_cmp(&b.distance)
+            .then_with(|| frequency(b).cmp(&frequency(a)))
+    });
+    // The blocks wool keeps from it: whatever else happened there is no louder.
+    let mut kept_out: Vec<IVec3> = Vec::new();
+    let mut taken = None;
+    for candidate in candidates {
+        let from = candidate.emitted.vibration.at;
+        let cell = from.floor().as_ivec3();
+        if kept_out.contains(&cell) {
+            continue;
+        }
+        if kept_out.len() == MOST_TRIED || !budget.spend(at) {
+            break;
+        }
+        if muffle::muffled(world, from, at) {
+            kept_out.push(cell);
+        } else {
+            taken = Some(candidate);
+            break;
+        }
+    }
+    let Some(Candidate { distance, emitted }) = taken else {
+        return;
+    };
+    let ticks = travel_ticks(distance);
+    show(world, emitted.vibration.at, at, ticks);
+    let travelling = Travelling {
+        due: emitted.tick + ticks,
+        heard: Heard {
+            vibration: emitted.vibration,
+            shooter: emitted.shooter,
+            distance,
+        },
+    };
+    let mut ears = world.resource_mut::<Vibrations>();
+    ears.travelling.insert(ear, travelling);
+}
+
+/// Ticks a vibration takes over `distance` blocks: one for each block it
+/// begins. Measured on BDS 1.26.51: 6 for 6 blocks, 7 for the 6.08 to a piston.
+fn travel_ticks(distance: f64) -> u64 {
+    (distance.ceil() as u64).max(1)
 }
 
 /// Show a vibration that takes `ticks` ticks from `from` to `to`.
