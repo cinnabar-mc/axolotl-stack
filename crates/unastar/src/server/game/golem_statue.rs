@@ -11,7 +11,9 @@
 //! Edition asks for an empty hand). It ages, waxes and is scraped like other
 //! copper ([`super::copper`]) and stays the same statue.
 //!
-//! Not kept: the golem and the pose when the block is broken.
+//! A broken statue drops as an item that keeps the pose and the golem, and gives
+//! them to the statue placed from it. A comparator reads the pose, 1 to 4 (both
+//! after public reference, not measured).
 
 use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
@@ -24,6 +26,7 @@ use zuri_nbt::{NBTTag, tag};
 use super::block_actors::{self, broadcast, data_packet, default_compound, int, string};
 use super::blocks::{block_at, set_block};
 use super::copper;
+use super::items::world_stack;
 use crate::command::context::name_tag;
 use crate::entity::EntityRandom;
 use crate::entity::components::Rotation;
@@ -32,6 +35,9 @@ use crate::entity::mob::events::fire_named;
 use crate::entity::mob::interaction::naming::name_mob;
 use crate::entity::mob::persistence::{bucket_record, mark_exchanged, release_bucketed};
 use crate::entity::mob::{MobKind, SpawnCause, spawn_mob};
+use crate::item::ItemStack;
+use crate::item::enchant::{item_tag, try_with_item_tag};
+use crate::item::user_data::{MAX_SHOWN_BYTES, fits};
 use crate::registry::BlockRegistry;
 use crate::registry::block::{BlockEntry, BlockId, StateValue};
 use crate::world::block_entity::BlockEntity;
@@ -128,6 +134,52 @@ fn pose(actor: &tag::Compound) -> i32 {
     match actor.0.get("Pose") {
         Some(NBTTag::Int(pose)) => pose.0.rem_euclid(POSES),
         _ => 0,
+    }
+}
+
+/// What a comparator reads from the statue at `pos`.
+pub(crate) fn comparator_signal(world: &World, pos: IVec3) -> Option<u8> {
+    let (statue, _) = statue_at(world, pos)?;
+    let pose = pose(&actor(world, statue, pos)?);
+    u8::try_from(pose + 1).ok()
+}
+
+/// The item the statue at `pos` drops as; `None` for one that stands as a new one
+/// does.
+pub(crate) fn item(world: &World, pos: IVec3) -> Option<ItemStack> {
+    let (statue, _) = statue_at(world, pos)?;
+    let actor = block_actors::read(world, pos)?;
+    let golem = saved_golem(&actor).and_then(|_| actor.0.get("Actor"));
+    let pose = pose(&actor);
+    if golem.is_none() && pose == 0 {
+        return None;
+    }
+    let mut kept: HashMap<String, NBTTag> = HashMap::from([("Pose".to_owned(), int(pose))]);
+    if let Some(golem) = golem {
+        kept.insert("Actor".to_owned(), golem.clone());
+    }
+    let item = world_stack(world, &statue.string_id, 1)?;
+    try_with_item_tag(&item, &tag::Compound(kept)).ok()
+}
+
+/// The actor of a statue `player` just placed takes over what its item keeps. A
+/// client can make an item up: only a golem is let out of one ([`revive`]), and no
+/// more data is kept than anybody may be sent.
+pub(crate) fn dress(world: &World, player: Entity, block: &BlockEntry, actor: &mut tag::Compound) {
+    let held = super::item_use::held(world, player).map(|(_, held)| held);
+    let kept = held.filter(|held| {
+        entry(block.default_state_id).is_some()
+            && held.item_id() == block.string_id
+            && held.nbt().is_some_and(|data| fits(data, MAX_SHOWN_BYTES))
+    });
+    let Some(kept) = kept.as_ref().and_then(item_tag) else {
+        return;
+    };
+    actor.0.insert("Pose".into(), int(pose(&kept)));
+    if saved_golem(&kept).is_some()
+        && let Some(golem) = kept.0.get("Actor")
+    {
+        actor.0.insert("Actor".into(), golem.clone());
     }
 }
 

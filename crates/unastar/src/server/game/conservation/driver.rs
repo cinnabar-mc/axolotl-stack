@@ -37,9 +37,11 @@ use super::steps::{List, SERVER, Shape, Step, generate};
 use super::{Room, in_room};
 use crate::command::{CommandSource, Operator, execute};
 use crate::ecs::events::{EventBuffer, ServerEvent};
+use crate::ecs::resources::TickCounter;
 use crate::entity::components::{DespawnTimer, MainInventory, RuntimeId};
 use crate::entity::mob::interaction::naming::CustomName;
 use crate::entity::player_life::Dead;
+use crate::entity::projectile::Stuck;
 use crate::registry::BlockRegistry;
 use crate::server::game::packet_queues::{BlockAction, BlockPacketQueue};
 use crate::world::chunk::blocks::AIR;
@@ -179,13 +181,19 @@ fn check(seed: u64, tick: u32, now: &[&Step], facts: &Facts, before: &Snapshot, 
     }
 }
 
-/// Items on the ground do not grow old: how long they lie there is not what the
-/// play is about.
+/// Items on the ground and thrown tridents do not grow old: how long they lie there
+/// is not what the play is about.
 fn hold_back_despawning(room: &mut Room) {
     let world = room.world();
     let mut timers = world.query::<&mut DespawnTimer>();
     for mut timer in timers.iter_mut(world) {
         *timer = DespawnTimer::default();
+    }
+    let now = world.resource::<TickCounter>().current;
+    let mut stuck = world.query::<&mut Stuck>();
+    for mut stuck in stuck.iter_mut(world) {
+        // Long enough to be picked up, and for Loyalty.
+        stuck.since = stuck.since.max(now.saturating_sub(100));
     }
 }
 

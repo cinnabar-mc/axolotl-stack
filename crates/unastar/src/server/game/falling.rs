@@ -234,11 +234,13 @@ pub fn land_falling_blocks(world: &mut World) {
                 None => continue,
             }
         }
-        // A spike that fell never stands again: it breaks.
+        // A spike that fell never stands again: it breaks. So does suspicious sand.
         let breaks = world
             .get_resource::<BlockRegistryResource>()
             .and_then(|registry| registry.0.get_by_runtime_id(state))
-            .is_some_and(super::block_update::spikes::is_spike);
+            .is_some_and(|entry| {
+                super::block_update::spikes::is_spike(entry) || super::utility::is_suspicious(entry)
+            });
         if landing.on_ground && !breaks && is_free(world, cell) {
             set_block(world, cell, state, true);
             continue;

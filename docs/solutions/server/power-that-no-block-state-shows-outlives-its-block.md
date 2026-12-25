@@ -1,24 +1,22 @@
 ---
-title: Power that no block state shows needs a home in the circuit, and an end for every way its block goes
+title: Power that no block state shows is asked for at each update, or told and ended by whoever caused it
 area: server
-tags: [redstone, target, trapped chest, containers]
+tags: [redstone, target, trapped chest]
 date: 2026-12-25
-origin: feat/blocks-rest
+origin: feat/blocks-rest, feat/weapons-and-small-blocks
 status: current
 ---
 
 ## Context
-Targets and trapped chests give power, but unlike a lever they keep nothing of it in their block state on Bedrock. The circuit
-reads states, so it has to be told (`redstone::give_out`).
+Targets and trapped chests give power, but on Bedrock neither keeps any of it in its block state, which is what the circuit reads. Two lanes
+built the trapped chest at the same time, one asking and one telling.
 
 ## What we learned
-- **Tell it on every change, not on the first and last.** A trapped chest gives as much power as players look in, so the second
-  viewer counts too. A viewer can also leave by losing the connection, which only the containers' upkeep notices.
-- **The circuit is out of the world while it steps.** Whatever a piston does then (closing the window of a chest) finds no
-  `Redstone` resource. What is told meanwhile is kept and handed over when the step ends, or the other half of a
-  double chest would stay powered for good.
-- **The entry goes with its block.** The circuit drops it as soon as another block stands there, whoever put it there.
+- **Ask where the reason can be looked up.** Who looks into a chest is known at any time, so the circuit asks (`Circuit::emitted`) and nothing
+  has to be ended. The version that told the circuit had to catch every way a viewer goes, a lost connection and a piston included, and
+  the circuit is out of the world while it steps, so what it was told then was lost.
+- **Tell where the reason is a moment.** A hit on a target is over at once: `redstone::give_out`, ended by the block's scheduled tick. The circuit
+  forgets it when another block stands there.
 
 ## How to apply
-For a new source of power without a state: classify it as `Kind::Told`, call `give_out` at each change of its strength, and
-write a test in which its reason goes away without a packet.
+Prefer asking. Search the open branches (`git log --all -S<block>`) before building a source of power: this one was built twice.

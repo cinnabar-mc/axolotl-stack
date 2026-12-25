@@ -396,6 +396,8 @@ pub struct Situation {
     pub glide: bool,
     pub effects: MovementEffects,
     pub gear: MovementGear,
+    /// A riptide trident is drawn in water or rain, or was a moment ago.
+    pub riptide_ready: bool,
 }
 
 /// A player's movement effects as the simulation reads them (the one place
@@ -684,8 +686,8 @@ impl PlayerMotion {
     }
 
     /// Follow the riptide spin `input` starts, goes on with or ends: it
-    /// starts in water (this server has no rain) with a riptide trident in
-    /// hand and lasts at most [`RIPTIDE_INPUTS`] inputs.
+    /// starts in water, or where the trident was drawn in water or rain, with
+    /// it in hand and lasts at most [`RIPTIDE_INPUTS`] inputs.
     fn follow_spin(
         &mut self,
         input: &PlayerAuthInputPacket,
@@ -695,7 +697,9 @@ impl PlayerMotion {
         let has = |flag| input.input_data.contains(&flag);
         self.spin = if !situation.gear.riptide || has(Flag::Stopspinattack) {
             0
-        } else if has(Flag::Startspinattack) && terrain.water_near(&self.body.reach()) {
+        } else if has(Flag::Startspinattack)
+            && (situation.riptide_ready || terrain.water_near(&self.body.reach()))
+        {
             RIPTIDE_INPUTS
         } else {
             self.spin.saturating_sub(1)

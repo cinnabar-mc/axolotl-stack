@@ -87,6 +87,12 @@ pub(crate) trait Circuit: BlockSource {
     /// The comparator reading of the container at `pos` from its contents
     /// ([`container_reading`]).
     fn container_signal(&mut self, pos: IVec3) -> Option<u8>;
+    /// The power the trapped chest at `pos` gives now.
+    fn emitted(&mut self, _pos: IVec3) -> u8 {
+        0
+    }
+    /// Power reached or left the dragon or piglin head at `pos`.
+    fn head(&mut self, _pos: IVec3, _powered: bool) {}
     /// A note block at `pos` was powered.
     fn note_block(&mut self, _pos: IVec3) {}
     /// Power rings the bell at `pos` (its `toggle_bit` was just written).
@@ -96,6 +102,9 @@ pub(crate) trait Circuit: BlockSource {
     fn operator_block(&mut self, _pos: IVec3, _powered: bool) {}
     /// The `triggered_bit` of the block at `pos` was set.
     fn triggered(&mut self, _pos: IVec3) {}
+    /// The shelf at `pos` was powered (its `powered_bit` was just written), or is
+    /// about to lose its power.
+    fn shelf(&mut self, _pos: IVec3, _powered: bool) {}
     /// Break the block at `pos` as a piston does: its drops fall and it
     /// becomes air (a circuit change, block updates a tick later).
     fn break_block(&mut self, pos: IVec3);
@@ -157,7 +166,7 @@ pub(crate) struct Redstone {
     /// Observer outputs as the circuit sees them (taken from the observer's
     /// state with the other outputs of an update).
     observers: HashMap<IVec3, bool>,
-    /// What targets and trapped chests give ([`Self::give_out`]); none that
+    /// What targets give ([`Self::give_out`]); none that
     /// give nothing.
     told: HashMap<IVec3, u8>,
     observer_busy: HashSet<IVec3>,
@@ -294,7 +303,7 @@ impl Redstone {
         self.changed.push((pos, self.now));
     }
 
-    /// The target or trapped chest at `pos` gives `power` from the next update
+    /// The target at `pos` gives `power` from the next update
     /// on.
     pub(crate) fn give_out(&mut self, pos: IVec3, power: u8) {
         if power > 0 {
@@ -374,13 +383,13 @@ impl Redstone {
         } else if self.components.insert(pos) {
             self.frontier.push(pos);
         }
-        if !matches!(kind, Kind::Comparator { .. }) {
+        if !matches!(kind, Kind::Comparator { .. } | Kind::TrappedChest) {
             self.comparators.remove(&pos);
         }
         if !matches!(kind, Kind::Observer { .. }) {
             self.observers.remove(&pos);
         }
-        if !matches!(kind, Kind::Told { .. }) {
+        if !matches!(kind, Kind::Target) {
             self.told.remove(&pos);
         }
         if !matches!(kind, Kind::Repeater { .. }) {
@@ -652,6 +661,15 @@ impl Redstone {
     ) {
         let now = self.now;
         let positions: Vec<IVec3> = self.components.iter().copied().collect();
+        for pos in &positions {
+            let chest = world
+                .block_at(*pos)
+                .is_some_and(|state| table.get(state).kind == Kind::TrappedChest);
+            if chest {
+                let strength = world.emitted(*pos);
+                self.comparators.insert(*pos, strength);
+            }
+        }
         let containers = self.containers.clone();
         let container = |pos: IVec3| containers.get(&pos).map(|(old, _)| *old);
 
@@ -946,6 +964,29 @@ impl Redstone {
                     if powered != was_on {
                         let next = with_byte(registry, state, "rail_data_bit", powered);
                         self.write(world, table, pos, next);
+                    }
+                }
+                Consumer::Shelf {
+                    powered: was_powered,
+                } => {
+                    if powered != was_powered {
+                        if !powered {
+                            world.shelf(pos, false);
+                        }
+                        let mut next = with_byte(registry, state, "powered_bit", powered);
+                        if !powered {
+                            // Joined with nothing any more.
+                            next = with(registry, next, "powered_shelf_type", StateValue::Int(0));
+                        }
+                        self.write(world, table, pos, next);
+                        if powered {
+                            world.shelf(pos, true);
+                        }
+                    }
+                }
+                Consumer::Head => {
+                    if powered != was {
+                        world.head(pos, powered);
                     }
                 }
                 Consumer::NoteBlock => {

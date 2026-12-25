@@ -87,8 +87,17 @@ impl Circuit for Live<'_> {
     fn container_signal(&mut self, pos: IVec3) -> Option<u8> {
         crate::server::game::containers::comparator_signal(self.0, pos)
             .or_else(|| crate::server::game::utility::comparator_signal(self.0, pos))
+            .or_else(|| crate::server::game::golem_statue::comparator_signal(self.0, pos))
             .or_else(|| crate::server::game::operator_blocks::comparator_signal(self.0, pos))
             .or_else(|| crate::server::game::containers::carried_signal(self.0, pos))
+    }
+
+    fn emitted(&mut self, pos: IVec3) -> u8 {
+        crate::server::game::containers::trapped_signal(self.0, pos)
+    }
+
+    fn head(&mut self, pos: IVec3, powered: bool) {
+        crate::server::game::block_actors::animate_head(self.0, pos, powered);
     }
 
     fn note_block(&mut self, pos: IVec3) {
@@ -97,6 +106,15 @@ impl Circuit for Live<'_> {
 
     fn bell(&mut self, pos: IVec3) {
         crate::server::game::utility::ring_powered_bell(self.0, pos);
+    }
+
+    fn shelf(&mut self, pos: IVec3, powered: bool) {
+        use crate::server::game::utility::{shelf_powered, shelf_unpowered};
+        if powered {
+            shelf_powered(self.0, pos);
+        } else {
+            shelf_unpowered(self.0, pos);
+        }
     }
 
     fn operator_block(&mut self, pos: IVec3, powered: bool) {
@@ -165,11 +183,7 @@ impl Circuit for Live<'_> {
 /// Outside changes made while the circuit steps (block updates its own
 /// changes caused), handed to it when the step ends.
 #[derive(Resource, Default)]
-struct Deferred {
-    changes: Vec<(IVec3, u32)>,
-    /// What [`give_out`] was told meanwhile.
-    told: Vec<(IVec3, u8)>,
-}
+struct Deferred(Vec<(IVec3, u32)>);
 
 /// A block at `pos` changed from `old` outside the circuit (no-op in a world
 /// without one). The circuit's own writes are not noted
@@ -183,7 +197,7 @@ pub(crate) fn note_change(world: &mut World, pos: IVec3, old: u32, new: u32) {
     if let Some(mut redstone) = world.get_resource_mut::<Redstone>() {
         redstone.outside_change(pos, old);
     } else if let Some(mut deferred) = world.get_resource_mut::<Deferred>() {
-        deferred.changes.push((pos, old));
+        deferred.0.push((pos, old));
     }
 }
 
@@ -195,12 +209,10 @@ pub(crate) fn look_again(world: &mut World, pos: IVec3) {
     }
 }
 
-/// The target or trapped chest at `pos` gives `power` from now on.
+/// The target at `pos` gives `power` from now on.
 pub(crate) fn give_out(world: &mut World, pos: IVec3, power: u8) {
     if let Some(mut redstone) = world.get_resource_mut::<Redstone>() {
         redstone.give_out(pos, power);
-    } else if let Some(mut deferred) = world.get_resource_mut::<Deferred>() {
-        deferred.told.push((pos, power));
     }
 }
 
@@ -232,11 +244,8 @@ pub(crate) fn tick_redstone(world: &mut World) {
         // Anything else written during the step is an outside change of
         // this tick.
         if let Some(deferred) = world.remove_resource::<Deferred>() {
-            for (pos, old) in deferred.changes {
+            for (pos, old) in deferred.0 {
                 redstone.outside_change(pos, old);
-            }
-            for (pos, power) in deferred.told {
-                redstone.give_out(pos, power);
             }
         }
     });

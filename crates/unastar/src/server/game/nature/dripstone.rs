@@ -159,7 +159,7 @@ fn fill_cauldron(world: &mut World, tip: IVec3, liquid: LiquidKind) {
     let Some(filled) = filled.filter(|_| takes) else {
         return;
     };
-    if crate::server::game::utility::holds_mixture(world, at) {
+    if crate::server::game::utility::is_mixed_cauldron(world, at) {
         return;
     }
     set_block(world, at, filled, false);

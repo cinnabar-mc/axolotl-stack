@@ -1,6 +1,7 @@
 //! Blocks a player uses where they stand: campfires, lecterns, item frames,
-//! composters, cauldrons, bells, note blocks, beehives and bee nests, and the
-//! banners' block actors.
+//! composters, cauldrons, bells, note blocks, beehives and bee nests, shelves,
+//! chiseled bookshelves, decorated pots, what a brush uncovers, and the banners'
+//! block actors.
 //!
 //! What these blocks hold is in their state and in the block actor of their
 //! chunk ([`super::block_actors`]), so it is saved and sent like every other
@@ -25,19 +26,23 @@
 mod banner;
 mod beehive;
 mod bell;
+mod bookshelf;
+mod brushable;
 mod campfire;
 mod cauldron;
 mod composter;
 mod frame;
 mod lectern;
 mod note_block;
+mod pot;
+mod shelf;
 #[cfg(test)]
 mod tests;
 
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 
 use bevy_ecs::prelude::*;
-use glam::{DVec3, IVec3};
+use glam::{DVec3, IVec3, Vec3};
 use zuri_nbt::{NBTTag, tag};
 
 use super::block_actors;
@@ -55,8 +60,12 @@ use crate::world::ecs::{BlockChanged, ChunkData, world_to_chunk_coords, world_to
 
 pub(crate) use banner::dress as dress_banner;
 pub(crate) use bell::ring_powered as ring_powered_bell;
+pub(crate) use brushable::{brush, is_suspicious};
+pub(crate) use cauldron::is_mixed as is_mixed_cauldron;
 pub(crate) use lectern::turn_page;
 pub(crate) use note_block::play as play_note_block;
+pub(crate) use pot::{dress as dress_pot, shattered};
+pub(crate) use shelf::{is_shelf, powered as shelf_powered, unpowered as shelf_unpowered};
 
 /// `LevelEvent` of an item put on a campfire (captured) or in a frame.
 const LEVEL_EVENT_ADD_ITEM: i32 = 1040;
@@ -147,11 +156,11 @@ fn watch_loaded(
     for actor in chunk.inner.block_entities() {
         let [x, y, z] = actor.position();
         let (local_x, local_y, local_z) = world_to_local_coords(x, y, z);
-        let kind = blocks
-            .0
-            .get_by_runtime_id(chunk.inner.get_block(local_x, local_y, local_z))
-            .and_then(Kind::of);
-        if matches!(kind, Some(Kind::Campfire | Kind::Lectern)) {
+        let state = chunk.inner.get_block(local_x, local_y, local_z);
+        let wakes = blocks.0.get_by_runtime_id(state).is_some_and(|block| {
+            matches!(Kind::of(block), Some(Kind::Campfire | Kind::Lectern)) || is_suspicious(block)
+        });
+        if wakes {
             loaded.blocks.push(IVec3::new(x, y, z));
         }
     }
@@ -170,6 +179,9 @@ enum Kind {
     NoteBlock,
     Hive,
     Banner,
+    Shelf,
+    Bookshelf,
+    Pot,
 }
 
 impl Kind {
@@ -184,6 +196,9 @@ impl Kind {
             BlockId::NOTEBLOCK => Self::NoteBlock,
             BlockId::BEEHIVE | BlockId::BEE_NEST => Self::Hive,
             BlockId::STANDING_BANNER | BlockId::WALL_BANNER => Self::Banner,
+            BlockId::CHISELED_BOOKSHELF => Self::Bookshelf,
+            BlockId::DECORATED_POT => Self::Pot,
+            _ if is_shelf(&block.string_id) => Self::Shelf,
             _ => return None,
         })
     }
@@ -194,6 +209,8 @@ struct Click {
     player: Entity,
     pos: IVec3,
     face: u8,
+    /// Where on the block, from its lowest corner.
+    point: Vec3,
     block: BlockEntry,
     state: u32,
     held: Option<ItemStack>,
@@ -209,13 +226,19 @@ impl Click {
 /// click goes on to what is held), else whether BDS sends the click
 /// corrections: after an item was used on the block, not after an empty hand
 /// changed it (captured).
-pub(crate) fn used(world: &mut World, player: Entity, pos: IVec3, face: u8) -> Option<bool> {
+pub(crate) fn used(
+    world: &mut World,
+    player: Entity,
+    pos: IVec3,
+    (face, point): (u8, Vec3),
+) -> Option<bool> {
     let (block, state) = at(world, pos)?;
     let kind = Kind::of(&block)?;
     let click = Click {
         player,
         pos,
         face,
+        point,
         block,
         state,
         held: super::item_use::held(world, player).map(|(_, stack)| stack),
@@ -229,6 +252,9 @@ pub(crate) fn used(world: &mut World, player: Entity, pos: IVec3, face: u8) -> O
         Kind::Bell => bell::used(world, &click),
         Kind::NoteBlock => note_block::used(world, &click),
         Kind::Hive => beehive::used(world, &click),
+        Kind::Shelf => shelf::used(world, &click),
+        Kind::Bookshelf => bookshelf::used(world, &click),
+        Kind::Pot => pot::used(world, &click),
         Kind::Banner => None,
     }
 }
@@ -293,10 +319,25 @@ impl Broken {
 /// here, so a jukebox and a flower pot give back what they hold too.
 pub(crate) fn breaking(world: &mut World, pos: IVec3) -> Broken {
     super::jukebox::before_break(world, pos);
+    if let Some(statue) = super::golem_statue::item(world, pos) {
+        return Broken {
+            own: Some(statue),
+            ..Broken::default()
+        };
+    }
     let contents = match at(world, pos).and_then(|(block, _)| Kind::of(&block)) {
         Some(Kind::Campfire) => campfire::take_all(world, pos),
         Some(Kind::Lectern) => lectern::book(world, pos).into_iter().collect(),
         Some(Kind::Frame) => frame::item(world, pos).into_iter().collect(),
+        Some(Kind::Shelf) => shelf::breaking(world, pos),
+        Some(Kind::Bookshelf) => bookshelf::take_all(world, pos),
+        Some(Kind::Pot) => {
+            return Broken {
+                own: pot::item(world, pos),
+                contents: pot::held(world, pos).into_iter().collect(),
+                ..Broken::default()
+            };
+        }
         Some(Kind::Banner) => {
             return Broken {
                 own: banner::item(world, pos),
@@ -360,10 +401,18 @@ pub(crate) fn dispensed_at_hive(
     }
 }
 
-/// Whether the cauldron at `pos` holds a potion or dyed water, which nothing is
-/// added to.
-pub(crate) fn holds_mixture(world: &World, pos: IVec3) -> bool {
-    block_actors::read(world, pos).is_some_and(|actor| cauldron::is_mixed(&actor))
+/// A hopper takes one item out of the composter or pot at `pos`, if `takes` has
+/// room for it; `None` when neither stands there, else whether it did.
+pub(crate) fn emptied(
+    world: &mut World,
+    pos: IVec3,
+    takes: impl FnOnce(&ItemStack) -> bool,
+) -> Option<bool> {
+    match at(world, pos).and_then(|(block, _)| Kind::of(&block))? {
+        Kind::Composter => Some(composter::extract(world, pos, takes)),
+        Kind::Pot => Some(pot::extract(world, pos, takes)),
+        _ => None,
+    }
 }
 
 /// What comparators read from block actors, kept until the block or its actor
@@ -392,7 +441,10 @@ pub(crate) fn forget(world: &mut World, pos: IVec3) {
 /// block without such a reading.
 pub(crate) fn comparator_signal(world: &mut World, pos: IVec3) -> Option<u8> {
     let kind = Kind::of(&at(world, pos)?.0)?;
-    if !matches!(kind, Kind::Lectern | Kind::Frame) {
+    if !matches!(
+        kind,
+        Kind::Lectern | Kind::Frame | Kind::Shelf | Kind::Bookshelf | Kind::Pot
+    ) {
         return None;
     }
     let known = world
@@ -402,6 +454,9 @@ pub(crate) fn comparator_signal(world: &mut World, pos: IVec3) -> Option<u8> {
         .copied();
     let signal = known.unwrap_or_else(|| match kind {
         Kind::Lectern => lectern::signal(world, pos),
+        Kind::Shelf => shelf::signal(world, pos),
+        Kind::Bookshelf => bookshelf::signal(world, pos),
+        Kind::Pot => pot::signal(world, pos),
         _ => frame::signal(world, pos),
     });
     if known.is_none() {
@@ -571,7 +626,7 @@ pub(crate) fn tick(world: &mut World) {
             Some(Kind::Campfire) => campfire::loaded(world, pos),
             Some(Kind::Lectern) => lectern::loaded(world, pos),
             Some(Kind::Hive) => beehive::loaded(world, pos),
-            _ => {}
+            _ => brushable::loaded(world, pos),
         }
     }
     for (pos, due) in due.into_values().flatten() {
@@ -584,6 +639,7 @@ pub(crate) fn tick(world: &mut World) {
     frame::turn_items(world);
     campfire::tick(world);
     beehive::tick(world);
+    brushable::tick(world);
     show_changes(world);
 }
 

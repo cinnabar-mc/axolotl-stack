@@ -19,9 +19,8 @@
 //! first ([`MULTISHOT_YAWS`]). Those rules are unmeasured (Minecraft Wiki).
 //! Firework rockets are not loaded: their actor cannot spawn yet.
 //!
-//! Tridents are not thrown yet: the server only spawns actors whose
-//! `AddActor` shape was measured from BDS, and `minecraft:thrown_trident`
-//! is missing from the retained summon capture.
+//! Tridents are thrown, or with Riptide take their holder along
+//! (`entity::projectile::trident`).
 
 use bevy_ecs::prelude::*;
 use unastar_data::actor_identifiers::ActorType;
@@ -32,7 +31,7 @@ use unastar_rules::ids::Enchantment;
 
 use crate::entity::components::{GameMode, MainInventory, OffhandSlot};
 use crate::entity::projectile::enchanted::ArrowEnchants;
-use crate::entity::projectile::{LaunchSpec, launch_with};
+use crate::entity::projectile::{LaunchSpec, launch_with, trident};
 use crate::item::ItemStack;
 use crate::item::enchant::{item_tag, with_item_tag};
 use crate::server::game::durability::wear_held;
@@ -55,12 +54,14 @@ static MULTISHOT_YAWS: [f32; 3] = [0.0, -10.0, 10.0];
 pub enum Drawn {
     Bow,
     Crossbow,
+    Trident,
 }
 
 pub fn drawn(identifier: &str) -> Option<Drawn> {
     match identifier {
         "minecraft:bow" => Some(Drawn::Bow),
         "minecraft:crossbow" => Some(Drawn::Crossbow),
+        trident::TRIDENT => Some(Drawn::Trident),
         _ => None,
     }
 }
@@ -212,13 +213,18 @@ pub fn use_drawn(
         fire_crossbow(world, player, slot, stack);
         return;
     }
-    if !creative(world, player) && find_arrow(world, player).is_none() {
+    let ready = if drawn == Drawn::Trident {
+        trident::may_draw(world, player, stack)
+    } else {
+        creative(world, player) || find_arrow(world, player).is_some()
+    };
+    if !ready {
         return;
     }
     start_using(world, player, slot, entry.id);
 }
 
-/// Letting go of a drawn bow (a crossbow just stops charging).
+/// Letting go of a drawn bow or trident (a crossbow just stops charging).
 pub fn release_drawn(
     world: &mut World,
     player: Entity,
@@ -232,8 +238,14 @@ pub fn release_drawn(
     };
     let ticks = used_ticks(world, &using);
     stop_using(world, player);
-    if drawn == Drawn::Bow {
-        shoot_bow(world, player, slot, stack, ticks);
+    match drawn {
+        Drawn::Bow => shoot_bow(world, player, slot, stack, ticks),
+        Drawn::Trident => {
+            if let Some(name) = trident::release(world, player, slot, stack, ticks) {
+                sound(world, player, name);
+            }
+        }
+        Drawn::Crossbow => {}
     }
 }
 
@@ -403,10 +415,12 @@ fn fire_crossbow(world: &mut World, player: Entity, slot: u8, stack: &ItemStack)
 
 /// What `tick_using` does for a drawn item each tick.
 pub fn tick_drawn(world: &mut World, player: Entity, drawn: Drawn, using: &ItemUsing) {
-    if drawn != Drawn::Crossbow {
+    let Some((slot, stack)) = held(world, player).filter(|_| drawn != Drawn::Bow) else {
         return;
-    }
-    if let Some((slot, stack)) = held(world, player) {
+    };
+    if drawn == Drawn::Trident {
+        trident::drawing(world, player, &stack);
+    } else {
         tick_crossbow(world, player, slot, &stack, using);
     }
 }
@@ -432,6 +446,7 @@ mod tests {
     use crate::world::ecs::{ChunkData, ChunkPosition, ChunkViewers};
 
     mod enchanted;
+    mod trident;
 
     struct Range {
         server: GameServer,

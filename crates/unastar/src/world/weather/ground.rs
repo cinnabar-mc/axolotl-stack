@@ -182,6 +182,9 @@ fn fill_cauldron(world: &mut World, pos: IVec3, falling: Precipitation, rng: &mu
     if !takes || level >= FULL_CAULDRON || !rng.gen_bool(chance) {
         return;
     }
+    if level > 0 && crate::server::game::utility::is_mixed_cauldron(world, pos) {
+        return;
+    }
     let next = with(world, state, CAULDRON_LIQUID, liquid)
         .and_then(|state| with(world, state, FILL_LEVEL, StateValue::Int(level + 1)));
     if let Some(next) = next {

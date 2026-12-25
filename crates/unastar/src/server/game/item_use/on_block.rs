@@ -92,6 +92,7 @@ pub fn use_on_block(world: &mut World, player: Entity, clicked: IVec3, face: u8)
     match id {
         "minecraft:shears" => carve(world, &ctx),
         "minecraft:honeycomb" => wax(world, &ctx),
+        "minecraft:brush" => crate::server::game::utility::brush(world, player, clicked, face),
         id if is_fire_starter(id) => ignite(world, &ctx),
         "minecraft:bone_meal" => fertilize(world, &ctx),
         "minecraft:firework_rocket" => launch_rocket(world, &ctx),

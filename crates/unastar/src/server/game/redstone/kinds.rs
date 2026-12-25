@@ -61,6 +61,11 @@ pub(crate) enum Consumer {
         activator: bool,
         powered: bool,
     },
+    /// Shelves: `powered_bit` follows the power, and powered ones join
+    /// (`crate::server::game::utility`).
+    Shelf {
+        powered: bool,
+    },
     /// TNT and note blocks: act on a rising edge only.
     Tnt,
     NoteBlock,
@@ -75,6 +80,8 @@ pub(crate) enum Consumer {
         facing: Face,
         sticky: bool,
     },
+    /// Dragon and piglin heads move while they have power, which their actor says.
+    Head,
     /// Command blocks and structure blocks, which keep whether they are
     /// powered in their actor (`crate::server::game::operator_blocks`).
     OperatorBlock,
@@ -112,12 +119,14 @@ pub(crate) enum Kind {
     Daylight {
         signal: u8,
     },
-    /// Target blocks and trapped chests: to every neighbour the power that the
-    /// circuit was told of ([`super::Redstone::give_out`]), which is in no block
-    /// state; a chest's is strong power for the block below.
-    Told {
-        chest: bool,
-    },
+    /// Target blocks: to every neighbour the power that the circuit was told of
+    /// ([`super::Redstone::give_out`]), which is in no block state.
+    Target,
+    /// Trapped chests: as strong as there are players that look into them, to every
+    /// neighbour, strong power into the block below. The strength is not in the
+    /// block: the circuit asks for it with each update
+    /// ([`super::Circuit::emitted`]).
+    TrappedChest,
     /// Redstone torches: 15 to every neighbour but the one they hang on,
     /// strong power into the block above; off while that block is powered.
     Torch {
@@ -161,7 +170,8 @@ impl Kind {
             | Kind::Plate { .. }
             | Kind::Hook { .. }
             | Kind::Daylight { .. }
-            | Kind::Told { .. }
+            | Kind::Target
+            | Kind::TrappedChest
             | Kind::Torch { .. }
             | Kind::Comparator { .. }
             // Dust beside a piston powers it whichever way the dust runs
@@ -405,8 +415,7 @@ fn classify(entry: &BlockEntry, state: u32) -> Kind {
                 signal: signal(entry, state),
             };
         }
-        "minecraft:target" => return Kind::Told { chest: false },
-        "minecraft:trapped_chest" => return Kind::Told { chest: true },
+        "minecraft:target" => return Kind::Target,
         "minecraft:redstone_lamp" => return Kind::Consumer(Consumer::Lamp { lit: false }),
         "minecraft:lit_redstone_lamp" => return Kind::Consumer(Consumer::Lamp { lit: true }),
         "minecraft:hopper" => {
@@ -436,6 +445,10 @@ fn classify(entry: &BlockEntry, state: u32) -> Kind {
                 });
         }
         "minecraft:tnt" => return Kind::Consumer(Consumer::Tnt),
+        "minecraft:trapped_chest" => return Kind::TrappedChest,
+        "minecraft:dragon_head" | "minecraft:piglin_head" => {
+            return Kind::Consumer(Consumer::Head);
+        }
         "minecraft:command_block"
         | "minecraft:repeating_command_block"
         | "minecraft:chain_command_block"
@@ -454,6 +467,11 @@ fn classify(entry: &BlockEntry, state: u32) -> Kind {
             };
         }
         _ => {}
+    }
+    if crate::server::game::utility::is_shelf(id) {
+        return Kind::Consumer(Consumer::Shelf {
+            powered: byte(entry, state, "powered_bit") == Some(true),
+        });
     }
     if id.ends_with("_button") {
         let attached = int(entry, state, "facing_direction")
@@ -528,9 +546,11 @@ fn analog(entry: &BlockEntry, state: u32) -> Analog {
         "minecraft:beehive" | "minecraft:bee_nest" => {
             Analog::State(level("honey_level").clamp(0, 15) as u8)
         }
-        // The last slot a player used decides it; nothing was used yet.
-        "minecraft:chiseled_bookshelf" => Analog::State(0),
-        "minecraft:chest"
+        _ if id.ends_with("copper_golem_statue") => Analog::Container,
+        // The last place a player used decides a bookshelf's, 0 before the first.
+        "minecraft:chiseled_bookshelf"
+        | "minecraft:decorated_pot"
+        | "minecraft:chest"
         | "minecraft:trapped_chest"
         | "minecraft:barrel"
         | "minecraft:hopper"
@@ -549,7 +569,12 @@ fn analog(entry: &BlockEntry, state: u32) -> Analog {
         | "minecraft:command_block"
         | "minecraft:repeating_command_block"
         | "minecraft:chain_command_block" => Analog::Container,
-        _ if id.ends_with("shulker_box") || id.ends_with("copper_chest") => Analog::Container,
+        _ if id.ends_with("shulker_box")
+            || id.ends_with("copper_chest")
+            || crate::server::game::utility::is_shelf(id) =>
+        {
+            Analog::Container
+        }
         "minecraft:detector_rail" if byte(entry, state, "rail_data_bit") == Some(true) => {
             Analog::Container
         }

@@ -100,6 +100,7 @@ gave, 0 if it is empty, and the request's own if the request changed it before. 
 | `grid` | crafting input | `enchanting`, `lapis` | enchanting input, material |
 | `chest`, `barrel`, `shulker` | level entity, barrel, shulker box | `created` | created output |
 | `beacon` | beacon payment | | |
+| `bundle`, `bundle2`, `bundle3` | the inside of the first, second and third bundle on the screen (dynamic container with its id) | | |
 
 ### What BDS's half needs
 
@@ -147,6 +148,7 @@ chunk loaded when the set-up fills it.
 | A mob killed in the tick it picks an item up | The item went with the body | Unknown, D19 | `a_mob_killed_since_it_chose_an_item_leaves_it` |
 | A mob saved with an item it is about to put on, or a piglin that owes a trade | Both were gone after loading | Unknown, D11 | `what_a_mob_has_between_its_hands_is_saved_with_it` |
 | A jukebox nobody used since the server started | Its disc was gone when it broke | Unlikely, D16 | `a_jukebox_gives_its_disc_back_after_a_restart` |
+| A bundle in a bundle swapped for its like, the outer one put into a third, all in one request (never in a release: found in the review of #216) | The outer bundle's data was as before, so what the client had been shown of it was believed again. Two bundles went by one stack ID, and items put into one came out of both | Unknown: BDS may number bundles otherwise | `an_old_view_of_a_bundle_gives_no_second_stack_with_its_id`, `an_id_that_two_stacks_have_opens_neither`, `random_requests_keep_every_item`, and the driver's bundles |
 | Two shulker boxes or bundles with different contents dyed in one recipe-book request (never in a release: found in the review of #191) | One's contents came out twice, the other's were gone | Unknown: BDS was not asked for two at once | `dyeing_two_at_once_never_mixes_their_contents`, `no_request_makes_or_loses_an_item`, and the driver's `book` steps |
 | Any dyed bundle, harness or cushion | It lost its data; only a shulker box kept it | Unlikely | `dyeing_keeps_what_the_item_carries` |
 | A flower pot that breaks | Its plant was gone | Unlikely, D16 | `a_flower_pot_gives_its_plant_back` |

@@ -44,6 +44,7 @@ use crate::entity::player_life::authority::{
 use crate::entity::player_life::environment::PlayerFall;
 use crate::entity::player_life::motion::{Move, PlayerMoves, Toggles, has_elytra};
 use crate::entity::player_life::pvp::{InputStart, Swing};
+use crate::entity::projectile::trident::RiptideReady;
 use crate::entity::riding::Riding;
 use crate::entity::vehicle::steer::{SteerReport, SteerReports};
 use crate::protection::settling::{Moment, Nearby};
@@ -63,6 +64,7 @@ pub(crate) struct Condition {
     armour: Option<&'static ArmourInventory>,
     /// The held item (a riptide trident).
     hand: Option<(&'static MainInventory, &'static HeldSlot)>,
+    riptide: Has<RiptideReady>,
 }
 
 /// The player state the movement packets write.
@@ -545,6 +547,7 @@ fn situation_of(condition: &ConditionItem<'_, '_>, flying: bool) -> Situation {
                 .hand
                 .and_then(|(inventory, held)| inventory.hotbar(held.0)),
         ),
+        riptide_ready: condition.riptide,
     }
 }
 

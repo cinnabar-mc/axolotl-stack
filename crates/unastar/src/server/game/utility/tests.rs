@@ -29,7 +29,10 @@ use crate::server::game::capture_replay::Replay;
 use crate::server::game::packet_queues::{BlockAction, BlockPacketQueue};
 use crate::world::ecs::ChunkData;
 
+mod cauldrons;
 mod hives;
+mod keepers;
+mod shelves;
 
 const CAPTURE: &str = include_str!("testdata/bds-1.26.51-utility.json");
 /// Where the tests put their block: the player reaches it, but not what drops
@@ -82,6 +85,11 @@ impl Arena {
     /// Click `face` of the block at `pos` with the held stack; applied on the
     /// next tick.
     fn send_click(&mut self, pos: IVec3, face: u8) {
+        self.send_click_at(pos, face, [0.5; 3]);
+    }
+
+    /// [`Self::send_click`] at the point `at` of the block.
+    fn send_click_at(&mut self, pos: IVec3, face: u8, [x, y, z]: [f32; 3]) {
         let player = self.0.player;
         let held = self.held().unwrap_or_else(ItemStack::empty);
         let world = self.world();
@@ -102,11 +110,7 @@ impl Arena {
                 y: eyes.y as f32,
                 z: eyes.z as f32,
             },
-            click_position: Vec3 {
-                x: 0.5,
-                y: 0.5,
-                z: 0.5,
-            },
+            click_position: Vec3 { x, y, z },
             ..Default::default()
         };
         self.0.route(McpePacket::from(InventoryTransactionPacket {
@@ -1285,23 +1289,6 @@ fn powder_snow_fills_a_cauldron_and_mixing_empties_it() {
     arena.click(AT, TOP);
     assert_eq!(arena.state(AT, level), StateValue::Int(2));
     assert_eq!(arena.held().unwrap().item_id(), "minecraft:bucket");
-}
-
-#[test]
-fn a_cauldron_with_a_potion_gives_no_water() {
-    let mut arena = Arena(Replay::new());
-    let full = StateValue::Int(6);
-    arena.put(AT, "minecraft:cauldron", "fill_level", full);
-    let mut actor = block_actors::default_compound("minecraft:cauldron", AT).unwrap();
-    let healing = NBTTag::Short(tag::Short(21));
-    actor.0.insert("PotionId".to_owned(), healing);
-    block_actors::write(arena.world(), AT, actor).unwrap();
-    for item in ["minecraft:glass_bottle", "minecraft:bucket"] {
-        arena.hold(item, 1);
-        arena.click(AT, TOP);
-        assert_eq!(arena.held().unwrap().item_id(), item);
-        assert_eq!(arena.state(AT, "fill_level"), StateValue::Int(6));
-    }
 }
 
 #[test]

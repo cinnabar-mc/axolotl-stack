@@ -1406,9 +1406,15 @@ fn handle_block_click(
         }
         None => {}
     }
+    let click_point = glam::Vec3::new(
+        data.click_position.x,
+        data.click_position.y,
+        data.click_position.z,
+    );
     // Signs (and the other blocks a click acts on) answer before placement.
     if may(world, entity, Ability::DoorsAndSwitches)
-        && let Some(changed) = interact_with_block(world, entity, clicked_pos, data.face)
+        && let Some(changed) =
+            interact_with_block(world, entity, clicked_pos, (data.face, click_point))
     {
         // BDS answers a use with the player's inventory, and a use that
         // changed something also with the click corrections.
@@ -1539,7 +1545,7 @@ fn interact_with_block(
     world: &mut World,
     entity: Entity,
     clicked: IVec3,
-    face: u8,
+    (face, point): (u8, glam::Vec3),
 ) -> Option<bool> {
     if sneaking_with_item(world, entity) {
         return None;
@@ -1551,7 +1557,7 @@ fn interact_with_block(
         .or_else(|| super::flower_pots::used(world, entity, clicked, face))
         .or_else(|| super::operator_blocks::used(world, entity, clicked))
         .or_else(|| super::block_use::used(world, entity, clicked))
-        .or_else(|| super::utility::used(world, entity, clicked, face))
+        .or_else(|| super::utility::used(world, entity, clicked, (face, point)))
         .or_else(|| crate::entity::mob::interaction::leash::use_fence(world, entity, clicked))
         .or_else(|| crate::entity::player_life::sleep::used(world, entity, clicked))
 }
@@ -1584,11 +1590,11 @@ fn click_names_held_stack(
         .is_some_and(|item| i32::from(data.item.id) == item.network_id())
         && data.item.stacksize == u16::from(stack.count)
         && u32::try_from(stack.damage).ok() == Some(data.item.auxvalue)
-        && crate::item::user_data::is_stored(
+        && (crate::item::user_data::is_stored(
             stack.item_id(),
             stack.nbt(),
             &data.item.user_data_buffer,
-        )
+        ) || stack.user_data() == data.item.user_data_buffer)
         && u32::try_from(stack.runtime_id)
             .ok()
             .map(|id| block_ids.item_block_to_wire(i32::from(data.item.id), id))

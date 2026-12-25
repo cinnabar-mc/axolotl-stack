@@ -77,6 +77,7 @@ mod copper;
 mod crafter;
 mod dispenser;
 pub(crate) mod golem;
+mod lid;
 mod shulker;
 
 pub(crate) use actors::{carried_signal, unpack_carried};
@@ -110,6 +111,8 @@ pub struct BlockContainers {
     firing: BTreeMap<u64, BTreeSet<[i32; 3]>>,
     /// Crafters that show they crafted, by the tick they are done.
     crafting: BTreeMap<u64, BTreeSet<[i32; 3]>>,
+    /// Shulker boxes whose lid is on its way up.
+    opening: lid::Opening,
     /// The actors and items hoppers reach.
     nearby: actors::Nearby,
 }
@@ -161,6 +164,23 @@ fn state_value(world: &World, pos: IVec3, property: &str) -> Option<StateValue> 
         .0
         .get_by_runtime_id(runtime_id)?
         .state_value(runtime_id, property)
+}
+
+/// The power a trapped chest at `pos` gives: how many players look into it, or into
+/// its other half, 15 at most (public reference, not measured).
+pub(crate) fn trapped_signal(world: &mut World, pos: IVec3) -> u8 {
+    if !world.contains_resource::<BlockContainers>()
+        || kind_at(world, pos).map(|(kind, _)| kind) != Some(ContainerKind::TrappedChest)
+    {
+        return 0;
+    }
+    let Some(lid) = lid(world, pos) else {
+        return 0;
+    };
+    let viewers = &world.resource::<BlockContainers>().viewers;
+    viewers
+        .get(&lid)
+        .map_or(0, |viewers| viewers.len().min(15) as u8)
 }
 
 /// What a comparator reads from the container at `pos`: 0 when it is empty,
@@ -387,6 +407,7 @@ fn unpack_loot(world: &mut World, pos: IVec3) {
     let Some(mut slots) = container(world, pos).map(|container| container.items.clone()) else {
         return;
     };
+    let seed = loot_seed(world, seed);
     roll_loot(world, &path, seed, pos, &mut slots);
     if let Some(mut container) = container_mut(world, pos) {
         container.items = slots;
@@ -400,9 +421,20 @@ fn loot_name(path: &str) -> &str {
     name.strip_suffix(".json").unwrap_or(name)
 }
 
+/// The seed a loot table is rolled with: the saved one, or a new one where none was
+/// saved. A saved 0 is none too, as in Java Edition: every such chest would have
+/// the same in it.
+pub(super) fn loot_seed(world: &mut World, saved: i64) -> i64 {
+    if saved != 0 {
+        return saved;
+    }
+    let rng = &mut world.get_resource_or_init::<EntityRandom>().0;
+    rng.r#gen()
+}
+
 /// Roll the loot table `path` with `seed` for a container at `pos` and spread
 /// what it gives over the empty of `slots`.
-fn roll_loot(world: &World, path: &str, seed: i64, pos: IVec3, slots: &mut Inventory) {
+pub(super) fn roll_loot(world: &World, path: &str, seed: i64, pos: IVec3, slots: &mut Inventory) {
     let name = loot_name(path);
     let mut rng = <rand::rngs::StdRng as rand::SeedableRng>::seed_from_u64(seed as u64);
     let items = world
@@ -669,6 +701,12 @@ fn set_lid(world: &mut World, kind: ContainerKind, lid: IVec3, open: bool) {
     let data = wire_block(world, runtime_id);
     if kind == ContainerKind::ShulkerBox {
         queue_sound(world, shulker::lid_sound_delay(open), centre, name, data);
+        let mut containers = world.resource_mut::<BlockContainers>();
+        if open {
+            containers.opening.insert(lid, 0);
+        } else {
+            containers.opening.remove(&lid);
+        }
     } else {
         play_sound(world, centre, name, data);
     }
@@ -756,29 +794,10 @@ pub(super) fn open(world: &mut World, player: Entity, clicked: IVec3) -> bool {
         viewers.push(viewer);
         viewers.len() == 1 && !containers.lookers.contains_key(&lid)
     };
-    tell_circuit(world, lid);
     if first && kind.viewer_sounds().is_some() {
         set_lid(world, kind, lid, true);
     }
     true
-}
-
-/// Tell the circuit how many players look into the trapped chest whose lid is at
-/// `lid`: both halves of a double one give that much power, up to 15 (public
-/// reference; not measured on BDS).
-fn tell_circuit(world: &mut World, lid: IVec3) {
-    if kind_at(world, lid).map(|(kind, _)| kind) != Some(ContainerKind::TrappedChest) {
-        return;
-    }
-    let players = world
-        .resource::<BlockContainers>()
-        .viewers
-        .get(&lid)
-        .map_or(0, Vec::len);
-    let other = container(world, lid).and_then(pair_pos);
-    for half in [Some(lid), other].into_iter().flatten() {
-        super::redstone::give_out(world, half, players.min(15) as u8);
-    }
 }
 
 /// The player closed (or lost) a block window.
@@ -799,7 +818,6 @@ pub(super) fn stop_viewing(world: &mut World, player: Entity, screen: BlockScree
         }
         last && !containers.lookers.contains_key(&lid)
     };
-    tell_circuit(world, lid);
     if last && screen.kind.viewer_sounds().is_some() {
         set_lid(world, screen.kind, lid, false);
     }
@@ -931,7 +949,6 @@ fn close_viewers(world: &mut World, pos: IVec3, kind: ContainerKind) {
         .viewers
         .remove(&lid)
         .unwrap_or_default();
-    tell_circuit(world, lid);
     for viewer in viewers {
         let Some(mut windows) = world.get_mut::<ContainerWindows>(viewer.player) else {
             continue;
@@ -1390,6 +1407,7 @@ pub fn tick_block_containers(world: &mut World) {
     };
     play_due_sounds(world);
     copper::match_halves(world);
+    lid::tick(world);
     dispenser::fire_due(world, tick);
     crafter::finish_due(world, tick);
     let ticking: Vec<IVec3> = world
@@ -1429,8 +1447,7 @@ fn upkeep_viewers(world: &mut World, tick: u64) {
     for lid in lids {
         let viewers = world.resource::<BlockContainers>().viewers[&lid].clone();
         let kind = container(world, lid).map(|c| c.kind);
-        let before = viewers.len();
-        let mut kept = Vec::with_capacity(before);
+        let mut kept = Vec::with_capacity(viewers.len());
         for mut viewer in viewers {
             let open = world
                 .get::<ContainerWindows>(viewer.player)
@@ -1455,7 +1472,6 @@ fn upkeep_viewers(world: &mut World, tick: u64) {
             kept.push(viewer);
         }
         let closed = kept.is_empty();
-        let left = kept.len() < before;
         if closed {
             world.resource_mut::<BlockContainers>().viewers.remove(&lid);
         } else {
@@ -1463,9 +1479,6 @@ fn upkeep_viewers(world: &mut World, tick: u64) {
                 .resource_mut::<BlockContainers>()
                 .viewers
                 .insert(lid, kept);
-        }
-        if left {
-            tell_circuit(world, lid);
         }
         let looked_into = world
             .resource::<BlockContainers>()
@@ -1825,8 +1838,8 @@ fn hopper_push(world: &mut World, pos: IVec3) -> bool {
     false
 }
 
-/// Push one item of the hopper at `pos` into the actor with a container in
-/// the block `target`.
+/// Push one item of the hopper at `pos` into the composter or pot at `target`, or
+/// the actor with a container there.
 fn push_into_actor(world: &mut World, pos: IVec3, target: IVec3) -> bool {
     let Some(mut hopper) = container(world, pos).map(|c| c.items.clone()) else {
         return false;
@@ -1836,7 +1849,10 @@ fn push_into_actor(world: &mut World, pos: IVec3, target: IVec3) -> bool {
         if stack.is_empty() {
             continue;
         }
-        match actors::insert(world, target, &stack) {
+        let from_above = target == pos + IVec3::NEG_Y;
+        let taken = super::utility::fed(world, target, &stack, from_above)
+            .or_else(|| actors::insert(world, target, &stack));
+        match taken {
             None => return false,
             Some(false) => {}
             Some(true) => {
@@ -1880,7 +1896,9 @@ fn pull_from_container(
 ) -> Option<bool> {
     let Some((source_kind, mut source)) = load(world, above).and_then(|_| view(world, above))
     else {
-        return actors::extract(world, above, hopper, itself);
+        let size = hopper.size();
+        return super::utility::emptied(world, above, |stack| insert_one(hopper, 0..size, stack))
+            .or_else(|| actors::extract(world, above, hopper, itself));
     };
     let size = hopper.size();
     for slot in extract_slots(source_kind, &source) {
