@@ -117,6 +117,11 @@ pub fn tint_key(name: &str) -> Option<&'static str> {
         .map(|(_, _, key)| *key)
 }
 
+/// Whether `key` is a tint key BDS forwards ([`tint_key`]).
+pub fn is_tint_key(key: &str) -> bool {
+    PIECE_TYPES.iter().any(|(_, _, known)| *known == key)
+}
+
 fn piece(piece: &PersonaPiece) -> SerializedPersonaPieceHandle {
     SerializedPersonaPieceHandle {
         piece_id: piece.piece_id.as_str().into(),
@@ -220,21 +225,38 @@ pub fn skin(client: &ClientData) -> SerializedSkinRef {
 /// [`float_text`] style (out-of-range numbers become `inf`), followed by a
 /// newline. An empty geometry is `null`.
 /// [INFERENCE] Text that does not parse is forwarded as `null` too; the
-/// login validator only admits JSON objects.
+/// login validator only admits JSON objects, but of any depth, and one
+/// nested deeper than [`MAX_JSON_DEPTH`] does not parse here.
 pub fn geometry_json(geometry: &str) -> String {
     let value = if geometry.trim().is_empty() {
         Json::Null
     } else {
-        let mut parser = JsonParser {
-            text: geometry.as_bytes(),
-            at: 0,
-        };
-        parser.document().unwrap_or(Json::Null)
+        parse_json(geometry).unwrap_or(Json::Null)
     };
     let mut out = String::new();
     value.write(&mut out);
     out.push('\n');
     out
+}
+
+/// How deep a geometry's arrays and objects may nest. The parser, the writer
+/// and the value's drop call themselves once per level, so a client's text
+/// must not choose the depth, or its brackets overflow the stack. A geometry
+/// nests about ten levels; the limit is ours.
+const MAX_JSON_DEPTH: usize = 64;
+
+fn parse_json(text: &str) -> Option<Json> {
+    JsonParser {
+        text: text.as_bytes(),
+        at: 0,
+        depth: 0,
+    }
+    .document()
+}
+
+/// Whether `text` is a JSON object that [`geometry_json`] can write.
+pub fn is_json_object(text: &str) -> bool {
+    matches!(parse_json(text), Some(Json::Object(_)))
 }
 
 /// A parsed JSON value that keeps each number's text, so integers of any
@@ -329,6 +351,8 @@ fn is_json_number(text: &str) -> bool {
 struct JsonParser<'a> {
     text: &'a [u8],
     at: usize,
+    /// Arrays and objects the cursor is in.
+    depth: usize,
 }
 
 impl JsonParser<'_> {
@@ -364,7 +388,18 @@ impl JsonParser<'_> {
         })
     }
 
+    /// The value at the cursor; `None` past [`MAX_JSON_DEPTH`].
     fn value(&mut self) -> Option<Json> {
+        if self.depth > MAX_JSON_DEPTH {
+            return None;
+        }
+        self.depth += 1;
+        let value = self.value_here();
+        self.depth -= 1;
+        value
+    }
+
+    fn value_here(&mut self) -> Option<Json> {
         self.space();
         match *self.text.get(self.at)? {
             b'n' => self.literal("null", Json::Null),
@@ -589,5 +624,18 @@ mod tests {
         // The names jolyne's login validation accepts are exactly the mapped ones.
         let names: Vec<&str> = PIECE_TYPES.iter().map(|(name, _, _)| *name).collect();
         assert_eq!(names, jolyne::auth::client_data::PERSONA_PIECE_TYPES);
+    }
+
+    /// A login's geometry may nest as deep as the client likes (the login
+    /// validator reads it without recursion); writing it must not overflow
+    /// the stack.
+    #[test]
+    fn deeply_nested_geometry_becomes_null() {
+        let nested = |depth: usize| format!("{{\"a\":{}{}}}", "[".repeat(depth), "]".repeat(depth));
+        assert_eq!(geometry_json(&nested(20)), format!("{}\n", nested(20)));
+        assert!(is_json_object(&nested(20)));
+        assert_eq!(geometry_json(&nested(200_000)), "null\n");
+        assert_eq!(geometry_json(&"[".repeat(200_000)), "null\n");
+        assert!(!is_json_object(&nested(200_000)));
     }
 }

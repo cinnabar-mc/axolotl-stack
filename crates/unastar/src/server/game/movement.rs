@@ -361,6 +361,9 @@ fn process_auth_input(
             state.flying,
             state.gliding,
         );
+        if fall.fall.landed.is_some() {
+            fall.landed_from = Some(old_pos - DVec3::Y * crate::entity::PLAYER_EYE_HEIGHT);
+        }
     }
     if let Some(mut moves) = moves {
         moves.record(

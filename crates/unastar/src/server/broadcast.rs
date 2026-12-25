@@ -21,6 +21,7 @@ use crate::entity::components::{
     GameMode, Player, PlayerSession, Position, Rotation, RuntimeEntityId, SpatialChunk,
 };
 use crate::entity::player_life::actor_data::{PlayerActorData, full_actor_data};
+use crate::server::game::client_packets::permissions::Access;
 use crate::world::ecs::PlayerDespawnedEvent;
 
 /// Spatial hash grid for efficient neighbor lookups.
@@ -75,8 +76,8 @@ pub(crate) fn add_player_game_type(game_mode: GameMode, explicit: bool) -> Enums
 /// Builds an AddPlayer packet for broadcasting a player to others: its
 /// feet position (BDS 1.26.51's `AddPlayer` carries the feet, not the eyes
 /// every other player packet carries), its whole actor data as its viewers
-/// last received it (`player_life::actor_data::full_actor_data`) and its
-/// game type (`server::player_view`).
+/// last received it (`player_life::actor_data::full_actor_data`), the item
+/// it holds and its game type (`server::player_view`).
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn build_add_player_packet(
     runtime_id: i64,
@@ -87,7 +88,8 @@ pub(crate) fn build_add_player_packet(
     player_game_type: EnumsGameType,
     actor_data: &PlayerActorData,
     game_mode: GameMode,
-    operator: bool,
+    access: Access,
+    carried_item: CerealizerNetworkItemStackDescriptorSerializedData,
 ) -> AddPlayerPacket {
     let entity_data = SynchedActorDataCopyableDataList {
         data: full_actor_data(name, actor_data),
@@ -111,17 +113,15 @@ pub(crate) fn build_add_player_packet(
             y: rotation.yaw,
         },
         y_head_rotation: rotation.yaw,
-        carried_item: CerealizerNetworkItemStackDescriptorSerializedData::default(),
+        carried_item,
         player_game_type,
         entity_data,
         synched_properties: PropertySyncData::default(),
         // The player's own abilities, as its UpdateAbilities carries them
         // (BDS 1.26.51 `protocol_probe.py relay`: an operator's AddPlayer
         // has its operator abilities).
-        abilities_data: crate::server::game::join::abilities_packet(
-            runtime_id, game_mode, operator,
-        )
-        .data,
+        abilities_data: crate::server::game::join::abilities_packet(runtime_id, game_mode, access)
+            .data,
         actor_links: vec![],
         device_id: "".into(),
         build_platform: EnumsBuildPlatform::Unknown,

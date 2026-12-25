@@ -234,8 +234,31 @@ impl GameServer {
                 // Intentionally ignored — use PlayerAuthInput instead
             }
             McpePacketData::AnimatePacket(pk) => {
-                crate::server::broadcast::relay_player_swing(world, entity, &pk);
+                if super::client_packets::limits::take(world, entity) {
+                    crate::server::broadcast::relay_player_swing(world, entity, &pk);
+                }
             }
+            McpePacketData::ActorEventPacket(pk) => {
+                super::client_packets::relay_eating(world, entity, &pk);
+            }
+            McpePacketData::PlayerSkinPacket(pk) => {
+                super::appearance::skin::change_requested(world, entity, *pk);
+            }
+            McpePacketData::RequestAbilityPacket(pk) => {
+                super::client_packets::permissions::ability_requested(world, entity, &pk);
+            }
+            McpePacketData::RequestPermissionsPacket(pk) => {
+                super::client_packets::permissions::permissions_requested(world, entity, &pk);
+            }
+            McpePacketData::SetDifficultyPacket(pk) => {
+                super::client_packets::settings::difficulty_requested(world, entity, &pk);
+            }
+            McpePacketData::SetPlayerGameTypePacket(pk) => {
+                super::client_packets::settings::game_type_requested(world, entity, &pk);
+            }
+            // The server plays the sounds itself; a client's would let it
+            // play any sound anywhere (`client_packets`).
+            McpePacketData::LevelSoundEventPacket(_) => {}
             // Relayed or answered as BDS does (`client_packets`).
             McpePacketData::EmotePacket(pk) => {
                 super::client_packets::relay_emote(world, entity, &pk);

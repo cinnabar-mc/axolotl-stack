@@ -51,6 +51,7 @@ use crate::entity::mob::combat::Hit;
 use crate::entity::mob::components::KnockbackPower;
 use crate::entity::mob::events::held_item;
 use crate::entity::mob::state::Dead;
+use crate::server::game::client_packets::permissions::{Ability, may};
 use crate::world::rules::GameRules;
 
 /// Farthest the position an attack claims may be from the attacker's
@@ -132,6 +133,8 @@ impl Default for InputStart {
 pub enum Refusal {
     AttackerDead,
     AttackerSpectator,
+    /// Its permissions do not let it attack players.
+    AttackerNotAllowed,
     AttackerNotPlayer,
     /// No live player with that runtime id, or the attacker itself.
     NoVictim,
@@ -264,6 +267,9 @@ fn check(
     // path refuses it, the server checking what the client claims.
     if world.get::<GameMode>(attacker) == Some(&GameMode::Spectator) {
         return Err(Refusal::AttackerSpectator);
+    }
+    if !may(world, attacker, Ability::AttackPlayers) {
+        return Err(Refusal::AttackerNotAllowed);
     }
     if attacker == victim || world.get::<Player>(victim).is_none() || !alive(world, victim) {
         return Err(Refusal::NoVictim);

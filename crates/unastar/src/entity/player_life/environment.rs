@@ -56,6 +56,7 @@ use crate::entity::mob::combat::fall::{
     LandingTable, play_block_fall_sound, play_landing_sound, resolve_landing,
 };
 use crate::entity::mob::components::KnockbackPower;
+use crate::entity::mob::net::sound::play_level_sound;
 use crate::entity::systems::BlockSource;
 use crate::registry::BlockRegistry;
 use crate::registry::block::LiquidKind;
@@ -69,7 +70,15 @@ pub struct PlayerFall {
     /// The distance of a landing the server has not resolved yet (several
     /// inputs can arrive in one tick).
     pub landing: Option<f64>,
+    /// The feet before the input of the unresolved landing.
+    pub landed_from: Option<DVec3>,
 }
+
+/// The shortest fall (as [`FallDistance`] counts it) whose landing sounds.
+/// The falls behind the BDS 1.26.51 race captures' `land` sounds are 0.84
+/// and longer; a one-block step down counts 0.77 and is in no capture. Where
+/// below 0.84 the sound stops is not measured.
+const LAND_SOUND_FALL: f64 = 0.8;
 
 impl PlayerFall {
     /// Track one move of `dy` blocks that ended `on_ground`. A flying
@@ -232,14 +241,16 @@ pub fn land_players(
     world: &mut World,
     players: &mut QueryState<(Entity, &Position, &mut PlayerFall), With<Player>>,
     mut table: Local<Option<LandingTable>>,
-    mut due: Local<Vec<(Entity, DVec3, f64)>>,
+    mut due: Local<Vec<(Entity, DVec3, DVec3, f64)>>,
 ) {
     due.extend(
         players
             .iter_mut(world)
             .filter_map(|(player, position, mut fall)| {
                 let distance = fall.landing.take()?;
-                Some((player, position.0 - DVec3::Y * PLAYER_EYE_HEIGHT, distance))
+                let feet = position.0 - DVec3::Y * PLAYER_EYE_HEIGHT;
+                let from = fall.landed_from.take().unwrap_or(feet);
+                Some((player, feet, from, distance))
             }),
     );
     if due.is_empty() {
@@ -247,7 +258,7 @@ pub fn land_players(
     }
     let table = table.get_or_insert_with(|| LandingTable::new(world.registry()));
     super::actor_data::enter_player_tick(world);
-    for (player, feet, distance) in due.drain(..) {
+    for (player, feet, from, distance) in due.drain(..) {
         if !hurtable(world, player) {
             continue;
         }
@@ -258,6 +269,9 @@ pub fn land_players(
             send_player_event(world, player, EnumsActorEvent::GroundDust);
         }
         if outcome.damage <= 0.0 {
+            if distance >= LAND_SOUND_FALL {
+                play_harmless_landing(world, player, from, outcome.block);
+            }
             continue;
         }
         play_landing_sound(world, player, feet, outcome.damage);
@@ -271,6 +285,16 @@ pub fn land_players(
         play_block_fall_sound(world, player, feet, outcome.block);
     }
     super::actor_data::leave_player_tick(world);
+}
+
+/// The `land` sound of a landing that hurts nobody, to the player too: at
+/// its feet before the input that landed, its data the block it landed on
+/// (BDS 1.26.51, `server/game/testdata/pvp-race-*.jsonl`).
+fn play_harmless_landing(world: &World, player: Entity, from: DVec3, block: Option<u32>) {
+    if let Some(block) = block {
+        let wire = crate::server::game::types::block_network_ids(world).to_wire(block);
+        play_level_sound(world, Some(player), from, "land", wire as i32);
+    }
 }
 
 /// The share of a landing's damage that Feather Falling on `player`'s boots

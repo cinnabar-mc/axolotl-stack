@@ -226,6 +226,19 @@ nearby players and the client packets BDS ignores are ignored
 (`server/game/client_packets.rs`); evidence in
 `crates/bds-extractor/captures/1.26.51/protocol/`.
 
+Other players see what the server says a player holds and wears (`server/game/appearance/`,
+decision 0096): the held item in `AddPlayer`, off hand and armour right after it, and one packet of
+each kind a tick when they change. A skin changed during play (`PlayerSkin`) passes the rules of a
+login skin, is at most 512 KiB, is shown once every ten seconds and stays for later joiners. What one
+client can have relayed to others (swings, emotes, bites) comes out of a budget of 40 packets that
+refills by 2 a tick (`client_packets/limits.rs`). A client's own `LevelSoundEvent` is dropped.
+
+Permission levels are visitor, member, operator and custom (`client_packets/permissions.rs`), given by
+`/op`, `/deop`, `/permission set` or an operator in the pause screen's player list. The server refuses
+breaking, placing, using blocks, opening containers and hitting that a player's abilities do not
+include. Difficulty and game mode can be changed from the settings screen by players who may run
+`/difficulty` and `/gamemode`.
+
 ## World Generation
 
 `[world.generator]` selects the generator; new configs default to Java-style terrain:

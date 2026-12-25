@@ -4,6 +4,7 @@
 //! from each player's session channel.
 
 mod actor_data;
+mod appearance;
 mod authority;
 mod breath;
 mod death;

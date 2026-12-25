@@ -378,7 +378,7 @@ pub fn build_platform(device_os: i32) -> EnumsBuildPlatform {
 }
 
 mod skin;
-pub use skin::skin;
+pub use skin::{geometry_json, is_json_object, is_tint_key, skin};
 
 #[cfg(test)]
 mod probe_tests;

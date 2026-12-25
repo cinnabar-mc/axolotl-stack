@@ -18,20 +18,42 @@
 //!   and `PartyDestinationCookieResponse` get no answer (no packet in any
 //!   run); `Interact` mouse-over, leave-vehicle while not riding and NPC-open
 //!   on a player get none either.
+//!
+//! Every relay takes from its sender's budget ([`limits`]) and is bounded in
+//! size. A client's `LevelSoundEvent` is not relayed: no capture shows BDS
+//! doing it, the server plays the sounds of what it applies itself, and the
+//! packet names any sound at any place. What a client asks of the world's
+//! settings and permissions is in [`settings`] and [`permissions`].
+
+pub mod limits;
+pub mod permissions;
+pub mod settings;
 
 use bevy_ecs::prelude::{Entity, World};
-use jolyne::valentine::types::{EnumsPacketViolationSeverity, EnumsPacketViolationType};
+use jolyne::valentine::types::{
+    EnumsActorEvent, EnumsPacketViolationSeverity, EnumsPacketViolationType,
+};
 use jolyne::valentine::{
-    ClientCacheBlobStatusPacket, ClientCacheMissResponsePacket, EmoteListPacket, EmotePacket,
-    McpePacket, McpePacketName, PacketViolationWarningPacket,
+    ActorEventPacket, ClientCacheBlobStatusPacket, ClientCacheMissResponsePacket, EmoteListPacket,
+    EmotePacket, McpePacket, McpePacketName, PacketViolationWarningPacket,
     ServerboundDataDrivenScreenClosedPacket,
 };
 
+use super::item_use::{self, ItemUsing, UseKind};
 use crate::entity::components::{PlayerSession, RuntimeEntityId};
+use crate::entity::player_life::player_viewers;
 use crate::server::broadcast::players_seeing;
 
 /// The `Emote` flag BDS adds to every emote it relays (server side).
 pub const EMOTE_FLAG_SERVER: u8 = 1;
+
+/// The longest an emote relayed to others may last (five minutes) and the
+/// most emotes an emote list may name. Ours: a client's real ones are a few
+/// seconds and a handful.
+const MAX_EMOTE_TICKS: u32 = 6000;
+const MAX_LISTED_EMOTES: usize = 64;
+/// The longest platform id relayed with an emote, in bytes.
+const MAX_PLATFORM_ID_BYTES: usize = 64;
 
 /// Close reasons BDS accepts in `ServerboundDataDrivenScreenClosed`, in any
 /// ASCII case (`ProgrammaticClose` is accepted); the first three are the
@@ -58,24 +80,90 @@ fn send_to_viewers(world: &World, player: Entity, packet: McpePacket) {
 }
 
 /// Relays a player's own emote to the players who see it, with the
-/// server-side flag added. Emotes for another actor are ignored.
-pub fn relay_emote(world: &World, player: Entity, emote: &EmotePacket) {
+/// server-side flag added. Emotes for another actor, without an emote id or
+/// over the limits are ignored; an XUID in it is the sender's.
+pub fn relay_emote(world: &mut World, player: Entity, emote: &EmotePacket) {
     if own_runtime_id(world, player, emote.actor_runtime_id.actor_runtime_id).is_none() {
         tracing::debug!(?player, "Ignoring Emote for another actor");
         return;
     }
+    if uuid::Uuid::try_parse(&emote.emote_id).is_err()
+        || emote.emote_length_ticks > MAX_EMOTE_TICKS
+        || emote.platform_id.len() > MAX_PLATFORM_ID_BYTES
+    {
+        tracing::debug!(?player, "Ignoring a malformed Emote");
+        return;
+    }
+    if !limits::take(world, player) {
+        return;
+    }
     let mut relayed = emote.clone();
     relayed.flags |= EMOTE_FLAG_SERVER;
+    if !relayed.xuid.is_empty() {
+        relayed.xuid = world
+            .get::<PlayerSession>(player)
+            .and_then(|session| session.xuid.as_deref())
+            .unwrap_or_default()
+            .into();
+    }
     send_to_viewers(world, player, relayed.into());
 }
 
 /// Relays a player's own emote list, unchanged, to the players who see it.
-pub fn relay_emote_list(world: &World, player: Entity, list: &EmoteListPacket) {
+pub fn relay_emote_list(world: &mut World, player: Entity, list: &EmoteListPacket) {
     if own_runtime_id(world, player, list.runtimeid.actor_runtime_id).is_none() {
         tracing::debug!(?player, "Ignoring EmoteList for another actor");
         return;
     }
+    if list.emotepieceids.len() > MAX_LISTED_EMOTES || !limits::take(world, player) {
+        return;
+    }
     send_to_viewers(world, player, list.clone().into());
+}
+
+/// The bites of an eating or drinking player, for its viewers' particles
+/// and sounds. The client says when it bites; that it is eating, and what,
+/// is the server's to know: the event is ignored unless the server has the
+/// player using up the item in its hand, and it names that item (its network
+/// id above 16 bits of data value).
+///
+/// Every other `ActorEvent` a client sends is ignored. BDS itself sends an
+/// eating player no such event (`item_use/testdata/bds-use-items.jsonl`);
+/// that it passes a client's on is not measured, and the form of the data is
+/// that of public server software.
+pub fn relay_eating(world: &mut World, player: Entity, event: &ActorEventPacket) {
+    if event.event_id != EnumsActorEvent::Feed
+        || own_runtime_id(world, player, event.target_runtime_id.actor_runtime_id).is_none()
+    {
+        return;
+    }
+    let Some((slot, stack)) = item_use::held(world, player) else {
+        return;
+    };
+    let Some(item) = stack.item() else {
+        return;
+    };
+    let eating = world
+        .get::<ItemUsing>(player)
+        .is_some_and(|using| using.slot == slot && using.item == item.id)
+        && matches!(
+            item_use::use_kind(&stack, world.resource::<super::books::BookItems>()),
+            Some(UseKind::Consume(_))
+        );
+    if !eating || !limits::take(world, player) {
+        return;
+    }
+    let relayed = McpePacket::from(ActorEventPacket {
+        target_runtime_id: event.target_runtime_id.clone(),
+        event_id: EnumsActorEvent::Feed,
+        data: (item.network_id() << 16) | i32::from(stack.damage as u16),
+        fire_at_position: None,
+    });
+    for viewer in player_viewers(world, player) {
+        if let Some(session) = world.get::<PlayerSession>(*viewer) {
+            let _ = session.send(relayed.clone());
+        }
+    }
 }
 
 /// Answers a blob status: the server keeps no blob cache, so no blob is

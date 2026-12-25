@@ -1,0 +1,259 @@
+//! A player's hands and armour as its viewers see them.
+//!
+//! A new viewer gets the held item in `AddPlayer` and, when the player has
+//! any, its off hand (`MobEquipment`) and armour (`MobArmorEquipment`) right
+//! after. BDS 1.26.51 sends nothing after the `AddPlayer` of a player that
+//! carries nothing (`protocol/relay`, `relay-first` and `abilities` host
+//! timelines). When something changes, the viewers that already see the
+//! player get the packet of what changed once, at the end of the tick, so a
+//! client that scrolls its hotbar or swaps armour many times a tick costs
+//! them one packet of each kind.
+//!
+//! What is shown is the server's inventory (decision 0096). The packets'
+//! slots are the ones a client sends for its hotbar and the ones BDS sends
+//! for a mob's off hand (`entity::mob::gear::replicate`); how BDS names them
+//! for a player was not measured.
+
+use bevy_ecs::prelude::*;
+use jolyne::valentine::types::{
+    ActorRuntimeId, CerealizerNetworkItemStackDescriptorSerializedData as WireItem,
+};
+use jolyne::valentine::{McpePacket, MobArmorEquipmentPacket, MobEquipmentPacket};
+
+use crate::entity::components::{
+    ActorViewers, ArmourInventory, HeldSlot, MainInventory, OffhandSlot, Player, PlayerSession,
+    RuntimeEntityId,
+};
+use crate::entity::mob::constants::GEAR_OFFHAND_CONTAINER;
+use crate::entity::mob::gear::GearSlot;
+use crate::item::ItemStack;
+use crate::item::user_data::network_user_data;
+use crate::registry::ItemRegistry;
+use crate::registry::block::BlockNetworkIds;
+use crate::server::game::item_descriptor;
+use crate::server::game::types::{ItemRegistryResource, ServerConfigResource};
+
+/// Item user data over this many bytes is not shown to viewers, who get the
+/// plain item instead: a written book's pages or a shulker box's contents
+/// change nothing they can see, and a client flipping between two such items
+/// would send them to everyone around it 20 times a second. The limit is
+/// ours.
+pub const MAX_SHOWN_USER_DATA: usize = 2048;
+
+/// What a player's viewers were last sent of its hands and armour, as it
+/// goes on the wire.
+#[derive(Component, Debug, Clone, PartialEq, Default)]
+pub struct ShownEquipment {
+    /// The selected hotbar slot.
+    slot: u8,
+    main: WireItem,
+    offhand: WireItem,
+    /// Head, chest, legs, feet.
+    armour: [WireItem; 4],
+}
+
+fn shown(stack: &ItemStack, items: &ItemRegistry, block_ids: BlockNetworkIds) -> WireItem {
+    let Some(mut item) = item_descriptor(stack, items, block_ids) else {
+        tracing::warn!(item = %stack.item_id(), "Player equipment has no network form");
+        return WireItem::default();
+    };
+    if item.user_data_buffer.len() > MAX_SHOWN_USER_DATA {
+        item.user_data_buffer = network_user_data(stack.item_id(), None);
+    }
+    item
+}
+
+impl ShownEquipment {
+    fn of(
+        held: HeldSlot,
+        main: &MainInventory,
+        offhand: &OffhandSlot,
+        armour: &ArmourInventory,
+        items: &ItemRegistry,
+        block_ids: BlockNetworkIds,
+    ) -> Self {
+        let wire = |stack: &ItemStack| shown(stack, items, block_ids);
+        Self {
+            slot: held.0,
+            main: main
+                .0
+                .item(usize::from(held.0))
+                .map_or_else(WireItem::default, wire),
+            offhand: wire(&offhand.0),
+            armour: std::array::from_fn(|slot| {
+                armour.slot(slot).map_or_else(WireItem::default, wire)
+            }),
+        }
+    }
+
+    /// The held item, for `AddPlayer`.
+    pub fn held(&self) -> &WireItem {
+        &self.main
+    }
+
+    /// What a new viewer gets after `AddPlayer`: the off hand and the armour,
+    /// each only when there is something to show.
+    pub fn after_add_player(&self, runtime_id: i64) -> impl Iterator<Item = McpePacket> + use<> {
+        let empty = WireItem::default();
+        let offhand = (self.offhand != empty).then(|| self.offhand_packet(runtime_id));
+        let armour = self
+            .armour
+            .iter()
+            .any(|piece| *piece != empty)
+            .then(|| self.armour_packet(runtime_id));
+        offhand.into_iter().chain(armour)
+    }
+
+    /// The packets that turn what `before` showed into this.
+    fn changes(&self, before: &Self, runtime_id: i64) -> impl Iterator<Item = McpePacket> + use<> {
+        let main = (self.slot != before.slot || self.main != before.main)
+            .then(|| hand_packet(runtime_id, &self.main, self.slot, 0));
+        let offhand = (self.offhand != before.offhand).then(|| self.offhand_packet(runtime_id));
+        let armour = (self.armour != before.armour).then(|| self.armour_packet(runtime_id));
+        main.into_iter().chain(offhand).chain(armour)
+    }
+
+    fn offhand_packet(&self, runtime_id: i64) -> McpePacket {
+        hand_packet(
+            runtime_id,
+            &self.offhand,
+            GearSlot::Offhand as u8,
+            GEAR_OFFHAND_CONTAINER,
+        )
+    }
+
+    fn armour_packet(&self, runtime_id: i64) -> McpePacket {
+        let [head, torso, legs, feet] = self.armour.clone();
+        McpePacket::from(MobArmorEquipmentPacket {
+            target_runtime_id: ActorRuntimeId {
+                actor_runtime_id: runtime_id as u64,
+            },
+            head,
+            torso,
+            legs,
+            feet,
+            body: WireItem::default(),
+        })
+    }
+}
+
+fn hand_packet(runtime_id: i64, item: &WireItem, slot: u8, container_id: u8) -> McpePacket {
+    McpePacket::from(MobEquipmentPacket {
+        target_runtime_id: ActorRuntimeId {
+            actor_runtime_id: runtime_id as u64,
+        },
+        item: item.clone(),
+        slot,
+        selected_slot: slot,
+        container_id,
+    })
+}
+
+type Worn = (
+    &'static RuntimeEntityId,
+    &'static HeldSlot,
+    &'static MainInventory,
+    &'static OffhandSlot,
+    &'static ArmourInventory,
+    Option<&'static ActorViewers>,
+    &'static mut ShownEquipment,
+);
+
+/// A player whose hands or armour may look different from last tick.
+type Touched = (
+    With<Player>,
+    Or<(
+        Added<ShownEquipment>,
+        Changed<HeldSlot>,
+        Changed<MainInventory>,
+        Changed<OffhandSlot>,
+        Changed<ArmourInventory>,
+    )>,
+);
+
+/// System (`NetworkSendSet`, before new viewers are sent `AddPlayer`): send
+/// each player's changed hands and armour to the players that see it.
+pub fn sync_player_equipment(
+    mut players: Query<Worn, Touched>,
+    sessions: Query<&PlayerSession>,
+    items: Res<ItemRegistryResource>,
+    config: Res<ServerConfigResource>,
+) {
+    for (runtime_id, held, main, offhand, armour, viewers, mut shown) in &mut players {
+        let now = ShownEquipment::of(
+            *held,
+            main,
+            offhand,
+            armour,
+            &items.0,
+            config.0.block_network_ids,
+        );
+        if now == *shown {
+            continue;
+        }
+        let viewers = viewers.map_or(&[][..], |viewers| &viewers.viewers);
+        if !viewers.is_empty() {
+            for packet in now.changes(&shown, runtime_id.0) {
+                for viewer in viewers {
+                    if let Ok(session) = sessions.get(*viewer) {
+                        let _ = session.send(packet.clone());
+                    }
+                }
+            }
+        }
+        *shown = now;
+    }
+}
+
+/// The armour slots (bits 0 to 3, from the head) and the off hand (bit 4) a
+/// player filled this tick.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Filled(u8);
+
+impl Filled {
+    const OFFHAND: u8 = 1 << 4;
+
+    /// Adds the slots a committed item stack request changed.
+    pub fn add(&mut self, armour: &[usize], offhand: bool) {
+        for slot in armour.iter().filter(|slot| **slot < 4) {
+            self.0 |= 1 << slot;
+        }
+        if offhand {
+            self.0 |= Self::OFFHAND;
+        }
+    }
+
+    pub fn merge(&mut self, other: Self) {
+        self.0 |= other.0;
+    }
+
+    pub fn is_empty(self) -> bool {
+        self.0 == 0
+    }
+}
+
+/// The equip sounds of what `player` put on through its inventory, each slot
+/// once a tick however often it was changed: the sounds and places BDS
+/// 1.26.51 plays for `/replaceitem`. That a move in the inventory screen
+/// sounds the same is not measured.
+pub fn play_equip_sounds(world: &mut World, player: Entity, filled: Filled) {
+    for (index, slot) in GearSlot::ARMOUR
+        .into_iter()
+        .chain([GearSlot::Offhand])
+        .enumerate()
+    {
+        if filled.0 & (1 << index) == 0 {
+            continue;
+        }
+        let stack = if slot == GearSlot::Offhand {
+            world.get::<OffhandSlot>(player).map(|hand| hand.0.clone())
+        } else {
+            world
+                .get::<ArmourInventory>(player)
+                .and_then(|armour| armour.slot(index).cloned())
+        };
+        if let Some(stack) = stack.filter(|stack| !stack.is_empty()) {
+            crate::command::exec::play_equip_sound(world, player, slot, &stack);
+        }
+    }
+}

@@ -168,6 +168,8 @@ pub type InventorySystemState = SystemState<(
 /// fail after source removal.
 pub fn apply_inventory(world: &mut World, state: &mut InventorySystemState) {
     let actions = std::mem::take(&mut world.resource_mut::<InventoryPacketQueue>().0);
+    // What each player put on in this tick, in the order they first did.
+    let mut filled: Vec<(Entity, super::appearance::equipment::Filled)> = Vec::new();
     let _span = tracing::info_span!("apply_inventory", count = actions.len()).entered();
     for (entity, action) in actions {
         if world.get::<FatalInventoryRequest>(entity).is_some() {
@@ -283,6 +285,12 @@ pub fn apply_inventory(world: &mut World, state: &mut InventorySystemState) {
         if let Some(mut handled) = handled {
             drops = std::mem::take(&mut handled.drops);
             fatal = handled.fatal;
+            if !handled.filled.is_empty() {
+                match filled.iter_mut().find(|(player, _)| *player == entity) {
+                    Some((_, slots)) => slots.merge(handled.filled),
+                    None => filled.push((entity, handled.filled)),
+                }
+            }
             respond(world, entity, handled, table.as_ref());
         }
         if let Some((screen, before, after)) = block_window {
@@ -295,6 +303,9 @@ pub fn apply_inventory(world: &mut World, state: &mut InventorySystemState) {
         if fatal {
             world.entity_mut(entity).insert(FatalInventoryRequest);
         }
+    }
+    for (player, filled) in filled {
+        super::appearance::equipment::play_equip_sounds(world, player, filled);
     }
 }
 
@@ -331,6 +342,8 @@ struct HandledRequests {
     /// Stacks thrown by committed frames; the exclusive caller spawns them
     /// before the next input packet can mutate the thrower.
     drops: Vec<ItemStack>,
+    /// The armour slots and off hand the committed frames changed.
+    filled: super::appearance::equipment::Filled,
     /// Station work of committed frames, in order.
     station_uses: Vec<stations::StationUse>,
     /// A request ID was invalid: the connection is terminated.
@@ -425,6 +438,9 @@ fn handle_item_stack_request(
             player.session,
             block_ids,
         );
+        handled
+            .filled
+            .add(&outcome.equipment.armor, outcome.equipment.offhand);
         handled.drops.extend(outcome.drops);
         handled.responses.extend(outcome.response);
         if let Some(used) = outcome.station_use {

@@ -40,6 +40,7 @@ use crate::entity::mob::state::{Dead, LastHurt};
 use crate::entity::mob::{MobKind, constants};
 use crate::item::ItemStack;
 use crate::registry::collision::Aabb;
+use crate::server::game::client_packets::permissions::{Ability, may};
 use unastar_rules::ids::Enchantment;
 
 /// The hurt timer of a mob: the server tick it runs out at and the damage
@@ -181,6 +182,7 @@ pub fn melee_damage(held: Option<&ItemStack>) -> f32 {
 fn attacker_eye(world: &World, player: Entity) -> Option<DVec3> {
     world.get::<Player>(player)?;
     if *world.get::<GameMode>(player)? == GameMode::Spectator
+        || !may(world, player, Ability::AttackMobs)
         || world.get::<Health>(player).is_some_and(Health::is_dead)
     {
         return None;

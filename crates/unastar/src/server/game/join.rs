@@ -3,8 +3,8 @@
 //! Contains the send_join_packets method for sending initial game state.
 
 use super::GameServer;
+use super::client_packets::permissions::{Access, access_of};
 use super::roster;
-use crate::command::exec::PermissionLevel;
 use crate::entity::components::{
     ArmourInventory, Experience, GameMode, Health, HeldSlot, Hunger, MainInventory, OffhandSlot,
     PlayerSession, PlayerUi, RuntimeEntityId,
@@ -29,11 +29,6 @@ use tracing::debug;
 
 /// Every ability bit BDS 1.26.51 marks as set in a player's base layer.
 const BASE_ABILITIES_SET: u32 = 0xF_FFFF;
-/// Base-layer values every player has: build, mine, doors and switches,
-/// open containers, attack players, attack mobs.
-const MEMBER_ABILITIES: u32 = 0x3F;
-/// Operators add the operator-commands and teleport bits.
-const OPERATOR_ABILITIES: u32 = 0xC0;
 /// Creative adds invulnerable, may-fly and instant-build.
 const CREATIVE_ABILITIES: u32 = 0xD00;
 /// The spectator layer BDS puts in front of the base layer: its set and
@@ -47,16 +42,16 @@ const SPECTATOR_ABILITIES: u32 = 0x2_0300;
 /// one base layer with every bit set, member values plus operator and
 /// creative bits; adventure is survival's; spectator puts its own layer in
 /// front. Operators have permission `Operator` and command level
-/// `gamedirectors`. `target` is the player's unique id.
+/// `gamedirectors`; the bits of each level are
+/// in `client_packets::permissions`.
+/// `target` is the player's unique id.
 pub(crate) fn abilities_packet(
     target: i64,
     game_mode: GameMode,
-    operator: bool,
+    access: impl Into<Access>,
 ) -> UpdateAbilitiesPacket {
-    let mut values = MEMBER_ABILITIES;
-    if operator {
-        values |= OPERATOR_ABILITIES;
-    }
+    let access = access.into();
+    let mut values = access.abilities;
     if game_mode == GameMode::Creative {
         values |= CREATIVE_ABILITIES;
     }
@@ -82,8 +77,8 @@ pub(crate) fn abilities_packet(
     UpdateAbilitiesPacket {
         data: SerializedAbilitiesData {
             target_player_raw_id: target,
-            player_permissions: PermissionLevel::from_operator(operator).into(),
-            command_permissions: PermissionLevel::from_operator(operator).into(),
+            player_permissions: access.level,
+            command_permissions: access.commands(),
             layers,
         },
     }
@@ -94,8 +89,7 @@ pub(crate) fn abilities_packet(
 pub(crate) fn player_abilities(world: &World, player: Entity) -> Option<UpdateAbilitiesPacket> {
     let id = world.get::<RuntimeEntityId>(player)?.0;
     let mode = world.get::<GameMode>(player).copied().unwrap_or_default();
-    let operator = world.get::<crate::command::Operator>(player).is_some();
-    Some(abilities_packet(id, mode, operator))
+    Some(abilities_packet(id, mode, access_of(world, player)))
 }
 
 impl GameServer {
@@ -141,7 +135,6 @@ impl GameServer {
             difficulty: world.resource::<Difficulty>().wire(),
         }));
 
-        let operator = world.get::<crate::command::Operator>(entity).is_some();
         let _ = session.send(McpePacket::from(SetCommandsEnabledPacket {
             commands_enabled: true,
         }));
@@ -152,7 +145,9 @@ impl GameServer {
         }
         let _ = session.send(McpePacket::from(roster::adventure_settings()));
         let _ = session.send(McpePacket::from(abilities_packet(
-            runtime_id, game_mode, operator,
+            runtime_id,
+            game_mode,
+            access_of(world, entity),
         )));
         let _ = session.send(McpePacket::from(GameRulesChangedPacket {
             rule_data: world.resource::<GameRules>().packet_data(),
