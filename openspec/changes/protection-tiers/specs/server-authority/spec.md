@@ -9,7 +9,7 @@ Where `fast_breaking` is open (the `vanilla` tier), a player's `PlayerAuthInput`
 - **WHEN** a survival player breaking dirt by hand on a `vanilla` server sends its 2nd to 16th inputs at once
 - **THEN** the block breaks on the 15th input without waiting for further ticks, and the 16th input finds air
 
-Evidence: crates/unastar/src/server/game/blocks.rs (`apply_block_actions`, `MAX_WAITING_BLOCK_ACTIONS`), crates/unastar/src/server/game/blocks/breaking_tests.rs (`survival_breaking_answers_every_input_like_bds`: the burst scenario), [docs/quirks/bds.md](../../../docs/quirks/bds.md) (Blocks / mining: inputs are not held to server time)
+Evidence: crates/unastar/src/server/game/blocks.rs (`apply_block_actions`, `MAX_WAITING_BLOCK_ACTIONS`), crates/unastar/src/server/game/blocks/breaking_tests.rs (`survival_breaking_answers_every_input_like_bds`: the burst scenario), [docs/quirks/bds.md](../../../../../docs/quirks/bds.md) (Blocks / mining: inputs are not held to server time)
 
 ### Requirement: Guarded breaking is the default
 Survival breaking SHALL be guarded unless `fast_breaking` is open in the register: since a break's progress last began from zero at most one input of progress SHALL count per server tick, counted from the tick of its first input; a new progress MUST NOT count an input in a tick where the previous one counted one. Every input is still answered as where it is open.
@@ -22,7 +22,7 @@ Survival breaking SHALL be guarded unless `fast_breaking` is open in the registe
 - **WHEN** a breaking player's inputs for ten ticks arrive together
 - **THEN** they count up to the ticks elapsed since the progress began, and no further
 
-Evidence: crates/unastar/src/protection/register.rs (`fast_breaking`, `air_breaking`), crates/unastar/src/entity/components/player.rs (`BreakInputBudget`, `BreakingState::retarget`), crates/unastar/src/server/game/blocks.rs (`guard_input`, tests `guarded_breaking_counts_one_input_per_tick`, `guarded_breaking_lets_a_lagging_client_catch_up`, `guarded_breaking_begins_again_on_a_block_placed_over_air`, `guarded_breaking_begins_again_on_another_block`), [docs/decisions/0056-guarded-block-breaking.md](../../../docs/decisions/0056-guarded-block-breaking.md)
+Evidence: crates/unastar/src/protection/register.rs (`fast_breaking`, `air_breaking`), crates/unastar/src/entity/components/player.rs (`BreakInputBudget`, `BreakingState::retarget`), crates/unastar/src/server/game/blocks.rs (`guard_input`, tests `guarded_breaking_counts_one_input_per_tick`, `guarded_breaking_lets_a_lagging_client_catch_up`, `guarded_breaking_begins_again_on_a_block_placed_over_air`, `guarded_breaking_begins_again_on_another_block`), [docs/decisions/0056-guarded-block-breaking.md](../../../../../docs/decisions/0056-guarded-block-breaking.md)
 
 ### Requirement: Guarded breaking begins again on another block
 Unless `air_breaking` is open in the register, the progress of a break MUST begin again when the block at its position is no longer the one being broken: another block, or one put there after the progress began over the air.
@@ -31,7 +31,7 @@ Unless `air_breaking` is open in the register, the progress of a break MUST begi
 - **WHEN** dirt is broken by hand on a `standard` server, the player keeps breaking the air for 30 inputs, and dirt is put back
 - **THEN** the new dirt's progress begins from zero, where a `vanilla` server breaks it on the next input
 
-Evidence: crates/unastar/src/protection/register.rs (`fast_breaking`, `air_breaking`), crates/unastar/src/entity/components/player.rs (`BreakInputBudget`, `BreakingState::retarget`), crates/unastar/src/server/game/blocks.rs (`guard_input`, tests `guarded_breaking_counts_one_input_per_tick`, `guarded_breaking_lets_a_lagging_client_catch_up`, `guarded_breaking_begins_again_on_a_block_placed_over_air`, `guarded_breaking_begins_again_on_another_block`), [docs/decisions/0056-guarded-block-breaking.md](../../../docs/decisions/0056-guarded-block-breaking.md)
+Evidence: crates/unastar/src/protection/register.rs (`fast_breaking`, `air_breaking`), crates/unastar/src/entity/components/player.rs (`BreakInputBudget`, `BreakingState::retarget`), crates/unastar/src/server/game/blocks.rs (`guard_input`, tests `guarded_breaking_counts_one_input_per_tick`, `guarded_breaking_lets_a_lagging_client_catch_up`, `guarded_breaking_begins_again_on_a_block_placed_over_air`, `guarded_breaking_begins_again_on_another_block`), [docs/decisions/0056-guarded-block-breaking.md](../../../../../docs/decisions/0056-guarded-block-breaking.md)
 
 ### Requirement: Block interaction requires reach and a building game mode
 Every block break action, click and placement SHALL pass `can_interact`: the player has a game mode that can break blocks (survival or creative), a finite server-tracked position, the target is inside the world height in a loaded chunk, and the nearest point of the target block is within 5 blocks of that position (6 in creative) unless `distant_blocks` is open in the register, which lifts the distance only. A failed check MUST change nothing and send an `UpdateBlock` with the server's block; a failed click also resends the neighbour and the inventory.
