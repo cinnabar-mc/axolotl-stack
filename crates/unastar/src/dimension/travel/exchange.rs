@@ -15,12 +15,19 @@
 //! in T+1. Those who saw the player get its `RemoveActor` in T+1. Nothing the
 //! client knows already is repeated.
 //!
-//! The client says that it is there with `ChangeDimensionAck`; it may show a
-//! loading screen before and names it when it starts and ends
-//! (`ServerboundLoadingScreen`). Until then it is [`Arriving`]. What BDS does
-//! with a client that answers badly or never is not measured (Q3), so those
-//! limits are ours: nothing it sends moves the player or touches the world,
-//! and nothing hurts the player, for [`PROTECTED_TICKS`] at most.
+//! None of this waits for the client. It says that it is there with
+//! `ChangeDimensionAck`, and names its loading screen when it starts and ends
+//! (`ServerboundLoadingScreen`). Until the acknowledgement it is [`Arriving`]
+//! (`testdata/bds-travel-answers.jsonl`, Q3):
+//!
+//! - its inputs do not count: the player stands where it arrived;
+//! - nothing hurts it before the end of the loading screen or the
+//!   acknowledgement, whichever comes first;
+//! - it is sent its view again every tick.
+//!
+//! There is no limit to that, as BDS has none: a client that never answers
+//! stays where it is and can do nothing. That the rest of what it does in the
+//! world is dropped like its inputs is ours ([`drops`]).
 
 use bevy_ecs::prelude::*;
 use glam::DVec3;
@@ -34,15 +41,10 @@ use jolyne::valentine::{
 };
 
 use crate::dimension::Dimension;
-use crate::ecs::resources::TickCounter;
 use crate::entity::components::{
     ActorViewers, PlayerSession, Position, RuntimeEntityId, RuntimeId,
 };
 use crate::world::ecs::{ChunkLoader, LastPublisherState};
-
-/// How long nothing hurts a player whose client has not answered (30 seconds,
-/// ours).
-pub const PROTECTED_TICKS: u64 = 600;
 
 /// Numbers the loading screens of the server, over all players, from 0.
 #[derive(Resource, Debug, Default)]
@@ -56,17 +58,13 @@ impl LoadingScreens {
     }
 }
 
-/// The player changed dimension and its client has not said that it is there.
+/// The player changed dimension and its client has not acknowledged it.
 #[derive(Component, Debug)]
 pub struct Arriving {
     /// The loading screen it was given, if any.
     screen: Option<u32>,
-    /// The server tick it changed dimension.
-    since: u64,
-    /// It sent its acknowledgement.
-    acknowledged: bool,
-    /// It said that it shows the loading screen, and not that it ended.
-    loading: bool,
+    /// It said that the loading screen is gone, so the player can be hurt.
+    loaded: bool,
 }
 
 /// The tick after the change: the client still has its old view.
@@ -132,13 +130,10 @@ pub fn fade_afterimages(mut commands: Commands, afterimages: Query<Entity, With<
 /// to follow. A respawning player gets no loading screen of its own (Q10).
 pub(super) fn arrive(world: &mut World, player: Entity, feet: DVec3, left: DVec3, respawns: bool) {
     let screen = (!respawns).then(|| world.get_resource_or_init::<LoadingScreens>().next());
-    let since = world.resource::<TickCounter>().current;
     world.entity_mut(player).insert((
         Arriving {
             screen,
-            since,
-            acknowledged: false,
-            loading: false,
+            loaded: false,
         },
         Landing { left },
     ));
@@ -206,6 +201,16 @@ pub fn repeat_old_view(
     }
 }
 
+/// System, before the views of the tick: a player whose client has not
+/// acknowledged its arrival is sent its view as if it had none.
+pub fn repeat_view(
+    mut players: Query<&mut LastPublisherState, (With<Arriving>, Without<Landing>)>,
+) {
+    for mut view in &mut players {
+        *view = LastPublisherState::default();
+    }
+}
+
 /// System, after the actors of the tick were shown: the server's side of the
 /// change is done, and the next tick sends the view at the new place.
 pub fn land(
@@ -236,13 +241,12 @@ pub fn land(
     }
 }
 
-/// Whether nothing may hurt `player` or go after it: its client is still on
-/// the way.
+/// Whether nothing may hurt `player` or go after it: its client has not said
+/// yet that it sees the dimension.
 pub fn protected(world: &World, player: Entity) -> bool {
-    world.get::<Arriving>(player).is_some_and(|arriving| {
-        let now = world.resource::<TickCounter>().current;
-        now.saturating_sub(arriving.since) < PROTECTED_TICKS
-    })
+    world
+        .get::<Arriving>(player)
+        .is_some_and(|arriving| !arriving.loaded)
 }
 
 /// Whether a packet of `player`'s client is dropped because the client has not
@@ -265,43 +269,23 @@ pub fn drops(world: &World, player: Entity, packet: McpePacketName) -> bool {
         )
 }
 
-/// `player`'s client acknowledged a change of dimension.
+/// `player`'s client acknowledged a change of dimension. One is enough for
+/// several changes in a row, and without any it says nothing, as on BDS.
 pub fn acknowledged(world: &mut World, player: Entity) {
-    let Some(mut arriving) = world.get_mut::<Arriving>(player) else {
-        tracing::debug!(
-            ?player,
-            "Ignoring an acknowledgement of no dimension change"
-        );
-        return;
-    };
-    arriving.acknowledged = true;
-    arrived(world, player);
+    world.entity_mut(player).remove::<Arriving>();
 }
 
 /// `player`'s client shows or closes a loading screen.
+///
+/// BDS disconnects a client that shows one unasked. We do not copy that before
+/// a vanilla client's own screens are recorded: it shows some that no packet
+/// asked for (its join has one).
 pub fn loading_screen(world: &mut World, player: Entity, packet: &ServerboundLoadingScreenPacket) {
-    let Some(mut arriving) = world.get_mut::<Arriving>(player) else {
-        return;
-    };
-    if packet.loading_screen_id != arriving.screen {
-        tracing::debug!(?player, "Ignoring another loading screen");
-        return;
-    }
-    match packet.loading_screen_packet_type {
-        EnumsServerboundLoadingScreenPacketType::Startloadingscreen => arriving.loading = true,
-        EnumsServerboundLoadingScreenPacketType::Endloadingscreen => arriving.loading = false,
-        EnumsServerboundLoadingScreenPacketType::Unknown(_) => return,
-    }
-    arrived(world, player);
-}
-
-/// Ends the arrival once the client has said everything it has to.
-fn arrived(world: &mut World, player: Entity) {
-    let mut player = world.entity_mut(player);
-    if player
-        .get::<Arriving>()
-        .is_some_and(|arriving| arriving.acknowledged && !arriving.loading)
+    if packet.loading_screen_packet_type
+        == EnumsServerboundLoadingScreenPacketType::Endloadingscreen
+        && let Some(mut arriving) = world.get_mut::<Arriving>(player)
+        && packet.loading_screen_id == arriving.screen
     {
-        player.remove::<Arriving>();
+        arriving.loaded = true;
     }
 }

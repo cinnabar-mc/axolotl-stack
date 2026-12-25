@@ -462,8 +462,8 @@ impl GameServer {
         start_game_state.apply(&mut world_template.start_game_template);
 
         let world_template = Arc::new(world_template);
-        let home = Dimension::try_from(config.world.dimension)
-            .expect("`world.dimension` is checked when the config is loaded");
+        let runs = config.world.runs();
+        let home = runs[0];
         let mut ecs = UnastarEcs::new();
 
         // What belongs to the server and not to one dimension
@@ -513,12 +513,10 @@ impl GameServer {
         Self::install_rules(&mut ecs, items, blocks);
 
         // A server configured to run another dimension runs only that one.
-        let (runs, rules) = if home == Dimension::Overworld {
-            let enabled = |dimension: &Dimension| config.world.beside(*dimension).is_some();
-            let runs = Dimension::ALL.into_iter().filter(enabled).collect();
-            (runs, DimensionRules::vanilla(home))
+        let rules = if home == Dimension::Overworld {
+            DimensionRules::vanilla(home)
         } else {
-            (vec![home], DimensionRules::alone())
+            DimensionRules::alone()
         };
         ecs.world_mut().insert_resource(dimension::Home);
         ecs.world_mut()
@@ -633,7 +631,7 @@ impl GameServer {
             .add_observer(crate::entity::mob::leash::knot::break_with_fence);
         register_chunk_systems(ecs.schedule_mut());
         ecs.schedule_mut().add_systems(
-            exchange::repeat_old_view
+            (exchange::repeat_old_view, exchange::repeat_view)
                 .in_set(crate::ecs::ChunkSet)
                 .before(crate::world::ecs::systems::send_chunk_publisher_updates),
         );
@@ -1228,15 +1226,26 @@ impl GameServer {
         Some(result)
     }
 
+    /// The dimensions that have a world by now, the current one first.
+    fn opened(&self) -> Vec<Dimension> {
+        dimension::worlds(self.ecs.world())
+            .map(Dimension::of)
+            .collect()
+    }
+
+    /// Saves every player, in whatever dimension.
     pub async fn save_all_players(&mut self) -> SaveCounts {
-        let records = {
-            let world = self.ecs.world_mut();
-            let mut query = world.query_filtered::<Entity, With<PlayerUuid>>();
-            query
-                .iter(world)
-                .filter_map(|entity| player_record(world, entity))
-                .collect::<Vec<_>>()
-        };
+        let mut records = Vec::new();
+        for dimension in self.opened() {
+            dimension::within(self.ecs.world_mut(), dimension, |world| {
+                let mut query = world.query_filtered::<Entity, With<PlayerUuid>>();
+                records.extend(
+                    query
+                        .iter(world)
+                        .filter_map(|entity| player_record(world, entity)),
+                );
+            });
+        }
         let mut counts = SaveCounts::default();
         for (uuid, data) in records {
             match self.save_player_record(uuid, &data).await {
@@ -1248,7 +1257,25 @@ impl GameServer {
         counts
     }
 
+    /// Saves the chunks of every dimension.
     pub async fn save_all_chunks(&mut self) -> SaveCounts {
+        let mut counts = SaveCounts::default();
+        for dimension in self.opened() {
+            // Not `within`, which cannot wait for a write. Nothing else has
+            // the server meanwhile, and this comes back in any case.
+            let Some(back) = dimension::enter(self.ecs.world_mut(), dimension) else {
+                continue;
+            };
+            let saved = self.save_chunks_here().await;
+            dimension::enter(self.ecs.world_mut(), back);
+            counts.saved += saved.saved;
+            counts.failed += saved.failed;
+        }
+        counts
+    }
+
+    /// Saves the chunks of the current dimension.
+    async fn save_chunks_here(&mut self) -> SaveCounts {
         // Unloaded columns still being written finish first; one whose write
         // failed comes back as a loaded chunk and is saved again below.
         if let Some(mut loads) = self.ecs.world_mut().remove_resource::<ColumnLoads>() {
@@ -1301,12 +1328,19 @@ impl GameServer {
 
     /// Shutdown persistence, in this order: sleepers wake (a bed saved with
     /// its sleeper in it would be taken for good), then every player, every
-    /// loaded chunk with something to write, then the world provider and the player
+    /// loaded chunk with something to write, both in every dimension, then the
+    /// world provider, which the dimensions share, and the player
     /// provider are closed so queued writes (BlazeDB's background writer) reach
     /// disk before the process exits. Failed saves and a failed close are
     /// logged and counted; see [`StorageShutdown::is_clean`].
     pub async fn save_and_close_storage(&mut self) -> StorageShutdown {
-        crate::entity::player_life::sleep::wake_all(self.ecs.world_mut());
+        for dimension in self.opened() {
+            dimension::within(
+                self.ecs.world_mut(),
+                dimension,
+                crate::entity::player_life::sleep::wake_all,
+            );
+        }
         let players = self.save_all_players().await;
         let chunks = self.save_all_chunks().await;
         // After the chunks, so every saved mob has its unique id for the

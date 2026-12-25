@@ -185,6 +185,9 @@ fn stays_behind(component: TypeId) -> bool {
         TypeId::of::<LooksAt>(),
         TypeId::of::<LastHurt>(),
         TypeId::of::<LastAttack>(),
+        // It may go on before its client has acknowledged the last change.
+        TypeId::of::<exchange::Arriving>(),
+        TypeId::of::<exchange::Landing>(),
     ]
     .contains(&component)
 }

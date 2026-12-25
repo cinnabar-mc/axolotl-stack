@@ -249,7 +249,7 @@ impl UnastarServer {
                 .resource::<crate::server::game::types::ServerWorldTemplate>()
                 .0
                 .clone();
-            crate::server::connect::resolve_spawn_in_world(
+            crate::server::connect::resolve_join_place(
                 &self.config,
                 None,
                 &template,
@@ -258,6 +258,7 @@ impl UnastarServer {
                 level_spawn,
             )
             .await
+            .location
         };
         if !self
             .config
@@ -561,6 +562,7 @@ async fn network_tick(
                 xuid,
                 uuid,
                 runtime_id,
+                dimension,
                 initial_position,
                 saved_data,
                 enchanting_seed,
@@ -573,27 +575,27 @@ async fn network_tick(
                 // Registered even when the spawn is refused: the router drops packets
                 // of sessions without a player.
                 inbound.register(session_id, inbound_rx);
-                let player = spawn_or_reject(
-                    server,
-                    roster_entry,
-                    PlayerSpawnData {
-                        session_id,
-                        display_name,
-                        xuid,
-                        uuid,
-                        runtime_id,
-                        position: initial_position,
-                        saved_data: saved_data.map(|data| *data),
-                        outbound_tx,
-                        chunk_radius,
-                    },
-                );
-                if let Some(player) = player {
-                    server.set_enchanting_seed(player, enchanting_seed);
-                    if let Some(probe) = send_queue {
-                        server.attach_send_queue(player, probe);
-                    }
-                }
+                let data = PlayerSpawnData {
+                    session_id,
+                    display_name,
+                    xuid,
+                    uuid,
+                    runtime_id,
+                    position: initial_position,
+                    saved_data: saved_data.map(|data| *data),
+                    outbound_tx,
+                    chunk_radius,
+                };
+                server
+                    .in_dimension(dimension, |server| {
+                        if let Some(player) = spawn_or_reject(server, roster_entry, data) {
+                            server.set_enchanting_seed(player, enchanting_seed);
+                            if let Some(probe) = send_queue {
+                                server.attach_send_queue(player, probe);
+                            }
+                        }
+                    })
+                    .expect("the join chose a dimension the server runs");
             }
             NetworkEvent::Disconnected { session_id, place } => {
                 disconnected.push((session_id, place));
@@ -765,6 +767,7 @@ fn spawn_accept_loop(mut listener: BedrockListener<RaknetListener>, state: Accep
                             Ok(crate::server::connect::AcceptedJoin {
                                 play: mut play_stream,
                                 identity,
+                                dimension,
                                 position: initial_position,
                                 saved_data,
                                 enchanting_seed,
@@ -804,6 +807,7 @@ fn spawn_accept_loop(mut listener: BedrockListener<RaknetListener>, state: Accep
                                         xuid: identity.xuid().map(str::to_owned),
                                         uuid: Some(identity.uuid().to_string()),
                                         runtime_id: session_id as i64,
+                                        dimension,
                                         initial_position: spawn_to_dvec3(&initial_position),
                                         saved_data: saved_data.map(Box::new),
                                         enchanting_seed,
@@ -1069,6 +1073,7 @@ mod network_tick_tests {
                 xuid: None,
                 uuid: Some(uuid().to_string()),
                 runtime_id: SESSION as i64,
+                dimension: crate::dimension::Dimension::Overworld,
                 initial_position: glam::DVec3::new(START_X, 17.0, 0.5),
                 saved_data: None,
                 enchanting_seed: 7,

@@ -25,7 +25,6 @@ use crate::entity::components::{Player, PlayerSession};
 use crate::entity::player_life::respawn::PlayerSpawnPoint;
 use crate::entity::player_life::{Dead, respawn};
 use crate::world::ecs::{ColumnRequest, request_column, world_to_chunk_coords};
-use exchange::Arriving;
 
 /// How long a destination may take to load before the player stays after all.
 const LOADING_TICKS: u64 = 400;
@@ -84,7 +83,7 @@ pub fn begin(
     if !actor.contains::<Player>() {
         return Err(Refusal::NotAPlayer);
     }
-    if actor.contains::<Departing>() || actor.contains::<Arriving>() {
+    if actor.contains::<Departing>() {
         return Err(Refusal::OnTheWay);
     }
     if actor.contains::<Dead>() != (arrival == Arrival::Respawn) {

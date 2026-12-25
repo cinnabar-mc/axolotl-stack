@@ -24,6 +24,8 @@ pub enum NetworkEvent {
         xuid: Option<String>,
         uuid: Option<String>,
         runtime_id: i64,
+        /// Where it spawns: a dimension the server runs, and its eyes there.
+        dimension: crate::dimension::Dimension,
         initial_position: DVec3,
         saved_data: Option<Box<crate::storage::PlayerData>>,
         /// The enchanting seed the player's `StartGame` carried.

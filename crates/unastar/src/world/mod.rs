@@ -308,6 +308,18 @@ impl Default for WorldConfig {
 }
 
 impl WorldConfig {
+    /// The dimensions a server of this config runs, its home first: the
+    /// Overworld and the others that are switched on, or only the one it names.
+    pub fn runs(&self) -> Vec<Dimension> {
+        let home = Dimension::try_from(self.dimension)
+            .expect("`world.dimension` is checked when the config is loaded");
+        if home != Dimension::Overworld {
+            return vec![home];
+        }
+        let enabled = |dimension: &Dimension| self.beside(*dimension).is_some();
+        Dimension::ALL.into_iter().filter(enabled).collect()
+    }
+
     /// Default settings with a void world and a stone platform of `platform_radius_chunks`
     /// around the origin: generated inline, no generation pool or tokio runtime needed.
     pub fn void_spawn_platform(platform_radius_chunks: u32) -> Self {
