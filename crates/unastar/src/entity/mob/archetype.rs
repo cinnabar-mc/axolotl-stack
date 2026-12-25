@@ -21,6 +21,7 @@ use unastar_rules::event::EventAction;
 use unastar_rules::filter::{BuiltinTest, Filter, Subject};
 use unastar_rules::molang::QueryRegistry;
 
+use super::event_actions::{ActionError, BlockEvent, MobAction};
 use super::native::NativeTraits;
 use crate::entity::definition::attributes::{
     AttributeError, AttributeId, AttributeLayout, AttributeValue,
@@ -35,6 +36,7 @@ use crate::entity::definition::{
     CompiledDefinition, ComponentKinds, ComponentKindsBuilder, DefinitionError,
 };
 use crate::entity::projectile::{self, ProjectileError};
+use crate::entity::vehicle::VehicleClass;
 use crate::registry::ItemRegistry;
 use crate::registry::entity::ActorDefinitionRegistry;
 
@@ -51,8 +53,8 @@ pub struct UnsupportedFilterTest {
 pub enum BindingError {
     #[error(transparent)]
     Filter(#[from] UnsupportedFilterTest),
-    #[error("event action {0} is not implemented")]
-    Action(&'static str),
+    #[error(transparent)]
+    Action(#[from] ActionError),
     #[error("event {event} targeting {target} is not implemented")]
     ExternalEvent { event: String, target: &'static str },
 }
@@ -73,15 +75,10 @@ pub enum ArchetypeError {
     #[error("{0}: no native AddActor attribute observation")]
     NoAttributeObservation(String),
     /// The native summon carries no attributes: the class is not a living
-    /// mob (boats, minecarts, the cushion, lightning, fireworks, ...), and
-    /// only living mobs, projectiles and primed TNT are implemented.
+    /// mob (the cushion, lightning, ...), and of those only projectiles,
+    /// vehicles, primed TNT and the end crystal are implemented.
     #[error("{0} is not a living mob, and non-living actors are not implemented")]
     NotLiving(String),
-    /// A living class whose native behaviour makes it something else than
-    /// a mob (the armor stand breaks on two quick hits, holds poses and
-    /// equipment): spawned as a mob it would behave wrongly.
-    #[error("{0}: the native {1} behaviour is not implemented")]
-    NativeClass(String, &'static str),
     #[error(transparent)]
     Attributes(#[from] AttributeError),
     /// What the projectile spawns on hit is not spawnable.
@@ -119,17 +116,18 @@ fn supported_test(test: BuiltinTest, subject: Subject) -> bool {
     match test {
         BuiltinTest::HasBiomeTag
         | BuiltinTest::IsBiome
-        | BuiltinTest::InLava
-        | BuiltinTest::IsBaby
         | BuiltinTest::IsDifficulty
         | BuiltinTest::BoolProperty
         | BuiltinTest::IntProperty
         | BuiltinTest::RiderCount
         | BuiltinTest::OnGround
         | BuiltinTest::IsPanicking
+        | BuiltinTest::IsAvoidingMobs
         | BuiltinTest::IsPersistent
         | BuiltinTest::IsLeashed
         | BuiltinTest::DistanceToNearestPlayer
+        | BuiltinTest::HomeDistance
+        | BuiltinTest::IsBoundToCreakingHeart
         | BuiltinTest::InactivityTimer
         | BuiltinTest::InBlock
         | BuiltinTest::IsUnderground
@@ -140,23 +138,38 @@ fn supported_test(test: BuiltinTest, subject: Subject) -> bool {
         | BuiltinTest::IsSitting
         | BuiltinTest::OwnerDistance
         | BuiltinTest::InNether
-        | BuiltinTest::InContactWithWater => subject == Subject::Self_,
+        | BuiltinTest::InContactWithWater
+        | BuiltinTest::InWaterOrRain => subject == Subject::Self_,
         BuiltinTest::IsSneakHeld
         | BuiltinTest::IsSprinting
         | BuiltinTest::WasLastHurtBy
         | BuiltinTest::HasAbility
         | BuiltinTest::IsLeashedTo
-        | BuiltinTest::IsOwner => subject == Subject::Other,
+        | BuiltinTest::IsRidingSelf
+        | BuiltinTest::IsOwner
+        | BuiltinTest::Trusts => subject == Subject::Other,
         // The world's clock and game rules: the same for every subject.
-        BuiltinTest::IsDaytime | BuiltinTest::IsGameRule => true,
-        BuiltinTest::IsFamily
-        | BuiltinTest::HasComponent
+        BuiltinTest::IsDaytime | BuiltinTest::HourlyClockTime | BuiltinTest::IsGameRule => true,
+        // Also asked of a mob's target (the llamas and their wolf).
+        BuiltinTest::IsFamily => {
+            matches!(
+                subject,
+                Subject::Self_ | Subject::Other | Subject::Target | Subject::Damager
+            )
+        }
+        BuiltinTest::HasComponent => {
+            matches!(subject, Subject::Self_ | Subject::Other | Subject::Target)
+        }
+        BuiltinTest::IsBaby
         | BuiltinTest::HasEquipment
         | BuiltinTest::HasRangedWeapon
         | BuiltinTest::HasContainerOpen
         | BuiltinTest::EnumProperty
+        | BuiltinTest::InLava
         | BuiltinTest::InWater
         | BuiltinTest::IsUnderwater
+        // Of who pushes a filled sulfur cube, too.
+        | BuiltinTest::IsControllingPassengerFamily
         | BuiltinTest::IsVehicleFamily
         | BuiltinTest::IsRiding
         | BuiltinTest::IsVariant
@@ -164,14 +177,16 @@ fn supported_test(test: BuiltinTest, subject: Subject) -> bool {
         | BuiltinTest::IsSkinId => {
             matches!(subject, Subject::Self_ | Subject::Other)
         }
-        _ => super::facts::supports(test, subject),
+        _ => super::facts::supports(test, subject) || super::gear_facts::supports(test, subject),
     }
 }
 
-/// The frozen filter table an archetype's events and components reference.
+/// The frozen filter and action tables an archetype's events reference.
 #[derive(Default)]
 struct MobBindings {
     filters: Vec<Filter>,
+    actions: Vec<MobAction>,
+    block_events: Vec<BlockEvent>,
 }
 
 impl EventBindings for MobBindings {
@@ -183,13 +198,13 @@ impl EventBindings for MobBindings {
         Ok(FilterBinding((self.filters.len() - 1) as u32))
     }
 
-    fn action(&mut self, action: EventAction, _: &Value) -> Result<ActionBinding, BindingError> {
-        match action {
-            // Nothing listens for vibrations (sculk sensors, wardens and
-            // allays are not implemented), so emitting one does nothing.
-            EventAction::EmitVibration => Ok(ActionBinding(0)),
-            _ => Err(BindingError::Action(action.key())),
-        }
+    fn action(
+        &mut self,
+        action: EventAction,
+        value: &Value,
+    ) -> Result<ActionBinding, BindingError> {
+        self.actions.push(MobAction::compile(action, value)?);
+        Ok(ActionBinding((self.actions.len() - 1) as u32))
     }
 
     fn external_event(
@@ -197,10 +212,13 @@ impl EventBindings for MobBindings {
         target: Subject,
         event: &str,
     ) -> Result<ExternalEventBinding, BindingError> {
-        Err(BindingError::ExternalEvent {
-            event: event.to_owned(),
-            target: target.name(),
-        })
+        let known = BlockEvent::from_name(event).filter(|_| target == Subject::Block);
+        self.block_events
+            .push(known.ok_or_else(|| BindingError::ExternalEvent {
+                event: event.to_owned(),
+                target: target.name(),
+            })?);
+        Ok(ExternalEventBinding((self.block_events.len() - 1) as u32))
     }
 }
 
@@ -209,8 +227,18 @@ pub(super) fn check_filter(filter: &Filter) -> Result<(), UnsupportedFilterTest>
     check_filter_with(filter, &[])
 }
 
-/// [`check_filter`], also accepting `extra` tests on `self`: tests only a
-/// particular evaluator answers (the despawn filters' `random_chance`).
+/// Who a test only a particular evaluator answers is about: `is_block` asks
+/// about the evaluator's block, the others about the mob.
+fn extra_subject(test: BuiltinTest) -> Subject {
+    match test {
+        BuiltinTest::IsBlock => Subject::Block,
+        _ => Subject::Self_,
+    }
+}
+
+/// [`check_filter`], also accepting `extra` tests: tests only a particular
+/// evaluator answers (the despawn filters' `random_chance`), each on its
+/// [`extra_subject`].
 pub(super) fn check_filter_with(
     filter: &Filter,
     extra: &[BuiltinTest],
@@ -228,7 +256,8 @@ pub(super) fn check_filter_with(
                 })
             }
             Some(builtin) if supported_test(builtin, test.subject) => {}
-            Some(builtin) if test.subject == Subject::Self_ && extra.contains(&builtin) => {}
+            Some(builtin) if test.subject == extra_subject(builtin) && extra.contains(&builtin) => {
+            }
             _ => {
                 failure = Some(UnsupportedFilterTest {
                     test: test.name.clone(),
@@ -270,8 +299,17 @@ pub struct MobArchetype {
     /// `minecraft:underwater_movement`, with the native class's value
     /// (the summon's row) used when the definition authors none.
     pub underwater_attribute: Option<(AttributeId, f32)>,
+    /// `minecraft:lava_movement`, likewise.
+    pub lava_attribute: Option<(AttributeId, f32)>,
+    /// The attributes of the body's `MotionModifiers`: friction, bounciness
+    /// and air drag.
+    pub motion_attributes: [Option<AttributeId>; 3],
     /// Indexed by [`FilterBinding`].
     pub filters: Box<[Filter]>,
+    /// Indexed by [`ActionBinding`].
+    pub actions: Box<[MobAction]>,
+    /// Indexed by [`ExternalEventBinding`].
+    pub block_events: Box<[BlockEvent]>,
     /// The definition predates the 1.26.20 friction change; BDS marks such
     /// actors with `USES_LEGACY_FRICTION` (observed on the native cow summon,
     /// whose 1.26.10 definition does not declare the component).
@@ -280,6 +318,9 @@ pub struct MobArchetype {
     /// the actor is one of [`FREE_ACTORS`]: it has no living body, AI or
     /// saved form, and `entity::projectile` moves it.
     pub projectile: bool,
+    /// The boat or minecart this is (`entity::vehicle` moves it, and it has
+    /// no living body, health or AI).
+    pub vehicle: Option<VehicleClass>,
     /// The height of the base `minecraft:collision_box` (0 without one):
     /// where a shot places its projectile before the projectile exists.
     pub base_height: f64,
@@ -287,8 +328,9 @@ pub struct MobArchetype {
 
 /// Non-living actors (no attributes on the native summon) whose whole
 /// behaviour is implemented: primed TNT is its `minecraft:explode` fuse, its
-/// physics and the push a piston gives it (`server::game::explosion`).
-const IMPLEMENTED_NON_LIVING: &[ActorType] = &[ActorType::Tnt];
+/// physics and the push a piston gives it (`server::game::explosion`); the end
+/// crystal stands where it is and explodes when hurt (`entity::end_crystal`).
+const IMPLEMENTED_NON_LIVING: &[ActorType] = &[ActorType::Tnt, ActorType::EnderCrystal];
 
 /// Actors that are neither living nor `minecraft:projectile`s and fly or
 /// stay by native rules of their own: the area effect cloud, the firework
@@ -320,7 +362,9 @@ impl MobArchetype {
             source.components.contains_key(projectile_name) || FREE_ACTORS.contains(&actor_type);
         // Before its components: no component that is still missing (the
         // cushion's dismount mode) is what keeps such an actor out.
+        let vehicle = VehicleClass::of(actor_type);
         if !projectile
+            && vehicle.is_none()
             && !IMPLEMENTED_NON_LIVING.contains(&actor_type)
             && observation(identifier).is_some_and(|observed| observed.attributes.is_empty())
         {
@@ -356,13 +400,14 @@ impl MobArchetype {
             }
             seed => seed?,
         };
-        if actor_type == ActorType::ArmorStand {
-            return Err(ArchetypeError::NativeClass(
-                identifier.to_owned(),
-                "armor stand (breaking on two quick hits, poses, worn equipment)",
-            ));
-        }
         let attributes = Arc::new(attributes);
+        let native_row = |name: &str| {
+            let index = attributes
+                .names()
+                .iter()
+                .position(|row| row.as_ref() == name)?;
+            Some((attributes.resolve(name)?, attribute_seed[index].current))
+        };
         Ok(Self {
             identifier: Arc::from(identifier),
             actor_type,
@@ -377,18 +422,23 @@ impl MobArchetype {
             events,
             properties: layout,
             health_attribute: attributes.resolve("minecraft:health"),
+            motion_attributes: [
+                "minecraft:friction_modifier",
+                "minecraft:bounciness",
+                "minecraft:air_drag_modifier",
+            ]
+            .map(|name| attributes.resolve(name)),
             movement_attribute: attributes.resolve("minecraft:movement"),
-            underwater_attribute: attributes
-                .names()
-                .iter()
-                .position(|name| name.as_ref() == "minecraft:underwater_movement")
-                .zip(attributes.resolve("minecraft:underwater_movement"))
-                .map(|(index, id)| (id, attribute_seed[index].current)),
+            underwater_attribute: native_row("minecraft:underwater_movement"),
+            lava_attribute: native_row("minecraft:lava_movement"),
             attributes,
             attribute_seed,
             filters: bindings.filters.into_boxed_slice(),
+            actions: bindings.actions.into_boxed_slice(),
+            block_events: bindings.block_events.into_boxed_slice(),
             legacy_friction: format_before(&source.format_version, [1, 26, 20]),
             projectile,
+            vehicle,
             base_height: source
                 .components
                 .get(ActorComponent::CollisionBox.name())

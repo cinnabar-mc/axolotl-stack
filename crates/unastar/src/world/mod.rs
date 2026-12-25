@@ -11,13 +11,16 @@ pub mod light;
 pub mod regional_difficulty;
 pub mod rules;
 pub mod scoreboard;
+pub mod search;
 pub mod weather;
 
-pub use chunk::{Chunk, HeightMapType, SUBCHUNK_COUNT, request_mode};
+pub use chunk::{Chunk, HeightMapType, request_mode};
 pub use ecs::{ChunkData, ChunkManager, ChunkPosition, ChunkState};
 pub use generator::JavaGenerator;
 
+use crate::dimension::{Dimension, NETHER_SCALE};
 use serde::{Deserialize, Serialize};
+use unastar_noise::structures::template_data::TEMPLATES_EMBEDDED;
 
 /// Chunk coordinate key.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -88,6 +91,37 @@ impl WorldBounds {
         }
     }
 
+    /// The bounds of a dimension where a block is `scale` blocks of this one,
+    /// rounded outwards: every place inside has its counterpart inside.
+    pub fn shrunk(&self, scale: i32) -> Self {
+        // Rounded down, and up.
+        let floor = |chunk: i32| chunk.div_euclid(scale);
+        let ceil = |chunk: i32| chunk.div_euclid(scale) + i32::from(chunk.rem_euclid(scale) != 0);
+        match *self {
+            Self::Infinite => Self::Infinite,
+            Self::Radius { radius_chunks } => Self::Radius {
+                radius_chunks: radius_chunks.div_ceil(scale.unsigned_abs()),
+            },
+            Self::Rect {
+                min_x,
+                max_x,
+                min_z,
+                max_z,
+            } => Self::Rect {
+                min_x: floor(min_x),
+                max_x: ceil(max_x),
+                min_z: floor(min_z),
+                max_z: ceil(max_z),
+            },
+        }
+    }
+
+    /// Whether a rectangle has no chunk at all.
+    pub fn is_empty(&self) -> bool {
+        matches!(*self, Self::Rect { min_x, max_x, min_z, max_z }
+            if min_x > max_x || min_z > max_z)
+    }
+
     /// Whether a position in block coordinates lies in a chunk inside the bounds.
     pub fn contains_block(&self, x: f32, z: f32) -> bool {
         self.contains(ChunkPos::new(
@@ -137,6 +171,41 @@ impl WorldGenerator {
         }
     }
 
+    /// The generator of the Nether and the End of a world whose Overworld has
+    /// this one, unless the config names another.
+    ///
+    /// A flat world of BDS 1.26.51 has the Nether of a default world with its
+    /// seed (`docs/research/dimensions-bds-1.26.51.md`, Q17); a flat world here
+    /// has no seed, so it gets that of seed 0. The Bedrock-style generator has
+    /// no Nether and End yet.
+    pub fn of_the_others(self) -> Self {
+        match self {
+            Self::SuperFlat => Self::Java { seed: 0 },
+            Self::Bedrock { seed } => Self::Java { seed },
+            Self::VoidSpawnPlatform { .. } | Self::Java { .. } => self,
+        }
+    }
+
+    /// Instantiate the generator for the Nether or the End beside an
+    /// Overworld. Without the structure templates, which come from the Java
+    /// server jar, their terrain has no structures.
+    ///
+    /// The Bedrock-style seed gets Java-style terrain too, until the
+    /// Bedrock-style Nether and End are verified (#198). Then it gets its own
+    /// arm here, `generator::bedrock::for_dimension(seed, dimension.into())`,
+    /// [`Self::of_the_others`] keeps it, and the config allows it.
+    pub fn build_in(&self, dimension: Dimension) -> std::sync::Arc<dyn generator::Generator> {
+        let (Self::Java { seed } | Self::Bedrock { seed }) = *self else {
+            return self.build();
+        };
+        let options = generator::JavaGenerationOptions {
+            dimension: dimension.into(),
+            generate_structures: TEMPLATES_EMBEDDED,
+            ..Default::default()
+        };
+        std::sync::Arc::new(generator::JavaGenerator::with_options(seed, options))
+    }
+
     /// Whether generation is expensive enough to run on the generation pool instead of
     /// inline on the ECS thread.
     pub fn uses_generation_pool(&self) -> bool {
@@ -180,10 +249,38 @@ pub enum StorageProvider {
     BlazeDb,
 }
 
+/// The settings of the Nether or the End beside an Overworld.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct OtherDimensionConfig {
+    /// Without it nothing leads there.
+    pub enabled: bool,
+    /// Default: the one that belongs to `world.generator`
+    /// ([`WorldGenerator::of_the_others`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub generator: Option<WorldGenerator>,
+    /// Default: `world.bounds` for the End, and an eighth of them for the
+    /// Nether.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bounds: Option<WorldBounds>,
+}
+
+impl Default for OtherDimensionConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            generator: None,
+            bounds: None,
+        }
+    }
+}
+
 /// World configuration.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct WorldConfig {
+    /// 0 runs the Overworld with the Nether and the End; 1 or 2 only that
+    /// dimension.
     pub dimension: i32,
     pub bounds: WorldBounds,
     pub generator: WorldGenerator,
@@ -194,6 +291,10 @@ pub struct WorldConfig {
     /// Chunk generation worker threads; 0 picks half the available cores (at least 1,
     /// at most 16).
     pub generation_threads: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub nether: Option<OtherDimensionConfig>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub the_end: Option<OtherDimensionConfig>,
 }
 
 impl Default for WorldConfig {
@@ -206,11 +307,25 @@ impl Default for WorldConfig {
             storage_provider: StorageProvider::LevelDb,
             blazedb_cache_chunks: 4096,
             generation_threads: 0,
+            nether: None,
+            the_end: None,
         }
     }
 }
 
 impl WorldConfig {
+    /// The dimensions a server of this config runs, its home first: the
+    /// Overworld and the others that are switched on, or only the one it names.
+    pub fn runs(&self) -> Vec<Dimension> {
+        let home = Dimension::try_from(self.dimension)
+            .expect("`world.dimension` is checked when the config is loaded");
+        if home != Dimension::Overworld {
+            return vec![home];
+        }
+        let enabled = |dimension: &Dimension| self.beside(*dimension).is_some();
+        Dimension::ALL.into_iter().filter(enabled).collect()
+    }
+
     /// Default settings with a void world and a stone platform of `platform_radius_chunks`
     /// around the origin: generated inline, no generation pool or tokio runtime needed.
     pub fn void_spawn_platform(platform_radius_chunks: u32) -> Self {
@@ -220,5 +335,28 @@ impl WorldConfig {
             },
             ..Self::default()
         }
+    }
+
+    /// The config of `dimension` beside the Overworld this one is of; `None`
+    /// when it is switched off.
+    pub fn beside(&self, dimension: Dimension) -> Option<Self> {
+        let own = match dimension {
+            Dimension::Overworld => return Some(*self),
+            Dimension::Nether => self.nether,
+            Dimension::TheEnd => self.the_end,
+        }
+        .unwrap_or_default();
+        let bounds = match dimension {
+            Dimension::Nether => self.bounds.shrunk(NETHER_SCALE),
+            _ => self.bounds,
+        };
+        own.enabled.then(|| Self {
+            dimension: dimension.wire(),
+            generator: own
+                .generator
+                .unwrap_or_else(|| self.generator.of_the_others()),
+            bounds: own.bounds.unwrap_or(bounds),
+            ..*self
+        })
     }
 }

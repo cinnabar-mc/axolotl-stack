@@ -17,9 +17,8 @@ use super::hostile::{assert_add_actor_matches, native};
 use crate::entity::components::{ActiveEffect, EffectType, GameMode, Position};
 use crate::entity::mob::ai::silverfish::scan_order;
 use crate::entity::mob::components::InfestedBlocks;
-use crate::entity::mob::constants::{
-    SILVERFISH_RELEASE_OFFSET_X, SILVERFISH_WAKE_RANGE_XZ, SILVERFISH_WAKE_RANGE_Y,
-};
+use crate::entity::mob::constants::{SILVERFISH_WAKE_RANGE_XZ, SILVERFISH_WAKE_RANGE_Y};
+use crate::entity::mob::life::infested::released_at;
 use crate::entity::mob::state::AttackTarget;
 use crate::entity::mob::*;
 use crate::entity::systems::BlockSource;
@@ -416,11 +415,10 @@ fn a_hurt_silverfish_wakes_the_infested_stone_around_it_like_bds() {
                 item.key,
                 run.rounds
             );
-            // A released silverfish stands at its block's corner, moved along x.
+            // A released silverfish stands at its block's corner, pushed out.
             for feet in &run.released {
-                let corner = DVec3::new(feet.x - SILVERFISH_RELEASE_OFFSET_X, feet.y, feet.z);
                 assert!(
-                    (corner - corner.round()).abs().max_element() < 1e-4,
+                    feet.abs_diff_eq(released_at(feet.round().as_ivec3()), 1e-4),
                     "{name} {}: released at {feet}",
                     item.key
                 );

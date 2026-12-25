@@ -46,6 +46,8 @@ use unastar_data::actor_components::body::ActorDamageCause;
 use unastar_data::actor_identifiers::ActorType;
 
 use super::block_drops::{as_own, pop_resource, popped_drops};
+use super::blocks::together::together;
+use super::client_packets::permissions::may_hurt;
 use super::containers;
 use crate::entity::PLAYER_EYE_HEIGHT;
 use crate::entity::components::{GameMode, PhysicsBody, Player, Position, Velocity};
@@ -55,11 +57,13 @@ use crate::entity::mob::combat::{Hit, hurt_mob};
 use crate::entity::mob::components::KnockbackPower;
 use crate::entity::mob::constants::{PLAYER_BOX_HEIGHT, PLAYER_BOX_WIDTH};
 use crate::entity::mob::state::Dead;
+use crate::entity::painting;
 use crate::entity::player_life::sleep::{SLEEP_EYE_HEIGHT, Sleeping};
 use crate::entity::systems::{BlockSource, LayeredBlocks};
 use crate::item::ItemStack;
 use crate::registry::BlockRegistry;
 use crate::registry::collision::Aabb;
+use crate::server::game::vibration::{GameEvent, Vibration, emit};
 use crate::world::rules::{Difficulty, GameRules};
 
 mod cells;
@@ -330,6 +334,11 @@ pub(crate) fn damage_centre(feet: DVec3, height: f64) -> DVec3 {
     feet + DVec3::Y * (height / 2.0)
 }
 
+/// How far above its feet a creeper's distances are measured from, not from
+/// its middle, 0.9 up (BDS 1.26.51 `creeper_hits.json`, `creeper_player.json`:
+/// 88 damages of normal and charged creepers on pigs and the player).
+pub(crate) const CREEPER_DAMAGE_HEIGHT: f64 = 1.62;
+
 /// A mob's distance for its impact: from `centre` to its feet, less half
 /// its width. A player's is the plain distance to its feet
 /// ([`Target::distance`]; BDS 1.26.51 `tnt_player.json`).
@@ -346,7 +355,7 @@ pub(crate) fn push(centre: DVec3, eyes: DVec3, impact: f64, resistance: f32) -> 
     (eyes - centre).normalize_or_zero() * impact * share
 }
 
-/// The actor an explosion comes from (already removed when it explodes).
+/// The actor an explosion comes from (removed once it exploded).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct BlastSource {
     pub entity: Entity,
@@ -371,7 +380,8 @@ pub(crate) struct Blast {
     /// here ([`blast_centre`] of an exploding actor).
     pub centre: DVec3,
     /// Where the distances to its targets are measured from
-    /// ([`damage_centre`] of an exploding actor, else the centre).
+    /// ([`damage_centre`] of an exploding actor, [`CREEPER_DAMAGE_HEIGHT`] up a
+    /// creeper, else the centre).
     pub damage_centre: DVec3,
     pub power: f32,
     /// The actor that exploded: its explosion is an entity explosion;
@@ -478,7 +488,8 @@ impl Target {
     }
 }
 
-/// Players that take damage and living mobs in reach of `blast`.
+/// Players that take damage and living mobs in reach of `blast`, but for the
+/// actor that explodes.
 fn targets(world: &mut World, blast: &Blast) -> Vec<Target> {
     let mut out = Vec::new();
     let mut players = world
@@ -498,15 +509,27 @@ fn targets(world: &mut World, blast: &Blast) -> Vec<Target> {
     for (entity, position, body) in mobs.iter(world) {
         out.push(Target::mob(entity, position.0, body));
     }
+    // Actors are only looked for in a cube around the blast (one block over its
+    // reach: Java Edition's). A dragon is so wide that its feet less half its width
+    // can be in reach and its box far above that: BDS 1.26.51 does not hurt it then
+    // (`entity/dragon/testdata/bds-1.26.51-crystal-loss.json`).
+    let cube = DVec3::splat(blast.reach() + 1.0);
+    let cube = Aabb::new(blast.damage_centre - cube, blast.damage_centre + cube);
+    out.retain(|target| cube.intersects(&target.aabb));
+    let source = blast.source.map(|source| source.entity);
     out.retain(|target| {
-        target.feet.is_finite() && target.distance(blast.damage_centre) <= blast.reach()
+        source != Some(target.entity)
+            && target.feet.is_finite()
+            && target.distance(blast.damage_centre) <= blast.reach()
     });
     out
 }
 
 /// Run `blast`: hurt and push the actors around it, tell the viewers, then
 /// break the blocks its rays reach (each drops what it drops by hand,
-/// without the correct tool; TNT among them is primed) and set its fire.
+/// without the correct tool, and ore its experience; an infested block lets
+/// its silverfish out, whatever the explosion's drops decay to; TNT among them
+/// is primed) and set its fire.
 pub(crate) fn explode(world: &mut World, blast: &Blast) {
     if blast.power <= 0.0 {
         return;
@@ -544,10 +567,19 @@ pub(crate) fn explode(world: &mut World, blast: &Blast) {
     {
         blocks.retain(|&pos| world.block_at(pos).is_none_or(|state| !ids.is_tnt(state)));
     }
+    let heard = Vibration {
+        event: GameEvent::Explode,
+        at: blast.centre,
+        source: None,
+    };
+    emit(world, heard, None);
     hurt_actors(world, blast);
+    take_paintings_down(world, blast);
     viewers::explosion(world, blast, &blocks);
     if let Some(ids) = ids {
-        break_blocks(world, &ids, blast, &blocks, &reached);
+        together(world, |world| {
+            break_blocks(world, &ids, blast, &blocks, &reached);
+        });
     }
 }
 
@@ -580,12 +612,24 @@ fn hit_for(world: &World, blast: &Blast, distance: f64, seen: f64) -> (Hit, f64)
         } else {
             ActorDamageCause::BlockExplosion
         },
-        attacker: igniter,
+        attacker: igniter.or_else(|| own_attacker(world, blast)),
         by_player: igniter.is_some(),
         knockback_from,
         knockback_power: KnockbackPower::DEFAULT,
     };
     (hit, impact * f64::from(blast.knockback_scaling))
+}
+
+/// The exploding actor as the attacker of an explosion no player answers for:
+/// a creeper, whose damage to players then goes by the difficulty as any mob's
+/// does (BDS 1.26.51 `creeper_player.json`). BDS names a TNT too, but does not
+/// scale its damage (`tnt_player.json`); here it stays unnamed.
+fn own_attacker(world: &World, blast: &Blast) -> Option<Entity> {
+    let source = blast.source?.entity;
+    world
+        .get::<MobKind>(source)
+        .is_some_and(|kind| kind.0.native.explodes_at_feet)
+        .then_some(source)
 }
 
 /// Damage and push every actor within reach. How much of each the blast
@@ -613,12 +657,23 @@ fn hurt_actors(world: &mut World, blast: &Blast) {
     for (target, seen) in targets.into_iter().zip(exposures) {
         let distance = target.distance(blast.damage_centre);
         let (hit, impact) = hit_for(world, blast, distance, seen);
+        // It spares whom the player who lit it may not hurt.
+        let lit = hit.attacker.filter(|_| hit.by_player);
+        if lit.is_some_and(|igniter| !may_hurt(world, igniter, target.entity)) {
+            continue;
+        }
         let resistance = if target.player {
             if !spares_players {
                 if hit.attacker == Some(target.entity) {
                     hurt::hurt_player_by_own_act(world, target.entity, &hit);
                 } else {
-                    hurt::hurt_player(world, target.entity, &hit);
+                    // Beds and anchors: a dragon respawn has no actor either, but
+                    // lights nothing.
+                    let extras = hurt::PlayerHit {
+                        by_bed: blast.source.is_none() && blast.causes_fire,
+                        ..Default::default()
+                    };
+                    hurt::apply_player_hit(world, target.entity, &hit, extras);
                 }
             }
             hurt::worn_knockback_resistance(world, target.entity)
@@ -634,6 +689,28 @@ fn hurt_actors(world: &mut World, blast: &Blast) {
         } else if let Some(mut velocity) = world.get_mut::<Velocity>(target.entity) {
             velocity.0 += push;
         }
+    }
+}
+
+/// Paintings the blast reaches and sees come off their walls (as other actors
+/// it hurts; not measured on BDS). In water it hurts nothing.
+fn take_paintings_down(world: &mut World, blast: &Blast) {
+    if blast.in_water() {
+        return;
+    }
+    let near = painting::within(world, blast.damage_centre, blast.reach());
+    if near.is_empty() {
+        return;
+    }
+    let seen: Vec<Entity> = {
+        let mut sight = Sight::around(&*world, blast.centre, blast.reach());
+        near.into_iter()
+            .filter(|(_, aabb)| exposure(&mut sight, blast.centre, aabb) > 0.0)
+            .map(|(painting, _)| painting)
+            .collect()
+    };
+    for painting in seen {
+        painting::take_down(world, painting, true);
     }
 }
 
@@ -727,6 +804,7 @@ fn break_blocks(
                 }
             }
             crate::server::game::blocks::break_other_half(world, pos, state);
+            crate::server::game::blocks::destroyed(world, pos, state);
         }
         held.push((pos, broken));
         changed.push(pos);
@@ -812,6 +890,26 @@ pub(crate) fn light_tnt(world: &mut World, pos: IVec3, igniter: Entity) -> bool 
     true
 }
 
+/// Whether the TNT `state` goes off when a survival player breaks it: its
+/// `explode_bit` is set (Java Edition's unstable TNT; not measured on BDS).
+pub(crate) fn goes_off_broken(world: &mut World, state: u32) -> bool {
+    use crate::registry::block::StateValue;
+    ExplosionBlocks::of(world).is_some_and(|ids| ids.is_tnt(state))
+        && tnt_explodes(world)
+        && world
+            .registry()
+            .get_by_runtime_id(state)
+            .and_then(|tnt| tnt.state_value(state, "explode_bit"))
+            == Some(StateValue::Byte(1))
+}
+
+/// Prime the TNT `player` just broke at `pos`.
+pub(crate) fn prime_broken(world: &mut World, pos: IVec3, player: Entity) {
+    if let Some(tnt) = prime_tnt(world, pos, None) {
+        world.entity_mut(tnt).insert(Igniter(player));
+    }
+}
+
 /// Spawn a primed TNT at the bottom centre of `pos` (the TNT block there is
 /// already gone), moving off in a random direction; `event` replaces the
 /// spawn event. TNT lit by power plays the fuse sound there first.
@@ -834,6 +932,12 @@ pub(crate) fn prime_tnt(world: &mut World, pos: IVec3, event: Option<&str>) -> O
         SpawnCause::Spawned
     };
     if handle.is_none() {
+        let heard = Vibration {
+            event: GameEvent::PrimeFuse,
+            at: feet,
+            source: None,
+        };
+        emit(world, heard, None);
         viewers::fuse(world, feet);
     }
     let tnt = match spawn_mob(world, PRIMED_TNT.name(), feet, 0.0, cause) {

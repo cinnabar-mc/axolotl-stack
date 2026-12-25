@@ -13,22 +13,32 @@ use rand::Rng;
 use rand::rngs::StdRng;
 
 use super::control::{Body, LookControl, MoveControl, PathFollower, wrap_degrees, yaw_toward};
+use super::deliver::Recipient;
 use super::nearby::{MobView, Nearby, PlayerView};
 use super::path::{PathBlockTable, WalkPolicy, find_path, ground_below, random_targets};
 use crate::entity::components::PhysicsBody;
 use crate::entity::goal_selector::{GoalCallbacks, GoalControls, GoalId, GoalKind, GoalSpec};
 use crate::entity::mob::combat::ram::RamWork;
+use crate::entity::mob::components::copper_golem::{
+    OfferFlowerGoal, TakeFlowerGoal, TransportItemsGoal,
+};
+use crate::entity::mob::components::raider::CelebrateGoal;
+use crate::entity::mob::components::soar::FloatTemptGoal;
+use crate::entity::mob::components::village_life::DefendVillageGoal;
 use crate::entity::mob::components::{
-    AdmireItemGoal, AvoidBlockGoal, AvoidMobTypeGoal, BarterGoal, BreedGoal, BreedableConfig,
-    ChargeAttackGoal, ChargeHeldItemGoal, DrinkPotionGoal, EatBlockGoal, EquipItemGoal,
-    FindMountGoal, FleeSunGoal, FloatGoal, FloatWanderGoal, FollowParentGoal, GoHomeGoal,
-    GroupSize, HopAttackGoal, HopFloatGoal, HopKeepJumpingGoal, HopRandomDirectionGoal,
-    HurtByTargetGoal, JumpToBlockGoal, LeapAtTargetGoal, LeashableConfig, LookAtEntityGoal,
-    LookAtPlayerGoal, MeleeAttackGoal, MergeWithStoneGoal, MountPathingGoal, MoveTowardsTargetGoal,
+    AdmireItemGoal, AquaticChargeGoal, AvoidBlockGoal, AvoidMobTypeGoal, BarterGoal, BreedGoal,
+    BreedableConfig, ChargeAttackGoal, ChargeHeldItemGoal, DrinkPotionGoal, EatBlockGoal,
+    EquipItemGoal, FindMountGoal, FireAtTargetGoal, FleeSunGoal, FloatGoal, FloatWanderGoal,
+    FollowParentGoal, GoHomeGoal, GroupSize, GuardianAttackGoal, HighestDamageGoal,
+    HomeRestrictionGoal, HopAttackGoal, HopFloatGoal, HopKeepJumpingGoal, HopRandomDirectionGoal,
+    HurtByTargetGoal, JumpAroundTargetGoal, JumpToBlockGoal, LeapAtTargetGoal, LeashableConfig,
+    LookAtEntityGoal, LookAtPlayerGoal, LookAtTargetGoal, MeleeAttackGoal, MergeWithStoneGoal,
+    MountPathingGoal, MoveAroundTargetGoal, MoveToBlockGoal, MoveTowardsTargetGoal,
     NearestAttackableTargetGoal, PanicGoal, PickupItemsGoal, PlaceBlockGoal, PlayerSteeredGoal,
-    PrioritizedTargetGoal, RaidGardenGoal, RamAttackGoal, RandomLookAroundGoal, RandomStrollGoal,
-    RangedAttackGoal, SelfEvent, SendEventGoal, SummonEntityGoal, SwellGoal, TakeBlockGoal,
-    TargetWhenPushedGoal, TemptGoal, WakeUpFriendsGoal, WalkNavigationConfig,
+    PrioritizedTargetGoal, RaidGardenGoal, RamAttackGoal, RandomFlyGoal, RandomHoverGoal,
+    RandomLookAroundGoal, RandomStrollGoal, RangedAttackGoal, SelfEvent, SendEventGoal,
+    SummonEntityGoal, SwellGoal, TakeBlockGoal, TargetWhenPushedGoal, TemptGoal,
+    UseKineticWeaponGoal, WakeUpFriendsGoal, WalkNavigationConfig, WitherSkullsGoal,
 };
 use crate::entity::mob::constants::{
     BREED_CHECK_TICKS, BREED_HEAD_TURN, BREED_MAX_PARTNER_DIST, BREED_SEARCH, BREED_TOUCH_DIST,
@@ -38,11 +48,12 @@ use crate::entity::mob::constants::{
     TEMPT_COOLDOWN_TICKS, TEMPT_DEFAULT_RADIUS, TEMPT_DEFAULT_STOP_DISTANCE, TEMPT_HEAD_TURN,
     TEMPT_REPATH_TICKS, TEMPT_SCARE_DISTANCE, TEMPT_SCARE_MOVE, TEMPT_SCARE_TURN,
 };
-use crate::entity::mob::events::held_item;
+use crate::entity::mob::events::{MobFacts, held_item};
 use crate::entity::mob::life::pets::sits_out_breeding;
 use crate::entity::mob::state::{InLove, LastHurt, MateRequest};
 use crate::entity::mob::{MobArchetype, MobKind};
 use crate::entity::navigation::{NavigationScratch, WalkMovement, WalkNavigation, WalkWaypoint};
+use crate::entity::systems::physics::contact::lava_feet;
 use crate::registry::block::LiquidKind;
 use crate::registry::collision::Aabb;
 
@@ -111,15 +122,96 @@ pub enum Goal {
     OwnerHurtTarget,
     Beg,
     OcelotAttack,
+    HighestDamage,
+    WitherSkulls,
+    LookAtTarget,
+    FireAtTarget,
+    JumpAroundTarget,
+    MoveAroundTarget,
     AvoidBlock,
     AdmireItem,
     Barter,
     GoHome,
     NearestPrioritizedTarget,
+    TradeWithPlayer,
+    LookAtTradingPlayer,
+    Sleep,
+    Work,
+    Mingle,
+    ReturnToDwelling,
+    DefendVillage,
+    MakeLove,
+    ReceiveLove,
+    ShareItems,
+    HarvestFarm,
+    FertilizeFarm,
+    TradeInterest,
+    DrinkMilk,
+    FollowCaptain,
+    HoldGround,
+    RandomBlock,
+    MoveToVillage,
+    Cheer,
+    KnockbackRoar,
+    Hide,
+    CheerSurvival,
+    MoveToWater,
+    MoveToLand,
+    LayEgg,
+    StompTurtleEgg,
+    SwimUpForBreath,
+    RandomBreach,
+    SwimWithEntity,
+    PlayDead,
+    Croak,
+    EatMob,
+    HomeRestriction,
+    MoveToBlock,
+    RandomHover,
+    RandomFly,
+    CircleAnchor,
+    Swoop,
+    GuardianAttack,
+    AquaticCharge,
+    GiveToOwner,
+    GiveToNoteBlock,
+    StayNearNoteBlock,
+    Emerge,
+    Dig,
+    Roar,
+    SonicBoom,
+    Investigate,
+    Sniff,
+    FollowMob,
+    // The land animals' (`super::land`).
+    Nap,
+    FindCover,
+    Pounce,
+    EatCarriedItem,
+    DefendTrusted,
+    LayDown,
+    RandomSitting,
+    Snacking,
+    Scared,
+    Sneeze,
+    Roll,
+    SearchAndDig,
+    /// The goals of a mount with a player on it (`super::ride_tamed`).
+    RunAround,
+    RideTamed,
+    RiseToLiquidLevel,
+    MoveToLiquid,
+    LookAroundAndSit,
+    FollowCaravan,
+    TransportItems,
+    TakeFlower,
+    OfferFlower,
+    SitOnBlock,
+    UseKineticWeapon,
 }
 
 impl Goal {
-    const ALL: [Goal; 66] = [
+    const ALL: [Goal; 145] = [
         Goal::Float,
         Goal::Panic,
         Goal::Breed,
@@ -181,11 +273,90 @@ impl Goal {
         Goal::OwnerHurtTarget,
         Goal::Beg,
         Goal::OcelotAttack,
+        Goal::HighestDamage,
+        Goal::WitherSkulls,
+        Goal::LookAtTarget,
+        Goal::FireAtTarget,
+        Goal::JumpAroundTarget,
+        Goal::MoveAroundTarget,
         Goal::AvoidBlock,
         Goal::AdmireItem,
         Goal::Barter,
         Goal::GoHome,
         Goal::NearestPrioritizedTarget,
+        Goal::TradeWithPlayer,
+        Goal::LookAtTradingPlayer,
+        Goal::Sleep,
+        Goal::Work,
+        Goal::Mingle,
+        Goal::ReturnToDwelling,
+        Goal::DefendVillage,
+        Goal::MakeLove,
+        Goal::ReceiveLove,
+        Goal::ShareItems,
+        Goal::HarvestFarm,
+        Goal::FertilizeFarm,
+        Goal::TradeInterest,
+        Goal::DrinkMilk,
+        Goal::FollowCaptain,
+        Goal::HoldGround,
+        Goal::RandomBlock,
+        Goal::MoveToVillage,
+        Goal::Cheer,
+        Goal::KnockbackRoar,
+        Goal::Hide,
+        Goal::CheerSurvival,
+        Goal::MoveToWater,
+        Goal::MoveToLand,
+        Goal::LayEgg,
+        Goal::StompTurtleEgg,
+        Goal::SwimUpForBreath,
+        Goal::RandomBreach,
+        Goal::SwimWithEntity,
+        Goal::PlayDead,
+        Goal::Croak,
+        Goal::EatMob,
+        Goal::HomeRestriction,
+        Goal::MoveToBlock,
+        Goal::RandomHover,
+        Goal::RandomFly,
+        Goal::CircleAnchor,
+        Goal::Swoop,
+        Goal::GuardianAttack,
+        Goal::AquaticCharge,
+        Goal::GiveToOwner,
+        Goal::GiveToNoteBlock,
+        Goal::StayNearNoteBlock,
+        Goal::Emerge,
+        Goal::Dig,
+        Goal::Roar,
+        Goal::SonicBoom,
+        Goal::Investigate,
+        Goal::Sniff,
+        Goal::FollowMob,
+        Goal::Nap,
+        Goal::FindCover,
+        Goal::Pounce,
+        Goal::EatCarriedItem,
+        Goal::DefendTrusted,
+        Goal::LayDown,
+        Goal::RandomSitting,
+        Goal::Snacking,
+        Goal::Scared,
+        Goal::Sneeze,
+        Goal::Roll,
+        Goal::SearchAndDig,
+        Goal::RunAround,
+        Goal::RideTamed,
+        Goal::RiseToLiquidLevel,
+        Goal::MoveToLiquid,
+        Goal::LookAroundAndSit,
+        Goal::FollowCaravan,
+        Goal::TransportItems,
+        Goal::TakeFlower,
+        Goal::OfferFlower,
+        Goal::SitOnBlock,
+        Goal::UseKineticWeapon,
     ];
 
     /// Its number is its place in [`Goal::ALL`] (checked below).
@@ -217,16 +388,46 @@ impl Goal {
             | Goal::NearestPrioritizedTarget
             | Goal::TargetWhenPushed
             | Goal::OwnerHurtByTarget
-            | Goal::OwnerHurtTarget => GoalControls::TARGET,
+            | Goal::OwnerHurtTarget
+            | Goal::DefendVillage => GoalControls::TARGET,
             Goal::MoveTowardsTarget | Goal::AvoidBlock | Goal::GoHome => GoalControls::MOVE,
             Goal::AdmireItem => GoalControls::MOVE | GoalControls::LOOK,
             Goal::Barter => GoalControls::NONE,
-            // The pet and cat goals carry their controls (`owner::goal_specs`).
+            Goal::RunAround => GoalControls::MOVE,
+            Goal::RideTamed => GoalControls::MOVE | GoalControls::LOOK,
+            // The pet, cat and villager goals carry their controls
+            // (`owner::goal_specs`, `villager::goal_specs`).
+            Goal::TradeWithPlayer
+            | Goal::LookAtTradingPlayer
+            | Goal::Sleep
+            | Goal::Work
+            | Goal::Mingle
+            | Goal::ReturnToDwelling
+            | Goal::MakeLove
+            | Goal::ReceiveLove
+            | Goal::ShareItems
+            | Goal::HarvestFarm
+            | Goal::FertilizeFarm
+            | Goal::TradeInterest
+            | Goal::FollowCaptain
+            | Goal::HoldGround
+            | Goal::RandomBlock
+            | Goal::MoveToVillage
+            | Goal::Cheer
+            | Goal::KnockbackRoar
+            | Goal::Hide
+            | Goal::CheerSurvival => GoalControls::NONE,
             Goal::StayWhileSitting
             | Goal::FollowOwner
             | Goal::TeleportToOwner
             | Goal::Beg
             | Goal::OcelotAttack => GoalControls::NONE,
+            Goal::HighestDamage => GoalControls::TARGET,
+            Goal::WitherSkulls => GoalControls::NONE,
+            Goal::LookAtTarget => GoalControls::LOOK,
+            Goal::FireAtTarget => GoalControls::MOVE | GoalControls::LOOK,
+            Goal::JumpAroundTarget => GoalControls::MOVE | GoalControls::LOOK | GoalControls::JUMP,
+            Goal::MoveAroundTarget => GoalControls::MOVE,
             Goal::MeleeAttack | Goal::PickupItems => GoalControls::MOVE | GoalControls::LOOK,
             Goal::EquipItem => GoalControls::NONE,
             Goal::RangedAttack => GoalControls::MOVE | GoalControls::LOOK,
@@ -237,6 +438,22 @@ impl Goal {
             Goal::FloatWander => GoalControls::NONE,
             Goal::ChargeAttack => GoalControls::MOVE | GoalControls::LOOK,
             Goal::LeapAtTarget => GoalControls::MOVE | GoalControls::JUMP,
+            Goal::DefendTrusted => GoalControls::TARGET,
+            // They always take the controls of their component.
+            Goal::Nap
+            | Goal::FindCover
+            | Goal::Pounce
+            | Goal::EatCarriedItem
+            | Goal::LayDown
+            | Goal::RandomSitting
+            | Goal::Snacking
+            | Goal::Scared
+            | Goal::Sneeze
+            | Goal::Roll
+            | Goal::SearchAndDig
+            | Goal::TransportItems
+            | Goal::TakeFlower
+            | Goal::OfferFlower => GoalControls::NONE,
             Goal::RaidGarden | Goal::RamAttack => GoalControls::MOVE | GoalControls::LOOK,
             Goal::JumpToBlock => GoalControls::MOVE | GoalControls::LOOK | GoalControls::JUMP,
             Goal::TimerFlag1 | Goal::TimerFlag2 | Goal::TimerFlag3 => GoalControls::NONE,
@@ -248,10 +465,49 @@ impl Goal {
             | Goal::SquidDive
             | Goal::SquidStranded
             | Goal::SquidFlee => GoalControls::NONE,
-            Goal::DrinkPotion => GoalControls::NONE,
+            Goal::DrinkPotion | Goal::DrinkMilk => GoalControls::NONE,
             Goal::ChargeHeldItem | Goal::SummonEntity | Goal::SendEvent => {
                 GoalControls::MOVE | GoalControls::LOOK
             }
+            // Their components carry the controls (`super::shore::goal_specs`).
+            Goal::MoveToWater
+            | Goal::MoveToLand
+            | Goal::LayEgg
+            | Goal::StompTurtleEgg
+            | Goal::SwimUpForBreath
+            | Goal::RandomBreach
+            | Goal::SwimWithEntity
+            | Goal::PlayDead
+            | Goal::Croak
+            | Goal::EatMob => GoalControls::MOVE,
+            // These carry their controls (`flight::goal_specs`,
+            // `glide::goal_specs`, `deliver::goal_specs`, `warden::goal_specs`
+            // and below).
+            Goal::Emerge
+            | Goal::Dig
+            | Goal::Roar
+            | Goal::SonicBoom
+            | Goal::Investigate
+            | Goal::Sniff
+            | Goal::GiveToOwner
+            | Goal::GiveToNoteBlock
+            | Goal::StayNearNoteBlock
+            | Goal::FollowMob
+            | Goal::HomeRestriction
+            | Goal::MoveToBlock
+            | Goal::RandomHover
+            | Goal::RandomFly
+            | Goal::CircleAnchor
+            | Goal::Swoop => GoalControls::MOVE,
+            Goal::GuardianAttack | Goal::AquaticCharge | Goal::UseKineticWeapon => {
+                GoalControls::MOVE | GoalControls::LOOK
+            }
+            // These carry their controls (`goal_specs` of their modules).
+            Goal::RiseToLiquidLevel
+            | Goal::MoveToLiquid
+            | Goal::LookAroundAndSit
+            | Goal::FollowCaravan
+            | Goal::SitOnBlock => GoalControls::NONE,
         }
     }
 }
@@ -277,6 +533,12 @@ pub fn goal_specs(world: &World, entity: Entity, out: &mut Vec<GoalSpec>) {
     out.clear();
     let entity = world.entity(entity);
     super::owner::goal_specs(entity, out);
+    super::deliver::goal_specs(entity, out);
+    super::warden::goal_specs(entity, out);
+    super::follow_mob::goal_specs(entity, out);
+    super::villager::goal_specs(entity, out);
+    super::patrol::goal_specs(entity, out);
+    super::ride_tamed::goal_specs(entity, out);
     let priorities = [
         (Goal::Float, entity.get::<FloatGoal>().map(|g| g.priority)),
         (
@@ -289,7 +551,10 @@ pub fn goal_specs(world: &World, entity: Entity, out: &mut Vec<GoalSpec>) {
         ),
         (
             Goal::Tempt,
-            entity.get::<TemptGoal>().map(|g| g.base.priority),
+            entity
+                .get::<TemptGoal>()
+                .or_else(|| entity.get::<FloatTemptGoal>().map(|goal| &goal.0))
+                .map(|g| g.base.priority),
         ),
         (
             Goal::FollowParent,
@@ -370,8 +635,16 @@ pub fn goal_specs(world: &World, entity: Entity, out: &mut Vec<GoalSpec>) {
                 .map(|g| g.base.priority),
         ),
         (
+            Goal::HighestDamage,
+            entity.get::<HighestDamageGoal>().map(|g| g.base.priority),
+        ),
+        (
             Goal::NearestPrioritizedTarget,
             entity.get::<PrioritizedTargetGoal>().map(|g| g.priority),
+        ),
+        (
+            Goal::DefendVillage,
+            entity.get::<DefendVillageGoal>().map(|g| g.base.priority),
         ),
     ];
     out.extend(targets.into_iter().filter_map(|(goal, priority)| {
@@ -554,6 +827,54 @@ pub fn goal_specs(world: &World, entity: Entity, out: &mut Vec<GoalSpec>) {
             Goal::GoHome,
             entity.get::<GoHomeGoal>().map(|g| (g.priority, g.controls)),
         ),
+        (
+            Goal::TransportItems,
+            entity
+                .get::<TransportItemsGoal>()
+                .map(|g| (g.priority, g.controls)),
+        ),
+        (
+            Goal::TakeFlower,
+            entity
+                .get::<TakeFlowerGoal>()
+                .map(|g| (g.priority, g.controls)),
+        ),
+        (
+            Goal::OfferFlower,
+            entity
+                .get::<OfferFlowerGoal>()
+                .map(|g| (g.priority, g.controls)),
+        ),
+        (
+            Goal::HomeRestriction,
+            entity
+                .get::<HomeRestrictionGoal>()
+                .map(|g| (g.priority, g.controls)),
+        ),
+        (
+            Goal::MoveToBlock,
+            entity
+                .get::<MoveToBlockGoal>()
+                .map(|g| (g.priority, g.controls)),
+        ),
+        (
+            Goal::GuardianAttack,
+            entity
+                .get::<GuardianAttackGoal>()
+                .map(|g| (g.priority, g.controls)),
+        ),
+        (
+            Goal::AquaticCharge,
+            entity
+                .get::<AquaticChargeGoal>()
+                .map(|g| (g.priority, g.controls)),
+        ),
+        (
+            Goal::UseKineticWeapon,
+            entity
+                .get::<UseKineticWeaponGoal>()
+                .map(|g| (g.priority, g.controls)),
+        ),
     ];
     let flags = super::timer_flags::authored(entity)
         .map(|flag| flag.map(|config| (config.priority, config.controls)));
@@ -595,6 +916,38 @@ pub fn goal_specs(world: &World, entity: Entity, out: &mut Vec<GoalSpec>) {
                 .map(|g| (g.priority, g.controls)),
         ),
     ];
+    let fights = [
+        (
+            Goal::WitherSkulls,
+            entity
+                .get::<WitherSkullsGoal>()
+                .map(|g| (g.priority, g.controls)),
+        ),
+        (
+            Goal::LookAtTarget,
+            entity
+                .get::<LookAtTargetGoal>()
+                .map(|g| (g.0.priority, Goal::LookAtTarget.controls())),
+        ),
+        (
+            Goal::FireAtTarget,
+            entity
+                .get::<FireAtTargetGoal>()
+                .map(|g| (g.priority, g.controls)),
+        ),
+        (
+            Goal::JumpAroundTarget,
+            entity
+                .get::<JumpAroundTargetGoal>()
+                .map(|g| (g.priority, g.controls)),
+        ),
+        (
+            Goal::MoveAroundTarget,
+            entity
+                .get::<MoveAroundTargetGoal>()
+                .map(|g| (g.priority, g.controls)),
+        ),
+    ];
     let hops = [
         (
             Goal::HopFloat,
@@ -625,6 +978,7 @@ pub fn goal_specs(world: &World, entity: Entity, out: &mut Vec<GoalSpec>) {
         armed
             .into_iter()
             .chain(hops)
+            .chain(fights)
             .filter_map(|(goal, authored)| {
                 let (priority, controls) = authored?;
                 Some(GoalSpec {
@@ -636,6 +990,14 @@ pub fn goal_specs(world: &World, entity: Entity, out: &mut Vec<GoalSpec>) {
             }),
     );
     super::swim::goal_specs(entity, out);
+    super::shore::goal_specs(entity, out);
+    super::flight::goal_specs(entity, out);
+    super::glide::goal_specs(entity, out);
+    super::land::goal_specs(entity, out);
+    super::liquid::goal_specs(entity, out);
+    super::sit::goal_specs(entity, out);
+    super::block_seat::goal_specs(entity, out);
+    super::caravan::goal_specs(entity, out);
 }
 
 /// A mob's eyes, as the look goals see them.
@@ -688,6 +1050,11 @@ pub struct Effects {
     pub teleport: Option<DVec3>,
     /// The leap goal started: the mob's velocity after this tick's travel.
     pub leap: Option<DVec3>,
+    /// The mob joins or leaves a caravan (`super::caravan`).
+    pub caravan: Option<super::caravan::CaravanWork>,
+    /// The mob rises or sinks this much toward its level in a liquid, without
+    /// gravity (`super::liquid`).
+    pub float: Option<f64>,
     /// Actor flags a goal raised or lowered, in order.
     pub flags: Vec<(u32, bool)>,
     /// Level sounds the mob makes at the middle of its body.
@@ -700,6 +1067,10 @@ pub struct Effects {
     pub bite: Option<glam::IVec3>,
     /// The find-mount goal reached this mob: ride it.
     pub mount: Option<Entity>,
+    /// A wild mount makes up its mind about its rider (`super::ride_tamed`).
+    pub decided: bool,
+    /// A driven mount jumped.
+    pub leapt: bool,
     /// The body pitch a swimmer turns to (`super::swim`).
     pub pitch: Option<f32>,
     /// The `SWIMMING` flag changes.
@@ -708,14 +1079,68 @@ pub struct Effects {
     pub flopped: bool,
     /// A potion taken in hand, drunk or put away (`super::potion`).
     pub potion: Option<super::potion::PotionWork>,
+    /// A patrol member's target came near (`super::patrol`).
+    pub alarm: Option<super::patrol::Alarm>,
+    /// The blow of its roar goes out (`super::roar`).
+    pub roars: bool,
+    /// A villager lets a firework off (`super::raider`).
+    pub firework: bool,
+    /// What a trader shows a player (`super::interest`).
+    pub interest: Option<super::interest::InterestWork>,
     /// A crossbow being loaded (`super::crossbow`).
     pub crossbow: Option<super::crossbow::CrossbowWork>,
+    /// A spear raised or lowered (`super::spear`).
+    pub spear: Option<super::spear::SpearWork>,
     /// What a spell being cast does this tick (`super::spell`).
     pub spells: Vec<super::spell::SpellWork>,
+    /// What a wither's heads shoot and look at (`super::wither`).
+    pub skulls: Vec<super::wither::SkullShot>,
+    pub heads: Option<[Option<Entity>; 3]>,
+    /// The shot of `behavior.fire_at_target` (`super::breeze`).
+    pub aimed: Option<super::breeze::AimedShot>,
     /// The mob counted its group (`super::group`).
     pub group_size: Option<GroupSize>,
     /// What the mob does with an item it admires.
     pub hand: Option<super::HandWork>,
+    /// The mob lies down in its bed or gets up.
+    pub bed: Option<crate::entity::mob::village::bed::BedWork>,
+    /// It arrived at its job site.
+    pub worked: bool,
+    /// What a villager does about its mate.
+    pub love: Option<crate::entity::mob::village::love::LoveWork>,
+    /// Food it throws to another.
+    pub share: Option<super::share::ShareWork>,
+    /// What a farmer does to its field.
+    pub farm: Option<crate::server::game::farming::FarmWork>,
+    /// An egg laid or stomped (`super::shore`).
+    pub egg: Option<super::shore::EggWork>,
+    /// A meal pulled in or swallowed (`super::frog`).
+    pub meal: Option<super::frog::MealWork>,
+    /// The mob starts playing dead and heals meanwhile, for these ticks.
+    pub play_dead: Option<u32>,
+    /// The mob goes into the hive at this block.
+    pub hive: Option<glam::IVec3>,
+    /// What a guardian's beam and curse do (`super::guardian`).
+    pub beam: Vec<crate::entity::mob::combat::beam::BeamWork>,
+    /// The mob's charge through the water hit this actor.
+    pub charged_into: Option<Entity>,
+    /// An item it carries is thrown to somebody.
+    pub throw: Option<super::deliver::Throw>,
+    /// What a warden roars at, smells, strikes or is done with.
+    pub warden: Vec<super::warden::WardenWork>,
+    /// What a fox, panda or sniffer does to the world (`super::land`).
+    pub land: Vec<super::land::LandWork>,
+    /// What the mob does at the containers it carries items between.
+    pub transport: Vec<super::transport::TransportWork>,
+    /// Whom the mob holds a flower out to changes.
+    pub offers: Option<Option<Entity>>,
+}
+
+impl Effects {
+    /// `velocity`, at the pace the mob rises or sinks to its level.
+    pub(super) fn floating(&self, velocity: DVec3) -> DVec3 {
+        velocity.with_y(self.float.unwrap_or(velocity.y))
+    }
 }
 
 #[derive(Debug, Default)]
@@ -738,6 +1163,8 @@ struct BreedState {
 pub struct GoalStates {
     panic_target: DVec3,
     panic_repath: u32,
+    /// The panicking mob is silent until this tick.
+    panic_cry: u64,
     /// The covered block `behavior.flee_sun` walks to.
     pub(super) flee_target: DVec3,
     tempt: TemptState,
@@ -753,8 +1180,11 @@ pub struct GoalStates {
     eat_ticks: u32,
     /// A path prepared by `can_start`, installed by `start`.
     pub(super) staging: WalkNavigation,
+    /// Path searches made (tests).
+    #[cfg(test)]
+    pub(super) searches: u32,
     scratch: NavigationScratch,
-    swim: crate::entity::navigation::swim::SwimScratch,
+    pub(super) swim: crate::entity::navigation::swim::SwimScratch,
     candidates: Vec<(f32, DVec3)>,
     pub(super) boxes: Vec<Aabb>,
     pub(super) targets: super::targeting::TargetStates,
@@ -770,23 +1200,59 @@ pub struct GoalStates {
     pub(super) mount: super::mount::MountState,
     pub(super) swimmer: super::swim::SwimState,
     pub(super) potion: super::potion::DrinkState,
+    pub(super) interest: super::interest::InterestState,
+    pub(super) patrol: super::patrol::PatrolState,
+    pub(super) raider: super::raider::RaiderState,
+    pub(super) roar: super::roar::RoarState,
     pub(super) crossbow: super::crossbow::CrossbowState,
     pub(super) summon: super::spell::SpellState,
     pub(super) send_event: super::spell::SpellState,
     pub(super) leash: super::leash::LeashWalk,
     pub(super) owner: super::owner::OwnerState,
+    pub(super) villager: super::villager::VillagerState,
+    pub(super) court: super::courtship::CourtState,
+    pub(super) share: super::share::ShareState,
+    pub(super) harvest: super::farm::FarmState,
+    pub(super) fertilize: super::farm::FarmState,
     pub(super) beg: super::beg::BegState,
     pub(super) ocelot: super::ocelot_attack::OcelotAttackState,
+    pub(super) liquid: super::liquid::LiquidState,
+    pub(super) sit: super::sit::SitState,
+    pub(super) caravan: super::caravan::CaravanState,
     /// Ticks the swell goal has run.
     swell_ticks: u32,
     pub(super) skip: super::skip::SkipState,
     pub(super) raid: super::raid_garden::RaidState,
+    pub(super) fox: super::fox::FoxState,
+    pub(super) pounce: super::pounce::PounceState,
+    pub(super) panda: super::panda::PandaState,
+    pub(super) dig: super::dig::DigState,
     pub(super) ram: super::ram::RamState,
     pub(super) jump: super::jump_to_block::JumpState,
     pub(super) timer_flags: super::timer_flags::TimerFlagStates,
+    pub(super) wither: super::wither::WitherState,
+    pub(super) breeze: super::breeze::BreezeState,
     pub(super) flee: super::avoid_block::FleeState,
+    pub(super) shore: super::shore::ShoreState,
+    pub(super) dolphin: super::dolphin::DolphinState,
+    pub(super) play_dead: super::play_dead::PlayDeadState,
+    pub(super) frog: super::frog::FrogState,
     /// The tick the admiring mob is next heard.
     pub(super) next_admire_sound: u64,
+    pub(super) transport: super::transport::TransportState,
+    pub(super) flower: super::flower::FlowerState,
+    pub(super) air: super::flight::AirState,
+    pub(super) glide: super::glide::GlideState,
+    pub(super) to_block: super::move_to_block::ToBlockState,
+    pub(super) deliver: super::deliver::DeliverState,
+    pub(super) warden: super::warden::WardenState,
+    pub(super) follow: super::follow_mob::FollowState,
+    pub(super) block_seat: super::block_seat::BlockSeatState,
+    /// The next tick a way back into the home restriction is looked for.
+    pub(super) home_search: u64,
+    pub(super) beam: super::guardian::BeamState,
+    pub(super) dash: super::aquatic_charge::ChargeState,
+    pub(super) spear: super::spear::SpearState,
 }
 
 /// Everything a goal reads and writes during one mob's tick.
@@ -798,6 +1264,8 @@ pub struct GoalContext<'a> {
     pub body: Body,
     pub physics: &'a PhysicsBody,
     pub policy: WalkPolicy,
+    /// The mob's velocity after its last move.
+    pub velocity: DVec3,
     pub yaw: f32,
     pub head_yaw: f32,
     pub baby: bool,
@@ -812,7 +1280,7 @@ pub struct GoalContext<'a> {
     pub effects: &'a mut Effects,
 }
 
-fn view_range(duration: (i32, i32), rng: &mut StdRng) -> i32 {
+pub(super) fn view_range(duration: (i32, i32), rng: &mut StdRng) -> i32 {
     if duration.1 > duration.0 {
         rng.gen_range(duration.0..duration.1)
     } else {
@@ -842,17 +1310,29 @@ impl<'a> GoalContext<'a> {
             movement: WalkMovement::Walk,
             lift_height: 0.0,
         };
-        let staging = &mut self.states.staging.waypoints;
+        let staging = &mut self.states.staging;
         staging.clear();
-        staging.extend([waypoint(self.body.feet), waypoint(point)]);
+        staging
+            .waypoints
+            .extend([waypoint(self.body.feet), waypoint(point)]);
     }
 
     /// Search a path to `goal` into the staging buffer. A rider's mount does
     /// the walking, so its goals only get the direction.
     pub(super) fn path_to(&mut self, goal: DVec3) -> bool {
+        if !self.within_home(goal, true) {
+            return false;
+        }
         if crate::entity::riding::mount_of(self.world, self.entity).is_some() {
             self.stage_straight(goal);
             return true;
+        }
+        #[cfg(test)]
+        {
+            self.states.searches += 1;
+        }
+        if self.flies() {
+            return self.fly_to(goal);
         }
         if self.swims_only() && !self.swimming() {
             return false;
@@ -865,32 +1345,39 @@ impl<'a> GoalContext<'a> {
                 self.policy,
                 self.body.feet,
                 goal,
+                false,
                 &mut self.states.swim,
                 &mut self.states.staging,
             );
         }
+        // A mob still rising in lava leaves from where it will float.
+        let feet = self.body.feet;
+        let start = lava_feet(self.world, self.physics, feet.floor().as_ivec3())
+            .map_or(feet, |level| feet.with_y(level));
         find_path(
             self.world,
             self.table,
             self.physics,
             self.policy,
             self.body.liquid == Some(LiquidKind::Water),
-            self.body.feet,
+            start,
             goal,
             &mut self.states.scratch,
             &mut self.states.staging,
-        )
+        ) || (self.amphibious() && self.path_across_shore(goal))
     }
 
     /// Search a path onto the ground under `point` into the staging buffer.
     pub(super) fn path_toward(&mut self, point: DVec3) -> bool {
-        // A swimming mob heads for the point itself, not the ground under it.
-        if self.swimming() {
+        // A swimming or flying mob heads for the point itself, not the ground
+        // under it.
+        if self.swimming() || self.flies() {
             return self.path_to(point);
         }
         let Some(goal) = ground_below(self.world, self.physics, point, &mut self.states.boxes)
         else {
-            return false;
+            // Over water too deep to stand in.
+            return self.amphibious() && self.path_across_shore(point);
         };
         self.path_to(goal)
     }
@@ -930,6 +1417,9 @@ impl<'a> GoalContext<'a> {
         y: i32,
         away: Option<DVec3>,
     ) -> Option<DVec3> {
+        if self.flies() {
+            return self.prepare_air_path(xz, y, away);
+        }
         if self.swims_only() {
             return self.prepare_swim_path(xz, y, away, false);
         }
@@ -937,6 +1427,7 @@ impl<'a> GoalContext<'a> {
         random_targets(
             self.world,
             self.table,
+            self.physics,
             self.rng,
             self.body.feet,
             xz,
@@ -949,7 +1440,7 @@ impl<'a> GoalContext<'a> {
         let found = candidates
             .iter()
             .map(|(_, target)| *target)
-            .find(|target| self.path_to(*target));
+            .find(|target| self.within_home(*target, false) && self.path_to(*target));
         self.states.candidates = candidates;
         found
     }
@@ -989,7 +1480,7 @@ impl<'a> GoalContext<'a> {
         self.eye_in_view(goal, player.eye)
     }
 
-    fn eye_in_view(&self, goal: &LookAtPlayerGoal, eye: DVec3) -> bool {
+    pub(super) fn eye_in_view(&self, goal: &LookAtPlayerGoal, eye: DVec3) -> bool {
         let delta = eye - self.eye();
         if goal.half_angle_horizontal < 180.0 {
             let off = wrap_degrees(yaw_toward(delta) - self.yaw).abs();
@@ -1011,7 +1502,7 @@ impl<'a> GoalContext<'a> {
         let Some(goal) = self.config::<LookAtEntityGoal>() else {
             return false;
         };
-        let goal = &goal.0;
+        let LookAtEntityGoal(goal, wanted) = goal;
         if self.rng.r#gen::<f32>() >= goal.probability {
             return false;
         }
@@ -1025,6 +1516,13 @@ impl<'a> GoalContext<'a> {
                     && !m.dead
                     && m.feet.distance_squared(feet) <= range * range
                     && self.eye_in_view(goal, mob_eye(m))
+                    && wanted.as_ref().is_none_or(|wanted| {
+                        wanted.evaluate(&MobFacts {
+                            world: self.world,
+                            entity: self.entity,
+                            other: Some(m.entity),
+                        })
+                    })
             })
             .min_by(|a, b| {
                 a.feet
@@ -1081,6 +1579,23 @@ impl<'a> GoalContext<'a> {
             && self.mob(self.breed_partner()).is_some_and(|partner| {
                 box_gap_sq(&self.aabb(), &partner.aabb()) <= BREED_TOUCH_DIST * BREED_TOUCH_DIST
             })
+    }
+
+    /// `behavior.panic`'s `panic_sound`: as the mob panics, and again after
+    /// each `sound_interval` while it does.
+    fn cry(&mut self) {
+        let Some(cry) = self
+            .config::<PanicGoal>()
+            .and_then(|goal| goal.cry.as_ref())
+        else {
+            return;
+        };
+        if self.tick < self.states.panic_cry {
+            return;
+        }
+        self.effects.sounds.push(cry.sound.clone());
+        let wait = view_range(cry.ticks, self.rng).max(1);
+        self.states.panic_cry = self.tick + u64::from(wait.unsigned_abs());
     }
 
     /// Whether the mob's fuse is lit (`IGNITED`).
@@ -1155,7 +1670,14 @@ impl GoalCallbacks for GoalContext<'_> {
                 if !triggered {
                     return false;
                 }
-                match self.prepare_random_path(PANIC_RANGE_XZ, PANIC_RANGE_Y, attacker) {
+                let water = if goal.prefer_water {
+                    self.prepare_water_path()
+                } else {
+                    None
+                };
+                let target = water
+                    .or_else(|| self.prepare_random_path(PANIC_RANGE_XZ, PANIC_RANGE_Y, attacker));
+                match target {
                     Some(target) => {
                         self.states.panic_target = target;
                         true
@@ -1174,7 +1696,7 @@ impl GoalCallbacks for GoalContext<'_> {
                 self.prepare_random_path(xz, y, None).is_some()
             }
             Goal::Tempt => {
-                let Some(goal) = self.config::<TemptGoal>() else {
+                let Some(goal) = self.tempt_goal() else {
                     return false;
                 };
                 if !goal.can_tempt_while_ridden
@@ -1334,6 +1856,15 @@ impl GoalCallbacks for GoalContext<'_> {
             | Goal::SquidStranded
             | Goal::SquidFlee) => self.squid_can_start(goal),
             Goal::DrinkPotion => self.drink_can_start(),
+            Goal::DrinkMilk => self.milk_can_start(),
+            Goal::TradeInterest => self.interest_can_start(),
+            Goal::FollowCaptain => self.captain_can_start(),
+            Goal::HoldGround => self.hold_can_start(),
+            Goal::RandomBlock => self.random_block_can_start(),
+            Goal::MoveToVillage => self.go_to_village_can_start(),
+            Goal::Cheer => self.config::<CelebrateGoal>().is_some(),
+            Goal::KnockbackRoar => self.knockback_roar_can_start(),
+            Goal::CheerSurvival => self.survival_can_start(),
             Goal::ChargeHeldItem => self.load_can_start(),
             Goal::SummonEntity => self.summon_can_start(),
             Goal::SendEvent => self.send_event_can_start(),
@@ -1344,11 +1875,77 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::OwnerHurtTarget => self.owner_hurt_can_start(),
             Goal::Beg => self.beg_can_start(),
             Goal::OcelotAttack => self.ocelot_attack_can_run(),
+            goal @ (Goal::HighestDamage | Goal::WitherSkulls | Goal::LookAtTarget) => {
+                self.wither_can_start(goal)
+            }
+            goal @ (Goal::FireAtTarget | Goal::JumpAroundTarget | Goal::MoveAroundTarget) => {
+                self.breeze_can_start(goal)
+            }
             Goal::AvoidBlock => self.avoid_block_can_start(),
             Goal::AdmireItem => self.admire_can_start(),
             Goal::Barter => self.barter_can_start(),
             Goal::GoHome => self.go_home_can_start(),
+            goal @ (Goal::MoveToWater | Goal::MoveToLand | Goal::LayEgg | Goal::StompTurtleEgg) => {
+                self.shore_can_start(goal)
+            }
+            goal @ (Goal::SwimUpForBreath | Goal::RandomBreach | Goal::SwimWithEntity) => {
+                self.dolphin_can_start(goal)
+            }
+            Goal::PlayDead => self.play_dead_can_start(),
+            goal @ (Goal::Croak | Goal::EatMob) => self.frog_can_start(goal),
+            Goal::HomeRestriction => self.restriction_can_start(),
+            Goal::MoveToBlock => self.go_to_block_can_start(),
+            Goal::RandomHover => self.random_hover_can_start(),
+            Goal::RandomFly => self.random_fly_can_start(),
+            Goal::CircleAnchor => self.circle_can_start(),
+            Goal::Swoop => self.swoop_can_start(),
+            Goal::GuardianAttack => self.beam_can_start(),
+            Goal::AquaticCharge => self.aquatic_charge_can_start(),
+            Goal::GiveToOwner => self.give_can_run(Recipient::Owner),
+            Goal::GiveToNoteBlock => self.give_can_run(Recipient::NoteBlock),
+            Goal::StayNearNoteBlock => self.stay_near_can_start(),
+            Goal::Emerge => self.emerge_can_start(),
+            Goal::Dig => self.dig_can_start(),
+            Goal::Roar => self.roar_can_start(),
+            Goal::SonicBoom => self.boom_can_start(),
+            Goal::Investigate => self.investigate_can_start(),
+            Goal::Sniff => self.sniff_can_start(),
+            Goal::FollowMob => self.follow_mob_can_start(),
+            Goal::UseKineticWeapon => self.spear_can_start(),
             Goal::NearestPrioritizedTarget => self.prioritized_can_start(),
+            Goal::TradeWithPlayer | Goal::LookAtTradingPlayer => self.trading(),
+            goal @ (Goal::Sleep | Goal::Work | Goal::Mingle | Goal::Hide) => {
+                self.errand_can_start(goal)
+            }
+            Goal::ReturnToDwelling => self.return_can_start(),
+            Goal::DefendVillage => self.defend_can_start(),
+            Goal::MakeLove => self.court_can_start(),
+            Goal::ReceiveLove => self.courted_can_start(),
+            Goal::ShareItems => self.share_can_start(),
+            Goal::HarvestFarm => self.harvest_can_start(),
+            Goal::FertilizeFarm => self.fertilize_can_start(),
+            goal @ (Goal::Nap
+            | Goal::FindCover
+            | Goal::Pounce
+            | Goal::EatCarriedItem
+            | Goal::DefendTrusted
+            | Goal::LayDown
+            | Goal::RandomSitting
+            | Goal::Snacking
+            | Goal::Scared
+            | Goal::Sneeze
+            | Goal::Roll
+            | Goal::SearchAndDig) => self.land_can_start(goal),
+            Goal::RunAround => self.run_around_can_run(),
+            Goal::RideTamed => self.ride_tamed_can_run(),
+            Goal::RiseToLiquidLevel => self.rise_can_run(),
+            Goal::MoveToLiquid => self.go_to_liquid_can_start(),
+            Goal::LookAroundAndSit => self.sit_can_start(),
+            Goal::SitOnBlock => self.seat_can_start(),
+            Goal::FollowCaravan => self.caravan_can_start(),
+            Goal::TransportItems => self.transport_can_start(),
+            Goal::TakeFlower => self.take_flower_can_start(),
+            Goal::OfferFlower => self.offer_can_start(),
         }
     }
 
@@ -1362,7 +1959,61 @@ impl GoalCallbacks for GoalContext<'_> {
             | Goal::AvoidBlock => !self.nav.is_done(),
             Goal::AdmireItem => self.admire_can_start(),
             Goal::GoHome => self.go_home_can_continue(),
+            goal @ (Goal::MoveToWater | Goal::MoveToLand | Goal::LayEgg | Goal::StompTurtleEgg) => {
+                self.shore_can_continue(goal)
+            }
+            goal @ (Goal::SwimUpForBreath | Goal::RandomBreach | Goal::SwimWithEntity) => {
+                self.dolphin_can_continue(goal)
+            }
+            Goal::PlayDead => self.play_dead_can_continue(),
+            goal @ (Goal::Croak | Goal::EatMob) => self.frog_can_continue(goal),
+            Goal::HomeRestriction | Goal::RandomHover | Goal::RandomFly => !self.nav.is_done(),
+            Goal::MoveToBlock => self.go_to_block_can_continue(),
+            Goal::CircleAnchor => self.circle_can_start(),
+            Goal::Swoop => self.swoop_can_continue(),
+            Goal::GuardianAttack => self.beam_can_continue(),
+            Goal::AquaticCharge => self.aquatic_charge_can_continue(),
+            Goal::GiveToOwner => self.give_can_run(Recipient::Owner),
+            Goal::GiveToNoteBlock => self.give_can_run(Recipient::NoteBlock),
+            Goal::StayNearNoteBlock => self.stay_near_can_continue(),
+            Goal::Emerge => self.emerge_can_continue(),
+            // Nothing calls it back.
+            Goal::Dig => true,
+            Goal::Roar => self.roar_can_continue(),
+            Goal::SonicBoom => self.boom_can_continue(),
+            Goal::Investigate => self.investigate_can_continue(),
+            Goal::Sniff => self.sniff_can_continue(),
+            Goal::FollowMob => self.follow_mob_can_continue(),
+            Goal::UseKineticWeapon => self.spear_can_continue(),
             Goal::NearestPrioritizedTarget => self.prioritized_can_continue(),
+            Goal::TradeWithPlayer | Goal::LookAtTradingPlayer => self.trading(),
+            goal @ (Goal::Sleep | Goal::Work | Goal::Mingle | Goal::Hide) => {
+                self.errand_can_continue(goal)
+            }
+            Goal::ReturnToDwelling => !self.nav.is_done(),
+            Goal::DefendVillage => self.defend_can_continue(),
+            Goal::MakeLove => self.court_can_continue(),
+            Goal::ReceiveLove => self.courted_can_start(),
+            Goal::ShareItems => self.share_can_continue(),
+            Goal::HarvestFarm => self.harvest_can_continue(),
+            Goal::FertilizeFarm => self.fertilize_can_continue(),
+            goal @ (Goal::Nap
+            | Goal::FindCover
+            | Goal::Pounce
+            | Goal::EatCarriedItem
+            | Goal::DefendTrusted
+            | Goal::LayDown
+            | Goal::RandomSitting
+            | Goal::Snacking
+            | Goal::Scared
+            | Goal::Sneeze
+            | Goal::Roll
+            | Goal::SearchAndDig) => self.land_can_continue(goal),
+            Goal::RunAround => self.run_around_can_run(),
+            Goal::RideTamed => self.ride_tamed_can_run(),
+            Goal::TransportItems => self.transport_can_continue(),
+            Goal::TakeFlower => self.take_flower_can_continue(),
+            Goal::OfferFlower => self.offer_can_continue(),
             Goal::WakeUpFriends => self.config::<WakeUpFriendsGoal>().is_some(),
             Goal::Swell => self.lit(),
             Goal::HopFloat => self.hop_float_can_start(),
@@ -1373,6 +2024,9 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::ChargeAttack => self.charge_can_continue(),
             Goal::LeapAtTarget => !self.body.on_ground,
             Goal::Leash => self.leash_can_continue(),
+            // Taking, placing, trading and teleporting are done the tick they
+            // start.
+            Goal::TakeBlock | Goal::PlaceBlock | Goal::Barter | Goal::TeleportToOwner => false,
             Goal::MoveTowardsTarget => self.approach_can_continue(),
             Goal::TargetWhenPushed => self.pushed_can_continue(),
             Goal::RaidGarden => self.raid_can_continue(),
@@ -1393,20 +2047,37 @@ impl GoalCallbacks for GoalContext<'_> {
             | Goal::SquidStranded
             | Goal::SquidFlee) => self.squid_can_continue(goal),
             Goal::DrinkPotion => self.drink_can_continue(),
+            Goal::DrinkMilk => self.milk_can_continue(),
+            Goal::TradeInterest => self.interest_can_continue(),
+            Goal::FollowCaptain => self.captain_can_continue(),
+            Goal::HoldGround => self.hold_can_continue(),
+            Goal::RandomBlock => self.random_block_can_continue(),
+            Goal::MoveToVillage => self.go_to_village_can_continue(),
+            Goal::Cheer => self.cheer_can_continue(),
+            Goal::KnockbackRoar => self.knockback_roar_can_continue(),
+            Goal::CheerSurvival => self.survival_can_continue(),
             Goal::ChargeHeldItem => self.load_can_start(),
             Goal::SummonEntity => self.summon_can_continue(),
             Goal::SendEvent => self.send_event_can_continue(),
-            // Taking, placing, trading and teleporting are done the tick they
-            // start.
-            Goal::TakeBlock | Goal::PlaceBlock | Goal::Barter | Goal::TeleportToOwner => false,
             Goal::StayWhileSitting => self.sitting() && !self.breeds_sitting(),
             Goal::FollowOwner => self.follow_owner_can_continue(),
             Goal::OwnerHurtByTarget => self.owner_hurt_by_can_continue(),
             Goal::OwnerHurtTarget => self.owner_hurt_can_continue(),
             Goal::Beg => self.beg_can_continue(),
             Goal::OcelotAttack => self.ocelot_attack_can_run(),
+            goal @ (Goal::HighestDamage | Goal::WitherSkulls | Goal::LookAtTarget) => {
+                self.wither_can_continue(goal)
+            }
+            goal @ (Goal::FireAtTarget | Goal::JumpAroundTarget | Goal::MoveAroundTarget) => {
+                self.breeze_can_continue(goal)
+            }
+            Goal::RiseToLiquidLevel => self.rise_can_run(),
+            Goal::MoveToLiquid => self.go_to_liquid_can_continue(),
+            Goal::LookAroundAndSit => self.sit_can_continue(),
+            Goal::SitOnBlock => self.seat_can_continue(),
+            Goal::FollowCaravan => self.caravan_can_continue(),
             Goal::Tempt => {
-                let Some(goal) = self.config::<TemptGoal>() else {
+                let Some(goal) = self.tempt_goal() else {
                     return false;
                 };
                 let Some(player) = self.player(self.states.tempt.player) else {
@@ -1472,8 +2143,9 @@ impl GoalCallbacks for GoalContext<'_> {
         }
     }
 
-    fn interruptible(&mut self, _id: GoalId) -> bool {
-        true
+    fn interruptible(&mut self, id: GoalId) -> bool {
+        // A jump under way ends by itself.
+        Goal::from_id(id) != Goal::JumpAroundTarget || !self.states.breeze.jumping()
     }
 
     fn start(&mut self, id: GoalId) {
@@ -1497,6 +2169,8 @@ impl GoalCallbacks for GoalContext<'_> {
                 self.effects.persistent = true;
                 self.effects.tempted = Some(true);
                 self.states.tempt.repath = 0;
+                let event = self.config::<TemptGoal>().and_then(|g| g.on_start.clone());
+                self.effects.events.extend(event);
             }
             Goal::FollowParent => self.states.parent_repath = 0,
             Goal::LookAtPlayer => {
@@ -1556,7 +2230,11 @@ impl GoalCallbacks for GoalContext<'_> {
             }
             Goal::LeapAtTarget => self.leap_start(),
             Goal::Leash => self.leash_start(),
-            Goal::TakeBlock | Goal::PlaceBlock | Goal::ControlledByPlayer => {}
+            Goal::TakeBlock
+            | Goal::PlaceBlock
+            | Goal::ControlledByPlayer
+            | Goal::RunAround
+            | Goal::RideTamed => {}
             Goal::MoveTowardsTarget => self.approach_start(),
             Goal::TargetWhenPushed => self.pushed_start(),
             Goal::RaidGarden => self.raid_start(),
@@ -1573,7 +2251,15 @@ impl GoalCallbacks for GoalContext<'_> {
             | Goal::SquidDive
             | Goal::SquidStranded
             | Goal::SquidFlee) => self.squid_start(goal),
-            Goal::DrinkPotion => self.drink_start(),
+            Goal::DrinkPotion | Goal::DrinkMilk => self.drink_start(),
+            Goal::TradeInterest => self.interest_start(),
+            Goal::FollowCaptain => self.captain_start(),
+            Goal::HoldGround => self.nav.stop(self.movement),
+            Goal::RandomBlock => self.random_block_start(),
+            Goal::MoveToVillage => self.go_to_village_start(),
+            Goal::Cheer => self.cheer_start(),
+            Goal::KnockbackRoar => self.knockback_roar_start(),
+            Goal::CheerSurvival => self.survival_start(),
             Goal::ChargeHeldItem => self.load_start(),
             Goal::SummonEntity => self.summon_start(),
             Goal::SendEvent => self.send_event_start(),
@@ -1584,11 +2270,86 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::OwnerHurtTarget => self.owner_hurt_start(),
             Goal::Beg => self.beg_start(),
             Goal::OcelotAttack => self.ocelot_attack_start(),
+            goal @ (Goal::HighestDamage | Goal::WitherSkulls | Goal::LookAtTarget) => {
+                self.wither_start(goal)
+            }
+            goal @ (Goal::FireAtTarget | Goal::JumpAroundTarget | Goal::MoveAroundTarget) => {
+                self.breeze_start(goal)
+            }
             Goal::AvoidBlock => self.avoid_block_start(),
             Goal::AdmireItem => self.admire_start(),
             Goal::Barter => self.effects.hand = Some(super::HandWork::Trade),
             Goal::GoHome => self.go_home_start(),
+            goal @ (Goal::MoveToWater | Goal::MoveToLand | Goal::LayEgg | Goal::StompTurtleEgg) => {
+                self.shore_start(goal)
+            }
+            goal @ (Goal::SwimUpForBreath | Goal::RandomBreach | Goal::SwimWithEntity) => {
+                self.dolphin_start(goal)
+            }
+            Goal::PlayDead => self.play_dead_start(),
+            goal @ (Goal::Croak | Goal::EatMob) => self.frog_start(goal),
+            Goal::HomeRestriction => self.restriction_start(),
+            Goal::MoveToBlock => self.go_to_block_start(),
+            Goal::RandomHover => {
+                let speed = self
+                    .config::<RandomHoverGoal>()
+                    .map_or(1.0, |goal| goal.speed_multiplier);
+                self.follow_staged(speed);
+            }
+            Goal::RandomFly => {
+                let speed = self
+                    .config::<RandomFlyGoal>()
+                    .map_or(1.0, |goal| goal.speed_multiplier);
+                self.follow_staged(speed);
+            }
+            Goal::CircleAnchor => self.circle_start(),
+            Goal::Swoop => self.swoop_start(),
+            Goal::GuardianAttack => self.beam_start(),
+            Goal::AquaticCharge => self.aquatic_charge_start(),
+            Goal::GiveToOwner | Goal::GiveToNoteBlock | Goal::StayNearNoteBlock => {
+                self.deliver_start()
+            }
+            Goal::Emerge => self.emerge_start(),
+            Goal::Dig => self.dig_start(),
+            Goal::Roar => self.roar_start(),
+            Goal::SonicBoom => self.boom_start(),
+            Goal::Investigate => self.investigate_start(),
+            Goal::Sniff => self.sniff_start(),
+            Goal::FollowMob => self.follow_mob_start(),
+            Goal::UseKineticWeapon => self.spear_start(),
             Goal::NearestPrioritizedTarget => self.prioritized_start(),
+            Goal::TradeWithPlayer => self.nav.stop(self.movement),
+            Goal::LookAtTradingPlayer => {}
+            goal @ (Goal::Sleep | Goal::Work | Goal::Mingle | Goal::Hide) => {
+                self.errand_start(goal)
+            }
+            Goal::ReturnToDwelling => self.return_start(),
+            Goal::DefendVillage => self.defend_start(),
+            Goal::MakeLove => self.court_start(),
+            Goal::ReceiveLove => self.nav.stop(self.movement),
+            Goal::ShareItems => {}
+            Goal::HarvestFarm => self.harvest_start(),
+            Goal::FertilizeFarm => self.fertilize_start(),
+            goal @ (Goal::Nap
+            | Goal::FindCover
+            | Goal::Pounce
+            | Goal::EatCarriedItem
+            | Goal::DefendTrusted
+            | Goal::LayDown
+            | Goal::RandomSitting
+            | Goal::Snacking
+            | Goal::Scared
+            | Goal::Sneeze
+            | Goal::Roll
+            | Goal::SearchAndDig) => self.land_start(goal),
+            Goal::RiseToLiquidLevel => {}
+            Goal::MoveToLiquid => self.go_to_liquid_start(),
+            Goal::LookAroundAndSit => self.sit_start(),
+            Goal::SitOnBlock => self.seat_start(),
+            Goal::FollowCaravan => self.caravan_start(),
+            Goal::TransportItems => self.transport_start(),
+            Goal::TakeFlower => self.take_flower_start(),
+            Goal::OfferFlower => self.offer_start(),
         }
     }
 
@@ -1604,9 +2365,19 @@ impl GoalCallbacks for GoalContext<'_> {
             | Goal::MergeWithStone
             | Goal::MoveTowardsTarget
             | Goal::MountPathing
+            | Goal::RunAround
             | Goal::Leash
+            | Goal::GiveToOwner
+            | Goal::GiveToNoteBlock
+            | Goal::StayNearNoteBlock
             | Goal::FollowOwner => self.nav.stop(self.movement),
             Goal::StayWhileSitting | Goal::TeleportToOwner => {}
+            Goal::Emerge => self.emerge_stop(),
+            Goal::Dig => self.dig_stop(),
+            Goal::Roar => self.roar_stop(),
+            Goal::SonicBoom => self.boom_stop(),
+            Goal::Investigate => self.investigate_stop(),
+            Goal::Sniff => self.sniff_stop(),
             Goal::TargetWhenPushed => self.target_stop(super::targeting::TargetSource::Pushed),
             Goal::FindMount => self.find_mount_stop(),
             Goal::OwnerHurtByTarget => {
@@ -1615,6 +2386,12 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::OwnerHurtTarget => self.target_stop(super::targeting::TargetSource::OwnerHurt),
             Goal::Beg => self.beg_stop(),
             Goal::OcelotAttack => self.ocelot_attack_stop(),
+            goal @ (Goal::HighestDamage | Goal::WitherSkulls | Goal::LookAtTarget) => {
+                self.wither_stop(goal)
+            }
+            goal @ (Goal::FireAtTarget | Goal::JumpAroundTarget | Goal::MoveAroundTarget) => {
+                self.breeze_stop(goal)
+            }
             Goal::WakeUpFriends
             | Goal::Swell
             | Goal::HopFloat
@@ -1626,9 +2403,52 @@ impl GoalCallbacks for GoalContext<'_> {
             | Goal::PlaceBlock
             | Goal::AdmireItem
             | Goal::Barter
-            | Goal::ControlledByPlayer => {}
+            | Goal::ControlledByPlayer
+            | Goal::RideTamed => {}
             Goal::AvoidBlock => self.avoid_block_stop(),
             Goal::GoHome => self.go_home_stop(),
+            Goal::TradeWithPlayer | Goal::LookAtTradingPlayer => {}
+            goal @ (Goal::Sleep | Goal::Work | Goal::Mingle | Goal::Hide) => self.errand_stop(goal),
+            Goal::ReturnToDwelling => self.nav.stop(self.movement),
+            Goal::DefendVillage => self.target_stop(super::targeting::TargetSource::Village),
+            Goal::MakeLove => self.court_stop(),
+            Goal::ReceiveLove => {}
+            Goal::ShareItems => self.share_stop(),
+            Goal::HarvestFarm => self.harvest_stop(),
+            Goal::FertilizeFarm => self.fertilize_stop(),
+            goal @ (Goal::MoveToWater | Goal::MoveToLand | Goal::LayEgg | Goal::StompTurtleEgg) => {
+                self.shore_stop(goal)
+            }
+            goal @ (Goal::SwimUpForBreath | Goal::RandomBreach | Goal::SwimWithEntity) => {
+                self.dolphin_stop(goal)
+            }
+            Goal::PlayDead => self.play_dead_stop(),
+            goal @ (Goal::Croak | Goal::EatMob) => self.frog_stop(goal),
+            Goal::HomeRestriction | Goal::RandomHover | Goal::RandomFly => {
+                self.nav.stop(self.movement)
+            }
+            Goal::MoveToBlock => self.go_to_block_stop(),
+            Goal::CircleAnchor => {}
+            Goal::Swoop => self.swoop_stop(),
+            Goal::GuardianAttack => self.beam_stop(),
+            Goal::AquaticCharge => self.aquatic_charge_stop(),
+            Goal::FollowMob => self.follow_mob_stop(),
+            Goal::UseKineticWeapon => self.spear_stop(),
+            goal @ (Goal::Nap
+            | Goal::FindCover
+            | Goal::Pounce
+            | Goal::EatCarriedItem
+            | Goal::DefendTrusted
+            | Goal::LayDown
+            | Goal::RandomSitting
+            | Goal::Snacking
+            | Goal::Scared
+            | Goal::Sneeze
+            | Goal::Roll
+            | Goal::SearchAndDig) => self.land_stop(goal),
+            Goal::TransportItems => self.transport_stop(),
+            Goal::TakeFlower => self.take_flower_stop(),
+            Goal::OfferFlower => self.offer_stop(),
             Goal::NearestPrioritizedTarget => {
                 self.target_stop(super::targeting::TargetSource::Prioritized)
             }
@@ -1648,6 +2468,8 @@ impl GoalCallbacks for GoalContext<'_> {
                 self.states.tempt.last_seen = None;
                 self.states.tempt.cooldown = TEMPT_COOLDOWN_TICKS;
                 self.effects.tempted = Some(false);
+                let ended = self.tempt_goal().and_then(|goal| goal.on_end.clone());
+                self.effects.events.extend(ended);
             }
             Goal::LookAtPlayer => self.states.look_player = None,
             Goal::LookAtEntity => self.states.look_mob = None,
@@ -1675,9 +2497,23 @@ impl GoalCallbacks for GoalContext<'_> {
             | Goal::SquidStranded
             | Goal::SquidFlee => {}
             Goal::DrinkPotion => self.drink_stop(),
+            Goal::DrinkMilk => self.milk_stop(),
+            Goal::TradeInterest => self.interest_stop(),
+            Goal::HoldGround => {}
+            Goal::FollowCaptain | Goal::RandomBlock | Goal::MoveToVillage => {
+                self.nav.stop(self.movement)
+            }
+            Goal::Cheer => self.cheer_stop(),
+            Goal::KnockbackRoar => self.knockback_roar_stop(),
+            Goal::CheerSurvival => self.survival_stop(),
             Goal::ChargeHeldItem => self.load_stop(),
             Goal::SummonEntity => self.summon_stop(),
             Goal::SendEvent => self.send_event_stop(),
+            Goal::RiseToLiquidLevel => {}
+            Goal::MoveToLiquid => self.go_to_liquid_stop(),
+            Goal::LookAroundAndSit => self.sit_stop(),
+            Goal::SitOnBlock => self.seat_stop(),
+            Goal::FollowCaravan => self.caravan_stop(),
         }
     }
 
@@ -1692,6 +2528,7 @@ impl GoalCallbacks for GoalContext<'_> {
                 }
             }
             Goal::Panic => {
+                self.cry();
                 self.states.panic_repath = self.states.panic_repath.saturating_sub(1);
                 if self.states.panic_repath == 0 {
                     self.states.panic_repath = PANIC_REPATH_TICKS;
@@ -1712,23 +2549,85 @@ impl GoalCallbacks for GoalContext<'_> {
             | Goal::PlaceBlock
             | Goal::Barter
             | Goal::MoveTowardsTarget
+            | Goal::MoveToLiquid
             | Goal::TimerFlag1
             | Goal::TimerFlag2
             | Goal::TimerFlag3
             | Goal::StayWhileSitting
-            | Goal::TeleportToOwner => {}
+            | Goal::TeleportToOwner
+            | Goal::Emerge
+            | Goal::Sniff => {}
+            Goal::Dig => self.dig_tick(),
+            Goal::Roar => self.roar_tick(),
+            Goal::SonicBoom => self.boom_tick(),
+            Goal::Investigate => self.investigate_tick(),
+            Goal::RiseToLiquidLevel => self.rise_tick(),
+            Goal::LookAroundAndSit => self.sit_tick(),
+            Goal::SitOnBlock => self.seat_tick(),
+            Goal::FollowCaravan => self.caravan_tick(),
             Goal::RaidGarden => self.raid_tick(),
             Goal::RamAttack => self.ram_tick(),
             Goal::JumpToBlock => self.jump_tick(),
             Goal::AvoidBlock => self.avoid_block_tick(),
             Goal::AdmireItem => self.admire_tick(),
             Goal::GoHome => self.go_home_tick(),
+            goal @ (Goal::MoveToWater | Goal::MoveToLand | Goal::LayEgg | Goal::StompTurtleEgg) => {
+                self.shore_tick(goal)
+            }
+            goal @ (Goal::SwimUpForBreath | Goal::RandomBreach | Goal::SwimWithEntity) => {
+                self.dolphin_tick(goal)
+            }
+            Goal::PlayDead => self.play_dead_tick(),
+            goal @ (Goal::Croak | Goal::EatMob) => self.frog_tick(goal),
+            Goal::HomeRestriction | Goal::RandomHover | Goal::RandomFly => {}
+            Goal::MoveToBlock => self.go_to_block_tick(),
+            Goal::CircleAnchor => self.circle_tick(),
+            Goal::Swoop => self.swoop_tick(),
+            Goal::GuardianAttack => self.beam_tick(),
+            Goal::AquaticCharge => self.aquatic_charge_tick(),
+            Goal::GiveToOwner => self.give_tick(Recipient::Owner),
+            Goal::GiveToNoteBlock => self.give_tick(Recipient::NoteBlock),
+            Goal::StayNearNoteBlock => self.stay_near_tick(),
+            Goal::FollowMob => self.follow_mob_tick(),
+            Goal::UseKineticWeapon => self.spear_tick(),
+            goal @ (Goal::Nap
+            | Goal::FindCover
+            | Goal::Pounce
+            | Goal::EatCarriedItem
+            | Goal::DefendTrusted
+            | Goal::LayDown
+            | Goal::RandomSitting
+            | Goal::Snacking
+            | Goal::Scared
+            | Goal::Sneeze
+            | Goal::Roll
+            | Goal::SearchAndDig) => self.land_tick(goal),
+            Goal::TransportItems => self.transport_tick(),
+            Goal::TakeFlower => self.take_flower_tick(),
+            Goal::OfferFlower => self.offer_tick(),
             Goal::MountPathing => self.mount_pathing_tick(),
             Goal::FindMount => self.find_mount_tick(),
             Goal::ControlledByPlayer => self.steered_tick(),
+            Goal::RunAround => self.run_around_tick(),
+            Goal::RideTamed => self.ride_tamed_tick(),
             Goal::FollowOwner => self.follow_owner_tick(),
             Goal::Beg => self.beg_tick(),
             Goal::OcelotAttack => self.ocelot_attack_tick(),
+            Goal::TradeWithPlayer => self.nav.stop(self.movement),
+            Goal::LookAtTradingPlayer => self.look_at_customer(),
+            goal @ (Goal::Sleep | Goal::Work | Goal::Mingle | Goal::Hide) => self.errand_tick(goal),
+            Goal::ReturnToDwelling => {}
+            Goal::MakeLove => self.court_tick(),
+            Goal::ReceiveLove => self.courted_tick(),
+            Goal::ShareItems => self.share_tick(),
+            Goal::HarvestFarm => self.harvest_tick(),
+            Goal::FertilizeFarm => self.fertilize_tick(),
+            goal @ (Goal::HighestDamage | Goal::WitherSkulls | Goal::LookAtTarget) => {
+                self.wither_tick(goal)
+            }
+            goal @ (Goal::FireAtTarget | Goal::JumpAroundTarget | Goal::MoveAroundTarget) => {
+                self.breeze_tick(goal)
+            }
             Goal::WakeUpFriends => self.wake_tick(),
             Goal::Leash => self.leash_tick(),
             Goal::Swell => {
@@ -1753,7 +2652,8 @@ impl GoalCallbacks for GoalContext<'_> {
             | Goal::NearestPrioritizedTarget
             | Goal::TargetWhenPushed
             | Goal::OwnerHurtByTarget
-            | Goal::OwnerHurtTarget => self.target_tick(),
+            | Goal::OwnerHurtTarget
+            | Goal::DefendVillage => self.target_tick(),
             Goal::MeleeAttack => self.melee_tick(),
             Goal::PickupItems => self.pickup_tick(),
             Goal::EquipItem => self.equip_tick(),
@@ -1765,12 +2665,19 @@ impl GoalCallbacks for GoalContext<'_> {
             | Goal::SquidDive
             | Goal::SquidStranded
             | Goal::SquidFlee) => self.squid_tick(goal),
-            Goal::DrinkPotion => self.drink_tick(),
+            Goal::DrinkPotion | Goal::DrinkMilk => self.drink_tick(),
+            Goal::TradeInterest => self.interest_tick(),
+            Goal::FollowCaptain => self.captain_tick(),
+            Goal::HoldGround => self.hold_tick(),
+            Goal::RandomBlock | Goal::MoveToVillage => {}
+            Goal::Cheer => self.cheer_tick(),
+            Goal::KnockbackRoar => self.knockback_roar_tick(),
+            Goal::CheerSurvival => self.survival_tick(),
             Goal::ChargeHeldItem => self.load_tick(),
             Goal::SummonEntity => self.summon_tick(),
             Goal::SendEvent => self.send_event_tick(),
             Goal::Tempt => {
-                let Some(goal) = self.config::<TemptGoal>() else {
+                let Some(goal) = self.tempt_goal() else {
                     return;
                 };
                 let Some(player) = self.player(self.states.tempt.player) else {
@@ -1790,6 +2697,9 @@ impl GoalCallbacks for GoalContext<'_> {
                 let close = (PLAYER_BOX_WIDTH + self.body.width) * 0.5 + f64::from(stop);
                 if delta.length_squared() < close * close {
                     self.nav.stop(self.movement);
+                    return;
+                }
+                if self.float_to(player.eye) {
                     return;
                 }
                 if self.states.tempt.repath == 0 || self.nav.is_done() {

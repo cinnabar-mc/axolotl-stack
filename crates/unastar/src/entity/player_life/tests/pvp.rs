@@ -576,7 +576,7 @@ fn attacks_in_one_tick_apply_in_bds_order() {
 // --- The attack through the server's packet queues --------------------------
 
 /// Route `packet` from the player with `session`.
-fn route_from(h: &mut Harness, session: u64, packet: impl Into<McpePacket>) {
+pub(super) fn route_from(h: &mut Harness, session: u64, packet: impl Into<McpePacket>) {
     let packet: McpePacket = packet.into();
     let mut buf = BytesMut::new();
     packet.data.encode_inner(&mut buf, 0, 0).unwrap();
@@ -586,7 +586,7 @@ fn route_from(h: &mut Harness, session: u64, packet: impl Into<McpePacket>) {
 
 /// One `PlayerAuthInput` standing (or walking forward) at `feet`, at rest
 /// on the ground (a vanilla client reports 0.0784 down).
-fn input(
+pub(super) fn input(
     feet: DVec3,
     forward: bool,
     flags: &[EnumsPlayerAuthInputPacketPayloadInputData],
@@ -617,7 +617,7 @@ fn input(
 
 /// `attacker`'s attack on the player with runtime id `target`, naming its
 /// held slot and item and its own position.
-fn attack_packet(
+pub(super) fn attack_packet(
     h: &mut Harness,
     attacker: Entity,
     target: u64,

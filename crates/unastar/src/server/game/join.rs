@@ -4,13 +4,18 @@
 
 use super::GameServer;
 use super::client_packets::permissions::{Access, access_of};
+use super::client_packets::screens::ScreenOptions;
 use super::roster;
+use crate::dimension::ActorRef;
+use crate::dimension::Dimension;
 use crate::entity::components::{
     ArmourInventory, Experience, GameMode, Health, HeldSlot, Hunger, MainInventory, OffhandSlot,
     PlayerSession, PlayerUi, RuntimeEntityId,
 };
 use crate::entity::player_life::actor_data::{PlayerActorData, join_actor_data};
+use crate::entity::player_life::anchor_spawn::AnchorSpawn;
 use crate::entity::player_life::attributes::player_attributes;
+use crate::entity::player_life::respawn::{PlayerSpawnPoint, feet_block, spawn_position_packet};
 use crate::world::clock;
 use crate::world::rules::{Difficulty, GameRules, WorldTime};
 use bevy_ecs::prelude::{Entity, World};
@@ -26,6 +31,10 @@ use jolyne::valentine::{
 };
 use jolyne::valentine::{SetActorDataPacket, UpdateAbilitiesPacket, UpdateAttributesPacket};
 use tracing::debug;
+
+pub(crate) mod preload;
+#[cfg(test)]
+mod rejoin_tests;
 
 /// Every ability bit BDS 1.26.51 marks as set in a player's base layer.
 const BASE_ABILITIES_SET: u32 = 0xF_FFFF;
@@ -124,8 +133,23 @@ impl GameServer {
             let _ = session.send(McpePacket::from(packet.clone()));
         }
 
-        // No personal spawn point: every coordinate `i32::MIN`, dimension 3.
-        let _ = session.send(McpePacket::from(join_spawn_position()));
+        // The player's own spawn point, if it has one (`testdata/bds-rejoin.json`).
+        let spawn_point =
+            world
+                .get::<PlayerSpawnPoint>(entity)
+                .map_or_else(join_spawn_position, |point| {
+                    let kind = EnumsSpawnPositionType::Playerrespawn;
+                    let block = feet_block(point.position);
+                    let anchor = AnchorSpawn::of(world, entity);
+                    let dimension = anchor.map_or(Dimension::Overworld, |spawn| spawn.dimension);
+                    SetSpawnPositionPacket {
+                        dimensiontype: DimensionType {
+                            value: dimension.wire(),
+                        },
+                        ..spawn_position_packet(kind, block, point.bed)
+                    }
+                });
+        let _ = session.send(McpePacket::from(spawn_point));
         // The world clock registry, then the difficulty (BDS join order).
         let _ = session.send(McpePacket::from(clock::clock_registry_packet(
             *world.resource::<WorldTime>(),
@@ -155,11 +179,11 @@ impl GameServer {
         // abilities in the same order.
         let own = world.get::<roster::RosterEntry>(entity);
         let _ = session.send(McpePacket::from(roster::join_list(
-            online.iter().map(|(_, entry)| *entry),
+            online.iter().map(|other| other.entry),
             own.map(roster::RosterEntry::uuid),
         )));
-        for (player, _) in &online {
-            if let Some(abilities) = player_abilities(world, *player) {
+        for other in &online {
+            if let Some(abilities) = player_abilities(other.world, other.player) {
                 let _ = session.send(McpePacket::from(abilities));
             }
         }
@@ -227,6 +251,12 @@ impl GameServer {
             .packet()
             .clone();
         let _ = session.send(McpePacket::from(commands));
+        // Only a player that played before is told how it left its screens.
+        if let Some(screens) = world.get::<ScreenOptions>(entity) {
+            for packet in screens.packets() {
+                let _ = session.send(packet);
+            }
+        }
         debug!(?game_mode, "Sent join packets");
     }
 
@@ -242,11 +272,9 @@ impl GameServer {
         let online = roster::online(world);
         let count = crate::entity::player_life::sleep::sleeping_players_event(world, None);
         let abilities = player_abilities(world, entity);
-        for (other, _) in &online {
-            if *other == entity {
-                continue;
-            }
-            if let Some(session) = world.get::<PlayerSession>(*other) {
+        let joined = ActorRef::of(world, entity);
+        for other in online.iter().filter(|other| other.actor() != joined) {
+            if let Some(session) = other.world.get::<PlayerSession>(other.player) {
                 let _ = session.send(McpePacket::from(count.clone()));
                 let _ = session.send(McpePacket::from(roster::join_list([entry], None)));
                 let _ = session.send(McpePacket::from(roster::adventure_settings()));
@@ -268,11 +296,9 @@ impl GameServer {
         let online = roster::online(world);
         let count = crate::entity::player_life::sleep::sleeping_players_event(world, Some(entity));
         let remove = roster::remove_packet(entry.uuid());
-        for (other, _) in &online {
-            if *other == entity {
-                continue;
-            }
-            if let Some(session) = world.get::<PlayerSession>(*other) {
+        let left = ActorRef::of(world, entity);
+        for other in online.iter().filter(|other| other.actor() != left) {
+            if let Some(session) = other.world.get::<PlayerSession>(other.player) {
                 let _ = session.send(McpePacket::from(count.clone()));
                 let _ = session.send(McpePacket::from(remove.clone()));
             }
@@ -282,8 +308,7 @@ impl GameServer {
 
 /// The join's `SetSpawnPosition` for a player without a spawn point of its
 /// own: BDS sends `Playerrespawn` with every coordinate `i32::MIN` and
-/// dimension 3, which names no dimension. The join of a player with a saved
-/// `/spawnpoint` is not measured, so every join sends this packet.
+/// dimension 3, which names no dimension.
 pub(crate) fn join_spawn_position() -> SetSpawnPositionPacket {
     let unset = BlockPos {
         x: i32::MIN,
@@ -326,12 +351,20 @@ fn send_inventory(world: &World, entity: Entity, select_slot: bool) {
     let encode = |stack: &crate::item::ItemStack| {
         wire_item(stack, block_ids).expect("registered player stack has encodable fields")
     };
-    let main = world
-        .get::<MainInventory>(entity)
-        .expect("player inventory");
-    let armour = world.get::<ArmourInventory>(entity).expect("player armour");
-    let offhand = world.get::<OffhandSlot>(entity).expect("player offhand");
-    let ui = world.get::<PlayerUi>(entity).expect("player UI");
+    // Every player joins with all of them (`spawn_player`).
+    let (Some(main), Some(armour), Some(offhand), Some(ui), Some(held)) = (
+        world.get::<MainInventory>(entity),
+        world.get::<ArmourInventory>(entity),
+        world.get::<OffhandSlot>(entity),
+        world.get::<PlayerUi>(entity),
+        world.get::<HeldSlot>(entity),
+    ) else {
+        tracing::error!(
+            ?entity,
+            "A player without all its inventories is not sent them"
+        );
+        return;
+    };
     let empty_item = CerealizerNetworkItemStackDescriptorSerializedData::default();
     let mut armour_slots = Vec::with_capacity(5);
     armour_slots.extend(armour.slots().iter().map(&encode));
@@ -352,12 +385,23 @@ fn send_inventory(world: &World, entity: Entity, select_slot: bool) {
             storage_item: empty_item.clone(),
         }));
     }
-    let held_slot = world.get::<HeldSlot>(entity).expect("player held slot").0;
     let _ = session.send(McpePacket::from(jolyne::valentine::PlayerHotbarPacket {
-        selected_slot: u32::from(held_slot),
+        selected_slot: u32::from(held.0),
         container_id: INVENTORY_WINDOW,
         shouldselectslot: select_slot,
     }));
+}
+
+/// The game mode of its own a stored player has; `None` when it follows the
+/// world's default (stored as 5, the wire's `default`).
+pub(crate) fn own_game_mode(stored: u8) -> Option<GameMode> {
+    match stored {
+        0 => Some(GameMode::Survival),
+        1 => Some(GameMode::Creative),
+        2 => Some(GameMode::Adventure),
+        6 => Some(GameMode::Spectator),
+        _ => None,
+    }
 }
 
 /// A game mode as the wire names it.
@@ -423,6 +467,70 @@ mod bds_join_payload_tests {
         let mut out = Vec::new();
         packet.encode(&mut out).unwrap();
         out
+    }
+
+    /// What the server sends a joining player, where the member join has it:
+    /// `SetCommandsEnabled` between the difficulty and the adventure settings,
+    /// `SetHealth` with the player's health right before the spawn status, and
+    /// each once.
+    #[test]
+    fn commands_and_health_are_told_where_bds_tells_them() {
+        use crate::server::game::PlayerSpawnData;
+        use crate::server::game::capture_replay::{FEET, Replay};
+        use jolyne::valentine::{McpePacketData, McpePacketName as Name};
+
+        let mut h = Replay::new();
+        let (tx, mut rx) = tokio::sync::mpsc::channel(1 << 14);
+        let player = h
+            .server
+            .spawn_player(PlayerSpawnData {
+                session_id: 9,
+                display_name: "Late".into(),
+                xuid: None,
+                uuid: Some(uuid::Uuid::from_u128(9).to_string()),
+                runtime_id: 9,
+                position: FEET + glam::DVec3::Y * crate::entity::PLAYER_EYE_HEIGHT,
+                outbound_tx: tx,
+                saved_data: None,
+                chunk_radius: 1,
+            })
+            .unwrap();
+        h.world().get_mut::<Health>(player).unwrap().current = 13.0;
+        let mut sent = Vec::new();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        let names = |sent: &[McpePacketData]| -> Vec<Name> {
+            sent.iter().map(McpePacketData::packet_id).collect()
+        };
+        while !names(&sent).contains(&Name::PlayStatusPacket) {
+            assert!(std::time::Instant::now() < deadline, "never spawned");
+            h.tick();
+            sent.extend(std::iter::from_fn(|| {
+                rx.try_recv().ok().map(|packet| packet.data)
+            }));
+        }
+        let names = names(&sent);
+        let only = |name: Name| {
+            let mut at = (0..names.len()).filter(|&index| names[index] == name);
+            let first = at.next().unwrap();
+            assert_eq!(at.next(), None, "{name:?} is sent once");
+            first
+        };
+        let commands = only(Name::SetCommandsEnabledPacket);
+        assert_eq!(names[commands - 1], Name::SetDifficultyPacket);
+        assert_eq!(names[commands + 1], Name::UpdateAdventureSettingsPacket);
+        let McpePacketData::SetCommandsEnabledPacket(enabled) = &sent[commands] else {
+            unreachable!("found by its id");
+        };
+        assert_eq!(
+            encode(enabled),
+            captured("00034-SetCommandsEnabledPacket.bin")
+        );
+        let health = only(Name::SetHealthPacket);
+        assert_eq!(names[health + 1], Name::PlayStatusPacket);
+        let McpePacketData::SetHealthPacket(told) = &sent[health] else {
+            unreachable!("found by its id");
+        };
+        assert_eq!(told.health, 13);
     }
 
     /// The fixed packets of the join are byte-identical to BDS's.

@@ -247,6 +247,8 @@ fn new_thrown_actors_have_their_boxes_and_families() {
             &["wind_charge", "breeze_wind_charge_projectile"],
         ),
         ("llama_spit", 0.31, &["llama_spit"]),
+        ("fireball", 1.0, &["fireball"]),
+        ("small_fireball", 0.31, &["small_fireball"]),
     ] {
         let id = format!("minecraft:{actor}");
         let at = DVec3::new(2.5, -58.0, 2.5);

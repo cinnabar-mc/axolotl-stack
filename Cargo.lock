@@ -5340,6 +5340,7 @@ dependencies = [
  "base64 0.22.1",
  "bevy_ecs",
  "bevy_tasks",
+ "bevy_utils",
  "bitflags 2.10.0",
  "bleveldb",
  "bytes",
@@ -5364,6 +5365,7 @@ dependencies = [
  "toml_edit 0.22.27",
  "tracing",
  "tracing-subscriber",
+ "twox-hash",
  "unastar-data",
  "unastar-packs",
  "unastar-rules",
@@ -5382,6 +5384,7 @@ version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
  "bytes",
+ "flate2",
  "prettyplease",
  "proc-macro2",
  "quote",
@@ -5470,7 +5473,7 @@ dependencies = [
 
 [[package]]
 name = "unastar_api"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "wit-bindgen 0.53.0",

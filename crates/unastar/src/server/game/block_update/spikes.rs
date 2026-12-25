@@ -117,18 +117,18 @@ pub(crate) fn check(world: &mut World, pos: IVec3, entry: &BlockEntry, state: u3
     true
 }
 
-/// The spike a player looking at `pitch` places at `pos`: pointing up when it
-/// looks down (and level) and hanging when it looks up, else the other way
-/// round; `None` where neither holds.
+/// The spike a click places at `pos`: hanging from a block clicked from below
+/// (`under`), else on the floor, whatever the player looks at (BDS 1.26.51, on a wall
+/// between a floor and a ceiling at pitches -60 to 60); the other way round where
+/// only that holds, and `None` where neither does.
 pub(crate) fn placed(
     blocks: &impl BlockSource,
     pos: IVec3,
     entry: &BlockEntry,
     state: u32,
-    pitch: f32,
+    under: bool,
 ) -> Option<u32> {
-    let looks_up = pitch < 0.0;
-    let hanging = [looks_up, !looks_up]
+    let hanging = [under, !under]
         .into_iter()
         .find(|&hanging| holds(blocks, pos, entry, hanging))?;
     let state = entry.with_state_value(state, "hanging", StateValue::Byte(u8::from(hanging)))?;

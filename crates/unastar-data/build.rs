@@ -21,8 +21,12 @@ mod component_defaults;
 mod items_recipes;
 #[path = "build/loot.rs"]
 mod loot;
+#[path = "build/map_colors.rs"]
+mod map_colors;
 #[path = "build/spawn_rules.rs"]
 mod spawn_rules;
+#[path = "build/trades.rs"]
+mod trades;
 
 use std::path::PathBuf;
 
@@ -52,5 +56,12 @@ fn main() {
         &root.join("data/overrides/loot_tables/blocks.json"),
         &out,
     );
+    map_colors::write(
+        &pack,
+        &native,
+        &root.join("data/overrides/map_tints.json"),
+        &out,
+    );
     spawn_rules::write(&pack, &out);
+    trades::write(&pack, &out);
 }

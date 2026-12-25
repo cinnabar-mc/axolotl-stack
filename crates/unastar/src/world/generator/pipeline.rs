@@ -71,10 +71,22 @@ pub trait Generator: Send + Sync + 'static {
     /// Bedrock biome id for a generator-native biome.
     fn bedrock_biome(&self, biome: NativeBiome) -> u32;
 
+    /// The chunk of the nearest stronghold to a block, if this generator makes
+    /// any. Reads thousands of biomes: not for the tick.
+    fn nearest_stronghold(&self, _x: i32, _z: i32) -> Option<(i32, i32)> {
+        None
+    }
+
     /// World spawn inside `bounds`. `chunk_at` returns finished chunks (decorated, with
     /// biomes, all air outside `bounds`) for generators that search the generated
     /// terrain; a search centres itself inside `bounds`.
     fn find_spawn(&self, chunk_at: &dyn Fn(ChunkPos) -> Chunk, bounds: WorldBounds) -> SpawnPoint;
+
+    /// What this generator knows of places it has not generated, if it can be
+    /// searched.
+    fn finder(&self) -> Option<&dyn super::Finder> {
+        None
+    }
 }
 
 /// Bounded single-flight cache keyed by chunk position (FIFO eviction).

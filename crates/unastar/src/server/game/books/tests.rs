@@ -163,6 +163,8 @@ fn opening_a_book_stores_an_empty_page_list_like_bds() {
     assert_eq!(
         names,
         [
+            N::UpdateAttributesPacket,
+            N::SetActorDataPacket,
             N::InventoryContentPacket,
             N::InventoryContentPacket,
             N::InventoryContentPacket,
@@ -172,7 +174,7 @@ fn opening_a_book_stores_an_empty_page_list_like_bds() {
     );
     let native: InventoryContentPacket =
         decode(&format!("{RUN}/book/01631-InventoryContentPacket.bin"));
-    let McpePacketData::InventoryContentPacket(ours) = &sent[0] else {
+    let McpePacketData::InventoryContentPacket(ours) = &sent[2] else {
         unreachable!()
     };
     assert_eq!(
@@ -183,6 +185,65 @@ fn opening_a_book_stores_an_empty_page_list_like_bds() {
         server.ecs.world().get::<OpenBook>(player),
         Some(&OpenBook { slot: 0 })
     );
+}
+
+/// Every use tells the player itself again, as BDS does, of the blank book and of
+/// the signed one it became (`book-held` session): the same attributes
+/// with the same values and the same actor data keys, its interact text included.
+#[test]
+fn using_a_book_tells_the_player_itself_again_like_bds() {
+    let mut server = server();
+    let (player, mut rx) = spawn(&mut server);
+    put_book(&mut server, player, 0);
+    for (attributes, data, signed) in [
+        (
+            "01816-UpdateAttributesPacket",
+            "01817-SetActorDataPacket",
+            false,
+        ),
+        (
+            "02086-UpdateAttributesPacket",
+            "02087-SetActorDataPacket",
+            true,
+        ),
+    ] {
+        let world = server.ecs.world_mut();
+        if signed {
+            apply_book_edit(world, player, &book_edit(0, replace("held")));
+            let sign = Operation::Finalize(jolyne::valentine::types::BookEditActionFinalize {
+                title: "HeldTitle".into(),
+                author: "HeldAuthor".into(),
+                xuid: "".into(),
+            });
+            apply_book_edit(world, player, &book_edit(0, sign));
+        }
+        world.run_system_once(sync_interact_text).unwrap();
+        drain(&mut rx);
+        use_book(&mut server, player, 0);
+        let sent = drain(&mut rx);
+        let [
+            McpePacketData::UpdateAttributesPacket(ours),
+            McpePacketData::SetActorDataPacket(itself),
+            ..,
+        ] = &sent[..]
+        else {
+            panic!("{sent:?}");
+        };
+        let bds: jolyne::valentine::UpdateAttributesPacket =
+            decode(&format!("book-held/held/{attributes}.bin"));
+        assert_eq!(ours.attribute_list, bds.attribute_list, "{attributes}");
+        let bds: SetActorDataPacket = decode(&format!("book-held/held/{data}.bin"));
+        let keys = |packet: &SetActorDataPacket| -> Vec<u32> {
+            packet.actor_data.data.iter().map(|row| row.id).collect()
+        };
+        assert_eq!(keys(itself), keys(&bds), "{data}");
+        let text = |packet: &SetActorDataPacket| {
+            let mut rows = packet.actor_data.data.iter();
+            rows.find(|row| row.id == actor_data_ids::INTERACT_TEXT)
+                .cloned()
+        };
+        assert_eq!(text(itself), text(&bds), "{data}");
+    }
 }
 
 /// The `gate` session: which edits BDS answered as the player selects other

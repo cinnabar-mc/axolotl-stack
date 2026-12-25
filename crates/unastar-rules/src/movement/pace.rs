@@ -19,6 +19,8 @@ use std::time::Duration;
 
 /// Inputs in a second.
 const A_SECOND: f64 = 20.0;
+/// The time of one input.
+pub const TICK: Duration = Duration::from_millis(50);
 
 /// The inputs a client can be behind by and still catch up on: five seconds, after
 /// which RakNet gives up on a connection that is silent.
@@ -31,28 +33,6 @@ const CATCH_UP: u8 = 10;
 /// How much faster than the server's a client's clock may run: a thousandth, many
 /// times what the clocks of two devices differ by.
 const DRIFT: f64 = 1.001;
-
-/// The server's time in inputs. It goes on with the clock and with the server's
-/// ticks, whichever is ahead: a slow server takes the inputs of the time that
-/// went by, and one that ticks as fast as it can (a test) one a tick.
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
-pub struct InputClock {
-    ticks: u64,
-    /// The inputs of the time so far.
-    now: f64,
-}
-
-impl InputClock {
-    /// The next server tick, `running` after the first one: the inputs of the
-    /// time since the last.
-    pub fn tick(&mut self, running: Duration) -> f64 {
-        self.ticks += 1;
-        let now = (self.ticks as f64).max(running.as_secs_f64() * A_SECOND);
-        let step = (now - self.now).max(0.0);
-        self.now = now;
-        step
-    }
-}
 
 /// The inputs a client may still send.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -76,12 +56,13 @@ impl Default for Pace {
 }
 
 impl Pace {
-    /// A server tick went by, in which a client plays `step` inputs
-    /// ([`InputClock::tick`]). If the server itself stood still for longer than
+    /// A server tick, `passed` after the one before: real time, not ticks, or a slow
+    /// server would hold its clients back. If it stood still for longer than
     /// [`BURST`], the inputs of that time wait here, and may be played however many
     /// they are, in the ticks it takes to read them. A server that is only slow keeps
     /// no more than ever: its clients' inputs come with each tick.
-    pub fn tick(&mut self, step: f64) {
+    pub fn tick(&mut self, passed: Duration) {
+        let step = passed.as_secs_f64() * A_SECOND;
         if step >= self.most {
             (self.most, self.late) = (step, CATCH_UP);
         } else {
@@ -112,7 +93,7 @@ mod tests {
     fn taken(pace: &mut Pace, sent: usize, ticks: usize) -> usize {
         (0..ticks)
             .map(|_| {
-                pace.tick(1.0);
+                pace.tick(TICK);
                 (0..sent).filter(|_| pace.take()).count()
             })
             .sum()
@@ -139,7 +120,7 @@ mod tests {
         let mut pace = Pace::default();
         let mut sent = 0.0f64;
         for tick in 0..20 * 60 * 60 * 24 {
-            pace.tick(1.0);
+            pace.tick(TICK);
             while sent <= f64::from(tick) * 1.0005 {
                 assert!(pace.take(), "tick {tick}");
                 sent += 1.0;
@@ -148,7 +129,7 @@ mod tests {
         for silent in [2, 7, 40, 100] {
             for burst in 0..200 {
                 for _ in 0..silent {
-                    pace.tick(1.0);
+                    pace.tick(TICK);
                 }
                 assert!((0..silent).all(|_| pace.take()), "{silent}, {burst}");
             }
@@ -169,13 +150,8 @@ mod tests {
     /// no store for later.
     #[test]
     fn a_server_that_stood_still_plays_what_came_meanwhile() {
-        let mut clock = InputClock::default();
         let mut pace = Pace::default();
-        let mut at = 0.0;
-        let mut tick = |pace: &mut Pace, after: f64| {
-            at += after;
-            pace.tick(clock.tick(Duration::from_secs_f64(at)));
-        };
+        let tick = |pace: &mut Pace, after: f64| pace.tick(Duration::from_secs_f64(after));
         for _ in 0..100 {
             tick(&mut pace, 0.05);
             assert!(pace.take());
@@ -202,12 +178,8 @@ mod tests {
     #[test]
     fn a_slow_server_is_no_store() {
         for rate in [20.0, 12.0, 8.0, 5.0, 2.0] {
-            let (mut clock, mut pace) = (InputClock::default(), Pace::default());
-            let mut at = 0.0;
-            let mut tick = |pace: &mut Pace| {
-                at += 1.0 / rate;
-                pace.tick(clock.tick(Duration::from_secs_f64(at)));
-            };
+            let mut pace = Pace::default();
+            let tick = |pace: &mut Pace| pace.tick(Duration::from_secs_f64(1.0 / rate));
             for _ in 0..(600.0 * rate) as usize {
                 tick(&mut pace);
             }
@@ -250,11 +222,11 @@ mod tests {
                 last
             });
             let mut next = arrive.next();
-            let (mut clock, mut pace) = (InputClock::default(), Pace::default());
+            let mut pace = Pace::default();
             let mut now = 0.0;
             while next.is_some() {
                 now += 1.0 / rate;
-                pace.tick(clock.tick(Duration::from_secs_f64(now)));
+                pace.tick(Duration::from_secs_f64(1.0 / rate));
                 for _ in 0..64 {
                     if next.is_none_or(|at| at > now) {
                         break;
@@ -264,19 +236,5 @@ mod tests {
                 }
             }
         }
-    }
-
-    /// Slow ticks and fast ones: the time counts, by the clock or by the ticks.
-    #[test]
-    fn a_clock_goes_with_the_time_or_the_ticks() {
-        let total = |each: f64| {
-            let mut clock = InputClock::default();
-            (1..=100)
-                .map(|tick| clock.tick(Duration::from_secs_f64(each * f64::from(tick))))
-                .sum::<f64>()
-        };
-        assert!((total(0.05) - 100.0).abs() < 1.0e-6);
-        assert!((total(0.1) - 200.0).abs() < 1.0e-6);
-        assert!((total(0.0001) - 100.0).abs() < 1.0e-6);
     }
 }

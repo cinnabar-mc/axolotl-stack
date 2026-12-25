@@ -6,7 +6,8 @@
 //! **A click on a bed** (either half, any held item, [`used`]) runs these
 //! checks in order; each refusal is a grey `tile.bed.*` message to the
 //! clicking player ([`bed_message`]):
-//! 1. the bed is taken (its head's `occupied_bit`): `occupied`. A bed marked
+//! 1. the bed is taken (its head's `occupied_bit`): `occupied`. A villager in
+//!    it gets up instead (`mob::village::bed`). A bed marked
 //!    so with nobody in it (its sleeper was lost with a server that did not
 //!    shut down) is freed by the click and answers like any other; what BDS
 //!    says to such a bed is not measured;
@@ -22,6 +23,9 @@
 //!    rain and lightning at full level make noon dark enough;
 //! 5. a monster (the `monster` family, a dying one too) has a box in the
 //!    head's block grown by 8, 5 and 8 ([`MONSTER_REACH`]): `notSafe`.
+//!
+//! Outside the Overworld (`DimensionRules::beds`) none of that is asked: the
+//! bed blows up ([`explode`]).
 //!
 //! A block on top of the bed does not stop a sleeper, and creative players
 //! sleep too.
@@ -81,9 +85,11 @@ use jolyne::valentine::{AnimatePacket, CorrectPlayerMovePredictionPacket, McpePa
 
 use super::Dead;
 use super::actor_data::{self, Keys, PlayerActorData};
+use super::anchor_spawn::AnchorSpawn;
 use super::authority::PlayerMotion;
 use super::motion::PlayerMoves;
 use super::respawn::{PlayerSpawnPoint, feet_block, spawn_position_packet, standing_in};
+use crate::dimension::{self, BedRule};
 use crate::ecs::events::ServerEvent;
 use crate::ecs::resources::TickCounter;
 use crate::entity::PLAYER_EYE_HEIGHT;
@@ -98,7 +104,10 @@ use crate::entity::systems::BlockSource;
 use crate::registry::block::StateValue;
 use crate::registry::collision::Aabb;
 use crate::server::game::MovementEvents;
+use crate::server::game::block_update::world_changed;
+use crate::server::game::blocks::write_block;
 use crate::server::game::placement::{Horizontal, placed_boxes};
+use crate::server::game::respawn_anchor::anchor_blast;
 use crate::server::game::roster::{OnlineRoster, SleepingPlayers};
 use crate::server::game::types::BlockRegistryResource;
 use crate::world::clock;
@@ -151,12 +160,17 @@ pub struct SleepIds {
     monster: FamilyId,
 }
 
-/// Resolve [`SleepIds`] from the block registry and the mob registry's
-/// families. Vanilla data has both; a missing one is an error naming it.
-pub fn install(world: &mut World) -> Result<(), &'static str> {
+/// What a dimension's world needs for its sleepers.
+pub fn install_dimension(world: &mut World) {
     // Read through `&World` before anyone has slept or died.
     world.register_component::<Sleeping>();
     world.register_component::<Dead>();
+    world.init_resource::<WakeQueue>();
+}
+
+/// Resolve [`SleepIds`] from the block registry and the mob registry's
+/// families. Vanilla data has both; a missing one is an error naming it.
+pub fn install(world: &mut World) -> Result<(), &'static str> {
     let bed = world
         .get_resource::<BlockRegistryResource>()
         .and_then(|registry| {
@@ -241,7 +255,7 @@ pub fn bed_message(key: &str) -> TextPacket {
     }))
 }
 
-fn text_object(rawtext: serde_json::Value) -> TextPacket {
+pub(super) fn text_object(rawtext: serde_json::Value) -> TextPacket {
     TextPacket {
         localize: false,
         body: TextPacketBody::MessageOnly(TextPacketPayloadMessageOnly {
@@ -254,7 +268,7 @@ fn text_object(rawtext: serde_json::Value) -> TextPacket {
     }
 }
 
-fn send(world: &World, player: Entity, packet: impl Into<McpePacket>) {
+pub(super) fn send(world: &World, player: Entity, packet: impl Into<McpePacket>) {
     if let Some(session) = world.get::<PlayerSession>(player) {
         let _ = session.send(packet.into());
     }
@@ -291,14 +305,13 @@ fn monster_near(world: &mut World, head: IVec3) -> bool {
 }
 
 /// Whether a player counts for the night skip: it is alive, and sleeps or
-/// has a game mode whose clicks reach a bed (survival, creative).
+/// has a game mode whose clicks reach a bed (all but spectator).
 ///
 /// [INFERENCE] BDS 1.26.51 was measured with survival and creative players
-/// only. Here an adventure player's clicks on blocks are refused
-/// (`server::game::blocks`) and a spectator has none, so counting either
-/// would keep the night from ever passing at 100 percent.
+/// only. A spectator cannot use a bed, so counting it would keep the night
+/// from ever passing at 100 percent.
 fn counts(mode: Option<&GameMode>, dead: bool, sleeping: bool) -> bool {
-    !dead && (sleeping || mode.is_none_or(GameMode::can_break_blocks))
+    !dead && (sleeping || mode.is_none_or(GameMode::uses_blocks))
 }
 
 /// Every player in the world but `leaving` (a player on its way out),
@@ -339,9 +352,20 @@ pub struct Tally {
 }
 
 impl Tally {
+    /// The players of every dimension. Only those in the Overworld count
+    /// (BDS 1.26.51 with one player there and one in the Nether:
+    /// `docs/research/dimensions-bds-1.26.51.md`, Q15).
     fn of(world: &World, leaving: Option<Entity>) -> Self {
-        players(world, leaving)
-            .into_iter()
+        let home = crate::dimension::home(world);
+        crate::dimension::worlds(world)
+            .enumerate()
+            // `leaving` is a player of the current world, the first one.
+            .flat_map(|(index, world)| {
+                let at_home = crate::dimension::Dimension::of(world) == home;
+                players(world, leaving.filter(|_| index == 0))
+                    .into_iter()
+                    .map(move |(player, counts, sleeping)| (player, counts && at_home, sleeping))
+            })
             .fold(Self::default(), |tally, (_, counts, sleeping)| Self {
                 uncounted: tally.uncounted + usize::from(!counts),
                 sleeping: tally.sleeping + usize::from(sleeping),
@@ -373,10 +397,7 @@ pub fn sleeping_players_event(
 /// The sleeping-players event to every player.
 pub fn send_sleeping_players(world: &mut World) {
     let packet = McpePacket::from(sleeping_players_event(world, None));
-    let mut sessions = world.query_filtered::<&PlayerSession, With<Player>>();
-    for session in sessions.iter(world) {
-        let _ = session.send(packet.clone());
-    }
+    crate::dimension::broadcast(world, &packet);
 }
 
 /// A player clicked `pos`: `None` when it is not a bed, else `Some(false)`
@@ -385,6 +406,10 @@ pub fn used(world: &mut World, player: Entity, pos: IVec3) -> Option<bool> {
     let bed_block = bed_block(world)?;
     let mut bed = bed_at(world, bed_block, pos)?;
     if world.get::<Sleeping>(player).is_some() || world.get::<Dead>(player).is_some() {
+        return Some(false);
+    }
+    if dimension::rules(world).beds == BedRule::Explode {
+        explode(world, bed, pos);
         return Some(false);
     }
     if bed.occupied {
@@ -402,6 +427,7 @@ pub fn used(world: &mut World, player: Entity, pos: IVec3) -> Option<bool> {
     let position = world.get::<Position>(player)?.0;
     if !in_reach(position - DVec3::Y * PLAYER_EYE_HEIGHT, bed) {
         send(world, player, bed_message("tooFar"));
+        // No violation: a client may click a bed 3 to 5 blocks away.
         return Some(false);
     }
     set_spawn(world, player, feet_block(position), bed.head);
@@ -417,16 +443,43 @@ pub fn used(world: &mut World, player: Entity, pos: IVec3) -> Option<bool> {
     Some(false)
 }
 
+/// Nobody sleeps in `bed` here. Clicked at `pos` it goes and blows up there
+/// like a respawn anchor, or does nothing while `respawnBlocksExplode` is off
+/// (BDS 1.26.51, `docs/research/dimensions-bds-1.26.51.md`, Q9). The
+/// `LevelEvent` (2021) BDS sends first at the half not clicked is left out: what
+/// it carries is not known.
+fn explode(world: &mut World, bed: Bed, pos: IVec3) {
+    if !world.resource::<GameRules>().respawn_blocks_explode {
+        return;
+    }
+    let halves = [bed.head, bed.foot()];
+    let air = *crate::world::chunk::blocks::AIR;
+    // Both are gone before anything hears of it, so neither half drops, and the
+    // explosion comes after them.
+    crate::server::game::blocks::together::together(world, |world| {
+        for half in halves {
+            write_block(world, half, air, false);
+        }
+        for half in halves {
+            world_changed(world, half, false);
+        }
+    });
+    crate::server::game::explosion::explode(world, &anchor_blast(pos));
+}
+
 /// The bed with its head at `head` sets `player`'s respawn point at
 /// `block`.
 fn set_spawn(world: &mut World, player: Entity, block: IVec3, head: IVec3) {
     let new_bed = world
         .get::<PlayerSpawnPoint>(player)
         .is_none_or(|point| point.bed != Some(head));
-    world.entity_mut(player).insert(PlayerSpawnPoint {
-        position: standing_in(block),
-        bed: Some(head),
-    });
+    world
+        .entity_mut(player)
+        .insert(PlayerSpawnPoint {
+            position: standing_in(block),
+            bed: Some(head),
+        })
+        .remove::<AnchorSpawn>();
     send(
         world,
         player,
@@ -560,6 +613,51 @@ fn set_occupied(world: &mut World, head: IVec3, state: u32, occupied: bool) {
     }
     crate::server::game::blocks::write_block(world, head, next, false);
     crate::server::game::block_actors::resend(world, head);
+}
+
+/// Whether a player sleeps in the bed with its head at `head`.
+fn player_sleeps_at(world: &mut World, head: IVec3) -> bool {
+    world
+        .query::<&Sleeping>()
+        .iter(world)
+        .any(|sleeping| sleeping.head == head)
+}
+
+/// The bed with its head at `head`, if it is one.
+fn bed_with_head(world: &World, head: IVec3) -> Option<Bed> {
+    bed_at(world, bed_block(world)?, head).filter(|bed| bed.head == head)
+}
+
+/// A mob lies down in the bed with its head at `head`, which is taken from now
+/// on. Returns the yaw along the bed towards its head; `None` when there is no
+/// bed or a player sleeps in it.
+pub(crate) fn take_bed(world: &mut World, head: IVec3) -> Option<f32> {
+    let bed = bed_with_head(world, head)?;
+    if player_sleeps_at(world, head) {
+        return None;
+    }
+    set_occupied(world, head, bed.head_state, true);
+    Some(match bed.direction {
+        Horizontal::South => 0.0,
+        Horizontal::West => 90.0,
+        Horizontal::North => 180.0,
+        Horizontal::East => -90.0,
+    })
+}
+
+/// The mob in the bed with its head at `head` got up.
+pub(crate) fn free_bed(world: &mut World, head: IVec3) {
+    if let Some(bed) = bed_with_head(world, head)
+        && !player_sleeps_at(world, head)
+    {
+        set_occupied(world, head, bed.head_state, false);
+    }
+}
+
+/// Whether the bed with its head at `head` is there and taken. One in a chunk
+/// that is not loaded counts as both.
+pub(crate) fn bed_is_taken(world: &World, head: IVec3) -> bool {
+    world.block_at(head).is_none() || bed_with_head(world, head).is_some_and(|bed| bed.occupied)
 }
 
 /// The spots a sleeper may stand up at, in the order they are tried, as
@@ -718,10 +816,13 @@ pub fn saved_eye(world: &World, player: Entity) -> Option<DVec3> {
 /// System (exclusive, after the clock and this tick's block changes):
 /// players leaving their bed, sleepers whose bed is gone, the day come
 /// (BDS 1.26.51: `/time set 1000` woke a sleeper in that tick), and the
-/// night skip; then the counts the next joins announce.
+/// night skip, which only sleepers at home bring; then the counts the next
+/// joins announce.
 pub fn tick_sleepers(world: &mut World) {
     wake_sleepers(world);
-    pass_the_night(world);
+    if crate::dimension::is_home(world) {
+        pass_the_night(world);
+    }
     let sleepers = Tally::of(world, None);
     world
         .resource::<StartGameWorldState>()
@@ -804,7 +905,12 @@ pub fn player_died(world: &mut World, player: Entity) {
 /// tell the player (`tile.bed.notValid`, without the grey prefix). The bed's
 /// column has to be in memory (`respawn::apply_respawn_requests` waits for
 /// it): a bed that cannot be looked at counts as there.
+///
+/// An anchor's point is looked after in [`super::anchor_spawn`].
 pub fn check_spawn_bed(world: &mut World, player: Entity) {
+    if AnchorSpawn::of(world, player).is_some() {
+        return;
+    }
     let Some(head) = world
         .get::<PlayerSpawnPoint>(player)
         .and_then(|point| point.bed)

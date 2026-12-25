@@ -356,3 +356,53 @@ fn respawn_positions_are_reported_like_bds() {
     let bits = |p: &Vec3| [p.x.to_bits(), p.y.to_bits(), p.z.to_bits()];
     assert_eq!(bits(&ours.position), bits(&native.position));
 }
+
+/// Without a point of its own a player comes back in the middle of any block of
+/// ground within `spawnRadius` of the world spawn, never in a liquid.
+#[test]
+fn respawns_at_the_world_spawn_spread_by_the_rule() {
+    let mut h = harness(Difficulty::Normal);
+    // On the platform: a headless server's own is where its template says.
+    let spawn = IVec3::new(0, 16, 0);
+    let place = super::super::respawn::standing_in(spawn);
+    h.world()
+        .insert_resource(super::super::respawn::WorldSpawn(place));
+    assert_eq!(standing(spawn).y, GROUND);
+    let water = crate::registry::BlockRegistry::vanilla()
+        .default_state_id_by_name("minecraft:water")
+        .unwrap();
+    // Every other row around the spawn is a ditch.
+    for x in (-1..=1).step_by(2) {
+        for z in -2..=2 {
+            h.set_block(spawn + IVec3::new(x, -1, z), water);
+        }
+    }
+    h.rules()
+        .set_value("spawnRadius", GameRuleValue::Int(2))
+        .unwrap();
+    let mut places = std::collections::BTreeSet::new();
+    for _ in 0..24 {
+        let player = h.player;
+        crate::entity::player_life::kill_player(h.world(), player);
+        h.route(RespawnPacket {
+            state: EnumsPlayerRespawnState::Clientreadytospawn,
+            ..Default::default()
+        });
+        h.tick();
+        assert!(!h.dead());
+        let feet = h.feet();
+        let block = super::super::respawn::feet_block(eyes(feet));
+        assert_eq!(standing(block), feet);
+        assert_eq!(block.y, spawn.y);
+        let away = block - spawn;
+        assert!(away.x.abs() <= 2 && away.z.abs() <= 2, "{away}");
+        assert!(away.x % 2 == 0, "in the water: {away}");
+        places.insert(away.to_array());
+    }
+    assert!(places.len() > 4, "{places:?}");
+}
+
+/// The feet of a player in the middle of `block`.
+fn standing(block: IVec3) -> DVec3 {
+    super::super::respawn::standing_in(block) - DVec3::Y * PLAYER_EYE_HEIGHT
+}

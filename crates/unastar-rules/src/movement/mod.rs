@@ -38,6 +38,9 @@ pub const GRAVITY: f32 = 0.08;
 pub const SLOW_FALLING_GRAVITY: f32 = 0.01;
 /// Vertical drag after gravity.
 const VERTICAL_DRAG: f32 = 0.98;
+/// What being wholly frozen takes off the walking speed (BDS 1.26.51,
+/// `powder_snow_10`: 0.05 times the freezing strength).
+pub const FREEZE_SLOWDOWN: f32 = 0.05;
 /// Horizontal friction in the air (times the block's friction on ground).
 const AIR_FRICTION: f32 = 0.91;
 /// Friction of ordinary ground (0.6) in the air's 0.91: the reference of the
@@ -450,7 +453,9 @@ impl BlockKind {
 
     /// Whether BDS runs confirmed how this family moves a player, bit for
     /// bit (the movement differential's scenarios, `tools/movement-diff`):
-    /// powder snow (the freezing slowdown) is simulated but not yet BDS's.
+    /// powder snow is simulated but not yet BDS's. The slower walk of a frozen
+    /// player is the speed BDS sends it; no recording has a player walk while it
+    /// is frozen.
     pub fn confirmed(self) -> bool {
         self != Self::PowderSnow
     }

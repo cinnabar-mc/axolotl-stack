@@ -43,15 +43,6 @@ impl Harness {
         self.world().entity_mut(player).insert(component);
     }
 
-    /// [`Harness::route`] from the client of `session`.
-    fn route_as(&mut self, session: u64, packet: impl Into<McpePacket>) {
-        let packet: McpePacket = packet.into();
-        let mut buf = BytesMut::new();
-        packet.data.encode_inner(&mut buf, 0, 0).unwrap();
-        let borrowed = BorrowedMcpePacket::decode_inner(&mut buf.freeze()).unwrap();
-        self.server.route_packet(session, McpePacketArgs, borrowed);
-    }
-
     /// The client says it holds hotbar slot `slot`, naming an item it does
     /// not have.
     fn report_hand(&mut self, slot: u8) {
@@ -518,6 +509,43 @@ fn a_skin_change_reaches_the_others_and_later_joiners() {
                         && &*entry.serialized_skin.id == "second")))
     });
     assert!(listed, "a late joiner's player list has the new skin");
+}
+
+/// Skins are the whole server's: one changed in a dimension is seen in the
+/// others, both ways.
+#[test]
+fn a_skin_change_reaches_the_other_dimensions() {
+    use crate::dimension::Dimension;
+    let mut h = harness(Difficulty::Normal);
+    let mut viewer = h
+        .server
+        .in_dimension(Dimension::Nether, |server| {
+            join(server, VIEWER, "Alex", HOME, None)
+        })
+        .expect("the server runs the Nether");
+    h.route(skin_change(SESSION, new_skin("here")));
+    h.settle_skins();
+    h.tick();
+    assert_eq!(skins(&drain(&mut viewer)), ["here"]);
+
+    h.drain();
+    h.route_as(VIEWER, skin_change(VIEWER, new_skin("there")));
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    let changed = loop {
+        h.tick();
+        let change = h.drain().into_iter().find_map(|packet| match packet {
+            McpePacketData::PlayerSkinPacket(change) => Some(change),
+            _ => None,
+        });
+        if let Some(change) = change {
+            break change;
+        }
+        assert!(std::time::Instant::now() < deadline, "never shown");
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    };
+    assert_eq!(&*changed.serialized_skin.id, "there");
+    assert_eq!(changed.uuid.to_string(), uuid(VIEWER));
+    assert!(skins(&drain(&mut viewer)).is_empty(), "not echoed");
 }
 
 fn piece(

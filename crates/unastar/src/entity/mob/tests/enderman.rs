@@ -24,7 +24,7 @@ use crate::entity::mob::state::AttackTarget;
 use crate::entity::systems::BlockSource;
 use crate::world::rules::Difficulty;
 
-const ENDERMAN: &str = "minecraft:enderman";
+pub(super) const ENDERMAN: &str = "minecraft:enderman";
 /// The player's eyes above its feet.
 const EYE: f64 = crate::entity::PLAYER_EYE_HEIGHT;
 /// The level event at both ends of a teleport.
@@ -387,7 +387,7 @@ fn teleport_offsets_spread_like_bds() {
 
 /// Two rates agree: `a` events in `ta` ticks and `b` in `tb`, their
 /// difference within `z` standard errors of the pooled rate (Poisson).
-fn same_poisson_rate((a, ta): (usize, u32), (b, tb): (usize, u32), z: f64) -> bool {
+pub(super) fn same_poisson_rate((a, ta): (usize, u32), (b, tb): (usize, u32), z: f64) -> bool {
     let (a, ta, b, tb) = (a as f64, f64::from(ta), b as f64, f64::from(tb));
     let pooled = (a + b) / (ta + tb);
     let error = (pooled * (1.0 / ta + 1.0 / tb)).sqrt().max(1e-9);
@@ -596,7 +596,7 @@ fn sealed_room(
 }
 
 /// Slowness 255, as the sweep froze BDS's endermen (they still teleport).
-fn freeze(a: &mut super::facets::Arena, mob: Entity) {
+pub(super) fn freeze(a: &mut super::facets::Arena, mob: Entity) {
     use crate::entity::components::{ActiveEffect, EffectType};
     use crate::entity::effects::give;
     let mut slow = ActiveEffect::new(255, 100_000);
@@ -992,7 +992,7 @@ fn a_teleport_looks_like_bds_on_the_wire() {
         .expect("no trail");
     let NBTTag::Compound(fields) = NBTTag::read(
         &mut trail.__ctd__.to_nbt().0.as_ref(),
-        zuri_nbt::encoding::NetworkLittleEndian,
+        crate::world::block_entity::NetworkReader,
     )
     .unwrap() else {
         panic!("not a compound");

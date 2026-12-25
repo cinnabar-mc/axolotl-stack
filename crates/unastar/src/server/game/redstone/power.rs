@@ -23,6 +23,10 @@ pub(crate) trait View {
     fn comparator(&self, pos: IVec3) -> u8;
     /// Whether the observer at `pos` powers the circuit.
     fn observer(&self, pos: IVec3) -> bool;
+    /// The power of the active sculk sensor at `pos`.
+    fn sensor(&self, pos: IVec3) -> u8;
+    /// The power the target or trapped chest at `pos` gives.
+    fn told(&self, pos: IVec3) -> u8;
 
     fn facts(&self, pos: IVec3) -> Facts {
         self.state(pos).map_or_else(
@@ -54,6 +58,18 @@ pub(crate) fn emits(view: &impl View, pos: IVec3, toward: Face) -> (u8, bool) {
             (power, power > 0 && toward == Face::Down)
         }
         Kind::Daylight { signal } => (signal, false),
+        Kind::Sensor { active, input } => {
+            if active && input != Some(toward) {
+                let power = view.sensor(pos);
+                (power, power > 0 && toward == Face::Down)
+            } else {
+                (0, false)
+            }
+        }
+        Kind::Told { chest } => {
+            let power = view.told(pos);
+            (power, chest && power > 0 && toward == Face::Down)
+        }
         Kind::Torch { attached, lit } => {
             if lit && toward != attached {
                 (15, toward == Face::Up)
@@ -242,6 +258,37 @@ pub(crate) fn dust(view: &impl View, positions: impl Iterator<Item = IVec3>) -> 
     Dust { levels, pointing }
 }
 
+/// The dust that can power `pos`, at the level its block shows, for what
+/// reads the circuit between two updates: the dust beside it, and that on and
+/// beside the conductors around it.
+pub(crate) fn shown_around(view: &impl View, pos: IVec3) -> Dust {
+    let mut out = Dust::default();
+    let mut note = |at: IVec3| {
+        let Kind::Dust { signal } = view.kind(at) else {
+            return;
+        };
+        if out.levels.insert(at, signal).is_some() {
+            return;
+        }
+        let near = SIDES.into_iter().flat_map(|side| {
+            let beside = at + side.offset();
+            [beside, beside + IVec3::Y, beside - IVec3::Y]
+        });
+        let dust = near.filter(|pos| view.kind(*pos).is_dust()).collect();
+        out.pointing.insert(at, points(view, &dust, at));
+    };
+    for face in super::kinds::FACES {
+        let beside = pos + face.offset();
+        note(beside);
+        if view.facts(beside).conductor {
+            for face in super::kinds::FACES {
+                note(beside + face.offset());
+            }
+        }
+    }
+    out
+}
+
 /// The sides a dust points at: the sides it connects to (dust, a component
 /// that takes dust, or dust a diagonal step away), both ends of a line with
 /// one connection, and every side of a dot.
@@ -316,6 +363,33 @@ pub(crate) fn power(view: &impl View, dust: &Dust, pos: IVec3) -> u8 {
         .map(|face| signal_from(view, dust, pos, *face))
         .max()
         .unwrap_or(0)
+}
+
+/// The strongest signal at `pos` outside an update: what a component in the
+/// cell or beside it gives, a powered block beside it, or dust in the cell or
+/// beside it, whichever sides that points at.
+pub(crate) fn settled(view: &impl View, pos: IVec3) -> u8 {
+    let dust = |pos: IVec3| match view.kind(pos) {
+        Kind::Dust { signal } => signal,
+        _ => 0,
+    };
+    let own = match view.kind(pos) {
+        Kind::Plate { signal, plate } => plate.power(signal),
+        _ => dust(pos),
+    };
+    super::kinds::FACES
+        .iter()
+        .map(|face| {
+            let neighbour = pos + face.offset();
+            let (given, _) = emits(view, neighbour, face.opposite());
+            let through = if view.facts(neighbour).conductor {
+                strong(view, neighbour)
+            } else {
+                0
+            };
+            given.max(through).max(dust(neighbour))
+        })
+        .fold(own, u8::max)
 }
 
 /// A comparator's side input from `from`: dust pointing at it, or a repeater

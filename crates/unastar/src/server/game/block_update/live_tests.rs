@@ -17,11 +17,11 @@ use crate::entity::components::{
     Position,
 };
 use crate::entity::systems::BlockSource;
-use crate::server::game::block_use::ScheduledBlocks;
 use crate::server::game::blocks::{
     commit_block_event, destroy_block, layer_at, set_block, set_block_by_command, write_block,
 };
 use crate::server::game::capture_replay::{FEET, Replay};
+use crate::server::game::scheduled::ScheduledBlocks;
 use crate::world::chunk::blocks::{AIR, STONE, WATER};
 use crate::world::ecs::ChunkData;
 use crate::world::rules::{Difficulty, GameRules};
@@ -391,10 +391,32 @@ fn a_hanging_column_falls_and_breaks() {
     let mut h = server();
     clear(&mut h, CELL);
     let root = hang_spikes(&mut h, CELL);
+    // What built it is told by the end of the tick.
+    ticks(&mut h, 1);
+    h.drain();
     set_block(h.world(), root, *AIR, false);
     let world = h.world();
     assert_eq!(world.query::<&FallingBlock>().iter(world).count(), 3);
-    ticks(&mut h, 40);
+    // Each spike that left is named with the block it left (message 1).
+    ticks(&mut h, 1);
+    let left: usize = h
+        .drain()
+        .iter()
+        .map(|packet| match packet {
+            McpePacketData::UpdateBlockSyncedPacket(one) => {
+                usize::from(one.actor_sync_message == 1)
+            }
+            McpePacketData::UpdateSubChunkBlocksPacket(many) => many
+                .blocks_changed
+                .blocks_changed_standards
+                .iter()
+                .filter(|block| block.sync_message_message == 1)
+                .count(),
+            _ => 0,
+        })
+        .sum();
+    assert_eq!(left, 3);
+    ticks(&mut h, 39);
     let world = h.world();
     assert_eq!(world.query::<&FallingBlock>().iter(world).count(), 0);
     for up in 0..=5 {

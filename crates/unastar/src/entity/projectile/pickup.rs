@@ -67,21 +67,39 @@ pub fn pick_up_stuck_projectiles(
         if !give(world, player, stack) {
             continue;
         }
-        if let (Some(item_rid), Some(player_rid), Some(session)) = (
-            world.get::<RuntimeId>(projectile).map(|r| r.0),
-            world.get::<RuntimeEntityId>(player).map(|r| r.0),
-            world.get::<PlayerSession>(player),
-        ) {
-            let _ = session.send(McpePacket::from(TakeItemActorPacket {
-                item_runtime_id: ActorRuntimeId {
-                    actor_runtime_id: item_rid as u64,
-                },
-                actor_runtime_id: ActorRuntimeId {
-                    actor_runtime_id: player_rid as u64,
-                },
-            }));
-        }
+        show_taken(world, projectile, player);
         world.despawn(projectile);
+    }
+}
+
+/// The flight of `projectile` ends at `at` without a place to stick in: the item it
+/// carries drops there, and a trident with Loyalty goes back instead.
+pub(super) fn leave(world: &mut World, projectile: Entity, at: DVec3) {
+    if super::trident::turn_back(world, projectile, at) {
+        return;
+    }
+    let item = world.entity_mut(projectile).take::<ProjectileItem>();
+    world.despawn(projectile);
+    if let Some(ProjectileItem(item)) = item {
+        crate::entity::spawn_item_drop(world, at, item.into_slot(), None);
+    }
+}
+
+/// Show `player` how it takes `projectile`.
+pub(super) fn show_taken(world: &World, projectile: Entity, player: Entity) {
+    if let (Some(item_rid), Some(player_rid), Some(session)) = (
+        world.get::<RuntimeId>(projectile).map(|r| r.0),
+        world.get::<RuntimeEntityId>(player).map(|r| r.0),
+        world.get::<PlayerSession>(player),
+    ) {
+        let _ = session.send(McpePacket::from(TakeItemActorPacket {
+            item_runtime_id: ActorRuntimeId {
+                actor_runtime_id: item_rid as u64,
+            },
+            actor_runtime_id: ActorRuntimeId {
+                actor_runtime_id: player_rid as u64,
+            },
+        }));
     }
 }
 

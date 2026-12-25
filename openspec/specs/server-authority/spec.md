@@ -43,8 +43,8 @@ Each joined session SHALL have its own inbound queue of 512 packets. The tick lo
 
 Evidence: crates/unastar/src/network/inbound.rs (`INBOUND_PACKETS_PER_SESSION`, `MAX_PACKETS_PER_SESSION_PER_TICK`, `InboundQueues::drain_tick`, `InboundGate::receive`, `FloodGauge`), crates/unastar/src/network/inbound/tests.rs (`a_burst_over_the_tick_budget_is_deferred_in_order_not_dropped`, `each_session_gets_its_own_budget`, `the_first_session_of_a_tick_rotates`, `a_full_queue_holds_back_its_own_session_only`, `a_slow_tick_holds_an_honest_client_back_without_a_flood`, `a_flood_is_judged_by_the_clock`), crates/unastar/src/network/tests.rs (`a_flood_of_packets_is_refused_with_a_reason`), crates/unastar/tests/flood_loopback.rs (`a_flooding_client_is_disconnected_with_a_reason`)
 
-### Requirement: A leaving session is saved after its last routed packets
-When a session's network task ends, the tick SHALL route that session's packets within the tick's budget, drop whatever it still has queued (logging the count at debug), run the game tick, and only then save (when `players.save_on_disconnect`) and despawn the player. A client `Disconnect` packet MUST NOT despawn the player itself; the leave path above saves and despawns it.
+### Requirement: A leaving session keeps its last routed packets
+When a session's network task ends, the tick SHALL route that session's packets within the tick's budget, drop whatever it still has queued (logging the count at debug), run the game tick, and only then take the player's record for its save (`world-storage`) and despawn it. A client `Disconnect` packet MUST NOT despawn the player itself; the leave path above does that.
 
 #### Scenario: Leaver with a queued backlog
 - **WHEN** a session with more than 64 queued packets disconnects
@@ -112,7 +112,7 @@ When the server moves a player (a command, a plugin, an ender pearl or chorus fr
 Evidence: crates/unastar/src/entity/player_life/authority.rs (`PlayerMotion::teleported`, `PlayerMotion::respawned`), crates/unastar/src/command/exec/teleport.rs, crates/unastar/src/server/game/item_use/mod.rs (`teleport`), crates/unastar/src/server/game/plugins.rs, crates/unastar/src/entity/player_life/respawn.rs, crates/unastar/src/server/game/command_tests.rs (`a_teleport_cannot_be_undone_by_the_input_already_on_its_way`), crates/unastar/src/entity/player_life/tests/authority.rs (`the_copy_moves_and_corrects_like_bds`), crates/unastar/src/entity/player_life/tests/respawn.rs (`the_copy_of_the_player_respawns_with_it`)
 
 ### Requirement: Movement the simulation does not cover is trusted
-The server SHALL take a client's state without judging it where the simulation does not reproduce vanilla: flight in a game mode that can fly, nearby blocks with rules of their own, movement enchantments where they act, a crawl space, a client only slower than the copy's simulation of its keys, or the first input after a join or respawn near the spawn point.
+The server SHALL take a client's state without judging it where the simulation does not reproduce vanilla: flight in a game mode that can fly, nearby blocks with rules of their own, movement enchantments where they act, a crawl space, a client only slower than the copy's simulation of its keys, or the first input after a join or respawn near the spawn point. Each trust MUST be bounded by the move it allows.
 
 #### Scenario: Replayed vanilla movement
 - **WHEN** the BDS movement capture's phases (walking, sprinting, sneaking, jumps, swims, glides, falls onto slime, beds, hay, water and powder snow, fire, lava, knockback) are replayed
@@ -133,6 +133,10 @@ The server SHALL take a client's state without judging it where the simulation d
 #### Scenario: Situations the simulation does not cover
 - **WHEN** a standing player sends an input sneaking in swift sneak leggings, next to water in depth strider boots, on soul soil in soul speed boots, under a block at eye height
 - **THEN** the input is trusted and no correction is sent
+
+#### Scenario: A riptide spin
+- **WHEN** a client starts a riptide spin twice after one draw of the trident in water
+- **THEN** the copy gets the push of the trident's level once, on top of its own velocity, and both inputs are judged
 
 #### Scenario: Situations the movement differential confirmed
 - **WHEN** a standing player sends an input under slowness or levitation, next to scaffolding, a lava source or a bubble column, or in flowing water
@@ -173,8 +177,8 @@ The server SHALL take a client's state without judging it where the simulation d
 - **WHEN** a client stands still after the server knocks it back
 - **THEN** its inputs are judged, not taken as slower, and it is corrected
 
-#### Scenario: A riptide spin the client claims
-- **WHEN** a client with a riptide trident by water says it starts a spin
+#### Scenario: A riptide spin with nothing drawn
+- **WHEN** a client with a riptide trident by water that it has not drawn says it starts a spin
 - **THEN** its input is judged: only a velocity the server gives the player throws it
 
 #### Scenario: Out of a near trust's reach
@@ -189,7 +193,7 @@ The server SHALL take a client's state without judging it where the simulation d
 - **WHEN** a client starts sprinting during trusted inputs and keeps sprinting after they end
 - **THEN** the copy follows it exactly, at sprint speed, without a correction
 
-Evidence: crates/unastar/src/entity/player_life/authority.rs (`MotionTable`, `Trust`, `Situation`, `PlayerMotion::input`), crates/unastar/src/server/game/movement.rs (`MAX_AUTH_INPUT_MOVE_DELTA_PER_TICK`, `situation_of`, test `moves_within_the_delta_are_accepted_and_larger_ones_rejected`), crates/unastar/src/entity/player_life/tests/authority.rs (`flight_is_trusted_within_64_blocks`, `a_trusted_velocity_is_bounded`, `a_survival_client_cannot_fly`, `situations_the_simulation_does_not_cover_are_trusted`, `a_slower_client_is_taken`, `a_knockback_must_be_followed`, `near_trusts_do_not_reach_far`, `a_sprint_goes_on_after_trusted_inputs`, `waterlogged_blocks_are_water_and_falling_water_is_trusted`), crates/unastar/src/server/game/attributes.rs (`effect_modifiers_are_listed_as_bds_sends_them`), crates/unastar-rules/src/movement/authority.rs (`follow`), crates/unastar-rules/src/movement/tests.rs (`a_dishonest_swimmer_gains_nothing_by_repeating`, `a_dishonest_rider_gains_nothing_by_repeating`, `a_swimmer_cannot_refuse_a_knockback`), crates/bds-sweep/tests/movement_diff.rs (`unastar_moves_like_bds_in_every_scenario`, `a_player_moving_as_bds_did_is_never_corrected`, `a_player_moving_as_bds_measured_is_corrected_only_where_listed`), crates/unastar/src/entity/player_life/tests/movement.rs (`assert_corrections_like_bds`), [docs/parity/systems.toml](../../../docs/parity/systems.toml) (`player.movement`)
+Evidence: crates/unastar/src/entity/player_life/authority.rs (`MotionTable`, `Trust`, `Situation`, `PlayerMotion::input`), crates/unastar/src/server/game/movement.rs (`MAX_AUTH_INPUT_MOVE_DELTA_PER_TICK`, `situation_of`, test `moves_within_the_delta_are_accepted_and_larger_ones_rejected`), crates/unastar/src/entity/player_life/tests/authority.rs (`flight_is_trusted_within_64_blocks`, `a_trusted_velocity_is_bounded`, `a_survival_client_cannot_fly`, `situations_the_simulation_does_not_cover_are_trusted`, `a_slower_client_is_taken`, `a_knockback_must_be_followed`, `near_trusts_do_not_reach_far`, `a_riptide_pushes_the_copy_once`, `a_riptide_started_too_soon_pushes_the_next_input`, `a_push_carries_no_claimed_velocity_along`, `a_sprint_goes_on_after_trusted_inputs`, `waterlogged_blocks_are_water_and_falling_water_is_trusted`), crates/unastar/src/server/game/attributes.rs (`effect_modifiers_are_listed_as_bds_sends_them`), crates/unastar-rules/src/movement/authority.rs (`follow`), crates/unastar-rules/src/movement/tests.rs (`a_dishonest_swimmer_gains_nothing_by_repeating`, `a_dishonest_rider_gains_nothing_by_repeating`, `a_swimmer_cannot_refuse_a_knockback`), crates/bds-sweep/tests/movement_diff.rs (`unastar_moves_like_bds_in_every_scenario`, `a_player_moving_as_bds_did_is_never_corrected`, `a_player_moving_as_bds_measured_is_corrected_only_where_listed`), crates/unastar/src/entity/player_life/tests/movement.rs (`assert_corrections_like_bds`), [docs/parity/systems.toml](../../../docs/parity/systems.toml) (`player.movement`)
 
 ### Requirement: A trust gives a client nothing it could not do
 For every trust but flight the copy SHALL simulate the input and follow the client no farther than it could have come itself with what the trust is about: in position, along a way the player's box fits through; in velocity; and in ground contact. What is left MUST be judged like any other input. A knockback SHALL keep half of the copy's velocity, never of the reported one.
@@ -238,7 +242,7 @@ For every trust but flight the copy SHALL simulate the input and follow the clie
 Evidence: crates/unastar-rules/src/movement/server.rs (`Motion::input`, `Allowance`, `Way::take`), crates/unastar-rules/src/movement/server/tests.rs (`a_slower_client_gains_no_speed`, `a_slower_client_in_the_air_has_no_ground`, `a_wall_beside_a_slower_client_is_no_ground`, `a_knockback_cannot_be_ignored_where_a_client_is_trusted`, `a_hit_cannot_be_turned_around_by_what_is_said_of_the_velocity`, `a_fall_into_powder_snow_sinks_from_its_top_as_on_bds`, `a_glide_ends_when_anybody_ends_it`, `what_the_server_gives_does_not_add_up`, `no_trust_gains_speed`, `powder_snow_is_ground_only_in_leather_boots`, `a_spawn_gives_no_speed_and_no_ground`, `nothing_is_taken_through_a_wall`), crates/unastar-rules/src/movement/server/attack.rs (`no_hostile_sequence_beats_the_judgement`), crates/bds-sweep/tests/movement_server.rs (`honest_players_in_random_worlds_are_corrected_no_more_than_before`), crates/unastar/src/server/game/movement.rs (`process_auth_input`), [docs/decisions/0135](../../../docs/decisions/0135-bound-every-trust-by-the-copys-own-simulation.md)
 
 ### Requirement: A client's inputs are held to the server's time
-The server SHALL simulate no more movement inputs of a player than 20 for each second that went by, by its clock or by its ticks, whichever is ahead. A client that was silent MUST be able to catch up on up to 100 inputs, and on all it played while the server itself stood still. An input past that MUST NOT be played: the copy stays, and a client that says it is elsewhere is corrected, at most every sixth input, never disconnected. Of such an input only rotation, toggles and block actions count.
+The server SHALL simulate no more movement inputs of a player than 20 for each second of real time. A client that was silent MUST be able to catch up on up to 100 inputs, and on all it played while the server itself stood still. An input past that MUST NOT be played: the copy stays, and a client that says it is elsewhere is corrected, at most every sixth input, never disconnected. Of such an input only rotation, toggles and block actions count.
 
 #### Scenario: More inputs than time
 - **WHEN** a client sends 40, 60 or 400 inputs a second, honest ones or lies, hit or not
@@ -260,7 +264,11 @@ The server SHALL simulate no more movement inputs of a player than 20 for each s
 - **WHEN** a client sends two inputs a tick while it falls 12 blocks
 - **THEN** the fall hurts it as much as with one
 
-Evidence: crates/unastar-rules/src/movement/pace.rs (`Pace`, `InputClock`, tests `a_fast_client_plays_no_more_than_the_time_that_went_by`, `an_honest_client_is_never_held`, `a_long_silence_counts_for_five_seconds`, `a_server_that_stood_still_plays_what_came_meanwhile`, `a_slow_server_is_no_store`, `no_input_of_a_bad_connection_is_held`), crates/unastar-rules/src/movement/server.rs (`Motion::hold`), crates/unastar-rules/src/movement/server/tests.rs (`sending_more_inputs_moves_nobody_faster`, `an_input_that_is_not_played_forgives_nothing`), crates/unastar/src/server/game/movement.rs (`InputPace`), crates/unastar/src/entity/player_life/tests/authority.rs (`sending_more_inputs_moves_nobody_faster`, `more_inputs_make_no_fall_shorter`), [docs/decisions/0135](../../../docs/decisions/0135-bound-every-trust-by-the-copys-own-simulation.md)
+#### Scenario: A mount and another dimension
+- **WHEN** a player that has used up its time gets into a boat and reports 20 rows at once, or changes dimension
+- **THEN** it has no more time than before: the boat goes as far as one input takes it
+
+Evidence: crates/unastar-rules/src/movement/pace.rs (`Pace`, tests `a_fast_client_plays_no_more_than_the_time_that_went_by`, `an_honest_client_is_never_held`, `a_long_silence_counts_for_five_seconds`, `a_server_that_stood_still_plays_what_came_meanwhile`, `a_slow_server_is_no_store`, `no_input_of_a_bad_connection_is_held`), crates/unastar-rules/src/movement/server.rs (`Motion::hold`), crates/unastar-rules/src/movement/server/tests.rs (`sending_more_inputs_moves_nobody_faster`, `an_input_that_is_not_played_forgives_nothing`), crates/unastar/src/server/game/movement.rs (`InputPace`), crates/unastar/src/entity/player_life/tests/authority.rs (`sending_more_inputs_moves_nobody_faster`, `more_inputs_make_no_fall_shorter`), crates/unastar/src/entity/player_life/tests/boats.rs (`a_driver_has_no_more_time_than_on_foot`), [docs/decisions/0135](../../../docs/decisions/0135-bound-every-trust-by-the-copys-own-simulation.md)
 
 ### Requirement: The copy's position and velocity are always numbers
 Whatever the blocks around a player and whatever it sends, the server's copy SHALL have a finite position and velocity after every simulated input. Where the simulation works out one that is not, the copy MUST keep its last good one and the server MUST log an error; a teleport or push that is not finite is ignored.

@@ -25,6 +25,8 @@ pub mod morton;
 
 // level.dat and the world database's level records
 pub mod level;
+// The world's maps
+pub mod maps;
 
 pub use blazedb::BlazeDBProvider;
 pub use keys::*;

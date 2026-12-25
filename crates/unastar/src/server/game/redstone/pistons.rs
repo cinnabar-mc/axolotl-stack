@@ -81,6 +81,82 @@ pub(crate) struct Pistons {
     motions: Vec<Motion>,
 }
 
+/// A move that a chunk was saved in the middle of, as its block actors tell it.
+#[derive(Debug, Clone)]
+pub(crate) enum Unfinished {
+    /// The piston at `pos` was on its way out or back in.
+    Arm { pos: IVec3, extending: bool },
+    /// A block was on its way to `pos`.
+    Block {
+        pos: IVec3,
+        state: u32,
+        actor: Option<tag::Compound>,
+        piston: IVec3,
+        extending: bool,
+    },
+}
+
+fn stored_int(actor: &tag::Compound, key: &str) -> Option<i32> {
+    match actor.0.get(key)? {
+        NBTTag::Int(value) => Some(value.0),
+        _ => None,
+    }
+}
+
+fn stored_byte(actor: &tag::Compound, key: &str) -> Option<u8> {
+    match actor.0.get(key)? {
+        NBTTag::Byte(value) => Some(value.0),
+        _ => None,
+    }
+}
+
+impl Unfinished {
+    /// Read a block actor at `pos`: `None` when it is no part of a move, and for a
+    /// block this version does not know.
+    pub(crate) fn read(
+        registry: &BlockRegistry,
+        pos: IVec3,
+        actor: &tag::Compound,
+    ) -> Option<Self> {
+        let Some(NBTTag::String(id)) = actor.0.get("id") else {
+            return None;
+        };
+        match id.0.as_str() {
+            "PistonArm" => {
+                let state = stored_byte(actor, "State")?;
+                let extending = state == ArmState::Extending as u8;
+                (extending || state == ArmState::Retracting as u8)
+                    .then_some(Self::Arm { pos, extending })
+            }
+            "MovingBlock" => {
+                let state = match block_actors::state_of(registry, actor.0.get("movingBlock")?) {
+                    Ok(state) => state,
+                    Err(error) => {
+                        tracing::warn!(?pos, %error, "a block in motion cannot land");
+                        return None;
+                    }
+                };
+                let held = match actor.0.get("movingEntity") {
+                    Some(NBTTag::Compound(held)) if !held.0.is_empty() => Some(held.clone()),
+                    _ => None,
+                };
+                Some(Self::Block {
+                    pos,
+                    state,
+                    actor: held,
+                    piston: IVec3::new(
+                        stored_int(actor, "pistonPosX")?,
+                        stored_int(actor, "pistonPosY")?,
+                        stored_int(actor, "pistonPosZ")?,
+                    ),
+                    extending: stored_byte(actor, "expanding")? != 0,
+                })
+            }
+            _ => None,
+        }
+    }
+}
+
 /// The blocks one move takes: `moved` in the order BDS moves them, and
 /// `broken` (removed as the move starts).
 #[derive(Debug, Default)]
@@ -463,6 +539,74 @@ impl Pistons {
         self.arms.remove(&pos);
     }
 
+    /// End the `unfinished` moves of a chunk that loaded at `now`: BDS has their
+    /// blocks landed after the first tick (`technical/restart.json`).
+    pub(crate) fn finish(&mut self, unfinished: Vec<Unfinished>, now: u64) {
+        for (order, part) in unfinished.into_iter().enumerate() {
+            let (piston, extending) = match part {
+                Unfinished::Arm { pos, extending } => (pos, extending),
+                // Still known: it lands in its own time.
+                Unfinished::Block { pos, .. } if self.moving.contains_key(&pos) => continue,
+                Unfinished::Block {
+                    pos,
+                    state,
+                    actor,
+                    piston,
+                    extending,
+                } => {
+                    let moving = Moving {
+                        state,
+                        actor,
+                        piston,
+                        order,
+                    };
+                    self.moving.insert(pos, moving);
+                    (piston, extending)
+                }
+            };
+            let known = |ends: &Vec<(IVec3, bool)>| ends.iter().any(|(at, _)| *at == piston);
+            if !self.ends.values().any(known) {
+                self.ends.entry(now).or_default().push((piston, extending));
+            }
+        }
+    }
+
+    /// Two pistons that push into one cell in the same tick: either may go first,
+    /// each as often as the other (`technical/races.json`: 46 to 50, whichever was
+    /// placed or powered first).
+    fn draw_first(world: &mut (impl Circuit + ?Sized), table: &Table, due: &mut [(IVec3, bool)]) {
+        if due.len() < 2 {
+            return;
+        }
+        let mut goals: Vec<Vec<IVec3>> = due
+            .iter()
+            .map(|(pos, extend)| {
+                let kind = world.block_at(*pos).map(|state| table.get(state).kind);
+                let (true, Some(Kind::Consumer(Consumer::Piston { facing, .. }))) = (*extend, kind)
+                else {
+                    return Vec::new();
+                };
+                let dir = facing.offset();
+                structure(world, table, table.blocks.air, *pos, facing, true)
+                    .map(|found| found.moved.iter().map(|at| *at + dir).collect())
+                    .map(|mut goals: Vec<IVec3>| {
+                        goals.push(*pos + dir);
+                        goals
+                    })
+                    .unwrap_or_default()
+            })
+            .collect();
+        for second in 1..due.len() {
+            for first in 0..second {
+                let race = goals[first].iter().any(|goal| goals[second].contains(goal));
+                if race && world.coin() {
+                    due.swap(first, second);
+                    goals.swap(first, second);
+                }
+            }
+        }
+    }
+
     /// Start the moves due at `now`; returns the positions written.
     pub(crate) fn start_due(
         &mut self,
@@ -473,7 +617,9 @@ impl Pistons {
     ) -> Vec<IVec3> {
         let mut written = Vec::new();
         self.motions.retain(|motion| motion.start + 1 >= now);
-        for (pos, extend) in self.due.remove(&now).unwrap_or_default() {
+        let mut due = self.due.remove(&now).unwrap_or_default();
+        Self::draw_first(world, table, &mut due);
+        for (pos, extend) in due {
             let Some(state) = world.block_at(pos) else {
                 continue;
             };
@@ -737,7 +883,11 @@ impl Pistons {
             // BDS's order: the piston's actor, the landed blocks, their
             // actors.
             if let Some(state) = world.block_at(piston)
-                && let Kind::Consumer(Consumer::Piston { sticky, .. }) = table.get(state).kind
+                && let Kind::Consumer(Consumer::Piston { facing, sticky }) = table.get(state).kind
+                // A saved move may tell of a head that is not there.
+                && world
+                    .block_at(piston + facing.offset())
+                    .is_some_and(|front| table.get(front).head == extended)
             {
                 let (arm, progress) = if extended {
                     (ArmState::Extended, 1.0)
@@ -772,7 +922,7 @@ impl Pistons {
                         .unwrap_or(state);
                 }
                 world.take_actor(dest);
-                world.write(dest, state);
+                world.land(dest, state);
                 written.push(dest);
                 if let Some(actor) = moving.actor {
                     actors.push((dest, moved_actor(actor, dest)));

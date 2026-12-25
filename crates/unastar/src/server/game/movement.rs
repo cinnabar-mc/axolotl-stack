@@ -13,7 +13,8 @@
 //! is elsewhere is corrected.
 //! A client's flight toggles count only in a game mode that can fly. A
 //! player that rides stays on its seat (`entity::riding`): neither its position
-//! nor its movement toggles are read.
+//! nor its movement toggles are read here; what it says of a vehicle is judged
+//! by `entity::vehicle::steer`.
 //! Each input's move (the copy's) and the sprint, swim and glide toggles it
 //! asks for go to [`PlayerMoves`], which `player_life::motion::settle_moves`
 //! applies right after (acceptance, `MOVING`, food exhaustion). Forwards
@@ -22,6 +23,7 @@
 
 use bevy_ecs::prelude::*;
 use bevy_ecs::query::QueryData;
+use bevy_ecs::system::SystemParam;
 use glam::DVec3;
 use tracing::trace;
 
@@ -34,10 +36,12 @@ use super::packet_queues::{
     BlockAction, BlockPacketQueue, MovementEvents, MovementInput, MovementPacketQueue,
 };
 use crate::ecs::events::ServerEvent;
+use crate::ecs::resources::RealTime;
 use crate::entity::components::transform::{Position, Rotation};
 use crate::entity::components::{
     ArmourInventory, Effects, GameMode, PlayerInput, PlayerSession, PlayerState,
 };
+use crate::entity::mob::environment::exposure::Freezing;
 use crate::entity::player_life::authority::{
     LoadedBlocks, MAX_TRUSTED_MOVE, MotionTable, Outcome, PlayerMotion, Situation, WorldTerrain,
     movement_effects_of, movement_gear_of,
@@ -46,32 +50,36 @@ use crate::entity::player_life::environment::PlayerFall;
 use crate::entity::player_life::motion::{Move, PlayerMoves, Toggles, has_elytra};
 use crate::entity::player_life::pvp::{InputStart, Swing};
 use crate::entity::riding::Riding;
+use crate::entity::vehicle::steer::{SteerReport, SteerReports};
+use crate::protection::settling::{Moment, Nearby};
+use crate::protection::{Exploit, Guard};
 use crate::server::game::types::BlockRegistryResource;
 use crate::world::ChunkManager;
 use crate::world::ecs::ChunkData;
 use jolyne::valentine::types::{EnumsPlayerActionType, EnumsPlayerAuthInputPacketPayloadInputData};
 use jolyne::valentine::{CorrectPlayerMovePredictionPacket, McpePacket};
-use unastar_rules::movement::pace::{InputClock, Pace};
+use unastar_rules::movement::pace::{Pace, TICK};
 
 /// The movement inputs a player may still send ([`Pace`]). Apart from its
 /// [`PlayerMotion`], which starts anew when it gets off a mount.
 #[derive(Component, Debug, Default)]
 pub struct InputPace(Pace);
 
-/// The time that inputs are held against: since the first tick, by the clock and
-/// by the ticks.
-#[derive(Default)]
-pub struct ServerTime {
-    started: Option<std::time::Instant>,
-    clock: InputClock,
+/// The players' [`InputPace`], and the time that went by.
+#[derive(SystemParam)]
+pub struct Pacing<'w, 's> {
+    paces: Query<'w, 's, &'static mut InputPace>,
+    time: Option<Res<'w, RealTime>>,
 }
 
-impl ServerTime {
-    /// The next tick: the inputs a client plays in the time since the last.
-    fn tick(&mut self) -> f64 {
-        let now = std::time::Instant::now();
-        let started = *self.started.get_or_insert(now);
-        self.clock.tick(now.saturating_duration_since(started))
+impl Pacing<'_, '_> {
+    /// A server tick went by: the time since the last one, also for a player that
+    /// came from another dimension, whose own ticks do not count.
+    fn tick(&mut self) {
+        let passed = self.time.as_ref().map_or(TICK, |time| time.passed());
+        for mut pace in &mut self.paces {
+            pace.0.tick(passed);
+        }
     }
 }
 
@@ -80,6 +88,8 @@ impl ServerTime {
 pub(crate) struct Condition {
     mode: &'static GameMode,
     effects: Option<&'static Effects>,
+    /// The cold of powder snow slows it.
+    freezing: Option<&'static Freezing>,
     /// An elytra, movement enchantments, leather boots.
     armour: Option<&'static ArmourInventory>,
 }
@@ -108,6 +118,8 @@ pub(crate) struct MovementWorld<'a, 'w, 's> {
     table: Option<&'a MotionTable>,
     /// Players that ride: their mount moves them, whatever they report.
     riders: &'a Query<'w, 's, (), With<Riding>>,
+    /// Clients say where they are ([`Exploit::FalsePosition`] is open).
+    trusted: bool,
 }
 
 impl<'a, 'w, 's> MovementWorld<'a, 'w, 's> {
@@ -122,6 +134,15 @@ impl<'a, 'w, 's> MovementWorld<'a, 'w, 's> {
             self.table?,
         ))
     }
+}
+
+/// Who rides, and where what a rider's input says about its mount goes. One
+/// parameter, as a system can have sixteen.
+#[derive(SystemParam)]
+pub struct RidingInputs<'w, 's> {
+    riders: Query<'w, 's, (), With<Riding>>,
+    steering: Option<ResMut<'w, SteerReports>>,
+    drivers: Option<ResMut<'w, crate::entity::mob::mounts::steer::DriverInputs>>,
 }
 
 /// ECS system: drain movement packet queue and apply state changes.
@@ -146,8 +167,8 @@ pub fn apply_movement(
     mut starts: Query<&mut InputStart>,
     tick: Option<Res<crate::ecs::resources::TickCounter>>,
     sleepers: Query<(), With<crate::entity::player_life::sleep::Sleeping>>,
-    riders: Query<(), With<Riding>>,
-    (mut time, mut paces): (Local<ServerTime>, Query<&mut InputPace>),
+    (mut riding, mut pacing): (RidingInputs, Pacing),
+    mut guard: Guard,
 ) {
     let now = tick.map_or(0, |tick| tick.current);
     let _span = tracing::info_span!("apply_movement", count = queue.0.len()).entered();
@@ -156,12 +177,10 @@ pub fn apply_movement(
         chunk_data: &chunk_data,
         registry: registry.as_deref(),
         table: table.as_deref(),
-        riders: &riders,
+        riders: &riding.riders,
+        trusted: guard.allows(Exploit::FalsePosition),
     };
-    let step = time.tick();
-    for mut pace in &mut paces {
-        pace.0.tick(step);
-    }
+    pacing.tick();
     // The copy glides only while the player does: the server may have refused the
     // glide since, or ended it with its elytra.
     for (_, _, state, .., motion, _) in &mut players {
@@ -231,13 +250,30 @@ pub fn apply_movement(
                         },
                     };
                 }
-                let in_time = paces.get_mut(entity).map_or(true, |mut pace| pace.0.take());
+                let in_time = pacing
+                    .paces
+                    .get_mut(entity)
+                    .map_or(true, |mut pace| pace.0.take());
+                let counted = guard.counts();
+                if counted && let Some(moment) = moment_of(entity, &players, &world) {
+                    let round_trip = sessions.get(entity).ok().and_then(|s| s.round_trip());
+                    guard.before_input(entity, moment, round_trip);
+                }
                 // A rejected input is rejected whole, block actions included.
                 let Some(correction) =
                     process_auth_input(entity, &pk, in_time, &mut players, &mut events, &world)
                 else {
+                    guard.report_false_position(entity);
                     continue;
                 };
+                if counted && let Ok((position, ..)) = players.get(entity) {
+                    guard.after_input(entity, position.0);
+                }
+                // One that is not played is corrected for coming too soon, as an
+                // honest client's are after a long lag.
+                if in_time && correction.is_some() {
+                    guard.report_false_position(entity);
+                }
                 if let Some(correction) = correction
                     && let Ok(session) = sessions.get(entity)
                 {
@@ -248,6 +284,19 @@ pub fn apply_movement(
                         "Sent CorrectPlayerMovePrediction"
                     );
                     let _ = session.send(McpePacket::from(correction));
+                }
+                // What it says of the vehicle or mount it rides, to be judged
+                // there: a mount goes no faster for more inputs either.
+                if in_time && riding.riders.contains(entity) {
+                    if let Some(steering) = riding.steering.as_mut() {
+                        steering.push(entity, SteerReport::of(&pk));
+                    }
+                    if let Some(drivers) = riding.drivers.as_mut() {
+                        drivers.0.push((
+                            entity,
+                            crate::entity::mob::mounts::steer::DriverInput::of(&pk),
+                        ));
+                    }
                 }
                 // Every played input is relayed to the player's viewers.
                 if in_time
@@ -279,7 +328,7 @@ pub fn apply_movement(
                     block_queue
                         .0
                         .push((entity, BlockAction::AuthInputActions(actions)));
-                } else if !actions.is_empty() {
+                } else {
                     block_queue
                         .0
                         .push((entity, BlockAction::HeldInputActions(actions)));
@@ -364,7 +413,7 @@ fn process_auth_input(
     let situation = condition
         .as_ref()
         .map_or_else(Situation::default, |condition| {
-            situation_of(condition, flying)
+            situation_of(condition, flying || world.trusted)
         });
     let outcome = if riding {
         crate::entity::riding::seats::seated(old_pos)
@@ -444,7 +493,10 @@ fn process_auth_input(
         // A slow-falling body counts no fall, as a mob's does not (BDS
         // 1.26.51: a cow slow falling 20 blocks lands unhurt).
         if situation.effects.slow_falling {
-            *fall = PlayerFall::default();
+            *fall = PlayerFall {
+                spared: fall.spared,
+                ..PlayerFall::default()
+            };
         }
         if fall.fall.landed.is_some() {
             fall.landed_from = Some(old_pos - DVec3::Y * crate::entity::PLAYER_EYE_HEIGHT);
@@ -475,6 +527,27 @@ fn process_auth_input(
     }
     events.0.extend(sneak_event);
     Some(outcome.correction)
+}
+
+/// The player as its next input finds it, for [`Guard::before_input`].
+fn moment_of(
+    entity: Entity,
+    players: &MovingPlayers,
+    world: &MovementWorld<'_, '_, '_>,
+) -> Option<Moment> {
+    let (position, _, _, _, _, _, motion, condition) = players.get(entity).ok()?;
+    Some(Moment {
+        eye: position.0,
+        pushed: motion.is_some_and(|motion| motion.just_pushed() || motion.authority.resting()),
+        riding: world.riders.contains(entity),
+        // Not the cold, which changes with every tick and only a little.
+        effects: movement_effects_of(condition.and_then(|condition| condition.effects), None),
+        blocks: world
+            .terrain_parts()
+            .map_or_else(Nearby::none, |(blocks, _)| {
+                Nearby::around(&blocks, position.0)
+            }),
+    })
 }
 
 /// The input's outcome: the server's copy judges it, or, for a player
@@ -523,12 +596,13 @@ fn judge_position(
 }
 
 /// What the movement authority reads about a player besides its movement;
-/// `flying` is the flight the input asks for, in a game mode that can fly.
+/// `flying` is the flight the input asks for, in a game mode that can fly, or a
+/// world that trusts its clients like flying ones.
 fn situation_of(condition: &ConditionItem<'_, '_>, flying: bool) -> Situation {
     Situation {
         flight: flying || *condition.mode == GameMode::Spectator,
         glide: condition.armour.is_some_and(has_elytra),
-        effects: movement_effects_of(condition.effects),
+        effects: movement_effects_of(condition.effects, condition.freezing),
         gear: movement_gear_of(condition.armour),
     }
 }

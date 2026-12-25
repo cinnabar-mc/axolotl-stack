@@ -1,0 +1,180 @@
+{
+ "source": "measured on BDS 1.26.51 with the bds-sweep blocks job, 2026-10-30 UTC",
+ "end_portal": [
+  {
+   "step": "inward_last_eye",
+   "use": {
+    "clicked": [
+     2,
+     -60,
+     4
+    ],
+    "face": "up",
+    "click": [
+     0.5,
+     1.0,
+     0.5
+    ],
+    "player": {
+     "feet": [
+      2.5,
+      -60.0,
+      6.5
+     ],
+     "yaw": 180.0,
+     "pitch": 17.22
+    }
+   },
+   "used": true,
+   "origin_server_tick": 3004,
+   "watched_ticks": 20,
+   "positions": {
+    "last_frame": [
+     2,
+     -60,
+     4
+    ]
+   },
+   "before": {
+    "1,-60,1": "minecraft:air",
+    "1,-60,2": "minecraft:air",
+    "1,-60,3": "minecraft:air",
+    "2,-60,1": "minecraft:air",
+    "2,-60,2": "minecraft:air",
+    "2,-60,3": "minecraft:air",
+    "3,-60,1": "minecraft:air",
+    "3,-60,2": "minecraft:air",
+    "3,-60,3": "minecraft:air",
+    "last_frame": "minecraft:end_portal_frame[end_portal_eye_bit=false,minecraft:cardinal_direction=\"north\"]"
+   },
+   "changes": [
+    {
+     "tick": 2,
+     "cells": {
+      "last_frame": "minecraft:end_portal_frame[end_portal_eye_bit=true,minecraft:cardinal_direction=\"north\"]",
+      "1,-60,1": "minecraft:end_portal",
+      "1,-60,2": "minecraft:end_portal",
+      "1,-60,3": "minecraft:end_portal",
+      "2,-60,1": "minecraft:end_portal",
+      "2,-60,2": "minecraft:end_portal",
+      "2,-60,3": "minecraft:end_portal",
+      "3,-60,1": "minecraft:end_portal",
+      "3,-60,2": "minecraft:end_portal",
+      "3,-60,3": "minecraft:end_portal"
+     }
+    }
+   ],
+   "after": {
+    "1,-60,1": "minecraft:end_portal",
+    "1,-60,2": "minecraft:end_portal",
+    "1,-60,3": "minecraft:end_portal",
+    "2,-60,1": "minecraft:end_portal",
+    "2,-60,2": "minecraft:end_portal",
+    "2,-60,3": "minecraft:end_portal",
+    "3,-60,1": "minecraft:end_portal",
+    "3,-60,2": "minecraft:end_portal",
+    "3,-60,3": "minecraft:end_portal",
+    "last_frame": "minecraft:end_portal_frame[end_portal_eye_bit=true,minecraft:cardinal_direction=\"north\"]"
+   },
+   "region_cells_watched": 9,
+   "held_after": [
+    "minecraft:ender_eye",
+    1,
+    0
+   ],
+   "sounds": [
+    {
+     "sound": "block.end_portal.spawn",
+     "position": [
+      2.5,
+      -59.0,
+      2.5
+     ],
+     "data": -1
+    },
+    {
+     "sound": "block.end_portal_frame.fill",
+     "position": [
+      2.5,
+      -59.0,
+      4.5
+     ],
+     "data": -1
+    }
+   ],
+   "hunger": [
+    {
+     "hunger": 20.0
+    }
+   ],
+   "block_update_packets": 16
+  },
+  {
+   "step": "outward_last_eye",
+   "use": {
+    "clicked": [
+     2,
+     -60,
+     4
+    ],
+    "face": "up",
+    "click": [
+     0.5,
+     1.0,
+     0.5
+    ],
+    "player": {
+     "feet": [
+      2.5,
+      -60.0,
+      6.5
+     ],
+     "yaw": 180.0,
+     "pitch": 17.22
+    }
+   },
+   "used": true,
+   "origin_server_tick": 3048,
+   "watched_ticks": 20,
+   "positions": {
+    "last_frame": [
+     2,
+     -60,
+     4
+    ]
+   },
+   "before": {
+    "last_frame": "minecraft:end_portal_frame[end_portal_eye_bit=false,minecraft:cardinal_direction=\"south\"]"
+   },
+   "changes": [
+    {
+     "tick": 2,
+     "cells": {
+      "last_frame": "minecraft:end_portal_frame[end_portal_eye_bit=true,minecraft:cardinal_direction=\"south\"]"
+     }
+    }
+   ],
+   "after": {
+    "last_frame": "minecraft:end_portal_frame[end_portal_eye_bit=true,minecraft:cardinal_direction=\"south\"]"
+   },
+   "region_cells_watched": 9,
+   "held_after": [
+    "minecraft:ender_eye",
+    1,
+    0
+   ],
+   "sounds": [
+    {
+     "sound": "block.end_portal_frame.fill",
+     "position": [
+      2.5,
+      -59.0,
+      4.5
+     ],
+     "data": -1
+    }
+   ],
+   "block_update_packets": 7
+  }
+ ]
+}

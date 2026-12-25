@@ -12,6 +12,8 @@
 //! | `super_flat` | [`FlatGenerator`] | classic superflat layers |
 //! | `void_spawn_platform` | [`VoidGenerator`] | stone platform around the origin |
 
+use crate::dimension::Dimension;
+
 pub mod aquifer;
 #[cfg(feature = "bedrock-worldgen")]
 pub mod bedrock;
@@ -20,6 +22,7 @@ pub mod carver;
 pub mod density;
 pub mod features;
 pub mod flat;
+pub mod locate;
 pub mod noise;
 pub mod ore_veinifier;
 pub mod parity;
@@ -33,6 +36,7 @@ mod terrain;
 pub mod xoroshiro;
 
 pub use flat::{FlatGenerator, VoidGenerator};
+pub use locate::Finder;
 pub use pipeline::{ChunkPipeline, Generator, SpawnPoint};
 pub use proto::{NativeBiome, ProtoChunk, QuartBiomes};
 pub use region::{DecorationRegion, HeightmapKind, WorldGenRegion};
@@ -46,6 +50,16 @@ pub enum JavaDimension {
     Overworld,
     Nether,
     End,
+}
+
+impl From<Dimension> for JavaDimension {
+    fn from(dimension: Dimension) -> Self {
+        match dimension {
+            Dimension::Overworld => Self::Overworld,
+            Dimension::Nether => Self::Nether,
+            Dimension::TheEnd => Self::End,
+        }
+    }
 }
 
 impl JavaDimension {

@@ -548,6 +548,31 @@ fn player_effects_reach_the_player_like_bds() {
     }
 }
 
+/// Invisibility with particles is a visible effect like any other: BDS packs
+/// it as 28 while it lasts.
+#[test]
+fn a_players_invisibility_is_a_visible_effect() {
+    let key = "player|invisibility";
+    let item = item(key);
+    let ticks = item["spec"]["ticks"].as_u64().unwrap();
+    let visible = |packets: Vec<(u64, String)>| -> Vec<(u64, String)> {
+        packets
+            .into_iter()
+            .filter(|(t, text)| *t > 0 && *t < ticks && text.starts_with("visible"))
+            .collect()
+    };
+    let bds = visible(expected(item, "player"));
+    let ours = visible(replay_player(key));
+    let values = |packets: &[(u64, String)]| -> Vec<String> {
+        packets.iter().map(|(_, text)| text.clone()).collect()
+    };
+    assert_eq!(values(&bds), ["visible 28", "visible 0"]);
+    assert_eq!(values(&ours), values(&bds));
+    for ((t, _), (bds_t, _)) in ours.iter().zip(&bds) {
+        assert!(t.abs_diff(*bds_t) <= 1, "{t}, BDS {bds_t}");
+    }
+}
+
 fn replay_mob(key: &str) -> Replay {
     let item = item(key);
     let (mut server, viewer, mut rx) = server(false);

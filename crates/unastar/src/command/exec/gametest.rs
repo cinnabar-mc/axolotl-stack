@@ -1,17 +1,14 @@
-//! `/gametest` and `/dialogue`: commands of systems unastar does not run
-//! (the GameTest framework of behaviour-pack scripts; NPC dialogue), which
-//! answer as BDS does for a world that has none of their content.
+//! `/gametest`: the command of the GameTest framework of behaviour-pack scripts,
+//! which unastar does not run. It answers as BDS does for a world without test
+//! scripts.
 //!
-//! Measured on BDS 1.26.51 (command capture, `gametest` and `dialogue`
-//! segments, a world without test scripts or NPCs): `runthis` finds no
-//! structure block within 15 blocks (`gameTest.error.missingStructure
+//! Measured on BDS 1.26.51 (command capture, `gametest` segment): `runthis`
+//! finds no structure block within 15 blocks (`gameTest.error.missingStructure
 //! [15]`), `run` no test (`gameTest.error.testMissing [name]`), `runset` and
 //! `runsetuntilfail` no test of the tag (`gameTest.error.noTestsFound
 //! [tag]`, `suite:default` without one), `pos` no looked-at block
 //! (`gameTest.error.cannotFindLookedAtBlock`), `stopall` and `clearall`
-//! answer nothing; `/dialogue` on an actor without the NPC component
-//! answers `commands.dialogue.noNpcComponent`, and no target
-//! `noTargetMatch` then `commands.dialogue.npcNotFound`.
+//! answer nothing.
 
 use crate::command::prelude::*;
 
@@ -74,27 +71,6 @@ pub fn run_gametest(_ctx: &mut CommandContext<'_>, args: GameTestArgs) -> Comman
     }
 }
 
-overloads! {
-    pub enum DialogueArgs for "dialogue" {
-        0 => Open { open: EnumValue, npc: Target, player: Target, scene: Option<Text> = "sceneName" },
-        1 => Change { change: EnumValue, npc: Target, scene: Text = "sceneName", players: Option<Target> },
-    }
-}
-
-/// No actor in unastar has the NPC component.
-pub fn run_dialogue(ctx: &mut CommandContext<'_>, args: DialogueArgs) -> CommandResult {
-    let npc = match &args {
-        DialogueArgs::Open { npc, .. } | DialogueArgs::Change { npc, .. } => npc,
-    };
-    match ctx.entities(Some(npc)) {
-        Ok(_) => failure!("commands.dialogue.noNpcComponent"),
-        Err(mut output) => {
-            output.add_failure("commands.dialogue.npcNotFound", vec![]);
-            Err(output)
-        }
-    }
-}
-
 /// Replays of the committed BDS 1.26.51 command capture
 /// (`crates/bds-extractor/captures/1.26.51/operator-commands`).
 #[cfg(test)]
@@ -104,10 +80,5 @@ mod bds_capture {
     #[test]
     fn gametest_matches_the_bds_capture() {
         Replay::new().assert_segment("gametest", &[]);
-    }
-
-    #[test]
-    fn dialogue_matches_the_bds_capture() {
-        Replay::new().assert_segment("dialogue", &[]);
     }
 }

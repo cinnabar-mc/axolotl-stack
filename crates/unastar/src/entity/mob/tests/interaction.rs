@@ -580,3 +580,37 @@ fn a_mob_out_of_reach_is_not_fed_dyed_or_milked() {
         }
     }
 }
+
+/// Shears from a dispenser take a sheep's wool once, a lamb has none for them, and
+/// nothing else in a dispenser shears.
+#[test]
+fn a_dispenser_shears_a_grown_sheep_once() {
+    use crate::entity::components::ItemEntityStack;
+    use crate::entity::mob::interaction::interact::shear_dispensed;
+    use crate::item::test_support::stack;
+    use crate::registry::collision::Aabb;
+    let mut h = harness(GameMode::Survival);
+    let sheep = h.adult("minecraft:sheep", 3.5, 3.5);
+    let feet = h.world().get::<Position>(sheep).unwrap().0;
+    let cell = Aabb::new(feet.floor(), feet.floor() + DVec3::ONE);
+    let shears = stack("minecraft:shears", 1);
+    let wool = |h: &mut Harness| {
+        let world = h.world();
+        world
+            .query::<&ItemEntityStack>()
+            .iter(world)
+            .filter(|stack| stack.0.item_id().ends_with("_wool"))
+            .map(|stack| u32::from(stack.0.count))
+            .sum::<u32>()
+    };
+    let away = Aabb::new(cell.min + DVec3::X * 4.0, cell.max + DVec3::X * 4.0);
+    assert!(!shear_dispensed(h.world(), away, &shears));
+    let bottle = stack("minecraft:glass_bottle", 1);
+    assert!(!shear_dispensed(h.world(), cell, &bottle));
+    assert_eq!(wool(&mut h), 0);
+    assert!(shear_dispensed(h.world(), cell, &shears));
+    let shorn = wool(&mut h);
+    assert!((1..=3).contains(&shorn), "{shorn}");
+    assert!(!shear_dispensed(h.world(), cell, &shears));
+    assert_eq!(wool(&mut h), shorn);
+}

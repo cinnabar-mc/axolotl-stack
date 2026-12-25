@@ -1,6 +1,6 @@
+use super::TempDir;
 use crate::DB;
 use crate::options::{Options, ReadOptions, WriteOptions};
-use super::TempDir;
 
 fn setup_test_db_with_data(name: &str, data: &[(&[u8], &[u8])]) -> (DB, TempDir) {
     let temp_dir = TempDir::new().unwrap();

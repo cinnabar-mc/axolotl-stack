@@ -21,6 +21,10 @@
 //! Java Edition's jump; the `flop` sound at its feet is BDS's (the
 //! buckets-eggs capture).
 //!
+//! `sway_amplitude` swings the mob aside and up and down as it goes (the
+//! guardians; every other swimmer authors 0), see `SwimMovement::sway`. A mob
+//! with a home restriction picks no place outside of it.
+//!
 //! Water that a block keeps (kelp, seagrass, waterlogged blocks) is water to a
 //! swimmer, as it is to its body and its breath ([`cell_liquid`]).
 
@@ -39,8 +43,8 @@ use crate::entity::mob::components::swim::{
     SquidStrandedGoal, SwimIdleGoal, SwimWanderGoal,
 };
 use crate::entity::mob::constants::{
-    FLOP_DRIFT, FLOP_JUMP, LIVING_GRAVITY, MOVE_ARRIVE_DIST_SQ, MOVE_INPUT_DECAY,
-    RANDOM_POS_ATTEMPTS, SWIM_LIFT_FACTOR, SWIM_LIFT_REACH, SWIM_RETRY_TICKS, SWIM_SEARCH_TICKS,
+    LIVING_GRAVITY, MOVE_ARRIVE_DIST_SQ, MOVE_INPUT_DECAY, RANDOM_POS_ATTEMPTS, SWIM_LIFT_FACTOR,
+    SWIM_LIFT_REACH, SWIM_RETRY_TICKS, SWIM_SEARCH_TICKS,
 };
 use crate::entity::systems::physics::cell_liquid;
 use crate::registry::block::LiquidKind;
@@ -85,8 +89,10 @@ pub(super) struct Motion {
     pub max_turn: f32,
     /// The gravity its physics body applies in air.
     pub gravity: f64,
-    /// Its class flops on land.
-    pub flops: bool,
+    /// How far aside and up its class flops on land.
+    pub flop: Option<(f64, f64)>,
+    /// What its sway adds aside and upward this tick.
+    pub sway: (f64, f64),
 }
 
 impl SwimState {
@@ -116,11 +122,14 @@ impl SwimState {
             if motion.gravity == 0.0 {
                 out.velocity.y -= LIVING_GRAVITY;
             }
-            if motion.flops && body.on_ground && body.liquid.is_none() {
+            if let Some((aside, up)) = motion.flop
+                && body.on_ground
+                && body.liquid.is_none()
+            {
                 out.velocity = DVec3::new(
-                    out.velocity.x + rng.gen_range(-FLOP_DRIFT..=FLOP_DRIFT),
-                    FLOP_JUMP,
-                    out.velocity.z + rng.gen_range(-FLOP_DRIFT..=FLOP_DRIFT),
+                    out.velocity.x + rng.gen_range(-aside..=aside),
+                    up,
+                    out.velocity.z + rng.gen_range(-aside..=aside),
                 );
                 out.flopped = true;
             }
@@ -150,6 +159,9 @@ impl SwimState {
             + (way.y - straight.y) * SWIM_LIFT_REACH)
             .clamp(-SWIM_LIFT_REACH, SWIM_LIFT_REACH);
         out.velocity.y += push * SWIM_LIFT_FACTOR * lift;
+        let (aside, up) = motion.sway;
+        let (sin, cos) = f64::from(out.yaw).to_radians().sin_cos();
+        out.velocity += DVec3::new(aside * cos, up * (sin + cos), aside * sin);
         out
     }
 }
@@ -232,6 +244,7 @@ impl GoalContext<'_> {
             (offset != IVec3::ZERO
                 && !toward
                 && water_at(self.world, cell)
+                && self.within_home(cell.as_dvec3() + DVec3::new(0.5, 0.0, 0.5), false)
                 && (!avoid_surface || water_at(self.world, cell + IVec3::Y)))
             .then_some(cell)
         });
@@ -255,7 +268,8 @@ impl GoalContext<'_> {
                 let Some(goal) = self.config::<RandomSwimGoal>() else {
                     return false;
                 };
-                if goal.interval > 0 && self.rng.gen_range(0..goal.interval) != 0 {
+                let off = self.states.beam.take_swim_off();
+                if !off && goal.interval > 0 && self.rng.gen_range(0..goal.interval) != 0 {
                     return false;
                 }
                 self.prepare_swim_path(goal.xz_dist, goal.y_dist, None, goal.avoid_surface)
@@ -324,23 +338,25 @@ impl GoalContext<'_> {
                 };
                 let state = &mut self.states.swimmer;
                 state.wander_ticks = state.wander_ticks.saturating_sub(1);
+                let from = state.wander_yaw;
                 let ahead = |yaw: f32| self.body.feet + forward(yaw) * goal.look_ahead;
                 let clear = |yaw: f32| {
                     let half = self.body.feet + forward(yaw) * (goal.look_ahead / 2.0);
                     [half, ahead(yaw)]
                         .iter()
                         .all(|point| water_at(self.world, point.floor().as_ivec3()))
+                        && self.within_home(ahead(yaw), false)
                 };
-                let from = state.wander_yaw;
-                match WANDER_TURNS
+                let way = WANDER_TURNS
                     .iter()
                     .map(|turn| from + turn)
                     .find(|yaw| clear(*yaw))
-                {
-                    Some(yaw) => {
-                        state.wander_yaw = yaw;
+                    .map(|yaw| (yaw, ahead(yaw)));
+                match way {
+                    Some((yaw, point)) => {
+                        self.states.swimmer.wander_yaw = yaw;
                         self.movement
-                            .set_swim_wanted(ahead(yaw), goal.speed_multiplier, false);
+                            .set_swim_wanted(point, goal.speed_multiplier, false);
                     }
                     // Walled in: stay.
                     None => self.movement.wanted = None,
@@ -360,7 +376,7 @@ mod tests {
     use rand::SeedableRng;
 
     use super::*;
-    use crate::entity::mob::constants::WATER_DRAG;
+    use crate::entity::mob::constants::{FLOP_DRIFT, FLOP_JUMP, WATER_DRAG};
 
     fn tadpole(feet: DVec3) -> Body {
         Body {
@@ -372,6 +388,8 @@ mod tests {
             liquid: Some(LiquidKind::Water),
             movement: 0.1,
             underwater: 0.1,
+            lava: 0.02,
+            lava_walker: false,
             climb_speed: None,
             jump_scale: 1.0,
         }
@@ -383,7 +401,8 @@ mod tests {
             velocity,
             max_turn: 30.0,
             gravity: LIVING_GRAVITY,
-            flops: true,
+            flop: Some((FLOP_DRIFT, FLOP_JUMP)),
+            sway: (0.0, 0.0),
         };
         let mut rng = StdRng::seed_from_u64(1);
         SwimState::stroke(body, movement, motion, &mut rng, |way, _| way)
@@ -428,6 +447,44 @@ mod tests {
         movement.set_swim_wanted(DVec3::new(0.0, 0.0, -6.0), 1.0, true);
         let turned = stroke(&tadpole(DVec3::ZERO), &mut movement, 0.0, DVec3::ZERO);
         assert_eq!(turned.yaw.abs(), 30.0);
+    }
+
+    /// `movement.sway` as the guardians have it (0.05, 0.5): on its way north
+    /// to south the mob swings to both sides and comes out where it was going.
+    #[test]
+    fn a_sway_swings_a_swimmer_around_its_way() {
+        use crate::entity::mob::components::swim::SwimMovement;
+        let sway = SwimMovement {
+            max_turn: 30.0,
+            sway_amplitude: 0.05,
+            sway_frequency: 0.5,
+        };
+        assert_eq!(sway.sway(0), (0.0, 0.0));
+        let mut movement = MoveControl::default();
+        let (mut feet, mut velocity) = (DVec3::ZERO, DVec3::ZERO);
+        let (mut left, mut right) = (0.0f64, 0.0f64);
+        for tick in 0..200 {
+            movement.set_swim_wanted(DVec3::new(0.0, 0.0, feet.z + 6.0), 1.0, false);
+            let motion = Motion {
+                yaw: 0.0,
+                velocity,
+                max_turn: 0.0,
+                gravity: LIVING_GRAVITY,
+                flop: None,
+                sway: sway.sway(tick),
+            };
+            let mut rng = StdRng::seed_from_u64(1);
+            velocity =
+                SwimState::stroke(&tadpole(feet), &mut movement, motion, &mut rng, |way, _| {
+                    way
+                })
+                .velocity;
+            feet += velocity;
+            velocity *= WATER_DRAG;
+            (left, right) = (left.max(velocity.x), right.min(velocity.x));
+        }
+        assert!(left > 0.02 && right < -0.02, "{left} {right}");
+        assert!(feet.z > 3.0 && feet.x.abs() < 1.0, "{feet}");
     }
 
     /// A swimmer settles at the height of its point instead of circling it.

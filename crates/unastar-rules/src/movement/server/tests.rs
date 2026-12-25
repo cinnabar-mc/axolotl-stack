@@ -1,7 +1,7 @@
 use super::super::tests::Dice;
 use super::attack::{Case, Field, Goal, STONE, cases, in_parallel, liquid, size, solid, step_in};
 use super::*;
-use crate::movement::pace::Pace;
+use crate::movement::pace::{self, Pace};
 use crate::movement::{Block, step};
 
 const FLOOR: Field = Field(|[_, y, _]| if y < 0 { STONE } else { Block::AIR });
@@ -436,7 +436,7 @@ fn sending_more_inputs_moves_nobody_faster() {
         while pace.take() {}
         let mut client = motion.body;
         for tick in 0..200 {
-            pace.tick(1.0);
+            pace.tick(pace::TICK);
             if hits && tick % 10 == 0 {
                 motion.give(Impulse::To([0.0, 0.36, -0.4]));
             }
@@ -652,6 +652,23 @@ fn an_input_that_is_not_played_forgives_nothing() {
         motion.body.feet[2]
     };
     assert_eq!(run(true), run(false));
+}
+
+/// The cold slows a walk by 0.05 of its 0.1, before a potion multiplies it; and as
+/// it changes with every input, it is no change of effects: an earlier potion that
+/// a client has not heard of is remembered through it.
+#[test]
+fn the_cold_slows_a_walk_and_hides_no_late_potion() {
+    let mut motion = at_rest([0.5, 0.0, 0.5]);
+    let mut effects = MovementEffects::default();
+    for input in 0..=10 {
+        effects.cold = input as f32 / 10.0;
+        effects.speed = u8::from(input >= 5);
+        motion.follow_effects(&effects);
+    }
+    assert!((motion.body.walk_speed - 0.05 * 1.2).abs() < 1.0e-6);
+    let (late, left) = motion.late_effects.expect("the walk without the potion");
+    assert_eq!((late.speed, late.cold, left), (0, 1.0, LATE - 5));
 }
 
 /// An impulse that is no number moves nobody.

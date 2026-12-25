@@ -54,6 +54,8 @@ use unastar_rules::movement::{Aabb, Block, Body, Controls, NETWORK_OFFSET, Terra
 
 use crate::entity::PLAYER_EYE_HEIGHT;
 use crate::entity::components::{ArmourInventory, EffectType, Effects};
+use crate::entity::mob::environment::exposure::Freezing;
+use crate::entity::projectile::riptide::Riptide;
 use crate::entity::systems::physics::collect_block_boxes;
 use crate::entity::systems::{BlockSource, LayeredBlocks, chunk_layer};
 use crate::item::ItemStack;
@@ -214,9 +216,16 @@ impl<B: LayeredBlocks> Terrain for WorldTerrain<'_, B> {
 
 /// A player's movement effects as the simulation reads them (the one place
 /// the authority reads the effect state).
-pub fn movement_effects_of(effects: Option<&Effects>) -> MovementEffects {
+pub fn movement_effects_of(
+    effects: Option<&Effects>,
+    freezing: Option<&Freezing>,
+) -> MovementEffects {
+    let cold = freezing.map_or(0.0, |freezing| freezing.0);
     let Some(effects) = effects else {
-        return MovementEffects::default();
+        return MovementEffects {
+            cold,
+            ..MovementEffects::default()
+        };
     };
     // Levels are amplifiers: 0 is level I.
     let level = |effect| {
@@ -230,11 +239,12 @@ pub fn movement_effects_of(effects: Option<&Effects>) -> MovementEffects {
         speed: level(EffectType::SPEED),
         slowness: level(EffectType::SLOWNESS),
         levitation: level(EffectType::LEVITATION),
+        cold,
     }
 }
 
 /// What of `armour` changes how its player moves. (A riptide trident does not:
-/// the server throws the player itself, [`PlayerMotion::give`].)
+/// the server gives the push of a drawn one, [`PlayerMotion::riptide`].)
 pub fn movement_gear_of(armour: Option<&ArmourInventory>) -> MovementGear {
     let worn = |slot: fn(&ArmourInventory) -> &ItemStack, enchantment| {
         armour.is_some_and(|armour| slot(armour).enchantment_level(enchantment) > 0)
@@ -250,19 +260,23 @@ pub fn movement_gear_of(armour: Option<&ArmourInventory>) -> MovementGear {
 
 /// The server's copy of a player's movement ([`Motion`]).
 #[derive(Component, Debug, Clone, PartialEq)]
-pub struct PlayerMotion(pub Motion);
+pub struct PlayerMotion {
+    motion: Motion,
+    /// The push a drawn riptide trident has for one input.
+    pub riptide: Riptide,
+}
 
 impl Deref for PlayerMotion {
     type Target = Motion;
 
     fn deref(&self) -> &Motion {
-        &self.0
+        &self.motion
     }
 }
 
 impl DerefMut for PlayerMotion {
     fn deref_mut(&mut self) -> &mut Motion {
-        &mut self.0
+        &mut self.motion
     }
 }
 
@@ -389,14 +403,18 @@ fn read(input: &PlayerAuthInputPacket) -> Input {
 impl PlayerMotion {
     /// A player that joined at `eye`, at rest.
     pub fn spawned(eye: DVec3) -> Self {
-        Self(Motion::spawned(feet_of(eye)))
+        Self {
+            motion: Motion::spawned(feet_of(eye)),
+            riptide: Riptide::default(),
+        }
     }
 
     /// The server moved the player to `eye` (a teleport): the next input
     /// rests there and is judged against it.
     pub fn teleported(&mut self, eye: DVec3) {
         if let Some(feet) = place_of(eye) {
-            self.0.teleported(feet);
+            self.riptide.disarm();
+            self.motion.teleported(feet);
         }
     }
 
@@ -404,14 +422,16 @@ impl PlayerMotion {
     /// is simulated from there.
     pub fn placed(&mut self, eye: DVec3) {
         if let Some(feet) = place_of(eye) {
-            self.0.placed(feet);
+            self.riptide.disarm();
+            self.motion.placed(feet);
         }
     }
 
     /// The player respawned at `eye` ([`Motion::respawned`]).
     pub fn respawned(&mut self, eye: DVec3) {
         if let Some(feet) = place_of(eye) {
-            self.0.respawned(feet);
+            self.riptide.disarm();
+            self.motion.respawned(feet);
         }
     }
 
@@ -423,7 +443,19 @@ impl PlayerMotion {
             tracing::error!(?impulse, "An impulse that is not finite is ignored");
             return;
         }
-        self.0.give(impulse);
+        self.motion.give(impulse);
+    }
+
+    /// `input` starts a riptide spin: the push of the drawn trident, if there is one,
+    /// goes on top of the copy's own velocity.
+    fn start_spin(&mut self, input: &PlayerAuthInputPacket) {
+        let look = &input.player_rotation;
+        if input.input_data.contains(&Flag::Startspinattack)
+            && let Some(push) = self.riptide.launch(look.y, look.x)
+        {
+            let own = self.next_velocity();
+            self.give(Impulse::To([0, 1, 2].map(|axis| own[axis] + push[axis])));
+        }
     }
 
     /// The player's velocity becomes `velocity` ([`Impulse::To`]): a knockback, a
@@ -441,8 +473,9 @@ impl PlayerMotion {
         situation: &Situation,
     ) -> Option<Outcome> {
         let tick = input.client_tick.inputtick;
+        self.start_spin(input);
         let before = self.body;
-        let taken = self.0.input(&read(input), terrain, situation);
+        let taken = self.motion.input(&read(input), terrain, situation);
         if taken.not_finite {
             tracing::error!(
                 tick,
@@ -464,9 +497,11 @@ impl PlayerMotion {
     }
 
     /// An input the player has no time left for ([`Motion::hold`]): the copy
-    /// stays, and a client that says it is elsewhere is corrected.
+    /// stays, and a client that says it is elsewhere is corrected. A spin it starts
+    /// pushes the next one that is played: the client says so once.
     pub fn hold(&mut self, input: &PlayerAuthInputPacket) -> Outcome {
-        let held = self.0.hold(&read(input));
+        self.start_spin(input);
+        let held = self.motion.hold(&read(input));
         self.outcome(&held, input.client_tick.inputtick)
     }
 

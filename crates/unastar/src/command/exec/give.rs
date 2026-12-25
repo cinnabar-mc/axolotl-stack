@@ -18,9 +18,10 @@
 //! name, and `air` is "given" (a success; the slot stays empty).
 //!
 //! The recipes the items unlock follow at the end of the tick
-//! (`crate::crafting::unlocks`). Not in unastar: legacy data values of
-//! flattened families (`/give @s wool 3 14` is red wool on BDS) for which
-//! unastar has no measured remapping.
+//! (`crate::crafting::unlocks`). Names and data values from before the
+//! flattening give what they became (`/give @s wool 3 14` is red wool;
+//! [`crate::command::legacy`]). [INFERENCE] A data value that names nothing
+//! answers `commands.give.item.invalid`.
 
 use zuri_nbt::{NBTTag, tag};
 
@@ -30,6 +31,7 @@ use crate::entity::components::MainInventory;
 use crate::entity::spawn_item_drop;
 use crate::item::ItemStack;
 use crate::item::enchant::{item_tag, with_block_lists, with_durability_damage, with_item_tag};
+use crate::server::game::maps;
 use crate::server::game::types::{BlockRegistryResource, ItemRegistryResource};
 
 overloads! {
@@ -70,24 +72,40 @@ pub fn run(ctx: &mut CommandContext<'_>, args: GiveArgs) -> CommandResult {
     };
 
     let targets = ctx.players(Some(&player))?;
+    start_map(ctx, &stack)?;
     let name = names::item_name(&stack);
     for &target in &targets {
-        give(ctx.world, target, &stack, amount as u32);
-        crate::server::game::send_inventory_contents(ctx.world, target);
+        ctx.at(target, |world, target| {
+            give(world, target, &stack, amount as u32);
+            crate::server::game::send_inventory_contents(world, target);
+        });
         ctx.notify(
             target,
             "commands.give.successRecipient",
             vec![name.clone(), amount.to_string()],
         );
-        if let Some(eye) = ctx.eye(target) {
-            crate::entity::mob::net::sound::play_level_sound(ctx.world, None, eye, "pop", -1);
-        }
+        ctx.at(target, |world, target| {
+            if let Some(eye) = crate::entity::geometry::eye_position(world, target) {
+                crate::entity::mob::net::sound::play_level_sound(world, None, eye, "pop", -1);
+            }
+        });
     }
     Ok(CommandOutput::success(
         "commands.give.success",
         vec![name, amount.to_string(), ctx.names(&targets)],
     )
     .with_count(targets.len()))
+}
+
+/// Starts the map of a given filled map; fails when the source started too many
+/// just now, instead of giving a map without one. The message is ours.
+pub(super) fn start_map(
+    ctx: &mut CommandContext<'_>,
+    stack: &ItemStack,
+) -> Result<(), CommandOutput> {
+    maps::start_given(ctx.world, ctx.source.authority, stack, ctx.source.position).map_err(
+        |maps::TooMany| CommandOutput::failure("Too many new maps at once, wait a moment", vec![]),
+    )
 }
 
 pub(super) fn given_stack(
@@ -98,12 +116,6 @@ pub(super) fn given_stack(
     let invalid = || CommandOutput::failure("commands.give.item.invalid", vec![name.to_owned()]);
     let items = &world.resource::<ItemRegistryResource>().0;
     let blocks = &world.resource::<BlockRegistryResource>().0;
-    // Flattened families take their data value as the item (`wool 1 14`).
-    if data != 0
-        && let Some(current) = crate::command::legacy::item(name, data)
-    {
-        return given_stack(world, &current, 0);
-    }
     // Measured (`unastar_data::give`): a few listed items are not given,
     // with an empty item name, and a legacy name gives its flattened item.
     let qualified = unastar_data::item_identity::qualify(name);
@@ -118,6 +130,10 @@ pub(super) fn given_stack(
     {
         return given_stack(world, &given.item, 0);
     }
+    // What an old name or data value became is current, so this looks once.
+    if let Some((current, data)) = crate::command::legacy::item(name, data) {
+        return given_stack(world, current, data);
+    }
     let spelled = if data == 0 {
         name.to_owned()
     } else {
@@ -129,6 +145,7 @@ pub(super) fn given_stack(
         .stack_with_block(entry.identifier(), 1, blocks)
         .ok_or_else(invalid)?;
     let stack = with_given_user_data(
+        world,
         stack,
         crate::server::game::durability::max_durability(entry) > 0,
     );
@@ -144,13 +161,7 @@ pub(super) fn given_stack(
     if entry.stacked_by_data() {
         return Ok(stack.with_damage(aux));
     }
-    Err(CommandOutput::failure(
-        format!(
-            "Legacy data value {data} of {} is not implemented in unastar yet",
-            entry.identifier()
-        ),
-        vec![],
-    ))
+    Err(invalid())
 }
 
 /// The NBT compound BDS 1.26.51 writes into a stack it gives, beyond
@@ -198,9 +209,13 @@ fn given_tag(item_id: &str) -> Option<tag::Compound> {
 
 /// A given stack as BDS writes it: an item with durability carries
 /// `Damage` 0 (the flint and steel, every tool, weapon and armour piece, the
-/// shield...), and the banner and fireworks their measured tags. (BDS also
-/// gives a filled map a new `map_uuid`; maps are not implemented.)
-fn with_given_user_data(stack: ItemStack, durable: bool) -> ItemStack {
+/// shield...), the banner and fireworks their measured tags, and a filled map a
+/// new `map_uuid`, whose map the command starts ([`start_map`]).
+fn with_given_user_data(world: &World, stack: ItemStack, durable: bool) -> ItemStack {
+    if stack.item_id() == maps::items::FILLED {
+        let id = world.get_resource::<maps::Maps>().map(maps::Maps::free_id);
+        return id.map_or(stack.clone(), |id| maps::items::with_map(&stack, id));
+    }
     if let Some(compound) = given_tag(stack.item_id()) {
         return with_item_tag(&stack, compound);
     }
@@ -211,8 +226,9 @@ fn with_given_user_data(stack: ItemStack, durable: bool) -> ItemStack {
 }
 
 /// Items BDS gives with `Damage` 0 though the native item data declares no
-/// durability for them (the `/give` sweep). Fishing wears the rod
-/// (`server::game::durability`); nothing wears the other two on this server.
+/// durability for them (the `/give` sweep). Fishing wears the rod and a
+/// strider's boost the stick (`server::game::durability`); nothing wears the
+/// wolf armour on this server.
 const UNDECLARED_DURABLE: [&str; 3] = [
     "minecraft:fishing_rod",
     "minecraft:warped_fungus_on_a_stick",
@@ -444,22 +460,30 @@ mod tests {
             crate::item::enchant::durability_damage(&slot(&mut h, op, 1)),
             17
         );
-        assert_eq!(
-            h.run(op, "/give @s bucket 1 2"),
-            CommandOutput::failure("commands.give.item.invalid", vec!["bucket".into()])
-        );
-        // Flattened families take the data value as the item.
-        assert!(h.run(op, "/give @s wool 3 14").is_success());
-        assert_eq!(slot(&mut h, op, 2).item_id(), "minecraft:red_wool");
-        // Other legacy data values are not mapped.
-        let legacy = h.run(op, "/give @s stone 3 1");
-        assert!(!legacy.is_success());
-        assert!(
-            legacy.messages[0]
-                .key
-                .contains("not implemented in unastar yet")
-        );
-        assert_eq!(main_slots(&mut h, op)[3].1, 0, "nothing given");
+        // Names and data values of old give what they became, a current
+        // name's old data values too.
+        for (index, (line, item)) in [
+            ("wool 3 14", "minecraft:red_wool"),
+            ("stone 3 1", "minecraft:granite"),
+            ("stone_slab 3 3", "minecraft:cobblestone_slab"),
+            ("reeds 3", "minecraft:sugar_cane"),
+            ("fish 3", "minecraft:cod"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let output = h.run(op, &format!("/give @s {line}"));
+            assert!(output.is_success(), "{line}: {output:?}");
+            assert_eq!(slot(&mut h, op, 2 + index).item_id(), item, "{line}");
+        }
+        // A data value that names nothing.
+        for name in ["bucket", "wool", "diamond"] {
+            assert_eq!(
+                h.run(op, &format!("/give @s {name} 1 99")),
+                CommandOutput::failure("commands.give.item.invalid", vec![name.into()])
+            );
+        }
+        assert_eq!(main_slots(&mut h, op)[7].1, 0, "nothing given");
     }
 
     #[test]
@@ -543,14 +567,15 @@ mod tests {
         let hex = |bytes: &[u8]| bytes.iter().map(|b| format!("{b:02x}")).collect::<String>();
         let mut wrong = Vec::new();
         for (name, bds) in &table.given {
-            // A new map id each time; maps are not implemented.
-            if name == "minecraft:filled_map" {
-                continue;
-            }
             let short = name.trim_start_matches("minecraft:");
             let Ok(stack) = given_stack(world, short, 0) else {
                 wrong.push(format!("{name}: refused, BDS gives it"));
                 continue;
+            };
+            // Each filled map given is a new one: compare as BDS's.
+            let stack = match maps::items::shown(&stack) {
+                Some(_) => maps::items::with_map(&stack, -4_294_967_288),
+                None => stack,
             };
             let ours = crate::server::game::item_descriptor(&stack, &items, block_ids).unwrap();
             // Compared as NBT (a compound's key order is not kept) and as

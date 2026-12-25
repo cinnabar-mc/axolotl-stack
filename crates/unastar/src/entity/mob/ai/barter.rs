@@ -41,14 +41,30 @@ pub(super) fn trade(world: &mut World, mob: Entity) {
     else {
         return;
     };
-    let (Some(feet), Some(height)) = (
-        world.get::<Position>(mob).map(|position| position.0),
-        world.get::<PhysicsBody>(mob).map(|body| body.height),
-    ) else {
+    let Some(feet) = world.get::<Position>(mob).map(|position| position.0) else {
         return;
     };
+    let toward = customer(world, feet);
+    let stacks = roll(world, &table);
+    throw(world, mob, toward, stacks);
+}
+
+/// `mob` throws `stacks` toward the feet `toward`, or ahead of itself. The
+/// items they became.
+pub(super) fn throw(
+    world: &mut World,
+    mob: Entity,
+    toward: Option<DVec3>,
+    stacks: Vec<ItemStack>,
+) -> Vec<Entity> {
+    let Some(feet) = world.get::<Position>(mob).map(|position| position.0) else {
+        return Vec::new();
+    };
+    let height = world
+        .get::<PhysicsBody>(mob)
+        .map_or(0.0, |body| body.height);
     let from = feet + DVec3::Y * (height * MOB_EYE_HEIGHT_RATIO - BARTER_THROW_DROP);
-    let toward = customer(world, feet).unwrap_or_else(|| {
+    let toward = toward.unwrap_or_else(|| {
         let yaw = world
             .get::<Rotation>(mob)
             .map_or(0.0, |rotation| f64::from(rotation.yaw))
@@ -56,11 +72,14 @@ pub(super) fn trade(world: &mut World, mob: Entity) {
         feet + DVec3::new(-yaw.sin(), 0.0, yaw.cos())
     });
     let velocity = (toward - from).normalize_or_zero() * BARTER_THROW_SPEED;
-    for stack in roll(world, &table) {
+    let mut thrown = Vec::new();
+    for stack in stacks {
         if let Some(item) = spawn_item_drop(world, from, stack, None) {
             world.entity_mut(item).insert(Velocity(velocity));
+            thrown.push(item);
         }
     }
+    thrown
 }
 
 /// The feet of the player nearest to `feet` that the mob throws to.

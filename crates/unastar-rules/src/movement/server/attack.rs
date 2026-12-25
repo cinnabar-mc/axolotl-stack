@@ -781,6 +781,7 @@ const PLAIN: Situation = Situation {
         speed: 0,
         slowness: 0,
         levitation: 0,
+        cold: 0.0,
     },
     gear: MovementGear {
         depth_strider: false,

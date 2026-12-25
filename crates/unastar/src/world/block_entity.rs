@@ -7,11 +7,9 @@ use std::io::{self, Read};
 use unastar_noise::features::eval::BlockEntityData;
 use unastar_noise::structures::native_actor::{self, Tag as JavaTag};
 use valentine::bedrock::codec::Nbt;
-use zuri_nbt::{
-    NBTTag,
-    encoding::{LittleEndian, NetworkLittleEndian},
-    reader::Reader,
-};
+use zuri_nbt::{NBTTag, encoding::NetworkLittleEndian, reader::Reader};
+
+use crate::item::nbt::DiskNbt;
 
 include!("native_actor_blocks.rs");
 
@@ -100,7 +98,7 @@ impl BlockEntity {
 
     /// Read one standard Bedrock block actor; leave subsequent actors in `input`.
     pub fn read_disk_nbt(input: &mut &[u8]) -> io::Result<Self> {
-        let tag = NBTTag::read(input, LittleEndian).map_err(invalid_nbt)?;
+        let tag = NBTTag::read(input, DiskNbt).map_err(invalid_nbt)?;
         let position = position_of(&tag)?;
         let mut bytes = Vec::new();
         tag.write(&mut bytes, NetworkLittleEndian)
@@ -119,7 +117,7 @@ impl BlockEntity {
             ));
         };
         let tag = NBTTag::read(nbt.0.as_ref(), NetworkReader).map_err(invalid_nbt)?;
-        tag.write(out, LittleEndian).map_err(invalid_nbt)
+        tag.write(out, DiskNbt).map_err(invalid_nbt)
     }
 
     /// Construct a trusted Bedrock actor without decoding its AOT child prefix.
@@ -427,10 +425,16 @@ impl BlockEntity {
                         recipe.block
                     ))
                 })?;
-            unastar_packs::nbt::Tag::Compound(std::collections::BTreeMap::from([(
-                "id".into(),
-                unastar_packs::nbt::Tag::String(id.into()),
-            )]))
+            use unastar_packs::nbt::Tag;
+            let mut fields =
+                std::collections::BTreeMap::from([("id".into(), Tag::String(id.into()))]);
+            if let Some((exit, _)) = recipe.data.gateway_exit {
+                // As BDS 1.26.51 saves one. It has no mark for an exact exit.
+                let exit = [exit.x, exit.y, exit.z].map(Tag::Int);
+                fields.insert("ExitPortal".into(), Tag::List(exit.into()));
+                fields.insert("Age".into(), Tag::Int(0));
+            }
+            Tag::Compound(fields)
         };
         let compiled = unastar_packs::block_entity::compile(
             recipe.block,
@@ -569,9 +573,10 @@ fn string_tag(out: &mut Vec<u8>, name: &str, value: &str) {
     string(out, value);
 }
 
-// zuri_nbt 0.4's network reader loses one on every negative zigzag value.
-// Override signed varints at the persistence boundary, including nested arrays/lists.
-struct NetworkReader;
+/// Reads network NBT. `zuri_nbt` 0.4's own reader (`NetworkLittleEndian`) loses
+/// one on every negative number (-60 comes back as -59), nested arrays and lists
+/// included; what it writes is right.
+pub(crate) struct NetworkReader;
 
 impl NetworkReader {
     fn unsigned(&mut self, input: &mut impl Read, bits: u32) -> zuri_nbt::reader::Res<u64> {
@@ -734,7 +739,7 @@ mod tests {
     fn semantic(entity: &BlockEntity) -> NBTTag {
         let mut disk = Vec::new();
         entity.write_disk_nbt(&mut disk).unwrap();
-        NBTTag::read(disk.as_slice(), LittleEndian).unwrap()
+        NBTTag::read(disk.as_slice(), DiskNbt).unwrap()
     }
 
     fn java_compound<const N: usize>(fields: [(&str, JavaTag); N]) -> JavaTag {
@@ -839,6 +844,27 @@ mod tests {
                 BlockEntity::from_network_nbt(actor.network_nbt().clone()).unwrap();
             }
         }
+    }
+
+    /// A gateway of the outer End still leads to the middle once it is Bedrock's.
+    #[test]
+    fn a_generated_gateway_keeps_its_exit() {
+        let mut actor = BlockEntity::generated_java(
+            [-861, 66, -913],
+            "minecraft:end_gateway",
+            BlockEntityData {
+                gateway_exit: Some((
+                    unastar_noise::features::blocks::BlockPos::new(100, 50, 0),
+                    true,
+                )),
+                ..BlockEntityData::NONE
+            },
+        );
+        actor.convert_to_bedrock().unwrap();
+        let fields = actor.bedrock_compound().unwrap().unwrap();
+        let int = |value| NBTTag::Int(zuri_nbt::tag::Int(value));
+        let exit = zuri_nbt::tag::List(vec![int(100), int(50), int(0)]);
+        assert_eq!(fields.0.get("ExitPortal"), Some(&NBTTag::List(exit)));
     }
 
     #[test]
@@ -1043,7 +1069,7 @@ mod signed_boundary_tests {
             );
             let mut disk = Vec::new();
             entity.write_disk_nbt(&mut disk).unwrap();
-            let expected = NBTTag::read(disk.as_slice(), LittleEndian).unwrap();
+            let expected = NBTTag::read(disk.as_slice(), DiskNbt).unwrap();
             let NBTTag::Compound(fields) = &expected else {
                 panic!()
             };

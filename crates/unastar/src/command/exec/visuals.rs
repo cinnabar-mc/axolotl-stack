@@ -23,6 +23,7 @@
 //!   controller `__runtime_controller` unless given) and answers
 //!   `commands.playanimation.success`.
 
+use crate::command::context::Who;
 use crate::command::prelude::*;
 use crate::entity::components::{RuntimeEntityId, RuntimeId};
 use bevy_ecs::prelude::Component;
@@ -45,7 +46,7 @@ pub fn run_particle(ctx: &mut CommandContext<'_>, args: ParticleArgs) -> Command
     let ParticleArgs::Spawn { effect, position } = args;
     let at = ctx.position(position);
     ctx.broadcast(SpawnParticleEffectPacket {
-        dimension_id: 0,
+        dimension_id: ctx.source.dimension.wire() as u8,
         actor_id: ActorUniqueId {
             actor_unique_id: -1,
         },
@@ -277,11 +278,7 @@ pub fn run_fog(ctx: &mut CommandContext<'_>, args: FogArgs) -> CommandResult {
     let mut output = CommandOutput::default();
     for player in players {
         let name = ctx.name(player);
-        let mut stack = ctx
-            .world
-            .get::<FogStack>(player)
-            .cloned()
-            .unwrap_or_default();
+        let mut stack = ctx.get::<FogStack>(player).cloned().unwrap_or_default();
         let (key, id) = match &change {
             FogChange::Push(fog, id) => {
                 stack.0.push((fog.clone(), id.clone()));
@@ -310,7 +307,9 @@ pub fn run_fog(ctx: &mut CommandContext<'_>, args: FogArgs) -> CommandResult {
                 fog_stack: stack.0.iter().map(|(fog, _)| fog.as_str().into()).collect(),
             },
         );
-        ctx.world.entity_mut(player).insert(stack);
+        ctx.at(player, |world, player| {
+            world.entity_mut(player).insert(stack);
+        });
         output.add_success(key, vec![name, id.clone()]);
     }
     if output.success_count == 0 {
@@ -377,7 +376,8 @@ pub fn run_playanimation(ctx: &mut CommandContext<'_>, args: PlayAnimationArgs) 
 }
 
 /// The runtime id the client knows an entity by.
-pub(super) fn runtime_id(world: &World, entity: Entity) -> Option<i64> {
+pub(super) fn runtime_id(world: &World, who: impl Who) -> Option<i64> {
+    let (world, entity) = who.find(world)?;
     world
         .get::<RuntimeEntityId>(entity)
         .map(|id| id.0)

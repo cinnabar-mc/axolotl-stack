@@ -26,6 +26,7 @@ use jolyne::valentine::actor_flags;
 use unastar_data::actor_components::body::ActorDamageCause;
 
 use super::{Hit, fire_immune, hurt_mob};
+use crate::dimension;
 use crate::ecs::resources::TickCounter;
 use crate::entity::components::{PhysicsBody, Position};
 use crate::entity::definition::flags::ActorFlags;
@@ -34,7 +35,6 @@ use crate::entity::mob::components::{BurnsInDaylightConfig, KnockbackPower};
 use crate::entity::mob::constants::{
     DAYLIGHT_BURN_BLOCKER, DAYLIGHT_BURN_CHECK_TICKS, DAYLIGHT_BURN_LIGHT_HEIGHT,
     DAYLIGHT_BURN_MAX_SKY_DARKEN, DAYLIGHT_BURN_MIN_BRIGHTNESS, DAYLIGHT_BURN_TICKS,
-    OVERWORLD_BRIGHTNESS_RAMP,
 };
 use crate::entity::mob::gear::{GearSlot, MobEquipment};
 use crate::entity::mob::state::Dead;
@@ -70,9 +70,14 @@ fn set_on_fire_flag(world: &mut World, mob: Entity, on_fire: bool) {
 }
 
 /// Set `mob` alight for at least `ticks` from now (a longer fire already
-/// burning is kept). Fire-immune and dead mobs do not catch fire.
+/// burning is kept). Fire-immune and dead mobs do not catch fire, nor does a
+/// vehicle that the hit before broke.
 pub fn ignite(world: &mut World, mob: Entity, ticks: u64) {
-    if ticks == 0 || world.get::<Dead>(mob).is_some() || fire_immune(world, mob) {
+    if ticks == 0
+        || world.get_entity(mob).is_err()
+        || world.get::<Dead>(mob).is_some()
+        || fire_immune(world, mob)
+    {
         return;
     }
     let now = world.resource::<TickCounter>().current;
@@ -125,6 +130,9 @@ pub fn burn_mobs(
         )
     }));
     for (mob, burning, aabb) in due.drain(..) {
+        if world.get_entity(mob).is_err() {
+            continue;
+        }
         if now >= burning.until_tick || wet(world, aabb) {
             extinguish(world, mob);
             continue;
@@ -159,10 +167,11 @@ pub fn burn_in_daylight(
         (Entity, &BurnsInDaylightConfig, &Position, &PhysicsBody),
         (With<MobKind>, Without<Dead>, Without<Burning>),
     >,
-    mut due: Local<Vec<(Entity, GearSlot, Aabb)>>,
+    mut due: Local<Vec<(Entity, Option<GearSlot>, Aabb)>>,
 ) {
     let now = world.resource::<TickCounter>().current;
-    if !now.is_multiple_of(DAYLIGHT_BURN_CHECK_TICKS) {
+    // Light of blocks is no daylight: without a sky nothing burns.
+    if !now.is_multiple_of(DAYLIGHT_BURN_CHECK_TICKS) || !dimension::rules(world).sky {
         return;
     }
     let darken = clock::sky_darken(world);
@@ -184,9 +193,12 @@ pub fn burn_in_daylight(
     for (mob, slot, aabb) in due.drain(..) {
         if fire_immune(world, mob)
             || wet(world, aabb)
-            || world
-                .get::<MobEquipment>(mob)
-                .is_some_and(|gear| !gear.get(slot).is_empty())
+            || match slot {
+                Some(slot) => world
+                    .get::<MobEquipment>(mob)
+                    .is_some_and(|gear| !gear.get(slot).is_empty()),
+                None => crate::entity::mob::mounts::storage::body_armour(world, mob).is_some(),
+            }
             || blocker.is_some_and(|blocker| touches_block(world, aabb, blocker))
             || !sees_daylight(world, aabb, darken)
         {
@@ -219,17 +231,17 @@ fn touches_block(world: &World, aabb: Aabb, block: u32) -> bool {
 fn sees_daylight(world: &World, aabb: Aabb, darken: u8) -> bool {
     let feet = aabb.min.with_x((aabb.min.x + aabb.max.x) / 2.0);
     let feet = feet.with_z((aabb.min.z + aabb.max.z) / 2.0);
+    let top = aabb.max.y.round() as i32;
+    let column = feet.floor().as_ivec3();
+    if column_height(world, column.x, column.z).is_some_and(|height| top < height) {
+        return false;
+    }
     let height = aabb.max.y - aabb.min.y;
     let light_pos = (feet + glam::DVec3::Y * height * DAYLIGHT_BURN_LIGHT_HEIGHT)
         .floor()
         .as_ivec3();
     let light = light::brightness_with_darken(world, light_pos, darken);
-    if OVERWORLD_BRIGHTNESS_RAMP[usize::from(light.min(15))] <= DAYLIGHT_BURN_MIN_BRIGHTNESS {
-        return false;
-    }
-    let top = aabb.max.y.round() as i32;
-    let column = feet.floor().as_ivec3();
-    column_height(world, column.x, column.z).is_none_or(|height| top >= height)
+    dimension::rules(world).brightness_of(light) > DAYLIGHT_BURN_MIN_BRIGHTNESS
 }
 
 /// The height map of the column at `x`, `z` (the lowest y with open sky);

@@ -43,6 +43,10 @@ impl NamedBlocks {
             .map(|ranges| Self(ranges.into()))
     }
 
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
     pub fn contains(&self, state: u32) -> bool {
         self.0
             .iter()

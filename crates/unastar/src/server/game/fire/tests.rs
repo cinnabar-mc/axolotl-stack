@@ -401,7 +401,7 @@ fn a_burning_forest_is_worked_off_over_several_ticks() {
 fn fire_does_not_leave_the_world() {
     let mut h = field(12);
     let world = h.world();
-    let top = IVec3::new(5, HEIGHTS.end - 1, 5);
+    let top = IVec3::new(5, crate::world::Chunk::STORAGE.end - 1, 5);
     put(world, top, "oak_planks");
     light(world, top + IVec3::Y);
     assert!(world.resource::<FireTicks>().waiting.is_empty());

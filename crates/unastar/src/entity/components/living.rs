@@ -166,6 +166,7 @@ impl EffectType {
     pub const RESISTANCE: Self = Self(11);
     pub const FIRE_RESISTANCE: Self = Self(12);
     pub const WATER_BREATHING: Self = Self(13);
+    pub const BREATH_OF_THE_NAUTILUS: Self = Self(37);
     pub const INVISIBILITY: Self = Self(14);
     pub const BLINDNESS: Self = Self(15);
     pub const NIGHT_VISION: Self = Self(16);
@@ -177,6 +178,7 @@ impl EffectType {
     pub const ABSORPTION: Self = Self(22);
     pub const SATURATION: Self = Self(23);
     pub const LEVITATION: Self = Self(24);
+    pub const FATAL_POISON: Self = Self(25);
     pub const CONDUIT_POWER: Self = Self(26);
     pub const SLOW_FALLING: Self = Self(27);
     pub const WEAVING: Self = Self(33);

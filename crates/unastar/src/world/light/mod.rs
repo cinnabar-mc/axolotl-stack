@@ -3,7 +3,8 @@
 //!
 //! [`brightness`] is the light at a position: the brighter of the sky light
 //! after the time of day darkened it ([`super::clock`]) and the block light.
-//! [`block_light`] is the block light alone.
+//! [`sky_light`] is the sky light before that, also what comes in from the side
+//! (`sky.rs`), and [`block_light`] the block light alone.
 //!
 //! Block light is worked out when somebody asks. The first read near a
 //! sub-chunk lights it, and the light is stored; each loaded chunk logs the
@@ -37,6 +38,7 @@ use super::ecs::{ChunkData, ChunkManager};
 use crate::ecs::resources::TickCounter;
 
 mod field;
+pub(crate) mod sky;
 mod writes;
 
 pub use field::LightField;
@@ -66,22 +68,36 @@ impl LoadedChunks for HashMap<(i32, i32), ChunkData> {
     }
 }
 
-/// The block light of the world. Reading it settles pending changes, so it is
-/// behind a lock: readers only have the world to read from.
+/// The light of the world. Reading it settles pending changes, so it is behind
+/// locks: readers only have the world to read from.
 #[derive(Resource, Default)]
-pub struct WorldLight(Mutex<LightField>);
+pub struct WorldLight {
+    blocks: Mutex<LightField>,
+    sky: Mutex<sky::SkyLight>,
+}
 
 impl WorldLight {
-    /// [`LightField::cells_visited`].
+    /// [`LightField::cells_visited`], and the cells searched for sky light.
     pub fn cells_visited(&self) -> u64 {
-        self.0.lock().cells_visited()
+        self.blocks.lock().cells_visited() + self.sky.lock().visited
     }
 }
 
 /// Block light at `pos`: 0 above and below the world and in chunks that are
 /// not loaded.
 pub fn block_light(world: &World, pos: IVec3) -> u8 {
-    world.resource::<WorldLight>().0.lock().level(world, pos)
+    let light = world.resource::<WorldLight>();
+    light.blocks.lock().level(world, pos)
+}
+
+/// Sky light at `pos` in the open day, from above and from the side: 0 below the
+/// world, in chunks that are not loaded and in a dimension without a sky.
+pub fn sky_light(world: &World, pos: IVec3) -> u8 {
+    if !crate::dimension::rules(world).sky {
+        return 0;
+    }
+    let light = world.resource::<WorldLight>();
+    light.sky.lock().level(world, pos)
 }
 
 /// The light at `pos` (0..=15) at the current time of day.
@@ -96,7 +112,8 @@ pub fn brightness_with_darken(world: &World, pos: IVec3, darken: u8) -> u8 {
     if sky >= MAX_LIGHT {
         return sky;
     }
-    sky.max(block_light(world, pos))
+    let sideways = sky_light(world, pos).saturating_sub(darken);
+    sky.max(sideways).max(block_light(world, pos))
 }
 
 /// System: free the light of unloaded chunks now and then. Reads do not
@@ -107,13 +124,13 @@ pub fn forget_unloaded_columns(world: &World) {
         .current
         .is_multiple_of(FORGET_INTERVAL_TICKS)
     {
-        world
-            .resource::<WorldLight>()
-            .0
-            .lock()
-            .forget_unloaded(world);
+        let light = world.resource::<WorldLight>();
+        light.blocks.lock().forget_unloaded(world);
+        light.sky.lock().forget_unloaded(world);
     }
 }
 
+#[cfg(test)]
+mod sky_tests;
 #[cfg(test)]
 mod tests;

@@ -23,6 +23,7 @@ use crate::entity::components::{
 use crate::entity::definition::flags::ActorFlags;
 use crate::entity::mob::MobKind;
 use crate::entity::mob::ai::admire::OwesTrade;
+use crate::entity::mob::gear::body::BodyGear;
 use crate::entity::mob::gear::inventory::MobInventory;
 use crate::entity::mob::gear::{GearSlot, MobEquipment, PendingEquip};
 use crate::entity::mob::leash::Leashed;
@@ -63,8 +64,10 @@ pub(super) fn worth(item: &str) -> Option<(Kind, i64)> {
         "writable_book" => ("book", 1),
         "frame" => ("frame", 1),
         "dandelion" => ("flower", 1),
-        "undyed_shulker_box" => ("shulker box", 1),
+        "undyed_shulker_box" | "red_shulker_box" => ("shulker box", 1),
+        "bundle" | "red_bundle" => ("bundle", 1),
         "diamond_sword" => ("sword", 1),
+        "trident" => ("trident", 1),
         "lapis_lazuli" => ("lapis", 1),
         _ => return None,
     })
@@ -360,6 +363,9 @@ impl Room {
                         *out.doomed.entry(kind).or_default() += units * i64::from(stack.count);
                     }
                 }
+            }
+            if let Some(BodyGear(stack)) = mob.get::<BodyGear>() {
+                out.items.add_stack(&place, stack);
             }
             if let Some(PendingEquip(stack)) = mob.get::<PendingEquip>() {
                 out.items.add_stack(&place, stack);

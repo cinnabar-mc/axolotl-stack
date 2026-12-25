@@ -15,7 +15,8 @@
 //!   (`step_living`).
 //! - Scaffolding carries a body standing on it, and powder snow one that
 //!   stands on it by its traits or lands on it after a long fall
-//!   ([`standing_boxes`]).
+//!   ([`standing_boxes`]). So does lava a body that walks on it, with the feet
+//!   a little below the surface ([`BlockTraits::lava_depth`]).
 //! - Slime and honey underfoot and a honey block's side slow the horizontal
 //!   motion ([`slow_by_sticky_blocks`]); soul sand gives less grip
 //!   ([`acceleration_friction`]) and honey a lower jump ([`jump_scale`]).
@@ -24,7 +25,7 @@ use bevy_ecs::prelude::Component;
 use glam::{DVec3, IVec3};
 use unastar_rules::movement::BlockKind;
 
-use super::{BlockSource, living_block_friction};
+use super::{BlockSource, liquid_at, living_block_friction};
 use crate::entity::components::{BlockTraits, PhysicsBody, SlowingBlocks};
 use crate::entity::mob::constants::{
     COBWEB_HOLD, FRICTION_SAMPLE_DEPTH, HONEY_JUMP, HONEY_SIDE_KEEP, HONEY_SLIDE_SPEED,
@@ -32,7 +33,8 @@ use crate::entity::mob::constants::{
     STICKY_GROUND_KEEP, STICKY_GROUND_MAX_VERTICAL, STICKY_GROUND_VERTICAL, SWEET_BERRY_HOLD,
     SWEET_BERRY_MIN_MOVE,
 };
-use crate::registry::block::StateValue;
+use crate::registry::BlockRegistry;
+use crate::registry::block::{BlockId, LiquidKind, StateValue};
 use crate::registry::collision::Aabb;
 
 /// How far a body's feet may be below a top it still stands on.
@@ -42,6 +44,8 @@ const TOUCH: f64 = 1.0e-7;
 /// The state property of a sweet berry bush's age; a new bush (0) has no
 /// thorns.
 const BUSH_GROWTH: &str = "growth";
+/// The state property of a campfire that does not burn.
+const PUT_OUT: &str = "extinguished";
 
 /// The blocks a mob's body was in when its last move started. The physics
 /// step writes it, for a rider the step onto its seat
@@ -62,6 +66,11 @@ pub struct BlockContact {
     pub scaffolding: bool,
     /// The move took the body across a bush with thorns.
     pub pricked: bool,
+    pub cactus: bool,
+    pub wither_rose: bool,
+    /// A campfire that burns.
+    pub campfire: bool,
+    pub soul_campfire: bool,
 }
 
 /// The movement family of the block at `pos` (`Air` when not loaded).
@@ -106,10 +115,28 @@ impl BlockContact {
                         .and_then(|entry| entry.state_value(state, BUSH_GROWTH))
                         .is_some_and(|growth| growth != StateValue::Int(0));
                 }
-                _ => {}
+                BlockKind::Air => {}
+                _ => contact.touch(blocks.registry(), state),
             }
         }
         contact
+    }
+
+    /// The body is in a block of state `state` that does nothing to its move.
+    fn touch(&mut self, registry: &BlockRegistry, state: u32) {
+        let burns = || {
+            registry
+                .get_by_runtime_id(state)
+                .and_then(|entry| entry.state_value(state, PUT_OUT))
+                != Some(StateValue::Byte(1))
+        };
+        match registry.block_id(state) {
+            Some(BlockId::CACTUS) => self.cactus = true,
+            Some(BlockId::WITHER_ROSE) => self.wither_rose = true,
+            Some(BlockId::CAMPFIRE) => self.campfire |= burns(),
+            Some(BlockId::SOUL_CAMPFIRE) => self.soul_campfire |= burns(),
+            _ => {}
+        }
     }
 
     /// The share of its velocity a body keeps in the block that holds it.
@@ -152,15 +179,91 @@ pub(super) fn feet_in_climbable(blocks: &impl BlockSource, feet: DVec3) -> bool 
     kind_at(blocks, feet.floor().as_ivec3()) == BlockKind::Climbable
 }
 
-/// The height in its cell at which block state `state` carries `body`
+/// Cells looked at above one of a liquid's for its surface: a limit on work.
+const LIQUID_COLUMN: i32 = 16;
+
+/// The open surface of a liquid.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Surface {
+    pub kind: LiquidKind,
+    /// The topmost cell of the liquid.
+    pub cell: IVec3,
+    /// From the floor of that cell up to the surface.
+    pub height: f64,
+}
+
+impl Surface {
+    /// Where the feet of a body `depth` below the surface are; `None` when
+    /// the liquid is too shallow for that.
+    pub fn feet(&self, depth: f64) -> Option<f64> {
+        (self.height > depth).then(|| f64::from(self.cell.y) + self.height - depth)
+    }
+}
+
+/// The surface of the liquid in `cell` when nothing of it is in the cell
+/// above.
+fn open_surface(blocks: &impl BlockSource, cell: IVec3) -> Option<Surface> {
+    let liquid = liquid_at(blocks, cell)?;
+    let above = liquid_at(blocks, cell + IVec3::Y);
+    if above.is_some_and(|above| above.kind == liquid.kind) {
+        return None;
+    }
+    Some(Surface {
+        kind: liquid.kind,
+        cell,
+        height: if liquid.depth >= 8 {
+            1.0
+        } else {
+            1.0 - f64::from(liquid.depth) / 9.0
+        },
+    })
+}
+
+/// The surface above `cell`, a cell of that liquid.
+pub(crate) fn surface_above(blocks: &impl BlockSource, cell: IVec3) -> Option<Surface> {
+    let kind = liquid_at(blocks, cell)?.kind;
+    (0..=LIQUID_COLUMN)
+        .find_map(|up| open_surface(blocks, cell + IVec3::Y * up))
+        .filter(|surface| surface.kind == kind)
+}
+
+/// Where lava carries the feet of `body` in the column of `cell`, a cell of
+/// that lava.
+pub(crate) fn lava_feet(blocks: &impl BlockSource, body: &PhysicsBody, cell: IVec3) -> Option<f64> {
+    let depth = body.blocks.lava_depth?;
+    surface_above(blocks, cell)
+        .filter(|surface| surface.kind == LiquidKind::Lava)?
+        .feet(depth)
+}
+
+/// The height in its cell `pos` at which block state `state` carries `body`
 /// although it has no collision shape: scaffolding every body, powder snow
-/// one that stands on it.
-pub(crate) fn standing_top(state: u32, body: &PhysicsBody) -> Option<f64> {
+/// one that stands on it, lava one that walks on it.
+pub(crate) fn standing_top(
+    blocks: &impl BlockSource,
+    pos: IVec3,
+    state: u32,
+    body: &PhysicsBody,
+) -> Option<f64> {
     match unastar_data::motion::block(state).kind {
         BlockKind::Scaffolding => Some(1.0),
         BlockKind::PowderSnow if body.blocks.stands_on_powder_snow => Some(1.0),
-        _ => None,
+        _ => {
+            let depth = body.blocks.lava_depth?;
+            open_surface(blocks, pos)
+                .filter(|surface| surface.kind == LiquidKind::Lava)?
+                .feet(depth)
+                .map(|feet| feet - f64::from(pos.y))
+        }
     }
+}
+
+/// Whether lava carries `body` at `feet`: it breaks the body's fall.
+/// Provisional: that a strider dropped on lava is unhurt.
+pub(super) fn lands_on_lava(blocks: &impl BlockSource, body: &PhysicsBody, feet: DVec3) -> bool {
+    body.blocks.lava_depth.is_some()
+        && liquid_at(blocks, feet.floor().as_ivec3())
+            .is_some_and(|liquid| liquid.kind == LiquidKind::Lava)
 }
 
 /// The boxes that carry a body whose feet are above their top at `feet_y`,
@@ -184,7 +287,7 @@ pub(super) fn standing_boxes(
                 && unastar_data::motion::block(state).kind == BlockKind::PowderSnow)
                 .then_some(POWDER_SNOW_LANDING_TOP)
         };
-        let Some(top) = standing_top(state, body).or_else(landing) else {
+        let Some(top) = standing_top(blocks, pos, state, body).or_else(landing) else {
             continue;
         };
         let origin = pos.as_dvec3();
@@ -192,6 +295,37 @@ pub(super) fn standing_boxes(
             out.push(Aabb::new(origin, origin + DVec3::new(1.0, top, 1.0)));
         }
     }
+}
+
+/// The share of its velocity an item in a cobweb keeps.
+pub(super) fn cobweb_hold(blocks: &impl BlockSource, aabb: Aabb) -> Option<DVec3> {
+    let min = (aabb.min + DVec3::splat(TOUCH)).floor().as_ivec3();
+    let max = (aabb.max - DVec3::splat(TOUCH)).floor().as_ivec3();
+    cells(min, max)
+        .any(|pos| kind_at(blocks, pos) == BlockKind::Cobweb)
+        .then(|| DVec3::from_array(COBWEB_HOLD))
+}
+
+/// The block that a body standing with its feet at `feet` stands on.
+fn ground(blocks: &impl BlockSource, feet: DVec3) -> BlockKind {
+    kind_at(blocks, (feet - DVec3::Y * 0.2).floor().as_ivec3())
+}
+
+/// The slowest fall onto slime that bounces, a player's (BDS 1.26.51,
+/// `unastar_rules::movement`).
+const MIN_BOUNCE: f64 = 0.080_000_12;
+
+/// Whether slime sends a living body that fell onto it at `velocity` back up,
+/// as fast as it came: measured on players, taken to hold for mobs.
+pub(super) fn bounces(blocks: &impl BlockSource, feet: DVec3, velocity: f64) -> bool {
+    velocity < -MIN_BOUNCE && ground(blocks, feet) == BlockKind::Slime
+}
+
+/// The share of its speed an item on honey keeps a tick (public reference).
+pub(super) const HONEY_ITEM_KEEP: f64 = 0.4;
+
+pub(super) fn on_honey(blocks: &impl BlockSource, feet: DVec3) -> bool {
+    ground(blocks, feet) == BlockKind::Honey
 }
 
 /// Slow a body that ended its move at `feet` by the slime or honey it stands

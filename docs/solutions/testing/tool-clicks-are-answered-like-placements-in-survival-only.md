@@ -28,6 +28,9 @@ out right. The differences were in what BDS sends around the change, not in the 
   click.
 - A replay hides what it does not compare. The first version skipped the inventory, the arm
   swing and block actor data, so a wrong rule for creative and two missing packets passed.
+- Comparing kind by kind hides the order. When block changes moved to the tick's batch, every
+  click sound overtook its block and all replays still passed. They now also compare which
+  blocks were told when a sound arrives.
 - Tilling and stripping send the player an arm swing (`Animate`, source `useitem`); the other
   tools do not.
 - Copper is scraped, unwaxed and waxed with level events (2032, 2031, 2030 at the block centre,

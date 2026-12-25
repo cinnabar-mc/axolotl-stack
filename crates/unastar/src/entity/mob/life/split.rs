@@ -6,8 +6,8 @@
 //! The body is removed at the end of its death animation, wherever its
 //! knockback slid it; the children appear in the same tick, all at the
 //! centre of the block the body ended in, half a block above its floor,
-//! facing the body's yaw. There are [`SPLIT_MIN_CHILDREN`] to
-//! [`SPLIT_MAX_CHILDREN`] of them (uniform), each born (no
+//! facing the body's yaw. There are as many as the class says (two to four of
+//! a slime, uniform, two of a sulfur cube), each born (no
 //! `minecraft:entity_spawned`, so no random size) with the component group
 //! whose `minecraft:variant` is half the parent's, which gives it its size,
 //! box, health and attack. Each plays `born` as it appears, at the eyes of
@@ -28,8 +28,9 @@ use crate::entity::definition::{
     CompositionError, GroupChange, apply_pending_definitions, queue_group_change,
 };
 use crate::entity::mob::components::variant::appearance_id;
-use crate::entity::mob::constants::{SPLIT_CHILD_RISE, SPLIT_MAX_CHILDREN, SPLIT_MIN_CHILDREN};
+use crate::entity::mob::constants::SPLIT_CHILD_RISE;
 use crate::entity::mob::derive::derive_entity;
+use crate::entity::mob::interaction::naming::name_mob;
 use crate::entity::mob::{MobKind, MobSpawnError, SpawnCause, spawn_mob};
 
 /// Why a split could not make its children.
@@ -74,9 +75,9 @@ pub fn split(world: &mut World, mob: Entity) -> Result<Vec<Entity>, SplitError> 
     let Some(kind) = world.get::<MobKind>(mob).map(|kind| kind.0.clone()) else {
         return Ok(Vec::new());
     };
-    if kind.native.slime.is_none() {
+    let Some(class) = kind.native.slime else {
         return Ok(Vec::new());
-    }
+    };
     let size = world
         .get::<EntityMetadata>(mob)
         .and_then(|metadata| appearance_id(metadata, actor_data_i_ds::VARIANT))
@@ -101,12 +102,19 @@ pub fn split(world: &mut World, mob: Entity) -> Result<Vec<Entity>, SplitError> 
     let count = world
         .resource_mut::<EntityRandom>()
         .0
-        .gen_range(SPLIT_MIN_CHILDREN..=SPLIT_MAX_CHILDREN);
+        .gen_range(class.children.0..=class.children.1);
+    let name = class
+        .names_children
+        .then(|| crate::command::context::name_tag(world, mob))
+        .flatten();
     let mut children = Vec::with_capacity(count as usize);
     for _ in 0..count {
         let child = spawn_mob(world, &kind.identifier, at, yaw, SpawnCause::Born)?;
         if let Some(eyes) = crate::entity::mob::life::anger::head(world, child) {
             crate::entity::mob::net::sound::play_level_sound(world, Some(child), eyes, "born", -1);
+        }
+        if let Some(name) = &name {
+            name_mob(world, child, name, None);
         }
         queue_group_change(world, child, GroupChange::Add(group.clone()))?;
         children.push(child);

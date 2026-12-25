@@ -15,6 +15,7 @@ use std::process::Command;
 use anyhow::{Context as _, bail};
 
 use crate::catalog::Domain;
+use crate::recording::NoRecording;
 use crate::status::{self, Entry, Status, StatusFile};
 
 /// Ids listed per movement before the rest are summarised.
@@ -66,8 +67,18 @@ fn render(base: &str, domains: &[(Domain, StatusFile, StatusFile)]) -> String {
         // (from, to) -> ids; `None` is a row that did not exist on that side.
         let mut moves: BTreeMap<(Option<Status>, Option<Status>), Vec<&str>> = BTreeMap::new();
         let mut edited = 0;
+        // Rows that claim a reason they did not claim before: a reviewer checks these.
+        let mut reasons: BTreeMap<NoRecording, Vec<&str>> = BTreeMap::new();
+        let mut limits = 0;
         for (id, new) in after {
-            match before.get(id) {
+            let old = before.get(id);
+            if let Some(reason) = new.no_recording
+                && old.and_then(|e| e.no_recording) != Some(reason)
+            {
+                reasons.entry(reason).or_default().push(id);
+            }
+            limits += usize::from(old.map_or(&[][..], |e| &e.limits) != new.limits);
+            match old {
                 Some(old) if old == new => {}
                 Some(old) if old.status == new.status => edited += 1,
                 old => moves
@@ -101,23 +112,17 @@ fn render(base: &str, domains: &[(Domain, StatusFile, StatusFile)]) -> String {
         let _ = writeln!(moved, "**{}**\n", domain.title());
         for ((from, to), ids) in moves {
             let name = |status: Option<Status>| status.map_or("(no row)", Status::as_str);
-            let shown: Vec<String> = ids
-                .iter()
-                .take(LIST_IDS_UP_TO)
-                .map(|id| format!("`{id}`"))
-                .collect();
-            let _ = write!(
+            let _ = writeln!(moved, "- {} → {} {}", name(from), name(to), id_list(&ids));
+        }
+        for (reason, ids) in reasons {
+            let _ = writeln!(
                 moved,
-                "- {} → {} ({}): {}",
-                name(from),
-                name(to),
-                ids.len(),
-                shown.join(", ")
+                "- now said to need no recording, `{reason}` {}",
+                id_list(&ids)
             );
-            if ids.len() > LIST_IDS_UP_TO {
-                let _ = write!(moved, " and {} more", ids.len() - LIST_IDS_UP_TO);
-            }
-            moved.push('\n');
+        }
+        if limits > 0 {
+            let _ = writeln!(moved, "- `limits` changed: {limits}");
         }
         if edited > 0 {
             let _ = writeln!(moved, "- same status, entry edited: {edited}");
@@ -135,6 +140,20 @@ fn render(base: &str, domains: &[(Domain, StatusFile, StatusFile)]) -> String {
         );
     }
     out
+}
+
+/// `(14): `a`, `b` and 12 more`.
+fn id_list(ids: &[&str]) -> String {
+    let shown: Vec<String> = ids
+        .iter()
+        .take(LIST_IDS_UP_TO)
+        .map(|id| format!("`{id}`"))
+        .collect();
+    let mut list = format!("({}): {}", ids.len(), shown.join(", "));
+    if ids.len() > LIST_IDS_UP_TO {
+        let _ = write!(list, " and {} more", ids.len() - LIST_IDS_UP_TO);
+    }
+    list
 }
 
 /// What `new` lost against `old`, if anything.
@@ -155,6 +174,18 @@ fn loss(old: &Entry, new: &Entry) -> Option<String> {
     }
     if evidence(old) && !evidence(new) {
         losses.push("evidence removed".to_owned());
+    }
+    // A recording is better than a reason for having none.
+    if let Some(reason) = old.no_recording
+        && new.no_recording.is_none()
+        && new.status != Status::Verified
+    {
+        losses.push(format!("no longer `{reason}`"));
+    }
+    let dropped = old.limits.iter().filter(|l| !new.limits.contains(l));
+    let dropped = dropped.count();
+    if dropped > 0 {
+        losses.push(format!("{dropped} of its limits gone or reworded"));
     }
     (!losses.is_empty()).then(|| losses.join(", "))
 }
@@ -229,6 +260,37 @@ mod tests {
              - blocks `gone`: partial row removed\n\
              - blocks `lower`: verified → done, evidence removed\n\
              - blocks `swapped`: no longer cites `t0`\n\n"
+        );
+    }
+
+    #[test]
+    fn reasons_and_limits_are_reported_and_their_loss_is_a_loss() {
+        let done = |reason: Option<NoRecording>, limits: &[&str]| Entry {
+            limits: limits.iter().map(|&l| l.to_owned()).collect(),
+            no_recording: reason,
+            ..entry(Status::Done, 1, "none")
+        };
+        let ungiven = Some(NoRecording::Ungiven);
+        let before = file(&[
+            ("claims", done(None, &[])),
+            ("drops", done(ungiven, &["a", "b"])),
+            ("proven", done(ungiven, &[])),
+        ]);
+        let after = file(&[
+            ("claims", done(ungiven, &["a"])),
+            ("drops", done(None, &["b"])),
+            ("proven", entry(Status::Verified, 1, "x.json")),
+        ]);
+        assert_eq!(
+            render("abc", &[(Domain::Items, before, after)]),
+            "### Parity rows changed since `abc`\n\n\
+             **Items**\n\n\
+             - done → verified (1): `proven`\n\
+             - now said to need no recording, `ungiven` (1): `claims`\n\
+             - `limits` changed: 2\n\
+             - same status, entry edited: 2\n\n\
+             ### Weaker than before\n\nRestore each one, or say why it is right.\n\n\
+             - items `drops`: no longer `ungiven`, 1 of its limits gone or reworded\n\n"
         );
     }
 

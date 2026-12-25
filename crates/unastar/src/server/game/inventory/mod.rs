@@ -6,6 +6,7 @@
 //! InventoryTransaction packets.
 
 pub(crate) mod actor_pick;
+pub mod bundles;
 pub mod containers;
 #[cfg(test)]
 mod creative_tests;
@@ -78,6 +79,10 @@ pub(crate) mod test_support {
             rules: &STATION_RULES,
             levels,
             offered: None,
+            maps: None,
+            new_maps: 0,
+            beacon_level: 0,
+            offers: None,
         }
     }
 
@@ -102,6 +107,13 @@ pub(crate) mod test_support {
                     .find(|recipe| &*recipe.recipe_id == identifier)
                     .map(|recipe| recipe.net_id.raw_id)
             })
+            .or_else(|| {
+                packet
+                    .user_data_shapeless_recipes
+                    .iter()
+                    .find(|recipe| &*recipe.recipe_id == identifier)
+                    .map(|recipe| recipe.net_id.raw_id)
+            })
             .expect("vanilla recipe is advertised")
     }
 }
@@ -119,8 +131,9 @@ use super::packet_queues::{InventoryAction, InventoryEvents, InventoryPacketQueu
 use crate::ecs::events::ServerEvent;
 use crate::entity::components::{
     ArmourInventory, ContainerWindows, Experience, GameMode, HeldSlot, Inventory, MainInventory,
-    OffhandSlot, PlayerSession, PlayerUi, Position, ScreenKind,
+    OffhandSlot, PlayerSession, PlayerUi, Position, ScreenKind, StationKind,
 };
+use crate::entity::mob::mounts;
 use crate::item::{ItemStack, user_data};
 use crate::registry::ItemRegistry;
 use jolyne::valentine::{
@@ -150,7 +163,7 @@ pub struct PlayerInventory {
 /// Once a fatal request has been diagnosed, ignore queued inventory input
 /// while the network layer flushes its disconnect and closes the transport.
 #[derive(Component)]
-struct FatalInventoryRequest;
+pub(crate) struct FatalInventoryRequest;
 
 /// Cached query/resource access for the exclusive inventory commit boundary.
 pub type InventorySystemState = SystemState<(
@@ -161,6 +174,7 @@ pub type InventorySystemState = SystemState<(
     Res<'static, super::types::ServerConfigResource>,
     Query<'static, 'static, PlayerInventory>,
     ResMut<'static, InventoryEvents>,
+    Option<Res<'static, super::maps::Maps>>,
 )>;
 
 /// Exclusive PacketApplySet system. A complete request validates before its
@@ -175,6 +189,13 @@ pub fn apply_inventory(world: &mut World, state: &mut InventorySystemState) {
         if world.get::<FatalInventoryRequest>(entity).is_some() {
             continue;
         }
+        // The inventory key of a player on a mount opens the mount's screen.
+        if let InventoryAction::Interact(pk) = &action
+            && pk.action == EnumsInteractPacketPayloadAction::Openinventory
+            && mounts::screen::open_ridden(world, entity)
+        {
+            continue;
+        }
         let can_drop = can_throw(world, entity);
         let position = world.get::<Position>(entity).map(|position| position.0);
         let picked = match &action {
@@ -187,12 +208,14 @@ pub fn apply_inventory(world: &mut World, state: &mut InventorySystemState) {
             }
             _ => None,
         };
-        let locked_recipes = match &action {
-            InventoryAction::ItemStackRequest(pk) => {
-                crate::crafting::unlocks::locked_crafts(world, entity, pk)
-            }
-            _ => Vec::new(),
+        let near = match &action {
+            InventoryAction::BlockPick(pk) => pick::in_reach(world, entity, pk),
+            InventoryAction::ActorPick(pk) => actor_pick::in_reach(world, entity, pk),
+            _ => None,
         };
+        if near == Some(false) {
+            crate::protection::report(world, entity, crate::protection::Exploit::DistantUse);
+        }
         // A block window's slots are copied out for the request and committed
         // back afterwards; a close releases the block's viewer.
         let block_screen = match world.get::<ContainerWindows>(entity).map(|w| w.screen()) {
@@ -206,22 +229,53 @@ pub fn apply_inventory(world: &mut World, state: &mut InventorySystemState) {
             }
             _ => None,
         };
-        let table = match &action {
-            InventoryAction::ItemStackRequest(_) => {
-                let station = world
-                    .get::<ContainerWindows>(entity)
-                    .and_then(ContainerWindows::station);
-                stations::enchanting::before_request(world, entity, station)
+        let trader = match world.get::<ContainerWindows>(entity).map(|w| w.screen()) {
+            Some(ScreenKind::Trade(trader)) => Some(trader),
+            _ => None,
+        };
+        let offers = match &action {
+            InventoryAction::ItemStackRequest(_) if trader.is_some() => {
+                super::trading::open_offers(world, entity)
+            }
+            _ => Vec::new(),
+        };
+        // A mount's window likewise. One whose mount is gone is closed first.
+        let mount_screen = match world.get::<ContainerWindows>(entity).map(|w| w.screen()) {
+            Some(ScreenKind::Mount(screen)) => Some(screen),
+            _ => None,
+        };
+        let mut mount_window = match (&action, mount_screen) {
+            (InventoryAction::ItemStackRequest(_), Some(screen)) => {
+                let slots = mounts::screen::window_slots(world, entity, screen);
+                if slots.is_none() {
+                    close_block_window(world, entity);
+                }
+                slots.map(|slots| {
+                    let rules = mounts::screen::MountSlots::of(world, screen.mount);
+                    (screen, slots, rules)
+                })
             }
             _ => None,
         };
+        let station = match &action {
+            InventoryAction::ItemStackRequest(_) => world
+                .get::<ContainerWindows>(entity)
+                .and_then(ContainerWindows::station),
+            _ => None,
+        };
+        let new_maps = super::maps::new_maps_left(world, entity);
+        let table = station
+            .and_then(|station| stations::enchanting::before_request(world, entity, Some(station)));
+        let beacon_level = station
+            .filter(|station| station.kind == StationKind::Beacon)
+            .map_or(0, |station| super::power::beacon::level(world, station.at));
         let closing = matches!(action, InventoryAction::ContainerClose(_));
         let reports_hand = matches!(&action,
             InventoryAction::MobEquipment(pk) if pk.container_id == INVENTORY_WINDOW);
         let mut drops = Vec::new();
         let mut handled = None;
         {
-            let (items, crafting, rules, world_template, config, mut players, mut events) =
+            let (items, crafting, rules, world_template, config, mut players, mut events, maps) =
                 state.get_mut(world);
             let block_ids = config.0.block_network_ids;
             match action {
@@ -232,12 +286,20 @@ pub fn apply_inventory(world: &mut World, state: &mut InventorySystemState) {
                             &items.0,
                             &crafting.0,
                             &rules,
-                            &locked_recipes,
+                            (maps.as_deref(), new_maps),
                             &world_template,
                             block_ids,
                             &mut player,
                             can_drop,
-                            block_window.as_mut().map(|(_, _, slots)| slots),
+                            beacon_level,
+                            match (&mut block_window, &mut mount_window) {
+                                (Some((_, _, slots)), _) => {
+                                    Some((slots, &mounts::screen::NO_MOUNT))
+                                }
+                                (None, Some((_, slots, rules))) => Some((slots, &*rules)),
+                                (None, None) => None,
+                            },
+                            &offers,
                         ));
                     }
                 }
@@ -293,13 +355,30 @@ pub fn apply_inventory(world: &mut World, state: &mut InventorySystemState) {
                     None => filled.push((entity, handled.filled)),
                 }
             }
+            let refused = handled
+                .responses
+                .iter()
+                .any(|answer| answer.result != jolyne::valentine::EnumsItemStackNetResult::Success);
             respond(world, entity, handled, table.as_ref());
+            if refused {
+                crate::protection::report(
+                    world,
+                    entity,
+                    crate::protection::Exploit::FalseItemRequests,
+                );
+            }
         }
         if let Some((screen, before, after)) = block_window {
             super::containers::commit_window(world, entity, screen, &before, after);
         }
+        if let Some((screen, after, _)) = mount_window {
+            mounts::screen::commit(world, entity, screen, &after);
+        }
         if closing && let Some(screen) = block_screen {
             super::containers::stop_viewing(world, entity, screen);
+        }
+        if closing && let Some(trader) = trader {
+            super::trading::end(world, trader);
         }
         throw(world, entity, position, drops);
         if reports_hand && let Ok(mut player) = world.get_entity_mut(entity) {
@@ -316,7 +395,7 @@ pub fn apply_inventory(world: &mut World, state: &mut InventorySystemState) {
 
 /// Whether `entity` has what [`spawn_item_drop`](crate::entity::spawn_item_drop)
 /// needs of a thrower.
-fn can_throw(world: &World, entity: Entity) -> bool {
+pub(in crate::server::game) fn can_throw(world: &World, entity: Entity) -> bool {
     world
         .get::<crate::entity::components::Rotation>(entity)
         .is_some()
@@ -324,7 +403,12 @@ fn can_throw(world: &World, entity: Entity) -> bool {
 }
 
 /// Throw stacks an inventory change took from `entity`, which [`can_throw`].
-fn throw(world: &mut World, entity: Entity, position: Option<glam::DVec3>, stacks: Vec<ItemStack>) {
+pub(in crate::server::game) fn throw(
+    world: &mut World,
+    entity: Entity,
+    position: Option<glam::DVec3>,
+    stacks: Vec<ItemStack>,
+) {
     for stack in stacks {
         let spawned = crate::entity::item_drop::spawn_item_drop(
             world,
@@ -396,13 +480,19 @@ fn handle_item_stack_request(
     items: &ItemRegistry,
     crafting: &crate::crafting::execution::CraftingExecutor,
     rules: &stations::StationRules,
-    locked_recipes: &[u32],
+    (maps, new_maps): (Option<&super::maps::Maps>, u32),
     world_template: &super::types::ServerWorldTemplate,
     block_ids: BlockNetworkIds,
     player: &mut PlayerInventoryItem<'_, '_>,
     can_drop: bool,
-    mut block: Option<&mut Inventory>,
+    beacon_level: u8,
+    window: Option<(&mut Inventory, &mounts::screen::MountSlots)>,
+    offers: &[super::trading::OpenOffer],
 ) -> HandledRequests {
+    let (mut block, mount) = match window {
+        Some((slots, mount)) => (Some(slots), mount),
+        None => (None, &mounts::screen::NO_MOUNT),
+    };
     let creative_item = |net_id: u32| creative_stack(items, world_template, net_id, block_ids);
     let creative = *player.mode == GameMode::Creative;
     let mut ctx = engine::Context {
@@ -419,8 +509,12 @@ fn handle_item_stack_request(
             offered: player
                 .enchanting
                 .and_then(|enchanting| enchanting.offered()),
+            maps,
+            new_maps,
+            beacon_level,
+            offers: Some(offers),
         },
-        locked_recipes,
+        mount,
     };
     let mut handled = HandledRequests::default();
     for request in &pk.requests {
@@ -456,6 +550,16 @@ fn handle_item_stack_request(
             }
             if matches!(used, stations::StationUse::Enchant { .. }) {
                 ctx.station.offered = None;
+            }
+            if matches!(used, stations::StationUse::Map(Some(_))) {
+                ctx.station.new_maps = ctx.station.new_maps.saturating_sub(1);
+            }
+            if let stations::StationUse::Trade { index, times } = used
+                && let Some(offer) = offers.get(index)
+            {
+                offer
+                    .uses_left
+                    .set(offer.uses_left.get().saturating_sub(times));
             }
             handled.station_uses.push(used);
         }
@@ -674,8 +778,9 @@ fn empty_ui(ui: &mut Inventory, main: &mut Inventory, can_drop: bool) -> (bool, 
     (moved, drops)
 }
 
-/// Close the window of a block (a container, crafting table or station) from
-/// the server side; what the player left in its slots goes back to it.
+/// Close the window of a block (a container, crafting table or station) or a
+/// mount or a trader from the server side; what the player left in its slots
+/// goes back to it.
 pub(crate) fn close_block_window(world: &mut World, player: Entity) {
     let Some(mut windows) = world.get_mut::<ContainerWindows>(player) else {
         return;
@@ -686,12 +791,17 @@ pub(crate) fn close_block_window(world: &mut World, player: Entity) {
         ScreenKind::Workbench => WireContainerType::Workbench.byte(),
         ScreenKind::Block(block) => block.kind.wire_type() as u8,
         ScreenKind::Station(station) => station.kind.window().container_type as u8,
+        ScreenKind::Trade(_) => super::trading::TRADE_WINDOW,
+        ScreenKind::Mount(mount) => mount.screen.wire_type() as u8,
+        ScreenKind::Editor(editor) => editor.wire_type(),
     };
     let Some(container_id) = windows.close() else {
         return;
     };
-    if let ScreenKind::Block(block) = screen {
-        super::containers::stop_viewing(world, player, block);
+    match screen {
+        ScreenKind::Block(block) => super::containers::stop_viewing(world, player, block),
+        ScreenKind::Trade(trader) => super::trading::end(world, trader),
+        _ => {}
     }
     if let Some(session) = world.get::<PlayerSession>(player) {
         let _ = session.send(McpePacket::from(ContainerClosePacket {
@@ -703,9 +813,26 @@ pub(crate) fn close_block_window(world: &mut World, player: Entity) {
     return_ui_items(world, player);
 }
 
+/// Close whatever `player` has open, its own inventory too, and give it back
+/// what is in its cursor, crafting grid or station: it leaves the world.
+pub(crate) fn close_every_window(world: &mut World, player: Entity) {
+    close_block_window(world, player);
+    let open = world
+        .get_mut::<ContainerWindows>(player)
+        .and_then(|mut windows| windows.close());
+    if let (Some(container_id), Some(session)) = (open, world.get::<PlayerSession>(player)) {
+        let _ = session.send(McpePacket::from(ContainerClosePacket {
+            container_id,
+            container_type: WireContainerType::Inventory.byte(),
+            server_initiated_close: true,
+        }));
+    }
+    return_ui_items(world, player);
+}
+
 /// Give `player` back what a window the server closed held, as a close by the
 /// client does.
-fn return_ui_items(world: &mut World, player: Entity) {
+pub(super) fn return_ui_items(world: &mut World, player: Entity) {
     let position = world.get::<Position>(player).map(|position| position.0);
     let can_drop = position.is_some() && can_throw(world, player);
     let mut inventories = world.query::<(&mut PlayerUi, &mut MainInventory)>();
@@ -1036,8 +1163,14 @@ fn send_inventory(inv: &Inventory, session: &PlayerSession, block_ids: BlockNetw
     send_window(INVENTORY_WINDOW, inv, session, block_ids);
 }
 
-/// Full `InventoryContent` for one of the player's fixed windows.
-fn send_window(window: u8, inv: &Inventory, session: &PlayerSession, block_ids: BlockNetworkIds) {
+/// Full `InventoryContent` for one of the player's fixed windows, or a
+/// mount's.
+pub(crate) fn send_window(
+    window: u8,
+    inv: &Inventory,
+    session: &PlayerSession,
+    block_ids: BlockNetworkIds,
+) {
     let Some(slots) = (0..inv.size())
         .map(|slot| wire_item(inv.item(slot).unwrap(), block_ids))
         .collect::<Option<Vec<_>>>()
@@ -2362,46 +2495,30 @@ mod grid_transaction_tests {
         (world, player, rx)
     }
 
-    /// The `doLimitedCrafting` rule refuses the craft until the recipe is
-    /// unlocked; without the rule nobody asks (the tests above).
+    /// BDS 1.26.51 crafts a recipe the player has not unlocked under every pair
+    /// of the two recipe rules, in every mode
+    /// (`crafting/testdata/bds-1.26.51-recipe-unlocks.json`, 78 crafts).
     #[test]
-    fn limited_crafting_refuses_a_locked_recipe_without_touching_the_grid() {
-        use crate::command::exec::{UnlockedRecipes, unlockable_recipes};
-        use crate::crafting::unlocks::RecipeUnlocks;
+    fn a_locked_recipe_is_crafted_whatever_the_rules_say_like_bds() {
         use crate::world::rules::{GameRule, GameRules};
 
-        let mut unlocked = UnlockedRecipes::default();
-        unlocked.0.push("minecraft:oak_planks".to_owned());
-        for (book, expected, logs, planks) in [
-            (None, EnumsItemStackNetResult::Actionrequestnotallowed, 2, 0),
-            (Some(unlocked), EnumsItemStackNetResult::Success, 1, 4),
-        ] {
+        for (limited, unlock) in [(true, true), (true, false), (false, true), (false, false)] {
             let (mut world, player, mut rx) = queued(false);
             let mut rules = GameRules::default();
-            rules.set(GameRule::DoLimitedCrafting, true);
+            rules.set(GameRule::DoLimitedCrafting, limited);
+            rules.set(GameRule::RecipesUnlock, unlock);
             world.insert_resource(rules);
-            world.insert_resource(
-                RecipeUnlocks::new(
-                    &test_support::CRAFTING.0,
-                    &VANILLA,
-                    unlockable_recipes(unastar_data::commands::vanilla()),
-                )
-                .unwrap(),
-            );
-            if let Some(book) = book {
-                world.entity_mut(player).insert(book);
-            }
             apply(&mut world);
             let McpePacketData::ItemStackResponsePacket(packet) = rx.try_recv().unwrap().data
             else {
                 panic!("one grouped response")
             };
-            assert_eq!(packet.responses[0].result, expected);
+            assert_eq!(packet.responses[0].result, EnumsItemStackNetResult::Success);
             let ui = &world.get::<PlayerUi>(player).unwrap().0;
-            assert_eq!(ui.item(28).unwrap().count, logs);
+            assert_eq!(ui.item(28).unwrap().count, 1);
             // The second request of the packet moved the planks to slot 2.
             let main = &world.get::<MainInventory>(player).unwrap().0;
-            assert_eq!(main.item(2).unwrap().count, planks);
+            assert_eq!(main.item(2).unwrap().count, 4);
         }
     }
 

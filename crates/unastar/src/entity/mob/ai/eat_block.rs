@@ -171,6 +171,7 @@ pub(super) fn replace_block(
     world.write_message(BlockBroadcastEvent {
         chunk_entity: chunk,
         block_pos: pos,
-        new_block: state,
+        layer: 0,
+        flags: BlockBroadcastEvent::FLAGS,
     });
 }

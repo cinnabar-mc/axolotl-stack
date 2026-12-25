@@ -10,6 +10,7 @@ use jolyne::valentine::{
     ItemStackRequestCerealItemNameDescriptorData,
     ItemStackRequestCerealNetworkItemInstanceDescriptorData as ClaimedResult,
     ItemStackRequestCerealNetworkItemInstanceDescriptorDataItemDescriptor as ClaimedItem,
+    ItemStackRequestPacketDataRequestData,
 };
 use unastar_rules::enchanting::EnchantmentInstance;
 use unastar_rules::ids::Enchantment;
@@ -40,11 +41,11 @@ use crate::server::game::inventory::test_support::{
 const SWORD: &str = "minecraft:iron_sword";
 const BOOK: &str = "minecraft:enchanted_book";
 
-fn enchanted(name: &str, list: &[(Enchantment, u8)]) -> ItemStack {
+pub(super) fn enchanted(name: &str, list: &[(Enchantment, u8)]) -> ItemStack {
     with_enchantments(&stack(name, 1), list.iter().copied())
 }
 
-fn worn(name: &str, damage: i32) -> ItemStack {
+pub(super) fn worn(name: &str, damage: i32) -> ItemStack {
     with_durability_damage(&stack(name, 1), damage)
 }
 
@@ -56,22 +57,28 @@ fn levels(stack: &ItemStack) -> Vec<(Enchantment, u8)> {
 }
 
 /// A survival player at a station.
-struct Bench {
-    main: Inventory,
+pub(super) struct Bench {
+    pub(super) main: Inventory,
     armor: ArmourInventory,
     offhand: ItemStack,
-    ui: Inventory,
+    pub(super) ui: Inventory,
     cache: RequestIdAssignments,
-    screen: ScreenKind,
-    creative: bool,
+    pub(super) screen: ScreenKind,
+    pub(super) creative: bool,
     levels: i32,
     offered: Option<Offered>,
-    /// Recipes the player still has to unlock.
-    locked: Vec<u32>,
     next: i32,
 }
 
 impl Bench {
+    /// A player with its inventory or a crafting table open.
+    pub(super) fn grid(screen: ScreenKind) -> Self {
+        Self {
+            screen,
+            ..Self::new(StationKind::Anvil)
+        }
+    }
+
     fn new(kind: StationKind) -> Self {
         Self {
             main: Inventory::new(36),
@@ -87,30 +94,44 @@ impl Bench {
             creative: false,
             levels: 30,
             offered: None,
-            locked: Vec::new(),
             next: -1,
         }
     }
 
     /// Put `stack` into UI slot `slot`; its stack network ID.
-    fn put(&mut self, slot: u8, stack: ItemStack) -> i32 {
+    pub(super) fn put(&mut self, slot: u8, stack: ItemStack) -> i32 {
         let slot = usize::from(slot);
         self.ui.set_item(slot, stack).unwrap();
         self.ui.item(slot).unwrap().net_id
     }
 
-    fn held(&self, slot: u8) -> &ItemStack {
+    /// Put `stack` into main inventory slot `slot`; its stack network ID.
+    pub(super) fn carry(&mut self, slot: u8, stack: ItemStack) -> i32 {
+        let slot = usize::from(slot);
+        self.main.set_item(slot, stack).unwrap();
+        self.main.item(slot).unwrap().net_id
+    }
+
+    pub(super) fn held(&self, slot: u8) -> &ItemStack {
         self.ui.item(usize::from(slot)).unwrap()
     }
 
     /// Run one request; `actions` gets its ID.
-    fn run(&mut self, strings: &[&str], actions: impl FnOnce(i32) -> Vec<Action>) -> Outcome {
+    pub(super) fn run(
+        &mut self,
+        strings: &[&str],
+        actions: impl FnOnce(i32) -> Vec<Action>,
+    ) -> Outcome {
         let id = self.next;
         self.next -= 2;
+        self.process(&request(id, actions(id), strings))
+    }
+
+    pub(super) fn process(&mut self, request: &ItemStackRequestPacketDataRequestData) -> Outcome {
         let mut station = station_context(self.levels);
         station.offered = self.offered.as_ref();
         process(
-            &request(id, actions(id), strings),
+            request,
             &mut Stores {
                 main: &mut self.main,
                 armor: &mut self.armor,
@@ -126,7 +147,7 @@ impl Bench {
                 now: Instant::now(),
                 creative_item: &|_| None,
                 crafting: &CRAFTING.1,
-                locked_recipes: &self.locked,
+                mount: &crate::entity::mob::mounts::screen::NO_MOUNT,
                 station,
             },
         )
@@ -143,7 +164,7 @@ impl Bench {
     }
 
     /// Run a request that must be answered `status` and change nothing.
-    fn refuse(
+    pub(super) fn refuse(
         &mut self,
         status: Status,
         strings: &[&str],
@@ -160,7 +181,7 @@ impl Bench {
     }
 
     /// Run a request that must succeed; the station work it did.
-    fn succeed(
+    pub(super) fn succeed(
         &mut self,
         strings: &[&str],
         actions: impl FnOnce(i32) -> Vec<Action>,
@@ -344,14 +365,38 @@ fn repair_materials_come_from_the_packs() {
         repair("minecraft:iron_spear", "minecraft:iron_ingot"),
         Some((0, 1))
     );
-    assert!(repair("minecraft:wooden_spear", "minecraft:birch_planks").is_some());
+    for (spear, material) in [
+        ("wooden", "birch_planks"),
+        ("stone", "cobblestone"),
+        ("copper", "copper_ingot"),
+        ("golden", "gold_ingot"),
+        ("diamond", "diamond"),
+        ("netherite", "netherite_ingot"),
+    ] {
+        let spear = format!("minecraft:{spear}_spear");
+        assert!(
+            repair(&spear, &format!("minecraft:{material}")).is_some(),
+            "{spear}"
+        );
+        assert_eq!(repair(&spear, "minecraft:stick"), None, "{spear}");
+    }
     // The other items of its tier.
     assert!(repair("minecraft:stone_axe", "minecraft:blackstone").is_some());
     assert!(repair("minecraft:diamond_chestplate", "minecraft:diamond").is_some());
     assert_eq!(repair(SWORD, "minecraft:gold_ingot"), None);
-    // Items whose material nothing names.
-    assert_eq!(repair("minecraft:mace", "minecraft:diamond"), None);
-    assert_eq!(repair("minecraft:leather_boots", "minecraft:leather"), None);
+    // Items without such a tier (public reference), a quarter a unit: a mace
+    // has a diamond tool's tier and another material.
+    for (item, material, units) in [
+        ("minecraft:leather_boots", "minecraft:leather", 2),
+        ("minecraft:chainmail_leggings", "minecraft:iron_ingot", 1),
+        ("minecraft:turtle_helmet", "minecraft:turtle_scute", 1),
+        ("minecraft:elytra", "minecraft:phantom_membrane", 1),
+        ("minecraft:mace", "minecraft:breeze_rod", 1),
+        ("minecraft:shield", "minecraft:cherry_planks", 1),
+    ] {
+        assert_eq!(repair(item, material), Some((0, units)), "{item}");
+        assert_eq!(repair(item, "minecraft:diamond"), None, "{item}");
+    }
     // Nothing to repair.
     let whole = stack("minecraft:iron_pickaxe", 1);
     assert_eq!(work(&whole, &stack("minecraft:iron_ingot", 1), None), None);
@@ -534,7 +579,7 @@ fn a_loom_stops_at_six_patterns_and_needs_the_pattern_item() {
 
 // ── Copying in the crafting grid ────────────────────────────────────────────
 
-fn multi_recipe(uuid: &str) -> u32 {
+pub(super) fn multi_recipe(uuid: &str) -> u32 {
     let uuid: uuid::Uuid = uuid.parse().unwrap();
     let recipes = &CRAFTING.0.packet().multi_recipes;
     let recipe = recipes.iter().find(|r| r.multi_recipe_uuid == uuid);
@@ -642,14 +687,17 @@ fn a_banner_is_copied_onto_a_blank_one_of_its_colour() {
 
 #[test]
 fn a_station_does_only_its_own_work() {
-    // Anvil work anywhere else.
+    // Anvil work anywhere else. A client crafts with the same action at the
+    // cartography table, where it has to name a recipe.
     for kind in StationKind::ALL {
-        if kind == StationKind::Anvil {
-            continue;
-        }
+        let status = match kind {
+            StationKind::Anvil => continue,
+            StationKind::CartographyTable => Status::Failedtofindrecipebynetid,
+            _ => Status::Invalidrequestcraftactiontype,
+        };
         let mut bench = Bench::new(kind);
         let input = bench.put(1, stack("minecraft:stick", 1));
-        bench.refuse(Status::Invalidrequestcraftactiontype, &["S"], rename(input));
+        bench.refuse(status, &["S"], rename(input));
     }
     for screen in [ScreenKind::Inventory, ScreenKind::Workbench] {
         let mut bench = Bench::new(StationKind::Anvil);
@@ -783,10 +831,7 @@ fn the_stonecutter_cuts_as_often_as_asked() {
             ]
         }
     };
-    // Not unlocked yet, more than there is, and slabs left behind.
-    bench.locked = vec![slab];
-    bench.refuse(Status::Actionrequestnotallowed, &[], cut(2, 4));
-    bench.locked.clear();
+    // More than there is, and slabs left behind.
     bench.refuse(Status::Mismatchedrecipeforinputgriditems, &[], cut(6, 12));
     bench.refuse(Status::Error, &[], cut(2, 3));
     let used = bench.succeed(&[], cut(2, 4));
@@ -796,6 +841,8 @@ fn the_stonecutter_cuts_as_often_as_asked() {
 }
 
 // ── Enchanting table ────────────────────────────────────────────────────────
+
+mod enchant_requests;
 
 /// First network ID of the offers under test.
 const FIRST_OFFER: u32 = 90_000;
@@ -855,17 +902,15 @@ fn an_enchant_applies_the_offer_shown_for_its_price() {
 
 #[test]
 fn a_creative_player_enchants_without_levels_or_lapis() {
-    // The lapis slot empty; lapis there but left alone; lapis there and paid.
-    for (there, paid, left) in [(0, 0, 0), (5, 0, 5), (5, 3, 2)] {
+    // The lapis slot empty; lapis there but left alone.
+    for there in [0, 5] {
         let (mut bench, sword, lapis) = table(5);
         if there == 0 {
             bench.ui.set_item(15, ItemStack::empty()).unwrap();
         }
         let request = |id| {
-            let mut actions = enchant(2, sword, lapis, paid)(id);
-            if paid == 0 {
-                actions.remove(2);
-            }
+            let mut actions = enchant(2, sword, lapis, 0)(id);
+            actions.remove(2);
             actions
         };
         bench.levels = 0;
@@ -878,7 +923,7 @@ fn a_creative_player_enchants_without_levels_or_lapis() {
             offer.enchantments
         );
         assert!(bench.held(14).is_empty());
-        assert_eq!(bench.held(15).count, left);
+        assert_eq!(bench.held(15).count, there);
     }
 }
 

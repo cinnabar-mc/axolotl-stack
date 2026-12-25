@@ -37,10 +37,13 @@ use super::steps::{List, SERVER, Shape, Step, generate};
 use super::{Room, in_room};
 use crate::command::{CommandSource, Operator, execute};
 use crate::ecs::events::{EventBuffer, ServerEvent};
+use crate::ecs::resources::TickCounter;
 use crate::entity::components::{DespawnTimer, MainInventory, RuntimeId};
 use crate::entity::mob::interaction::naming::CustomName;
 use crate::entity::player_life::Dead;
+use crate::entity::projectile::Stuck;
 use crate::registry::BlockRegistry;
+use crate::server::game::inventory::bundles::all_named;
 use crate::server::game::packet_queues::{BlockAction, BlockPacketQueue};
 use crate::world::chunk::blocks::AIR;
 
@@ -52,6 +55,8 @@ struct Facts {
     actions: i64,
     /// Station crafts that may have used up inputs.
     stations: i64,
+    /// Powers paid for at a beacon.
+    beacons: i64,
     /// TNT that was lit.
     lit: i64,
     /// Blocks broken that drop nothing by hand, and what trades cost.
@@ -86,6 +91,9 @@ fn allowed(facts: &Facts, before: &Snapshot, after: &Snapshot) -> (Amounts, Amou
     lose("gold", 9 * before.owed);
     lose("sword", facts.stations);
     lose("lapis", 3 * facts.stations);
+    // A beacon takes one of either.
+    lose("gold", 9 * facts.beacons);
+    lose("emerald", facts.beacons);
     for (kind, units) in &before.doomed {
         lose(*kind, *units);
     }
@@ -130,6 +138,7 @@ fn play(list: List, finish: impl FnOnce(&mut Room, &Play) + Send + 'static) {
             for seat in std::mem::take(&mut play.leaving) {
                 room.leave(seat);
             }
+            check_ids(room, seed, tick, &now);
             let after = room.snapshot();
             // What the console gives and takes away is no player's doing.
             if !now.iter().any(|step| step.who == SERVER) {
@@ -157,30 +166,70 @@ fn check(seed: u64, tick: u32, now: &[&Step], facts: &Facts, before: &Snapshot, 
     let mut kinds: Vec<Kind> = was.keys().chain(is.keys()).copied().collect();
     kinds.sort_unstable();
     kinds.dedup();
+    // All of them: what is missing beside it tells a lost stack from a lost
+    // inventory.
+    let mut wrong = Vec::new();
     for kind in kinds {
         let change = of(&is, kind) - of(&was, kind);
         let (loss, gain) = (of(&loss, kind), of(&gain, kind));
-        assert!(
-            (-loss..=gain).contains(&change),
-            "seed {seed}, tick {tick}: {kind} changed by {change}, from {} (the rules allow -{loss} to +{gain}).\n\
-             What there was and is:\n  {}\nThe steps:\n  {}",
-            of(&was, kind),
-            before.items.moved(&after.items, kind).join("\n  "),
-            now.iter()
-                .map(|step| format!("{} {}", step.who, step.action))
-                .collect::<Vec<_>>()
-                .join("\n  "),
-        );
+        if !(-loss..=gain).contains(&change) {
+            wrong.push(format!(
+                "{kind} changed by {change}, from {} (the rules allow -{loss} to +{gain}).\n  {}",
+                of(&was, kind),
+                before.items.moved(&after.items, kind).join("\n  "),
+            ));
+        }
+    }
+    let steps = now
+        .iter()
+        .map(|step| format!("{} {}", step.who, step.action));
+    assert!(
+        wrong.is_empty(),
+        "seed {seed}, tick {tick}: {}\nThe steps:\n  {}",
+        wrong.join("\n"),
+        steps.collect::<Vec<_>>().join("\n  "),
+    );
+}
+
+/// No two stacks a player can name share an id: a request for one would take the
+/// other, whatever the counts say.
+fn check_ids(room: &mut Room, seed: u64, tick: u32, now: &[&Step]) {
+    for seat in 0..room.seats.len() {
+        let Some(player) = room.seats[seat].player else {
+            continue;
+        };
+        let mut seen = BTreeMap::new();
+        for stack in all_named(room.world(), player) {
+            let what = format!("{} {}", stack.count, stack.item_id());
+            let id = stack.net_id;
+            if let Some(other) = seen.insert(id, what.clone()) {
+                let steps: Vec<_> = now
+                    .iter()
+                    .map(|step| format!("{} {}", step.who, step.action))
+                    .collect();
+                panic!(
+                    "seed {seed}, tick {tick}: {} has two stacks {id}, {other} and {what}.\n  {}",
+                    room.seats[seat].name(),
+                    steps.join("\n  ")
+                );
+            }
+        }
     }
 }
 
-/// Items on the ground do not grow old: how long they lie there is not what the
-/// play is about.
+/// Items on the ground and thrown tridents do not grow old: how long they lie there
+/// is not what the play is about.
 fn hold_back_despawning(room: &mut Room) {
     let world = room.world();
     let mut timers = world.query::<&mut DespawnTimer>();
     for mut timer in timers.iter_mut(world) {
         *timer = DespawnTimer::default();
+    }
+    let now = world.resource::<TickCounter>().current;
+    let mut stuck = world.query::<&mut Stuck>();
+    for mut stuck in stuck.iter_mut(world) {
+        // Long enough to be picked up, and for Loyalty.
+        stuck.since = stuck.since.max(now.saturating_sub(100));
     }
 }
 
@@ -296,6 +345,8 @@ impl Play {
                 room.send_request(seat, rest)?;
                 let used = |part: &str| part.starts_with("grind ") || part.starts_with("offer ");
                 self.facts.stations += rest.split(" ; ").filter(|part| used(part)).count() as i64;
+                let powers = rest.split(" ; ").filter(|part| part.starts_with("beacon "));
+                self.facts.beacons += powers.count() as i64;
             }
             "trade" => {
                 let offer = room.send_trade(seat, rest.parse().expect(rest))?;
@@ -460,6 +511,16 @@ fn a_piston_pushes_no_mob_through_the_floor() {
 #[test]
 fn a_mob_at_a_wall_does_not_leave_through_it() {
     play_find(include_str!("finds/mob_at_a_wall.steps"));
+}
+
+#[test]
+fn a_boat_that_breaks_leaves_its_lead() {
+    play_find(include_str!("finds/leashed_boat.steps"));
+}
+
+#[test]
+fn a_player_that_dies_in_a_boat_drops_everything_above_the_floor() {
+    play_find(include_str!("finds/death_in_a_boat.steps"));
 }
 
 fn setting(name: &str, default: u64) -> u64 {

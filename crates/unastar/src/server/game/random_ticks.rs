@@ -3,10 +3,12 @@
 //! `crates/unastar-data/data/measured/random_ticks/`; the tests compare
 //! unastar's fields with BDS's by chi-square).
 //!
-//! - Every game tick, each sub-chunk of a ticking chunk gets
-//!   `2 x randomtickspeed` random positions: a block receives on average
-//!   `randomtickspeed / 2048` random ticks per game tick (BDS's measured
-//!   rate, twice a 16 x 16 x 16 pick per tick).
+//! - Every game tick a ticking chunk gets `randomtickspeed` times
+//!   [`picks`] random positions, spread evenly from the bottom of the world up to
+//!   its highest sub-chunk that holds a block (`technical/random_ticks.json`,
+//!   ten heights): a block gets `randomtickspeed / 2048` random ticks a game tick
+//!   where nothing stands higher than y -49 and up to a quarter more elsewhere,
+//!   so what is built above a farm changes how fast it grows.
 //! - Crops (wheat, carrots, potatoes, beetroots) grow one stage with
 //!   chance `1 / (floor(25 / f) + 1)`, `f` counting the farmland under
 //!   them and their neighbours (3 moist, 1 dry; a quarter for the eight
@@ -28,12 +30,15 @@
 //!   copper that is not younger)^2 (x 0.75 for fresh copper); copper
 //!   younger nearby holds it back.
 //! - Lit redstone ore goes dark (not measured: public references).
+//! - A dried ghast takes in water ([`super::dried_ghast`]).
+//! - Turtle eggs crack and hatch, frog spawn hatches ([`super::eggs`]).
 //! - Every other plant grows by [`super::growth`].
 //!
 //! Crops grow and grass spreads only in light ([`CROP_MIN_LIGHT`],
-//! [`GRASS_SPREAD_MIN_LIGHT`]): crops by the light of the hour, so not under
-//! the night sky alone.
+//! [`GRASS_SPREAD_MIN_LIGHT`]), by the light of the hour: not under the night
+//! sky alone.
 
+use std::ops::Range;
 use std::sync::LazyLock;
 
 use glam::IVec3;
@@ -44,12 +49,15 @@ use crate::registry::BlockRegistry;
 use crate::registry::block::{BlockEntry, BlockId, StateValue};
 use crate::server::game::block_update::UpdateTarget;
 
-/// Random picks per sub-chunk per game tick for each step of
-/// `randomtickspeed`.
-pub(crate) const PICKS_PER_SPEED: u32 = 2;
+/// Random picks a chunk gets in a game tick for each step of `randomtickspeed`,
+/// its highest sub-chunk with a block being the `sections`th from the bottom (BDS
+/// 1.26.51: 2, 5, 7, 10, 12, 15, 20, 27, 40 and 57 for 1 to 23 of them).
+pub(crate) const fn picks(sections: u32) -> u32 {
+    sections * 5 / 2
+}
 
-/// Most random picks one sub-chunk gets in a game tick: as many as it has
-/// cells. A safety cap, not a measured rule: how BDS handles a huge
+/// Most random picks a chunk gets in a game tick for each of its sub-chunks: as
+/// many as one has cells. A safety cap, not a measured rule: how BDS handles a huge
 /// `randomtickspeed` is not measured, and without the cap
 /// `/gamerule randomtickspeed 2147483647` stalls the tick.
 const MAX_PICKS: u32 = 16 * 16 * 16;
@@ -66,9 +74,9 @@ pub(super) const TREES_PER_TICK: u32 = 4;
 /// (8 of 8 cells) and not at midnight (0 of 8).
 pub(super) const CROP_MIN_LIGHT: u8 = 9;
 /// Least light a grass block needs above it to spread; the dirt it spreads to
-/// needs none (BDS 1.26.51: at a block light of 9 and not at 8, onto dirt with
-/// 0 above it). That the sky counts as by day ([`LitTarget::light_at`]) is not
-/// measured.
+/// needs none (BDS 1.26.51, `measured/light/`: at a block light of 9 and not at
+/// 8, onto dirt with 0 above it; under the open sky until dusk leaves it less
+/// than 9, not at midnight).
 const GRASS_SPREAD_MIN_LIGHT: u8 = 9;
 
 /// A world random ticks run in: one that also knows its light.
@@ -86,10 +94,21 @@ pub(crate) trait LitTarget: UpdateTarget {
         true
     }
 
+    /// Whether the block at `pos` has an actor, which may hold items.
+    fn has_actor(&self, _pos: IVec3) -> bool {
+        false
+    }
+
     /// Whether rain falls on `pos`.
     fn rained_on(&self, _pos: IVec3) -> bool {
         false
     }
+
+    /// The block at `pos` became a full one under who stands on it.
+    fn raised(&mut self, _pos: IVec3) {}
+
+    /// Put `bees` new bees into the nest just hung at `pos`.
+    fn house_bees(&mut self, _pos: IVec3, _bees: usize) {}
 
     /// The random tick of a [`Rule::World`] block: one that needs more of the
     /// world than its blocks and light.
@@ -112,7 +131,8 @@ enum Rule {
     },
     /// Oxidised copper: counts as age 3 for its neighbours.
     Oxidised,
-    /// Ice, snow layers, fire and lava ([`LitTarget::world_tick`]).
+    /// Ice, frosted ice, snow layers, fire, lava, eggs, the dried ghast, portals and
+    /// the blocks of [`super::nature`] ([`LitTarget::world_tick`]).
     World,
     /// Lit redstone ore and the dark ore it goes back to.
     LitOre {
@@ -151,10 +171,21 @@ impl Rules {
                         "minecraft:farmland" => Rule::Farmland,
                         "minecraft:grass_block" | "minecraft:mycelium" => Rule::Grass,
                         "minecraft:ice"
+                        | "minecraft:frosted_ice"
                         | "minecraft:snow_layer"
                         | "minecraft:fire"
                         | "minecraft:lava"
-                        | "minecraft:flowing_lava" => Rule::World,
+                        | "minecraft:flowing_lava"
+                        | "minecraft:dried_ghast"
+                        | "minecraft:portal"
+                        | "minecraft:turtle_egg"
+                        | "minecraft:daylight_detector"
+                        | "minecraft:daylight_detector_inverted"
+                        | "minecraft:potent_sulfur"
+                        | "minecraft:open_eyeblossom"
+                        | "minecraft:closed_eyeblossom"
+                        | "minecraft:pointed_dripstone"
+                        | "minecraft:frog_spawn" => Rule::World,
                         "minecraft:lit_redstone_ore" | "minecraft:lit_deepslate_redstone_ore" => {
                             registry
                                 .default_state_id_by_name(&id.replacen("lit_", "", 1))
@@ -388,6 +419,7 @@ fn farmland<T: LitTarget>(world: &mut T, pos: IVec3, state: u32) {
         );
     if !planted && let Some(dirt) = default_state(world, "minecraft:dirt") {
         set(world, pos, dirt);
+        world.raised(pos);
     }
 }
 
@@ -408,7 +440,7 @@ fn grass<T: LitTarget>(world: &mut T, pos: IVec3, rng: &mut impl Rng) {
         }
         return;
     }
-    if world.light_at(pos + IVec3::Y) < GRASS_SPREAD_MIN_LIGHT {
+    if world.light_now(pos + IVec3::Y) < GRASS_SPREAD_MIN_LIGHT {
         return;
     }
     let Some(grass) = world
@@ -541,21 +573,35 @@ fn copper<T: UpdateTarget>(world: &mut T, pos: IVec3, age: u8, next: u32, rng: &
     }
 }
 
-/// Give one sub-chunk (minimum corner `origin`) its random ticks of a game
-/// tick at `speed`.
+/// [`tick_column`] of a single sub-chunk.
+#[cfg(test)]
 pub(crate) fn tick_subchunk<T: LitTarget>(
     world: &mut T,
     origin: IVec3,
     speed: u32,
     rng: &mut impl Rng,
 ) {
-    for _ in 0..speed.saturating_mul(PICKS_PER_SPEED).min(MAX_PICKS) {
-        // One draw: 12 bits are a uniform position in the sub-chunk.
+    tick_column(world, origin, 1, speed, rng);
+}
+
+/// Give the lowest `sections` sub-chunks of the chunk with the minimum corner
+/// `origin` their random ticks of a game tick at `speed`.
+pub(crate) fn tick_column<T: LitTarget>(
+    world: &mut T,
+    origin: IVec3,
+    sections: u32,
+    speed: u32,
+    rng: &mut impl Rng,
+) {
+    let most = MAX_PICKS.saturating_mul(sections);
+    for _ in 0..speed.saturating_mul(picks(sections)).min(most) {
+        // One draw: 8 bits for the column, 24 for the height.
         let bits = rng.next_u32();
+        let height = ((bits >> 4) & 15) + ((bits >> 12) << 4);
         let pos = origin
             + IVec3::new(
                 (bits & 15) as i32,
-                ((bits >> 4) & 15) as i32,
+                (height % (sections * 16)) as i32,
                 ((bits >> 8) & 15) as i32,
             );
         if let Some(state) = world.block_at(pos) {
@@ -579,6 +625,10 @@ impl BlockSource for Live<'_> {
 
     fn brightness_at(&self, pos: IVec3) -> Option<u8> {
         self.0.brightness_at(pos)
+    }
+
+    fn build_range(&self) -> Range<i32> {
+        self.0.build_range()
     }
 }
 
@@ -612,16 +662,42 @@ impl LitTarget for Live<'_> {
         may
     }
 
+    fn has_actor(&self, pos: IVec3) -> bool {
+        super::block_actors::read(self.0, pos).is_some()
+    }
+
     fn rained_on(&self, pos: IVec3) -> bool {
         crate::world::weather::sky::rains_on(self.0, pos)
     }
 
+    fn raised(&mut self, pos: IVec3) {
+        // Its clients see the block first.
+        super::blocks::together::tell(self.0);
+        super::nature::farmland::lift(self.0, pos);
+    }
+
+    fn house_bees(&mut self, pos: IVec3, bees: usize) {
+        super::blocks::together::tell(self.0);
+        super::utility::populate_nest(self.0, pos, bees);
+    }
+
     fn world_tick(&mut self, pos: IVec3, state: u32, rng: &mut impl Rng) {
+        if super::nature::random_tick(self.0, pos, state, rng) {
+            return;
+        }
         match self.0.registry().block_id(state) {
             Some(BlockId::FIRE) => super::fire::random_tick(self.0, pos),
             Some(BlockId::LAVA | BlockId::FLOWING_LAVA) => {
                 super::fire::lava_random_tick(self.0, pos, rng);
             }
+            Some(BlockId::DRIED_GHAST) => super::dried_ghast::random_tick(self.0, pos, state),
+            Some(BlockId::TURTLE_EGG | BlockId::FROG_SPAWN) => {
+                super::eggs::random_tick(self.0, pos, state, rng);
+            }
+            Some(BlockId::FROSTED_ICE) => {
+                super::block_update::frosted_ice::random_tick(self.0, pos)
+            }
+            Some(BlockId::PORTAL) => crate::dimension::portal::random_tick(self.0, pos),
             _ => crate::world::weather::ground::melt(self.0, pos, state),
         }
     }
@@ -637,9 +713,15 @@ impl Default for TreesLeft {
     }
 }
 
-/// Give every non-empty sub-chunk of every ticking chunk its random ticks
+/// Give every ticking chunk its random ticks
 /// (exclusive: edits chunks). Runs once per game tick.
 pub(crate) fn tick_random_blocks(world: &mut bevy_ecs::prelude::World) {
+    crate::world::ecs::by_itself(world, |world| {
+        super::blocks::together::together(world, give_random_ticks);
+    });
+}
+
+fn give_random_ticks(world: &mut bevy_ecs::prelude::World) {
     use crate::world::ecs::{ChunkData, ChunkFlags, ChunkPosition, ChunkStateFlags};
     use unastar_data::game_rules::GameRuleValue;
 
@@ -670,14 +752,16 @@ pub(crate) fn tick_random_blocks(world: &mut bevy_ecs::prelude::World) {
         if !flags.flags.contains(ChunkFlags::TICKING) {
             continue;
         }
-        // `highest_subchunk` counts sub-chunks from the bottom of the world.
-        let count = i32::from(data.inner.highest_subchunk());
-        for index in 0..count {
-            let bottom = crate::world::chunk::MIN_Y + index * 16;
-            if data.inner.is_subchunk_empty(bottom >> 4) {
-                continue;
-            }
-            origins.push(IVec3::new(position.x * 16, bottom, position.z * 16));
+        // `highest_subchunk` counts from the bottom of the storage, below that of
+        // the Nether and the End.
+        let bottom = data.inner.block_bounds().start;
+        let below = (bottom - crate::world::Chunk::STORAGE.start) as u32 / 16;
+        let sections = u32::from(data.inner.highest_subchunk()).saturating_sub(below);
+        if sections > 0 {
+            origins.push((
+                IVec3::new(position.x * 16, bottom, position.z * 16),
+                sections,
+            ));
         }
     }
     if origins.is_empty() {
@@ -686,12 +770,12 @@ pub(crate) fn tick_random_blocks(world: &mut bevy_ecs::prelude::World) {
     world.init_resource::<RandomTickRandom>();
     world.insert_resource(TreesLeft::default());
     world.resource_scope(|world, mut rng: bevy_ecs::prelude::Mut<RandomTickRandom>| {
-        // Begin at another sub-chunk each tick, so that saplings without room
+        // Begin at another chunk each tick, so that saplings without room
         // in the first ones cannot use up every tick's trees.
         let first = rng.0.gen_range(0..origins.len());
         origins.rotate_left(first);
-        for origin in origins {
-            tick_subchunk(&mut Live(world), origin, speed, &mut rng.0);
+        for (origin, sections) in origins {
+            tick_column(&mut Live(world), origin, sections, speed, &mut rng.0);
         }
     });
 }
@@ -709,5 +793,7 @@ impl Default for RandomTickRandom {
     }
 }
 
+#[cfg(test)]
+mod light_tests;
 #[cfg(test)]
 pub(super) mod tests;

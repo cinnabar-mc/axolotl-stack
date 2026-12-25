@@ -3,9 +3,12 @@
 //!
 //! BDS never sends ambient sounds: the client times and plays them from the
 //! actor data the component writes. The server's only ongoing work is
-//! choosing the event name: every tick the first `event_names` entry whose
-//! Molang condition holds wins (the chicken's `ambient.baby` while it is a
-//! baby), else `event_name`.
+//! choosing the event name: the first `event_names` entry whose Molang condition
+//! holds wins (the chicken's `ambient.baby` while it is a baby), else
+//! `event_name`. A mob looks every [`AMBIENT_NAME_TICKS`] of its life, the first
+//! time that long after it spawned: BDS 1.26.51 named a drowned summoned under
+//! water `ambient.in.water` 81 ticks later, 48 of 48
+//! (`testdata/bds-1.26.51-drowned-ambient.json`).
 
 use std::sync::Arc;
 
@@ -19,15 +22,33 @@ use unastar_rules::molang::eval::evaluate_num;
 use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::mob::combat::death::{RewardMolang, last_hit_by_player};
 use crate::entity::mob::components::AmbientSoundConfig;
+use crate::entity::mob::constants::AMBIENT_NAME_TICKS;
 use crate::entity::mob::state::Dead;
 
-/// System (exclusive, `EntityLogicSet`): keep each mob's ambient sound event
-/// name on the first conditional name whose condition holds.
+/// When a mob next looks for its ambient sound's name.
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NextAmbientName {
+    tick: u64,
+}
+
+/// A mob with an ambient sound and when it looks for its name.
+type Sounding = (
+    Entity,
+    &'static AmbientSoundConfig,
+    Option<&'static NextAmbientName>,
+);
+
+/// System (exclusive, `EntityLogicSet`): put each mob whose turn it is on the
+/// first conditional ambient sound name whose condition holds.
 pub fn update_ambient_sound_names(
     world: &mut World,
-    mobs: &mut QueryState<(Entity, &AmbientSoundConfig), Without<Dead>>,
+    mobs: &mut QueryState<Sounding, Without<Dead>>,
+    mut turns: Local<Vec<Entity>>,
     mut changes: Local<Vec<(Entity, Arc<str>)>>,
 ) {
+    let now = world
+        .resource::<crate::ecs::resources::TickCounter>()
+        .current;
     let seed = {
         use rand::Rng;
         world
@@ -35,8 +56,13 @@ pub fn update_ambient_sound_names(
             .0
             .r#gen::<u64>()
     };
-    for (mob, config) in mobs.iter(world) {
-        if config.event_names.is_empty() {
+    for (mob, config, next) in mobs.iter(world) {
+        if config.event_names.is_empty() || next.is_some_and(|next| now < next.tick) {
+            continue;
+        }
+        turns.push(mob);
+        // It just came into the world.
+        if next.is_none() {
             continue;
         }
         let mut ctx = RewardMolang {
@@ -63,6 +89,11 @@ pub fn update_ambient_sound_names(
         if current != Some(true) {
             changes.push((mob, Arc::clone(name)));
         }
+    }
+    for mob in turns.drain(..) {
+        world.entity_mut(mob).insert(NextAmbientName {
+            tick: now + AMBIENT_NAME_TICKS,
+        });
     }
     for (mob, name) in changes.drain(..) {
         if let Some(mut metadata) = world.get_mut::<EntityMetadata>(mob) {

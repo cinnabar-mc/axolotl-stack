@@ -21,6 +21,10 @@ Extends the root [AGENTS.md](../../AGENTS.md). Behaviour, configuration and evid
   server-side; never trust a client claim to skip a check.
 - **Plugins**: cancellable events are dispatched before the world is mutated; plugin
   instantiation waits for a live world. Contract: [openspec/specs/plugin-host/spec.md](../../openspec/specs/plugin-host/spec.md).
+- **Dimensions** (decision 0102): each dimension is a `World` of its own, and a `&mut World` or a query reaches one.
+  A new `Resource` goes on one of the lists in `src/dimension/scope.rs`. Server-wide state holds an `ActorRef`, a session
+  or a unique id, never a bare `Entity`. A packet for every player goes through `dimension::broadcast`. Only `dimension/`
+  holds two worlds; `within` is never called per packet, actor or block. Heights come from `build_range`.
 - **Persistence**: loaded chunk columns are never regenerated or marked dirty; player data is
   restored and saved symmetrically; corrupt records are preserved, not dropped.
 
@@ -50,6 +54,7 @@ Extends the root [AGENTS.md](../../AGENTS.md). Behaviour, configuration and evid
 | Path | What |
 |---|---|
 | `src/ecs/` | App, schedules, resources, events (bevy_ecs 0.17) |
+| `src/dimension/` | One ECS world per dimension: entering one, what they share, who is online |
 | `src/server/` | Connection handling and game packet handlers (`server/game/`) |
 | `src/entity/` | Actors: components, definitions, mobs, goals, navigation, spawning, projectiles |
 | `src/item/`, `src/crafting/`, `src/block_entity/` | Item stacks, enchanting, equipment, recipes, block entities |

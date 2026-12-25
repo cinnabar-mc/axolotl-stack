@@ -1,151 +1,230 @@
-//! Pre-flattening names commands still accept: BDS 1.26.51 keeps legacy
-//! block names (`wool`) in the `Block` enum with their old states
-//! (`wool ["color"="red"]` places `minecraft:red_wool`), and `/give` reads
-//! data values of flattened item families (`/give @s wool 1 14` gives red
-//! wool, `/give @s log 1 2` birch log) — both measured.
+//! Names and data values from before the block and item flattening, which
+//! commands still take: `/setblock ~ ~ ~ wool ["color"="red"]` places red
+//! wool and `/give @s log 1 2` gives a birch log (both measured on BDS
+//! 1.26.51).
 //!
-//! Only the families below are mapped; other legacy names keep answering a
-//! literal "not implemented" failure.
+//! What every old name stands for is data
+//! ([`unastar_data::legacy_names`]). A bare old name is its first variant
+//! only: `/clear @s wool` leaves red wool alone on BDS.
+//! [INFERENCE] States an old block never had answer the block-state errors of
+//! a current block, naming the old block.
 
+use super::output::CommandOutput;
 use super::parser::StateLiteral;
+use unastar_data::item_identity::qualify;
+use unastar_data::legacy_names::{self, LegacyValue, LegacyVariant};
 
-/// The sixteen colours in data-value order; the old `color` state spells
-/// light grey `silver`.
-const COLORS: [&str; 16] = [
-    "white",
-    "orange",
-    "magenta",
-    "light_blue",
-    "yellow",
-    "lime",
-    "pink",
-    "gray",
-    "light_gray",
-    "cyan",
-    "purple",
-    "blue",
-    "brown",
-    "green",
-    "red",
-    "black",
-];
+/// Block states as a command names them.
+pub type States = Vec<(String, StateLiteral)>;
 
-/// Legacy names flattened by colour: the legacy name and the suffix of the
-/// current identifier (`<color>_<suffix>`).
-const COLOR_FAMILIES: [(&str, &str); 9] = [
-    ("wool", "wool"),
-    ("carpet", "carpet"),
-    ("concrete", "concrete"),
-    ("concrete_powder", "concrete_powder"),
-    ("concretepowder", "concrete_powder"),
-    ("stained_glass", "stained_glass"),
-    ("stained_glass_pane", "stained_glass_pane"),
-    ("stained_hardened_clay", "terracotta"),
-    ("shulker_box", "shulker_box"),
-];
+impl From<&LegacyValue> for StateLiteral {
+    fn from(value: &LegacyValue) -> Self {
+        match value {
+            LegacyValue::Bool(value) => Self::Bool(*value),
+            LegacyValue::Int(value) => Self::Int(*value),
+            LegacyValue::String(value) => Self::String(value.clone()),
+        }
+    }
+}
 
-/// Item families flattened by data value: legacy name and the current
-/// identifiers by data value.
-const DATA_FAMILIES: [(&str, &[&str]); 3] = [
-    ("log", &["oak_log", "spruce_log", "birch_log", "jungle_log"]),
-    ("log2", &["acacia_log", "dark_oak_log"]),
-    (
-        "planks",
-        &[
-            "oak_planks",
-            "spruce_planks",
-            "birch_planks",
-            "jungle_planks",
-            "acacia_planks",
-            "dark_oak_planks",
-        ],
-    ),
-];
+impl From<&StateLiteral> for LegacyValue {
+    fn from(value: &StateLiteral) -> Self {
+        match value {
+            StateLiteral::Bool(value) => Self::Bool(*value),
+            StateLiteral::Int(value) => Self::Int(*value),
+            StateLiteral::String(value) => Self::String(value.clone()),
+        }
+    }
+}
 
 fn short(name: &str) -> &str {
     name.strip_prefix("minecraft:").unwrap_or(name)
 }
 
-fn color_suffix(name: &str) -> Option<&'static str> {
-    COLOR_FAMILIES
-        .iter()
-        .find(|(legacy, _)| *legacy == short(name))
-        .map(|(_, suffix)| *suffix)
-}
-
-/// The current block a legacy block name and its old states stand for, and
-/// the states left for the current block. `None`: not a mapped legacy name,
-/// or an old state value the family does not have.
+/// The current block an old block name with `states` stands for, and those of
+/// its states the command decided. `None`: `name` is no old block name.
 pub fn block(
     name: &str,
     states: &[(String, StateLiteral)],
-) -> Option<(String, Vec<(String, StateLiteral)>)> {
-    let suffix = color_suffix(name)?;
-    let mut color = "white";
-    let mut rest = Vec::new();
-    for (state, value) in states {
-        match (state.as_str(), value) {
-            ("color", StateLiteral::String(value)) => {
-                color = match value.as_str() {
-                    "silver" => "light_gray",
-                    other => COLORS.iter().find(|c| **c == other)?,
-                };
-            }
-            _ => rest.push((state.clone(), value.clone())),
-        }
+) -> Option<Result<(String, States), CommandOutput>> {
+    let table = legacy_names::vanilla();
+    let name = short(name);
+    if let Some(now) = table.renamed_blocks.get(name) {
+        return block(now, states)
+            .or_else(|| Some(Ok((qualify(now).into_owned(), states.to_vec()))));
     }
-    Some((format!("minecraft:{color}_{suffix}"), rest))
+    let variants = table.blocks.get(name)?;
+    Some(variant(&qualify(name), variants, states))
 }
 
-/// The current item a legacy item name and data value stand for.
-pub fn item(name: &str, data: i32) -> Option<String> {
-    let index = usize::try_from(data).ok()?;
-    if let Some(suffix) = color_suffix(name) {
-        return COLORS
-            .get(index)
-            .map(|color| format!("minecraft:{color}_{suffix}"));
+fn variant(
+    identifier: &str,
+    variants: &[LegacyVariant],
+    states: &[(String, StateLiteral)],
+) -> Result<(String, States), CommandOutput> {
+    let value_error = |state: &str| {
+        CommandOutput::failure(
+            "commands.blockstate.valueError",
+            vec![state.to_owned(), identifier.to_owned()],
+        )
+    };
+    let mut wanted = variants
+        .first()
+        .map(|bare| bare.old.clone())
+        .unwrap_or_default();
+    for (state, value) in states {
+        let Some(old) = wanted.get_mut(state) else {
+            return Err(CommandOutput::failure(
+                "commands.blockstate.stateError",
+                vec![state.clone(), identifier.to_owned()],
+            ));
+        };
+        let value = LegacyValue::from(value);
+        if std::mem::discriminant(old) != std::mem::discriminant(&value) {
+            return Err(CommandOutput::failure(
+                "commands.blockstate.typeError",
+                vec![state.clone()],
+            ));
+        }
+        if !variants.iter().any(|v| v.old.get(state) == Some(&value)) {
+            return Err(value_error(state));
+        }
+        *old = value;
     }
-    DATA_FAMILIES
+    let Some(now) = variants.iter().find(|v| v.old == wanted) else {
+        return Err(value_error(
+            states.last().map_or("", |(state, _)| state.as_str()),
+        ));
+    };
+    // The command decided those states of the current block that another
+    // value of a state it named would change. A filter looks at no others.
+    let named = |state: &str| states.iter().any(|(name, _)| name == state);
+    let decided = |state: &str, value: &LegacyValue| {
+        variants
+            .iter()
+            .filter(|v| {
+                v.old
+                    .iter()
+                    .all(|(old, value)| named(old) || wanted.get(old) == Some(value))
+            })
+            .any(|v| v.states.get(state) != Some(value))
+    };
+    let states = now
+        .states
         .iter()
-        .find(|(legacy, _)| *legacy == short(name))
-        .and_then(|(_, items)| items.get(index))
-        .map(|item| format!("minecraft:{item}"))
+        .filter(|(state, value)| decided(state, value))
+        .map(|(state, value)| (state.clone(), value.into()))
+        .collect();
+    Ok((qualify(&now.block).into_owned(), states))
+}
+
+/// The current item name and data value an item name and data value of old
+/// stand for; `None` when neither changed.
+pub fn item(name: &str, data: i32) -> Option<(&'static str, i32)> {
+    legacy_names::vanilla().item(short(name), data)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    fn text(value: &str) -> StateLiteral {
+        StateLiteral::String(value.into())
+    }
+
+    fn of(name: &str, states: &[(&str, StateLiteral)]) -> Result<(String, States), CommandOutput> {
+        let states: States = states
+            .iter()
+            .map(|(state, value)| ((*state).to_owned(), value.clone()))
+            .collect();
+        block(name, &states).expect("an old name")
+    }
+
+    fn block_of(name: &str, states: &[(&str, StateLiteral)]) -> (String, States) {
+        of(name, states).expect("a variant")
+    }
+
     #[test]
-    fn colour_families_follow_the_data_order() {
+    fn old_states_choose_the_block() {
+        let red = [("color", text("red"))];
         assert_eq!(
-            block(
-                "wool",
-                &[("color".into(), StateLiteral::String("red".into()))]
-            ),
-            Some(("minecraft:red_wool".into(), vec![]))
+            block_of("wool", &red),
+            ("minecraft:red_wool".into(), vec![])
         );
         assert_eq!(
-            block(
+            block_of(
                 "minecraft:stained_hardened_clay",
-                &[("color".into(), StateLiteral::String("silver".into()))]
+                &[("color", text("silver"))]
             ),
-            Some(("minecraft:light_gray_terracotta".into(), vec![]))
+            ("minecraft:light_gray_terracotta".into(), vec![])
         );
         assert_eq!(
-            block("wool", &[]),
-            Some(("minecraft:white_wool".into(), vec![]))
+            block_of("wool", &[]),
+            ("minecraft:white_wool".into(), vec![])
+        );
+        // An old spelling of an old name.
+        assert_eq!(
+            block_of("concretepowder", &red),
+            ("minecraft:red_concrete_powder".into(), vec![])
         );
         assert_eq!(
-            block(
-                "wool",
-                &[("color".into(), StateLiteral::String("teal".into()))]
-            ),
-            None
+            block_of("sealantern", &[]),
+            ("minecraft:sea_lantern".into(), vec![])
         );
-        assert_eq!(item("wool", 14).as_deref(), Some("minecraft:red_wool"));
-        assert_eq!(item("log", 2).as_deref(), Some("minecraft:birch_log"));
-        assert_eq!(item("log2", 2), None);
-        assert_eq!(item("stone", 1), None);
+    }
+
+    /// Only states the command names are passed on, renamed ones under
+    /// their name of today.
+    #[test]
+    fn states_the_command_names_carry_over() {
+        assert_eq!(
+            block_of(
+                "log",
+                &[("old_log_type", text("birch")), ("pillar_axis", text("x"))]
+            ),
+            (
+                "minecraft:birch_log".into(),
+                vec![("pillar_axis".into(), text("x"))]
+            )
+        );
+        assert_eq!(
+            block_of("log", &[("old_log_type", text("birch"))]),
+            ("minecraft:birch_log".into(), vec![])
+        );
+        assert_eq!(
+            block_of("stone_slab", &[("top_slot_bit", StateLiteral::Bool(true))]),
+            (
+                "minecraft:smooth_stone_slab".into(),
+                vec![("minecraft:vertical_half".into(), text("top"))]
+            )
+        );
+    }
+
+    #[test]
+    fn wrong_old_states_are_refused() {
+        let error = |name, states: &[(&str, StateLiteral)]| {
+            let output = of(name, states).expect_err("refused");
+            let message = output.messages[0].clone();
+            (message.key, message.params)
+        };
+        assert_eq!(
+            error("wool", &[("wood_type", text("oak"))]),
+            (
+                "commands.blockstate.stateError".into(),
+                vec!["wood_type".into(), "minecraft:wool".into()]
+            )
+        );
+        assert_eq!(
+            error("wool", &[("color", StateLiteral::Int(14))]),
+            ("commands.blockstate.typeError".into(), vec!["color".into()])
+        );
+        assert_eq!(
+            error("wool", &[("color", text("teal"))]),
+            (
+                "commands.blockstate.valueError".into(),
+                vec!["color".into(), "minecraft:wool".into()]
+            )
+        );
+        assert!(block("stone", &[]).is_none());
     }
 }

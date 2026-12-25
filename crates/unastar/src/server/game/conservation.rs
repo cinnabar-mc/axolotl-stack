@@ -46,8 +46,8 @@ use super::random_ticks::RandomTickRandom;
 use super::{GameServer, PlayerSpawnData, ServerConfig};
 use crate::ecs::events::{EventBuffer, ServerEvent};
 use crate::entity::components::{
-    ArmourInventory, ContainerWindows, GameMode, HeldSlot, Inventory, MainInventory, OffhandSlot,
-    PlayerUi, RuntimeId, ScreenKind,
+    ArmourInventory, ContainerWindows, DroppedItem, FallingBlock, GameMode, HeldSlot, Inventory,
+    MainInventory, OffhandSlot, PlayerUi, RuntimeId, ScreenKind,
 };
 use crate::entity::mob::interaction::naming::CustomName;
 use crate::entity::mob::leash::Leashed;
@@ -306,11 +306,11 @@ impl Room {
     }
 
     /// What was saved of the room loads into a server that knows nothing of it:
-    /// the blocks with what they hold, and the mobs. (Items on the ground are
-    /// not saved, so they stay as they are; so do mobs that somebody rides or
-    /// leads, who would have to be loaded with them.)
+    /// the blocks with what they hold, the mobs, and what lies on the ground or
+    /// falls. (Mobs that somebody rides or leads stay as they are: those would
+    /// have to be loaded with them.)
     fn reload(&mut self) {
-        self.reload_mobs();
+        self.reload_actors();
         let chunk = self.chunk;
         let world = self.world();
         let data = world
@@ -322,21 +322,21 @@ impl Room {
         world.entity_mut(chunk).insert(data);
     }
 
-    fn reload_mobs(&mut self) {
+    fn reload_actors(&mut self) {
         type Alone = (
-            With<CustomName>,
+            Or<(With<CustomName>, With<DroppedItem>, With<FallingBlock>)>,
             Without<Dead>,
             Without<Riders>,
             Without<Riding>,
             Without<Leashed>,
         );
         let world = self.world();
-        let mut mobs = world.query_filtered::<Entity, Alone>();
-        let mobs: Vec<Entity> = mobs.iter(world).collect();
-        for mob in mobs {
-            let record = encode_for_tests(world, mob);
-            unload_mob(world, mob);
-            restore_mob(world, &record).expect("a mob the server wrote can be read");
+        let mut actors = world.query_filtered::<Entity, Alone>();
+        let actors: Vec<Entity> = actors.iter(world).collect();
+        for actor in actors {
+            let record = encode_for_tests(world, actor);
+            unload_mob(world, actor);
+            restore_mob(world, &record).expect("an actor the server wrote can be read");
         }
     }
 
@@ -385,6 +385,16 @@ impl Room {
             face,
             slot: i32::from(slot),
             item: super::inventory::wire_item(&held, ids).unwrap_or_default(),
+            // The middle of a side: where a shelf's front is clicked matters.
+            click_position: if face < 2 {
+                Default::default()
+            } else {
+                jolyne::valentine::Vec3 {
+                    x: 0.5,
+                    y: 0.5,
+                    z: 0.5,
+                }
+            },
             ..Default::default()
         };
         self.transact(
@@ -481,20 +491,36 @@ impl Room {
                     Store::Offhand => Some(offhand),
                     Store::Ui => ui.item(index),
                     Store::Block => block.as_ref().and_then(|block| block.item(index)),
+                    Store::Bundle(_) => None,
                 };
                 slots.push(Slot {
                     name,
+                    bundle: None,
                     slot,
                     stack: stack.cloned().unwrap_or_default(),
                 });
             }
         }
+        let ids = world.get::<super::RequestIdAssignments>(player).unwrap();
+        let mut inside = Vec::new();
+        let names = [Name::Hotbarcontainer, Name::Inventorycontainer];
+        // The main slots have a name for all of them too.
+        for slot in slots.iter().filter(|slot| !names.contains(&slot.name)) {
+            let bundled = ids.bundles.inside(&slot.stack).unwrap_or_default();
+            inside.extend(bundled.iter().zip(0..).map(|(stack, number)| Slot {
+                name: Name::Dynamiccontainer,
+                bundle: Some(slot.stack.net_id),
+                slot: number,
+                stack: stack.clone(),
+            }));
+        }
+        slots.extend(inside);
         slots
     }
 }
 
 /// The containers the room's screens have, by their names in a list of steps.
-const CONTAINERS: [(&str, Name); 19] = [
+const CONTAINERS: [(&str, Name); 21] = [
     ("inv", MAIN),
     ("hotbar", Name::Hotbarcontainer),
     ("inventory", Name::Inventorycontainer),
@@ -514,6 +540,9 @@ const CONTAINERS: [(&str, Name); 19] = [
     ("grindstone-more", Name::Grindstoneadditionalcontainer),
     ("enchanting", Name::Enchantinginputcontainer),
     ("lapis", Name::Enchantingmaterialcontainer),
+    ("beacon", Name::Beaconpaymentcontainer),
+    // The first bundle the screen shows; `bundle2` is the second, and so on.
+    ("bundle", Name::Dynamiccontainer),
 ];
 /// The player's hotbar and inventory in one.
 const MAIN: Name = Name::Combinedhotbarandinventorycontainer;
@@ -522,6 +551,8 @@ const MAIN: Name = Name::Combinedhotbarandinventorycontainer;
 #[derive(Clone)]
 struct Slot {
     name: Name,
+    /// The bundle it is in.
+    bundle: Option<i32>,
     slot: u8,
     stack: ItemStack,
 }
@@ -529,8 +560,17 @@ struct Slot {
 impl Slot {
     /// The slot under the stack ID the server gave what is in it.
     fn info(&self) -> ItemStackRequestCerealSlotInfoData {
-        slot(self.name, self.slot, self.stack.net_id)
+        bundled(self.bundle, slot(self.name, self.slot, self.stack.net_id))
     }
+}
+
+/// `info` as a slot in the bundle with the stack ID `bundle`.
+fn bundled(
+    bundle: Option<i32>,
+    mut info: ItemStackRequestCerealSlotInfoData,
+) -> ItemStackRequestCerealSlotInfoData {
+    info.fullcontainername.dynamic_id = bundle.map(|id| id as u32);
+    info
 }
 
 fn slot(container_name: Name, slot: u8, net_id_variant: i32) -> ItemStackRequestCerealSlotInfoData {

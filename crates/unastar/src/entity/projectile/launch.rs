@@ -23,10 +23,13 @@ use crate::entity::mob::constants::{
 };
 use crate::entity::mob::events::held_item;
 use crate::entity::mob::net::sound::play_level_sound;
+use crate::entity::mob::persistence::Exchanged;
+use crate::entity::mob::persistence::loose::remember_owner;
 use crate::entity::mob::{MobSpawnError, SpawnCause, spawn_mob};
 use crate::entity::systems::physics::move_aabb;
 use crate::registry::collision::Aabb;
 use crate::server::game::send_slot;
+use crate::world::scoreboard::PlayerUniqueId;
 
 /// Why a throw produced no projectile.
 #[derive(Debug, Error)]
@@ -147,6 +150,9 @@ fn throw_held(world: &mut World, player: Entity) {
             actor = actor.name(),
             "Throwing an actor that cannot spawn yet"
         );
+        return;
+    }
+    if actor == ActorType::EnderPearl && super::pearl::has_enough(world, player) {
         return;
     }
     let cooldown = stack
@@ -304,8 +310,12 @@ pub(crate) fn launch_dispensed(
     facing: DVec3,
 ) -> Result<Option<Entity>, LaunchError> {
     let is_arrow = item.item_id() == "minecraft:arrow";
+    // A fire charge flies as a blaze's fireball does (public reference).
+    let is_charge = item.item_id() == "minecraft:fire_charge";
     let launched = if is_arrow {
         Some((ActorType::Arrow, None))
+    } else if is_charge {
+        Some((ActorType::SmallFireball, None))
     } else {
         thrown_by(item.item_id()).filter(|(actor, _)| *actor != ActorType::EnderPearl)
     };
@@ -329,7 +339,9 @@ pub(crate) fn launch_dispensed(
         world.despawn(projectile);
         return Err(LaunchError::Climate(error));
     }
-    let mut direction = (facing + DVec3::Y * DISPENSED_LIFT).normalize();
+    // Nothing pulls a fireball down again.
+    let lift = if is_charge { 0.0 } else { DISPENSED_LIFT };
+    let mut direction = (facing + DVec3::Y * lift).normalize();
     if is_arrow {
         let rng = &mut world
             .get_resource_or_init::<crate::entity::EntityRandom>()
@@ -461,6 +473,10 @@ pub fn launch_with(
             feet + DVec3::Y * half,
         );
     }
+    let pearl_thrower = world
+        .get::<PlayerUniqueId>(thrower)
+        .copied()
+        .filter(|_| rules.teleport_owner);
     let mut entity = world.entity_mut(projectile);
     // A projectile's head yaw stays 0 (its BDS 1.26.51 `AddActor`).
     entity.insert((
@@ -472,8 +488,14 @@ pub fn launch_with(
         flight.owner = Some(thrower);
         flight.critical = spec.critical;
     }
+    remember_owner(world, projectile, thrower);
+    let mut entity = world.entity_mut(projectile);
     if let Some(item) = spec.item {
         entity.insert(super::ProjectileItem(item));
+    }
+    // The pearl left the thrower's inventory: a save has it on one side.
+    if let Some(player) = pearl_thrower {
+        entity.insert((super::pearl::Pearl::thrown_by(player), Exchanged));
     }
     if let Some(potion) = spec.potion {
         // As a mob's tipped shot carries it (`mob::combat::ranged`).

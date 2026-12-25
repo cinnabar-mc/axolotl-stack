@@ -200,6 +200,10 @@ fn describe_state(registry: &BlockRegistry, stack: ItemStack) -> ItemStack {
 pub(crate) fn loot_stacks(world: &World, drops: Vec<LootDrop>) -> Vec<ItemStack> {
     let mut stacks = Vec::new();
     for drop in drops {
+        if let Some(destination) = &drop.explorer_map {
+            stacks.extend(super::maps::explorer_map(world, destination));
+            continue;
+        }
         let (item_id, data) =
             match unastar_data::item_identity::input_alias(&drop.item_id, Some(drop.data)) {
                 Some(alias) => (alias.name.to_owned(), alias.data.unwrap_or(0)),
@@ -316,6 +320,29 @@ pub(crate) fn drop_block_experience(
     block_runtime_id: u32,
     tool: Option<&ItemStack>,
 ) {
+    drop_experience(world, pos, block_runtime_id, |block| {
+        experience_drop(block, tool)
+    });
+}
+
+/// [`drop_block_experience`] of a block that an explosion or a command's
+/// `destroy` took, which need no tool: BDS 1.26.51's diamond ore gave orbs
+/// under `/setblock ... destroy` and in a TNT blast, three times of three each,
+/// with doTileDrops on (`measured/block_updates/tile_drops.json`). What gives
+/// experience to a hoe only gives none.
+pub(crate) fn drop_destroyed_experience(world: &mut World, pos: IVec3, block_runtime_id: u32) {
+    drop_experience(world, pos, block_runtime_id, |block| {
+        block_experience(&block.string_id).filter(|experience| !experience.needs_hoe)
+    });
+}
+
+/// Drop the experience `of` finds in the block `block_runtime_id` at `pos`.
+fn drop_experience(
+    world: &mut World,
+    pos: IVec3,
+    block_runtime_id: u32,
+    of: impl FnOnce(&crate::registry::block::BlockEntry) -> Option<BlockExperience>,
+) {
     if !tile_drops(world) {
         return;
     }
@@ -328,7 +355,7 @@ pub(crate) fn drop_block_experience(
     let Some(block) = registry.get_by_runtime_id(block_runtime_id) else {
         return;
     };
-    let Some(experience) = experience_drop(block, tool) else {
+    let Some(experience) = of(block) else {
         return;
     };
     let amount = {
@@ -379,7 +406,10 @@ pub(crate) fn drop_block_items_as(
     if !tile_drops(world) {
         return;
     }
-    for stack in block_drops(world, block_runtime_id, tool) {
+    let drops = block_drops(world, block_runtime_id, tool);
+    // A decorated pot shatters into its sherds.
+    let sherds = own.and_then(|own| super::utility::shattered(world, &drops, own));
+    for stack in sherds.unwrap_or(drops) {
         pop_resource(world, pos, as_own(stack, own));
     }
 }

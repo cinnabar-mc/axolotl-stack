@@ -1,5 +1,5 @@
 //! `minecraft:despawn`: the natural despawn rules (run by
-//! `mob::life::despawn`).
+//! `mob::life::despawn`), and `minecraft:instant_despawn`.
 
 use std::sync::Arc;
 
@@ -8,7 +8,7 @@ use thiserror::Error;
 use unastar_data::actor_components::body;
 use unastar_rules::filter::{BuiltinTest, Filter};
 
-use super::common::{FilterError, filter_with};
+use super::common::{FilterError, filter_with, insert};
 use crate::entity::definition::{ComponentError, ComponentKindsBuilder, DefinitionError};
 use crate::entity::mob::life::despawn::Inactivity;
 
@@ -17,6 +17,8 @@ use crate::entity::mob::life::despawn::Inactivity;
 pub enum DespawnError {
     #[error(transparent)]
     Filter(#[from] FilterError),
+    #[error("instant_despawn remove_child_entities is not implemented")]
+    Children,
 }
 
 impl ComponentError for DespawnError {}
@@ -36,9 +38,16 @@ pub struct DespawnConfig {
     /// despawns on the tick they pass (with `random_chance` answered by the
     /// despawn check itself).
     pub filter: Option<Arc<Filter>>,
+    /// `remove_child_entities`: the mobs it leads go with it.
+    pub with_led: bool,
 }
 
-/// Register the `minecraft:despawn` component kind (the inactivity anchor
+/// `minecraft:instant_despawn`: the mob goes at once
+/// (`mob::life::instant_despawn`).
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct InstantDespawn;
+
+/// Register the `minecraft:instant_despawn` and `minecraft:despawn` component kinds (the inactivity anchor
 /// comes and goes with the despawn rules) and `minecraft:persistent` (the
 /// mob never despawns while it has the component; removing the component
 /// removes the persistence, whatever gave it).
@@ -72,6 +81,7 @@ pub fn register_component_kinds(
                 inactivity_seconds: b.min_range_inactivity_timer,
                 random_chance: b.min_range_random_chance,
                 filter,
+                with_led: b.remove_child_entities,
             })
         },
         |config: &DespawnConfig, entity| {
@@ -81,5 +91,11 @@ pub fn register_component_kinds(
         |entity| {
             entity.remove::<(DespawnConfig, Inactivity)>();
         },
-    )
+    )?;
+    insert(builder, |b: body::InstantDespawn| {
+        if b.remove_child_entities {
+            return Err(DespawnError::Children);
+        }
+        Ok(InstantDespawn)
+    })
 }

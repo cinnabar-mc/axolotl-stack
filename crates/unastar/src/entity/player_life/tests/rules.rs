@@ -280,6 +280,37 @@ fn damage_rules_refuse_their_causes() {
     }
 }
 
+/// A cow the player kills leaves beef, leather and experience, and nothing with
+/// `domobloot` off.
+#[test]
+fn mobs_leave_nothing_without_mob_loot() {
+    for loot in [true, false] {
+        let mut h = harness(Difficulty::Normal);
+        console(&mut h, &format!("gamerule domobloot {loot}"));
+        let (player, cow) = (h.player, h.cow());
+        let blow = Hit {
+            damage: 1000.0,
+            cause: ActorDamageCause::EntityAttack,
+            attacker: Some(player),
+            by_player: true,
+            knockback_from: None,
+            knockback_power: KnockbackPower::DEFAULT,
+        };
+        // Out of reach of the drops and the orbs.
+        h.set_mode(GameMode::Spectator);
+        crate::entity::mob::combat::hurt_mob(h.world(), cow, blow);
+        let mut experience = 0;
+        for _ in 0..40 {
+            h.tick();
+            experience = experience.max(h.experience_dropped());
+        }
+        assert!(h.world().get_entity(cow).is_err(), "the body is gone");
+        let beef = h.drops().iter().any(|(item, _)| item == "minecraft:beef");
+        assert_eq!((beef, experience > 0), (loot, loot));
+        assert_eq!(h.drops().is_empty(), !loot);
+    }
+}
+
 /// `keepinventory`, `showdeathmessages` and `doimmediaterespawn` changed by
 /// `/gamerule` apply to the next death.
 #[test]

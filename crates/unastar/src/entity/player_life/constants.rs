@@ -56,3 +56,15 @@ pub const BURN_DAMAGE: f32 = 1.0;
 /// Damage of one drowning hit (confirmed: each of the ten hits in the BDS
 /// 1.26.51 breath capture took 2 health).
 pub const DROWNING_DAMAGE: f32 = 2.0;
+
+/// Damage of a cactus and of magma, each hit (Minecraft Wiki "Damage").
+pub const CACTUS_DAMAGE: f32 = 1.0;
+pub const MAGMA_DAMAGE: f32 = 1.0;
+/// Feet no farther than this from a block's top stand on it, and a box that
+/// reaches no farther than this into a block only touches it.
+pub const STANDING_DEPTH: f64 = 0.01;
+/// Ticks of being inside a wall between two hits: half a second (Minecraft
+/// Wiki "Suffocation"), the first one too (ours).
+pub const WALL_HURT_INTERVAL: u64 = 10;
+/// How long a wither rose withers (Minecraft Wiki "Wither Rose": 2 seconds).
+pub const WITHER_ROSE_TICKS: u32 = 40;

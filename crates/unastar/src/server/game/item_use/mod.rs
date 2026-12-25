@@ -10,6 +10,7 @@
 //! has in the selected hotbar slot; the client's item description is not
 //! trusted.
 
+mod bundle;
 pub mod fish_bucket;
 pub mod fishing;
 pub mod food;
@@ -27,6 +28,8 @@ use crate::entity::components::{
     GameMode, Health, HeldSlot, MainInventory, PlayerSession, Position, RuntimeEntityId,
 };
 use crate::item::ItemStack;
+
+const DRAGON_BREATH: &str = "minecraft:dragon_breath";
 
 /// An air-use packet of one player, in arrival order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -68,6 +71,8 @@ pub enum UseKind {
     Throw,
     /// Open a book and quill for `BookEdit` ([`super::books::open`]).
     OpenBook,
+    /// A signed book, which the client opens itself ([`super::books::read`]).
+    ReadBook,
     /// Held while the button is down (`minecraft:use_modifiers` on an item
     /// that is not eaten: the spears; the spyglass). BDS 1.26.51 sets the
     /// using flag at the use and clears it at the release (spear and
@@ -81,12 +86,22 @@ pub enum UseKind {
     EnderEye,
     /// The fishing rod: cast the hook, or reel it in ([`fishing::use_rod`]).
     Fish,
+    /// A bundle: throw what went in last ([`bundle::empty`]).
+    Empty,
+    /// An empty map: `maps::start`.
+    EmptyMap,
+    /// An empty bottle: fill it from a dragon's breath
+    /// (`entity::projectile::cloud`).
+    Bottle,
 }
 
 /// How an item is used in the air, from its data.
 pub fn use_kind(stack: &ItemStack, books: &super::books::BookItems) -> Option<UseKind> {
     if books.is_writable(stack) {
         return Some(UseKind::OpenBook);
+    }
+    if books.is_written(stack) {
+        return Some(UseKind::ReadBook);
     }
     let entry = stack.item()?;
     if let Some(consumable) = food::consumable(entry) {
@@ -101,7 +116,12 @@ pub fn use_kind(stack: &ItemStack, books: &super::books::BookItems) -> Option<Us
     match entry.identifier() {
         "minecraft:firework_rocket" => return Some(UseKind::Rocket),
         "minecraft:ender_eye" => return Some(UseKind::EnderEye),
+        "minecraft:empty_map" => return Some(UseKind::EmptyMap),
+        "minecraft:glass_bottle" => return Some(UseKind::Bottle),
         _ => {}
+    }
+    if crate::item::bundle::is_bundle(stack) {
+        return Some(UseKind::Empty);
     }
     if fishing::is_rod(stack) {
         return Some(UseKind::Fish);
@@ -215,6 +235,7 @@ pub fn start_using(world: &mut World, player: Entity, slot: u8, item: u32) {
 /// Stop using whatever the player uses.
 pub fn stop_using(world: &mut World, player: Entity) {
     if world.entity_mut(player).take::<ItemUsing>().is_some() {
+        crate::entity::projectile::trident::disarm(world, player);
         broadcast_using(world, player);
     }
 }
@@ -308,6 +329,11 @@ fn handle(world: &mut World, player: Entity, request: UseRequest) {
         }
         (Some(UseKind::Throw), UseRequest::UseAir, _) => ranged::throw(world, player),
         (Some(UseKind::Fish), UseRequest::UseAir, _) => fishing::use_rod(world, player, &stack),
+        (Some(UseKind::Empty), UseRequest::UseAir, _) => bundle::empty(world, player, slot, &stack),
+        (Some(UseKind::EmptyMap), UseRequest::UseAir, _) => {
+            super::maps::start(world, player, slot, &stack)
+        }
+        (Some(UseKind::ReadBook), UseRequest::UseAir, _) => super::books::read(world, player),
         (Some(UseKind::OpenBook), UseRequest::UseAir, _) => {
             super::books::open(world, player, slot, &stack)
         }
@@ -329,6 +355,14 @@ fn handle(world: &mut World, player: Entity, request: UseRequest) {
         (Some(UseKind::EnderEye), UseRequest::UseAir, _) => {
             if crate::entity::projectile::eye::throw(world, player, &stack) {
                 use_up_one(world, player, slot, &stack);
+            }
+        }
+        (Some(UseKind::Bottle), UseRequest::UseAir, _) => {
+            if crate::entity::projectile::cloud::bottle(world, player)
+                && let Some(breath) = super::world_stack(world, DRAGON_BREATH, 1)
+            {
+                use_up_one(world, player, slot, &stack);
+                give_or_drop(world, player, breath);
             }
         }
         (_, UseRequest::Release | UseRequest::Consume, _) => stop_using(world, player),
@@ -415,6 +449,9 @@ fn attack_air(world: &mut World, player: Entity, stack: Option<ItemStack>) {
         return;
     }
     crate::item::cooldown::start(world, player, &cooldown);
+    if let Some(stack) = &stack {
+        crate::entity::mob::combat::spear::lunge(world, player, stack);
+    }
     if let (Some(sound), Some(at)) = (miss_sound(stack.as_ref()), swing_sound_at(world, player)) {
         crate::entity::mob::net::sound::play_level_sound(world, Some(player), at, &sound, -1);
     }
@@ -439,6 +476,8 @@ pub enum TeleportCause {
     Dismount = 0,
     Projectile = 1,
     ChorusFruit = 2,
+    /// Through an End gateway, which BDS 1.26.51 sends without a cause.
+    Gateway = -1,
 }
 
 impl TeleportCause {
@@ -449,6 +488,14 @@ impl TeleportCause {
         match self {
             Self::Projectile => 4_194_391,
             Self::Dismount | Self::ChorusFruit => 63,
+            Self::Gateway => 0,
+        }
+    }
+
+    const fn wire(self) -> i32 {
+        match self {
+            Self::Gateway => 0,
+            _ => self as i32,
         }
     }
 }
@@ -499,13 +546,14 @@ pub fn teleport(world: &mut World, player: Entity, feet: glam::DVec3, cause: Tel
         },
         y_head_rotation: rotation.head_yaw,
         position_mode: EnumsPlayerPositionModeComponentPositionMode::Teleport,
-        // A pearl lands its player on the ground (the same capture).
-        on_ground: cause == TeleportCause::Projectile,
+        // A pearl lands its player on the ground (the same capture), and so does
+        // a gateway.
+        on_ground: matches!(cause, TeleportCause::Projectile | TeleportCause::Gateway),
         riding_runtime_id: ActorRuntimeId {
             actor_runtime_id: 0,
         },
         teleport_data: Some(MovePlayerTeleportData {
-            teleportation_cause: cause as i32,
+            teleportation_cause: cause.wire(),
             source_actor_type: cause.source_actor_type(),
         }),
         tick: crate::entity::components::input_tick_of(world, player),

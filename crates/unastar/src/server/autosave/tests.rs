@@ -1,6 +1,9 @@
 //! The autosave in a running server: every test drives [`network_tick`], the
 //! tick `UnastarServer::run` runs, and drops the server without a shutdown.
 
+mod leave;
+mod loose;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::sync::Arc;
@@ -17,22 +20,28 @@ use zuri_nbt::NBTTag;
 
 use super::*;
 use crate::command::{CommandOutput, CommandSource, execute};
+use crate::dimension::OnlinePlayers;
 use crate::entity::EntityRandom;
 use crate::entity::components::{HeldSlot, Tags};
 use crate::entity::mob::gear::{GearSlot, MobEquipment};
 use crate::entity::mob::leash::knot;
+use crate::entity::mob::npc::Npc;
 use crate::entity::mob::persistence::unload_mob;
+use crate::entity::mob::raid;
 use crate::entity::mob::state::Dead;
-use crate::entity::mob::{SpawnCause, spawn_mob};
+use crate::entity::mob::{MobKind, SpawnCause, spawn_mob};
 use crate::network::inbound::session_inbound;
-use crate::network::{InboundQueues, NetworkEvent};
+use crate::network::{InboundQueues, NetworkEvent, SessionId};
 use crate::registry::BlockRegistry;
+use crate::server::game::maps::Maps;
+use crate::server::game::maps::data::MapData;
 use crate::server::game::types::PlayerProviderResource;
 use crate::server::game::{blocks, command_container_slots};
 use crate::server::runtime::network_tick;
 use crate::server::runtime::network_tick_tests::on_big_stack;
 use crate::server::{GameServer, ServerConfig};
 use crate::storage::level::LevelFiles;
+use crate::storage::maps::MapStore;
 use crate::storage::{
     BlazeDBProvider, LevelDBPlayerProvider, LevelDBWorldProvider, PlayerData, PlayerProvider,
     StorageError, StorageResult, StoredActor,
@@ -41,7 +50,7 @@ use crate::world::Chunk;
 use crate::world::ecs::streaming::LoadState;
 use crate::world::ecs::systems::process_chunk_unloads;
 use crate::world::ecs::{
-    ChunkLoadConfig, ChunkManagerWorldExt, ChunkPendingUnload, PendingActorRestore,
+    ChunkLoadConfig, ChunkManagerWorldExt, ChunkPendingUnload, PendingActorRestore, by_itself,
     restore_held_columns,
 };
 
@@ -214,6 +223,8 @@ impl WorldProvider for TestWorld {
 struct TestPlayers {
     records: Mutex<HashMap<Uuid, PlayerData>>,
     slow: AtomicBool,
+    /// Saves fail while this is set.
+    refusing: AtomicBool,
 }
 
 const SLOW_SAVE: Duration = Duration::from_millis(100);
@@ -227,6 +238,9 @@ impl PlayerProvider for TestPlayers {
     async fn save(&self, uuid: Uuid, data: &PlayerData) -> StorageResult<()> {
         if self.slow.swap(false, Ordering::SeqCst) {
             tokio::time::sleep(SLOW_SAVE).await;
+        }
+        if self.refusing.load(Ordering::SeqCst) {
+            return Err(StorageError::Database("disk full".into()));
         }
         self.records.lock().insert(uuid, data.clone());
         Ok(())
@@ -314,6 +328,16 @@ impl Live {
             .mark_dirty();
     }
 
+    /// Sets the block at (x, 20, 1) as if it had grown there.
+    fn grow(&mut self, x: i32, name: &str) {
+        let state = BlockRegistry::vanilla()
+            .default_state_id_by_name(name)
+            .expect("a vanilla block");
+        by_itself(self.world(), |world| {
+            blocks::set_block(world, IVec3::new(x, 20, 1), state, false);
+        });
+    }
+
     /// Lets the chunk's grace period run out.
     fn expire(&mut self, chunk: Entity) {
         self.world()
@@ -372,7 +396,6 @@ impl Live {
             &mut self.server,
             &mut self.event_rx,
             &mut self.inbound,
-            true,
             GameServer::tick,
         )
         .await;
@@ -415,7 +438,8 @@ impl Live {
         self.finish_pass().await;
     }
 
-    async fn join(&mut self) -> Entity {
+    /// The network task has let the player in.
+    fn queue_join(&mut self) {
         let (outbound_tx, outbound) = mpsc::channel(4096);
         let (_, inbound_rx) = session_inbound();
         self.outbound.push(outbound);
@@ -426,6 +450,7 @@ impl Live {
                 xuid: None,
                 uuid: Some(player_uuid().to_string()),
                 runtime_id: SESSION as i64,
+                dimension: Dimension::Overworld,
                 initial_position: DVec3::new(0.5, 17.7, 0.5),
                 saved_data: None,
                 enchanting_seed: 7,
@@ -436,11 +461,13 @@ impl Live {
                 send_queue: None,
             })
             .unwrap();
+    }
+
+    async fn join(&mut self) -> Entity {
+        self.queue_join();
         self.tick().await;
-        self.world()
-            .resource::<SessionEntityMap>()
-            .get(SESSION)
-            .expect("the player joined")
+        let player = self.world().resource::<OnlinePlayers>().get(SESSION);
+        player.expect("the player joined").entity()
     }
 
     fn spawn_cow(&mut self) -> Entity {
@@ -453,6 +480,10 @@ impl Live {
         )
         .unwrap()
     }
+}
+
+fn at_home(entity: Entity) -> ActorRef {
+    ActorRef::new(Dimension::Overworld, entity)
 }
 
 /// On the floor in the middle of a chunk.
@@ -515,6 +546,71 @@ fn a_crash_after_an_autosave_loses_nothing_saved_by_it() {
     });
 }
 
+/// A pass and the save that ends the server cover every dimension: its edits,
+/// its mobs and its players, and leave nothing waiting for a write.
+#[test]
+fn every_dimension_is_saved() {
+    use Dimension::{Nether, Overworld};
+    let at = IVec3::new(3, 20, 1);
+    on_big_stack(move || async move {
+        for final_save in [false, true] {
+            let directory = tempfile::tempdir().unwrap();
+            let mut live = Live::on_disk(directory.path()).await;
+            let block = *crate::world::chunk::blocks::DIAMOND_ORE;
+            let (outbound_tx, outbound) = mpsc::channel(4096);
+            live.outbound.push(outbound);
+            let player = crate::server::PlayerSpawnData {
+                session_id: SESSION,
+                display_name: "builder".into(),
+                xuid: None,
+                uuid: Some(player_uuid().to_string()),
+                runtime_id: SESSION as i64,
+                position: DVec3::new(0.5, 17.7, 0.5),
+                saved_data: None,
+                outbound_tx,
+                chunk_radius: 0,
+            };
+            let there = live.server.in_dimension(Nether, |server| {
+                server.spawn_player(player).expect("a valid player");
+                let world = server.ecs.world_mut();
+                let chunk = world.get_or_create_chunk(0, 0).expect("chunk loads");
+                blocks::set_block(world, at, block, false);
+                let cause = SpawnCause::Spawned;
+                let cow = spawn_mob(world, "minecraft:cow", middle((0, 0)), 0.0, cause);
+                [chunk, cow.unwrap()].map(|saved| ActorRef::new(Nether, saved))
+            });
+            if final_save {
+                before_final_save(live.world()).await;
+                let saved = live.server.save_and_close_storage().await;
+                assert!(saved.is_clean(), "{saved:?}");
+                assert_eq!(saved.players_saved, 1);
+            } else {
+                live.pass().await;
+                for saved in there.unwrap() {
+                    let saved = saved.get(live.world()).expect("it is still there");
+                    assert!(!saved.contains::<SaveInFlight>());
+                }
+            }
+            drop(live);
+
+            let mut live = Live::on_disk(directory.path()).await;
+            let stored = [Overworld, Nether].map(|dimension| {
+                dimension::within(live.world(), dimension, |world| {
+                    let chunk = world.get_or_create_chunk(0, 0).expect("chunk loads");
+                    crate::entity::mob::persistence::restore_actors_of_chunk(world, chunk);
+                    let mut cows = world.query_filtered::<(), With<MobKind>>();
+                    let ore = blocks::block_at(world, (at.x, at.y, at.z)) == Some(block);
+                    (ore, cows.iter(world).count())
+                })
+            });
+            assert_eq!(stored, [Some((false, 0)), Some((true, 1))]);
+            let players = live.world().resource::<PlayerProviderResource>().0.clone();
+            let saved = players.load(player_uuid()).await.unwrap().expect("saved");
+            assert_eq!(saved.dimension, Nether.wire());
+        }
+    });
+}
+
 /// BlazeDB finds a column through its index, which a pass has to write. A
 /// power cut can leave that file empty: then the data file has to do.
 #[test]
@@ -545,6 +641,77 @@ fn a_crash_after_an_autosave_loses_nothing_on_blazedb() {
             crashed.close().await.unwrap();
             reopened.close().await.unwrap();
         }
+    });
+}
+
+/// An NPC with what an operator made of it: the first edit, and one that
+/// changes nothing else in the chunk.
+#[test]
+fn a_crash_after_an_autosave_keeps_an_npc_and_its_actions() {
+    const ACTIONS: &str = r#"[{"button_name":"Go","data":[{"cmd_line":"say hi","cmd_ver":1}],"mode":0,"text":"say hi","type":1}]"#;
+    on_big_stack(|| async {
+        let directory = tempfile::tempdir().unwrap();
+        let mut live = Live::on_disk(directory.path()).await;
+        live.load_chunk(0, 0);
+        let world = live.world();
+        let at = middle((0, 0));
+        let npc = spawn_mob(world, "minecraft:npc", at, 0.0, SpawnCause::Spawned).unwrap();
+        world.get_mut::<Npc>(npc).unwrap().name = "Guide".to_owned();
+        live.pass().await;
+        let mut state = live.world().get_mut::<Npc>(npc).unwrap();
+        state.set_actions(ACTIONS.parse().unwrap());
+        let edited = state.clone();
+        live.pass().await;
+        drop(live);
+
+        let mut live = Live::on_disk(directory.path()).await;
+        live.load_chunk(0, 0);
+        live.tick_until("the NPC is back", |live| !live.mobs().is_empty())
+            .await;
+        let npc = live.mobs()[0];
+        assert_eq!(live.world().get::<Npc>(npc), Some(&edited));
+    });
+}
+
+/// A wave of a raid that comes at any tick of a pass, also when its chunk was
+/// already copied: a crash after the pass leaves no raid that waits for raiders
+/// storage does not have.
+#[test]
+fn a_crash_leaves_no_raid_without_its_raiders() {
+    on_big_stack(|| async {
+        let mut saved = 0;
+        for ticks in 0..8 {
+            let directory = tempfile::tempdir().unwrap();
+            let mut live = Live::on_disk(directory.path()).await;
+            let chunks = [0, 1, 2].map(|x| live.load_chunk(x, 0));
+            live.autosave().saves_per_tick = 1;
+            live.pass().await;
+            for chunk in chunks {
+                live.touch(chunk);
+            }
+            live.begin_pass().await;
+            for _ in 0..ticks {
+                live.tick().await;
+            }
+            raid::wave_at(live.world(), middle((0, 0)));
+            // It is in the world for the passes to come, but the crash is now.
+            live.finish_pass().await;
+            drop(live);
+
+            let mut live = Live::on_disk(directory.path()).await;
+            live.load_chunk(0, 0);
+            let Some(raids) = live.world().get_resource::<raid::Raids>() else {
+                continue;
+            };
+            assert_eq!(raid::raiders_here_and_away(raids), (0, 4), "{ticks}");
+            saved += 1;
+            live.tick_until("the raiders are back", |live| {
+                let raids = live.world().resource::<raid::Raids>();
+                raid::raiders_here_and_away(raids) == (4, 0)
+            })
+            .await;
+        }
+        assert!(saved > 0, "no pass had the raid");
     });
 }
 
@@ -673,8 +840,7 @@ fn a_chunk_being_saved_unloads_only_after_the_write() {
             live.world().get_entity(chunk).is_err()
         })
         .await;
-        live.tick_until("the unload writes it", |_| store.block(1) == Some(placed))
-            .await;
+        assert_eq!(store.block(1), Some(placed), "another write saved it first");
         assert!(!store.overlapped.load(Ordering::SeqCst));
     });
 }
@@ -760,6 +926,8 @@ fn a_hold_covers_a_change_the_running_pass_missed() {
         live.set_block(2, "gold_block");
         store.stall(true);
         live.begin_pass().await;
+        live.tick_until("the chunk is copied", |_| store.started() == 1)
+            .await;
         live.set_block(1, "diamond_block");
         live.run("save hold");
         live.tick().await;
@@ -881,8 +1049,8 @@ fn a_tick_copies_no_more_than_the_budget() {
     });
 }
 
-/// The autosave's older copy of a leaving player must not land after the save
-/// made when it leaves.
+/// A player who leaves while the autosave still writes an older copy of it is
+/// saved again by the next pass, as it left.
 #[test]
 fn a_leaving_players_last_state_is_what_storage_keeps() {
     on_big_stack(|| async {
@@ -893,8 +1061,9 @@ fn a_leaving_players_last_state_is_what_storage_keeps() {
         let player = live.join().await;
         players.slow.store(true, Ordering::SeqCst);
         live.begin_pass().await;
-        live.tick_until("the player is being written", |live| {
-            live.autosave().players.contains(&player_uuid())
+        // The save that finds it set takes it.
+        live.tick_until("the player is being written", |_| {
+            !players.slow.load(Ordering::SeqCst)
         })
         .await;
 
@@ -906,9 +1075,86 @@ fn a_leaving_players_last_state_is_what_storage_keeps() {
             })
             .unwrap();
         live.tick().await;
-        std::thread::sleep(SLOW_SAVE * 3);
-        let records = players.records.lock();
-        assert_eq!(records[&player_uuid()].held_slot, 5);
+        let held = || players.records.lock()[&player_uuid()].held_slot;
+        live.finish_pass().await;
+        assert_eq!(held(), 0, "the older copy");
+        live.pass().await;
+        assert_eq!(held(), 5);
+    });
+}
+
+/// Ids of the maps written; a write takes a while.
+#[derive(Default)]
+struct TestMaps(Mutex<HashSet<i64>>);
+
+#[async_trait::async_trait]
+impl MapStore for TestMaps {
+    async fn load_map(&self, _: i64) -> StorageResult<Option<Vec<u8>>> {
+        Ok(None)
+    }
+
+    async fn save_maps(&self, maps: Vec<(i64, Vec<u8>)>) -> StorageResult<()> {
+        tokio::time::sleep(SLOW_SAVE).await;
+        self.0.lock().extend(maps.into_iter().map(|(id, _)| id));
+        Ok(())
+    }
+}
+
+/// A crash must leave no item whose map has no record: it would stay blank.
+#[test]
+fn a_new_map_is_stored_before_the_chunks_and_players_that_may_hold_it() {
+    on_big_stack(|| async {
+        let store = Arc::new(TestWorld::default());
+        let players = Arc::new(TestPlayers::default());
+        let maps = Arc::new(TestMaps::default());
+        let mut live = Live::new(store.clone());
+        // No pass but the one below.
+        live.autosave().wait = None;
+        live.world()
+            .insert_resource(PlayerProviderResource(players.clone()));
+        live.world().resource_mut::<Maps>().keep_in(maps.clone());
+        let start = |live: &mut Live, id| {
+            let map = MapData::around(0, 0, 0, 0);
+            live.world().resource_mut::<Maps>().insert(id, map, 0);
+        };
+        let chunk = live.load_chunk(2, 0);
+        live.join().await;
+
+        start(&mut live, 1);
+        // What somebody changed would wait for a pass.
+        live.grow(33, "minecraft:stone");
+        live.unload(chunk);
+        live.tick_until("the chunk is written", |_| {
+            store.stored.lock().chunks.contains_key(&(2, 0))
+        })
+        .await;
+        assert!(maps.0.lock().contains(&1), "an unloading chunk");
+
+        start(&mut live, 2);
+        live.begin_pass().await;
+        live.tick_until("the player is written", |_| {
+            players.records.lock().contains_key(&player_uuid())
+        })
+        .await;
+        assert!(maps.0.lock().contains(&2), "a pass");
+        live.finish_pass().await;
+
+        players.records.lock().clear();
+        live.autosave().wait = None;
+        start(&mut live, 3);
+        live.events
+            .try_send(NetworkEvent::Disconnected {
+                session_id: SESSION,
+                place: None,
+            })
+            .unwrap();
+        live.tick().await;
+        if players.records.lock().is_empty() {
+            // Left to the next pass.
+            live.pass().await;
+        }
+        assert!(players.records.lock().contains_key(&player_uuid()));
+        assert!(maps.0.lock().contains(&3), "a leaving player");
     });
 }
 
@@ -930,9 +1176,13 @@ fn a_mob_that_crossed_a_border_is_saved_where_it_went_next() {
         let mut autosave = live.autosave();
         autosave.saves_per_tick = 1;
         autosave.pass = Some(Pass {
-            queue: VecDeque::from([from, other]),
+            queue: VecDeque::from([from, other].map(at_home)),
             stage: Stage::Chunks,
             catch_ups: 0,
+            last: true,
+            later: Vec::new(),
+            ahead: 0,
+            ages: Ages::Kept,
             hold: false,
             saved: 0,
             failed: 0,
@@ -946,8 +1196,72 @@ fn a_mob_that_crossed_a_border_is_saved_where_it_went_next() {
             .queue
             .front()
             .copied();
-        assert_eq!(next, Some(to));
+        assert_eq!(next, Some(at_home(to)));
         live.finish_pass().await;
+        assert!(store.actors((0, 0)).is_empty());
+        assert_eq!(store.actors((1, 0)).len(), 1);
+    });
+}
+
+/// While hundreds of other chunks are copied, a crash must not find a chest newer
+/// than its player. So what changed hands goes last, also in a chunk that was
+/// queued for its mobs.
+#[test]
+fn what_changed_hands_is_copied_right_before_the_players() {
+    on_big_stack(|| async {
+        let store = Arc::new(TestWorld::default());
+        let mut live = Live::new(store.clone());
+        live.autosave().saves_per_tick = 1;
+        live.load_chunk(0, 0);
+        for x in 0..6 {
+            live.load_chunk(x, 5);
+            let cow = live.spawn_cow();
+            live.walk(cow, (x, 5));
+        }
+        live.set_block(1, "diamond_block");
+        live.begin_pass().await;
+        let pass = live.autosave();
+        let queued = pass.pass.as_ref().and_then(|pass| pass.queue.back());
+        let queued = queued.expect("a chunk with a cow waits").entity();
+        live.touch(queued);
+        let queued = live
+            .world()
+            .get::<ChunkPosition>(queued)
+            .unwrap()
+            .as_tuple();
+        let stored = |store: &TestWorld| -> Vec<(i32, i32)> {
+            store.stored.lock().chunks.keys().copied().collect()
+        };
+        live.tick_until("the first of the two is written", |_| {
+            let stored = stored(&store);
+            stored.contains(&(0, 0)) || stored.contains(&queued)
+        })
+        .await;
+        let others = stored(&store).into_iter();
+        let others = others.filter(|&pos| pos != (0, 0) && pos != queued);
+        assert_eq!(others.count(), 5, "all others went before");
+        live.finish_pass().await;
+        assert_eq!(stored(&store).len(), 7);
+    });
+}
+
+/// The chunk a mob left is not written without it long before the one it is in.
+#[test]
+fn a_chunk_a_mob_left_waits_for_the_one_it_went_into() {
+    on_big_stack(|| async {
+        let store = Arc::new(TestWorld::default());
+        let mut live = Live::new(store.clone());
+        let [from, to] = [(0, 0), (1, 0)].map(|(x, z)| live.load_chunk(x, z));
+        let cow = live.spawn_cow();
+        only_autosave(live.world());
+        live.walk(cow, (1, 0));
+        live.touch(to);
+        live.autosave().wait = Some(0);
+        tick(live.world());
+        let later = live.autosave().pass.as_ref().unwrap().later.clone();
+        assert_eq!(later, [ActorRef::of(live.world(), from)]);
+        assert_eq!(live.autosave().writes, 0);
+        finish_only_autosave(&mut live);
         assert!(store.actors((0, 0)).is_empty());
         assert_eq!(store.actors((1, 0)).len(), 1);
     });
@@ -1588,7 +1902,7 @@ async fn diamonds_after_a_leave_and_a_kill(into_chest: bool, pass: bool) -> u8 {
     chest + player
 }
 
-/// The leave saves the player alone, the next pass the chest.
+/// The next pass saves the leaver and the chest in one tick.
 #[test]
 fn what_a_leaver_put_away_or_took_is_stored_once_after_the_next_pass() {
     on_big_stack(|| async {
@@ -1599,8 +1913,8 @@ fn what_a_leaver_put_away_or_took_is_stored_once_after_the_next_pass() {
     });
 }
 
+/// Until then storage has both as the last pass left them.
 #[test]
-#[ignore = "open: a kill between a leave and the next pass (decision 0073, item-conservation-audit.md)"]
 fn what_a_leaver_put_away_or_took_is_stored_once_after_a_kill_at_once() {
     on_big_stack(|| async {
         for into_chest in [true, false] {
@@ -1626,7 +1940,7 @@ fn an_item_moved_during_a_pass_is_stored_once() {
         live.set_block(18, "chest");
         for in_chest in [true, false] {
             let before = if in_chest { (3, 0) } else { (0, 3) };
-            for ticks in 0..5 {
+            for ticks in 0..9 {
                 put_diamonds(&mut live, in_chest);
                 live.pass().await;
                 assert_eq!(stored_diamonds(&store, &players), before);
@@ -1648,8 +1962,8 @@ fn an_item_moved_during_a_pass_is_stored_once() {
     });
 }
 
-/// Runs `change` in a pass at each of its first ticks: before the cow's chunk
-/// is copied, after it, and after the players are.
+/// Runs `change` in a pass at each of its first ticks: before the chunks that
+/// changed hands are copied, between them, and after the players are.
 async fn at_every_tick_of_a_pass(
     live: &mut Live,
     mut before: impl FnMut(&mut Live),
@@ -1657,10 +1971,10 @@ async fn at_every_tick_of_a_pass(
     mut check: impl FnMut(&mut Live, usize),
 ) {
     let others = [1, 2].map(|x| live.load_chunk(x, 0));
-    for ticks in 0..6 {
+    for ticks in 0..10 {
         before(live);
         live.pass().await;
-        // These two go first, one a tick.
+        // These two have their turn with it, one a tick.
         for chunk in others {
             live.touch(chunk);
         }
@@ -1763,7 +2077,10 @@ fn a_mob_killed_during_a_pass_is_not_stored_beside_its_loot() {
                 kill(live);
             },
             |_, ticks| {
-                let stored = store.stored.lock().records.len();
+                // Its loot may lie beside it.
+                let stored = store.stored.lock();
+                let cow = |nbt: &&Vec<u8>| nbt.windows(13).any(|bytes| bytes == b"minecraft:cow");
+                let stored = stored.records.values().filter(cow).count();
                 let expected = usize::from(too_late.get());
                 assert_eq!(stored, expected, "{ticks} ticks into the pass");
             },
@@ -1866,7 +2183,8 @@ fn a_hold_waits_for_unload_writes_and_then_stops_them() {
         let store = Arc::new(TestWorld::default());
         let mut live = Live::new(store.clone());
         let chunk = live.load_chunk(0, 0);
-        live.set_block(1, "diamond_block");
+        // What somebody placed would not be written by an unload.
+        live.grow(1, "minecraft:diamond_block");
         let placed = live.block(1);
         store.stall(true);
         live.unload(chunk);

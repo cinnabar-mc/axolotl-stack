@@ -9,15 +9,20 @@ use glam::IVec3;
 use tracing::{debug, trace};
 
 use super::client_packets::permissions::{Ability, may};
+use super::nature::zones;
 use super::packet_queues::{BlockAction, BlockPacketQueue};
+use super::vibration::{GameEvent, caused_by, to_block};
 use crate::ecs::events::{EventBuffer, ServerEvent};
 use crate::entity::components::{BreakingState, PlayerSession, PlayerUuid};
+use crate::item::ItemStack;
+use crate::protection::{Exploit, Protection, report};
 use crate::registry::block::BlockId;
 use crate::world::chunk::blocks;
 use crate::world::ecs::{BlockBroadcastEvent, BlockChanged, ChunkManager, ChunkViewers};
 use crate::world::ecs::{world_to_chunk_coords, world_to_local_coords};
 use jolyne::valentine::types::{BlockPos, EnumsPlayerActionType, Vec3};
 use jolyne::valentine::{LevelEventPacket, McpePacket};
+use unastar_rules::ids::Enchantment;
 
 // LevelEvent ids, carried as canonical i32 values (the names gophertunnel and
 // Dragonfly use).
@@ -141,6 +146,7 @@ fn process_auth_input_block_actions(
                 EnumsPlayerActionType::Abortdestroyblock | EnumsPlayerActionType::Stopdestroyblock
             )
         {
+            report_reach(world, player_entity, position);
             correct_block(world, player_entity, position);
             continue;
         }
@@ -173,8 +179,10 @@ fn process_auth_input_block_actions(
                     });
                 }
                 let hit = IVec3::new(position.0, position.1, position.2);
-                if super::utility::punched(world, player_entity, hit) {
-                    trace!(pos = ?position, "The hit took what the block held");
+                if super::utility::punched(world, player_entity, hit)
+                    || super::dragon_egg::punched(world, player_entity, hit)
+                {
+                    trace!(pos = ?position, "The hit took what the block held, or an egg away");
                 } else if !creative {
                     super::block_update::stepped::touched(world, hit);
                     start_breaking(world, player_entity, position, face);
@@ -187,7 +195,16 @@ fn process_auth_input_block_actions(
             EnumsPlayerActionType::Crackblock | EnumsPlayerActionType::Continuedestroyblock
                 if !creative =>
             {
-                continue_breaking(world, player_entity, position, face);
+                // A break that goes on to an egg begins there.
+                let begins = world
+                    .get::<BreakingState>(player_entity)
+                    .is_none_or(|breaking| breaking.position != Some(position));
+                let hit = IVec3::new(position.0, position.1, position.2);
+                if begins && super::dragon_egg::punched(world, player_entity, hit) {
+                    trace!(pos = ?position, "The break that went on took an egg away");
+                } else {
+                    continue_breaking(world, player_entity, position, face);
+                }
             }
             EnumsPlayerActionType::Abortdestroyblock => {
                 debug!(pos = ?position, "Break aborted");
@@ -222,6 +239,13 @@ fn process_auth_input_block_actions(
     }
     if played {
         return advance_breaking(world, player_entity, predicted);
+    }
+    // It would have been progress: as fast breaking is counted where it is refused.
+    let breaks = world
+        .get::<BreakingState>(player_entity)
+        .is_some_and(BreakingState::is_breaking);
+    if breaks && !Protection::of(world).allows(Exploit::FastBreaking) {
+        crate::protection::violations::report_fast_breaking(world, player_entity);
     }
     if let Some((position, face)) = predicted {
         refuse_prediction(world, player_entity, position, face);
@@ -408,8 +432,10 @@ fn advance_breaking(
     // put where dirt was broken cracks at its own speed with no
     // ContinueDestroyBlock), none where no block can break.
     let live = Some(break_speed(world, player, position)).filter(|speed| *speed > 0.0);
-    if !breaking_mode(world).is_guarded() || guard_input(world, player, position, &mut state) {
+    if guard_input(world, player, position, &mut state) {
         state.advance(live);
+    } else {
+        crate::protection::violations::report_fast_breaking(world, player);
     }
     let block = block_at(world, position).filter(|_| live.is_some());
     state.sounding &= block.is_some();
@@ -450,31 +476,29 @@ fn advance_breaking(
     queued
 }
 
-/// The configured survival breaking mode (guarded unless the server runs
-/// with `block_breaking = "bds"`).
-fn breaking_mode(world: &World) -> crate::server::config::BlockBreaking {
-    world
-        .get_resource::<super::types::ServerConfigResource>()
-        .map(|config| config.0.block_breaking)
-        .unwrap_or_default()
-}
-
-/// The guarded mode (decision 0056) before an input's progress: where the
-/// block at the position is no longer the one being broken (another block,
-/// or one placed after the progress began over the air) the progress begins
-/// again on it, and the input counts only within the budget of one input per
-/// server tick. Whether it counts. BDS does neither.
+/// Guarded breaking (decision 0056) before an input's progress; whether the
+/// input counts. Unless [`Exploit::AirBreaking`] is open, the progress begins
+/// again where the block at the position is no longer the one being broken
+/// (another block, or one placed after the progress began over the air). Unless
+/// [`Exploit::FastBreaking`] is open, the input counts only within the budget
+/// of one input per server tick. BDS does neither.
 fn guard_input(
     world: &World,
     player: Entity,
     position: (i32, i32, i32),
     state: &mut BreakingState,
 ) -> bool {
-    let block = block_at(world, position).unwrap_or(*blocks::AIR);
-    if super::block_update::stepped::same_ore(world, block, state.block) {
-        state.block = block;
-    } else if block != state.block {
-        state.retarget(block);
+    let protection = Protection::of(world);
+    if !protection.allows(Exploit::AirBreaking) {
+        let block = block_at(world, position).unwrap_or(*blocks::AIR);
+        if super::block_update::stepped::same_ore(world, block, state.block) {
+            state.block = block;
+        } else if block != state.block {
+            state.retarget(block);
+        }
+    }
+    if protection.allows(Exploit::FastBreaking) {
+        return true;
     }
     // The app always has the tick counter; a guard without it would count
     // every input in tick 0, so its absence is a bug, not a default.
@@ -550,19 +574,23 @@ fn broadcast_level_event(
     }
 }
 
+/// Whether the chunk of `block` is loaded.
+pub(crate) fn chunk_loaded(world: &World, block: IVec3) -> bool {
+    let (cx, cz) = world_to_chunk_coords(block.x, block.z);
+    world
+        .get_resource::<ChunkManager>()
+        .is_some_and(|chunks| chunks.contains_coords(cx, cz))
+}
+
 /// Runtime id of the block at `position`; `None` outside the world or an unloaded chunk.
 pub(crate) fn block_at(world: &World, position: (i32, i32, i32)) -> Option<u32> {
     let (x, y, z) = position;
-    if !(crate::world::chunk::MIN_Y
-        ..crate::world::chunk::MIN_Y + i32::from(crate::world::chunk::SUBCHUNK_COUNT) * 16)
-        .contains(&y)
-    {
+    let chunks = world.get_resource::<ChunkManager>()?;
+    if !chunks.build_range().contains(&y) {
         return None;
     }
     let (cx, cz) = world_to_chunk_coords(x, z);
-    let chunk = world
-        .get_resource::<ChunkManager>()?
-        .get_by_coords(cx, cz)?;
+    let chunk = chunks.get_by_coords(cx, cz)?;
     let (x, y, z) = world_to_local_coords(x, y, z);
     Some(
         world
@@ -572,9 +600,10 @@ pub(crate) fn block_at(world: &World, position: (i32, i32, i32)) -> Option<u32> 
     )
 }
 
-/// Reach is measured from server-tracked position to the target block's box.
-/// Missing/non-finite player state and non-building modes fail closed.
-fn can_interact(world: &World, entity: Entity, position: (i32, i32, i32)) -> bool {
+/// Whether a player may act on the block at `position`. Missing or non-finite
+/// player state and spectators fail closed; so does a block out of reach,
+/// unless [`Exploit::DistantBlocks`] is open.
+pub(super) fn can_interact(world: &World, entity: Entity, position: (i32, i32, i32)) -> bool {
     use crate::entity::components::{GameMode, Position};
     let Some(mode) = world.get::<GameMode>(entity) else {
         return false;
@@ -582,26 +611,59 @@ fn can_interact(world: &World, entity: Entity, position: (i32, i32, i32)) -> boo
     let Some(origin) = world.get::<Position>(entity).map(|position| position.0) else {
         return false;
     };
-    if !mode.can_break_blocks() || !origin.is_finite() || block_at(world, position).is_none() {
+    if !mode.uses_blocks() || !origin.is_finite() || block_at(world, position).is_none() {
         return false;
     }
+    in_reach(*mode, origin, position) || Protection::of(world).allows(Exploit::DistantBlocks)
+}
+
+/// How far a player's eyes may be from the nearest point of a block it acts on,
+/// and in creative. Ours: BDS's limits were not measured.
+const BLOCK_REACH: f64 = 5.0;
+const CREATIVE_BLOCK_REACH: f64 = 6.0;
+
+/// Whether the block at `position` is in reach of a player at `origin`: from
+/// there to the nearest point of the block.
+fn in_reach(
+    mode: crate::entity::components::GameMode,
+    origin: glam::DVec3,
+    position: (i32, i32, i32),
+) -> bool {
     let min = glam::DVec3::new(
         f64::from(position.0),
         f64::from(position.1),
         f64::from(position.2),
     );
     let nearest = origin.clamp(min, min + glam::DVec3::ONE);
-    let reach = if *mode == GameMode::Creative {
-        6.0
+    let reach = if mode == crate::entity::components::GameMode::Creative {
+        CREATIVE_BLOCK_REACH
     } else {
-        5.0
+        BLOCK_REACH
     };
     origin.distance_squared(nearest) <= reach * reach
 }
 
-/// [`can_interact`] for breaking, which the player's permissions must allow.
+/// Reports a block action that was refused, if the block is out of reach. One
+/// in a chunk that is not loaded says nothing about the client.
+fn report_reach(world: &mut World, player: Entity, position: (i32, i32, i32)) {
+    use crate::entity::components::{GameMode, Position};
+    if let (Some(mode), Some(origin)) =
+        (world.get::<GameMode>(player), world.get::<Position>(player))
+        && !in_reach(*mode, origin.0, position)
+        && block_at(world, position).is_some()
+    {
+        report(world, player, Exploit::DistantBlocks);
+    }
+}
+
+/// [`can_interact`] for breaking, which the player's permissions and an
+/// adventure player's tool must allow.
 fn can_mine(world: &World, player: Entity, position: (i32, i32, i32)) -> bool {
-    can_interact(world, player, position) && may(world, player, Ability::Mine)
+    can_interact(world, player, position)
+        && may(world, player, Ability::Mine)
+        && adventure::may_break(world, player, position)
+        && super::operator_blocks::may_break(world, player, position.into())
+        && zones::may_change(world, player, position.into())
 }
 
 /// Ends the break a player is at, for it and everyone who sees the crack.
@@ -739,12 +801,15 @@ pub(crate) fn commit_block_event(world: &mut World, event: &ServerEvent) {
             face,
             ..
         } => {
-            let upper =
-                if can_interact(world, *entity, *position) && may(world, *entity, Ability::Build) {
-                    placement_upper(world, *entity, *position, *block_id)
-                } else {
-                    None
-                };
+            let upper = if (can_interact(world, *entity, *position)
+                || extends_scaffold(world, *entity, *clicked, *face, *position))
+                && may(world, *entity, Ability::Build)
+                && adventure::may_use_item_on(world, *entity, *clicked)
+            {
+                placement_upper(world, *entity, *position, *block_id)
+            } else {
+                None
+            };
             let Some(upper) = upper else {
                 reject_block_event(world, event);
                 return;
@@ -770,9 +835,27 @@ pub(crate) fn commit_block_event(world: &mut World, event: &ServerEvent) {
                     Some(registry.get_by_runtime_id(current)?.string_id.clone())
                 });
             let held_item = held_item(world, *entity).map(|stack| stack.item_id().to_owned());
-            set_block(world, pos, *block_id, false);
-            if let Some((above, upper_state)) = upper {
-                set_block(world, above, upper_state, false);
+            let held = self::held_item(world, *entity);
+            // BDS 1.26.51 answers a placement with the inventory, the click
+            // corrections, the placed blocks, their actors' data and then the
+            // sound (`testdata/bds-placements*.json`). Told now: this runs after
+            // the tick's batch.
+            together::together(world, |world| {
+                set_block(world, pos, *block_id, false);
+                to_block(world, pos, *block_id, GameEvent::BlockPlace, Some(*entity));
+                if let Some((above, upper_state)) = upper {
+                    set_block(world, above, upper_state, false);
+                }
+                use_up_placed(world, *entity);
+                super::inventory::resync_inventory(world, *entity);
+                let clicked = IVec3::new(clicked.0, clicked.1, clicked.2);
+                click_corrections(world, *entity, clicked, *face);
+            });
+            let item = held.as_ref().map(|item| (item, *face));
+            super::containers::placed(world, pos, item);
+            super::block_actors::placed(world, *entity, pos, held.as_ref());
+            if let Some((other, _)) = upper {
+                super::block_actors::placed(world, *entity, other, held.as_ref());
             }
             // BDS plays a bed's place sound at its head (a straw bed's at its
             // foot).
@@ -799,39 +882,28 @@ pub(crate) fn commit_block_event(world: &mut World, event: &ServerEvent) {
             if !measured {
                 place_sound(world, sound_at, *block_id, held_block, merged_slab);
             }
-            let held = self::held_item(world, *entity);
-            let item = held.as_ref().map(|item| (item, *face));
-            super::containers::placed(world, pos, item);
-            super::block_actors::placed(world, *entity, pos);
-            if let Some((other, _)) = upper {
-                super::block_actors::placed(world, *entity, other);
-            }
+            super::signs::edit_placed(world, *entity, pos);
             super::golems::block_placed(world, pos);
-            if world.get::<crate::entity::components::GameMode>(*entity)
-                == Some(&crate::entity::components::GameMode::Survival)
-            {
-                let slot = usize::from(
-                    world
-                        .get::<crate::entity::components::HeldSlot>(*entity)
-                        .unwrap()
-                        .0,
-                );
-                let mut inventory = world
-                    .get_mut::<crate::entity::components::MainInventory>(*entity)
-                    .unwrap();
-                let item = inventory.0.item_mut(slot).unwrap();
-                *item = item.grow(-1);
-            }
-            super::inventory::resync_inventory(world, *entity);
-            click_corrections(
-                world,
-                *entity,
-                IVec3::new(clicked.0, clicked.1, clicked.2),
-                *face,
-            );
+            super::growth::moss_placed(world, pos);
+            super::wither::block_placed(world, pos);
         }
         _ => {}
     }
+}
+
+/// A player outside creative has one less of the block it placed.
+fn use_up_placed(world: &mut World, player: Entity) {
+    use crate::entity::components::{GameMode, HeldSlot, MainInventory};
+    if world
+        .get::<GameMode>(player)
+        .is_none_or(|mode| mode.instant_break())
+    {
+        return;
+    }
+    let slot = usize::from(world.get::<HeldSlot>(player).unwrap().0);
+    let mut inventory = world.get_mut::<MainInventory>(player).unwrap();
+    let item = inventory.0.item_mut(slot).unwrap();
+    *item = item.grow(-1);
 }
 
 /// The block corrections BDS sends the clicking player after every block
@@ -1043,7 +1115,7 @@ fn apply_break_block(world: &mut World, breaking_player: Entity, x: i32, y: i32,
 
     // A container hands its contents over before its actor goes with the block.
     let broken = super::containers::breaking(world, IVec3::new(x, y, z));
-    let held = super::utility::breaking(world, IVec3::new(x, y, z));
+    let mut held = super::utility::breaking(world, IVec3::new(x, y, z));
 
     // Air takes its place, or the water it stood in.
     let layer = layer_at(world, IVec3::new(x, y, z)).unwrap_or(*blocks::AIR);
@@ -1071,11 +1143,8 @@ fn apply_break_block(world: &mut World, breaking_player: Entity, x: i32, y: i32,
         new_block: left,
     });
 
-    world.write_message(BlockBroadcastEvent {
-        chunk_entity,
-        block_pos: IVec3::new(x, y, z),
-        new_block: left,
-    });
+    let pos = IVec3::new(x, y, z);
+    together::note(world, chunk_entity, pos, 0, BlockBroadcastEvent::FLAGS);
     // The water is the block now: without this viewers keep it in the liquid
     // layer too, and see it there once the block's water is gone.
     if layer != *blocks::AIR {
@@ -1088,6 +1157,13 @@ fn apply_break_block(world: &mut World, breaking_player: Entity, x: i32, y: i32,
     }
 
     super::falling::schedule_gravity_checks(world, IVec3::new(x, y, z));
+    to_block(
+        world,
+        IVec3::new(x, y, z),
+        original_block_id,
+        GameEvent::BlockDestroy,
+        Some(breaking_player),
+    );
     crate::entity::mob::life::block_sensor::broken_by_player(
         world,
         breaking_player,
@@ -1109,13 +1185,16 @@ fn apply_break_block(world: &mut World, breaking_player: Entity, x: i32, y: i32,
 
     // Survival breaks drop the block's items as real item entities and wear
     // the tool.
+    let mut primes = false;
     if original_block_id != *blocks::AIR
         && !world
             .get::<crate::entity::components::GameMode>(breaking_player)
             .is_some_and(|mode| mode.instant_break())
     {
         let tool = held_item(world, breaking_player);
-        if !super::containers::BrokenContainer::is_whole(broken.as_ref()) {
+        held.broken_with(world, tool.as_ref());
+        primes = super::explosion::goes_off_broken(world, original_block_id);
+        if !primes && !super::containers::BrokenContainer::is_whole(broken.as_ref()) {
             super::block_drops::drop_block_items_as(
                 world,
                 IVec3::new(x, y, z),
@@ -1130,13 +1209,17 @@ fn apply_break_block(world: &mut World, breaking_player: Entity, x: i32, y: i32,
             original_block_id,
             tool.as_ref(),
         );
-        crate::entity::mob::life::infested::broken_by_player(
+        crate::entity::mob::life::infested::broken(
             world,
             IVec3::new(x, y, z),
             original_block_id,
             tool.as_ref(),
         );
         wear_held_tool(world, breaking_player, original_block_id);
+        let silk = |tool: &ItemStack| tool.enchantment_level(Enchantment::SilkTouch) > 0;
+        if !tool.as_ref().is_some_and(silk) {
+            super::liquids::evaporate::ice_broke(world, IVec3::new(x, y, z), original_block_id);
+        }
         super::hunger::exhaust_player(world, breaking_player, |values| values.mine);
     }
     if let Some(broken) = broken {
@@ -1144,6 +1227,12 @@ fn apply_break_block(world: &mut World, breaking_player: Entity, x: i32, y: i32,
     }
     held.spill(world, IVec3::new(x, y, z));
     break_other_half(world, IVec3::new(x, y, z), original_block_id);
+    let sheared = held_item(world, breaking_player)
+        .is_some_and(|stack| stack.item_id() == "minecraft:shears");
+    super::redstone::string_cut(world, IVec3::new(x, y, z), original_block_id, sheared);
+    if primes {
+        super::explosion::prime_broken(world, IVec3::new(x, y, z), breaking_player);
+    }
     // Neighbours react after the break itself (the other half of a door, a
     // torch that stood on the block).
     super::block_update::world_changed(world, IVec3::new(x, y, z), false);
@@ -1295,6 +1384,7 @@ fn handle_block_click(
         // BDS answers a click out of reach with the corrections and the
         // player's inventory; a refused placement in reach gets only the
         // corrections.
+        report_reach(world, entity, clicked);
         click_corrections(world, entity, clicked_pos, data.face);
         super::inventory::resync_inventory(world, entity);
         return;
@@ -1333,9 +1423,15 @@ fn handle_block_click(
         }
         None => {}
     }
+    let click_point = glam::Vec3::new(
+        data.click_position.x,
+        data.click_position.y,
+        data.click_position.z,
+    );
     // Signs (and the other blocks a click acts on) answer before placement.
     if may(world, entity, Ability::DoorsAndSwitches)
-        && let Some(changed) = interact_with_block(world, entity, clicked_pos, data.face)
+        && let Some(changed) =
+            interact_with_block(world, entity, clicked_pos, (data.face, click_point))
     {
         // BDS answers a use with the player's inventory, and a use that
         // changed something also with the click corrections.
@@ -1345,8 +1441,16 @@ fn handle_block_click(
         }
         return;
     }
-    if !may(world, entity, Ability::Build) {
+    let in_zone = |pos: (i32, i32, i32)| zones::may_change(world, entity, pos.into());
+    if !may(world, entity, Ability::Build) || !in_zone(clicked) || !in_zone(position) {
         return refuse(world);
+    }
+    if !adventure::may_use_item_on(world, entity, clicked) {
+        // A jukebox takes its disc and gives it back in adventure too.
+        if !super::jukebox::use_jukebox(world, entity, clicked_pos, data.face) {
+            refuse(world);
+        }
+        return;
     }
     // Spawn eggs spawn their mob on the clicked face instead of placing.
     let main_hand_selected = data.hand == jolyne::valentine::EnumsHandSlot::Mainhand
@@ -1413,7 +1517,9 @@ fn handle_block_click(
             placement.position.z,
         );
         // BDS places into a clicked air position too.
-        can_interact(world, entity, clicked) && can_interact(world, entity, target)
+        can_interact(world, entity, clicked)
+            && (can_interact(world, entity, target)
+                || extends_scaffold(world, entity, clicked, data.face, target))
     }) else {
         click_corrections(world, entity, clicked_pos, data.face);
         // BDS answers a refused placement with the corrections alone; a click
@@ -1458,7 +1564,7 @@ fn interact_with_block(
     world: &mut World,
     entity: Entity,
     clicked: IVec3,
-    face: u8,
+    (face, point): (u8, glam::Vec3),
 ) -> Option<bool> {
     if sneaking_with_item(world, entity) {
         return None;
@@ -1468,8 +1574,14 @@ fn interact_with_block(
     let held_id = held.as_ref().map(|stack| stack.item_id().to_owned());
     super::signs::used(world, entity, clicked, held_id.as_deref())
         .or_else(|| super::flower_pots::used(world, entity, clicked, face))
-        .or_else(|| super::block_use::used(world, entity, clicked))
-        .or_else(|| super::utility::used(world, entity, clicked, face))
+        .or_else(|| super::operator_blocks::used(world, entity, clicked))
+        .or_else(|| {
+            caused_by(world, entity, |world| {
+                super::block_use::used(world, entity, clicked)
+                    .or_else(|| super::dragon_egg::used(world, clicked))
+                    .or_else(|| super::utility::used(world, entity, clicked, (face, point)))
+            })
+        })
         .or_else(|| crate::entity::mob::interaction::leash::use_fence(world, entity, clicked))
         .or_else(|| crate::entity::player_life::sleep::used(world, entity, clicked))
 }
@@ -1502,11 +1614,11 @@ fn click_names_held_stack(
         .is_some_and(|item| i32::from(data.item.id) == item.network_id())
         && data.item.stacksize == u16::from(stack.count)
         && u32::try_from(stack.damage).ok() == Some(data.item.auxvalue)
-        && crate::item::user_data::is_stored(
+        && (crate::item::user_data::is_stored(
             stack.item_id(),
             stack.nbt(),
             &data.item.user_data_buffer,
-        )
+        ) || stack.user_data() == data.item.user_data_buffer)
         && u32::try_from(stack.runtime_id)
             .ok()
             .map(|id| block_ids.item_block_to_wire(i32::from(data.item.id), id))
@@ -1527,7 +1639,7 @@ fn placement_upper(
     position: (i32, i32, i32),
     state: u32,
 ) -> Option<Option<(IVec3, u32)>> {
-    use super::placement::{double_slab, is_replaceable, obstructed, placed_boxes};
+    use super::placement::{double_slab, obstructed, placed_boxes};
     let registry = world
         .get_resource::<super::types::BlockRegistryResource>()?
         .0
@@ -1535,6 +1647,9 @@ fn placement_upper(
     let (held_state, _, _) = held_block(world, entity)?;
     let held = registry.get_by_runtime_id(held_state)?;
     let placed = registry.get_by_runtime_id(state)?;
+    if !super::operator_blocks::may_place(world, entity, placed) {
+        return None;
+    }
     let pos = IVec3::new(position.0, position.1, position.2);
     let current_state = block_at(world, position)?;
     let current = registry.get_by_runtime_id(current_state)?;
@@ -1547,7 +1662,7 @@ fn placement_upper(
         && current_state != state)
         || (current.block_id() == BlockId::CAKE && placed.string_id.ends_with("candle_cake"));
     let fills_free_space = super::placement::places_as(held, placed)
-        && (is_replaceable(current, current_state) || grows);
+        && (super::placement::builds_over(placed, current, current_state) || grows);
     if !(merging_slab || fills_free_space) {
         return None;
     }
@@ -1563,7 +1678,42 @@ fn placement_upper(
     if obstructed(world, &boxes) {
         return None;
     }
-    Some(upper)
+    // Both blocks of a bed or door go where the player may build.
+    let second = upper.map(|(at, _)| at);
+    [Some(pos), second]
+        .into_iter()
+        .flatten()
+        .all(|at| zones::may_change(world, entity, at))
+        .then_some(upper)
+}
+
+/// Whether `player` extends the scaffolding it clicked at `clicked` as far as
+/// `position`, which may be out of its reach: only the click has to be in it, as
+/// in Java Edition (BDS is not measured).
+fn extends_scaffold(
+    world: &World,
+    player: Entity,
+    clicked: (i32, i32, i32),
+    face: u8,
+    position: (i32, i32, i32),
+) -> bool {
+    let holds_scaffolding = held_block(world, player).is_some_and(|(state, ..)| {
+        let registry = world.get_resource::<super::types::BlockRegistryResource>();
+        registry.is_some_and(|registry| registry.0.is(state, BlockId::SCAFFOLDING))
+    });
+    let yaw = world
+        .get::<crate::entity::components::Rotation>(player)
+        .map_or(0.0, |rotation| rotation.yaw);
+    holds_scaffolding
+        && can_interact(world, player, clicked)
+        && named(
+            world,
+            block_at(world, clicked).unwrap_or(*blocks::AIR),
+            "minecraft:scaffolding",
+        )
+        && block_at(world, position).is_some()
+        && super::block_update::scaffold::extended(world, clicked.into(), face, yaw)
+            == Some(position.into())
 }
 
 /// Set a block at world coordinates, broadcast the change to the chunk's
@@ -1571,9 +1721,29 @@ fn placement_upper(
 /// checks for the block and the one above it, and run the block updates the
 /// change causes (neighbour-dependent states, unsupported neighbours; see
 /// [`super::block_update`]).
+///
+/// The viewers are told of all of it when this returns, so what the caller sends
+/// next (a sound, an event) follows the block, as on BDS. Inside
+/// [`together::together`] they are not: there the caller asks for it
+/// ([`together::tell`]).
 pub(crate) fn set_block(world: &mut World, pos: IVec3, block_runtime_id: u32, place_sound: bool) {
-    write_block(world, pos, block_runtime_id, place_sound);
-    super::block_update::world_changed(world, pos, true);
+    let block_runtime_id = super::liquids::soaked_state(world, pos, block_runtime_id);
+    together::together(world, |world| {
+        write_block(world, pos, block_runtime_id, place_sound);
+        super::block_update::world_changed(world, pos, true);
+    });
+}
+
+/// [`set_block`] over whatever is there: what a block gone this way held (a
+/// chest, a furnace, a lectern) falls as items, the block itself drops nothing.
+pub(crate) fn replace_block(world: &mut World, pos: IVec3, block_runtime_id: u32) {
+    let broken = super::containers::breaking(world, pos);
+    let held = super::utility::breaking(world, pos);
+    set_block(world, pos, block_runtime_id, false);
+    if let Some(broken) = broken {
+        super::containers::drop_contents(world, pos, broken);
+    }
+    held.spill(world, pos);
 }
 
 /// [`set_block`] as a command writes a block (`/setblock`): only the block
@@ -1583,42 +1753,118 @@ pub(crate) fn set_block(world: &mut World, pos: IVec3, block_runtime_id: u32, pl
 /// water itself; `tools/bds-sweep/scripts/liquid-layer-writes.txt`). Water a
 /// block brings into a dry place is sent: the client cannot know of it.
 pub(crate) fn set_block_by_command(world: &mut World, pos: IVec3, block_runtime_id: u32) {
-    let was_dry = world
-        .get_resource::<super::types::BlockRegistryResource>()
-        .is_some_and(|registry| {
-            [block_at(world, (pos.x, pos.y, pos.z)), layer_at(world, pos)]
-                .into_iter()
-                .flatten()
-                .all(|state| registry.0.liquid_state(state).is_none())
-        });
-    let Some(stored) = store_block(world, pos, block_runtime_id, true) else {
+    let block_runtime_id = super::liquids::soaked_state(world, pos, block_runtime_id);
+    let block_runtime_id = super::liquids::evaporate::dried(world, pos, block_runtime_id);
+    let was_dry = is_dry(world, pos);
+    let Some(stored) = store_untold(world, pos, block_runtime_id, true) else {
         return;
     };
     let block_layer = Stored {
         layer: stored.layer.filter(|_| was_dry),
         ..stored
     };
-    send_block(world, &block_layer, pos, false);
-    super::block_update::world_changed(world, pos, true);
+    // Told when this returns, as [`set_block`]'s are.
+    together::together(world, |world| {
+        show(world, &block_layer, pos, false);
+        super::block_update::world_changed(world, pos, true);
+    });
+}
+
+/// Whether neither the block nor the liquid layer at `pos` holds a liquid.
+fn is_dry(world: &World, pos: IVec3) -> bool {
+    world
+        .get_resource::<super::types::BlockRegistryResource>()
+        .is_some_and(|registry| {
+            [block_at(world, (pos.x, pos.y, pos.z)), layer_at(world, pos)]
+                .into_iter()
+                .flatten()
+                .all(|state| registry.0.liquid_state(state).is_none())
+        })
+}
+
+/// Write one of the many blocks a command changes (`/fill`, `/clone`,
+/// `/structure load`), without block updates: the viewers are told once, with
+/// the tick's batched block updates and the `flags` BDS 1.26.51 sends there
+/// (the command capture's `UpdateSubChunkBlocks`). The liquid layer is sent
+/// only where the block brought water into a dry place, as
+/// [`set_block_by_command`] does.
+pub(crate) fn write_block_by_command(
+    world: &mut World,
+    pos: IVec3,
+    block_runtime_id: u32,
+    flags: u32,
+) {
+    let block_runtime_id = super::liquids::evaporate::dried(world, pos, block_runtime_id);
+    let was_dry = is_dry(world, pos);
+    let stored = store_block_flagged(world, pos, block_runtime_id, true, flags);
+    if stored.is_some_and(|stored| stored.layer.is_some()) && was_dry {
+        queue_update(world, pos, 1, flags);
+    }
+}
+
+/// Send what `layer` (0: the block, 1: the liquid) at `pos` holds with the
+/// tick's batched block updates, without writing it.
+pub(crate) fn queue_update(world: &mut World, pos: IVec3, layer: u8, flags: u32) {
+    let (cx, cz) = world_to_chunk_coords(pos.x, pos.z);
+    let Some(chunk_entity) = world
+        .get_resource::<ChunkManager>()
+        .and_then(|chunks| chunks.get_by_coords(cx, cz))
+    else {
+        return;
+    };
+    together::note(world, chunk_entity, pos, layer, flags);
 }
 
 /// [`set_block`] without block updates: store the block, broadcast it and
 /// schedule gravity checks.
 pub(crate) fn write_block(world: &mut World, pos: IVec3, block_runtime_id: u32, place_sound: bool) {
-    let Some(stored) = store_block(world, pos, block_runtime_id, true) else {
+    let block_runtime_id = super::liquids::evaporate::dried(world, pos, block_runtime_id);
+    let Some(stored) = store_untold(world, pos, block_runtime_id, true) else {
         return;
     };
-    send_block(world, &stored, pos, place_sound);
+    show(world, &stored, pos, place_sound);
+}
+
+/// Tells the viewers of what was stored at `pos`, once: with the tick's batch or
+/// that of [`together`], after the click corrections and ahead of new actors, as
+/// BDS does. A block that has an actor is sent now, for the actor's data follows
+/// it, and so is one with a place sound.
+fn show(world: &mut World, stored: &Stored, pos: IVec3, place_sound: bool) {
+    let held = together::holds_back(world);
+    if !held && (place_sound || super::block_actors::may_have_one(world, stored.block)) {
+        send_block(world, stored, pos);
+    } else {
+        let flags = BlockBroadcastEvent::FLAGS;
+        together::note(world, stored.chunk, pos, 0, flags);
+        if stored.layer.is_some() {
+            together::note(world, stored.chunk, pos, 1, flags);
+        }
+    }
+    if place_sound {
+        together::tell(world);
+        sound_placed(world, stored, pos);
+    }
 }
 
 /// [`write_block`] for the redstone circuit's own changes: not noted as an
 /// outside change, so the circuit does not see its own writes as a player's
 /// edit (which would recover burnt-out torches and delay what it sees).
 pub(crate) fn write_circuit_block(world: &mut World, pos: IVec3, block_runtime_id: u32) {
-    let Some(stored) = store_block(world, pos, block_runtime_id, false) else {
+    let Some(stored) = store_untold(world, pos, block_runtime_id, false) else {
         return;
     };
-    send_block(world, &stored, pos, false);
+    show(world, &stored, pos, false);
+}
+
+/// [`write_circuit_block`] for a block a piston brought to `pos`: BDS 1.26.51
+/// tells it, and the liquid layer whatever it holds, with the flags of a copied
+/// block (`testdata/bds-placements-pistons.json`).
+pub(crate) fn land_circuit_block(world: &mut World, pos: IVec3, block_runtime_id: u32) {
+    let flags = BlockBroadcastEvent::COPIED;
+    if let Some(stored) = store_untold(world, pos, block_runtime_id, false) {
+        together::note(world, stored.chunk, pos, 0, flags);
+        together::note(world, stored.chunk, pos, 1, flags);
+    }
 }
 
 /// Put out a fire or soul fire block at `pos` (it becomes air).
@@ -1659,13 +1905,36 @@ pub(crate) struct Stored {
     pub layer: Option<u32>,
 }
 
-/// Store `block_runtime_id` at `pos` and queue it on the tick's batched block
-/// updates ([`BlockBroadcastEvent`]) without sending it now ([`send_block`]
-/// does): water in the liquid layer stays when the new block holds water
+/// [`store_untold`], queued on the tick's batched block updates
+/// ([`BlockBroadcastEvent`]).
+pub(crate) fn store_block(
+    world: &mut World,
+    pos: IVec3,
+    block_runtime_id: u32,
+    outside: bool,
+) -> Option<Stored> {
+    let flags = BlockBroadcastEvent::FLAGS;
+    store_block_flagged(world, pos, block_runtime_id, outside, flags)
+}
+
+/// [`store_block`] that is sent with the `UpdateBlock` `flags`.
+fn store_block_flagged(
+    world: &mut World,
+    pos: IVec3,
+    block_runtime_id: u32,
+    outside: bool,
+    flags: u32,
+) -> Option<Stored> {
+    let stored = store_untold(world, pos, block_runtime_id, outside)?;
+    together::note(world, stored.chunk, pos, 0, flags);
+    Some(stored)
+}
+
+/// Store `block_runtime_id` at `pos`; the caller tells the viewers: water in the liquid layer stays when the new block holds water
 /// ([`super::liquids::stored`]); block observers and gravity checks hear of
 /// the change, and the redstone circuit does when `outside` (anything but the
 /// circuit's own writes).
-pub(crate) fn store_block(
+pub(crate) fn store_untold(
     world: &mut World,
     pos: IVec3,
     block_runtime_id: u32,
@@ -1677,6 +1946,10 @@ pub(crate) fn store_block(
 
     let chunk_entity = {
         let chunk_manager = world.get_resource::<ChunkManager>()?;
+        // Nothing is stored or shown above or below the dimension's blocks.
+        if !chunk_manager.build_range().contains(&y) {
+            return None;
+        }
         chunk_manager.get_by_coords(cx, cz)
     };
 
@@ -1701,8 +1974,10 @@ pub(crate) fn store_block(
         None => (block_runtime_id, *blocks::AIR),
     };
 
-    // A copper chest that ages is still the same chest.
-    let kept = super::containers::actor_kept(world, chunk_entity, pos, old_block_id, block);
+    // A copper chest that ages is still the same chest, a statue the same
+    // statue.
+    let kept = super::containers::actor_kept(world, chunk_entity, pos, old_block_id, block)
+        .or_else(|| super::golem_statue::actor_kept(world, chunk_entity, pos, old_block_id, block));
 
     // Update chunk data
     let mut chunk_data = world.get_mut::<crate::world::ecs::ChunkData>(chunk_entity)?;
@@ -1732,12 +2007,6 @@ pub(crate) fn store_block(
         super::redstone::note_change(world, pos, old_block_id, block);
     }
 
-    world.write_message(BlockBroadcastEvent {
-        chunk_entity,
-        block_pos: IVec3::new(x, y, z),
-        new_block: block,
-    });
-
     super::falling::schedule_gravity_checks(world, pos);
     Some(Stored {
         chunk: chunk_entity,
@@ -1746,57 +2015,30 @@ pub(crate) fn store_block(
     })
 }
 
-/// Send what [`store_block`] stored at `pos` to the chunk's viewers (with
-/// the place sound when `place_sound`): the block, then the liquid layer
-/// when it changed.
-pub(crate) fn send_block(world: &World, stored: &Stored, pos: IVec3, place_sound: bool) {
-    let (x, y, z) = (pos.x, pos.y, pos.z);
-    // Broadcast to viewers
-    if let Some(chunk_viewers) = world.get::<ChunkViewers>(stored.chunk) {
-        use jolyne::valentine::{LevelSoundEventPacket, UpdateBlockPacket};
-
-        let network = super::types::block_network_ids(world);
-        let wire_block = network.to_wire(stored.block);
-        let update_packet = UpdateBlockPacket {
-            block_position: BlockPos { x, y, z },
-            block_runtime_id: wire_block,
-            flags: BLOCK_UPDATE_NEIGHBOURS | BLOCK_UPDATE_NETWORK,
-            layer: 0,
+/// Send what was stored at `pos` to the chunk's viewers: the block, then the
+/// liquid layer when it changed.
+fn send_block(world: &World, stored: &Stored, pos: IVec3) {
+    let network = super::types::block_network_ids(world);
+    let layers = [(0, Some(stored.block)), (1, stored.layer)];
+    for (layer, state) in layers {
+        let Some(state) = state else {
+            continue;
         };
-        let layer_packet = stored.layer.map(|layer| UpdateBlockPacket {
-            block_position: BlockPos { x, y, z },
-            block_runtime_id: network.to_wire(layer),
+        let packet = McpePacket::from(jolyne::valentine::UpdateBlockPacket {
+            block_position: super::block_actors::block_pos(pos),
+            block_runtime_id: network.to_wire(state),
             flags: BLOCK_UPDATE_NEIGHBOURS | BLOCK_UPDATE_NETWORK,
-            layer: 1,
+            layer,
         });
-
-        let sound_packet = place_sound.then(|| LevelSoundEventPacket {
-            sound_event: "place".into(),
-            position: Vec3 {
-                x: x as f32 + 0.5,
-                y: y as f32 + 0.5,
-                z: z as f32 + 0.5,
-            },
-            data: wire_block as i32,
-            actor_identifier: "".into(),
-            is_baby: false,
-            is_global: false,
-            actor_unique_id: -1,
-            fire_at_position: None,
-        });
-
-        for viewer_entity in chunk_viewers.iter() {
-            if let Some(session) = world.get::<PlayerSession>(viewer_entity) {
-                let _ = session.send(McpePacket::from(update_packet.clone()));
-                if let Some(layer) = &layer_packet {
-                    let _ = session.send(McpePacket::from(layer.clone()));
-                }
-                if let Some(sound) = &sound_packet {
-                    let _ = session.send(McpePacket::from(sound.clone()));
-                }
-            }
-        }
+        super::block_actors::broadcast(world, pos, &packet, None);
     }
+}
+
+/// The place sound of the block that was stored at `pos`.
+fn sound_placed(world: &World, stored: &Stored, pos: IVec3) {
+    let block = super::types::block_network_ids(world).to_wire(stored.block);
+    let at = pos.as_dvec3() + glam::DVec3::splat(0.5);
+    crate::entity::mob::net::sound::play_level_sound(world, None, at, "place", block as i32);
 }
 
 /// Store `state` in the liquid layer at `pos` without sending it (the
@@ -1810,27 +2052,34 @@ pub(crate) fn store_layer(world: &mut World, pos: IVec3, state: u32) -> Option<E
     let mut data = world.get_mut::<crate::world::ecs::ChunkData>(chunk)?;
     let block = data.inner.get_block(x, y, z);
     data.inner.set_block_layers(x, y, z, block, Some(state));
+    let by_itself = world.contains_resource::<crate::world::ecs::ByItself>();
     if let Some(mut flags) = world.get_mut::<crate::world::ecs::ChunkStateFlags>(chunk) {
         // No `BlockChanged` marks the chunk for saving: the block is the same.
-        flags.mark_dirty();
+        if by_itself {
+            flags.mark_changed_by_itself();
+        } else {
+            flags.mark_dirty();
+        }
         flags.mark_needs_rebroadcast();
     }
     Some(chunk)
 }
 
+/// Tells the viewers of what [`store_layer`] left at `pos` in `chunk`, with the
+/// other changes ([`together`]).
+pub(crate) fn show_layer(world: &mut World, chunk: Entity, pos: IVec3) {
+    together::note(world, chunk, pos, 1, BlockBroadcastEvent::FLAGS);
+}
+
 /// The liquid-layer block at `pos` (air when empty); `None` outside the
 /// world or in an unloaded chunk.
 pub(crate) fn layer_at(world: &World, pos: IVec3) -> Option<u32> {
-    if !(crate::world::chunk::MIN_Y
-        ..crate::world::chunk::MIN_Y + i32::from(crate::world::chunk::SUBCHUNK_COUNT) * 16)
-        .contains(&pos.y)
-    {
+    let chunks = world.get_resource::<ChunkManager>()?;
+    if !chunks.build_range().contains(&pos.y) {
         return None;
     }
     let (cx, cz) = world_to_chunk_coords(pos.x, pos.z);
-    let chunk = world
-        .get_resource::<ChunkManager>()?
-        .get_by_coords(cx, cz)?;
+    let chunk = chunks.get_by_coords(cx, cz)?;
     let (x, y, z) = world_to_local_coords(pos.x, pos.y, pos.z);
     Some(
         world
@@ -1869,6 +2118,7 @@ fn break_loose(
     drops: fn(&mut World, u32) -> Vec<crate::item::ItemStack>,
 ) {
     break_particles(world, pos, state);
+    to_block(world, pos, state, GameEvent::BlockDestroy, None);
     let broken = super::containers::breaking(world, pos);
     let held = super::utility::breaking(world, pos);
     write_block(world, pos, *blocks::AIR, false);
@@ -1891,6 +2141,7 @@ pub(crate) fn break_other_half(world: &mut World, pos: IVec3, state: u32) {
     if !world.contains_resource::<super::types::BlockRegistryResource>() {
         return;
     }
+    super::redstone::hook_gone(world, pos, state);
     if let Some((at, other)) = super::block_update::support::broken_with(world, pos, state) {
         pop_block(world, at, other);
         super::block_update::world_changed(world, at, false);
@@ -1921,11 +2172,48 @@ pub(super) fn break_particles(world: &World, pos: IVec3, state: u32) {
     }
 }
 
+/// What the block `state` leaves beside its drops where a command's `destroy`
+/// or an explosion took it from `pos`: its experience and its silverfish.
+pub(crate) fn destroyed(world: &mut World, pos: IVec3, state: u32) {
+    super::block_drops::drop_destroyed_experience(world, pos, state);
+    crate::entity::mob::life::infested::broken(world, pos, state, None);
+}
+
 /// Break the block at `pos` without a breaker, as `/setblock … destroy` and
 /// `/fill … destroy` do: viewers see the break particles, the block becomes
 /// air, and its tool-less drops and any container contents fall as items
-/// (BDS's order: `LevelEvent` 2001, `UpdateBlock`, `AddItemActor`).
+/// (BDS's order: `LevelEvent` 2001, `UpdateBlock`, `AddItemActor`). Ore gives
+/// its experience and an infested block its silverfish. The viewers are told when
+/// this returns, as by [`set_block`].
 pub(crate) fn destroy_block(world: &mut World, pos: IVec3) {
+    destroy_block_by(world, pos, None);
+}
+
+/// [`destroy_block`] for a caller that sends the cleared block itself, or leaves
+/// it to the tick's batch (`/fill`): `clear` writes the air.
+pub(crate) fn destroy_block_with(world: &mut World, pos: IVec3, clear: impl FnOnce(&mut World)) {
+    destroy(world, pos, None, clear);
+}
+
+/// [`destroy_block`], its drops those of a break with `tool`.
+pub(crate) fn destroy_block_by(
+    world: &mut World,
+    pos: IVec3,
+    tool: Option<&crate::item::ItemStack>,
+) {
+    together::together(world, |world| {
+        destroy(world, pos, tool, |world| {
+            write_block(world, pos, *blocks::AIR, false);
+        });
+    });
+}
+
+fn destroy(
+    world: &mut World,
+    pos: IVec3,
+    tool: Option<&crate::item::ItemStack>,
+    clear: impl FnOnce(&mut World),
+) {
     let Some(original) = block_at(world, (pos.x, pos.y, pos.z)) else {
         return;
     };
@@ -1933,12 +2221,14 @@ pub(crate) fn destroy_block(world: &mut World, pos: IVec3) {
         return;
     }
     break_particles(world, pos, original);
+    to_block(world, pos, original, GameEvent::BlockDestroy, None);
     let broken = super::containers::breaking(world, pos);
     let held = super::utility::breaking(world, pos);
-    write_block(world, pos, *blocks::AIR, false);
+    clear(world);
     if !super::containers::BrokenContainer::is_whole(broken.as_ref()) {
-        super::block_drops::drop_block_items_as(world, pos, original, None, held.own.as_ref());
+        super::block_drops::drop_block_items_as(world, pos, original, tool, held.own.as_ref());
     }
+    destroyed(world, pos, original);
     if let Some(broken) = broken {
         super::containers::drop_contents(world, pos, broken);
     }
@@ -1947,8 +2237,32 @@ pub(crate) fn destroy_block(world: &mut World, pos: IVec3) {
     super::block_update::world_changed(world, pos, false);
 }
 
+/// Take away the block at `pos` as the ender dragon does: without its drops, but
+/// with what a container held.
+pub(crate) fn crush_block(world: &mut World, pos: IVec3) {
+    let Some(original) = block_at(world, (pos.x, pos.y, pos.z)) else {
+        return;
+    };
+    let broken = super::containers::breaking(world, pos);
+    let held = super::utility::breaking(world, pos);
+    write_block(world, pos, *blocks::AIR, false);
+    if let Some(broken) = broken {
+        super::containers::drop_contents(world, pos, broken);
+    }
+    held.spill(world, pos);
+    break_other_half(world, pos, original);
+    super::block_update::world_changed(world, pos, false);
+}
+
+mod adventure;
+pub(crate) mod together;
+
 #[cfg(test)]
 mod breaking_tests;
+#[cfg(test)]
+mod destroyed_tests;
+#[cfg(test)]
+mod ice_tests;
 #[cfg(test)]
 mod infested_tests;
 #[cfg(test)]
@@ -1958,7 +2272,7 @@ mod tile_drops_tests;
 mod tests {
     use super::*;
     use crate::entity::components::{GameMode, HeldSlot, MainInventory, Position};
-    use crate::server::config::BlockBreaking;
+    use crate::protection::Tier;
     use crate::world::ecs::{ChunkData, ChunkPosition};
     use glam::DVec3;
 
@@ -2083,6 +2397,22 @@ mod tests {
                 .get_block(1, 64, 1),
             *blocks::STONE
         );
+    }
+
+    /// Reach holds in every tier. The exception opens the distance and nothing
+    /// else: whoever may not break blocks still breaks none.
+    #[test]
+    fn a_distant_block_breaks_only_by_exception() {
+        let breaks = |mode: GameMode, protection: Protection| {
+            let (mut world, player, _) = block_world(mode, DVec3::new(100.0, 64.0, 100.0));
+            protect(&mut world, protection);
+            break_block(&mut world, player, (1, 64, 1), mode.instant_break())
+        };
+        for tier in Tier::ALL {
+            assert!(!breaks(GameMode::Creative, Protection::of_tier(tier)));
+        }
+        assert!(breaks(GameMode::Creative, Protection::loosest()));
+        assert!(!breaks(GameMode::Adventure, Protection::loosest()));
     }
 
     #[test]
@@ -2546,7 +2876,7 @@ mod tests {
             .inner
             .set_block(1, 64, 1, *blocks::DIRT);
         world.entity_mut(player).insert(BreakingState::default());
-        set_breaking_mode(&mut world, BlockBreaking::Bds);
+        protect(&mut world, Protection::of_tier(Tier::Vanilla));
         let action = |kind| jolyne::valentine::PlayerBlockActionData {
             player_action_type: kind,
             position: BlockPos { x: 1, y: 64, z: 1 },
@@ -2606,11 +2936,11 @@ mod tests {
         );
     }
 
-    fn set_breaking_mode(world: &mut World, mode: BlockBreaking) {
+    fn protect(world: &mut World, protection: Protection) {
         world
             .resource_mut::<super::super::types::ServerConfigResource>()
             .0
-            .block_breaking = mode;
+            .protection = protection;
     }
 
     fn obsidian() -> u32 {
@@ -2618,14 +2948,14 @@ mod tests {
     }
 
     /// A survival player at (1.5, 64, 1.5) over a floor with `block` at
-    /// (1, 64, 1), breaking in `mode`; the world, the player and the chunk.
-    fn breaking_world(mode: BlockBreaking, block: u32) -> (World, Entity, Entity) {
+    /// (1, 64, 1), protected as `tier`; the world, the player and the chunk.
+    fn breaking_world(tier: Tier, block: u32) -> (World, Entity, Entity) {
         let eye = DVec3::new(1.5, 63.0 + crate::entity::PLAYER_EYE_HEIGHT, 1.5);
         let (mut world, player, chunk) = block_world(GameMode::Survival, eye);
         floor_under(&mut world, chunk);
         set_mined_block(&mut world, chunk, block);
         world.entity_mut(player).insert(BreakingState::default());
-        set_breaking_mode(&mut world, mode);
+        protect(&mut world, Protection::of_tier(tier));
         (world, player, chunk)
     }
 
@@ -2676,8 +3006,8 @@ mod tests {
     /// so the dirt breaks on the 15th tick however many inputs arrive.
     #[test]
     fn guarded_breaking_counts_one_input_per_tick() {
-        for (mode, flood_breaks) in [(BlockBreaking::Bds, true), (BlockBreaking::Guarded, false)] {
-            let (mut world, player, _) = breaking_world(mode, *blocks::DIRT);
+        for (tier, flood_breaks) in [(Tier::Vanilla, true), (Tier::Standard, false)] {
+            let (mut world, player, _) = breaking_world(tier, *blocks::DIRT);
             start_mining(&mut world, player);
             for _ in 0..20 {
                 idle_input(&mut world, player);
@@ -2685,7 +3015,7 @@ mod tests {
             assert_eq!(
                 !queued_breaks(&mut world).is_empty(),
                 flood_breaks,
-                "{mode:?}: 21 inputs in one tick"
+                "{tier}: 21 inputs in one tick"
             );
             if flood_breaks {
                 continue;
@@ -2710,7 +3040,7 @@ mod tests {
     /// held back for 10 ticks count when they arrive together.
     #[test]
     fn guarded_breaking_lets_a_lagging_client_catch_up() {
-        let (mut world, player, _) = breaking_world(BlockBreaking::Guarded, *blocks::DIRT);
+        let (mut world, player, _) = breaking_world(Tier::Standard, *blocks::DIRT);
         start_mining(&mut world, player);
         for _ in 0..10 {
             next_tick(&mut world);
@@ -2731,12 +3061,12 @@ mod tests {
     #[test]
     fn guarded_breaking_begins_again_on_a_block_placed_over_air() {
         let cases = [
-            (BlockBreaking::Bds, *blocks::DIRT, true),
-            (BlockBreaking::Bds, obsidian(), false),
-            (BlockBreaking::Guarded, *blocks::DIRT, false),
+            (Tier::Vanilla, *blocks::DIRT, true),
+            (Tier::Vanilla, obsidian(), false),
+            (Tier::Standard, *blocks::DIRT, false),
         ];
-        for (mode, put_back, breaks_at_once) in cases {
-            let (mut world, player, chunk) = breaking_world(mode, *blocks::DIRT);
+        for (tier, put_back, breaks_at_once) in cases {
+            let (mut world, player, chunk) = breaking_world(tier, *blocks::DIRT);
             start_mining(&mut world, player);
             let mut broken = None;
             for _ in 0..14 {
@@ -2756,9 +3086,9 @@ mod tests {
             assert_eq!(
                 !queued_breaks(&mut world).is_empty(),
                 breaks_at_once,
-                "{mode:?}: {put_back} put on the air"
+                "{tier}: {put_back} put on the air"
             );
-            if mode == BlockBreaking::Guarded {
+            if tier == Tier::Standard {
                 let state = world.get::<BreakingState>(player).unwrap();
                 assert_eq!(state.block, put_back);
                 assert!(
@@ -2773,7 +3103,7 @@ mod tests {
     /// A block swapped under a break: the guard begins again on the new one.
     #[test]
     fn guarded_breaking_begins_again_on_another_block() {
-        let (mut world, player, chunk) = breaking_world(BlockBreaking::Guarded, *blocks::DIRT);
+        let (mut world, player, chunk) = breaking_world(Tier::Standard, *blocks::DIRT);
         start_mining(&mut world, player);
         for _ in 0..10 {
             next_tick(&mut world);
@@ -2788,6 +3118,45 @@ mod tests {
         let state = world.get::<BreakingState>(player).unwrap();
         assert_eq!(state.block, obsidian());
         assert!(state.progress < 0.01, "{}", state.progress);
+    }
+
+    /// The two halves of the guard are two entries: opening one leaves the
+    /// other closed.
+    #[test]
+    fn each_half_of_guarded_breaking_has_its_own_exception() {
+        for (open, flood_breaks, keeps_progress) in [
+            (Exploit::FastBreaking, true, false),
+            (Exploit::AirBreaking, false, true),
+        ] {
+            let protection = Protection::default().with([crate::protection::Exception {
+                exploit: open,
+                allowed: true,
+            }]);
+            let (mut world, player, _) = breaking_world(Tier::Standard, *blocks::DIRT);
+            protect(&mut world, protection);
+            start_mining(&mut world, player);
+            for _ in 0..20 {
+                idle_input(&mut world, player);
+            }
+            assert_eq!(
+                !queued_breaks(&mut world).is_empty(),
+                flood_breaks,
+                "{open:?}: 21 inputs in one tick"
+            );
+
+            let (mut world, player, chunk) = breaking_world(Tier::Standard, *blocks::DIRT);
+            protect(&mut world, protection);
+            start_mining(&mut world, player);
+            for _ in 0..10 {
+                next_tick(&mut world);
+                idle_input(&mut world, player);
+            }
+            set_mined_block(&mut world, chunk, obsidian());
+            next_tick(&mut world);
+            idle_input(&mut world, player);
+            let progress = world.get::<BreakingState>(player).unwrap().progress;
+            assert_eq!(progress > 0.5, keeps_progress, "{open:?}: {progress}");
+        }
     }
 
     /// The face picks a LevelEvent (3603 + face), so a breaking action with

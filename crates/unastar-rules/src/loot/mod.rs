@@ -11,7 +11,9 @@ mod potion;
 
 use crate::ids::Enchantment;
 pub use decode::decode_table;
+pub(crate) use decode::function as decode_function;
 pub use evaluate::{LootContext, LootDrop, LootError, roll};
+pub(crate) use evaluate::{apply_functions, sample_int};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Level difficulty as loot conditions read it (`random_difficulty_chance`).
@@ -214,8 +216,8 @@ pub enum LootFunctionKind {
     EnchantBookForTrading {
         enchantments: Vec<SpecificEnchant>,
     },
-    /// `exploration_map`: refused. The server neither locates structures nor
-    /// draws maps, so the entry gives no item (see [`LootTable::refused`]).
+    /// `exploration_map`: the item is a map to the nearest structure of a name
+    /// ([`LootDrop::explorer_map`]).
     ExplorationMap {
         destination: String,
     },
@@ -303,8 +305,7 @@ pub struct LootTable {
 }
 
 impl LootTable {
-    /// The functions and conditions of this table that a roll refuses:
-    /// `exploration_map` gives no item, anything else unknown fails the roll.
+    /// The unknown functions and conditions of this table, which fail a roll.
     /// Tables it references are not followed.
     pub fn refused(&self) -> BTreeSet<&str> {
         fn conditions<'a>(conditions: &'a [LootCondition], refused: &mut BTreeSet<&'a str>) {
@@ -326,14 +327,8 @@ impl LootTable {
                 conditions(&entry.conditions, &mut refused);
                 for function in &entry.functions {
                     conditions(&function.conditions, &mut refused);
-                    match &function.kind {
-                        LootFunctionKind::ExplorationMap { .. } => {
-                            refused.insert("exploration_map");
-                        }
-                        LootFunctionKind::Other { name, .. } => {
-                            refused.insert(name);
-                        }
-                        _ => {}
+                    if let LootFunctionKind::Other { name, .. } = &function.kind {
+                        refused.insert(name);
                     }
                 }
                 pools.extend(&entry.nested_pools);

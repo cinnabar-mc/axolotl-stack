@@ -87,6 +87,17 @@ pub fn worn_knockback_resistance(
     mob: bevy_ecs::entity::Entity,
 ) -> KnockbackResistance {
     use super::gear::{GearSlot, MobEquipment};
+    // No blow or blast moves a shulker or an end crystal.
+    if world.get::<super::life::shulker::Shell>(mob).is_some()
+        || world
+            .get::<crate::entity::end_crystal::EndCrystal>(mob)
+            .is_some()
+    {
+        return KnockbackResistance {
+            base: 1.0,
+            spawn_bonus: None,
+        };
+    }
     let own = world
         .get::<KnockbackResistance>(mob)
         .copied()

@@ -8,7 +8,9 @@
 //! - A pet at least `start_distance` from its owner walks to the owner until
 //!   it is within `stop_distance`. Beyond [`PET_TELEPORT_DISTANCE`] it
 //!   teleports beside the owner instead, when `can_teleport` allows it. On a
-//!   lead it does neither: it would break the lead.
+//!   lead it does neither: it would break the lead. Without
+//!   `ignore_vibration` (the allay) it stays by the note block it heard
+//!   ([`super::deliver`]).
 //! - `teleport_to_owner` teleports as soon as its filter passes (a fighting
 //!   wolf 24 blocks away, a panicking pet 12 blocks away), at most once per
 //!   cooldown.
@@ -46,6 +48,7 @@ use crate::entity::mob::constants::{
 };
 use crate::entity::mob::events::MobFacts;
 use crate::entity::mob::leash::Leashed;
+use crate::entity::mob::life::hearing::liked_note_block;
 use crate::entity::mob::life::pets::{self, Sitting};
 use crate::entity::mob::net::network::MobNetState;
 use crate::entity::mob::state::{LastAttack, LastHurt};
@@ -127,19 +130,25 @@ pub(super) fn spares(world: &World, mob: Entity, target: Entity) -> bool {
     pets::owns(world, target, mob) || pets::same_owner(world, mob, target)
 }
 
-/// A mob's facts with `is_panicking`, which [`MobFacts`] cannot tell while
-/// the mob itself thinks.
-struct PetFacts<'w> {
+/// A mob's facts with those [`MobFacts`] cannot tell while the mob itself
+/// thinks: `is_panicking` and `is_avoiding_mobs`.
+pub(super) struct ThinkingFacts<'w> {
     mob: MobFacts<'w>,
     panicking: bool,
+    avoiding: bool,
 }
 
-impl FilterContext for PetFacts<'_> {
+impl FilterContext for ThinkingFacts<'_> {
     fn fact(&self, subject: Subject, test: &FilterTest) -> Option<Fact> {
-        if subject == Subject::Self_ && test.builtin() == Some(BuiltinTest::IsPanicking) {
-            return Some(Fact::Bool(self.panicking));
+        match test.builtin() {
+            Some(BuiltinTest::IsPanicking) if subject == Subject::Self_ => {
+                Some(Fact::Bool(self.panicking))
+            }
+            Some(BuiltinTest::IsAvoidingMobs) if subject == Subject::Self_ => {
+                Some(Fact::Bool(self.avoiding))
+            }
+            _ => self.mob.fact(subject, test),
         }
-        self.mob.fact(subject, test)
     }
 }
 
@@ -188,14 +197,14 @@ impl GoalContext<'_> {
 
     /// Whether the pet sits, is on a lead or rides something, so that it
     /// neither walks nor teleports to its owner.
-    fn held_back(&self) -> bool {
+    pub(super) fn held_back(&self) -> bool {
         self.sitting()
             || self.config::<Leashed>().is_some()
             || crate::entity::riding::mount_of(self.world, self.entity).is_some()
     }
 
     /// The owner's feet and eyes while the owner is there to be followed.
-    fn owner(&self) -> Option<(DVec3, DVec3)> {
+    pub(super) fn owner(&self) -> Option<(DVec3, DVec3)> {
         let owner = pets::present_owner(self.world, self.entity)?;
         let eye = self.world.get::<Position>(owner)?.0;
         Some((eye - DVec3::Y * PLAYER_EYE_HEIGHT, eye))
@@ -237,8 +246,16 @@ impl GoalContext<'_> {
         let Some((feet, _)) = self.owner().filter(|_| !self.held_back()) else {
             return false;
         };
+        if self.heeds_note_block(goal) {
+            return false;
+        }
         let distance = feet.distance(self.body.feet);
         distance >= goal.start_distance && (goal.can_teleport || distance <= goal.max_distance)
+    }
+
+    /// Whether a note block the mob heard keeps it from its owner.
+    fn heeds_note_block(&self, goal: &FollowOwnerGoal) -> bool {
+        !goal.ignore_vibration && liked_note_block(self.world, self.entity).is_some()
     }
 
     pub(super) fn follow_owner_can_continue(&self) -> bool {
@@ -246,6 +263,7 @@ impl GoalContext<'_> {
             return false;
         };
         !self.held_back()
+            && !self.heeds_note_block(goal)
             && self
                 .owner()
                 .is_some_and(|(feet, _)| feet.distance(self.body.feet) > goal.stop_distance)
@@ -282,6 +300,19 @@ impl GoalContext<'_> {
 
     // ----- behavior.teleport_to_owner -----
 
+    /// The mob's facts as it thinks.
+    pub(super) fn own_facts(&self) -> ThinkingFacts<'_> {
+        ThinkingFacts {
+            mob: MobFacts {
+                world: self.world,
+                entity: self.entity,
+                other: None,
+            },
+            panicking: self.states.owner.panicking,
+            avoiding: self.states.avoid.fleeing,
+        }
+    }
+
     pub(super) fn teleport_to_owner_can_start(&mut self) -> bool {
         let Some(goal) = self.config::<TeleportToOwnerGoal>() else {
             return false;
@@ -292,14 +323,7 @@ impl GoalContext<'_> {
         let Some((feet, _)) = self.owner() else {
             return false;
         };
-        let facts = PetFacts {
-            mob: MobFacts {
-                world: self.world,
-                entity: self.entity,
-                other: None,
-            },
-            panicking: self.states.owner.panicking,
-        };
+        let facts = self.own_facts();
         if !goal
             .filter
             .as_ref()

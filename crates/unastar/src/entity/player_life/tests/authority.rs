@@ -16,7 +16,7 @@ use serde_json::Value;
 use jolyne::valentine::types::EnumsRewindType;
 
 use super::*;
-use crate::entity::components::PlayerState;
+use crate::entity::components::{PlayerInput, PlayerState};
 use crate::entity::player_life::authority::{Judgement, PlayerMotion, Trust};
 use EnumsPlayerAuthInputPacketPayloadInputData as Flag;
 use unastar_rules::movement::authority::Verdict;
@@ -692,20 +692,32 @@ fn near_trusts_do_not_reach_far() {
     }
 }
 
+/// Send what the player may send at once, standing still: from now on it has the
+/// time that goes by.
+pub(super) fn use_up_time(h: &mut Harness) {
+    let player = h.player;
+    let mut client = h.world().get::<PlayerMotion>(player).unwrap().body;
+    let still = unastar_rules::movement::Controls::default();
+    for tick in 0..2 * unastar_rules::movement::pace::BURST as u64 {
+        let input = h.predict(&mut client, &still, tick);
+        h.route(input);
+    }
+    h.tick();
+}
+
 /// However many inputs a client sends, its player gets no farther than the time
 /// that went by allows: one that walks 40 inputs in a tick is corrected, not
 /// disconnected. One that was silent for as long catches up on all of it.
 #[test]
 fn sending_more_inputs_moves_nobody_faster() {
     use unastar_rules::movement::Controls;
-    use unastar_rules::movement::pace::BURST;
     let ahead = Controls {
         forward: 1.0,
         ..Controls::default()
     };
     // The copy's way and the corrections of 40 inputs, `each` in a tick, after
     // `silent` ticks without one. What the player could be behind by before is
-    // used up (more than the burst, if this machine was slow so far).
+    // used up.
     let run = |silent: usize, each: usize| {
         let mut h = harness_sized(Difficulty::Peaceful, 4, 4);
         let player = h.player;
@@ -713,20 +725,14 @@ fn sending_more_inputs_moves_nobody_faster() {
         h.put(start);
         h.idle();
         h.idle();
+        use_up_time(&mut h);
         let mut client = h.world().get::<PlayerMotion>(player).unwrap().body;
-        let still = Controls::default();
-        let used = 4 * BURST as u64;
-        for tick in 0..used {
-            let input = h.predict(&mut client, &still, tick);
-            h.route(input);
-        }
-        h.tick();
         h.ticks(silent);
         let from = copy_feet(&mut h);
         let mut sent = corrections(h.drain()).len();
         assert_eq!(sent, 0, "standing still");
         let walk: Vec<_> = (0..40)
-            .map(|tick| h.predict(&mut client, &ahead, used + tick))
+            .map(|tick| h.predict(&mut client, &ahead, 1000 + tick))
             .collect();
         for inputs in walk.chunks(each) {
             for input in inputs {
@@ -753,7 +759,6 @@ fn sending_more_inputs_moves_nobody_faster() {
 #[test]
 fn more_inputs_make_no_fall_shorter() {
     use unastar_rules::movement::Controls;
-    use unastar_rules::movement::pace::BURST;
     let still = Controls::default();
     let run = |each: usize| {
         let mut h = harness(Difficulty::Easy);
@@ -763,17 +768,10 @@ fn more_inputs_make_no_fall_shorter() {
         h.put(start);
         h.idle();
         h.idle();
-        // What it may send at once is used up.
-        let mut client = h.world().get::<PlayerMotion>(player).unwrap().body;
-        let used = 4 * BURST as u64;
-        for tick in 0..used {
-            let input = h.predict(&mut client, &still, tick);
-            h.route(input);
-        }
-        h.tick();
+        use_up_time(&mut h);
         h.put(start + DVec3::Y * 12.0);
         let mut client = h.world().get::<PlayerMotion>(player).unwrap().body;
-        for tick in used..used + 60 {
+        for tick in 1000..1060 {
             let input = h.predict(&mut client, &still, tick);
             for _ in 0..each {
                 h.route(input.clone());
@@ -823,6 +821,100 @@ fn the_copy_glides_only_while_the_player_does() {
     assert_eq!(send(&mut h, vec![Flag::Stopgliding]), (false, false));
 }
 
+/// Give `h`'s player a riptide trident in hand and still water beside it.
+fn riptide_by_water(h: &mut Harness) {
+    use crate::entity::components::{HeldSlot, MainInventory};
+    use crate::item::enchant::with_enchantments;
+    use crate::item::test_support::stack;
+    use unastar_rules::ids::Enchantment;
+    let player = h.player;
+    let trident = with_enchantments(&stack("minecraft:trident", 1), [(Enchantment::Riptide, 3)]);
+    let slot = h.world().get::<HeldSlot>(player).unwrap().0;
+    *h.world()
+        .get_mut::<MainInventory>(player)
+        .unwrap()
+        .hotbar_mut(slot)
+        .unwrap() = trident;
+    h.set_block(HOME.floor().as_ivec3() + IVec3::X, *blocks::WATER);
+}
+
+/// A drawn riptide trident pushes the copy once along the look, however often the
+/// client starts a spin, and a client that does not follow is corrected.
+#[test]
+fn a_riptide_pushes_the_copy_once() {
+    let mut h = harness(Difficulty::Easy);
+    let start = h.feet();
+    h.put(start);
+    let player = h.player;
+    let spin = || vec![Flag::Verticalcollision, Flag::Startspinattack];
+    riptide_by_water(&mut h);
+    assert_eq!(stand(&mut h, start, spin()), 0);
+    assert!(copy_feet(&mut h).distance(start) < 0.1, "nothing was drawn");
+    let riptide = |h: &mut Harness| h.world().get::<PlayerMotion>(player).unwrap().riptide;
+    let mut motion = h.world().get_mut::<PlayerMotion>(player).unwrap();
+    motion.riptide.arm(1);
+    stand(&mut h, start, spin());
+    let first = copy_feet(&mut h).distance(start);
+    assert!((1.0..2.0).contains(&first), "1.5 blocks: {first}");
+    assert!(riptide(&mut h).has_launched());
+    let mut motion = h.world().get_mut::<PlayerMotion>(player).unwrap();
+    assert!(motion.riptide.take_launched());
+    stand(&mut h, start, spin());
+    assert!(!riptide(&mut h).has_launched(), "one draw, one push");
+}
+
+/// A spin started with an input past what the player's time allows pushes the next
+/// one that is played, once: the client says so only then.
+#[test]
+fn a_riptide_started_too_soon_pushes_the_next_input() {
+    let mut h = harness(Difficulty::Easy);
+    let start = h.feet();
+    h.put(start);
+    let player = h.player;
+    use_up_time(&mut h);
+    let send = |h: &mut Harness, flags| {
+        let position = reported(start);
+        h.route(PlayerAuthInputPacket {
+            position: Vec3 {
+                x: position.x as f32,
+                y: position.y as f32,
+                z: position.z as f32,
+            },
+            input_data: flags,
+            ..Default::default()
+        });
+    };
+    let mut motion = h.world().get_mut::<PlayerMotion>(player).unwrap();
+    motion.riptide.arm(1);
+    // The time of one input went by: the second is not played.
+    send(&mut h, vec![Flag::Verticalcollision]);
+    send(&mut h, vec![Flag::Verticalcollision, Flag::Startspinattack]);
+    h.tick();
+    assert!(copy_feet(&mut h).distance(start) < 0.1);
+    stand(&mut h, start, vec![Flag::Verticalcollision]);
+    let first = copy_feet(&mut h).distance(start);
+    assert!((1.0..2.0).contains(&first), "1.5 blocks: {first}");
+}
+
+/// A push of the server goes on top of the copy's velocity, not of the one the
+/// client claims.
+#[test]
+fn a_push_carries_no_claimed_velocity_along() {
+    let mut h = harness(Difficulty::Easy);
+    let start = h.feet();
+    h.put(start);
+    let player = h.player;
+    let claimed = DVec3::new(3.9, 3.9, 0.0);
+    h.world().get_mut::<PlayerInput>(player).unwrap().velocity = claimed;
+    crate::entity::player_life::hurt::push_player(h.world(), player, DVec3::X * 0.5);
+    let push = h
+        .world()
+        .get::<PlayerMotion>(player)
+        .unwrap()
+        .next_velocity();
+    assert!((push[0] - 0.5).abs() < 1.0e-6 && push[1] <= 0.0, "{push:?}");
+}
+
 /// Inputs the simulation does not reproduce are trusted, each for its
 /// reason, and only where it applies: swift sneak sneaking, depth strider
 /// next to water, soul speed on soul soil, a block at eye height (a crawl
@@ -859,7 +951,7 @@ fn situations_the_simulation_does_not_cover_are_trusted() {
 
     type Setup = fn(&mut Harness) -> Vec<Flag>;
     type Case = (&'static str, Setup, Option<Trust>);
-    let cases: [Case; 19] = [
+    let cases: [Case; 21] = [
         ("nothing", |_| Vec::new(), None),
         (
             "levitation",
@@ -949,7 +1041,24 @@ fn situations_the_simulation_does_not_cover_are_trusted() {
             None,
         ),
         (
-            "a riptide spin by water",
+            "a riptide spin by water (judged)",
+            |h| {
+                riptide_by_water(h);
+                vec![Flag::Startspinattack]
+            },
+            None,
+        ),
+        (
+            "a riptide spin on land",
+            |h| {
+                riptide_by_water(h);
+                h.set_block(HOME.floor().as_ivec3() + IVec3::X, *blocks::AIR);
+                vec![Flag::Startspinattack]
+            },
+            None,
+        ),
+        (
+            "a spin without riptide",
             |h| {
                 let player = h.player;
                 let trident =

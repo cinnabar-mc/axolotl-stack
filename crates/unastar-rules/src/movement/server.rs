@@ -34,9 +34,9 @@ use super::authority::{self, Authority, Reported, TINY, Verdict};
 use super::impulse::{self, Impulse};
 use super::{
     AIR_FRICTION, Aabb, BASE_GROUND_FRICTION, BlockKind, Body, CLIMB_SPEED, CURRENT, Changes,
-    Controls, GRAVITY, IMPULSE_SCALE, JUMP_DELAY, JUMP_VELOCITY, LiquidKind, Pose, SNEAK_IMPULSE,
-    SOUL_SAND_ACCELERATION, STEP_HEIGHT, Terrain, VERTICAL_DRAG, WATER_SPEED, WIDTH, clip_all,
-    collisions, friction_block, rest, slack, walk_speed,
+    Controls, FREEZE_SLOWDOWN, GRAVITY, IMPULSE_SCALE, JUMP_DELAY, JUMP_VELOCITY, LiquidKind, Pose,
+    SNEAK_IMPULSE, SOUL_SAND_ACCELERATION, STEP_HEIGHT, Terrain, VERTICAL_DRAG, WALK_SPEED,
+    WATER_SPEED, WIDTH, clip_all, collisions, friction_block, rest, slack, walk_speed,
 };
 
 /// One input as a client sends it.
@@ -148,23 +148,37 @@ const SPARE: f32 = 0.5;
 
 /// A player's movement effects as the simulation reads them: levels are
 /// amplifier + 1, 0 without the effect.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct MovementEffects {
     pub jump_boost: u8,
     pub slow_falling: bool,
     pub speed: u8,
     pub slowness: u8,
     pub levitation: u8,
+    /// How far the player is frozen, from 0 to 1.
+    pub cold: f32,
 }
 
 impl MovementEffects {
-    /// The walk speed of speed and slowness, jump boost, slow falling and
+    /// The walk speed of speed, slowness and the cold, jump boost, slow falling and
     /// levitation on `body`.
     fn act_on(&self, body: &mut Body) {
         body.jump_boost = self.jump_boost;
         body.slow_falling = self.slow_falling;
         body.levitation = self.levitation;
-        body.set_walk_speed(walk_speed(self.speed, self.slowness));
+        // The cold is taken off before the effects multiply, as in the attribute the
+        // client is sent.
+        let warm = 1.0 - FREEZE_SLOWDOWN * self.cold / WALK_SPEED;
+        body.set_walk_speed(walk_speed(self.speed, self.slowness) * warm);
+    }
+
+    /// These with the cold of `now`: it changes a little with every input, which is
+    /// no change a client hears of late.
+    fn as_cold_as(self, now: &Self) -> Self {
+        Self {
+            cold: now.cold,
+            ..self
+        }
     }
 }
 
@@ -188,7 +202,7 @@ pub struct MovementGear {
 
 /// What the server knows about a player besides its movement, for one
 /// input.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct Situation {
     /// Flying in a game mode that can fly, or a spectator.
     pub flight: bool,
@@ -705,10 +719,11 @@ impl Motion {
     /// Carry the player's movement effects on the copy, and remember those it
     /// had before.
     fn follow_effects(&mut self, effects: &MovementEffects) {
-        self.late_effects = if self.effects == *effects {
-            count_down(self.late_effects)
+        let before = self.effects.as_cold_as(effects);
+        self.late_effects = if before == *effects {
+            count_down(self.late_effects).map(|(late, left)| (late.as_cold_as(effects), left))
         } else {
-            Some((self.effects, LATE))
+            Some((before, LATE))
         };
         self.effects = *effects;
         effects.act_on(&mut self.body);

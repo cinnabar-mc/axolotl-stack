@@ -10,7 +10,7 @@ use jolyne::valentine::{McpePacket, McpePacketData, PlayerAuthInputPacket};
 use unastar_rules::movement::impulse::boosted;
 use unastar_rules::movement::{self as sim, Block, Body, Controls, NETWORK_OFFSET, Terrain};
 use valentine::bedrock::codec::BedrockCodec;
-use zuri_nbt::{NBTTag, encoding::NetworkLittleEndian, tag};
+use zuri_nbt::{NBTTag, tag};
 
 use super::*;
 use crate::entity::components::{ArmourInventory, Health, MainInventory, Velocity};
@@ -78,7 +78,11 @@ fn carried(add: &AddActorPacket) -> NBTTag {
     let DataItemEntryPayload::DataItemCompoundTagPayload(tag) = &row.payload else {
         panic!("{row:?}");
     };
-    NBTTag::read(&mut &tag.value.0[..], NetworkLittleEndian).unwrap()
+    NBTTag::read(
+        &mut &tag.value.0[..],
+        crate::world::block_entity::NetworkReader,
+    )
+    .unwrap()
 }
 
 fn held(h: &mut Replay) -> u8 {

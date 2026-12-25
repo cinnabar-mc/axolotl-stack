@@ -1,5 +1,6 @@
 //! Building golems: a carved or lit pumpkin placed last on two snow blocks
-//! makes a snow golem, on a T of four iron blocks an iron golem.
+//! makes a snow golem, on a T of four iron blocks an iron golem, on a copper
+//! block a copper golem.
 //!
 //! The pumpkin is the head. The body leads away from it in any of the six
 //! directions, and the iron golem's arms lie across the body along either
@@ -9,27 +10,35 @@
 //! at the end of the body; the iron golem gets its `minecraft:from_player`
 //! event, so it never turns on players.
 //!
+//! The copper golem stands where the pumpkin was, as oxidised as the copper
+//! block (`minecraft:from_player_default` and its like), and the block becomes
+//! a copper chest as old, facing as the pumpkin did. Waxed copper builds too;
+//! neither the golem nor the chest is waxed then (Minecraft Wiki, for both
+//! editions).
+//!
 //! No block states the pattern in the packs and BDS was not asked: the
 //! orientations, the empty corners and the place the golem appears are Java
 //! Edition's (see the parity rows of the two pumpkins).
 //!
-//! Only a pumpkin a player places builds. One that reaches a finished body
+//! Of the others only a pumpkin a player places builds. One that reaches a finished body
 //! another way does not: set by `/setblock`, moved by a piston, or carved
-//! there with shears. Whether BDS builds then is not measured. Dispensers do
-//! not dispense yet.
+//! there with shears. Whether BDS builds then is not measured. A dispenser builds
+//! with a carved pumpkin where that finishes a golem ([`pumpkin_dispensed`]).
 
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
 
-use super::blocks::{break_particles, write_block};
+use super::blocks::{break_particles, set_block, write_block};
+use super::copper;
 use super::types::BlockRegistryResource;
 use crate::entity::mob::persistence::mark_exchanged;
 use crate::entity::mob::{ActorReference, SpawnCause, spawn_mob_as};
 use crate::entity::systems::BlockSource;
 use crate::registry::BlockRegistry;
+use crate::registry::block::StateValue;
 
 /// The directions a body may lead away from its head.
-const DIRECTIONS: [IVec3; 6] = [
+pub(super) const DIRECTIONS: [IVec3; 6] = [
     IVec3::NEG_Y,
     IVec3::Y,
     IVec3::X,
@@ -47,7 +56,26 @@ struct GolemBlocks {
     heads: [(u32, u32); 2],
     snow: (u32, u32),
     iron: (u32, u32),
+    copper: [CopperStage; 4],
 }
+
+/// The copper blocks of one oxidation stage.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct CopperStage {
+    /// First and last state of the plain and the waxed block.
+    blocks: [(u32, u32); 2],
+    /// The default state of the copper chest.
+    chest: u32,
+    golem: &'static str,
+}
+
+/// The golem of each oxidation stage, youngest first.
+const COPPER_GOLEMS: [&str; 4] = [
+    "minecraft:copper_golem<minecraft:from_player_default>",
+    "minecraft:copper_golem<minecraft:from_player_exposed>",
+    "minecraft:copper_golem<minecraft:from_player_weathered>",
+    "minecraft:copper_golem<minecraft:from_player_oxidized>",
+];
 
 impl GolemBlocks {
     fn resolve(registry: &BlockRegistry) -> Option<Self> {
@@ -56,7 +84,27 @@ impl GolemBlocks {
                 .get_by_name(name)
                 .map(|entry| (entry.min_state_id, entry.max_state_id))
         };
+        let mut block = registry.get_by_name("minecraft:copper_block")?.id;
+        let mut chest = registry.get_by_name("minecraft:copper_chest")?.id;
+        let range = |id: u32| {
+            let entry = registry.get(id)?;
+            Some((entry.min_state_id, entry.max_state_id))
+        };
+        let mut stages = [None; 4];
+        for (stage, golem) in stages.iter_mut().zip(COPPER_GOLEMS) {
+            *stage = Some(CopperStage {
+                blocks: [range(block)?, range(copper::wax(block)?)?],
+                chest: registry.get(chest)?.default_state_id,
+                golem,
+            });
+            block = copper::older(block).unwrap_or(block);
+            chest = copper::older(chest).unwrap_or(chest);
+        }
+        let [Some(a), Some(b), Some(c), Some(d)] = stages else {
+            return None;
+        };
         Some(Self {
+            copper: [a, b, c, d],
             air: registry.default_state_id_by_name("minecraft:air")?,
             heads: [
                 states("minecraft:carved_pumpkin")?,
@@ -90,6 +138,8 @@ fn holds((first, last): (u32, u32), state: u32) -> bool {
 struct Built {
     actor: &'static str,
     blocks: Vec<IVec3>,
+    /// The copper block that becomes this chest.
+    chest: Option<(IVec3, u32)>,
 }
 
 const SNOW_GOLEM: &str = "minecraft:snow_golem";
@@ -97,23 +147,26 @@ const IRON_GOLEM: &str = "minecraft:iron_golem<minecraft:from_player>";
 
 /// The golem whose head is the pumpkin at `head`, if its body stands.
 fn built_at(blocks: &impl BlockSource, ids: &GolemBlocks, head: IVec3) -> Option<Built> {
+    blocks
+        .block_at(head)
+        .filter(|&state| ids.is_head(state))
+        .and_then(|_| body_of(blocks, ids, head))
+}
+
+/// The golem that a pumpkin at `head` would finish.
+fn body_of(blocks: &impl BlockSource, ids: &GolemBlocks, head: IVec3) -> Option<Built> {
     let is = |pos: IVec3, range| {
         blocks
             .block_at(pos)
             .is_some_and(|state| holds(range, state))
     };
-    if !blocks
-        .block_at(head)
-        .is_some_and(|state| ids.is_head(state))
-    {
-        return None;
-    }
     for down in DIRECTIONS {
         let (chest, legs) = (head + down, head + down * 2);
         if is(chest, ids.snow) && is(legs, ids.snow) {
             return Some(Built {
                 actor: SNOW_GOLEM,
                 blocks: vec![head, chest, legs],
+                chest: None,
             });
         }
         if !(is(chest, ids.iron) && is(legs, ids.iron)) {
@@ -131,11 +184,23 @@ fn built_at(blocks: &impl BlockSource, ids: &GolemBlocks, head: IVec3) -> Option
                 return Some(Built {
                     actor: IRON_GOLEM,
                     blocks: vec![head, chest, arms[0], arms[1], legs],
+                    chest: None,
                 });
             }
         }
     }
-    None
+    DIRECTIONS.into_iter().find_map(|down| {
+        let body = head + down;
+        let stage = ids
+            .copper
+            .iter()
+            .find(|stage| stage.blocks.iter().any(|&range| is(body, range)))?;
+        Some(Built {
+            actor: stage.golem,
+            blocks: vec![head],
+            chest: Some((body, stage.chest)),
+        })
+    })
 }
 
 /// A player placed a block at `pos`: when it completes a golem, its blocks
@@ -156,6 +221,7 @@ pub(super) fn block_placed(world: &mut World, pos: IVec3) {
             return;
         }
     };
+    let facing = facing(world, pos);
     // The golem comes first: if it cannot, its blocks stay.
     match spawn_mob_as(world, &reference, feet, 0.0, SpawnCause::Spawned) {
         Ok(golem) => mark_exchanged(world, golem),
@@ -164,15 +230,62 @@ pub(super) fn block_placed(world: &mut World, pos: IVec3) {
             return;
         }
     }
-    for &block in &built.blocks {
+    clear_away(world, &built.blocks);
+    if let Some((at, chest)) = built.chest {
+        let turned = facing.and_then(|facing| {
+            world
+                .registry()
+                .get_by_runtime_id(chest)?
+                .with_state_value(chest, FACING, facing)
+        });
+        set_block(world, at, turned.unwrap_or(chest), false);
+        super::containers::placed(world, at, None);
+    }
+}
+
+/// A dispenser fires a carved pumpkin into the air at `pos`: where it finishes a
+/// golem it does so and is used up.
+pub(super) fn pumpkin_dispensed(world: &mut World, pos: IVec3) -> bool {
+    let Some(ids) = GolemBlocks::of(world) else {
+        return false;
+    };
+    if world.block_at(pos) != Some(ids.air) || body_of(&*world, &ids, pos).is_none() {
+        return false;
+    }
+    let Some(pumpkin) = world
+        .registry()
+        .default_state_id_by_name("minecraft:carved_pumpkin")
+    else {
+        return false;
+    };
+    set_block(world, pos, pumpkin, false);
+    block_placed(world, pos);
+    true
+}
+
+/// The blocks a mob was built of go without drops, their particles showing.
+pub(super) fn clear_away(world: &mut World, blocks: &[IVec3]) {
+    let air = *crate::world::chunk::blocks::AIR;
+    for &block in blocks {
         if let Some(state) = world.block_at(block) {
             break_particles(world, block, state);
         }
-        write_block(world, block, ids.air, false);
+        write_block(world, block, air, false);
     }
-    for &block in &built.blocks {
+    for &block in blocks {
         super::block_update::world_changed(world, block, false);
     }
+}
+
+const FACING: &str = "minecraft:cardinal_direction";
+
+/// The way the block at `pos` faces.
+fn facing(world: &World, pos: IVec3) -> Option<StateValue> {
+    let state = world.block_at(pos)?;
+    world
+        .registry()
+        .get_by_runtime_id(state)?
+        .state_value(state, FACING)
 }
 
 #[cfg(test)]

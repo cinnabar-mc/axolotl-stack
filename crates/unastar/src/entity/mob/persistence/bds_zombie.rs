@@ -24,13 +24,19 @@ fn fixture() -> Value {
 
 /// The fixture's typed NBT (`{"Float": x}`, `{"Int": n}`, `{"Long": n}`,
 /// strings, lists, compounds) as a tag.
-fn nbt(value: &Value) -> NBTTag {
+pub(super) fn nbt(value: &Value) -> NBTTag {
     match value {
         Value::String(text) => NBTTag::String(tag::String(text.clone())),
         Value::Array(items) => NBTTag::List(tag::List(items.iter().map(nbt).collect())),
         Value::Object(fields) => {
             if let Some(float) = fields.get("Float") {
                 return NBTTag::Float(tag::Float(float.as_f64().unwrap() as f32));
+            }
+            if let Some(byte) = fields.get("Byte") {
+                return NBTTag::Byte(tag::Byte(byte.as_i64().unwrap() as u8));
+            }
+            if let Some(short) = fields.get("Short") {
+                return NBTTag::Short(tag::Short(short.as_i64().unwrap() as i16));
             }
             if let Some(int) = fields.get("Int") {
                 return NBTTag::Int(tag::Int(int.as_i64().unwrap() as i32));

@@ -5,6 +5,7 @@ use serde::{Deserialize, Deserializer};
 use std::io;
 use uuid::Uuid;
 
+use crate::server::game::client_packets::screens::ScreenOptions;
 use crate::world::{Chunk, ChunkPos};
 
 /// Result type for storage operations.
@@ -125,7 +126,7 @@ pub struct PlayerData {
     pub rotation: [f32; 2],
     /// Dimension ID.
     pub dimension: i32,
-    /// Game mode.
+    /// Game mode (0, 1, 2 or 6; 5: the world's default).
     pub game_mode: u8,
     /// Health.
     #[serde(deserialize_with = "number")]
@@ -164,6 +165,13 @@ pub struct PlayerData {
     /// on points set by `/spawnpoint` and on records saved before beds.
     #[serde(default)]
     pub spawn_bed: Option<[i32; 3]>,
+    /// The respawn anchor that set `spawn_point`, if one did; `spawn_bed` is
+    /// missing then. Missing on records saved before anchors.
+    #[serde(default)]
+    pub spawn_anchor: Option<[i32; 3]>,
+    /// The dimension of `spawn_anchor`; 0 without one.
+    #[serde(default)]
+    pub spawn_dimension: i32,
     /// `/tag` tags, in the order they were added.
     #[serde(default)]
     pub tags: Vec<String>,
@@ -190,6 +198,19 @@ pub struct PlayerData {
     /// on records saved before enchanting: a new one.
     #[serde(default)]
     pub enchanting_seed: Option<u32>,
+    /// Ticks in the world since the player last slept or died (insomnia). Our
+    /// name: no committed BDS player record shows its own. Missing on records
+    /// saved before it: a rested player.
+    #[serde(default)]
+    pub time_since_rest: u32,
+    /// How the player left its inventory and furnace screens. Missing on
+    /// records saved before it: as a new player has them.
+    #[serde(default)]
+    pub screens: ScreenOptions,
+    /// The player left the End once and saw the credits. Our name; missing on
+    /// records saved before it.
+    #[serde(default)]
+    pub seen_credits: bool,
 }
 
 impl Default for PlayerData {
@@ -215,12 +236,17 @@ impl Default for PlayerData {
             experience_progress: 0.0,
             spawn_point: None,
             spawn_bed: None,
+            spawn_anchor: None,
+            spawn_dimension: 0,
             tags: Vec::new(),
             unlocked_recipes: None,
             unique_id: None,
             air: default_air(),
             ui: Vec::new(),
             enchanting_seed: None,
+            time_since_rest: 0,
+            screens: ScreenOptions::default(),
+            seen_credits: false,
         }
     }
 }
@@ -374,7 +400,7 @@ impl PlayerData {
     pub fn validate(&self, uuid: Uuid) -> StorageResult<()> {
         if self.uuid != uuid.to_string()
             || !self.rotation.iter().all(|n| n.is_finite())
-            || !matches!(self.game_mode, 0 | 1 | 2 | 6)
+            || !matches!(self.game_mode, 0 | 1 | 2 | 5 | 6)
             || self.inventory.len() > 36
             || self.ender_chest.len() > crate::entity::components::ENDER_CHEST_SIZE
             || self.ui.len() > crate::entity::components::PLAYER_UI_SIZE
@@ -391,6 +417,7 @@ impl PlayerData {
             || self
                 .spawn_point
                 .is_some_and(|point| !point.iter().all(|n| n.is_finite()))
+            || crate::dimension::Dimension::try_from(self.spawn_dimension).is_err()
             || matches!(self.unique_id, Some(0 | -1))
             || !(LOWEST_AIR..=default_air()).contains(&self.air)
         {

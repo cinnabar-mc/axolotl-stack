@@ -15,7 +15,7 @@ use jolyne::valentine::types::{
 use jolyne::valentine::{AddPlayerPacket, PlayerActionPacket, actor_data_i_ds as ids};
 
 use super::*;
-use crate::entity::components::{ArmourInventory, EffectType, Effects, Hunger};
+use crate::entity::components::{ActiveEffect, ArmourInventory, EffectType, Effects, Hunger};
 use crate::item::test_support::stack;
 
 /// What a client received about one actor that these tests compare.
@@ -447,7 +447,8 @@ fn burning_sets_the_on_fire_flag() {
 }
 
 /// Invisibility sets `INVISIBLE`; when it ends, `INVISIBLE` is off and
-/// `CAN_SHOW_NAME` on.
+/// `CAN_SHOW_NAME` on. (The capture's effect hides its particles, so it is
+/// no visible effect.)
 #[test]
 fn invisibility_ends_with_can_show_name() {
     let bds = data(&wire(&bds("invisibility"), bds_subject("invisibility")));
@@ -459,7 +460,13 @@ fn invisibility_ends_with_can_show_name() {
         .world_mut()
         .get_mut::<Effects>(player)
         .unwrap()
-        .add(EffectType::INVISIBILITY, 0, 60);
+        .apply(
+            EffectType::INVISIBILITY,
+            ActiveEffect {
+                show_particles: false,
+                ..ActiveEffect::new(0, 60)
+            },
+        );
     for _ in 0..80 {
         server.tick();
     }

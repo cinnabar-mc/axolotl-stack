@@ -50,8 +50,24 @@ pub struct BlockBroadcastEvent {
     pub chunk_entity: Entity,
     /// World position of the changed block.
     pub block_pos: IVec3,
-    /// New block runtime ID.
-    pub new_block: u32,
+    /// The layer that changed: 0 the block, 1 the liquid. What it holds when
+    /// the tick ends is sent.
+    pub layer: u8,
+    /// The `UpdateBlock` flags it is sent with.
+    pub flags: u32,
+}
+
+impl BlockBroadcastEvent {
+    /// The flags of an ordinary change: its neighbours are told, and it goes
+    /// over the network.
+    pub const FLAGS: u32 = 3;
+    /// The flags of a block that a command writes among others (`/fill`,
+    /// `/clone`, `/structure load`; the BDS 1.26.51 command capture): it goes
+    /// over the network.
+    pub const WRITTEN: u32 = 2;
+    /// The flags `/clone` and `/structure load` send every block they copied
+    /// with, changed or not, once all are written.
+    pub const COPIED: u32 = 19;
 }
 
 // =============================================================================
@@ -118,10 +134,11 @@ mod tests {
         let event = BlockBroadcastEvent {
             chunk_entity: Entity::PLACEHOLDER,
             block_pos: IVec3::new(5, 32, 15),
-            new_block: 42,
+            layer: 1,
+            flags: BlockBroadcastEvent::FLAGS,
         };
         assert_eq!(event.block_pos.y, 32);
-        assert_eq!(event.new_block, 42);
+        assert_eq!(event.layer, 1);
     }
 
     #[test]
