@@ -137,6 +137,7 @@ pub(crate) struct WalkNavigation {
 }
 
 impl WalkNavigation {
+    #[cfg(test)]
     pub fn new(waypoints: Vec<WalkWaypoint>) -> Self {
         Self {
             waypoints,

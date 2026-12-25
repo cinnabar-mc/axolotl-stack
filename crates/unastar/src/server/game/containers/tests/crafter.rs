@@ -5,6 +5,7 @@ use jolyne::valentine::PlayerToggleCrafterSlotRequestPacket;
 
 use super::*;
 use crate::entity::EntityRandom;
+use crate::entity::components::Position;
 
 const AT: IVec3 = IVec3::new(6, 64, 6);
 const FRONT: IVec3 = IVec3::new(7, 64, 6);
