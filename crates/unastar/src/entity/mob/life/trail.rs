@@ -3,7 +3,9 @@
 //!
 //! Each tick, while `mobGriefing` is on, a living mob whose `spawn_filter`
 //! passes puts its `block_type` into the block at its feet plus
-//! `spawn_offset`, when that block is air and what is below can hold it.
+//! `spawn_offset`, when that block is air and what is below can hold it. What
+//! holds a snow layer is measured (`minecraft:snow_layer/down` of
+//! `support_holders.json`): a golem in mid-air or on ice leaves none.
 //! Provisional: BDS was not asked how often it places one, nor whether it
 //! covers more than the feet block (Java Edition's snow golem covers the four
 //! blocks under its corners).
@@ -65,7 +67,16 @@ pub fn tick_trails(
             && world
                 .registry()
                 .get_by_runtime_id(state)
-                .is_some_and(|entry| support::stays(&*world, pos, entry, state));
+                .is_some_and(|entry| {
+                    // A falling block needs nothing to stay where it is set:
+                    // it falls. A trail is only laid on what holds it.
+                    if !entry.data.falling {
+                        return support::stays(&*world, pos, entry, state);
+                    }
+                    world.block_at(pos - IVec3::Y).is_some_and(|below| {
+                        support::holds(&*world, below, support::Face::Up, Some(&trail.holder))
+                    })
+                });
         if passes && fits {
             set_block(world, pos, state, false);
         }

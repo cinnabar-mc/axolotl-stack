@@ -27,7 +27,6 @@ use crate::entity::mob::components::{
     FloatWanderGoal, KnockbackPower, MeleeAttackGoal, OnHurt, RandomLookAroundGoal,
     RandomStrollGoal, RangedAttackGoal, TargetNearbySensorConfig, TeleportConfig,
 };
-use crate::entity::mob::constants::PROJECTILE_MAX_FLIGHT_TICKS;
 use crate::entity::mob::interaction::actions::MobActionQueue;
 use crate::entity::mob::state::{AttackTarget, Dead, LastHurt};
 use crate::entity::mob::*;
@@ -36,6 +35,7 @@ use crate::entity::projectile::reflect::struck_by_player;
 use crate::entity::systems::BlockSource;
 use crate::entity::systems::physics::collides_with_blocks;
 use crate::registry::collision::Aabb;
+use crate::server::game::explosion::ExplosionRandom;
 use crate::world::rules::{Difficulty, GameRules};
 
 const BLAZE: &str = "minecraft:blaze";
@@ -56,6 +56,7 @@ fn quiet(seed: u64, difficulty: Difficulty, mode: GameMode) -> Arena {
     let player = a.player;
     let world = a.world();
     world.resource_mut::<GameRules>().do_mob_spawning = false;
+    world.insert_resource(ExplosionRandom::seeded(seed));
     world.entity_mut(player).insert(Health::new(10_000.0));
     a
 }
@@ -70,10 +71,10 @@ fn dummy(a: &mut Arena, identifier: &str, feet: DVec3) -> Entity {
     mob
 }
 
-/// One point of damage without knockback.
-fn plain_hit(attacker: Option<Entity>) -> combat::Hit {
+/// A hit without knockback.
+fn plain_hit(damage: f32, attacker: Option<Entity>) -> combat::Hit {
     combat::Hit {
-        damage: 1.0,
+        damage,
         cause: ActorDamageCause::EntityAttack,
         attacker,
         by_player: false,
@@ -278,7 +279,7 @@ fn mobs_keep_their_target_within_their_follow_range() {
             .remove::<(RandomStrollGoal, TeleportConfig)>();
         let cow = dummy(&mut a, COW, home + DVec3::X * 12.0);
         a.ticks(1);
-        combat::hurt_mob(a.world(), mob, plain_hit(Some(cow)));
+        combat::hurt_mob(a.world(), mob, plain_hit(1.0, Some(cow)));
         a.ticks(2);
         let target = |a: &mut Arena| a.world().get::<AttackTarget>(mob).map(|t| t.0);
         assert_eq!(target(&mut a), Some(cow), "{identifier} 12 blocks away");
@@ -371,14 +372,16 @@ fn a_blaze_hits_a_target_beside_it() {
 }
 
 /// `on_hurt`, `on_hurt_by_player`: a blaze that was never given its spawn
-/// event gets its attacks when anything hurts it; without `on_hurt` only when
-/// a player does.
+/// event gets its attacks when anything hurts it, also for no damage (BDS
+/// 1.26.51 sends such hits as hurts: `tnt_water.json`); without `on_hurt`
+/// only when a player does.
 #[test]
 fn a_hurt_blaze_gets_its_attacks() {
-    for (any_hurt, by_player, armed) in [
-        (true, false, true),
-        (false, false, false),
-        (false, true, true),
+    for (any_hurt, by_player, damage, armed) in [
+        (true, false, 1.0, true),
+        (true, false, 0.0, true),
+        (false, false, 1.0, false),
+        (false, true, 1.0, true),
     ] {
         let mut a = quiet(15, Difficulty::Normal, GameMode::Creative);
         a.move_player(GROUND + DVec3::X * 3.0);
@@ -392,14 +395,14 @@ fn a_hurt_blaze_gets_its_attacks() {
         if by_player {
             combat::player_attack(world, player, blaze, &Default::default());
         } else {
-            combat::hurt_mob(world, blaze, plain_hit(None));
+            combat::hurt_mob(world, blaze, plain_hit(damage, None));
         }
         a.ticks(1);
         let sensor = a.world().get::<TargetNearbySensorConfig>(blaze);
         assert_eq!(
             sensor.is_some(),
             armed,
-            "on_hurt {any_hurt}, by a player {by_player}"
+            "on_hurt {any_hurt}, by a player {by_player}, damage {damage}"
         );
     }
 }
@@ -597,19 +600,33 @@ fn hits_that_may_not_reflect_leave_the_projectile_alone() {
     }
 }
 
-/// A fireball that hits nothing is removed in the end, also one that flew off
-/// the loaded world, where projectiles stand still.
+/// A fireball that hits nothing is removed once it leaves the loaded chunks
+/// or the sky; one still over them flies on. An arrow, which gravity brings
+/// down, waits for its chunk however long that takes
+/// (`mob::persistence::snapshot_chunks`).
 #[test]
 fn a_fireball_that_misses_does_not_fly_for_ever() {
-    for feet in [DVec3::new(0.5, 90.0, 0.5), DVec3::new(500.5, 90.0, 500.5)] {
+    let over = DVec3::new(0.5, 90.0, 0.5);
+    let beyond = DVec3::new(500.5, 90.0, 500.5);
+    let sky = DVec3::new(0.5, 390.0, 0.5);
+    for (actor, feet, kept) in [
+        (FIREBALL, over, true),
+        (FIREBALL, beyond, false),
+        (FIREBALL, sky, false),
+        ("minecraft:arrow", beyond, true),
+    ] {
         let mut a = quiet(12, Difficulty::Normal, GameMode::Creative);
         let cow = dummy(&mut a, COW, GROUND);
-        let ball = shot(&mut a, FIREBALL, cow, feet, DVec3::X * 0.01);
-        a.ticks(2);
-        assert!(a.world().get_entity(ball).is_ok(), "{feet}: gone at once");
-        a.world().resource_mut::<TickCounter>().current += PROJECTILE_MAX_FLIGHT_TICKS;
+        let shot = shot(&mut a, actor, cow, feet, DVec3::X * 0.01);
         a.ticks(1);
-        assert!(a.world().get_entity(ball).is_err(), "{feet}: still there");
+        // Longer than anyone waits for a chunk.
+        a.world().resource_mut::<TickCounter>().current += 5_000;
+        a.ticks(1);
+        assert_eq!(
+            a.world().get_entity(shot).is_ok(),
+            kept,
+            "{actor} at {feet}"
+        );
     }
 }
 

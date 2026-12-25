@@ -33,8 +33,7 @@ use crate::entity::components::{
     Velocity,
 };
 use crate::entity::mob::components::{
-    DamageOverTime, HurtCondition, HurtOnConditionConfig, KnockbackPower, KnockbackRules, OnHurt,
-    OnHurtByPlayer,
+    DamageOverTime, HurtCondition, HurtOnConditionConfig, KnockbackPower, KnockbackRules,
 };
 use crate::entity::mob::events::{MobFacts, held_item};
 use crate::entity::mob::state::{Dead, LastHurt};
@@ -285,8 +284,8 @@ fn hurt_mob_with(world: &mut World, target: Entity, hit: Hit, animate: bool) -> 
     if let Some(index) = sensor_trigger {
         damage_sensor::after_hurt(world, target, index, hit.attacker);
     }
-    if !dead && applied > 0.0 {
-        fire_hurt_triggers(world, target, &hit);
+    if !dead {
+        super::on_hurt::fire(world, target, &hit);
     }
     // A hurt player's armour wears and the player pays food for it.
     if world.get::<Player>(target).is_some() && applied > 0.0 {
@@ -299,38 +298,6 @@ fn hurt_mob_with(world: &mut World, target: Entity, hit: Hit, animate: bool) -> 
         death::begin_death(world, target);
     }
     applied
-}
-
-/// Fire the mob's `minecraft:on_hurt`, then its `minecraft:on_hurt_by_player`
-/// when a player hurt it, with the attacker as `other`.
-fn fire_hurt_triggers(world: &mut World, mob: Entity, hit: &Hit) {
-    let hurt = world.get::<OnHurt>(mob).map(|t| t.0.clone());
-    let by_player = world
-        .get::<OnHurtByPlayer>(mob)
-        .filter(|_| hit.by_player)
-        .map(|t| t.0.clone());
-    for trigger in [hurt, by_player].into_iter().flatten() {
-        let Some(event) = trigger.event else {
-            continue;
-        };
-        let passes = trigger.filter.as_ref().is_none_or(|filter| {
-            filter.evaluate(&MobFacts {
-                world,
-                entity: mob,
-                other: hit.attacker,
-            })
-        });
-        let handle = world
-            .get::<MobKind>(mob)
-            .filter(|_| passes)
-            .and_then(|kind| kind.0.events.event(&event.0));
-        if let Some(handle) = handle
-            && let Err(error) =
-                crate::entity::mob::events::fire_event(world, mob, &handle, hit.attacker)
-        {
-            tracing::warn!(event = %event.0, %error, "hurt trigger event failed");
-        }
-    }
 }
 
 /// Whether `entity` carries the `FIRE_IMMUNE` flag (`minecraft:fire_immune`).

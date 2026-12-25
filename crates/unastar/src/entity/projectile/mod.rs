@@ -19,9 +19,9 @@
 //! nearest first, only the first unless `multiple_targets`. Then the
 //! projectile moves by its velocity without collision, its velocity is
 //! scaled by `inertia` (`liquid_inertia` in water) and loses `gravity`, and
-//! its rotation turns 20 % of the way to its heading. One still flying after
-//! `PROJECTILE_MAX_FLIGHT_TICKS` is removed: a fireball that misses has no
-//! gravity to bring it down.
+//! its rotation turns 20 % of the way to its heading. One without gravity (a
+//! fireball) that leaves the loaded chunks or flies over the world is
+//! removed; any other waits, frozen, until its chunk loads again.
 //!
 //! On a hit the `on_hit` effects run in alphabetical order, at the point
 //! where the flight segment meets the target:

@@ -11,8 +11,12 @@
 //!
 //! No block states the pattern in the packs and BDS was not asked: the
 //! orientations, the empty corners and the place the golem appears are Java
-//! Edition's (see the parity rows of the two pumpkins). Dispensers do not
-//! place blocks yet, so only a player's hand builds.
+//! Edition's (see the parity rows of the two pumpkins).
+//!
+//! Only a pumpkin a player places builds. One that reaches a finished body
+//! another way does not: set by `/setblock`, moved by a piston, or carved
+//! there with shears. Whether BDS builds then is not measured. Dispensers do
+//! not dispense yet.
 
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};

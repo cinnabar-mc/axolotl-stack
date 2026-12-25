@@ -925,10 +925,6 @@ pub const MOB_CHARGE_SOUND: &str = "warn";
 /// The actor sound event of the iron golem as it hits; provisional as
 /// [`MOB_SHOOT_SOUND`].
 pub const MOB_THROW_SOUND: &str = "throw";
-/// A projectile still flying after this many ticks is removed. A fireball
-/// has no gravity, so one that misses never lands. Provisional: when BDS
-/// removes one is not measured.
-pub const PROJECTILE_MAX_FLIGHT_TICKS: u64 = 1200;
 
 // --- The blaze and the iron golem (`mob::ai::{hover, golem}`) ------------------
 

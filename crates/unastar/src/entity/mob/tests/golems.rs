@@ -156,7 +156,8 @@ fn golem_blaze_and_ghast_add_actors_match_the_native_summons() {
 
 /// `trail`: a snow golem leaves a snow layer where it stands in a biome below
 /// 0.81, never in a hotter one or without `mobGriefing`, and only in air on a
-/// block that holds it.
+/// block that holds snow on BDS (`minecraft:snow_layer/down` of
+/// `support_holders.json`): not on ice, and nothing in mid-air.
 #[test]
 fn a_snow_golem_leaves_snow_where_it_walks() {
     for (biome, griefing, snows) in [
@@ -168,22 +169,32 @@ fn a_snow_golem_leaves_snow_where_it_walks() {
         set_biome(&mut a, biome);
         a.world().resource_mut::<GameRules>().mob_griefing = griefing;
         a.set_block(IVec3::new(4, 64, 0), "minecraft:short_grass");
+        a.set_block(IVec3::new(6, 63, 0), "minecraft:ice");
         let golem = dummy(&mut a, SNOW_GOLEM, GROUND);
         let layer = if snows {
             "minecraft:snow_layer"
         } else {
             "minecraft:air"
         };
-        for (x, wanted) in [(0, layer), (2, layer), (4, "minecraft:short_grass")] {
+        for (x, wanted) in [
+            (0, layer),
+            (2, layer),
+            (4, "minecraft:short_grass"),
+            (6, "minecraft:air"),
+        ] {
             hold(&mut a, golem, GROUND + DVec3::X * f64::from(x));
             a.ticks(2);
             let found = block_name(&mut a, IVec3::new(x, 64, 0));
             assert_eq!(found, wanted, "{biome}, griefing {griefing}, x {x}");
         }
-        // Nothing holds snow in mid-air.
-        hold(&mut a, golem, DVec3::new(8.5, 70.0, 0.5));
-        a.ticks(1);
-        assert_eq!(block_name(&mut a, IVec3::new(8, 70, 0)), "minecraft:air");
+        // Knocked up or falling it leaves none, which would then fall: it is
+        // still in the block it was put in when its trail is laid.
+        for y in [65, 70] {
+            hold(&mut a, golem, DVec3::new(8.5, f64::from(y), 0.5));
+            a.ticks(1);
+            let found = block_name(&mut a, IVec3::new(8, y, 0));
+            assert_eq!(found, "minecraft:air", "{biome}, y {y}");
+        }
     }
 }
 

@@ -20,15 +20,17 @@ use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::mob::MobKind;
 use crate::entity::mob::constants::{
     DISAPPEARED_SOUND, PROJECTILE_HIT_INFLATE_DELAY, PROJECTILE_HIT_INFLATE_MAX,
-    PROJECTILE_HIT_INFLATE_STEP, PROJECTILE_MAX_FLIGHT_TICKS, PROJECTILE_ROTATION_SMOOTHING,
-    PROJECTILE_VISIBLE_TICK, REAPPEARED_SOUND,
+    PROJECTILE_HIT_INFLATE_STEP, PROJECTILE_ROTATION_SMOOTHING, PROJECTILE_VISIBLE_TICK,
+    REAPPEARED_SOUND,
 };
 use crate::entity::mob::net::sound::queue_synced_sound;
 use crate::entity::mob::state::Dead;
+use crate::entity::systems::OUT_OF_WORLD_DEPTH;
 use crate::entity::systems::physics::{collect_block_boxes, living_liquid};
 use crate::registry::block::LiquidKind;
 use crate::registry::collision::Aabb;
 use crate::server::game::player_box;
+use crate::world::chunk::{MIN_Y, SUBCHUNK_COUNT};
 
 /// Where a projectile's flight segment meets `aabb`: the fraction of the
 /// segment, 0 when it starts inside.
@@ -115,19 +117,18 @@ fn step(
     ) else {
         return;
     };
-    let now = world.resource::<TickCounter>().current;
-    let ticks = now.saturating_sub(flight.launched_tick) + 1;
-    let stuck = world.get::<super::Stuck>(projectile).is_some();
-    // Before the chunk check: one that flew off the loaded world counts too.
-    if !stuck && ticks > PROJECTILE_MAX_FLIGHT_TICKS {
+    // Frozen until its chunk loads, like every physics body; a stuck
+    // projectile no longer flies.
+    let loaded = world.block_at(from.floor().as_ivec3()).is_some();
+    if left_the_world(from.y, loaded, rules.gravity) {
         world.despawn(projectile);
         return;
     }
-    // Frozen until its chunk loads, like every physics body; a stuck
-    // projectile no longer flies.
-    if stuck || world.block_at(from.floor().as_ivec3()).is_none() {
+    if !loaded || world.get::<super::Stuck>(projectile).is_some() {
         return;
     }
+    let now = world.resource::<TickCounter>().current;
+    let ticks = now.saturating_sub(flight.launched_tick) + 1;
 
     hits.clear();
     let to = from + velocity;
@@ -234,6 +235,16 @@ fn step(
         rotation.pitch = lerp_rotation(rotation.pitch, pitch);
     }
     show_from_visible_tick(world, projectile, ticks);
+}
+
+/// Whether a projectile at height `y` never comes back: it fell out of the
+/// world like any other actor (`despawn_out_of_world`), or nothing pulls it
+/// down and it flew over the world or out of the loaded chunks. Without this
+/// each would stay in memory for good.
+fn left_the_world(y: f64, loaded: bool, gravity: f64) -> bool {
+    let bottom = f64::from(MIN_Y);
+    let top = bottom + f64::from(SUBCHUNK_COUNT) * 16.0;
+    y < bottom - OUT_OF_WORLD_DEPTH || (gravity <= 0.0 && (!loaded || y > top + OUT_OF_WORLD_DEPTH))
 }
 
 /// At the end of every flight tick from [`PROJECTILE_VISIBLE_TICK`] on, the

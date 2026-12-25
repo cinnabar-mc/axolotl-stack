@@ -3,6 +3,8 @@
 //! `minecraft:behavior.target_when_pushed` (the iron golem's, run by
 //! `mob::ai::golem`).
 
+use std::sync::Arc;
+
 use bevy_ecs::prelude::*;
 use glam::DVec3;
 use thiserror::Error;
@@ -40,6 +42,9 @@ impl ComponentError for GolemError {}
 pub struct TrailConfig {
     /// The block's default state.
     pub state: u32,
+    /// The measured class of the blocks a block of this kind lies on
+    /// (`block_update::support::holds`).
+    pub holder: Arc<str>,
     /// Checked on the mob before a block appears.
     pub filter: Option<Filter>,
     /// From the feet: x to the mob's right, y up, z ahead.
@@ -110,8 +115,10 @@ fn compile_trail(b: body::Trail) -> Result<TrailConfig, GolemError> {
         body::Vec3::Array([x, y, z]) => DVec3::new(f64::from(x), f64::from(y), f64::from(z)),
         body::Vec3::Vec3Object(v) => DVec3::new(f64::from(v.x), f64::from(v.y), f64::from(v.z)),
     };
+    let block = block_entry(&name)?;
     Ok(TrailConfig {
-        state: block_entry(&name)?.default_state_id,
+        state: block.default_state_id,
+        holder: format!("{}/down", block.string_id).into(),
         filter: b.spawn_filter.as_ref().map(filter).transpose()?,
         offset: offset.clamp(
             DVec3::splat(-TRAIL_MAX_OFFSET),
