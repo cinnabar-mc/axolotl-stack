@@ -44,6 +44,31 @@ fn a_horse_is_saddled_and_armoured() {
     assert_eq!(carried(&mut h, HORSE, 1), armour);
 }
 
+/// A wild horse and a donkey have no slots of their own yet: BDS's answers, line by line.
+#[test]
+fn a_wild_horse_has_no_slots_like_bds() {
+    let mut h = Harness::new();
+    let player = h.player("Holder", true);
+    for mob in ["horse", "donkey"] {
+        assert!(h.run(player, &format!("summon {mob} 8 64 8")).is_success());
+    }
+    for line in [
+        "@e[type=horse,c=1] slot.saddle 0 saddle 1",
+        "@e[type=horse,c=1] slot.saddle 0 saddle 1 0",
+        "@e[type=horse,c=1] slot.saddle 0 keep saddle",
+        "@e[type=horse,c=1] slot.saddle 0 destroy saddle",
+        "@e[type=horse,c=1] slot.armor 0 leather_horse_armor 1 0",
+        "@e[type=horse,c=1] slot.inventory 0 saddle",
+        "@e[type=horse,c=1] slot.equippable 0 saddle",
+        "@e[type=donkey,c=1] slot.inventory 0 saddle",
+        "@e[type=donkey,c=1] slot.chest 0 chest",
+    ] {
+        let output = h.run(player, &format!("replaceitem entity {line}"));
+        let keys: Vec<_> = output.messages.iter().map(|said| &*said.key).collect();
+        assert_eq!(keys, ["commands.generic.exception"], "{line}");
+    }
+}
+
 /// A chest in a minecart takes anything, in the slots it has.
 #[test]
 fn a_minecarts_chest_is_filled() {
