@@ -391,7 +391,9 @@ fn a_cow_and_what_flies_push_each_other_as_on_bds() {
             launched_tick,
             critical: false,
         });
-        world.get_mut::<Velocity>(cow).unwrap().0 = DVec3::ZERO;
+        // Not its pull downwards: without that it leaves the ground for a tick.
+        let mut slides = world.get_mut::<Velocity>(cow).unwrap();
+        slides.0 = DVec3::Y * slides.0.y;
         flew.insert(kind.clone());
         let (theirs, cows) = (numbers(bds.get("it")), numbers(bds.get("cow")));
         // BDS's cow and rocket moved before they were pushed, all else after it. The
