@@ -198,9 +198,12 @@ pub(super) fn check(world: &mut World, pos: IVec3, entry: &BlockEntry, state: u3
 /// Players and mobs with their feet in water, by chunk, looked for once in a tick in which
 /// gas comes out anywhere.
 #[derive(Resource, Debug, Default)]
-struct Swimmers(Option<HashMap<(i32, i32), Vec<(Entity, DVec3)>>>);
+struct Swimmers(Option<ByChunk>);
 
-fn swimmers(world: &mut World) -> HashMap<(i32, i32), Vec<(Entity, DVec3)>> {
+/// Bodies and where their feet are.
+type ByChunk = HashMap<(i32, i32), Vec<(Entity, DVec3)>>;
+
+fn swimmers(world: &mut World) -> ByChunk {
     let mut bodies = world.query_filtered::<(
         Entity,
         &Position,
