@@ -8,7 +8,7 @@
 //! ghast carries one and stops none; a minecart does neither.
 
 use bevy_ecs::prelude::*;
-use glam::DVec3;
+use glam::{DVec3, IVec3};
 use unastar_rules::movement::{Aabb, Among, Body, Solid, beside_blocks};
 
 use crate::entity::components::{PhysicsBody, PlayerState, Position};
@@ -17,10 +17,11 @@ use crate::entity::mob::life::happy_ghast::HappyGhast;
 use crate::entity::mob::life::shulker::Shell;
 use crate::entity::mob::state::Dead;
 use crate::entity::player_life::authority::{MotionTable, WorldTerrain, collision_box};
-use crate::entity::systems::physics::move_aabb_among;
-use crate::registry::collision;
+use crate::entity::systems::physics::{BlockSource, move_aabb_among};
+use crate::registry::{BlockRegistry, collision};
 use crate::server::game::containers::BlockContainers;
 use crate::server::game::redstone::Redstone;
+use crate::world::chunk::blocks::AIR;
 
 /// How far from a player what it can meet in its next move is.
 const NEAR: f64 = 8.0;
@@ -78,14 +79,47 @@ fn still(world: &World) -> Vec<Solid> {
 
 /// How far something that moves an actor with box `aabb` by `by` gets it: to the blocks,
 /// and to the boxes `others`. Pistons and lids move every actor through here, so what
-/// else is to stop them all belongs here.
+/// else is to stop them all belongs here. The head of a piston stops them as it stops one
+/// that walks, but not one that is under way: its block is at its place from the first
+/// tick of the move on, and it is what pushes.
 pub(crate) fn room(
     world: &World,
     aabb: collision::Aabb,
     by: DVec3,
     others: &[collision::Aabb],
 ) -> DVec3 {
-    move_aabb_among(world, aabb, by, others).moved
+    let under_way = heads_under_way(world);
+    let around = WithoutHeads { world, under_way };
+    move_aabb_among(&around, aabb, by, others).moved
+}
+
+/// The cells of the piston heads that are still coming out: they push, and are in nobody's
+/// way.
+fn heads_under_way(world: &World) -> Vec<IVec3> {
+    let redstone = world.get_resource::<Redstone>();
+    redstone.map(Redstone::moving_heads).unwrap_or_default()
+}
+
+/// A world without the heads of pistons that are `under_way` to these cells.
+struct WithoutHeads<'a> {
+    world: &'a World,
+    under_way: Vec<IVec3>,
+}
+
+impl BlockSource for WithoutHeads<'_> {
+    fn block_at(&self, pos: IVec3) -> Option<u32> {
+        let state = self.world.block_at(pos)?;
+        let hidden = collision::piston_head(state).is_some() && self.under_way.contains(&pos);
+        Some(if hidden { *AIR } else { state })
+    }
+
+    fn registry(&self) -> &BlockRegistry {
+        self.world.registry()
+    }
+
+    fn build_range(&self) -> std::ops::Range<i32> {
+        BlockSource::build_range(self.world)
+    }
 }
 
 /// What stops a player with the body `body` that something moves by `by`, beside the
@@ -108,10 +142,7 @@ pub(crate) fn in_the_way(world: &World, body: &Body, by: DVec3) -> Vec<collision
         .aabb()
         .expand(by.as_vec3().to_array())
         .inflate([1.0e-3; 3]);
-    let under_way = world
-        .get_resource::<Redstone>()
-        .map(Redstone::moving_heads)
-        .unwrap_or_default();
+    let under_way = heads_under_way(world);
     beside_blocks(&among, body.feet[1], &area)
         .iter()
         .map(collision_box)

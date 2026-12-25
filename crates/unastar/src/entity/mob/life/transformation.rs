@@ -7,7 +7,7 @@ use rand::Rng;
 use tracing::warn;
 
 use crate::ecs::resources::TickCounter;
-use crate::entity::components::{Health, Position, Rotation, Tags};
+use crate::entity::components::{Health, Position, Rotation};
 use crate::entity::definition::apply_pending_definition;
 use crate::entity::mob::components::transformation::Assist;
 use crate::entity::mob::components::{TransformationConfig, TransformationDue};
@@ -205,9 +205,9 @@ pub fn rises(world: &mut World, mob: Entity) -> bool {
 }
 
 /// What `mob` keeps when it becomes `into`, whatever its transformation asks:
-/// its name, that it never despawns (a piglin wearing what a player dropped),
-/// and its `/tag` tags. Provisional: no captured transformation is of a named,
-/// a persistent or a tagged mob.
+/// its name (BDS 1.26.51, `measured/mobs/hands.json`, twelve kinds) and that it
+/// never despawns (a piglin wearing what a player dropped; provisional). Its
+/// `/tag` tags are lost, as there.
 fn carry_over(world: &mut World, mob: Entity, into: Entity) {
     // It has what `mob` was given or wore.
     crate::entity::mob::persistence::mark_exchanged(world, into);
@@ -216,8 +216,5 @@ fn carry_over(world: &mut World, mob: Entity, into: Entity) {
     }
     if world.get::<Persistent>(mob).is_some() {
         world.entity_mut(into).insert(Persistent);
-    }
-    if let Some(tags) = world.get::<Tags>(mob).cloned() {
-        world.entity_mut(into).insert(tags);
     }
 }

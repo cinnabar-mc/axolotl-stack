@@ -1556,6 +1556,14 @@ impl ScenarioScript {
                 if tick >= *first {
                     let first = *first;
                     let scenario = &self.scenarios[self.next];
+                    // BDS stalled over a big fill: the inputs meant to do
+                    // something went out idle, so the scene is built again.
+                    let late = u32::try_from(tick - first)?;
+                    let missed = |event: &scenario::Event| event.after <= late;
+                    if late >= scenario.inputs[0].ticks || scenario.events.iter().any(missed) {
+                        warn!(scenario = scenario.name, late, "arrived too late, again");
+                        return self.setup_next().map(|()| out);
+                    }
                     info!(scenario = scenario.name, first, tick, "playing");
                     self.runs.push(scenario::ScenarioRun {
                         name: scenario.name.clone(),

@@ -38,6 +38,16 @@ TARGET = re.compile(r'target_runtime_id: ActorRuntimeId \{ actor_runtime_id: (\d
 VEC = r'Vec3 \{ x: ([-\d.e]+), y: ([-\d.e]+), z: ([-\d.e]+) \}'
 
 
+# Where the scripts place and break blocks (`SPOT_UP` in `pvp_race_scripts.py`).
+SPOT = 'BlockPos { x: -1, y: -60, z: 0 }'
+
+
+def held(debug: str) -> str:
+    """The first item stack of a packet, as `id*count`."""
+    stack = re.search(r'\bid: (-?\d+), stacksize: (\d+)', debug)
+    return f'{stack.group(1)}*{stack.group(2)}' if stack and stack.group(2) != '0' else 'nothing'
+
+
 def vec(match, start=1):
     return [round(float(match.group(start + i)), 4) for i in range(3)]
 
@@ -96,6 +106,9 @@ def parse(path: Path):
                        'sent': [], 'base': dict(last_input)}
             trials.append(current)
             continue
+        # A mob the script summons, under its type's name.
+        if record.get('name') == 'AddActorPacket' and (kind := re.search(r'actor_type: \w*\(?"minecraft:(cow)"', record['debug'])):
+            RID[int(TARGET.search(record['debug']).group(1))] = kind.group(1)
         if current is None:
             continue
         rel = record['tick'] - current['tick']
@@ -189,8 +202,16 @@ def summarise(record, rel):
             yaw = re.search(r'rotation: Vec2 \{ x: [-\d.e]+, y: ([-\d.e]+) \}', d).group(1)
             pos = vec(re.search(r'position: ' + VEC, d))
             return ('tp', rel, f'{who} pos={pos} yaw={float(yaw)}')
-    if name == 'AddActorPacket' and who == 'C' and 'snowball' in d:
-        return ('spawn', rel, 'snowball')
+    if name == 'AddActorPacket' and who == 'C' and (thrown := re.search(r'"minecraft:(snowball|egg)"', d)):
+        return ('spawn', rel, thrown.group(1))
+    if name == 'AddItemActorPacket' and who == 'C':
+        return ('drop', rel, held(d))
+    if name == 'MobEquipmentPacket' and who == 'C' and 'container_id: 0' in d:
+        return ('holds', rel, f'{name_of(int(TARGET.search(d).group(1)))} {held(d)}')
+    if name == 'UpdateBlockPacket' and who == 'C' and SPOT in d:
+        return ('block', rel, re.search(r'runtime_id: (\d+)', d).group(1))
+    if name == 'ItemStackResponsePacket' and who == 'A':
+        return ('answer', rel, ', '.join(re.findall(r'result: (\w+)', d)))
     if name == 'ContainerOpenPacket' and who == 'A':
         return ('open', rel, 'inventory')
     if name == 'TextPacket' and who == 'C' and 'order-probe' in d:
@@ -246,7 +267,7 @@ def outcome(trial) -> str:
         if kind == 'tp' and not text.startswith('C'):
             continue
         if kind in ('hurt', 'health', 'motion', 'crit', 'correct', 'death', 'sound', 'tp', 'chat', 'swing',
-                    'spawn', 'open'):
+                    'spawn', 'open', 'drop', 'holds', 'block', 'answer'):
             parts.append(f'{rel:+d} {kind} ' + relative_stamp(trial, text))
     return '\n      '.join(parts)
 

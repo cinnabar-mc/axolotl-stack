@@ -15,8 +15,8 @@ use tokio::sync::mpsc;
 use crate::ecs::resources::TickCounter;
 use crate::entity::EntityRandom;
 use crate::entity::components::{
-    GameMode, Health, HeldSlot, MainInventory, PhysicsBody, Player, PlayerSession, PlayerUuid,
-    Position, Rotation, RuntimeEntityId, RuntimeId,
+    GameMode, Health, HeldSlot, MainInventory, Player, PlayerSession, PlayerUuid, Position,
+    Rotation, RuntimeEntityId, RuntimeId,
 };
 use crate::entity::definition::flags::ActorFlags;
 use crate::entity::mob::components::{AgeableConfig, BreedableConfig};
@@ -511,14 +511,14 @@ fn cow_spawn_egg_on_a_cow_spawns_a_calf() {
 }
 
 /// A client only says which mob it means. One farther from the player's eye
-/// than a hit reaches, 6 blocks to its box and 12 in creative, is not fed,
+/// than a hit reaches, 6.7 blocks to its feet and 12 in creative, is not fed,
 /// dyed, milked or tamed; nor is one within reach of a dead player.
 #[test]
 fn a_mob_out_of_reach_is_not_fed_dyed_or_milked() {
     use crate::entity::mob::components::color::{ActorColor, set_color};
     use crate::entity::mob::interaction::actions::{MobActionQueue, apply_mob_actions};
     use crate::entity::mob::life::pets::is_tamed;
-    for (mode, reach) in [(GameMode::Survival, 6.0), (GameMode::Creative, 12.0)] {
+    for (mode, reach) in [(GameMode::Survival, 6.7), (GameMode::Creative, 12.0)] {
         let mut h = harness(mode);
         let player = h.player;
         h.world()
@@ -548,9 +548,8 @@ fn a_mob_out_of_reach_is_not_fed_dyed_or_milked() {
                 h.hold(item, 1);
                 let world = h.world();
                 let feet = world.get::<Position>(target).unwrap().0;
-                let side = world.get::<PhysicsBody>(target).unwrap().width * 0.5;
                 // At the height of its feet, so the distance is level.
-                world.get_mut::<Position>(player).unwrap().0 = feet + DVec3::X * (side + distance);
+                world.get_mut::<Position>(player).unwrap().0 = feet + DVec3::X * distance;
                 let transaction = ItemUseOnActorInventoryTransaction {
                     runtime_id: ActorRuntimeId {
                         actor_runtime_id: world.get::<RuntimeId>(target).unwrap().0 as u64,

@@ -61,7 +61,7 @@ use crate::entity::mob::{
     Inherited, MobKind, SpawnCause, armor_stand, constants, gear, mounts, spawn_mob,
     spawn_offspring,
 };
-use crate::entity::player_life::pvp::CREATIVE_REACH;
+use crate::entity::player_life::pvp::{CREATIVE_REACH, SURVIVAL_REACH};
 use crate::item::ItemStack;
 use crate::protection::{Exploit, Protection};
 use crate::registry::collision::Aabb;
@@ -154,13 +154,8 @@ pub fn player_interact(
     }
 }
 
-/// Whether `player` is alive and `target`'s box (its position, for an actor
-/// without one) within reach of its eye. The client only says which actor it
-/// means.
-///
-/// Provisional, as BDS's reach for interactions is not measured: that of its
-/// hits, [`constants::MELEE_REACH`] on a mob and, for a creative player,
-/// [`CREATIVE_REACH`] on another player. Walls do not count, as for hits.
+/// Whether `player` is alive and `target`'s place within [`reach`] of its eye.
+/// The client only says which actor it means.
 pub(crate) fn within_reach(world: &World, player: Entity, target: Entity) -> bool {
     let (Some(eye), Some(feet)) = (
         world.get::<Position>(player).map(|position| position.0),
@@ -168,17 +163,28 @@ pub(crate) fn within_reach(world: &World, player: Entity, target: Entity) -> boo
     ) else {
         return false;
     };
-    let nearest = world.get::<PhysicsBody>(target).map_or(feet, |body| {
-        let aabb = Aabb::from_feet(feet, body.width, body.height);
-        eye.clamp(aabb.min, aabb.max)
-    });
-    let reach = if world.get::<GameMode>(player) == Some(&GameMode::Creative) {
+    // A minecart's and a boat's place is above its feet, as viewers are told it.
+    let place = feet
+        + DVec3::Y
+            * world
+                .get::<PhysicsBody>(target)
+                .map_or(0.0, |body| body.network_y_offset);
+    let reach = reach(world, player);
+    !world.get::<Health>(player).is_some_and(Health::is_dead)
+        && eye.distance_squared(place) <= reach * reach
+}
+
+/// How far `player`'s eye may be from the place of what it clicks or hits:
+/// BDS 1.26.51 looks at the distance to the actor's feet, not to its box, for
+/// name tags, leads, food, buckets, shears, dyes, minecarts and blows alike,
+/// through walls too, on mobs from a rabbit to a happy ghast
+/// (`measured/mobs/hands.json`, `reach`). The same as between players.
+pub(crate) fn reach(world: &World, player: Entity) -> f64 {
+    if world.get::<GameMode>(player) == Some(&GameMode::Creative) {
         CREATIVE_REACH
     } else {
-        constants::MELEE_REACH
-    };
-    !world.get::<Health>(player).is_some_and(Health::is_dead)
-        && eye.distance_squared(nearest) <= reach * reach
+        SURVIVAL_REACH
+    }
 }
 
 /// `minecraft:is_dyeable`: a dye recolours the actor to the dye's colour and
@@ -199,6 +205,14 @@ fn apply_dye(world: &mut World, player: Entity, target: Entity, held: &ItemStack
         return false;
     };
     if crate::entity::mob::components::color::color_of(world, target) == Some(colour) {
+        return false;
+    }
+    // A wolf's collar is its owner's to dye, a cat's anybody's (BDS 1.26.51,
+    // `measured/mobs/hands.json`, `collars`).
+    let wolf = world
+        .get::<crate::entity::mob::MobKind>(target)
+        .is_some_and(|kind| &*kind.0.identifier == "minecraft:wolf");
+    if wolf && !crate::entity::mob::life::pets::owns(world, player, target) {
         return false;
     }
     crate::entity::mob::components::color::set_color(

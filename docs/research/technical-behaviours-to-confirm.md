@@ -127,7 +127,7 @@ What BDS 1.26.51 really duplicates, so that each one can be left out knowingly o
 | L2 | `/locate biome` where the first candidate (32 blocks west and north) has another biome: the next candidates in order, the farthest one, a cave biome | `/locate` | open |
 | L3 | `/locate structure <name> true` beside a structure whose chunks are saved but not loaded | `/locate` | open |
 | L4 | A treasure map from a chest: its NBT, when the place is chosen (chest filled, opened, map taken), scale and first pixels, and what a second map from beside it leads to | explorer maps | open |
-| L5 | `/place feature` in the air, at the edge of the loaded chunks and above the world: the answers, and whether a part of it is built | `/place` | open |
+| L5 | `/place feature` in the air, at the edge of the loaded chunks and above the world: the answers, and whether a part of it is built | `/place` | answered: it does not fit, and nothing is built; open is why a geode in the air of the last loaded chunk answers that it succeeded (`tools/bds-sweep/place.py`, `crates/unastar/src/command/exec/testdata/bds-place.json`) |
 | L6 | A filled map with paper, empty maps and a compass in the crafting grid, and a name typed at the cartography table: the requests a client sends and the item it gets | maps | open |
 
 ## Known differences that are ours on purpose

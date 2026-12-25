@@ -13,7 +13,8 @@
 //! - Every use of a book on air, signed or not, tells the player its attributes and actor data
 //!   again, whole.
 //! - Opening a book with no `pages` gives it an empty `pages` list and
-//!   resends the inventory (the four containers and `PlayerHotbar`).
+//!   resends the inventory (the four containers and `PlayerHotbar`), after the six blocks
+//!   around the place the use names ([`correct_blocks`]).
 //! - `ReplacePage` and `AddPage` past the last page pad the book with empty
 //!   pages; a book holds at most [`MAX_PAGES`] pages, so an index of 50 or
 //!   more, or adding to a full book, is refused. `DeletePage` and `SwapPages`
@@ -35,6 +36,7 @@
 //!   [`sync_interact_text`]).
 
 use bevy_ecs::prelude::*;
+use glam::IVec3;
 use jolyne::valentine::types::{
     ActorRuntimeId, DataItemEntry, DataItemEntryPayload, DataItemStringPayload, EnumsDataItemType,
     PropertySyncData, SynchedActorDataCopyableDataList,
@@ -45,8 +47,8 @@ use jolyne::valentine::types::{
     NormalTransactionData,
 };
 use jolyne::valentine::{
-    BookEditPacket, InventoryTransactionPacket, McpePacket, SetActorDataPacket,
-    UpdateAttributesPacket, actor_data_i_ds as actor_data_ids,
+    BlockPos, BookEditPacket, InventoryTransactionPacket, McpePacket, SetActorDataPacket,
+    UpdateAttributesPacket, UpdateBlockPacket, actor_data_i_ds as actor_data_ids,
 };
 use zuri_nbt::{NBTTag, tag};
 
@@ -58,6 +60,7 @@ use crate::item::ItemStack;
 use crate::item::enchant::{item_tag, try_with_item_tag};
 use crate::network::packet_limits::BOOK_TEXT_MAX_CHARS;
 use crate::registry::{ItemRegistry, item::ItemType};
+use crate::world::ecs::{ChunkManager, ChunkViewers, world_to_chunk_coords};
 
 /// The most pages a book holds.
 pub const MAX_PAGES: usize = 50;
@@ -422,20 +425,70 @@ pub fn edit_transaction(
 
 /// Opens the book and quill in hotbar `slot` for editing (the item use of a
 /// book on air). A book without pages gets an empty page list, and the client
-/// its inventory again, as BDS does.
-pub fn open(world: &mut World, player: Entity, slot: u8, stack: &ItemStack) {
+/// its inventory again and the blocks around the place and face its use `named`, as BDS
+/// does (`protocol/book-blocks`).
+pub fn open(
+    world: &mut World,
+    player: Entity,
+    slot: u8,
+    stack: &ItemStack,
+    named: Option<(IVec3, u8)>,
+) {
     world.entity_mut(player).insert(OpenBook { slot });
-    tell_itself(world, player);
-    if pages(stack).is_some() {
-        return;
+    let opened = match pages(stack) {
+        None => with_pages(stack, &[]),
+        Some(_) => None,
+    };
+    if let (Some(_), Some((place, face))) = (&opened, named) {
+        correct_blocks(world, player, place, face);
     }
-    let Some(opened) = with_pages(stack, &[]) else {
+    tell_itself(world, player);
+    let Some(opened) = opened else {
         return;
     };
     if let Some(mut inventory) = world.get_mut::<MainInventory>(player) {
         let _ = inventory.0.set_item(usize::from(slot), opened);
     }
     super::join::send_inventory_contents(world, player);
+}
+
+/// Tells `player` again what the block at `place` is and the one on its `face`, each with
+/// the one above and below. Only of chunks it sees: what it named may be anywhere.
+fn correct_blocks(world: &World, player: Entity, place: IVec3, face: u8) {
+    const FAR: i32 = 1 << 30;
+    if place.cmple(IVec3::splat(-FAR)).any() || place.cmpge(IVec3::splat(FAR)).any() {
+        return;
+    }
+    let (Some(session), Some(chunks)) = (
+        world.get::<PlayerSession>(player),
+        world.get_resource::<ChunkManager>(),
+    ) else {
+        return;
+    };
+    let beside = super::placement::face_offset(face).map(|offset| place + offset);
+    for block in [Some(place), beside].into_iter().flatten() {
+        for at in [block, block + IVec3::Y, block - IVec3::Y] {
+            let (x, z) = world_to_chunk_coords(at.x, at.z);
+            let seen = chunks
+                .get_by_coords(x, z)
+                .and_then(|chunk| world.get::<ChunkViewers>(chunk))
+                .is_some_and(|viewers| viewers.contains(player));
+            let state = super::blocks::block_at(world, (at.x, at.y, at.z)).filter(|_| seen);
+            let Some(state) = state else {
+                continue;
+            };
+            let _ = session.send(McpePacket::from(UpdateBlockPacket {
+                block_position: BlockPos {
+                    x: at.x,
+                    y: at.y,
+                    z: at.z,
+                },
+                block_runtime_id: super::types::block_network_ids(world).to_wire(state),
+                flags: 3,
+                layer: 0,
+            }));
+        }
+    }
 }
 
 /// `player` reads a signed book: only what every use of a book does.

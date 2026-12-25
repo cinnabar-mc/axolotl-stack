@@ -292,7 +292,8 @@ pub(crate) enum NotBuilt {
     /// It does not fit where it was to be, or a block that holds something is in
     /// its way.
     NoRoom,
-    /// It looked at blocks that are not loaded.
+    /// It looked at blocks that are not loaded: no room either, for `/place`
+    /// (`command/exec/testdata/bds-place.json`, `ore at the last loaded chunk`).
     NotLoaded,
 }
 
@@ -397,7 +398,8 @@ fn hang_nest<T: LitTarget>(world: &mut T, foot: IVec3, rng: &mut impl Rng) {
 }
 
 /// Put what `place` makes at `origin` into the world, in place of the plants on
-/// `cleared`: all of it, or nothing. A feature that `digs` takes blocks away too.
+/// `cleared`: all of it, or nothing. A feature that `digs` takes blocks away too, and goes
+/// round those that hold something.
 pub(super) fn build<T: LitTarget>(
     world: &mut T,
     place: impl FnOnce(&mut Plot<'_>, &mut FeatureRandom, BlockPos) -> bool,
@@ -406,7 +408,7 @@ pub(super) fn build<T: LitTarget>(
     digs: bool,
     rng: &mut impl Rng,
 ) -> Result<(), NotBuilt> {
-    let changes = {
+    let mut changes = {
         let mut plot = Plot::new(&*world, cleared, rng.next_u64() as i64);
         let mut random = FeatureRandom::new(rng.next_u64() as i64);
         let at = BlockPos::new(origin.x, origin.y, origin.z);
@@ -419,6 +421,9 @@ pub(super) fn build<T: LitTarget>(
         }
         plot.finish(cleared, digs)
     };
+    if digs {
+        changes.retain(|&(pos, _)| !world.has_actor(pos));
+    }
     commit(world, &changes)
 }
 
