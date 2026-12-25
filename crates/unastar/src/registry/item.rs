@@ -36,7 +36,7 @@ const KEPT: u32 = u32::MAX;
 /// What clients are shown such an item as.
 pub(crate) const SHOWN_AS: &str = "minecraft:unknown";
 /// The most any item stacks to.
-const LARGEST_STACK: u8 = 64;
+pub(crate) const LARGEST_STACK: u8 = 64;
 
 impl ItemEntry {
     pub fn new(id: u32, data: ItemData, components: ItemComponents) -> Result<Self, RegistryError> {

@@ -431,11 +431,15 @@ A saved item that no item is registered for, in a container, a block, a mob, an 
 - **WHEN** a player with 40 `addon:gone` joins a server without that pack, leaves, and joins with the pack again
 - **THEN** it has 40 `addon:gone` with their data
 
+#### Scenario: A carried shulker box
+- **WHEN** a shulker box with 64 ender pearls, which now stack to 16, is placed
+- **THEN** it holds 64
+
 #### Scenario: A creative client moves one
 - **WHEN** a client names the item it was shown in an inventory transaction
 - **THEN** the transaction is refused, and the item keeps its name
 
-Evidence: crates/unastar/src/registry/item.rs (`ItemRegistry::saved_type`, test `a_saved_item_nobody_registers_keeps_its_name_and_nothing_else`), crates/unastar/src/block_entity/mod.rs (test `what_a_container_held_is_written_back`), crates/unastar/src/server/game/mod.rs (test `items_of_changed_packs_are_kept`), crates/unastar/src/entity/mob/persistence/tests.rs (`an_item_in_a_mobs_care_survives_a_reload`), crates/unastar/src/entity/mob/tests/villager.rs (`a_villager_keeps_offers_of_items_nobody_registers`)
+Evidence: crates/unastar/src/registry/item.rs (`ItemRegistry::saved_type`, test `a_saved_item_nobody_registers_keeps_its_name_and_nothing_else`), crates/unastar/src/block_entity/mod.rs (test `what_a_container_held_is_written_back`), crates/unastar/src/server/game/mod.rs (test `items_of_changed_packs_are_kept`), crates/unastar/src/server/game/containers/tests/shulker.rs (`a_made_up_box_holds_only_what_a_box_can`, `a_creative_client_names_only_listed_and_held_items`), crates/unastar/src/entity/mob/persistence/tests.rs (`an_item_in_a_mobs_care_survives_a_reload`), crates/unastar/src/entity/mob/tests/villager.rs (`a_villager_keeps_offers_of_items_nobody_registers`)
 
 ### Requirement: A player record holds only finite numbers
 A player record SHALL never be written with a number that is not finite: such a position is left out, and any other such number is written as a new player's, with an error in the log. A record that has one (JSON `null`) MUST load the same way instead of refusing the join, and a player whose record has no position joins at the spawn point, also when the last-position file names a place.
