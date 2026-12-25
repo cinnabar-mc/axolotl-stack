@@ -117,21 +117,12 @@ fields that have no published schema). Status per group:
 | Entity sensor (`mob/life/entity_sensor.rs`) | an actor is in range when its box touches the mob's box grown by the range (box of the range around the feet when not relative); looks 1 tick + `cooldown` apart | **Provisional:** the published field descriptions; Java Edition's armadillo looks in the same 7 × 2 box |
 | Damage sensor modifier (`mob/combat/damage_sensor.rs`) | (damage + `damage_modifier`) × `damage_multiplier` | **Provisional:** the sign from the same notes (goats, modifier -10: falls of 16 and 24 blocks dealt 3 and 11), the order from Java Edition's armadillo (half of the damage less one) |
 | Entity sensor and genetics defaults (`provisional.rs`) | `entity_sensor`: `cooldown` -1, `minimum_count` 1, `maximum_count` -1, `range` [10, 10], `relative_range` true, `find_players_only`, `require_all` false, `y_offset` 0; `genetics`: `mutation_rate` 0.03125, a gene's -1 (the component's), `use_simplified_breeding` false | Mojang forms `minecraft_entity_sensor` and `minecraft_genetics`; the form gives `use_simplified_breeding` no default |
+| Riding (`entity/riding/`, `mob/ai/mount.rs`) | a player's feet 0.4 below its seat, so actor data key 56 is the seat + 1.22001; a rider gets off to the mount's right, left, then behind and ahead, onto ground at most 3 down or 1 up; `find_mount`: one search a second, `start_delay` in ticks, mounts within sqrt((2 x width)^2 + the mount's width); paths for a rider's target every 10 ticks; a steered mount ramps its speed like a walking mob and jumps at a block; a player mounts from as far as it can hit | None of it is measured. The 0.4 follows from the 1.02001 public servers send for a boat's driver (seat -0.2); the rest is ours. Seats, families, riders, turn share and limit, boost and its item come from the packs and the published defaults |
 
 Components accepted without server behaviour so the vanilla cow, pig and
 sheep compile (`entity/mob/components/mod.rs` `ACCEPTED_WITHOUT_BEHAVIOUR`):
-`leashable`, `leashable_to`, `balloonable`, `rideable`,
-`behavior.mount_pathing`,
+`leashable`, `leashable_to`, `balloonable`,
 `game_event_movement_tracking` (only vibration listeners consume its game
-events), and for the pig `boostable`, `item_controllable`,
-`behavior.controlled_by_player` (all need riding) and `transformation` (the
-pig's is only gained from a lightning strike; only a transformation naming
-nothing but its target, the mooshroom's, runs). Removed when leads, riding, vibrations and
-lightning land. The endermite adds `block_climber` (scaffolding climbing is
-not implemented) and `can_stand_on_powder_snow` (powder snow has no sinking
-or freezing behaviour on the server); the skeleton and stray add
-`freezing_immune` (nothing freezes on the server), and the magma cube
-`freezing_vulnerable` (for the same reason); the spider and cave spider add `addrider` (riding is not implemented: the one-in-a-hundred jockey spawns without its rider) and `block_movement_slowdown_immunity` (no block slows a mob on the server); the iron golem adds `behavior.defend_village_target`, `behavior.move_through_village`, `behavior.move_towards_dwelling_restriction`, `behavior.offer_flower` and `dweller` (villages are not implemented) and `preferred_path` (path searches weigh no block costs).
-lightning land. The spider
-and cave spider add `addrider` (riding is not implemented: the one-in-a-hundred jockey
-spawns without its rider).
+events), and a `transformation` with more than a target, a fixed delay, a sound
+and kept equipment (the pig's and the mooshroom's run). Removed when leads and
+vibrations land. The iron golem adds `behavior.defend_village_target`, `behavior.move_through_village`, `behavior.move_towards_dwelling_restriction`, `behavior.offer_flower` and `dweller` (villages are not implemented) and `preferred_path` (path searches weigh no block costs).

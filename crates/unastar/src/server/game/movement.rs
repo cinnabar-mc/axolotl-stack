@@ -7,7 +7,9 @@
 //! judged against it, as BDS 1.26.51 does (`player_life::authority`, which
 //! answers with `CorrectPlayerMovePrediction`); inputs the simulation does
 //! not cover are trusted within [`MAX_AUTH_INPUT_MOVE_DELTA_PER_TICK`].
-//! A client's flight toggles count only in a game mode that can fly.
+//! A client's flight toggles count only in a game mode that can fly. A
+//! player that rides stays on its seat (`entity::riding`): neither its position
+//! nor its movement toggles are read.
 //! Each input's move (the copy's) and the sprint, swim and glide toggles it
 //! asks for go to [`PlayerMoves`], which `player_life::motion::settle_moves`
 //! applies right after (acceptance, `MOVING`, food exhaustion). Forwards
@@ -40,6 +42,7 @@ use crate::entity::player_life::authority::{
 use crate::entity::player_life::environment::PlayerFall;
 use crate::entity::player_life::motion::{Move, PlayerMoves, Toggles, has_elytra};
 use crate::entity::player_life::pvp::{InputStart, Swing};
+use crate::entity::riding::Riding;
 use crate::server::game::types::BlockRegistryResource;
 use crate::world::ChunkManager;
 use crate::world::ecs::ChunkData;
@@ -79,6 +82,8 @@ pub(crate) struct MovementWorld<'a, 'w, 's> {
     chunk_data: &'a Query<'w, 's, &'static ChunkData>,
     registry: Option<&'a BlockRegistryResource>,
     table: Option<&'a MotionTable>,
+    /// Players that ride: their mount moves them, whatever they report.
+    riders: &'a Query<'w, 's, (), With<Riding>>,
 }
 
 impl<'a, 'w, 's> MovementWorld<'a, 'w, 's> {
@@ -117,6 +122,7 @@ pub fn apply_movement(
     mut starts: Query<&mut InputStart>,
     tick: Option<Res<crate::ecs::resources::TickCounter>>,
     sleepers: Query<(), With<crate::entity::player_life::sleep::Sleeping>>,
+    riders: Query<(), With<Riding>>,
 ) {
     let now = tick.map_or(0, |tick| tick.current);
     let _span = tracing::info_span!("apply_movement", count = queue.0.len()).entered();
@@ -125,6 +131,7 @@ pub fn apply_movement(
         chunk_data: &chunk_data,
         registry: registry.as_deref(),
         table: table.as_deref(),
+        riders: &riders,
     };
     for (entity, input) in queue.0.drain(..) {
         match input {
@@ -301,7 +308,9 @@ fn process_auth_input(
     let may_fly = condition
         .as_ref()
         .is_some_and(|condition| condition.mode.allows_flight());
-    let flying = may_fly && (state.flying || has(Flag::Startflying)) && !has(Flag::Stopflying);
+    let riding = world.riders.contains(entity);
+    let flying =
+        may_fly && !riding && (state.flying || has(Flag::Startflying)) && !has(Flag::Stopflying);
 
     let old_pos = pos.0;
     let situation = condition
@@ -309,7 +318,11 @@ fn process_auth_input(
         .map_or_else(Situation::default, |condition| {
             situation_of(condition, flying)
         });
-    let outcome = judge_position(entity, pk, old_pos, motion, &situation, world)?;
+    let outcome = if riding {
+        crate::entity::riding::seats::seated(old_pos)
+    } else {
+        judge_position(entity, pk, old_pos, motion, &situation, world)?
+    };
     let new_pos = outcome.position;
     pos.0 = new_pos;
     state.flying = flying;
@@ -376,13 +389,17 @@ fn process_auth_input(
                 on_ground: input.on_ground,
             },
             pk.move_vector.y > 0.0,
-            Toggles {
-                start_sprint: has(Flag::Startsprinting),
-                stop_sprint: has(Flag::Stopsprinting),
-                start_swim: has(Flag::Startswimming),
-                stop_swim: has(Flag::Stopswimming),
-                start_glide: has(Flag::Startgliding),
-                stop_glide: has(Flag::Stopgliding),
+            if riding {
+                Toggles::default()
+            } else {
+                Toggles {
+                    start_sprint: has(Flag::Startsprinting),
+                    stop_sprint: has(Flag::Stopsprinting),
+                    start_swim: has(Flag::Startswimming),
+                    stop_swim: has(Flag::Stopswimming),
+                    start_glide: has(Flag::Startgliding),
+                    stop_glide: has(Flag::Stopgliding),
+                }
             },
         );
     }

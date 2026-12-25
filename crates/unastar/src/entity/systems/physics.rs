@@ -24,6 +24,7 @@ use self::contact::BlockContact;
 
 use crate::entity::components::*;
 use crate::entity::effects::{EffectPhysics, LEVITATION_ACCELERATION, SLOW_FALLING_GRAVITY};
+use crate::entity::riding::Riding;
 use crate::registry::BlockRegistry;
 use crate::registry::block::{BlockId, LiquidKind, LiquidState};
 use crate::registry::collision::{Aabb, block_collision_aabbs, collision_state};
@@ -799,9 +800,7 @@ fn step_living(
             }
         },
     );
-    contact.pricked = contact.thorns
-        && result.moved.x.abs().max(result.moved.z.abs())
-            >= crate::entity::mob::constants::SWEET_BERRY_MIN_MOVE;
+    contact.pricked = contact.pricks(result.moved);
     let blocked_horizontally = result.moved.x != velocity.x || result.moved.z != velocity.z;
     if result.moved.x != velocity.x {
         velocity.x = 0.0;
@@ -879,7 +878,8 @@ fn step_living(
 
 /// System: move every physics body one tick against block collision.
 ///
-/// Bodies whose own chunk is not loaded are frozen until it loads. Bodies
+/// Bodies whose own chunk is not loaded are frozen until it loads, and a
+/// rider goes where its mount goes (`entity::riding::seats`). Bodies
 /// with a [`FallDistance`] accumulate the distance they fall: while airborne
 /// every downward move adds to it and any other move resets it, travelling
 /// in water or in a block that breaks falls resets it, and touching the
@@ -888,18 +888,21 @@ fn step_living(
 #[allow(clippy::type_complexity)]
 pub fn tick_physics(
     blocks: WorldBlocks,
-    mut query: Query<(
-        &mut Position,
-        &mut Velocity,
-        &mut OnGround,
-        &PhysicsBody,
-        &Age,
-        Option<&mut FallDistance>,
-        Option<&EffectPhysics>,
-        Option<&mut WallClimbing>,
-        Has<Swimming>,
-        Option<&mut BlockContact>,
-    )>,
+    mut query: Query<
+        (
+            &mut Position,
+            &mut Velocity,
+            &mut OnGround,
+            &PhysicsBody,
+            &Age,
+            Option<&mut FallDistance>,
+            Option<&EffectPhysics>,
+            Option<&mut WallClimbing>,
+            Has<Swimming>,
+            Option<&mut BlockContact>,
+        ),
+        Without<Riding>,
+    >,
 ) {
     for (
         mut position,

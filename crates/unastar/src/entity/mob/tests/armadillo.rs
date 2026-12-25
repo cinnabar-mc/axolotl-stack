@@ -260,6 +260,8 @@ fn an_armadillo_sheds_scutes_by_itself_and_under_a_brush() {
     a.hold("minecraft:brush", 1);
     let player = a.player;
     for brushed in 1..=5 {
+        // A mob gives one interaction a tick.
+        a.ticks(1);
         a.interact(mob);
         assert_eq!(a.take_drops(), [(SCUTE.to_owned(), 1)], "brush {brushed}");
         let held = a.world().get::<MainInventory>(player).unwrap();

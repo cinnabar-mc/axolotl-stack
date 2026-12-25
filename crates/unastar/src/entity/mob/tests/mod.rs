@@ -6,7 +6,8 @@
 //! ([`passive`]), the zombie ([`zombie`]), the other hostile mobs
 //! ([`hostile`]), door breaking ([`doors`]), environment sensors and
 //! timers ([`sensors`]), anger replayed against BDS captures ([`anger`]),
-//! projectile actors replayed against BDS captures ([`projectiles`]), the
+//! projectile actors replayed against BDS captures ([`projectiles`]), mobs
+//! and players riding mobs ([`riding`]), the
 //! silverfish replayed against BDS sweeps ([`silverfish`]), the polar bear
 //! replayed against BDS sweeps ([`polar_bear`]), the slime and
 //! magma cube replayed against BDS sweeps ([`slime`]), the enderman's
@@ -38,6 +39,7 @@ mod passive;
 mod polar_bear;
 mod projectiles;
 mod rabbit;
+mod riding;
 mod sensors;
 mod shooters;
 mod silverfish;

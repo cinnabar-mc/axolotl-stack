@@ -422,7 +422,9 @@ pub fn sync_mob_viewers(
     tick: Res<TickCounter>,
     items: Option<Res<ItemRegistryResource>>,
     config: Option<Res<ServerConfigResource>>,
+    links: crate::entity::riding::links::Links,
     mut mobs: Query<(
+        Entity,
         &MobKind,
         &RuntimeId,
         &Position,
@@ -459,6 +461,7 @@ pub fn sync_mob_viewers(
         }
     };
     for (
+        mob,
         kind,
         runtime_id,
         position,
@@ -533,7 +536,7 @@ pub fn sync_mob_viewers(
         if !changes.fresh.is_empty() {
             let (shown_position, shown_velocity, shown_rotation) =
                 net.shown(position.0, velocity.0, *rotation);
-            let spawn = McpePacket::from(add_actor_packet(
+            let mut spawn = add_actor_packet(
                 &kind.0.identifier,
                 runtime_id.0,
                 shown_position,
@@ -543,7 +546,9 @@ pub fn sync_mob_viewers(
                 &metadata,
                 properties,
                 &attributes,
-            ));
+            );
+            spawn.actor_links = links.of(mob);
+            let spawn = McpePacket::from(spawn);
             let equipment = gear
                 .as_deref()
                 .filter(|gear| gear.count() > 0)

@@ -26,6 +26,7 @@ mod stack;
 
 pub use compiled::{
     CompiledDefinition, ComponentGroupId, ComponentKindId, ComponentKinds, ComponentKindsBuilder,
-    DefinitionState, GroupChange, apply_pending_definitions, attach_definition, queue_group_change,
+    DefinitionState, GroupChange, apply_pending_definition, apply_pending_definitions,
+    attach_definition, queue_group_change,
 };
 pub use error::{ComponentCompileError, ComponentError, CompositionError, DefinitionError};

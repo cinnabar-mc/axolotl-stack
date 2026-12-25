@@ -39,7 +39,7 @@ use crate::entity::mob::net::sound::play_level_sound;
 use crate::entity::mob::state::Dead;
 use crate::entity::player_life::environment::{end_fall, ignite_player};
 use crate::entity::player_life::hurt::{self, PlayerHit};
-use crate::entity::player_life::pvp::{self, InputStart, Swing};
+use crate::entity::player_life::pvp::{self, Swing};
 use crate::item::ItemStack;
 use crate::item::enchanting::is_enchanted_book;
 
@@ -271,10 +271,6 @@ fn end_smash(
     fall: f64,
 ) {
     end_fall(world, attacker);
-    if let Some(mut start) = world.get_mut::<InputStart>(attacker) {
-        start.swing.falling = false;
-        start.swing.fall_distance = 0.0;
-    }
     let grounded = match world.get::<PlayerInput>(target) {
         Some(input) => input.on_ground,
         None => world.get::<OnGround>(target).is_some_and(|ground| ground.0),

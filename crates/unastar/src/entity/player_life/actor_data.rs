@@ -19,6 +19,8 @@
 //!   swimming, gliding or crawling (a block's collision box is in the
 //!   standing box but not in the crawling one) and 0.2 × 0.2 dead or
 //!   asleep;
+//! - 56, 57 and 58, the seat of a riding player (`entity::riding::seats`),
+//!   with `RIDING` in key 0;
 //! - 92, the second flag word: `SLEEPING` while asleep, `HIDDEN_WHEN_INVISIBLE` and
 //!   `PUSH_TOWARDS_CLOSEST_SPACE`, `CRAWLING`, `BLOCKING` while sneaking,
 //!   `TRANSITION_BLOCKING` from the first sneak on, and `BLOCKED_USING_SHIELD`
@@ -67,6 +69,7 @@ use crate::entity::components::{
     EffectType, Effects, GameMode, Player, PlayerState, Position, RuntimeEntityId, input_tick_of,
 };
 use crate::entity::definition::metadata::EntityMetadata;
+use crate::entity::riding::{self, SeatData};
 use crate::server::game::item_use::ItemUsing;
 use crate::world::ecs::AwaitingSpawnStatus;
 
@@ -115,6 +118,8 @@ pub struct Synced {
     pub bed: IVec3,
     /// Key 133: where the player was when it last lay down.
     pub entered_bed: [f32; 3],
+    /// Keys 56 to 58: the seat of a riding player.
+    pub seat: SeatData,
 }
 
 impl Synced {
@@ -133,6 +138,7 @@ impl Synced {
             player_flags: 0,
             bed: IVec3::ZERO,
             entered_bed: [0.0; 3],
+            seat: SeatData::default(),
         }
     }
 }
@@ -307,6 +313,10 @@ pub fn player_flags(world: &World, player: Entity, using: bool) -> i64 {
         actor_flags::MOVING,
     );
     set(using, actor_flags::USINGITEM);
+    set(
+        riding::mount_of(world, player).is_some(),
+        actor_flags::RIDING,
+    );
     set(world.get::<Burning>(player).is_some(), actor_flags::ONFIRE);
     let effects = world.get::<Effects>(player);
     let invisible = effects.is_some_and(|effects| effects.has(EffectType::INVISIBILITY));
@@ -392,6 +402,7 @@ fn current(world: &World, player: Entity, data: &PlayerActorData) -> Synced {
         player_flags: if sleeping { PLAYER_FLAG_SLEEPING } else { 0 },
         bed: data.bed,
         entered_bed: data.entered_bed,
+        seat: riding::seat_data(world, player),
     }
 }
 
@@ -514,6 +525,23 @@ fn changed_rows(before: &Synced, now: &Synced, keys: Keys) -> Vec<DataItemEntry>
     }
     if with_box && now.height != before.height {
         rows.push(float(ids::RESERVED_054, now.height));
+    }
+    if !box_only && now.seat.offset != before.seat.offset {
+        rows.push(DataItemEntry {
+            id: ids::RESERVED_056,
+            payload: now.seat.offset_payload(),
+        });
+    }
+    if !box_only && now.seat.lock_degrees != before.seat.lock_degrees {
+        let lock = now.seat.lock_degrees;
+        rows.push(byte(
+            ids::SEAT_LOCK_PASSENGER_ROTATION,
+            i8::from(lock.is_some()),
+        ));
+        rows.push(float(
+            ids::SEAT_LOCK_PASSENGER_ROTATION_DEGREES,
+            lock.unwrap_or(0.0),
+        ));
     }
     if !box_only && now.flags2 != before.flags2 {
         rows.push(long(ids::RESERVED_092, now.flags2));
@@ -829,9 +857,15 @@ pub fn full_actor_data(name: &str, data: &PlayerActorData) -> Vec<DataItemEntry>
     m.set_float(ids::RESERVED_053, sent.width);
     m.set_float(ids::RESERVED_054, sent.height);
     m.set_int(ids::FUSE_TIME, -1);
-    m.set_payload(ids::RESERVED_056, vec3(0, 0.0, 0.0, 0.0).payload);
-    m.set_byte(ids::SEAT_LOCK_PASSENGER_ROTATION, 0);
-    m.set_float(ids::SEAT_LOCK_PASSENGER_ROTATION_DEGREES, 0.0);
+    m.set_payload(ids::RESERVED_056, sent.seat.offset_payload());
+    m.set_byte(
+        ids::SEAT_LOCK_PASSENGER_ROTATION,
+        i8::from(sent.seat.lock_degrees.is_some()),
+    );
+    m.set_float(
+        ids::SEAT_LOCK_PASSENGER_ROTATION_DEGREES,
+        sent.seat.lock_degrees.unwrap_or(0.0),
+    );
     m.set_byte(ids::SEAT_ROTATION_OFFSET, 0);
     m.set_float(ids::SEAT_ROTATION_OFFSET_DEGREES, 0.0);
     m.set_byte(ids::HAS_COMMAND_BLOCK, 0);
