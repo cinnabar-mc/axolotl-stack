@@ -188,10 +188,13 @@ to do something to its thrower first. One run per case, each control in the same
 
 - A pearl flies without drag: its velocity changes by 0.025 down a tick and by nothing else, in air and in water.
   It starts at 1.5 blocks a tick from the thrower's eye.
-- **Water does not act on it** (`bubbles`, first run): dropped straight down 40 blocks of still water it falls by the same 0.025 a
-  tick as in air, and thrown up from the bottom it rises as in air. Bubble columns: being measured again, because the pools of
-  this run turned out to hold plain water (soul sand laid before the water makes no column). An earlier version of this
-  page said that bubbles do not hold a pearl; that was not shown.
+- **Water does not act on it, bubbles do** (`bubbles`; dropped straight down 40 blocks at 1.5 a tick, twice each, the columns checked
+  with `/testforblock` before; both throws alike):
+  - still water: the same 0.025 a tick faster as in air, down to the floor;
+  - a column over soul sand: 0.05 a tick **upwards** in all, so it turns after about 32 ticks and 27 blocks and rises with at most
+    0.7. It leaves the surface, falls back and goes on bobbing there: **a stasis chamber works**;
+  - a whirlpool over magma: braked at once to a steady 0.3 a tick downwards.
+  - The soul sand has to be placed under water that is already there: water filled in over it makes no column.
 - **It is saved** with its chunk like any actor: `Pos`, `Motion`, `OwnerNew` and `OwnerID` (both the thrower's unique id),
   `HasLeftOwner`, `PortalCooldown` 0. After a restart with only the other player online it flew on from there and
   landed; whom it pulls then is not measured.

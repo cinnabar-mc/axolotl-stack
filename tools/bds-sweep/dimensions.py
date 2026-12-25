@@ -818,6 +818,116 @@ def bubbles(args: argparse.Namespace) -> None:
         s.mark('end')
 
 
+# The stasis chamber: a glass pool 3 x 3 x 10 of bubbles, its surface at y -50;
+# a trapdoor over each cell of it in the layer above; a glass floor around.
+LID = 'fill 7 -49 7 9 -49 9 trapdoor ["direction"=0,"open_bit"={0},"upside_down_bit"=false]'
+
+
+def chamber(s: Session) -> None:
+    s.cmd('fill 5 -61 5 11 -50 11 glass', 'fill 7 -60 7 9 -50 9 water', 'fill 5 -49 5 11 -44 11 air')
+    for i in range(9):
+        s.cmd(f'setblock {7 + i % 3} -61 {7 + i // 3} soul_sand')
+    time.sleep(4)
+    for y in (-60, -50):
+        if not block_is(s, 'overworld', 8, y, 8, 'bubble_column'):
+            raise RuntimeError(f'no bubble column at y {y}')
+
+
+def stasis(args: argparse.Namespace) -> None:
+    """An ender pearl held up by bubbles, and whom it pulls when a trapdoor
+    closes on it (Q7b): the cases (a) to (h) of the question."""
+    out = args.out
+    me = f'@a[name={PLAYER}]'
+    with Session('stasis', out, snapshot=True, difficulty='peaceful') as s:
+        s.cmd(*QUIET, 'gamerule falldamage false', 'gamerule doimmediaterespawn true')
+        s.load('nether', 0, 0)
+        s.cmd('execute in nether run fill -4 69 -4 4 75 4 glass', 'execute in nether run fill -3 70 -3 3 74 3 air')
+        s.join(OBSERVER)
+        s.order(OBSERVER, 'subchunks 0 0 0 0 1')
+        s.cmd(f'gamemode creative {OBSERVER}', f'tp {OBSERVER} 14.5 -60 14.5')
+        s.join(PLAYER)
+        time.sleep(1)
+        chamber(s)
+
+        def charge(label: str) -> None:
+            """Drops a pearl into the open chamber."""
+            s.mark(f'{label}-throw')
+            s.cmd(LID.format('true'))
+            up(s, 'overworld 9.85 -49 8.5', '90 90')
+            time.sleep(3.5)
+            if (pearl_at := where(s, PEARL)) is None:
+                raise RuntimeError(f'{label}: the pearl did not stay')
+            print(f'{label:16} floats at {pearl_at}', flush=True)
+
+        def close(label: str, wait: float = 3.0) -> None:
+            before = where(s, PEARL)
+            s.mark(f'{label}-close')
+            s.cmd(LID.format('false'))
+            time.sleep(wait)
+            print(f'{label:16} before {before} after {where(s, PEARL)} thrower {where(s, me)}', flush=True)
+            s.mark(f'{label}-end')
+            s.cmd(f'kill {PEARL}')
+
+        away = f'tp {PLAYER} 28.5 -60 8.5'
+        charge('a-20-away')
+        s.cmd(away)
+        time.sleep(30)
+        close('a-20-away')
+        charge('b-300-away')
+        s.cmd(f'tp {PLAYER} 308.5 -60 8.5')
+        time.sleep(4)
+        close('b-300-away')
+        charge('c-unloaded')
+        s.cmd(f'tp {PLAYER} 700.5 -60 8.5', f'tp {OBSERVER} 720.5 -60 8.5')
+        for _ in range(4):
+            time.sleep(5)
+            print('   nobody near: pearl', where(s, PEARL), flush=True)
+        s.cmd(f'tp {OBSERVER} 14.5 -60 14.5')
+        time.sleep(4)
+        close('c-unloaded')
+        charge('f-died')
+        s.cmd(f'spawnpoint {PLAYER} 28 -60 8', f'kill {PLAYER}')
+        time.sleep(4)
+        close('f-died')
+        charge('g-in-nether')
+        s.cmd(f'execute as {PLAYER} in nether run tp @s 0.5 70 0.5')
+        time.sleep(4)
+        close('g-in-nether')
+        s.cmd(f'execute as {PLAYER} in overworld run tp @s 28.5 -60 8.5')
+        time.sleep(3)
+        charge('h-and-back')
+        s.cmd(f'execute as {PLAYER} in nether run tp @s 0.5 70 0.5')
+        time.sleep(4)
+        s.cmd(f'execute as {PLAYER} in overworld run tp @s 28.5 -60 8.5')
+        time.sleep(4)
+        close('h-and-back')
+        charge('d-rejoined')
+        s.cmd(away)
+        time.sleep(1)
+        s.step(['quit', PLAYER])
+        shutil.move(s.out / PLAYER, s.out / f'{PLAYER}-1')
+        print('   thrower offline: pearl', where(s, PEARL), flush=True)
+        s.join(PLAYER)
+        s.order(PLAYER, 'subchunks 0 0 0 0 1')
+        time.sleep(3)
+        close('d-rejoined')
+        charge('e-restarted')
+        s.cmd(away)
+        time.sleep(1)
+        out = s.out
+    with Session('stasis-restarted', world_from=out / 'world', difficulty='peaceful') as s:
+        s.join(OBSERVER)
+        time.sleep(3)
+        print('   restarted, thrower offline: pearl', where(s, PEARL), flush=True)
+        s.join(PLAYER)
+        time.sleep(4)
+        before = where(s, PEARL)
+        s.mark('e-restarted-close')
+        s.cmd(LID.format('false'))
+        time.sleep(3)
+        print(f'e-restarted      before {before} after {where(s, PEARL)} thrower {where(s, me)}', flush=True)
+
+
 def pearl(args: argparse.Namespace) -> None:
     """Ender pearls that land while their thrower is elsewhere (Q7b). Thrown
     straight up from the superflat, a pearl flies for about 120 ticks: time to move the
@@ -1252,6 +1362,149 @@ def end(args: argparse.Namespace) -> None:
             print(label, 'after', where(s, f'@a[name={PLAYER}]'), flush=True)
 
 
+def compass(args: argparse.Namespace) -> None:
+    """Lodestone and recovery compasses across dimensions (Q13)."""
+    with Session('compass', args.out, snapshot=True, difficulty='peaceful') as s:
+        s.cmd(*QUIET, 'gamerule keepinventory true', 'gamerule doimmediaterespawn true')
+        plates(s)
+        s.join(PLAYER)
+        s.order(PLAYER, 'subchunks 0 0 0 0 1')
+        s.cmd(f'tp {PLAYER} 8.5 -60 5.5 0 30', 'setblock 8 -60 8 lodestone', f'clear {PLAYER}')
+        time.sleep(3)
+        home = f'execute as {PLAYER} in overworld run tp @s 8.5 -60 5.5 0 30'
+        for label, count in (('one', 1), ('sixteen', 16)):
+            s.cmd(f'clear {PLAYER}', f'give {PLAYER} compass {count}')
+            time.sleep(1)
+            s.order(PLAYER, 'select 0')
+            s.mark(f'click-{label}')
+            s.order(PLAYER, 'use-on 8 -60 8 1')
+            time.sleep(2)
+            s.mark(f'resync-{label}')
+            s.order(PLAYER, 'resync')
+            time.sleep(2)
+        s.cmd(f'clear {PLAYER}', f'give {PLAYER} compass 1')
+        time.sleep(1)
+        s.mark('click-again')
+        s.order(PLAYER, 'use-on 8 -60 8 1')
+        time.sleep(2)
+        s.mark('to-nether')
+        s.cmd(f'execute as {PLAYER} in nether run tp @s 8 71 8')
+        time.sleep(5)
+        s.mark('back')
+        s.cmd(home)
+        time.sleep(5)
+        s.mark('break')
+        s.cmd('setblock 8 -60 8 air destroy')
+        time.sleep(3)
+        s.mark('place-again')
+        s.cmd('setblock 8 -60 8 lodestone')
+        time.sleep(3)
+        s.cmd('execute in nether run setblock 8 71 12 lodestone', f'give {PLAYER} recovery_compass 1')
+        time.sleep(1)
+        s.mark('die-in-nether')
+        s.cmd(f'execute as {PLAYER} in nether run tp @s 8 71 8')
+        time.sleep(3)
+        s.cmd(f'kill {PLAYER}')
+        time.sleep(6)
+        s.mark('die-at-home')
+        s.cmd(f'kill {PLAYER}')
+        time.sleep(6)
+        s.mark('end')
+        time.sleep(1)
+
+
+def beds(args: argparse.Namespace) -> None:
+    """Beds and respawn anchors in the Nether and the End (Q9)."""
+    with Session('beds', args.out, snapshot=True, difficulty='easy') as s:
+        s.cmd(*QUIET, 'gamerule doimmediaterespawn true', 'gamerule keepinventory true', 'gamerule dofiretick false',
+              'time set 14000', 'gamerule dodaylightcycle false')
+        plates(s)
+        s.join(OBSERVER)
+        s.join(PLAYER)
+
+        def click(label: str, dimension: str, block: str, *before: str, item: str = '', clicks: int = 1, wait: float = 3.0) -> None:
+            x, y, z = PLATE[dimension]
+            run = IN[dimension]
+            s.cmd(f'{run}fill {x - 7} {y} {z - 7} {x + 7} {y} {z + 7} stone', f'{run}fill {x - 7} {y + 1} {z - 7} {x + 7} {y + 8} {z + 7} air')
+            s.cmd(f'execute as {OBSERVER} in {dimension} run tp @s {x + 6} {y + 1} {z + 6} 135 0', f'effect {OBSERVER} resistance 100 4 true')
+            s.cmd(f'execute as {PLAYER} in {dimension} run tp @s {x}.5 {y + 1} {z - 3}.5 0 30', f'clear {PLAYER}',
+                  f'effect {PLAYER} instant_health 1 10', f'{run}setblock {x} {y + 1} {z} {block}')
+            if item:
+                s.cmd(f'give {PLAYER} {item}')
+            s.cmd(*before)
+            time.sleep(4)
+            s.order(PLAYER, 'select 0')
+            time.sleep(0.2)
+            for n in range(clicks):
+                s.mark(f'{label}-{n}')
+                s.order(PLAYER, f'use-on {x} {y + 1} {z} 1')
+                time.sleep(wait)
+            print(label, 'block', block_at(s, dimension, x, y + 1, z), 'player', where(s, f'@a[name={PLAYER}]'), flush=True)
+
+        bed = 'bed ["direction"=0,"head_piece_bit"=false]'
+        for dimension in ('nether', 'the_end'):
+            click(f'bed-{dimension}', dimension, bed)
+            click(f'bed-{dimension}-rule-off', dimension, bed, 'gamerule respawnblocksexplode false')
+            s.cmd('gamerule respawnblocksexplode true')
+        for charge in range(5):
+            click(f'anchor-{charge}', 'nether', f'respawn_anchor ["respawn_anchor_charge"={charge}]', clicks=2)
+        click('anchor-0-glowstone', 'nether', 'respawn_anchor ["respawn_anchor_charge"=0]', item='glowstone 8', clicks=6, wait=1.2)
+        click('anchor-end', 'the_end', 'respawn_anchor ["respawn_anchor_charge"=1]')
+        click('anchor-end-rule-off', 'the_end', 'respawn_anchor ["respawn_anchor_charge"=1]', 'gamerule respawnblocksexplode false')
+
+
+def deaths(args: argparse.Namespace) -> None:
+    """Deaths in the Nether and the End and where the player comes back
+    (Q10): every packet up to the first inputs after the respawn."""
+    with Session('deaths', args.out, snapshot=True, difficulty='easy') as s:
+        s.cmd(*QUIET, 'gamerule keepinventory true', 'time set 14000', 'gamerule dodaylightcycle false')
+        plates(s)
+        s.join(OBSERVER)
+        s.join(PLAYER)
+        x, y, z = PLATE['nether']
+        s.cmd(f'execute as {OBSERVER} in nether run tp @s {x + 5} {y + 1} {z + 5}')
+
+        def die(label: str, dimension: str, *before: str) -> None:
+            x, y, z = PLATE[dimension]
+            s.cmd(f'execute as {PLAYER} in {dimension} run tp @s {x - 3} {y + 1} {z - 3} 0 0', *before)
+            time.sleep(4)
+            s.mark(label)
+            s.cmd(f'kill {PLAYER}')
+            time.sleep(8)
+            print(label, where(s, f'@a[name={PLAYER}]'), flush=True)
+
+        for immediate in ('false', 'true'):
+            s.cmd(f'gamerule doimmediaterespawn {immediate}')
+            tag = 'immediate' if immediate == 'true' else 'waits'
+            s.cmd(f'clearspawnpoint {PLAYER}')
+            die(f'nether-no-spawn-{tag}', 'nether')
+            die(f'end-no-spawn-{tag}', 'the_end')
+            s.cmd(f'execute as {PLAYER} in overworld run tp @s 0.5 -60 0.5 -90 0', 'setblock 2 -60 0 bed ["direction"=3,"head_piece_bit"=false]')
+            time.sleep(4)
+            s.order(PLAYER, 'use-on 2 -60 0 1')
+            time.sleep(1.5)
+            s.order(PLAYER, 'stop-sleeping')
+            time.sleep(1)
+            die(f'nether-bed-{tag}', 'nether')
+            for charge in (2, 1, 0):
+                anchor = f'execute in nether run setblock {x} {y + 1} {z} respawn_anchor ["respawn_anchor_charge"={max(charge, 1)}]'
+                s.cmd(f'execute as {PLAYER} in nether run tp @s {x}.5 {y + 1} {z - 2}.5 0 30', anchor)
+                time.sleep(4)
+                s.order(PLAYER, f'use-on {x} {y + 1} {z} 1')
+                time.sleep(1.5)
+                if charge == 0:
+                    s.cmd(f'execute in nether run setblock {x} {y + 1} {z} respawn_anchor ["respawn_anchor_charge"=0]')
+                die(f'nether-anchor-{charge}-{tag}', 'nether')
+                print('   anchor now', s.ask(f'execute in nether run testforblock {x} {y + 1} {z} respawn_anchor '
+                                             f'["respawn_anchor_charge"={max(charge - 1, 0)}]', ANSWERED).string.split('] ', 1)[-1], flush=True)
+            s.cmd(f'execute as {PLAYER} in nether run tp @s {x}.5 {y + 1} {z - 2}.5 0 30', anchor)
+            time.sleep(3)
+            s.order(PLAYER, f'use-on {x} {y + 1} {z} 1')
+            time.sleep(1.5)
+            s.cmd(f'execute in nether run setblock {x} {y + 1} {z} air')
+            die(f'nether-anchor-broken-{tag}', 'nether')
+
+
 def idle(args: argparse.Namespace) -> None:
     """A ticking area in the Nether and the End with nobody there, and after a
     restart with nobody online (Q19): how far a cow walks, and how many of 64
@@ -1350,9 +1603,10 @@ def main() -> int:
     for name, run in {'travel': travel, 'answers': answers, 'terrain': terrain, 'frames': frames,
                       'travellers': travellers, 'pillars': pillars,
                       'links': links, 'builds': builds, 'places': places,
-                      'waits': waits, 'bubbles': bubbles, 'pearl': pearl,
+                      'waits': waits, 'bubbles': bubbles, 'stasis': stasis, 'pearl': pearl,
                       'rules': rules, 'water': water,
-                      'elsewhere': elsewhere, 'spawning': spawning, 'end': end, 'idle': idle}.items():
+                      'elsewhere': elsewhere, 'spawning': spawning, 'end': end,
+                      'compass': compass, 'beds': beds, 'deaths': deaths, 'idle': idle}.items():
         command = commands.add_parser(name, help=run.__doc__)
         command.add_argument('--out', type=Path)
         if run is builds:
