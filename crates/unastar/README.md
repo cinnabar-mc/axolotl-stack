@@ -1138,7 +1138,7 @@ dispensers, droppers, crafters (`triggered_bit` only) and powered and activator 
 blocks conduct, cut climbing dust and let dust climb are measured per block
 (`unastar_data::redstone`). Levers and buttons switch through `block_use.rs`. Not modelled:
 tripwires pressed by actors, target blocks, daylight measurement, sculk
-sensors, note block sounds and dispensing; a circuit already in a chunk loaded
+sensors and note block sounds; a circuit already in a chunk loaded
 from disk starts working once a block next to it changes.
 
 Pressure plates (`redstone/plates.rs`) press in the tick an actor touches them and release at a
@@ -1252,7 +1252,7 @@ under `server/game/containers/`):
   above, fuel from the side, output from below) and collect dropped items.
 - Ender chests show the player's own 27 slots, saved in the player record.
 - Brewing stands brew the pack's recipes in 400 ticks, 20 brews to a blaze powder,
-  and show their bottles on the block; what the window is sent matches BDS's
+  and show their bottles on the block; a running brew is saved every 100 ticks; what the window is sent matches BDS's
   recording packet for packet (`containers/testdata/bds-brewing.jsonl`).
 - A broken shulker box is one item holding its contents, however it breaks, and
   placing it puts them back. No box goes into a box. An item carries at most
@@ -1263,7 +1263,7 @@ under `server/game/containers/`):
 - Dispensers and droppers fire 4 ticks after power reaches them. Dispensers
   shoot arrows and thrown items, use buckets, bone meal, flint and steel and
   TNT, and dress a player in front; everything else pops out. Droppers feed the
-  container in front.
+  container in front. A shot waiting while its chunk unloads is lost.
 
 Generated chests unpack their loot table the first time they are opened,
 broken or reached by a hopper, with the saved seed and the Java `fill`

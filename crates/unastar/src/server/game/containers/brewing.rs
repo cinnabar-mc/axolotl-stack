@@ -48,9 +48,14 @@ const BOTTLE_BITS: [&str; 3] = [
     "brewing_stand_slot_c_bit",
 ];
 
+/// A running brew is saved whenever its time left is a multiple of this, and
+/// with every change of its items: a chunk saved each tick of a brew would
+/// never rest. A reload takes a brew back by less than this.
+const SAVE_EVERY: i32 = 100;
+
 /// Whether `stack` fuels a brewing stand.
 pub(crate) fn is_fuel(stack: &ItemStack) -> bool {
-    stack.item_id() == "minecraft:blaze_powder"
+    !stack.is_empty() && stack.item_id() == "minecraft:blaze_powder"
 }
 
 /// Whether `stack` goes in a bottle slot.
@@ -91,7 +96,7 @@ fn brew(world: &World, recipes: &RecipeRegistry, items: &mut Inventory) -> Vec<u
         changed.push(slot);
     }
     if let Some(ingredient) = items.item_mut(INGREDIENT) {
-        *ingredient = ingredient.grow(-1);
+        *ingredient = ingredient.grow(-1).into_slot();
     }
     changed.push(INGREDIENT);
     changed
@@ -123,7 +128,7 @@ pub(super) fn tick(world: &mut World, pos: IVec3) {
         if state.fuel_amount <= 0
             && let Some(fuel) = items.item_mut(FUEL)
         {
-            *fuel = fuel.grow(-1);
+            *fuel = fuel.grow(-1).into_slot();
             changed.push(FUEL);
             state.fuel_amount = BREWS_PER_POWDER;
             state.fuel_total = BREWS_PER_POWDER;
@@ -143,7 +148,9 @@ pub(super) fn tick(world: &mut World, pos: IVec3) {
         stand.brewing = state;
         stand.items = items;
     }
-    save(world, pos);
+    if !changed.is_empty() || state.brew_time % SAVE_EVERY == 0 {
+        save(world, pos);
+    }
     send_slots(world, pos, &changed);
     if done {
         let centre = pos.as_dvec3() + DVec3::splat(0.5);

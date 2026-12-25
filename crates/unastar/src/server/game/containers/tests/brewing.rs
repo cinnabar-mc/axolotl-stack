@@ -160,7 +160,8 @@ fn a_brew_stops_with_its_ingredient_and_costs_no_fuel() {
             fuel_amount: 20,
             fuel_total: 20,
         };
-        assert_eq!(h.saved(STAND).brewing, brewing(391), "saved mid-brew");
+        let live = |h: &mut Harness| container(h.world(), STAND).unwrap().brewing;
+        assert_eq!(live(h), brewing(391));
         let wart = container(h.world(), STAND)
             .unwrap()
             .items
@@ -173,13 +174,61 @@ fn a_brew_stops_with_its_ingredient_and_costs_no_fuel() {
             let to = (Name::Hotbarcontainer, u8::from(left == 0), 0);
             assert_eq!(h.take(1, (INPUT, 0, wart), to), Status::Success);
             h.tick(1);
-            assert_eq!(h.saved(STAND).brewing, brewing(left));
+            assert_eq!(live(h), brewing(left));
         }
         assert_eq!(
             h.saved(STAND).items.item(2).unwrap().damage,
             0,
             "still water"
         );
+    });
+}
+
+/// The last blaze powder is gone when it is used, not a stack of none that
+/// still fuels.
+#[test]
+fn a_used_up_powder_fuels_no_further_brew() {
+    with_world(GameMode::Survival, |h| {
+        h.place(STAND, "minecraft:brewing_stand", &[]);
+        put(h, STAND, 0, "minecraft:nether_wart", 9);
+        put(h, STAND, 1, "minecraft:potion", 1);
+        put(h, STAND, 4, "minecraft:blaze_powder", 1);
+        h.tick(1);
+        let mut stand = container_mut(h.world(), STAND).unwrap();
+        assert_eq!(stand.items.item(4).unwrap().item_id(), "");
+        // As after its 20 brews.
+        stand.brewing = BrewingState::default();
+        h.tick(5);
+        let stand = container(h.world(), STAND).unwrap();
+        assert_eq!(stand.brewing, BrewingState::default());
+    });
+}
+
+/// A running brew marks its chunk for saving a few times, not every tick, and
+/// what is saved is never far behind.
+#[test]
+fn a_brew_is_saved_a_few_times_and_not_every_tick() {
+    with_world(GameMode::Survival, |h| {
+        h.place(STAND, "minecraft:brewing_stand", &[]);
+        put(h, STAND, 0, "minecraft:nether_wart", 1);
+        put(h, STAND, 1, "minecraft:potion", 1);
+        put(h, STAND, 4, "minecraft:blaze_powder", 1);
+        let chunk = h.chunk;
+        let mut saves = 0;
+        for _ in 0..401 {
+            let mut flags = h.world().get_mut::<ChunkStateFlags>(chunk).unwrap();
+            flags.clear_dirty();
+            h.tick(1);
+            let flags = h.world().get::<ChunkStateFlags>(chunk).unwrap();
+            saves += u32::from(flags.is_dirty());
+            let live = container(h.world(), STAND).unwrap().brewing;
+            let saved = h.saved(STAND).brewing;
+            assert_eq!(saved.fuel_amount, live.fuel_amount);
+            let behind = saved.brew_time - live.brew_time;
+            assert!((0..100).contains(&behind), "{behind} ticks behind");
+        }
+        assert_eq!(saves, 5);
+        assert_eq!(h.saved(STAND).items.item(1).unwrap().damage, 4, "brewed");
     });
 }
 

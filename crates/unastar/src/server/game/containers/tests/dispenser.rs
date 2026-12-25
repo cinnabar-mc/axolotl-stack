@@ -371,6 +371,50 @@ fn buckets_armour_and_tools_act_or_stay() {
     });
 }
 
+/// Above and below the world there is nothing to fill, empty or light.
+#[test]
+fn a_dispenser_at_the_edge_of_the_world_spends_nothing_on_nothing() {
+    with_world(GameMode::Survival, |h| {
+        let fire_at = |h: &mut Harness, y: i32, facing: i32, item: &str| {
+            let at = IVec3::new(6, y, 6);
+            h.world().insert_resource(EntityRandom::seeded(7));
+            h.place(
+                at,
+                "minecraft:dispenser",
+                &[("facing_direction", StateValue::Int(facing))],
+            );
+            let item = stack(item, 1).into_slot();
+            assert!(command_set_container_slot(h.world(), at, 0, item));
+            h.packets();
+            triggered(h.world(), at);
+            h.tick(4);
+            let left = h.saved(at).items.item(0).unwrap().clone();
+            let blocks = h.packets().into_iter().filter_map(|packet| match packet {
+                McpePacketData::UpdateBlockPacket(update) => Some(update.block_position.y),
+                _ => None,
+            });
+            (left, blocks.collect::<Vec<_>>())
+        };
+        for (y, facing) in [(319, 1), (-64, 0)] {
+            for item in [
+                "minecraft:water_bucket",
+                "minecraft:lava_bucket",
+                "minecraft:bucket",
+            ] {
+                let before = lying(h.world(), item);
+                let (left, blocks) = fire_at(h, y, facing, item);
+                assert!(left.is_empty(), "{item} pops out, {left:?} is left");
+                assert_eq!(lying(h.world(), item), before + 1, "{item} at {y}");
+                assert!(blocks.is_empty(), "{item} at {y}: {blocks:?}");
+            }
+            let (left, blocks) = fire_at(h, y, facing, "minecraft:flint_and_steel");
+            assert_eq!(left.count, 1);
+            assert_eq!(crate::item::enchant::durability_damage(&left), 0, "unworn");
+            assert!(blocks.is_empty(), "fire at {y}: {blocks:?}");
+        }
+    });
+}
+
 /// A running server without players: power reaches the block through the
 /// circuit.
 fn powered_world(test: impl FnOnce(&mut crate::GameServer) + Send + 'static) {

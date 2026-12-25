@@ -917,6 +917,14 @@ fn apply_normal_actions(
         let Some(item) = validated_item(&action.to_item, items, block_ids) else {
             return false;
         };
+        // What a creative client makes up is saved and sent to others, so its
+        // size is bounded. An item the player has, a box of books say, may be
+        // moved and copied at any size.
+        if !user_data::fits(&action.to_item.user_data_buffer, user_data::MAX_SHOWN_BYTES)
+            && !inv.slots().iter().any(|held| held.same_kind(&item))
+        {
+            return false;
+        }
         changes.push((slot, item));
     }
     if mode != GameMode::Creative {

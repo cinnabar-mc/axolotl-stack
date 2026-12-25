@@ -362,18 +362,123 @@ fn a_made_up_box_holds_only_what_a_box_can() {
     });
 }
 
+/// A writable book of 35 KB.
+fn long_book() -> ItemStack {
+    let page = NBTTag::Compound(tag::Compound(HashMap::from([(
+        "text".to_owned(),
+        string(&"x".repeat(700)),
+    )])));
+    let pages = NBTTag::List(tag::List(vec![page; 50]));
+    let user = tag::Compound(HashMap::from([("pages".to_owned(), pages)]));
+    with_item_tag(&stack("minecraft:writable_book", 1), user)
+}
+
+/// A box item holding `count` long books, made by the server or a client.
+fn box_of_books(count: u8) -> ItemStack {
+    let entries = (0..count).map(|slot| {
+        let mut book = crate::block_entity::item_to_nbt(&long_book());
+        book.0
+            .insert("Slot".to_owned(), NBTTag::Byte(tag::Byte(slot)));
+        NBTTag::Compound(book)
+    });
+    made_up(entries.collect())
+}
+
+/// The client's inventory transaction that turns main slots into `to`, each
+/// from what it holds; whether the server did it.
+fn turn_slots(h: &mut Harness, to: &[(usize, ItemStack)]) -> bool {
+    use jolyne::valentine as wire;
+    let ids = crate::server::game::types::block_network_ids(h.world());
+    let actions = to
+        .iter()
+        .map(|(slot, to)| wire::InventoryAction {
+            source: wire::InventorySource {
+                source_type: wire::EnumsInventorySourceType::Containerinventory,
+                container_id: Some(0),
+                ..Default::default()
+            },
+            slot: *slot as u32,
+            from_item: wire_item(&h.main_slot(*slot), ids).unwrap(),
+            to_item: wire_item(to, ids).unwrap(),
+        })
+        .collect();
+    let transaction = wire::InventoryTransactionPacketTransaction::NormalTransactionData(
+        wire::NormalTransactionData {
+            actions: wire::InventoryTransaction { actions },
+        },
+    );
+    h.run_inventory(InventoryAction::Transaction(
+        wire::InventoryTransactionPacket {
+            transaction,
+            ..Default::default()
+        },
+    ));
+    to.iter().all(|(slot, to)| {
+        let now = h.main_slot(*slot);
+        now.same_kind(to) || now.is_empty() && to.is_empty()
+    })
+}
+
+fn hold(h: &mut Harness, item: ItemStack) {
+    let player = h.player;
+    let mut main = h.world().get_mut::<MainInventory>(player).unwrap();
+    main.0.set_item(0, item).unwrap();
+}
+
+/// A survival client cannot claim a filled box or change what its own holds,
+/// only move it.
+#[test]
+fn a_survival_client_cannot_fill_a_box_by_itself() {
+    with_world(GameMode::Survival, |h| {
+        let filled = |count| made_up(vec![entry(0, count, "minecraft:diamond")]);
+        let plain = stack("minecraft:lime_shulker_box", 1);
+        assert!(!turn_slots(h, &[(0, filled(64))]), "out of nothing");
+        assert!(h.main_slot(0).is_empty());
+        for (own, claimed) in [(plain, filled(1)), (filled(1), filled(64))] {
+            hold(h, own.clone());
+            assert!(!turn_slots(h, &[(0, claimed.clone())]), "other contents");
+            let copy = [(0, own.clone()), (1, claimed)];
+            assert!(!turn_slots(h, &copy), "a second one");
+            assert!(h.main_slot(0).same_kind(&own) && h.main_slot(1).is_empty());
+        }
+        let moved = [(0, ItemStack::empty()), (1, filled(1))];
+        assert!(turn_slots(h, &moved), "moved as it is");
+    });
+}
+
+/// A creative client may make a filled box, but not one of 64 KiB and more;
+/// one the player has can be moved whatever its size.
+#[test]
+fn a_creative_client_cannot_make_a_huge_box_but_can_move_one() {
+    with_world(GameMode::Creative, |h| {
+        let diamonds = made_up(vec![entry(0, 64, "minecraft:diamond")]);
+        assert!(turn_slots(h, &[(0, diamonds)]));
+        assert!(turn_slots(h, &[(0, box_of_books(1))]));
+        assert!(!turn_slots(h, &[(0, box_of_books(2))]));
+        assert!(h.main_slot(0).same_kind(&box_of_books(1)), "unchanged");
+    });
+    for mode in [GameMode::Creative, GameMode::Survival] {
+        with_world(mode, |h| {
+            // From a world BDS saved.
+            let huge = box_of_books(27);
+            assert!(huge.user_data().len() > 900_000);
+            hold(h, huge.clone());
+            assert!(turn_slots(h, &[(0, ItemStack::empty()), (7, huge.clone())]));
+            place_held(h, BOX, huge);
+            assert_eq!(
+                h.saved(BOX).items.item(26).unwrap().nbt(),
+                long_book().nbt()
+            );
+        });
+    }
+}
+
 /// A box of long books is more than one item may carry: the rest falls beside
 /// it and nothing is lost.
 #[test]
 fn a_box_too_big_for_one_item_spills_the_rest() {
     with_world(GameMode::Survival, |h| {
-        let page = NBTTag::Compound(tag::Compound(HashMap::from([(
-            "text".to_owned(),
-            string(&"x".repeat(700)),
-        )])));
-        let pages = NBTTag::List(tag::List(vec![page; 50]));
-        let user = tag::Compound(HashMap::from([("pages".to_owned(), pages)]));
-        let book = with_item_tag(&stack("minecraft:writable_book", 1), user);
+        let book = long_book();
         h.place(BOX, "minecraft:undyed_shulker_box", &[]);
         for slot in 0..27 {
             assert!(command_set_container_slot(

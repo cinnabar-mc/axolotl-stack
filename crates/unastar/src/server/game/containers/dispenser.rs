@@ -312,7 +312,8 @@ fn act(world: &mut World, shot: &Shot, stack: &ItemStack) -> Fired {
         }
         "minecraft:flint_and_steel" => light(world, shot, stack),
         "minecraft:tnt" => {
-            let primed = explosion::tnt_explodes(world)
+            let primed = in_world(world, shot.front)
+                && explosion::tnt_explodes(world)
                 && explosion::prime_tnt(world, shot.front, None).is_some();
             if primed {
                 // Its fuse is all there is to hear.
@@ -330,6 +331,12 @@ fn act(world: &mut World, shot: &Shot, stack: &ItemStack) -> Fired {
     }
 }
 
+/// Whether there is a block to act on at `pos`: not above or below the world,
+/// nor in a chunk that is not loaded.
+fn in_world(world: &World, pos: IVec3) -> bool {
+    super::super::blocks::block_at(world, pos.into()).is_some()
+}
+
 fn is_block(world: &World, pos: IVec3, id: BlockId) -> bool {
     world
         .block_at(pos)
@@ -340,6 +347,9 @@ fn is_block(world: &World, pos: IVec3, id: BlockId) -> bool {
 /// Empty a bucket of `liquid` (powder snow without one) into the block in
 /// front; one that cannot be emptied there pops out.
 fn empty_bucket(world: &mut World, shot: &Shot, liquid: Option<LiquidKind>) -> Fired {
+    if !in_world(world, shot.front) {
+        return Fired::Popped;
+    }
     let Some(bucket) = world_stack(world, "minecraft:bucket", 1) else {
         return Fired::Popped;
     };
@@ -368,6 +378,9 @@ fn empty_bucket(world: &mut World, shot: &Shot, liquid: Option<LiquidKind>) -> F
 
 /// Fill one empty bucket of `stack` from the block in front.
 fn fill_bucket(world: &mut World, shot: &Shot, stack: &ItemStack) -> Fired {
+    if !in_world(world, shot.front) {
+        return Fired::Popped;
+    }
     let snow = world
         .registry()
         .default_state_id_by_name("minecraft:powder_snow")
@@ -400,6 +413,9 @@ fn fill_bucket(world: &mut World, shot: &Shot, stack: &ItemStack) -> Fired {
 /// wears.
 fn light(world: &mut World, shot: &Shot, stack: &ItemStack) -> Fired {
     let front = shot.front;
+    if !in_world(world, front) {
+        return Fired::Failed;
+    }
     if is_block(world, front, BlockId::TNT) && explosion::tnt_explodes(world) {
         let air = *crate::world::chunk::blocks::AIR;
         super::super::blocks::write_block(world, front, air, false);

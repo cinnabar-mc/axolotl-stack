@@ -7,9 +7,10 @@
 //! The lid's sounds come after its block event. No box goes into a box
 //! (`CannotPlaceItem`), by hand, hopper, dropper or command.
 //!
-//! The server bounds what an item can hold: [`MAX_ITEM_BYTES`] when a box
-//! breaks, and [`crate::block_entity::BlockContainer::unpack`] when a box is
-//! placed from an item a creative client made up.
+//! The server bounds what an item can hold (decision 0089): [`MAX_ITEM_BYTES`]
+//! when a box breaks, [`crate::item::user_data::MAX_SHOWN_BYTES`] for a box a
+//! creative client makes up, and of such a box only what a box can hold is
+//! placed ([`crate::block_entity::BlockContainer::unpack`]).
 
 use std::collections::HashMap;
 

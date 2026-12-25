@@ -23,8 +23,13 @@ Should this server limit what one item carries? BDS's own limit, if it has one, 
 ## Decision Outcome
 
 Chosen option: "drop a box with what fits and let the rest fall beside it", at 256 KiB, because nothing
-is lost or refused, a player without a box of long books never meets the limit, and no client can make
-an item much larger than that.
+is lost or refused, and a player without a box of long books never meets the limit.
+
+A creative client can also make an item up in its inventory. There the bound is 64 KiB (what one full
+book needs), and it holds only for items the player does not have yet: a box with 27 long books from a
+world BDS saved can be moved, copied and placed at any size. The bound is not in the check every item
+from a client passes, where moving such a box would fail, nor where a box is placed, where it would lose
+its contents. A survival client cannot make items at all.
 
 ### Consequences
 
@@ -34,4 +39,5 @@ an item much larger than that.
 
 ### Confirmation
 
-`containers/tests/shulker.rs::a_box_too_big_for_one_item_spills_the_rest`.
+`containers/tests/shulker.rs::a_box_too_big_for_one_item_spills_the_rest` and
+`a_creative_client_cannot_make_a_huge_box_but_can_move_one`.
