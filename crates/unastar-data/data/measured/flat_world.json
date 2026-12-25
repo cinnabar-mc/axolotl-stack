@@ -5,5 +5,5 @@
  "biome ids": [1],
  "saved heights above the floor of the world": [4],
  "level.dat": {"Generator": 2, "FlatWorldLayers": "{\"biome_id\":1,\"block_layers\":[{\"block_name\":\"minecraft:bedrock\",\"count\":1},{\"block_name\":\"minecraft:dirt\",\"count\":2},{\"block_name\":\"minecraft:grass_block\",\"count\":1}],\"encoding_version\":6,\"structure_options\":null,\"world_version\":\"version.post_1_18\"}\n", "SpawnX": 0, "SpawnY": 32767, "SpawnZ": 0, "BiomeOverride": "minecraft:"},
- "joins": {"0.5 -60 0.5": 418, "12.5 -60 8.5": 3}
+ "joins": {"0.5 -60 0.5": 418}
 }

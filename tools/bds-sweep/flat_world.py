@@ -85,9 +85,11 @@ def read(world: Path, without: set[tuple[int, int]]) -> dict:
 
 
 def joins(captures: Path) -> dict[str, int]:
-    """Where the first respawn put each client, its feet, by how many joins; only worlds whose ground is a flat one's."""
+    """Where the first respawn put each client, its feet, by how many joins; only worlds whose ground is a flat one's, and no second sessions, whose players come back to where they were."""
     places = collections.Counter()
     for log in captures.glob('*/*.log'):
+        if '@2' in log.parent.name:
+            continue
         if found := re.search(r'respawn position position=Vec3 \{ x: ([-\d.]+), y: ([-\d.]+), z: ([-\d.]+)', log.read_text(encoding='utf-8', errors='replace')):
             x, y, z = map(float, found.groups())
             if abs(y + 58.38) < 0.01:

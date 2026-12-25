@@ -6711,10 +6711,10 @@
     {
      "path": "flat_world.json",
      "rows": 7,
-     "sha256": "20b784a179cb3bb2203a8b7abb880f272bf2c072e56894861262cb1ecc765739"
+     "sha256": "4aa77979eb3514761be97a4ccc059ef1fcd2be10af9c2e08500ee0715d0df6c1"
     }
    ],
-   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at 62221d47c2f345cede140b18f5bb6b84c8d128c0",
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at 248cc7baa766ba68d4774640ab3a7b99d02d8a32",
    "method": "tools/bds-sweep/flat_world.py: a flat world of plain BDS (`level-type=FLAT`, nothing else set), every saved sub-chunk read block by block but one, in which a sheep had eaten a block of grass; `joins`: where clients that joined fresh flat worlds of many seeds were put, their feet, by how many",
    "source": "bds_sweep",
    "sweeps": [
