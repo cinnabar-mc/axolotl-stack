@@ -225,7 +225,7 @@ fn a_fish_on_land_falls_and_flops() {
         for _ in 0..80 {
             a.ticks(1);
             let y = a.feet(mob).y;
-            landed |= y == SURFACE;
+            landed |= (y - SURFACE).abs() < 1.0e-6;
             hopped |= landed && y > SURFACE + 0.5;
         }
         assert!(landed && hopped, "{identifier}: {landed} {hopped}");
@@ -233,9 +233,7 @@ fn a_fish_on_land_falls_and_flops() {
             .packets()
             .into_iter()
             .find_map(|packet| match packet {
-                McpePacketData::LevelSoundEventPacket(sound)
-                    if sound.sound_event.to_string() == "flop" =>
-                {
+                McpePacketData::LevelSoundEventPacket(sound) if &*sound.sound_event == "flop" => {
                     Some(sound)
                 }
                 _ => None,

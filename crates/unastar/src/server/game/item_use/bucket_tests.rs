@@ -14,7 +14,7 @@
 //! - what slot 0 holds after each survival use (BDS resends the inventory).
 //!
 //! Not compared: water into a slab (it waterlogs on BDS, on a second block
-//! layer this server does not have), the fish buckets (their mobs cannot
+//! layer this server does not have), the axolotl bucket (its mob cannot
 //! spawn here yet), a spawn egg on a block's side whose neighbour is solid,
 //! and a spawn egg on a monster spawner.
 
@@ -37,7 +37,7 @@ struct Scenario {
     inputs: std::ops::Range<u64>,
 }
 
-const SCENARIOS: [Scenario; 8] = [
+const SCENARIOS: [Scenario; 10] = [
     Scenario {
         name: "water",
         inputs: 30..120,
@@ -53,6 +53,14 @@ const SCENARIOS: [Scenario; 8] = [
     Scenario {
         name: "milk",
         inputs: 308..362,
+    },
+    Scenario {
+        name: "fish buckets",
+        inputs: 365..490,
+    },
+    Scenario {
+        name: "a tadpole bucket",
+        inputs: 517..548,
     },
     Scenario {
         name: "buckets in creative",
@@ -80,7 +88,9 @@ fn step(h: &mut Replay, input: u64) {
     };
     let put = |h: &mut Replay, item: &str, count: u8| h.put(0, stack(item, count));
     match input {
-        32 | 120 | 180 | 605 => h.set(IVec3::new(2, -61, 0), "minecraft:air"),
+        32 | 120 | 180 | 396 | 426 | 456 | 486 | 546 | 605 => {
+            h.set(IVec3::new(2, -61, 0), "minecraft:air")
+        }
         40 | 555 => put(h, "minecraft:water_bucket", 1),
         65 | 95 | 220 | 580 => put(h, "minecraft:bucket", 1),
         90 => h.set(IVec3::new(2, -61, 0), "minecraft:water"),
@@ -97,6 +107,11 @@ fn step(h: &mut Replay, input: u64) {
             600,
         ),
         315 => put(h, "minecraft:milk_bucket", 1),
+        370 => put(h, "minecraft:cod_bucket", 1),
+        400 => put(h, "minecraft:salmon_bucket", 1),
+        430 => put(h, "minecraft:tropical_fish_bucket", 1),
+        460 => put(h, "minecraft:pufferfish_bucket", 1),
+        520 => put(h, "minecraft:tadpole_bucket", 1),
         550 | 765 => mode(h, GameMode::Creative),
         607 | 798 => mode(h, GameMode::Survival),
         608 => h.set(IVec3::new(2, -61, 0), "minecraft:stone"),
@@ -106,7 +121,7 @@ fn step(h: &mut Replay, input: u64) {
         705 => put(h, "minecraft:zombie_spawn_egg", 1),
         770 => put(h, "minecraft:pig_spawn_egg", 1),
         800 => put(h, "minecraft:cow_spawn_egg", 1),
-        640 | 670 | 700 | 730 | 795 => kill_mobs(h),
+        395 | 425 | 455 | 485 | 545 | 640 | 670 | 700 | 730 | 795 => kill_mobs(h),
         _ => {}
     }
 }

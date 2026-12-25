@@ -22,6 +22,8 @@ use crate::world::ecs::manager::chunk_entity_components;
 use crate::world::ecs::{ChunkData, ChunkManager, ChunkPosition, ChunkStateFlags};
 use crate::world::rules::{Difficulty, WorldTime};
 
+mod water;
+
 /// Noon and midnight on the world clock.
 const NOON: i64 = 6_000;
 const MIDNIGHT: i64 = 18_000;
