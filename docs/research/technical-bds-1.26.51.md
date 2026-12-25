@@ -211,7 +211,7 @@ seventy pairs, put on with the ride component; `wire` holds the seat BDS sends a
   refused), a skeleton horse zombies and skeletons, a camel nobody but players. So a grown zombie or a skeleton on a horse, chicken
   or plain spider does not exist on BDS.
 
-Ours: riders that are mobs sit on the seat (`entity/riding/seats.rs`), so grown zombies, skeletons and illagers sit 0.5 too high.
+Ours: the same (`entity/riding/seats.rs`).
 
 ## R1. Two pistons, one gap
 
@@ -357,10 +357,8 @@ At 0.11 it is between the first two: the creep brings the boat within 0.1 every 
 second line ends is not measured. The correction is `CorrectPlayerMovePrediction` for the vehicle, with BDS's place, speed, yaw and turning speed at that
 input. A rowing client that reports the place of the last correction is corrected every 6 inputs.
 
-**Ours (#172, decision 0101)** believes a report that a boat could have made, and moves the boat itself only without one. BDS does the first of the
-options that decision lists: it simulates the boat from the keys and takes a report only within 0.1. The decision was made without a measurement;
-this is one, and the step is short. Until then: ours gives 0.04 an input and keeps 0.9 of the speed (0.98 on ice, 0.6 on stone) once, not twice;
-it reads the paddle flags, which BDS does not; its yaw is the client's, BDS's its own; strokes and the harder turn from rest are missing.
+Ours: the same step and the same rule for the place across; the height is always the server's
+([0148](../decisions/0148-row-a-boat-on-the-server-from-its-drivers-keys.md)). The waves are missing.
 
 ### V2. Minecarts on rails
 
@@ -410,7 +408,7 @@ Every boat and minecart starts with **40** and breaks at 0 or below.
 - So a sword or an axe breaks either with one blow, only a wooden axe needs two for a minecart; by hand a boat has to be hit more than twice a second.
 - Broken in survival it leaves itself as one item (`oak_boat`, `minecart`); in creative one blow does it and nothing is left.
 
-Ours (#172, `vehicle/damage.rs`) is right for boats, and treats minecarts like them: they need 8 instead of 10, and mending only under 20.
+Ours: the same, blow by blow (`vehicle/damage.rs`).
 
 ### V4. Falling in a boat or a minecart
 
@@ -440,7 +438,7 @@ The rider stays seated. A TNT minecart is the exception, by itself: from 4 block
 | hurt by 1 | nothing; hurt by 20 or `/kill`: it drops itself as an item and does not go off |
 | beside an explosion 3 blocks away | is thrown and goes off 15 to 17 ticks later |
 
-Ours: a fall of 3 blocks sets it off (#172).
+Ours: the same.
 
 ### V6. Where /summon puts a boat
 
