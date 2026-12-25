@@ -142,7 +142,6 @@ impl RosterEntry {
         })
     }
 
-    #[cfg(test)]
     pub fn colour(&self) -> u32 {
         self.0.player_color.color as u32
     }

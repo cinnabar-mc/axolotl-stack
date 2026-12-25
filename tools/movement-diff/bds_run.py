@@ -93,8 +93,12 @@ def main() -> int:
     parser.add_argument('--out', type=Path)
     parser.add_argument('--offset', default='3,3,3',
                         help='the reported position offset x,y,z (harness validation reruns with others)')
-    parser.add_argument('--flag-source', choices=['simulation', 'keys'], default='simulation',
-                        help='derive the input flags from the simulation (vanilla) or from the keys alone')
+    parser.add_argument('--flag-source', choices=['simulation', 'keys', 'held'], default='simulation',
+                        help='derive the input flags from the simulation (vanilla), from the keys alone, or from '
+                             'the keys without claiming a sprint')
+    parser.add_argument('--no-regeneration', action='store_true',
+                        help='turn natural regeneration off, so a fall shows its whole damage (measuring falls; a '
+                             'scenario that hurts must heal itself)')
     target = REPO / 'target' / 'debug'
     parser.add_argument('--client', type=Path, default=target / 'bds-sweep-client.exe')
     parser.add_argument('--movement-diff', type=Path, default=target / 'movement-diff.exe')
@@ -130,7 +134,7 @@ def main() -> int:
                                  ['--scenarios', str(played), '--scenario-log', str(out / 'scenarios.json'),
                                   f'--scenario-offset={args.offset}', '--flag-source', args.flag_source])
                 clients.append(subject)
-                for line in LOBBY:
+                for line in LOBBY + ['gamerule naturalregeneration false'] * args.no_regeneration:
                     bds.command(line)
                 time.sleep(3)
                 bds.command(tellraw(SUBJECT, 'scenarios'))

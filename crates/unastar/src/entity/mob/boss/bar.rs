@@ -311,7 +311,7 @@ mod tests {
             sent,
         } in fixture.beats
         {
-            let mut place = |entity, at: [f64; 3]| {
+            let mut place = |entity: Entity, at: [f64; 3]| {
                 stage.world.entity_mut(entity).insert(Position(at.into()));
             };
             place(boss, feet);
