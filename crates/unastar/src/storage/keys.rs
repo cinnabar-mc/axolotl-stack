@@ -11,6 +11,10 @@ pub const KEY_3D_DATA: u8 = b'+'; // 0x2b (biomes)
 pub const KEY_BLOCK_ENTITIES: u8 = b'1'; // 0x31
 pub const KEY_FINALISATION: u8 = b'6'; // 0x36
 
+/// The ticks the blocks of a chunk wait for (`world::chunk::pending_ticks`).
+pub const KEY_QUEUED_TICKS: u8 = b'3'; // 0x33
+pub const KEY_RANDOM_TICKS: u8 = b':'; // 0x3a
+
 // What older versions of BDS kept elsewhere (minecraft.wiki, "Bedrock Edition level
 // format"). BDS moves it when it saves the chunk again, so a world has it where nobody
 // was since.
@@ -101,6 +105,11 @@ pub fn biome_key(pos: ChunkPos, dim: i32) -> Vec<u8> {
 /// Build the block entities key.
 pub fn block_entities_key(pos: ChunkPos, dim: i32) -> Vec<u8> {
     chunk_key(pos, dim, &[KEY_BLOCK_ENTITIES])
+}
+
+/// Build the keys of the two records of waiting ticks.
+pub fn pending_ticks_keys(pos: ChunkPos, dim: i32) -> [Vec<u8>; 2] {
+    [KEY_QUEUED_TICKS, KEY_RANDOM_TICKS].map(|key| chunk_key(pos, dim, &[key]))
 }
 
 /// Build the finalisation key.

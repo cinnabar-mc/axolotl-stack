@@ -18,6 +18,12 @@
 //!     each axis) with the pop velocity.
 //!   - The actor data loses it (`FinishedRecording` 1, `TicksPlaying` 0), sent
 //!     with an `UpdateBlock` that tick and again the next.
+//! - **Music.** As a disc goes in, whoever sees the jukebox is sent `PlaySound`
+//!   (`record.13` from its middle, whatever the distance) with a handle, and
+//!   `RecordStarted` with the same one; a disc that goes stops it by that handle
+//!   (`ClientboundUpdateSoundData`), to those who heard it start, wherever they are since
+//!   and though its chunk was unloaded meanwhile. Recorded for a disc from a hopper and a jukebox
+//!   that went (`crates/bds-extractor/captures/1.26.51/protocol/open-rows`).
 //! - Any other item used on an empty jukebox does nothing here.
 //! - Breaking a jukebox drops its disc the same way.
 //! - Nothing is sent when a disc ends. The mobs that dance to it
@@ -59,6 +65,7 @@ use crate::world::ecs::{
     ChunkData, ChunkManager, ChunkStateFlags, ChunkViewers, world_to_chunk_coords,
 };
 
+mod music;
 mod playing;
 pub(crate) use playing::{Playing, playing};
 use playing::{length, signal};
@@ -144,6 +151,8 @@ pub struct Jukeboxes {
     pending: BTreeSet<[i32; 3]>,
     /// Those whose actor another one took the place of: read again at the next tick.
     replaced: BTreeSet<[i32; 3]>,
+    /// The music clients still hear, also of a jukebox whose chunk has gone since.
+    heard: HashMap<IVec3, music::Music>,
 }
 
 fn chunk_entity(world: &World, pos: IVec3) -> Option<Entity> {
@@ -407,15 +416,31 @@ pub fn use_jukebox(world: &mut World, player: Entity, clicked: IVec3, face: u8) 
 
 /// `record` goes into the empty jukebox at `pos`.
 fn fill(world: &mut World, pos: IVec3, record: ItemStack) {
+    silence(world, pos);
+    if let Some(music) = music::start(world, pos, record.item_id()) {
+        let mut jukeboxes = world.get_resource_or_init::<Jukeboxes>();
+        jukeboxes.heard.insert(pos, music);
+    }
     store(world, pos, Jukebox::with(record));
     announce(world, pos);
 }
 
 /// The disc of the jukebox at `pos` went elsewhere.
 fn empty(world: &mut World, pos: IVec3) {
+    silence(world, pos);
     store(world, pos, Jukebox::default());
     send_state(world, pos);
     announce(world, pos);
+}
+
+/// The music of the jukebox at `pos`, if any is heard, stops.
+fn silence(world: &mut World, pos: IVec3) {
+    let playing = world
+        .get_resource_mut::<Jukeboxes>()
+        .and_then(|mut jukeboxes| jukeboxes.heard.remove(&pos));
+    if let Some(music) = playing {
+        music.stop();
+    }
 }
 
 /// The viewers of the jukebox at `pos` get its state at the next tick.
@@ -495,9 +520,11 @@ fn face_offset(face: u8) -> IVec3 {
 /// Exclusive per-tick system: playing jukeboxes count their ticks and end, and
 /// the jukeboxes changed last tick send their state.
 pub fn tick_jukeboxes(world: &mut World) {
+    let now = music::now(world);
     let Some(mut jukeboxes) = world.get_resource_mut::<Jukeboxes>() else {
         return;
     };
+    jukeboxes.heard.retain(|_, music| music.ends > now);
     for pos in std::mem::take(&mut jukeboxes.replaced) {
         loaded(world, IVec3::from_array(pos));
     }
@@ -536,6 +563,7 @@ pub fn tick_jukeboxes(world: &mut World) {
 /// The jukebox at `pos` was taken away with its record, or another one's actor
 /// was put there: what is known of it is read from the chunk again.
 pub(crate) fn forget(world: &mut World, pos: IVec3) {
+    silence(world, pos);
     if let Some(mut jukeboxes) = world.get_resource_mut::<Jukeboxes>() {
         jukeboxes.live.remove(&pos);
         jukeboxes.pending.remove(&pos.to_array());
@@ -567,6 +595,7 @@ pub fn drop_record_when_replaced(
     let chunk = event.chunk_entity;
     commands.queue(move |world: &mut World| {
         let mut jukebox = load(world, pos);
+        silence(world, pos);
         if let Some(mut jukeboxes) = world.get_resource_mut::<Jukeboxes>() {
             jukeboxes.live.remove(&pos);
             jukeboxes.pending.remove(&pos.to_array());

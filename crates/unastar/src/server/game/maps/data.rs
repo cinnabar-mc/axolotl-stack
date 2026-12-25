@@ -349,6 +349,16 @@ impl Maps {
         Wanted::Later
     }
 
+    /// Whether there is certainly no map `id`: none is here, promised or unreadable, and
+    /// storage, if there is one, was asked and has none.
+    pub fn has_none(&self, id: i64) -> bool {
+        let promised = |maps: &[(i64, MapData)]| maps.iter().any(|(promised, _)| *promised == id);
+        !self.by_id.contains_key(&id)
+            && !self.unreadable.contains(&id)
+            && !promised(&self.promised.lock())
+            && (self.shelf.is_none() || self.absent.contains(&id))
+    }
+
     /// The id `map` will have from the next tick on.
     pub fn promise(&self, map: MapData) -> i64 {
         let id = self.free_id();
