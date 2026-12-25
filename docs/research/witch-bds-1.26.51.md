@@ -12,7 +12,7 @@ Two readings of the tables that the implementation relies on and nobody has aske
   from 10 blocks they are 10.1 away, past `max_dist`.
 - **It looks for a potion every 6 ticks.** Every first drink below (17, 23, 29 and 191) is 5 more
   than a multiple of 6. Rolling the chances every tick would make first drinks under water as late
-  as 23 and 29 ticks a 1 in 1,000 case.
+  as 23 and 29 ticks about a 1 in 3,000 case.
 
 Setup: a witch frozen with hidden Slowness 255, the survival player in a barrier pen open towards it,
 kept alive by Health Boost X and Regeneration V (no Resistance).
