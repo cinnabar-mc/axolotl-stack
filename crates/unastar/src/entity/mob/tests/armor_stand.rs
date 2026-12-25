@@ -162,6 +162,7 @@ fn an_armor_stand_falls_as_on_bds() {
     a.set_block(under, "minecraft:stone");
     let stand = a.adult(STAND, AT + DVec3::Y);
     a.ticks(5);
+    a.packets();
     a.set_block(under, "minecraft:air");
     for (tick, height) in falling.iter().enumerate() {
         a.ticks(1);
@@ -171,6 +172,19 @@ fn an_armor_stand_falls_as_on_bds() {
             "tick {tick}: {ours}, {height}"
         );
     }
+    // It is seen to come down once, at its feet.
+    a.ticks(10);
+    let landed: Vec<_> = a
+        .packets()
+        .into_iter()
+        .filter_map(|packet| match packet {
+            McpePacketData::LevelEventPacket(event) if event.event_id == 1062 => {
+                Some((f64::from(event.position.y), event.data))
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(landed, [(SURFACE, 0)]);
 }
 
 /// It is set down in the middle of the block, turned to the player, where

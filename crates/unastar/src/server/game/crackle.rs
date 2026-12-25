@@ -172,28 +172,30 @@ mod tests {
 
     #[test]
     fn a_lit_campfire_crackles_at_random_and_one_put_out_does_not() {
-        let mut h = Replay::new();
-        h.world().insert_resource(Fires {
-            random: StdRng::seed_from_u64(5),
-            burning: HashMap::new(),
-        });
-        let at = IVec3::new(4, -60, 0);
-        h.set(at, "minecraft:campfire");
-        let sound = "block.campfire.crackle";
-        let place = [4.5, -59.8, 0.5];
-        let lit = heard(&mut h, 2_000, sound, place).len();
-        assert!((20..=65).contains(&lit), "{lit} crackles");
-        let campfire = h.world().registry().get_by_name("minecraft:campfire");
-        let campfire = campfire.unwrap();
-        let out = campfire
-            .with_state_value(
-                campfire.default_state_id,
-                "extinguished",
-                StateValue::Byte(1),
-            )
-            .unwrap();
-        crate::server::game::blocks::set_block(h.world(), at, out, false);
-        assert!(heard(&mut h, 400, sound, place).is_empty());
+        for block in ["minecraft:campfire", "minecraft:soul_campfire"] {
+            let mut h = Replay::new();
+            h.world().insert_resource(Fires {
+                random: StdRng::seed_from_u64(5),
+                burning: HashMap::new(),
+            });
+            let at = IVec3::new(4, -60, 0);
+            h.set(at, block);
+            let sound = "block.campfire.crackle";
+            let place = [4.5, -59.8, 0.5];
+            let lit = heard(&mut h, 2_000, sound, place).len();
+            assert!((20..=65).contains(&lit), "{block}: {lit} crackles");
+            let campfire = h.world().registry().get_by_name(block);
+            let campfire = campfire.unwrap();
+            let out = campfire
+                .with_state_value(
+                    campfire.default_state_id,
+                    "extinguished",
+                    StateValue::Byte(1),
+                )
+                .unwrap();
+            crate::server::game::blocks::set_block(h.world(), at, out, false);
+            assert!(heard(&mut h, 400, sound, place).is_empty());
+        }
     }
 
     #[test]

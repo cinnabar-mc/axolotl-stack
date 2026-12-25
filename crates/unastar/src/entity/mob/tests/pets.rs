@@ -41,6 +41,7 @@ use crate::entity::player_life::hurt_player;
 use crate::entity::systems::BlockSource;
 use crate::item::enchant::{durability_damage, with_durability_damage};
 use crate::item::test_support::stack;
+use crate::server::game::telemetry::tests::told_as_bds;
 use crate::world::rules::{Difficulty, GameRules};
 
 pub(super) const WOLF: &str = "minecraft:wolf";
@@ -302,6 +303,7 @@ fn bones_tame_a_wolf() {
             events(&packets, EnumsActorEvent::TamingFailed),
             used as usize - 1
         );
+        assert_eq!(told_as_bds(&packets), ["Taming"]);
         assert!(flag(&mut a, wolf, actor_flags::TAMED));
         assert!(flag(&mut a, wolf, actor_flags::SITTING));
         assert_eq!(owner_data(&mut a, wolf), 1, "the player's actor id");
@@ -315,7 +317,9 @@ fn bones_tame_a_wolf() {
         assert_eq!(world.get::<AttackConfig>(wolf).unwrap().damage_min, 4.0);
         // Another bone is not eaten: it only tells the wolf to stand up.
         a.hold("minecraft:bone", 5);
+        a.packets();
         a.interact(wolf);
+        assert_eq!(told_as_bds(&a.packets()), ["Commanding"]);
         assert_eq!(held_count(&mut a), 5);
         assert!(!flag(&mut a, wolf, actor_flags::SITTING));
     }
@@ -1014,8 +1018,11 @@ fn lambs_mix_their_parents_wool_and_calves_keep_their_colour() {
         a.hold(&format!("minecraft:{dye}_dye"), 1);
         a.interact(mob);
     }
+    a.packets();
     let lamb = born(&mut a, sheep);
     assert_eq!(color_of(a.world(), lamb), Some(1), "an orange lamb");
+    let told = told_as_bds(&a.packets());
+    assert_eq!(told, ["Feeding", "Feeding", "Breeding", "Mobborn"]);
 
     let mut a = yard(28, GameMode::Survival);
     let brown = spots.map(|feet| {

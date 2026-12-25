@@ -620,6 +620,8 @@ pub struct Body {
     pub sprint_tap: u8,
     pub swimming: bool,
     pub gliding: bool,
+    /// The inputs since the one that opened its elytra, while it glides.
+    pub glided: u8,
     /// It wears an elytra it can open ([`toggle_glide`]).
     pub elytra: bool,
     pub in_water: bool,
@@ -689,6 +691,7 @@ impl Body {
             sprint_tap: 0,
             swimming: false,
             gliding: false,
+            glided: 0,
             elytra: false,
             in_water: false,
             in_lava: false,
@@ -930,6 +933,11 @@ impl Body {
     }
 }
 
+/// The inputs after the one that opened an elytra from which on a press of the jump key
+/// closes it (BDS 1.26.51, `close_after_*` of `corpus-elytra.json`: one 2 to 10 inputs
+/// after it does nothing).
+const CLOSES_AFTER: u8 = 11;
+
 /// What soul speed `level` adds to the walking speed (BDS 1.26.51 sends 0.0615 for
 /// level III).
 pub fn soul_speed(level: u8) -> f32 {
@@ -940,7 +948,8 @@ pub fn soul_speed(level: u8) -> f32 {
 /// ground, under speed level `speed` and slowness level `slowness` (1-based, 0 for
 /// none): BDS 1.26.51 sends 0.14 for speed II and 0.07 for slowness II, and 1.3
 /// times that sprinting. Soul speed is added before any of them multiplies, and so
-/// is taken off what the cold takes (`cold` from 0 to 1).
+/// is taken off what the cold takes (`cold` from 0 to 1). The attribute is never less
+/// than 0, which slowness VII is at.
 pub fn walk_speed(soul: u8, cold: f32, speed: u8, slowness: u8) -> f32 {
     let mut walk = WALK_SPEED;
     if soul > 0 {
@@ -949,7 +958,8 @@ pub fn walk_speed(soul: u8, cold: f32, speed: u8, slowness: u8) -> f32 {
     if cold > 0.0 {
         walk -= FREEZE_SLOWDOWN * cold;
     }
-    walk * (1.0 + 0.2 * f32::from(speed)) * (1.0 - 0.15 * f32::from(slowness))
+    let slowed = (1.0 - 0.15 * f32::from(slowness)).max(0.0);
+    walk * (1.0 + 0.2 * f32::from(speed)) * slowed
 }
 
 /// What a tick changed that the input flags report.
@@ -1253,6 +1263,8 @@ fn advance(body: &mut Body, controls: &Controls, terrain: &impl Terrain) -> Chan
     if !terrain.loaded(&body.aabb().inflate([1.0, 1.0, 1.0])) {
         body.velocity = [0.0; 3];
         changes.frozen = true;
+        // Its keys were pressed all the same: one held is still one press.
+        remember(body, controls, body.feet);
         finish(body, &changes);
         return changes;
     }
@@ -1321,20 +1333,24 @@ fn advance(body: &mut Body, controls: &Controls, terrain: &impl Terrain) -> Chan
 
 /// A press of the jump key in the air opens an elytra, and the next one closes it,
 /// each for the input it comes with; holding the key is one press, and that of a jump
-/// still held after the take-off opens nothing. Nothing else opens or closes it: BDS
+/// still held after the take-off opens nothing, and one sooner after the opening than
+/// [`CLOSES_AFTER`] closes nothing. Nothing else opens or closes it: BDS
 /// does not go by what a client says it starts or stops (1.26.51, `open_*`, `stop_*`
 /// and `jump_open_*` of `corpus-glide.json`). That it does not open in water is
 /// measured (`Items / elytra`); that it does not on a ladder or under levitation is
 /// Java Edition's.
 fn toggle_glide(body: &mut Body, terrain: &impl Terrain, changes: &mut Changes) {
     if body.gliding {
-        body.gliding = false;
-        changes.stopped_gliding = true;
+        if body.glided >= CLOSES_AFTER {
+            body.gliding = false;
+            changes.stopped_gliding = true;
+        }
         return;
     }
     let free = !body.on_ground && !body.in_water && body.levitation == 0;
     if body.elytra && free && !climbable(body, terrain) {
         body.gliding = true;
+        body.glided = 0;
         changes.started_gliding = true;
     }
 }
@@ -1369,6 +1385,7 @@ fn remember(body: &mut Body, controls: &Controls, from: [f32; 3]) {
     let moved = [0, 1, 2].map(|axis| (body.feet[axis] - from[axis]).powi(2));
     body.moved = moved.iter().sum::<f32>() > MOVED_SQ;
     body.jump_held = controls.jump;
+    body.glided = body.glided.saturating_add(1);
     body.yaw = half_turned(controls.yaw);
     body.swift_sneak = match (body.swift_sneak, body.enchantments.swift_sneak) {
         (_, 0) => 0,

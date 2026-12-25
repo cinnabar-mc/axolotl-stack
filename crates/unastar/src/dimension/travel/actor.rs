@@ -162,7 +162,11 @@ enum Kind {
     },
     /// The block that falls. One that lands leaves its component behind at once, so
     /// none is both on the ground and on its way.
-    Falling(u32),
+    Falling {
+        state: u32,
+        /// What it does where it lands, and the height it is at.
+        impact: Option<(Impact, f64)>,
+    },
 }
 
 /// An actor on its way.
@@ -236,7 +240,7 @@ impl Kind {
     fn id(&self) -> Option<i64> {
         match self {
             Self::Mob { id, .. } => Some(*id),
-            Self::Item { .. } | Self::Orb { .. } | Self::Falling(_) => None,
+            Self::Item { .. } | Self::Orb { .. } | Self::Falling { .. } => None,
         }
     }
 }
@@ -284,7 +288,11 @@ fn pack(world: &mut World, actor: Entity, arrival: Arrival) -> Option<Packed> {
         let age = world.get::<Age>(actor).copied().unwrap_or_default();
         Kind::Orb { orb, age }
     } else if let Some(falling) = world.get::<FallingBlock>(actor) {
-        Kind::Falling(falling.state)
+        let height = world.get::<Position>(actor)?.0.y;
+        Kind::Falling {
+            state: falling.state,
+            impact: world.get::<Impact>(actor).map(|impact| (*impact, height)),
+        }
     } else {
         Kind::Item {
             stack: world.get::<ItemEntityStack>(actor)?.clone(),
@@ -387,13 +395,10 @@ fn unpack(world: &mut World, packed: Packed) -> Result<(), Box<Packed>> {
             world.entity_mut(actor).insert(age);
             actor
         }
-        Kind::Falling(state) => {
-            let cell = feet.floor().as_ivec3();
-            let anvil = world
-                .registry()
-                .get_by_runtime_id(state)
-                .and_then(|block| Impact::of_anvil(block, cell));
-            spawn_falling(world, cell, state, anvil)
+        Kind::Falling { state, impact } => {
+            // It fell as far as it did before.
+            let impact = impact.map(|(impact, height)| impact.moved(feet.y - height));
+            spawn_falling(world, feet.floor().as_ivec3(), state, impact)
         }
     };
     let mut placed = world.entity_mut(actor);

@@ -6,7 +6,9 @@
 
 use bevy_ecs::prelude::*;
 use glam::DVec3;
-use jolyne::valentine::types::{DataItemEntryPayload, EnumsPlayerAuthInputPacketPayloadInputData};
+use jolyne::valentine::types::{
+    DataItemEntryPayload, EnumsActorEvent, EnumsPlayerAuthInputPacketPayloadInputData,
+};
 use jolyne::valentine::{
     AddActorPacket, McpePacketData, PlayerAuthInputPacket, actor_data_i_ds as ids, actor_flags,
 };
@@ -18,7 +20,7 @@ use super::hostile::{assert_add_actor_matches, native};
 use super::rabbit::{field, others};
 use crate::entity::components::{
     GameMode, Health, MainInventory, PhysicsBody, Player, PlayerInput, PlayerUuid, Position,
-    Rotation, Velocity,
+    Rotation, RuntimeId, Velocity,
 };
 use crate::entity::definition::flags::ActorFlags;
 use crate::entity::definition::metadata::EntityMetadata;
@@ -899,9 +901,25 @@ fn a_caravan_forms_behind_a_lead_and_ends_with_it() {
 
     let player = a.player;
     assert!(attach(a.world(), herd[0], player));
-    a.ticks(400);
+    a.packets();
+    let first = a.world().get::<RuntimeId>(herd[0]).unwrap().0 as u64;
+    let mut lengths = Vec::new();
+    for _ in 0..400 {
+        a.ticks(1);
+        lengths.extend(a.packets().into_iter().filter_map(|packet| match packet {
+            McpePacketData::ActorEventPacket(event)
+                if event.event_id == EnumsActorEvent::CaravanUpdated =>
+            {
+                assert_eq!(event.target_runtime_id.actor_runtime_id, first);
+                Some(event.data)
+            }
+            _ => None,
+        }));
+    }
     let caravan = row(&mut a, herd[0], &herd);
     assert_eq!(caravan.len(), 10, "{caravan:?}");
+    // Each that joins is told of, with the length of the row it made.
+    assert_eq!(lengths, (2..=10).collect::<Vec<i32>>());
     assert_eq!(in_caravans(&mut a), 9);
 
     // The player walks off, slowly enough for the lead.
