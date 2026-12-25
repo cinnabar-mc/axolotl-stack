@@ -460,6 +460,37 @@ fn anvils_and_spikes_hurt_who_they_land_on() {
     assert_eq!(health(&mut h), full - 12.0, "the tip fell two blocks");
 }
 
+/// The anvil of old worlds lands on a mob as hard as another, and the first time it wears
+/// it is gone.
+#[test]
+fn a_legacy_anvil_hurts_a_mob_and_breaks() {
+    use crate::entity::components::Health;
+    use crate::entity::mob::ai::MobBrain;
+    use crate::entity::mob::{SpawnCause, spawn_mob};
+    let mut h = server();
+    let legacy = "minecraft:deprecated_anvil";
+    let feet = CELL.as_dvec3() + DVec3::new(0.5, 0.0, 0.5);
+    let cow = spawn_mob(h.world(), "minecraft:cow", feet, 0.0, SpawnCause::Spawned).unwrap();
+    h.world().entity_mut(cow).remove::<MobBrain>();
+    h.world().entity_mut(cow).insert(Health::new(10_000.0));
+    let mut left = 10_000.0;
+    for _ in 0..200 {
+        clear(&mut h, CELL);
+        h.world().get_mut::<Position>(cow).unwrap().0 = feet;
+        let anvil = state(legacy, &json!({}));
+        set_block(h.world(), CELL + IVec3::Y * 4, anvil, false);
+        ticks(&mut h, 40);
+        let health = h.world().get::<Health>(cow).unwrap().current;
+        assert_eq!(health, left - 6.0, "2 for each block after the first");
+        left = health;
+        match name(&mut h, CELL).as_ref() {
+            "minecraft:air" => return,
+            landed => assert_eq!(landed, legacy),
+        }
+    }
+    panic!("it never wore");
+}
+
 /// A leaf under a player shakes, tilts, drops flat and comes back up, each
 /// stage for its time.
 #[test]

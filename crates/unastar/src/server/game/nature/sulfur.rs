@@ -61,6 +61,10 @@ fn reach(world: &World, pos: IVec3, height: i32) -> i32 {
 /// System (exclusive, after the blocks' work and before the bodies move): the geysers
 /// lift what has its feet in them.
 pub(crate) fn lift(world: &mut World) {
+    // Whoever swam in this tick may be elsewhere in the next.
+    if let Some(mut swimmers) = world.get_resource_mut::<Swimmers>() {
+        swimmers.0 = None;
+    }
     let Some(geysers) = world
         .get_resource::<Geysers>()
         .filter(|all| !all.0.is_empty())
@@ -191,38 +195,62 @@ pub(super) fn check(world: &mut World, pos: IVec3, entry: &BlockEntry, state: u3
     }
 }
 
-/// Players and mobs in the water around the surface over `pos` get sick.
-fn make_sick(world: &mut World, pos: IVec3, height: i32) {
-    let surface = pos + IVec3::Y * height;
-    let middle = surface.as_dvec3() + DVec3::splat(0.5);
-    let mut swimmers = world.query_filtered::<(
+/// Players and mobs with their feet in water, by chunk, looked for once in a tick in which
+/// gas comes out anywhere.
+#[derive(Resource, Debug, Default)]
+struct Swimmers(Option<HashMap<(i32, i32), Vec<(Entity, DVec3)>>>);
+
+fn swimmers(world: &mut World) -> HashMap<(i32, i32), Vec<(Entity, DVec3)>> {
+    let mut bodies = world.query_filtered::<(
         Entity,
         &Position,
         Option<&GameMode>,
         Has<Player>,
     ), (With<Effects>, Without<Dead>)>();
-    let near: Vec<_> = swimmers
-        .iter(world)
-        .filter(|(_, _, mode, _)| mode.is_none_or(GameMode::allows_damage))
-        .map(|(swimmer, at, _, player)| {
-            let eyes = if player {
-                crate::entity::PLAYER_EYE_HEIGHT
-            } else {
-                0.0
-            };
-            (swimmer, at.0 - DVec3::Y * eyes)
-        })
+    let mut swimmers: HashMap<_, Vec<_>> = HashMap::new();
+    for (body, at, mode, player) in bodies.iter(world) {
+        let eyes = if player {
+            crate::entity::PLAYER_EYE_HEIGHT
+        } else {
+            0.0
+        };
+        let feet = at.0 - DVec3::Y * eyes;
+        let cell = feet.floor().as_ivec3();
+        if mode.is_none_or(GameMode::allows_damage)
+            && feet.is_finite()
+            && water_depth(world, cell).is_some()
+        {
+            let chunk = (cell.x >> 4, cell.z >> 4);
+            swimmers.entry(chunk).or_default().push((body, feet));
+        }
+    }
+    swimmers
+}
+
+/// Players and mobs in the water around the surface over `pos` get sick.
+fn make_sick(world: &mut World, pos: IVec3, height: i32) {
+    let surface = pos + IVec3::Y * height;
+    let middle = surface.as_dvec3() + DVec3::splat(0.5);
+    if world.get_resource_or_init::<Swimmers>().0.is_none() {
+        let found = swimmers(world);
+        world.resource_mut::<Swimmers>().0 = Some(found);
+    }
+    let chunk = |at: f64| (at.floor() as i32) >> 4;
+    let (west, east) = (chunk(middle.x - GAS_REACH), chunk(middle.x + GAS_REACH));
+    let (north, south) = (chunk(middle.z - GAS_REACH), chunk(middle.z + GAS_REACH));
+    let chunks = (west..=east).flat_map(|x| (north..=south).map(move |z| (x, z)));
+    let all = world.resource::<Swimmers>().0.as_ref();
+    let near: Vec<Entity> = chunks
+        .filter_map(|chunk| all?.get(&chunk))
+        .flatten()
         .filter(|(_, feet)| {
             let off = *feet - middle;
-            feet.is_finite()
-                && off.x.abs().max(off.z.abs()) <= GAS_REACH
+            off.x.abs().max(off.z.abs()) <= GAS_REACH
                 && (feet.floor().y as i32 - surface.y).abs() <= DEEPEST
         })
+        .map(|(swimmer, _)| *swimmer)
         .collect();
-    for (swimmer, feet) in near {
-        if water_depth(world, feet.floor().as_ivec3()).is_none() {
-            continue;
-        }
+    for swimmer in near {
         let sick = ActiveEffect {
             ambient: true,
             ..ActiveEffect::new(0, SICK_TICKS)
