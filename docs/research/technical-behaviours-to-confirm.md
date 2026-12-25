@@ -80,7 +80,24 @@ How to measure: `tools/bds-sweep`, one scenario per question, twice, as in
 | M9 | Mobs over trapdoors, carpets, buttons, rails and path edges: where they think they can walk | farm floors | open |
 | M10 | Minecarts and boats as cells: who boards, who gets out | mob storage, villager halls | open |
 
+## Duplications and other glitches
+
+What BDS 1.26.51 really duplicates, so that each one can be left out knowingly or offered as a switch
+([decision 0111](../decisions/0111-switch-exploits-off-by-default-never-allow-force-op.md)). None of these is measured yet.
+
+| # | Question | Status |
+|---|---|---|
+| D1 | Blocks pushed by pistons in the tick they break or fall: rails, carpets, sand, TNT, coral fans | open |
+| D2 | Falling blocks through End and Nether portals | open |
+| D3 | Items picked up, dropped or moved in the tick a player leaves, dies or changes dimension | open |
+| D4 | Containers broken, exploded, pushed or unloaded with a window open; two players on one container | open |
+| D5 | Hoppers, hopper minecarts and droppers acting on one stack in one tick | open |
+| D6 | Animals and chest carriers (donkeys, llamas, chest boats) that die, unload or travel with their inventory open | open |
+| D7 | Saddles, armour, wool, bowls and buckets taken twice by two clicks or two players | open |
+| D8 | Crash or kill of the server between saving players and saving chunks | open |
+| D9 | Books, maps, bundles and shulker boxes copied with their content by crafting, loom or cartography requests | open |
+
 ## Known differences that are ours on purpose
 
 Limits against hostile clients (docs in [server-authority](../../openspec/specs/server-authority/spec.md)). If one of them stops
-a contraption that works on BDS, the limit is wrong.
+a contraption that works on BDS, the limit is wrong. Glitches are decided one by one (decision 0111).
