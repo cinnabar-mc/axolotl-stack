@@ -48,6 +48,7 @@ pub mod looked_at;
 pub mod loot;
 pub mod movement;
 pub mod ocelot;
+pub mod peek;
 pub mod piglin;
 pub mod potion;
 pub mod prioritized;
@@ -123,6 +124,7 @@ pub use looked_at::LookedAtConfig;
 pub use loot::{ExperienceRewardConfig, LootConfig};
 pub use movement::{AutoStepConfig, BasicMovementConfig, JumpConfig, WalkNavigationConfig};
 pub use ocelot::{Gait, OcelotAttackGoal};
+pub use peek::PeekConfig;
 pub use piglin::{
     AdmireItemConfig, AdmireItemGoal, BarterConfig, BarterGoal, BlockSensorConfig,
     CelebrateHuntConfig,
@@ -351,6 +353,7 @@ pub fn register_component_kinds(
     swim::register_component_kinds(builder)?;
     tame::register_component_kinds(builder)?;
     ocelot::register_component_kinds(builder)?;
+    peek::register_component_kinds(builder)?;
     potion::register_component_kinds(builder)?;
     crossbow::register_component_kinds(builder)?;
     spell::register_component_kinds(builder)?;

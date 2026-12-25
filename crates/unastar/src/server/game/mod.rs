@@ -22,6 +22,7 @@ mod command_tests;
 pub(crate) mod commands;
 mod containers;
 pub(crate) mod copper;
+mod dragon_egg;
 pub mod durability;
 pub mod effects;
 pub mod elytra;
@@ -766,6 +767,14 @@ impl GameServer {
                 .after(crate::entity::mob::derive_mob_state)
                 .before(tick_physics),
         );
+        // Shulkers stay in their place whatever pushed them, and open and
+        // shut their shells.
+        ecs.schedule_mut().add_systems(
+            crate::entity::mob::life::shulker::tick_shulkers
+                .in_set(PhysicsSet)
+                .after(crate::entity::mob::ai::push_mobs)
+                .before(tick_physics),
+        );
         // Leads pull and break on top of the motion the AI chose.
         ecs.schedule_mut().add_systems(
             crate::entity::mob::leash::tick_leashes
@@ -890,6 +899,7 @@ impl GameServer {
                 crate::entity::mob::environment::breath::breathe,
                 crate::entity::mob::combat::fire::burn_in_daylight,
                 crate::entity::mob::combat::fire::burn_mobs,
+                crate::entity::end_crystal::burst_crystals,
                 crate::entity::mob::combat::explode::tick_fuses,
                 crate::entity::mob::combat::death::die_at_zero_health,
                 crate::entity::mob::combat::death::tick_dying,

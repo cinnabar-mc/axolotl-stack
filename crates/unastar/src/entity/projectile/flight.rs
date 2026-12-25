@@ -136,6 +136,11 @@ fn step(
     }
     let now = world.resource::<TickCounter>().current;
     let ticks = now.saturating_sub(flight.launched_tick) + 1;
+    let velocity = if rules.homing {
+        super::homing::steer(world, projectile, rules, velocity)
+    } else {
+        velocity
+    };
 
     hits.clear();
     let to = from + velocity;
@@ -151,9 +156,10 @@ fn step(
     }
     let grow = target_growth(ticks);
     let pierced = enchanted::pierced(world, projectile);
+    let hits_shooter = super::homing::hits_shooter(world, projectile);
     let candidate = |entity: Entity, actor: ActorType| {
         entity != projectile
-            && Some(entity) != flight.owner
+            && (Some(entity) != flight.owner || hits_shooter)
             && !rules.ignored.contains(&actor)
             && !pierced.contains(&entity)
     };
@@ -241,6 +247,10 @@ fn step(
             rules.inertia
         };
     next.y -= rules.gravity;
+    if rules.homing {
+        // `homing::steer` has what acts on it.
+        next = velocity;
+    }
     let (yaw, pitch) = heading(velocity);
     let mut entity = world.entity_mut(projectile);
     entity.insert((Position(to), Velocity(next)));
@@ -249,6 +259,9 @@ fn step(
     if let Some(mut rotation) = entity.get_mut::<Rotation>() {
         rotation.yaw = lerp_rotation(rotation.yaw, yaw);
         rotation.pitch = lerp_rotation(rotation.pitch, pitch);
+    }
+    if rules.homing {
+        super::homing::moved(world, projectile, flight.owner, to);
     }
     show_from_visible_tick(world, projectile, ticks);
 }
@@ -262,7 +275,7 @@ fn step(
 fn left_the_world(y: f64, loaded: bool, rules: &ProjectileRules) -> bool {
     let bottom = f64::from(MIN_Y);
     let top = bottom + f64::from(SUBCHUNK_COUNT) * 16.0;
-    let floats = rules.gravity <= 0.0;
+    let floats = rules.gravity <= 0.0 || rules.homing;
     y < bottom - OUT_OF_WORLD_DEPTH
         || (!loaded && (floats || rules.teleport_owner))
         || (floats && y > top + OUT_OF_WORLD_DEPTH)

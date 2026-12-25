@@ -54,6 +54,16 @@ impl ItemMatcher {
         } else {
             Arc::from(format!("minecraft:{name}"))
         };
+        // An old name with its data value is one of today's items (`dye:16` is
+        // black dye).
+        if let Some(identity) =
+            aux.and_then(|aux| unastar_data::item_identity::input_alias(&identifier, Some(aux)))
+        {
+            return Ok(Self {
+                identifier: Arc::from(identity.name),
+                aux: identity.data,
+            });
+        }
         let identifier = match aux {
             None => current_item(&identifier).map_or(identifier, Arc::from),
             Some(_) => identifier,

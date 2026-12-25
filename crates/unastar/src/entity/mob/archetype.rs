@@ -74,7 +74,7 @@ pub enum ArchetypeError {
     NoAttributeObservation(String),
     /// The native summon carries no attributes: the class is not a living
     /// mob (the cushion, lightning, ...), and of those only projectiles,
-    /// vehicles and primed TNT are implemented.
+    /// vehicles, primed TNT and the end crystal are implemented.
     #[error("{0} is not a living mob, and non-living actors are not implemented")]
     NotLiving(String),
     /// A living class whose native behaviour makes it something else than
@@ -290,8 +290,9 @@ pub struct MobArchetype {
 
 /// Non-living actors (no attributes on the native summon) whose whole
 /// behaviour is implemented: primed TNT is its `minecraft:explode` fuse, its
-/// physics and the push a piston gives it (`server::game::explosion`).
-const IMPLEMENTED_NON_LIVING: &[ActorType] = &[ActorType::Tnt];
+/// physics and the push a piston gives it (`server::game::explosion`); the end
+/// crystal stands where it is and explodes when hurt (`entity::end_crystal`).
+const IMPLEMENTED_NON_LIVING: &[ActorType] = &[ActorType::Tnt, ActorType::EnderCrystal];
 
 /// Actors that are neither living nor `minecraft:projectile`s and fly or
 /// stay by native rules of their own: the area effect cloud, the firework

@@ -74,7 +74,7 @@ mod shulker;
 
 pub(super) use brewing::{is_bottle, is_fuel};
 pub(super) use dispenser::triggered;
-pub(super) use shulker::dyed;
+pub(super) use shulker::{dyed, washed};
 
 /// Ticks between hopper transfers.
 const HOPPER_COOLDOWN: i32 = 8;
@@ -658,6 +658,16 @@ pub(super) fn open(world: &mut World, player: Entity, clicked: IVec3) -> bool {
             None => return true,
         }
     };
+    // An open lid is in its place already.
+    if kind == ContainerKind::ShulkerBox
+        && !world
+            .resource::<BlockContainers>()
+            .viewers
+            .contains_key(&clicked)
+        && shulker::lid_blocked(world, clicked)
+    {
+        return true;
+    }
     let screen = BlockScreen {
         kind,
         at: clicked,

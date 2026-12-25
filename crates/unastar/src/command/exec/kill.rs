@@ -68,7 +68,11 @@ fn kill_mob(world: &mut World, mob: Entity) -> bool {
         knockback_from: None,
         knockback_power: crate::entity::mob::components::KnockbackPower::DEFAULT,
     };
-    hurt_mob(world, mob, hit) > 0.0 && world.get::<Dead>(mob).is_some()
+    // A crystal goes off instead of dying.
+    let explodes = world
+        .get::<crate::entity::end_crystal::EndCrystal>(mob)
+        .is_some();
+    hurt_mob(world, mob, hit) > 0.0 && (explodes || world.get::<Dead>(mob).is_some())
 }
 
 #[cfg(test)]

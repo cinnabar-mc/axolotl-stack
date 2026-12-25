@@ -33,10 +33,12 @@ use crate::entity::components::{
     ActorViewers, GameMode, Health, PhysicsBody, Player, PlayerSession, Position, RuntimeId,
     Velocity,
 };
+use crate::entity::end_crystal;
 use crate::entity::mob::components::{
     DamageOverTime, HurtCondition, HurtOnConditionConfig, KnockbackPower, KnockbackRules,
 };
 use crate::entity::mob::events::{MobFacts, held_item};
+use crate::entity::mob::life::shulker;
 use crate::entity::mob::state::{Dead, LastHurt, LastPlayerHit};
 use crate::entity::mob::{MobKind, constants};
 use crate::entity::player_life::pvp::Swing;
@@ -240,6 +242,13 @@ fn hurt_mob_with(
     {
         return 0.0;
     }
+    if shulker::deflects(world, target, hit.cause) {
+        return 0.0;
+    }
+    if end_crystal::strike(world, target, &hit) {
+        // It goes off this tick or a later one, and is there until then.
+        return hit.damage;
+    }
     let (hit, sensor_trigger) = match damage_sensor::sense(world, target, hit) {
         Sensed::Hurt { hit, after } => (hit, after),
         Sensed::Cancelled => return 0.0,
@@ -303,6 +312,7 @@ fn hurt_mob_with(
     // BDS sends the teleport before the hurt animation, in the same batch.
     if !dead {
         crate::entity::mob::life::teleport::teleport_on_hurt(world, target);
+        shulker::after_hurt(world, target, &hit);
     }
     if full && animate {
         // A killing hit shows only the death (`ActorEvent` death from

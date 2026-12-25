@@ -45,6 +45,9 @@ pub(super) fn on_hit(
     if let (Target::Block, Some(lights)) = (target, rules.lights_blocks) {
         super::incendiary::light_block(world, owner, lights, at, at - origin);
     }
+    if target == Target::Block {
+        super::plucked::break_flower(world, owner, origin, at);
+    }
     if rules.douse_fire {
         super::potion::douse_fire(world, projectile, at);
     }

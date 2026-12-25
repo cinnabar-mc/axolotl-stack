@@ -87,6 +87,13 @@ pub fn worn_knockback_resistance(
     mob: bevy_ecs::entity::Entity,
 ) -> KnockbackResistance {
     use super::gear::{GearSlot, MobEquipment};
+    // Nothing moves a shulker.
+    if world.get::<super::life::shulker::Shell>(mob).is_some() {
+        return KnockbackResistance {
+            base: 1.0,
+            spawn_bonus: None,
+        };
+    }
     let own = world
         .get::<KnockbackResistance>(mob)
         .copied()

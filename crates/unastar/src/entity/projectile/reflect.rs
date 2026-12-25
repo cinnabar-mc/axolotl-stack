@@ -1,4 +1,5 @@
-//! `reflect_on_hurt`: a player hits a fireball back.
+//! A player hits a projectile: a fireball flies back (`reflect_on_hurt`), a
+//! shulker's bullet breaks (`destroy_on_hurt`, [`super::homing::shatter`]).
 //!
 //! The projectile keeps its speed and flies where the player looks, and the
 //! player becomes its owner: it can now hit its first shooter, no longer hits
@@ -17,7 +18,7 @@ use crate::entity::mob::constants::MELEE_REACH;
 use crate::registry::collision::Aabb;
 use crate::server::game::client_packets::permissions::{Ability, may};
 
-/// `player` attacks `projectile`; returns whether it was reflected. The
+/// `player` attacks `projectile`; returns whether it was reflected or broke. The
 /// server's own positions decide the reach, as for a hit on a mob
 /// (`mob::combat::player_attack`).
 pub fn struck_by_player(world: &mut World, player: Entity, projectile: Entity) -> bool {
@@ -51,6 +52,10 @@ pub fn struck_by_player(world: &mut World, player: Entity, projectile: Entity) -
     let direction = view_direction(look.yaw, look.pitch);
     // A position or rotation that is not a number is in reach of nothing.
     let in_reach = eye.distance_squared(eye.clamp(aabb.min, aabb.max)) <= MELEE_REACH * MELEE_REACH;
+    if rules.destroy_on_hurt && able && in_reach {
+        super::homing::shatter(world, projectile, &rules);
+        return true;
+    }
     if !(able && ready && in_reach && direction.is_finite()) {
         return false;
     }

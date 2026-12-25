@@ -27,6 +27,7 @@ use crate::entity::mob::components::{
     ChargedAttack, FloatNavigation, RangedAttackGoal, ShooterConfig,
 };
 use crate::entity::mob::constants::RANGED_RELOAD_EXTRA_TICKS;
+use crate::entity::mob::life::shulker::Shell;
 
 /// Runtime state of the ranged goal.
 #[derive(Debug, Default)]
@@ -140,8 +141,9 @@ impl GoalContext<'_> {
         ranged.seen_ticks = if seen { ranged.seen_ticks + 1 } else { 0 };
         let in_range =
             distance <= f64::from(goal.range_max) && distance >= f64::from(goal.range_min);
-        // A float flyer never paths; its flight turns to the look target.
-        let walks = self.config::<FloatNavigation>().is_none();
+        // A float flyer never paths; its flight turns to the look target. A
+        // shulker stays where it is.
+        let walks = self.config::<FloatNavigation>().is_none() && self.config::<Shell>().is_none();
         if in_range && self.states.ranged.seen_ticks >= goal.sight_ticks {
             self.nav.stop(self.movement);
         } else if walks && self.nav.is_done() && self.path_toward(target_feet(&target)) {

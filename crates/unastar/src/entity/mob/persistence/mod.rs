@@ -32,6 +32,7 @@
 //! | `CustomNameVisible` | Byte | the name shows from afar (`minecraft:nameable` `always_show`), with `CustomName` |
 //! | `LeasherID` | Long | the `UniqueID` of the holder of the lead it is on ([`super::leash`]), when leashed |
 //! | `Tags` | List of String | the `/tag` tags in the order they were added, when any |
+//! | `AttachFace` | Byte | the side a shulker's holder is on (0 down, 1 up, 2 north, 3 south, 4 west, 5 east) |
 //!
 //! A boat's or minecart's record keeps every other tag it was loaded with
 //! ([`save::KeptTags`]), such as a command block minecart's `Command`: BDS

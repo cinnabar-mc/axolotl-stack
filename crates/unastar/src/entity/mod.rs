@@ -19,6 +19,7 @@ pub mod bundles;
 pub mod components;
 pub mod definition;
 pub mod effects;
+pub mod end_crystal;
 pub mod evocation_fang;
 pub mod geometry;
 pub(crate) mod goal_selector;

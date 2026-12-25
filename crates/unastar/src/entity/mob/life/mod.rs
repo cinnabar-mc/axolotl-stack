@@ -7,8 +7,8 @@
 //! teleports ([`teleport`]), genes ([`genetics`]), sensing nearby actors
 //! ([`entity_sensor`]), the pause between attacks ([`attack_cooldown`]), the
 //! piglin's guarded blocks ([`block_sensor`]) and hunt celebrations
-//! ([`celebrate`]), what the wild animals save ([`wild_records`]) and who owns
-//! a tamed mob ([`pets`]).
+//! ([`celebrate`]), what the wild animals save ([`wild_records`]), who owns
+//! a tamed mob ([`pets`]) and the shulker's shell ([`shulker`]).
 
 pub mod ageing;
 pub mod anger;
@@ -23,6 +23,7 @@ pub mod infested;
 pub mod looked_at;
 pub mod pets;
 pub mod sensors;
+pub(crate) mod shulker;
 pub mod spawn_entity;
 pub mod split;
 pub mod teleport;
