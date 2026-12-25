@@ -1031,3 +1031,44 @@ async fn bds_reads_the_level_unastar_writes() {
         assert_eq!(*ours, captured_records(step), "{command}");
     }
 }
+
+/// The layers BDS's level.dat of a flat world names, from its lowest block on,
+/// are the ones a flat world here has; and `/locate` on BDS names the same
+/// ground.
+#[test]
+fn a_flat_world_has_the_layers_of_bds_at_the_height_of_bds() {
+    use crate::command::exec::probe::player_steps;
+    use crate::world::chunk::{Chunk, DEFAULT_BIOME_ID, blocks};
+    use crate::world::{ChunkPos, WorldGenerator};
+
+    let dat = LevelDat::read(&hex(bds()["saved"]["level.dat"].as_str().unwrap())).unwrap();
+    let layers = dat.flat_layers().expect("the layers of a flat world");
+    let chunk = WorldGenerator::SuperFlat
+        .build()
+        .generate_proto(ChunkPos::new(3, -5))
+        .chunk;
+    let mut y = Chunk::STORAGE.start as i16;
+    for (name, count) in layers {
+        let block = match name.as_str() {
+            "minecraft:bedrock" => *blocks::BEDROCK,
+            "minecraft:dirt" => *blocks::DIRT,
+            "minecraft:grass_block" => *blocks::GRASS_BLOCK,
+            other => panic!("{other}"),
+        };
+        for _ in 0..count {
+            assert_eq!(chunk.get_block(7, y, 9), block, "y {y}");
+            y += 1;
+        }
+    }
+    assert!((y..320).all(|y| chunk.get_block(7, y, 9) == *blocks::AIR));
+    assert_eq!(chunk.biome_at(7, y, 9), Some(DEFAULT_BIOME_ID));
+    assert_eq!(WorldGenerator::SuperFlat.flat_surface(), Some(i32::from(y)));
+
+    let plains = |line: &str| line.contains("locate biome minecraft:plains");
+    let mut compared = 0;
+    for (line, answer) in player_steps().iter().filter(|(line, _)| plains(line)) {
+        assert_eq!(answer[0].params[2], y.to_string(), "{line}");
+        compared += 1;
+    }
+    assert!(compared >= 10, "{compared}");
+}

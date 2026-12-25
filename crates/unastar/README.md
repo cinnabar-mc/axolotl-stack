@@ -391,8 +391,12 @@ over soul sand hold it up, so stasis chambers work.
 | `kind` | Terrain | Spawn without a configured location |
 |---|---|---|
 | `java` (default, `seed = 12345`) | Java Edition 1.21.11-style: noise router, aquifers, ore veins, 3D biomes, surface rules, cave and canyon carvers | Java's world-spawn search (climate target, 11x11 chunk spiral, first standable column), computed once per server process |
-| `super_flat` | bedrock, two dirt, grass | template spawn |
+| `super_flat` | BDS's flat world: bedrock at y -64, two dirt, grass at -61, plains, nothing built | on the ground at 0, -60, 0 |
 | `void_spawn_platform` | stone platform of `platform_radius_chunks` | template spawn |
+
+A flat world that was saved with its bedrock at y 0, where unastar once put it, goes on at that
+height (`server/flat_height.rs`): the start looks at its saved chunks, and its level.dat then says so
+with 64 layers of air below the others. A flat Nether or End has its bedrock at 0, their lowest block.
 
 The default spawn rule keeps returning players at their saved position and otherwise
 uses the generator's spawn; set `location` (with `always_at_location = true`) to pin it.

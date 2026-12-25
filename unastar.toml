@@ -139,6 +139,7 @@ mode = "infinite"
 
 [world.generator]
 # kinds: "super_flat" | "void_spawn_platform" | "java" | "bedrock" (the last two have a seed)
+# "super_flat" is BDS's flat world: one stands at y -60 (at 4 in a world saved when it lay there).
 # "bedrock" needs --features bedrock-worldgen and UNASTAR_BDS_DIR at build time.
 kind = "java"
 seed = 12345

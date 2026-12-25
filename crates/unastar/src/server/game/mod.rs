@@ -496,15 +496,25 @@ impl GameServer {
         }
 
         let mut world_template = WorldTemplate::default();
+        // The first position of a player and the block of the world spawn: on the
+        // ground of a flat world, else on the platform of a void one.
+        let (eyes, block) = match config.world.generator.flat_surface() {
+            Some(y) => (y as f32 + crate::entity::PLAYER_EYE_HEIGHT as f32, y),
+            None => (17.0, 17),
+        };
         world_template.start_game_template.position = Vec3 {
             x: 0.5,
-            y: 17.0,
+            y: eyes,
             z: 0.5,
         };
         world_template
             .start_game_template
             .settings
-            .default_spawn_block_position = BlockPos { x: 0, y: 17, z: 0 };
+            .default_spawn_block_position = BlockPos {
+            x: 0,
+            y: block,
+            z: 0,
+        };
         world_template
             .start_game_template
             .settings
@@ -3402,6 +3412,36 @@ mod tests {
             !later.contains(&McpePacketName::PlayStatusPacket),
             "PlayerSpawn is sent once"
         );
+    }
+
+    /// Without a configured place a player starts on the grass of a flat world, at
+    /// the height BDS has it, or where an old world of ours has it: from y 17, where
+    /// all once started, the fall to y -60 would kill.
+    #[test]
+    fn players_start_on_the_ground_of_a_flat_world() {
+        use crate::world::{WorldConfig, WorldGenerator};
+        for (generator, ground) in [
+            (WorldGenerator::SuperFlat, -60),
+            (WorldGenerator::RaisedFlat, 4),
+        ] {
+            let mut server = GameServer::with_config(ServerConfig {
+                world: WorldConfig {
+                    generator,
+                    ..WorldConfig::default()
+                },
+                ..ServerConfig::default()
+            });
+            let world = server.ecs.world_mut();
+            let start = &world
+                .resource::<types::ServerWorldTemplate>()
+                .0
+                .start_game_template;
+            let feet = f64::from(start.position.y) - crate::entity::PLAYER_EYE_HEIGHT;
+            assert!((feet - f64::from(ground)).abs() < 1e-4, "{feet}");
+            assert_eq!(start.settings.default_spawn_block_position.y, ground);
+            let respawn = world.resource::<crate::entity::player_life::respawn::WorldSpawn>();
+            assert_eq!(respawn.0.y.floor() as i32, ground + 1);
+        }
     }
 
     /// The view streams within the player's send window: the first tick sends

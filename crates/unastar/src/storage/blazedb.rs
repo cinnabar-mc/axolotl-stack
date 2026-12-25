@@ -22,7 +22,7 @@ use super::cache::ShardedCache;
 use super::morton;
 use super::provider::{ChunkColumn, StorageError, StorageResult, StoredActor, WorldProvider};
 use crate::world::block_entity::BlockEntity;
-use crate::world::{Chunk, ChunkPos, known_structures};
+use crate::world::{Chunk, ChunkPos, WorldBounds, known_structures};
 
 /// Magic bytes at start of each chunk entry.
 const MAGIC: &[u8; 4] = b"BLAZ";
@@ -911,6 +911,22 @@ impl WorldProvider for BlazeDBProvider {
         self.cache.put(morton, col.clone());
 
         Ok(Some(col))
+    }
+
+    async fn some_columns(
+        &self,
+        dim: i32,
+        bounds: WorldBounds,
+        most: usize,
+    ) -> StorageResult<Vec<ChunkPos>> {
+        let index = self.index.read();
+        let places = index.keys().map(|&code| morton::decode(code));
+        Ok(places
+            .filter(|&(.., of)| of == dim)
+            .map(|(x, z, _)| ChunkPos::new(x, z))
+            .filter(|&pos| bounds.contains(pos))
+            .take(most)
+            .collect())
     }
 
     async fn save_column(&self, pos: ChunkPos, dim: i32, col: &ChunkColumn) -> StorageResult<()> {

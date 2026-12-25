@@ -110,7 +110,7 @@ impl DragonFight {
             WorldGenerator::Java { seed } | WorldGenerator::Bedrock { seed } => {
                 Some(Self::new(seed))
             }
-            WorldGenerator::SuperFlat => Some(Self::new(0)),
+            WorldGenerator::SuperFlat | WorldGenerator::RaisedFlat => Some(Self::new(0)),
             WorldGenerator::VoidSpawnPlatform { .. } => None,
         }
     }

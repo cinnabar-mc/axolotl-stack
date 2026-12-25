@@ -6,6 +6,7 @@ mod bds_player_relay;
 pub mod broadcast;
 pub mod config;
 pub mod connect;
+mod flat_height;
 pub mod game;
 pub mod house_rules;
 mod packs;

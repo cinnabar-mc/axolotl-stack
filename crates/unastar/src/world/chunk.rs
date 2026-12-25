@@ -35,6 +35,9 @@ pub(in crate::world) const SUBCHUNK_COUNT: u16 = 24;
 /// [`build_range`](crate::dimension::build_range) to say, not for this.
 pub(in crate::world) const MIN_Y: i32 = -64;
 
+/// The most layers a chunk stores.
+const MAX_LAYERS: u32 = SUBCHUNK_COUNT as u32 * 16;
+
 /// Blocks per subchunk dimension.
 pub const SUBCHUNK_SIZE: usize = 16;
 
@@ -1053,36 +1056,32 @@ impl Chunk {
         );
     }
 
-    /// Fill the bottom layers with blocks.
+    /// Fill the layers from world Y=0 upward with blocks.
     ///
     /// # Arguments
-    /// * `layers` - Number of Y layers to fill (from world Y=0 upward).
+    /// * `layers` - Number of Y layers to fill.
     pub fn fill_floor(&mut self, layers: u32, block_id: u32) {
+        self.fill_layers(0..layers.min(MAX_LAYERS) as i32, block_id);
+    }
+
+    /// Fill the layers at `heights` (world Y) with blocks, those within the
+    /// chunk's bounds.
+    pub fn fill_layers(&mut self, heights: Range<i32>, block_id: u32) {
         self.revision.touch();
         self.light_log.restart();
-        let layers = layers.min(self.bounds.end.max(0) as u32);
-        self.retain_block_entities_for_fill(0, layers.min(320) as i32, block_id);
-        // Y=0 is at subchunk index 4 (since MIN_Y=-64, so subchunk 0 covers Y=-64 to -48)
-        // Subchunk 4 covers Y=0 to Y=15
-        let base_subchunk_idx = 4usize;
-
-        // Fill the specified layers
-        for layer_y in 0..layers {
-            let world_y = layer_y as i32;
-            if !self.bounds.contains(&world_y) {
-                continue;
-            }
-            let subchunk_idx = base_subchunk_idx + (world_y / 16) as usize;
-            let local_y = (world_y % 16) as usize;
-
-            if subchunk_idx < self.sub_chunks.len() {
-                self.sub_chunks[subchunk_idx].fill_layer(local_y, block_id, self.state_space);
-            }
+        let heights = heights.start.max(self.bounds.start)..heights.end.min(self.bounds.end);
+        if heights.is_empty() {
+            return;
+        }
+        self.retain_block_entities_for_fill(heights.start, heights.end, block_id);
+        for y in heights.clone() {
+            let at = (y - MIN_Y) as usize;
+            self.sub_chunks[at / 16].fill_layer(at % 16, block_id, self.state_space);
         }
 
         // Update heightmap to reflect the topmost layer if non-air
-        if layers > 0 && !self.state_space.is_air(block_id) {
-            let top_y = (layers - 1) as i16 + 1; // Height is Y of first air above highest block
+        if !self.state_space.is_air(block_id) {
+            let top_y = heights.end as i16; // Height is Y of first air above highest block
             for z in 0u8..16 {
                 for x in 0u8..16 {
                     let current = self.height_map.at(x, z);
@@ -1091,8 +1090,8 @@ impl Chunk {
                     }
                 }
             }
-        } else if layers > 0 {
-            self.refresh_subchunk_heightmap(((layers - 1) / 16) as i32);
+        } else {
+            self.refresh_subchunk_heightmap((heights.end - 1) >> 4);
         }
     }
 
@@ -3254,6 +3253,24 @@ mod tests {
 
         // Subchunk 3 should still be empty (below Y=0)
         assert!(chunk.sub_chunks[3].is_empty());
+    }
+
+    #[test]
+    fn layers_fill_where_they_are_named_and_inside_the_bounds_only() {
+        let mut chunk = Chunk::new(0, 0);
+        chunk.fill_layers(-70..-46, *blocks::STONE);
+        let at = |chunk: &Chunk, y| chunk.get_block(3, y, 9) == *blocks::STONE;
+        assert!((-64..-46).all(|y| at(&chunk, y)));
+        assert!(!at(&chunk, -46));
+        assert_eq!(chunk.height_map().at(3, 9), -46);
+        assert_eq!(chunk.highest_subchunk(), 2);
+        chunk.fill_layers(-48..-46, *blocks::AIR);
+        assert_eq!(chunk.height_map().at(3, 9), -48);
+
+        let mut nether = Chunk::new(0, 0);
+        nether.set_block_bounds(0..128);
+        nether.fill_layers(-64..-60, *blocks::STONE);
+        assert_eq!(nether.highest_subchunk(), 0);
     }
 
     #[test]
