@@ -859,3 +859,10 @@ whatever stands between them, it is the same.
 - **Wear: one on each worn piece for every hurt that lands and goes through armour**, those that only take a remainder too; a hurt the hurt time swallows wears nothing. A blow, a projectile, `fire`, `lava` and `contact` wear; `fire_tick`, `magic` and `fall` do not. In the fire an iron
   set wears by as many touches as landed, not by the burning.
 - The wearer is told by `PlayerArmorDamage` with each such hurt: every worn piece and what it is worn **in all** by then, not what this hurt added. `HurtArmor` was never sent.
+- **How long a player burns on** [`leaves after ...` in the same fixture: the fire is taken away after 5, 10 or 60 ticks; three sessions of two trials each, the sums in two of them, the second touch in one]. An input in the fire **sets** the burning to 160 ticks: it does not add to it, and two inputs a tick change nothing.
+  From the last one on the burning hurts whenever what is left is a multiple of 20: 20, 40 ... 140 ticks later. Who is back in the fire for a tick or two 60 ticks after leaving it burns for 160 ticks from then on (last hurt 141 later), so it is set anew, not filled up. In the fire it is set in every tick with an input, so a `fire_tick` is
+  due in each of them, and only the hurt time spaces them.
+- **Fire Protection takes 15 % off that time a level, and the levels of all pieces add up**: I burns for 136 ticks, II for 112, II and I for 88, IV for 64 and I on all four pieces as well, IV and I for 40, IV and II for 16. That is why the wearer of level IV never gets a `fire_tick` in the fire: 64 is no multiple of 20.
+  With IV and I it does (40 is one).
+- **Once alight, a player burns by the server's tick; the touch alone needs inputs.** Nobody who sends nothing catches fire. In one trial the last input before the silence fell into the tick of the fire: one touch, and then, in the middle of the fire and without another input, a `fire_tick` every 20 ticks up to the 140th. Without inputs after
+  leaving, the same hurts come at the same times.
