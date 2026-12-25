@@ -259,6 +259,30 @@ seventy pairs, put on with the ride component; `wire` holds the seat BDS sends a
 
 Ours: riders that are mobs sit on the seat (`entity/riding/seats.rs`), so grown zombies, skeletons and illagers sit 0.5 too high.
 
+## Mounts that jump, camels and caravans (for #169)
+
+**How long the jump key is held** [`camel`: a ridden camel and a ridden horse, the key held 1, 2, 5, 8, 9, 10, 11, 14, 20 and 40 inputs, two sessions]. With
+`n` = the inputs held less one, the charge is `10 n` for `n` below 10 and `80 + 20 / (n - 9)` from 10 on, whole numbers; the jump has the share
+`0.4 + 0.4 × charge / 90` of its full strength, and all of it from a charge of 90. So 1 input gives 0.40, 2 give 0.44, 9 give 0.76, **10 and 11 all of it, 14 only 0.78
+and 40 only 0.76**: who holds on too long jumps lower. The jump comes in the input after the key was let go, two or three ticks later by the server's clock.
+
+| | Full strength | How it is added |
+|---|---|---|
+| Camel, dash | 1.8 ahead (20 × its movement of 0.09) and 0.6 up | on top of its speed: from a stand the first step is 1.8 and 0.5216 (0.6 less the 0.0784 it rests with), out of a walk 1.998 |
+| Horse, jump | its `horse.jump_strength` up | its speed upwards becomes that: 0.854 for one horse, 0.614 for the other |
+
+A full dash carries a standing camel 10.15 blocks in 25 ticks. It walks 0.198 a tick under a rider that holds forward. In the air the flat speed drops to 0.91 a tick, 0.546 in the
+first one, with 0.009 of steering.
+
+**The rest** after a dash is 55 ticks (`cooldown_time` 2.75). A key held during it charges only from its end on: a camel asked every 12 ticks for ten inputs dashed at
+tick 62, 122 and 182, the second and third time with the charge of 5 or 6 inputs instead of all ten.
+
+**A caravan** [`caravan`: twelve grown llamas, the first on a player's lead, two sessions] is ten llamas long (`entity_count`), the led one included; the other two stayed where they were. The
+row stands 2 blocks apart (1.9 to 2.2), and mostly 2.4 to 2.9 while it walks with the player; the led llama stays 7.4 to 7.9 behind. Nobody joins in the order they stood in.
+
+Ours (`entity/mob/mounts/steer.rs`): the share is `0.4 + 0.5 × charge / 90`, counts one input more, and stays full however long the key is held; a key held during the rest charges as well.
+Caravans agree.
+
 ## R1. Two pistons, one gap
 
 Two pistons that push into the same block in the same tick: one moves, the other stays put (its push is blocked) [`races`]. **Which
