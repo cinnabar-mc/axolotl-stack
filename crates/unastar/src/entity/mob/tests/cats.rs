@@ -10,8 +10,9 @@ use unastar_data::actor_components::body::ActorDamageCause;
 use super::drowned::summon;
 use super::facets::{Arena, SURFACE};
 use super::pets::{GROUND, flag, held_count, tame, target, wait, yard};
-use crate::entity::components::{GameMode, Health};
+use crate::entity::components::{GameMode, Health, Position};
 use crate::entity::definition::apply_pending_definitions;
+use crate::entity::definition::families::ActorFamilies;
 use crate::entity::definition::flags::ActorFlags;
 use crate::entity::mob::ai::MobBrain;
 use crate::entity::mob::components::color::color_of;
@@ -22,6 +23,7 @@ use crate::entity::mob::components::{
 use crate::entity::mob::life::pets;
 use crate::entity::mob::state::{Dead, InLove};
 use crate::entity::mob::*;
+use crate::server::game::packet_queues::{BlockAction, BlockPacketQueue};
 
 const CAT: &str = "minecraft:cat";
 const OCELOT: &str = "minecraft:ocelot";
@@ -49,7 +51,7 @@ fn hit(cause: ActorDamageCause, damage: f32) -> combat::Hit {
     }
 }
 
-/// `tameable`, `sittable`, `health`, `color`, `healable`: cod, which the pack
+/// `tameable`, `sittable`, `health`, `color`, `is_dyeable`, `healable`: cod, which the pack
 /// calls `fish`, tames a cat; it has 20 health and a red collar, sits, and
 /// cod heals it by 2 once it is hurt.
 #[test]
@@ -69,6 +71,10 @@ fn cod_tames_and_heals_a_cat() {
     a.interact(cat);
     assert_eq!(held_count(&mut a), 0);
     assert_eq!(a.world().get::<Health>(cat).unwrap().current, 17.0);
+    a.hold("minecraft:lime_dye", 1);
+    a.interact(cat);
+    assert_eq!(held_count(&mut a), 0);
+    assert_eq!(color_of(a.world(), cat), Some(5), "a lime collar");
 }
 
 /// `behavior.avoid_mob_type`: a wild cat and a wild ocelot run from a player
@@ -156,29 +162,38 @@ fn an_ocelot_creeps_up_and_sprints_the_last_blocks() {
 }
 
 /// `behavior.nearest_attackable_target`, `behavior.ocelotattack`,
-/// `behavior.leap_at_target`, `attack_damage`: an ocelot stalks a chicken,
-/// sneaking and then sprinting, and kills it; a wild cat does the same to no
-/// chicken.
+/// `attack_damage`: an ocelot stalks a chicken, sneaking and then sprinting,
+/// and kills it; so does a wild cat to a rabbit, for which a chicken in the
+/// `rabbit` family stands in (no rabbit can spawn yet), but not to a chicken.
 #[test]
-fn an_ocelot_stalks_and_kills_a_chicken() {
-    let mut a = yard(45, GameMode::Creative);
-    a.move_player(DVec3::new(-14.5, SURFACE, -14.5));
-    let ocelot = adult(&mut a, OCELOT, GROUND);
-    let chicken = a.adult("minecraft:chicken", GROUND + DVec3::X * 7.0);
-    a.world().entity_mut(chicken).remove::<MobBrain>();
-    let (mut sneaked, mut sprinted) = (false, false);
-    wait(&mut a, 800, "the ocelot kills the chicken", |a| {
-        sneaked |= flag(a, ocelot, actor_flags::SNEAKING);
-        sprinted |= flag(a, ocelot, actor_flags::SPRINTING);
-        a.world().get_entity(chicken).is_err() || a.world().get::<Dead>(chicken).is_some()
-    });
-    assert!(
-        sneaked && sprinted,
-        "sneaked {sneaked}, sprinted {sprinted}"
-    );
-    wait(&mut a, 40, "the hunt is over", |a| {
-        !flag(a, ocelot, actor_flags::SNEAKING) && !flag(a, ocelot, actor_flags::SPRINTING)
-    });
+fn cats_and_ocelots_stalk_and_kill_their_prey() {
+    for (identifier, rabbit) in [(OCELOT, false), (CAT, true)] {
+        let mut a = yard(45, GameMode::Creative);
+        a.move_player(DVec3::new(-14.5, SURFACE, -14.5));
+        let hunter = adult(&mut a, identifier, GROUND);
+        let prey = a.adult("minecraft:chicken", GROUND + DVec3::X * 7.0);
+        a.world().entity_mut(prey).remove::<MobBrain>();
+        if rabbit {
+            let world = a.world();
+            let registry = world.resource::<MobRegistry>().families().clone();
+            world
+                .entity_mut(prey)
+                .insert(ActorFamilies::of(&registry, &["rabbit".to_owned()]));
+        }
+        let (mut sneaked, mut sprinted) = (false, false);
+        wait(&mut a, 800, "the hunter kills its prey", |a| {
+            sneaked |= flag(a, hunter, actor_flags::SNEAKING);
+            sprinted |= flag(a, hunter, actor_flags::SPRINTING);
+            a.world().get_entity(prey).is_err() || a.world().get::<Dead>(prey).is_some()
+        });
+        assert!(
+            sneaked && sprinted,
+            "{identifier}: sneaked {sneaked}, sprinted {sprinted}"
+        );
+        wait(&mut a, 40, "the hunt is over", |a| {
+            !flag(a, hunter, actor_flags::SNEAKING) && !flag(a, hunter, actor_flags::SPRINTING)
+        });
+    }
 
     let mut a = yard(45, GameMode::Creative);
     a.move_player(DVec3::new(-14.5, SURFACE, -14.5));
@@ -186,6 +201,68 @@ fn an_ocelot_stalks_and_kills_a_chicken() {
     a.adult("minecraft:chicken", GROUND + DVec3::X * 4.0);
     a.ticks(60);
     assert_eq!(target(&mut a, cat), None, "cats hunt rabbits only");
+}
+
+/// `behavior.panic`: a player's hit makes a cat or an ocelot run.
+#[test]
+fn a_hurt_cat_or_ocelot_runs() {
+    for identifier in [CAT, OCELOT] {
+        let mut a = yard(51, GameMode::Creative);
+        a.move_player(DVec3::new(-14.5, SURFACE, -14.5));
+        let mob = adult(&mut a, identifier, GROUND);
+        a.ticks(5);
+        let start = a.feet(mob);
+        assert!(start.distance(GROUND) < 0.5, "{identifier} ran unhurt");
+        let by_player = combat::Hit {
+            attacker: Some(a.player),
+            by_player: true,
+            ..hit(ActorDamageCause::EntityAttack, 1.0)
+        };
+        combat::hurt_mob(a.world(), mob, by_player);
+        wait(&mut a, 60, "it runs", |a| a.feet(mob).distance(start) > 2.0);
+    }
+}
+
+/// The ocelot's spawn egg on a block: an ocelot stands there (perhaps with
+/// its kittens) and one egg is used.
+#[test]
+fn an_ocelot_egg_spawns_an_ocelot_on_the_clicked_block() {
+    let mut a = yard(52, GameMode::Survival);
+    a.move_player(DVec3::new(5.5, SURFACE, 5.5));
+    a.hold("minecraft:ocelot_spawn_egg", 2);
+    a.ticks(1);
+    let egg = unastar_data::items::get("minecraft:ocelot_spawn_egg").unwrap();
+    let click = jolyne::valentine::ItemUseInventoryTransaction {
+        position: jolyne::valentine::types::BlockPos { x: 7, y: 63, z: 8 },
+        face: 1,
+        slot: 0,
+        item: jolyne::valentine::CerealizerNetworkItemStackDescriptorSerializedData {
+            id: i16::try_from(egg.network_id).unwrap(),
+            stacksize: 2,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let player = a.player;
+    a.world()
+        .resource_mut::<BlockPacketQueue>()
+        .0
+        .push((player, BlockAction::BlockClick(click)));
+    a.ticks(1);
+    assert_eq!(held_count(&mut a), 1, "one egg used");
+    let world = a.world();
+    let ocelots: Vec<DVec3> = world
+        .query::<(&MobKind, &Position)>()
+        .iter(world)
+        .filter(|(kind, _)| &*kind.0.identifier == OCELOT)
+        .map(|(_, position)| position.0)
+        .collect();
+    assert!(matches!(ocelots.len(), 1 | 3), "{ocelots:?}");
+    let at = DVec3::new(7.5, SURFACE, 8.5);
+    assert!(
+        ocelots.iter().any(|feet| feet.distance(at) < 0.2),
+        "{ocelots:?}"
+    );
 }
 
 /// The creeper's `behavior.avoid_mob_type` meets a real cat: it backs off.

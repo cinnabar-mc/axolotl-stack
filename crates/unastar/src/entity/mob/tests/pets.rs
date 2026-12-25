@@ -27,8 +27,8 @@ use crate::entity::mob::ai::MobBrain;
 use crate::entity::mob::components::color::color_of;
 use crate::entity::mob::components::variant::appearance_id;
 use crate::entity::mob::components::{
-    AttackConfig, AvoidMobTypeGoal, KnockbackPower, LookAtPlayerGoal, RandomStrollGoal,
-    TameableConfig,
+    AttackConfig, AvoidMobTypeGoal, FollowOwnerGoal, KnockbackPower, LookAtPlayerGoal,
+    RandomStrollGoal, TameableConfig, TeleportToOwnerGoal,
 };
 use crate::entity::mob::life::ageing::BabyAge;
 use crate::entity::mob::life::pets::{self, PetOwner, Sitting};
@@ -370,32 +370,87 @@ fn only_the_owner_makes_a_wolf_sit_and_stand() {
     }
 }
 
-/// `behavior.stay_while_sitting`, `behavior.follow_owner`: a sitting wolf
-/// stays where it is; told to stand, it walks to an owner 11 blocks away.
+/// `behavior.stay_while_sitting`, `behavior.follow_owner`: a sitting wolf or
+/// cat stays where it is; told to stand, it walks to an owner 11 blocks away.
 #[test]
-fn a_sitting_wolf_stays_and_a_standing_one_walks_to_its_owner() {
-    let mut a = yard(4, GameMode::Survival);
+fn a_sitting_pet_stays_and_a_standing_one_walks_to_its_owner() {
+    for (identifier, treat) in [(WOLF, "minecraft:bone"), ("minecraft:cat", "minecraft:cod")] {
+        let mut a = yard(4, GameMode::Survival);
+        let pet = a.adult(identifier, GROUND);
+        settle(&mut a, pet);
+        tame(&mut a, pet, treat);
+        let away = GROUND + DVec3::X * 11.0;
+        a.move_player(away);
+        let start = a.feet(pet);
+        a.ticks(100);
+        assert!(a.feet(pet).distance(start) < 0.1, "{identifier} moved");
+
+        a.move_player(GROUND + DVec3::X * 2.0);
+        a.interact(pet);
+        a.move_player(away);
+        let mut before = a.feet(pet);
+        wait(&mut a, 400, "the pet reaches its owner", |a| {
+            let feet = a.feet(pet);
+            assert!(
+                feet.distance(before) < 1.0,
+                "it teleported: {before} {feet}"
+            );
+            before = feet;
+            feet.distance(away) <= 2.5
+        });
+    }
+}
+
+/// `behavior.teleport_to_owner`: a wolf busy with a target teleports to an
+/// owner more than 24 blocks away (without `behavior.follow_owner`, which
+/// would bring it too once the fight pauses).
+#[test]
+fn a_fighting_wolf_teleports_to_a_far_owner() {
+    for teleports in [true, false] {
+        let mut a = yard(23, GameMode::Creative);
+        let start = DVec3::new(-10.5, SURFACE, -10.5);
+        let wolf = pet_wolf(&mut a, start);
+        a.world().entity_mut(wolf).remove::<FollowOwnerGoal>();
+        if !teleports {
+            a.world().entity_mut(wolf).remove::<TeleportToOwnerGoal>();
+        }
+        let cow = still(&mut a, COW, start + DVec3::X * 6.0);
+        // It must outlive the wolf's bites.
+        *a.world().get_mut::<Health>(cow).unwrap() = Health::new(10_000.0);
+        a.move_player(start + DVec3::X * 4.0);
+        punch(&mut a, cow);
+        wait(&mut a, 40, "the wolf fights", |a| {
+            target(a, wolf) == Some(cow)
+        });
+        let owner = DVec3::new(20.5, SURFACE, 20.5);
+        a.move_player(owner);
+        let mut arrived = false;
+        for _ in 0..100 {
+            a.ticks(1);
+            arrived |= a.feet(wolf).distance(owner) < 8.0;
+        }
+        assert_eq!(arrived, teleports);
+    }
+}
+
+/// `behavior.panic` of the wolf (`damage_sources` fire, `ignore_mob_damage`):
+/// on fire it runs faster than it ever strolls.
+#[test]
+fn a_burning_wolf_panics() {
+    let mut a = yard(24, GameMode::Creative);
+    a.move_player(DVec3::new(-14.5, SURFACE, -14.5));
     let wolf = a.adult(WOLF, GROUND);
     settle(&mut a, wolf);
-    tame(&mut a, wolf, "minecraft:bone");
-    let away = GROUND + DVec3::X * 11.0;
-    a.move_player(away);
-    let start = a.feet(wolf);
-    a.ticks(100);
-    assert!(a.feet(wolf).distance(start) < 0.1, "a sitting wolf moved");
-
-    a.move_player(GROUND + DVec3::X * 2.0);
-    a.interact(wolf);
-    a.move_player(away);
+    a.world().get_mut::<Health>(wolf).unwrap().max = 100.0;
+    a.world().get_mut::<Health>(wolf).unwrap().current = 100.0;
+    combat::fire::ignite(a.world(), wolf, 100);
     let mut before = a.feet(wolf);
-    wait(&mut a, 400, "the wolf reaches its owner", |a| {
+    // Strolling tops out at 0.194; 1.25 times the speed at 0.304.
+    wait(&mut a, 140, "the wolf runs", |a| {
         let feet = a.feet(wolf);
-        assert!(
-            feet.distance(before) < 1.0,
-            "it teleported: {before} {feet}"
-        );
+        let moved = (feet - before).with_y(0.0).length();
         before = feet;
-        feet.distance(away) <= 2.5
+        moved > 0.22
     });
 }
 
