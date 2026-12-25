@@ -29,6 +29,7 @@ import shutil
 import subprocess
 import sys
 import time
+import uuid
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -77,6 +78,34 @@ def launch(client: Path, out: Path, name: str, extra: list[str]) -> subprocess.P
     return process
 
 
+def install_gear(corpus: dict, world: Path) -> None:
+    """A behaviour pack with one loot table for each enchanted thing the corpus wears (`Gear::loot_table`):
+    `/replaceitem` gives no enchantments, `/loot replace entity` does."""
+    tables = {}
+    for scenario in corpus['scenarios']:
+        for gear in scenario['start'].get('gear', []):
+            if 'enchantment' in gear:
+                enchantment, level = gear['enchantment']
+                function = {'function': 'specific_enchants', 'enchants': [{'id': enchantment, 'level': level}]}
+                entry = {'type': 'item', 'name': f'minecraft:{gear["item"]}', 'weight': 1, 'functions': [function]}
+                tables[f'{gear["item"]}_{enchantment}_{level}'] = {'pools': [{'rolls': 1, 'entries': [entry]}]}
+    if not tables:
+        return
+    pack = world / 'behavior_packs' / 'movement'
+    (pack / 'loot_tables' / 'movement').mkdir(parents=True)
+    for name, table in tables.items():
+        (pack / 'loot_tables' / 'movement' / f'{name}.json').write_text(json.dumps(table), encoding='utf-8')
+    header, module = (str(uuid.uuid5(uuid.NAMESPACE_URL, f'movement-diff-{part}')) for part in ('pack', 'data'))
+    (pack / 'manifest.json').write_text(json.dumps({
+        'format_version': 2,
+        'header': {'name': 'movement', 'description': 'gear', 'uuid': header, 'version': [1, 0, 0],
+                   'min_engine_version': [1, 21, 0]},
+        'modules': [{'type': 'data', 'uuid': module, 'version': [1, 0, 0]}],
+    }), encoding='utf-8')
+    (world / 'world_behavior_packs.json').write_text(json.dumps([{'pack_id': header, 'version': [1, 0, 0]}]),
+                                                     encoding='utf-8')
+
+
 def stop(process: subprocess.Popen) -> None:
     if process.poll() is None:
         process.terminate()
@@ -123,6 +152,7 @@ def main() -> int:
     world = bds_runtime.SERVER / 'worlds' / LEVEL
     if world.exists():
         shutil.rmtree(world)
+    install_gear(corpus, world)
     values = bds_runtime.base_properties(LEVEL, **{k.replace('-', '_'): v for k, v in PROPERTIES.items()})
     clients: list[subprocess.Popen] = []
     try:
