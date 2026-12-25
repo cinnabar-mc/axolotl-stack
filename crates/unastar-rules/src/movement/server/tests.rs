@@ -189,8 +189,8 @@ fn a_knockback_cannot_be_ignored_where_a_client_is_trusted() {
 
 /// The first input after a hit cannot turn it around: one that says it sneaks and
 /// sprints at the attacker, stands on the ground and goes 64 blocks a tick that way,
-/// at an honest place, gains nothing over a player that presses the same keys and
-/// tells the truth. (Its velocity used to count by a walk and a sprint: 34 blocks
+/// at an honest place, gains nothing over a player that tells the truth and presses
+/// the same keys, or lets go of them for that input, which brakes harder in water. (Its velocity used to count by a walk and a sprint: 34 blocks
 /// forward in swift sneak, where the hits push anybody back 82.)
 #[test]
 fn a_hit_cannot_be_turned_around_by_what_is_said_of_the_velocity() {
@@ -204,7 +204,7 @@ fn a_hit_cannot_be_turned_around_by_what_is_said_of_the_velocity() {
         0.3,
     ));
     for (name, _, field, situation, ..) in places {
-        let run = |lies: bool| {
+        let run = |lies: bool, lets_go: bool| {
             let mut motion = at_rest([0.5, 0.0, 0.5]);
             for input in 0..400 {
                 let hit = input % 10 == 0;
@@ -213,10 +213,11 @@ fn a_hit_cannot_be_turned_around_by_what_is_said_of_the_velocity() {
                     let up = (kept[1] * 0.5 + 0.4).min(0.4);
                     motion.give(Impulse::To([kept[0] * 0.5, up, kept[2] * 0.5 + 0.4]));
                 }
+                let goes = !(hit && lets_go);
                 let controls = Controls {
-                    forward: 1.0,
+                    forward: f32::from(u8::from(goes)),
                     yaw: 180.0,
-                    sprint: true,
+                    sprint: goes,
                     sneak: hit,
                     ..Controls::default()
                 };
@@ -242,10 +243,11 @@ fn a_hit_cannot_be_turned_around_by_what_is_said_of_the_velocity() {
             }
             motion.body.feet[2] - 0.5
         };
-        let (honest, lying) = (run(false), run(true));
+        let (honest, lying) = (run(false, false).min(run(false, true)), run(true, false));
         println!("{name}: honest {honest}, lying {lying}");
-        // The end of what other keys, or none, would leave it is a little less.
-        assert!(lying > honest - 5.0, "{name}: {lying}, honest {honest}");
+        // Falling water may push it 0.014 a hit, of which water keeps nine tenths an
+        // input: 5.6 blocks in 40 hits.
+        assert!(lying > honest - 6.0, "{name}: {lying}, honest {honest}");
     }
 }
 
@@ -1079,9 +1081,9 @@ impl Client {
         Input {
             feet: self.body.feet,
             velocity: self.body.velocity,
-            // As the server reads them: saying it sprints counts as the key.
+            // As the server reads them: it sprints if it says so.
             controls: Controls {
-                sprint: controls.sprint || self.body.sprinting,
+                sprint: self.body.sprinting,
                 ..controls
             },
             flags: Flags {

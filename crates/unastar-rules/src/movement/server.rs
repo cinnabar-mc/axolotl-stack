@@ -73,8 +73,8 @@ pub enum Trust {
     /// The copy is in a space only a crawling player fits.
     Crawl,
     /// Only slower than the copy's own simulation of the input, which does
-    /// not model every slowdown (an item in use, a sprint the food level
-    /// forbids): no farther, level with it, so never an advantage.
+    /// not model every slowdown (an item in use): no farther, level with it, so
+    /// never an advantage.
     Slowed,
     /// The first input after joining or respawning, close to the spawn
     /// point: the copy starts where the client does.
@@ -544,6 +544,7 @@ impl Motion {
         self.body.gliding = false;
         self.body.swimming = false;
         self.body.resume_sprint_inputs([0.0; 2]);
+        self.body.moved = false;
         self.push = None;
         self.rocket = 0;
         self.pushed = 0;
@@ -815,23 +816,18 @@ impl Motion {
             && self.deaf <= DEAF - PUSH_SETTLE
             && self.authority.trusting()
             && after.apart(claim) > TINY
+            && after.slowed(claim)
         {
-            let walks = walking(input).map(|controls| Way::of(before, controls, input, terrain));
-            for way in [Some(after), walks].into_iter().flatten() {
-                if !way.slowed(claim) {
-                    continue;
-                }
-                let near = (self.pushed > 0).then(|| {
-                    let still = Way::of(before, let_go(&controls), input, terrain);
-                    Near::of(&still, &way, &Allowance::default())
-                });
-                let way = Way { near, ..way };
-                if let Some(body) = way.take(input, &Allowance::default(), terrain)
-                    && distance(body.feet, claim) <= TINY
-                {
-                    let outcome = self.trusted(body, Trust::Slowed, &way.changes);
-                    return self.told(outcome, &way.before, late_push);
-                }
+            let near = (self.pushed > 0).then(|| {
+                let still = Way::of(before, let_go(&controls), input, terrain);
+                Near::of(&still, &after, &Allowance::default())
+            });
+            let way = Way { near, ..after };
+            if let Some(body) = way.take(input, &Allowance::default(), terrain)
+                && distance(body.feet, claim) <= TINY
+            {
+                let outcome = self.trusted(body, Trust::Slowed, &way.changes);
+                return self.told(outcome, &way.before, late_push);
             }
         }
         self.hears(heard, input, terrain);
@@ -895,21 +891,18 @@ impl Motion {
                     // hard as the copy.
                     let still = of(let_go(&input.controls));
                     let near = |way: &Way| knocked.then(|| Near::of(&still, way, allowance));
-                    let pressed = [Some(input.controls), walking(input)];
-                    let pressed = pressed.into_iter().flatten();
-                    let pressed: Vec<Way> = pressed
-                        .filter(keys)
-                        .map(of)
-                        .map(|way| Way {
+                    let pressed = keys(&input.controls).then(|| {
+                        let way = of(input.controls);
+                        Way {
                             heard,
                             near: near(&way),
                             ..way
-                        })
-                        .collect();
-                    let near = pressed.first().map_or_else(|| near(&still), |way| way.near);
+                        }
+                    });
+                    let near = pressed.map_or_else(|| near(&still), |way| way.near);
                     let still = Way {
                         heard,
-                        coasts: !pressed.is_empty(),
+                        coasts: pressed.is_some(),
                         near,
                         ..still
                     };
@@ -1153,6 +1146,8 @@ impl Motion {
         body.horizontal_collision = flags.horizontal_collision;
         body.sneaking = controls.sneak;
         body.crouched = false;
+        super::count_sneak(&mut body, controls.sneak);
+        super::remember(&mut body, &controls, self.body.feet);
         carry_on(&mut body, input);
         if flags.start_swimming {
             body.swimming = true;
@@ -1262,17 +1257,6 @@ fn unmeasured_blocks(
 /// Whether a move key is pressed.
 fn keys(controls: &Controls) -> bool {
     controls.forward != 0.0 || controls.strafe != 0.0
-}
-
-/// The keys of `input` without the sprint, if its client does not sprint though
-/// it holds the key (too hungry, an item in use): slower, but not only that; it
-/// does not swim either.
-fn walking(input: &Input) -> Option<Controls> {
-    let held = input.controls.sprint && !input.flags.sprinting;
-    held.then_some(Controls {
-        sprint: false,
-        ..input.controls
-    })
 }
 
 /// The client's state as far as a way takes it, and how far from where it says

@@ -363,7 +363,8 @@ fn check_input(
             ));
         }
     }
-    if has(Flag::Startgliding) && !expected.glide {
+    let claims_glide = |name: &&str| name.eq_ignore_ascii_case("startgliding");
+    if has(Flag::Startgliding) && !expected.glide && !pressed.iter().any(claims_glide) {
         out.push(format!("tick {number}: StartGliding without the glide key"));
     }
     out

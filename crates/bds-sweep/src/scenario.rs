@@ -677,6 +677,18 @@ impl Scenario {
         out
     }
 
+    /// [`Scenario::tick_inputs`] as BDS reads them, for the simulation: it sprints by
+    /// the `Sprinting` flag, not by the held key. A client that takes its flags from
+    /// the simulation or the keys sends it with the key.
+    pub fn read_inputs(&self) -> Vec<TickInput> {
+        let mut inputs = self.tick_inputs();
+        for (tick, input) in (0u32..).zip(&mut inputs) {
+            input.controls.sprint &= self.flags != Some(FlagSource::Held);
+            input.controls.sprint |= self.pressed_after(tick).any(|flag| flag == "sprinting");
+        }
+        inputs
+    }
+
     /// The velocity the server sets after input `tick`, if any.
     pub fn velocity_after(&self, tick: u32) -> Option<[f32; 3]> {
         self.events
@@ -825,7 +837,9 @@ impl Scenario {
             .iter()
             .filter_map(|gear| Some((gear.slot, gear.enchantment?)))
             .collect();
-        let events = self.events.iter().filter(|event| event.after < tick);
+        // BDS runs a command an input or two before the player's input it is
+        // numbered after.
+        let events = self.events.iter().filter(|event| event.after <= tick);
         for command in events.filter_map(|event| event.command.as_deref()) {
             for slot in GearSlot::ALL {
                 if command.contains(&format!(" slot.armor.{} ", slot.command_name())) {
@@ -1176,7 +1190,7 @@ pub fn simulate(scenario: &Scenario) -> Result<ScenarioTrace> {
     // The input BDS rests after the start teleport.
     physics::rest(&mut body, &world);
     let mut trace = ScenarioTrace::default();
-    for (tick, input) in (1u32..).zip(scenario.tick_inputs()) {
+    for (tick, input) in (1u32..).zip(scenario.read_inputs()) {
         if let Some(velocity) = scenario.velocity_after(tick - 1) {
             body.velocity = velocity;
         }

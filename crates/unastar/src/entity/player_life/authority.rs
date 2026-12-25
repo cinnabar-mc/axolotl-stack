@@ -372,10 +372,10 @@ fn feet_of_reported(position: &Vec3) -> [f32; 3] {
 }
 
 /// The controls an input reports: move vector as pressed (x strafe, y
-/// forward), rotation, and the jump, sneak and sprint keys. A client that
-/// says it is sprinting counts as pressing the sprint key: BDS starts a sprint
-/// by that flag (`Sprinting`). It does not by the held key or by
-/// `StartSprinting` alone, which count here too, the lenient way to be wrong.
+/// forward), rotation, and the jump, sneak and sprint keys. The sprint is what the
+/// client says it does (`Sprinting`): BDS starts one by that flag, and neither by
+/// the held key nor by `StartSprinting` alone (1.26.51, `sprint_never_claimed`,
+/// `diagonal_key_only_*`).
 pub fn controls(input: &PlayerAuthInputPacket) -> Controls {
     let has = |flag| input.input_data.contains(&flag);
     Controls {
@@ -385,7 +385,7 @@ pub fn controls(input: &PlayerAuthInputPacket) -> Controls {
         pitch: input.player_rotation.x,
         jump: has(Flag::Jumping),
         sneak: has(Flag::Sneaking),
-        sprint: has(Flag::Sprinting) || has(Flag::Sprintdown) || has(Flag::Startsprinting),
+        sprint: has(Flag::Sprinting),
     }
 }
 

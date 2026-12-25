@@ -139,18 +139,11 @@ fn unastar_moves_like_bds_in_every_scenario() {
 /// the end what several names begin with.
 const MEASURED_GAPS: &[(&str, &[&str])] = &[
     (
-        "BDS starts a sprint by the client's `Sprinting` flag, not by the held key, and the scenario gives the simulation the key alone",
-        &[
-            "diagonal_key_",
-            "share_start_key_",
-            "sprint_by_sprinting",
-            "sprint_never_",
-        ],
-    ),
-    (
         "BDS moves a player by the analog move vector or the direction keys, and the scenario gives the simulation the move vector",
         &[
             "share_start_claimed_move_",
+            "share_start_key_only_analog_",
+            "share_start_key_only_move_",
             "share_keep_move_",
             "share_start_claimed_analog_",
             "share_keep_analog_",
@@ -163,8 +156,8 @@ const MEASURED_GAPS: &[(&str, &[&str])] = &[
         ],
     ),
     (
-        "the jump key lifts a swimmer instead of steering it, and the sneak key does not end the swim",
-        &["swim_"],
+        "the jump key lifts a swimmer instead of steering it",
+        &["swim_jump_"],
     ),
     (
         "the look two inputs earlier decides whether a swimmer holds at the surface, stops or swims again, and a dive from there starts at once",
@@ -237,18 +230,38 @@ const MEASURED_GAPS: &[(&str, &[&str])] = &[
 /// differ.
 #[test]
 fn unastar_moves_like_bds_in_the_measured_scenarios() {
-    let corpus = Corpus::parse(include_str!(
-        "../../../tools/movement-diff/corpus-measure.json"
-    ))
-    .unwrap();
-    let bds: Traces = serde_json::from_str(include_str!(
-        "../testdata/bds-1.26.51-movement-measure.json"
-    ))
-    .unwrap();
+    assert_moves_like_bds(
+        include_str!("../../../tools/movement-diff/corpus-measure.json"),
+        include_str!("../testdata/bds-1.26.51-movement-measure.json"),
+        MEASURED_GAPS,
+    );
+}
+
+/// The gear scenarios (`corpus-gear.json`) unastar does not move like BDS in
+/// yet, as [`MEASURED_GAPS`].
+const GEAR_GAPS: &[(&str, &[&str])] = &[(
+    "powder snow's freezing slowdown (as in `powder_snow_walk_into`)",
+    &["wv_powder_snow_"],
+)];
+
+/// So do those of a player in depth strider, soul speed or swift sneak, or under
+/// weaving.
+#[test]
+fn unastar_moves_like_bds_in_enchanted_gear() {
+    assert_moves_like_bds(
+        include_str!("../../../tools/movement-diff/corpus-gear.json"),
+        include_str!("../testdata/bds-1.26.51-movement-gear.json"),
+        GEAR_GAPS,
+    );
+}
+
+fn assert_moves_like_bds(corpus: &str, traces: &str, gaps: &[(&str, &[&str])]) {
+    let corpus = Corpus::parse(corpus).unwrap();
+    let bds: Traces = serde_json::from_str(traces).unwrap();
     let covers = |entry: &str, name: &str| {
         name == entry || (entry.ends_with('_') && name.starts_with(entry))
     };
-    let entries = || MEASURED_GAPS.iter().flat_map(|(_, entries)| *entries);
+    let entries = || gaps.iter().flat_map(|(_, entries)| *entries);
     let mut failures: Vec<String> = entries()
         .filter(|entry| !corpus.scenarios.iter().any(|s| covers(entry, &s.name)))
         .map(|entry| format!("{entry}: no such scenario"))
@@ -279,28 +292,6 @@ fn unastar_moves_like_bds_in_the_measured_scenarios() {
 /// still corrects, by the rule that is missing.
 const MEASURED_CORRECTIONS: &[(&str, &[&str])] = &[
     (
-        "the scenario gives the simulation the sprint key alone, or never; the server reads the `Sprinting` flag its client sends too",
-        &[
-            "diagonal_key_only_a_norm",
-            "diagonal_key_only_b_analog_raw_full",
-            "diagonal_key_only_b_raw_full",
-            "diagonal_key_only_c_full",
-            "diagonal_key_only_full_no_analog",
-            "diagonal_key_only_no_analog",
-            "share_start_key_only_all_0",
-            "share_start_key_only_all_1",
-            "share_start_key_only_analog_0",
-            "share_start_key_only_analog_1",
-            "share_start_key_only_move_1",
-            "share_start_key_only_move_no_analog_0",
-            "share_start_key_only_move_no_analog_1",
-            "share_start_key_only_raw_1",
-            "share_start_key_only_slant",
-            "sprint_by_sprinting",
-            "sprint_never_claimed",
-        ],
-    ),
-    (
         "BDS moves a player by the analog move vector or the direction keys, the server by the move vector",
         &[
             "key_left_no_analog",
@@ -313,6 +304,11 @@ const MEASURED_CORRECTIONS: &[(&str, &[&str])] = &[
             "share_keep_move_1",
             "share_keep_move_no_analog_0",
             "share_keep_move_no_analog_1",
+            "share_start_key_only_analog_0",
+            "share_start_key_only_analog_1",
+            "share_start_key_only_move_1",
+            "share_start_key_only_move_no_analog_0",
+            "share_start_key_only_move_no_analog_1",
             "share_start_claimed_analog_0",
             "share_start_claimed_analog_1",
             "share_start_claimed_move_1",
@@ -321,16 +317,6 @@ const MEASURED_CORRECTIONS: &[(&str, &[&str])] = &[
             "vector_analog_sideways",
             "vector_only_analog",
             "vector_only_analog_claimed",
-        ],
-    ),
-    (
-        "the sneak key does not end a swim",
-        &[
-            "swim_sneak_p0",
-            "swim_sneak_p45",
-            "swim_sneak_p75",
-            "swim_sneak_pm45",
-            "swim_sneak_pm75",
         ],
     ),
     (
@@ -408,7 +394,7 @@ fn first_correction(
     teleported: bool,
 ) -> Option<(u32, f32)> {
     let world = scenario.world().unwrap();
-    let situation = Situation {
+    let mut situation = Situation {
         elytra: Elytra::Fit,
         effects: MovementEffects {
             jump_boost: scenario.effect_level(Effect::JumpBoost),
@@ -436,18 +422,20 @@ fn first_correction(
     } else {
         rest(&mut motion.body, &world);
     }
-    for (input, theirs) in scenario.tick_inputs().iter().zip(&trace.ticks) {
+    for (input, theirs) in scenario.read_inputs().iter().zip(&trace.ticks) {
         let push = scenario.velocity_after(theirs.tick - 1);
         if let Some(velocity) = push {
             motion.give(Impulse::To(velocity));
         }
         let [x, y, z] = theirs.position.0;
         let claim = [x, y - NETWORK_OFFSET, z];
+        situation.gear.enchantments = scenario.enchantments(theirs.tick);
         // What the client reports beside its position: the velocity BDS
         // corrected it to where a correction shows it, else the copy's with
         // the two moves' difference; whether it swims, as BDS's poses show it,
         // else as the simulation does; and the simulation's other flags.
         let mut own = motion.body;
+        own.enchantments = situation.gear.enchantments;
         own.velocity = push.unwrap_or(own.velocity);
         if input.glide && !own.on_ground && !own.in_water {
             own.gliding = true;
@@ -501,7 +489,7 @@ fn only_swimmers_at_the_surface_are_unconfirmed() {
         let mut body = scenario.start_body();
         rest(&mut body, &world);
         let mut unconfirmed = false;
-        for (tick, input) in (1u32..).zip(scenario.tick_inputs()) {
+        for (tick, input) in (1u32..).zip(scenario.read_inputs()) {
             if let Some(velocity) = scenario.velocity_after(tick - 1) {
                 body.velocity = velocity;
             }

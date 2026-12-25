@@ -90,7 +90,7 @@ fn corrections(scenario: &Scenario, world: &Scene, client: Client) -> Vec<usize>
         corrections: Vec::new(),
     };
     let mut situation = Situation::default();
-    let inputs = scenario.tick_inputs();
+    let inputs = scenario.read_inputs();
     for (now, input) in inputs.iter().enumerate() {
         if client.hit && now % 25 == 15 {
             let kept = motion.body.velocity;

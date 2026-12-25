@@ -41,8 +41,8 @@ along the way, and keeps the velocity the simulation leaves of such a move. An i
 allowance is taken; what is left over is judged as usual.
 
 What a client has not heard of yet is part of what it can be: near a trust the copy also tries the input
-without the last knockback, with it now, with the effects of before, without the sprint it does not
-report, and with the keys let go, and takes the one that fits. A knockback it does not show within 20
+without the last knockback, with it now, with the effects of before, and with the keys let
+go, and takes the one that fits. A knockback it does not show within 20
 inputs is played on the copy after all and judged. While one plays out, a client's position and
 reported velocity count only as far as other keys, or none, and its gear could have brought them.
 

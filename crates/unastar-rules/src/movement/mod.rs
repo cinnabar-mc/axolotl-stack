@@ -122,6 +122,8 @@ const EPSILON: f32 = 1.0e-6;
 const SLACK: f32 = 1.0e-5;
 /// Water: input acceleration, drag, sink rate, jump push.
 const WATER_SPEED: f32 = 0.02;
+/// The squared distance of a move that counts as one (`MOVING` goes by it too).
+const MOVED_SQ: f32 = 0.001;
 /// What soul speed adds to the walking speed, and more each level.
 const SOUL_SPEED: f32 = 0.03;
 const SOUL_SPEED_LEVEL: f32 = 0.0105;
@@ -645,6 +647,12 @@ pub struct Body {
     /// The last input moved the body over soul ground in soul speed boots, which
     /// takes that level anew.
     pub soul_renewed: bool,
+    /// The last input moved it by more than `MOVING` takes.
+    pub moved: bool,
+    /// The last input held the jump key.
+    pub jump_held: bool,
+    /// The level of swift sneak it sneaks with ([`remember`]).
+    pub swift_sneak: u8,
     /// The inputs in a row slowed as a sneak's, as far as they matter
     /// ([`sneak_impulse`]).
     pub sneaked: u8,
@@ -695,6 +703,9 @@ impl Body {
             enchantments: Enchantments::default(),
             soul: 0,
             soul_renewed: false,
+            moved: false,
+            jump_held: false,
+            swift_sneak: 0,
             sneaked: 0,
             weaving: false,
             jump_boost: 0,
@@ -716,7 +727,12 @@ impl Body {
     pub fn resume_sprint_inputs(&mut self, [strafe, forward]: [f32; 2]) {
         self.sprint_blocked = false;
         self.sprint_tap = 0;
-        self.sprint_ready = sprints(strafe, forward) && !self.sneaking;
+        let slowed = if self.sneaking {
+            sneak_impulse(self)
+        } else {
+            1.0
+        };
+        self.sprint_ready = unit([strafe, forward])[1] * slowed >= SPRINT_FORWARD;
     }
 
     /// `minecraft:movement` without the sprint ([`walk_speed`]).
@@ -1019,11 +1035,7 @@ pub fn update_state(
         !controls.sneak && (body.sneaking || body.crouched) && !surroundings.room_to_stand;
     body.sneak_slowed = body.sneaking || controls.sneak || body.crouched;
     body.crouched = crouched;
-    body.sneaked = if body.sneak_slowed {
-        (body.sneaked + 1).min(SWIFT_SNEAK_DELAY + 1)
-    } else {
-        0
-    };
+    count_sneak(body, body.sneak_slowed);
     if controls.sneak && !body.sneaking {
         body.sneaking = true;
         changes.started_sneaking = true;
@@ -1041,8 +1053,13 @@ pub fn update_state(
     // (BDS 1.26.51, `sw_ground_20`: the sprint key held into a wall at yaw
     // -20 walks along it from the input after the first move it fully
     // stopped).
-    let can_sprint =
-        sprints(controls.strafe, controls.forward) && !body.sneak_slowed && !body.sprint_blocked;
+    let ready = sprints(body, controls);
+    // The jump key held in water, head out, ends a sprint from its second input on:
+    // hopping through shallow water sprints only out of it (BDS 1.26.51,
+    // `ds_shallow_jump_*`).
+    let wades = surroundings.afloat && !surroundings.submerged && !body.swimming;
+    let hops = wades && body.jump_held && controls.jump;
+    let can_sprint = ready && !body.sprint_blocked && !hops;
     // Double tap: the move vector becoming ready to sprint on the ground
     // opens a window of SPRINT_TAP inputs; becoming ready again on the
     // ground inside it sprints (BDS 1.26.51, `sr_toggle`: sneaking on and
@@ -1050,7 +1067,6 @@ pub fn update_state(
     // and BDS sends 0.13; `sr_air`: not in the air).
     body.sprint_tap = body.sprint_tap.saturating_sub(1);
     let mut tapped = false;
-    let ready = sprints(controls.strafe, controls.forward) && !body.sneak_slowed;
     if can_sprint && !body.sprint_ready && !body.sprinting && body.on_ground {
         if body.sprint_tap == 0 && !controls.sprint {
             body.sprint_tap = SPRINT_TAP;
@@ -1215,6 +1231,8 @@ pub fn step(body: &mut Body, controls: &Controls, terrain: &impl Terrain) -> Cha
 /// One tick by the rules ([`step`]).
 fn advance(body: &mut Body, controls: &Controls, terrain: &impl Terrain) -> Changes {
     let mut changes = Changes::default();
+    // Boots changed since the last input count for the ground it ended on.
+    tread(body, terrain);
     body.fit(terrain, [0.0; 3]);
     let surroundings = Surroundings::of(body, controls, terrain);
     update_state(body, controls, surroundings, &mut changes);
@@ -1295,22 +1313,47 @@ fn advance(body: &mut Body, controls: &Controls, terrain: &impl Terrain) -> Chan
     } else if body.jump_delay > 0 {
         body.jump_delay -= 1;
     }
-    body.soul_renewed = false;
-    if body.on_ground && body.feet != from {
-        // The block it stands on after a move sets the speed of the next one (BDS
-        // 1.26.51, `ss_*`).
-        let soul = match body.enchantments.soul_speed {
-            level if level > 0 && soul(&friction_block(body, terrain)) => level,
-            _ => 0,
-        };
-        body.soul_renewed = soul > 0;
-        if soul != body.soul {
-            body.soul = soul;
-            body.follow_speed();
-        }
-    }
+    remember(body, controls, from);
+    tread(body, terrain);
     finish(body, &changes);
     changes
+}
+
+/// The block a body stands on after an input that moved it sets the level of soul
+/// speed of the next one; in the air, or at rest, it keeps what it has (BDS 1.26.51,
+/// `ss_*`).
+fn tread(body: &mut Body, terrain: &impl Terrain) {
+    let worn = body.enchantments.soul_speed;
+    body.soul_renewed = false;
+    if !(body.on_ground && body.moved) || (worn == 0 && body.soul == 0) {
+        return;
+    }
+    let soul = if worn > 0 && on_soul_ground(body, terrain) {
+        worn
+    } else {
+        0
+    };
+    body.soul_renewed = soul > 0;
+    if soul != body.soul {
+        body.soul = soul;
+        body.follow_speed();
+    }
+}
+
+/// What the next input goes by of this one, which took the body away `from` there.
+///
+/// Leggings with swift sneak count from the input after the next, and as long as some
+/// are worn those put on first do: others put in their place change nothing (BDS
+/// 1.26.51, `sw_put_on_0`, `sw_swap_1`, `sw_swap_down_3`, `sw_swap_other_1`).
+fn remember(body: &mut Body, controls: &Controls, from: [f32; 3]) {
+    let moved = [0, 1, 2].map(|axis| (body.feet[axis] - from[axis]).powi(2));
+    body.moved = moved.iter().sum::<f32>() > MOVED_SQ;
+    body.jump_held = controls.jump;
+    body.swift_sneak = match (body.swift_sneak, body.enchantments.swift_sneak) {
+        (_, 0) => 0,
+        (0, worn) => worn,
+        (first, _) => first,
+    };
 }
 
 /// The input after a teleport: the body stays where it was put, at rest,
@@ -1565,11 +1608,12 @@ fn move_relative(body: &mut Body, controls: &Controls, speed: f32) {
     body.velocity[2] += strafe * sin + forward * cos;
 }
 
-/// Whether a move vector points forward enough to sprint: every diagonal does,
-/// pressed at 1 each way or at 0.7071 (BDS 1.26.51, `diagonal_*`).
-fn sprints(strafe: f32, forward: f32) -> bool {
-    let [_, forward] = unit([strafe, forward]);
-    forward >= SPRINT_FORWARD
+/// Whether the move vector of `controls` points forward enough to sprint, slowed
+/// if the body sneaks: every diagonal does, pressed at 1 each way or at 0.7071 (BDS
+/// 1.26.51, `diagonal_*`), and of the sneaks only one straight ahead in swift sneak
+/// III (`sw_sneak_first_*`).
+fn sprints(body: &Body, controls: &Controls) -> bool {
+    slowed_keys(body, controls)[1] >= SPRINT_FORWARD
 }
 
 /// A move vector brought onto the unit circle when it is longer.
@@ -1587,13 +1631,28 @@ fn unit([strafe, forward]: [f32; 2]) -> [f32; 2] {
 /// sent, brought onto the unit circle when longer, slowed by the sneak
 /// (a factor, so a diagonal stays diagonal), then scaled by 0.98.
 fn impulse(body: &Body, controls: &Controls) -> [f32; 2] {
-    let [mut strafe, mut forward] = unit([controls.strafe, controls.forward]);
-    if body.sneak_slowed {
+    slowed_keys(body, controls).map(|v| v * IMPULSE_SCALE)
+}
+
+/// The keys as sent, `[strafe, forward]`, on the unit circle when longer and slowed
+/// by the sneak.
+fn slowed_keys(body: &Body, controls: &Controls) -> [f32; 2] {
+    let keys = unit([controls.strafe, controls.forward]);
+    if body.sneak_slowed && !body.in_water {
         let slowed = sneak_impulse(body);
-        strafe *= slowed;
-        forward *= slowed;
+        keys.map(|v| v * slowed)
+    } else {
+        keys
     }
-    [strafe * IMPULSE_SCALE, forward * IMPULSE_SCALE]
+}
+
+/// One more input of a sneak, or none.
+fn count_sneak(body: &mut Body, sneaks: bool) {
+    body.sneaked = if sneaks {
+        (body.sneaked + 1).min(SWIFT_SNEAK_DELAY + 1)
+    } else {
+        0
+    };
 }
 
 /// What a sneak leaves of the move vector: more with each level of swift sneak,
@@ -1602,13 +1661,8 @@ fn sneak_impulse(body: &Body) -> f32 {
     if body.sneaked <= SWIFT_SNEAK_DELAY {
         return SNEAK_IMPULSE;
     }
-    let level = f32::from(body.enchantments.swift_sneak);
+    let level = f32::from(body.swift_sneak);
     (SNEAK_IMPULSE + SWIFT_SNEAK_LEVEL * level).min(1.0)
-}
-
-/// Whether a block is one soul speed quickens a body on.
-fn soul(block: &Block) -> bool {
-    matches!(block.kind, BlockKind::SoulSand | BlockKind::SoulSoil)
 }
 
 /// The input acceleration on ground of friction `friction` (with the air's
@@ -1689,6 +1743,31 @@ fn landing_block(body: &Body, terrain: &impl Terrain) -> Block {
     }
 }
 
+/// Whether soul speed quickens a body that stands here: half a block under its feet
+/// is soul sand or soul soil, in the column of the block that carries it (of several
+/// the one nearest to its middle), or of its middle once nothing does. A body with
+/// its middle over soul sand that still stands on the stone beside it, an eighth
+/// higher, is not on it; the input that takes it off the stone's edge ends on it (BDS
+/// 1.26.51, `ss_sand_onto_stone_*`; through a carpet, `ss_sand_carpet_3`).
+fn on_soul_ground(body: &Body, terrain: &impl Terrain) -> bool {
+    let [x, y, z] = body.feet;
+    let bb = body.aabb();
+    let under = bb.with_height(SLACK).offset([0.0, -SLACK / 2.0, 0.0]);
+    let middle = |block: &Aabb| {
+        let of = |axis: usize| (block.min[axis] + block.max[axis]) * 0.5;
+        [of(0), of(2)]
+    };
+    let from_middle = |[a, b]: [f32; 2]| (a - x).powi(2) + (b - z).powi(2);
+    let [x, z] = collisions(terrain, &under)
+        .iter()
+        .filter(|block| block.intersects(&under) && (block.max[1] - y).abs() <= SLACK)
+        .map(middle)
+        .min_by(|a, b| from_middle(*a).total_cmp(&from_middle(*b)))
+        .unwrap_or([x, z]);
+    let column = terrain.block([x, y - 0.5, z].map(|v| v.floor() as i32));
+    matches!(column.kind, BlockKind::SoulSand | BlockKind::SoulSoil)
+}
+
 /// One tick on land or in the air.
 fn land_tick(body: &mut Body, controls: &Controls, terrain: &impl Terrain, changes: &mut Changes) {
     let mut friction = AIR_FRICTION;
@@ -1702,7 +1781,7 @@ fn land_tick(body: &mut Body, controls: &Controls, terrain: &impl Terrain, chang
     if body.on_ground {
         let ground = friction_block(body, terrain);
         friction *= ground.friction;
-        let pull = if ground.kind == BlockKind::SoulSand && body.soul == 0 {
+        let pull = if ground.kind == BlockKind::SoulSand && body.enchantments.soul_speed == 0 {
             ground.friction * SOUL_SAND_ACCELERATION * AIR_FRICTION
         } else {
             friction
@@ -1756,9 +1835,11 @@ fn land_tick(body: &mut Body, controls: &Controls, terrain: &impl Terrain, chang
         body.velocity[1] = -SCAFFOLDING_SPEED;
         descending = true;
     }
+    let meant = body.velocity;
     if body.sneaking && body.on_ground && body.velocity[1] <= 0.0 {
         avoid_edges(body, terrain);
     }
+    let shortened = [0, 2].map(|axis| (axis, body.velocity[axis]));
     let before = body.velocity;
     let was_on_ground = body.on_ground;
     let stuck = stuck(terrain, &body.aabb(), body.weaving);
@@ -1769,6 +1850,13 @@ fn land_tick(body: &mut Body, controls: &Controls, terrain: &impl Terrain, chang
         }
     }
     move_and_collide(body, terrain);
+    for (axis, went) in shortened {
+        // A move an edge cut short keeps its speed; one it stopped does not (BDS
+        // 1.26.51, `sw_edge_3`: three steps of 0.012 at the edge from 0.162 each).
+        if went != meant[axis] && body.velocity[axis] == went && went != 0.0 {
+            body.velocity[axis] = meant[axis];
+        }
+    }
     if stuck.is_some() {
         body.velocity = [0.0; 3];
     }
@@ -1969,10 +2057,10 @@ fn water_tick(body: &mut Body, controls: &Controls, terrain: &impl Terrain, swim
     } else {
         WATER_DRAG
     };
-    let (speed, drag) = stride(body, drag);
-    move_relative(body, controls, speed);
+    move_relative(body, controls, water_speed(body));
     let y = body.feet[1];
     move_and_collide(body, terrain);
+    let drag = water_drag(body, drag);
     // A floor or ceiling the move hit stops it (BDS 1.26.51,
     // `water_climb_out` tick 20: a jumper landing on the bottom rises
     // 0.035 on its next jump, as from rest).
@@ -1990,22 +2078,29 @@ fn water_tick(body: &mut Body, controls: &Controls, terrain: &impl Terrain, swim
     climb_out_of_liquid(body, terrain, y);
 }
 
-/// The acceleration and the horizontal drag of `body` in water where it would have
-/// `drag`: with depth strider a third a level of the way to those on land, half as
-/// far off the ground (BDS 1.26.51, `ds_*`).
-fn stride(body: &Body, drag: f32) -> (f32, f32) {
+/// The share of the way from water to land that depth strider takes `body` now: a
+/// third a level, half of it off the ground.
+fn strider(body: &Body) -> (f32, f32) {
     let level = body.enchantments.depth_strider.min(DEPTH_STRIDER_MAX);
-    if level == 0 {
-        return (WATER_SPEED, drag);
-    }
-    let mut share = f32::from(level) / f32::from(DEPTH_STRIDER_MAX);
-    if !body.on_ground {
-        share *= 0.5;
-    }
-    (
-        WATER_SPEED + (body.movement_speed - WATER_SPEED) * share,
-        drag + (BASE_GROUND_FRICTION - drag) * share,
-    )
+    let footing = if body.on_ground { 1.0 } else { 0.5 };
+    (f32::from(level), footing)
+}
+
+/// The acceleration of `body` in water, before its move: with depth strider nearer to
+/// its walking speed (BDS 1.26.51, `ds_*`; of the orders to multiply in only this one
+/// gives every first step's bits).
+fn water_speed(body: &Body) -> f32 {
+    let (level, footing) = strider(body);
+    let more = (body.movement_speed - WATER_SPEED) * level / f32::from(DEPTH_STRIDER_MAX);
+    WATER_SPEED + more * footing
+}
+
+/// The horizontal drag of `body` after its move in water that has `drag` by itself:
+/// with depth strider nearer to the land's, by where the move left it
+/// (`ds_into_water_*`: the landing on the floor already drags as there).
+fn water_drag(body: &Body, drag: f32) -> f32 {
+    let (level, footing) = strider(body);
+    drag + (BASE_GROUND_FRICTION - drag) * (level / f32::from(DEPTH_STRIDER_MAX) * footing)
 }
 
 /// One tick in lava: the jump key lifts 0.04 (on the ground too), the input
