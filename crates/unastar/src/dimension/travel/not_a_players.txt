@@ -97,6 +97,7 @@ Claims
 CombatRegenerationConfig
 Courted
 CroakGoal
+Cushion
 CustomHitTest
 CustomName
 Customer
@@ -268,6 +269,7 @@ LookAtTradingPlayerGoal
 LookedAtBy
 LookedAtConfig
 LookedAtRest
+LooseWear
 LootConfig
 LostLeashableTo
 MakeLoveGoal

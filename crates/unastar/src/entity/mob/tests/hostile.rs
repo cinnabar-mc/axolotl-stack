@@ -216,7 +216,7 @@ fn vanilla_husk_wither_skeleton_endermite_and_zombie_pigman_compile_to_spawnable
 #[test]
 fn non_living_actors_are_refused_instead_of_spawned_as_mobs() {
     let mut h = harness(2, Difficulty::Easy);
-    for identifier in ["minecraft:cushion", "minecraft:lightning_bolt"] {
+    for identifier in ["minecraft:lightning_bolt"] {
         let world = h.world();
         let reason = world
             .resource::<MobRegistry>()

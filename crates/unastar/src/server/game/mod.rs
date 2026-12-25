@@ -1240,6 +1240,7 @@ impl GameServer {
                 crate::entity::mob::combat::explode::tick_fuses,
                 crate::entity::mob::combat::death::die_at_zero_health,
                 crate::entity::mob::combat::death::tick_dying,
+                crate::entity::loose_harm::wear_loose,
                 crate::entity::xp_orb::tick_xp_orbs,
             )
                 .chain()

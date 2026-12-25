@@ -6,8 +6,8 @@
 //! [`BOLT_TICKS`] later. Everything else happens the moment it strikes: a
 //! lightning rod under it gives a redstone pulse, copper there and around
 //! loses its oxidation, fires start on normal and hard difficulty
-//! while `doFireTick` is on, and the mobs and players around are hurt with
-//! the bolt as their attacker, whose `lightning` family the damage sensors of
+//! while `doFireTick` is on, items and orbs around are destroyed, and the mobs
+//! and players around are hurt with the bolt as their attacker, whose `lightning` family the damage sensors of
 //! the packs ask for (creepers charge, pigs, mooshrooms and villagers
 //! change).
 //!
@@ -32,6 +32,7 @@ use crate::entity::definition::families::ActorFamilies;
 use crate::entity::definition::flags::ActorFlags;
 use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::item_drop::next_actor_id;
+use crate::entity::loose_harm::{self, Harm};
 use crate::entity::mob::combat::{Hit, fire, hurt_mob};
 use crate::entity::mob::components::KnockbackPower;
 use crate::entity::mob::state::Dead;
@@ -433,6 +434,12 @@ fn hurt_around(world: &mut World, at: DVec3, bolt: Entity, caller: Option<Entity
         at - DVec3::splat(REACH),
         at + DVec3::new(REACH, REACH_UP, REACH),
     );
+    // First, so that what the struck drop stays.
+    for actor in loose_harm::within(world, low, high) {
+        if caller.is_none_or(|caller| may_hurt(world, caller, actor)) {
+            loose_harm::hurt(world, actor, DAMAGE, Harm::Other);
+        }
+    }
     let tick = now(world);
     for (entity, feet, player) in living(world) {
         if feet.cmplt(low).any()

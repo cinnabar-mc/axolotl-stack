@@ -532,10 +532,10 @@ mod tests {
             .ecs
             .world()
             .resource::<crate::entity::mob::MobRegistry>()
-            .unsupported_reason("minecraft:cushion")
-            .expect("the cushion is not spawnable yet")
+            .unsupported_reason("minecraft:ominous_item_spawner")
+            .expect("the ominous item spawner is not spawnable yet")
             .to_owned();
-        command(&mut server, player, "/summon cushion");
+        command(&mut server, player, "/summon ominous_item_spawner");
         assert!(mob_positions(&mut server).is_empty());
         let outputs = outputs(&mut rx);
         assert_eq!(outputs.len(), 1);

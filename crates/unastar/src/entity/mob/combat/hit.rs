@@ -33,6 +33,7 @@ use crate::entity::components::{
     ActorViewers, GameMode, Health, PhysicsBody, Player, PlayerSession, Position, RuntimeId,
     Velocity,
 };
+use crate::entity::cushion;
 use crate::entity::end_crystal;
 use crate::entity::mob::armor_stand::{self, ArmorStand};
 use crate::entity::mob::components::{
@@ -277,6 +278,10 @@ pub(crate) fn kill_mob(world: &mut World, mob: Entity) -> bool {
     if world.get::<end_crystal::EndCrystal>(mob).is_some() {
         return world.despawn(mob);
     }
+    if world.get::<cushion::Cushion>(mob).is_some() {
+        cushion::shatter(world, mob, false);
+        return true;
+    }
     let Some(health) = world.get::<Health>(mob).map(|health| health.current) else {
         return false;
     };
@@ -309,6 +314,10 @@ fn hurt_mob_with(
     if world.get::<Vehicle>(target).is_some() {
         // It has no health to remove, and nothing to hurt.
         vehicle::damage::hurt(world, target, &hit);
+        return 0.0;
+    }
+    if cushion::strike(world, target, &hit) {
+        // Nor has a cushion.
         return 0.0;
     }
     if world.get::<Health>(target).is_none_or(Health::is_dead) {
