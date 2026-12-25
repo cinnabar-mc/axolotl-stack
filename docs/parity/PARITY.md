@@ -16,13 +16,13 @@ Each domain's first line is its headline: the rows its family table, gap list an
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | [Entities](#entities): actor rows (summon and replication) | 137 | 0 | 2 | 60 | 71 | 4 | 98.5% | 71 | 53.4% |
 | Entities: behaviour sub-rows (components, spawn rules) | 4082 | 0 | 11 | 3477 | 449 | 145 | 99.7% | 449 | 11.4% |
-| [Blocks](#blocks) | 1477 | 0 | 7 | 562 | 741 | 167 | 99.5% | 741 | 56.6% |
+| [Blocks](#blocks) | 1477 | 0 | 5 | 564 | 741 | 167 | 99.6% | 741 | 56.6% |
 | [Items](#items): behaviour sub-rows (food, durability, placement, ...) | 2347 | 0 | 0 | 453 | 1718 | 176 | 100.0% | 1943 | 89.5% |
 | Items: registered (exists in the registry, no behaviour) | 2076 | 0 | 0 | 419 | 1657 | 0 | 100.0% | 2069 | 99.7% |
 | [Commands](#commands) | 82 | 0 | 3 | 40 | 38 | 1 | 96.3% | 38 | 46.9% |
 | [Protocol](#protocol) | 231 | 4 | 5 | 138 | 45 | 39 | 95.3% | 45 | 23.4% |
-| [World generation](#world-generation) | 1275 | 0 | 75 | 1007 | 84 | 109 | 93.6% | 84 | 7.2% |
-| [Gameplay systems](#gameplay-systems) | 72 | 0 | 17 | 53 | 1 | 1 | 76.1% | 1 | 1.4% |
+| [World generation](#world-generation) | 1275 | 0 | 31 | 1051 | 84 | 109 | 97.3% | 84 | 7.2% |
+| [Gameplay systems](#gameplay-systems) | 72 | 0 | 16 | 54 | 1 | 1 | 77.5% | 1 | 1.4% |
 
 ## Where to help
 
@@ -43,18 +43,17 @@ Add a `[[claim]]` to [claims.toml](claims.toml) in your first pull request for t
 |---|---|---|---:|
 | Mobs: hostile, tameable and aquatic (with dolphins, turtles, axolotls and bats) | lane ENT | 2026-10-29 | 0 |
 
-**Blocks**: 4 open rows free, 3 claimed.
+**Blocks**: 3 open rows free, 2 claimed.
 
 | Free family | Open | Missing | Partial |
 |---|---:|---:|---:|
 | technical | 3 | 0 | 3 |
-| saplings | 1 | 0 | 1 |
 
 | Claimed area | Claimed by | Since | Open |
 |---|---|---|---:|
 | Block behaviour families, gravity, fire, redstone and random ticks | lane BLOCKS | 2026-10-29 | 2 |
 | Respawn anchors and candles | lane BLOCKS | 2026-11-17 | 0 |
-| Liquids: water and lava flow, mixing, the liquid layer | lane LIQUIDS | 2026-11-11 | 1 |
+| Liquids: water and lava flow, mixing, the liquid layer | lane LIQUIDS | 2026-11-11 | 0 |
 | Workstation blocks | lane ITEMS | 2026-10-29 | 0 |
 | The Nether in play: ice, sponges, magma, spawners ([`dimensions`](../../openspec/changes/dimensions/proposal.md)) | lane DIM-7 | 2026-12-25 | 0 |
 
@@ -79,14 +78,14 @@ Add a `[[claim]]` to [claims.toml](claims.toml) in your first pull request for t
 
 Nothing in this domain is claimed.
 
-**World generation**: 0 open rows free, 75 claimed.
+**World generation**: 0 open rows free, 31 claimed.
 
 | Claimed area | Claimed by | Since | Open |
 |---|---|---|---:|
-| Bedrock world generation | lane BED | 2026-10-29 | 73 |
+| Bedrock world generation | lane BED | 2026-10-29 | 29 |
 | Java world generation | lane JAVA | 2026-10-29 | 2 |
 
-**Gameplay systems**: 12 open rows free, 5 claimed.
+**Gameplay systems**: 12 open rows free, 4 claimed.
 
 | Free family | Open | Missing | Partial |
 |---|---:|---:|---:|
@@ -99,7 +98,7 @@ Nothing in this domain is claimed.
 
 | Claimed area | Claimed by | Since | Open |
 |---|---|---|---:|
-| Gravity, fire, redstone, explosions, block updates and random ticks | lane BLOCKS | 2026-10-29 | 2 |
+| Gravity, fire, redstone, explosions, block updates and random ticks | lane BLOCKS | 2026-10-29 | 1 |
 | Liquids: water and lava flow, mixing, the liquid layer | lane LIQUIDS | 2026-11-11 | 1 |
 | Workstations: crafting, smelting, anvil, grindstone, smithing, brewing, enchanting | lane ITEMS | 2026-10-29 | 0 |
 | Sleeping in beds, the night skip and respawning | lane SYSTEMS | 2026-11-17 | 0 |
@@ -1109,7 +1108,7 @@ One row per vanilla block: it can exist in the world, be placed and broken with 
 | fences | 14 | 0 | 0 | 0 | 14 | 0 | 100.0% | 14 | 100.0% |
 | functional | 83 | 0 | 0 | 77 | 6 | 0 | 100.0% | 6 | 7.2% |
 | leaves | 14 | 0 | 0 | 14 | 0 | 0 | 100.0% | 0 | 0.0% |
-| liquids | 5 | 0 | 1 | 4 | 0 | 0 | 80.0% | 0 | 0.0% |
+| liquids | 5 | 0 | 0 | 5 | 0 | 0 | 100.0% | 0 | 0.0% |
 | logs_stems | 51 | 0 | 0 | 49 | 2 | 0 | 100.0% | 2 | 3.9% |
 | ores | 19 | 0 | 0 | 4 | 15 | 0 | 100.0% | 15 | 78.9% |
 | panes_bars | 26 | 0 | 0 | 4 | 22 | 0 | 100.0% | 22 | 84.6% |
@@ -1117,7 +1116,7 @@ One row per vanilla block: it can exist in the world, be placed and broken with 
 | pressure_plates | 17 | 0 | 0 | 17 | 0 | 0 | 100.0% | 0 | 0.0% |
 | rails | 4 | 0 | 0 | 3 | 1 | 0 | 100.0% | 1 | 25.0% |
 | redstone | 39 | 0 | 2 | 20 | 17 | 0 | 94.9% | 17 | 43.6% |
-| saplings | 10 | 0 | 1 | 9 | 0 | 0 | 90.0% | 0 | 0.0% |
+| saplings | 10 | 0 | 0 | 10 | 0 | 0 | 100.0% | 0 | 0.0% |
 | signs | 39 | 0 | 0 | 23 | 16 | 0 | 100.0% | 16 | 41.0% |
 | slabs | 202 | 0 | 0 | 44 | 158 | 0 | 100.0% | 158 | 78.2% |
 | stairs | 97 | 0 | 0 | 4 | 93 | 0 | 100.0% | 93 | 95.9% |
@@ -1128,17 +1127,9 @@ One row per vanilla block: it can exist in the world, be placed and broken with 
 
 ### Blocks gaps
 
-**liquids**
-
-- `minecraft:flowing_water`: the liquid layer of seagrass, kelp and coral fans holds `water` where BDS names `flowing_water`, which clients see: in which cases it does is to be read from the recordings first
-
 **redstone**
 
 - `minecraft:piston`, `minecraft:sticky_piston`: players are not pushed (world.pistons)
-
-**saplings**
-
-- `minecraft:poplar_sapling`: does not grow (random ticks or bone meal): neither the packs nor a generator of ours has a poplar tree. Its trees have to be recorded on BDS, or built after pictures, before it can
 
 **technical**
 
@@ -1215,6 +1206,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a legacy block that is loaded and saved as itself; whether BDS turns it into another when it loads is not measured: `minecraft:deprecated_purpur_block_1`, `minecraft:deprecated_purpur_block_2`
 - a lit campfire deals 1 damage a hit and a soul campfire 2, without setting alight (minecraft.wiki): `minecraft:campfire`, `minecraft:soul_campfire`
 - a lit campfire within 5 blocks below, nothing solid between, keeps them calm at a harvest or a break; fire in a cell around the hive drives them out: `minecraft:bee_nest`, `minecraft:beehive`
+- a live coral fan and a live sea pickle bring theirs under this name too, as kelp and seagrass do: `minecraft:flowing_water`
 - a loss of power is not noticed while a known part of the circuit is in a chunk that is not loaded (a clock or lever of such a circuit does nothing meanwhile), nor until its repeaters and torches could have carried the power back: `minecraft:structure_block`, `minecraft:chain_command_block`, `minecraft:command_block`, `minecraft:repeating_command_block`
 - a mob in it takes the same, one that is immune to fire too: /damage with this cause hurts BDS's fire-immune mobs (bds-1.26.51-fire-immune-causes.json); the block itself is not measured on a mob: `minecraft:campfire`, `minecraft:soul_campfire`
 - a mob is withered the same way, by its immunities: `minecraft:wither_rose`
@@ -1317,6 +1309,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - breaking a hook lets go of the string and of the hook at the other end at once: `minecraft:tripwire_hook`
 - broken ice leaves its water where a block that stops movement or a liquid is under it, and not for silk touch or a creative player (Java Edition; BDS: over stone, by /setblock destroy and by a survival pickaxe): `minecraft:ice`
 - budding amethyst starts or grows a bud on a random side on one random tick in 5: `minecraft:amethyst_cluster`, `minecraft:budding_amethyst`, `minecraft:large_amethyst_bud`, `minecraft:medium_amethyst_bud`, `minecraft:small_amethyst_bud`
+- by random ticks it gets ready and grows as often as the other saplings; by bone meal it does (0.46 a step on BDS): `minecraft:poplar_sapling`
 - carved from the top or bottom face with a look other than east it faces south: `minecraft:pumpkin`
 - clicked onto its side another goes on top of the column, onto its top it goes to the end of the row the player looks along, at most 7 out, also for a sneaking player; only the clicked block has to be in reach (Java Edition): `minecraft:scaffolding`
 - clicked under a block it goes to the wall beside it, west before east, or onto the floor (one BDS pilot); north and south come after those; on another face that does not hold it, it is refused: `minecraft:torch`
@@ -1876,10 +1869,10 @@ One row per 1.26.51 packet: inbound packets are handled, outbound packets are se
 
 **clientbound**
 
-- `LegacyTelemetryEventPacket`: no achievement is told: BDS sent 580 for four of the 82 the protocol names, and what earns the others is not recorded; nor is the use of a cauldron (303 events whose content is not understood: contents -8192)
-- `MovementEffectPacket`: sent for the push a firework rocket gives a glide (its lifetime and the player's input tick, as BDS 1.26.51 sends it); the dolphin and geyser boosts are not: neither was recorded, and the server's own simulation would have to know them (systems:player.movement)
-- `TransferPacket`: sent for /transfer only; vanilla also uses it to make players leave a world and rejoin (Mojang's protocol docs), and /reload all does not reload the world here
-- `UpdateAttributesPacket`: BDS also repeats the movement attribute in one update when it refuses a sprint start (seen, not in the committed capture), unastar does not; the repeats of a sprint that ends after a swim, of effects and of the cold are the recorded ones
+- `LegacyTelemetryEventPacket`: no achievement is told: BDS sent 580 for four of the 82 the protocol names, and what earns the others is not recorded; nor is the use of a cauldron (303 events whose content is not understood: contents -8192; session N2)
+- `MovementEffectPacket`: sent for the push a firework rocket gives a glide (its lifetime and the player's input tick, as BDS 1.26.51 sends it); the dolphin and geyser boosts are not: neither is in 1,622 recordings (session N2), and the server's own simulation would have to know them (systems:player.movement)
+- `TransferPacket`: sent for /transfer only; vanilla also uses it to make players leave a world and rejoin (Mojang's protocol docs): whether /reload all does is not recorded (session N2), and here that does not reload the world
+- `UpdateAttributesPacket`: BDS lists the movement once for every time the sprint's modifier goes on or off within an input: once when the client asks for the sprint or its end, twice when the server ends or renews it (a sneak begins or ends, a hop takes the player into or out of the water), three times for every input in which a sprint held in shallow water starts and is ended at once (crates/bds-sweep/testdata/bds-1.26.51-movement-sprint-attributes.json); unastar lists it once, but after a swim, for effects and for the cold. It is built after ordered packets (#307), which moves where the keys of an input are read
 - missing: `AwardAchievementPacket`, `CameraAimAssistActorPriorityPacket`, `SetScoreboardIdentityPacket`
 
 ### Protocol provisional values
@@ -2060,13 +2053,13 @@ One row per worldgen element (biome, feature, structure, carver, surface rule) p
 | Family | Rows | Missing | Partial | Done | Verified | N/A | Done+verified | Checked | Checked % |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | bedrock/builtin_feature | 76 | 0 | 0 | 76 | 0 | 0 | 100.0% | 0 | 0.0% |
-| bedrock/end/biome | 1 | 0 | 1 | 0 | 0 | 0 | 0.0% | 0 | 0.0% |
-| bedrock/end/surface | 1 | 0 | 1 | 0 | 0 | 0 | 0.0% | 0 | 0.0% |
-| bedrock/feature | 290 | 0 | 31 | 259 | 0 | 0 | 89.3% | 0 | 0.0% |
-| bedrock/nether/biome | 5 | 0 | 5 | 0 | 0 | 0 | 0.0% | 0 | 0.0% |
-| bedrock/nether/carver | 1 | 0 | 1 | 0 | 0 | 0 | 0.0% | 0 | 0.0% |
-| bedrock/nether/feature_rule | 19 | 0 | 19 | 0 | 0 | 0 | 0.0% | 0 | 0.0% |
-| bedrock/nether/surface | 5 | 0 | 5 | 0 | 0 | 0 | 0.0% | 0 | 0.0% |
+| bedrock/end/biome | 1 | 0 | 0 | 1 | 0 | 0 | 100.0% | 0 | 0.0% |
+| bedrock/end/surface | 1 | 0 | 0 | 1 | 0 | 0 | 100.0% | 0 | 0.0% |
+| bedrock/feature | 290 | 0 | 19 | 271 | 0 | 0 | 93.4% | 0 | 0.0% |
+| bedrock/nether/biome | 5 | 0 | 0 | 5 | 0 | 0 | 100.0% | 0 | 0.0% |
+| bedrock/nether/carver | 1 | 0 | 0 | 1 | 0 | 0 | 100.0% | 0 | 0.0% |
+| bedrock/nether/feature_rule | 19 | 0 | 0 | 19 | 0 | 0 | 100.0% | 0 | 0.0% |
+| bedrock/nether/surface | 5 | 0 | 0 | 5 | 0 | 0 | 100.0% | 0 | 0.0% |
 | bedrock/overworld/biome | 83 | 0 | 0 | 0 | 56 | 27 | 100.0% | 56 | 100.0% |
 | bedrock/overworld/carver | 2 | 0 | 0 | 2 | 0 | 0 | 100.0% | 0 | 0.0% |
 | bedrock/overworld/feature_rule | 179 | 0 | 0 | 178 | 0 | 1 | 100.0% | 0 | 0.0% |
@@ -2093,38 +2086,14 @@ One row per worldgen element (biome, feature, structure, carver, surface rule) p
 
 ### World generation gaps
 
-**bedrock/end/biome**
-
-- `bedrock/end/biome/the_end`: Built and tested, but no world uses it: Bedrock-style worlds still have the Java-style Nether and End.
-
-**bedrock/end/surface**
-
-- `bedrock/end/surface/the_end`: Built and tested, but no world uses it: Bedrock-style worlds still have the Java-style Nether and End.
-
 **bedrock/feature**
 
 - `bedrock/feature/birch_tree_with_beehive_feature`, `bedrock/feature/deepslate_feature`, `bedrock/feature/fixup_lapis_position_feature`, `bedrock/feature/fixup_mesa_gold_position_feature`, `bedrock/feature/mangrove_beehive_search_feature`, `bedrock/feature/oak_tree_with_beehive_feature`, `bedrock/feature/optional_ferns_feature`, `bedrock/feature/optional_tall_grass_feature`, `bedrock/feature/scatter_fern_feature`, `bedrock/feature/scatter_tall_grass_around_tree_feature`, `bedrock/feature/sculk_patch_feature_ancient_city`, `bedrock/feature/taiga_tall_grass_feature` and 2 more: Nothing in the server places it: no active feature rule, template pool or built-in reaches it, and /place feature is not implemented.
-- `bedrock/feature/crimson_fungus_feature`, `bedrock/feature/crimson_fungus_scatter_feature`, `bedrock/feature/crimson_roots_feature`, `bedrock/feature/crimson_roots_scatter_feature`, `bedrock/feature/nether_cave_carver_feature`, `bedrock/feature/nether_soul_sand_underground_feature`, `bedrock/feature/nether_sprouts_feature`, `bedrock/feature/nether_sprouts_scatter_feature`, `bedrock/feature/warped_fungus_feature`, `bedrock/feature/warped_fungus_scatter_feature`, `bedrock/feature/warped_roots_feature`, `bedrock/feature/warped_roots_scatter_feature`: Built and tested, but no world uses it: Bedrock-style worlds still have the Java-style Nether and End.
 - `bedrock/feature/moss_patch_bonemeal_feature`: Bone meal on moss grows the Java-style generator's patch, which every build has (decision 0087), not this one.
 - `bedrock/feature/pale_moss_patch_bonemeal_feature`: Bone meal on pale moss grows the Java-style generator's patch, which every build has (decision 0087), not this one.
 - `bedrock/feature/random_oak_tree_from_sapling_feature`: Saplings grow the Java-style generator's trees, which every build has (decision 0087), not this one.
-- 2 more partial rows with other gaps (see [worldgen.toml](worldgen.toml))
-
-**bedrock/nether/biome**
-
-- `bedrock/nether/biome/basalt_deltas`, `bedrock/nether/biome/crimson_forest`, `bedrock/nether/biome/hell`, `bedrock/nether/biome/soulsand_valley`, `bedrock/nether/biome/warped_forest`: Built and tested, but no world uses it: Bedrock-style worlds still have the Java-style Nether and End.
-
-**bedrock/nether/carver**
-
-- `bedrock/nether/carver/nether_cave_carver_feature`: Built and tested, but no world uses it: Bedrock-style worlds still have the Java-style Nether and End.
-
-**bedrock/nether/feature_rule**
-
-- `bedrock/nether/feature_rule/basalt_columns_feature`, `bedrock/nether/feature_rule/basalt_pillar_feature`, `bedrock/nether/feature_rule/crimson_feature`, `bedrock/nether/feature_rule/crimson_fungus_warped_feature`, `bedrock/nether/feature_rule/crimson_roots_feature`, `bedrock/nether/feature_rule/crimson_roots_soul_sand_valley_feature`, `bedrock/nether/feature_rule/crimson_roots_warped_feature`, `bedrock/nether/feature_rule/delta_feature`, `bedrock/nether/feature_rule/huge_crimson_fungus_feature`, `bedrock/nether/feature_rule/huge_warped_fungus_feature`, `bedrock/nether/feature_rule/nether_soul_sand_underground_feature_rules`, `bedrock/nether/feature_rule/nether_sprouts_feature_rules` and 7 more: Built and tested, but no world uses it: Bedrock-style worlds still have the Java-style Nether and End.
-
-**bedrock/nether/surface**
-
-- `bedrock/nether/surface/basalt_deltas`, `bedrock/nether/surface/crimson_forest`, `bedrock/nether/surface/hell`, `bedrock/nether/surface/soulsand_valley`, `bedrock/nether/surface/warped_forest`: Built and tested, but no world uses it: Bedrock-style worlds still have the Java-style Nether and End.
+- `bedrock/feature/random_oak_tree_with_beehive_from_sapling_feature`: Saplings grow the Java-style generator's trees, which every build has (decision 0087), and none gets a nest.
+- 1 more partial rows with other gaps (see [worldgen.toml](worldgen.toml))
 
 **bedrock/overworld/surface**
 
@@ -2174,7 +2143,7 @@ Cross-cutting gameplay systems with no data source to enumerate them from; this 
 | performance | 2 | 0 | 2 | 0 | 0 | 0 | 0.0% | 0 | 0.0% |
 | platform | 6 | 0 | 2 | 4 | 0 | 0 | 66.7% | 0 | 0.0% |
 | player | 17 | 0 | 5 | 12 | 0 | 0 | 70.6% | 0 | 0.0% |
-| world | 19 | 0 | 5 | 13 | 0 | 1 | 72.2% | 0 | 0.0% |
+| world | 19 | 0 | 4 | 14 | 0 | 1 | 77.8% | 0 | 0.0% |
 
 ### Gameplay systems gaps
 
@@ -2210,11 +2179,10 @@ Cross-cutting gameplay systems with no data source to enumerate them from; this 
 
 **world**
 
-- `world.block_updates`: the ticks that blocks wait for in a world BDS saved are not read (it keeps them beside the chunk): pressed buttons, tilting leaves, frosted ice, daylight detectors and struck lightning rods wait anew there, and fire and the others go on at a random tick or a change beside them. The reader belongs into storage, whose record of ours has a place for each of them
-- `world.liquids`: BDS's settling of freshly generated terrain is not copied: which liquids it lets run while it makes a chunk was recorded for whole worlds only, not step by step; the liquid layer holds `water` where BDS names `flowing_water` in seagrass, kelp and coral fans (the row of that block)
+- `world.liquids`: BDS's settling of freshly generated terrain is not copied: which liquids it lets run while it makes a chunk was recorded for whole worlds only, not step by step
 - `world.persistence`: chunks, block entities, actors, players and level data save to LevelDB, while the server runs, on unload and at shutdown; sub-chunks load from and save to the form BDS 1.26.51 saves, byte for byte (block names and states in every palette width, both layers, all dimensions, palettes compacted as BDS compacts them when a chunk unloads); chunks of older Bedrock versions are read from 1.2.13 on (version key, biomes and actors where those versions keep them), but block names from older Bedrock versions are not upgraded, and an Overworld chunk from before 1.18 has nothing below y 0; the column's version record is 41 where BDS writes 42, and the per-chunk records BDS adds on save (0x3f, 0x40, 0x41) are not written; the structures BDS saves with a chunk (0x77) are read, kept and written for chunks of ours, but only the kinds seen in BDS's records (fortress, monument, outpost, swamp hut, pyramids, igloo, camps, trail ruins, trial chambers; an igloo's whole is at y 90 where BDS has it at 64); a chunk without any gets the record that keeps BDS from adding those of its seed, measured with fortresses in the Nether and trial chambers in the Overworld; the other kinds were added to no saved chunk, with or without it, at one place each; BDS loads unastar's columns; the `Block` tag BDS writes beside a block item's name is not written; whether BDS keeps the running pickup delay of an item, how long an arrow has been stuck and from where a block fell is not measured, and no BDS record of a falling block, trident, thrown potion, firework rocket or eye of ender was read
 - `world.pistons`: players are not pushed or carried yet: their client moves them, and the server's copy of the player does not know the move. Recorded (bds-1.26.51-movement-moved.json of parity/measure-technical: 60 scenes in two sessions; a head from the side 0.3 then 0.5, a stone from the side 0.8 at once, slime and honey, on BDS's own tick and not with the player's inputs); the movement lane builds the push of the copy, from what actors get already (redstone/piston_actors.rs)
-- `world.structures_hardcoded`: a Java-style world, the default, has all 17 kinds by Java Edition's rules (their rows are java/*/structure/*), so at other places and built otherwise than on BDS; the Bedrock-style generator makes only the data-driven jigsaw structures (crates/unastar/src/world/generator/bedrock/structures.rs). To give it the others takes BDS's own grids and draws for each kind, measured with /locate and saved chunks, and a port of each builder: a lane of its own
+- `world.structures_hardcoded`: a Java-style world, the default, has all 17 kinds by Java Edition's rules (their rows are java/*/structure/*), so at other places and built otherwise than on BDS; the Bedrock-style generator makes the data-driven jigsaw structures and those of the Nether and the End (fortress, bastion, ruined portal, end city), at the places BDS has them. To give it the others takes BDS's own grids and draws for each kind, measured with /locate and saved chunks, and a port of each builder: a lane of its own
 
 ### Gameplay systems provisional values
 
@@ -2224,6 +2192,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - /packstack client lists the world's packs above the vanilla ones: `platform.resource_packs`
 - /weather without a duration lasts 6000 to 18000 ticks: `world.weather`
 - 48,000 ticks at most, and that a raid is lost with the last villager (Minecraft Wiki): `mobs.raids`
+- BDS was seen to keep liquids, gravel, portals, magma and bubble columns in the list 0x33 and fire, soul sand, kelp and vines in 0x3a; other blocks that wait go into 0x33, and are read from both: `world.block_updates`
 - BDS's records of a village are read and written with the tag types and keys of the Minecraft Wiki (the recorded sessions kept neither); golems are in the second list of dwellers and cats in the fourth, a bell is written as if there were none, and every job site as the fletcher's: `mobs.villages`
 - Bad Omen turns into Trial Omen, 15 minutes for each of its levels, near a trial spawner that is not ominous, and Trial Omen makes one ominous (Minecraft Wiki, Java Edition): `player.status_effects`
 - Fire Protection shortens burning and Blast Protection lessens an explosion's push by 15 % a level of the highest piece worn (Minecraft Wiki): `crafting.enchantments`
@@ -2378,6 +2347,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - an item left in the table is offered enchantments again when the window opens, after its content: `crafting.enchanting`
 - an item whose pack is gone is kept with its name, shown as minecraft:unknown, and stacks no higher than it was found; what BDS does with one is not measured: `platform.addons`
 - an item with a curse is refused: `crafting.grindstone`
+- an observer's pulse, the power a door, bell or TNT last acted on, a comparator's strength and what liquids are to do where none is stored (harden concrete powder) are in no list of BDS that was seen: they are in a record of ours, which BDS does not know: `world.block_updates`
 - an offer without enchantments is refused: `crafting.enchanting`
 - another rod in the hand keeps the hook out: `player.fishing`
 - anvils, grindstones, looms, smithing and cartography tables, stonecutters and beacons keep what lies in them when their window closes, as every screen that was measured does: `player.inventory`
@@ -2596,7 +2566,7 @@ Limits and storage rules of our own server, on purpose. BDS is not asked about t
 - 64 packs and 512 MiB for a world; 65,534 files, 256 MiB packed and 1 GiB unpacked for a pack: `platform.resource_packs`
 - `server.default_player_permission_level` takes member and visitor, but not BDS's operator: operators are named: `player.abilities_permissions`
 - a chunk in which something changed hands unloads only after the next save, and more than 256 such chunks or players who left start one at once: ours: `world.persistence`
-- a chunk is saved with what at most 4,096 of its blocks wait for: `world.block_updates`
+- a chunk is saved with at most 16,384 waits in each of BDS's two lists and 4,096 records of ours; overdue ones come 256 a tick after a load: `world.block_updates`
 - a client that repeats long messages is not heard until they are paid off (512 bytes a relay, 40 relays a second): `interface.chat`
 - a destination that does not load in 400 ticks keeps the player where it is: `world.dimensions`
 - a herd of 100, and 1,000,000 for a weight, a rarity and the seconds of a delay in a spawn rule: `platform.addons`

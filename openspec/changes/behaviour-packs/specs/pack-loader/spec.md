@@ -116,7 +116,7 @@ Camera presets, aim assist categories and presets, and camera splines of packs S
 - **THEN** it is sent nothing
 
 ### Requirement: Entities of a pack spawn by its rules
-The natural spawn rules of a pack SHALL count for its new entities as for vanilla ones, with the native check of the vanilla class if one is named, and each MUST count toward the cap of its rule's category. A condition of a pack that can never spawn anything MUST be named in the log and take no draw from the others.
+The natural spawn rules of a pack SHALL count for its new entities as for vanilla ones, with the native check of the vanilla class if one is named, and each MUST count toward the cap of its rule's category. A condition of a pack that can never spawn anything MUST be named in the log; one that names no category or an entity nobody defines MUST take no draw from the others. Every vanilla rule MUST keep its share of the draw.
 
 #### Scenario: A herd by day
 - **WHEN** `ours:cow` has a rule for grass in light 7 to 15
