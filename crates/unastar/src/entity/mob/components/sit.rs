@@ -36,7 +36,7 @@ pub fn register_component_kinds(
     insert_infallible(builder, compile)
 }
 
-pub(crate) fn compile(b: body::BehaviorRandomLookAroundAndSit) -> LookAroundAndSitGoal {
+fn compile(b: body::BehaviorRandomLookAroundAndSit) -> LookAroundAndSitGoal {
     let range = |min: i32, max: i32| (min.max(1), max.max(min).max(1));
     let (left, right) = (
         b.min_angle_of_view_horizontal,

@@ -52,7 +52,7 @@ pub fn register_component_kinds(
     )
 }
 
-pub(crate) fn compile(b: body::BehaviorFollowCaravan) -> Result<FollowCaravanGoal, HostileError> {
+fn compile(b: body::BehaviorFollowCaravan) -> Result<FollowCaravanGoal, HostileError> {
     Ok(FollowCaravanGoal {
         base: GoalBase {
             priority: b.priority,

@@ -25,7 +25,7 @@
 //! the hoglin, piglin and piglin brute ([`nether`]), what the camels and
 //! llamas do ([`pack_animals`]), and
 //! shared behaviour checked mob by mob for every spawnable mob that uses it
-//! ([`facets`], [`spawnable_facets`], [`wild_facets`]).
+//! ([`facets`], [`spawnable_facets`], [`wild_facets`], [`pack_facets`]).
 
 mod anger;
 mod aquatic;
@@ -50,6 +50,7 @@ mod interaction;
 mod leads;
 mod nether;
 mod pack_animals;
+mod pack_facets;
 mod passive;
 mod pets;
 mod polar_bear;

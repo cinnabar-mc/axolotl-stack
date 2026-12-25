@@ -150,7 +150,8 @@ and `behavior.move_towards_dwelling_restriction` with it and adds
 brings no gift), and, with the ocelot, `behavior.ocelot_sit_on_block`. The
 wolf's `interact` rows for wolf armour are left out (no body armour slot), and
 the ocelot's `behavior.leap_at_target` `target_dist` and the wolf's
-`behavior.avoid_mob_type` `probability_per_strength` (no llamas) are read
+`behavior.avoid_mob_type` `probability_per_strength` (it runs from every llama,
+strong or weak: which way the strength counts is not measured) are read
 without effect. The fishing hook adds
 `transient` (projectiles are never saved). The witch and the illagers add `behavior.celebrate`,
 `behavior.move_to_village`, `can_join_raid`, `dweller`,

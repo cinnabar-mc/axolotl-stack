@@ -29,7 +29,7 @@ pub fn register_component_kinds(
     insert_infallible(builder, compile)
 }
 
-pub(crate) fn compile(b: body::DashAction) -> DashConfig {
+fn compile(b: body::DashAction) -> DashConfig {
     DashConfig {
         cooldown: (b.cooldown_time.max(0.0) * TICKS_PER_SECOND).round() as u64,
         horizontal: f64::from(b.horizontal_momentum),

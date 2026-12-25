@@ -614,7 +614,11 @@ impl GameServer {
         ecs.world_mut()
             .init_resource::<crate::entity::mob::mounts::steer::DriverInputs>();
         ecs.schedule_mut().add_systems(
-            crate::entity::mob::mounts::steer::hear_drivers
+            (
+                crate::entity::mob::mounts::steer::hear_drivers,
+                crate::entity::riding::dash::dash_on_release,
+            )
+                .chain()
                 .in_set(PacketApplySet)
                 .after(crate::entity::riding::requests::apply_requests)
                 .before(crate::entity::mob::interaction::actions::apply_mob_actions),

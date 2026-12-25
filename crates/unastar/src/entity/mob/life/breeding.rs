@@ -25,6 +25,7 @@ use crate::entity::EntityRandom;
 use crate::entity::components::Position;
 use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::definition::properties::ActorProperties;
+use crate::entity::mob::components::caravan::strength_of;
 use crate::entity::mob::components::variant::appearance_id;
 use crate::entity::mob::components::{BreedableConfig, ExperienceRewardConfig, OffspringConfig};
 use crate::entity::mob::interaction::interact::set_love_flag;
@@ -109,8 +110,9 @@ fn mate(world: &mut World, MateRequest { a, b }: MateRequest, now: u64) {
             [ActorComponent::Variant, ActorComponent::MarkVariant].map(|component| {
                 inherited_look(world, [a, b], &baby_id, component, offspring.as_ref())
             });
+        let strength = inherited_strength(world, [a, b], &baby_id);
         let inherited = Inherited {
-            groups: [coat.as_deref(), marks.as_deref()],
+            groups: [coat.as_deref(), marks.as_deref(), strength.as_deref()],
             owner,
         };
         let baby = match spawn_offspring(world, &baby_id, position, inherited) {
@@ -186,6 +188,27 @@ fn inherited_look(
     let value = rng.gen_range(first..last);
     let baby = world.resource::<MobRegistry>().get(baby_id)?;
     look_group(&baby.source, component, value)
+}
+
+/// The chance that a baby may be one stronger than its roll.
+const STRONGER_THAN_PARENTS: f64 = 0.03;
+
+/// The component group that gives a baby its `minecraft:strength`: a roll up to
+/// the stronger parent's, and now and then one more. Java Edition's rule:
+/// provisional.
+fn inherited_strength(world: &mut World, parents: [Entity; 2], baby_id: &str) -> Option<Arc<str>> {
+    let [a, b] = parents.map(|parent| strength_of(world, parent));
+    let most = a.max(b);
+    if most <= 0 {
+        return None;
+    }
+    let mut random = world.resource_mut::<EntityRandom>();
+    let extra = i32::from(random.0.gen_bool(STRONGER_THAN_PARENTS));
+    let value = random.0.gen_range(1..=most) + extra;
+    let baby = world.resource::<MobRegistry>().get(baby_id)?;
+    let group = |value| look_group(&baby.source, ActorComponent::Strength, value);
+    // Nothing is stronger than the strongest group.
+    group(value).or_else(|| group(value - extra))
 }
 
 /// The component group of `mob` that gives nothing but the look it shows

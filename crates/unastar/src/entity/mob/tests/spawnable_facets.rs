@@ -75,6 +75,8 @@ const IRON_GOLEM: &str = "minecraft:iron_golem";
 const BLAZE: &str = "minecraft:blaze";
 const GHAST: &str = "minecraft:ghast";
 const STRIDER: &str = "minecraft:strider";
+const CAMEL: &str = "minecraft:camel";
+const CAMEL_HUSK: &str = "minecraft:camel_husk";
 const SMALL_FIREBALL: &str = "minecraft:small_fireball";
 const FIREBALL: &str = "minecraft:fireball";
 const WITHER_SKULL: &str = "minecraft:wither_skull";
@@ -276,6 +278,8 @@ fn mobs_die_of_exactly_their_authored_health() {
         (CAT, 10.0),
         (OCELOT, 10.0),
         (STRIDER, 20.0),
+        (CAMEL, 32.0),
+        (CAMEL_HUSK, 32.0),
     ] {
         let mut a = floor(101, Difficulty::Easy, GameMode::Creative);
         let mob = a.adult(identifier, GROUND);
@@ -1750,6 +1754,10 @@ fn a_piston_pushes_every_pushable_mob_ahead_of_its_head() {
         "minecraft:goat",
         "minecraft:armadillo",
         STRIDER,
+        CAMEL,
+        CAMEL_HUSK,
+        "minecraft:llama",
+        "minecraft:trader_llama",
         "minecraft:cod",
         "minecraft:salmon",
         "minecraft:tropicalfish",
@@ -1977,6 +1985,8 @@ fn spawn_eggs_spawn_their_mob_on_the_clicked_block() {
         "bat",
         "blaze",
         "bogged",
+        "camel",
+        "camel_husk",
         "cat",
         "cave_spider",
         "creeper",
@@ -1987,6 +1997,7 @@ fn spawn_eggs_spawn_their_mob_on_the_clicked_block() {
         "hoglin",
         "husk",
         "iron_golem",
+        "llama",
         "magma_cube",
         "mooshroom",
         "parched",
@@ -2000,6 +2011,7 @@ fn spawn_eggs_spawn_their_mob_on_the_clicked_block() {
         "snow_golem",
         "spider",
         "stray",
+        "trader_llama",
         "vex",
         "vindicator",
         "witch",

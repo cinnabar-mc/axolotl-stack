@@ -15,13 +15,14 @@ use bevy_ecs::prelude::*;
 use glam::DVec3;
 use jolyne::valentine::actor_flags;
 
-use super::riders_of;
+use super::{Riding, mount_of, riders_of};
 use crate::ecs::resources::TickCounter;
 use crate::entity::components::{OnGround, PhysicsBody, Player, Position, Rotation, Velocity};
 use crate::entity::definition::attributes::ActorAttributes;
 use crate::entity::mob::MobKind;
 use crate::entity::mob::ai::set_flag;
 use crate::entity::mob::components::DashConfig;
+use crate::entity::mob::mounts::steer::{Driving, driver};
 use crate::entity::mob::net::sound::{body_centre, play_level_sound};
 use crate::entity::mob::state::Dead;
 use crate::entity::systems::physics::living_liquid;
@@ -59,6 +60,25 @@ pub fn dash(world: &mut World, mount: Entity, power: f32) -> bool {
     mount.insert(DashCooldown { until_tick });
     set_flag(&mut mount, actor_flags::HAS_DASH_COOLDOWN, true);
     true
+}
+
+/// System (exclusive, after the riders' inputs were heard): a driver that let
+/// go of the jump key this tick dashes with the charge the server counted
+/// (`mob::mounts::steer`). One that cannot dash now loses it.
+pub fn dash_on_release(
+    world: &mut World,
+    drivers: &mut QueryState<(Entity, &Driving), With<Riding>>,
+    mut released: Local<Vec<(Entity, f32)>>,
+) {
+    let now = world.resource::<TickCounter>().current;
+    released.extend(drivers.iter(world).filter_map(|(player, driving)| {
+        let (_, share) = driving.released.filter(|(tick, _)| *tick == now)?;
+        let mount = mount_of(world, player)?;
+        (driver(world, mount) == Some(player)).then_some((mount, share))
+    }));
+    for (mount, share) in released.drain(..) {
+        dash(world, mount, share);
+    }
 }
 
 /// Whether the mount stands on something or is in a water it dashes in.

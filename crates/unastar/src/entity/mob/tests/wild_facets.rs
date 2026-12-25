@@ -1,6 +1,7 @@
 //! Shared behaviour of the wild land animals ([`rabbit`](super::rabbit),
 //! [`goat`](super::goat), [`armadillo`](super::armadillo),
-//! [`strider`](super::strider)), checked animal by
+//! [`strider`](super::strider), the camel of
+//! [`pack_animals`](super::pack_animals)), checked animal by
 //! animal with the values of its vanilla definition, so a parity sub-row
 //! `<mob>/<component>` names a test that exercises that mob.
 
@@ -17,8 +18,8 @@ use crate::entity::components::{GameMode, Health, OnGround, PhysicsBody, Positio
 use crate::entity::definition::flags::ActorFlags;
 use crate::entity::mob::ai::MobBrain;
 use crate::entity::mob::components::{
-    AvoidMobTypeGoal, BreedableConfig, KnockbackPower, LookAtPlayerGoal, RandomLookAroundGoal,
-    RandomStrollGoal,
+    AvoidMobTypeGoal, BreedableConfig, KnockbackPower, LookAroundAndSitGoal, LookAtPlayerGoal,
+    RandomLookAroundGoal, RandomStrollGoal,
 };
 use crate::entity::mob::events::is_family;
 use crate::entity::mob::life::ageing::BabyAge;
@@ -30,16 +31,17 @@ const RABBIT: &str = "minecraft:rabbit";
 const GOAT: &str = "minecraft:goat";
 const ARMADILLO: &str = "minecraft:armadillo";
 const STRIDER: &str = "minecraft:strider";
+const CAMEL: &str = "minecraft:camel";
 const GROUND: DVec3 = DVec3::new(0.5, SURFACE, 0.5);
 const FAR: DVec3 = DVec3::new(-20.5, SURFACE, -20.5);
 
-/// Each animal, what it eats, its adult box width and its baby's scale over
-/// its own.
-const ANIMALS: [(&str, &str, f64, f64); 4] = [
-    (RABBIT, "minecraft:carrot", 0.816_666_66 * 0.6, 0.0),
-    (GOAT, "minecraft:wheat", 0.9, 0.5),
-    (ARMADILLO, "minecraft:spider_eye", 0.7, 0.6),
-    (STRIDER, "minecraft:warped_fungus", 0.9, 0.5),
+/// Each animal, what it eats and how wide its adult's and its baby's box is.
+const ANIMALS: [(&str, &str, f64, f64); 5] = [
+    (RABBIT, "minecraft:carrot", 0.816_666_66 * 0.6, 0.6 * 0.4),
+    (GOAT, "minecraft:wheat", 0.9, 0.9 * 0.5),
+    (ARMADILLO, "minecraft:spider_eye", 0.7, 0.7 * 0.6),
+    (STRIDER, "minecraft:warped_fungus", 0.9, 0.9 * 0.5),
+    (CAMEL, "minecraft:cactus", 1.7, 2.11 * 0.45),
 ];
 
 /// A plain field with the player in `mode` far from its middle.
@@ -49,12 +51,15 @@ fn quiet_field(seed: u64, mode: GameMode) -> Arena {
     a
 }
 
-/// An adult that neither wanders nor minds players.
+/// An adult that neither wanders nor minds players nor sits down.
 fn calm(a: &mut Arena, identifier: &str, feet: DVec3) -> Entity {
     let mob = a.adult(identifier, feet);
-    a.world()
-        .entity_mut(mob)
-        .remove::<(RandomStrollGoal, RandomLookAroundGoal, AvoidMobTypeGoal)>();
+    a.world().entity_mut(mob).remove::<(
+        RandomStrollGoal,
+        RandomLookAroundGoal,
+        AvoidMobTypeGoal,
+        LookAroundAndSitGoal,
+    )>();
     mob
 }
 
@@ -185,7 +190,8 @@ fn wild_animals_follow_their_food() {
 }
 
 /// `jump.static`: a goat, an armadillo and a strider jump a block to reach
-/// their food (the rabbit's jump is in `rabbit`).
+/// their food (the rabbit's jump is in `rabbit`); `variable_max_auto_step`: a
+/// camel steps up it.
 #[test]
 fn goats_and_armadillos_jump_up_a_block() {
     let stone = block("minecraft:stone");
@@ -248,7 +254,7 @@ fn wild_animals_breed() {
 /// an adult that can breed.
 #[test]
 fn wild_animals_have_babies_that_follow_and_grow_up() {
-    for (identifier, food, width, scale) in ANIMALS {
+    for (identifier, food, _, width) in ANIMALS {
         let mut a = quiet_field(47, GameMode::Survival);
         let adult = calm(&mut a, identifier, GROUND);
         a.world().entity_mut(adult).remove::<MobBrain>();
@@ -260,18 +266,12 @@ fn wild_animals_have_babies_that_follow_and_grow_up() {
         assert_eq!(born.len(), 1, "{identifier}");
         let baby = born[0];
         assert!(is_baby(&mut a, baby), "{identifier}");
-        // The rabbit's kit has a box of its own.
-        let expected = if identifier == RABBIT {
-            0.6 * 0.4
-        } else {
-            width * scale
-        };
         let body = a.world().get::<PhysicsBody>(baby).unwrap().width;
-        assert!((body - expected).abs() < 1.0e-6, "{identifier}: {body}");
+        assert!((body - width).abs() < 1.0e-6, "{identifier}: {body}");
 
         a.world()
             .entity_mut(baby)
-            .remove::<(RandomStrollGoal, AvoidMobTypeGoal)>();
+            .remove::<(RandomStrollGoal, AvoidMobTypeGoal, LookAroundAndSitGoal)>();
         a.world().get_mut::<Position>(baby).unwrap().0 = GROUND + DVec3::X * 7.0;
         let followed = (0..900).any(|_| {
             a.ticks(1);
@@ -326,13 +326,14 @@ fn wild_animals_die_as_their_definitions_say() {
             RABBIT => (&["rabbit", "mob"], "animal"),
             GOAT => (&["goat", "animal"], "mob"),
             STRIDER => (&["strider", "strider_adult", "mob"], "animal"),
+            CAMEL => (&["camel", "mob"], "animal"),
             _ => (&["armadillo", "mob"], "animal"),
         };
         for family in families.0 {
             assert!(is_family(a.world(), mob, family), "{identifier} {family}");
         }
         assert!(!is_family(a.world(), mob, families.1), "{identifier}");
-        let burned = (0..100).any(|_| {
+        let burned = (0..200).any(|_| {
             a.ticks(1);
             a.world().get::<Dead>(mob).is_some()
         });
@@ -364,7 +365,8 @@ fn wild_animals_die_as_their_definitions_say() {
             drops.remove("minecraft:rabbit_foot");
             assert_eq!(drops.len(), 2, "{drops:?}");
         } else if identifier == STRIDER {
-            assert_eq!(drops, ["minecraft:string".to_owned()].into());
+            let string = BTreeSet::from(["minecraft:string".to_owned()]);
+            assert_eq!(drops, string);
         } else {
             assert!(drops.is_empty(), "{identifier}: {drops:?}");
         }

@@ -455,13 +455,16 @@ impl SpawnClass {
             | A::Npc
             | A::SnowGolem
             // The strider's check is not measured: taken to be the plain
-            // mob's, its rule asks for lava (provisional).
+            // mob's, its rule asks for lava (provisional). So is the camel
+            // husk's, whose rule asks for the dark.
+            | A::CamelHusk
             | A::Strider
             | A::Villager => Self::Mob,
             A::Bee
-            // The armadillo's check is not measured: taken to be the
-            // animals' (provisional).
+            // The armadillo's and the camel's checks are not measured: taken
+            // to be the animals' (provisional).
             | A::Armadillo
+            | A::Camel
             | A::Cat
             | A::Chicken
             | A::Cow

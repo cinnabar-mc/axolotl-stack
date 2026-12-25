@@ -1,12 +1,12 @@
 //! What a mount wears and carries, whoever changes it.
 //!
 //! The slots are the mob's `minecraft:inventory` (`gear::inventory`), some of
-//! them equipment (`minecraft:equippable`): 0 the saddle, [`BODY_SLOT`] the
-//! horse armour. Every change goes through [`change`], which fires the
-//! `on_equip` and `on_unequip` events of the slots that filled or emptied
-//! (the saddle's give the mount its controls) and shows the change to every
-//! player that has the screen open. The items are only ever in this one
-//! place: they drop when the mount dies, and are saved with it.
+//! them equipment (`minecraft:equippable`): number 0 the saddle,
+//! [`BODY_SLOT`] the horse armour or the carpet. Every change goes through
+//! [`change`], which fires the `on_equip` and `on_unequip` events of the slots
+//! that filled or emptied (the saddle's give the mount its controls) and shows
+//! the change to every player that has the screen open. The items are only ever
+//! in this one place: they drop when the mount dies, and are saved with it.
 
 use bevy_ecs::prelude::*;
 use jolyne::valentine::types::ActorRuntimeId;
@@ -23,19 +23,20 @@ use crate::item::ItemStack;
 use crate::server::game::types::{ItemRegistryResource, block_network_ids};
 use crate::server::game::{item_descriptor, world_stack};
 
-/// The equipment slot worn on the body: horse armour, a llama's carpet.
-pub const BODY_SLOT: usize = 1;
+/// The number of the equipment slot worn on the body: horse armour, a llama's
+/// carpet.
+pub const BODY_SLOT: i32 = 1;
 
 /// What a mount with `minecraft:is_chested` was given.
 const CHEST: &str = "minecraft:chest";
 
-/// The horse armour `mob` wears.
+/// The horse armour or carpet `mob` wears.
 pub fn body_armour(world: &World, mob: Entity) -> Option<&ItemStack> {
-    world.get::<EquippableConfig>(mob)?.slot(BODY_SLOT)?;
+    let equip = world.get::<EquippableConfig>(mob)?.numbered(BODY_SLOT)?;
     world
         .get::<MobInventory>(mob)?
         .slots()
-        .get(BODY_SLOT)
+        .get(equip.slot)
         .filter(|stack| !stack.is_empty())
 }
 

@@ -524,6 +524,9 @@ pub const LEGACY_ITEM_NAMES: [(&str, &str); 5] = [
         "minecraft:diamond_horse_armor",
     ),
 ];
+/// Items that were one item in sixteen colours and that the packs still name
+/// so (the llama's carpet).
+pub const DYED_FAMILIES: [&str; 1] = ["minecraft:carpet"];
 /// The legacy loot item name that picks its wool item by data value
 /// (the palette colour): `minecraft:wool` with data 14 is red wool.
 pub const LEGACY_WOOL: &str = "minecraft:wool";
