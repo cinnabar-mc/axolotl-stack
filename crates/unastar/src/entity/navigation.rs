@@ -1,12 +1,15 @@
 //! Bounded, synchronous land navigation over the physics collision geometry.
 //!
 //! This is a conservative geometric search, not a reproduction of native goal
-//! timing. Nodes are block-column centres at actual shape-top heights, plus
-//! the exact start and goal. Edges lead to the four side columns and to the
-//! four diagonal columns between two sides that are walkable without
-//! climbing; they use a lift / horizontal sweep / settle corridor and do not
-//! cut corners, cross unsupported gaps, swim, fly, or predict a ballistic
-//! jump. Open nodes are expanded by the distance walked plus
+//! timing. Nodes lie at actual shape-top heights in the middle of the columns
+//! a body covers ([`lattice`]): at column centres for a body less than a block
+//! wide, at block edges for one of one to two blocks, as BDS's mobs walk. The
+//! exact start is a node too, and the exact goal of a body with nodes at
+//! column centres; a wider one goes to a node beside it. Edges lead to the
+//! four side nodes and to the four diagonal ones between two sides that are
+//! walkable without climbing; they use a lift / horizontal sweep / settle
+//! corridor and do not cut corners, cross unsupported gaps, swim, fly, or
+//! predict a ballistic jump. Open nodes are expanded by the distance walked plus
 //! [`PATH_ESTIMATE_WEIGHT`] times the straight distance left, so paths head
 //! straight for the goal, along diagonals where it lies off a block axis, as
 //! BDS paths do. A state whose collision the caller waives
@@ -42,6 +45,21 @@ use crate::entity::mob::constants::PATH_ESTIMATE_WEIGHT;
 use crate::registry::collision::{Aabb, block_collision_boxes, collision_state};
 
 const EPSILON: f64 = 1.0e-7;
+
+/// How far from the block edges, on both axes, the nodes of a body `width`
+/// blocks wide lie: in the middle of the `⌊width + 1⌋` columns it covers.
+///
+/// BDS 1.26.51's spiders and grown polar bears (1.4 wide) walk along whole
+/// coordinates and stop on them, its cave spiders and cubs (0.7) on halves.
+pub(crate) fn lattice(width: f64) -> f64 {
+    ((width + 1.0).floor() * 0.5).fract()
+}
+
+/// The columns along one axis that touch the coordinate `at`: two on a block
+/// edge.
+fn touching(at: f64) -> std::ops::RangeInclusive<i32> {
+    at.ceil() as i32 - 1..=at.floor() as i32
+}
 
 /// Why a runtime state is being checked. A support state can be dangerous even
 /// though its collision box only touches, rather than intersects, the body.
@@ -229,6 +247,9 @@ pub(crate) struct NavigationScratch {
 /// as `Occupied` for ordinary land movement. Unloaded and unknown states are
 /// always forbidden, regardless of the predicate.
 ///
+/// A body with its nodes at block edges heads for the node beside the goal
+/// ([`Search::goal_node`]), not for the exact goal.
+///
 /// Native shape tops provide partial-height support. Body width/height apply
 /// to every swept corridor, including endpoint connectors. Centre-line support
 /// must cover the entire edge (at endpoint heights or between them); forbidden
@@ -259,8 +280,13 @@ pub(crate) fn find_walk_path(
         blocks,
         body,
         request,
+        lattice: lattice(body.width),
         scratch,
         permitted,
+    };
+    let request = WalkPathRequest {
+        goal: search.goal_node(request.goal),
+        ..request
     };
     if !search.in_range(request.goal)
         || !search.standable(request.start)
@@ -334,8 +360,8 @@ pub(crate) fn find_walk_path(
             {
                 continue;
             }
-            let x = f64::from(column.x + dx) + 0.5;
-            let z = f64::from(column.z + dz) + 0.5;
+            let x = f64::from(column.x + dx) + search.lattice;
+            let z = f64::from(column.z + dz) + search.lattice;
             search.candidate_heights(x, z, from.y);
             for i in 0..search.scratch.heights.len() {
                 let to = DVec3::new(x, search.scratch.heights[i], z);
@@ -431,6 +457,8 @@ struct Search<'a, B, P> {
     blocks: &'a B,
     body: &'a PhysicsBody,
     request: WalkPathRequest,
+    /// Where the body's nodes lie ([`lattice`]).
+    lattice: f64,
     scratch: &'a mut NavigationScratch,
     permitted: P,
 }
@@ -438,6 +466,22 @@ struct Search<'a, B, P> {
 impl<B: BlockSource, P: Fn(u32, WalkBlockRole) -> bool> Search<'_, B, P> {
     fn in_range(&self, feet: DVec3) -> bool {
         (feet - self.request.start).abs().max_element() <= self.request.max_range + EPSILON
+    }
+
+    /// The node a body goes to for `goal`. With nodes at block edges it is the
+    /// far corner of the goal's column, as BDS's polar bears stop at (1, 1)
+    /// for a player at (0.5, 0.5), or the first other corner the body can
+    /// stand on.
+    fn goal_node(&mut self, goal: DVec3) -> DVec3 {
+        if self.lattice > 0.25 {
+            return goal;
+        }
+        let column = goal.floor();
+        [(1.0, 1.0), (0.0, 1.0), (1.0, 0.0), (0.0, 0.0)]
+            .into_iter()
+            .map(|(dx, dz)| DVec3::new(column.x + dx, goal.y, column.z + dz))
+            .find(|node| self.in_range(*node) && self.standable(*node))
+            .unwrap_or(goal)
     }
 
     fn body_box(&self, feet: DVec3) -> Aabb {
@@ -533,20 +577,22 @@ impl<B: BlockSource, P: Fn(u32, WalkBlockRole) -> bool> Search<'_, B, P> {
                 .max(self.request.jump_height))
         .min(self.request.start.y + self.request.max_range);
         for y in (lower.floor() as i32 - 2)..=upper.floor() as i32 {
-            let cached = self.cached_block(IVec3::new(x.floor() as i32, y, z.floor() as i32));
-            if !cached.support_allowed {
-                continue;
-            }
-            for i in cached.first..cached.first + cached.count + cached.tops {
-                let shape = self.scratch.boxes[i];
-                if shape.min.x <= x
-                    && x <= shape.max.x
-                    && shape.min.z <= z
-                    && z <= shape.max.z
-                    && lower - EPSILON <= shape.max.y
-                    && shape.max.y <= upper + EPSILON
-                {
-                    self.scratch.heights.push(shape.max.y);
+            for (bx, bz) in touching(x).flat_map(|bx| touching(z).map(move |bz| (bx, bz))) {
+                let cached = self.cached_block(IVec3::new(bx, y, bz));
+                if !cached.support_allowed {
+                    continue;
+                }
+                for i in cached.first..cached.first + cached.count + cached.tops {
+                    let shape = self.scratch.boxes[i];
+                    if shape.min.x <= x
+                        && x <= shape.max.x
+                        && shape.min.z <= z
+                        && z <= shape.max.z
+                        && lower - EPSILON <= shape.max.y
+                        && shape.max.y <= upper + EPSILON
+                    {
+                        self.scratch.heights.push(shape.max.y);
+                    }
                 }
             }
         }
@@ -874,6 +920,95 @@ mod tests {
             find(&blocks, &PhysicsBody::living(0.9, 1.4), r).0,
             WalkPathOutcome::Found
         );
+    }
+
+    /// A mob over a block wide climbs a one-block ledge and comes down from
+    /// it, whichever way the ledge faces.
+    #[test]
+    fn a_wide_body_walks_up_a_ledge_and_down_again() {
+        for (axis, raised) in [
+            (DVec3::X, 3..12),
+            (DVec3::X, -12..-2),
+            (DVec3::Z, 3..12),
+            (DVec3::Z, -12..-2),
+        ] {
+            let mut blocks = TestBlocks::floor("minecraft:stone", 0);
+            for along in raised.clone() {
+                for across in -12..12 {
+                    let pos = if axis.x > 0.0 {
+                        IVec3::new(along, 1, across)
+                    } else {
+                        IVec3::new(across, 1, along)
+                    };
+                    blocks.set(pos, "minecraft:stone");
+                }
+            }
+            let low = DVec3::new(0.5, 1.0, 0.5);
+            let high = if raised.start > 0 { 6.0 } else { -6.0 };
+            let high = DVec3::new(0.5, 2.0, 0.5) + axis * high;
+            let body = PhysicsBody::living(1.4, 1.4);
+            for (start, goal, movement) in [
+                (low, high, WalkMovement::Jump),
+                (high, low, WalkMovement::Drop),
+            ] {
+                let r = WalkPathRequest {
+                    jump_height: 1.25,
+                    ..request(start, goal)
+                };
+                let (outcome, output) = find(&blocks, &body, r);
+                assert_eq!(outcome, WalkPathOutcome::Found, "{start} to {goal}");
+                assert_clear_corridors(&blocks, &body, &output);
+                let moves = output.waypoints.iter().map(|point| point.movement);
+                assert_eq!(moves.filter(|m| *m == movement).count(), 1);
+                let end = output.waypoints.last().unwrap().feet;
+                assert_eq!(end, goal.floor() + DVec3::new(1.0, 0.0, 1.0));
+            }
+        }
+    }
+
+    /// Where BDS 1.26.51's spiders and cave spiders walked straight along one
+    /// axis for eight ticks, the other coordinate is that of their nodes here:
+    /// whole for the 1.4-wide spider, a half for the 0.7-wide cave spider.
+    #[test]
+    fn nodes_lie_where_bds_mobs_of_that_width_walk() {
+        let fixture: serde_json::Value =
+            serde_json::from_str(include_str!("mob/ai/testdata/bds-1.26.51-spider.json")).unwrap();
+        for (mob, at_least) in [("minecraft:spider", 30), ("minecraft:cave_spider", 90)] {
+            let definition = unastar_data::actor_definitions::get(mob).unwrap();
+            let width = definition.components["minecraft:collision_box"]["width"].as_f64();
+            let node = lattice(width.unwrap());
+            let mut stretches = 0;
+            let items = fixture["items"].as_array().unwrap().iter();
+            for item in items.filter(|item| item["mob"] == mob) {
+                let moves: Vec<[f64; 4]> = item["moves"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|row| std::array::from_fn(|i| row[i].as_f64().unwrap()))
+                    .collect();
+                for run in moves.windows(8) {
+                    let spread = |i: usize| {
+                        let values = run.iter().map(|row| row[i]);
+                        values.clone().fold(f64::MIN, f64::max) - values.fold(f64::MAX, f64::min)
+                    };
+                    if run[7][0] - run[0][0] > 7.5 || spread(2) > 1.0e-3 {
+                        continue;
+                    }
+                    for (still, moving) in [(1, 3), (3, 1)] {
+                        if spread(still) < 0.004 && spread(moving) > 0.7 {
+                            let off = (run[0][still] - node).rem_euclid(1.0);
+                            assert!(
+                                off.min(1.0 - off) < 0.03,
+                                "{mob} walks at {}",
+                                run[0][still]
+                            );
+                            stretches += 1;
+                        }
+                    }
+                }
+            }
+            assert!(stretches >= at_least, "{mob}: {stretches}");
+        }
     }
 
     #[test]
