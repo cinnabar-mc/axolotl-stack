@@ -1,5 +1,5 @@
 //! What a village counts now and then: its beds, and whether it may have
-//! another iron golem.
+//! another iron golem or cat.
 //!
 //! One census a village every [`CENSUS_TICKS`], at most [`CENSUSES_PER_TICK`]
 //! a tick for the whole server. The beds are the ones in its bounds that have
@@ -13,7 +13,12 @@
 //! golem stands on the highest block there if that is a whole one with room
 //! above it. The next one waits for the next census.
 //!
-//! These are the Minecraft Wiki's numbers for Bedrock; none is measured.
+//! A cat is wanted for every four beds a villager owns, at most five, and
+//! every cat in the village counts, tamed ones too. It appears as a golem does,
+//! in the same box around the middle.
+//!
+//! These are the Minecraft Wiki's numbers for Bedrock; none is measured, and how
+//! often a cat is tried is not even there: as often as a golem.
 //! Provisional too: a villager's work is forgotten when its chunk unloads, and
 //! `doMobSpawning` keeps golems from appearing.
 
@@ -43,13 +48,38 @@ const GOLEM_BEDS: usize = 20;
 const VILLAGERS_PER_GOLEM: usize = 10;
 /// A villager worked lately if it did within this many ticks: a day.
 const WORK_MEMORY_TICKS: u64 = 24_000;
-/// One tick in this many tries to place a wanted golem.
+/// One tick in this many tries to place a wanted golem or cat.
 const GOLEM_CHANCE: u32 = 700;
 /// How far from the middle of the village it tries (sideways, up and down).
 const GOLEM_REACH: (i32, i32) = (8, 6);
 /// The free room a golem needs.
 const GOLEM_ROOM: DVec3 = DVec3::new(2.0, 3.0, 2.0);
-const GOLEM: (&str, &str) = ("minecraft:iron_golem", "minecraft:from_village");
+/// Beds a village needs for each of its cats, and the most cats it gets.
+const BEDS_PER_CAT: usize = 4;
+const MOST_CATS: usize = 5;
+const CAT_ROOM: DVec3 = DVec3::new(0.6, 0.7, 0.6);
+const GOLEM: Newcomer = Newcomer {
+    identifier: "minecraft:iron_golem",
+    event: "minecraft:from_village",
+    room: GOLEM_ROOM,
+    role: Role::Defender,
+};
+const CAT: Newcomer = Newcomer {
+    identifier: "minecraft:cat",
+    event: "minecraft:spawn_from_village",
+    room: CAT_ROOM,
+    role: Role::Cat,
+};
+
+/// Who appears in a village.
+#[derive(Debug, Clone, Copy)]
+pub struct Newcomer {
+    identifier: &'static str,
+    event: &'static str,
+    /// The free room it needs.
+    room: DVec3,
+    role: Role,
+}
 
 /// The last count of a village.
 #[derive(Debug, Clone, Copy, Default)]
@@ -57,6 +87,7 @@ pub struct Census {
     /// Beds with room above them; `None` before the first census.
     pub beds: Option<usize>,
     pub wants_golem: bool,
+    pub wants_cat: bool,
     /// The tick of the next one.
     next: u64,
 }
@@ -67,11 +98,11 @@ pub struct Census {
 pub struct LastWorked(pub u64);
 
 /// System (exclusive, `EntityLogicSet`): villages without places end, a few
-/// others are counted, and golems appear where they are wanted.
+/// others are counted, and golems and cats appear where they are wanted.
 pub fn tick_villages(
     world: &mut World,
     mut due: Local<Vec<VillageId>>,
-    mut wanting: Local<Vec<VillageId>>,
+    mut wanting: Local<Vec<(VillageId, Newcomer)>>,
 ) {
     let now = world.resource::<TickCounter>().current;
     let mut villages = world.resource_mut::<Villages>();
@@ -82,7 +113,10 @@ pub fn tick_villages(
             due.push(id);
         }
         if village.census.wants_golem {
-            wanting.push(id);
+            wanting.push((id, GOLEM));
+        }
+        if village.census.wants_cat {
+            wanting.push((id, CAT));
         }
     }
     for id in due.drain(..) {
@@ -91,13 +125,13 @@ pub fn tick_villages(
     let spawns = world
         .get_resource::<GameRules>()
         .is_none_or(|rules| rules.do_mob_spawning);
-    for id in wanting.drain(..) {
+    for (id, newcomer) in wanting.drain(..) {
         let tries = world
             .resource_mut::<EntityRandom>()
             .0
             .gen_ratio(1, GOLEM_CHANCE);
         if tries && spawns {
-            spawn_golem(world, id);
+            appear(world, id, newcomer);
         }
     }
 }
@@ -118,6 +152,7 @@ fn count(world: &mut World, id: VillageId, now: u64) {
         })
     });
     let wants_golem = beds.is_some_and(|beds| wants_golem(world, id, beds, now));
+    let wants_cat = beds.is_some() && wants_cat(world, id);
     let wait = if beds.is_some() {
         CENSUS_TICKS
     } else {
@@ -127,6 +162,7 @@ fn count(world: &mut World, id: VillageId, now: u64) {
         village.census = Census {
             beds: beds.or(village.census.beds),
             wants_golem,
+            wants_cat,
             next: now + wait,
         };
     }
@@ -162,8 +198,24 @@ fn wants_golem(world: &World, id: VillageId, beds: usize, now: u64) -> bool {
     worked * 4 >= workers * 3
 }
 
-/// Try to place a golem in the village `id`.
-fn spawn_golem(world: &mut World, id: VillageId) {
+/// Whether the village `id` has fewer cats than its owned beds call for.
+fn wants_cat(world: &World, id: VillageId) -> bool {
+    let villages = world.resource::<Villages>();
+    let villagers = villages
+        .get(id)
+        .map_or(&[][..], |village| village.villagers());
+    let owned = villagers
+        .iter()
+        .filter(|&&mob| {
+            let claims = world.get::<Claims>(mob);
+            claims.is_some_and(|claims| claims.bed.is_some())
+        })
+        .count();
+    villages.cats(id) < (owned / BEDS_PER_CAT).min(MOST_CATS)
+}
+
+/// Try to place `newcomer` in the village `id`.
+fn appear(world: &mut World, id: VillageId, newcomer: Newcomer) {
     let Some(centre) = world
         .resource::<Villages>()
         .get(id)
@@ -180,33 +232,35 @@ fn spawn_golem(world: &mut World, id: VillageId) {
         return;
     };
     let feet = ground.as_dvec3() + DVec3::new(0.5, 1.0, 0.5);
-    let half = GOLEM_ROOM.with_y(0.0) / 2.0;
-    let room = Aabb::new(feet - half, feet + half + DVec3::Y * GOLEM_ROOM.y);
+    let half = newcomer.room.with_y(0.0) / 2.0;
+    let room = Aabb::new(feet - half, feet + half + DVec3::Y * newcomer.room.y);
     if collides_with_blocks(&*world, room) {
         return;
     }
-    let (identifier, event) = GOLEM;
     let reference = ActorReference {
-        identifier: identifier.into(),
-        event: Some(event.into()),
+        identifier: newcomer.identifier.into(),
+        event: Some(newcomer.event.into()),
     };
     match spawn_mob_as(world, &reference, feet, yaw, SpawnCause::Spawned) {
         // It counts at once, or a second one would follow before its own look
         // or before the next census.
-        Ok(golem) => {
+        Ok(mob) => {
             enrol(
                 world,
-                golem,
+                mob,
                 Some(Member {
                     village: id,
-                    role: Role::Defender,
+                    role: newcomer.role,
                 }),
             );
             if let Some(village) = world.resource_mut::<Villages>().get_mut(id) {
-                village.census.wants_golem = false;
+                match newcomer.role {
+                    Role::Cat => village.census.wants_cat = false,
+                    _ => village.census.wants_golem = false,
+                }
             }
         }
-        Err(error) => warn!(%error, "a village could not make its golem"),
+        Err(error) => warn!(%error, "a village could not make its golem or cat"),
     }
 }
 

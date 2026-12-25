@@ -165,7 +165,7 @@ pub fn after_hit(world: &mut World, target: Entity, hit: &Hit, killed: bool) {
         (Role::Villager, true, false) => HURT_CHILD,
         (Role::Villager, true, true) => KILLED_CHILD,
         (Role::Defender, _, true) => KILLED_GOLEM,
-        (Role::Defender, _, false) => return,
+        (Role::Defender, _, false) | (Role::Cat, ..) => return,
     };
     if let Some(player) = player {
         village.standings.change(player, change);

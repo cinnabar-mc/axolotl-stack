@@ -11,8 +11,9 @@
 //! `/mobevent minecraft:wandering_trader_event`, `/mobevent events_enabled` and
 //! `doMobSpawning` turn the visits off. Only the overworld has any.
 //!
-//! While one is around, without a name tag, no other comes: ours, so that they
-//! do not pile up.
+//! While one the world sent (`minecraft:managed_wandering_trader`) is around,
+//! without a name tag, no other comes: ours, so that they do not pile up. A
+//! summoned one does not count.
 //!
 //! Provisional: all numbers are the Minecraft Wiki's, whose chances are Java
 //! Edition's too; no capture has a visit. The clock is not saved: a server that
@@ -25,11 +26,12 @@ use tracing::warn;
 
 use crate::command::exec::MobEvents;
 use crate::entity::components::{GameMode, Player, Position};
+use crate::entity::mob::components::trader::SentByTheWorld;
 use crate::entity::mob::interaction::naming::CustomName;
 use crate::entity::mob::state::Dead;
 use crate::entity::mob::village::census::highest_floor;
 use crate::entity::mob::village::poi::Claims;
-use crate::entity::mob::{ActorReference, MobKind, SpawnCause, spawn_mob_as};
+use crate::entity::mob::{ActorReference, SpawnCause, spawn_mob_as};
 use crate::entity::systems::physics::{collides_with_blocks, living_liquid};
 use crate::entity::{EntityRandom, PLAYER_EYE_HEIGHT};
 use crate::registry::collision::Aabb;
@@ -111,10 +113,11 @@ pub fn send_traders(
     };
 }
 
-/// Whether a living trader is loaded that nobody named.
+/// Whether a living trader the world sent is loaded that nobody named.
 fn one_is_here(world: &mut World) -> bool {
-    let mut mobs = world.query_filtered::<&MobKind, (Without<Dead>, Without<CustomName>)>();
-    mobs.iter(world).any(|kind| *kind.0.identifier == *TRADER.0)
+    let mut traders =
+        world.query_filtered::<(), (With<SentByTheWorld>, Without<Dead>, Without<CustomName>)>();
+    traders.iter(world).next().is_some()
 }
 
 fn allowed(world: &World) -> bool {
