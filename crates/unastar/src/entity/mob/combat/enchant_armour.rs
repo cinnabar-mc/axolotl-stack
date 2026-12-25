@@ -16,7 +16,7 @@ use unastar_data::actor_components::body::ActorDamageCause;
 use unastar_rules::ids::Enchantment;
 
 use super::Hit;
-use super::enchant::{WeaponHit, deal, level};
+use super::enchant::{WeaponHit, deal};
 use crate::entity::EntityRandom;
 use crate::entity::components::{ArmourInventory, Player, Position};
 use crate::entity::mob::MobKind;
@@ -133,7 +133,8 @@ fn reduced_by_armour(cause: ActorDamageCause) -> bool {
 /// 1.26.51: level IV takes a 10-block fall from 7 to 3.64).
 fn protection_points(stack: &ItemStack, cause: ActorDamageCause) -> u32 {
     use ActorDamageCause as Cause;
-    let points = |enchantment, per_level: u32| u32::from(level(stack, enchantment)) * per_level;
+    let points =
+        |enchantment, per_level: u32| u32::from(stack.enchantment_level(enchantment)) * per_level;
     let general = match cause {
         Cause::Starve | Cause::Void | Cause::SonicBoom | Cause::Override | Cause::SelfDestruct => 0,
         _ => points(Enchantment::Protection, 1),
@@ -173,8 +174,8 @@ pub fn thorns(world: &mut World, victim: Entity, hit: &Hit) {
     ) {
         return;
     }
-    let levels =
-        worn(world, victim).map(|piece| piece.map_or(0, |stack| level(stack, Enchantment::Thorns)));
+    let levels = worn(world, victim)
+        .map(|piece| piece.map_or(0, |stack| stack.enchantment_level(Enchantment::Thorns)));
     if levels == [0; 4] || world.get_entity(attacker).is_err() {
         return;
     }

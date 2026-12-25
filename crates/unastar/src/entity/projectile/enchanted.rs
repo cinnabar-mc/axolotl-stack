@@ -13,7 +13,7 @@ use unastar_rules::ids::Enchantment;
 
 use crate::entity::definition::flags::ActorFlags;
 use crate::entity::definition::metadata::EntityMetadata;
-use crate::entity::mob::combat::enchant::{WeaponHit, level, second_push};
+use crate::entity::mob::combat::enchant::{WeaponHit, second_push};
 use crate::entity::player_life::pvp::KNOCKBACK_ENCHANT_POWER;
 use crate::item::ItemStack;
 
@@ -41,10 +41,10 @@ impl ArrowEnchants {
     /// the enchantments.
     pub fn of(weapon: &ItemStack) -> Option<Self> {
         let enchants = Self {
-            power: level(weapon, Enchantment::Power),
-            punch: level(weapon, Enchantment::Punch),
-            flame: level(weapon, Enchantment::Flame) > 0,
-            piercing: level(weapon, Enchantment::Piercing),
+            power: weapon.enchantment_level(Enchantment::Power),
+            punch: weapon.enchantment_level(Enchantment::Punch),
+            flame: weapon.enchantment_level(Enchantment::Flame) > 0,
+            piercing: weapon.enchantment_level(Enchantment::Piercing),
             pierced: Vec::new(),
         };
         (enchants != Self::default()).then_some(enchants)

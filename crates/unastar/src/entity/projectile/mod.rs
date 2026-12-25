@@ -108,7 +108,7 @@ pub struct ProjectilePotion(pub i16);
 pub struct ThrowQueue(pub Vec<Entity>);
 
 /// A tipped arrow's aux value (its potion id plus one), shot by a mob's
-/// `minecraft:shooter` `aux_val` or from a player's tipped arrows; the arrow's `arrow_effect` applies the
-/// potion's effect to an actor it hits.
+/// `minecraft:shooter` `aux_val` or from a player's tipped arrows; the
+/// arrow's `arrow_effect` applies the potion's effect to an actor it hits.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ArrowPotion(pub u8);

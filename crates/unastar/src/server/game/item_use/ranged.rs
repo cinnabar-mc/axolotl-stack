@@ -31,7 +31,6 @@ use super::{ItemUsing, held, set_slot, start_using, stop_using, used_ticks};
 use unastar_rules::ids::Enchantment;
 
 use crate::entity::components::{GameMode, MainInventory, OffhandSlot};
-use crate::entity::mob::combat::enchant::level;
 use crate::entity::projectile::enchanted::ArrowEnchants;
 use crate::entity::projectile::{LaunchSpec, launch_with};
 use crate::item::ItemStack;
@@ -256,7 +255,7 @@ fn shoot_bow(world: &mut World, player: Entity, slot: u8, stack: &ItemStack, tic
         return;
     }
     let aux = ammo.map_or(0, |(_, aux)| aux);
-    let infinity = aux == 0 && level(stack, Enchantment::Infinity) > 0;
+    let infinity = aux == 0 && stack.enchantment_level(Enchantment::Infinity) > 0;
     let returned = (!creative && !infinity)
         .then(|| returned_arrow(world, aux))
         .flatten();
@@ -285,7 +284,8 @@ fn shoot_bow(world: &mut World, player: Entity, slot: u8, stack: &ItemStack, tic
 /// Ticks `crossbow` takes to load: [`CROSSBOW_LOAD_TICKS`] less Quick
 /// Charge's.
 pub fn load_ticks(crossbow: &ItemStack) -> u64 {
-    CROSSBOW_LOAD_TICKS - QUICK_CHARGE_TICKS * u64::from(level(crossbow, Enchantment::QuickCharge))
+    CROSSBOW_LOAD_TICKS
+        - QUICK_CHARGE_TICKS * u64::from(crossbow.enchantment_level(Enchantment::QuickCharge))
 }
 
 /// System step (from `tick_using`): crossbow loading sounds and, once its
@@ -351,7 +351,7 @@ fn fire_crossbow(world: &mut World, player: Entity, slot: u8, stack: &ItemStack)
     let returned = (!creative(world, player))
         .then(|| returned_arrow(world, aux))
         .flatten();
-    let shots = if level(stack, Enchantment::Multishot) > 0 {
+    let shots = if stack.enchantment_level(Enchantment::Multishot) > 0 {
         MULTISHOT_YAWS.len()
     } else {
         1

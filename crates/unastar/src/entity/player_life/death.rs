@@ -51,7 +51,7 @@ use crate::entity::components::{
 };
 use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::mob::MobKind;
-use crate::entity::mob::combat::{Hit, HurtTimer, enchant};
+use crate::entity::mob::combat::{Hit, HurtTimer};
 use crate::entity::mob::components::KnockbackPower;
 use crate::entity::{EntityRandom, PLAYER_EYE_HEIGHT, spawn_item_drop};
 use crate::world::rules::GameRules;
@@ -329,7 +329,7 @@ fn take_dropped(slots: &mut [crate::item::ItemStack], dropped: &mut Vec<crate::i
     for slot in slots {
         if !slot.is_empty() && !keeps_on_death(slot) {
             let stack = std::mem::take(slot);
-            if enchant::level(&stack, Enchantment::Vanishing) == 0 {
+            if stack.enchantment_level(Enchantment::Vanishing) == 0 {
                 dropped.push(stack);
             }
         }

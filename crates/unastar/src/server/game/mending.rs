@@ -14,7 +14,6 @@ use unastar_rules::ids::Enchantment;
 use super::durability::max_durability;
 use crate::entity::EntityRandom;
 use crate::entity::components::{ArmourInventory, HeldSlot, MainInventory, OffhandSlot};
-use crate::entity::mob::combat::enchant::level;
 use crate::item::ItemStack;
 use crate::item::enchant::{durability_damage, with_durability_damage};
 
@@ -32,7 +31,7 @@ enum Place {
 /// Whether Mending can repair `stack`.
 fn mendable(stack: &ItemStack) -> bool {
     !stack.is_empty()
-        && level(stack, Enchantment::Mending) > 0
+        && stack.enchantment_level(Enchantment::Mending) > 0
         && stack.item().is_some_and(|entry| max_durability(entry) > 0)
         && durability_damage(stack) > 0
 }

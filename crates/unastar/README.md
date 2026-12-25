@@ -1055,7 +1055,8 @@ data is stored verbatim and compared decoded, so a default buffer equals none.
 Enchantments are the generated `unastar_rules::ids::Enchantment` (decision
 [0052](../../docs/decisions/0052-generate-one-enchantment-type.md)): a stack
 decodes its `ench` levels once when its user data is set, so
-`stack.enchantment_level(Enchantment::Sharpness)` is an array index, and
+`stack.enchantment_level(Enchantment::Sharpness)` is an array index capped at
+the highest vanilla level, and
 `item::enchant::with_enchantments` writes them back. `ench` entries with ids
 that are not Bedrock enchantments stay in the buffer untouched.
 

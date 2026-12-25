@@ -38,7 +38,6 @@ use super::containers::{CREATED_OUTPUT_SLOT, ContainerRule, ScreenKind, Store};
 use super::stations::StationUse;
 use crate::crafting::execution::{CraftingExecutor, CraftingGrid, ValidationError};
 use crate::entity::components::{ArmourInventory, Inventory, StationKind};
-use crate::entity::mob::combat::enchant;
 use crate::item::enchant::{custom_name, durability_damage};
 use crate::item::{ItemStack, fresh_net_id};
 use crate::server::game::durability::max_durability;
@@ -334,7 +333,7 @@ impl Request<'_, '_> {
     fn bound(&self, slot: &Slot) -> bool {
         !self.ctx.creative
             && slot.rule.store == Store::Armor
-            && enchant::level(self.stack(slot), Enchantment::Binding) > 0
+            && self.stack(slot).enchantment_level(Enchantment::Binding) > 0
     }
 
     /// Whether the client's stack ID names the stack in `slot`.
