@@ -1761,6 +1761,10 @@ fn a_piston_pushes_every_pushable_mob_ahead_of_its_head() {
         "minecraft:pillager",
         "minecraft:evocation_illager",
         TNT,
+        "minecraft:boat",
+        "minecraft:minecart",
+        "minecraft:tnt_minecart",
+        "minecraft:command_block_minecart",
     ] {
         let mut a = floor(142, Difficulty::Normal, GameMode::Creative);
         let mob = still(&mut a, identifier, DVec3::new(8.5, SURFACE, 0.5));

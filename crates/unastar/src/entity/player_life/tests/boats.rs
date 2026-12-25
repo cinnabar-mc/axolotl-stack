@@ -2,7 +2,6 @@
 //! could be, and nowhere else (decision 0101). Everything goes through the
 //! client's packets.
 
-use jolyne::valentine::CorrectPlayerMovePredictionPacket;
 use jolyne::valentine::types::{
     ActorUniqueId, DataItemEntryPayload, EnumsPlayerAuthInputPacketPayloadInputData as Flag,
     EnumsRewindType, PlayerInputTick, Vec2,
@@ -25,8 +24,6 @@ const RISE: f64 = 0.375;
 const NORTH: f32 = -90.0;
 /// The top speed of a paddled boat on water: 0.04 gained and a tenth lost.
 const TOP: f64 = 0.4;
-/// How far beyond its bound a report is still taken.
-const SLACK: f64 = 0.05;
 
 /// The player on a boat heading -z; `water` puts both on a lake.
 fn aboard(water: bool) -> (Harness, Entity) {
@@ -77,16 +74,6 @@ fn rowed(h: &mut Harness, boat: Entity, feet: DVec3, tick: u64) -> PlayerAuthInp
     }
 }
 
-fn corrections(packets: &[McpePacketData]) -> Vec<CorrectPlayerMovePredictionPacket> {
-    packets
-        .iter()
-        .filter_map(|packet| match packet {
-            McpePacketData::CorrectPlayerMovePredictionPacket(packet) => Some(packet.clone()),
-            _ => None,
-        })
-        .collect()
-}
-
 /// How many `MoveActorDelta` of `boat` are among `packets`.
 fn moves(packets: &[McpePacketData], boat: i64) -> usize {
     packets
@@ -108,8 +95,6 @@ fn metadata(packets: &[McpePacketData], key: u32) -> f32 {
 
 #[test]
 fn a_rowed_boat_is_where_its_client_says() {
-    let mut h = harness(Difficulty::Peaceful);
-    drop(h.drain());
     let (mut h, boat) = aboard(true);
     let mut alex = join(&mut h.server, VIEWER, "Alex", HOME + DVec3::X * 3.0, None);
     h.ticks(3);
@@ -132,8 +117,8 @@ fn a_rowed_boat_is_where_its_client_says() {
     assert!(speed > 0.9 * TOP);
     // Its own client moves the boat; everyone else is told.
     let own = h.drain();
-    assert!(corrections(&own).is_empty());
     assert_eq!(moves(&own, boat_id), 0);
+    assert!(corrections(own).is_empty());
     assert!(moves(&sent(&mut alex), boat_id) > 20);
     // The rider goes with it.
     assert!(h.feet().distance(feet) < 1.0);
@@ -202,7 +187,7 @@ fn a_lying_driver_gains_nothing() {
         let went = (after - before).with_y(0.0).length();
         assert!(went <= TOP + 1e-9, "{lie}: went {went}");
         assert!((after.y - before.y).abs() < 0.1, "{lie}: {before} {after}");
-        let told = corrections(&h.drain());
+        let told = corrections(h.drain());
         assert_eq!(told.len(), 1, "{lie}");
         assert_eq!(told[0].prediction_type, EnumsRewindType::Vehicle);
         assert_eq!(told[0].tick.inputtick, tick);
@@ -220,7 +205,7 @@ fn a_lying_driver_gains_nothing() {
     h.route(input);
     h.tick();
     assert!(feet_of(&mut h, boat).is_finite());
-    assert!(corrections(&h.drain()).is_empty());
+    assert!(corrections(h.drain()).is_empty());
 }
 
 #[test]
@@ -245,7 +230,7 @@ fn a_boat_goes_through_no_wall() {
         let at = feet_of(&mut h, boat);
         assert!(at.z - 0.7 >= 2.0 - 1e-6, "tick {tick}: in the wall at {at}");
     }
-    assert!(!corrections(&h.drain()).is_empty());
+    assert!(!corrections(h.drain()).is_empty());
     // Nor does one that pushes a little at a time.
     for tick in 61..=160 {
         let at = feet_of(&mut h, boat);
@@ -274,9 +259,10 @@ fn a_flood_of_inputs_is_no_speed() {
         h.tick();
         feet = feet_of(&mut h, boat);
     }
-    // 20 inputs in hand at most, and one more each tick.
+    // 20 inputs in hand at most and one more each tick: 40 steps from rest
+    // go 12.5 blocks. The lake is 17 long.
     let went = start.distance(feet);
-    assert!(went <= 40.0 * (TOP + SLACK), "{went}");
+    assert!(went <= 13.0, "{went}");
 }
 
 #[test]
@@ -293,8 +279,7 @@ fn a_boat_does_not_hover() {
     assert!((feet.y - GROUND).abs() < 0.11, "{feet}");
 }
 
-/// A client that goes on driving over a downward bubble column, or stops
-/// sending, has no say.
+/// A client that goes on rowing over a downward bubble column has no say.
 #[test]
 fn a_boat_out_of_control_is_not_rowed() {
     let (mut h, boat) = aboard(true);
@@ -318,8 +303,9 @@ fn a_boat_out_of_control_is_not_rowed() {
         h.route(input);
         h.tick();
     }
+    // It glides on with what a report may be off; rowed, it goes 12 blocks.
     let went = (feet_of(&mut h, boat) - start).with_y(0.0).length();
-    assert!(went <= 2.0 * SLACK, "{went}");
+    assert!(went < 1.0, "{went}");
 }
 
 #[test]

@@ -220,14 +220,11 @@ impl Cart<'_> {
             self.width
         };
         let way = ahead * speed;
-        let moved = move_aabb_among(
-            blocks,
-            Aabb::from_feet(start + DVec3::Y * lift, width, self.height),
-            way,
-            self.others,
-        )
-        .moved;
-        if (moved - way).length_squared() > 1.0e-12 {
+        let aabb = Aabb::from_feet(start + DVec3::Y * lift, width, self.height);
+        let moved = move_aabb_among(blocks, aabb, way, self.others).moved;
+        // A wall takes its speed; another cart shares it (`super::push`).
+        let free = move_aabb_among(blocks, aabb, way, &[]).moved;
+        if (free - way).length_squared() > 1.0e-12 {
             speed = 0.0;
         }
         speed *= if self.ridden {

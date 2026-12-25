@@ -156,7 +156,7 @@ pub(crate) struct Boarding {
 }
 
 impl Boarding {
-    /// Note who got off since the last tick.
+    /// Note who got off since `riders` were last noted.
     fn follow(&mut self, riders: &[Entity], now: u64) {
         self.left
             .retain(|(_, tick)| now.saturating_sub(*tick) < REBOARD_TICKS);
@@ -175,12 +175,18 @@ impl Boarding {
     }
 }
 
-/// `vehicle` pulls the mobs around it in, and pushes the rest.
-pub(super) fn around(world: &mut World, vehicle: Entity, nearby: &Nearby, now: u64) {
+/// Note who rides `vehicle`: before it moves, so that who a rail throws out
+/// was known to ride it, and after.
+pub(super) fn follow_riders(world: &mut World, vehicle: Entity, now: u64) {
     let riders = riders_of(world, vehicle).to_vec();
     if let Some(mut state) = world.get_mut::<Vehicle>(vehicle) {
         state.boarding.follow(&riders, now);
     }
+}
+
+/// `vehicle` pulls the mobs around it in, and pushes the rest.
+pub(super) fn around(world: &mut World, vehicle: Entity, nearby: &Nearby, now: u64) {
+    follow_riders(world, vehicle, now);
     let Some(aabb) = box_of(world, vehicle) else {
         return;
     };

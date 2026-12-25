@@ -178,7 +178,12 @@ pub(super) fn take(
     };
     helm.credit = (helm.credit + 1).min(MAX_CREDIT);
     if reports.is_empty() {
-        helm.silent = helm.silent.saturating_add(1);
+        // A new driver has its first ticks to be heard, too.
+        helm.silent = if boat.has_driver {
+            helm.silent.saturating_add(1)
+        } else {
+            0
+        };
         if !boat.has_driver || helm.silent > SILENCE {
             turn.motion = hull.step(blocks, from, Push::default());
             remember(blocks, hull, helm, turn.motion);

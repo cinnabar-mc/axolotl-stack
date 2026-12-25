@@ -20,7 +20,7 @@ use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::mob::components::variant::appearance_id;
 use crate::entity::mob::events::fire_event;
 use crate::entity::mob::{MobKind, MobRegistry, SpawnCause, derive_entity, spawn_mob};
-use crate::entity::systems::physics::{BlockSource, cell_liquid, collides_with_blocks};
+use crate::entity::systems::physics::{cell_liquid, collides_with_blocks};
 use crate::registry::block::LiquidKind;
 use crate::registry::collision::Aabb;
 
@@ -172,8 +172,7 @@ fn on_rail(world: &mut World, item: &str, pos: IVec3) -> bool {
 }
 
 /// Set a boat down at `feet`, moved off the blocks beside it: a boat is wider
-/// than a block, and BDS 1.26.51 put one summoned in a corner 0.2 blocks
-/// away from both walls.
+/// than a block, and would go nowhere near a wall otherwise. Provisional.
 fn afloat(world: &mut World, item: &str, feet: DVec3, yaw: f32) -> bool {
     let Some((width, height)) = size(world, item) else {
         return false;
@@ -185,7 +184,7 @@ fn afloat(world: &mut World, item: &str, feet: DVec3, yaw: f32) -> bool {
         .flat_map(|x| sides.map(|z| feet + DVec3::new(x, 0.0, z)))
         .find(|feet| {
             let aabb = Aabb::from_feet(*feet, width, height);
-            !collides_with_blocks(world, aabb.inflate(DVec3::splat(-1.0e-6)))
+            !collides_with_blocks(&*world, aabb.inflate(DVec3::splat(-1.0e-6)))
         });
     free.is_some_and(|feet| spawn(world, item, feet, yaw).is_some())
 }

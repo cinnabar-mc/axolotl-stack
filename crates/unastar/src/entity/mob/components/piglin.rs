@@ -24,6 +24,7 @@ use crate::entity::definition::flags::register_flag;
 use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::definition::{ComponentError, ComponentKindsBuilder, DefinitionError};
 use crate::entity::goal_selector::GoalControls;
+use crate::entity::mob::MobKind;
 use crate::entity::mob::constants::TICKS_PER_SECOND;
 use crate::entity::mob::gear::inventory::MobInventory;
 

@@ -7,14 +7,15 @@ use std::collections::BTreeSet;
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
 use jolyne::valentine::types::BlockPos;
-use jolyne::valentine::{McpePacketData, actor_data_i_ds as ids};
+use jolyne::valentine::{McpePacketData, actor_data_i_ds as ids, actor_flags};
 use unastar_data::actor_components::body::ActorDamageCause as Cause;
 
 use super::environment::set_layers;
 use super::facets::{Arena, SURFACE, block, floor};
 use super::hostile::{assert_add_actor_matches, native};
-use crate::entity::components::{GameMode, MainInventory, OnGround, Position, Rotation, Velocity};
+use crate::entity::components::{GameMode, MainInventory, OnGround, Rotation, Velocity};
 use crate::entity::definition::apply_pending_definitions;
+use crate::entity::definition::flags::ActorFlags;
 use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::mob::combat::{Hit, hurt_mob};
 use crate::entity::mob::components::explode::Fuse;
@@ -23,6 +24,7 @@ use crate::entity::mob::components::vehicle::{Buoyant, OutOfControl};
 use crate::entity::mob::components::{
     KnockbackPower, RandomLookAroundGoal, RandomStrollGoal, RideableConfig,
 };
+use crate::entity::mob::events::is_family;
 use crate::entity::mob::persistence::{encode_for_tests, restore_mob};
 use crate::entity::mob::*;
 use crate::entity::riding::{Boarding, mount, mount_of, riders_of, seat_data};
@@ -355,7 +357,8 @@ fn a_cart_stops_at_a_wall_and_off_its_rails() {
     a.ticks(40);
     let feet = a.feet(cart);
     assert!((12.0..14.0).contains(&feet.x), "{feet}");
-    assert_eq!((feet.y, velocity(&mut a, cart).x < 1e-3), (SURFACE, true));
+    assert!((feet.y - SURFACE).abs() < 1e-9, "{feet}");
+    assert!(velocity(&mut a, cart).x < 1e-3);
 }
 
 #[test]
@@ -589,10 +592,11 @@ fn hits_break_a_vehicle_into_one_item() {
     assert!(a.take_drops().is_empty());
 }
 
-/// Water 3 deep under the floor around (8, 8), its surface at the floor's.
+/// Water 3 deep on stone around (8, 8), its surface at the floor's.
 fn pool(a: &mut Arena, water: u32, kept: u32) {
     for x in 4..=12 {
         for z in 4..=12 {
+            a.set_block(IVec3::new(x, 60, z), "minecraft:stone");
             for y in 61..=63 {
                 set_layers(a, IVec3::new(x, y, z), water, kept);
             }
@@ -634,7 +638,7 @@ fn a_downward_bubble_column_sinks_a_boat() {
     assert!(a.world().get::<Buoyant>(boat).is_none());
     assert_eq!(mount_of(a.world(), pig), None);
     a.ticks(60);
-    assert_eq!(a.feet(boat).y, 61.0, "on the bottom");
+    assert!((a.feet(boat).y - 61.0).abs() < 1e-9, "on the bottom");
 }
 
 #[test]
@@ -706,4 +710,85 @@ fn a_boat_is_restored_with_its_wood_and_its_rider() {
     assert_eq!(actors(&mut a).len(), 2);
     hit(&mut a, boat, 10.0, Cause::EntityAttack, true);
     assert_eq!(a.take_drops(), [("minecraft:bamboo_raft".to_owned(), 1)]);
+}
+
+/// A lead pulls a boat after its holder, by the distances of its definition:
+/// from 4 blocks on.
+#[test]
+fn a_boat_follows_on_a_lead() {
+    let mut a = world_of(29);
+    let boat = a.adult(BOAT, DVec3::new(8.5, SURFACE, 8.5));
+    a.move_player(DVec3::new(8.5, SURFACE, 6.5));
+    a.hold("minecraft:lead", 1);
+    a.interact(boat);
+    a.move_player(DVec3::new(8.5, SURFACE, 1.5));
+    a.ticks(60);
+    let left = a.feet(boat).distance(DVec3::new(8.5, SURFACE, 1.5));
+    assert!((1.0..4.5).contains(&left), "{left} blocks behind");
+}
+
+/// Vehicles of a kind rest on each other (`minecraft:is_stackable`).
+#[test]
+fn a_vehicle_rests_on_another() {
+    for (identifier, height) in [(BOAT, 0.455), (CART, 0.7), (TNT_CART, 0.7)] {
+        let mut a = world_of(30);
+        a.adult(identifier, DVec3::new(8.5, SURFACE, 8.5));
+        let upper = a.adult(identifier, DVec3::new(8.5, SURFACE + 1.5, 8.5));
+        a.ticks(40);
+        let feet = a.feet(upper).y;
+        assert!(
+            (feet - SURFACE - height).abs() < 1e-4,
+            "{identifier}: {feet}"
+        );
+    }
+}
+
+#[test]
+fn vehicles_belong_to_their_authored_families() {
+    let mut a = world_of(31);
+    for (identifier, family) in [
+        (BOAT, "boat"),
+        (CART, "minecart"),
+        (TNT_CART, "minecart"),
+        (COMMAND_CART, "minecart"),
+    ] {
+        let vehicle = a.adult(identifier, DVec3::new(8.5, SURFACE, 8.5));
+        for (name, is) in [(family, true), ("inanimate", true), ("mob", false)] {
+            assert_eq!(is_family(a.world(), vehicle, name), is, "{identifier}");
+        }
+        a.world().despawn(vehicle);
+    }
+}
+
+/// `minecraft:hurt_on_condition`: 4 damage a tick, which a boat does not
+/// stand once.
+#[test]
+fn lava_breaks_a_boat() {
+    let mut a = world_of(32);
+    pool(&mut a, block("minecraft:lava"), block("minecraft:air"));
+    let boat = a.adult(BOAT, DVec3::new(8.5, SURFACE - 0.5, 8.5));
+    for _ in 0..5 {
+        if !exists(&mut a, boat) {
+            break;
+        }
+        a.ticks(1);
+    }
+    assert!(!exists(&mut a, boat));
+    assert_eq!(a.take_drops(), [("minecraft:oak_boat".to_owned(), 1)]);
+}
+
+#[test]
+fn flint_and_steel_lights_a_tnt_minecart() {
+    let mut a = world_of(33);
+    let cart = a.adult(TNT_CART, DVec3::new(8.5, SURFACE, 8.5));
+    a.move_player(DVec3::new(8.5, SURFACE, 7.0));
+    a.interact(cart);
+    a.ticks(2);
+    assert!(a.world().get::<Fuse>(cart).is_none(), "not by hand");
+    a.hold("minecraft:flint_and_steel", 1);
+    a.interact(cart);
+    a.ticks(2);
+    assert!(a.world().get::<Fuse>(cart).is_some());
+    let flags = a.world().get::<ActorFlags>(cart).unwrap();
+    assert!(flags.get(actor_flags::IGNITED).unwrap());
 }

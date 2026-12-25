@@ -205,6 +205,7 @@ pub fn tick_vehicles(
             continue;
         }
         damage::recover(world, vehicle);
+        push::follow_riders(world, vehicle, now);
         match class {
             VehicleClass::Boat => boat::tick(world, vehicle, &mut reports, &nearby),
             VehicleClass::Minecart => cart::tick(world, vehicle, &nearby),
