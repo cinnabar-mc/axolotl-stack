@@ -106,6 +106,6 @@ an experience orb and an arrow, whose time was up, and what is said of effects b
 | copper golem | its time to the next stage is lost (`TimerRemaining`, `TimerSpan` are names of ours) | whole but for that time |
 | end crystal, arrow, dropped stack | whole | whole |
 | item frame and glow item frame with an item | whole | whole |
-| painting | whole | **falls off the wall and lies there as an item** unless it looks south: ours reads `Dir` first (`mob/persistence/load.rs`), which BDS wrote as 0 in all six that were looked at (they all look north); the direction is in `Direction`, 2 in all six |
+| painting | whole | **falls off the wall and lies there as an item** when it looks north or south: ours reads `Dir` first (`mob/persistence/load.rs`). BDS's `Direction` is 0 south, 1 west, 2 north, 3 east, and its `Dir` the same with 0 and 2 changed over (ten paintings on all four sides; ours writes `Direction` into both) |
 
 Seen on the way: `/summon KIND NAME PLACE` gives a minecart, a boat and an end crystal no name on BDS; ours names them.
