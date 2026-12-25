@@ -514,7 +514,8 @@ ENDERMAN_METHOD = (
     'cube (32 blocks a side): one try lands with the chance `landing`, from the measured rule that it draws a point '
     'in the cube and drops it. `lit`: random teleports in 2000 quiet ticks with a light block of 15 three over '
     'every cell of its platform, at midnight and under a roof at noon. `rate`: the same with every pair of time, roof (seven blocks up) and light, counted '
-    'only while it stood on its spot. `climate`: rain in natural biomes.'
+    'only while it stood on its spot. `climate`: rain in natural biomes; `weather`: whether '
+    'snow settled and water froze on the same platform within 490 ticks of rain at randomtickspeed 2000.'
 )
 SHOT_AFTER, SHOT_WINDOW = 5, 10
 
@@ -529,6 +530,11 @@ def enderman(sweeps: list[Path]) -> None:
     for sweep in sweeps:
         for row in summarize.results(sweep):
             key = row['key'].split('|')[1]
+            if key.startswith('weather-'):
+                missed = [f['command'] for f in row['failed_commands']]
+                rows[key] = {'kind': 'weather', 'case': key.partition('-')[2],
+                             'snow_settles': not any('snow_layer' in c for c in missed),
+                             'water_freezes': not any('replace ice' in c for c in missed)}
             if row['mob'] is None:
                 continue
             mob = {s['t']: s['mob'] for s in row['samples']}

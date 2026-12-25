@@ -7,6 +7,7 @@ drowned-ambient`), for the per-tick `effects` job. Run with `--client-capture`.
   head, put back every 5 ticks.
 - `climate`: rain on an enderman on a stone platform in a natural world
   (`--level-type DEFAULT --world-from ...`): the spots of `CLIMATES`.
+- `weather`: whether snow settles or water freezes at the same spots.
 - `lit`: quiet ticks on the high platform at midnight and under a roof at
   noon, with a light block of 15 over every cell, for the rate of its random
   teleports (measured without block light: 0.013 a tick in the dark, 0.05 in
@@ -84,6 +85,16 @@ def enderman_more(player: str, climates: dict | None = None) -> list[dict]:
         items.append({'key': f'enderman|climate-{name}-prepare', 'mob': None, 'at': None, 'ticks': 240,
                       'player': [x + 0.5, y + 2, z + 0.5, 0], 'setup': ['weather rain'], 'cleanup': [],
                       'actions': [{'t': 200, 'commands': [*air, floor]}]})
+        # What falls there: snow settles on the platform and freezes water in
+        # it, or neither. A command that finds no such block fails.
+        pool = f'fill {x - 3} {y - 1} {z - 3} {x + 3} {y - 1} {z + 3}'
+        whole = f'fill {x - 15} {y} {z - 15} {x + 15} {y} {z + 15}'
+        items.append({'key': f'enderman|weather-{name}', 'mob': None, 'at': None, 'ticks': 700,
+                      'player': [x + 8.5, y + 2, z + 0.5, 0], 'setup': ['weather rain'],
+                      'cleanup': ['gamerule randomtickspeed 0', 'weather clear', f'{pool} stone'],
+                      'actions': [{'t': 200, 'commands': [floor, f'{pool} water', 'gamerule randomtickspeed 2000']},
+                                  {'t': 690, 'commands': [f'{whole} air replace snow_layer',
+                                                          f'{pool} stone replace ice']}]})
         for n in range(3):
             item(f'climate-{name}-{n}', 300, there, ['weather rain'], player=[x + 0.5, y, z - 7.5, 0], spot=spot)
 
