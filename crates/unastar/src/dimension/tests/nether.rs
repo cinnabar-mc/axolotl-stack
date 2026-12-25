@@ -17,7 +17,10 @@ use crate::entity::player_life::sleep::Sleeping;
 use crate::registry::BlockRegistry;
 use crate::registry::block::StateValue;
 use crate::server::game::item_use::held;
-use crate::server::game::{command_set_container_slot, commit_block_event, world_stack};
+use crate::server::game::types::{ItemRegistryResource, block_network_ids};
+use crate::server::game::{
+    command_set_container_slot, commit_block_event, item_descriptor, world_stack,
+};
 use crate::world::ecs::ChunkData;
 use crate::world::weather::sky;
 
@@ -99,12 +102,16 @@ impl Arena {
         self.world(|world| held(world, player).map_or(String::new(), |(_, s)| s.item_id().into()))
     }
 
-    /// The player clicks the top of the block at `pos` with what it holds (the
-    /// server goes by its own copy of that).
+    /// The player clicks the top of the block at `pos` with what it holds, which
+    /// the click names.
     fn click(&mut self, pos: IVec3) {
         let player = self.player.actor.entity();
         let packet = self.world(|world| {
             let eyes = world.get::<Position>(player).unwrap().0.as_vec3();
+            let items = &world.resource::<ItemRegistryResource>().0;
+            let item = held(world, player).map_or_else(Default::default, |(_, stack)| {
+                item_descriptor(&stack, items, block_network_ids(world)).unwrap()
+            });
             InventoryTransactionPacket {
                 transaction: InventoryTransactionPacketTransaction::ItemUseInventoryTransaction(
                     Box::new(ItemUseInventoryTransaction {
@@ -115,6 +122,7 @@ impl Arena {
                         },
                         face: TOP,
                         slot: 0,
+                        item,
                         from_position: vec3(eyes),
                         click_position: vec3(glam::Vec3::splat(0.5)),
                         ..Default::default()

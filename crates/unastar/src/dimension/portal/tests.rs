@@ -24,6 +24,7 @@ use crate::entity::riding::{Boarding, Leave, dismount, mount};
 use crate::server::game::blocks::block_at;
 use crate::server::{GameServer, ServerConfig};
 use crate::storage::level::records::StoredPortals;
+use crate::world::ecs::ChunkLoadConfig;
 use crate::world::{OtherDimensionConfig, WorldConfig};
 
 use super::Dimension::{Nether, Overworld, TheEnd};
@@ -556,6 +557,12 @@ impl Trip {
     fn new() -> Self {
         let mut server = server();
         succeed(&mut server, Overworld, "gamerule domobspawning false");
+        // The server has no storage: a portal whose chunk unloads is gone.
+        server
+            .ecs
+            .world_mut()
+            .resource_mut::<ChunkLoadConfig>()
+            .unload_grace_ticks = u32::MAX;
         let player = join(&mut server, 1, Overworld);
         light(&mut server, Overworld, Axis::X, 2);
         Self {
