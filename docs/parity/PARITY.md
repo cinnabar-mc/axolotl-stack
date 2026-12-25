@@ -1743,7 +1743,7 @@ One row per command BDS 1.26.51 advertises in `AvailableCommands`: syntax, permi
 
 **admin**
 
-- `place`: a build without bedrock-worldgen has 63 of the 286 features and answers a not-implemented failure for the other features, the rules, structures and pools; keepJigsaws true is not implemented; the actors of a template are not placed (includeEntities); a camp or trail ruins at their own height where the ground is not loaded answer that it is not loaded, where BDS places them; structures that wait for their chunks end with the server; trial chambers answer a not-implemented failure in every build: BDS has their pieces built in and ships no files of them; 129 of the 170 feature rules are built, the 41 no biome uses place nothing
+- `place`: a build without bedrock-worldgen has 63 of the 286 features and answers a not-implemented failure for the other features, the rules, structures and pools; keepJigsaws true is not implemented; the actors of a template are not placed (includeEntities); a camp or trail ruins at their own height where the ground is not loaded answer that it is not loaded, where BDS places them; structures that wait for their chunks end with the server; trial chambers answer a not-implemented failure in every build: BDS has their pieces built in and ships no files of them; 129 of the 170 feature rules are built, the 41 no biome uses place nothing; BDS answers that a geode in the air of the last loaded chunk succeeded, ours that it does not fit: what BDS does there is not known
 
 **gamedirectors**
 
@@ -1853,6 +1853,7 @@ Limits and storage rules of our own server, on purpose. BDS is not asked about t
 - a steep facing pitch can differ from that of BDS in the last f32 steps (-60.50379 for -60.503784 toward 4 210 4): `teleport`
 - a text over 16 selectors or 8 KiB with the names in is refused with commands.generic.invalidMessage: `title`
 - an actor bound to its dimension stays, with a literal failure: `teleport`
+- at most 16 structures of /place wait for their chunks in a dimension, each for up to 5 minutes, and a place farther out than 30,000,000 blocks answers that it is not loaded: ours: `place`
 - diagnostics stopcapture answers that it is not implemented, where BDS writes a capture of its script runtime to a file: there is no such runtime here: `script`
 - it finds what the world's own generator makes: abandoned camps only in a Bedrock-style world, and without Java templates in the build only the structures built in code: `locate`
 - nested calls stop at depth 64: `function`

@@ -435,6 +435,43 @@ mod tests {
         assert_eq!(compared, 6);
     }
 
+    /// Places at the ends of the numbers answer at once, and nothing is built.
+    #[test]
+    fn places_no_world_has_are_refused() {
+        use crate::command::exec::test_support::Harness;
+        let mut h = Harness::new();
+        for what in [
+            "feature minecraft:coal_ore_feature",
+            "featurerule minecraft:savanna_after_surface_tall_grass_feature_rules",
+            "structure minecraft:trail_ruins",
+            "structure minecraft:abandoned_camp_forest",
+            "jigsaw minecraft:trail_ruins/tower minecraft:road_anchor 20",
+        ] {
+            for end in ["2147483647", "-2147483648", "9999999999", "-9999999999"] {
+                for axis in 0..4 {
+                    // Each axis alone, then all of them.
+                    let at = [0, 1, 2].map(|i| match axis {
+                        _ if i == axis || axis == 3 => end,
+                        _ if i == 1 => "80",
+                        _ => "8",
+                    });
+                    let at = at.join(" ");
+                    let ignores = if what.starts_with("structure") {
+                        " true"
+                    } else {
+                        ""
+                    };
+                    let line = format!("place {what} {at}{ignores}");
+                    let output = execute(h.world(), CommandSource::server(), &line);
+                    // A rule asks for no height.
+                    if !(what.starts_with("featurerule") && axis == 1) {
+                        assert!(!output.is_success(), "{line}: {output:?}");
+                    }
+                }
+            }
+        }
+    }
+
     /// Where a structure can start, by its own height and the one asked for: every answer
     /// of the runs whose place BDS had not loaded either.
     #[cfg(feature = "bedrock-worldgen")]
@@ -553,7 +590,7 @@ mod tests {
     }
 
     /// A camp stands where it was asked for, its floor a block below, and takes the place
-    /// of a chest.
+    /// of chests.
     #[cfg(feature = "bedrock-worldgen")]
     #[test]
     fn a_camp_is_built_at_its_block() {
@@ -562,6 +599,8 @@ mod tests {
         use crate::world::chunk::blocks::AIR;
         let mut h = Harness::new();
         with_chunks_around(&mut h, 1);
+        let filled = answered(h.world(), "fill 0 80 0 15 80 15 chest").remove(0);
+        assert_eq!(filled.0, "INFO", "{}", filled.1);
         let camp = "place structure abandoned_camp_forest 8 80 8 true";
         let answer = answered(h.world(), camp).remove(0).1;
         assert_eq!(answer, "Place command succeeded.");
@@ -570,7 +609,16 @@ mod tests {
         let built: Vec<(i32, i32, i32)> = built.collect();
         let lowest = built.iter().map(|at| at.1).min();
         assert_eq!(lowest, Some(79));
-        assert!((100..400).contains(&built.len()));
+        let chest = crate::registry::BlockRegistry::vanilla();
+        let chest = chest.get_by_name("minecraft:chest").unwrap().id;
+        let is_chest = |at: &&(i32, i32, i32)| {
+            let state = block_at(h.world(), **at).unwrap();
+            let block = crate::registry::BlockRegistry::vanilla().get_by_runtime_id(state);
+            block.unwrap().id == chest
+        };
+        let chests = built.iter().filter(is_chest).count();
+        assert!((1..256).contains(&chests), "{chests}");
+        assert!((100..400).contains(&(built.len() - chests)));
     }
 
     /// A geode digs through nearly anything, but goes round a barrel.

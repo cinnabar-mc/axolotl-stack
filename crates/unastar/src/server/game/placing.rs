@@ -31,14 +31,15 @@ use crate::registry::BlockRegistry;
 use crate::world::block_entity::BlockEntity;
 use crate::world::chunk::blocks::{AIR, WATER};
 use crate::world::ecs::{
-    BlockBroadcastEvent, ChunkData, ChunkLoadConfig, ChunkManager, ColumnLoads, ColumnRequest,
-    request_column,
+    BlockBroadcastEvent, ChunkData, ChunkLoadConfig, ChunkManager, ChunkPendingUnload, ColumnLoads,
+    ColumnRequest, request_column,
 };
 use crate::world::generator::bedrock::generated;
 use crate::world::generator::bedrock::molang_noise::MolangNoise;
 use crate::world::generator::bedrock::rng::BedrockRandom;
 use crate::world::generator::bedrock::structures::{
     Adaptation, Anchor, NONE, NotStarted, Piece, Structure, Tables, place_pieces, start_at,
+    top_for_commands,
 };
 use crate::world::generator::bedrock::world::{BlockPos, BlockWorld, Ctx, OUT_OF_BOUNDS};
 
@@ -47,6 +48,12 @@ use crate::world::generator::bedrock::world::{BlockPos, BlockWorld, Ctx, OUT_OF_
 const MOST: usize = 16;
 /// Ticks one waits for its chunks (5 minutes); then it goes where they are.
 const LONGEST_WAIT: u32 = 6000;
+/// No chunk is farther out (as for `/structure load`), and no piece near it may reach the
+/// end of the numbers.
+const FARTHEST: i32 = 30_000_000;
+/// A structure started farther than this above or below the world lies outside of it, as
+/// high as it may be: its height is taken for this one.
+const FAR_OUTSIDE: i32 = 1024;
 /// How far a feature that is a piece of a structure may reach.
 const FEATURE_REACH: i32 = 8;
 /// How far the pieces of `/place jigsaw` go from the first (Java Edition's; not measured).
@@ -401,17 +408,25 @@ fn started(
     anchor: Option<u16>,
     asked: Asked,
 ) -> Result<(), NotPlaced> {
-    let seed = draw(world);
     let Asked { at, .. } = asked;
+    // As unsigned: the lowest number has no positive.
+    if at.x.unsigned_abs().max(at.z.unsigned_abs()) >= FARTHEST as u32 {
+        return Err(NotPlaced::NotLoaded);
+    }
+    let seed = draw(world);
     let pieces = {
         let Range {
             start: min_y,
             end: max_y,
         } = Overlay::new(world).heights;
         let is_loaded = |x: i32, z: i32| block_at(world, (x, min_y, z)).is_some();
+        let y = at.y.clamp(
+            min_y - FAR_OUTSIDE,
+            top_for_commands(min_y, max_y).max(max_y) + FAR_OUTSIDE,
+        );
         let own = structure.start_height.resolve(min_y, max_y);
         let ground = |x: i32, z: i32| match (asked.at_height, structure.project_to_surface) {
-            (true, _) => Some(at.y),
+            (true, _) => Some(y),
             (false, false) => Some(own),
             (false, true) => is_loaded(x, z).then(|| Overlay::new(world).heightmap(x, z) + own),
         };
@@ -493,6 +508,22 @@ fn place(world: &mut World, waiting: Waiting) {
     commit(world, changes, Some(waiting.waterlogs));
 }
 
+/// Lets the chunk at `column`, which nobody may see, not unload before those a structure
+/// still waits for are there too: its grace begins anew.
+fn keep(world: &mut World, column: (i32, i32)) {
+    let grace = world
+        .get_resource::<ChunkLoadConfig>()
+        .map_or(0, |config| config.unload_grace_ticks);
+    let chunk = world
+        .get_resource::<ChunkManager>()
+        .and_then(|chunks| chunks.get_by_coords(column.0, column.1));
+    if let Some(chunk) = chunk
+        && let Some(mut pending) = world.get_mut::<ChunkPendingUnload>(chunk)
+    {
+        pending.ticks_remaining = pending.ticks_remaining.max(grace).max(2);
+    }
+}
+
 /// System (exclusive): places the structures whose chunks are there.
 pub(crate) fn tick(world: &mut World) {
     if world
@@ -508,6 +539,7 @@ pub(crate) fn tick(world: &mut World) {
         for &column in &waiting.columns {
             // One that cannot be read stays away; the others need not wait for it.
             is_loading |= request_column(world, column) == ColumnRequest::Loading;
+            keep(world, column);
         }
         if is_loading && waiting.waited < LONGEST_WAIT {
             waiting.waited += 1;
@@ -519,4 +551,109 @@ pub(crate) fn tick(world: &mut World) {
     let mut placings = world.resource_mut::<Placings>();
     left.append(&mut placings.0);
     placings.0 = left;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::command::{CommandSource, execute};
+    use crate::server::game::test_support::tick_until_loaded;
+    use crate::server::game::{GameServer, ServerConfig};
+
+    /// A server that loads chunks, with none loaded but at its home.
+    fn server() -> GameServer {
+        let mut server = GameServer::with_config(ServerConfig {
+            world: crate::world::WorldConfig::void_spawn_platform(1),
+            ..ServerConfig::default()
+        });
+        assert!(run(&mut server, "tickingarea add 0 0 0 0 0 0 home").1);
+        tick_until_loaded(&mut server, &[IVec3::ZERO], GameServer::tick);
+        server
+    }
+
+    fn run(server: &mut GameServer, line: &str) -> (String, bool) {
+        let answer = execute(server.ecs.world_mut(), CommandSource::server(), line);
+        (answer.messages[0].key.clone(), answer.is_success())
+    }
+
+    fn camp(server: &mut GameServer, x: i32) -> (String, bool) {
+        let line = format!("place structure abandoned_camp_forest {x} 60 2008 true");
+        run(server, &line)
+    }
+
+    /// Ticks until no structure waits.
+    fn tick_until_placed(server: &mut GameServer) {
+        for _ in 0..5000 {
+            if server.ecs.world().resource::<Placings>().is_idle() {
+                return;
+            }
+            server.tick();
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        panic!("the structures never got their chunks");
+    }
+
+    /// Where nobody is a camp succeeds at once and stands there when its chunks came, by the
+    /// server's own ticks.
+    #[test]
+    fn a_camp_far_away_is_built_when_its_chunks_come() {
+        let mut server = server();
+        assert_eq!(
+            camp(&mut server, 2008),
+            ("commands.place.success".into(), true)
+        );
+        let world = server.ecs.world();
+        assert!(block_at(world, (2008, 60, 2008)).is_none());
+        assert!(!world.resource::<Placings>().is_idle());
+        tick_until_placed(&mut server);
+        let cells = (0..40 * 40 * 20).map(|i| (1988 + i % 40, 55 + i / 1600, 1988 + i / 40 % 40));
+        let world = server.ecs.world();
+        let stands = |&at: &(i32, i32, i32)| block_at(world, at).is_some_and(|at| at != *AIR);
+        let built: Vec<_> = cells.filter(stands).collect();
+        assert!(built.len() > 100, "{}", built.len());
+        assert_eq!(built.iter().map(|at| at.1).min(), Some(59));
+    }
+
+    /// One more than may wait says that its place is not loaded, and is not placed later.
+    #[test]
+    fn structures_that_wait_are_bounded() {
+        let mut server = server();
+        for i in 0..MOST as i32 {
+            assert!(camp(&mut server, 2008 + 160 * i).1, "{i}");
+        }
+        let refused = "commands.place.chunknotloaded.error".to_owned();
+        assert_eq!(camp(&mut server, 9008), (refused, false));
+        assert_eq!(server.ecs.world().resource::<Placings>().0.len(), MOST);
+        tick_until_placed(&mut server);
+        assert!(block_at(server.ecs.world(), (9008, 60, 2008)).is_none());
+        // There is room again.
+        assert!(camp(&mut server, 9008).1);
+    }
+
+    /// The chunks that are there wait for the others: they do not unload meanwhile.
+    #[test]
+    fn loaded_chunks_are_kept_for_a_structure_that_waits() {
+        let mut server = server();
+        let world = server.ecs.world_mut();
+        let grace = world.resource::<ChunkLoadConfig>().unload_grace_ticks;
+        let there = world
+            .resource::<ChunkManager>()
+            .get_by_coords(0, 0)
+            .unwrap();
+        world.entity_mut(there).insert(ChunkPendingUnload {
+            ticks_remaining: 1,
+            failed_saves: 3,
+        });
+        world.get_resource_or_init::<Placings>().0.push(Waiting {
+            pieces: Vec::new(),
+            waterlogs: true,
+            seed: 0,
+            columns: BTreeSet::from([(0, 0), (500, 500)]),
+            waited: 0,
+        });
+        tick(world);
+        assert!(!world.resource::<Placings>().is_idle());
+        let pending = world.get::<ChunkPendingUnload>(there).unwrap();
+        assert_eq!((pending.ticks_remaining, pending.failed_saves), (grace, 3));
+    }
 }
