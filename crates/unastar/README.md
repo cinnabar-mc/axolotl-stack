@@ -302,12 +302,24 @@ its own. Without them the two match the Overworld: Java-style terrain has the Ja
 Nether's bounds are an eighth of the Overworld's.
 
 Players change dimension with `/tp` to an actor there or `/execute in nether run tp`, and come back to the Overworld when they
-die elsewhere (`src/dimension/travel/`). Portals, and mobs and items that travel, are the next steps of the change
-`openspec/changes/dimensions`. A player stays where it is until the column it goes to is loaded, then moves between two
+die elsewhere (`src/dimension/travel/`). A player stays where it is until the column it goes to is loaded, then moves between two
 ticks with everything it has: open windows close and give back what they held, first. Its client is told in the order of
 BDS 1.26.51 and answers with `ChangeDimensionAck`; until then its inputs do not count, and nothing hurts it before the
 acknowledgement or the end of its loading screen. A player that disconnects on the way is saved on the side it is on, and
 joins there again as long as the server runs that dimension and a spawn rule asks for the previous position.
+
+Nether portals (`src/dimension/portal/`) follow BDS 1.26.51: a fire lights an obsidian frame of 2 x 3 to 21 x 21, a survival
+player waits 80 ticks in it and a creative one none, and it comes out of the nearest lit portal within 128 blocks of its place
+divided or multiplied by 8. Without one, a portal is built within 16 blocks. The world database keeps the lit portals under
+BDS's key `portals`. A server without the Nether lights none.
+
+Mobs, items, experience orbs, primed TNT and thrown things go through at once when the other side has a portal within reach;
+only players have one built. A mob goes as its saved record plus its effects, fuse and the like, at most 64 actors a tick, and
+does not go back before it has been outside. A zombified piglin comes out of an Overworld portal now and then.
+
+An ender pearl knows its thrower by the player's unique id: it pulls whoever threw it, after a death, a rejoin or a trip to
+the Nether and back, but nobody in another dimension and nobody after a restart. It keeps its chunk in memory, and bubbles
+over soul sand hold it up, so stasis chambers work.
 
 ## World Generation
 
@@ -1269,7 +1281,7 @@ copied on purpose are in `docs/quirks/bds.md`. Known differences from BDS:
 | `/tickingarea` | Only areas of the world's own dimension load; preloaded areas load like any other, at once and after what players need, and mobs spawn in an area only near a player | One dimension per world; when BDS loads areas is not measured |
 | `/clone`, `/structure` | Whether BDS's `/clone` copies block-entity data, as ours does, is not measured; `/structure` saves no dropped items, plays no animation and leaves out what is not loaded | Not built |
 | `/execute` | `in` a dimension the server does not run fails with a literal message | A server can switch the Nether and the End off |
-| `/tp` | A mob or an item sent to another dimension stays, with a literal message | Only players change dimension yet |
+| `/tp` | A mob or an item sent to another dimension stays, with a literal message | Mobs and items go through Nether portals only |
 | `/replaceitem` | What a mob puts on its head sounds above its feet, not at its snout | No head offset per mob |
 | `/mobevent`, `/scriptevent` | Switches and events are kept or acknowledged but nothing acts on them | No mob events or behaviour-pack scripts |
 | `/aimassist` | `set` always answers that the camera type is unsupported | The client's camera type is not tracked |

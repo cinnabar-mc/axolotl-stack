@@ -12,11 +12,13 @@
 //!   not: two worlds hand out equal ones.
 //! - [`broadcast`] reaches every player, wherever it is. A query reaches the
 //!   players of one dimension.
-//! - [`travel`] takes an actor from one dimension to another.
+//! - [`travel`] takes an actor from one dimension to another, and [`portal`]
+//!   is a way there.
 //! - Between ticks the *home* world is the current one: the Overworld, or the
 //!   one dimension of a server configured to run only that.
 
 mod online;
+pub mod portal;
 mod rules;
 mod scope;
 pub mod travel;

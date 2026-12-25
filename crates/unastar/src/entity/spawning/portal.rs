@@ -1,8 +1,8 @@
 //! Zombified piglins that come out of Nether portals.
 //!
-//! The portals call [`emerge`] at the random ticks of their blocks; nothing
-//! does yet. The odds, the place and that it is the Overworld alone are Java
-//! Edition's; BDS 1.26.51 was not asked (Q18 lists it as open).
+//! The portals call [`emerge`] at the random ticks of their blocks
+//! (`dimension::portal::random_tick`). The odds, the place and that it is the
+//! Overworld alone are Java Edition's; BDS 1.26.51 was not asked (Q18 lists it as open).
 
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};

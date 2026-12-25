@@ -41,6 +41,7 @@ use rand::{Rng, SeedableRng};
 use super::block_update::support::{Face, face_covered};
 use super::block_update::{NEIGHBOURS, world_changed};
 use super::blocks::{set_block, write_block};
+use crate::dimension::portal::PortalWork;
 use crate::dimension::{self, FireRule};
 use crate::ecs::TickCounter;
 use crate::entity::systems::BlockSource;
@@ -197,12 +198,14 @@ impl Default for FireRandom {
 }
 
 /// Observer: every way a fire comes to be (flint, commands, explosions,
-/// other fire) starts its ticks.
+/// other fire) starts its ticks, and may light a portal
+/// ([`crate::dimension::portal`]).
 pub(crate) fn note_fire(
     changed: On<BlockChanged>,
     tick: Res<TickCounter>,
     mut random: ResMut<FireRandom>,
     mut ticks: ResMut<FireTicks>,
+    mut portals: ResMut<PortalWork>,
 ) {
     let event = changed.event();
     if BLOCKS.fire.contains(&event.new_block) {
@@ -210,6 +213,7 @@ pub(crate) fn note_fire(
             event.block_pos,
             tick.current + random.0.gen_range(TICK_DELAY),
         );
+        portals.lit(event.block_pos);
     }
 }
 

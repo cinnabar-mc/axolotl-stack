@@ -63,6 +63,7 @@ BribeableConfig
 Bribed
 BuoyantConfig
 BurnsInDaylightConfig
+CameThrough
 CanPickUpLoot
 CannotBeAttacked
 CaravanHead
@@ -268,6 +269,7 @@ OwnerHurtByTargetGoal
 OwnerHurtTargetGoal
 Painting
 PanicGoal
+Pearl
 PeekConfig
 PendingActorRestore
 PendingEquip
@@ -345,6 +347,7 @@ Stackable
 StandsOnPowderSnow
 StatRanges
 StayWhileSittingGoal
+StaysInDimension
 SteeringItems
 StompTurtleEggGoal
 Struck

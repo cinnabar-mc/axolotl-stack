@@ -303,11 +303,10 @@ bundle with their velocity.
   forgets its thrower at both. `Projectile` and `ProjectileFlight` keep the thrower's unique id and find the actor when
   they need it, a player with `OnlinePlayers::find`. That id is the one the player is saved under (`PlayerUniqueId`), not
   the id on the wire, which comes from the session and is another one after a rejoin.
-- **A pearl that lands while its thrower is in another dimension** calls `travel::begin(thrower, here, Arrival::At)`, the
-  call `/tp` across uses, or does nothing: whichever BDS does (Q7b). Nothing else in the design depends on the answer.
-- **Pearls that wait** (held up by a bubble column until a trapdoor closes) need three things the server lacks: bubble
-  columns that lift projectiles, a pearl that is saved with its chunk instead of dropped when the chunk unloads (today's
-  rule is ours, provisional), and the thrower as an id. What BDS does after an unload, a rejoin and a death is Q7b.
+- **A pearl that lands while its thrower is in another dimension** does nothing (Q7b, measured).
+- **Pearls that wait** (held up by a bubble column until a trapdoor closes) need three things: bubble
+  columns that lift projectiles, a pearl that keeps its chunk in memory and is saved with it, and the thrower as an id
+  (`Pearl`). What BDS does after an unload, a rejoin and a death is Q7b.
 - Limits: one pull per player and tick; a pearl never starts a second travel; `Arriving` protects as in every travel.
 
 ### 7. When something goes wrong
@@ -344,7 +343,7 @@ Ours, unless a question answers them. Each gets a test.
 
 ### 9. Portals (lanes 4 and 5)
 
-- `PortalRecords` (server-wide): a list of `{dimension, corner, axis, width}`, bucketed by column. BDS saves the same in its
+- `PortalRecords` (server-wide): a list of `{dimension, corner, axis, width}`. BDS saves the same in its
   `portals` record: dimension, `Span`, the lowest corner cell on the west or north side (`TpX`, `TpY`, `TpZ`) and the
   axis (`Xa`, `Za`), without the entries of broken portals
   (measured: `docs/research/dimensions-bds-1.26.51.md` on `parity/measure-dimensions`). Lane 4 adds it to
@@ -354,6 +353,8 @@ Ours, unless a question answers them. Each gets a test.
   1.26.51 and become fixtures. The rest of that file is a claim to check against the measured frame tables: 2 to 21 wide, 3
   to 21 high, corners free, no crying obsidian, fire in any inner cell, not in the End. One difference is known already:
   a portal block set by a command stays until a block beside it changes, while the old code checks it a tick later.
+- Built for players (lane 4): `portal/{frame,records,contact,link}.rs`. A search reads at most some 600 blocks; `PortalRecords` is a
+  plain list in the order of lighting, read once per journey. A new portal needs one read of the columns around, one per tick.
 - Contact is a component on actors that move, filled where `entity/player_life/environment.rs` and the mobs' block
   contacts already walk a box's blocks. No new scan.
 - Linking: the position times or divided by `scale`, the nearest record in range, else a new portal. Wait times, range,

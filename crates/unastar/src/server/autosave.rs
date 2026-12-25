@@ -594,14 +594,13 @@ impl Autosave {
             let crossed = dimension::within(world, dimension, |world| {
                 self.save_chunks_here(world, &here)
             });
-            let crossed = crossed.unwrap_or_default().into_iter();
-            next.extend(crossed.map(|chunk| ActorRef::new(dimension, chunk)));
+            next.extend(crossed.unwrap_or_default());
         }
         next
     }
 
     /// [`Self::save_chunks`] for chunks of the current dimension.
-    fn save_chunks_here(&mut self, world: &mut World, chunks: &[Entity]) -> Vec<Entity> {
+    fn save_chunks_here(&mut self, world: &mut World, chunks: &[Entity]) -> Vec<ActorRef> {
         let Some((provider, dimension)) = world_provider(world) else {
             return Vec::new();
         };
@@ -883,8 +882,9 @@ fn unloads_settled(world: &World) -> bool {
 /// Chunks that mobs stored with the copied chunks have walked into and that
 /// do not list them in storage. Writing a copied chunk takes the mob off its
 /// list, so the chunk it is in now goes next: if it was written before the
-/// mob came, a crash would otherwise lose a mob that was already saved.
-pub(super) fn crossed_into(world: &mut World, snapshots: &[ChunkSnapshot]) -> Vec<Entity> {
+/// mob came, a crash would otherwise lose a mob that was already saved. A mob
+/// that went through a portal is in a chunk of another dimension.
+pub(super) fn crossed_into(world: &World, snapshots: &[ChunkSnapshot]) -> Vec<ActorRef> {
     let mut left = HashSet::new();
     for snapshot in snapshots {
         let (Some(column), Some(store)) = (
@@ -901,24 +901,29 @@ pub(super) fn crossed_into(world: &mut World, snapshots: &[ChunkSnapshot]) -> Ve
     if left.is_empty() {
         return Vec::new();
     }
-    let mut mobs = world.query_filtered::<(&MobUniqueId, &Position), With<MobKind>>();
-    let found: Vec<(i64, (i32, i32))> = mobs
-        .iter(world)
-        .filter(|(id, _)| left.contains(&id.0))
-        .map(|(id, position)| (id.0, chunk_at(position)))
-        .collect();
-    let manager = world.resource::<ChunkManager>();
+    let here = Dimension::of(world);
     let mut next = Vec::new();
-    for (id, (x, z)) in found {
-        let Some(chunk) = manager.get_by_coords(x, z) else {
+    for world in dimension::worlds(world) {
+        let (Some(mut mobs), Some(manager)) = (
+            world.try_query_filtered::<(&MobUniqueId, &Position), With<MobKind>>(),
+            world.get_resource::<ChunkManager>(),
+        ) else {
             continue;
         };
-        let listed = world
-            .get::<ChunkActorStore>(chunk)
-            .is_some_and(|store| store.stored.contains(&id));
-        let copied = snapshots.iter().any(|snapshot| snapshot.chunk == chunk);
-        if !listed && !copied && !next.contains(&chunk) {
-            next.push(chunk);
+        for (id, position) in mobs.iter(world).filter(|(id, _)| left.contains(&id.0)) {
+            let (x, z) = chunk_at(position);
+            let Some(chunk) = manager.get_by_coords(x, z) else {
+                continue;
+            };
+            let listed = world
+                .get::<ChunkActorStore>(chunk)
+                .is_some_and(|store| store.stored.contains(&id.0));
+            let copied = Dimension::of(world) == here
+                && snapshots.iter().any(|snapshot| snapshot.chunk == chunk);
+            let chunk = ActorRef::of(world, chunk);
+            if !listed && !copied && !next.contains(&chunk) {
+                next.push(chunk);
+            }
         }
     }
     next

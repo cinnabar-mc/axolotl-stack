@@ -921,10 +921,12 @@ pub(crate) fn reaction(
 }
 
 /// Whether the block `state` keeps water set into it (`liquid_holders`), or
-/// takes in spreading water (`liquid_blocks_water`).
+/// takes in spreading water (`liquid_blocks_water`). A bubble column keeps the
+/// water it was made of (`docs/quirks/bds.md`, teleport and fill).
 pub(crate) fn holds_water(registry: &BlockRegistry, state: u32) -> bool {
-    facts(registry, state)
-        .is_some_and(|facts| facts.holds_water() || facts.water == Reaction::Fills)
+    registry.is(state, BlockId::BUBBLE_COLUMN)
+        || facts(registry, state)
+            .is_some_and(|facts| facts.holds_water() || facts.water == Reaction::Fills)
 }
 
 /// Index of `side` in [`SIDES`].

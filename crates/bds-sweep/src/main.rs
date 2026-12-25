@@ -1048,6 +1048,9 @@ fn parse_order(text: &str) -> Option<Order> {
         word if word.starts_with("quit") && !word[4..].starts_with(char::is_alphanumeric) => {
             Some(Order::Quit)
         }
+        "dimension-ack" => dimension::Answer::parse(words.next()?).map(Order::DimensionAck),
+        "loading-screen" => switch(words.next()).map(Order::LoadingScreen),
+        "dimension-stay" => switch(words.next()).map(Order::DimensionStay),
         "craft" => Some(Order::Craft(CraftOrder::parse(words)?)),
         "enchant" => Some(Order::Enchant(EnchantOrder::parse(words)?)),
         "enchant-take" => {
@@ -1064,9 +1067,6 @@ fn parse_order(text: &str) -> Option<Order> {
                 count: u8::try_from(values[2]).ok()?,
             }))
         }
-        "dimension-ack" => dimension::Answer::parse(words.next()?).map(Order::DimensionAck),
-        "loading-screen" => switch(words.next()).map(Order::LoadingScreen),
-        "dimension-stay" => switch(words.next()).map(Order::DimensionStay),
         "equip-head" | "equip-feet" => Some(Order::Equip {
             slot: u8::try_from(numbers(words, 1)?[0]).ok()?,
             armour: if first == "equip-head" { 0 } else { 3 },

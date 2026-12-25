@@ -129,7 +129,6 @@ pub(super) fn die(world: &mut World, player: Entity, cause: DeathCause) {
     }
     super::actor_data::died(world, player);
     super::sleep::player_died(world, player);
-    crate::entity::projectile::pearl::forget_thrower(world, player);
     // With `doImmediateRespawn` on BDS still waits for the client's answer
     // (its client skips the screen): BDS 1.26.51 `respawn.txt` capture.
     respawn::open_respawn_screen(world, player);
