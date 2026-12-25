@@ -46,24 +46,24 @@ Which questions share a world and a run: [verification-backlog.md](verification-
 
 | # | Question | Used by | Status |
 |---|---|---|---|
-| L1 | Order of a tick: block ticks, redstone, block actors, mobs, players' inputs | everything timed | open |
-| L2 | What freezes at the edge of the simulation distance and what does not | farms at a distance | open |
-| L3 | A hopper line, a minecart or a flying machine crossing into chunks that do not tick, or unload | transport lines | open |
-| L4 | A clock, a pushed piston and a scheduled tick across save and load | redstone after a restart | open |
-| L5 | What a ticking area keeps alive in each dimension without players | chunk loaders | open |
-| L6 | Random ticks: which chunks, how the random tick speed spreads them | crop farms | open |
+| L1 | Order of a tick: block ticks, redstone, block actors, mobs, players' inputs | everything timed | measured: [L1](technical-bds-1.26.51.md#l1-the-order-of-a-tick), `technical/order*.json`, `chunks*.json`, `entities.json` |
+| L2 | What freezes at the edge of the simulation distance and what does not | farms at a distance | measured: [L2](technical-bds-1.26.51.md#l2-the-edge-of-the-simulation-distance), `technical/distance.json`, `shape.json`, `away.json` |
+| L3 | A hopper line, a minecart or a flying machine crossing into chunks that do not tick, or unload | transport lines | measured: [L3](technical-bds-1.26.51.md#l3-across-the-border), `technical/border.json` |
+| L4 | A clock, a pushed piston and a scheduled tick across save and load | redstone after a restart | measured: [L4](technical-bds-1.26.51.md#l4-saving-and-loading), `technical/restart.json` |
+| L5 | What a ticking area keeps alive in each dimension without players | chunk loaders | measured: [L5](technical-bds-1.26.51.md#l5-ticking-areas-without-players), `technical/areas.json` |
+| L6 | Random ticks: which chunks, how the random tick speed spreads them | crop farms | measured: [L6](technical-bds-1.26.51.md#l6-random-ticks), `technical/random_ticks.json` |
 
 ## Redstone
 
 | # | Question | Used by | Status |
 |---|---|---|---|
-| R1 | Order in which pistons, observers and dust answer one change in one tick; what is random in it | flying machines, doors | open |
-| R2 | Pistons moving containers, slime and honey with 12 blocks, retracting sticky pistons with short pulses | flying machines | open |
+| R1 | Order in which pistons, observers and dust answer one change in one tick; what is random in it | flying machines, doors | measured: [R1](technical-bds-1.26.51.md#r1-two-pistons-one-gap), `technical/races.json`, `order_redstone.json` |
+| R2 | Pistons moving containers, slime and honey with 12 blocks, retracting sticky pistons with short pulses | flying machines | measured, by committed captures: `pistons/pistons_push.json` (0 to 14 blocks), `pistons_slime.json`, `pistons_blocks.json` (every block, containers too), `pistons_timing.json` (pulses of 1 to 6 ticks), `pistons_chains.json`; machines: `technical/flyers.json` |
 | R3 | Observers seeing portal, water, crop, cauldron and note block changes | detectors | open |
-| R4 | Quasi-powered positions: none, or which | piston circuits | open |
-| R5 | Hoppers: pull and push order, cooldown, two hoppers on one chest, locked by power, minecarts above | sorters | open |
-| R6 | Comparators on every container and block with a level, their delay and order | storage systems | open |
-| R7 | Water, lava, rails, torches and beds moved or broken by pistons | item elevators, harvesters | open |
+| R4 | Quasi-powered positions: none, or which | piston circuits | measured, by a committed capture: `pistons/pistons_power.json` (`qc`: above and two above, none works) |
+| R5 | Hoppers: pull and push order, cooldown, two hoppers on one chest, locked by power, minecarts above | sorters | measured: [R5](technical-bds-1.26.51.md#r5-hoppers), `technical/hoppers.json` |
+| R6 | Comparators on every container and block with a level, their delay and order | storage systems | measured, by a committed capture, for chests, barrels, furnaces, hoppers, dispensers, droppers and every block with a level: `redstone/redstone_comparators.json`; open: brewing stands, crafters, jukeboxes, lecterns, shulker boxes, minecarts on detector rails |
+| R7 | Water, lava, rails, torches and beds moved or broken by pistons | item elevators, harvesters | measured, by committed captures: `pistons/pistons_blocks.json` (each block pushed and pulled), `pistons_entities.json`, `pistons_riding.json` |
 | R8 | Dispenser and dropper order of slots, several fired in one tick | ammo machines | open |
 | R9 | Crops, cactus, sugar cane and kelp when the block under them is moved away and back within a tick or two: whether they grow, and how much | zero-tick farms | open |
 
