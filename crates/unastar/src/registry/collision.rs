@@ -100,16 +100,16 @@ impl Aabb {
 
     /// Clamp a movement of `mover` along X so it stops at this box.
     pub fn clip_x(&self, mover: &Aabb, mut dx: f64) -> f64 {
-        if mover.max.y <= self.min.y + CLIP_EPSILON
-            || mover.min.y >= self.max.y - CLIP_EPSILON
-            || mover.max.z <= self.min.z + CLIP_EPSILON
-            || mover.min.z >= self.max.z - CLIP_EPSILON
+        if mover.max.y <= self.min.y + touching(self.min.y)
+            || mover.min.y >= self.max.y - touching(self.max.y)
+            || mover.max.z <= self.min.z + touching(self.min.z)
+            || mover.min.z >= self.max.z - touching(self.max.z)
         {
             return dx;
         }
-        if dx > 0.0 && mover.max.x <= self.min.x + CLIP_EPSILON {
+        if dx > 0.0 && mover.max.x <= self.min.x + touching(self.min.x) {
             dx = dx.min((self.min.x - mover.max.x).max(0.0));
-        } else if dx < 0.0 && mover.min.x >= self.max.x - CLIP_EPSILON {
+        } else if dx < 0.0 && mover.min.x >= self.max.x - touching(self.max.x) {
             dx = dx.max((self.max.x - mover.min.x).min(0.0));
         }
         dx
@@ -117,16 +117,16 @@ impl Aabb {
 
     /// Clamp a movement of `mover` along Y so it stops at this box.
     pub fn clip_y(&self, mover: &Aabb, mut dy: f64) -> f64 {
-        if mover.max.x <= self.min.x + CLIP_EPSILON
-            || mover.min.x >= self.max.x - CLIP_EPSILON
-            || mover.max.z <= self.min.z + CLIP_EPSILON
-            || mover.min.z >= self.max.z - CLIP_EPSILON
+        if mover.max.x <= self.min.x + touching(self.min.x)
+            || mover.min.x >= self.max.x - touching(self.max.x)
+            || mover.max.z <= self.min.z + touching(self.min.z)
+            || mover.min.z >= self.max.z - touching(self.max.z)
         {
             return dy;
         }
-        if dy > 0.0 && mover.max.y <= self.min.y + CLIP_EPSILON {
+        if dy > 0.0 && mover.max.y <= self.min.y + touching(self.min.y) {
             dy = dy.min((self.min.y - mover.max.y).max(0.0));
-        } else if dy < 0.0 && mover.min.y >= self.max.y - CLIP_EPSILON {
+        } else if dy < 0.0 && mover.min.y >= self.max.y - touching(self.max.y) {
             dy = dy.max((self.max.y - mover.min.y).min(0.0));
         }
         dy
@@ -134,16 +134,16 @@ impl Aabb {
 
     /// Clamp a movement of `mover` along Z so it stops at this box.
     pub fn clip_z(&self, mover: &Aabb, mut dz: f64) -> f64 {
-        if mover.max.x <= self.min.x + CLIP_EPSILON
-            || mover.min.x >= self.max.x - CLIP_EPSILON
-            || mover.max.y <= self.min.y + CLIP_EPSILON
-            || mover.min.y >= self.max.y - CLIP_EPSILON
+        if mover.max.x <= self.min.x + touching(self.min.x)
+            || mover.min.x >= self.max.x - touching(self.max.x)
+            || mover.max.y <= self.min.y + touching(self.min.y)
+            || mover.min.y >= self.max.y - touching(self.max.y)
         {
             return dz;
         }
-        if dz > 0.0 && mover.max.z <= self.min.z + CLIP_EPSILON {
+        if dz > 0.0 && mover.max.z <= self.min.z + touching(self.min.z) {
             dz = dz.min((self.min.z - mover.max.z).max(0.0));
-        } else if dz < 0.0 && mover.min.z >= self.max.z - CLIP_EPSILON {
+        } else if dz < 0.0 && mover.min.z >= self.max.z - touching(self.max.z) {
             dz = dz.max((self.max.z - mover.min.z).min(0.0));
         }
         dz
@@ -155,6 +155,14 @@ impl Aabb {
 /// sits at `1.9999999999999996` after `feet ± width / 2`) is stopped at the
 /// face instead of passing through it, as BDS's spiders do.
 const CLIP_EPSILON: f64 = 1.0e-7;
+
+/// How far a box may reach over a face at `face` and still only touch it.
+/// Positions arrive as 32-bit floats (saved mobs, commands, packets), and there a
+/// box beside the face is up to half a step of such a float inside: 1.9e-7 at
+/// 14.55, more than [`CLIP_EPSILON`], which sent mobs through walls.
+fn touching(face: f64) -> f64 {
+    CLIP_EPSILON.max(face.abs() * f64::from(f32::EPSILON))
+}
 
 fn to_aabb(b: &ShapeBox) -> Aabb {
     let [x0, y0, z0, x1, y1, z1] = b.map(f64::from);
@@ -1371,6 +1379,28 @@ mod tests {
         assert!(!covers_face(&halves, Side::North));
         assert!(!covers_face(&[[0.0, 0.0, 0.0, 1.0, 0.5, 1.0]], Side::East));
         assert!(!covers_face(&[], Side::West));
+    }
+
+    /// A mob saved, summoned or teleported beside a face stands where a 32-bit
+    /// float puts it, on either side of the face.
+    #[test]
+    fn a_box_a_float_puts_into_a_wall_is_stopped_by_it() {
+        for wall in [15.0, 200.0, 30_000.0] {
+            let block = FULL.offset(DVec3::new(wall, 0.0, 0.0));
+            for width in [0.6, 0.9, 1.4] {
+                let x = f64::from((wall - width / 2.0) as f32);
+                let mover = Aabb::from_feet(DVec3::new(x, 0.0, 0.5), width, 1.4);
+                let moved = block.clip_x(&mover, 0.4);
+                assert!(moved < 0.01, "{width} wide at {wall}: moved {moved}");
+            }
+        }
+        let inside = Aabb::from_feet(DVec3::new(14.6, 0.0, 0.5), 0.9, 1.4);
+        let wall = FULL.offset(DVec3::new(15.0, 0.0, 0.0));
+        assert_eq!(
+            wall.clip_x(&inside, 0.4),
+            0.4,
+            "one that is inside gets out"
+        );
     }
 
     #[test]

@@ -1,0 +1,14 @@
+# The long run from seed 102, cut down: a cow stands at a wall where a 32-bit float
+# puts it, a hair inside. A hit sent it through, and it fell out of the world.
+format 1
+seed 102
+players Player1
+0 server /summon cow cow 14.55 64 7.5
+0 server /replaceitem entity @e[name=cow] slot.weapon.mainhand 0 gold_ingot 5
+0 server /give Player1 stick 1
+1 Player1 run /tp Player1 12.5 64 7.5
+2 Player1 attack cow
+3 Player1 open
+4 Player1 request drop all inv:0
+14 Player1 attack cow
+120 server settle
