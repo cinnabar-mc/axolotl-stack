@@ -2,25 +2,23 @@
 
 Answers to [verification-backlog.md](verification-backlog.md), session by session, measured black-box on plain BDS 1.26.51,
 every session on two fresh worlds. "As ours" compares BDS's answer with our data or, where the code decides, with what the code
-says when read; no test compares them yet, so no row is `verified` by this page. Contraptions, vehicles, villagers' trades and rights are in
+says when read; where a test reads the fixture, the section names it. Contraptions, vehicles, villagers' trades and rights are in
 [technical-bds-1.26.51.md](technical-bds-1.26.51.md).
 
 ## B1. Stack sizes
 
 `/give @s <item> 65` to an empty inventory for each of the 1,660 items BDS gives (`tools/bds-sweep/technical.py run stack_sizes`), and
-the slots afterwards. Both runs agree on all. Fixture: `crates/unastar-data/data/measured/stack_sizes.json`.
+the slots afterwards. Both runs agree on all. Fixture: `crates/unastar-data/data/measured/stack_sizes.json`, compared with our items by
+`every_item_stacks_as_bds_gives_it` (`crates/unastar-data/tests/native_registries.rs`).
 
 | | Items |
 |---|---:|
 | stack to 64 / 16 / 1 | 1,376 / 51 / 233 |
-| as our item table (`crates/unastar-data/output/items.kdl`) | 1,656 |
-| different | 4 |
+| as our item table (`crates/unastar-data/output/items.kdl`) | 1,660 |
 
-| Item | BDS | Ours | Why |
-|---|---|---|---|
-| `minecraft:boat`, `minecraft:chest_boat`, `minecraft:shulker_box`, `minecraft:banner_pattern` | 1 | 64 | the name of an old group: BDS hands out `oak_boat`, `oak_chest_boat`, `white_shulker_box`, `creeper_banner_pattern`. The entry of the group itself is never in an inventory |
-
-36 names give another item than they say (`gives_instead`: `dye` an ink sac, `log` an oak log, `monster_egg` an infested stone, ...).
+36 names are those of an old group and give another item (`gives_instead`: `dye` an ink sac, `log` an oak log, `monster_egg` an infested
+stone, ...). The size measured for them is that item's. Our table says 64 for the group's own entry where the item handed out stacks to 1
+(`boat`, `chest_boat`, `shulker_box`, `banner_pattern`); nobody holds that entry, so it is no difference a player could see.
 `/give` of 65 items that do not stack fills all 36 slots with one each; where the other 29 go was not looked at.
 
 ## B2 and B3: written and tried, not played whole
