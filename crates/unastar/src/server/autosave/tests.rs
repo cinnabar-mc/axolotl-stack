@@ -822,6 +822,53 @@ fn a_crash_does_not_bring_generated_people_twice() {
     });
 }
 
+/// With more changed chunks than the closing tick copies, the chunk somebody was
+/// generated with is the first of a catch-up round, and among those the last tick
+/// copies.
+#[test]
+fn a_first_home_is_not_left_out_of_a_full_closing_tick() {
+    use crate::world::inhabitants::{Inhabitant, settle};
+    on_big_stack(|| async {
+        for catches_up in [true, false] {
+            let directory = tempfile::tempdir().unwrap();
+            let mut live = Live::on_disk(directory.path()).await;
+            let most = MAX_CLOSING_CHUNKS as i32 + 8;
+            let chunks: Vec<Entity> = (0..most).map(|x| live.load_chunk(x % 9, x / 9)).collect();
+            let home = *chunks.last().unwrap();
+            for &chunk in &chunks {
+                live.touch(chunk);
+            }
+            let cow = Inhabitant {
+                identifier: "minecraft:cow",
+                event: None,
+                feet: middle(((most - 1) % 9, (most - 1) / 9)),
+                yaw: 0.0,
+            };
+            settle(live.world(), home, vec![cow]);
+            // As in a round after the first.
+            live.world()
+                .resource_scope(|world, mut autosave: Mut<Autosave>| {
+                    autosave.begin(world);
+                    let pass = autosave.pass.as_mut().unwrap();
+                    pass.queue.clear();
+                    pass.last = true;
+                    pass.catch_ups = if catches_up { 0 } else { MAX_CATCH_UPS };
+                    autosave.close(world);
+                });
+            if catches_up {
+                let autosave = live.autosave();
+                let queue = &autosave.pass.as_ref().unwrap().queue;
+                assert!(queue.len() > MAX_CLOSING_CHUNKS);
+                assert_eq!(queue.front(), Some(&at_home(home)));
+            } else {
+                assert!(!live.is_dirty(home), "the last tick left it out");
+                let left = chunks.iter().filter(|&&chunk| live.is_dirty(chunk)).count();
+                assert!(left > 0, "all of them fitted");
+            }
+        }
+    });
+}
+
 /// The chunks of a ticking area never unload, and no player looks at them: the
 /// autosave alone keeps what happens there.
 #[test]

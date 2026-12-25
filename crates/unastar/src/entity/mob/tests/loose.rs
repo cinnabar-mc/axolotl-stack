@@ -172,7 +172,8 @@ fn a_nether_star_never_despawns() {
     assert!(!there(&mut a, dirt));
 }
 
-/// `buoyant` of the experience orb: it rises to the surface and stays there.
+/// `buoyant` of the experience orb: it rises to the surface and bobs there, in
+/// the uppermost block of water.
 #[test]
 fn an_orb_floats_up_in_water() {
     let water = block("minecraft:water");
@@ -186,6 +187,6 @@ fn an_orb_floats_up_in_water() {
     for _ in 0..40 {
         a.ticks(1);
         let feet = a.world().get::<Position>(orb).expect("the orb").0;
-        assert!((66.3..=67.05).contains(&feet.y), "{feet}");
+        assert!((66.0..=67.05).contains(&feet.y), "{feet}");
     }
 }

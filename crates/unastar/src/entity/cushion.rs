@@ -145,14 +145,14 @@ pub(crate) fn strike(world: &mut World, actor: Entity, hit: &Hit) -> bool {
     if hit.damage.is_nan() || hit.damage <= 0.0 {
         return true;
     }
-    if let Some(player) = hit.attacker.filter(|_| hit.by_player) {
-        if !may(world, player, Ability::Mine) {
-            return true;
-        }
-        let creative = world.get::<GameMode>(player) == Some(&GameMode::Creative);
-        shatter(world, actor, !creative);
+    let player = hit.attacker.filter(|_| hit.by_player);
+    if player.is_some_and(|player| !may(world, player, Ability::Mine)) {
         return true;
     }
+    let creative = player
+        .and_then(|player| world.get::<GameMode>(player))
+        .is_some_and(|mode| *mode == GameMode::Creative);
+    // Also when a player lit the TNT.
     let burnt = matches!(
         hit.cause,
         Cause::Override
@@ -164,7 +164,7 @@ pub(crate) fn strike(world: &mut World, actor: Entity, hit: &Hit) -> bool {
             | Cause::FireTick
             | Cause::Lava
     );
-    shatter(world, actor, !burnt);
+    shatter(world, actor, !burnt && !creative);
     true
 }
 

@@ -496,9 +496,12 @@ fn three(name: &str, value: Option<&Value>, unset: [f32; 3]) -> Result<[f32; 3],
     Ok([at(0)?, at(1)?, at(2)?])
 }
 
-/// The boxes of a collision or selection box component, in sixteenths of a
-/// block around the middle of the floor: origin and size.
-fn boxes(name: &str, value: Option<&Value>) -> Result<Vec<([f32; 3], [f32; 3])>, String> {
+/// A box as a component writes it, in sixteenths of a block around the middle of the
+/// floor: origin and size.
+type WrittenBox = ([f32; 3], [f32; 3]);
+
+/// The boxes of a collision or selection box component.
+fn boxes(name: &str, value: Option<&Value>) -> Result<Vec<WrittenBox>, String> {
     const ORIGIN: [f32; 3] = [-8.0, 0.0, -8.0];
     const SIZE: [f32; 3] = [16.0; 3];
     let one = |value: &Value| -> Result<_, String> {

@@ -605,6 +605,7 @@ impl Autosave {
             .filter(|&(_, why)| why == Unsaved::Exchanged)
             .map(|(chunk, _)| chunk)
             .collect();
+        homes_first(world, &mut changed);
         let Some(pass) = &mut self.pass else {
             return;
         };
@@ -612,11 +613,7 @@ impl Autosave {
             let mut later = std::mem::take(&mut pass.later);
             later.retain(|chunk| !changed.contains(chunk));
             later.extend(&changed);
-            // Before the chunks their people walked to.
-            later.sort_by_key(|chunk| {
-                let chunk = chunk.get(world);
-                !chunk.is_some_and(|chunk| chunk.contains::<FirstHome>())
-            });
+            homes_first(world, &mut later);
             if !later.is_empty() {
                 pass.queue = later.into();
                 return;
@@ -1112,6 +1109,16 @@ fn in_their_dimensions(
             dimension::within(world, dimension, |world| f(world, &places, &here));
         }
     }
+}
+
+/// Put the chunks somebody was generated with before all others of `chunks`, to
+/// which these people may have walked: stored without the first home they would come
+/// a second time after a crash ([`FirstHome`]).
+fn homes_first(world: &World, chunks: &mut [ActorRef]) {
+    chunks.sort_by_key(|chunk| {
+        let chunk = chunk.get(world);
+        !chunk.is_some_and(|chunk| chunk.contains::<FirstHome>())
+    });
 }
 
 /// [`chunks_with_exchanges`] among chunks of any dimension.

@@ -229,8 +229,15 @@ fn circuits_are_carried_out_in_the_turn_of_their_chunk_as_on_bds() {
     let bds = recorded("order_redstone");
     let on = StateValue::Byte(1);
     let up = ("facing_direction", StateValue::Int(1));
-    // Each part, its states, and what it becomes.
-    let parts: [(&str, &str, &[(&str, StateValue)], &str, Option<&str>); 11] = [
+    /// The part, its block and states, and what it becomes.
+    type Part<'a> = (
+        &'a str,
+        &'a str,
+        &'a [(&'a str, StateValue)],
+        &'a str,
+        Option<&'a str>,
+    );
+    let parts: [Part; 11] = [
         ("dust", "redstone_wire", &[], "redstone_wire", None),
         ("dust2", "redstone_wire", &[], "redstone_wire", None),
         (
