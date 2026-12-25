@@ -18,11 +18,15 @@ the wrong thing; two wrong claims were pushed and taken back.
 - **A selector with `r=` or `x,y,z` searches one dimension only**, the one the command runs in; a
   bare `@e[name=...]` searches all three. "Nothing found" after a trip mostly means the wrong
   dimension. Run it with `execute in <dimension>`, or select by name.
-- **`summon`'s name does not stick to boats, minecarts and TNT.** `@e[name=...]` never finds them, so
-  the teleport into the portal silently moves nobody. Select those by type and place.
+- **`summon`'s name does not stick to boats, minecarts, TNT and actors of a behaviour pack.** `@e[name=...]` never finds them, so
+  the teleport into the portal silently moves nobody. Select those by type and place, or tag them there.
 - **Portals of one run find each other.** BDS takes a portal within 128 blocks on x and on z of the ideal
   point, at any height. Cases 100 blocks apart in the Nether came out of their neighbour's portal;
   keep them 300 apart, or give each its own world.
+- **Mobs left over in one dimension stop spawning in the others.** The spawn limit is one for the whole
+  server: 224 husks in the Overworld, and nothing spawned in the Nether.
+- **Hold two answers apart by what they say.** Console answers can lag behind the questions; a pattern as wide as `ERROR`
+  takes the last one's. The distance in a `/locate` answer proved which question it belonged to.
 - **`doMobSpawning false` before the island generates leaves the End without its crystals**, for good.
   Turn it off after the End's chunks are there.
 - **Close every room in the Nether** (glass on all six sides, below too): lava runs in from the side minutes later.
