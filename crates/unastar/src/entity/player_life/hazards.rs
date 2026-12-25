@@ -9,7 +9,8 @@
 //!   [`FREEZE_DAMAGE_INTERVAL`] ticks. It thaws outside, and any leather armour
 //!   keeps it warm. The colder it is the slower it walks: its movement attribute
 //!   carries the `Freeze effect` modifier a mob's does
-//!   (`server::game::attributes`), and the movement simulation the same speed.
+//!   (`server::game::attributes`), and the movement simulation the same speed
+//!   (provisional: no BDS recording has a player walk while it is frozen).
 //! - **A sweet berry bush** with thorns pricks a player that moves in it.
 //! - **A cactus** hurts whoever reaches into its block, from above too: its box
 //!   is smaller than the block.

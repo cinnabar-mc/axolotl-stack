@@ -2148,6 +2148,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - freezing through deals 1 every 40 ticks, a cactus, thorns and magma 1 a hit, a wall 1 each half second and none in the first; leather armour keeps warm, sneaking and Frost Walker spare from magma, a wither rose withers for 2 seconds (Minecraft Wiki; the first half second is ours): `player.damage_sources`
 - frost walker freezes still water under air within 2 blocks and one a level when a player on the ground comes into another block; soul speed wears the boots by 1 in one of 25 blocks walked on soul sand or soil (Java Edition): `crafting.enchantments`
 - hoppers put ingredients in from above and blaze powder and potions in from a side, and take bottles brewed or not from below: `crafting.brewing`
+- how far a frozen player walks: its speed is the attribute BDS sends, but no recording has one walk while frozen: `player.damage_sources`
 - how many violations a client may have standing before `on_violation = "kick"` disconnects it, and how fast they are forgiven (docs/guides/protection.md): honest clients on bad connections were not measured: `platform.server_config`
 - interacting with a mob one leads takes the lead off and drops it, but not in creative mode: `mobs.leads`
 - is_brightness reads block light too: `world.lighting`
