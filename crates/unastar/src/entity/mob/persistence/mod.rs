@@ -97,6 +97,7 @@ use crate::entity::mob::gear::inventory::MobInventory;
 use crate::entity::mob::gear::{MobEquipment, PendingEquip};
 use crate::entity::mob::leash::knot::LeashKnot;
 use crate::entity::mob::state::Dead;
+use crate::entity::mob::village::saved::SavedVillages;
 use crate::entity::painting::{self, Painting};
 use crate::entity::projectile::cloud::AreaEffectCloud;
 use crate::entity::xp_orb::XpOrb;
@@ -312,6 +313,9 @@ pub(crate) fn take_record(world: &mut World, mob: Entity) -> (i64, Vec<u8>) {
     if let Some(mut ids) = world.get_resource_mut::<ActorIds>() {
         ids.live.remove(&id);
     }
+    if let Some(mut villages) = world.get_resource_mut::<SavedVillages>() {
+        villages.forget(id);
+    }
     world.entity_mut(mob).remove::<MobUniqueId>();
     (id, record)
 }
@@ -351,6 +355,13 @@ pub(crate) fn unique_id(world: &mut World, mob: Entity) -> i64 {
     let id = fresh_unique_id(world);
     world.entity_mut(mob).insert(MobUniqueId(id));
     id
+}
+
+/// Whether the actor `id` is in this world now.
+pub(in crate::entity::mob) fn is_loaded(world: &World, id: i64) -> bool {
+    world
+        .get_resource::<ActorIds>()
+        .is_some_and(|ids| ids.live.contains(&id))
 }
 
 /// A unique ID no loaded mob has.

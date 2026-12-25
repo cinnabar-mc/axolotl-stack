@@ -539,6 +539,65 @@ async fn an_unreadable_raid_record_stays_on_disk() {
     assert!(kept.contains(&bad));
 }
 
+/// A village with an unreadable record is left alone by every save, and one whose
+/// last dweller is gone is deleted.
+#[tokio::test]
+async fn village_records_are_kept_or_deleted_but_never_mended() {
+    use crate::entity::mob::village::saved::SavedVillages;
+    use crate::storage::level::nbt::{Compound, write_record};
+    let dir = tempfile::tempdir().unwrap();
+    {
+        let (mut h, _provider) = harness_in(dir.path()).await;
+        save(&mut h).await;
+    }
+    let provider = Arc::new(LevelDBWorldProvider::open(dir.path().join("db")).unwrap());
+    let nested = |name: &str, tag| Tag::Compound(Compound::from([(name.to_owned(), tag)]));
+    let record = |fields: Vec<(&str, Tag)>| {
+        let fields = fields.into_iter().map(|(name, tag)| (name.to_owned(), tag));
+        write_record(&fields.collect())
+    };
+    let none = || Tag::list(Vec::new());
+    let village = |start: &str| {
+        let corners = ["X0", "Y0", "Z0", "X1", "Y1", "Z1"].map(|name| (name, Tag::Int(0)));
+        let actors = |actors| nested("actors", Tag::list(actors));
+        let lists = vec![
+            actors(vec![nested("ID", Tag::Long(-9))]),
+            actors(Vec::new()),
+            actors(Vec::new()),
+            actors(Vec::new()),
+        ];
+        [
+            ("DWELLERS", record(vec![("Dwellers", Tag::list(lists))])),
+            ("INFO", record(corners.into())),
+            ("PLAYERS", record(vec![("Players", none())])),
+            ("POI", record(vec![("POI", none())])),
+        ]
+        .map(|(part, value)| (format!("{start}_{part}").into_bytes(), value))
+    };
+    let sound = village("VILLAGE_Overworld_0a");
+    let mut bad = village("VILLAGE_Overworld_0b");
+    bad[1].1 = vec![1, 2, 3];
+    let raid = (b"VILLAGE_Overworld_0a_RAID".to_vec(), vec![10, 0, 0, 0]);
+    let left: Vec<RawRecord> = bad.into_iter().chain([raid]).collect();
+    let all = left.iter().chain(&sound).cloned().collect();
+    provider.save_level_records(all, Vec::new()).await.unwrap();
+
+    let mut h = Harness::new();
+    load_into(&mut h, dir.path(), provider.clone()).await;
+    save(&mut h).await;
+    let kept = provider.load_level_records().await.unwrap();
+    assert!(
+        left.iter()
+            .chain(&sound)
+            .all(|record| kept.contains(record))
+    );
+    h.world().resource_mut::<SavedVillages>().forget(-9);
+    save(&mut h).await;
+    let kept = provider.load_level_records().await.unwrap();
+    assert!(left.iter().all(|record| kept.contains(record)));
+    assert!(!sound.iter().any(|record| kept.contains(record)));
+}
+
 #[test]
 fn players_and_saved_actors_keep_their_scores_while_away() {
     let mut h = Harness::new();

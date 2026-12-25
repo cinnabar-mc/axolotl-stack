@@ -94,7 +94,7 @@ mod timer_flags;
 pub(crate) mod transport;
 mod turns;
 mod village_walks;
-mod villager;
+pub(in crate::entity::mob) mod villager;
 pub(crate) mod warden;
 
 pub(crate) use self::control::wrap_degrees;

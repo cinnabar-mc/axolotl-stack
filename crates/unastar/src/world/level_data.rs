@@ -16,6 +16,7 @@
 //! | `mobevents` | [`MobEvents`] | restored |
 //! | `tickingarea_<uuid>` | [`TickingAreas`] | restored, in key order |
 //! | `unastar_raids` (ours) | [`Raids`](crate::entity::mob::raid::Raids) | restored; each waits until its village is loaded |
+//! | `VILLAGE_<dimension>_<id>_<part>` | [`SavedVillages`] | restored; each is its village again with the first of its villagers that is loaded |
 //! | `unastar_schedule` (ours) | [`FunctionSchedule`]: what no player scheduled | restored |
 //! | `unastar_lodestones` (ours) | [`Lodestones`] | restored |
 //! | `structuretemplate_<name>` | [`Structures`] (`disk` saves) | restored |
@@ -29,7 +30,7 @@
 //!
 //! Corrupt data is never replaced: an unreadable `level.dat`, `scoreboard`,
 //! `mobevents`, `portals`, `WorldClocks` or `TheEnd` stops the server before it runs, and an
-//! unreadable ticking area, structure, raid, schedule or lodestone record is skipped with a warning
+//! unreadable ticking area, structure, village, raid, schedule or lodestone record is skipped with a warning
 //! and left on disk (unastar writes and deletes only records it loaded or
 //! made).
 
@@ -50,6 +51,7 @@ use crate::dimension::{self, Dimension};
 use crate::ecs::resources::TickCounter;
 use crate::entity::dragon;
 use crate::entity::mob::raid;
+use crate::entity::mob::village::saved::{self, SavedVillages};
 use crate::registry::BlockRegistry;
 use crate::server::game::lodestone::Lodestones;
 use crate::server::game::maps::{Maps, UnsavedMaps};
@@ -105,17 +107,22 @@ pub struct LevelStorage {
     portals: Option<Option<Vec<u8>>>,
     /// Every dimension's raids as [`copy_closing`] found them, likewise.
     closing_raids: Option<BTreeMap<Dimension, Vec<u8>>>,
+    /// The [`village_records`] as [`copy_closing`] found them, likewise.
+    closing_villages: Option<Vec<RawRecord>>,
     /// The [`server_records`] as [`copy_closing`] found them, likewise.
     closing_records: Option<Vec<RawRecord>>,
     /// Those of them that are unreadable: neither written nor deleted.
     unreadable: BTreeSet<Vec<u8>>,
-    /// The portals, ticking area, structure and raid records unastar loaded or
+    /// The portals, ticking area, structure, village and raid records unastar loaded or
     /// wrote; one that has nothing left to hold is deleted at the next save (and again, if
     /// that save fails: [`restore_deletes`]).
     owned: BTreeSet<Vec<u8>>,
     /// The raids' records of the dimensions whose raids are not in their world
     /// yet ([`raid::record::adopt`]).
     raids: BTreeMap<Dimension, Vec<u8>>,
+    /// The villages of the dimensions that have not taken theirs over yet
+    /// ([`saved::adopt`]).
+    villages: BTreeMap<Dimension, SavedVillages>,
     /// The dimensions whose raids' record is unreadable: it is neither written
     /// nor deleted.
     raids_unreadable: BTreeSet<Dimension>,
@@ -144,6 +151,11 @@ impl LevelStorage {
         self.raids.remove(&dimension)
     }
 
+    /// Takes the saved villages of `dimension`, likewise.
+    pub fn take_villages(&mut self, dimension: Dimension) -> Option<SavedVillages> {
+        self.villages.remove(&dimension)
+    }
+
     fn leave_unreadable(&mut self, key: Vec<u8>) {
         tracing::warn!(
             key = %key_text(&key),
@@ -165,6 +177,7 @@ pub fn copy_closing(world: &mut World) {
     let end = dragon::fight::record(world);
     let portals = portals_record(world);
     let raids = raids_records(world);
+    let villages = village_records(world);
     let ours = server_records(world);
     if let Some(mut storage) = world.get_resource_mut::<LevelStorage>() {
         if end.is_some() {
@@ -172,6 +185,7 @@ pub fn copy_closing(world: &mut World) {
         }
         storage.portals = Some(portals);
         storage.closing_raids = Some(raids);
+        storage.closing_villages = Some(villages);
         storage.closing_records = Some(ours);
     }
 }
@@ -192,6 +206,21 @@ fn raids_records(world: &mut World) -> BTreeMap<Dimension, Vec<u8>> {
         });
     }
     raids
+}
+
+/// The records of the villages of every dimension, as [`raids_records`].
+fn village_records(world: &mut World) -> Vec<RawRecord> {
+    let mut out = Vec::new();
+    for dimension in dimension::opened(world) {
+        dimension::within(world, dimension, |world| {
+            out.extend(saved::save(world).into_iter().flatten());
+        });
+    }
+    if let Some(mut storage) = world.get_resource_mut::<LevelStorage>() {
+        let waiting = storage.villages.values_mut();
+        out.extend(waiting.flat_map(SavedVillages::records));
+    }
+    out
 }
 
 /// The records of ours the server has one of: what is scheduled, and where the
@@ -327,10 +356,12 @@ fn decode(
             end: None,
             portals: None,
             closing_raids: None,
+            closing_villages: None,
             closing_records: None,
             unreadable: BTreeSet::new(),
             owned: BTreeSet::new(),
             raids: BTreeMap::new(),
+            villages: BTreeMap::new(),
             raids_unreadable: BTreeSet::new(),
             written: WrittenRecords::default(),
         },
@@ -352,6 +383,13 @@ fn decode(
         key: key_text(key),
         error,
     };
+    let is_village = |(key, _): &RawRecord| key.starts_with(records::VILLAGE_PREFIX);
+    let (villages, raw): (Vec<_>, Vec<_>) = raw.into_iter().partition(is_village);
+    loaded.storage.villages = saved::read(&villages);
+    for villages in loaded.storage.villages.values_mut() {
+        let keys = villages.records().into_iter().map(|(key, _)| key);
+        loaded.storage.owned.extend(keys);
+    }
     for (key, value) in raw {
         match key.as_slice() {
             records::SCOREBOARD_KEY => {
@@ -567,8 +605,10 @@ impl LoadedLevel {
             owned,
             ..self.storage
         });
-        // The other dimensions take theirs when they are opened.
+        // The other dimensions take theirs when they are opened, or with the
+        // first villager there.
         raid::record::adopt(world);
+        saved::adopt(world);
         Ok(())
     }
 }
@@ -658,6 +698,10 @@ pub fn capture(world: &mut World) -> Option<LevelSave> {
         .get_resource_mut::<LevelStorage>()
         .and_then(|mut storage| storage.closing_raids.take());
     let mut raids = closing.unwrap_or_else(|| raids_records(world));
+    let closing = world
+        .get_resource_mut::<LevelStorage>()
+        .and_then(|mut storage| storage.closing_villages.take());
+    let villages = closing.unwrap_or_else(|| village_records(world));
     let ours = server_records(world);
     let mut storage = world.get_resource_mut::<LevelStorage>()?;
     let ours = storage.closing_records.take().unwrap_or(ours);
@@ -725,6 +769,10 @@ pub fn capture(world: &mut World) -> Option<LevelSave> {
     raids.retain(|dimension, _| !storage.raids_unreadable.contains(dimension));
     for (dimension, record) in raids {
         let key = raids_key(dimension).to_vec();
+        owned.insert(key.clone());
+        puts.push((key, record));
+    }
+    for (key, record) in villages {
         owned.insert(key.clone());
         puts.push((key, record));
     }

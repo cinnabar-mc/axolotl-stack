@@ -10,6 +10,7 @@
 //! | `structuretemplate_<name>` | a structure saved in `disk` mode: `format_version` 2, `size`, `structure` (`block_indices`, `entities`, `palette.default`), `structure_world_origin` |
 //! | `portals` | `data.PortalRecords`, one per lit nether portal in the order they were lit: `DimId`, `Span` (its width), `TpX`/`TpY`/`TpZ` (its lowest cell on the west or north side), `Xa` or `Za` 1 for its axis |
 //! | `WorldClocks` | `clocks`: `Name`, `Time` (the clock as an int), `IsPaused` |
+//! | `VILLAGE_<dimension>_<id>_<part>` | a village, in four parts (`entity::mob::village::saved`) |
 //! | `TheEnd` | `data`: `DragonFight` ([`StoredEnd`]) and `LimboEntities` |
 //!
 //! `unastar_raids` (`entity::mob::raid::record`), `unastar_schedule`
@@ -37,6 +38,9 @@ pub const LODESTONES_KEY: &[u8] = b"unastar_lodestones";
 pub const TICKING_AREA_PREFIX: &[u8] = b"tickingarea_";
 pub const STRUCTURE_PREFIX: &[u8] = b"structuretemplate_";
 
+/// Of the villages: `entity::mob::village::saved`.
+pub const VILLAGE_PREFIX: &[u8] = b"VILLAGE_";
+
 /// Keys of the single records unastar reads and writes.
 pub const SINGLE_KEYS: [&[u8]; 10] = [
     SCOREBOARD_KEY,
@@ -51,7 +55,7 @@ pub const SINGLE_KEYS: [&[u8]; 10] = [
     LODESTONES_KEY,
 ];
 /// Key prefixes of the record families unastar reads and writes.
-pub const PREFIXES: [&[u8]; 2] = [TICKING_AREA_PREFIX, STRUCTURE_PREFIX];
+pub const PREFIXES: [&[u8]; 3] = [TICKING_AREA_PREFIX, STRUCTURE_PREFIX, VILLAGE_PREFIX];
 
 /// Whether `key` is one of the level-data records unastar keeps.
 pub fn is_level_record(key: &[u8]) -> bool {
