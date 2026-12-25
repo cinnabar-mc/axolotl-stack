@@ -140,7 +140,7 @@ pub enum LootError {
     MissingContext(&'static str),
 }
 
-fn sample_int(number: LootNumber, rng: &mut impl Rng) -> i32 {
+pub(crate) fn sample_int(number: LootNumber, rng: &mut impl Rng) -> i32 {
     match number {
         LootNumber::Constant(v) => v.floor() as i32,
         LootNumber::Uniform { min, max } => {
@@ -269,7 +269,7 @@ fn all_pass(
 
 /// Apply an entry's functions to its item; `authored` is the entry's item
 /// name as written (data-selected legacy names re-resolve from it).
-fn apply_functions(
+pub(crate) fn apply_functions(
     fs: &[LootFunction],
     drop: &mut LootDrop,
     authored: &str,

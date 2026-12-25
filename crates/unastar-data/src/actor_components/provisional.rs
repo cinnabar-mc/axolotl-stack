@@ -532,6 +532,18 @@ pub const SEND_EVENT_MAX_ACTIVATION_RANGE: f32 = 32.0;
 /// The default every published goal gives `speed_multiplier`.
 pub const FOLLOW_TARGET_CAPTAIN_SPEED_MULTIPLIER: f32 = 1.0;
 
+// minecraft:economy_trade_table (Mojang form `minecraft_economy_trade_table.form.json`)
+
+pub const ECONOMY_TRADE_HERO_DEMAND_DISCOUNT: i32 = -4;
+pub const ECONOMY_TRADE_MAX_NEARBY_CURED_DISCOUNT: i32 = -200;
+pub const ECONOMY_TRADE_NEARBY_CURED_DISCOUNT: i32 = -20;
+pub const ECONOMY_TRADE_SHOW_TRADE_SCREEN: bool = true;
+
+// minecraft:inventory (Mojang form `minecraft_inventory.form.json`)
+
+pub const INVENTORY_CONTAINER_TYPE: &str = "none";
+pub const INVENTORY_SIZE: i32 = 5;
+
 // minecraft:trail (Mojang form `minecraft_trail.form.json`)
 
 /// `block_type` air.

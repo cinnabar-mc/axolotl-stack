@@ -46,6 +46,7 @@ pub mod shapes;
 pub mod source;
 pub mod spawn_rules;
 pub mod stations;
+pub mod trades;
 pub mod types;
 pub mod utility_blocks;
 

@@ -37,6 +37,7 @@ pub mod math;
 pub mod melee;
 pub mod molang;
 pub mod movement;
+pub mod trade;
 
 use std::fmt;
 
