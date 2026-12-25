@@ -23,6 +23,7 @@ pub(crate) mod commands;
 mod containers;
 pub(crate) mod copper;
 pub(crate) mod creaking_heart;
+pub(crate) mod dried_ghast;
 pub mod durability;
 pub mod effects;
 pub mod elytra;
@@ -877,6 +878,7 @@ impl GameServer {
                 crate::entity::mob::life::hearing::hear_note_blocks,
                 crate::entity::mob::life::allay::tick_allays,
                 crate::entity::mob::life::imitation::imitate,
+                crate::entity::mob::life::happy_ghast::heal_happy_ghasts,
             )
                 .chain()
                 .in_set(EntityLogicSet)

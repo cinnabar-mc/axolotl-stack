@@ -49,6 +49,7 @@ mod facets;
 mod flyers;
 mod goat;
 mod golems;
+mod happy_ghast;
 mod horses;
 mod hostile;
 mod illagers;

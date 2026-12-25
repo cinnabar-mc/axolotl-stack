@@ -1,5 +1,6 @@
 //! Players on mobs, from the client's packets to what every client is told.
 
+mod ghasts;
 mod horses;
 
 use jolyne::valentine::types::{

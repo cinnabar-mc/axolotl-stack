@@ -59,6 +59,8 @@ pub struct MountState {
     pub(super) steer: Option<Steer>,
     /// The driver's keys this tick (`super::ride_tamed`).
     pub(super) drive: Option<super::ride_tamed::Drive>,
+    /// The same of a mount that floats (`super::soar`).
+    pub(super) soar: Option<super::soar::Soar>,
     /// The last jump it made: whose, and the tick the key was let go.
     pub(super) jumped_for: Option<(Entity, u64)>,
 }

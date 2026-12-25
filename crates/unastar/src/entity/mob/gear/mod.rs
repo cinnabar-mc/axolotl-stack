@@ -6,6 +6,7 @@
 //!
 //! - [`spawn`]: the `minecraft:equipment` table roll and the
 //!   `pickup_based_on_chance` roll.
+//! - [`body`]: what a mob without an inventory wears on its body.
 //! - [`choice`]: which ground items a mob wants (`minecraft:shareables`).
 //! - [`drops`]: equipment dropped on death.
 //! - [`inventory`]: the items a mob carries in `minecraft:inventory`.
@@ -14,6 +15,7 @@
 //!
 //! The goals that pick items up and equip them are `mob::ai::pickup`.
 
+pub mod body;
 pub mod choice;
 pub mod drops;
 pub mod inventory;
@@ -60,8 +62,8 @@ impl GearSlot {
     ];
 
     /// The slot a behaviour pack names; `slot.armor.body` has no slot here:
-    /// horse armour is in the mount's inventory (`mob::mounts::storage`), and
-    /// wolf armour is not implemented.
+    /// horse armour is in the mount's inventory (`mob::mounts::storage`), a
+    /// harness in [`body`], and wolf armour is not implemented.
     pub fn from_body(slot: EquipmentSlot) -> Option<Self> {
         Some(match slot {
             EquipmentSlot::SlotWeaponMainhand => Self::Mainhand,

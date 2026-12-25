@@ -109,6 +109,8 @@ pub struct NativeTraits {
     pub dance: Option<DanceClass>,
     /// The parrot class imitates mobs near it (`mob::life::imitation`).
     pub imitates: bool,
+    /// The happy ghast class heals by itself (`mob::life::happy_ghast`).
+    pub happy_ghast: bool,
 }
 
 /// How a class dances to a jukebox.
@@ -274,6 +276,7 @@ impl NativeTraits {
         let throws_target = matches!(actor_type, ActorType::Hoglin | ActorType::Zoglin);
         let allay = matches!(actor_type, ActorType::Allay);
         let imitates = matches!(actor_type, ActorType::Parrot);
+        let happy_ghast = matches!(actor_type, ActorType::HappyGhast);
         let dance = match actor_type {
             ActorType::Allay => Some(ALLAY_DANCE),
             ActorType::Parrot => Some(PARROT_DANCE),
@@ -340,6 +343,7 @@ impl NativeTraits {
                 allay,
                 dance,
                 imitates,
+                happy_ghast,
             },
             _ => Self {
                 wing_flap_drag: match actor_type {
@@ -389,6 +393,7 @@ impl NativeTraits {
                 allay,
                 dance,
                 imitates,
+                happy_ghast,
             },
         }
     }

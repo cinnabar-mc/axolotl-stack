@@ -171,6 +171,9 @@ fn place_of(world: &World, mount: Entity) -> Option<MountPlace> {
         width,
         height,
         seat_rise,
+        top: world
+            .get::<RideableConfig>(mount)
+            .is_some_and(|config| config.off_on_top),
     })
 }
 

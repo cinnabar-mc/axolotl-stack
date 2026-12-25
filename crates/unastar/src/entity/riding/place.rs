@@ -5,7 +5,8 @@
 //! valid position has room for the rider's box, ground at most [`MAX_DROP`]
 //! below, no lava, and a way to it from the mount's own space, so a ride
 //! never carries anyone through a wall or a roof. Which side is tried first
-//! is ours.
+//! is ours. With `on_top_center` the rider stands on the middle of the mount's
+//! box, or beside it where a ceiling leaves no room (ours).
 
 use glam::DVec3;
 
@@ -37,6 +38,9 @@ pub struct MountPlace {
     /// eyes, which are its position to clients. Its shoulders are authored 0.2
     /// below that.
     pub seat_rise: f64,
+    /// Its riders get off onto the middle of its top (`dismount_mode`
+    /// `on_top_center`).
+    pub top: bool,
 }
 
 /// Where a rider is put.
@@ -55,6 +59,15 @@ pub(crate) fn facing(yaw: f32) -> DVec3 {
 
 /// Where a rider with a box `width` by `height` that leaves `mount` goes.
 pub fn beside(blocks: &impl LayeredBlocks, mount: &MountPlace, width: f64, height: f64) -> Spot {
+    if mount.top {
+        let top = mount.feet + DVec3::Y * mount.height;
+        if !collides_with_blocks(blocks, Aabb::from_feet(top, width, height)) {
+            return Spot {
+                feet: top,
+                on_ground: true,
+            };
+        }
+    }
     // Between boxes, so a diagonal side is far enough too.
     let reach = (mount.width + width) / 2.0 + GAP;
     let ground = SIDES.iter().find_map(|side| {
@@ -108,6 +121,7 @@ mod tests {
         width: 0.9,
         height: 0.9,
         seat_rise: 0.0,
+        top: false,
     };
 
     /// The feet of a player that leaves `mount`.

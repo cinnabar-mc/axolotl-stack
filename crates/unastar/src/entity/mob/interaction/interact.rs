@@ -47,7 +47,7 @@ use crate::entity::mob::events::{MobFacts, held_item};
 use crate::entity::mob::life::ageing::BabyAge;
 use crate::entity::mob::life::pets::is_tamed;
 use crate::entity::mob::state::{BreedCooldown, Dead, InLove, Persistent};
-use crate::entity::mob::{MobKind, SpawnCause, constants, mounts, spawn_mob};
+use crate::entity::mob::{MobKind, SpawnCause, constants, gear, mounts, spawn_mob};
 use crate::entity::player_life::pvp::CREATIVE_REACH;
 use crate::item::ItemStack;
 use crate::registry::collision::Aabb;
@@ -493,7 +493,7 @@ fn authored_interaction(world: &mut World, player: Entity, target: Entity) -> bo
         let Some(one) = held_item(world, player).map(|held| held.split(1).0) else {
             return false;
         };
-        if !mounts::storage::equip(world, target, slot, one.with_net_id(0)) {
+        if !row.equips(&one) || !gear::body::put_on(world, target, slot, one.with_net_id(0)) {
             return false;
         }
         use_held_item(world, player, None);
@@ -517,11 +517,13 @@ fn authored_interaction(world: &mut World, player: Entity, target: Entity) -> bo
     if let Some(table) = &row.add_items {
         results.extend(roll_interaction_loot(world, target, table));
     }
-    if row.use_item || !results.is_empty() {
-        use_held_item_with(world, player, row.use_item, results);
+    // An item that went into a slot is used already.
+    let uses = row.use_item && row.equip_slot.is_none();
+    if uses || !results.is_empty() {
+        use_held_item_with(world, player, uses, results);
     }
     if let Some((slot, y_offset)) = row.drop_slot
-        && let Some(stack) = mounts::storage::take_out(world, target, slot)
+        && let Some(stack) = gear::body::take_off(world, target, slot)
         && let Some(feet) = world.get::<Position>(target).map(|p| p.0)
     {
         crate::entity::spawn_item_drop(world, feet + DVec3::Y * f64::from(y_offset), stack, None);

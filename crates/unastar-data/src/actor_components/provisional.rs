@@ -708,3 +708,15 @@ pub const BUOYANT_BASE_BUOYANCY: f32 = 1.0;
 pub const BUOYANT_BIG_WAVE_PROBABILITY: f32 = 0.03;
 /// `big_wave_speed` 10.
 pub const BUOYANT_BIG_WAVE_SPEED: f32 = 10.0;
+
+// minecraft:free_camera_controlled (Mojang form `minecraft_free_camera_controlled.form.json`)
+
+/// `backwards_movement_modifier` 0.5.
+pub const FREE_CAMERA_BACKWARDS_MOVEMENT_MODIFIER: f32 = 0.5;
+/// `strafe_speed_modifier` 0.4.
+pub const FREE_CAMERA_STRAFE_SPEED_MODIFIER: f32 = 0.4;
+
+// minecraft:vertical_movement_action (Mojang form `minecraft_vertical_movement_action.form.json`)
+
+/// `vertical_velocity` 0.5.
+pub const VERTICAL_MOVEMENT_ACTION_VERTICAL_VELOCITY: f32 = 0.5;

@@ -561,6 +561,9 @@ fn spawn_unattached(
         if archetype.native.imitates {
             entity.insert(life::imitation::Imitates);
         }
+        if archetype.native.happy_ghast {
+            entity.insert(life::happy_ghast::HappyGhast);
+        }
         if let Some(dance) = archetype.native.dance {
             entity.insert(life::dancing::Dances(dance));
         }

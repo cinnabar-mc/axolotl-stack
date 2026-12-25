@@ -82,6 +82,8 @@ pub struct TemptGoal {
     pub can_tempt_while_ridden: bool,
     /// Extra stop distance beyond touching (a negative value means 1.5).
     pub stop_distance: f32,
+    /// Fired when nobody tempts it any more.
+    pub on_end: Option<SelfEvent>,
 }
 
 /// `minecraft:behavior.follow_parent`.
@@ -246,7 +248,7 @@ pub fn register_component_kinds(
     insert(builder, compile_eat_block)
 }
 
-fn compile_tempt(b: body::BehaviorTempt) -> Result<TemptGoal, GoalError> {
+pub(super) fn compile_tempt(b: body::BehaviorTempt) -> Result<TemptGoal, GoalError> {
     let names = b
         .items
         .iter()
@@ -274,6 +276,11 @@ fn compile_tempt(b: body::BehaviorTempt) -> Result<TemptGoal, GoalError> {
         } else {
             b.stop_distance
         },
+        on_end: b
+            .on_tempt_end
+            .map(|trigger| self_event(&EventTrigger::Trigger(trigger)))
+            .transpose()?
+            .filter(|event| !event.0.is_empty()),
     })
 }
 

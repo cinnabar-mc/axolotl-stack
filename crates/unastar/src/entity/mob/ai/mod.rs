@@ -55,6 +55,7 @@ pub mod roost;
 pub mod sensing;
 pub mod silverfish;
 mod skip;
+mod soar;
 pub(crate) mod spell;
 mod swim;
 mod swim_flock;
@@ -611,6 +612,18 @@ fn think(
         });
     }
 
+    if let Some(soar) = states.mount.soar.take() {
+        effects.pitch = Some(soar.pitch);
+        let (yaw, head_yaw) = soar::settled(mob, rotation.yaw, soar.yaw, soar.yaw);
+        return Some(Output {
+            yaw,
+            head_yaw,
+            velocity: velocity + soar.push,
+            swimming: false,
+            effects,
+        });
+    }
+
     if let Some(drive) = states.mount.drive.take() {
         effects.pitch = Some(drive.pitch);
         return Some(Output {
@@ -726,9 +739,14 @@ fn think(
             effects.resting = Some(true);
             states.fly.reset();
         }
+        if rotation.pitch != 0.0 {
+            // As its last driver left it.
+            effects.pitch = Some(0.0);
+        }
+        let (yaw, head_yaw) = soar::settled(mob, rotation.yaw, flight.yaw, flight.yaw);
         return Some(Output {
-            yaw: flight.yaw,
-            head_yaw: flight.yaw,
+            yaw,
+            head_yaw,
             velocity: flight.velocity,
             swimming: false,
             effects,
@@ -759,6 +777,7 @@ fn think(
         let (yaw, velocity) = flight::steer(&body, movement, motion);
         let mut head_yaw = rotation.head_yaw;
         look.tick(feet + DVec3::Y * body.height, yaw, &mut head_yaw);
+        let (yaw, head_yaw) = soar::settled(mob, rotation.yaw, yaw, head_yaw);
         return Some(Output {
             yaw,
             head_yaw,

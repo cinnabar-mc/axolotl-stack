@@ -25,6 +25,7 @@ pub mod despawn;
 pub mod entity_sensor;
 pub mod genetics;
 pub mod grows_crop;
+pub mod happy_ghast;
 pub mod hearing;
 pub mod home;
 pub mod imitation;
