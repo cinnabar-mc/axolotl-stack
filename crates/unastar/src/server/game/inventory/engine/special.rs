@@ -34,12 +34,7 @@ impl Request<'_, '_> {
                     .get(self.stores, (Store::Ui, usize::from(*slot)))
             })
             .collect();
-        let made = match special {
-            Special::Copying(copying) => copying.copies(&grid, crafts),
-            Special::Fireworks(fireworks) => fireworks.make(&grid, crafts),
-            Special::Pottery(pottery) => pottery.make(&grid, crafts),
-            Special::Repair => self.ctx.station.rules.repairs.in_grid(&grid, crafts),
-        };
+        let made = special.make(&grid, crafts, &self.ctx.station.rules.repairs);
         let mismatch = GridCraftError::Validation(ValidationError::GridMismatch);
         let made = made.ok_or_else(|| mismatch.status())?;
         let mut used = made.used.iter().map(|cell| ExpectedConsumption {

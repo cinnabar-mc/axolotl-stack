@@ -38,8 +38,8 @@ Chosen option: one pass over the chunks (`crates/unastar/src/server/game/chunk_w
   out its part in the next tick. A write is dropped when something else came to its place meanwhile.
 - **The tick.** What is due, then the chunks, then the entities, then the circuit's decision.
 
-It is built in two steps: random ticks, sand, scheduled ticks and liquids first, block actors and the circuit second. Fire and stored
-commands still run apart. Of 0051, the per-chunk queues and the order of ticks inside a chunk stay.
+It is built in two steps: random ticks, sand, scheduled ticks and liquids first, block actors and the circuit second. Fire has its turn
+with the scheduled ticks since; stored commands still run apart. Of 0051, the per-chunk queues and the order of ticks inside a chunk stay.
 
 ### Consequences
 

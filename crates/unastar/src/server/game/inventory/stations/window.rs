@@ -148,7 +148,6 @@ pub fn close_lost_stations(
                 server_initiated_close: true,
             },
         );
-        super::super::return_ui_items(world, player);
     }
 }
 

@@ -63,7 +63,7 @@ ask = ["^blocks:minecraft:(un)?powered_comparator \\|", "^blocks:minecraft:(deny
 id = "B13"
 title = "Vaults"
 work = 1
-ask = ["^blocks:minecraft:trial_spawner \\|", "^blocks:minecraft:vault \\|"]
+ask = ["^blocks:minecraft:trial_spawner \\|", "^blocks:minecraft:vault \\|", "^systems:player\\.status_effects .*Trial Omen"]
 
 [[session]]
 id = "B12"
@@ -384,7 +384,7 @@ ask = [
 id = "X1"
 title = "Redstone, and the order of a tick"
 work = 2
-ask = ["^systems:world\\.chunk_ticking \\| (with players and ticking areas at once|the moves of pistons that end|what the circuit decided)"]
+ask = ["^systems:world\\.chunk_ticking \\| (with players and ticking areas at once|the moves of pistons that end|what the circuit decided|a view cuts its corners)", "^systems:world\\.redstone \\|"]
 
 [[session]]
 id = "X2"

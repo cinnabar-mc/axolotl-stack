@@ -59,7 +59,7 @@ the rate of the ticks before would give 182 ± 12, by chance 91 ± 9.
 - In a turn it ages by one with a chance of one in three (the first turn: 105 of 320). On grass and stone it goes out with the step after age 3, on netherrack it
   never ages.
 
-Ours (`fire/mod.rs`): the first turn after 30 to 39 ticks, and the random tick speed is not looked at.
+Ours: the same (`fire/mod.rs`), in the turn of its chunk.
 
 **A record** goes from the jukebox into the hopper below 1,442 ticks after a hopper put it in ("11", 71 seconds), 16 of 16; the comparator beside reads it
 until then [`order_rest`, `jukebox`].
@@ -68,7 +68,7 @@ until then [`order_rest`, `jukebox`].
 keeps it. When one leaves the area by `/tp`, the order changes to one grouped by chunk, oldest first within each, and making a
 new entity brings the first order back. Both runs agree tick by tick, but no rule was found that covers all of it.
 
-Ours: the same order (`server/game/chunk_work.rs`, decision 0151). Fire still runs over the whole world after the entities, stored commands
+Ours: the same order (`server/game/chunk_work.rs`, decision 0151). Stored commands still run
 after the circuit, and the order of the entities is our own.
 
 ## L2. The edge of the simulation distance
@@ -262,7 +262,8 @@ actors of one chunk have no fixed order on BDS, and the order is drawn anew all 
 were given one item every 10 ticks won 960 contests like a tossed coin, neighbours independent [`contests`].
 
 Observers, dust and repeaters have one: L1, step 3. What the committed circuit sweeps show stays as it is
-(`measured/redstone/`), the five observers that pulsed a tick early included.
+(`measured/redstone/`). The five observers there that pulsed early stood across the border of two chunks, by the sweep's layout: what they
+watched changed in the turn of the chunk before theirs, whose clock was a tick behind.
 
 ## R5. Hoppers
 
