@@ -13,7 +13,7 @@ Each domain's first line is its headline: the rows its family table, gap list an
 | Domain | Rows | Missing | Partial | Done | Verified | N/A | Done+verified |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | [Entities](#entities): actor rows (summon and replication) | 137 | 94 | 2 | 3 | 34 | 4 | 27.8% |
-| Entities: behaviour sub-rows (components, spawn rules) | 4082 | 850 | 2354 | 663 | 169 | 46 | 20.6% |
+| Entities: behaviour sub-rows (components, spawn rules) | 4082 | 843 | 2295 | 728 | 170 | 46 | 22.2% |
 | [Blocks](#blocks) | 1477 | 0 | 296 | 579 | 435 | 167 | 77.4% |
 | [Items](#items): behaviour sub-rows (food, durability, placement, ...) | 2347 | 69 | 244 | 1072 | 787 | 175 | 85.6% |
 | Items: registered (exists in the registry, no behaviour) | 2076 | 0 | 0 | 2076 | 0 | 0 | 100.0% |
@@ -141,29 +141,29 @@ Sub-rows by facet, most incomplete first (30 of 371):
 | type_family | 124 | 1 | 87 | 35 | 0 | 1 | 28.5% |
 | collision_box | 124 | 0 | 87 | 21 | 15 | 1 | 29.3% |
 | pushable_by_entity | 109 | 0 | 85 | 24 | 0 | 0 | 22.0% |
-| breathable | 84 | 1 | 83 | 0 | 0 | 0 | 0.0% |
 | conditional_bandwidth_optimization | 116 | 83 | 0 | 26 | 6 | 1 | 27.8% |
 | health | 94 | 1 | 69 | 12 | 11 | 1 | 24.7% |
 | is_hidden_when_invisible | 92 | 1 | 64 | 0 | 27 | 0 | 29.3% |
 | movement | 92 | 0 | 65 | 11 | 16 | 0 | 29.3% |
 | hurt_on_condition | 87 | 0 | 63 | 23 | 0 | 1 | 26.7% |
 | jump.static | 79 | 0 | 59 | 18 | 2 | 0 | 25.3% |
-| can_climb | 57 | 0 | 57 | 0 | 0 | 0 | 0.0% |
+| breathable | 84 | 1 | 57 | 26 | 0 | 0 | 31.0% |
 | loot | 78 | 0 | 55 | 22 | 0 | 1 | 28.6% |
 | spawn_rules | 59 | 5 | 50 | 4 | 0 | 0 | 6.8% |
 | experience_reward | 80 | 0 | 53 | 27 | 0 | 0 | 33.8% |
 | behavior.look_at_player | 69 | 0 | 51 | 18 | 0 | 0 | 26.1% |
 | despawn | 76 | 0 | 49 | 27 | 0 | 0 | 35.5% |
 | navigation.walk | 66 | 0 | 47 | 18 | 1 | 0 | 28.8% |
-| movement.basic | 65 | 0 | 46 | 18 | 1 | 0 | 29.2% |
 | behavior.random_stroll | 64 | 0 | 45 | 19 | 0 | 0 | 29.7% |
 | leashable | 43 | 38 | 5 | 0 | 0 | 0 | 0.0% |
+| movement.basic | 65 | 0 | 43 | 20 | 2 | 0 | 33.8% |
 | leashable_to | 42 | 37 | 5 | 0 | 0 | 0 | 0.0% |
 | behavior.float | 49 | 0 | 40 | 9 | 0 | 0 | 18.4% |
 | behavior.random_look_around | 55 | 0 | 37 | 18 | 0 | 0 | 32.7% |
 | rideable | 36 | 26 | 10 | 0 | 0 | 0 | 0.0% |
 | damage_sensor | 39 | 0 | 35 | 3 | 1 | 0 | 10.3% |
 | scale | 47 | 0 | 34 | 8 | 5 | 0 | 27.7% |
+| can_climb | 57 | 0 | 32 | 25 | 0 | 0 | 43.9% |
 | is_baby | 44 | 0 | 32 | 11 | 1 | 0 | 27.3% |
 
 ### Entities gaps
@@ -210,18 +210,31 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 
 - a block overhead keeps the rain off a mob: `minecraft:enderman/hurt_on_condition`
 - a creeper's damage falls off from its middle, as TNT's does; only where it explodes was captured: `minecraft:creeper/explode`
+- a jump inside scaffolding climbs it at 0.15 a tick, as measured on the player, whose definition has the same component: `minecraft:endermite/block_climber`, `minecraft:silverfish/block_climber`
 - a player's eye counts at its standing height in every pose, so a zombie does not see, and does not hit, one that crawls or swims right under a ceiling: `minecraft:zombie/behavior.melee_box_attack`
 - an enderman tries 64 places to dodge a projectile (BDS: at least about 5): `minecraft:enderman/teleport`
 - every projectile is dodged like an arrow: `minecraft:enderman/teleport`
+- frozen through it takes 5 freezing damage every 40 ticks (Minecraft Wiki): `minecraft:magma_cube/freezing_vulnerable`
+- inside a solid block it takes 1 suffocation damage every 10 ticks from the first tick on (Minecraft Wiki), while its air falls: `minecraft:cave_spider/breathable`, `minecraft:creeper/breathable`, `minecraft:enderman/breathable`, `minecraft:endermite/breathable`, `minecraft:magma_cube/breathable`, `minecraft:silverfish/breathable`, `minecraft:slime/breathable`, `minecraft:spider/breathable`, `minecraft:bat/breathable`, `minecraft:chicken/breathable`, `minecraft:cow/breathable`, `minecraft:mooshroom/breathable` and 3 more
 - it also hits a target it cannot see, such as one behind a closed door: its goal sets track_target, which BDS was not measured with: `minecraft:cave_spider/behavior.melee_box_attack`, `minecraft:endermite/behavior.melee_box_attack`, `minecraft:silverfish/behavior.melee_box_attack`, `minecraft:spider/behavior.melee_box_attack`, `minecraft:wither_skeleton/behavior.melee_box_attack`, `minecraft:zoglin/behavior.melee_box_attack`
+- it does not look for ladders or vines on its paths, it only climbs one it walks into (Minecraft Wiki): `minecraft:bogged/can_climb`, `minecraft:cave_spider/can_climb`, `minecraft:creeper/can_climb`, `minecraft:drowned/can_climb`, `minecraft:enderman/can_climb`, `minecraft:endermite/can_climb`, `minecraft:husk/can_climb`, `minecraft:magma_cube/can_climb`, `minecraft:parched/can_climb`, `minecraft:silverfish/can_climb`, `minecraft:skeleton/can_climb`, `minecraft:slime/can_climb` and 13 more
 - it does not rain where it snows or in a biome without rain: `minecraft:enderman/hurt_on_condition`
 - it hits only what it sees, as measured on the zombie, whose goal does not set track_target either: `minecraft:drowned/behavior.melee_box_attack`, `minecraft:enderman/behavior.melee_box_attack`, `minecraft:husk/behavior.melee_box_attack`, `minecraft:zombie_pigman/behavior.melee_box_attack`, `minecraft:zombie_villager_v2/behavior.melee_box_attack`
+- it stands at the full height of the block: `minecraft:endermite/can_stand_on_powder_snow`, `minecraft:silverfish/can_stand_on_powder_snow`
+- it takes no suffocation damage because it breathes water (measured on the zombie, skeleton, wither skeleton and zombie pigman): `minecraft:bogged/breathable`, `minecraft:drowned/breathable`, `minecraft:husk/breathable`, `minecraft:parched/breathable`, `minecraft:stray/breathable`, `minecraft:zoglin/breathable`, `minecraft:zombie_villager_v2/breathable`
+- ladders and vines move it by the rules measured on the player, whose definition has the same component: `minecraft:bogged/can_climb`, `minecraft:cave_spider/can_climb`, `minecraft:creeper/can_climb`, `minecraft:drowned/can_climb`, `minecraft:enderman/can_climb`, `minecraft:endermite/can_climb`, `minecraft:husk/can_climb`, `minecraft:magma_cube/can_climb`, `minecraft:parched/can_climb`, `minecraft:silverfish/can_climb`, `minecraft:skeleton/can_climb`, `minecraft:slime/can_climb` and 13 more
+- measured on the spider only: `minecraft:cave_spider/behavior.leap_at_target`
+- one roll in 5 a tick starts a leap: `minecraft:cave_spider/behavior.leap_at_target`, `minecraft:spider/behavior.leap_at_target`
+- only blocks with the native solid flag suffocate (public references also name ice, farmland and dirt paths): `minecraft:cave_spider/breathable`, `minecraft:creeper/breathable`, `minecraft:enderman/breathable`, `minecraft:endermite/breathable`, `minecraft:magma_cube/breathable`, `minecraft:silverfish/breathable`, `minecraft:slime/breathable`, `minecraft:spider/breathable`, `minecraft:bat/breathable`, `minecraft:chicken/breathable`, `minecraft:cow/breathable`, `minecraft:mooshroom/breathable` and 3 more
+- out of air it takes 2 drowning damage as often as the hurt timer lets, every 10 ticks: its suffocate_time of 0 read by the rule measured on the player: `minecraft:cave_spider/breathable`, `minecraft:creeper/breathable`, `minecraft:enderman/breathable`, `minecraft:endermite/breathable`, `minecraft:magma_cube/breathable`, `minecraft:silverfish/breathable`, `minecraft:slime/breathable`, `minecraft:spider/breathable`, `minecraft:bat/breathable`, `minecraft:chicken/breathable`, `minecraft:cow/breathable`, `minecraft:mooshroom/breathable` and 3 more
 - pistons push every mob, also those without minecraft:pushable_by_block (the vex and the bat); what BDS does with those was not measured: `minecraft:bogged/pushable_by_block`
 - rain ends for mobs with /weather clear when our rain level says so: `minecraft:enderman/hurt_on_condition`
 - sight is a line from eye to eye that no collision box crosses; BDS was measured at a closed door only: `minecraft:zombie/behavior.melee_box_attack`
 - sky light alone decides whether daylight makes an enderman teleport: `minecraft:enderman/teleport`
 - the ambient.in.water name is chosen by the is_underwater rule (the breathing point below the water's surface); when BDS chooses it is not measured: `minecraft:drowned/ambient_sound_interval`
+- the head it breathes with is at 0.85 of the box height: `minecraft:bogged/breathable`, `minecraft:cave_spider/breathable`, `minecraft:creeper/breathable`, `minecraft:drowned/breathable`, `minecraft:enderman/breathable`, `minecraft:endermite/breathable`, `minecraft:husk/breathable`, `minecraft:magma_cube/breathable`, `minecraft:parched/breathable`, `minecraft:silverfish/breathable`, `minecraft:skeleton/breathable`, `minecraft:slime/breathable` and 14 more
 - the jitter of a teleport toward a far target, and its fallback to a random attempt: `minecraft:enderman/teleport`
+- the target is 1.5 to 4 blocks from the feet, measured to a player's eyes: `minecraft:cave_spider/behavior.leap_at_target`, `minecraft:spider/behavior.leap_at_target`
 
 ## Blocks
 
@@ -781,7 +794,7 @@ Cross-cutting gameplay systems with no data source to enumerate them from; this 
 **mobs**
 
 - `mobs.natural_spawning`: caps, herds, brightness and despawning work for implemented mobs; rules with delay_filter, mob_event_filter, player_in_village_filter, spawn_event, is_experimental or non-tag biome filters never spawn; no weather (adjust_for_weather); block identities resolved by name string; sky light does not spread sideways, so covered ground with open sides is dark by day and monsters spawn there
-- `mobs.pathfinding`: ground navigation with diagonals, doors, jumps and drops; a target standing in the cell of a door is not pathed to, so not attacked (BDS's zombie walks up to it, bds-1.26.51-melee-door.json); no swimming, flying, hovering or climbing navigation; block identities resolved by name string
+- `mobs.pathfinding`: ground navigation with diagonals, doors, jumps and drops; a target standing in the cell of a door is not pathed to, so not attacked (BDS's zombie walks up to it, bds-1.26.51-melee-door.json); no swimming, flying or hovering navigation; mobs climb ladders and vines they walk into but do not look for them; block identities resolved by name string
 - missing: `mobs.end_fight`, `mobs.game_events`, `mobs.leads`, `mobs.patrols_and_phantoms`, `mobs.raids`, `mobs.riding`, `mobs.villages`, `mobs.wither_summoning`
 
 **performance**

@@ -872,10 +872,10 @@ fn slowness_slows_a_vexs_push() {
 
 /// How a spider the player just hurt, two blocks away by day, leaves the air
 /// it was knocked into: whether it leapt before it landed.
-fn leaps_when_knocked_up(seed: u64) -> bool {
+fn leaps_when_knocked_up(identifier: &str, seed: u64) -> bool {
     let mut a = floor(seed, Difficulty::Normal, GameMode::Survival);
     crate::world::clock::set_time(a.world(), 6_000);
-    let spider = a.adult("minecraft:spider", DVec3::new(14.5, SURFACE, 12.5));
+    let spider = a.adult(identifier, DVec3::new(14.5, SURFACE, 12.5));
     a.ticks(20);
     a.world().get_mut::<Position>(spider).unwrap().0 = DVec3::new(14.5, SURFACE, 12.5);
     a.world().get_mut::<Velocity>(spider).unwrap().0 = DVec3::ZERO;
@@ -916,10 +916,12 @@ fn leaps_when_knocked_up(seed: u64) -> bool {
 /// One that starts its chase on the ground never leaps.
 #[test]
 fn a_spider_leaps_when_it_takes_its_target_in_mid_air() {
-    let leapt = (0..20)
-        .filter(|&seed| leaps_when_knocked_up(400 + seed))
-        .count();
-    assert!(leapt >= 6, "{leapt} of 20 leapt");
+    for identifier in ["minecraft:spider", "minecraft:cave_spider"] {
+        let leapt = (400..420)
+            .filter(|&seed| leaps_when_knocked_up(identifier, seed))
+            .count();
+        assert!(leapt >= 6, "{identifier}: {leapt} of 20 leapt");
+    }
 
     let mut a = floor(420, Difficulty::Normal, GameMode::Survival);
     let spider = a.adult("minecraft:spider", DVec3::new(4.5, SURFACE, 12.5));
