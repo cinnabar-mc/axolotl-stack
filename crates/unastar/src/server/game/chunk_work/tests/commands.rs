@@ -7,9 +7,11 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use super::machines::{Offset, Scene, cases};
 use super::*;
 use crate::command::Operator;
+use crate::command::exec::{Kicked, ServerSettings, StopRequested};
 use crate::entity::components::Position;
 use crate::entity::player_life::Dead;
 use crate::entity::systems::BlockSource;
+use crate::protection::Protection;
 use crate::registry::BlockRegistry;
 use crate::registry::block::StateValue;
 use crate::server::game::blocks::set_block;
@@ -219,11 +221,16 @@ fn a_command_may_replace_what_has_yet_to_act() {
     }
 }
 
-/// A command moves the only player into another chunk, or kills it, in the turn of the
-/// chunk it stands in: the rest of the turn is done.
+/// A command moves the only player into another chunk, kills it or kicks it, in the turn
+/// of the chunk it stands in: the rest of the turn is done.
 #[test]
-fn a_command_may_move_or_kill_the_players() {
-    for command in ["tp Steve 20 80 8", "tp Steve 8 90 8", "kill Steve"] {
+fn a_command_may_move_kill_or_kick_the_players() {
+    for (command, becomes) in [
+        ("tp Steve 20 80 8", [true, false, false]),
+        ("tp Steve 8 90 8", [true, false, false]),
+        ("kill Steve", [false, true, false]),
+        ("kick Steve", [false, false, true]),
+    ] {
         let mut scene = busy_scene();
         load(scene.world(), (1, 0));
         let player = scene.player("Steve");
@@ -235,27 +242,37 @@ fn a_command_may_move_or_kill_the_players() {
         let world = scene.world();
         let moved = world.get::<Position>(player).unwrap().0 != before;
         let dead = world.get::<Dead>(player).is_some();
-        assert_eq!(
-            (moved, dead),
-            (command != "kill Steve", command == "kill Steve")
-        );
+        let kicked = world.get::<Kicked>(player).is_some();
+        assert_eq!([moved, dead, kicked], becomes, "{command}");
         assert!(hopper_moved(world), "{command}");
     }
 }
 
-/// A stored command stops no server, saves nothing and holds no save back, whoever wrote
-/// it: those are above its rights, in the turn as elsewhere, and the turn goes on.
+/// A repeating block stops no server, holds no save back, makes no operator and changes
+/// neither the server's settings nor its protection, however often it tries: all of that
+/// is above its rights, and the turn goes on.
 #[test]
 fn a_command_stops_nothing_in_the_middle_of_a_turn() {
-    for command in ["stop", "save hold", "op Steve", "kick Steve"] {
+    for command in [
+        "stop",
+        "save hold",
+        "op Steve",
+        "permission set Steve operator",
+        "execute as Steve run op Steve",
+        "changesetting allow-cheats false",
+        "reloadconfig",
+    ] {
         let mut scene = busy_scene();
         let player = scene.player("Steve");
+        let protection = Protection::of(scene.world());
         stored(scene.world(), at([14, 0, 14]), command, 1);
         for _ in 0..30 {
             scene.tick();
         }
         let world = scene.world();
-        assert!(!world.contains_resource::<crate::command::exec::StopRequested>());
+        assert!(!world.contains_resource::<StopRequested>(), "{command}");
+        assert!(!world.contains_resource::<ServerSettings>(), "{command}");
+        assert_eq!(Protection::of(world), protection, "{command}");
         assert!(world.get::<Operator>(player).is_none(), "{command}");
         assert!(hopper_moved(world), "{command}");
     }
