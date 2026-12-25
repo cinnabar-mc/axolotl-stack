@@ -15,7 +15,9 @@ use rand::rngs::StdRng;
 use super::control::{Body, LookControl, MoveControl, PathFollower, wrap_degrees, yaw_toward};
 use super::deliver::Recipient;
 use super::nearby::{MobView, Nearby, PlayerView};
-use super::path::{PathBlockTable, WalkPolicy, find_path, ground_below, random_targets};
+use super::path::{
+    PathBlockTable, WalkBudget, WalkPolicy, find_path, ground_below, random_targets,
+};
 use crate::entity::components::PhysicsBody;
 use crate::entity::goal_selector::{GoalCallbacks, GoalControls, GoalId, GoalKind, GoalSpec};
 use crate::entity::mob::combat::ram::RamWork;
@@ -1288,6 +1290,7 @@ pub struct GoalStates {
     pub(super) follow: super::follow_mob::FollowState,
     pub(super) block_seat: super::block_seat::BlockSeatState,
     pub(super) walks: super::village_walks::VillageWalks,
+    pub(super) walk: super::path::WalkShare,
     pub(super) pet_night: super::pet_night::PetNight,
     /// The next tick a way back into the home restriction is looked for.
     pub(super) home_search: u64,
@@ -1395,7 +1398,12 @@ impl<'a> GoalContext<'a> {
         let feet = self.body.feet;
         let start = lava_feet(self.world, self.physics, feet.floor().as_ivec3())
             .map_or(feet, |level| feet.with_y(level));
-        find_path(
+        let budget = self.world.get_resource::<WalkBudget>();
+        if budget.is_some_and(|budget| !budget.allows(self.tick, self.states.walk.searched)) {
+            self.states.walk.refused = Some(self.tick);
+            return false;
+        }
+        let found = find_path(
             self.world,
             self.table,
             self.physics,
@@ -1406,7 +1414,18 @@ impl<'a> GoalContext<'a> {
             goal,
             &mut self.states.scratch,
             &mut self.states.staging,
-        ) || (self.amphibious() && self.path_across_shore(goal))
+        );
+        self.states.walk.searched = Some(self.tick);
+        if let Some(budget) = budget {
+            budget.keep(self.states.scratch.spent);
+        }
+        found || (self.amphibious() && self.path_across_shore(goal))
+    }
+
+    /// Whether a path was not even looked for in this tick, because the others had
+    /// used up its search nodes: that there is no way is not known then.
+    pub(super) fn search_refused(&self) -> bool {
+        self.states.walk.refused == Some(self.tick)
     }
 
     /// Search a path onto the ground under `point` into the staging buffer.

@@ -27,9 +27,9 @@
 //! at most [`MAX_TICKS`] of them: a burning forest burns slower instead of
 //! stalling the server. Fire burns within the simulation distance only: in a
 //! chunk that does not tick it sleeps until the chunk ticks again, so a
-//! forest fire never outruns the players. A fire whose chunk was not loaded
-//! when its tick came waits again after its next random tick
-//! ([`random_tick`]).
+//! forest fire never outruns the players. A fire's wait is saved with its
+//! chunk (`super::waits`); one of a world saved without it waits again after
+//! its next random tick ([`random_tick`]).
 
 use std::collections::{BTreeMap, HashMap};
 use std::ops::RangeInclusive;
@@ -178,7 +178,9 @@ impl FireTicks {
     }
 }
 
-/// The fires that wait for their tick, and the ticks until it (`super::waits`).
+/// The fires that wait for their tick, and the ticks until it (`super::waits`). The
+/// queues also have the turns of fires that went out, so each block is asked for the
+/// one that counts.
 pub(super) fn left(world: &World) -> Vec<(IVec3, u64)> {
     let (Some(ticks), Some(now)) = (
         world.get_resource::<FireTicks>(),
@@ -186,12 +188,20 @@ pub(super) fn left(world: &World) -> Vec<(IVec3, u64)> {
     ) else {
         return Vec::new();
     };
-    let due = ticks.due.iter().flat_map(|(at, fires)| {
-        let left = at.saturating_sub(now.current);
-        fires.iter().map(move |pos| (*pos, left))
-    });
-    let asleep = ticks.asleep.values().flatten().map(|pos| (*pos, 1));
-    due.chain(asleep).collect()
+    let burns = |pos: IVec3| {
+        world
+            .block_at(pos)
+            .is_some_and(|state| BLOCKS.fire.contains(&state))
+    };
+    ticks
+        .waiting
+        .iter()
+        .filter(|(pos, _)| burns(**pos))
+        .map(|(pos, &at)| match at {
+            ASLEEP => (*pos, 1),
+            at => (*pos, at.saturating_sub(now.current)),
+        })
+        .collect()
 }
 
 /// Have the fires of a chunk that loaded tick once those ticks are over.

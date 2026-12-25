@@ -63,7 +63,7 @@ pub(crate) use banner::dress as dress_banner;
 pub(crate) use bed::dress as dress_bed;
 pub(crate) use bell::ring_powered as ring_powered_bell;
 pub(crate) use brushable::{brush, is_suspicious};
-pub(crate) use cauldron::is_mixed as is_mixed_cauldron;
+pub(crate) use cauldron::{holds_lava, is_mixed as is_mixed_cauldron};
 pub(crate) use composter::{empty_composter, fill_composter};
 pub(crate) use lectern::turn_page;
 pub(crate) use note_block::play as play_note_block;

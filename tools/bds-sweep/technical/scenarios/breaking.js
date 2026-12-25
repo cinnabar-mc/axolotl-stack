@@ -1,13 +1,13 @@
 // B3: how long a survival player takes to break every block, by hand and with a tool: the ticks from BDS's report of the
 // hit to its report of the break, and what the break wore off the tool. Eight players work through their own lists.
-import { ItemStack, system, world } from '@minecraft/server';
+import { BlockPermutation, ItemStack, system, world } from '@minecraft/server';
 import { PLAYERS, PLACES, options as eight, ready, sweep } from './clicks.js';
 import { shared } from './shared.js';
 
 export const options = eight;
 const CELL = [0, 0, 2];
 // The floors tried in turn until the block stands; stone closes every other side but the player's.
-const FLOORS = ['stone', 'grass_block', 'farmland', 'sand', 'soul_sand', 'end_stone'];
+const FLOORS = ['stone', 'grass_block', 'farmland', 'sand', 'soul_sand', 'end_stone', 'redstone_block'];
 const WAIT = 60;
 const events = {};
 const damage = (stack) => stack?.getComponent('minecraft:durability')?.damage ?? 0;
@@ -31,9 +31,19 @@ const lay = (c, block, floor) => {
   c.fill([-1, 0, 2], [1, 2, 3], 'stone');
   c.set(CELL, 'air');
   c.set([0, -1, 2], floor);
-  c.run(`setblock ${c.text(CELL)} ${block}`, false);
+  try {
+    c.dimension.runCommand(`setblock ${c.text(CELL)} ${block}`);
+  } catch (error) {
+    // Two slabs of wool or concrete make a block /setblock does not know.
+    try {
+      c.block(CELL).setPermutation(BlockPermutation.resolve(`minecraft:${block}`));
+    } catch (refusal) {
+      // `does not stand` says it.
+    }
+  }
 };
-const there = (c, block) => c.describe(CELL).split('[')[0] === block;
+// A hit lights redstone ore, and coral dies while it is broken.
+const there = (c, block) => [block, `lit_${block}`, `dead_${block}`].includes(c.describe(CELL).split('[')[0]);
 // One step of a player's work a tick; `c.job` is what is going on.
 const step = (c, player, jobs) => {
   const job = c.job;

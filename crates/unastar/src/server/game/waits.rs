@@ -13,7 +13,7 @@
 //! Dispensers, droppers and crafters say in their own actor that they are to fire
 //! (`containers::dispenser`).
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use bevy_ecs::prelude::*;
 use glam::IVec3;
@@ -82,25 +82,38 @@ fn all(world: &World) -> Vec<Waiting> {
     all
 }
 
-/// What waits in the chunks `of`, by chunk.
-pub(crate) fn left(world: &World, of: &HashSet<(i32, i32)>) -> HashMap<(i32, i32), Vec<Waiting>> {
-    let mut out: HashMap<(i32, i32), Vec<Waiting>> = HashMap::new();
-    for waiting in all(world) {
-        let chunk = world_to_chunk_coords(waiting.0.x, waiting.0.z);
-        if of.contains(&chunk) {
-            out.entry(chunk).or_default().push(waiting);
+/// What waits in a dimension, by chunk. Finding it goes through every queue and the
+/// whole circuit, so whoever saves many chunks while nothing changes reckons once and
+/// hands it on.
+#[derive(Debug, Default)]
+pub(crate) struct Waits(HashMap<(i32, i32), Vec<Waiting>>);
+
+impl Waits {
+    pub(crate) fn reckon(world: &World) -> Self {
+        #[cfg(test)]
+        if let Some(reckoned) = world.get_resource::<Reckoned>() {
+            reckoned
+                .0
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         }
+        let mut chunks: HashMap<(i32, i32), Vec<Waiting>> = HashMap::new();
+        for waiting in all(world) {
+            let chunk = world_to_chunk_coords(waiting.0.x, waiting.0.z);
+            chunks.entry(chunk).or_default().push(waiting);
+        }
+        Self(chunks)
     }
-    out
+
+    /// What waits in the chunk at `pos`.
+    pub(crate) fn of(&self, pos: (i32, i32)) -> &[Waiting] {
+        self.0.get(&pos).map_or(&[], Vec::as_slice)
+    }
 }
 
-/// The loaded chunks where something waits.
-pub(crate) fn chunks(world: &World) -> HashSet<(i32, i32)> {
-    all(world)
-        .into_iter()
-        .map(|(pos, ..)| world_to_chunk_coords(pos.x, pos.z))
-        .collect()
-}
+/// How often [`Waits::reckon`] ran in a world whose test put this into it.
+#[cfg(test)]
+#[derive(Resource, Default)]
+pub(crate) struct Reckoned(pub(crate) std::sync::atomic::AtomicUsize);
 
 /// Storage has records of waits for the chunk. They get old, so it is to be written
 /// again when the server stops or the chunk unloads, waits or not. In between nothing
@@ -111,9 +124,9 @@ pub(crate) struct StoredWaits;
 
 /// Put `waiting` into the copy of a chunk that is about to be written: into the actor
 /// of the block, or into one that is nothing but the record.
-pub(crate) fn store(chunk: &mut Chunk, waiting: Vec<Waiting>) {
+pub(crate) fn store(chunk: &mut Chunk, waiting: &[Waiting]) {
     let mut records: HashMap<IVec3, HashMap<String, NBTTag>> = HashMap::new();
-    for (pos, wait, ticks) in waiting {
+    for &(pos, wait, ticks) in waiting {
         if records.len() >= MAX_RECORDS && !records.contains_key(&pos) {
             continue;
         }
@@ -192,6 +205,14 @@ fn take_out(chunk: &mut Chunk, waiting: &mut Vec<Waiting>) -> bool {
         });
     });
     true
+}
+
+/// The records in the copy of a chunk that was written.
+#[cfg(test)]
+pub(crate) fn records(chunk: &Chunk) -> Vec<Waiting> {
+    let mut waiting = Vec::new();
+    take_out(&mut chunk.clone(), &mut waiting);
+    waiting
 }
 
 /// Whether the bytes of `actor` name our record: few do, and the others need no

@@ -402,6 +402,44 @@ fn respawns_at_the_world_spawn_spread_by_the_rule() {
     assert!(places.len() > 4, "{places:?}");
 }
 
+/// Who joins for the first time is told of a place around the spawn, once its
+/// columns are loaded; with `spawnRadius` 0 of none, which is the spawn itself.
+#[test]
+fn a_first_join_stands_around_the_world_spawn() {
+    use crate::world::rules::StartGameWorldState;
+    let mut h = harness(Difficulty::Normal);
+    let spawn = IVec3::new(0, 16, 0);
+    let place = super::super::respawn::standing_in(spawn);
+    h.world()
+        .insert_resource(super::super::respawn::WorldSpawn(place));
+    h.rules()
+        .set_value("spawnRadius", GameRuleValue::Int(2))
+        .unwrap();
+    let state = h.world().resource::<StartGameWorldState>().clone();
+    let mut places = std::collections::BTreeSet::new();
+    for _ in 0..24 {
+        let mut answer = state.ask_first_place();
+        let place = (0..1000).find_map(|_| {
+            h.tick();
+            std::thread::sleep(std::time::Duration::from_millis(1));
+            answer.try_recv().ok()
+        });
+        let block = super::super::respawn::feet_block(place.expect("an answer"));
+        assert_eq!(block.y, spawn.y);
+        let away = block - spawn;
+        assert!(away.x.abs() <= 2 && away.z.abs() <= 2, "{away}");
+        places.insert(away.to_array());
+    }
+    assert!(places.len() > 4, "{places:?}");
+    h.rules()
+        .set_value("spawnRadius", GameRuleValue::Int(0))
+        .unwrap();
+    let mut answer = state.ask_first_place();
+    h.tick();
+    assert!(answer.try_recv().is_err(), "the spawn itself");
+    assert!(state.take_first_joins().is_empty());
+}
+
 /// The feet of a player in the middle of `block`.
 fn standing(block: IVec3) -> DVec3 {
     super::super::respawn::standing_in(block) - DVec3::Y * PLAYER_EYE_HEIGHT

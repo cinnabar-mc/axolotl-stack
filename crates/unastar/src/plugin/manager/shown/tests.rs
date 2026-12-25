@@ -5,8 +5,9 @@
 use bevy_ecs::prelude::Entity;
 use jolyne::valentine::{
     ClientboundDataDrivenUiCloseScreenPacket, ClientboundDataDrivenUiReloadPacket,
-    ClientboundDataDrivenUiShowScreenPacket, ClientboundDataStorePacket, McpePacketData,
-    RemoveVolumeEntityPacket,
+    ClientboundDataDrivenUiShowScreenPacket, ClientboundDataStorePacket, McpePacket,
+    McpePacketData, PartyDestinationCookieResponsePacket, RemoveVolumeEntityPacket,
+    ServerboundDataDrivenScreenClosedPacket, ServerboundDataStorePacket,
 };
 use wasmtime::Store;
 use wasmtime::component::Resource;
@@ -15,6 +16,7 @@ use wasmtime_wasi::WasiCtx;
 use super::super::wit_bindings::unastar::plugin::types::HostPlayer;
 use super::super::{HostContext, create_store, with_world};
 use super::*;
+use crate::ecs::events::{EventBuffer, ServerEvent};
 use crate::entity::mob::{SpawnCause, spawn_mob};
 use crate::plugin::manifest::{PluginId, PluginLimits};
 use crate::server::game::capture_replay::Replay;
@@ -117,24 +119,26 @@ fn a_screen_opens_after_its_data_and_closes_again() {
     let id = guest
         .call(|host, player| host.show_screen(player, "example:shop".into(), Some(7)))
         .unwrap();
-    guest.call(|host, player| {
-        let again = Resource::new_own(player.rep());
-        let third = Resource::new_own(player.rep());
-        let fourth = Resource::new_own(player.rep());
-        host.update_data(
-            player,
-            vec![wit::DataChange::Property(wit::DataProperty {
-                store: "shop".into(),
-                property: "prices".into(),
-                json: r#"{"cake": 3}"#.into(),
-            })],
-        )?
-        .unwrap();
-        host.show_screen(again, "example:shop".into(), None)?
+    guest
+        .call(|host, player| {
+            let again = Resource::new_own(player.rep());
+            let third = Resource::new_own(player.rep());
+            let fourth = Resource::new_own(player.rep());
+            host.update_data(
+                player,
+                vec![wit::DataChange::Property(wit::DataProperty {
+                    store: "shop".into(),
+                    property: "prices".into(),
+                    json: r#"{"cake": 3}"#.into(),
+                })],
+            )?
             .unwrap();
-        host.reload_screens(third)?;
-        host.close_screen(fourth, Some(id))
-    });
+            host.show_screen(again, "example:shop".into(), None)?
+                .unwrap();
+            host.reload_screens(third)?.unwrap();
+            host.close_screen(fourth, Some(id))
+        })
+        .unwrap();
     let sent = guest.sent();
     let [data, show, reload, close] = sent.as_slice() else {
         panic!("{sent:?}");
@@ -263,12 +267,72 @@ fn a_player_has_a_bounded_number_of_stores() {
             property: "p".into(),
             json: "0".into(),
         });
-        guest
-            .call(|host, player| host.update_data(player, vec![change]))
-            .unwrap();
+        let said = guest.call(|host, player| host.update_data(player, vec![change]));
+        assert_eq!(said.is_ok(), store < 64, "{store}: {said:?}");
         updates += guest.sent().len();
     }
     assert_eq!(updates, 64);
+    // One change too many refuses the others with it, and none is counted.
+    let change = |store: &str, property: usize| {
+        wit::DataChange::Property(wit::DataProperty {
+            store: store.into(),
+            property: format!("p{property}"),
+            json: "0".into(),
+        })
+    };
+    let half = |from: usize| -> Vec<wit::DataChange> {
+        let properties = from..from + 200;
+        properties.map(|p| change("store 0", p)).collect()
+    };
+    let (first, second) = (half(0), half(200));
+    guest
+        .call(|host, player| host.update_data(player, first))
+        .unwrap();
+    guest.sent();
+    guest.refuses("properties in a store", |host, player| {
+        host.update_data(player, second)
+    });
+    guest
+        .call(|host, player| host.update_data(player, vec![change("store 0", 201)]))
+        .unwrap();
+    let sent = guest.sent();
+    let [McpePacketData::ClientboundDataStorePacket(data)] = sent.as_slice() else {
+        panic!("{sent:?}");
+    };
+    assert!(matches!(
+        &data.updates[..],
+        [wire::ClientboundDataStorePacketUpdatesItem::DataStoreChange(change)]
+            if change.update_count == 1
+    ));
+}
+
+/// A plugin that draws in a loop is told when it is enough, and leaves room for
+/// everything else the player is sent; the next tick it may go on.
+#[test]
+fn a_plugin_shows_a_player_only_so_much_in_a_tick() {
+    let mut guest = Guest::new();
+    let mut drawn = 0;
+    for _ in 0..1_100 {
+        let one = shape(wit::ShapeKind::Sphere(8));
+        let said = guest.call(|host, player| host.draw_shape(player, one));
+        assert_eq!(guest.sent().len(), usize::from(said.is_ok()));
+        match said {
+            Ok(_) => drawn += 1,
+            Err(error) => assert!(error.contains("enough for one tick"), "{error}"),
+        }
+    }
+    assert_eq!(drawn, 128);
+    guest.refuses("enough for one tick", |host, player| {
+        host.show_form(
+            player,
+            r#"{"type":"form","title":"a","content":"b","buttons":[]}"#.into(),
+        )
+    });
+    super::super::begin_fuel_budget(&mut guest.store, &PluginLimits::default()).unwrap();
+    guest
+        .call(|host, player| host.send_toast(player, "Hi".into(), "again".into()))
+        .unwrap();
+    assert_eq!(guest.sent().len(), 1);
 }
 
 fn shape(kind: wit::ShapeKind) -> wit::Shape {
@@ -325,9 +389,18 @@ fn a_shape_is_drawn_changed_and_removed() {
     };
     assert_eq!(guest.sent(), [shapes(vec![drawn.clone()]).into()]);
 
+    let cow = spawn_mob(
+        guest.game.world(),
+        "minecraft:cow",
+        FEET,
+        0.0,
+        SpawnCause::Spawned,
+    )
+    .unwrap();
+    let cow = guest.game.world().get::<RuntimeId>(cow).unwrap().0;
     let ball = || wit::Shape {
         lifetime: Some(5.0),
-        attached_to: Some(77),
+        attached_to: Some(cow),
         ..shape(wit::ShapeKind::Sphere(12))
     };
     guest
@@ -337,7 +410,7 @@ fn a_shape_is_drawn_changed_and_removed() {
         shape_type: Some(ShapeType::Sphere),
         total_time_left: Some(5.0),
         attached_to_entity_id: Some(wire::ActorUniqueId {
-            actor_unique_id: 77,
+            actor_unique_id: cow,
         }),
         extra_shape_data: ShapeData::SphereDataPayload(wire::SphereDataPayload {
             num_segments: 12,
@@ -358,6 +431,14 @@ fn a_shape_is_drawn_changed_and_removed() {
     guest.refuses("gave nothing the id 999", |host, player| {
         host.change_shape(player, 999, ball())
     });
+    guest.refuses("gave nothing the id 999", |host, player| {
+        host.remove_shapes(player, vec![id, 999])
+    });
+    let lost = wit::Shape {
+        attached_to: Some(cow + 1_000),
+        ..ball()
+    };
+    guest.refuses("no actor", |host, player| host.draw_shape(player, lost));
 }
 
 /// Every kind of shape goes out under its type and is read back the same.
@@ -456,6 +537,15 @@ fn a_shape_with_a_wrong_number_is_not_sent() {
             },
         ),
         ("the size", shape(wit::ShapeKind::Box(nowhere))),
+        (
+            "the scale",
+            wit::Shape {
+                scale: 1_001.0,
+                ..sphere()
+            },
+        ),
+        ("segments", shape(wit::ShapeKind::Sphere(0))),
+        ("segments", shape(wit::ShapeKind::Circle(0))),
     ];
     let mut guest = Guest::new();
     for (why, shape) in wrong {
@@ -499,14 +589,15 @@ fn a_volume_is_added_once_and_removed_from_its_dimension() {
     );
     assert_eq!(fog.0.get("priority"), Some(&NBTTag::Int(3.into())));
 
-    guest.call(|host, player| host.remove_volume(player, id));
+    guest
+        .call(|host, player| host.remove_volume(player, id))
+        .unwrap();
     let removed = RemoveVolumeEntityPacket {
         entity_network_id: wire::EntityNetId { raw_id: id },
         dimension_type: wire::DimensionType { value: 0 },
     };
     assert_eq!(guest.sent(), [removed.into()]);
-    guest.call(|host, player| host.remove_volume(player, id));
-    assert!(guest.sent().is_empty(), "it is gone already");
+    guest.refuses("no volume", |host, player| host.remove_volume(player, id));
 
     let far = wit::Volume {
         corners: (corner(i32::MIN, 0, 0), corner(0, 0, 0)),
@@ -682,11 +773,15 @@ fn a_rendering_setting_is_overridden_and_reset() {
         ("the value", Value::Number(f32::NAN)),
         ("the time of day", Value::ByTime(vec![(1.5, given)])),
         ("is empty", Value::ByTime(Vec::new())),
+        ("more than 255", Value::ByTime(vec![(0.5, given); 256])),
     ] {
         guest.refuses(why, |host, player| {
             host.override_graphics(player, parameter, value, None)
         });
     }
+    guest.refuses("three numbers", |host, player| {
+        host.override_graphics(player, Parameter::SunColor, Value::Number(1.0), None)
+    });
 }
 
 #[test]
@@ -805,4 +900,175 @@ fn presence_and_party_cookies_are_sent_as_given() {
     guest.refuses("the destination", |host, player| {
         host.send_party_cookie(player, "c".into(), intent, "x".repeat(65))
     });
+}
+
+impl Guest {
+    /// The client sends `packet`: what plugins hear of it.
+    fn hears(&mut self, packet: impl Into<McpePacket>) -> Vec<ClientMessage> {
+        let world = self.game.world();
+        world.resource_mut::<EventBuffer>().drain();
+        self.game.route(packet.into());
+        self.game
+            .world()
+            .resource_mut::<EventBuffer>()
+            .drain()
+            .into_iter()
+            .filter_map(|event| match event {
+                ServerEvent::ClientMessage {
+                    plugin_id, message, ..
+                } => {
+                    let script = matches!(message, ClientMessage::Script { .. });
+                    let owner = (!script).then(|| PluginId("test".into()));
+                    assert_eq!(plugin_id, owner);
+                    Some(message)
+                }
+                _ => None,
+            })
+            .collect()
+    }
+}
+
+/// A screen is closed once, and one nobody opened never.
+#[test]
+fn the_plugin_hears_of_its_screen_once() {
+    let mut guest = Guest::new();
+    let id = guest
+        .call(|host, player| host.show_screen(player, "example:shop".into(), None))
+        .unwrap();
+    let closed = |form_id| ServerboundDataDrivenScreenClosedPacket {
+        form_id,
+        close_reason: "ClientCanceled".into(),
+    };
+    assert!(guest.hears(closed(id + 1)).is_empty());
+    let heard = ClientMessage::ScreenClosed {
+        id,
+        reason: "clientcanceled",
+    };
+    assert_eq!(guest.hears(closed(id)), [heard]);
+    assert!(guest.hears(closed(id)).is_empty());
+}
+
+#[test]
+fn a_party_cookie_is_answered_once() {
+    let mut guest = Guest::new();
+    let intent = wit::PartyIntent::Notify;
+    guest
+        .call(|host, player| host.send_party_cookie(player, "c".into(), intent, "Lobby".into()))
+        .unwrap();
+    let answer = |cookie: &str| PartyDestinationCookieResponsePacket {
+        cookie: cookie.into(),
+        accepted: true,
+    };
+    assert!(guest.hears(answer("another")).is_empty());
+    let heard = ClientMessage::PartyAnswered {
+        cookie: "c".into(),
+        accepted: true,
+    };
+    assert_eq!(guest.hears(answer("c")), [heard]);
+    assert!(guest.hears(answer("c")).is_empty());
+}
+
+/// Data counts only for a property the player was given, as it was last given;
+/// the next change of the plugin goes on from the client's count.
+#[test]
+fn a_client_changes_only_data_it_was_given() {
+    use wire::BedrockDduiDataStoreUpdateData as Data;
+    let given = wit::DataChange::Property(wit::DataProperty {
+        store: "s".into(),
+        property: "p".into(),
+        json: "{}".into(),
+    });
+    let mut guest = Guest::new();
+    guest
+        .call(|host, player| host.update_data(player, vec![given]))
+        .unwrap();
+    let update = |store: &str, property: &str, whole, data| ServerboundDataStorePacket {
+        update: wire::BedrockDduiDataStoreUpdate {
+            data_store_name: store.into(),
+            property: property.into(),
+            path: "slider".into(),
+            data,
+            property_update_count: whole,
+            path_update_count: 5,
+        },
+    };
+    for lie in [
+        update("t", "p", 1, Data::Bool(true)),
+        update("s", "q", 1, Data::Bool(true)),
+        update("s", "p", 0, Data::Bool(true)),
+        update("s", "p", 1, Data::Double(f64::NAN)),
+        update("s", "p", 1, Data::String("x".repeat(5000).into())),
+        update("s", &"p".repeat(300), 1, Data::Bool(true)),
+    ] {
+        assert!(guest.hears(lie).is_empty());
+    }
+    let heard = ClientMessage::DataChanged {
+        store: "s".into(),
+        property: "p".into(),
+        path: "slider".into(),
+        value: Data::Double(0.5),
+    };
+    assert_eq!(guest.hears(update("s", "p", 1, Data::Double(0.5))), [heard]);
+    let ours = wit::DataChange::Path(wit::DataPath {
+        store: "s".into(),
+        property: "p".into(),
+        path: "slider".into(),
+        value: wit::DataValue::Number(1.0),
+    });
+    guest
+        .call(|host, player| host.update_data(player, vec![ours]))
+        .unwrap();
+    let sent = guest.sent();
+    let [McpePacketData::ClientboundDataStorePacket(data)] = sent.as_slice() else {
+        panic!("{sent:?}");
+    };
+    let [wire::ClientboundDataStorePacketUpdatesItem::DataStoreUpdate(next)] =
+        data.updates.as_slice()
+    else {
+        panic!("{data:?}");
+    };
+    assert_eq!((next.property_update_count, next.path_update_count), (1, 6));
+}
+
+/// A client cannot fill a plugin's ears: names, sizes and the rate are bounded.
+#[test]
+fn script_messages_of_a_client_are_bounded() {
+    let mut guest = Guest::new();
+    let said = |id: &str, message: &[u8]| ScriptMessagePacket {
+        message_id: id.into(),
+        message_value: message.to_vec().into(),
+    };
+    let heard = ClientMessage::Script {
+        id: "example:score".into(),
+        message: "3".into(),
+    };
+    assert_eq!(guest.hears(said("example:score", b"3")), [heard]);
+    for lie in [
+        said("score", b"3"),
+        said(&format!("a:{}", "x".repeat(300)), b"3"),
+        said("example:score", &[0xff, 0xfe]),
+        said("example:score", &vec![b'x'; LONG + 1]),
+    ] {
+        assert!(guest.hears(lie).is_empty());
+    }
+    let flood: usize = (0..500)
+        .map(|_| guest.hears(said("example:score", b"3")).len())
+        .sum();
+    assert!((1..=40).contains(&flood), "{flood} of 500 in one tick");
+}
+
+/// The two places of a player have a name each, and the older call gives the
+/// eyes.
+#[test]
+fn a_player_has_feet_and_eyes() {
+    let mut guest = Guest::new();
+    let feet = guest.call(|host, player| host.get_feet(player));
+    let eyes = guest.call(|host, player| host.get_eyes(player));
+    let position = guest.call(|host, player| host.get_position(player));
+    assert!((eyes.y - feet.y - 1.62).abs() < 1e-3, "{feet:?} {eyes:?}");
+    assert_eq!(
+        (eyes.x, eyes.y, eyes.z),
+        (position.x, position.y, position.z)
+    );
+    assert_eq!((eyes.x, eyes.z), (feet.x, feet.z));
 }

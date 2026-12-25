@@ -55,6 +55,7 @@ use crate::entity::player_life::authority::PlayerMotion;
 use crate::entity::player_life::environment::{PlayerFall, Spared, land_fall};
 use crate::entity::player_life::motion::PlayerMoves;
 use crate::entity::player_life::sleep;
+use crate::server::game::vibration::{GameEvent, by_actor};
 
 /// Most seats a mob may have (vanilla's happy ghast has four).
 pub const MAX_SEATS: usize = 16;
@@ -184,13 +185,17 @@ fn box_of(world: &World, actor: Entity) -> Option<(f64, f64)> {
 
 fn place_of(world: &World, mount: Entity) -> Option<MountPlace> {
     let (width, height) = box_of(world, mount)?;
-    let seat_rise = if world.get::<Player>(mount).is_some() {
-        PLAYER_EYE_HEIGHT
+    let position = world.get::<Position>(mount)?.0;
+    // A seat counts from the place clients are told of: a player's eyes, and what is
+    // above the feet of a boat or a minecart (BDS 1.26.51, `technical/riders.json`).
+    let (feet, seat_rise) = if world.get::<Player>(mount).is_some() {
+        (position - DVec3::Y * PLAYER_EYE_HEIGHT, PLAYER_EYE_HEIGHT)
     } else {
-        0.0
+        let body = world.get::<PhysicsBody>(mount);
+        (position, body.map_or(0.0, |body| body.network_y_offset))
     };
     Some(MountPlace {
-        feet: world.get::<Position>(mount)?.0 - DVec3::Y * seat_rise,
+        feet,
         yaw: world.get::<Rotation>(mount)?.yaw,
         width,
         height,
@@ -308,6 +313,10 @@ pub fn mount(
     seats::seat_riders_of(world, mount);
     seats::show_seats(world, mount);
     fire(world, mount, rider, |config| config.on_enter.clone());
+    // Who is put there (a loaded or summoned rider) is not heard getting on.
+    if boarding == Boarding::Asked {
+        by_actor(world, rider, GameEvent::EntityMount);
+    }
     Ok(())
 }
 
@@ -363,6 +372,7 @@ pub fn dismount(world: &mut World, rider: Entity, leave: Leave) -> bool {
         fire(world, mount, rider, |config| config.on_exit.clone());
     }
     if matches!(leave, Leave::Asked | Leave::Unseated) {
+        by_actor(world, rider, GameEvent::EntityDismount);
         stand_beside(world, rider, &place, seated.falling);
         // Off onto the top of a living mount: the server's copy falls through
         // it, which must not hurt.

@@ -396,6 +396,8 @@ The 0.4 cuts the move, not the speed: `v` goes on growing on powered rails (0.92
 braked) and is used up later, so a cart runs at 0.4 long after its last powered rail.
 
 - A cart on a flat rail stands 0.15 above the block. On a slope its height is 0.15 plus the way up.
+- A ridden cart moves by three quarters of its speed on rails and by all of it off them: in the tick after its last rail it goes 0.4 where the one
+  before took it 0.357. The numbers above are of what it moves by.
 - One powered rail carries an empty cart 7.7 blocks, six carry it 21.9; with a rider the one is still at a third of full speed after 36.
 - Six powered rails and a slope of five: an empty cart gets 3.4 up, rolls back and swings; with a rider it goes over at full speed.
 - A curve takes the cart from west to south within two ticks, at its speed; its yaw jumps with it (79, 45, 106.2, 90).

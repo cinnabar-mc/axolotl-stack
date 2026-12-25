@@ -140,6 +140,8 @@ pub(crate) fn tell_operators(
 pub enum Asker {
     Player {
         player: ActorRef,
+        /// The command as it was typed.
+        line: String,
         origin: jolyne::valentine::types::CommandOriginDatajson,
     },
     Console,
@@ -149,7 +151,11 @@ pub enum Asker {
 /// that changed dimension meanwhile is gone, as one that left.
 pub fn answer_late(world: &mut World, asker: Asker, output: &CommandOutput) {
     match asker {
-        Asker::Player { player, origin } => {
+        Asker::Player {
+            player,
+            line,
+            origin,
+        } => {
             player.within(world, |world, player| {
                 let Some(source) = CommandSource::player(world, player) else {
                     return;
@@ -159,6 +165,7 @@ pub fn answer_late(world: &mut World, asker: Asker, output: &CommandOutput) {
                 }
                 let except = ActorRef::of(world, player);
                 tell_operators(world, &source.name, output, Some(except));
+                crate::server::game::telemetry::command(world, player, &line, output);
                 crate::server::game::commands::answer_player(world, player, output, origin);
             });
         }

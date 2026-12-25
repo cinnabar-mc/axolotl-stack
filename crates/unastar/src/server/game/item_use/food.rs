@@ -438,6 +438,8 @@ pub fn chorus_teleport(world: &mut World, player: Entity, range: [f32; 3]) {
         if let Some(landing) = landing(world, feet + offset) {
             use crate::entity::mob::net::sound::play_level_sound;
             play_level_sound(world, Some(player), eye, "teleport", -1);
+            // Heard where the player was.
+            by_actor(world, player, GameEvent::Teleport);
             super::teleport(world, player, landing, super::TeleportCause::ChorusFruit);
             play_level_sound(world, Some(player), landing + eye_height, "teleport", -1);
             return;

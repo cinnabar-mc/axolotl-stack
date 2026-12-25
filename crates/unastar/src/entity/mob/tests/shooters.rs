@@ -31,8 +31,8 @@ use crate::entity::mob::components::{
 use crate::entity::mob::interaction::actions::MobActionQueue;
 use crate::entity::mob::state::{AttackTarget, Dead, LastHurt};
 use crate::entity::mob::*;
-use crate::entity::projectile::ProjectileFlight;
 use crate::entity::projectile::reflect::struck_by_player;
+use crate::entity::projectile::{ProjectileFlight, own};
 use crate::entity::systems::BlockSource;
 use crate::entity::systems::physics::collides_with_blocks;
 use crate::registry::collision::Aabb;
@@ -100,8 +100,7 @@ fn shot(a: &mut Arena, actor: &str, owner: Entity, feet: DVec3, velocity: DVec3)
     let projectile = spawn_mob(world, actor, feet, 0.0, SpawnCause::Spawned)
         .unwrap_or_else(|error| panic!("{actor}: {error}"));
     world.entity_mut(projectile).insert(Velocity(velocity));
-    let mut flight = world.get_mut::<ProjectileFlight>(projectile).unwrap();
-    flight.owner = Some(owner);
+    own(world, projectile, owner);
     projectile
 }
 
@@ -260,8 +259,8 @@ fn a_ghast_only_flies_where_it_fits() {
 
 /// `follow_range`: a mob whose target goal authors no `within_radius` keeps
 /// its target within its follow range (the blaze's 48, the ghast's, iron
-/// golem's and enderman's 64, the dolphin's 48, the breeze's 32 and the 1,024 of
-/// the bee and the turtle; the piglins' and the ravager's 64 once their own
+/// golem's and enderman's 64, the dolphin's 48, the 1,024 of the bee and the
+/// turtle; the breeze's 32 and the piglins' and the ravager's 64 once their own
 /// radius is gone), one without the component within 16. (BDS
 /// 1.26.51's enderman kept chasing a player 17 to 40 blocks away.)
 #[test]
@@ -289,7 +288,9 @@ fn mobs_keep_their_target_within_their_follow_range() {
             .entity_mut(mob)
             .remove::<(RandomStrollGoal, TeleportConfig)>();
         // These look for targets within a radius of their own, which goes first.
-        if identifier.contains("piglin") || identifier == "minecraft:ravager" {
+        if identifier.contains("piglin")
+            || ["minecraft:breeze", "minecraft:ravager"].contains(&identifier)
+        {
             a.world()
                 .entity_mut(mob)
                 .remove::<(NearestAttackableTargetGoal, PrioritizedTargetGoal)>();
@@ -467,6 +468,53 @@ fn a_small_fireball_lights_the_ground_unless_griefing_is_off() {
             lights,
             "griefing {griefing}, by a player {by_player}"
         );
+    }
+}
+
+/// What a mob shot still follows `mobGriefing` when the mob is killed while it
+/// flies, or is not there after its chunk was loaded again: a ghast's fire is lit and
+/// a breeze's wind opens a trapdoor with the rule on, and neither with it off.
+#[test]
+fn a_shot_outlives_its_shooter_and_keeps_to_griefing() {
+    use crate::entity::mob::persistence::{encode_for_tests, restore_mob};
+    use crate::registry::block::StateValue;
+    let at = IVec3::new(4, 64, 4);
+    let from = DVec3::new(4.5, SURFACE + 3.0, 4.5);
+    for (griefing, loaded) in [(true, false), (false, false), (true, true), (false, true)] {
+        let case = format!("griefing {griefing}, loaded {loaded}");
+        let fly = |a: &mut Arena, mob: &str, projectile: &str| {
+            let shooter = dummy(a, mob, GROUND - DVec3::X * 8.0);
+            let ball = shot(a, projectile, shooter, from, DVec3::NEG_Y * 0.8);
+            assert!(combat::kill_mob(a.world(), shooter));
+            a.world().despawn(shooter);
+            let ball = if loaded {
+                let record = encode_for_tests(a.world(), ball);
+                a.world().despawn(ball);
+                restore_mob(a.world(), &record).unwrap()
+            } else {
+                ball
+            };
+            land(a, ball);
+        };
+        let mut a = quiet(7, Difficulty::Normal, GameMode::Creative);
+        a.world().resource_mut::<GameRules>().mob_griefing = griefing;
+        fly(&mut a, GHAST, SMALL_FIREBALL);
+        let fires = count_blocks(&mut a, "minecraft:fire", at, 0);
+        assert_eq!(fires == 1, griefing, "{case}: fire");
+
+        let mut a = quiet(7, Difficulty::Normal, GameMode::Creative);
+        a.world().resource_mut::<GameRules>().mob_griefing = griefing;
+        a.set_block(at, "minecraft:trapdoor");
+        fly(
+            &mut a,
+            "minecraft:breeze",
+            "minecraft:breeze_wind_charge_projectile",
+        );
+        let world = a.world();
+        let state = world.block_at(at).unwrap();
+        let trapdoor = world.registry().get_by_runtime_id(state).unwrap();
+        let open = trapdoor.state_value(state, "open_bit") == Some(StateValue::Byte(1));
+        assert_eq!(open, griefing, "{case}: a trapdoor");
     }
 }
 

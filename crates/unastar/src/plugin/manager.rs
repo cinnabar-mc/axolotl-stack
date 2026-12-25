@@ -13,7 +13,7 @@ use wasmtime_wasi::{WasiCtx, WasiCtxView, WasiView};
 use crate::ecs::events::{PluginAction, ServerEvent};
 use crate::plugin::manifest::{PluginId, PluginLimits, PluginManifest};
 use crate::server::game::forms::FormIds;
-use crate::server::game::shown::Show;
+use crate::server::game::shown::{Show, prepare};
 
 mod shown;
 
@@ -39,6 +39,10 @@ use wit_bindings::unastar::plugin::types as wit_types;
 // Host Context
 // ============================================================================
 
+/// The most a plugin shows one player in a tick: an eighth of what a player's
+/// queue holds, which everything else goes through too.
+const MOST_SHOWS: u32 = 128;
+
 /// Per-plugin host state, stored inside `Store<HostContext>`.
 pub struct HostContext {
     wasi_ctx: WasiCtx,
@@ -48,6 +52,8 @@ pub struct HostContext {
     world_ptr: *mut bevy_ecs::world::World,
     /// Actions accumulated during a single WASM call.
     pending_actions: Vec<PluginAction>,
+    /// How much each player, by its dimension, was shown in this tick.
+    shows: HashMap<(i32, Entity), u32>,
     /// Maps resource rep -> ECS Entity for player resources.
     entity_map: HashMap<u32, Entity>,
     next_rep: u32,
@@ -80,6 +86,7 @@ impl HostContext {
             plugin_id,
             world_ptr: std::ptr::null_mut(),
             pending_actions: Vec::new(),
+            shows: HashMap::new(),
             entity_map: HashMap::new(),
             next_rep: 1,
             tps: TARGET_TPS,
@@ -148,21 +155,48 @@ impl HostContext {
             .ok_or(shown::Wrong::UnknownId(id))
     }
 
-    fn show(&mut self, entity: Entity, show: Show) {
-        self.pending_actions
-            .push(PluginAction::Show { entity, show });
+    /// Whether the plugin may show the player `entity` one more thing in this
+    /// tick, which counts then.
+    fn may_show(&mut self, entity: Entity) -> bool {
+        let dimension = crate::dimension::Dimension::of(self.world_mut()).wire();
+        let count = self.shows.entry((dimension, entity)).or_default();
+        let may = *count < MOST_SHOWS;
+        *count += u32::from(may);
+        may
     }
 
-    /// Shows `player` a packet, or tells the plugin what is wrong with it.
+    /// Shows `player` something, or tells the plugin why not. Nothing is sent
+    /// before the call returned.
+    fn show(
+        &mut self,
+        player: &Resource<wit_types::Player>,
+        show: Result<Show, shown::Wrong>,
+    ) -> wasmtime::Result<Result<(), String>> {
+        let entity = self.player_entity(player)?;
+        let show = match show {
+            Ok(show) => show,
+            Err(wrong) => return Ok(Err(wrong.to_string())),
+        };
+        if !self.may_show(entity) {
+            return Ok(Err(shown::Wrong::TooMuch.to_string()));
+        }
+        let plugin = self.plugin_id.clone();
+        Ok(match prepare(self.world_mut(), entity, &plugin, show) {
+            Ok(packet) => {
+                self.pending_actions
+                    .push(PluginAction::Show { entity, packet });
+                Ok(())
+            }
+            Err(refused) => Err(refused.to_string()),
+        })
+    }
+
     fn show_packet(
         &mut self,
         player: &Resource<wit_types::Player>,
         packet: Result<impl Into<McpePacket>, shown::Wrong>,
     ) -> wasmtime::Result<Result<(), String>> {
-        let entity = self.player_entity(player)?;
-        Ok(packet
-            .map(|packet| self.show(entity, Show::packet(packet)))
-            .map_err(|wrong| wrong.to_string()))
+        self.show(player, packet.map(Show::packet))
     }
 }
 
@@ -183,6 +217,24 @@ impl wit_bindings::unastar::plugin::types::HostPlayer for HostContext {
     fn get_uuid(&mut self, self_: Resource<wit_types::Player>) -> wasmtime::Result<String> {
         let entity = self.player_entity(&self_)?;
         Ok(self.player_uuid(entity))
+    }
+
+    fn get_feet(
+        &mut self,
+        self_: Resource<wit_types::Player>,
+    ) -> wasmtime::Result<wit_types::Vec3> {
+        let eyes = self.get_position(self_)?;
+        Ok(wit_types::Vec3 {
+            y: eyes.y - crate::entity::PLAYER_EYE_HEIGHT,
+            ..eyes
+        })
+    }
+
+    fn get_eyes(
+        &mut self,
+        self_: Resource<wit_types::Player>,
+    ) -> wasmtime::Result<wit_types::Vec3> {
+        self.get_position(self_)
     }
 
     fn get_position(
@@ -302,6 +354,9 @@ impl wit_bindings::unastar::plugin::types::HostPlayer for HostContext {
             Ok(form) => form,
             Err(error) => return Ok(Err(error.to_string())),
         };
+        if !self.may_show(entity) {
+            return Ok(Err(shown::Wrong::TooMuch.to_string()));
+        }
         let form_id = self.next_id();
         self.pending_actions.push(PluginAction::ShowForm {
             entity,
@@ -335,40 +390,35 @@ impl wit_bindings::unastar::plugin::types::HostPlayer for HostContext {
         screen: String,
         data_instance: Option<u32>,
     ) -> wasmtime::Result<Result<u32, String>> {
-        let entity = self.player_entity(&self_)?;
-        let screen_id = match shown::screen(&screen) {
-            Ok(screen) => screen,
-            Err(wrong) => return Ok(Err(wrong.to_string())),
-        };
         let form_id = self.next_id();
-        self.show(
-            entity,
-            Show::packet(ClientboundDataDrivenUiShowScreenPacket {
+        let show = shown::screen(&screen).map(|screen_id| {
+            Show::Screen(ClientboundDataDrivenUiShowScreenPacket {
                 screen_id,
                 form_id,
                 data_instance_id: data_instance,
-            }),
-        );
-        Ok(Ok(form_id))
+            })
+        });
+        Ok(self.show(&self_, show)?.map(|()| form_id))
     }
 
     fn close_screen(
         &mut self,
         self_: Resource<wit_types::Player>,
         id: Option<u32>,
-    ) -> wasmtime::Result<()> {
-        let entity = self.player_entity(&self_)?;
-        self.show(
-            entity,
-            Show::packet(ClientboundDataDrivenUiCloseScreenPacket { form_id: id }),
-        );
-        Ok(())
+    ) -> wasmtime::Result<Result<(), String>> {
+        let packet = match id {
+            Some(id) => self.given(id.into()),
+            None => Ok(()),
+        }
+        .map(|()| ClientboundDataDrivenUiCloseScreenPacket { form_id: id });
+        self.show_packet(&self_, packet)
     }
 
-    fn reload_screens(&mut self, self_: Resource<wit_types::Player>) -> wasmtime::Result<()> {
-        let entity = self.player_entity(&self_)?;
-        self.show(entity, Show::packet(ClientboundDataDrivenUiReloadPacket {}));
-        Ok(())
+    fn reload_screens(
+        &mut self,
+        self_: Resource<wit_types::Player>,
+    ) -> wasmtime::Result<Result<(), String>> {
+        self.show_packet(&self_, Ok(ClientboundDataDrivenUiReloadPacket {}))
     }
 
     fn update_data(
@@ -376,10 +426,7 @@ impl wit_bindings::unastar::plugin::types::HostPlayer for HostContext {
         self_: Resource<wit_types::Player>,
         changes: Vec<wit_types::DataChange>,
     ) -> wasmtime::Result<Result<(), String>> {
-        let entity = self.player_entity(&self_)?;
-        Ok(shown::data(changes)
-            .map(|changes| self.show(entity, Show::Data(changes)))
-            .map_err(|wrong| wrong.to_string()))
+        self.show(&self_, shown::data(changes).map(Show::Data))
     }
 
     fn draw_shape(
@@ -409,7 +456,11 @@ impl wit_bindings::unastar::plugin::types::HostPlayer for HostContext {
         self_: Resource<wit_types::Player>,
         ids: Vec<u64>,
     ) -> wasmtime::Result<Result<(), String>> {
-        self.show_packet(&self_, shown::no_shapes(&ids))
+        let packet = shown::no_shapes(&ids).and_then(|packet| {
+            ids.iter().try_for_each(|&id| self.given(id))?;
+            Ok(packet)
+        });
+        self.show_packet(&self_, packet)
     }
 
     fn add_volume(
@@ -417,24 +468,22 @@ impl wit_bindings::unastar::plugin::types::HostPlayer for HostContext {
         self_: Resource<wit_types::Player>,
         volume: wit_types::Volume,
     ) -> wasmtime::Result<Result<u32, String>> {
-        let entity = self.player_entity(&self_)?;
         let id = self.next_id();
-        Ok(shown::volume(self.world_mut(), id, &volume)
-            .map(|volume| {
-                self.show(entity, Show::AddVolume(Box::new(volume)));
-                id
-            })
-            .map_err(|wrong| wrong.to_string()))
+        let volume = shown::volume(self.world_mut(), id, &volume);
+        Ok(self
+            .show(
+                &self_,
+                volume.map(|volume| Show::AddVolume(Box::new(volume))),
+            )?
+            .map(|()| id))
     }
 
     fn remove_volume(
         &mut self,
         self_: Resource<wit_types::Player>,
         id: u32,
-    ) -> wasmtime::Result<()> {
-        let entity = self.player_entity(&self_)?;
-        self.show(entity, Show::RemoveVolume(id));
-        Ok(())
+    ) -> wasmtime::Result<Result<(), String>> {
+        self.show(&self_, Ok(Show::RemoveVolume(id)))
     }
 
     fn play_sound(
@@ -536,7 +585,8 @@ impl wit_bindings::unastar::plugin::types::HostPlayer for HostContext {
         intent: wit_types::PartyIntent,
         destination: String,
     ) -> wasmtime::Result<Result<(), String>> {
-        self.show_packet(&self_, shown::party_cookie(&cookie, intent, &destination))
+        let cookie = shown::party_cookie(&cookie, intent, &destination);
+        self.show(&self_, cookie.map(Show::Cookie))
     }
 
     fn drop(&mut self, rep: Resource<wit_types::Player>) -> wasmtime::Result<()> {
@@ -731,8 +781,10 @@ fn with_world<R>(
     call(attachment.store)
 }
 
-/// Initialization and each plugin tick batch have one shared instruction budget.
+/// Initialization and each plugin tick batch have one shared instruction budget,
+/// and one budget of what they show.
 fn begin_fuel_budget(store: &mut Store<HostContext>, limits: &PluginLimits) -> anyhow::Result<()> {
+    store.data_mut().shows.clear();
     store.set_fuel(limits.fuel_per_tick)
 }
 
@@ -777,6 +829,9 @@ fn is_delivered_to(event: &ServerEvent, manifest: &PluginManifest) -> bool {
     match event {
         ServerEvent::Timer { plugin_id, .. } | ServerEvent::FormResponse { plugin_id, .. } => {
             *plugin_id == manifest.id
+        }
+        ServerEvent::ClientMessage { plugin_id, .. } => {
+            plugin_id.as_ref().is_none_or(|owner| *owner == manifest.id)
         }
         _ => true,
     }
@@ -1342,6 +1397,19 @@ impl PluginManager {
                         .call_on_form_response(&mut plugin.store, handle, *form_id, &answer)
                         .map(|_| false)
                 }
+                ServerEvent::ClientMessage {
+                    entity, message, ..
+                } => {
+                    let handle = make_player_handle(plugin.store, *entity);
+                    plugin
+                        .bindings
+                        .call_on_client_message(
+                            &mut plugin.store,
+                            handle,
+                            &shown::client_message(message),
+                        )
+                        .map(|_| false)
+                }
                 ServerEvent::Timer { id, .. } => plugin
                     .bindings
                     .call_on_timer(&mut plugin.store, *id)
@@ -1386,31 +1454,42 @@ impl PluginManager {
             message,
         } = event
         {
-            use crate::entity::components::PlayerName;
-            use jolyne::valentine::{
-                McpePacket, TextPacket, TextPacketBody, TextPacketPayloadAuthorAndMessage,
-                TextPacketPayloadAuthorAndMessageMessageType,
-            };
-
-            let sender_name = world
-                .get::<PlayerName>(entity)
-                .map(|n| n.0.clone())
-                .unwrap_or_else(|| "Unknown".to_string());
-
-            let packet = TextPacket {
-                localize: false,
-                body: TextPacketBody::AuthorAndMessage(TextPacketPayloadAuthorAndMessage {
-                    message_type: TextPacketPayloadAuthorAndMessageMessageType::Chat,
-                    player_name: sender_name.as_str().into(),
-                    message: message.as_str().into(),
-                }),
-                senders_xuid: "0".into(),
-                platform_id: "".into(),
-                filtered_message: None,
-            };
-
-            crate::dimension::broadcast(world, &McpePacket::from(packet));
+            let packet = chat_line(world, entity, &message);
+            crate::dimension::broadcast(world, &packet.into());
         }
+    }
+}
+
+/// What everyone is sent of a chat message, as BDS 1.26.51 passes it on
+/// (`server/game/testdata/pvp-race-queue.jsonl`): the sender's name ends in a
+/// formatting reset, and the XUID is the one its login proved, empty without one.
+fn chat_line(
+    world: &bevy_ecs::world::World,
+    sender: Entity,
+    message: &str,
+) -> jolyne::valentine::TextPacket {
+    use crate::entity::components::{PlayerName, PlayerSession};
+    use jolyne::valentine::{
+        TextPacket, TextPacketBody, TextPacketPayloadAuthorAndMessage,
+        TextPacketPayloadAuthorAndMessageMessageType,
+    };
+    let name = world
+        .get::<PlayerName>(sender)
+        .map_or("Unknown", |name| name.0.as_str());
+    let xuid = world
+        .get::<PlayerSession>(sender)
+        .and_then(|session| session.xuid.as_deref())
+        .unwrap_or_default();
+    TextPacket {
+        localize: false,
+        body: TextPacketBody::AuthorAndMessage(TextPacketPayloadAuthorAndMessage {
+            message_type: TextPacketPayloadAuthorAndMessageMessageType::Chat,
+            player_name: format!("{name}\u{a7}r").into(),
+            message: message.into(),
+        }),
+        senders_xuid: xuid.into(),
+        platform_id: "".into(),
+        filtered_message: None,
     }
 }
 
@@ -1572,6 +1651,12 @@ mod tests {
                 "i32 i32 i32 i32 i32",
                 false,
             ),
+            (
+                "on-client-message",
+                "(param \"player\" (borrow $player)) (param \"message\" $client-message)",
+                "i32 i32 i32 i32 i32 i32 i32 i32 i32 i64 i32",
+                false,
+            ),
         ];
         let mut wat = String::from(
             r#"(component $root
@@ -1582,11 +1667,26 @@ mod tests {
                 (type $vec (record (field "x" f64) (field "y" f64) (field "z" f64)))
                 (export "vec3" (type (eq $vec)))
                 (type $answer (variant (case "answered" string) (case "closed") (case "busy")))
-                (export "form-answer" (type (eq $answer)))))
+                (export "form-answer" (type (eq $answer)))
+                (type $value-def (variant (case "number" f64) (case "truth" bool) (case "text" string)))
+                (export "data-value" (type $value (eq $value-def)))
+                (type $path-def (record (field "store" string) (field "property" string)
+                    (field "path" string) (field "value" $value)))
+                (export "data-path" (type $path (eq $path-def)))
+                (type $closed-def (record (field "id" u32) (field "reason" string)))
+                (export "closed-screen" (type $closed (eq $closed-def)))
+                (type $script-def (record (field "id" string) (field "message" string)))
+                (export "script-message" (type $script (eq $script-def)))
+                (type $party-def (record (field "cookie" string) (field "accepted" bool)))
+                (export "party-answer" (type $party (eq $party-def)))
+                (type $message-def (variant (case "screen-closed" $closed) (case "data-changed" $path)
+                    (case "script" $script) (case "party-answered" $party)))
+                (export "client-message" (type (eq $message-def)))))
             (alias export $types "player" (type $player))
             (alias export $types "block-pos" (type $pos))
             (alias export $types "vec3" (type $vec))
             (alias export $types "form-answer" (type $form-answer))
+            (alias export $types "client-message" (type $client-message))
             (core func $player-drop (canon resource.drop $player))
             (import "unastar:plugin/host@0.3.0" (instance $host
                 (alias outer $root $pos (type $host-pos))
@@ -1629,6 +1729,9 @@ mod tests {
             } else if name == "on-form-response" {
                 // The form's id and the case of its answer, as a position.
                 format!("local.get 1 local.get 2 i32.const 0 i32.const {marker} call $set-block")
+            } else if name == "on-client-message" {
+                // The case of the message, as a position.
+                format!("local.get 1 i32.const 0 i32.const 0 i32.const {marker} call $set-block")
             } else if name == "on-timer" || name == "on-unload" {
                 format!("i32.const 0 i32.const 0 i32.const 0 i32.const {marker} call $set-block")
             } else if returns_bool && trap {
@@ -1807,6 +1910,81 @@ mod tests {
             })
             .collect();
         assert_eq!(called, [((7, 0, 0), 1), ((8, 1, 0), 1), ((9, 2, 0), 1)]);
+    }
+
+    /// What a client answers reaches the plugin that asked; a script's message
+    /// both.
+    #[test]
+    fn a_clients_answer_reaches_the_plugin_that_asked() {
+        use crate::ecs::events::EventKind;
+        use crate::server::game::shown::ClientMessage;
+        use jolyne::valentine::types::BedrockDduiDataStoreUpdateData as Data;
+        let engine = engine();
+        let mut manager = PluginManager {
+            plugins: HashMap::new(),
+            pending: vec![
+                pending(&engine, manifest("owner", &[EventKind::ClientMessage]), 1),
+                pending(&engine, manifest("other", &[EventKind::ClientMessage]), 2),
+            ],
+            engine,
+            tps: TpsMeter::default(),
+        };
+        let mut world = bevy_ecs::world::World::new();
+        world.insert_resource(crate::ecs::resources::TickCounter { current: 42 });
+        world.insert_resource(crate::ecs::events::ActionQueue::default());
+        let entity = world.spawn_empty().id();
+        let mut events = crate::ecs::events::EventBuffer::default();
+        let owner = || Some(PluginId("owner".into()));
+        let changed = |value| ClientMessage::DataChanged {
+            store: "s".into(),
+            property: "p".into(),
+            path: "a".into(),
+            value,
+        };
+        for (plugin_id, message) in [
+            (
+                owner(),
+                ClientMessage::ScreenClosed {
+                    id: 7,
+                    reason: "clientcanceled",
+                },
+            ),
+            (owner(), changed(Data::Double(0.5))),
+            (owner(), changed(Data::String("x".into()))),
+            (
+                None,
+                ClientMessage::Script {
+                    id: "a:b".into(),
+                    message: "hi".into(),
+                },
+            ),
+            (
+                owner(),
+                ClientMessage::PartyAnswered {
+                    cookie: "c".into(),
+                    accepted: true,
+                },
+            ),
+        ] {
+            events.push(ServerEvent::ClientMessage {
+                entity,
+                plugin_id,
+                message,
+            });
+        }
+        world.insert_resource(events);
+        manager.tick(&mut world);
+        let mut called: Vec<(u32, i32)> = world
+            .resource_mut::<crate::ecs::events::ActionQueue>()
+            .drain()
+            .into_iter()
+            .filter_map(|action| match action {
+                PluginAction::SetBlock { position, block_id } => Some((block_id, position.0)),
+                _ => None,
+            })
+            .collect();
+        called.sort_unstable();
+        assert_eq!(called, [(1, 0), (1, 1), (1, 1), (1, 2), (1, 3), (2, 2)]);
     }
 
     fn manifest(id: &str, subscriptions: &[crate::ecs::events::EventKind]) -> PluginManifest {
@@ -2157,6 +2335,49 @@ mod tests {
                 if allow { 1 } else { 2 }
             );
         }
+    }
+
+    /// The chat BDS 1.26.51 passed on in the race recording, from a player whose
+    /// login proved no XUID: the same packet.
+    #[test]
+    fn chat_is_passed_on_like_bds() {
+        use crate::entity::components::{PlayerName, PlayerSession};
+        use crate::server::game::capture_replay::decode;
+        use jolyne::valentine::{McpePacketData, TextPacketBody};
+
+        let recorded = |from: &str| {
+            include_str!("../server/game/testdata/pvp-race-queue.jsonl")
+                .lines()
+                .map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap())
+                .filter(|record| record["name"] == "TextPacket" && record["dir"] == from)
+                .find_map(|record| match decode(record["hex"].as_str().unwrap()) {
+                    McpePacketData::TextPacket(text)
+                        if matches!(text.body, TextPacketBody::AuthorAndMessage(_)) =>
+                    {
+                        Some(text)
+                    }
+                    _ => None,
+                })
+                .expect("a chat line")
+        };
+        let said = recorded("c2s");
+        let TextPacketBody::AuthorAndMessage(line) = &said.body else {
+            unreachable!()
+        };
+        let mut world = bevy_ecs::world::World::new();
+        let (tx, _rx) = tokio::sync::mpsc::channel(8);
+        let name = line.player_name.to_string();
+        let sender = world
+            .spawn((
+                PlayerName(name.clone()),
+                PlayerSession::new(1, name, None, None, tx),
+            ))
+            .id();
+        assert_eq!(
+            chat_line(&world, sender, &line.message),
+            recorded("s2c"),
+            "from {said:?}"
+        );
     }
 
     #[test]

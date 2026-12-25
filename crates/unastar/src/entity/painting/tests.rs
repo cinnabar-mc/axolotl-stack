@@ -21,6 +21,7 @@ use crate::server::game::blocks::write_block;
 use crate::server::game::capture_replay::{FEET, Replay};
 use crate::server::game::explosion::{Blast, explode};
 use crate::server::game::item_use::{ItemUseQueue, UseRequest};
+use crate::server::game::waits::Waits;
 use crate::world::ecs::{ChunkManager, ChunkStateFlags};
 use unastar_rules::ids::Enchantment;
 
@@ -423,7 +424,7 @@ fn a_painting_survives_a_reload() {
     let (entity, painting, _) = the_painting(&mut h);
     let world = h.world();
     assert!(
-        unsaved_chunks(world).contains(&(chunk, Unsaved::Exchanged)),
+        unsaved_chunks(world, &Waits::default()).contains(&(chunk, Unsaved::Exchanged)),
         "its chunk is written with the player that used the item up"
     );
     let snapshot = snapshot_chunks(world, &[chunk], false).remove(0);

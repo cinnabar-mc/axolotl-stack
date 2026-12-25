@@ -12,6 +12,10 @@
 //! loaded world its circuit comes near counts as a missing part. Later it does
 //! not: a circuit at the edge of a lone ticking area works like any other.
 //!
+//! Since then a part that reads a chunk that is not loaded keeps its state
+//! ([`super::power::cut_off`]) and what is unloaded is no known part any more, so
+//! such a loss hardly comes up; the hold is left for what that rule does not see.
+//!
 //! What BDS does with such a circuit is not measured.
 
 use std::collections::HashSet;

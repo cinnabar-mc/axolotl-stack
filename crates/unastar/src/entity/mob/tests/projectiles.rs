@@ -465,3 +465,23 @@ fn an_arrow_flies_on_through_the_chorus_flower_it_breaks() {
     let at = a.feet(arrow);
     assert!(at.x > 5.5, "{at}");
 }
+
+/// `hurt_on_condition` of the arrow: one that lies in lava is gone, one in water
+/// or on the ground stays.
+#[test]
+fn lava_takes_an_arrow() {
+    for (name, stays) in [
+        ("minecraft:lava", false),
+        ("minecraft:water", true),
+        ("minecraft:air", true),
+    ] {
+        let mut a = floor(720, Difficulty::Normal, GameMode::Creative);
+        a.set_block(IVec3::new(0, 64, 0), name);
+        let feet = DVec3::new(0.5, SURFACE + 0.1, 0.5);
+        let world = a.world();
+        let arrow = spawn_mob(world, "minecraft:arrow", feet, 0.0, SpawnCause::Spawned).unwrap();
+        world.entity_mut(arrow).insert(Stuck { since: 0 });
+        a.ticks(3);
+        assert_eq!(a.world().get_entity(arrow).is_ok(), stays, "{name}");
+    }
+}

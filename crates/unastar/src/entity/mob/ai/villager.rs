@@ -294,6 +294,7 @@ impl GoalContext<'_> {
         let ready =
             !away && (self.at_place(place, radius) || self.stage_errand(place, goal != Goal::Work));
         let wait = match goal {
+            _ if self.search_refused() => 1,
             Goal::Hide => self
                 .config::<HideGoal>()
                 .map_or(NO_WAY_TICKS, |goal| goal.timeout_ticks),
@@ -362,7 +363,7 @@ impl GoalContext<'_> {
                 if self.nav.is_done() {
                     if self.stage_errand(place, goal != Goal::Work) {
                         self.follow_staged(speed);
-                    } else {
+                    } else if !self.search_refused() {
                         self.states.villager.errand(goal).place = None;
                     }
                 }
