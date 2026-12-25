@@ -924,7 +924,7 @@ One row per command BDS 1.26.51 advertises in `AvailableCommands`: syntax, permi
 **admin**
 
 - `permission`: with an XUID the answer of set is not measured (unastar prints nothing, as BDS does without one)
-- `place`: nothing is placed: jigsaw structures, jigsaw pools, features and feature rules answer a not-implemented failure
+- `place`: 63 of the 286 features are placed; jigsaw structures, jigsaw pools, feature rules and the other features answer a not-implemented failure; no bee nests
 - `script`: unastar runs no behaviour-pack scripts: diagnostics stopcapture (which writes and names a capture file on BDS) answers a not-implemented failure
 - `wsserver`: no websocket connection is made
 
@@ -955,22 +955,30 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a chunk an area generates gets its mobs of world generation once a player is within 128 blocks (44 at simulation distance 4) and, from simulation distance 5, the chunks around it tick; it asks once a second: `tickingarea`
 - a circle covers the chunks at most its radius from its centre chunk (dx² + dz² <= r²): `tickingarea`
 - a circle covers the chunks at most its radius from its centre chunk, and a negative radius answers commands.generic.num.tooSmall [radius, 0]: `schedule`
+- a feature is the Java-style generator's of the same kind, matched by name; block by block it is not BDS's: `place`
 - a negative circle radius answers commands.generic.num.tooSmall [radius, 0]: `tickingarea`
 - a saved area beyond the command's limits is kept and listed but loads nothing: `tickingarea`
 - a scheduled function runs with the rights its player still has when it is due, so not at all once that player has left, was kicked or was deopped (decision 0112): `schedule`
 - a text over 16 selectors or 8 KiB with the names in is refused with commands.generic.invalidMessage: `title`
 - a ticking area that does not exist yet is waited for: `schedule`
+- biomes are looked for every 32 blocks in square rings up to 6,400 blocks away; the first candidate is measured, the order past it is not; a cave biome is looked for every 32 blocks below y 64: `locate`
 - defaults: teleport_rider, until_full, reassign_rides: `ride`
 - every area loads as soon as it exists or the world starts, with the loading budget players leave; when and in which order BDS loads areas is not measured: `tickingarea`
 - natural spawning and despawning treat an area as any ticking chunk: mobs spawn there only within spawning distance of a player and despawn by their distance to the players online: `tickingarea`
 - no_ride_change summons the ride and leaves the rider where it is: `ride`
 - on_area_loaded runs the function once, in the first tick that finds every chunk of the area in the world with its stored mobs, and does not load the area itself: `schedule`
+- one search a player and 32 in all; a second one answers Wait for the last search to end, which BDS does not have: `locate`
 - preload changes only the answers and the saved record, not when an area loads: `tickingarea`
 - reload gives every player with an XUID the level it would join with, also one the file no longer lists: `permission`
+- structures are looked for in up to 100 rings of their spacing, Java also stops after 20,000 starts and the Bedrock-style generator after 2,000: `locate`
 - success and refusal messages other than the captured startRiding.failure, summonRide.notRideable and empty answers, their order and success counts: `ride`
 - the abilities of a visitor: none of the six a member has: `permission`
+- the answers for a feature that does not fit, reaches chunks that are not loaded or lies outside the world height are chosen from BDS's language file by their text; a feature is placed whole or not at all: `place`
+- the nearest start by distance is named, by the corner block of its chunk or, where the generator knows it, the place Java names; which one BDS names is not measured: `locate`
+- useNewChunksOnly takes a chunk that is neither loaded nor saved: `locate`
 - what a player says takes from its relay budget by its size with the names in, and is refused with commands.generic.too.many.requests when that is spent; over 16 selectors or 8 KiB of text are refused with commands.generic.invalidMessage: `me`, `tell`, `say`
 - which causes worn armour reduces, apart from entity_attack and entity_explosion, and which ones Protection does, apart from melee: `damage`
+- which structures a name covers follows minecraft.wiki (structure_names.json): `locate`
 - without a duration the weather lasts 6000 to 18000 ticks: `weather`
 
 ## Protocol
@@ -1181,7 +1189,7 @@ Cross-cutting gameplay systems with no data source to enumerate them from; this 
 - `crafting.anvil`: leather, chainmail and turtle armour, elytra, mace, shield and other items without a tier are not repaired by a material, because no pack or capture names it; shears, shields, flint and steel and other items without measured enchantment slots take no enchantments from books
 - `crafting.crafting_grid`: shaped and shapeless 2x2/3x3 recipes work; recipe-book auto-craft, ingredient remainders (buckets, bottles) and special/multi recipes (repair, dyeing, fireworks) are rejected
 - `crafting.enchantments`: efficiency, unbreaking, respiration, sharpness, knockback, protection against melee and feather falling follow BDS captures; aqua affinity, silk touch, fortune and looting act; depth strider, soul speed and swift sneak move the player as its client reports: the server trusts the client where they act and simulates none of them; smite, bane of arthropods, fire aspect, impaling (melee), breach, density, wind burst, thorns, the other protection enchantments, power, punch, flame, infinity, multishot, piercing, quick charge, mending, vanishing and binding act with the provisional numbers below, for players and for mobs' melee weapons and armour; a mob's enchanted bow shoots plain arrows (a pillager's crossbow gives them its enchantments) and a mob's armour does not wear from thorns; fire protection does not shorten burning, blast protection does not lessen an explosion's push, a smash does not push the mobs around the target, a killing fire aspect hit does not cook the drop and flame lights no TNT, campfire or candle; missing: frost walker (frosted ice does not melt), lunge, riptide, loyalty and channeling (no thrown trident)
-- `crafting.loot_tables`: every table the pack ships rolls, with every function and condition but one: exploration_map is refused (five chest tables), so its entry gives no item, because the server cannot locate a structure in either generator; a seeded container does not get BDS's contents (its draw order and slot scatter are not reproduced)
+- `crafting.loot_tables`: every table the pack ships rolls, with every function and condition; a map entry gives nothing where the world's generator does not make its structure (player.maps); a seeded container does not get BDS's contents (its draw order and slot scatter are not reproduced)
 - `crafting.recipe_book`: recipe-book auto-craft requests are rejected; the used_contexts number of BDS's player record is not kept, and players are not saved as BDS records yet (the recipe list itself has the same content); doLimitedCrafting refuses a locked craft here, while BDS accepts it in the 2 x 2 grid in every mode and leaves the rule to the client; items unlock here by recipesUnlock, on BDS by doLimitedCrafting alone: off they unlock whatever recipesUnlock is, on they never do; recipes for being in water come one tick later on BDS, in a list of their own, and come back at once when taken in the water (bds-1.26.51-recipe-unlocks.json)
 - 1 more partial rows with other gaps (see [systems.toml](systems.toml))
 - missing: `crafting.trading`
@@ -1264,8 +1272,10 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a live coral plant or small dripleaf with an empty liquid layer, under a water source or between two, counts as standing in water (worlds of the Bedrock-style generator): `world.liquids`
 - a locator map has data value 2 and map_display_players 1; without it no player is marked: `player.maps`
 - a look fills a cauldron by one of its six levels with chance 0.05 in rain and 0.1 in snow: `world.weather`
+- a map in the crafting grid: eight papers around it zoom out, each empty map is one more copy, a compass marks players (minecraft.wiki): `player.maps`
 - a map lies in a grid 128 pixels wide, offset by 64 blocks, and is blank when zoomed out: `player.maps`
 - a mob's enchanted weapon adds what it adds in a player's hand: `crafting.enchantments`
+- a name typed at the cartography table follows the anvil's limit of 30 characters; a longer one is refused: `crafting.stonecutter_loom_cartography`
 - a photo name over 256 characters and a player id over 64 are refused; BDS's limits are not measured: `player.books`
 - a player is a white arrow, a white dot at the edge up to 320 pixels off, then gone; marks change every 5 ticks: `player.maps`
 - a player joining a thunder without rain is sent 3002, as one joining a thunderstorm is, though nobody online was told of it: `world.weather`
@@ -1293,6 +1303,8 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - an enchanted book becomes a plain book that keeps its name: `crafting.grindstone`
 - an enchanted book in the hand hits like the empty hand, whatever it stores (Minecraft Wiki, which names two exceptions on Bedrock: Fortune, which acts on blocks here as Silk Touch does, and Fire Aspect on TNT, which is not done): `crafting.enchantments`
 - an enchantment of selection weight 1 costs 8 levels a level, and books of weights 2 and 1 half their price: `crafting.anvil`
+- an explorer map has 4 blocks a pixel, starts with an outline of oceans and rivers, shows its players and is not zoomed out; the buried treasure is a white cross: `player.maps`
+- an explorer map leads to the nearest structure in a chunk that is neither loaded nor saved, looked for when a player first sees the map, from where that player is; if there is none it becomes a plain map of that place: `player.maps`
 - an illager banner from set_banner_details has data value 15, as in the creative inventory: `crafting.loot_tables`
 - an item with a curse is refused: `crafting.grindstone`
 - an offer without enchantments is refused: `crafting.enchanting`

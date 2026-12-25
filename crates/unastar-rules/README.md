@@ -111,7 +111,8 @@ Enchantment names in `match_tool`, `table_bonus`, `apply_bonus` and
 name is a `ParseError` naming the table, so the embedded vanilla tables fail the
 `unastar-data` build; so does an unknown potion in `set_potion`, whose ids are
 generated from `data/measured/potion_types.json`. Every function and condition
-of the shipped packs is rolled but `exploration_map`, whose entry gives no item;
+of the shipped packs is rolled; `exploration_map` puts its destination in
+`LootDrop::explorer_map`, and the caller makes the map or gives nothing;
 `LootTable::refused` lists what a table asks for in vain. `LootContext::luck`
 adds an entry's `quality` to its weight. No ECS or item-stack implementation is
 imported here.

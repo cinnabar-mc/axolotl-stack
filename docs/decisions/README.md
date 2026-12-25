@@ -97,5 +97,6 @@ documents and still appear in code comments and research docs; the table maps th
 | [0113](0113-lease-an-account-to-one-session.md) | Lease an account to one session, from before its record is read until its last save is written | 2026-12-24 | proposed | |
 | [0114](0114-choose-rules-and-protection-not-single-switches.md) | Let a server choose its rules and its protection tier, not one switch per glitch | 2026-12-24 | accepted | |
 | [0123](0123-draw-maps-on-the-server-from-native-colours.md) | Draw maps on the server, from the native colours of blocks | 2026-12-25 | proposed | |
+| [0136](0136-search-for-places-on-a-thread-of-its-own.md) | Search for structures and biomes on a thread of its own | 2026-12-25 | proposed | |
 
 Proposed records await the owner's approval; their work is an open OpenSpec change anyone can pick up.
