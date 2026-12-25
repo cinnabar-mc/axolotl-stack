@@ -5,6 +5,7 @@
 //! - World generator/bounds settings
 //! - Spawn rules (including optional previous-position spawning)
 
+use crate::protection::GameplayConfig;
 use crate::server::ServerConfig;
 use crate::world::WorldConfig;
 use serde::{Deserialize, Serialize};
@@ -95,7 +96,7 @@ impl UnastarConfig {
             default_gamemode: self.server.default_gamemode,
             difficulty: self.server.difficulty,
             block_network_ids: self.server.block_network_ids,
-            block_breaking: self.gameplay.block_breaking,
+            protection: self.gameplay.resolve(),
             operators: self.server.operators.clone(),
             online_mode: self.server.online_mode,
             allow_list: self.server.allow_list,
@@ -138,6 +139,7 @@ impl UnastarConfig {
                  console while the player is online; {kept}"
             ));
         }
+        self.gameplay.validate()?;
         if !(1..=9).contains(&self.server.compression_level) {
             return Err("`server.compression_level` must be 1..=9".into());
         }
@@ -252,16 +254,6 @@ impl Default for ServerConfigFile {
             allow_list: false,
         }
     }
-}
-
-/// Gameplay rules where unastar offers a choice besides BDS's behaviour.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-#[serde(default, deny_unknown_fields)]
-pub struct GameplayConfig {
-    /// Survival block breaking: "guarded" (default; at most one input of
-    /// progress per server tick, and the progress begins again when the
-    /// block changes) or "bds" (exactly BDS 1.26.51).
-    pub block_breaking: crate::server::config::BlockBreaking,
 }
 
 /// Saving while the server runs (`crate::server::autosave`). Both values are

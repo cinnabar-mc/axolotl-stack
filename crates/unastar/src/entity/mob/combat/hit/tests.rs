@@ -311,6 +311,30 @@ fn spectators_and_players_out_of_reach_cannot_hit() {
     assert_eq!(h.health(cow), 9.0, "creative players deal melee damage");
 }
 
+/// The reach of hits holds in every tier; the exception opens it.
+#[test]
+fn a_mob_out_of_reach_is_hit_only_by_exception() {
+    use crate::protection::Tier;
+    let mut h = harness(3);
+    let cow = h.cow(DVec3::new(8.5, 64.0, 8.5));
+    let player = h.player;
+    let world = h.world();
+    world.get_mut::<Position>(player).unwrap().0 = DVec3::new(0.5, 65.62, 8.5);
+    let tiers = Tier::ALL.map(|tier| (Protection::of_tier(tier), 10.0));
+    for (protection, health) in tiers.into_iter().chain([(Protection::loosest(), 9.0)]) {
+        world
+            .resource_mut::<crate::server::game::ServerConfigResource>()
+            .0
+            .protection = protection;
+        player_attack(world, player, cow, &Default::default());
+        assert_eq!(
+            world.get::<Health>(cow).unwrap().current,
+            health,
+            "{protection:?}"
+        );
+    }
+}
+
 /// Kill `cow` with a fist hit after leaving it one health point.
 fn kill(h: &mut Harness, cow: Entity) {
     h.world().get_mut::<Health>(cow).unwrap().current = 1.0;

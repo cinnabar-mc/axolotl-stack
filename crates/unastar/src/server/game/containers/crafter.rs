@@ -31,7 +31,9 @@ use super::{
 use crate::block_entity::ContainerKind;
 use crate::entity::components::{ContainerWindows, Inventory, ScreenKind};
 use crate::entity::mob::net::sound::play_level_sound;
+use crate::entity::player_life::Dead;
 use crate::item::ItemStack;
+use crate::protection::{Exploit, report};
 use crate::registry::block::StateValue;
 use crate::world::block_entity::BlockEntity;
 
@@ -97,11 +99,13 @@ pub(in crate::server::game) fn toggle_slot(
             matches!(windows.screen(), ScreenKind::Block(screen)
                 if screen.kind == ContainerKind::Crafter && screen.at == pos)
         });
-    if !has_it_open
-        || slot >= SLOTS
-        || !reaches(world, player, pos, SWITCH_REACH)
-        || load(world, pos) != Some(ContainerKind::Crafter)
-    {
+    if !has_it_open || slot >= SLOTS || load(world, pos) != Some(ContainerKind::Crafter) {
+        return;
+    }
+    if !reaches(world, player, pos, SWITCH_REACH) {
+        if world.get::<Dead>(player).is_none() {
+            report(world, player, Exploit::DistantUse);
+        }
         return;
     }
     let allowed = limits::take(world, player, 0);

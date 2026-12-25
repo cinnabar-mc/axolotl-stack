@@ -18,6 +18,34 @@ impl TickCounter {
     }
 }
 
+/// Real time since the server started, as of this tick. Ticks are no clock: a
+/// server that falls behind skips them.
+#[derive(Resource, Default, Debug)]
+pub struct RealTime {
+    now: std::time::Duration,
+    measured: Option<std::time::Duration>,
+}
+
+impl RealTime {
+    pub fn now(&self) -> std::time::Duration {
+        self.now
+    }
+
+    /// The server loop's clock, for the tick that follows.
+    pub fn measure(&mut self, since_start: std::time::Duration) {
+        self.measured = Some(since_start);
+    }
+}
+
+/// A tick begins: at the measured time, or 50 ms after the last one where
+/// nobody measures (tests that call ticks themselves).
+pub(super) fn pass_time(mut time: ResMut<RealTime>) {
+    time.now = match time.measured.take() {
+        Some(measured) => measured.max(time.now),
+        None => time.now + std::time::Duration::from_millis(50),
+    };
+}
+
 /// When each stage of the current tick began, so a slow tick can say which
 /// stage was slow. Marker systems between the tick's system sets (and between
 /// the chunk systems) record a stage's name as it starts.

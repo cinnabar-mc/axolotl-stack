@@ -36,6 +36,8 @@ Report each item as pass / fail (with file:line) / not applicable.
    with a delta spec (or the archive already merged it). Specs don't restate vanilla behaviour.
 5. **Quirks and decisions.** Odd BDS behaviour copied → row in `docs/quirks/`. A choice between
    alternatives → record in `docs/decisions/`. Lesson worth keeping → note in `docs/solutions/`.
+   A change that opens or closes a glitch or a check on clients → entry in
+   `crates/unastar/src/protection/register.rs`, tested in two tiers (decision 0114).
 6. **Layers.** No new dependency from a lower layer onto a higher one (transport → protocol →
    jolyne → unastar); Bevy-free crates stay Bevy-free.
 7. **Fail fast.** No new silent fallbacks or guessed wire/data values.

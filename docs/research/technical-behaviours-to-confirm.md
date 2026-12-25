@@ -64,6 +64,7 @@ How to measure: `tools/bds-sweep`, one scenario per question, twice, as in
 | R6 | Comparators on every container and block with a level, their delay and order | storage systems | open |
 | R7 | Water, lava, rails, torches and beds moved or broken by pistons | item elevators, harvesters | open |
 | R8 | Dispenser and dropper order of slots, several fired in one tick | ammo machines | open |
+| R9 | Crops, cactus, sugar cane and kelp when the block under them is moved away and back within a tick or two: whether they grow, and how much | zero-tick farms | open |
 
 ## Mobs and items
 

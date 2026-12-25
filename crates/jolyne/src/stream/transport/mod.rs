@@ -85,21 +85,43 @@ pub trait Transport: Unpin + Send {
     }
 }
 
-/// Reads how many bytes a connection has queued towards its peer, without
-/// access to the stream. Senders use it to stay under the transport's queue
-/// limit.
+/// Reads how many bytes a connection has queued towards its peer, and its
+/// round trip, without access to the stream. Senders use the first to stay
+/// under the transport's queue limit.
 #[derive(Clone)]
-pub struct SendQueueProbe(std::sync::Arc<dyn Fn() -> usize + Send + Sync>);
+pub struct SendQueueProbe {
+    queued_bytes: std::sync::Arc<dyn Fn() -> usize + Send + Sync>,
+    round_trip: Option<RoundTrip>,
+}
+
+type RoundTrip = std::sync::Arc<dyn Fn() -> Option<Duration> + Send + Sync>;
 
 impl SendQueueProbe {
     /// A probe reporting `queued_bytes()`.
     pub fn new(queued_bytes: impl Fn() -> usize + Send + Sync + 'static) -> Self {
-        Self(std::sync::Arc::new(queued_bytes))
+        Self {
+            queued_bytes: std::sync::Arc::new(queued_bytes),
+            round_trip: None,
+        }
+    }
+
+    /// The probe also reporting `round_trip()`.
+    pub fn with_round_trip(
+        mut self,
+        round_trip: impl Fn() -> Option<Duration> + Send + Sync + 'static,
+    ) -> Self {
+        self.round_trip = Some(std::sync::Arc::new(round_trip));
+        self
+    }
+
+    /// Smoothed round-trip time, once the transport has measured it.
+    pub fn round_trip(&self) -> Option<Duration> {
+        self.round_trip.as_ref().and_then(|round_trip| round_trip())
     }
 
     /// Bytes queued towards the peer now.
     pub fn queued_bytes(&self) -> usize {
-        (self.0)()
+        (self.queued_bytes)()
     }
 }
 

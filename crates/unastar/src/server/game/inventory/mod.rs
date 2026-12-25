@@ -202,6 +202,14 @@ pub fn apply_inventory(world: &mut World, state: &mut InventorySystemState) {
             }
             _ => None,
         };
+        let near = match &action {
+            InventoryAction::BlockPick(pk) => pick::in_reach(world, entity, pk),
+            InventoryAction::ActorPick(pk) => actor_pick::in_reach(world, entity, pk),
+            _ => None,
+        };
+        if near == Some(false) {
+            crate::protection::report(world, entity, crate::protection::Exploit::DistantUse);
+        }
         // A block window's slots are copied out for the request and committed
         // back afterwards; a close releases the block's viewer.
         let block_screen = match world.get::<ContainerWindows>(entity).map(|w| w.screen()) {
@@ -325,7 +333,18 @@ pub fn apply_inventory(world: &mut World, state: &mut InventorySystemState) {
                     None => filled.push((entity, handled.filled)),
                 }
             }
+            let refused = handled
+                .responses
+                .iter()
+                .any(|answer| answer.result != jolyne::valentine::EnumsItemStackNetResult::Success);
             respond(world, entity, handled, table.as_ref());
+            if refused {
+                crate::protection::report(
+                    world,
+                    entity,
+                    crate::protection::Exploit::FalseItemRequests,
+                );
+            }
         }
         if let Some((screen, before, after)) = block_window {
             super::containers::commit_window(world, entity, screen, &before, after);
