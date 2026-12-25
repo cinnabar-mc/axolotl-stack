@@ -63,6 +63,14 @@ pub(crate) fn validate_entry(root: &Path, entry: &Entry, files: &mut TestFiles) 
             if entry.owner.is_empty() {
                 problems.push(format!("`{}` needs an owner", entry.status.as_str()));
             }
+            if !entry.gaps.is_empty() {
+                problems.push(format!(
+                    "a `{}` row cannot have `gaps`: make it `partial` if behaviour is missing, \
+                     move the text to `provisional` if it is there but not measured or to `notes` \
+                     if it is only a remark, or delete it if it is no longer true",
+                    entry.status.as_str()
+                ));
+            }
         }
         Status::Partial => {
             if entry.gaps.is_empty() {
@@ -473,6 +481,32 @@ mod tests {
         let _ = std::fs::remove_dir_all(root);
     }
 
+    /// The gap a row of `status` has to name.
+    fn gaps_of(status: Status) -> String {
+        let partial = status == Status::Partial;
+        partial.then(|| "one".to_owned()).unwrap_or_default()
+    }
+
+    #[test]
+    fn a_finished_row_names_no_gap() {
+        let root = scratch("finished");
+        let about_gaps = |status: Status, gaps: &str| {
+            let entry = Entry {
+                gaps: gaps.to_owned(),
+                ..entry(status)
+            };
+            let mut problems = validate_entry(&root, &entry, &mut TestFiles::default());
+            problems.retain(|problem| problem.contains("`gaps`"));
+            problems.len()
+        };
+        for status in [Status::Done, Status::Verified] {
+            assert_eq!(about_gaps(status, "its sound is missing"), 1, "{status:?}");
+            assert_eq!(about_gaps(status, ""), 0, "{status:?}");
+        }
+        assert_eq!(about_gaps(Status::Partial, "its sound is missing"), 0);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
     #[test]
     fn provisional_values_fit_only_partial_and_done_rows() {
         let root = scratch("provisional");
@@ -481,7 +515,7 @@ mod tests {
             let entry = Entry {
                 owner: "blocks".to_owned(),
                 tests: vec!["tests/a.rs::plain_test".to_owned()],
-                gaps: "one".to_owned(),
+                gaps: gaps_of(status),
                 notes: "why".to_owned(),
                 provisional: vec![item.to_owned()],
                 ..entry(status)
@@ -516,7 +550,7 @@ mod tests {
         write(&root, "tests/a.rs", TESTS);
         let limits_problems = |status: Status, provisional: &str, limit: &str| {
             let entry = Entry {
-                gaps: "one".to_owned(),
+                gaps: gaps_of(status),
                 notes: "why".to_owned(),
                 provisional: vec![provisional.to_owned()],
                 limits: vec![limit.to_owned()],

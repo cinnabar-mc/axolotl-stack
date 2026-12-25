@@ -66,8 +66,8 @@ Every row has exactly one entry. Fields, in this order (empty ones omitted):
 |---|---|---|
 | `missing` | nothing | nothing implemented |
 | `partial` | `gaps` | some behaviour exists; `gaps` says what does not |
-| `done` | `owner`, `tests` | implemented and a test in the workspace exercises it |
-| `verified` | `owner`, `tests`, `evidence` (a path git tracks and one of the tests reads), no `provisional` | done, and the test compares against that native evidence |
+| `done` | `owner`, `tests`, no `gaps` | implemented and a test in the workspace exercises it |
+| `verified` | `owner`, `tests`, `evidence` (a path git tracks and one of the tests reads), no `provisional`, no `gaps` | done, and the test compares against that native evidence |
 | `not_applicable` | `notes` | vanilla has it but a server never implements it (client-only, editor or Education Edition content), or it belongs to an actor whose definition the reference server never runs, with the capture that shows so in `notes`; excluded from percentages |
 
 Statuses describe the code on the branch the file is on. Work that only exists on an
@@ -165,6 +165,8 @@ had raised.
 - a `done`/`verified` row lists no test, or a test file that does not exist, or a `path::name`
   whose file has no `#[test]` / `#[tokio::test]` function `name` (a mention in a comment or a
   helper `fn` does not count);
+- a `done` or `verified` row has `gaps`: make it `partial` if behaviour is missing, move the text to `provisional` if the
+  behaviour is there but not measured or to `notes` if it is only a remark, or delete it if it is no longer true;
 - a required field is missing (see the table above), a `missing`, `verified` or `not_applicable` row has
   `provisional` values, or no test of a `verified` row reads its evidence, or that is not a path git
   tracks (an untracked or gitignored file fails; files inside a submodule count);
