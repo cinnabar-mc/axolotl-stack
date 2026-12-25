@@ -1,0 +1,15 @@
+# The long runs from seeds 3, 4, 8, 9 and 13, cut down: a chest boat on a lead breaks,
+# and the lead was gone with it.
+format 1
+seed 3
+players Player1
+0 server /summon chest_boat chestboat 5.5 64 5.5
+0 server /give Player1 lead 3
+0 server /give Player1 stick 1
+1 Player1 run /tp Player1 6.5 64 6.5
+1 Player1 select 0
+2 Player1 use-on chestboat
+3 Player1 open
+4 Player1 request drop all inv:1
+10 Player1 run /kill @e[name=chestboat]
+20 server settle

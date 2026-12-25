@@ -20,6 +20,7 @@ use crate::entity::mob::combat::Hit;
 use crate::entity::mob::components::common::SelfEvent;
 use crate::entity::mob::events::fire_named;
 use crate::entity::mob::gear::inventory::drop_inventory;
+use crate::entity::mob::leash;
 use crate::entity::riding;
 use crate::entity::spawn_item_drop;
 use crate::server::game::world_stack;
@@ -151,7 +152,7 @@ pub(super) fn prime(world: &mut World, vehicle: Entity) -> bool {
     explosive
 }
 
-/// Break `vehicle`: its riders get off, what it holds falls out and, with
+/// Break `vehicle`: its riders get off, its lead and what it holds fall and, with
 /// `drops` and the `doEntityDrops` rule, its item is left. Provisional: that a
 /// creative player's hit spills the contents too, as both editions do for a
 /// chest block.
@@ -160,6 +161,8 @@ pub(super) fn prime(world: &mut World, vehicle: Entity) -> bool {
 /// hit must not count on it being there.
 pub(crate) fn shatter(world: &mut World, vehicle: Entity, drops: bool) {
     riding::let_off(world, vehicle);
+    // A boat can be on a lead, which stays behind.
+    leash::release(world, vehicle, None);
     // The slots empty as their items fall, so nothing is there twice.
     drop_inventory(world, vehicle, false);
     let drops = drops

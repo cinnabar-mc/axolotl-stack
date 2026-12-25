@@ -271,14 +271,23 @@ fn broadcast_death_message(world: &World, message: &DeathMessage) {
     crate::dimension::broadcast(world, &packet);
 }
 
+/// Where what `player` carries falls: at its feet, but not lower than those of
+/// what it rides. The seat of a boat or minecart has a player's feet inside the
+/// floor, and what falls from there falls out of the world.
+fn drop_place(world: &World, player: Entity) -> Option<glam::DVec3> {
+    let mut feet = world.get::<Position>(player)?.0 - glam::DVec3::Y * PLAYER_EYE_HEIGHT;
+    let mount = crate::entity::riding::mount_of(world, player);
+    if let Some(mount) = mount.and_then(|mount| world.get::<Position>(mount)) {
+        feet.y = feet.y.max(mount.0.y);
+    }
+    Some(feet)
+}
+
 /// Scatter every item `player` carries at its feet, drop its experience and
 /// clear both; the client gets the emptied containers and experience.
 /// Stacks with `minecraft:keep_on_death` stay where they are.
 fn drop_everything(world: &mut World, player: Entity) {
-    let Some(feet) = world
-        .get::<Position>(player)
-        .map(|position| position.0 - glam::DVec3::Y * PLAYER_EYE_HEIGHT)
-    else {
+    let Some(feet) = drop_place(world, player) else {
         return;
     };
     let mut stacks = Vec::new();
