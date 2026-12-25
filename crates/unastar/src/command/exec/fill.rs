@@ -340,9 +340,26 @@ mod tests {
 #[cfg(test)]
 mod bds_capture {
     use crate::command::exec::evidence::Replay;
+    use crate::command::exec::setblock::tests::drops;
 
     #[test]
     fn fill_matches_the_bds_capture() {
         Replay::new().assert_segment("fill", &[]);
+    }
+
+    /// The capture ran with `doTileDrops` off. BDS sent no item actor for the
+    /// blocks `/setblock` and `/fill` destroy, nor for a chest with items in
+    /// it that `/fill … air` replaces (segment `clone`).
+    #[test]
+    fn destroyed_blocks_drop_nothing_without_tile_drops_like_bds() {
+        for segment in ["setblock", "fill", "clone"] {
+            let mut replay = Replay::new();
+            for step in replay.segment(segment) {
+                let theirs = step.captured.named("AddItemActorPacket");
+                assert!(theirs.is_empty(), "{segment}: {}", step.captured.command);
+            }
+            let ours = drops(&mut replay.h);
+            assert!(ours.is_empty(), "{segment}: {ours:?}");
+        }
     }
 }

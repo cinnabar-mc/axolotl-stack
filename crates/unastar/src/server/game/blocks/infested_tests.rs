@@ -14,7 +14,6 @@ use std::collections::BTreeSet;
 use glam::DVec3;
 use serde::Deserialize;
 use serde::de::IgnoredAny;
-use unastar_data::game_rules::GameRuleValue;
 use unastar_rules::ids::Enchantment;
 
 use super::*;
@@ -27,7 +26,7 @@ use crate::registry::BlockRegistry;
 use crate::server::config::BlockBreaking;
 use crate::server::game::{GameServer, ServerConfig};
 use crate::world::ecs::{ChunkData, ChunkPosition};
-use crate::world::rules::{Difficulty, GameRules};
+use crate::world::rules::{Difficulty, GameRule, GameRules};
 
 const CAPTURE: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -35,7 +34,7 @@ const CAPTURE: &str = include_str!(concat!(
 ));
 
 /// The mined block; the capture has it at (1, 0, 0) of its cell.
-const MINED: IVec3 = IVec3::new(5, 64, 5);
+pub(super) const MINED: IVec3 = IVec3::new(5, 64, 5);
 
 #[derive(Deserialize)]
 struct Capture {
@@ -93,7 +92,7 @@ fn bds_released(trace: &[Change], actors: &[(u64, Vec<Actor>)]) -> Vec<DVec3> {
 
 /// A server with a survival player on a stone floor two blocks south of
 /// [`MINED`].
-fn server() -> (GameServer, Entity) {
+pub(super) fn server() -> (GameServer, Entity) {
     let mut server = GameServer::with_config(ServerConfig {
         world: crate::world::WorldConfig::void_spawn_platform(1),
         block_breaking: BlockBreaking::Bds,
@@ -124,7 +123,7 @@ fn server() -> (GameServer, Entity) {
 }
 
 /// The player mines [`MINED`] until it breaks.
-fn mine(world: &mut World, player: Entity) {
+pub(super) fn mine(world: &mut World, player: Entity) {
     world.entity_mut(player).insert(BreakingState::default());
     let start = jolyne::valentine::PlayerBlockActionData {
         player_action_type: EnumsPlayerActionType::Startdestroyblock,
@@ -177,11 +176,7 @@ fn infested_blocks_let_silverfish_out_like_bds() {
         *world.resource_mut::<Difficulty>() = *difficulty;
         world
             .resource_mut::<GameRules>()
-            .set_value(
-                "dotiledrops",
-                GameRuleValue::Bool(case.as_str() != "no_tile_drops"),
-            )
-            .expect("a BDS game rule");
+            .set(GameRule::DoTileDrops, case.as_str() != "no_tile_drops");
         let name = format!("minecraft:{block}");
         let state = BlockRegistry::vanilla()
             .default_state_id_by_name(&name)

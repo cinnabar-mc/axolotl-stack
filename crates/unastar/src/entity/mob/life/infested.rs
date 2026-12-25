@@ -19,7 +19,6 @@
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
 use jolyne::valentine::types::EnumsActorEvent;
-use unastar_data::game_rules::GameRuleValue;
 use unastar_rules::ids::Enchantment;
 
 use crate::entity::mob::ai::silverfish::SilverfishWork;
@@ -33,6 +32,7 @@ use crate::entity::mob::{SpawnCause, spawn_mob};
 use crate::entity::systems::BlockSource;
 use crate::item::ItemStack;
 use crate::server::game::blocks::set_block;
+use crate::server::game::tile_drops;
 use crate::world::chunk::blocks;
 use crate::world::rules::{Difficulty, GameRules};
 
@@ -109,16 +109,6 @@ pub fn broken_by_player(world: &mut World, pos: IVec3, broken: u32, tool: Option
     if table.is_infested(broken) && !silk_touch && !peaceful && tile_drops(world) {
         release(world, &table, pos);
     }
-}
-
-/// The doTileDrops game rule.
-fn tile_drops(world: &World) -> bool {
-    world.get_resource::<GameRules>().is_none_or(|rules| {
-        !matches!(
-            rules.value("doTileDrops"),
-            Some((_, GameRuleValue::Bool(false)))
-        )
-    })
 }
 
 /// Let the silverfish out of the infested block that broke at `pos`.

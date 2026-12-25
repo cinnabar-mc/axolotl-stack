@@ -1196,7 +1196,8 @@ blast furnaces, smokers and hoppers have block actors
   existing chest leading its 54-slot window; lids open for the first viewer
   and close for the last (barrels flip `open_bit`).
 - Breaking drops the contents (random 10..30 item chunks, furnaces whole
-  stacks), unpairs the partner and closes viewers with a server-initiated close.
+  stacks; also with `doTileDrops` off, when the block itself and every other
+  broken block drop nothing), unpairs the partner and closes viewers with a server-initiated close.
 - Furnaces tick per BDS (cook 200 or 100 ticks, measured fuel times scaled by
   the cook interval, progress decay, lit/unlit swap, `ContainerSetData` 0..3);
   every measured fuel burns a furnace for its BDS time (`containers/tests/fuel.rs`)

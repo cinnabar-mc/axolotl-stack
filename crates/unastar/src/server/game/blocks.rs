@@ -1787,6 +1787,8 @@ pub(crate) fn destroy_block(world: &mut World, pos: IVec3) {
 mod breaking_tests;
 #[cfg(test)]
 mod infested_tests;
+#[cfg(test)]
+mod tile_drops_tests;
 
 #[cfg(test)]
 mod tests {
