@@ -268,6 +268,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a player uses an item on the mob from 6 blocks, the eye to its box, 12 in creative, walls or not: the reach of BDS hits: `minecraft:bogged/interact`, `minecraft:drowned/spawn_egg_interaction`, `minecraft:husk/spawn_egg_interaction`, `minecraft:zoglin/spawn_egg_interaction`, `minecraft:zombie/spawn_egg_interaction`, `minecraft:zombie_pigman/spawn_egg_interaction`, `minecraft:zombie_villager_v2/spawn_egg_interaction`, `minecraft:chicken/ageable`, `minecraft:chicken/breedable`, `minecraft:chicken/spawn_egg_interaction`, `minecraft:cow/ageable`, `minecraft:cow/breedable` and 16 more
 - a player's hit within reach sends it along the player's look at its own speed (Java Edition) and makes it the player's: `minecraft:fireball/projectile`, `minecraft:small_fireball/projectile`
 - a potion without effects leaves its cloud's radius alone: `minecraft:area_effect_cloud`
+- a projectile that names no anchor starts as high as an arrow: BDS's potions flew 2 to 10 ticks, and from the feet they would break on the floor at once: `minecraft:witch/shooter`
 - a rocket lives 10 x (flight + 1) ticks plus two draws up to 5 and 6 (the three recorded ones, 31, 23 and 25 ticks at flight 1, are inside): `minecraft:fireworks_rocket`
 - a rocket with stars goes off when a block stops it, one without stays under it: `minecraft:fireworks_rocket`
 - a search every 200 to 400 ticks, the first within 200: `minecraft:rabbit/behavior.raid_garden`
