@@ -41,14 +41,14 @@ const places = (c) => {
   c.run(`tp ${W} ${c.at([5, 11, 5]).x + 0.5} ${c.at([5, 11, 5]).y} ${c.at([5, 11, 5]).z + 0.5}`);
 };
 for (const [count, block] of [[15, 'prismarine'], [16, 'prismarine'], [16, 'sea_lantern'], [16, 'dark_prismarine'], [16, 'prismarine_bricks'], [16, 'prismarine_slab'], [41, 'prismarine'], [42, 'prismarine']])
-  scene(`${count} of ${block}`, 260, { 0: (c) => (tank(c, count, block), places(c)) });
-scene('16, a cell of the middle dry', 260, { 0: (c) => (tank(c, 16), places(c), c.set([1, 5, 1], 'stone')) });
-scene('16, rain on the dry player', 400, { 0: (c) => (tank(c, 16), places(c), c.run('weather rain 1000')), 398: (c) => c.run('weather clear') });
+  scene(`${count} of ${block}`, 150, { 0: (c) => (tank(c, count, block), places(c)) });
+scene('16, a cell of the middle dry', 150, { 0: (c) => (tank(c, 16), places(c), c.set([1, 5, 1], 'stone')) });
+scene('16, rain on the dry player', 200, { 0: (c) => (tank(c, 16), places(c), c.run('weather rain 1000')), 198: (c) => c.run('weather clear') });
 // How far: the second player in a puddle of its own.
 for (const [count, reach] of [[16, 32], [21, 48], [28, 64], [42, 96]])
-  scene(`${count}, how far`, 1200, {
+  scene(`${count}, how far`, 660, {
     0: (c) => (tank(c, count), places(c)),
-    ...Object.fromEntries([-1.5, -0.5, 0, 0.5, 1.5].map((more, i) => [100 + i * 210, (c) => {
+    ...Object.fromEntries([-1.5, -0.5, 0, 0.5, 1.5].map((more, i) => [100 + i * 110, (c) => {
       const far = [reach + more, 5, 0];
       const { x, y, z } = c.at(far);
       c.run(`effect ${W} clear`, false);
@@ -58,14 +58,14 @@ for (const [count, reach] of [[16, 32], [21, 48], [28, 64], [42, 96]])
     }])),
   }, (c, t) => {
     // The puddle, once its chunk is there.
-    if (!c.step || (t - 100) % 210 !== 40) return;
+    if (!c.step || (t - 100) % 110 !== 25) return;
     const { x, y, z } = c.step;
     c.run(`fill ${x - 1} ${y - 1} ${z - 1} ${x + 1} ${y + 1} ${z + 1} glass`, false);
     c.run(`fill ${x} ${y} ${z} ${x} ${y + 1} ${z} water`, false);
   });
 // What it hits: mobs in its water and beside it, with 41 and with 42.
 for (const count of [41, 42])
-  scene(`${count}, among mobs`, 400, {
+  scene(`${count}, among mobs`, 300, {
     0: (c) => (tank(c, count), places(c)),
     60(c) {
       c.mobs = [['drowned', [3, 1, 0]], ['guardian', [-3, 1, 0]], ['cow', [0, 1, 3]], ['salmon', [0, 1, -3]], ['zombie', [7, 0, 0]], ['drowned', [3, 1, -3]]].map(([kind, at], i) => {
@@ -74,5 +74,5 @@ for (const count of [41, 42])
         return [`${kind} ${i}`, one];
       });
     },
-    398: (c) => c.mobs.forEach(([, e]) => e.isValid && e.remove()),
+    298: (c) => c.mobs.forEach(([, e]) => e.isValid && e.remove()),
   }, (c) => c.mobs?.forEach(([name, e]) => c.change(name, e.isValid ? e.getComponent('minecraft:health').currentValue : 'dead')));

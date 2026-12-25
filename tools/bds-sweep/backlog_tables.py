@@ -1,6 +1,6 @@
 """Compact tables out of the runs that answer docs/research/verification-backlog.md, with what our own data says.
 
-    python tools/bds-sweep/backlog_tables.py stack-sizes | clicks | picks | living | surroundings | mobs
+    python tools/bds-sweep/backlog_tables.py stack-sizes | clicks | picks | living | surroundings | mobs | pushed | handled
 
 Each command takes the last two runs of its group (`technical.py run GROUP --repeat 2`), stops when they differ
 where nothing is random, writes a file under `crates/unastar-data/data/measured/` with its manifest entry and prints
@@ -223,7 +223,7 @@ def living() -> None:
         for kind, case in json.loads(path.read_text(encoding='utf-8')).items():
             table.setdefault(kind, []).append(walks(case['rows']))
     text = '{\n' + lines('mobs', table) + '\n}\n'
-    commit('mob_walks', 'mob_walks.json', text, len(table), sources,
+    commit('mob_walks', 'mobs/walks.json', text, len(table), sources,
            'every mob alone in a pen for 1,200 ticks, once a run: the horizontal step most ticks on the level have, the longest, walks of more than five '
            'ticks and their length, ticks in which it moved, and ticks in which only its head did')
     print(len(table), 'mobs')
@@ -359,5 +359,98 @@ def mobs() -> None:
     print(len(table), 'kinds,', len(falls), 'ways to fall,', len(text) // 1024, 'KB')
 
 
+def at_tick(rows: list, name: str, tick: int) -> object:
+    """The last value `name` had up to a tick."""
+    value = None
+    for when, what, now in rows:
+        if what == name and when <= tick:
+            value = now
+    return value
+
+
+def pushed() -> None:
+    """M3: who a piston moves and how far, who presses which plate, what a cow and a minecart do to each other's bodies."""
+    sources, tables = [], []
+
+    def grid(group: str, split: str, answer) -> None:
+        pair = runs(group)
+        sources.extend(pair)
+        first, second = (json.loads(path.read_text(encoding='utf-8')) for path in pair)
+        table: dict[str, dict] = {}
+        for name in first:
+            kind, how = name.split(split, 1)
+            one, two = (answer(how, run[name]['rows']) for run in (first, second))
+            table.setdefault(kind, {})[how] = one if one == two else [one, two]
+        tables.append(lines(group, table))
+        print(group, len(table), 'kinds,', sum(isinstance(v, list) and len(v) == 2 and not isinstance(v[0], float) for t in table.values() for v in t.values()), 'cells differ between the runs')
+
+    def way(start: object, end: object) -> object:
+        if not isinstance(start, list) or not isinstance(end, list):
+            return end if start is not None else 'was never there'
+        return [round(b - a, 2) + 0.0 for a, b in zip(start, end)]
+
+    def piston(_: str, rows: list) -> dict:
+        # The head comes at 12 and goes at 32.
+        start = at_tick(rows, 'at', 11)
+        said = {'out': way(start, at_tick(rows, 'at', 31)), 'back': way(start, at_tick(rows, 'at', 44))}
+        health = [value for _, what, value in rows if what == 'at health']
+        if len(health) > 1:
+            said['health'] = health
+        if any(what == 'head' and value == 'air' and 14 < tick < 32 for tick, what, value in rows):
+            said['the piston'] = 'stays in'
+        return said
+
+    def plate(_: str, rows: list) -> object:
+        seen = [[tick, int(re.search(r'\d+', value)[0]) if 'signal' in value else value.split('[')[-1].rstrip(']')] for tick, what, value in rows if what in ('plate', 'button')]
+        return seen[1:] or 'nothing'
+
+    grid('pushing', ', ', piston)
+    grid('plates', ' on ', plate)
+    text = '{\n' + ',\n'.join(tables) + '\n}\n'
+    commit('mob_pushes', 'mobs/pushed.json', text, sum(t.count('\n') for t in tables), sources,
+           'pushing: how far each actor is from where it stood 20 ticks after a piston head came (out) and 12 after it went back (back), by the way it stood to it; '
+           'plates: [tick, signal] of each plate from the coming of the actor at tick 4 to its going at 40')
+
+
+def handled() -> None:
+    """M4: reach, leads, hands, names that stay and mobs that go."""
+    sources, tables, entries = [], [], 0
+
+    def part(group: str, read) -> None:
+        nonlocal entries
+        pair = runs(group)
+        sources.extend(pair)
+        first, second = (read(json.loads(path.read_text(encoding='utf-8'))) for path in pair)
+        table = {name: value if second.get(name) == value else {'runs': [value, second.get(name)]} for name, value in first.items()}
+        tables.append(lines(group, table))
+        entries += len(table)
+        print(group, len(table), 'trials,', sum(isinstance(value, dict) and 'runs' in value for value in table.values()), 'differ between the runs')
+
+    def notes(run: dict) -> dict:
+        return {what: value for case in run.values() for _, what, value in case['rows']}
+
+    def changes(run: dict) -> dict:
+        return {name: case['rows'] for name, case in run.items()}
+
+    def gone(run: dict) -> dict:
+        table: dict[str, dict] = {}
+        for name, case in run.items():
+            who, far = name.rsplit(', ', 1)
+            said = {what: value for _, what, value in case['rows']}
+            table.setdefault(who, {})[f'{said["really"]:g}'] = said.get('gone', 'stays') if said.get('there') else 'never there'
+        return {who: dict(sorted(far.items(), key=lambda one: float(one[0]))) for who, far in table.items()}
+
+    part('reach', notes)
+    part('conversions', changes)
+    part('leads', notes)
+    part('hands', notes)
+    part('despawns', gone)
+    text = '{\n' + ',\n'.join(tables) + '\n}\n'
+    commit('mob_hands', 'mobs/hands.json', text, entries, sources,
+           'reach: whether a click or a blow counted, by the distance from the eye to the box; conversions: what stands in the cell of a mob that turns into another, '
+           '[tick, what, value] on every change (kind | name | tags | worn); leads and hands: the same for what a player does with a lead, food, dye, a bucket; '
+           'despawns: the tick each was gone, by its distance from the only player, within 2,400 ticks')
+
+
 if __name__ == '__main__':
-    {'stack-sizes': stack_sizes, 'clicks': clicks, 'picks': picks, 'living': living, 'surroundings': surroundings, 'mobs': mobs}[sys.argv[1]]()
+    {'stack-sizes': stack_sizes, 'clicks': clicks, 'picks': picks, 'living': living, 'surroundings': surroundings, 'mobs': mobs, 'pushed': pushed, 'handled': handled}[sys.argv[1]]()
