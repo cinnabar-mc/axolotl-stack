@@ -36,9 +36,12 @@ fn id(name: &str) -> u32 {
         .expect(name)
 }
 
-/// A survival player beside a beacon on `layers` full layers, with an emerald.
+/// A survival player beside a beacon on `layers` full layers, with an emerald. No
+/// monster comes by itself: a slime killed the player in some runs, and the dead get no
+/// power.
 fn beside_a_beacon(layers: i32) -> Harness {
     let mut h = harness(Difficulty::Normal);
+    h.world().resource_mut::<GameRules>().do_mob_spawning = false;
     for layer in 1..=layers {
         for x in -layer..=layer {
             for z in -layer..=layer {
