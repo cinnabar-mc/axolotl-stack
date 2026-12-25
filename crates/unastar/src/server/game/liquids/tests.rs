@@ -270,7 +270,7 @@ fn replay(row: &Value, nether: bool) -> Result<(Vec<Change>, bool), Skip> {
                     .iter()
                     .map(|o| base + offset(o))
                     .collect();
-                chunks.extend(watch.iter().map(|p| super::chunk_of(*p)));
+                chunks.extend(watch.iter().map(|p| super::column_of(*p)));
                 let mut last: Vec<Option<(String, Option<u8>)>> = vec![None; watch.len()];
                 for tick in 0..ticks {
                     for event in events {
@@ -449,7 +449,7 @@ fn chunk_crossings_land_early_as_often_as_on_bds() {
         let source = base + offset(&timeline[2][0][1][1][0][0]);
         let count = |trace: &[Change], tally: &mut (u32, u32)| {
             for (t, k, _, depth) in trace {
-                if *depth == Some(2) && super::chunk_of(watch[*k]) != super::chunk_of(source) {
+                if *depth == Some(2) && super::column_of(watch[*k]) != super::column_of(source) {
                     match t {
                         9 => tally.0 += 1,
                         10 => tally.1 += 1,

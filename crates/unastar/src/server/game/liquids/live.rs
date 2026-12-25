@@ -1,6 +1,6 @@
-//! The liquid engine in the live world: an exclusive system steps it once
-//! per game tick, block changes elsewhere wake the liquids beside them, and
-//! buckets place and take sources through [`place_source`] and
+//! The liquid engine in the live world: it runs in each chunk's turn
+//! ([`crate::server::game::chunk_work`]), block changes elsewhere wake the liquids
+//! beside them, and buckets place and take sources through [`place_source`] and
 //! [`take_source`].
 //!
 //! What the engine changes in a tick is sent when the tick ends, batched
@@ -27,6 +27,7 @@ use crate::registry::BlockRegistry;
 use crate::registry::block::{BlockId, LiquidKind};
 use crate::server::game::block_update::UpdateTarget;
 use crate::server::game::blocks;
+use crate::server::game::chunk_work::{ChunkOrder, Column};
 use crate::server::game::types::BlockRegistryResource;
 use crate::world::ecs::{BlockBroadcastEvent, ChunkManager, ChunkViewers};
 
@@ -49,7 +50,11 @@ pub(crate) struct Change {
 
 /// The changes the engine made this tick, in order.
 #[derive(Resource, Default)]
-struct Batch(Vec<Change>);
+struct Batch {
+    changes: Vec<Change>,
+    /// The chunks are at work: what changes is sent when all are done.
+    held: bool,
+}
 
 /// The changes of one subchunk, in order, one per position, layer and flags.
 struct Subchunk {
@@ -134,14 +139,14 @@ impl UpdateTarget for Live<'_> {
             return;
         };
         let mut batch = self.0.get_resource_or_insert_with(Batch::default);
-        batch.0.push(Change {
+        batch.changes.push(Change {
             pos,
             layer: 0,
             state: stored.block,
             flags: FLAGS,
         });
         if let Some(state) = stored.layer {
-            batch.0.push(Change {
+            batch.changes.push(Change {
                 pos,
                 layer: 1,
                 state,
@@ -167,7 +172,7 @@ impl LiquidTarget for Live<'_> {
         if blocks::store_layer(self.0, pos, state).is_some() {
             self.0
                 .get_resource_or_insert_with(Batch::default)
-                .0
+                .changes
                 .push(Change {
                     pos,
                     layer: 1,
@@ -209,19 +214,23 @@ fn start_engine(world: &mut World) -> bool {
     true
 }
 
-/// Step the liquids one game tick and send what changed (exclusive: edits
-/// chunks).
-pub(crate) fn tick_liquids(world: &mut World) {
-    if !registry_ready(world) {
-        return;
+/// The chunks begin their work: keep what changes until [`send`].
+pub(crate) fn hold(world: &mut World) {
+    if registry_ready(world) {
+        start_engine(world);
     }
-    if !start_engine(world) {
-        return;
-    }
-    world.resource_scope(|world, mut liquids: Mut<Liquids>| {
-        liquids.step(&mut Live(world));
-    });
+    world.get_resource_or_init::<Batch>().held = true;
+}
+
+/// The chunks are done: send what changed.
+pub(crate) fn send(world: &mut World) {
+    world.get_resource_or_init::<Batch>().held = false;
     flush(world);
+}
+
+/// The liquids of `chunk` whose time has come, in its turn.
+pub(crate) fn tick_chunk(world: &mut World, chunk: Column) {
+    with_engine(world, |liquids, live| liquids.tick_chunk(live, chunk));
 }
 
 /// A block at `pos` changed outside the engine (a player, a command, block
@@ -229,16 +238,14 @@ pub(crate) fn tick_liquids(world: &mut World) {
 /// water, and wake the liquids beside it. No-op while the engine itself runs
 /// (its own changes wake their neighbours) and in a world without liquids.
 pub(crate) fn note_change(world: &mut World, pos: IVec3) {
-    if !registry_ready(world) || !world.contains_resource::<Liquids>() {
-        return;
-    }
-    world.resource_scope(|world, mut liquids: Mut<Liquids>| {
-        let mut live = Live(world);
-        if !liquids.soak(&mut live, pos) {
-            liquids.changed(&mut live, pos);
+    let noted = with_engine(world, |liquids, live| {
+        if !liquids.soak(live, pos) {
+            liquids.changed(live, pos);
         }
     });
-    flush(world);
+    if noted.is_some() {
+        flush(world);
+    }
 }
 
 /// Concrete powder at `pos` that no change has reached yet hardens when water
@@ -271,10 +278,13 @@ fn with_engine<R>(
     if !registry_ready(world) || !world.contains_resource::<Liquids>() {
         return None;
     }
-    Some(
-        world
-            .resource_scope(|world, mut liquids: Mut<Liquids>| ask(&mut liquids, &mut Live(world))),
-    )
+    let clock = world
+        .get_resource::<ChunkOrder>()
+        .map(|order| order.clock().clone());
+    Some(world.resource_scope(|world, mut liquids: Mut<Liquids>| {
+        liquids.clock = clock.unwrap_or_default();
+        ask(&mut liquids, &mut Live(world))
+    }))
 }
 
 /// What a filled bucket does at `pos` (the block the liquid goes into):
@@ -412,10 +422,9 @@ fn wake_placed(world: &mut World, pos: IVec3) {
     if !start_engine(world) {
         return;
     }
-    world.resource_scope(|world, mut liquids: Mut<Liquids>| {
-        let mut live = Live(world);
-        liquids.placed(&mut live, pos);
-        liquids.changed(&mut live, pos);
+    with_engine(world, |liquids, live| {
+        liquids.placed(live, pos);
+        liquids.changed(live, pos);
     });
     flush(world);
 }
@@ -474,11 +483,12 @@ pub(crate) fn batch_packets(
         .collect()
 }
 
-/// Send the batched changes to each subchunk's chunk viewers.
+/// Send the batched changes to each subchunk's chunk viewers, unless they are held.
 fn flush(world: &mut World) {
     let Some(batch) = world
         .get_resource_mut::<Batch>()
-        .map(|mut b| std::mem::take(&mut b.0))
+        .filter(|batch| !batch.held)
+        .map(|mut batch| std::mem::take(&mut batch.changes))
     else {
         return;
     };
