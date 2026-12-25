@@ -782,13 +782,14 @@ impl Scenario {
         Ok(out)
     }
 
-    /// The teleport to the start.
+    /// The teleport to the start. A whole number is written with its point:
+    /// BDS takes `1` for the middle of the block, 1.5, and `1.0` for itself.
     pub fn start_command(&self) -> String {
         let [x, y, z] = self.start.feet;
         let mut text = String::new();
         let _ = write!(
             text,
-            "/tp @s {x} {y} {z} {} {}",
+            "/tp @s {x:?} {y:?} {z:?} {} {}",
             self.start.yaw, self.start.pitch
         );
         text

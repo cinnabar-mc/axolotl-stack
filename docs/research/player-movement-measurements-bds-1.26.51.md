@@ -319,6 +319,29 @@ A minecart that rolls down a slope at a standing player does not move it.
 
 Played again with repaired scenes: slime and honey pushed sideways and carried (they held on to the floor, so the piston did nothing), and walking against a piston.
 
+## Blocks that close on a player
+
+Measured on 2026-12-25 with `tools/movement-diff/corpus-closing.json` (47 scenarios of the movement lane), **one session so far**. Blocks are set by command after input 10; the client reports 3 blocks off.
+
+**A block set into a standing player pushes it out at 0.1 an input, from the first input on, until the boxes only touch.** Then the 0.1 runs out as any speed on the ground does (0.0546, 0.0298 and so on; in water times 0.8). Each input anew:
+
+1. The direction is from the block's middle to the player's, on x and z, made 1 long. On the middle itself it is +x +z, 0.0707 each.
+2. A side with a block beside the pushing one is closed: that part of the direction turns round. With both sides closed it is 0, so in a well nothing moves.
+3. The speed is set to 0.1 along it, not added.
+
+Played by this rule outside BDS, 30 of the 33 scenarios of a standing player on dry land come out within 0.00005 at every input. The other three: two where the boxes touch to the last bit, where BDS pushes once more, and one of 0.001 deep, which is set to touching and not pushed. 0.01 deep is pushed.
+
+| What closes | Answer |
+|---|---|
+| stone, glass, leaves, ice, honey, soul sand, chest, wall, fence | pushes, until the player is out of the block's own shape |
+| a bottom slab or a carpet at the feet, one stone at the feet | pushes the same |
+| a stone or a top slab at the head only | nothing |
+| a door, an open or shut trapdoor, a shut fence gate | nothing, at the middle or the edge |
+| a stone in a crawling player's gap | pushes the same |
+| gone again after one input | one push of 0.1, which runs out |
+
+**A walking player is not pushed, and the block does not hold it.** With forward, back, strafe or sprint held, it walks as if the two stones were not there, also straight through the metre of stone it stands 0.18 deep in; through a closed door it was shut in as well. Sneaking without a direction is standing: it is pushed.
+
 ## Not measured
 
 - Riptide, dolphins, and standing on boats and shulkers.
