@@ -939,7 +939,7 @@ fn a_menagerie_of_bds_is_written_back_as_it_came() {
         ] {
             // A name that is not there does not show on BDS either.
             if came.contains_key(tag) && came.get(tag) != went.get(tag) {
-                wrong.push(format!("{name}: {:?}, BDS {:?}", went.get(tag), came[tag]));
+                wrong.push(format!("{name}: {:?}, BDS {:?}", went.get(tag), came.get(tag)));
             }
         }
         if came.get("CustomNameVisible") == Some(&NBTTag::Byte(1.into())) {
@@ -1317,7 +1317,7 @@ fn every_attribute_goes_back_to_bds() {
                 wrong.push(format!(
                     "{name}: {tag} {:?}, BDS {:?}",
                     went.get(tag),
-                    came[tag]
+                    came.get(tag)
                 ));
             }
         }
