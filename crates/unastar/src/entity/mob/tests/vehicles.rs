@@ -1,0 +1,701 @@
+//! Boats and minecarts: their spawn packets and falls against BDS 1.26.51,
+//! and what they do on rails, on water, to each other and to mobs. Steering
+//! is in `player_life/tests/boats.rs`.
+
+use std::collections::BTreeSet;
+
+use bevy_ecs::prelude::*;
+use glam::{DVec3, IVec3};
+use jolyne::valentine::types::BlockPos;
+use jolyne::valentine::{McpePacketData, actor_data_i_ds as ids};
+use unastar_data::actor_components::body::ActorDamageCause as Cause;
+
+use super::environment::set_layers;
+use super::facets::{Arena, SURFACE, block, floor};
+use super::hostile::{assert_add_actor_matches, native};
+use crate::entity::components::{GameMode, MainInventory, OnGround, Position, Rotation, Velocity};
+use crate::entity::definition::apply_pending_definitions;
+use crate::entity::definition::metadata::EntityMetadata;
+use crate::entity::mob::combat::{Hit, hurt_mob};
+use crate::entity::mob::components::explode::Fuse;
+use crate::entity::mob::components::variant::appearance_id;
+use crate::entity::mob::components::vehicle::{Buoyant, OutOfControl};
+use crate::entity::mob::components::{
+    KnockbackPower, RandomLookAroundGoal, RandomStrollGoal, RideableConfig,
+};
+use crate::entity::mob::persistence::{encode_for_tests, restore_mob};
+use crate::entity::mob::*;
+use crate::entity::riding::{Boarding, mount, mount_of, riders_of, seat_data};
+use crate::registry::BlockRegistry;
+use crate::registry::block::StateValue;
+use crate::server::game::blocks::{block_at, set_block};
+use crate::server::game::packet_queues::{BlockAction, BlockPacketQueue};
+use crate::server::game::world_stack;
+use crate::world::rules::Difficulty;
+
+const BOAT: &str = "minecraft:boat";
+const CART: &str = "minecraft:minecart";
+const TNT_CART: &str = "minecraft:tnt_minecart";
+const RAIL: &str = "minecraft:rail";
+const POWERED: &str = "minecraft:golden_rail";
+const ACTIVATOR: &str = "minecraft:activator_rail";
+/// The height of a cart on a flat rail on the floor.
+const ON_RAIL: f64 = SURFACE + 1.0 / 16.0;
+
+// `rail_direction`s.
+const NORTH_SOUTH: i32 = 0;
+const EAST_WEST: i32 = 1;
+const UP_WEST: i32 = 3;
+const SOUTH_EAST: i32 = 6;
+const SOUTH_WEST: i32 = 7;
+const NORTH_WEST: i32 = 8;
+const NORTH_EAST: i32 = 9;
+
+fn world_of(seed: u64) -> Arena {
+    floor(seed, Difficulty::Easy, GameMode::Survival)
+}
+
+/// `name` with some of its states set.
+fn state(name: &str, values: &[(&str, StateValue)]) -> u32 {
+    let entry = BlockRegistry::vanilla().get_by_name(name).expect(name);
+    values
+        .iter()
+        .fold(entry.default_state_id, |state, (key, value)| {
+            entry.with_state_value(state, key, *value).expect(key)
+        })
+}
+
+/// A rail of `kind` at `pos`, put there without any block update.
+fn rail(a: &mut Arena, pos: IVec3, kind: &str, direction: i32, on: bool) {
+    let mut values = vec![("rail_direction", StateValue::Int(direction))];
+    if kind != RAIL {
+        values.push(("rail_data_bit", StateValue::Byte(u8::from(on))));
+    }
+    set_layers(a, pos, state(kind, &values), block("minecraft:air"));
+}
+
+/// Rails of `kind` on the floor from x 2 to 11 at z 8.
+fn track(a: &mut Arena, kind: &str, on: bool) {
+    for x in 2..=11 {
+        rail(a, IVec3::new(x, 64, 8), kind, EAST_WEST, on);
+    }
+}
+
+fn velocity(a: &mut Arena, actor: Entity) -> DVec3 {
+    a.world().get::<Velocity>(actor).unwrap().0
+}
+
+fn set_velocity(a: &mut Arena, actor: Entity, to: DVec3) {
+    a.world().get_mut::<Velocity>(actor).unwrap().0 = to;
+}
+
+/// A mob that stays where it is put.
+fn still(a: &mut Arena, identifier: &str, feet: DVec3) -> Entity {
+    let mob = a.adult(identifier, feet);
+    a.world()
+        .entity_mut(mob)
+        .remove::<(RandomStrollGoal, RandomLookAroundGoal)>();
+    mob
+}
+
+fn exists(a: &mut Arena, actor: Entity) -> bool {
+    a.world().get_entity(actor).is_ok()
+}
+
+fn variant(a: &mut Arena, actor: Entity) -> Option<i32> {
+    appearance_id(a.world().get::<EntityMetadata>(actor)?, ids::VARIANT)
+}
+
+/// One hit of `damage` by the player, or by nobody.
+fn hit(a: &mut Arena, target: Entity, damage: f32, cause: Cause, by_player: bool) {
+    let attacker = by_player.then_some(a.player);
+    hurt_mob(
+        a.world(),
+        target,
+        Hit {
+            damage,
+            cause,
+            attacker,
+            by_player,
+            knockback_from: None,
+            knockback_power: KnockbackPower::DEFAULT,
+        },
+    );
+}
+
+#[test]
+fn vehicles_spawn_as_bds_sends_them() {
+    for (identifier, bytes, rise) in [
+        (
+            BOAT,
+            &include_bytes!(
+                "../../../../../bds-extractor/captures/1.26.51/operator/summons/boat.bin"
+            )[..],
+            0.375,
+        ),
+        (
+            CART,
+            &include_bytes!(
+                "../../../../../bds-extractor/captures/1.26.51/operator/summons/minecart.bin"
+            )[..],
+            0.35,
+        ),
+        (
+            TNT_CART,
+            &include_bytes!(
+                "../../../../../bds-extractor/captures/1.26.51/operator/summons/tnt_minecart.bin"
+            )[..],
+            0.35,
+        ),
+    ] {
+        let mut a = world_of(1);
+        let native = native(bytes);
+        // BDS summoned them at y 136.
+        assert!((f64::from(native.position.y) - 136.0 - rise).abs() < 1e-4);
+        let feet = DVec3::new(4.5, SURFACE + 2.0, 4.5);
+        let vehicle = a.adult(identifier, feet);
+        assert_add_actor_matches(a.world(), identifier, vehicle, &native);
+        a.world().get_mut::<Rotation>(vehicle).unwrap().yaw = 90.0;
+        a.ticks(1);
+        let added = a
+            .packets()
+            .into_iter()
+            .find_map(|packet| match packet {
+                McpePacketData::AddActorPacket(add) if add.actor_type == native.actor_type => {
+                    Some(add)
+                }
+                _ => None,
+            })
+            .expect("the player is shown it");
+        assert!((f64::from(added.position.y) - feet.y - rise).abs() < 1e-4);
+        assert_eq!(added.velocity, native.velocity);
+        assert_eq!((added.y_head_rotation, added.y_body_rotation), (0.0, 0.0));
+    }
+}
+
+/// The falls of `mob/net/testdata/bds-1.26.51-replication.json`, tick by
+/// tick: a cart from 20 blocks up, and a cart and a boat on a column whose
+/// top, then the rest, is taken away. A fall of four blocks breaks no boat.
+#[test]
+fn vehicles_fall_as_on_bds() {
+    let fixture: serde_json::Value =
+        serde_json::from_str(include_str!("../net/testdata/bds-1.26.51-replication.json")).unwrap();
+    for (trial, identifier, column) in [
+        ("minecart|fall-32|natural", CART, false),
+        ("minecart|rest-fall|natural", CART, true),
+        ("boat|rest-fall|natural", BOAT, true),
+    ] {
+        // BDS's floor was at y -60.
+        let samples: Vec<(f64, bool)> = fixture["trials"][trial]["samples"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|sample| {
+                let height = sample[1].as_f64().unwrap() + 60.0 + SURFACE;
+                (height, sample[3].as_u64() == Some(1))
+            })
+            .collect();
+        let mut a = world_of(2);
+        let fill = |a: &mut Arena, heights: std::ops::RangeInclusive<i32>, name: &str| {
+            for y in heights {
+                a.set_block(IVec3::new(4, y, 4), name);
+            }
+        };
+        if column {
+            fill(&mut a, 64..=69, "minecraft:stone");
+        }
+        let vehicle = a.adult(identifier, DVec3::new(4.5, samples[0].0, 4.5));
+        for (tick, (height, on_ground)) in samples.iter().enumerate().skip(1) {
+            match tick {
+                41 if column => fill(&mut a, 68..=69, "minecraft:air"),
+                81 if column => fill(&mut a, 64..=69, "minecraft:air"),
+                _ => {}
+            }
+            a.ticks(1);
+            let feet = a.feet(vehicle).y;
+            assert!(
+                (feet - height).abs() < 1e-4,
+                "{trial}, tick {tick}: {feet} for {height}"
+            );
+            let ground = a.world().get::<OnGround>(vehicle).unwrap().0;
+            assert_eq!(ground, *on_ground, "{trial}, tick {tick}");
+        }
+    }
+}
+
+#[test]
+fn a_cart_goes_round_a_ring_of_rails() {
+    let mut a = world_of(3);
+    let ring = [
+        (4, 4, SOUTH_EAST),
+        (5, 4, EAST_WEST),
+        (6, 4, SOUTH_WEST),
+        (6, 5, NORTH_SOUTH),
+        (6, 6, NORTH_WEST),
+        (5, 6, EAST_WEST),
+        (4, 6, NORTH_EAST),
+        (4, 5, NORTH_SOUTH),
+    ];
+    for (x, z, direction) in ring {
+        rail(&mut a, IVec3::new(x, 64, z), RAIL, direction, false);
+    }
+    // Walls all around and inside: a tunnel one block wide.
+    for x in 3..=7 {
+        for z in 3..=7 {
+            if !ring.iter().any(|(rx, rz, _)| (*rx, *rz) == (x, z)) {
+                a.set_block(IVec3::new(x, 64, z), "minecraft:stone");
+            }
+        }
+    }
+    let cart = a.adult(CART, DVec3::new(5.5, ON_RAIL, 4.5));
+    set_velocity(&mut a, cart, DVec3::X * 0.4);
+    let mut visited = BTreeSet::new();
+    for _ in 0..80 {
+        let before = a.feet(cart);
+        a.ticks(1);
+        let feet = a.feet(cart);
+        assert!((feet.y - ON_RAIL).abs() < 1e-9, "off the rails at {feet}");
+        assert!(feet.distance(before) <= 0.8, "{before} to {feet}");
+        let cell = feet.floor().as_ivec3();
+        assert!(
+            ring.iter().any(|(x, z, _)| (*x, *z) == (cell.x, cell.z)),
+            "left the ring at {feet}"
+        );
+        visited.insert((cell.x, cell.z));
+    }
+    assert_eq!(visited.len(), ring.len(), "{visited:?}");
+}
+
+#[test]
+fn a_cart_rolls_down_a_slope_and_climbs_one() {
+    let slope = |a: &mut Arena| {
+        a.set_block(IVec3::new(4, 64, 8), "minecraft:stone");
+        rail(a, IVec3::new(4, 65, 8), RAIL, EAST_WEST, false);
+        rail(a, IVec3::new(5, 64, 8), RAIL, UP_WEST, false);
+        for x in 6..=12 {
+            rail(a, IVec3::new(x, 64, 8), RAIL, EAST_WEST, false);
+        }
+    };
+    let mut a = world_of(4);
+    slope(&mut a);
+    let cart = a.adult(CART, DVec3::new(5.5, SURFACE + 0.6, 8.5));
+    a.ticks(60);
+    let feet = a.feet(cart);
+    assert!(feet.x > 6.0 && (feet.y - ON_RAIL).abs() < 1e-9, "{feet}");
+
+    let mut a = world_of(5);
+    slope(&mut a);
+    let cart = a.adult(CART, DVec3::new(6.9, ON_RAIL, 8.5));
+    set_velocity(&mut a, cart, DVec3::X * -0.4);
+    let mut top = f64::MIN;
+    for _ in 0..12 {
+        a.ticks(1);
+        top = top.max(a.feet(cart).y);
+    }
+    assert!((top - ON_RAIL - 1.0).abs() < 1e-9, "{top}");
+}
+
+#[test]
+fn powered_rails_speed_carts_up_to_their_top_speed_and_stop_them() {
+    // Its definition authors no `max_speed`: the published 0.4.
+    const TOP: f64 = 0.4;
+    let mut a = world_of(6);
+    track(&mut a, POWERED, true);
+    let cart = a.adult(CART, DVec3::new(2.5, ON_RAIL, 8.5));
+    set_velocity(&mut a, cart, DVec3::X * 0.05);
+    let mut fastest: f64 = 0.0;
+    for _ in 0..20 {
+        let before = a.feet(cart).x;
+        a.ticks(1);
+        fastest = fastest.max(a.feet(cart).x - before);
+    }
+    assert!((fastest - TOP).abs() < 1e-6, "{fastest}");
+
+    let mut a = world_of(7);
+    track(&mut a, POWERED, false);
+    let cart = a.adult(CART, DVec3::new(2.5, ON_RAIL, 8.5));
+    set_velocity(&mut a, cart, DVec3::X * TOP);
+    a.ticks(10);
+    assert_eq!(velocity(&mut a, cart), DVec3::ZERO);
+    let rest = a.feet(cart);
+    assert!(rest.x < 4.0, "{rest}");
+
+    // From rest it is sent away from the block its rail ends at.
+    let mut a = world_of(8);
+    track(&mut a, POWERED, true);
+    a.set_block(IVec3::new(1, 64, 8), "minecraft:stone");
+    let cart = a.adult(CART, DVec3::new(2.5, ON_RAIL, 8.5));
+    a.ticks(10);
+    assert!(a.feet(cart).x > 3.0);
+}
+
+#[test]
+fn a_cart_stops_at_a_wall_and_off_its_rails() {
+    let mut a = world_of(9);
+    track(&mut a, RAIL, false);
+    a.set_block(IVec3::new(6, 64, 8), "minecraft:stone");
+    let cart = a.adult(CART, DVec3::new(3.5, ON_RAIL, 8.5));
+    set_velocity(&mut a, cart, DVec3::X * 0.4);
+    a.ticks(20);
+    let feet = a.feet(cart);
+    assert!(feet.x <= 6.0 - 0.49 + 1e-6, "in the wall at {feet}");
+
+    let mut a = world_of(10);
+    track(&mut a, RAIL, false);
+    let cart = a.adult(CART, DVec3::new(11.5, ON_RAIL, 8.5));
+    set_velocity(&mut a, cart, DVec3::X * 0.4);
+    a.ticks(40);
+    let feet = a.feet(cart);
+    assert!((12.0..14.0).contains(&feet.x), "{feet}");
+    assert_eq!((feet.y, velocity(&mut a, cart).x < 1e-3), (SURFACE, true));
+}
+
+#[test]
+fn an_activator_rail_throws_riders_out_only_while_it_is_on() {
+    for on in [true, false] {
+        let mut a = world_of(11);
+        rail(&mut a, IVec3::new(8, 64, 8), ACTIVATOR, EAST_WEST, on);
+        let cart = a.adult(CART, DVec3::new(8.5, ON_RAIL, 8.5));
+        let pig = still(&mut a, "minecraft:pig", DVec3::new(4.5, SURFACE, 4.5));
+        mount(a.world(), pig, cart, Boarding::Placed).unwrap();
+        a.ticks(5);
+        // Beside the cart, it is not pulled back in at once.
+        assert_eq!(mount_of(a.world(), pig).is_none(), on);
+    }
+}
+
+#[test]
+fn a_tnt_minecart_goes_off_by_rail_fall_and_fire() {
+    let lit = |a: &mut Arena, cart: Entity| a.world().get::<Fuse>(cart).is_some();
+    for on in [true, false] {
+        let mut a = world_of(12);
+        rail(&mut a, IVec3::new(8, 64, 8), ACTIVATOR, EAST_WEST, on);
+        let cart = a.adult(TNT_CART, DVec3::new(8.5, ON_RAIL, 8.5));
+        a.ticks(3);
+        assert_eq!(lit(&mut a, cart), on);
+        // Its definition's fuse is 4 seconds.
+        a.ticks(60);
+        assert!(exists(&mut a, cart));
+        a.ticks(30);
+        assert_eq!(exists(&mut a, cart), !on);
+    }
+    // Its rule keeps it from being lit at all.
+    let mut a = world_of(13);
+    a.world()
+        .resource_mut::<crate::world::rules::GameRules>()
+        .tnt_explodes = false;
+    rail(&mut a, IVec3::new(8, 64, 8), ACTIVATOR, EAST_WEST, true);
+    let cart = a.adult(TNT_CART, DVec3::new(8.5, ON_RAIL, 8.5));
+    a.ticks(5);
+    assert!(!lit(&mut a, cart));
+
+    for (height, explodes) in [(2.0, false), (5.0, true)] {
+        let mut a = world_of(14);
+        let cart = a.adult(TNT_CART, DVec3::new(8.5, SURFACE + height, 8.5));
+        a.ticks(40);
+        assert_eq!(!exists(&mut a, cart), explodes, "from {height}");
+        assert!(a.take_drops().is_empty() || explodes);
+    }
+
+    let mut a = world_of(15);
+    let cart = a.adult(TNT_CART, DVec3::new(8.5, SURFACE, 8.5));
+    hit(&mut a, cart, 100.0, Cause::EntityExplosion, false);
+    assert!(exists(&mut a, cart), "it goes off, it does not break");
+    a.ticks(4);
+    assert!(!exists(&mut a, cart));
+}
+
+/// The state value `key` of the block at `pos`.
+fn value(a: &mut Arena, pos: IVec3, key: &str) -> Option<StateValue> {
+    let state = block_at(a.world(), pos.into())?;
+    let entry = BlockRegistry::vanilla().get_by_runtime_id(state)?;
+    entry.state_value(state, key)
+}
+
+#[test]
+fn a_detector_rail_feels_minecarts_and_nothing_else() {
+    let at = IVec3::new(8, 64, 8);
+    let pressed = |a: &mut Arena| value(a, at, "rail_data_bit") == Some(StateValue::Byte(1));
+    let lamp = |a: &mut Arena| block_at(a.world(), (8, 64, 9));
+    let mut a = world_of(16);
+    let detector = state(
+        "minecraft:detector_rail",
+        &[("rail_direction", StateValue::Int(EAST_WEST))],
+    );
+    set_block(a.world(), at, detector, false);
+    let unlit = block("minecraft:redstone_lamp");
+    set_block(a.world(), IVec3::new(8, 64, 9), unlit, false);
+    a.ticks(4);
+
+    let pig = still(&mut a, "minecraft:pig", DVec3::new(8.5, SURFACE, 8.5));
+    a.ticks(10);
+    assert!(!pressed(&mut a), "a pig is no minecart");
+    a.world().despawn(pig);
+
+    let cart = a.adult(CART, DVec3::new(8.5, ON_RAIL, 8.5));
+    a.ticks(10);
+    assert!(pressed(&mut a));
+    assert_eq!(lamp(&mut a), Some(block("minecraft:lit_redstone_lamp")));
+    a.ticks(40);
+    assert!(pressed(&mut a), "it stays pressed under the cart");
+    a.world().despawn(cart);
+    a.ticks(40);
+    assert!(!pressed(&mut a));
+    assert_eq!(lamp(&mut a), Some(unlit));
+}
+
+/// The player clicks the top of the block at `pos` with `item`, two of which
+/// it holds.
+fn click(a: &mut Arena, pos: IVec3, item: &str) {
+    a.hold(item, 2);
+    a.ticks(1);
+    let stack = world_stack(a.world(), item, 2).unwrap();
+    let id = i16::try_from(stack.item().unwrap().network_id()).unwrap();
+    let click = jolyne::valentine::ItemUseInventoryTransaction {
+        position: BlockPos {
+            x: pos.x,
+            y: pos.y,
+            z: pos.z,
+        },
+        face: 1,
+        slot: 0,
+        item: jolyne::valentine::CerealizerNetworkItemStackDescriptorSerializedData {
+            id,
+            stacksize: 2,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let player = a.player;
+    a.world()
+        .resource_mut::<BlockPacketQueue>()
+        .0
+        .push((player, BlockAction::BlockClick(click)));
+    a.ticks(1);
+}
+
+fn held(a: &mut Arena) -> u8 {
+    let player = a.player;
+    let inventory = a.world().get::<MainInventory>(player).unwrap();
+    inventory.0.item(0).unwrap().count
+}
+
+/// Every actor that came from a definition.
+fn actors(a: &mut Arena) -> Vec<Entity> {
+    let world = a.world();
+    world
+        .query_filtered::<Entity, With<MobKind>>()
+        .iter(world)
+        .collect()
+}
+
+/// Every wood is placed as its own variant and breaks into its own item.
+#[test]
+fn a_boat_is_placed_and_broken_as_the_wood_it_is() {
+    for (number, wood) in [
+        "oak_boat",
+        "spruce_boat",
+        "birch_boat",
+        "jungle_boat",
+        "acacia_boat",
+        "dark_oak_boat",
+        "mangrove_boat",
+        "bamboo_raft",
+        "cherry_boat",
+        "pale_oak_boat",
+        "poplar_boat",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let item = format!("minecraft:{wood}");
+        let mut a = world_of(20);
+        a.move_player(DVec3::new(5.5, SURFACE, 5.5));
+        click(&mut a, IVec3::new(7, 63, 8), &item);
+        let placed = actors(&mut a);
+        assert_eq!(placed.len(), 1, "{wood}");
+        let boat = placed[0];
+        assert_eq!(held(&mut a), 1, "{wood}: one used");
+        assert_eq!(variant(&mut a, boat), Some(number as i32), "{wood}");
+        let feet = a.feet(boat);
+        assert!(feet.distance(DVec3::new(7.5, SURFACE, 8.5)) < 0.1, "{feet}");
+        // A raft is flat: its riders sit higher.
+        let seat = a.world().get::<RideableConfig>(boat).unwrap().seats[0];
+        let height = if wood == "bamboo_raft" { 0.1 } else { -0.2 };
+        assert!((seat.position.y - height).abs() < 1e-6, "{wood}: {seat:?}");
+        hit(&mut a, boat, 4.0, Cause::EntityAttack, true);
+        assert!(!exists(&mut a, boat));
+        assert_eq!(a.take_drops(), [(item, 1)]);
+    }
+}
+
+#[test]
+fn a_minecart_is_placed_on_rails_only() {
+    let mut a = world_of(21);
+    a.move_player(DVec3::new(5.5, SURFACE, 5.5));
+    click(&mut a, IVec3::new(7, 63, 8), CART);
+    assert!(actors(&mut a).is_empty());
+    assert_eq!(held(&mut a), 2);
+    rail(&mut a, IVec3::new(7, 64, 8), RAIL, EAST_WEST, false);
+    click(&mut a, IVec3::new(7, 64, 8), CART);
+    let placed = actors(&mut a);
+    assert_eq!(placed.len(), 1);
+    assert_eq!(held(&mut a), 1);
+    assert!(a.feet(placed[0]).distance(DVec3::new(7.5, ON_RAIL, 8.5)) < 1e-6);
+}
+
+/// Hits add up, wear off, and leave one item, or none in creative.
+#[test]
+fn hits_break_a_vehicle_into_one_item() {
+    let mut a = world_of(22);
+    let cart = a.adult(CART, DVec3::new(8.5, SURFACE, 8.5));
+    let strike = |a: &mut Arena, cart| hit(a, cart, 1.0, Cause::EntityAttack, true);
+    for _ in 0..3 {
+        strike(&mut a, cart);
+    }
+    assert!(exists(&mut a, cart));
+    a.ticks(40);
+    for _ in 0..3 {
+        strike(&mut a, cart);
+    }
+    assert!(exists(&mut a, cart), "the first hits have worn off");
+    for bad in [f32::NAN, 0.0, -5.0] {
+        hit(&mut a, cart, bad, Cause::EntityAttack, true);
+    }
+    assert!(exists(&mut a, cart));
+    let pig = still(&mut a, "minecraft:pig", DVec3::new(4.5, SURFACE, 4.5));
+    mount(a.world(), pig, cart, Boarding::Placed).unwrap();
+    strike(&mut a, cart);
+    assert!(!exists(&mut a, cart));
+    // A hit on what is gone does nothing.
+    strike(&mut a, cart);
+    assert_eq!(a.take_drops(), [(CART.to_owned(), 1)]);
+    a.ticks(1);
+    assert_eq!(mount_of(a.world(), pig), None);
+
+    let player = a.player;
+    *a.world().get_mut::<GameMode>(player).unwrap() = GameMode::Creative;
+    let cart = a.adult(CART, DVec3::new(8.5, SURFACE, 8.5));
+    strike(&mut a, cart);
+    assert!(!exists(&mut a, cart));
+    assert!(a.take_drops().is_empty());
+}
+
+/// Water 3 deep under the floor around (8, 8), its surface at the floor's.
+fn pool(a: &mut Arena, water: u32, kept: u32) {
+    for x in 4..=12 {
+        for z in 4..=12 {
+            for y in 61..=63 {
+                set_layers(a, IVec3::new(x, y, z), water, kept);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_boat_comes_to_rest_on_water() {
+    let mut a = world_of(23);
+    pool(&mut a, block("minecraft:water"), block("minecraft:air"));
+    let boat = a.adult(BOAT, DVec3::new(8.5, SURFACE + 2.0, 8.5));
+    let deep = a.adult(BOAT, DVec3::new(5.5, 61.5, 5.5));
+    a.ticks(200);
+    for boat in [boat, deep] {
+        // 0.65 of its 0.455 under the surface.
+        let feet = a.feet(boat).y;
+        assert!((feet - (SURFACE - 0.295_75)).abs() < 1e-3, "{feet}");
+    }
+}
+
+/// The definition's own events: over a downward column nobody steers the
+/// boat, after 3 seconds it loses its buoyancy and its seats, and sinks.
+#[test]
+fn a_downward_bubble_column_sinks_a_boat() {
+    let mut a = world_of(24);
+    let column = state(
+        "minecraft:bubble_column",
+        &[("drag_down", StateValue::Byte(1))],
+    );
+    pool(&mut a, column, block("minecraft:water"));
+    let boat = a.adult(BOAT, DVec3::new(8.5, SURFACE - 0.29, 8.5));
+    let pig = still(&mut a, "minecraft:pig", DVec3::new(2.5, SURFACE, 2.5));
+    mount(a.world(), pig, boat, Boarding::Placed).unwrap();
+    a.ticks(20);
+    assert!(a.world().get::<OutOfControl>(boat).is_some());
+    assert_eq!(mount_of(a.world(), pig), Some(boat));
+    a.ticks(60);
+    assert!(a.world().get::<Buoyant>(boat).is_none());
+    assert_eq!(mount_of(a.world(), pig), None);
+    a.ticks(60);
+    assert_eq!(a.feet(boat).y, 61.0, "on the bottom");
+}
+
+#[test]
+fn mobs_get_into_a_boat_and_sit_as_what_they_are() {
+    let mut a = world_of(25);
+    let boat = a.adult(BOAT, DVec3::new(8.5, SURFACE, 8.5));
+    let pig = still(&mut a, "minecraft:pig", DVec3::new(9.4, SURFACE, 8.5));
+    a.ticks(3);
+    assert_eq!(riders_of(a.world(), boat), [pig]);
+    let zombie = still(&mut a, "minecraft:zombie", DVec3::new(7.6, SURFACE, 8.5));
+    a.ticks(3);
+    assert_eq!(riders_of(a.world(), boat), [pig, zombie]);
+    // An animal faces along the boat's own axis, a humanoid ahead.
+    let seat = seat_data(a.world(), pig);
+    assert_eq!((seat.lock_degrees, seat.turn), (Some(90.0), None));
+    let seat = seat_data(a.world(), zombie);
+    assert_eq!((seat.lock_degrees, seat.turn), (Some(90.0), Some(-90.0)));
+    // It has two seats, and a boat does not get into a boat.
+    let cow = still(&mut a, "minecraft:cow", DVec3::new(8.5, SURFACE, 9.6));
+    let other = a.adult(BOAT, DVec3::new(8.5, SURFACE, 6.9));
+    a.ticks(5);
+    assert_eq!(mount_of(a.world(), cow), None);
+    assert_eq!(mount_of(a.world(), other), None);
+}
+
+#[test]
+fn carts_and_players_push_a_cart_along_its_rails() {
+    let mut a = world_of(26);
+    track(&mut a, RAIL, false);
+    let still_cart = a.adult(CART, DVec3::new(6.5, ON_RAIL, 8.5));
+    let moving = a.adult(CART, DVec3::new(3.5, ON_RAIL, 8.5));
+    set_velocity(&mut a, moving, DVec3::X * 0.4);
+    a.ticks(40);
+    let (pushed, pusher) = (a.feet(still_cart), a.feet(moving));
+    assert!(pushed.x > 6.6, "{pushed}");
+    assert!(pusher.x < pushed.x, "{pusher} went through {pushed}");
+    assert_eq!(pushed.z, 8.5);
+
+    let mut a = world_of(27);
+    track(&mut a, RAIL, false);
+    let cart = a.adult(CART, DVec3::new(6.5, ON_RAIL, 8.5));
+    a.move_player(DVec3::new(5.8, SURFACE, 8.5));
+    a.ticks(20);
+    let feet = a.feet(cart);
+    assert!(feet.x > 6.6 && feet.z == 8.5, "{feet}");
+}
+
+/// A saved boat comes back as the same wood, with its rider; a boat and its
+/// rider are each there once.
+#[test]
+fn a_boat_is_restored_with_its_wood_and_its_rider() {
+    let mut a = world_of(28);
+    a.move_player(DVec3::new(5.5, SURFACE, 5.5));
+    click(&mut a, IVec3::new(7, 63, 8), "minecraft:bamboo_raft");
+    let boat = actors(&mut a)[0];
+    let pig = still(&mut a, "minecraft:pig", DVec3::new(4.5, SURFACE, 9.5));
+    mount(a.world(), pig, boat, Boarding::Placed).unwrap();
+    a.ticks(2);
+    let world = a.world();
+    let records = [boat, pig].map(|actor| encode_for_tests(world, actor));
+    world.despawn(boat);
+    world.despawn(pig);
+    a.ticks(1);
+    let [boat, pig] = records.map(|record| restore_mob(a.world(), &record).unwrap());
+    apply_pending_definitions(a.world());
+    a.ticks(2);
+    assert_eq!(riders_of(a.world(), boat), [pig]);
+    assert_eq!(variant(&mut a, boat), Some(7));
+    assert_eq!(actors(&mut a).len(), 2);
+    hit(&mut a, boat, 10.0, Cause::EntityAttack, true);
+    assert_eq!(a.take_drops(), [("minecraft:bamboo_raft".to_owned(), 1)]);
+}

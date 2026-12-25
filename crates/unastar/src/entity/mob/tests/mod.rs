@@ -56,6 +56,7 @@ mod spawn;
 mod spawnable_facets;
 mod spider;
 mod storm;
+mod vehicles;
 mod vex;
 mod wild_facets;
 mod witch;
