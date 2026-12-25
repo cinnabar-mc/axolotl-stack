@@ -88,6 +88,14 @@ pub enum Goal {
     MountPathing,
     FindMount,
     ControlledByPlayer,
+    RandomSwim,
+    SwimWander,
+    SwimIdle,
+    SquidLeaveGround,
+    SquidIdle,
+    SquidDive,
+    SquidStranded,
+    SquidFlee,
     DrinkPotion,
     ChargeHeldItem,
     SummonEntity,
@@ -95,7 +103,7 @@ pub enum Goal {
 }
 
 impl Goal {
-    const ALL: [Goal; 45] = [
+    const ALL: [Goal; 53] = [
         Goal::Float,
         Goal::Panic,
         Goal::Breed,
@@ -137,6 +145,14 @@ impl Goal {
         Goal::MountPathing,
         Goal::FindMount,
         Goal::ControlledByPlayer,
+        Goal::RandomSwim,
+        Goal::SwimWander,
+        Goal::SwimIdle,
+        Goal::SquidLeaveGround,
+        Goal::SquidIdle,
+        Goal::SquidDive,
+        Goal::SquidStranded,
+        Goal::SquidFlee,
         Goal::DrinkPotion,
         Goal::ChargeHeldItem,
         Goal::SummonEntity,
@@ -185,6 +201,12 @@ impl Goal {
             Goal::TimerFlag1 | Goal::TimerFlag2 | Goal::TimerFlag3 => GoalControls::NONE,
             Goal::MountPathing | Goal::FindMount => GoalControls::MOVE,
             Goal::ControlledByPlayer => GoalControls::MOVE | GoalControls::LOOK,
+            Goal::RandomSwim | Goal::SwimWander | Goal::SwimIdle => GoalControls::MOVE,
+            Goal::SquidLeaveGround
+            | Goal::SquidIdle
+            | Goal::SquidDive
+            | Goal::SquidStranded
+            | Goal::SquidFlee => GoalControls::NONE,
             Goal::DrinkPotion => GoalControls::NONE,
             Goal::ChargeHeldItem | Goal::SummonEntity | Goal::SendEvent => {
                 GoalControls::MOVE | GoalControls::LOOK
@@ -526,6 +548,7 @@ pub fn goal_specs(world: &World, entity: Entity, out: &mut Vec<GoalSpec>) {
                 })
             }),
     );
+    super::swim::goal_specs(entity, out);
 }
 
 /// A mob's eyes, as the look goals see them.
@@ -584,6 +607,12 @@ pub struct Effects {
     pub bite: Option<glam::IVec3>,
     /// The find-mount goal reached this mob: ride it.
     pub mount: Option<Entity>,
+    /// The body pitch a swimmer turns to (`super::swim`).
+    pub pitch: Option<f32>,
+    /// The `SWIMMING` flag changes.
+    pub swimming: Option<bool>,
+    /// The mob flopped on land: its `flop` sound plays.
+    pub flopped: bool,
     /// A potion taken in hand, drunk or put away (`super::potion`).
     pub potion: Option<super::potion::PotionWork>,
     /// A crossbow being loaded (`super::crossbow`).
@@ -642,6 +671,7 @@ pub struct GoalStates {
     pub(super) charge: super::vex::ChargeState,
     pub(super) hover: super::hover::HoverState,
     pub(super) mount: super::mount::MountState,
+    pub(super) swimmer: super::swim::SwimState,
     pub(super) potion: super::potion::DrinkState,
     pub(super) crossbow: super::crossbow::CrossbowState,
     pub(super) summon: super::spell::SpellState,
@@ -720,6 +750,9 @@ impl<'a> GoalContext<'a> {
             self.stage_straight(goal);
             return true;
         }
+        if self.swims_only() && !self.swimming() {
+            return false;
+        }
         if self.swimming() {
             return super::path::find_swim(
                 self.world,
@@ -793,6 +826,9 @@ impl<'a> GoalContext<'a> {
         y: i32,
         away: Option<DVec3>,
     ) -> Option<DVec3> {
+        if self.swims_only() {
+            return self.prepare_swim_path(xz, y, away, false);
+        }
         let mut candidates = std::mem::take(&mut self.states.candidates);
         random_targets(
             self.world,
@@ -1169,6 +1205,14 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::MountPathing => self.mount_pathing_can_start(),
             Goal::FindMount => self.find_mount_can_start(),
             Goal::ControlledByPlayer => self.steered_can_start(),
+            goal @ (Goal::RandomSwim | Goal::SwimWander | Goal::SwimIdle) => {
+                self.swim_can_start(goal)
+            }
+            goal @ (Goal::SquidLeaveGround
+            | Goal::SquidIdle
+            | Goal::SquidDive
+            | Goal::SquidStranded
+            | Goal::SquidFlee) => self.squid_can_start(goal),
             Goal::DrinkPotion => self.drink_can_start(),
             Goal::ChargeHeldItem => self.load_can_start(),
             Goal::SummonEntity => self.summon_can_start(),
@@ -1204,6 +1248,14 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::MountPathing => self.mount_pathing_can_continue(),
             Goal::FindMount => self.find_mount_can_continue(),
             Goal::ControlledByPlayer => self.steered_can_start(),
+            goal @ (Goal::RandomSwim | Goal::SwimWander | Goal::SwimIdle) => {
+                self.swim_can_continue(goal)
+            }
+            goal @ (Goal::SquidLeaveGround
+            | Goal::SquidIdle
+            | Goal::SquidDive
+            | Goal::SquidStranded
+            | Goal::SquidFlee) => self.squid_can_continue(goal),
             Goal::DrinkPotion => self.drink_can_continue(),
             Goal::ChargeHeldItem => self.load_can_start(),
             Goal::SummonEntity => self.summon_can_continue(),
@@ -1368,6 +1420,12 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::TimerFlag3 => self.timer_flag_start(2),
             Goal::MountPathing => self.mount_pathing_start(),
             Goal::FindMount => self.find_mount_start(),
+            goal @ (Goal::RandomSwim | Goal::SwimWander | Goal::SwimIdle) => self.swim_start(goal),
+            goal @ (Goal::SquidLeaveGround
+            | Goal::SquidIdle
+            | Goal::SquidDive
+            | Goal::SquidStranded
+            | Goal::SquidFlee) => self.squid_start(goal),
             Goal::DrinkPotion => self.drink_start(),
             Goal::ChargeHeldItem => self.load_start(),
             Goal::SummonEntity => self.summon_start(),
@@ -1432,6 +1490,12 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::TimerFlag1 => self.timer_flag_stop(0),
             Goal::TimerFlag2 => self.timer_flag_stop(1),
             Goal::TimerFlag3 => self.timer_flag_stop(2),
+            Goal::RandomSwim | Goal::SwimWander | Goal::SwimIdle => self.swim_stop(),
+            Goal::SquidLeaveGround
+            | Goal::SquidIdle
+            | Goal::SquidDive
+            | Goal::SquidStranded
+            | Goal::SquidFlee => {}
             Goal::DrinkPotion => self.drink_stop(),
             Goal::ChargeHeldItem => self.load_stop(),
             Goal::SummonEntity => self.summon_stop(),
@@ -1504,6 +1568,12 @@ impl GoalCallbacks for GoalContext<'_> {
             Goal::EquipItem => self.equip_tick(),
             Goal::RangedAttack => self.ranged_tick(),
             Goal::AvoidMobType => self.avoid_tick(),
+            goal @ (Goal::RandomSwim | Goal::SwimWander | Goal::SwimIdle) => self.swim_tick(goal),
+            goal @ (Goal::SquidLeaveGround
+            | Goal::SquidIdle
+            | Goal::SquidDive
+            | Goal::SquidStranded
+            | Goal::SquidFlee) => self.squid_tick(goal),
             Goal::DrinkPotion => self.drink_tick(),
             Goal::ChargeHeldItem => self.load_tick(),
             Goal::SummonEntity => self.summon_tick(),

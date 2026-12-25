@@ -33,7 +33,7 @@ const GROUND: DVec3 = DVec3::new(0.5, SURFACE, 0.5);
 
 /// Every spawnable mob with `minecraft:breathable`, and whether its vanilla
 /// definition lets it breathe water.
-const BREATHERS: [(&str, bool); 26] = [
+const BREATHERS: [(&str, bool); 32] = [
     ("minecraft:bogged", true),
     ("minecraft:cave_spider", false),
     ("minecraft:creeper", false),
@@ -60,6 +60,12 @@ const BREATHERS: [(&str, bool); 26] = [
     ("minecraft:pig", false),
     ("minecraft:polar_bear", false),
     ("minecraft:sheep", false),
+    ("minecraft:cod", true),
+    ("minecraft:salmon", true),
+    ("minecraft:tropicalfish", true),
+    ("minecraft:pufferfish", true),
+    ("minecraft:squid", true),
+    ("minecraft:glow_squid", true),
 ];
 
 /// Every spawnable mob with `minecraft:can_climb` that collides with blocks
@@ -214,7 +220,7 @@ fn every_mob_breathes_or_drowns_under_water_by_its_definition() {
 
 /// Set the block at `pos` with `kept` in its second layer: the water a
 /// waterlogged block keeps.
-fn set_layers(a: &mut Arena, pos: IVec3, state: u32, kept: u32) {
+pub(super) fn set_layers(a: &mut Arena, pos: IVec3, state: u32, kept: u32) {
     use crate::world::ecs::{
         ChunkData, ChunkManager, world_to_chunk_coords, world_to_local_coords,
     };
@@ -236,7 +242,7 @@ fn set_layers(a: &mut Arena, pos: IVec3, state: u32, kept: u32) {
 /// or, for the kelp and seagrass older Bedrock-style worlds have without it,
 /// the plant itself: a cow holds its breath there and a mob with the
 /// cod's `minecraft:breathable` breathes. In the same slab without water it
-/// is the other way round. (The cod itself cannot spawn yet.)
+/// is the other way round. (The cod itself: `aquatic_facets`.)
 #[test]
 fn mobs_breathe_and_drown_in_kelp_and_waterlogged_blocks() {
     let cod = unastar_data::actor_definitions::get("minecraft:cod").unwrap();

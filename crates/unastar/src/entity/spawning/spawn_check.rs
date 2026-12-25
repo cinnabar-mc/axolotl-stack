@@ -14,6 +14,9 @@
 //! brightness below 8 at its feet and no block light there. A slime spawns
 //! only in a slime chunk (`super::slime_chunk`), below
 //! `SLIME_CHUNK_MAX_FEET_Y`; its swamp-surface spawning is not modelled.
+//! A water mob (the fish, the squids) must have its feet in water and has the
+//! plain mob's walk-target value, so one block of water is deep enough;
+//! provisional: BDS's check for them, its depth above all, is not measured.
 //!
 //! Raw brightness is [`crate::world::light::brightness`]: the brighter of the
 //! darkened sky light and the block light; while it rains a monster judges it
@@ -96,6 +99,9 @@ impl NativeSpawnBlocks {
         {
             return false;
         }
+        if class == SpawnClass::Water && !in_water(world, feet) {
+            return false;
+        }
         let raw = if class == SpawnClass::Monster && raining(world) {
             brightness_with_darken(world, feet, RAIN_DARKEN)
         } else {
@@ -116,13 +122,21 @@ impl NativeSpawnBlocks {
     }
 }
 
+/// Whether the block at `feet` is water.
+fn in_water(world: &World, feet: IVec3) -> bool {
+    world
+        .block_at(feet)
+        .and_then(|state| world.registry().liquid_state(state))
+        .is_some_and(|liquid| liquid.kind == crate::registry::block::LiquidKind::Water)
+}
+
 /// The native walk-target value of a class at a block with raw brightness
 /// `raw`, `grass` when a grass block is below it and `magma` when magma is
 /// below it and the mob is not fire immune.
 fn class_walk_target(class: SpawnClass, grass: bool, magma: bool, raw: u8) -> f32 {
     let ramp = OVERWORLD_BRIGHTNESS_RAMP[usize::from(raw.min(15))];
     match class {
-        SpawnClass::Mob | SpawnClass::Slime => MOB_WALK_TARGET,
+        SpawnClass::Mob | SpawnClass::Slime | SpawnClass::Water => MOB_WALK_TARGET,
         SpawnClass::Animal if grass => ANIMAL_GRASS_WALK_TARGET,
         SpawnClass::Animal | SpawnClass::Monster if magma => MAGMA_WALK_TARGET,
         SpawnClass::Animal => ramp + ANIMAL_WALK_TARGET_OFFSET,

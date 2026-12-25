@@ -79,6 +79,17 @@ pub struct NativeTraits {
     pub hover: Option<HoverClass>,
     /// The sounds the class makes as it attacks.
     pub sounds: AttackSounds,
+    /// The class flops about on land (`mob::ai::swim`): BDS 1.26.51 plays
+    /// `flop` for each of these once its water is gone (buckets-eggs
+    /// capture).
+    pub flops: bool,
+    /// The squid classes swim in strokes and squirt ink
+    /// (`mob::ai::swim_squid`).
+    pub squid: bool,
+    /// The class sends `PUFFED_STATE` actor data: the pufferfish, whose
+    /// native summon carries 0 with variant 0. Provisional: that it follows
+    /// the variant.
+    pub puffs: bool,
     /// The witch class: it takes this share of magic damage, and its summon
     /// carries the `USING_ITEM` actor data (0 until it drinks).
     pub witch: Option<WitchClass>,
@@ -171,6 +182,8 @@ pub enum SpawnClass {
     /// The plain mob check, and only in a slime chunk below
     /// `SLIME_CHUNK_MAX_FEET_Y` (`entity::spawning::slime_chunk`).
     Slime,
+    /// The plain mob check, with the feet in water.
+    Water,
 }
 
 impl NativeTraits {
@@ -236,6 +249,16 @@ impl NativeTraits {
             ActorType::Bat => BAT_FLIGHT_VERTICAL_FACTOR,
             _ => 1.0,
         };
+        let flops = matches!(
+            actor_type,
+            ActorType::Cod
+                | ActorType::Pufferfish
+                | ActorType::Salmon
+                | ActorType::Tadpole
+                | ActorType::Tropicalfish
+        );
+        let squid = matches!(actor_type, ActorType::Squid | ActorType::GlowSquid);
+        let puffs = matches!(actor_type, ActorType::Pufferfish);
         let slime = match actor_type {
             ActorType::Slime => Some(SlimeClass { jump_per_size: 0.0 }),
             ActorType::MagmaCube => Some(SlimeClass {
@@ -264,6 +287,9 @@ impl NativeTraits {
                 armour,
                 hover,
                 sounds,
+                flops,
+                squid,
+                puffs,
                 witch,
             },
             _ => Self {
@@ -297,6 +323,9 @@ impl NativeTraits {
                 armour,
                 hover,
                 sounds,
+                flops,
+                squid,
+                puffs,
                 witch,
             },
         }
@@ -444,6 +473,9 @@ impl SpawnClass {
             | A::ZombieVillager
             | A::ZombieVillagerV2 => Self::Monster,
             A::Slime => Self::Slime,
+            A::Cod | A::GlowSquid | A::Pufferfish | A::Salmon | A::Squid | A::Tropicalfish => {
+                Self::Water
+            }
             _ => return None,
         })
     }

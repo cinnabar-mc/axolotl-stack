@@ -834,6 +834,19 @@ match BDS, but how they fight was never swept: the provisional values are in the
 parity rows. Raids, patrols and villages are not implemented, so nobody leads,
 celebrates or heals a raider.
 
+The fish, the tadpole and the squids live in water. A mob with
+`minecraft:movement.sway` swims with the control of `mob::ai::swim` (turning and
+pushing as BDS's tadpole was measured to), along the swim paths of
+`entity::navigation::swim`; `random_swim`, `swim_wander` and `swim_idle` give it
+its goals, and `minecraft:flocking` (`mob::ai::swim_flock`) bends its course to
+its school. Kelp, seagrass and waterlogged blocks count as water for it. The
+squid classes swim in strokes instead (`mob::ai::swim_squid`). The pufferfish
+puffs up through `minecraft:entity_sensor` (`mob::life::entity_sensor`) and
+poisons through `minecraft:mob_effect` (`mob::ai::effect_aura`). A water bucket
+used on a fish keeps its saved record in the item and gives the same fish back
+(`item_use::fish_bucket`). Schools, squids and flopping are not measured on BDS;
+`docs/research/mob-runtime-constants.md` lists the provisional values.
+
 The enderman (`sweep.py enderman --client-capture`, three rounds, distilled
 by `tools/bds-sweep/mob_fixture.py` into
 `src/entity/mob/ai/testdata/bds-1.26.51-enderman.json`;
@@ -1397,7 +1410,7 @@ scenarios); "public reference" rows are not measured yet and are listed in
 | Flint and steel: the click corrections, update, `ignite` position, relit campfire actor data and wear (no slot update) | done | BDS capture (`server/game/item_use/flint_tests.rs`) |
 | Placed containers announced with actor data: chests, ender chests and barrels, not furnaces or hoppers | done | BDS capture (`server/game/containers/tests.rs`) |
 | Bone meal on crops, stems, grass, saplings, mushrooms, fungi, nylium, moss, bamboo, vines, kelp, sugar cane and sea pickles | done | public reference (`server/game/growth/`); flowers, dripleaves, seagrass and glow lichen not done |
-| Buckets: take and place water, lava, powder snow; milk | done | BDS buckets capture (`server/game/item_use/bucket_tests.rs`, sounds at the player's feet); liquids do not flow, no waterlogging, fish/axolotl buckets not done (their mobs cannot spawn) |
+| Buckets: take and place water, lava, powder snow; milk | done | BDS buckets capture (`server/game/item_use/bucket_tests.rs`, sounds at the player's feet); liquids do not flow, no waterlogging, fish and tadpole buckets keep their mob (`server/game/item_use/fish_bucket.rs`), the axolotl's is not done (it cannot spawn) |
 | Fishing: cast, flight, bobbing, bite, catch, pulling mobs, wear | done | BDS fishing recording replayed (`server/game/item_use/fishing/tests.rs`); wait and bite lengths, rain, range and the rod's durability provisional (parity `player.fishing`) |
 | Bow, crossbow, snowball, egg | done | capture (speeds 3.0/3.15/1.5, sounds); throws replayed against the BDS throwables capture (`server/game/item_use/throw_tests.rs`); draw curve and spread are public references |
 | Splash potions and experience bottles: splash colours, effects by distance, fire put out, orbs | done | BDS throwables captures (`server/game/item_use/throw_tests.rs`); the splash reaches players only |

@@ -136,9 +136,10 @@ fn supported_test(test: BuiltinTest, subject: Subject) -> bool {
         | BuiltinTest::IsSnowCovered
         | BuiltinTest::IsTemperatureValue
         | BuiltinTest::InContactWithWater => subject == Subject::Self_,
-        BuiltinTest::IsSneakHeld | BuiltinTest::IsSprinting | BuiltinTest::WasLastHurtBy => {
-            subject == Subject::Other
-        }
+        BuiltinTest::IsSneakHeld
+        | BuiltinTest::IsSprinting
+        | BuiltinTest::WasLastHurtBy
+        | BuiltinTest::HasAbility => subject == Subject::Other,
         // The world's clock and game rules: the same for every subject.
         BuiltinTest::IsDaytime | BuiltinTest::IsGameRule => true,
         BuiltinTest::IsFamily
@@ -212,6 +213,12 @@ pub(super) fn check_filter_with(
             return;
         }
         match test.builtin() {
+            Some(BuiltinTest::HasAbility) if !super::events::known_ability(test) => {
+                failure = Some(UnsupportedFilterTest {
+                    test: format!("{} {:?}", test.name, test.value.as_str()),
+                    subject: test.subject.name(),
+                })
+            }
             Some(builtin) if supported_test(builtin, test.subject) => {}
             Some(builtin) if test.subject == Subject::Self_ && extra.contains(&builtin) => {}
             _ => {

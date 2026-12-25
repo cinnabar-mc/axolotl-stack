@@ -10,6 +10,7 @@
 //! has in the selected hotbar slot; the client's item description is not
 //! trusted.
 
+pub mod fish_bucket;
 pub mod fishing;
 pub mod food;
 pub mod on_block;

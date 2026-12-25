@@ -44,7 +44,8 @@ use crate::server::game::client_packets::permissions::{Ability, may};
 use crate::server::game::types::ItemRegistryResource;
 use crate::server::game::{send_slot, world_stack};
 
-/// A player uses their held item on `target`.
+/// A player uses their held item on `target`. Spectators and dead players
+/// use nothing.
 pub fn player_interact(
     world: &mut World,
     player: Entity,
@@ -60,11 +61,18 @@ pub fn player_interact(
     ) else {
         return;
     };
-    if mode == GameMode::Spectator || !may(world, player, Ability::DoorsAndSwitches) {
+    if mode == GameMode::Spectator
+        || world.get::<Health>(player).is_some_and(Health::is_dead)
+        || !may(world, player, Ability::DoorsAndSwitches)
+    {
         return;
     }
     if transaction.slot != i32::from(slot) {
         resend_held(world, player);
+        return;
+    }
+    // The bucket takes the mob with it.
+    if crate::server::game::item_use::fish_bucket::take(world, player, target) {
         return;
     }
     let held = held_item(world, player).cloned();
