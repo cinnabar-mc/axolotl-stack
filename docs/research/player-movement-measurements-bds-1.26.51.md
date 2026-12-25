@@ -14,7 +14,8 @@ first tick at which ours differs and by how much. (There ours gets the move vect
 
 A client that reports 3 blocks off is not always far enough: where BDS bounced a player and ours did not, the two came
 within 0.1 of each other, and BDS took the reported height. The scenarios with fast launches (`column_launch_*`,
-`fall_slime_under_water_*`) were therefore played reporting 5 below, and the extraction now refuses such a run.
+`fall_slime_under_water_*`) were therefore played reporting -5, -5 and -4 off, both times, and the extraction now
+refuses a run in which BDS took a reported position. The checks file records the offset of each run.
 
 ## Which input moves the player, and when it sprints
 
@@ -36,16 +37,22 @@ The sprint, by the vector BDS uses (scaled to length 1 first if it is longer):
 | Question | BDS | Scenarios |
 |---|---|---|
 | Smallest forward part that keeps a sprint | 0.70710677; one `f32` step less (0.7071067) ends it | `share_keep_*` |
-| Smallest that starts one the client claims (`StartSprinting`) | the same | `share_start_claimed_*` |
+| Smallest that starts one the client claims (`StartSprinting` with `Sprinting`) | the same | `share_start_claimed_*` |
+| Forward back at that part after BDS ended a sprint for less, no new `StartSprinting` | sprints again in that input, on the ground, in the air and swimming (16 of 16) | `share_keep_all_1`, `_analog_1`, `_slant`, `share_swim_keep`, `share_jump_keep` |
 | Smallest that starts a double tap | the same | `share_tap_*` |
 | In a sprinting swim and over sprint jumps | the same | `share_swim_keep`, `share_jump_keep` |
 | Before or after scaling a long vector | after: (1, 0.95) does not sprint, (0.5, 0.75) does | `share_*_slant` |
-| The sprint key held, no claim | never sprints, straight ahead either | `*_key_only_*` |
+| The sprint key held, neither `StartSprinting` nor `Sprinting` sent | never sprints, straight ahead either | `*_key_only_*` |
 
 So **every diagonal sprints**, with the vectors at 0.7071 each or at 1, and at the full 0.2806 a tick (0.1984 on
 each axis); turning into a diagonal, jumping, swimming and double-tapping too (`diagonal_*`). BDS answers an
 accepted claim with the sprinting flag and the movement attribute at 0.13. A refused claim gets the attribute at
 0.1 again and no flag; a sprint that ends gets the flag taken away and the attribute at 0.1.
+
+**Open: which flag is the claim.** The client in those restarts still sent `Sprinting` and had not taken its
+`StartSprinting` back with a `StopSprinting`; no run has one without the other. So BDS starts a sprint on `Sprinting`,
+or on a claim until it is revoked: the runs do not say which. A sprint once started needs neither flag again
+(`key_up_no_vector` sends both on its first input only). Two scenarios that send each flag alone would settle it.
 
 **Ours differs:** a sprint starts and lasts only from 0.8 forward, so a client whose diagonal is normalised to
 0.7071 is simulated walking (0.2159 a tick) from the first diagonal input. The 0.8 came from our own scripted
@@ -72,38 +79,48 @@ fills the analog vector or leaves it at zero.
 
 A swimmer whose water no longer reaches 0.4 over its feet either holds its height or stops swimming.
 
-- **Its look two inputs earlier decides, not its speed.** Looking up 32.77 degrees or more then ends the
-  swim, 32.76 or less holds (the look's sine at about 0.5412). `surface_look_*` changes the look for one or two inputs around the edge, and the swim
-  ends exactly where the steep look was two inputs before: 60 up only two inputs before the edge ends it at the
-  edge, only one before an input later, only at the edge two inputs later, only three before not at all; 20 up in a
-  steep swim delays the end the same way.
+- **Its look two inputs earlier decides, not its speed.** Looking up 32.77 degrees or more then ends the swim, 32.76
+  or less holds (the look's sine at about 0.5412). `surface_look_*` changes the look for one or two inputs around the
+  edge, and the swim ends exactly where the steep look was two inputs before: 60 up only two inputs before the edge
+  ends it at the edge, only one before an input later, only at the edge two inputs later, only three before not at
+  all; 20 up in a steep swim delays the end the same way.
 - Swims that look steadily arrive there at 0.10345 and 0.10348 a tick (`surface_look_s3276`, `_s3277`), so for a
-  steady look ours (0.1046 a tick) is only a little high. But swims arriving at 0.107 and 0.116 looking 25 and 20 up hold
-  (`surface_edge_p75x7_p25x4`, `_p60x9_p20x2`), and a swimmer held still stops two inputs after it looks 80 up
+  steady look ours (0.1046 a tick) is only a little high. But swims arriving at 0.107 and 0.116 looking 25 and 20 up
+  hold (`surface_edge_p75x7_p25x4`, `_p60x9_p20x2`), and a swimmer held still stops two inputs after it looks 80 up
   (`surface_hold_then_pm80`).
 - Held there, looking level or 10 up goes on holding, and so does the jump key. **Looking 30, 45 or 75 down dives in
   the same input**, at the usual 8.5 % (`surface_hold_then_p30`, `_p45`, `_p75`). Ours holds.
 
 After it broke the surface and fell back in, keys held, BDS starts the swim again:
 
-- looking level or down: with the input after the feet are 1.66 under the surface (refused at 1.51), so once the
-  eyes are under;
-- looking 30 to 90 up: only from 1.9104 on, refused down to 1.8875 (`surface_breach_*`, `surface_hold_then_pm*`).
+- if it looked level or down two inputs earlier: in the first input that starts with its eyes under, the feet 1.66
+  under the surface (refused at 1.51);
+- if it looked 30 to 90 up two inputs earlier: only from 1.9104 on, refused down to 1.8875 (`surface_breach_*`,
+  `surface_hold_then_pm*`, `surface_hold_knocked`).
 
-Ours starts at the eyes either way, an input or more early when looking up.
+The start is as late as the stop: in `surface_breach_d3_then_p0` and `_p30` input 52 starts 1.7723 under and already
+looks level or 30 down for the second time, but BDS refuses it, because the look two inputs before was still 70 up. It
+swims in the next one.
+
+Ours starts once the eyes are under whatever the look, an input or more early after a look up.
 
 ## Currents beside a cell without water
 
-With water under it, an empty cell beside a current's water pulls the current towards it as ours does: 45 degrees
-for a source under it (`current_drop_air`), and further for water of depth 3 (`current_drop_air_flowing`). **A sign
-or an open fence gate in that cell stops the pull**, though neither stops a body (`current_drop_sign`, `_gate`);
-an open trapdoor too. Ours asks only for collision boxes, so it is pulled sideways at a sign and a gate.
+With water under it, an empty cell beside a current's water pulls the current towards it as ours does: 45 degrees for
+a source under it (`current_drop_air`), and further for water of depth 3 (`current_drop_air_flowing`). **With a sign
+or an open fence gate in that cell there is no pull**, though neither stops a body (`current_drop_sign`, `_gate`); nor
+with an open trapdoor. Ours asks only for collision boxes, so it is pulled sideways at a sign and a gate.
+
+The two sets differ in more than the block: the air cells lie beside the channel's last water (depth 7), the sign,
+gate and trapdoor beside water of depth 3, which would flow into an empty cell. That the block stops the pull, and not
+the depth, is the likely reading but not separated; a sign beside water of depth 7 would do it.
 
 Falling water beside a wall pushes a player in it straight down by 0.014 an input, as strongly as a current pushes
 sideways: in a walled shaft it sinks at 0.095 a tick instead of 0.025, and rises at 0.105 instead of 0.175 with the
 jump key (`falling_water_sink`, `_jump`). With no wall beside it the water does not push: there it sinks at 0.025
-(`falling_water_open`, past the glass at its top), as items do (`docs/quirks/bds.md`, "Entities / liquid currents"). Flowing lava pushes 0.0035 an input along its flow, before its drag, so a player standing in it
-drifts 0.007 a tick (`lava_current_stand`). Ours has neither push.
+(`falling_water_open`, past the glass at its top), as items do (`docs/quirks/bds.md`, "Entities / liquid currents").
+Flowing lava pushes 0.0035 an input along its flow, before its drag, so a player standing in it drifts 0.007 a tick
+(`lava_current_stand`). Ours has neither push.
 
 ## Bubble columns
 
@@ -119,7 +136,8 @@ drifts 0.007 a tick (`lava_current_stand`). Ours has neither push.
 | Two or four columns side by side, also up beside down | each block touched pushes, as in one column | `columns_*` |
 | Stone, a slab or a trapdoor over the column | its last block pushes as one below the top (0.06, to 0.7) | `column_*_under_*` |
 
-The limits also cut a speed that is already higher: a fall into the column at 1.51 a tick moves 0.9 in the next input and 0.33 in the one after.
+The limits also cut a speed that is already higher: a fall into the column at 1.51 a tick moves 0.9 in the next input
+and 0.33 in the one after.
 
 The two others are bounces off slime beside a column (`column_launch_*`): the landing input starts with the body in
 the column's water. BDS bounces it all the same, ours stops it.
@@ -152,21 +170,25 @@ so 25 blocks onto a bed cost 9 and not 10, and 30 onto stone 26 and not 27.
 A bounce off a bed starts a new fall: after 60 blocks the second landing costs 4 more. unastar's factors and its
 count are the same (`entity/mob/combat/fall.rs`, `FallDistance::after_move`).
 
-`bed_10` of `falls_hurt_like_bds` is an ordinary case on `5b05d679`, not an exempted one: BDS deals 2 there and bounces
-the player, as here.
+`bed_10` of `falls_hurt_like_bds` is an ordinary case on `5b05d679`, not an exempted one: BDS deals 2 there and
+bounces the player, as here.
 
 ## Crawling and swimming under a low ceiling
 
 - A player in a gap one block high crawls: box 0.6 high, the crawling flag, 0.0648 a tick forward, as fast as a sneak
-  and no slower with the sneak key too; it can jump in the gap. A sprint claimed there is refused (`crawl_*`).
+  and no slower with the sneak key too. A sprint claimed there is refused (`crawl_*`).
+- It can jump in the gap, up to the ceiling. With the key held the first lift comes one input after the press, where
+  in the open it comes in the same input; the next ones follow every ten inputs (`crawl_jump`).
 - It crawls because of the blocks, in the input they appear (`crawl_block_overhead`); a `StartCrawling` claimed in the
   open does nothing (`crawl_claimed_in_the_open`), and walking against such a gap does not enter it (`crawl_walk_in`).
 - It stands up in the first input that starts with at most 0.01 of its standing box in the ceiling: at 0.0042 deep it
   stands, at 0.0106 it does not (`crawl_exit_slow`). That is the rule for a sneak let go under a slab.
 - Out from under a ceiling of 1 to one of 1.5 it rises to a crouch by itself (1.49 high, the sneaking flag, still
   0.0648 a tick), and stands once that ends (`crawl_under_slab`).
-- A swimmer that lets go of its keys in a flooded gap stays a swimmer (0.6 high) until there is room
-  (`tunnel_swim_*`).
+- A swimmer that lets go of its keys in a flooded gap stays a swimmer, 0.6 high. **Its swim ends once there is room
+  and forward is not held**: with no key held it stands up in the first input with room (`tunnel_swim_through`); with
+  forward alone, no sprint key, it swims on past the gap at up to 0.196 a tick (`tunnel_swim_keys_let_go`,
+  `tunnel_swim_sprint_let_go`, where it ends with the first input without forward).
 
 Ours does not crawl; the server trusts a player in such a gap.
 
