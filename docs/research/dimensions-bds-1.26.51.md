@@ -332,7 +332,20 @@ they pushed out.
 
 Summoned in the open at noon in clear weather, normal difficulty: after 40 s and more the zombie, the skeleton and the phantom
 were gone in the Overworld and all three alive in the End. In the Nether skeleton and phantom lived; the zombie was
-missing, with fires of the test a few blocks from it: not counted. The filters and the spawning light are open.
+missing, with fires of the test a few blocks from it: not counted.
+
+**The filters** (`filters`: a test actor from a behaviour pack that tags itself with what they say; closed cells with a light block of each level, and the open sky):
+
+- **`is_daytime`** is true in the Overworld by day only; **in the Nether and the End it is false at any time**.
+- **`is_brightness`** by light level l, with f = l / 15: **f / (4 - 3f) in the Overworld and the End; the same plus 0.1, held at 1, in the Nether.** To the hundredth, cut down:
+
+| l | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Overworld, End | 0 | .01 | .03 | .05 | .08 | .11 | .14 | .17 | .22 | .27 | .33 | .40 | .50 | .61 | .77 | 1 |
+| Nether | .10 | .11 | .13 | .15 | .18 | .21 | .24 | .27 | .32 | .37 | .43 | .50 | .60 | .71 | .87 | 1 |
+
+- In the open: Overworld 1 at noon and 0.08 at midnight (level 4), the End 0 at both.
+- The light a mob spawns in is data, in the vanilla spawn rules: zombified piglins 0 to 11, endermen 0 to 7 but without a limit in the End and the warped forest.
 
 ## Q12: clock and weather elsewhere (`elsewhere`)
 
@@ -624,7 +637,12 @@ regions lie on the lane machine in `C:/Users/jvigu/bds/runtime-1.26.51/captures/
    | bridge | (-360, -1096) | -25..-22 x -70..-67 | 7 chests |
    | housing | (-552, 24) | -35..-32 x -2..2 | 11 chests |
 
-   The fortress at (288, -240) and an end city with a ship at (1032, 1400): being generated with a wider margin.
+   | fortress | (288, -240) | 12..24 x -23..-8 | 2 blaze spawners at (267, 70, -276) and (314, 70, -172), 3 chests |
+   | end city with a ship | (1032, 1400) | 60..66 x 85..90 | 8 chests, 2 ender chests, 16 banners; in the ship the brewing stand with two Instant Health II potions, the elytra's frame at (1063, 149, 1394), the dragon head |
+
+   Both reach past the 12 x 12 and 8 x 8 chunks asked for, so they were generated with more round them: `bds_1_26_51_seed_12345_fortress.json` has the 83 chunks with a part of the
+   fortress (raw `seed_12345_fortress_20x20.json`), `bds_1_26_51_seed_12345_end_city.json` 9 x 8 chunks (raw `seed_12345_end_city_14x14.json`). The city's chests hold loot tables and
+   seeds like the bastions'. Of 21 end cities looked at, this one alone showed a dragon head and an elytra; four more showed a brewing stand, so their ships may have been cut off by the 8 x 8 chunks looked at. No mobs are in the files.
 5. **The End, seed 12345**, both areas whole in `bds_1_26_51_seed_12345_end_outer.json`: `chorus`, chunks 68..75 x 10..17 (2,129 chorus plants, 273 flowers, all of them `age` 5), and
    `islands`, chunks 72..79 x -10..-3, where only 3,828 end stone blocks stand; 53 of the 128 chunks are empty.
 
@@ -721,6 +739,8 @@ Summoned on a floor in the End, normal difficulty, a player 7 blocks away.
 - **Bullets**: the first 45 ticks after it opened, then one every 43 ticks (2,150 ms, twelve in a row at this distance). They appear a block towards the player, 0.69 above the shulker's feet, with sound `shoot`. A hit costs
   4 and gives Levitation I for 200 ticks, renewed by the next (`MobEffect` `Update`).
 - **Shut it has armour, open it has none**: 2 damage cost 0.48 while it was shut (what 20 points of armour leave) and 2.0 while it was open.
+- **It teleports when hurt**, seen three times in thirty hits at 8 to 12 of its 30 health (six hits at 19.5 to 29.5: never). In the tick of the hit: sound `teleport` at the old place, its new block in actor data 67, shut (64 is 0), the
+  move; it opens again 8 to 20 ticks later. To (-3, 0, -6), (-5, -2, -1) and (+2, 0, +8) from where it was; the second under the platform, hanging from it, with actor data 65 (the side it sits on) 1 instead of 0.
 - **Colour**: events `minecraft:turn_<colour>`; it is the actor's variant (data 2), 15 for white down to 0 for black (red 1, blue 4, purple 5, lime 10), 16 without a colour.
 - **Drop**: the loot table gave a shell 21 times in 40.
 

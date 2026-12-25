@@ -2,10 +2,11 @@
 """Generated chunks of a saved BDS world as a fixture for the generators:
 
     region_fixture.py WORLD DIMENSION OUT --seed 12345 --area NAME:X0,Z0,X1,Z1 [--area ...]
-                      [--without FIXTURE] [--source TEXT] [--note TEXT]
+                      [--without FIXTURE] [--holding TEXT] [--source TEXT] [--note TEXT]
 
 DIMENSION is `nether` or `the_end`, an area a rectangle of chunks, both ends in;
-`--without` leaves out the chunks another fixture already holds. The file:
+`--without` leaves out the chunks another fixture already holds, `--holding` those
+without a block whose name has TEXT in it. The file:
 
 * `palette`: block states as `name|key=<b|i|s>value,...`, keys sorted;
 * `chunks`: `x`, `z` and `blocks`, base64 of the zlib stream of one palette
@@ -48,8 +49,19 @@ def chunk_cells(world: saved_world.SavedWorld, dimension: int, cx: int, cz: int,
             for x in range(16) for z in range(16) for y in range(height)]
 
 
+def holds(world: saved_world.SavedWorld, dimension: int, cx: int, cz: int, text: str) -> bool:
+    """Whether a chunk has a block with this in its name (every chunk for '')."""
+    for cy in range(saved_world.HEIGHT[dimension] // 16 if text else 0):
+        for palette, indices in world.layers(dimension, cx, cz, cy)[:1]:
+            wanted = {i for i, block in enumerate(palette) if text in block[0]}
+            if wanted and any(index in wanted for index in indices):
+                return True
+    return not text
+
+
 def export(world: saved_world.SavedWorld, name: str, areas: dict[str, Area], out: Path, *, seed: int | str, source: str,
-           biome_areas: list[Area] | None = None, without: frozenset[tuple[int, int]] = frozenset(), note: str | None = None) -> None:
+           biome_areas: list[Area] | None = None, without: frozenset[tuple[int, int]] = frozenset(), holding: str = '',
+           note: str | None = None) -> None:
     """Writes the fixture; `biome_areas` are the rectangles whose biomes are kept
     (the chunks' own when left out)."""
     dimension = DIMENSIONS[name]
@@ -57,7 +69,8 @@ def export(world: saved_world.SavedWorld, name: str, areas: dict[str, Area], out
     kept = []
     for area, (x0, z0, x1, z1) in areas.items():
         kept += [(area, cx, cz, chunk_cells(world, dimension, cx, cz, palette))
-                 for cx in range(x0, x1 + 1) for cz in range(z0, z1 + 1) if (cx, cz) not in without]
+                 for cx in range(x0, x1 + 1) for cz in range(z0, z1 + 1)
+                 if (cx, cz) not in without and holds(world, dimension, cx, cz, holding)]
     wide = len(palette) > 256
     chunks = []
     for area, cx, cz, cells in kept:
@@ -97,13 +110,15 @@ def main() -> int:
     parser.add_argument('--seed', required=True)
     parser.add_argument('--area', action='append', required=True, help='NAME:X0,Z0,X1,Z1 in chunks')
     parser.add_argument('--without', type=Path, help='a fixture whose chunks are left out')
+    parser.add_argument('--holding', default='', help='only chunks with a block of this name')
     parser.add_argument('--source', default='BDS 1.26.51, tools/bds-sweep/dimensions.py terrain')
     parser.add_argument('--note')
     args = parser.parse_args()
     areas = {name: tuple(map(int, corners.split(','))) for name, corners in (area.split(':') for area in args.area)}
     without = frozenset((chunk['x'], chunk['z']) for chunk in json.loads(args.without.read_text('utf-8'))['chunks']) if args.without else frozenset()
     seed = int(args.seed) if args.seed.lstrip('-').isdigit() else args.seed
-    export(saved_world.SavedWorld(args.world), args.dimension, areas, args.out, seed=seed, source=args.source, without=without, note=args.note)
+    export(saved_world.SavedWorld(args.world), args.dimension, areas, args.out, seed=seed, source=args.source, without=without,
+           holding=args.holding, note=args.note)
     return 0
 
 
