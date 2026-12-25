@@ -59,21 +59,20 @@
    "minecraft:warm_ocean": {"x": -4248, "y": 64, "z": -3800, "wide": true}
   },
   "structures": {
-   "minecraft:abandoned_camp_bamboo_jungle": [{"x": -1496, "z": -488, "biome": "minecraft:bamboo_jungle"}],
-   "minecraft:abandoned_camp_birch_forest": [{"x": -424, "z": -472, "biome": "minecraft:birch_forest"}, {"x": -808, "z": 632, "biome": "minecraft:birch_forest"}, {"x": -904, "z": 1320, "biome": "minecraft:birch_forest"}],
-   "minecraft:abandoned_camp_birch_forest_mutated": [{"x": -344, "z": -2264, "biome": "minecraft:birch_forest_mutated"}, {"x": -1176, "z": -2040, "biome": "minecraft:birch_forest_mutated"}, {"x": -376, "z": -2600, "biome": "minecraft:birch_forest_mutated"}],
-   "minecraft:abandoned_camp_cold_taiga": [{"x": 664, "z": 728, "biome": "minecraft:cold_taiga"}, {"x": 1032, "z": -408, "biome": "minecraft:cold_taiga"}, {"x": 440, "z": 1288, "biome": "minecraft:cold_taiga"}],
-   "minecraft:abandoned_camp_flower_forest": [{"x": -2872, "z": -1752, "biome": "minecraft:flower_forest"}, {"x": -4120, "z": -3144, "biome": "minecraft:flower_forest"}],
-   "minecraft:abandoned_camp_forest": [{"x": -216, "z": 904, "biome": "minecraft:forest"}, {"x": -568, "z": -968, "biome": "minecraft:forest"}, {"x": -296, "z": 1192, "biome": "minecraft:forest"}],
-   "minecraft:abandoned_camp_jungle_edge": [{"x": -856, "z": -792, "biome": "minecraft:jungle_edge"}, {"x": -1096, "z": -520, "biome": "minecraft:jungle_edge"}, {"x": -1464, "z": -1368, "biome": "minecraft:jungle_edge"}],
-   "minecraft:abandoned_camp_meadow": [{"x": 440, "z": 744, "biome": "minecraft:meadow"}],
-   "minecraft:abandoned_camp_mega_taiga": [{"x": 3416, "z": -904, "biome": "minecraft:mega_taiga"}, {"x": 4344, "z": 968, "biome": "minecraft:redwood_taiga_mutated"}],
-   "minecraft:abandoned_camp_mesa_plateau_stone": [{"x": -4376, "z": -4600, "biome": "minecraft:mesa_plateau_stone"}],
-   "minecraft:abandoned_camp_redwood_taiga_mutated": [{"x": 4344, "z": 968, "biome": "minecraft:redwood_taiga_mutated"}],
-   "minecraft:abandoned_camp_savanna": [{"x": -2904, "z": 328, "biome": "minecraft:savanna"}, {"x": -2632, "z": 1432, "biome": "minecraft:savanna"}, {"x": -2232, "z": 2136, "biome": "minecraft:savanna"}],
-   "minecraft:abandoned_camp_swampland": [{"x": -2200, "z": -1352, "biome": "minecraft:swampland"}, {"x": -264, "z": -3848, "biome": "minecraft:swampland"}],
-   "minecraft:abandoned_camp_taiga": [{"x": 792, "z": 184, "biome": "minecraft:taiga"}, {"x": 664, "z": 728, "biome": "minecraft:cold_taiga"}, {"x": 1032, "z": -408, "biome": "minecraft:cold_taiga"}],
-   "minecraft:trail_ruins": [{"x": 584, "z": 200, "biome": "minecraft:mega_taiga"}, {"x": -808, "z": -472, "biome": "minecraft:jungle"}, {"x": 776, "z": 792, "biome": "minecraft:cold_taiga"}]
+   "minecraft:abandoned_camp_bamboo_jungle": [{"x": -1512, "z": -456, "biome": "minecraft:bamboo_jungle"}, {"x": -1960, "z": -808, "biome": "minecraft:bamboo_jungle"}],
+   "minecraft:abandoned_camp_birch_forest": [{"x": -1592, "z": -1640, "biome": "minecraft:birch_forest_mutated"}, {"x": -3416, "z": 2424, "biome": "minecraft:birch_forest_mutated"}, {"x": -4056, "z": 1960, "biome": "minecraft:birch_forest"}],
+   "minecraft:abandoned_camp_birch_forest_mutated": [{"x": -1592, "z": -1640, "biome": "minecraft:birch_forest_mutated"}, {"x": -3416, "z": 2424, "biome": "minecraft:birch_forest_mutated"}, {"x": 1608, "z": 4392, "biome": "minecraft:birch_forest_mutated"}],
+   "minecraft:abandoned_camp_cold_taiga": [{"x": 664, "z": 728, "biome": "minecraft:cold_taiga"}, {"x": 40, "z": 1272, "biome": "minecraft:cold_taiga"}, {"x": 1512, "z": -136, "biome": "minecraft:cold_taiga"}],
+   "minecraft:abandoned_camp_flower_forest": [{"x": -3208, "z": -1928, "biome": "minecraft:flower_forest"}],
+   "minecraft:abandoned_camp_forest": [{"x": 40, "z": -1128, "biome": "minecraft:forest"}, {"x": 184, "z": -1384, "biome": "minecraft:forest"}, {"x": -888, "z": -1352, "biome": "minecraft:forest"}],
+   "minecraft:abandoned_camp_jungle_edge": [{"x": -968, "z": -872, "biome": "minecraft:jungle_edge"}, {"x": -2264, "z": -456, "biome": "minecraft:jungle_edge"}, {"x": -2136, "z": 984, "biome": "minecraft:jungle_edge"}],
+   "minecraft:abandoned_camp_meadow": [{"x": -3688, "z": -1352, "biome": "minecraft:meadow"}, {"x": -376, "z": 4152, "biome": "minecraft:meadow"}, {"x": 4568, "z": -4424, "biome": "minecraft:meadow"}],
+   "minecraft:abandoned_camp_mega_taiga": [{"x": 4360, "z": 728, "biome": "minecraft:mega_taiga"}],
+   "minecraft:abandoned_camp_mesa_plateau_stone": [{"x": -4632, "z": -4632, "biome": "minecraft:mesa_plateau_stone"}],
+   "minecraft:abandoned_camp_savanna": [{"x": -1432, "z": -952, "biome": "minecraft:savanna"}, {"x": -2680, "z": 200, "biome": "minecraft:savanna"}, {"x": -1720, "z": 2664, "biome": "minecraft:savanna"}],
+   "minecraft:abandoned_camp_swampland": [{"x": -168, "z": 2088, "biome": "minecraft:swampland"}, {"x": 72, "z": 2504, "biome": "minecraft:swampland"}, {"x": -280, "z": -3768, "biome": "minecraft:swampland"}],
+   "minecraft:abandoned_camp_taiga": [{"x": 632, "z": -440, "biome": "minecraft:taiga"}, {"x": 664, "z": 728, "biome": "minecraft:cold_taiga"}, {"x": 984, "z": 424, "biome": "minecraft:taiga"}],
+   "minecraft:trail_ruins": [{"x": 616, "z": 40, "biome": "minecraft:mega_taiga"}, {"x": 1336, "z": 344, "biome": "minecraft:cold_taiga"}, {"x": 152, "z": 1400, "biome": "minecraft:cold_taiga"}]
   }
  },
  "1": {
@@ -131,23 +130,22 @@
    "minecraft:taiga": {"x": -504, "y": 64, "z": -1144, "wide": true}
   },
   "structures": {
-   "minecraft:abandoned_camp_bamboo_jungle": [{"x": -2888, "z": 680, "biome": "minecraft:bamboo_jungle"}, {"x": 2792, "z": -2296, "biome": "minecraft:bamboo_jungle"}],
-   "minecraft:abandoned_camp_birch_forest": [{"x": 824, "z": 1208, "biome": "minecraft:birch_forest"}, {"x": 440, "z": 1416, "biome": "minecraft:birch_forest"}, {"x": 1496, "z": 712, "biome": "minecraft:birch_forest"}],
-   "minecraft:abandoned_camp_birch_forest_mutated": [{"x": 1384, "z": 1192, "biome": "minecraft:birch_forest_mutated"}, {"x": -3512, "z": 408, "biome": "minecraft:birch_forest_mutated"}, {"x": -3288, "z": -1416, "biome": "minecraft:birch_forest_mutated"}],
-   "minecraft:abandoned_camp_cherry_grove": [{"x": -408, "z": -4664, "biome": "minecraft:cherry_grove"}],
-   "minecraft:abandoned_camp_cold_taiga": [{"x": -344, "z": -1144, "biome": "minecraft:cold_taiga"}, {"x": 152, "z": -1528, "biome": "minecraft:cold_taiga"}, {"x": -968, "z": -1336, "biome": "minecraft:cold_taiga"}],
-   "minecraft:abandoned_camp_dappled_forest": [{"x": -3352, "z": 3288, "biome": "minecraft:dappled_forest"}],
-   "minecraft:abandoned_camp_extreme_hills_plus_trees": [{"x": 1400, "z": 1816, "biome": "minecraft:extreme_hills_plus_trees"}],
-   "minecraft:abandoned_camp_flower_forest": [{"x": -2856, "z": 2808, "biome": "minecraft:flower_forest"}, {"x": -1688, "z": 4280, "biome": "minecraft:flower_forest"}, {"x": 40, "z": -4664, "biome": "minecraft:flower_forest"}],
-   "minecraft:abandoned_camp_forest": [{"x": 376, "z": 760, "biome": "minecraft:forest"}, {"x": -1016, "z": -840, "biome": "minecraft:forest"}, {"x": 2072, "z": 856, "biome": "minecraft:forest"}],
-   "minecraft:abandoned_camp_jungle_edge": [{"x": 2536, "z": -3272, "biome": "minecraft:jungle_edge"}],
-   "minecraft:abandoned_camp_meadow": [{"x": -2072, "z": -888, "biome": "minecraft:meadow"}, {"x": -2568, "z": -1064, "biome": "minecraft:meadow"}, {"x": -2568, "z": -1320, "biome": "minecraft:meadow"}],
-   "minecraft:abandoned_camp_mega_taiga": [{"x": 216, "z": -2664, "biome": "minecraft:redwood_taiga_mutated"}, {"x": 408, "z": -3464, "biome": "minecraft:redwood_taiga_mutated"}, {"x": 4392, "z": 616, "biome": "minecraft:redwood_taiga_mutated"}],
-   "minecraft:abandoned_camp_redwood_taiga_mutated": [{"x": 216, "z": -2664, "biome": "minecraft:redwood_taiga_mutated"}, {"x": 408, "z": -3464, "biome": "minecraft:redwood_taiga_mutated"}, {"x": 4392, "z": 616, "biome": "minecraft:redwood_taiga_mutated"}],
-   "minecraft:abandoned_camp_savanna": [{"x": -1736, "z": 840, "biome": "minecraft:savanna"}, {"x": -1752, "z": 1368, "biome": "minecraft:savanna"}, {"x": -2792, "z": -360, "biome": "minecraft:savanna"}],
-   "minecraft:abandoned_camp_swampland": [{"x": -3336, "z": 1640, "biome": "minecraft:swampland"}, {"x": 1352, "z": 3864, "biome": "minecraft:swampland"}, {"x": 3928, "z": -1768, "biome": "minecraft:swampland"}],
-   "minecraft:abandoned_camp_taiga": [{"x": -344, "z": -1144, "biome": "minecraft:cold_taiga"}, {"x": 152, "z": -1528, "biome": "minecraft:cold_taiga"}, {"x": -968, "z": -1336, "biome": "minecraft:cold_taiga"}],
-   "minecraft:trail_ruins": [{"x": 40, "z": -1272, "biome": "minecraft:cold_taiga"}, {"x": -392, "z": -1464, "biome": "minecraft:cold_taiga"}, {"x": -1512, "z": -824, "biome": "minecraft:taiga"}]
+   "minecraft:abandoned_camp_bamboo_jungle": [{"x": 2680, "z": -2360, "biome": "minecraft:bamboo_jungle"}],
+   "minecraft:abandoned_camp_birch_forest": [{"x": 1368, "z": 920, "biome": "minecraft:birch_forest_mutated"}, {"x": -296, "z": 3224, "biome": "minecraft:birch_forest"}, {"x": -3240, "z": -1560, "biome": "minecraft:birch_forest_mutated"}],
+   "minecraft:abandoned_camp_birch_forest_mutated": [{"x": 1368, "z": 920, "biome": "minecraft:birch_forest_mutated"}, {"x": -3240, "z": -1560, "biome": "minecraft:birch_forest_mutated"}, {"x": -3128, "z": -3128, "biome": "minecraft:birch_forest_mutated"}],
+   "minecraft:abandoned_camp_cherry_grove": [{"x": 1224, "z": 392, "biome": "minecraft:cherry_grove"}, {"x": -2600, "z": -504, "biome": "minecraft:cherry_grove"}, {"x": -344, "z": -4616, "biome": "minecraft:cherry_grove"}],
+   "minecraft:abandoned_camp_cold_taiga": [{"x": -504, "z": -968, "biome": "minecraft:cold_taiga"}, {"x": -328, "z": -1336, "biome": "minecraft:cold_taiga"}, {"x": -792, "z": -2328, "biome": "minecraft:cold_taiga"}],
+   "minecraft:abandoned_camp_extreme_hills_plus_trees": [{"x": -3768, "z": 1800, "biome": "minecraft:extreme_hills_plus_trees"}],
+   "minecraft:abandoned_camp_flower_forest": [{"x": -3112, "z": 3272, "biome": "minecraft:flower_forest"}],
+   "minecraft:abandoned_camp_forest": [{"x": 312, "z": 200, "biome": "minecraft:forest"}, {"x": 408, "z": 968, "biome": "minecraft:forest"}, {"x": -1448, "z": -856, "biome": "minecraft:forest"}],
+   "minecraft:abandoned_camp_jungle_edge": [{"x": 152, "z": 2184, "biome": "minecraft:jungle_edge"}, {"x": -2360, "z": 200, "biome": "minecraft:jungle_edge"}, {"x": 3384, "z": -2680, "biome": "minecraft:jungle_edge"}],
+   "minecraft:abandoned_camp_meadow": [{"x": -2520, "z": -1016, "biome": "minecraft:meadow"}, {"x": -2344, "z": -1720, "biome": "minecraft:meadow"}, {"x": -792, "z": 3672, "biome": "minecraft:meadow"}],
+   "minecraft:abandoned_camp_mega_taiga": [{"x": -584, "z": 3928, "biome": "minecraft:mega_taiga"}, {"x": -472, "z": 4408, "biome": "minecraft:redwood_taiga_mutated"}, {"x": 4408, "z": 648, "biome": "minecraft:redwood_taiga_mutated"}],
+   "minecraft:abandoned_camp_redwood_taiga_mutated": [{"x": -472, "z": 4408, "biome": "minecraft:redwood_taiga_mutated"}, {"x": 4408, "z": 648, "biome": "minecraft:redwood_taiga_mutated"}, {"x": -888, "z": 4488, "biome": "minecraft:redwood_taiga_mutated"}],
+   "minecraft:abandoned_camp_savanna": [{"x": -1688, "z": 1000, "biome": "minecraft:savanna"}, {"x": -1912, "z": 792, "biome": "minecraft:savanna"}, {"x": 1784, "z": -2648, "biome": "minecraft:savanna"}],
+   "minecraft:abandoned_camp_swampland": [{"x": 3336, "z": 1784, "biome": "minecraft:swampland"}, {"x": 1304, "z": 3656, "biome": "minecraft:swampland"}, {"x": 4248, "z": -1560, "biome": "minecraft:swampland"}],
+   "minecraft:abandoned_camp_taiga": [{"x": -504, "z": -968, "biome": "minecraft:cold_taiga"}, {"x": -328, "z": -1336, "biome": "minecraft:cold_taiga"}, {"x": -792, "z": -2328, "biome": "minecraft:cold_taiga"}],
+   "minecraft:trail_ruins": [{"x": -984, "z": -984, "biome": "minecraft:cold_taiga"}, {"x": -328, "z": -1544, "biome": "minecraft:cold_taiga"}, {"x": 168, "z": 1784, "biome": "minecraft:jungle"}]
   }
  }
 }

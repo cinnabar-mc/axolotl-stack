@@ -22,7 +22,7 @@ and surface noise still require reference-world measurements. See
 | Built-in aquatic/plants/terrain features and legacy selectors | unmeasured: to confirm by BDS fixture | One built-in identifier per control, fixed seed and biome |
 | Surface builders, noise seeds, mountain slopes and adjustment precedence | Fixed native frozen-ocean climate matches all 1,658 reference water/ice columns; iceberg shape and remaining builder fields are unmeasured | More seeds plus matched mesa/swamp/capped/end/gradient columns |
 | Cave/underwater/nether carver geometry and probability | unmeasured: to confirm by BDS fixture | Isolated carver rules in stone and underwater regions |
-| Template rotation, jigsaw expansion, structure placement and processors | unmeasured: to confirm by BDS fixture | Template/pool controls at known origins plus structure-set placements |
+| Template rotation, jigsaw expansion, structure placement and processors | As in BDS: 32 starts, 95 pieces, all weathering and suspicious gravel (`jigsaw_structures_are_those_of_bds`); terrain adaptation and loot seeds unmeasured | The chunks around the camps |
 | Hard-coded structures without shipped placement data | Not implemented | Reference-world placement captures and controlled templates |
 
 The synthetic/unit checks validate the implemented invariants, not equivalence
@@ -1030,9 +1030,10 @@ the search. No other biome moves, and no chunk of the seed-12345 fixture has one
 | | Evidence |
 |---|---|
 | Biomes of the shared table | 96.5 % of the quarters of 22 chunks BDS saved, seven of seven places of `/locate biome` (`biomes_are_where_bds_has_them`); what differs lies on borders, which are ragged to the block in BDS. Neither Java's zoom nor the one of the Nether explains them (seeds tried: the world's, its hashes, 48 layer seeds) |
-| Place of the two new biomes | Java 26.3's data generator; not compared with BDS |
+| Place of the two new biomes | Java 26.3's data generator; BDS has both where that puts them, at seeds 12345 and 1 |
+| Bands of the sulfur caves | Java's noise of the name the pack gives, seeded as in Java: outside its ranges BDS has 96 band blocks in 90,994 |
 | `sulfur_pool`, `sulfur_spring_trail_to_surface_feature`, spikes | no definition in the packs. Java 26.3 defines features with the same parts and weights: a lake of water in sulfur, a root system under a weighted spring, spikes from sulfur and cinnabar only. We had guessed other shapes, and no spring. BDS's numbers and draws are not measured |
-| Starts of camps and trail ruins | the region's random now has the seed that fits 212 of 212 places in the Nether and the End; before, the high half of the region's number was mixed in |
+| Camps and trail ruins | Java's 48-bit random throughout, not BDS's own: see "Camps and trail ruins follow Java's random" in `docs/research/bedrock-overworld-places.md` |
 
 `deep_warm_ocean` has no point in either Java list, so nothing places it.
 

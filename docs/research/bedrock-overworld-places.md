@@ -12,14 +12,37 @@ for any seed.
 |---|---|
 | Biomes of the 22 Overworld chunks saved with a seed-12345 fortress session, every quarter position | 32,603 of 33,792 (96.5 %); the rest lie on borders, which BDS makes ragged |
 | The seven places `/locate biome` named at seed 12345 (desert, ice plains, cold taiga, plains, forest, savanna, cold beach) | seven of seven |
-| `sulfur_caves`, `dappled_forest` | not yet: their climate is Java 26.3's, see below |
-| Starts of camps and trail ruins | not yet: the grid is the one that fits 212 of 212 places in the Nether and the End |
+| `sulfur_caves`, `dappled_forest`, whose climate is Java 26.3's (below) | the biomes BDS saved at both places, at seeds 12345 and 1 |
+| Starts of camps and trail ruins | 32 of 32 places `/locate structure` named, see below |
+| `deep_warm_ocean` | `/locate biome` does not know it: BDS never generates it |
 
 Java 26.3's climate points differ from those of the pinned 1.21.11 in 93 of 7,594: 92 of `plains` became
 `dappled_forest` (cool, dry, not low weirdness), and one is new, `sulfur_caves` (continentalness -0.19 to 0.55, erosion
 over 0.45, depth 0.2 to 0.9, weirdness -1.1 to -0.85). `deep_warm_ocean` has no point in either; warm water has no deep kind.
 
-## What to save
+## Camps and trail ruins follow Java's random
+
+BDS places everything in the Nether and the End with its 32-bit Mersenne Twister, but these two structure sets with
+Java's 48-bit random. Checked against the saved blocks of seeds 12345 and 1 (test `jigsaw_structures_are_those_of_bds`):
+
+| What | Seeded with | Match |
+|---|---|---|
+| Chunk of the start | cell of the grid and salt | 32 of 32 |
+| Which camp, where the biome suits several | start chunk | 9 of 9 |
+| Rotation, first piece, all further pieces | start chunk, anew | 95 of 95 pieces |
+| Weathered gravel and mud bricks | the block's position | 3,690 of 3,690 |
+| Suspicious gravel | world seed and the piece's position | 176 of 176 |
+| Loot seeds of gravel, chests and barrels | not found: not the next draws of the position's random | none |
+
+`/locate` answers with the middle of the first piece, `(min + max) / 2`, which can lie in the chunk before the start's.
+The sulfur caves' bands are Java's noise as well (`minecraft:sulfur_cave_gradient`, first octave -5): where it gives neither
+sulfur nor cinnabar, 96 of 90,994 blocks have one of them.
+
+**Not found:** the noise behind the coarse dirt of dappled forests and the depth of the soil. None of Java's named noises, no octave
+0 to 87 of the world seed's Mersenne Twister (improved or simplex, 8 scales) and no stack of 1 to 8 octaves from the 36th
+to the 45th separates coarse dirt from grass at both seeds.
+
+## What to save (session W2, done but for the camps' chunks)
 
 Seed 12345 has all of them but some camps; those are at seed 1. A `DEFAULT` world, random ticks at 0.
 

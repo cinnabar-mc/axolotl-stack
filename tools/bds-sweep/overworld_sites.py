@@ -9,9 +9,9 @@ beyond them (`java_data/biome_parameters_overworld*.json`). Of 22 chunks BDS sav
 12345 it gives 96.5 % of all quarter positions their biome; the rest lie on borders, which
 BDS makes ragged. All seven places `/locate biome` named at that seed have the biome.
 
-`--packs` adds the starts of `worldgen/structure_sets`: one per grid cell, drawn from the
-cell's own random as in the Nether and the End, where `/locate` named 212 such places. For
-the Overworld that is a prediction. Needs numpy.
+`--packs` adds the starts of `worldgen/structure_sets`: one per grid cell, drawn from Java's
+48-bit random as in all 32 places `/locate` named at seeds 12345 and 1. Where a biome suits
+several camps the start may hold another of them. Needs numpy.
 """
 
 import argparse
@@ -318,8 +318,8 @@ def starts(seed, points, packs, cells=8, most=3):
         for cell_x in range(-cells, cells):
             for cell_z in range(-cells, cells):
                 mixed = cell_x * 341873128712 + cell_z * 132897987541 + seed + placement['salt']
-                draws = twister(mixed & 0xFFFFFFFF, 2)
-                found.append([(cell * spacing + draw % span) * 16 + 8 for cell, draw in zip((cell_x, cell_z), draws)])
+                draws = java_draws(mixed, span)
+                found.append([(cell * spacing + draw) * 16 + 8 for cell, draw in zip((cell_x, cell_z), draws)])
         found = np.array(sorted(found, key=lambda at: np.hypot(*at)))
         biomes = points.surface(climate(found[:, 0], np.full(len(found), 64), found[:, 1]))
         for entry in file['minecraft:structure_set']['structures']:
@@ -331,14 +331,15 @@ def starts(seed, points, packs, cells=8, most=3):
     return out
 
 
-def twister(seed, count):
-    """The first draws of the 32-bit Mersenne Twister."""
-    state = [seed]
-    for i in range(1, 624):
-        state.append((1812433253 * (state[-1] ^ state[-1] >> 30) + i) & 0xFFFFFFFF)
-    random = np.random.RandomState()
-    random.set_state(('MT19937', np.array(state, np.uint32), 624))
-    return [int(random.randint(0, 2**32, dtype=np.uint32)) for _ in range(count)]
+def java_draws(seed, bound, count=2):
+    """The first `nextInt(bound)` of a `java.util.Random`; `bound` is no power of two."""
+    state, out = (seed ^ 0x5DEECE66D) & (1 << 48) - 1, []
+    while len(out) < count:
+        state = (state * 0x5DEECE66D + 0xB) & (1 << 48) - 1
+        bits = state >> 17
+        if bits - bits % bound + bound - 1 < 1 << 31:
+            out.append(bits % bound)
+    return out
 
 
 def main():
