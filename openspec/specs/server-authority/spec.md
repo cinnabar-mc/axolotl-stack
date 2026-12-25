@@ -149,8 +149,8 @@ The server SHALL take a client's state without judging it where the simulation d
 - **AND** a client the wire's rounding puts 0.000015 blocks into the floor it stands on is not corrected
 
 #### Scenario: A closed room
-- **WHEN** a client in a room without an opening presses anything, changes its pose or bends its positions by up to a tenth of a block, at any distance from the origin
-- **THEN** the copy stays in the room, also in a gap only a crawling player fits
+- **WHEN** a client in a room without an opening, up to 100,000 blocks from the origin, presses anything, swims, glides, changes its pose, bends its positions or is trusted, while blocks in the room come and go
+- **THEN** the copy stays in the room, also in one only a crawling player fits
 
 #### Scenario: Movement BDS made itself
 - **WHEN** a client reports, input by input, the positions of any committed BDS trace of the movement corpus
