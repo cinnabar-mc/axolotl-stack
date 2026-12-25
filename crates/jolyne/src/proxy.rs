@@ -278,7 +278,11 @@ where
         Verdict::Drop => return flush_if(to, drained, other).await,
         Verdict::Replace(replacement) => replacement,
     };
-    debug_assert!(!packet.is(McpePacketName::DisconnectPacket));
+    // Only that of a split-screen player comes this far, and leaves the session to the others.
+    debug_assert!(
+        !packet.is(McpePacketName::DisconnectPacket)
+            || (packet.header().from_subclient, packet.header().to_subclient) != (0, 0)
+    );
     if let Err(error) = to.send_packet_raw(&packet).await {
         return Err(RelayEnd { side: other, error });
     }

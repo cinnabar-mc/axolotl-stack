@@ -17,7 +17,8 @@
 //!    commands (`!console …`, forwarded by the harness that owns BDS's stdin,
 //!    `tools/bds-sweep/capture.py`) and bring a second player in and out
 //!    (`!join NAME`, `!leave NAME`, recorded to `clients/NAME.jsonl` on the
-//!    session's clock).
+//!    session's clock), or on the same connection (`!split`, `!as`,
+//!    [`crate::split`]).
 //!
 //! Permission levels are compared across sessions (one member join, one
 //! operator join): BDS 1.26.51 does not resend `AvailableCommands` when a
@@ -36,6 +37,7 @@
 use crate::actions::{self, Actors};
 use crate::debug_json;
 use crate::input::InputStream;
+use crate::split::{self, SubClient};
 use anyhow::{Context, Result, bail, ensure};
 use client_diff::{
     Record,
@@ -171,6 +173,13 @@ pub enum Step {
     Join(String),
     /// `!leave <name>`: that client disconnects.
     Leave(String),
+    /// `!split N NAME [self | of:NAME] [forged]`: a player logs in as sub-client `N` of
+    /// this connection ([`split::Login`]).
+    Split(split::Login),
+    /// `!split-leave N`: sub-client `N`, or the first player (0), says that it leaves.
+    SplitLeave(u8),
+    /// `!as N <line>`: a command or an action, sent by sub-client `N`.
+    As(u8, Box<Step>),
     /// Any other `!` line: a client action ([`actions::parse_line`]).
     Action(actions::Action),
 }
@@ -199,6 +208,17 @@ impl Step {
             "console" => Self::Console(rest.to_owned()),
             "join" => Self::Join(rest.to_owned()),
             "leave" => Self::Leave(rest.to_owned()),
+            "split" => Self::Split(split::Login::parse(rest)?),
+            "split-leave" => Self::SplitLeave(split::parse_id(rest)?),
+            "as" => {
+                let (id, sent) = rest.split_once(' ').context("`!as N <line>`")?;
+                let sent = Self::parse(sent)?;
+                ensure!(
+                    matches!(sent, Self::Player(_) | Self::Action(_)),
+                    "`{line}`: a sub-client sends commands and actions"
+                );
+                Self::As(split::parse_id(id)?, Box::new(sent))
+            }
             _ => Self::Action(actions::parse_line(line)?),
         })
     }
@@ -210,6 +230,17 @@ impl Step {
             Self::Console(command) => format!("!console {command}"),
             Self::Join(name) => format!("!join {name}"),
             Self::Leave(name) => format!("!leave {name}"),
+            Self::Split(login) => {
+                let account = match &login.account {
+                    split::Account::New => String::new(),
+                    split::Account::First => " self".to_owned(),
+                    split::Account::Of(name) => format!(" of:{name}"),
+                };
+                let forged = if login.forged { " forged" } else { "" };
+                format!("!split {} {}{account}{forged}", login.id, login.name)
+            }
+            Self::SplitLeave(id) => format!("!split-leave {id}"),
+            Self::As(id, sent) => format!("!as {id} {}", sent.line()),
             Self::Action(action) => action.line.clone(),
         }
     }
@@ -220,6 +251,9 @@ impl Step {
             Self::Console(_) => "console",
             Self::Join(_) => "join",
             Self::Leave(_) => "leave",
+            Self::Split(_) => "split",
+            Self::SplitLeave(_) => "split-leave",
+            Self::As(..) => "as",
             Self::Action(_) => "action",
         }
     }
@@ -244,6 +278,7 @@ pub struct StepStart {
 
 /// A second client: online until its stop signal, answering latency probes.
 struct OtherClient {
+    uuid: uuid::Uuid,
     stop: tokio::sync::oneshot::Sender<()>,
     task: tokio::task::JoinHandle<Result<()>>,
     recorder: Arc<Mutex<Recorder>>,
@@ -258,6 +293,7 @@ pub async fn run(options: &Options) -> Result<()> {
     if let Some(uuid) = options.uuid {
         config.uuid = uuid;
     }
+    let uuid = config.uuid;
     let recorder = Arc::new(Mutex::new(Recorder::create(
         &packets_path,
         config.identity_key.clone(),
@@ -327,6 +363,7 @@ pub async fn run(options: &Options) -> Result<()> {
                     Instant::now(),
                 )
             }),
+            subs: BTreeMap::new(),
         };
         let mut identifiers = None;
         let mut seen = Vec::new();
@@ -420,6 +457,58 @@ pub async fn run(options: &Options) -> Result<()> {
                             for packet in packets {
                                 session.play.send_packet(packet).await?;
                             }
+                        }
+                    }
+                    Step::Split(login) => {
+                        let account = match &login.account {
+                            split::Account::New => uuid::Uuid::new_v4(),
+                            split::Account::First => uuid,
+                            split::Account::Of(name) => {
+                                let named = |sub: &&SubClient| sub.actors.name == *name;
+                                let beside = session.subs.values().find(named);
+                                let elsewhere = others.get(name).map(|client| client.uuid);
+                                beside
+                                    .map(|sub| sub.uuid)
+                                    .or(elsewhere)
+                                    .with_context(|| format!("{name} is not online"))?
+                            }
+                        };
+                        let packet = login.packet(account, options.addr)?;
+                        if let Some(step) = steps.last_mut() {
+                            step.packet = Some("SubClientLoginPacket".into());
+                        }
+                        // A login under the first player's number is answered to it.
+                        if login.id != 0 {
+                            let sub = SubClient::new(login, account);
+                            session.subs.insert(login.id, sub);
+                        }
+                        session.play.send_packet(packet).await?;
+                    }
+                    Step::SplitLeave(id) => {
+                        session.subs.remove(id);
+                        let leaves = McpePacket::from(jolyne::valentine::DisconnectPacket {
+                            reason: EnumsConnectionDisconnectFailReason::Disconnected,
+                            ..Default::default()
+                        });
+                        session.play.send_packet(split::from(*id, leaves)).await?;
+                    }
+                    Step::As(id, sent) => {
+                        // Also one that never logged in: then as the first player would.
+                        let actors = session
+                            .subs
+                            .get(id)
+                            .map_or(&session.actors, |sub| &sub.actors);
+                        let packets = match &**sent {
+                            Step::Player(command) => vec![command_request(command)],
+                            Step::Action(action) => action.kind.packets(actors)?,
+                            _ => bail!("`{}` is not sent by a sub-client", sent.line()),
+                        };
+                        if let Some(step) = steps.last_mut() {
+                            let names = actions::sent_names(&packets);
+                            step.packet = names.first().map(|name| format!("{name:?}"));
+                        }
+                        for packet in packets {
+                            session.play.send_packet(split::from(*id, packet)).await?;
                         }
                     }
                     Step::Console(command) => println!("{CONSOLE_MARKER} {command}"),
@@ -608,6 +697,7 @@ async fn join_other(
         std::fs::create_dir_all(parent)?;
     }
     let config = ClientHandshakeConfig::random(addr, &name);
+    let uuid = config.uuid;
     let recorder = Arc::new(Mutex::new(
         Recorder::create(&path, config.identity_key.clone())?.with_start(started),
     ));
@@ -656,6 +746,7 @@ async fn join_other(
         Ok(())
     });
     Ok(OtherClient {
+        uuid,
         stop,
         task,
         recorder,
@@ -686,6 +777,21 @@ struct Session<'a, T: jolyne::stream::transport::Transport> {
     actors: Actors,
     /// The `PlayerAuthInput` stream, when `--input` is on.
     input: Option<InputStream>,
+    /// The other players on this connection (`!split`).
+    subs: BTreeMap<u8, SubClient>,
+}
+
+/// `command` as a player's client asks for it.
+fn command_request(command: &str) -> McpePacket {
+    McpePacket::from(CommandRequestPacket {
+        command: format!("/{command}").into(),
+        origin: CommandOriginDatajson {
+            type_: "player".into(),
+            ..Default::default()
+        },
+        is_internal: false,
+        version: "latest".into(),
+    })
 }
 
 impl<T: jolyne::stream::transport::Transport> Session<'_, T> {
@@ -697,19 +803,31 @@ impl<T: jolyne::stream::transport::Transport> Session<'_, T> {
             .next_seq())
     }
 
+    /// The input stream that is due next, and whose it is.
+    fn next_input(&mut self) -> Option<(u8, &mut InputStream)> {
+        let subs = self.subs.values_mut();
+        let subs = subs.filter_map(|sub| Some((sub.id, sub.input.as_mut()?)));
+        let first = self.input.as_mut().map(|input| (0, input));
+        first
+            .into_iter()
+            .chain(subs)
+            .min_by_key(|(_, input)| input.due())
+    }
+
     /// Receives one packet, answering server latency probes like a client
-    /// and sending the input stream's packets as they fall due.
+    /// and sending the input streams' packets as they fall due.
     async fn recv(&mut self) -> Result<RawPacket> {
         let received = loop {
-            let Some(input) = &mut self.input else {
+            let Some(due) = self.next_input().map(|(_, input)| input.due()) else {
                 break self.play.recv_packet_raw().await;
             };
-            let due = input.due();
             tokio::select! {
                 received = self.play.recv_packet_raw() => break received,
                 () = tokio::time::sleep_until(due) => {
-                    let packet = input.next_packet();
-                    self.play.send_packet(packet).await?;
+                    if let Some((id, input)) = self.next_input() {
+                        let packet = split::from(id, input.next_packet());
+                        self.play.send_packet(packet).await?;
+                    }
                 }
             }
         };
@@ -720,6 +838,15 @@ impl<T: jolyne::stream::transport::Transport> Session<'_, T> {
             }
             Err(error) => return Err(error.into()),
         };
+        let target = split::target(&packet);
+        if target != 0 {
+            if let Some(sub) = self.subs.get_mut(&target) {
+                for answer in sub.answer(&packet)? {
+                    self.play.send_packet(answer).await?;
+                }
+            }
+            return Ok(packet);
+        }
         if packet.is(McpePacketName::NetworkStackLatencyPacket)
             && let McpePacketData::NetworkStackLatencyPacket(mut latency) =
                 packet.clone().decode()?.data
@@ -792,17 +919,7 @@ impl<T: jolyne::stream::transport::Transport> Session<'_, T> {
     }
 
     async fn command(&mut self, command: &str) -> Result<()> {
-        self.play
-            .send_packet(McpePacket::from(CommandRequestPacket {
-                command: format!("/{command}").into(),
-                origin: CommandOriginDatajson {
-                    type_: "player".into(),
-                    ..Default::default()
-                },
-                is_internal: false,
-                version: "latest".into(),
-            }))
-            .await?;
+        self.play.send_packet(command_request(command)).await?;
         Ok(())
     }
 
@@ -1554,6 +1671,19 @@ mod tests {
         };
         assert_eq!(action.line, "!packs-ready");
         assert!(Step::parse("!nope").is_err());
+        for line in [
+            "!split 1 Second",
+            "!split 2 Third of:Second forged",
+            "!split 0 BDSExtractor self",
+            "!split-leave 1",
+            "!as 1 /list",
+            "!as 3 !chat hello there",
+        ] {
+            assert_eq!(Step::parse(line).unwrap().line(), line);
+        }
+        for bad in ["!split 1", "!split-leave 4", "!as 1", "!as 1 !join Alice"] {
+            assert!(Step::parse(bad).is_err(), "{bad}");
+        }
     }
 
     #[test]

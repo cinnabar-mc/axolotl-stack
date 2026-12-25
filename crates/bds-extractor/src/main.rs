@@ -9,6 +9,7 @@ mod capture;
 mod debug_json;
 mod input;
 mod output;
+mod split;
 
 use anyhow::{Context, Result};
 use clap::Parser;

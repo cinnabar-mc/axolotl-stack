@@ -1368,6 +1368,33 @@ fn failure_disconnects_never_send_internal_error_text() {
     }
 }
 
+/// A `Disconnect` of a split-screen player leaves the connection to the others.
+#[test]
+fn a_sub_clients_disconnect_does_not_end_the_connection() {
+    let now = Instant::now();
+    let mut from = Connection::new(Framing::RakNet, ConnectionOptions::default());
+    let mut to = Connection::new(Framing::RakNet, ConnectionOptions::default());
+    for (sender, target) in [(1, 0), (0, 2), (0, 0)] {
+        let mut packet = McpePacket::from(crate::valentine::DisconnectPacket::default());
+        packet.header.from_subclient = sender;
+        packet.header.to_subclient = target;
+        from.queue_packet(&packet, now).unwrap();
+    }
+    from.flush().unwrap();
+    while let Some(transmit) = from.poll_transmit() {
+        to.handle_datagram(Datagram::Contiguous(transmit.payload))
+            .unwrap();
+    }
+    for ends in [(1, 0), (0, 2)] {
+        let header = to.next_packet().unwrap().expect("a packet").header();
+        assert_eq!((header.from_subclient, header.to_subclient), ends);
+    }
+    assert!(matches!(
+        to.next_packet(),
+        Err(JolyneError::Disconnected(_))
+    ));
+}
+
 #[test]
 fn unknown_and_custom_packets_follow_the_configured_policy() {
     let now = Instant::now();

@@ -120,5 +120,6 @@ documents and still appear in code comments and research docs; the table maps th
 | [0151](0151-let-each-chunk-finish-its-block-work-before-the-next.md) | Let each chunk finish its block work before the next one starts, in one order all kinds of work share | 2026-12-25 | proposed | |
 | [0152](0152-number-the-blocks-of-packs-beside-the-vanilla-palette.md) | Number the blocks of packs beside the vanilla palette, and keep what no pack defines | 2026-12-25 | proposed | |
 | [0153](0153-keep-villages-in-the-records-of-bds-too.md) | Keep villages in the records of BDS too, beside what their villagers carry | 2026-12-25 | proposed | |
+| [0159](0159-keep-unproven-split-screen-players-off-by-default-and-without-rights.md) | Keep a split-screen player whose key is not proven off by default, and never give it rights | 2026-12-25 | accepted | |
 
 Proposed records await the owner's approval; their work is an open OpenSpec change anyone can pick up.

@@ -16,6 +16,8 @@ Found before writing: `jolyne` reads and writes the two sub-client ids of every 
 
 - A login inside a session: the identity in `SubClientLogin` passes every check of the first login, the account's lease included.
   A refusal ends that sub-client only.
+- A second login whose key is not proven is refused in online mode unless `split_screen` is on, and never has rights
+  ([0159](../../../docs/decisions/0159-keep-unproven-split-screen-players-off-by-default-and-without-rights.md)).
 - A connection has up to four players. Each is a player of its own: entity, inventory, save, permissions.
 - A packet goes to the player its header names, and what we send names the player it is for.
 - Limits count per connection: four sub-clients get no more bandwidth or packets a tick than one.

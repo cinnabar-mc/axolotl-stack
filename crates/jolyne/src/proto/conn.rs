@@ -385,7 +385,8 @@ impl Connection {
     ///
     /// An inbound `Disconnect` is surfaced as [`JolyneError::Disconnected`]
     /// (carrying the raw packet for proxies); afterwards the connection
-    /// reports [`JolyneError::ConnectionClosed`].
+    /// reports [`JolyneError::ConnectionClosed`]. One from or to a split-screen player
+    /// other than the first ends that player alone and is a packet like any other.
     pub fn next_packet(&mut self) -> Result<Option<RawPacket>, JolyneError> {
         if self.peer_closed {
             return Err(JolyneError::ConnectionClosed);
@@ -393,7 +394,9 @@ impl Connection {
         let Some(packet) = self.inbound.pop_front() else {
             return Ok(None);
         };
-        if packet.is(McpePacketName::DisconnectPacket) {
+        let header = packet.header();
+        let of_first = (header.from_subclient, header.to_subclient) == (0, 0);
+        if packet.is(McpePacketName::DisconnectPacket) && of_first {
             self.peer_closed = true;
             return Err(disconnect_error(packet));
         }

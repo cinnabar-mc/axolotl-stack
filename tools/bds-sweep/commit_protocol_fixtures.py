@@ -15,6 +15,8 @@ holding a `packets.jsonl`), writes under
   the join (the commands phase, from `manifest.json`) except the client's
   `PlayerAuthInput` stream, so a test can show
   what BDS did not send after an action;
+- `subclients.json`: `[seq, number]` of every packet of the timeline that is from or
+  for a split-screen player other than the first, if there is one;
 - `session.json`.
 
 The run's scripts (`commands.txt`, `<session>-commands.txt`), `console.json` and (unless `--no-client-data`) ClientData
@@ -65,6 +67,13 @@ def join_end(session: Path) -> int:
     return json.loads(manifest.read_text(encoding='utf-8'))['phases']['join_end']
 
 
+def subclient(start: bytes, direction: str) -> int:
+    """The split-screen player a packet is from or for, by the first two bytes of its header:
+    bits 12 and 13 of a client's packet, 10 and 11 of the server's."""
+    header = start[0] & 0x7f | (start[1] << 7 if start[0] & 0x80 and len(start) > 1 else 0)
+    return header >> (12 if direction == 'c2s' else 10) & 3
+
+
 def copy_session(session: Path, target: Path, packets: set[str] | None, client_data: bool,
                  sent_sizes: bool = False, answers: bool = False) -> int:
     target.mkdir(parents=True, exist_ok=True)
@@ -76,6 +85,7 @@ def copy_session(session: Path, target: Path, packets: set[str] | None, client_d
         shutil.copyfile(session / 'client-data.json', target / 'client-data.json')
     start = join_end(session)
     timeline = []
+    beside = []
     sizes = []
     copied = 0
     with (session / 'packets.jsonl').open(encoding='utf-8') as lines:
@@ -84,6 +94,9 @@ def copy_session(session: Path, target: Path, packets: set[str] | None, client_d
             # The client's own input stream (`--input`) is left out.
             if record['seq'] >= start and record['name'] != 'PlayerAuthInputPacket':
                 timeline.append([record['seq'], record['t_ms'], record['dir'], record['name']])
+                number = subclient(bytes.fromhex(record['hex'][:4]), record['dir'])
+                if number:
+                    beside.append([record['seq'], number])
             if sent_sizes and record['dir'] == 'c2s' and record['name'] in SIZED:
                 sizes.append([record['seq'], record['name'], len(record['hex']) // 2])
             if packets is not None and record['name'] not in packets:
@@ -101,6 +114,9 @@ def copy_session(session: Path, target: Path, packets: set[str] | None, client_d
             copied += 1
     text = '[\n' + ',\n'.join(json.dumps(entry) for entry in timeline) + '\n]\n'
     (target / 'timeline.json').write_text(text, encoding='utf-8', newline='\n')
+    if beside:
+        text = '[\n' + ',\n'.join(json.dumps(entry) for entry in beside) + '\n]\n'
+        (target / 'subclients.json').write_text(text, encoding='utf-8', newline='\n')
     if sent_sizes:
         text = '[\n' + ',\n'.join(json.dumps(entry) for entry in sizes) + '\n]\n'
         (target / 'sent.json').write_text(text, encoding='utf-8', newline='\n')

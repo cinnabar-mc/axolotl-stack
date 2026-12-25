@@ -75,6 +75,11 @@ Probes:
   it says); at last the member's questions again in a world without cheats.
   With `last` as a third word only what that left open, in two minutes
   (`scripts/open-rows-last-host.txt`, `-guest.txt`), without the world without cheats.
+- `split-screen`: a second login on one connection (`SPLITS`), about seven minutes: what
+  BDS sends to whom, who leaves first, a fifth player, a wrong signature, the same
+  account twice, packets of a player that never logged in, a full server. A watcher
+  on its own connection sees what the others are told (`clients/Watcher.jsonl`).
+  `CASE_PREFIX` runs only the sessions whose name starts with it.
 - `size`: where BDS refuses a serverbound packet as too large: one
   session per `size_scripts` entry, each sending ever longer packets of
   one kind (commands with a short and a long request id, commands of
@@ -601,6 +606,133 @@ CACHE_MISS = """\
 """
 
 
+# `split-screen`: one session each, `!split` as in `crates/bds-extractor/src/split.rs`.
+SPLITS = {
+    # Both talk, swing, get an item and stand far apart; the second leaves, comes back and is kicked.
+    'second-leaves': """\
+!join Watcher
+!split 1 Second
+!wait 8000
+/list
+!as 1 /list
+!chat from the first
+!as 1 !chat from the second
+!animate swing
+!as 1 !animate swing
+/give @s dirt 3
+!as 1 /give @s stone 2
+/tp Second ~300 120 ~
+!wait 6000
+/tp Second BDSExtractor
+!wait 2000
+!split-leave 1
+!wait 3000
+/list
+!split 1 Second
+!wait 6000
+!console kick Second
+!wait 3000
+/list
+""",
+    'first-leaves': """\
+!join Watcher
+!split 1 Second
+!wait 5000
+!split 2 Third
+!wait 5000
+!split-leave 0
+!wait 4000
+!as 1 /list
+!as 2 !chat still here
+!wait 4000
+""",
+    'first-kicked': """\
+!join Watcher
+!split 1 Second
+!wait 5000
+!console kick BDSExtractor
+!wait 4000
+!as 1 /list
+!wait 4000
+""",
+    # The number of a sub-client has two bits: a fifth player can only take one that is in use.
+    'fifth': """\
+!join Watcher
+!split 1 Second
+!wait 4000
+!split 2 Third
+!wait 4000
+!split 3 Fourth
+!wait 5000
+/list
+!split 3 Fifth
+!wait 5000
+/list
+!split 0 Sixth
+!wait 5000
+/list
+""",
+    'forged': """\
+!join Watcher
+!split 1 Second forged
+!wait 5000
+/list
+!split 1 Second
+!wait 5000
+/list
+""",
+    'same-as-first': '!join Watcher\n!split 1 BDSExtractor self\n!wait 6000\n/list\n!as 1 /list\n!wait 2000\n',
+    'same-as-second': """\
+!join Watcher
+!split 1 Second
+!wait 5000
+!split 2 Second of:Second
+!wait 6000
+/list
+!as 1 /list
+!as 2 /list
+!wait 2000
+""",
+    'same-as-watcher': '!join Watcher\n!split 1 Watcher of:Watcher\n!wait 6000\n/list\n!as 1 /list\n!wait 2000\n',
+    'stranger': """\
+!join Watcher
+!as 1 /list
+!as 1 !chat nobody
+!wait 2000
+!split-leave 1
+!wait 3000
+/list
+""",
+    # The command above ends the connection: here what else nobody may send.
+    'stranger-quiet': """\
+!join Watcher
+!as 1 !chat nobody
+!wait 2000
+/list
+!as 1 !animate swing
+!wait 2000
+/list
+!split-leave 1
+!wait 2000
+/list
+""",
+    'full': '!join Watcher\n!split 1 Second\n!wait 5000\n/list\n',
+}
+
+
+def split_screen(out: Path, extractor: Path, prefix: str) -> int:
+    """The `split-screen` probe (module docstring). BDS may end any of the sessions, which is
+    an answer: each runs whatever the exit code of the one before."""
+    codes = {}
+    for name, script in SPLITS.items():
+        if name.startswith(prefix):
+            codes[name] = capture.session(
+                out / name, extractor, 'operator', False, 180, commands=write(out / f'{name}-commands.txt', script),
+                player_input=True, max_players=2 if name == 'full' else 10)
+    print(f'extractor exits {codes}')
+    return 0
+
+
 def write(path: Path, text: str) -> Path:
     path.write_text(text, encoding='utf-8', newline='\n')
     return path
@@ -934,7 +1066,8 @@ def skins(out: Path, extractor: Path, only: str = '') -> int:
 def main() -> int:
     if len(sys.argv) not in (3, 4) or sys.argv[1] not in ('relay', 'cache', 'skins', 'abilities', 'ddui',
                                                            'book', 'pick', 'pick-actors', 'pick-reach',
-                                                           'size', 'pick-data', 'cache-miss', 'open-rows'):
+                                                           'size', 'pick-data', 'cache-miss', 'open-rows',
+                                                           'split-screen'):
         print(__doc__)
         return 2
     probe, out = sys.argv[1], Path(sys.argv[2]).resolve()
@@ -948,6 +1081,8 @@ def main() -> int:
             code = relay(out, extractor)
         elif probe == 'open-rows':
             code = open_rows(out, extractor, last=sys.argv[3:] == ['last'])
+        elif probe == 'split-screen':
+            code = split_screen(out, extractor, sys.argv[3] if len(sys.argv) == 4 else '')
         elif probe == 'ddui':
             code = ddui(out, extractor)
         elif probe == 'abilities':

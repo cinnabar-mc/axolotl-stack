@@ -182,9 +182,11 @@ def describe(out: Path, properties: dict[str, object], command: list[str], **ext
 
 def session(out: Path, extractor: Path, permission: str, summon: bool, timeout: int,
             commands: Path | None = None, command_wait: int | None = None,
-            client_data: Path | None = None, blob_cache: bool = False, player_input: bool = False) -> int:
+            client_data: Path | None = None, blob_cache: bool = False, player_input: bool = False,
+            max_players: int = 2) -> int:
     out.mkdir(parents=True)
-    properties = bds_runtime.base_properties(LEVEL, default_player_permission_level=permission, **WORLD)
+    properties = bds_runtime.base_properties(LEVEL, default_player_permission_level=permission,
+                                             max_players=max_players, **WORLD)
     command = extractor_command(extractor, out, summon=summon, commands=commands, command_wait=command_wait,
                                 client_data=client_data, blob_cache=blob_cache,
                                 player_input=player_input)

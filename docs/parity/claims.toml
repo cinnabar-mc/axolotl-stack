@@ -229,3 +229,11 @@ since = 2026-12-25
 domain = "blocks"
 ids = ["minecraft:ice", "minecraft:wet_sponge", "minecraft:mob_spawner", "minecraft:magma"]
 change = "dimensions"
+
+[[claim]]
+area = "Split screen: more players on one connection"
+owner = "lane PROTOCOL"
+since = 2026-12-25
+domain = "protocol"
+ids = ["SubClientLoginPacket"]
+change = "split-screen"

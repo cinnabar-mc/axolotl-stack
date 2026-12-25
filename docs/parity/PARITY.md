@@ -70,14 +70,16 @@ Add a `[[claim]]` to [claims.toml](claims.toml) in your first pull request for t
 |---|---|---|---:|
 | Commands | lane COMMANDS | 2026-10-29 | 3 |
 
-**Protocol**: 9 open rows free, 0 claimed.
+**Protocol**: 8 open rows free, 1 claimed.
 
 | Free family | Open | Missing | Partial |
 |---|---:|---:|---:|
 | clientbound | 7 | 3 | 4 |
-| bidirectional | 2 | 1 | 1 |
+| bidirectional (part claimed) | 1 | 0 | 1 |
 
-Nothing in this domain is claimed.
+| Claimed area | Claimed by | Since | Open |
+|---|---|---|---:|
+| Split screen: more players on one connection ([`split-screen`](../../openspec/changes/split-screen/proposal.md)) | lane PROTOCOL | 2026-12-25 | 1 |
 
 **World generation**: 0 open rows free, 75 claimed.
 

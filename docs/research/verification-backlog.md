@@ -726,8 +726,11 @@ What `feat/blocks-rest` built after public references; every scene settles the `
   against a listener of ours; a loading screen nobody asked for.
 - **Settles:** the `provisional` texts of 14 rows of `protocol` and of `ride`, `replaceitem` and `wsserver`, and three open rows (`BookEdit`,
   `SetScoreboardIdentity`, `LegacyTelemetryEvent` in part).
-- **Not in it:** `ClientMovementPredictionSync` (its bytes are a whole body's attributes: from a recorded vanilla client), `SubClientLogin` (a second
-  signed login), a point that a bed set, preloading areas joined at once.
+- **Do too:** a tame donkey without a chest: `/replaceitem … slot.inventory 1 diamond 3` and `slot.inventory 0 dirt` (BDS says success, `protocol/tamed-slots`), then
+  `/event entity @e[type=donkey] minecraft:on_chest`, open it, and look at every slot; a second one with the same items killed without a chest: what drops.
+  Ours answers success and keeps nothing.
+- **Not in it:** `ClientMovementPredictionSync` (its bytes are a whole body's attributes: from a recorded vanilla client), `SubClientLogin` (a probe of
+  its own: `protocol_probe.py split-screen`), a point that a bed set, preloading areas joined at once.
 - **Client:** can do it.
 
 ## Sessions that settle contraptions and glitches
