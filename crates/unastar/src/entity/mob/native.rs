@@ -96,6 +96,9 @@ pub struct NativeTraits {
     /// The witch class: it takes this share of magic damage, and its summon
     /// carries the `USING_ITEM` actor data (0 until it drinks).
     pub witch: Option<WitchClass>,
+    /// An adult's melee hit throws its target up and away on top of the
+    /// knockback (`mob::combat::throw`): the hoglin and the zoglin.
+    pub throws_target: bool,
 }
 
 /// The actor sound events a class makes as it attacks, beyond what its
@@ -248,6 +251,7 @@ impl NativeTraits {
             }),
             _ => None,
         };
+        let throws_target = matches!(actor_type, ActorType::Hoglin | ActorType::Zoglin);
         let flight_vertical_factor = match actor_type {
             ActorType::Bat => BAT_FLIGHT_VERTICAL_FACTOR,
             _ => 1.0,
@@ -296,6 +300,7 @@ impl NativeTraits {
                 puffs,
                 wither,
                 witch,
+                throws_target,
             },
             _ => Self {
                 wing_flap_drag: match actor_type {
@@ -336,6 +341,7 @@ impl NativeTraits {
                 puffs,
                 wither,
                 witch,
+                throws_target,
             },
         }
     }

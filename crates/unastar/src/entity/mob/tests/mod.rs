@@ -22,7 +22,8 @@
 //! and the ocelot ([`cats`]),
 //! the raiders ([`raiders`]) and what each does alone: the witch against
 //! BDS sweeps ([`witch`]), the vindicator and pillager ([`illagers`]) and
-//! the evoker with its fangs ([`evoker`]), the water mobs ([`aquatic`]), and
+//! the evoker with its fangs ([`evoker`]), the water mobs ([`aquatic`]),
+//! the hoglin, piglin and piglin brute ([`nether`]), and
 //! shared behaviour checked mob by mob for every spawnable mob that uses it
 //! ([`facets`], [`spawnable_facets`], [`wild_facets`]).
 
@@ -49,6 +50,7 @@ mod hostile;
 mod illagers;
 mod interaction;
 mod leads;
+mod nether;
 mod passive;
 mod pets;
 mod polar_bear;

@@ -15,7 +15,6 @@ use bevy_ecs::prelude::*;
 use glam::DVec3;
 use jolyne::valentine::actor_flags;
 
-use super::sensors::fire;
 use crate::ecs::TickCounter;
 use crate::entity::components::{GameMode, PhysicsBody, Player, Position, Rotation};
 use crate::entity::definition::flags::ActorFlags;
@@ -24,7 +23,7 @@ use crate::entity::mob::ai::nearby::{MobView, Nearby, PlayerView};
 use crate::entity::mob::components::entity_sensor::Subsensor;
 use crate::entity::mob::components::{EntitySensorClock, EntitySensorConfig};
 use crate::entity::mob::constants::{PLAYER_BOX_HEIGHT, PLAYER_BOX_WIDTH};
-use crate::entity::mob::events::MobFacts;
+use crate::entity::mob::events::{MobFacts, fire_named};
 use crate::entity::mob::state::Dead;
 use crate::registry::collision::Aabb;
 
@@ -84,7 +83,7 @@ pub fn tick_entity_sensors(
     for (mob, config, index) in looking.drain(..) {
         let sensor = &config.subsensors[index];
         if senses(world, mob, &config, sensor, &nearby) {
-            fire(world, mob, &sensor.event, "entity_sensor");
+            fire_named(world, mob, &sensor.event, None, "entity_sensor");
         }
     }
 }

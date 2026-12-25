@@ -1,14 +1,16 @@
 //! Survivability of placed blocks (`enforce_survivability_rules` /
 //! `enforce_placement_rules`).
 //!
-//! BDS keeps these rules in each block's engine behaviour, not in pack data.
-//! They are reproduced here as build-time classes over block names and the
-//! native block tags, so the emitted placement code tests the supporting
-//! block with a compiled `matches!`. Every class states the vanilla rule it
-//! encodes; blocks outside every class have no support rule.
+//! BDS keeps these rules in each block's behaviour, not in pack data, so the
+//! ground of a plant comes from the soils measured on BDS. The emitted code
+//! tests the supporting block with a compiled `matches!`. A feature that
+//! enforces the rules of a block we know no rule for fails the build.
 
 use crate::blocks::{BlockPalette, IdSet, StateValue};
-use crate::error::Result;
+use crate::error::{Error, Result};
+use std::collections::BTreeMap;
+use std::sync::LazyLock;
+use unastar_rules::plants::soil_plant;
 
 /// What a placed block needs to stay.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -21,68 +23,27 @@ pub enum Survival {
     Above(IdSet),
 }
 
-/// Plants that grow on the `dirt` block tag (grass_block, dirt, podzol, moss, mud, ...).
-const DIRT_PLANTS: &[&str] = &[
-    "minecraft:short_grass",
-    "minecraft:fern",
-    "minecraft:tall_grass",
-    "minecraft:large_fern",
-    "minecraft:bush",
-    "minecraft:sunflower",
-    "minecraft:lilac",
-    "minecraft:rose_bush",
-    "minecraft:peony",
-    "minecraft:dandelion",
-    "minecraft:poppy",
-    "minecraft:blue_orchid",
-    "minecraft:allium",
-    "minecraft:azure_bluet",
-    "minecraft:red_tulip",
-    "minecraft:orange_tulip",
-    "minecraft:white_tulip",
-    "minecraft:pink_tulip",
-    "minecraft:oxeye_daisy",
-    "minecraft:cornflower",
-    "minecraft:lily_of_the_valley",
-    "minecraft:torchflower",
-    "minecraft:open_eyeblossom",
-    "minecraft:closed_eyeblossom",
-    "minecraft:pink_petals",
-    "minecraft:wildflowers",
-    "minecraft:leaf_litter",
-    "minecraft:sweet_berry_bush",
-    "minecraft:firefly_bush",
-    "minecraft:oak_sapling",
-    "minecraft:spruce_sapling",
-    "minecraft:birch_sapling",
-    "minecraft:jungle_sapling",
-    "minecraft:acacia_sapling",
-    "minecraft:dark_oak_sapling",
-    "minecraft:cherry_sapling",
-    "minecraft:pale_oak_sapling",
-];
+/// The blocks each plant stays on, measured on BDS 1.26.51 (method in the
+/// file; `crates/unastar-data/data/measured/README.md`).
+const PLANT_SOILS: &str =
+    include_str!("../../../unastar-data/data/measured/block_updates/plant_soils.json");
 
-/// Dry plants that also grow on sand and terracotta.
-const DRY_PLANTS: &[&str] = &[
-    "minecraft:deadbush",
-    "minecraft:short_dry_grass",
-    "minecraft:tall_dry_grass",
-    "minecraft:red_shrub",
-];
+#[derive(serde::Deserialize)]
+struct PlantSoils {
+    plants: BTreeMap<String, Vec<String>>,
+}
+
+fn plant_soils() -> &'static BTreeMap<String, Vec<String>> {
+    static SOILS: LazyLock<PlantSoils> =
+        LazyLock::new(|| serde_json::from_str(PLANT_SOILS).expect("measured plant soils decode"));
+    &SOILS.plants
+}
 
 /// Blocks hanging from a solid ceiling.
 const CEILING_PLANTS: &[&str] = &["minecraft:spore_blossom", "minecraft:hanging_roots"];
 
-const DRY_GROUND_TAGS: &[&str] = &["dirt", "sand"];
-
-fn terracotta(palette: &BlockPalette) -> Vec<&str> {
-    palette
-        .names()
-        .filter(|n| {
-            *n == "minecraft:hardened_clay" || n.ends_with("_terracotta") && !n.contains("glazed")
-        })
-        .collect()
-}
+/// Blocks that stay without any neighbour (`block_updates/support.json`).
+const FREE_STANDING: &[&str] = &["minecraft:bee_nest"];
 
 /// Survival class of the block placed with runtime id `id`.
 pub fn classify(palette: &BlockPalette, origin: &str, id: u32) -> Result<Survival> {
@@ -94,21 +55,72 @@ pub fn classify(palette: &BlockPalette, origin: &str, id: u32) -> Result<Surviva
         let len = palette.states_of(name).map(Iterator::count).unwrap_or(0) as u32;
         return Ok(Survival::Below(IdSet::from_ids(first..first + len)));
     }
-    if DIRT_PLANTS.contains(&name) {
-        return Ok(Survival::Below(palette.matching(
-            origin,
-            &crate::blocks::BlockPredicate::AnyTag(vec!["dirt".into()]),
-        )?));
-    }
-    if DRY_PLANTS.contains(&name) {
-        let tags = DRY_GROUND_TAGS.iter().map(|t| t.to_string()).collect();
-        let ground = palette.matching(origin, &crate::blocks::BlockPredicate::AnyTag(tags))?;
-        return Ok(Survival::Below(
-            ground.union(&palette.all_states(origin, &terracotta(palette))?),
-        ));
+    if let Some(soils) = soil_plant(name).and_then(|plant| plant_soils().get(plant)) {
+        let soils: Vec<&str> = soils.iter().map(String::as_str).collect();
+        return Ok(Survival::Below(palette.all_states(origin, &soils)?));
     }
     if CEILING_PLANTS.contains(&name) {
         return Ok(Survival::Above(palette.ids_where(|f| f.solid)));
     }
-    Ok(Survival::Any)
+    if FREE_STANDING.contains(&name) {
+        return Ok(Survival::Any);
+    }
+    Err(Error::data(
+        origin,
+        format!("the support rule of {name} is not known, but the feature enforces it"),
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::blocks::BlockDescriptor;
+    use std::path::Path;
+
+    /// The ground a plant may be placed on, by block name, on the real palette.
+    fn ground(plant: &str) -> Vec<String> {
+        let native = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../valentine_gen/protocolgen/data/source/inputs/1.26.51/native");
+        let palette = BlockPalette::load(&native).unwrap();
+        let id = palette
+            .resolve("test", &BlockDescriptor::named(plant))
+            .unwrap();
+        let Survival::Below(soils) = classify(&palette, "test", id).unwrap() else {
+            panic!("{plant} needs ground");
+        };
+        let mut names: Vec<String> = soils
+            .iter()
+            .map(|id| palette.describe(id).unwrap().0.to_owned())
+            .collect();
+        names.dedup();
+        names.sort();
+        names
+    }
+
+    #[test]
+    fn plants_stand_on_the_ground_bds_measured() {
+        let shrub = ground("minecraft:red_shrub");
+        assert!(shrub.contains(&"minecraft:podzol".to_owned()));
+        for sand in ["minecraft:sand", "minecraft:hardened_clay"] {
+            assert!(!shrub.contains(&sand.to_owned()), "a red shrub on {sand}");
+        }
+        for plant in ["minecraft:warped_roots", "minecraft:nether_sprouts"] {
+            let ground = ground(plant);
+            assert!(ground.contains(&"minecraft:soul_soil".to_owned()));
+            assert!(ground.contains(&"minecraft:crimson_nylium".to_owned()));
+            assert!(!ground.contains(&"minecraft:netherrack".to_owned()));
+        }
+        assert!(ground("minecraft:tall_dry_grass").contains(&"minecraft:sand".to_owned()));
+    }
+
+    #[test]
+    fn an_enforced_block_without_a_known_rule_fails() {
+        let palette = BlockPalette::from_parts(
+            vec![("minecraft:chorus_flower".to_owned(), BTreeMap::new())],
+            BTreeMap::new(),
+        )
+        .unwrap();
+        let err = classify(&palette, "test", 0).unwrap_err().to_string();
+        assert!(err.contains("minecraft:chorus_flower"), "{err}");
+    }
 }

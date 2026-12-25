@@ -39,9 +39,8 @@ use crate::entity::components::{PhysicsBody, Player, Position, Rotation};
 use crate::entity::mob::MobKind;
 use crate::entity::mob::ai::sensing::can_see;
 use crate::entity::mob::components::LookedAtConfig;
-use crate::entity::mob::events::MobFacts;
+use crate::entity::mob::events::{MobFacts, fire_named};
 use crate::entity::mob::life::anger::head;
-use crate::entity::mob::life::sensors::fire;
 use crate::entity::mob::net::sound::queue_synced_sound;
 use crate::entity::mob::state::{AttackTarget, Dead};
 
@@ -152,7 +151,7 @@ pub fn tick_looked_at(
     for (mob, config, player) in noticed.drain(..) {
         let Some(player) = player else {
             if let Some(event) = &config.on_not_looked_at {
-                fire(world, mob, event, "looked_at");
+                fire_named(world, mob, event, None, "looked_at");
             }
             continue;
         };
@@ -167,7 +166,7 @@ pub fn tick_looked_at(
             queue_synced_sound(world, Some(mob), eye, "stare", -1);
         }
         if let Some(event) = &config.on_looked_at {
-            fire(world, mob, event, "looked_at");
+            fire_named(world, mob, event, None, "looked_at");
         }
         let (least, most) = config.rest_ticks;
         if most > 0 {

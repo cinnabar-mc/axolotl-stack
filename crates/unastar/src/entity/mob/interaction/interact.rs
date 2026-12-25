@@ -35,6 +35,7 @@ use crate::entity::components::{
 };
 use crate::entity::definition::flags::ActorFlags;
 use crate::entity::definition::metadata::EntityMetadata;
+use crate::entity::mob::ai::admire;
 use crate::entity::mob::components::{
     AgeableConfig, BreedableConfig, InteractConfig, InteractParticle, ItemMatcher,
     SpawnEggInteraction,
@@ -410,9 +411,10 @@ struct InteractedAt(u64);
 /// player) and whose cooldown is not running: shows its particle, swings the
 /// player's arm, uses or wears the held item, heals the mob by
 /// `health_amount`, hands out `transform_to_item` and `add_items` loot, drops
-/// `spawn_items` loot, plays the row's sounds, starts the cooldown and fires
-/// the row's event on the mob. One row a mob and tick ([`InteractedAt`]),
-/// whoever clicks: a later click only gets its slot corrected.
+/// `spawn_items` loot, plays the row's sounds, hands an admired item to the
+/// mob (`mob::ai::admire`), starts the cooldown and fires the row's event on
+/// the mob. One row a mob and tick ([`InteractedAt`]), whoever clicks: a later
+/// click only gets its slot corrected.
 ///
 /// BDS 1.26.51 sends the particle, the swing and the inventory change while
 /// it handles the player's packet and the sounds (at the middle of the mob's
@@ -433,12 +435,31 @@ fn authored_interaction(world: &mut World, player: Entity, target: Entity) -> bo
         entity: target,
         other: Some(player),
     };
+    // What an admiring row hands over is one of the item the player really
+    // holds, whatever hand its filter looked at: it must be admirable, and
+    // currency when the row trades.
+    let offered = held_item(world, player).map(|held| {
+        let mut one = held.clone();
+        one.count = 1;
+        one
+    });
     let Some(row) = interactions.iter().find(|row| {
-        !(cooling && row.cooldown_ticks > 0)
-            && row
-                .filter
+        if cooling && row.cooldown_ticks > 0 {
+            return false;
+        }
+        if row.hurt_ticks > 0 && admire::recently_hurt(world, target, row.hurt_ticks) {
+            return false;
+        }
+        if row.admire
+            && offered
                 .as_ref()
-                .is_none_or(|filter| filter.evaluate(&facts))
+                .is_none_or(|item| !admire::accepts(world, target, item, row.barter))
+        {
+            return false;
+        }
+        row.filter
+            .as_ref()
+            .is_none_or(|filter| filter.evaluate(&facts))
     }) else {
         return false;
     };
@@ -475,6 +496,11 @@ fn authored_interaction(world: &mut World, player: Entity, target: Entity) -> bo
         && let Some(mut health) = world.get_mut::<Health>(target)
     {
         health.heal(row.health_amount);
+    }
+    if row.admire
+        && let Some(item) = offered
+    {
+        admire::receive(world, target, item);
     }
     if let Some(spawn) = &row.spawn_items {
         spawn_interaction_loot(world, target, spawn);

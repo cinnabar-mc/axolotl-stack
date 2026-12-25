@@ -17,7 +17,6 @@
 use bevy_ecs::prelude::*;
 use jolyne::valentine::types::EnumsActorEvent;
 use rand::Rng;
-use tracing::warn;
 use unastar_data::actor_components::body::ActorDamageCause;
 use unastar_rules::ids::Enchantment;
 
@@ -26,9 +25,9 @@ use crate::ecs::resources::TickCounter;
 use crate::entity::EntityRandom;
 use crate::entity::components::{GameMode, Health, Player, Position};
 use crate::entity::mob::MobKind;
-use crate::entity::mob::components::{AttackConfig, MeleeAttackGoal, SelfEvent};
+use crate::entity::mob::components::{AttackConfig, MeleeAttackGoal};
 use crate::entity::mob::constants::{MELEE_FIRE_SPREAD_CHANCE, TICKS_PER_SECOND};
-use crate::entity::mob::events::fire_event;
+use crate::entity::mob::events::fire_named;
 use crate::entity::mob::gear;
 use crate::entity::mob::state::{Dead, MeleeAttackedOnce};
 use crate::entity::player_life::environment::ignite_player;
@@ -65,13 +64,14 @@ pub fn melee_attack(world: &mut World, attacker: Entity, target: Entity) {
 
     let held = gear::mainhand(world, attacker).cloned();
     let damage = attack_damage(world, attacker, &attack, target);
+    let knockback_power = knockback_power_of(world, attacker, target);
     let hit = Hit {
         damage,
         cause: ActorDamageCause::EntityAttack,
         attacker: Some(attacker),
         by_player: false,
         knockback_from: Some(feet),
-        knockback_power: knockback_power_of(world, attacker, target),
+        knockback_power: super::throw::thrown(world, attacker, knockback_power),
     };
     let is_player = world.get::<Player>(target).is_some();
     let weapon = enchant::WeaponHit::melee(held.as_ref(), false);
@@ -131,12 +131,12 @@ fn after_hurt(
         }
     }
     if let Some(event) = &goal.on_attack {
-        fire_self_event(world, attacker, event, target);
+        fire_named(world, attacker, event, Some(target), "melee attack");
     }
     if !alive(world, target)
         && let Some(event) = &goal.on_kill
     {
-        fire_self_event(world, attacker, event, target);
+        fire_named(world, attacker, event, Some(target), "melee attack");
     }
     if goal.attack_once {
         world.entity_mut(attacker).insert(MeleeAttackedOnce);
@@ -190,17 +190,4 @@ fn immune(world: &World, target: Entity) -> bool {
             .copied()
             .unwrap_or_default()
             .allows_damage()
-}
-
-fn fire_self_event(world: &mut World, mob: Entity, event: &SelfEvent, target: Entity) {
-    let Some(handle) = world
-        .get::<MobKind>(mob)
-        .and_then(|kind| kind.0.events.event(&event.0))
-    else {
-        warn!(event = %event.0, "melee attack names an event the mob does not define");
-        return;
-    };
-    if let Err(error) = fire_event(world, mob, &handle, Some(target)) {
-        warn!(event = %event.0, %error, "melee attack event failed");
-    }
 }

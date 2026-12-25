@@ -39,7 +39,7 @@ use crate::ecs::TickCounter;
 use crate::entity::EntityRandom;
 use crate::entity::components::{GameMode, Player, Position};
 use crate::entity::mob::components::{Home, SelfEvent};
-use crate::entity::mob::life::sensors::fire;
+use crate::entity::mob::events::fire_named;
 use crate::entity::mob::net::sound::{body_centre, play_level_sound};
 use crate::entity::mob::state::Dead;
 use crate::entity::mob::{ActorReference, MobKind, SpawnCause, spawn_mob_as};
@@ -251,12 +251,8 @@ pub(crate) fn tick_hearts(world: &mut World, creakings: &mut QueryState<Creaking
     let orphans = std::mem::take(&mut world.resource_mut::<CreakingHearts>().orphans);
     for creaking in orphans {
         if world.get_entity(creaking).is_ok() && world.get::<Dead>(creaking).is_none() {
-            fire(
-                world,
-                creaking,
-                &SelfEvent(Arc::from(ENDS)),
-                "creaking_heart",
-            );
+            let ends = SelfEvent(Arc::from(ENDS));
+            fire_named(world, creaking, &ends, None, "creaking_heart");
         }
     }
     if world.resource::<CreakingHearts>().hearts.is_empty() {

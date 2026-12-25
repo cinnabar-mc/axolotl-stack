@@ -9,7 +9,6 @@ use unastar_data::actor_components::body::{
     self, BreedItem, BreedsWith, FeedItem, InheritedProperties,
 };
 use unastar_data::actor_components::provisional::BREEDABLE_MUTATION_FACTOR;
-
 use unastar_rules::filter::Filter;
 
 use super::common::{
@@ -32,11 +31,11 @@ pub enum BreedingError {
     #[error("environment requirements and pregnancy are not implemented")]
     BreedableExtras,
     #[error(transparent)]
+    Filter(#[from] FilterError),
+    #[error(transparent)]
     Item(#[from] ItemNameError),
     #[error(transparent)]
     Event(#[from] SelfEventError),
-    #[error(transparent)]
-    Filter(#[from] FilterError),
 }
 
 impl ComponentError for BreedingError {}
