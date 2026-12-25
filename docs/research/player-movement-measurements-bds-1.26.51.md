@@ -198,7 +198,7 @@ Ours does not crawl; the server trusts a player in such a gap.
 
 A swimmer that sends a pitch of 120 or -120 is neither refused nor clamped: it steers by the sine of that pitch, as
 ours does (`pitch_*_swim`). The same with 95, -95, 180, 400 and -320, walking, swimming and gliding (`corpus-glide.json`, `pitch_*`): taken as it is, and the
-glide goes where the formula sends it, and ours is the same bit for bit but for swimming at -320 (0.00001 a tick in height).
+glide goes where the formula sends it, and ours is the same bit for bit; a swimmer's pitch is wrapped first (-320 swims as 40, #274).
 
 **A pitch that is no number** (`corpus-nan.json`) is different: BDS throws the whole input away. The player does not move, viewers are told nothing, no correction comes, and the player
 stays connected. With the next good input it goes on with the speed it had. A client that keeps sending it hangs in the air as long as it likes.
@@ -217,8 +217,8 @@ had counted (absorption takes 16 of it beside the 20 of health).
   (12, 21 and 31 without, 12, 22 and 31 to 32 with). **From 6 inputs on nothing is lost**: the level glide slows the fall under 0.5 before the ground comes. Looking 60 up or down it does not, not even 15 inputs before.
 - **A worn elytra**: with 1 use left (431 of 432) it does not open. With 2, 3 and 4 left it closes after 19, 39 and 59 inputs of gliding, on the input that would take the last use, and the player falls from there (`worn_*`).
 
-unastar's count is the same (`entity/player_life/environment.rs`, `PlayerFall::after_move`). It opens and closes the elytra by the client's `StartGliding` and `StopGliding`, where BDS goes by the key.
-Its simulation gives these glides bit for bit until the yaw passes 180 degrees; from the input with yaw 225 on x and z are a millionth of a block off.
+unastar's count is the same (`entity/player_life/environment.rs`, `PlayerFall::after_move`). #274 made its simulation go by the jump key too, and explained the last millionth of a block of the circles: **BDS does not wrap
+the yaw for the one input that crosses half a turn** (from 180 to 225 it goes by 225), only from the next one on.
 
 ## Gear and Weaving
 
