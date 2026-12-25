@@ -119,10 +119,11 @@ if (mode === 'children') {
   });
 }
 if (mode === 'golems' || mode === 'cats') {
-  const villages = mode === 'golems' ? [[20, 10, 10], [20, 10, 8], [20, 10, 7], [20, 10, 10, true]] : [[3, 3, 0], [4, 4, 0], [8, 8, 0], [20, 20, 0]];
+  const villages = mode === 'golems' ? [[20, 10, 10], [20, 10, 8], [20, 10, 7], [20, 10, 10, true]] : shared.near ? [[shared.near, shared.near, 0]] : [[3, 3, 0], [4, 4, 0], [8, 8, 0], [20, 20, 0]];
   villages.forEach(([beds, count_, jobs, homeless], i) => {
     scenarios[`${beds} beds, ${count_} villagers, ${jobs} at work${homeless ? ', one without a bed' : ''}`] = {
-      origin: [8 + NEAR[i][0], -60, 8 + NEAR[i][1]],
+      // With the player in its middle nothing despawns: then it shows how many cats a village has at most.
+      origin: shared.near ? [16, -60, 16] : [8 + NEAR[i][0], -60, 8 + NEAR[i][1]],
       ticks: shared.ticks,
       build: (c) => settle(c, beds, count_, jobs),
       at: { 5: (c) => homeless && people(c).at(-1).teleport(c.at([30.5, 0, 30.5])), 6: (c) => homeless && c.fill([29, 0, 29], [31, 2, 31], 'barrier').set([30, 0, 30], 'air').set([30, 1, 30], 'air') },

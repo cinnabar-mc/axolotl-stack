@@ -1,6 +1,6 @@
 """Compact tables out of the runs that answer docs/research/verification-backlog.md, with what our own data says.
 
-    python tools/bds-sweep/backlog_tables.py stack-sizes | clicks | picks | living | meeting | surroundings | mobs | pushed | handled | swimmers | natural | structures | village-records | village-children | village-reach | few-commands | tempt-sounds
+    python tools/bds-sweep/backlog_tables.py stack-sizes | clicks | picks | living | meeting | surroundings | mobs | pushed | handled | swimmers | natural | structures | village-records | village-children | village-reach | village-newcomers | few-commands | tempt-sounds
     python tools/bds-sweep/backlog_tables.py lead-pull FILE FILE
 
 Each command takes the last two runs of its group (`technical.py run GROUP --repeat 2`), stops when they differ
@@ -439,6 +439,27 @@ def village_reach() -> None:
     print(text)
 
 
+def village_newcomers() -> None:
+    """When and where golems and cats come to a village (`village_life MODE=golems TAKE=1`, `MODE=cats`)."""
+    sources, table = [], {}
+    for label in ('village_golems', 'village_cats'):
+        for path in sessions(label):
+            sources.append(path)
+            for name, scene in json.loads(path.read_text(encoding='utf-8')).items():
+                if name == 'world':
+                    continue
+                rows = scene['rows']
+                came = {f'{kind}s': [[tick, *value[1:]] for tick, what, value in rows if what == kind] for kind in ('iron_golem', 'cat')}
+                # With TAKE=1 there is never one left to count.
+                there = {} if label == 'village_golems' else {'cats there, every 400 ticks': [[tick, value] for tick, what, value in rows if what == 'cats']}
+                table.setdefault(name + (', each taken away at once' if label == 'village_golems' else ''), []).append({**came, **there})
+    text = '{\n' + lines('villages', table) + '\n}\n'
+    commit('technical_village_newcomers', 'technical/village_newcomers.json', text, len(table), sources,
+           'four villages about 100 blocks from the player for 8,000 ticks, their villagers with a bed each and some with work: the tick each iron golem and cat came and its place from the village\'s origin (the middle of its bounds is at -13, -9), one entry a session. '
+           'A nitwit among them leaves one fewer at work. Cats that are left there despawn in between')
+    print(len(text) // 1024, 'KB')
+
+
 def village_children() -> None:
     """How many children two villagers have by beds and bread, when, and what each costs."""
     sources, table = sessions('village_children'), {}
@@ -818,4 +839,4 @@ def handled() -> None:
 
 
 if __name__ == '__main__':
-    {'stack-sizes': stack_sizes, 'clicks': clicks, 'picks': picks, 'living': living, 'meeting': meeting, 'surroundings': surroundings, 'mobs': mobs, 'pushed': pushed, 'handled': handled, 'swimmers': swimmers, 'natural': natural, 'structures': structures, 'village-records': village_records, 'village-children': village_children, 'village-reach': village_reach, 'lead-pull': lead_pull, 'few-commands': few_commands, 'tempt-sounds': tempt_sounds}[sys.argv[1]]()
+    {'stack-sizes': stack_sizes, 'clicks': clicks, 'picks': picks, 'living': living, 'meeting': meeting, 'surroundings': surroundings, 'mobs': mobs, 'pushed': pushed, 'handled': handled, 'swimmers': swimmers, 'natural': natural, 'structures': structures, 'village-records': village_records, 'village-children': village_children, 'village-reach': village_reach, 'village-newcomers': village_newcomers, 'lead-pull': lead_pull, 'few-commands': few_commands, 'tempt-sounds': tempt_sounds}[sys.argv[1]]()

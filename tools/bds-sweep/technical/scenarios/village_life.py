@@ -1,5 +1,5 @@
 """The `village_life` group: `MODE=bounds PART=0..7 | players PART=0..2, 4, 6 | children | golems | cats` (`--label village_bounds_0`), `TAKE=1` to take what
-a village brings forth away, `TICKS=8000` for golems and cats. The villages BDS saved are read out of the world after the stop."""
+a village brings forth away, `NEAR=20` for one village of so many beds and villagers around the player, whose cats do not despawn, `TICKS=8000` for golems and cats. The villages BDS saved are read out of the world after the stop."""
 
 import os
 import sys
@@ -31,4 +31,4 @@ def extras() -> dict:
     if mode == 'players':
         players = [['Hits1', 'Hits2', 'Hits5', 'Hits10', 'Hits14', 'Hits15', 'Hits20', 'Watches'], ['Kills', 'Kills3', 'Child1', 'Child4', 'KillsChild', 'Golem3', 'KillsGolem', 'Watches']][int(env.get('PART', '0')) % 2]
     return {'players': players, 'after': villages, 'properties': {'view_distance': 14, 'tick_distance': 12, 'max_players': 10},
-            'shared': {'mode': mode, 'part': int(env.get('PART', '0')), 'take': env.get('TAKE') == '1', 'ticks': int(env.get('TICKS', '8000'))}}
+            'shared': {'mode': mode, 'part': int(env.get('PART', '0')), 'take': env.get('TAKE') == '1', 'near': int(env.get('NEAR', '0')), 'ticks': int(env.get('TICKS', '8000'))}}

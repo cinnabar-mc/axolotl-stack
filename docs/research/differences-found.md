@@ -180,3 +180,13 @@ BDS: [technical-bds-1.26.51.md](technical-bds-1.26.51.md), last section. Ours: `
 ## How far a villager looks
 
 BDS [`village_reach`]: for work, a bed and a bell 16 blocks to the west and north and 15 to the east and south, 4 down and 3 up. Ours (`PLACE_REACH` in `entity/mob/village/mod.rs`, fix/village-records at 0e2d720cf, read, not run): 16 and 4 on every side, so a place 16 east or south or 4 up is taken where BDS leaves it. For a bell ours looks 32 and 12 (`BELL_REACH`), twice and three times as far as BDS.
+
+## Golems and cats that come to a village
+
+BDS [`village_newcomers`]; ours: `entity/mob/village/census.rs`, fix/village-records at 0e2d720cf, read, not run.
+
+| | BDS | Ours |
+|---|---|---|
+| who has to have worked for a golem | 7 of ten villagers were too few where one of the ten was a nitwit (two sessions, no golem in 8,000 ticks), 8 of ten were enough | three in four of those **who can work**: nitwits and children are left out, so 7 of 9 are enough there |
+| how often a cat is tried | on a beat: every 1,200 ticks to the tick | at random, one tick in 700 |
+| the same in both | no cat for three villagers with beds, one for four; within 8 blocks of the middle; a golem about every 600 ticks when one is missing (ours 700) | |

@@ -9214,6 +9214,37 @@
     }
    ]
   },
+  "technical_village_newcomers": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "technical/village_newcomers.json",
+     "rows": 8,
+     "sha256": "d8fe8892f25839f0186d9986117075ba6e94165d825d642d3c6bda15065bf8cc"
+    }
+   ],
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at bca326c75700ec48e6ca5d1b4760150de374af6e",
+   "method": "four villages about 100 blocks from the player for 8,000 ticks, their villagers with a bed each and some with work: the tick each iron golem and cat came and its place from the village's origin (the middle of its bounds is at -13, -9), one entry a session. A nitwit among them leaves one fewer at work. Cats that are left there despawn in between",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "village_golems-20261225T230926Z",
+     "items": 8
+    },
+    {
+     "dir": "village_golems-20261225T232329Z",
+     "items": 8
+    },
+    {
+     "dir": "village_cats-20261225T231632Z",
+     "items": 8
+    },
+    {
+     "dir": "village_cats-20261225T233025Z",
+     "items": 8
+    }
+   ]
+  },
   "technical_village_reach": {
    "bds_version": "1.26.51",
    "files": [
