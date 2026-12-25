@@ -19,7 +19,7 @@ full instructions. Several need a local BDS or Java server and are run by hand, 
 | Tool | What it checks | Where it runs |
 |---|---|---|
 | [`tools/wire-conformance`](../../tools/wire-conformance/README.md) | Generated protocol puts the same bytes on the wire as gophertunnel (the oracle pinned by protocolgen); checked-in Valentine output regenerates without drift and compiles | CI: `.github/workflows/wire-conformance.yml` on protocol changes |
-| `cargo run -p parity -- check` ([`crates/parity`](../parity/README.md)) | The vanilla-parity catalog: every row has a status, `done` rows name existing tests, claims are valid | CI: `test` job |
+| `cargo run -p parity -- check` ([`crates/parity`](../parity/README.md)) | The vanilla-parity catalog: every row has a status, `done` rows name existing tests, claims are valid | CI: `lint` job |
 | `cargo run -p parity -- diff` | Which parity rows a branch moved, and which got weaker | by hand, before a PR and after a merge |
 | [`tools/agents/gate.ts`](../../tools/agents/gate.ts) | Whether CI built exactly what merging a reviewed PR would land | by hand, before and after a merge |
 | [`tools/agents/red-green.sh`](../../tools/agents/red-green.sh) | That a regression test fails without its fix | by hand, one at a time |
