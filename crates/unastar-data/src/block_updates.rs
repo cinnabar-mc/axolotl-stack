@@ -260,5 +260,8 @@ mod tests {
         let soils = plant_soils();
         assert!(soils["minecraft:wheat"].contains("minecraft:farmland"));
         assert!(!soils["minecraft:dandelion"].contains("minecraft:stone"));
+        // Not in the soil sweeps, but in the cactus field.
+        assert!(soils["minecraft:cactus"].contains("minecraft:cactus"));
+        assert!(soils["minecraft:cactus_flower"].contains("minecraft:cactus"));
     }
 }

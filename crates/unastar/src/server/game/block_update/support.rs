@@ -210,9 +210,17 @@ pub(crate) fn multiface_after(
     if bits & bit == 0 {
         return None;
     }
-    let held = blocks
-        .block_at(pos + face.offset())
-        .is_none_or(|holder| holds(blocks, holder, face.opposite(), None));
+    // A vine also hangs from the same side of the vine above it (public
+    // references of both editions; no sweep had a vine above).
+    let hangs = entry.block_id() == BlockId::VINE
+        && blocks.block_at(pos + IVec3::Y).is_some_and(|above| {
+            blocks.registry().is(above, BlockId::VINE)
+                && int(entry, above, property).is_some_and(|sides| sides & bit != 0)
+        });
+    let held = hangs
+        || blocks
+            .block_at(pos + face.offset())
+            .is_none_or(|holder| holds(blocks, holder, face.opposite(), None));
     if held {
         return None;
     }
