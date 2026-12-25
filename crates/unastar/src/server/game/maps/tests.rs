@@ -2,7 +2,8 @@
 //! captured (`inventory/stations/testdata/bds-cartography.jsonl`); drawing and
 //! sending are not, so these tests hold the server to its own rules.
 
-use bevy_ecs::prelude::*;
+use std::time::{Duration, Instant};
+
 use glam::IVec3;
 use jolyne::valentine::types::{
     ActorUniqueId, EnumsItemUseInventoryTransactionActionType as UseAction,
@@ -19,6 +20,7 @@ use super::items::{Shown, shown, with_map};
 use super::views::MapViews;
 use super::{Maps, PLAYER_COLUMNS};
 use crate::entity::components::MainInventory;
+use crate::entity::systems::BlockSource;
 use crate::item::ItemStack;
 use crate::item::enchant::item_tag;
 use crate::server::game::capture_replay::{Replay, SESSION, decode};
@@ -110,6 +112,20 @@ impl Screen {
 /// and the packets that sent all of it.
 fn with_map_in_hand(locator: bool) -> (Replay, i64, Vec<ClientboundMapItemDataPacket>) {
     let mut h = Replay::new();
+    // The whole stone platform above the player, so that none of it appears
+    // later.
+    let platform: Vec<IVec3> = (-1..=1)
+        .flat_map(|x| (-1..=1).map(move |z| IVec3::new(x * 16, 15, z * 16)))
+        .collect();
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while !platform
+        .iter()
+        .all(|pos| h.world().block_at(*pos).is_some())
+    {
+        assert!(Instant::now() < deadline, "the platform never loaded");
+        h.tick();
+        std::thread::sleep(Duration::from_millis(2));
+    }
     let empty = stack(&mut h, "minecraft:empty_map", 1).with_damage(if locator { 2 } else { 0 });
     h.put(0, empty);
     h.select(0);

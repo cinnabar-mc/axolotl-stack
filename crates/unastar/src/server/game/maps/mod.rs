@@ -322,7 +322,7 @@ fn look_again(world: &mut World, viewers: &mut QueryState<Viewers>) {
                 let framed = frames.and_then(|frames| frames.seen_by(world_now, player, *id));
                 let own = own.get(id).copied();
                 (framed.is_some() || own.is_some())
-                    .then(|| (*id, framed == Some(true) || own == Some(true)))
+                    .then_some((*id, framed == Some(true) || own == Some(true)))
             });
             (player, seen.collect())
         })
