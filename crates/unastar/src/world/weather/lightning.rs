@@ -40,7 +40,7 @@ use crate::entity::player_life::environment::ignite_player;
 use crate::entity::player_life::hurt_player;
 use crate::entity::send_range::{chunk_of, in_range};
 use crate::entity::systems::BlockSource;
-use crate::registry::block::{BlockEntry, BlockId, StateValue};
+use crate::registry::block::{BlockEntry, StateValue};
 use crate::server::game::block_update::world_changed;
 use crate::server::game::blocks::{set_block, write_block};
 use crate::server::game::{copper, fire as block_fire};

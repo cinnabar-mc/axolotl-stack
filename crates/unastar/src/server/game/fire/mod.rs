@@ -36,7 +36,7 @@ use rand::rngs::StdRng;
 use rand::{Rng, SeedableRng};
 
 use super::block_update::support::{Face, face_covered};
-use super::block_update::{NEIGHBOURS, UpdateTarget, world_changed};
+use super::block_update::{NEIGHBOURS, world_changed};
 use super::blocks::{set_block, write_block};
 use crate::ecs::TickCounter;
 use crate::entity::systems::BlockSource;

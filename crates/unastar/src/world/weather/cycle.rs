@@ -32,13 +32,6 @@ impl Default for WeatherRandom {
     }
 }
 
-impl WeatherRandom {
-    #[cfg(test)]
-    pub(crate) fn seeded(seed: u64) -> Self {
-        Self(StdRng::seed_from_u64(seed))
-    }
-}
-
 /// The weather a command without a duration sets.
 pub fn lasting_a_while(world: &mut World, state: WeatherState) -> Weather {
     let duration = world

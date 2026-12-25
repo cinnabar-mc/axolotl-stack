@@ -67,7 +67,9 @@ fn main() {
     } else {
         build.include("/usr/include");
         if cfg!(target_os = "macos") {
-            build.include("/usr/local/include").include("/opt/homebrew/include");
+            build
+                .include("/usr/local/include")
+                .include("/opt/homebrew/include");
         }
         None
     };
@@ -117,7 +119,6 @@ fn main() {
         println!("cargo:rustc-link-lib=static=z");
         println!("cargo:rustc-link-lib=static=snappy");
     }
-
 }
 
 fn find_vcpkg_root() -> Option<String> {

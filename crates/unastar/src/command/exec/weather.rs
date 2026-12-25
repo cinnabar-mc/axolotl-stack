@@ -226,12 +226,12 @@ mod tests {
             ("/weather thunder", "roster/thunder-join-leave/guest"),
         ] {
             h.run(op, command);
-            let [event] = joined(&mut h).try_into().expect("one event");
-            assert_eq!(
-                McpePacketData::from(event),
-                decode_file(&format!("{capture}/00035-LevelEventPacket.bin")),
-                "{command}"
-            );
+            let events: Vec<McpePacketData> = joined(&mut h)
+                .into_iter()
+                .map(McpePacketData::from)
+                .collect();
+            let bds = decode_file(&format!("{capture}/00035-LevelEventPacket.bin"));
+            assert_eq!(events, [bds], "{command}");
         }
     }
 }

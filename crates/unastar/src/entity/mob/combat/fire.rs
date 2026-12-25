@@ -4,7 +4,8 @@
 //! A burning mob carries [`Burning`], an absolute deadline, and the
 //! `ONFIRE` actor flag (replicated with the other flags). While it burns it
 //! takes the burn damage every burn interval through [`hurt_mob`] with the
-//! `fire_tick` cause (so its damage sensor applies); water and rain put it out, and
+//! `fire_tick` cause (so its damage sensor applies); water and rain put it
+//! out, and
 //! a mob with the `FIRE_IMMUNE` flag never catches fire. Players burn
 //! through `entity::player_life::environment` instead.
 //!

@@ -13,7 +13,8 @@
 //! the sky light after the time of day darkened it). While it rains, an entry
 //! with `adjust_for_weather` judges the brightness under a sky darkened by
 //! [`RAIN_DARKEN`]. No position is in a bubble column, so
-//! `disallow_spawns_in_bubble` never rejects. `difficulty_filter` compares with the world [`Difficulty`]; on
+//! `disallow_spawns_in_bubble` never rejects. `difficulty_filter` compares
+//! with the world [`Difficulty`]; on
 //! Peaceful only entries whose filter admits Peaceful spawn (vanilla
 //! monster rules start at Easy).
 //!
