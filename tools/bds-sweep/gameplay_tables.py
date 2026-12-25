@@ -7,6 +7,7 @@
     python tools/bds-sweep/gameplay_tables.py light SWEEP_DIR...
     python tools/bds-sweep/gameplay_tables.py tile-drops SWEEP_DIR...
     python tools/bds-sweep/gameplay_tables.py causes SWEEP_DIR...
+    python tools/bds-sweep/gameplay_tables.py recipes SWEEP_DIR...
 
 - `infested`: `infested_creative`, `infested_destroy` and `infested_blast`
   (`infested.py`) to `measured/infested/infested_release.json`: per way of
@@ -23,16 +24,23 @@
 - `doors`: `door-halves` sweeps to `bds-1.26.51-door-halves.json` beside it:
   per run the stored halves and when, if ever, the body came through.
 - `light`: the `light_*` families and `light-spawn` sweeps (`light.py`) to
-  `measured/light/crops.json`, `grass.json`, `open.json` and `spawns.json`.
+  `measured/light/crops.json`, `grass.json`, `ice.json`, `open.json` and `spawns.json`.
 - `tile-drops`: `tile_drops` and `tile_drops_blast` (`tile_drops.py`) to
   `measured/block_updates/tile_drops.json`.
 - `causes`: `armor-causes` sweeps (`armor.py`) to
   `measured/armor_causes.json`: what each set takes from each damage cause.
+- `recipes`: `recipes` sweeps (with `--client-capture`, `bds-sweep-dump`
+  built) to the fixture
+  `crates/unastar/src/crafting/testdata/bds-1.26.51-recipe-unlocks.json`: per
+  case its commands and the `UnlockedRecipes` and `ItemStackResponse` packets
+  with their ticks; repeats that came out alike are kept once.
 """
 
 from __future__ import annotations
 
 import json
+import re
+import subprocess
 import sys
 from collections import defaultdict
 from pathlib import Path
@@ -250,12 +258,17 @@ SPAWN_METHOD = (
 
 
 def light(sweeps: list[Path]) -> None:
-    crops, grass, open_, spawns = defaultdict(list), defaultdict(list), defaultdict(list), []
-    families = {'light_crops': crops, 'light_grass': grass, 'light_open': open_}
+    crops, grass, ice, open_, spawns = *(defaultdict(list) for _ in range(4)), []
+    families = {'light_crops': crops, 'light_grass': grass, 'light_ice': ice, 'light_open': open_}
     for sweep in sweeps:
         items = jobs(sweep)
-        for row in summarize.results(sweep):
-            family, [name] = names(row)
+        rows = summarize.results(sweep)
+        # A later sweep of a family replaces an earlier one.
+        for family in {row['key'].split('|')[0] for row in rows} & set(families):
+            families[family].clear()
+        for row in rows:
+            family, _, rest = row['key'].partition('|')
+            name = rest if family == 'light' else json.loads(rest)
             if family == 'light':
                 cover, feet = name.split('-')
                 kinds = defaultdict(int)
@@ -284,6 +297,11 @@ def light(sweeps: list[Path]) -> None:
         'the end in each cell, the dirt block beside it at the end]',
         [[*case, [cells[0][0] for cells in runs], [cells[1][0] for cells in runs]]
          for case, runs in sorted(grass.items())])
+    put('ice', 'light_ice',
+        '[the cell between the light block and the cell over the dirt, the light block\'s level, the dirt block at the '
+        'end in each cell, the cell between at the end]',
+        [[*case, [cells[0][0] for cells in runs], sorted({cells[1][0] for cells in runs})]
+         for case, runs in sorted(ice.items())])
     put('open', 'light_open',
         '[time of day, a light block of 15 near or not, growth of each wheat at the end, how many of the three dirt '
         'blocks beside a grass block turned to grass]',
@@ -355,8 +373,64 @@ def causes(sweeps: list[Path]) -> None:
     commit('armor_causes', sweeps, [entry], CAUSES_METHOD)
 
 
+# ----------------------------------------------------------------- recipes
+
+RECIPES_METHOD = (
+    'sweep.py recipes --client-capture (tools/bds-sweep/recipes.py) on the superflat world: per case the console '
+    'commands of each tick (`{player}` is the scripted player; `bds-sweep:craft RECIPE COUNT TO SLOT...` is its '
+    'craft in the 2 x 2 grid, by the recipe\'s network id in the 1.26.51 CraftingData) and what BDS sent it: '
+    '`["unlocked", tick, recipes in packet order]` and `["response", tick, [status of each request]]` (a craft is two '
+    'requests: the items into the grid, then the craft). Every case starts with an empty inventory and `/recipe take '
+    '{player} *` on tick 0. `runs`: how many repeats came out exactly so.'
+)
+DUMPS = ('target/bin/bds_sweep_dump.exe', 'target/debug/bds-sweep-dump.exe')
+
+
+def dumped(capture: Path, packets: str) -> list[str]:
+    tool = next((summarize.REPO / path for path in DUMPS if (summarize.REPO / path).exists()), None)
+    if tool is None:
+        raise SystemExit('bds-sweep-dump is not built (cargo build -p bds-sweep)')
+    return subprocess.run([str(tool), str(capture), '--dir', 's2c', '--name', packets], capture_output=True, text=True,
+                          encoding='utf-8', check=True).stdout.splitlines()
+
+
+def recipe_events(sweep: Path) -> dict[str, list]:
+    """Per item key the packets of its capture, on the tick of the chat marker before them."""
+    events: dict[str, list] = defaultdict(list)
+    here = None
+    for line in dumped(sweep / 'client-capture' / 'packets.jsonl', 'UnlockedRecipes,ItemStackResponse,Text'):
+        mark = re.search(r'bds-sweep:mark (\S+) (\d+)', line)
+        if mark:
+            here = (mark[1], int(mark[2]))
+        elif here and 'UnlockedRecipesPacket' in line:
+            events[here[0]].append(['unlocked', here[1], [short(name) for name in re.findall(r'"([^"]+)"', line)]])
+        elif here and 'ItemStackResponsePacket' in line:
+            events[here[0]].append(['response', here[1], re.findall(r'result: (\w+)', line)])
+    return events
+
+
+def recipes(sweeps: list[Path]) -> None:
+    found: dict[str, list] = {}
+    for sweep in sweeps:
+        items, events = jobs(sweep), recipe_events(sweep)
+        for row in summarize.results(sweep):
+            case = re.sub(r'-\d+$', '', row['key'].split('|')[1])
+            commands = [[action['t'], [re.sub(r'^tellraw .*?"text":"([^"]+)".*$', r'\1', c).replace('"BDSSweep"', '{player}')
+                                       for c in action['commands']]] for action in items[row['key']]['actions'][1:]]
+            out = {'case': case, 'commands': commands, 'packets': events.get(row['key'], [])}
+            found.setdefault(json.dumps(out), [out, 0])[1] += 1
+    rows = sorted(({**out, 'runs': runs} for out, runs in found.values()), key=lambda r: (r['case'], -r['runs']))
+    head = {'method': RECIPES_METHOD, 'bds_version': summarize.BDS_VERSION, 'harness': summarize.harness_revision(),
+            'sweeps': [sweep.name for sweep in sweeps]}
+    path = summarize.REPO / 'crates' / 'unastar' / 'src' / 'crafting' / 'testdata' / 'bds-1.26.51-recipe-unlocks.json'
+    path.parent.mkdir(exist_ok=True)
+    lines = ',\n'.join(json.dumps(row, separators=(',', ':')) for row in rows)
+    path.write_bytes((json.dumps(head)[:-1] + f', "rows": [\n{lines}\n]}}\n').encode('utf-8'))
+    print(path.name, len(rows), 'rows', path.stat().st_size, 'bytes')
+
+
 TABLES = {'infested': infested, 'powder': powder, 'sight': sight, 'doors': doors, 'light': light,
-          'tile-drops': tile_drops, 'causes': causes}
+          'tile-drops': tile_drops, 'causes': causes, 'recipes': recipes}
 
 
 def main() -> int:

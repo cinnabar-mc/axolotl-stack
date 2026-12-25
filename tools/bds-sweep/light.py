@@ -9,7 +9,8 @@ For the `scenarios` job on the 6-block grid (up to 64 cells a wave):
   nothing between them, the light at the wheat is k - 1.
 - `light_grass`: a sealed tunnel two cells long over one grass block and one
   dirt block, the light block over either.
-- `light_ice`: ice between the light block and a covered grass block.
+- `light_ice`: what ice takes, read from the light a dirt block needs to turn
+  to grass.
 - `light_open`: wheat and grass under the open sky, by day and at midnight,
   with and without a light block.
 
@@ -105,40 +106,49 @@ def light_grass() -> list[dict]:
 
 
 def light_ice() -> list[dict]:
-    """Ice between the light block and a covered grass block: the grass turns
-    to dirt below a light the empty tunnel gives (`air`), so the level where it
-    lasts behind ice tells what ice takes, at levels too low to melt it. And
-    the level ice melts at, with the light block beside it."""
+    """Ice melts once its own cell has a light of 9, so wheat behind it cannot
+    be the sensor. A dirt block can: a brightly lit grass block in a tunnel of
+    its own (z = 0) turns the dirt diagonal to it (x = 1, z = 1) to grass only
+    if the cell over the dirt has light enough, which comes from a light block
+    at x = 3 through one cell of air, ice or a hopper."""
     fam = 'light_ice'
     items = []
     for name, block in (('air', AIR), ('ice', ('minecraft:ice', {})), ('hopper', HOPPER)):
-        for level in range(3, 13):
+        for level in range(4, 12):
             for n in range(REPLICAS):
-                cells = [[at(0), *light(level), False], [at(1), *block, False], [at(2), *AIR, False],
-                         [at(2, -1), 'minecraft:grass_block', {}, False]]
-                items.append(run(fam, [name, level, n], [box(3), ['build', cells]], [at(2, -1), at(1)]))
+                cells = [[at(0), *light(12), False], [at(0, -1), 'minecraft:grass_block', {}, False],
+                         [at(1, 0, 1), *AIR, False], [at(1, -1, 1), 'minecraft:dirt', {}, False],
+                         [at(2, 0, 1), *block, False], [at(3, 0, 1), *light(level), False]]
+                items.append(run(fam, [name, level, n], [['fill', at(-1, -1, -1), at(4, 1, 2), 'stone'],
+                                                         ['build', cells]], [at(1, -1, 1), at(2, 0, 1), at(0, -1)]))
     return items
 
 
 def light_open() -> list[dict]:
-    """Open cells: wheat on farmland and, beside a dirt square, one grass
-    block under glass-free sky; `lit` adds a light block of 15 over them."""
+    """Open cells on a stone floor that hides the world's own grass: wheat on
+    farmland, and one grass block with dirt on three sides. `lit` adds a light
+    block of 15 over them, in waves of its own (its light reaches the next
+    cells). Midnight, noon and two moments of dusk: at 12950 the sky is
+    darkened by 6 (a light of 9 is left), at 13150 by 7."""
     fam = 'light_open'
     items = []
-    for time in (18000, 6000):
+    for time in (18000, 13150, 12950, 6000):
         for lit in (False, True):
+            if lit and time not in (18000, 6000):
+                continue
             for n in range(8):
                 cells = [[at(0, -1), 'minecraft:farmland', {'moisturized_amount': 7}, False],
                          [at(0), 'minecraft:wheat', {'growth': 0}, False],
                          [at(3, -1), 'minecraft:grass_block', {}, False]]
                 cells += [[at(x, -1, z), 'minecraft:dirt', {}, False] for x, z in ((2, 0), (3, 1), (3, -1))]
-                # Farmland and wheat have only dirt and stone round them.
-                cells += [[at(x, -1, z), STONE, {}, False] for x, z in ((-1, 0), (1, 0), (0, 1), (0, -1), (2, 1),
-                                                                        (2, -1), (4, 0), (4, 1), (4, -1))]
                 if lit:
                     cells.append([at(1, 1), *light(15), False])
-                items.append(run(fam, [time, 'lit' if lit else 'dark', n], [['build', cells]],
-                                 [at(0), at(2, -1), at(3, -1, 1), at(3, -1, -1)], time))
+                row = run(fam, [time, 'lit' if lit else 'dark', n],
+                          [['fill', at(-1, -1, -2), at(4, -1, 3), 'stone'], ['build', cells]],
+                          [at(0), at(2, -1), at(3, -1, 1), at(3, -1, -1)], time)
+                if lit:
+                    row['steps'].append(['wait', 1])
+                items.append(row)
     return items
 
 
