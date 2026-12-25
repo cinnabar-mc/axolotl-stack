@@ -540,7 +540,14 @@ fn an_item_in_a_mobs_care_survives_a_reload() {
     let cause = SpawnCause::Spawned;
     // The second is of a pack that was taken out.
     for name in ["minecraft:golden_helmet", "addon:gone"] {
-        let piglin = spawn_mob(world, "minecraft:piglin", COW_FEET, 0.0, cause).unwrap();
+        // A grown one: a young piglin trades nothing.
+        let piglin = loop {
+            let piglin = spawn_mob(world, "minecraft:piglin", COW_FEET, 0.0, cause).unwrap();
+            if !is_baby(world, piglin) {
+                break piglin;
+            }
+            world.despawn(piglin);
+        };
         let helmet = crate::server::game::saved_stack(world, name, 1).unwrap();
         world
             .entity_mut(piglin)
