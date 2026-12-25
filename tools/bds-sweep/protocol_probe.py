@@ -719,12 +719,19 @@ def open_rows(out: Path, extractor: Path) -> int:
         properties = bds_runtime.base_properties(
             capture.LEVEL, default_player_permission_level='operator', max_players=4,
             **{**capture.WORLD, 'allow-cheats': cheats})
-        back = write(out / f'{world}-back.txt', '!wait 20000\n')
+        (out / world).mkdir()
+        write(out / world / 'commands.txt', host.read_text(encoding='utf-8'))
+        asks = guest.read_text(encoding='utf-8').splitlines()
+        if cheats == 'false':
+            # It is alone there: nobody to ask about, nor to wait for.
+            asks = [line for line in asks if '{peer' not in line and line != '!wait 120000']
+        member_script = write(out / world / 'guest-commands.txt', '\n'.join(asks) + '\n')
+        back = write(out / world / 'guest-back-commands.txt', '!wait 20000\n')
         console_log: list[dict[str, object]] = []
         heard: list[dict[str, object]] = []
         stop = threading.Event()
         processes: dict[str, subprocess.Popen] = {}
-        with (bds_runtime.Bds(properties, out / f'{world}-bds.log', endstone=False) as bds,
+        with (bds_runtime.Bds(properties, out / world / 'bds.log', endstone=False) as bds,
               contextlib.ExitStack() as logs):
             def start(session: str, name: str, script: Path) -> subprocess.Popen:
                 folder = out / world / session
@@ -746,7 +753,7 @@ def open_rows(out: Path, extractor: Path) -> int:
                 if cheats == 'true':
                     first = start('host', 'BDSExtractor', host)
                     bds.wait_for(r'Player Spawned: BDSExtractor ', 120)
-                member = start('guest', 'BDSExtractor2', guest)
+                member = start('guest', 'BDSExtractor2', member_script)
                 bds.wait_for(r'Player Spawned: BDSExtractor2 ', 120)
                 console('deop BDSExtractor2')
                 console('permission list')
@@ -767,8 +774,8 @@ def open_rows(out: Path, extractor: Path) -> int:
                 for process in processes.values():
                     if process.poll() is None:
                         process.kill()
-                write_json(out / f'{world}-console.json', console_log)
-                write_json(out / 'websocket.json', heard) if heard or cheats == 'true' else None
+                write_json(out / world / 'console.json', console_log)
+                write_json(out / world / 'websocket.json', heard)
     # The last question of the operator may end its session, which is an answer.
     print(f'extractor exits {codes}')
     return 0

@@ -3,7 +3,7 @@
 /gamerule dodaylightcycle false
 /time set 1000
 /fill ~-6 ~-1 ~-6 ~6 ~-1 ~6 stone
-!wait 20000
+!wait 35000
 # the other player is there now
 # SimpleEvent 1: commands on
 !packet 400100
@@ -180,14 +180,6 @@
 /replaceitem entity @e[type=horse] slot.equippable 1 golden_horse_armor
 /kill @e[type=!player]
 !wait 1500
-# a score that waits for its player
-/scoreboard objectives add o dummy
-/scoreboard objectives setdisplay sidebar o
-/scoreboard players set @a o 3
-!wait 3000
-# the other player leaves and comes back during this wait
-!wait 90000
-/scoreboard players list
 # 60 swings, then 60 lines, in a second: how many reach the other
 !animate swing
 !animate swing
@@ -311,6 +303,14 @@
 !chat line 58
 !chat line 59
 !wait 5000
+# a score that waits for its player
+/scoreboard objectives add o dummy
+/scoreboard objectives setdisplay sidebar o
+/scoreboard players set @a o 3
+!wait 3000
+# the other player leaves and comes back during this wait
+!wait 150000
+/scoreboard players list
 # boxes of a structure: beside an outpost, then a trial chamber, by /locate's place of seed 12345
 /gamemode spectator @s
 /tp @s 536 70 100

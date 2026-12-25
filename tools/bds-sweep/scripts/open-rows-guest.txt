@@ -54,4 +54,5 @@
 !packet b901{peer.raw}04ff00
 !packet b901{peer.raw}06ff01
 !wait 1500
-!wait 60000
+# it stays for the questions the host asks about it
+!wait 120000
