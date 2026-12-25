@@ -355,6 +355,8 @@ mod tests {
         }
         let invalid = CommandOutput::failure("commands.generic.invalidMessage", vec![]);
         let busy = CommandOutput::failure("commands.generic.too.many.requests", vec![]);
+        // `/me` and `/say` answer nothing when they are heard.
+        let heard = CommandOutput::default();
         let everyone = |times: usize| "@a ".repeat(times);
         assert_eq!(h.run(alice, &format!("/me {}", everyone(6))), invalid);
         assert_eq!(
@@ -368,28 +370,33 @@ mod tests {
 
         // 1.7 KB of names take four relays each time.
         let mut said = 0;
-        while h.run(alice, "/me @a").is_success() {
+        let refused = loop {
+            let answer = h.run(alice, "/me @a");
+            if answer != heard {
+                break answer;
+            }
             said += 1;
             assert!(said <= RELAY_BURST, "never refused");
-        }
-        assert!(said < RELAY_BURST / 2, "{said}: paid by size");
+        };
+        assert_eq!(refused, busy);
+        assert_eq!(said, RELAY_BURST / 4, "paid by size");
         assert_eq!(h.run(alice, "/tell Alice hi"), busy);
         assert_eq!(texts(&mut h, alice).len() as i64, said);
 
         h.world().resource_mut::<TickCounter>().current += 1000;
         for _ in 0..RELAY_BURST {
-            assert!(h.run(alice, "/me waves").is_success());
+            assert_eq!(h.run(alice, "/me waves"), heard);
         }
         assert_eq!(h.run(alice, "/me waves"), busy);
         h.world().resource_mut::<TickCounter>().current += 1;
         for _ in 0..RELAY_PER_TICK {
-            assert!(h.run(alice, "/me waves").is_success());
+            assert_eq!(h.run(alice, "/me waves"), heard);
         }
         assert_eq!(h.run(alice, "/me waves"), busy);
 
         // The console says what it likes.
         for _ in 0..2 * RELAY_BURST {
-            assert!(execute(h.world(), CommandSource::server(), "say hi").is_success());
+            assert_eq!(execute(h.world(), CommandSource::server(), "say hi"), heard);
         }
     }
 

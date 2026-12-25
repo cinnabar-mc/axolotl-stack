@@ -128,7 +128,7 @@ Foundation for multiple independent worlds with persistence.
 - [x] LevelDB-based player storage (`LevelDBPlayerProvider`)
 - [ ] Full player save format (inventory, health, hunger, XP, effects) — *requires Phase 2*
 - [ ] Per-world vs global player data (inventory per-world or shared?)
-- [ ] Periodic autosave
+- [x] Periodic autosave (players, chunks with their mobs, level data; `[autosave]`)
 - [ ] Player data migration/versioning
 
 ### Block Entities

@@ -31,6 +31,7 @@ use crate::server::game::explosion::prime_tnt;
 use crate::server::game::test_support::{tick_until_loaded, tick_until_viewed};
 use crate::server::{GameServer, PlayerSpawnData, ServerConfig};
 use crate::world::chunk::blocks;
+use crate::world::ecs::ChunkStateFlags;
 use crate::world::rules::WorldTime;
 use crate::world::scoreboard::{ScoreHolder, Scoreboard};
 use crate::world::weather::{LEVEL_EVENT_START_RAIN, Weather};
@@ -366,6 +367,34 @@ fn a_dimension_without_players_and_chunks_sleeps() {
     }
     let age = still.get(server.ecs.world()).unwrap().get::<Age>();
     assert_eq!(age.unwrap().0, 0);
+}
+
+/// A ticking area keeps its dimension running with nobody there, from the
+/// first tick on, and lets it sleep when it is removed.
+#[test]
+fn a_ticking_area_keeps_its_dimension_awake() {
+    let mut server = server();
+    succeed(
+        &mut server,
+        Nether,
+        "tickingarea add 0 0 0 15 0 15 machines",
+    );
+    let ticks = |server: &GameServer| {
+        let world = worlds(server.ecs.world()).find(|world| Dimension::of(world) == Nether);
+        world.is_some_and(|world| {
+            let chunk = world.resource::<ChunkManager>().get_by_coords(0, 0);
+            let flags = chunk.and_then(|chunk| world.get::<ChunkStateFlags>(chunk));
+            flags.is_some_and(ChunkStateFlags::is_ticking)
+        })
+    };
+    tick_until(&mut server, "the area's ticking", |server| ticks(server));
+    assert_eq!(awake(server.ecs.world()), [Overworld, Nether]);
+    let home = server.ecs.world().resource::<ChunkManager>();
+    assert!(home.area_chunks().is_empty(), "an area of the Nether");
+    succeed(&mut server, Nether, "tickingarea remove machines");
+    tick_until(&mut server, "the Nether's sleep", |server| {
+        awake(server.ecs.world()) == [Overworld]
+    });
 }
 
 /// The Nether has no blocks from y 128 on, and its players see none.

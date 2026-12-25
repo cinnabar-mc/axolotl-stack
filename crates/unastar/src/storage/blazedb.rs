@@ -30,6 +30,15 @@ const ENTRY_HEADER_LEN: usize = 24;
 const ENTRY_DATA_PREFIX_LEN: usize = 4;
 const MIN_ENTRY_SIZE: u32 = (ENTRY_HEADER_LEN + ENTRY_DATA_PREFIX_LEN) as u32;
 
+/// The index file: this, a CRC32 of the rest, then per column its Morton code,
+/// offset and size. Older files hold only the columns; a build that knows only
+/// those rebuilds its index from the data file.
+const INDEX_MAGIC: &[u8; 4] = b"BLZI";
+const INDEX_ENTRY_LEN: usize = 20;
+/// More bytes than this behind the last whole entry are not one unfinished
+/// write.
+const MAX_UNFINISHED_ENTRY: u64 = 64 << 20;
+
 /// Version 4 appends the chunk's actors: count, then per actor its unique ID,
 /// NBT length and fixed-LE actor NBT.
 /// Version 3 appends length-prefixed concatenated fixed-LE block-entity NBT.
@@ -106,6 +115,9 @@ pub struct BlazeDBProvider {
     write_offset: AtomicU64,
     /// Spatial index: Morton code -> (offset, size).
     index: RwLock<HashMap<u64, IndexEntry>>,
+    /// The write offset up to which the index file covers the data file;
+    /// `u64::MAX`: the file has to be written.
+    indexed: AtomicU64,
     /// Sharded LRU cache.
     cache: ShardedCache,
     /// Configuration.
@@ -144,21 +156,43 @@ impl BlazeDBProvider {
             .open(&data_path)
             .map_err(StorageError::Io)?;
 
-        let write_offset = data_file.metadata().map_err(StorageError::Io)?.len();
+        let file_len = data_file.metadata().map_err(StorageError::Io)?.len();
 
-        // Try to load index from file, or rebuild from data
-        let mut index = if index_path.exists() {
+        // A chunk the index does not name is generated anew, so an index that
+        // is not what was written is made again from the data file.
+        let mut index = HashMap::new();
+        if index_path.exists() {
             match Self::load_index(&index_path) {
-                Ok(index) => index,
-                Err(e) => {
-                    warn!("Failed to load index, rebuilding: {}", e);
-                    Self::rebuild_index(&data_file)?
-                }
+                Ok(loaded) => index = loaded,
+                Err(e) => warn!("Failed to load index, rebuilding: {}", e),
             }
-        } else {
-            Self::rebuild_index(&data_file)?
+            if !Self::repair_legacy_index_sizes(&data_file, &mut index)? {
+                warn!("The BlazeDB index does not fit the data file, rebuilding");
+                index.clear();
+            }
+        }
+        let covered = index
+            .values()
+            .map(|entry| entry.offset + u64::from(entry.size))
+            .max()
+            .unwrap_or(0);
+        let write_offset = match Self::scan_entries(&data_file, covered, &mut index) {
+            Ok(end) => end,
+            // Behind the index are only writes no flush finished. The ones up
+            // to the damage are found again; the rest stays where it is.
+            Err(e) if covered > 0 => {
+                warn!("Ignoring what follows the last flush of BlazeDB: {}", e);
+                file_len
+            }
+            Err(e) => return Err(e),
         };
-        Self::repair_legacy_index_sizes(&data_file, &mut index)?;
+        if write_offset < file_len {
+            warn!(
+                "Cutting off a BlazeDB write that never finished: {} bytes",
+                file_len - write_offset
+            );
+            data_file.set_len(write_offset).map_err(StorageError::Io)?;
+        }
 
         info!(
             "BlazeDB opened: {} chunks in index, {} bytes on disk",
@@ -177,6 +211,11 @@ impl BlazeDBProvider {
             data_file: Arc::new(Mutex::new(data_file)),
             write_offset: AtomicU64::new(write_offset),
             index: RwLock::new(index),
+            indexed: AtomicU64::new(if covered > 0 && covered == write_offset {
+                covered
+            } else {
+                u64::MAX
+            }),
             cache,
             config,
             write_tx,
@@ -196,85 +235,76 @@ impl BlazeDBProvider {
         let mut file = File::open(path).map_err(StorageError::Io)?;
         let mut data = Vec::new();
         file.read_to_end(&mut data).map_err(StorageError::Io)?;
-        if data.len() % 20 != 0 {
-            return Err(StorageError::Deserialization(
-                "Truncated BlazeDB index".into(),
-            ));
+        let damaged = |what: &str| StorageError::Deserialization(format!("{what} BlazeDB index"));
+        let entries = match data.strip_prefix(INDEX_MAGIC) {
+            Some(rest) => {
+                let (crc, entries) = rest
+                    .split_at_checked(4)
+                    .ok_or_else(|| damaged("Truncated"))?;
+                if crc32fast::hash(entries).to_le_bytes() != crc {
+                    return Err(damaged("Damaged"));
+                }
+                entries
+            }
+            None => &data[..],
+        };
+        if !entries.len().is_multiple_of(INDEX_ENTRY_LEN) {
+            return Err(damaged("Truncated"));
         }
 
         let mut index = HashMap::new();
-        let mut cursor = 0;
-
-        while cursor + 20 <= data.len() {
-            let morton = u64::from_le_bytes(data[cursor..cursor + 8].try_into().unwrap());
-            let offset = u64::from_le_bytes(data[cursor + 8..cursor + 16].try_into().unwrap());
-            let size = u32::from_le_bytes(data[cursor + 16..cursor + 20].try_into().unwrap());
-
+        for entry in entries.chunks_exact(INDEX_ENTRY_LEN) {
+            let morton = u64::from_le_bytes(entry[..8].try_into().unwrap());
+            let offset = u64::from_le_bytes(entry[8..16].try_into().unwrap());
+            let size = u32::from_le_bytes(entry[16..].try_into().unwrap());
             index.insert(morton, IndexEntry { offset, size });
-            cursor += 20;
         }
 
         Ok(index)
     }
 
-    /// Rebuild index by scanning the data file.
-    fn rebuild_index(file: &File) -> StorageResult<HashMap<u64, IndexEntry>> {
+    /// Adds the entries of the data file from `start` on, which must be where
+    /// one begins, to `index`; the later of two entries of a column wins.
+    /// Returns where the last whole entry ends: behind it can be a part of one,
+    /// whose write a kill cut short. From the start of the file a damaged
+    /// payload is indexed, so that loading that column fails; behind a saved
+    /// index it is an error, or it would hide the older entry.
+    fn scan_entries(
+        file: &File,
+        start: u64,
+        index: &mut HashMap<u64, IndexEntry>,
+    ) -> StorageResult<u64> {
         let mut file = file.try_clone().map_err(StorageError::Io)?;
-        let mut index = HashMap::new();
         let file_len = file.metadata().map_err(StorageError::Io)?.len();
+        let damaged = |what: String| Err(StorageError::Deserialization(what));
 
-        file.seek(SeekFrom::Start(0)).map_err(StorageError::Io)?;
-
-        loop {
-            let offset = file.stream_position().map_err(StorageError::Io)?;
-            if offset == file_len {
-                break;
+        let mut offset = start;
+        while offset < file_len {
+            if file_len - offset < u64::from(MIN_ENTRY_SIZE) {
+                return Self::unfinished_entry(&mut file, offset, file_len);
             }
-
-            // Read header
-            let mut header = [0u8; 4];
+            let mut header = [0u8; ENTRY_HEADER_LEN + ENTRY_DATA_PREFIX_LEN];
+            file.seek(SeekFrom::Start(offset))
+                .map_err(StorageError::Io)?;
             file.read_exact(&mut header).map_err(StorageError::Io)?;
-
-            if &header != MAGIC {
-                return Err(StorageError::Deserialization(format!(
-                    "Invalid BlazeDB magic at offset {offset}"
-                )));
+            if &header[..4] != MAGIC {
+                return damaged(format!("Invalid BlazeDB magic at offset {offset}"));
             }
-
-            // Read size
-            let mut size_buf = [0u8; 4];
-            file.read_exact(&mut size_buf).map_err(StorageError::Io)?;
-            let size = u32::from_le_bytes(size_buf);
+            let int = |at: usize| i32::from_le_bytes(header[at..at + 4].try_into().unwrap());
+            let size = u32::from_le_bytes(header[4..8].try_into().unwrap());
             if size < MIN_ENTRY_SIZE {
-                return Err(StorageError::Deserialization(format!(
+                return damaged(format!(
                     "Invalid BlazeDB entry size {size} at offset {offset}"
-                )));
+                ));
             }
+            let crc = u32::from_le_bytes(header[8..12].try_into().unwrap());
+            let (x, z, dim) = (int(12), int(16), int(20));
+            let version = header[ENTRY_HEADER_LEN + 1];
 
-            // Skip CRC
-            file.seek(SeekFrom::Current(4)).map_err(StorageError::Io)?;
-
-            // Read coordinates
-            let mut x_buf = [0u8; 4];
-            let mut z_buf = [0u8; 4];
-            let mut dim_buf = [0u8; 4];
-            file.read_exact(&mut x_buf).map_err(StorageError::Io)?;
-            file.read_exact(&mut z_buf).map_err(StorageError::Io)?;
-            file.read_exact(&mut dim_buf).map_err(StorageError::Io)?;
-
-            let x = i32::from_le_bytes(x_buf);
-            let z = i32::from_le_bytes(z_buf);
-            let dim = i32::from_le_bytes(dim_buf);
-            let mut prefix = [0u8; ENTRY_DATA_PREFIX_LEN];
-            file.read_exact(&mut prefix).map_err(StorageError::Io)?;
-
-            let mut entry_size = size as u64;
-            let declared_end = offset
-                .checked_add(entry_size)
-                .ok_or_else(|| StorageError::Deserialization("Chunk entry size overflow".into()))?;
-            let legacy_end = declared_end.checked_add(ENTRY_DATA_PREFIX_LEN as u64);
-            if let Some(legacy_end) = legacy_end
-                && matches!(prefix[1], 1 | 2)
+            let mut entry_size = u64::from(size);
+            let declared_end = offset + entry_size;
+            let legacy_end = declared_end + ENTRY_DATA_PREFIX_LEN as u64;
+            if matches!(version, 1 | 2)
                 && declared_end < file_len
                 && legacy_end <= file_len
                 && !Self::file_has_magic_at(&mut file, declared_end, file_len)?
@@ -288,47 +318,73 @@ impl BlazeDBProvider {
                 );
                 entry_size += ENTRY_DATA_PREFIX_LEN as u64;
             }
-            let entry_end = offset
-                .checked_add(entry_size)
-                .ok_or_else(|| StorageError::Deserialization("Chunk entry size overflow".into()))?;
+            let entry_end = offset + entry_size;
             if entry_end > file_len {
-                return Err(StorageError::Deserialization(format!(
-                    "BlazeDB entry at {offset} ends at {entry_end}, beyond file length {file_len}"
-                )));
+                return Self::unfinished_entry(&mut file, offset, file_len);
+            }
+            if start > 0 {
+                let mut payload = vec![0u8; entry_size as usize - header.len()];
+                file.seek(SeekFrom::Start(offset + header.len() as u64))
+                    .map_err(StorageError::Io)?;
+                file.read_exact(&mut payload).map_err(StorageError::Io)?;
+                if crc32fast::hash(&payload) != crc {
+                    return damaged(format!("BlazeDB chunk CRC mismatch at offset {offset}"));
+                }
             }
 
-            let entry_size = u32::try_from(entry_size)
+            let size = u32::try_from(entry_size)
                 .map_err(|_| StorageError::Database("BlazeDB entry too large".to_string()))?;
-            let morton = morton::encode(x, z, dim);
-            index.insert(
-                morton,
-                IndexEntry {
-                    offset,
-                    size: entry_size,
-                },
-            );
-
-            // Skip to next entry (size includes the full fixed header).
-            file.seek(SeekFrom::Start(offset + entry_size as u64))
-                .map_err(StorageError::Io)?;
+            index.insert(morton::encode(x, z, dim), IndexEntry { offset, size });
+            offset = entry_end;
         }
 
-        Ok(index)
+        Ok(offset)
+    }
+
+    /// `offset`, if all that follows it is a part of one entry. Anything else
+    /// is damage, with whole entries perhaps behind it.
+    fn unfinished_entry(file: &mut File, offset: u64, file_len: u64) -> StorageResult<u64> {
+        let mut rest = Vec::new();
+        if file_len - offset <= MAX_UNFINISHED_ENTRY {
+            file.seek(SeekFrom::Start(offset))
+                .map_err(StorageError::Io)?;
+            file.read_to_end(&mut rest).map_err(StorageError::Io)?;
+            let magic = |bytes: &[u8]| bytes == MAGIC;
+            if !rest.windows(MAGIC.len()).skip(1).any(magic) {
+                return Ok(offset);
+            }
+        }
+        Err(StorageError::Deserialization(format!(
+            "BlazeDB entry at {offset} ends beyond file length {file_len}, and others follow it"
+        )))
+    }
+
+    /// Whether the index file names every column of the data file.
+    fn index_is_saved(&self) -> bool {
+        self.indexed.load(Ordering::Relaxed) == self.write_offset.load(Ordering::Relaxed)
     }
 
     /// Save index to file.
     fn save_index(&self) -> StorageResult<()> {
         let index_path = self.path.join("index.dat");
         let index = self.index.read();
+        // The writer moves it while it holds the index.
+        let covered = self.write_offset.load(Ordering::Relaxed);
 
-        let mut data = Vec::with_capacity(index.len() * 20);
+        let mut entries = Vec::with_capacity(index.len() * INDEX_ENTRY_LEN);
         for (&morton, entry) in index.iter() {
-            data.extend_from_slice(&morton.to_le_bytes());
-            data.extend_from_slice(&entry.offset.to_le_bytes());
-            data.extend_from_slice(&entry.size.to_le_bytes());
+            entries.extend_from_slice(&morton.to_le_bytes());
+            entries.extend_from_slice(&entry.offset.to_le_bytes());
+            entries.extend_from_slice(&entry.size.to_le_bytes());
         }
+        drop(index);
+        let mut data = INDEX_MAGIC.to_vec();
+        data.extend_from_slice(&crc32fast::hash(&entries).to_le_bytes());
+        data.extend_from_slice(&entries);
 
-        std::fs::write(&index_path, &data).map_err(StorageError::Io)?;
+        // Never half an index: chunks missing from it would be generated anew.
+        crate::storage::level::replace_file(&index_path, &data).map_err(StorageError::Io)?;
+        self.indexed.store(covered, Ordering::Relaxed);
         Ok(())
     }
 
@@ -337,72 +393,51 @@ impl BlazeDBProvider {
     /// Older entries stored `size = 24 + payload_len` but still wrote the
     /// 4-byte compression/version/reserved prefix between the fixed header and
     /// payload. Boundaries are checked against the actual data file, including
-    /// obsolete entries between the latest indexed chunk versions.
+    /// obsolete entries between the latest indexed chunk versions. `false` when
+    /// an entry names no whole entry of the data file.
     fn repair_legacy_index_sizes(
         file: &File,
         index: &mut HashMap<u64, IndexEntry>,
-    ) -> StorageResult<()> {
+    ) -> StorageResult<bool> {
         let file_len = file.metadata().map_err(StorageError::Io)?.len();
         let mut file = file.try_clone().map_err(StorageError::Io)?;
 
         let mut repairs = Vec::new();
-        let mut removals = Vec::new();
         for (&morton, entry) in index.iter() {
-            if entry.size < MIN_ENTRY_SIZE {
+            let declared_end = entry
+                .offset
+                .checked_add(u64::from(entry.size))
+                .filter(|&end| entry.size >= MIN_ENTRY_SIZE && end <= file_len);
+            let Some(declared_end) = declared_end else {
                 warn!(
-                    "Dropping too-small BlazeDB index entry at offset {} with size {}",
-                    entry.offset, entry.size
+                    "BlazeDB index entry at offset {} with size {} is not in the {} bytes of data",
+                    entry.offset, entry.size, file_len
                 );
-                removals.push(morton);
-                continue;
-            }
-            if entry.offset >= file_len {
-                warn!(
-                    "Dropping BlazeDB index entry at offset {} beyond file length {}",
-                    entry.offset, file_len
-                );
-                removals.push(morton);
+                return Ok(false);
+            };
+            if Self::entry_boundary_is_valid(&mut file, declared_end, file_len)? {
                 continue;
             }
 
-            let Some(declared_end) = entry.offset.checked_add(entry.size as u64) else {
+            // No entry follows: the size is the legacy one, or what follows is
+            // a write that never finished.
+            if !Self::file_has_magic_at(&mut file, entry.offset, file_len)? {
                 warn!(
-                    "Dropping BlazeDB index entry at offset {} with overflowing size {}",
-                    entry.offset, entry.size
+                    "BlazeDB index entry at offset {} names no entry",
+                    entry.offset
                 );
-                removals.push(morton);
-                continue;
-            };
-            if declared_end <= file_len
-                && Self::entry_boundary_is_valid(&mut file, declared_end, file_len)?
+                return Ok(false);
+            }
+            file.seek(SeekFrom::Start(entry.offset + ENTRY_HEADER_LEN as u64))
+                .map_err(StorageError::Io)?;
+            let mut prefix = [0u8; ENTRY_DATA_PREFIX_LEN];
+            file.read_exact(&mut prefix).map_err(StorageError::Io)?;
+            let legacy_end = declared_end + ENTRY_DATA_PREFIX_LEN as u64;
+            if matches!(prefix[1], 1 | 2)
+                && legacy_end <= file_len
+                && Self::entry_boundary_is_valid(&mut file, legacy_end, file_len)?
             {
-                continue;
-            }
-
-            let legacy_end = declared_end.checked_add(ENTRY_DATA_PREFIX_LEN as u64);
-            let legacy_boundary = match legacy_end {
-                Some(end) if end <= file_len => {
-                    Self::entry_boundary_is_valid(&mut file, end, file_len)?
-                }
-                _ => false,
-            };
-            let legacy_version = if legacy_boundary {
-                file.seek(SeekFrom::Start(entry.offset + ENTRY_HEADER_LEN as u64))
-                    .map_err(StorageError::Io)?;
-                let mut prefix = [0u8; ENTRY_DATA_PREFIX_LEN];
-                file.read_exact(&mut prefix).map_err(StorageError::Io)?;
-                matches!(prefix[1], 1 | 2)
-            } else {
-                false
-            };
-            if legacy_version {
                 repairs.push(morton);
-            } else {
-                warn!(
-                    "Dropping BlazeDB index entry at offset {} with invalid declared end {}",
-                    entry.offset, declared_end
-                );
-                removals.push(morton);
             }
         }
 
@@ -415,11 +450,8 @@ impl BlazeDBProvider {
                 );
             }
         }
-        for morton in removals {
-            index.remove(&morton);
-        }
 
-        Ok(())
+        Ok(true)
     }
 
     fn entry_boundary_is_valid(file: &mut File, offset: u64, file_len: u64) -> StorageResult<bool> {
@@ -482,6 +514,9 @@ impl BlazeDBProvider {
 
     fn flush_pending(&self, writes: &mut Vec<WriteRequest>) -> StorageResult<()> {
         self.flush_writes(writes)?;
+        if self.index_is_saved() {
+            return Ok(());
+        }
         self.data_file.lock().sync_all().map_err(StorageError::Io)?;
         self.save_index()
     }
@@ -927,7 +962,9 @@ impl WorldProvider for BlazeDBProvider {
 impl Drop for BlazeDBProvider {
     fn drop(&mut self) {
         // Best-effort flush
-        if let Err(e) = self.save_index() {
+        if !self.index_is_saved()
+            && let Err(e) = self.save_index()
+        {
             error!("Failed to save index on drop: {}", e);
         }
     }
@@ -1242,12 +1279,14 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// The column of an index entry that cannot be right is not generated
+    /// anew: the data file still has it.
     #[tokio::test]
-    async fn oversized_index_entry_is_dropped_before_read_allocation() {
+    async fn an_oversized_index_entry_is_replaced_before_read_allocation() {
         let dir = temp_db_dir("oversized-index");
         let pos = ChunkPos { x: 6, z: 6 };
         let dim = 0;
-        write_legacy_short_entry(&dir, pos, dim);
+        let raw_data = write_legacy_short_entry(&dir, pos, dim);
 
         let morton = morton::encode(pos.x, pos.z, dim);
         let mut index = Vec::new();
@@ -1258,17 +1297,131 @@ mod tests {
 
         let provider = BlazeDBProvider::open(&dir, Some(test_config())).expect("open blazedb");
 
-        assert!(!provider.index.read().contains_key(&morton));
-        assert!(
-            provider
-                .load_column(pos, dim)
-                .await
-                .expect("oversized entry should be dropped")
-                .is_none()
+        assert_eq!(
+            provider.index.read()[&morton].size as usize,
+            ENTRY_HEADER_LEN + ENTRY_DATA_PREFIX_LEN + raw_data.len()
         );
+        assert_eq!(block(&provider, pos).await, Some(42));
 
         drop(provider);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The block [`test_column`] sets, as `provider` loads it.
+    async fn block(provider: &BlazeDBProvider, pos: ChunkPos) -> Option<u32> {
+        let column = provider
+            .load_column(pos, 0)
+            .await
+            .expect("the column loads");
+        column.map(|column| column.chunk.get_block(1, 0, 2))
+    }
+
+    /// Saves one column per block, at (0, 0), (1, 0) and so on.
+    async fn save_blocks(provider: &BlazeDBProvider, blocks: impl IntoIterator<Item = u32>) {
+        for (x, state) in (0..).zip(blocks) {
+            let pos = ChunkPos { x, z: 0 };
+            let mut column = test_column(pos);
+            column.chunk.set_block(1, 0, 2, state).expect("in bounds");
+            provider.save_column(pos, 0, &column).await.expect("save");
+        }
+    }
+
+    /// The database files of `blocks`, saved and flushed.
+    async fn flushed_files(blocks: impl IntoIterator<Item = u32>) -> (Vec<u8>, Vec<u8>) {
+        let dir = tempfile::tempdir().unwrap();
+        let provider = BlazeDBProvider::open(dir.path(), Some(test_config())).expect("open");
+        save_blocks(&provider, blocks).await;
+        provider.close().await.expect("close");
+        let read = |name| std::fs::read(dir.path().join(name)).unwrap();
+        (read("chunks.dat"), read("index.dat"))
+    }
+
+    /// What a server that opens a database of these two files has at (0, 0),
+    /// (1, 0) and (2, 0), and the length of its data file.
+    async fn reopened(data: &[u8], index: &[u8]) -> ([Option<u32>; 3], usize) {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("chunks.dat"), data).unwrap();
+        std::fs::write(dir.path().join("index.dat"), index).unwrap();
+        let provider = BlazeDBProvider::open(dir.path(), Some(test_config())).expect("open");
+        let mut blocks = [None; 3];
+        for (x, found) in (0..).zip(&mut blocks) {
+            *found = block(&provider, ChunkPos { x, z: 0 }).await;
+        }
+        provider.close().await.expect("close");
+        let len = std::fs::metadata(dir.path().join("chunks.dat")).unwrap();
+        (blocks, len.len() as usize)
+    }
+
+    /// A power cut can leave an index file empty, short or full of zeros. The
+    /// columns are in the data file, so none may be generated anew.
+    #[tokio::test]
+    async fn a_damaged_index_is_made_again_from_the_data_file() {
+        let (data, index) = flushed_files([1, 2, 3]).await;
+        let all = ([Some(1), Some(2), Some(3)], data.len());
+        assert_eq!(reopened(&data, &index).await, all);
+        for len in [0, 1, 4, 7, 8, 28, 48, 60, index.len() - 1] {
+            assert_eq!(reopened(&data, &index[..len]).await, all, "{len} bytes");
+        }
+        for len in [INDEX_ENTRY_LEN * 3, index.len()] {
+            assert_eq!(reopened(&data, &vec![0; len]).await, all, "{len} zeros");
+        }
+    }
+
+    /// After a kill the data file can be ahead of the index, and end in the
+    /// middle of an entry.
+    #[tokio::test]
+    async fn writes_after_the_last_flush_are_found_and_an_unfinished_one_is_cut_off() {
+        let (old, index) = flushed_files([1, 2]).await;
+        let (newer, _) = flushed_files([7, 8, 9]).await;
+        let entry = u32::from_le_bytes(newer[4..8].try_into().unwrap()) as usize;
+        let killed = [&old[..], &newer[..entry + entry / 2]].concat();
+        let whole = old.len() + entry;
+        // With its own index, and without one.
+        for index in [&index[..], &[]] {
+            assert_eq!(
+                reopened(&killed, index).await,
+                ([Some(7), Some(2), None], whole)
+            );
+        }
+        // An index that is good stays in use, whatever follows its entries.
+        let zeros = [&old[..], &[0; 4096]].concat();
+        assert_eq!(
+            reopened(&zeros, &index).await,
+            ([Some(1), Some(2), None], zeros.len())
+        );
+        // Damage behind the index does not hide the older entry.
+        let mut damaged = [&old[..], &newer[..entry]].concat();
+        *damaged.last_mut().unwrap() ^= 1;
+        assert_eq!(
+            reopened(&damaged, &index).await,
+            ([Some(1), Some(2), None], damaged.len())
+        );
+        // Whole entries follow a broken one, so it is no unfinished write:
+        // nothing is cut off, and without an index the server does not start.
+        let mut broken = newer.clone();
+        broken[4..8].copy_from_slice(&u32::MAX.to_le_bytes());
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("chunks.dat");
+        std::fs::write(&file, &broken).unwrap();
+        assert!(BlazeDBProvider::open(dir.path(), Some(test_config())).is_err());
+        assert_eq!(std::fs::read(&file).unwrap(), broken);
+    }
+
+    /// A pass that wrote nothing leaves the index file alone.
+    #[tokio::test]
+    async fn a_flush_without_writes_does_not_write_the_index_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let provider = BlazeDBProvider::open(dir.path(), Some(test_config())).expect("open");
+        save_blocks(&provider, [1]).await;
+        provider.flush().await.expect("flush");
+        let index = dir.path().join("index.dat");
+        std::fs::remove_file(&index).unwrap();
+        provider.flush().await.expect("flush");
+        assert!(!index.exists());
+        save_blocks(&provider, [2]).await;
+        provider.flush().await.expect("flush");
+        assert!(index.exists());
+        provider.close().await.expect("close");
     }
 
     #[tokio::test]

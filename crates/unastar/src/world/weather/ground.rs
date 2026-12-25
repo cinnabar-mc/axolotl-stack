@@ -349,7 +349,9 @@ mod tests {
             .unwrap();
         let mut flags = ChunkStateFlags::default();
         flags.set_ticking(true);
-        world.entity_mut(chunk).insert(flags);
+        // The harness's chunk has no position of its own; random ticks go by it.
+        let position = crate::world::ecs::ChunkPosition::new(0, 0);
+        world.entity_mut(chunk).insert((position, flags));
         for _ in 0..20 {
             tick_random_blocks(world);
         }

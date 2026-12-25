@@ -12,7 +12,7 @@ use crate::dimension::{self, ActorRef};
 use crate::entity::components::transform::{Position, Rotation};
 use crate::entity::components::{
     ArmourInventory, Experience, GameMode, InputLocks, MainInventory, OffhandSlot, Player,
-    PlayerName, PlayerSession, Tags,
+    PlayerName, PlayerSession, RuntimeEntityId, Tags,
 };
 use crate::entity::geometry::feet_position;
 use crate::entity::item_drop::{EntityRandom, PLAYER_EYE_HEIGHT};
@@ -438,32 +438,32 @@ pub fn game_type_id(mode: GameMode) -> i32 {
     }
 }
 
-/// Every entity a selector can see: the players and the actors of each
-/// dimension, the Overworld first.
+/// Every entity a selector can see, in whatever dimension: the players in the
+/// order they joined, as BDS 1.26.51 lists them (`@a` with a second player
+/// online), whatever components each has; then the other actors, those of the
+/// Overworld first.
 pub fn candidates(world: &World) -> Vec<Candidate> {
     let mut dimensions: Vec<&World> = dimension::worlds(world).collect();
     dimensions.sort_by_key(|world| Dimension::of(world));
-    let mut out = Vec::new();
+    let (mut players, mut actors) = (Vec::new(), Vec::new());
     for here in dimensions {
         let Some(mut placed) = here.try_query::<(Entity, &Position)>() else {
             continue;
         };
-        let (players, actors): (Vec<_>, Vec<_>) = placed
-            .iter(here)
-            .map(|(entity, position)| (entity, position.0))
-            .partition(|(entity, _)| here.get::<Player>(*entity).is_some());
-        out.extend(
-            players
-                .into_iter()
-                .map(|(player, _)| player_candidate(world, here, player)),
-        );
-        out.extend(
-            actors
-                .into_iter()
-                .filter_map(|(actor, feet)| actor_candidate(world, here, actor, feet)),
-        );
+        for (entity, position) in placed.iter(here) {
+            if here.get::<Player>(entity).is_some() {
+                // Ids are handed out as players join.
+                let joined = here.get::<RuntimeEntityId>(entity).map(|id| id.0);
+                let player = player_candidate(world, here, entity);
+                players.push((joined, entity, player));
+            } else {
+                actors.extend(actor_candidate(world, here, entity, position.0));
+            }
+        }
     }
-    out
+    players.sort_by_key(|&(joined, entity, _)| (joined, entity));
+    let players = players.into_iter().map(|(_, _, player)| player);
+    players.chain(actors).collect()
 }
 
 /// `entity`, a player of `here`; `world` has the server-wide state.

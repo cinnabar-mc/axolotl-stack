@@ -166,6 +166,15 @@ fn without_variant_names(body: &str) -> String {
     kept
 }
 
+/// The types a definition's `body` names: its words, but for the associated
+/// types it binds (`Output` of `Future<Output = u8>`).
+fn types(body: &str) -> impl Iterator<Item = &str> {
+    words(body).filter(|word| {
+        let end = word.as_ptr() as usize - body.as_ptr() as usize + word.len();
+        !body[end..].trim_start().starts_with("= ")
+    })
+}
+
 /// The definition `name` means in `from`: that file's own, else the only one
 /// there is, else the one of the module `from` imports the name from. `None`
 /// for what this crate does not define.
@@ -275,7 +284,7 @@ fn server_wide_state_holds_no_bare_entity() {
             if !seen.insert((path, definition.name)) {
                 continue;
             }
-            for word in words(&definition.body) {
+            for word in types(&definition.body) {
                 assert_ne!(
                     word, "Entity",
                     "`{resource}` holds an entity in {path}, `{}`",
@@ -296,12 +305,12 @@ fn the_sources_are_read_as_rust_means_them() {
         text: code_only(
             "// struct No;\npub struct One(Two, [Three; 2]);\n\
              enum Two { #[error(\"a, {\")] Entity(Four), Held, Five { of: Six } }\n\
-             type Three = Vec<Entity>;\nimpl X { type Err = Seven; }\n",
+             type Three = Vec<Entity>;\ntype Four = Box<dyn Eight<Output = Nine>>;\nimpl X { type Err = Seven; }\n",
         ),
     };
     let made_of = |one: &Definition<'_>| {
-        let types: Vec<&str> = words(&one.body).collect();
-        format!("{}: {}", one.name, types.join(" "))
+        let named: Vec<&str> = types(&one.body).collect();
+        format!("{}: {}", one.name, named.join(" "))
     };
     let found: Vec<String> = definitions(&source).iter().map(made_of).collect();
     assert_eq!(
@@ -309,7 +318,8 @@ fn the_sources_are_read_as_rust_means_them() {
         [
             "One: Two Three 2",
             "Two: error Four of Six",
-            "Three: Vec Entity"
+            "Three: Vec Entity",
+            "Four: Box dyn Eight Nine"
         ]
     );
 }
