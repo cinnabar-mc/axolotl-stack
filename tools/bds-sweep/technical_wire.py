@@ -1,11 +1,12 @@
 """What BDS sent a scripted client in a `technical.py` group, added to the run's scenarios as cases of its own.
 
-    python tools/bds-sweep/technical_wire.py riders|trading|night|boats|seen|claims RUN.json
+    python tools/bds-sweep/technical_wire.py riders|trading|night|boats|seen|claims|raid RUN.json
 
 `riders`: the seat a viewer is told of (actor data key 56) per mount and rider. `trading`: every trade screen
 (`UpdateTrade`) and every answer to a request, by the mark before it. `night`: the villager's actor data as it
 changed. `boats`: BDS's corrections of the steered boat. `seen`: everything told of
-the actors, by the mark before it. `claims`: what a lying player and its watcher were told. Needs `bds-sweep-dump` built
+the actors, by the mark before it. `claims`: what a lying player and its watcher were told. `raid`: the boss bar, the
+horn, the bell and the player's effects of a raid. Needs `bds-sweep-dump` built
 (`BDS_SWEEP_BIN`). Run it on both runs before `technical.py fixture`.
 """
 
@@ -251,6 +252,33 @@ def seen(run: Path) -> dict:
     return {f'seen: {name}': rows for name, rows in out.items()}
 
 
+def raid(run: Path) -> dict:
+    """What the raided player's client is sent of the raid, in its inputs from the one Bad Omen is told in on (tick 300 of
+    `raids.js`): the bar at each change of its text and where it stands full or empty, the horn and the bell with their
+    places from the bell, and the effects a raid gives."""
+    rows: list = []
+    start, last, bar = None, 0, None
+    effects = {28: 'bad_omen', 29: 'village_hero', 36: 'raid_omen'}
+    for line in dump(run, 'BossEvent,LevelSoundEvent,MobEffect'):
+        head = line.split(' ', 1)[0]
+        last = tick = int(head) if head.isdigit() else last
+        if found := re.search(r'event_id: (\w+), effect_id: (\d+), effect_amplifier: (\d+).*?duration_ticks: (-?\d+)', line):
+            how, effect, level, ticks = found.groups()
+            if int(effect) in effects:
+                start = tick if start is None else start
+                rows.append([tick, f'effect {effects[int(effect)]}', [how, int(level), int(ticks)]])
+        elif found := re.search(r'event_type: (\w+), name: "([^"]*)".*?health_percent: ([\d.e-]+)', line):
+            how, text, share = found[1], found[2], round(float(found[3]), 3)
+            if (how, text) != bar or share in (0.0, 1.0) or '%' in text:
+                rows.append([tick, 'bar', [how, text, share]])
+            bar = (how, text)
+        elif found := re.search(r'sound_event: "?(raid\.horn|block\.bell\.hit|apply_effect\.[a-z_]+)"?.*?x: ([-\d.]+), y: ([-\d.]+), z: ([-\d.]+)', line):
+            x, y, z = (round(float(n), 1) for n in found.group(2, 3, 4))
+            rows.append([tick, f'sound {found[1]}', [round(x - 8, 1), round(y + 60, 1), round(z - 8, 1)]])
+    name = next(iter(json.loads(run.read_text(encoding='utf-8'))))
+    return {f'raid: {name}': [[tick - (start or 0), what, value] for tick, what, value in rows]}
+
+
 def claims(run: Path) -> dict:
     """By trial (the mark before it): what BDS answered the player who lies, and what a second player was told of it: its
     moves (`MovePlayer`: place at the eyes, mode, on the ground) and its speed (`SetActorMotion`, `AddPlayer`). Counted in
@@ -319,7 +347,7 @@ def blob(line: str) -> bytes:
 def main() -> None:
     kind, run = sys.argv[1], Path(sys.argv[2])
     cases = json.loads(run.read_text(encoding='utf-8'))
-    for name, rows in {'riders': riders, 'trading': trading, 'night': night, 'boats': boats, 'seen': seen, 'claims': claims}[kind](run).items():
+    for name, rows in {'riders': riders, 'trading': trading, 'night': night, 'boats': boats, 'seen': seen, 'claims': claims, 'raid': raid}[kind](run).items():
         cases[name] = {'rows': rows}
         print(name, len(rows))
     run.write_text(json.dumps(cases, indent=1), encoding='utf-8')

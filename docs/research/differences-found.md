@@ -6,6 +6,7 @@ reads the fixture and passes. "Ours" is the code on `join/wave-3` or the pull re
 | Row | BDS | Ours | Fixture (`crates/unastar-data/data/measured/`) |
 |---|---|---|---|
 | `mobs.raids` (systems) | the first wave comes 300 ticks after the raid began | 600 (#204) | `technical/raid_normal.json` |
+| `mobs.raids` | the raid itself rings the village's bell as it begins and every 60 to 110 ticks while a wave is awaited; every villager runs to its bed and stays there until the raid is won | nobody rings it (#204) | `technical/raid_normal.json` |
 | `mobs.raids` | the victory bar is sent for 600 ticks | 200 (#204) | `technical/raid_normal.json` |
 | `minecraft:ravager/break_blocks` | breaks what has its own shape less than 0.1 beside its box, standing still too; stems, saplings and flowers only when it stands in their cells | every listed block whose cell is within 0.2 (#214, `life/trample.rs`); the list itself is right | `technical/trample.json` |
 | `minecraft:ravager/behavior.delayed_attack` | `attack.strong` sounds as the swing begins; the hit, 6 ticks later, has the actor event `StartAttacking` and the sound `attack` | no actor event, one sound, with the hit (#214) | `technical/ravager.json` |

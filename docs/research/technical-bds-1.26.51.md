@@ -500,6 +500,32 @@ With the back turned the shield does nothing: 12 damage, the ordinary push of 0.
   `double_plant` not the pitcher plant. Nether wart, torchflower and pitcher crops, dry grass, petals, webs and roots are not in the list and stay.
 - A cow, a hoglin and an iron golem break nothing.
 
+### A raid
+
+[`raid_normal`: a village of three beds, three villagers and a bell on flat ground, a player who gets Bad Omen in it and
+kills every wave 200 ticks after it came; no zombie or golem near]
+
+| Tick (normal) | What |
+|---|---|
+| 0 | Bad Omen in the village |
+| 2 | it is gone; **Raid Omen I for 600 ticks**; sounds `apply_effect.bad_omen`, a tick later `apply_effect.raid_omen` |
+| 601 | Raid Omen is over, the raid begins: the bar (`BossEvent` Add, red, on the player's own id, text `raid.name`) at 0 |
+| 603 | the bell of the village rings, and again every 60 to 110 ticks until the wave is there; no villager is near it |
+| 620 to 700 | every villager runs into its house and stays at its bed until the raid is won, over all waves |
+| 904 | the bar is full after **300 ticks**; the first wave stands there, `raid.horn` sounds where it is |
+| each wave | the bar shows the **health** the raiders have left of what the wave came with (a ravager and a pillager of the third wave: 0.721); with two or fewer left it reads `%raid.name - %raid.progress N` |
+| 300 after the last raider of a wave died (looked at once a second) | the next wave: the bar fills again, the bell rings again |
+| up to 41 after the last raider of the last wave | victory: `%raid.name - %raid.victory` at 0 for 600 ticks, then no more bar packets (nothing takes it away) |
+| the same tick | Hero of the Village I for 48,000 ticks |
+| 45 later, for 600 ticks | the villagers come out and let off fireworks, one every 10 to 60 ticks among three |
+
+- A wave appears together, 52 to 72 blocks from the bell, each raider on a block of its own up to nine blocks from the others, on the ground.
+- **The waves** (normal, five of them, the same in both sessions and as in #204): 4 pillagers; 3 pillagers and 2 vindicators; 3 pillagers and a ravager; 3 pillagers and 3
+  witches; 4 vindicators, an evoker, a ravager and a ravager with a pillager on it.
+- Two sessions agree in every raider and within one tick in every step; where a wave comes and when the bell rings differ.
+
+Ours (#204) waits 600 ticks before the first wave instead of 300, shows the end for 200 instead of 600, and has nobody ring the bell.
+
 ## Beacons, conduits, frost and light from the side (for #211)
 
 ### Beacons
