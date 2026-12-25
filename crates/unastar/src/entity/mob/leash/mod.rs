@@ -5,12 +5,17 @@
 //! put leads on and take them off through `mob::interaction::leash`.
 //!
 //! Every tick ([`tick_leashes`]) a lead is held against the distances of its
-//! [`LeashRules`], measured from the holder's feet to the mob's:
+//! [`LeashRules`]:
 //!
 //! - past `soft_distance` the mob walks to its holder (`mob::ai::leash`);
 //! - past `hard_distance` the lead pulls it ([`pull`]) and off what it rides,
 //!   and a `quad_dampened` one turns it the way its holder faces ([`align`]);
 //! - past `max_distance` the lead breaks.
+//!
+//! The first and the last count from the holder's feet to the mob's. What pulls is
+//! the length of the lead itself, from the middle of the front of the mob's box to
+//! the middle of its holder's ([`lead_way`]). Measured: BDS 1.26.51,
+//! `unastar-data/data/measured/technical/lead_pull.json`.
 //!
 //! A lead that comes off drops as an item one block above the mob's feet,
 //! its actor data `LEASH_HOLDER` is -1 again and `LEASHED` is cleared (BDS
@@ -41,6 +46,7 @@ use super::MobKind;
 use super::ai::{set_flag, wire_actor_id};
 use super::components::leash::LostLeashableTo;
 use super::components::{LeashRules, LeashableConfig};
+use super::constants::PLAYER_BOX_HEIGHT;
 use super::events::MobFacts;
 use super::interaction::fire_self_event;
 use super::interaction::interact::broadcast_actor_event;
@@ -48,10 +54,12 @@ use super::net::sound::play_level_sound;
 use super::persistence::{MobUniqueId, mark_exchanged, unique_id};
 use super::state::{Dead, Persistent};
 use crate::ecs::TickCounter;
-use crate::entity::components::{GameMode, Health, Player, Position, Rotation, Velocity};
+use crate::entity::components::{
+    GameMode, Health, PhysicsBody, Player, Position, Rotation, Velocity,
+};
 use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::item_drop::PLAYER_EYE_HEIGHT;
-use crate::entity::riding;
+use crate::entity::riding::{self, place::facing};
 use crate::entity::send_range::chunk_of;
 use crate::world::ChunkManager;
 use crate::world::ecs::{ChunkData, PendingActorRestore};
@@ -71,18 +79,21 @@ const EVENT_HOLDER_GONE: i32 = 0;
 const EVENT_STRETCHED: i32 = 1;
 
 /// Pull of the `bouncy` spring per squared axis of the unit offset, blocks
-/// per tick. Provisional, like the numbers below: Java Edition 1.21's pull
-/// before and after it gained the same springs; BDS's are not measured.
+/// per tick. Provisional: Java Edition 1.21's pull before it gained the springs.
 const BOUNCY_PULL: f64 = 0.4;
-/// Pull of the dampened springs per block of stretch, by axis.
+/// Pull of the dampened springs per block of stretch, by axis. This and the two
+/// below are measured (`technical/lead_pull.json`).
 const SPRING_PULL: DVec3 = DVec3::new(0.8, 0.2, 0.8);
-/// What is left of that pull unless the mob moves away from its holder.
+/// What is left of that pull unless the mob moves away from its holder. Gravity is
+/// in the speed of one that stands: a camel, whose middle is over its holder's, gets
+/// no more than this at rest.
 const SPRING_PULL_ALONG: f64 = 0.3;
 /// Share of the speed difference to the holder a dampened spring takes off.
 const SPRING_DRAG: f64 = 0.11;
-/// Most stretch that pulls: what the default distances allow (12 - 7), so a
-/// definition with a huge `max_distance` cannot fling its mob.
-const MAX_STRETCH: f64 = 5.0;
+/// Most stretch that pulls, so a definition with a huge `max_distance` cannot fling its
+/// mob (ours). The vanilla ones stretch a lead by 5 and half a mob before it breaks;
+/// BDS pulled by all of 4.7.
+const MAX_STRETCH: f64 = 8.0;
 
 /// Share of the angle to its holder a mob on a `quad_dampened` lead turns a tick,
 /// "gradually" in the published description. Provisional.
@@ -270,6 +281,26 @@ fn show(world: &mut World, mob: Entity, holder: i64, leashed: bool) {
     set_flag(&mut mob, actor_flags::LEASHED, leashed);
 }
 
+/// The way a lead goes from `mob`, with its feet at `feet`, to `holder`, whose feet are
+/// at `at`: from the middle of the front of the mob's box, by the way its body faces,
+/// to the middle of the holder's.
+fn lead_way(world: &World, mob: Entity, feet: DVec3, holder: Entity, at: DVec3) -> DVec3 {
+    let size = |actor: Entity| {
+        world
+            .get::<PhysicsBody>(actor)
+            .map_or((0.0, 0.0), |body| (body.width, body.height))
+    };
+    let (width, height) = size(mob);
+    let yaw = world.get::<Rotation>(mob).map_or(0.0, |turned| turned.yaw);
+    let front = feet + facing(yaw) * (width / 2.0) + DVec3::Y * (height / 2.0);
+    let tall = if world.get::<Player>(holder).is_some() {
+        PLAYER_BOX_HEIGHT
+    } else {
+        size(holder).1
+    };
+    at + DVec3::Y * (tall / 2.0) - front
+}
+
 /// What a lead stretched past its hard distance adds to the velocity of a
 /// mob `offset` (of length `distance`) short of its holder.
 fn pull(
@@ -306,8 +337,11 @@ pub(crate) fn holds_back(world: &World, mob: Entity, feet: DVec3) -> bool {
         return false;
     };
     lead.holder
-        .and_then(|holder| holder_feet(world, holder))
-        .is_some_and(|at| at.distance(feet) > lead.rules.hard_distance)
+        .and_then(|holder| {
+            let at = holder_feet(world, holder)?;
+            Some(lead_way(world, mob, feet, holder, at).length())
+        })
+        .is_some_and(|length| length > lead.rules.hard_distance)
 }
 
 /// System (exclusive, `PhysicsSet`, between the mobs' AI and their move):
@@ -365,10 +399,11 @@ pub fn tick_leashes(
             break_lead(world, mob);
             continue;
         };
-        let offset = at - feet;
+        let apart = feet.distance(at);
+        let offset = lead_way(world, mob, feet, holder, at);
         let distance = offset.length();
         // A position that is not a number holds nothing.
-        if distance.is_nan() || distance > lead.rules.max_distance {
+        if apart.is_nan() || apart > lead.rules.max_distance {
             break_with(world, mob, EVENT_STRETCHED);
             play_level_sound(world, None, at, "lead.break", -1);
         } else if distance > lead.rules.hard_distance {

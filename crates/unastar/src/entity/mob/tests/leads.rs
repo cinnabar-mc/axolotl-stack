@@ -30,7 +30,7 @@ use unastar_rules::filter::Filter;
 use crate::entity::PLAYER_EYE_HEIGHT;
 use crate::entity::components::{
     GameMode, HeldSlot, ItemEntityStack, MainInventory, PhysicsBody, PlayerState, Position,
-    RuntimeId, Velocity,
+    Rotation, RuntimeId, Velocity,
 };
 use crate::entity::definition::flags::ActorFlags;
 use crate::entity::definition::metadata::EntityMetadata;
@@ -651,6 +651,72 @@ fn bds_a_tied_cow_walks_to_its_knot_at_full_speed_past_the_soft_distance() {
         feet.distance(at)
     );
     assert!((ours - top).abs() < 0.01, "{ours} per tick, BDS {top}");
+}
+
+/// Every pull of `measured/technical/lead_pull.json`: a cow, a wolf and a camel that
+/// stand and face +z, their holder so far to -z of them, feet to feet, and so far up.
+#[test]
+fn bds_a_lead_pulls_from_the_front_of_the_mob_to_its_holders_middle() {
+    let fixture: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../unastar-data/data/measured/technical/lead_pull.json"
+    ))
+    .unwrap();
+    let table = fixture["speed a tick later"].as_object().unwrap();
+    let mut pulls = 0;
+    for (scene, told) in table {
+        let mut words = scene.split([',', ' ']).filter(|word| !word.is_empty());
+        let kind = words.next().unwrap();
+        let mut number = || words.find_map(|word| word.parse::<f64>().ok()).unwrap();
+        let (far, up) = (number(), number());
+        let mut h = Replay::new();
+        let grown = match kind {
+            "cow" => 0.9,
+            "wolf" => 0.6,
+            _ => 1.7,
+        };
+        let mob = (0..100)
+            .find_map(|_| {
+                let mob = adult(&mut h, &format!("minecraft:{kind}"), COW_FEET);
+                h.tick();
+                let width = h.world().get::<PhysicsBody>(mob).unwrap().width;
+                if (width - grown).abs() < 0.01 {
+                    return Some(mob);
+                }
+                h.world().despawn(mob);
+                None
+            })
+            .expect(kind);
+        let player = h.player;
+        for _ in 0..3 {
+            h.tick();
+        }
+        let world = h.world();
+        world.get_mut::<Rotation>(mob).unwrap().yaw = 0.0;
+        let feet = world.get::<Position>(mob).unwrap().0;
+        world.get_mut::<Position>(player).unwrap().0 =
+            feet + DVec3::new(0.0, up + PLAYER_EYE_HEIGHT, -far);
+        // A script put the lead on, a wild wolf too.
+        world.entity_mut(mob).insert(Leashed {
+            holder: Some(player),
+            holder_id: leash::HolderId::Player(1),
+            rules: LeashRules::DEFAULT,
+            needs_component: false,
+        });
+        h.tick();
+        let ours = h.world().get::<Position>(mob).unwrap().0 - feet;
+        for told in told.as_array().unwrap() {
+            let told =
+                DVec3::from_slice(&serde_json::from_value::<Vec<f64>>(told.clone()).unwrap());
+            // The drag takes a part of the mob's fall, unless its holder fell as fast.
+            let near = [0.0, 0.0086]
+                .iter()
+                .any(|drag| (ours - DVec3::Y * drag - told).abs().max_element() < 1.5e-3)
+                || (told.y == 0.0 && (ours - told).abs().max_element() < 1.5e-3);
+            assert!(near, "{scene}: {ours}, BDS {told}");
+            pulls += 1;
+        }
+    }
+    assert_eq!(pulls, 52);
 }
 
 #[test]
