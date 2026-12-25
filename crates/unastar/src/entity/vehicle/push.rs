@@ -204,22 +204,23 @@ pub(super) fn around(world: &mut World, vehicle: Entity, nearby: &Nearby, now: u
         return;
     };
     let area = aabb.inflate(DVec3::new(REACH, 0.0, REACH));
-    // The other vehicles have moved since they were listed.
-    let mut touched: Vec<Near> = nearby
+    // The other vehicles have moved since they were listed. In a heap only as many are
+    // looked up as it takes.
+    let touched: Vec<Near> = nearby
         .touching(area.inflate(DVec3::ONE))
         .filter(|near| near.entity != vehicle)
-        .copied()
+        .filter_map(|near| {
+            let mut near = *near;
+            if near.class.is_some()
+                && let Some(now) = box_of(world, near.entity)
+            {
+                near.aabb = now;
+                near.feet = now.feet();
+            }
+            area.intersects(&near.aabb).then_some(near)
+        })
+        .take(MOST_TOUCHED)
         .collect();
-    touched.retain_mut(|near| {
-        if near.class.is_some()
-            && let Some(now) = box_of(world, near.entity)
-        {
-            near.aabb = now;
-            near.feet = now.feet();
-        }
-        area.intersects(&near.aabb)
-    });
-    touched.truncate(MOST_TOUCHED);
     for near in touched {
         // Broken or seated since the actors were listed.
         if world.get_entity(near.entity).is_err() || mount_of(world, near.entity).is_some() {

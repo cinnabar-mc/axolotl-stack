@@ -43,7 +43,7 @@
 //! | `Invul`, `AirAttack` | Int, Byte | a wither's ticks left to grow, and whether it is not armoured yet ([`super::boss::wither`]) |
 //! | `Temper` | Int | how near a wild mount is to being tamed ([`super::mounts::temper`]) |
 //! | `RawtextName`, `InteractiveText`, `Actions`, `Variant`, `PlayerSceneMapping` | | what an NPC is called, says, runs and looks like ([`super::npc`]) |
-//! | `Dead`, `DeathTime` | Byte, Short | an ender dragon is dying, for so many ticks ([`crate::entity::dragon`]); no other mob is saved dead |
+//! | `Dead`, `DeathTime` | Byte, Short | an ender dragon or a wither is dying, for so many ticks ([`crate::entity::dragon`], [`crate::entity::mob::boss::wither`]); no other mob is saved dead |
 //! | `ShowBottom` | Byte | the foot of an end crystal shows |
 //! | `Tags` | List of String | the `/tag` tags in the order they were added, when any |
 //! | `Offers`, `TradeTier`, `TradeExperience`, ... | | a trader's offers and level ([`crate::entity::mob::trade::record`]) |
@@ -94,6 +94,7 @@ use save::encode_mob;
 use crate::entity::components::{DroppedItem, FallingBlock, ItemEntityStack, Position, Projectile};
 use crate::entity::dragon::Dragon;
 use crate::entity::mob::MobKind;
+use crate::entity::mob::boss::wither::Fading;
 use crate::entity::mob::gear::inventory::MobInventory;
 use crate::entity::mob::gear::{MobEquipment, PendingEquip};
 use crate::entity::mob::leash::knot::LeashKnot;
@@ -300,10 +301,12 @@ pub fn unload_mob(world: &mut World, mob: Entity) {
     world.despawn(mob);
 }
 
-/// Whether `mob` is dying and not saved any more. A dragon is until its death is
-/// over: it pays only then.
+/// Whether `mob` is dying and not saved any more. A dragon and a wither are until their
+/// death is over: they pay only then.
 fn gone_with_its_death(world: &World, mob: Entity) -> bool {
-    world.get::<Dead>(mob).is_some() && world.get::<Dragon>(mob).is_none()
+    world.get::<Dead>(mob).is_some()
+        && world.get::<Dragon>(mob).is_none()
+        && world.get::<Fading>(mob).is_none()
 }
 
 /// The record of `mob`, which leaves for another dimension, and its unique ID,
@@ -474,7 +477,8 @@ pub enum Unsaved {
 /// the world without a write.
 pub(crate) fn unsaved_chunks(world: &mut World, waits: &Waits) -> Vec<(Entity, Unsaved)> {
     let occupied = occupied_chunks(world);
-    let mut dying = world.query_filtered::<&MobUniqueId, (With<Dead>, Without<Dragon>)>();
+    let mut dying =
+        world.query_filtered::<&MobUniqueId, (With<Dead>, Without<Dragon>, Without<Fading>)>();
     let mut chunks = world.query::<(
         Entity,
         &ChunkPosition,
@@ -767,12 +771,14 @@ fn snapshot(
         &Position,
         Has<Dead>,
         Has<Dragon>,
+        Has<Fading>,
         Option<&MobUniqueId>,
     ), Savable>();
     let manager = world.get_resource::<ChunkManager>();
-    for (mob, position, dead, dragon, id) in mobs.iter(world) {
+    for (mob, position, dead, dragon, fading, id) in mobs.iter(world) {
         if dead
             && !dragon
+            && !fading
             && let Some(id) = id
         {
             dying.insert(id.0);

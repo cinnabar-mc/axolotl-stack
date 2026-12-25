@@ -7711,6 +7711,29 @@
     }
    ]
   },
+  "pick_names": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "pick_names.json",
+     "rows": 348,
+     "sha256": "1fd802af40861833ed175d765f3908cb8f0db319ac1c2f58a8324944a8e8a29b"
+    }
+   ],
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at 30eeb09bdf2f79f1e0cf42c4919dc244dfa95a68",
+   "method": "the GuiDataPickItem a creative player gets for a pick of the block_picks session, by the item that is in its hand after it: every item had one name",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "picks-20261225T081941Z",
+     "items": 348
+    },
+    {
+     "dir": "picks-20261225T082046Z",
+     "items": 348
+    }
+   ]
+  },
   "pistons": {
    "bds_version": "1.26.51",
    "files": [

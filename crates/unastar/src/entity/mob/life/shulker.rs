@@ -14,6 +14,11 @@
 //!   off it.
 //! - In a boat or minecart it opens and shuts all the same and nothing holds it;
 //!   it teleports out of one.
+//! - A piston's head that comes into its cell makes it jump one cell ahead, and one that
+//!   comes up from below one cell down, into the piston, where it stays (BDS 1.26.51,
+//!   `data/measured/mobs/pushed.json`). A head beside it and the blocks a piston moves
+//!   do not move it. Provisional: that a head from above sends it ahead too, and that it
+//!   does not jump into a cell that is taken.
 //! - Teleporting tries [`TELEPORT_TRIES`] random cells near it. A hit that leaves
 //!   it under half its health makes it try one time in four.
 //! - A shulker's bullet that hits an open one makes it teleport and leave another
@@ -49,8 +54,10 @@ use crate::entity::mob::{Inherited, MobKind, spawn_offspring};
 use crate::entity::player_life::authority::push_players_out;
 use crate::entity::riding::{Leave, Riding, dismount};
 use crate::entity::systems::BlockSource;
+use crate::registry::block::BlockId;
 use crate::registry::collision::block_collision_aabbs;
 use crate::server::game::block_update::support::{Face, face_covered};
+use crate::server::game::redstone::Redstone;
 use crate::server::game::redstone::kinds::FACES;
 use crate::world::chunk::blocks;
 
@@ -215,28 +222,66 @@ pub(crate) fn tick_shulkers(
             .filter(|(_, _, _, net)| !net.is_some_and(MobNetState::in_spawn_tick))
             .map(|(mob, hunting, rides, _)| (mob, hunting, rides)),
     );
+    if due.is_empty() {
+        return;
+    }
+    let heads: Vec<(IVec3, IVec3)> = world
+        .get_resource::<Redstone>()
+        .map(Redstone::actor_pushes)
+        .into_iter()
+        .flatten()
+        .filter_map(|push| Some((push.head?, push.dir)))
+        .collect();
     for (mob, hunting, rides) in due.drain(..) {
-        tick(world, mob, hunting, rides);
+        tick(world, mob, hunting, rides, &heads);
     }
 }
 
-fn tick(world: &mut World, mob: Entity, hunting: bool, rides: bool) {
+/// Where a shulker in `cell` is after the piston heads `heads`, each with its way, came
+/// out in this tick.
+fn after_pistons(world: &World, cell: IVec3, heads: &[(IVec3, IVec3)]) -> IVec3 {
+    let Some((_, way)) = heads.iter().find(|(head, _)| *head == cell) else {
+        return cell;
+    };
+    let to = if *way == IVec3::Y {
+        cell - *way
+    } else {
+        cell + *way
+    };
+    let free = world
+        .block_at(to)
+        .is_some_and(|state| state == *blocks::AIR || is_piston(world, state));
+    if free { to } else { cell }
+}
+
+fn is_piston(world: &World, state: u32) -> bool {
+    let blocks = world.registry();
+    blocks.is(state, BlockId::PISTON) || blocks.is(state, BlockId::STICKY_PISTON)
+}
+
+/// Whether a shell held at `face` stays in the piston its cell is, whatever is over it.
+fn stays_in_piston(world: &World, [own, holder, _]: [u32; 3], face: Face) -> bool {
+    is_piston(world, own) && face_covered(holder, face.opposite(), [0.0, 1.0, 0.0, 1.0])
+}
+
+fn tick(world: &mut World, mob: Entity, hunting: bool, rides: bool, heads: &[(IVec3, IVec3)]) {
     let (Some(feet), Some(mut shell)) = (
         world.get::<Position>(mob).map(|position| position.0),
         world.get::<Shell>(mob).copied(),
     ) else {
         return;
     };
-    let cell = cell_of(feet);
+    let mut cell = cell_of(feet);
     // Frozen until its chunk loads, as every mob is.
     if world.block_at(cell).is_none() {
         return;
     }
     if !rides {
+        cell = after_pistons(world, cell, heads);
         if let Some(around) = surroundings(world, cell, shell.face)
             && shell.fits != Some(around)
         {
-            if fits(around, shell.face) {
+            if fits(around, shell.face) || stays_in_piston(world, around, shell.face) {
                 shell.fits = Some(around);
             } else if let Some(face) = side_to_hold(world, cell) {
                 shell = Shell {

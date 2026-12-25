@@ -1383,7 +1383,8 @@ fn a_vehicle_takes_no_effects() {
     ignite(a.world(), boat, 100);
 }
 
-/// Carts that overlap push each other about, however many, and none is lost: none
+/// Carts that overlap push each other about, however many, and none is lost: each
+/// stays on the rails or on the ground beyond their end, none
 /// moves farther in a tick than a cart runs, and what speed they store is bounded.
 #[test]
 fn a_crowd_of_carts_never_runs_faster_than_one() {
@@ -1402,7 +1403,10 @@ fn a_crowd_of_carts_never_runs_faster_than_one() {
         let before: Vec<DVec3> = carts.iter().map(|&cart| a.feet(cart)).collect();
         a.ticks(1);
         for (&cart, before) in carts.iter().zip(before) {
-            let way = (a.feet(cart) - before).with_y(0.0).length();
+            let feet = a.feet(cart);
+            let height = SURFACE - 1e-9..=ON_RAIL + 1e-9;
+            assert!(height.contains(&feet.y), "tick {tick}: {feet}");
+            let way = (feet - before).with_y(0.0).length();
             assert!(way <= 0.4 + 1e-9, "tick {tick}: {way}");
             let speed = velocity(&mut a, cart).with_y(0.0).length();
             assert!(speed <= 8.0 + 1e-9, "tick {tick}: {speed}");

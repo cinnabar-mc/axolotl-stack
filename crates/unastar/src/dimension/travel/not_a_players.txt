@@ -195,6 +195,7 @@ GlideMovement
 GoHomeGoal
 GroupSize
 GroupSizeConfig
+Fading
 Growing
 GrowsCrop
 GuardianAttackGoal
