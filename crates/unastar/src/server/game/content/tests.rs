@@ -10,12 +10,19 @@ use crate::ServerConfig;
 use crate::command::CommandResult;
 use crate::command::context::CommandContext;
 use crate::registry::addons::Pack;
+use crate::world::WorldConfig;
+
+fn server_with(ids: BlockNetworkIds, addons: Addons) -> GameServer {
+    let config = ServerConfig {
+        block_network_ids: ids,
+        world: WorldConfig::void_spawn_platform(1),
+        ..ServerConfig::default()
+    };
+    GameServer::with_addons(config, addons)
+}
 
 fn vanilla_server(ids: BlockNetworkIds) -> GameServer {
-    GameServer::with_config(ServerConfig {
-        block_network_ids: ids,
-        ..ServerConfig::default()
-    })
+    server_with(ids, Addons::default())
 }
 
 /// A pack with a block and another table for the cow.
@@ -100,9 +107,9 @@ fn what_a_server_does_to_its_own_stays_there() {
 /// blocks and tables, and the shared content is still what vanilla compiles to.
 #[test]
 fn packs_reach_neither_other_servers_nor_the_shared_content() {
-    let with = |addons| GameServer::with_addons(ServerConfig::default(), addons);
     let before = vanilla_server(BlockNetworkIds::Hashed);
-    let [one, two] = ["ours:one", "ours:two"].map(|block| with(addons(block)));
+    let [one, two] =
+        ["ours:one", "ours:two"].map(|block| server_with(BlockNetworkIds::Hashed, addons(block)));
     let after = vanilla_server(BlockNetworkIds::Hashed);
 
     let has = |server, block| blocks(server).get_by_name(block).is_some();
