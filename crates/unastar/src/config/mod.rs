@@ -139,6 +139,8 @@ impl UnastarConfig {
         if !(1..=9).contains(&self.server.compression_level) {
             return Err("`server.compression_level` must be 1..=9".into());
         }
+        crate::dimension::Dimension::try_from(self.world.dimension)
+            .map_err(|error| format!("`world.dimension`: {error}"))?;
         if let crate::world::WorldBounds::Rect {
             min_x,
             max_x,

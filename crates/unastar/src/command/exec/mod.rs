@@ -63,11 +63,13 @@ mod weather;
 mod xp;
 
 pub use admin::{
-    Allowlist, PlayerLimit, SaveState, ServerFiles, ServerIdentity, WorldFiles, load_identity,
+    Allowlist, PlayerLimit, SaveState, ServerFiles, ServerIdentity, ServerSettings, WorldFiles,
+    load_identity,
 };
 pub use camera::{CameraState, join_packets as camera_join_packets};
 pub(crate) use difficulty::set_difficulty;
-pub use function::{FunctionRegistry, run_due as run_scheduled_functions};
+pub(crate) use function::RunningFunction;
+pub use function::{FunctionRegistry, FunctionSchedule, run_due as run_scheduled_functions};
 pub(crate) use gamemode::follow_default_game_mode;
 pub use gamemode::set_game_mode;
 pub use kick::Kicked;

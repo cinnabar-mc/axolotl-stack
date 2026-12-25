@@ -66,7 +66,7 @@ pub fn run(ctx: &mut CommandContext<'_>, args: SpreadPlayersArgs) -> CommandResu
     let targets = ctx.entities(Some(&victim))?;
     let center_x = x.resolve(ctx.source.position.x as f32).floor() as i32;
     let center_z = z.resolve(ctx.source.position.z as f32).floor() as i32;
-    let top = crate::world::chunk::MIN_Y + i32::from(crate::world::chunk::SUBCHUNK_COUNT) * 16 - 1;
+    let top = crate::dimension::build_range(ctx.world).end - 1;
     let ceiling = max_height
         .map(|h| h.resolve(ctx.source.position.y as f32).floor() as i32)
         .unwrap_or(top)
@@ -130,7 +130,7 @@ pub fn run(ctx: &mut CommandContext<'_>, args: SpreadPlayersArgs) -> CommandResu
 /// The highest non-air block of a column at or below `ceiling` (the
 /// ceiling itself over an unloaded or empty column).
 fn surface(world: &World, x: i32, z: i32, ceiling: i32) -> i32 {
-    let bottom = crate::world::chunk::MIN_Y;
+    let bottom = crate::dimension::build_range(world).start;
     (bottom..=ceiling)
         .rev()
         .find(|&y| block_at(world, (x, y, z)).is_some_and(|block| block != *AIR))

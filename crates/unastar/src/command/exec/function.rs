@@ -211,7 +211,7 @@ const MAX_FUNCTION_DEPTH: u32 = 64;
 /// The running outermost `/function`: the `functionCommandLimit` budget its
 /// nested calls share, and how deep they are.
 #[derive(Resource)]
-struct RunningFunction {
+pub(crate) struct RunningFunction {
     budget: i64,
     depth: u32,
 }

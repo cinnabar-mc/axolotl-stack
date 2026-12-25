@@ -37,23 +37,23 @@ Every lane starts with x.1 and ends with section 13.
 ## 1. Worlds (core; nothing a player notices)
 
 Files: `dimension/{mod,worlds,scope,online,rules}.rs` (new), `ecs/{app,resources}.rs`, `server/game/{mod,types,packets}.rs`,
-`server/{runtime,monitor}.rs`, `network/inbound.rs`, `world/ecs/{manager,generation_worker,streaming,systems}.rs`,
+`server/runtime.rs`, `world/ecs/{manager,generation_worker,streaming}.rs`,
 `world/chunk.rs`, `world/scoreboard.rs`, `command/exec/function.rs` (its `CommandSource` only),
 `server/game/appearance/skin.rs`, the "every player" places and the 27 height files of design.md. Depends on: nothing.
 Rows: none.
 
-- [ ] 1.1 Add the claim `systems: world.dimensions` with `change = "dimensions"` to `docs/parity/claims.toml`; `parity check` passes
-- [ ] 1.2 Move `command::context::Dimension` to `dimension/mod.rs` with `wire`, `TryFrom<i32>`, `FromStr`, `Display`; every world has it as a resource; a test round-trips all three and refuses 3 and -1
-- [ ] 1.3 Split `GameServer::with_config` into `install_server_wide` and `install_dimension`, the schedule in the world's `Schedules`, once-per-tick systems only in the home world; the existing tests pass unchanged
-- [ ] 1.4 `ParkedWorlds` and `within` as in design.md, 2; tests: a resource and an actor of each world are where they belong after nested calls Overworld, Nether, Overworld, End; a switched-off dimension gives `None`
-- [ ] 1.5 `ServerWide`, `NoEntity` and the lists; test `every_resource_has_a_scope`; a `compile_fail` doc test shows that a server-wide type with an `Entity` is refused
-- [ ] 1.6 `OnlinePlayers` replaces `SessionEntityMap`; the "every player" places use it; `ScoreHolder`, `CommandSource`, `SkinDeliveries` and `SkinChecks` lose their bare `Entity`; test: chat, clock, weather, difficulty and a death message reach a player placed in the Nether once
-- [ ] 1.7 The tick of design.md, 4: awake dimensions, one tick counter, packets routed per dimension; tests: 100 ticks with players in three dimensions advance the clock by 100, and a dimension sleeps after its last chunk unloaded
-- [ ] 1.8 `DimensionRules` with the build range; `MIN_Y` and `SUBCHUNK_COUNT` become `pub(in crate::world)`; tests: a block at y 200 cannot be placed in the Nether, a mob falls out of the End below its range
-- [ ] 1.9 Biome sections, sub-chunk limit and answers count from the dimension's lowest block; a request for another dimension is answered `WrongDimension` and changes no window; the existing streaming tests pass, and one repeats the flood test with a wrong dimension
-- [ ] 1.10 One generation pool: requests bring pipeline and bounds, in-flight positions are compared within a dimension; tests of `pick` for equal positions in two dimensions
-- [ ] 1.11 Isolation test `block_code_never_leaves_its_dimension`: the same scene (chest, water, fire, repeater, sand, cow) at equal coordinates in two dimensions; TNT, a splash potion and `/fill` in one leave the other and its players' packets untouched
-- [ ] 1.12 `dimension_bench.rs` (ignored test, release): 100 players and 1,000 mobs in the Overworld against the base commit; one `within`; the first build of a dimension. Accept: tick median within 2 % of the base, one `within` at most 50 µs. Put the numbers into decision 0102 in place of its estimates
+- [x] 1.1 Add the claim `systems: world.dimensions` with `change = "dimensions"` to `docs/parity/claims.toml`; `parity check` passes
+- [x] 1.2 Move `command::context::Dimension` to `dimension/mod.rs` with `wire`, `TryFrom<i32>`, `FromStr`, `Display`; every world has it as a resource; a test round-trips all three and refuses 3 and -1
+- [x] 1.3 Split `GameServer::with_config` into the server-wide state and `install_dimension`, the schedule in the world's `Schedules`, once-per-tick systems only in the home world; the existing tests pass unchanged
+- [x] 1.4 `ParkedWorlds` and `within` as in design.md, 2; tests: a resource and an actor of each world are where they belong after nested calls Overworld, Nether, Overworld, End; a switched-off dimension gives `None`
+- [x] 1.5 The lists of server-wide and per-dimension resources; tests `every_resource_has_a_scope` and `server_wide_state_holds_no_bare_entity`, which read the sources (design.md, 3 says why not the compiler)
+- [x] 1.6 `OnlinePlayers` replaces `SessionEntityMap`; the "every player" places reach all worlds; `ScoreHolder`, `CommandSource`, `SkinDeliveries` and `SkinChecks` lose their bare `Entity`; test: chat, clock, weather, difficulty and a death message reach a player placed in the Nether once
+- [x] 1.7 The tick of design.md, 4: awake dimensions, one tick counter, packets routed per dimension; tests: 100 ticks with players in three dimensions advance the clock by 100, and a dimension sleeps after its last chunk unloaded
+- [x] 1.8 `DimensionRules` with the build range; `MIN_Y` and `SUBCHUNK_COUNT` become `pub(in crate::world)`; tests: a block at y 200 cannot be placed in the Nether, a mob falls out of the End below its range
+- [x] 1.9 Biome sections, sub-chunk limit and answers count from the dimension's lowest block; a request for another dimension is answered `WrongDimension` and waits for nothing; the existing streaming tests pass, and one repeats the flood test with a wrong dimension
+- [x] 1.10 One generation pool: requests bring pipeline and bounds, in-flight positions are compared within a dimension; tests of `pick` for equal positions in two dimensions
+- [x] 1.11 Isolation test `block_code_never_leaves_its_dimension`: the same scene (chest, water, fire, repeater, sand, cow) at equal coordinates in two dimensions; TNT, a splash potion and `/fill` in one leave the other and its players' packets untouched
+- [ ] 1.12 `dimension/bench.rs` (ignored tests, release): 100 players and 1,000 mobs in the Overworld against the base commit; one `within`; the first build of a dimension. Accept: tick median within 2 % of the base, one `within` at most 50 µs. Put the numbers into decision 0102 in place of its estimates. (The benchmark is written; it has to be run.)
 
 ## 2. Crossing (core; the first PR that players notice)
 
@@ -68,10 +68,11 @@ Files: `dimension/travel/{mod,player,exchange}.rs` (new), `entity/bundles.rs`, `
 - [ ] 2.5 `exchange.rs` and `Arriving` from the Q1 capture, committed as a fixture under `dimension/travel/testdata/`, replayed packet by packet for the player and both observers
 - [ ] 2.6 Hostile clients: each row of design.md, 8 that names a client has a test
 - [ ] 2.7 Commands run in their source's dimension; targets are `ActorRef`; `/tp` across; `RUN_IN_EMPTY_DIMENSIONS` goes; the replays of the committed command capture pass; new tests for `/execute in nether run` with `setblock`, `summon`, `kill @e[type=cow]`, `tp`
-- [ ] 2.8 Records and joins: `PlayerData::dimension` from the player's world, `spawn_dimension` and `spawn_anchor`, `StartGame` per join; `save_all_players`, `save_all_chunks` and the final save visit every dimension; test: leave in the Nether, restart, join there
+- [ ] 2.8 Records and joins: `PlayerData::dimension` honoured at the join (lane 1 saves it from the player's world), `spawn_dimension` and `spawn_anchor`, `StartGame` per join; `save_all_players`, `save_all_chunks` and the final save visit every dimension; test: leave in the Nether, restart, join there
 - [ ] 2.9 Death elsewhere: `Arrival::Respawn`; test: a player dies in the Nether and respawns at its Overworld bed with `ChangeDimension`
 - [ ] 2.10 Loopback test over the network: join, `/tp` to the Nether and the End and back, blocks of each arrive, disconnect on the loading screen, rejoin
 - [ ] 2.11 README sections "World", "Commands", "Persistence"; the memory of three Java-style sessions after a 10-minute flight in each is in the PR
+- [ ] 2.12 A column cut to its dimension's heights keeps what was cut: `ChunkColumn` carries those sections and block entities and both providers write them back; test: a column with blocks and a full chest at y -10 in dimension 1, saved after an actor walked on it, still has both
 
 ## 3. Saving
 
@@ -79,7 +80,7 @@ Files: `storage/*`, `world/level_data.rs`, `server/autosave.rs`, `world/chunk.rs
 Depends on: 1, and #145 and #146 merged. Needs: Q19; the form of the `portals` record (Q4) is lane 4's.
 
 - [ ] 3.1 Claims for the lane's rows
-- [ ] 3.2 Biome records by the dimension's range, the old 24-section form read and rewritten; tests with BDS's Nether and End columns (`tests/fixtures/bds_1_26_51_subchunks.json` has the blocks; add their Data3D) and with a column an older unastar wrote
+- [ ] 3.2 Biome records by the dimension's range, the old 24-section form read and rewritten; tests with BDS's Nether and End columns (`tests/fixtures/bds_1_26_51_subchunks.json` has the blocks; add their Data3D) and with a column an older unastar wrote; one log line when a stored column has blocks outside its dimension
 - [ ] 3.3 One autosave pass over all dimensions: chunks as `ActorRef`, one budget, one closing tick, the final-save order of decision 0073 over all worlds; the crash test of `server/autosave/tests.rs` runs with players in two dimensions
 - [ ] 3.4 `/save hold` pauses the unload writes of every dimension; test with a chunk unloading in the Nether
 - [ ] 3.5 Ticking areas load in their dimension at start and through `/execute in`; test: an area in the Nether keeps a repeater clock running with everyone in the Overworld (Q19)

@@ -151,12 +151,17 @@ pub struct SleepIds {
     monster: FamilyId,
 }
 
-/// Resolve [`SleepIds`] from the block registry and the mob registry's
-/// families. Vanilla data has both; a missing one is an error naming it.
-pub fn install(world: &mut World) -> Result<(), &'static str> {
+/// What a dimension's world needs for its sleepers.
+pub fn install_dimension(world: &mut World) {
     // Read through `&World` before anyone has slept or died.
     world.register_component::<Sleeping>();
     world.register_component::<Dead>();
+    world.init_resource::<WakeQueue>();
+}
+
+/// Resolve [`SleepIds`] from the block registry and the mob registry's
+/// families. Vanilla data has both; a missing one is an error naming it.
+pub fn install(world: &mut World) -> Result<(), &'static str> {
     let bed = world
         .get_resource::<BlockRegistryResource>()
         .and_then(|registry| {
@@ -339,9 +344,13 @@ pub struct Tally {
 }
 
 impl Tally {
+    /// The players of every dimension. Whether those outside the Overworld
+    /// count is not measured (question Q15 of the change `dimensions`).
     fn of(world: &World, leaving: Option<Entity>) -> Self {
-        players(world, leaving)
-            .into_iter()
+        crate::dimension::worlds(world)
+            .enumerate()
+            // `leaving` is a player of the current world, the first one.
+            .flat_map(|(index, world)| players(world, leaving.filter(|_| index == 0)))
             .fold(Self::default(), |tally, (_, counts, sleeping)| Self {
                 uncounted: tally.uncounted + usize::from(!counts),
                 sleeping: tally.sleeping + usize::from(sleeping),
@@ -373,10 +382,7 @@ pub fn sleeping_players_event(
 /// The sleeping-players event to every player.
 pub fn send_sleeping_players(world: &mut World) {
     let packet = McpePacket::from(sleeping_players_event(world, None));
-    let mut sessions = world.query_filtered::<&PlayerSession, With<Player>>();
-    for session in sessions.iter(world) {
-        let _ = session.send(packet.clone());
-    }
+    crate::dimension::broadcast(world, &packet);
 }
 
 /// A player clicked `pos`: `None` when it is not a bed, else `Some(false)`

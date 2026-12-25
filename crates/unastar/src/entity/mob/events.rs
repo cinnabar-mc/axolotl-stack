@@ -240,8 +240,8 @@ impl MobFacts<'_> {
     fn underground(&self, entity: Entity) -> Option<bool> {
         let feet = self.feet(entity)?.floor().as_ivec3();
         let registry = self.world.registry();
-        let top = crate::world::chunk::MIN_Y + crate::world::chunk::SUBCHUNK_COUNT as i32 * 16;
-        Some((feet.y.max(crate::world::chunk::MIN_Y)..top).any(|y| {
+        let build = crate::dimension::build_range(self.world);
+        Some((feet.y.max(build.start)..build.end).any(|y| {
             self.world
                 .block_at(IVec3::new(feet.x, y, feet.z))
                 .and_then(|state| registry.get_by_runtime_id(state))

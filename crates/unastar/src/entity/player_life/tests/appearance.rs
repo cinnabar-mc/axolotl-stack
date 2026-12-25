@@ -519,6 +519,43 @@ fn a_skin_change_reaches_the_others_and_later_joiners() {
     assert!(listed, "a late joiner's player list has the new skin");
 }
 
+/// Skins are the whole server's: one changed in a dimension is seen in the
+/// others, both ways.
+#[test]
+fn a_skin_change_reaches_the_other_dimensions() {
+    use crate::dimension::Dimension;
+    let mut h = harness(Difficulty::Normal);
+    let mut viewer = h
+        .server
+        .in_dimension(Dimension::Nether, |server| {
+            join(server, VIEWER, "Alex", HOME, None)
+        })
+        .expect("the server runs the Nether");
+    h.route(skin_change(SESSION, new_skin("here")));
+    h.settle_skins();
+    h.tick();
+    assert_eq!(skins(&drain(&mut viewer)), ["here"]);
+
+    h.drain();
+    h.route_as(VIEWER, skin_change(VIEWER, new_skin("there")));
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    let changed = loop {
+        h.tick();
+        let change = h.drain().into_iter().find_map(|packet| match packet {
+            McpePacketData::PlayerSkinPacket(change) => Some(change),
+            _ => None,
+        });
+        if let Some(change) = change {
+            break change;
+        }
+        assert!(std::time::Instant::now() < deadline, "never shown");
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    };
+    assert_eq!(&*changed.serialized_skin.id, "there");
+    assert_eq!(changed.uuid.to_string(), uuid(VIEWER));
+    assert!(skins(&drain(&mut viewer)).is_empty(), "not echoed");
+}
+
 fn piece(
     piece_type: EnumsSharedTypespersonaPieceType,
 ) -> jolyne::valentine::types::SerializedPersonaPieceHandle {

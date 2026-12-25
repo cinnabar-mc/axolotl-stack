@@ -5,7 +5,6 @@
 use bevy_ecs::prelude::*;
 use glam::DVec3;
 use jolyne::valentine::McpePacket;
-use std::collections::HashMap;
 use std::sync::Arc;
 use tokio::sync::mpsc;
 
@@ -61,42 +60,6 @@ pub struct PlayerProviderResource(pub Arc<dyn crate::storage::PlayerProvider>);
 /// Last-position store, present only when saving previous positions is enabled.
 #[derive(Resource)]
 pub struct PlayerDataStoreResource(pub Arc<crate::config::PlayerDataStore>);
-
-/// Mapping from session ID to ECS entity.
-#[derive(Resource, Default)]
-pub struct SessionEntityMap {
-    map: HashMap<SessionId, Entity>,
-}
-
-impl SessionEntityMap {
-    pub fn insert(&mut self, session_id: SessionId, entity: Entity) {
-        self.map.insert(session_id, entity);
-    }
-
-    pub fn remove(&mut self, session_id: SessionId) -> Option<Entity> {
-        self.map.remove(&session_id)
-    }
-
-    pub fn get(&self, session_id: SessionId) -> Option<Entity> {
-        self.map.get(&session_id).copied()
-    }
-
-    pub fn contains(&self, session_id: SessionId) -> bool {
-        self.map.contains_key(&session_id)
-    }
-
-    pub fn len(&self) -> usize {
-        self.map.len()
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.map.is_empty()
-    }
-
-    pub fn iter(&self) -> impl Iterator<Item = (SessionId, Entity)> + '_ {
-        self.map.iter().map(|(&k, &v)| (k, v))
-    }
-}
 
 /// Data needed to spawn a player entity.
 pub struct PlayerSpawnData {

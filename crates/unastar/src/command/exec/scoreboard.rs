@@ -34,6 +34,7 @@
 //! data ([`crate::world::scoreboard::sync_score_tags`]).
 
 use crate::command::args::Operation;
+use crate::command::context::entity_name;
 use crate::command::prelude::*;
 use crate::entity::components::Player;
 use crate::world::scoreboard::{Display, DisplaySlot, ScoreHolder, Scoreboard, SortOrder};
@@ -396,12 +397,15 @@ fn holders(
             ctx.entities(Some(&Target::Name(name.clone())))
                 .ok()
                 .and_then(|found| found.first().copied())
-                .map_or_else(|| ScoreHolder::Fake(name.clone()), ScoreHolder::Entity),
+                .map_or_else(
+                    || ScoreHolder::Fake(name.clone()),
+                    |entity| ScoreHolder::of(ctx.world, entity),
+                ),
         ]),
         Some(selector) => Ok(ctx
             .entities(Some(selector))?
             .into_iter()
-            .map(ScoreHolder::Entity)
+            .map(|entity| ScoreHolder::of(ctx.world, entity))
             .collect()),
     }
 }
@@ -412,12 +416,15 @@ fn holders(
 /// [`OFFLINE_PLAYER_NAME`].
 fn holder_name(ctx: &CommandContext<'_>, holder: &ScoreHolder) -> String {
     match holder {
-        ScoreHolder::Entity(entity) if ctx.world.get::<Player>(*entity).is_some() => {
-            ctx.name(*entity)
+        ScoreHolder::Entity(actor) => {
+            let world = actor.world(ctx.world).unwrap_or(ctx.world);
+            if world.get::<Player>(actor.entity()).is_some() {
+                return entity_name(world, actor.entity());
+            }
+            super::visuals::runtime_id(world, actor.entity())
+                .unwrap_or_default()
+                .to_string()
         }
-        ScoreHolder::Entity(entity) => super::visuals::runtime_id(ctx.world, *entity)
-            .unwrap_or_default()
-            .to_string(),
         ScoreHolder::Fake(name) => name.clone(),
         ScoreHolder::UnloadedActor(id) => id.to_string(),
         ScoreHolder::OfflinePlayer(_) => OFFLINE_PLAYER_NAME.to_owned(),
@@ -807,9 +814,10 @@ fn change_entry(
                 fake_player_name: name.as_str().into(),
             })
         }
-        ScoreHolder::Entity(entity) => {
-            let unique_id = super::visuals::runtime_id(world, *entity).unwrap_or(-1);
-            if world.get::<Player>(*entity).is_some() {
+        ScoreHolder::Entity(actor) => {
+            let world = actor.world(world).unwrap_or(world);
+            let unique_id = super::visuals::runtime_id(world, actor.entity()).unwrap_or(-1);
+            if world.get::<Player>(actor.entity()).is_some() {
                 SetScorePacketScoreInfoItem::ChangePlayerScore(ChangePlayerScorejson {
                     action: "changeplayer".into(),
                     scoreboard_id,

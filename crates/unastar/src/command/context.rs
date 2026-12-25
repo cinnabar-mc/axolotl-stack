@@ -7,6 +7,8 @@ use super::parser::{CommandPosition, Coordinate, Target};
 use super::registry::CommandRegistry;
 use super::schema::CommandSchema;
 use super::selector::{Candidate, CarriedItem, Selector};
+pub use crate::dimension::Dimension;
+use crate::dimension::{self, ActorRef};
 use crate::entity::components::transform::{Position, Rotation};
 use crate::entity::components::{
     ArmourInventory, Experience, GameMode, InputLocks, MainInventory, OffhandSlot, Player,
@@ -30,22 +32,20 @@ pub struct Operator;
 /// Where a command came from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SourceKind {
-    Player(Entity),
+    Player(ActorRef),
     /// Another actor, as `/execute as @e[type=cow]` makes the source.
-    Actor(Entity),
+    Actor(ActorRef),
     /// The server console (dedicated-server origin).
     Server,
 }
 
-/// The dimension a command runs in (`/execute in`). unastar runs only the
-/// overworld; in the others nothing is loaded and no actor lives, which is
-/// how BDS answers in a dimension where nothing is loaded.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub enum Dimension {
-    #[default]
-    Overworld,
-    Nether,
-    TheEnd,
+impl SourceKind {
+    pub const fn actor(self) -> Option<ActorRef> {
+        match self {
+            Self::Player(actor) | Self::Actor(actor) => Some(actor),
+            Self::Server => None,
+        }
+    }
 }
 
 /// The executing source: identity, permission and position.
@@ -57,7 +57,7 @@ pub struct CommandSource {
     pub permission: CommandPermission,
     /// The player whose rights `permission` is, whoever `/execute as` makes
     /// the source; `None` for the console.
-    pub authority: Option<Entity>,
+    pub authority: Option<ActorRef>,
     /// Feet position (the console is at the origin).
     pub position: DVec3,
     pub yaw: f32,
@@ -67,6 +67,10 @@ pub struct CommandSource {
     /// Height above `position` that local (`^`) coordinates start from: 0
     /// (the feet) unless `/execute anchored eyes` moved it to the eyes.
     pub anchor: f64,
+    /// Where `/execute in` moved the command. Commands do not reach another
+    /// world yet: anything but the Overworld, which stands for the world the
+    /// command runs in, has nothing loaded and no actor, which is how BDS
+    /// answers in a dimension where nothing is loaded.
     pub dimension: Dimension,
     /// `/execute` subcommands this context has come through, counting those
     /// of the `/execute` lines that ran it (bounded by
@@ -90,9 +94,9 @@ impl CommandSource {
             })
             .unwrap_or_default();
         Some(Self {
-            kind: SourceKind::Player(entity),
+            kind: SourceKind::Player(ActorRef::of(world, entity)),
             permission: player_permission(world, entity),
-            authority: Some(entity),
+            authority: Some(ActorRef::of(world, entity)),
             position: position - DVec3::Y * PLAYER_EYE_HEIGHT,
             yaw: rotation.yaw,
             pitch: rotation.pitch,
@@ -124,12 +128,16 @@ impl CommandSource {
     /// is gone runs without one, from the origin.
     pub fn resumed(self, world: &World) -> Self {
         let permission = match self.authority {
-            Some(player) => self.permission.min(player_permission(world, player)),
+            Some(player) => {
+                let has = player.world(world).map_or(CommandPermission::Any, |there| {
+                    player_permission(there, player.entity())
+                });
+                self.permission.min(has)
+            }
             None => self.permission,
         };
-        let gone = self
-            .entity()
-            .is_some_and(|entity| world.get_entity(entity).is_err());
+        let actor = self.kind.actor();
+        let gone = actor.is_some_and(|actor| actor.get(world).is_none());
         let authority = self.authority;
         let source = if gone { Self::server() } else { self };
         Self {
@@ -139,11 +147,10 @@ impl CommandSource {
         }
     }
 
+    /// The source's actor in the world the command runs in, which is the
+    /// actor's own ([`execute`](super::execute) goes there).
     pub fn entity(&self) -> Option<Entity> {
-        match self.kind {
-            SourceKind::Player(entity) | SourceKind::Actor(entity) => Some(entity),
-            SourceKind::Server => None,
-        }
+        self.kind.actor().map(ActorRef::entity)
     }
 }
 
@@ -350,13 +357,9 @@ impl<'w> CommandContext<'w> {
         }
     }
 
-    /// Sends a packet to every connected player.
+    /// Sends a packet to every connected player, in every dimension.
     pub fn broadcast(&mut self, packet: impl Into<McpePacket>) {
-        let packet = packet.into();
-        let mut sessions = self.world.query::<&PlayerSession>();
-        for session in sessions.iter(self.world) {
-            let _ = session.send(packet.clone());
-        }
+        dimension::broadcast(self.world, &packet.into());
     }
 
     /// Feet position of an entity.
@@ -459,7 +462,7 @@ fn scores(world: &World, entity: Entity) -> Vec<(String, i32)> {
         .get_resource::<Scoreboard>()
         .map_or_else(Vec::new, |board| {
             board
-                .scores_of(&ScoreHolder::Entity(entity))
+                .scores_of(&ScoreHolder::of(world, entity))
                 .into_iter()
                 .map(|(objective, score)| (objective.name.clone(), score))
                 .collect()

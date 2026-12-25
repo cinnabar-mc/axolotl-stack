@@ -151,10 +151,14 @@ pub fn run_early_commands(world: &mut World) {
 }
 
 /// Exclusive ECS system: runs queued player commands, then console lines.
+/// Those and the scheduled functions are the home dimension's to run.
 pub fn run_commands(world: &mut World) {
     let requests = std::mem::take(&mut world.resource_mut::<PendingCommands>().0);
     for (entity, request) in requests {
         run_player_request(world, entity, request);
+    }
+    if !crate::dimension::is_home(world) {
+        return;
     }
     let lines = world
         .get_resource::<ConsoleCommands>()

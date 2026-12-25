@@ -62,6 +62,7 @@ pub mod prelude {
     pub use glam::{DVec3, IVec3};
 }
 
+use crate::dimension::{self, ActorRef};
 use bevy_ecs::prelude::*;
 use parser::ParseError;
 
@@ -73,13 +74,23 @@ pub const FLAG_NOT_CHEAT: u16 = 0x80;
 /// Unknown names answer `commands.generic.unknown`; commands above the
 /// source's permission level answer `commands.generic.error.permissions`, as
 /// BDS does. An output without messages (`/say`, `/me`) is not sent.
+///
+/// It runs in the dimension the source's actor is in; the console's runs in
+/// `world`.
 pub fn execute(world: &mut World, source: CommandSource, line: &str) -> CommandOutput {
-    if !world.contains_resource::<CommandRegistry>() {
-        world.insert_resource(CommandRegistry::vanilla());
-    }
-    world.resource_scope(|world, registry: Mut<CommandRegistry>| {
-        dispatch(world, &registry, source, line)
+    let dimension = source
+        .kind
+        .actor()
+        .map_or_else(|| Dimension::of(world), ActorRef::dimension);
+    dimension::within(world, dimension, |world| {
+        if !world.contains_resource::<CommandRegistry>() {
+            world.insert_resource(CommandRegistry::vanilla());
+        }
+        world.resource_scope(|world, registry: Mut<CommandRegistry>| {
+            dispatch(world, &registry, source, line)
+        })
     })
+    .expect("actors are in dimensions the server runs")
 }
 
 /// Runs a line a player typed: [`execute`] as the player, then BDS's admin
@@ -92,19 +103,22 @@ pub fn run_as_player(world: &mut World, player: Entity, line: &str) -> Option<Co
     let name = source.name.clone();
     let output = execute(world, source, line);
     if output.is_success() {
-        let mut operators = world.query_filtered::<
-            (Entity, &crate::entity::components::PlayerSession),
-            (With<Operator>, Without<exec::Kicked>),
-        >();
-        for (operator, session) in operators.iter(world) {
-            if operator == player {
-                continue;
+        let player = ActorRef::of(world, player);
+        dimension::each_world(world, |world| {
+            let mut operators = world.query_filtered::<
+                (Entity, &crate::entity::components::PlayerSession),
+                (With<Operator>, Without<exec::Kicked>),
+            >();
+            for (operator, session) in operators.iter(world) {
+                if ActorRef::of(world, operator) == player {
+                    continue;
+                }
+                for message in output.messages.iter().filter(|m| m.success) {
+                    let text = output::admin_text(&name, &message.key, &message.params);
+                    let _ = session.send(text.into());
+                }
             }
-            for message in output.messages.iter().filter(|m| m.success) {
-                let _ =
-                    session.send(output::admin_text(&name, &message.key, &message.params).into());
-            }
-        }
+        });
     }
     Some(output)
 }

@@ -78,6 +78,8 @@ pub(crate) use blocks::{commit_block_event, reject_block_event};
 pub use commands::ConsoleCommands;
 pub use containers::{command_container_slots, command_set_container_slot};
 pub use inventory::RequestIdAssignments;
+pub(crate) use inventory::actor_pick::ActorPickItems;
+pub(crate) use inventory::stations::StationRules;
 pub(crate) use inventory::{send_armour_slot, send_offhand};
 pub(crate) use items::{PICKUP_REACH, item_descriptor, player_box};
 pub(crate) use items::{send_slot, world_stack};
@@ -91,8 +93,10 @@ pub(crate) use plugins::queue_actions;
 use std::sync::Arc;
 use tracing::{error, info, warn};
 
+use crate::dimension::{self, ActorRef, Dimension, DimensionRules, OnlinePlayers, ParkedWorlds};
 use crate::ecs::{
-    CleanupSet, EntityLogicSet, NetworkSendSet, PacketApplySet, PhysicsSet, UnastarEcs,
+    CleanupSet, DimensionTick, EntityLogicSet, NetworkSendSet, PacketApplySet, PhysicsSet,
+    TickCounter, UnastarEcs,
 };
 use crate::entity::bundles::PlayerBundle;
 use crate::entity::components::transform::{Position, Rotation};
@@ -124,7 +128,6 @@ use crate::world::ecs::{
 pub use super::config::ServerConfig;
 pub use types::{
     ItemEntityIdCounter, PlayerPersistenceData, PlayerSpawnData, ServerConfigResource,
-    SessionEntityMap,
 };
 
 use inventory::stations::enchanting::PlayerEnchanting;
@@ -222,7 +225,7 @@ pub(crate) fn player_record(world: &World, entity: Entity) -> Option<(uuid::Uuid
             uuid: uuid.to_string(),
             position: position.to_array(),
             rotation: [rotation.yaw, rotation.pitch],
-            dimension: world.resource::<ServerConfigResource>().0.world.dimension,
+            dimension: Dimension::of(world).wire(),
             game_mode: game_mode_to_storage_id(*world.get::<GameMode>(entity)?),
             health: health.current,
             max_health: health.max,
@@ -457,10 +460,12 @@ impl GameServer {
         start_game_state.apply(&mut world_template.start_game_template);
 
         let world_template = Arc::new(world_template);
-        let world_config = config.world;
+        let home = Dimension::try_from(config.world.dimension)
+            .expect("`world.dimension` is checked when the config is loaded");
         let mut ecs = UnastarEcs::new();
 
-        // Insert all game state as ECS Resources
+        // What belongs to the server and not to one dimension
+        // (`dimension::scope` lists it all).
         ecs.world_mut().insert_resource(definitions);
         ecs.world_mut().insert_resource(actor_properties);
         ecs.world_mut().insert_resource(mobs);
@@ -482,12 +487,11 @@ impl GameServer {
         ecs.world_mut().insert_resource(start_game_state);
         ecs.world_mut()
             .insert_resource(roster::OnlineRoster::default());
+        ecs.world_mut().init_resource::<OnlinePlayers>();
         ecs.world_mut()
             .init_resource::<crate::world::clock::ClockSync>();
         ecs.world_mut()
             .init_resource::<crate::command::CommandRegistry>();
-        ecs.world_mut().init_resource::<commands::PendingCommands>();
-        ecs.world_mut().init_resource::<commands::CommandOrder>();
         ecs.world_mut().insert_resource(ItemEntityIdCounter(100000));
         ecs.world_mut()
             .insert_resource(types::RecipeRegistryResource(Arc::new(recipes)));
@@ -495,19 +499,76 @@ impl GameServer {
             .insert_resource(types::CraftingCatalogResource(crafting_catalog));
         ecs.world_mut()
             .insert_resource(types::CraftingExecutorResource(Arc::new(crafting_executor)));
+        ecs.world_mut().init_resource::<StreamStats>();
+        ecs.world_mut().init_resource::<hunger::ExhaustionValues>();
+        // Player damage, death and respawn; players respawn where the
+        // template spawns them until the runtime resolves the world spawn.
+        crate::entity::player_life::install(
+            ecs.world_mut(),
+            crate::server::connect::spawn_to_dvec3(&world_template.start_game_template.position),
+        )
+        .expect("vanilla player definition");
+        Self::install_rules(&mut ecs, items, blocks);
+
+        // A server configured to run another dimension runs only that one.
+        let (runs, rules) = if home == Dimension::Overworld {
+            (Dimension::ALL.to_vec(), DimensionRules::vanilla(home))
+        } else {
+            (vec![home], DimensionRules::alone())
+        };
+        ecs.world_mut().insert_resource(dimension::Home);
         ecs.world_mut()
-            .init_resource::<crate::entity::EntityRandom>();
-        ecs.world_mut().init_resource::<falling::GravityChecks>();
-        ecs.world_mut().insert_resource(SessionEntityMap::default());
-        ecs.world_mut().insert_resource(EntityGrid::default());
-        ecs.world_mut()
-            .insert_resource(ChunkManager::new(world_config));
-        ecs.world_mut()
-            .insert_resource(ChunkLoadConfig::from_server_config(&config));
+            .insert_resource(ParkedWorlds::new(runs, Self::build_world));
+        let chunks = ChunkManager::new(config.world);
+        Self::install_dimension(&mut ecs, home, rules, chunks, &config);
+
+        info!("Registries loaded");
+        Self { ecs }
+    }
+
+    /// The world of `dimension`, for a server whose current world is `current`.
+    fn build_world(current: &World, dimension: Dimension) -> World {
+        let config = &current.resource::<ServerConfigResource>().0;
+        let chunks = current
+            .resource::<ChunkManager>()
+            .sibling(crate::world::WorldConfig {
+                dimension: dimension.wire(),
+                ..config.world
+            });
+        let mut ecs = UnastarEcs::new();
+        let rules = DimensionRules::vanilla(dimension);
+        Self::install_dimension(&mut ecs, dimension, rules, chunks, config);
+        ecs.into_world()
+    }
+
+    /// Everything a dimension's world has for itself: its chunks and queues,
+    /// its observers and its schedule.
+    ///
+    /// It must not read or insert a server-wide resource: the Overworld has
+    /// them by now, but in another dimension's world they arrive only after
+    /// it is built ([`dimension::within`]), so that would panic there or bring
+    /// a second one. What a system needs of them it reads when it runs, and
+    /// what is compiled from them belongs to [`Self::install_rules`]. The test
+    /// `nested_dimensions_keep_their_own_things_and_share_the_servers` builds
+    /// all three.
+    fn install_dimension(
+        ecs: &mut UnastarEcs,
+        dimension: Dimension,
+        rules: DimensionRules,
+        mut chunks: ChunkManager,
+        config: &ServerConfig,
+    ) {
+        chunks.set_build_range(rules.build.clone());
+        ecs.world_mut().insert_resource(dimension);
+        ecs.world_mut().insert_resource(rules);
+        ecs.world_mut().insert_resource(chunks);
+        ecs.world_mut().insert_resource(ChunkLoadConfig {
+            dimension: dimension.wire(),
+            ..ChunkLoadConfig::from_server_config(config)
+        });
         ecs.world_mut().init_resource::<ColumnLoads>();
         ecs.world_mut()
             .init_resource::<crate::world::light::WorldLight>();
-        ecs.world_mut().init_resource::<StreamStats>();
         ecs.world_mut().init_resource::<ChunkTickingState>();
         ecs.world_mut()
             .init_resource::<bevy_ecs::message::Messages<BlockBroadcastEvent>>();
@@ -515,8 +576,16 @@ impl GameServer {
             .init_resource::<bevy_ecs::message::Messages<PlayerSpawnedEvent>>();
         ecs.world_mut()
             .init_resource::<bevy_ecs::message::Messages<PlayerDespawnedEvent>>();
+        ecs.world_mut()
+            .init_resource::<bevy_ecs::message::Messages<crate::entity::mob::state::MateRequest>>();
+        ecs.world_mut()
+            .init_resource::<crate::entity::EntityRandom>();
+        ecs.world_mut().init_resource::<falling::GravityChecks>();
+        ecs.world_mut().insert_resource(EntityGrid::default());
 
         // Per-domain packet queues and event buffers
+        ecs.world_mut().init_resource::<commands::PendingCommands>();
+        ecs.world_mut().init_resource::<commands::CommandOrder>();
         ecs.world_mut()
             .init_resource::<packet_queues::MovementPacketQueue>();
         ecs.world_mut()
@@ -539,16 +608,9 @@ impl GameServer {
         ecs.world_mut()
             .init_resource::<crate::entity::projectile::ThrowQueue>();
         ecs.world_mut().init_resource::<item_use::ItemUseQueue>();
-        ecs.world_mut().init_resource::<hunger::ExhaustionValues>();
         ecs.world_mut()
-            .init_resource::<bevy_ecs::message::Messages<crate::entity::mob::state::MateRequest>>();
-        // Player damage, death and respawn; players respawn where the
-        // template spawns them until the runtime resolves the world spawn.
-        crate::entity::player_life::install(
-            ecs.world_mut(),
-            crate::server::connect::spawn_to_dvec3(&world_template.start_game_template.position),
-        )
-        .expect("vanilla player definition");
+            .init_resource::<crate::entity::player_life::respawn::RespawnQueue>();
+        crate::entity::player_life::sleep::install_dimension(ecs.world_mut());
 
         ecs.world_mut().add_observer(on_block_changed);
         crate::world::scoreboard::install(ecs.world_mut());
@@ -1072,11 +1134,12 @@ impl GameServer {
                 .after(block_use::tick_scheduled_blocks)
                 .before(tick_block_breaking),
         );
-        // The weather changes before anything asks for it; its work on the
-        // ground and the fires follow the random ticks (exclusive: they edit
-        // chunks), lightning last.
+        // The weather changes before anything asks for it, once a tick for the
+        // whole server; its work on the ground and the fires follow the random
+        // ticks (exclusive: they edit chunks), lightning last.
         ecs.schedule_mut().add_systems(
             crate::world::weather::cycle::tick_weather
+                .run_if(dimension::at_home)
                 .in_set(EntityLogicSet)
                 .before(crate::world::clock::tick_world_clock)
                 .before(tick_age),
@@ -1092,9 +1155,11 @@ impl GameServer {
                 .after(random_ticks::tick_random_blocks)
                 .before(tick_block_breaking),
         );
-        // The world clock advances before anything reads the time of day.
+        // The world clock advances before anything reads the time of day, once
+        // a tick for the whole server.
         ecs.schedule_mut().add_systems(
             crate::world::clock::tick_world_clock
+                .run_if(dimension::at_home)
                 .in_set(EntityLogicSet)
                 .before(crate::entity::spawning::natural_spawning)
                 .before(tick_age),
@@ -1122,7 +1187,11 @@ impl GameServer {
             .add_systems(cleanup_despawned_entities.in_set(CleanupSet));
         ecs.schedule_mut()
             .add_systems(crate::world::light::forget_unloaded_columns.in_set(CleanupSet));
+        crate::crafting::unlocks::register(ecs);
+    }
 
+    /// The item and block registries, and the rules compiled from them.
+    fn install_rules(ecs: &mut UnastarEcs, items: Arc<ItemRegistry>, blocks: BlockRegistry) {
         ecs.world_mut().insert_resource(
             books::BookItems::resolve(&items).expect("vanilla book and quill and written book"),
         );
@@ -1157,12 +1226,23 @@ impl GameServer {
         ecs.world_mut()
             .insert_resource(types::BlockRegistryResource(Arc::new(blocks)));
         crate::entity::spawning::install(ecs.world_mut());
-        crate::crafting::unlocks::register(&mut ecs);
+        crate::crafting::unlocks::install(ecs.world_mut());
         crate::entity::player_life::sleep::install(ecs.world_mut())
             .expect("vanilla beds and monster family");
+    }
 
-        info!("Registries loaded");
-        Self { ecs }
+    /// Runs `f` with `dimension` as the current one: every method of the
+    /// server then means that dimension's world. Like [`dimension::within`],
+    /// `None` when the server does not run it.
+    pub(crate) fn in_dimension<R>(
+        &mut self,
+        dimension: Dimension,
+        f: impl FnOnce(&mut Self) -> R,
+    ) -> Option<R> {
+        let back = dimension::enter(self.ecs.world_mut(), dimension)?;
+        let result = f(self);
+        dimension::enter(self.ecs.world_mut(), back);
+        Some(result)
     }
 
     pub async fn save_all_players(&mut self) -> SaveCounts {
@@ -1292,14 +1372,13 @@ impl GameServer {
     }
 
     pub async fn save_player(&mut self, session_id: SessionId) -> bool {
-        let record = {
-            let world = self.ecs.world();
-            world
-                .resource::<SessionEntityMap>()
-                .get(session_id)
-                .and_then(|entity| player_record(world, entity))
-        };
-        let Some((uuid, data)) = record else {
+        let player = self.ecs.world().resource::<OnlinePlayers>().get(session_id);
+        let record = player.and_then(|player| {
+            player.within(self.ecs.world_mut(), |world, entity| {
+                player_record(world, entity)
+            })
+        });
+        let Some((uuid, data)) = record.flatten() else {
             return false;
         };
         self.save_player_record(uuid, &data).await == PlayerSave::Saved
@@ -1576,14 +1655,18 @@ impl GameServer {
         }
         // The id its scores are saved under: inserting it gives the player
         // back the scores it had when it left.
-        player.insert(unique_id.map_or_else(
+        let unique_id = unique_id.map_or_else(
             crate::world::scoreboard::PlayerUniqueId::fresh,
             crate::world::scoreboard::PlayerUniqueId,
-        ));
+        );
+        player.insert(unique_id);
 
-        if let Some(mut session_map) = self.ecs.world_mut().get_resource_mut::<SessionEntityMap>() {
-            session_map.insert(data.session_id, entity);
-        }
+        let actor = ActorRef::of(self.ecs.world(), entity);
+        self.ecs.world_mut().resource_mut::<OnlinePlayers>().insert(
+            data.session_id,
+            unique_id,
+            actor,
+        );
         // Plugins see the join (`on-player-join`) once the client has spawned:
         // `send_spawn_status` queues it when it clears `AwaitingSpawnStatus`.
 
@@ -1622,59 +1705,76 @@ impl GameServer {
     /// players stay spawned so they can still be saved afterwards.
     pub fn queue_quit_for_online_players(&mut self) -> usize {
         let world = self.ecs.world_mut();
-        let entities: Vec<Entity> = world
-            .get_resource::<SessionEntityMap>()
-            .map(|sessions| sessions.iter().map(|(_, entity)| entity).collect())
-            .unwrap_or_default();
-        if let Some(mut events) = world.get_resource_mut::<crate::ecs::events::EventBuffer>() {
-            for &entity in &entities {
-                events.push(crate::ecs::events::ServerEvent::PlayerQuit { entity });
+        let online: Vec<ActorRef> = world
+            .resource::<OnlinePlayers>()
+            .iter()
+            .map(|(_, player)| player)
+            .collect();
+        dimension::each_world(world, |world| {
+            for player in &online {
+                let Some(entity) = player.entity_in(world) else {
+                    continue;
+                };
+                world
+                    .resource_mut::<crate::ecs::events::EventBuffer>()
+                    .push(crate::ecs::events::ServerEvent::PlayerQuit { entity });
             }
-        }
-        entities.len()
+        });
+        online.len()
     }
 
     pub fn despawn_player(&mut self, session_id: SessionId) {
-        let entity = {
-            if let Some(mut map) = self.ecs.world_mut().get_resource_mut::<SessionEntityMap>() {
-                map.remove(session_id)
-            } else {
-                None
-            }
-        };
+        let player = self
+            .ecs
+            .world_mut()
+            .resource_mut::<OnlinePlayers>()
+            .remove(session_id);
         self.ecs
             .world()
             .resource::<roster::OnlineRoster>()
             .leave(session_id);
-        if let Some(entity) = entity {
-            // A rider leaving gets off, a sleeper leaving frees its bed.
-            crate::entity::riding::dismount(
-                self.ecs.world_mut(),
-                entity,
-                crate::entity::riding::Leave::Unseated,
-            );
-            crate::entity::player_life::sleep::wake(
-                self.ecs.world_mut(),
-                entity,
-                crate::entity::player_life::sleep::WakeCause::Gone,
-            );
-            self.announce_leave(entity);
-            // Every leave path (disconnect packet, network drop) ends here, so
-            // plugins see exactly one `on-player-quit` per online player.
-            if let Some(mut events) = self
-                .ecs
-                .world_mut()
-                .get_resource_mut::<crate::ecs::events::EventBuffer>()
-            {
-                events.push(crate::ecs::events::ServerEvent::PlayerQuit { entity });
-            }
-            self.ecs.world_mut().despawn(entity);
+        if let Some(player) = player {
+            self.in_dimension(player.dimension(), |server| {
+                server.remove_player(player.entity());
+            });
             info!(session_id, "Player despawned");
         }
     }
 
+    /// Takes the leaving player `entity` out of the current dimension.
+    fn remove_player(&mut self, entity: Entity) {
+        // A rider leaving gets off, a sleeper leaving frees its bed.
+        crate::entity::riding::dismount(
+            self.ecs.world_mut(),
+            entity,
+            crate::entity::riding::Leave::Unseated,
+        );
+        crate::entity::player_life::sleep::wake(
+            self.ecs.world_mut(),
+            entity,
+            crate::entity::player_life::sleep::WakeCause::Gone,
+        );
+        self.announce_leave(entity);
+        // Every leave path (disconnect packet, network drop) ends here, so
+        // plugins see exactly one `on-player-quit` per online player.
+        if let Some(mut events) = self
+            .ecs
+            .world_mut()
+            .get_resource_mut::<crate::ecs::events::EventBuffer>()
+        {
+            events.push(crate::ecs::events::ServerEvent::PlayerQuit { entity });
+        }
+        self.ecs.world_mut().despawn(entity);
+    }
+
+    /// One server tick: each dimension that is awake runs its schedule, the
+    /// home first, then the tick counts.
     pub fn tick(&mut self) {
-        self.ecs.tick();
+        let world = self.ecs.world_mut();
+        for dimension in dimension::awake(world) {
+            dimension::within(world, dimension, |world| world.run_schedule(DimensionTick));
+        }
+        world.resource_mut::<TickCounter>().increment();
     }
 
     fn build_creative_content(
@@ -2808,7 +2908,7 @@ mod saved_inventory_validation_tests {
             server
                 .ecs
                 .world()
-                .resource::<SessionEntityMap>()
+                .resource::<OnlinePlayers>()
                 .get(42)
                 .is_none()
         );

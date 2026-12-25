@@ -42,6 +42,8 @@ use parking_lot::Mutex;
 use uuid::Uuid;
 use valentine::bedrock::codec::{BedrockCodec, BedrockSized, NbtCompoundBody};
 
+use crate::dimension::ActorRef;
+
 /// Player colours (ARGB) in the order BDS 1.26.51 hands them out (21 players
 /// online at once in the `twenty-one-players` roster fixture).
 pub const PLAYER_COLOURS: [u32; 13] = [
@@ -263,14 +265,36 @@ pub fn before_start_game(
     ]
 }
 
+/// A player online, in whatever dimension.
+#[derive(Clone, Copy)]
+pub struct Online<'w> {
+    /// The world the player is in. If that is not the current one, it holds
+    /// the player's components but no server-wide resource.
+    pub world: &'w World,
+    pub player: Entity,
+    pub entry: &'w RosterEntry,
+}
+
+impl Online<'_> {
+    pub fn actor(&self) -> ActorRef {
+        ActorRef::of(self.world, self.player)
+    }
+}
+
 /// Every online player with its entry, in join order (unique ids are
 /// handed out in session order).
-pub fn online(world: &World) -> Vec<(Entity, &RosterEntry)> {
-    let Some(mut query) = world.try_query::<(Entity, &RosterEntry)>() else {
-        return Vec::new();
-    };
-    let mut online: Vec<(Entity, &RosterEntry)> = query.iter(world).collect();
-    online.sort_by_key(|(entity, entry)| (entry.unique_id(), *entity));
+pub fn online(world: &World) -> Vec<Online<'_>> {
+    let mut online = Vec::new();
+    for world in crate::dimension::worlds(world) {
+        if let Some(mut query) = world.try_query::<(Entity, &RosterEntry)>() {
+            online.extend(query.iter(world).map(|(player, entry)| Online {
+                world,
+                player,
+                entry,
+            }));
+        }
+    }
+    online.sort_by_key(|online| (online.entry.unique_id(), online.player));
     online
 }
 

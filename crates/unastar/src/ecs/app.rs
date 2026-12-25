@@ -7,12 +7,10 @@ use super::events::{ActionQueue, EventBuffer};
 use super::resources::*;
 use super::schedules::*;
 
-/// Main ECS application wrapper for Unastar.
-///
-/// Manages the ECS World and schedules for the game tick loop.
+/// Main ECS application wrapper for Unastar: one dimension's world, its
+/// schedule ([`DimensionTick`]) included.
 pub struct UnastarEcs {
     world: World,
-    tick_schedule: Schedule,
 }
 
 impl UnastarEcs {
@@ -31,7 +29,7 @@ impl UnastarEcs {
         world.insert_resource(TickStages::default());
 
         // Build tick schedule with ordered system sets
-        let mut tick_schedule = Schedule::default();
+        let mut tick_schedule = Schedule::new(DimensionTick);
         tick_schedule.configure_sets(
             (
                 PacketApplySet,
@@ -43,9 +41,6 @@ impl UnastarEcs {
             )
                 .chain(),
         );
-
-        // Add the tick increment system to cleanup
-        tick_schedule.add_systems(increment_tick.in_set(CleanupSet));
 
         // Stage markers between the sets (see `TickStages`).
         tick_schedule.add_systems((
@@ -71,15 +66,8 @@ impl UnastarEcs {
                 .before(CleanupSet),
         ));
 
-        Self {
-            world,
-            tick_schedule,
-        }
-    }
-
-    /// Run one game tick.
-    pub fn tick(&mut self) {
-        self.tick_schedule.run(&mut self.world);
+        world.add_schedule(tick_schedule);
+        Self { world }
     }
 
     /// Get mutable access to the ECS world.
@@ -92,9 +80,17 @@ impl UnastarEcs {
         &self.world
     }
 
+    /// The world alone, to park it ([`crate::dimension`]).
+    pub fn into_world(self) -> World {
+        self.world
+    }
+
     /// Get the tick schedule for adding systems.
     pub fn schedule_mut(&mut self) -> &mut Schedule {
-        &mut self.tick_schedule
+        self.world
+            .get_resource_or_init::<Schedules>()
+            .into_inner()
+            .entry(DimensionTick)
     }
 }
 
@@ -102,9 +98,4 @@ impl Default for UnastarEcs {
     fn default() -> Self {
         Self::new()
     }
-}
-
-/// System to increment the tick counter each tick.
-fn increment_tick(mut tick: ResMut<TickCounter>) {
-    tick.increment();
 }

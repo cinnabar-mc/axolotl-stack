@@ -1,5 +1,6 @@
 //! Projectile flight: one tick of movement, collision and hit resolution.
 
+use std::ops::Range;
 use std::sync::Arc;
 
 use bevy_ecs::prelude::*;
@@ -31,7 +32,6 @@ use crate::entity::systems::physics::{collect_block_boxes, living_liquid};
 use crate::registry::block::LiquidKind;
 use crate::registry::collision::Aabb;
 use crate::server::game::player_box;
-use crate::world::chunk::{MIN_Y, SUBCHUNK_COUNT};
 
 /// How far every target's box is grown on a projectile's `ticks`-th flight.
 fn target_growth(ticks: u64) -> f64 {
@@ -127,7 +127,7 @@ fn step(
     // Frozen until its chunk loads, like every physics body; a stuck
     // projectile no longer flies.
     let loaded = world.block_at(from.floor().as_ivec3()).is_some();
-    if left_the_world(from.y, loaded, rules) {
+    if left_the_world(from.y, &world.build_range(), loaded, rules) {
         world.despawn(projectile);
         return;
     }
@@ -273,9 +273,9 @@ fn step(
 /// each would stay in memory for good. A pearl ends where the loaded chunks
 /// do as well: waiting there, it would take its thrower along whenever that
 /// chunk loads (what BDS does with one is not measured).
-fn left_the_world(y: f64, loaded: bool, rules: &ProjectileRules) -> bool {
-    let bottom = f64::from(MIN_Y);
-    let top = bottom + f64::from(SUBCHUNK_COUNT) * 16.0;
+fn left_the_world(y: f64, build: &Range<i32>, loaded: bool, rules: &ProjectileRules) -> bool {
+    let bottom = f64::from(build.start);
+    let top = f64::from(build.end);
     let floats = rules.gravity <= 0.0;
     y < bottom - OUT_OF_WORLD_DEPTH
         || (!loaded && (floats || rules.teleport_owner))
