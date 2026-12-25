@@ -68,8 +68,8 @@ until then [`order_rest`, `jukebox`].
 keeps it. When one leaves the area by `/tp`, the order changes to one grouped by chunk, oldest first within each, and making a
 new entity brings the first order back. Both runs agree tick by tick, but no rule was found that covers all of it.
 
-Ours: entities first. Then the chunks one after the other in this order, each with its random ticks and its scheduled ticks (sand,
-water, coral). Then block actors, pistons, fire and the circuit, each over the whole world (`server/game/chunk_work.rs`, decision 0151).
+Ours: the same order (`server/game/chunk_work.rs`, decision 0151). Fire still runs over the whole world after the entities, stored commands
+after the circuit, and the order of the entities is our own.
 
 ## L2. The edge of the simulation distance
 
@@ -286,8 +286,8 @@ All from [`hoppers`], every tick read.
 - A **hopper minecart** pulls one item every 2 ticks (four times a hopper's rate) from the chest above, and a hopper below it
   empties it at the usual 8 ticks.
 
-Ours: the same clock, cooldown and random order (`chunk_work/tests/machines.rs`, four of the scenes). Not compared yet: two hoppers under
-one double chest, and a cooldown that runs on under power.
+Ours: the same clock, cooldown and random order (`chunk_work/tests/machines.rs`, four of the scenes). A hopper minecart takes one every
+other tick, as here. Not compared yet: two hoppers under one double chest, and a cooldown that runs on under power.
 
 ## Villagers (for #175)
 
