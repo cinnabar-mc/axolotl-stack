@@ -250,8 +250,10 @@ fn a_packs_projectile_is_no_faster_than_the_server_can_follow() {
             .next()
             .map(|(_, at, config)| (at.0, config.0.clone()))
     };
-    // Straight up, where the world is loaded all the way.
+    // Straight up, where the world is loaded all the way, from above the platform a void
+    // world has.
     let player = h.player;
+    h.world().get_mut::<Position>(player).unwrap().0.y = 40.0;
     let look = &mut h.world().get_mut::<Rotation>(player).unwrap();
     look.pitch = -90.0;
     assert_eq!(click(&mut h, "ours:rocket_item", 1, None), 0);
