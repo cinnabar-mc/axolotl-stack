@@ -8251,11 +8251,6 @@
      "sha256": "6cce8300c6a4edcaf776b8942933f2ee534da28fe9a43e202e3858cd62237872"
     },
     {
-     "path": "technical/locked_offers.json",
-     "rows": 3,
-     "sha256": "6cce8300c6a4edcaf776b8942933f2ee534da28fe9a43e202e3858cd62237872"
-    },
-    {
      "path": "technical/melting_1.json",
      "rows": 6,
      "sha256": "764a954e2e1cb9f93c63675d5ca274b736a002a4c4e52334bfb3a3acbac12c1f"
@@ -8424,11 +8419,6 @@
      "path": "technical/trade_asleep.json",
      "rows": 1,
      "sha256": "a4e8accf196eb4fe6b53d54e10302404866352b5364fdc3ccd8974b8bd79fff1"
-    },
-    {
-     "path": "technical/trade_left.json",
-     "rows": 1,
-     "sha256": "720dd7e270f14151ee4304f158056bd7671abde1ca6d1f70ab9b98539cc42cdc"
     },
     {
      "path": "technical/trade_left.json",
