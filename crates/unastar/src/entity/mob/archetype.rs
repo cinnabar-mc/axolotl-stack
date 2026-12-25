@@ -16,6 +16,7 @@ use thiserror::Error;
 use unastar_data::actor_components::ActorComponent;
 use unastar_data::actor_definitions::ActorDefinition;
 use unastar_data::actor_identifiers::ActorType;
+use unastar_data::actor_wire::ActorObservation;
 use unastar_rules::event::EventAction;
 use unastar_rules::filter::{BuiltinTest, Filter, Subject};
 use unastar_rules::molang::QueryRegistry;
@@ -126,8 +127,8 @@ fn supported_test(test: BuiltinTest, subject: Subject) -> bool {
         | BuiltinTest::RiderCount
         | BuiltinTest::OnGround
         | BuiltinTest::IsPanicking
-        | BuiltinTest::IsLeashed
         | BuiltinTest::IsPersistent
+        | BuiltinTest::IsLeashed
         | BuiltinTest::DistanceToNearestPlayer
         | BuiltinTest::InactivityTimer
         | BuiltinTest::InBlock
@@ -135,17 +136,24 @@ fn supported_test(test: BuiltinTest, subject: Subject) -> bool {
         | BuiltinTest::IsBrightness
         | BuiltinTest::IsSnowCovered
         | BuiltinTest::IsTemperatureValue
+        | BuiltinTest::IsTamed
+        | BuiltinTest::IsSitting
+        | BuiltinTest::OwnerDistance
+        | BuiltinTest::InNether
         | BuiltinTest::InContactWithWater => subject == Subject::Self_,
         BuiltinTest::IsSneakHeld
         | BuiltinTest::IsSprinting
         | BuiltinTest::WasLastHurtBy
-        | BuiltinTest::HasAbility => subject == Subject::Other,
+        | BuiltinTest::HasAbility
+        | BuiltinTest::IsLeashedTo
+        | BuiltinTest::IsOwner => subject == Subject::Other,
         // The world's clock and game rules: the same for every subject.
         BuiltinTest::IsDaytime | BuiltinTest::IsGameRule => true,
         BuiltinTest::IsFamily
         | BuiltinTest::HasComponent
         | BuiltinTest::HasEquipment
         | BuiltinTest::HasRangedWeapon
+        | BuiltinTest::HasContainerOpen
         | BuiltinTest::EnumProperty
         | BuiltinTest::InWater
         | BuiltinTest::IsUnderwater
@@ -307,10 +315,18 @@ impl MobArchetype {
             .unwrap_or(identifier);
         let actor_type = ActorType::from_name(runtime_identifier)
             .ok_or_else(|| ArchetypeError::NotNativeActor(runtime_identifier.to_owned()))?;
-        let definition = CompiledDefinition::compile(source, Arc::clone(kinds))?;
         let projectile_name = ActorComponent::Projectile.name();
         let projectile =
             source.components.contains_key(projectile_name) || FREE_ACTORS.contains(&actor_type);
+        // Before its components: no component that is still missing (the
+        // cushion's dismount mode) is what keeps such an actor out.
+        if !projectile
+            && !IMPLEMENTED_NON_LIVING.contains(&actor_type)
+            && observation(identifier).is_some_and(|observed| observed.attributes.is_empty())
+        {
+            return Err(ArchetypeError::NotLiving(identifier.to_owned()));
+        }
+        let definition = CompiledDefinition::compile(source, Arc::clone(kinds))?;
         if !projectile
             && source
                 .component_groups
@@ -340,10 +356,6 @@ impl MobArchetype {
             }
             seed => seed?,
         };
-        if !projectile && attribute_seed.is_empty() && !IMPLEMENTED_NON_LIVING.contains(&actor_type)
-        {
-            return Err(ArchetypeError::NotLiving(identifier.to_owned()));
-        }
         if actor_type == ActorType::ArmorStand {
             return Err(ArchetypeError::NativeClass(
                 identifier.to_owned(),
@@ -387,6 +399,12 @@ impl MobArchetype {
     }
 }
 
+/// What BDS's own summon of the actor showed, or the actor it is emitted as.
+fn observation(identifier: &str) -> Option<&'static ActorObservation> {
+    unastar_data::actor_wire::get(identifier)
+        .or_else(|| unastar_data::actor_wire::get_emitted(identifier))
+}
+
 /// AddActor attribute order and bounds from the native summon of this
 /// identifier. Current values are re-derived from the definition
 /// (`minecraft:health`, `minecraft:movement`) after composition; the other
@@ -395,8 +413,7 @@ impl MobArchetype {
 fn attribute_seed(
     identifier: &str,
 ) -> Result<(AttributeLayout, Box<[AttributeValue]>), ArchetypeError> {
-    let observed = unastar_data::actor_wire::get(identifier)
-        .or_else(|| unastar_data::actor_wire::get_emitted(identifier))
+    let observed = observation(identifier)
         .ok_or_else(|| ArchetypeError::NoAttributeObservation(identifier.to_owned()))?;
     let layout = AttributeLayout::new(
         observed

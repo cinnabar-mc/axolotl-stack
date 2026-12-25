@@ -526,7 +526,7 @@ pub struct Body {
     /// the sneaking box and the sneak's slow move ([`update_state`]).
     pub crouched: bool,
     /// The body's box does not fit where it is, but a low one does: it is
-    /// simulated as low as a swimmer ([`Body::crawl`]).
+    /// simulated as low as a swimmer ([`Body::fit`]).
     pub crawling: bool,
     /// The move vector is slowed as a sneak's this tick: sneaking, or let
     /// go of the sneak in this input ([`update_state`]).
@@ -702,7 +702,9 @@ impl Body {
                 continue;
             }
             let (axis, by) = way_out(&bb, &block, [0, 1, 2]);
-            if by.abs() <= authority::TINY + drift {
+            // Twice what [`slack`] allows at most: from x 65,536 on one `f32`
+            // step (0.0078) is more than that, and rounds into it.
+            if by.abs() <= 2.0 * authority::TINY + drift {
                 let mut out = [0.0; 3];
                 out[axis] = by;
                 bb = bb.offset(out);
@@ -714,20 +716,31 @@ impl Body {
         self.swept = Some((bb, self.feet, self.pose()));
     }
 
-    /// Keeps the body low, as a swimmer, while its box does not fit where it
-    /// is and a low one does: in a gap a client was trusted into, or that it
-    /// swam or glided into. With the box in the roof collisions would ignore
-    /// the roof.
-    fn crawl(&mut self, terrain: &impl Terrain) {
+    /// Settles the body where it is, moved by `push`: its box
+    /// ([`Body::rebuild_box`]) if something changed since its last move, then
+    /// whether it crawls. Every change of place or pose comes through here
+    /// before the body moves.
+    fn fit(&mut self, terrain: &impl Terrain, push: [f32; 3]) {
+        if push != [0.0; 3] || !self.has_box() {
+            self.rebuild_box(terrain, push);
+        }
         let now = self.aabb();
         self.crawling = false;
         if self.pose() == Pose::Low {
             return;
         }
+        // Low, as a swimmer, while the box is in a block a low one would clear:
+        // in a gap a client was trusted into, or that the body swam or glided
+        // into, or under a block just put there. Collisions would ignore that
+        // block. Asked block by block, for another one can be in the gap; and a
+        // low box barely in the roof still clears it.
         let bb = now.with_height(self.pose().height());
-        let low = now.with_height(Pose::Low.height());
-        let blocks = collisions(terrain, &bb);
-        self.crawling = blocks.iter().any(|b| bb.is_in(b)) && !blocks.iter().any(|b| low.is_in(b));
+        let low = now
+            .with_height(Pose::Low.height())
+            .inflate([-2.0 * authority::TINY; 3]);
+        self.crawling = collisions(terrain, &bb)
+            .iter()
+            .any(|b| bb.is_in(b) && !low.is_in(b));
         if !self.has_box() {
             self.rebuild_box(terrain, [0.0; 3]);
         }
@@ -1007,20 +1020,15 @@ pub fn slack(v: f32) -> f32 {
 /// Move the body one tick.
 pub fn step(body: &mut Body, controls: &Controls, terrain: &impl Terrain) -> Changes {
     let mut changes = Changes::default();
-    if !body.has_box() {
-        body.rebuild_box(terrain, [0.0; 3]);
-    }
+    body.fit(terrain, [0.0; 3]);
     let surroundings = Surroundings::of(body, controls, terrain);
     update_state(body, controls, surroundings, &mut changes);
     let push = surroundings.stand_push;
-    if push != [0.0; 3] || !body.has_box() {
-        // Standing up out of a block moves the standing box (rebuilt at the
-        // feet) out to its face, and stops the body on that axis after this
-        // move (`ceil_push_*`: the move is the push and the sneak's, and the
-        // next input walks from rest).
-        body.rebuild_box(terrain, push);
-    }
-    body.crawl(terrain);
+    // Standing up out of a block moves the standing box (rebuilt at the feet)
+    // out to its face, and stops the body on that axis after this move
+    // (`ceil_push_*`: the move is the push and the sneak's, and the next input
+    // walks from rest).
+    body.fit(terrain, push);
     if !terrain.loaded(&body.aabb().inflate([1.0, 1.0, 1.0])) {
         body.velocity = [0.0; 3];
         changes.frozen = true;
@@ -1034,6 +1042,7 @@ pub fn step(body: &mut Body, controls: &Controls, terrain: &impl Terrain) -> Cha
     if body.gliding && (body.on_ground || body.in_water) {
         body.gliding = false;
         changes.stopped_gliding = true;
+        body.fit(terrain, [0.0; 3]);
     }
     let y = body.feet[1];
     let mut swims = None;

@@ -6,14 +6,14 @@ use std::sync::Arc;
 
 use bevy_ecs::prelude::*;
 use bevy_ecs::world::EntityWorldMut;
+use jolyne::valentine::actor_data_i_ds as ids;
 use thiserror::Error;
 use unastar_data::actor_components::body;
 
 use super::blocks::NamedBlocks;
-use super::common::{
-    SelfEvent, SelfEventError, UnknownBlock, insert, insert_infallible, self_event,
-};
+use super::common::{SelfEvent, SelfEventError, UnknownBlock, insert_infallible, self_event};
 use crate::entity::components::AirSupply;
+use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::definition::{ComponentError, ComponentKindsBuilder, DefinitionError};
 use crate::entity::mob::constants::TICKS_PER_SECOND;
 
@@ -56,23 +56,25 @@ pub struct BreathableConfig {
 /// `minecraft:nameable`.
 #[derive(Component, Debug, Clone, PartialEq)]
 pub struct NameableConfig {
+    /// A name tag renames the mob.
     pub allow_name_tag_renaming: bool,
+    /// The name shows from afar, not only when looked at (actor data
+    /// `NAMETAG_ALWAYS_SHOW`, 1 for BDS's players, whose definition sets it).
     pub always_show: bool,
-    /// Events of special names: the names and the event of each
-    /// `name_actions` entry ("Johnny" on the vindicator).
-    pub name_events: Arc<[(Arc<[String]>, SelfEvent)]>,
-    /// Fired for any other name.
-    pub default_event: Option<SelfEvent>,
+    /// Special names and the event each fires.
+    name_actions: Arc<[(Arc<[String]>, SelfEvent)]>,
+    /// Fired for every other name.
+    default_trigger: Option<SelfEvent>,
 }
 
 impl NameableConfig {
-    /// The event of being named `name`.
+    /// The event being named `name` fires.
     pub fn event(&self, name: &str) -> Option<&SelfEvent> {
-        self.name_events
+        self.name_actions
             .iter()
             .find(|(names, _)| names.iter().any(|special| special == name))
             .map(|(_, event)| event)
-            .or(self.default_event.as_ref())
+            .or(self.default_trigger.as_ref())
     }
 }
 
@@ -100,20 +102,11 @@ pub fn register_component_kinds(
             entity.remove::<(BreathableConfig, AirSupply)>();
         },
     )?;
-    insert(builder, |b: body::Nameable| {
-        let mut name_events: Vec<(Arc<[String]>, SelfEvent)> = Vec::new();
-        for action in b.name_actions.into_iter().flatten() {
-            if let (Some(names), Some(event)) = (action.name_filter, &action.on_named) {
-                name_events.push((names.into(), self_event(event)?));
-            }
-        }
-        Ok::<_, BodyError>(NameableConfig {
-            allow_name_tag_renaming: b.allow_name_tag_renaming,
-            always_show: b.always_show,
-            name_events: name_events.into(),
-            default_event: b.default_trigger.as_ref().map(self_event).transpose()?,
-        })
-    })?;
+    builder.register(
+        |b: body::Nameable| Ok(compile_nameable(&b)?),
+        apply_nameable,
+        remove_nameable,
+    )?;
     insert_infallible(builder, |_: body::CannotBeAttacked| CannotBeAttacked)?;
     builder.register(
         |_: body::PushableByEntity| Ok(()),
@@ -158,6 +151,45 @@ pub(crate) fn compile_breathable(b: &body::Breathable) -> Result<BreathableConfi
     })
 }
 
+fn compile_nameable(b: &body::Nameable) -> Result<NameableConfig, BodyError> {
+    let actions = b
+        .name_actions
+        .iter()
+        .flatten()
+        .filter_map(|action| {
+            let event = action.on_named.as_ref()?;
+            let names: Arc<[String]> = action.name_filter.iter().flatten().cloned().collect();
+            Some(self_event(event).map(|event| (names, event)))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(NameableConfig {
+        allow_name_tag_renaming: b.allow_name_tag_renaming,
+        always_show: b.always_show,
+        name_actions: actions.into(),
+        default_trigger: b.default_trigger.as_ref().map(self_event).transpose()?,
+    })
+}
+
+fn apply_nameable(value: &NameableConfig, entity: &mut EntityWorldMut<'_>) {
+    if value.always_show {
+        show_name_always(entity, true);
+    }
+    entity.insert(value.clone());
+}
+
+fn remove_nameable(entity: &mut EntityWorldMut<'_>) {
+    let config = entity.take::<NameableConfig>();
+    if config.is_some_and(|config| config.always_show) {
+        show_name_always(entity, false);
+    }
+}
+
+fn show_name_always(entity: &mut EntityWorldMut<'_>, always: bool) {
+    if let Some(mut metadata) = entity.get_mut::<EntityMetadata>() {
+        metadata.set_byte(ids::NAMETAG_ALWAYS_SHOW, i8::from(always));
+    }
+}
+
 fn apply_breathable(value: &BreathableConfig, entity: &mut EntityWorldMut<'_>) {
     entity.insert((
         value.clone(),
@@ -173,4 +205,43 @@ fn set_pushable(entity: &mut EntityWorldMut<'_>, edit: impl FnOnce(&mut Pushable
         entity.insert(Pushable::default());
     }
     edit(&mut entity.get_mut::<Pushable>().expect("inserted above"));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn nameable(actor: &str) -> NameableConfig {
+        let definition = unastar_data::actor_definitions::get(actor).unwrap();
+        let body = definition.components["minecraft:nameable"].clone();
+        compile_nameable(&serde_json::from_value(body).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn a_special_name_fires_its_event_and_any_other_name_the_default_one() {
+        let vindicator = nameable("minecraft:vindicator");
+        let event = |name| vindicator.event(name).map(|event| event.0.to_string());
+        assert_eq!(event("Johnny").as_deref(), Some("minecraft:start_johnny"));
+        assert_eq!(event("johnny").as_deref(), Some("minecraft:stop_johnny"));
+        assert_eq!(nameable("minecraft:cow").event("Johnny"), None);
+    }
+
+    #[test]
+    fn always_show_shows_the_name_while_the_component_lasts() {
+        let player = nameable("minecraft:player");
+        assert!(player.always_show && !player.allow_name_tag_renaming);
+        let mut world = World::new();
+        let mut entity = world.spawn(EntityMetadata::living_base());
+        let shown = |entity: &EntityWorldMut<'_>| {
+            let metadata = entity.get::<EntityMetadata>().unwrap();
+            format!("{:?}", metadata.get(ids::NAMETAG_ALWAYS_SHOW).unwrap())
+        };
+        let hidden = shown(&entity);
+        apply_nameable(&player, &mut entity);
+        assert_ne!(shown(&entity), hidden);
+        remove_nameable(&mut entity);
+        assert_eq!(shown(&entity), hidden);
+        apply_nameable(&nameable("minecraft:cow"), &mut entity);
+        assert_eq!(shown(&entity), hidden);
+    }
 }

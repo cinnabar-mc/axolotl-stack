@@ -10,7 +10,7 @@ use unastar_rules::ids::Enchantment;
 use super::drowned::summon;
 use super::facets::{Arena, arena, block, floor};
 use super::raiders::{
-    EVOKER, GROUND, PILLAGER, VINDICATOR, health, held, hit, plain_weapon, still, target,
+    EVOKER, GROUND, PILLAGER, VINDICATOR, freeze, health, held, hit, plain_weapon, still, target,
     tough_player, without,
 };
 use crate::command::{CommandSource, execute};
@@ -23,7 +23,7 @@ use crate::entity::mob::components::{
 };
 use crate::entity::mob::gear::spawn::table_slot;
 use crate::entity::mob::gear::{GearSlot, MobEquipment, mainhand};
-use crate::entity::mob::life::naming::named;
+use crate::entity::mob::interaction::naming::name_mob;
 use crate::entity::mob::{MobKind, constants::TICKS_PER_SECOND};
 use crate::entity::projectile::enchanted::ArrowEnchants;
 use crate::entity::projectile::{ProjectileConfig, ProjectileFlight};
@@ -103,7 +103,7 @@ fn a_vindicator_named_johnny_attacks_everything_but_illagers() {
         }
         assert!(a.world().get_entity(cow).is_err() || health(&mut a, cow) < before);
         let pig = still(&mut a, "minecraft:pig", GROUND + DVec3::Z * 4.0);
-        named(a.world(), mob, "Bob");
+        name_mob(a.world(), mob, "Bob", None);
         a.ticks(60);
         assert_ne!(target(&mut a, mob), Some(pig), "Bob attacks a pig");
     }
@@ -158,7 +158,9 @@ fn arrows(a: &mut Arena) -> Vec<Entity> {
 /// `behavior.charge_held_item`, `behavior.ranged_attack`, `shooter`: with a
 /// target 6 blocks away a pillager loads its crossbow for 25 ticks with the
 /// crossbow's sounds, shoots it a second later as a mob's crossbow arrow,
-/// and loads it again; the arrows hurt.
+/// and loads it again; the arrows hurt. (It is held in place: free, it walks
+/// up to its target between two shots, and an arrow shot from there hits in
+/// the tick it is shot.)
 #[test]
 fn a_pillager_loads_its_crossbow_before_every_shot() {
     let mut a = floor(343, Difficulty::Normal, GameMode::Survival);
@@ -167,6 +169,7 @@ fn a_pillager_loads_its_crossbow_before_every_shot() {
     let mob = a.adult(PILLAGER, GROUND);
     assert_eq!(held(&mut a, mob).unwrap().0, "minecraft:crossbow");
     plain_weapon(&mut a, mob);
+    freeze(&mut a, mob);
     a.packets();
     // Tick by tick: loading, loaded, and the arrows so far.
     let (mut started, mut loaded, mut shots) = (Vec::new(), Vec::new(), Vec::new());

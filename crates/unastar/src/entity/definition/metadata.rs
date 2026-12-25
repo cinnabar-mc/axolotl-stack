@@ -293,17 +293,6 @@ impl EntityMetadata {
         self
     }
 
-    /// Add nametag.
-    pub fn with_nametag(mut self, name: &str) -> Self {
-        if !name.is_empty() {
-            self.set_string(actor_data_ids::NAME, name.to_string());
-            let mut flags = self.get_long(actor_data_ids::RESERVED_0).unwrap_or(0) as u64;
-            flags |= (1u64 << actor_flags::CAN_SHOW_NAME) | (1u64 << actor_flags::ALWAYS_SHOW_NAME);
-            self.set_long(actor_data_ids::RESERVED_0, flags as i64);
-        }
-        self
-    }
-
     pub fn set_byte(&mut self, key: u32, value: i8) -> bool {
         self.set_payload(
             key,

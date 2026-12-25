@@ -4,17 +4,19 @@ use std::collections::HashMap;
 
 use bevy_ecs::prelude::*;
 use glam::DVec3;
-use zuri_nbt::{NBTTag, encoding::LittleEndian, tag};
+use zuri_nbt::{NBTTag, tag};
 
 use crate::ecs::resources::TickCounter;
 use crate::entity::components::{Health, OnGround, Position, Rotation, Tags, Velocity};
 use crate::entity::definition::DefinitionState;
 use crate::entity::definition::properties::{ActorProperties, NamedPropertyValue};
 use crate::entity::mob::MobKind;
-use crate::entity::mob::components::Timer;
 use crate::entity::mob::components::spawn_entity::SpawnEntityTimers;
+use crate::entity::mob::components::{NameableConfig, Timer};
+use crate::entity::mob::interaction::naming::CustomName;
 use crate::entity::mob::life::ageing::BabyAge;
 use crate::entity::mob::state::{BreedCooldown, InLove, Persistent};
+use crate::item::nbt::write_sorted;
 
 use super::{
     FOLLOW_RANGE_ATTRIBUTE, HEALTH_ATTRIBUTE, KNOCKBACK_RESISTANCE_ATTRIBUTE, SPAWN_BONUS_MODIFIER,
@@ -26,7 +28,9 @@ pub(super) fn list<T: Into<NBTTag>>(values: impl IntoIterator<Item = T>) -> NBTT
     NBTTag::List(tag::List(values.into_iter().map(Into::into).collect()))
 }
 
-/// Encode one mob as Bedrock actor NBT. `mob` must be a mob entity.
+/// Encode one mob as Bedrock actor NBT. `mob` must be a mob entity. The same
+/// state always gives the same bytes: the autosave compares them to tell
+/// whether a mob changed.
 pub(super) fn encode_mob(world: &World, mob: Entity, unique_id: i64) -> Vec<u8> {
     let archetype = &world.get::<MobKind>(mob).expect("saved actors are mobs").0;
     let state = world
@@ -176,14 +180,26 @@ pub(super) fn encode_mob(world: &World, mob: Entity, unique_id: i64) -> Vec<u8> 
     if let Some((name, links)) = crate::entity::riding::persist::save(world, mob) {
         put(name, links);
     }
+    if let Some(name) = world.get::<CustomName>(mob) {
+        let shown = world
+            .get::<NameableConfig>(mob)
+            .is_some_and(|config| config.always_show);
+        put("CustomName", NBTTag::String(name.0.as_str().into()));
+        put("CustomNameVisible", NBTTag::Byte(u8::from(shown).into()));
+    }
+    if let Some(holder) = crate::entity::mob::leash::stored_holder(world, mob) {
+        put("LeasherID", NBTTag::Long(holder.into()));
+    }
+    for (name, value) in crate::entity::mob::life::pets::save(world, mob) {
+        put(name, value);
+    }
     if let Some(tags) = world.get::<Tags>(mob).filter(|tags| !tags.0.is_empty()) {
         put("Tags", list(tags.0.iter().cloned().map(tag::String)));
     }
 
     let mut out = Vec::new();
-    NBTTag::Compound(fields.into())
-        .write(&mut out, LittleEndian)
-        .expect("actor NBT lists are homogeneous and write into a Vec");
+    write_sorted(&mut out, &fields.into())
+        .expect("actor NBT lists are homogeneous and its strings are short");
     out
 }
 

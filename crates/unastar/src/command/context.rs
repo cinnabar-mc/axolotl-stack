@@ -1,6 +1,7 @@
 //! Who runs a command and the world it runs in.
 
 use super::args::{BlockPosition, RelativeFloat};
+use super::exec::Kicked;
 use super::output::CommandOutput;
 use super::parser::{CommandPosition, Coordinate, Target};
 use super::registry::CommandRegistry;
@@ -9,7 +10,7 @@ use super::selector::{Candidate, CarriedItem, Selector};
 use crate::entity::components::transform::{Position, Rotation};
 use crate::entity::components::{
     ArmourInventory, Experience, GameMode, InputLocks, MainInventory, OffhandSlot, Player,
-    PlayerName, PlayerSession, Tags,
+    PlayerName, PlayerSession, RuntimeEntityId, Tags,
 };
 use crate::entity::geometry::feet_position;
 use crate::entity::item_drop::{EntityRandom, PLAYER_EYE_HEIGHT};
@@ -54,6 +55,9 @@ pub struct CommandSource {
     /// BDS command permission level: players have `any`, operators
     /// `gamedirectors` (as BDS's `UpdateAbilities` reports), the console `owner`.
     pub permission: CommandPermission,
+    /// The player whose rights `permission` is, whoever `/execute as` makes
+    /// the source; `None` for the console.
+    pub authority: Option<Entity>,
     /// Feet position (the console is at the origin).
     pub position: DVec3,
     pub yaw: f32,
@@ -88,6 +92,7 @@ impl CommandSource {
         Some(Self {
             kind: SourceKind::Player(entity),
             permission: player_permission(world, entity),
+            authority: Some(entity),
             position: position - DVec3::Y * PLAYER_EYE_HEIGHT,
             yaw: rotation.yaw,
             pitch: rotation.pitch,
@@ -102,6 +107,7 @@ impl CommandSource {
         Self {
             kind: SourceKind::Server,
             permission: CommandPermission::Owner,
+            authority: None,
             position: DVec3::ZERO,
             yaw: 0.0,
             pitch: 0.0,
@@ -109,6 +115,27 @@ impl CommandSource {
             anchor: 0.0,
             dimension: Dimension::Overworld,
             depth: 0,
+        }
+    }
+
+    /// This source for a command that runs later than it was given
+    /// (`/schedule`): with the rights its player still has, none once that
+    /// player is gone, and never more than it had. A source whose own actor
+    /// is gone runs without one, from the origin.
+    pub fn resumed(self, world: &World) -> Self {
+        let permission = match self.authority {
+            Some(player) => self.permission.min(player_permission(world, player)),
+            None => self.permission,
+        };
+        let gone = self
+            .entity()
+            .is_some_and(|entity| world.get_entity(entity).is_err());
+        let authority = self.authority;
+        let source = if gone { Self::server() } else { self };
+        Self {
+            permission,
+            authority,
+            ..source
         }
     }
 
@@ -120,10 +147,11 @@ impl CommandSource {
     }
 }
 
-/// A player's command permission: operators run `gamedirectors` commands.
+/// A player's command permission: operators run `gamedirectors` commands. A
+/// player that has left or was kicked has none beyond everyone's.
 pub fn player_permission(world: &World, entity: Entity) -> CommandPermission {
-    crate::command::exec::PermissionLevel::from_operator(world.get::<Operator>(entity).is_some())
-        .into()
+    let operator = world.get::<Operator>(entity).is_some() && world.get::<Kicked>(entity).is_none();
+    crate::command::exec::PermissionLevel::from_operator(operator).into()
 }
 
 /// Executor access: the whole world plus the source.
@@ -352,12 +380,19 @@ pub fn game_type_id(mode: GameMode) -> i32 {
     }
 }
 
-/// Every entity a selector can see.
+/// Every entity a selector can see: the players in the order they joined, as
+/// BDS 1.26.51 lists them (`@a` with a second player online), whatever
+/// components each has; then the other actors.
 pub fn candidates(world: &mut World) -> Vec<Candidate> {
     let mut out = Vec::new();
-    let mut players = world.query_filtered::<Entity, With<Player>>();
-    let player_entities: Vec<Entity> = players.iter(world).collect();
-    for entity in player_entities {
+    let mut players = world.query_filtered::<(Entity, Option<&RuntimeEntityId>), With<Player>>();
+    let mut joined: Vec<(Option<i64>, Entity)> = players
+        .iter(world)
+        .map(|(entity, id)| (id.map(|id| id.0), entity))
+        .collect();
+    // Ids are handed out as players join.
+    joined.sort_unstable();
+    for (_, entity) in joined {
         let Some(feet) = feet_position(world, entity) else {
             continue;
         };
@@ -451,6 +486,12 @@ pub fn actor_type(world: &World, entity: Entity) -> Option<String> {
     }
     if world.get::<crate::entity::xp_orb::XpOrb>(entity).is_some() {
         return Some("minecraft:xp_orb".into());
+    }
+    if world
+        .get::<crate::entity::mob::leash::knot::LeashKnot>(entity)
+        .is_some()
+    {
+        return Some(crate::entity::mob::leash::knot::IDENTIFIER.into());
     }
     if world
         .get::<crate::entity::evocation_fang::EvocationFang>(entity)

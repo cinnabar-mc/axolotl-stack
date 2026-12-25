@@ -23,7 +23,6 @@ use crate::entity::components::{
     ActiveEffect, DroppedItem, EffectType, Effects, GameMode, Health, ItemEntityStack,
     MainInventory, OnGround, PhysicsBody, Position, Rotation, RuntimeId, Velocity,
 };
-use crate::entity::definition::DefinitionState;
 use crate::entity::definition::apply_pending_definitions;
 use crate::entity::definition::families::ActorFamilies;
 use crate::entity::definition::flags::ActorFlags;
@@ -32,8 +31,9 @@ use crate::entity::mob::ai::MobBrain;
 use crate::entity::mob::combat::fire;
 use crate::entity::mob::components::doors::BreakDoorConfig;
 use crate::entity::mob::components::{
-    AgeableConfig, FleeSunGoal, HopMovementConfig, HurtByTargetGoal, KnockbackPower,
-    MeleeAttackGoal, Pushable, RandomLookAroundGoal, RandomStrollGoal, RangedAttackGoal, Timer,
+    AgeableConfig, AvoidMobTypeGoal, FleeSunGoal, HopMovementConfig, HurtByTargetGoal,
+    KnockbackPower, MeleeAttackGoal, Pushable, RandomLookAroundGoal, RandomStrollGoal,
+    RangedAttackGoal, Timer,
 };
 use crate::entity::mob::events::is_family;
 use crate::entity::mob::gear::{CanPickUpLoot, GearSlot, MobEquipment};
@@ -66,6 +66,9 @@ const BAT: &str = "minecraft:bat";
 const SILVERFISH: &str = "minecraft:silverfish";
 const COW: &str = "minecraft:cow";
 const PIG: &str = "minecraft:pig";
+const WOLF: &str = "minecraft:wolf";
+const CAT: &str = "minecraft:cat";
+const OCELOT: &str = "minecraft:ocelot";
 const TNT: &str = "minecraft:tnt";
 const SNOW_GOLEM: &str = "minecraft:snow_golem";
 const IRON_GOLEM: &str = "minecraft:iron_golem";
@@ -268,6 +271,9 @@ fn mobs_die_of_exactly_their_authored_health() {
         (IRON_GOLEM, 100.0),
         (BLAZE, 20.0),
         (GHAST, 10.0),
+        (WOLF, 8.0),
+        (CAT, 10.0),
+        (OCELOT, 10.0),
     ] {
         let mut a = floor(101, Difficulty::Easy, GameMode::Creative);
         let mob = a.adult(identifier, GROUND);
@@ -289,7 +295,9 @@ fn mobs_die_of_exactly_their_authored_health() {
 /// lava cause and dies of it.
 #[test]
 fn mobs_kept_in_lava_die_of_it() {
-    for identifier in [DROWNED, SLIME, BAT, POLAR_BEAR, SNOW_GOLEM] {
+    for identifier in [
+        DROWNED, SLIME, BAT, POLAR_BEAR, SNOW_GOLEM, WOLF, CAT, OCELOT,
+    ] {
         let mut a = floor(102, Difficulty::Easy, GameMode::Creative);
         a.set_block(IVec3::new(0, 64, 0), "minecraft:lava");
         let mob = a.adult(identifier, GROUND);
@@ -492,6 +500,9 @@ fn mobs_drop_their_loot_and_experience_when_killed_by_a_player() {
             &["minecraft:iron_ingot", "minecraft:poppy"],
             0..=0,
         ),
+        (WOLF, None, &[], 1..=3),
+        (CAT, None, &["minecraft:string"], 1..=3),
+        (OCELOT, None, &[], 1..=3),
     ];
     for (event, variant) in SIZES {
         // Only the smallest slime and the two larger magma cubes have loot.
@@ -610,7 +621,7 @@ fn a_burning_polar_bear_drops_cooked_fish() {
 #[test]
 fn hurt_mobs_turn_on_the_cow_that_hurt_them() {
     for identifier in [
-        SKELETON, STRAY, BOGGED, PARCHED, DROWNED, VEX, POLAR_BEAR, IRON_GOLEM, BLAZE, GHAST,
+        SKELETON, STRAY, BOGGED, PARCHED, DROWNED, VEX, POLAR_BEAR, IRON_GOLEM, BLAZE, GHAST, WOLF,
     ] {
         let mut a = floor(112, Difficulty::Normal, GameMode::Creative);
         let mob = a.adult(identifier, GROUND);
@@ -934,12 +945,14 @@ fn slimes_hop_faster_while_they_have_a_target() {
 #[test]
 fn mobs_stroll_within_their_range_around_obstacles() {
     let stone = block("minecraft:stone");
-    for identifier in [DROWNED, POLAR_BEAR, BLAZE] {
+    for identifier in [DROWNED, POLAR_BEAR, BLAZE, WOLF, CAT, OCELOT] {
         let mut a = arena(121, Difficulty::Normal, GameMode::Creative, move |pos| {
             let pillar = matches!((pos.x, pos.z), (3, 1) | (-2, 4) | (1, -3));
             (pillar && (64..=66).contains(&pos.y)).then_some(stone)
         });
         let mob = a.adult(identifier, GROUND);
+        // A cat that strolls near the player would flee.
+        without::<AvoidMobTypeGoal>(&mut a, mob);
         a.move_player(DVec3::new(-14.5, SURFACE, -14.5));
         let range = f64::from(a.world().get::<RandomStrollGoal>(mob).unwrap().xz_dist);
         let mut start = None;
@@ -1003,10 +1016,11 @@ fn a_polar_bear_strolls_at_its_authored_speed() {
 /// its head, not its body, toward a creative player four blocks east.
 #[test]
 fn mobs_turn_their_heads_toward_a_nearby_player() {
-    for identifier in [DROWNED, POLAR_BEAR] {
+    for identifier in [DROWNED, POLAR_BEAR, WOLF, CAT, OCELOT] {
         let mut a = floor(123, Difficulty::Normal, GameMode::Creative);
         let mob = a.adult(identifier, GROUND);
         settle(&mut a, mob);
+        without::<AvoidMobTypeGoal>(&mut a, mob);
         a.move_player(GROUND + DVec3::X * 4.0);
         let mut turned = false;
         for _ in 0..2400 {
@@ -1095,7 +1109,7 @@ fn a_silverfish_jumps_out_of_a_pit_at_a_player() {
 #[test]
 fn mobs_float_up_in_water() {
     let (glass, water) = (block("minecraft:glass"), block("minecraft:water"));
-    for identifier in [POLAR_BEAR, SILVERFISH, BLAZE] {
+    for identifier in [POLAR_BEAR, SILVERFISH, BLAZE, WOLF, CAT, OCELOT] {
         let mut a = arena(
             127,
             Difficulty::Normal,
@@ -1173,6 +1187,10 @@ fn overlapping_mobs_push_each_other_apart() {
         (SNOW_GOLEM, ""),
         (IRON_GOLEM, ""),
         (BLAZE, ""),
+        (WOLF, ""),
+        (CAT, ""),
+        // A kitten: an adult may bring kittens of its own.
+        (OCELOT, "minecraft:entity_born"),
     ];
     for (event, _) in SIZES {
         cases.push((SLIME, event));
@@ -1205,7 +1223,9 @@ fn overlapping_mobs_push_each_other_apart() {
 /// when the only player is 200 blocks away, and kept while one is near.
 #[test]
 fn mobs_despawn_far_from_players_and_stay_near_them() {
-    for identifier in [DROWNED, VEX, BAT, POLAR_BEAR, BLAZE, GHAST] {
+    for identifier in [
+        DROWNED, VEX, BAT, POLAR_BEAR, BLAZE, GHAST, WOLF, CAT, OCELOT,
+    ] {
         let mut a = floor(131, Difficulty::Normal, GameMode::Creative);
         let mob = a.adult(identifier, GROUND);
         without::<RandomStrollGoal>(&mut a, mob);
@@ -1224,7 +1244,7 @@ fn mobs_despawn_far_from_players_and_stay_near_them() {
 /// definition gives it, and not for one it lacks.
 #[test]
 fn actors_belong_to_their_authored_families() {
-    let cases: [(&str, &[&str], &str); 15] = [
+    let cases: [(&str, &[&str], &str); 18] = [
         (
             DROWNED,
             &["drowned", "zombie", "undead", "monster", "mob"],
@@ -1233,6 +1253,9 @@ fn actors_belong_to_their_authored_families() {
         (VEX, &["vex", "monster", "mob"], "undead"),
         (BAT, &["bat", "mob"], "monster"),
         (POLAR_BEAR, &["polarbear", "mob"], "monster"),
+        (WOLF, &["wolf", "mob"], "monster"),
+        (CAT, &["cat", "mob"], "ocelot"),
+        (OCELOT, &["ocelot", "mob"], "cat"),
         (SPLASH_POTION, &["projectile", "splash_potion"], "mob"),
         (THROWN_TRIDENT, &["projectile", "thrown_trident"], "mob"),
         (TNT, &["tnt", "inanimate"], "mob"),
@@ -1283,7 +1306,7 @@ fn shown_scale(world: &World, mob: Entity) -> f32 {
 /// smaller box.
 #[test]
 fn babies_are_flagged_half_scale_and_small() {
-    for identifier in [DROWNED, POLAR_BEAR] {
+    for identifier in [DROWNED, POLAR_BEAR, WOLF, OCELOT] {
         let mut a = floor(133, Difficulty::Normal, GameMode::Creative);
         let adult = a.adult(identifier, GROUND);
         let baby = a.spawn(identifier, GROUND - DVec3::X * 4.0, true);
@@ -1353,7 +1376,7 @@ fn a_polar_bear_cub_grows_up_unless_a_golden_dandelion_stops_it() {
 /// spawns a baby of its kind at its feet and uses one egg.
 #[test]
 fn mobs_have_a_baby_from_their_own_spawn_egg() {
-    for identifier in [DROWNED, POLAR_BEAR] {
+    for identifier in [DROWNED, POLAR_BEAR, WOLF, CAT, OCELOT] {
         let mut a = floor(135, Difficulty::Normal, GameMode::Survival);
         let mob = a.adult(identifier, GROUND);
         let egg = world_stack(a.world(), &format!("{identifier}_spawn_egg"), 2).unwrap();
@@ -1465,17 +1488,24 @@ fn ambient_sounds_follow_their_conditions() {
         hold(&mut a, drowned, GROUND, 2);
         assert_eq!(ambient_sound(a.world(), drowned), name, "water up to {y}");
     }
-    for (baby, name) in [(false, "ambient"), (true, "ambient.baby")] {
-        let bear = a.spawn(POLAR_BEAR, GROUND + DVec3::X * 6.0, baby);
-        a.ticks(2);
-        assert_eq!(ambient_sound(a.world(), bear), name, "baby {baby}");
-        a.world().despawn(bear);
+    for identifier in [POLAR_BEAR, WOLF, CAT] {
+        for (baby, name) in [(false, "ambient"), (true, "ambient.baby")] {
+            let mob = a.spawn(identifier, GROUND + DVec3::X * 6.0, baby);
+            a.ticks(2);
+            assert_eq!(
+                ambient_sound(a.world(), mob),
+                name,
+                "{identifier}, baby {baby}"
+            );
+            a.world().despawn(mob);
+        }
     }
 }
 
-/// `timer` of the skeleton in powder snow: it shakes there for the authored
-/// 20 seconds, then its `become_stray_event` fires; one that leaves the snow
-/// first stops shaking and its timer goes.
+/// `timer` and `transformation` of the skeleton in powder snow: it shakes
+/// there for the authored 20 seconds, then its `become_stray_event` fires and
+/// it is a stray holding the skeleton's bow; one that leaves the snow first
+/// stops shaking and its timer goes.
 #[test]
 fn a_skeleton_in_powder_snow_times_out_after_twenty_seconds() {
     for leaves in [false, true] {
@@ -1488,12 +1518,16 @@ fn a_skeleton_in_powder_snow_times_out_after_twenty_seconds() {
         let timer = a.world().get::<Timer>(mob).cloned().expect("a timer");
         assert_eq!(timer.span_ticks, 400);
         assert!(flag(a.world(), mob, actor_flags::SHAKING));
-        let turning = |a: &mut Arena| {
-            a.world()
-                .get::<DefinitionState>(mob)
-                .unwrap()
-                .group_history()
-                .any(|(group, added)| group == "become_stray" && added)
+        let strays = |a: &mut Arena| {
+            let world = a.world();
+            world
+                .query::<(&MobKind, &MobEquipment)>()
+                .iter(world)
+                .filter(|(kind, gear)| {
+                    &*kind.0.identifier == STRAY
+                        && gear.get(GearSlot::Mainhand).item_id() == "minecraft:bow"
+                })
+                .count()
         };
         if leaves {
             for y in 64..66 {
@@ -1505,9 +1539,10 @@ fn a_skeleton_in_powder_snow_times_out_after_twenty_seconds() {
         }
         let now = a.world().resource::<crate::ecs::TickCounter>().current;
         hold(&mut a, mob, GROUND, timer.deadline - now - 2);
-        assert!(!turning(&mut a), "too early");
-        hold(&mut a, mob, GROUND, 5);
-        assert_eq!(turning(&mut a), !leaves, "left the snow: {leaves}");
+        assert_eq!(strays(&mut a), 0, "too early");
+        hold(&mut a, mob, GROUND, 6);
+        assert_eq!(strays(&mut a), usize::from(!leaves), "left: {leaves}");
+        assert_eq!(a.world().get_entity(mob).is_ok(), leaves);
     }
 }
 
@@ -1686,9 +1721,12 @@ fn a_piston_pushes_every_pushable_mob_ahead_of_its_head() {
         BOGGED,
         DROWNED,
         "minecraft:endermite",
+        "minecraft:hoglin",
         "minecraft:husk",
         MAGMA_CUBE,
         PARCHED,
+        "minecraft:piglin",
+        "minecraft:piglin_brute",
         SILVERFISH,
         SKELETON,
         SLIME,
@@ -1716,6 +1754,8 @@ fn a_piston_pushes_every_pushable_mob_ahead_of_its_head() {
         "minecraft:tadpole",
         "minecraft:squid",
         "minecraft:glow_squid",
+        WOLF,
+        CAT,
         "minecraft:witch",
         "minecraft:vindicator",
         "minecraft:pillager",
@@ -1851,6 +1891,9 @@ fn far_viewers_get_each_actors_moves_at_its_own_cadence() {
     for (identifier, dropped) in [
         ("minecraft:chicken", 5),
         (POLAR_BEAR, 5),
+        (WOLF, 5),
+        (CAT, 5),
+        (OCELOT, 5),
         (DROWNED, 5),
         (SKELETON, 5),
         (STRAY, 5),
@@ -1931,18 +1974,22 @@ fn spawn_eggs_spawn_their_mob_on_the_clicked_block() {
         "bat",
         "blaze",
         "bogged",
+        "cat",
         "cave_spider",
         "creeper",
         "drowned",
         "endermite",
         "evoker",
         "ghast",
+        "hoglin",
         "husk",
         "iron_golem",
         "magma_cube",
         "mooshroom",
         "parched",
         "pillager",
+        "piglin",
+        "piglin_brute",
         "polar_bear",
         "silverfish",
         "skeleton",
@@ -1954,6 +2001,7 @@ fn spawn_eggs_spawn_their_mob_on_the_clicked_block() {
         "vindicator",
         "witch",
         "wither_skeleton",
+        "wolf",
         "zoglin",
         "zombie_pigman",
         "zombie_villager",

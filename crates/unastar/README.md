@@ -39,7 +39,7 @@ defaults.
 All defaults, including both samples, enable Xbox Live authentication with
 `server.online_mode = true`. Offline mode requires an explicit `false`.
 Unknown keys in the root, server, world (including bounds and generator variants),
-players, spawn-rule, and spawn-location tables are rejected rather than silently
+gameplay, autosave, players, spawn-rule, and spawn-location tables are rejected rather than silently
 ignored. Enumerated values parse strictly: `server.default_gamemode` must be one of
 `survival`, `creative`, `adventure` or `spectator` (lower case), like `difficulty`
 and `block_network_ids`, so a typo is a load error instead of silent survival.
@@ -65,19 +65,36 @@ Player storage remains configured separately under `[players]`.
 
 ## Client input limits
 
-Each joined session has its own bounded queue of decoded packets (512 packets), so at
-most `max_players × 512` packets wait for the tick loop. That bound is a packet count,
-not bytes, and about four times the old shared channel's `max_players × 128`. The
+Each joined session has its own bounded queue of decoded packets (512 packets). The
 tick loop applies at most 64 packets per session per tick, oldest first, and leaves
 the rest queued for the next tick, so a legitimate burst is delayed, never dropped
 or reordered. The session that goes first rotates each tick, so no session always
-wins a race decided within one tick (a shared chest slot, a contested block). A network task that finds its own queue full (the client has kept
-sending faster than the budget for several ticks) closes its own connection with a
-`Disconnect` (reason `Kicked`, "Too many packets.") so the player and the operator can
-see why; other sessions' queues are unaffected. When a session leaves, the packets routed in that
+wins a race decided within one tick (a shared chest slot, a contested block). When a session leaves, the packets routed in that
 tick are applied by the game tick before the player is saved and despawned; what it
 still had queued beyond that tick's budget is dropped (the count is logged at debug),
 since the client has gone and there is no prediction left to keep in step.
+
+An account plays in one session at a time. A join leases the account before it reads the player's record, and the
+tick loop gives it back once the leaving player is saved and despawned. Until then another login with that account
+is refused with a `Disconnect` (reason `Loggedinotherlocation`), also right after a lost connection
+([decision 0113](../../docs/decisions/0113-lease-an-account-to-one-session.md)).
+
+Queued packets are also bounded in bytes (`network/inbound.rs`,
+[decision 0078](../../docs/decisions/0078-bound-inbound-memory-by-decoded-size.md)). Before a
+packet is decoded, its session is charged the most memory it can decode to (48 bytes per
+wire byte), and the charge is held until the game tick that applied it is over. A session
+has 4 MiB of its own and may take up to 96 MiB of the 256 MiB all sessions share. With RakNet's
+and jolyne's limits and what is kept of the login and of changed skins, that is at most about 120 MiB for a joined
+session, 17 MiB before its login is answered, and `max_players × 22 MiB + 438 MiB` for the
+server. Outbound queues and what a handler allocates are not counted. The limits are constants,
+not settings.
+
+A session whose queue is full or that has no room stops reading; it keeps sending and stays
+connected, so a slow tick delays players instead of disconnecting them. Two things no honest
+client does end the connection with a `Disconnect`: sending 512 packets more than 64 per 50 ms of
+real time (reason `Kicked`, "Too many packets."), and a packet over 2 MiB (reason `Badpacket`,
+"Packet too large."; a split-screen guest's login may be 3.5 MiB, like any batch). A client that keeps sending to a session that does not read is
+dropped by RakNet at 2 MiB or 1,024 messages.
 
 `PlayerAuthInput` is rejected whole (the player stays where it was) when its
 position, rotation, head yaw or move vector is not finite.
@@ -238,7 +255,11 @@ by 2 a tick and also pays for every 512 bytes (`client_packets/limits.rs`). A cl
 is dropped.
 
 Permission levels are visitor, member, operator and custom (`client_packets/permissions.rs`), given by
-`/op`, `/deop`, `/permission set` or an operator in the pause screen's player list. The server refuses
+the console's `/op`, `/deop` and `/permission set`; an operator can make others visitors, members or custom
+players in the pause screen's player list, never operators. A level belongs to the XUID the login proved, in
+all its sessions; without one, operator rights end when the player leaves ([decision
+0112](../../docs/decisions/0112-give-operator-rights-to-proven-accounts-only.md), every way in and what
+closes it: [privilege-audit.md](../../docs/research/privilege-audit.md)). The server refuses
 breaking, placing, using blocks, opening containers and hurting that a player's abilities do not
 include, and ends what a player was doing with one it loses. Difficulty and game mode can be changed from
 the settings screen by players who may run `/difficulty` and `/gamemode`.
@@ -704,6 +725,13 @@ and `src/entity/mob/tests/projectiles.rs` replay each fixture;
 check (physics, strolling, loot, targeting, gear, ...) for each spawnable mob
 that uses it.
 
+Hoglins, piglins and piglin brutes spawn from commands and eggs. In the
+overworld each turns undead 15 seconds after it spawns, as the pack has it; a
+world with `dimension = 1` keeps them alive. Their own behaviour
+(barter, guarded gold, fears, the crossbow, going home) is tested in
+`src/entity/mob/tests/nether.rs`; only their summons are compared with BDS, and
+the parity rows list what is still provisional.
+
 Mooshroom interactions (`sweep.py mooshroom --client-capture`, distilled by
 `tools/bds-sweep/mooshroom_fixture.py` into
 `src/entity/mob/interaction/testdata/bds-1.26.51-mooshroom.json`) are replayed
@@ -804,6 +832,15 @@ carrot are provisional. Their parts are shared: the skip control (`mob::ai::skip
 `ram_attack`, `jump_to_block`, the three timer flags, `mob::life::{entity_sensor, attack_cooldown, genetics}`.
 Horns, alleles, coats and a full rabbit's appetite are saved in the tags of BDS's records
 (`mob::life::wild_records`).
+
+The wolf, the cat and the ocelot follow their definitions; only their summons are
+compared with BDS (`src/entity/mob/tests/{pets,cats}.rs`), as no capture has a
+tamed mob. A tamed mob carries `PetOwner` (`mob::life::pets`), which names the
+player by UUID and is saved as `OwnerUUID` (decision 0082). Its goals (sitting,
+following, teleporting, the owner's fights, begging) are in `mob::ai::{owner, beg}`,
+the interactions (taming, trust, healing, sit and stand) in
+`mob::interaction::pets`. The rules that come from Java Edition or the Minecraft
+Wiki are listed in `docs/research/mob-runtime-constants.md` (Pets).
 
 The bat (`sweep.py bat --client-capture`: bats under the open sky, resting in
 one-block rooms, hurt, unroofed and approached, distilled by
@@ -1023,12 +1060,13 @@ Commands follow BDS 1.26.51 (`src/command/`):
   is parsed. Selectors read entity tags (`tag=`), the scoreboard (`scores=`) and
   input locks (`haspermission=`).
 - **Permissions:** players have BDS command level `any`; operators
-  (`server.operators` in the config, `permissions.json` by XUID, or `/op` and
-  `/permission` from the console) get `gamedirectors`, BDS's operator
+  (XUIDs in `server.operators` of the config or in `permissions.json`, or `/op`
+  and `/permission` from the console) get `gamedirectors`, BDS's operator
   abilities and permission level. Unknown commands answer
   `commands.generic.unknown`, commands above the source's level
   `commands.generic.error.permissions`. Client-supplied origins never grant
-  permissions. Other operators see a player's successful commands as BDS's grey
+  permissions, and a scheduled function has the rights its player still has when
+  it is due. Other operators see a player's successful commands as BDS's grey
   admin line.
 - **Server console:** lines typed on stdin run as commands with owner level
   (so `/stop`, `/op`, `/deop`, `/allowlist`, `/permission`, `/save` work there);
@@ -1055,7 +1093,7 @@ copied on purpose are in `docs/quirks/bds.md`. Known differences from BDS:
 | `/weather` without a duration | Lasts 6000 to 18000 ticks | Not measured |
 | `/setworldspawn` | New players stand in the world spawn block; BDS's `spawnRadius` spread is not applied | Not measured |
 | `/scoreboard` | `belowname` sends no score actor data | Not built |
-| `/tickingarea` | Areas do not keep their chunks loaded or ticking | Chunk loading follows players only |
+| `/tickingarea` | Only areas of the world's own dimension load; preloaded areas load like any other, at once and after what players need, and mobs spawn in an area only near a player | One dimension per world; when BDS loads areas is not measured |
 | `/fill`, `/clone`, `/structure` | One `UpdateBlock` per block instead of `UpdateSubChunkBlocks`; `/clone` copies no block-entity data; `/structure` neither turns block states with the box nor saves block entities or entities | Block update path |
 | `/execute` | `in nether` and `in the_end` answer as BDS does where nothing is loaded for `testfor`, `setblock`, `testforblock`, `fill`, `clone`, `summon` and `if block`; any other command there (and `if blocks`) fails with "not implemented" | One dimension per world |
 | `/replaceitem` | The turtle helmet makes no equip sound; a mob's sounds above its feet, not at its snout | Not measured; no head offset per mob |
@@ -1436,6 +1474,19 @@ The loopback test `tests/item_use_loopback.rs` eats an apple, mines stone
 with an iron pickaxe and shoots a cow with a bow through a real client
 (take the native lock to run it).
 
+### Leads and name tags
+
+A lead on a mob with `minecraft:leashable` ties it to the player; a click on a fence ties every mob the
+player leads to the fence's leash knot, and sneaking and using a mob with `minecraft:leashable_to` ties them
+to that mob. Past the soft distance the mob walks to its holder, past the hard distance the lead pulls it,
+past the maximum it breaks and drops. Leads and knots are saved; a lead whose holder is in an unloaded chunk
+waits for it (`src/entity/mob/leash/`, `src/entity/mob/ai/leash.rs`). A name tag renamed in an anvil names a
+mob as its `minecraft:nameable` allows; the name is saved and the mob no longer despawns, as one named by
+`/summon` (`src/entity/mob/interaction/naming.rs`). Every use of an item on a mob is refused past 6 blocks, 12
+in creative (`within_reach` in `src/entity/mob/interaction/interact.rs`). The packets are replayed against a BDS 1.26.51 recording
+(`src/entity/mob/tests/leads.rs`); unmeasured rules are listed under `mobs.leads` in
+[docs/parity/systems.toml](../../docs/parity/systems.toml).
+
 ### Player-versus-player
 
 `entity/player_life/pvp.rs` is one player's melee hit on another, handled
@@ -1544,21 +1595,50 @@ it has 24 sections in every dimension, where BDS uses the dimension's bottom and
 height. The column's other records differ from BDS's too: version 41 where BDS
 writes 42, and none of the per-chunk records BDS adds (`0x3f`, `0x40`, `0x41`) or
 deletes (`0x77`) on save. BDS loads unastar's columns either way.
-Loaded columns start clean, while generated or edited columns are saved on
-unload and shutdown. A chunk whose save before unload fails stays loaded, with
+Loaded columns start clean, while generated or edited columns are saved by the
+autosave, on unload and at shutdown. A chunk whose save before unload fails stays loaded, with
 its edits and mobs. Its unload is retried with a per-chunk exponential backoff
 (the grace period doubled per failure in a row, up to 64 times), and one
 rate-limited summary, `N chunks held in memory awaiting save`, is logged when
 the first chunk is held and then every 30 seconds while any stay held. It's a
 warning, or an error from 64 held chunks.
-Shutdown (Ctrl+C or `/stop`) saves every player, then every chunk with something
-to write, then closes the world and player databases so queued writes reach
-disk. If any player or chunk save fails, or a database doesn't close cleanly,
-the process exits with an error naming how many saves failed.
+
+While the server runs, an autosave pass (`src/server/autosave.rs`) starts every
+`autosave.interval_seconds` (60 by default, 0 turns it off; both settings are
+unastar's own, not BDS's). It writes the loaded chunks that changed, then the
+ones with mobs, `autosave.saves_per_tick` (4) per tick. One last tick copies
+every player together with up to 64 chunks that changed meanwhile, so an item
+that moved between a player and a chest is stored once. A mob that gave or took
+an item, or died, counts as a change of its chunk. Then follows the level
+data. The writes run in the background, so slow storage delays the save and not
+the game. Generated chunks nobody touched are written between the passes. A
+crash or a kill loses what changed since the last pass; what a crash can still
+tear apart is listed in [decision 0073](../../docs/decisions/0073-autosave-in-budgeted-passes.md). A write that fails stays in memory and
+is retried on the next pass; each cause is logged once until a pass succeeds.
+`/save hold` first writes what changed, `/save query` lists the files once that
+is done, and nothing changes them until `/save resume`, not even LevelDB's own
+background work, which is suspended meanwhile. Until then chunks with
+changes or mobs don't unload, and generated chunks nobody touched unload
+unsaved; players who leave are saved, to their own database. A
+warning every 5 minutes reminds of a hold, and it ends by itself, with an error
+in the log, once 4096 chunks wait in memory to be written: a copy of the files
+that is still running may then be damaged.
+
+Shutdown (`/stop`, Ctrl+C; SIGTERM and SIGHUP on Unix, the latter unless the
+server runs under `nohup`; Ctrl+Break, closing the console and system shutdown
+on Windows) saves the chunks that changed, then every player, the level data,
+the other chunks with mobs and last the generated chunks nobody touched, then
+closes the world and player databases so queued writes reach
+disk. Windows ends the process a few seconds after the console closes or the
+system shuts down, and `docker stop` after 10 seconds: in a large world that
+can cut off the last of these, which loses the least (decision 0073 says what),
+so prefer `/stop`. If any player or chunk
+save fails, or a database doesn't close cleanly, the process exits with an error
+naming how many saves failed.
 
 Player state is loaded through the configured player provider before StartGame
 and restored before initial inventory, abilities, and attributes are sent.
-Disconnect and shutdown use the same snapshot: position/rotation, dimension,
+The autosave, disconnect and shutdown use the same snapshot: position/rotation, dimension,
 gamemode, main inventory, armour, offhand, cursor, the stacks in an open
 crafting grid or station (given back at the next join), held slot, health, hunger,
 experience and air supply (BDS keeps it across a rejoin; the join packet still
@@ -1581,7 +1661,8 @@ game rules, world spawn, weather, difficulty, and every BDS setting unastar
 does not use, written back as read) and the world database's `scoreboard`,
 `mobevents`, `WorldClocks`, `tickingarea_<uuid>` and `structuretemplate_<name>`
 records (BlazeDB keeps the records in a checked side file). It loads before
-players join and saves at shutdown after the chunks. Like BDS with
+players join and saves in every autosave pass, where a record that did not change is not
+written again, and at shutdown. Like BDS with
 `server.properties`, the configured difficulty applies at every start. Players
 keep their scores through leaving and restarts (their record's `unique_id`),
 and saved mobs through unloading. An unreadable `level.dat`, `scoreboard`,
@@ -1851,8 +1932,10 @@ actor kind. This identity conversion does not translate Java-only payload
 semantics.
 
 LevelDB stores concatenated fixed-little-endian roots under chunk key `0x31`.
-BlazeDB writes format v3 with an explicit metadata length and still reads v1/v2
+BlazeDB writes format v4 with an explicit metadata length and still reads v1/v2
 columns without actors. Flush and close drain queued writes before returning.
+Its `index.dat` has a checksum; one that is empty, damaged or behind the data
+file is completed from `chunks.dat` at the next start.
 Subchunk network responses append the actors belonging to that section;
 request-mode `LevelChunk` biome payloads remain unchanged.
 
@@ -1861,6 +1944,15 @@ authored Bedrock chest/spawner placement through real provider close/reopen,
 negative coordinates, section filtering, stale-data removal and old BlazeDB
 versions. This is metadata retention, not a claim of implemented container
 interaction, loot rolling, mob spawning or interpretation of Java-only fields.
+
+## LevelDB after a full disk
+
+`src/storage/leveldb.rs` holds the world's and the players' LevelDB. After a
+failed write it closes and opens the database again before the next one, once the
+disk has room for that. LevelDB by itself would go on writing where its next start
+does not look, or refuse every write until a restart. Our changes to LevelDB are
+listed in `deps/bleveldb-sys/leveldb/NEWS`, the one to its Rust wrapper in
+`deps/bleveldb/README.md`.
 
 ## LevelDB / BDS SST interoperability
 

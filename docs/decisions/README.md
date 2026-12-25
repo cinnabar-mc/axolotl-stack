@@ -78,13 +78,23 @@ documents and still appear in code comments and research docs; the table maps th
 | [0070](0070-the-vex-flies-one-held-course.md) | The vex flies one held course, steered before its goals | 2026-11-13 | proposed | |
 | [0071](0071-take-the-windows-runtime-sine-on-every-platform.md) | Take the Windows C runtime's sine on every platform, as rounded sines plus shipped exceptions | 2026-11-16 | proposed | |
 | [0072](0072-land-agent-work-through-review-and-a-ci-gate.md) | Land agent work through independent review and a CI gate | 2026-12-24 | accepted | |
+| [0073](0073-autosave-in-budgeted-passes.md) | Autosave in passes that copy a few chunks per tick | 2026-12-24 | proposed | |
 | [0074](0074-take-station-rules-from-captures-and-packs.md) | Take station rules from captures and packs, and name the values that are ours | 2026-12-24 | proposed | |
 | [0075](0075-draw-enchanting-offers-from-the-players-seed.md) | Draw enchanting offers from the player's saved seed with the game's generator | 2026-12-24 | proposed | |
 | [0076](0076-light-a-sub-chunk-when-someone-reads-near-it.md) | Light a sub-chunk when someone reads near it, and follow writes from a log | 2026-12-24 | proposed | |
+| [0078](0078-bound-inbound-memory-by-decoded-size.md) | Charge inbound packets by the most memory they can decode to, before decoding them | 2026-12-24 | proposed | |
 | [0086](0086-a-ridden-mob-is-moved-by-the-server.md) | A ridden mob is moved by the server, and riders are a relation between live actors | 2026-12-24 | proposed | |
+| [0082](0082-save-a-pets-owner-by-the-players-uuid.md) | Save a pet's owner by the player's UUID, beside BDS's owner id | 2026-12-24 | proposed | |
 | [0087](0087-grow-saplings-with-the-java-style-tree-features.md) | Grow saplings with the Java-style generator's tree features | 2026-12-24 | proposed | |
 | [0089](0089-bound-what-a-dropped-shulker-box-carries.md) | Bound what a dropped shulker box carries, and spill the rest | 2026-12-24 | proposed | |
 | [0094](0094-spawn-actors-without-a-living-body-as-projectiles.md) | Spawn actors without a living body the way projectiles are spawned | 2026-12-24 | proposed | |
 | [0096](0096-show-viewers-the-servers-view-of-a-player.md) | Show viewers the server's view of a player, when its client reports a change | 2026-12-24 | accepted | |
+| [0097](0097-compile-every-shipped-bedrock-feature.md) | Compile every shipped Bedrock feature, not only those the overworld reaches | 2026-12-24 | proposed | |
+| [0102](0102-give-every-dimension-its-own-ecs-world.md) | Give every dimension its own ECS world, and carry the server-wide state into the one that runs | 2026-12-24 | proposed | |
+| [0110](0110-parity-first-then-speed-then-java-rules.md) | Reach BDS parity first, then optimise without changing behaviour, then add Java rules behind flags | 2026-12-24 | accepted | |
+| [0111](0111-switch-exploits-off-by-default-never-allow-force-op.md) | Put each BDS exploit behind a switch that is off by default, and never offer one that gives permissions | 2026-12-24 | accepted | |
+| [0112](0112-give-operator-rights-to-proven-accounts-only.md) | Give operator rights to proven accounts only, and only from the console | 2026-12-24 | proposed | |
+| [0113](0113-lease-an-account-to-one-session.md) | Lease an account to one session, from before its record is read until its last save is written | 2026-12-24 | proposed | |
+| [0114](0114-choose-rules-and-protection-not-single-switches.md) | Let a server choose its rules and its protection tier, not one switch per glitch | 2026-12-24 | accepted | |
 
 Proposed records await the owner's approval; their work is an open OpenSpec change anyone can pick up.

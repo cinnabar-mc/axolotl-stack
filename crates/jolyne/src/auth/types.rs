@@ -1,6 +1,7 @@
 //! Login authentication payload shapes, token claims and the validated identity.
 
 use crate::auth::client_data::ClientData;
+use crate::auth::legacy::LegacyChain;
 use crate::error::AuthError;
 use md5::{Digest, Md5};
 use serde::Deserialize;
@@ -34,16 +35,42 @@ impl TryFrom<u32> for AuthenticationType {
 #[derive(Debug, Deserialize)]
 pub struct AuthInfo {
     /// Raw `AuthenticationType`; required, see [`AuthenticationType`].
-    #[serde(rename = "AuthenticationType")]
+    #[serde(rename = "AuthenticationType", default, deserialize_with = "number")]
     pub authentication_type: Option<u32>,
     /// Multiplayer token JWT; required for [`AuthenticationType::Full`], optional otherwise.
     #[serde(rename = "Token")]
     pub token: Option<String>,
     /// Legacy JWT chain container, as a JSON object or a JSON-encoded string.
     #[serde(rename = "Certificate")]
-    pub certificate: Option<serde_json::Value>,
+    pub certificate: Option<LegacyChain>,
     /// Legacy JWT chain sent at the JSON root by some clients instead of `Certificate`.
-    pub chain: Option<serde_json::Value>,
+    pub chain: Option<LegacyChain>,
+}
+
+/// A number, or `null`. Serde's own error would repeat a text found in its place, at up to
+/// 18 times its size, and nothing about the peer is verified yet.
+fn number<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Option<u32>, D::Error> {
+    struct Number;
+    impl serde::de::Visitor<'_> for Number {
+        type Value = Option<u32>;
+
+        fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+            f.write_str("a number")
+        }
+
+        fn visit_u64<E: serde::de::Error>(self, value: u64) -> Result<Option<u32>, E> {
+            u32::try_from(value).map(Some).map_err(E::custom)
+        }
+
+        fn visit_unit<E: serde::de::Error>(self) -> Result<Option<u32>, E> {
+            Ok(None)
+        }
+
+        fn visit_str<E: serde::de::Error>(self, _: &str) -> Result<Option<u32>, E> {
+            Err(E::custom("a text in the place of a number"))
+        }
+    }
+    deserializer.deserialize_any(Number)
 }
 
 /// Legacy chain `extraData` (gophertunnel `login.IdentityData` JSON shape).

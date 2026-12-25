@@ -1,0 +1,17 @@
+{"method":"sweep.py light-spawn (tools/bds-sweep/light.py): the creative player stands still at the origin of the superflat world at midnight on normal; a layer of light blocks three blocks over the floor of every loaded chunk gives every floor cell the block light `feet` (null: no light blocks; 0: the layer at level 3, its light ending above the floor), `roof` covers it all with stone seven blocks up; every monster is recorded and removed the moment it appears. `monsters` and `kinds` count those on the floor; `on_roof` those that spawned on top of the roof, under the night sky, where the light blocks do not reach.","row":"{roof, feet, ticks, monsters, kinds, on_roof?}","rows":[
+{"feet":null,"kinds":{"creeper":14,"enderman":1,"skeleton":14,"spider":15,"zombie":42},"monsters":86,"roof":false,"ticks":800},
+{"feet":0,"kinds":{"creeper":11,"enderman":4,"skeleton":13,"spider":21,"zombie":23},"monsters":72,"roof":false,"ticks":800},
+{"feet":1,"kinds":{},"monsters":0,"roof":false,"ticks":800},
+{"feet":1,"kinds":{"slime":1,"zombie on zombie_horse":1},"monsters":2,"roof":false,"ticks":800},
+{"feet":4,"kinds":{"slime":1,"zombie":1},"monsters":2,"roof":false,"ticks":800},
+{"feet":4,"kinds":{},"monsters":0,"roof":false,"ticks":800},
+{"feet":7,"kinds":{"zombie":1},"monsters":1,"roof":false,"ticks":800},
+{"feet":7,"kinds":{"slime":1,"zombie on zombie_horse":1},"monsters":2,"roof":false,"ticks":800},
+{"feet":null,"kinds":{"creeper":15,"skeleton":21,"slime":1,"spider":23,"witch":3,"zombie":44},"monsters":107,"on_roof":{"creeper":14,"skeleton":19,"spider":12,"zombie":39},"roof":true,"ticks":800},
+{"feet":0,"kinds":{"creeper":13,"enderman":1,"skeleton":16,"slime":1,"spider":12,"witch":3,"zombie":37},"monsters":83,"on_roof":{"creeper":12,"enderman":1,"skeleton":8,"spider":11,"zombie":39},"roof":true,"ticks":800},
+{"feet":1,"kinds":{"slime":1},"monsters":1,"on_roof":{"creeper":11,"skeleton":22,"spider":12,"zombie":30},"roof":true,"ticks":800},
+{"feet":2,"kinds":{"slime":1},"monsters":1,"on_roof":{"creeper":11,"enderman":2,"skeleton":15,"spider":19,"zombie":34},"roof":true,"ticks":800},
+{"feet":4,"kinds":{"enderman":1,"slime":1},"monsters":2,"on_roof":{"creeper":13,"skeleton":12,"slime":1,"spider":18,"zombie":43},"roof":true,"ticks":800},
+{"feet":7,"kinds":{"enderman":1,"slime":1},"monsters":2,"on_roof":{"creeper":15,"enderman":1,"skeleton":13,"spider":16,"witch":2,"zombie":22},"roof":true,"ticks":800},
+{"feet":8,"kinds":{"slime":1},"monsters":1,"on_roof":{"creeper":9,"enderman":1,"skeleton":16,"spider":17,"witch":1,"zombie":21},"roof":true,"ticks":800}
+]}

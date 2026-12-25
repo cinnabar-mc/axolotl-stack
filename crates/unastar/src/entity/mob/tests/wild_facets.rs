@@ -79,6 +79,8 @@ fn wild_animals_land_and_stroll() {
     for (identifier, _, width, _) in ANIMALS {
         let mut a = quiet_field(40, GameMode::Creative);
         let mob = calm(&mut a, identifier, GROUND + DVec3::Y * 6.0);
+        // The fall costs 3 health, all a rabbit has.
+        a.world().entity_mut(mob).insert(Health::new(100.0));
         a.ticks(60);
         assert_eq!(a.feet(mob).y, SURFACE, "{identifier}");
         assert!(a.world().get::<OnGround>(mob).unwrap().0, "{identifier}");
@@ -212,10 +214,12 @@ fn wild_animals_breed() {
             calm(&mut a, identifier, GROUND + DVec3::X * 3.0),
         ];
         a.hold(food, 2);
+        a.move_player(GROUND + DVec3::X * 1.5);
         for parent in parents {
             a.interact(parent);
             assert!(a.world().get::<InLove>(parent).is_some(), "{identifier}");
         }
+        a.move_player(FAR);
         let mut born = Vec::new();
         for _ in 0..590 {
             a.ticks(1);
@@ -247,7 +251,9 @@ fn wild_animals_have_babies_that_follow_and_grow_up() {
         let adult = calm(&mut a, identifier, GROUND);
         a.world().entity_mut(adult).remove::<MobBrain>();
         a.hold(&format!("{identifier}_spawn_egg"), 1);
+        a.move_player(GROUND + DVec3::X * 2.0);
         a.interact(adult);
+        a.move_player(FAR);
         let born = others(&mut a, &[adult]);
         assert_eq!(born.len(), 1, "{identifier}");
         let baby = born[0];
@@ -280,6 +286,8 @@ fn wild_animals_have_babies_that_follow_and_grow_up() {
                 .unwrap()
         };
         let before = remaining(&mut a);
+        let feet = a.feet(baby);
+        a.move_player(feet + DVec3::X * 2.0);
         a.hold(food, 1);
         a.interact(baby);
         assert_eq!(before - remaining(&mut a), 2400, "{identifier}: a tenth");
@@ -289,6 +297,7 @@ fn wild_animals_have_babies_that_follow_and_grow_up() {
         a.ticks(10);
         assert_eq!(remaining(&mut a), paused, "{identifier}");
         a.interact(baby);
+        a.move_player(FAR);
         let now = a.world().resource::<crate::ecs::TickCounter>().current;
         a.world()
             .entity_mut(baby)

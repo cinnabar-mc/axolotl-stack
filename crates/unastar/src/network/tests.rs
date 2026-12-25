@@ -1,0 +1,416 @@
+//! [`run_network_loop`] against a jolyne client over an in-memory transport.
+
+use std::net::{Ipv4Addr, SocketAddr};
+use std::pin::Pin;
+use std::sync::Arc;
+use std::task::{Context, Poll};
+use std::time::Duration;
+
+use jolyne::config::{BedrockListenerConfig, ClientConfig, FlushMode};
+use jolyne::stream::client::ClientHandshakeConfig;
+use jolyne::stream::transport::{Datagram, Framing, Transmit};
+use jolyne::stream::{Client, Handshake, Transport};
+use jolyne::valentine::types::{
+    SubChunkPacketPayloadSubChunkPacketData, SubChunkPacketPayloadSubChunkPosOffset, SubChunkPos,
+};
+use jolyne::valentine::{
+    AnimatePacket, BorrowedMcpePacketData, McpePacketName, SubChunkPacket, SubChunkRequestPacket,
+    SubClientLoginPacket, TextPacket,
+};
+use jolyne::{BedrockStream, WorldTemplate};
+use p384::SecretKey;
+use tokio::sync::{Semaphore, broadcast, mpsc};
+use tokio::time::{sleep, timeout};
+
+use super::inbound::{
+    InboundBudget, SESSION_BURST_BYTES, SESSION_RESERVE_BYTES, connection_options, session_inbound,
+};
+use super::*;
+
+const SESSION: SessionId = 1;
+const TIMEOUT: Duration = Duration::from_secs(20);
+
+struct Memory {
+    tx: mpsc::UnboundedSender<Transmit>,
+    rx: mpsc::UnboundedReceiver<Transmit>,
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error("memory pipe closed")]
+struct Closed;
+
+impl Transport for Memory {
+    type Error = Closed;
+    const FRAMING: Framing = Framing::RakNet;
+
+    fn poll_send_ready(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Result<(), Closed>> {
+        Poll::Ready(Ok(()))
+    }
+
+    fn start_send(self: Pin<&mut Self>, message: Transmit) -> Result<(), Closed> {
+        self.tx.send(message).map_err(|_| Closed)
+    }
+
+    fn poll_flush(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Result<(), Closed>> {
+        Poll::Ready(Ok(()))
+    }
+
+    fn poll_close(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Result<(), Closed>> {
+        Poll::Ready(Ok(()))
+    }
+
+    fn poll_recv(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+    ) -> Poll<Option<Result<Datagram, Closed>>> {
+        self.rx
+            .poll_recv(cx)
+            .map(|message| message.map(|message| Ok(Datagram::Contiguous(message.payload))))
+    }
+
+    fn peer_addr(&self) -> SocketAddr {
+        SocketAddr::from((Ipv4Addr::LOCALHOST, 19132))
+    }
+}
+
+/// A joined client and its session's network task.
+struct Session {
+    client: BedrockStream<Play, Client, Memory>,
+    task: tokio::task::JoinHandle<()>,
+    budget: SessionBudget,
+    queues: InboundQueues,
+    events: mpsc::Receiver<NetworkEvent>,
+    outbound: mpsc::Sender<McpePacket>,
+    ticks: broadcast::Sender<()>,
+}
+
+async fn session() -> Session {
+    let (client_tx, server_rx) = mpsc::unbounded_channel();
+    let (server_tx, client_rx) = mpsc::unbounded_channel();
+    let server = tokio::spawn(async move {
+        let io = Memory {
+            tx: server_tx,
+            rx: server_rx,
+        };
+        let config = Arc::new(BedrockListenerConfig {
+            online_mode: false,
+            connection: connection_options(),
+            ..Default::default()
+        });
+        let key = SecretKey::random(&mut rand::thread_rng());
+        BedrockStream::<Handshake, ServerRole, _>::from_transport(io, config)
+            .accept_join_sequence(&WorldTemplate::default(), &key)
+            .await
+            .map(|(play, _)| play)
+    });
+    let io = Memory {
+        tx: client_tx,
+        rx: client_rx,
+    };
+    let address = io.peer_addr();
+    let (client, _) =
+        BedrockStream::<Handshake, Client, _>::from_transport(io, ClientConfig::default())
+            .await
+            .unwrap()
+            .join(ClientHandshakeConfig::random(address, "Tester"))
+            .await
+            .unwrap();
+    let server = server.await.unwrap().unwrap();
+
+    let budget = InboundBudget::default().session();
+    let (inbound_tx, inbound_rx) = session_inbound();
+    let mut queues = InboundQueues::default();
+    queues.register(SESSION, inbound_rx);
+    let (event_tx, events) = mpsc::channel(4);
+    let (outbound, outbound_rx) = mpsc::channel(4);
+    let (ticks, tick_rx) = broadcast::channel(4);
+    let task = tokio::spawn(run_network_loop(
+        server,
+        SESSION,
+        event_tx,
+        inbound_tx,
+        budget.clone(),
+        outbound_rx,
+        tick_rx,
+        Arc::new(Semaphore::new(1)).try_acquire_owned().ok(),
+    ));
+    Session {
+        client,
+        task,
+        budget,
+        queues,
+        events,
+        outbound,
+        ticks,
+    }
+}
+
+impl Session {
+    /// The reason and message the client is disconnected with.
+    async fn disconnect(&mut self) -> (EnumsConnectionDisconnectFailReason, String) {
+        let disconnected = async {
+            loop {
+                match self.client.recv_packet_raw().await {
+                    Ok(_) => {}
+                    Err(JolyneError::Disconnected(disconnect)) => {
+                        return (disconnect.reason, disconnect.message.unwrap_or_default());
+                    }
+                    Err(error) => panic!("expected a Disconnect, got {error}"),
+                }
+            }
+        };
+        timeout(TIMEOUT, disconnected).await.expect("disconnected")
+    }
+}
+
+/// Runs `test` on a thread with a large stack (the join needs it in debug builds).
+fn on_big_stack<F, Fut>(test: F)
+where
+    F: FnOnce() -> Fut + Send + 'static,
+    Fut: std::future::Future<Output = ()>,
+{
+    std::thread::Builder::new()
+        .stack_size(64 * 1024 * 1024)
+        .spawn(move || {
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .unwrap()
+                .block_on(test());
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+/// A request naming `entries` sub-chunks, three bytes each, told apart by `x`.
+fn view_request(x: i32, entries: usize) -> McpePacket {
+    SubChunkRequestPacket {
+        center_pos: SubChunkPos {
+            subchunk_position_x: x,
+            ..Default::default()
+        },
+        sub_chunk_position_offset_list: vec![
+            SubChunkPacketPayloadSubChunkPosOffset::default();
+            entries
+        ],
+        ..Default::default()
+    }
+    .into()
+}
+
+/// The tick loop stands still while a client sends large packets: the session stops
+/// reading at its limit, still sends to its client, and stays connected. When the ticks
+/// come back every packet arrives, in order.
+#[test]
+fn a_stalled_tick_stops_reads_and_keeps_the_connection() {
+    on_big_stack(|| async {
+        const REQUESTS: i32 = 8;
+        // 600 KB on the wire, so three of them fill the session's burst.
+        const ENTRIES: usize = 200_000;
+        let mut session = session().await;
+        for x in 0..REQUESTS {
+            session
+                .client
+                .send_packet(view_request(x, ENTRIES))
+                .await
+                .unwrap();
+        }
+        let full = 3 * ENTRIES * 3 * 48;
+        timeout(TIMEOUT, async {
+            while session.budget.held() < full {
+                sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .expect("the session reads up to its limit");
+        sleep(Duration::from_millis(100)).await;
+        assert!(session.budget.held() <= SESSION_RESERVE_BYTES + SESSION_BURST_BYTES);
+        assert!(!session.task.is_finished());
+        assert!(session.events.try_recv().is_err(), "nobody left");
+
+        session
+            .outbound
+            .send(TextPacket::default().into())
+            .await
+            .unwrap();
+        // Until the loop has taken the packet, a tick finds nothing to flush.
+        timeout(TIMEOUT, async {
+            loop {
+                sleep(Duration::from_millis(5)).await;
+                session.ticks.send(()).unwrap();
+                let received = timeout(Duration::from_millis(50), session.client.recv_packet_raw());
+                if let Ok(packet) = received.await
+                    && packet.unwrap().is(McpePacketName::TextPacket)
+                {
+                    break;
+                }
+            }
+        })
+        .await
+        .expect("the client is still sent packets");
+
+        let mut arrived = Vec::new();
+        timeout(TIMEOUT, async {
+            while arrived.len() < REQUESTS as usize {
+                session.queues.drain_tick(|_, (_, packet)| {
+                    if let BorrowedMcpePacketData::SubChunkRequestPacket(request) = &packet.data {
+                        assert_eq!(request.sub_chunk_position_offset_list.len(), ENTRIES);
+                        arrived.push(request.center_pos.subchunk_position_x);
+                    }
+                });
+                session.queues.release_routed();
+                sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .expect("every request arrives");
+        assert_eq!(arrived, (0..REQUESTS).collect::<Vec<_>>());
+
+        // The client leaves: nothing stays charged.
+        drop(session.client);
+        let left = timeout(TIMEOUT, session.events.recv()).await.unwrap();
+        assert!(matches!(
+            left,
+            Some(NetworkEvent::Disconnected {
+                session_id: SESSION,
+                place: Some(_)
+            })
+        ));
+        session.queues.close(SESSION);
+        session.queues.release_routed();
+        assert_eq!(session.budget.held(), 0);
+    });
+}
+
+/// A connection task that panics still reports the end of its session, also when the
+/// tick loop is behind and its queue full.
+#[test]
+fn a_connection_task_that_panics_still_says_goodbye() {
+    on_big_stack(|| async {
+        let (event_tx, mut events) = mpsc::channel(1);
+        for full in [false, true] {
+            if full {
+                let other = NetworkEvent::Disconnected {
+                    session_id: SESSION + 1,
+                    place: None,
+                };
+                event_tx.send(other).await.unwrap();
+            }
+            let place = Arc::new(Semaphore::new(1)).try_acquire_owned().ok();
+            let goodbye = Goodbye::new(event_tx.clone(), SESSION, place);
+            let task = tokio::spawn(async move {
+                let _goodbye = goodbye;
+                panic!("the task fails");
+            });
+            assert!(task.await.unwrap_err().is_panic());
+            if full {
+                events.recv().await.unwrap();
+            }
+            let left = timeout(TIMEOUT, events.recv()).await.unwrap();
+            assert!(matches!(
+                left,
+                Some(NetworkEvent::Disconnected {
+                    session_id: SESSION,
+                    place: Some(_)
+                })
+            ));
+        }
+    });
+}
+
+/// A split-screen guest logs in over its host's connection, with a skin as large as the
+/// host's own may be: the packet reaches the tick loop, and so does what follows it.
+#[test]
+fn a_guests_large_login_does_not_end_its_hosts_session() {
+    on_big_stack(|| async {
+        let mut session = session().await;
+        let login = SubClientLoginPacket {
+            sub_client_connection_request: vec![b'A'; 3_000_000].into(),
+        };
+        session.client.send_packet(login.into()).await.unwrap();
+        let swing = AnimatePacket::default();
+        session.client.send_packet(swing.into()).await.unwrap();
+
+        let mut arrived = Vec::new();
+        timeout(TIMEOUT, async {
+            while arrived.len() < 2 {
+                session.queues.drain_tick(|_, (_, packet)| {
+                    arrived.push(match packet.data {
+                        BorrowedMcpePacketData::SubClientLoginPacket(login) => {
+                            login.sub_client_connection_request.len()
+                        }
+                        BorrowedMcpePacketData::AnimatePacket(_) => 0,
+                        // What the client sent when it joined.
+                        _ => return,
+                    });
+                });
+                session.queues.release_routed();
+                sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .expect("both packets arrive");
+        assert_eq!(arrived, [3_000_000, 0]);
+        assert!(!session.task.is_finished(), "the host is still connected");
+    });
+}
+
+#[test]
+fn a_flood_of_packets_is_refused_with_a_reason() {
+    on_big_stack(|| async {
+        let mut session = session().await;
+        session
+            .client
+            .set_flush_mode(FlushMode::Manual)
+            .await
+            .unwrap();
+        for _ in 0..700 {
+            session
+                .client
+                .send_packet(AnimatePacket::default().into())
+                .await
+                .unwrap();
+        }
+        session.client.flush().await.unwrap();
+        assert_eq!(
+            session.disconnect().await,
+            (
+                EnumsConnectionDisconnectFailReason::Kicked,
+                "Too many packets.".to_owned()
+            )
+        );
+    });
+}
+
+/// What no honest client sends: a server's packet too large to decode within the budget,
+/// and a batch over the limit.
+#[test]
+fn packets_that_can_never_fit_are_refused_with_a_reason() {
+    on_big_stack(|| async {
+        let terrain = SubChunkPacket {
+            sub_chunk_data: vec![SubChunkPacketPayloadSubChunkPacketData {
+                serialized_sub_chunk: Some(vec![0; 1_200_000].into()),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        for (packet, message) in [
+            (terrain.into(), "Packet too large."),
+            // 3 MB: only a guest's login may be over 2 MiB. 4.5 MB: over a batch's limit.
+            (view_request(0, 1_000_000), "Packet too large."),
+            (view_request(0, 1_500_000), "Received an invalid packet."),
+        ] {
+            let mut session = session().await;
+            session.client.send_packet(packet).await.unwrap();
+            assert_eq!(
+                session.disconnect().await,
+                (
+                    EnumsConnectionDisconnectFailReason::Badpacket,
+                    message.to_owned()
+                )
+            );
+            assert_eq!(session.budget.held(), 0);
+        }
+    });
+}

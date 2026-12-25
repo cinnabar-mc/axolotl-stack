@@ -380,10 +380,12 @@ fn shearing_drops_wool_of_the_sheep_colour_and_wears_the_shears() {
         "entities/sheep_sheared"
     );
 
-    // Past the 2.5 s cooldown a sheared sheep still cannot be sheared.
+    // Past the 2.5 s cooldown a sheared sheep still cannot be sheared, back
+    // within reach.
     for _ in 0..60 {
         h.server.tick();
     }
+    h.world().get_mut::<Position>(sheep).unwrap().0 = DVec3::new(5.5, 64.0, 3.5);
     h.take_drops();
     h.interact(sheep);
     assert!(h.take_drops().is_empty());

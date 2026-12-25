@@ -867,8 +867,8 @@ fn the_spring_trap_sensor_blocks_no_hit_like_bds() {
 /// third tick, about 3.75 blocks every 20 ticks, and only stops where its
 /// random flee path ends, 14 to 18 blocks from the wolf: past `max_flee`
 /// (10; twenty more BDS flights, `avoid-many`, all ended 12 to 21 blocks
-/// from it). Wolves are not spawnable here, so a frozen cow in the `wolf`
-/// family stands in. Ours flees the same way: moving by BDS's third tick
+/// from it). A frozen cow in the `wolf` family stands in for the wolf, which
+/// would hunt the skeleton. Ours flees the same way: moving by BDS's third tick
 /// plus one, as fast to within 20 %, and to beyond `max_flee`.
 #[test]
 fn a_skeleton_flees_a_wolf_like_bds() {
