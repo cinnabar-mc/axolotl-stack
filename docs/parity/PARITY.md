@@ -880,7 +880,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - the boat and raft recipes (their data names only being in water) unlock when the player gets into water, that is when a block its 0.6 x 1.8 box touches holds water, listed before the recipes of that tick's items; one taken with /recipe returns with the next time in; no capture has a player unlock them: `crafting.recipe_book`
 - the payment slot takes only lapis lazuli: `crafting.enchanting`
 - the slots take only items that wear or carry enchantments: `crafting.grindstone`
-- using an item on an actor needs the doors-and-switches ability: `player.abilities_permissions`
+- using an item on an actor needs the doors-and-switches ability, and a crafting table or another station the open-containers one: `player.abilities_permissions`
 - with doTileDrops off a block drops no items either when it pops, is washed away, is broken by an explosion or by a mob, or is snow dug with a shovel (BDS: only a survival player's breaks and the destroy mode of /setblock and /fill are measured): `world.game_rules`
 - with doTileDrops off a container that is mined, destroyed, popped or exploded still drops what it holds (BDS: only a chest replaced by /setblock or /fill with air is measured, and nothing falls out of it): `world.game_rules`
 - with doTileDrops off a falling block that cannot land still drops as an item: `world.game_rules`

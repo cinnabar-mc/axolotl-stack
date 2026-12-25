@@ -42,8 +42,7 @@ const SPECTATOR_ABILITIES: u32 = 0x2_0300;
 /// one base layer with every bit set, member values plus operator and
 /// creative bits; adventure is survival's; spectator puts its own layer in
 /// front. Operators have permission `Operator` and command level
-/// `gamedirectors`; the bits of each level are
-/// in `client_packets::permissions`.
+/// `gamedirectors`; each level's bits are in `client_packets::permissions`.
 /// `target` is the player's unique id.
 pub(crate) fn abilities_packet(
     target: i64,

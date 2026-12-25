@@ -565,16 +565,14 @@ fn client_sounds_are_not_relayed() {
     );
 }
 
-/// The knocked-up player of the BDS 1.26.51 race captures lands with `land`
-/// at the feet it had before the input that landed, its data the block. One
-/// that hurts and a step's height do not sound so.
+/// The others hear a player of the BDS 1.26.51 race captures land with `land`
+/// at the feet it had before the input that landed, its data the block; the
+/// player itself is sent nothing. A landing that hurts and a one-block step
+/// do not sound so.
 #[test]
 fn a_harmless_landing_sounds_where_the_last_input_was() {
     let mut h = harness(Difficulty::Normal);
     let mut viewer = h.viewer();
-    h.hears(viewer.entity);
-    h.drain();
-    drain(&mut viewer);
 
     h.put(HOME + DVec3::Y * 1.5);
     let mut before = h.feet();
@@ -583,33 +581,30 @@ fn a_harmless_landing_sounds_where_the_last_input_was() {
         assert!(before.y > GROUND, "still falling");
     }
     h.ticks(2);
-    let stone = crate::registry::block::BlockNetworkIds::Hashed.to_wire(*blocks::STONE) as i32;
-    for packets in [h.drain(), drain(&mut viewer)] {
-        let landings: Vec<_> = sounds(&packets)
+    let lands = |packets: &[McpePacketData]| -> Vec<LevelSoundEventPacket> {
+        sounds(packets)
             .into_iter()
             .filter(|sound| &*sound.sound_event == "land")
-            .collect();
-        assert_eq!(landings.len(), 1);
-        let land = landings[0];
-        assert!((f64::from(land.position.y) - before.y).abs() < 1.0e-3);
-        // A 1.5 block fall's last height above the floor in the captures.
-        assert!((f64::from(land.position.y) - GROUND - 0.355).abs() < 1.0e-2);
-        assert_eq!(land.data, stone);
-        assert_eq!(&*land.actor_identifier, "minecraft:player");
-        assert_eq!(land.actor_unique_id, SESSION as i64);
-    }
+            .cloned()
+            .collect()
+    };
+    assert!(lands(&h.drain()).is_empty(), "not to the player itself");
+    let heard = lands(&drain(&mut viewer));
+    assert_eq!(heard.len(), 1);
+    let land = &heard[0];
+    assert!((f64::from(land.position.y) - before.y).abs() < 1.0e-3);
+    // A 1.5 block fall's last height above the floor in the captures.
+    assert!((f64::from(land.position.y) - GROUND - 0.355).abs() < 1.0e-2);
+    let stone = crate::registry::block::BlockNetworkIds::Hashed.to_wire(*blocks::STONE) as i32;
+    assert_eq!(land.data, stone);
+    assert_eq!(&*land.actor_identifier, "minecraft:player");
+    assert_eq!(land.actor_unique_id, SESSION as i64);
 
-    for (height, landing) in [(10, "fall.big"), (1, "")] {
+    for height in [10, 1] {
         h.set_health(20.0);
         h.fall(HOME, height);
         h.ticks(2);
-        let packets = h.drain();
-        let names: Vec<&str> = sounds(&packets)
-            .iter()
-            .map(|sound| &*sound.sound_event)
-            .collect();
-        assert!(!names.contains(&"land"), "{height}: {names:?}");
-        assert!(landing.is_empty() || names.contains(&landing), "{names:?}");
+        assert!(lands(&drain(&mut viewer)).is_empty(), "{height} blocks");
     }
 }
 

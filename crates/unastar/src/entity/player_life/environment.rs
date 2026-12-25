@@ -50,17 +50,19 @@ use super::rules::PlayerRules;
 use super::{Dead, hurt_player};
 use crate::ecs::resources::TickCounter;
 use crate::entity::PLAYER_EYE_HEIGHT;
-use crate::entity::components::{ArmourInventory, FallDistance, GameMode, Player, Position};
+use crate::entity::components::{
+    ArmourInventory, FallDistance, GameMode, Player, PlayerSession, Position, RuntimeEntityId,
+};
 use crate::entity::mob::combat::Hit;
 use crate::entity::mob::combat::fall::{
     LandingTable, play_block_fall_sound, play_landing_sound, resolve_landing,
 };
 use crate::entity::mob::components::KnockbackPower;
-use crate::entity::mob::net::sound::play_level_sound;
 use crate::entity::systems::BlockSource;
 use crate::registry::BlockRegistry;
 use crate::registry::block::LiquidKind;
-use jolyne::valentine::types::EnumsActorEvent;
+use jolyne::valentine::types::{EnumsActorEvent, Vec3};
+use jolyne::valentine::{LevelSoundEventPacket, McpePacket};
 use unastar_rules::ids::Enchantment;
 
 /// A player's fall, tracked from its movement input.
@@ -287,13 +289,34 @@ pub fn land_players(
     super::actor_data::leave_player_tick(world);
 }
 
-/// The `land` sound of a landing that hurts nobody, to the player too: at
-/// its feet before the input that landed, its data the block it landed on
-/// (BDS 1.26.51, `server/game/testdata/pvp-race-*.jsonl`).
+/// The `land` sound of a landing that hurts nobody, to the players that see
+/// the player but not to itself: at its feet before the input that landed,
+/// its data the block it landed on (BDS 1.26.51: other players hear it in
+/// `server/game/testdata/pvp-race-*.jsonl`, the player that lands nine times
+/// in `item_use/testdata/bds-shield.jsonl` never does).
 fn play_harmless_landing(world: &World, player: Entity, from: DVec3, block: Option<u32>) {
-    if let Some(block) = block {
-        let wire = crate::server::game::types::block_network_ids(world).to_wire(block);
-        play_level_sound(world, Some(player), from, "land", wire as i32);
+    let (Some(block), Some(runtime_id)) = (block, world.get::<RuntimeEntityId>(player)) else {
+        return;
+    };
+    let wire = crate::server::game::types::block_network_ids(world).to_wire(block);
+    let packet = McpePacket::from(LevelSoundEventPacket {
+        sound_event: "land".into(),
+        position: Vec3 {
+            x: from.x as f32,
+            y: from.y as f32,
+            z: from.z as f32,
+        },
+        data: wire as i32,
+        actor_identifier: "minecraft:player".into(),
+        is_baby: false,
+        is_global: false,
+        actor_unique_id: runtime_id.0,
+        fire_at_position: None,
+    });
+    for viewer in super::player_viewers(world, player) {
+        if let Some(session) = world.get::<PlayerSession>(*viewer) {
+            let _ = session.send(packet.clone());
+        }
     }
 }
 

@@ -30,6 +30,7 @@ use crate::item::ItemStack;
 use crate::item::user_data::network_user_data;
 use crate::registry::ItemRegistry;
 use crate::registry::block::BlockNetworkIds;
+use crate::server::game::client_packets::limits;
 use crate::server::game::item_descriptor;
 use crate::server::game::types::{ItemRegistryResource, ServerConfigResource};
 
@@ -233,8 +234,8 @@ impl Filled {
 }
 
 /// The equip sounds of what `player` put on through its inventory, each slot
-/// once a tick however often it was changed: the sounds and places BDS
-/// 1.26.51 plays for `/replaceitem`. That a move in the inventory screen
+/// once a tick however often it was changed and out of the player's relay
+/// budget: the sounds and places BDS 1.26.51 plays for `/replaceitem`. That a move in the inventory screen
 /// sounds the same is not measured.
 pub fn play_equip_sounds(world: &mut World, player: Entity, filled: Filled) {
     for (index, slot) in GearSlot::ARMOUR
@@ -252,7 +253,9 @@ pub fn play_equip_sounds(world: &mut World, player: Entity, filled: Filled) {
                 .get::<ArmourInventory>(player)
                 .and_then(|armour| armour.slot(index).cloned())
         };
-        if let Some(stack) = stack.filter(|stack| !stack.is_empty()) {
+        if let Some(stack) = stack.filter(|stack| !stack.is_empty())
+            && limits::take(world, player)
+        {
             crate::command::exec::play_equip_sound(world, player, slot, &stack);
         }
     }
