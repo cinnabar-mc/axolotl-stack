@@ -38,6 +38,7 @@ mod place;
 pub(crate) mod probe;
 mod recipe;
 mod replaceitem;
+mod ride;
 mod scoreboard;
 mod scriptevent;
 mod server_tools;
@@ -141,6 +142,7 @@ pub fn register_vanilla(registry: &mut CommandRegistry) {
         .register(sound::run_playsound)
         .register(recipe::run)
         .register(replaceitem::run)
+        .register(ride::run)
         .register(chat::run_say)
         .register(admin::run_save)
         .register(function::run_schedule)

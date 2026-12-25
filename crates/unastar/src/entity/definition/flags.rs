@@ -125,7 +125,8 @@ pub fn register_component_kinds(
     register_flag::<body::FireImmune, { actor_flags::FIRE_IMMUNE }>(builder)?;
     // The body keeps its yaw (`mob::ai`); the client reads the flag too.
     register_flag::<body::BodyRotationBlocked, { actor_flags::BODY_ROTATION_BLOCKED }>(builder)?;
-    // Only acts while riding (not implemented); viewers still see the flag.
+    // A rider's turn is limited by its seat (`entity::riding::seats`); what
+    // the flag adds is not measured. Viewers see it.
     register_flag::<body::RotationLockedToVehicle, { actor_flags::ROTATION_LOCKED_TO_VEHICLE }>(
         builder,
     )?;

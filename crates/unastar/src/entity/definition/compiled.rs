@@ -308,34 +308,54 @@ pub fn apply_pending_definitions(world: &mut World) {
     };
     let mut pending = std::mem::take(&mut queue.0);
     for entity in pending.drain(..) {
-        let Some(mut state) = world.get_mut::<DefinitionState>(entity) else {
-            continue;
-        };
-        state.queued = false;
-        let state = &mut *state;
-        state.stack.collect_changes(&mut state.changes);
-        let definition = Arc::clone(&state.definition);
-        let changes = std::mem::take(&mut state.changes);
-        {
-            let mut target = world.entity_mut(entity);
-            for change in &changes {
-                if change.previous.is_some() {
-                    (definition.kinds.kinds[change.kind].remove)(&mut target);
-                }
-            }
-            for change in &changes {
-                if let Some(prototype) = change.next {
-                    definition.prototypes[prototype].apply(&mut target);
-                }
-            }
-        }
-        if let Some(mut state) = world.get_mut::<DefinitionState>(entity) {
-            state.changes = changes;
-        }
+        apply_changes(world, entity);
     }
     let mut queue = world.resource_mut::<DefinitionApplyQueue>();
     pending.append(&mut queue.0);
     queue.0 = pending;
+}
+
+/// [`apply_pending_definitions`] for `entity` alone, ahead of the barrier:
+/// every other actor's changes keep waiting for it.
+pub fn apply_pending_definition(world: &mut World, entity: Entity) {
+    if !world
+        .get::<DefinitionState>(entity)
+        .is_some_and(|state| state.queued)
+    {
+        return;
+    }
+    if let Some(mut queue) = world.get_resource_mut::<DefinitionApplyQueue>() {
+        queue.0.retain(|queued| *queued != entity);
+    }
+    apply_changes(world, entity);
+}
+
+/// Materialize the changes `entity` collected.
+fn apply_changes(world: &mut World, entity: Entity) {
+    let Some(mut state) = world.get_mut::<DefinitionState>(entity) else {
+        return;
+    };
+    state.queued = false;
+    let state = &mut *state;
+    state.stack.collect_changes(&mut state.changes);
+    let definition = Arc::clone(&state.definition);
+    let changes = std::mem::take(&mut state.changes);
+    {
+        let mut target = world.entity_mut(entity);
+        for change in &changes {
+            if change.previous.is_some() {
+                (definition.kinds.kinds[change.kind].remove)(&mut target);
+            }
+        }
+        for change in &changes {
+            if let Some(prototype) = change.next {
+                definition.prototypes[prototype].apply(&mut target);
+            }
+        }
+    }
+    if let Some(mut state) = world.get_mut::<DefinitionState>(entity) {
+        state.changes = changes;
+    }
 }
 
 #[cfg(test)]

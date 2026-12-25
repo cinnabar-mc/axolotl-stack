@@ -469,11 +469,13 @@ pub const LEGACY_BUCKET_ITEMS: [(i16, &str); 11] = [
     (12, "minecraft:axolotl_bucket"),
     (13, "minecraft:tadpole_bucket"),
 ];
-/// Legacy loot item names that stand for one modern item; matched without
-/// regard to case, as item names are. Provisional: pmmp's
-/// BedrockItemUpgradeSchema, which agrees with the identity BDS reports for
+/// Legacy item names of loot tables and mob definitions that stand for one
+/// modern item; matched without regard to case, as item names are.
+/// Provisional: pmmp's BedrockItemUpgradeSchema, which agrees with the identity BDS reports for
 /// its own `muttonRaw` furnace recipe input.
-pub const LEGACY_ITEM_NAMES: [(&str, &str); 2] = [
+pub const LEGACY_ITEM_NAMES: [(&str, &str); 3] = [
+    // The pig's `item_controllable` and `boostable`.
+    ("minecraft:carrotOnAStick", "minecraft:carrot_on_a_stick"),
     ("minecraft:muttonRaw", "minecraft:mutton"),
     // `entities/wither_boss` (measured: `/loot … loot "entities/wither_boss"`
     // drops a nether star).
@@ -1026,8 +1028,9 @@ pub const CLIMB_SPEED: f64 = 0.2;
 
 /// `is_snow_covered` holds in a biome colder than this: where the weather's
 /// snow falls ([`crate::world::weather::sky`]). It also decides where white
-/// rabbits spawn and which coat a rabbit wears; every biome the vanilla pack
-/// tags `spawns_white_rabbits` is colder.
+/// rabbits spawn, which coat a rabbit wears and the rider of a spider jockey
+/// (a stray where snow falls); every biome the vanilla pack tags
+/// `spawns_white_rabbits` is colder.
 pub const SNOW_TEMPERATURE: f32 = crate::world::weather::sky::FREEZE_TEMPERATURE;
 /// `was_last_hurt_by` remembers a hurt this many ticks; provisional: Java
 /// Edition forgets who hurt a mob after 100 ticks.

@@ -352,7 +352,8 @@ fn handle(world: &mut World, player: Entity, request: UseRequest) {
             }
         }
         (_, UseRequest::Release | UseRequest::Consume, _) => stop_using(world, player),
-        (None, UseRequest::UseAir, _) => {}
+        // The carrot on a stick does nothing but boost a mount.
+        (None, UseRequest::UseAir, _) => crate::entity::riding::steer::boost(world, player),
         (_, UseRequest::AttackAir | UseRequest::MissedSwing, _) => {}
     }
 }
@@ -454,6 +455,8 @@ fn missed_swing(world: &mut World, player: Entity, stack: Option<ItemStack>) {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(i32)]
 pub enum TeleportCause {
+    /// No cause of its own: a rider put beside its mount.
+    Dismount = 0,
     Projectile = 1,
     ChorusFruit = 2,
 }
@@ -465,14 +468,15 @@ impl TeleportCause {
     const fn source_actor_type(self) -> i32 {
         match self {
             Self::Projectile => 4_194_391,
-            Self::ChorusFruit => 63,
+            Self::Dismount | Self::ChorusFruit => 63,
         }
     }
 }
 
 /// Move a player to `feet` and tell its client (teleport mode).
 pub fn teleport(world: &mut World, player: Entity, feet: glam::DVec3, cause: TeleportCause) {
-    // A teleport wakes a sleeper (`player_life::sleep`).
+    // A teleport ends a ride and wakes a sleeper (`player_life::sleep`).
+    crate::entity::riding::dismount(world, player, crate::entity::riding::Leave::Moved);
     crate::entity::player_life::sleep::wake(
         world,
         player,

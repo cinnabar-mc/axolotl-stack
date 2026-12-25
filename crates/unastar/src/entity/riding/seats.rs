@@ -1,0 +1,252 @@
+//! Where riders sit: every tick, after the mounts moved, each rider is put on
+//! its seat, turned with the mount as far as the seat locks it, and at rest.
+//! Plugins hear of a player's move from here, as its inputs move nothing.
+
+use bevy_ecs::prelude::*;
+use glam::DVec3;
+use jolyne::valentine::types::{
+    DataItemEntryPayload, DataItemVec3Payload, EnumsDataItemType, Vec3,
+};
+use jolyne::valentine::{actor_data_i_ds as ids, actor_flags};
+
+use super::{MountPlace, Riders, Riding, Seated, falls, mount_of, place_of, riders_of};
+use crate::ecs::events::{EventBuffer, ServerEvent};
+use crate::entity::PLAYER_EYE_HEIGHT;
+use crate::entity::components::{OnGround, PhysicsBody, Player, Position, Rotation, Velocity};
+use crate::entity::definition::metadata::EntityMetadata;
+use crate::entity::mob::components::RideableConfig;
+use crate::entity::mob::components::riding::Seat;
+use crate::entity::player_life::authority::{Judgement, Outcome, Trust};
+use crate::entity::systems::physics::contact::BlockContact;
+use crate::registry::collision::Aabb;
+
+/// How far a seated player's feet are below its seat. Provisional: public
+/// servers send a boat's driver, whose seat is 0.2 below the boat's position,
+/// an offset of 1.02001, which is its eyes at the wire's 1.62001 above feet
+/// 0.4 below the seat.
+const PLAYER_SINK: f64 = 0.4;
+
+/// A rider's seat as actor data carries it (keys 56 to 58): its offset from
+/// the mount, to the eyes for a player, and how far it may turn.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct SeatData {
+    pub offset: [f32; 3],
+    pub lock_degrees: Option<f32>,
+}
+
+impl SeatData {
+    /// Key 56.
+    pub fn offset_payload(&self) -> DataItemEntryPayload {
+        let [x, y, z] = self.offset;
+        DataItemEntryPayload::DataItemVec3Payload(DataItemVec3Payload {
+            type_: EnumsDataItemType::Vec3,
+            value: Vec3 { x, y, z },
+        })
+    }
+}
+
+/// The seat `rider` has on its mount.
+fn seat_of(world: &World, rider: Entity) -> Option<Seat> {
+    let mount = mount_of(world, rider)?;
+    let riders = riders_of(world, mount);
+    let index = riders.iter().position(|other| *other == rider)?;
+    world
+        .get::<RideableConfig>(mount)?
+        .seat(index, riders.len())
+        .copied()
+}
+
+/// What `rider`'s actor data says about its seat; all zero on foot.
+pub fn seat_data(world: &World, rider: Entity) -> SeatData {
+    let Some(seat) = seat_of(world, rider) else {
+        return SeatData::default();
+    };
+    let rise = if world.get::<Player>(rider).is_some() {
+        f64::from(unastar_rules::movement::NETWORK_OFFSET) - PLAYER_SINK
+    } else {
+        0.0
+    };
+    SeatData {
+        offset: (seat.position + DVec3::Y * rise).as_vec3().to_array(),
+        lock_degrees: seat.lock_degrees,
+    }
+}
+
+/// What an input does to a riding player: nothing, its mount carries it. The
+/// position the client reports is not read, so there is nothing to correct.
+pub fn seated(position: DVec3) -> Outcome {
+    Outcome {
+        position,
+        on_ground: true,
+        jumped: false,
+        correction: None,
+        judgement: Judgement::Trusted(Trust::Unsimulated),
+    }
+}
+
+/// `local` (x to the left, z ahead) for a mount facing `yaw`.
+fn turned(local: DVec3, yaw: f32) -> DVec3 {
+    let (sin, cos) = f64::from(yaw).to_radians().sin_cos();
+    DVec3::new(
+        local.x * cos - local.z * sin,
+        local.y,
+        local.z * cos + local.x * sin,
+    )
+}
+
+/// System (exclusive, after the physics step): riders follow their seats, a
+/// mount before the riders of its riders. Rides form no ring
+/// ([`super::can_ride`]), so every rider is placed once.
+pub fn seat_riders(
+    world: &mut World,
+    mounts: &mut QueryState<Entity, (With<Riders>, Without<Riding>)>,
+    mut queue: Local<Vec<Entity>>,
+) {
+    queue.extend(mounts.iter(world));
+    while let Some(mount) = queue.pop() {
+        seat_riders_of(world, mount);
+        falls::pass_on(world, mount);
+        queue.extend(
+            riders_of(world, mount)
+                .iter()
+                .filter(|rider| world.get::<Riders>(**rider).is_some()),
+        );
+    }
+}
+
+/// Put the riders of `mount` on their seats.
+pub(super) fn seat_riders_of(world: &mut World, mount: Entity) {
+    let Some(place) = place_of(world, mount) else {
+        return;
+    };
+    for rider in riders_of(world, mount).to_vec() {
+        let seat = seat_of(world, rider);
+        let before = world.get::<Position>(rider).map(|position| position.0);
+        let announced = sit(world, rider, seat, &place);
+        if let Some(before) = before {
+            touch_blocks(world, rider, before);
+        }
+        if let Some((from, to)) = announced {
+            announce(world, rider, from, to);
+        }
+    }
+}
+
+/// The blocks a mob carried on from `before` was in: the physics step, which
+/// notes them for a mob on foot, leaves riders out, and they freeze and are
+/// pricked all the same (`mob::environment::exposure`).
+fn touch_blocks(world: &mut World, rider: Entity, before: DVec3) {
+    let (Some(body), Some(position), true) = (
+        world.get::<PhysicsBody>(rider),
+        world.get::<Position>(rider),
+        world.get::<BlockContact>(rider).is_some(),
+    ) else {
+        return;
+    };
+    let mut contact = BlockContact::default();
+    if body.collides {
+        let aabb = Aabb::from_feet(before, body.width, body.height);
+        contact = BlockContact::of(&*world, aabb);
+        contact.pricked = contact.pricks(position.0 - before);
+    }
+    if let Some(mut touching) = world.get_mut::<BlockContact>(rider) {
+        touching.set_if_neq(contact);
+    }
+}
+
+/// Squared blocks a player moves before plugins hear of it, as for a walking
+/// one (`server::game::movement`).
+const ANNOUNCED_MOVE_SQ: f64 = 1e-3;
+
+/// Tell plugins that a ride moved `player`: its inputs do not.
+pub(super) fn announce(world: &mut World, player: Entity, from: DVec3, to: DVec3) {
+    if from.distance_squared(to) > ANNOUNCED_MOVE_SQ
+        && let Some(mut events) = world.get_resource_mut::<EventBuffer>()
+    {
+        events.push(ServerEvent::PlayerMove {
+            entity: player,
+            from: from.into(),
+            to: to.into(),
+        });
+    }
+}
+
+/// Put `rider` on `seat`. For a player, the move to announce, if it went far
+/// enough since the last one.
+fn sit(
+    world: &mut World,
+    rider: Entity,
+    seat: Option<Seat>,
+    place: &MountPlace,
+) -> Option<(DVec3, DVec3)> {
+    let mut rider = world.entity_mut(rider);
+    let mut at = place.feet + turned(seat.map_or(DVec3::ZERO, |seat| seat.position), place.yaw);
+    let player = rider.contains::<Player>();
+    if player {
+        at.y += PLAYER_EYE_HEIGHT - PLAYER_SINK;
+    }
+    if let Some(mut position) = rider.get_mut::<Position>()
+        && position.0 != at
+    {
+        position.0 = at;
+    }
+    if let Some(mut velocity) = rider.get_mut::<Velocity>()
+        && velocity.0 != DVec3::ZERO
+    {
+        velocity.0 = DVec3::ZERO;
+    }
+    if let Some(mut ground) = rider.get_mut::<OnGround>()
+        && ground.0
+    {
+        ground.0 = false;
+    }
+    // A player's view is its own; its client keeps to the lock it is sent.
+    if !player
+        && let Some(lock) = seat.and_then(|seat| seat.lock_degrees)
+        && let Some(mut rotation) = rider.get_mut::<Rotation>()
+    {
+        let off = (rotation.yaw - place.yaw + 180.0).rem_euclid(360.0) - 180.0;
+        if off.abs() > lock {
+            rotation.yaw = place.yaw + off.clamp(-lock, lock);
+        }
+    }
+    let mut seated = rider.get_mut::<Seated>()?;
+    seated.place = *place;
+    let from = seated.announced;
+    if !player || from.distance_squared(at) <= ANNOUNCED_MOVE_SQ {
+        return None;
+    }
+    seated.announced = at;
+    Some((from, at))
+}
+
+/// Refresh the actor data of every rider of `mount`: who sits where depends
+/// on how many ride.
+pub(super) fn show_seats(world: &mut World, mount: Entity) {
+    for rider in riders_of(world, mount).to_vec() {
+        show_seat(world, rider);
+    }
+}
+
+/// Bring a mob rider's flag and seat keys up to date. A player's are derived
+/// with the rest of its actor data (`player_life::actor_data`).
+pub(super) fn show_seat(world: &mut World, rider: Entity) {
+    if world.get::<Player>(rider).is_some() {
+        return;
+    }
+    let seat = seat_data(world, rider);
+    let riding = mount_of(world, rider).is_some();
+    let mut rider = world.entity_mut(rider);
+    crate::entity::mob::ai::set_flag(&mut rider, actor_flags::RIDING, riding);
+    if let Some(mut metadata) = rider.get_mut::<EntityMetadata>() {
+        metadata.set_payload(ids::RESERVED_056, seat.offset_payload());
+        metadata.set_byte(
+            ids::SEAT_LOCK_PASSENGER_ROTATION,
+            i8::from(seat.lock_degrees.is_some()),
+        );
+        metadata.set_float(
+            ids::SEAT_LOCK_PASSENGER_ROTATION_DEGREES,
+            seat.lock_degrees.unwrap_or(0.0),
+        );
+    }
+}

@@ -83,7 +83,13 @@ fn wrap_degrees(degrees: f32) -> f32 {
     (degrees + 180.0).rem_euclid(360.0) - 180.0
 }
 
-fn move_player_packet(runtime_id: i64, relayed: &RelayedMove, on_ground: bool) -> MovePlayerPacket {
+/// `ridden` is the runtime id of what the player rides, 0 on foot.
+fn move_player_packet(
+    runtime_id: i64,
+    relayed: &RelayedMove,
+    on_ground: bool,
+    ridden: u64,
+) -> MovePlayerPacket {
     MovePlayerPacket {
         player_runtime_id: ActorRuntimeId {
             actor_runtime_id: runtime_id as u64,
@@ -101,7 +107,7 @@ fn move_player_packet(runtime_id: i64, relayed: &RelayedMove, on_ground: bool) -
         position_mode: EnumsPlayerPositionModeComponentPositionMode::Normal,
         on_ground,
         riding_runtime_id: ActorRuntimeId {
-            actor_runtime_id: 0,
+            actor_runtime_id: ridden,
         },
         teleport_data: None,
         tick: PlayerInputTick {
@@ -134,6 +140,7 @@ pub fn sync_player_viewers(
     >,
     sessions: Query<(Entity, &PlayerSession, Option<&Position>), With<Player>>,
     relayed: Option<ResMut<RelayedMoves>>,
+    links: crate::entity::riding::links::Links,
     blocks: crate::entity::systems::physics::WorldBlocks,
     mut boxes: Local<Vec<Aabb>>,
 ) {
@@ -175,7 +182,12 @@ pub fn sync_player_viewers(
         // Inputs reach the viewers that already see the player.
         for relayed in moves.get(&player).into_iter().flatten() {
             let on_ground = standing(&blocks, relayed.position, &mut boxes);
-            let packet = McpePacket::from(move_player_packet(runtime_id.0, relayed, on_ground));
+            let packet = McpePacket::from(move_player_packet(
+                runtime_id.0,
+                relayed,
+                on_ground,
+                links.ridden(player),
+            ));
             for viewer in &viewers.viewers {
                 send(*viewer, &packet);
             }
@@ -193,7 +205,7 @@ pub fn sync_player_viewers(
             }
         }
         if !changes.fresh.is_empty() {
-            let add = McpePacket::from(super::broadcast::build_add_player_packet(
+            let mut add = super::broadcast::build_add_player_packet(
                 runtime_id.0,
                 uuid.0,
                 &name.0,
@@ -204,7 +216,9 @@ pub fn sync_player_viewers(
                 *game_mode,
                 access(given_access, operator),
                 equipment.map_or_else(Default::default, |worn| worn.held().clone()),
-            ));
+            );
+            add.actor_links = links.of(player);
+            let add = McpePacket::from(add);
             let worn: Vec<McpePacket> = equipment
                 .into_iter()
                 .flat_map(|worn| worn.after_add_player(runtime_id.0))

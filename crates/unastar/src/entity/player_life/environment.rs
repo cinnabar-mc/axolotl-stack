@@ -56,6 +56,7 @@ use super::constants::{
     GLIDE_SAFE_DESCENT, LAVA_IGNITE_TICKS, VOID_DAMAGE, VOID_DEPTH,
 };
 use super::hurt::{apply_hit, send_player_event};
+use super::pvp::InputStart;
 use super::rules::PlayerRules;
 use super::{Dead, hurt_player};
 use crate::ecs::resources::TickCounter;
@@ -113,11 +114,29 @@ impl PlayerFall {
     }
 }
 
-/// End `player`'s fall where it is: it was teleported, or its mace turned the
-/// fall into damage.
+/// End `player`'s fall where it is: it was teleported, sat down on a mount,
+/// or its mace turned the fall into damage. Its other actions of this tick (a
+/// critical hit, a second smash) see no fall either.
 pub fn end_fall(world: &mut World, player: Entity) {
     if let Some(mut fall) = world.get_mut::<PlayerFall>(player) {
         *fall = PlayerFall::default();
+    }
+    if let Some(mut start) = world.get_mut::<InputStart>(player) {
+        start.swing.falling = false;
+        start.swing.fall_distance = 0.0;
+    }
+}
+
+/// `player`'s fall ends on something that is no block (a mount it sits down
+/// on): it lands there, after what it fell.
+pub fn land_fall(world: &mut World, player: Entity) {
+    let Some(PlayerFall { fall, landing }) = world.get::<PlayerFall>(player).copied() else {
+        return;
+    };
+    end_fall(world, player);
+    let now = (fall.distance > 0.0).then_some(fall.distance);
+    if let Some(mut fall) = world.get_mut::<PlayerFall>(player) {
+        fall.landing = landing.into_iter().chain(now).reduce(f64::max);
     }
 }
 
@@ -316,6 +335,8 @@ pub fn land_players(
         if !hurtable(world, player) {
             continue;
         }
+        // A rider lands on what its mount stands on.
+        let feet = crate::entity::riding::falls::landing_feet(world, player).unwrap_or(feet);
         let distance =
             crate::entity::projectile::wind::fall_after_burst(world, player, feet, fallen);
         let Some(outcome) = resolve_landing(world, table, player, feet, distance) else {

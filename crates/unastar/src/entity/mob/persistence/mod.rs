@@ -26,6 +26,7 @@
 //! | `Armor` | List of 4 item Compounds | head, chest, legs, feet |
 //! | `SlotDropChances` | List of Compound | authored drop chances: `Slot` (String: `mainhand`, `offhand`, `head`, `chest`, `legs`, `feet`) and `DropChance` (Float) |
 //! | `canPickupItems`, `hasSetCanPickupItems` | Byte | the `pickup_based_on_chance` roll, once made |
+//! | `LinksTag` | List of Compound | mob riders ([`crate::entity::riding::persist`]): `entityID` (Long, the rider's `UniqueID`) and `LinkID` (Int, its place) |
 //! | `Tags` | List of String | the `/tag` tags in the order they were added, when any |
 //!
 //! Restoring spawns the mob without its lifecycle event, replays the saved
@@ -117,7 +118,7 @@ fn unique_id_replaced(mut world: DeferredWorld<'_>, context: HookContext) {
 /// The mob's unique ID, assigning a fresh one on first use. IDs are drawn
 /// from the operating system's randomness (not the seeded gameplay RNG), so
 /// they do not collide with actors stored in other, unloaded chunks.
-fn unique_id(world: &mut World, mob: Entity) -> i64 {
+pub(crate) fn unique_id(world: &mut World, mob: Entity) -> i64 {
     if let Some(id) = world.get::<MobUniqueId>(mob) {
         return id.0;
     }

@@ -443,6 +443,8 @@ fn iron_ingots_repair_a_hurt_iron_golem() {
         let player = a.player;
         let inventory = a.world().get::<MainInventory>(player).unwrap();
         assert_eq!(inventory.0.item(0).unwrap().count, ingots);
+        // A mob takes one interaction a tick.
+        a.ticks(1);
     }
     let repairs = a
         .packets()

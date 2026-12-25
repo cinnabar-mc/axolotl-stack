@@ -465,7 +465,9 @@ fn milking_a_cow_with_an_empty_bucket_gives_milk() {
         McpePacketData::InventorySlotPacket(slot) if slot.slot == 0)));
     assert!(h.world().get::<Persistent>(cow).is_some());
 
-    // From a stack, one bucket is used and the milk goes to a free slot.
+    // From a stack, one bucket is used and the milk goes to a free slot. A
+    // mob gives one interaction a tick.
+    h.server.tick();
     h.hold("minecraft:bucket", 3);
     h.interact(cow);
     assert_eq!(
@@ -475,6 +477,7 @@ fn milking_a_cow_with_an_empty_bucket_gives_milk() {
     assert_eq!(h.slot(1).item_id(), "minecraft:milk_bucket");
 
     // A milk bucket does not milk again.
+    h.server.tick();
     h.hold("minecraft:milk_bucket", 1);
     h.interact(cow);
     assert_eq!(h.slot(0).item_id(), "minecraft:milk_bucket");
