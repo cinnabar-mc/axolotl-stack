@@ -32,6 +32,8 @@ pub struct Materials {
 #[derive(Debug, Clone, Copy)]
 pub struct NoiseGradient {
     pub noise_name: &'static str,
+    /// Halves of the name's MD5, which the noise is seeded with.
+    pub name_hash: (u64, u64),
     pub first_octave: i32,
     pub amplitudes: &'static [f32],
     pub non_replaceable: fn(u32) -> bool,

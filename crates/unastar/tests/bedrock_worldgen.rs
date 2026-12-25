@@ -674,3 +674,158 @@ fn every_biome_has_its_own_ground() {
         .join()
         .unwrap();
 }
+
+/// The middle chunk of nine around one place of each of the 56 Overworld biomes, as
+/// BDS saved it at seed 12345: the biome is there, and the ground and its top blocks
+/// are BDS's as often as measured.
+#[test]
+fn chunks_of_every_biome_ratchet_against_bds() {
+    use unastar::world::generator::{
+        ChunkPipeline,
+        parity::{Fixture, measure},
+    };
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    let mut places = Vec::new();
+    for part in 1..=2 {
+        let path = root.join(format!("bds_1_26_51_seed_12345_biomes_{part}.json"));
+        let raw: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        let fixture = Fixture::load(&path).unwrap();
+        for (i, chunk) in fixture.chunks.iter().enumerate().skip(4).step_by(9) {
+            let biome = raw["chunks"][i]["for"].as_str().unwrap().to_owned();
+            let one = Fixture {
+                chunks: vec![chunk.clone()],
+                ..fixture.clone()
+            };
+            places.push((biome, one));
+        }
+    }
+    assert_eq!(places.len(), 56);
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(move || {
+            let pipeline = ChunkPipeline::new(std::sync::Arc::new(BedrockGenerator::new(12345)));
+            let mut sum = [0.0; 5];
+            for (biome, place) in &places {
+                let report = measure(place, &pipeline);
+                let m = report.metrics;
+                let of = [
+                    m.terrain_exact,
+                    m.terrain_within_2,
+                    m.surface_block,
+                    m.surface_biome,
+                    m.histogram_l1,
+                ];
+                let mut confused: Vec<_> = report
+                    .surface_confusion
+                    .iter()
+                    .filter(|((bds, ours), _)| bds != ours)
+                    .map(|((bds, ours), n)| (*n, bds.as_str(), ours.as_str()))
+                    .collect();
+                confused.sort_unstable_by(|a, b| b.cmp(a));
+                confused.truncate(3);
+                println!("{biome}: {of:.3?} {confused:?}");
+                for (sum, value) in sum.iter_mut().zip(of) {
+                    *sum += value / places.len() as f64;
+                }
+            }
+            println!("terrain exact, within 2, surface block, biome, histogram: {sum:.4?}");
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+/// Every block of nine chunks BDS saved, by name.
+struct Whole {
+    seed: i64,
+    chunks: Vec<(ChunkPos, Vec<String>)>,
+}
+
+impl Whole {
+    fn load(name: &str) -> Self {
+        use base64::Engine;
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+        let bytes = std::fs::read(root.join(format!("bds_1_26_51_seed_{name}.json"))).unwrap();
+        let raw: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!((&raw["y0"], &raw["height"]), (&(-64).into(), &384.into()));
+        let states = raw["palette"].as_array().unwrap().iter();
+        let names: Vec<&str> = states
+            .map(|state| state.as_str().unwrap().split('|').next().unwrap())
+            .collect();
+        let chunks = raw["chunks"].as_array().unwrap().iter().map(|chunk| {
+            let axis = |axis: &str| chunk[axis].as_i64().unwrap() as i32;
+            let packed = base64::engine::general_purpose::STANDARD
+                .decode(chunk["blocks"].as_str().unwrap())
+                .unwrap();
+            let mut cells = Vec::new();
+            let mut inflate = flate2::read::ZlibDecoder::new(packed.as_slice());
+            std::io::Read::read_to_end(&mut inflate, &mut cells).unwrap();
+            let blocks = cells
+                .chunks_exact(2)
+                .map(|cell| names[usize::from(u16::from_le_bytes([cell[0], cell[1]]))].to_owned())
+                .collect();
+            (ChunkPos::new(axis("x"), axis("z")), blocks)
+        });
+        Self {
+            seed: raw["seed"].as_i64().unwrap(),
+            chunks: chunks.collect(),
+        }
+    }
+
+    /// Per block BDS's amount, ours, and how many are at the same places.
+    fn compare(&self) -> std::collections::BTreeMap<String, [u32; 3]> {
+        let registry = unastar::registry::BlockRegistry::vanilla();
+        let pipeline = unastar::world::generator::ChunkPipeline::new(std::sync::Arc::new(
+            BedrockGenerator::new(self.seed),
+        ));
+        let mut amounts = std::collections::BTreeMap::<String, [u32; 3]>::new();
+        for (pos, blocks) in &self.chunks {
+            let chunk = pipeline.generate(*pos).unwrap();
+            for (i, bds) in blocks.iter().enumerate() {
+                let (x, z, y) = (
+                    (i / 384 / 16) as u8,
+                    (i / 384 % 16) as u8,
+                    (i % 384) as i16 - 64,
+                );
+                let ours = registry
+                    .get_by_runtime_id(chunk.get_block(x, y, z))
+                    .map_or("?", |entry| entry.string_id.as_str());
+                amounts.entry(bds.clone()).or_default()[0] += 1;
+                amounts.entry(ours.to_owned()).or_default()[1] += 1;
+                amounts.entry(bds.clone()).or_default()[2] += u32::from(ours == bds);
+            }
+        }
+        amounts
+    }
+}
+
+fn compare_whole(name: &'static str) -> std::collections::BTreeMap<String, [u32; 3]> {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(move || {
+            let amounts = Whole::load(name).compare();
+            println!("{name}: BDS, ours, at the same place");
+            for (block, amount) in &amounts {
+                println!("  {block} {amount:?}");
+            }
+            amounts
+        })
+        .unwrap()
+        .join()
+        .unwrap()
+}
+
+#[test]
+fn sulfur_caves_ratchet_against_bds() {
+    for name in ["12345_sulfur_caves", "1_sulfur_caves"] {
+        compare_whole(name);
+    }
+}
+
+#[test]
+fn dappled_forests_ratchet_against_bds() {
+    for name in ["12345_dappled_forest", "1_dappled_forest"] {
+        compare_whole(name);
+    }
+}

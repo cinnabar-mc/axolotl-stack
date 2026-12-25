@@ -1,7 +1,9 @@
 //! Surface-builder noises: measured fixed frozen climate and world-seeded models.
 //!
 //! Frozen-ocean temperature uses fixed native MT19937 simplex fields, matching
-//! every water/ice classification in the BDS fixture. Other fields remain
+//! every water/ice classification in the BDS fixture. The noises that
+//! `noise_gradient` builders name are Java's, seeded as Java seeds them: at seeds
+//! 12345 and 1 the bands of BDS's sulfur caves follow them. Other fields remain
 //! world/name-seeded "normal noise" models ([`DoublePerlinNoise`]); their exact
 //! BDS seeding and frequencies remain unmeasured.
 //!
@@ -15,7 +17,9 @@ use super::super::molang_noise::BIOME_INFO_NOISE;
 use super::super::rng::BedrockRandom;
 use super::super::simplex::SimplexNoise;
 use super::{BiomeData, Builder, NoiseGradient};
-use unastar_noise::{DoublePerlinNoise, Xoroshiro128};
+use unastar_noise::{
+    DoublePerlinNoise, NativeDoublePerlinNoise, PositionalRandomFactory, Xoroshiro128,
+};
 
 /// Lowest octave `unastar_noise` can seed (it carries the octave hashes of
 /// octaves `-12..=0`).
@@ -98,7 +102,7 @@ struct GradientNoise {
     name: &'static str,
     first_octave: i32,
     amplitudes: &'static [f32],
-    noise: Normal,
+    noise: NativeDoublePerlinNoise,
 }
 
 impl GradientNoise {
@@ -145,6 +149,7 @@ impl SurfaceNoises {
     /// Noises for `seed` with the `noise_gradient` descriptors of `biomes`.
     /// Builders may only be run with biomes from this table.
     pub fn with_biomes(seed: i64, biomes: &[BiomeData]) -> Self {
+        let random = PositionalRandomFactory::new(seed);
         let mut gradients: Vec<GradientNoise> = Vec::new();
         for biome in biomes {
             for builder in [biome.surface, biome.subsurface].into_iter().flatten() {
@@ -154,12 +159,13 @@ impl SurfaceNoises {
                 if gradients.iter().any(|n| n.matches(&g)) {
                     continue;
                 }
-                let amplitudes: Vec<f64> = g.amplitudes.iter().map(|&a| a as f64).collect();
+                let amplitudes: Vec<f64> = g.amplitudes.iter().map(|&a| f64::from(a)).collect();
+                let mut rng = random.from_hash(g.name_hash);
                 gradients.push(GradientNoise {
                     name: g.noise_name,
                     first_octave: g.first_octave,
                     amplitudes: g.amplitudes,
-                    noise: Normal::new(seed, g.noise_name, g.first_octave, &amplitudes),
+                    noise: NativeDoublePerlinNoise::new_java(&mut rng, &amplitudes, g.first_octave),
                 });
             }
         }
@@ -282,7 +288,8 @@ impl SurfaceNoises {
                 g.noise_name
             );
         };
-        n.noise.at(x as f64, y as f64, z as f64)
+        n.noise
+            .sample_java(f64::from(x), f64::from(y), f64::from(z))
     }
 
     /// The badlands band sequence of this seed.

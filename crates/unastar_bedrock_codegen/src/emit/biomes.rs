@@ -7,6 +7,7 @@ use crate::error::{Error, Result};
 use crate::ir::{Biome, ClimatePoint, MaterialAdjustment, Materials, SurfaceBuilder};
 use crate::model::Dimension;
 use crate::molang::{self, Var};
+use md5::{Digest, Md5};
 use proc_macro2::TokenStream;
 use quote::quote;
 
@@ -20,6 +21,13 @@ fn materials(em: &mut Emitter<'_>, m: &Materials) -> TokenStream {
     );
     let depth = m.sea_floor_depth;
     quote!(surface::Materials { top: #top, mid: #mid, sea_floor: #sea_floor, foundation: #foundation, sea: #sea, sea_floor_depth: #depth })
+}
+
+/// The two halves of `md5(name)`, big-endian: Java's seed of a named random.
+fn name_hash(name: &str) -> (u64, u64) {
+    let digest: [u8; 16] = Md5::digest(name.as_bytes()).into();
+    let whole = u128::from_be_bytes(digest);
+    ((whole >> 64) as u64, whole as u64)
 }
 
 fn builder(em: &mut Emitter<'_>, b: &SurfaceBuilder) -> TokenStream {
@@ -83,8 +91,10 @@ fn builder(em: &mut Emitter<'_>, b: &SurfaceBuilder) -> TokenStream {
                 quote!((#lo, #hi, #b))
             });
             let specs: Vec<_> = specs.collect();
+            let (high, low) = name_hash(noise_name);
             quote!(surface::Builder::NoiseGradient(surface::NoiseGradient {
                 noise_name: #noise_name,
+                name_hash: (#high, #low),
                 first_octave: #first_octave,
                 amplitudes: &[#(#amplitudes),*],
                 non_replaceable: { fn test(b: u32) -> bool { #test } test },

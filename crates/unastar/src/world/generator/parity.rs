@@ -58,6 +58,8 @@ struct RawFixture {
     #[serde(default)]
     edition: Option<String>,
     seed: i64,
+    /// Only fixtures of the spawn area have it.
+    #[serde(default)]
     spawn: (i32, i32),
     palette: Vec<String>,
     chunks: Vec<RawChunk>,

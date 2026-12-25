@@ -5491,6 +5491,7 @@ name = "unastar_bedrock_codegen"
 version = "0.1.0"
 dependencies = [
  "flate2",
+ "md-5",
  "prettyplease",
  "proc-macro2",
  "quote",
