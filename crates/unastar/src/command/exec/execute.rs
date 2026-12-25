@@ -722,7 +722,7 @@ fn detect_block(
     pos: IVec3,
     matches: impl Fn(u32) -> bool,
 ) -> Check {
-    if !super::setblock::in_height(pos.y) {
+    if !super::setblock::in_height(ctx.world, pos.y) {
         return Check::holds(matches(*crate::world::chunk::blocks::AIR));
     }
     let found = if context.dimension == Dimension::Overworld {

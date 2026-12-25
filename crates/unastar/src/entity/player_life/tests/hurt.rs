@@ -132,7 +132,7 @@ fn creative_and_spectator_players_are_immune_to_all_but_the_void() {
         assert!(actor_events(&h.drain(), SESSION).is_empty());
 
         // More than 16 blocks under the bottom of the world.
-        let void = f64::from(crate::world::chunk::MIN_Y) - 17.0;
+        let void = f64::from(crate::world::Chunk::STORAGE.start) - 17.0;
         h.world().get_mut::<Position>(player).unwrap().0 = DVec3::new(HOME.x, void, HOME.z);
         h.tick();
         assert_eq!(h.health(), 16.0, "{mode:?}: the void hurts");

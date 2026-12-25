@@ -39,7 +39,6 @@ use crate::entity::mob::combat::HurtTimer;
 use crate::entity::mob::state::LastHurt;
 use crate::entity::systems::BlockSource;
 use crate::server::game::placement::placed_boxes;
-use crate::world::chunk::{MIN_Y, SUBCHUNK_COUNT};
 use crate::world::ecs::{ColumnRequest, request_column, world_to_chunk_coords};
 
 /// Where players respawn, in the players' `Position` convention (eye
@@ -128,8 +127,7 @@ pub fn respawn_position(world: &World, player: Entity) -> DVec3 {
             .is_none_or(|state| placed_boxes(world.registry(), pos, state).is_empty())
     };
     let feet = feet_block(point.position);
-    let top = MIN_Y + i32::from(SUBCHUNK_COUNT) * 16;
-    let free = (feet.y..top)
+    let free = (feet.y..world.build_range().end)
         .map(|y| feet.with_y(y))
         .find(|&at| open(at) && open(at + glam::IVec3::Y))
         .unwrap_or(feet);

@@ -208,10 +208,11 @@ pub(crate) fn random_teleport(world: &mut World, mob: Entity, config: &TeleportC
 /// liquid.
 pub fn landing(blocks: &impl LayeredBlocks, body: &PhysicsBody, target: DVec3) -> Option<DVec3> {
     let mut cell = target.floor().as_ivec3();
-    while cell.y > crate::world::chunk::MIN_Y && !solid(blocks, cell - IVec3::Y)? {
+    let bottom = blocks.build_range().start;
+    while cell.y > bottom && !solid(blocks, cell - IVec3::Y)? {
         cell.y -= 1;
     }
-    if cell.y <= crate::world::chunk::MIN_Y {
+    if cell.y <= bottom {
         return None;
     }
     let feet = DVec3::new(target.x, f64::from(cell.y), target.z);

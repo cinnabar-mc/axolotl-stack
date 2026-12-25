@@ -1669,13 +1669,16 @@ impl GameServer {
             .iter()
             .map(|(_, player)| player)
             .collect();
-        for &player in &online {
-            player.within(world, |world, entity| {
+        dimension::each_world(world, |world| {
+            for player in &online {
+                let Some(entity) = player.entity_in(world) else {
+                    continue;
+                };
                 world
                     .resource_mut::<crate::ecs::events::EventBuffer>()
                     .push(crate::ecs::events::ServerEvent::PlayerQuit { entity });
-            });
-        }
+            }
+        });
         online.len()
     }
 

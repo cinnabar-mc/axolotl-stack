@@ -34,7 +34,6 @@ use crate::entity::systems::physics::collides_with_blocks;
 use crate::item::cooldown::Cooldown;
 use crate::registry::collision::Aabb;
 use crate::server::game::item_use::{TeleportCause, teleport};
-use crate::world::chunk::MIN_Y;
 
 /// `LevelEvent` of the particles where a pearl landed its thrower (data 0).
 const PEARL_LANDED: i32 = 2013;
@@ -111,7 +110,7 @@ pub(super) fn teleport_owner(world: &mut World, player: Entity, at: DVec3) {
 /// reach into. `None` without room for it, below the world, or where the
 /// column is not loaded.
 fn standing_room(world: &World, at: DVec3) -> Option<DVec3> {
-    let floor = f64::from(MIN_Y);
+    let floor = f64::from(world.build_range().start);
     if !at.is_finite() || at.y < floor || world.block_at(at.floor().as_ivec3()).is_none() {
         return None;
     }

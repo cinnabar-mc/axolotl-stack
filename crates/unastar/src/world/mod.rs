@@ -13,7 +13,7 @@ pub mod rules;
 pub mod scoreboard;
 pub mod weather;
 
-pub use chunk::{Chunk, HeightMapType, SUBCHUNK_COUNT, request_mode};
+pub use chunk::{Chunk, HeightMapType, request_mode};
 pub use ecs::{ChunkData, ChunkManager, ChunkPosition, ChunkState};
 pub use generator::JavaGenerator;
 

@@ -440,8 +440,8 @@ fn load(
         return failure!("commands.structure.invalid.integrity");
     }
     let origin = ctx.block_position(Some(to));
-    let bottom = crate::world::chunk::MIN_Y;
-    let top = bottom + i32::from(crate::world::chunk::SUBCHUNK_COUNT) * 16;
+    let build = crate::dimension::build_range(ctx.world);
+    let (bottom, top) = (build.start, build.end);
     if origin.y < bottom {
         return failure!("commands.structure.y.tooLow", bottom);
     }

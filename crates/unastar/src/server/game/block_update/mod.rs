@@ -28,6 +28,7 @@
 //! ([`scaffold`]) wait for their measured tick ([`check_due`]).
 
 use std::collections::VecDeque;
+use std::ops::Range;
 
 use bevy_ecs::prelude::World;
 use glam::IVec3;
@@ -280,6 +281,10 @@ impl BlockSource for Live<'_> {
 
     fn brightness_at(&self, pos: IVec3) -> Option<u8> {
         self.world.brightness_at(pos)
+    }
+
+    fn build_range(&self) -> Range<i32> {
+        self.world.build_range()
     }
 }
 

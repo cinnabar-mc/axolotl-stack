@@ -24,25 +24,24 @@ use glam::{DVec3, IVec3};
 use rand::Rng;
 
 use super::goals::GoalContext;
+use crate::dimension::build_range;
 use crate::entity::mob::combat::fire::{column_height, is_burning};
 use crate::entity::mob::combat::hit::fire_immune;
 use crate::entity::mob::components::{FleeSunGoal, WalkNavigationConfig};
 use crate::entity::mob::constants::{FLEE_SUN_ATTEMPTS, FLEE_SUN_RANGE_XZ, FLEE_SUN_RANGE_Y};
 use crate::entity::mob::native::SpawnClass;
 use crate::entity::spawning::spawn_check::walk_target_value;
-use crate::world::chunk::{MIN_Y, SUBCHUNK_COUNT};
 use crate::world::clock;
-
-const MAX_Y: i32 = MIN_Y + SUBCHUNK_COUNT as i32 * 16;
 
 /// Whether the block at `pos` is under cover: below its column's height
 /// map, or below the world. Above the world and in unloaded columns it is
 /// open.
 pub(crate) fn covered(world: &bevy_ecs::world::World, pos: IVec3) -> bool {
-    if pos.y >= MAX_Y {
+    let build = build_range(world);
+    if pos.y >= build.end {
         return false;
     }
-    if pos.y < MIN_Y {
+    if pos.y < build.start {
         return true;
     }
     column_height(world, pos.x, pos.z).is_some_and(|height| pos.y < height)
@@ -59,7 +58,7 @@ impl GoalContext<'_> {
         }
         let feet = self.body.feet;
         let block = feet.floor().as_ivec3();
-        if block.y < MIN_Y || covered(self.world, block) {
+        if block.y < build_range(self.world).start || covered(self.world, block) {
             return false;
         }
         let class = self.archetype.native.spawn_class.unwrap_or(SpawnClass::Mob);

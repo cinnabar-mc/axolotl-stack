@@ -34,6 +34,7 @@
 //! [`GRASS_SPREAD_MIN_LIGHT`]): crops by the light of the hour, so not under
 //! the night sky alone.
 
+use std::ops::Range;
 use std::sync::LazyLock;
 
 use glam::IVec3;
@@ -580,6 +581,10 @@ impl BlockSource for Live<'_> {
     fn brightness_at(&self, pos: IVec3) -> Option<u8> {
         self.0.brightness_at(pos)
     }
+
+    fn build_range(&self) -> Range<i32> {
+        self.0.build_range()
+    }
 }
 
 impl UpdateTarget for Live<'_> {
@@ -673,7 +678,7 @@ pub(crate) fn tick_random_blocks(world: &mut bevy_ecs::prelude::World) {
         // `highest_subchunk` counts sub-chunks from the bottom of the world.
         let count = i32::from(data.inner.highest_subchunk());
         for index in 0..count {
-            let bottom = crate::world::chunk::MIN_Y + index * 16;
+            let bottom = crate::world::Chunk::STORAGE.start + index * 16;
             if data.inner.is_subchunk_empty(bottom >> 4) {
                 continue;
             }

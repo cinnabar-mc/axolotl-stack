@@ -2,7 +2,7 @@
 
 use std::ops::Range;
 
-use bevy_ecs::prelude::Resource;
+use bevy_ecs::prelude::{Resource, World};
 
 use super::Dimension;
 use crate::world::Chunk;
@@ -35,4 +35,11 @@ impl DimensionRules {
             build: Chunk::STORAGE,
         }
     }
+}
+
+/// The heights blocks can be at in `world`.
+pub fn build_range(world: &World) -> Range<i32> {
+    world
+        .get_resource::<DimensionRules>()
+        .map_or(Chunk::STORAGE, |rules| rules.build.clone())
 }

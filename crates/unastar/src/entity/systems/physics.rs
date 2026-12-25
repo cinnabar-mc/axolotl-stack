@@ -16,6 +16,8 @@
 
 pub mod contact;
 
+use std::ops::Range;
+
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use glam::{DVec3, IVec3};
@@ -29,7 +31,7 @@ use crate::registry::BlockRegistry;
 use crate::registry::block::{BlockId, LiquidKind, LiquidState};
 use crate::registry::collision::{Aabb, block_collision_aabbs, collision_state};
 use crate::server::game::types::BlockRegistryResource;
-use crate::world::chunk::{MIN_Y, SUBCHUNK_COUNT};
+use crate::world::Chunk;
 use crate::world::ecs::{ChunkData, ChunkManager, world_to_chunk_coords, world_to_local_coords};
 
 /// Read access to block states in loaded chunks.
@@ -46,6 +48,11 @@ pub trait BlockSource {
     fn brightness_at(&self, _pos: IVec3) -> Option<u8> {
         None
     }
+
+    /// The heights blocks can be at, which a dimension decides.
+    fn build_range(&self) -> Range<i32> {
+        Chunk::STORAGE
+    }
 }
 
 /// Block sources that also read the second block layer, where a
@@ -56,14 +63,10 @@ pub trait LayeredBlocks: BlockSource {
     fn second_layer_at(&self, pos: IVec3) -> Option<u32>;
 }
 
-fn in_world_height(y: i32) -> bool {
-    (MIN_Y..MIN_Y + i32::from(SUBCHUNK_COUNT) * 16).contains(&y)
-}
-
 /// The block in `layer` (0, or 1 for a waterlogged block's water) at `pos`
 /// of a loaded chunk; air above and below the world.
 pub fn chunk_layer(chunk: &ChunkData, pos: IVec3, layer: u8) -> u32 {
-    if !in_world_height(pos.y) {
+    if !Chunk::STORAGE.contains(&pos.y) {
         return *crate::world::chunk::blocks::AIR;
     }
     let (x, y, z) = world_to_local_coords(pos.x, pos.y, pos.z);
@@ -93,6 +96,10 @@ impl BlockSource for WorldBlocks<'_, '_> {
 
     fn registry(&self) -> &BlockRegistry {
         &self.registry.0
+    }
+
+    fn build_range(&self) -> Range<i32> {
+        self.manager.build_range()
     }
 }
 
@@ -124,6 +131,10 @@ impl BlockSource for World {
         use crate::world::light::{WorldLight, brightness_with_darken};
         self.contains_resource::<WorldLight>()
             .then(|| brightness_with_darken(self, pos, 0))
+    }
+
+    fn build_range(&self) -> Range<i32> {
+        crate::dimension::build_range(self)
     }
 }
 

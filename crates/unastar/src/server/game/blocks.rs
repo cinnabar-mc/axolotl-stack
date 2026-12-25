@@ -540,16 +540,12 @@ fn broadcast_level_event(
 /// Runtime id of the block at `position`; `None` outside the world or an unloaded chunk.
 pub(crate) fn block_at(world: &World, position: (i32, i32, i32)) -> Option<u32> {
     let (x, y, z) = position;
-    if !(crate::world::chunk::MIN_Y
-        ..crate::world::chunk::MIN_Y + i32::from(crate::world::chunk::SUBCHUNK_COUNT) * 16)
-        .contains(&y)
-    {
+    let chunks = world.get_resource::<ChunkManager>()?;
+    if !chunks.build_range().contains(&y) {
         return None;
     }
     let (cx, cz) = world_to_chunk_coords(x, z);
-    let chunk = world
-        .get_resource::<ChunkManager>()?
-        .get_by_coords(cx, cz)?;
+    let chunk = chunks.get_by_coords(cx, cz)?;
     let (x, y, z) = world_to_local_coords(x, y, z);
     Some(
         world
@@ -1664,6 +1660,10 @@ pub(crate) fn store_block(
 
     let chunk_entity = {
         let chunk_manager = world.get_resource::<ChunkManager>()?;
+        // Nothing is stored or shown above or below the dimension's blocks.
+        if !chunk_manager.build_range().contains(&y) {
+            return None;
+        }
         chunk_manager.get_by_coords(cx, cz)
     };
 
@@ -1806,16 +1806,12 @@ pub(crate) fn store_layer(world: &mut World, pos: IVec3, state: u32) -> Option<E
 /// The liquid-layer block at `pos` (air when empty); `None` outside the
 /// world or in an unloaded chunk.
 pub(crate) fn layer_at(world: &World, pos: IVec3) -> Option<u32> {
-    if !(crate::world::chunk::MIN_Y
-        ..crate::world::chunk::MIN_Y + i32::from(crate::world::chunk::SUBCHUNK_COUNT) * 16)
-        .contains(&pos.y)
-    {
+    let chunks = world.get_resource::<ChunkManager>()?;
+    if !chunks.build_range().contains(&pos.y) {
         return None;
     }
     let (cx, cz) = world_to_chunk_coords(pos.x, pos.z);
-    let chunk = world
-        .get_resource::<ChunkManager>()?
-        .get_by_coords(cx, cz)?;
+    let chunk = chunks.get_by_coords(cx, cz)?;
     let (x, y, z) = world_to_local_coords(pos.x, pos.y, pos.z);
     Some(
         world

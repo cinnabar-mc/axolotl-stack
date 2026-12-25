@@ -1083,6 +1083,32 @@ mod tests {
         }
     }
 
+    /// What is asked about a dimension the player is not in is refused as
+    /// that, whatever it names, and waits for nothing.
+    #[test]
+    fn requests_about_another_dimension_are_refused_whole() {
+        let mut client = Flooded::new(4);
+        client.stall(true);
+        let mut request = flood([0, -4, 0], 1024);
+        for dimension in [1, 2, -1, i32::MAX] {
+            request.dimension_type.value = dimension;
+            client.ask([request.clone()]);
+            let answers = client.tick();
+            assert_eq!(answers.len(), 1024, "{dimension}");
+            assert!(
+                answers
+                    .iter()
+                    .all(|(_, result)| *result == RequestResult::Wrongdimension),
+                "{dimension}"
+            );
+            assert!(client.waiting().is_empty(), "{dimension}");
+        }
+        request.dimension_type.value = 0;
+        client.ask([request]);
+        client.tick();
+        assert!(!client.waiting().is_empty(), "its own dimension's terrain");
+    }
+
     /// Columns at distances whose square wraps or overflows an `i32` are far
     /// away, not in view.
     #[test]

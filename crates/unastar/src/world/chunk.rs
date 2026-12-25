@@ -26,11 +26,12 @@ pub mod request_mode {
     pub const LEGACY: i32 = -1;
 }
 
-/// Number of sub-chunks in a full world height (-64 to 320 = 384 blocks = 24 subchunks).
-pub const SUBCHUNK_COUNT: u16 = 24;
+/// Sub-chunks a chunk stores ([`Chunk::SECTIONS`] outside this module).
+pub(in crate::world) const SUBCHUNK_COUNT: u16 = 24;
 
-/// Minimum Y coordinate for the overworld.
-pub const MIN_Y: i32 = -64;
+/// The lowest block a chunk stores. Where a dimension's blocks begin is for
+/// [`build_range`](crate::dimension::build_range) to say, not for this.
+pub(in crate::world) const MIN_Y: i32 = -64;
 
 /// Blocks per subchunk dimension.
 pub const SUBCHUNK_SIZE: usize = 16;
@@ -2737,6 +2738,29 @@ mod tests {
         assert_eq!(biomes.len(), SUBCHUNK_COUNT as usize * 2 + 1);
         // Last byte should be 0 (no border blocks)
         assert_eq!(*biomes.last().unwrap(), 0);
+    }
+
+    /// A client counts biome sections from the lowest block of its dimension,
+    /// and reads as many as the dimension has.
+    #[test]
+    fn own_biomes_are_the_sections_of_the_dimension() {
+        let mut quarts = QuartBiomes::filled(1);
+        // The section from y 0 on.
+        for (qx, qz) in (0..16).map(|i| (i % 4, i / 4)) {
+            for qy in 16..20 {
+                quarts.set(qx, qy, qz, 8);
+            }
+        }
+        let mut chunk = Chunk::new(0, 0);
+        chunk.set_biomes_from_quarts(&quarts, u32::from);
+        let all = chunk.encode_biomes();
+        assert_eq!(chunk.encode_own_biomes(), all, "the Overworld's 24");
+        chunk.confine(&(0..128));
+        let own = chunk.encode_own_biomes();
+        assert_eq!(own.len(), 8 * 2 + 1);
+        assert_eq!(own[..16], all[4 * 2..12 * 2]);
+        assert_ne!(own[..2], own[2..4]);
+        assert_eq!(own[16], 0, "no border blocks");
     }
 
     /// Data3D value: section 0 single-value biome 1, section 1 a copy marker,
