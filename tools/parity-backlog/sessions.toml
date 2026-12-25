@@ -373,6 +373,7 @@ gaps = ["absent from the BDS", "unmeasured against BDS"]
 id = "W3"
 title = "Overworld structures BDS builds in code"
 work = 2
+ask = ["^systems:world\\.structures_hardcoded \\|"]
 gaps = ["^systems:world\\.structures_hardcoded \\|"]
 
 # These stand last: they take what the sessions above leave of a block.
