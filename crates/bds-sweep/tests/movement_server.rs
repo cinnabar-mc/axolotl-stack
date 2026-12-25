@@ -1,15 +1,17 @@
 //! Honest players in the worlds of the first 100 random scenarios
-//! (`bds_sweep::random`: slabs, stairs, trapdoors, ice, honey, slime, webs),
-//! taken by the server as it takes a client's inputs
+//! (`bds_sweep::random`: slabs, stairs, trapdoors, ice, honey, slime, webs, soul
+//! sand), some with water over the floor or far above it, taken by the server as it takes a client's inputs
 //! (`unastar_rules::movement::server`). They play the scenario's keys, some with
 //! what the server's copy does not know of, and hear of the server late.
 
 use bds_sweep::random;
 use bds_sweep::scenario::{Corpus, Scenario};
-use serde_json::json;
+use serde_json::{Value, json};
 use unastar_rules::movement::impulse::Impulse;
-use unastar_rules::movement::server::{Flags, Input, Motion, MovementEffects, Situation};
-use unastar_rules::movement::{Body, Controls, rest, step};
+use unastar_rules::movement::server::{
+    Elytra, Flags, Input, Motion, MovementEffects, MovementGear, Situation,
+};
+use unastar_rules::movement::{Body, Controls, Enchantments, rest, step};
 
 /// A kind of honest client.
 #[derive(Debug, Clone, Copy, Default)]
@@ -22,6 +24,12 @@ struct Client {
     hit: bool,
     /// Its speed changes every 30th input.
     effects: bool,
+    /// Boots with depth strider III and soul speed III, leggings with swift sneak III.
+    gear: bool,
+    /// Water 2 deep over the floor.
+    wades: bool,
+    /// It starts 20 blocks up in an elytra, which its jump key opens and closes.
+    glides: bool,
     /// The inputs after which it hears of a hit, an effect or a correction.
     late: usize,
 }
@@ -56,9 +64,10 @@ impl Playing {
         Input {
             feet: body.feet,
             velocity: body.velocity,
-            // As the server reads them: saying it sprints counts as the key.
+            // As the server reads them: the sprint is what the client says it does,
+            // not its key.
             controls: Controls {
-                sprint: controls.sprint || body.sprinting,
+                sprint: body.sprinting,
                 ..controls
             },
             flags: Flags {
@@ -68,8 +77,48 @@ impl Playing {
                 start_jumping: changes.jumped,
                 start_swimming: changes.started_swimming,
                 stop_swimming: changes.stopped_swimming,
-                ..Flags::default()
+                start_gliding: changes.started_gliding,
+                stop_gliding: changes.stopped_gliding,
             },
+        }
+    }
+}
+
+impl Client {
+    /// The scenario of `seed` where this client plays it.
+    fn scenario(self, seed: u64) -> Value {
+        let mut scenario = random::scenario(seed);
+        if self.wades {
+            let water = json!({
+                "from": [-8, 100, -8], "to": [8, 101, 40], "block": {"name": "minecraft:water"}
+            });
+            // Over the floor and under what stands on it.
+            scenario["world"].as_array_mut().unwrap().insert(1, water);
+        }
+        if self.glides {
+            scenario["start"]["feet"][1] = json!(120);
+        }
+        scenario
+    }
+
+    /// What it wears, as the server knows it.
+    fn situation(self) -> Situation {
+        let level = if self.gear { 3 } else { 0 };
+        Situation {
+            elytra: if self.glides {
+                Elytra::Fit
+            } else {
+                Elytra::None
+            },
+            gear: MovementGear {
+                enchantments: Enchantments {
+                    depth_strider: level,
+                    soul_speed: level,
+                    swift_sneak: level,
+                },
+                ..MovementGear::default()
+            },
+            ..Situation::default()
         }
     }
 }
@@ -81,7 +130,10 @@ fn corrections(scenario: &Scenario, world: &Scene, client: Client) -> Vec<usize>
     let mut corrected = Vec::new();
     let mut motion = Motion::spawned(scenario.start.feet);
     motion.placed(scenario.start.feet);
+    let mut situation = client.situation();
     motion.body = scenario.start_body();
+    motion.body.enchantments = situation.gear.enchantments;
+    motion.body.elytra = client.glides;
     rest(&mut motion.body, world);
     let mut playing = Playing {
         body: motion.body,
@@ -89,7 +141,6 @@ fn corrections(scenario: &Scenario, world: &Scene, client: Client) -> Vec<usize>
         speeds: Vec::new(),
         corrections: Vec::new(),
     };
-    let mut situation = Situation::default();
     let inputs = scenario.read_inputs();
     for (now, input) in inputs.iter().enumerate() {
         if client.hit && now % 25 == 15 {
@@ -140,13 +191,27 @@ fn corrections(scenario: &Scenario, world: &Scene, client: Client) -> Vec<usize>
 /// were twice, where a trust used to take them from afar.
 #[test]
 fn honest_players_in_random_worlds_are_corrected_no_more_than_before() {
-    let scenarios: Vec<_> = (1..=100).map(random::scenario).collect();
-    let corpus = Corpus::parse(&json!({ "scenarios": scenarios }).to_string()).unwrap();
     let plain = Client::default();
     let hit = Client { hit: true, ..plain };
     let effects = Client {
         effects: true,
         ..plain
+    };
+    let gear = Client {
+        gear: true,
+        ..plain
+    };
+    let glides = Client {
+        glides: true,
+        ..plain
+    };
+    let wades = |client: Client| Client {
+        wades: true,
+        ..client
+    };
+    let hits = |client: Client| Client {
+        hit: true,
+        ..client
     };
     let late = |client: Client, late| Client { late, ..client };
     let eats = |client: Client| Client {
@@ -183,20 +248,42 @@ fn honest_players_in_random_worlds_are_corrected_no_more_than_before() {
             (1, 1),
         ),
         ("hit while eating, 4 late", late(eats(hit), 4), (616, 615)),
+        ("geared", gear, (0, 0)),
+        ("geared, wading", wades(gear), (0, 0)),
+        ("wading", wades(plain), (0, 0)),
+        ("gliding", glides, (0, 0)),
+        (
+            "geared, hit, heard 4 inputs late",
+            late(hits(gear), 4),
+            (0, 0),
+        ),
+        (
+            "wading, hit, heard 4 inputs late",
+            late(hits(wades(gear)), 4),
+            (0, 0),
+        ),
+        (
+            "gliding, hit, heard 4 inputs late",
+            late(hits(glides), 4),
+            (0, 0),
+        ),
     ];
     // Per scenario and client, on every thread there is.
-    let scenarios = corpus.scenarios.as_slice();
+    let seeds: Vec<u64> = (1..=100).collect();
     let threads = std::thread::available_parallelism().map_or(4, usize::from);
     let counts: Vec<Vec<Vec<usize>>> = std::thread::scope(|scope| {
-        let parts: Vec<_> = scenarios
-            .chunks(scenarios.len().div_ceil(threads))
+        let parts: Vec<_> = seeds
+            .chunks(seeds.len().div_ceil(threads))
             .map(|part| {
                 scope.spawn(move || {
-                    let play = |scenario: &Scenario| {
-                        let world = scenario.world().unwrap();
-                        clients.map(|(_, client, _)| corrections(scenario, &world, client))
+                    let play = |client: Client, seed: u64| {
+                        let scenario = json!({ "scenarios": [client.scenario(seed)] });
+                        let corpus = Corpus::parse(&scenario.to_string()).unwrap();
+                        let scenario = &corpus.scenarios[0];
+                        corrections(scenario, &scenario.world().unwrap(), client)
                     };
-                    part.iter().map(|s| play(s).to_vec()).collect::<Vec<_>>()
+                    let all = |seed: &u64| clients.map(|(_, client, _)| play(client, *seed));
+                    part.iter().map(|s| all(s).to_vec()).collect::<Vec<_>>()
                 })
             })
             .collect();
