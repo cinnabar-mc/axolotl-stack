@@ -80,6 +80,7 @@ use crate::entity::definition::{
 };
 use crate::entity::end_crystal;
 use crate::entity::item_drop::next_actor_id;
+use crate::entity::projectile::config::namespaced;
 use crate::entity::vehicle::Vehicle;
 
 /// Why [`spawn_mob`] could not create a mob.
@@ -108,7 +109,8 @@ pub enum MobSpawnError {
 
 /// An actor to spawn, as definitions name one: `minecraft:drowned`, or
 /// `minecraft:drowned<minecraft:as_adult>` with the event fired on it
-/// instead of its lifecycle event.
+/// instead of its lifecycle event. The `minecraft:` may be left out (the
+/// wandering trader's `trader_llama`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ActorReference {
     pub identifier: Arc<str>,
@@ -139,7 +141,7 @@ impl std::str::FromStr for ActorReference {
             return Err(malformed());
         }
         Ok(Self {
-            identifier: Arc::from(identifier),
+            identifier: Arc::from(&*namespaced(identifier)),
             event,
         })
     }
@@ -540,6 +542,10 @@ fn spawn_unattached(
         }
         if archetype.native.witch.is_some() {
             metadata.set_byte(jolyne::valentine::actor_data_i_ds::USING_ITEM, 0);
+        }
+        if archetype.actor_type == ActorType::Warden {
+            // Of the living mobs' summons only the warden's carries it, at 0.
+            metadata.set_int(jolyne::valentine::actor_data_i_ds::HURT, 0);
         }
         if archetype.native.rears {
             mounts::actor_data(&mut metadata);

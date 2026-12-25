@@ -959,7 +959,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - viewers are sent the armour in the body field of MobArmorEquipment: `minecraft:nautilus/equippable`, `minecraft:zombie_nautilus/equippable`, `minecraft:horse/equippable`, `minecraft:zombie_horse/equippable`
 - viewers are told with MobArmorEquipment, only the body filled: `minecraft:happy_ghast/interact`
 - viewers draw the beam from the TARGET actor data, which is 0 once the attack is over: `minecraft:elder_guardian/behavior.guardian_attack`, `minecraft:guardian/behavior.guardian_attack`
-- villagers gather within 5 blocks of the bell and step up to the nearest other that mingles within 6: `minecraft:villager_v2/behavior.mingle`
+- villagers gather within 5 blocks of the bell and step up to the nearest other that mingles there within 6: `minecraft:villager_v2/behavior.mingle`
 - walks to a random point up to 16 blocks off on the target's side: `minecraft:iron_golem/behavior.move_towards_target`
 - was_last_hurt_by forgets a hurt after 100 ticks: `minecraft:armadillo/entity_sensor`
 - water, a target or a hurt gets it up: `minecraft:panda/behavior.random_sitting`

@@ -235,6 +235,10 @@ fn a_village_that_beats_every_wave_has_a_hero() {
             assert!(way.x.abs() < 70.0 && way.z.abs() < 70.0, "{way}");
         }
         assert_eq!(came, [pillagers, vindicators, ravagers], "wave {wave}");
+        if wave == 1 {
+            // Long enough for the bar to be sent while they all live.
+            a.ticks(20);
+        }
         for raider in raiders {
             let blow = hit(10_000.0, ActorDamageCause::EntityAttack, Some(player));
             hurt_mob(a.world(), raider, blow);
@@ -261,10 +265,10 @@ fn a_village_that_beats_every_wave_has_a_hero() {
         })
         .collect();
     assert!(bar.iter().all(|bar| bar.event_type == BarEvent::Add));
-    assert!((11..=14).contains(&bar.len()), "{} bars", bar.len());
+    assert!((12..=15).contains(&bar.len()), "{} bars", bar.len());
     assert_eq!(&*bar[0].name, "%raid.name");
     assert_eq!(&*bar.last().unwrap().name, "%raid.name - %raid.victory");
-    assert!(bar.iter().any(|bar| bar.health_percent > 0.0));
+    assert!(bar.iter().any(|bar| bar.health_percent == 1.0));
 }
 
 /// Unload `mob` with its chunk, whose blocks are there again at once; its record.
@@ -517,15 +521,16 @@ fn a_saved_raid_goes_on() {
     assert!(record::save(a.world()).is_none(), "but not for ever");
 }
 
-/// The raid groups' `loot`: a raider of a raid may drop emeralds, the others
-/// never do.
+/// The raid groups' `loot`: a raider of a raid may drop several emeralds. Of the
+/// others a pillager drops none, and a vindicator one at most, from its own
+/// table.
 #[test]
 fn raiders_of_a_raid_drop_emeralds() {
     let event = "minecraft:spawn_for_raid";
-    for kind in ["minecraft:pillager", "minecraft:vindicator"] {
+    for (kind, own) in [("minecraft:pillager", 0), ("minecraft:vindicator", 1)] {
         for raid in [true, false] {
             let mut a = field(79, GameMode::Survival, 1, |_| None);
-            let mut emeralds = 0;
+            let (mut emeralds, mut most) = (0, 0);
             for _ in 0..40 {
                 let mob = if raid {
                     let mob = summon(&mut a, kind, event, GROUND, 0.0);
@@ -537,13 +542,19 @@ fn raiders_of_a_raid_drop_emeralds() {
                 a.kill_by_player(mob);
                 a.ticks(1);
                 let drops = a.take_drops().into_iter();
-                emeralds += drops
+                let dropped = drops
                     .filter(|(item, _)| item == "minecraft:emerald")
                     .map(|(_, count)| count)
                     .sum::<u32>();
+                emeralds += dropped;
+                most = most.max(dropped);
             }
-            let expected = if raid { 10..400 } else { 0..1 };
-            assert!(expected.contains(&emeralds), "{kind} {raid}: {emeralds}");
+            if raid {
+                assert!((10..400).contains(&emeralds), "{kind}: {emeralds}");
+                assert!(most > own, "{kind}: {most} from one");
+            } else {
+                assert_eq!(most, own, "{kind} without a raid");
+            }
         }
     }
 }

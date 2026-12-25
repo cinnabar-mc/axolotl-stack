@@ -181,6 +181,7 @@ fn an_allay_keeps_to_the_player_who_gave_it_an_item() {
     assert_eq!(held_count(&mut a), 2, "its hand is full");
     a.ticks(2);
     assert!(flag(&mut a, allay, actor_flags::USINGITEM));
+    a.ticks(constants::AMBIENT_NAME_TICKS);
     assert_eq!(ambient(&mut a, allay), "ambient.tame");
 
     let far = GROUND + DVec3::X * 24.0;

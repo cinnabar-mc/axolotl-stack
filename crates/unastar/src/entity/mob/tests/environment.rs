@@ -979,7 +979,12 @@ fn blocks_that_hurt_players_hurt_mobs() {
             _ => GROUND,
         };
         let mob = still(&mut a, identifier, beside);
-        hold(&mut a, mob, beside, 45);
+        if at == feet {
+            hold(&mut a, mob, beside, 45);
+        } else {
+            // A body held at rest never falls onto the block under it.
+            a.ticks(45);
+        }
         let hurt = a.world().get::<LastHurt>(mob).map(|hurt| hurt.cause);
         assert_eq!(hurt, cause, "{identifier} and {name}");
     }
