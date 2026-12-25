@@ -7,18 +7,24 @@
 //! teleports ([`teleport`]), genes ([`genetics`]), sensing nearby actors
 //! ([`entity_sensor`]), the pause between attacks ([`attack_cooldown`]), the
 //! piglin's guarded blocks ([`block_sensor`]) and hunt celebrations
-//! ([`celebrate`]), what the wild animals save ([`wild_records`]) and who owns
-//! a tamed mob ([`pets`]).
+//! ([`celebrate`]), what the wild animals save ([`wild_records`]), who owns
+//! a tamed mob ([`pets`]), the bee's pollination ([`grows_crop`]), hearing
+//! note blocks ([`hearing`]), dancing to a jukebox ([`dancing`]) and what the
+//! allay class does by itself ([`allay`]).
 
 pub mod ageing;
+pub mod allay;
 pub mod anger;
 pub mod attack_cooldown;
 pub mod block_sensor;
 pub mod breeding;
 pub mod celebrate;
+pub mod dancing;
 pub mod despawn;
 pub mod entity_sensor;
 pub mod genetics;
+pub mod grows_crop;
+pub mod hearing;
 pub mod infested;
 pub mod looked_at;
 pub mod pets;

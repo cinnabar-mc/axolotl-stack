@@ -4,14 +4,14 @@
 use unastar_data::actor_identifiers::ActorType;
 
 use super::constants::{
-    ANIMAL_AMBIENT_SOUND_INTERVAL, BAT_FALL_DAMAGE_MULTIPLIER, BAT_FLIGHT_VERTICAL_FACTOR,
-    BAT_REST_CHANCE, BAT_WAKE_RANGE, BLAZE_FALL_DRAG, BLAZE_HOVER, CAT_FALL_DAMAGE_MULTIPLIER,
-    CHICKEN_FALL_DAMAGE_MULTIPLIER, DEFAULT_AMBIENT_SOUND_INTERVAL, GHAST_AMBIENT_SOUND_INTERVAL,
-    GOAT_HORNS, HUSK_ARMOUR_POINTS, MAGMA_CUBE_FALL_DAMAGE_MULTIPLIER, MAGMA_CUBE_JUMP_PER_SIZE,
-    MOB_CHARGE_SOUND, MOB_SHOOT_SOUND, MOB_THROW_SOUND, NO_FALL_DAMAGE_MULTIPLIER,
-    VEX_ARRIVAL_SLOWDOWN, VEX_PUSH_SCALE, VEX_WANDER_CHANCE, VEX_WANDER_SPEED, VEX_WANDER_XZ,
-    VEX_WANDER_Y, WING_FLAP_VERTICAL_DRAG, WITCH_MAGIC_DAMAGE_SHARE,
-    ZOMBIE_KNOCKBACK_RESISTANCE_BONUS,
+    ALLAY_DANCE, ANIMAL_AMBIENT_SOUND_INTERVAL, BAT_FALL_DAMAGE_MULTIPLIER,
+    BAT_FLIGHT_VERTICAL_FACTOR, BAT_REST_CHANCE, BAT_WAKE_RANGE, BLAZE_FALL_DRAG, BLAZE_HOVER,
+    CAT_FALL_DAMAGE_MULTIPLIER, CHICKEN_FALL_DAMAGE_MULTIPLIER, DEFAULT_AMBIENT_SOUND_INTERVAL,
+    GHAST_AMBIENT_SOUND_INTERVAL, GOAT_HORNS, HUSK_ARMOUR_POINTS,
+    MAGMA_CUBE_FALL_DAMAGE_MULTIPLIER, MAGMA_CUBE_JUMP_PER_SIZE, MOB_CHARGE_SOUND, MOB_SHOOT_SOUND,
+    MOB_THROW_SOUND, NO_FALL_DAMAGE_MULTIPLIER, PARROT_DANCE, VEX_ARRIVAL_SLOWDOWN, VEX_PUSH_SCALE,
+    VEX_WANDER_CHANCE, VEX_WANDER_SPEED, VEX_WANDER_XZ, VEX_WANDER_Y, WING_FLAP_VERTICAL_DRAG,
+    WITCH_MAGIC_DAMAGE_SHARE, ZOMBIE_KNOCKBACK_RESISTANCE_BONUS,
 };
 
 /// The native traits of one actor class.
@@ -97,6 +97,20 @@ pub struct NativeTraits {
     /// An adult's melee hit throws its target up and away on top of the
     /// knockback (`mob::combat::throw`): the hoglin and the zoglin.
     pub throws_target: bool,
+    /// The allay class: see `mob::life::allay`.
+    pub allay: bool,
+    /// The class dances to jukeboxes (`mob::life::dancing`).
+    pub dance: Option<DanceClass>,
+}
+
+/// How a class dances to a jukebox.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct DanceClass {
+    /// How far from the middle of the jukebox its feet may be.
+    pub range: f64,
+    /// It joins a disc that is already playing, not only one put in beside
+    /// it.
+    pub joins_late: bool,
 }
 
 /// The actor sound events a class makes as it attacks, beyond what its
@@ -250,6 +264,12 @@ impl NativeTraits {
             _ => None,
         };
         let throws_target = matches!(actor_type, ActorType::Hoglin | ActorType::Zoglin);
+        let allay = matches!(actor_type, ActorType::Allay);
+        let dance = match actor_type {
+            ActorType::Allay => Some(ALLAY_DANCE),
+            ActorType::Parrot => Some(PARROT_DANCE),
+            _ => None,
+        };
         let flight_vertical_factor = match actor_type {
             ActorType::Bat => BAT_FLIGHT_VERTICAL_FACTOR,
             _ => 1.0,
@@ -297,6 +317,8 @@ impl NativeTraits {
                 puffs,
                 witch,
                 throws_target,
+                allay,
+                dance,
             },
             _ => Self {
                 wing_flap_drag: match actor_type {
@@ -306,7 +328,8 @@ impl NativeTraits {
                 fall_damage_multiplier: match actor_type {
                     ActorType::MagmaCube => MAGMA_CUBE_FALL_DAMAGE_MULTIPLIER,
                     ActorType::Bat => BAT_FALL_DAMAGE_MULTIPLIER,
-                    ActorType::Blaze
+                    ActorType::Bee
+                    | ActorType::Blaze
                     | ActorType::Ghast
                     | ActorType::IronGolem
                     | ActorType::SnowGolem => NO_FALL_DAMAGE_MULTIPLIER,
@@ -335,6 +358,8 @@ impl NativeTraits {
                 puffs,
                 witch,
                 throws_target,
+                allay,
+                dance,
             },
         }
     }

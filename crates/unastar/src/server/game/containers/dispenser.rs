@@ -15,7 +15,8 @@
 //! Not recorded, after public references: which slot fires (any filled one,
 //! equally likely), the clicks of a block that has nothing to fire or whose
 //! item cannot act here, and what TNT, flint and steel, bone meal, armour,
-//! firework rockets, and lava and powder snow buckets do.
+//! firework rockets, lava and powder snow buckets, and shears and glass bottles
+//! at a hive do.
 
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
@@ -323,6 +324,7 @@ fn act(world: &mut World, shot: &Shot, stack: &ItemStack) -> Fired {
             }
         }
         "minecraft:flint_and_steel" => light(world, shot, stack),
+        "minecraft:shears" | "minecraft:glass_bottle" => harvest(world, shot, stack),
         "minecraft:tnt" => {
             let primed = in_world(world, shot.front)
                 && explosion::tnt_explodes(world)
@@ -460,6 +462,29 @@ fn light(world: &mut World, shot: &Shot, stack: &ItemStack) -> Fired {
     let rng = &mut world.get_resource_or_init::<EntityRandom>().0;
     let worn = durability::wear(stack, 1, rng);
     Used::leaving(worn.unwrap_or_else(|| stack.clone())).into()
+}
+
+/// Shears and a glass bottle take the honey of a full hive in front; anywhere
+/// else they pop out.
+fn harvest(world: &mut World, shot: &Shot, stack: &ItemStack) -> Fired {
+    let Some(honey) = super::super::utility::dispensed_at_hive(world, shot.front, stack) else {
+        return Fired::Popped;
+    };
+    if honey.is_empty() {
+        let rng = &mut world.get_resource_or_init::<EntityRandom>().0;
+        let worn = durability::wear(stack, 1, rng);
+        return Used::leaving(worn.unwrap_or_else(|| stack.clone())).into();
+    }
+    let (rest, extra) = if stack.count == 1 {
+        (honey, ItemStack::empty())
+    } else {
+        (stack.grow(-1), honey)
+    };
+    Used {
+        extra,
+        ..Used::leaving(rest)
+    }
+    .into()
 }
 
 /// Put the armour piece `stack` on a player in the block in front whose slot

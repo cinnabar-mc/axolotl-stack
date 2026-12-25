@@ -1,5 +1,6 @@
 //! Filter tests about an actor's condition: its health, effects, fire,
-//! target, name tag and colour ([`MobFacts`] answers the rest).
+//! target, name tag, colour and empty hands and armour slots ([`MobFacts`]
+//! answers the rest).
 //!
 //! `target_distance` runs from the mob's feet to its target's position,
 //! which for a player is its eyes, as `max_dist` does
@@ -27,6 +28,8 @@ pub(super) fn supports(test: BuiltinTest, subject: Subject) -> bool {
     match test {
         BuiltinTest::HasNametag | BuiltinTest::TargetDistance => subject == Subject::Self_,
         BuiltinTest::ActorHealth
+        | BuiltinTest::AllSlotsEmpty
+        | BuiltinTest::AnySlotEmpty
         | BuiltinTest::HasMobEffect
         | BuiltinTest::HasTarget
         | BuiltinTest::IsColor
@@ -35,6 +38,8 @@ pub(super) fn supports(test: BuiltinTest, subject: Subject) -> bool {
         | BuiltinTest::OnFire
         | BuiltinTest::OnHotBlock
         | BuiltinTest::TakingFireDamage => matches!(subject, Subject::Self_ | Subject::Other),
+        // The sky is the same for every subject.
+        BuiltinTest::Weather => true,
         _ => false,
     }
 }
@@ -54,6 +59,14 @@ pub(super) fn fact(world: &World, entity: Entity, test: &FilterTest) -> Option<F
                     .get::<Effects>(entity)
                     .is_some_and(|effects| effects.has(effect)),
             )
+        }
+        BuiltinTest::AllSlotsEmpty => {
+            let slots = super::gear::domain_slots(test.value.as_str()?)?;
+            Fact::Matches(super::gear::empty_slots(world, entity, slots) == slots.len())
+        }
+        BuiltinTest::AnySlotEmpty => {
+            let slots = super::gear::domain_slots(test.value.as_str()?)?;
+            Fact::Matches(super::gear::empty_slots(world, entity, slots) > 0)
         }
         BuiltinTest::OnFire => Fact::Bool(burning(world, entity)),
         BuiltinTest::OnHotBlock => Fact::Bool(on_magma(world, entity)?),
@@ -76,10 +89,23 @@ pub(super) fn fact(world: &World, entity: Entity, test: &FilterTest) -> Option<F
                     == Some(want),
             )
         }
+        BuiltinTest::Weather => Fact::Matches(is_weather(world, test.value.as_str()?)),
         // Raids are not implemented: no actor is ever part of one.
         BuiltinTest::IsRaider => Fact::Bool(false),
         _ => return None,
     })
+}
+
+/// `weather`: the state `/weather query` reports, or `precipitation` for any
+/// but clear skies.
+fn is_weather(world: &World, wanted: &str) -> bool {
+    use crate::world::weather::{WeatherState, levels};
+    let (levels, now) = levels(world);
+    match levels.reported(now) {
+        WeatherState::Clear => wanted == "clear",
+        WeatherState::Rain => matches!(wanted, "rain" | "precipitation"),
+        WeatherState::Thunder => matches!(wanted, "thunderstorm" | "precipitation"),
+    }
 }
 
 fn burning(world: &World, entity: Entity) -> bool {

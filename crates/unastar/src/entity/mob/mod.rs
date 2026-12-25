@@ -534,6 +534,12 @@ fn spawn_unattached(
             crate::entity::systems::physics::contact::BlockContact::default(),
             ai::MobBrain::default(),
         ));
+        if archetype.native.allay {
+            entity.insert(life::allay::Allay::default());
+        }
+        if let Some(dance) = archetype.native.dance {
+            entity.insert(life::dancing::Dances(dance));
+        }
         if let Some(resistance) = knockback_resistance {
             entity.insert(resistance);
         }

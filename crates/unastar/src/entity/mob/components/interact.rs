@@ -55,6 +55,10 @@ pub struct Interaction {
     pub hurt_item: i32,
     /// Health the mob gains (the iron golem's repair).
     pub health_amount: f32,
+    /// The player gives the mob an item to hold, or takes it back
+    /// (`mob::interaction::handover`).
+    pub give_item: bool,
+    pub take_item: bool,
     /// Loot dropped at the mob.
     pub spawn_items: Option<SpawnItems>,
     /// Loot handed to the interacting player (`add_items`): the table name
@@ -75,6 +79,13 @@ pub struct Interaction {
     pub barter: bool,
     /// The row does nothing this long after an actor hurt the mob.
     pub hurt_ticks: u64,
+}
+
+impl Interaction {
+    /// Whether the row is about an item changing hands.
+    pub fn hands_over(&self) -> bool {
+        self.give_item || self.take_item
+    }
 }
 
 /// An interaction's `spawn_items`: a loot table rolled for the mob.
@@ -156,9 +167,7 @@ const BODY_ARMOUR_SLOT: &str = "slot.armor.body";
 /// `vibration` is accepted: nothing listens for vibrations yet, so emitting
 /// one has no observable effect.
 fn compile_interaction(row: &body::InteractionData) -> Result<Interaction, InteractError> {
-    if row.give_item
-        || row.take_item
-        || row.barter && !row.admire
+    if row.barter && !row.admire
         || !row.spawn_entities.is_empty()
         || row.drop_item_slot.is_some()
         || row.equip_item_slot.is_some()
@@ -192,6 +201,8 @@ fn compile_interaction(row: &body::InteractionData) -> Result<Interaction, Inter
             .transpose()?,
         hurt_item: row.hurt_item,
         health_amount: row.health_amount as f32,
+        give_item: row.give_item,
+        take_item: row.take_item,
         spawn_items: (!row.spawn_items.table.is_empty())
             .then(|| {
                 Ok::<_, UnknownLootTable>(SpawnItems {
@@ -219,7 +230,7 @@ fn compile_interaction(row: &body::InteractionData) -> Result<Interaction, Inter
     })
 }
 
-/// The measured particle ids; any other particle rejects the definition.
+/// The known particle ids; any other particle rejects the definition.
 fn compile_particle(
     data: &body::InteractParticleData,
 ) -> Result<Option<InteractParticle>, InteractError> {
@@ -227,6 +238,7 @@ fn compile_particle(
         ParticleType::None => return Ok(None),
         ParticleType::Smoke => constants::SMOKE_PARTICLE,
         ParticleType::Largeexplode => constants::LARGEEXPLODE_PARTICLE,
+        ParticleType::Food => constants::FOOD_PARTICLE,
         other => return Err(InteractError::UnmeasuredParticle(other)),
     };
     Ok(Some(InteractParticle {

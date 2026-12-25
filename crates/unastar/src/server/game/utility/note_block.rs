@@ -41,8 +41,9 @@ pub(super) fn used(world: &mut World, click: &Click) -> Option<bool> {
     Some(false)
 }
 
-/// Play the note of the note block at `pos`.
-pub(crate) fn play(world: &World, pos: IVec3) {
+/// Play the note of the note block at `pos`, to players and to the mobs that
+/// listen.
+pub(crate) fn play(world: &mut World, pos: IVec3) {
     if world.block_at(pos + IVec3::Y) != Some(*blocks::AIR) {
         return;
     }
@@ -60,4 +61,5 @@ pub(crate) fn play(world: &World, pos: IVec3) {
     block_actors::broadcast(world, pos, &event, None);
     let data = (i32::from(instrument) << 8) | i32::from(note);
     sound(world, pos.as_dvec3(), "note", data);
+    crate::entity::mob::life::hearing::note_played(world, pos);
 }

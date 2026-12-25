@@ -705,6 +705,24 @@ fn seeded_spawn_report() {
     println!("{report}");
 }
 
+/// The spawn rule of the bee: fresh plains get bees, outdoors.
+#[test]
+fn plains_get_bees() {
+    let bee = (0..40).find_map(|seed| {
+        let terrain = Terrain {
+            generated: true,
+            ..Terrain::plains(4)
+        };
+        let (mut server, mut rx) = build_server(&terrain, seed);
+        tick(&mut server, &mut rx, 2);
+        mobs(&mut server)
+            .into_iter()
+            .find(|(_, id, _, _)| id == "minecraft:bee")
+    });
+    let (_, _, feet, surface) = bee.expect("no bee in 40 worlds of plains");
+    assert!(surface, "at {feet}");
+}
+
 /// The spawn rules of the wolf and the ocelot: fresh forests get wolves in
 /// the woods coat, fresh jungles ocelots, both on the grass, and fresh
 /// plains neither. A herd is a rare draw, so worlds are made until one has
