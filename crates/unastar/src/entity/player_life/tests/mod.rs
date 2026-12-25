@@ -7,6 +7,7 @@ mod actor_data;
 mod appearance;
 mod authority;
 mod boats;
+mod boots;
 mod breath;
 mod death;
 mod doors;
@@ -16,6 +17,7 @@ mod hazards;
 mod hurt;
 mod input_tick;
 mod movement;
+mod power;
 mod protection;
 mod pvp;
 mod respawn;
@@ -35,6 +37,7 @@ use jolyne::valentine::{
 };
 use tokio::sync::mpsc::Receiver;
 use unastar_data::actor_components::body::ActorDamageCause;
+use unastar_data::game_rules::GameRuleValue;
 
 use crate::entity::components::{DroppedItem, GameMode, Health, ItemEntityStack, Position};
 use crate::entity::mob::combat::Hit;
@@ -175,10 +178,13 @@ fn harness_sized(difficulty: Difficulty, platform: u32, chunks: i32) -> Harness 
         difficulty,
         ..ServerConfig::default()
     });
-    server
-        .ecs
-        .world_mut()
-        .insert_resource(EntityRandom::seeded(11));
+    let world = server.ecs.world_mut();
+    world.insert_resource(EntityRandom::seeded(11));
+    // Everybody comes back at one place; `respawn.rs` tests how they spread.
+    let mut rules = world.resource_mut::<GameRules>();
+    rules
+        .set_value("spawnRadius", GameRuleValue::Int(0))
+        .expect("a vanilla rule");
     let Joined { entity, rx } = join_seeing(&mut server, SESSION, "Steve", HOME, None, chunks);
     let mut h = Harness {
         server,

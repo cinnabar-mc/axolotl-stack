@@ -494,7 +494,7 @@ impl Room {
 }
 
 /// The containers the room's screens have, by their names in a list of steps.
-const CONTAINERS: [(&str, Name); 19] = [
+const CONTAINERS: [(&str, Name); 20] = [
     ("inv", MAIN),
     ("hotbar", Name::Hotbarcontainer),
     ("inventory", Name::Inventorycontainer),
@@ -514,6 +514,7 @@ const CONTAINERS: [(&str, Name); 19] = [
     ("grindstone-more", Name::Grindstoneadditionalcontainer),
     ("enchanting", Name::Enchantinginputcontainer),
     ("lapis", Name::Enchantingmaterialcontainer),
+    ("beacon", Name::Beaconpaymentcontainer),
 ];
 /// The player's hotbar and inventory in one.
 const MAIN: Name = Name::Combinedhotbarandinventorycontainer;

@@ -80,6 +80,7 @@ pub(crate) mod test_support {
             offered: None,
             maps: None,
             new_maps: 0,
+            beacon_level: 0,
         }
     }
 
@@ -128,7 +129,7 @@ use super::packet_queues::{InventoryAction, InventoryEvents, InventoryPacketQueu
 use crate::ecs::events::ServerEvent;
 use crate::entity::components::{
     ArmourInventory, ContainerWindows, Experience, GameMode, HeldSlot, Inventory, MainInventory,
-    OffhandSlot, PlayerSession, PlayerUi, Position, ScreenKind,
+    OffhandSlot, PlayerSession, PlayerUi, Position, ScreenKind, StationKind,
 };
 use crate::entity::mob::mounts;
 use crate::item::{ItemStack, user_data};
@@ -244,16 +245,18 @@ pub fn apply_inventory(world: &mut World, state: &mut InventorySystemState) {
             }
             _ => None,
         };
-        let table = match &action {
-            InventoryAction::ItemStackRequest(_) => {
-                let station = world
-                    .get::<ContainerWindows>(entity)
-                    .and_then(ContainerWindows::station);
-                stations::enchanting::before_request(world, entity, station)
-            }
+        let station = match &action {
+            InventoryAction::ItemStackRequest(_) => world
+                .get::<ContainerWindows>(entity)
+                .and_then(ContainerWindows::station),
             _ => None,
         };
         let new_maps = super::maps::new_maps_left(world, entity);
+        let table = station
+            .and_then(|station| stations::enchanting::before_request(world, entity, Some(station)));
+        let beacon_level = station
+            .filter(|station| station.kind == StationKind::Beacon)
+            .map_or(0, |station| super::power::beacon::level(world, station.at));
         let closing = matches!(action, InventoryAction::ContainerClose(_));
         let reports_hand = matches!(&action,
             InventoryAction::MobEquipment(pk) if pk.container_id == INVENTORY_WINDOW);
@@ -276,6 +279,7 @@ pub fn apply_inventory(world: &mut World, state: &mut InventorySystemState) {
                             block_ids,
                             &mut player,
                             can_drop,
+                            beacon_level,
                             match (&mut block_window, &mut mount_window) {
                                 (Some((_, _, slots)), _) => {
                                     Some((slots, &mounts::screen::NO_MOUNT))
@@ -460,6 +464,7 @@ fn handle_item_stack_request(
     block_ids: BlockNetworkIds,
     player: &mut PlayerInventoryItem<'_, '_>,
     can_drop: bool,
+    beacon_level: u8,
     window: Option<(&mut Inventory, &mounts::screen::MountSlots)>,
 ) -> HandledRequests {
     let (mut block, mount) = match window {
@@ -484,6 +489,7 @@ fn handle_item_stack_request(
                 .and_then(|enchanting| enchanting.offered()),
             maps,
             new_maps,
+            beacon_level,
         },
         mount,
     };

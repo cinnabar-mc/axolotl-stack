@@ -39,6 +39,7 @@ use crate::registry::block::{BlockEntry, BlockId};
 use crate::world::chunk::blocks::AIR;
 
 pub(crate) mod coral;
+pub(crate) mod frosted_ice;
 #[cfg(test)]
 mod generated_tests;
 #[cfg(test)]
@@ -346,14 +347,18 @@ pub(crate) fn settle(world: &mut World, pos: IVec3, placed: bool) {
     scaffold::changed(world, pos);
     stepped::changed(world, pos);
     super::liquids::note_change(world, pos);
+    if placed {
+        frosted_ice::placed(world, pos);
+    }
 }
 
 /// The check planned for `pos`, where `state` of `entry` stands, is due
-/// (`super::block_use::schedule`). Whether the block is of a kind that has
+/// (`super::scheduled`). Whether the block is of a kind that has
 /// such checks here.
 pub(crate) fn check_due(world: &mut World, pos: IVec3, entry: &BlockEntry, state: u32) -> bool {
     coral::check(world, pos, entry, state)
         || scaffold::check(world, pos, entry, state)
         || stepped::check(world, pos, entry, state)
         || spikes::check(world, pos, entry, state)
+        || frosted_ice::check(world, pos, entry, state)
 }

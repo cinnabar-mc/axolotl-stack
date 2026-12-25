@@ -6,10 +6,11 @@
 //! ours.
 
 use super::super::containers::{
-    ANVIL_INPUT_SLOT, ANVIL_MATERIAL_SLOT, CARTOGRAPHY_ADDITIONAL_SLOT, CARTOGRAPHY_INPUT_SLOT,
-    ENCHANTING_INPUT_SLOT, ENCHANTING_MATERIAL_SLOT, GRINDSTONE_ADDITIONAL_SLOT,
-    GRINDSTONE_INPUT_SLOT, LOOM_BANNER_SLOT, LOOM_DYE_SLOT, LOOM_PATTERN_SLOT, SMITHING_INPUT_SLOT,
-    SMITHING_MATERIAL_SLOT, SMITHING_TEMPLATE_SLOT, station_inputs,
+    ANVIL_INPUT_SLOT, ANVIL_MATERIAL_SLOT, BEACON_PAYMENT_SLOT, CARTOGRAPHY_ADDITIONAL_SLOT,
+    CARTOGRAPHY_INPUT_SLOT, ENCHANTING_INPUT_SLOT, ENCHANTING_MATERIAL_SLOT,
+    GRINDSTONE_ADDITIONAL_SLOT, GRINDSTONE_INPUT_SLOT, LOOM_BANNER_SLOT, LOOM_DYE_SLOT,
+    LOOM_PATTERN_SLOT, SMITHING_INPUT_SLOT, SMITHING_MATERIAL_SLOT, SMITHING_TEMPLATE_SLOT,
+    station_inputs,
 };
 use super::super::stations::enchanting::Offered;
 use super::super::stations::{StationRules, StationUse, anvil, grindstone, loom, smithing};
@@ -24,6 +25,7 @@ use crate::item::enchanting::enchanted;
 use crate::registry::ItemRegistry;
 use crate::server::game::maps::Maps;
 use crate::server::game::maps::items::NewMap;
+use crate::server::game::power::beacon::Choice;
 
 /// What station crafts depend on besides the slots.
 #[derive(Clone, Copy)]
@@ -38,6 +40,8 @@ pub struct StationContext<'a> {
     pub maps: Option<&'a Maps>,
     /// New maps the player may make.
     pub new_maps: u32,
+    /// The level of the beacon the player has open, 0 for none.
+    pub beacon_level: u8,
 }
 
 /// Inputs that make nothing, and anvil work the player cannot pay for.
@@ -90,9 +94,10 @@ impl Request<'_, '_> {
             kind @ (StationKind::Stonecutter | StationKind::CartographyTable) => {
                 Some(self.craft_tagged(kind, net_id, num_crafts))
             }
-            StationKind::Anvil | StationKind::Grindstone | StationKind::Loom => {
-                Some(Err(Status::Invalidrequestcraftactiontype))
-            }
+            StationKind::Anvil
+            | StationKind::Grindstone
+            | StationKind::Loom
+            | StationKind::Beacon => Some(Err(Status::Invalidrequestcraftactiontype)),
         }
     }
 
@@ -172,6 +177,24 @@ impl Request<'_, '_> {
             &[(LOOM_BANNER_SLOT, num_crafts), (LOOM_DYE_SLOT, num_crafts)],
             StationUse::Crafted,
         );
+        Ok(())
+    }
+
+    /// Beacon: choose the powers with the effect ids `primary` and `secondary`
+    /// for the item in the payment slot, which the request then destroys, in
+    /// creative too.
+    pub(super) fn pay_beacon(&mut self, primary: i32, secondary: i32) -> Result<(), Status> {
+        let choice = Choice::new(self.ctx.station.beacon_level, primary, secondary)?;
+        let payment = self.ui_stack(BEACON_PAYMENT_SLOT).clone();
+        if payment.is_empty() {
+            return Err(Status::Missingmaterialitem);
+        }
+        self.consumption[0] = Some(ExpectedConsumption {
+            ui_slot: BEACON_PAYMENT_SLOT,
+            stack: payment,
+            remaining: 1,
+        });
+        self.station_use = Some(StationUse::Beacon(choice));
         Ok(())
     }
 
