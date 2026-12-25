@@ -338,6 +338,13 @@ fn a_mace_turns_the_fall_into_damage_once() {
     assert_eq!(fall, 0.0, "the smash ended the fall");
     let velocity = h.world().get::<PlayerInput>(player).unwrap().velocity;
     assert_eq!(velocity.y, 2.2, "Wind Burst III throws the attacker up");
+    let feet = crate::entity::geometry::feet_position(h.world(), player).unwrap();
+    let counted = |h: &mut Harness, below: f64| {
+        let at = feet - DVec3::Y * below;
+        crate::entity::projectile::wind::fall_after_burst(h.world(), player, at, 24.0)
+    };
+    assert_eq!(counted(&mut h, 0.0), 0.0, "and spares the fall back");
+    assert_eq!(counted(&mut h, 5.0), 5.0, "but not a deeper one");
 }
 
 #[test]
