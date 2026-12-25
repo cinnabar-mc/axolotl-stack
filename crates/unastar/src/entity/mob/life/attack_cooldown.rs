@@ -11,6 +11,7 @@ use crate::entity::mob::components::{AttackCooldown, SelfEvent};
 use crate::entity::mob::state::Dead;
 
 /// System (exclusive, `EntityLogicSet`): end the cooldowns that ran out.
+#[allow(clippy::type_complexity)]
 pub fn tick_attack_cooldowns(
     world: &mut World,
     mobs: &mut QueryState<(Entity, &mut AttackCooldown), (With<MobKind>, Without<Dead>)>,
