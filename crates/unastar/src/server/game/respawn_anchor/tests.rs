@@ -269,10 +269,12 @@ fn a_full_anchor_hurts_its_player_at_peaceful_too_like_bds() {
                 });
             // Standing still, as its inputs report it.
             world.get_mut::<PlayerInput>(player).unwrap().velocity = DVec3::Y * -0.0784;
+            let eye = world.get::<Position>(player).unwrap().0;
             if let Some(mut motion) =
                 world.get_mut::<crate::entity::player_life::authority::PlayerMotion>(player)
             {
-                motion.push = None;
+                // Without an earlier push.
+                motion.placed(eye);
                 motion.body.velocity = [0.0, -0.0784, 0.0];
             }
             set_block(world, pos, anchor(4), false);

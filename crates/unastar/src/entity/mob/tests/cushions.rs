@@ -178,6 +178,7 @@ fn a_broken_cushion_leaves_its_item_once() {
         ("an arrow", 1),
         ("a creative punch", 0),
         ("an explosion", 0),
+        ("TNT of a player", 0),
         ("kill", 0),
         ("lava", 0),
         ("nothing", 0),
@@ -207,6 +208,11 @@ fn a_broken_cushion_leaves_its_item_once() {
             }
             "an explosion" => {
                 hurt_mob(world, cushion, hit(5.0, Cause::EntityExplosion, None));
+            }
+            "TNT of a player" => {
+                let mut blast = hit(5.0, Cause::EntityExplosion, Some(player));
+                blast.by_player = true;
+                hurt_mob(world, cushion, blast);
             }
             "kill" => assert!(kill_mob(world, cushion)),
             "lava" => a.set_block(BASE + IVec3::Y, "minecraft:lava"),

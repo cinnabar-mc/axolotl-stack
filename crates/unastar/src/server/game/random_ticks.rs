@@ -222,12 +222,12 @@ impl Rules {
     }
 }
 
-/// The rules for `registry`: `None` unless it is the vanilla registry the
-/// rules are built for (the random tick rules are measured on vanilla
-/// blocks; another registry's runtime ids would pick the wrong rules).
+/// The rules for `registry`: `None` unless it has the vanilla blocks the rules
+/// are built for under their own numbers. The blocks of packs come after those
+/// and have no rule.
 fn rules(registry: &BlockRegistry) -> Option<&'static Rules> {
     static VANILLA: LazyLock<Rules> = LazyLock::new(|| Rules::build(BlockRegistry::vanilla()));
-    (registry.len() == BlockRegistry::vanilla().len()).then(|| &*VANILLA)
+    registry.has_vanilla().then(|| &*VANILLA)
 }
 
 pub(super) fn entry(blocks: &impl BlockSource, state: u32) -> Option<&BlockEntry> {
@@ -731,10 +731,10 @@ pub(super) fn tick_speed(world: &bevy_ecs::prelude::World) -> u32 {
 pub(super) fn begin(world: &mut bevy_ecs::prelude::World) -> Option<u32> {
     let registry = world.get_resource::<super::types::BlockRegistryResource>()?;
     if rules(&registry.0).is_none() {
-        // Fail fast once: the rules only know the vanilla registry.
+        // Fail fast once: the rules only know the vanilla blocks.
         static WARNED: std::sync::Once = std::sync::Once::new();
         WARNED.call_once(|| {
-            tracing::warn!("random ticks are off: the block registry is not the vanilla one");
+            tracing::warn!("random ticks are off: the block registry has not the vanilla blocks");
         });
         return None;
     }

@@ -229,6 +229,7 @@ pub(super) const PER_DIMENSION: &[&str] = &[
     "CommandOrder",
     "DefinitionApplyQueue",
     "DelayClocks",
+    "Destroyed",
     "DragonFight",
     "DriverInputs",
     "EntityGrid",

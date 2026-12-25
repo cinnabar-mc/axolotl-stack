@@ -1618,12 +1618,16 @@ fn upkeep_viewers(world: &mut World, tick: u64) {
     }
 }
 
+/// Forget the containers of unloaded chunks: those somebody used, and those that wait
+/// for a turn, which they never had in a chunk that was loaded and did not tick.
 fn evict_unloaded(world: &mut World) {
-    let stale: Vec<IVec3> = world
-        .resource::<BlockContainers>()
+    let containers = world.resource::<BlockContainers>();
+    let ticking = containers.ticking.iter().copied().map(IVec3::from_array);
+    let stale: Vec<IVec3> = containers
         .live
         .keys()
         .copied()
+        .chain(ticking)
         .filter(|&pos| chunk_entity(world, pos).is_none())
         .collect();
     let mut containers = world.resource_mut::<BlockContainers>();

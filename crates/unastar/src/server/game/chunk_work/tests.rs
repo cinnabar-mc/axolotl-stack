@@ -153,7 +153,7 @@ fn a_chunk_whose_turn_is_to_come_is_a_tick_behind() {
 
 #[test]
 fn waits_come_by_time_then_in_the_order_they_were_added() {
-    let mut waits = Waits::default();
+    let mut waits = ChunkWaits::default();
     let [a, b, c] = [0, 1, 2].map(|x| IVec3::new(x, 0, 0));
     waits.add(a, 5);
     waits.add(b, 4);
@@ -167,7 +167,7 @@ fn waits_come_by_time_then_in_the_order_they_were_added() {
 
 #[test]
 fn chunks_that_are_not_loaded_keep_only_so_many_waits() {
-    let mut waits = Waits::default();
+    let mut waits = ChunkWaits::default();
     for y in 0..=MAX_AWAY as i32 {
         waits.add(IVec3::Y * y, 1);
     }
@@ -258,14 +258,13 @@ fn of_two_waits_that_end_in_one_tick_the_older_comes_first_as_on_bds() {
         };
         // As in `tools/bds-sweep/technical/scenarios/order_rest.js`.
         let mut events: Vec<(u64, [i32; 3], &str)> = Vec::new();
-        let watched: [(&str, [i32; 3]); 2];
-        if coral {
+        let watched: [(&str, [i32; 3]); 2] = if coral {
             fill(world, [-2, -1, -1], [3, 1, 1]);
             set(world, [-1, 0, 0], "water");
             set(world, [1, 0, 0], "air");
             events.push((10, [2, 0, 0], "tube_coral_block"));
             events.push((when, [0, 0, 0], "air"));
-            watched = [("coral", [2, 0, 0]), ("cell", [1, 0, 0])];
+            [("coral", [2, 0, 0]), ("cell", [1, 0, 0])]
         } else {
             fill(world, [-1, -1, -1], [3, 1, 1]);
             set(world, [0, 0, 0], "water");
@@ -275,8 +274,8 @@ fn of_two_waits_that_end_in_one_tick_the_older_comes_first_as_on_bds() {
             set(world, [1, 0, 0], "sand");
             events.push((20, [1, -1, 0], "air"));
             events.push((when, [0, 1, 0], "stone"));
-            watched = [("cell", [1, 0, 0]), ("ground", [1, -1, 0])];
-        }
+            [("cell", [1, 0, 0]), ("ground", [1, -1, 0])]
+        };
         for _ in 0..30 {
             tick_chunks(world);
         }

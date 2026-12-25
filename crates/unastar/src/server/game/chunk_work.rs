@@ -9,7 +9,7 @@
 //! - Furnaces, hoppers, brewing stands, campfires and pistons share one random order,
 //!   drawn anew every tick (`technical/order_rest.json`, `order_campfire.json`,
 //!   `races.json`). Moves of pistons that end come before all of them: whether BDS
-//!   draws those too is not measured.
+//!   draws those too is not measured (`provisional` in the row `world.chunk_ticking`).
 //! - Around a player the chunks take their turns in a random order, drawn anew
 //!   every [`ORDER_KEPT`] ticks and whenever another set of chunks ticks
 //!   (`technical/chunks_player.json`).
@@ -156,14 +156,14 @@ const NEVER: Due = (u64::MAX, u64::MAX);
 
 /// Positions waiting for a tick, by the chunk whose turn they come in.
 #[derive(Debug, Default)]
-pub(crate) struct Waits {
+pub(crate) struct ChunkWaits {
     due: HashMap<Column, BTreeMap<Due, IVec3>>,
     /// How many wait in each chunk that is not loaded, and in all of them.
     away: HashMap<Column, usize>,
     away_total: usize,
 }
 
-impl Waits {
+impl ChunkWaits {
     pub(crate) fn add(&mut self, pos: IVec3, at: u64) {
         /// How many waits began, of every kind.
         static BEGAN: AtomicU64 = AtomicU64::new(0);

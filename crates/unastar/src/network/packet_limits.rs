@@ -19,12 +19,17 @@
 //!   the command), the `Text` message ([`TEXT_MESSAGE_MAX_CHARS`]) and a
 //!   `BookEdit` page, title and author ([`BOOK_TEXT_MAX_CHARS`]), whatever
 //!   the book's state.
+//! - A take, place or drop of an `ItemStackRequest` moves 1 to
+//!   [`STACK_REQUEST_MAX_AMOUNT`] items. Any other amount refuses the whole packet
+//!   while it is read, so nothing in it is done, not even what stands before it
+//!   (`tools/bds-sweep/technical/scenarios/conservation.js`: 0, 152 and 168).
 
 use jolyne::JolyneError;
 use jolyne::raw::RawPacket;
 use jolyne::valentine::types::{EnumsPacketViolationSeverity, EnumsPacketViolationType};
 use jolyne::valentine::{
-    BookEditPacketOperationView, BorrowedMcpePacket, BorrowedMcpePacketData, McpePacketName,
+    BookEditPacketOperationView, BorrowedMcpePacket, BorrowedMcpePacketData,
+    ItemStackRequestPacketDataRequestDataActionsItemView as StackActionView, McpePacketName,
     PacketViolationWarningPacket, TextPacketBodyView,
 };
 use valentine::bedrock::borrowed::BorrowedStr;
@@ -37,6 +42,8 @@ pub const COMMAND_REQUEST_ID_MAX_CHARS: usize = 39;
 pub const TEXT_MESSAGE_MAX_CHARS: usize = 65_536;
 /// Longest book page, title or author BDS accepts, in characters.
 pub const BOOK_TEXT_MAX_CHARS: usize = 768;
+/// The most items one action of an `ItemStackRequest` may move.
+pub const STACK_REQUEST_MAX_AMOUNT: u8 = 64;
 
 /// Reads a received packet with `decode`, or gives the violation BDS refuses
 /// it with: a packet too large to read, or a string field over its limit.
@@ -63,7 +70,8 @@ pub fn oversized(
         .then(|| super::violation::packet_too_large(packet as i32, size))
 }
 
-/// The violation for a read packet holding a string over its field's limit.
+/// The violation for a read packet holding a string over its field's limit or an
+/// amount outside of its range.
 pub fn field_violation(packet: &BorrowedMcpePacket) -> Option<PacketViolationWarningPacket> {
     let message = match &packet.data {
         BorrowedMcpePacketData::CommandRequestPacket(request) => {
@@ -90,6 +98,13 @@ pub fn field_violation(packet: &BorrowedMcpePacket) -> Option<PacketViolationWar
                 .iter()
                 .find_map(|text| too_many(text, BOOK_TEXT_MAX_CHARS))
         }
+        BorrowedMcpePacketData::ItemStackRequestPacket(packet) => {
+            let mut actions = packet.requests.iter().flat_map(|request| &request.actions);
+            // Of BDS's message this is the part that was written down.
+            actions
+                .any(moves_no_or_too_many_items)
+                .then(|| format!("outside of the accepted range [1, {STACK_REQUEST_MAX_AMOUNT}]"))
+        }
         _ => None,
     }?;
     let id = packet.data.packet_id();
@@ -99,6 +114,18 @@ pub fn field_violation(packet: &BorrowedMcpePacket) -> Option<PacketViolationWar
         id as i32,
         Some(&message),
     ))
+}
+
+/// What BDS says to the amounts of the other actions is not measured: the inventory
+/// engine refuses those requests and the client stays.
+fn moves_no_or_too_many_items(action: &StackActionView) -> bool {
+    let amount = match action {
+        StackActionView::TakeActionData(take) => take.amount,
+        StackActionView::PlaceActionData(place) => place.amount,
+        StackActionView::DropActionData(drop) => drop.amount,
+        _ => return false,
+    };
+    !(1..=STACK_REQUEST_MAX_AMOUNT).contains(&amount)
 }
 
 /// The characters (code points) of a string. Invalid UTF-8 counts each

@@ -176,6 +176,23 @@ pub(super) fn refused(error: MobSpawnError) -> CommandOutput {
     }
 }
 
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use super::*;
+    use crate::entity::mob::ArchetypeError;
+
+    #[test]
+    fn an_actor_the_server_does_not_run_says_why() {
+        let identifier = "minecraft:balloon".to_owned();
+        let reason = Arc::new(ArchetypeError::NotLiving(identifier.clone()));
+        let why = reason.to_string();
+        let answer = refused(MobSpawnError::Unsupported { identifier, reason });
+        assert!(format!("{answer:?}").contains(&why), "{answer:?}");
+    }
+}
+
 /// Replays of the committed BDS 1.26.51 command capture
 /// (`crates/bds-extractor/captures/1.26.51/operator-commands`).
 #[cfg(test)]

@@ -1600,7 +1600,6 @@ fn movement_flags(
     body: &Body,
     changes: &Changes,
     jump_was_held: bool,
-    started_gliding: bool,
     teleported: bool,
 ) -> Vec<EnumsPlayerAuthInputPacketPayloadInputData> {
     use EnumsPlayerAuthInputPacketPayloadInputData as Flag;
@@ -1627,7 +1626,7 @@ fn movement_flags(
         (changes.stopped_sneaking, Flag::Sneakreleasedraw),
         (changes.started_swimming, Flag::Startswimming),
         (changes.stopped_swimming, Flag::Stopswimming),
-        (started_gliding, Flag::Startgliding),
+        (changes.started_gliding, Flag::Startgliding),
         (changes.stopped_gliding, Flag::Stopgliding),
         (controls.jump, Flag::Jumpdown),
         (controls.jump, Flag::Jumping),
@@ -2834,13 +2833,8 @@ impl Player {
         let flags = script.as_ref().and_then(|tick| tick.flags);
         let key_derived = flags.is_some_and(FlagSource::from_keys);
         let glide_key = self.glide;
-        let started_gliding = std::mem::take(&mut self.glide)
-            && !self.body.on_ground
-            && !self.body.gliding
-            && !self.body.in_water;
-        if started_gliding {
-            self.body.gliding = true;
-        }
+        // The jump key opens it, if the client means to.
+        self.body.elytra = std::mem::take(&mut self.glide);
         let was_in_water = self.body.in_water;
         let changes = if let Some((_, step)) = walk {
             for (feet, step) in self.body.feet.iter_mut().zip(step) {
@@ -2885,7 +2879,6 @@ impl Player {
                 &self.body,
                 &changes,
                 self.jump_was_held,
-                started_gliding,
                 teleported,
             ),
         };

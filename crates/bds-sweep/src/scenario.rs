@@ -9,7 +9,7 @@
 //! [`physics::NETWORK_OFFSET`], added in `f32`), because that is what BDS
 //! sends; comparing them bit for bit compares the feet too.
 
-use crate::physics::{self, Body, Controls};
+use crate::physics::{self, Body, Controls, Enchantments};
 use crate::world::World;
 use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
@@ -333,6 +333,17 @@ impl Enchantment {
             Self::SoulSpeed => "soul_speed",
             Self::SwiftSneak => "swift_sneak",
         }
+    }
+
+    /// The one of the loot table a command gives ([`Gear::loot_table`]), and its
+    /// level.
+    fn in_command(command: &str) -> Option<(Self, i16)> {
+        [Self::DepthStrider, Self::SoulSpeed, Self::SwiftSneak]
+            .into_iter()
+            .find_map(|which| {
+                let (_, level) = command.split_once(&format!("_{}_", which.name()))?;
+                Some((which, level.trim_end_matches('"').parse().ok()?))
+            })
     }
 
     /// Its numeric id in an item's NBT.
@@ -666,6 +677,18 @@ impl Scenario {
         out
     }
 
+    /// [`Scenario::tick_inputs`] as BDS reads them, for the simulation: it sprints by
+    /// the `Sprinting` flag, not by the held key. A client that takes its flags from
+    /// the simulation or the keys sends it with the key.
+    pub fn read_inputs(&self) -> Vec<TickInput> {
+        let mut inputs = self.tick_inputs();
+        for (tick, input) in (0u32..).zip(&mut inputs) {
+            input.controls.sprint &= self.flags != Some(FlagSource::Held);
+            input.controls.sprint |= self.pressed_after(tick).any(|flag| flag == "sprinting");
+        }
+        inputs
+    }
+
     /// The velocity the server sets after input `tick`, if any.
     pub fn velocity_after(&self, tick: u32) -> Option<[f32; 3]> {
         self.events
@@ -805,6 +828,53 @@ impl Scenario {
             .unwrap_or(0)
     }
 
+    /// The enchantments worn at input `tick`: the start's, and those the events
+    /// before it put on or take off.
+    pub fn enchantments(&self, tick: u32) -> Enchantments {
+        let mut worn: BTreeMap<GearSlot, (Enchantment, i16)> = self
+            .start
+            .gear
+            .iter()
+            .filter_map(|gear| Some((gear.slot, gear.enchantment?)))
+            .collect();
+        // BDS runs a command an input or two before the player's input it is
+        // numbered after.
+        let events = self.events.iter().filter(|event| event.after <= tick);
+        for command in events.filter_map(|event| event.command.as_deref()) {
+            for slot in GearSlot::ALL {
+                if command.contains(&format!(" slot.armor.{} ", slot.command_name())) {
+                    worn.remove(&slot);
+                    worn.extend(Enchantment::in_command(command).map(|worn| (slot, worn)));
+                }
+            }
+        }
+        let level = |which| {
+            let level = worn.values().find(|(worn, _)| *worn == which);
+            level.map_or(0, |(_, level)| u8::try_from(*level).unwrap_or(0))
+        };
+        Enchantments {
+            depth_strider: level(Enchantment::DepthStrider),
+            soul_speed: level(Enchantment::SoulSpeed),
+            swift_sneak: level(Enchantment::SwiftSneak),
+        }
+    }
+
+    /// Whether an elytra is on at input `tick`: the start's, until a command takes it.
+    pub fn wears_elytra(&self, tick: u32) -> bool {
+        let worn = |gear: &Gear| gear.slot == GearSlot::Chest && gear.item == "elytra";
+        let taken = |event: &Event| {
+            let command = event.command.as_deref().unwrap_or_default();
+            event.after <= tick && command.contains(" slot.armor.chest ")
+        };
+        (self.start.elytra || self.start.gear.iter().any(worn)) && !self.events.iter().any(taken)
+    }
+
+    /// Whether it opens: one with a single use left does not.
+    pub fn elytra(&self, tick: u32) -> bool {
+        let used_up = |gear: &Gear| gear.slot == GearSlot::Chest && gear.damage >= 431;
+        self.wears_elytra(tick) && !self.start.gear.iter().any(used_up)
+    }
+
     /// The body at the start, at rest and on the ground: BDS's `/tp` leaves
     /// its copy on the ground (the teleport's `MovePlayer` says so too), even
     /// in the air, until the first move.
@@ -814,10 +884,11 @@ impl Scenario {
         body.jump_boost = self.effect_level(Effect::JumpBoost);
         body.slow_falling = self.effect_level(Effect::SlowFalling) > 0;
         body.levitation = self.effect_level(Effect::Levitation);
-        body.set_walk_speed(physics::walk_speed(
-            self.effect_level(Effect::Speed),
-            self.effect_level(Effect::Slowness),
-        ));
+        body.weaving = self.effect_level(Effect::Weaving) > 0;
+        body.speed = self.effect_level(Effect::Speed);
+        body.slowness = self.effect_level(Effect::Slowness);
+        body.enchantments = self.enchantments(0);
+        body.follow_speed();
         body
     }
 }
@@ -1128,6 +1199,18 @@ pub struct ScenarioRun {
     pub ticks: u32,
 }
 
+/// What powder snow does to `body` after an input, which the server and not the
+/// movement works out: a hundred-and-fortieth colder in it, two warmer out of it.
+pub fn freeze(body: &mut Body, world: &World) {
+    let step = if physics::in_powder_snow(world, &body.aabb()) {
+        1.0
+    } else {
+        -2.0
+    };
+    body.cold = (body.cold + step / 140.0).clamp(0.0, 1.0);
+    body.follow_speed();
+}
+
 /// Play `scenario` through `unastar_rules::movement`.
 pub fn simulate(scenario: &Scenario) -> Result<ScenarioTrace> {
     let world = scenario.world()?;
@@ -1135,14 +1218,20 @@ pub fn simulate(scenario: &Scenario) -> Result<ScenarioTrace> {
     // The input BDS rests after the start teleport.
     physics::rest(&mut body, &world);
     let mut trace = ScenarioTrace::default();
-    for (tick, input) in (1u32..).zip(scenario.tick_inputs()) {
+    for (tick, input) in (1u32..).zip(scenario.read_inputs()) {
         if let Some(velocity) = scenario.velocity_after(tick - 1) {
             body.velocity = velocity;
         }
-        if input.glide && !body.on_ground && !body.gliding && !body.in_water {
-            body.gliding = true;
+        if !input.controls.pitch.is_finite() {
+            // BDS throws the whole input away.
+            trace.ticks.push(TickState::from((tick, &body)));
+            continue;
         }
+        body.enchantments = scenario.enchantments(tick);
+        body.elytra = scenario.elytra(tick);
+        body.gliding &= scenario.wears_elytra(tick);
         let changes = physics::step(&mut body, &input.controls, &world);
+        freeze(&mut body, &world);
         if changes.frozen {
             bail!("tick {tick}: the scenario world is not loaded around the player");
         }

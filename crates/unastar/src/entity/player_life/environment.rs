@@ -10,7 +10,7 @@
 //! boost, the 3-block safe distance) and hurts the player with
 //! [`super::hurt::apply_hit`].
 //!
-//! A glide that descends less than [`GLIDE_SAFE_DESCENT`] in a tick restarts
+//! A glide that comes into a tick descending less than [`GLIDE_SAFE_DESCENT`] restarts
 //! the fall from 1 block (BDS 1.26.51: a 30-block glide that slowed to
 //! 0.28 a tick landed unhurt; the limit itself is provisional, Java
 //! Edition's).
@@ -90,6 +90,24 @@ pub struct PlayerFall {
     /// It got off onto the top of its mount, where the server's copy of it
     /// finds no ground: the way down from there does not hurt.
     pub spared: Option<Spared>,
+    /// It goes up from a knockback given a while ago, further up: what it has fallen
+    /// since then still counts, less the way up.
+    pub rises: bool,
+}
+
+/// One input's move, as a fall is counted by it.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct FallStep {
+    /// How far up or down it went, in blocks.
+    pub dy: f64,
+    pub on_ground: bool,
+    pub flying: bool,
+    /// How fast, up or down, it came into the input, if it glided through it. Not
+    /// how far it went: the ground cuts the last move of any fall short.
+    pub glide: Option<f64>,
+    /// It took a knockback the server gave a while ago, which its client shows only
+    /// now or never did: that ends no fall.
+    pub late_push: bool,
 }
 
 /// The way down from the top of a mount (`entity::riding`). Provisional, until
@@ -113,22 +131,28 @@ const MOST_RESTS: u8 = 20;
 const LAND_SOUND_FALL: f64 = 0.8;
 
 impl PlayerFall {
-    /// Track one move of `dy` blocks that ended `on_ground`. A flying
-    /// player does not fall; a gliding one that descends slowly restarts
-    /// its fall from 1 block.
-    pub fn after_move(&mut self, dy: f64, on_ground: bool, flying: bool, gliding: bool) {
-        if flying {
+    /// Track one move. A flying player does not fall; a gliding one that descends
+    /// slowly restarts its fall from 1 block.
+    pub fn after_move(&mut self, step: FallStep) {
+        let FallStep { dy, on_ground, .. } = step;
+        if step.flying {
             self.fall = FallDistance::default();
             self.spared = None;
+            self.rises = false;
             return;
         }
         if let Some(spared) = &mut self.spared {
             spared.rise += dy;
         }
-        if gliding && dy > -GLIDE_SAFE_DESCENT {
+        if step.glide.is_some_and(|speed| speed > -GLIDE_SAFE_DESCENT) {
             self.fall.distance = 1.0;
         }
+        let before = self.fall.distance;
+        self.rises = (self.rises || step.late_push) && dy >= 0.0 && !on_ground;
         self.fall = self.fall.after_move(dy, on_ground, None);
+        if self.rises {
+            self.fall.distance = (before - dy).max(0.0);
+        }
         if on_ground && let Some(mut spared) = self.spared.take() {
             let below = (-spared.rise).max(0.0);
             if let Some(distance) = &mut self.fall.landed {

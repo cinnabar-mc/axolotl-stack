@@ -1070,7 +1070,7 @@ fn an_explosion_breaking_half_a_double_chest_unpairs_the_other() {
 }
 
 #[test]
-fn closing_the_window_ignores_ui_items_only_when_none_and_keeps_cursor_rule() {
+fn closing_the_window_leaves_the_cursor_alone() {
     with_world(GameMode::Survival, |h| {
         let chest = IVec3::new(2, 64, 2);
         h.place(chest, "minecraft:chest", &[north()]);
@@ -1083,11 +1083,9 @@ fn closing_the_window_ignores_ui_items_only_when_none_and_keeps_cursor_rule() {
             .set_item(0, stack("minecraft:stick", 2).into_slot())
             .unwrap();
         h.close();
-        assert_eq!(
-            h.main_slot(0).item_id(),
-            "minecraft:stick",
-            "cursor returns to the inventory"
-        );
+        assert!(h.main_slot(0).is_empty());
+        let ui = &h.world().get::<PlayerUi>(player).unwrap().0;
+        assert_eq!(ui.item(0).unwrap().count, 2);
     });
 }
 
@@ -1123,6 +1121,41 @@ fn furnaces_in_a_chunk_that_loads_later_keep_smelting() {
         let world = h.world();
         let live = container(world, pos).expect("registered when the chunk loaded");
         assert_eq!((live.furnace.lit_time, live.furnace.cook_time), (49, 6));
+    });
+}
+
+/// A hopper of a chunk that was loaded and never ticked waits for no turn once the
+/// chunk is gone; the others do.
+#[test]
+fn hoppers_of_an_unloaded_chunk_wait_for_no_turn() {
+    with_world(GameMode::Survival, |h| {
+        let here = IVec3::new(3, 64, 3);
+        h.place(here, "minecraft:hopper", &[]);
+        let there = IVec3::new(20, 64, 3);
+        let hopper = BlockContainer::new(ContainerKind::Hopper, there);
+        let mut chunk = Chunk::new(1, 0);
+        chunk.set_block(4, 64, 3, h.state("minecraft:hopper", &[]));
+        let hopper = BlockEntity::from_bedrock_compound(hopper.encode()).unwrap();
+        assert!(chunk.set_block_entity(hopper));
+        let world = h.world();
+        let entity = world
+            .spawn((ChunkData::new(chunk), ChunkStateFlags::default()))
+            .id();
+        world
+            .resource_mut::<ChunkManager>()
+            .insert(ChunkPosition::new(1, 0), entity);
+        let waiting = |world: &World| {
+            let ticking = &world.resource::<BlockContainers>().ticking;
+            [here, there].map(|pos| ticking.contains(&pos.to_array()))
+        };
+        evict_unloaded(world);
+        assert_eq!(waiting(world), [true, true], "both chunks are loaded");
+        world
+            .resource_mut::<ChunkManager>()
+            .remove(&ChunkPosition::new(1, 0));
+        world.despawn(entity);
+        evict_unloaded(world);
+        assert_eq!(waiting(world), [true, false]);
     });
 }
 

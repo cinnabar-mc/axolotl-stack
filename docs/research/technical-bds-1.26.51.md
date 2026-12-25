@@ -234,7 +234,7 @@ stays in these slots, unseen, until the same screen is opened again; then it can
 villager's death, the next villager and the player's own death with `keepInventory` on [`trade_left`]. A client clears the grid itself before it closes. `/clear` empties the
 cursor and not the grids.
 
-Ours refuses a craft that leaves some of its result (`Error`, nothing changes) and swaps with an empty slot (as here), and gives back what lies in a screen when it closes.
+Ours does the same.
 
 ## How high mobs sit (riders)
 

@@ -14,8 +14,7 @@
 //! # Prices
 //!
 //! Only the first item wanted changes its price, as BDS 1.26.51 shows it
-//! (`measured/technical/trading.json`; what gossip does is not measured: the
-//! published component names it, the Minecraft Wiki has the arithmetic):
+//! (`measured/technical/trading.json`, and `cure.json` for what a cure leaves):
 //!
 //! `count + ⌊count × multiplier × max(0, demand)⌋ − ⌊multiplier × gossip⌋ − hero`,
 //! at least 1 and at most a stack, where `gossip` is what cures left on the
@@ -561,6 +560,33 @@ mod tests {
         // More uses than there are count as all of them.
         trades.sold(0, 1000);
         assert_eq!(trades.offers[0].uses, 16);
+    }
+
+    /// What a cured fletcher asked its healer for each offer, two sessions: 6 less
+    /// than before, whatever it cost, and at least 1.
+    #[test]
+    fn a_cure_takes_off_what_bds_takes_off() {
+        let recorded: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../../unastar-data/data/measured/technical/cure.json"
+        ))
+        .unwrap();
+        let mut prices = 0;
+        for run in recorded["cases"]["screens"]["only"].as_array().unwrap() {
+            for screen in run.as_array().unwrap() {
+                let cured = screen[0] == "cured";
+                let mut trader = trades(Vec::new());
+                trader.cured = if cured { [-25, -20] } else { [0; 2] };
+                for recipe in screen[2]["data"]["Recipes"].as_array().unwrap() {
+                    let count = recipe["buyCountA"].as_u64().unwrap() as u8;
+                    let multiplier = recipe["priceMultiplierA"].as_f64().unwrap() as f32;
+                    let ours = offer(count, multiplier).price(trader.gossip(), None);
+                    let shown = recipe["buyA"]["Count"].as_u64().unwrap();
+                    assert_eq!(u64::from(ours), shown, "{count}, cured: {cured}");
+                    prices += 1;
+                }
+            }
+        }
+        assert_eq!(prices, 2 * 2 * 10);
     }
 
     /// Every price, demand and tier on the screens of BDS 1.26.51's fletcher.

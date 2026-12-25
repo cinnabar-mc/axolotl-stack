@@ -117,16 +117,34 @@ jobs:
           # without UNASTAR_BDS_DIR.
           cargo test -p unastar_noise -p unastar_bedrock_codegen
 
+  # The server's tests in three parts that need nothing of each other. In one job the library is
+  # built twice, for its own tests and for the test programs, and all of it runs in turn: an hour
+  # on Windows. `mobs` and `library` are each other's rest: together they are every test of `--lib`.
   test-unastar:
+    name: test-unastar ${{ matrix.part }} (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
+        part: [mobs, library, programs]
+        include:
+          - part: mobs
+            cache: test-unastar-lib
+            test: --lib -- entity::mob
+          - part: library
+            cache: test-unastar-lib
+            test: --lib -- --skip entity::mob
+          - part: programs
+            cache: test-unastar
+            # All of them, also after one that fails.
+            test: --bins --test '*' --no-fail-fast
     runs-on: ${{ matrix.os }}
     env:
       # World generation dominates these tests and is many times slower unoptimised. Overflow
       # checks and debug assertions stay on: they follow the profile, not the opt-level.
       CARGO_PROFILE_TEST_OPT_LEVEL: 1
+      # Files and lines for backtraces; the rest only makes three dozen programs slower to link.
+      CARGO_PROFILE_TEST_DEBUG: line-tables-only
 
     steps:
       - uses: actions/checkout@v4
@@ -135,13 +153,14 @@ jobs:
 
       - uses: ./.github/actions/rust-setup
         with:
-          cache-key: test-unastar
+          cache-key: ${{ matrix.cache }}
 
       - name: Check
+        if: matrix.part == 'programs'
         run: cargo check -p unastar --all-targets
 
       - name: Test
-        run: cargo test -p unastar --lib --tests
+        run: cargo test -p unastar ${{ matrix.test }}
 
   movement-harness:
     # The movement differential's own tooling (tools/movement-diff/README.md,

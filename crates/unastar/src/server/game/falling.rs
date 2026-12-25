@@ -25,7 +25,7 @@ use std::collections::HashSet;
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
 
-use super::chunk_work::{self, Column, Due, Waits};
+use super::chunk_work::{self, ChunkWaits, Column, Due};
 use super::liquids::live::SyncMessage;
 use super::placement::is_replaceable;
 use super::types::BlockRegistryResource;
@@ -53,7 +53,7 @@ pub const MAX_FALL_TICKS: u64 = 600;
 /// order it was first asked for.
 #[derive(Resource, Debug, Default)]
 pub struct GravityChecks {
-    pub(super) waits: Waits,
+    pub(super) waits: ChunkWaits,
     /// The positions of `waits`: every block write asks, and one command can
     /// write half a million blocks in a tick.
     waiting: HashSet<IVec3>,

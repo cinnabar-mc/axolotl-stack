@@ -23,7 +23,7 @@ mod blocks;
 mod creative;
 mod items;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::sync::Arc;
@@ -269,6 +269,14 @@ impl Addons {
                     untold.join(", ")
                 ));
             }
+            let ignored = block.without_effect();
+            if !ignored.is_empty() {
+                self.problems.push(format!(
+                    "{}: block {identifier} is used, but the server does nothing with {}",
+                    block.origin,
+                    ignored.join(", ")
+                ));
+            }
             // An item document of its own takes the place of the block's item.
             if !self.items.contains_key(&identifier) {
                 self.plain_items.push(items::plain_row(
@@ -307,7 +315,7 @@ impl Addons {
             match self.item_row(&vanilla, &documents, &item, &mut next) {
                 Ok(row) => {
                     if let Some(row) = &row
-                        && unastar_data::items::get(&row.identifier).is_none()
+                        && vanilla.get_by_name(&row.identifier).is_none()
                     {
                         let menu = item.menu_category.as_ref();
                         self.shown.push(Shown {

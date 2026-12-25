@@ -10,11 +10,15 @@
 //!    inside, cut to the chunk. A few are inside out and stand for nothing;
 //! 4. which box is of which structure, for the ones the packs define: a count, then
 //!    box, name and whether it is the box around the whole structure;
-//! 5. the same for the ones built in code, with a kind before the last number: 0 for
-//!    fortresses and monuments (which have one piece, as large as the whole), -3 for
-//!    pillager outposts. No other was in those worlds or one with a monument.
+//! 5. the same for the ones built in code, with a kind before the last number: -3 for
+//!    pillager outposts and swamp huts, 0 for the others: fortresses, monuments,
+//!    pyramids and igloos. All but the fortress and the outpost have one piece, as
+//!    large as the whole; of a pyramid or an igloo the piece is where it was built and
+//!    the whole still at y 64.
 //!
-//! No record named a mineshaft or a shipwreck. BDS spawns a fortress's mobs by the
+//! BDS writes none for villages, mansions, mineshafts, strongholds, ancient cities,
+//! shipwrecks, ocean ruins, buried treasure, ruined portals, bastions and end cities
+//! (`structure_records.json` of the measured data). BDS spawns a fortress's mobs by the
 //! record, also by one it did not write, so ours are written this way too: the kinds
 //! seen in BDS's records, whose form is known ([`Form::of`]). The other kinds are in
 //! a record of our own (`world::known_structures`), and no structure is in both.
@@ -53,8 +57,10 @@ impl Form {
     /// The form of the structure `name`, for those seen in BDS's records.
     fn of(name: &str) -> Option<Self> {
         match name.strip_prefix("minecraft:")? {
-            "fortress" | "monument" => Some(Self::Code(0)),
-            "pillager_outpost" => Some(Self::Code(-3)),
+            "fortress" | "monument" | "desert_pyramid" | "jungle_pyramid" | "igloo" => {
+                Some(Self::Code(0))
+            }
+            "pillager_outpost" | "swamp_hut" => Some(Self::Code(-3)),
             "trail_ruins" | "trial_chambers" => Some(Self::Packs),
             camp if camp.starts_with("abandoned_camp_") => Some(Self::Packs),
             _ => None,
@@ -229,6 +235,8 @@ pub fn encode(pos: ChunkPos, known: &[KnownStructure]) -> Option<Vec<u8>> {
 
 #[cfg(test)]
 pub(super) mod tests {
+    use std::collections::BTreeMap;
+
     use super::*;
 
     #[derive(serde::Deserialize)]
@@ -251,8 +259,8 @@ pub(super) mod tests {
         }
     }
 
-    /// Records of chunks BDS 1.26.51 saved.
-    pub fn recorded() -> Vec<Recorded> {
+    /// Records of chunks BDS 1.26.51 saved, each odd in its way.
+    fn odd() -> Vec<Recorded> {
         #[derive(serde::Deserialize)]
         struct Fixture {
             records: Vec<Recorded>,
@@ -261,9 +269,68 @@ pub(super) mod tests {
         serde_json::from_str::<Fixture>(fixture).unwrap().records
     }
 
+    /// Records of every kind BDS 1.26.51 writes, with its name. A kind it writes none
+    /// for has none.
+    fn kinds() -> Vec<(String, Vec<Recorded>)> {
+        #[derive(serde::Deserialize)]
+        struct Kind {
+            dimension: i32,
+            #[serde(default)]
+            records: BTreeMap<String, String>,
+        }
+        #[derive(serde::Deserialize)]
+        struct Fixture {
+            structures: BTreeMap<String, Kind>,
+        }
+        let fixture = include_str!("../../../unastar-data/data/measured/structure_records.json");
+        let fixture: Fixture = serde_json::from_str(fixture).unwrap();
+        let kinds = fixture.structures.into_iter().map(|(kind, found)| {
+            let records = found.records.into_iter().map(|(chunk, record)| {
+                let (x, z) = chunk.split_once(',').unwrap();
+                Recorded {
+                    dimension: found.dimension,
+                    chunk: [x.parse().unwrap(), z.parse().unwrap()],
+                    record,
+                }
+            });
+            let (_, name) = kind.split_once('/').unwrap();
+            (format!("minecraft:{name}"), records.collect())
+        });
+        kinds.collect()
+    }
+
+    /// All of them.
+    pub fn recorded() -> Vec<Recorded> {
+        let of_kinds = kinds().into_iter().flat_map(|(_, records)| records);
+        odd().into_iter().chain(of_kinds).collect()
+    }
+
+    /// Every kind BDS has records of is one we write, with the numbers BDS has in
+    /// them, in BDS's order or the other way round, and no other kind is.
+    #[test]
+    fn the_kinds_of_bds_are_written_as_bds_writes_them() {
+        let (mut listed, mut same) = (0, 0);
+        for (name, records) in kinds() {
+            assert_eq!(Form::of(&name).is_some(), !records.is_empty(), "{name}");
+            listed += usize::from(!records.is_empty());
+            for recorded in records {
+                let (pos, mut bytes) = (recorded.pos(), recorded.bytes());
+                let known = decode(pos, &bytes).unwrap();
+                assert_eq!(known.len(), 1);
+                assert_eq!(*known[0].name, *name);
+                let mut written = encode(pos, &known).unwrap();
+                same += usize::from(written == bytes);
+                written.sort_unstable();
+                bytes.sort_unstable();
+                assert_eq!(written, bytes, "{name} at {pos:?}");
+            }
+        }
+        assert_eq!((listed, same), (9, 6));
+    }
+
     #[test]
     fn what_bds_saved_is_read() {
-        let read: Vec<Vec<(String, usize)>> = recorded()
+        let read: Vec<Vec<(String, usize)>> = odd()
             .iter()
             .map(|recorded| {
                 let known = decode(recorded.pos(), &recorded.bytes()).expect("a record");
@@ -295,7 +362,6 @@ pub(super) mod tests {
                 one("abandoned_camp_extreme_hills_plus_trees", 1),
                 one("trial_chambers", 0),
                 one("pillager_outpost", 1),
-                one("monument", 1),
             ]
         );
     }
@@ -305,7 +371,7 @@ pub(super) mod tests {
     #[test]
     fn a_record_is_written_as_bds_writes_it() {
         let mut same = 0;
-        for recorded in recorded() {
+        for recorded in odd() {
             let (pos, bytes) = (recorded.pos(), recorded.bytes());
             let known = decode(pos, &bytes).unwrap();
             let written = encode(pos, &known).unwrap();

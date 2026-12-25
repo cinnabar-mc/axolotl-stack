@@ -61,7 +61,7 @@ mod tests {
                 block.identifier
             );
         }
-        assert_eq!(of(states), BlockLight::default());
+        assert_eq!(of(u32::MAX), BlockLight::default());
     }
 
     #[test]

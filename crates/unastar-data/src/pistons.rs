@@ -13,10 +13,11 @@ use std::sync::LazyLock;
 use serde::Deserialize;
 
 /// How a piston treats a block in its way.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Movement {
     /// Pushed, and pulled back by a sticky piston.
+    #[default]
     PushPull,
     /// Pushed, never pulled back.
     PushOnly,
