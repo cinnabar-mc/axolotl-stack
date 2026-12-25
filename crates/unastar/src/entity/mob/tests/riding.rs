@@ -6,7 +6,7 @@ use jolyne::valentine::{McpePacketData, actor_flags};
 use zuri_nbt::{NBTTag, encoding::LittleEndian, tag};
 
 use super::facets::{Arena, SURFACE, floor};
-use crate::entity::components::{GameMode, Health, MainInventory, Position, Rotation};
+use crate::entity::components::{GameMode, Health, MainInventory, Rotation};
 use crate::entity::definition::flags::ActorFlags;
 use crate::entity::definition::{GroupChange, apply_pending_definitions, queue_group_change};
 use crate::entity::mob::components::riding::{PlayerSteeredGoal, RidersDue, Seat};

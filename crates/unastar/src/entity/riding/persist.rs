@@ -47,7 +47,7 @@ pub fn save(world: &World, mount: Entity) -> Option<(&'static str, NBTTag)> {
             )
         })
         .collect();
-    (!links.is_empty()).then(|| (LINKS, NBTTag::List(tag::List(links))))
+    (!links.is_empty()).then_some((LINKS, NBTTag::List(tag::List(links))))
 }
 
 /// Read the links of a restored mount. More than any mob has seats are
@@ -87,13 +87,16 @@ pub fn restore(
     Ok(())
 }
 
+/// A mount or one of its saved riders arrived since the system last ran.
+type Arrived = Or<(Added<PendingRiders>, Added<MobUniqueId>)>;
+
 /// System (exclusive, after chunks restored their actors): seat the riders
 /// restored mounts wait for. Looks through the saved mobs only in ticks in
 /// which a mount or a rider arrived.
 pub fn seat_restored_riders(
     world: &mut World,
     waiting: &mut QueryState<(Entity, &PendingRiders)>,
-    arrived: &mut QueryState<(), Or<(Added<PendingRiders>, Added<MobUniqueId>)>>,
+    arrived: &mut QueryState<(), Arrived>,
     saved: &mut QueryState<(Entity, &MobUniqueId)>,
 ) {
     let mounts: Vec<(Entity, Vec<i64>)> = waiting

@@ -123,21 +123,30 @@ pub fn use_on(world: &mut World, player: Entity, target: Entity) {
     }
 }
 
+/// A player with a ride text to show or to take back.
+type TextQuery = (
+    Entity,
+    Option<&'static LooksAt>,
+    Option<&'static RideText>,
+    Option<&'static InteractText>,
+);
+
+/// A player's new ride text, and its held item's own one for when there is
+/// none.
+#[derive(Debug)]
+pub struct TextChange {
+    player: Entity,
+    text: Option<Arc<str>>,
+    held: &'static str,
+}
+
 /// System (exclusive, after the held item's own text was sent): show each
 /// player the ride text of the mob it looks at, unless its held item has a
 /// text, and take it back when it no longer applies.
 pub fn sync_ride_text(
     world: &mut World,
-    players: &mut QueryState<
-        (
-            Entity,
-            Option<&LooksAt>,
-            Option<&RideText>,
-            Option<&InteractText>,
-        ),
-        Or<(With<LooksAt>, With<RideText>)>,
-    >,
-    mut changes: Local<Vec<(Entity, Option<Arc<str>>, &'static str)>>,
+    players: &mut QueryState<TextQuery, Or<(With<LooksAt>, With<RideText>)>>,
+    mut changes: Local<Vec<TextChange>>,
 ) {
     changes.extend(
         players
@@ -149,10 +158,14 @@ pub fn sync_ride_text(
                     .and_then(|looks| world.get::<RideableConfig>(looks.0))
                     .map(|config| &config.interact_text)
                     .filter(|text| !text.is_empty());
-                (text != shown.map(|shown| &shown.0)).then(|| (player, text.cloned(), held))
+                (text != shown.map(|shown| &shown.0)).then(|| TextChange {
+                    player,
+                    text: text.cloned(),
+                    held,
+                })
             }),
     );
-    for (player, text, held) in changes.drain(..) {
+    for TextChange { player, text, held } in changes.drain(..) {
         if let (Some(id), Some(session)) = (
             world.get::<RuntimeEntityId>(player),
             world.get::<PlayerSession>(player),
