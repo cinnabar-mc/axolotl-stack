@@ -903,6 +903,15 @@ deals its damage. A guardian that does not swim has its spikes out. The elder
 curses the players around it. Only their summons are compared with BDS; ocean
 monuments spawn neither of them yet.
 
+Nautiluses are mounts like the horses, with the control of the fish. Under water
+`minecraft:free_camera_controlled` lets a ridden one go where its rider looks
+(`mob::ai::ride_tamed`), at the speed and with the dash the server works out from
+the keys; a position the client sends moves neither. The air of its rider pauses
+(`player_life::breath`). A wild one that is hurt dashes at its attacker
+(`mob::ai::aquatic_charge`, `mob::combat::charge`), and a drowned that touches a
+wild zombie nautilus gets on it (`mob::ai::pull_in`). Only their summons are
+compared with BDS.
+
 Flyers with a path carry `minecraft:navigation.hover` (they stay up) or
 `minecraft:navigation.fly` (they come down when they have nowhere to go). Every
 goal that asks for a path then gets one through the air (`mob::ai::flight`): a

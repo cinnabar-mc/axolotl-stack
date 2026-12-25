@@ -23,7 +23,7 @@ use crate::entity::definition::flags::ActorFlags;
 use crate::entity::mob::components::swim::{RandomSwimGoal, SwimIdleGoal, SwimWanderGoal};
 use crate::entity::mob::components::{
     AquaticChargeGoal, DashConfig, FreeCameraControlled, Home, HomeRestriction, KnockbackPower,
-    MountPathingGoal, RideableConfig, TameableConfig, TemptGoal,
+    MountPathingGoal, NearestAttackableTargetGoal, RideableConfig, TameableConfig, TemptGoal,
 };
 use crate::entity::mob::events::is_family;
 use crate::entity::mob::gear::inventory::MobInventory;
@@ -299,6 +299,31 @@ fn tame_nautiluses_breed() {
     a.ticks(3);
     assert!(!flag(&mut a, baby, actor_flags::BABY));
     assert!(has::<RideableConfig>(&mut a, baby));
+}
+
+/// `spawn_egg_interaction`: its egg used on a nautilus gives a baby. `leashable`
+/// with `on_unleash`: where its lead comes off it is at home.
+#[test]
+fn a_nautilus_has_a_baby_from_its_egg_and_a_home_where_it_was_let_go() {
+    let mut a = sea(42, GameMode::Survival);
+    let mob = calm(&mut a, TAME[0], DEEP);
+    feed(&mut a, mob, "minecraft:nautilus_spawn_egg");
+    a.ticks(1);
+    let born = others(&mut a, &[mob]);
+    assert_eq!(born.len(), 1);
+    assert!(flag(&mut a, born[0], actor_flags::BABY));
+    for reference in TAME {
+        let mob = calm(&mut a, reference, DEEP);
+        let there = DEEP + DVec3::Z * 3.0;
+        a.move_player(there + DVec3::X * 2.0);
+        let player = a.player;
+        let world = a.world();
+        assert!(leash::attach(world, mob, player), "{reference}");
+        world.get_mut::<Position>(mob).unwrap().0 = there;
+        leash::release(world, mob, Some(player));
+        assert_eq!(world.get::<Home>(mob), Some(&Home(there)), "{reference}");
+        world.despawn(mob);
+    }
 }
 
 /// `behavior.tempt` with `on_tempt_end`: it comes for its food, and where it
@@ -610,9 +635,41 @@ fn a_hurt_nautilus_charges_at_who_hurt_it() {
     a.move_player(DEEP + DVec3::X * 8.0);
     let mob = calm(&mut a, TAME[0], DEEP);
     combat::hurt_mob(a.world(), mob, hit(1.0, Some(player)));
-    a.ticks(60);
+    let fled = (0..100).any(|_| {
+        a.ticks(1);
+        a.feet(mob).distance(DEEP) > 1.0
+    });
+    assert!(fled, "`behavior.panic`: it is at {}", a.feet(mob));
     assert!(!flag(&mut a, mob, actor_flags::ANGRY));
     assert_eq!(a.world().get::<Health>(player).unwrap().current, 10_000.0);
+}
+
+/// `behavior.nearest_attackable_target`: now and then a wild one goes for a
+/// pufferfish, and leaves a cod alone.
+#[test]
+fn a_wild_nautilus_hunts_pufferfish() {
+    for (seed, reference) in (40..).zip(WILD) {
+        for (prey, hunted) in [("minecraft:pufferfish", true), ("minecraft:cod", false)] {
+            let mut a = sea(seed, GameMode::Creative);
+            let mob = calm(&mut a, reference, DEEP);
+            // The definition lets it look once in some minutes.
+            let world = a.world();
+            let mut goal = world.get_mut::<NearestAttackableTargetGoal>(mob).unwrap();
+            goal.attack_interval_ticks = 1;
+            goal.target_acquisition_probability = 1.0;
+            let prey_mob = a.adult(prey, DEEP + DVec3::Z * 6.0);
+            a.world().entity_mut(prey_mob).remove::<ai::MobBrain>();
+            let full = a.world().get::<Health>(prey_mob).unwrap().current;
+            let bitten = (0..100).any(|_| {
+                a.ticks(1);
+                let world = a.world();
+                world
+                    .get::<Health>(prey_mob)
+                    .is_none_or(|health| health.current < full)
+            });
+            assert_eq!(bitten, hunted, "{reference} and {prey}");
+        }
+    }
 }
 
 // ----- the zombie's rider -----
@@ -623,7 +680,7 @@ fn a_hurt_nautilus_charges_at_who_hurt_it() {
 /// free again. A player beside it is not pulled in.
 #[test]
 fn a_drowned_rider_gets_on_its_zombie_nautilus() {
-    let mut a = sea(25, GameMode::Creative);
+    let mut a = sea(25, GameMode::Survival);
     let player = a.player;
     a.move_player(DEEP);
     let drowned = with_groups(
@@ -643,6 +700,14 @@ fn a_drowned_rider_gets_on_its_zombie_nautilus() {
     a.ticks(2);
     assert!(has::<MountPathingGoal>(&mut a, mob));
     assert!(!has::<TameableConfig>(&mut a, mob));
+    let prey = DEEP + DVec3::X * 14.0;
+    a.move_player(prey);
+    ai::provoke(a.world(), drowned, player);
+    let came = (0..600).any(|_| {
+        a.ticks(1);
+        a.feet(mob).distance(prey) < 6.0
+    });
+    assert!(came, "it is at {}", a.feet(mob));
     a.world().despawn(drowned);
     a.ticks(4);
     assert!(!has::<MountPathingGoal>(&mut a, mob));
