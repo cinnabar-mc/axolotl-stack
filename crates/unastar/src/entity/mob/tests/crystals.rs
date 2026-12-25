@@ -236,16 +236,16 @@ fn a_crystal_comes_back_from_its_record() {
     assert_eq!(crystals(&mut a), [GROUND]);
 }
 
-/// `pushable_by_entity`: the pack lets actors push a crystal, so two in one place
-/// drift apart.
+/// `pushable_by_entity`: the pack lets actors push a crystal, but on BDS nothing
+/// moves one (`measured/mobs/pushed.json`; every pusher in `measured_pushes`).
 #[test]
-fn overlapping_crystals_push_each_other_apart() {
+fn overlapping_crystals_stay_where_they_are() {
     let mut a = quiet(7, GameMode::Creative);
     let first = crystal(&mut a, GROUND);
     let second = crystal(&mut a, GROUND + DVec3::X * 0.5);
     a.ticks(20);
     let apart = a.feet(second).x - a.feet(first).x;
-    assert!(apart > 0.6, "{apart}");
+    assert!((apart - 0.5).abs() < 1e-9, "{apart}");
 }
 
 /// A crystal that goes off takes nothing from the dragon it was healing but by its

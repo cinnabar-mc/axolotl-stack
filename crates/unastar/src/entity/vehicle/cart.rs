@@ -16,8 +16,10 @@ use glam::{DVec3, IVec3};
 
 use super::damage::{self, Spark};
 use super::push::Nearby;
-use super::{GRAVITY, Vehicle, driver, fire_filtered};
+use super::{GRAVITY, Vehicle, container_data, driver, fire_filtered};
 use crate::entity::components::{OnGround, PhysicsBody, PlayerInput, Position, Rotation, Velocity};
+use crate::entity::mob::MobKind;
+use crate::entity::mob::components::storage::InventoryConfig;
 use crate::entity::mob::components::vehicle::{RailMovement, RailSensor, Stackable};
 use crate::entity::riding::place::facing;
 use crate::entity::riding::{let_off, riders_of};
@@ -44,9 +46,11 @@ const STANDING: f64 = 0.01;
 /// it below.
 const BRAKE: f64 = 0.5;
 const BRAKED_TO_REST: f64 = 0.03;
-/// The share of its speed a ridden and an empty cart keep.
+/// The share of its speed a ridden and an empty cart keep, and one with a chest
+/// or a hopper (`mobs/pushed.json`). Provisional: whatever is in it.
 const RIDDEN_GLIDE: f64 = 0.997;
 const EMPTY_GLIDE: f64 = 0.96;
+const LADEN_GLIDE: f64 = 0.995;
 /// The share of its speed a ridden cart moves by on rails; off them it moves by all
 /// of it (`technical/carts.json`: the last rail of a ridden trial). The ridden boost,
 /// start and limits are of what it moves by.
@@ -197,6 +201,8 @@ pub(super) struct Cart<'a> {
     pub height: f64,
     pub max_speed: f64,
     pub ridden: bool,
+    /// It has room for things (`minecraft:inventory`).
+    pub laden: bool,
     /// The way a riding player pushes, a unit vector.
     pub push: Option<DVec3>,
     /// Carts it stops at (`minecraft:is_stackable`).
@@ -221,7 +227,8 @@ impl Cart<'_> {
         let (share, glide, boost, start_speed) = if self.ridden {
             (RIDDEN_SHARE, RIDDEN_GLIDE, RIDDEN_BOOST, RIDDEN_START)
         } else {
-            (1.0, EMPTY_GLIDE, EMPTY_BOOST, EMPTY_START)
+            let glide = if self.laden { LADEN_GLIDE } else { EMPTY_GLIDE };
+            (1.0, glide, EMPTY_BOOST, EMPTY_START)
         };
         let velocity = from.velocity.with_y(0.0) * share * glide + track.downhill() * SLOPE;
         let along = |v: DVec3| if v.dot(line) < 0.0 { -line } else { line };
@@ -260,14 +267,11 @@ impl Cart<'_> {
         } else {
             DVec3::ZERO
         };
-        let go = |others: &[Aabb]| {
-            let out = move_aabb_among(blocks, aabb, first, others);
-            out.moved + move_aabb_among(blocks, out.aabb, way - first, others).moved
-        };
-        let moved = go(self.others);
-        // A wall takes its speed; another cart shares it (`super::push`).
-        let free = go(&[]);
-        if (free - way).length_squared() > 1.0e-12 {
+        let out = move_aabb_among(blocks, aabb, first, self.others);
+        let moved = out.moved + move_aabb_among(blocks, out.aabb, way - first, self.others).moved;
+        // A wall takes its speed, and so does a cart or a boat it runs into
+        // (`mobs/pushed.json`): what sends it back is their push (`super::push`).
+        if (moved - way).length_squared() > 1.0e-12 {
             speed = 0.0;
         }
 
@@ -355,6 +359,12 @@ pub(super) fn tick(world: &mut World, cart: Entity, nearby: &Nearby) {
         height: body.height,
         max_speed: rails.max_speed,
         ridden: !riders_of(world, cart).is_empty(),
+        // The one with a command block has the component, and no room.
+        laden: world.get::<InventoryConfig>(cart).is_some()
+            && world
+                .get::<MobKind>(cart)
+                .and_then(|kind| container_data(kind.0.actor_type?))
+                .is_none(),
         push: rider_push(world, cart),
         others: &others,
     };
@@ -634,6 +644,7 @@ mod tests {
                 height: 0.7,
                 max_speed: 0.4,
                 ridden: name.ends_with(" in it"),
+                laden: false,
                 push: None,
                 others: &[],
             };

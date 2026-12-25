@@ -645,11 +645,11 @@ fn a_blue_wither_skull_breaks_obsidian() {
     }
 }
 
-/// `pushable`: a projectile that touches a mob or a player, and does not hit it, is
-/// not pushed off its way. BDS 1.26.51's throws begin inside their thrower and go
-/// straight (`bds-throwables.jsonl`).
+/// `pushable_by_entity`: who threw it does not push it off its way. A player's throws
+/// begin inside the player on BDS 1.26.51 and go straight (`bds-throwables.jsonl`).
+/// Whom else it touches does (`measured_pushes`).
 #[test]
-fn nobody_pushes_a_projectile() {
+fn a_thrower_does_not_push_what_it_threw() {
     for actor in [
         "minecraft:arrow",
         "minecraft:dragon_fireball",

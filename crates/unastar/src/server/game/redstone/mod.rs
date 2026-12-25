@@ -875,6 +875,11 @@ impl Redstone {
         self.pistons.queued()
     }
 
+    /// The boxes that hold up what stands on them while a piston moves.
+    pub(crate) fn tops(&self) -> Vec<crate::registry::collision::Aabb> {
+        self.pistons.tops(self.now)
+    }
+
     /// What the piston moves of the last step do to actors.
     pub(crate) fn actor_pushes(&self) -> Vec<piston_actors::ActorPush> {
         self.pistons.actor_pushes(self.now)

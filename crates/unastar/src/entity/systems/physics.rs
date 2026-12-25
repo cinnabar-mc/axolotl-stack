@@ -28,6 +28,7 @@ use self::contact::BlockContact;
 use crate::entity::components::*;
 use crate::entity::effects::{EffectPhysics, LEVITATION_ACCELERATION, SLOW_FALLING_GRAVITY};
 use crate::entity::riding::Riding;
+use crate::entity::solid::{Obstacle, ObstacleFilter, Obstacles, shortest_way_out};
 use crate::entity::vehicle::Vehicle;
 use crate::registry::BlockRegistry;
 use crate::registry::block::{BlockId, LiquidKind, LiquidState};
@@ -703,6 +704,7 @@ pub fn step_body_with_effects(
         climbing,
         swimming,
         fallen: 0.0,
+        obstacles: &[],
     };
     let moved = step_living(blocks, body, position, velocity, on_ground, age, step);
     (moved.feet, moved.liquid)
@@ -718,6 +720,8 @@ struct LivingStep<'a> {
     swimming: bool,
     /// How far the body has fallen before this step.
     fallen: f64,
+    /// The actors around it that stop it (`entity::solid`).
+    obstacles: &'a [Aabb],
 }
 
 /// Where a step took a body.
@@ -751,6 +755,7 @@ fn step_living(
         climbing,
         swimming,
         fallen,
+        obstacles,
     } = step;
     let at = |feet: DVec3| Moved {
         feet,
@@ -842,6 +847,17 @@ fn step_living(
     if let Some(hold) = hold {
         *velocity *= hold;
     }
+    // Out of an actor it stands in first; it has no speed that way then.
+    let mut aabb = aabb;
+    let mut freed = DVec3::ZERO;
+    for obstacle in obstacles.iter().filter(|_| living) {
+        if obstacle.intersects(&aabb) {
+            let way = shortest_way_out(&aabb, obstacle);
+            let out = move_aabb(blocks, aabb, way, 0.0, false);
+            aabb = out.aabb;
+            freed += out.moved;
+        }
+    }
     let result = move_aabb_with(
         blocks,
         aabb,
@@ -851,6 +867,11 @@ fn step_living(
         |area, boxes| {
             if living {
                 contact::standing_boxes(blocks, body, position.y, fallen, area, boxes);
+                boxes.extend(
+                    obstacles
+                        .iter()
+                        .filter(|obstacle| area.intersects(obstacle)),
+                );
             }
         },
     );
@@ -868,6 +889,11 @@ fn step_living(
     }
     if result.moved.z != velocity.z {
         velocity.z = body.motion.rebound(velocity.z);
+    }
+    for axis in 0..3 {
+        if freed[axis] != 0.0 {
+            velocity[axis] = 0.0;
+        }
     }
     if hold.is_some() {
         // The block that holds a body stops it after every move.
@@ -944,11 +970,16 @@ fn step_living(
     at(feet)
 }
 
+/// How far around its way an actor is looked for that stops a body: gravity and what
+/// pushes it out of another come on top of its speed.
+const MEETS: f64 = 1.0;
+
 /// System: move every physics body one tick against block collision.
 ///
 /// Bodies whose own chunk is not loaded are frozen until it loads, and a
 /// rider goes where its mount goes (`entity::riding::seats`), and boats and
-/// minecarts move by their own rules (`entity::vehicle`). Bodies
+/// minecarts move by their own rules (`entity::vehicle`). What lives also stops at
+/// boats and shulkers and lies on them (`entity::solid`). Bodies
 /// with a [`FallDistance`] accumulate the distance they fall: while airborne
 /// every downward move adds to it and any other move resets it, travelling
 /// in water or in a block that breaks falls resets it, and touching the
@@ -957,23 +988,31 @@ fn step_living(
 #[allow(clippy::type_complexity)]
 pub fn tick_physics(
     blocks: WorldBlocks,
-    mut query: Query<
-        (
-            &mut Position,
-            &mut Velocity,
-            &mut OnGround,
-            &PhysicsBody,
-            &Age,
-            Option<&mut FallDistance>,
-            Option<&EffectPhysics>,
-            Option<&mut WallClimbing>,
-            Has<Swimming>,
-            Option<&mut BlockContact>,
-        ),
-        (Without<Riding>, Without<Vehicle>),
-    >,
+    mut actors: ParamSet<(
+        Query<Obstacle, ObstacleFilter>,
+        Query<
+            (
+                Entity,
+                &mut Position,
+                &mut Velocity,
+                &mut OnGround,
+                &PhysicsBody,
+                &Age,
+                Option<&mut FallDistance>,
+                Option<&EffectPhysics>,
+                Option<&mut WallClimbing>,
+                Has<Swimming>,
+                Option<&mut BlockContact>,
+            ),
+            (Without<Riding>, Without<Vehicle>),
+        >,
+    )>,
+    mut obstacles: Local<Obstacles>,
+    mut near: Local<Vec<Aabb>>,
 ) {
+    obstacles.collect(&actors.p0());
     for (
+        actor,
         mut position,
         mut velocity,
         mut on_ground,
@@ -984,12 +1023,20 @@ pub fn tick_physics(
         climbing,
         swimming,
         touching,
-    ) in query.iter_mut()
+    ) in actors.p1().iter_mut()
     {
         if blocks.block_at(position.0.floor().as_ivec3()).is_none() {
             continue;
         }
         let mut vel = velocity.0;
+        near.clear();
+        if body.model == PhysicsModel::Living && body.collides {
+            let way = Aabb::from_feet(position.0, body.width, body.height)
+                .expand_towards(vel)
+                .expand_towards(DVec3::Y * body.step_height)
+                .inflate(DVec3::splat(MEETS));
+            obstacles.within(actor, way, &mut near);
+        }
         let mut grounded = on_ground.0;
         let mut climb = climbing.as_deref().copied().filter(|_| body.wall_climber);
         let Moved {
@@ -1008,6 +1055,7 @@ pub fn tick_physics(
                 climbing: climb.as_mut(),
                 swimming,
                 fallen: fall.as_ref().map_or(0.0, |fall| fall.distance),
+                obstacles: &near,
             },
         );
         if let Some(mut touching) = touching {

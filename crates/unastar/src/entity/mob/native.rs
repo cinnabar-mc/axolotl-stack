@@ -135,6 +135,9 @@ pub struct NativeTraits {
     /// Where the class sees from, as a share of its box height
     /// (`mob::ai::sensing`).
     pub eye_height_ratio: f64,
+    /// Where the class breathes, as a share of its box height
+    /// (`mob::environment::breath`).
+    pub breath_height_ratio: f64,
 }
 
 /// How a class dances to a jukebox.
@@ -152,6 +155,55 @@ const fn eye_height_ratio(class: ActorType) -> f64 {
     match class {
         ActorType::Silverfish | ActorType::Endermite => CRAWLER_EYE_HEIGHT_RATIO,
         _ => MOB_EYE_HEIGHT_RATIO,
+    }
+}
+
+/// The share of its box height the class breathes at: BDS 1.26.51 hurt every mob
+/// without air in the tick this point went under a block's top, animals at 0.85
+/// and the others at 0.9 (`unastar-data/data/measured/mobs/breath.json`, to 0.005
+/// of the height).
+const fn breath_height_ratio(class: ActorType) -> f64 {
+    match class {
+        ActorType::Armadillo => 0.84,
+        ActorType::Axolotl
+        | ActorType::Bee
+        | ActorType::Camel
+        | ActorType::CamelHusk
+        | ActorType::Cat
+        | ActorType::Chicken
+        | ActorType::Cow
+        | ActorType::Donkey
+        | ActorType::Fox
+        | ActorType::Frog
+        | ActorType::Goat
+        | ActorType::Horse
+        | ActorType::Llama
+        | ActorType::Mooshroom
+        | ActorType::Mule
+        | ActorType::Ocelot
+        | ActorType::Panda
+        | ActorType::Parrot
+        | ActorType::Pig
+        | ActorType::PolarBear
+        | ActorType::Rabbit
+        | ActorType::Sheep
+        | ActorType::SkeletonHorse
+        | ActorType::Sniffer
+        | ActorType::TraderLlama
+        | ActorType::Turtle
+        | ActorType::VillagerV2
+        | ActorType::Wolf
+        | ActorType::ZombieHorse => 0.85,
+        ActorType::Breeze => 0.76,
+        ActorType::Wither => 0.77,
+        ActorType::Pufferfish => 0.5,
+        ActorType::Shulker => 0.4,
+        ActorType::Ghast
+        | ActorType::HappyGhast
+        | ActorType::Nautilus
+        | ActorType::ZombieNautilus => 0.2,
+        ActorType::Endermite => 0.0,
+        _ => 0.9,
     }
 }
 
@@ -445,6 +497,7 @@ impl NativeTraits {
                 shell,
                 floats,
                 eye_height_ratio,
+                breath_height_ratio: breath_height_ratio(actor_type),
             },
             _ => Self {
                 wing_flap_drag: match actor_type {
@@ -505,6 +558,7 @@ impl NativeTraits {
                 shell,
                 floats,
                 eye_height_ratio,
+                breath_height_ratio: breath_height_ratio(actor_type),
             },
         }
     }

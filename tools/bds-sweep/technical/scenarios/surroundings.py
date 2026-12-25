@@ -14,5 +14,5 @@ def extras() -> dict:
     place = os.environ.get('PLACE')
     more = {'time': os.environ['TIME']} if 'TIME' in os.environ else {}
     # Nor those that do not go with others or into a cell of three by three.
-    return {'shared': {'kinds': kinds(ALONE, THINGS, VEHICLES, {'wither', 'ghast', 'happy_ghast'}), 'part': part, 'parts': parts,
+    return {'shared': {'kinds': kinds(ALONE, THINGS, VEHICLES, {'wither', 'ghast', 'happy_ghast', 'armor_stand'}), 'part': part, 'parts': parts,
                        'places': place.replace('+', ' ').split(',') if place else [], **more}}

@@ -88,6 +88,11 @@ pub struct OutOfControl;
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Stackable;
 
+/// `minecraft:is_collidable`: others stand on it and run into it
+/// (`crate::entity::solid`).
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Collidable;
+
 /// One `legacy_boat`, `legacy_minecart` or `none` preset of
 /// `minecraft:pushable_by_entity`.
 #[derive(Debug, Clone, PartialEq)]
@@ -175,7 +180,17 @@ pub fn register_component_kinds(
             crate::entity::mob::ai::set_flag(entity, actor_flags::STACKABLE, false);
         },
     )?;
-    register_flag::<body::IsCollidable, { actor_flags::COLLIDABLE }>(builder)?;
+    builder.register(
+        |_: body::IsCollidable| Ok(()),
+        |_, entity| {
+            entity.insert(Collidable);
+            crate::entity::mob::ai::set_flag(entity, actor_flags::COLLIDABLE, true);
+        },
+        |entity| {
+            entity.remove::<Collidable>();
+            crate::entity::mob::ai::set_flag(entity, actor_flags::COLLIDABLE, false);
+        },
+    )?;
     register_flag::<body::IsIgnited, { actor_flags::IGNITED }>(builder)
 }
 

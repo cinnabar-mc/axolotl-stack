@@ -589,9 +589,12 @@ fn pressers(world: &mut World) -> Vec<Presser> {
     use crate::entity::components::{
         DroppedItem, GameMode, Health, PhysicsBody, Player, Position, Projectile,
     };
+    use crate::entity::cushion::Cushion;
     use crate::entity::definition::components::RawCollisionBox;
+    use crate::entity::end_crystal::EndCrystal;
     use crate::entity::projectile::ProjectileConfig;
     use crate::entity::vehicle::{Vehicle, VehicleClass};
+    use crate::entity::xp_orb::XpOrb;
     use crate::registry::collision::Aabb;
     let mut out = Vec::new();
     let mut actors = world.query_filtered::<(
@@ -600,12 +603,15 @@ fn pressers(world: &mut World) -> Vec<Presser> {
         Has<DroppedItem>,
         Has<Health>,
         Option<&Vehicle>,
+        Has<XpOrb>,
+        (Has<EndCrystal>, Has<Cushion>),
     ), Without<Player>>();
-    for (position, body, item, lives, vehicle) in actors.iter(world) {
+    for (position, body, item, lives, vehicle, orb, (crystal, cushion)) in actors.iter(world) {
         out.push(Presser {
             aabb: Aabb::from_feet(position.0, body.width, body.height),
-            lifeless: item || !lives || vehicle.is_some(),
+            lifeless: item || !lives || vehicle.is_some() || crystal || cushion,
             cart: vehicle.is_some_and(|vehicle| vehicle.class == VehicleClass::Minecart),
+            orb,
         });
     }
     // Projectiles fly without a body.
@@ -619,6 +625,7 @@ fn pressers(world: &mut World) -> Vec<Presser> {
             ),
             lifeless: true,
             cart: false,
+            orb: false,
         });
     }
     let mut players = world.query_filtered::<(&Position, Option<&GameMode>), With<Player>>();
@@ -635,6 +642,7 @@ fn pressers(world: &mut World) -> Vec<Presser> {
             ),
             lifeless: false,
             cart: false,
+            orb: false,
         });
     }
     out.retain(|presser| presser.aabb.min.is_finite() && presser.aabb.max.is_finite());
@@ -642,23 +650,27 @@ fn pressers(world: &mut World) -> Vec<Presser> {
 }
 
 /// Move the actors the circuit's piston moves of this tick push or carry
-/// (`super::piston_actors`). Players move themselves (their client is
-/// authoritative) and are left alone, and so is a body that passes through
-/// blocks: BDS 1.26.51 never moves a vex, but a bat like a pig
-/// (`pistons/pistons_fliers.json`). A projectile has no body of its own and is
+/// (`super::piston_actors`), players too: BDS 1.26.51 moves its own copy of one, whatever
+/// its client says (`corpus-moved.json`). A body that passes through blocks is left
+/// alone: on BDS 1.26.51 no head moves a vex, but a bat like a pig
+/// (`pistons/pistons_fliers.json`). A slime block that lands in an actor moves
+/// even that one, and throws each on at a block a tick
+/// (`mobs/pushed.json`). A projectile has no body of its own and is
 /// pushed by its collision box when its definition says so
 /// (`minecraft:pushable_by_block`). One that stuck in a block comes loose with
 /// the last push of a move: it falls, or sticks again in what it still touches.
 ///
-/// Provisional: that BDS moves a projectile by the same rule as the actors it
-/// was measured with, and that a push ends at the blocks in its way, as any
-/// other move does. The sweeps have no actor with a block behind it. Without
+/// Provisional: that a push ends at the blocks in its way, as any
+/// other move does. The sweeps have no mob with a block behind it. Without
 /// this a block coming down on a mob put it under the floor, and it fell out of
 /// the world.
 pub(crate) fn push_actors(world: &mut World) {
-    use crate::entity::components::{OnGround, PhysicsBody, Player, Position, Projectile};
+    use crate::entity::components::{
+        OnGround, PhysicsBody, Player, Position, Projectile, Velocity,
+    };
     use crate::entity::definition::components::RawCollisionBox;
     use crate::entity::mob::components::Pushable;
+    use crate::entity::player_life::authority::{movable_players, move_player};
     use crate::entity::projectile::Stuck;
     use crate::entity::systems::physics::move_aabb;
     use crate::registry::collision::Aabb;
@@ -669,16 +681,25 @@ pub(crate) fn push_actors(world: &mut World) {
     else {
         return;
     };
+    for (player, aabb) in movable_players(world) {
+        let push = super::piston_actors::moved(&aabb, &pushes);
+        let thrown = super::piston_actors::thrown(&aabb, &pushes);
+        if push != glam::DVec3::ZERO {
+            move_player(world, player, push, thrown);
+        }
+    }
     let mut actors = world.query_filtered::<(Entity, &Position, &PhysicsBody), Without<Player>>();
-    let bodies =
-        actors
-            .iter(world)
-            .filter(|(_, _, body)| body.collides)
-            .map(|(actor, position, body)| {
-                let aabb = Aabb::from_feet(position.0, body.width, body.height);
-                (actor, aabb)
-            });
-    let mut boxes: Vec<(Entity, Aabb)> = bodies.collect();
+    let mut boxes: Vec<(Entity, Aabb)> = actors
+        .iter(world)
+        .map(|(actor, position, body)| {
+            let aabb = Aabb::from_feet(position.0, body.width, body.height);
+            (actor, aabb, body.collides)
+        })
+        .filter(|(_, aabb, collides)| {
+            *collides || super::piston_actors::thrown(aabb, &pushes) != glam::DVec3::ZERO
+        })
+        .map(|(actor, aabb, _)| (actor, aabb))
+        .collect();
     let mut projectiles = world.query_filtered::<
         (Entity, &Position, &RawCollisionBox, &Pushable),
         (With<Projectile>, Without<PhysicsBody>),
@@ -702,6 +723,15 @@ pub(crate) fn push_actors(world: &mut World) {
         let moved = move_aabb(&*world, aabb, push, 0.0, false).moved;
         if let Some(mut position) = world.get_mut::<Position>(actor) {
             position.0 += moved;
+        }
+        let thrown = super::piston_actors::thrown(&aabb, &pushes);
+        if thrown != glam::DVec3::ZERO
+            && world.get::<Stuck>(actor).is_none()
+            && let Some(mut velocity) = world.get_mut::<Velocity>(actor)
+        {
+            // Its speed along the push becomes that of the slime, a block a tick.
+            let gained = 1.0 - velocity.0.dot(thrown);
+            velocity.0 += thrown * gained;
         }
         if last && world.get::<Stuck>(actor).is_some() {
             world

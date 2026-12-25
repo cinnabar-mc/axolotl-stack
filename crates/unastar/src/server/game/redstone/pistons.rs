@@ -28,10 +28,11 @@ use zuri_nbt::{NBTTag, tag};
 
 use super::Circuit;
 use super::kinds::{Consumer, FACES, Facts, Glue, Kind, Table, piston_facing_value};
-use super::piston_actors::{ActorPush, Motion};
+use super::piston_actors::{ActorPush, Motion, Touch};
 use super::turns::ByChunk;
 use crate::registry::BlockRegistry;
 use crate::registry::block::StateValue;
+use crate::registry::collision::Aabb;
 use crate::server::game::block_actors;
 use crate::server::game::block_update::support::Face;
 use crate::server::game::chunk_work::Column;
@@ -172,6 +173,22 @@ impl Unfinished {
 pub(crate) struct Structure {
     pub moved: Vec<IVec3>,
     pub broken: Vec<IVec3>,
+}
+
+/// What the blocks at `moved` do to actors, asked before they leave.
+fn touches(world: &(impl Circuit + ?Sized), table: &Table, moved: &[IVec3]) -> Vec<Touch> {
+    let touch = |at: &IVec3| match world.block_at(*at).and_then(|state| table.get(state).glue) {
+        Some(Glue::Slime) => Touch::Slime,
+        Some(Glue::Honey) => Touch::Honey,
+        None => Touch::Plain,
+    };
+    moved.iter().map(touch).collect()
+}
+
+/// Where the blocks at `moved` land, going along `dir`, with what each does to actors.
+fn touched(moved: &[IVec3], touches: &[Touch], dir: IVec3) -> Vec<(IVec3, Touch)> {
+    let landed = moved.iter().map(|at| *at + dir);
+    landed.zip(touches.iter().copied()).collect()
 }
 
 /// Finds what a piston at `piston` takes along when it moves blocks from
@@ -530,6 +547,14 @@ impl Pistons {
         }
     }
 
+    /// What the moves hold up after their tick `now` ([`Motion::tops`]).
+    pub(crate) fn tops(&self, now: u64) -> Vec<Aabb> {
+        self.motions
+            .iter()
+            .flat_map(|motion| motion.tops(now))
+            .collect()
+    }
+
     /// What the moves under way do to actors at `now`.
     pub(crate) fn actor_pushes(&self, now: u64) -> Vec<ActorPush> {
         self.motions
@@ -750,6 +775,7 @@ impl Pistons {
             world.break_block(*broken);
             written.push(*broken);
         }
+        let touches = touches(world, table, &structure.moved);
         let actors = self.shift(
             registry,
             world,
@@ -764,7 +790,7 @@ impl Pistons {
             start: now,
             dir,
             head: Some(pos + dir),
-            blocks: structure.moved.iter().map(|at| *at + dir).collect(),
+            blocks: touched(&structure.moved, &touches, dir),
         });
         let arm_block = if sticky {
             table.blocks.sticky_piston_arm
@@ -842,7 +868,7 @@ impl Pistons {
                     start: now,
                     dir: -dir,
                     head: None,
-                    blocks: pulled.moved.iter().map(|at| *at - dir).collect(),
+                    blocks: touched(&pulled.moved, &touches(world, table, &pulled.moved), -dir),
                 });
                 self.shift(
                     registry,

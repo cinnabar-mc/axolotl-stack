@@ -54,9 +54,10 @@ use crate::entity::mob::constants::{PLAYER_BOX_HEIGHT, PLAYER_BOX_WIDTH};
 use crate::entity::mob::events::is_family;
 use crate::entity::mob::state::Dead;
 use crate::entity::player_life::authority::PlayerMotion;
-use crate::entity::player_life::environment::{PlayerFall, Spared, land_fall};
+use crate::entity::player_life::environment::land_fall;
 use crate::entity::player_life::motion::PlayerMoves;
 use crate::entity::player_life::sleep;
+use crate::entity::solid;
 use crate::server::game::vibration::{GameEvent, by_actor};
 
 /// Most seats a mob may have (vanilla's happy ghast has four).
@@ -389,14 +390,6 @@ pub fn dismount(world: &mut World, rider: Entity, leave: Leave) -> bool {
         }
         by_actor(world, rider, GameEvent::EntityDismount);
         stand_beside(world, rider, &place, seated.falling);
-        // Off onto the top of a living mount: the server's copy falls through
-        // it, which must not hurt.
-        if place.top
-            && mount.is_some_and(|mount| world.get::<Dead>(mount).is_none())
-            && let Some(mut fall) = world.get_mut::<PlayerFall>(rider)
-        {
-            fall.spared = Some(Spared::default());
-        }
     }
     true
 }
@@ -449,15 +442,17 @@ fn stand_beside(world: &mut World, rider: Entity, place: &MountPlace, mut fallin
 }
 
 /// The eye position a riding `player` is saved at: beside its mount. One that
-/// would get off onto the top of its mount, or is on its way down from there,
-/// is saved on the ground below, else where it last stood if that is within
-/// [`SAVED_GROUND_REACH`]: the mount may be gone when it comes back.
+/// would get off onto the top of its mount, or stands on one, is saved on the ground
+/// below, else where it last stood if that is within [`SAVED_GROUND_REACH`]: the mount
+/// may be gone when it comes back.
 pub fn saved_eye(world: &World, player: Entity) -> Option<DVec3> {
     let (width, height) = box_of(world, player)?;
     let eye = |feet: DVec3| feet + DVec3::Y * PLAYER_EYE_HEIGHT;
     let Some(mount) = mount_of(world, player) else {
-        world.get::<PlayerFall>(player)?.spared?;
         let feet = world.get::<Position>(player)?.0 - DVec3::Y * PLAYER_EYE_HEIGHT;
+        if !solid::carries(&solid::all(world), feet, width) {
+            return None;
+        }
         return place::ground_below(world, feet, width, height).map(eye);
     };
     let place = place_of(world, mount)?;
