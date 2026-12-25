@@ -8,7 +8,8 @@
 //! [`LeashRules`], measured from the holder's feet to the mob's:
 //!
 //! - past `soft_distance` the mob walks to its holder (`mob::ai::leash`);
-//! - past `hard_distance` the lead pulls it ([`pull`]);
+//! - past `hard_distance` the lead pulls it ([`pull`]) and off what it rides,
+//!   and a `quad_dampened` one turns it the way its holder faces ([`align`]);
 //! - past `max_distance` the lead breaks.
 //!
 //! A lead that comes off drops as an item one block above the mob's feet,
@@ -47,9 +48,10 @@ use super::net::sound::play_level_sound;
 use super::persistence::{MobUniqueId, mark_exchanged, unique_id};
 use super::state::{Dead, Persistent};
 use crate::ecs::TickCounter;
-use crate::entity::components::{GameMode, Health, Player, Position, Velocity};
+use crate::entity::components::{GameMode, Health, Player, Position, Rotation, Velocity};
 use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::item_drop::PLAYER_EYE_HEIGHT;
+use crate::entity::riding;
 use crate::entity::send_range::chunk_of;
 use crate::world::ChunkManager;
 use crate::world::ecs::{ChunkData, PendingActorRestore};
@@ -81,6 +83,10 @@ const SPRING_DRAG: f64 = 0.11;
 /// Most stretch that pulls: what the default distances allow (12 - 7), so a
 /// definition with a huge `max_distance` cannot fling its mob.
 const MAX_STRETCH: f64 = 5.0;
+
+/// Share of the angle to its holder a mob on a `quad_dampened` lead turns a tick,
+/// "gradually" in the published description. Provisional.
+const ALIGNS_BY: f32 = 0.1;
 
 /// Ticks between two searches for the holders of waiting leads.
 pub(super) const HOLDER_SEARCH_TICKS: u64 = 20;
@@ -286,6 +292,24 @@ fn pull(
     }
 }
 
+/// The yaw of a mob facing `yaw` after a tick on a `quad_dampened` lead whose
+/// holder faces `holder`.
+fn align(rules: &LeashRules, yaw: f32, holder: f32) -> f32 {
+    let off = (holder + rules.turned - yaw + 540.0).rem_euclid(360.0) - 180.0;
+    yaw + off * ALIGNS_BY
+}
+
+/// Whether the lead `mob` is on would be stretched past its hard distance with
+/// the mob at `feet`.
+pub(crate) fn holds_back(world: &World, mob: Entity, feet: DVec3) -> bool {
+    let Some(lead) = world.get::<Leashed>(mob) else {
+        return false;
+    };
+    lead.holder
+        .and_then(|holder| holder_feet(world, holder))
+        .is_some_and(|at| at.distance(feet) > lead.rules.hard_distance)
+}
+
 /// System (exclusive, `PhysicsSet`, between the mobs' AI and their move):
 /// pull, break and re-tie leads (see the module docs). Costs nothing for
 /// mobs on no lead.
@@ -348,6 +372,13 @@ pub fn tick_leashes(
             break_with(world, mob, EVENT_STRETCHED);
             play_level_sound(world, None, at, "lead.break", -1);
         } else if distance > lead.rules.hard_distance {
+            riding::dismount(world, mob, riding::Leave::Unseated);
+            if lead.rules.spring == LeashSpringType::QuadDampened
+                && let Some(holder) = world.get::<Rotation>(holder).map(|turned| turned.yaw)
+                && let Some(mut rotation) = world.get_mut::<Rotation>(mob)
+            {
+                rotation.yaw = align(&lead.rules, rotation.yaw, holder);
+            }
             let holder_velocity = world
                 .get::<Velocity>(holder)
                 .map_or(DVec3::ZERO, |velocity| velocity.0);
@@ -475,6 +506,18 @@ mod tests {
         let (near, far) = (at(rules.hard_distance + 1.0), at(rules.hard_distance + 2.0));
         assert!(0.0 < near && near < far, "{near} < {far}");
         assert_eq!(at(1.0e6), at(rules.hard_distance + MAX_STRETCH));
+    }
+
+    #[test]
+    fn a_quad_dampened_lead_turns_the_mob_the_short_way_to_its_holder() {
+        let mut rules = rules(LeashSpringType::QuadDampened);
+        let rest =
+            |rules: &LeashRules, from: f32| (0..200).fold(from, |yaw, _| align(rules, yaw, 170.0));
+        assert!(align(&rules, -170.0, 170.0) < -170.0, "over 180, not back");
+        assert!((rest(&rules, -170.0) + 190.0).abs() < 1.0e-2);
+        // A boat lies across.
+        rules.turned = 90.0;
+        assert!((rest(&rules, 200.0) - 260.0).abs() < 1.0e-2);
     }
 
     #[test]

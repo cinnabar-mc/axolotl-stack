@@ -70,6 +70,7 @@ pub(super) fn interact(
     }
     let lead = world.get::<Leashed>(target).copied();
     if lead.is_some_and(|lead| lead.holder == Some(player)) {
+        unleash_sound(world, target);
         release(world, target, Some(player));
         return true;
     }
@@ -109,6 +110,15 @@ fn use_lead(world: &mut World, player: Entity, target: Entity, taken: bool) -> b
     true
 }
 
+/// A player takes `mob` off its lead or cuts it. Provisional: the pack has the
+/// sound; that BDS plays it for both, from the middle of the mob as when a lead is
+/// put on, is not measured.
+fn unleash_sound(world: &World, mob: Entity) {
+    if let Some(centre) = body_centre(world, mob) {
+        play_level_sound(world, None, centre, "lead.unleash", -1);
+    }
+}
+
 /// Cut the leads to and from `target`. Whether there was one to cut.
 fn cut(world: &mut World, target: Entity) -> bool {
     let mut leashed = held_by(world, target);
@@ -121,6 +131,7 @@ fn cut(world: &mut World, target: Entity) -> bool {
             .is_some_and(|config| config.can_be_cut)
     });
     for &mob in &leashed {
+        unleash_sound(world, mob);
         release(world, mob, None);
     }
     !leashed.is_empty()
