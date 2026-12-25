@@ -1364,6 +1364,27 @@ impl Chunk {
                 .any(|&state| wanted(state))
     }
 
+    /// Call `each` with every block of the first layer whose state is `wanted`, at its
+    /// place in the world. Sections whose palette names none are skipped.
+    pub(crate) fn for_each_block(
+        &self,
+        wanted: impl Fn(u32) -> bool,
+        mut each: impl FnMut(glam::IVec3, u32),
+    ) {
+        for base in self.block_bounds().step_by(16) {
+            if !self.section_may_contain(base, &wanted) {
+                continue;
+            }
+            for cell in 0..16 * 16 * 16 {
+                let (x, y, z) = (cell & 15, base + (cell >> 8), (cell >> 4) & 15);
+                let state = self.get_block(x as u8, y as i16, z as u8);
+                if wanted(state) {
+                    each(glam::IVec3::new(self.x * 16 + x, y, self.z * 16 + z), state);
+                }
+            }
+        }
+    }
+
     /// Insert or replace an actor, rejecting another chunk or invalid world height.
     pub fn set_block_entity(&mut self, entity: BlockEntity) -> bool {
         let [x, y, z] = entity.position();

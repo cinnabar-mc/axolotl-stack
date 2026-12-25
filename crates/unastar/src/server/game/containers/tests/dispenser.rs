@@ -870,6 +870,30 @@ fn glowstone_charges_an_anchor_and_a_pumpkin_builds_a_golem() {
     });
 }
 
+/// A dispenser triggered as the server stops has it saved, and fires once after the
+/// next start.
+#[test]
+fn a_shot_outlasts_a_restart() {
+    use crate::world::ecs::ChunkData;
+    with_world(GameMode::Survival, |h| {
+        loaded(h, "minecraft:dropper", &[("minecraft:stone", 2)]);
+        triggered(h.world(), AT);
+        h.tick(1);
+        let chunk = crate::server::game::block_actors::chunk_entity(h.world(), AT).unwrap();
+        let data = h.world().entity_mut(chunk).take::<ChunkData>().unwrap();
+        // Nothing of the last run is left but the chunk.
+        h.world().insert_resource(BlockContainers::default());
+        h.world().entity_mut(chunk).insert(data);
+        h.tick(2);
+        assert_eq!(count(h, AT, "minecraft:stone"), 1);
+        h.world().insert_resource(BlockContainers::default());
+        let data = h.world().entity_mut(chunk).take::<ChunkData>().unwrap();
+        h.world().entity_mut(chunk).insert(data);
+        h.tick(8);
+        assert_eq!(count(h, AT, "minecraft:stone"), 1);
+    });
+}
+
 /// A dispenser triggered as its chunk goes away fires once when that is back.
 #[test]
 fn a_shot_waits_for_its_chunk() {

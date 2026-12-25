@@ -307,6 +307,10 @@ the script counts them once this is run again.
   - A dispenser of shears at a sheep, a lamb, a shorn sheep, a mooshroom, a snow golem and a bogged, two of them at once; of glowstone at an anchor of each charge; of carved and lit pumpkins, heads and skulls over each golem body, over none, at a player and an armor stand: slots, sounds, `LevelEvent`, wear.
   - A cow and a player that burn walk into powder snow one and two deep, `mobgriefing` on and off: the tick the fire ends, the blocks, the sound.
   - Torches clicked under a block with a wall on the north, the south and on all sides.
+  - Large ferns and tall grass, 400 each, whose lower half water breaks, and 400 whose upper half does: the seeds of each.
+  - Border blocks: a member and an operator, survival and creative, a cow, a boat, an arrow, an item and a piston cross them at their height, 1, 10 and 100 above and below; the `LevelChunk` of a chunk with none, one and three columns of them, byte for byte.
+  - A geyser over magma and over lava under 1 to 6 blocks of water: the height each tick of a cow, an item, a boat and a player over it.
+  - A stop of the server in the 5th tick of a wooden and a stone button, a tilting leaf, frosted ice, a struck lightning rod and a cut tripwire: when each goes on.
 - **Record:** the blocks each tick, `LevelEvent`, sounds, the players' effects, positions each tick.
 - **Settles:** the `provisional` texts of these blocks and the row of the pitcher crop.
 - **Client:** can do it but for the third player at the trapped chest (`--also`).

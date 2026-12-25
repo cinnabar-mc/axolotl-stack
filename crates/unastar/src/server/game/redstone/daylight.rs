@@ -40,7 +40,7 @@ fn reading(inverted: bool, light: u8, time: WorldTime) -> u8 {
     (f32::from(light) * angle.cos()).round().clamp(0.0, 15.0) as u8
 }
 
-fn is_detector(entry: &BlockEntry) -> bool {
+pub(crate) fn is_detector(entry: &BlockEntry) -> bool {
     matches!(
         entry.block_id(),
         BlockId::DAYLIGHT_DETECTOR | BlockId::DAYLIGHT_DETECTOR_INVERTED

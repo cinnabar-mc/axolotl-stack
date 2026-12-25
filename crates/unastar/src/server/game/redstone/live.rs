@@ -185,10 +185,13 @@ impl Circuit for Live<'_> {
     }
 }
 
-/// The piston moves chunks were saved in the middle of, from their loading to the
-/// next step.
+/// What chunks were saved in the middle of, from their loading to the next step.
 #[derive(Resource, Default)]
-struct UnfinishedMoves(Vec<Unfinished>);
+struct UnfinishedMoves {
+    moves: Vec<Unfinished>,
+    /// The parts of circuits in those chunks that go on by themselves.
+    parts: Vec<IVec3>,
+}
 
 /// Finish the piston moves of saved chunks when they load.
 pub(crate) fn install(world: &mut World) {
@@ -196,11 +199,13 @@ pub(crate) fn install(world: &mut World) {
     world.add_observer(find_unfinished);
 }
 
-/// Observer: the piston moves that a loaded chunk was saved in the middle of.
+/// Observer: the piston moves that a loaded chunk was saved in the middle of, and
+/// the parts of circuits that wait for nobody.
 fn find_unfinished(
     added: On<Add, ChunkData>,
     chunks: Query<&ChunkData>,
     blocks: Option<Res<BlockRegistryResource>>,
+    table: Option<Res<super::CircuitTable>>,
     mut moves: ResMut<UnfinishedMoves>,
 ) {
     let (Ok(chunk), Some(blocks)) = (chunks.get(added.entity), blocks) else {
@@ -209,8 +214,14 @@ fn find_unfinished(
     for actor in chunk.inner.block_entities() {
         let pos = IVec3::from_array(actor.position());
         if let Some(Ok(actor)) = actor.bedrock_compound() {
-            moves.0.extend(Unfinished::read(&blocks.0, pos, &actor));
+            moves.moves.extend(Unfinished::read(&blocks.0, pos, &actor));
         }
+    }
+    if let Some(table) = table {
+        chunk.inner.for_each_block(
+            |state| table.0.get(state).kind.goes_on(),
+            |pos, _| moves.parts.push(pos),
+        );
     }
 }
 
@@ -273,10 +284,13 @@ pub(crate) fn tick_redstone(world: &mut World) {
         world.insert_resource(redstone);
     }
     if let Some(mut moves) = world.get_resource_mut::<UnfinishedMoves>()
-        && !moves.0.is_empty()
+        && !(moves.moves.is_empty() && moves.parts.is_empty())
     {
-        let moves = std::mem::take(&mut moves.0);
-        world.resource_mut::<Redstone>().finish_moves(moves);
+        let UnfinishedMoves { moves, parts } = std::mem::take(&mut *moves);
+        world.resource_scope(|world, mut redstone: Mut<Redstone>| {
+            redstone.finish_moves(moves);
+            redstone.go_on(&*world, parts);
+        });
     }
     // The block updates of the circuit's changes of the last tick run now,
     // as outside changes (a dust on a trapdoor the circuit opened pops).

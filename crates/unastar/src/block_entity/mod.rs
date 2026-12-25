@@ -268,11 +268,18 @@ pub struct BlockContainer {
     pub disabled_slots: u16,
     /// Ticks a crafter still shows that it crafted.
     pub crafting_ticks: i32,
+    /// A dispenser, dropper or crafter was triggered and has not fired yet. Saved
+    /// under a key of ours ([`FIRES`]): BDS keeps block ticks elsewhere.
+    pub fires: bool,
     /// Keys not modelled here, written back verbatim.
     extra: HashMap<String, NBTTag>,
 }
 
+/// Marks a saved container that has yet to fire.
+const FIRES: &str = "unastar:fires";
+
 const MODELLED: &[&str] = &[
+    FIRES,
     "id",
     "x",
     "y",
@@ -309,6 +316,7 @@ impl BlockContainer {
             facing: 1,
             disabled_slots: 0,
             crafting_ticks: 0,
+            fires: false,
             extra: HashMap::new(),
         }
     }
@@ -350,6 +358,7 @@ impl BlockContainer {
             };
         }
         container.transfer_cooldown = int("TransferCooldown").unwrap_or(0);
+        container.fires = int(FIRES) == Some(1);
         if let Some(facing) = int("facing").and_then(|facing| u8::try_from(facing).ok()) {
             container.facing = facing;
         }
@@ -497,6 +506,9 @@ impl BlockContainer {
     pub fn encode(&self) -> tag::Compound {
         let mut out = self.extra.clone();
         out.extend(self.client_state().0);
+        if self.fires {
+            out.insert(FIRES.into(), byte(1));
+        }
         match self.kind {
             ContainerKind::EnderChest => {}
             ContainerKind::Chest
@@ -580,6 +592,11 @@ fn items_list(items: &Inventory) -> NBTTag {
             })
             .collect(),
     ))
+}
+
+/// Whether the container saved as `actor` has yet to fire.
+pub fn is_to_fire(actor: &tag::Compound) -> bool {
+    matches!(actor.0.get(FIRES), Some(NBTTag::Byte(fires)) if fires.0 == 1)
 }
 
 /// The NBT keys BDS 1.26.51 saves for one stack (without `Slot`).

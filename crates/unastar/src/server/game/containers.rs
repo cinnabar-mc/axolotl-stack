@@ -111,8 +111,6 @@ pub struct BlockContainers {
     reaged: Vec<IVec3>,
     /// Dispensers, droppers and crafters to fire, by tick.
     firing: BTreeMap<u64, BTreeSet<[i32; 3]>>,
-    /// Those whose time came while their chunk was not loaded.
-    unfired: BTreeSet<[i32; 3]>,
     /// Crafters that show they crafted, by the tick they are done.
     crafting: BTreeMap<u64, BTreeSet<[i32; 3]>>,
     /// Shulker boxes whose lid is on its way up.
@@ -122,6 +120,13 @@ pub struct BlockContainers {
 }
 
 impl BlockContainers {
+    /// Fire what stands at `pos` in tick `due`, unless it is about to already.
+    fn fire_at(&mut self, due: u64, pos: [i32; 3]) {
+        if !self.firing.values().any(|due| due.contains(&pos)) {
+            self.firing.entry(due).or_default().insert(pos);
+        }
+    }
+
     /// The crafter at `pos` stops showing that it crafted in tick `done`.
     fn show_crafting_until(&mut self, done: u64, pos: [i32; 3]) {
         self.crafting.entry(done).or_default().insert(pos);
@@ -1286,6 +1291,10 @@ pub(crate) fn moving(world: &mut World, pos: IVec3) {
         return;
     };
     close_viewers(world, pos, kind);
+    // What was to happen here does not move along.
+    if let Some(mut container) = container_mut(world, pos) {
+        container.fires = false;
+    }
     if let Some((_, Some(_))) = halves(world, pos)
         && let Some(other) = container(world, pos).and_then(pair_pos)
     {
@@ -1391,18 +1400,6 @@ pub fn register_chunk_tickers(
     else {
         return;
     };
-    let (cx, cz) = (chunk.inner.x, chunk.inner.z);
-    let back: BTreeSet<[i32; 3]> = containers
-        .unfired
-        .iter()
-        .filter(|[x, _, z]| (x >> 4, z >> 4) == (cx, cz))
-        .copied()
-        .collect();
-    if !back.is_empty() {
-        containers.unfired.retain(|pos| !back.contains(pos));
-        let next = containers.tick + 1;
-        containers.firing.entry(next).or_default().extend(back);
-    }
     for actor in chunk.inner.block_entities() {
         let [x, y, z] = actor.position();
         let (lx, ly, lz) = world_to_local_coords(x, y, z);
@@ -1419,6 +1416,10 @@ pub fn register_chunk_tickers(
         {
             let done = containers.tick + ticks;
             containers.show_crafting_until(done, [x, y, z]);
+        }
+        if kind.is_some_and(dispenser::fires) && dispenser::is_waiting(actor) {
+            let next = containers.tick + 1;
+            containers.fire_at(next, [x, y, z]);
         }
     }
 }

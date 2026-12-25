@@ -483,6 +483,28 @@ impl Redstone {
         self.pistons.finish(unfinished, self.now + 1);
     }
 
+    /// A chunk with the circuit `parts` loaded. BDS 1.26.51 ends an observer's pulse
+    /// in the third tick after a start and lets repeaters wait their whole delay
+    /// again, like ones just placed (`technical/restart.json`).
+    pub(crate) fn go_on(&mut self, world: &impl BlockSource, parts: Vec<IVec3>) {
+        let Some(table) = self.table.clone() else {
+            return;
+        };
+        for pos in parts {
+            match world.block_at(pos).map(|state| table.get(state).kind) {
+                Some(Kind::Observer { powered: true, .. }) if self.observer_busy.insert(pos) => {
+                    let off = self.now + 1 + OBSERVER_PULSE;
+                    self.observer_off.entry(off).or_default().push(pos);
+                }
+                Some(Kind::Repeater { .. }) if !self.repeaters.contains_key(&pos) => {
+                    self.fresh.insert(pos);
+                }
+                _ => {}
+            }
+            self.frontier.push(pos);
+        }
+    }
+
     /// What the piston moves of the last step do to actors.
     pub(crate) fn actor_pushes(&self) -> Vec<piston_actors::ActorPush> {
         self.pistons.actor_pushes(self.now)

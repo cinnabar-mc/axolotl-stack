@@ -612,7 +612,11 @@ impl GameServer {
         maps::install_dimension(ecs.world_mut());
         power::install(ecs.world_mut());
         redstone::install(ecs.world_mut());
-        ecs.world_mut().add_observer(scheduled::wake_chunk);
+        scheduled::install(ecs.world_mut());
+        ecs.world_mut()
+            .init_resource::<crate::world::weather::lightning::RodPulses>();
+        ecs.world_mut()
+            .add_observer(crate::world::weather::lightning::rods_loaded);
         ecs.world_mut().init_resource::<fire::FireTicks>();
         ecs.world_mut().init_resource::<fire::FireRandom>();
         ecs.world_mut().add_observer(fire::note_fire);

@@ -28,10 +28,10 @@ mod acts;
 use super::super::items::world_stack;
 use super::super::{durability, explosion, item_use, liquids};
 use super::{
-    BlockContainers, crafter, insert_into, kind_at, load, refresh_viewers, state_value, store_view,
-    view, wire_block,
+    BlockContainers, container_mut, crafter, insert_into, kind_at, load, refresh_viewers, save,
+    state_value, store_view, view, wire_block,
 };
-use crate::block_entity::ContainerKind;
+use crate::block_entity::{ContainerKind, is_to_fire};
 use crate::entity::components::{
     ArmourInventory, GameMode, Health, Inventory, PlayerSession, Position, Velocity,
 };
@@ -45,6 +45,7 @@ use crate::entity::vehicle;
 use crate::item::ItemStack;
 use crate::registry::block::{BlockId, LiquidKind, StateValue};
 use crate::registry::collision::Aabb;
+use crate::world::block_entity::BlockEntity;
 
 /// Ticks from power to firing.
 const FIRE_DELAY: u64 = 4;
@@ -146,29 +147,44 @@ impl From<Used> for Fired {
     }
 }
 
+/// Whether power makes a container of `kind` fire.
+pub(super) fn fires(kind: ContainerKind) -> bool {
+    matches!(
+        kind,
+        ContainerKind::Dispenser | ContainerKind::Dropper | ContainerKind::Crafter
+    )
+}
+
+/// Whether the one saved as `actor` was triggered and has not fired: its chunk was
+/// unloaded or the server stopped meanwhile. BDS 1.26.51 fires it 2 to 6 ticks
+/// after a start (`technical/restart.json`), here it does in the next tick.
+pub(super) fn is_waiting(actor: &BlockEntity) -> bool {
+    matches!(actor.bedrock_compound(), Some(Ok(actor)) if is_to_fire(&actor))
+}
+
 /// Power reached the dispenser, dropper or crafter at `pos`: it fires in
 /// [`FIRE_DELAY`] ticks. One that is about to fire already is left at that.
 pub(in crate::server::game) fn triggered(world: &mut World, pos: IVec3) {
-    let kind = kind_at(world, pos).map(|(kind, _)| kind);
-    if !matches!(
-        kind,
-        Some(ContainerKind::Dispenser | ContainerKind::Dropper | ContainerKind::Crafter)
-    ) {
+    if !world.contains_resource::<BlockContainers>() || !load(world, pos).is_some_and(fires) {
         return;
     }
-    let Some(mut containers) = world.get_resource_mut::<BlockContainers>() else {
-        return;
-    };
-    let pos = pos.to_array();
-    if containers.unfired.contains(&pos) || containers.firing.values().any(|due| due.contains(&pos))
-    {
-        return;
-    }
+    let mut containers = world.resource_mut::<BlockContainers>();
     let due = containers.tick + FIRE_DELAY;
-    containers.firing.entry(due).or_default().insert(pos);
+    containers.fire_at(due, pos.to_array());
+    set_waiting(world, pos, true);
 }
 
-/// Fire what is due at `tick`.
+/// Save whether the container at `pos` has yet to fire.
+fn set_waiting(world: &mut World, pos: IVec3, waits: bool) {
+    let Some(mut container) = container_mut(world, pos).filter(|c| c.fires != waits) else {
+        return;
+    };
+    container.fires = waits;
+    save(world, pos);
+}
+
+/// Fire what is due at `tick`. What stands in a chunk that is not loaded fires once
+/// it is back ([`is_waiting`]).
 pub(super) fn fire_due(world: &mut World, tick: u64) {
     loop {
         let mut containers = world.resource_mut::<BlockContainers>();
@@ -181,14 +197,12 @@ pub(super) fn fire_due(world: &mut World, tick: u64) {
         };
         for pos in due.remove() {
             let pos = IVec3::from_array(pos);
-            // Its chunk went away: BDS 1.26.51 fires it when that is back.
-            if world.block_at(pos).is_none() {
-                let mut containers = world.resource_mut::<BlockContainers>();
-                containers.unfired.insert(pos.to_array());
+            let Some(kind) = load(world, pos).filter(|&kind| fires(kind)) else {
                 continue;
-            }
-            match kind_at(world, pos) {
-                Some((ContainerKind::Crafter, _)) => crafter::craft(world, pos),
+            };
+            set_waiting(world, pos, false);
+            match kind {
+                ContainerKind::Crafter => crafter::craft(world, pos),
                 _ => fire(world, pos),
             }
         }

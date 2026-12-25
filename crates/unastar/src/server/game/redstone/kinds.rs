@@ -158,6 +158,19 @@ impl Kind {
         matches!(self, Kind::Dust { .. })
     }
 
+    /// Whether the block may change without a change beside it: it had a delay to
+    /// wait for, or a pulse to end, when its chunk was saved.
+    pub(crate) fn goes_on(self) -> bool {
+        matches!(
+            self,
+            Kind::Repeater { .. }
+                | Kind::Comparator { .. }
+                | Kind::Torch { .. }
+                | Kind::Observer { powered: true, .. }
+                | Kind::Consumer(Consumer::Lamp { lit: true })
+        )
+    }
+
     /// Whether a dust beside this block connects to it from `toward` (the
     /// direction from the dust to this block): dust points at it.
     pub(crate) fn connects_dust(self, toward: Face) -> bool {

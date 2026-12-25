@@ -221,6 +221,18 @@ fn resume(world: &mut World, pos: IVec3, stage: &str) {
     }
 }
 
+/// The ticks until the leaf `state` goes on, if it is tilting.
+pub(crate) fn tilt_wait(leaf: &BlockEntry, state: u32) -> Option<u64> {
+    if leaf.block_id() != BlockId::BIG_DRIPLEAF {
+        return None;
+    }
+    let stage = tilt_of(leaf, state)?;
+    TILTS
+        .iter()
+        .find(|(at, ..)| *at == stage)
+        .map(|(_, ticks, _)| *ticks)
+}
+
 fn tilt_of(leaf: &BlockEntry, state: u32) -> Option<&'static str> {
     match leaf.state_value(state, TILT)? {
         StateValue::Str(tilt) => Some(tilt),
