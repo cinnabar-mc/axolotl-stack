@@ -474,11 +474,11 @@ pub struct Chunk {
     /// Who the generator made with its structures, until they are in the world
     /// (`world::inhabitants`). Never saved.
     inhabitants: Vec<Inhabitant>,
+    /// See [`Self::set_populated`]. Never saved.
+    populated: bool,
     /// What its blocks wait for, on the way from storage or to it
     /// (`server::game::waits`); a chunk of the world keeps none here.
     pending: PendingTicks,
-    /// See [`Self::set_populated`]. Never saved.
-    populated: bool,
 }
 
 /// What a column was stored with outside the heights its dimension has blocks
@@ -722,8 +722,8 @@ impl Chunk {
             outside: None,
             structures: None,
             inhabitants: Vec::new(),
-            pending: PendingTicks::default(),
             populated: false,
+            pending: PendingTicks::default(),
         }
     }
 
@@ -796,8 +796,8 @@ impl Chunk {
             outside: None,
             structures: None,
             inhabitants: Vec::new(),
-            pending: PendingTicks::default(),
             populated: false,
+            pending: PendingTicks::default(),
         }
     }
 

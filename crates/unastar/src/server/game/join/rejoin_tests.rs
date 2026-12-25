@@ -134,6 +134,55 @@ fn a_returning_player_gets_its_spawn_point_and_screens_back() {
     assert_eq!(ours, bds);
 }
 
+/// A player that comes back has the effects it left with, with the time that was left,
+/// and its client is told of them. A Health Boost counts once however often it leaves,
+/// and of its Absorption it has what was left.
+#[test]
+fn a_player_that_comes_back_has_its_effects() {
+    use crate::entity::components::{EffectType, Effects, Health};
+    use crate::entity::effects::{absorption, set_absorption, take};
+    let mut first = join(server(), None);
+    let world = first.server.ecs.world_mut();
+    for effect in [
+        "health_boost 1000 2",
+        "absorption 1000 1",
+        "speed infinite 1",
+    ] {
+        let output = execute(
+            world,
+            CommandSource::server(),
+            &format!("effect Alice {effect}"),
+        );
+        assert!(output.is_success(), "{effect}: {output:?}");
+    }
+    set_absorption(world, first.player, 5.0);
+    world.get_mut::<Health>(first.player).unwrap().current = 13.0;
+    let mut record = first.record();
+    let left = record.effects.clone();
+    assert_eq!(left.len(), 3);
+    let mut last = None;
+    for round in 0..3 {
+        let mut joined = join(server(), Some(record.clone()));
+        let told = std::iter::from_fn(|| joined.rx.try_recv().ok())
+            .filter(|packet| matches!(packet.data, McpePacketData::MobEffectPacket(_)))
+            .count();
+        assert_eq!(told, 3, "round {round}");
+        record = joined.record();
+        assert_eq!(record.effects, left, "round {round}");
+        let health = (record.health, record.max_health, record.absorption);
+        assert_eq!(health, (13.0, 32.0, 5.0), "round {round}");
+        last = Some(joined);
+    }
+    let mut joined = last.expect("three rounds");
+    let (world, player) = (joined.server.ecs.world_mut(), joined.player);
+    let speed = world.get::<Effects>(player).unwrap();
+    assert!(speed.get(EffectType::SPEED).unwrap().infinite);
+    take(world, player, EffectType::HEALTH_BOOST).unwrap();
+    take(world, player, EffectType::ABSORPTION).unwrap();
+    assert_eq!(world.get::<Health>(player).unwrap().max, 20.0);
+    assert_eq!(absorption(world, player), 0.0);
+}
+
 /// What the client chose is what it gets back; a choice that does not exist
 /// changes nothing, whatever else the packet says.
 #[test]

@@ -24,8 +24,8 @@ use tracing::{debug, error, trace, warn};
 use crate::command::exec::TickingAreas;
 use crate::entity::components::{ChunkRadius, Player, PlayerSession, Position};
 use crate::entity::mob::persistence::{
-    Unsaved, chunks_awaiting_mob_writes, restore_some_actors, snapshot_with, unload_mob,
-    unsaved_chunks,
+    ListsWritten, Unsaved, chunks_awaiting_mob_writes, restore_some_actors, snapshot_with,
+    unload_mob, unsaved_chunks,
 };
 use crate::registry::block::BlockNetworkIds;
 use crate::server::game::waits::Waits;
@@ -409,6 +409,14 @@ pub fn apply_loaded_columns(
                 loader.requeue(pos);
             }
         }
+    }
+    let lists = drained.lists;
+    if !lists.is_empty() {
+        commands.queue(move |world: &mut World| {
+            for lists in lists {
+                lists.settle(world);
+            }
+        });
     }
     if !drained.held.is_empty() {
         let held = drained.held;
@@ -1033,12 +1041,16 @@ fn unload_expired_chunks(world: &mut World, expired: &[Entity], waits: &Waits) {
     for snapshot in snapshot_with(world, expired, true, waits) {
         let pos = snapshot.pos;
         if let Some(column) = snapshot.column {
+            let stored = world.get::<ChunkActorStore>(snapshot.chunk);
+            let stored = stored.map_or(&[][..], |store| &store.stored);
+            let lists = ListsWritten::of(stored, &column);
             let failed = failed_saves.get(&snapshot.chunk).copied().unwrap_or(0);
             world.resource_scope(|world, mut loads: Mut<ColumnLoads>| {
                 loads.start_save(
                     (pos.x, pos.z),
                     column,
                     failed,
+                    lists,
                     crate::server::game::maps::without_record(world),
                     world.resource::<ChunkManager>(),
                 );

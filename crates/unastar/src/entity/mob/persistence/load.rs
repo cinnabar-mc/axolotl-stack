@@ -362,8 +362,7 @@ fn restore_record(
     let [yaw, pitch] = fields.floats::<2>("Rotation")?.unwrap_or_default();
     let motion = fields.floats::<3>("Motion")?.unwrap_or_default();
     let mut position = DVec3::new(f64::from(x), f64::from(y), f64::from(z));
-    // Until 2026-12-25 this server saved the feet of its vehicles, without the fall.
-    if root.0.contains_key(super::FALL_DISTANCE) {
+    if super::saved_at_origin(root) {
         position.y -= super::above_feet(identifier);
     }
 

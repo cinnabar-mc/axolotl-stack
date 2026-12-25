@@ -34,6 +34,11 @@ By the proven account with `online_mode`, and set aside after ours is saved.
   be the end of it.
 - Rights are never taken over: they belong to `permissions.json` (0112).
 
+A player whose record is refused (an item nobody registers, a damaged record) joins without it and has a record of ours
+from then on. BDS's is still theirs: it was never given out, so taking it over at a later join doubles nothing. That
+happens once it can be read and the player has nothing in any slot here: inventory, armour, off hand, ender chest,
+cursor and crafting grid. Somebody who has anything keeps what they earned here, and the log says how to get the other.
+
 ### Consequences
 
 - Good: no item twice, and no record lost at any stop.

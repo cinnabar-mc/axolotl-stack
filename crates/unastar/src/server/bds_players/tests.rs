@@ -145,7 +145,7 @@ fn item(name: &str, count: i8, slot: i8) -> Tag {
 }
 
 fn put(fields: &mut Compound, list: &str, at: usize, value: Tag) {
-    let Some(Tag::List(items)) = fields.get_mut(list) else {
+    let Some(Tag::List(_, items)) = fields.get_mut(list) else {
         panic!("{list} is a list");
     };
     if at < items.len() {
@@ -303,6 +303,53 @@ async fn an_unknown_item_stops_the_takeover_until_it_is_known() {
     assert!(!server.bds_has_it().await);
 }
 
+/// The whole way of one who was refused: it plays, earns something, and puts all of it
+/// into a chest. The next join gives it what BDS had, once; whatever it does then, it
+/// never gets that again.
+#[tokio::test]
+async fn one_who_was_refused_gets_the_record_later_and_once() {
+    let server = Server::new();
+    server.change(|fields| put(fields, "Inventory", 5, item("pack:ruby", 3, 5)));
+    assert!(server.joins().await.unwrap().is_none());
+    let here = PlayerData {
+        uuid: UUID.to_string(),
+        ..PlayerData::default()
+    };
+    let dirt = || StoredItemStack {
+        item_id: "minecraft:dirt".into(),
+        count: 1,
+        ..StoredItemStack::default()
+    };
+    // The pack is there now. While it has anything, wherever, that is what it has.
+    server.change(|_| ());
+    let places: [fn(&mut PlayerData, StoredItemStack); 6] = [
+        |record, stack| record.inventory = vec![stack],
+        |record, stack| record.armour[2] = stack,
+        |record, stack| record.offhand = stack,
+        |record, stack| record.cursor = stack,
+        |record, stack| record.ender_chest = vec![StoredItemStack::default(), stack],
+        |record, stack| record.ui = vec![StoredItemStack::default(), stack],
+    ];
+    for (place, give) in places.into_iter().enumerate() {
+        server
+            .leaves(here.clone(), |record| give(record, dirt()))
+            .await;
+        let kept = server.joins().await.unwrap().unwrap();
+        assert_eq!(sticks(&kept), 0, "place {place}");
+        assert!(carries(&kept) && server.bds_has_it().await, "place {place}");
+    }
+    server.leaves(here.clone(), |_| ()).await;
+    let given = server.joins().await.unwrap().unwrap();
+    assert_eq!(sticks(&given), 9);
+    // The sticks go into the chest too, and it comes back with nothing, again and again.
+    for _ in 0..3 {
+        server.leaves(here.clone(), |_| ()).await;
+        let again = server.joins().await.unwrap().unwrap();
+        assert!(!carries(&again));
+        assert!(!server.bds_has_it().await);
+    }
+}
+
 /// A damaged record gives nothing, refuses nobody and stays as it is.
 #[tokio::test]
 async fn a_damaged_record_is_left_as_it_is() {
@@ -379,7 +426,7 @@ async fn numbers_out_of_bounds_are_brought_into_them() {
             ("LeftInventoryTabSelection", Tag::Int(-1)),
             (
                 "Pos",
-                Tag::List(vec![Tag::Float(1e30), Tag::Float(0.0), Tag::Float(0.0)]),
+                Tag::list(vec![Tag::Float(1e30), Tag::Float(0.0), Tag::Float(0.0)]),
             ),
         ] {
             assert!(fields.insert(name.into(), value).is_some(), "{name}");
@@ -459,7 +506,7 @@ async fn effects_come_over() {
         speed.insert("Duration".into(), Tag::Int(400));
         speed.insert("Ambient".into(), Tag::Byte(0));
         speed.insert("ShowParticles".into(), Tag::Byte(1));
-        let list = Tag::List(vec![Tag::Compound(speed)]);
+        let list = Tag::list(vec![Tag::Compound(speed)]);
         fields.insert("ActiveEffects".into(), list);
     });
     let record = server.joins().await.unwrap().unwrap();

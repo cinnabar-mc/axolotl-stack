@@ -234,8 +234,16 @@ type Savable = (
     Without<FishingHook>,
 );
 
-/// Set in the records of vehicles whose `Pos` is [`above_feet`].
-const FALL_DISTANCE: &str = "FallDistance";
+/// Ours, in the records of vehicles this server writes: their `Pos` is [`above_feet`].
+const AT_ORIGIN: &str = "UnastarAtOrigin";
+
+/// Whether `Pos` in the record of a vehicle is [`above_feet`]. Until 2026-12-25 this
+/// server saved the feet, also of a vehicle of BDS, whose `FallDistance` it kept; it wrote
+/// `Persistent` into every record, which BDS never does for a vehicle (37 records).
+fn saved_at_origin(record: &tag::Compound) -> bool {
+    let has = |name: &str| record.0.contains_key(name);
+    has(AT_ORIGIN) || has("FallDistance") && !has("Persistent")
+}
 
 /// How far above the feet of the actor `identifier` the `Pos` of its record is: BDS
 /// 1.26.51 saves a boat and a minecart where it tells clients they are.
@@ -255,9 +263,9 @@ pub struct ActorIds {
     /// actor that left the world with its chunk ([`unload_mob`]) is in
     /// neither set.
     gone: HashSet<i64>,
-    /// Have a record that no chunk may list: their chunk was saved after they left it
-    /// for another. The save of that one lists them again; if they die first, any save
-    /// deletes the record.
+    /// Have a record that no stored list names: their chunk was written after they left it
+    /// for another. The write of that one lists them again; if they die first, any write
+    /// deletes the record. Changed by finished writes only ([`ListsWritten`]).
     unlisted: HashSet<i64>,
     /// [`Self::gone`] is pruned when it reaches this size (0: not set yet).
     prune_at: usize,
@@ -294,6 +302,8 @@ fn unique_id_inserted(mut world: DeferredWorld<'_>, context: HookContext) {
     if let Some(mut ids) = world.get_resource_mut::<ActorIds>() {
         ids.live.insert(id);
         ids.gone.remove(&id);
+        // One that comes from storage came by a list.
+        ids.unlisted.remove(&id);
     }
 }
 
@@ -855,13 +865,6 @@ fn snapshot(
             .is_some_and(ChunkStateFlags::is_untouched);
         let aged = world.get::<StoredWaits>(chunk).is_some() || !untouched && !waiting.is_empty();
         let unused = world.get::<Unused>(chunk).cloned();
-        world
-            .resource_mut::<ActorIds>()
-            .unlisted
-            .extend(stored.iter().filter(|id| {
-                let id = **id;
-                !actors.iter().any(|actor| actor.unique_id == id)
-            }));
         let column = if dirty || aged || !actors.is_empty() || !stored.is_empty() {
             let terrain = if take_terrain {
                 world
@@ -899,14 +902,73 @@ fn snapshot(
         });
     }
     let ids = world.resource::<ActorIds>();
-    if let Some(column) = snapshots.iter_mut().find_map(|s| s.column.as_mut()) {
-        let dead = ids.unlisted.intersection(&ids.gone).copied();
-        let more: Vec<i64> = dead
-            .filter(|id| !column.removed_actors.contains(id))
+    let mut dead: Vec<i64> = ids.unlisted.intersection(&ids.gone).copied().collect();
+    if !dead.is_empty() {
+        // Its own chunk deletes the record of one that is listed, together with what
+        // became of its things.
+        let named: HashSet<i64> = crate::dimension::worlds(world)
+            .flat_map(|world| {
+                let stores = world.try_query::<&ChunkActorStore>();
+                stores.map_or_else(Vec::new, |mut stores| {
+                    let ids =
+                        |store: &ChunkActorStore| [&store.stored[..], &store.writing].concat();
+                    stores.iter(world).flat_map(ids).collect()
+                })
+            })
             .collect();
-        column.removed_actors.extend(more);
+        dead.retain(|id| !named.contains(id));
+        dead.sort_unstable();
+        if let Some(column) = snapshots.iter_mut().find_map(|s| s.column.as_mut()) {
+            column.removed_actors.extend(dead);
+        }
     }
     snapshots
+}
+
+/// How many actors have a record no list names (tests).
+#[cfg(test)]
+pub(crate) fn unlisted(world: &World) -> usize {
+    world
+        .get_resource::<ActorIds>()
+        .map_or(0, |ids| ids.unlisted.len())
+}
+
+/// What the write of a chunk changes about which actors the stored lists name.
+#[derive(Debug, Default)]
+pub(crate) struct ListsWritten {
+    listed: Vec<i64>,
+    removed: Vec<i64>,
+    /// Listed before, and alive elsewhere.
+    left: Vec<i64>,
+}
+
+impl ListsWritten {
+    /// Of the write of `column` over a chunk whose list was `stored`.
+    pub(crate) fn of(stored: &[i64], column: &ChunkColumn) -> Self {
+        let listed = column.actors.iter().map(|actor| actor.unique_id).collect();
+        Self::from_lists(stored, listed, column.removed_actors.clone())
+    }
+
+    pub(crate) fn from_lists(stored: &[i64], listed: Vec<i64>, removed: Vec<i64>) -> Self {
+        let still: HashSet<i64> = listed.iter().chain(&removed).copied().collect();
+        let left = stored.iter().copied().filter(|id| !still.contains(id));
+        Self {
+            left: left.collect(),
+            listed,
+            removed,
+        }
+    }
+
+    /// The write is done.
+    pub(crate) fn settle(self, world: &mut World) {
+        let Some(mut ids) = world.get_resource_mut::<ActorIds>() else {
+            return;
+        };
+        for id in self.listed.iter().chain(&self.removed) {
+            ids.unlisted.remove(id);
+        }
+        ids.unlisted.extend(self.left);
+    }
 }
 
 /// Record that `snapshot` was written: storage now lists exactly its actors
@@ -919,10 +981,10 @@ pub fn mark_saved(world: &mut World, snapshot: &ChunkSnapshot) {
         return;
     };
     note_waits(&mut chunk, snapshot.stores_waits);
-    let listed = column.actors.iter().map(|actor| actor.unique_id);
-    let settled: Vec<i64> = listed
-        .chain(column.removed_actors.iter().copied())
-        .collect();
+    let stored = chunk
+        .get::<ChunkActorStore>()
+        .map_or(&[][..], |store| &store.stored);
+    let written = ListsWritten::of(stored, column);
     if let Some(mut store) = chunk.get_mut::<ChunkActorStore>() {
         store.stored.clear();
         store
@@ -932,11 +994,7 @@ pub fn mark_saved(world: &mut World, snapshot: &ChunkSnapshot) {
     if let Some(mut flags) = chunk.get_mut::<ChunkStateFlags>() {
         flags.clear_dirty();
     }
-    if let Some(mut ids) = world.get_resource_mut::<ActorIds>() {
-        for id in settled {
-            ids.unlisted.remove(&id);
-        }
-    }
+    written.settle(world);
     for &mob in &snapshot.mobs {
         if let Ok(mut mob) = world.get_entity_mut(mob) {
             mob.remove::<Exchanged>();

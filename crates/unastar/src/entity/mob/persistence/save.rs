@@ -143,8 +143,7 @@ pub(super) fn encode_mob(world: &World, mob: Entity, unique_id: i64) -> Vec<u8> 
         list(position.to_array().map(|v| tag::Float(v as f32))),
     );
     if above_feet > 0.0 {
-        // BDS has it in every record. Here it says that `Pos` is meant as BDS means it.
-        put(super::FALL_DISTANCE, NBTTag::Float(0.0.into()));
+        put(super::AT_ORIGIN, NBTTag::Byte(1.into()));
     }
     put(
         "Rotation",

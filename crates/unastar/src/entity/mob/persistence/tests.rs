@@ -1005,6 +1005,35 @@ fn a_menagerie_of_bds_is_written_back_as_it_came() {
             let above = world.get::<Position>(actor).unwrap().0.y - feet.y;
             assert!((0.34..0.38).contains(&above), "{name}: {above}");
             world.despawn(actor);
+            // As it saved one that BDS had saved before: its feet, with the tags of BDS
+            // it did not know, and `Persistent`, which BDS has for none of them.
+            assert!(!came.contains_key("Persistent"), "{name}");
+            let mut mixed = came.clone();
+            mixed.insert("Persistent".into(), NBTTag::Byte(0.into()));
+            let mut bytes = Vec::new();
+            NBTTag::Compound(mixed.into())
+                .write(&mut bytes, DiskNbt)
+                .unwrap();
+            let actor = restore_mob(world, &bytes).unwrap();
+            let above = world.get::<Position>(actor).unwrap().0.y - feet.y;
+            assert!((0.34..0.38).contains(&above), "{name}: {above}");
+            // Saved now, it is where it is, however often.
+            for _ in 0..2 {
+                let at = world.get::<Position>(actor).unwrap().0.y;
+                let bytes = encode_for_tests(world, actor);
+                let copy = fields_of(&bytes);
+                assert!(
+                    copy.contains_key("FallDistance"),
+                    "{name}: BDS's tags are kept"
+                );
+                let mut copy = copy;
+                copy.insert("UniqueID".into(), NBTTag::Long(77.into()));
+                let again = restore_mob(world, &bytes_of(copy)).unwrap();
+                let there = world.get::<Position>(again).unwrap().0.y;
+                assert!((there - at).abs() < 1e-5, "{name}: {there}, was {at}");
+                world.despawn(again);
+            }
+            world.despawn(actor);
             continue;
         }
         // The records are of two worlds, which used an ID each.
@@ -1044,6 +1073,22 @@ fn a_mob_that_dies_between_two_lists_leaves_no_record() {
     let after = snapshot_chunks(world, &[entered], false).remove(0);
     let after = after.column.map(|column| column.removed_actors);
     assert_eq!(after.unwrap_or_default(), Vec::<i64>::new(), "once");
+    assert_eq!(unlisted(world), 0);
+
+    // One that is listed where it died is its own chunk's to delete, in one write with
+    // what it left: no other write does it.
+    let mob = crate::entity::mob::spawn_mob(world, "minecraft:chicken", feet, 0.0, cause).unwrap();
+    save(world, left);
+    world.get_mut::<Position>(mob).unwrap().0.x = 18.0;
+    save(world, left);
+    assert_eq!(unlisted(world), 1);
+    save(world, entered);
+    assert_eq!(unlisted(world), 0, "listed again");
+    let id = world.get::<MobUniqueId>(mob).unwrap().0;
+    world.despawn(mob);
+    world.get_mut::<ChunkStateFlags>(left).unwrap().mark_dirty();
+    assert_eq!(save(world, left), (0, vec![]));
+    assert_eq!(save(world, entered), (0, vec![id]));
 }
 
 fn fields_of(record: &[u8]) -> HashMap<String, NBTTag> {

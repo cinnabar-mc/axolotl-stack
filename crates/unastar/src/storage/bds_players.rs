@@ -182,7 +182,7 @@ pub(crate) mod tests {
 
     #[derive(serde::Deserialize)]
     struct Hex {
-        self_signed_id: Uuid,
+        self_signed_id: String,
         link: String,
         record: String,
     }
@@ -195,7 +195,11 @@ pub(crate) mod tests {
                     .map(|at| u8::from_str_radix(&text[at..at + 2], 16).unwrap())
                     .collect::<Vec<u8>>()
             };
-            (self.self_signed_id, unhex(&self.link), unhex(&self.record))
+            (
+                self.self_signed_id.parse().unwrap(),
+                unhex(&self.link),
+                unhex(&self.record),
+            )
         }
     }
 

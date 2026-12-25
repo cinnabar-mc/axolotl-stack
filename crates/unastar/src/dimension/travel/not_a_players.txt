@@ -94,6 +94,7 @@ ChunkStateFlags
 ChunkViewers
 CircleAnchorGoal
 Claims
+Collidable
 CombatRegenerationConfig
 Courted
 CroakGoal
