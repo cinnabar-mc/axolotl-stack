@@ -91,6 +91,36 @@ fn a_witch_throws_the_potions_bds_threw() {
     }
 }
 
+/// BDS's potions landed 2 to 10 ticks after the throw over the sweep's 3 to
+/// 9 blocks, counting as the throws are counted here: from the tick a potion
+/// is first there to the tick it breaks.
+#[test]
+fn a_witchs_throw_flies_as_long_as_on_bds() {
+    for (distance, flight) in [(3.0, 2), (6.0, 6), (9.0, 10)] {
+        let (mut a, _) = duel(329, distance);
+        let mut aloft: Option<u64> = None;
+        let mut flights = Vec::new();
+        for tick in 0..330u64 {
+            a.ticks(1);
+            let world = a.world();
+            let flying = world.query::<&ProjectilePotion>().iter(world).count() > 0;
+            match (aloft, flying) {
+                (None, true) => aloft = Some(tick),
+                (Some(thrown), false) => {
+                    flights.push(tick - thrown);
+                    aloft = None;
+                }
+                _ => {}
+            }
+        }
+        assert!(flights.len() >= 3, "{distance}: {flights:?}");
+        assert!(
+            flights.iter().all(|&f| f == flight),
+            "{distance}: {flights:?}"
+        );
+    }
+}
+
 /// The weakness potion is for a poisoned target within 3 blocks of its eyes
 /// with less than 8 health, one time in four.
 #[test]

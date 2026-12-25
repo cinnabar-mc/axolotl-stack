@@ -53,10 +53,10 @@ fn held_crossbow(world: &World, mob: Entity) -> Option<bool> {
 
 impl GoalContext<'_> {
     /// Whether the ranged goal may shoot: a mob that loads a crossbow only
-    /// with it loaded.
+    /// with a loaded one in hand.
     pub(super) fn weapon_ready(&self) -> bool {
         self.config::<ChargeHeldItemGoal>().is_none()
-            || held_crossbow(self.world, self.entity) != Some(false)
+            || held_crossbow(self.world, self.entity) == Some(true)
     }
 
     fn loading_target(&self) -> Option<Candidate> {

@@ -19,7 +19,7 @@ use crate::entity::mob::components::color::{ActorColor, color_of, set_color};
 use crate::entity::mob::components::{
     AvoidMobTypeGoal, DamageOverTime, RandomStrollGoal, SummonEntityGoal, Timer,
 };
-use crate::world::rules::Difficulty;
+use crate::world::rules::{Difficulty, GameRules};
 
 const VEX: &str = "minecraft:vex";
 /// Ticks a fang stays (1.1 s).
@@ -318,6 +318,31 @@ fn an_evoker_turns_a_blue_sheep_red() {
     assert_eq!(color_of(a.world(), sheep[0]), Some(RED));
     a.ticks(300);
     assert_eq!(color_of(a.world(), sheep[1]), Some(GREEN));
+}
+
+/// With `mobGriefing` off an evoker leaves the blue sheep blue, and turning
+/// it off stops a spell already begun.
+#[test]
+fn an_evoker_leaves_sheep_alone_without_mob_griefing() {
+    for off_from_the_start in [true, false] {
+        let mut a = floor(369, Difficulty::Normal, GameMode::Creative);
+        let mob = a.adult(EVOKER, GROUND);
+        let sheep = still(&mut a, "minecraft:sheep", GROUND + DVec3::X * 3.0);
+        set_color(&mut a.world().entity_mut(sheep), ActorColor(11));
+        if !off_from_the_start {
+            let began = (0..60).any(|_| {
+                a.ticks(1);
+                casting(&mut a, mob)
+            });
+            assert!(began);
+        }
+        a.world().resource_mut::<GameRules>().mob_griefing = false;
+        for _ in 0..200 {
+            a.ticks(1);
+            assert!(!casting(&mut a, mob), "{off_from_the_start}");
+        }
+        assert_eq!(color_of(a.world(), sheep), Some(11));
+    }
 }
 
 /// `behavior.avoid_mob_type`: between spells an evoker backs away from a

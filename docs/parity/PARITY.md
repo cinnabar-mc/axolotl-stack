@@ -13,7 +13,7 @@ Each domain's first line is its headline: the rows its family table, gap list an
 | Domain | Rows | Missing | Partial | Done | Verified | N/A | Done+verified |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | [Entities](#entities): actor rows (summon and replication) | 137 | 89 | 3 | 3 | 38 | 4 | 30.8% |
-| Entities: behaviour sub-rows (components, spawn rules) | 4082 | 836 | 2262 | 753 | 185 | 46 | 23.2% |
+| Entities: behaviour sub-rows (components, spawn rules) | 4082 | 836 | 2261 | 754 | 185 | 46 | 23.3% |
 | [Blocks](#blocks) | 1477 | 0 | 284 | 594 | 432 | 167 | 78.3% |
 | [Items](#items): behaviour sub-rows (food, durability, placement, ...) | 2347 | 69 | 240 | 1076 | 787 | 175 | 85.8% |
 | Items: registered (exists in the registry, no behaviour) | 2076 | 0 | 0 | 2076 | 0 | 0 | 100.0% |
@@ -215,9 +215,12 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a cooldown runs from the start of a cast: `minecraft:evocation_illager/behavior.summon_entity`
 - a creeper's damage falls off from its middle, as TNT's does; only where it explodes was captured: `minecraft:creeper/explode`
 - a fang bites once, 8 ticks after it rose, for 6 magic damage without knockback (Java Edition's, whose jaws the client animation shares): `minecraft:evocation_fang`
+- a hit without damage (a snowball) does not fire it: `minecraft:pillager/on_hurt`, `minecraft:pillager/on_hurt_by_player`
 - a line's fangs stand at equal steps, the last one `size` away; both rings start at the target's side: `minecraft:evocation_illager/behavior.summon_entity`
 - a player's eye counts at its standing height in every pose, so a zombie does not see, and does not hit, one that crawls or swims right under a ceiling: `minecraft:zombie/behavior.melee_box_attack`
 - a shot plays crossbow.shoot: `minecraft:pillager/shooter`
+- a target's box grows to at most 0.4 for a projectile (more than 0.32 is needed for the 10 ticks BDS took over 9 blocks): `minecraft:witch/shooter`
+- a targeting goal without a radius of its own uses the 48 blocks of follow_range, as the enderman's does its 64; the BDS bears never had a target beyond 16: `minecraft:polar_bear/follow_range`
 - a witch killed as it drinks never drops the potion: `minecraft:witch/behavior.drink_potion`
 - activation ranges are measured to a player's eyes: `minecraft:evocation_illager/behavior.summon_entity`
 - an enderman tries 64 places to dodge a projectile (BDS: at least about 5): `minecraft:enderman/teleport`
@@ -227,10 +230,11 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - it does not rain where it snows or in a biome without rain: `minecraft:enderman/hurt_on_condition`
 - it hits only what it sees, as measured on the zombie, whose goal does not set track_target either: `minecraft:drowned/behavior.melee_box_attack`, `minecraft:enderman/behavior.melee_box_attack`, `minecraft:husk/behavior.melee_box_attack`, `minecraft:zombie_pigman/behavior.melee_box_attack`, `minecraft:zombie_villager_v2/behavior.melee_box_attack`
 - it looks for a potion every 6 ticks (all four first drinks of the sweep fit it): `minecraft:witch/behavior.drink_potion`
-- it picks the nearest matching mob, needs no line of sight and ignores mobGriefing: `minecraft:evocation_illager/behavior.send_event`
+- it picks the nearest matching mob and needs no line of sight: `minecraft:evocation_illager/behavior.send_event`
 - it plays `fang` as it rises, and names its evoker in OWNER: `minecraft:evocation_fang`
 - it spares its evoker, illagers and its evoker's vexes: `minecraft:evocation_fang`
 - loading takes a player's 25 ticks with its sounds, standing and facing the target, and only with a target: `minecraft:pillager/behavior.charge_held_item`
+- mobGriefing off stops the spell (the definition has no such filter): `minecraft:evocation_illager/behavior.send_event`
 - mobs get a splash by the players' distance rule: `minecraft:splash_potion/projectile`
 - only magma counts as a hot block: `minecraft:witch/behavior.drink_potion`
 - pistons push every mob, also those without minecraft:pushable_by_block (the vex and the bat); what BDS does with those was not measured: `minecraft:bogged/pushable_by_block`
@@ -241,9 +245,12 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - target_distance is measured to a player's eyes (it explains no weakness potion in 18 throws from 3 blocks): `minecraft:witch/shooter`
 - the `drink` sound plays as it starts: `minecraft:witch/behavior.drink_potion`
 - the ambient.in.water name is chosen by the is_underwater rule (the breathing point below the water's surface); when BDS chooses it is not measured: `minecraft:drowned/ambient_sound_interval`
+- the banner is worn on the chest, the slot a captain always drops, and is one of the pile: `minecraft:evocation_illager/equip_item`, `minecraft:pillager/equip_item`, `minecraft:vindicator/equip_item`
 - the jitter of a teleport toward a far target, and its fallback to a random attempt: `minecraft:enderman/teleport`
 - the reload starts once the crossbow is loaded, so it shoots every 49 ticks: `minecraft:pillager/behavior.ranged_attack`
+- the target is dropped beyond the authored 64 blocks (BDS was seen up to 39.5): `minecraft:enderman/follow_range`
 - the throw aims like a skeleton's shot, without spread: `minecraft:witch/shooter`
+- the time left, span and fired state are saved under names of ours (BDS's are not measured): `minecraft:vex/timer`
 - vexes appear at its feet's height, name it in OWNER, and are not bound to it otherwise: `minecraft:evocation_illager/behavior.summon_entity`
 
 ## Blocks

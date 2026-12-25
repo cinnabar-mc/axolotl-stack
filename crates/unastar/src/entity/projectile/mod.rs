@@ -13,8 +13,8 @@
 //!
 //! Flight ([`tick_projectiles`]): each tick the segment from the position to
 //! position + velocity is tested against block collision boxes and against
-//! the boxes of mobs and players, grown by `(ticks in flight - 2) × 0.05`
-//! (at most 0.3). The thrower is never hit: only a bounced or reflected
+//! the boxes of mobs and players, grown by `(ticks in flight - 3) × 0.05`
+//! (at most 0.4). The thrower is never hit: only a bounced or reflected
 //! projectile may hit its owner, and neither is implemented. Hits run
 //! nearest first, only the first unless `multiple_targets`. Then the
 //! projectile moves by its velocity without collision, its velocity is

@@ -285,7 +285,7 @@ fn hurt_mob_with(world: &mut World, target: Entity, hit: Hit, animate: bool) -> 
     if let Some(index) = sensor_trigger {
         damage_sensor::after_hurt(world, target, index, hit.attacker);
     }
-    if !dead {
+    if !dead && applied > 0.0 {
         super::on_hurt::fire(world, target, &hit);
     }
     // A hurt player's armour wears and the player pays food for it.

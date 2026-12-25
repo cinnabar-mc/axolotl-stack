@@ -35,6 +35,10 @@ kept alive by Health Boost X and Regeneration V (no Resistance).
 - A target exactly 10 blocks away is never acquired (`max_dist` 10 is exclusive).
 - The splash hits the player 2 to 10 ticks after the throw; poison then does 1 magic damage every
   25 ticks, harming 6.
+- Counted the same way, from the tick the potion is there to the tick it breaks, ours takes 2, 6 and
+  10 ticks over 3, 6 and 9 blocks (`a_witchs_throw_flies_as_long_as_on_bds`). The 10 need a player's
+  box grown by more than 0.32 on the potion's eleventh flight. BDS's arrows fix when a box starts to
+  grow but not how far, so the cap of 0.4 is ours.
 
 ## Drinking
 

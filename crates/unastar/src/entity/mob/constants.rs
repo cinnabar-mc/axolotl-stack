@@ -347,10 +347,17 @@ pub const FALL_DUSTLESS_BLOCKS: [&str; 3] = [
 /// direction of its velocity.
 pub const PROJECTILE_ROTATION_SMOOTHING: f32 = 0.2;
 /// Target boxes grow by `(ticks in flight - DELAY) × STEP`, clamped to
-/// `[0, MAX]`, for the entity hit test.
-pub const PROJECTILE_HIT_INFLATE_DELAY: f64 = 2.0;
+/// `[0, MAX]`, for the entity hit test. The delay is read from the 497 mob
+/// arrows BDS 1.26.51 hit a player with (`combat/testdata/
+/// bds-1.26.51-ranged.json`): with 3 the rule hits 493 of them, each on
+/// BDS's tick; with 2 it hits 20 a tick early.
+pub const PROJECTILE_HIT_INFLATE_DELAY: f64 = 3.0;
 pub const PROJECTILE_HIT_INFLATE_STEP: f64 = 0.05;
-pub const PROJECTILE_HIT_INFLATE_MAX: f64 = 0.3;
+/// Provisional: those arrows fit any cap from 0.25 up. A witch's potion
+/// reaches a player 9 blocks away in the 10 ticks BDS took only if the box
+/// has grown by more than 0.32 on its eleventh flight, where uncapped growth
+/// is 0.4 (`docs/research/witch-bds-1.26.51.md`).
+pub const PROJECTILE_HIT_INFLATE_MAX: f64 = 0.4;
 /// A projectile is spawned invisible and becomes visible at the end of this
 /// tick of its flight (the first being 1).
 pub const PROJECTILE_VISIBLE_TICK: u64 = 2;
@@ -806,6 +813,8 @@ pub const UNDERWATER_LEVEL_STEPS: f64 = 9.0;
 /// The only item a mob holds in the off hand when it equips a picked-up
 /// item; every other held item goes to the main hand (confirmed).
 pub const SHIELD_ITEM: &str = "minecraft:shield";
+/// The item tag of every banner.
+pub const BANNER_TAG: &str = "minecraft:banner";
 /// Death drop chance of an equipment slot without an authored
 /// `slot_drop_chance` (confirmed).
 pub const GEAR_DEFAULT_DROP_CHANCE: f32 = 0.25;

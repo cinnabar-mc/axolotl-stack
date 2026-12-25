@@ -19,12 +19,14 @@ use crate::entity::mob::components::doors::BreakDoorConfig;
 use crate::entity::mob::components::{
     FloatGoal, MeleeAttackGoal, OnHurt, OnHurtByPlayer, RangedAttackGoal,
 };
-use crate::entity::mob::gear::mainhand;
+use crate::entity::mob::gear::spawn::table_slot;
+use crate::entity::mob::gear::{GearSlot, MobEquipment, mainhand};
 use crate::entity::mob::life::naming::named;
 use crate::entity::mob::{MobKind, constants::TICKS_PER_SECOND};
 use crate::entity::projectile::{ProjectileConfig, ProjectileFlight};
 use crate::entity::systems::BlockSource;
 use crate::server::game::item_use::ranged::{CROSSBOW_LOAD_TICKS, charged};
+use crate::server::game::world_stack;
 use crate::world::rules::Difficulty;
 
 fn flag(a: &mut Arena, mob: Entity, index: u32) -> bool {
@@ -254,13 +256,16 @@ fn a_pillager_fights_by_hand_under_water() {
 
 /// `on_hurt`, `on_hurt_by_player`: a patrolling pillager that calmed has no
 /// attack until a hit gives it its crossbow attack back; each trigger does
-/// it alone, the player's only for a player's hit.
+/// it alone, the player's only for a player's hit, and neither for a hit
+/// without damage.
 #[test]
 fn a_calm_patrolling_pillager_fights_again_when_hurt() {
-    for (by_player, trigger, wakes) in [
-        (false, "on_hurt", true),
-        (true, "on_hurt_by_player", true),
-        (false, "on_hurt_by_player", false),
+    for (damage, by_player, trigger, wakes) in [
+        (1.0, false, "on_hurt", true),
+        (1.0, true, "on_hurt_by_player", true),
+        (1.0, false, "on_hurt_by_player", false),
+        (0.0, true, "on_hurt", false),
+        (0.0, true, "on_hurt_by_player", false),
     ] {
         let mut a = floor(345, Difficulty::Normal, GameMode::Creative);
         let event = "minecraft:spawn_as_patrol_follower";
@@ -278,19 +283,44 @@ fn a_calm_patrolling_pillager_fights_again_when_hurt() {
         assert!(a.world().get::<RangedAttackGoal>(mob).is_none());
         let blow = combat::Hit {
             by_player,
-            ..hit(1.0, ActorDamageCause::Fall, None)
+            ..hit(damage, ActorDamageCause::Fall, None)
         };
         combat::hurt_mob(a.world(), mob, blow);
         a.ticks(1);
         assert_eq!(
             a.world().get::<RangedAttackGoal>(mob).is_some(),
             wakes,
-            "{trigger}, by a player: {by_player}"
+            "{trigger}, {damage} by a player: {by_player}"
         );
     }
 }
 
-/// `is_illager_captain`: captains show the captain's flag, others do not.
+/// `behavior.charge_held_item`: a pillager without a crossbow, or with some
+/// other item in hand, never shoots.
+#[test]
+fn a_pillager_without_a_crossbow_never_shoots() {
+    for item in [None, Some("minecraft:iron_sword")] {
+        let mut a = floor(347, Difficulty::Normal, GameMode::Survival);
+        let player = tough_player(&mut a);
+        a.move_player(GROUND + DVec3::X * 6.0);
+        let mob = a.adult(PILLAGER, GROUND);
+        let world = a.world();
+        let held = item.map(|item| world_stack(world, item, 1).unwrap());
+        let mut gear = MobEquipment::default();
+        gear.set(GearSlot::Mainhand, held.unwrap_or_default(), false);
+        world.entity_mut(mob).insert(gear);
+        let mut hunted = false;
+        for _ in 0..200 {
+            a.ticks(1);
+            hunted |= target(&mut a, mob) == Some(player);
+            assert!(arrows(&mut a).is_empty(), "shot with {item:?}");
+        }
+        assert!(hunted, "it had a target");
+    }
+}
+
+/// `is_illager_captain`, `equipment`: captains show the captain's flag and
+/// always drop what they wear on the chest; others do neither.
 #[test]
 fn illager_captains_show_it() {
     for identifier in [PILLAGER, VINDICATOR] {
@@ -300,5 +330,26 @@ fn illager_captains_show_it() {
         let event = "minecraft:spawn_as_illager_captain";
         let captain = summon(&mut a, identifier, event, GROUND, 0.0);
         assert!(flag(&mut a, captain, actor_flags::IS_ILLAGER_CAPTAIN));
+        let chance = |a: &mut Arena, mob| {
+            let gear = a.world().get::<MobEquipment>(mob).unwrap();
+            gear.drop_chance(GearSlot::Chest)
+        };
+        assert_eq!(chance(&mut a, captain), Some(1.0));
+        assert_ne!(chance(&mut a, plain), Some(1.0));
+    }
+}
+
+/// `equipment`: of a captain's gear, a banner and a weapon, the banner goes
+/// to the slot that always drops and the weapon to the hand.
+#[test]
+fn a_captains_banner_goes_beside_its_weapon() {
+    let mut a = floor(348, Difficulty::Normal, GameMode::Creative);
+    for (item, slot) in [
+        ("minecraft:banner", GearSlot::Chest),
+        ("minecraft:crossbow", GearSlot::Mainhand),
+        ("minecraft:iron_axe", GearSlot::Mainhand),
+    ] {
+        let stack = world_stack(a.world(), item, 1).unwrap();
+        assert_eq!(table_slot(&stack), slot, "{item}");
     }
 }

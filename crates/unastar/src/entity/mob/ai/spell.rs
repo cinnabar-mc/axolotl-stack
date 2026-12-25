@@ -16,7 +16,8 @@
 //! `size` away; fangs stand on the highest ground between one block above
 //! the higher and one below the lower of caster and target, and none rises
 //! where there is none. A cast whose target is gone before its first step
-//! ends without effect.
+//! ends without effect. The `mobGriefing` rule stops `behavior.send_event`
+//! (the vanilla definition has no such filter).
 
 use std::f64::consts::TAU;
 use std::sync::Arc;
@@ -44,6 +45,7 @@ use crate::entity::mob::state::Dead;
 use crate::entity::mob::{MobKind, SpawnCause, spawn_mob};
 use crate::entity::systems::physics::collect_block_boxes;
 use crate::registry::collision::Aabb;
+use crate::world::rules::GameRules;
 
 /// A mob summoned by a spell and the mob that cast it.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
@@ -325,10 +327,20 @@ impl GoalContext<'_> {
 
     // ----- behavior.send_event -----
 
+    /// Whether mobs may change others (`mobGriefing`).
+    fn griefing(&self) -> bool {
+        self.world
+            .get_resource::<GameRules>()
+            .is_none_or(|rules| rules.mob_griefing)
+    }
+
     pub(super) fn send_event_can_start(&mut self) -> bool {
         let Some(goal) = self.config::<SendEventGoal>() else {
             return false;
         };
+        if !self.griefing() {
+            return false;
+        }
         let mut found: Vec<(usize, Entity, f32)> = Vec::new();
         for (index, spell) in goal.spells.iter().enumerate() {
             if !self.states.send_event.cooled_down(index, self.tick) {
@@ -381,6 +393,7 @@ impl GoalContext<'_> {
         };
         let last = spell.steps.iter().map(|step| step.at_tick).max();
         cast.ticks <= last.unwrap_or(0).max(spell.base.cast_ticks)
+            && self.griefing()
             && Candidate::of(self.world, cast.target).is_some()
     }
 

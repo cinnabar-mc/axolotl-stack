@@ -385,28 +385,49 @@ fn overlapping_raiders_push_each_other_apart() {
 }
 
 /// `behavior.pickup_items`, `shareables`, `equip_item`,
-/// `behavior.equip_item`: an illager takes up a banner of the illagers'
-/// data value (15) lying beside it, and leaves a white one.
+/// `behavior.equip_item`: an illager takes one of the banners of the
+/// illagers' data value (15) lying beside it, wears it on the chest and keeps
+/// its enchanted weapon; it leaves a white one.
 #[test]
-fn illagers_pick_up_the_illager_banner_only() {
-    for identifier in [VINDICATOR, PILLAGER, EVOKER] {
+fn illagers_wear_the_illager_banner_and_keep_their_weapon() {
+    for (identifier, weapon) in [
+        (VINDICATOR, Some("minecraft:iron_axe")),
+        (PILLAGER, Some("minecraft:crossbow")),
+        (EVOKER, None),
+    ] {
         for (data, taken) in [(15, true), (0, false)] {
             let mut a = floor(311, Difficulty::Normal, GameMode::Creative);
             let mob = a.adult(identifier, GROUND);
             without::<RandomStrollGoal>(&mut a, mob);
+            let armed = held(&mut a, mob).map(|(item, _)| item);
+            assert_eq!(armed.as_deref(), weapon, "{identifier}");
             let world = a.world();
-            let mut banner = world_stack(world, "minecraft:banner", 1).unwrap();
+            let mut banner = world_stack(world, "minecraft:banner", 3).unwrap();
             banner.damage = data;
             crate::entity::spawn_item_drop(world, GROUND + DVec3::X * 0.8, banner, None).unwrap();
-            let has_it = (0..300).any(|_| {
+            let worn = |a: &mut Arena| {
+                let gear = a.world().get::<MobEquipment>(mob)?;
+                let chest = gear.get(GearSlot::Chest);
+                (!chest.is_empty()).then(|| (chest.item_id().to_owned(), chest.damage, chest.count))
+            };
+            let took = (0..300).any(|_| {
                 a.ticks(1);
-                a.world().get::<MobEquipment>(mob).is_some_and(|gear| {
-                    GearSlot::ALL
-                        .iter()
-                        .any(|&slot| gear.get(slot).item_id() == "minecraft:banner")
-                })
+                worn(&mut a).is_some()
             });
-            assert_eq!(has_it, taken, "{identifier}, banner {data}");
+            assert_eq!(took, taken, "{identifier}, banner {data}");
+            let banner = ("minecraft:banner".to_owned(), 15, 1);
+            assert_eq!(worn(&mut a), taken.then_some(banner), "{identifier}");
+            let still_armed = held(&mut a, mob).map(|(item, _)| item);
+            assert_eq!(still_armed.as_deref(), weapon, "{identifier} was disarmed");
+            let left: u32 = a
+                .take_drops()
+                .iter()
+                .map(|(item, count)| {
+                    assert_eq!(item, "minecraft:banner", "{identifier} dropped {item}");
+                    *count
+                })
+                .sum();
+            assert_eq!(left, if taken { 2 } else { 3 }, "{identifier}");
         }
     }
 }
