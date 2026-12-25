@@ -98,7 +98,7 @@ pub(crate) type ObstacleFilter = (
 
 /// The actors that stop what lives, where they are before it moves, sorted along x.
 #[derive(Debug, Default)]
-pub(crate) struct Obstacles {
+pub struct Obstacles {
     boxes: Vec<(Entity, collision::Aabb)>,
     widest: f64,
 }

@@ -394,16 +394,16 @@ fn a_cow_and_what_flies_push_each_other_as_on_bds() {
         let (theirs, cows) = (numbers(bds.get("it")), numbers(bds.get("cow")));
         // BDS's cow and rocket moved before they were pushed, all else after it. The
         // charges burst in the fourth tick.
-        for tick in 1..=if kind.contains("wind_charge") { 2 } else { 5 } {
+        let ticks = if kind.contains("wind_charge") { 2 } else { 5 };
+        for (tick, bds_cow) in cows.iter().enumerate().take(ticks + 1).skip(1) {
             a.ticks(1);
             let ours = a.world().get::<Position>(one).map(|at| at.0.x - 8.0);
             let cow = a.feet(cow).x - 8.0;
             let theirs = theirs.get(if rocket { tick } else { tick - 1 });
             let off = |ours: f64, bds: f64| (ours - bds).abs() > 2.5e-3;
-            if ours.zip(theirs).is_some_and(|(ours, bds)| off(ours, *bds)) || off(cow, cows[tick]) {
+            if ours.zip(theirs).is_some_and(|(ours, bds)| off(ours, *bds)) || off(cow, *bds_cow) {
                 found.push(format!(
-                    "{kind}: brushed to {ours:.3?} and {cow:.3} in tick {tick}, BDS {theirs:?} and {}",
-                    cows[tick]
+                    "{kind}: brushed to {ours:.3?} and {cow:.3} in tick {tick}, BDS {theirs:?} and {bds_cow}"
                 ));
                 break;
             }

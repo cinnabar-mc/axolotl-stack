@@ -84,7 +84,7 @@ const FACE_TAG: &str = "AttachFace";
 
 /// The shell of a shulker.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct Shell {
+pub struct Shell {
     /// Where the block that holds it is.
     pub(crate) face: Face,
     /// How far it is to be open, in percent.
